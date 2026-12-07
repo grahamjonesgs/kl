@@ -7,6 +7,8 @@
 //! where main reports U's refusal (G1), and on the instances such a call
 //! made or reached: no program main compiles has one.
 
+use std::collections::HashSet;
+
 use crate::diag::{Diag, Diags, Span};
 use crate::hir::{Block, Expr, ExprKind as H, FuncId, Pat, Program};
 use crate::names::regions::{FnRegions, Ret, STATIC};
@@ -40,21 +42,7 @@ pub fn literal_formable(t: &Type, d: &Defs) -> Option<String> {
         Type::Tagged(id) | Type::Enum(id) => d.enums.lt2u_marked(*id),
         _ => false,
     };
-    if marked { formable(t, d, 0) } else { None }
-}
-
-/// BLOCKER 3 of LT2u's fix round 2 check: a type walk stopped at its depth
-/// limit (`types::too_deep`) gave its conservative answer, but its callers
-/// read answers both ways, so the program is refused, fail closed, at the
-/// expression being checked when the walk stopped: "not yet: klc doesn't
-/// follow types nested this deep". A listed cost (plan §38.37.16).
-pub fn too_deep_refusal(diags: &mut Diags) {
-    let Some((shown, site)) = types::take_too_deep() else { return };
-    diags.push(
-        Diag::error(site.unwrap_or(Span::new(0, 0)), format!("not yet: klc doesn't follow types nested this deep (`{shown}`)"))
-            .note(None, "klc's view rules walk a type 16 levels deep (owners, views, `Option`s, tuples, instances' fields and arguments); past that they would judge it only in part, so the program is refused (plan §38.37.16's costs)")
-            .help("name a struct for some of the levels, or hold indexes instead of the nested values"),
-    );
+    if marked { formable(t, d) } else { None }
 }
 
 /// MAJOR 2 of LT2u's fix round 1 check: refuse each concrete instance of a
@@ -146,26 +134,21 @@ pub fn ro_pva(a: &Type, d: &Defs) -> bool {
 /// Does `t` hold, at any depth through type arguments, elements and views,
 /// an instance LT2u marked (G4)? Such a type exists only by LT2u's
 /// admissions (B1 of the built review: klc's instances of it are LT2u's).
-pub fn holds_marked(t: &Type, d: &Defs, depth: usize) -> bool {
+pub fn holds_marked(t: &Type, d: &Defs) -> bool {
     // (Through type arguments, tuples' elements, owners, views and
-    // function types only: no cycle, so the answer is exact. Past the cap,
-    // BLOCKER 3 of the fix round 2 check: `true`, the safe answer, LT2u's
-    // and so checked or refused; and the program is refused,
-    // `types::too_deep`.)
-    if depth > types::TYPE_DEPTH_CAP {
-        types::too_deep(t, d);
-        return true;
-    }
+    // function types only, which don't cycle: the walk ends at the type's
+    // leaves with no limit, and the answer is exact at any depth, BLOCKER 3
+    // of the fix round 2 check and MINOR 9 of round 3's.)
     match t {
         Type::Struct(id) => d.structs.get(*id).is_some_and(|s| {
-            d.structs.lt2u_marked(*id) || s.tuple && s.fields.iter().any(|(_, f)| holds_marked(f, d, depth + 1)) || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d, depth + 1)))
+            d.structs.lt2u_marked(*id) || s.tuple && s.fields.iter().any(|(_, f)| holds_marked(f, d)) || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d)))
         }),
         Type::Tagged(id) | Type::Enum(id) => d.enums.get(*id).is_some_and(|e| {
-            d.enums.lt2u_marked(*id) || e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d, depth + 1))) || e.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d, depth + 1)))
+            d.enums.lt2u_marked(*id) || e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d))) || e.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| holds_marked(x, d)))
         }),
-        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => holds_marked(e, d, depth + 1),
+        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => holds_marked(e, d),
         Type::DynPtr(..) => false,
-        Type::Fn(ps, r) => ps.iter().any(|x| holds_marked(x, d, depth + 1)) || holds_marked(r, d, depth + 1),
+        Type::Fn(ps, r) => ps.iter().any(|x| holds_marked(x, d)) || holds_marked(r, d),
         _ => false,
     }
 }
@@ -190,13 +173,13 @@ pub fn classes(prog: &Program, g: FuncId) -> Vec<usize> {
         let mut ms = Vec::new();
         for inst in &prog.params[p].insts {
             for t in inst.args.iter().chain(inst.bindings.iter().map(|(_, t)| t)) {
-                params_in(prog, t, &mut ms, 0);
+                params_in(prog, t, &mut ms);
             }
         }
         if let Some((owner, inst, _)) = &prog.params[p].proj {
-            params_in(prog, owner, &mut ms, 0);
+            params_in(prog, owner, &mut ms);
             for t in inst.args.iter() {
-                params_in(prog, t, &mut ms, 0);
+                params_in(prog, t, &mut ms);
             }
         }
         for q in ms {
@@ -210,46 +193,41 @@ pub fn classes(prog: &Program, g: FuncId) -> Vec<usize> {
 }
 
 /// The type parameters type `t` mentions (a projection's owner's too).
-pub fn params_in(prog: &Program, t: &Type, out: &mut Vec<ParamId>, depth: usize) {
-    // (Structural: exact. Past the cap: the safe answer, every parameter
-    // it may mention, can't be listed; the program is refused, BLOCKER 3.)
-    if depth > types::TYPE_DEPTH_CAP {
-        types::too_deep(t, &prog.defs());
-        return;
-    }
+pub fn params_in(prog: &Program, t: &Type, out: &mut Vec<ParamId>) {
+    // (Structural, as `holds_marked`: no limit, exact at any depth.)
     match t {
         Type::Param(p) => {
             if !out.contains(p) {
                 out.push(*p);
             }
             if let Some((owner, _, _)) = &prog.params[*p].proj {
-                params_in(prog, owner, out, depth + 1);
+                params_in(prog, owner, out);
             }
         }
-        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => params_in(prog, e, out, depth + 1),
+        Type::Array(e, _) | Type::Slice(e, _) | Type::Ptr(e, _) | Type::Dyn(e) => params_in(prog, e, out),
         Type::Fn(ps, r) => {
             for p in ps {
-                params_in(prog, p, out, depth + 1);
+                params_in(prog, p, out);
             }
-            params_in(prog, r, out, depth + 1);
+            params_in(prog, r, out);
         }
         Type::DynPtr(dt, _) | Type::Erased(dt) => {
             for x in dt.types() {
-                params_in(prog, x, out, depth + 1);
+                params_in(prog, x, out);
             }
         }
         Type::Struct(id) => {
             if let Some(s) = prog.structs.get(*id) {
                 if s.tuple {
                     for (_, f) in &s.fields {
-                        params_in(prog, f, out, depth + 1);
+                        params_in(prog, f, out);
                     }
                 } else if let Some((_, args)) = &s.inst {
                     for a in args {
-                        params_in(prog, a, out, depth + 1);
+                        params_in(prog, a, out);
                     }
                 } else if let Some((_, g)) = &s.generic {
-                    params_in(prog, g, out, depth + 1);
+                    params_in(prog, g, out);
                 } else {
                     for &p in &s.params {
                         if !out.contains(&p) {
@@ -262,7 +240,7 @@ pub fn params_in(prog: &Program, t: &Type, out: &mut Vec<ParamId>, depth: usize)
         Type::Enum(id) | Type::Tagged(id) => {
             if let Some(e) = prog.enums.get(*id) {
                 for a in e.generic.iter().flat_map(|(_, a)| a.iter()).chain(e.inst.iter().flat_map(|(_, a)| a.iter())) {
-                    params_in(prog, a, out, depth + 1);
+                    params_in(prog, a, out);
                 }
                 for &p in &e.params {
                     if !out.contains(&p) {
@@ -288,17 +266,12 @@ pub(crate) enum Ctx {
 /// bare `str` argument at an E3′ storage position (the whole element of an
 /// owner, the whole target of a view: `'static`, as concrete code reads
 /// it).
-pub(crate) fn occurrences(prog: &Program, t: &Type, ctx: Ctx, whole: bool, sub: &dyn Fn(ParamId) -> Option<Type>, out: &mut Vec<(ParamId, Ctx, bool)>, depth: usize) {
-    // (Structural: exact. Past the cap: the safe answer, every
-    // occurrence, can't be listed; the program is refused, BLOCKER 3.)
-    if depth > types::TYPE_DEPTH_CAP {
-        types::too_deep(t, &prog.defs());
-        return;
-    }
+pub(crate) fn occurrences(prog: &Program, t: &Type, ctx: Ctx, whole: bool, sub: &dyn Fn(ParamId) -> Option<Type>, out: &mut Vec<(ParamId, Ctx, bool)>) {
+    // (Structural, as `holds_marked`: no limit, exact at any depth.)
     match t {
         Type::Param(p) => {
             let mut roots = Vec::new();
-            params_in(prog, t, &mut roots, 0);
+            params_in(prog, t, &mut roots);
             for r in roots {
                 // (A projection parameter stands for its owner's class; the
                 // projection itself isn't a template parameter.)
@@ -306,18 +279,18 @@ pub(crate) fn occurrences(prog: &Program, t: &Type, ctx: Ctx, whole: bool, sub: 
                 out.push((r, ctx, e3));
             }
         }
-        Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => occurrences(prog, e, Ctx::Held, true, sub, out, depth + 1),
-        Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) | Type::Array(e, _) | Type::Dyn(e) => occurrences(prog, e, ctx, true, sub, out, depth + 1),
-        Type::Ptr(e, View::Raw) | Type::Slice(e, View::Raw) => occurrences(prog, e, ctx, false, sub, out, depth + 1),
+        Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => occurrences(prog, e, Ctx::Held, true, sub, out),
+        Type::Ptr(e, View::Own) | Type::Slice(e, View::Own) | Type::Array(e, _) | Type::Dyn(e) => occurrences(prog, e, ctx, true, sub, out),
+        Type::Ptr(e, View::Raw) | Type::Slice(e, View::Raw) => occurrences(prog, e, ctx, false, sub, out),
         Type::Struct(id) => {
             if let Some(s) = prog.structs.get(*id) {
                 if s.tuple {
                     for (_, f) in &s.fields {
-                        occurrences(prog, f, ctx, false, sub, out, depth + 1);
+                        occurrences(prog, f, ctx, false, sub, out);
                     }
                 } else if let Some((_, args)) = &s.inst {
                     for a in args {
-                        occurrences(prog, a, ctx, false, sub, out, depth + 1);
+                        occurrences(prog, a, ctx, false, sub, out);
                     }
                 }
             }
@@ -325,7 +298,7 @@ pub(crate) fn occurrences(prog: &Program, t: &Type, ctx: Ctx, whole: bool, sub: 
         Type::Enum(id) | Type::Tagged(id) => {
             if let Some(e) = prog.enums.get(*id) {
                 for a in e.generic.iter().flat_map(|(_, a)| a.iter()).chain(e.inst.iter().flat_map(|(_, a)| a.iter())) {
-                    occurrences(prog, a, ctx, false, sub, out, depth + 1);
+                    occurrences(prog, a, ctx, false, sub, out);
                 }
             }
         }
@@ -378,7 +351,7 @@ pub fn inst_regions(prog: &Program, g: FuncId, targs: &[Type]) -> FnRegions {
     for k in 0..np {
         let pt = &fd.locals[fd.params[k]].ty;
         let mut occ = Vec::new();
-        occurrences(prog, pt, Ctx::Own, false, &sub, &mut occ, 0);
+        occurrences(prog, pt, Ctx::Own, false, &sub, &mut occ);
         for (p, ctx, e3) in occ {
             let Some(l) = class_label(p) else { continue };
             if e3 {
@@ -392,7 +365,7 @@ pub fn inst_regions(prog: &Program, g: FuncId, targs: &[Type]) -> FnRegions {
     }
     let mut ret_cls: Vec<u32> = Vec::new();
     let mut occ = Vec::new();
-    occurrences(prog, &fd.ret, Ctx::Own, false, &sub, &mut occ, 0);
+    occurrences(prog, &fd.ret, Ctx::Own, false, &sub, &mut occ);
     for (p, _, e3) in occ {
         if let Some(l) = class_label(p)
             && !e3
@@ -498,57 +471,44 @@ pub fn fill_call_regions(prog: &mut Program) {
 /// Does a template parameter's type reach a writable view (an F4
 /// destination, LT2u-c): `*X`, `[]X`, `*dyn`, at any depth through
 /// by-value aggregates and owners? A type parameter doesn't count.
-pub fn writable_dest(t: &Type, d: &Defs, depth: usize) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> bool {
-        // (A struct or enum met again on its own path, a type holding
-        // itself through an owner, adds nothing the outer walk doesn't see:
-        // an exact cut, BLOCKER 3 of the fix round 2 check, in place of the
-        // old depth 16. Past the cap: `true`, the safe answer, a
-        // destination F4 follows; refused, `types::too_deep`.)
-        if depth > types::TYPE_DEPTH_CAP {
-            types::too_deep(t, d);
-            return true;
-        }
-        if path.contains(t) {
+pub fn writable_dest(t: &Type, d: &Defs) -> bool {
+    // (Each type is walked once (`seen`): one met again, on its own path (a
+    // type holding itself through an owner) or beside it, adds nothing, as
+    // its first visit either goes on or answered `false`. An exact cut, and
+    // the walk ends with no limit, at any depth, BLOCKER 3 of the fix round
+    // 2 check and MINOR 9 of round 3's.)
+    fn go(t: &Type, d: &Defs, seen: &mut HashSet<Type>) -> bool {
+        if !seen.insert(t.clone()) {
             return false;
         }
-        path.push(t.clone());
-        let r = match t {
+        match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
-            Type::Ptr(e, View::Const | View::Own) | Type::Slice(e, View::Const | View::Own) | Type::Array(e, _) | Type::Dyn(e) => go(e, d, depth + 1, path),
-            Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.fields.iter().any(|(_, f)| go(f, d, depth + 1, path)) || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| go(x, d, depth + 1, path)))),
-            Type::Tagged(id) => d.enums.get(*id).is_some_and(|e| e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| go(x, d, depth + 1, path))) || e.variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1, path)))),
+            Type::Ptr(e, View::Const | View::Own) | Type::Slice(e, View::Const | View::Own) | Type::Array(e, _) | Type::Dyn(e) => go(e, d, seen),
+            Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.fields.iter().any(|(_, f)| go(f, d, seen)) || s.inst.as_ref().is_some_and(|(_, a)| a.iter().any(|x| go(x, d, seen)))),
+            Type::Tagged(id) => d.enums.get(*id).is_some_and(|e| e.generic.as_ref().is_some_and(|(_, a)| a.iter().any(|x| go(x, d, seen))) || e.variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen)))),
             _ => false,
-        };
-        path.pop();
-        r
+        }
     }
-    go(t, d, depth, &mut Vec::new())
+    go(t, d, &mut HashSet::new())
 }
 
 /// G4 (plan §38.37.2, LD608): mark every instance of a program's generic
 /// struct or enum in `t` whose type arguments hold a read-only plain view a
 /// view struct (enum), as concrete code would declare it `<'a>`. Called
 /// only at an admission (G1's sites) and on an admitted instance's types.
-pub fn mark(t: &Type, d: &Defs, depth: usize) {
+pub fn mark(t: &Type, d: &Defs) {
     // (Through type arguments and tuples' elements, which don't cycle, and
     // into a struct's fields or an enum's payloads only when it is freshly
-    // marked, once per instance: the walk ends, and marks all it should.
-    // Past the cap, BLOCKER 3 of the fix round 2 check: the safe answer,
-    // over-marking, needs the walk that stopped here; the program is
-    // refused instead (an instance left unmarked is refused by
-    // `holds_unmarked_instance` too).)
-    if depth > types::TYPE_DEPTH_CAP {
-        types::too_deep(t, d);
-        return;
-    }
+    // marked, once per instance: the walk ends with no limit, and marks all
+    // it should at any depth, BLOCKER 3 of the fix round 2 check and MINOR
+    // 9 of round 3's.)
     let pva = |a: &Type| ro_pva(a, d);
     match t {
         Type::Struct(id) => {
             let Some(s) = d.structs.get(*id) else { return };
             if s.tuple {
                 for (_, f) in s.fields.clone() {
-                    mark(&f, d, depth + 1);
+                    mark(&f, d);
                 }
             } else if let Some((tm, args)) = s.inst.clone() {
                 let prog_tm = d.structs.get(tm).is_some_and(|x| !lib_def(&x.name) && x.closure.is_none());
@@ -558,11 +518,11 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
                     // instances marked too, B2 of the built review. Once per
                     // instance: a recursive type ends here.)
                     for (_, f) in s.fields.clone() {
-                        mark(&f, d, 0);
+                        mark(&f, d);
                     }
                 }
                 for a in &args {
-                    mark(a, d, depth + 1);
+                    mark(a, d);
                 }
             }
         }
@@ -570,7 +530,7 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
             let Some(e) = d.enums.get(*id) else { return };
             if let Some((_, args)) = e.generic.clone() {
                 for a in &args {
-                    mark(a, d, depth + 1);
+                    mark(a, d);
                 }
             } else if let Some((tm, args)) = e.inst.clone() {
                 let prog_tm = d.enums.get(tm).is_some_and(|x| !lib_def(&x.name));
@@ -579,16 +539,16 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
                     // (Its payloads' instances too, B2.)
                     for v in e.variants.clone() {
                         for f in &v.fields {
-                            mark(f, d, 0);
+                            mark(f, d);
                         }
                     }
                 }
                 for a in &args {
-                    mark(a, d, depth + 1);
+                    mark(a, d);
                 }
             }
         }
-        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => mark(e, d, depth + 1),
+        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => mark(e, d),
         _ => {}
     }
 }
@@ -597,20 +557,15 @@ pub fn mark(t: &Type, d: &Defs, depth: usize) {
 /// owners) an instance of a program's generic struct or enum that holds a
 /// plain view and isn't a view struct of its own declaration (G4 is
 /// LT2u-b's: until then, refused)?
-pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type> {
-    // (Through tuples' elements, type arguments, owners and views: no
-    // cycle, so the answer is exact. Past the cap: refuse, the safe answer,
-    // as `Type::Error` (`formable` says why); and the program is refused,
-    // BLOCKER 3.)
-    if depth > types::TYPE_DEPTH_CAP {
-        types::too_deep(t, d);
-        return Some(Type::Error);
-    }
+pub fn holds_unmarked_instance(t: &Type, d: &Defs) -> Option<Type> {
+    // (Through tuples' elements, type arguments, owners and views, which
+    // don't cycle: no limit, and the answer is exact at any depth, BLOCKER
+    // 3 of the fix round 2 check and MINOR 9 of round 3's.)
     match t {
         Type::Struct(id) => {
             let s = d.structs.get(*id)?;
             if s.tuple {
-                return s.fields.iter().find_map(|(_, f)| holds_unmarked_instance(f, d, depth + 1));
+                return s.fields.iter().find_map(|(_, f)| holds_unmarked_instance(f, d));
             }
             // (A closure: LD615's and LD619's rows judge it at its literal.)
             if s.closure.is_some() || s.inst.as_ref().is_some_and(|(tm, _)| d.structs.get(*tm).is_some_and(|x| x.closure.is_some())) {
@@ -621,25 +576,25 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
                 if !lib && !d.structs.is_views(*id) && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
                     return Some(t.clone());
                 }
-                return args.iter().find_map(|a| holds_unmarked_instance(a, d, depth + 1));
+                return args.iter().find_map(|a| holds_unmarked_instance(a, d));
             }
             None
         }
         Type::Tagged(id) | Type::Enum(id) => {
             let e = d.enums.get(*id)?;
             if let Some((_, args)) = &e.generic {
-                return args.iter().find_map(|a| holds_unmarked_instance(a, d, depth + 1));
+                return args.iter().find_map(|a| holds_unmarked_instance(a, d));
             }
             if let Some((tm, args)) = &e.inst {
                 let lib = d.enums.get(*tm).is_some_and(|x| lib_def(&x.name));
                 if !lib && !d.enums.is_views(*id) && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
                     return Some(t.clone());
                 }
-                return args.iter().find_map(|a| holds_unmarked_instance(a, d, depth + 1));
+                return args.iter().find_map(|a| holds_unmarked_instance(a, d));
             }
             None
         }
-        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => holds_unmarked_instance(e, d, depth + 1),
+        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => holds_unmarked_instance(e, d),
         _ => None,
     }
 }
@@ -704,42 +659,33 @@ fn elem_of(t: &Type) -> Option<&Type> {
 /// element that holds views only a rule 1 element or a bare `str`; no
 /// view under a raw pointer; no generic type of the program holding a
 /// plain view (LT2u-b's G4). The reason, if not.
-pub(crate) fn formable(t: &Type, d: &Defs, depth: usize) -> Option<String> {
-    formable_in(t, d, depth, &mut Vec::new())
+pub(crate) fn formable(t: &Type, d: &Defs) -> Option<String> {
+    formable_in(t, d, &mut HashSet::new())
 }
 
-fn formable_in(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> Option<String> {
-    // (Past the cap: not formable, the safe answer, BLOCKER 3 of the fix
-    // round 2 check, whose `[dyn]` 17 deep around a marked `W<str>` was a
-    // use after free under the old depth 16; the program is refused,
-    // `too_deep`. A marked instance met again on its own path, one holding
-    // itself, adds no reason the outer walk doesn't find: an exact cut.)
-    if depth > types::TYPE_DEPTH_CAP {
-        types::too_deep(t, d);
-        return Some(format!("not yet: klc doesn't follow types nested this deep (`{}`)", types::shown_short(t, d)));
-    }
-    if let Some(x) = holds_unmarked_instance(t, d, 0) {
-        if x == Type::Error {
-            return Some(format!("not yet: klc doesn't follow types nested this deep (`{}`)", types::shown_short(t, d)));
-        }
-        return Some(format!("`{}` is a generic type of yours holding a plain view, which a later step takes (plan §38.37, LT2u-b)", types::type_name(&x, *d, types::Form::Shown)));
-    }
-    if path.contains(t) {
+fn formable_in(t: &Type, d: &Defs, seen: &mut HashSet<Type>) -> Option<String> {
+    // (Each type is judged once (`seen`): one met again, on its own path (a
+    // marked instance holding itself) or beside it, adds no reason, as its
+    // first visit either goes on or found none. An exact cut, and the walk
+    // ends with no limit, at any depth: BLOCKER 3 of the fix round 2 check,
+    // whose `[dyn]` 17 deep around a marked `W<str>` was a use after free
+    // under the old depth 16, and MINOR 9 of round 3's.)
+    if !seen.insert(t.clone()) {
         return None;
     }
-    path.push(t.clone());
-    let r = formable_one(t, d, depth, path);
-    path.pop();
-    r
+    if let Some(x) = holds_unmarked_instance(t, d) {
+        return Some(format!("`{}` is a generic type of yours holding a plain view, which a later step takes (plan §38.37, LT2u-b)", types::type_name(&x, *d, types::Form::Shown)));
+    }
+    formable_one(t, d, seen)
 }
 
-fn formable_one(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> Option<String> {
+fn formable_one(t: &Type, d: &Defs, seen: &mut HashSet<Type>) -> Option<String> {
     match t {
         Type::Ptr(e, View::Mut | View::Const) | Type::Slice(e, View::Mut | View::Const) => {
             if **e != Type::Str && types::view_like(e, d) && !types::held_target(e, d) && !types::view_instance(e, d) {
                 return Some(format!("what a pointer points to can't be a view ({})", types::type_name(e, *d, types::Form::Shown)));
             }
-            formable_in(e, d, depth + 1, path)
+            formable_in(e, d, seen)
         }
         Type::Ptr(e, View::Raw) | Type::Slice(e, View::Raw) => {
             if **e == Type::Str || types::view_like(e, d) || types::holds_held(e, d) {
@@ -751,13 +697,13 @@ fn formable_one(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> Optio
             if **e != Type::Str && types::view_like(e, d) && !types::lts_elem(e, d) {
                 return Some(format!("an owner's elements can't be views klc doesn't follow ({})", types::type_name(e, *d, types::Form::Shown)));
             }
-            formable_in(e, d, depth + 1, path)
+            formable_in(e, d, seen)
         }
-        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.tuple) => d.structs[*id].fields.iter().find_map(|(_, f)| formable_in(f, d, depth + 1, path)),
+        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.tuple) => d.structs[*id].fields.iter().find_map(|(_, f)| formable_in(f, d, seen)),
         // (A marked instance: the fields concrete code would declare, G4.)
-        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.inst.is_some()) && d.structs.is_views(*id) && !d.structs[*id].views => d.structs[*id].fields.iter().find_map(|(_, f)| formable_in(f, d, depth + 1, path)),
-        Type::Tagged(id) if d.enums.get(*id).is_some_and(|e| e.inst.is_some()) && d.enums.is_views(*id) && !d.enums[*id].views => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| formable_in(f, d, depth + 1, path)),
-        Type::Tagged(id) => d.enums.get(*id).and_then(|e| e.generic.as_ref()).and_then(|(_, a)| a.iter().find_map(|x| formable_in(x, d, depth + 1, path))),
+        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.inst.is_some()) && d.structs.is_views(*id) && !d.structs[*id].views => d.structs[*id].fields.iter().find_map(|(_, f)| formable_in(f, d, seen)),
+        Type::Tagged(id) if d.enums.get(*id).is_some_and(|e| e.inst.is_some()) && d.enums.is_views(*id) && !d.enums[*id].views => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| formable_in(f, d, seen)),
+        Type::Tagged(id) => d.enums.get(*id).and_then(|e| e.generic.as_ref()).and_then(|(_, a)| a.iter().find_map(|x| formable_in(x, d, seen))),
         // (A function type whose parameters or result hold a view: refused
         // in an instance, fail closed, MINOR 4 of the built review: its
         // callee's regions can't be said by a function type, LD36.)
@@ -862,7 +808,6 @@ impl<'p> Shapes<'p> {
     /// One node (no recursion: `walk_block` visits every node). Every kind
     /// is named: a new one fails to compile here (G2e, NIT R4-3).
     fn node(&mut self, e: &Expr) {
-        types::set_site(e.span);
         let d = self.d();
         let prog = self.prog;
         match &e.kind {
@@ -922,7 +867,7 @@ impl<'p> Shapes<'p> {
             }
             H::Cast(x) => {
                 let raw = |t: &Type| matches!(t, Type::Ptr(_, View::Raw) | Type::Slice(_, View::Raw));
-                if (raw(&e.ty) || raw(&x.ty)) && (formable(&e.ty, &d, 0).is_some() || types::view_like(&x.ty, &d) && !raw(&x.ty)) {
+                if (raw(&e.ty) || raw(&x.ty)) && (formable(&e.ty, &d).is_some() || types::view_like(&x.ty, &d) && !raw(&x.ty)) {
                     self.refuse(e.span, "a raw pointer can't be made to what holds a view (plan §38.37, LD71)".into());
                 }
             }
@@ -960,7 +905,7 @@ impl<'p> Shapes<'p> {
                 if prog.funcs[*g].inst.as_ref().is_some_and(|(_, ts)| ts.iter().any(|a| crate::check::plainargs::is_pva(a, &d))) {
                     let gf = &prog.funcs[*g];
                     let pts: Vec<Type> = gf.params.iter().map(|&p| gf.locals[p].ty.clone()).collect();
-                    if pts.iter().any(|t| writable_dest(t, &d, 0)) {
+                    if pts.iter().any(|t| writable_dest(t, &d)) {
                         self.refuse(e.span, format!("`{}` can't be a function value given a plain view: it may store through a parameter, which a function type can't say; call it directly", prog.msg_name(*g)));
                     } else if prog.regions_of(gf).is_some_and(|r| r.any_static()) {
                         self.refuse(e.span, format!("`{}` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure", prog.msg_name(*g)));
@@ -992,7 +937,7 @@ impl<'p> Shapes<'p> {
             // and kinds that never touch a view.
             H::Int(_) | H::Float(_) | H::Bool(_) | H::Str(_) | H::Local(_) | H::Global(_) | H::IrqDisable | H::IrqRestore(_) | H::Null | H::Deref(_) | H::Drop(_) | H::Forget(_) | H::Temp(..) | H::MoveOut(_) | H::Cmp(..) | H::Swap(..) | H::Clone(_) | H::Append(..) | H::Reserve(..) | H::Panic(_) | H::EmptyGrowable | H::ArrayLit(_) | H::ArrayRepeat(..) | H::Unary(..) | H::Binary(..) | H::LayoutOf(..) | H::AssocConst(..) | H::Call(..) | H::CallIndirect(..) | H::Variant(..) | H::Print(..) | H::Field(..) | H::Index(..) | H::Len(_) | H::Cap(_) | H::If(..) | H::While(..) | H::Loop(_) | H::ForRange(..) | H::ForEach(..) | H::Block(_) | H::Return(..) | H::Break(..) | H::Continue(..) | H::Equal(..) | H::FloatOp(..) | H::DynCall(..) | H::Order(..) => {}
         }
-        if let Some(why) = formable(&e.ty, &d, 0) {
+        if let Some(why) = formable(&e.ty, &d) {
             self.refuse(e.span, why);
         }
     }
@@ -1054,17 +999,17 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
         let d = prog.defs();
         for &id in ids {
             for l in &prog.funcs[id].locals {
-                mark(&l.ty, &d, 0);
+                mark(&l.ty, &d);
             }
-            mark(&prog.funcs[id].ret, &d, 0);
-            crate::own::walk_block(&prog.funcs[id].body, &mut |e| mark(&e.ty, &d, 0), &mut |_| {});
+            mark(&prog.funcs[id].ret, &d);
+            crate::own::walk_block(&prog.funcs[id].body, &mut |e| mark(&e.ty, &d), &mut |_| {});
         }
     }
     let mut errs: Vec<(FuncId, Span, String)> = Vec::new();
     for &id in ids {
         let mut sh = Shapes { prog, id, bad: Vec::new() };
         for l in &prog.funcs[id].locals {
-            if let Some(why) = formable(&l.ty, &prog.defs(), 0) {
+            if let Some(why) = formable(&l.ty, &prog.defs()) {
                 sh.refuse(l.span, why);
             }
         }
@@ -1078,7 +1023,7 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::co
     for &id in ids.iter().filter(|i| lt2_reached.contains(i)) {
         let f = &prog.funcs[id];
         let d = prog.defs();
-        let ws: Vec<usize> = (0..f.params.len()).filter(|&k| writable_dest(&f.locals[f.params[k]].ty, &d, 0)).collect();
+        let ws: Vec<usize> = (0..f.params.len()).filter(|&k| writable_dest(&f.locals[f.params[k]].ty, &d)).collect();
         let lone_self = ws == [0] && f.locals[f.params[0]].name == "self" && f.params.iter().skip(1).all(|&p| !types::view_like(&f.locals[p].ty, &d));
         if !ws.is_empty() && !lone_self {
             let n = f.locals[f.params[ws[0]]].name.clone();
@@ -1155,7 +1100,7 @@ pub fn assert_own_recorded(prog: &Program, diags: &mut Diags) {
     for f in prog.funcs.iter().filter(|f| f.tparams.is_empty()) {
         let mut told = false;
         let mut check = |t: &Type, at: Span| {
-            if !told && let Some(x) = holds_unmarked_instance(t, &d, 0).filter(|x| unmarked_ro(x, &d)) {
+            if !told && let Some(x) = holds_unmarked_instance(t, &d).filter(|x| unmarked_ro(x, &d)) {
                 told = true;
                 diags.push(Diag::error(at, format!("klc bug: `{}` holds a plain view and isn't marked a view struct (plan §38.37, G4, LD639)", types::type_name(&x, d, types::Form::Shown))));
             }
@@ -1163,10 +1108,10 @@ pub fn assert_own_recorded(prog: &Program, diags: &mut Diags) {
         crate::own::walk_block(
             &f.body,
             &mut |e| match &e.kind {
-                H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::MoveOut(b) if holds_marked(&b.ty, &d, 0) => check(&e.ty, e.span),
+                H::Field(b, _) | H::Index(b, _) | H::Deref(b) | H::MoveOut(b) if holds_marked(&b.ty, &d) => check(&e.ty, e.span),
                 H::StructLit(_) | H::Variant(..) => check(&e.ty, e.span),
                 H::Call(.., c) if prog.admitted.own(*c) => check(&e.ty, e.span),
-                H::Match(x, arms) if holds_marked(&x.ty, &d, 0) => {
+                H::Match(x, arms) if holds_marked(&x.ty, &d) => {
                     for a in arms {
                         for p in &a.pats {
                             pat_locals(p, &mut |l| check(&f.locals[l].ty, f.locals[l].span));

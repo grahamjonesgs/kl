@@ -24,6 +24,8 @@
 //! record, never on a type's shape, so no program main (or LT1) compiles
 //! is checked, routed or lowered differently (§38.29.12.6).
 
+use std::collections::HashSet;
+
 use super::*;
 
 /// Whether admissions are made (LD217: LT2a's record and backstop are
@@ -212,47 +214,37 @@ pub(crate) fn is_pva(t: &Type, d: &crate::types::Defs) -> bool {
 /// verdict (LD27), not here. `holds_writable` itself is unchanged for its
 /// callers.
 pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
-    fn go(t: &Type, d: &crate::types::Defs, depth: usize, path: &mut Vec<Type>) -> bool {
-        // (A struct or enum met again on its own path adds nothing the outer
-        // walk doesn't see: an exact cut, BLOCKER 3 of LT2u's fix round 2
-        // check, in place of the old depth 16. Past the cap: `true`, the
-        // safe answer, refuse; and the program is refused.)
-        if depth > crate::types::TYPE_DEPTH_CAP {
-            crate::types::too_deep(t, d);
-            return true;
-        }
-        if path.contains(t) {
+    // (Each type is walked once (`seen`): one met again, on its own path (a
+    // struct or enum holding itself) or beside it, adds nothing, as its
+    // first visit either goes on or answered `false`. An exact cut, and the
+    // walk ends with no limit, at any depth, BLOCKER 3 of LT2u's fix round
+    // 2 check and MINOR 9 of round 3's.)
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut HashSet<Type>) -> bool {
+        use crate::types::View;
+        if !seen.insert(t.clone()) {
             return false;
         }
-        path.push(t.clone());
-        let r = go_one(t, d, depth, path);
-        path.pop();
-        r
-    }
-    fn go_one(t: &Type, d: &crate::types::Defs, depth: usize, path: &mut Vec<Type>) -> bool {
-        use crate::types::View;
-        let mut go = |t: &Type, d: &crate::types::Defs, depth: usize| go(t, d, depth, path);
         match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
             Type::DynPtr(_, View::Mut | View::Const) => true,
             Type::Param(_) => true,
-            _ if crate::types::lts_owner(t, d) => go(crate::types::owner_elem(t).unwrap(), d, depth + 1),
+            _ if crate::types::lts_owner(t, d) => go(crate::types::owner_elem(t).unwrap(), d, seen),
             Type::Ptr(e, View::Const) | Type::Slice(e, View::Const) => {
                 // What a read-only view views is read only through it; a
                 // view of a value holding a writable view could write
                 // through that one (a read of the `*T` it holds).
-                crate::types::view_like(e, d) && go(e, d, depth + 1)
+                crate::types::view_like(e, d) && go(e, d, seen)
             }
             Type::Struct(_) if crate::types::is_closure(t, d) => false,
-            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen)),
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
-                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
+                Some((_, args)) => args.iter().any(|a| go(a, d, seen)),
+                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen))),
             },
             _ => false,
         }
     }
-    crate::types::holds_writable(t, d) || go(t, d, 0, &mut Vec::new())
+    crate::types::holds_writable(t, d) || go(t, d, &mut HashSet::new())
 }
 
 /// R6 (LD230, LD247): does a plain view argument's drop glue run code?
@@ -298,13 +290,15 @@ pub(crate) fn drop_code(t: &Type, d: &crate::types::Defs) -> bool {
 /// rule 1 element: a `[dyn]str` (static storage to the caller's own.rs),
 /// a `[dyn]` of a library view instance. None when there is none.
 pub(crate) fn hidden_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
-    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> Option<Type> {
-        // (Through `Option`s', `Result`s' and tuples' elements and the
-        // library's instances: no cycle, so exact. Past the cap: `t`, the
-        // safe answer, refuse; and the program is refused, BLOCKER 3.)
-        if depth > crate::types::TYPE_DEPTH_CAP {
-            crate::types::too_deep(t, d);
-            return Some(t.clone());
+    // (Through `Option`s', `Result`s' and tuples' elements and instances'
+    // fields, stopping at an owner: no cycle, as a type can hold itself
+    // only through an owner. Each type is walked once (`seen`): one met
+    // again beside itself adds nothing, as its first visit found none. The
+    // walk ends with no limit, exact at any depth, BLOCKER 3 of LT2u's fix
+    // round 2 check and MINOR 9 of round 3's.)
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut HashSet<Type>) -> Option<Type> {
+        if !seen.insert(t.clone()) {
+            return None;
         }
         if let Some(e) = crate::types::owner_elem(t) {
             if crate::types::view_like(e, d) && !crate::types::lts_elem(e, d) {
@@ -314,18 +308,18 @@ pub(crate) fn hidden_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
         }
         match t {
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().find_map(|a| go(a, d, depth + 1)),
+                Some((_, args)) => args.iter().find_map(|a| go(a, d, seen)),
                 // A library enum instance's payloads (none has one today).
-                None if d.enums[*id].inst.is_some() => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| go(f, d, depth + 1)),
+                None if d.enums[*id].inst.is_some() => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| go(f, d, seen)),
                 None => None,
             },
             // (A closure's captures: LD401.)
             Type::Struct(_) if crate::types::is_closure(t, d) => None,
-            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].inst.is_some() => d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, depth + 1)),
+            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].inst.is_some() => d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, seen)),
             _ => None,
         }
     }
-    go(t, d, 0)
+    go(t, d, &mut HashSet::new())
 }
 
 /// Why a plain view argument can't be admitted where it would be (R1, R6),
@@ -671,7 +665,7 @@ impl FnChecker<'_> {
         // (G4: a generic type of the program it takes or gives, marked.)
         for pt in params.iter().chain(std::iter::once(&ret)) {
             let st = self.subst_all(pt, gens, targs);
-            crate::lt2u::mark(&st, &d, 0);
+            crate::lt2u::mark(&st, &d);
         }
         self.g.admitted.borrow_mut().own.insert(at.call);
         // (Its hover line, milestone LT2u T1: the instance, and which
@@ -718,7 +712,7 @@ impl FnChecker<'_> {
             return None;
         }
         let name = crate::names::shown(&fd.key).rsplit(['.', ':']).next().unwrap_or("").to_string();
-        if let Some(k) = fd.params.iter().position(|pt| crate::lt2u::writable_dest(pt, &d, 0)) {
+        if let Some(k) = fd.params.iter().position(|pt| crate::lt2u::writable_dest(pt, &d)) {
             let pn = fd.param_names.get(k).cloned().unwrap_or_default();
             self.diags.push(
                 Diag::error(span, format!("`{name}` can't be a function value given a plain view: it may store through `{pn}`, which a function type can't say; call it directly"))
@@ -729,7 +723,7 @@ impl FnChecker<'_> {
         let (params, ret) = (fd.params.clone(), fd.ret.clone());
         for pt in params.iter().chain(std::iter::once(&ret)) {
             let st = self.subst_all(pt, gens, targs);
-            crate::lt2u::mark(&st, &d, 0);
+            crate::lt2u::mark(&st, &d);
         }
         self.g.admitted.borrow_mut().own_values.insert((fid, targs.to_vec()));
         Some(true)

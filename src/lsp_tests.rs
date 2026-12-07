@@ -593,6 +593,16 @@ fn fuzz_steps() -> (usize, usize) {
 
 #[test]
 fn fuzz_every_position() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_every_position_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn fuzz_every_position_on_klc_stack() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");
     let (step, rename_step) = fuzz_steps();
     let mut fails = Vec::new();
@@ -1404,6 +1414,17 @@ fn same_def_maps_each_definition() {
 /// tests/fail and examples, and klc's libraries.
 #[test]
 fn declarations_are_unique() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep (main's programs, which
+    // main's checker also walks to the leaves) are too deep for a test
+    // thread's 2 MB in a debug build. LT2w-10 makes the same change.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(declarations_are_unique_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn declarations_are_unique_on_klc_stack() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = kl_files(&root.join("tests/run"));
     files.extend(kl_files(&root.join("tests/fail")));

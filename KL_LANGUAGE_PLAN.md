@@ -50057,3 +50057,42 @@ finding closed; new: BLOCKER 3 and NIT 4).
   `mixed` now says "it owns memory and holds a view" there, with a help
   to keep it in a local or hold owners or indexes; a value holding a
   closure keeps its words. tests/fail lt2u_fr2_s16_option_marked_note.
+
+**Fix round 3 check** (review1.md's "Fix round 3 check": BLOCKER 3 and
+NIT 4 closed; new: MINOR 9 and NIT 5).
+
+- **MINOR 9 (LT2u-18): the safety cap broke the governing rule.** Round
+  2's cap of 256 refused programs main compiles that hold no views: a
+  300-deep `Option<...<String>>` (g10) and a 300-deep `Option` of a
+  struct holding a String (g08) in both builds, and a 300-deep
+  `Option<...<i64>>` (g01) in a debug build only, whose assertions walk
+  the types of fields and derefs. The ruling: no program main accepts
+  may meet a cap, in either build, and the builds agree. The fix takes
+  the cap out, and with it `types::too_deep`, `too_deep_refusal` and its
+  text; no walk has a limit:
+  - the *structural* walks (round 2's list) end at the type's leaves:
+    a `Type` is a finite tree, and they enter no struct's fields but a
+    tuple's;
+  - the walks that enter *struct fields or payloads* (`formable`,
+    `writable_dest`, `held_closures`, `holds_view_instance`,
+    `holds_writable`, plainargs' `pva_writable` and `hidden_owner`) walk
+    each type once (`seen`, in place of round 2's path). Exact: a type
+    met again is either on the path (a cycle, whose subtree the first
+    visit walks) or done, and a done visit answered no (an answer of yes
+    ends the walk) or listed its closures. They end because a program's
+    types are finite (`Defs` holds every instance a walk can reach, and
+    a walk makes none), and visit each type once, where a path alone
+    walked every leaf of a struct whose two fields are of the struct
+    before it, 30 deep (2^30 leaves; the tests some ask on the way,
+    `view_like` for one, are main's, as costly as there);
+  - `mark` enters fields once per instance, as before.
+  Depth now costs only stack, as in main's own walks over types (layout,
+  names, lowering): klc runs on a 64 MB stack, and the parser refuses a
+  type written more than 512 levels deep. So the cost line "a type nested
+  more than 256 levels deep" is gone, and fix round 2's cap300 programs
+  and the check's k257 and k300 are refused for their own reason ("an
+  owner's elements can't be views klc doesn't follow (W<str>)"), as k255
+  was. Tests: tests/run lt2u_fr3_g01_option300_i64, g08_option300_struct
+  and g10_option300_string (main's IR, both builds); unit tests
+  `deep_types::*` (each walk 300 deep, both answers; each type visited
+  once, over 2^30 leaves; a 300-deep program refused for its reason).

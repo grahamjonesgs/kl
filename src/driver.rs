@@ -158,7 +158,7 @@ pub fn compile_text(path: String, text: String, target: Target, mmio: Mmio, chec
 /// milestone Q2).
 #[allow(clippy::too_many_arguments)]
 fn compile_text_for(path: String, text: String, target: Target, mmio: Mmio, checked: bool, debug: Option<&str>, test: bool, lib: bool, files: &Files) -> Result<Compiled, String> {
-    let Front { src, mut diags, prog, .. } = front_end_opts(path, text, target, mmio, files, false, test, lib);
+    let Front { src, diags, prog, .. } = front_end_opts(path, text, target, mmio, files, false, test, lib);
     match prog {
         Some(p) if !diags.has_errors() => {
             let tests: Vec<TestInfo> = p
@@ -172,12 +172,6 @@ fn compile_text_for(path: String, text: String, target: Target, mmio: Mmio, chec
                 })
                 .collect();
             let ll = if test && tests.is_empty() { String::new() } else { lower::lower(&p, &src, target, mmio, checked, debug, test)? };
-            // (A type walk lowering stopped at its limit: refused as the
-            // checker's are, LT2u's BLOCKER 3.)
-            crate::lt2u::too_deep_refusal(&mut diags);
-            if diags.has_errors() {
-                return Err(diags.render_all(&src));
-            }
             let header = if lib { crate::cheader::header(&p, &src.files[0].path) } else { String::new() };
             Ok(Compiled { ll, warnings: diags.render_all(&src), tests, header })
         }

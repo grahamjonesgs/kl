@@ -1294,6 +1294,15 @@ dd7ac0b78855f35f klausscpu-none tests/run/lt2u_a07_first_item_cost.kl
 f39afbca85484003 x86_64-linux tests/run/lt2u_fr1_recursive_kept.kl
 e1e0e45a4fc48d95 klausscpu-linux tests/run/lt2u_fr1_recursive_kept.kl
 2e6c3825b8f4979b klausscpu-none tests/run/lt2u_fr1_recursive_kept.kl
+1eb7e07926b5df91 x86_64-linux tests/run/lt2u_fr3_g01_option300_i64.kl
+0d12ed7bcdd1fff7 klausscpu-linux tests/run/lt2u_fr3_g01_option300_i64.kl
+7708b159987a4a85 klausscpu-none tests/run/lt2u_fr3_g01_option300_i64.kl
+d570ef0f6d35ce52 x86_64-linux tests/run/lt2u_fr3_g08_option300_struct.kl
+3e200fc3351b9c04 klausscpu-linux tests/run/lt2u_fr3_g08_option300_struct.kl
+25a8ffdf78c628b0 klausscpu-none tests/run/lt2u_fr3_g08_option300_struct.kl
+e1a5a65f527d1c0d x86_64-linux tests/run/lt2u_fr3_g10_option300_string.kl
+eaa824c95d0bc00f klausscpu-linux tests/run/lt2u_fr3_g10_option300_string.kl
+aa476920834e6109 klausscpu-none tests/run/lt2u_fr3_g10_option300_string.kl
 d8c4fb85025e75c5 x86_64-linux tests/run/lt2u_r1_w07_nested_literal.kl
 eb1c14642bbd62af klausscpu-linux tests/run/lt2u_r1_w07_nested_literal.kl
 a1578d773939f4a9 klausscpu-none tests/run/lt2u_r1_w07_nested_literal.kl

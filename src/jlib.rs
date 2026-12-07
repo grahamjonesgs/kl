@@ -616,6 +616,16 @@ mod tests {
     /// none of E's names (J's loaded or not as it names them), on x86-64.
     #[test]
     fn regions_change_no_ir() {
+        // On klc's own stack, as klc compiles (main.rs `STACK`):
+        // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a
+        // test thread's 2 MB in a debug build.
+        let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(regions_change_no_ir_on_klc_stack).unwrap();
+        if let Err(e) = t.join() {
+            std::panic::resume_unwind(e);
+        }
+    }
+
+    fn regions_change_no_ir_on_klc_stack() {
         use crate::target::{Mmio, Target};
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let read = |p: &std::path::Path| crate::driver::read_file(p);

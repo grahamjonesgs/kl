@@ -173,7 +173,7 @@ fn marked_instances() {
     assert!((0..p.enums.len()).any(|i| p.enums.is_views(i) && p.enums[i].inst.is_some()));
     // (`Pair<i64>` isn't marked, nor does it hold anything marked.)
     let q = (0..p.structs.len()).find(|&i| p.structs[i].name == "Pair<i64>").expect("Pair<i64>");
-    assert!(!crate::lt2u::holds_marked(&Type::Struct(q), &d, 0));
+    assert!(!crate::lt2u::holds_marked(&Type::Struct(q), &d));
 }
 
 /// G4: a marked instance as a plain struct's field is refused (V-b1's
@@ -327,7 +327,7 @@ fn gate_sites_tripwire() {
         ("check/iter_for.rs", include_str!("check/iter_for.rs"), 2, 0x8651_f072_f001_8955),
         ("check/ops.rs", include_str!("check/ops.rs"), 2, 0x3249_ced5_3f1a_3882),
         ("check/option.rs", include_str!("check/option.rs"), 2, 0x5748_5026_e10f_ac96),
-        ("check/plainargs.rs", include_str!("check/plainargs.rs"), 9, 0xb2d0_2202_03ee_3fa6),
+        ("check/plainargs.rs", include_str!("check/plainargs.rs"), 9, 0x8d37_4cdf_a810_4d2e),
         ("check/traits.rs", include_str!("check/traits.rs"), 1, 0xf049_8697_7d20_00bd),
         ("check/viewparams.rs", include_str!("check/viewparams.rs"), 6, 0x26d8_d7ff_c32d_36d7),
     ];
@@ -390,33 +390,32 @@ fn literal_site_g2a() {
     ok(&format!("{decl}fn main() {{ var t = H {{ v: 1, kids: [] }}; t.kids.push(W {{ v: 2 }}); print(t.kids[0].v, \"\\n\"); }}"));
 }
 
-/// BLOCKER 3 of the fix round 2 check: every walk over a type that LT2u
-/// added or relies on is exact for any written type (a walk that can meet
-/// a type again carries its path), and past `types::TYPE_DEPTH_CAP` gives
-/// its conservative answer and records the type, so the program is refused
-/// ("not yet: klc doesn't follow types nested this deep"). One assertion
-/// per walk, each driven past the cap; and the old depth 16 no longer
-/// cuts.
-mod depth_caps {
+/// BLOCKER 3 of the fix round 2 check and MINOR 9 of round 3's: every
+/// walk over a type that LT2u added or relies on is exact for any type, at
+/// any depth, with no limit (a walk that can meet a type again walks each
+/// type once). Each walk is driven past the old depth 16 and the round 2
+/// cap of 256, both ways: an answer that holds a view is found, a type that
+/// holds none isn't judged to; and the walks that may meet a type again
+/// visit each type once.
+mod deep_types {
     use super::*;
     use crate::types::{self, Builtin, Defs, View};
 
     const PROG: &str = "#[allow(all_zero_drop)]\nstruct D { n: i64 }\nimpl Drop for D { fn drop(var self) { } }\nstruct W<T> { v: T }\nfn main() { let s = format(\"hello\"); let w = W { v: s[0..2] }; print(w.v, \"\\n\"); }";
-    const N: usize = types::TYPE_DEPTH_CAP + 4;
+    /// Past round 2's cap (256).
+    const N: usize = 300;
 
     /// klc checks on a thread with a big stack (main.rs); so do these,
-    /// whose types are nested past the cap.
+    /// whose types are nested 300 deep.
     fn big(f: impl FnOnce() + Send + 'static) {
-        let h = std::thread::Builder::new().stack_size(1 << 30).spawn(f).unwrap();
+        let h = std::thread::Builder::new().stack_size(crate::STACK).spawn(f).unwrap();
         if let Err(e) = h.join() {
             std::panic::resume_unwind(e);
         }
     }
 
-    fn prog() -> Program {
-        let p = ok(PROG);
-        types::reset_too_deep();
-        p
+    fn i64t() -> Type {
+        Type::Int(types::IntTy::I64)
     }
     fn wty(p: &Program) -> Type {
         let id = p.structs.iter().position(|s| s.name.starts_with("W<") && p.structs.lt2u_marked(p.structs.iter().position(|x| std::ptr::eq(x, s)).unwrap())).expect("W<str>, marked");
@@ -435,108 +434,69 @@ mod depth_caps {
         nest(t, n, &|x| Type::Ptr(Box::new(x), View::Const))
     }
     fn tuples(p: &Program, t: Type, n: usize) -> Type {
-        nest(t, n, &|x| Type::Struct(p.structs.tuple(vec![x, Type::Int(types::IntTy::I64)], &p.enums, &p.params)))
+        nest(t, n, &|x| Type::Struct(p.structs.tuple(vec![x, i64t()], &p.enums, &p.params)))
     }
     fn options(p: &Program, t: Type, n: usize) -> Type {
         nest(t, n, &|x| Type::Tagged(p.enums.intern(Builtin::Option, vec![x], &p.structs, &p.params)))
-    }
-    fn recorded() -> bool {
-        types::take_too_deep().is_some()
     }
     fn d(p: &Program) -> Defs<'_> {
         p.defs()
     }
 
     #[test]
-    fn formable_past_cap() { big(|| {
-        let p = prog();
-        let why = crate::lt2u::formable(&dyns(Type::Int(types::IntTy::I64), N), &d(&p), 0);
-        assert!(why.is_some_and(|w| w.starts_with("not yet: klc doesn't follow types nested this deep")) && recorded());
-        // (Fix round 2's d17c: 17 levels around a marked `W<str>`, refused
-        // for its own reason now, no limit met.)
-        let why = crate::lt2u::formable(&dyns(wty(&p), 17), &d(&p), 0);
-        assert!(why.is_some_and(|w| w.starts_with("an owner's elements can't be views")) && !recorded());
+    fn formable_deep() { big(|| {
+        let p = ok(PROG);
+        assert_eq!(crate::lt2u::formable(&dyns(i64t(), N), &d(&p)), None);
+        assert_eq!(crate::lt2u::formable(&options(&p, Type::Str, N), &d(&p)), None);
+        // (Fix round 2's d17c: 17 levels around a marked `W<str>`; and 300.)
+        for n in [17, N] {
+            let why = crate::lt2u::formable(&dyns(wty(&p), n), &d(&p));
+            assert!(why.as_ref().is_some_and(|w| w.starts_with("an owner's elements can't be views")), "{why:?}");
+        }
     });
     }
 
     #[test]
-    fn holds_unmarked_instance_past_cap() { big(|| {
-        let p = prog();
-        assert_eq!(crate::lt2u::holds_unmarked_instance(&dyns(Type::Int(types::IntTy::I64), N), &d(&p), 0), Some(Type::Error));
-        assert!(recorded());
+    fn structural_lt2u_walks_deep() { big(|| {
+        let p = ok(PROG);
+        assert_eq!(crate::lt2u::holds_unmarked_instance(&dyns(i64t(), N), &d(&p)), None);
+        assert!(!crate::lt2u::holds_marked(&dyns(i64t(), N), &d(&p)));
+        assert!(crate::lt2u::holds_marked(&dyns(wty(&p), N), &d(&p)));
+        crate::lt2u::mark(&dyns(i64t(), N), &d(&p));
+        let mut ps = Vec::new();
+        crate::lt2u::params_in(&p, &dyns(i64t(), N), &mut ps);
+        assert!(ps.is_empty());
+        let mut occ = Vec::new();
+        crate::lt2u::occurrences(&p, &dyns(i64t(), N), crate::lt2u::Ctx::Own, true, &|_| None, &mut occ);
+        assert!(occ.is_empty());
     });
     }
 
     #[test]
-    fn holds_marked_past_cap() { big(|| {
-        let p = prog();
-        assert!(crate::lt2u::holds_marked(&dyns(Type::Int(types::IntTy::I64), N), &d(&p), 0) && recorded());
-        assert!(crate::lt2u::holds_marked(&dyns(wty(&p), 20), &d(&p), 0) && !recorded());
+    fn writable_dest_deep() { big(|| {
+        let p = ok(PROG);
+        assert!(!crate::lt2u::writable_dest(&dyns(i64t(), N), &d(&p)));
+        assert!(crate::lt2u::writable_dest(&dyns(Type::Ptr(Box::new(i64t()), View::Mut), N), &d(&p)));
     });
     }
 
     #[test]
-    fn mark_past_cap() { big(|| {
-        let p = prog();
-        crate::lt2u::mark(&dyns(Type::Int(types::IntTy::I64), N), &d(&p), 0);
-        assert!(recorded());
-    });
-    }
-
-    #[test]
-    fn writable_dest_past_cap() { big(|| {
-        let p = prog();
-        assert!(crate::lt2u::writable_dest(&dyns(Type::Int(types::IntTy::I64), N), &d(&p), 0) && recorded());
-        assert!(crate::lt2u::writable_dest(&dyns(Type::Ptr(Box::new(Type::Int(types::IntTy::I64)), View::Mut), 20), &d(&p), 0) && !recorded());
-    });
-    }
-
-    #[test]
-    fn params_in_and_occurrences_past_cap() { big(|| {
-        let p = prog();
-        crate::lt2u::params_in(&p, &dyns(Type::Int(types::IntTy::I64), N), &mut Vec::new(), 0);
-        assert!(recorded());
-        crate::lt2u::occurrences(&p, &dyns(Type::Int(types::IntTy::I64), N), crate::lt2u::Ctx::Own, true, &|_| None, &mut Vec::new(), 0);
-        assert!(recorded());
-    });
-    }
-
-    #[test]
-    fn held_closures_past_cap() { big(|| {
-        let p = prog();
-        types::held_closures(&cptrs(Type::Int(types::IntTy::I64), N), &d(&p), &mut Vec::new());
-        assert!(recorded());
-    });
-    }
-
-    #[test]
-    fn holds_view_instance_past_cap() { big(|| {
-        let p = prog();
-        assert!(types::holds_view_instance(&cptrs(Type::Int(types::IntTy::I64), N), &d(&p)) && recorded());
-        // (20 `Option`s around a view instance: found, past the old 16.)
-        assert!(types::holds_view_instance(&options(&p, wty(&p), 20), &d(&p)) && !recorded());
-    });
-    }
-
-    #[test]
-    fn holds_held_owning_view_struct_writable_past_cap() { big(|| {
-        let p = prog();
-        let deep = tuples(&p, Type::Int(types::IntTy::I64), N);
-        assert!(types::holds_held(&deep, &d(&p)) && recorded());
-        assert!(types::holds_view_struct(&deep, &d(&p)) && recorded());
-        assert!(types::holds_writable(&deep, &d(&p)) && recorded());
-        let owning = tuples(&p, Type::Dyn(Box::new(Type::Int(types::IntTy::I64))), N);
-        assert!(types::owning_view_value(&owning, &d(&p)) && recorded());
-        // (A view struct 20 tuples deep: found, past the old 16.)
-        assert!(types::holds_view_struct(&tuples(&p, wty(&p), 20), &d(&p)) && !recorded());
-    });
-    }
-
-    #[test]
-    fn borrowing_iters_past_cap() { big(|| {
-        let p = prog();
-        types::borrowing_iters_all(&dyns(Type::Int(types::IntTy::I64), N), &d(&p));
-        assert!(recorded());
+    fn view_walks_deep() { big(|| {
+        let p = ok(PROG);
+        let mut cs = Vec::new();
+        types::held_closures(&cptrs(i64t(), N), &d(&p), &mut cs);
+        assert!(cs.is_empty());
+        assert!(!types::holds_view_instance(&cptrs(i64t(), N), &d(&p)));
+        assert!(types::holds_view_instance(&options(&p, wty(&p), N), &d(&p)));
+        let deep = tuples(&p, i64t(), N);
+        assert!(!types::holds_held(&deep, &d(&p)));
+        assert!(!types::holds_view_struct(&deep, &d(&p)));
+        assert!(!types::holds_writable(&deep, &d(&p)));
+        assert!(!types::owning_view_value(&tuples(&p, Type::Dyn(Box::new(i64t())), N), &d(&p)));
+        assert!(types::holds_view_struct(&tuples(&p, wty(&p), N), &d(&p)));
+        assert!(types::holds_held(&tuples(&p, wty(&p), N), &d(&p)));
+        assert!(types::holds_writable(&tuples(&p, Type::Ptr(Box::new(i64t()), View::Mut), N), &d(&p)));
+        assert!(types::borrowing_iters_all(&dyns(i64t(), N), &d(&p)).is_empty());
     });
     }
 
@@ -545,26 +505,50 @@ mod depth_caps {
         // (`drop_runs_code` and plainargs' `drop_code` stop only at a type
         // already walked: a `Drop` 80 tuples deep is found, where the old
         // 64-type limit said no.)
-        let p = prog();
+        let p = ok(PROG);
         let deep = tuples(&p, dty(&p), 80);
-        assert!(types::drop_runs_code(&deep, &d(&p)) && !recorded());
-        assert!(crate::check::plainargs::drop_code(&deep, &d(&p)) && !recorded());
+        assert!(types::drop_runs_code(&deep, &d(&p)));
+        assert!(crate::check::plainargs::drop_code(&deep, &d(&p)));
     });
     }
 
     #[test]
-    fn plainargs_walks_past_cap() { big(|| {
-        let p = prog();
-        assert!(crate::check::plainargs::pva_writable(&cptrs(Type::Int(types::IntTy::I64), N), &d(&p)) && recorded());
-        assert!(crate::check::plainargs::hidden_owner(&options(&p, Type::Int(types::IntTy::I64), N), &d(&p)).is_some() && recorded());
+    fn plainargs_walks_deep() { big(|| {
+        let p = ok(PROG);
+        assert!(!crate::check::plainargs::pva_writable(&cptrs(Type::Str, N), &d(&p)));
+        assert!(crate::check::plainargs::pva_writable(&cptrs(Type::Ptr(Box::new(i64t()), View::Mut), N), &d(&p)));
+        assert_eq!(crate::check::plainargs::hidden_owner(&options(&p, i64t(), N), &d(&p)), None);
+        assert!(crate::check::plainargs::hidden_owner(&options(&p, Type::Dyn(Box::new(wty(&p))), N), &d(&p)).is_some());
     });
     }
 
+    /// The walks that may meet a type again walk each type once: a struct
+    /// whose two fields are of the struct before it, 30 deep (2^30 leaves,
+    /// 31 types), is judged at once by those that enter every field.
+    /// (Others ask on the way tests of main's, `view_like` for one, that
+    /// walk such a type leaf by leaf, as in main.)
     #[test]
-    fn a_program_past_cap_is_refused() { big(|| {
+    fn walks_visit_each_type_once() { big(|| {
+        let mut src = String::from("struct S0 { a: i64, b: i64 }\n");
+        for k in 1..=30 {
+            src.push_str(&format!("struct S{k} {{ a: S{j}, b: S{j} }}\n", j = k - 1));
+        }
+        src.push_str("fn main() { }\n");
+        let p = ok(&src);
+        let s = Type::Struct(p.structs.iter().position(|x| x.name == "S30").unwrap());
+        assert!(!crate::lt2u::writable_dest(&s, &d(&p)));
+        assert!(!crate::check::plainargs::pva_writable(&s, &d(&p)));
+    });
+    }
+
+    /// A program whose `H<str>` holds a `[dyn]` 300 deep around a marked
+    /// `W<str>`: refused for its own reason, past round 2's cap.
+    #[test]
+    fn a_deep_program_is_refused_for_its_reason() { big(|| {
         let ty = format!("{}W<T>", "[dyn]".repeat(N));
         let e = errors(&format!("struct W<T> {{ v: T }}\nstruct H<T> {{ v: T, k: {ty} }}\nfn main() {{ let w0 = W {{ v: \"a\" }}; let s = format(\"hello\"); var t = H {{ v: s[0..2], k: [] }}; print(t.v, w0.v, \"\\n\"); }}"));
-        assert!(e.iter().any(|m| m.starts_with("not yet: klc doesn't follow types nested this deep")), "{e:?}");
+        assert!(e.iter().any(|m| m.contains("an owner's elements can't be views klc doesn't follow")), "{e:?}");
+        assert!(!e.iter().any(|m| m.contains("nested this deep")), "{e:?}");
     });
     }
 }

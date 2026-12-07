@@ -240,7 +240,7 @@ fn lt2u_admitted(prog: &Program, m: &Mono, flagged: std::collections::HashSet<Fu
     for &id in m.insts.values() {
         let Some((g, targs)) = &prog.funcs[id].inst else { continue };
         let lib = crate::lt2u::lib_template(prog, *g);
-        if !lib && targs.iter().any(|a| crate::lt2u::ro_pva(a, &d)) || lib && targs.iter().any(|a| crate::lt2u::holds_marked(a, &d, 0)) {
+        if !lib && targs.iter().any(|a| crate::lt2u::ro_pva(a, &d)) || lib && targs.iter().any(|a| crate::lt2u::holds_marked(a, &d)) {
             set.insert(id);
         }
     }
