@@ -523,7 +523,9 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
 pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     // (A view struct that holds itself through an owner, `struct List<'a>
     // { s: str, next: Option<box List> }` (milestone LT-S): what the inner
-    // one views is what the outer one does, so it adds nothing.)
+    // one views is what the outer one does, so it adds nothing. A cycle
+    // cut, exact, not a limit: the outer call collects every target the
+    // inner one would, BLOCKER 3's audit.)
     let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
     if vs && VT_STACK.with(|st| st.borrow().contains(t)) {
         return Vec::new();
@@ -540,6 +542,57 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
 
 thread_local! {
     static VT_STACK: std::cell::RefCell<Vec<Type>> = const { std::cell::RefCell::new(Vec::new()) };
+    static TOO_DEEP: RefCell<Option<(String, Option<crate::diag::Span>)>> = const { RefCell::new(None) };
+    static SITE: Cell<Option<crate::diag::Span>> = const { Cell::new(None) };
+}
+
+/// How deep klc's walks over a type go (BLOCKER 3 of LT2u's fix round 2
+/// check): far past any written type, a safety net only. A walk that can
+/// meet a type again (through a struct's fields or an enum's payloads)
+/// carries the types on its path and cuts a repeat exactly, so only depth
+/// itself reaches this; past it a walk gives its conservative answer and
+/// records the type (`too_deep`), and the program is refused.
+pub const TYPE_DEPTH_CAP: usize = 256;
+
+/// A walk over a type stopped at its depth limit (BLOCKER 3 of LT2u's fix
+/// round 2 check): the walk gives its conservative answer, and the type
+/// is recorded here, so the checker refuses the whole program ("not yet:
+/// klc doesn't follow types nested this deep", `lt2u::too_deep_refusal`)
+/// whatever its callers made of that answer. The first one, with the
+/// site being checked when it was met.
+pub fn too_deep(t: &Type, d: &Defs) {
+    TOO_DEEP.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.is_none() {
+            *c = Some((shown_short(t, d), SITE.with(|s| s.get())));
+        }
+    });
+}
+
+/// Type `t` as shown, cut to 80 characters (a type past `TYPE_DEPTH_CAP`
+/// is long).
+pub fn shown_short(t: &Type, d: &Defs) -> String {
+    let s = type_name(t, *d, Form::Shown).to_string();
+    match s.char_indices().nth(80) {
+        Some((k, _)) => format!("{}...", &s[..k]),
+        None => s,
+    }
+}
+
+/// The first type a walk stopped at (`too_deep`), taken.
+pub fn take_too_deep() -> Option<(String, Option<crate::diag::Span>)> {
+    TOO_DEEP.with(|c| c.borrow_mut().take())
+}
+
+/// Forget any recorded type and site (a new check starts).
+pub fn reset_too_deep() {
+    TOO_DEEP.with(|c| *c.borrow_mut() = None);
+    SITE.with(|s| s.set(None));
+}
+
+/// The expression being checked, for `too_deep`'s report.
+pub fn set_site(span: crate::diag::Span) {
+    SITE.with(|s| s.set(Some(span)));
 }
 
 /// Is `t` an owner type of LT-S's rule 1 (plan §38.5.11): `[dyn]T`,
@@ -610,8 +663,13 @@ pub fn lts_owner(t: &Type, d: &Defs) -> bool {
 /// sites.)
 pub fn holds_held(t: &Type, d: &Defs) -> bool {
     fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 {
-            return false;
+        // (Through tuples' elements and `Option`s' and `Result`s' arguments
+        // only: no cycle, so the answer is exact. Past the cap, BLOCKER 3's
+        // audit: `true`, the safe answer, holds what LT-S follows; and the
+        // program is refused.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
+            return true;
         }
         if view_struct(t, d) || lts_owner(t, d) {
             return true;
@@ -636,7 +694,13 @@ pub fn held_target(t: &Type, d: &Defs) -> bool {
 /// `Result` holding one (where the mixed rule is lifted)?
 pub fn owning_view_value(t: &Type, d: &Defs) -> bool {
     fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 || !owns(t, d) {
+        // (Structural, as `holds_held`: exact. Past the cap: `true`, the
+        // safe answer; refused, `too_deep`.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
+            return true;
+        }
+        if !owns(t, d) {
             return false;
         }
         if lts_owner(t, d) || view_struct(t, d) {
@@ -717,8 +781,11 @@ pub fn view_struct(t: &Type, d: &Defs) -> bool {
 /// itself, or a tuple, `Option` or `Result` holding one (by value)?
 pub fn holds_view_struct(t: &Type, d: &Defs) -> bool {
     fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 {
-            return false;
+        // (Structural, as `holds_held`: exact. Past the cap: `true`, the
+        // safe answer, holds a view struct; refused, `too_deep`.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
+            return true;
         }
         if view_struct(t, d) {
             return true;
@@ -753,10 +820,24 @@ pub fn viewed_struct(t: &Type, d: &Defs) -> Option<Type> {
 /// at any depth through by-value view struct fields, tuples, `Option`s,
 /// `Result`s and payloads; a type parameter counts as writable.
 pub fn holds_writable(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 {
+    fn go(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> bool {
+        // (A view struct holding itself is met again on its own path: it
+        // adds nothing the outer walk doesn't see, an exact cut. Past the
+        // cap: `true`, the safe answer; refused, `too_deep`.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
             return true;
         }
+        if path.contains(t) {
+            return false;
+        }
+        path.push(t.clone());
+        let r = go_in(t, d, depth, path);
+        path.pop();
+        r
+    }
+    fn go_in(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> bool {
+        let mut go = |t: &Type, d: &Defs, depth: usize| go(t, d, depth, path);
         match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
             Type::Param(_) => true,
@@ -770,7 +851,7 @@ pub fn holds_writable(t: &Type, d: &Defs) -> bool {
             _ => false,
         }
     }
-    go(t, d, 0)
+    go(t, d, 0, &mut Vec::new())
 }
 
 /// Does the drop glue of a value of type `t` reach the program's `impl
@@ -779,7 +860,10 @@ pub fn holds_writable(t: &Type, d: &Defs) -> bool {
 /// or `[dyn]`'s target's? (A `box dyn` or a type parameter: may.)
 pub fn drop_runs_code(t: &Type, d: &Defs) -> bool {
     fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
-        if seen.contains(t) || seen.len() > 64 {
+        // (A type already walked adds nothing: an exact cut, and it ends the
+        // walk, so no size limit is needed; BLOCKER 3 of LT2u's fix round 2
+        // check took out the old one, 64 types, past which it said no.)
+        if seen.contains(t) {
             return false;
         }
         match t {
@@ -862,7 +946,11 @@ pub fn borrowing_iters(t: &Type, d: &Defs) -> Vec<Type> {
 /// sequences, the built review's NIT 4).
 pub fn borrowing_iters_all(t: &Type, d: &Defs) -> Vec<Type> {
     fn walk(t: &Type, d: &Defs, depth: usize, out: &mut Vec<Type>) {
-        if depth > 16 {
+        // (Through type arguments, tuples' elements and owners only: no
+        // cycle, so the list is exact. Past the cap: the safe answer, more
+        // iterators, can't be named; the program is refused, `too_deep`.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
             return;
         }
         match t {
@@ -962,12 +1050,22 @@ pub fn owner_value(t: &Type, d: &Defs) -> bool {
 /// `Result`s, instances' fields and enums' variants, views, and closures'
 /// captures.
 pub fn held_closures(t: &Type, d: &Defs, out: &mut Vec<StructId>) {
-    fn go(t: &Type, d: &Defs, out: &mut Vec<StructId>, depth: usize) {
-        if depth > 16 || !view_like(t, d) {
+    fn go(t: &Type, d: &Defs, out: &mut Vec<StructId>, depth: usize, path: &mut Vec<Type>) {
+        // (A type met again on its own path, a view struct holding itself
+        // through an owner, adds no closure the outer walk doesn't list: an
+        // exact cut, BLOCKER 3 of LT2u's fix round 2 check, in place of the
+        // old depth 16. Past the cap: the safe answer, holds a closure,
+        // can't be named by this list; the program is refused, `too_deep`.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
             return;
         }
+        if path.contains(t) || !view_like(t, d) {
+            return;
+        }
+        path.push(t.clone());
         match t {
-            Type::Ptr(e, _) | Type::Slice(e, _) => go(e, d, out, depth + 1),
+            Type::Ptr(e, _) | Type::Slice(e, _) => go(e, d, out, depth + 1, path),
             Type::Struct(id) => {
                 let s = &d.structs[*id];
                 let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
@@ -975,41 +1073,53 @@ pub fn held_closures(t: &Type, d: &Defs, out: &mut Vec<StructId>) {
                     out.push(tm);
                 }
                 for (_, f) in &s.fields {
-                    go(f, d, out, depth + 1);
+                    go(f, d, out, depth + 1, path);
                 }
             }
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().for_each(|a| go(a, d, out, depth + 1)),
-                None => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(f, d, out, depth + 1))),
+                Some((_, args)) => args.iter().for_each(|a| go(a, d, out, depth + 1, path)),
+                None => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(f, d, out, depth + 1, path))),
             },
             _ => {}
         }
+        path.pop();
     }
-    go(t, d, out, 0)
+    go(t, d, out, 0, &mut Vec::new())
 }
 
 /// Does a value of type `t` hold a view instance (milestone V-a): itself,
 /// a view of one, or a tuple, `Option`, `Result`, instance or closure
 /// holding one?
 pub fn holds_view_instance(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 || !view_like(t, d) {
+    fn go(t: &Type, d: &Defs, depth: usize, path: &mut Vec<Type>) -> bool {
+        // (A type met again on its own path adds nothing: an exact cut,
+        // BLOCKER 3 of LT2u's fix round 2 check, in place of the old depth
+        // 16. Past the cap: `true`, the safe answer, holds a view instance;
+        // refused, `too_deep`.)
+        if depth > TYPE_DEPTH_CAP {
+            too_deep(t, d);
+            return true;
+        }
+        if path.contains(t) || !view_like(t, d) {
             return false;
         }
         if view_instance(t, d) {
             return true;
         }
-        match t {
-            Type::Ptr(e, _) => go(e, d, depth + 1),
-            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+        path.push(t.clone());
+        let r = match t {
+            Type::Ptr(e, _) => go(e, d, depth + 1, path),
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1, path)),
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
+                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1, path)),
                 None => false,
             },
             _ => false,
-        }
+        };
+        path.pop();
+        r
     }
-    go(t, d, 0)
+    go(t, d, 0, &mut Vec::new())
 }
 
 /// A value of type `t` treated as a tuple by the loans (milestone V-a,
@@ -1077,7 +1187,8 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
 /// or in an `Option` or `Result`?
 pub fn view_writes(t: &Type, d: &Defs) -> bool {
     // (A view struct holding itself through an owner, milestone LT-S: the
-    // inner one writes where the outer one does.)
+    // inner one writes where the outer one does. A cycle cut, exact, not a
+    // limit, BLOCKER 3's audit.)
     let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
     if vs && VW_STACK.with(|st| st.borrow().contains(t)) {
         return false;

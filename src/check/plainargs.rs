@@ -212,11 +212,26 @@ pub(crate) fn is_pva(t: &Type, d: &crate::types::Defs) -> bool {
 /// verdict (LD27), not here. `holds_writable` itself is unchanged for its
 /// callers.
 pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
-    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
-        use crate::types::View;
-        if depth > 16 {
+    fn go(t: &Type, d: &crate::types::Defs, depth: usize, path: &mut Vec<Type>) -> bool {
+        // (A struct or enum met again on its own path adds nothing the outer
+        // walk doesn't see: an exact cut, BLOCKER 3 of LT2u's fix round 2
+        // check, in place of the old depth 16. Past the cap: `true`, the
+        // safe answer, refuse; and the program is refused.)
+        if depth > crate::types::TYPE_DEPTH_CAP {
+            crate::types::too_deep(t, d);
             return true;
         }
+        if path.contains(t) {
+            return false;
+        }
+        path.push(t.clone());
+        let r = go_one(t, d, depth, path);
+        path.pop();
+        r
+    }
+    fn go_one(t: &Type, d: &crate::types::Defs, depth: usize, path: &mut Vec<Type>) -> bool {
+        use crate::types::View;
+        let mut go = |t: &Type, d: &crate::types::Defs, depth: usize| go(t, d, depth, path);
         match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
             Type::DynPtr(_, View::Mut | View::Const) => true,
@@ -237,7 +252,7 @@ pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
             _ => false,
         }
     }
-    crate::types::holds_writable(t, d) || go(t, d, 0)
+    crate::types::holds_writable(t, d) || go(t, d, 0, &mut Vec::new())
 }
 
 /// R6 (LD230, LD247): does a plain view argument's drop glue run code?
@@ -246,7 +261,10 @@ pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
 pub(crate) fn drop_code(t: &Type, d: &crate::types::Defs) -> bool {
     fn go(t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>) -> bool {
         use crate::types::View;
-        if seen.contains(t) || seen.len() > 64 {
+        // (A type already walked adds nothing: an exact cut, and it ends the
+        // walk, so no size limit is needed; BLOCKER 3 of LT2u's fix round 2
+        // check took out the old one, 64 types, past which it said no.)
+        if seen.contains(t) {
             return false;
         }
         match t {
@@ -281,7 +299,11 @@ pub(crate) fn drop_code(t: &Type, d: &crate::types::Defs) -> bool {
 /// a `[dyn]` of a library view instance. None when there is none.
 pub(crate) fn hidden_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
     fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> Option<Type> {
-        if depth > 16 {
+        // (Through `Option`s', `Result`s' and tuples' elements and the
+        // library's instances: no cycle, so exact. Past the cap: `t`, the
+        // safe answer, refuse; and the program is refused, BLOCKER 3.)
+        if depth > crate::types::TYPE_DEPTH_CAP {
+            crate::types::too_deep(t, d);
             return Some(t.clone());
         }
         if let Some(e) = crate::types::owner_elem(t) {

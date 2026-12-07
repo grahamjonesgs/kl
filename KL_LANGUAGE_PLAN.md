@@ -50010,3 +50010,44 @@ docs only (one comment in plainargs.rs):
   R9H-f: leave out `clone` for a type with a `Drop`, and for a type
   parameter say "bound `T: Clone` and copy it, or `T: Copy`". A help-text
   change only; no verdict changes.
+
+**Fix round 2 check** (review1.md's "Fix round 2 check": every earlier
+finding closed; new: BLOCKER 3 and NIT 4).
+
+- **BLOCKER 3 (LT2u-16): a walk's depth limit failed open.** `formable`
+  said "formable" past depth 16, so a `[dyn]` 17 levels deep around a
+  marked `W<str>` in a literal's field was accepted and a use after free
+  (d17c, d18c). The ruling: every depth- or visited-limited walk LT2u
+  added, changed or relies on gives the conservative answer past its
+  limit, and a program that meets one is refused. The audit, walk by walk:
+  - **No real limit left.** Each walk is exact for any written type:
+    - *structural* walks (through type arguments, tuples' elements,
+      `Option`s, owners, views, function types; no cycle): `holds_marked`,
+      `holds_unmarked_instance`, `mark` (into fields only when freshly
+      marking, once per instance), `params_in`, `occurrences`,
+      `holds_held`, `owning_view_value`, `holds_view_struct`,
+      `borrowing_iters_all`, plainargs' `hidden_owner`: the old depths 16
+      and 24 are gone;
+    - walks that enter *struct fields or payloads* (so a recursive type
+      meets itself) carry the types on their path and cut a repeat, exact
+      for an any/union answer since the outer walk sees the same subtree:
+      `formable`, `writable_dest`, `held_closures`, `holds_view_instance`,
+      `holds_writable`, plainargs' `pva_writable`;
+    - *visited sets* (`drop_runs_code`, plainargs' `drop_code`, `reaches`)
+      lost their 64-type cap, past which they said no; `VT_STACK`,
+      `VW_STACK` and `seen` are exact cycle cuts (commented so).
+  - **A safety cap.** `types::TYPE_DEPTH_CAP` (256), far past any written
+    type. Past it each walk gives its conservative answer (not formable,
+    holds a view, refuse, `true`; a list that can't name the rest), with
+    the safe one said in a comment, and records the type
+    (`types::too_deep`). Since callers read answers both ways, the
+    checker refuses the whole program at fixed points (after the check,
+    after own.rs and borrow.rs, after mono, before returning, after
+    lowering): "not yet: klc doesn't follow types nested this deep"
+    (`lt2u::too_deep_refusal`), at the expression being checked. A cost:
+    a type nested 300 deep holding a plain view (cap300; main refuses it
+    with U's text). Main's programs never reach it (cmp).
+  - **Tests.** tests/fail lt2u_fr2_d17c, d18c (now refused for their own
+    reason); unit tests `depth_caps::*`, one per walk past the cap (and
+    past the old 16 where it changed an answer), and a program past the
+    cap, on a big stack as klc runs.

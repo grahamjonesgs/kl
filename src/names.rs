@@ -1644,6 +1644,9 @@ fn reserved_names(module: &ast::Module, diags: &mut Diags) {
 }
 
 pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> Globals {
+    // (A new front end: no type walk has stopped at its limit yet, LT2u's
+    // BLOCKER 3, `types::too_deep`.)
+    crate::types::reset_too_deep();
     reserved_names(module, diags);
     let mut g = Globals {
         structs: Structs::default(),

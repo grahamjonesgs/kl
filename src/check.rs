@@ -407,6 +407,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // only its bodies make.)
     let type_spans = (g.struct_spans.clone(), g.enum_spans.clone());
     crate::lt2u::recursive_views(&g.defs(), &type_spans, diags);
+    crate::lt2u::too_deep_refusal(diags);
     if diags.has_errors() {
         return None;
     }
@@ -517,6 +518,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         plans
     };
     hidden_names(diags);
+    crate::lt2u::too_deep_refusal(diags);
     if diags.has_errors() {
         return None;
     }
@@ -533,6 +535,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // The instances of generic code (milestone U, mono.rs).
     crate::mono::instantiate(&mut prog, diags);
     name_dyn_enums(&mut prog);
+    crate::lt2u::too_deep_refusal(diags);
     if diags.has_errors() {
         return None;
     }
@@ -578,6 +581,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // Literals that can make a live all-zero value of a type with a
     // `Drop` (milestone A, AD30), per instance.
     crate::drops::all_zero_warnings(&prog, diags);
+    // (The last of the type walks' limits, LT2u's BLOCKER 3.)
+    crate::lt2u::too_deep_refusal(diags);
+    if diags.has_errors() {
+        return None;
+    }
     Some(prog)
 }
 
@@ -4385,6 +4393,9 @@ impl FnChecker<'_> {
     /// completes (`f(return)`, `x + loop {}`), neither does the expression:
     /// its type becomes Never, and lowering stops after that operand.
     fn expr(&mut self, e: &ast::Expr, expected: Option<&Type>) -> hir::Expr {
+        // (Where a type walk that stops at its limit is reported, LT2u's
+        // BLOCKER 3.)
+        crate::types::set_site(e.span);
         let refused = matches!(expected, Some(Type::Error));
         self.refused_ctx += u32::from(refused);
         let mut x = self.expr_inner(e, expected);

@@ -1,0 +1,31 @@
+// Milestone LT2u (plan §38.37.16): BLOCKER 3 of the fix round 2 check: a [dyn] 17 deep around a marked W<str> in a literal's field was accepted (formable stopped at depth 16) and a use after free; every walk is now exact.
+// depth, W<str> marked first by a literal: 17 nested [dyn] around W<T> in a field (formable stops at 16).
+struct W<T> { v: T }
+struct H<T> { v: T, k: [dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn][dyn]W<T> }
+fn main() {
+    let w0 = W { v: "a" };
+    let s = format("hello");
+    var t = H { v: s[0..2], k: [] };
+    t.k.push([]);
+    t.k[0].push([]);
+    t.k[0][0].push([]);
+    t.k[0][0][0].push([]);
+    t.k[0][0][0][0].push([]);
+    t.k[0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0].push([]);
+    t.k[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0].push(W { v: s[1..3] });
+    drop(s);
+    let junk = format("XXXXXXXX");
+    print(t.k[0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0][0].v, " ", junk, "\n");
+}
+
+// error: an owner's elements can't be views klc doesn't follow (W<str>)
