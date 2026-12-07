@@ -481,6 +481,17 @@ fn rename_sample() -> Vec<PathBuf> {
 
 #[test]
 fn rename_keeps_the_program() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // with KL_RENAME_ALL=1 it takes every tests/run file, and
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(rename_keeps_the_program_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn rename_keeps_the_program_on_klc_stack() {
     let mut fails = Vec::new();
     let mut total = 0;
     let progs = rename_sample();
@@ -500,6 +511,17 @@ fn rename_keeps_the_program() {
 /// numbers its length moves), and renaming it back gives the original.
 #[test]
 fn rename_to_other_names() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // with KL_RENAME_ALL=1 it takes every tests/run file, and
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(rename_to_other_names_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn rename_to_other_names_on_klc_stack() {
     let mut fails = Vec::new();
     let progs = rename_sample();
     let take = if std::env::var_os("KL_RENAME_ALL").is_some() { progs.len() } else { 8 };
@@ -1388,6 +1410,17 @@ fn rename_requests_odd_places() {
 
 #[test]
 fn same_def_maps_each_definition() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // with KL_RENAME_ALL=1 it takes every tests/run file, and
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(same_def_maps_each_definition_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn same_def_maps_each_definition_on_klc_stack() {
     // Each definition of a program found again by its declaration, and
     // by no other kind of definition declared there.
     for p in rename_sample() {

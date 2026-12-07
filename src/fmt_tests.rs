@@ -351,6 +351,16 @@ fn guide_fences() -> Vec<(String, String)> {
 /// `fail` fences) are refused.
 #[test]
 fn repository_formats_idempotently() {
+    // On klc's own stack, as `klc fmt` runs (main.rs `STACK`): it formats
+    // every tests/ file, and tests/run/lt2u_fr3_g*'s types nested 300 deep
+    // are too deep for a test thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(repository_formats_idempotently_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn repository_formats_idempotently_on_klc_stack() {
     // (tests/fail has a file that isn't UTF-8, which klc fmt refuses.)
     let mut inputs: Vec<(String, String)> = kl_files().into_iter().filter_map(|p| Some((p.display().to_string(), std::fs::read_to_string(&p).ok()?))).collect();
     assert!(inputs.len() > 400, "only {} files", inputs.len());
@@ -446,6 +456,16 @@ fn mutate(s: &str, rng: &mut Rng) -> String {
 /// the number of mutants (4000), KL_FMT_FUZZ_SEED the generator's seed.
 #[test]
 fn fuzz_mutations() {
+    // On klc's own stack, as `klc fmt` runs (main.rs `STACK`): it formats
+    // every tests/ file, and tests/run/lt2u_fr3_g*'s types nested 300 deep
+    // are too deep for a test thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_mutations_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn fuzz_mutations_on_klc_stack() {
     let files = kl_files();
     let rounds: usize = std::env::var("KL_FMT_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(4000);
     let seed = std::env::var("KL_FMT_FUZZ_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(0x9e37_79b9_7f4a_7c15);
