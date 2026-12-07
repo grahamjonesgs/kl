@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe fv_b09b_owner_for_in_callee_ok: a cost (LD726's class): a store through a for loop's view in a callee keeps main's refusal; rustc accepts the iter_mut twin; the final verification's NIT 6.
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn put<'a>(v: *[dyn]S<'a>, t: str<'a>) { for x in v { x.f = t; } }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var v: [dyn]S = []; v.push(S { f: a[..], n: 0 }); v.push(S { f: a[..], n: 0 });
+    put(&v, b[..]);
+    print(v[0].f, v[1].f, "\n");
+}
+
+// error: can't store `t` in `x.f`: through `x`, a `S` may only take views of what it holds

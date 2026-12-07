@@ -2689,6 +2689,20 @@ fn lt3b_review_nits() {
     assert!(t.contains("the sequences they iterate can't be changed or freed"), "{t}");
 }
 
+/// Milestone LT1+ (plan §38.35, T1, LD525): the hover of a function with a
+/// store effect (a setter), which has no syntax; none on one without.
+#[test]
+fn hover_store_effect_lt1p() {
+    let text = "struct S<'a> { f: str, n: i64 }\n\nimpl S {\n    fn set(var self, t: str<'a>) { self.f = t; }\n    fn len(var self) -> i64 { self.f.len }\n}\n\nfn main() {\n    let a = format(\"one\");\n    let b = format(\"two\");\n    var s = S { f: a[..], n: 0 };\n    s.set(b[..]);\n    print(s.len(), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let s = hover_at(&mut h, text, "s.set(", 3);
+    assert!(s.contains("fn S.set(var self, t: str<'a>)") && s.contains("a store effect"), "{s}");
+    let l = hover_at(&mut h, text, "s.len()", 3);
+    assert!(!l.contains("a store effect"), "{l}");
+}
+
 /// Milestone LT2x (plan §38.36, LD569): the hover of a holder local, and
 /// the quick fixes QF1 (`+ 'a` on a program's parameter), QF2 (`-> box dyn
 /// Tr + 'a`) and QF3 (`'_` named), each offered only when the edited

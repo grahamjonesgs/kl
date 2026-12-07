@@ -132,8 +132,9 @@ fn held_writes_attacks() {
     refused("direct", &looped("", "x.w.push(1); let e = &x.w[0]; v.clear(); print(*e, \"\\n\");", ""), "while a view of `v` is in use");
     // 6: through a read-only owner the held view is read-only (LD92).
     refused("ro", "struct W<'a> { w: *[dyn]i64 }\nfn g(a: *const [dyn]W) { for x in a { x.w.push(1); } }\nfn main() {}\n", "`push` changes the `[dyn]`, and `x.w` is read-only");
-    // 8: a store of a child of the held view into the element (LD78).
-    refused("store", "struct P<'a> { w: *[dyn]i64, r: *const i64 }\nfn main() {\n    var v: [dyn]i64 = []; v.push(7);\n    var z: [dyn]i64 = []; z.push(0);\n    var ps: [dyn]P = []; ps.push(P { w: &v, r: &z[0] });\n    for x in &ps { x.r = &x.w[0]; x.w.push(1); print(*x.r, \"\\n\"); }\n}\n", "may only take views of what it holds");
+    // 8: a store of a child of the held view into the element (LD78;
+    // milestone LT1+: a flow into the local `ps`, refused at the push).
+    refused("store", "struct P<'a> { w: *[dyn]i64, r: *const i64 }\nfn main() {\n    var v: [dyn]i64 = []; v.push(7);\n    var z: [dyn]i64 = []; z.push(0);\n    var ps: [dyn]P = []; ps.push(P { w: &v, r: &z[0] });\n    for x in &ps { x.r = &x.w[0]; x.w.push(1); print(*x.r, \"\\n\"); }\n}\n", "cannot append to `v` while a read-only view of `v[..]` is in use");
     // 9: a callee given the owner and a view of what it holds.
     refused("args", "struct W<'a> { w: *[dyn]i64 }\nfn g(a: *[dyn]W, v: *[dyn]i64) { for x in a { let e = &x.w[0]; v.push(1); print(*e, \"\\n\"); } }\nfn main() {\n    var v: [dyn]i64 = []; v.push(7);\n    var ws: [dyn]W = []; ws.push(W { w: &v });\n    g(&ws, &v);\n}\n", "this call gets two views of `v`");
 }

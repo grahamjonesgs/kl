@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35): the final verification's control for BLOCKER 1: read-only uses of both views after the store.
+struct In<'a> { w: *[dyn]i64, k: i64 }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn put<'a, 'b>(p: *Two<'a, 'b>, t: *'b [dyn]i64) {
+    p.y.w = t;
+    let e = &p.y.w[0];
+    print(t.len, *e, "\n");
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(10);
+    var v2: [dyn]i64 = []; v2.push(20);
+    var v3: [dyn]i64 = []; v3.push(30);
+    var two = Two { x: In { w: &v1, k: 0 }, y: In { w: &v2, k: 0 } };
+    put(&two, &v3);
+}
+
+// out: 130

@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+ (it was refused before; rustc accepts it).
 // Milestone LT1 (plan §38.5.4, LD48, LD111, u10): naming the struct's
 // lifetime doesn't make a setter: storing another value's views through a
 // view is Vbf-23's refusal still.
@@ -16,4 +17,4 @@ fn main() {
     print(l.s, "\n");
 }
 
-// error: can't store `t` in `self.s`: through `self`, a `L` may only take views of what it holds
+// out: b

@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe br_p31_take_box_view_struct: a cost carried over from main (LD59, LD727): take of a local whose empty value would hold null views stays refused; rustc accepts it.
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    let a = format("one");
+    var bx = box S { f: a[..], n: 1 };
+    let old = take(&bx);
+    print(old.f, "\n");
+    print(bx.f, "|", bx.n, "\n");
+}
+
+// error: `take` would move `bx`'s views out where klc can't follow them

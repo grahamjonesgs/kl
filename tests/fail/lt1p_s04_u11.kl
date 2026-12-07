@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe s04_u11: u11: a store across lifetimes, then the source dies (rustc E0597).
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn f<'a, 'b: 'a>(p: *Two<'a, 'b>) { p.x = p.y; }
+fn main() {
+    let s1 = format("x");
+    var t = Two { x: s1[..], y: "" };
+    { let s2 = format("y"); t.y = s2[..]; f(&t); t.y = ""; }
+    print(t.x, "\n");
+}
+
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

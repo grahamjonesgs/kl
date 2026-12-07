@@ -1,0 +1,10 @@
+// Milestone LT1+ (plan §38.35), probe s15_push_then_free: a push through a view, then the text dies (F7; rustc E0597).
+struct L<'a> { s: str }
+fn add<'a>(all: *[dyn]L<'a>, l: L<'a>) { all.push(l); }
+fn main() {
+    var all: [dyn]L = [];
+    { let t = format("ab"); add(&all, L { s: t[..] }); }
+    print(all[0].s, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

@@ -3189,8 +3189,10 @@ Lexer`, which binds it). Unwritten lifetimes follow Rust's elision as Kl
 reads it: one candidate parameter, the receiver of a method among
 several, a view struct's held lifetime when the body returns only what it
 holds, `'static` with none. Lifetimes in a trait's methods, `+ 'a` on a
-trait object but at the top of a parameter or result, `*str<'a>`, a
-global's type and a setter that stores through a signature are "not yet".
+trait object but at the top of a parameter or result, `*str<'a>` and a
+global's type are "not yet". Setters store another value's views through
+a view when its lifetime outlives the place (`fn reset(var self, t:
+str<'a>)`), and every direct caller follows the store (milestone LT1+).
 The guide's chapter 6 (Lifetimes) and 21; tests/run/lifetimes_*.kl and
 tests/fail/lifetimes_*.kl. **LT2x** (§38.36): a body's `box dyn` may hold
 a view struct or view closure (its bound inferred), a signature may write

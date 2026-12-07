@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe s01_setter_free_new: the new text dies while the struct is used (rustc E0597).
+struct Rest<'a> { s: str }
+impl Rest { fn set(var self, t: str<'a>) { self.s = t; } }
+fn main() {
+    let a = format("one");
+    var r = Rest { s: a[..] };
+    { let b = format("two"); r.set(b[..]); }
+    print(r.s, "\n");
+}
+
+// error: `b` is dropped here, at the end of its block, while a view of it is in use

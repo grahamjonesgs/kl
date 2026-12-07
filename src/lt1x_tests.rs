@@ -404,21 +404,21 @@ fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: N
 #[test]
 fn r1_refusals() {
     seed(&[]);
-    // (a) a local view (c01).
-    let e = held_refusal(&format!("{LEXER}fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: None }}; let q = &lx; q.peeked = Some(q.src[0..1]); print(lx.peeked.unwrap(), \"\\n\"); }}\n"));
-    assert!(e.contains("through a local view (`q`), a part takes only its own views"), "{e}");
+    // (a) a local view (c01): milestone LT1+'s local flow (F1), accepted.
+    accepted(&format!("{LEXER}fn main() {{ let t = format(\"ab\"); var lx = Lexer {{ src: t, pos: 0, peeked: None }}; let q = &lx; q.peeked = Some(q.src[0..1]); print(lx.peeked.unwrap(), \"\\n\"); }}\n"));
     // (a) a view read from a held position (c10).
     let e = held_refusal(&format!("{S2}struct O2<'a> {{ sv: *S, n: i64 }}
 impl O2 {{ fn m2(var self) {{ self.sv.r1 = self.sv.r2; }} }}
 fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var v2: [dyn]i64 = []; v2.push(2); var s = S {{ r1: &v1, r2: &v2 }}; {{ var o = O2 {{ sv: &s, n: 0 }}; o.m2(); }} print(s.r1[0], \"\\n\"); }}
 "));
     assert!(e.contains("`self.sv` is a view `self` holds: store through `sv`'s own parameter"), "{e}");
-    // (b) a value read through a view the target holds (c11, LD162, LD164).
-    let e = held_refusal(&format!("{S2}struct O<'a> {{ sv: *const S, x: *const [dyn]i64 }}
+    // (b) a value read through a view the target holds (c11, LD162, LD164):
+    // milestone LT1+'s self-flow (F1), accepted.
+    accepted(&format!("{S2}struct O<'a> {{ sv: *const S, x: *const [dyn]i64 }}
 impl O {{ fn m(var self) {{ self.x = self.sv.r1; }} }}
 fn main() {{ var v1: [dyn]i64 = []; v1.push(1); var v2: [dyn]i64 = []; v2.push(2); let s = S {{ r1: &v1, r2: &v2 }}; var o = O {{ sv: &s, x: &v2 }}; o.m(); print(o.x[0], \"\\n\"); }}
 "));
-    assert!(e.contains("`self.sv.r1` is read through a view `self` holds, not from `self`'s own parts"), "{e}");
+
     // (c) a child stored across parts (c08): LT1's notes.
     let e = held_refusal("struct S<'a> { p: *const i64, r2: *const [dyn]i64 }
 impl S { fn point(var self) { self.p = &self.r2[0]; } }

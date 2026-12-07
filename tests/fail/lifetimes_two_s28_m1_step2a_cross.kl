@@ -14,3 +14,6 @@ fn main() {
 }
 
 // error: can't store `p.y` in `p.x`: through `p`, a `Two` may only take views of what it holds
+// Milestone LT1+ (the built review's MINOR 4): the text pinned.
+// error: a setter's value must live as long as what it is stored in: a parameter's own view (not one made through it, or a local's) whose lifetime outlives the place's, named in the signature (`t: str<'a>`)
+// error: a store across its lifetimes needs the value's to outlive the destination's (`'b: 'a`)

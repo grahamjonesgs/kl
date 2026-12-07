@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35): probe w06_u11_across_lifetimes (rustc accepts it).
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn f<'a, 'b: 'a>(p: *Two<'a, 'b>) { p.x = p.y; }
+fn main() {
+    let s1 = format("x");
+    let s2 = format("y");
+    var t = Two { x: s1[..], y: s2[..] };
+    f(&t);
+    print(t.x, "\n");
+}
+
+// out: y

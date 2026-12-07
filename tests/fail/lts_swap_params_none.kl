@@ -16,3 +16,5 @@ fn main() {
 }
 
 // error: `swap` through `a`, a view of a view-holding `[dyn]S`, would move its views between holders
+// Milestone LT1+ (the built review's MINOR 4): the text pinned.
+// error: (Kl doesn't follow an owner's views swapped through a view yet)

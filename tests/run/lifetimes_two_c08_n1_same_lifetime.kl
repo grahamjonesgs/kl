@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+ (it was refused before; rustc accepts it).
 // Milestone LT1b-2 (plan §38.30.6, probe c08 (with LT1x)): review n1
 // (m06): `Two<'a, 'a>` in a signature, a store between its two indexes.
 // The design expects: REF (R1 (c) by index: LD274).
@@ -11,4 +12,4 @@ fn main() {
     print(t.x, "\n");
 }
 
-// error: can't store `p.y` in `p.x`: through `p`, a `Two` may only take views of what it holds
+// out: x

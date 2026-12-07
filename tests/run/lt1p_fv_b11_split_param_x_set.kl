@@ -1,0 +1,16 @@
+// Milestone LT1+ (plan §38.35): F5 with the lent view's path (the final verification's MINOR 3): a setter through p.x of a split parameter (rustc accepts it).
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+struct In<'a> { s: str }
+impl In { fn set(var self, t: str<'a>) { self.s = t; } }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn relay<'a, 'b>(p: *Two<'a, 'b>, t: str<'a>) { p.x.set(t); }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var two = Two { x: In { s: a[..] }, y: In { s: a[..] } };
+    relay(&two, b[..]);
+    print(two.x.s, "\n");
+}
+
+// out: two

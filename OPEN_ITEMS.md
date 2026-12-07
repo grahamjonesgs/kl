@@ -2505,6 +2505,106 @@ answers:
 Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
 LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
 
+**LT1+ designed** (LT1p-0, 2026-12-06, branch `lt1p`; plan §38.35,
+LD500–LD531, decided by Claude for Graham to review; not reviewed yet).
+The flows, in four steps: **LT1p-a** store effects (F1: a store into what
+a parameter points to may take any parameter's views whose lifetime
+outlives the place's; F2: one `Ev::Flow` joins the stored loans into
+every variable that may read the place, snapshots included, and forgets
+their records; F3: a function flows when a store or a callee's flow
+reaches its own parameter, a fixpoint over passes, no syntax; F4: its
+callers route it by its signature, as Rust's invariance; F5: a flow into
+the caller's parameter is the caller's, checked by S1; F6: no function
+value, trait method or closure flows into a parameter); **LT1p-b** stores,
+pushes, swaps and `take` through views of owners (LD78, LD59 lifted);
+**LT1p-c** `&` of places holding `str`s or read-only views (`&x` of a
+`str` local, VB7, VB50/55, tuples and `Option`s), their types in
+signatures (`*str<'a>`), V-b1's hidden held sets widened per program,
+own.rs failing closed on reads through them; **LT1p-d** tools (hover of a
+function's store effect, the quick fix `t: str<'a>`, `klc doc`, a
+provenance note) and the guide's "Setters" and "Pointers to views".
+- **Corpus** (~/.cache/kl-lt1p-tmp): the V-b1 corpus's 68 setters (39
+  accepted as rustc does, 29 refused as rustc does, by the flow's union)
+  and 62 probes (25 wins, 22 soundness, 8 costs, 7 governing); no new
+  Kl-only program (g03's class is main's, LD528). c11, c10, c01, u11's
+  safe form, the swaps and `&lx.src` are won; c08, c09, c12–c14, R5's
+  children and writable views behind views stay refused.
+- **Governing rule:** F1 runs only where Vbf-23 and LT1x's R1 refuse, the
+  `&` forms and signatures are main's refusals, `held_view` and own.rs's
+  marks need them; LT1x's merge is unchanged for xpart callees. About 35
+  tests/fail programs change (9 move to tests/run; §38.35.3.2).
+- **Size** ≈ +1,860 src and +400 unit tests (≈ +2,260), 1.33 times the
+  plan's ≈ +1,700; range 1.1× to 1.65×.
+- **Least certain:** the widened held sets over ~50 borrow.rs sites; the
+  depth claim for flows through held views (w18, c10, c11); `Ev::Flow`'s
+  set `U`; F3's passes with mono; own.rs's read shapes.
+- **Left for LT2u:** R4 (`put<T>`), LD43's copy, `Peekable.peek`/`next_if`;
+  writable views behind views wait for LT2w; trait methods that flow, a
+  later step.
+- **LT1p-0b** (the design review, ~/.cache/kl-lt1p-review/review1.md: 2
+  BLOCKER, 3 MAJOR, 5 MINOR, 2 NIT; answered in §38.35.11, LD532–LD540, the
+  section rewritten to ~480 lines). F8 views stay on the direct-call path
+  (BLOCKER 1, LD532); F6's gates after F3's fixpoint (BLOCKER 2, LD533);
+  w18 and lifetimes_xpart_c10 stay refused, as rustc's faithful twin
+  (MAJOR 1, LD534); F1 adds no notes, 35 tests/fail programs change,
+  computed from main's outputs (MAJOR 2, LD535); k01 Kl-only with apartness
+  at each holder (MAJOR 3, LD536); raw-pointer setters already refused
+  (MINOR 5, LD537). Corpus 142 (63 accepted as rustc, 63 refused as rustc,
+  8 costs, 7 governing, 1 Kl-only). Size ≈ +2,010 src, +430 unit (≈ +2,440,
+  1.44×). A verification runs before the build.
+- **LT1p-0c** (the verification, ~/.cache/kl-lt1p-review/verify1.md: review
+  1 closed; 1 BLOCKER, 3 MINOR; §38.35.12, LD541–LD543, LD511 and LD536
+  revised). No static-storage place takes a flow (a static view at a
+  writable F8 position refused, F8 swaps need F8 on both sides, own.rs's
+  `swap` arm; BLOCKER A, LD542); a store through an F8 view isn't storage to
+  own.rs (LD543); lts_append_via_copy_none Kl-only by its own class (m27,
+  LD541); lts_fu_uaf_store_child added (36 tests/fail programs); LD536's
+  step 3 a debug check. Corpus 146; size ≈ +2,075 src, +440 unit (1.48×).
+- **LT1p-0d** (round 2: BLOCKER B): only F8 views mix in a local, a join or
+  a writable F8 result (LD544); V14 by induction. Corpus 150.
+- **LT1p-0e** (round 3: BLOCKER C): writable F8 positions only at the top of
+  a parameter or result, a signature check (LD545).
+- **LT1+ built in part** (LT1p-1 cc18dcb, LT1p-2; plan §38.35.15, LD546–LD549):
+  F1–F7 (setters, local flows, owner stores and view-struct swaps through
+  views, `take` of locals), F10's texts, T1's hover, the guide's "Setters".
+  **Not built: LT1p-c** (F8 `&` of view-holding places, F9, LD532,
+  LD542–LD545) and T3, T4, T6 (LD548): main's refusals stand there. cmp.py
+  (OLD klc-main-6626, maintree main): 0 newly refused, 0 IR differences,
+  diagnostics in 27 tests/fail programs (§38.35.15's list). Corpora: the 68
+  setters 39/29 as rustc; 1,748 corpus programs, 41 newly accepted, all
+  rustc-accepted but b_append_via_copy_none (LD541's class). Kl-only:
+  k01 (LD536), lts_append_via_copy_none (LD541), s05 (LD546), s23 (LD547).
+  Compile time: instruction counts on big201–203 equal to main's (−0.02%).
+  cargo test release and debug 336 + 12,839 passed (on 20727b7); vscode-test
+  95 + 13 + 61; tests/ir.sums +72 lines, none changed. Kits from 20727b7
+  (not run): target/kl-board and target/kl-board-checked (1,664 MANIFEST
+  lines each), target/kl-native.tar.gz.
+- **LT1+ fix round 1** (LT1p-4 0312b3b: the built review's BLOCKER 1, a
+  sub-view's store read against the parameter's own leaves, and MAJOR 2,
+  `take` leaving null views; LT1p-5–LT1p-8: the MINORs and NITs, LD726–
+  LD729, p30/p31 as costs). **Full checks on 60985a6** (kits on 39037e0;
+  LT1p-8 changes only tests/ir.sums): cmp.py (OLD klc-main-6626) 0 newly
+  refused, 0 IR differences, diagnostics in the same 27 programs;
+  cargo test release and debug 341 + 12,864 passed each; vscode-test 95 +
+  13 + 61; tests/ir.sums +75 lines against main, none changed; corpora as
+  before (68 setters 39/29 as rustc; 1,748 programs, 41 newly accepted, only
+  b_append_via_copy_none rustc-refused, LD541); compile time big201–203
+  +0.03%, −0.01%, −0.04%; kits target/kl-board and target/kl-board-checked
+  (1,666 MANIFEST lines each), target/kl-native.tar.gz.
+- **LT1+ fix round 2** (the final verification, ~/.cache/kl-lt1p-final/
+  verify.md: 1 BLOCKER, 3 MINOR, 4 NIT): LT1p-10, a split parameter's leaf
+  records re-seeded with what flows stored (BLOCKER 1, m01: a use after
+  free); LT1p-11, the MINORs and NITs (plan §38.35.18). main 951e844 (LT2x)
+  merged into lt1p (b88abca) before them. Fix round 3: LT1p-13 reverts
+  NIT 5's exemption (a move across a split parameter's leaves left its
+  function unmarked: n10_eq, n13, a use after free); c17, d05 are costs
+  (LD730). **Full checks on e412d59** (ir.sums f9c530d): cmp.py against
+  951e844 0 newly refused, 0 IR differences, the same 27 programs; cargo
+  test release and debug 350 + 13,650; vscode-test 95 + 13 + 61; ir.sums
+  +81 against 951e844, none changed; the LT2x probes (375) as 951e844;
+  corpora as before; compile time equal (±0.02%); kits target/kl-board,
+  target/kl-board-checked (1,790 lines each), target/kl-native.tar.gz.
+
 **The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
 can see if there is a budget issue in 24 hours of working"):**
 1. Each stream's next step is designed while the current one builds
@@ -2627,6 +2727,31 @@ LD550–LD588, decided by Claude for Graham to review).
     refused), LD567 admits a class, not one program (d06 is another).
     None is a soundness or governing-rule matter.
   - Kl-only: LD567's r04 class (r04b refused by LD587).
+- **LT1+ merged 2026-12-07 (as built: LT1p-a, -b, -d)** (main fast-forwarded
+  to lt1p 48614a3, then this record):
+  - the final verification (a fresh agent; ~/.cache/kl-lt1p-final/
+    verify.md) took three rounds:
+    - round 1: 1 BLOCKER, 0 MAJOR, 3 MINOR, 4 NIT;
+    - round 2: BLOCKER 1 closed, a new B1 found (NIT 5's fix, a use after
+      free);
+    - round 3: B1 closed by reverting NIT 5's exemption; 0 BLOCKER, 0 MAJOR,
+      0 MINOR, 0 NIT; verdict merge. Its one carried NIT, the ir.sums lines
+      for b11 and m04, is f9c530d.
+  - the builder's full checks on e412d59 (§38.35.18);
+  - the delta board run (48614a3 against 951e844): 27 programs, Linux 54/54 plain and 54/54 checked, native 7/7;
+  - **Kl-only acceptances, for Graham to review** (allowed if proven safe,
+    Graham 12-06): LD541 (the lts_append_via_copy_none class), LD546 (s05,
+    a block-local array) and LD547 (s23, a holder keeps a loan of itself).
+    The verifications checked each proof.
+  - **costs, where rustc accepts and Kl refuses:** LD726 (p81, p85), LD730
+    (c17, d05, n08, n12: the move across a split parameter's leaves), and
+    p30/p31 carried from main.
+  - **not in this merge:** LT1p-c (F8, `&` of view-holding places, F9,
+    LD532, LD542–LD545, and tools T2/T3/T4/T6; LD548). It is built on
+    branch lt1pc and gets its own review, final verification and board run.
+    Main's refusals stand there; both verifications checked that its
+    absence fails closed.
+
 
 **LT2w-0, the design** (branch `lt2w` from lt2x d9d2516; plan §38.38,
 LD650–LD668, decided by Claude for Graham to review; nothing built).

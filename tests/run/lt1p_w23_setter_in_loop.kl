@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35): probe w23_setter_in_loop (rustc accepts it).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+fn main() {
+    let a = format("abc");
+    var s = S { f: a[0..1], n: 0 };
+    var i = 1;
+    while i < 3 { s.set(a[i..i + 1]); i += 1; }
+    print(s.f, "\n");
+}
+
+// out: c

@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35), probe s06_local_via_call: a caller's local given to a setter on its parameter (F5; rustc E0597).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+fn g<'a>(p: *S<'a>) { let buf = format("tmp"); p.set(buf[..]); }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    g(&s);
+    print(s.f, "\n");
+}
+
+// error: `S.set` stores a view of `buf` (a local of this function) into what `p` points to

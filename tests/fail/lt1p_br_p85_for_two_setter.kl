@@ -1,0 +1,14 @@
+// Milestone LT1+ (plan §38.35), probe br_p85_for_two_setter: a cost (LD726): a setter in a for loop over an owner; rustc accepts it; index the owner instead.
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var ss: [dyn]S = [];
+    ss.push(S { f: a[..], n: 0 });
+    for x in &ss { x.set(a[..]); }
+    print(ss[0].f, "\n");
+}
+
+// error: cannot take a writable view of `a[..][..]` while a read-only view of `a[..]` is in use
+// error: this `for` loop's view of the next element is made through a view a store in the loop put there

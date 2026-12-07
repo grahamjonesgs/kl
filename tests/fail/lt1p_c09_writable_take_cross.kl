@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35), probe c09_writable_take_cross: a cost: a writable view moved across parts (LD512; rustc accepts).
+struct T<'a> { o1: Option<*[dyn]i64>, o2: Option<*[dyn]i64> }
+impl T { fn mv(var self) { self.o1 = take(&self.o2); } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var t = T { o1: Some(&v1), o2: Some(&v2) };
+    t.mv();
+    print(t.o1.unwrap()[0], "\n");
+}
+
+// error: can't store this view in `self.o1`: through `self`, a `T` may only take views of what it holds

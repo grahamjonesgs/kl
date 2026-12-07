@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35), probe br_p86_split_heldroot_misread: the LT1+ built review's BLOCKER 1: a store through a sub-view, read against the parameter's own leaves (rustc: lifetime may not live long enough).
+struct S<'a> { f: str, n: i64 }
+struct O<'a, 'b> { x: str<'a>, sv: *'b S<'b> }
+fn put<'a, 'b>(p: *O<'a, 'b>, t: str<'a>) { p.sv.f = t; }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    {
+        let b = format("two");
+        var o = O { x: b[..], sv: &s };
+        put(&o, b[..]);
+    }
+    let c = format("XYZ");
+    print(s.f, "\n");
+}
+
+// error: can't store `t` in `p.sv.f`: through `p.sv`, a `S` may only take views of what it holds
