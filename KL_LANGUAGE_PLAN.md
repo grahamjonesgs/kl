@@ -47556,3 +47556,27 @@ refuses):
   is cosmetic.
 - **LD597.** The LT2x walks are gated on program-level flags. Why: compile
   time, measured below.
+
+#### 38.36.15 Fix round 1: the built review's findings (LT2x-5, LT2x-6)
+
+~/.cache/kl-lt2x-built-review/review1.md: 1 BLOCKER, 3 MAJOR, 3 MINOR,
+2 NIT.
+
+| Finding | Answer |
+|---|---|
+| B1: a by-value call through a boxed view type called a null vtable slot (`call_once`, `self: Self`) | The slots are filled for a vtable a recorded coercion boxes (`Vtable.boxed`). The "slot is empty" check exempts only unboxed view types (LD598). Main can't reach either path, since YD30 refuses every view-like `box dyn`. z08, b02, b04 run |
+| M2: W2 moved a non-local base (`s.ws[i]`, `GS[i]`, `p[i]`) | A place base is read in place, as static storage (LD599). e01, e02, e03, and e07 under `--leak-check`, run |
+| M3: `'static` holder parameters in an active function were refused | A holder parameter not written `+ 'a` starts empty (LD599). c01, c06, c07 run |
+| M4: raw-made text reached a holder with an empty set | own.rs judges raw text by the expression (`raw_of`); in an active function, a view of an untracked place gets a loan of its own, which X7 refuses (LD587, completed). r01 is refused |
+| m5: the coverage walk counted every node `place` reached | It counts a node only where a covering form handled it |
+| m6: tests | The findings' probes as tests/run/lt2x_fr1_* and tests/fail/lt2x_fr1_* |
+| m7: messages | The loan in words (the caller's, a temporary or raw memory, a view of a place); a `self: Self` call's own text; `Ev::Ret` only at `+ 'a`; the tail says it is returned |
+| N8: a cast in a global's initialiser | It is `'static` (main's YD30 text). gr03's second own.rs error is listed as a diagnostics change of a refused program |
+| N9: couplings | own.rs's kept judgements are forgotten when borrow.rs's pass ends. Raw text is judged by the expression, not the text. The span keys stay, as the same `Expr` is on both sides |
+
+- **LD598. A view type behind a recorded `box dyn` gets its by-value
+  slots.** Why: the box is called by value (`FnOnce`, `self: Self`), as
+  Rust's `Box<dyn FnOnce>` is. A `*dyn`-only vtable keeps YD45.
+- **LD599. W2's place base and a holder parameter not written `+ 'a` are
+  static storage.** Why: no holder is stored but in a local, and no view of
+  one exists (gate 35). A parameter's type is `'static` by E8 or E3.

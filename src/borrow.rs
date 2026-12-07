@@ -1900,7 +1900,7 @@ impl<'a> Builder<'a> {
             }
         }
         for (k, &p) in f.params.iter().enumerate() {
-            // (Milestone LT2x, LD600: a holder parameter not written `+ 'a`,
+            // (Milestone LT2x, LD599: a holder parameter not written `+ 'a`,
             // a `box dyn Tr` (`'static` by E8) or a `[dyn]str`/`[N]str` (E3),
             // holds nothing: plain data, as on main.)
             if let Some(v) = b.local_var[p]
