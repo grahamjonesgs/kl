@@ -48483,10 +48483,14 @@ error: cannot move this String out of `**x`: it is reached through `x`, a view
 copies of the item's parts. That holds exactly for values whose copy
 isn't a move; for every other value main's rule for a view applies (no
 move out of a view, n04), and now does, in the one branch that skipped
-it. The branch is the only route by which an R9 read reaches a value
-(`r9_root` classifies every place rooted at the parameter there); the
-walk (`r9_walk`) already refuses every other use of the parameter
-(passing it, an address through it, a binding by address, a capture).
+it. That branch is where an R9 read evaluated as an expression reaches a
+value (`r9_root` classifies every place rooted at the parameter there).
+The other routes to the place, a pattern's bindings, `free` and
+`read_expr`, go through `place()`, whose `Place::View` main's `mov_from`
+already refuses for a move (and a binding by address there is R9's
+walk's refusal). The walk (`r9_walk`) refuses every other use of the
+parameter (passing it, an address through it, a binding by address, a
+capture).
 
 **The sibling audit** (~/.cache/kl-r9h-tmp/probes: each run with main's
 and this klc, `--checked` and valgrind, and a rustc twin):
@@ -48497,11 +48501,12 @@ and this klc, `--checked` and valgrind, and a rustc twin):
 | `(**x).name`, `(**x).0`, `(**x)[0]`, `*(*p).1` (enumerate), `*(*p).0` (zip), a view struct's owned field (a02, e03, a20, b07, d13, d15, d01) | UAF | refused | E0507 |
 | `**x` as a by-value argument, in a struct literal, a tuple, `Some(..)`, an array literal, pushed to a capture, assigned to a capture, an `if`'s value (a05, a07, a08, d10, d11, a09, b11, a29) | UAF / double free | refused | E0507 |
 | `max_by_key(|x| **x)`, `return **x` in `min_by_key` (b03, b12) | UAF | refused | E0507 |
-| `filter`, `find`, `take_while`, `skip_while`, `inspect`, `partition`, `rfind`, `max_by_key`, `min_by_key` (n03, n06, a12–a18, a35) | UAF / double free | refused | E0507 |
+| `filter`, `find`, `take_while`, `skip_while`, `inspect`, `partition`, `rfind`, `max_by_key`, `min_by_key` (n03, n06, a12, a14–a18, a35) | UAF / double free | refused | E0507 |
+| `max_by`, `min_by`: two R9 parameters, a move out of either (the review's p01, p02; a13 was a type error) | UAF | refused | E0507 |
 | a V-a writing closure pushing `**x` (b13) | double free | refused | E0507 |
 | a program's generic fn, `find` with `T = String` (a25) | UAF | refused (in the template) | E0507 |
 | an item with a `Drop` (d18) | `Drop` twice | refused | E0507 |
-| `**x;` as a statement (b02); a template whose only instance is `i64` (b06); an iterator item owning no memory (b10) | sound by accident | refused (LD742) | E0507 |
+| a moved value no drop reaches (`**x;` b02, `forget(**x)` the review's p32); a template whose only instances are Copy (b06); an item that owns nothing (an iterator, b10) | sound by accident | refused (LD742) | E0507 |
 | `match **x { s => }`, `match (**x).name { s => }` (a04, e01) | refused (the whole-binding rule) | same | E0507 |
 | `if let`/`while let`/`match` binding parts, `let (a, b) = **x`, `let P {..} = **x`, a by-value `self` method, `(**x).clone()`, `let _ = **x`, a nested closure (a10, e05, e07, d08, a32, e02, a34, a33, b09, b01, a24) | refused (R9's walk) | same | — |
 | `for s in **x` of String elements (a11) | refused (`for` by value) | same | E0507 |
@@ -48521,8 +48526,9 @@ first probes, ~/.cache/kl-r9h-tmp/cmp/cmp-1.out):
   one). e03 (`(**x).0`, use after free, E0507), written after the run, is
   the 36th.
 
-**Tests.** tests/fail/r9h_* (36 programs: every refused row above, n03
-and n06 among them; n06's help and b06's `T: Copy` help pinned);
+**Tests.** tests/fail/r9h_* (39 programs: every refused row above, n03
+and n06 among them, and R9H-3's r9h_max_by, r9h_min_by and r9h_forget
+from the review; n06's help and b06's `T: Copy` help pinned);
 tests/run/r9h_reads_ok.kl (the accepted row), with its tests/ir.sums
 lines.
 
@@ -48544,16 +48550,37 @@ lines.
   (a28).
 - **LD742.** The test is main's own test for a move (`owner_type`, as
   `place_value` uses), not a narrower "the value would be dropped" one.
-  Three programs refused now are sound on main by accident: b02 (`**x;`,
-  whose value no drop reached), b06 (an unbounded `T` template used only
-  with `i64`) and b10 (an iterator struct, which owns nothing). Main
-  refuses each in every other position with the same text (the concrete
-  twins c02, c06, c10 and the by-value closures c02b, c06b, c10b), and
-  rustc refuses each (E0507). A narrower rule would make R9 accept moves
+  So a class of forms that were sound on main by accident is refused
+  now: those whose concrete twins main refuses, and which rustc refuses
+  with E0507. Its members: a moved value that no drop reaches (`**x;`,
+  b02; `forget(**x)`, the review's p32), an unbounded `T` template used
+  only with Copy types (b06), and an item that owns nothing (an iterator
+  struct, b10). Main refuses each in every other position with the same
+  text (the concrete twins c02, c06, c10, p32b and the by-value closures
+  c02b, c06b, c10b), and rustc refuses each (E0507). A narrower rule would make R9 accept moves
   main refuses everywhere else, resting on accidents (b02's missing
   drop): fail closed. Cost: none in main's tests or guide (cmp.py); the
-  workarounds are to drop the statement, bound `T: Copy`, or read the
-  fields.
+  workarounds are to drop the statement or the `forget`, bound
+  `T: Copy`, or read the fields.
 - **LD743.** The fix is in borrow.rs, where R9's read is classified for
   moves, not own.rs: own.rs's R9 reading (LD232) decides only whether a
   str is static; moves and their refusals are borrow.rs's (`mov_from`).
+
+#### 38.39.2 R9H-3: the review's answers, and the follow-up R9H-f
+
+The review and final verification (~/.cache/kl-r9h-review/review.md):
+0 BLOCKER, 0 MAJOR, 2 MINOR, 2 NIT, mergeable. R9H-3 changes tests and
+docs only (one comment in plainargs.rs):
+- MINOR 1: `max_by` and `min_by` (two R9 parameters) are pinned as
+  r9h_max_by and r9h_min_by (main: use after free; rustc E0507); the
+  table no longer counts a13, a type error.
+- MINOR 2: LD742 names the class, not a count; `forget(**x)` is pinned
+  as r9h_forget.
+- NIT 2: the soundness argument names the other routes (`mov_from`'s);
+  `r9_expr`'s comment says a move is borrow.rs's refusal.
+- **NIT 1, follow-up R9H-f (after the merge):** the help's `clone(P)`
+  doesn't compile for a type with a `Drop` ("`clone` can't copy a `D`",
+  the review's h02) or for an unbounded `T` (it needs `T: Clone`, h05).
+  R9H-f: leave out `clone` for a type with a `Drop`, and for a type
+  parameter say "bound `T: Clone` and copy it, or `T: Copy`". A help-text
+  change only; no verdict changes.

@@ -2762,13 +2762,22 @@ LD550–LD588, decided by Claude for Graham to review).
   - **the fix** (borrow.rs, +~50 lines): such a read, taken as a value, of
     a type that moves is refused with main's text for a move out of a view,
     naming the parameter (help: a part in place, or `clone(P)`);
-  - **newly refused:** 36 probes, none in main's tests or guide (cmp.py: 0
-    newly refused there, 0 IR or diagnostics changes). 33 were unsound on
-    main (`--checked`/valgrind). 3 were sound by accident and are refused
-    in every other position by main (LD742): `**x;` as a statement, an
-    unbounded `T` template used only with `i64`, and an iterator item.
-    All 36 are pinned as tests/fail/r9h_*;
-  - **the cost:** none. rustc refuses all 36 (E0507).
+  - **newly refused:** probes only, none in main's tests or guide (cmp.py:
+    0 newly refused there, 0 IR or diagnostics changes). Most were unsound
+    on main (`--checked`/valgrind: use after free, double free, a `Drop`
+    twice), `max_by`/`min_by` among them (the review's MINOR 1). One class
+    was sound by accident (LD742): forms whose concrete twins main refuses
+    and which rustc refuses with E0507 (a moved value no drop reaches,
+    `**x;` or `forget(**x)`; an unbounded `T` used only with Copy types;
+    an item that owns nothing). All are pinned as tests/fail/r9h_*;
+  - **the cost:** none. rustc refuses every newly refused form (E0507);
+  - **the review** (~/.cache/kl-r9h-review/review.md): 0 BLOCKER, 0 MAJOR,
+    2 MINOR, 2 NIT, mergeable; the MINORs and NIT 2 are R9H-3 (tests and
+    docs);
+  - **follow-up R9H-f (after the merge, NIT 1):** the help's `clone(P)`
+    doesn't compile for a type with a `Drop` or an unbounded `T`: leave
+    `clone` out for a `Drop` type, and for a type parameter say "bound
+    `T: Clone` and copy it, or `T: Copy`".
 
 
 ## 2. Open: the language
