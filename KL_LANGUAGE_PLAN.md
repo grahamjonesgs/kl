@@ -47671,6 +47671,45 @@ viewstructs_ref_field (`&lx.src`) and viewstructs_take_field
   and T6 are not built. Why: time; the messages and the hover are
   LT1p-a's.
 
+**LT1p-c's checks after the merges** (lt1p 48614a3 as 9cc483f, main
+43646eb as e93d995; ir.sums e73a70e; the code is e73a70e's):
+- **The merge:** T6's note and LD726's rewrite share one `flowed` map
+  (LD726's text first, T6's note otherwise); own.rs keeps LT2x's `raws`
+  and F8's `f8`; F8's held top joins LT2x's `obj_lt` in `regions.rs`.
+- **Fast checks:** tests/fail and the touched tests/run programs, 161
+  unit tests; 404 probes (the LT1+ verifier's, the built review's, the
+  builder's), release and debug agreeing on each. Against lt1p 48614a3,
+  31 differ, all intended: the 8 wins accepted, 23 still refused with
+  F8's texts. The LT2x probes (375): h01 and h03 differ in message only,
+  still refused, with F8's (LD542) texts.
+- **cmp.py** (OLD klc-main-43646eb, byte-identical to klc-lt1p-48614a3;
+  maintree 43646eb): 0 newly refused, 0 IR differences. Diagnostics differ
+  in 41 programs: 32 gain T6's note only; 7 have F8's texts (guide
+  06_2501_fail, generics_messages, lifetimes_syntax, tuple_views,
+  view_storage, viewstructs_take_q79, viewstructs_take_q80); 2 are newly
+  accepted (viewstructs_ref_field, viewstructs_take_field), as rustc.
+- **Corpora:** 41 newly accepted against 951e844, LT1+'s 41 (only
+  b_append_via_copy_none rustc-refused, LD541); the 68 setters 39/29 as
+  rustc. Each of the 8 wins' rustc twins compiles and prints Kl's output.
+- **vscode-test** 95 + 13 + 61; **tests/ir.sums** +30 lines against
+  43646eb, none changed; **kits** target/kl-board and
+  target/kl-board-checked (1,810 MANIFEST lines each),
+  target/kl-native.tar.gz.
+- **Compile time:** big201–203 +2.91%, +2.66%, +2.69% instructions against
+  main at the default 16 codegen units. At codegen-units=1, lt1p and lt1pc
+  are equal (big202 98.22 against 98.23 billion, +0.01%): the difference is
+  codegen-unit partitioning (`BTreeMap<u32,_>::insert` outlined from
+  `Loans::step_inner`), not LT1p-c's work. Three rewrites (T6's recording
+  and the error annotation out of line, `flowed` as a set and a Vec)
+  changed nothing and were reverted. **Accepted** (the supervisor's ruling,
+  2026-12-07).
+- **Kl-only acceptances in LT1p-c:** none. The corpus adds nothing over
+  LT1+'s; every newly accepted program (the 8 wins,
+  viewstructs_ref_field, viewstructs_take_field) is rustc-accepted.
+- **Costs, all fail closed:** LD721 (a non-F8 parameter of an F8 pointer
+  type reads as static), LD722 (static storage), LD723 (F8 positions only
+  at the top of a signature), LD724 (an F8 view as a `break` value).
+
 #### 38.35.17 LT1p-4, LT1p-5: the built review's findings
 
 Review: ~/.cache/kl-lt1p-built-review/review1.md (1 BLOCKER, 1 MAJOR, 5

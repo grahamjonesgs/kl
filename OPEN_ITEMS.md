@@ -2751,6 +2751,17 @@ LD550–LD588, decided by Claude for Graham to review).
     branch lt1pc and gets its own review, final verification and board run.
     Main's refusals stand there; both verifications checked that its
     absence fails closed.
+- **LT1p-c, the checks after the merges** (lt1pc e73a70e, with lt1p
+  48614a3 and main 43646eb merged; plan §38.35.16): cmp.py (OLD
+  klc-main-43646eb) 0 newly refused, 0 IR differences, diagnostics in 41
+  programs (32 T6's note only, 7 F8's texts, 2 newly accepted as rustc:
+  viewstructs_ref_field, viewstructs_take_field); 404 probes release =
+  debug, 31 intended differences from lt1p; the LT2x probes 375, h01 and
+  h03 message only; corpora as LT1+ (41, LD541's one); vscode-test 95 +
+  13 + 61; ir.sums +30, none changed; kits 1,810 lines each. Compile time
+  +2.7% at 16 codegen units, equal at 1 (+0.01%): partitioning, accepted
+  (supervisor, 2026-12-07). Kl-only: none. Costs: LD721–LD724. Full cargo
+  test runs queued behind R9H's.
 
 
 ## 2. Open: the language
