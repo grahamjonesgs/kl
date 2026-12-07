@@ -1,4 +1,5 @@
-// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+// Milestone LT2u (plan §38.37): accepted now; it was refused before (LT2's backstop). `put`
+// stores nothing, so `keep` stays empty and indexing it panics: bounds-checked, as Rust's twin would.
 use iter;
 struct Rest<'a> { s: str, n: i64 }
 trait Put { type It; fn put(var self, out: *[dyn]Self.It); }
@@ -17,3 +18,5 @@ fn main() {
 }
 
 // out:
+// exit: 101
+// stderr: index out of bounds: the len is 0 but the index is 0
