@@ -3005,15 +3005,20 @@ elements (W2).
     - NIT 1: W4's text for tuple items suggests `(**p).len`, which doesn't type-check for a tuple;
     - NIT 2: iter_for.rs's note and guide chapter 12's row omit read-only view elements (`[dyn]*const i64`) and generic view structs, which stay refused.
   - **LT2w-b (A6)** stays refused with main's texts. Its design, LT2w-b0 (LD681–LD692), is drafted and goes to one design review next.
-- **VBH: V-b1's lend hole, a fix of a main hole** (branch vbhole from main cf95ba5; plan §38.40, LD750–LD754):
+- **VBH: V-b1's lend hole, a fix of a main hole** (branch vbhole from main cf95ba5; plan §38.40, LD750–LD755):
   - **the hole** (the LT2w-b0 design review, findings 1 and 2): an owner used as a view of what it holds (`let w: *W = b`, `b: box W`) got no held set, and the fallback gave it the loan of `*b`. So writes through `(*w).r` invalidated no child of what `b` holds: a use after free reaching a local or a join (l08 prints garbage; `--checked`: "use after free"). The forms were `let`, assignment, `if`/`match`, loops, `box box W`, tuples, `defer`, a view struct's box field, and a `[dyn]box W` element; calls already failed closed;
   - **the fix** (borrow.rs, +30 lines): the lend of an owner place takes the owner's held loans as `&*b` does (`owner_view_held`), or fails closed (`HeldUnknown`); a temporary owner keeps main's path (LD751);
   - **governing rule:** cmp.py against cf95ba5 (2,725 programs, 16,410 builds) found 0 newly refused, 0 IR differences and 0 diagnostics changes;
   - **newly refused (probes only):** a read of the viewed target between making the owner and lending it (p37, p41; rustc E0502). It is sound, but the checker can't tell it from p40, its unsound twin (LD752);
   - **newly accepted (probes only):** a lend given to a call with no conflicting child (l02, `grow(b)`; rustc accepts), because the held set is now exact (LD753, for Graham to review);
-  - **tests:** tests/fail/vbh_* (21), tests/run/vbh_* (10), with the F8 ones;
+  - **tests:** tests/fail/vbh_* (30), tests/run/vbh_* (14), with the F8 ones;
   - **after merging main 15b0368 (LT1p-c, F8):** a clean merge; the audit's verdicts hold on both builds. F8 × VBH: reassigning the text a lent `box W` views (f05) is a use after free on main 15b0368, refused; a shorter `str` stored through the lend is refused; `bump(&(*w).s)` through the lend is newly accepted, as main accepts it through `&*b` (LD754, for Graham to review); cmp.py against 15b0368: 2,821 programs, 16,956 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes.
   - **after merging main 77557c8 (LT2u):** a clean merge; every probe's verdict unchanged. LT2u × VBH: a `box` of a generic view struct is refused before any lend, on both; a `str`-holding struct as a template's `T` lent and reaching the caller is refused on both; in an instance, the lend `let w: *T = *b` now has `&**b`'s text (both refuse); cmp.py against 77557c8: 2,959 programs, 17,628 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes.
+  - **review 1** (1 BLOCKER, 0 MAJOR, 2 MINOR, 1 NIT), fixed in VBH-7:
+    - BLOCKER 1: a temporary box lent inside a struct literal, a tuple or `Some` given to a call lost the held set (t13–t15, use after free on main and VBH). The temporary's lend now holds its value's loans (LD751 revised);
+    - hoisted owners (`if`/`match`/block) take the lend arm: main use-after-frees h06, h08, t04b, t07 and L07 are closed. t04 is newly refused (LD755, rustc refuses); h03 and p52 are newly accepted (LD753);
+    - f10 and f22 are pinned; HeldUnknown's advice for a box is fixed (defensive);
+    - cmp.py against 77557c8: 2,959 programs, 17,628 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes.
 
 - **LT1p-c merged 2026-12-07** (main fast-forwarded to lt1pc a701419, then this record):
   - **the final verification** (a fresh Opus verifier, ~/.cache/kl-lt1pc-final/verify.md, at 04d96a6): 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT; verdict merge. Its own cmp.py run against main 7a39768 found 0 newly refused and 0 IR differences, with diagnostics exactly in the 41 listed programs. 97 new probes; every earlier BLOCKER and MAJOR (B1, B2, M3, M4, B12, M13, M14) stays closed;

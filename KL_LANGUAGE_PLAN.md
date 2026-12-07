@@ -51490,9 +51490,10 @@ view struct with no held set gets "its own loans" (`vs_assign`,
 through `(*w).r`) prints garbage, and `--checked` reports "use after
 free". rustc refuses each form (E0502).
 
-At a call the path failed closed already (`held_or_fail`: "klc can't tell
-what this `W` holds here"), so only lends reaching a local or a join were
-open. Every such form was a use after free on main cf95ba5 (the probes are
+A place lent straight to a call failed closed already (`held_or_fail`:
+"klc can't tell what this `W` holds here"). Lends reaching a local, a join
+or a literal were open, and so were joins and literals given to a call
+(review 1's MINOR 2 and BLOCKER 1, below). Every form found was a use after free on main cf95ba5 (the probes are
 in ~/.cache/kl-vbh-tmp/probes, each with `--checked`):
 - `let w: *W = b` and `w = b`;
 - `if`/`match` arms and two boxes joined;
@@ -51506,7 +51507,8 @@ in ~/.cache/kl-vbh-tmp/probes, each with `--checked`):
 - a child made through the lend, then a write to the target directly;
 - a child of the target taken before the lend.
 
-**The fix** (borrow.rs, the `Retype` arm, +30 lines). A lend of an owner
+**The fix** (borrow.rs, the `Retype` arm, +30 lines; +54/−9 in borrow.rs
+and loans.rs after review 1). A lend of an owner
 *place* whose view is a view of a held target (`vs(e.ty)`) is built as
 `&*b` is (LT-S rule 4, invariant 30):
 - its place is `*b`;
@@ -51515,15 +51517,16 @@ in ~/.cache/kl-vbh-tmp/probes, each with `--checked`):
 
 The value carries both the place loan and the held set, and the held
 set is recorded (`held_of`, `place_of`), so `vs_assign`, `collect` and a
-call's `held_or_fail` see the real loans. A temporary owner keeps main's
-path (LD751).
+call's `held_or_fail` see the real loans. A temporary owner's lend holds
+its value's loans, recorded the same way (LD751, as revised by review 1).
 
 **Soundness argument.** After the fix, every way a value of a view of a
 view struct is made either records its held set or carries what it holds
 in its own loans:
 - `&` of a held target, a reslice and a slice of an owner record the held
   set (`held_of`), and so does a local's read (VB47's snapshot);
-- an owner lend now does too;
+- an owner lend now does too, a temporary owner's with its value's loans
+  (after review 1);
 - a call's result without a recorded held set takes its loans from every
   argument's value, and an argument of a view of a view struct carries
   its held set in its value (`Copy { dst, srcs: [d, held] }`). So the
@@ -51548,7 +51551,8 @@ again drops what the value holds.
 | a lend given to a call, no child (l02) | refused, "can't tell" | **accepted** (vbh_call_ok, LD753) |
 | the lend, then writes, reads and stores through it (l07, p35, p36, p39), a lend returned (p47) | accepted | accepted (vbh_let_ok, _lend_twice, _lend_const, _store_then_read, _return_lend) |
 | `Option<*W>` payloads and `unwrap` (p26, p27); `&*b` explicit (p30); call results with one or two view arguments (p25, p42–p45) | refused | refused, unchanged |
-| a temporary box lent (p33, p34, p51, p52) | refused | refused, main's texts (LD751) |
+| a temporary box lent (p33, p34, p51) | refused | refused, main's texts (LD751) |
+| a temporary box lent read-only to a call (p52) | refused, "can't tell" | **accepted** (vbh_temp_call_ro_ok, LD753) |
 | a closure capturing `b` (p11), `iter_mut()` over `[dyn]box W` (p14), a box through a type parameter (p50), a pattern's box (p49), a parameter's box (p22) | refused | refused, unchanged |
 | LT1+'s setters and stores through the lend (p15, p16, p39) | p15, p16 refused; p39 accepted (7) | the same |
 
@@ -51562,19 +51566,27 @@ and its guide; 2,725 programs, 16,410 builds):
 The newly refused and newly accepted forms above are probes, not main
 programs.
 
-Decisions LD750–LD753 are decided by Claude, for Graham to review.
+Decisions LD750–LD755 are decided by Claude, for Graham to review.
 
 - **LD750.** An implicit lend of an owner place, as a view of a held
   target, holds what the owner holds (`owner_view_held`, as `&*b`), or
   is `HeldUnknown`. Why: the view's held set must be the loans its writes
   go through. The lend had none, and the fallback "own loans" named only
   the box.
-- **LD751.** A temporary owner's lend keeps main's path. Why: a temporary
-  is dropped at the end of its statement, so main refuses any view of it
-  that reaches a local (p51: "this temporary ... is dropped at the end of
-  the statement while a view of it is in use"). At a call, the argument
-  fails closed (`held_or_fail`, p52). Keeping it leaves main's texts
-  unchanged.
+- **LD751 (revised by review 1).** A temporary owner's lend (a call's
+  result, a `box` literal) holds the temporary's value's loans, recorded
+  as a place owner's lend is. A temporary's value carries what it holds:
+  a literal's elements and a call's arguments.
+  - The first version kept main's arm, arguing that no view of a
+    temporary outlives its statement and that a call's argument fails
+    closed. That was wrong. A lend inside a struct literal, a tuple or
+    `Some(..)` given to a call reached the callee with only the loan of
+    the temporary (t13–t15: use after free on main and on VBH 16363d0;
+    rustc E0499).
+  - A view of a temporary that reaches a local is still refused by its
+    drop, with main's texts (p33, p34, p51).
+  - An owner lent out of an `if`, a `match` or a block is a hidden local
+    (hoist.rs: `lent$`, `let$tmp`), a place, and takes LD750's arm.
 - **LD752. Newly refused, sound: a use of what an owner's view struct
   views, between the owner's making and its lend** (p37, p41: `var b =
   box W { r: &v }; let n = v.len; let w: *W = b;`).
@@ -51594,6 +51606,12 @@ Decisions LD750–LD753 are decided by Claude, for Graham to review.
   - A hole fix needn't widen; this one does, because the exact held set is
     the fix. Keeping main's refusal at calls would need a separate check.
     The widening is decided by Claude, for Graham to review.
+  - Review 1 adds two forms to this class: h03 (`grow({ var b = box W { r:
+    &v }; b })`, a hoisted local; prints 2) and p52 (a temporary lent
+    read-only to a call; rustc accepts `n(&*mk(&mut v))`, printing 1).
+    Attacks on p52's class are refused: a returned held view or child,
+    then the target grown (p54, p55), and a child alive across the call
+    (p56).
 
 **After merging main 15b0368 (LT1p-c, F8).** The merge was clean; the fix
 is unchanged (+30 lines in borrow.rs against 15b0368). Every probe of the
@@ -51665,3 +51683,44 @@ maintree 77557c8 and its guide;
 2,959 programs, 17,628 builds): 17,628 identical; 0 newly refused, 0 IR
 differences, 0 diagnostics changes; run output differs only in the same
 11 (paths.kl's addresses, the C programs built without their C files).
+
+**Review 1** (~/.cache/kl-vbh-review/review.md, at 16363d0: 1 BLOCKER,
+0 MAJOR, 2 MINOR, 1 NIT; probes in ~/.cache/kl-vbh-review/probes).
+- **BLOCKER 1, fixed:** LD751 is revised as above. The temporary's lend
+  records its value as the held set (borrow.rs, the same arm). t13–t15 are
+  refused ("this call gets two views of `v`"), and so are their explicit
+  twins t13e and t14e ("can't tell"), as on main.
+  Pinned: vbh_temp_struct_lit_call, vbh_temp_tuple_call, vbh_temp_option_call.
+- **MINOR 2, recorded:** hoisted owners take LD750's arm (LD751). More
+  main use-after-frees are closed: h06, h08, t04b, t07 and L07 (L07 is a
+  join of place lends given to a call). Pinned: vbh_hoist_block_uaf,
+  vbh_hoist_block_temp_child, vbh_hoist_join_call_uaf,
+  vbh_hoist_join_one_arm, vbh_call_join_lend. h03 is newly accepted
+  (LD753, vbh_hoist_block_call_ok). t04 is newly refused (LD755). t08's
+  text changes from "can't tell" to the conflict's; it was refused before
+  too.
+- **MINOR 3:** f10 and f22 are pinned (vbh_f8_q_twice_ok,
+  vbh_f8_read_text_then_bump_ok).
+- **NIT 4:** the arm's `HeldUnknown` is defensive. Nothing reaches it:
+  the review's k01–k09 resolve or are refused earlier. Its advice for an
+  owner is now "put the box in a `var` first" (`Ev::HeldUnknown`'s flag).
+- The audit was rerun on release and debug (identical): the review's
+  probes, l01–l08, p01–p56, f01–f24 and t/u01–u11. The only changes from
+  16363d0 are t13–t15 (refused), t05 and t16 (refused before, now with the
+  conflict's text) and p52 (newly accepted).
+- **The governing rule** (cmp.py, OLD = klc-main-77557c8, maintree 77557c8
+  and its guide;
+  2,959 programs, 17,628 builds): 17,628 identical; 0 newly refused, 0 IR
+  differences, 0 diagnostics changes; run output differs only in the same
+  11.
+
+- **LD755. Newly refused, sound on main: temporaries joined and given to a
+  call beside a writable view of the target** (t04, `f(if pick(1) {
+  mk(x.r) } else { mk(x.r) }, x.r)`, where `f` reads `(*w).r[0]` only
+  after pushing through `z`).
+  - Why: the joined lend now holds `v`, so the call gets two views of
+    `v`. That is the check that refuses t04b and t07, which are use after
+    free on main, and it can't tell a callee that reads after the write
+    from one that keeps a child across it. This is LD752's mechanism.
+  - rustc refuses the twin (two `&mut *x.r`).
+  - None is in main's tree or guide. Pinned: vbh_hoist_join_two_args_ro.
