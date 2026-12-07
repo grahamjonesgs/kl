@@ -2778,6 +2778,11 @@ LD550–LD588, decided by Claude for Graham to review).
     doesn't compile for a type with a `Drop` or an unbounded `T`: leave
     `clone` out for a `Drop` type, and for a type parameter say "bound
     `T: Clone` and copy it, or `T: Copy`".
+- **R9H merged 2026-12-07** (main fast-forwarded to r9hole ad96d0f, then this record):
+  - **the review and final verification:** one fresh Opus reviewer, whose verdict served as the final verification because the fix is small (a supervisor decision, for Graham to review). It reported 0 BLOCKER and 0 MAJOR. Its own cmp.py run found 0 newly refused, 0 IR differences and 0 diagnostics changes in main's tree and guide. 61 further probes were all refused, and rustc refuses each one with E0507;
+  - **the suites at ad96d0f** (the head differs from f6b45fe by tests, docs and one comment): release and debug each passed 350 unit tests and 13,700 suite tests, including the 39 tests/fail/r9h_* programs;
+  - **the delta board** (ad96d0f against 43646eb): 1 program, Linux 2/2 plain and 2/2 checked, native 7/7;
+  - **LT2w's built review found the hole (FR-1);** LT2w-a pins n02, its `iter_mut` twin, once it merges main.
 
 
 ## 2. Open: the language
