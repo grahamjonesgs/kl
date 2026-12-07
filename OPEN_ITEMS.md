@@ -2606,6 +2606,27 @@ LD550–LD588, decided by Claude for Graham to review).
   - the corpora (rerun with LT2x-11's klc) as at 3a24602; ir.sums +180
     lines, none changed; vscode-test and compile time from 3a24602 (LT2x-9
     changes only active functions, which those programs don't have).
+- **LT2x merged 2026-12-07 ~06:45** (main fast-forwarded to lt2x 5d9c0ec,
+  then this record):
+  - the final verification (a fresh agent; ~/.cache/kl-lt2x-final/
+    verify.md): 0 BLOCKER, 0 MAJOR, 2 MINOR, 4 NIT, verdict merge. Its own
+    cmp.py: 0 newly refused, 0 IR differences, the same 13 programs; the
+    253 review probes identical on release and debug; about 110 new
+    attacks found no hole; vscode-test 95 + 13 + 61 on the final code;
+  - the delta board run (5d9c0ec against fe4920a, 60 programs): Linux
+    120/120 plain and 120/120 checked, native 7/7;
+  - **left as follow-ups (LT2x-f, decided by Claude, for Graham to
+    review):** MINOR 1, `collect` into a `[dyn]str` of static strs can't
+    leave its function (rustc accepts, probe c11): list it as a cost and
+    correct the message, which says the strs aren't static; MINOR 2, the
+    commonest refusals (push to a global or field, `Some`, a capture,
+    `defer`, a tuple) still get the generic "used here in a way klc can't
+    follow yet", where LD568 promises a clause per use; NITs: guide ch. 6
+    (a str holder stays refused after `clear()`), ch. 11 and 21 ("called
+    through": a `self: Self` call through a box holding a loan is
+    refused), LD567 admits a class, not one program (d06 is another).
+    None is a soundness or governing-rule matter.
+  - Kl-only: LD567's r04 class (r04b refused by LD587).
 
 ## 2. Open: the language
 
