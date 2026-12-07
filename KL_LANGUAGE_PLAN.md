@@ -48317,3 +48317,61 @@ given.
     for read-only holdings), LT2w-b is ≈ +370–580.
 - **In all**: ≈ +1,075 (up to ≈ +1,285). That is 0.7–0.9× for klc's set
   and A6, plus LT2w-u's +400–1,500.
+
+#### 38.38.12 LT2w-0c: the verification's findings, and LT2x as built
+
+The verification is ~/.cache/kl-lt2w-review/verify1.md (0 BLOCKER, 1
+MAJOR, 2 MINOR). Its verdict: LT2w-a is ready to build, and LT2w-b needs
+MAJOR A's decision. The corpus is now 96 programs: A 29, B 6, S 24, B-S 6,
+C 22, G 6, K 3 (LT2w-b's). Decision LD674 is new, and LD665, LD669,
+LD670 and LD671 are amended.
+
+- **MAJOR A** (Graham's rule: Kl-only allowed when proven memory-safe).
+  - **LD674. A6's views made through `*q` live at the held lifetime: a
+    Kl-only class.** The forms are a reborrow in place (`&**q`, k01 =
+    v01), a method result through `*q` (k02 = v02), and `*q` given to a
+    flowing setter (k03 = v03). rustc refuses each.
+  - Why it is sound: it is main's V-b1 class through `**X` ≅ `*W` (m28
+    and m29 are accepted on main, as is m19) and LT1+'s LD536. Every copy
+    of a writable loan is followed in each holder that has it. A write
+    that frees, through either copy, invalidates the other's children,
+    and `Ev::Args` keeps the copies apart at every call.
+  - k01–k03 become tests/run whose comments name LD674.
+  - If, while building LT2w-b, the argument fails for k03 (LT1+'s setter
+    flow), k03 is refused, failing closed, and recorded.
+  - **LD665** now reads: no Kl-only acceptance in LT2w-a; LT2w-b has
+    LD674's class.
+  - **LD669** is kept as Rust-shaped hygiene (a writable view isn't
+    copied out of `*q` by a binding, a return or a store: b11, b12). It
+    no longer claims K = 0.
+- **MINOR B. LD671's walk is `pva_writable`'s**, refusing at its depth
+  limit (16). It goes through owners' elements, program structs' fields,
+  enums' payloads, tuples, `Option`/`Result` and library instances, not
+  into closures. Unit tests cover `IterMut<S>` with `S { b: box dyn
+  Show }`, `IterMut<Option<box dyn Show>>`, `[dyn][dyn]box dyn Show`
+  elements, and a W2 element `Rest { s: str, d: box dyn Show }`.
+- **MINOR C. LD670's argument gains the program's own writer of
+  `peeked`** (m30: `p.peeked = Some(Some(x))`). Only items already given
+  (or views of other places) can be stored there. A view of an element
+  not yet given needs a view of `v` while `p` holds `v`'s writable loan,
+  which borrowck refuses. R5 makes the next call through `p` invalidate
+  the re-stored item's children. s24 (v04) pins it: `c` is refused.
+- **Mechanical.** LT2's `set_table` unit test, which asserts that
+  `IterMut`'s `next` is out of `SET`, changes with the new row.
+
+**LT2x as built (§38.36.14–§38.36.17, LD584–LD599) against LT2w-a's
+dependencies: nothing changes.** (LT2x's W1–W11 are its allow-list's
+forms, not LT2w's W1–W5.)
+- LD587, an untracked view carrying a loan of its own in an active
+  function: a W argument's loans are those of the place `iter_mut()`
+  lends. A slice made from raw memory in an active function now carries
+  its own loan, which only adds a loan. Elsewhere it keeps main's trust
+  for `unsafe`.
+- LD598, by-value slots of boxed view types: only recorded `box dyn`
+  coercions have them, and LD671 keeps every trait object out of W
+  arguments.
+- LD599, LT2x's W2 place base and holder parameters as static storage:
+  these are holders, which never reach a type argument (X7 row 2, kept,
+  LD666/LD671).
+- X7's refusal of a holder given by value to a generic call is in main.
+  It is the barrier MINOR 5 named, with U's binding refusal (s23).
