@@ -3168,3 +3168,6 @@ b4a5c67350f4290b klausscpu-none tests/run/vbh_f8_put_long_ok.kl
 fa3e5ac4d57bf9fd x86_64-linux tests/run/vbh_f8_static_ok.kl
 8e7284c9a400da87 klausscpu-linux tests/run/vbh_f8_static_ok.kl
 730c82b90ed1d749 klausscpu-none tests/run/vbh_f8_static_ok.kl
+289ed6538470dae3 x86_64-linux tests/run/vbh_u_template_lend_plain.kl
+579632ca2b4b501d klausscpu-linux tests/run/vbh_u_template_lend_plain.kl
+9d1933e1ffab6c3b klausscpu-none tests/run/vbh_u_template_lend_plain.kl

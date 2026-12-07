@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40), with LT2u: a template's lend of `*b` (`b: *box T`) with a `T` that holds no view is unchanged.
+fn first<T>(b: *box T) -> *T { let w: *T = *b; return w; }
+fn main() { var b = box 5; let w = first(&b); *w = 6; print(*b, "\n"); }
+
+// out: 6

@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40), with LT2u: in the instance `first<R>` (`R` holds a `str`), the lend `let w: *T = *b` is `&**b`, and is refused with `&**b`'s text (main 77557c8 refuses both).
+struct R<'a> { s: str }
+fn first<T>(b: *box T) -> *T { let w: *T = *b; return w; }
+fn main() { let t = format("hello"); var b = box R { s: t[..] }; let w = first(&b); print((*w).s, "\n"); }
+
+// error: vbh_u_template_lend_ret.kl:3:55: error: `first` returns a view of what `b` holds, which lives for `'T`, but its result lives for `'1` and `'T`
