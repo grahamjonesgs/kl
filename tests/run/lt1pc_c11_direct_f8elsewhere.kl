@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35): LT1p-c11, LD739: an F8 form elsewhere doesn't change `main`'s verdict; twin lt1pc_c11_direct_nof8.
+var G: str = "";
+fn first(v: *const [dyn]str) -> *const str { &v[0] }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn other() { var x: str = "abc"; bump(&x); print(x, "\n"); }
+fn main() {
+    other();
+    var v: [dyn]str = [];
+    v.push("hello");
+    G = *first(&v);
+    print(G, "\n");
+}
+
+// out: bc
+// out: hello

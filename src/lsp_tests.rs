@@ -2780,6 +2780,44 @@ fn lt2u_recursive_views_no_overflow() {
     }
 }
 
+/// Milestone LT1+, T3: main's "can't store `t`" on a setter whose value's
+/// lifetime isn't written: "name `t`'s lifetime `'a`", offered only when
+/// the program then checks.
+#[test]
+fn quick_fix_setter_lifetime_lt1p() {
+    let prog = "struct S<'a> {\n    f: str,\n}\n\nimpl S {\n    fn set(var self, t: str) {\n        self.f = t;\n    }\n}\n\nfn main() {\n    let a = format(\"a\");\n    let b = format(\"b\");\n    var s = S { f: a[..] };\n    s.set(b[..]);\n    print(s.f);\n}\n";
+    let t = fix1(prog, "can't store `t` in `self.f`", "name `t`'s lifetime `'a`");
+    assert!(t.contains("fn set(var self, t: str<'a>)"), "{t}");
+    let free = "struct S<'a> {\n    f: str,\n}\n\nfn put<'a>(p: *S<'a>, t: str) {\n    p.f = t;\n}\n\nfn main() {\n    let a = format(\"a\");\n    var s = S { f: a[..] };\n    put(&s, a[1..]);\n    print(s.f);\n}\n";
+    let t = fix1(free, "can't store `t` in `p.f`", "name `t`'s lifetime `'a`");
+    assert!(t.contains("t: str<'a>"), "{t}");
+    // Not offered where the program wouldn't check: the caller's value
+    // dies before the struct.
+    let short = "struct S<'a> {\n    f: str,\n}\n\nimpl S {\n    fn set(var self, t: str) {\n        self.f = t;\n    }\n}\n\nfn main() {\n    let a = format(\"a\");\n    var s = S { f: a[..] };\n    {\n        let b = format(\"b\");\n        s.set(b[..]);\n    }\n    print(s.f);\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, short);
+    let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("can't store `t`"))).expect("the diagnostic");
+    let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()])), ("only", Json::Arr(vec![s("quickfix")]))]))]);
+    let actions = h.request("textDocument/codeAction", params).unwrap();
+    assert!(!actions.arr().iter().any(|a| a.get("title").str().is_some_and(|t| t.contains("lifetime `'"))), "{actions}");
+}
+
+/// Milestone LT1+, T2: the hover on an F8 view says so, at its uses too;
+/// not on a view of a value holding none.
+#[test]
+fn hover_f8_view_lt1p() {
+    let text = "fn main() {\n    var s: str = \"lit\";\n    let t = format(\"x\");\n    let q = &s;\n    *q = t[..];\n    var n = 1;\n    let m = &n;\n    print(s, *m, \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, text);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let q = hover_at(&mut h, text, "q = &s", 0);
+    assert!(q.contains("a view of a value that holds views"), "{q}");
+    let q2 = hover_at(&mut h, text, "q = t", 0);
+    assert!(q2.contains("a view of a value that holds views"), "{q2}");
+    let m = hover_at(&mut h, text, "m = &n", 0);
+    assert!(!m.contains("holds views"), "{m}");
+}
+
 /// Milestone LT2x (plan §38.36, LD569): the hover of a holder local, and
 /// the quick fixes QF1 (`+ 'a` on a program's parameter), QF2 (`-> box dyn
 /// Tr + 'a`) and QF3 (`'_` named), each offered only when the edited

@@ -1,0 +1,14 @@
+// Milestone LT2u (plan §38.37.16): main 15b0368 (LT1p-c, F8) merged; F8 x LT2u.
+// a generic struct's method with an F8 position, the struct at a plain view (dead).
+struct W<T> { v: T }
+impl<T: Copy> W<T> { fn put<'a>(self, p: *str<'a>, t: str<'a>) -> T { *p = t; self.v } }
+fn main() {
+    var x: str = "long";
+    let k = format("k");
+    let w = W { v: k[..] };
+    { let s = format("hello"); let r = w.put(&x, s[0..2]); print(r, "\n"); }
+    let junk = format("XXXXX");
+    print(x, junk, "\n");
+}
+
+// error: is dropped here, at the end of its block, while a view of it is in use

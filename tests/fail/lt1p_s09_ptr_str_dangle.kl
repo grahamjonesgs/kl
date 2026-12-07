@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35), probe s09_ptr_str_dangle: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+fn main() {
+    var s: str = "lit";
+    {
+        let t = format("x");
+        let q = &s;
+        *q = t[..];
+    }
+    print(s, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

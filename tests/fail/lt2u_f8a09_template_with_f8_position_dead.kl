@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37.16): main 15b0368 (LT1p-c, F8) merged; F8 x LT2u.
+// a8 with the stored text dropped before x's read.
+fn put<'a, T>(p: *str<'a>, t: str<'a>, x: T) -> T { *p = t; x }
+fn main() {
+    var x: str = "long";
+    let k = format("k");
+    { let s = format("hello"); let r = put(&x, s[0..2], k[..]); print(r, "\n"); }
+    let junk = format("XXXXX");
+    print(x, junk, "\n");
+}
+
+// error: is dropped here, at the end of its block, while a view of it is in use

@@ -36,7 +36,9 @@ pub enum Ret {
 #[derive(Clone, Debug)]
 pub struct FnRegions {
     /// A trait's method, or a trait `impl`'s (LD35: they take the trait's
-    /// routing, `sources_of`'s).
+    /// routing, `sources_of`'s). Read only by a debug build's check
+    /// (borrow.rs `elision_agrees`, LD103).
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub trait_fn: bool,
     /// Calls and returns are routed by these regions, not by `sources_of`:
     /// the signature writes a lifetime (beyond the `impl`'s, on the
@@ -68,6 +70,12 @@ pub struct FnRegions {
     /// `own`), and the result's (the result is then `Ret::Labels(['a])`).
     pub obj: Vec<Option<u32>>,
     pub obj_ret: Option<u32>,
+    /// Milestone LT1p-c11 (plan §38.35 F8, LD739): the lifetimes the
+    /// result's F8 pointee writes (`-> *const str<'a>`: `'a`), if the
+    /// result is an F8 position as written: the result's `held`. An
+    /// unwritten `-> *const str` has none: its `str` is static storage,
+    /// whatever the view's own label.
+    pub ret_f8: Vec<u32>,
 }
 
 impl FnRegions {
@@ -466,7 +474,7 @@ impl DeclLts {
 }
 
 /// Every lifetime written in `te` (but `'_`), with nothing decided.
-fn written(te: &TypeExpr, out: &mut Vec<Ident>) {
+pub(crate) fn written(te: &TypeExpr, out: &mut Vec<Ident>) {
     // (A trait object's `+ 'static` is E8's default, as `of_fn` reads it:
     // nothing written, LT1f-5.)
     let object = matches!(te.kind, TypeExprKind::Object(_));
@@ -928,6 +936,10 @@ struct Walk<'g> {
     seen2: Vec<(usize, [Option<u32>; 2])>,
     labels: [Vec<u32>; 3],
     ret_elided: bool,
+    /// The result's F8 pointee labels, as the walk saw them (LT1p-c11);
+    /// collecting while `f8_in`.
+    f8_ret: Vec<u32>,
+    f8_in: bool,
     receiver: bool,
     /// Where a fix declaring a lifetime inserts it, and how (`<'a>` or
     /// `'a, `).
@@ -936,6 +948,9 @@ struct Walk<'g> {
     nfresh: u32,
     /// The function's name as written (for messages).
     fname: String,
+    /// The type the walk started from (a parameter's or the result's), for
+    /// F8's top-level positions (milestone LT1+).
+    top: *const TypeExpr,
     diags: Vec<Diag>,
 }
 
@@ -1015,6 +1030,9 @@ impl Walk<'_> {
         if !self.labels[i].contains(&l) {
             self.labels[i].push(l);
         }
+        if self.f8_in && region == Region::Ret && !self.f8_ret.contains(&l) {
+            self.f8_ret.push(l);
+        }
         if region != Region::Ret {
             for &e in enclosing {
                 self.pairs.push((l, e));
@@ -1068,11 +1086,22 @@ impl Walk<'_> {
                     enclosing.push(l);
                 }
                 let inner_region = if top_held { Region::Held } else { region };
-                if Self::bare_str(inner) {
+                // (LT1p-c11, LD739: the result's F8 pointee's labels.)
+                let f8_top = region == Region::Ret && std::ptr::eq(te, self.top) && f8_sig(te);
+                if f8_top {
+                    self.f8_in = true;
+                }
+                // (Milestone LT1+, F8, LD539, LD545: at the top of a parameter
+                // or the result, a `str` behind a view may name a lifetime.)
+                if Self::bare_str(inner) && std::ptr::eq(te, self.top) && f8_sig(te) {
+                    self.g.f8.set(true);
+                    self.pos(inner.lts.first(), inner_region, enclosing, false, None);
+                } else if Self::bare_str(inner) {
                     self.static_pos(inner);
                 } else {
                     self.walk(inner, inner_region, enclosing, false);
                 }
+                self.f8_in = false;
                 if label.is_some() {
                     enclosing.pop();
                 }
@@ -1234,7 +1263,7 @@ pub fn around(g: &Globals, dl: &DeclLts, f: &ast::FnDecl) -> Vec<String> {
 pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Type], ret: &Type, diags: &mut Diags) -> Option<FnRegions> {
     let defs = g.defs();
     let trait_fn = g.funcs[id].trait_fn.is_some();
-    let mut w = Walk { g, dl, names: vec!["static".to_string()], env: Vec::new(), impl_lt: Vec::new(), pairs: Vec::new(), wrote: false, fresh: [None, None], fresh2: [None, None], seen2: Vec::new(), labels: [Vec::new(), Vec::new(), Vec::new()], ret_elided: false, receiver: false, declare_at: (Span::default(), true), nfresh: 0, fname: shown(&f.name.name).rsplit(['.', ':']).next().unwrap_or("").to_string(), diags: Vec::new() };
+    let mut w = Walk { g, dl, names: vec!["static".to_string()], env: Vec::new(), impl_lt: Vec::new(), pairs: Vec::new(), wrote: false, fresh: [None, None], fresh2: [None, None], seen2: Vec::new(), labels: [Vec::new(), Vec::new(), Vec::new()], ret_elided: false, f8_ret: Vec::new(), f8_in: false, receiver: false, declare_at: (Span::default(), true), nfresh: 0, fname: shown(&f.name.name).rsplit(['.', ':']).next().unwrap_or("").to_string(), top: std::ptr::null(), diags: Vec::new() };
     w.declare_at = match (f.lifetimes.first(), f.generics.first()) {
         (Some(l), _) => (Span { lo: l.name.span.lo, hi: l.name.span.lo }, false),
         (None, Some(g0)) => (Span { lo: g0.span.lo, hi: g0.span.lo }, false),
@@ -1317,9 +1346,13 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         w.labels[1].clear();
         w.receiver = k == 0 && recv.is_some();
         let pt = params.get(k).cloned().unwrap_or(Type::Error);
-        let top_held = crate::types::viewed_struct(&pt, &defs).is_some() && matches!(p.ty.kind, TypeExprKind::Ptr(..) | TypeExprKind::Slice(..));
+        // (Milestone LT1+, F8: an F8 position's target is held, as a view
+        // struct's.)
+        let f8 = f8_sig(&p.ty) && crate::types::f8_ptr(&pt, &crate::types::Defs { f8: true, ..defs });
+        let top_held = (crate::types::viewed_struct(&pt, &defs).is_some() && matches!(p.ty.kind, TypeExprKind::Ptr(..) | TypeExprKind::Slice(..))) || f8;
         let o = obj_lt(&p.ty, &w);
         obj.push(o);
+        w.top = &p.ty;
         match o {
             Some(l) => {
                 w.wrote = true;
@@ -1348,6 +1381,7 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
     w.receiver = false;
     let obj_ret = f.ret.as_ref().and_then(|rt| obj_lt(rt, &w));
     if let Some(rt) = &f.ret {
+        w.top = rt;
         match obj_ret {
             Some(l) => {
                 w.wrote = true;
@@ -1363,7 +1397,8 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
     let mut ret_labels = std::mem::take(&mut w.labels[2]);
     let mut by_regions = w.wrote;
     // Trait methods take no written lifetime in LT1 (LD35's compare isn't
-    // built): "not yet".
+    // built): "not yet". (LD739 relies on this, its argument 4: a `dyn`
+    // call's callee has no F8 result.)
     if trait_fn && by_regions {
         for p in &f.params {
             refuse_all_into(&p.ty, "in a trait's method", &mut w.diags);
@@ -1518,5 +1553,21 @@ pub fn of_fn(g: &Globals, dl: &DeclLts, f: &ast::FnDecl, id: usize, params: &[Ty
         }
         _ => None,
     };
-    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split, obj, obj_ret, t_out: Vec::new() })
+    Some(FnRegions { trait_fn, by_regions, names: w.names, own, held, ret: ret_r, out, split, ret_split, obj, obj_ret, t_out: Vec::new(), ret_f8: w.f8_ret })
+}
+
+/// Is `te`, the whole type of a parameter or the result, an F8 position
+/// as written (milestone LT1+, plan §38.35 F8, LD539, LD545): a view (not
+/// raw) whose target writes a lifetime other than `'static`? Only at the
+/// top: one nested in a tuple, `Option`, `Result` or array keeps the
+/// "kept in storage" refusal (LD545).
+pub fn f8_sig(te: &TypeExpr) -> bool {
+    match &te.kind {
+        TypeExprKind::Ptr(inner, kw) if *kw != ast::ViewKw::Raw => {
+            let mut ls = Vec::new();
+            written(inner, &mut ls);
+            ls.iter().any(|l| l.name != "static" && l.name != "_")
+        }
+        _ => false,
+    }
 }

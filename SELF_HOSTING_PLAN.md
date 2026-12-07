@@ -1,0 +1,181 @@
+# Self-hosting: klc written in Kl
+
+*Drafted 2026-12-07, during the LT1+/LT2u/LT2x/LT2w batch, to start after it.
+Status: **not started**. Nothing here is decided until Graham approves it.*
+
+## 1. Goal
+
+A Kl compiler written in Kl (call it **klk** while both exist) that:
+
+1. compiles itself, reaching a fixed point (the compiler it builds builds an
+   identical compiler);
+2. accepts and refuses the same programs as the Rust klc, with the same IR,
+   over klc's whole test suite (tests/run, tests/fail, tests/ir.sums);
+3. runs on the PC and on the board (klausscpu-linux), where it compiles itself
+   natively, with no Rust cross-compiler involved.
+
+The Rust klc stays the reference compiler until goal 2 is met, and stays
+buildable after it.
+
+## 2. Where we start
+
+- **The Rust klc is about 94,000 lines**, not counting test files. About
+  15,000 of those are tools: the language server, `klc doc`, `klc fmt`, ide,
+  json and markdown. The compiler itself is about 78,000 lines: the lexer
+  (650), the parser (4,300), names and modules, the type checker (check.rs
+  10,000 plus check/), ownership and borrowing (own.rs, borrow.rs 7,900,
+  loans.rs, lifetimes and regions), monomorphisation (mono*.rs) and lowering
+  (lower.rs 5,800 plus lower/), with drops, debug info and the C ABI.
+- **klc writes LLVM IR as text and runs clang.** klk can do the same, so it
+  needs no LLVM bindings. That is the largest simplification.
+- **Kl already has what a compiler needs:** enums with payloads, `match`,
+  `box`, `[dyn]`, `String`/`str`, `Option`/`Result`, traits, generics,
+  closures, iterators, `sort`, modules, file I/O and `args` (lib/os.kl), and
+  `extern fn` to C.
+- **Views in structs** (V-b1, LT1, LT-S, LT1+) allow the usual zero-copy
+  lexer and parser, with tokens as `str` slices of the source. tests/run
+  already has small ones (viewstructs_u1_lexer_q72,
+  lifetimes_xpart_w06_nested_parser).
+- **The batch adds the rest of that style:**
+  - LT1p-c: `&lexer` and `&parser` when they hold views;
+  - LT2u: a program's own generic containers holding views, e.g.
+    `HashMap<str, Id>`;
+  - LT2w: writable views through iterators.
+- **What is missing:**
+  - a hash map: the library has none;
+  - process spawning: `os` can't run clang;
+  - shared ownership (no `Rc`/`RefCell`), which a compiler can do without by
+    using arenas addressed by integer ids;
+  - experience at scale: the largest Kl program in the tests is about 2,000
+    lines, and klk will be 10–20 times that.
+
+## 3. Principles
+
+1. **The Rust klc is the oracle.** Every klk stage is judged against it on
+   klc's own test suite: the same verdicts, the same IR (tests/ir.sums), and
+   the same diagnostics where klk produces them. No stage merges on its own
+   judgement of correctness.
+2. **Safety comes from the Rust klc until klk has its own checker.** klk's
+   source is compiled by the Rust klc, so klk is memory-safe even before it
+   checks anything itself. A klk without the borrow checker must refuse to
+   act as a checker: it says so, and it builds only code the Rust klc has
+   accepted (SH4's `--trust` mode, below).
+3. **Port, don't redesign.** klk follows klc's structure and pass order, so
+   klc's plan sections, decisions (LD numbers) and tests apply to it
+   unchanged. Where Kl forces a different shape (arenas instead of shared
+   ownership), the difference is recorded.
+4. **Write ordinary Kl.** klk should be the code a user would write. Where Kl
+   gets in the way (a cost, a "not yet", slow compiles), record it in
+   OPEN_ITEMS as a language finding. Don't work around it in silence.
+5. **The same process as the language work:** design ahead, one design
+   review, the designer builds, a built review, a fresh final verification,
+   the board, then merge. The same governing rule applies to any change to
+   klc or the library that this work needs.
+
+## 4. Milestones
+
+Each milestone has its own branch and its own exit test. The sizes are
+estimates in lines of Kl, tests not counted.
+
+### SH0: the library a compiler needs (≈ 800–1,500)
+- `HashMap<K, V>` and `HashSet<K>` with a `Hash` trait: owned keys first,
+  then `str` keys once LT2u is in main. Open addressing or Robin Hood; the
+  same API as Rust's where it exists.
+- `os.spawn` / `os.run` (posix_spawn plus waitpid, through `extern fn`), with
+  exit status and captured output. Temporary files made safely (klc's own
+  `/tmp` finding from K6 applies).
+- `String` building and formatting helpers that turn out to be missing;
+  `text` additions such as char classes and number parsing.
+- **Exit:** unit tests (`klc test`), doc tests, and the board.
+
+### SH1: the front end (≈ 6,000–9,000)
+- The lexer, parser and AST, with arenas and ids, and the module loader.
+- **Oracle:** a canonical dump of the AST (an addition to the Rust klc, e.g.
+  a hidden `klc dump-ast`) compared for every file in tests/, lib/ and the
+  guide. Parse errors match in position and text.
+- **Exit:** every file klc parses, klk parses to the same dump.
+
+### SH2: names, types and checking, without ownership (≈ 12,000–18,000)
+- Name resolution, modules and `use`; the type checker with generics, traits,
+  inference, `dyn`, closures, operators, `Option`/`Result` and match
+  exhaustiveness.
+- **Oracle:** a typed-HIR dump from both compilers. Type errors match klc's
+  texts for tests/fail programs whose refusal comes from typing.
+- **Exit:** the same typed HIR on every program klc accepts.
+
+### SH3: mono and lowering to LLVM IR (≈ 10,000–15,000)
+- Monomorphisation, drops, closures, `dyn` vtables, the runtime calls, the C
+  ABI, debug info (or a first version without it), and running clang.
+- **Oracle:** tests/ir.sums. klk's IR must be byte-identical to klc's for
+  each program and target (x86_64-linux, klausscpu-linux, klausscpu-none).
+- **Exit:** tests/run passes with identical IR on all three targets.
+
+### SH4: the fixed point
+- The Rust klc builds klk (stage 1); stage 1 builds klk (stage 2); stage 2
+  builds klk (stage 3). Stage 2 and stage 3 must give identical IR.
+- klk at this point checks types but not ownership, so it runs in a
+  `--trust` mode: it says it doesn't check borrowing, and the build scripts
+  use it only on code the Rust klc has accepted.
+- On the board: stage 2 cross-built, then stage 3 built on the board by
+  stage 2, with the IR compared with the PC's.
+- **Exit:** the fixed point on the PC and on the board; klk's build time
+  measured against klc's.
+
+### SH5: ownership, borrowing and lifetimes (≈ 25,000–35,000)
+- own.rs, borrow.rs, loans.rs, lifetimes, regions and every LT and VB rule,
+  with their texts.
+- This is the bulk of the work and the most soundness-critical part. Port it
+  in the order the rules were built, each with its plan section's tests:
+  V-a, V-b1, LT-S, LT1, LT1x, LT2, LT1+, LT2x, LT2w, LT2u, R9H, VBH, …
+- **Oracle:** tests/fail (the same refusals and texts), tests/run (the same
+  acceptances), and the batch's probe corpora (~/.cache/kl-*-review/probes),
+  which give thousands of hard cases with known verdicts.
+- **Reviews:** an adversarial built review per rule group, as for the
+  language work. A program klk accepts and klc refuses is a BLOCKER.
+- **Exit:** klc's whole suite with the same verdicts and IR; `--trust`
+  removed.
+
+### SH6: the tools and the switch (later, optional)
+- `klc fmt`, `klc doc`, `klc test` and the language server in Kl. Then the
+  decision whether klk becomes klc: the Rust klc kept as the bootstrap
+  compiler (a pinned version that builds klk) or retired.
+
+## 5. Risks
+
+| Risk | What we'd do |
+|---|---|
+| Kl's costs (programs Rust accepts and Kl refuses) make compiler code awkward | Record each in OPEN_ITEMS with the klk code that hit it; fix the language where it's cheap (the costs from the batch's follow-ups first) |
+| klc can't compile a 30,000-line program well: compile time, memory, mono limits, debug stack depth | Measure from SH1 on; split modules; fix klc where it is the bottleneck (these are klc bugs worth finding) |
+| IR identity is too strict (ordering, names, temporaries) | Make klc's IR output deterministic first; compare normalised IR only where a difference is shown harmless |
+| SH5's size and soundness risk | Gate each rule group as a milestone with a fresh verification; refuse when unsure (fail closed), as in the language work |
+| klk on the board is slow | Expected, as for clang on the board; measure, and use the PC for the test suite |
+| Two compilers drifting while the language changes | Freeze language work during SH5, or require each language change to land in both |
+
+## 6. Decisions for Graham
+
+1. **Start after the batch?** The proposal: SH0 starts once the batch's
+   merges and the full board run are done; SH1 once LT1p-c and LT2u are in
+   main.
+2. **The name** (klk while both exist, or something else), and where it
+   lives: `kl/klk/` in this repo, or a repo of its own.
+3. **Agent budget:** the language work ran up to 4 agents. The proposal is
+   ~2 for SH0–SH2, with more only for SH5's reviews.
+4. **Language freeze during SH5**, or dual landing.
+5. **Whether SH6 (tools, and replacing klc) is in scope at all.**
+
+## 7. Rough size and order
+
+| Milestone | Kl lines (est.) | Depends on |
+|---|---|---|
+| SH0 library | 800–1,500 | main today (str-keyed maps after LT2u) |
+| SH1 front end | 6,000–9,000 | SH0; LT1p-c for `&lexer` |
+| SH2 types | 12,000–18,000 | SH1; LT2u for `str`-keyed generic tables |
+| SH3 mono and IR | 10,000–15,000 | SH2 |
+| SH4 fixed point | small | SH3 |
+| SH5 ownership | 25,000–35,000 | SH4 |
+| SH6 tools | 10,000+ | SH5 |
+
+SH0–SH4 give a self-hosting compiler that type-checks, about 30,000–45,000
+lines. SH5 makes it a full replacement. The estimates are from klc's Rust
+line counts. Kl has no macros, so code klc generates with them (or
+repeats) will be written out, and the estimates may run high.

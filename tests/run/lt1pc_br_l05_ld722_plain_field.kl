@@ -1,0 +1,14 @@
+// Milestone LT1+ (plan §38.35): LT1p-c's built review, MINOR 6: LD722, a plain struct's field read through `&` beside F8 forms (rustc accepts).
+// LD722: a plain struct's str field viewed and read in an F8 program
+struct P { s: str, n: i64 }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() {
+    var ps = P { s: "lit", n: 1 };
+    let q = &ps.s;
+    let r: str = *q;
+    var x: str = "bc";
+    bump(&x);
+    print(r, x, "\n");
+}
+
+// out: litc

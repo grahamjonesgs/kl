@@ -910,3 +910,18 @@ fn lt3b_library_lines_kept() {
     assert!(iter.lines().take(8).all(|l| l.starts_with("//!") && !l.contains("```") && !l.starts_with("//#")));
     assert!(iter.lines().nth(9).is_some_and(|l| l == "//! ```kl"));
 }
+
+/// Milestone LT1+, T4: a setter's page says it has a store effect; a
+/// plain function's doesn't.
+#[test]
+fn store_effect_line() {
+    let prog = "pub struct S<'a> {\n    f: str,\n}\n\nimpl S {\n    /// Keeps `t`.\n    pub fn set(var self, t: str<'a>) {\n        self.f = t;\n    }\n\n    pub fn get(self) -> str {\n        self.f\n    }\n}\n\nfn main() {\n    let a = format(\"a\");\n    var s = S { f: a[..] };\n    s.set(a[..]);\n    print(s.get());\n}\n";
+    let site = site_of(&[("main.kl", prog)], false);
+    let m = page(&site, "main.html");
+    let set = plain(section(m, "method.S.set"));
+    assert!(set.contains("Stores") && set.contains("it stores views into what its writable parameters point to"), "{set}");
+    assert!(!set.contains("Closure parameters"), "{set}");
+    let get = plain(section(m, "method.S.get"));
+    assert!(!get.contains("Stores"), "{get}");
+}
+

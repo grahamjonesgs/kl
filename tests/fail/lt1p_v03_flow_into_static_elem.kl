@@ -1,0 +1,20 @@
+// Milestone LT1+ (plan §38.35), probe v03_flow_into_static_elem: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form, no `swap` at the call site: `&ws[0]` (main's `*str` to static storage, E3')
+// given at a writable F8 position. F4 routes `x`'s held set into `ws` (a local root), so
+// borrow.rs is content, but own.rs still reads `ws[0]` as static. Rust's invariance makes
+// `'a` = `'static` here and refuses (E0597).
+var G: [dyn]str = [];
+fn put<'a>(a: *str<'a>, b: *str<'a>) { *a = *b; }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        put(&ws[0], &x);
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `put` may store text through it (LD542)

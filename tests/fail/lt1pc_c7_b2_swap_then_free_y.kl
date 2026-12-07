@@ -1,0 +1,8 @@
+// Milestone LT1+ (plan §38.35): LT1p-c7 (B2): after `swap(&s, &y)`, `s` holds `y`'s view of `t`; rustc refuses (E0597).
+fn main() {
+    var s: str = "lit";
+    { let t = format("tt"); var y: str = t[..]; swap(&s, &y); print(y, "\n"); }
+    print(s, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

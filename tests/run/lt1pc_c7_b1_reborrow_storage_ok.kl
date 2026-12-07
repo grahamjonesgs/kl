@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35): LT1p-c7: the control (rustc accepts).
+var H: str = "hh";
+fn rd(p: *const str) -> i64 { (*p).len }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() {
+    let g = &H; let r = &*g; print(rd(r), "\n");
+    var x: str = "abc"; bump(&x); print(x, "\n");
+}
+
+// out: 2
+// out: bc

@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35): probe w11_vb7_field_ptr, an F8 form (rustc accepts it).
+struct Lexer<'a> { src: str, pos: i64 }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() {
+    let t = format("abc");
+    var lx = Lexer { src: t[..], pos: 0 };
+    bump(&lx.src);
+    print(lx.src, "\n");
+}
+
+// out: bc

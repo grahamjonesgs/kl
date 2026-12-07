@@ -530,7 +530,7 @@ impl Mono {
         if let Some(&id) = self.insts.get(&(g, targs.clone())) {
             return Some(id);
         }
-        let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params, traits: &prog.traits };
+        let d = Defs { structs: &prog.structs, enums: &prog.enums, params: &prog.params, traits: &prog.traits, f8: prog.f8 };
         // Only concrete code is walked, so an instance's type arguments
         // hold no type parameter (the backstop of the core review's B3: a
         // closure body shared by instances that named one).

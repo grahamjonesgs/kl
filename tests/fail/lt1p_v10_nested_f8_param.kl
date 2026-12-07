@@ -1,0 +1,20 @@
+// Milestone LT1+ (plan §38.35), probe v10_nested_f8_param: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form. A writable F8 position nested in a by-value parameter (LD539: `(*str<'a>, i64)`).
+// LD532 refuses an F8 view in a tuple literal, so only a non-F8 view can ever arrive there:
+// `(&ws[0], 1)`. If LD542's check reads top-level view arguments only, the tuple passes; in
+// `put2`, `*t.0` is a store through a parameter at an F8 position (LD543: not storage).
+var G: [dyn]str = [];
+fn put2<'a>(t: (*str<'a>, i64), q: *const str<'a>) { *t.0 = *q; }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    {
+        let s = format("dyn");
+        let x: str = s[..];
+        put2((&ws[0], 1), &x);
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet

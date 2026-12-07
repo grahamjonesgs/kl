@@ -11,4 +11,5 @@ fn main() {
     print(r.unwrap(), "\n");       // freed bytes
 }
 
-// error: can't take a pointer to Option<str>: it holds a view, so it is a view itself
+// Milestone LT1+ (F8, A4, F7): `take(&o)` gives o's loans; the free is refused.
+// error: cannot move `t` while a read-only view of `t[..]` is in use

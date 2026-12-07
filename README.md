@@ -3190,21 +3190,22 @@ Lexer`, which binds it). Unwritten lifetimes follow Rust's elision as Kl
 reads it: one candidate parameter, the receiver of a method among
 several, a view struct's held lifetime when the body returns only what it
 holds, `'static` with none. Lifetimes in a trait's methods, `+ 'a` on a
-trait object but at the top of a parameter or result, `*str<'a>` and a
-global's type are "not yet". Setters store another value's views through
-a view when its lifetime outlives the place (`fn reset(var self, t:
-str<'a>)`), and every direct caller follows the store (milestone LT1+).
-A program's own generic functions, structs, enums and `impl`s take
+trait object but at the top of a parameter or result, `*str<'a>` below
+the top of a signature's type and a global's type are "not yet". Setters
+store another value's views through a view when its lifetime outlives the
+place (`fn reset(var self, t: str<'a>)`), and every direct caller follows
+the store (milestone LT1+). A program's own generic functions, structs, enums and `impl`s take
 read-only views as type arguments (`id(s[0..2])`, `Pair<str>`,
 `put<T>(v: *[dyn]T, x: T)`): each such instance is checked as if written
 for that type, and its callers route by its signature, a type parameter's
 views as one lifetime (milestone LT2u). The guide's chapters 6
 (Lifetimes), 10 and 21; tests/run/lifetimes_*.kl, lt2u_*.kl and
-tests/fail/lifetimes_*.kl, lt2u_*.kl. **LT2x** (§38.36): a body's `box dyn` may hold
-a view struct or view closure (its bound inferred), a signature may write
-`box dyn Tr + 'a`, and a `[dyn]str`/`[N]str` local may hold strs that
-aren't static; each such value stays in its function (guide chapters 6
-and 11; tests/run/lt2x_*.kl, tests/fail/lt2x_*.kl). **LT2w** (§38.38): `iter_mut()`
+tests/fail/lifetimes_*.kl, lt2u_*.kl. **LT2x** (§38.36):
+a body's `box dyn` may hold a view struct or view closure (its bound
+inferred), a signature may write `box dyn Tr + 'a`, and a
+`[dyn]str`/`[N]str` local may hold strs that aren't static; each such
+value stays in its function (guide chapters 6 and 11; tests/run/lt2x_*.kl,
+tests/fail/lt2x_*.kl). **LT2w** (§38.38): `iter_mut()`
 goes through klc's adapters and consumers (`v.iter_mut().map(..)`,
 `enumerate`, `filter`, `for_each`, `max_by_key`, ...), and over a view
 struct's elements; only `iter_mut()`'s writable views pass (guide chapter

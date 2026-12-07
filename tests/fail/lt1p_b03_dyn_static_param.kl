@@ -1,0 +1,18 @@
+// Milestone LT1+ (plan §38.35), probe b03_dyn_static_param: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: a `dyn` call (borrow.rs's H::DynCall passes `callee: None`): no LD31 check.
+trait K { fn keep(self, q: *const str); }
+struct Z { n: i64 }
+var G: str = "";
+impl K for Z { fn keep(self, q: *const str) { G = *q; } }
+fn main() {
+    let z = Z { n: 0 };
+    let d: *const dyn K = &z;
+    {
+        let t = format("dyn");
+        let x: str = t[..];
+        d.keep(&x);
+    }
+    print(G, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

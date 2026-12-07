@@ -1,0 +1,16 @@
+// Milestone LT1+ (plan §38.35), probe b05_view_struct_field: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: a view struct's `*const str` field keeps E3' (a 'static pointee, LD518), but a
+// struct literal gets no LD31 check; `show` takes `H` by value: no F8 position, unmarked.
+struct H<'a> { p: *const str, n: i64 }
+var G: str = "";
+fn show(h: H) { G = *h.p; }
+fn main() {
+    {
+        let t = format("dyn");
+        let x: str = t[..];
+        show(H { p: &x, n: 0 });
+    }
+    print(G, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

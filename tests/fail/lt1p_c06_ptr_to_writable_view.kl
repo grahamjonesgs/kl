@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35), probe c06_ptr_to_writable_view: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+fn retarget<'a>(q: **'a [dyn]i64, t: *'a [dyn]i64) { *q = t; }
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    var p: *[dyn]i64 = &a;
+    retarget(&p, &b);
+    print(p[0], "\n");
+}
+
+// error: what a pointer points to can't be a view (*[dyn]i64)
+// error: can't take a pointer to a view (*[dyn]i64)

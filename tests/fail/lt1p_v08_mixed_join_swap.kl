@@ -1,0 +1,21 @@
+// Milestone LT1+ (plan §38.35), probe v08_mixed_join_swap: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: a join gives `r` an F8 view or a storage view; LD542's "F8 on both sides" passes
+// (`r` is classified F8), and own.rs's new `swap` arm sees no storage place expression.
+var G: [dyn]str = [];
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    var y: str = "s";
+    let c = ws.len > 0;
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        let r = if c { &ws[0] } else { &y };
+        swap(r, &x);
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view of a variable's text (LD544)
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds views of variables' text (LD544)

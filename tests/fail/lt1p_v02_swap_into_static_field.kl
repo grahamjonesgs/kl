@@ -1,0 +1,17 @@
+// Milestone LT1+ (plan §38.35), probe v02_swap_into_static_field: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form: as v01, with a plain struct's `str` field as the other side (m26: `&h.s` and
+// its swap are main's). own.rs reads `h.s` as static (a plain struct's field is storage).
+struct H { s: str, n: i64 }
+var G: str = "";
+fn main() {
+    var h = H { s: "lit", n: 0 };
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        swap(&h.s, &x);
+        G = h.s;
+    }
+    print(G, "\n");
+}
+
+// error: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text in it (LD542)

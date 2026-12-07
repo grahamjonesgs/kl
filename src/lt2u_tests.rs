@@ -343,11 +343,11 @@ fn gate_sites_tripwire() {
     // rules `formable` mirrors, the mixed rule), names/traits.rs's (a
     // closure returning a view) and mono_dyn.rs's (invariant 3). own.rs,
     // borrow.rs and loans.rs run on the instances unchanged: no mirror.)
-    let files: [(&str, &str, usize, u64); 16] = [
+    let files: [(&str, &str, usize, u64); 17] = [
         ("names.rs", include_str!("names.rs"), 34, 0x12ce_c4cf_8722_46af),
         ("names/traits.rs", include_str!("names/traits.rs"), 4, 0x870f_7728_7603_b2e7),
         ("mono_dyn.rs", include_str!("mono_dyn.rs"), 3, 0xcccb_38e6_030b_0d03),
-        ("check.rs", include_str!("check.rs"), 30, 0x557e_d401_6323_2149),
+        ("check.rs", include_str!("check.rs"), 32, 0xd3c0_2196_f733_a0a0),
         ("check/callonly.rs", include_str!("check/callonly.rs"), 3, 0x9e38_ce52_093e_6f43),
         ("check/closures.rs", include_str!("check/closures.rs"), 10, 0xc291_f5ff_5e09_71ac),
         ("check/combinators.rs", include_str!("check/combinators.rs"), 1, 0xc7dd_addd_8ae3_aa28),
@@ -359,6 +359,7 @@ fn gate_sites_tripwire() {
         ("check/option.rs", include_str!("check/option.rs"), 2, 0x5748_5026_e10f_ac96),
         ("check/plainargs.rs", include_str!("check/plainargs.rs"), 12, 0xfde1_a234_025e_8f44),
         ("check/traits.rs", include_str!("check/traits.rs"), 1, 0xf049_8697_7d20_00bd),
+        ("check/f8walk.rs", include_str!("check/f8walk.rs"), 1, 0xaeeb_26c5_e235_b820),
         ("check/viewparams.rs", include_str!("check/viewparams.rs"), 6, 0x26d8_d7ff_c32d_36d7),
     ];
     for (name, text, n, h) in files {

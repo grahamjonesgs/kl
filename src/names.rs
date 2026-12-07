@@ -294,6 +294,17 @@ pub struct Globals {
     /// The admissions of plain view type arguments made so far (milestone
     /// LT2, check/plainargs.rs), moved into `Program::admitted`.
     pub admitted: RefCell<crate::hir::Admitted>,
+    /// Milestone LT1+ (F8): an F8 form or position was met; and the F8
+    /// forms' spans.
+    pub f8: std::cell::Cell<bool>,
+    pub f8_forms: RefCell<std::collections::HashSet<(u32, u32)>>,
+    /// The locals (their names' spans) declared with a written type that
+    /// is an F8 view's (`let p: *str = ..`; LD723 as LT1p-c8 holds it).
+    pub f8_written: RefCell<std::collections::HashSet<(u32, u32)>>,
+    /// Set while a signature's parameter or result type that is an F8
+    /// position as written is resolved: its top `*`'s target may hold views
+    /// (milestone LT1+, F8, LD518).
+    pub f8_sig: std::cell::Cell<bool>,
     /// The type arguments `type_arg_ok` judges are a call's of klc's own
     /// generic code (milestone LT3b, the built review's MINOR 2): LT2u's
     /// help then offers only collecting (a function of the sequence would
@@ -472,7 +483,7 @@ impl Globals {
     }
 
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits, f8: false }
     }
 
     /// An unknown name `n` (a `what`, at `span`) that the modules explain:
@@ -717,6 +728,7 @@ impl Globals {
                 t
             }
             TypeExprKind::Ptr(elem, k) => {
+                let top_f8 = self.f8_sig.replace(false);
                 let e = self.resolve_in(elem, Scope { behind_ptr: *k != ViewKw::Raw, ..sc }, diags);
                 // A view of a view struct (milestone V-b, plan §37.4.2:
                 // `p: *const Lexer`, `var self`).
@@ -724,6 +736,10 @@ impl Globals {
                 } else if *k != ViewKw::Raw && crate::types::lts_owner(&e, &self.defs()) {
                     // A view of a rule 1 owner (milestone LT-S, rule 4:
                     // `p: *[dyn]S`).
+                } else if *k != ViewKw::Raw && top_f8 && crate::types::f8_pointee(&e, &crate::types::Defs { f8: true, ..self.defs() }) {
+                    // An F8 position (milestone LT1+, F8, LD518): `*str<'a>`,
+                    // `*Option<str<'a>>`, at the top of a signature's type.
+                    self.f8.set(true);
                 } else if *k != ViewKw::Raw {
                     self.no_view_in(&e, elem.span, "what a pointer points to", diags);
                 } else if crate::types::holds_held(&e, &self.defs()) {
@@ -1689,6 +1705,10 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         index_calls: RefCell::new(Vec::new()),
         call_ids: std::cell::Cell::new(0),
         admitted: RefCell::new(Default::default()),
+        f8: Default::default(),
+        f8_forms: Default::default(),
+        f8_written: Default::default(),
+        f8_sig: Default::default(),
         lib_callee: std::cell::Cell::new(false),
         lt_leaves: HashMap::new(),
         proj_stops: Vec::new(),
@@ -2243,10 +2263,24 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // signature may name what it gives, `Option<Self.A.Item>`, the
             // verification's MAJOR 2.)
             let saved = g.push_local_bounds(id);
-            let params: Vec<Type> = f.params.iter().map(|p| g.resolve_in(&p.ty, sc, diags)).collect();
+            let params: Vec<Type> = f
+                .params
+                .iter()
+                .map(|p| {
+                    g.f8_sig.set(crate::names::regions::f8_sig(&p.ty));
+                    let t = g.resolve_in(&p.ty, sc, diags);
+                    g.f8_sig.set(false);
+                    t
+                })
+                .collect();
             let params: Vec<Type> = f.params.iter().zip(params).map(|(p, t)| if g.valueless(&t, p.ty.span, &format!("the parameter `{}`", p.name.name), diags) { t } else { Type::Error }).collect();
             let ret = match &f.ret {
-                Some(t) => g.resolve_in(t, sc, diags),
+                Some(t) => {
+                    g.f8_sig.set(crate::names::regions::f8_sig(t));
+                    let r = g.resolve_in(t, sc, diags);
+                    g.f8_sig.set(false);
+                    r
+                }
                 None => Type::Unit,
             };
             g.pop_local_bounds(saved);

@@ -631,7 +631,29 @@ pub fn holds_held(t: &Type, d: &Defs) -> bool {
 /// Is `t` a target of LT-S's held machinery (rule 4, plan §38.5.11): a
 /// view struct or enum, or a rule 1 owner?
 pub fn held_target(t: &Type, d: &Defs) -> bool {
-    view_struct(t, d) || lts_owner(t, d)
+    view_struct(t, d) || lts_owner(t, d) || (d.f8 && f8_pointee(t, d))
+}
+
+/// What an F8 view may view (milestone LT1+, plan §38.35 F8, LD516): a
+/// `str`; a tuple, `Option` or `Result` holding views, all read-only (no
+/// closure, view instance or trait object); a read-only view of what holds
+/// no view.
+pub fn f8_pointee(t: &Type, d: &Defs) -> bool {
+    match t {
+        Type::Str => true,
+        Type::Ptr(e, View::Const) | Type::Slice(e, View::Const) => !view_like(e, d) && !matches!(**e, Type::Param(_)),
+        Type::Struct(id) if d.structs[*id].tuple => view_like(t, d) && !holds_writable(t, d) && !is_closure(t, d) && !view_instance(t, d) && d.structs[*id].fields.iter().all(|(_, f)| !view_like(f, d) || f8_pointee(f, d)),
+        Type::Tagged(id) => match &d.enums[*id].generic {
+            Some((crate::types::Builtin::Option | crate::types::Builtin::Result, args)) => view_like(t, d) && !holds_writable(t, d) && args.iter().all(|a| !view_like(a, d) || f8_pointee(a, d)),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// An F8 view's type (milestone LT1+): `*T` or `*const T` of an F8 pointee.
+pub fn f8_ptr(t: &Type, d: &Defs) -> bool {
+    matches!(t, Type::Ptr(e, View::Mut | View::Const) if f8_pointee(e, d))
 }
 
 /// Is a value of type `t` an owning view value (milestone LT-S, rule 6):
@@ -744,7 +766,10 @@ pub fn viewed_struct(t: &Type, d: &Defs) -> Option<Type> {
         // or of rule 1 owners (`[]S`, `[]const S`), whose elements are one
         // holder: the type is a `box []` of them.
         Type::Ptr(e, View::Mut | View::Const) if lts_owner(e, d) => Some((**e).clone()),
-        Type::Slice(e, View::Mut | View::Const) if held_target(e, d) => Some(Type::Slice(e.clone(), View::Own)),
+        Type::Slice(e, View::Mut | View::Const) if view_struct(e, d) || lts_owner(e, d) => Some(Type::Slice(e.clone(), View::Own)),
+        // Milestone LT1+ (F8, LD517): a view of an F8 pointee, in a program
+        // with F8 forms.
+        Type::Ptr(e, View::Mut | View::Const) if d.f8 && f8_pointee(e, d) => Some((**e).clone()),
         _ => None,
     }
 }
@@ -927,7 +952,7 @@ pub fn borrowing_elem(t: &Type, d: &Defs) -> Option<Type> {
 pub fn iter_fn_help(t: &Type, d: &Defs, storable: &dyn Fn(&Type) -> bool) -> Option<String> {
     let its = borrowing_iters_all(t, d);
     let first = its.first()?;
-    let shown = |x: &Type| crate::modules::shown_key(&TypeDisplay { ty: x, defs: Defs { structs: d.structs, enums: d.enums, params: d.params, traits: d.traits } }.to_string()).into_owned();
+    let shown = |x: &Type| crate::modules::shown_key(&TypeDisplay { ty: x, defs: Defs { structs: d.structs, enums: d.enums, params: d.params, traits: d.traits, f8: d.f8 } }.to_string()).into_owned();
     // The sequence form of one borrowing iterator. (`iter_mut()` over
     // elements that hold views is refused before any of this, but for a
     // view struct's, milestone LT2w's W2, LD660: its indexes then, LT3b's
@@ -1706,6 +1731,12 @@ pub struct Defs<'a> {
     pub params: &'a [ParamDef],
     /// The traits and their implementations (milestone W).
     pub traits: &'a Traits,
+    /// The program has one of milestone LT1+'s F8 forms or positions (plan
+    /// §38.35 F8, LD517): a view of a `str`, or of a value holding only
+    /// read-only views, is then a view of a held target (`viewed_struct`,
+    /// `held_target`). False while checking, and in every program main
+    /// compiles.
+    pub f8: bool,
 }
 
 /// No traits: for showing a type's name where the table isn't at hand.
@@ -2910,7 +2941,7 @@ impl Enums {
             return id;
         }
         let (b, args) = key;
-        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self, params, traits: no_traits() } }.to_string()).collect();
+        let shown: Vec<String> = args.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs, enums: self, params, traits: no_traits(), f8: false } }.to_string()).collect();
         let name = format!("{}<{}>", b.name(), shown.join(", "));
         let v = |name: &str, value: i128, fields: Vec<Type>| VariantDef { name: name.to_string(), value, fields };
         let variants = match b {
@@ -3054,7 +3085,7 @@ impl Structs {
         if let Some(&id) = self.tuples.borrow().get(&elems) {
             return id;
         }
-        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums, params, traits: no_traits() } }.to_string()).collect();
+        let shown: Vec<String> = elems.iter().map(|t| TypeDisplay { ty: t, defs: Defs { structs: self, enums, params, traits: no_traits(), f8: false } }.to_string()).collect();
         let name = if shown.len() == 1 { format!("({},)", shown[0]) } else { format!("({})", shown.join(", ")) };
         let fields = elems.iter().enumerate().map(|(i, t)| (i.to_string(), t.clone())).collect();
         let id = self.push(StructDef { tuple: true, ..StructDef::plain(name, fields) });

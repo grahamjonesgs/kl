@@ -610,12 +610,23 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   methods, an `impl`'s trait or associated values (but the self type's),
   a global's type, a field (`'static`), a trait object's bound (`+ 'a`)
   but at the top of a parameter's or result's type,
-  a `str` kept in storage (`*str<'a>`, `[dyn]str<'a>`), a `fn` type, a
+  a `str` kept in storage (`[dyn]str<'a>`, or `*str<'a>` below the top of a
+  parameter's or the result's type), a `fn` type, a
   `where` clause's type or a bound's arguments (but `T: 'a` and `where T:
   'a`, read and ignored). `where 'a: 'b` is a parse error: a bound between
   lifetimes goes in the generics. A lifetime in a body's
   type is refused (`'_` means nothing there). A lifetime on `box` or
   `*raw` is an error.
+- Pointers to views (milestone LT1+, F8): `&x` of a `str` variable, of a
+  view struct's `str` or `Option` field, of a tuple, `Option` or `Result`
+  holding read-only views, or of a read-only view (`&p`, `p: *const
+  [dyn]i64`); taken by a parameter or result that names the lifetime of
+  what it points to (`p: *str<'a>`), at the top of its type. Read through,
+  reborrowed, kept in a local whose type isn't written, passed to such a
+  parameter, returned, or swapped as `swap(&a, &b)`. Not yet: `swap(q, r)`
+  and `take(q)` through one, a written type in a body, a `break` value, a
+  result that is its parameter, a function value of a function with such
+  a parameter or result.
 - Setters (milestone LT1+): a store through a view of another value's
   views whose lifetime outlives the place's is accepted, and each direct
   caller follows it, routed by the signature; it isn't written, it is
@@ -1731,7 +1742,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   trait's methods, a global's type, a `fn` type or a `where` clause's type
   (`where T: 'a` is read and ignored; `'a: 'b` goes in the generics), no
   `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a
-  `str` kept in storage (`*str<'a>`), no bound `'x: 'static`; a setter in
+  `str` kept in storage (`*str<'a>` inside a tuple or a field); a view of a
+  variable's text (`&x`) captured, put in a tuple or struct, or given to a
+  parameter whose `str` is `'static`; no bound `'x: 'static`; a setter in
   a trait's method, a closure or an `export fn`, or as a function value; a
   store of a view made through what `self` holds (`self.p = &self.v[0]`)
   or of a writable view moved across parts.

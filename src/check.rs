@@ -26,6 +26,7 @@ mod closures_tests;
 pub(crate) mod combinators;
 mod sorts;
 mod dyn_methods;
+mod f8walk;
 mod collect;
 mod convert;
 mod coverage;
@@ -473,7 +474,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let t_outlives: std::collections::HashMap<usize, Vec<(crate::types::ParamId, String)>> = g.funcs.iter().enumerate().filter(|(_, f)| !f.t_outlives.is_empty()).map(|(i, f)| (i, f.t_outlives.clone())).collect();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
     let last_call_id = g.call_ids.get();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id, type_spans };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_written: g.f8_written.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default(), t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id, type_spans };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was
@@ -501,6 +502,34 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     if !prog.admitted.closures.is_empty() {
         plainargs::r9_walk(&prog, diags);
+    }
+    // Milestone LT1+ (plan §38.35 F8, LD532, LD542, LD544): F8 views stay
+    // on the direct-call path; each function's F8 locals for own.rs.
+    if prog.f8 {
+        f8walk::walk(&mut prog, diags);
+        // T2: the hover's line on an F8 view (a local or a parameter).
+        if crate::ide::recording() {
+            // (A sorted list, not a set: the build's instruction count, the
+            // full checks' compile time.)
+            // (A read-only view: no store through it, LT1p-c8, NIT 9.)
+            let mut at: Vec<(u32, u32, bool)> = Vec::new();
+            let ro = |l: &hir::Local| matches!(l.ty, Type::Ptr(_, View::Const));
+            for (f, ls) in &prog.f8_locals {
+                at.extend(ls.iter().map(|&l| &prog.funcs[*f].locals[l]).map(|l| (l.span.lo, l.span.hi, ro(l))));
+            }
+            for (g, fd) in prog.funcs.iter().enumerate() {
+                for (k, &l) in fd.params.iter().enumerate() {
+                    if f8_param(&prog, g, k) {
+                        at.push((fd.locals[l].span.lo, fd.locals[l].span.hi, ro(&fd.locals[l])));
+                    }
+                }
+            }
+            at.sort_unstable();
+            at.dedup();
+            for (lo, hi, ro) in at {
+                crate::ide::note(Span { lo, hi }, if ro { F8_HOVER_RO } else { F8_HOVER }.to_string());
+            }
+        }
     }
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
@@ -3404,6 +3433,7 @@ impl FnChecker<'_> {
     fn stmt_inner(&mut self, s: &ast::Stmt) -> (hir::Stmt, bool) {
         match s {
             ast::Stmt::Let { name, mutable, ty, init } => {
+                let ty_written = ty.is_some();
                 let (value, ty) = match ty {
                     Some(te) => {
                         let ty = self.resolve_type(te);
@@ -3453,6 +3483,12 @@ impl FnChecker<'_> {
                     self.extend_temps(&mut value, &mut ext);
                 }
                 let static_str = !*mutable && ty == Type::Str && self.static_str_value(&value);
+                // (Milestone LT1+, LD723: a written type in a body is main's
+                // reading, a view of static text; the walk refuses an F8
+                // view given to it.)
+                if ty_written && crate::types::f8_ptr(&ty, &crate::types::Defs { f8: true, ..defs }) {
+                    self.g.f8_written.borrow_mut().insert((name.span.lo, name.span.hi));
+                }
                 let id = self.declare(&name.name, ty, *mutable, name.span);
                 self.local_info[id].static_str = static_str;
                 if !ext.is_empty() {
@@ -3777,7 +3813,7 @@ impl FnChecker<'_> {
                     );
                     return err_expr(span);
                 }
-                if name == "take" && crate::types::view_like(&t, &d) && !held_option && !(of_local && crate::types::holds_held(&t, &d)) {
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option && !(of_local && (crate::types::holds_held(&t, &d) || crate::types::f8_pointee(&t, &crate::types::Defs { f8: true, ..d }))) {
                     let shown = self.show(&t);
                     self.diags.push(
                         Diag::error(span, format!("`take` can't empty this `{shown}`: it holds a closure that holds a view, which has no zero value"))
@@ -5249,6 +5285,12 @@ impl FnChecker<'_> {
                     (_, _) if self.bitfield_no_view(&p, x.span, "point to") => err_expr(span),
                     // A view a tuple holds (milestone Q): the tuple's loans
                     // follow the variable; a pointer could store another.
+                    // Milestone LT1+ (plan §38.35 F8, A1–A5, LD516): `&` of a
+                    // place holding a `str` or read-only views, a view with a
+                    // held set; walked by check/f8walk.rs (LD532).
+                    // (Out of line, as `f8_addr_of`: `expr_inner`'s debug
+                    // frame is per nesting level, LT1p-c12.)
+                    (_, _) if self.is_f8_addr(&p) => self.f8_addr_of(p, x.span, span),
                     (H::Field(..), t) if crate::types::view_like(t, &self.g.defs()) && in_view_tuple(&p, &self.g.defs()) => {
                         let t = self.show(t);
                         self.diags.push(
@@ -5304,6 +5346,9 @@ impl FnChecker<'_> {
                     // the unsizing coercion: milestone Y, YD33.)
                     // (A view struct may be viewed: milestone V-b, plan §37.4.2;
                     // so may a rule 1 owner: milestone LT-S, rule 4.)
+                    // (LD739 relies on this, its argument 3: no view of an
+                    // owner holding views, so no result views a String's
+                    // text through one; and borrow.rs `place_rule`.)
                     (_, t) if crate::types::view_like(t, &self.g.defs()) && *t != Type::Str && !crate::types::view_instance(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs()) && !crate::types::lts_owner(t, &self.g.defs()) && !(matches!(expected, Some(Type::DynPtr(_, View::Mut | View::Const))) && crate::types::is_closure(t, &self.g.defs()) && !crate::types::has_param(t, &self.g.defs())) => {
                         let closure = crate::types::is_closure(t, &self.g.defs());
                         let owning = crate::types::owning_view_value(t, &self.g.defs()) && !crate::types::view_struct(t, &self.g.defs());
@@ -8861,6 +8906,33 @@ impl FnChecker<'_> {
     }
 
     /// Report a pointer or slice into a field of a packed struct.
+    /// Is `&p` an F8 form (milestone LT1+, plan §38.35 F8, A1–A5, LD516):
+    /// `&` of a place holding a `str` or read-only views? (Out of
+    /// `expr_inner`, whose debug frame each nesting level pays.)
+    #[inline(never)]
+    fn is_f8_addr(&self, p: &hir::Expr) -> bool {
+        let d = self.g.defs();
+        f8_form(p, &p.ty, &d) && !(self.take_arg && through_vs(p, &d))
+    }
+
+    /// `&p` as an F8 form: a view with a held set, walked by
+    /// check/f8walk.rs (LD532).
+    #[inline(never)]
+    fn f8_addr_of(&mut self, p: hir::Expr, x_span: Span, span: Span) -> hir::Expr {
+        self.g.f8.set(true);
+        self.g.f8_forms.borrow_mut().insert((span.lo, span.hi));
+        let view = match self.place_access(&p) {
+            Access::Write => View::Mut,
+            Access::Read(_) => View::Const,
+            Access::Temp => {
+                self.error(x_span, "cannot take the address of a temporary value; store it in a `var` first");
+                return err_expr(span);
+            }
+        };
+        let ty = Type::Ptr(Box::new(p.ty.clone()), view);
+        hir::Expr { kind: H::AddrOf(Box::new(p)), ty, span }
+    }
+
     fn misaligned_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
         let (sname, fname) = self.misaligned(p).unwrap();
         let t = self.show(&p.ty).to_string();
@@ -10230,3 +10302,55 @@ pub fn movable_owner(e: &hir::Expr) -> bool {
     }
 }
 
+/// Is `&p` (of type `t`) one of milestone LT1+'s F8 forms (plan §38.35 F8,
+/// LD516): a place of a local (through fields of tuples and view structs,
+/// or through a view) holding a `str` or only read-only views; not static
+/// storage (a global, a plain struct's field, an owner's element), whose
+/// `&` main already takes, nor through a raw pointer.
+fn f8_form(p: &hir::Expr, t: &Type, d: &crate::types::Defs) -> bool {
+    fn place_ok(x: &hir::Expr, d: &crate::types::Defs, top: bool) -> bool {
+        match &crate::borrow::strip(x).kind {
+            H::Local(_) => true,
+            // (Through a view: its target, a view struct's or an F8 view's.)
+            H::Deref(b) => matches!(b.ty, Type::Ptr(_, View::Mut | View::Const)),
+            H::Field(b, _) => (crate::types::tuple_like(&b.ty, d) || crate::types::view_struct(&b.ty, d)) && place_ok(b, d, false),
+            _ => top && false,
+        }
+    }
+    let mut dd = crate::types::Defs { ..*d };
+    dd.f8 = true;
+    crate::types::f8_pointee(t, &dd) && !matches!(crate::borrow::strip(p).kind, H::Deref(_)) && place_ok(p, d, true) && !is_static_place(p, d)
+}
+
+/// A place main reads as static storage (milestone LT1+, LD542): a plain
+/// struct's field (not a view struct's or a tuple's), at any depth.
+fn is_static_place(p: &hir::Expr, d: &crate::types::Defs) -> bool {
+    match &crate::borrow::strip(p).kind {
+        H::Field(b, _) => (!crate::types::tuple_like(&b.ty, d) && !crate::types::view_struct(&b.ty, d)) || is_static_place(b, d),
+        _ => false,
+    }
+}
+
+/// T2's line (milestone LT1+, plan §38.35): the hover on a read-only F8 view.
+pub const F8_HOVER_RO: &str = "a read-only view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is";
+
+/// T2's line on a writable F8 view.
+pub const F8_HOVER: &str = "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store";
+
+/// Is `q`'s value an F8 view in function `id` with F8 locals `locals`
+/// (milestone LT1+, own.rs's F9; the walk's fail-closed reading, LT1p-c7)?
+pub fn f8_value(prog: &hir::Program, id: usize, locals: &std::collections::BTreeSet<usize>, q: &hir::Expr) -> bool {
+    f8walk::f8_value(prog, id, locals, q)
+}
+
+/// Is parameter `k` of function `g` at an F8 position (milestone LT1+,
+/// borrow.rs's held set for it)?
+pub fn f8_param(prog: &hir::Program, g: usize, k: usize) -> bool {
+    f8walk::param_f8(prog, g, k).is_some()
+}
+
+/// Is function `g`'s result at an F8 position (LT1p-c11, borrow.rs's held
+/// set for a call's result)?
+pub fn f8_result(prog: &hir::Program, g: usize) -> bool {
+    f8walk::ret_f8(prog, g).is_some()
+}
