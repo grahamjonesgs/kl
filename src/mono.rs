@@ -175,6 +175,10 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
     // hold a type LT2u marked (G4). The backstop on them (LD226): klc's
     // templates outside LT2's set refused, a program's checked as concrete
     // code (G2).
+    // (The instances only mono's bodies made: a recursive one holding
+    // views refused as the checker's are, MAJOR 2 of LT2u's fix round 1
+    // check.)
+    crate::lt2u::recursive_views(&prog.defs(), &prog.type_spans, diags);
     let flagged = m.admitted_instances(prog);
     let n_flagged = flagged.len();
     let (admitted, own_ids) = lt2u_admitted(prog, &m, flagged);

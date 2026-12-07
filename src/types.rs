@@ -573,7 +573,17 @@ pub fn str_holder(t: &Type) -> bool {
 /// elements of type `e` as views: is `e` view-like, not a bare `str`
 /// (static storage, E3), and holding no view closure or V-a view instance?
 pub fn lts_elem(e: &Type, d: &Defs) -> bool {
-    if *e == Type::Str || !view_like(e, d) {
+    // (An instance of a generic struct or enum is never one: if it is
+    // view-like it is a view instance, which `holds_view_instance` below
+    // refuses, and if it isn't, `view_like` does. Answered first, before
+    // `view_like` and `held_closures` walk its fields: a recursive one,
+    // `List<str> { v: str, next: Option<box List<str>> }`, reaches this
+    // question again through its own fields (MAJOR 2 of LT2u's fix round 1
+    // check), and so does a generic view struct's instance on main.)
+    if *e == Type::Str || view_inst_args(e, d).is_some() {
+        return false;
+    }
+    if !view_like(e, d) {
         return false;
     }
     // (A view struct or enum that isn't an instance holds no closure, whose

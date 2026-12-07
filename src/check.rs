@@ -402,6 +402,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     traits::operation_edges(&g, &funcs);
     let may_grow = generic::expansion(&g, diags);
     let static_edges = g.expansion_edges.borrow().clone();
+    // A recursive generic type holding views (MAJOR 2 of LT2u's fix round
+    // 1 check): refused, fail closed. (Mono looks again at the instances
+    // only its bodies make.)
+    let type_spans = (g.struct_spans.clone(), g.enum_spans.clone());
+    crate::lt2u::recursive_views(&g.defs(), &type_spans, diags);
     if diags.has_errors() {
         return None;
     }
@@ -468,7 +473,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let t_outlives: std::collections::HashMap<usize, Vec<(crate::types::ParamId, String)>> = g.funcs.iter().enumerate().filter(|(_, f)| !f.t_outlives.is_empty()).map(|(i, f)| (i, f.t_outlives.clone())).collect();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
     let last_call_id = g.call_ids.get();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id, type_spans };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was

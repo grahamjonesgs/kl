@@ -373,8 +373,10 @@ ab
 An error in such an instance points into the generic body, with notes
 saying where the instance was made. Still refused: a `str` given to a
 `T` that the body keeps in a `[dyn]T` (its `str`s are static storage), a
-closure in the body capturing the view, and a writable view (`*T`, `[]T`)
-as a type argument (a later step); nor can `()` be one:
+closure in the body capturing the view, a recursive type of yours given
+one (`List<str>` with `next: Option<box List<T>>`, a tree with `kids:
+[dyn]Tree<T>`: "holds itself ... and holds views"), and a writable view
+(`*T`, `[]T`) as a type argument (a later step); nor can `()` be one:
 
 ```kl fail
 fn first<T: Copy>(a: T, b: T) -> T {

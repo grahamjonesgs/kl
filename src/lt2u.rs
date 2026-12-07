@@ -27,6 +27,85 @@ fn lib_def(name: &str) -> bool {
     name.starts_with('$')
 }
 
+/// MAJOR 2 of LT2u's fix round 1 check: refuse each concrete instance of a
+/// generic struct or enum that holds views and holds itself (`List<str>`
+/// with `next: Option<box List<str>>`, `Tree<str>` with `kids:
+/// [dyn]Tree<str>`, a generic view struct's `L<i64>` with `[dyn]L<i64>`).
+/// Fail closed: klc's view rules don't follow a view instance through an
+/// owner of itself (`lts_elem` says no to any instance), so such a type's
+/// inner views would be ones klc doesn't see. Main refuses these too (U's
+/// text) or overflowed its stack (a generic view struct's). Reported at the
+/// template's declaration, once per template.
+pub fn recursive_views(d: &Defs, spans: &(Vec<Span>, Vec<Span>), diags: &mut Diags) {
+    let mut told: Vec<(bool, usize)> = Vec::new();
+    let concrete = |args: &[Type]| !args.iter().any(|a| types::has_param(a, d));
+    let mut found: Vec<(bool, usize, Type)> = Vec::new();
+    for id in 0..d.structs.len() {
+        let s = &d.structs[id];
+        let Some((tm, args)) = &s.inst else { continue };
+        if s.tuple || s.closure.is_some() || d.structs[*tm].closure.is_some() || !concrete(args) {
+            continue;
+        }
+        found.push((false, *tm, Type::Struct(id)));
+    }
+    for id in 0..d.enums.len() {
+        let e = &d.enums[id];
+        let Some((tm, args)) = &e.inst else { continue };
+        if e.generic.is_some() || !concrete(args) {
+            continue;
+        }
+        found.push((true, *tm, e.ty(id)));
+    }
+    for (is_enum, tm, t) in found {
+        if told.contains(&(is_enum, tm)) || !(types::view_struct(&t, d) || types::view_like(&t, d)) {
+            continue;
+        }
+        let parts: Vec<(String, Type)> = match &t {
+            Type::Struct(id) => d.structs[*id].fields.iter().map(|(n, f)| (format!("`{n}`"), f.clone())).collect(),
+            Type::Tagged(id) | Type::Enum(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().map(move |f| (format!("`{}`", v.name), f.clone()))).collect(),
+            _ => Vec::new(),
+        };
+        let Some((via, _)) = parts.iter().find(|(_, f)| reaches(f, &t, d)) else { continue };
+        told.push((is_enum, tm));
+        let span = if is_enum { spans.1.get(tm) } else { spans.0.get(tm) };
+        let Some(&span) = span else { continue };
+        let shown = types::type_name(&t, *d, types::Form::Shown);
+        diags.push(
+            Diag::error(span, format!("not yet: `{shown}` holds itself (in {via}) and holds views: klc doesn't follow the views of a recursive generic type"))
+                .note(None, "a list or tree of views through a generic type of yours (`List<str>`, `Tree<str>`) is a later step (plan §38.37.16's costs): its inner values' views would be ones klc can't see")
+                .help("hold indexes into the text, or owners (`List<String>`), in the recursive type"),
+        );
+    }
+}
+
+/// Does a value of type `from` hold a value of type `target` (through
+/// fields, payloads, `Option`s and `Result`s, tuples, owners and views; not
+/// raw pointers, which klc's view rules don't follow)?
+fn reaches(from: &Type, target: &Type, d: &Defs) -> bool {
+    let mut seen: Vec<Type> = Vec::new();
+    let mut work = vec![from.clone()];
+    while let Some(t) = work.pop() {
+        if t == *target {
+            return true;
+        }
+        if seen.contains(&t) {
+            continue;
+        }
+        seen.push(t.clone());
+        match &t {
+            Type::Ptr(e, k) | Type::Slice(e, k) if *k != View::Raw => work.push((**e).clone()),
+            Type::Array(e, _) | Type::Dyn(e) => work.push((**e).clone()),
+            Type::Struct(id) => work.extend(d.structs[*id].fields.iter().map(|(_, f)| f.clone())),
+            Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+                Some((_, args)) => work.extend(args.iter().cloned()),
+                None => work.extend(d.enums[*id].variants.iter().flat_map(|v| v.fields.iter().cloned())),
+            },
+            _ => {}
+        }
+    }
+    false
+}
+
 /// A read-only plain view argument: G1's admission and G4's mark take only
 /// these (a writable one is U's, or LT2w's).
 pub fn ro_pva(a: &Type, d: &Defs) -> bool {

@@ -2723,6 +2723,34 @@ fn lt2u_own_call_hover() {
     assert!(t.contains("is given a plain view (`str`)"), "{t}");
 }
 
+/// MAJOR 2 of LT2u's fix round 1 check: the language server's check of a
+/// recursive generic type holding views (the check's t02, t09, t11, t12,
+/// t13, and a generic view struct holding itself) ends with the refusal,
+/// and so does every text on the way to it (each line typed), with no
+/// stack overflow.
+#[test]
+fn lt2u_recursive_views_no_overflow() {
+    let progs = [
+        "struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n    let l = two(D { s: s[0..2] }, D { s: s[1..3] });\n    let t = l.next;\n}\n",
+        "struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n    match l.next { Some(b) => { let t = *b; r = t.v; } None => {} }\n    print(r, \"\\n\");\n}\n",
+        "struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n    t.kids.push(Tree { v: s[1..3], kids: [] });\n    print(t.kids[0].v, \"\\n\");\n}\n",
+        "enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n    let l = L.Cons(s[0..2], box L.Nil);\n    match l { L.Cons(x, _) => print(x, \"\\n\"), L.Nil => {} }\n}\n",
+        "struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n    let s = format(\"hello\");\n    print(len1(s[0..2]), \"\\n\");\n}\n",
+        "struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n    t.kids.push(L { s: s[1..3], v: 2, kids: [] });\n    print(t.kids[0].s, \"\\n\");\n}\n",
+    ];
+    let mut h = Harness::new(Target::X86_64Linux);
+    for p in progs {
+        for (k, _) in p.match_indices('\n') {
+            h.open(FIX_MAIN, &p[..k + 1]);
+            let _ = h.diagnostics(FIX_MAIN);
+        }
+        h.open(FIX_MAIN, p);
+        let ds = h.diagnostics(FIX_MAIN);
+        assert!(ds.iter().any(|d| d.get("message").str().is_some_and(|m| m.contains("holds itself (in `"))), "{p}\n{ds:?}");
+        let _ = hover_at(&mut h, p, "main", 0);
+    }
+}
+
 /// Milestone LT2x (plan §38.36, LD569): the hover of a holder local, and
 /// the quick fixes QF1 (`+ 'a` on a program's parameter), QF2 (`-> box dyn
 /// Tr + 'a`) and QF3 (`'_` named), each offered only when the edited

@@ -49791,3 +49791,45 @@ LD63's reworded) or in a later error.
   - lt2_s25_raw_sink: "a raw pointer can't point to what holds a view (Rec)";
   - lt2x_r09_generic_plus_a: "`'a` as a trait object's bound: Kl doesn't take a lifetime there yet";
   - lts_template_id_free: "cannot move `src` while a read-only view of `src[..]` is in use.
+
+**Fix round 1 check** (review1.md's "Fix round 1 check": every finding of
+review 1 closed; new: MAJOR 2, MINOR 8 and NIT 3, no BLOCKER).
+
+- **MAJOR 2 (LT2u-13): a recursive generic type holding views overflowed
+  klc's stack.** `struct List<T> { v: T, next: Option<box List<T>> }` at
+  `T = str` or a view struct, `Tree<T>` with `kids: [dyn]Tree<T>`, `enum
+  L<T> { Nil, Cons(T, box L<T>) }`, two types holding each other, and on
+  main too a generic view struct holding itself (`struct L<'a, T> { ..,
+  kids: [dyn]L<T> }` at any `T`). The cycle was types.rs `view_targets_in`
+  (an owner's arm) → `lts_elem` → `held_closures` → `view_like` →
+  `view_targets` → the owner's arm again; `VT_STACK` guards only a view
+  struct given to `view_targets` itself.
+  - **The cut.** `lts_elem` answers an instance of a generic struct or
+    enum first: no. That is the value it always had: such a type is either
+    not view-like (no) or a view instance, which `holds_view_instance`
+    refuses (no). So no answer changes where klc ended before. Every walk
+    left is bounded: the instance arms of `view_targets_in` reach the
+    instance again only through an owner (a type can't hold itself by
+    value), and the owner arm now stops at `lts_elem`; a view struct is on
+    `VT_STACK`; `held_closures` and `holds_view_instance` stop at depth 16.
+    `mark` marks an instance once; `holds_marked`, `formable` and
+    `holds_unmarked_instance` stop at depth 16.
+  - **The refusal (a cost).** With the cycle cut, these types still hold
+    views klc doesn't follow: an owner of a view instance isn't a rule 1
+    owner, so `t.kids.push(Tree { v: s[1..3], .. })` then `drop(s)` was a
+    use after free (and on main's generic view struct too). So each
+    concrete instance of a generic struct or enum that holds views and
+    holds itself (through fields, payloads, owners and views; not raw
+    pointers) is refused at its declaration: "not yet: `List<str>` holds
+    itself (in `next`) and holds views: klc doesn't follow the views of a
+    recursive generic type" (`lt2u::recursive_views`, after the check and
+    again after mono for the instances only bodies make). Main refuses the
+    LT2u shapes with U's text and overflowed on the view struct ones;
+    rustc accepts t09 and t12. A declared but unmade generic view struct
+    holding itself, `List<i64>`, and a non-generic recursive view struct
+    (LT-S) are kept.
+  - **Tests.** tests/fail lt2u_fr1_t02, t09, t11, t12, t13 and
+    lt2u_fr1_vs_generic_recursive; tests/run lt2u_fr1_recursive_kept;
+    unit tests `recursive_views_refused` and, for the language server,
+    `lt2u_recursive_views_no_overflow` (each program and every prefix of
+    it by lines).

@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37.16): the fix round 1 check's probe t11 (MAJOR 2: klc overflowed its stack); Tree<str> through [dyn]Tree<T>, refused, fail closed.
+// crash check: recursion through [dyn] at T = str.
+struct Tree<T> { v: T, kids: [dyn]Tree<T> }
+fn main() {
+    let s = format("hello");
+    let t = Tree { v: s[0..2], kids: [] };
+    print(t.v, "\n");
+}
+
+// error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recursive generic type

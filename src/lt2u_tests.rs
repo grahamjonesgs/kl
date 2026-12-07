@@ -330,3 +330,29 @@ fn gate_sites_tripwire() {
         assert!(lines.len() == n && x == h, "a view gate in src/{name} changed ({} lines, {x:#x}): revisit src/lt2u.rs's `Shapes::node` and `formable` and plan §38.37.16's table for instances given a plain view, then record the new count and fingerprint here", lines.len());
     }
 }
+
+/// MAJOR 2 of the fix round 1 check: a recursive generic type holding
+/// views (a list or tree of strs, a generic view struct holding itself)
+/// overflowed klc's stack (types.rs: `view_targets_in` → `lts_elem` →
+/// `held_closures` → `view_like` → `view_targets`). `lts_elem` now answers
+/// an instance first, and the type is refused, fail closed, at its
+/// declaration; the same shapes holding no view, and a recursive view
+/// struct that isn't generic, are kept.
+#[test]
+fn recursive_views_refused() {
+    let progs = [
+        "struct List<T> { v: T, next: Option<box List<T>> }\nfn main() { let s = format(\"hello\"); let l = List { v: s[0..2], next: None }; print(l.v, \"\\n\"); }",
+        "struct List<T> { next: Option<box List<T>>, v: T }\nfn len1<T>(x: T) -> i64 { let l = List { next: None, v: x }; 1 }\nfn main() { let s = format(\"hello\"); print(len1(s[0..2]), \"\\n\"); }",
+        "struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() { let s = format(\"hello\"); let t = Tree { v: s[0..2], kids: [] }; print(t.v, \"\\n\"); }",
+        "enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() { let s = format(\"hello\"); let l = L.Cons(s[0..2], box L.Nil); match l { L.Cons(x, _) => print(x, \"\\n\"), L.Nil => {} } }",
+        "struct A<T> { v: T, b: Option<box B<T>> }\nstruct B<T> { w: T, a: Option<box A<T>> }\nfn main() { let s = format(\"hello\"); let x = A { v: s[0..2], b: None }; print(x.v, \"\\n\"); }",
+        "struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() { let l: L<i64> = L { s: \"a\", v: 1, kids: [] }; print(l.s, \"\\n\"); }",
+    ];
+    for p in progs {
+        let e = errors(p);
+        assert!(e.iter().any(|m| m.starts_with("not yet: `") && m.contains("holds itself (in `") && m.contains("recursive generic type")), "{p}\n{e:?}");
+    }
+    ok("struct List<T> { v: T, next: Option<box List<T>> }\nfn main() { let l = List { v: 1, next: Some(box List { v: 2, next: None }) }; print(l.v, \"\\n\"); }");
+    ok("struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() { print(\"x\\n\"); }");
+    ok("struct M<'a> { s: str, next: Option<box M> }\nfn main() { let s = format(\"hello\"); let m = M { s: s[0..2], next: Some(box M { s: s[1..3], next: None }) }; print(m.s, \"\\n\"); }");
+}

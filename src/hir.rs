@@ -113,6 +113,11 @@ pub struct Program {
     /// ids at instances' set calls are taken above it (NIT 2 of the built
     /// review).
     pub last_call_id: u32,
+    /// The declarations' name spans of the structs and enums (by template
+    /// id; `Globals::struct_spans`, `enum_spans`): where mono reports a
+    /// recursive instance holding views (MAJOR 2 of LT2u's fix round 1
+    /// check, `lt2u::recursive_views`).
+    pub type_spans: (Vec<Span>, Vec<Span>),
 }
 
 /// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives

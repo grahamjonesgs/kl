@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37.16): a generic view struct holding itself (main overflowed its stack; with the cycle cut and no refusal, a push into [dyn]L<i64> was a use after free): refused, fail closed.
+struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }
+fn main() {
+    let s = format("hello");
+    var t = L { s: s[0..2], v: 1, kids: [] };
+    t.kids.push(L { s: s[1..3], v: 2, kids: [] });
+    drop(s);
+    let junk = format("XXXXXXXX");
+    print(t.kids[0].s, junk, "\n");
+}
+
+// error: not yet: `L<i64>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recursive generic type
