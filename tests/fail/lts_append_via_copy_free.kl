@@ -16,4 +16,5 @@ fn main() {
     print(x, "\n");
 }
 
-// error: can't store this view in `*p` through `p`: through a view, a `[dyn]S` may only take static values
+// Milestone LT1+ (plan §38.35): the store is a flow now, so the error is at the use.
+// error: cannot move `src` while a read-only view of `src[..]` is in use

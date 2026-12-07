@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35), probe s22_unstored_param: a second parameter routed by the signature (F4; rustc E0597).
+struct S<'a> { f: str, n: i64 }
+impl S { fn set2(var self, t: str<'a>, u: str<'a>) { self.f = t; } }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var s = S { f: a[..], n: 0 };
+    { let c = format("three"); s.set2(b[..], c[..]); }
+    print(s.f, "\n");
+}
+
+// error: `c` is dropped here, at the end of its block, while a view of it is in use

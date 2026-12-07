@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35): probe w12_writable_setter (rustc accepts it).
+struct W<'a> { out: *[dyn]i64, n: i64 }
+impl W { fn set(var self, t: *'a [dyn]i64) { self.out = t; } }
+fn main() {
+    var a: [dyn]i64 = [];
+    var b: [dyn]i64 = [];
+    var w = W { out: &a, n: 0 };
+    w.set(&b);
+    w.out.push(3);
+    print(b[0], "\n");
+}
+
+// out: 3

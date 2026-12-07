@@ -195,8 +195,20 @@ pub fn held_results(prog: &crate::hir::Program) {
                 ix.held.push((fd.span, format!("it {what}: its callers forget what they knew of what they lend it, and it is called only directly from plain functions (not from a closure, a trait's method or an `export fn`, nor as a function value)")));
             }
         }
+        // (Milestone LT1+, plan §38.35, T1: a function with a store effect,
+        // which has no syntax, LD525.)
+        for f in crate::borrow::last_flowing() {
+            let fd = &prog.funcs[f];
+            if fd.inst.is_none() {
+                ix.held.push((fd.span, STORE_EFFECT.to_string()));
+            }
+        }
     });
 }
+
+/// T1's and T4's line (milestone LT1+, plan §38.35, LD525): a function
+/// with a store effect.
+pub const STORE_EFFECT: &str = "it stores views into what its writable parameters point to (a store effect): each direct caller keeps, in what it lends, the views of every argument whose lifetime outlives what is stored into, as Rust's signature says; it is called only directly, never as a function value";
 
 /// The call-only and result-only verdicts (milestone J).
 pub fn verdicts(v: &crate::check::Verdicts) {

@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe c10_flow_two_lifetime_writable: a cost: a self-flow in a target with a writable view (LD510; rustc accepts).
+struct Two<'a, 'b> { x: *'a const [dyn]i64, y: *'b const [dyn]i64, w: *'a [dyn]i64 }
+fn f<'a, 'b: 'a>(p: *Two<'a, 'b>) { p.x = p.y; }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    var t = Two { x: &v1, y: &v2, w: &v3 };
+    f(&t);
+    print(t.x[0], "\n");
+}
+
+// error: can't store `p.y` in `p.x`: through `p`, a `Two` may only take views of what it holds

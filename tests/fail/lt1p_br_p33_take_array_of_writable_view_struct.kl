@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe br_p33_take_array_of_writable_view_struct: the LT1+ built review's MAJOR 2: take of a local array of view structs would leave null views (rustc E0277).
+struct W<'a> { out: *[dyn]i64, n: i64 }
+fn main() {
+    var v: [dyn]i64 = [];
+    var arr = [W { out: &v, n: 1 }];
+    let old = take(&arr);
+    arr[0].out.push(7);
+    print(arr[0].out.len, "\n");
+}
+
+// error: `take` would move `arr`'s views out where klc can't follow them

@@ -9,4 +9,5 @@ fn main() {
     for x in &ps { x.r = &x.w[0]; x.w.push(1); print(*x.r, "\n"); }
 }
 
-// error: can't store this view in `x.r`: through `x`, a `P` may only take views of what it holds
+// Milestone LT1+ (plan §38.35): the store is a flow now, so the error is at the use.
+// error: cannot append to `v` while a read-only view of `v[..]` is in use

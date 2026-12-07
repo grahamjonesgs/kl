@@ -46972,7 +46972,7 @@ views were, and makes every caller follow them:
 - `&` of view-holding places (VB7, VB50, VB55, `&x` of a `str` local);
 - the linked held sets (LD34, LD53).
 
-Built on main 835d094; branch `lt1p`; decisions LD500–LD545. Probes:
+Built on main 835d094; branch `lt1p`; decisions LD500–LD549. Probes:
 ~/.cache/kl-lt1p-tmp/probes (`gen.py`, `run.py`, `results.txt`: main's
 klc-main-6626 and rustc 1.99.1). The V-b1 corpus's setters:
 ~/.cache/kl-lt1p-tmp/corpus. Main's behaviour the argument leans on:
@@ -47544,6 +47544,100 @@ BLOCKER, 3 MINOR). v01–v03 and c11 are in the corpus.
 |---|---|---|
 | BLOCKER C, a writable F8 position nested in a by-value parameter or result (v10) | writable F8 positions only at the top, a signature check in names/regions.rs; v10 a refused test | F8, LD545 |
 | NIT, `loop`'s `break` values | named in the join rule | F8 |
+
+#### 38.35.15 What was built (LT1p-1, LT1p-2)
+
+**LT1p-1** (F1–F7, F10): loans.rs `flow_case` (F1 (a)–(f)), `store_is_flow`,
+`flow` (`Λw`, `U` with `held` pairs, the forget, F5); borrow.rs
+`Ev::Flow`, `emit_flow`, `flow_call` (F4), the flowing fixpoint in
+`check_with` and `flowing_gates` (F6 after it), `LAST_FLOWING` for mono's
+recheck; F7's owner stores and view-struct swaps through views as F1
+stores, `take` of a local's view-holding value. **LT1p-2**: T1's hover
+line, the guide's "Setters", chapter 21, README.
+
+Not built (LT1p-c, LD548): F8 (`&` of view-holding places and their
+signatures), F9, LD532, LD542–LD545. Main's refusals stand there, so it
+is fail-closed: w07, w09–w11, w15, w20–w22 stay refused, and the
+tests/fail programs §38.35.4 lists for F8 keep main's diagnostics. Not
+built either: T3 (the quick fix), T4 (`klc doc`), T6 (the provenance
+note).
+
+As built against the design:
+- **s23** (w18's form) is accepted: `s` takes a writable loan of itself,
+  but a variable's own loans don't block its reads (main's rule), so the
+  self-loan only refuses later writes (LD547). lifetimes_xpart_c10 stays
+  refused with main's text (its value is made through the held view).
+- **lifetimes_two_s05_cross_store_ro** is accepted: Kl's block-local array
+  lives to the function's end (main accepts the same shape directly),
+  Kl-only by main's class (LD546).
+- **Owner swaps through a view** stay refused (LD549); only view structs'
+  swaps through views are F1 stores.
+- **F1 (f)** refuses a whole self-flow store into any target but F8's (an
+  owner's too: lifetimes_xpart_c13 keeps main's text).
+
+tests/fail changes (`faildiff`): moved to tests/run (7):
+lifetimes_setter, lifetimes_two_c08_n1_same_lifetime,
+lifetimes_two_s05_cross_store_ro (LD546), lifetimes_xpart_c01_local_view,
+lifetimes_xpart_c11_value_via_view_field, lts_take_owner_none,
+lts_append_via_copy_none (LD541); the error moves to the use (5):
+lifetimes_two_s04_u11_cross_store, lts_append_via_copy_free,
+lts_fu_uaf_store_child, lts_take_owner_free, viewstructs_heldof_q56;
+F10's texts (15): §38.35.4's list. 27 in all.
+
+**Checks** (20727b7): cmp.py (OLD klc-main-6626, maintree main, 2,360
+programs, 14,409 builds): 0 newly refused, 0 IR differences, diagnostics
+in the 27 programs above; cargo test release and debug 336 + 12,839;
+vscode-test 95 + 13 + 61; tests/ir.sums +72; the 68 setters 39/29 as
+rustc; 1,748 corpus programs: 41 newly accepted, all rustc-accepted but
+b_append_via_copy_none (LD541's class); instruction counts on big201–203
+equal to main's.
+
+- **LD546.** Kl-only, main's class: a store of a block-local non-owner's
+  view that outlives the block (s05). Why: Kl's locals live to the
+  function's end; main accepts it without a flow.
+- **LD547** (*reworded in LT1p-5*). Kl-only: s23, a holder that keeps a
+  loan of itself after a flow. Why: the extra loan only refuses (V1); no
+  view of it exists. s23's read of `s.r1` is accepted because the loan is a
+  read of `s` through `s`'s own field path, which main lets a read pass; a
+  variable's own loans can still block its reads elsewhere (a slice loan,
+  the built review's p42 before LD728).
+- **LD548.** LT1p-c (F8, F9, LD532, LD542–LD545) and T3, T4, T6 are not
+  built in this round. Why: the widened held sets need their audit (about
+  50 sites); without them main's refusals stand, fail-closed.
+- **LD549.** A swap of an owner's views through a view stays refused, its
+  text corrected. Why: F7's swap is built for view structs only.
+
+#### 38.35.17 LT1p-4, LT1p-5: the built review's findings
+
+Review: ~/.cache/kl-lt1p-built-review/review1.md (1 BLOCKER, 1 MAJOR, 5
+MINOR, 2 NIT).
+
+| Finding | Answer |
+|---|---|
+| BLOCKER 1, a sub-view's store path read against the parameter's own leaves (p75–p77, p86) | F1 (b) reads `fp ++ path`; a non-field step or a held root takes every label (LT1p-4); the four refused tests |
+| MAJOR 2, `take` of a local `[N]S` or `box S` leaves null views (p32–p34) | `take` of a local only where the empty value holds no view: a `[dyn]` or an `Option` (LD727); the note says so; p32–p34 refused tests |
+| MINOR 1, a writable slice parameter's self-loan (p42) | its destinations are its elements' (`held`) where held (LD728); p42 accepted, as rustc |
+| MINOR 2, a setter in `for x in &owner` (p81, p85) | a cost (LD726): the sequence's view takes the flowed loans, so the next element's view is made through them; the error gains a note naming the cost and the index loop. A view's place variables no longer take `F` (LD729), which isn't enough here |
+| MINOR 3, F2 step 3 not built | built: a debug assertion in `flow` (V6, LD536) |
+| MINOR 4, untested rules and texts | LD507's refusal is unreachable (a temporary can't be lent writably, a global holds no view) and says "a klc bug" in debug builds; LD522 pinned by p06–p08; F7 unit tests; F10's texts pinned in 6 programs; R1 (b)'s note is no longer reached (its stores are flows, or (d)'s refusals, whose note comes first) |
+| MINOR 5, chapter 21's `swap` | "an owner's `swap` through a view" |
+| NIT 8, "below" | "above" |
+| NIT 9, a call flowing nothing marks its function | marks only where `F` isn't empty |
+| the agreement of `store_is_flow` and `held_write` | a debug assertion at each store's `Ev::Flow` |
+
+- **LD726.** A setter in `for x in &owner` is a cost, with a note and the
+  index loop as help. Why: the precise fix needs the flow to tell a view's
+  place loans from its held ones in the loop's sequence view, which
+  variables don't carry; refusing is sound.
+- **LD727.** `take` of a local is lifted only where the empty value holds no
+  view (a `[dyn]`, an `Option`); revises LD515. Why: a `[N]S`'s or `box S`'s
+  empty value holds null views (V-a's no-zero-value rule).
+- **LD728.** A writable slice parameter's destinations are its elements'
+  lifetimes (`held`) where held. Why: its own lifetime isn't a position the
+  callee can store into; sound by the same argument as a `*` view's.
+- **LD729.** A view's place variables (`place_of`'s, the view locals') don't
+  take `F`. Why: a flow changes what a place holds, not where a view
+  points.
 
 ### 38.37 LT2u: a program's own generic code with plain views (LT2u-0, the design; LT2u-0b, the answers)
 

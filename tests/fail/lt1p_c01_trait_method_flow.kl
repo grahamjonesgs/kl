@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35), probe c01_trait_method_flow: a cost: a store effect in a trait's method (LD508; rustc accepts).
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+struct O<'a> { sv: *const S, x: *const [dyn]i64 }
+trait M { fn m(var self); }
+impl M for O { fn m(var self) { self.x = self.sv.r1; } }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    let s = S { r1: &v1, r2: &v2 };
+    var o = O { sv: &s, x: &v2 };
+    o.m();
+    print(o.x[0], "\n");
+}
+
+// error: can't store `self.sv.r1` in `self.x`: through `self`, a `O` may only take views of what it holds

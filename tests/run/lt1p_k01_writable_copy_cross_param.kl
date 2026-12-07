@@ -1,0 +1,18 @@
+// Milestone LT1+ (plan §38.35): Kl-only (LD536): a writable view copied into a distinct holder, main's class (m02, m17); rustc refuses (E0621, E0507).
+// LT1+ form: F1 (c) passes a writable value "from another parameter"; rustc refuses the
+// twin (E0507: a `&mut` can't be moved out of `q.out`). Kl-only by main's writable copies
+// (m02, m17), but not listed as Kl-only.
+struct W<'a> { out: *[dyn]i64, n: i64 }
+fn mv<'a>(p: *W<'a>, q: *W<'a>) { p.out = q.out; }
+fn main() {
+    var v1: [dyn]i64 = [];
+    var v2: [dyn]i64 = [];
+    var w1 = W { out: &v1, n: 0 };
+    var w2 = W { out: &v2, n: 0 };
+    mv(&w1, &w2);
+    w1.out.push(1);
+    w2.out.push(2);
+    print(w2.out.len, "\n");
+}
+
+// out: 2

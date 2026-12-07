@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): Kl-only (LD541): a read-only copy of a writable view read after a store through the original, main's class (m27); rustc refuses (E0502).
 // Milestone LT-S (plan §38.5.11), the boundary corpus: `b_append_via_copy_none`.
 // a store through a view variable: VB45 (no flow in LT-S; the review's s4)
 // rustc: REF error[E0502].
@@ -15,4 +16,4 @@ fn main() {
     print(x, "\n");
 }
 
-// error: can't store this view in `*p` through `p`: through a view, a `[dyn]S` may only take static values
+// out: hello src

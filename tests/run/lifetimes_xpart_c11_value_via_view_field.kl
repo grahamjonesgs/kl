@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+ (it was refused before; rustc accepts it).
 // Milestone LT1x (plan §38.28.5, probe c11): the review's MINOR 1 (c13):
 // `self.x = self.sv.r1`, a value from what a held view points to. LT1x
 // refuses it; rustc accepts it (`1`): a cost.
@@ -14,5 +15,4 @@ fn main() {
     print(o.x[0], "\n");
 }
 
-// error: can't store `self.sv.r1` in `self.x`: through `self`, a `O` may only take views of what it holds
-// error: `self.sv.r1` is read through a view `self` holds, not from `self`'s own parts: storing it would need a setter's store effect
+// out: 1

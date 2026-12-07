@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35): probe w03_free_fn_setter (rustc accepts it).
+struct S<'a> { f: str, n: i64 }
+fn put<'a>(p: *S<'a>, t: str<'a>) { p.f = t; }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var s = S { f: a[..], n: 0 };
+    put(&s, b[..]);
+    print(s.f, "\n");
+}
+
+// out: two

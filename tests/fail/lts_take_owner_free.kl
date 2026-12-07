@@ -14,4 +14,5 @@ fn main() {
     print(x[0].f, "\n");
 }
 
-// error: `take` would move `all`'s views out where klc can't follow them
+// Milestone LT1+ (plan §38.35): the store is a flow now, so the error is at the use.
+// error: cannot move `src` while a read-only view of `src[..]` is in use

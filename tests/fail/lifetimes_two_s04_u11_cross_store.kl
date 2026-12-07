@@ -12,4 +12,5 @@ fn main() {
     print(t.x, "\n");
 }
 
-// error: can't store `p.y` in `p.x`: through `p`, a `Two` may only take views of what it holds
+// Milestone LT1+ (plan §38.35): the store is a flow now, so the error is at the use.
+// error: `s2` is dropped here, at the end of its block, while a view of it is in use

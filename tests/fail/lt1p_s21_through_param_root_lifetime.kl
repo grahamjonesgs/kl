@@ -1,0 +1,15 @@
+// Milestone LT1+ (plan §38.35), probe s21_through_param_root_lifetime: a relay whose source lifetime is unrelated (F5; rustc: lifetime may not live long enough).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+fn relay<'a, 'b>(p: *S<'a>, u: str<'b>) { p.set(u); }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    { let b = format("two"); relay(&s, b[..]); }
+    print(s.f, "\n");
+}
+
+// error: `S.set` stores `u`'s views into what `p` points to, which they aren't known to outlive

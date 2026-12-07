@@ -1,0 +1,16 @@
+// Milestone LT1+ (plan §38.35), probe s02_setter_free_old: the old text dies after the setter: the union keeps it (rustc E0505).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn set(var self, t: str<'a>) { self.f = t; }
+}
+
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var s = S { f: a[..], n: 0 };
+    s.set(b[..]);
+    drop(a);
+    print(s.f, "\n");
+}
+
+// error: cannot move `a` while a read-only view of `a[..]` is in use

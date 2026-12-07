@@ -603,8 +603,11 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   lifetimes goes in the generics. A lifetime in a body's
   type is refused (`'_` means nothing there). A lifetime on `box` or
   `*raw` is an error.
-- Where Kl differs from Rust: a signature never makes a setter (storing
-  another value's views through a view is refused as before); `Self` in
+- Setters (milestone LT1+): a store through a view of another value's
+  views whose lifetime outlives the place's is accepted, and each direct
+  caller follows it, routed by the signature; it isn't written, it is
+  found (hover shows it). Where Kl differs from Rust: a function that
+  names `'a` but stores nothing makes no store at its callers; `Self` in
   `impl<'a> Lexer<'a>` is `Lexer` with its lifetime elided.
 
 ## Traits
@@ -1715,8 +1718,10 @@ error: mismatched types: expected [3]i64, found [2]i64
   trait's methods, a global's type, a `fn` type or a `where` clause's type
   (`where T: 'a` is read and ignored; `'a: 'b` goes in the generics), no
   `+ 'a` on a trait object (`+ 'static` only), no written lifetime on a
-  `str` kept in storage (`*str<'a>`), no bound `'x: 'static`, and a
-  signature never makes a setter (the list under Named lifetimes).
+  `str` kept in storage (`*str<'a>`), no bound `'x: 'static`; a setter in
+  a trait's method, a closure or an `export fn`, or as a function value; a
+  store of a view made through what `self` holds (`self.p = &self.v[0]`)
+  or of a writable view moved across parts.
 - **Generics and traits** (chapters 10, 11 and 12): no default type
   arguments on structs, enums or functions, const generics, generic
   constants or `str` type arguments; a generic body can't `free` a `T` (it can `drop` one); klc's
@@ -1966,11 +1971,11 @@ error: mismatched types: expected [3]i64, found [2]i64
   is stored in a global or a `box dyn` (a `[dyn]`, an array and a `box`
   of them are views, milestone LT-S); none is a type argument (so no `Option`'s or `Iterator`'s provided
   methods but `next` on one, and no generic function takes one); a
-  setter through a view (`self.s = t` with `t` from outside) and a store
-  across fields (`self.peeked = self.next_token()`, `self.a = self.b`) are
-  refused: rebuild the struct where it is kept, or keep an index (the
+  setter through a view whose value's lifetime isn't named (`t: str`) is
+  refused (name it, `t: str<'a>`), and so is a store across fields in a
+  struct holding a writable view: rebuild the struct where it is kept, or keep an index (the
   copy-peek, `var c = *self; c.next_token()`, peeks a lexer of `str`s);
-  `swap` through views; two view parameters for one result; `take` of a
+  an owner's `swap` through a view; two view parameters for one result; `take` of a
   local's `Option` field (`take(&lx.peeked)`: take it in a `var self`
   method); `&lx.src`; a parser holding a view of its lexer keeps the lexer
   borrowed by every token (hold the lexer by value); a struct holding a

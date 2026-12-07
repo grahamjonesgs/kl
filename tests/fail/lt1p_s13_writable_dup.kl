@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe s13_writable_dup: one writable view stored at two parts (F1 (c); rustc E0499).
+struct W<'a> { a: *[dyn]i64, b: *[dyn]i64 }
+impl W { fn dup(var self, t: *'a [dyn]i64) { self.a = t; self.b = t; } }
+fn main() {
+    var x: [dyn]i64 = []; x.push(1);
+    var y: [dyn]i64 = []; y.push(2);
+    var z: [dyn]i64 = []; z.push(3);
+    var w = W { a: &x, b: &y };
+    w.dup(&z);
+    print(w.a[0], "\n");
+}
+
+// error: can't store `t` in `self.b`: through `self`, a `W` may only take views of what it holds

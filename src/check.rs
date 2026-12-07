@@ -3679,7 +3679,15 @@ impl FnChecker<'_> {
                 // (Milestone LT-S, rule 3b, LD59: an owner holding views, or a
                 // value holding one, would take its views where klc can't
                 // follow them.)
-                if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) {
+                // (Milestone LT1+, F7, LD515: `take` of a value of a local,
+                // not through a view, is a read of the local's loans and a
+                // static store; through a view of an owner it stays refused.)
+                // (The built review's MAJOR 2: only where the zero value holds no
+                // view, a `[dyn]` owner or an `Option`; a `[N]S` or `box S`
+                // would be left with null views.)
+                let zero_ok = matches!(&t, Type::Dyn(_)) || matches!(&t, Type::Tagged(id) if matches!(d.enums[*id].generic, Some((crate::types::Builtin::Option, _))));
+                let of_local = zero_ok && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if local_place(x)));
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) && !of_local {
                     let what = ps.first().and_then(|p| match &p.kind {
                         H::AddrOf(x) => self.place_words(x),
                         _ => None,
@@ -3688,12 +3696,12 @@ impl FnChecker<'_> {
                     let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
                     self.diags.push(
                         Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
-                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (that needs a setter's store effects, which Kl doesn't have yet)")
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (klc follows them for a local's `[dyn]` or `Option`, whose empty value holds no view; through a view, or for an array or a `box`, whose empty value would hold null views, it doesn't)")
                             .help(fix),
                     );
                     return err_expr(span);
                 }
-                if name == "take" && crate::types::view_like(&t, &d) && !held_option {
+                if name == "take" && crate::types::view_like(&t, &d) && !held_option && !(of_local && crate::types::holds_held(&t, &d)) {
                     let shown = self.show(&t);
                     self.diags.push(
                         Diag::error(span, format!("`take` can't empty this `{shown}`: it holds a closure that holds a view, which has no zero value"))
@@ -10119,5 +10127,16 @@ pub fn movable_owner(e: &hir::Expr) -> bool {
         H::Field(b, _) => !matches!(b.ty, Type::Ptr(..)) && movable_owner(b),
         H::Deref(_) | H::Index(..) | H::Global(_) => false,
         _ => true,
+    }
+}
+
+/// A place of a local reached through no view (milestone LT1+, F7): the
+/// local, a field of one, an element of an owner it holds.
+fn local_place(x: &hir::Expr) -> bool {
+    match &crate::borrow::strip(x).kind {
+        H::Local(_) => true,
+        H::Field(b, _) => local_place(b),
+        H::Index(b, _) => !b.ty.is_view() && local_place(b),
+        _ => false,
     }
 }
