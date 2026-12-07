@@ -48711,6 +48711,962 @@ code):
   instructions. tests/ir.sums (+180 lines against main, none changed)
   passed in both suites above.
 
+### 38.38 LT2w: writable views through generic code (LT2w-0, the design)
+
+*LT2w-0: the design, on branch `lt2w` (from lt2x d9d2516, LT2x's design,
+not built); nothing built.* Brief: ~/.cache/kl-brief-lt2w-design.md.
+Decisions LD650–LD668, decided by Claude, for Graham to review.
+
+**The size, up front** (*revised in LT2w-0b*, MINOR 11): **≈ +1,075
+lines in all** (checker ≈ +680, tools ≈ +15, unit tests ≈ +380), with
+LT2w-b's share a range on LT1+'s F8 (§38.38.11). Against the plan's
+≈ +1,500 that is **0.7×, for the narrowed scope only**: klc's audited set
+and A6, where an audit replaces V-b2's plain mode (LD650, LD651), as LT2's
+did for read-only views. The plan's +1,500 covered program templates too
+(`id(&mut n)`). Those are LT2w-u, **+400 to +1,500 more**:
+- the whole step is then 1.0–1.1× on an LT2u checking mode;
+- it is 1.7–1.9× without one.
+
+**Two steps:**
+- **LT2w-a**: `iter_mut()` through klc's adapters (W1–W5). It needs
+  nothing unbuilt.
+- **LT2w-b**: writable views behind views in concrete code (A6). It
+  needs LT1+'s F8 and F1 (§38.35), so it is built only after LT1+ merges
+  (LD667).
+
+The probes are in ~/.cache/kl-lt2w-tmp/probes. `gen.py` writes 76
+programs with Rust twins and expect.tsv. `run.py` runs main's klc
+(klc-main-6626) and rustc 2021 and writes `results.txt`.
+
+#### 38.38.1 The corpus
+
+| Class | What | Count | main | LT2w | rustc |
+|---|---|---|---|---|---|
+| A | LT2w-a accepts | 29 | refuses | accepts, rustc's output | accepts |
+| B | LT2w-b accepts (on LT1+) | 6 | refuses | accepts, rustc's output | accepts |
+| S | soundness (S 23, B-S 6) | 29 | refuses | refuses | refuses (s23 has no twin) |
+| C | costs | 22 | refuses | refuses, with the reason | accepts |
+| G | governing | 6 | accepts | same output | accepts |
+| K | Kl-only | 0 | | | |
+
+*The counts are LT2w-0b's (92 programs, §38.38.11). The lists below are
+LT2w-0's; §38.38.11 gives the changes.*
+- **A (28):** a01 LT2's c02 `v.iter_mut().map(..).count()`; a02
+  `enumerate`; a03 `for_each` writing items and a captured total; a04
+  `filter`; a05 `skip`/`take`; a06 `zip` with `iter()`; a07 `chain` of two
+  `iter_mut()`s; a08 `last()` then a write; a09 `max_by_key`; a10
+  `position` whose closure writes; a11 `find`; a12 `step_by`; a13
+  `any`/`all`; a14 `fold`; a15 `count`; a16 `nth`; a17 a `[]i64`
+  parameter; a18 `[dyn][dyn]i64`, each element pushed; a19 `[dyn]String`,
+  each assigned a new String; a20 `peekable`; a21 `take_while`,
+  `skip_while`, `inspect`, `map_while`, `filter_map`; a22 `scan`; a23
+  `min_by_key`, `max_by`; a24 LT2's c18 first half (`for r in
+  rs.iter_mut()` over `[dyn]Rest`); a25 the same through `enumerate`,
+  storing a static str; a26 a `[3]i64`; a27 `zip` of two `iter_mut()`s;
+  a28 `xs.iter_mut().for_each(..)` inside a program's template over `[]T`.
+- **B (6):** b01 `let q = &p; **q = 5`; b02 `fn bump(q: **i64)`; b03 `fn
+  grow(q: **[dyn]i64)`; b05 `fn retarget<'a>(q: **'a i64, r: *'a i64) {
+  *q = r }`; b07 `fn clear(o: *Option<*i64>)`; b10 `&w.r` of a view
+  struct's `*i64` field.
+- **S (20):**
+  - §38.5.8's hazard: s01, an iterator of the program whose `next` pushes
+    through its writable view (Pusher), through `take(3).max_by_key`;
+    s11, one giving the same writable view twice;
+  - the caller's D: s02 an adapter alive across `v.push`, s03 `v.push` in
+    the loop, s04 `zip(v.iter_mut(), v.iter_mut())`, s07 `last()` across
+    `v = []`, s08 `max_by_key()` across a push, s09 a closure reading `v`,
+    s10 a view of a local returned (main's one-input text, unchanged),
+    s12 `zip` with `v.iter()`, s13 two results of two `iter_mut()`s of `v`;
+  - W4: s05 `**x = 0` in `filter`'s closure, s06 `let p = *x` copying the
+    writable item out;
+  - s14 a shorter-lived str stored through a `[dyn]Rest` item (V-b1's
+    held write);
+  - s15 `sum()` and s16 `copied()` (no `Sum<*i64>`; no `Sum<&mut i64>`
+    in Rust either);
+  - s17 `[dyn]str` (W2 keeps it out);
+  - B-S: b04 a child through `*q`, then a push through `*q`; b06 a
+    retarget to a local that dies first; b08 a write through `*const *i64`.
+- **C (16):**
+  - c01 two items of one `enumerate(iter_mut())` both written, and c12
+    `find()` then `next()` (R5's held child; concrete `it.next()` twice
+    is main's same cost);
+  - c02 `collect` and c03 `partition` into `[dyn]*i64` (W3);
+  - c04 `rev()` (LD661);
+  - c05 `max()` (VB19);
+  - c06 `id(&mut n)`, c07 a program's template given `v.iter_mut()`, c08
+    given `v.iter_mut().map(..)`, c14 LT2x's a24 lent to a program's
+    `apply<F: FnMut(i64)>`: LT2u's scope (LD650);
+  - c09 a program's own iterator of disjoint writable views, c15 a
+    program's struct holding an `IterMut` (W1's source rule);
+  - c10 `[dyn]str` and c11 `[dyn]W` with a writable field (W2);
+  - c13 `filter_map(|x| Some(x))` (LD17);
+  - b09 `&q` of `q: **i64` (A6 is one level).
+- **G (6):** concrete `for x in v.iter_mut()`, `while let Some(x) =
+  it.next()`, `v.iter().map(..).sum()`, `iter_mut` over a slice
+  parameter, V-b1's `*W` of a view struct with a writable field, V-a's
+  writing closure through `iter().map`.
+
+#### 38.38.2 The rules
+
+LT2w-a extends LT2's admissions (§38.29.12). An argument holding a
+writable plain view (a **W argument**) is admitted where R1 refuses it
+today, under W1–W5. Templates are still checked once with `T` opaque
+(LD203), and every LT2 rule (the record, R5–R9, the backstop) applies
+unchanged.
+
+**W1, the only writable source is `iter_mut()`** (LD652). A W argument is
+admitted only when every writable view it holds, outside closures, is the
+`s` of an `iter.IterMut<X>`, and that `IterMut` is reached from the
+argument's root only through klc's library instances (the set's
+adapters). `X` must be view-free, a type parameter of the template being
+checked, or W2's element. Anything else keeps R1's refusal: a `*i64`
+item as `Self`, `Pusher` (s01), `Evens` (c09), and a program's struct
+holding an `IterMut` (c15).
+- *Sound because* the iterator `next`s a template can run on a W
+  argument are IterMut's and the adapters'. By the audit (W5), none of
+  them writes through a held loan. §38.5.8's hazard is a `next` that does
+  (Pusher), and it can't be admitted. No program code runs as a
+  `next`/`next_back` of klc's heads: the orphan rule (m27) and LT2's
+  declaration net (LD413, m26) refuse such `impl`s, and LT2u must keep
+  the net (*LT2w-0b*, N14). A W argument holding a trait object is
+  refused (LD671); `Peekable`'s `T` is the one item exception (LD670).
+- A type parameter is view-free at its instances: U refuses plain views
+  into programs' templates, and V-a judges closure-held ones.
+
+**W2, `iter_mut()` over held-target elements** (LD654;
+check/iter_for.rs `views_method`). `iter_mut()` admits a plain view
+element when it is a view struct or enum (`held_target`) that holds no
+writable view. `str` elements (c10, s17, and LT2x's hidden `[dyn]str`,
+its note 5) and elements holding writable views (c11) keep "not yet".
+- *Sound because* an item `*Rest` is what concrete `&rs[i]` gives (main
+  accepts it). Writes through it are V-b1's held writes: field writes,
+  static stores, and views of what the item holds (s14 refused).
+  Overwriting a view field frees nothing. Overwriting an owned field
+  (`Rest { s: str, o: String }`) frees the old owner, but no live view
+  reaches it (W5, fact 4). Reads through the item are children of its
+  set (R5), and own.rs judges a `str` read through it non-static
+  (V-b1's view-struct field, R7's admitted result): s19, s20.
+
+**W3, no writable views in an owner of a W admission's result** (LD655).
+At an admitted call with a W argument, the result is walked as R3′'s
+`hidden_owner` walks it. An owner (`[dyn]`, `[N]`, `box`) whose element
+holds a writable view is refused: "not yet: `partition` would put
+writable views of `v` in a `[dyn]*i64`" (c02, c03). `collect`'s `B` and
+`FromIterator`'s `T` are not W parameters, so they refuse with the same
+text.
+- *Sound because* a result then holds at most one item per `IterMut`. A
+  tuple's parts come from distinct iterators, which were apart at the
+  call that formed them (fact 5). So `Ev::Valid`'s "the parts are apart"
+  is true.
+
+**W4, R9 is read-only for writable items** (LD656; plainargs.rs
+`r9_walk`). At an R9 closure whose parameter is `*const X` and `X` holds
+a writable view (`*const *i64`, `*const *Rest`), two more things are
+refused:
+- a write whose place is rooted at the parameter (`**x = 0`, `(**x).n =
+  1`, s05);
+- a read in place whose value holds a writable view (`let p = *x`, s06;
+  `(*x).push(1)`; the argument of `(**x).cmp(*y)`).
+
+Reads of what the item views stay allowed (`**x > 3`, `(**x).len`).
+- *Sound, and Rust's verdict*: `&&mut T` is read-only.
+- *Cost (corrected in LT2w-0b, MAJOR 2)*: none beyond main's R9.
+  `max_by(|x, y| (**x).cmp(*y))` is already refused by main's R9 through
+  `iter()` (the receiver's address). The form that passes is `{ let a =
+  **x; let b = **y; a.cmp(&b) }` (a30); W4 is defined exactly in
+  §38.38.11 (LD673).
+
+**W5, the audit** (LD651, LD653). Each of the set's templates admits a W
+argument only at its iterator parameters. That is `W_SET` (plainargs.rs),
+*given row by row in §38.38.11 (LT2w-0b), which supersedes this list*:
+- every row of `SET` (§38.29.15) with `Self`, `I`, `A`, `B` or `U` an
+  iterator;
+- `Peekable`'s `T` (its items);
+- `iter_mut_of`'s `T` and `Iterator for IterMut::next` (W2's element);
+- not `FromIterator`, `collect`'s `B`, `collect_option`/`collect_result`/
+  `unzip_of`'s items, `Sum`, `Product`, `Ord`, `PartialOrd`,
+  `PartialEq`, `Copied`, `Cloned` or `iter_of`.
+
+The facts, each checked against lib/iter.kl and lib/prelude.kl as at
+lt2x:
+1. `IterMut::next` writes only its own field `s` (`self.s = self.s[1..]`),
+   never through it, and gives each element at most once.
+2. The adapters and the provided methods write only their own fields and
+   locals. They call their inner `next`s and their closures, and never
+   copy an item into two live places (LT2's audit, re-read for W: no
+   `dup`; `Peekable::next` moves `peeked` out by `take`; `peek`, which
+   copies it out, isn't in the set).
+3. A closure gets an item by value, or as R9's `*const` (W4). By value it
+   may write through it: that touches only its own element (fact 1).
+4. A closure can't return a view (LD17) or keep one (R4's audit facts,
+   LD228; on main V-b1's "may only take views of what it holds", m15; once
+   LT1+ merges, F1 (e) "closures never flow", with LD514's lift of LD78,
+   s21). So no view into an element's interior outlives one closure
+   call. The caller's `v` is lent writably for the call, so it has none
+   either.
+5. Every library instance holding a W argument was made by an admitted
+   call, which checked its arguments apart (`Ev::Args`, copies of
+   writable loans included). U refuses a literal of a library type with
+   a plain view argument (`iter.Zip { a: it, b: it2 }`).
+
+A row added to `W_SET` is a plan change with its audit line.
+
+**R5 and the backstop, for W** (LD657, LD658). R5 is unchanged. The
+result of an admitted call is a child of each view argument's set, and
+writable where its type is writable (borrow.rs `call_result`'s
+`view_writes`). So the caller follows items as it follows concrete
+`it.next()`: a later call through the same iterator invalidates them
+(c01, c12; main's e1 cost). mono.rs's backstop also checks the tier: an
+admitted instance with a W argument at a parameter not in `W_SET`, or
+failing W1 after normalization, is "not yet" for a program's template
+and a klc bug for a library one.
+
+**A6 (LT2w-b), `&` of places holding a writable view** (LD662–LD664).
+This lifts LT1+'s LD516 exclusion. `&p` and `&e.f` are accepted where
+the place's type is `*X`, `[]X`, `Option<*X>` or a tuple of those, with
+`X` view-free: a local, or a view struct's field (b10). The result is
+`**X` or `*const *X`. In signatures `**'a X` and `*Option<*X>` are
+accepted at F8's positions (LD518's positions, writable holdings). The
+view gets F8's hidden held set (LD517), whose loans are writable. Every
+V-b1 rule for a view of a view struct then applies, through the
+isomorphism `**X` ≅ `*W` with `struct W<'a> { r: *X }`:
+- a write through `*q` is a held write, and invalidates children made
+  through the held loans (b04, as main's v1/v4 for `*W`);
+- a writable view isn't copied out of `*const *X` (b08, V-b1's "it holds
+  a writable view");
+- a store `*q = r` is LT1+'s F1 flow, `r` into `p`'s set (b05 accepted,
+  b06 refused).
+
+One level only (b09). `&q` of a `**X` stays "a pointer to a view".
+- *Sound because* each A6 operation is one main already checks on `*W`
+  (g05, the explore probes v1–v4), with LT1+'s F1 for the store. A6 adds
+  a predicate, not a loan rule.
+
+#### 38.38.3 Why no write the template can't see invalidates a child
+
+A child of a writable loan is invalidated only by a write through an
+overlapping view that frees or moves what it views. During an admitted
+call with a W argument, the writes that run are these:
+- **(a) the `next`s.** They write only their own fields (facts 1 and 2),
+  never through a held loan, so no item or child is touched. W1 keeps
+  out every `next` that isn't the audited ones.
+- **(b) the closures.** A closure writes through its own item: only that
+  element (fact 1), and no live view reaches its interior (fact 4).
+  Through captures it writes as closure-held views, apart from the
+  arguments (V-a, `Ev::Args`). Through R9 it doesn't write (W4).
+- **(c) the template itself.** It writes its own locals and fields. A `T`
+  is opaque to it, so it can't write through one.
+
+After the call, the caller's concrete code sees every result as a child
+of its arguments' sets (R5), and W3 keeps the many-item aggregates out.
+So the hazard of §38.5.8 rule 2 needs a `next` that writes through a
+held loan, and only the program's own iterators have one. W1 refuses
+those. Program templates, where the writes are the program's, are
+LT2u's (§38.38.4).
+
+**Invariants for a reviewer to attack:**
+1. W1's walk finds every writable view in a W argument. Attack: a
+   writable view inside an `Option` payload of a library instance, a
+   closure's capture (V-a's, by design), or a `*dyn` (always writable,
+   LD37).
+2. The five audit facts hold for every `W_SET` row. Attack: an adapter
+   that keeps an item while it calls a closure with another (`Peekable`,
+   `max_by_key`'s `best`), or a provided method that copies `Self`.
+3. Every W admission is recorded, and only where main reports R1's
+   "holds a writable view: it can't be a type argument yet" (or W2's "not
+   yet: `iter_mut()` over elements that hold views").
+4. W3's walk sees through projections normalized at the call (`Self.Item`
+   in `partition`'s result).
+5. W4's walk refuses every use of a writable R9 parameter it doesn't
+   classify.
+6. A6: no view of an A6 view (b09); `held_view` widens only in a program
+   with an A-form (LD517's key).
+
+#### 38.38.4 The scope boundary: LT2u (LD650)
+
+**Recommended: LT2w covers klc's audited set (W_SET) and concrete A6.**
+A program's templates given writable views (c06 `id(&mut n)`, c07, c08,
+c14) wait for LT2u's mechanism, as a later **LT2w-u**.
+- *Cost*: those four C probes, plus c09 and c15, which are a program's
+  iterators.
+- *The other choice*, program templates now:
+  - it needs the template's body checked with writable carriers (V-b2's
+    plain mode, tier W: `Ev::Elems` for copies, an item held across a
+    writable lend of its source refused);
+  - if LT2u builds a checking mode for read-only views, tier W is ≈
+    +400–600 on it;
+  - if LT2u stays rule-at-the-boundary, as LT2 is, it is V-b2's full
+    plain mode, ≈ +1,500 more, 2.7× in all;
+  - either way it can't be designed before LT2u's design is reviewed.
+
+#### 38.38.5 The governing rule
+
+Program by program, each change acts only where main refuses:
+- **plainargs.rs** admits a W argument only where main reports R1's
+  text. W3 and W4 act only at W admissions and their recorded closures.
+  Main compiles no program with either, so its `admitted` record, R5–R9
+  and the backstop act exactly as before.
+- **iter_for.rs** lifts W2's "not yet" only for held-target elements,
+  which main refuses.
+- **mono.rs**'s tier check acts on admitted instances. Main's admitted
+  instances hold no writable view, so it passes them all.
+- **types.rs `iter_fn_help`** (LD660) changes the help of U's refusal
+  where the argument holds an `IterMut`: `count_all(v.iter_mut())` (c07)
+  loses "or collect the values", and the held-target arm reads "with
+  `xs.iter_mut()` inside". Both are programs main refuses.
+- **A6** lifts "can't take a pointer to a view" and "what a pointer
+  points to can't be a view" only for writable holdings, which main
+  refuses. `held_view` widens only in a program with an A-form (LD517).
+
+**Diagnostics that change** (cmp.py lists them):
+- tests/fail/lt2_c02_iter_mut_through_map.kl, now accepted: it moves to
+  tests/run;
+- tests/fail/lt2_c18_iter_mut_viewstructs.kl: its first error (`Rest`)
+  goes, and the `str` loop's error remains;
+- any program main refuses with R1's text for an `IterMut`, or with U's
+  IterMut help.
+
+No program main compiles changes verdict, IR, output or diagnostics.
+lib/iter.kl doesn't change, except `IterMut`'s doc comment, edited
+within its lines. tests/ir.sums only gains lines.
+
+#### 38.38.6 Files and sizes
+
+| Step | File | What | Lines |
+|---|---|---|---|
+| a | check/plainargs.rs | `W_SET` (+60), W1's `w_source` (+50), the tier in `refusal`/`admit_checked` (+30), W3 (+30), W4 in `r9_walk` (+45), messages (+45) | +260 |
+| a | check/iter_for.rs, check/generic.rs | W2's element rule; the tier at the admission sites | +45 |
+| a | mono.rs | the backstop's tier | +30 |
+| a | borrow.rs | a debug assertion: a W argument is lent writably | +15 |
+| a | types.rs | `iter_fn_help` (LD660; LT3's share) | +15 |
+| b | check.rs, names.rs, names/regions.rs | A6's places and types, elision (LD663) | +85 |
+| b | borrow.rs, loans.rs | `held_view` for A6, writable held sets, no copy out of `*const *X`; messages | +105 |
+| a, b | src/lt2w_tests.rs | unit tests | +320 |
+| | **total** | checker ≈ +540, tools ≈ +15, tests ≈ +320 | **≈ +875** |
+| | tests/run, tests/fail (Kl, not counted) | the corpus's programs; LT2w's build corpus | ≈ +700 |
+| | docs/guide (not counted) | ch. 12's table and example, ch. 21's limits, ch. 6 (A6) | ≈ +60 |
+
+#### 38.38.7 Tests, tools and build steps
+
+- **Unit tests first** (src/lt2w_tests.rs):
+  - W1 per shape (IterMut through each adapter accepted; Pusher, Evens,
+    a program struct holding an IterMut, a `*i64` `Self` refused);
+  - `W_SET` against `SET` (every W row is in `SET`; the excluded rows
+    refuse);
+  - the audit as LT2's `check_audit`, extended with fact 1's "no write
+    through `s`";
+  - W2's elements, W3's results, W4's walk (each refused form, each
+    allowed read);
+  - the backstop's tier;
+  - A6's places, types and their elision.
+- **tests/run**: the A probes as `lt2w_a*`, with rustc's outputs, and the
+  G probes as pins. **tests/fail**: the S and C probes with their texts.
+  After LT2w-b, the B probes.
+- **LT2w's build corpus** (LD218's practice, ~/.cache/kl-lt2w-tmp/corpus):
+  - 6 sources (`[dyn]i64`, `[3]i64`, `[dyn][dyn]i64`, `[dyn]String`,
+    `[dyn]Rest`, a `[]i64` parameter);
+  - × 10 shapes (`map`, `for_each`, `enumerate`, `filter`, `zip`, `last`,
+    `max_by_key`, `position`, `peekable`, a program's template);
+  - × 4 follow-ups (none, a read of the source, a write of it while the
+    adapter lives, a free of it while a result lives);
+  - 240 programs with twins. Required: 0 accepted that rustc refuses.
+- **The other corpora**: LT2's (216), V-b1's (1,200), lt-progs (360) and
+  the boundary corpus (101) have no `iter_mut` through an adapter and no
+  `&` of a writable view local (grep), so no verdict changes. cmp.py runs
+  over main's tree and guide.
+- **Tools (LT3's share).** LD660's help. The guide:
+  - ch. 12's "Borrowing iterators" table loses `iter_mut()` through an
+    adapter and gains W3's and W4's costs, with a writing `map` example;
+  - ch. 21's limits are updated;
+  - ch. 6 gets `**T` (after LT2w-b).
+
+  No new hover: a W admission shows LT2's instance hover.
+- **Build steps:**
+  1. LT2w-a1: the unit-test skeleton, `W_SET`, W1, the tier, the
+     backstop (+380, tests included).
+  2. LT2w-a2: W2, W3, W4, the messages, `iter_fn_help`, the guide (+185).
+  3. Reviews, fixes, the corpus, cmp.py, the suites, the delta board,
+     and the merge (LT2w-a alone).
+  4. LT2w-b, after LT1+ merges: A6 (+310, tests included), with its own
+     review and delta board.
+
+#### 38.38.8 Where LT2w meets the other streams
+
+- **LT2x** (§38.36.12, its notes to LT2w):
+  1. and 2. No holder reaches a type argument. LT2w keeps X7's refusal,
+     and `holds_writable(box dyn)` stays false. If LT2x's review lets a
+     holder through, W1 refuses any `box dyn` whose set isn't empty
+     (LD666).
+  3. The `*dyn FnMut` into `apply` is a program's template: c14,
+     LT2u's.
+  4. LT2w adds no template mode, so `carries()` can't leak.
+  5. `[dyn]str` stays out (W2).
+
+  LT2w-a's code doesn't depend on LT2x's. It branches from lt2x only for
+  the stream's order.
+- **LT1+** (§38.35): A6 is F8's A1–A5 with writable holdings. It needs
+  F8's `held_view`, LD517's hidden held sets and F1's store flow. If
+  LT1+'s review changes F8, LT2w-b is redesigned in a short LT2w-b0.
+- **LT2u** (§38.37): LT2w-u (§38.38.4).
+
+#### 38.38.9 Decisions (decided by Claude, for Graham to review)
+
+- **LD650. LT2w's scope is klc's audited set (`W_SET`) and concrete A6.
+  A program's templates given writable views wait for LT2u's mechanism
+  (LT2w-u).** Why: LT2's LD220 reasoning. A boundary rule over every
+  program template was too wide to argue; the library is auditable.
+  Cost: c06–c08, c14 (and c09, c15, a program's iterators).
+- **LD651. An audit (W5) replaces V-b2's plain mode for the library.**
+  Why: the only writes a template can't see are its `next`s' and its
+  closures'. For W_SET those are five checkable facts. A plain mode
+  (≈ +1,500) would check what the audit already proves.
+- **LD652. W1: the only writable source is `iter_mut()`'s `IterMut`,
+  reached through klc's instances; a template's own type parameter
+  counts as view-free.** Why: a program's `next` may write through its
+  held loan (s01, §38.5.8's hazard), and only a plain mode could see
+  that. Cost: c09, c15.
+- **LD653. `W_SET` is the set's iterator parameters, `Peekable`'s `T`,
+  and `IterMut`'s own two functions; no `FromIterator`, `Sum`, `Ord` or
+  `Copied`/`Cloned` row.** *Amended in LT2w-0b (MAJOR 1): the table in
+  §38.38.11, with the `I` of `FromIterator`, `Sum`, `sum_of` and
+  `unzip_of` rows, and no item parameter but `Peekable`'s `T` (LD670).* Why: those either hold many items (W3) or
+  don't type-check with `*T` items (s15, s16, c05).
+- **LD654. W2: `iter_mut()` over view structs and enums holding no
+  writable view; `str` and writable-holding elements stay "not yet".**
+  Why: `*Rest` items are what `&rs[i]` gives in concrete code. `[dyn]str`
+  meets E3′ and LT2x's holders. A writable-holding element would be a
+  writable view behind a view through a template. Cost: c10, c11.
+- **LD655. W3: no writable view inside an owner in a W admission's
+  result.** Why: a `[dyn]*i64` of items is an aggregate concrete Kl can't
+  build (`c.push(&v[0]); c.push(&v[1])` is refused), and LT-S's rules for
+  it weren't argued for many writable elements of one place. Cost: c02,
+  c03.
+- **LD656. W4: an R9 parameter over a writable item is read-only: no
+  write through it, no writable copy out.** Why: Rust's `&&mut T`
+  verdict. *Amended (MAJOR 2): no cost beyond main's R9; LD673 defines
+  the walk.*
+- **LD657. R5 unchanged for W: items are children, writable by type, and
+  a later call through the iterator invalidates them.** Why: it is
+  concrete `IterMut`'s rule on main (e1). Cost: c01, c12, which rustc
+  accepts.
+- **LD658. The backstop checks the tier** (W_SET and W1 after
+  normalization). Why: the record says what was admitted, and the
+  backstop must check the same tier at the instance.
+- **LD659. W1's refusals keep R1's head; the note becomes "klc's adapters
+  take writable views only from `iter_mut()`" (plan §38.38, W1), with the
+  help "loop over it in concrete code".** Why: LT3b's practice (a help
+  names only what Kl takes).
+- **LD660. `iter_fn_help`: an `IterMut` of a held-target element gets
+  "with `xs.iter_mut()` inside"; "looping over its indexes" stays for
+  `str` and writable-holding elements; "or collect the values" is
+  dropped wherever an `IterMut` is held.** Why: the brief's NIT 3
+  follow-up. W2 makes the sequence form work for view structs. Collecting
+  values would lose the writes.
+- **LD661. `rev()` on `iter_mut()` stays a cost (c04).** Why: a
+  `next_back` for `IterMut` inside the views region would move lib/iter.kl's
+  later lines, and so the bounds checks' locations in programs using
+  `bytes()` and `sum_ref_of` (LT2's 104-program IR change). It needs a
+  region layout of its own: a later library step. *(N16: a region
+  appended at the file's end moves no line; that route is recorded for
+  the later step, and LT2w changes no library code.)*
+- **LD662. A6: `&` of a place holding a writable view, by V-b1's rules
+  through `**X` ≅ `*W`; stores are LT1+'s F1.** Why: main already checks
+  each operation on `*W` (v1–v4, g05), so A6 adds a predicate, not a
+  loan rule.
+- **LD663. A6's types use Rust's spelling (`**'a X`, `*Option<*X>`); an
+  elided inner lifetime is a fresh input lifetime, as Rust's `&mut &mut
+  T`.** Why: no main program has a `**X` (main refuses it), so LD8's
+  `'static` elision, kept for `*str`, needn't extend. A store `*q = r`
+  needs `'a` written (b05), as in Rust.
+- **LD664. A6 is one level: `&q` of a `**X` stays refused.** Why: the
+  isomorphism is to a view struct holding a writable view, and V-b1 has
+  no view struct holding a view of a view struct. Cost: b09.
+- **LD665. No Kl-only acceptance.** Why: every candidate (writes through
+  R9, a `[dyn]*i64` of items) is refused, and each refusal is Rust's or
+  a listed cost. *(LT2w-0b, MAJOR 3: A6's copy out, k01/k02, is refused
+  too, LD669.)*
+- **LD666. LT2x's notes: holders stay out of type arguments (X7); a
+  `box dyn` with a non-empty set is never a W source; `*dyn FnMut` into
+  a program's template is LT2u's.** Why: LT2x's note 1's safe default.
+  *Replaced in LT2w-0b (MINOR 5) by LD671: the set test can't run at
+  check time. Note 3 is deferred to LT2w-u.*
+- **LD667. LT2w-a builds after LT2x merges; LT2w-b after LT1+ merges.
+  If LT1+ isn't merged when LT2w-a is, LT2w-a merges alone and LT2w-b
+  waits.** Why: LT2w-a depends on neither; A6 depends on F8 and F1.
+- **LD668. LT2w's build corpus is 240 programs, and must have 0 accepted
+  that rustc refuses.** *(LT2w-0b, MINOR 6: 300, with a fifth follow-up,
+  a read of the other `zip` side.)* Why: LD218's practice, over the sources and
+  shapes W1–W4 meet.
+
+#### 38.38.10 The least-certain parts
+
+1. **Fact 2 for every `W_SET` row.** LT2's audit was written for
+   read-only items, where holding two items is harmless. For W the
+   question is whether any adapter keeps an item while it gives another
+   to a closure by value. `max_by_key` and `min_by_key` keep `best` and
+   give `&x` (R9, read-only). `Peekable` gives nothing while it keeps
+   `peeked`. The build's `check_audit` extension must check each body.
+2. **W1's path rule** ("reached only through klc's library instances")
+   keys on the struct's template identity. A program's type named like
+   klc's (`iter.Map` in a program module) must not pass: the identity is
+   `$iter.`-prefixed (`identity`), so it doesn't.
+3. **A6 on an unbuilt F8.** LT1+'s review may change `held_view` or the
+   hidden held sets. LT2w-b is then redesigned (LD667).
+4. **W2's held-set precision.** A `*Rest` item from an admitted call has
+   no `held_of` (R5 gives a child, not a held class). On main's rules
+   V-b1 then fails closed on stores of views through it (`HeldUnknown`).
+   Once LT1+'s F1 exists, roots resolve through the child to `rs`
+   (MINOR 10), so W2's probes are rerun on whichever step merges second.
+
+#### 38.38.11 LT2w-0b: the review's answers
+
+The review is ~/.cache/kl-lt2w-review/review1.md: 0 BLOCKER, 3 MAJOR,
+8 MINOR, 5 NIT. The core claim held. Its probes are copied into the
+corpus under new names (results.txt, 92 programs: A 29, B 6, S 23, B-S 6,
+C 22, G 6, K 0). Decisions are LD669–LD673, and LD653, LD656, LD661,
+LD665, LD666 and LD668 are amended above. **Two answers are more than
+mechanical:** LD669 (A6's copy-out rule and its allowed positions) and
+LD671 (the trait-object test that replaces LD666's fallback).
+
+| Finding | Answer |
+|---|---|
+| MAJOR 1, `W_SET` prose; a21; r09 | The table below (LD653 amended): the `I` of `from_iter`, `collect_option`/`collect_result`, `unzip_of`, `Sum::sum`, `Product::product` and `sum_of`…`product_ref_of` are W rows, and item parameters aren't (except `Peekable`'s `T`, LD670). a21 works. r09 is a **win** (a29, `3 7 8`): a W argument at `I` gives its items by value, and the result holds `i64`s. A program's own `Sum` (c21) is a **cost**: `Iterator::sum` calls `S.sum(self)`, which is a program template, so mono's backstop says "not yet" (LD414), LT2w-u's. |
+| MAJOR 2, a23 | a23 as written moves to C (c16, main's R9). A without it is 27; the review's additions bring it to 29 (a29 r09, a30 the m04 spelling). W4's cost text is corrected: help and guide text use only `{ let a = **x; let b = **y; a.cmp(&b) }`. A unit test pins it. |
+| MAJOR 3, A6 isn't K = 0 | The reviewer's (b): LD669. k01 and k02 are B-S tests (b11, b12). |
+| MINOR 4, `Peekable`'s `T` | LD670: W1's one item exception. |
+| MINOR 5, LD666's fallback | LD671 replaces it. Two barriers: U's refusal of a view in a binding stays (LD211; s23, r13's pin for LT2x and LT2w), and LT2x's X7 confines a holder given by value to a generic call (X7 row 2, not W7). Note 3 (`*dyn FnMut` into `apply`) is deferred to LT2w-u, not answered. |
+| MINOR 6, unlisted costs | c17 (r05, `[dyn]*const i64` elements), c18 (r06, the other `zip` side read in the body: R5's writable child of `w`'s set), c20 (`peek`), c21 (a program's `Sum`). Kl has no `by_ref`. The build corpus gains the fifth follow-up: 300 programs (LD668). |
+| MINOR 7, W2's reads | W2's paragraph now covers reads (R5's children) and own.rs (V-b1's field, R7). S gains s18 (r02), s19 (r03) and s20 (r08). |
+| MINOR 8, W4 and patterns | LD673. s22 (r11). |
+| MINOR 9, A6 and LD532 | LD672. b13 (r07) is B-S; c19 (r14) is a cost. |
+| MINOR 10, fact 4 and LT1+ | Fact 4 names V-b1 (m15) today and F1 (e) with LD514 after LT1+ merges. s21 (r10). W2's probes are rerun after whichever of LT1+ and LT2w-a merges second. Least-certain 4 is updated. LT2w-a's *rules* need nothing unbuilt; one of its facts rests on LT1+'s F1 (e) once that exists. |
+| MINOR 11, the 0.6× | The headline gives 0.7× for the narrowed scope, LT2w-u's +400–1,500, and LT2w-b as a range (below). |
+| N12 | results.txt rerun: 92 rows. |
+| N13 | LD659's note goes on every W1 refusal (`Pusher`, `Evens`, c15's struct, a trait object under LD671). iter_for.rs's remaining "not yet" (`str` and writable-holding elements) names "a later step", not LT2w. Only tests/fail/lt2_c02 and lt2_c18 change in the suites. |
+| N14 | W1's argument now cites why no program code runs as a `next`/`next_back` of klc's heads: the orphan rule (m27) and LT2's declaration net (LD413, m26). LT2u must keep the net for klc's heads and traits: a named dependency. |
+| N15 | W2's text is corrected: an owned field is freed by overwriting, and no live view reaches it (fact 4). |
+| N16 | Recorded in LD661 for a later library step. LT2w changes no library code, so c04 stays a cost. |
+
+**`W_SET`** (plainargs.rs; one row per function, by its identity in `SET`).
+
+The audit codes:
+- **K** moves its iterator parameters into a library adapter and calls
+  nothing.
+- **L** calls `next` until done or found. Each item is dropped, given by
+  value to a closure, or given as `&x` (R9, W4). At most one item is held
+  across `next` (`last`, `best`), moved and never copied.
+- **D** delegates to the row it names, with the same argument.
+- **F** iterates `I` and moves each item into its own local, or adds it.
+  W3 judges the result, and an item parameter isn't W, so items of a W
+  argument arrive here only as values (a29).
+- **N** is an adapter's `next`/`next_back`: the inner `next`, its own
+  fields, and the closure with the item by value or as `&x`.
+- **P** is `Peekable::next`: `take(&self.peeked)`, else the inner `next`.
+- **M** is `IterMut::next`: fact 1.
+
+| Function (`SET` identity) | W parameters | Audit |
+|---|---|---|
+| `Iterator::next` | `Self` | D (the `impl`'s row) |
+| `count`, `last`, `nth` | `Self` | L |
+| `sum`, `product` | `Self` | D (`Sum::sum`/`Product::product`'s `I`) |
+| `enumerate`, `take`, `skip`, `step_by`, `peekable`, `map`, `filter`, `filter_map`, `take_while`, `skip_while`, `map_while`, `inspect`, `flat_map`, `scan` | `Self` | K |
+| `zip`, `chain` | `Self`, `U` | K |
+| `for_each`, `fold`, `reduce`, `any`, `all`, `find`, `find_map`, `position`, `max_by_key`, `min_by_key`, `max_by`, `min_by` | `Self` | L |
+| `collect` | `Self` (not `B`) | D (`from_iter`'s `I`) |
+| `partition` | `Self` | F (W3 refuses a writable item) |
+| `max`, `min` | none | `Self.Item: Ord` fails for a view (VB19) |
+| `DoubleEndedIterator::next_back`, `rfind`, `rfold`, `nth_back` | `Self` | D / L (reached only by an adapter of a DEI source; `IterMut` has no `next_back`) |
+| `DoubleEndedIterator::rev` | `Self` | K |
+| `FromIterator::from_iter` | `I` (not `Self`, `A`) | D |
+| `FromIterator for [dyn]::from_iter` | `I` (not `T`) | F |
+| `FromIterator for String::from_iter` | `I` | F |
+| `collect_option`, `collect_result`, `unzip_of` | `I` (not `A`, `B`, `E`, `V`) | F |
+| `Sum::sum`, `Product::product` | `I` (not `A`) | D |
+| `sum_of`, `product_of`, `sum_ref_of`, `product_ref_of` | `I` | F |
+| `Ord`, `PartialOrd`, `PartialEq` rows | none | item parameters |
+| `Iterator for Enumerate::next`, `Take`, `Skip`, `StepBy`, `TakeWhile`, `SkipWhile`, `MapWhile`, `FlatMap`, `Scan` `::next` | `I` | N |
+| `Map`, `Filter`, `FilterMap`, `Inspect`, `Rev` `::next` and `::next_back` | `I` | N |
+| `Zip::next`, `Chain::next`, `Chain::next_back` | `A`, `B` | N (`Zip` holds `a`'s item across `b.next()`: distinct sources, fact 5) |
+| `Peekable::next` | `I`; `T` (LD670) | P |
+| `Peekable::next_back` | none | excluded |
+| `iter_mut_of`; `Iterator for IterMut::next` (a new `SET` row) | none W; `T` admits W2's element, a read-only plain view | M |
+| `iter_of`, `Bytes::of`, and `Iter`'s, `Bytes`', `Copied`'s and `Cloned`'s rows | none | read-only, or `*const` items |
+
+`check_audit`'s W extension reads every W row's body for the code it is
+given.
+
+**The decisions** (decided by Claude, for Graham to review):
+- **LD669. A6 (MAJOR 3): a writable view isn't copied out of an A6 view.**
+  `*q` (or `*o`'s payload) whose type holds a writable view may only be:
+  - read in place (`**q`, `(*q)[i]`, `(*q).f`);
+  - a method receiver;
+  - an argument of a call whose result holds no view.
+
+  Anywhere else it is refused: a binding, a return or tail, a store, a
+  literal's field, or an argument of a call whose result holds a view
+  (`id2(*q)`): "a writable view can't be copied out of `*q`".
+  - `**q = 1`, `(*q).push(1)` and F1's `*q = r` stay.
+  - k01, k02 and `fn f(q: **i64) -> *i64 { *q }` are refused.
+  - Why: each allowed position lends the copy for one call, as Rust's
+    reborrow does, so K stays 0.
+  - Cost: `let r = id2(*q)`, which rustc accepts as a reborrow.
+- **LD670. `Peekable`'s `T` is W1's one item exception** (MINOR 4). A
+  writable view at `Peekable`'s `T` is admitted when `T` is the `Item` of
+  the `I` W1 accepts. Why: a20's `for` runs `Peekable::next`, which only
+  `take`s `peeked`. `peek` (not in `SET`, c20) and `next_back`
+  (excluded) stay out. A unit test pins it.
+- **LD671. W1 refuses a W argument that holds any trait object (`box dyn`,
+  `*dyn`) outside closures, whatever its bound** (MINOR 5, replacing
+  LD666's fallback).
+  - Why: it is a type test, so it runs at check time and fails closed. A
+    hidden holder's type is the same as a static box's. A bare holder is
+    no plain view argument; U's binding refusal and LT2x's X7 cover it
+    (s23).
+  - Cost: `v.iter_mut().map(..).chain(b)` with a static `b: box dyn
+    Iterator<Item = i64>`, which rustc accepts.
+- **LD672. A6 views are F8 views** (MINOR 9). LD532's walk applies:
+  closures, `Some(&p)`, `dyn` calls and struct literals refuse them (b13).
+  `e` in `&e.f` is a local view struct only. Why: an element's or a
+  through-view field's store is LT1+'s F7 owner-leaf case, not designed
+  for writable holdings. Cost: c19 (`&ws[0].r`).
+- **LD673. W4, exactly** (MINOR 8, MAJOR 2). At an R9 parameter over a
+  writable item:
+  - every in-place read used as a value is refused when its type holds a
+    writable view. That is checked at the read's outermost node: a `let`
+    initializer, a `match`/`if let` scrutinee, an operand or an argument.
+  - any write whose place is rooted at the parameter is refused.
+  - Reads through it (`**x`, `(*p).0` of a number, `*(*p).1`) stay.
+  - So `match *p { (_, x) => .. }`, `let (_, y) = *p` and `let p = *x`
+    are refused (s22, s06).
+  - Cost: a `match *p` binding only `_` or numbers, which rustc accepts.
+    Write `(*p).0` instead.
+
+**The size, by step** (MINOR 11):
+- **LT2w-a** grows by:
+  - the `W_SET` table as code (+60);
+  - LD670, LD671 and LD673 (+40);
+  - unit tests (+40).
+
+  That makes ≈ +705.
+- **LT2w-b** grows by LD669 and LD672 (+40) and unit tests (+20), to
+  ≈ +370.
+  - That figure assumes F8's `held_view` takes A6's places as one more
+    holding kind.
+  - If A6 must touch F8's ≈ 50 sites itself (LT1+ prices F8 at +250–500
+    for read-only holdings), LT2w-b is ≈ +370–580.
+- **In all**: ≈ +1,075 (up to ≈ +1,285). That is 0.7–0.9× for klc's set
+  and A6, plus LT2w-u's +400–1,500.
+
+#### 38.38.12 LT2w-0c: the verification's findings, and LT2x as built
+
+The verification is ~/.cache/kl-lt2w-review/verify1.md (0 BLOCKER, 1
+MAJOR, 2 MINOR). Its verdict: LT2w-a is ready to build, and LT2w-b needs
+MAJOR A's decision. The corpus is now 96 programs: A 29, B 6, S 24, B-S 6,
+C 22, G 6, K 3 (LT2w-b's). Decision LD674 is new, and LD665, LD669,
+LD670 and LD671 are amended.
+
+- **MAJOR A** (Graham's rule: Kl-only allowed when proven memory-safe).
+  - **LD674. A6's views made through `*q` live at the held lifetime: a
+    Kl-only class.** The forms are a reborrow in place (`&**q`, k01 =
+    v01), a method result through `*q` (k02 = v02), and `*q` given to a
+    flowing setter (k03 = v03). rustc refuses each.
+  - Why it is sound: it is main's V-b1 class through `**X` ≅ `*W` (m28
+    and m29 are accepted on main, as is m19) and LT1+'s LD536. Every copy
+    of a writable loan is followed in each holder that has it. A write
+    that frees, through either copy, invalidates the other's children,
+    and `Ev::Args` keeps the copies apart at every call.
+  - k01–k03 become tests/run whose comments name LD674.
+  - If, while building LT2w-b, the argument fails for k03 (LT1+'s setter
+    flow), k03 is refused, failing closed, and recorded.
+  - **LD665** now reads: no Kl-only acceptance in LT2w-a; LT2w-b has
+    LD674's class.
+  - **LD669** is kept as Rust-shaped hygiene (a writable view isn't
+    copied out of `*q` by a binding, a return or a store: b11, b12). It
+    no longer claims K = 0.
+- **MINOR B. LD671's walk is `pva_writable`'s**, refusing at its depth
+  limit (16). It goes through owners' elements, program structs' fields,
+  enums' payloads, tuples, `Option`/`Result` and library instances, not
+  into closures. Unit tests cover `IterMut<S>` with `S { b: box dyn
+  Show }`, `IterMut<Option<box dyn Show>>`, `[dyn][dyn]box dyn Show`
+  elements, and a W2 element `Rest { s: str, d: box dyn Show }`.
+- **MINOR C. LD670's argument gains the program's own writer of
+  `peeked`** (m30: `p.peeked = Some(Some(x))`). Only items already given
+  (or views of other places) can be stored there. A view of an element
+  not yet given needs a view of `v` while `p` holds `v`'s writable loan,
+  which borrowck refuses. R5 makes the next call through `p` invalidate
+  the re-stored item's children. s24 (v04) pins it: `c` is refused.
+- **Mechanical.** LT2's `set_table` unit test, which asserts that
+  `IterMut`'s `next` is out of `SET`, changes with the new row.
+
+**LT2x as built (§38.36.14–§38.36.17, LD584–LD599) against LT2w-a's
+dependencies: nothing changes.** (LT2x's W1–W11 are its allow-list's
+forms, not LT2w's W1–W5.)
+- LD587, an untracked view carrying a loan of its own in an active
+  function: a W argument's loans are those of the place `iter_mut()`
+  lends. A slice made from raw memory in an active function now carries
+  its own loan, which only adds a loan. Elsewhere it keeps main's trust
+  for `unsafe`.
+- LD598, by-value slots of boxed view types: only recorded `box dyn`
+  coercions have them, and LD671 keeps every trait object out of W
+  arguments.
+- LD599, LT2x's W2 place base and holder parameters as static storage:
+  these are holders, which never reach a type argument (X7 row 2, kept,
+  LD666/LD671).
+- X7's refusal of a holder given by value to a generic call is in main.
+  It is the barrier MINOR 5 named, with U's binding refusal (s23).
+
+#### 38.38.13 What was built (LT2w-a: LT2w-1, LT2w-2)
+
+*Built on `lt2w` from LT2w-0c, with main 951e844 (LT2x as built) merged
+in.* LT2w-b (A6) waits for LT1+ and LT1p-c (LD667). Commits: LT2w-1
+(1e32a48, the code, unit tests and the corpus's tests), LT2w-2 (c156c38,
+the guide and README), LT2w-3 (6f06580, tests/ir.sums), and this
+record.
+
+**What differs from the design:**
+- **R5 is clamped for writable admissions (LD675).** R5 made an admitted
+  call's result a child of every view argument's whole set, writable
+  where the result type is. For a W argument that set also holds
+  read-only loans: `w`'s in `zip(v.iter_mut(), w.iter())`, and `t`'s held
+  by a `[dyn]Rest`'s strs. So reading `w` in the loop, or `rs[0].s` after
+  `rs.iter_mut().enumerate()`, was refused. Now a call that admitted a
+  writable plain view, or W2's element, is recorded (`Admitted.w_calls`).
+  borrow.rs marks its R5 borrows `clamp`, and loans.rs makes each child
+  writable only through a writable loan. Through a read-only loan the
+  child is a read, checked as one.
+  - *Sound because* a writable view is never made through a read-only
+    loan. A W argument's writable views come only from `iter_mut()`'s
+    writable lend and from closures' writable captures, both writable
+    loans. So the clamped child is writable exactly where the result can
+    write.
+  - It acts only at `w_calls`, which no program main compiles has.
+  - c18 (r06, the other `zip` side read) and a25 are wins now. So are 69
+    of the build corpus's costs: 60 reads of the other `zip` side and 9
+    reads of a `[dyn]Rest`'s strs.
+- **No borrow.rs debug assertion** that a W argument is lent writably
+  (§38.38.6's +15). `call_shared` lends every argument by its type, as
+  for concrete calls, so the assertion would restate `Ev::Args`.
+- **W3's text at `collect`'s `B`.** The design gave W3's text at the
+  result. A `collect::<[dyn]*i64>()` is refused earlier, at `B`'s
+  admission (R1), so `admit_checked` gives W3's text there when the
+  refused type is an owner of writable views (c02).
+- **`max`/`min` keep R1's text** (c05). `Self` isn't a W parameter of
+  theirs, so the refusal comes before VB19's.
+- **s24 (v04) is refused at the store** `p.peeked = Some(Some(x))`
+  (TH: `p` would hold two views of `v[..]`, one writable), before R5's
+  barrier. The pin holds.
+
+**Lines** (`git diff --numstat` against the merge a6e3919):
+- check/plainargs.rs +370 −42 (W_SET with its codes ≈ 95, the predicates
+  ≈ 150, the tier and W3/W4 ≈ 90, the set test ≈ 20);
+- borrow.rs +30 −11, loans.rs +22 −4 (LD675);
+- iter_for.rs +5 −3, mono.rs +6 −2, hir.rs +9, types.rs +6 −4 (LD660);
+- src/lt2w_tests.rs +275, main.rs +2.
+
+So the checker is ≈ +385 and the unit tests +275: ≈ +660 against the
+design's LT2w-a ≈ +705. Tests (Kl, not counted): tests/run/lt2w_* 36,
+tests/fail/lt2w_* 43, and LT2's c02 moved to tests/run.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD675. R5's children of a call that admitted a writable plain view
+  (or W2's element) are writable only through writable loans.** Why: the
+  argument above. Without it every adapter over `iter_mut()` would lend
+  its read-only neighbours writably, a cost rustc doesn't have (c18, a25
+  and 69 programs of the build corpus).
+- **LD676. W3's text is given at the admission of an owner of writable
+  views (`collect`'s `B`) as well as at the result.** Why: the refusal
+  happens there first; R1's text would say less.
+- **LD677. LT2w's build corpus is 300 programs** (LD668 with the fifth
+  follow-up): 6 sources × 10 shapes × 5 follow-ups, with Rust twins.
+
+**Checks** (klc from LT2w-1; LT2w-2 and LT2w-3 change no code):
+- **cmp.py** over main 951e844's tree and guide (2,496 programs, 15,195
+  builds), OLD = klc-main-951e844:
+  - 15,189 builds identical; 0 newly refused; 0 IR differences;
+  - diagnostics differ only in the two §38.38.5 lists, 6 builds:
+    tests/fail/lt2_c02 (now accepted, moved to tests/run) and
+    lt2_c18 (its `Rest` error goes);
+  - run output differs only in paths.kl's addresses and the C programs
+    built without their C files, as every run.
+- **cargo test** release and debug: 321 unit + 13,748 suite passed, 0
+  failed each.
+- **tests/ir.sums**: +111 lines (the 37 new tests/run programs × 3
+  targets), none changed.
+- **The corpora** (OLD = klc-main-951e844, NEW = LT2w-1's):
+  - V-b1 (1,200), lt-progs (360), the boundary corpus (101), LT2's
+    probes (87) and corpus (216), LT2x's probes (110): 0 changed, but
+    LT2's c02, now accepted with rustc's output;
+  - this corpus (96): its 30 wins change (A, and c18 by LD675); the
+    reviewer's probes (50): r06 and r09; each to rustc's output;
+  - 0 newly accepted that rustc refuses (K = 0 for LT2w-a).
+- **LT2w's build corpus** (~/.cache/kl-lt2w-tmp/corpus, 300): 180 accepted
+  by both with the same output, 108 refused by both, 12 costs (a
+  program's template, LT2u), 0 accepted that rustc refuses.
+- **vscode-test**: 95 + 13 + 61 passed.
+- **Compile time** (instructions, `--emit-ll`, main / LT2w): big201
+  278.24 / 278.29 G, big202 92.02 / 92.05 G, big203 676.08 / 676.15 G
+  (≤ +0.03%).
+- **Kits** (not run): target/kl-board and target/kl-board-checked (1,810
+  lines of MANIFEST each), target/kl-native.tar.gz.
+
+**Undone:** LT2w-b (A6) waits for LT1+ and LT1p-c (LD667). W2's probes
+are rerun after whichever of LT1+ and LT2w-a merges second (MINOR 10).
+
+#### 38.38.14 Fix round 1: the built review's findings (LT2w-5, LT2w-6)
+
+~/.cache/kl-lt2w-built-review/review1.md: 1 BLOCKER, 1 MAJOR, 4 MINOR,
+2 NIT. LT2w-5 holds the BLOCKER and MAJOR fixes alone; LT2w-6 the rest.
+
+| Finding | Answer |
+|---|---|
+| BLOCKER 1: W3 ran at every admitted call, and counted a type parameter as writable, so main's generic `collect`/`partition`/`unzip`/`fold` into `[dyn]T` were refused (g01–g04), and g07's text changed | W3 and W1's depth text run only at a `w_call`; `w_calls` records only a writable admitted argument (LT2w-1 also recorded read-only ones at W rows); W3 and W4 count a type parameter as view-free (`writable_np`). The gate list below. Pins: tests/run lt2w_fr1_g01–g04, lt2w_gov_* (11 generic programs main compiles: `collect`, `fold`, `partition`, `unzip`, `zip`, `chain`, `skip`/`take`, `enumerate`, `filter`, `max_by_key`, `Option`), tests/fail lt2w_fr1_g07 (main's text) |
+| MAJOR 2: W4 missed a writable slice through an R9 parameter (`(**x)[..]`, `(**x).iter_mut()`, `**x` as a `[]T`; w03b, w12, w14, w29–w31): K ≠ 0 | W4 refuses an `H::Slice` of a writable type whose base is rooted at a writable item's parameter (LD679). tests/fail lt2w_fr1_w03b, w12, w14, w29, w30, w31; w13 and w15 are refused too. Main accepts no write through a `*const *X` outside LT2w's closures: it can't form one (`fn f(q: *const *i64)` and `&p` of a `*i64` are refused), and through a `*const` of a rule 1 owner or view struct its weakening refuses the write (`*q[0] = 5`: "cannot assign through a read-only pointer"; `q.r[..]` is `[]const`) |
+| MINOR 3: a write through a W item counted as a write of the read-only places its set holds (c09, c10, c12, c13) | Fixed, not listed (LD678): the loans a clamped borrow made read-only, and the borrows through them, are checked as reads by a write or a writable borrow through them. c09, c10, c12, c13 run (tests/run lt2w_fr1_c09, c10, c12, c13) with rustc's output; c01–c03, c05, e02 stay refused |
+| MINOR 4: LD671's cost is wider (`[dyn]box dyn Tr` through adapters, c20) | Listed in LD671 (below) and chapter 12; tests/fail lt2w_fr1_c20 |
+| MINOR 5: chapter 12's stale rows | Rewritten: the `zip` read and view-struct items are taken now; the rows list `[dyn]box dyn Tr`, writable slices in R9 closures, and r05 |
+| MINOR 6: `w_audit` saw only assignment shapes | `w_audit_items`: no item type of a W row is `Copy` or `Clone` (so own.rs's moves keep each item in one place: fact 2), and an item's address is only a closure call's argument, never a `var self` method's, `swap`'s, `take`'s or a value |
+| NIT 7: r05, R5's lifetime cost | Listed (chapter 12's row; tests/fail lt2w_fr1_r05), beside main's c11 |
+| NIT 8: W1's depth refusal text | Its own text, at the admission and at the result ("nests a writable view deeper than klc follows"); d01_d18 |
+
+**The gate list** (BLOCKER 1's audit; plainargs.rs's header has it too).
+Each new LT2w check is reached only from a `w_call` admission or a
+writable plain view, which main refuses:
+1. `admit_checked`'s W tier and W1's depth text: only where R1 refuses a
+   writable plain view;
+2. `admit_checked`'s W3 text at a refused owner (`collect`'s `B`): only at
+   a `w_call`;
+3. `Admitted::w_calls`: only a writable admitted argument, or W2's element
+   at `IterMut`'s functions;
+4. `admitted_result_ok`'s depth text and W3: only at a `w_call`;
+5. `r9_walk`'s W4 (writes, copies out, slices): only parameters over an item
+   holding a writable view (`writable_np`), which only a writable admission
+   records;
+6. W2 in check/iter_for.rs lifts a refusal; `SET`'s `IterMut` rows are
+   reached only through it;
+7. mono.rs's backstop tier: only an admitted instance with a writable
+   plain view argument;
+8. types.rs `iter_fn_help` (LD660): only U's refusal where an `IterMut` is
+   held;
+9. borrow.rs `clamp_next`/`clamp_r5`, loans.rs's `clamp` and `clamped_ro`
+   (LD675, LD678): only at a `w_call`, and the loans its borrows made.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD678. A loan a clamped borrow made read-only through a read-only
+  loan, and every borrow through it, is a read to a write or writable
+  borrow through it.** Why: LD675's premise, that no view writes through a
+  read-only loan, carried from the borrow to the writes made through its
+  result. The write goes to the writable side's place (`v`'s element), so
+  checking `w`'s or `t`'s path as a write was a false conflict. It wins
+  c09, c10, c12 and c13, as main's c14 (`&rs[i]`).
+- **LD679. W4 refuses a writable slice of a place reached through a
+  writable item's view.** Why: Rust's `&&mut T` is read-only. Main's
+  `place_access` doesn't weaken `*x` for `x: *const *X`, a type only LT2w's
+  closures form, so W4 is the narrowest place to refuse it; check.rs is
+  unchanged (the coordinator's ruling).
+- **LD680. W3 and W4 count a type parameter as view-free** (`writable_np`).
+  Why: in a program's template a `T` is storable (U, LD220), as W1's
+  `w_elem_ok` already says.
+- **LD671, amended.** Its cost includes `iter_mut()` over trait objects
+  (`[dyn]box dyn Tr`) through an adapter (c20), the commoner one.
+
+#### 38.38.15 The fix round 1 check; main 43646eb (LT1+) merged (LT2w-8)
+
+The check (~/.cache/kl-lt2w-built-review/review1.md, "Fix round 1
+check") closed every round-1 finding.
+- **FR-1, a BLOCKER that is a hole in main:** an R9 in-place read of a
+  non-`Copy` item moves an owner out of a view (n02, n03, n06). It is
+  fixed on main separately (branch `r9hole`). After that merges, n02 is
+  pinned here.
+- **FR-4:** W4's help suggests `let a = **x;` only for a `Copy` item.
+  Otherwise it suggests a field or a `Copy` part (`(**x).len`, `(**x)[0]`),
+  and W4's head no longer suggests a copy. Chapter 12's row now says "a
+  `Copy` value ... a field".
+- **FR-2:** chapter 12's row now reads "either side ..., at one
+  parameter's lifetime".
+- **FR-3:** the depth text applies only to a type holding an `IterMut`.
+  n08 (`[dyn]S18`, a deep writable view struct) keeps main's R1 text
+  (tests/fail lt2w_fr2_n08).
+
+**Main 43646eb merged** (LT1+, 9ff5b3c). The conflicts were the `Loans`
+constructor (both sides' fields) and tests/ir.sums (the union).
+- **LT1+'s `Ev::Flow` takes its write closure from writable loans only.**
+  The loans the clamp made read-only (`clamped_ro`) are therefore never
+  marked, which matches LD678's premise. `reseed` re-seeds split records
+  and keeps loan ids, so nothing changes for the clamp.
+- **W2's probes rerun (MINOR 10's note).** W2 items now take LT1+'s flows.
+  - A longer-lived str stored through an item is accepted (`r.s = u[..]`,
+    rustc's output `ye`).
+  - A shorter-lived one is refused by the flow: "`u` is dropped here
+    ... while a view of it is in use" (s14, e03, w20 change text, still
+    refused). tests/fail lt2w_s14's expectation follows that text.
+  - s18 (a closure's store) keeps V-b1's text: F1 (e) says closures never
+    flow.
+- **cmp.py**, OLD = klc-main-43646eb, over 43646eb's tree and guide plus
+  the pins (2,586 programs, 15,729 builds):
+  - 15,723 identical, 0 newly refused, 0 IR differences;
+  - diagnostics only in lt2_c02 and lt2_c18 (6 builds);
+  - run output differs only in paths.kl's addresses and the C programs
+    built without their C files.
+- **The fast checks**, release and debug:
+  - lt2w, lt1p, plainargs, lt2 and lt2x unit tests: 67 passed;
+  - tests/fail (1,197) and the touched tests/run (lt2w_*, lt2_*, lt1p_*):
+    all pass but lt2w_s14 (its text, fixed in LT2w-8). The 15 target-only
+    tests/fail aren't x86 programs and fail the same way with main's klc.
+  - The review's 108 probes: the only changes are e03, e04 and w20's texts
+    (LT1+'s flow), still refused.
+  - This corpus (96): every class as expected.
+  - LT1+'s verifier's 288 probes (kl-lt1p-final, kl-lt1p-built-review):
+    identical to klc-main-43646eb, release and debug.
+
+#### 38.38.16 Main 7a39768 (R9H) merged; n02 pinned (LT2w-9)
+
+**The merge** (96f956d). The only code conflict was `r9_expr`'s comment in
+plainargs.rs (LT2w's W4 walk beside R9H's note that a move out is
+borrow.rs's refusal); the plan's §38.38 and §38.39 both kept.
+- **n02 (FR-1)** is refused by R9H's rule: "cannot move this [dyn]i64
+  out of `**x`: it is reached through `x`, a view" (tests/fail
+  lt2w_fr2_n02). n03 and n06 are refused the same way.
+- **W4 and R9H on one item.** They never refuse one place: W4 refuses a
+  value holding a writable view (`*x`, which isn't an owner), R9H an owner
+  (`**x`, a field), and a W1 item never holds both. W4 runs first (a
+  checker pass), so a closure with both is shown W4's error alone, and
+  R9H's after it is fixed. W4's note named `**x` as a place to read; it
+  now says "the writable view `*x` may be read through in place (a field,
+  `.len`, a comparison[, or the `Copy` value it views, whole]) ..." so it
+  can't be read as allowing R9H's move. The helps agree: W4 suggests a
+  field or a `Copy` part (`let a = **x;` only for a `Copy` item), R9H a
+  part or `clone(**x)`.
+- **No writable route around R9H.** Every R9H test and probe (170, from
+  tests/fail and both probe sets) rewritten to `iter_mut()`: each one R9H
+  refuses read-only is refused writable too (by R9H, or by main's move out
+  of a view for a writable closure's `*x`); the 25 accepted are exactly the
+  read-only ones main accepts, with main's output, valgrind clean. 20
+  hand-written writable routes (`for_each`/`map`/`fold`/`position` moving
+  `*x`, a zip or enumerate side, a box item, a capture assigned `**x`,
+  `max_by_key(|x| **x)`, `take(&**x)` and a writable method through an R9
+  parameter): all refused; `take(x)` in a writable closure and a write in
+  `map` are accepted, as Rust's `mem::take` and `push` (tests/run
+  lt2w_r9h_writable_reads). Four pinned (tests/fail lt2w_r9h_*).
+- **cmp.py**, OLD = klc-main-7a39768, over 7a39768's tree and guide plus
+  the pins (2,626 programs, 15,855 builds): 15,849 identical, 0 newly
+  refused, 0 IR differences; diagnostics only lt2_c02 and lt2_c18; run
+  output only paths.kl and the C programs built without their C files.
+- **Fast checks**, release and debug: unit tests (lt2w, lt1p, plainargs,
+  lt2*, r9h) 74 passed; tests/fail and the touched tests/run (lt2w_*,
+  lt2_*, lt1p_*, r9h_*) pass but the 15 target-only programs, which main's
+  klc fails the same way in this x86 script. R9H's probes (150): 3 differ
+  from main (n05, s05, s06: refused by R9H or main's move text instead of
+  the "not yet" type-argument refusal). The review's 108 + 39 probes: 0
+  newly refused against main; against the pre-merge lt2w only W4's text,
+  n08's (FR-3) and n02/n03/n06 (now refused). No release/debug difference.
+- **LT2w-10, a test harness fix.** The debug suite's
+  `lsp::tests::declarations_are_unique` overflowed its 2 MB test thread
+  on tests/fail lt2w_fr1_g07 (18 nested `filter`s, pinned in fix round 1;
+  no debug suite had run since). main 7a39768's checker overflows the same
+  way on that file. The test now runs on klc's own stack (main.rs `STACK`),
+  as `fuzz_broken_text` and `too_deep_chain` do, and as the language
+  server runs. No compiler code changed.
+
 ### 38.39 R9H: R9's in-place move hole (a fix of a main hole, LD168-style)
 
 (§38.37 and §38.38 are LT2u's and LT2w's, on their branches.)

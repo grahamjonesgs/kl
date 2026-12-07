@@ -1,0 +1,11 @@
+// Milestone LT2w's fix round 1 (the built review's w14_filter_nested_free).
+// W4: frees inner vectors through the item in max_by's closure (memory effect check).
+fn main() {
+    var v: [dyn][dyn][dyn]i64 = [];
+    v.push([]); v[0].push([]); v[0][0].push(7);
+    v.push([]); v[1].push([]); v[1][0].push(8);
+    let b = v.iter_mut().max_by(|a, c| { for e in (**a).iter_mut() { *e = []; } let p = (**a).len; let q = (**c).len; p.cmp(&q) }).unwrap();
+    print(b.len, " ", v[0][0].len, "\n");
+}
+
+// error: a view of a writable view can only be read here: `a` views an item of klc's iterator that is a writable view

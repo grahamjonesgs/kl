@@ -1,0 +1,14 @@
+// Milestone LT2w's fix round 1, BLOCKER 1 (the built review's g01_generic_collect_T): main compiles it; a governing pin.
+// Governing rule: a program's generic function collecting its T's through klc's adapters (main accepts).
+fn dup<T: Copy>(xs: []const T) -> [dyn]T { xs.iter().copied().collect() }
+fn firsts<T: Clone>(xs: []const T) -> [dyn]T { xs.iter().map(|x| (*x).clone()).collect() }
+fn opt<T: Copy>(xs: []const T) -> Option<[dyn]T> { Some(xs.iter().copied().collect()) }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); v.push(2);
+    let a = dup(v[..]);
+    let b = firsts(v[..]);
+    let d = opt(v[..]).unwrap();
+    print(a.len, b[1], d.len, "\n");
+}
+
+// out: 222

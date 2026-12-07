@@ -1,5 +1,5 @@
-// Cost: concrete iter_mut() over view-struct (or str) elements: IterMut's T admits
-// no PVA (table: "T storable only"), so `for r in rs.iter_mut()` is refused.
+// Cost: concrete iter_mut() over str elements stays refused. (The view-struct
+// loop is milestone LT2w's W2, plan §38.38, LD654, and passes now.)
 struct Rest<'a> { s: str, n: i64 }
 fn main() {
     let t = format("hello");
@@ -12,4 +12,4 @@ fn main() {
     print(rs[0].n, ws[0], "\n");
 }
 
-// error: lt2_c18_iter_mut_viewstructs.kl:8:17: error: not yet: `iter_mut()` over elements that hold views (`Rest`)
+// error: lt2_c18_iter_mut_viewstructs.kl:11:17: error: not yet: `iter_mut()` over elements that hold views (`str`)

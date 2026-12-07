@@ -1,0 +1,13 @@
+// Milestone LT2w's fix round 1 (the built review's c20_boxdyn_elems_foreach): a listed cost.
+// LD671's cost: iter_mut() over [dyn]box dyn Tr through for_each (rustc accepts).
+trait Tr { fn bump(var self); fn get(self) -> i64; }
+struct A { n: i64 }
+impl Tr for A { fn bump(var self) { self.n += 1; } fn get(self) -> i64 { self.n } }
+fn main() {
+    var bs: [dyn]box dyn Tr = [];
+    bs.push(box A { n: 1 });
+    bs.iter_mut().for_each(|b| b.bump());
+    print(bs[0].get(), "\n");
+}
+
+// error: `iter.IterMut<box dyn Tr>` holds a writable view: it can't be a type argument yet

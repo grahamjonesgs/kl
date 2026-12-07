@@ -1,0 +1,18 @@
+// Milestone LT2w (plan §38.38, backstop (LD414)): a program's own Sum through a W chain.
+use iter;
+struct Cents { c: i64 }
+impl iter.Sum for Cents {
+    fn sum<I: Iterator<Item = Cents>>(it: I) -> Cents {
+        var t = 0;
+        for x in it { t += x.c; }
+        Cents { c: t }
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let t: Cents = v.iter_mut().map(|x| { *x += 1; Cents { c: *x } }).sum();
+    print(t.c, "\n");
+}
+
+// error: not yet: `iter.Sum<Cents,Cents>.sum<iter.Map<iter.IterMut<i64>,

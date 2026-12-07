@@ -51,6 +51,8 @@ mod lt2_tests;
 #[cfg(test)]
 mod lt2x_tests;
 #[cfg(test)]
+mod lt2w_tests;
+#[cfg(test)]
 mod lt3b_tests;
 #[cfg(test)]
 mod lifetimes_tests;

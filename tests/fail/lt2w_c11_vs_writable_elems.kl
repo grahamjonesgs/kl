@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, W2 (writable elements)): iter_mut over [dyn]W, W holding a writable view.
+struct W<'a> { r: *i64 }
+fn main() {
+    var n = 1;
+    var ws: [dyn]W = [];
+    ws.push(W { r: &n });
+    for w in ws.iter_mut() { *w.r += 1; }
+    print(ws.len, "\n");
+}
+
+// error: not yet: `iter_mut()` over elements that hold views (`W`)

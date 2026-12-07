@@ -1,0 +1,18 @@
+// Milestone LT2w (plan §38.38, W1 (source)): a program iterator giving the same writable view twice, through max_by_key and a writing map.
+struct Twice<'a> { v: *[dyn]i64, n: i64 }
+impl Iterator for Twice {
+    type Item = *[dyn]i64;
+    fn next(var self) -> Option<*[dyn]i64> {
+        if self.n == 0 { return None; }
+        self.n -= 1;
+        Some(self.v)
+    }
+}
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3);
+    let b = Twice { v: &v, n: 2 }.max_by_key(|x| (**x).len).unwrap();
+    print(b.len, "\n");
+}
+
+// error: `Twice` holds a writable view: it can't be a type argument yet

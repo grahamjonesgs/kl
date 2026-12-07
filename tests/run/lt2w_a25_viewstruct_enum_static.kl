@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, W2): [dyn]Rest through enumerate: r.n = i, r.s = a static str.
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 }); rs.push(Rest { s: t[1..], n: 1 });
+    for p in rs.iter_mut().enumerate() { p.1.n = p.0; p.1.s = "lit"; }
+    print(rs[0].n, " ", rs[1].n, " ", rs[1].s, "\n");
+}
+
+// out: 0 1 lit

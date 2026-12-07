@@ -1,0 +1,13 @@
+// Milestone LT2w (plan §38.38, R5 (held child)): two items of one enumerate(iter_mut()) both written (concrete iter_mut has the same cost).
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    var it = v.iter_mut().enumerate();
+    let a = it.next().unwrap();
+    let b = it.next().unwrap();
+    *a.1 += 1;
+    *b.1 += 1;
+    print(v[0], " ", v[1], "\n");
+}
+
+// error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use

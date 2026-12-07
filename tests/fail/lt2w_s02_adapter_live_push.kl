@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, caller (D)): a map over iter_mut alive while v is pushed.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let m = v.iter_mut().map(|x| { *x += 1; 0 });
+    v.push(1);
+    print(m.count(), "\n");
+}
+
+// error: cannot append to `v` while a view of `v[..]` is in use

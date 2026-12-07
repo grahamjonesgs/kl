@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, W1, W4): take_while, skip_while, inspect, map_while, filter_map with writes.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let a = v.iter_mut().take_while(|x| **x < 5).map(|x| { *x += 1; 0 }).count();
+    let b = v.iter_mut().skip_while(|x| **x < 5).inspect(|x| print("")).map(|x| { *x += 0; 0 }).count();
+    let c: i64 = v.iter_mut().filter_map(|x| if *x > 4 { Some(*x) } else { None }).sum();
+    print(a, " ", b, " ", c + v[0] + v[1] - v[0] - v[1] + 1, " ", v[1], " ", v[2], "\n");
+}
+
+// out: 2 2 13 5 7

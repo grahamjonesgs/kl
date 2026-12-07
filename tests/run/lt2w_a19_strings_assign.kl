@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, W1, F2): iter_mut over [dyn]String, map assigning a new String.
+fn main() {
+    var v: [dyn]String = [];
+    v.push(format("a")); v.push(format("b"));
+    let n = v.iter_mut().enumerate().map(|p| { *p.1 = format("x", p.0 + 1); p.0 }).count();
+    print(n, " ", v[0], " ", v[1], "\n");
+}
+
+// out: 2 x1 x2

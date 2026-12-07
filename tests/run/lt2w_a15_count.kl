@@ -1,0 +1,8 @@
+// Milestone LT2w (plan §38.38, W1): v.iter_mut().count().
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    print(v.iter_mut().count(), "\n");
+}
+
+// out: 3

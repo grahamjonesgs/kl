@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, W3): collect::<[dyn]*i64>() of iter_mut items.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let c: [dyn]*i64 = v.iter_mut().collect();
+    *c[0] = 0;
+    print(v[0], "\n");
+}
+
+// error: not yet: klc's library would put writable views in `[dyn]*i64`

@@ -1,0 +1,12 @@
+// Milestone LT2w (plan §38.38, main's R9): max_by(|x, y| (**x).cmp(*y)): main's R9 refuses the receiver's address (m01, m03).
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let a = v.iter_mut().min_by_key(|x| **x).unwrap();
+    *a = 0;
+    let b = v.iter_mut().max_by(|x, y| (**x).cmp(*y)).unwrap();
+    *b = 1;
+    print(v[0], " ", v[1], " ", v[2], "\n");
+}
+
+// error: a view of a view can only be read here: write `*x`

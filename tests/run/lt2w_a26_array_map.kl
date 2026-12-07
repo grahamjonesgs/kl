@@ -1,0 +1,8 @@
+// Milestone LT2w (plan §38.38, W1): iter_mut over a [3]i64 var, map.
+fn main() {
+    var a = [1, 2, 3];
+    let n = a.iter_mut().map(|x| { *x *= 2; 0 }).skip(1).count();
+    print(n, " ", a[0], " ", a[1], " ", a[2], "\n");
+}
+
+// out: 2 2 4 6

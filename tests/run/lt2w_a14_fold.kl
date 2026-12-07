@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, W1): fold whose closure writes.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let s = v.iter_mut().fold(0, |acc, x| { *x += 1; acc + *x });
+    print(s, " ", v[2], "\n");
+}
+
+// out: 17 8

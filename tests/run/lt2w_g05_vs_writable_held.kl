@@ -1,0 +1,14 @@
+// Milestone LT2w (plan §38.38, -): V-b1's view of a view struct with a writable field.
+struct W<'a> { r: *[dyn]i64 }
+fn grow(pw: *W) { pw.r.push(2); }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    var w = W { r: &v };
+    let pw = &w;
+    pw.r.push(2);
+    grow(&w);
+    print(w.r.len, "\n");
+}
+
+// out: 3

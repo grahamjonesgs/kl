@@ -1,0 +1,11 @@
+// Milestone LT2w (plan §38.38, W1): zip of two iter_mut()s with enumerate.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(5); v.push(6);
+    var w: [dyn]i64 = [];
+    w.push(5); w.push(6);
+    for q in v.iter_mut().zip(w.iter_mut()).enumerate() { *(q.1).0 = q.0 + 1; *(q.1).1 = 0; }
+    print(v[0], " ", v[1], " ", w[0], " ", w[1], "\n");
+}
+
+// out: 1 2 0 0

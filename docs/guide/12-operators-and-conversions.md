@@ -1424,8 +1424,9 @@ both views, `(*w).len`), `zip`, `rev`, `skip`,
 `enumerate`, `fold`, `sum` (of `*const i64`, as Rust's `Sum<&i64>`),
 `max_by_key`, `collect` into a `[dyn]*const T`, ... `copied()` and
 `cloned()` turn the views into values. `s.bytes()` gives the bytes of a
-`str` or a String. `iter_mut()` gives writable views, in a `for` loop or by
-`next`:
+`str` or a String. `iter_mut()` gives writable views, in a `for` loop, by
+`next` or through the same adapters and consumers (a closure may write
+through the item it is given), and over a view struct's elements too:
 
 ```kl
 fn main() {
@@ -1443,11 +1444,19 @@ fn main() {
     }
     let s = format("a bb ccc");
     print(v[0], " ", s.bytes().filter(|b| *b == ' ').count(), "\n");
+    for p in v.iter_mut().enumerate() {
+        *p.1 += p.0;
+    }
+    let n = v.iter_mut().filter(|x| **x > 5).map(|x| { *x = 0; 1 }).count();
+    let b = v.iter_mut().max_by(|x, y| { let a = **x; let b = **y; a.cmp(&b) }).unwrap();
+    *b = 9;
+    print(n, " ", v[0], " ", v[3], " ", v[4], "\n");
 }
 ```
 ```text output
 28 3 5 170 4
 4 2
+2 4 9 0
 ```
 
 The items are views of `v`, so `v` can't be changed or freed while the
@@ -1463,7 +1472,10 @@ What isn't taken yet, with Rust's form beside it:
 | `peek` over views, `max`/`min` of views (`v.iter().max()`) | a view of a view isn't followed yet; views aren't `Ord` | `copied()` first: `v.iter().copied().max()` |
 | `filter` given a closure variable or a function, where the item is itself a view | only a closure written at the call is checked to read `**x` in place | write the closure at the call |
 | `collect` of strs into a `[dyn]str` | a `[dyn]str` holds static strs only (chapter 6) | collect Strings (`.map(\|s\| format(s))`: the editor's quick fix writes it, chapter 22), or indexes |
-| `iter_mut()` through an adapter (`v.iter_mut().map(..)`), or over elements that hold views | a writable view through generic code isn't followed yet | a `for` loop over `v.iter_mut()`, or indexes |
+| `iter_mut()` over `str`s or elements that hold writable views; `collect`/`partition`/`unzip` of `iter_mut()`'s items (`[dyn]*i64`); `rev()`; `iter_mut()` over trait objects (`[dyn]box dyn Tr`) through an adapter | only `iter_mut()`'s own items pass through klc's adapters, one at a time (an owner of them isn't followed yet), and never beside a trait object, whose content klc can't judge | a `for` loop over `v.iter_mut()`, or indexes; collect values (`.map(\|x\| *x)`) |
+| two items of one `iter_mut()` (or of an adapter of it) written after both were taken; `find()`'s item written after a later `next()`; a function returning either side of `xs.iter_mut().zip(ys.iter())`'s item, at one parameter's lifetime | each item is followed as a view of everything the call was given (writable only where that is), and a later call through the iterator ends it | use each item before taking the next |
+| writing through the item in `filter`, `find`, `max_by`'s closures (`**x = 0`), slicing it writably (`(**x)[..]`, `(**x).iter_mut()`), or copying it out (`let p = *x`); `(**x).cmp(*y)` | they get a view of the item, to read in place, as Rust's `&&mut T` | read what you need in place: a `Copy` value (`let a = **x; let b = **y; a.cmp(&b)`), a field (`(**x).len`); write in the `for` loop or a `map` |
+| an iterator of yours that gives writable views (`impl Iterator for Evens { type Item = *i64; .. }`) through an adapter | its `next` could invalidate an item it gave earlier, which klc's generic code can't see | loop over it in concrete code (`while let Some(x) = it.next()`) |
 | `extend` with `v.iter().copied()` | `extend` isn't one of the library's templates that take views | `for x in v.iter() { w.push(*x); }` |
 | an iterator of views coerced to `*dyn Iterator` | a trait object's type can't say what it views | use it where it is made, or write the function for the sequence (`fn f(xs: []const i64)`) |
 

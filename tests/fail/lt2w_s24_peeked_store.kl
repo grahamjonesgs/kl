@@ -1,0 +1,16 @@
+// Milestone LT2w (plan §38.38, LD670 + R5): an item stored back into peeked, a child kept, the element cleared by a template (review: v04_peeked_store_writable).
+// LD670: a program stores an already-given writable item back into
+// `peeked` (main accepts the read-only twin, m30), keeps a child of it, and a
+// template clears the element. R5 must invalidate `c` at the for_each call.
+fn main() {
+    var v: [dyn][dyn]i64 = [];
+    v.push([]); v[0].push(7); v.push([]);
+    var p = v.iter_mut().peekable();
+    let x = p.next().unwrap();
+    let c = &x[0];
+    p.peeked = Some(Some(x));
+    p.for_each(|e| { e.clear(); e.push(1); e.push(2); });
+    print(*c, "\n");
+}
+
+// error: this gives the tuple `p` two views of `v[..]`, and one of them is writable

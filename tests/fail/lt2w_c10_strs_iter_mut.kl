@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, W2 (str elements)): LT2's c18 (second half): iter_mut over a static [dyn]str.
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a");
+    for w in ws.iter_mut() { *w = "b"; }
+    print(ws[0], "\n");
+}
+
+// error: not yet: `iter_mut()` over elements that hold views (`str`)

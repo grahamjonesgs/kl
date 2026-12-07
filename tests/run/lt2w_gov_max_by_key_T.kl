@@ -1,0 +1,9 @@
+// Milestone LT2w's fix round 1 (BLOCKER 1): a program's generic code over
+// `T` through klc's adapters, which main compiles: a governing pin.
+fn top<T: Copy>(xs: []const T, f: fn(T) -> i64) -> Option<T> { xs.iter().copied().max_by_key(|x| f(*x)) }
+fn main() {
+    let v = [3, 8, 1];
+    print(top(v[..], |x| x).unwrap(), "\n");
+}
+
+// out: 8

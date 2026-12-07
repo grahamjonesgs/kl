@@ -1057,7 +1057,10 @@ pub enum Ev {
     Write { place: Place, span: Span, what: WriteKind, defer: Option<Span> },
     /// `dst` = a new view of `place`. A `reserved` loan (a call's argument)
     /// acts as a read until the call (`Activate`).
-    Borrow { dst: Var, site: u32, place: Place, write: bool, span: Span, reserved: bool, defer: Option<Span>, opaque: bool },
+    /// `clamp` (milestone LT2w, LD675): the new view is writable only
+    /// through `place`'s writable loans; through a read-only one it is a
+    /// read (an admitted call's result with a writable plain view, R5).
+    Borrow { dst: Var, site: u32, place: Place, write: bool, span: Span, reserved: bool, defer: Option<Span>, opaque: bool, clamp: bool },
     /// `dst` = a view with the loans of all of `srcs`.
     Copy { dst: Var, srcs: Vec<Var> },
     /// `dst` = a view with no loans (a static str, a raw pointer made safe).
@@ -1400,6 +1403,10 @@ struct Builder<'a> {
     /// `call_result` is making an admitted call's result (milestone LT3b,
     /// M9): its sites go into `r5_sites` too.
     r5_mark: bool,
+    /// `call_result` is making the result of an admitted call with a
+    /// writable plain view or W2's element (milestone LT2w, LD675): its
+    /// borrows are clamped (`Ev::Borrow`'s `clamp`).
+    clamp_r5: bool,
     bases: Vec<Option<Var>>,
     /// A view closure's receiver's captures' variables (milestone J).
     capture_vars: HashMap<(LocalId, usize), Var>,
@@ -1457,6 +1464,8 @@ struct Builder<'a> {
     /// The call `call_shared` is about to route is an admitted call
     /// (milestone LT2, R5: its result is a child of every view argument).
     r5_next: bool,
+    /// And it admitted a writable plain view (milestone LT2w, LD675).
+    clamp_next: bool,
     /// An admitted closure's R9 parameters (milestone LT2, LD232), and
     /// each one's held placeholder: what a read in place through it gives.
     r9: Vec<LocalId>,
@@ -1994,6 +2003,7 @@ impl<'a> Builder<'a> {
             call_sites: HashMap::new(),
             r5_sites: HashSet::new(),
             r5_mark: false,
+            clamp_r5: false,
             bases: Vec::new(),
             capture_vars: HashMap::new(),
             held_of: HashMap::new(),
@@ -2015,6 +2025,7 @@ impl<'a> Builder<'a> {
             moves: 0,
             errors: Vec::new(),
             r5_next: false,
+            clamp_next: false,
             r9: Vec::new(),
             r9_held: HashMap::new(),
             active: false,
@@ -2645,7 +2656,7 @@ impl<'a> Builder<'a> {
         if let Place::View(v, _) = place {
             self.set_base(dst, v);
         }
-        self.emit(Ev::Borrow { dst, site, place, write, span, reserved, defer, opaque: false });
+        self.emit(Ev::Borrow { dst, site, place, write, span, reserved, defer, opaque: false, clamp: false });
         dst
     }
 
@@ -4031,7 +4042,7 @@ impl<'a> Builder<'a> {
         let site = self.site(span, 0);
         let dst = self.temp();
         let defer = self.defer();
-        self.emit(Ev::Borrow { dst, site, place: Place::Path(Path { root: Root::Temp(id), proj: Vec::new() }), write: false, span, reserved: false, defer, opaque: false });
+        self.emit(Ev::Borrow { dst, site, place: Place::Path(Path { root: Root::Temp(id), proj: Vec::new() }), write: false, span, reserved: false, defer, opaque: false, clamp: false });
         dst
     }
 
@@ -4970,6 +4981,7 @@ impl<'a> Builder<'a> {
                 let sources = self.prog.sources_of(fd);
                 let name = self.prog.msg_name(*f);
                 self.r5_next = self.prog.admitted.call(*cid);
+                self.clamp_next = self.prog.admitted.w_call(*cid);
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &[], None);
                 if fd.ret == Type::Never {
                     self.cur = None;
@@ -5004,6 +5016,7 @@ impl<'a> Builder<'a> {
                 // type parameter with it.
                 let shared = if is_view && !self.view_like(&fd.ret) { shared_args(self.prog, &params, &fd.ret) } else { Vec::new() };
                 self.r5_next = r5;
+                self.clamp_next = self.prog.admitted.w_call(*cid);
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &shared, Some(*f));
                 // A raw pointer it returns made from a view argument is an
                 // escape of what that views (milestone A, the review's m4).
@@ -5261,7 +5274,7 @@ impl<'a> Builder<'a> {
                 // which the loop doesn't view; a write through an element's
                 // held view (`x.w.push(1)`) is judged by those loans.)
                 let sp = self.place_var(sv0);
-                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sp, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false });
+                self.emit(Ev::Borrow { dst: sv, site, place: Place::View(sp, Vec::new()), write, span: seq.span, reserved: false, defer, opaque: false, clamp: false });
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
@@ -5288,7 +5301,7 @@ impl<'a> Builder<'a> {
                         let defer = self.defer();
                         let bt = self.temp();
                         self.set_base(bt, sv);
-                        self.emit(Ev::Borrow { dst: bt, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false });
+                        self.emit(Ev::Borrow { dst: bt, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false, clamp: false });
                         self.set_base(lv, sv);
                         self.emit(Ev::Copy { dst: lv, srcs: vec![bt, ht] });
                         if let Some((h, pl)) = self.local_vs[*id] {
@@ -5302,7 +5315,7 @@ impl<'a> Builder<'a> {
                         self.elem_sites.insert(site);
                         let defer = self.defer();
                         self.set_base(lv, sv);
-                        self.emit(Ev::Borrow { dst: lv, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false });
+                        self.emit(Ev::Borrow { dst: lv, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false, clamp: false });
                         // (Milestone LT1+, LT1p-c7, the built review's M3: a
                         // view of an element of an owner of F8 pointees
                         // (`for w in &ws`, `ws: [dyn]str`) in an F8 function.
@@ -6014,6 +6027,7 @@ impl<'a> Builder<'a> {
     fn call_shared_inner(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
         // (Taken before the arguments, whose calls route their own.)
         let r5 = std::mem::take(&mut self.r5_next);
+        let clamp = std::mem::take(&mut self.clamp_next);
         let mut views = Vec::new();
         let mut from = Vec::new();
         let mut held_from = Vec::new();
@@ -6293,7 +6307,12 @@ impl<'a> Builder<'a> {
                     _ => v,
                 })
                 .collect();
-            return self.call_result(ret, span, name, srcs);
+            // (Milestone LT2w, LD675: through a read-only loan the result
+            // views read-only, `*Rest`'s strs of `t`.)
+            self.clamp_r5 = clamp;
+            let r = self.call_result(ret, span, name, srcs);
+            self.clamp_r5 = false;
+            return r;
         }
         // A split result (milestone LT1b-2, R3, LD257): made per declared
         // lifetime `j` from what reaches its label (each split argument
@@ -6403,7 +6422,7 @@ impl<'a> Builder<'a> {
             let defer = self.defer();
             let d = self.temp();
             self.set_base(d, v);
-            self.emit(Ev::Borrow { dst: d, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });
+            self.emit(Ev::Borrow { dst: d, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true, clamp: self.clamp_r5 });
             // A tuple the callee made: its elements are apart (milestone TH).
             self.emit(Ev::Valid { dst: d, ty: ret.clone() });
             return Some(d);
@@ -6417,7 +6436,7 @@ impl<'a> Builder<'a> {
             }
             let defer = self.defer();
             let t = self.temp();
-            self.emit(Ev::Borrow { dst: t, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true });
+            self.emit(Ev::Borrow { dst: t, site, place: Place::View(v, Vec::new()), write, span, reserved: false, defer, opaque: true, clamp: self.clamp_r5 });
             each.push(t);
         }
         let d = self.temp();
@@ -6770,7 +6789,7 @@ impl<'a> Builder<'a> {
                                 let site = self.site(span, 2);
                                 let defer = self.defer();
                                 let bt = self.temp();
-                                self.emit(Ev::Borrow { dst: bt, site, place: pl.clone(), write, span, reserved: false, defer, opaque: false });
+                                self.emit(Ev::Borrow { dst: bt, site, place: pl.clone(), write, span, reserved: false, defer, opaque: false, clamp: false });
                                 bt
                             }
                             None => {
@@ -6902,7 +6921,7 @@ impl<'a> Builder<'a> {
                             self.emit(Ev::Clear(lv));
                         }
                     } else {
-                        self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer, opaque: false });
+                        self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer, opaque: false, clamp: false });
                     }
                 }
                 // A str value: static. (Milestone LT2x, fix round 3: read

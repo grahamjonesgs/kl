@@ -1,0 +1,10 @@
+// Milestone LT2w (plan §38.38, W1, F2): iter_mut over [dyn][dyn]i64, each pushed.
+fn main() {
+    var v: [dyn][dyn]i64 = [];
+    v.push([]); v.push([]);
+    v[0].push(1);
+    v.iter_mut().for_each(|x| x.push(0));
+    print(v[0].len, " ", v[1].len, " ", v[1][0], "\n");
+}
+
+// out: 2 1 0

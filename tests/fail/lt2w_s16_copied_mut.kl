@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, type): iter_mut().copied().
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let s: i64 = v.iter_mut().copied().sum();
+    print(s, "\n");
+}
+
+// error: struct `iter.IterMut<i64>` has no method `copied`

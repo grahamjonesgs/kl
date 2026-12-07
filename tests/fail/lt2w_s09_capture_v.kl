@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, caller (D)): map closure reads v while v is lent to iter_mut.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let n: i64 = v.iter_mut().map(|x| *x + v.len).sum();
+    print(n, "\n");
+}
+
+// error: this call gets two views of `v`, and may write through one of them

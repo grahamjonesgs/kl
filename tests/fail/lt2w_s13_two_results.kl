@@ -1,0 +1,12 @@
+// Milestone LT2w (plan §38.38, caller (D)): max_by_key() and last() of two iter_mut()s of v, both written.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let a = v.iter_mut().max_by_key(|x| **x).unwrap();
+    let b = v.iter_mut().last().unwrap();
+    *a = 1;
+    *b = 2;
+    print(v[2], "\n");
+}
+
+// error: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use

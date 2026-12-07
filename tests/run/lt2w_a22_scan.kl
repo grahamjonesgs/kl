@@ -1,0 +1,9 @@
+// Milestone LT2w (plan §38.38, W1): scan whose closure writes items.
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(3); v.push(4); v.push(7);
+    let s: i64 = v.iter_mut().scan(0, |st, x| { *st += *x; *x = 0; Some(*st) }).last().unwrap();
+    print(s, " ", v[2], "\n");
+}
+
+// out: 14 0

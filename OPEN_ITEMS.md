@@ -2828,6 +2828,83 @@ LD550–LD588, decided by Claude for Graham to review).
   - **LT2w's built review found the hole (FR-1);** LT2w-a pins n02, its `iter_mut` twin, once it merges main.
 
 
+**LT2w-0, the design** (branch `lt2w` from lt2x d9d2516; plan §38.38,
+LD650–LD668, decided by Claude for Graham to review; nothing built).
+Writable views through generic code, in two steps:
+- **LT2w-a**: `iter_mut()` through klc's adapters. A writable plain view
+  is admitted into the audited set only when its writable views are
+  `iter_mut()`'s `IterMut`, reached through klc's instances (W1). It is
+  admitted only at the set's iterator parameters (`W_SET`, W5's audit),
+  never into an owner of a result (W3), and read-only through R9
+  closures (W4). `iter_mut()` also takes view-struct elements (W2,
+  LT2's c18).
+- **LT2w-b**, after LT1+ merges: `&` of places holding a writable view
+  (A6), by V-b1's rules through `**X` ≅ `*W`.
+- **Why no unseen write invalidates a child of a writable loan.** The
+  audited `next`s write only their own fields. Closures write only their
+  own item and keep no view. A program's `next` that writes through its
+  held loan (§38.5.8's hazard) is refused by W1. An audit replaces V-b2's
+  plain mode (LD651).
+- **The scope.** It is klc's set plus A6. A program's templates
+  (`id(&mut n)`) wait for LT2u's mechanism, as LT2w-u (LD650).
+- **The corpus** (~/.cache/kl-lt2w-tmp/probes, 76 with Rust twins): 28
+  accepted (LT2w-a), 6 accepted (LT2w-b), 20 refused by both, 16 costs,
+  6 governing, 0 Kl-only.
+- **The size**: ≈ +875 in all (checker +540, tools +15, unit tests +320)
+  against the plan's +1,500: 0.6×.
+- **LT2w-0b, the review's answers** (~/.cache/kl-lt2w-review/review1.md:
+  0 BLOCKER, 3 MAJOR, 8 MINOR, 5 NIT; plan §38.38.11, LD669–LD673, and
+  LD653, LD656, LD661, LD665, LD666, LD668 amended):
+  - `W_SET` is a table, with the `I` rows of `from_iter`, `Sum` and
+    `unzip_of`. r09 is a win, and a program's own `Sum` is a cost.
+  - a23 moves to C (main's R9). The m04 spelling is used everywhere.
+  - A6 refuses copying a writable view out (LD669, K = 0).
+  - `Peekable`'s `T` is W1's one item exception (LD670).
+  - A W argument holding a trait object is refused (LD671, replacing
+    LD666's fallback). Note 3 is LT2w-u's.
+  - W4's walk is defined exactly, with patterns (LD673).
+  - A6 views are F8 views under LD532, and `e` is a local view struct
+    (LD672).
+  - **The corpus**: 92 programs. A 29, B 6, S 23, B-S 6, C 22, G 6, K 0.
+  - **The size**: ≈ +1,075 (up to +1,285 with LT2w-b's F8 range). That
+    is 0.7–0.9× for the narrowed scope; LT2w-u adds +400–1,500.
+  - **More than mechanical**: LD669 and LD671.
+
+**LT2w-a built** (branch `lt2w`, main 951e844 merged in; plan §38.38.12
+and §38.38.13; LD674–LD677, decided by Claude for Graham to review).
+`iter_mut()` goes through klc's audited adapters and consumers (`W_SET`
+with audit codes, W1–W5, LD670, LD671, LD673), and over view-struct
+elements (W2).
+- **New in the build:** R5's children of a writable admission are
+  writable only through writable loans (LD675). That won c18 (the other
+  `zip` side read), a25 and 69 build-corpus costs.
+- **Checks:**
+  - cmp.py: 0 newly refused, 0 IR differences, diagnostics only in
+    lt2_c02 and lt2_c18;
+  - cargo test: 321 + 13,748 passed, release and debug;
+  - ir.sums: +111, none changed;
+  - vscode-test: 95 + 13 + 61;
+  - the corpora: K = 0;
+  - the build corpus (300): 180 same, 108 both refuse, 12 costs (LT2u),
+    0 K;
+  - compile time ≤ +0.03%;
+  - kits built, not run.
+- **Waiting:** LT2w-b (A6) waits for LT1+ and LT1p-c in main.
+
+- **LT2w-a merged 2026-12-07** (main fast-forwarded to lt2w 11cf03f, then this record; it supersedes the LT2w paragraph above that names main 951e844):
+  - **the final verification** (a fresh Opus verifier, ~/.cache/kl-lt2w-final/verify.md): 0 BLOCKER, 0 MAJOR, 4 MINOR, 2 NIT; verdict merge. Its own cmp.py run against main 7a39768 found 0 newly refused and 0 IR differences, with diagnostics changed only in lt2_c02 and lt2_c18. K = 0. 190 new probes plus the review's 147 on both builds: valgrind clean, release and debug agree;
+  - **the full checks at 11cf03f:** release and debug each passed 362 unit tests and 14,395 suite tests; vscode-test 95 + 13 + 61; tests/ir.sums +174 lines, none changed or removed; compile time +0.02% to +0.04% instructions; the kits (from a02ec66, which differs only in the plan and test code) exit 0;
+  - **the delta board** (11cf03f against 7a39768): 58 programs, Linux 116/116 plain and 116/116 checked, native 7/7;
+  - **R9H:** n02 is pinned (tests/fail lt2w_fr2_n02), W4's note agrees with R9H, and no writable route around R9H was found (170 R9H programs rewritten to `iter_mut()`, plus 20 hand-written routes and the verifier's 42 forms);
+  - **follow-ups, LT2w-a-f** (all fail closed):
+    - MINOR 1, a cost to list or lift: both sides of a writable `zip` item can't go to one call (`for p in v.iter_mut().zip(w.iter()) { g(p.0, p.1); }`, "this call gets two views of `v[..]`"); R5 gives each tuple part every argument's loans. rustc accepts it. Probes c14, c21, c25–c29, s03b, s11c;
+    - MINOR 2, a cost to list: a setter on a view-struct `iter_mut()` item (`r.set(u[..])`) makes later reads of `rs` fail, while `r.s = u[..]` is accepted. Probes s07b, s07e, s07h, s07j;
+    - MINOR 3: a program's template calling `xs.iter_mut().map(..)` at trait-object elements gets a "klc bug: ... isn't in LT2's audited set" text; it should be "not yet", with the cost listed. Probes w03, w28;
+    - MINOR 4: this record replaces the stale paragraph; plan §38.38.16 should record the final full checks;
+    - NIT 1: W4's text for tuple items suggests `(**p).len`, which doesn't type-check for a tuple;
+    - NIT 2: iter_for.rs's note and guide chapter 12's row omit read-only view elements (`[dyn]*const i64`) and generic view structs, which stay refused.
+  - **LT2w-b (A6)** stays refused with main's texts. Its design, LT2w-b0 (LD681–LD692), is drafted and goes to one design review next.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

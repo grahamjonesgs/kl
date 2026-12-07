@@ -1,3 +1,4 @@
+// LT2's cost c02, won by milestone LT2w (plan §38.38, W1): iter_mut() through map.
 fn main() {
     var v: [dyn]i64 = [];
     v.push(3); v.push(4); v.push(7);
@@ -5,4 +6,4 @@ fn main() {
     print(n, " ", v[0], "\n");
 }
 
-// error: lt2_c02_iter_mut_through_map.kl:4:13: error: `iter.IterMut<i64>` holds a writable view: it can't be a type argument yet
+// out: 3 4
