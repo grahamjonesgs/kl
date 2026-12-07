@@ -1,0 +1,15 @@
+// Milestone LT2u (plan §38.37.16): main cf95ba5 (LT2w-a) merged. LT2w's
+// iter_mut() inside a program's template given a plain view is LT2u-e's
+// (not built): refused, fail closed (LT2u-20).
+fn fill<T: Copy>(xs: []T, y: T) { for x in xs.iter_mut() { *x = y; } }
+fn main() {
+    var v: [dyn]str = []; v.push("a");
+    let w = v[..];
+    {
+        let s = format("hello");
+        fill(w, s[0..2]);
+    }
+    print(v[0], "\n");
+}
+
+// error: not yet: `iter_mut()` over elements that hold views

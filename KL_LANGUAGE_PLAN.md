@@ -51064,3 +51064,29 @@ NIT 4 closed; new: MINOR 9 and NIT 5).
   expression (k300's "an owner's elements can't be views klc doesn't
   follow (W<str>)" is at its literal of `H`, 7:13, in both builds and in
   the language server).
+
+**Main cf95ba5 (LT2w-a) merged** (the merge commit lists its conflicts).
+- **LT2u-20: LT2w's `iter_mut()` inside a program's template given a
+  plain view, refused.** With LT2w-a, main checks a template's `for x in
+  xs.iter_mut()` over `T` (it refused `iter.IterMut<T>` before), so
+  `cnt(v[..])` with `v: [dyn]str` or `[dyn]P` was admitted (G1) and its
+  instance accepted: the `for`'s `next` isn't a call `set_call` sees.
+  Counting only, so not unsound, but a writable view through a program's
+  template is LT2u-e's, not built. `Shapes::node` now refuses any
+  expression of an instance whose type holds an `iter.IterMut<X>` with
+  `X` holding views (`borrowing_iters`' walk: adapters, tuples, type
+  arguments): "not yet: `iter_mut()` over elements that hold views (`X`)
+  in a template given a plain view". tests/fail lt2u_m_b01, b05, b07,
+  a05, c03. An `iter_mut()` over elements without views in a template
+  given a plain view elsewhere stays accepted (c02, as concrete code).
+- **The combination attacked** (~/.cache/kl-lt2u-tmp/probes-fr3w, 31
+  programs: `for`, `map`, `for_each`, `zip`, `enumerate`, a local, a
+  struct field, a closure, an owner parameter, `*const i64`, view-struct
+  and marked-instance elements): each refused, fail closed, with LT2u-20
+  or an earlier rule. w03 and w28 (a template's `iter_mut().map` at
+  trait-object elements, no plain view) keep main's "klc bug" text
+  (LT2w-a-f's MINOR 3, main's).
+- **A text that changes:** LT2w's g07 (18 read-only `filter`s) is
+  refused by mono's nesting limit, not R3′: `hidden_owner` is exact at
+  any depth (BLOCKER 3), where main's depth 16 named `[]const i64`; 17
+  filters (main: refused by that cut) are accepted, valgrind clean.

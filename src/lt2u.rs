@@ -810,6 +810,17 @@ impl<'p> Shapes<'p> {
     fn node(&mut self, e: &Expr) {
         let d = self.d();
         let prog = self.prog;
+        // (LT2w's `iter_mut()` over elements that hold views (its W2, view
+        // structs, or concrete code's "not yet" for the rest): a writable
+        // view through a program's template, LT2u-e's, not built. Refused,
+        // fail closed, wherever the instance forms or holds one: its type
+        // arguments, adapters and tuples, `borrowing_iters`'s walk. Found
+        // with main cf95ba5 (LT2w-a) merged: the template `for x in
+        // xs.iter_mut()` over `T` is main's now, and its instance at `str`
+        // was accepted.)
+        if let Some(x) = types::borrowing_iters_all(&e.ty, &d).iter().filter(|b| types::template_name(b, &d) == Some("$iter.IterMut")).find_map(|b| types::borrowing_elem(b, &d).filter(|x| *x == Type::Str || types::view_like(x, &d))) {
+            self.refuse(e.span, format!("not yet: `iter_mut()` over elements that hold views (`{}`) in a template given a plain view: writable views through a program's templates are a later step (plan §38.37.11, LT2u-e)", self.shown(&x)));
+        }
         match &e.kind {
             H::AddrOf(place) => {
                 if let Some(x) = view_of_view(&e.ty, &d)
