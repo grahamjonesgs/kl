@@ -1,0 +1,12 @@
+// Milestone LT2x fix round 2 (the built review's r24): text made from raw memory, `y.s = r[0..3] as str; box y`, put in a boxed view struct that goes to a global: refused (LD587's invariant, the untracked loan). rustc accepts a twin (an unbounded lifetime): a listed cost.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+var G: [dyn]box dyn Show = [];
+fn main() {
+    { let t = format("abcdef"); unsafe { let r = t[..] as []raw u8; let s = r[0..3] as str; let x = Rest { s: "q", n: 0 }; var y = x; y.s = s; let b: box dyn Show = box y; G.push(b); } }
+    let u = format("zzzzzz"); let c = take(&G[0]); print(c.get(), " ", u, "\n");
+}
+
+// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds a temporary, or memory reached

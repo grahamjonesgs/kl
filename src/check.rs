@@ -155,6 +155,9 @@ impl<'a> FnChecker<'a> {
             closure_param: false,
             stmt_errs: 0,
             admit_next: None,
+            let_static: false,
+            dyn_cast: false,
+            outer_pos: false,
             admit_live: None,
             last_call: hir::CallId::NONE,
         }
@@ -344,7 +347,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         c.self_ty = cv.self_ty.clone();
         c.in_global = true;
         c.scopes.push(HashMap::new());
-        let x = c.expr_into(e, &cv.ty, &Dest::Var(cv.name.clone()));
+        let x = c.expr_into(e, &cv.ty, &Dest::Var(cv.name.clone(), VarAt::Global));
         let mut ok = c.const_value_ok(&x, &cv.name);
         // Worked out now where it can be: one that would panic is refused,
         // as a top-level `let`'s is (the core review's MINOR 4); one that
@@ -1401,6 +1404,14 @@ struct FnChecker<'a> {
     /// The call whose arguments are about to be inferred (milestone LT2,
     /// check/plainargs.rs): its callee and id, taken by `infer`.
     admit_next: Option<(usize, hir::CallId)>,
+    /// Milestone LT2x (X1, X2): a `let` whose written type is `box dyn Tr
+    /// + 'static` is being checked (LD572), or a cast to a `box dyn` whose
+    /// bound is inferred.
+    let_static: bool,
+    dyn_cast: bool,
+    /// Milestone LT2x (X2): the position of the destination an `if`'s or
+    /// `match`'s branches are coerced for (`Dest::Branch`).
+    outer_pos: bool,
     /// The call whose type arguments `targs_ok` judges now: its callee, id
     /// and all its type arguments (`implicit_call_ok` judges one at a
     /// time). Only a call with one can admit a plain view (LD223).
@@ -1417,16 +1428,37 @@ type Notes = Vec<(Option<Span>, String)>;
 /// given where a writable one is needed.
 enum Dest {
     /// An argument of the function `func` (None: a function value), for
-    /// its parameter `param`.
-    Arg { func: Option<String>, param: Option<String> },
+    /// its parameter `param`; `callee`: the function and the parameter's
+    /// index, when a direct call of one (milestone LT2x, LD579: X2 reads
+    /// its `FnRegions`).
+    Arg { func: Option<String>, param: Option<String>, callee: Option<(usize, usize)> },
     Return,
-    /// A variable, by name.
-    Var(String),
+    /// A variable, by name, and which (milestone LT2x, LD579).
+    Var(String, VarAt),
     /// A struct's field: the struct and the field.
     Field(String, String),
+    /// An `if`'s or `match`'s branch, coerced to the whole's type
+    /// (milestone LT2x: X2 takes the whole's destination, `outer_pos`).
+    Branch,
     /// An element of an array literal of this type.
     Elem(Type),
     Other,
+}
+
+/// Is `te` a `box dyn Tr + 'static` written (milestone LT2x, LD572)?
+fn static_object(te: &ast::TypeExpr) -> bool {
+    matches!(&te.kind, ast::TypeExprKind::Box(inner) if matches!(inner.kind, ast::TypeExprKind::Object(_)) && inner.lts.first().is_some_and(|l| l.name == "static"))
+}
+
+/// Which variable a `Dest::Var` is (milestone LT2x, LD579): X2 takes a
+/// body's local as an inferred position, a global's as `'static`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum VarAt {
+    Global,
+    /// The local a `let` declares (not yet in scope while its value is
+    /// checked).
+    NewLocal,
+    Local(LocalId),
 }
 
 /// Whether a place can be written (check.rs `place_access`).
@@ -2774,6 +2806,9 @@ impl FnChecker<'_> {
         self.fn_name = Some(crate::names::shown_msg(&f.name.name));
         self.recv = f.method.as_ref().and_then(|m| m.recv.map(|(r, _)| r));
         self.func_id = Some(id);
+        // (Milestone LT2x, X2: a branch of the body's value is coerced for
+        // its result.)
+        self.outer_pos = self.boxed_view_ok(&Dest::Return);
         self.closure_base = f.name.name.clone();
         // Where the body's first statement starts (milestone J: the fix
         // `var f = f;` for a parameter called as `FnMut` goes there).
@@ -2868,7 +2903,7 @@ impl FnChecker<'_> {
         let (init, ty) = match &written {
             Some(t) => {
                 let t = t.clone();
-                (self.expr_into(&v.init, &t, &Dest::Var(v.name.name.clone())), t)
+                (self.expr_into(&v.init, &t, &Dest::Var(v.name.name.clone(), VarAt::Global)), t)
             }
             None => {
                 let x = self.expr(&v.init, None);
@@ -3063,7 +3098,12 @@ impl FnChecker<'_> {
     /// Check `e` against a required type, where the value goes to `dest`
     /// (for the message when a read-only view is given for a writable one).
     fn expr_into(&mut self, e: &ast::Expr, want: &Type, dest: &Dest) -> hir::Expr {
+        // (Milestone LT2x, X2: an `if`'s or `match`'s branches coerced inside
+        // `e` take this destination's position.)
+        let pos = self.boxed_view_ok(dest);
+        let saved = std::mem::replace(&mut self.outer_pos, pos);
         let x = self.expr(e, Some(want));
+        self.outer_pos = saved;
         self.fit(x, want, e.span, dest)
     }
 
@@ -3171,10 +3211,10 @@ impl FnChecker<'_> {
                 Some(f) => format!("`{f}` returns a writable {kind}"),
                 None => format!("a writable {kind} is returned here"),
             },
-            Dest::Var(n) => format!("`{n}` is a writable {kind}"),
+            Dest::Var(n, _) => format!("`{n}` is a writable {kind}"),
             Dest::Field(s, f) => format!("the field `{s}.{f}` is a writable {kind}"),
             Dest::Elem(t) => format!("the elements of a {} are writable", self.show(t)),
-            Dest::Other => format!("a writable {kind} is needed here"),
+            Dest::Other | Dest::Branch => format!("a writable {kind} is needed here"),
         };
         let msg = format!("{origin}, but {needs}: expected {}, found {}", self.show(want), self.show(&x.ty));
         let mut d = Diag::error(span, msg);
@@ -3183,9 +3223,9 @@ impl FnChecker<'_> {
         }
         let ro = self.show(&const_view(want));
         let help = match dest {
-            Dest::Arg { func: Some(f), param: Some(p) } => Some(format!("if `{f}` doesn't write to `{p}`, declare its parameter `{p}: {ro}`")),
+            Dest::Arg { func: Some(f), param: Some(p), .. } => Some(format!("if `{f}` doesn't write to `{p}`, declare its parameter `{p}: {ro}`")),
             Dest::Return => Some(format!("if callers only read through the result, declare the function `-> {ro}`")),
-            Dest::Var(n) => Some(format!("if `{n}` is only read through, declare it `{n}: {ro}`")),
+            Dest::Var(n, _) => Some(format!("if `{n}` is only read through, declare it `{n}: {ro}`")),
             Dest::Field(_, f) => Some(format!("if the field is only read through, declare it `{f}: {ro}`")),
             Dest::Elem(_) => Some(format!("if the elements are only read through, make them {ro}")),
             _ => None,
@@ -3364,7 +3404,12 @@ impl FnChecker<'_> {
                     Some(te) => {
                         let ty = self.resolve_type(te);
                         let ty = if ty == Type::Never && !self.g.valueless(&ty, te.span, "a variable", self.diags) { Type::Error } else { ty };
-                        (self.expr_into(init, &ty, &Dest::Var(name.name.clone())), ty)
+                        // (Milestone LT2x, LD572: a body's type written `box dyn
+                        // Tr + 'static` keeps YD30.)
+                        let saved = std::mem::replace(&mut self.let_static, static_object(te));
+                        let v = self.expr_into(init, &ty, &Dest::Var(name.name.clone(), VarAt::NewLocal));
+                        self.let_static = saved;
+                        (v, ty)
                     }
                     None => {
                         // `let x = f();` of a function returning nothing
@@ -3713,7 +3758,7 @@ impl FnChecker<'_> {
                 // view, a `[dyn]` owner or an `Option`; a `[N]S` or `box S`
                 // would be left with null views.)
                 let zero_ok = matches!(&t, Type::Dyn(_)) || matches!(&t, Type::Tagged(id) if matches!(d.enums[*id].generic, Some((crate::types::Builtin::Option, _))));
-                let of_local = zero_ok && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if local_place(x)));
+                let of_local = zero_ok && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if crate::borrow::local_of_place(x).is_some()));
                 if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) && !of_local {
                     let what = ps.first().and_then(|p| match &p.kind {
                         H::AddrOf(x) => self.place_words(x),
@@ -3723,7 +3768,7 @@ impl FnChecker<'_> {
                     let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
                     self.diags.push(
                         Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
-                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (klc follows them for a local's `[dyn]` or `Option`, whose empty value holds no view; through a view, or for an array or a `box`, whose empty value would hold null views, it doesn't)")
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (klc follows them for a local's `[dyn]`, whose empty value holds no view (an `Option` holding views can't be pointed to yet); through a view, or for an array or a `box`, whose empty value would hold null views, it doesn't)")
                             .help(fix),
                     );
                     return err_expr(span);
@@ -3868,7 +3913,8 @@ impl FnChecker<'_> {
     /// Where an assignment to the place `p` puts its value (for messages).
     fn dest_of(&self, p: &hir::Expr) -> Dest {
         match (&p.kind, self.holder(p)) {
-            (H::Local(_) | H::Global(_), Some((n, _))) => Dest::Var(n),
+            (H::Local(id), Some((n, _))) => Dest::Var(n, VarAt::Local(*id)),
+            (H::Global(_), Some((n, _))) => Dest::Var(n, VarAt::Global),
             (H::Field(b, i), _) => match &b.ty {
                 Type::Struct(id) => {
                     let def = &self.g.structs[*id];
@@ -4923,7 +4969,7 @@ impl FnChecker<'_> {
                         && t.ty != *w
                         && !t.ty.is_flexible()
                     {
-                        t = self.dyn_block(t, w, then.span, &Dest::Other);
+                        t = self.dyn_block(t, w, then.span, &Dest::Branch);
                     }
                     let ty = if x.ty == Type::Never { t.ty.clone() } else { x.ty.clone() };
                     if !self.compatible(&t.ty, &x.ty) {
@@ -4946,7 +4992,7 @@ impl FnChecker<'_> {
                     && t.ty != *w
                     && !t.ty.is_flexible()
                 {
-                    t = self.dyn_block(t, w, then.span, &Dest::Other);
+                    t = self.dyn_block(t, w, then.span, &Dest::Branch);
                 }
                 let Some(els) = els else {
                     if !matches!(t.ty, Type::Unit | Type::Never | Type::Error) {
@@ -4965,7 +5011,7 @@ impl FnChecker<'_> {
                 // converts to it.
                 if matches!(t.ty, Type::DynPtr(..)) && x.ty != t.ty && !x.ty.is_flexible() && !coerces(&x.ty, &t.ty) {
                     let w = t.ty.clone();
-                    x = self.to_dyn(x, &w, els.span, &Dest::Other).unwrap_or_else(|v| v);
+                    x = self.to_dyn(x, &w, els.span, &Dest::Branch).unwrap_or_else(|v| v);
                 }
                 // An owner on one side and a view of what it holds on the
                 // other: the owner lends it.
@@ -6085,7 +6131,11 @@ impl FnChecker<'_> {
         // coercion, the operand checked against the target.
         if matches!(target, Type::DynPtr(..)) {
             let v = self.expr(x, Some(&target));
+            // (Milestone LT2x, X1: a cast's bound is inferred, unless the
+            // cast writes `+ 'static`.)
+            let saved = std::mem::replace(&mut self.dyn_cast, !static_object(te) && !self.in_global);
             let v = self.fit(v, &target, x.span, &Dest::Other);
+            self.dyn_cast = saved;
             return hir::Expr { span, ..v };
         }
         // A literal operand takes the target type when it fits, else i64 (or
@@ -6554,7 +6604,7 @@ impl FnChecker<'_> {
             A::Name(n) => format!("`{n}`"),
             _ => format!("this function value ({})", self.show(&f.ty)),
         };
-        match self.args(&params, args, &what, None, span, None) {
+        match self.args(&params, args, &what, None, span, None, None) {
             Some(vals) => hir::Expr { kind: H::CallIndirect(Box::new(f), vals), ty: ret, span },
             None => err_expr(span),
         }
@@ -6974,7 +7024,7 @@ impl FnChecker<'_> {
             }
             return err_expr(span);
         }
-        match self.args(&params, args, &format!("`{shown}`"), Some(decl), span, Some((&shown, &names))) {
+        match self.args(&params, args, &format!("`{shown}`"), Some(decl), span, Some((&shown, &names)), Some((fid, 0))) {
             Some(vals) => {
                 if self.opts.linux_mmio {
                     self.g.linux_calls.borrow_mut().push((self.func_id, fid, name.span));
@@ -7023,7 +7073,7 @@ impl FnChecker<'_> {
         // arguments are the receiver's, its own written (`own`) or inferred.
         let (targs, rest, recv_want, ret, temp, recv) = if self.g.funcs[fid].generics.is_empty() {
             let (temp, recv) = self.receiver(r, rspan, kind, &params[0], &shown);
-            let rest = self.args(&params[1..], args, &what, Some(decl), span, Some((&shown, &names[1..])));
+            let rest = self.args(&params[1..], args, &what, Some(decl), span, Some((&shown, &names[1..])), Some((fid, 1)));
             (Vec::new(), rest, params[0].clone(), ret, temp, recv)
         } else {
             let gens = self.g.funcs[fid].generics.clone();
@@ -7332,7 +7382,7 @@ impl FnChecker<'_> {
     /// argument count (reported, naming the callee as `what`).
     /// `func` and `names` name the function and its parameters (None for a
     /// function value).
-    fn args(&mut self, params: &[Type], args: &[ast::Expr], what: &str, decl: Option<Span>, span: Span, func: Option<(&str, &[String])>) -> Option<Vec<hir::Expr>> {
+    fn args(&mut self, params: &[Type], args: &[ast::Expr], what: &str, decl: Option<Span>, span: Span, func: Option<(&str, &[String])>, callee: Option<(usize, usize)>) -> Option<Vec<hir::Expr>> {
         if args.len() != params.len() {
             let msg = format!(
                 "{what} takes {} argument{} but {} {} given",
@@ -7351,7 +7401,7 @@ impl FnChecker<'_> {
         for (i, a) in args.iter().enumerate() {
             out.push(match params.get(i) {
                 Some(t) => {
-                    let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()) };
+                    let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()), callee: callee.map(|(f, k)| (f, k + i)) };
                     self.expr_into(a, t, &dest)
                 }
                 None => self.expr(a, None),
@@ -7513,7 +7563,7 @@ impl FnChecker<'_> {
             true => args.split_at(params.len()),
             false => (args, &[][..]),
         };
-        let vals = self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names)));
+        let vals = self.args(&params, args, &format!("`{name}`"), Some(decl), span, Some((name, &names)), Some((id, 0)));
         let vals = match vals {
             Some(mut v) if !extra.is_empty() => {
                 v.extend(self.variadic_args(extra, name));
@@ -7752,7 +7802,7 @@ impl FnChecker<'_> {
             // A trait object expected, or given by an earlier arm
             // (milestone Y, YD41): the arm converts.
             if let Some(w) = want.clone().filter(|w| matches!(w, Type::DynPtr(..)) && body.ty != *w && !body.ty.is_flexible() && !coerces(&body.ty, w)) {
-                body = self.to_dyn(body, &w, arm.body.span, &Dest::Other).unwrap_or_else(|v| v);
+                body = self.to_dyn(body, &w, arm.body.span, &Dest::Branch).unwrap_or_else(|v| v);
             }
             self.scopes.pop();
             if body.ty != Type::Never {
@@ -7786,7 +7836,7 @@ impl FnChecker<'_> {
                 if a.body.ty != t && a.body.ty != Type::Never && !a.body.ty.is_flexible() && !coerces(&a.body.ty, &t) {
                     let sp = a.body.span;
                     let body = std::mem::replace(&mut a.body, err_expr(sp));
-                    a.body = self.to_dyn(body, &t, sp, &Dest::Other).unwrap_or_else(|v| v);
+                    a.body = self.to_dyn(body, &t, sp, &Dest::Branch).unwrap_or_else(|v| v);
                 }
             }
         }
@@ -10174,17 +10224,6 @@ pub fn movable_owner(e: &hir::Expr) -> bool {
     }
 }
 
-/// A place of a local reached through no view (milestone LT1+, F7): the
-/// local, a field of one, an element of an owner it holds.
-fn local_place(x: &hir::Expr) -> bool {
-    match &crate::borrow::strip(x).kind {
-        H::Local(_) => true,
-        H::Field(b, _) => local_place(b),
-        H::Index(b, _) => !b.ty.is_view() && local_place(b),
-        _ => false,
-    }
-}
-
 /// Is `&p` (of type `t`) one of milestone LT1+'s F8 forms (plan §38.35 F8,
 /// LD516): a place of a local (through fields of tuples and view structs,
 /// or through a view) holding a `str` or only read-only views; not static
@@ -10214,10 +10253,10 @@ fn is_static_place(p: &hir::Expr, d: &crate::types::Defs) -> bool {
     }
 }
 
-/// Is function `g`'s result at an F8 position (milestone LT1+, own.rs's F9)?
 /// T2's line (milestone LT1+, plan §38.35): the hover on an F8 view.
 pub const F8_HOVER: &str = "a view of a value that holds views (plan §38.35, F8): klc follows the views it holds as the value's own, so what they view stays in use while this view is, and a store through it is a setter's store";
 
+/// Is function `g`'s result at an F8 position (milestone LT1+, own.rs's F9)?
 pub fn f8_ret(prog: &hir::Program, g: usize) -> bool {
     f8walk::ret_f8(prog, g).is_some()
 }

@@ -60,12 +60,106 @@ use crate::types::TraitId;
 use crate::hir::{self, ExprKind as H, Func, LocalId, Pat, Program, Stmt};
 use crate::types::{owns, view_like, view_writes, Type, View};
 
+/// Is function `f` active (milestone LT2x, plan §38.36.1, X5, LD577,
+/// LD578, LD588)? T1: its own body has a coercion the checker recorded;
+/// T2: its signature writes a `+ 'a` object bound; T3: it calls a function
+/// that does; T4: own.rs judges one of its str holders dynamic. Each is a
+/// form main refuses, so no function of a program main compiles is.
+fn active_fn(prog: &Program, f: &Func, info: &crate::own::HolderInfo) -> bool {
+    if !info.dynamic.is_empty() || !info.dyn_exprs.is_empty() {
+        return true;
+    }
+    if !prog.admitted.lt2x(&prog.funcs) {
+        return false;
+    }
+    if prog.regions_of(f).is_some_and(|r| r.any_obj()) {
+        return true;
+    }
+    let mut any = false;
+    crate::own::walk_block(
+        &f.body,
+        &mut |e| match &e.kind {
+            H::Unsize(x) if prog.admitted.boxed_views.contains(&(x.span.lo, x.span.hi)) => any = true,
+            H::Call(g, ..) if prog.funcs.get(*g).is_some_and(|g| prog.regions_of(g).is_some_and(|r| r.any_obj())) => any = true,
+            _ => {}
+        },
+        &mut |_| {},
+    );
+    any
+}
+
+/// Is `f` klc's `truncate` or `rotate_in` (lib/slice.kl), whose bodies
+/// only move or drop elements within the `[dyn]` they are given (milestone
+/// LT2x, LD585: the one exception to the place rule; lt2x_tests pins
+/// their bodies)?
+fn lib_moves_only(prog: &Program, f: usize) -> bool {
+    let n = &prog.funcs[f].name;
+    n == "$slice.truncate" || n == "$slice.rotate_in"
+}
+
+/// "`keep`'s parameter `b`", or by its number where the callee has no
+/// names (a function value, a trait method through `dyn`: the fix round's
+/// NIT).
+fn param_text(name: &str, pname: &str, i: usize) -> String {
+    let who = if name.starts_with("the ") { name.to_string() } else { format!("`{name}`") };
+    if pname.is_empty() { format!("{who}'s parameter {}", i + 1) } else { format!("{who}'s parameter `{pname}`") }
+}
+
+/// Is `e` reached through raw memory: a raw slice or pointer, or a place
+/// through a raw pointer's deref or a raw slice's element (milestone LT2x,
+/// fix round 3)?
+fn through_raw(e: &hir::Expr) -> bool {
+    match &e.kind {
+        _ if matches!(e.ty, Type::Slice(_, View::Raw) | Type::Ptr(_, View::Raw)) => true,
+        H::Deref(x) | H::Index(x, _) | H::Slice(x, ..) | H::Field(x, _) | H::Temp(x, _) | H::MoveOut(x) | H::Retype(x) => through_raw(x),
+        _ => false,
+    }
+}
+
+/// A view-typed expression that is provably static, a literal (milestone
+/// LT2x, LD587's invariant): no other loan-free view is trusted in an
+/// active function.
+fn static_view(e: &hir::Expr) -> bool {
+    matches!(e.kind, H::Str(_) | H::Null | H::EmptyGrowable | H::FuncRef(..) | H::Int(_) | H::Float(_) | H::Bool(_) | H::AssocConst(..) | H::LayoutOf(..) | H::RegRead(_) | H::IrqDisable)
+}
+
+pub fn confine_diag_pub(span: Span, head: &str, what: Option<&str>) -> Diag {
+    confine_diag(span, head, what)
+}
+
+/// Is function `id` active (milestone LT2x; the unit tests ask)?
+#[cfg(test)]
+pub fn active_of(prog: &Program, id: usize) -> bool {
+    let f = &prog.funcs[id];
+    let info = crate::own::holder_info(prog, f, &|| id, false);
+    active_fn(prog, f, &info)
+}
+
+/// Is `f` active by T1–T3 (own.rs asks, milestone LT2x, LD587)?
+pub fn active_basic(prog: &Program, f: &Func) -> bool {
+    active_fn(prog, f, &Default::default())
+}
+
+/// X7's error (milestone LT2x, LD568): `head`, and the loan's path when
+/// borrow.rs knows it.
+fn confine_diag(span: Span, head: &str, what: Option<&str>) -> Diag {
+    let msg = match what {
+        Some(w) => format!("{head}: it holds {w}"),
+        None => format!("{head}: it holds strs that aren't static"),
+    };
+    Diag::error(span, msg).note(
+        None,
+        "a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)",
+    )
+}
+
 pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
     let classes = held_classes(prog);
     #[cfg(debug_assertions)]
     elision_agrees(prog);
     let (plans, xpart, flowing) = check_with(prog, &all, diags, &classes, &Xpart::new(), &BTreeSet::new());
+    crate::own::forget_holders();
     // (The function values outside bodies, milestone LT1x's fix round 1:
     // B0, B1; milestone LT1+'s flowing functions, LD533.)
     held_value_gates(prog, &xpart, &flowing, diags);
@@ -144,7 +238,9 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
             seedf.insert(i);
         }
     }
-    check_with(prog, ids, diags, &classes, &seed, &seedf).0
+    let out = check_with(prog, ids, diags, &classes, &seed, &seedf).0;
+    crate::own::forget_holders();
+    out
 }
 
 /// One function's check (`check_with`): its diagnostics, its drops'
@@ -379,6 +475,10 @@ fn held_value_gates(prog: &Program, xpart: &Xpart, flowing: &BTreeSet<usize>, di
         if let H::FuncRef(g, _) = &e.kind {
             // (A closure is "this closure", milestone LT3b, M5, LD467.)
             let name = if prog.closure_shown(*g).is_some() { "this closure".to_string() } else { format!("`{}`", prog.msg_name(*g)) };
+            // (Milestone LT2x, LD561: a written `+ 'a` object bound.)
+            if prog.regions_of(&prog.funcs[*g]).is_some_and(|r| r.any_obj()) {
+                out.push(Diag::error(e.span, format!("{name} has a `box dyn` written `+ 'a` in its signature, which a function type can't say: it can't be a global's or a constant's value")));
+            }
             if prog.regions_of(&prog.funcs[*g]).is_some_and(|r| r.any_static()) {
                 out.push(
                     Diag::error(e.span, format!("{name} has a `'static` parameter, which a function type can't say: it can't be a global's or a constant's value"))
@@ -1084,6 +1184,9 @@ pub enum Ev {
     /// signature (milestone LT1, LD31): it must hold no loan, but copies
     /// of a `'static` placeholder. The message's head.
     Static(Var, Span, String),
+    /// A holder used outside the allow-list (milestone LT2x, X7): it must
+    /// hold no loan here (LD49's value test, LD557). The message's head.
+    Confine(Var, Span, String),
     /// `take` left the zero value, which owns nothing, at the place this
     /// key names (`place_key`): until a write or a call, assigning to it
     /// drops nothing (milestone U's drop warning, the review's m1).
@@ -1138,6 +1241,9 @@ pub struct Cfg {
     pub sites: Vec<Span>,
     /// The sites that are `for` loops' views of their sequence.
     pub loop_sites: BTreeSet<u32>,
+    /// The sites that are a `for` loop's view of each element (milestone
+    /// LT1+, LD726's message only).
+    pub elem_sites: BTreeSet<u32>,
     /// The sites that are a `match`'s hold of what it matches.
     pub match_sites: BTreeSet<u32>,
     /// The sites that are the view a call returns, with the callee's name
@@ -1273,6 +1379,7 @@ struct Builder<'a> {
     sites: HashMap<(u32, u32, u8), u32>,
     site_spans: Vec<Span>,
     loop_sites: BTreeSet<u32>,
+    elem_sites: BTreeSet<u32>,
     match_sites: BTreeSet<u32>,
     call_sites: HashMap<u32, (String, bool)>,
     r5_sites: HashSet<u32>,
@@ -1340,6 +1447,29 @@ struct Builder<'a> {
     /// each one's held placeholder: what a read in place through it gives.
     r9: Vec<LocalId>,
     r9_held: HashMap<LocalId, Var>,
+    /// Milestone LT2x (plan §38.36, X5): the function is active, so its
+    /// holders (`box dyn Tr`, `[dyn]str`, `[N]str`) carry loans and are
+    /// confined (X7). `hold_ok`: the next expression's parent is one of
+    /// the allow-list's forms; `trans_ok`, `tail_ok`: that permission on
+    /// its way through a block's tail, an `if`'s or a `match`'s arms;
+    /// `place_ok`: the next place borrow may be rooted at a holder local.
+    /// `hinfo`: own.rs's judgement of its str holders (LD557, LD587).
+    /// `use_what`: what the parent does with a holder, for X7's message.
+    active: bool,
+    hold_ok: bool,
+    trans_ok: bool,
+    tail_ok: bool,
+    place_ok: bool,
+    hinfo: crate::own::HolderInfo,
+    use_what: Option<String>,
+    /// Debug builds (milestone LT2x, X7's coverage walk, §38.36.6): the
+    /// holder-typed nodes `expr` or `place` reached, by address.
+    seen_holders: HashSet<usize>,
+    /// Debug builds: the holder-typed nodes `place` reached since the last
+    /// form that covers them (a borrow, W2's read); one a statement leaves
+    /// here was used through `place` by a form X7 doesn't know (the built
+    /// review's MINOR 5).
+    placed: Vec<usize>,
 }
 
 /// A view element of a tuple literal (milestone TH): its variable,
@@ -1374,11 +1504,10 @@ fn is_place(e: &hir::Expr) -> bool {
 /// user `Drop` (milestone A): the message says so.
 pub const DROP_CALL: &str = "\u{1}";
 
-/// The expression a drop's wrapper (`H::Temp`, `H::MoveOut`, milestone A)
-/// holds, or `e`.
 /// The local a place of it reached through no view is (milestone LT1+,
-/// F7): `x`, `x.f`, `x[i]` of an owner `x` holds.
-fn local_of_place(x: &hir::Expr) -> Option<LocalId> {
+/// F7; check.rs's `take` of a local too): `x`, `x.f`, `x[i]` of an owner
+/// `x` holds.
+pub fn local_of_place(x: &hir::Expr) -> Option<LocalId> {
     match &strip(x).kind {
         H::Local(id) => Some(*id),
         H::Field(b, _) => local_of_place(b),
@@ -1387,6 +1516,8 @@ fn local_of_place(x: &hir::Expr) -> Option<LocalId> {
     }
 }
 
+/// The expression a drop's wrapper (`H::Temp`, `H::MoveOut`, milestone A)
+/// holds, or `e`.
 pub fn strip(e: &hir::Expr) -> &hir::Expr {
     match &e.kind {
         H::Temp(x, _) | H::MoveOut(x) => strip(x),
@@ -1843,6 +1974,7 @@ impl<'a> Builder<'a> {
             sites: HashMap::new(),
             site_spans: Vec::new(),
             loop_sites: BTreeSet::new(),
+            elem_sites: BTreeSet::new(),
             match_sites: BTreeSet::new(),
             call_sites: HashMap::new(),
             r5_sites: HashSet::new(),
@@ -1870,12 +2002,48 @@ impl<'a> Builder<'a> {
             r5_next: false,
             r9: Vec::new(),
             r9_held: HashMap::new(),
+            active: false,
+            hold_ok: false,
+            trans_ok: false,
+            tail_ok: false,
+            place_ok: false,
+            hinfo: Default::default(),
+            use_what: None,
+            seen_holders: HashSet::new(),
+            placed: Vec::new(),
         };
+        // Milestone LT2x (X5): is the function active? (Never one of a
+        // program main compiles: each trigger is a form main refuses.)
+        if prog.admitted.lt2x(&prog.funcs) || prog.admitted.str_collect || f.locals.iter().any(|l| crate::types::str_holder(&l.ty)) {
+            b.hinfo = crate::own::holder_info(prog, f, &|| prog.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(usize::MAX), f.inst.is_some());
+            b.active = active_fn(prog, f, &b.hinfo);
+        }
         // An admitted closure's R9 parameters (milestone LT2, LD232).
         if !prog.admitted.closures.is_empty()
             && let Some(id) = prog.funcs.iter().position(|g| std::ptr::eq(g, f))
         {
             b.r9 = prog.admitted.r9(id).to_vec();
+        }
+        // Milestone LT2x (LD569): the hover of each holder local of an
+        // active function says what it may hold and where it may go.
+        if b.active && crate::ide::recording() {
+            let regions = prog.regions_of(f);
+            for (id, l) in f.locals.iter().enumerate().filter(|(_, l)| crate::types::holder_type(&l.ty)) {
+                let k = f.params.iter().position(|&p| p == id);
+                let text = if crate::types::str_holder(&l.ty) {
+                    if !b.hinfo.dynamic.contains(&id) {
+                        continue;
+                    }
+                    format!("`{}` holds strs that aren't static (they view other text): it stays in this function, where it is read, pushed to and looped over (plan §38.36)", l.name)
+                } else {
+                    match k.and_then(|k| regions.and_then(|r| r.obj.get(k).copied().flatten().map(|x| r.show(x)))) {
+                        Some(lt) => format!("`{}` may hold views that live for `{lt}` (its written bound): it is called, lent as a `*dyn`, moved, or passed on where a signature writes `+ {lt}` (plan §38.36)", l.name),
+                        None if k.is_some() => continue,
+                        None => format!("`{}` may hold views (its bound is inferred in this body: `+ '_`): it stays in this function, its calls and `+ 'a` parameters (plan §38.36)", l.name),
+                    }
+                };
+                crate::ide::note(l.span, text);
+            }
         }
         let entry = b.new_block();
         b.exit = b.new_block();
@@ -1883,7 +2051,7 @@ impl<'a> Builder<'a> {
         for (id, l) in f.locals.iter().enumerate() {
             // A view, or an `Option`/`Result` holding one (milestone O):
             // a variable with the loans of what it holds.
-            if view_like(&l.ty, &prog.defs()) {
+            if view_like(&l.ty, &prog.defs()) || (b.active && crate::types::holder_type(&l.ty)) {
                 b.local_var[id] = Some(b.vars.len());
                 b.vars.push(Some(id));
             }
@@ -1897,7 +2065,17 @@ impl<'a> Builder<'a> {
                 b.local_vs[id] = Some((h, pl));
             }
         }
-        for &p in &f.params {
+        for (k, &p) in f.params.iter().enumerate() {
+            // (Milestone LT2x, LD599: a holder parameter not written `+ 'a`,
+            // a `box dyn Tr` (`'static` by E8) or a `[dyn]str`/`[N]str` (E3),
+            // holds nothing: plain data, as on main.)
+            if let Some(v) = b.local_var[p]
+                && b.holder_local(p)
+                && !prog.regions_of(f).is_some_and(|r| r.obj.get(k).is_some_and(|o| o.is_some()))
+            {
+                b.emit(Ev::Clear(v));
+                continue;
+            }
             if let Some(v) = b.local_var[p] {
                 b.emit(Ev::Param(v, p));
                 // R9 (milestone LT2, LD232): a view of a plain view, read only
@@ -1995,14 +2173,36 @@ impl<'a> Builder<'a> {
                 b.frames[0].items.push(Item::Local(p));
             }
         }
+        // (W10: the body's value is returned, a holder only at a written
+        // `+ 'a` result.)
+        b.tail_ok = b.ret_ok();
         let v = b.block_of(&f.body, Mode::Value, true);
         // The returned view is used after every deferred statement and
         // drop has run (the caller has it): a returned view of a local is
         // D4's error, the drop's conflict with the same loan isn't told
         // again (loans.rs, AD41).
-        if let (Some(v), true) = (v, view_like(&f.ret, &prog.defs())) {
+        // (A holder result only at a written `+ 'a`: else X7 refused it, the
+        // built review's MINOR 7.)
+        if let (Some(v), true) = (v, b.view_like(&f.ret) && (!b.holder(&f.ret) || b.ret_ok())) {
             let span = f.body.tail.as_ref().map_or(Span::default(), |t| t.span);
             b.emit(Ev::Ret(v, span));
+        }
+        // X7's coverage walk (debug builds, milestone LT2x): every holder-
+        // typed node of an active function was reached by `expr` (which
+        // confines it unless its parent permits) or by `place` (a borrow,
+        // the place rule; an element's store or read); else a form escaped
+        // the allow-list.
+        #[cfg(debug_assertions)]
+        if b.active {
+            let mut missed = Vec::new();
+            crate::own::walk_block(&f.body, &mut |e| {
+                if crate::types::holder_type(&e.ty) && !b.seen_holders.contains(&(e as *const hir::Expr as usize)) && !matches!(e.kind, H::Temp(..) | H::MoveOut(_)) {
+                    missed.push(e.span);
+                }
+            }, &mut |_| {});
+            for sp in missed {
+                b.errors.push(Diag::error(sp, "klc bug: a holder's use that X7 doesn't see (plan §38.36.6)"));
+            }
         }
         b.frames.clear();
         let exit = b.exit;
@@ -2016,6 +2216,7 @@ impl<'a> Builder<'a> {
             errors: b.errors,
             sites: b.site_spans,
             loop_sites: b.loop_sites,
+            elem_sites: b.elem_sites,
             match_sites: b.match_sites,
             call_sites: b.call_sites,
             r5_sites: b.r5_sites,
@@ -2412,11 +2613,17 @@ impl<'a> Builder<'a> {
 
     /// A new view of `place`, of type `ty`.
     fn borrow(&mut self, place: Place, ty: &Type, span: Span, reserved: bool) -> Var {
-        let dst = self.temp();
+        self.place_rule(&place, span);
+        self.cover_placed();
         if let Place::Untracked = place {
+            if self.active {
+                return self.untracked(span);
+            }
+            let dst = self.temp();
             self.emit(Ev::Clear(dst));
             return dst;
         }
+        let dst = self.temp();
         let write = matches!(ty, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
         let site = self.site(span, 0);
         let defer = self.defer();
@@ -2438,6 +2645,7 @@ impl<'a> Builder<'a> {
     /// parameters) where it ends, in the order the code runs them (the
     /// review's B1: interleaved, as at a `return`).
     fn block_of(&mut self, b: &'a hir::Block, mode: Mode, body: bool) -> Option<Var> {
+        let tail_ok = std::mem::take(&mut self.tail_ok);
         self.push_frame(FrameKind::Block);
         for s in &b.stmts {
             self.stmt(s);
@@ -2445,7 +2653,12 @@ impl<'a> Builder<'a> {
         // The last expression's temporaries are dropped after its value is
         // taken, before the block's locals (Rust 2024, plan §27.3.5).
         self.push_frame(FrameKind::Temp(DropAt::Tail));
+        self.hold_ok = tail_ok;
+        if body && !tail_ok && self.holder(&self.f.ret) {
+            self.use_what = Some(format!("it is returned, and the result is `{}` (`'static`)", self.prog_show(&self.f.ret)));
+        }
         let v = b.tail.as_ref().and_then(|t| self.expr(t, mode));
+        self.hold_ok = false;
         if let Some(t) = &b.tail {
             self.consume(t);
         }
@@ -2567,7 +2780,10 @@ impl<'a> Builder<'a> {
     /// failing closed.)
     fn drop_uses(&mut self, ty: &Type, v: Option<Var>, span: Span, direct: bool) {
         let d = self.prog.defs();
-        if self.cur.is_none() || !crate::types::holds_held(ty, &d) || !crate::types::drop_runs_code(ty, &d) {
+        // (Milestone LT2x, X8, LD564: a holder `box dyn`'s drop is a use of
+        // what it holds: its glue is unknown.)
+        let held = crate::types::holds_held(ty, &d) || (self.active && matches!(ty, Type::DynPtr(_, View::Own)));
+        if self.cur.is_none() || !held || !crate::types::drop_runs_code(ty, &d) {
             return;
         }
         let v = match v {
@@ -2786,6 +3002,9 @@ impl<'a> Builder<'a> {
         self.cur_span = span;
         self.push_frame(FrameKind::Temp(DropAt::Stmt));
         self.stmt_inner(s);
+        // (Debug builds: what `place` reached and no form covered stays
+        // uncovered: the coverage walk reports it.)
+        self.placed.clear();
         self.cur_span = span;
         self.pop_frame();
         // A local that owns is dropped where its block ends; a method's
@@ -2823,7 +3042,13 @@ impl<'a> Builder<'a> {
                 {
                     self.vec_places.insert(*id, t);
                 }
+                // (Milestone LT2x: W1, a holder given to a local; W4's
+                // `insert` takes its receiver's view first, into `vec$`.)
+                self.hold_ok = self.holder_local(*id);
+                self.place_ok = self.f.locals[*id].name == "vec$" && self.receiver_holder(x).is_some();
                 let v = self.expr(x, Mode::Value);
+                self.hold_ok = false;
+                self.place_ok = false;
                 self.reserve_next = false;
                 self.consume(x);
                 match self.local_var[*id] {
@@ -2851,7 +3076,36 @@ impl<'a> Builder<'a> {
                 if let H::Local(_) = p.kind {
                     self.mark(p.span);
                 }
+                // (Milestone LT2x: W1, a holder given to a local; else, for
+                // X7's message, where it goes.)
+                if cfg!(debug_assertions) && self.active {
+                    // (The assignment's target, a W1 or W4 store: no use.)
+                    let seen = &mut self.seen_holders;
+                    crate::own::walk_expr(p, &mut |x| {
+                        if crate::types::holder_type(&x.ty) {
+                            seen.insert(x as *const hir::Expr as usize);
+                        }
+                    }, &mut |_| {});
+                }
+                match &p.kind {
+                    H::Local(id) => self.hold_ok = self.holder_local(*id),
+                    H::Global(g) => self.use_what = Some(format!("it is stored in the top-level variable `{}`, which holds only `'static` values", crate::names::shown(&self.prog.globals[*g].name))),
+                    _ => self.use_what = Some(format!("it is stored in {}, which holds only `'static` values", place_text(p, self.f, self.prog).map_or("this place".to_string(), |t| format!("`{t}`")))),
+                }
                 let v = self.expr(x, Mode::Value);
+                self.hold_ok = false;
+                self.use_what = None;
+                // (W4: a str stored into an element of a holder local joins
+                // its loans when own.rs judges it non-static, LD557.)
+                if self.active
+                    && let H::Index(b, _) = &p.kind
+                    && let H::Local(h) = strip(b).kind
+                    && self.holder_local(h)
+                    && let (Some(hv), Some(xv)) = (self.local_var[h], v)
+                    && self.hinfo.nonstatic.contains(&(x.span.lo, x.span.hi))
+                {
+                    self.emit(Ev::Copy { dst: hv, srcs: vec![hv, xv] });
+                }
                 if let H::Local(id) = p.kind
                     && let Some(lv) = self.local_var[id]
                 {
@@ -3442,6 +3696,9 @@ impl<'a> Builder<'a> {
     /// The place a place expression names, evaluating what it needs (the
     /// views it goes through, its indexes).
     fn place(&mut self, e: &'a hir::Expr) -> Place {
+        if cfg!(debug_assertions) && self.active && crate::types::holder_type(&e.ty) {
+            self.placed.push(e as *const hir::Expr as usize);
+        }
         match &e.kind {
             H::Local(id) => Place::Path(Path { root: Root::Local(*id), proj: Vec::new() }),
             H::Global(g) => Place::Path(Path { root: Root::Global(*g), proj: Vec::new() }),
@@ -3622,9 +3879,137 @@ impl<'a> Builder<'a> {
         self.emit(Ev::Move { place: p, span, free, id, defer });
     }
 
-    /// A view, or an `Option`/`Result` holding one (types.rs `view_like`).
+    /// A view, or an `Option`/`Result` holding one (types.rs `view_like`);
+    /// in an active function, a holder too (milestone LT2x, X5: an owning
+    /// view value whose element klc can't see).
     fn view_like(&self, t: &Type) -> bool {
-        view_like(t, &self.prog.defs())
+        view_like(t, &self.prog.defs()) || (self.active && crate::types::holder_type(t))
+    }
+
+    /// Is `t` a holder type in an active function (milestone LT2x)?
+    fn holder(&self, t: &Type) -> bool {
+        self.active && crate::types::holder_type(t)
+    }
+
+    /// Is the function's result a holder written `+ 'a` (W10)?
+    fn ret_ok(&self) -> bool {
+        self.active && self.prog.regions_of(self.f).is_some_and(|r| r.obj_ret.is_some())
+    }
+
+    /// Is the local a holder (milestone LT2x)?
+    fn holder_local(&self, id: LocalId) -> bool {
+        self.holder(&self.f.locals[id].ty)
+    }
+
+    /// Does own.rs judge the str holder value `e` dynamic (LD587)?
+    fn own_dynamic(&self, e: &hir::Expr) -> bool {
+        match &strip(e).kind {
+            H::Local(id) => self.hinfo.dynamic.contains(id),
+            _ => self.hinfo.dyn_exprs.contains(&(e.span.lo, e.span.hi)),
+        }
+    }
+
+    /// X7 (milestone LT2x, plan §38.36.2, LD551, LD559): the holder value
+    /// `v` of expression `e` (or a view of the holder local) is used by a
+    /// form outside the allow-list: refused if it may hold a loan, or if
+    /// own.rs judges a str holder dynamic (LD587). The message names the
+    /// use (`use_what`, set by the parent), else a general one.
+    fn confine(&mut self, v: Option<Var>, e: &hir::Expr, ty: &Type) {
+        let name = place_text(e, self.f, self.prog).map_or_else(|| format!("this `{}`", self.prog_show(ty)), |n| format!("`{n}`"));
+        let dynamic = crate::types::str_holder(ty) && self.own_dynamic(e);
+        self.confine_at(v, e.span, name, dynamic);
+    }
+
+    fn confine_at(&mut self, v: Option<Var>, span: Span, name: String, dynamic: bool) {
+        let what = self.use_what.take().unwrap_or_else(|| "it is used here in a way klc can't follow yet".to_string());
+        let head = format!("{name} may hold views, and {what}");
+        if dynamic {
+            self.errors.push(confine_diag(span, &head, None));
+            return;
+        }
+        if let Some(v) = v {
+            self.emit(Ev::Confine(v, span, head));
+        }
+    }
+
+    /// X7's place rule (milestone LT2x, LD576, LD584): a borrow of a place
+    /// rooted at a holder local, unless its parent is W3–W6 or W8's
+    /// (`place_ok`). (One rooted at a temporary holder was confined where
+    /// the temporary was made: its parent, the borrow, permits nothing.)
+    fn place_rule(&mut self, place: &Place, span: Span) {
+        let ok = std::mem::take(&mut self.place_ok);
+        if !self.active || ok {
+            return;
+        }
+        if let Place::Path(p) = place
+            && let Root::Local(id) = p.root
+            && self.holder_local(id)
+        {
+            self.use_what = Some("a view of it is taken here, which klc can't follow yet (a view of a value holding views needs LT1+)".to_string());
+            let v = self.local_var[id];
+            let name = format!("`{}`", self.f.locals[id].name);
+            let dynamic = crate::types::str_holder(&self.f.locals[id].ty) && self.hinfo.dynamic.contains(&id);
+            self.confine_at(v, span, name, dynamic);
+        }
+    }
+
+    /// A call of a holder `box dyn F`'s `Fn`-family method (W7, milestone
+    /// LT2x): the receiver `&h` (or `h`, moved, for `FnOnce`) of a holder
+    /// local `h` of an `Fn`-family `dyn` type; its variable, and whether by
+    /// value.
+    fn fn_call_holder(&self, callee: Option<usize>, name: &str, a: &hir::Expr) -> Option<(Var, bool)> {
+        let _ = callee;
+        if !name.contains(".call") {
+            return None;
+        }
+        let (h, by_value) = match &strip(a).kind {
+            H::AddrOf(t) => match strip(t).kind {
+                H::Local(h) => (h, false),
+                _ => return None,
+            },
+            H::Local(h) => (*h, true),
+            _ => return None,
+        };
+        let Type::DynPtr(dt, View::Own) = &self.f.locals[h].ty else { return None };
+        if !self.holder_local(h) || crate::gtraits::dyn_fn_kind(dt, &self.prog.defs()).is_none() {
+            return None;
+        }
+        Some((self.local_var[h]?, by_value))
+    }
+
+    /// A view of memory klc doesn't follow (raw memory) in an active
+    /// function (milestone LT2x, LD587, the built review's MAJOR 4): a loan
+    /// of a place of its own that nothing writes, so it conflicts with
+    /// nothing but makes a holder holding it non-empty, which X7 refuses.
+    fn untracked(&mut self, span: Span) -> Var {
+        let id = self.site_spans.len() as u32;
+        self.site_spans.push(span);
+        let site = self.site(span, 0);
+        let dst = self.temp();
+        let defer = self.defer();
+        self.emit(Ev::Borrow { dst, site, place: Place::Path(Path { root: Root::Temp(id), proj: Vec::new() }), write: false, span, reserved: false, defer, opaque: false });
+        dst
+    }
+
+    /// Debug builds: the holder-typed nodes `place` reached are covered by
+    /// the form that reached them (a borrow, the place rule; W2's read).
+    fn cover_placed(&mut self) {
+        let placed = std::mem::take(&mut self.placed);
+        self.seen_holders.extend(placed);
+    }
+
+    /// The variable of the holder local a W4/W5 receiver (`&h`, `insert`'s
+    /// `vec$`) names (milestone LT2x).
+    fn receiver_holder(&self, p: &hir::Expr) -> Option<LocalId> {
+        let t = match &strip(p).kind {
+            H::AddrOf(t) => &**t,
+            H::Local(v) => self.vec_places.get(v).copied()?,
+            _ => return None,
+        };
+        match strip(t).kind {
+            H::Local(h) if self.holder_local(h) => Some(h),
+            _ => None,
+        }
     }
 
     fn prog_show(&self, t: &Type) -> String {
@@ -3641,7 +4026,81 @@ impl<'a> Builder<'a> {
         if let H::Temp(x, _) | H::MoveOut(x) = &e.kind {
             return self.expr(x, mode);
         }
+        // Milestone LT2x (X7): a holder's parent permits it (the allow-list,
+        // `hold_ok`), or the value is confined here; a block, `if` or
+        // `match` passes the permission to its tails (`trans_ok`).
+        let ok = std::mem::take(&mut self.hold_ok);
+        let hold = self.holder(&e.ty);
+        if cfg!(debug_assertions) && hold {
+            self.seen_holders.insert(e as *const hir::Expr as usize);
+        }
+        let transparent = matches!(e.kind, H::Block(_) | H::If(..) | H::Match(..));
+        if hold {
+            self.trans_ok = ok;
+        }
+        let what = self.use_what.take();
         let v = self.expr_kind(e, mode);
+        // Milestone LT2x (LD587, fix rounds 2 and 3): THE INVARIANT. In an active
+        // function a holder's set is empty only if every view in it is
+        // provably static: a view-typed value borrow.rs made with no tracked
+        // source (a retype from raw memory, a raw pointer cast to a view, a
+        // slice of raw memory, anything else that gave no variable) carries
+        // `untracked()`'s loan, which flows on like any (calls, patterns,
+        // tuples, fields) and which X7 refuses in a holder. Only a literal
+        // and a read of static storage are static (`static_view` below and
+        // place_value's storage read).
+        //
+        // The audit of every other origin of an empty set for a view
+        // variable (fix round 3; plan §38.36.17 lists the same):
+        // - `Ev::Clear` of a holder parameter not written `+ 'a` (build):
+        //   static by E8/E3 (LD599);
+        // - `static_var` where `expr` gave no variable (`view`, `view_read`,
+        //   a tuple's root, a match's scrutinee, `split_result`'s
+        //   `call_result`): `expr` now gives a view an untracked loan
+        //   instead, so these only meet non-views or inactive functions;
+        // - `vs_assign`'s `Ev::Clear` of a value with no variable: as above;
+        // - `narrow_to` with no lifetime: a split part of no lifetime is
+        //   static by its type (LT1b-2);
+        // - `forget_facts`' static source: one source of a union, never the
+        //   only one; its `Made { srcs: [] }` resets TH's record of where
+        //   the views lie, not a set;
+        // - W2's copy of a `[dyn]str`/`[N]str` base with no variable that
+        //   isn't a place (`expr` of an index): static by E3, as the base is
+        //   a holder-typed temporary (a `'static` call result, a `take`
+        //   through raw memory) and the strs in any str container are
+        //   static (own.rs refuses every store of a non-static str through
+        //   raw memory);
+        // - place_value's owning view instance moved out through a place
+        //   that isn't a view: unreachable (a raw pointer can't point to
+        //   one, and a `box` can't keep one);
+        // - `HeldUnknown`'s `Ev::Clear`/static held sets: an error is
+        //   reported there;
+        // - the tuple literal's internal error: reported;
+        // - `held_classes`' ⊤ (no return seen): the fixpoint's identity,
+        //   not a value;
+        // - `&x` of a rule 1 element through a raw place: only klc's
+        //   lib/slice.kl helpers reach it (a program can't make a raw view of
+        //   a view struct, Vbf-10);
+        // - `borrow` of an `Untracked` place: untracked when active;
+        // - place_value's storage read: untracked when the place is;
+        // - a pattern's view part through an `Untracked` place, and a str
+        //   part read through one: untracked when active (fix round 3);
+        // - a `for` variable over a non-holder sequence: static (E3), but
+        //   untracked over raw memory when active (fix round 3);
+        //   `through_raw` sees only a raw deref or slice, and a sequence
+        //   reached through a view cast from raw memory stays static, which
+        //   holds as for W2's base above;
+        // - `call_result` with no source: the callee's signature says the
+        //   result is static (E4), main's trust for `unsafe` callees.
+        let v = match v {
+            None if self.active && view_like(&e.ty, &self.prog.defs()) && !static_view(e) => Some(self.untracked(e.span)),
+            v => v,
+        };
+        if hold && !ok && !transparent {
+            self.use_what = what;
+            self.confine(v, e, &e.ty);
+        }
+        self.use_what = None;
         // An owning temporary is held from here (milestone A).
         self.made(e, mode);
         if let (Some(v), Some(&id)) = (v, self.temp_ids.get(&(e as *const hir::Expr as usize))) {
@@ -3686,6 +4145,16 @@ impl<'a> Builder<'a> {
             // A function with a `'static` position as a value (milestone LT1,
             // LD36): its `fn` type can't say it, and an indirect call
             // wouldn't check it.
+            // (And one with a written `+ 'a` object bound, milestone LT2x,
+            // LD561: by E8 its `fn` type would read `'static`.)
+            H::FuncRef(g, _) if self.prog.regions_of(&self.prog.funcs[*g]).is_some_and(|r| r.any_obj()) => {
+                let name = self.prog.msg_name(*g);
+                self.errors.push(
+                    Diag::error(e.span, format!("`{name}` has a `box dyn` written `+ 'a` in its signature, which a function type can't say: call it directly, or wrap it in a closure"))
+                        .note(None, "a function value's type (`fn(..) -> box dyn Tr`) has no lifetimes, and its `box dyn` would be `'static` (plan §38.36, LD561)"),
+                );
+                None
+            }
             H::FuncRef(g, _) if self.prog.regions_of(&self.prog.funcs[*g]).is_some_and(|r| r.any_static()) => {
                 let name = self.prog.msg_name(*g);
                 self.errors.push(
@@ -3955,6 +4424,36 @@ impl<'a> Builder<'a> {
                 }
             }
             H::Retype(x) => {
+                // (Milestone LT2x, W7/W8: a holder `box dyn` lent as a `*dyn`:
+                // the view's set is its place loan and the box's set, rule 7's
+                // object set, LD563.)
+                if self.holder(&x.ty) && matches!(x.ty, Type::DynPtr(_, View::Own)) && matches!(e.ty, Type::DynPtr(_, View::Mut | View::Const)) {
+                    let ty = if read_only { Type::Str } else { e.ty.clone() };
+                    let (p, hv) = match strip(x).kind {
+                        H::Local(h) if self.local_var[h].is_some() => {
+                            self.place_ok = true;
+                            (self.place(x).with(Proj::Deref), self.local_var[h])
+                        }
+                        _ if is_place(x) => (self.place(x).with(Proj::Deref), None),
+                        _ => {
+                            self.hold_ok = true;
+                            let hv = self.expr(x, Mode::Value);
+                            self.hold_ok = false;
+                            let site = self.temp_root(x);
+                            let p = Place::Path(Path { root: Root::Temp(site), proj: Vec::new() });
+                            self.write(p.clone(), x.span, WriteKind::Remake);
+                            (p.with(Proj::Deref), hv)
+                        }
+                    };
+                    self.place_ok = true;
+                    let bv = self.borrow(p, &ty, e.span, reserved);
+                    let t = self.temp();
+                    self.set_base(t, bv);
+                    let mut srcs = vec![bv];
+                    srcs.extend(hv);
+                    self.emit(Ev::Copy { dst: t, srcs });
+                    return Some(t);
+                }
                 if x.ty.is_owner() && is_view {
                     // An implicit borrow of what the owner holds.
                     let p = self.place_or_temp(x).with(Proj::Deref);
@@ -4047,7 +4546,9 @@ impl<'a> Builder<'a> {
                 self.fresh(dst);
                 return Some(dst);
             }
-            H::BoxNew(x) if is_view => {
+            // (Milestone LT2x: a view closure boxed for a recorded coercion
+            // keeps its loans, VA26's.)
+            H::BoxNew(x) if is_view || (self.active && crate::types::is_closure(&x.ty, &self.prog.defs()) && view_like(&x.ty, &self.prog.defs())) => {
                 let v = self.expr(x, Mode::Value);
                 self.consume(x);
                 let dst = self.temp();
@@ -4060,6 +4561,15 @@ impl<'a> Builder<'a> {
                 self.expr(x, Mode::Value);
                 self.consume(x);
                 None
+            }
+            // A holder made (milestone LT2x, X6): the `box` moves into it,
+            // and its set is the boxed value's.
+            H::Unsize(x) if self.holder(&e.ty) => {
+                let v = self.expr(x, Mode::Value);
+                self.consume(x);
+                let t = self.temp();
+                self.emit(Ev::Copy { dst: t, srcs: v.into_iter().collect() });
+                return Some(t);
             }
             // A trait object view (milestone Y, plan §36.7.2): the identity
             // on the view it is made from, its loans and holders.
@@ -4077,6 +4587,7 @@ impl<'a> Builder<'a> {
             // `drop(x)` (milestone W): `x` moves into it; a `Drop` it runs is
             // a call.
             H::Drop(x) => {
+                self.hold_ok = true;
                 let v = self.expr(x, Mode::Value);
                 self.consume(x);
                 // (Milestone V-b, VB56: a view struct's `Drop` uses and
@@ -4115,7 +4626,10 @@ impl<'a> Builder<'a> {
                     let p = self.place(x);
                     self.mov(p, x, true);
                 } else {
+                    // (Milestone LT2x, W11: `free` of a holder.)
+                    self.hold_ok = true;
                     self.expr(x, Mode::Value);
+                    self.hold_ok = false;
                     self.consume(x);
                 }
                 None
@@ -4126,7 +4640,9 @@ impl<'a> Builder<'a> {
                 None
             }
             H::Reserve(p, n) => {
+                self.place_ok = self.receiver_holder(p).is_some();
                 let pv = self.arg_view(p);
+                self.place_ok = false;
                 self.expr(n, Mode::Value);
                 self.consume(n);
                 self.emit(Ev::Activate(pv, e.span, false));
@@ -4138,7 +4654,10 @@ impl<'a> Builder<'a> {
                 None
             }
             H::Append(p, vals) => {
+                let holder = self.receiver_holder(p);
+                self.place_ok = holder.is_some();
                 let pv = self.arg_view(p);
+                self.place_ok = false;
                 let to_string = matches!(&p.ty, Type::Ptr(t, _) if **t == Type::String);
                 let mut lent = Vec::new();
                 let mut stored: Vec<(Option<Var>, &'a hir::Expr)> = Vec::new();
@@ -4167,6 +4686,17 @@ impl<'a> Builder<'a> {
                 // LT-S, rule 3).
                 if !to_string && matches!(&p.ty, Type::Ptr(t, _) if crate::types::lts_owner(t, &self.prog.defs())) {
                     self.owner_append(p, pv, &stored, e.span);
+                }
+                // (Milestone LT2x, W4: the strs own.rs judges non-static join
+                // the holder's set, LD557.)
+                if let Some(hv) = holder.and_then(|h| self.local_var[h]) {
+                    for (x, v) in &stored {
+                        if let Some(x) = x
+                            && self.hinfo.nonstatic.contains(&(v.span.lo, v.span.hi))
+                        {
+                            self.emit(Ev::Copy { dst: hv, srcs: vec![hv, *x] });
+                        }
+                    }
                 }
                 for l in lent {
                     self.emit(Ev::Use(l, e.span));
@@ -4502,9 +5032,13 @@ impl<'a> Builder<'a> {
                 if is_place(x) && !matches!(&x.kind, H::Local(id) if self.local_var[*id].is_some()) {
                     let p = self.place(x);
                     self.read(p, x.span, false);
+                    // (W3: a header's read, through a field, a global or a
+                    // view; it gives out no str.)
+                    self.cover_placed();
                 } else if self.view_like(&x.ty) {
                     // (An owner holding views is read, not moved: milestone
-                    // LT-S, as `view_read`'s Vbf-16.)
+                    // LT-S, as `view_read`'s Vbf-16; W3.)
+                    self.hold_ok = self.holder(&x.ty);
                     let v = self.view_read(x);
                     self.emit(Ev::Use(v, x.span));
                 } else if let Some(v) = self.expr(x, Mode::Value) {
@@ -4513,6 +5047,7 @@ impl<'a> Builder<'a> {
                 None
             }
             H::If(c, t, els) => {
+                let tok = std::mem::take(&mut self.trans_ok);
                 // The condition is a temporary scope (milestone A).
                 self.push_frame(FrameKind::Temp(DropAt::Cond));
                 self.expr(c, Mode::Value);
@@ -4527,6 +5062,7 @@ impl<'a> Builder<'a> {
                 if let Some((p, true)) = &null {
                     self.emit(Ev::Empty(p.clone()));
                 }
+                self.tail_ok = tok;
                 let tv = self.block(t, mode);
                 self.collect(r, tv);
                 self.goto(join);
@@ -4538,6 +5074,7 @@ impl<'a> Builder<'a> {
                     // (The `else` block's value is made on this branch only:
                     // a temporary scope of its own, which it leaves at once.)
                     self.push_frame(FrameKind::Temp(DropAt::Tail));
+                    self.hold_ok = tok;
                     let ev = self.expr(x, mode);
                     self.consume(x);
                     self.pop_frame();
@@ -4604,7 +5141,22 @@ impl<'a> Builder<'a> {
                 None
             }
             H::ForEach(id, seq, b) => {
+                // (Milestone LT2x, W6: a holder local's own loop view; the
+                // loop's str is a copy of what it holds.)
+                let hv = match strip(seq).kind {
+                    H::Local(h) if self.holder_local(h) => self.local_var[h],
+                    _ => None,
+                };
+                if hv.is_some() {
+                    if matches!(seq.ty, Type::Array(..)) {
+                        self.hold_ok = true;
+                    } else {
+                        self.place_ok = true;
+                    }
+                }
                 let sv = self.loop_view(seq);
+                self.hold_ok = false;
+                self.place_ok = false;
                 let (head, body, exit) = (self.new_block(), self.new_block(), self.new_block());
                 self.goto(head);
                 self.cur = Some(head);
@@ -4616,9 +5168,16 @@ impl<'a> Builder<'a> {
                 if let Some(sv) = sv {
                     self.read(Place::View(sv, Vec::new()), seq.span, true);
                 }
-                match self.local_var[*id] {
-                    Some(lv) => self.emit(Ev::Clear(lv)),
-                    None => self.bind_local(*id),
+                match (self.local_var[*id], hv) {
+                    (Some(lv), Some(hv)) => self.emit(Ev::Copy { dst: lv, srcs: vec![hv] }),
+                    // (Milestone LT2x, fix round 3: an element of raw memory
+                    // is untracked in an active function; else static, E3.)
+                    (Some(lv), None) if self.active && through_raw(seq) => {
+                        let u = self.untracked(seq.span);
+                        self.emit(Ev::Copy { dst: lv, srcs: vec![u] });
+                    }
+                    (Some(lv), None) => self.emit(Ev::Clear(lv)),
+                    (None, _) => self.bind_local(*id),
                 }
                 self.loop_body(b, head, exit, None);
                 self.cur = Some(exit);
@@ -4673,6 +5232,7 @@ impl<'a> Builder<'a> {
                         self.emit(Ev::Copy { dst: ht, srcs: vec![h0] });
                         self.emit(Ev::Part { dst: ht, src: h0, path: Vec::new(), exact: false, narrow: None });
                         let site = self.site(seq.span, 5);
+                        self.elem_sites.insert(site);
                         let defer = self.defer();
                         let bt = self.temp();
                         self.set_base(bt, sv);
@@ -4687,6 +5247,7 @@ impl<'a> Builder<'a> {
                     Some(lv) => {
                         let write = *w && matches!(seq.ty, Type::Ptr(_, View::Mut));
                         let site = self.site(seq.span, 5);
+                        self.elem_sites.insert(site);
                         let defer = self.defer();
                         self.set_base(lv, sv);
                         self.emit(Ev::Borrow { dst: lv, site, place: Place::View(sv, vec![proj]), write, span: seq.span, reserved: false, defer, opaque: false });
@@ -4697,11 +5258,21 @@ impl<'a> Builder<'a> {
                 self.cur = Some(exit);
                 None
             }
-            H::Block(b) => return self.block(b, mode),
+            H::Block(b) => {
+                self.tail_ok = std::mem::take(&mut self.trans_ok);
+                return self.block(b, mode);
+            }
             H::Match(s, arms) => return self.match_expr(e, s, arms, mode),
             H::Return(x, xid) => {
                 self.mark(e.span);
+                // (Milestone LT2x, W10.)
+                if self.ret_ok() {
+                    self.hold_ok = true;
+                } else {
+                    self.use_what = Some(format!("it is returned, and the result is `{}` (`'static`)", self.prog_show(&self.f.ret)));
+                }
                 let v = x.as_ref().and_then(|x| self.expr(x, Mode::Value));
+                self.hold_ok = false;
                 if let Some(x) = x {
                     self.consume(x);
                 }
@@ -4711,7 +5282,7 @@ impl<'a> Builder<'a> {
                 // D4's error, the drop's conflict isn't told again, AD41).
                 self.cur_span = e.span;
                 self.run_frames(0, Some(*xid), Some(DropAt::Return));
-                if let (Some(v), true) = (v, self.view_like(&self.f.ret)) {
+                if let (Some(v), true) = (v, self.view_like(&self.f.ret) && (!self.holder(&self.f.ret) || self.ret_ok())) {
                     self.emit(Ev::Ret(v, x.as_ref().unwrap().span));
                 }
                 let exit = self.exit;
@@ -4868,6 +5439,14 @@ impl<'a> Builder<'a> {
                 None
             }
         };
+        // (A view-typed value no arm above made: static only when provably
+        // so, a literal; in an active function anything else is untracked,
+        // the invariant in `expr`.)
+        // (A holder no arm gave a variable comes from static storage: a
+        // `take` of a global's element, say; a holder local can't be taken.)
+        if is_view && self.active && view_like(&e.ty, &self.prog.defs()) && !static_view(e) {
+            return Some(self.untracked(e.span));
+        }
         if is_view { Some(self.static_var()) } else { None }
     }
 
@@ -4933,6 +5512,42 @@ impl<'a> Builder<'a> {
                     .note(None, format!("{} copied out would let what is only read here be written through the copy", crate::names::a_code(&shown)))
                     .help(help),
             );
+        }
+        // W2 (milestone LT2x, X6, LD576): a str read out of a holder, as a
+        // value: a copy of what the holder holds (the str is a copy of a
+        // stored one, not a view of the holder's buffer).
+        if self.active
+            && e.ty == Type::Str
+            && let H::Index(b, i) = &e.kind
+            && self.holder(&b.ty)
+        {
+            let hv = match strip(b).kind {
+                H::Local(h) if self.local_var[h].is_some() => {
+                    let p = self.place(e);
+                    self.read(p, e.span, true);
+                    self.cover_placed();
+                    self.local_var[h]
+                }
+                // (A field's, a global's, or a view's `[dyn]str`/`[N]str`: read
+                // in place, static storage (gate 35: no view of a holder
+                // exists, and no holder is stored but in a local), LD599.)
+                _ if is_place(b) => {
+                    let p = self.place(e);
+                    self.read(p, e.span, true);
+                    self.cover_placed();
+                    None
+                }
+                _ => {
+                    self.hold_ok = true;
+                    let v = self.expr(b, Mode::Value);
+                    self.hold_ok = false;
+                    self.expr(i, Mode::Value);
+                    v
+                }
+            };
+            let t = self.temp();
+            self.emit(Ev::Copy { dst: t, srcs: hv.into_iter().collect() });
+            return Some(t);
         }
         if self.view_like(&e.ty) {
             if let H::Local(id) = e.kind
@@ -5154,8 +5769,12 @@ impl<'a> Builder<'a> {
                     None => self.static_var(),
                 });
             }
-            // A str in storage: static.
+            // A str in storage: static. (Milestone LT2x, LD587: in an active
+            // function, what raw memory gives is marked, never static.)
             let p = self.place(e);
+            if self.active && matches!(p, Place::Untracked) {
+                return Some(self.untracked(e.span));
+            }
             self.read(p, e.span, true);
             return Some(self.static_var());
         }
@@ -5181,7 +5800,7 @@ impl<'a> Builder<'a> {
     /// owning view struct (or V-a instance) isn't moved (milestone V-b,
     /// Vbf-16).
     fn view_read(&mut self, e: &'a hir::Expr) -> Var {
-        if is_place(e) && self.owner_type(&e.ty) && crate::types::holds_held(&e.ty, &self.prog.defs()) {
+        if is_place(e) && self.owner_type(&e.ty) && (crate::types::holds_held(&e.ty, &self.prog.defs()) || self.holder(&e.ty)) {
             return match self.expr(e, Mode::Read) {
                 Some(v) => v,
                 None => self.static_var(),
@@ -5319,9 +5938,55 @@ impl<'a> Builder<'a> {
             // (A view closure given to a type parameter, milestone J: a
             // view argument, its loans the closure's, plan §30.5.6.)
             let pt = params.get(i).filter(|t| self.view_like(t)).or_else(|| self.view_like(&a.ty).then_some(&a.ty)).or(params.get(i)).or(Some(&a.ty));
+            // Milestone LT2x: W9, a holder given to a parameter written `+
+            // 'a`; W5, klc's `truncate<str>`/`rotate_in<str>` given a holder
+            // local's view (LD585: their bodies only move or drop elements
+            // within it); else, for X7's message, where it goes.
+            // (W7 for a `box dyn F`: its `Fn`-family call, the receiver `&h`
+            // lent, or `h` moved for `FnOnce`.)
+            let fn_holder = if self.active && i == 0 { self.fn_call_holder(callee, name, a) } else { None };
+            if self.active {
+                let regions = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f]));
+                if let Some((_, by_value)) = fn_holder {
+                    if by_value {
+                        self.hold_ok = true;
+                    } else {
+                        self.place_ok = true;
+                    }
+                } else if self.holder(&a.ty) && regions.is_some_and(|r| r.obj.get(i).is_some_and(|o| o.is_some())) {
+                    self.hold_ok = true;
+                } else if self.holder(&a.ty) {
+                    let pname = callee.and_then(|f| self.prog.funcs[f].params.get(i).map(|&p| self.prog.funcs[f].locals[p].name.clone())).unwrap_or_default();
+                    self.use_what = Some(match params.get(i) {
+                        // (A `self: Self` call through its trait object, the
+                        // built review's MINOR 7.)
+                        Some(Type::Param(_)) if callee.is_none() && i == 0 => format!("it is moved into `{name}` (`self: Self`) through its trait object, which klc doesn't follow yet"),
+                        Some(Type::Param(_)) => format!("it is given to `{name}` as a type argument, which stands for a type that can be stored"),
+                        Some(t) if crate::types::holder_type(t) && matches!(t, Type::DynPtr(..)) => format!("it is given to {}, which is `{}` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`", param_text(name, &pname, i), self.prog_show(t)),
+                        Some(t) if crate::types::holder_type(t) => format!("it is given to {}, a `{}` whose strs are static", param_text(name, &pname, i), self.prog_show(t)),
+                        _ => format!("it is given to `{name}`"),
+                    });
+                } else if callee.is_some_and(|f| lib_moves_only(self.prog, f)) && i == 0 && self.receiver_holder(a).is_some() {
+                    self.place_ok = true;
+                }
+            }
             match pt {
                 Some(t) if self.view_like(t) => {
                     let v = self.arg_view(a);
+                    self.hold_ok = false;
+                    self.place_ok = false;
+                    self.use_what = None;
+                    // (The lent receiver carries what the box holds: rule 7's
+                    // object set, LD563.)
+                    let v = match fn_holder {
+                        Some((hv, false)) => {
+                            let t = self.temp();
+                            self.set_base(t, v);
+                            self.emit(Ev::Copy { dst: t, srcs: vec![v, hv] });
+                            t
+                        }
+                        _ => v,
+                    };
                     views.push(v);
                     arg_vars.push((i, v));
                     // (A result a signature routes from this argument's held
@@ -5358,12 +6023,15 @@ impl<'a> Builder<'a> {
                     // A view instance that owns is also consumed (milestone
                     // V-a, plan §32.8.2), and so is a view struct that owns
                     // (milestone V-b, Vbf-1: it was dropped twice).
-                    if (crate::types::view_instance(&a.ty, &self.prog.defs()) || crate::types::holds_held(&a.ty, &self.prog.defs())) && self.owner_type(&a.ty) {
+                    if (crate::types::view_instance(&a.ty, &self.prog.defs()) || crate::types::holds_held(&a.ty, &self.prog.defs()) || self.holder(&a.ty)) && self.owner_type(&a.ty) {
                         owned.push(a);
                     }
                 }
                 _ => {
                     self.expr(a, Mode::Value);
+                    self.hold_ok = false;
+                    self.place_ok = false;
+                    self.use_what = None;
                     owned.push(a);
                 }
             }
@@ -5670,6 +6338,8 @@ impl<'a> Builder<'a> {
     }
 
     fn match_expr(&mut self, e: &'a hir::Expr, s: &'a hir::Expr, arms: &'a [hir::Arm], mode: Mode) -> Option<Var> {
+        // (Milestone LT2x: the arms' bodies take the `match`'s permission.)
+        let tok = std::mem::take(&mut self.trans_ok);
         // An `Option` or `Result` holding a view (milestone O): its views
         // are bound with its loans. It lives only in a local (or is a
         // temporary): views can't be stored anywhere else, or pointed to.
@@ -5873,6 +6543,7 @@ impl<'a> Builder<'a> {
             }
             // The arm's body is a temporary scope.
             self.push_frame(FrameKind::Temp(DropAt::ArmBody));
+            self.hold_ok = tok;
             let v = self.expr(&arm.body, mode);
             self.consume(&arm.body);
             let end = Span { lo: arm.body.span.hi.saturating_sub(1), hi: arm.body.span.hi };
@@ -6132,17 +6803,32 @@ impl<'a> Builder<'a> {
                     let site = self.site(span, 2);
                     let defer = self.defer();
                     if let Place::Untracked = place {
-                        self.emit(Ev::Clear(lv));
+                        // (Milestone LT2x, LD587's invariant, fix round 3: a
+                        // view bound through raw memory, `match *p`, is
+                        // untracked in an active function, never empty.)
+                        if self.active {
+                            let u = self.untracked(span);
+                            self.emit(Ev::Copy { dst: lv, srcs: vec![u] });
+                        } else {
+                            self.emit(Ev::Clear(lv));
+                        }
                     } else {
                         self.emit(Ev::Borrow { dst: lv, site, place, write, span, reserved: false, defer, opaque: false });
                     }
                 }
-                // A str value: static.
+                // A str value: static. (Milestone LT2x, fix round 3: read
+                // through raw memory, untracked in an active function.)
                 Some(lv) => {
+                    let raw = matches!(pp, Some(Place::Untracked));
                     if let Some(p) = pp {
                         self.read(p, span, true);
                     }
-                    self.emit(Ev::Clear(lv));
+                    if raw && self.active {
+                        let u = self.untracked(span);
+                        self.emit(Ev::Copy { dst: lv, srcs: vec![u] });
+                    } else {
+                        self.emit(Ev::Clear(lv));
+                    }
                 }
                 None => {
                     if let Some(p) = pp {

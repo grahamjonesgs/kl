@@ -1,0 +1,11 @@
+// Milestone LT2x fix round 1 (the built review's g01): NIT 8: a cast in a global's initialiser is `'static`: main's YD30 text.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } fn get(self) -> str { "static" } }
+var G2: box dyn Show = box Rest { s: "abc", n: 0 } as box dyn Show;
+fn main() { print(G2.get(), "\n"); }
+
+// error: a `box dyn Show` can't hold a `Rest`: it is or holds a view

@@ -1,0 +1,21 @@
+// Milestone LT1+ (plan §38.35), probe fv_m11_split_param_args_alias: the LT1+ final verification's BLOCKER 1: a store into a split parameter's leaf lost from the leaf's record after the flow; a use after free under --checked (rustc E0499).
+struct In<'a> { w: *[dyn]i64, k: i64 }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn grow_read(a: *[dyn]i64, b: *[dyn]i64) {
+    let e = &b[0];
+    a.push(1); a.push(2); a.push(3); a.push(4); a.push(5); a.push(6); a.push(7); a.push(8);
+    print(*e, "\n");
+}
+fn put<'a, 'b>(p: *Two<'a, 'b>, t: *'b [dyn]i64) {
+    p.y.w = t;
+    grow_read(t, p.y.w);
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(10);
+    var v2: [dyn]i64 = []; v2.push(20);
+    var v3: [dyn]i64 = []; v3.push(30);
+    var two = Two { x: In { w: &v1, k: 0 }, y: In { w: &v2, k: 0 } };
+    put(&two, &v3);
+}
+
+// error: this call gets two views of `*t`, and may write through one of them

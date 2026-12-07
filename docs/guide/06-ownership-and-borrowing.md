@@ -364,6 +364,29 @@ error: `pop` changes the `[dyn]` it is called on, and this [dyn]i64 is a tempora
 help: put it in a `var` first
 ```
 
+**A `[dyn]str` or `[N]str` local may hold strs that aren't static**: one
+pushed into it (`push`, `insert`, an element assignment or its literal)
+that views a String's bytes or a parameter's text makes it a holder of
+views, as Rust's `Vec<&str>` is. klc then keeps it in its function: it is
+read (`ws[i]`, `ws.len`, `for w in ws`), pushed to, shortened and cleared,
+and refused anywhere else while it holds such a str (a global, a field, a
+parameter, `&ws`, `ws.iter()`, a slice, `sort`). `collect()` into a
+`[dyn]str` makes one too.
+
+```kl
+fn main() {
+    let text = format("a bb c");
+    var ws: [dyn]str = [];
+    ws.push(text[0..1]);
+    ws.push(text[2..4]);
+    for w in ws { print(w, " "); }
+    print(ws.len, "\n");
+}
+```
+```text output
+a bb 2
+```
+
 **A `[dyn]str`** (a growable array of views of static strings) takes
 `push`, `insert`, `truncate`, `clear` and `reserve`, which only move and
 drop its elements. `pop`, `remove`, `swap_remove`, `extend` and `extend_from_slice`
@@ -2267,7 +2290,7 @@ result's lifetime is chosen like this:
 | several could be viewed, none is the receiver | an error: name the lifetime |
 | none could be viewed | `'static` (a `str` result must then be static) |
 | a `str` behind a view, or in an array, a slice or a `[dyn]` | `'static` |
-| `box dyn Tr` | `'static`, which may be written: `box dyn Tr + 'static` |
+| `box dyn Tr` | `'static`, which may be written: `box dyn Tr + 'static`; in a body, inferred; `+ 'a` may be written on a parameter's or the result's (chapter 11) |
 
 The first two rows are what a method of a view struct does without any
 lifetime written: it returns what the struct holds when its body returns
@@ -2505,8 +2528,9 @@ fn main() {}
 error: `'c` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet
 ```
 
-- Lifetimes in a trait's methods, and `+ 'a` on a trait object (a `box dyn
-  Tr` is `'static`, and `+ 'static` may be written):
+- Lifetimes in a trait's methods; `+ 'a` on a trait object anywhere but
+  at the top of a function's parameter or result (a field's, an
+  `Option<box dyn Tr + 'a>`, a generic function's):
 
 ```kl fail
 trait Tr {
@@ -2536,6 +2560,12 @@ error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
   a struct's field; a bound `'x: 'static` (write `'static` instead).
 - A store into a parameter's target in a trait's method, a closure or an
   `export fn`, and a function value of a setter (above).
+- A store through a `for` loop's view of an owner's elements (a setter's
+  `x.set(t)`, or `x.f = t`): the next element's view is made through the
+  stored view, and klc can't tell the elements apart. Index the owner
+  instead: `for i in 0..xs.len { xs[i].set(t); }`.
+- A value a call computes stored by a setter (`p.f = pick(t, u)`): store
+  one of the parameters' own views, or a copy of one.
 
 Some forms are errors outright: a lifetime on a `box` or a raw pointer.
 

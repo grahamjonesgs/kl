@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus s16_ret_wrong_param; class S): `+ 'a` result built from the `'b` parameter.
+// The rule: W10 (`Ev::Ret` by 'a). rustc refuses (a lifetime error).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn mk<'a, 'b>(x: Rest<'a>, y: Rest<'b>) -> box dyn Show + 'a { box y }
+fn main() {
+    let t = format("a");
+    print(mk(Rest { s: "x", n: 0 }, Rest { s: t[..], n: 0 }).show(), "\n");
+}
+
+// error: `mk` returns a view of what `y` views, which lives for `'b`, but its result lives for `'a`

@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus a15_insert_truncate_clear; class A): `insert`, `truncate` and `clear` on a hidden `[dyn]str`.
+// The rule: W4 W5. rustc prints '2 c 0\n'.
+
+fn main() {
+    let t = format("abc");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    ws.insert(0, t[2..3]);
+    ws.push(t[1..2]);
+    ws.truncate(2);
+    print(ws.len, " ", ws[0], " ");
+    ws.clear();
+    print(ws.len, "\n");
+}
+
+// out: 2 c 0

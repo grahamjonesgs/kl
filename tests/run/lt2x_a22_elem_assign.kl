@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus a22_elem_assign; class A): `ws[0] = t[2..3]` into a hidden `[dyn]str`.
+// The rule: W4 (element store). rustc prints 'c\n'.
+
+fn main() {
+    let t = format("abc");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    ws[0] = t[2..3];
+    print(ws[0], "\n");
+}
+
+// out: c

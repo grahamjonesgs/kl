@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus a02_body_fnmut_underscore; class A): w13: `+ '_` written in a body is the inferred bound.
+// The rule: E8 body '_, W7 W11. rustc prints '5\n'.
+
+fn main() {
+    var total = 0;
+    {
+        var f: box dyn FnMut(i64) + '_ = box |x| total += x;
+        f(2);
+        f(3);
+    }
+    print(total, "\n");
+}
+
+// out: 5

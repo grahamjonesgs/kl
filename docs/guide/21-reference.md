@@ -524,8 +524,20 @@ itself, with the loans of all it holds.
   written but not yet made: `alloc` makes no views) with `T` a view struct
   or enum, a `*T`, a slice, a `*dyn`, a tuple or `Option` of views, or
   another such owner; never a view closure or iterator adapter holding
-  one. `[dyn]str`, `[N]str` and `box dyn Tr` stay static storage, as
-  before. `alloc` of a view is refused (a view has no zero value).
+  one. `[dyn]str`, `[N]str` and `box dyn Tr` are static storage in a
+  global, a field, an element or a signature; a local may hold views in
+  them (milestone LT2x, below). `alloc` of a view is refused (a view has
+  no zero value).
+- **Holders** (milestone LT2x, chapters 6 and 11): a `box dyn Tr` coerced
+  from a view struct or view closure in a body (its bound inferred) or at
+  a signature's `+ 'a`, and a `[dyn]str` or `[N]str` local given a str
+  that isn't static (or a `collect`), hold views their type doesn't show.
+  Each stays in its function: moved to a local, read (`h[i]`, `h.len`,
+  `for x in h`), pushed to or shortened, called through, lent as a
+  `*dyn`, dropped, and passed or returned only at a written `+ 'a` (a
+  top-level parameter or result of a function or inherent method that
+  isn't generic). Any other use is refused while it may hold a view.
+  `+ '_` in a signature is `'static`.
 - They live in locals, parameters, results and marked structs' fields;
   not in a global, a `shared` variable, an unmarked struct's field, a raw
   pointer or a `box dyn`; they aren't type arguments (so no generic
@@ -596,7 +608,8 @@ impl<'a> Lexer<'a> { .. }   impl Lexer { .. }        both name the struct's 'a i
   (`*'p Lexer<'a>`, an owner or `Option` of a two-lifetime struct), a
   bound between a declaration's lifetimes, lifetimes in a trait's
   methods, an `impl`'s trait or associated values (but the self type's),
-  a global's type, a field (`'static`), a trait object's bound (`+ 'a`),
+  a global's type, a field (`'static`), a trait object's bound (`+ 'a`)
+  but at the top of a parameter's or result's type,
   a `str` kept in storage (`[dyn]str<'a>`, or `*str<'a>` below the top of a
   parameter's or the result's type), a `fn` type, a
   `where` clause's type or a bound's arguments (but `T: 'a` and `where T:
@@ -1733,8 +1746,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   arguments on structs, enums or functions, const generics, generic
   constants or `str` type arguments; a generic body can't `free` a `T` (it can `drop` one); klc's
   libraries have little generic code. **Trait objects** (chapter 11):
-  a `box dyn` holds no view (no closure viewing a variable: Rust's `Box<dyn
-  FnMut() + '_>`; a `*dyn FnMut` view takes one), no field holds a `*dyn`
+  a `box dyn` that holds views (Rust's `Box<dyn FnMut() + '_>`) stays in
+  its function (holders, above), no field holds a `*dyn`
   (lifetimes), no upcasting (`box dyn Grow` to `box dyn Shape`), no
   `impl` for `dyn Tr` or `box dyn Tr` (so a `box dyn Shape` isn't a
   `Shape`), no `dyn A + B`, no downcasting, no operators, `[]` or `?`
@@ -1767,7 +1780,7 @@ error: mismatched types: expected [3]i64, found [2]i64
   and adapters (milestone LT2, chapter 12: `xs.iter()`, `bytes()`,
   `copied()`), not into a program's generic code (LT2u), not as a
   writable view through an adapter (`v.iter_mut().map(..)`, LT2w), not
-  into a `[dyn]str` (`collect` of strs, LT2x), not through a trait object
+  into a `[dyn]str` but a local's (`collect` of strs, LT2x), not through a trait object
   ("not yet: a trait object of klc's borrowing iterator `iter.Iter<i64>`",
   or for an adapter "not yet: a trait object of `S`: it holds klc's
   borrowing iterator `B`"), and `peek` and `max` of views stay refused; an adapter or struct holding a view
@@ -1982,7 +1995,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   refused (name it, `t: str<'a>`), and so is a store across fields in a
   struct holding a writable view: rebuild the struct where it is kept, or keep an index (the
   copy-peek, `var c = *self; c.next_token()`, peeks a lexer of `str`s);
-  an owner's `swap` through a view; two view parameters for one result; `take` of a
+  an owner's `swap` through a view; a setter through a `for` loop's view of
+  an owner's element (index the owner: `for i in 0..xs.len {
+  xs[i].set(t); }`), and a setter given a value a call computes; two view parameters for one result; `take` of a
   local's `Option` field (`take(&lx.peeked)`: take it in a `var self`
   method); `&lx.src`; a parser holding a view of its lexer keeps the lexer
   borrowed by every token (hold the lexer by value); a struct holding a

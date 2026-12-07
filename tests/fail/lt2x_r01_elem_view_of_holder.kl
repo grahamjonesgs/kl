@@ -1,0 +1,17 @@
+// Milestone LT2x (plan §38.36, corpus r01_elem_view_of_holder; class S): `keep(&ws[0])` with `keep(p: *const str) { G.push(*p) }`.
+// The rule: X7: a place borrow rooted at a holder (BLOCKER 1). rustc refuses (E0597).
+
+var G: [dyn]str = [];
+fn keep(p: *const str) { G.push(*p); }
+fn main() {
+    {
+        let t = format("abcdef");
+        var ws: [dyn]str = [];
+        ws.push(t[..]);
+        keep(&ws[0]);
+    }
+    let u = format("zzzzzz");
+    print(G[0], " ", u, "\n");
+}
+
+// error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding vie

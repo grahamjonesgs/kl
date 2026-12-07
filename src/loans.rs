@@ -491,7 +491,8 @@ pub struct Loans<'a> {
     /// (F1): the next `Ev::Flow` must agree (the built review's NIT).
     last_flow: std::cell::Cell<bool>,
     /// Each loan a flow put into a holder, and where (milestone LT1+, T6:
-    /// the provenance note on an error about it); the check's first.
+    /// the provenance note on an error about it; LD726's message, the
+    /// final verification's MINOR 2); the check's first.
     flowed: std::cell::RefCell<BTreeMap<LoanId, (Span, Option<Path>)>>,
 }
 
@@ -660,24 +661,36 @@ impl<'a> Loans<'a> {
                 keep[k] = true;
             }
         }
-        // (Milestone LT1+, T6: where an error's loan went by a flow.)
+        // (Milestone LT1+, LD726, the final verification's MINOR 2: a
+        // `for` loop's view of an element made through a loan a store in
+        // the loop flowed into the sequence's view isn't a view of what
+        // that loan views: say what it is.)
         let flowed = std::mem::take(&mut *self.flowed.borrow_mut());
         out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, l, _), _)| {
-            let at = flowed.get(&l).or_else(|| self.ancestors_of(l).iter().find_map(|a| flowed.get(a)));
-            match at {
-                Some((sp, into)) => {
-                    let name = path_text(self.prog, self.f, &self.loans[l as usize].path);
-                    let note = match into {
-                        Some(p) => {
-                            let into = path_text(self.prog, self.f, p);
-                            format!("the view of `{name}` went into `{into}` here (a store effect), so it is in use as long as `{into}` is")
-                        }
-                        None => format!("the view of `{name}` was stored here into what a writable view points to (a store effect), so it is in use as long as that is"),
-                    };
-                    d.note(Some(*sp), note)
-                }
-                None => d,
+            let ln = &self.loans[l as usize];
+            if flowed.is_empty() || flowed.contains_key(&l) || !self.cfg.elem_sites.contains(&ln.site) || !self.ancestors_of(l).iter().any(|a| flowed.contains_key(a)) {
+                // (Milestone LT1+, T6: where an error's loan went by a flow.)
+                let at = flowed.get(&l).or_else(|| self.ancestors_of(l).iter().find_map(|a| flowed.get(a)));
+                return match at {
+                    Some((sp, into)) => {
+                        let name = path_text(self.prog, self.f, &self.loans[l as usize].path);
+                        let note = match into {
+                            Some(p) => {
+                                let into = path_text(self.prog, self.f, p);
+                                format!("the view of `{name}` went into `{into}` here (a store effect), so it is in use as long as `{into}` is")
+                            }
+                            None => format!("the view of `{name}` was stored here into what a writable view points to (a store effect), so it is in use as long as that is"),
+                        };
+                        d.note(Some(*sp), note)
+                    }
+                    None => d,
+                };
             }
+            let mut d = d;
+            d.notes.retain(|(sp, n)| sp.is_some() || !(n.starts_with("while a view is in use") || n.starts_with("a function takes its view parameters") || n.contains("LD726")));
+            d.helps.clear();
+            d.msg = "this `for` loop's view of the next element is made through a view a store in the loop put there: klc can't tell the elements apart".to_string();
+            d.note(None, "a store through the loop's view of an element (a setter's, or `x.f = ..`) goes into what the loop views, and the next element's view is made through it (a cost of plan §38.35, LD726)").help("loop over the indexes instead: `for i in 0..xs.len { xs[i].set(..); }` (or `xs[i].f = ..`)")
         }));
     }
 
@@ -864,6 +877,38 @@ impl<'a> Loans<'a> {
             *l = self.loan(site, Path { root: Root::Held(id, k as u8), proj: Vec::new() }, false, write, &BTreeSet::new(), Some(id));
         }
         out
+    }
+
+    /// A split parameter's records seeded again (milestone LT1b-2, LD270;
+    /// milestone LT1+, LT1p-10, the final verification's BLOCKER 1): leaf
+    /// `k` holds its placeholder `ls[k]` and every other loan of the
+    /// parameter's whole set, so a leaf's record includes everything a
+    /// flow stored into it (into either leaf: fail closed, the path isn't
+    /// kept).
+    ///
+    /// The audit of every place a split value's records are seeded or
+    /// reset, against "a leaf's set includes everything stored into it":
+    /// - `Ev::Param` (a split view or by-value parameter): its placeholders,
+    ///   the function's start, nothing stored yet;
+    /// - `Ev::Records` (a call's split result): the result's sets per
+    ///   lifetime, R3;
+    /// - `merge` after a call that may write the parameter (LD270): here,
+    ///   with the flowed loans (it was placeholders only: a store before
+    ///   the call was lost);
+    /// - `flow` after a store, a swap, a `take` or a call routed by a
+    ///   signature (F2): here, with `F` (it was placeholders only, m01,
+    ///   m05, m10–m12);
+    /// - `kill_holders` of a dead variable (TH), `Ev::Made` and
+    ///   `Ev::ElemAssign` (a new value's records from its sources): not a
+    ///   split parameter's re-seed; a local split holder is re-seeded from
+    ///   its whole set (LD521, m06);
+    /// - a join (`State::join`): each record is the union of both paths'.
+    fn reseed(&self, st: &mut State, v: Var) {
+        let Some((ty, ls)) = self.seeded.borrow().get(&v).cloned() else { return };
+        let Some(leaves) = self.prog.split_leaves(&ty) else { return };
+        let extra: BTreeSet<LoanId> = st.get(v).iter().copied().filter(|l| !ls.contains(l)).collect();
+        let per: [BTreeSet<LoanId>; 2] = [extra.iter().copied().chain([ls[0]]).collect(), extra.iter().copied().chain([ls[1]]).collect()];
+        self.seed(st, v, &ty, leaves, [&per[0], &per[1]]);
     }
 
     /// A split value's records (milestone LT1b-2, R1's seeding, LD257's
@@ -1214,6 +1259,7 @@ impl<'a> Loans<'a> {
             Ev::Drop { id, span, call: Some(name), .. } if check && self.live_drops.contains(id) => self.across_call(st, b, i, *span, name, &mut errs),
             Ev::Ret(v, span) if check => self.returned(st, *v, *span, &mut errs),
             Ev::Static(v, span, head) if check => self.static_arg(st, *v, *span, head, &mut errs),
+            Ev::Confine(v, span, head) if check => self.confine(st, *v, *span, head, &mut errs),
             Ev::Args(args, span) if check => self.apart(st, args, *span, &mut errs),
             Ev::Captures(caps, span) if check => self.apart_captures(st, caps, *span, &mut errs),
             Ev::Elems(elems, span) if check => self.apart_elems(st, elems, *span, &mut errs),
@@ -1294,12 +1340,9 @@ impl<'a> Loans<'a> {
         for v in gone {
             st.kill_holders(v, |_| false);
             // (Milestone LT1b-2, LD270: a split parameter's records, true
-            // after any call by LD267's argument, are seeded again.)
-            if let Some((ty, ls)) = self.seeded.borrow().get(&v)
-                && let Some(leaves) = self.prog.split_leaves(ty)
-            {
-                self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
-            }
+            // after any call by LD267's argument, are seeded again; with
+            // what flows stored there before, LT1p-10.)
+            self.reseed(st, v);
         }
     }
 
@@ -1329,6 +1372,11 @@ impl<'a> Loans<'a> {
         let mut marked: Vec<Path> = Vec::new();
         let mut marked_vars: BTreeSet<Var> = BTreeSet::new();
         let mut params: BTreeSet<usize> = BTreeSet::new();
+        // (Each parameter root's field path below its target, for F5's
+        // labels: None where a step isn't a field, the root is a held
+        // view, or two loans reach it by different paths: every label.
+        // The final verification's MINOR 3, b11.)
+        let mut param_paths: BTreeMap<usize, Option<Vec<u32>>> = BTreeMap::new();
         let mut unknown = false;
         while let Some(l) = todo.pop() {
             if !seen.insert(l) {
@@ -1350,6 +1398,19 @@ impl<'a> Loans<'a> {
                 }
                 Root::Param(q) | Root::Held(q, _) => {
                     params.insert(q);
+                    let fp: Option<Vec<u32>> = match path.root {
+                        Root::Param(_) => path.proj.iter().map(|p| if let Proj::Field(k) = p { Some(*k) } else { None }).collect(),
+                        _ => None,
+                    };
+                    match param_paths.get(&q) {
+                        Some(old) if *old != fp => {
+                            param_paths.insert(q, None);
+                        }
+                        Some(_) => {}
+                        None => {
+                            param_paths.insert(q, fp);
+                        }
+                    }
                 }
                 Root::Temp(_) | Root::Global(_) => {
                     if holds(&crate::borrow::path_ty(self.prog, self.f, &path)) {
@@ -1403,14 +1464,14 @@ impl<'a> Loans<'a> {
         self.merge(st, lent);
         for v in u {
             st.kill_holders(v, |_| false);
-            if let Some((ty, ls)) = self.seeded.borrow().get(&v)
-                && let Some(leaves) = self.prog.split_leaves(ty)
-            {
-                self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
-            }
+            self.reseed(st, v);
         }
         // (The built review's NIT 9: a call that flows nothing into a
-        // parameter doesn't make its function flow.)
+        // parameter doesn't make its function flow. LT1p-13: a flow of
+        // only what the destinations hold already still marks it, since a
+        // split parameter's held snapshot holds both leaves' placeholders,
+        // and a move across its leaves is a store the caller must follow,
+        // n10_eq, n13; c17, d05 are costs, LD730.)
         if !params.is_empty() && !f_loans.is_empty() {
             self.flows.set(true);
         }
@@ -1453,7 +1514,7 @@ impl<'a> Loans<'a> {
             ));
         }
         for &m in &f_loans {
-            let ok = params.iter().all(|&q| match (self.placeholder_labels(m), self.target_labels(q, &[])) {
+            let ok = params.iter().all(|&q| match (self.placeholder_labels(m), self.target_labels(q, param_paths.get(&q).cloned().flatten().as_deref().unwrap_or(&[]))) {
                 (Some(ls), Some(dest)) => self.outlive_all(&ls, &dest),
                 _ => false,
             });
@@ -2881,6 +2942,35 @@ impl<'a> Loans<'a> {
         }
     }
 
+    /// X7 (milestone LT2x, plan §38.36.2, LD557): a holder used outside the
+    /// allow-list must hold no loan, but copies of a `'static` placeholder.
+    fn confine(&self, st: &State, v: Var, span: Span, head: &str, errs: &mut Vec<Found>) {
+        let regions = self.prog.regions_of(self.f);
+        for &l in st.get(v) {
+            let ln = &self.loans[l as usize];
+            let ok = match (ln.param, &ln.path.root) {
+                (Some(_), Root::Param(_) | Root::Held(..)) if ln.path.proj.is_empty() => regions.and_then(|r| self.placeholder(r, ln)).is_some_and(|(_, _, ls)| !ls.is_empty() && ls.iter().all(|&x| regions.unwrap().outlives(x, crate::names::regions::STATIC))),
+                _ => false,
+            };
+            if ok {
+                continue;
+            }
+            // (What the loan is, in words: a parameter's placeholder is the
+            // caller's views, a temporary's root raw memory or a temporary,
+            // the built review's MINOR 7.)
+            let what = match (&ln.param, &ln.path.root) {
+                (Some(_), Root::Param(p) | Root::Held(p, _)) => format!("what its caller gave `{}`", self.f.locals[*p].name),
+                (_, Root::Temp(_)) => "a temporary, or memory reached through a raw pointer, which klc doesn't follow".to_string(),
+                _ => format!("a view of `{}`", path_text(self.prog, self.f, &ln.path)),
+            };
+            let site = self.site_span(l);
+            let d = crate::borrow::confine_diag_pub(span, head, Some(&what));
+            let d = if site == span || site.hi <= site.lo { d } else { d.note(Some(site), "the view is taken here") };
+            errs.push((d, l, 5));
+            return;
+        }
+    }
+
     /// `Ev::Ret` by labels (milestone LT1, plan §38.5.1, LD113): in a
     /// function routed by its lifetimes, every loan a returned view holds
     /// is made through a parameter's placeholder whose lifetimes all
@@ -3436,7 +3526,7 @@ impl<'a> Loans<'a> {
                 Vec::new()
             }
             Ev::Borrow { place, span, .. } | Ev::Read { place, span, .. } | Ev::Write { place, span, .. } | Ev::Move { place, span, .. } => view(place).map(|v| (v, Some(*span))).into_iter().collect(),
-            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Static(v, span, _) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
+            Ev::Use(v, span) | Ev::Ret(v, span) | Ev::Static(v, span, _) | Ev::Confine(v, span, _) | Ev::Activate(v, span, _) => vec![(*v, Some(*span))],
             Ev::Args(args, span) => args.iter().map(|(v, _)| (*v, Some(*span))).collect(),
             Ev::Captures(caps, span) => caps.iter().map(|c| (c.0, Some(*span))).collect(),
             Ev::Elems(elems, _) => elems.iter().map(|e| (e.var, Some(e.span))).collect(),
@@ -3776,7 +3866,7 @@ fn th_vars(ev: &Ev) -> (Vec<Var>, Vec<Var>) {
         Ev::Copy { dst, srcs } => (srcs.clone(), vec![*dst]),
         Ev::Clear(v) | Ev::Param(v, _) | Ev::ParamPart(v, _, _) | Ev::ParamHeld(v, _, _) | Ev::Valid { dst: v, .. } => (Vec::new(), vec![*v]),
         Ev::HeldWrite { new, via, .. } => ([*via].into_iter().chain(*new).collect(), Vec::new()),
-        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) => (vec![*v], Vec::new()),
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) | Ev::Confine(v, _, _) => (vec![*v], Vec::new()),
         Ev::Read { place, .. } | Ev::Write { place, .. } | Ev::Move { place, .. } => (view(place), Vec::new()),
         Ev::Args(args, _) => (args.iter().map(|a| a.0).collect(), Vec::new()),
         Ev::Captures(caps, _) => (caps.iter().map(|c| c.0).collect(), Vec::new()),
@@ -3892,7 +3982,7 @@ fn transfer(ev: &Ev, live: &mut BTreeSet<Var>, drops: &BTreeSet<u32>) {
         Ev::Clear(dst) | Ev::Param(dst, _) | Ev::ParamPart(dst, _, _) | Ev::ParamHeld(dst, _, _) => {
             live.remove(dst);
         }
-        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) => {
+        Ev::Use(v, _) | Ev::Activate(v, _, _) | Ev::Ret(v, _) | Ev::Static(v, _, _) | Ev::Confine(v, _, _) => {
             live.insert(*v);
         }
         Ev::HeldWrite { new, via, .. } => {

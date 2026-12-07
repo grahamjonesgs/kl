@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus s09_drop_use; class S): a `Drop` view struct in a hidden box outlives its text: the drop at the block's end reads freed text.
+// The rule: W12 (a drop is a use). rustc refuses (E0506).
+
+struct Guard<'a> { s: str }
+impl Drop for Guard { fn drop(var self) { print("bye ", self.s, "\n"); } }
+trait Tag { fn tag(self) -> i64; }
+impl Tag for Guard { fn tag(self) -> i64 { 1 } }
+fn main() {
+    var a = format("one");
+    let g: box dyn Tag = box Guard { s: a[..] };
+    a = format("two");
+    print("end\n");
+}
+
+// error: cannot assign to `a` while a read-only view of `a[..]` is in use

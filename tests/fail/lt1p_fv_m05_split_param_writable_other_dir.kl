@@ -1,0 +1,20 @@
+// Milestone LT1+ (plan §38.35), probe fv_m05_split_param_writable_other_dir: the LT1+ final verification's BLOCKER 1: a store into a split parameter's leaf lost from the leaf's record after the flow; a use after free under --checked (rustc E0499).
+struct In<'a> { w: *[dyn]i64, k: i64 }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn put<'a, 'b>(p: *Two<'a, 'b>, t: *'b [dyn]i64) {
+    p.y.w = t;
+    let e = &t[0];
+    let w2 = p.y.w;
+    w2.push(1); w2.push(2); w2.push(3); w2.push(4); w2.push(5); w2.push(6); w2.push(7); w2.push(8);
+    print(*e, "\n");
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(10);
+    var v2: [dyn]i64 = []; v2.push(20);
+    var v3: [dyn]i64 = []; v3.push(30);
+    var two = Two { x: In { w: &v1, k: 0 }, y: In { w: &v2, k: 0 } };
+    put(&two, &v3);
+}
+
+// error: cannot append to `*t` while a view of `t[..]` is in use
+// error: cannot append to `*t` while a view of `t[..]` is in use

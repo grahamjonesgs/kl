@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
+// Milestone E (the built core review's NIT 2): `insert` of a `str` that
+// views a String into a `[dyn]str` is refused as `push` is, the note at
+// the value.
+
+fn main() {
+    let s = format("ab");
+    var v: [dyn]str = [];
+    v.insert(0, s[0..1]);
+}

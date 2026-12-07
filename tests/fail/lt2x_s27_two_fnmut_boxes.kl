@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus s27_two_fnmut_boxes; class S): two hidden `box dyn FnMut` boxes writing one `var` (rustc E0499).
+// The rule: main's D: two writable views of `total`. rustc refuses (E0499).
+
+fn main() {
+    var total = 0;
+    {
+        var f: box dyn FnMut(i64) = box |x| total += x;
+        var g: box dyn FnMut(i64) = box |x| total += x;
+        f(1);
+        g(2);
+    }
+    print(total, "\n");
+}
+
+// error: cannot take a writable view of `total` while a view of `total` is in use

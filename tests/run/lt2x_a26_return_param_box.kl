@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus a26_return_param_box; class A): `fn pass<'a>(b: box dyn Show + 'a) -> box dyn Show + 'a { b }`.
+// The rule: W9 W10 (pass-through). rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn pass<'a>(b: box dyn Show + 'a) -> box dyn Show + 'a { b }
+fn main() {
+    let t = format("ab");
+    let b = pass(box Rest { s: t[..], n: 1 });
+    print(b.show(), "\n");
+}
+
+// out: 3

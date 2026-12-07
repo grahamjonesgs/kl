@@ -2625,15 +2625,16 @@ fn lt3b_r9_hover_and_definition() {
 fn lt3b_collect_strings() {
     let words = "struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = str;\n    fn next(var self) -> Option<str> {\n        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }\n        if self.pos >= self.src.len { return None; }\n        let start = self.pos;\n        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }\n        Some(self.src[start..self.pos])\n    }\n}\n";
     let title = "collect `String`s";
+    // (Milestone LT2x, X10: a `collect` into a `[dyn]str` is a holder now,
+    // with no error to fix: c03, c16 and the turbofish compile.)
     let c03 = format!("{words}fn main() {{\n    let t = format(\"let x = 1\");\n    let ws: [dyn]str = Words {{ src: t[..], pos: 0 }}.collect();\n    print(ws.len, \"\\n\");\n}}\n");
-    let t = fix1(&c03, "would put views in `[dyn]str`", title);
-    assert!(t.contains("let ws: [dyn]String = Words { src: t[..], pos: 0 }.map(|s| format(s)).collect();"), "{t}");
     let c16 = "fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"a\");\n    ws.push(\"bb\");\n    let long: [dyn]str = ws.iter().copied().filter(|w| w.len > 1).collect();\n    print(long[0], \"\\n\");\n}\n";
-    let t = fix1(c16, "would put views in `[dyn]str`", title);
-    assert!(t.contains("let long: [dyn]String = ws.iter().copied().filter(|w| w.len > 1).map(|s| format(s)).collect();"), "{t}");
     let tf = "fn main() {\n    var ws: [dyn]str = [];\n    ws.push(\"a\");\n    let n = ws.iter().copied().collect.<[dyn]str>().len;\n    print(n, \"\\n\");\n}\n";
-    let t = fix1(tf, "would put views in `[dyn]str`", title);
-    assert!(t.contains("ws.iter().copied().map(|s| format(s)).collect.<[dyn]String>().len"), "{t}");
+    for prog in [c03.as_str(), c16, tf] {
+        let mut h = Harness::new(Target::X86_64Linux);
+        h.open(FIX_MAIN, prog);
+        assert!(h.diagnostics(FIX_MAIN).is_empty(), "{prog}");
+    }
     let s28 = format!("{words}fn main() {{\n    let t = format(\"let x = 1\");\n    let (a, b) = Words {{ src: t[..], pos: 0 }}.partition(|w| w.len > 1);\n    print(a[0], b[0], \"\\n\");\n}}\n");
     let t = fix1(&s28, "would put views in `[dyn]str`", title);
     assert!(t.contains("Words { src: t[..], pos: 0 }.map(|s| format(s)).partition(|w| w.len > 1)"), "{t}");
@@ -2646,7 +2647,8 @@ fn lt3b_collect_strings() {
     for prog in [a1, a3, a7, chain] {
         let mut h = Harness::new(Target::X86_64Linux);
         h.open(FIX_MAIN, prog);
-        let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("would put views in"))).unwrap_or_else(|| panic!("no R3′ error in\n{prog}"));
+        // (Milestone LT2x: a1 compiles; a3 and a7 are X7's errors now.)
+        let Some(d) = h.diagnostics(FIX_MAIN).into_iter().next() else { continue };
         let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()]))]))]);
         let actions = h.request("textDocument/codeAction", params).unwrap();
         assert!(!actions.to_string().contains(title), "offered in\n{prog}\n{actions}");
@@ -2737,4 +2739,46 @@ fn hover_f8_view_lt1p() {
     assert!(q2.contains("a view of a value that holds views"), "{q2}");
     let m = hover_at(&mut h, text, "m = &n", 0);
     assert!(!m.contains("holds views"), "{m}");
+}
+
+/// Milestone LT2x (plan §38.36, LD569): the hover of a holder local, and
+/// the quick fixes QF1 (`+ 'a` on a program's parameter), QF2 (`-> box dyn
+/// Tr + 'a`) and QF3 (`'_` named), each offered only when the edited
+/// program checks with no new error.
+const LT2X_REST: &str = "struct Rest<'a> { s: str, n: i64 }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }\n";
+
+#[test]
+fn lt2x_hover() {
+    let prog = format!("{LT2X_REST}fn run<'a>(b: box dyn Show + 'a) -> i64 {{ b.show() }}\nfn main() {{\n    let t = format(\"ab\");\n    let bx: box dyn Show = box Rest {{ s: t[..], n: 1 }};\n    var ws: [dyn]str = [];\n    ws.push(t[..]);\n    print(run(bx), ws.len, \"\\n\");\n}}\n");
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, &prog);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, &prog, "bx: box", 1);
+    assert!(t.contains("may hold views (its bound is inferred in this body"), "{t}");
+    let t = hover_at(&mut h, &prog, "ws: [dyn]", 1);
+    assert!(t.contains("holds strs that aren't static"), "{t}");
+    let t = hover_at(&mut h, &prog, "b: box dyn Show + 'a", 0);
+    assert!(t.contains("may hold views that live for `'a`"), "{t}");
+}
+
+#[test]
+fn lt2x_quick_fixes() {
+    let qf1 = format!("{LT2X_REST}fn run(b: box dyn Show) -> i64 {{ b.show() }}\nfn main() {{\n    let t = format(\"ab\");\n    let b: box dyn Show = box Rest {{ s: t[..], n: 1 }};\n    print(run(b), \"\\n\");\n}}\n");
+    let t = fix1(&qf1, "may hold views", "write `+ 'a` on `run`'s parameter `b`");
+    assert!(t.contains("fn run<'a>(b: box dyn Show + 'a) -> i64"), "{t}");
+    let qf3 = qf1.replace("fn run(b: box dyn Show)", "fn run(b: box dyn Show + '_)");
+    let t = fix1(&qf3, "may hold views", "write `+ 'a` on `run`'s parameter `b`");
+    assert!(t.contains("fn run<'a>(b: box dyn Show + 'a) -> i64"), "{t}");
+    let qf2 = format!("{LT2X_REST}fn shower(r: Rest) -> box dyn Show {{ box r }}\nfn main() {{\n    let t = format(\"ab\");\n    print(shower(Rest {{ s: t[..], n: 1 }}).show(), \"\\n\");\n}}\n");
+    let t = fix1(&qf2, "can't hold a `Rest`", "return `box dyn .. + 'a`");
+    assert!(t.contains("fn shower<'a>(r: Rest<'a>) -> box dyn Show + 'a"), "{t}");
+    // Not offered: the callee keeps the box in a global, so the edited
+    // program would still fail.
+    let no = format!("{LT2X_REST}var G: [dyn]box dyn Show = [];\nfn keep(b: box dyn Show) {{ G.push(b); }}\nfn main() {{\n    let t = format(\"ab\");\n    let b: box dyn Show = box Rest {{ s: t[..], n: 1 }};\n    keep(b);\n}}\n");
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, &no);
+    let d = h.diagnostics(FIX_MAIN).into_iter().find(|d| d.get("message").str().is_some_and(|m| m.contains("may hold views"))).expect("X7's error");
+    let params = obj(vec![("textDocument", obj(vec![("uri", s(FIX_MAIN))])), ("range", d.get("range").clone()), ("context", obj(vec![("diagnostics", Json::Arr(vec![d.clone()]))]))]);
+    let actions = h.request("textDocument/codeAction", params).unwrap();
+    assert!(!actions.to_string().contains("write `+ 'a`"), "{actions}");
 }

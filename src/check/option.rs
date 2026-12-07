@@ -778,7 +778,7 @@ impl FnChecker<'_> {
         }
         let mut other_pat = hir::Pat::Wild;
         let otherwise = match m {
-            "unwrap_or" => self.expr_into(&args[0], &t, &Dest::Arg { func: Some(format!("{tname}.unwrap_or")), param: Some("default".into()) }),
+            "unwrap_or" => self.expr_into(&args[0], &t, &Dest::Arg { func: Some(format!("{tname}.unwrap_or")), param: Some("default".into()), callee: None }),
             _ if print_other => {
                 let msg = match m {
                     "expect" => self.expr_into(&args[0], &Type::Str, &Dest::Other),
