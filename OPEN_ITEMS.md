@@ -2751,6 +2751,24 @@ LD550–LD588, decided by Claude for Graham to review).
     branch lt1pc and gets its own review, final verification and board run.
     Main's refusals stand there; both verifications checked that its
     absence fails closed.
+- **R9H: R9's in-place move hole, a fix of a main hole** (branch r9hole
+  from main 43646eb; plan §38.39, LD740–LD743):
+  - **the hole** (LT2w's built review, FR-1): R9's "a read in place gives
+    a copy" skipped the move check, so an admitted closure could move an
+    owner out of the item it views: `v.iter().find(|x| { let s = **x; .. })`
+    over `[dyn]String` is a use after free (n06), over `[dyn][dyn]i64` a
+    double free (n03), and an item with a `Drop` drops twice (d18). The
+    concrete twin and every by-value closure were already refused;
+  - **the fix** (borrow.rs, +~50 lines): such a read, taken as a value, of
+    a type that moves is refused with main's text for a move out of a view,
+    naming the parameter (help: a part in place, or `clone(P)`);
+  - **newly refused:** 36 probes, none in main's tests or guide (cmp.py: 0
+    newly refused there, 0 IR or diagnostics changes). 33 were unsound on
+    main (`--checked`/valgrind). 3 were sound by accident and are refused
+    in every other position by main (LD742): `**x;` as a statement, an
+    unbounded `T` template used only with `i64`, and an iterator item.
+    All 36 are pinned as tests/fail/r9h_*;
+  - **the cost:** none. rustc refuses all 36 (E0507).
 
 
 ## 2. Open: the language
