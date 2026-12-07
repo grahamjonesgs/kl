@@ -1,0 +1,20 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+// Cost: a program's own `impl iter.Sum for Money` has a generic method sum<I>,
+// a program template: given I = Copied<Iter<Money>, Money> (a PVA) the backstop refuses it.
+use iter;
+struct Money { c: i64 }
+impl iter.Sum for Money {
+    fn sum<I: Iterator<Item = Money>>(it: I) -> Money {
+        var t = 0;
+        for m in it { t += m.c; }
+        Money { c: t }
+    }
+}
+fn main() {
+    var v: [dyn]Money = [];
+    v.push(Money { c: 3 }); v.push(Money { c: 4 });
+    let s: Money = v.iter().copied().sum();
+    print(s.c, "\n");
+}
+
+// out: 7

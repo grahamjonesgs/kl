@@ -1,0 +1,18 @@
+// Milestone LT2u (plan §38.37.16, LT2u-21): the final verification's BLOCKER 1.
+// A store through a writable view nested in a parameter by value (an Option):
+// its target's class is own, as E1′ gives a concrete signature, so F1
+// refuses the store in the instance and the caller routes it.
+// With the text alive (rustc accepts f17), refused all the same, with F1's
+// text, as main refuses the concrete `fn set<'a>(p: (*L<'a>, i64), v: L<'a>)`
+// (a cost, listed in §38.37.16).
+struct L<'a> { s: str }
+fn set<T>(p: Option<*T>, v: T) { match p { Some(q) => { *q = v; } None => {} } }
+fn main() {
+    let long = format("long");
+    var l = L { s: long[..] };
+    let short = format("hello"); set(Some(&l), L { s: short[0..2] });
+    let junk = format("XXXXX");
+    print(l.s, junk, "\n");
+}
+
+// error: can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds

@@ -98,6 +98,26 @@ pub struct Program {
     /// by-value parts whose views all live for one of its lifetimes, by
     /// TH's holder paths, each with that lifetime's index (0 or 1).
     pub lt_leaves: std::collections::HashMap<crate::names::regions::DeclKey, Vec<(Vec<u32>, u8)>>,
+    /// Milestone LT2u (LD604): each function's `T: 'a` bounds, by its type
+    /// parameters (`static` included).
+    pub t_outlives: std::collections::HashMap<FuncId, Vec<(crate::types::ParamId, String)>>,
+    /// Milestone LT2u (plan §38.37.2 G3): the regions of each (template,
+    /// type arguments) a call with an `Own` admission names, or an admitted
+    /// instance is made for: the template's, with a label per class of type
+    /// parameters given a plain view. Callers and the instance read the same
+    /// value (`regions_of`, `sources_of`, `call_regions`).
+    pub inst_regions: std::collections::HashMap<(FuncId, Vec<crate::types::Type>), std::rc::Rc<crate::names::regions::FnRegions>>,
+    /// Milestone LT2u (G2): the instances checked as concrete code.
+    pub own_instances: std::collections::HashSet<FuncId>,
+    /// The last call id the checker gave (`Globals::call_id`): G8's fresh
+    /// ids at instances' set calls are taken above it (NIT 2 of the built
+    /// review).
+    pub last_call_id: u32,
+    /// The declarations' name spans of the structs and enums (by template
+    /// id; `Globals::struct_spans`, `enum_spans`): where mono reports a
+    /// recursive instance holding views (MAJOR 2 of LT2u's fix round 1
+    /// check, `lt2u::recursive_views`).
+    pub type_spans: (Vec<Span>, Vec<Span>),
     /// Milestone LT1+ (plan §38.35 F8, LD517): the program has an F8 form
     /// (`&x` of a `str` local, ...) or an F8 position in a signature; then
     /// `Defs::f8`.
@@ -156,6 +176,13 @@ pub struct Admitted {
     /// Debug builds: the calls whose plain view type arguments one of
     /// `targs_ok`'s exemptions took (the debug assertion's other half).
     pub exempt: std::collections::HashSet<CallId>,
+    /// Milestone LT2u (plan §38.37.2 G1): the calls at which a plain view
+    /// type argument was admitted into a program's template (an `Own`
+    /// record): made only where main reports U's refusal.
+    pub own: std::collections::HashSet<CallId>,
+    /// Milestone LT2u (G6): the function values of a program's templates
+    /// given a plain view, by (template, type arguments).
+    pub own_values: std::collections::HashSet<(FuncId, Vec<crate::types::Type>)>,
     /// Milestone LT2x (plan §38.36.2, X2): the spans of the coercions of a
     /// view-like value into a `box dyn` at a non-`'static` position, which
     /// the checker accepted. A function whose body has one is active (T1);
@@ -186,6 +213,17 @@ impl Admitted {
 
     pub fn call(&self, id: CallId) -> bool {
         id.is_some() && self.calls.contains(&id)
+    }
+
+    /// A call with an `Own` admission (milestone LT2u).
+    pub fn own(&self, id: CallId) -> bool {
+        id.is_some() && self.own.contains(&id)
+    }
+
+    /// Any admission at all, LT2's or LT2u's (LT2w's `w_calls` are among
+    /// `calls`).
+    pub fn any(&self) -> bool {
+        !self.calls.is_empty() || !self.own.is_empty() || !self.own_values.is_empty()
     }
 
     /// An admitted call with a writable plain view (milestone LT2w).
@@ -501,8 +539,46 @@ impl Program {
     /// `f`'s regions when its calls and returns are routed by them
     /// (milestone LT1): an instance's are its template's.
     pub fn regions_of<'p>(&'p self, f: &'p Func) -> Option<&'p crate::names::regions::FnRegions> {
+        // (An instance given a plain view, milestone LT2u G3: its own.)
+        if let Some(r) = self.inst_regions_of(f) {
+            return Some(r);
+        }
         let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
         t.regions.as_deref().filter(|r| r.by_regions)
+    }
+
+    /// An instance's G3 regions (milestone LT2u), if it is one given a
+    /// plain view.
+    pub fn inst_regions_of(&self, f: &Func) -> Option<&crate::names::regions::FnRegions> {
+        if self.inst_regions.is_empty() {
+            return None;
+        }
+        let (g, targs) = f.inst.as_ref()?;
+        self.inst_regions.get(&(*g, targs.clone())).map(|r| &**r)
+    }
+
+    /// The regions a call of `f` with type arguments `targs` is routed by
+    /// (milestone LT2u G3: a template's call with an `Own` admission takes
+    /// its instance's), else `regions_of`.
+    pub fn call_regions(&self, f: FuncId, targs: &[crate::types::Type]) -> Option<&crate::names::regions::FnRegions> {
+        if !targs.is_empty()
+            && !self.inst_regions.is_empty()
+            && let Some(r) = self.inst_regions.get(&(f, targs.to_vec()))
+        {
+            return Some(r);
+        }
+        self.regions_of(&self.funcs[f])
+    }
+
+    /// `sources_of` for a call with type arguments `targs` (milestone LT2u).
+    pub fn call_sources(&self, f: FuncId, targs: &[crate::types::Type]) -> Vec<usize> {
+        if !targs.is_empty()
+            && !self.inst_regions.is_empty()
+            && let Some(r) = self.inst_regions.get(&(f, targs.to_vec()))
+        {
+            return r.sources();
+        }
+        self.sources_of(&self.funcs[f])
     }
 
     pub fn defs(&self) -> Defs<'_> {
@@ -569,6 +645,9 @@ impl Program {
     /// and mixing a template's parameters with an instance's result finds
     /// none (plan §23.17, the review's B1).
     pub fn sources_of(&self, f: &Func) -> Vec<usize> {
+        if let Some(r) = self.inst_regions_of(f) {
+            return r.sources();
+        }
         let t = f.inst.as_ref().map_or(f, |(g, _)| &self.funcs[*g]);
         // A signature routed by its lifetimes (milestone LT1, LD33): the
         // parameters the result's lifetimes route from.

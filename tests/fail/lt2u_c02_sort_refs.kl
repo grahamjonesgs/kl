@@ -1,0 +1,11 @@
+// Milestone LT2u (plan §38.37): probe r_c02_sort_refs (rustc accepts it); ref (G2b: slice.kl raw forms).
+// Cost: sorting collected views (Rust: let mut r: Vec<&i64> = v.iter().collect(); r.sort_by_key(|x| **x);)
+fn main() {
+    let a = 3; let b = 1; let c = 2;
+    var r: [dyn]*const i64 = [];
+    r.push(&a); r.push(&b); r.push(&c);
+    r.sort_by_key(|x| **x);
+    print(*r[0], *r[1], *r[2], "\n");
+}
+
+// error: `*const i64` is a view, and a type parameter stands for a type that can be stored

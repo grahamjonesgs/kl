@@ -1,0 +1,31 @@
+// Milestone LT2u (plan §38.37): probe b11_core11_r9_laundered (rustc refuses it); ref (LT2's R9, unchanged).
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+// R9 makes filter's parameter `w: *const str` a held view, and "own.rs reads
+// a str through it as non-static". But own.rs tracks non-static values per
+// local only for `str` locals (StaticStrs::dynamic); its H::Deref arm is the
+// default (static). A copy `let y = w;`, or `Some(w).unwrap()` (a PVA call
+// with T = *const str, whose result R3 and R7 don't flag: it isn't a str,
+// and T at the root is a carrying context), is a `*const str` own.rs reads
+// through as static storage (E3': the target of a *const str), so *y is
+// pushed into the static [dyn]str g.
+fn main() {
+    var g: [dyn]str = [];
+    {
+        let t = format("let x = 1");
+        let n = Words { src: t[..], pos: 0 }.filter(|w| { let y = w; g.push(*y); let z = Some(w).unwrap(); g.push(*z); true }).count();
+        print(n, "\n");
+    }
+    print(g[0], "\n");
+}
+
+// error: a view of a view can only be read here: write `*w`

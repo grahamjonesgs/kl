@@ -1,0 +1,20 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe k03_formlive_dyn_keep (no Rust twin); M1: the same, kept through drop glue.
+// k02's leak exploited: the vtable instance `Show for Wrap<str>` is made
+// unflagged, never G2-checked; its `&self.v` reaches a concrete `keep`.
+var KEPT: [dyn]str = [];
+fn keep(p: *const str) { append(&KEPT, *p); }
+struct Wrap<T> { v: T, f: fn(*const T) }
+trait Show { fn show(self) -> i64; }
+impl<T> Show for Wrap<T> { fn show(self) -> i64 { let g = self.f; g(&self.v); 1 } }
+struct H<X> { d: X }
+fn main() {
+    {
+        let s = format("hello");
+        let w = Wrap { v: s[0..2], f: keep };
+        let h = H { d: (&w as *const dyn Show).show() };
+    }
+    let junk = format("XXXXX");
+    print(KEPT[0], " ", junk, "\n");
+}
+
+// error: `str` is a view, and a type parameter stands for a type that can be stored

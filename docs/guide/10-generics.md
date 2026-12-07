@@ -330,10 +330,53 @@ instance.
 
 ## What a `T` is, and what it owns
 
-A type parameter stands for a type that can be stored: a body may put its
-`T` in a field, an array, a `box`. So a view (`str`, `*T`, `[]T`) can't be
-a type argument (chapter 6: views live only in parameters, locals and
-temporaries), nor `()`:
+A type argument may be a read-only view (`str`, `*const T`, `[]const T`,
+a view struct): klc checks each instance made for one as if you had
+written the function for that type, and the result views what the
+arguments at `T`'s positions view:
+
+```kl
+fn first<T: Copy>(a: T, b: T) -> T {
+    a
+}
+
+fn main() {
+    let s = format("hello");
+    let w = first(s[0..2], "b");
+    print(w, " ", first("a", "b"), "\n");
+}
+```
+```text output
+he a
+```
+
+Your generic structs and enums take them too: `Pair<str>` is then a view
+struct (chapter 6), as if declared `struct Pair<'a>`, and a generic
+function that stores a `T` through a writable parameter keeps its caller's
+views alive as Rust does:
+
+```kl
+struct L<'a> { s: str }
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+
+fn main() {
+    let s = format("ab");
+    var all: [dyn]L = [];
+    put(&all, L { s: s[..] });
+    print(all[0].s, "\n");
+}
+```
+```text output
+ab
+```
+
+An error in such an instance points into the generic body, with notes
+saying where the instance was made. Still refused: a `str` given to a
+`T` that the body keeps in a `[dyn]T` (its `str`s are static storage), a
+closure in the body capturing the view, a recursive type of yours given
+one (`List<str>` with `next: Option<box List<T>>`, a tree with `kids:
+[dyn]Tree<T>`: "holds itself ... and holds views"), and a writable view
+(`*T`, `[]T`) as a type argument (a later step); nor can `()` be one:
 
 ```kl fail
 fn first<T: Copy>(a: T, b: T) -> T {
@@ -341,18 +384,44 @@ fn first<T: Copy>(a: T, b: T) -> T {
 }
 
 fn main() {
-    let w = first("a", "b");
+    var n = 1;
+    var m = 2;
+    let w = first(&n, &m);
 }
 ```
 ```text error
-`str` is a view, and a type parameter stands for a type that can be stored
-use `String`, or write the function for `str`
+`*i64` holds a writable view: it can't be a type argument yet
 ```
 
-Views *of* a parameter are fine, as `find`'s `[]const T` and `*const T`
-above. klc's own iterators and adapters take views (`v.iter().map(..)`,
-chapter 12): klc reads their bodies, which store no view; a function of
-yours doesn't yet.
+And a `T` that a method returns through a writable view of your generic
+type (`fn next(var self) -> Option<T>`, `fn bump(w: *Wrap<T>) -> T`)
+stays tied to that receiver for now: calling it again while you hold the
+first result, or keeping a `for` loop's items over your own generic
+iterator past the loop, is refused where Rust accepts it. Copy the items
+out (`to_string`, an index), or write the iterator for the concrete type.
+
+A few more shapes are refused for now where Rust accepts them, each with
+a "not yet" or the concrete rule's text:
+- `iter_mut()` over elements that hold views (`xs.iter_mut()` with `xs:
+  []T` at `T = str`) inside a generic function of yours given a plain
+  view: writable views through your generic code are a later step;
+- an adapter of klc's whose function gets a view of each item (`filter`,
+  `find`, `position`) over a plain view, inside a generic function of
+  yours given one;
+- such a function as a function value when it may store through a
+  parameter (`fn set<T>(p: *T, v: T)`);
+- a store through a view nested in a parameter by value (`p: (*T, i64)`,
+  `Option<*T>`), as in code written for the type;
+- a call's result stored back into the place its argument views
+  (`self.s = id(self.s)`);
+- a generic struct of yours with a lifetime of its own beside `T`
+  (`struct H<'a, T> { d: str, x: T }`) given a view;
+- a `[dyn]` of your generic type holding a `str` (`[dyn]Wrap<str>`);
+- a `where` clause whose left side isn't a type parameter (`where
+  Wrap<A>: Conv<B>`): it doesn't tie `A` and `B` together.
+
+Views *of* a parameter are fine too, as `find`'s `[]const T` and
+`*const T` above.
 
 Without `Copy`, a `T` is treated as an owner (chapter 6): using it by
 value moves it, a moved `T` can't be used again, and it can't be moved

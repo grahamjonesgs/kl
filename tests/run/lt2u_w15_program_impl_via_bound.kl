@@ -1,0 +1,9 @@
+// Milestone LT2u (plan §38.37): probe u_w15_program_impl_via_bound (rustc accepts it); acc (G2: `Show for Wrap<str>` checked as an instance).
+struct Wrap<T> { v: T }
+trait Show { fn show(self) -> i64; }
+impl<T: Display> Show for Wrap<T> { fn show(self) -> i64 { print(self.v, "\n"); 1 } }
+fn once<X: Show>(x: X) -> i64 { x.show() }
+fn main() { let s = format("hello"); print(once(Wrap { v: s[0..2] }), "\n"); }
+
+// out: he
+// out: 1

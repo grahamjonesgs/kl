@@ -1,0 +1,11 @@
+// Milestone LT2u (plan §38.37.16): NIT 4 of the fix round 2 check: the mixed rule's note for a value holding no closure (`H<str>`, a type of yours given a plain view with an owner field) names no closure.
+struct W<T> { v: T }
+struct H<T> { n: i64, kids: [dyn]W<T> }
+fn main() {
+    let s = format("hello");
+    let o: Option<H<str>> = None;
+    match o { Some(t) => { var t = t; t.kids.push(W { v: s[1..3] }); print(t.kids[0].v, "\n"); } None => print("none\n") }
+}
+
+// error: an `Option` can't hold this value, which is both an owner and a view: `H<str>`
+// error: = note: it owns memory and holds a view; a tuple, `Option` or `Result` can't be both

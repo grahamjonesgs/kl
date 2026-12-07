@@ -30,6 +30,7 @@ mod ide;
 mod jlib;
 mod json;
 mod lsp;
+mod lt2u;
 mod markdown;
 mod modules;
 mod lexer;
@@ -48,6 +49,8 @@ mod viewstructs_tests;
 mod lts_tests;
 #[cfg(test)]
 mod lt2_tests;
+#[cfg(test)]
+mod lt2u_tests;
 #[cfg(test)]
 mod lt2x_tests;
 #[cfg(test)]

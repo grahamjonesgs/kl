@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+struct S<'a> { f: str, n: i64 }
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let src = format("hello src");
+    var all: [dyn]S = [];
+    all.push(S { f: src[..], n: 0 });
+    let w = id(all);
+    print(w[0].f, "\n");
+}
+
+// out: hello src

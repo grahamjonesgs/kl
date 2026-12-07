@@ -1,0 +1,30 @@
+// Milestone LT2u (plan §38.37): probe b02_core02_projection_storage (rustc refuses it); ref (G2c).
+// A projection of a PVA at a storage context of the result: I = Words (a
+// read-only view struct, a PVA), the result [dyn]I.Item is [dyn]str after
+// substitution. R3 looks at PVA occurrences only: `str` isn't the PVA (Words
+// is), and Words at [dyn]'s element would pass R3b as a rule 1 element. The
+// caller's [dyn]str isn't view-like (no loans) and own.rs reads v[0] static.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn all<I: Iterator>(it: I) -> [dyn]I.Item {
+    var v: [dyn]I.Item = [];
+    for x in it { v.push(x); }
+    v
+}
+fn main() {
+    let t = format("let x = 1");
+    let v = all(Words { src: t[..], pos: 0 });
+    drop(t);
+    print(v[0], "\n");
+}
+
+// error: `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static

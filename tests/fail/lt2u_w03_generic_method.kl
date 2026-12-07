@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_w03_generic_method (rustc accepts it); ref (main's template check: `self.a` moved out of a view, for any T).
+struct Pair<T> { a: T, b: T }
+impl<T> Pair<T> { fn first(self) -> T { self.a } }
+fn main() { let s = format("abcd"); let p = Pair { a: s[0..2], b: s[2..4] }; print(p.first(), "\n"); }
+
+// error: cannot move this T out of `self.a`: it is reached through `self`, a view

@@ -1,0 +1,11 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe w07c_nested_enum (rustc accepts it); M1: a variant around a generic literal is accepted.
+// A generic enum variant around a generic literal.
+struct Wrap<T> { v: T }
+enum Opt<T> { No, Yes(T) }
+fn main() {
+    let s = format("hello");
+    let o = Opt.Yes(Wrap { v: s[0..2] });
+    match o { Opt.Yes(w) => print(w.v, "\n"), Opt.No => {} }
+}
+
+// out: he

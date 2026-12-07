@@ -1,6 +1,0 @@
-fn keep<T: 'static + Copy>(x: T) -> T { x }
-fn main() {
-    print(keep("lit"), "\n");
-}
-
-// error: lt2_c07_static_bound_literal.kl:3:11: error: `str` is a view, and a type parameter stands for a type that can be stored

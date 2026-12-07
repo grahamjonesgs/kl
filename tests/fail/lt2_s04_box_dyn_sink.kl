@@ -9,4 +9,4 @@ fn main() {
     print(b.show(), "\n");
 }
 
-// error: lt2_s04_box_dyn_sink.kl:7:13: error: `Rest` holds a view, and a type parameter stands for a type that can be stored
+// error: lt2_s04_box_dyn_sink.kl:4:42: error: a `box` can't keep a `Rest`: it is or holds a view (plan §38.37, dyn_.rs's gate)

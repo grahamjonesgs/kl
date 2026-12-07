@@ -45,6 +45,8 @@
 //! 9. borrow.rs `clamp_next`/`clamp_r5` and loans.rs's clamp: only at a
 //!    `w_call`.
 
+use std::collections::HashSet;
+
 use super::*;
 
 /// Whether admissions are made (LD217: LT2a's record and backstop are
@@ -543,32 +545,37 @@ pub(crate) fn is_pva(t: &Type, d: &crate::types::Defs) -> bool {
 /// verdict (LD27), not here. `holds_writable` itself is unchanged for its
 /// callers.
 pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
-    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+    // (Each type is walked once (`seen`): one met again, on its own path (a
+    // struct or enum holding itself) or beside it, adds nothing, as its
+    // first visit either goes on or answered `false`. An exact cut, and the
+    // walk ends with no limit, at any depth, BLOCKER 3 of LT2u's fix round
+    // 2 check and MINOR 9 of round 3's.)
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut HashSet<Type>) -> bool {
         use crate::types::View;
-        if depth > 16 {
-            return true;
+        if !seen.insert(t.clone()) {
+            return false;
         }
         match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) => true,
             Type::DynPtr(_, View::Mut | View::Const) => true,
             Type::Param(_) => true,
-            _ if crate::types::lts_owner(t, d) => go(crate::types::owner_elem(t).unwrap(), d, depth + 1),
+            _ if crate::types::lts_owner(t, d) => go(crate::types::owner_elem(t).unwrap(), d, seen),
             Type::Ptr(e, View::Const) | Type::Slice(e, View::Const) => {
                 // What a read-only view views is read only through it; a
                 // view of a value holding a writable view could write
                 // through that one (a read of the `*T` it holds).
-                crate::types::view_like(e, d) && go(e, d, depth + 1)
+                crate::types::view_like(e, d) && go(e, d, seen)
             }
             Type::Struct(_) if crate::types::is_closure(t, d) => false,
-            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen)),
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
-                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
+                Some((_, args)) => args.iter().any(|a| go(a, d, seen)),
+                None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen))),
             },
             _ => false,
         }
     }
-    crate::types::holds_writable(t, d) || go(t, d, 0)
+    crate::types::holds_writable(t, d) || go(t, d, &mut HashSet::new())
 }
 
 /// R6 (LD230, LD247): does a plain view argument's drop glue run code?
@@ -577,7 +584,10 @@ pub(crate) fn pva_writable(t: &Type, d: &crate::types::Defs) -> bool {
 pub(crate) fn drop_code(t: &Type, d: &crate::types::Defs) -> bool {
     fn go(t: &Type, d: &crate::types::Defs, seen: &mut Vec<Type>) -> bool {
         use crate::types::View;
-        if seen.contains(t) || seen.len() > 64 {
+        // (A type already walked adds nothing: an exact cut, and it ends the
+        // walk, so no size limit is needed; BLOCKER 3 of LT2u's fix round 2
+        // check took out the old one, 64 types, past which it said no.)
+        if seen.contains(t) {
             return false;
         }
         match t {
@@ -611,9 +621,15 @@ pub(crate) fn drop_code(t: &Type, d: &crate::types::Defs) -> bool {
 /// rule 1 element: a `[dyn]str` (static storage to the caller's own.rs),
 /// a `[dyn]` of a library view instance. None when there is none.
 pub(crate) fn hidden_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
-    fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> Option<Type> {
-        if depth > 16 {
-            return Some(t.clone());
+    // (Through `Option`s', `Result`s' and tuples' elements and instances'
+    // fields, stopping at an owner: no cycle, as a type can hold itself
+    // only through an owner. Each type is walked once (`seen`): one met
+    // again beside itself adds nothing, as its first visit found none. The
+    // walk ends with no limit, exact at any depth, BLOCKER 3 of LT2u's fix
+    // round 2 check and MINOR 9 of round 3's.)
+    fn go(t: &Type, d: &crate::types::Defs, seen: &mut HashSet<Type>) -> Option<Type> {
+        if !seen.insert(t.clone()) {
+            return None;
         }
         if let Some(e) = crate::types::owner_elem(t) {
             if crate::types::view_like(e, d) && !crate::types::lts_elem(e, d) {
@@ -623,18 +639,18 @@ pub(crate) fn hidden_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
         }
         match t {
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().find_map(|a| go(a, d, depth + 1)),
+                Some((_, args)) => args.iter().find_map(|a| go(a, d, seen)),
                 // A library enum instance's payloads (none has one today).
-                None if d.enums[*id].inst.is_some() => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| go(f, d, depth + 1)),
+                None if d.enums[*id].inst.is_some() => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| go(f, d, seen)),
                 None => None,
             },
             // (A closure's captures: LD401.)
             Type::Struct(_) if crate::types::is_closure(t, d) => None,
-            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].inst.is_some() => d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, depth + 1)),
+            Type::Struct(id) if d.structs[*id].tuple || d.structs[*id].inst.is_some() => d.structs[*id].fields.iter().find_map(|(_, f)| go(f, d, seen)),
             _ => None,
         }
     }
-    go(t, d, 0)
+    go(t, d, &mut HashSet::new())
 }
 
 /// Why a plain view argument can't be admitted where it would be (R1, R6),
@@ -843,6 +859,11 @@ fn r9_expr(e: &hir::Expr, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
 pub(crate) struct AdmitAt {
     pub ids: Vec<String>,
     pub call: hir::CallId,
+    /// The callee (milestone LT2u: a program's template admits through
+    /// `admit_own`).
+    pub fid: usize,
+    /// The function `Self`'s `impl` gives, when it isn't the declaration.
+    pub resolved: Option<usize>,
     /// The resolved `impl` function's own parameters, as `Self`'s type
     /// binds them (LD225): (its identity, name, type argument).
     pub impl_args: Vec<(Option<String>, String, Type)>,
@@ -884,7 +905,7 @@ impl FnChecker<'_> {
                 impl_args.push((rid.clone(), name, a));
             }
         }
-        AdmitAt { ids, call: hir::CallId::NONE, impl_args }
+        AdmitAt { ids, call: hir::CallId::NONE, fid, resolved: over, impl_args }
     }
 
     /// Is function `r`'s `impl` for its head over exactly the parameters
@@ -931,6 +952,23 @@ impl FnChecker<'_> {
             }
             let listed = ENABLED && at.call.is_some() && rid.as_deref().and_then(admits).is_some_and(|ps| ps.contains(&name.as_str()));
             if !listed {
+                // (A program's generic `impl`, milestone LT2u G1: its
+                // function, admitted as a program's template.)
+                if rid.is_none()
+                    && let Some(r) = at.resolved
+                {
+                    let mut at2 = at.clone();
+                    at2.fid = r;
+                    let g = self.g.funcs[r].generics.clone();
+                    let k = self.g.funcs[r].impl_generics.min(g.len());
+                    let ts: Vec<Type> = at.impl_args.iter().map(|x| x.2.clone()).collect();
+                    if ts.len() == k
+                        && let Some(x) = self.admit_own(&at2, &a, &g[..k], &ts, span)
+                    {
+                        ok &= x;
+                        continue;
+                    }
+                }
                 ok &= self.g.type_arg_ok(&a, span, self.diags);
                 continue;
             }
@@ -938,6 +976,155 @@ impl FnChecker<'_> {
             ok &= self.admit_checked(at, &a, span, w);
         }
         ok
+    }
+
+    /// Milestone LT2u (plan §38.37.2 G1, LT2u-a's sites): a plain view
+    /// argument `t` for parameter `p` of a call of a program's generic
+    /// function, where U would refuse it. None: not such a call (U's
+    /// refusal follows). Some(true): admitted, an `Own` record (once per
+    /// call). Some(false): refused here, with the step that lifts it.
+    pub(super) fn admit_own(&mut self, at: &AdmitAt, t: &Type, gens: &[crate::types::ParamId], targs: &[Type], span: Span) -> Option<bool> {
+        let d = self.g.defs();
+        if !ENABLED || !at.call.is_some() || !is_pva(t, &d) {
+            return None;
+        }
+        let fd = &self.g.funcs[at.fid];
+        // A program's function only (klc's templates outside LT2's set keep
+        // U's refusal, LD617 as built), with type parameters of its own (a
+        // generic `impl`'s methods and trait methods come here too, by
+        // `admit_impl_args` and the call's own parameters).
+        let lib = self.g.mods.list.get(self.g.mods.at(fd.span.lo)).is_some_and(|m| m.builtin);
+        if lib || fd.generics.is_empty() {
+            return None;
+        }
+        // (A writable view: R1's text, LT2w's step, MINOR 7 of the built
+        // review; a pointer to a closure or a trait object keeps J's and
+        // U's.)
+        if pva_writable(t, &d) {
+            let closureish = match t {
+                Type::Ptr(e, _) => crate::types::is_closure(e, &d) || crate::types::closure_held(e, &d),
+                Type::DynPtr(..) => true,
+                _ => crate::types::closure_held(t, &d),
+            };
+            // (Only where U refuses it too: the text changes, not the
+            // verdict. U's notes and helps past its first note, LT3b's
+            // for an adapter, are kept.)
+            let mut u = Diags::default();
+            if closureish || self.g.type_arg_ok(t, span, &mut u) {
+                return None;
+            }
+            let shown = self.show(t).to_string();
+            let mut e = Diag::error(span, format!("`{shown}` holds a writable view: it can't be a type argument yet")).note(None, "a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)");
+            let kept = u.list.into_iter().find(|x| !x.warning);
+            match kept {
+                Some(x) if !x.helps.is_empty() => {
+                    e.notes.extend(x.notes.into_iter().skip(1));
+                    e.helps = x.helps;
+                }
+                _ => e = e.help("give it a read-only view (`*const`, `[]const`), or write the function for the concrete type"),
+            }
+            self.diags.push(e);
+            return Some(false);
+        }
+        if self.g.admitted.borrow().own.contains(&at.call) {
+            return Some(true);
+        }
+        let name = crate::names::shown(&fd.key).rsplit(['.', ':']).next().unwrap_or("").to_string();
+        let shown = self.show(t).to_string();
+        // (LD619: a plain view beside a closure that holds views, which
+        // V-a's verdicts judge with `T` opaque.)
+        if let Some(c) = targs.iter().find(|a| crate::types::closure_held(a, &d)) {
+            let cs = self.show(c).to_string();
+            self.diags.push(
+                Diag::error(span, format!("not yet: `{name}` given a plain view (`{shown}`) beside a closure that holds views (`{cs}`)"))
+                    .note(None, "a program's template takes a plain view, or a closure holding views, but not both in one call yet (plan §38.37, LD619)")
+                    .help("give the closure owned values, or write the function for the concrete type"),
+            );
+            return Some(false);
+        }
+        // (A writable view parameter is an F4 destination its callers route
+        // by signature: G5, LD613.)
+        let params = fd.params.clone();
+        let ret = fd.ret.clone();
+        // (G4: a generic type of the program it takes or gives, marked.)
+        for pt in params.iter().chain(std::iter::once(&ret)) {
+            let st = self.subst_all(pt, gens, targs);
+            crate::lt2u::mark(&st, &d);
+        }
+        self.g.admitted.borrow_mut().own.insert(at.call);
+        // (Its hover line, milestone LT2u T1: the instance, and which
+        // parameters its result views; at the callee's name, a method
+        // call's included, NIT 1 of the built review.)
+        if crate::ide::recording() {
+            let ts = targs.iter().map(|a| self.show(a).to_string()).collect::<Vec<_>>().join(", ");
+            // (A type mentions a parameter given a plain view when putting
+            // `()` there instead changes it.)
+            let alt: Vec<Type> = targs.iter().map(|a| if is_pva(a, &d) { Type::Unit } else { a.clone() }).collect();
+            // (Only the parameters of the classes the result mentions: G3
+            // routes it from them only, NIT 1 of the final verification.)
+            let cls = crate::lt2u::classes_of(gens, &d);
+            let cls = |i: usize| cls.get(i).copied().unwrap_or(usize::MAX - i);
+            let ret_full = self.subst_all(&ret, gens, targs);
+            let routed: Vec<usize> = (0..targs.len())
+                .filter(|&i| is_pva(&targs[i], &d) && {
+                    let mut one = targs.to_vec();
+                    one[i] = Type::Unit;
+                    self.subst_all(&ret, gens, &one) != ret_full
+                })
+                .map(cls)
+                .collect();
+            let alt_r: Vec<Type> = targs.iter().enumerate().map(|(i, a)| if is_pva(a, &d) && routed.contains(&cls(i)) { Type::Unit } else { a.clone() }).collect();
+            let pnames = self.g.funcs[at.fid].param_names.clone();
+            let mut views = Vec::new();
+            for (k, pt) in params.iter().enumerate() {
+                if self.subst_all(pt, gens, targs) != self.subst_all(pt, gens, &alt_r) {
+                    views.push(format!("`{}`", pnames.get(k).cloned().unwrap_or_default()));
+                }
+            }
+            let res = if self.subst_all(&ret, gens, targs) == self.subst_all(&ret, gens, &alt) {
+                "its result holds none of them".to_string()
+            } else if views.is_empty() {
+                "its result's views are static".to_string()
+            } else {
+                format!("its result views what {} view", views.join(" and "))
+            };
+            // (At the callee's name, where the hover is.)
+            let at_name = crate::ide::func_use_in(span, at.fid).unwrap_or(Span { lo: span.lo, hi: span.lo + name.len() as u32 });
+            crate::ide::note(at_name, format!("`{name}<{ts}>` is given a plain view (`{shown}`) and checked as if written for it; {res} (plan §38.37, T1)"));
+        }
+        Some(true)
+    }
+
+    /// Milestone LT2u (G6, LD611, LD613): a function value of a program's
+    /// template given a read-only plain view. Recorded (`own_values`), its
+    /// instance checked (G2); refused when the template has a writable
+    /// destination (F6's rule, by signature: u_c08).
+    pub(super) fn admit_value(&mut self, fid: usize, t: &Type, gens: &[crate::types::ParamId], targs: &[Type], span: Span) -> Option<bool> {
+        let d = self.g.defs();
+        if !ENABLED || !is_pva(t, &d) || pva_writable(t, &d) || crate::types::closure_held(t, &d) {
+            return None;
+        }
+        let fd = &self.g.funcs[fid];
+        let lib = self.g.mods.list.get(self.g.mods.at(fd.span.lo)).is_some_and(|m| m.builtin);
+        if lib || fd.generics.is_empty() || targs.len() != gens.len() {
+            return None;
+        }
+        let name = crate::names::shown(&fd.key).rsplit(['.', ':']).next().unwrap_or("").to_string();
+        if let Some(k) = fd.params.iter().position(|pt| crate::lt2u::writable_dest(pt, &d)) {
+            let pn = fd.param_names.get(k).cloned().unwrap_or_default();
+            self.diags.push(
+                Diag::error(span, format!("`{name}` can't be a function value given a plain view: it may store through `{pn}`, which a function type can't say; call it directly"))
+                    .note(None, "a call of a template given a plain view stores by its signature (plan §38.37, G5); an indirect call routes no store (F6)"),
+            );
+            return Some(false);
+        }
+        let (params, ret) = (fd.params.clone(), fd.ret.clone());
+        for pt in params.iter().chain(std::iter::once(&ret)) {
+            let st = self.subst_all(pt, gens, targs);
+            crate::lt2u::mark(&st, &d);
+        }
+        self.g.admitted.borrow_mut().own_values.insert((fid, targs.to_vec()));
+        Some(true)
     }
 
     /// R1 and R6 on an admissible plain view; recorded when they pass. A

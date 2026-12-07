@@ -1,0 +1,13 @@
+// Milestone LT2u (plan §38.37): probe r_g07_bound_arg_str (no Rust twin); ref (LD606).
+// main: a view as a bound's trait argument (T: Conv<str>) and in a dyn's trait argument.
+trait Conv<A> {
+    fn conv(self, a: A) -> i64;
+}
+struct X { n: i64 }
+fn use_it<T: Conv<str>>(t: T) -> i64 { t.conv("abc") }
+fn via(d: *const dyn Conv<str>) -> i64 { d.conv("ab") }
+fn main() {
+    print(1, "\n");
+}
+
+// error: `str` is a view, and a type parameter stands for a type that can be stored

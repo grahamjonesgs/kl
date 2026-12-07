@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+fn sw<T>(a: *T, b: *T) { swap(a, b); }
+struct L<'a> { s: str }
+fn main() {
+    let t = format("ab");
+    var x = L { s: t[0..1] };
+    var y = L { s: t[1..2] };
+    sw(&x, &y);
+    print(x.s, y.s, "\n");
+}
+
+// out: ba

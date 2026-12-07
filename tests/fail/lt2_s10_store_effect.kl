@@ -8,4 +8,4 @@ fn main() {
     print(ws[0], "\n");
 }
 
-// error: lt2_s10_store_effect.kl:6:9: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s10_store_effect.kl:1:38: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long

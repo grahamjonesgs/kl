@@ -1,0 +1,17 @@
+// Milestone LT2u (plan §38.37.16): the fix round 1 check's probe t02 (MAJOR 2: klc overflowed its stack); a recursive List<T> at T = a view struct, refused, fail closed.
+// B2: a recursive type through box: List<T>; its tail taken out.
+#[allow(all_zero_drop)]
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+struct List<T> { v: T, next: Option<box List<T>> }
+fn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }
+fn main() {
+    let s = format("hello");
+    let l = two(D { s: s[0..2] }, D { s: s[1..3] });
+    let t = l.next;
+    drop(s);
+    let junk = format("XXXXXXXX");
+    print(junk, "\n");
+}
+
+// error: not yet: `List<D>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type

@@ -1,0 +1,9 @@
+// Milestone LT2u (plan §38.37): probe u_s09_save_name_global (rustc refuses it); ref (G2c: own.rs at the instance).
+struct Rest<'a> { s: str, n: i64 }
+trait Named { fn name(self) -> str; }
+impl Named for Rest { fn name(self) -> str { self.s } }
+var G: [dyn]str = [];
+fn save<T: Named>(x: T) { G.push(x.name()); }
+fn main() { { let t = format("abc"); save(Rest { s: t[..], n: 0 }); } print(G[0], "\n"); }
+
+// error: can't store this str in a [dyn]str array: it views what `Named.name` returns (it may view what an argument views), which may not live as long

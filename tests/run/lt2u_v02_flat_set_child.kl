@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37): probe v02_flat_set_child (rustc accepts it); acc (LD641: a flat class's set result is a copy).
+// LD641: a flat class's 'T result must be a copy, and G2d refuses a child.
+// G8 routes the inner `Ord.max` (LT2's set) as R5's child of its arguments'
+// own sets, so mx<str> is refused. rustc accepts.
+fn mx<T: Ord>(a: T, b: T) -> T { a.max(b) }
+fn main() { let s = format("pear apple"); print(mx(s[0..4], s[5..10]), "\n"); }
+
+// out: pear

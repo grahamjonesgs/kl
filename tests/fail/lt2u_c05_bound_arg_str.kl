@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_c05_bound_arg_str (rustc accepts it); ref (LD606: a view as a trait argument).
+trait Conv<A> { fn conv(self, a: A) -> i64; }
+fn use_it<T: Conv<str>>(t: T) -> i64 { t.conv("abc") }
+fn main() { print(1, "\n"); }
+
+// error: `str` is a view, and a type parameter stands for a type that can be stored

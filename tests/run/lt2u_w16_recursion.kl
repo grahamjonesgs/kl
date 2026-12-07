@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_w16_recursion (rustc accepts it); acc (G2: a recursive instance).
+fn nth<T: Copy>(xs: []const T, i: i64) -> T { if i == 0 { xs[0] } else { nth(xs[1..], i - 1) } }
+fn main() { var ws: [dyn]str = []; ws.push("a"); ws.push("b"); print(nth(ws[..], 1), "\n"); }
+
+// out: b

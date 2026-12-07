@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_w01_written_pair (rustc accepts it); acc (G1 written type, G4).
+struct Pair<T> { a: T, b: T }
+fn mk<T>(a: T, b: T) -> Pair<T> { Pair { a: a, b: b } }
+fn main() { let s = format("abcd"); let p: Pair<str> = mk(s[0..2], s[2..4]); print(p.a, " ", p.b, "\n"); }
+
+// out: ab cd

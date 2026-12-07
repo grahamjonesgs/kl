@@ -319,6 +319,14 @@ pub fn use_(span: Span, def: Def) {
     with(|ix| ix.uses.push((span, def)));
 }
 
+/// The last use of function `fid` recorded inside `within` (a call's
+/// name: milestone LT2u's hover line, NIT 1 of the built review).
+pub fn func_use_in(within: Span, fid: usize) -> Option<Span> {
+    let mut r = None;
+    with(|ix| r = ix.uses.iter().rev().find(|(sp, d)| matches!(d, Def::Func(f) if *f == fid) && within.lo <= sp.lo && sp.hi <= within.hi).map(|(sp, _)| *sp));
+    r
+}
+
 /// Is the recorder on (an analysis for the language server)? Work done
 /// only to report to it is skipped otherwise.
 pub fn on() -> bool {

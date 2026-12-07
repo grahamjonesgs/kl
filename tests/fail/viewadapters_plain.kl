@@ -16,7 +16,6 @@ fn main() {
     let c = wrap((&n, 1));
 }
 
-// error: viewadapters_plain.kl:14:13: error: `str` is a view, and a type parameter stands for a type that can be stored
-// error: viewadapters_plain.kl:15:13: error: `*i64` is a view, and a type parameter stands for a type that can be stored
-// error: viewadapters_plain.kl:16:13: error: `(*i64, i64)` holds a view, and a type parameter stands for a type that can be stored
+// error: viewadapters_plain.kl:15:13: error: `*i64` holds a writable view: it can't be a type argument yet
+// error: viewadapters_plain.kl:16:13: error: `(*i64, i64)` holds a writable view: it can't be a type argument yet
 // no-error: keeps its

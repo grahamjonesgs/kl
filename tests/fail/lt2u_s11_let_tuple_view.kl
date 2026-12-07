@@ -1,0 +1,7 @@
+// Milestone LT2u (plan §38.37): probe u_s11_let_tuple_view (rustc refuses it); ref (G2e, D1: `let` destructuring).
+struct P<T> { peeked: Option<T>, pair: (T, i64) }
+impl<T> P<T> { fn peek(var self) -> Option<*const T> { let (a, _) = self.pair; Some(a) } }
+fn keep<T: Copy>(p: *P<T>, out: *[dyn]T) { match p.peek() { Some(q) => out.push(*q), None => {} } }
+fn main() { var g: [dyn]str = []; { let t = format("hello"); var p = P { peeked: None, pair: (t[0..2], 1) }; keep(&p, &g); } print(g[0], "\n"); }
+
+// error: `a` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)

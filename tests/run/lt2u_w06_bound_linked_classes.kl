@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37): probe u_w06_bound_linked_classes (rustc accepts it); acc (G3: A, B one class through `B: Mk<A>`).
+struct Wrap<T> { v: T }
+trait Mk<A> { fn mk(a: A) -> Self; }
+impl<A> Mk<A> for Wrap<A> { fn mk(a: A) -> Wrap<A> { Wrap { v: a } } }
+fn build<A, B: Mk<A>>(a: A) -> B { B.mk(a) }
+fn main() { let s = format("hello"); let w: Wrap<str> = build(s[0..2]); print(w.v, "\n"); }
+
+// out: he

@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37.16, LT2u-21): BLOCKER 1's controls, accepted:
+// a top-level `*T` setter's store, and a tuple's at a type with no views.
+fn set<T>(p: (*T, i64), v: T) { *p.0 = v; }
+fn main() { var n = 1; set((&n, 1), 5); print(n, "\n"); }
+
+// out: 5

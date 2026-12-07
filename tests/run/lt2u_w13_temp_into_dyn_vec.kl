@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_c13_temp_into_dyn_vec (rustc accepts it); accepted since LT2x: a holder local confined in the instance.
+fn count<T: Copy>(x: T) -> i64 { var v: [dyn]T = []; v.push(x); v.push(x); v.len }
+fn main() { let s = format("hello"); print(count(s[0..2]), "\n"); }
+
+// out: 2

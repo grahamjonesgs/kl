@@ -7,4 +7,4 @@ fn main() {
 }
 struct Rec<'a> { t: str }
 
-// error: lt2_s25_raw_sink.kl:5:13: error: `Rec` holds a view, and a type parameter stands for a type that can be stored
+// error: lt2_s25_raw_sink.kl:1:37: error: a raw pointer can't point to what holds a view (Rec)

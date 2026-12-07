@@ -1,0 +1,13 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+fn largest<T: PartialOrd + Copy>(xs: []const T) -> T {
+    var m = xs[0];
+    for x in xs { if x > m { m = x; } }
+    m
+}
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("apple"); ws.push("pear");
+    print(largest(ws[..]), "\n");
+}
+
+// out: pear

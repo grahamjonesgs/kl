@@ -1464,6 +1464,10 @@ struct Builder<'a> {
     /// The call `call_shared` is about to route is an admitted call
     /// (milestone LT2, R5: its result is a child of every view argument).
     r5_next: bool,
+    /// The type arguments of the call `call_shared` is about to route, when
+    /// it has an `Own` admission (milestone LT2u, G3): its callee's regions
+    /// are its instance's.
+    own_targs: Option<&'a [Type]>,
     /// And it admitted a writable plain view (milestone LT2w, LD675).
     clamp_next: bool,
     /// An admitted closure's R9 parameters (milestone LT2, LD232), and
@@ -2013,7 +2017,7 @@ impl<'a> Builder<'a> {
             place_of: HashMap::new(),
             local_vs: vec![None; f.locals.len()],
             lit_fields: HashMap::new(),
-            any_vs: prog.structs.iter().any(|s| s.views) || prog.enums.iter().any(|e| e.views),
+            any_vs: prog.structs.iter().any(|s| s.views) || prog.enums.iter().any(|e| e.views) || (0..prog.structs.len()).any(|i| prog.structs.is_views(i)) || (0..prog.enums.len()).any(|i| prog.enums.is_views(i)),
             classes,
             xpart,
             flowing,
@@ -2025,6 +2029,7 @@ impl<'a> Builder<'a> {
             moves: 0,
             errors: Vec::new(),
             r5_next: false,
+            own_targs: None,
             clamp_next: false,
             r9: Vec::new(),
             r9_held: HashMap::new(),
@@ -2470,10 +2475,12 @@ impl<'a> Builder<'a> {
     /// view struct holds (its held snapshot). Without `Regions`, every view
     /// argument (fail closed).
     #[allow(clippy::too_many_arguments)]
-    fn flow_call(&mut self, g: usize, params: &[Type], args: &'a [hir::Expr], arg_vars: &[(usize, Var)], held_lend: &[(Var, Var)], span: Span, name: &str) {
+    fn flow_call(&mut self, g: usize, params: &[Type], args: &'a [hir::Expr], arg_vars: &[(usize, Var)], held_lend: &[(Var, Var)], span: Span, name: &str, inst: Option<&'a crate::names::regions::FnRegions>) {
         let d = self.prog.defs();
         let gf = &self.prog.funcs[g];
-        let r = gf.inst.as_ref().map_or(gf, |(t, _)| &self.prog.funcs[*t]).regions.as_deref();
+        // (A callee given a plain view, milestone LT2u G5: its instance's
+        // regions, the class labels its destinations and sources carry.)
+        let r = inst.or_else(|| gf.inst.as_ref().map_or(gf, |(t, _)| &self.prog.funcs[*t]).regions.as_deref());
         let held_of = |v: Var| held_lend.iter().find(|x| x.0 == v).map(|x| x.1);
         for &(i, v) in arg_vars {
             let pt = params.get(i).unwrap_or(&args[i].ty);
@@ -4218,7 +4225,7 @@ impl<'a> Builder<'a> {
                 );
                 None
             }
-            H::FuncRef(g, _) if self.prog.regions_of(&self.prog.funcs[*g]).is_some_and(|r| r.any_static()) => {
+            H::FuncRef(g, ts) if self.prog.call_regions(*g, ts).is_some_and(|r| r.any_static()) => {
                 let name = self.prog.msg_name(*g);
                 self.errors.push(
                     Diag::error(e.span, format!("`{name}` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure"))
@@ -5025,16 +5032,20 @@ impl<'a> Builder<'a> {
                 // what its result views (VB71) and whose held class is known
                 // (the trait's declaration would give no source: a use after
                 // free).
-                let f = &self.prog.vs_impl_fn(*f, targs).unwrap_or(*f);
+                // (A call with an `Own` admission, milestone LT2u, G3: its
+                // instance's signature, labels for its type parameters; a
+                // trait's method by its declaration's, LD35.)
+                let own = self.prog.admitted.own(*cid);
+                let f = &if own { *f } else { self.prog.vs_impl_fn(*f, targs).unwrap_or(*f) };
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 // The callee's own signature, never its parameters with the
                 // call's substituted result (the review's B1).
-                let mut sources = self.prog.sources_of(fd);
+                let mut sources = if own { self.prog.call_sources(*f, targs) } else { self.prog.sources_of(fd) };
                 // (Fail closed, Vbf-2: a view result of a call given a view
                 // of a view struct, or one by value, with no source found,
                 // views what every such argument views.)
-                if is_view && sources.is_empty() && !self.view_like(&fd.ret) && args.iter().any(|a| crate::types::holds_held(&a.ty, &self.prog.defs()) || self.vs(&a.ty)) {
+                if !own && is_view && sources.is_empty() && !self.view_like(&fd.ret) && args.iter().any(|a| crate::types::holds_held(&a.ty, &self.prog.defs()) || self.vs(&a.ty)) {
                     sources = (0..args.len()).filter(|&i| self.view_like(&args[i].ty)).collect();
                 }
                 // A C function is checked as a Kl call of its signature:
@@ -5044,8 +5055,11 @@ impl<'a> Builder<'a> {
                 // A result that is a view only through its type arguments
                 // (milestone V-a, plan §32.6, VA5): the arguments sharing a
                 // type parameter with it.
-                let shared = if is_view && !self.view_like(&fd.ret) { shared_args(self.prog, &params, &fd.ret) } else { Vec::new() };
+                let shared = if is_view && !own && !self.view_like(&fd.ret) { shared_args(self.prog, &params, &fd.ret) } else { Vec::new() };
                 self.r5_next = r5;
+                if own {
+                    self.own_targs = Some(&targs[..]);
+                }
                 self.clamp_next = self.prog.admitted.w_call(*cid);
                 let r = self.call_shared(&params, &e.ty, args, &name, e.span, &sources, &shared, Some(*f));
                 // A raw pointer it returns made from a view argument is an
@@ -6057,6 +6071,13 @@ impl<'a> Builder<'a> {
     fn call_shared_inner(&mut self, params: &[Type], ret: &Type, args: &'a [hir::Expr], name: &str, span: Span, sources: &[usize], shared: &[usize], callee: Option<usize>) -> Option<Var> {
         // (Taken before the arguments, whose calls route their own.)
         let r5 = std::mem::take(&mut self.r5_next);
+        // (The callee's regions: an `Own` call's instance's, milestone LT2u.)
+        let prog = self.prog;
+        let own_targs = self.own_targs.take();
+        let creg = callee.and_then(|f| match own_targs {
+            Some(t) => prog.call_regions(f, t),
+            None => prog.regions_of(&prog.funcs[f]),
+        });
         let clamp = std::mem::take(&mut self.clamp_next);
         let mut views = Vec::new();
         let mut from = Vec::new();
@@ -6126,7 +6147,7 @@ impl<'a> Builder<'a> {
                     // lifetimes only, beside other sources: a view made
                     // through what it holds, not through it. Milestone LT1,
                     // LD20, m1.)
-                    let held_src = sources.len() > 1 && sources.contains(&i) && self.vs(&a.ty) && callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])).is_some_and(|r| r.held_only(i));
+                    let held_src = sources.len() > 1 && sources.contains(&i) && self.vs(&a.ty) && creg.is_some_and(|r| r.held_only(i));
                     if sources.contains(&i) && !held_src {
                         from.push(v);
                     }
@@ -6179,7 +6200,7 @@ impl<'a> Builder<'a> {
         // what a non-split result routes from each, narrowed to the
         // lifetimes that reach it (`swap`: the source `from` takes in its
         // place). Made before the call: they read the records there.
-        let lt_r = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])).filter(|r| r.split.iter().any(|s| s.is_some()) || r.ret_split.is_some());
+        let lt_r = creg.filter(|r| r.split.iter().any(|s| s.is_some()) || r.ret_split.is_some());
         let mut splits: Vec<(usize, Var, Var, crate::names::regions::Split, Type)> = Vec::new();
         let mut swap: HashMap<Var, Var> = HashMap::new();
         // (A split result's sources per declared lifetime, R3, LD257.)
@@ -6266,7 +6287,7 @@ impl<'a> Builder<'a> {
         // A callee's `'static` positions (milestone LT1, LD31): its own
         // value's (a `str`'s is own.rs's judgement), or what its target
         // holds (LD113: the held set, not the place loan).
-        if let Some(r) = callee.and_then(|f| self.prog.regions_of(&self.prog.funcs[f])) {
+        if let Some(r) = creg {
             for &(i, v) in &arg_vars {
                 let pname = callee.and_then(|f| self.prog.funcs[f].params.get(i).map(|&p| self.prog.funcs[f].locals[p].name.clone())).unwrap_or_default();
                 // (Milestone LT1b-2, LD31 per lifetime: a split argument's
@@ -6302,8 +6323,12 @@ impl<'a> Builder<'a> {
         // its writable parameters reaches, every argument set whose lifetime
         // outlives that place's: routed by its signature, in place of the
         // merge.)
-        if let Some(g) = callee.filter(|g| self.flowing.contains(g)) {
-            self.flow_call(g, params, args, &arg_vars, &held_lend, span, name);
+        // (Milestone LT2u G5, LD613: a call of a program's template given a
+        // plain view flows by its instance's signature into every writable
+        // destination, as Rust's invariance; so does one of such an instance.)
+        let own_flow = own_targs.is_some() || callee.is_some_and(|g| prog.own_instances.contains(&g));
+        if let Some(g) = callee.filter(|g| self.flowing.contains(g) || own_flow) {
+            self.flow_call(g, params, args, &arg_vars, &held_lend, span, name, if own_flow { creg } else { None });
         } else if callee.is_some_and(|g| self.xpart.contains(&g)) {
             let mut lent = views.clone();
             lent.extend(held_lend.iter().map(|x| x.1));

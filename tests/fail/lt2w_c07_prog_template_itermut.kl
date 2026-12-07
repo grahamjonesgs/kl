@@ -1,4 +1,5 @@
 // Milestone LT2w (plan §38.38, LT2u (scope)): a program's template given v.iter_mut().
+// (With LT2u merged: LT2u's text for a writable view at a program's template.)
 fn count_all<I: Iterator>(it: I) -> i64 { it.count() }
 fn main() {
     var v: [dyn]i64 = [];
@@ -6,4 +7,4 @@ fn main() {
     print(count_all(v.iter_mut()), "\n");
 }
 
-// error: `iter.IterMut<i64>` holds a view, and a type parameter stands for a type that can be stored
+// error: `iter.IterMut<i64>` holds a writable view: it can't be a type argument yet

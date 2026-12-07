@@ -481,6 +481,17 @@ fn rename_sample() -> Vec<PathBuf> {
 
 #[test]
 fn rename_keeps_the_program() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // with KL_RENAME_ALL=1 it takes every tests/run file, and
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(rename_keeps_the_program_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn rename_keeps_the_program_on_klc_stack() {
     let mut fails = Vec::new();
     let mut total = 0;
     let progs = rename_sample();
@@ -500,6 +511,17 @@ fn rename_keeps_the_program() {
 /// numbers its length moves), and renaming it back gives the original.
 #[test]
 fn rename_to_other_names() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // with KL_RENAME_ALL=1 it takes every tests/run file, and
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(rename_to_other_names_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn rename_to_other_names_on_klc_stack() {
     let mut fails = Vec::new();
     let progs = rename_sample();
     let take = if std::env::var_os("KL_RENAME_ALL").is_some() { progs.len() } else { 8 };
@@ -593,6 +615,16 @@ fn fuzz_steps() -> (usize, usize) {
 
 #[test]
 fn fuzz_every_position() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_every_position_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn fuzz_every_position_on_klc_stack() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/run");
     let (step, rename_step) = fuzz_steps();
     let mut fails = Vec::new();
@@ -1378,6 +1410,17 @@ fn rename_requests_odd_places() {
 
 #[test]
 fn same_def_maps_each_definition() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // with KL_RENAME_ALL=1 it takes every tests/run file, and
+    // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
+    // thread's 2 MB in a debug build.
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(same_def_maps_each_definition_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn same_def_maps_each_definition_on_klc_stack() {
     // Each definition of a program found again by its declaration, and
     // by no other kind of definition declared there.
     for p in rename_sample() {
@@ -1407,7 +1450,8 @@ fn declarations_are_unique() {
     // On klc's own stack, as the language server runs (main.rs `STACK`):
     // tests/fail/lt2w_fr1_g07_deep_ro_filters.kl's 18 nested `filter`s are
     // too deep for a test thread's 2 MB in a debug build (main's checker
-    // overflows the same way on it).
+    // overflows the same way on it), and so are tests/run/lt2u_fr3_g*'s
+    // types nested 300 deep (main's programs).
     let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(declarations_are_unique_on_klc_stack).unwrap();
     if let Err(e) = t.join() {
         std::panic::resume_unwind(e);
@@ -2712,6 +2756,61 @@ fn hover_store_effect_lt1p() {
     assert!(s.contains("fn S.set(var self, t: str<'a>)") && s.contains("a store effect"), "{s}");
     let l = hover_at(&mut h, text, "s.len()", 3);
     assert!(!l.contains("a store effect"), "{l}");
+}
+
+/// T1 (milestone LT2u, LD625): a call of a program's template given a
+/// plain view says so on hover; a call given an `i64` doesn't.
+#[test]
+fn lt2u_own_call_hover() {
+    const PROG: &str = "fn id<T>(x: T) -> T { x }\nfn main() {\n    let s = format(\"hello\");\n    let t = id(s[0..2]);\n    print(t, id(5), \"\\n\");\n}\n";
+    let mut h = Harness::new(Target::X86_64Linux);
+    h.open(FIX_MAIN, PROG);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, PROG, "id(s[0..2])", 0);
+    assert!(t.contains("`id<str>` is given a plain view (`str`)") && t.contains("its result views what `x` view") && t.contains("plan §38.37"), "{t}");
+    let t = hover_at(&mut h, PROG, "id(5)", 0);
+    assert!(!t.contains("plain view"), "{t}");
+    // (Only the parameters of the result's classes: `pick`'s result routes
+    // from `b` only, NIT 1 of the final verification.)
+    const PICK: &str = "fn pick<A: Copy, B: Copy>(a: A, b: B) -> B { b }\nfn main() {\n    let s = format(\"hello\");\n    let t = pick(s[0..1], s[1..2]);\n    print(t, \"\\n\");\n}\n";
+    h.open(FIX_MAIN, PICK);
+    let t = hover_at(&mut h, PICK, "pick(s[0..1]", 0);
+    assert!(t.contains("its result views what `b` view") && !t.contains("`a`"), "{t}");
+    h.open(FIX_MAIN, PROG);
+    // (A method call: over its name too, NIT 1 of the built review.)
+    const PROG2: &str = "struct B<T> { v: T }\nimpl<T: Copy> B<T> { fn pick(self, y: T) -> T { y } }\nfn main() {\n    let s = format(\"hello\");\n    let b = B { v: s[0..1] };\n    let t = b.pick(s[1..2]);\n    print(t, \"\\n\");\n}\n";
+    h.open(FIX_MAIN, PROG2);
+    assert!(h.diagnostics(FIX_MAIN).is_empty(), "{:?}", h.diagnostics(FIX_MAIN));
+    let t = hover_at(&mut h, PROG2, "pick(s[1", 0);
+    assert!(t.contains("is given a plain view (`str`)"), "{t}");
+}
+
+/// MAJOR 2 of LT2u's fix round 1 check: the language server's check of a
+/// recursive generic type holding views (the check's t02, t09, t11, t12,
+/// t13, and a generic view struct holding itself) ends with the refusal,
+/// and so does every text on the way to it (each line typed), with no
+/// stack overflow.
+#[test]
+fn lt2u_recursive_views_no_overflow() {
+    let progs = [
+        "struct D<'a> { s: str }\nstruct List<T> { v: T, next: Option<box List<T>> }\nfn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }\nfn main() {\n    let s = format(\"hello\");\n    let l = two(D { s: s[0..2] }, D { s: s[1..3] });\n    let t = l.next;\n}\n",
+        "struct List<T> { v: T, next: Option<box List<T>> }\nfn main() {\n    var r: str = \"\";\n    let s = format(\"hello\");\n    let l = List { v: s[0..2], next: Some(box List { v: s[1..3], next: None }) };\n    match l.next { Some(b) => { let t = *b; r = t.v; } None => {} }\n    print(r, \"\\n\");\n}\n",
+        "struct Tree<T> { v: T, kids: [dyn]Tree<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = Tree { v: s[0..2], kids: [] };\n    t.kids.push(Tree { v: s[1..3], kids: [] });\n    print(t.kids[0].v, \"\\n\");\n}\n",
+        "enum L<T> { Nil, Cons(T, box L<T>) }\nfn main() {\n    let s = format(\"hello\");\n    let l = L.Cons(s[0..2], box L.Nil);\n    match l { L.Cons(x, _) => print(x, \"\\n\"), L.Nil => {} }\n}\n",
+        "struct List<T> { v: T, next: Option<box List<T>> }\nfn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }\nfn main() {\n    let s = format(\"hello\");\n    print(len1(s[0..2]), \"\\n\");\n}\n",
+        "struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }\nfn main() {\n    let s = format(\"hello\");\n    var t = L { s: s[0..2], v: 1, kids: [] };\n    t.kids.push(L { s: s[1..3], v: 2, kids: [] });\n    print(t.kids[0].s, \"\\n\");\n}\n",
+    ];
+    let mut h = Harness::new(Target::X86_64Linux);
+    for p in progs {
+        for (k, _) in p.match_indices('\n') {
+            h.open(FIX_MAIN, &p[..k + 1]);
+            let _ = h.diagnostics(FIX_MAIN);
+        }
+        h.open(FIX_MAIN, p);
+        let ds = h.diagnostics(FIX_MAIN);
+        assert!(ds.iter().any(|d| d.get("message").str().is_some_and(|m| m.contains("holds itself (in `"))), "{p}\n{ds:?}");
+        let _ = hover_at(&mut h, p, "main", 0);
+    }
 }
 
 /// Milestone LT1+, T3: main's "can't store `t`" on a setter whose value's

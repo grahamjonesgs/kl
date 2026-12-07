@@ -9,4 +9,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2_s09_generic_enum_payload_static.kl:6:17: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s09_generic_enum_payload_static.kl:8:5: error: `s` is dropped here, at the end of its block, while a view of it is in use

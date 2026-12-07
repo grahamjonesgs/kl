@@ -1,0 +1,11 @@
+// Milestone LT2u (plan §38.37.16): the fix round 1 check's probe t13 (MAJOR 2: klc overflowed its stack); List<str> formed only in a template's instance, refused, fail closed.
+// crash check: the recursive List<T> formed only inside a template at T = str
+// (no written type, no literal in concrete code).
+struct List<T> { v: T, next: Option<box List<T>> }
+fn len1<T>(x: T) -> i64 { let l = List { v: x, next: None }; 1 }
+fn main() {
+    let s = format("hello");
+    print(len1(s[0..2]), "\n");
+}
+
+// error: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type

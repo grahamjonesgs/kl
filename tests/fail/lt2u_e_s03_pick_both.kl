@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe e_s03_pick_both (rustc refuses it); ref (LT2u-e: E4, `Ev::Args`).
+fn pick<T>(a: T, b: T) -> T { a }
+fn main() { var n = 1; let p = pick(&n, &n); *p = 2; print(n, "\n"); }
+
+// error: `*i64` holds a writable view: it can't be a type argument yet

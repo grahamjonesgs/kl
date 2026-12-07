@@ -104,6 +104,9 @@ pub struct FnSig {
     /// parameter (`where Bx<I.Item>: Weigh`, the verification's MAJOR 5):
     /// in force only while it is resolved and checked.
     pub local_assumptions: Vec<(Type, crate::types::TraitInst)>,
+    /// Its `T: 'a` bounds (milestone LT2u, LD604): each of its type
+    /// parameters with a lifetime's name it outlives (`static` included).
+    pub t_outlives: Vec<(ParamId, String)>,
     /// A trait function's receiver (milestone W).
     pub recv: Option<ast::Recv>,
     /// Its lifetimes (milestone LT1, plan §38.5.1): None for a function
@@ -941,7 +944,20 @@ impl Globals {
             return Type::Error;
         }
         let mut ok = true;
+        // (A written type of a program's generic struct or enum, or of one
+        // of klc's view structs, given a read-only plain view: admitted,
+        // milestone LT2u G1, LD607; a program's marked a view struct, G4.)
+        let tmpl_ok = match template {
+            (false, id) => !self.structs[id].name.starts_with('$') || self.structs[id].views,
+            (true, id) => !self.enums[id].name.starts_with('$') || self.enums[id].views,
+        };
+        let mut admitted = false;
         for (t, a) in ts.iter().zip(args) {
+            let d = self.defs();
+            if tmpl_ok && crate::check::plainargs::is_pva(t, &d) && !crate::check::plainargs::pva_writable(t, &d) && !crate::types::closure_held(t, &d) {
+                admitted = true;
+                continue;
+            }
             ok &= self.type_arg_ok(t, a.span, diags);
         }
         if !ok || ts.iter().any(Type::contains_error) {
@@ -963,13 +979,17 @@ impl Globals {
         // `T = i64` on `iter.Iter<i64>`.
         crate::ide::inst(name.span, &params, &ts);
         let d = self.defs();
-        match template {
+        let t = match template {
             (false, id) => Type::Struct(crate::types::struct_instance(id, ts, d)),
             (true, id) => {
                 let inst = crate::types::enum_instance(id, ts, d);
                 self.enums[id].ty(inst)
             }
+        };
+        if admitted {
+            crate::lt2u::mark(&t, &self.defs());
         }
+        t
     }
 
     /// Report a generic struct or enum `n` written without its type
@@ -1018,7 +1038,14 @@ impl Globals {
                     let storable = |x: &Type| storable_arg(x, &defs).is_ok();
                     let collect = "collect the values and pass an owning iterator (`xs.into_iter()`)";
                     let h = if self.lib_callee.get() { collect.to_string() } else { crate::types::iter_fn_help(t, &defs, &storable).unwrap_or_else(|| collect.to_string()) };
-                    d.note(None, "klc's borrowing iterators (`iter()`, `bytes()`, `copied()`) reach klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.29, LT2u)").help(h)
+                    // (Milestone LT2u: a read-only one is taken; what is left is
+                    // a writable view, LT2w's, or klc's templates outside its set.)
+                    let note = if crate::check::plainargs::pva_writable(t, &defs) {
+                        "a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)"
+                    } else {
+                        "klc's borrowing iterators reach klc's adapters, consumers and your generic code, but not klc's other templates yet (plan §38.37, LD617)"
+                    };
+                    d.note(None, note).help(h)
                 } else {
                     d.help(help)
                 }
@@ -1122,11 +1149,19 @@ impl Globals {
                 Some(b) => format!("a `{}`", b.name()),
             };
             let iter = crate::types::is_iterator(both, &defs);
-            diags.push(
-                Diag::error(span, format!("{what} can't hold {}, which is both an owner and a view: `{}`", if iter { "this iterator" } else { "this value" }, self.show(both)))
+            // (A value holding no closure, a type of yours given a plain view
+            // with an owner field, `H<str>` (milestone LT2u, NIT 4 of the fix
+            // round 2 check): its own words, no closure.)
+            let mut cs = Vec::new();
+            crate::types::held_closures(both, &defs, &mut cs);
+            let error = Diag::error(span, format!("{what} can't hold {}, which is both an owner and a view: `{}`", if iter { "this iterator" } else { "this value" }, self.show(both)));
+            diags.push(if cs.is_empty() {
+                error.note(None, "it owns memory and holds a view; a tuple, `Option` or `Result` can't be both").help("keep it in a local variable of its own, or hold owners (a String) or indexes instead of the views")
+            } else {
+                error
                     .note(None, if iter { "an iterator is an owner (it moves), and one holding a closure that holds a view is a view too; a tuple, `Option` or `Result` can't be both" } else { "it owns memory and holds a closure that holds a view; a tuple, `Option` or `Result` can't be both" })
-                    .help("use it where it is made (`.sum()`, a `for` loop), or give its closure what it needs by value (`move`)"),
-            );
+                    .help("use it where it is made (`.sum()`, a `for` loop), or give its closure what it needs by value (`move`)")
+            });
             return true;
         }
         let Some(b) = b else {
@@ -1835,6 +1870,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                 wheres: Vec::new(),
                 local_bounds: Vec::new(),
                 local_assumptions: Vec::new(),
+                t_outlives: Vec::new(),
             });
         }
     }
@@ -2265,8 +2301,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
             // checked by them, not by the one-input rule (but main's E4
             // error for a view with no view parameter at all).
             let rg = regions::of_fn(&g, &dl, f, id, &params, &ret, diags);
+            // (Its `T: 'a` bounds, by parameter: milestone LT2u, LD604.)
+            let touts: Vec<(ParamId, String)> = f.t_outlives.iter().filter_map(|(n, l)| gens.iter().copied().find(|&p| g.params[p].name == *n).map(|p| (p, l.name.clone()))).collect();
             let by_regions = rg.as_ref().is_some_and(|r| r.by_regions) && !crate::types::view_sources(&params, &ret, &defs).is_some_and(|v| v.is_empty());
             g.funcs[id].regions = rg.map(std::rc::Rc::new);
+            g.funcs[id].t_outlives = touts;
             if let Some(rt) = &f.ret
                 && !static_view
                 && !by_regions
@@ -3035,6 +3074,7 @@ fn method_name(g: &mut Globals, module: &ast::Module, f: &ast::FnDecl, md: &ast:
         wheres: Vec::new(),
         local_bounds: Vec::new(),
         local_assumptions: Vec::new(),
+                t_outlives: Vec::new(),
     });
 }
 

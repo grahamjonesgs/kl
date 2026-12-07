@@ -1,0 +1,7 @@
+// Milestone LT2u (plan §38.37): probe u_w09_store_back_copy (rustc accepts it); ref (LD641 as built: call results are children, LD21).
+struct Rest<'a> { s: str, n: i64 }
+fn id<T>(x: T) -> T { x }
+impl Rest { fn again(var self) { self.s = id(self.s); self.n += 1; } }
+fn main() { let t = format("hello"); var r = Rest { s: t[..], n: 0 }; r.again(); print(r.s, r.n, "\n"); }
+
+// error: can't store this view in `self.s`: through `self`, a `Rest` may only take views of what it holds

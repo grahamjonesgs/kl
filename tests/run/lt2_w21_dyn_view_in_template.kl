@@ -1,0 +1,11 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn sh<T: Show>(x: T) -> i64 { let d: *const dyn Show = &x; d.show() }
+fn main() {
+    let t = format("abcd");
+    print(sh(Rest { s: t[..], n: 2 }), "\n");
+}
+
+// out: 6

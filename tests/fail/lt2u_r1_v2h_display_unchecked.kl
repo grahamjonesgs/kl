@@ -1,0 +1,7 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe v2h_display_unchecked (no Rust twin); B1: a `print` instance is G2-checked (G2e).
+// V2/V3: is the Display instance reached by print G2-checked?
+struct Wrap<T> { v: T }
+impl<T: Display> Display for Wrap<T> { fn fmt(self, f: *Formatter) { let r: *const T = &self.v; f.write(*r); } }
+fn main() { let s = format("hello"); let w = Wrap { v: s[0..2] }; print(w, "\n"); }
+
+// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)

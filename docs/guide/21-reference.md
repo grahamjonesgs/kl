@@ -1780,13 +1780,21 @@ error: mismatched types: expected [3]i64, found [2]i64
   whose type arguments hold no such view: `t + x` is refused where
   `t.add(x)` is); user slicing through
   `Index` (`g[a..b]`) isn't there; `3.into()` is an `i64`. **Views in
-  generic code** (milestone V-a, chapters 6, 10, 12): only views held
-  inside closures pass through a program's type arguments (no `pair(s, n)`
-  of a `str`); read-only plain views pass only into klc's own iterators
-  and adapters (milestone LT2, chapter 12: `xs.iter()`, `bytes()`,
-  `copied()`), and writable ones only from `iter_mut()` (milestone LT2w:
-  `v.iter_mut().map(..)`, never kept in an owner, read-only in `filter`'s
-  closure), not into a program's generic code (LT2u), not
+  generic code** (milestones V-a, LT2, LT2w, LT2u; chapters 6, 10, 12):
+  views held inside closures pass through type arguments; read-only plain
+  views pass into klc's own iterators and adapters (`xs.iter()`,
+  `bytes()`, `copied()`) and into a program's generic functions, structs,
+  enums and `impl`s, each instance checked as if written for its types
+  (an error there names the instance), a type parameter's views one
+  lifetime (`T: 'a` read), a call storing through a writable parameter by
+  its signature; writable ones only from `iter_mut()` through klc's
+  adapters (milestone LT2w: `v.iter_mut().map(..)`, never kept in an
+  owner, read-only in `filter`'s closure), not into a program's generic
+  code (a later step); not a `str` kept in a template's `[dyn]T` (static
+  storage), not a view captured by a closure in a template, not a view
+  bound by reference to a part of a `T` (`match o { Some(v) => &v }`),
+  not into klc's templates outside its iterators (`pop`, `sort_by_key`),
+  not
   into a `[dyn]str` but a local's (`collect` of strs, LT2x), not through a trait object
   ("not yet: a trait object of klc's borrowing iterator `iter.Iter<i64>`",
   or for an adapter "not yet: a trait object of `S`: it holds klc's

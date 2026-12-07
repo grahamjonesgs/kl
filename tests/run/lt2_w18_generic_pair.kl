@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+struct Pair<T> { a: T, b: T }
+fn mk<T>(a: T, b: T) -> Pair<T> { Pair { a: a, b: b } }
+fn main() {
+    let s = format("abcd");
+    let p = mk(s[0..2], s[2..4]);
+    print(p.a, " ", p.b, "\n");
+}
+
+// out: ab cd

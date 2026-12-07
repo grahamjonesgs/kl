@@ -166,11 +166,48 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         }
     }
     // The admitted instances (milestone LT2, LD221, LD244): made or reached
-    // by an admitted call, or from an admitted instance, to a fixpoint; the
-    // backstop on them (LD226).
-    let admitted = m.admitted_instances(prog);
+    // by an admitted call, or from an admitted instance, to a fixpoint.
+    // With LT2u (plan §38.37.16, the built review's B1): also every
+    // instance of a program's template given a read-only plain view however
+    // it was made (a call, a trait call, `for`'s `next`, drop glue, the
+    // lowering's `==`/`<`/`cmp`/`clone`/`print`/`format`, a vtable, a
+    // value), what those reach, and klc's instances whose type arguments
+    // hold a type LT2u marked (G4). The backstop on them (LD226): klc's
+    // templates outside LT2's set refused, a program's checked as concrete
+    // code (G2).
+    // (The instances only mono's bodies made: a recursive one holding
+    // views refused as the checker's are, MAJOR 2 of LT2u's fix round 1
+    // check.)
+    crate::lt2u::recursive_views(&prog.defs(), &prog.type_spans, diags);
+    let flagged = m.admitted_instances(prog);
+    let n_flagged = flagged.len();
+    let (admitted, own_ids) = lt2u_admitted(prog, &m, flagged);
+    let lt2u = admitted.len() > n_flagged || !prog.admitted.own.is_empty() || !prog.admitted.own_values.is_empty();
     if !admitted.is_empty() && !diags.has_errors() {
-        m.backstop(prog, &admitted, diags);
+        m.backstop(prog, &admitted, lt2u, diags);
+    }
+    // Every other instance given a plain view must be one of the earlier
+    // milestones' routes (J, V-a, J-b, LT-S, LT2's set): refused if not
+    // (the backstop's default, B1).
+    if !diags.has_errors() {
+        m.unaccounted(prog, &admitted, &own_ids, diags);
+    }
+    // The instances of a program's templates given a plain view (milestone
+    // LT2u, plan §38.37.2 G2): their regions (G3), then each checked as
+    // concrete code.
+    if !own_ids.is_empty() && !diags.has_errors() {
+        for &id in &own_ids {
+            let (g, targs) = prog.funcs[id].inst.clone().unwrap();
+            if !prog.inst_regions.contains_key(&(g, targs.clone())) {
+                let r = crate::lt2u::inst_regions(prog, g, &targs);
+                prog.inst_regions.insert((g, targs), std::rc::Rc::new(r));
+            }
+        }
+        prog.own_instances = own_ids.iter().copied().collect();
+        // (LD636: those reached from klc's library instances, whose
+        // callers route no flow.)
+        let lt2_reached: std::collections::HashSet<FuncId> = m.reach.iter().filter(|(by, to, _)| own_ids.contains(to) && by.is_some_and(|f| prog.funcs[f].inst.as_ref().is_some_and(|(g, _)| crate::lt2u::lib_template(prog, *g)))).map(|x| x.1).collect();
+        crate::lt2u::check_instances(prog, &own_ids, &lt2_reached, &|p, id, d| m.chain(p, id, d), diags);
     }
     // The mixed rule on the instances' types (milestone V-a, VA29).
     if !diags.has_errors() {
@@ -187,6 +224,44 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         recheck(prog, first, &admitted, diags);
         traits::recheck_drops(prog, diags);
     }
+}
+
+/// The admitted instances and LT2u's checked ones (plan §38.37.16, B1 of
+/// the built review). `flagged` are LT2's (an admitted call's reach). The
+/// seeds added: every instance of a program's template whose type
+/// arguments hold a read-only plain view, however made, and every instance
+/// of klc's whose type arguments hold a type LT2u marked (G4); then all
+/// they reach, to a fixpoint. The checked ones (G2): the program's
+/// templates' instances in that set given a plain view.
+fn lt2u_admitted(prog: &Program, m: &Mono, flagged: std::collections::HashSet<FuncId>) -> (std::collections::HashSet<FuncId>, Vec<FuncId>) {
+    use crate::check::plainargs as pa;
+    let d = prog.defs();
+    let mut set = flagged;
+    for &id in m.insts.values() {
+        let Some((g, targs)) = &prog.funcs[id].inst else { continue };
+        let lib = crate::lt2u::lib_template(prog, *g);
+        if !lib && targs.iter().any(|a| crate::lt2u::ro_pva(a, &d)) || lib && targs.iter().any(|a| crate::lt2u::holds_marked(a, &d)) {
+            set.insert(id);
+        }
+    }
+    loop {
+        let n = set.len();
+        for &(by, to, _) in &m.reach {
+            if by.is_some_and(|f| set.contains(&f)) {
+                set.insert(to);
+            }
+        }
+        if set.len() == n {
+            break;
+        }
+    }
+    let mut own: Vec<FuncId> = set
+        .iter()
+        .copied()
+        .filter(|&id| prog.funcs[id].inst.as_ref().is_some_and(|(g, targs)| !crate::lt2u::lib_template(prog, *g) && targs.iter().any(|a| pa::is_pva(a, &d))))
+        .collect();
+    own.sort_unstable();
+    (set, own)
 }
 
 /// The differential recheck of the instances (milestone U, D19 as built,
@@ -211,6 +286,10 @@ fn recheck(prog: &Program, first: FuncId, admitted: &std::collections::HashSet<F
     let va = |id: FuncId| {
         let Some((t, targs)) = &prog.funcs[id].inst else { return false };
         if admitted.contains(&id) && targs.iter().any(|a| crate::check::plainargs::is_pva(a, &d)) {
+            return true;
+        }
+        // (LT2u's instances: checked as concrete code already, G2.)
+        if prog.own_instances.contains(&id) {
             return true;
         }
         prog.funcs[*t].tparams.iter().zip(targs).any(|(q, a)| {
@@ -407,7 +486,7 @@ impl Mono {
             let span = e.span;
             // (An admitted call, milestone LT2: what it makes or reaches is
             // admitted.)
-            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c));
+            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c) || prog.admitted.own(*c)) || matches!(&e.kind, H::FuncRef(g, ts) if !prog.admitted.own_values.is_empty() && prog.admitted.own_values.contains(&(*g, ts.clone())));
             // An associated constant (milestone I): its value.
             traits::resolve_assoc_const(prog, e, diags);
             // A trait's method (milestone W): resolved for its `Self`.
@@ -436,9 +515,7 @@ impl Mono {
         let r = self.instance_made(prog, g, targs, at, span, diags);
         // (Every reach, made now or before: the admitted flag's edges,
         // milestone LT2, LD244.)
-        if let Some(id) = r
-            && !prog.admitted.calls.is_empty()
-        {
+        if let Some(id) = r {
             let by = match at {
                 By::Func(f) => Some(f),
                 By::Global(_) => None,
@@ -576,7 +653,7 @@ impl Mono {
     /// instance made or reached, to a fixpoint.
     fn admitted_instances(&self, prog: &Program) -> std::collections::HashSet<FuncId> {
         let mut set: std::collections::HashSet<FuncId> = std::collections::HashSet::new();
-        if prog.admitted.calls.is_empty() {
+        if !prog.admitted.any() {
             return set;
         }
         for &(_, to, adm) in &self.reach {
@@ -601,7 +678,7 @@ impl Mono {
     /// admitted instance with a plain view type argument for a parameter
     /// its template doesn't admit (a template outside klc's audited set: a
     /// program's, reached through a bound) is refused here.
-    fn backstop(&self, prog: &Program, admitted: &std::collections::HashSet<FuncId>, diags: &mut Diags) {
+    fn backstop(&self, prog: &Program, admitted: &std::collections::HashSet<FuncId>, lt2u: bool, diags: &mut Diags) {
         use crate::check::plainargs as pa;
         let d = prog.defs();
         let mut ids: Vec<FuncId> = admitted.iter().copied().collect();
@@ -631,21 +708,105 @@ impl Mono {
                 }
                 at = by;
             }
-            let lib = prog.funcs[*g].name.starts_with('$') || prog.funcs[*g].name.starts_with("impl#") && ident.is_some();
+            let lib = crate::lt2u::lib_template(prog, *g);
+            // (A program's template: checked as concrete code, milestone
+            // LT2u G2, not refused here.)
+            if !lib {
+                continue;
+            }
             let owning = ["$iter.IntoIter", "$iter.BoxIter"].iter().any(|k| ident.as_deref().is_some_and(|i| i.contains(&format!("for {k}::"))));
             let diag = if owning {
                 Diag::error(span, format!("not yet: `{what}` would give a plain view (`{qn} = {shown}`) beside a borrowing iterator"))
                     .note(None, "an owning iterator (`into_iter()`) isn't in the set of klc's templates that take views (plan §38.29.13, LD244)")
                     .help("collect one side first, or loop over the two in concrete code")
-            } else if lib {
-                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set (or LT2w's W_SET, for a writable one)"))
+            } else if lt2u {
+                // (Reached from a program's template given a plain view,
+                // milestone LT2u: klc's templates outside LT2's set aren't
+                // checked as instances, LD617 as built.)
+                Diag::error(span, format!("not yet: `{what}` (klc's library) would get a plain view (`{qn} = {shown}`) from a template of yours"))
+                    .note(None, "klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)")
+                    .help("write it for the concrete type, or loop over the elements in concrete code")
             } else {
-                Diag::error(span, format!("not yet: `{what}` would get a plain view (`{qn} = {shown}`) through klc's library"))
-                    .note(None, "a program's generic code takes no views yet (plan §38.29.12, LT2u): klc's iterators reach it here through a bound")
-                    .help("write it for the concrete type, or give it owned values (`.copied()`, `String`s)")
+                Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set (or LT2w's W_SET, for a writable one)"))
             };
             diags.push(self.chain(prog, id, diag));
             return;
+        }
+    }
+
+    /// The backstop's default (plan §38.37.16, the built review's B1): an
+    /// instance given a plain view that isn't admitted (LT2's reach, LT2u's
+    /// checked instances and theirs, `lt2u_admitted`) must be taken by one
+    /// of the earlier milestones' routes, else it is refused. For each
+    /// parameter `q` given a plain view `a`:
+    /// - J's call-only or result-only verdict, or V-a's view verdict, on `q`;
+    /// - klc's `$slice` functions with `a` a `str` or an LT-S element (J-b's
+    ///   JD36, LT-S's rule 8);
+    /// - klc's template in LT2's set with `q` listed (an implicit call of
+    ///   one: `!=` of view structs, a `for`'s `next`);
+    /// - or the instance is made or reached by an instance of klc's taken
+    ///   by one of these (LD244's reach).
+    fn unaccounted(&self, prog: &Program, admitted: &std::collections::HashSet<FuncId>, own: &[FuncId], diags: &mut Diags) {
+        use crate::check::plainargs as pa;
+        let d = prog.defs();
+        let routed = |id: FuncId| -> Option<(crate::types::ParamId, Type)> {
+            let (g, targs) = prog.funcs[id].inst.as_ref()?;
+            let lib = crate::lt2u::lib_template(prog, *g);
+            let ident = pa::identity(&prog.funcs[*g].name, &d);
+            let listed = ident.as_deref().and_then(pa::admits).unwrap_or(&[]);
+            prog.funcs[*g].tparams.iter().zip(targs).find_map(|(q, a)| {
+                if !pa::is_pva(a, &d) {
+                    return None;
+                }
+                let ff = match prog.params[*q].of {
+                    crate::types::ParamOf::Func(f) => f,
+                    _ => *g,
+                };
+                let j = [ff, *g].iter().any(|&f| prog.verdicts.is_call_only(f, *q) || prog.verdicts.is_result_only(f, *q));
+                let va = prog.view_verdicts.as_ref().is_some_and(|v| matches!(v.admits.get(q), Some(None)));
+                let jb = lib && ident.as_deref().is_some_and(|i| i.starts_with("$slice.")) && (*a == Type::Str || crate::types::lts_elem(a, &d));
+                let set = lib && listed.contains(&prog.params[*q].name.as_str());
+                (!(j || va || jb || set)).then(|| (*q, a.clone()))
+            })
+        };
+        let mut ok: std::collections::HashSet<FuncId> = admitted.clone();
+        ok.extend(own.iter().copied());
+        let mut bad: Vec<(FuncId, crate::types::ParamId, Type)> = Vec::new();
+        let mut ids: Vec<FuncId> = self.insts.values().copied().filter(|id| !ok.contains(id)).collect();
+        ids.sort_unstable();
+        for id in ids {
+            let Some((_, targs)) = &prog.funcs[id].inst else { continue };
+            if !targs.iter().any(|a| pa::is_pva(a, &d)) {
+                continue;
+            }
+            match routed(id) {
+                Some((q, a)) => bad.push((id, q, a)),
+                None => {
+                    ok.insert(id);
+                }
+            }
+        }
+        // (LD244's reach: made or reached by an instance that is taken, or
+        // given no plain view at all: `IntoIter<str>`'s `next` from
+        // `position` on it, J-b's rows, or from a program's `mk<I:
+        // Iterator>` at `I = IntoIter<str>`. Admitted and LT2u's are in `ok`
+        // already; concrete code's own reach isn't a route.)
+        loop {
+            let n = bad.len();
+            let still: std::collections::HashSet<FuncId> = bad.iter().map(|x| x.0).collect();
+            bad.retain(|(id, ..)| !self.reach.iter().any(|(by, to, _)| to == id && by.is_some_and(|f| !still.contains(&f) && prog.funcs[f].inst.is_some())));
+            if bad.len() == n {
+                break;
+            }
+        }
+        if let Some((id, q, a)) = bad.first() {
+            let g = prog.funcs[*id].inst.as_ref().unwrap().0;
+            let what = prog.funcs[*id].sym.as_ref().map_or_else(|| crate::names::shown_msg(&prog.funcs[g].name), |s| s.1.clone());
+            let shown = crate::types::type_name(a, d, Form::Shown);
+            let span = self.made_by.get(id).map_or(prog.funcs[*id].span, |(_, s)| *s);
+            let diag = Diag::error(span, format!("not yet: `{what}` would get a plain view (`{} = {shown}`) by a route klc doesn't check", prog.params[*q].name))
+                .note(None, "an instance given a plain view must be checked as concrete code, or be in klc's audited set (plan §38.37.16)");
+            diags.push(self.chain(prog, *id, diag));
         }
     }
 

@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_c15_into_iter_view_structs (rustc accepts it); ref (G2a/G2b: IntoIter's raw forms at [dyn]Words).
+struct Words<'a> { src: str, pos: i64 }
+fn count<T>(v: [dyn]T) -> i64 { var n = 0; for _ in v { n += 1; } n }
+fn main() { let t = format("ab"); var ws: [dyn]Words = []; ws.push(Words { src: t[..], pos: 0 }); print(count(ws), "\n"); }
+
+// error: `for` can't give `_` the elements by value: each is a `T`, which may own memory

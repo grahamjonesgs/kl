@@ -1,0 +1,28 @@
+// Milestone LT2u (plan §38.37): probe b03_core03_collect_partition_strs (rustc refuses it); ref (LT2's R3′, unchanged).
+// The library's own projection-at-storage results. collect<B:
+// FromIterator<Self.Item>>(self) -> B with Self = Words (the PVA) and
+// B = [dyn]str (not a PVA): R3 looks for PVAs in the result B = [dyn]str and
+// finds none; from_iter<T = str> is an inner call of collect's instance,
+// not a B1 call. partition's result ([dyn]Self.Item, [dyn]Self.Item) is
+// ([dyn]str, [dyn]str) by projection. Neither result is view-like at the
+// caller: no loans, and own.rs reads their elements as static.
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let t = format("let x = 1");
+    let ws: [dyn]str = Words { src: t[..], pos: 0 }.collect();
+    let (a, b) = Words { src: t[..], pos: 0 }.partition(|w| w.len > 1);
+    drop(t);
+    print(ws[0], a[0], b[0], "\n");
+}
+
+// error: the method `Iterator.partition` would put views in `[dyn]str`, whose elements klc reads as static or untracked

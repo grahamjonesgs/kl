@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe e_s04_put_writable (rustc refuses it); ref (LT2u-e: E5, G5 flow of a writable view).
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() { var all: [dyn]*i64 = []; var n = 1; put(&all, &n); print(n, "\n"); *all[0] = 2; }
+
+// error: `*i64` holds a writable view: it can't be a type argument yet

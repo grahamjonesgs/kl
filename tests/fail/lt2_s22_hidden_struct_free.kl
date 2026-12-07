@@ -7,4 +7,4 @@ fn main() {
     print(b.items[0], "\n");
 }
 
-// error: lt2_s22_hidden_struct_free.kl:5:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s22_hidden_struct_free.kl:2:73: error: `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static

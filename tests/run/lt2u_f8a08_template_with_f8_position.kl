@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37.16): main 15b0368 (LT1p-c, F8) merged; F8 x LT2u.
+// a template with an F8 position and a plain view parameter.
+fn put<'a, T>(p: *str<'a>, t: str<'a>, x: T) -> T { *p = t; x }
+fn main() {
+    var x: str = "long";
+    let s = format("hello");
+    let k = format("k");
+    let r = put(&x, s[0..2], k[..]);
+    print(x, r, "\n");
+}
+
+// out: hek

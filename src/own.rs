@@ -17,6 +17,14 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     }
 }
 
+/// `check` of the functions `ids` only, as concrete code (milestone LT2u,
+/// G2c: the instances given a plain view).
+pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
+    for &id in ids {
+        StaticStrs::new(prog, &prog.funcs[id], id).run(diags);
+    }
+}
+
 /// What own.rs judges of a function's str holders (milestone LT2x, plan
 /// §38.36.2, X4, LD557, LD587): its `[dyn]str`/`[N]str` locals that may
 /// hold a str that isn't static; the spans of the holder-typed expressions
@@ -518,7 +526,7 @@ impl<'a> StaticStrs<'a> {
             // a local value (it can't be stored when it does, milestone O).
             H::Variant(eid, _, _) if defs.enums[*eid].generic.is_some() => {}
             // Nor a view enum's payload (milestone V-b).
-            H::Variant(eid, _, _) if defs.enums[*eid].views => {}
+            H::Variant(eid, _, _) if defs.enums.is_views(*eid) => {}
             H::Variant(eid, vi, xs) => {
                 let def = &defs.enums[*eid];
                 for x in xs.iter().filter(|x| x.ty == Type::Str) {
@@ -527,10 +535,19 @@ impl<'a> StaticStrs<'a> {
             }
             // A `str` given at a `'static` position of a signature
             // (milestone LT1, LD31): own.rs's judgement.
-            H::Call(f, _, args, _) if let Some(r) = self.prog.regions_of(&self.prog.funcs[*f]) => {
+            H::Call(f, targs, args, c) if let Some(r) = if self.prog.admitted.own(*c) { self.prog.call_regions(*f, targs) } else { self.prog.regions_of(&self.prog.funcs[*f]) } => {
                 let fd = &self.prog.funcs[*f];
+                // (An `Own` call's parameter types, substituted: milestone LT2u.)
+                let pty = |k: usize| -> Option<Type> {
+                    let t = fd.params.get(k).map(|&p| fd.locals[p].ty.clone())?;
+                    if self.prog.admitted.own(*c) {
+                        let map: Vec<(crate::types::ParamId, Type)> = fd.tparams.iter().copied().zip(targs.iter().cloned()).collect();
+                        return Some(crate::types::subst(&t, &map, self.prog.defs()));
+                    }
+                    Some(t)
+                };
                 for (k, x) in args.iter().enumerate() {
-                    if x.ty == Type::Str && r.static_own(k) && fd.params.get(k).is_some_and(|&p| fd.locals[p].ty == Type::Str) {
+                    if x.ty == Type::Str && r.static_own(k) && pty(k).is_some_and(|t| t == Type::Str) {
                         out.push((x, format!("`{}`'s `'static` parameter `{}`", self.prog.msg_name(*f), fd.locals[fd.params[k]].name)));
                     }
                 }
@@ -631,6 +648,14 @@ impl<'a> StaticStrs<'a> {
             H::Call(f, _, _, c) | H::DynCall(f, _, _, c) if self.prog.admitted.call(*c) => Some(Why { what: format!("what `{}` returns (a view through klc's library)", self.prog.msg_name(*f)), at: None }),
             // (The debug recheck: klc's owning iterators' strs, LT3b's G.)
             H::Call(f, _, _, _) if self.recheck && owning_iter_next(self.prog, *f) => None,
+            // (An `Own` call, milestone LT2u G7: by its instance's routes.)
+            H::Call(f, targs, args, c) if self.prog.admitted.own(*c) => {
+                let fd = &self.prog.funcs[*f];
+                let map: Vec<(crate::types::ParamId, Type)> = fd.tparams.iter().copied().zip(targs.iter().cloned()).collect();
+                let ps: Vec<Type> = fd.params.iter().map(|&p| crate::types::subst(&fd.locals[p].ty, &map, self.prog.defs())).collect();
+                let views = self.prog.call_sources(*f, targs);
+                self.why_result(&ps, &views, args, &self.prog.msg_name(*f))
+            }
             H::Call(f, targs, args, _) => self.why_call(*f, targs, args, &e.ty),
             H::DynCall(f, _, args, _) => self.why_call(*f, &[], args, &e.ty),
             H::CallIndirect(fv, args) => match &fv.ty {
@@ -720,7 +745,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
         (hir::Pat::Variant(vi, ps), Type::Tagged(eid)) => {
             let def = &prog.enums[*eid];
             // (A view enum's payloads, milestone V-b: any str.)
-            let through = through.or((def.generic.is_some() || def.views).then_some(t));
+            let through = through.or((def.generic.is_some() || prog.enums.is_views(*eid)).then_some(t));
             for (k, q) in ps.iter().enumerate() {
                 let Some(ft) = def.variants[*vi].fields.get(k) else { continue };
                 part(prog, q, ft, through, out, &shown);
@@ -728,7 +753,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
         }
         (hir::Pat::Struct(ps), Type::Struct(sid)) => {
             let def = &prog.structs[*sid];
-            let through = through.or((def.tuple || def.views).then_some(t));
+            let through = through.or((def.tuple || prog.structs.is_views(*sid)).then_some(t));
             for (k, q) in ps.iter().enumerate() {
                 let Some((_, ft)) = def.fields.get(k) else { continue };
                 part(prog, q, ft, through, out, &shown);

@@ -523,7 +523,9 @@ pub fn moves_for_drop(t: &Type, d: &Defs) -> Option<String> {
 pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     // (A view struct that holds itself through an owner, `struct List<'a>
     // { s: str, next: Option<box List> }` (milestone LT-S): what the inner
-    // one views is what the outer one does, so it adds nothing.)
+    // one views is what the outer one does, so it adds nothing. A cycle
+    // cut, exact, not a limit: the outer call collects every target the
+    // inner one would, BLOCKER 3's audit.)
     let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
     if vs && VT_STACK.with(|st| st.borrow().contains(t)) {
         return Vec::new();
@@ -573,7 +575,17 @@ pub fn str_holder(t: &Type) -> bool {
 /// elements of type `e` as views: is `e` view-like, not a bare `str`
 /// (static storage, E3), and holding no view closure or V-a view instance?
 pub fn lts_elem(e: &Type, d: &Defs) -> bool {
-    if *e == Type::Str || !view_like(e, d) {
+    // (An instance of a generic struct or enum is never one: if it is
+    // view-like it is a view instance, which `holds_view_instance` below
+    // refuses, and if it isn't, `view_like` does. Answered first, before
+    // `view_like` and `held_closures` walk its fields: a recursive one,
+    // `List<str> { v: str, next: Option<box List<str>> }`, reaches this
+    // question again through its own fields (MAJOR 2 of LT2u's fix round 1
+    // check), and so does a generic view struct's instance on main.)
+    if *e == Type::Str || view_inst_args(e, d).is_some() {
+        return false;
+    }
+    if !view_like(e, d) {
         return false;
     }
     // (A view struct or enum that isn't an instance holds no closure, whose
@@ -599,20 +611,21 @@ pub fn lts_owner(t: &Type, d: &Defs) -> bool {
 /// holding one? (`holds_view_struct` keeps V-b1's meaning for V-b1's own
 /// sites.)
 pub fn holds_held(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 {
-            return false;
-        }
+    // (Through tuples' elements and `Option`s' and `Result`s' arguments
+    // only, which don't cycle: the walk ends at the type's leaves, with no
+    // limit, and the answer is exact at any depth, LT2u's BLOCKER 3 and
+    // MINOR 9.)
+    fn go(t: &Type, d: &Defs) -> bool {
         if view_struct(t, d) || lts_owner(t, d) {
             return true;
         }
         match t {
-            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
-            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d)),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d))),
             _ => false,
         }
     }
-    go(t, d, 0)
+    go(t, d)
 }
 
 /// Is `t` a target of LT-S's held machinery (rule 4, plan §38.5.11): a
@@ -647,20 +660,21 @@ pub fn f8_ptr(t: &Type, d: &Defs) -> bool {
 /// an owning view struct or enum, a rule 1 owner, or a tuple, `Option` or
 /// `Result` holding one (where the mixed rule is lifted)?
 pub fn owning_view_value(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 || !owns(t, d) {
+    // (Structural, as `holds_held`: no limit, exact at any depth.)
+    fn go(t: &Type, d: &Defs) -> bool {
+        if !owns(t, d) {
             return false;
         }
         if lts_owner(t, d) || view_struct(t, d) {
             return true;
         }
         match t {
-            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
-            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d)),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d))),
             _ => false,
         }
     }
-    go(t, d, 0)
+    go(t, d)
 }
 
 fn view_targets_in(t: &Type, d: &Defs) -> Vec<Type> {
@@ -719,8 +733,8 @@ fn view_targets_in(t: &Type, d: &Defs) -> Vec<Type> {
 /// fields may be views, and it lives where views live.
 pub fn view_struct(t: &Type, d: &Defs) -> bool {
     match t {
-        Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.views),
-        Type::Tagged(id) | Type::Enum(id) => d.enums.get(*id).is_some_and(|e| e.views),
+        Type::Struct(id) => d.structs.is_views(*id),
+        Type::Tagged(id) | Type::Enum(id) => d.enums.is_views(*id),
         _ => false,
     }
 }
@@ -728,20 +742,18 @@ pub fn view_struct(t: &Type, d: &Defs) -> bool {
 /// Does a value of type `t` hold a view struct or enum (milestone V-b):
 /// itself, or a tuple, `Option` or `Result` holding one (by value)?
 pub fn holds_view_struct(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 {
-            return false;
-        }
+    // (Structural, as `holds_held`: no limit, exact at any depth.)
+    fn go(t: &Type, d: &Defs) -> bool {
         if view_struct(t, d) {
             return true;
         }
         match t {
-            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
-            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().any(|(_, f)| go(f, d)),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d))),
             _ => false,
         }
     }
-    go(t, d, 0)
+    go(t, d)
 }
 
 /// The view struct or enum a view of type `t` views (milestone V-b, plan
@@ -768,9 +780,14 @@ pub fn viewed_struct(t: &Type, d: &Defs) -> Option<Type> {
 /// at any depth through by-value view struct fields, tuples, `Option`s,
 /// `Result`s and payloads; a type parameter counts as writable.
 pub fn holds_writable(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 {
-            return true;
+    // (Each type is walked once (`seen`): one met again, on its own path (a
+    // view struct holding itself) or beside it, adds nothing the first
+    // visit didn't find, as that visit either goes on or answered `false`.
+    // An exact cut, and the walk ends with no limit, at any depth, LT2u's
+    // BLOCKER 3 and MINOR 9.)
+    fn go(t: &Type, d: &Defs, seen: &mut HashSet<Type>) -> bool {
+        if !seen.insert(t.clone()) {
+            return false;
         }
         match t {
             Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut) => true,
@@ -778,14 +795,14 @@ pub fn holds_writable(t: &Type, d: &Defs) -> bool {
             // A rule 1 owner (milestone LT-S): its elements'; a bare type
             // parameter under an owner isn't (U keeps a template's `[dyn]T`
             // a non-view), nor a `box dyn` (`'static` in LT-S).
-            _ if lts_owner(t, d) => go(owner_elem(t).unwrap(), d, depth + 1),
-            Type::Struct(id) if d.structs[*id].tuple || view_struct(t, d) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
-            Type::Tagged(id) if view_struct(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, depth + 1))),
-            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, depth + 1))),
+            _ if lts_owner(t, d) => go(owner_elem(t).unwrap(), d, seen),
+            Type::Struct(id) if d.structs[*id].tuple || view_struct(t, d) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen)),
+            Type::Tagged(id) if view_struct(t, d) => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| go(f, d, seen))),
+            Type::Tagged(id) => d.enums[*id].generic.as_ref().is_some_and(|(_, args)| args.iter().any(|a| go(a, d, seen))),
             _ => false,
         }
     }
-    go(t, d, 0)
+    go(t, d, &mut HashSet::new())
 }
 
 /// Does the drop glue of a value of type `t` reach the program's `impl
@@ -794,7 +811,10 @@ pub fn holds_writable(t: &Type, d: &Defs) -> bool {
 /// or `[dyn]`'s target's? (A `box dyn` or a type parameter: may.)
 pub fn drop_runs_code(t: &Type, d: &Defs) -> bool {
     fn go(t: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
-        if seen.contains(t) || seen.len() > 64 {
+        // (A type already walked adds nothing: an exact cut, and it ends the
+        // walk, so no size limit is needed; BLOCKER 3 of LT2u's fix round 2
+        // check took out the old one, 64 types, past which it said no.)
+        if seen.contains(t) {
             return false;
         }
         match t {
@@ -876,10 +896,10 @@ pub fn borrowing_iters(t: &Type, d: &Defs) -> Vec<Type> {
 /// `borrowing_iters` with repeats (a `zip` of two `iter.Iter<i64>`: two
 /// sequences, the built review's NIT 4).
 pub fn borrowing_iters_all(t: &Type, d: &Defs) -> Vec<Type> {
-    fn walk(t: &Type, d: &Defs, depth: usize, out: &mut Vec<Type>) {
-        if depth > 16 {
-            return;
-        }
+    // (Through type arguments, tuples' elements and owners only, which
+    // don't cycle: no limit, and the list is exact at any depth, LT2u's
+    // BLOCKER 3 and MINOR 9.)
+    fn walk(t: &Type, d: &Defs, out: &mut Vec<Type>) {
         match t {
             Type::Struct(id) => {
                 if template_name(t, d).is_some_and(|n| BORROWING_ITERS.contains(&n)) {
@@ -889,27 +909,27 @@ pub fn borrowing_iters_all(t: &Type, d: &Defs) -> Vec<Type> {
                 let Some(s) = d.structs.get(*id) else { return };
                 if let Some((_, args)) = s.inst.as_ref() {
                     for a in args {
-                        walk(a, d, depth + 1, out);
+                        walk(a, d, out);
                     }
                 } else if s.tuple {
                     for (_, f) in &s.fields {
-                        walk(f, d, depth + 1, out);
+                        walk(f, d, out);
                     }
                 }
             }
             Type::Tagged(id) | Type::Enum(id) => {
                 if let Some((_, args)) = d.enums.get(*id).and_then(|e| e.generic.as_ref()) {
                     for a in args {
-                        walk(a, d, depth + 1, out);
+                        walk(a, d, out);
                     }
                 }
             }
-            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => walk(e, d, depth + 1, out),
+            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => walk(e, d, out),
             _ => {}
         }
     }
     let mut out = Vec::new();
-    walk(t, d, 0, &mut out);
+    walk(t, d, &mut out);
     out
 }
 
@@ -979,12 +999,16 @@ pub fn owner_value(t: &Type, d: &Defs) -> bool {
 /// `Result`s, instances' fields and enums' variants, views, and closures'
 /// captures.
 pub fn held_closures(t: &Type, d: &Defs, out: &mut Vec<StructId>) {
-    fn go(t: &Type, d: &Defs, out: &mut Vec<StructId>, depth: usize) {
-        if depth > 16 || !view_like(t, d) {
+    // (Each type is walked once (`seen`): one met again, on its own path (a
+    // view struct holding itself through an owner) or beside it, adds no
+    // closure its first visit doesn't list. An exact cut, and the walk ends
+    // with no limit, at any depth, LT2u's BLOCKER 3 and MINOR 9.)
+    fn go(t: &Type, d: &Defs, out: &mut Vec<StructId>, seen: &mut HashSet<Type>) {
+        if !view_like(t, d) || !seen.insert(t.clone()) {
             return;
         }
         match t {
-            Type::Ptr(e, _) | Type::Slice(e, _) => go(e, d, out, depth + 1),
+            Type::Ptr(e, _) | Type::Slice(e, _) => go(e, d, out, seen),
             Type::Struct(id) => {
                 let s = &d.structs[*id];
                 let tm = s.inst.as_ref().map_or(*id, |(tm, _)| *tm);
@@ -992,41 +1016,45 @@ pub fn held_closures(t: &Type, d: &Defs, out: &mut Vec<StructId>) {
                     out.push(tm);
                 }
                 for (_, f) in &s.fields {
-                    go(f, d, out, depth + 1);
+                    go(f, d, out, seen);
                 }
             }
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().for_each(|a| go(a, d, out, depth + 1)),
-                None => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(f, d, out, depth + 1))),
+                Some((_, args)) => args.iter().for_each(|a| go(a, d, out, seen)),
+                None => d.enums[*id].variants.iter().for_each(|v| v.fields.iter().for_each(|f| go(f, d, out, seen))),
             },
             _ => {}
         }
     }
-    go(t, d, out, 0)
+    go(t, d, out, &mut HashSet::new())
 }
 
 /// Does a value of type `t` hold a view instance (milestone V-a): itself,
 /// a view of one, or a tuple, `Option`, `Result`, instance or closure
 /// holding one?
 pub fn holds_view_instance(t: &Type, d: &Defs) -> bool {
-    fn go(t: &Type, d: &Defs, depth: usize) -> bool {
-        if depth > 16 || !view_like(t, d) {
+    // (Each type is walked once (`seen`): one met again adds nothing, as
+    // its first visit either goes on or answered `false`. An exact cut, and
+    // the walk ends with no limit, at any depth, LT2u's BLOCKER 3 and MINOR
+    // 9.)
+    fn go(t: &Type, d: &Defs, seen: &mut HashSet<Type>) -> bool {
+        if !view_like(t, d) || !seen.insert(t.clone()) {
             return false;
         }
         if view_instance(t, d) {
             return true;
         }
         match t {
-            Type::Ptr(e, _) => go(e, d, depth + 1),
-            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, depth + 1)),
+            Type::Ptr(e, _) => go(e, d, seen),
+            Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| go(f, d, seen)),
             Type::Tagged(id) => match &d.enums[*id].generic {
-                Some((_, args)) => args.iter().any(|a| go(a, d, depth + 1)),
+                Some((_, args)) => args.iter().any(|a| go(a, d, seen)),
                 None => false,
             },
             _ => false,
         }
     }
-    go(t, d, 0)
+    go(t, d, &mut HashSet::new())
 }
 
 /// A value of type `t` treated as a tuple by the loans (milestone V-a,
@@ -1094,7 +1122,8 @@ pub fn holds_formatter(t: &Type, d: &Defs) -> bool {
 /// or in an `Option` or `Result`?
 pub fn view_writes(t: &Type, d: &Defs) -> bool {
     // (A view struct holding itself through an owner, milestone LT-S: the
-    // inner one writes where the outer one does.)
+    // inner one writes where the outer one does. A cycle cut, exact, not a
+    // limit, BLOCKER 3's audit.)
     let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
     if vs && VW_STACK.with(|st| st.borrow().contains(t)) {
         return false;
@@ -2753,6 +2782,8 @@ pub struct Enums {
     pub j_ctx: Cell<bool>,
     j_only: RefCell<HashSet<EnumId>>,
     promoted: RefCell<HashMap<EnumId, (usize, usize)>>,
+    /// Milestone LT2u (G4): as `Structs::lt2u_views`, view enums.
+    lt2u_views: RefCell<HashSet<EnumId>>,
 }
 
 /// A segmented vector of `OnceCell`s that grows through a shared
@@ -2831,6 +2862,7 @@ impl Default for Enums {
             j_ctx: Cell::new(false),
             j_only: RefCell::new(HashSet::new()),
             promoted: RefCell::new(HashMap::new()),
+            lt2u_views: RefCell::new(HashSet::new()),
         }
     }
 }
@@ -2845,6 +2877,7 @@ impl Clone for Enums {
         *e.insts.borrow_mut() = self.insts.borrow().clone();
         *e.j_only.borrow_mut() = self.j_only.borrow().clone();
         *e.promoted.borrow_mut() = self.promoted.borrow().clone();
+        *e.lt2u_views.borrow_mut() = self.lt2u_views.borrow().clone();
         e
     }
 }
@@ -2867,6 +2900,21 @@ impl Enums {
     }
 
     /// Enum `i`, if there is one.
+    /// A view enum (VB25): marked `<'a>`, or an instance LT2u marked (G4).
+    pub fn is_views(&self, i: usize) -> bool {
+        self.get(i).is_some_and(|e| e.views) || self.lt2u_views.borrow().contains(&i)
+    }
+
+    /// Mark instance `i` a view enum (milestone LT2u, G4).
+    pub fn mark_views(&self, i: usize) {
+        self.lt2u_views.borrow_mut().insert(i);
+    }
+
+    /// Did LT2u mark instance `i` (G4), rather than its declaration?
+    pub fn lt2u_marked(&self, i: usize) -> bool {
+        self.lt2u_views.borrow().contains(&i)
+    }
+
     pub fn get(&self, i: usize) -> Option<&EnumDef> {
         self.seg.get(i)
     }
@@ -2957,6 +3005,10 @@ pub struct Structs {
     /// (names.rs `fill_instances`). None once they are known.
     pub deferred: RefCell<Option<Vec<StructId>>>,
     generic: RefCell<HashMap<(BuiltinStruct, Type), StructId>>,
+    /// Milestone LT2u (plan §38.37.2 G4, LD608): the instances of a
+    /// program's generic structs given a plain view at an admission (or in
+    /// an admitted instance): view structs, as if declared `<'a>`.
+    lt2u_views: RefCell<HashSet<StructId>>,
 }
 
 impl Default for Structs {
@@ -2968,6 +3020,7 @@ impl Default for Structs {
             insts: RefCell::new(HashMap::new()),
             reserved: RefCell::new(HashMap::new()),
             deferred: RefCell::new(None),
+            lt2u_views: RefCell::new(HashSet::new()),
         }
     }
 }
@@ -2981,6 +3034,7 @@ impl Clone for Structs {
         *s.tuples.borrow_mut() = self.tuples.borrow().clone();
         *s.insts.borrow_mut() = self.insts.borrow().clone();
         *s.generic.borrow_mut() = self.generic.borrow().clone();
+        *s.lt2u_views.borrow_mut() = self.lt2u_views.borrow().clone();
         s
     }
 }
@@ -2997,6 +3051,21 @@ impl Structs {
     }
 
     /// Struct `i`, if there is one.
+    /// A view struct (VB25): marked `<'a>`, or an instance LT2u marked (G4).
+    pub fn is_views(&self, i: usize) -> bool {
+        self.get(i).is_some_and(|s| s.views) || self.lt2u_views.borrow().contains(&i)
+    }
+
+    /// Mark instance `i` a view struct (milestone LT2u, G4).
+    pub fn mark_views(&self, i: usize) {
+        self.lt2u_views.borrow_mut().insert(i);
+    }
+
+    /// Did LT2u mark instance `i` (G4), rather than its declaration?
+    pub fn lt2u_marked(&self, i: usize) -> bool {
+        self.lt2u_views.borrow().contains(&i)
+    }
+
     pub fn get(&self, i: usize) -> Option<&StructDef> {
         self.seg.get(i)
     }

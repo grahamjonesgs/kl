@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37): probe e_c01_apply_dyn_fnmut (rustc accepts it); ref (`box dyn` holding a view: LT2x).
+fn apply<F: FnMut(i64)>(f: F) { var g = f; g(3); }
+fn main() {
+    var total = 0;
+    let b: box dyn FnMut(i64) = box |x| total += x;
+    apply(b);
+    print(total, "\n");
+}
+
+// error: `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds a view of `total`

@@ -6,4 +6,4 @@ fn main() {
     print(*q, "\n");
 }
 
-// error: lt2_s23_args_apart.kl:5:13: error: `*const i64` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s23_args_apart.kl:5:13: error: this call gets two views of `n`, and may write through one of them

@@ -1,0 +1,14 @@
+// Milestone LT2u (plan §38.37): probe a07_first_item_cost (rustc accepts it); acc (LD614 revised: a non-flat class routes children).
+// LD614 (a 'T result must be a copy, never a child) with LT2's R5 (an item
+// of klc's iterator is a child of what the iterator holds): returning the
+// first item of a borrowing iterator through a program template.
+fn first<I: Iterator>(it: I) -> Option<I.Item> { var i = it; i.next() }
+fn main() {
+    var ws: [dyn]i64 = [];
+    ws.push(4); ws.push(5);
+    let s = format("hello");
+    var vs: [dyn]str = []; vs.push("a");
+    match first(vs.iter()) { Some(p) => print(*p, "\n"), None => {} }
+}
+
+// out: a

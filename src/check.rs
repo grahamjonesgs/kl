@@ -132,6 +132,7 @@ impl<'a> FnChecker<'a> {
             method_own: None,
             trait_fn_as_value: false,
             fn_value_targs: false,
+            fn_value_of: None,
             implicit_note: None,
             implicit_targs: None,
             lost_at: None,
@@ -159,6 +160,7 @@ impl<'a> FnChecker<'a> {
             dyn_cast: false,
             outer_pos: false,
             admit_live: None,
+            form_live: None,
             last_call: hir::CallId::NONE,
         }
     }
@@ -401,6 +403,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     traits::operation_edges(&g, &funcs);
     let may_grow = generic::expansion(&g, diags);
     let static_edges = g.expansion_edges.borrow().clone();
+    // A recursive generic type holding views (MAJOR 2 of LT2u's fix round
+    // 1 check): refused, fail closed. (Mono looks again at the instances
+    // only its bodies make.)
+    let type_spans = (g.struct_spans.clone(), g.enum_spans.clone());
+    crate::lt2u::recursive_views(&g.defs(), &type_spans, diags);
     if diags.has_errors() {
         return None;
     }
@@ -463,14 +470,18 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let proj_stops = g.proj_stop_texts();
     let index_calls = g.index_calls.take().into_iter().collect();
     let admitted = g.admitted.take();
+    // (Milestone LT2u, LD604: each function's `T: 'a`, by parameter.)
+    let t_outlives: std::collections::HashMap<usize, Vec<(crate::types::ParamId, String)>> = g.funcs.iter().enumerate().filter(|(_, f)| !f.t_outlives.is_empty()).map(|(i, f)| (i, f.t_outlives.clone())).collect();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_written: g.f8_written.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default() };
+    let last_call_id = g.call_ids.get();
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_written: g.f8_written.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default(), t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id, type_spans };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was
     // admitted (recorded) or taken by one of U's exemptions.
     if cfg!(debug_assertions) {
         plainargs::assert_recorded(&prog, diags);
+        crate::lt2u::assert_own_recorded(&prog, diags);
     }
     // R9's closures (milestone LT2, LD232): by their bodies, now numbered;
     // each one's parameters read in place only.
@@ -523,6 +534,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
+    // (Milestone LT2u, G3: the regions of each call with an `Own` admission.)
+    crate::lt2u::fill_call_regions(&mut prog);
     crate::own::check(&prog, diags);
     let drop_plans = if diags.has_errors() {
         Vec::new()
@@ -1335,6 +1348,9 @@ struct FnChecker<'a> {
     /// (milestone V-a): no closure-held view (a `fn` type can't carry its
     /// loans).
     fn_value_targs: bool,
+    /// The program template a function value with type arguments is made
+    /// of (milestone LT2u, G6): a read-only plain view is admitted.
+    fn_value_of: Option<usize>,
     /// An implicit trait call's type arguments are being checked (fix
     /// OP): the note naming the call, for V-a's obligations.
     implicit_note: Option<String>,
@@ -1418,6 +1434,12 @@ struct FnChecker<'a> {
     /// and all its type arguments (`implicit_call_ok` judges one at a
     /// time). Only a call with one can admit a plain view (LD223).
     admit_live: Option<(usize, hir::CallId, Option<Vec<Type>>)>,
+    /// A literal of a program's generic struct, or a variant of its generic
+    /// enum, is inferring its type arguments (milestone LT2u, G1's type
+    /// sites): a read-only plain view among them is admitted, its instance
+    /// marked (G4). The literal's type's parameters: only `targs_ok` for
+    /// those is its (not a call's or a coercion's inside its fields).
+    form_live: Option<Vec<crate::types::ParamId>>,
     /// The id `generic_args` gave the call it checked last (its caller's
     /// `H::Call` takes it: `take_call`).
     last_call: hir::CallId,
@@ -2648,6 +2670,15 @@ impl FnChecker<'_> {
 
     fn error(&mut self, span: Span, msg: impl Into<String>) {
         self.diags.error(span, msg);
+    }
+
+    /// G2a at a literal of a type LT2u marked (`lt2u::literal_formable`):
+    /// its fields as concrete code could declare them.
+    fn literal_formable(&mut self, t: &Type, span: Span) {
+        if let Some(why) = crate::lt2u::literal_formable(t, &self.g.defs()) {
+            let shown = self.show(t);
+            self.diags.push(Diag::error(span, why).note(None, format!("`{shown}` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)")));
+        }
     }
 
     // ---- scopes --------------------------------------------------------
@@ -5685,14 +5716,26 @@ impl FnChecker<'_> {
             }
             let vals: Vec<ast::Expr> = ks.iter().map(|&k| fields[k].1.clone()).collect();
             let what = format!("`{}`", self.g.structs[id].name);
-            let Some((targs, xs)) = self.infer(&tps, &tys, &Type::Struct(id), &vals, known, expected, &what, span) else {
+            // (G1's type site, LT2u: the literal's own type arguments only,
+            // by its parameters; saved and restored around an inner one,
+            // MAJOR 1 of the built review.)
+            let live = (!self.g.structs[id].name.starts_with('$')).then(|| tps.clone());
+            let saved = std::mem::replace(&mut self.form_live, live);
+            let r = self.infer(&tps, &tys, &Type::Struct(id), &vals, known, expected, &what, span);
+            self.form_live = saved;
+            let Some((targs, xs)) = r else {
                 return err_expr(span);
             };
             for (k, x) in ks.into_iter().zip(xs) {
                 pre[k] = Some(x);
             }
             crate::ide::inst(name.span, &tps, &targs);
-            crate::types::struct_instance(id, targs, self.g.defs())
+            let inst = crate::types::struct_instance(id, targs, self.g.defs());
+            // (G4, milestone LT2u: marked if it holds a plain view; and G2a
+            // on its fields, as in an instance.)
+            crate::lt2u::mark(&Type::Struct(inst), &self.g.defs());
+            self.literal_formable(&Type::Struct(inst), span);
+            inst
         };
         let def = &self.g.structs[id];
         crate::ide::use_(name.span, crate::ide::Def::Struct(tmpl));
@@ -7645,8 +7688,15 @@ impl FnChecker<'_> {
             };
             let known: Vec<Option<Type>> = written.map_or_else(|| vec![None; tps.len()], |ts| ts.into_iter().map(Some).collect());
             let args = args.unwrap_or(&[]);
-            let Some((targs, xs)) = self.infer(&tps, &fields, &ty, args, known, expected, &what, span) else { return err_expr(span) };
+            let live = (!self.g.enums[eid].name.starts_with('$')).then(|| tps.clone());
+            let saved = std::mem::replace(&mut self.form_live, live);
+            let r = self.infer(&tps, &fields, &ty, args, known, expected, &what, span);
+            self.form_live = saved;
+            let Some((targs, xs)) = r else { return err_expr(span) };
             let inst = crate::types::enum_instance(eid, targs.clone(), self.g.defs());
+            // (G4, milestone LT2u; and G2a on its payloads.)
+            crate::lt2u::mark(&self.g.enums[eid].ty(inst), &self.g.defs());
+            self.literal_formable(&self.g.enums[eid].ty(inst), span);
             crate::ide::inst(name.span, &tps, &targs);
             let ity = self.g.enums[eid].ty(inst);
             let mut vals = Vec::new();

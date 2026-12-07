@@ -1,4 +1,5 @@
 // Milestone LT2w (plan §38.38, backstop (LD414)): a program's own Sum through a W chain.
+// (With LT2u merged: refused by LT2u's LD636, the instance stores through `it`.)
 use iter;
 struct Cents { c: i64 }
 impl iter.Sum for Cents {
@@ -15,4 +16,4 @@ fn main() {
     print(t.c, "\n");
 }
 
-// error: not yet: `iter.Sum<Cents,Cents>.sum<iter.Map<iter.IterMut<i64>,
+// error: is reached through klc's library, which routes no store, and it may store through `it`

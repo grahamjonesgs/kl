@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_w12_owner_of_ptrs (rustc accepts it); acc (G2: [dyn]*const i64 a rule 1 owner).
+fn twice<T: Copy>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(x); v.push(x); v }
+fn main() { let a = 7; let v = twice(&a); print(*v[0] + *v[1], "\n"); }
+
+// out: 14

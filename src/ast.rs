@@ -375,6 +375,10 @@ pub struct FnDecl {
     /// Its `where` clause (milestone I); a trait's `impl`'s functions have
     /// their `impl`'s too (in `method`).
     pub wheres: Vec<WherePred>,
+    /// Its `T: 'a` bounds, in its generics or its `where` clause (milestone
+    /// LT2u, LD604): each type parameter's name and the lifetime. Read only
+    /// for a call given a plain view (plan §38.37.2, G3).
+    pub t_outlives: Vec<(String, Ident)>,
     /// An `extern fn`'s is empty (at its `;`).
     pub body: Block,
     /// A function of an `impl` block (milestone R): a method or an

@@ -1,0 +1,18 @@
+// Milestone LT2u (plan §38.37.16): the built review's probe e01_eq_fnptr_keep (no Rust twin); B1: `==` reaches an instance.
+// V2 + LD633: the same through `==` (mono's helper_impls reach `eq`
+// unflagged, so the instance is never G2-checked).
+var KEPT: [dyn]str = [];
+fn keep(p: *const str) { append(&KEPT, *p); }
+struct Wrap<T> { v: T, f: fn(*const T) }
+impl<T> PartialEq for Wrap<T> { fn eq(self, o: *const Wrap<T>) -> bool { let g = self.f; g(&self.v); true } }
+fn main() {
+    {
+        let s = format("hello");
+        let w = Wrap { v: s[0..2], f: keep };
+        print(w == w, "\n");
+    }
+    let junk = format("XXXXX");
+    print(KEPT[0], " ", junk, "\n");
+}
+
+// error: a function type in a template given a plain view can't take or return a view (fn(*const str))

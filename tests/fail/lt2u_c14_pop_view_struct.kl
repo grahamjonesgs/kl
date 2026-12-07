@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_c14_pop_view_struct (rustc accepts it); ref (G2b: slice.kl's `take(&v[n-1])` at a view-struct T).
+struct Words<'a> { src: str, pos: i64 }
+fn last<T>(v: *[dyn]T) -> Option<T> { v.pop() }
+fn main() { let t = format("ab"); var ws: [dyn]Words = []; ws.push(Words { src: t[..], pos: 0 }); match last(&ws) { Some(w) => print(w.src, "\n"), None => {} } }
+
+// error: not yet: `$slice.pop<Words>` (klc's library) would get a plain view (`T = Words`) from a template of yours

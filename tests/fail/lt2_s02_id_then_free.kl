@@ -6,4 +6,4 @@ fn main() {
     print(t, "\n");
 }
 
-// error: lt2_s02_id_then_free.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s02_id_then_free.kl:5:10: error: cannot move `s` while a read-only view of `s[..]` is in use

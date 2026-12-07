@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37): probe u_w11_wrap_drop_alive (rustc accepts it); acc (G4: Wrap<D> a view struct with drop code).
+#[allow(all_zero_drop)]
+struct D<'a> { s: str }
+impl Drop for D { fn drop(var self) { print(self.s, "\n"); } }
+struct Wrap<T> { v: T }
+fn wrap<T>(x: T) -> Wrap<T> { Wrap { v: x } }
+fn main() { let s = format("hello"); let w = wrap(D { s: s[0..2] }); print(w.v.s, "\n"); }
+
+// out: he
+// out: he

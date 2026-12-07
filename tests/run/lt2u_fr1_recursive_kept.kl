@@ -1,0 +1,19 @@
+// Milestone LT2u (plan §38.37.16): MAJOR 2 of the fix round 1 check refuses
+// a recursive generic type only where it holds views. These stay: a
+// recursive List<T> at i64 (main's shape, the check's t09g), a generic
+// view struct holding itself that the program declares but never makes,
+// and a recursive view struct that isn't generic (LT-S).
+struct List<T> { v: T, next: Option<box List<T>> }
+fn two<T>(x: T, y: T) -> List<T> { List { v: x, next: Some(box List { v: y, next: None }) } }
+struct L<'a, T> { s: str, v: T, kids: [dyn]L<T> }
+struct M<'a> { s: str, next: Option<box M> }
+fn main() {
+    let l = two(1, 2);
+    match l.next { Some(b) => { let t = *b; print(t.v, "\n"); } None => {} }
+    let s = format("hello");
+    let m = M { s: s[0..2], next: Some(box M { s: s[1..3], next: None }) };
+    match m.next { Some(b) => print(m.s, " ", b.s, "\n"), None => {} }
+}
+
+// out: 2
+// out: he el

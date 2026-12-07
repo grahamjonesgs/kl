@@ -1,0 +1,10 @@
+// Milestone LT2u (plan §38.37.16): the fix round 1 check's probe t12 (MAJOR 2: klc overflowed its stack; rustc accepts the twin); enum L<T> { Cons(T, box L<T>) } at str, refused, fail closed.
+// crash check: a recursive generic enum through box at T = str.
+enum L<T> { Nil, Cons(T, box L<T>) }
+fn main() {
+    let s = format("hello");
+    let l = L.Cons(s[0..2], box L.Nil);
+    match l { L.Cons(x, _) => print(x, "\n"), L.Nil => {} }
+}
+
+// error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive generic type

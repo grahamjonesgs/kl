@@ -1,0 +1,19 @@
+// Milestone LT2u (plan §38.37): probe a10_lifetime_and_param (rustc refuses it); ref (G4: H<'a, str> a two-lifetime declaration).
+// A generic struct with a written lifetime and a type parameter (main
+// accepts the declaration). At T = str, H<'a, str> has two view leaves, d
+// at 'a and x at the PVA's label 'T. G4 calls the instance "the struct
+// concrete code would declare", but V-b1's struct has one lifetime; G3
+// labels PVA leaves 'T "at every depth". Which is H<'a, str>: a one-
+// lifetime view struct (then x's 'T must be 'a), or an LT1b-2 two-lifetime
+// split? The caller below must keep t alive for h.x.
+struct H<'a, T> { d: str, x: T }
+fn mk<'a, T>(d: str<'a>, x: T) -> H<'a, T> { H { d: d, x: x } }
+fn main() {
+    let s = format("hi");
+    let t = format("yo");
+    let h = mk(s[..], t[..]);
+    drop(t);
+    print(h.d, h.x, "\n");
+}
+
+// error: cannot move `t` while a read-only view of `t[..]` is in use

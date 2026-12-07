@@ -5,4 +5,4 @@ fn main() {
     print(t, "\n");
 }
 
-// error: lt2_s24_static_bound.kl:4:13: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s24_static_bound.kl:4:18: error: can't store this str in `keep`'s `'static` parameter `x`: it views a String's bytes, which may not live as long

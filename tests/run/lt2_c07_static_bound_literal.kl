@@ -1,0 +1,7 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
+fn keep<T: 'static + Copy>(x: T) -> T { x }
+fn main() {
+    print(keep("lit"), "\n");
+}
+
+// out: lit

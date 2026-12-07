@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37.16, LT2u-21): BLOCKER 1's controls, accepted:
+// a top-level `*T` setter's store, and a tuple's at a type with no views.
+struct L<'a> { s: str }
+fn set<T>(p: *T, v: T) { *p = v; }
+fn main() {
+    let long = format("long");
+    var l = L { s: long[..] };
+    let short = format("hello"); set(&l, L { s: short[0..2] });
+    print(l.s, "\n");
+}
+
+// out: he

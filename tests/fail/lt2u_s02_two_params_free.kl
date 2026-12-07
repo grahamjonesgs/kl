@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37): probe u_s02_two_params_free (rustc refuses it); ref (G3: the result routes from a).
+fn first<A, B>(a: A, b: B) -> A { a }
+fn main() { let s = format("ab"); let t = format("cd"); let r = first(s[..], t[..]); drop(s); print(r, "\n"); }
+
+// error: cannot move `s` while a read-only view of `s[..]` is in use

@@ -2828,6 +2828,107 @@ LD550–LD588, decided by Claude for Graham to review).
   - **LT2w's built review found the hole (FR-1);** LT2w-a pins n02, its `iter_mut` twin, once it merges main.
 
 
+**LT2u designed** (LT2u-0, 2026-12-06, branch `lt2u` from lt1p 576aa18;
+plan §38.37, LD600–LD627, decided by Claude for Graham to review; not
+reviewed yet). A program's own templates, generic types, generic `impl`s
+and function values take read-only plain views (and klc's templates
+outside LT2's audited set).
+- **The core answer:** each plain-view instance is checked as concrete
+  code. The template is still checked once, as on main. Then each
+  instance takes:
+  - G2a: its types must be ones concrete code may form;
+  - G2b: check.rs's view gates, replayed by an exhaustive walk;
+  - G2c, G2d: own.rs and borrow.rs.
+
+  Callers route by the instance's signature, made once before mono: the
+  template's, with one lifetime label per class of type parameters
+  linked by bounds (G3; `T: 'a` and `T: 'static` now read, Rust's
+  spelling). They are never rechecked.
+- **Other rules:** generic instances holding a plain view are view
+  structs (G4). A call flows by signature into every writable
+  destination (G5: R4 becomes LT1+'s F4). Function values are LD36 on
+  the instance (G6). A bare-`T` result is a copy (LD43).
+- **Corpus** (~/.cache/kl-lt2u-tmp/probes): 91 programs with Rust twins.
+  - 25 wins, among them LT2's seven former wins and `put<T>`;
+  - 38 soundness, all refused, the review's B1–B9 included;
+  - 16 costs;
+  - 12 governing.
+
+  There is no new Kl-only program; one class is expected (LD622).
+- **Costs:**
+  - E3′'s non-static `[dyn]str` (LT2x);
+  - `&x` of a `T` local holding a `str`, and `peek` (no F8 form by
+    substitution, LD612);
+  - closures capturing a plain-view value in a template;
+  - views as trait arguments;
+  - writable views (LT2w).
+
+  Closures returning views are a later step (LD615).
+- **Governing:** every rule keys on a new admission record made only
+  where main reports U's refusal. About 45 tests/fail programs change
+  (12 move to tests/run).
+- **Size** ≈ +2,250 src and +450 unit tests (≈ +2,700), range +2,000 to
+  +3,600; there was no estimate. Four steps: LT2u-a (functions), LT2u-b
+  (types), LT2u-c (flows, after LT1+), LT2u-d (tools).
+- **Least certain:** the walk's gates; drops in instances; the marking
+  of mono-time formations; labels with LT1b-2's splits.
+- **Seven dependencies on LT1+'s answers** (LT1p-0b: its review's
+  BLOCKERs 1 and 2 and MINOR 2) are named in §38.37.8.
+- **LT2u-0b** (the review's answers, §38.37.10; LT1+'s settled design
+  merged in, §38.37.8 redone):
+  - G8: every call inside an instance is routed by its callee's G3
+    signature, as LT2's admitted call, or as a concrete callee; else
+    refused;
+  - G6 on every function value in an instance;
+  - G2b: a per-site table of ~35 view gates (`box` of a `str`, a closure
+    returning a view);
+  - no F8 form or position by substitution;
+  - G1's sites listed (implicit calls, LD415, `insert` kept);
+  - LD413 kept (LT2w-a relies on it);
+  - LD614: copies for flat classes, children otherwise.
+
+  Corpus: 114 programs (LT2u 26 W, 48 S, 18 C, 12 G; LT2u-e 5 W, 4 S,
+  1 C). Size ≈ +3,740 (+3,200 to +4,400), plus **LT2u-e (LT2w-u,
+  writable views through a program's templates)** ≈ +750, a separate
+  last step that can be shelved alone. Decisions LD628–LD647.
+- **LT2u-0c** (the verification's answers, §38.37.12):
+  - R9 is replayed on set calls' closures inside instances (v01, LD648);
+  - G8 routes each inner call by its callee: PVA-free callees as main,
+    `dyn` by the trait, closures by their body's instance (LD649);
+  - a flat class's set results are copies (v02);
+  - LT2u-e replays W3/W4, and E2 is `'Tᵢ: 'T` only.
+
+  116 programs. Size ≈ +3,870, LT2u-e ≈ +810.
+- **LT2u-0d** (round 2, §38.37.13): G8 runs LT2's whole check-time
+  admission at set calls inside instances, R9's literal-closure gate
+  included. v03 and v05 are refused; forwarding a closure to `filter` is
+  a cost. Every LT2 rule it relies on is listed as replayed whole. 119
+  programs; ≈ +3,950.
+- **LT2u-0e** (round 3, the last design round, §38.37.14): the class of
+  "a typing-time decision made with `T` opaque" is closed by G2e. Every
+  view of a plain view formed in an instance must come from a listed
+  origin (a parameter, a call's result, an element of E3′ storage or a
+  held target, a copy, an R9 parameter, or `&` of a held target), or it
+  is refused. Each typing-time decision is listed as a row (D1–D16).
+  v06 and three more shapes are refused. 125 programs; ≈ +4,160, LT2u-e
+  ≈ +830.
+
+**LT2u built** (2026-12-07, branch `lt2u`, on lt1p's LT1+; plan
+§38.37.16; tag LT2u-start). LT2u-1 is the per-site table; LT2u-2 to LT2u-5
+are LT2u-a to LT2u-d, each governing-equal by cmp.py against lt1p's klc.
+- **Won:** a program's generic functions, structs, enums and `impl`s
+  given read-only plain views (`id(s[0..2])`, `Pair<str>`, `put<T>` of a
+  view struct, function values). Each instance is checked as concrete
+  code; callers route by its signature, with class labels and `T: 'a`.
+- **Probes:** of 125 (my corpus with the reviewers'), all as designed but
+  three costs reclassified (u_w03, u_w07: main's template check; u_w09:
+  LD43's copy not built) and LT2u-e's (not built).
+- **As built:** results are children only; there are no two-lifetime
+  marked instances; klc's other templates keep the backstop; R9 inside
+  instances is refused.
+- **≈ +1,390 src, +210 unit tests**, 0.38× the estimate.
+- **Not built:** T3; LT2u-e, which waits for LT2w-a.
+
 **LT2w-0, the design** (branch `lt2w` from lt2x d9d2516; plan §38.38,
 LD650–LD668, decided by Claude for Graham to review; nothing built).
 Writable views through generic code, in two steps:
@@ -2925,6 +3026,15 @@ elements (W2).
     - NIT 1: `take(&x)` of a `str` or tuple local gets a false "holds a closure" text (rustc accepts s07): list it or give it its own text;
     - NIT 2: §38.35.16's "Kl-only acceptances: none" should name main's slot-rule class (z02, a01e: an inner block's local read after the block; sound by plan §9.8, rustc E0597);
     - the debug `expr_inner` frame against the 2 MB test-thread stack (OPEN_ITEMS §4).
+
+- **LT2u merged 2026-12-07/08** (main fast-forwarded to lt2u dbb3d55, then this record):
+  - **the built review** (~/.cache/kl-lt2u-built-review/review1.md) and its fix rounds: MAJOR 2 (a stack overflow on recursive generic types: LT2u-13's `recursive_views` refusal and the `lts_elem` cut), LT2u-14 (a use after free the builder found itself: a concrete struct literal of a marked type), BLOCKER 3 (a depth limit that failed open: LT2u-16, then LT2u-18 made every walk exact, with no cap), MINOR 9 (the cap refusing main programs: removed by LT2u-18);
+  - **the fresh final verification** (~/.cache/kl-lt2u-final/verify.md) found BLOCKER 1: a store through a view nested in a tuple, `Option` or `Result` parameter escaped its caller (`inst_regions` put the class in `held`, `flow_call` read `own`). The step had then had four fix rounds; **Graham decided a last round, with the verifier checking the fix diff** (no further fresh verification). LT2u-21 gives a nested class the shape concrete code gets (`own`), so F1 refuses the store in the instance and the caller routes it. Cost: f17 (rustc accepts) is refused, as main refuses its concrete twin;
+  - **the fix check** (the merge gate, the same verifier): 0 BLOCKER, 0 MAJOR, 0 MINOR, 1 NIT; verdict merge. Its own cmp.py run against main 15b0368: 0 newly refused, 0 IR differences, diagnostics in 69 programs, all refused by main and listed in §38.37.16. 545 probes on both builds, 62 accepted ones clean under `--checked` and valgrind;
+  - **the full checks at dbb3d55:** release 406 unit + 15,470 suite tests passed; debug the same at d1d6a8d (LT2u-23, test code only: the tests that format or rename every tests/ file now run on klc's stack, as the 300-deep pins overflowed a 2 MB test thread); the corpus against 15b0368: 96 newly accepted, 0 newly refused (g03_dyn300 a load timeout, accepted alone); the three kits and vscode-test pass;
+  - **the delta board** (dbb3d55 against 15b0368): 41 programs, Linux 82/82 plain and 82/82 checked, native 7/7;
+  - **follow-ups, LT2u-f:** NIT (the fix check): LT2u-21's note says concrete code's region shape; concrete code also needs the target to be a view struct, an LT-S owner or an F8 pointee (unreachable: main refuses those shapes first, x05–x07). The costs in §38.37.16 and guide chapter 10 (MINOR 8, LT2u-20, `recursive_views`, f17's nested store) are candidates to lift later;
+  - **LT2u-e** (LT2w-u, writable views through a program's templates) is **shelved** (Graham 2026-12-07): LT2u-20 refuses `iter_mut()` over view-holding elements in a template given a plain view, failing closed.
 
 ## 2. Open: the language
 

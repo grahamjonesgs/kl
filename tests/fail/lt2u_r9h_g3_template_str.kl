@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37.16): R9H at T = str in a program's generic function: refused by R9H's rule (before LD648's refusal of the instance's R9 position).
+fn cnt<T>(v: *const [dyn]T) -> i64 { v.iter().filter(|x| { let s = **x; true }).count() }
+fn main() { var v: [dyn]str = []; v.push("a"); print(cnt(&v), "\n"); }
+
+// error: cannot move this T out of `**x`: it is reached through `x`, a view

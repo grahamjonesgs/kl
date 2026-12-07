@@ -9,4 +9,4 @@ fn main() {
     drop(s);
 }
 
-// error: lt2_s20b_generic_drop_type.kl:8:13: error: `D` holds a view, and a type parameter stands for a type that can be stored
+// error: lt2_s20b_generic_drop_type.kl:9:10: error: cannot move `s` while a read-only view of `s[..]` is in use

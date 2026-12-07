@@ -1,4 +1,5 @@
 // Milestone LT2w (plan §38.38, LT2u (scope)): id(&mut n): a program's template.
+// (With LT2u merged: LT2u's text for a writable view at a program's template.)
 fn id<T>(x: T) -> T { x }
 fn main() {
     var n = 1;
@@ -7,4 +8,4 @@ fn main() {
     print(n, "\n");
 }
 
-// error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: `*i64` holds a writable view: it can't be a type argument yet

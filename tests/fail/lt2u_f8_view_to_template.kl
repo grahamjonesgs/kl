@@ -1,0 +1,12 @@
+// Milestone LT2u (plan §38.37.16): main 15b0368 (LT1p-c, F8) merged. An F8
+// view (`&v` of a `str` variable) given to a program's template at `*const
+// T`: LT2u admits the plain view `T = str`, and F8's walk refuses the F8
+// view at a position that names no lifetime (substitution never makes an
+// F8 position, LD612/V9). generics_messages.kl's `f(&v)`, alone.
+fn f<T>(x: *const T) {}
+fn main() {
+    let v: str = "a";
+    f(&v);
+}
+
+// error: it can go only to a function that names its lifetime
