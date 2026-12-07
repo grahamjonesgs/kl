@@ -1,0 +1,12 @@
+// Milestone LT2w's fix round 1, BLOCKER 1 (the built review's g02_generic_partition_T): main compiles it; a governing pin.
+// Governing rule: partition / unzip in a program's generic function.
+fn split<T: Copy + PartialOrd>(xs: []const T, p: T) -> ([dyn]T, [dyn]T) { xs.iter().copied().partition(|x| *x < p) }
+fn uz<T: Copy>(xs: []const T) -> ([dyn]T, [dyn]T) { xs.iter().map(|x| (*x, *x)).unzip() }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); v.push(5);
+    let (a, b) = split(v[..], 3);
+    let (c, d) = uz(v[..]);
+    print(a.len, b.len, c.len, d[1], "\n");
+}
+
+// out: 1125

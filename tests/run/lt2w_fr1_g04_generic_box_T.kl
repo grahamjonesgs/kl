@@ -1,0 +1,9 @@
+// Milestone LT2w's fix round 1, BLOCKER 1 (the built review's g04_generic_box_T): main compiles it; a governing pin.
+// Governing rule: a generic function collecting into [N]? / box; and a non-collect result holding [dyn]T via fold.
+fn acc<T: Copy>(xs: []const T) -> [dyn]T { xs.iter().fold([], |a: [dyn]T, x| { var b = a; b.push(*x); b }) }
+fn main() {
+    let v = [1, 2, 3];
+    print(acc(v[..]).len, "\n");
+}
+
+// out: 3

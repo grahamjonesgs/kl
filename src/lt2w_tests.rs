@@ -273,3 +273,31 @@ fn main() { let t = format(\"ab\"); var rs: [dyn]Rest = []; rs.push(Rest { s: t[
 ");
     assert!(vs.contains("(`fn f(xs: []Rest)`, with `xs.iter_mut()` inside)") && !vs.contains("looping over its indexes"), "{vs}");
 }
+
+/// The built review's BLOCKER 1: a program's generic code over `T` through
+/// klc's adapters, which main compiles, stays accepted (W3 only at a
+/// writable admission; `T` counts as view-free).
+#[test]
+fn governing_generic_t() {
+    accepted("fn dup<T: Copy>(xs: []const T) -> [dyn]T { xs.iter().copied().collect() }\nfn main() { let v = [1, 2, 3]; print(dup(v[..]).len); }\n");
+    accepted("fn split<T: Copy + Ord>(xs: []const T, k: T) -> ([dyn]T, [dyn]T) { xs.iter().copied().partition(|x| *x < k) }\nfn main() { let v = [1, 5]; print(split(v[..], 3).0.len); }\n");
+    accepted("fn gather<T: Copy>(xs: []const T) -> [dyn]T { xs.iter().fold([], |acc, x| { var a = acc; a.push(*x); a }) }\nfn main() { let v = [1]; print(gather(v[..]).len); }\n");
+    // A writable admission inside such a template collects its values.
+    accepted("fn bump_all<T: Copy>(xs: []T, z: T) -> [dyn]T { xs.iter_mut().map(|x| { *x = z; *x }).collect() }\nfn main() { var v = [1, 2]; print(bump_all(v[..], 7).len); }\n");
+}
+
+/// The built review's MAJOR 2: W4 refuses a writable slice of a place
+/// reached through a writable item's view (as Rust's `&&mut T`).
+#[test]
+fn w4_slices() {
+    let nested = "var v: [dyn][dyn]i64 = [];\n    v.push([]); v[0].push(7);\n    ";
+    for body in [
+        "let n = v.iter_mut().filter(|x| { for e in (**x).iter_mut() { *e = 0; } true }).count();",
+        "let n = v.iter_mut().filter(|x| { let s = (**x)[..]; s[0] = 5; true }).count();",
+        "let n = v.iter_mut().filter(|x| { z(**x); true }).count();",
+    ] {
+        refused(&format!("fn z(s: []i64) {{ s[0] = 0; }}\nfn main() {{\n    {nested}{body}\n}}\n"), "a view of a writable view can only be read here");
+    }
+    // Reads through it stay allowed.
+    accepted(&format!("fn main() {{\n    {nested}let n = v.iter_mut().filter(|x| (**x).len > 0 && (**x)[0] > 0).count();\n    print(n);\n}}\n"));
+}

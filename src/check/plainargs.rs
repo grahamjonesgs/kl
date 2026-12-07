@@ -23,6 +23,27 @@
 //! readings in own.rs, R9's in-place walk, mono.rs's backstop) keys on the
 //! record, never on a type's shape, so no program main (or LT1) compiles
 //! is checked, routed or lowered differently (§38.29.12.6).
+//!
+//! Milestone LT2w-a (plan §38.38) adds writable plain views, each new check
+//! gated so that no program main compiles reaches it (the governing rule;
+//! the gate list of the built review's BLOCKER 1, plan §38.38.14):
+//! 1. `admit_checked`'s W tier, and W1's depth text: only where R1 refuses
+//!    a writable plain view (main's refusal);
+//! 2. `admit_checked`'s W3 text at a refused owner (`collect`'s `B`): only
+//!    at a call that already admitted a writable one (`w_call`);
+//! 3. the record `Admitted::w_calls`: only a writable admitted argument, or
+//!    W2's element at `IterMut`'s functions (main refuses both);
+//! 4. `admitted_result_ok`'s depth text and W3: only at a `w_call`;
+//! 5. `r9_walk`'s W4: only parameters over an item holding a writable view
+//!    (`writable_np`, a type parameter counting as none), which only a
+//!    writable admission records;
+//! 6. W2 (check/iter_for.rs) lifts a refusal; `SET`'s `IterMut` rows are
+//!    reached only through it;
+//! 7. mono.rs's backstop tier: only an admitted instance with a writable
+//!    plain view argument;
+//! 8. types.rs `iter_fn_help`: only in U's refusal where an `IterMut` is held;
+//! 9. borrow.rs `clamp_next`/`clamp_r5` and loans.rs's clamp: only at a
+//!    `w_call`.
 
 use super::*;
 
@@ -422,13 +443,16 @@ pub(crate) fn w_ok(ids: &[&str], name: &str, t: &Type, d: &crate::types::Defs) -
 /// W3 (LD655): the first owner in an admitted call's result whose element
 /// holds a writable view (`[dyn]*i64`), through `Option`s, tuples and the
 /// library's instances.
+/// A type parameter counts as view-free here, as in W1 (`w_elem_ok`): in a
+/// program's template it stands for a storable type (U, LD220). At the
+/// depth limit it finds none (R3′'s walk then refuses, with its text).
 pub(crate) fn writable_in_owner(t: &Type, d: &crate::types::Defs) -> Option<Type> {
     fn go(t: &Type, d: &crate::types::Defs, depth: usize) -> Option<Type> {
         if depth > 16 {
-            return Some(t.clone());
+            return None;
         }
         if let Some(e) = crate::types::owner_elem(t) {
-            return pva_writable(e, d).then(|| t.clone());
+            return writable_np(e, d, 0).then(|| t.clone());
         }
         match t {
             Type::Tagged(id) => d.enums[*id].generic.as_ref().and_then(|(_, args)| args.iter().find_map(|a| go(a, d, depth + 1))),
@@ -438,6 +462,50 @@ pub(crate) fn writable_in_owner(t: &Type, d: &crate::types::Defs) -> Option<Type
         }
     }
     go(t, d, 0)
+}
+
+/// Does a value of type `t` hold a writable view (`pva_writable`'s walk:
+/// trait object views and closures as there), a type parameter counting as
+/// none (LT2w's W3 and W4 act in a program's templates too, whose `T` is
+/// storable: U, LD220)? True at the depth limit.
+pub(crate) fn writable_np(t: &Type, d: &crate::types::Defs, depth: usize) -> bool {
+    use crate::types::View;
+    if depth > 16 {
+        return true;
+    }
+    if let Some(e) = crate::types::owner_elem(t) {
+        return writable_np(e, d, depth + 1);
+    }
+    match t {
+        Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut) | Type::DynPtr(_, View::Mut | View::Const) => true,
+        Type::Ptr(e, View::Const) | Type::Slice(e, View::Const) => crate::types::view_like(e, d) && writable_np(e, d, depth + 1),
+        Type::Struct(_) if crate::types::is_closure(t, d) => false,
+        Type::Struct(id) => d.structs[*id].fields.iter().any(|(_, f)| writable_np(f, d, depth + 1)),
+        Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().any(|a| writable_np(a, d, depth + 1)),
+            None => d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| writable_np(f, d, depth + 1))),
+        },
+        _ => false,
+    }
+}
+
+/// How deeply a type nests (structs' fields, enums' payloads, owners'
+/// elements, views' targets), up to `cap`.
+fn nesting(t: &Type, d: &crate::types::Defs, cap: usize) -> usize {
+    if cap == 0 {
+        return 0;
+    }
+    let inner = match t {
+        Type::Array(e, _) | Type::Dyn(e) | Type::Ptr(e, _) | Type::Slice(e, _) => nesting(e, d, cap - 1),
+        Type::Struct(_) if crate::types::is_closure(t, d) => 0,
+        Type::Struct(id) => d.structs[*id].fields.iter().map(|(_, f)| nesting(f, d, cap - 1)).max().unwrap_or(0),
+        Type::Tagged(id) | Type::Enum(id) => match &d.enums[*id].generic {
+            Some((_, args)) => args.iter().map(|a| nesting(a, d, cap - 1)).max().unwrap_or(0),
+            None => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).map(|f| nesting(f, d, cap - 1)).max().unwrap_or(0),
+        },
+        _ => return 0,
+    };
+    inner + 1
 }
 
 /// Is `t` a plain view argument (LD201): view-like, not only closure-held?
@@ -597,7 +665,7 @@ pub(crate) fn r9_walk(prog: &hir::Program, diags: &mut Diags) {
         let f = &prog.funcs[*fid];
         // (Milestone LT2w, W4, LD673: the parameters over a writable item,
         // `*const *i64`, are read-only too.)
-        let wps: Vec<hir::LocalId> = ps.iter().copied().filter(|&p| matches!(&f.locals[p].ty, Type::Ptr(x, crate::types::View::Const) if pva_writable(x, &d))).collect();
+        let wps: Vec<hir::LocalId> = ps.iter().copied().filter(|&p| matches!(&f.locals[p].ty, Type::Ptr(x, crate::types::View::Const) if writable_np(x, &d, 0))).collect();
         let w = R9w { ps, wps: &wps, f, d: &d };
         let mut bad: Vec<(Span, String, bool)> = Vec::new();
         walk_r9(&f.body, &w, &mut bad);
@@ -678,7 +746,7 @@ fn r9_expr(e: &hir::Expr, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
     // a writable view, a writable item copied out, is refused: a `let`'s,
     // a scrutinee's, an operand's, an argument's or a receiver's.)
     if let Some(r) = r9_root(e, w.ps) {
-        if w.wps.contains(&r) && pva_writable(&e.ty, w.d) {
+        if w.wps.contains(&r) && writable_np(&e.ty, w.d, 0) {
             bad.push((e.span, w.f.locals[r].name.clone(), true));
         }
         let mut x = e;
@@ -699,6 +767,16 @@ fn r9_expr(e: &hir::Expr, w: &R9w, bad: &mut Vec<(Span, String, bool)>) {
         // An address of a place reached through one (`&*x`, `&**x`,
         // `&(*x).0`), or its elements bound by address in a `for`.
         H::AddrOf(p) | H::ForEachRef(_, p, _, _) if r9_root(p, ps).is_some() => bad.push((e.span, f.locals[r9_root(p, ps).unwrap()].name.clone(), false)),
+        // (W4, MAJOR 2 of LT2w's built review: a writable slice of a place
+        // reached through a writable item's view, `(**x)[..]`, an
+        // `iter_mut()` receiver, `**x` given as a `[]T`: as Rust's `&&mut T`,
+        // read only. Then its bounds and base are walked.)
+        H::Slice(b, lo, hi, _) if writable_np(&e.ty, w.d, 0) && r9_root(b, w.wps).is_some() => {
+            bad.push((e.span, f.locals[r9_root(b, w.wps).unwrap()].name.clone(), true));
+            for x in [lo, hi].into_iter().flatten() {
+                r9_expr(x, w, bad);
+            }
+        }
         H::Match(s, arms) => {
             r9_expr(s, w, bad);
             for a in arms {
@@ -839,8 +917,18 @@ impl FnChecker<'_> {
             r => r,
         };
         match why {
-            // (W3, LD655: an owner of writable views, `collect`'s `B`.)
-            Some("writable") if writable_in_owner(t, &d).is_some() => {
+            // (Milestone LT2w's W1 at its depth limit: its own text, NIT 8.)
+            Some("writable") if nesting(t, &d, 20) > 17 => {
+                self.diags.push(
+                    Diag::error(span, format!("`{shown}` holds a writable view nested deeper than klc follows: it can't be a type argument yet"))
+                        .note(None, "klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)")
+                        .help("split the chain: collect values part way (`.map(|x| *x).collect()`), or loop in concrete code"),
+                );
+                false
+            }
+            // (W3, LD655: an owner of writable views, `collect`'s `B`, at a
+            // call that admitted a writable plain view: the gate.)
+            Some("writable") if self.g.admitted.borrow().w_call(at.call) && writable_in_owner(t, &d).is_some() => {
                 self.diags.push(
                     Diag::error(span, format!("not yet: klc's library would put writable views in `{shown}`"))
                         .note(None, "a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence")
@@ -877,7 +965,8 @@ impl FnChecker<'_> {
                 // (Milestone LT2w, LD675: a writable one, or W2's element at
                 // `IterMut`'s functions.)
                 let w2 = at.ids.iter().chain(at.impl_args.iter().filter_map(|x| x.0.as_ref())).any(|i| i == "$iter.iter_mut_of" || i == "$prelude.Iterator for $iter.IterMut::next");
-                if w || w2 {
+                // (Only a writable one: `w` holds for a read-only argument too.)
+                if (w && pva_writable(t, &d)) || w2 {
                     a.w_calls.insert(at.call);
                 }
                 true
@@ -949,8 +1038,22 @@ impl FnChecker<'_> {
             return true;
         }
         let d = self.g.defs();
-        // (Milestone LT2w, W3, LD655: no writable view in an owner.)
-        if let Some(o) = writable_in_owner(ret, &d) {
+        // (Milestone LT2w: W1's depth limit reached by the result, its own
+        // text; NIT 8 of the built review. Only at a writable admission.)
+        if self.g.admitted.borrow().w_call(call) && nesting(ret, &d, 20) > 17 {
+            let shown = self.show(ret).to_string();
+            self.diags.push(
+                Diag::error(span, format!("{what} would give `{shown}`, which nests a writable view deeper than klc follows: not yet"))
+                    .note(None, "klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)")
+                    .help("split the chain: collect values part way (`.map(|x| *x).collect()`), or loop in concrete code"),
+            );
+            return false;
+        }
+        // (Milestone LT2w, W3, LD655: no writable view in an owner; only at
+        // a call that admitted a writable plain view, the gate.)
+        if self.g.admitted.borrow().w_call(call)
+            && let Some(o) = writable_in_owner(ret, &d)
+        {
             let shown = self.show(&o).to_string();
             self.diags.push(
                 Diag::error(span, format!("not yet: {what} would put writable views in `{shown}`"))

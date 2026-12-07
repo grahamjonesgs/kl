@@ -1,0 +1,10 @@
+// Milestone LT2w's fix round 1 (the built review's w03b).
+// W4: iter_mut over the item's target in filter's closure, a nested W call.
+fn main() {
+    var v: [dyn][dyn]i64 = [];
+    v.push([]); v[0].push(7);
+    let n = v.iter_mut().filter(|x| { for e in (**x).iter_mut() { *e = 0; } true }).count();
+    print(n, " ", v[0][0], "\n");
+}
+
+// error: a view of a writable view can only be read here: copy what `x` views (`let a = **x;`)

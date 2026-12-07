@@ -1,0 +1,9 @@
+// Milestone LT2w's fix round 1 (the built review's w30_r9_array_elem_slice).
+// W4 hole: a [3]i64 item's target sliced writably in find's closure.
+fn main() {
+    var v: [dyn][3]i64 = []; v.push([1, 2, 3]);
+    let r = v.iter_mut().find(|x| { let s = (**x)[..]; s[1] = 9; true }).unwrap();
+    print(r[1], "\n");
+}
+
+// error: a view of a writable view can only be read here: copy what `x` views (`let a = **x;`)
