@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40), with F8: a shorter `str` stored through `&(*w).s` of a lent `box W` outlives `u`.
+struct W<'a> { s: str }
+fn set<'a>(p: *str<'a>, x: str<'a>) { *p = x; }
+fn main() { let t = format("hello"); var b = box W { s: t[..] }; { let u = format("xy"); let w: *W = b; set(&(*w).s, u[..]); } print(b.s, "\n"); }
+// error: vbh_f8_store_short.kl:4:126: error: `u` is dropped here, at the end of its block, while a view of it is in use

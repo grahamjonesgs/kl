@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40), with F8: newly accepted: a lent `box W` holding a static `str`, bumped through `&(*w).s`.
+struct W<'a> { s: str }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() { var b = box W { s: "static" }; let w: *W = b; bump(&(*w).s); print(b.s, "\n"); }
+
+// out: tatic

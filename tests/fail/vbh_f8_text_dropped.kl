@@ -1,0 +1,4 @@
+// Milestone VBH (plan §38.40), with F8: a `box W` holding a `str` view of `t`, lent as `let w: *W = b`; reassigning `t` frees what `(*w).s` views (a use after free in main 15b0368).
+struct W<'a> { s: str }
+fn main() { var t = format("hello"); var b = box W { s: t[..] }; let w: *W = b; t = format("other"); print((*w).s, "\n"); }
+// error: vbh_f8_text_dropped.kl:3:81: error: cannot assign to `t` while a read-only view of `t[..]` is in use

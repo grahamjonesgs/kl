@@ -1,0 +1,6 @@
+// Milestone VBH (plan §38.40), with F8: newly accepted: `bump(&(*w).s)` through a lent `box W` (rustc accepts the twin, printing `ello`).
+struct W<'a> { s: str }
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() { let t = format("hello"); var b = box W { s: t[..] }; let w: *W = b; bump(&(*w).s); print(b.s, "\n"); }
+
+// out: ello

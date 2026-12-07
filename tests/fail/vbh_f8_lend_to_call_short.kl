@@ -1,0 +1,5 @@
+// Milestone VBH (plan §38.40), with F8: a `box W` lent to a call that stores a shorter `str` in it (main: "can't tell what this `W` holds").
+struct W<'a> { s: str }
+fn put<'a>(w: *W<'a>, x: str<'a>) { (*w).s = x; }
+fn main() { let t = format("hello"); var b = box W { s: t[..] }; { let u = format("xy"); put(b, u[..]); } print(b.s, "\n"); }
+// error: vbh_f8_lend_to_call_short.kl:4:105: error: `u` is dropped here, at the end of its block, while a view of it is in use

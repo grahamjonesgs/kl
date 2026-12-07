@@ -3036,3 +3036,12 @@ e1071e3b91e0d87e klausscpu-none examples/sensor_maths.kl
 77dba66be85a841f klausscpu-none examples/switch_watch.kl
 7e19be8648c8104a x86_64-linux examples/uart_hello.kl
 6641aaed5f8c9226 klausscpu-none examples/uart_hello.kl
+08172726b3c89311 x86_64-linux tests/run/vbh_f8_bump_ok.kl
+1e5b7c64b212141f klausscpu-linux tests/run/vbh_f8_bump_ok.kl
+746a1e7622968575 klausscpu-none tests/run/vbh_f8_bump_ok.kl
+e6062d789ad54633 x86_64-linux tests/run/vbh_f8_put_long_ok.kl
+1460fa99f36fcf91 klausscpu-linux tests/run/vbh_f8_put_long_ok.kl
+b4a5c67350f4290b klausscpu-none tests/run/vbh_f8_put_long_ok.kl
+fa3e5ac4d57bf9fd x86_64-linux tests/run/vbh_f8_static_ok.kl
+8e7284c9a400da87 klausscpu-linux tests/run/vbh_f8_static_ok.kl
+730c82b90ed1d749 klausscpu-none tests/run/vbh_f8_static_ok.kl
