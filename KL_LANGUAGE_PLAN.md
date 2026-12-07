@@ -47619,3 +47619,29 @@ by this invariant.
 The fix round's NIT, the empty parameter name in p01 and p02, is fixed: a
 callee with no parameter names is named by number ("the function value's
 parameter 1", "`Sink.put`'s parameter 2").
+
+#### 38.36.17 Fix round 3: patterns through raw memory (LT2x-9)
+
+The fix round 2 check found one more empty-set origin. A view bound by a
+pattern through a raw pointer's deref (`match *p { Some(x) => .. }`) got
+`Ev::Clear`, so `box Rest { s: x[..] }` reached a global (s03).
+
+**The audit of every origin of an empty set** for a view variable in
+borrow.rs, against the invariant. The same list is a comment in `expr`.
+
+| Origin | Verdict |
+|---|---|
+| `Ev::Clear` of a holder parameter not written `+ 'a` | static by E8/E3 (LD599) |
+| `static_var` where `expr` gave no variable (`view`, `view_read`, a tuple's root, a match's scrutinee, `split_result`) | `expr` gives a view an untracked loan, so these meet only non-views or functions that aren't active |
+| `vs_assign`'s `Ev::Clear` | as the row above |
+| `narrow_to` with no lifetime | static by its type (LT1b-2) |
+| `forget_facts`' static source | one source of a union, never the only one |
+| `HeldUnknown`'s empty held sets; the tuple literal's internal error | an error is reported there |
+| `held_classes`' ⊤ | the fixpoint's identity, not a value |
+| `&x` of a rule 1 element through a raw place | reached only by klc's lib/slice.kl helpers; a program can't make a raw view of a view struct (Vbf-10) |
+| `borrow` of an `Untracked` place; place_value's storage read of one | untracked when active (round 1) |
+| **a pattern's view part through an `Untracked` place; a str part read through one** | **untracked when active (this round: s03, s09)** |
+| **a `for` variable over a non-holder sequence** | static (E3); **untracked over raw memory when active (this round)** |
+| `call_result` with no source | static by the callee's signature (E4): main's trust for `unsafe` callees (the review's s05b) |
+
+s03 is a tests/fail. The cost is §38.36.16's, unchanged.
