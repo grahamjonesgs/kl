@@ -1,0 +1,12 @@
+// Milestone LT1+ (plan §38.35): the built review's MINOR 1: a setter through a writable slice parameter (rustc accepts it).
+struct S<'a> { f: str, n: i64 }
+fn put<'a>(ps: []S<'a>, t: str<'a>) { ps[0].f = t; }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var arr = [S { f: a[..], n: 0 }];
+    put(arr[..], b[..]);
+    print(arr[0].f, "\n");
+}
+
+// out: two

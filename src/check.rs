@@ -3688,7 +3688,11 @@ impl FnChecker<'_> {
                 // (Milestone LT1+, F7, LD515: `take` of a value of a local,
                 // not through a view, is a read of the local's loans and a
                 // static store; through a view of an owner it stays refused.)
-                let of_local = ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if local_place(x)));
+                // (The built review's MAJOR 2: only where the zero value holds no
+                // view, a `[dyn]` owner or an `Option`; a `[N]S` or `box S`
+                // would be left with null views.)
+                let zero_ok = matches!(&t, Type::Dyn(_)) || matches!(&t, Type::Tagged(id) if matches!(d.enums[*id].generic, Some((crate::types::Builtin::Option, _))));
+                let of_local = zero_ok && ps.first().is_some_and(|p| matches!(&p.kind, H::AddrOf(x) if local_place(x)));
                 if name == "take" && crate::types::view_like(&t, &d) && !held_option && crate::types::holds_held(&t, &d) && !of_local {
                     let what = ps.first().and_then(|p| match &p.kind {
                         H::AddrOf(x) => self.place_words(x),
@@ -3698,7 +3702,7 @@ impl FnChecker<'_> {
                     let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
                     self.diags.push(
                         Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
-                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (through a view, klc doesn't follow them yet; on a local it does)")
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (klc follows them for a local's `[dyn]` or `Option`, whose empty value holds no view; through a view, or for an array or a `box`, whose empty value would hold null views, it doesn't)")
                             .help(fix),
                     );
                     return err_expr(span);

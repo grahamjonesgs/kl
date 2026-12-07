@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe br_p75_split_subview_misread: the LT1+ built review's BLOCKER 1: a store through a sub-view, read against the parameter's own leaves (rustc: lifetime may not live long enough).
+struct In<'a> { s: str }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn put<'a, 'b>(p: *Two<'a, 'b>, t: str<'a>) { let q = &p.y; q.s = t; }
+fn main() {
+    let a = format("one");
+    var two = Two { x: In { s: a[..] }, y: In { s: a[..] } };
+    let b = format("two");
+    put(&two, b[..]);
+    print(two.y.s, "\n");
+}
+
+// error: can't store `t` in `q.s`: through `q`, a `In` may only take views of what it holds
