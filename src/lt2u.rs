@@ -303,7 +303,7 @@ pub fn inst_regions(prog: &Program, g: FuncId, targs: &[Type]) -> FnRegions {
 /// Fill `Program::inst_regions` for every call with an `Own` admission
 /// (before own.rs and borrow.rs check the callers).
 pub fn fill_call_regions(prog: &mut Program) {
-    if prog.admitted.own.is_empty() {
+    if prog.admitted.own.is_empty() && prog.admitted.own_values.is_empty() {
         return;
     }
     let mut keys: Vec<(FuncId, Vec<Type>)> = Vec::new();
@@ -311,11 +311,15 @@ pub fn fill_call_regions(prog: &mut Program) {
         crate::own::walk_block(
             &f.body,
             &mut |e| {
-                if let H::Call(g, targs, _, c) = &e.kind
-                    && prog.admitted.own(*c)
-                    && !keys.iter().any(|(x, t)| x == g && t == targs)
+                let k = match &e.kind {
+                    H::Call(g, targs, _, c) if prog.admitted.own(*c) => Some((*g, targs)),
+                    H::FuncRef(g, targs) if prog.admitted.own_values.contains(&(*g, targs.clone())) => Some((*g, targs)),
+                    _ => None,
+                };
+                if let Some((g, targs)) = k
+                    && !keys.iter().any(|(x, t)| *x == g && t == targs)
                 {
-                    keys.push((*g, targs.clone()));
+                    keys.push((g, targs.clone()));
                 }
             },
             &mut |_| {},
@@ -403,6 +407,10 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
             let s = d.structs.get(*id)?;
             if s.tuple {
                 return s.fields.iter().find_map(|(_, f)| holds_unmarked_instance(f, d, depth + 1));
+            }
+            // (A closure: LD615's and LD619's rows judge it at its literal.)
+            if s.closure.is_some() || s.inst.as_ref().is_some_and(|(tm, _)| d.structs.get(*tm).is_some_and(|x| x.closure.is_some())) {
+                return None;
             }
             if let Some((tm, args)) = &s.inst {
                 let lib = d.structs.get(*tm).is_some_and(|x| x.name.starts_with('$'));
@@ -668,9 +676,17 @@ impl<'p> Shapes<'p> {
                     }
                 }
             }
+            // G6′ (LD630): a function value of an instance given a plain view:
+            // LD36's `'static` rule on its regions, F6's by signature.
             H::FuncRef(g, _) => {
                 if prog.funcs[*g].inst.as_ref().is_some_and(|(_, ts)| ts.iter().any(|a| crate::check::plainargs::is_pva(a, &d))) {
-                    self.refuse(e.span, format!("not yet: `{}` as a function value, given a plain view (plan §38.37, LT2u-c)", prog.msg_name(*g)));
+                    let gf = &prog.funcs[*g];
+                    let pts: Vec<Type> = gf.params.iter().map(|&p| gf.locals[p].ty.clone()).collect();
+                    if pts.iter().any(|t| writable_dest(t, &d, 0)) {
+                        self.refuse(e.span, format!("`{}` can't be a function value given a plain view: it may store through a parameter, which a function type can't say; call it directly", prog.msg_name(*g)));
+                    } else if prog.regions_of(gf).is_some_and(|r| r.any_static()) {
+                        self.refuse(e.span, format!("`{}` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure", prog.msg_name(*g)));
+                    }
                 }
             }
             // No view gate: reads, moves, calls (routed by G8), control,
@@ -730,7 +746,7 @@ fn set_call(prog: &Program, callee: FuncId) -> Option<Option<String>> {
 /// as concrete code: their types (G2a) and views of views (G2e), their
 /// calls into LT2's set (G8's arm 2), then own.rs and borrow.rs against
 /// their regions (`inst_regions`). Errors carry `chain`'s notes.
-pub fn check_instances(prog: &mut Program, ids: &[FuncId], chain: &dyn Fn(&Program, FuncId, Diag) -> Diag, diags: &mut Diags) {
+pub fn check_instances(prog: &mut Program, ids: &[FuncId], lt2_reached: &std::collections::HashSet<FuncId>, chain: &dyn Fn(&Program, FuncId, Diag) -> Diag, diags: &mut Diags) {
     // (A fresh call id for each set call recorded, above every id the
     // checker gave.)
     let mut next = 0u32;
@@ -767,6 +783,18 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], chain: &dyn Fn(&Progr
         crate::own::walk_block(&prog.funcs[id].body, &mut |e| sh.node(e), &mut |_| {});
         for (s, w) in sh.bad {
             errs.push((id, s, w));
+        }
+    }
+    // LD636: an instance a call of klc's library reaches (its caller routes
+    // no flow) may store only through a lone `var self`.
+    for &id in ids.iter().filter(|i| lt2_reached.contains(i)) {
+        let f = &prog.funcs[id];
+        let d = prog.defs();
+        let ws: Vec<usize> = (0..f.params.len()).filter(|&k| writable_dest(&f.locals[f.params[k]].ty, &d, 0)).collect();
+        let lone_self = ws == [0] && f.locals[f.params[0]].name == "self" && f.params.iter().skip(1).all(|&p| !types::view_like(&f.locals[p].ty, &d));
+        if !ws.is_empty() && !lone_self {
+            let n = f.locals[f.params[ws[0]]].name.clone();
+            errs.push((id, f.span, format!("not yet: `{}` is reached through klc's library, which routes no store, and it may store through `{n}` (plan §38.37, LD636)", prog.msg_name(id))));
         }
     }
     // G8's arm 2: recorded per instance (a fresh id on the call).

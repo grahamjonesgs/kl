@@ -186,7 +186,15 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
                 }
             }
             prog.own_instances = own_ids.iter().copied().collect();
-            crate::lt2u::check_instances(prog, &own_ids, &|p, id, d| m.chain(p, id, d), diags);
+            // (LD636: those reached from klc's library instances, whose
+            // callers route no flow.)
+            let d = prog.defs();
+            let lib_inst = |f: FuncId| prog.funcs[f].inst.as_ref().is_some_and(|(g, _)| {
+                let ident = crate::check::plainargs::identity(&prog.funcs[*g].name, &d);
+                prog.funcs[*g].name.starts_with('$') || prog.funcs[*g].name.starts_with("impl#") && ident.is_some()
+            });
+            let lt2_reached: std::collections::HashSet<FuncId> = m.reach.iter().filter(|(by, to, _)| own_ids.contains(to) && by.is_some_and(lib_inst)).map(|x| x.1).collect();
+            crate::lt2u::check_instances(prog, &own_ids, &lt2_reached, &|p, id, d| m.chain(p, id, d), diags);
         }
     }
     // The mixed rule on the instances' types (milestone V-a, VA29).
@@ -452,7 +460,7 @@ impl Mono {
             let span = e.span;
             // (An admitted call, milestone LT2: what it makes or reaches is
             // admitted.)
-            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c) || prog.admitted.own(*c));
+            self.cur_admitted = matches!(&e.kind, H::Call(.., c) | H::DynCall(.., c) if prog.admitted.call(*c) || prog.admitted.own(*c)) || matches!(&e.kind, H::FuncRef(g, ts) if !prog.admitted.own_values.is_empty() && prog.admitted.own_values.contains(&(*g, ts.clone())));
             // An associated constant (milestone I): its value.
             traits::resolve_assoc_const(prog, e, diags);
             // A trait's method (milestone W): resolved for its `Self`.
@@ -683,6 +691,13 @@ impl Mono {
                 Diag::error(span, format!("not yet: `{what}` would give a plain view (`{qn} = {shown}`) beside a borrowing iterator"))
                     .note(None, "an owning iterator (`into_iter()`) isn't in the set of klc's templates that take views (plan §38.29.13, LD244)")
                     .help("collect one side first, or loop over the two in concrete code")
+            } else if lib && (!prog.admitted.own.is_empty() || !prog.admitted.own_values.is_empty()) {
+                // (Reached from a program's template given a plain view,
+                // milestone LT2u: klc's templates outside LT2's set aren't
+                // checked as instances, LD617 as built.)
+                Diag::error(span, format!("not yet: `{what}` (klc's library) would get a plain view (`{qn} = {shown}`) from a template of yours"))
+                    .note(None, "klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)")
+                    .help("write it for the concrete type, or loop over the elements in concrete code")
             } else if lib {
                 Diag::error(span, format!("klc bug: `{what}` would get a plain view (`{qn} = {shown}`), and it isn't in LT2's audited set"))
             } else {

@@ -16,4 +16,4 @@ fn main() {
     print(w.src, "\n");
 }
 
-// error: not yet: `set` takes a writable view (`out`) and a plain view (`Words`)
+// error: can't store this view in `*out`: through `out`, a `Words` may only take views of what it holds

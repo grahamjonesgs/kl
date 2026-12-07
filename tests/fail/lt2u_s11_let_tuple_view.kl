@@ -4,4 +4,4 @@ impl<T> P<T> { fn peek(var self) -> Option<*const T> { let (a, _) = self.pair; S
 fn keep<T: Copy>(p: *P<T>, out: *[dyn]T) { match p.peek() { Some(q) => out.push(*q), None => {} } }
 fn main() { var g: [dyn]str = []; { let t = format("hello"); var p = P { peeked: None, pair: (t[0..2], 1) }; keep(&p, &g); } print(g[0], "\n"); }
 
-// error: not yet: `keep` takes a writable view (`p`) and a plain view (`str`)
+// error: `a` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)

@@ -2237,10 +2237,12 @@ impl<'a> Builder<'a> {
     /// view struct holds (its held snapshot). Without `Regions`, every view
     /// argument (fail closed).
     #[allow(clippy::too_many_arguments)]
-    fn flow_call(&mut self, g: usize, params: &[Type], args: &'a [hir::Expr], arg_vars: &[(usize, Var)], held_lend: &[(Var, Var)], span: Span, name: &str) {
+    fn flow_call(&mut self, g: usize, params: &[Type], args: &'a [hir::Expr], arg_vars: &[(usize, Var)], held_lend: &[(Var, Var)], span: Span, name: &str, inst: Option<&'a crate::names::regions::FnRegions>) {
         let d = self.prog.defs();
         let gf = &self.prog.funcs[g];
-        let r = gf.inst.as_ref().map_or(gf, |(t, _)| &self.prog.funcs[*t]).regions.as_deref();
+        // (A callee given a plain view, milestone LT2u G5: its instance's
+        // regions, the class labels its destinations and sources carry.)
+        let r = inst.or_else(|| gf.inst.as_ref().map_or(gf, |(t, _)| &self.prog.funcs[*t]).regions.as_deref());
         let held_of = |v: Var| held_lend.iter().find(|x| x.0 == v).map(|x| x.1);
         for &(i, v) in arg_vars {
             let pt = params.get(i).unwrap_or(&args[i].ty);
@@ -3680,7 +3682,7 @@ impl<'a> Builder<'a> {
             // A function with a `'static` position as a value (milestone LT1,
             // LD36): its `fn` type can't say it, and an indirect call
             // wouldn't check it.
-            H::FuncRef(g, _) if self.prog.regions_of(&self.prog.funcs[*g]).is_some_and(|r| r.any_static()) => {
+            H::FuncRef(g, ts) if self.prog.call_regions(*g, ts).is_some_and(|r| r.any_static()) => {
                 let name = self.prog.msg_name(*g);
                 self.errors.push(
                     Diag::error(e.span, format!("`{name}` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure"))
@@ -5503,8 +5505,12 @@ impl<'a> Builder<'a> {
         // its writable parameters reaches, every argument set whose lifetime
         // outlives that place's: routed by its signature, in place of the
         // merge.)
-        if let Some(g) = callee.filter(|g| self.flowing.contains(g)) {
-            self.flow_call(g, params, args, &arg_vars, &held_lend, span, name);
+        // (Milestone LT2u G5, LD613: a call of a program's template given a
+        // plain view flows by its instance's signature into every writable
+        // destination, as Rust's invariance; so does one of such an instance.)
+        let own_flow = own_targs.is_some() || callee.is_some_and(|g| prog.own_instances.contains(&g));
+        if let Some(g) = callee.filter(|g| self.flowing.contains(g) || own_flow) {
+            self.flow_call(g, params, args, &arg_vars, &held_lend, span, name, if own_flow { creg } else { None });
         } else if callee.is_some_and(|g| self.xpart.contains(&g)) {
             let mut lent = views.clone();
             lent.extend(held_lend.iter().map(|x| x.1));

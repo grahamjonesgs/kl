@@ -3,4 +3,4 @@ struct L<'a> { s: str }
 fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
 fn main() { let f = put.<L>; var all: [dyn]L = []; f(&all, L { s: "a" }); print(all.len, "\n"); }
 
-// error: `L` holds a view, and a type parameter stands for a type that can be stored
+// error: `put` can't be a function value given a plain view: it may store through `v`, which a function type can't say; call it directly

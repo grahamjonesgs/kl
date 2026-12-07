@@ -3,4 +3,4 @@ struct P<T> { peeked: Option<T> }
 impl<T> P<T> { fn peek(var self) -> Option<*const T> { match self.peeked { Some(v) => Some(v), None => None } } }
 fn main() { let t = format("hello"); var p = P { peeked: Some(t[0..2]) }; match p.peek() { Some(q) => print(*q, "\n"), None => {} } }
 
-// error: not yet: `peek` takes a writable view (`self`) and a plain view (`str`)
+// error: `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)

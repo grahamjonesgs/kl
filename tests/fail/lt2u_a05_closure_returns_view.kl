@@ -18,4 +18,4 @@ fn f<T: Parse + Show>() {
 }
 fn main() { f.<Words>(); }
 
-// error: `Words` holds a view, and a type parameter stands for a type that can be stored
+// error: a closure can't return a view in Kl yet (plan §38.37, LD615)

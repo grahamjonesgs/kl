@@ -148,6 +148,9 @@ pub struct Admitted {
     /// type argument was admitted into a program's template (an `Own`
     /// record): made only where main reports U's refusal.
     pub own: std::collections::HashSet<CallId>,
+    /// Milestone LT2u (G6): the function values of a program's templates
+    /// given a plain view, by (template, type arguments).
+    pub own_values: std::collections::HashSet<(FuncId, Vec<crate::types::Type>)>,
 }
 
 impl Admitted {
@@ -162,7 +165,7 @@ impl Admitted {
 
     /// Any admission at all, LT2's or LT2u's.
     pub fn any(&self) -> bool {
-        !self.calls.is_empty() || !self.own.is_empty()
+        !self.calls.is_empty() || !self.own.is_empty() || !self.own_values.is_empty()
     }
 
     /// The R9 parameters of function `id` (an admitted closure's body).
@@ -479,7 +482,7 @@ impl Program {
 
     /// An instance's G3 regions (milestone LT2u), if it is one given a
     /// plain view.
-    fn inst_regions_of(&self, f: &Func) -> Option<&crate::names::regions::FnRegions> {
+    pub fn inst_regions_of(&self, f: &Func) -> Option<&crate::names::regions::FnRegions> {
         if self.inst_regions.is_empty() {
             return None;
         }

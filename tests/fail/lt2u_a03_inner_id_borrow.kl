@@ -17,4 +17,4 @@ fn f<T: Parse + Show>() {
 }
 fn main() { f.<Words>(); }
 
-// error: `Words` holds a view, and a type parameter stands for a type that can be stored
+// error: cannot move `t` while a read-only view of `t[..]` is in use

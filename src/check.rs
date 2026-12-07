@@ -131,6 +131,7 @@ impl<'a> FnChecker<'a> {
             method_own: None,
             trait_fn_as_value: false,
             fn_value_targs: false,
+            fn_value_of: None,
             implicit_note: None,
             implicit_targs: None,
             lost_at: None,
@@ -1308,6 +1309,9 @@ struct FnChecker<'a> {
     /// (milestone V-a): no closure-held view (a `fn` type can't carry its
     /// loans).
     fn_value_targs: bool,
+    /// The program template a function value with type arguments is made
+    /// of (milestone LT2u, G6): a read-only plain view is admitted.
+    fn_value_of: Option<usize>,
     /// An implicit trait call's type arguments are being checked (fix
     /// OP): the note naming the call, for V-a's obligations.
     implicit_note: Option<String>,

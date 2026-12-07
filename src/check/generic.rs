@@ -249,6 +249,13 @@ impl FnChecker<'_> {
         }
         let mut ok = true;
         for (t, te) in ts.iter().zip(tys) {
+            // (A read-only plain view is judged where the type arguments
+            // are settled, `targs_ok`, which may admit it: milestone LT2u,
+            // G1's explicit type arguments.)
+            let d = self.g.defs();
+            if super::plainargs::is_pva(t, &d) && !super::plainargs::pva_writable(t, &d) && !crate::types::closure_held(t, &d) {
+                continue;
+            }
             ok &= self.g.type_arg_ok(t, te.span, self.diags);
         }
         if !ok || ts.iter().any(Type::contains_error) {
@@ -766,6 +773,15 @@ impl FnChecker<'_> {
             // Into a program's template (milestone LT2u, G1).
             if let Some(at) = &at
                 && let Some(r) = self.admit_own(at, t, gens, targs, span)
+            {
+                ok &= r;
+                continue;
+            }
+            // A function value of a program's template (milestone LT2u, G6):
+            // its instance is checked (G2), its calls routed by LD36.
+            if at.is_none()
+                && let Some(fid) = self.fn_value_of
+                && let Some(r) = self.admit_value(fid, t, gens, targs, span)
             {
                 ok &= r;
                 continue;
@@ -1295,8 +1311,10 @@ impl FnChecker<'_> {
         }
         // (No closure-held view for a function value: milestone V-a.)
         self.fn_value_targs = true;
+        self.fn_value_of = Some(id);
         let targs = self.settle(&gens, map, &what, span);
         self.fn_value_targs = false;
+        self.fn_value_of = None;
         let Some(targs) = targs else { return err_expr(span) };
         if !self.check_bounds(id, &targs, span) {
             return err_expr(span);
@@ -1372,8 +1390,10 @@ impl FnChecker<'_> {
         }
         // (No closure-held view for a function value: milestone V-a.)
         self.fn_value_targs = true;
+        self.fn_value_of = Some(id);
         let targs = self.settle(&gens, map, &what, span);
         self.fn_value_targs = false;
+        self.fn_value_of = None;
         let Some(targs) = targs else { return err_expr(span) };
         if !self.check_bounds(id, &targs, span) {
             return err_expr(span);

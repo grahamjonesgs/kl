@@ -611,25 +611,48 @@ impl FnChecker<'_> {
             );
             return Some(false);
         }
-        // (LT2u-c: a writable view parameter is an F4 destination the
-        // callers would route by signature.)
+        // (A writable view parameter is an F4 destination its callers route
+        // by signature: G5, LD613.)
         let params = fd.params.clone();
         let ret = fd.ret.clone();
-        if let Some(k) = params.iter().position(|pt| crate::lt2u::writable_dest(pt, &d, 0)) {
-            let pn = fd.param_names.get(k).cloned().unwrap_or_default();
-            self.diags.push(
-                Diag::error(span, format!("not yet: `{name}` takes a writable view (`{pn}`) and a plain view (`{shown}`)"))
-                    .note(None, "a store of a plain view through a template's writable parameter is routed by its signature in a later step (plan §38.37, LT2u-c)")
-                    .help("write the function for the concrete type"),
-            );
-            return Some(false);
-        }
         // (G4: a generic type of the program it takes or gives, marked.)
         for pt in params.iter().chain(std::iter::once(&ret)) {
             let st = self.subst_all(pt, gens, targs);
             crate::lt2u::mark(&st, &d, 0);
         }
         self.g.admitted.borrow_mut().own.insert(at.call);
+        Some(true)
+    }
+
+    /// Milestone LT2u (G6, LD611, LD613): a function value of a program's
+    /// template given a read-only plain view. Recorded (`own_values`), its
+    /// instance checked (G2); refused when the template has a writable
+    /// destination (F6's rule, by signature: u_c08).
+    pub(super) fn admit_value(&mut self, fid: usize, t: &Type, gens: &[crate::types::ParamId], targs: &[Type], span: Span) -> Option<bool> {
+        let d = self.g.defs();
+        if !ENABLED || !is_pva(t, &d) || pva_writable(t, &d) || crate::types::closure_held(t, &d) {
+            return None;
+        }
+        let fd = &self.g.funcs[fid];
+        let lib = self.g.mods.list.get(self.g.mods.at(fd.span.lo)).is_some_and(|m| m.builtin);
+        if lib || fd.generics.is_empty() || targs.len() != gens.len() {
+            return None;
+        }
+        let name = crate::names::shown(&fd.key).rsplit(['.', ':']).next().unwrap_or("").to_string();
+        if let Some(k) = fd.params.iter().position(|pt| crate::lt2u::writable_dest(pt, &d, 0)) {
+            let pn = fd.param_names.get(k).cloned().unwrap_or_default();
+            self.diags.push(
+                Diag::error(span, format!("`{name}` can't be a function value given a plain view: it may store through `{pn}`, which a function type can't say; call it directly"))
+                    .note(None, "a call of a template given a plain view stores by its signature (plan §38.37, G5); an indirect call routes no store (F6)"),
+            );
+            return Some(false);
+        }
+        let (params, ret) = (fd.params.clone(), fd.ret.clone());
+        for pt in params.iter().chain(std::iter::once(&ret)) {
+            let st = self.subst_all(pt, gens, targs);
+            crate::lt2u::mark(&st, &d, 0);
+        }
+        self.g.admitted.borrow_mut().own_values.insert((fid, targs.to_vec()));
         Some(true)
     }
 

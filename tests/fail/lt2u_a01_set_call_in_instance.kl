@@ -20,4 +20,4 @@ fn lastof<X: Display, I: Iterator<Item = X> + Parse>() {
 }
 fn main() { lastof.<str, Words>(); }
 
-// error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: cannot move `t` while a read-only view of `t[..]` is in use

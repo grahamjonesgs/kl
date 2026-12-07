@@ -132,12 +132,29 @@ fn set_call_recorded() {
     assert!(seen, "the instance's `next` call is recorded");
 }
 
-/// LT2u-a's interim refusals name their step: a writable parameter
-/// (LT2u-c), a generic type of the program (LT2u-b).
+/// G5 (LT2u-c, LD613): a call of a template given a plain view flows by
+/// its signature into every writable destination (R4's `put<T>`: w08); a
+/// source that dies first is refused (s04), even when the body stores
+/// nothing (s05, Rust's invariance).
 #[test]
-fn interim_refusals() {
-    let e = errors("struct L<'a> { s: str }\nfn put<T>(v: *[dyn]T, x: T) { v.push(x); }\nfn main() { var a: [dyn]L = []; put(&a, L { s: \"x\" }); }");
-    assert!(e.iter().any(|m| m.contains("writable view")), "{e:?}");
+fn flows_by_signature() {
+    let l = "struct L<'a> { s: str }\n";
+    ok(&format!("{l}fn put<T>(v: *[dyn]T, x: T) {{ v.push(x); }}\nfn main() {{ let s = format(\"ab\"); var all: [dyn]L = []; put(&all, L {{ s: s[..] }}); print(all[0].s, \"\\n\"); }}"));
+    let e = errors(&format!("{l}fn put<T>(v: *[dyn]T, x: T) {{ v.push(x); }}\nfn main() {{ var all: [dyn]L = []; {{ let s = format(\"ab\"); put(&all, L {{ s: s[..] }}); }} print(all[0].s, \"\\n\"); }}"));
+    assert!(e.iter().any(|m| m.contains("dropped here")), "{e:?}");
+    let e = errors(&format!("{l}fn noput<T>(v: *[dyn]T, x: T) -> i64 {{ v.len }}\nfn main() {{ var all: [dyn]L = []; all.push(L {{ s: \"st\" }}); {{ let s = format(\"ab\"); print(noput(&all, L {{ s: s[..] }}), \"\\n\"); }} print(all[0].s, \"\\n\"); }}"));
+    assert!(e.iter().any(|m| m.contains("dropped here")), "{e:?}");
+}
+
+/// G6 (LT2u-c): a function value of a template given a plain view routes
+/// by LD36 (w10, s06); one with a writable destination is refused (u_c08).
+#[test]
+fn function_values() {
+    ok(&format!("{ID}fn main() {{ let f = id.<str>; let s = format(\"hello\"); print(f(s[0..2]), \"\\n\"); }}"));
+    let e = errors(&format!("{ID}fn main() {{ let f = id.<str>; let s = format(\"hello\"); let t = f(s[0..2]); drop(s); print(t, \"\\n\"); }}"));
+    assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
+    let e = errors("struct L<'a> { s: str }\nfn put<T>(v: *[dyn]T, x: T) { v.push(x); }\nfn main() { let f = put.<L>; var a: [dyn]L = []; f(&a, L { s: \"a\" }); }");
+    assert!(e.iter().any(|m| m.contains("can't be a function value")), "{e:?}");
     let _ = Type::Str;
 }
 

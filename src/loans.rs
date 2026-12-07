@@ -1689,6 +1689,11 @@ impl<'a> Loans<'a> {
     /// The function's own `Regions` (milestone LT1+): its template's for an
     /// instance, routed by regions or not (F1's labels).
     fn raw_regions(&self) -> Option<&crate::names::regions::FnRegions> {
+        // (An instance given a plain view: its own, milestone LT2u G3, so F1
+        // (b) and F5 read its class labels, `T: 'k` as `'T: 'k`.)
+        if let Some(r) = self.prog.inst_regions_of(self.f) {
+            return Some(r);
+        }
         let t = self.f.inst.as_ref().map_or(self.f, |(g, _)| &self.prog.funcs[*g]);
         t.regions.as_deref()
     }

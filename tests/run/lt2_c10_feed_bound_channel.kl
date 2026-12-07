@@ -1,3 +1,4 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
 trait Sink<T> { fn put(var self, x: T); }
 struct Keep<T> { n: i64, t: Option<T> }
 impl<T> Sink<T> for Keep<T> { fn put(var self, x: T) { self.n += 1; } }
@@ -9,5 +10,4 @@ fn main() {
     print(k.n, "\n");
 }
 
-// error: lt2_c10_feed_bound_channel.kl:8:5: error: not yet: `feed` takes a writable view (`c`) and a plain view (`Keep<str>`)
-// error: lt2_c10_feed_bound_channel.kl:8:5: error: not yet: `feed` takes a writable view (`c`) and a plain view (`str`)
+// out: 1

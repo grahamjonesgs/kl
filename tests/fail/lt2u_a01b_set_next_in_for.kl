@@ -22,4 +22,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: not yet: `grab` takes a writable view (`v`) and a plain view (`str`)
+// error: can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `x`), which may not live as long

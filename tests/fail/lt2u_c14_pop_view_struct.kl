@@ -3,4 +3,4 @@ struct Words<'a> { src: str, pos: i64 }
 fn last<T>(v: *[dyn]T) -> Option<T> { v.pop() }
 fn main() { let t = format("ab"); var ws: [dyn]Words = []; ws.push(Words { src: t[..], pos: 0 }); match last(&ws) { Some(w) => print(w.src, "\n"), None => {} } }
 
-// error: not yet: `last` takes a writable view (`v`) and a plain view (`Words`)
+// error: not yet: `$slice.pop<Words>` (klc's library) would get a plain view (`T = Words`) from a template of yours

@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_w08_put_view_struct (rustc accepts it); acc (G5 + LT1+ F1/F4/F7; R4).
+struct L<'a> { s: str }
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() { let s = format("ab"); var all: [dyn]L = []; put(&all, L { s: s[..] }); print(all[0].s, "\n"); }
+
+// out: ab

@@ -12,4 +12,4 @@ fn main() {
     print(keep[0].s, " ", junk, "\n");
 }
 
-// error: lt2_f_v07_generic_fn_iter_param.kl:6:5: error: not yet: `put` takes a writable view (`out`) and a plain view (`Rest`)
+// error: lt2_f_v07_generic_fn_iter_param.kl:6:5: error: `put` stores a view of `t` (a local of this function) into what `keep` points to

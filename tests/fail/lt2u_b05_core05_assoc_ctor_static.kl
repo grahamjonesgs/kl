@@ -18,4 +18,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: `Words` holds a view, and a type parameter stands for a type that can be stored
+// error: `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
