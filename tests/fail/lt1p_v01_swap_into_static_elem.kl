@@ -1,0 +1,22 @@
+// Milestone LT1+ (plan §38.35), probe v01_swap_into_static_elem: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form (LT1p-0b). LD532 allows an F8 view as `swap`'s argument. The other side, `&ws[0]`,
+// is main's (m24: a `*str` to a `[dyn]str` element, static storage by E3'). F7's held_write
+// into `ws` has a local root, so F1 accepts and `ws` takes `t`'s loans. But own.rs has no
+// `swap` arm (stores_in checks `=` and append only) and still reads `ws[0]` as static, so
+// `G.push(ws[0])` keeps `t`'s bytes past `t`.
+var G: [dyn]str = [];
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    {
+        let t = format("dyn");
+        var x: str = t[..];
+        let q = &x;
+        swap(&ws[0], q);
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text in it (LD542)
+// error: `q` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and `swap` exchanges it with a view of static storage (LD542)

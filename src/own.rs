@@ -65,6 +65,9 @@ struct StaticStrs<'a> {
     r9: &'a [usize],
     /// mono.rs's debug recheck (milestone LT3b, G): `recheck_funcs`.
     recheck: bool,
+    /// Milestone LT1+ (plan §38.35 F9, LD519, LD543): this function's F8
+    /// locals and parameters (check/f8walk.rs).
+    f8: std::collections::BTreeSet<usize>,
 }
 
 /// Why a str value isn't static, for messages: what it views, and where
@@ -85,7 +88,27 @@ impl<'a> StaticStrs<'a> {
         // callers give it only static text, LD31.)
         let regions = prog.regions_of(f);
         let dynamic = f.locals.iter().enumerate().map(|(id, l)| l.param && l.ty == Type::Str && !regions.zip(f.params.iter().position(|&p| p == id)).is_some_and(|(r, k)| r.all_static(k, false))).collect();
-        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id), recheck };
+        let f8 = prog.f8_locals.get(&id).cloned().unwrap_or_default();
+        let mut me = StaticStrs { prog, f, dynamic, whys: vec![None; f.locals.len()], whole: Vec::new(), r9: prog.admitted.r9(id), recheck, f8 };
+        // (Milestone LT1+, F9: a `str` local whose address an F8 form takes
+        // isn't static: what is stored through the view isn't checked here,
+        // LD543.)
+        if prog.f8 {
+            walk_block(
+                &f.body,
+                &mut |e| {
+                    if let H::AddrOf(x) = &e.kind
+                        && prog.f8_forms.contains(&(e.span.lo, e.span.hi))
+                        && let H::Local(id) = crate::borrow::strip(x).kind
+                        && f.locals[id].ty == Type::Str
+                    {
+                        me.dynamic[id] = true;
+                        me.whys[id] = Some(format!("what is stored through `&{}`", f.locals[id].name));
+                    }
+                },
+                &mut |_| {},
+            );
+        }
         // A str bound by a `match` (at any depth, milestone Q) is static
         // only when it was read from storage: a str field of a struct or
         // of the program's enum. Through an `Option`, `Result` or tuple (a
@@ -168,6 +191,7 @@ impl<'a> StaticStrs<'a> {
             // what a view struct's fields take, §37.5.)
             if let Stmt::Assign(p, x, _) = s
                 && !matches!(p.kind, H::Local(_))
+                && !self.through_f8(p)
                 && p.ty == Type::Str
                 && !matches!(&p.kind, H::Field(b, _) if crate::types::is_tuple(&b.ty, &self.prog.defs()) || crate::types::view_struct(&b.ty, &self.prog.defs()))
             {
@@ -290,6 +314,17 @@ impl<'a> StaticStrs<'a> {
         {
             return Some(Why { what: format!("what `{}` views (an item of klc's iterator)", self.f.locals[p].name), at: Some(self.f.locals[p].span) });
         }
+        // (Milestone LT1+, F9: a str read through an F8 view, never static.)
+        if self.through_f8(e) {
+            let at = match &crate::borrow::strip(e).kind {
+                H::Deref(q) => match &crate::borrow::strip(q).kind {
+                    H::Local(id) => Some(self.f.locals[*id].span),
+                    _ => None,
+                },
+                _ => None,
+            };
+            return Some(Why { what: "text read through a view of a variable (an F8 view)".to_string(), at });
+        }
         match &e.kind {
             _ if e.ty.is_flexible() => None,
             H::Local(id) if self.dynamic[*id] => local(*id),
@@ -352,6 +387,25 @@ impl<'a> StaticStrs<'a> {
                 at: None,
             }),
             _ => None,
+        }
+    }
+
+    /// Is `e` a place read through an F8 view (milestone LT1+, F9): `*q`, a
+    /// field or element of one, with `q` an F8 local or parameter, an F8
+    /// form or a call at an F8 result position?
+    fn through_f8(&self, e: &hir::Expr) -> bool {
+        if !self.prog.f8 {
+            return false;
+        }
+        match &crate::borrow::strip(e).kind {
+            H::Deref(q) => match &crate::borrow::strip(q).kind {
+                H::Local(id) => self.f8.contains(id),
+                H::AddrOf(_) => self.prog.f8_forms.contains(&(q.span.lo, q.span.hi)),
+                H::Call(g, ..) => crate::check::f8_ret(self.prog, *g),
+                _ => false,
+            },
+            H::Field(b, _) | H::Index(b, _) => self.through_f8(b),
+            _ => false,
         }
     }
 

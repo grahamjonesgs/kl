@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe s10_ptr_str_to_global: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+var G: str = "";
+fn main() {
+    var x: str = "lit";
+    let t = format("x");
+    let q = &x;
+    *q = t[..];
+    G = x;
+    drop(t);
+    print(G, "\n");
+}
+
+// error: can't store this str in the top-level variable `G`: it views what is stored through `&x` (through `x`), which may not live as long

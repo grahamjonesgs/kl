@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35): probe w22_swap_param_fields_ro, an F8 form (rustc accepts it).
+struct R<'a> { r: *const [dyn]i64 }
+fn ex<'a>(p: *R<'a>, q: *R<'a>) { swap(&p.r, &q.r); }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var a = R { r: &v1 };
+    var b = R { r: &v2 };
+    ex(&a, &b);
+    print(a.r[0], " ", b.r[0], "\n");
+}
+
+// out: 2 1

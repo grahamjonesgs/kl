@@ -2440,6 +2440,54 @@ function value, and not from a closure or a trait's method on what they
 capture or receive. A store through a local view (`let q = &lx; q.src =
 t[..]`) is followed in the same function.
 
+### Pointers to views
+
+`&x` of a `str` variable, of a view struct's `str` or `Option` field, or of
+a tuple, `Option` or `Result` variable holding read-only views is a view
+of a view: what it points to holds views, and a store through it is
+followed as a setter's is. A function takes one where its signature
+names the lifetime of what it points to (`*str<'a>`):
+
+```kl
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+
+fn main() {
+    let t = format("abc");
+    var x = t[..];
+    bump(&x);
+    print(x, "\n");
+}
+```
+```text output
+bc
+```
+
+Such a view goes only where that lifetime is followed: it can be read
+through (`*q`), kept in a local, and given to a direct call whose
+parameter names the lifetime, to `swap` or to `take`. It can't be
+captured by a closure, put in a tuple, `Option` or struct, given to a
+function value, a `dyn` call or a parameter whose `str` is `'static`
+(`fn keep(p: *str)`), or cast to a raw pointer:
+
+```kl fail
+fn keep(p: *str) {}
+
+fn main() {
+    var x: str = "a";
+    keep(&x);
+}
+```
+```text error
+error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and this parameter's doesn't
+```
+
+A view of static storage (`&ws[0]` of a `[dyn]str`, a plain struct's
+field, a global) can't go where text may be stored through it
+(`fn put<'a>(p: *str<'a>, ..)`), nor be mixed with such views in one
+variable or `swap`. Such a lifetime is only at the top of a parameter or
+the result: `(*str<'a>, i64)` is "not yet", and so is a pointer to a
+writable view (`**[dyn]i64`).
+
 ### Not yet
 
 This version takes one or two lifetimes per struct or enum, and the forms
@@ -2471,11 +2519,11 @@ fn main() {}
 error: `'a` on a trait's method: Kl doesn't take a lifetime there yet
 ```
 
-- A written lifetime on a `str` kept in storage (`*str<'a>`, `[dyn]str<'a>`):
-  such a `str` is static.
+- A written lifetime on a `str` kept in storage (`[dyn]str<'a>`, or `*str<'a>`
+  inside a tuple or a field): such a `str` is static.
 
 ```kl fail
-fn f(x: *str<'a>) {}
+fn f<'a>(x: (*str<'a>, i64)) {}
 
 fn main() {}
 ```

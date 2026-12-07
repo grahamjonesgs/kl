@@ -47602,3 +47602,46 @@ equal to main's.
   50 sites); without them main's refusals stand, fail-closed.
 - **LD549.** A swap of an owner's views through a view stays refused, its
   text corrected. Why: F7's swap is built for view structs only.
+
+#### 38.35.16 What was built (LT1p-c, on `lt1pc`)
+
+F8, F9, LD532 and LD542–LD545, the guide's "Pointers to views". The 8
+wins (w07, w09–w11, w15, w20–w22) are accepted; every soundness probe of
+the reviews (b01–b06, b08, v01–v03, v05–v08, v10, s24) and s09–s12, s14,
+s19, s20 is refused.
+- **The held sets** (LD720): `Defs::f8`, set in a program with an F8 form
+  or position, after checking only (check.rs types with main's
+  predicates). With it, `viewed_struct` and `held_target` take an F8
+  pointee (`types::f8_pointee`), so V-b1's held machinery serves F8 views
+  unchanged: `&x` gets a held snapshot, `*q` reads it, `*q = w` is a
+  `held_write` (F1), a call routes it by `Regions`.
+- **Static F8 parameters** (LD721): a view of an F8 pointee at a
+  parameter that isn't an F8 position gets an empty held set (`Ev::Clear`),
+  main's reading; LD532 lets only views of static storage reach it.
+- **Static storage** (LD722): an F8 pointee in a place with no local root
+  (a plain struct's field, a global) gets an empty held set.
+- **Signatures** (LD723): only the top of a parameter's or the result's
+  type is an F8 position (`names/regions.rs::f8_sig`); a written type in a
+  body keeps main's refusal.
+- **The walk** (check/f8walk.rs, LD532, LD542, LD544): as designed; a
+  `break` value is refused (LD724, stricter than MINOR C's wording).
+- **F9** (own.rs): an A1 local is dynamic, a read through an F8 local,
+  parameter, form or call result is dynamic, and a store through one isn't
+  storage (LD543).
+
+Not built (LD725): T3 (the `t: str<'a>` quick fix), T4 (`klc doc`'s line),
+T6 (the provenance note).
+
+- **LD720.** F8 views use V-b1's held machinery through `Defs::f8`. Why:
+  the ~50 sites take F8 pointees by the same predicates, with no new code
+  path; main's programs never set the flag.
+- **LD721.** A non-F8 parameter of an F8 pointer type has an empty held
+  set. Why: only static-storage views reach it (LD532); main's programs
+  read it as static.
+- **LD722.** An F8 pointee with no local root (static storage) has an
+  empty held set. Why: E3′ storage holds static text only (LD542).
+- **LD723.** F8 positions only at the top of a signature's type; body
+  annotations keep main's refusal. Why: fail closed (LD545, LD539).
+- **LD724.** An F8 view as a `break` value is refused. Why: fail closed.
+- **LD725.** T3, T4 and T6 are not built. Why: time; the messages and
+  the hover are LT1p-a's.

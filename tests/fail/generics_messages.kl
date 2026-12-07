@@ -57,9 +57,10 @@ fn main() {
 // error: note: go through the indexes (`for i in 0..xs.len`) and use `&xs[i]`, a view of each
 // error: generics_messages.kl:39:10: error: `free` takes an owner
 // error: generics_messages.kl:43:9: error: an array's length can't depend on a type parameter: Kl has no const generics
-// error: generics_messages.kl:48:8: error: can't take a pointer to `v`, a str variable
 // error: generics_messages.kl:49:18: error: mismatched types: expected Range<T>, found RangeInclusive<u8>
 // no-error: can't infer
 // no-error: unknown type `T`
 // no-error: may stand for a type that owns nothing
 // no-error: take(&xs[i])
+// Milestone LT1+ (F8): `&v` of a str variable is taken; the template refuses its `str`.
+// error: generics_messages.kl:48:5: error: `str` is a view, and a type parameter stands for a type that can be stored

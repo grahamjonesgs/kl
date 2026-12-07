@@ -1,0 +1,10 @@
+// Milestone LT1+ (plan §38.35), probe c11_bump_static_elem: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+fn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("abc");
+    bump(&ws[0]);
+    print(ws[0], "\n");
+}
+
+// error: this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): `bump` may store text through it (LD542)

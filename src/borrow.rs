@@ -1904,10 +1904,21 @@ impl<'a> Builder<'a> {
                 // V-b, §37.4.2, VB46): its place is `Param(p)`; what the
                 // struct holds is `H_p`, which the parameter's own variable
                 // holds too (every value built from `p` carries it).
+                // (Milestone LT1+, F8, LD721: a view of an F8 pointee not at
+                // an F8 position views static storage, LD532: an empty held
+                // set, main's reading.)
+                let f8_static = prog.f8
+                    && crate::types::f8_ptr(&f.locals[p].ty, &prog.defs())
+                    && !prog.funcs.iter().position(|g| std::ptr::eq(g, f)).zip(f.params.iter().position(|&q| q == p)).is_some_and(|(g, k)| crate::check::f8_param(prog, g, k));
                 if let Some((h, pl)) = b.local_vs[p] {
-                    b.emit(Ev::Copy { dst: pl, srcs: vec![v] });
-                    b.emit(Ev::ParamHeld(h, p, None));
-                    b.emit(Ev::Copy { dst: v, srcs: vec![v, h] });
+                    if f8_static {
+                        b.emit(Ev::Copy { dst: pl, srcs: vec![v] });
+                        b.emit(Ev::Clear(h));
+                    } else {
+                        b.emit(Ev::Copy { dst: pl, srcs: vec![v] });
+                        b.emit(Ev::ParamHeld(h, p, None));
+                        b.emit(Ev::Copy { dst: v, srcs: vec![v, h] });
+                    }
                 }
             }
             // A view closure's receiver (milestone J): a variable per
@@ -3756,6 +3767,11 @@ impl<'a> Builder<'a> {
                                 return Some(t);
                             }
                         }
+                        // (Milestone LT1+, F8, LD542: an F8 pointee in static
+                        // storage, a plain struct's field or a global: static.)
+                        None if d.f8 && crate::types::f8_pointee(&x.ty, &d) => {
+                            self.emit(Ev::Clear(ht));
+                        }
                         None => {
                             let shown = self.prog_show(&x.ty);
                             self.emit(Ev::HeldUnknown(x.span, shown));
@@ -4753,12 +4769,13 @@ impl<'a> Builder<'a> {
                 // of a local, through no view: the result is a copy of what
                 // the local holds, a read of it.)
                 if let H::AddrOf(x) = &strip(p).kind
-                    && crate::types::holds_held(&x.ty, &d)
+                    && (crate::types::holds_held(&x.ty, &d) || (d.f8 && crate::types::f8_pointee(&x.ty, &d)))
                     && let Some(id) = local_of_place(x)
                     && let Some(lv) = self.local_var[id]
                 {
                     let v = self.view(p);
-                    self.write(Place::View(v, Vec::new()), e.span, WriteKind::Take);
+                    let pv = self.place_var(v);
+                    self.write(Place::View(pv, Vec::new()), e.span, WriteKind::Take);
                     let t = self.temp();
                     self.emit(Ev::Copy { dst: t, srcs: vec![lv] });
                     self.fresh(t);

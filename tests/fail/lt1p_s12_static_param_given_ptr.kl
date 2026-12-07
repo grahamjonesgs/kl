@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe s12_static_param_given_ptr: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+var G: str = "";
+fn keep(p: *str) { G = *p; }
+fn main() {
+    let t = format("x");
+    var x: str = t[..];
+    keep(&x);
+    print(G, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and this parameter's doesn't

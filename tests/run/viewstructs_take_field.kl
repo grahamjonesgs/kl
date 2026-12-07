@@ -1,3 +1,4 @@
+// Milestone LT1+ (plan §38.35): accepted by LT1+'s F8 forms (rustc accepts it).
 // Milestone V-b1 (plan §37.5.3, VB50, VB55): `&` of a view-holding
 // `Option` field is accepted only as `take`'s argument, through a view of
 // a view struct; anywhere else it stays main's refusal.
@@ -17,4 +18,4 @@ impl Lexer {
 fn main() {
 }
 
-// error: can't take a pointer to Option<str>: it holds a view, so it is a view itself
+

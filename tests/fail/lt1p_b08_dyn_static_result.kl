@@ -1,0 +1,20 @@
+// Milestone LT1+ (plan §38.35), probe b08_dyn_static_result: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form, no global: the trait method's `q: *const str` has E3's 'static pointee, so its
+// `str` result is 'static by the signature (main: m20). A `dyn` call gets no LD31 check
+// (H::DynCall passes `callee: None`), so `r` gets no loans and outlives `t`.
+trait K { fn get(self, q: *const str) -> str; }
+struct Z { n: i64 }
+impl K for Z { fn get(self, q: *const str) -> str { *q } }
+fn main() {
+    let z = Z { n: 0 };
+    let d: *const dyn K = &z;
+    var r: str = "";
+    {
+        let t = format("dyn");
+        let x: str = t[..];
+        r = d.get(&x);
+    }
+    print(r, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise

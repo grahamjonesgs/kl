@@ -1,0 +1,16 @@
+// Milestone LT1+ (plan §38.35), probe s24_raw_setter: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+struct S<'a> { f: str, n: i64 }
+impl S {
+    fn same(var self, t: str<'a>) {
+        unsafe { let r: *raw str = &self.f as *raw str; *r = t; }
+    }
+}
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    { let b = format("two"); s.same(b[..]); }
+    print(s.f, "\n");
+}
+
+// error: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), and it is used here otherwise
+// error: can't store this str in what the pointer points to: it views `t`, a parameter's text, which may not live as long

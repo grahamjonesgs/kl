@@ -236,3 +236,61 @@ fn gate_peek_merges_no_flow() {
     accepted("struct L<'a> { src: str, pos: i64, peeked: Option<str> }\nimpl L {\n fn word(var self) -> Option<str> { if self.pos >= self.src.len { return None; } let s = self.pos; self.pos += 1; Some(self.src[s..s + 1]) }\n fn peek(var self) -> Option<str> { if self.peeked.is_none() { self.peeked = self.word(); } self.peeked }\n}\nfn main() { let t = format(\"ab\"); var lx = L { src: t[..], pos: 0, peeked: None }; print(lx.peek().unwrap(), \"\\n\"); }");
     assert!(flowing().is_empty());
 }
+
+// ---- LT1p-c: F8 (`&` of view-holding places), F9, LD532, LD542–LD545
+
+fn f8_of(text: &str) -> bool {
+    compile(text).prog.as_ref().is_some_and(|p| p.f8)
+}
+
+#[test]
+fn f8_gate_off_for_main_programs() {
+    // (`&ws[1]` of a static `[dyn]str`, VB50's `take(&self.peeked)`: main's.)
+    assert!(!f8_of("var G: [dyn]str = [];\nfn keep(q: *str) { G.push(*q); }\nfn main() { var ws: [dyn]str = []; ws.push(\"a\"); keep(&ws[0]); }"));
+    assert!(!f8_of("struct L<'a> { src: str, peeked: Option<str> }\nimpl L { fn next(var self) -> Option<str> { take(&self.peeked) } }\nfn main() {}"));
+}
+
+#[test]
+fn f8_forms_accepted() {
+    assert!(f8_of("fn main() { var s: str = \"lit\"; let t = format(\"x\"); let q = &s; *q = t[..]; print(s, \"\\n\"); }"));
+    accepted("fn main() { let s = format(\"ab\"); var t = (s[0..1], 1); let q = &t.0; *q = s[1..2]; print(t.0, \"\\n\"); }");
+    accepted("fn main() { let t = format(\"ab\"); var o: Option<str> = None; let q = &o; *q = Some(t[1..2]); print(o.unwrap(), \"\\n\"); }");
+    accepted("struct L<'a> { src: str, pos: i64 }\nfn bump<'a>(p: *str<'a>) { *p = (*p)[1..]; }\nfn main() { let t = format(\"abc\"); var lx = L { src: t[..], pos: 0 }; bump(&lx.src); print(lx.src, \"\\n\"); }");
+}
+
+#[test]
+fn f8_flows_followed() {
+    refused_with("fn main() { var s: str = \"lit\"; { let t = format(\"x\"); let q = &s; *q = t[..]; } print(s, \"\\n\"); }", "while a view of it is in use");
+    refused_with("fn put<'a>(p: *str<'a>, t: str<'a>) { *p = t; }\nfn main() { var x: str = \"a\"; { let u = format(\"u\"); put(&x, u[..]); } print(x, \"\\n\"); }", "while a view of it is in use");
+}
+
+#[test]
+fn f9_static_reads() {
+    refused_with("var G: str = \"\";\nfn main() { let t = format(\"x\"); var x: str = t[..]; let q = &x; G = *q; }", "can't store this str");
+    refused_with("var G: str = \"\";\nfn keepf<'a>(p: *str<'a>) { G = *p; }\nfn main() {}", "can't store this str");
+    refused_with("var G: str = \"\";\nfn main() { var x: str = \"lit\"; let t = format(\"x\"); let q = &x; *q = t[..]; G = x; }", "can't store this str");
+}
+
+#[test]
+fn ld532_escapes_refused() {
+    let what = "can go only to a function that names its lifetime";
+    refused_with("fn main() { let t = format(\"x\"); var x: str = t[..]; let q = &x; let c = || (*q).len; print(c(), \"\\n\"); }", what);
+    refused_with("fn keep(p: (*const str, i64)) {}\nfn main() { var x: str = \"a\"; keep((&x, 1)); }", what);
+    refused_with("fn keep(p: *str) {}\nfn main() { var x: str = \"a\"; let k = keep; k(&x); }", what);
+    refused_with("fn keep(p: *str) {}\nfn main() { var x: str = \"a\"; keep(&x); }", what);
+}
+
+#[test]
+fn ld542_ld544_storage_refused() {
+    let what = "this view is of static storage";
+    refused_with("fn put<'a>(a: *str<'a>, b: *str<'a>) { *a = *b; }\nfn main() { var ws: [dyn]str = []; ws.push(\"a\"); var x: str = \"b\"; put(&ws[0], &x); }", what);
+    refused_with("fn main() { var ws: [dyn]str = []; ws.push(\"a\"); var y: str = \"b\"; var r = &y; r = &ws[0]; }", what);
+    refused_with("fn main() { var ws: [dyn]str = []; ws.push(\"a\"); var x: str = \"b\"; swap(&ws[0], &x); }", what);
+    // (A read-only F8 parameter takes static storage.)
+    accepted("fn len<'a>(p: *const str<'a>) -> i64 { (*p).len }\nfn main() { var ws: [dyn]str = []; ws.push(\"ab\"); print(len(&ws[0]), \"\\n\"); }");
+}
+
+#[test]
+fn ld545_nested_refused() {
+    refused_with("fn put2<'a>(t: (*str<'a>, i64), q: *const str<'a>) { *t.0 = *q; }\nfn main() {}", "kept in storage");
+}

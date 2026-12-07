@@ -3189,7 +3189,8 @@ Lexer`, which binds it). Unwritten lifetimes follow Rust's elision as Kl
 reads it: one candidate parameter, the receiver of a method among
 several, a view struct's held lifetime when the body returns only what it
 holds, `'static` with none. Two lifetimes in a struct, lifetimes in a
-trait's methods, `+ 'a` on a trait object, `*str<'a>` and a global's type
+trait's methods, `+ 'a` on a trait object, `*str<'a>` below the top of a
+signature's type and a global's type
 are "not yet". Setters store another value's views through a view when
 its lifetime outlives the place (`fn reset(var self, t: str<'a>)`), and
 every direct caller follows the store (milestone LT1+). The guide's

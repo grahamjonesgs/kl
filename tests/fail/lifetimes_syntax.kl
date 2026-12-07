@@ -29,4 +29,4 @@ fn main() {
 // error: `P` takes no lifetime: it holds no views
 // error: lifetimes are inferred in a body: delete `'a`
 // error: `'a` in a function type: Kl doesn't take a lifetime there yet
-// error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
+// Milestone LT1+ (F8, LD518): `fn stored<'a>(q: *str<'a>)` is taken, an F8 position.

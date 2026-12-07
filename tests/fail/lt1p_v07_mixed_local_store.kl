@@ -1,0 +1,20 @@
+// Milestone LT1+ (plan §38.35), probe v07_mixed_local_store: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+// LT1+ form, no call: `r` is classified an F8 view (it is given `&y`), so LD543 exempts
+// `*r = x` from own.rs's store check; F1 accepts it (a local root, `ws`). `r` views `ws[0]`.
+var G: [dyn]str = [];
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("lit");
+    var y: str = "s";
+    {
+        let t = format("dyn");
+        let x: str = t[..];
+        var r = &y;
+        r = &ws[0];
+        *r = x;
+        G.push(ws[0]);
+    }
+    print(G[0], "\n");
+}
+
+// error: this view is of static storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds views of variables' text (LD544)

@@ -98,6 +98,16 @@ pub struct Program {
     /// by-value parts whose views all live for one of its lifetimes, by
     /// TH's holder paths, each with that lifetime's index (0 or 1).
     pub lt_leaves: std::collections::HashMap<crate::names::regions::DeclKey, Vec<(Vec<u32>, u8)>>,
+    /// Milestone LT1+ (plan §38.35 F8, LD517): the program has an F8 form
+    /// (`&x` of a `str` local, ...) or an F8 position in a signature; then
+    /// `Defs::f8`.
+    pub f8: bool,
+    /// Milestone LT1+ (F8, LD532): the spans of the `&` expressions that are
+    /// F8 forms (check.rs lifted their refusal).
+    pub f8_forms: std::collections::HashSet<(u32, u32)>,
+    /// Milestone LT1+ (F9, LD543): each function's F8 locals (its F8
+    /// parameters and the locals given F8 views), by the walk (check/f8walk.rs).
+    pub f8_locals: std::collections::HashMap<usize, std::collections::BTreeSet<usize>>,
 }
 
 /// A call's id (milestone LT2, plan §38.29.13.1, LD249): the checker gives
@@ -449,7 +459,7 @@ impl Program {
     }
 
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits, f8: self.f8 }
     }
 
     /// The `impl`'s function a call of trait method `f` reaches when its

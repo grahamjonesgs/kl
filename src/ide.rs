@@ -275,7 +275,7 @@ pub type OpAnswers = Vec<(usize, Option<usize>)>;
 
 impl Index {
     pub fn defs(&self) -> Defs<'_> {
-        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits }
+        Defs { structs: &self.structs, enums: &self.enums, params: &self.params, traits: &self.traits, f8: false }
     }
 
     /// The local declared at `decl`.

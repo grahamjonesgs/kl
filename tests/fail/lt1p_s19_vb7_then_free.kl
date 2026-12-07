@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe s19_vb7_then_free: an F8 case refused (LT1p-c; rustc refuses but c06 and c11, costs).
+struct Lexer<'a> { src: str, pos: i64 }
+fn put<'a>(p: *str<'a>, t: str<'a>) { *p = t; }
+fn main() {
+    let t = format("abc");
+    var lx = Lexer { src: t[..], pos: 0 };
+    { let u = format("u"); put(&lx.src, u[..]); }
+    print(lx.src, "\n");
+}
+
+// error: `u` is dropped here, at the end of its block, while a view of it is in use
