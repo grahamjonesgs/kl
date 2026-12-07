@@ -15,3 +15,4 @@ fn main() {
 }
 
 // out: a 1
+// stderr: leak check: 0 allocations outstanding (3 allocated, 3 freed)
