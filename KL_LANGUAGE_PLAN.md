@@ -49926,3 +49926,46 @@ Decisions LD750–LD753 are decided by Claude, for Graham to review.
   - A hole fix needn't widen; this one does, because the exact held set is
     the fix. Keeping main's refusal at calls would need a separate check.
     The widening is decided by Claude, for Graham to review.
+
+**After merging main 15b0368 (LT1p-c, F8).** The merge was clean; the fix
+is unchanged (+30 lines in borrow.rs against 15b0368). Every probe of the
+audit above, the review's l01–l08 and the F8 probes
+(~/.cache/kl-vbh-tmp/f8probes, f01–f24) were rerun on the release and debug
+builds (identical verdicts) against klc-main-15b0368: the table's verdicts
+hold. F8 × VBH, a `box W` holding `str` views lent implicitly and reaching
+F8 positions:
+- reassigning the viewed text while the lend lives (f05) is a use after
+  free on main 15b0368 (`--checked` panics, garbage printed); refused
+  (vbh_f8_text_dropped);
+- storing a shorter `str` through `&(*w).s` (f14), into the lend at a call
+  (f04, main: "can't tell"), or through a joined lend (f21): refused, `u`
+  dropped while viewed (vbh_f8_store_short, vbh_f8_lend_to_call_short);
+- with a child `&(*w).s` alive: a write to `b.s` (f17), a second lend
+  (f18), replacing `b` (f19), reassigning the text (f20) and dropping `b`
+  (f13): refused, as on main;
+- `&w` of a read-only lend (f11) and `&w.s` (f06): refused, as on main.
+
+Newly accepted with F8 (LD754): `bump(&(*w).s)` through the lend (f01,
+f15, f22), `let q = &(*w).s` used twice (f10), and a call storing a
+longer `str` through the lend (f12, LD753's class). Main refused each
+with a false conflict ("cannot lend a writable view of `*b` to this call
+while a view of `b.s` is in use") or "can't tell"; it accepts their `&*b`
+twins (f23, f24); rustc accepts f01 and f10. Pinned: vbh_f8_bump_ok,
+vbh_f8_put_long_ok, vbh_f8_static_ok.
+
+**The governing rule at the merge** (cmp.py, OLD = klc-main-15b0368,
+maintree 15b0368 and its guide;
+2,821 programs, 16,956 builds): 16,956 identical; 0 newly refused, 0 IR
+differences, 0 diagnostics changes; run output differs only in paths.kl's
+addresses and the C programs built without their C files (the same 11).
+
+- **LD754. Newly accepted with F8: a child of an implicit lend given to
+  an F8 position** (f01, f10, f15, f22).
+  - Why: the lend now has a place (`place_of`), so `&(*w).s` is a child
+    of the lend's loan, as it is of `&*b`'s, which main accepts (f23,
+    f24). Main's lend had none, and the child conflicted with it.
+  - Soundness: the child is a child of the lend, whose held set is
+    `b`'s; writes to `b`, `b.s`, the text, a second lend and a drop of
+    `b` while the child lives are refused (f13, f17–f20).
+  - rustc accepts f01 and f10. None is in main's tree or guide. Decided
+    by Claude, for Graham to review.
