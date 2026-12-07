@@ -3810,7 +3810,17 @@ impl<'a> Builder<'a> {
         // - `narrow_to` with no lifetime: a split part of no lifetime is
         //   static by its type (LT1b-2);
         // - `forget_facts`' static source: one source of a union, never the
-        //   only one;
+        //   only one; its `Made { srcs: [] }` resets TH's record of where
+        //   the views lie, not a set;
+        // - W2's copy of a `[dyn]str`/`[N]str` base with no variable that
+        //   isn't a place (`expr` of an index): static by E3, as the base is
+        //   a holder-typed temporary (a `'static` call result, a `take`
+        //   through raw memory) and the strs in any str container are
+        //   static (own.rs refuses every store of a non-static str through
+        //   raw memory);
+        // - place_value's owning view instance moved out through a place
+        //   that isn't a view: unreachable (a raw pointer can't point to
+        //   one, and a `box` can't keep one);
         // - `HeldUnknown`'s `Ev::Clear`/static held sets: an error is
         //   reported there;
         // - the tuple literal's internal error: reported;
@@ -3825,6 +3835,9 @@ impl<'a> Builder<'a> {
         //   part read through one: untracked when active (fix round 3);
         // - a `for` variable over a non-holder sequence: static (E3), but
         //   untracked over raw memory when active (fix round 3);
+        //   `through_raw` sees only a raw deref or slice, and a sequence
+        //   reached through a view cast from raw memory stays static, which
+        //   holds as for W2's base above;
         // - `call_result` with no source: the callee's signature says the
         //   result is static (E4), main's trust for `unsafe` callees.
         let v = match v {

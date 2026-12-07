@@ -47636,12 +47636,15 @@ borrow.rs, against the invariant. The same list is a comment in `expr`.
 | `vs_assign`'s `Ev::Clear` | as the row above |
 | `narrow_to` with no lifetime | static by its type (LT1b-2) |
 | `forget_facts`' static source | one source of a union, never the only one |
+| `forget_facts`' `Made { srcs: [] }` | a reset of TH's record of where the value's views lie, not a set (LT2x-11) |
+| W2's copy of a base with no variable that isn't a place (`[dyn]str`/`[N]str` indexed) | static by E3: such a base is a holder-typed temporary (a `'static` call result, or a `take` through raw memory), and the strs in any str container are static, since own.rs refuses every store of a non-static str through raw memory (LT2x-11) |
+| place_value's owning view instance moved out through a place that isn't a view | unreachable: a raw pointer can't point to one, and a `box` can't keep one (the review's i01) (LT2x-11) |
 | `HeldUnknown`'s empty held sets; the tuple literal's internal error | an error is reported there |
 | `held_classes`' ⊤ | the fixpoint's identity, not a value |
 | `&x` of a rule 1 element through a raw place | reached only by klc's lib/slice.kl helpers; a program can't make a raw view of a view struct (Vbf-10) |
 | `borrow` of an `Untracked` place; place_value's storage read of one | untracked when active (round 1) |
 | **a pattern's view part through an `Untracked` place; a str part read through one** | **untracked when active (this round: s03, s09)** |
-| **a `for` variable over a non-holder sequence** | static (E3); **untracked over raw memory when active (this round)** |
+| **a `for` variable over a non-holder sequence** | static (E3); **untracked over raw memory when active (this round)**. `through_raw` sees only a raw deref or slice; a sequence reached through a view cast from raw memory (`for w in *q`) stays static, which holds since a str container's strs are static (the row on W2's base) |
 | `call_result` with no source | static by the callee's signature (E4): main's trust for `unsafe` callees (the review's s05b) |
 
 s03 is a tests/fail. The cost is §38.36.16's, unchanged.
