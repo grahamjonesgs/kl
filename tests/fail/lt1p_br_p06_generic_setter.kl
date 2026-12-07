@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe br_p06_generic_setter: LD522: a flowing template's instance, or a generic caller of a flowing function, follows the flow (rustc E0597).
+struct S<'a> { f: str, n: i64 }
+fn put<'a, T>(p: *S<'a>, t: str<'a>, x: T) { p.f = t; }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    { let b = format("two"); put(&s, b[..], 5); }
+    print(s.f, "\n");
+}
+
+// error: `b` is dropped here, at the end of its block, while a view of it is in use

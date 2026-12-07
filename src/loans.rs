@@ -487,6 +487,9 @@ pub struct Loans<'a> {
     /// Milestone LT1+ (plan §38.35 F3): a flow reached what a parameter
     /// points to (the function flows).
     flows: std::cell::Cell<bool>,
+    /// The last `held_write` (in the check) accepted its store as a flow
+    /// (F1): the next `Ev::Flow` must agree (the built review's NIT).
+    last_flow: std::cell::Cell<bool>,
 }
 
 impl<'a> Loans<'a> {
@@ -522,7 +525,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default(), flows: Default::default(), last_flow: Default::default() }
     }
 
     /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
@@ -1072,6 +1075,7 @@ impl<'a> Loans<'a> {
                 }
             }
             Ev::HeldWrite { new, via, path, span, dest, src, holder, ty, leaf, static_only, target, view } if check => {
+                self.last_flow.set(false);
                 if let Some(e) = self.held_write(st, *new, *via, path, leaf.as_deref(), *span, dest, src.as_deref(), holder, ty, *static_only, target.as_ref(), *view) {
                     errs.push(e);
                 }
@@ -1206,6 +1210,8 @@ impl<'a> Loans<'a> {
             // (Milestone LT1+, F2: a store's flow only where F1 made it one.)
             Ev::Flow { lent, from, span, store, callee } => {
                 let apply = !*store || (i > 0 && self.store_is_flow(st, &cfg.blocks[b].evs[i - 1]));
+                // (`store_is_flow` repeats `held_write`'s decision: they agree.)
+                debug_assert!(!check || !*store || apply == self.last_flow.get(), "LT1+: store_is_flow and held_write disagree");
                 if apply && let Some(e) = self.flow(st, lent, from, &cfg.held_pairs, *span, *store, callee.as_deref(), check) {
                     errs.push(e);
                 }
@@ -1346,6 +1352,24 @@ impl<'a> Loans<'a> {
                 u.insert(*h);
             }
         }
+        // (A view's place variable keeps its place loans: the view points
+        // where it did, the built review's MINOR 2.)
+        u.retain(|v| !self.cfg.place_vars.contains(v));
+        // F2 step 3 (LD536, debug builds): a new writable loan joins no
+        // marked holder that already holds a writable view of an
+        // overlapping place (`Ev::Args` kept them apart at the call).
+        #[cfg(debug_assertions)]
+        for &v in &marked_vars {
+            let had = st.get(v);
+            for &n in f_loans.iter().filter(|&&n| self.loans[n as usize].write && !had.contains(&n)) {
+                let np = &self.loans[n as usize].path;
+                let clash = had.iter().any(|&o| {
+                    let op = &self.loans[o as usize];
+                    op.write && o != n && !self.ancestors_of(n).contains(&o) && !self.ancestors_of(o).contains(&n) && (overlap(np, true, &op.path, op.approx) || overlap(&op.path, true, np, false))
+                });
+                debug_assert!(!clash, "LT1+, F2 step 3 (LD536): a flow puts a writable view into a holder that already holds one of an overlapping place");
+            }
+        }
         #[cfg(test)]
         FLOW_TRACE.with(|t| t.borrow_mut().push((self.f.name.clone(), marked_vars.iter().filter_map(|v| self.cfg.local_var.iter().position(|x| *x == Some(*v)).map(|id| self.f.locals[id].name.clone())).collect(), params.iter().map(|&q| self.f.locals[q].name.clone()).collect())));
         if !f_loans.is_empty() {
@@ -1364,7 +1388,9 @@ impl<'a> Loans<'a> {
                 self.seed(st, v, ty, leaves, [&[ls[0]].into_iter().collect(), &[ls[1]].into_iter().collect()]);
             }
         }
-        if !params.is_empty() {
+        // (The built review's NIT 9: a call that flows nothing into a
+        // parameter doesn't make its function flow.)
+        if !params.is_empty() && !f_loans.is_empty() {
             self.flows.set(true);
         }
         if !check || store {
@@ -1374,9 +1400,15 @@ impl<'a> Loans<'a> {
         if unknown && !f_loans.is_empty() {
             let l = f_loans.iter().next().copied().unwrap_or(0);
             return Some((
-                Diag::error(span, format!("{what} stores views where klc can't tell where they would be kept"))
-                    .note(None, "a store effect (plan §38.35, F5) goes into what the call's writable view points to; here that is a temporary or a global, which klc doesn't follow")
-                    .help("keep the struct in a local variable"),
+                {
+                    let d = Diag::error(span, format!("{what} stores views where klc can't tell where they would be kept"))
+                        .note(None, "a store effect (plan §38.35, F5) goes into what the call's writable view points to; here that is a temporary or a global, which klc doesn't follow")
+                        .help("keep the struct in a local variable");
+                    // (No program is known to reach it: a temporary can't be
+                    // lent writably, a global holds no view; the built
+                    // review's MINOR 4.)
+                    if cfg!(debug_assertions) { d.note(None, "(a klc bug in this debug build: no program should reach LD507's refusal)") } else { d }
+                },
                 l,
                 4,
             ));
@@ -1524,6 +1556,7 @@ impl<'a> Loans<'a> {
             // (Milestone LT1+, F7, LD514: through a view of an owner, a flow
             // F1 accepts.)
             if self.flow_case(st, n, via, view, path, target) {
+                self.last_flow.set(true);
                 return None;
             }
             let what = match src {
@@ -1555,6 +1588,7 @@ impl<'a> Loans<'a> {
         // (Milestone LT1+, F1: tried only where Vbf-23 and R1 refuse; a
         // refusal keeps main's texts, LD535.)
         if self.flow_case(st, n, via, view, path, target) {
+            self.last_flow.set(true);
             return None;
         }
         let what = match src {
@@ -3006,6 +3040,15 @@ impl<'a> Loans<'a> {
                         d.note(Some(self.site_span(li)), "one is taken here").note(Some(self.site_span(lj)), "and the other here")
                     };
                     let d = d.note(None, "a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value");
+                    // (Milestone LT1+, LD726: a `for` loop's view of an
+                    // element, after a setter stored a view in the sequence,
+                    // is taken through that view too: the built review's
+                    // MINOR 2, a cost.)
+                    let d = if self.cfg.any_flow && li != lj && per_loan {
+                        d.note(None, "a setter in this function stored a view in what the first view is made from (a sequence's elements, which klc doesn't tell apart, or a struct): the first view now carries it too (a cost of plan §38.35, LD726)").help("in a `for` loop over an owner, loop over the indexes instead: `for i in 0..xs.len { xs[i].set(..); }`")
+                    } else {
+                        d
+                    };
                     errs.push((d, li, 4));
                     return;
                 }

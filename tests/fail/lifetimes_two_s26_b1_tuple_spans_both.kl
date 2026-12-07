@@ -19,3 +19,5 @@ fn main() {
 }
 
 // error: can't store `x.q` in `x.p`: through `x`, a `P` may only take views of what it holds
+// Milestone LT1+ (the built review's MINOR 4): the text pinned.
+// error: (a view of one lifetime stored where the other is expected must outlive it: `'b: 'a`)

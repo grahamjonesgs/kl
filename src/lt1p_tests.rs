@@ -236,3 +236,38 @@ fn gate_peek_merges_no_flow() {
     accepted("struct L<'a> { src: str, pos: i64, peeked: Option<str> }\nimpl L {\n fn word(var self) -> Option<str> { if self.pos >= self.src.len { return None; } let s = self.pos; self.pos += 1; Some(self.src[s..s + 1]) }\n fn peek(var self) -> Option<str> { if self.peeked.is_none() { self.peeked = self.word(); } self.peeked }\n}\nfn main() { let t = format(\"ab\"); var lx = L { src: t[..], pos: 0, peeked: None }; print(lx.peek().unwrap(), \"\\n\"); }");
     assert!(flowing().is_empty());
 }
+
+// ---- F7 (the built review's MINOR 4): owners, swaps, `take`
+
+#[test]
+fn f7_push_through_view() {
+    accepted("struct L<'a> { s: str }\nfn add<'a>(all: *[dyn]L<'a>, l: L<'a>) { all.push(l); }\nfn main() { let t = format(\"ab\"); var all: [dyn]L = []; add(&all, L { s: t[0..1] }); print(all.len, \"\\n\"); }");
+    refused_with("struct L<'a> { s: str }\nfn add<'a>(all: *[dyn]L<'a>, l: L<'a>) { all.push(l); }\nfn main() { var all: [dyn]L = []; { let t = format(\"ab\"); add(&all, L { s: t[..] }); } print(all[0].s, \"\\n\"); }", "while a view of it is in use");
+}
+
+#[test]
+fn f7_swap_through_views() {
+    accepted("struct R<'a> { s: str }\nfn ex<'a>(p: *R<'a>, q: *R<'a>) { swap(p, q); }\nfn main() { let a = format(\"a\"); let b = format(\"b\"); var x = R { s: a[..] }; var y = R { s: b[..] }; ex(&x, &y); print(x.s, y.s, \"\\n\"); }");
+    refused_with("struct R<'a> { s: str }\nfn ex<'a>(p: *R<'a>, q: *R<'a>) { swap(p, q); }\nfn main() { let a = format(\"a\"); var x = R { s: a[..] }; { let b = format(\"b\"); var y = R { s: b[..] }; ex(&x, &y); } print(x.s, \"\\n\"); }", "while a view of it is in use");
+}
+
+#[test]
+fn f7_take_of_local() {
+    accepted("struct S<'a> { f: str }\nfn main() { let t = format(\"x\"); var all: [dyn]S = []; all.push(S { f: t[..] }); let x = take(&all); print(x[0].f, \"\\n\"); }");
+    refused_with("struct S<'a> { f: str }\nfn main() { let t = format(\"x\"); var all: [dyn]S = []; all.push(S { f: t[..] }); let x = take(&all); drop(t); print(x[0].f, \"\\n\"); }", "cannot move `t`");
+    // (MAJOR 2: a `[N]` array of view structs keeps LD59's refusal.)
+    refused_with("struct R<'a> { r: *const [dyn]i64, n: i64 }\nfn main() { var v: [dyn]i64 = []; v.push(4); var arr = [R { r: &v, n: 1 }]; let old = take(&arr); }", "where klc can't follow them");
+}
+
+#[test]
+fn f1b_subview_path() {
+    // (BLOCKER 1: a store through a view of a part of a split target reads
+    // the part's own lifetime.)
+    refused_with("struct In<'a> { s: str }\nstruct Two<'a, 'b> { x: In<'a>, y: In<'b> }\nfn put<'a, 'b>(p: *Two<'a, 'b>, t: str<'a>) { let q = &p.y; q.s = t; }\nfn main() {}", "may only take views of what it holds");
+    refused_with("struct S<'a> { f: str }\nstruct O<'a, 'b> { x: str<'a>, sv: *'b S<'b> }\nfn put<'a, 'b>(p: *O<'a, 'b>, t: str<'a>) { p.sv.f = t; }\nfn main() {}", "may only take views of what it holds");
+}
+
+#[test]
+fn f4_writable_slice_param() {
+    accepted("struct S<'a> { f: str, n: i64 }\nfn put<'a>(ps: []S<'a>, t: str<'a>) { ps[0].f = t; }\nfn main() { let a = format(\"one\"); let b = format(\"two\"); var arr = [S { f: a[..], n: 0 }]; put(arr[..], b[..]); print(arr[0].f, \"\\n\"); }");
+}

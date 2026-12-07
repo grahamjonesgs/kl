@@ -1176,6 +1176,13 @@ pub struct Cfg {
     /// `held_of`'s pairs, the view locals' and the parameters'. Read only
     /// by `Ev::Flow`.
     pub held_pairs: Vec<(Var, Var)>,
+    /// The variables holding views' place loans only (`place_of`'s, the
+    /// view locals'): a flow doesn't change where a view points (the built
+    /// review's MINOR 2). Read only by `Ev::Flow`.
+    pub place_vars: BTreeSet<Var>,
+    /// Does the function have an `Ev::Flow` (milestone LT1+)? (For
+    /// messages only.)
+    pub any_flow: bool,
 }
 
 /// What runs at a scope's exits (milestone A): its deferred statements
@@ -1990,6 +1997,7 @@ impl<'a> Builder<'a> {
         let exit = b.exit;
         b.goto(exit);
         let held_pairs = if b.any_flow { b.held_pairs() } else { Vec::new() };
+        let place_vars: BTreeSet<Var> = if b.any_flow { b.place_of.values().copied().chain(b.local_vs.iter().flatten().map(|x| x.1)).collect() } else { BTreeSet::new() };
         let mut bases = b.bases;
         bases.resize(b.vars.len(), None);
         Cfg {
@@ -2009,6 +2017,8 @@ impl<'a> Builder<'a> {
             lit_names: b.lit_names,
             local_var: b.local_var,
             held_pairs,
+            place_vars,
+            any_flow: b.any_flow,
         }
     }
 
@@ -2229,12 +2239,15 @@ impl<'a> Builder<'a> {
         let held_of = |v: Var| held_lend.iter().find(|x| x.0 == v).map(|x| x.1);
         for &(i, v) in arg_vars {
             let pt = params.get(i).unwrap_or(&args[i].ty);
-            let ptr = matches!(pt, Type::Ptr(_, View::Mut));
+            let ptr = matches!(pt, Type::Ptr(_, View::Mut) | Type::Slice(_, View::Mut));
             if !ptr && !crate::types::holds_writable(pt, &d) {
                 continue;
             }
+            // (A writable view's destinations are its target's positions,
+            // `held`; a writable slice's elements too where they are held
+            // (the built review's MINOR 1), else its own labels.)
             let dest: Vec<u32> = match r {
-                Some(r) if ptr => r.held.get(i).cloned().unwrap_or_default(),
+                Some(r) if ptr && r.held.get(i).is_some_and(|h| !h.is_empty()) => r.held[i].clone(),
                 Some(r) => r.own.get(i).cloned().unwrap_or_default(),
                 None => Vec::new(),
             };
