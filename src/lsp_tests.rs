@@ -1404,6 +1404,17 @@ fn same_def_maps_each_definition() {
 /// tests/fail and examples, and klc's libraries.
 #[test]
 fn declarations_are_unique() {
+    // On klc's own stack, as the language server runs (main.rs `STACK`):
+    // tests/fail/lt2w_fr1_g07_deep_ro_filters.kl's 18 nested `filter`s are
+    // too deep for a test thread's 2 MB in a debug build (main's checker
+    // overflows the same way on it).
+    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(declarations_are_unique_on_klc_stack).unwrap();
+    if let Err(e) = t.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn declarations_are_unique_on_klc_stack() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = kl_files(&root.join("tests/run"));
     files.extend(kl_files(&root.join("tests/fail")));

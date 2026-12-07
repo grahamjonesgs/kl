@@ -49392,6 +49392,13 @@ borrow.rs's refusal); the plan's §38.38 and §38.39 both kept.
   the "not yet" type-argument refusal). The review's 108 + 39 probes: 0
   newly refused against main; against the pre-merge lt2w only W4's text,
   n08's (FR-3) and n02/n03/n06 (now refused). No release/debug difference.
+- **LT2w-10, a test harness fix.** The debug suite's
+  `lsp::tests::declarations_are_unique` overflowed its 2 MB test thread
+  on tests/fail lt2w_fr1_g07 (18 nested `filter`s, pinned in fix round 1;
+  no debug suite had run since). main 7a39768's checker overflows the same
+  way on that file. The test now runs on klc's own stack (main.rs `STACK`),
+  as `fuzz_broken_text` and `too_deep_chain` do, and as the language
+  server runs. No compiler code changed.
 
 ### 38.39 R9H: R9's in-place move hole (a fix of a main hole, LD168-style)
 
