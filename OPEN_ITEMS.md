@@ -2848,6 +2848,20 @@ elements (W2).
   - kits built, not run.
 - **Waiting:** LT2w-b (A6) waits for LT1+ and LT1p-c in main.
 
+- **LT2w-a merged 2026-12-07** (main fast-forwarded to lt2w 11cf03f, then this record; it supersedes the LT2w paragraph above that names main 951e844):
+  - **the final verification** (a fresh Opus verifier, ~/.cache/kl-lt2w-final/verify.md): 0 BLOCKER, 0 MAJOR, 4 MINOR, 2 NIT; verdict merge. Its own cmp.py run against main 7a39768 found 0 newly refused and 0 IR differences, with diagnostics changed only in lt2_c02 and lt2_c18. K = 0. 190 new probes plus the review's 147 on both builds: valgrind clean, release and debug agree;
+  - **the full checks at 11cf03f:** release and debug each passed 362 unit tests and 14,395 suite tests; vscode-test 95 + 13 + 61; tests/ir.sums +174 lines, none changed or removed; compile time +0.02% to +0.04% instructions; the kits (from a02ec66, which differs only in the plan and test code) exit 0;
+  - **the delta board** (11cf03f against 7a39768): 58 programs, Linux 116/116 plain and 116/116 checked, native 7/7;
+  - **R9H:** n02 is pinned (tests/fail lt2w_fr2_n02), W4's note agrees with R9H, and no writable route around R9H was found (170 R9H programs rewritten to `iter_mut()`, plus 20 hand-written routes and the verifier's 42 forms);
+  - **follow-ups, LT2w-a-f** (all fail closed):
+    - MINOR 1, a cost to list or lift: both sides of a writable `zip` item can't go to one call (`for p in v.iter_mut().zip(w.iter()) { g(p.0, p.1); }`, "this call gets two views of `v[..]`"); R5 gives each tuple part every argument's loans. rustc accepts it. Probes c14, c21, c25–c29, s03b, s11c;
+    - MINOR 2, a cost to list: a setter on a view-struct `iter_mut()` item (`r.set(u[..])`) makes later reads of `rs` fail, while `r.s = u[..]` is accepted. Probes s07b, s07e, s07h, s07j;
+    - MINOR 3: a program's template calling `xs.iter_mut().map(..)` at trait-object elements gets a "klc bug: ... isn't in LT2's audited set" text; it should be "not yet", with the cost listed. Probes w03, w28;
+    - MINOR 4: this record replaces the stale paragraph; plan §38.38.16 should record the final full checks;
+    - NIT 1: W4's text for tuple items suggests `(**p).len`, which doesn't type-check for a tuple;
+    - NIT 2: iter_for.rs's note and guide chapter 12's row omit read-only view elements (`[dyn]*const i64`) and generic view structs, which stay refused.
+  - **LT2w-b (A6)** stays refused with main's texts. Its design, LT2w-b0 (LD681–LD692), is drafted and goes to one design review next.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
