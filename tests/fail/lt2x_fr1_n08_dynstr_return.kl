@@ -1,0 +1,15 @@
+// Milestone LT2x fix round 1 (the built review's n08): MINOR 7: a `[dyn]str` holder returned at a `'static` result: X7's error only.
+
+fn f(s: str) -> [dyn]str {
+    var ws: [dyn]str = [];
+    ws.push(s);
+    ws
+}
+fn main() {
+    var g: [dyn]str = [];
+    { let t = format("abcdef"); g = f(t[0..3]); }
+    let u = format("zzzzzz");
+    print(g[0], " ", u, "\n");
+}
+
+// error: `ws` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't s

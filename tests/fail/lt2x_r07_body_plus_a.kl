@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus r07_body_plus_a; class C): `let b: box dyn Show + 'a = box r` in a body.
+// The rule: X1: `+ 'a` in a body keeps main's text. rustc prints '4\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn total<'a>(r: Rest<'a>) -> i64 {
+    let b: box dyn Show + 'a = box r;
+    b.show()
+}
+fn main() {
+    let t = format("abc");
+    print(total(Rest { s: t[..], n: 1 }), "\n");
+}
+
+// error: lifetimes are inferred in a body: delete `'a`

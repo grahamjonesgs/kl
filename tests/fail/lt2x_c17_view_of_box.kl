@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus c17_view_of_box; class C): `let p = &b; p.show()` of a hidden box.
+// The rule: Confine (`&b`: LT1+'s). rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn main() {
+    let t = format("ab");
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    let p = &b;
+    print(p.show(), "\n");
+}
+
+// error: `b` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding view

@@ -1,0 +1,9 @@
+// Milestone LT2x fix round 1 (the built review's b02): BLOCKER 1: a boxed `FnOnce` through a `+ 'a` parameter; rustc prints 6.
+
+fn run<'a>(f: box dyn FnOnce() -> i64 + 'a) -> i64 { f() }
+fn main() {
+    let t = format("abcdef");
+    print(run(box || t.len), "\n");
+}
+
+// out: 6

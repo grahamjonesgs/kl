@@ -182,7 +182,7 @@ pub fn inst_regions(prog: &Program, g: FuncId, targs: &[Type]) -> FnRegions {
     let np = fd.params.len();
     let mut r = match &fd.regions {
         Some(r) => (**r).clone(),
-        None => FnRegions { trait_fn: false, by_regions: true, names: vec!["static".to_string()], own: vec![Vec::new(); np], held: vec![Vec::new(); np], ret: Ret::NotView, out: vec![vec![true]], split: vec![None; np], ret_split: None, t_out: Vec::new() },
+        None => FnRegions { trait_fn: false, by_regions: true, names: vec!["static".to_string()], own: vec![Vec::new(); np], held: vec![Vec::new(); np], ret: Ret::NotView, out: vec![vec![true]], split: vec![None; np], ret_split: None, obj: vec![None; np], obj_ret: None, t_out: Vec::new() },
     };
     r.own.resize(np, Vec::new());
     r.held.resize(np, Vec::new());

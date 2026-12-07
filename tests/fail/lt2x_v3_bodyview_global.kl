@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus v3_bodyview_global; class S): verification s3: `let p = &ws; G.push(p[0])`.
+// The rule: Confine (`&ws`: LT1+'s). rustc refuses (E0505 E0597).
+
+var G: [dyn]str = [];
+fn main() {
+    let t = format("abc");
+    var ws: [dyn]str = [];
+    ws.push(t[..]);
+    let p = &ws;
+    G.push(p[0]);
+    drop(t);
+    print(G[0], "\n");
+}
+
+// error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding vie

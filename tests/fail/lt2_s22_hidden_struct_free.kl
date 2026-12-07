@@ -7,4 +7,4 @@ fn main() {
     print(b.items[0], "\n");
 }
 
-// error: lt2_s22_hidden_struct_free.kl:2:56: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
+// error: lt2_s22_hidden_struct_free.kl:2:73: error: `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static

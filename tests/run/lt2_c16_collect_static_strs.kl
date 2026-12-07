@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
+// Cost: R3' refuses any bare str element, even static ones: Rust accepts collecting
+// copies of &'static strs.
+fn main() {
+    var ws: [dyn]str = [];
+    ws.push("a"); ws.push("bb");
+    let long: [dyn]str = ws.iter().copied().filter(|w| w.len > 1).collect();
+    print(long[0], "\n");
+}
+
+// out: bb

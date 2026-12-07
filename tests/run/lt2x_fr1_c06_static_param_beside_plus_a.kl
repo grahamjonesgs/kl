@@ -1,0 +1,15 @@
+// Milestone LT2x fix round 1 (the built review's c06): MAJOR 3: a `box dyn Show` (`'static`) parameter beside a `+ 'a` one goes to a global (LD600); rustc prints `4 1`.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } }
+var G: [dyn]box dyn Show = [];
+fn f<'a>(x: box dyn Show + 'a, y: box dyn Show) -> i64 { G.push(y); x.show() }
+fn main() {
+    let t = format("abc");
+    print(f(box Rest { s: t[..], n: 1 }, box P { n: 2 }), " ", G.len, "\n");
+}
+
+// out: 4 1

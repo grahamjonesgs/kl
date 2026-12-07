@@ -1,0 +1,21 @@
+// Milestone LT2x fix round 1 (the built review's z08): BLOCKER 1: `call_once` of a boxed view closure (its by-value slot filled, LD598); rustc prints 6.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } fn get(self) -> str { "static" } }
+var G: [dyn]box dyn Show = [];
+var GS: [dyn]str = [];
+fn keep(b: box dyn Show) { G.push(b); }
+fn main() {
+    var r = 0;
+    {
+        let t = format("abcdef");
+        let f: box dyn FnOnce() -> i64 = box || t.len;
+        r = f();
+    }
+    print(r, "\n");
+}
+
+// out: 6

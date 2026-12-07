@@ -1,0 +1,18 @@
+// Milestone LT2x (plan §38.36, corpus g02_underscore_result; class G): main accepts `fn mk() -> box dyn Show + '_`.
+// The rule: `+ '_` in a result stays `'static`.
+
+trait Show { fn show(self) -> i64; }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } }
+var G: [dyn]box dyn Show = [];
+struct R<'a> { s: str }
+fn mk(r: *const R) -> box dyn Show + '_ { box P { n: r.s.len } }
+fn main() {
+    let t = format("abcd");
+    let r = R { s: t[..] };
+    let b = mk(&r);
+    G.push(b);
+    print(G.len + 3, "\n");
+}
+
+// out: 4

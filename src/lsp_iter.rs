@@ -248,9 +248,91 @@ fn deref_twice(a: &Analysis, d: &crate::diag::Diag) -> Option<(String, Vec<(Span
     Some((format!("read through both views: `(*{recv}).{field}`"), vec![(Span { lo: rsp.lo, hi: rsp.lo }, "(*".to_string()), (Span { lo: rsp.hi, hi: rsp.hi }, ")".to_string())]))
 }
 
+/// Milestone LT2x (plan §38.36, LD569): a free function's declaration by
+/// its name, and a lifetime name none of its own takes.
+fn lt2x_fn<'x>(a: &'x Analysis, name: &str) -> Option<(&'x ast::FnDecl, String)> {
+    let fd = a.module.items.iter().find_map(|it| match it {
+        ast::Item::Fn(f) if crate::names::shown_msg(&f.name.name) == name && f.generics.is_empty() && f.method.is_none() => Some(f),
+        _ => None,
+    })?;
+    if !a.in_main(fd.name.span.lo) {
+        return None;
+    }
+    let used: Vec<&str> = fd.lifetimes.iter().map(|l| l.name.name.as_str()).collect();
+    let lt = (b'a'..=b'z').map(|c| (c as char).to_string()).find(|n| !used.contains(&n.as_str()))?;
+    Some((fd, lt))
+}
+
+/// The edit that declares lifetime `lt` on `fd`.
+fn lt2x_declare(fd: &ast::FnDecl, lt: &str) -> (Span, String) {
+    match (fd.lifetimes.first(), fd.generics.first()) {
+        (Some(l), _) => (Span { lo: l.name.span.lo, hi: l.name.span.lo }, format!("'{lt}, ")),
+        (None, Some(g)) => (Span { lo: g.span.lo, hi: g.span.lo }, format!("'{lt}, ")),
+        (None, None) => (Span { lo: fd.name.span.hi, hi: fd.name.span.hi }, format!("<'{lt}>")),
+    }
+}
+
+/// The edit that writes `+ 'lt` on the `box dyn Tr` written `te` (its
+/// bound unwritten, or `'_`); None for another type.
+fn lt2x_bound(a: &Analysis, te: &ast::TypeExpr, lt: &str) -> Option<(Span, String)> {
+    let ast::TypeExprKind::Box(inner) = &te.kind else { return None };
+    let ast::TypeExprKind::Object(_) = &inner.kind else { return None };
+    match inner.lts.first() {
+        None => Some((Span { lo: inner.span.hi, hi: inner.span.hi }, format!(" + '{lt}"))),
+        Some(l) if l.name == "_" => {
+            let t = text_of(a, l.span)?;
+            Some((l.span, if t.starts_with('\'') { format!("'{lt}") } else { lt.to_string() }))
+        }
+        _ => None,
+    }
+}
+
+/// QF1/QF3 (LD569): "write `+ 'a` on `keep`'s parameter `b`" on X7's
+/// message for a holder given to a `box dyn Tr` (or `+ '_`) parameter of
+/// the program's own function.
+fn holder_param(a: &Analysis, d: &crate::diag::Diag) -> Option<(String, Vec<(Span, String)>)> {
+    let rest = d.msg.split_once(" may hold views, and it is given to `")?.1;
+    let (fname, rest) = rest.split_once("`'s parameter `")?;
+    let (pname, rest) = rest.split_once('`')?;
+    if !rest.starts_with(", which is `box dyn") {
+        return None;
+    }
+    let (fd, lt) = lt2x_fn(a, fname)?;
+    let p = fd.params.iter().find(|p| p.name.name == pname)?;
+    let bound = lt2x_bound(a, &p.ty, &lt)?;
+    Some((format!("write `+ '{lt}` on `{fname}`'s parameter `{pname}`"), vec![bound, lt2x_declare(fd, &lt)]))
+}
+
+/// QF2 (LD569): "return `box dyn Tr + 'a`" on YD30's error at a function
+/// whose result is a `box dyn Tr` (or `+ '_`) and whose one parameter with
+/// an unwritten lifetime gives it.
+fn holder_result(a: &Analysis, d: &crate::diag::Diag) -> Option<(String, Vec<(Span, String)>)> {
+    if !(d.msg.starts_with("a `box dyn ") && d.msg.ends_with(": it is or holds a view")) {
+        return None;
+    }
+    let fd = a.module.items.iter().find_map(|it| match it {
+        ast::Item::Fn(f) if f.body.span.lo <= d.span.lo && d.span.hi <= f.body.span.hi => Some(f),
+        _ => None,
+    })?;
+    let (fd, lt) = lt2x_fn(a, &crate::names::shown_msg(&fd.name.name))?;
+    let bound = lt2x_bound(a, fd.ret.as_ref()?, &lt)?;
+    let cands: Vec<Vec<(Span, String)>> = fd
+        .params
+        .iter()
+        .map(|p| super::lifetimes::positions(a, &p.ty, false).iter().filter(|x| x.written.is_none()).map(|x| x.edit(&lt)).collect::<Vec<_>>())
+        .filter(|e| !e.is_empty())
+        .collect();
+    let [one] = &cands[..] else { return None };
+    let mut edits = one.clone();
+    edits.push(bound);
+    edits.push(lt2x_declare(fd, &lt));
+    Some((format!("return `box dyn .. + '{lt}`, with `'{lt}` on the parameter it holds views of"), edits))
+}
+
 /// The quick fixes of LT3b for diagnostic `d`, each offered only when the
 /// program with its edits checks with no error but those it had, less `d`
 /// (the review's MAJOR 1).
 pub(super) fn fixes(a: &Analysis, d: &crate::diag::Diag, target: Target) -> Vec<(String, Vec<(Span, String)>)> {
-    [collect_strings(a, d), deref_twice(a, d)].into_iter().flatten().filter(|(_, edits)| super::rename::fix_checks(a, edits, d, target)).collect()
+    // (And LT2x's QF1–QF3, milestone LT2x, LD569.)
+    [collect_strings(a, d), deref_twice(a, d), holder_param(a, d), holder_result(a, d)].into_iter().flatten().filter(|(_, edits)| super::rename::fix_checks(a, edits, d, target)).collect()
 }

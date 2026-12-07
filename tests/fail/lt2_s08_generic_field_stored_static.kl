@@ -9,4 +9,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2_s08_generic_field_stored_static.kl:7:16: error: can't store this str in a [dyn]str array: it views the text `w` holds, which may not live as long
+// error: lt2_s08_generic_field_stored_static.kl:8:5: error: `s` is dropped here, at the end of its block, while a view of it is in use

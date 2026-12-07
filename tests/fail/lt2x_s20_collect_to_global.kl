@@ -1,0 +1,22 @@
+// Milestone LT2x (plan §38.36, corpus s20_collect_to_global; class S): a collect of non-static strs stored straight into a global.
+// The rule: Confine (a global). rustc refuses (E0597).
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+var G: [dyn]str = [];
+fn main() {
+    let t = format("let x = 1");
+    G = Words { src: t[..], pos: 0 }.collect();
+    print(G.len, "\n");
+}
+
+// error: this `[dyn]str` may hold views, and it is stored in the top-level variable `G`, which holds only `'static` val

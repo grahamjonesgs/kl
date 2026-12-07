@@ -1,0 +1,18 @@
+// Milestone LT2x fix round 1 (the built review's e07): MAJOR 2: a field's static `[dyn]str` read in place in an active function (LD599), run with --leak-check.
+// flags: --leak-check
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+struct S { ws: [dyn]str }
+fn main() {
+    let t = format("x");
+    let h: box dyn Show = box Rest { s: t[..], n: 0 };
+    var s = S { ws: [] };
+    s.ws.push("a"); s.ws.push("b");
+    let x = s.ws[0];
+    print(x, " ", h.show(), "\n");
+}
+
+// out: a 1
+// stderr: leak check: 0 allocations outstanding (3 allocated, 3 freed)

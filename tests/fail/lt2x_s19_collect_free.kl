@@ -1,0 +1,22 @@
+// Milestone LT2x (plan §38.36, corpus s19_collect_free; class S): c03's collect, its text reassigned, then an element read.
+// The rule: R5 + main D. rustc refuses (E0506).
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    var t = format("let x = 1");
+    let ws: [dyn]str = Words { src: t[..], pos: 0 }.collect();
+    t = format("y");
+    print(ws[1], "\n");
+}
+
+// error: cannot assign to `t` while a read-only view of `t[..]` is in use

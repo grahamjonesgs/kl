@@ -551,6 +551,24 @@ pub fn owner_elem(t: &Type) -> Option<&Type> {
     }
 }
 
+/// A holder type (milestone LT2x, plan §38.36.1): `box dyn Tr`, `[dyn]str`
+/// or `[N]str`, the types whose values may hold views their `Type` can't
+/// show (LD26). Main keeps them static (E3, YD3); LT2x lets them hold
+/// loans only in an active function, confined to it (borrow.rs, X7).
+pub fn holder_type(t: &Type) -> bool {
+    match t {
+        Type::DynPtr(_, View::Own) => true,
+        Type::Dyn(e) | Type::Array(e, _) => **e == Type::Str,
+        _ => false,
+    }
+}
+
+/// A holder type that holds strs (`[dyn]str`, `[N]str`): own.rs judges
+/// its strs (LD32, LD587).
+pub fn str_holder(t: &Type) -> bool {
+    holder_type(t) && !matches!(t, Type::DynPtr(..))
+}
+
 /// May a rule 1 owner (milestone LT-S, plan §38.5.11, LD45, LD62) hold
 /// elements of type `e` as views: is `e` view-like, not a bare `str`
 /// (static storage, E3), and holding no view closure or V-a view instance?

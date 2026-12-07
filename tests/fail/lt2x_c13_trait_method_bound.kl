@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36, corpus c13_trait_method_bound; class C): a trait method `fn boxed<'a>(..) -> box dyn Show + 'a`.
+// The rule: LD131 kept: no lifetimes in trait methods. rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+trait Mk { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a; }
+struct M { n: i64 }
+impl Mk for M { fn boxed<'a>(self, s: str<'a>) -> box dyn Show + 'a { box Rest { s: s, n: self.n } } }
+fn main() {
+    let t = format("ab");
+    let m = M { n: 1 };
+    print(m.boxed(t[..]).show(), "\n");
+}
+
+// error: `'a` on a trait's method: Kl doesn't take a lifetime there yet

@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus c08_marked_field; class C): `struct H<'a> { b: box dyn Show + 'a }`.
+// The rule: `+ 'a` on a field: not yet. rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct H<'a> { b: box dyn Show + 'a }
+fn main() {
+    let t = format("ab");
+    let h = H { b: box Rest { s: t[..], n: 1 } };
+    print(h.b.show(), "\n");
+}
+
+// error: `H` is marked `<'a>` but holds no view: remove `'a`

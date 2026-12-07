@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus c06_words_fn; class C): `fn words<'a>(s: str<'a>) -> [dyn]str<'a>` (Rust's `Vec<&str>` result).
+// The rule: `-> [dyn]str<'a>`: not yet. rustc prints 'a\n'.
+
+fn words<'a>(s: str<'a>) -> [dyn]str<'a> {
+    var out: [dyn]str = [];
+    out.push(s[0..1]);
+    out
+}
+fn main() {
+    let t = format("ab");
+    print(words(t[..])[0], "\n");
+}
+
+// error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet

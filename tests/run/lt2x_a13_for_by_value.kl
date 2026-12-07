@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus a13_for_by_value; class A): `for w in ws` over a hidden `[dyn]str` (a view of `ws` for the loop).
+// The rule: W6. rustc prints 'a\nb\n'.
+
+fn main() {
+    let t = format("a b");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    ws.push(t[2..3]);
+    for w in ws { print(w, "\n"); }
+}
+
+// out: a
+// out: b

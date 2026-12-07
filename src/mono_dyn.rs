@@ -29,16 +29,29 @@ impl Mono {
             // (A `box S` of LT-S's rule 1 holds views: milestone LT-S; a
             // `box dyn` never does, below.)
             H::BoxNew(x) if crate::types::lts_elem(&x.ty, &prog.defs()) => {}
+            // (Milestone LT2x, X9, LD566: a box made for a coercion the
+            // checker recorded, a view closure's.)
+            H::BoxNew(_) if prog.admitted.boxed_views.contains(&(e.span.lo, e.span.hi)) => {}
             H::BoxNew(x) => self.no_view_boxed(prog, &x.ty, at, e.span, diags),
             H::Unsize(x) => {
                 let (Type::DynPtr(dt, v), Type::Ptr(s, _)) = (&e.ty, &x.ty) else {
                     diags.push(Diag::error(e.span, "klc bug: a trait object made from something other than a pointer"));
                     return;
                 };
-                if *v == crate::types::View::Own {
+                let boxed_view = *v == crate::types::View::Own && prog.admitted.boxed_views.contains(&(x.span.lo, x.span.hi));
+                if *v == crate::types::View::Own && !boxed_view {
                     self.no_view_boxed(prog, s, at, e.span, diags);
                 }
-                self.vtable(prog, s, dt, at, e.span, diags);
+                let id = self.vtable(prog, s, dt, at, e.span, diags);
+                // (Milestone LT2x, LD598: a view type behind a box gets its
+                // by-value slots, `call_once` and `self: Self` methods.)
+                if boxed_view && !prog.vtables[id].boxed {
+                    prog.vtables[id].boxed = true;
+                    let called: Vec<usize> = self.dyn_state.called.iter().find(|(x, _)| x == &**dt).map(|(_, v)| v.clone()).unwrap_or_default();
+                    for k in called {
+                        self.fill(prog, id, k, at, e.span, diags);
+                    }
+                }
             }
             H::DynCall(_, slot, args, _) => {
                 let Some(Type::DynPtr(dt, _)) = args.first().map(|r| &r.ty) else {
@@ -80,7 +93,7 @@ impl Mono {
         let n = crate::dynobj::slots(dt, &d).len();
         let sym = vtable_names(prog, s, dt);
         let id = prog.vtables.len();
-        prog.vtables.push(Vtable { concrete: s.clone(), dt: dt.clone(), slots: vec![None; n], sym });
+        prog.vtables.push(Vtable { concrete: s.clone(), dt: dt.clone(), slots: vec![None; n], sym, boxed: false });
         self.dyn_state.index.insert(key, id);
         // The drop slot: the `Drop`s dropping an `s` runs.
         self.drop_impls(prog, s, span, at, diags);
@@ -118,7 +131,7 @@ impl Mono {
         let Some(slot) = crate::dynobj::slots(&dt, &d).into_iter().nth(k) else { return };
         // A view-like type is never behind a box, and a view never calls a
         // by-value slot: it stays null (YD45).
-        if slot.kind == Dispatch::Value && s != Type::Str && crate::types::view_like(&s, &d) {
+        if slot.kind == Dispatch::Value && s != Type::Str && crate::types::view_like(&s, &d) && !prog.vtables[id].boxed {
             return;
         }
         let t = slot.inst.trait_;

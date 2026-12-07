@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus s26_read_while_fnmut; class S): a read of `total` between calls of a hidden `box dyn FnMut` (rustc E0502).
+// The rule: main's D on the box's writable loan (as for an unboxed view closure). rustc refuses (E0502).
+
+fn main() {
+    var total = 0;
+    var f: box dyn FnMut(i64) = box |x| total += x;
+    print(total, "\n");
+    f(2);
+    print(total, "\n");
+}
+
+// error: cannot use `total` while a writable view of `total` is in use

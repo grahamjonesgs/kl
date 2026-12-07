@@ -25,4 +25,4 @@ fn main() {
     print(ws[0], a[0], b[0], "\n");
 }
 
-// error: the method `Iterator.collect` would put views in `[dyn]str`, whose elements klc reads as static or untracked
+// error: the method `Iterator.partition` would put views in `[dyn]str`, whose elements klc reads as static or untracked

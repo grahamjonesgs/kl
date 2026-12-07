@@ -13,4 +13,4 @@ fn main() {
     print(v[0], "\n");
 }
 
-// error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
+// error: `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static

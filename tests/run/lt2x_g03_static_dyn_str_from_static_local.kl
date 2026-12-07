@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus g03_static_dyn_str_from_static_local; class G): a `[dyn]str` local given another static local's elements, then pushed into a global.
+// The rule: LD25: static stores keep a static local (g11).
+
+var G: [dyn]str = [];
+fn main() {
+    var v: [dyn]str = [];
+    v.push("a"); v.push("b");
+    var ws: [dyn]str = [];
+    ws.push(v[1]);
+    G.push(ws[0]);
+    G.push(v[0]);
+    print(G.len, " ", G[0], "\n");
+}
+
+// out: 2 b

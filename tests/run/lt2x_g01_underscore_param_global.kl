@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus g01_underscore_param_global; class G): main accepts `fn keep(b: box dyn Show + '_) { G.push(b) }`.
+// The rule: `+ '_` in a signature stays `'static`.
+
+trait Show { fn show(self) -> i64; }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } }
+var G: [dyn]box dyn Show = [];
+fn keep(b: box dyn Show + '_) { G.push(b); }
+fn main() {
+    keep(box P { n: 3 });
+    let n = G.len;
+    print(n, "\n");
+}
+
+// out: 1

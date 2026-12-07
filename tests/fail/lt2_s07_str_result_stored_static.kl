@@ -8,4 +8,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2_s07_str_result_stored_static.kl:6:16: error: can't store this str in a [dyn]str array: it views a String's bytes, which may not live as long
+// error: lt2_s07_str_result_stored_static.kl:7:5: error: `s` is dropped here, at the end of its block, while a view of it is in use

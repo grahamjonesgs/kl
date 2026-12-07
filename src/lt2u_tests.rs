@@ -100,7 +100,8 @@ fn t_static() {
 #[test]
 fn instance_checked() {
     let e = errors("fn one<T>(x: T) -> [dyn]T { var v: [dyn]T = []; v.push(x); v }\nfn main() { let s = format(\"hello\"); let v = one(s[0..2]); print(v[0], \"\\n\"); }");
-    assert!(e.iter().any(|m| m.contains("can't store this str")), "{e:?}");
+    // (Since LT2x: `v` is a holder, confined to the instance, X7.)
+    assert!(e.iter().any(|m| m.contains("can't store this str") || m.contains("`v` may hold views, and it is returned")), "{e:?}");
     let e = errors(&format!("{ID}fn main() {{ let s = format(\"hello\"); let t = id(s[0..2]); drop(s); print(t, \"\\n\"); }}"));
     assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
 }

@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus c14_sort_hidden; class C): `ws.sort()` on a hidden `[dyn]str`.
+// The rule: Confine (a method receiver outside W4–W6). rustc prints 'a\n'.
+
+fn main() {
+    let t = format("ba");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    ws.push(t[1..2]);
+    ws.sort();
+    print(ws[0], "\n");
+}
+
+// error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding vie

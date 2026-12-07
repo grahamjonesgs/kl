@@ -352,7 +352,7 @@ impl FnChecker<'_> {
                     }
                     hir::Expr { kind: H::Slice(Box::new(recv), None, None, false), ty: want.clone(), span: bspan }
                 } else {
-                    self.fit(recv, &want, bspan, &Dest::Arg { func: Some(m.to_string()), param: Some("self".into()) })
+                    self.fit(recv, &want, bspan, &Dest::Arg { func: Some(m.to_string()), param: Some("self".into()), callee: None })
                 };
                 if arg.ty.contains_error() {
                     return Ok(err_expr(span));
@@ -377,7 +377,7 @@ impl FnChecker<'_> {
                 let Some(fid) = fn_of(self, "Bytes::of") else { return Err(b) };
                 crate::ide::use_(name.span, crate::ide::Def::Builtin("bytes"));
                 let recv = deref_all(b);
-                let arg = self.fit(recv, &Type::Str, bspan, &Dest::Arg { func: Some("bytes".into()), param: Some("self".into()) });
+                let arg = self.fit(recv, &Type::Str, bspan, &Dest::Arg { func: Some("bytes".into()), param: Some("self".into()), callee: None });
                 if arg.ty.contains_error() {
                     return Ok(err_expr(span));
                 }

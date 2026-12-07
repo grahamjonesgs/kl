@@ -1,0 +1,15 @@
+// Milestone LT2x (plan §38.36, corpus v04_raw_str_static; class M): a raw-made str into a global (main refuses).
+// The rule: main's own.rs at a static sink (m4, main side).
+
+var G: [dyn]str = [];
+fn main() {
+    let t = format("abcdef");
+    unsafe {
+        let r = t[..] as []raw u8;
+        let s = r[0..3] as str;
+        G.push(s);
+    }
+    print(G[0], "\n");
+}
+
+// error: can't store this str in a [dyn]str array: it views memory through a raw pointer (through `s`), which may not l

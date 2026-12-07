@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus c18_iter_hidden; class C): `ws.iter().count()` on a hidden `[dyn]str`.
+// The rule: Confine (`iter()`: R3′'s static in, static out). rustc prints '1\n'.
+
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    print(ws.iter().count(), "\n");
+}
+
+// error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding vie

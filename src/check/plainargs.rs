@@ -747,6 +747,12 @@ impl FnChecker<'_> {
         if !self.g.admitted.borrow().call(call) {
             return true;
         }
+        // (Milestone LT2x, X10, LD565: a result that is exactly a `[dyn]str`
+        // is a str holder, judged by own.rs (R7) and confined by borrow.rs.)
+        if matches!(ret, Type::Dyn(e) if **e == Type::Str) {
+            self.g.admitted.borrow_mut().str_collect = true;
+            return true;
+        }
         let d = self.g.defs();
         let Some(o) = hidden_owner(ret, &d) else { return true };
         let shown = self.show(&o).to_string();

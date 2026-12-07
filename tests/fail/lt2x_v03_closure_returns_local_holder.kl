@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus v03_closure_returns_local_holder; class C): a closure returning its own holder (rustc 4).
+// The rule: X1: a closure's result is `'static` (n1). rustc prints '4\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn main() {
+    let t = format("abc");
+    let f = || { let b: box dyn Show = box Rest { s: t[..], n: 1 }; b };
+    print(f().show(), "\n");
+}
+
+// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t`

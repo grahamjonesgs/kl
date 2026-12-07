@@ -257,8 +257,9 @@ fn record() {
     assert!(!p.admitted.calls.is_empty());
     let p = ok("fn main() { var v: [dyn]str = []; v.push(\"a\"); let n = v.into_iter().map(|s| s.len).count(); print(n); }");
     assert!(p.admitted.calls.is_empty(), "main's IntoIter<str> is no admission");
-    let e = errors("fn id<T>(x: T) -> T { x }\nfn main() { let t = format(\"ab\"); let s = id(t[..]); print(s); }");
-    assert!(e.iter().any(|m| m.contains("`str` is a view, and a type parameter stands for a type that can be stored")), "{e:?}");
+    // (A program's template: LT2u's `Own` record, not LT2's, milestone LT2u.)
+    let p = ok("fn id<T>(x: T) -> T { x }\nfn main() { let t = format(\"ab\"); let s = id(t[..]); print(s); }");
+    assert!(p.admitted.calls.is_empty() && !p.admitted.own.is_empty());
 }
 
 /// R7 (LD231): a `str` an admitted call returns is never static; R9

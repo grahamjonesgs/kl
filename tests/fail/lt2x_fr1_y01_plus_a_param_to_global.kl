@@ -1,0 +1,18 @@
+// Milestone LT2x fix round 1 (the built review's y01): MINOR 7: a `+ 'a` parameter into a global: the message says what the caller gave.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } fn get(self) -> str { "static" } }
+var G: [dyn]box dyn Show = [];
+var GS: [dyn]str = [];
+fn keep(b: box dyn Show) { G.push(b); }
+fn k<'a>(b: box dyn Show + 'a) { G.push(b); }
+fn main() {
+    { let t = format("abcdef"); k(box Rest { s: t[..], n: 1 }); }
+    let u = format("zzzzzz");
+    print(G[0].get(), " ", u, "\n");
+}
+
+// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds what its caller gave `b`

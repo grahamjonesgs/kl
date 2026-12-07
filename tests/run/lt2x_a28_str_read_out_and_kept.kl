@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus a28_str_read_out_and_kept; class A): an element read into a local `str`, used while the text lives.
+// The rule: W2, a local str. rustc prints 'b\n'.
+
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[1..2]);
+    let w = ws[0];
+    ws.clear();
+    print(w, "\n");
+}
+
+// out: b

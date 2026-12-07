@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus s08_dyn_str_to_fn; class S): a hidden `[dyn]str` passed to `fn count(ws: [dyn]str)` (E3: `Vec<&'static str>`).
+// The rule: Confine (a parameter whose strs are `'static`, E3). rustc refuses (E0597).
+
+var KEPT: [dyn][dyn]str = [];
+fn count(ws: [dyn]str) -> i64 { let n = ws.len; KEPT.push(ws); n }
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    print(count(ws), "\n");
+}
+
+// error: `ws` may hold views, and it is given to `count`'s parameter `ws`, a `[dyn]str` whose strs are static: it holds

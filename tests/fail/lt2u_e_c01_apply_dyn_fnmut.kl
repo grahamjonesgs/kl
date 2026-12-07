@@ -7,4 +7,4 @@ fn main() {
     print(total, "\n");
 }
 
-// error: a `box` keeps this closure, and it views `total`: `move` it, or keep the state in the closure
+// error: `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds a view of `total`

@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus c11_generic_id; class C): `id(b)` with `fn id<T>(x: T) -> T`.
+// The rule: Confine (a type argument). rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn id<T>(x: T) -> T { x }
+fn main() {
+    let t = format("ab");
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    print(id(b).show(), "\n");
+}
+
+// error: `b` may hold views, and it is given to `id` as a type argument, which stands for a type that can be stored: it
