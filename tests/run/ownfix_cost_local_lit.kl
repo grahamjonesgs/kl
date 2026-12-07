@@ -1,0 +1,27 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
+// OWNFIX (plan §38.33, LD353): a program main accepts that the fix refuses
+// although it reads no freed memory: the trait call's `str` is judged as an
+// inherent method's returning `str` is on main (`w.get()`), refused in any
+// storage form, local or not, whatever the view struct holds. Kl-only:
+// rustc accepts the twin. From the independent review (probe q01_local_array).
+// This case: the result kept in a local array literal (rustc: `hellob`).
+
+trait First {
+    type Out;
+    fn first(self) -> Self.Out;
+}
+struct W<'a> { s: str }
+impl First for W {
+    type Out = str;
+    fn first(self) -> str { self.s }
+}
+fn main() {
+    let t = format("hello");
+    let w = W { s: t[..] };
+    let x = w.first();
+    let a = [x, "b"];
+    print(a[0], a[1], "\n");
+}
+
+// out: hellob

@@ -19,4 +19,5 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2_s19_for_over_instance_static.kl:17:30: error: can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `w`), which may not live as long
+// (Milestone LT2x: `g` holds the strs, and `t` is dropped while it lives, plan §38.36.)
+// error: lt2_s19_for_over_instance_static.kl:18:5: error: `t` is dropped here, at the end of its block, while a view of it is in use

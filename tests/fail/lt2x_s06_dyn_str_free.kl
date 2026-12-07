@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus s06_dyn_str_free; class S): a hidden `[dyn]str`'s text reassigned, then an element read.
+// The rule: W4 W2 + main D. rustc refuses (E0506).
+
+fn main() {
+    var t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    t = format("x");
+    print(ws[0], "\n");
+}
+
+// error: cannot assign to `t` while a read-only view of `t[..]` is in use

@@ -1,5 +1,5 @@
-// A str kept anywhere but a local variable (a field, an element, a global,
-// a [dyn]str) must be static: a literal, a constant, or a str read from
+// A str kept anywhere but a local (a field, an element, a global, a [dyn]str
+// but a local's, milestone LT2x) must be static: a literal, a constant, or a str read from
 // another such place. A view of a String or a parameter's text isn't.
 struct Person { name: str, age: u8 }
 enum Tag { Label(str), None }
@@ -42,7 +42,5 @@ fn name_of(m: *const Msg) -> Person {
 // error: = note: a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)
 // error: static_str.kl:19:14: error: can't store this str in the field `Person.name`: it views a String's bytes
 // error: static_str.kl:21:12: error: can't store this str in the top-level variable `last`: it views a String's bytes (through `view`)
-// error: static_str.kl:23:20: error: can't store this str in a [dyn]str array: it views a String's bytes (through `view`)
 // error: static_str.kl:24:23: error: can't store this str in a value of `Tag.Label`
-// error: static_str.kl:25:23: error: can't store this str in an array's element
 // error: static_str.kl:35:39: error: can't store this str in the field `Person.name`: it views a String's bytes (through `t`)

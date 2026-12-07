@@ -1,0 +1,11 @@
+// Milestone LT2x (plan §38.36, corpus c03_for_ref; class C): `for w in &ws` over a hidden `[dyn]str`.
+// The rule: Confine (`&ws`: LT1+'s). rustc prints 'a\n'.
+
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    for w in &ws { print(*w, "\n"); }
+}
+
+// error: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding vie

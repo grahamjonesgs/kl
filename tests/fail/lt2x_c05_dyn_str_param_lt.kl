@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus c05_dyn_str_param_lt; class C): `fn count<'a>(ws: [dyn]str<'a>)`: a hidden `[dyn]str` by value.
+// The rule: `[dyn]str<'a>` in a signature: not yet. rustc prints '1\n'.
+
+fn count<'a>(ws: [dyn]str<'a>) -> i64 { ws.len }
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    print(count(ws), "\n");
+}
+
+// error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet

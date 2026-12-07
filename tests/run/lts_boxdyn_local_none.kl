@@ -1,0 +1,16 @@
+// Milestone LT2x (plan §38.36): refused before (the `// error:` this file
+// had in tests/fail), accepted now, as rustc accepts it.
+// Milestone LT-S (plan §38.5.11), the boundary corpus: `b_boxdyn_local_none`.
+// YD3/YD30: a `box dyn` holds no view in LT-S (a body's inferred bound is LT2's)
+// rustc: acc 9.
+
+struct S<'a> { f: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for S { fn show(self) -> i64 { self.f.len } }
+fn main() {
+    let src = format("hello src");
+    let b: box dyn Show = box S { f: src[..], n: 0 };
+    print(b.show(), "\n");
+}
+
+// out: 9

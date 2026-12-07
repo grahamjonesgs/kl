@@ -1,0 +1,20 @@
+// Milestone LT2x (plan §38.36, corpus v2_boxdyn_param; class S): verification s2: a body's box given to a `'static` parameter that stores it.
+// The rule: Confine (a `'static` parameter). rustc refuses (E0505 E0597).
+
+struct Rest<'a> { s: str }
+struct Z { n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len } }
+impl Show for Z { fn show(self) -> i64 { self.n } }
+struct Holder { b: box dyn Show }
+fn put(h: *Holder, x: box dyn Show) { h.b = x; }
+fn main() {
+    var h = Holder { b: box Z { n: 1 } };
+    let t = format("abc");
+    let x: box dyn Show = box Rest { s: t[..] };
+    put(&h, x);
+    drop(t);
+    print(h.b.show(), "\n");
+}
+
+// error: `x` may hold views, and it is given to `put`'s parameter `x`, which is `box dyn Show` (`'static`): a parameter

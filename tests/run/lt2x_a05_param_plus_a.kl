@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus a05_param_plus_a; class A): a hidden box moved into `fn run<'a>(b: box dyn Show + 'a)`.
+// The rule: W9, a `+ 'a` parameter. rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn run<'a>(b: box dyn Show + 'a) -> i64 { b.show() * 1 }
+fn main() {
+    let t = format("ab");
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    print(run(b), "\n");
+}
+
+// out: 3

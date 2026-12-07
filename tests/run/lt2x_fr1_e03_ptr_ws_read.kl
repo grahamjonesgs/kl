@@ -1,0 +1,20 @@
+// Milestone LT2x fix round 1 (the built review's e03): MAJOR 2: `p[0]` of a `*const [dyn]str` parameter in an active function.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; fn get(self) -> str; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } fn get(self) -> str { self.s } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } fn get(self) -> str { "static" } }
+var G: [dyn]box dyn Show = [];
+var GA: [2]str = ["ga0", "ga1"];
+var GS: [dyn]str = [];
+fn rd(p: *const [dyn]str) -> str { p[0] }
+fn f(p: *const [dyn]str) -> i64 {
+    let t = format("x");
+    let h: box dyn Show = box Rest { s: t[..], n: 0 };
+    let s = p[0];
+    s.len + h.show()
+}
+fn main() { var ws: [dyn]str = []; ws.push("abc"); print(f(&ws), "\n"); }
+
+// out: 4

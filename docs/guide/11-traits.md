@@ -1091,9 +1091,10 @@ block freed), and may be a field, an element of a `[dyn]` or an array, a
 global or a result. A `*dyn` is a view: it lives only in parameters, locals
 and temporaries, as every view. A `box dyn Shape` holds no view, which Rust
 spells `Box<dyn Shape + 'static>`: `box dyn Shape + 'static` may be written
-and means the same. A lifetime other than `'static` on a trait object
-(`+ 'a`), and a lifetime in a trait's methods, aren't there yet (chapter 6,
-Lifetimes).
+and means the same, in a signature, a field, a global or an element. In a
+function's body the bound is inferred, and a signature may write `+ 'a`, so
+a `box dyn` may also hold views ("A `box dyn` that holds views", below). A
+lifetime in a trait's methods isn't there yet (chapter 6, Lifetimes).
 
 ```kl
 trait Shape {
@@ -1264,6 +1265,69 @@ fn main() {
 ```
 ```text output
 11
+```
+
+### A `box dyn` that holds views
+
+A view struct (or a closure that views a variable) may go behind a `box
+dyn` where the bound isn't `'static`: a `let` or `var` in a body (its bound
+is inferred, as Rust's is in expressions; `+ '_` says the same), a cast in
+a body, or a function's parameter or result written `+ 'a`. Such a box
+holds views its type doesn't show, so klc keeps it in its function: it may
+be moved to another local, called through, lent as a `*dyn` or `*const
+dyn`, dropped (which is a use: its value's `Drop` may read what it views),
+and passed or returned only where a signature writes `+ 'a`. While it
+lives, what it views can't change or go away.
+
+```kl
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+
+fn shower<'a>(r: Rest<'a>) -> box dyn Show + 'a { box r }
+
+fn see(s: *const dyn Show) -> i64 { s.show() }
+
+fn main() {
+    let t = format("hello");
+    let b = shower(Rest { s: t[..], n: 1 });
+    var total = 0;
+    {
+        var f: box dyn FnMut(i64) = box |x| total += x;
+        f(see(b));
+    }
+    print(total, "\n");
+}
+```
+```text output
+6
+```
+
+Anything else such a box does is refused while it may hold a view: going
+into a global, a field, an `Option`, a `[dyn]`, a closure, a generic
+function, or a parameter whose `box dyn` isn't written `+ 'a`, and any
+view of the box itself (`&b`). A box that holds no view (made from a
+static value) goes anywhere, as before. Kl differs from Rust in one
+place: `+ '_` in a signature is `'static`, as it always was in Kl; write
+a named lifetime (`fn run<'a>(b: box dyn Show + 'a)`).
+
+```kl fail
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+
+var KEPT: [dyn]box dyn Show = [];
+
+fn keep(b: box dyn Show) { KEPT.push(b); }
+
+fn main() {
+    let t = format("abc");
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    keep(b);
+}
+```
+```text error
+error: `b` may hold views, and it is given to `keep`'s parameter `b`, which is `box dyn Show` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`: it holds a view of `t[..]`
 ```
 
 ## Where an `impl` can be, and what a program must still watch

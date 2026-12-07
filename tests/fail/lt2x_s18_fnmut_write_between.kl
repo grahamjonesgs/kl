@@ -1,0 +1,13 @@
+// Milestone LT2x (plan §38.36, corpus s18_fnmut_write_between; class S): a direct write of `total` between two calls of a hidden `box dyn FnMut`.
+// The rule: W7 + main D (a write while a view lives). rustc refuses (E0506).
+
+fn main() {
+    var total = 0;
+    var f: box dyn FnMut(i64) = box |x| total += x;
+    f(2);
+    total = 5;
+    f(3);
+    print(total, "\n");
+}
+
+// error: cannot assign to `total` while a view of `total` is in use

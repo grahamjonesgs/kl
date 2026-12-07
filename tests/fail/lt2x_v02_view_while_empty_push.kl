@@ -1,0 +1,17 @@
+// Milestone LT2x (plan §38.36, corpus v02_view_while_empty_push; class S): `let p = &ws; p.push(t[..]); G = ws`.
+// The rule: X4: own.rs's store error kept through a view (m3). rustc refuses (E0597).
+
+var G: [dyn]str = [];
+fn main() {
+    {
+        let t = format("abcdef");
+        var ws: [dyn]str = [];
+        let p = &ws;
+        p.push(t[..]);
+        G = ws;
+    }
+    let u = format("zzzzzz");
+    print(G[0], " ", u, "\n");
+}
+
+// error: can't store this str in a [dyn]str array: it views a String's bytes, which may not live as long

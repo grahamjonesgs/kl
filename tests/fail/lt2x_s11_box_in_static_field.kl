@@ -1,0 +1,17 @@
+// Milestone LT2x (plan §38.36, corpus s11_box_in_static_field; class S): a hidden box stored in an unmarked struct's field, returned.
+// The rule: Confine (a field). rustc refuses (a lifetime error).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct H { b: box dyn Show }
+fn mk(t: *const String) -> H {
+    let b: box dyn Show = box Rest { s: t[..], n: 1 };
+    H { b: b }
+}
+fn main() {
+    let t = format("abc");
+    print(mk(&t).b.show(), "\n");
+}
+
+// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`

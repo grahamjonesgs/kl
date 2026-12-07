@@ -1,0 +1,16 @@
+// Milestone LT2x fix round 1 (the built review's c07): MAJOR 3: a `[dyn]str` parameter's strs stored in a global in an active function (LD600); rustc prints `1 q`.
+
+var GS: [dyn]str = [];
+fn f(ws: [dyn]str, s: str) -> i64 {
+    var mine: [dyn]str = [];
+    mine.push(s);
+    GS = ws;
+    mine.len
+}
+fn main() {
+    let t = format("abc");
+    var ws: [dyn]str = []; ws.push("q");
+    print(f(ws, t[..]), " ", GS[0], "\n");
+}
+
+// out: 1 q

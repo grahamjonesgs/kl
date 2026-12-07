@@ -1,0 +1,12 @@
+// Milestone LT2x (plan §38.36, corpus c19_pop; class C): `while let Some(w) = ws.pop()` over a hidden `[dyn]str`.
+// The rule: main's refusal kept (`pop` of any `[dyn]str`, static or not). rustc prints 'b\na\n'.
+
+fn main() {
+    let t = format("ab");
+    var ws: [dyn]str = [];
+    ws.push(t[0..1]);
+    ws.push(t[1..2]);
+    while let Some(w) = ws.pop() { print(w, "\n"); }
+}
+
+// error: `pop` can't give out an element of a `[dyn]str`

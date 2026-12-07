@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus c10_fn_value; class C): `let f = shower; f(r)`.
+// The rule: a function with `+ 'a` as a value (LD36's rule). rustc prints '3\n'.
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+fn shower<'a>(r: Rest<'a>) -> box dyn Show + 'a { box r }
+fn main() {
+    let t = format("ab");
+    let f = shower;
+    print(f(Rest { s: t[..], n: 1 }).show(), "\n");
+}
+
+// error: `shower` has a `box dyn` written `+ 'a` in its signature, which a function type can't say: call it directly, o

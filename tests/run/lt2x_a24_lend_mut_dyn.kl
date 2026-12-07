@@ -1,0 +1,14 @@
+// Milestone LT2x (plan §38.36, corpus a24_lend_mut_dyn; class A): a hidden `box dyn FnMut` lent to `fn call2(f: *dyn FnMut(i64))`.
+// The rule: W8 (a `*dyn` lend). rustc prints '3\n'.
+
+fn call2(f: *dyn FnMut(i64)) { f(1); f(2); }
+fn main() {
+    var total = 0;
+    {
+        var b: box dyn FnMut(i64) = box |x| total += x;
+        call2(b);
+    }
+    print(total, "\n");
+}
+
+// out: 3

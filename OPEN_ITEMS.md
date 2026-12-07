@@ -2505,35 +2505,128 @@ answers:
 Plan sections and decisions: LT1+ §38.35 LD500–LD549; LT2x §38.36
 LD550–LD599; LT2u §38.37 LD600–LD649; LT2w §38.38 LD650–LD699.
 
-**LT2x-0, the design** (branch `lt2x` from main 835d094; plan §38.36,
-LD550–LD575, decided by Claude for Graham to review; nothing built). The
-type-invisible holders: `box dyn Tr` with a body's inferred bound or a
-signature's `+ 'a`, non-static `[dyn]str`/`[N]str` locals (LD25) and
-`collect` into `[dyn]str`.
-- **The model.** Each such value is confined to its function (LD551): it
-  may be moved to a local, read, written, called through, lent as a
-  `*dyn`, dropped, and passed or returned only at a written `+ 'a`
-  (W1–W11). Every other use is a new `Ev::Confine`, refused when the value
-  may hold a loan. That is LD49's value test (LD557).
-- **The gates.** Of the 34 type-keyed gates a holder meets (§38.36.3),
-  none becomes value-keyed: 13 change, and 21 are covered by the
-  confinement. borrow.rs changes only in functions with a form main
-  refuses (LD552), so the governing rule holds by construction.
-- **The syntax.** E8 is Rust's default object lifetime by position
-  (LD553). `+ '_` in a signature keeps main's `'static` (LD554, g01/g02).
-- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 85 programs with Rust
-  twins): 27 accepted, 31 refused by both, 19 costs, 0 Kl-only, 8
-  governing pins.
-- **The size**: ≈ +1,320 in all (checker +915, tools +155, unit tests
-  +250) against the estimate's +490: **2.7× in all, 1.9× like for like.**
-  That is over the 2× line, so the supervisor decides whether to shelve
-  or build with §38.36.8's cuts (LD575).
-  **The supervisor's size ruling (2026-12-06, under Graham's 2× rule):**
-  build, without LD575's cuts. The plan's +490 counted the checker only
-  (LT0c's +340 and LD49's +150); like for like the design's checker is
-  +915, 1.9×. The tools (+155) are LT3's share, which the plan counts
-  separately, and the unit tests (+250) were not in the +490. The cuts
-  would turn wins into costs (a06, a11–a14, a24) to save under 200 lines.
+**The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
+can see if there is a budget issue in 24 hours of working"):**
+1. Each stream's next step is designed while the current one builds
+   (LT2u from LT1+'s design, LT2w from LT2x's): up to four agents.
+2. A design gets one review; a verification of the answers only after a
+   BLOCKER or a non-mechanical answer. The built reviews and their
+   verification are unchanged.
+3. The designer answers its review and builds its own design; the
+   reviewers stay independent.
+4. Short design write-ups (rules, invariants, corpus, governing list,
+   sizes, steps, decisions in a line or two).
+Agent spend to be reviewed with Graham after 24 hours (2026-12-07
+evening). Branches: lt2u from lt1p 576aa18, lt2w from lt2x d9d2516.
+Fix rounds sped up too (Graham, 2026-12-06: "Can we speed up the fix
+rounds?"; the supervisor's four changes): fast checks inside a round
+(the findings' probes, the area's tests, release suite) and the full
+checks once before the final verification; a round verified by the
+finding's own reviewer, resumed; a round's verification on the
+BLOCKER/MAJOR fixes' diff; the builder carries on meanwhile. The final
+verification before a merge stays a fresh agent, and the merge rule (0
+BLOCKER, 0 MAJOR, the governing rule, the board) is unchanged.
+
+**LT2x-0/0b, the design** (branch `lt2x` from main 835d094; plan §38.36,
+LD550–LD588, decided by Claude for Graham to review).
+- **What it adds:** type-invisible holders, each confined to its function
+  by one value-keyed gate, `Ev::Confine`, with an opt-in allow-list
+  (W1–W11):
+  - `box dyn Tr` with a body's inferred bound or a top-level `+ 'a`;
+  - non-static `[dyn]str`/`[N]str` locals (LD25);
+  - `collect` into `[dyn]str`.
+
+  Of 35 type-keyed gates, 13 change and 22 sit behind the confinement.
+  borrow.rs changes only in active functions, so the governing rule holds
+  by construction.
+- **The review** (~/.cache/kl-lt2x-review/review1.md: 2 BLOCKER, 2 MAJOR,
+  6 MINOR, 2 NIT) is answered in LT2x-0b (§38.36.12):
+  - views into a holder now confine at the place borrow, with check.rs's
+    "`*str` is static" as gate 35;
+  - activity is computed per HIR function after closure conversion, with
+    T3 on the typed tree;
+  - captured locals are `'static` destinations;
+  - r04 and r04b are listed Kl-only (a per-point value test, LD567).
+- **The verification** (~/.cache/kl-lt2x-review/verify1.md: 0/0/4/2) is
+  answered in LT2x-0c (§38.36.13, LD584–LD588): temporary holders, the two
+  audited library bodies, X4's exact destinations, raw strs fail closed
+  (r04b refused, so 1 Kl-only).
+- **The corpus** (~/.cache/kl-lt2x-tmp/probes, 110 programs): 28
+  accepted, 42 refused by both, 27 costs, 1 Kl-only, 12 governing pins.
+- **The supervisor's size ruling** (2026-12-06, under Graham's 2× rule;
+  d9d2516): build, without LD575's cuts. The plan's +490 counted the
+  checker only (LT0c's +340 and LD49's +150). Like for like, LT2x-0's
+  checker was +915, 1.9×. The tools are LT3's share, and the unit tests
+  weren't in the +490.
+- **The ruling after the review (2026-12-06): still build, without cuts.** The
+  size after the review's fixes is ≈ +1,490 in all (3.0×). The checker is
+  +1,065 against the plan's +490: 2.2× like for like, up from 1.9×. The
+  growth is the review's soundness fixes, not new scope. A verification
+  of the answers runs before LT2x-1.
+- **Built** (LT2x-1 – LT2x-4 on `lt2x`; plan §38.36.14, LD589–LD597):
+  - the checker is one commit (LT2x-1, own.rs and borrow.rs depend on each
+    other), then X7's debug coverage walk (LT2x-2), the tests (LT2x-3) and
+    the docs (LT2x-4);
+  - corpus: 110/110 as expected (A 29, S 40, M 2, C 26, K 1: r04, G 12);
+  - cmp.py over main's tree and guide (2,360 programs, 14,409 builds):
+    0 newly refused, 0 IR differences, diagnostics only in the 13
+    main-refused programs §38.36.14 lists (8 now accepted, moved to
+    tests/run);
+  - corpora: V-b1 1,200 and lt-progs 360 unchanged; boundary
+    `b_boxdyn_local_none`, LT2's probes c03/c06/c16 and its corpus
+    p0128/p0129 won, rustc agreeing; nothing newly accepted that rustc
+    refuses;
+  - compile time: big201–203 +0.01% instructions (wall time within the
+    machine's noise);
+  - vscode-test 95 + 13 + 61.
+  - cargo test: release 313 unit + 13,167 suite passed, 9 failed: the 9
+    builds of lt2x_a21, only for an unlisted all-zero-drop warning. The
+    `// warning:` line was added; the debug run after it passed, 313 +
+    13,176;
+    tests/ir.sums +150 lines, none changed;
+  - kits from the final code: target/kl-board, target/kl-board-checked
+    (1,714 programs each), target/kl-native.tar.gz. The board isn't run.
+- **The built review and its fix rounds** (~/.cache/kl-lt2x-built-review/
+  review1.md: 1 BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT; plan §38.36.15–17):
+  - round 1 (LT2x-5, LT2x-6) closed B1, M2 and M3;
+  - round 2 (LT2x-7, LT2x-8) made M4 systemic: in an active function a
+    view with no tracked source carries a loan of its own (the
+    invariant, LD587 restated);
+  - round 3 (LT2x-9, LT2x-10) closed M4's last route (a pattern through
+    a raw deref) and audited every empty-set origin;
+  - its check: 0 BLOCKER, 0 MAJOR; the audit's missing rows are
+    LT2x-11 (comments and docs only). MINORs 5–7 and NITs 8–9 (answered
+    in round 1) go to the final verification.
+- **The full checks at ece334f** (LT2x-9's code; plan §38.36.17):
+  - cmp.py: 0 newly refused, 0 IR differences, the same 13 programs;
+  - cargo test: release and debug each 313 unit + 13,299 suite passed,
+    0 failed;
+  - kits: target/kl-board and target/kl-board-checked (1,734 programs
+    each), target/kl-native.tar.gz. The board isn't run;
+  - the corpora (rerun with LT2x-11's klc) as at 3a24602; ir.sums +180
+    lines, none changed; vscode-test and compile time from 3a24602 (LT2x-9
+    changes only active functions, which those programs don't have).
+- **LT2x merged 2026-12-07 ~06:45** (main fast-forwarded to lt2x 5d9c0ec,
+  then this record):
+  - the final verification (a fresh agent; ~/.cache/kl-lt2x-final/
+    verify.md): 0 BLOCKER, 0 MAJOR, 2 MINOR, 4 NIT, verdict merge. Its own
+    cmp.py: 0 newly refused, 0 IR differences, the same 13 programs; the
+    253 review probes identical on release and debug; about 110 new
+    attacks found no hole; vscode-test 95 + 13 + 61 on the final code;
+  - the delta board run (5d9c0ec against fe4920a, 60 programs): Linux
+    120/120 plain and 120/120 checked, native 7/7;
+  - **left as follow-ups (LT2x-f, decided by Claude, for Graham to
+    review):** MINOR 1, `collect` into a `[dyn]str` of static strs can't
+    leave its function (rustc accepts, probe c11): list it as a cost and
+    correct the message, which says the strs aren't static; MINOR 2, the
+    commonest refusals (push to a global or field, `Some`, a capture,
+    `defer`, a tuple) still get the generic "used here in a way klc can't
+    follow yet", where LD568 promises a clause per use; NITs: guide ch. 6
+    (a str holder stays refused after `clear()`), ch. 11 and 21 ("called
+    through": a `self: Self` call through a box holding a loan is
+    refused), LD567 admits a class, not one program (d06 is another).
+    None is a soundness or governing-rule matter.
+  - Kl-only: LD567's r04 class (r04b refused by LD587).
 
 **LT2w-0, the design** (branch `lt2w` from lt2x d9d2516; plan §38.38,
 LD650–LD668, decided by Claude for Graham to review; nothing built).

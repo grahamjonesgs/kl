@@ -270,7 +270,7 @@ impl FnChecker<'_> {
         let gens = sig.generics.clone();
         let decl = sig.span;
         if args.len() != params.len() {
-            self.args(params, args, what, Some(decl), span, func);
+            self.args(params, args, what, Some(decl), span, func, None);
             return None;
         }
         // (Its id, given now: a plain view argument admitted at this call
@@ -294,7 +294,7 @@ impl FnChecker<'_> {
         let mut out = Vec::new();
         for (i, x) in xs.into_iter().enumerate() {
             let want = self.subst_all(&params[i], &gens, &targs);
-            let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()) };
+            let dest = Dest::Arg { func: func.map(|(f, _)| f.to_string()), param: func.and_then(|(_, ns)| ns.get(i).cloned()), callee: None };
             out.push(self.fit(x, &want, args[i].span, &dest));
         }
         // R9 (milestone LT2, LD239): the closures an admitted call hands a

@@ -1,0 +1,21 @@
+// Milestone LT2x (plan §38.36, corpus r11_box_dyn_iterator; class C): a hidden `box dyn Iterator<Item = str>` of `Words`, `b.next()`: main refuses the object type itself (U on the binding); were it allowed, `b.next()` is a generic call, not W7.
+// The rule: main's U on `dyn Iterator<Item = str>`; W7 is `H::DynCall` only (MINOR 7). rustc prints 'a\n'.
+
+struct Words<'a> { src: str, pos: i64 }
+impl Iterator for Words {
+    type Item = str;
+    fn next(var self) -> Option<str> {
+        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }
+        if self.pos >= self.src.len { return None; }
+        let start = self.pos;
+        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }
+        Some(self.src[start..self.pos])
+    }
+}
+fn main() {
+    let t = format("a b");
+    var b: box dyn Iterator<Item = str> = box Words { src: t[..], pos: 0 };
+    if let Some(w) = b.next() { print(w, "\n"); }
+}
+
+// error: `str` is a view, and a type parameter stands for a type that can be stored

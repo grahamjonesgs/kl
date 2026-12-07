@@ -46,7 +46,9 @@ impl FnChecker<'_> {
                 );
                 return err_expr(span);
             }
-        } else if crate::types::view_like(&t, &d) && !crate::types::lts_elem(&t, &d) {
+        } else if crate::types::view_like(&t, &d) && !crate::types::lts_elem(&t, &d) && !(matches!(expected, Some(Type::DynPtr(_, View::Own))) && crate::types::is_closure(&t, &d) && !crate::types::view_instance(&t, &d)) {
+            // (Milestone LT2x, X2: a view closure boxed where a `box dyn` is
+            // expected; the coercion decides by its position.)
             // (A `box S` of a view struct, or of another value LT-S's rule 1
             // lets an owner hold, holds views: milestone LT-S.)
             self.box_holds_view(&v, x.span, "a `box`");
@@ -253,8 +255,30 @@ impl FnChecker<'_> {
         // (YD30); behind a `*dyn`, a value holding no view (view closures
         // and view instances: YD33).
         let view_like = crate::types::view_like(&s, &d) && s != Type::Str;
+        // Milestone LT2x (plan §38.36.2, X2, LD582): a view struct or enum
+        // (not a generic `impl`'s parameter) or a view closure may be boxed
+        // into a `box dyn` at a non-`'static` position (X1): it is then a
+        // holder, confined to its function (borrow.rs, X7). The coercion is
+        // recorded by its operand's span.
+        let holder_ok = view_like
+            && wv == View::Own
+            && ((crate::types::view_struct(&s, &d) && !crate::types::has_param(&s, &d)) || (crate::types::is_closure(&s, &d) && !crate::types::view_instance(&s, &d)))
+            && self.boxed_view_ok(dest);
+        if holder_ok {
+            self.g.admitted.borrow_mut().boxed_views.insert((x.span.lo, x.span.hi));
+        }
         if view_like {
-            if wv == View::Own {
+            // (A view closure's `box` that `box_new` let through for this
+            // coercion, refused here: main's text, at the closure, LT2x.)
+            if wv == View::Own && !holder_ok
+                && let H::BoxNew(inner) = &x.kind
+                && crate::types::is_closure(&inner.ty, &d)
+            {
+                let inner = (**inner).clone();
+                self.box_holds_view(&inner, inner.span, "a `box`");
+                return err_expr(span);
+            }
+            if wv == View::Own && !holder_ok {
                 let v = hir::Expr { ty: s.clone(), ..x.clone() };
                 self.box_holds_view(&v, span, &format!("a `{shown_want}`"));
                 return err_expr(span);
@@ -365,6 +389,24 @@ impl FnChecker<'_> {
                 hir::Expr { kind: H::Unsize(Box::new(x)), ty: want.clone(), span: sp }
             }
             _ => err_expr(span),
+        }
+    }
+
+    /// Is the coercion's destination a non-`'static` position (milestone
+    /// LT2x, X1, X2, LD577, LD579)? A body's local (a closure's own, not a
+    /// capture), a cast, a result or parameter written `+ 'a`.
+    pub(super) fn boxed_view_ok(&self, dest: &Dest) -> bool {
+        if self.dyn_cast {
+            return true;
+        }
+        let regions = |f: usize| self.g.funcs.get(f).and_then(|x| x.regions.clone());
+        match dest {
+            Dest::Var(_, VarAt::NewLocal) => !self.let_static,
+            Dest::Var(_, VarAt::Local(id)) => self.closures.last().is_none_or(|fr| *id >= fr.start),
+            Dest::Return => self.closures.is_empty() && self.func_id.and_then(regions).is_some_and(|r| r.obj_ret.is_some()),
+            Dest::Arg { callee: Some((f, k)), .. } => regions(*f).is_some_and(|r| r.obj.get(*k).is_some_and(|o| o.is_some())),
+            Dest::Branch => self.outer_pos,
+            _ => false,
         }
     }
 
@@ -578,7 +620,7 @@ impl FnChecker<'_> {
         let shown = format!("{tname}.{}", m.name);
         let Some(recv) = self.dyn_recv(b, bspan, dt, m.dispatch, &shown, &m.name) else { return check_rest(self) };
         let what = format!("the method `{shown}`");
-        let Some(rest) = self.args(&params, args, &what, Some(self.g.funcs[m.func].span), span, Some((&shown, &names))) else {
+        let Some(rest) = self.args(&params, args, &what, Some(self.g.funcs[m.func].span), span, Some((&shown, &names)), None) else {
             return err_expr(span);
         };
         let mut vals = vec![recv];
