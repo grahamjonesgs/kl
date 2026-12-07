@@ -1,0 +1,9 @@
+// main: R9 in-place read moving a String out of a read-only item (find).
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let r = v.iter().find(|x| { let s = **x; s.len > 0 });
+    print(v[0], "\n");
+}
+
+// error: r9h_n06_string_find.kl:4:41: error: cannot move this String out of `**x`: it is reached through `x`, a view
+// error: copy it: `clone(**x)`

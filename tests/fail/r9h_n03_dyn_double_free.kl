@@ -1,0 +1,8 @@
+// main: the same move-out through R9 over read-only items (v.iter()).
+fn main() {
+    var v: [dyn][dyn]i64 = []; v.push([]); v[0].push(7);
+    let n = v.iter().filter(|x| { let a = **x; a.len > 0 }).count();
+    print(n, "\n");
+}
+
+// error: r9h_n03_dyn_double_free.kl:4:43: error: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view

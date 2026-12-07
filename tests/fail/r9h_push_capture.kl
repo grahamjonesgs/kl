@@ -1,0 +1,9 @@
+// `**x` pushed into a captured [dyn].
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    var out: [dyn]String = [];
+    let n = v.iter().filter(|x| { out.push(**x); true }).count();
+    print(n, v[0], out[0], "\n");
+}
+
+// error: r9h_push_capture.kl:5:44: error: cannot move this String out of `**x`: it is reached through `x`, a view

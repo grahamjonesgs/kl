@@ -1,0 +1,10 @@
+// An iterator item (owns by ID38): moved out through R9.
+struct Cnt { n: i64 }
+impl Iterator for Cnt { type Item = i64; fn next(var self) -> Option<i64> { if self.n == 0 { return None; } self.n -= 1; Some(self.n) } }
+fn main() {
+    var v: [dyn]Cnt = []; v.push(Cnt { n: 3 });
+    let n = v.iter().filter(|x| { let c = **x; c.n > 0 }).count();
+    print(n, v[0].n, "\n");
+}
+
+// error: r9h_iterator_item.kl:6:43: error: cannot move this Cnt out of `**x`: it is reached through `x`, a view

@@ -1,0 +1,7 @@
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let (a, b): ([dyn]*const String, [dyn]*const String) = v.iter().partition(|x| { let s = **x; s.len > 2 });
+    print(a.len, b.len, v[0], "\n");
+}
+
+// error: r9h_partition.kl:3:93: error: cannot move this String out of `**x`: it is reached through `x`, a view

@@ -1,0 +1,8 @@
+// `return` inside max_by_key's closure with a String key.
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let m = v.iter().min_by_key(|x| { return **x; });
+    print(v[0], v[1], "\n");
+}
+
+// error: r9h_return_key.kl:4:46: error: cannot move this String out of `**x`: it is reached through `x`, a view

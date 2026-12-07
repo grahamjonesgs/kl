@@ -2751,6 +2751,38 @@ LD550–LD588, decided by Claude for Graham to review).
     branch lt1pc and gets its own review, final verification and board run.
     Main's refusals stand there; both verifications checked that its
     absence fails closed.
+- **R9H: R9's in-place move hole, a fix of a main hole** (branch r9hole
+  from main 43646eb; plan §38.39, LD740–LD743):
+  - **the hole** (LT2w's built review, FR-1): R9's "a read in place gives
+    a copy" skipped the move check, so an admitted closure could move an
+    owner out of the item it views: `v.iter().find(|x| { let s = **x; .. })`
+    over `[dyn]String` is a use after free (n06), over `[dyn][dyn]i64` a
+    double free (n03), and an item with a `Drop` drops twice (d18). The
+    concrete twin and every by-value closure were already refused;
+  - **the fix** (borrow.rs, +~50 lines): such a read, taken as a value, of
+    a type that moves is refused with main's text for a move out of a view,
+    naming the parameter (help: a part in place, or `clone(P)`);
+  - **newly refused:** probes only, none in main's tests or guide (cmp.py:
+    0 newly refused there, 0 IR or diagnostics changes). Most were unsound
+    on main (`--checked`/valgrind: use after free, double free, a `Drop`
+    twice), `max_by`/`min_by` among them (the review's MINOR 1). One class
+    was sound by accident (LD742): forms whose concrete twins main refuses
+    and which rustc refuses with E0507 (a moved value no drop reaches,
+    `**x;` or `forget(**x)`; an unbounded `T` used only with Copy types;
+    an item that owns nothing). All are pinned as tests/fail/r9h_*;
+  - **the cost:** none. rustc refuses every newly refused form (E0507);
+  - **the review** (~/.cache/kl-r9h-review/review.md): 0 BLOCKER, 0 MAJOR,
+    2 MINOR, 2 NIT, mergeable; the MINORs and NIT 2 are R9H-3 (tests and
+    docs);
+  - **follow-up R9H-f (after the merge, NIT 1):** the help's `clone(P)`
+    doesn't compile for a type with a `Drop` or an unbounded `T`: leave
+    `clone` out for a `Drop` type, and for a type parameter say "bound
+    `T: Clone` and copy it, or `T: Copy`".
+- **R9H merged 2026-12-07** (main fast-forwarded to r9hole ad96d0f, then this record):
+  - **the review and final verification:** one fresh Opus reviewer, whose verdict served as the final verification because the fix is small (a supervisor decision, for Graham to review). It reported 0 BLOCKER and 0 MAJOR. Its own cmp.py run found 0 newly refused, 0 IR differences and 0 diagnostics changes in main's tree and guide. 61 further probes were all refused, and rustc refuses each one with E0507;
+  - **the suites at ad96d0f** (the head differs from f6b45fe by tests, docs and one comment): release and debug each passed 350 unit tests and 13,700 suite tests, including the 39 tests/fail/r9h_* programs;
+  - **the delta board** (ad96d0f against 43646eb): 1 program, Linux 2/2 plain and 2/2 checked, native 7/7;
+  - **LT2w's built review found the hole (FR-1);** LT2w-a pins n02, its `iter_mut` twin, once it merges main.
 
 
 **LT2u designed** (LT2u-0, 2026-12-06, branch `lt2u` from lt1p 576aa18;

@@ -1,0 +1,12 @@
+// The unbounded generic fn instantiated with T = i64 only.
+fn has<T>(xs: []const T, f: fn(*const T) -> bool) -> bool {
+    xs.iter().find(|x| { let s = **x; f(&s) }).is_some()
+}
+fn pos(s: *const i64) -> bool { *s > 0 }
+fn main() {
+    var v: [dyn]i64 = []; v.push(3);
+    print(has(v[..], pos), "\n");
+}
+
+// error: r9h_generic_i64.kl:3:34: error: cannot move this T out of `**x`: it is reached through `x`, a view
+// error: or bound `T: Copy`

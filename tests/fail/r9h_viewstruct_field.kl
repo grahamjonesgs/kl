@@ -1,0 +1,11 @@
+// A view struct item owning a String: `(**r).name` (not R9 by held_target? either way).
+struct Rest<'a> { s: str, name: String }
+fn main() {
+    let t = format("abcd");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], name: format("nm") });
+    let n = rs.iter().filter(|r| { let m = (**r).name; m.len > 0 }).count();
+    print(n, rs[0].name, "\n");
+}
+
+// error: r9h_viewstruct_field.kl:7:44: error: cannot move this String out of `(**r).name`: it is reached through `r`, a view

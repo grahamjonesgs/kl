@@ -1,0 +1,9 @@
+// `s = **x;` into a captured variable.
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    var s = format("");
+    let n = v.iter().filter(|x| { s = **x; true }).count();
+    print(n, v[0], s, "\n");
+}
+
+// error: r9h_assign_capture.kl:5:39: error: cannot move this String out of `**x`: it is reached through `x`, a view

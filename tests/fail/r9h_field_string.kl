@@ -1,0 +1,9 @@
+// `(**x).name` of a String field of a struct item.
+struct P { name: String, n: i64 }
+fn main() {
+    var ps: [dyn]P = []; ps.push(P { name: format("abc"), n: 1 });
+    let c = ps.iter().filter(|x| { let s = (**x).name; s.len > 0 }).count();
+    print(c, ps[0].name, "\n");
+}
+
+// error: r9h_field_string.kl:5:44: error: cannot move this String out of `(**x).name`: it is reached through `x`, a view

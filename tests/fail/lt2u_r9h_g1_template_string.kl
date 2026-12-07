@@ -1,0 +1,5 @@
+// Milestone LT2u (plan §38.37.16): R9H through a program's generic function at T = String (an R9 closure moving **x out): refused by R9H's rule after the merge, as on main; LT2u's instance path doesn't bypass it.
+fn pick<T>(v: *const [dyn]T) -> i64 { let r = v.iter().find(|x| { let s = **x; true }); 0 }
+fn main() { var v: [dyn]String = []; v.push(format("a")); print(pick(&v), "\n"); }
+
+// error: cannot move this T out of `**x`: it is reached through `x`, a view

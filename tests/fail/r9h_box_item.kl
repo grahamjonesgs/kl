@@ -1,0 +1,9 @@
+// box items.
+struct B { n: i64 }
+fn main() {
+    var v: [dyn]box B = []; v.push(alloc(B)); v[0].n = 4;
+    let n = v.iter().filter(|x| { let b = **x; b.n > 0 }).count();
+    print(n, v[0].n, "\n");
+}
+
+// error: r9h_box_item.kl:5:43: error: cannot move this box B out of `**x`: it is reached through `x`, a view

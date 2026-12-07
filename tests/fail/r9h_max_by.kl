@@ -1,0 +1,8 @@
+// max_by: two R9 parameters, move out of the first.
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let r = v.iter().max_by(|a, b| { let s = **a; let (x, y) = (s.len, (**b).len); x.cmp(&y) });
+    print(r.is_some(), v[0], "\n");
+}
+
+// error: r9h_max_by.kl:4:46: error: cannot move this String out of `**a`: it is reached through `a`, a view
