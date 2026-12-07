@@ -47631,7 +47631,14 @@ MINOR, 2 NIT).
   variables don't carry; refusing is sound.
 - **LD727.** `take` of a local is lifted only where the empty value holds no
   view (a `[dyn]`, an `Option`); revises LD515. Why: a `[N]S`'s or `box S`'s
-  empty value holds null views (V-a's no-zero-value rule).
+  empty value holds null views (V-a's no-zero-value rule). *(LT1p-7, the
+  fix round check's NIT 10:)* the `Option` arm isn't reachable today: `&`
+  of an `Option` holding views is main's refusal ("it holds a view, so it
+  is a view itself"); it is kept for when that is lifted (its `None` holds
+  no view), and the `take` note names only `[dyn]`. Costs carried over from
+  main (LD59), not regressions: `take` of a local `[1]S` holding only
+  `str`s (the review's p30) and of a `box S` (p31) stay refused, as on
+  main; rustc accepts both (`S: Default`). tests/fail lt1p_br_p30, p31.
 - **LD728.** A writable slice parameter's destinations are its elements'
   lifetimes (`held`) where held. Why: its own lifetime isn't a position the
   callee can store into; sound by the same argument as a `*` view's.

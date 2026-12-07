@@ -3700,7 +3700,7 @@ impl FnChecker<'_> {
                     let fix = what.map_or("move it, or `clear()` it".to_string(), |w| format!("move `{w}` (`let old = {w};`), or `{w}.clear()` it"));
                     self.diags.push(
                         Diag::error(span, format!("`take` would move {w} views out where klc can't follow them"))
-                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (klc follows them for a local's `[dyn]` or `Option`, whose empty value holds no view; through a view, or for an array or a `box`, whose empty value would hold null views, it doesn't)")
+                            .note(None, "`take` leaves the empty value behind and gives the old one out; the views it holds would leave the place klc follows them in (klc follows them for a local's `[dyn]`, whose empty value holds no view (an `Option` holding views can't be pointed to yet); through a view, or for an array or a `box`, whose empty value would hold null views, it doesn't)")
                             .help(fix),
                     );
                     return err_expr(span);

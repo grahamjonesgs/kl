@@ -1,0 +1,11 @@
+// Milestone LT1+ (plan §38.35), probe br_p30_take_array_of_view_struct: a cost carried over from main (LD59, LD727): take of a local whose empty value would hold null views stays refused; rustc accepts it.
+struct S<'a> { f: str, n: i64 }
+fn main() {
+    let a = format("one");
+    var arr = [S { f: a[..], n: 1 }];
+    let old = take(&arr);
+    print(old[0].f, "\n");
+    print(arr[0].f, "|", arr[0].f.len, "\n");
+}
+
+// error: `take` would move `arr`'s views out where klc can't follow them
