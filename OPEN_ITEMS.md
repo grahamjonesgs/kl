@@ -2575,6 +2575,10 @@ provenance note) and the guide's "Setters" and "Pointers to views".
   rustc-accepted but b_append_via_copy_none (LD541's class). Kl-only:
   k01 (LD536), lts_append_via_copy_none (LD541), s05 (LD546), s23 (LD547).
   Compile time: instruction counts on big201–203 equal to main's (−0.02%).
+  cargo test release and debug 336 + 12,839 passed (on 20727b7); vscode-test
+  95 + 13 + 61; tests/ir.sums +72 lines, none changed. Kits from 20727b7
+  (not run): target/kl-board and target/kl-board-checked (1,664 MANIFEST
+  lines each), target/kl-native.tar.gz.
 
 **The process sped up (Graham, 2026-12-06: "Let's do 1, 2, 3 and 4. We
 can see if there is a budget issue in 24 hours of working"):**

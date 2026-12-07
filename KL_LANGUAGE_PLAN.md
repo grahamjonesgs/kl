@@ -47584,6 +47584,14 @@ lifetimes_two_s04_u11_cross_store, lts_append_via_copy_free,
 lts_fu_uaf_store_child, lts_take_owner_free, viewstructs_heldof_q56;
 F10's texts (15): §38.35.4's list. 27 in all.
 
+**Checks** (20727b7): cmp.py (OLD klc-main-6626, maintree main, 2,360
+programs, 14,409 builds): 0 newly refused, 0 IR differences, diagnostics
+in the 27 programs above; cargo test release and debug 336 + 12,839;
+vscode-test 95 + 13 + 61; tests/ir.sums +72; the 68 setters 39/29 as
+rustc; 1,748 corpus programs: 41 newly accepted, all rustc-accepted but
+b_append_via_copy_none (LD541's class); instruction counts on big201–203
+equal to main's.
+
 - **LD546.** Kl-only, main's class: a store of a block-local non-owner's
   view that outlives the block (s05). Why: Kl's locals live to the
   function's end; main accepts it without a flow.
