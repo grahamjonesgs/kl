@@ -47648,3 +47648,26 @@ borrow.rs, against the invariant. The same list is a comment in `expr`.
 | `call_result` with no source | static by the callee's signature (E4): main's trust for `unsafe` callees (the review's s05b) |
 
 s03 is a tests/fail. The cost is §38.36.16's, unchanged.
+
+**The fix round 3 check** (~/.cache/kl-lt2x-built-review/review1.md,
+"Fix round 3 check"): M4 closed; 0 BLOCKER, 0 MAJOR. Its NIT, the
+table's three missing rows (all true), is LT2x-11 (comments and this
+table only). MINORs 5–7 and NITs 8–9 were answered in fix round 1
+(§38.36.15) and go to the final verification.
+
+**The full checks at ece334f** (the code of LT2x-9; LT2x-11 changes no
+code):
+- cmp.py over main's tree and guide: 2,360 programs, 14,409 builds;
+  0 newly refused, 0 IR differences, diagnostics only in the 13
+  main-refused programs;
+- cargo test: release and debug each 313 unit + 13,299 suite passed,
+  0 failed;
+- kits: target/kl-board and target/kl-board-checked (1,734 programs
+  each), target/kl-native.tar.gz. The board isn't run;
+- the corpora, rerun with LT2x-11's release klc: the same as at 3a24602
+  (V-b1 1,200 and lt-progs 360 unchanged, the same 6 wins, nothing newly
+  accepted that rustc refuses); the corpus 110/110;
+- from 3a24602 (LT2x-9 changes only active functions, which these don't
+  have): vscode-test 95 + 13 + 61; compile time big201–203 within ±0.03%
+  instructions. tests/ir.sums (+180 lines against main, none changed)
+  passed in both suites above.

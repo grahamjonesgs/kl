@@ -2586,6 +2586,26 @@ LD550–LD588, decided by Claude for Graham to review).
     tests/ir.sums +150 lines, none changed;
   - kits from the final code: target/kl-board, target/kl-board-checked
     (1,714 programs each), target/kl-native.tar.gz. The board isn't run.
+- **The built review and its fix rounds** (~/.cache/kl-lt2x-built-review/
+  review1.md: 1 BLOCKER, 3 MAJOR, 3 MINOR, 2 NIT; plan §38.36.15–17):
+  - round 1 (LT2x-5, LT2x-6) closed B1, M2 and M3;
+  - round 2 (LT2x-7, LT2x-8) made M4 systemic: in an active function a
+    view with no tracked source carries a loan of its own (the
+    invariant, LD587 restated);
+  - round 3 (LT2x-9, LT2x-10) closed M4's last route (a pattern through
+    a raw deref) and audited every empty-set origin;
+  - its check: 0 BLOCKER, 0 MAJOR; the audit's missing rows are
+    LT2x-11 (comments and docs only). MINORs 5–7 and NITs 8–9 (answered
+    in round 1) go to the final verification.
+- **The full checks at ece334f** (LT2x-9's code; plan §38.36.17):
+  - cmp.py: 0 newly refused, 0 IR differences, the same 13 programs;
+  - cargo test: release and debug each 313 unit + 13,299 suite passed,
+    0 failed;
+  - kits: target/kl-board and target/kl-board-checked (1,734 programs
+    each), target/kl-native.tar.gz. The board isn't run;
+  - the corpora (rerun with LT2x-11's klc) as at 3a24602; ir.sums +180
+    lines, none changed; vscode-test and compile time from 3a24602 (LT2x-9
+    changes only active functions, which those programs don't have).
 
 ## 2. Open: the language
 
