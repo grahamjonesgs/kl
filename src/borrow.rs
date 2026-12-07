@@ -97,6 +97,14 @@ fn lib_moves_only(prog: &Program, f: usize) -> bool {
     n == "$slice.truncate" || n == "$slice.rotate_in"
 }
 
+/// "`keep`'s parameter `b`", or by its number where the callee has no
+/// names (a function value, a trait method through `dyn`: the fix round's
+/// NIT).
+fn param_text(name: &str, pname: &str, i: usize) -> String {
+    let who = if name.starts_with("the ") { name.to_string() } else { format!("`{name}`") };
+    if pname.is_empty() { format!("{who}'s parameter {}", i + 1) } else { format!("{who}'s parameter `{pname}`") }
+}
+
 /// A view-typed expression that is provably static, a literal (milestone
 /// LT2x, LD587's invariant): no other loan-free view is trusted in an
 /// active function.
@@ -5612,8 +5620,8 @@ impl<'a> Builder<'a> {
                         // built review's MINOR 7.)
                         Some(Type::Param(_)) if callee.is_none() && i == 0 => format!("it is moved into `{name}` (`self: Self`) through its trait object, which klc doesn't follow yet"),
                         Some(Type::Param(_)) => format!("it is given to `{name}` as a type argument, which stands for a type that can be stored"),
-                        Some(t) if crate::types::holder_type(t) && matches!(t, Type::DynPtr(..)) => format!("it is given to `{name}`'s parameter `{pname}`, which is `{}` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`", self.prog_show(t)),
-                        Some(t) if crate::types::holder_type(t) => format!("it is given to `{name}`'s parameter `{pname}`, a `{}` whose strs are static", self.prog_show(t)),
+                        Some(t) if crate::types::holder_type(t) && matches!(t, Type::DynPtr(..)) => format!("it is given to {}, which is `{}` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`", param_text(name, &pname, i), self.prog_show(t)),
+                        Some(t) if crate::types::holder_type(t) => format!("it is given to {}, a `{}` whose strs are static", param_text(name, &pname, i), self.prog_show(t)),
                         _ => format!("it is given to `{name}`"),
                     });
                 } else if callee.is_some_and(|f| lib_moves_only(self.prog, f)) && i == 0 && self.receiver_holder(a).is_some() {

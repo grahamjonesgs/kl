@@ -47580,3 +47580,42 @@ refuses):
 - **LD599. W2's place base and a holder parameter not written `+ 'a` are
   static storage.** Why: no holder is stored but in a local, and no view of
   one exists (gate 35). A parameter's type is `'static` by E8 or E3.
+
+#### 38.36.16 Fix round 2: MAJOR 4 made systemic (LT2x-7)
+
+The fix round 1 check found that M4 was still open. borrow.rs gave no
+loan to text made by `r[a..b] as str`, or to a raw pointer cast to a view.
+own.rs's syntactic `raw_of` missed calls, pattern bindings, tuples and
+field stores. So r13 and r23, which 8ccf811 refused, were accepted, and so
+were r15 and r20–r22, r24.
+
+**The invariant, as built** (borrow.rs `expr`): in an active function, a
+holder's set is empty only if every view in it is provably static.
+- A view-typed value that borrow.rs made with no tracked source carries
+  `untracked()`'s loan: a loan of a place of its own that nothing writes.
+  That covers:
+  - a retype from raw memory;
+  - a raw pointer cast to a view;
+  - a slice of raw memory;
+  - anything else that gave no variable, both where `expr` gets none and
+    where `expr_kind` falls through.
+- The loan flows like any other (through calls, patterns, tuples and
+  fields), and X7 refuses it in a holder.
+- Only a literal (`static_view`) and a read of static storage are static.
+- own.rs's `raw_of` now only words own.rs's own error.
+
+r13, r15 and r20–r24 are tests/fail (lt2x_fr2_*).
+
+**The cost.** In an active function, `unsafe` code that makes a view from
+raw memory can no longer:
+- put it in a holder that leaves through a confined use;
+- return it at a `'static` result;
+- pass it to a `'static` parameter.
+
+rustc accepts such twins, because a raw deref has an unbounded lifetime.
+Functions that aren't active keep main's handling. **LD587** is restated
+by this invariant.
+
+The fix round's NIT, the empty parameter name in p01 and p02, is fixed: a
+callee with no parameter names is named by number ("the function value's
+parameter 1", "`Sink.put`'s parameter 2").
