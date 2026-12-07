@@ -314,11 +314,22 @@ fn no_mark_in_main_shapes() {
 #[test]
 fn gate_sites_tripwire() {
     const KEYS: [&str; 9] = ["view_like(", "view_struct(", "lts_owner(", "held_target(", "holds_held(", "view_instance(", "is_view()", "closure_held(", "lts_elem("];
-    let files: [(&str, &str, usize, u64); 4] = [
+    // (Every file of the checker with a line that tests a view, NIT 3 of
+    // the fix round 1 check; the loop below fails on one not listed.)
+    let files: [(&str, &str, usize, u64); 13] = [
         ("check.rs", include_str!("check.rs"), 30, 0x557e_d401_6323_2149),
-        ("check/dyn_.rs", include_str!("check/dyn_.rs"), 10, 0x5e83_574b_580f_d707),
+        ("check/callonly.rs", include_str!("check/callonly.rs"), 3, 0x9e38_ce52_093e_6f43),
         ("check/closures.rs", include_str!("check/closures.rs"), 10, 0xc291_f5ff_5e09_71ac),
+        ("check/combinators.rs", include_str!("check/combinators.rs"), 1, 0xc7dd_addd_8ae3_aa28),
+        ("check/dyn_.rs", include_str!("check/dyn_.rs"), 10, 0x5e83_574b_580f_d707),
+        ("check/dyn_methods.rs", include_str!("check/dyn_methods.rs"), 2, 0xebc6_1658_184f_b20a),
+        ("check/generic.rs", include_str!("check/generic.rs"), 4, 0x4cd5_6a0e_f786_989e),
         ("check/iter_for.rs", include_str!("check/iter_for.rs"), 2, 0x8651_f072_f001_8955),
+        ("check/ops.rs", include_str!("check/ops.rs"), 2, 0x3249_ced5_3f1a_3882),
+        ("check/option.rs", include_str!("check/option.rs"), 2, 0x5748_5026_e10f_ac96),
+        ("check/plainargs.rs", include_str!("check/plainargs.rs"), 9, 0xb2d0_2202_03ee_3fa6),
+        ("check/traits.rs", include_str!("check/traits.rs"), 1, 0xf049_8697_7d20_00bd),
+        ("check/viewparams.rs", include_str!("check/viewparams.rs"), 6, 0x26d8_d7ff_c32d_36d7),
     ];
     for (name, text, n, h) in files {
         let lines: Vec<&str> = text.split('\n').filter(|l| KEYS.iter().any(|k| l.contains(k))).map(str::trim).collect();
@@ -328,6 +339,16 @@ fn gate_sites_tripwire() {
             x = x.wrapping_mul(0x0100_0000_01b3);
         }
         assert!(lines.len() == n && x == h, "a view gate in src/{name} changed ({} lines, {x:#x}): revisit src/lt2u.rs's `Shapes::node` and `formable` and plan §38.37.16's table for instances given a plain view, then record the new count and fingerprint here", lines.len());
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/check");
+    for e in std::fs::read_dir(&dir).unwrap() {
+        let p = e.unwrap().path();
+        let name = format!("check/{}", p.file_name().unwrap().to_string_lossy());
+        if !name.ends_with(".rs") || name.ends_with("_tests.rs") || files.iter().any(|f| f.0 == name) {
+            continue;
+        }
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(!text.split('\n').any(|l| KEYS.iter().any(|k| l.contains(k))), "src/{name} tests a view and isn't fingerprinted here: add it (and check its gates against `Shapes::node` and `formable`)");
     }
 }
 

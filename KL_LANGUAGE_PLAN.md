@@ -49843,3 +49843,29 @@ review 1 closed; new: MAJOR 2, MINOR 8 and NIT 3, no BLOCKER).
   on a type LT2u marked (`lt2u::literal_formable`). d03, e01 and e02 are
   now refused there, by MINOR 4's `fn`-type reason, before G2e's. Tests:
   tests/fail lt2u_fr1_q01, q02; unit test `literal_site_g2a`.
+- **MINOR 8 (a cost): a `T` result through a writable view is tied to the
+  receiver.** A program's method `fn bump(var self) -> T` on `impl<T:
+  Copy> Wrap<T>` (g03), or `fn bump<T: Copy>(w: *Wrap<T>) -> T` (g03d),
+  given a plain view: G3's one label per class puts `w`'s outer view and
+  `T`'s views under the same label, so the result is routed as a view of
+  `w` itself, and a second call while the first result lives is refused
+  ("cannot lend a writable view of `w` ... while a read-only view of `w` is
+  in use"). The common case is a program's generic iterator: `next` twice
+  while holding the first item (g01b), and keeping `for`'s items past the
+  loop (`for x in Two { .. } { append(&v, x); }`, g01; LT2's caller also
+  routes `next`'s result as a child of every view-holding argument, the
+  iterator included, LD636's superset). rustc accepts g01 and g03; the
+  same shapes on a concrete view struct are accepted (g01c, g03c), and a
+  read-only `self` getter is fine (g02). Fail closed. The way out is a
+  label for a writable parameter's outer view apart from `T`'s, as
+  concrete elision does; it is LT2w's (writable views through generic
+  code), not built here.
+- **NIT 3: the tripwire covers every checker file that tests a view.**
+  `gate_sites_tripwire` now fingerprints the 13 files with such a line:
+  check.rs and check/ callonly.rs, closures.rs, combinators.rs, dyn_.rs,
+  dyn_methods.rs, generic.rs, iter_for.rs, ops.rs, option.rs,
+  plainargs.rs, traits.rs and viewparams.rs (MINOR 5's four and the nine
+  the check named). It also fails on a check/ file not in its table that
+  has such a line, so a new file is caught. The unit tests' files are left
+  out. MINOR 5's residual risk stands (a gate changed without such a
+  line).

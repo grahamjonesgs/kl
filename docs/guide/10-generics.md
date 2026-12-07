@@ -393,6 +393,13 @@ fn main() {
 `*i64` holds a writable view: it can't be a type argument yet
 ```
 
+And a `T` that a method returns through a writable view of your generic
+type (`fn next(var self) -> Option<T>`, `fn bump(w: *Wrap<T>) -> T`)
+stays tied to that receiver for now: calling it again while you hold the
+first result, or keeping a `for` loop's items over your own generic
+iterator past the loop, is refused where Rust accepts it. Copy the items
+out (`to_string`, an index), or write the iterator for the concrete type.
+
 Views *of* a parameter are fine too, as `find`'s `[]const T` and
 `*const T` above.
 
