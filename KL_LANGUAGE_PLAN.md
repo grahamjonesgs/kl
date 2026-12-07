@@ -50096,3 +50096,15 @@ NIT 4 closed; new: MINOR 9 and NIT 5).
   and g10_option300_string (main's IR, both builds); unit tests
   `deep_types::*` (each walk 300 deep, both answers; each type visited
   once, over 2^30 leaves; a 300-deep program refused for its reason).
+  The lsp tests `declarations_are_unique` and `fuzz_every_position` and
+  jlib's `regions_change_no_ir` read every tests/run program in process,
+  so they run on klc's stack (main.rs `STACK`), as `fuzz_broken_text`
+  does: the 300-deep types overflow a debug test thread's 2 MB.
+- **NIT 5 (LT2u-19): the cap's refusal was placed at a library line**
+  (lib/num.kl, or slice.kl in the language server: `SITE` held the last
+  expression checked) and its note said "16 levels". LT2u-18 took the
+  refusal out with the cap, so no such error is left to place: a type
+  nested deep is judged by the rules that judge any type, at the user's
+  expression (k300's "an owner's elements can't be views klc doesn't
+  follow (W<str>)" is at its literal of `H`, 7:13, in both builds and in
+  the language server).
