@@ -48674,3 +48674,19 @@ S, 1 C.
 **Size:** G2e's walk and origins, +170 src and +40 unit tests in LT2u-a.
 **LT2u ≈ +4,160** (range +3,550 to +4,800). **LT2u-e ≈ +830** (+20, its
 writable rows).
+
+#### 38.37.15 LT2u-0f: round 4's findings
+
+Round 4 (verify1.md): 0 BLOCKER, 0 MAJOR, 1 MINOR, 2 NIT; ready to build.
+
+- **MINOR R4-1** (allowed): a `box T` lent as `*const T` (`fit`'s
+  `H::Retype`) is O3, as a `box`'s whole target. Its `str` is static
+  (dyn_.rs:43's row), or it is a held target. An explicit reborrow `&*p`
+  of a view formed at O1–O6 is O4, a copy of `p`. G2e's origins gain both.
+- **NIT R4-2**, D7 reworded: the template extends a temporary exactly
+  where the `let`'s written type is a view, as concrete code does. Only a
+  `let` of type `T` extends nothing. Its temporary is an `H::Temp` dropped
+  at the statement's end, which borrow.rs judges as in concrete code.
+- **NIT R4-3:** G2e's formation test reads an expression's *direct*
+  operands only. `AddrOf`, `Slice`, `Retype` and pattern bindings are
+  always judged (`&(*p).f` is judged at its `AddrOf`).
