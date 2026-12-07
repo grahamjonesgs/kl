@@ -2487,7 +2487,7 @@ error: `'a` on a `str` kept in storage: Kl doesn't take a lifetime there yet
   type or a bound's arguments (`where *'a const T: Copy`), and `'static` in
   a struct's field; a bound `'x: 'static` (write `'static` instead).
 - A store into a parameter's target in a trait's method, a closure or an
-  `export fn`, and a function value of a setter (below).
+  `export fn`, and a function value of a setter (above).
 
 Some forms are errors outright: a lifetime on a `box` or a raw pointer.
 
