@@ -1,0 +1,19 @@
+// Milestone LT1+ (plan §38.35), probe fv_n10_unmarked_cross_whole_lent_eq: the final verification's fix round 2 check, B1: a move across a split parameter's leaves left its function unmarked, a use after free at 2b19785 (rustc E0597).
+struct In<'a> { s: str }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+impl Two { fn sety(var self, t: str<'b>) { self.y.s = t; } }
+fn put<'b: 'a, 'a: 'b>(p: *Two<'a, 'b>) { p.sety(p.x.s); }
+fn main() {
+    let b = format("bb");
+    var r = "";
+    {
+        let a = format("aa");
+        var two = Two { x: In { s: a[..] }, y: In { s: b[..] } };
+        put(&two);
+        r = two.y.s;
+    }
+    let c = format("XY");
+    print(r, "\n");
+}
+
+// error: `a` is dropped here, at the end of its block, while a view of it is in use

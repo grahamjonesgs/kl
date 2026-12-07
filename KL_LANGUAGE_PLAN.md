@@ -47697,13 +47697,28 @@ compile time equal to main's; kits from 39037e0.
   root is held, or two loans differ). b11 accepted, as rustc; a value of
   `'a` set through `p.y` (`'b`) stays refused (lt1p_fv_b11n).
 - MINOR 4: the record above, and OPEN_ITEMS §1g.
-- NIT 5 (c17): a flow marks its function only where `F` holds a loan its
-  destinations don't hold already (their own views and held snapshots):
-  c17's function value is accepted, as rustc.
+- NIT 5 (c17): a flow marked its function only where `F` held a loan its
+  destinations didn't hold already. **Reverted in LT1p-13** (below).
 - NIT 6, NIT 7: a10 (a value a call computes) and b09b (a store through a
   `for` loop's view in a callee) are costs with LD726, in tests/fail and
   in the guide's "Not yet" (chapters 6 and 21) with LD726's index loop.
 - NIT 8: one predicate, borrow.rs's `local_of_place`, for F7 and `take`.
+
+**LT1p-13, the fix round 2 check's B1** (verify.md, "Fix round 2 check
+(final)"): NIT 5's exemption let a move across a split parameter's leaves
+(`p.sety(p.x.s)`, with `'a` and `'b` outliving each other) count as
+nothing new, because the whole parameter's held snapshot holds both
+leaves' placeholders. The function stayed unmarked, its caller's leaf
+record went stale, and the program was a use after free (n10_eq, n13).
+The exemption is reverted: any flow into a parameter marks its function.
+tests/fail lt1p_fv_n10_eq, lt1p_fv_n13; c17 and d05 back to refused, in
+tests/fail.
+
+- **LD730.** A setter given only static text, or only what its
+  destination holds already, still makes its function flow (c17, d05: its
+  function value is refused; rustc accepts both). Why: telling "nothing
+  new" needs per-leaf knowledge of what a split parameter's snapshot
+  holds; refusing is sound.
 
 ### 38.36 LT2x: type-invisible holders (LT2x-0, the design; LT2x-0b, the review's answers; LT2x-0c, the verification's)
 

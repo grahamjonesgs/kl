@@ -1348,18 +1348,6 @@ impl<'a> Loans<'a> {
         for &v in from {
             f_loans.extend(st.get(v).iter().copied());
         }
-        // (What the destinations already hold: their own views and their
-        // held snapshots. A flow of only these stores nothing new, NIT 9
-        // and the final verification's c17.)
-        let mut own_already: BTreeSet<LoanId> = BTreeSet::new();
-        for &v in lent {
-            own_already.extend(st.get(v).iter().copied());
-            for (x, h) in held {
-                if *x == v {
-                    own_already.extend(st.get(*h).iter().copied());
-                }
-            }
-        }
         // Λw
         let mut todo: Vec<LoanId> = Vec::new();
         for &v in lent {
@@ -1463,10 +1451,13 @@ impl<'a> Loans<'a> {
             st.kill_holders(v, |_| false);
             self.reseed(st, v);
         }
-        // (The built review's NIT 9: a call that flows nothing new into a
-        // parameter, only what its destinations hold already, doesn't make
-        // its function flow: c17.)
-        if !params.is_empty() && f_loans.iter().any(|l| !own_already.contains(l)) {
+        // (The built review's NIT 9: a call that flows nothing into a
+        // parameter doesn't make its function flow. LT1p-13: a flow of
+        // only what the destinations hold already still marks it, since a
+        // split parameter's held snapshot holds both leaves' placeholders,
+        // and a move across its leaves is a store the caller must follow,
+        // n10_eq, n13; c17, d05 are costs, LD730.)
+        if !params.is_empty() && !f_loans.is_empty() {
             self.flows.set(true);
         }
         if check {

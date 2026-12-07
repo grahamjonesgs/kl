@@ -1,0 +1,13 @@
+// Milestone LT1+ (plan §38.35), probe fv_d05_static_setter_no_lt: a cost (LD730): c17 without 'a; rustc accepts it.
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn put(p: *S) { p.set("static"); }
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    let fv = put;
+    fv(&s);
+    print(s.f, "\n");
+}
+
+// error: `put` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly
