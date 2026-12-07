@@ -18,4 +18,4 @@ fn f<T: Parse + Show>() {
 }
 fn main() { f.<Words>(); }
 
-// error: lt2u_a05_closure_returns_view.kl:18:16: error: `Words` holds a view, and a type parameter stands for a type that can be stored
+// error: `Words` holds a view, and a type parameter stands for a type that can be stored

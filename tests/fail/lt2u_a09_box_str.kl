@@ -13,4 +13,4 @@ fn main() {
     print(*b, "\n");
 }
 
-// error: lt2u_a09_box_str.kl:7:30: error: a `box` can't keep a `str`: it is or holds a view (plan §38.37, dyn_.rs's gate)
+// error: a `box` can't keep a `str`: it is or holds a view (plan §38.37, dyn_.rs's gate)

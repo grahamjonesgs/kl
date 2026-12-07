@@ -679,8 +679,8 @@ fn view_targets_in(t: &Type, d: &Defs) -> Vec<Type> {
 /// fields may be views, and it lives where views live.
 pub fn view_struct(t: &Type, d: &Defs) -> bool {
     match t {
-        Type::Struct(id) => d.structs.get(*id).is_some_and(|s| s.views),
-        Type::Tagged(id) | Type::Enum(id) => d.enums.get(*id).is_some_and(|e| e.views),
+        Type::Struct(id) => d.structs.is_views(*id),
+        Type::Tagged(id) | Type::Enum(id) => d.enums.is_views(*id),
         _ => false,
     }
 }
@@ -2702,6 +2702,8 @@ pub struct Enums {
     pub j_ctx: Cell<bool>,
     j_only: RefCell<HashSet<EnumId>>,
     promoted: RefCell<HashMap<EnumId, (usize, usize)>>,
+    /// Milestone LT2u (G4): as `Structs::lt2u_views`, view enums.
+    lt2u_views: RefCell<HashSet<EnumId>>,
 }
 
 /// A segmented vector of `OnceCell`s that grows through a shared
@@ -2780,6 +2782,7 @@ impl Default for Enums {
             j_ctx: Cell::new(false),
             j_only: RefCell::new(HashSet::new()),
             promoted: RefCell::new(HashMap::new()),
+            lt2u_views: RefCell::new(HashSet::new()),
         }
     }
 }
@@ -2794,6 +2797,7 @@ impl Clone for Enums {
         *e.insts.borrow_mut() = self.insts.borrow().clone();
         *e.j_only.borrow_mut() = self.j_only.borrow().clone();
         *e.promoted.borrow_mut() = self.promoted.borrow().clone();
+        *e.lt2u_views.borrow_mut() = self.lt2u_views.borrow().clone();
         e
     }
 }
@@ -2816,6 +2820,16 @@ impl Enums {
     }
 
     /// Enum `i`, if there is one.
+    /// A view enum (VB25): marked `<'a>`, or an instance LT2u marked (G4).
+    pub fn is_views(&self, i: usize) -> bool {
+        self.get(i).is_some_and(|e| e.views) || self.lt2u_views.borrow().contains(&i)
+    }
+
+    /// Mark instance `i` a view enum (milestone LT2u, G4).
+    pub fn mark_views(&self, i: usize) {
+        self.lt2u_views.borrow_mut().insert(i);
+    }
+
     pub fn get(&self, i: usize) -> Option<&EnumDef> {
         self.seg.get(i)
     }
@@ -2906,6 +2920,10 @@ pub struct Structs {
     /// (names.rs `fill_instances`). None once they are known.
     pub deferred: RefCell<Option<Vec<StructId>>>,
     generic: RefCell<HashMap<(BuiltinStruct, Type), StructId>>,
+    /// Milestone LT2u (plan §38.37.2 G4, LD608): the instances of a
+    /// program's generic structs given a plain view at an admission (or in
+    /// an admitted instance): view structs, as if declared `<'a>`.
+    lt2u_views: RefCell<HashSet<StructId>>,
 }
 
 impl Default for Structs {
@@ -2917,6 +2935,7 @@ impl Default for Structs {
             insts: RefCell::new(HashMap::new()),
             reserved: RefCell::new(HashMap::new()),
             deferred: RefCell::new(None),
+            lt2u_views: RefCell::new(HashSet::new()),
         }
     }
 }
@@ -2930,6 +2949,7 @@ impl Clone for Structs {
         *s.tuples.borrow_mut() = self.tuples.borrow().clone();
         *s.insts.borrow_mut() = self.insts.borrow().clone();
         *s.generic.borrow_mut() = self.generic.borrow().clone();
+        *s.lt2u_views.borrow_mut() = self.lt2u_views.borrow().clone();
         s
     }
 }
@@ -2946,6 +2966,16 @@ impl Structs {
     }
 
     /// Struct `i`, if there is one.
+    /// A view struct (VB25): marked `<'a>`, or an instance LT2u marked (G4).
+    pub fn is_views(&self, i: usize) -> bool {
+        self.get(i).is_some_and(|s| s.views) || self.lt2u_views.borrow().contains(&i)
+    }
+
+    /// Mark instance `i` a view struct (milestone LT2u, G4).
+    pub fn mark_views(&self, i: usize) {
+        self.lt2u_views.borrow_mut().insert(i);
+    }
+
     pub fn get(&self, i: usize) -> Option<&StructDef> {
         self.seg.get(i)
     }

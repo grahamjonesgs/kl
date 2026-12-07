@@ -7,4 +7,4 @@ fn main() {
     print(b.items[0], "\n");
 }
 
-// error: lt2_s22_hidden_struct_free.kl:5:13: error: not yet: `bag` would take or give `Bag<str>`, a generic type of yours holding a plain view
+// error: lt2_s22_hidden_struct_free.kl:2:56: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long

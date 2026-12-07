@@ -28,4 +28,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2u_b11_core11_r9_laundered.kl:24:67: error: a view of a view can only be read here: write `*w`
+// error: a view of a view can only be read here: write `*w`

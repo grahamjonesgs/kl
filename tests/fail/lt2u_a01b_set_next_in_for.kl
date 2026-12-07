@@ -22,4 +22,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2u_a01b_set_next_in_for.kl:19:9: error: not yet: `grab` takes a writable view (`v`) and a plain view (`str`)
+// error: not yet: `grab` takes a writable view (`v`) and a plain view (`str`)

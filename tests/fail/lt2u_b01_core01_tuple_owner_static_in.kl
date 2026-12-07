@@ -20,4 +20,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2u_b01_core01_tuple_owner_static_in.kl:8:33: error: can't store this str in a [dyn]str array: it views the str a (str, i64) holds, which may not live as long
+// error: can't store this str in a [dyn]str array: it views the str a (str, i64) holds, which may not live as long

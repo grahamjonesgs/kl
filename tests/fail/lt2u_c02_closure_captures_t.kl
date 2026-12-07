@@ -2,4 +2,4 @@
 fn show2<T: Display + Copy>(x: T) -> i64 { let c = |k: i64| { print(x, "\n"); k }; c(1) + c(2) }
 fn main() { let s = format("hello"); print(show2(s[0..2]), "\n"); }
 
-// error: lt2u_c02_closure_captures_t.kl:1:48: error: `{closure@u_c02_closure_captures_t.kl:1:52}` is a generic type of yours holding a plain view, which a later step takes (plan §38.37, LT2u-b)
+// error: `{closure@lt2u_c02_closure_captures_t.kl:2:52}` is a generic type of yours holding a plain view, which a later step takes (plan §38.37, LT2u-b)

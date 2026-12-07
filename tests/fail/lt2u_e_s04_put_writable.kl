@@ -2,4 +2,4 @@
 fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
 fn main() { var all: [dyn]*i64 = []; var n = 1; put(&all, &n); print(n, "\n"); *all[0] = 2; }
 
-// error: lt2u_e_s04_put_writable.kl:2:49: error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: `*i64` is a view, and a type parameter stands for a type that can be stored

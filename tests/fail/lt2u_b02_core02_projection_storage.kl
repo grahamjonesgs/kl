@@ -27,4 +27,4 @@ fn main() {
     print(v[0], "\n");
 }
 
-// error: lt2u_b02_core02_projection_storage.kl:19:26: error: can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `x`), which may not live as long
+// error: can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `x`), which may not live as long

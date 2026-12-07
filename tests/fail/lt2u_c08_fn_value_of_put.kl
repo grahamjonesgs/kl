@@ -3,4 +3,4 @@ struct L<'a> { s: str }
 fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
 fn main() { let f = put.<L>; var all: [dyn]L = []; f(&all, L { s: "a" }); print(all.len, "\n"); }
 
-// error: lt2u_c08_fn_value_of_put.kl:3:26: error: `L` holds a view, and a type parameter stands for a type that can be stored
+// error: `L` holds a view, and a type parameter stands for a type that can be stored

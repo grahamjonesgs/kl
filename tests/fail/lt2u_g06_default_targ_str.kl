@@ -15,4 +15,4 @@ fn main() {
     print(x.conv(s[0..2]), " ", use_it(X { n: 2 }), "\n");
 }
 
-// error: lt2u_g06_default_targ_str.kl:3:16: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: `str` is a view, and a type parameter stands for a type that can be stored

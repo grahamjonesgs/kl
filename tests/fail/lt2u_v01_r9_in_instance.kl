@@ -24,4 +24,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2u_v01_r9_in_instance.kl:21:9: error: not yet: `grab` takes a writable view (`out`) and a plain view (`str`)
+// error: not yet: `grab` takes a writable view (`out`) and a plain view (`str`)

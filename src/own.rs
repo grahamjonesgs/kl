@@ -238,7 +238,7 @@ impl<'a> StaticStrs<'a> {
             // a local value (it can't be stored when it does, milestone O).
             H::Variant(eid, _, _) if defs.enums[*eid].generic.is_some() => {}
             // Nor a view enum's payload (milestone V-b).
-            H::Variant(eid, _, _) if defs.enums[*eid].views => {}
+            H::Variant(eid, _, _) if defs.enums.is_views(*eid) => {}
             H::Variant(eid, vi, xs) => {
                 let def = &defs.enums[*eid];
                 for x in xs.iter().filter(|x| x.ty == Type::Str) {
@@ -428,7 +428,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
         (hir::Pat::Variant(vi, ps), Type::Tagged(eid)) => {
             let def = &prog.enums[*eid];
             // (A view enum's payloads, milestone V-b: any str.)
-            let through = through.or((def.generic.is_some() || def.views).then_some(t));
+            let through = through.or((def.generic.is_some() || prog.enums.is_views(*eid)).then_some(t));
             for (k, q) in ps.iter().enumerate() {
                 let Some(ft) = def.variants[*vi].fields.get(k) else { continue };
                 part(prog, q, ft, through, out, &shown);
@@ -436,7 +436,7 @@ fn str_binds(prog: &Program, p: &hir::Pat, t: &Type, through: Option<&Type>, out
         }
         (hir::Pat::Struct(ps), Type::Struct(sid)) => {
             let def = &prog.structs[*sid];
-            let through = through.or((def.tuple || def.views).then_some(t));
+            let through = through.or((def.tuple || prog.structs.is_views(*sid)).then_some(t));
             for (k, q) in ps.iter().enumerate() {
                 let Some((_, ft)) = def.fields.get(k) else { continue };
                 part(prog, q, ft, through, out, &shown);

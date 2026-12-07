@@ -770,6 +770,14 @@ impl FnChecker<'_> {
                 ok &= r;
                 continue;
             }
+            // A program's generic struct literal or enum variant (milestone
+            // LT2u, G1's type sites; its instance is marked, G4).
+            if at.is_none() && self.form_live {
+                let d = self.g.defs();
+                if super::plainargs::is_pva(t, &d) && !super::plainargs::pva_writable(t, &d) && !crate::types::closure_held(t, &d) {
+                    continue;
+                }
+            }
             ok &= self.g.type_arg_ok(t, span, self.diags);
         }
         self.g.lib_callee.set(false);

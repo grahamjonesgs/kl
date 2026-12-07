@@ -16,4 +16,4 @@ fn main() {
     print(w.src, "\n");
 }
 
-// error: lt2u_b06_core06_out_param_store.kl:13:9: error: not yet: `set` takes a writable view (`out`) and a plain view (`Words`)
+// error: not yet: `set` takes a writable view (`out`) and a plain view (`Words`)

@@ -5,4 +5,4 @@ impl<A> Mk<A> for Wrap<A> { fn mk(a: A) -> Wrap<A> { Wrap { v: a } } }
 fn build<A, B: Mk<A>>(a: A) -> B { B.mk(a) }
 fn main() { let s = format("hello"); let w: Wrap<str> = build(s[0..2]); drop(s); print(w.v, "\n"); }
 
-// error: lt2u_s03_bound_linked_free.kl:5:50: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: cannot move `s` while a read-only view of `s[..]` is in use

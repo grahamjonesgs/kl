@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_w14_written_iter_str (rustc accepts it); acc (G1: klc's view struct written with a PVA).
+use iter;
+fn count(it: iter.Iter<str>) -> i64 { var n = 0; for _ in it { n += 1; } n }
+fn main() { var ws: [dyn]str = []; ws.push("a"); ws.push("b"); print(count(ws.iter()), "\n"); }
+
+// out: 2

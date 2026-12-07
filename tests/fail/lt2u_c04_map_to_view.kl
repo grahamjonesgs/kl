@@ -9,4 +9,4 @@ fn main() {
     print(f(&ps[0]), "\n");
 }
 
-// error: lt2u_c04_map_to_view.kl:7:27: error: a closure can't return a view in Kl yet (this one would return a `str`): return an index, a copy or an owned value
+// error: a closure can't return a view in Kl yet (this one would return a `str`): return an index, a copy or an owned value

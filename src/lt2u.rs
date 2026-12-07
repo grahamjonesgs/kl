@@ -343,6 +343,53 @@ pub fn writable_dest(t: &Type, d: &Defs, depth: usize) -> bool {
     }
 }
 
+/// G4 (plan §38.37.2, LD608): mark every instance of a program's generic
+/// struct or enum in `t` whose type arguments hold a read-only plain view a
+/// view struct (enum), as concrete code would declare it `<'a>`. Called
+/// only at an admission (G1's sites) and on an admitted instance's types.
+pub fn mark(t: &Type, d: &Defs, depth: usize) {
+    if depth > 16 {
+        return;
+    }
+    let pva = |a: &Type| crate::check::plainargs::is_pva(a, d) && !crate::check::plainargs::pva_writable(a, d) && !types::closure_held(a, d);
+    match t {
+        Type::Struct(id) => {
+            let Some(s) = d.structs.get(*id) else { return };
+            if s.tuple {
+                for (_, f) in s.fields.clone() {
+                    mark(&f, d, depth + 1);
+                }
+            } else if let Some((tm, args)) = s.inst.clone() {
+                let prog_tm = d.structs.get(tm).is_some_and(|x| !x.name.starts_with('$') && x.closure.is_none());
+                if prog_tm && s.closure.is_none() && args.iter().any(pva) && !d.structs.is_views(*id) {
+                    d.structs.mark_views(*id);
+                }
+                for a in &args {
+                    mark(a, d, depth + 1);
+                }
+            }
+        }
+        Type::Tagged(id) | Type::Enum(id) => {
+            let Some(e) = d.enums.get(*id) else { return };
+            if let Some((_, args)) = e.generic.clone() {
+                for a in &args {
+                    mark(a, d, depth + 1);
+                }
+            } else if let Some((tm, args)) = e.inst.clone() {
+                let prog_tm = d.enums.get(tm).is_some_and(|x| !x.name.starts_with('$'));
+                if prog_tm && args.iter().any(pva) && !d.enums.is_views(*id) {
+                    d.enums.mark_views(*id);
+                }
+                for a in &args {
+                    mark(a, d, depth + 1);
+                }
+            }
+        }
+        Type::Ptr(e, _) | Type::Slice(e, _) | Type::Array(e, _) | Type::Dyn(e) => mark(e, d, depth + 1),
+        _ => {}
+    }
+}
+
 /// Is `t` (or does it hold, through tuples, `Option`s, `Result`s, views and
 /// owners) an instance of a program's generic struct or enum that holds a
 /// plain view and isn't a view struct of its own declaration (G4 is
@@ -359,7 +406,7 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
             }
             if let Some((tm, args)) = &s.inst {
                 let lib = d.structs.get(*tm).is_some_and(|x| x.name.starts_with('$'));
-                if !lib && !s.views && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
+                if !lib && !d.structs.is_views(*id) && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
                     return Some(t.clone());
                 }
                 return args.iter().find_map(|a| holds_unmarked_instance(a, d, depth + 1));
@@ -373,7 +420,7 @@ pub fn holds_unmarked_instance(t: &Type, d: &Defs, depth: usize) -> Option<Type>
             }
             if let Some((tm, args)) = &e.inst {
                 let lib = d.enums.get(*tm).is_some_and(|x| x.name.starts_with('$'));
-                if !lib && !e.views && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
+                if !lib && !d.enums.is_views(*id) && args.iter().any(|a| crate::check::plainargs::is_pva(a, d)) {
                     return Some(t.clone());
                 }
                 return args.iter().find_map(|a| holds_unmarked_instance(a, d, depth + 1));
@@ -444,6 +491,9 @@ fn formable(t: &Type, d: &Defs, depth: usize) -> Option<String> {
             formable(e, d, depth + 1)
         }
         Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.tuple) => d.structs[*id].fields.iter().find_map(|(_, f)| formable(f, d, depth + 1)),
+        // (A marked instance: the fields concrete code would declare, G4.)
+        Type::Struct(id) if d.structs.get(*id).is_some_and(|s| s.inst.is_some()) && d.structs.is_views(*id) && !d.structs[*id].views => d.structs[*id].fields.iter().find_map(|(_, f)| formable(f, d, depth + 1)),
+        Type::Tagged(id) if d.enums.get(*id).is_some_and(|e| e.inst.is_some()) && d.enums.is_views(*id) && !d.enums[*id].views => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| formable(f, d, depth + 1)),
         Type::Tagged(id) => d.enums.get(*id).and_then(|e| e.generic.as_ref()).and_then(|(_, a)| a.iter().find_map(|x| formable(x, d, depth + 1))),
         _ => None,
     }
@@ -694,6 +744,17 @@ pub fn check_instances(prog: &mut Program, ids: &[FuncId], chain: &dyn Fn(&Progr
             },
             &mut |_| {},
         );
+    }
+    // G4: the generic types an admitted instance forms, marked.
+    {
+        let d = prog.defs();
+        for &id in ids {
+            for l in &prog.funcs[id].locals {
+                mark(&l.ty, &d, 0);
+            }
+            mark(&prog.funcs[id].ret, &d, 0);
+            crate::own::walk_block(&prog.funcs[id].body, &mut |e| mark(&e.ty, &d, 0), &mut |_| {});
+        }
     }
     let mut errs: Vec<(FuncId, Span, String)> = Vec::new();
     for &id in ids {

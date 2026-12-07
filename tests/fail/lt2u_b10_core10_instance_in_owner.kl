@@ -14,4 +14,4 @@ fn main() {
     print(v[0].v, "\n");
 }
 
-// error: lt2u_b10_core10_instance_in_owner.kl:11:13: error: not yet: `wrapall` would take or give `Wrap<str>`, a generic type of yours holding a plain view
+// error: an owner's elements can't be views klc doesn't follow (Wrap<str>)

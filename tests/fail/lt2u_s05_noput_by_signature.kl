@@ -3,4 +3,4 @@ struct L<'a> { s: str }
 fn noput<T>(v: *[dyn]T, x: T) -> i64 { v.len }
 fn main() { var all: [dyn]L = []; all.push(L { s: "st" }); { let s = format("ab"); print(noput(&all, L { s: s[..] }), "\n"); } print(all[0].s, "\n"); }
 
-// error: lt2u_s05_noput_by_signature.kl:3:90: error: not yet: `noput` takes a writable view (`v`) and a plain view (`L`)
+// error: not yet: `noput` takes a writable view (`v`) and a plain view (`L`)

@@ -9,4 +9,4 @@ impl Iterator for Words {
 fn apply<I: Iterator, F: FnMut(*const I.Item) -> bool>(it: I, f: F) -> i64 { it.filter(f).count() }
 fn main() { let t = format("hello"); print(apply(Words { src: t[..], pos: 0 }, |w: *const str| (*w)[0] > 104), "\n"); }
 
-// error: lt2u_c17_forward_closure_to_filter.kl:8:78: error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)
+// error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)

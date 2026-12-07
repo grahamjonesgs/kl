@@ -3,4 +3,4 @@ struct Rest<'a> { s: str, n: i64 }
 fn keep<T: 'static + Copy>(x: T) -> T { x }
 fn main() { let t = format("abc"); let r = keep(Rest { s: t[..], n: 0 }); print(r.s, "\n"); }
 
-// error: lt2u_s08_static_bound_view_struct.kl:3:49: error: `keep`'s parameter `x` is `'static`, but this holds a view of `t[..]`, which may not live that long
+// error: `keep`'s parameter `x` is `'static`, but this holds a view of `t[..]`, which may not live that long

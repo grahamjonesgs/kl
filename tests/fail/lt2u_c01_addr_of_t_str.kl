@@ -2,4 +2,4 @@
 fn show<T: Display>(x: T) -> i64 { let q = &x; print(*q, "\n"); 1 }
 fn main() { let s = format("hello"); print(show(s[0..2]), "\n"); }
 
-// error: lt2u_c01_addr_of_t_str.kl:1:44: error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
+// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)

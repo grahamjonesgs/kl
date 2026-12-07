@@ -21,4 +21,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2u_v06_bind_by_view.kl:17:17: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: not yet: `keep` takes a writable view (`p`) and a plain view (`str`)

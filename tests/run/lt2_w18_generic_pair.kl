@@ -1,3 +1,4 @@
+// Milestone LT2u (plan §38.37): accepted now (rustc accepts it); it was refused before.
 struct Pair<T> { a: T, b: T }
 fn mk<T>(a: T, b: T) -> Pair<T> { Pair { a: a, b: b } }
 fn main() {
@@ -6,4 +7,4 @@ fn main() {
     print(p.a, " ", p.b, "\n");
 }
 
-// error: lt2_w18_generic_pair.kl:5:13: error: not yet: `mk` would take or give `Pair<str>`, a generic type of yours holding a plain view
+// out: ab cd

@@ -13,4 +13,4 @@ fn main() {
     print(v[0], "\n");
 }
 
-// error: lt2u_b09_core09_fn_value_instance.kl:8:18: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: `str` is a view, and a type parameter stands for a type that can be stored

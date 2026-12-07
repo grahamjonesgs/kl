@@ -15,4 +15,4 @@ fn main() {
     drop(s);
 }
 
-// error: lt2u_b07_core07_view_instance_drop.kl:13:13: error: not yet: `wrap` would take or give `Wrap<D>`, a generic type of yours holding a plain view
+// error: cannot move `s` while a read-only view of `s[..]` is in use

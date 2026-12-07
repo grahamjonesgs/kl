@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_w04_generic_enum (rustc accepts it); acc (G4 view enum).
+enum Opt<T> { No, Yes(T) }
+fn get<T>(o: Opt<T>, d: T) -> T { match o { Opt.Yes(x) => x, Opt.No => d } }
+fn main() { let s = format("hello"); print(get(Opt.Yes(s[0..2]), s[2..4]), "\n"); }
+
+// out: he

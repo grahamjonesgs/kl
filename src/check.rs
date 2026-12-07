@@ -155,6 +155,7 @@ impl<'a> FnChecker<'a> {
             stmt_errs: 0,
             admit_next: None,
             admit_live: None,
+            form_live: false,
             last_call: hir::CallId::NONE,
         }
     }
@@ -1382,6 +1383,11 @@ struct FnChecker<'a> {
     /// and all its type arguments (`implicit_call_ok` judges one at a
     /// time). Only a call with one can admit a plain view (LD223).
     admit_live: Option<(usize, hir::CallId, Option<Vec<Type>>)>,
+    /// A literal of a program's generic struct, or a variant of its generic
+    /// enum, is inferring its type arguments (milestone LT2u, G1's type
+    /// sites): a read-only plain view among them is admitted, its instance
+    /// marked (G4).
+    form_live: bool,
     /// The id `generic_args` gave the call it checked last (its caller's
     /// `H::Call` takes it: `take_call`).
     last_call: hir::CallId,
@@ -5598,14 +5604,20 @@ impl FnChecker<'_> {
             }
             let vals: Vec<ast::Expr> = ks.iter().map(|&k| fields[k].1.clone()).collect();
             let what = format!("`{}`", self.g.structs[id].name);
-            let Some((targs, xs)) = self.infer(&tps, &tys, &Type::Struct(id), &vals, known, expected, &what, span) else {
+            self.form_live = !self.g.structs[id].name.starts_with('$');
+            let r = self.infer(&tps, &tys, &Type::Struct(id), &vals, known, expected, &what, span);
+            self.form_live = false;
+            let Some((targs, xs)) = r else {
                 return err_expr(span);
             };
             for (k, x) in ks.into_iter().zip(xs) {
                 pre[k] = Some(x);
             }
             crate::ide::inst(name.span, &tps, &targs);
-            crate::types::struct_instance(id, targs, self.g.defs())
+            let inst = crate::types::struct_instance(id, targs, self.g.defs());
+            // (G4, milestone LT2u: marked if it holds a plain view.)
+            crate::lt2u::mark(&Type::Struct(inst), &self.g.defs(), 0);
+            inst
         };
         let def = &self.g.structs[id];
         crate::ide::use_(name.span, crate::ide::Def::Struct(tmpl));
@@ -7554,8 +7566,13 @@ impl FnChecker<'_> {
             };
             let known: Vec<Option<Type>> = written.map_or_else(|| vec![None; tps.len()], |ts| ts.into_iter().map(Some).collect());
             let args = args.unwrap_or(&[]);
-            let Some((targs, xs)) = self.infer(&tps, &fields, &ty, args, known, expected, &what, span) else { return err_expr(span) };
+            self.form_live = !self.g.enums[eid].name.starts_with('$');
+            let r = self.infer(&tps, &fields, &ty, args, known, expected, &what, span);
+            self.form_live = false;
+            let Some((targs, xs)) = r else { return err_expr(span) };
             let inst = crate::types::enum_instance(eid, targs.clone(), self.g.defs());
+            // (G4, milestone LT2u.)
+            crate::lt2u::mark(&self.g.enums[eid].ty(inst), &self.g.defs(), 0);
             crate::ide::inst(name.span, &tps, &targs);
             let ity = self.g.enums[eid].ty(inst);
             let mut vals = Vec::new();

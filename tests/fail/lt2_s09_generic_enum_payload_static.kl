@@ -9,4 +9,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2_s09_generic_enum_payload_static.kl:6:17: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_s09_generic_enum_payload_static.kl:7:36: error: can't store this str in a [dyn]str array: it views the str an E<str> holds (through `x`), which may not live as long

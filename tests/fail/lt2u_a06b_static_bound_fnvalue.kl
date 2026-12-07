@@ -12,4 +12,4 @@ fn main() {
     print(g[0], "\n");
 }
 
-// error: lt2u_a06b_static_bound_fnvalue.kl:9:9: error: not yet: `outer` takes a writable view (`v`) and a plain view (`str`)
+// error: not yet: `outer` takes a writable view (`v`) and a plain view (`str`)

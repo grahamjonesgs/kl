@@ -1,0 +1,6 @@
+// Milestone LT2u (plan §38.37): probe u_w02_concrete_sig_instance (rustc accepts it); acc (G1, G4: Pair<str> a view struct).
+struct Pair<T> { a: T, b: T }
+fn firsta(p: Pair<str>) -> str { p.a }
+fn main() { let s = format("abcd"); let p = Pair { a: s[0..2], b: s[2..4] }; print(firsta(p), "\n"); }
+
+// out: ab

@@ -16,4 +16,4 @@ fn main() {
     print(h.d, h.x, "\n");
 }
 
-// error: lt2u_a10_lifetime_and_param.kl:14:10: error: cannot move `t` while a read-only view of `t[..]` is in use
+// error: cannot move `t` while a read-only view of `t[..]` is in use

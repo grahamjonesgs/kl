@@ -23,4 +23,4 @@ fn main() {
     print(G[0], "\n");
 }
 
-// error: lt2u_v03_r9_concrete_closure.kl:16:78: error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)
+// error: not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)

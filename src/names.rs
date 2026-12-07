@@ -928,7 +928,20 @@ impl Globals {
             return Type::Error;
         }
         let mut ok = true;
+        // (A written type of a program's generic struct or enum, or of one
+        // of klc's view structs, given a read-only plain view: admitted,
+        // milestone LT2u G1, LD607; a program's marked a view struct, G4.)
+        let tmpl_ok = match template {
+            (false, id) => !self.structs[id].name.starts_with('$') || self.structs[id].views,
+            (true, id) => !self.enums[id].name.starts_with('$') || self.enums[id].views,
+        };
+        let mut admitted = false;
         for (t, a) in ts.iter().zip(args) {
+            let d = self.defs();
+            if tmpl_ok && crate::check::plainargs::is_pva(t, &d) && !crate::check::plainargs::pva_writable(t, &d) && !crate::types::closure_held(t, &d) {
+                admitted = true;
+                continue;
+            }
             ok &= self.type_arg_ok(t, a.span, diags);
         }
         if !ok || ts.iter().any(Type::contains_error) {
@@ -950,13 +963,17 @@ impl Globals {
         // `T = i64` on `iter.Iter<i64>`.
         crate::ide::inst(name.span, &params, &ts);
         let d = self.defs();
-        match template {
+        let t = match template {
             (false, id) => Type::Struct(crate::types::struct_instance(id, ts, d)),
             (true, id) => {
                 let inst = crate::types::enum_instance(id, ts, d);
                 self.enums[id].ty(inst)
             }
+        };
+        if admitted {
+            crate::lt2u::mark(&t, &self.defs(), 0);
         }
+        t
     }
 
     /// Report a generic struct or enum `n` written without its type

@@ -140,3 +140,33 @@ fn interim_refusals() {
     assert!(e.iter().any(|m| m.contains("writable view")), "{e:?}");
     let _ = Type::Str;
 }
+
+/// G4 (LT2u-b): a program's generic struct or enum instance given a plain
+/// view at an admission is a view struct (enum); with an `i64`, it isn't.
+#[test]
+fn marked_instances() {
+    let p = ok("struct Pair<T> { a: T, b: T }\nenum Opt<T> { No, Yes(T) }\nfn main() { let s = format(\"ab\"); let p: Pair<str> = Pair { a: s[..], b: s[..] }; let o = Opt.Yes(s[..]); match o { Opt.Yes(x) => print(x, p.a, \"\\n\"), Opt.No => {} } let q = Pair { a: 1, b: 2 }; print(q.a, \"\\n\"); }");
+    let d = p.defs();
+    let marked: Vec<String> = (0..p.structs.len()).filter(|&i| p.structs.is_views(i) && p.structs[i].inst.is_some()).map(|i| p.structs[i].name.clone()).collect();
+    assert_eq!(marked, vec!["Pair<str>".to_string()]);
+    assert!((0..p.enums.len()).any(|i| p.enums.is_views(i) && p.enums[i].inst.is_some()));
+    let _ = d;
+}
+
+/// G4: a marked instance as a plain struct's field is refused (V-b1's
+/// rule); as a view struct's, accepted; a free after it is refused.
+#[test]
+fn marked_instance_fields() {
+    let e = errors("struct Pair<T> { a: T, b: T }\nstruct Foo { p: Pair<str> }\nfn main() { }");
+    assert!(e.iter().any(|m| m.contains("can't be a view (Pair<str>)")), "{e:?}");
+    let e = errors("struct Pair<T> { a: T, b: T }\nstruct Foo<'a> { p: Pair<str> }\nfn main() { let s = format(\"ab\"); let f = Foo { p: Pair { a: s[..], b: s[..] } }; drop(s); print(f.p.a, \"\\n\"); }");
+    assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
+}
+
+/// G4 + VB33: drop glue of a marked instance holding a `Drop` view struct
+/// is a use (core.md B6, b07).
+#[test]
+fn marked_drop_is_use() {
+    let e = errors("struct D<'a> { s: str }\nimpl Drop for D { fn drop(var self) { print(self.s, \"\\n\"); } }\nstruct Wrap<T> { v: T }\nfn wrap<T>(x: T) -> Wrap<T> { Wrap { v: x } }\nfn main() { let s = format(\"hello\"); let w = wrap(D { s: s[0..2] }); drop(s); }");
+    assert!(e.iter().any(|m| m.contains("cannot move `s`")), "{e:?}");
+}

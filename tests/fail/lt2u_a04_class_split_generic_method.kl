@@ -16,4 +16,4 @@ fn main() {
     print(w.src, "\n");
 }
 
-// error: lt2u_a04_class_split_generic_method.kl:9:62: error: `Words.from_any` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `Words.from_any` returns
+// error: `Words.from_any` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `Words.from_any` returns

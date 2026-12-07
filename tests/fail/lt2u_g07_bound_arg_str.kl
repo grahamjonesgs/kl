@@ -10,4 +10,4 @@ fn main() {
     print(1, "\n");
 }
 
-// error: lt2u_g07_bound_arg_str.kl:6:19: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: `str` is a view, and a type parameter stands for a type that can be stored

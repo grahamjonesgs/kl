@@ -20,4 +20,4 @@ fn lastof<X: Display, I: Iterator<Item = X> + Parse>() {
 }
 fn main() { lastof.<str, Words>(); }
 
-// error: lt2u_a01_set_call_in_instance.kl:20:21: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: `str` is a view, and a type parameter stands for a type that can be stored

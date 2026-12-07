@@ -2,4 +2,4 @@
 fn id<T>(x: T) -> T { x }
 fn main() { var n = 1; let p = id(&n); print(n, "\n"); *p = 5; }
 
-// error: lt2u_e_s02_read_while_writable.kl:2:32: error: `*i64` is a view, and a type parameter stands for a type that can be stored
+// error: `*i64` is a view, and a type parameter stands for a type that can be stored

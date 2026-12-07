@@ -15,4 +15,4 @@ fn main() {
     print(w.src, "\n");
 }
 
-// error: lt2u_b04_core04_ctor_from_other_param.kl:9:31: error: `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
+// error: `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`

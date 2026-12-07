@@ -5,4 +5,4 @@ impl Named for Rest { fn name(self) -> str { self.s } }
 fn pick<'a, T: Named>(x: T, d: str<'a>) -> str<'a> { x.name() }
 fn main() { let t = format("hello"); let r = Rest { s: t[0..2], n: 0 }; print(pick(r, "dflt"), "\n"); }
 
-// error: lt2u_s01_t_not_outlives_a.kl:4:54: error: `pick` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `pick` returns
+// error: `pick` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `pick` returns

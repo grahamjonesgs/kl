@@ -1860,7 +1860,7 @@ impl<'a> Builder<'a> {
             place_of: HashMap::new(),
             local_vs: vec![None; f.locals.len()],
             lit_fields: HashMap::new(),
-            any_vs: prog.structs.iter().any(|s| s.views) || prog.enums.iter().any(|e| e.views),
+            any_vs: prog.structs.iter().any(|s| s.views) || prog.enums.iter().any(|e| e.views) || (0..prog.structs.len()).any(|i| prog.structs.is_views(i)) || (0..prog.enums.len()).any(|i| prog.enums.is_views(i)),
             classes,
             xpart,
             flowing,
@@ -4390,14 +4390,15 @@ impl<'a> Builder<'a> {
                 // what its result views (VB71) and whose held class is known
                 // (the trait's declaration would give no source: a use after
                 // free).
-                let f = &self.prog.vs_impl_fn(*f, targs).unwrap_or(*f);
+                // (A call with an `Own` admission, milestone LT2u, G3: its
+                // instance's signature, labels for its type parameters; a
+                // trait's method by its declaration's, LD35.)
+                let own = self.prog.admitted.own(*cid);
+                let f = &if own { *f } else { self.prog.vs_impl_fn(*f, targs).unwrap_or(*f) };
                 let fd = &self.prog.funcs[*f];
                 let params: Vec<Type> = fd.params.iter().map(|&p| fd.locals[p].ty.clone()).collect();
                 // The callee's own signature, never its parameters with the
                 // call's substituted result (the review's B1).
-                // (A call with an `Own` admission, milestone LT2u, G3: its
-                // instance's signature, labels for its type parameters.)
-                let own = self.prog.admitted.own(*cid);
                 let mut sources = if own { self.prog.call_sources(*f, targs) } else { self.prog.sources_of(fd) };
                 // (Fail closed, Vbf-2: a view result of a call given a view
                 // of a view struct, or one by value, with no source found,

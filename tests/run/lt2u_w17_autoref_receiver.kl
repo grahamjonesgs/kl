@@ -1,0 +1,8 @@
+// Milestone LT2u (plan §38.37): probe u_w17_autoref_receiver (rustc accepts it); acc (G2e, D2/O6: `var self` of a marked view struct).
+trait Bump { fn bump(var self) -> i64; }
+struct C<T> { v: T, n: i64 }
+impl<T> Bump for C<T> { fn bump(var self) -> i64 { self.n += 1; self.n } }
+fn twice<T: Bump>(x: T) -> i64 { var y = x; y.bump() + y.bump() }
+fn main() { let t = format("hello"); print(twice(C { v: t[0..2], n: 0 }), "\n"); }
+
+// out: 3

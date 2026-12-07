@@ -464,6 +464,8 @@ pub(crate) struct AdmitAt {
     /// The callee (milestone LT2u: a program's template admits through
     /// `admit_own`).
     pub fid: usize,
+    /// The function `Self`'s `impl` gives, when it isn't the declaration.
+    pub resolved: Option<usize>,
     /// The resolved `impl` function's own parameters, as `Self`'s type
     /// binds them (LD225): (its identity, name, type argument).
     pub impl_args: Vec<(Option<String>, String, Type)>,
@@ -505,7 +507,7 @@ impl FnChecker<'_> {
                 impl_args.push((rid.clone(), name, a));
             }
         }
-        AdmitAt { ids, call: hir::CallId::NONE, fid, impl_args }
+        AdmitAt { ids, call: hir::CallId::NONE, fid, resolved: over, impl_args }
     }
 
     /// Is function `r`'s `impl` for its head over exactly the parameters
@@ -550,6 +552,23 @@ impl FnChecker<'_> {
             }
             let listed = ENABLED && at.call.is_some() && rid.as_deref().and_then(admits).is_some_and(|ps| ps.contains(&name.as_str()));
             if !listed {
+                // (A program's generic `impl`, milestone LT2u G1: its
+                // function, admitted as a program's template.)
+                if rid.is_none()
+                    && let Some(r) = at.resolved
+                {
+                    let mut at2 = at.clone();
+                    at2.fid = r;
+                    let g = self.g.funcs[r].generics.clone();
+                    let k = self.g.funcs[r].impl_generics.min(g.len());
+                    let ts: Vec<Type> = at.impl_args.iter().map(|x| x.2.clone()).collect();
+                    if ts.len() == k
+                        && let Some(x) = self.admit_own(&at2, &a, &g[..k], &ts, span)
+                    {
+                        ok &= x;
+                        continue;
+                    }
+                }
                 ok &= self.g.type_arg_ok(&a, span, self.diags);
                 continue;
             }
@@ -573,7 +592,7 @@ impl FnChecker<'_> {
         // U's refusal, LD617 as built), with type parameters of its own
         // (a generic `impl`'s methods and trait methods are LT2u-b's).
         let lib = self.g.mods.list.get(self.g.mods.at(fd.span.lo)).is_some_and(|m| m.builtin);
-        if lib || fd.trait_fn.is_some() || fd.impl_generics > 0 || fd.generics.is_empty() {
+        if lib || fd.generics.is_empty() {
             return None;
         }
         if self.g.admitted.borrow().own.contains(&at.call) {
@@ -605,18 +624,10 @@ impl FnChecker<'_> {
             );
             return Some(false);
         }
-        // (LT2u-b: a generic type of the program holding a plain view.)
+        // (G4: a generic type of the program it takes or gives, marked.)
         for pt in params.iter().chain(std::iter::once(&ret)) {
             let st = self.subst_all(pt, gens, targs);
-            if let Some(x) = crate::lt2u::holds_unmarked_instance(&st, &d, 0) {
-                let xs = self.show(&x).to_string();
-                self.diags.push(
-                    Diag::error(span, format!("not yet: `{name}` would take or give `{xs}`, a generic type of yours holding a plain view"))
-                        .note(None, "a program's generic struct or enum takes plain views in a later step (plan §38.37, LT2u-b)")
-                        .help("write the function for the concrete type, or keep owned values in it"),
-                );
-                return Some(false);
-            }
+            crate::lt2u::mark(&st, &d, 0);
         }
         self.g.admitted.borrow_mut().own.insert(at.call);
         Some(true)

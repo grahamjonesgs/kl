@@ -9,4 +9,5 @@ fn main() {
     print(k.n, "\n");
 }
 
-// error: lt2_c10_feed_bound_channel.kl:6:17: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: lt2_c10_feed_bound_channel.kl:8:5: error: not yet: `feed` takes a writable view (`c`) and a plain view (`Keep<str>`)
+// error: lt2_c10_feed_bound_channel.kl:8:5: error: not yet: `feed` takes a writable view (`c`) and a plain view (`str`)

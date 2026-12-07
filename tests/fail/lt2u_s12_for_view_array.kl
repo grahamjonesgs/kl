@@ -4,4 +4,4 @@ impl<T> P<T> { fn peek(var self) -> Option<*const T> { for x in &self.arr { retu
 fn keep<T: Copy>(p: *P<T>, out: *[dyn]T) { match p.peek() { Some(q) => out.push(*q), None => {} } }
 fn main() { var g: [dyn]str = []; { let t = format("hello"); var p = P { peeked: None, arr: [t[0..2]] }; keep(&p, &g); } print(g[0], "\n"); }
 
-// error: lt2u_s12_for_view_array.kl:4:70: error: `str` is a view, and a type parameter stands for a type that can be stored
+// error: not yet: `keep` takes a writable view (`p`) and a plain view (`str`)
