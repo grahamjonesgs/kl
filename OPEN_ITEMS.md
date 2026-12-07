@@ -2727,6 +2727,31 @@ LD550–LD588, decided by Claude for Graham to review).
     refused), LD567 admits a class, not one program (d06 is another).
     None is a soundness or governing-rule matter.
   - Kl-only: LD567's r04 class (r04b refused by LD587).
+- **LT1+ merged 2026-12-07 (as built: LT1p-a, -b, -d)** (main fast-forwarded
+  to lt1p 48614a3, then this record):
+  - the final verification (a fresh agent; ~/.cache/kl-lt1p-final/
+    verify.md) took three rounds:
+    - round 1: 1 BLOCKER, 0 MAJOR, 3 MINOR, 4 NIT;
+    - round 2: BLOCKER 1 closed, a new B1 found (NIT 5's fix, a use after
+      free);
+    - round 3: B1 closed by reverting NIT 5's exemption; 0 BLOCKER, 0 MAJOR,
+      0 MINOR, 0 NIT; verdict merge. Its one carried NIT, the ir.sums lines
+      for b11 and m04, is f9c530d.
+  - the builder's full checks on e412d59 (§38.35.18);
+  - the delta board run (48614a3 against 951e844): 27 programs, Linux 54/54 plain and 54/54 checked, native 7/7;
+  - **Kl-only acceptances, for Graham to review** (allowed if proven safe,
+    Graham 12-06): LD541 (the lts_append_via_copy_none class), LD546 (s05,
+    a block-local array) and LD547 (s23, a holder keeps a loan of itself).
+    The verifications checked each proof.
+  - **costs, where rustc accepts and Kl refuses:** LD726 (p81, p85), LD730
+    (c17, d05, n08, n12: the move across a split parameter's leaves), and
+    p30/p31 carried from main.
+  - **not in this merge:** LT1p-c (F8, `&` of view-holding places, F9,
+    LD532, LD542–LD545, and tools T2/T3/T4/T6; LD548). It is built on
+    branch lt1pc and gets its own review, final verification and board run.
+    Main's refusals stand there; both verifications checked that its
+    absence fails closed.
+
 
 ## 2. Open: the language
 
