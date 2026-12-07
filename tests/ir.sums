@@ -1099,6 +1099,9 @@ e54a1fa76deda249 klausscpu-linux tests/run/loanhole_two_phase_ok.kl
 5d4edc469c5ea844 x86_64-linux tests/run/loop_values.kl
 9859bd42a4b34cd2 klausscpu-linux tests/run/loop_values.kl
 6bad7c29f23360ae klausscpu-none tests/run/loop_values.kl
+aa94c06d1644921e x86_64-linux tests/run/lt1p_br_p42_slice_param_ok.kl
+6ee46febdeb3fab0 klausscpu-linux tests/run/lt1p_br_p42_slice_param_ok.kl
+f4f9d81c262facc4 klausscpu-none tests/run/lt1p_br_p42_slice_param_ok.kl
 5d4db45d1e21acd1 x86_64-linux tests/run/lt1p_k01_writable_copy_cross_param.kl
 812b1327c0cf285f klausscpu-linux tests/run/lt1p_k01_writable_copy_cross_param.kl
 bd627adaac4060ed klausscpu-none tests/run/lt1p_k01_writable_copy_cross_param.kl
