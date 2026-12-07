@@ -2670,6 +2670,27 @@ Writable views through generic code, in two steps:
     is 0.7–0.9× for the narrowed scope; LT2w-u adds +400–1,500.
   - **More than mechanical**: LD669 and LD671.
 
+**LT2w-a built** (branch `lt2w`, main 951e844 merged in; plan §38.38.12
+and §38.38.13; LD674–LD677, decided by Claude for Graham to review).
+`iter_mut()` goes through klc's audited adapters and consumers (`W_SET`
+with audit codes, W1–W5, LD670, LD671, LD673), and over view-struct
+elements (W2).
+- **New in the build:** R5's children of a writable admission are
+  writable only through writable loans (LD675). That won c18 (the other
+  `zip` side read), a25 and 69 build-corpus costs.
+- **Checks:**
+  - cmp.py: 0 newly refused, 0 IR differences, diagnostics only in
+    lt2_c02 and lt2_c18;
+  - cargo test: 321 + 13,748 passed, release and debug;
+  - ir.sums: +111, none changed;
+  - vscode-test: 95 + 13 + 61;
+  - the corpora: K = 0;
+  - the build corpus (300): 180 same, 108 both refuse, 12 costs (LT2u),
+    0 K;
+  - compile time ≤ +0.03%;
+  - kits built, not run.
+- **Waiting:** LT2w-b (A6) waits for LT1+ and LT1p-c in main.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

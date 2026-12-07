@@ -48375,3 +48375,100 @@ forms, not LT2w's W1–W5.)
   LD666/LD671).
 - X7's refusal of a holder given by value to a generic call is in main.
   It is the barrier MINOR 5 named, with U's binding refusal (s23).
+
+#### 38.38.13 What was built (LT2w-a: LT2w-1, LT2w-2)
+
+*Built on `lt2w` from LT2w-0c, with main 951e844 (LT2x as built) merged
+in.* LT2w-b (A6) waits for LT1+ and LT1p-c (LD667). Commits: LT2w-1
+(1e32a48, the code, unit tests and the corpus's tests), LT2w-2 (c156c38,
+the guide and README), LT2w-3 (6f06580, tests/ir.sums), and this
+record.
+
+**What differs from the design:**
+- **R5 is clamped for writable admissions (LD675).** R5 made an admitted
+  call's result a child of every view argument's whole set, writable
+  where the result type is. For a W argument that set also holds
+  read-only loans: `w`'s in `zip(v.iter_mut(), w.iter())`, and `t`'s held
+  by a `[dyn]Rest`'s strs. So reading `w` in the loop, or `rs[0].s` after
+  `rs.iter_mut().enumerate()`, was refused. Now a call that admitted a
+  writable plain view, or W2's element, is recorded (`Admitted.w_calls`).
+  borrow.rs marks its R5 borrows `clamp`, and loans.rs makes each child
+  writable only through a writable loan. Through a read-only loan the
+  child is a read, checked as one.
+  - *Sound because* a writable view is never made through a read-only
+    loan. A W argument's writable views come only from `iter_mut()`'s
+    writable lend and from closures' writable captures, both writable
+    loans. So the clamped child is writable exactly where the result can
+    write.
+  - It acts only at `w_calls`, which no program main compiles has.
+  - c18 (r06, the other `zip` side read) and a25 are wins now. So are 69
+    of the build corpus's costs: 60 reads of the other `zip` side and 9
+    reads of a `[dyn]Rest`'s strs.
+- **No borrow.rs debug assertion** that a W argument is lent writably
+  (§38.38.6's +15). `call_shared` lends every argument by its type, as
+  for concrete calls, so the assertion would restate `Ev::Args`.
+- **W3's text at `collect`'s `B`.** The design gave W3's text at the
+  result. A `collect::<[dyn]*i64>()` is refused earlier, at `B`'s
+  admission (R1), so `admit_checked` gives W3's text there when the
+  refused type is an owner of writable views (c02).
+- **`max`/`min` keep R1's text** (c05). `Self` isn't a W parameter of
+  theirs, so the refusal comes before VB19's.
+- **s24 (v04) is refused at the store** `p.peeked = Some(Some(x))`
+  (TH: `p` would hold two views of `v[..]`, one writable), before R5's
+  barrier. The pin holds.
+
+**Lines** (`git diff --numstat` against the merge a6e3919):
+- check/plainargs.rs +370 −42 (W_SET with its codes ≈ 95, the predicates
+  ≈ 150, the tier and W3/W4 ≈ 90, the set test ≈ 20);
+- borrow.rs +30 −11, loans.rs +22 −4 (LD675);
+- iter_for.rs +5 −3, mono.rs +6 −2, hir.rs +9, types.rs +6 −4 (LD660);
+- src/lt2w_tests.rs +275, main.rs +2.
+
+So the checker is ≈ +385 and the unit tests +275: ≈ +660 against the
+design's LT2w-a ≈ +705. Tests (Kl, not counted): tests/run/lt2w_* 36,
+tests/fail/lt2w_* 43, and LT2's c02 moved to tests/run.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD675. R5's children of a call that admitted a writable plain view
+  (or W2's element) are writable only through writable loans.** Why: the
+  argument above. Without it every adapter over `iter_mut()` would lend
+  its read-only neighbours writably, a cost rustc doesn't have (c18, a25
+  and 69 programs of the build corpus).
+- **LD676. W3's text is given at the admission of an owner of writable
+  views (`collect`'s `B`) as well as at the result.** Why: the refusal
+  happens there first; R1's text would say less.
+- **LD677. LT2w's build corpus is 300 programs** (LD668 with the fifth
+  follow-up): 6 sources × 10 shapes × 5 follow-ups, with Rust twins.
+
+**Checks** (klc from LT2w-1; LT2w-2 and LT2w-3 change no code):
+- **cmp.py** over main 951e844's tree and guide (2,496 programs, 15,195
+  builds), OLD = klc-main-951e844:
+  - 15,189 builds identical; 0 newly refused; 0 IR differences;
+  - diagnostics differ only in the two §38.38.5 lists, 6 builds:
+    tests/fail/lt2_c02 (now accepted, moved to tests/run) and
+    lt2_c18 (its `Rest` error goes);
+  - run output differs only in paths.kl's addresses and the C programs
+    built without their C files, as every run.
+- **cargo test** release and debug: 321 unit + 13,748 suite passed, 0
+  failed each.
+- **tests/ir.sums**: +111 lines (the 37 new tests/run programs × 3
+  targets), none changed.
+- **The corpora** (OLD = klc-main-951e844, NEW = LT2w-1's):
+  - V-b1 (1,200), lt-progs (360), the boundary corpus (101), LT2's
+    probes (87) and corpus (216), LT2x's probes (110): 0 changed, but
+    LT2's c02, now accepted with rustc's output;
+  - this corpus (96): its 30 wins change (A, and c18 by LD675); the
+    reviewer's probes (50): r06 and r09; each to rustc's output;
+  - 0 newly accepted that rustc refuses (K = 0 for LT2w-a).
+- **LT2w's build corpus** (~/.cache/kl-lt2w-tmp/corpus, 300): 180 accepted
+  by both with the same output, 108 refused by both, 12 costs (a
+  program's template, LT2u), 0 accepted that rustc refuses.
+- **vscode-test**: 95 + 13 + 61 passed.
+- **Compile time** (instructions, `--emit-ll`, main / LT2w): big201
+  278.24 / 278.29 G, big202 92.02 / 92.05 G, big203 676.08 / 676.15 G
+  (≤ +0.03%).
+- **Kits** (not run): target/kl-board and target/kl-board-checked (1,810
+  lines of MANIFEST each), target/kl-native.tar.gz.
+
+**Undone:** LT2w-b (A6) waits for LT1+ and LT1p-c (LD667). W2's probes
+are rerun after whichever of LT1+ and LT2w-a merges second (MINOR 10).
