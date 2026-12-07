@@ -49659,3 +49659,135 @@ with these readings):
 - The design counted G2b's gates as factored copies of check.rs's. As
   built they are one exhaustive match on HIR and types, and own.rs and
   borrow.rs are reused unchanged.
+
+**Built review 1** (~/.cache/kl-lt2u-built-review/review1.md: 2 BLOCKER, 1
+MAJOR, 7 MINOR, 2 NIT; the coordinator's rulings). LT2u-10 fixes the
+BLOCKERs and the MAJOR; LT2u-11 the MINORs and NITs.
+
+- **B1: every instance given a plain view is G2-checked or refused.** The
+  sites that make an instance in mono.rs, mono_traits.rs and mono_dyn.rs:
+  1. `calls_in`: a call or function value with type arguments
+     (`instance`), flagged by LT2's or an `Own` record;
+  2. `resolve_trait_call`: a trait method's call resolved for its `Self`
+     (method calls, `Trait.m(x)`, a `for`'s `next`), flagged as the call;
+  3. `helper_impls` and `need`: the lowering's `==`, `!=`, `<`, `cmp`,
+     `clone`, `drop(x)`, and `fmt` for `print`, `format` and an append to
+     a String: never flagged;
+  4. `drop_impls`: the drop glue of every dropped type: never flagged;
+  5. `dyn_nodes`: a vtable's slots (`call_slot`) and a closure body as a
+     `dyn Fn`: never flagged;
+  6. a top-level variable's value, through `calls_in`.
+
+  As built (`lt2u_admitted`, `Mono::unaccounted`):
+  - **Admitted** (to a fixpoint over every reach edge, now recorded in
+    every program): LT2's flagged reach; every instance of a program's
+    template given a read-only plain view however it was made; every
+    instance of klc's whose type arguments hold a type LT2u marked; and
+    all these reach. The backstop runs on them: klc's templates must be in
+    LT2's set (else the "not yet ... from a template of yours" text); a
+    program's are G2-checked (`own_instances` is every program-template
+    instance in the set given a plain view, not only an admitted edge's).
+  - **Else, one of the earlier milestones' routes**, for each parameter
+    given a plain view: J's call-only or result-only verdict, V-a's view
+    verdict, J-b's and LT-S's `$slice` rows (`str`, an LT-S element),
+    LT2's set listing the parameter; or the instance is made or reached by
+    an instance not itself refused (LD244's reach: `IntoIter<str>.next`
+    from `position` on it, or from a program's `mk<I: Iterator>` at an
+    owning iterator, r_g05). Concrete code's own reach isn't a route.
+  - **Else refused** (the backstop's default): "not yet: `X` would get a
+    plain view (`T = str`) by a route klc doesn't check".
+
+  No program of main's tree, the guide or the corpora meets the default.
+  d03, e01, e02, k03 and the routes v2o, v2g, v2h, v2q are refused (G2e,
+  G2a); tests/fail lt2u_r1_*.
+- **B2: field and payload instances marked.** `mark` marks a freshly
+  marked instance's field and payload instances (once per instance, so a
+  recursive type ends). m01 and m04 are refused as rustc refuses them
+  (E0505). A debug assertion (LD639) checks what concrete code takes out
+  of a marked type (a field, an element, a deref, a move, a pattern), each
+  generic literal and each `Own` call's result: no unmarked instance given
+  a read-only plain view. A type main forms through a projection
+  (`Mine<I, I.Item>` at `I = IntoIter<str>`, static strs only) isn't
+  LT2u's and isn't judged.
+- **M1: G1's literal site is the literal's own.** `form_live` holds the
+  literal's type parameters, saved and restored around an inner literal;
+  `targs_ok` takes it only for those. A `dyn` coercion inside a field
+  keeps LD415's refusal (k02, k03); `Wrap { v: Wrap { v: s } }` and
+  `Opt.Yes(Wrap { .. })` are accepted, as rustc accepts them (w07, w07c).
+- **MINOR 1: the governing list, as built.** See the list below.
+- **MINOR 2 (a cost):** `[dyn]Wrap<str>` isn't a rule 1 owner. `lts_elem`
+  takes no marked instance, so concrete `var ws: [dyn]Wrap<str>` (m05)
+  and a template's `[dyn]Wrap<T>` at `T = str` (m03) are refused; rustc
+  accepts both. Fail closed.
+- **MINOR 3 (a cost):** a `where` clause whose left side isn't a type
+  parameter (`where Wrap<A>: Conv<B>`) links no classes, so `A` and `B`
+  stay apart and G2d refuses c01; rustc accepts it. Fail closed.
+- **MINOR 4:** G2a refuses a `fn` type whose parameters or result hold a
+  view, in an instance (fail closed: concrete `fn(str)` in a template
+  given a plain view too). G2b's device, atomic, register and wait kinds
+  refuse any operand or result that holds a view (none takes a `T` today;
+  the code now says what the table says).
+- **MINOR 5: drift.** "klc's library" is one helper (`lt2u::lib_template`,
+  and `lib_def` for types). The unit test `gate_sites_tripwire`
+  fingerprints the lines of check.rs, dyn_.rs, closures.rs and
+  iter_for.rs that test a view (`view_like`, `view_struct`, `lts_owner`,
+  `held_target`, ...). A changed gate there fails it, and its message
+  says to revisit `Shapes::node`, `formable` and this table. *Residual
+  risk:* a gate that changes without touching such a line (a new message
+  arm, or a call to a new predicate) isn't caught. `Shapes::node`'s
+  exhaustive match still catches new `ExprKind`s.
+- **MINOR 6: tests.** Unit tests: `every_route_checked` (drop, `==`,
+  `print`, `format`, and none at `i64`); `field_instances_marked`;
+  `literal_site_scope`; `main_routes_kept`; `fn_types_refused`;
+  `g2b_rows` (`take`, `alloc`, raw `Cast`, `box`, `box dyn`; `free` of an
+  owner of `str`s and `*const dyn` of a marked view struct stand);
+  `lt2_reached_instances`; `no_mark_in_main_shapes`. The fillers are
+  gone. LD636's refusal arm is reached by no program yet: klc's library
+  calls no method of a program's with a writable view parameter (`next`,
+  `from_iter` and `clone` take none besides `var self`).
+- **MINOR 7:** a writable view given to a program's template gets R1's
+  text, "`*i64` holds a writable view: it can't be a type argument yet",
+  with an LT2w note, where U refuses it too (a pointer to a closure or a
+  trait object keeps J's and U's). The guide's chapter 10 shows it.
+- **NIT 1:** the hover (T1) names the instance (`id<str>`) and the
+  parameters its result views, over the whole call (a method's name
+  included).
+- **NIT 2:** `LT2U` is gone. `admit_own`'s comment is current. G8's fresh
+  call ids start at the checker's counter (`Program::last_call_id`). The
+  guide's sentence is fixed.
+
+**The governing list, as built** (MINOR 1; cmp.py, OLD main 43646eb's
+klc, NEW LT2u-11's, over main's tree and the guide: 2,570 programs, 15,591
+builds). 0 newly refused, 0 IR differences; the 11 run-output differences
+are the usual noise (paths.kl's address, 10 programs that link with
+neither). Diagnostics differ in 192 builds of 62 programs, each refused by
+main. This list replaces §38.37.3's, which was wrong in places:
+lt2_f_v07 (F5's refusal, a soundness program) and lt2_f_b01 (LD413 kept)
+stay refused; lt2_f_v08 and lt3b_m2 are accepted; lt2_c14 was missing.
+The rest of the refused programs differ in a note (LD617's, LD413's and
+LD63's reworded) or in a later error.
+
+- **Now accepted (16); rustc accepts each one's twin** (kl-lt2-tmp/probes, or ~/.cache/kl-lt2u-tmp/twins): 10-generics_338_fail, lt2_c07_static_bound_literal, lt2_c08_swap_views, lt2_c10_feed_bound_channel, lt2_c14_user_sum, lt2_f_v08_copied_prog_impl, lt2_w10_largest_str, lt2_w11_id_str, lt2_w12_count_generic, lt2_w13_view_struct_arg, lt2_w14_owner_of_views_id, lt2_w18_generic_pair, lt2_w21_dyn_view_in_template, lt3b_m2_adapter_help, lts_template_id_none, viewstructs_storage_q20. None is Kl-only.
+- **Still refused (46), with the text each now gives first:**
+  - lt2_f_b01_user_impl_for_iter, lt2_f_b02_user_impl_iter_boxdyn, lt2_f_b03_user_impl_iter_outparam, lt2_f_b05_user_impl_iter_store_self, lt2_f_orphan4, lt2_f_orphan5, lt2_f_orphan9, lt2_f_v01_default_method, lt2_f_v05_dyn_prog_trait, lt2_f_v06_fn_value, lt2_f_v09_ufcs_type_path, lt2_f_v12_drop_impl_iter, lt2_f_v13_recv_through_ptr, lt2_f_v14_str_iter_ownrs: "not yet: an `impl` of yours for klc's generic `iter.Iter<T>`";
+  - lt2_s01_pair_then_free, lt2_s02_id_then_free, lt2_s20_drop_glue, lt2_s20b_generic_drop_type: "cannot move `s` while a read-only view of `s[..]` is in use";
+  - lt2_c12_writable_id, lt2_s12_writable_dup, viewadapters_plain: "`*i64` holds a writable view: it can't be a type argument yet";
+  - lt2_s07_str_result_stored_static, lt2_s08_generic_field_stored_static, lt2_s09_generic_enum_payload_static: "`s` is dropped here, at the end of its block, while a view of it is in use";
+  - lt2_c01_peek_view_of_view, lt2_f_h01_override_provided_zip: "`iter.Iter<i64>` holds a view, and a type parameter stands for a type that can be stored";
+  - lt2_c04_one_no_free, lt2_s21_hidden_owner_free: "`v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static";
+  - lt2_c05_put_static, lt2_s10_store_effect: "can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long";
+  - lt2_s04_box_dyn_sink, lt2_s05_box_dyn_sink_via_impl: "a `box` can't keep a `Rest`: it is or holds a view (plan §38.37, dyn_.rs's gate)";
+  - generics_decl: "a struct's type parameters take no bounds: put them on the `impl` or function that needs them";
+  - generics_infer: "can't infer `T` for `make`: nothing here says which type it stands for";
+  - lt2_c15_extend_copied: "`iter.Copied<iter.Iter<i64>, i64>` holds a view, and a type parameter stands for a type that can be stored";
+  - lt2_f_v04_blanket_iterator: "`Grab` can't be implemented for an `I`: an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have";
+  - lt2_f_v07_generic_fn_iter_param: "`put` stores a view of `t` (a local of this function) into what `keep` points to";
+  - lt2_f_v11_itermut_prog_impl: "not yet: an `impl` of yours for klc's generic `iter.IterMut<T>`";
+  - lt2_s06_box_dyn_fn_capture: "a `box` can't keep a `{closure@lt2_s06_box_dyn_fn_capture.kl:1:57}`: it is or holds a view (plan §38.37, dyn_.rs's gate)";
+  - lt2_s18_static_binding: "`str` is a view, and a type parameter stands for a type that can be stored";
+  - lt2_s22_hidden_struct_free: "`v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static";
+  - lt2_s23_args_apart: "this call gets two views of `n`, and may write through one of them";
+  - lt2_s24_static_bound: "can't store this str in `keep`'s `'static` parameter `x`: it views a String's bytes, which may not live as long";
+  - lt2_s25_raw_sink: "a raw pointer can't point to what holds a view (Rec)";
+  - lt2x_r09_generic_plus_a: "`'a` as a trait object's bound: Kl doesn't take a lifetime there yet";
+  - lts_template_id_free: "cannot move `src` while a read-only view of `src[..]` is in use.
