@@ -3196,7 +3196,11 @@ tests/fail/lifetimes_*.kl. **LT2x** (§38.36): a body's `box dyn` may hold
 a view struct or view closure (its bound inferred), a signature may write
 `box dyn Tr + 'a`, and a `[dyn]str`/`[N]str` local may hold strs that
 aren't static; each such value stays in its function (guide chapters 6
-and 11; tests/run/lt2x_*.kl, tests/fail/lt2x_*.kl).
+and 11; tests/run/lt2x_*.kl, tests/fail/lt2x_*.kl). **LT2w** (§38.38): `iter_mut()`
+goes through klc's adapters and consumers (`v.iter_mut().map(..)`,
+`enumerate`, `filter`, `for_each`, `max_by_key`, ...), and over a view
+struct's elements; only `iter_mut()`'s writable views pass (guide chapter
+12; tests/run/lt2w_*.kl, tests/fail/lt2w_*.kl).
 
 ### Not yet
 

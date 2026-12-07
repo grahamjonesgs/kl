@@ -1766,8 +1766,9 @@ error: mismatched types: expected [3]i64, found [2]i64
   inside closures pass through a program's type arguments (no `pair(s, n)`
   of a `str`); read-only plain views pass only into klc's own iterators
   and adapters (milestone LT2, chapter 12: `xs.iter()`, `bytes()`,
-  `copied()`), not into a program's generic code (LT2u), not as a
-  writable view through an adapter (`v.iter_mut().map(..)`, LT2w), not
+  `copied()`), and writable ones only from `iter_mut()` (milestone LT2w:
+  `v.iter_mut().map(..)`, never kept in an owner, read-only in `filter`'s
+  closure), not into a program's generic code (LT2u), not
   into a `[dyn]str` but a local's (`collect` of strs, LT2x), not through a trait object
   ("not yet: a trait object of klc's borrowing iterator `iter.Iter<i64>`",
   or for an adapter "not yet: a trait object of `S`: it holds klc's
