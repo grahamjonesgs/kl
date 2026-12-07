@@ -447,6 +447,10 @@ pub struct Loans<'a> {
     /// A clamped borrow is being checked (milestone LT2w, LD675): through
     /// a read-only loan its access is a read.
     clamp: std::cell::Cell<bool>,
+    /// The loans a clamped borrow made read-only through a read-only loan
+    /// (milestone LT2w, LD678): a write or a writable borrow through one is
+    /// a read there too (a view never writes through a read-only loan).
+    clamped_ro: std::cell::RefCell<std::collections::HashSet<LoanId>>,
     /// For each variable, the views made from it (`Cfg::bases` reversed).
     made_from: HashMap<Var, Vec<Var>>,
     /// The automatic drops that drop something (milestone A): their user
@@ -518,7 +522,7 @@ impl<'a> Loans<'a> {
                 }
             }
         }
-        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), clamp: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
+        Loans { prog, f, cfg, loans: Vec::new(), index: HashMap::new(), live, live_in, anc_cache: Default::default(), only: Default::default(), clamp: Default::default(), clamped_ro: Default::default(), made_from, live_drops: BTreeSet::new(), elem_diags: Default::default(), elem_fired: Default::default(), th_dead, th_direct, held_loans: Default::default(), seeded: Default::default(), rets: Default::default(), cross: Default::default() }
     }
 
     /// Unit tests (milestone LT1b-2, R1): parameter `p`'s split
@@ -998,8 +1002,11 @@ impl<'a> Loans<'a> {
                     let parents: BTreeSet<LoanId> = via.into_iter().collect();
                     // (Milestone LT2w, LD675: no writable view through a
                     // read-only loan.)
-                    let write = *write && !(*clamp && via.is_some_and(|p| !self.loans[p as usize].write));
-                    let l = self.loan(*site, path, approx || *opaque, write, &parents, None);
+                    let down = via.is_some_and(|p| (*clamp && !self.loans[p as usize].write) || self.clamped_ro.borrow().contains(&p));
+                    let l = self.loan(*site, path, approx || *opaque, *write && !down, &parents, None);
+                    if down && *write {
+                        self.clamped_ro.borrow_mut().insert(l);
+                    }
                     new.insert(l);
                     // A reservation covers the new loan only: the writable
                     // view it is made through is already in use, and stays
@@ -2215,9 +2222,8 @@ impl<'a> Loans<'a> {
             };
             // (Milestone LT2w, LD675: a clamped borrow through a read-only
             // loan is a read there, conflicting only with writable loans.)
-            if self.clamp.get()
-                && matches!(acc, Acc::Write(_))
-                && via.is_some_and(|l| !self.loans[l as usize].write)
+            if matches!(acc, Acc::Write(_))
+                && via.is_some_and(|l| (self.clamp.get() && !self.loans[l as usize].write) || self.clamped_ro.borrow().contains(&l))
             {
                 let ro: BTreeSet<LoanId> = live.iter().copied().filter(|&l| self.loans[l as usize].write && (!st.reserved.contains(&l) || st.held.contains_key(&l))).collect();
                 self.conflict_at(st, b, i, &ro, &path, approx, &exempt, &through, &reader, &own, Acc::Read, span, errs);

@@ -1,0 +1,11 @@
+// Milestone LT2w's fix round 1, MINOR 3 (the built review's c09_zip_write_while_w_view): a write through the item isn't a write of what it holds read-only (LD678).
+// LD675's limit: a view of w live across a write through the writable side.
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); v.push(2);
+    var w: [dyn]i64 = []; w.push(5); w.push(6);
+    let k: *const i64 = &w[0];
+    for p in v.iter_mut().zip(w.iter()) { *p.0 = *p.1; }
+    print(v[0], " ", *k, "\n");
+}
+
+// out: 5 5

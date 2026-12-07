@@ -1,0 +1,13 @@
+// Milestone LT2w's fix round 1, MINOR 3 (the built review's c13_w2_concrete_for_t_view_live): a write through the item isn't a write of what it holds read-only (LD678).
+// The concrete twin (no adapter): a str of t live across a write of the item's number field.
+struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format("hello");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    let k = t[1..];
+    for r in rs.iter_mut() { r.n = 5; }
+    print(k, " ", rs[0].n, "\n");
+}
+
+// out: ello 5

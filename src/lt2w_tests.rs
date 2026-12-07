@@ -218,6 +218,19 @@ fn main() {
     print(rs[0].n, rs[1].s);
 }
 ");
+    // LD678: a write through the item isn't a write of what it holds read-
+    // only (the built review's c09, c12).
+    accepted(&main_of("let w = [10, 20, 30];\n    let k: *const i64 = &w[0];\n    for q in v.iter_mut().zip(w.iter()) { *q.0 = *q.1; }\n    print(v[0], *k);"));
+    accepted("struct Rest<'a> { s: str, n: i64 }
+fn main() {
+    let t = format(\"hello\");
+    var rs: [dyn]Rest = [];
+    rs.push(Rest { s: t[..], n: 1 });
+    let k = t[1..];
+    for p in rs.iter_mut().enumerate() { p.1.n = p.0 + 5; }
+    print(k, rs[0].n);
+}
+");
     // The writable side stays writable: `v` is still lent while the
     // adapter lives.
     refused(&main_of("let w = [10, 20, 30];\n    let z = v.iter_mut().zip(w.iter());\n    print(v[0]);\n    print(z.count());"), "cannot use `v");
@@ -300,4 +313,59 @@ fn w4_slices() {
     }
     // Reads through it stay allowed.
     accepted(&format!("fn main() {{\n    {nested}let n = v.iter_mut().filter(|x| (**x).len > 0 && (**x)[0] > 0).count();\n    print(n);\n}}\n"));
+}
+
+/// W5's fact 2 and writes made by calls (the built review's MINOR 6):
+/// in every W_SET function no item type (a projection, `Self.Item`) is
+/// `Copy` or `Clone`, so own.rs's moves keep each item in one place (no
+/// `dup`); an item's address (`&x`) is only an `Fn` call's argument (R9's
+/// `&x` to a closure), never another call's (a `var self` method, `swap`,
+/// `take`) nor a value.
+#[test]
+fn w_audit_items() {
+    use crate::types::TraitId;
+    let p = ok(ALL);
+    let found = by_identity(&p);
+    let fn_call = |g: usize| ["$prelude.Fn::call", "$prelude.FnMut::call_mut", "$prelude.FnOnce::call_once"].contains(&p.funcs[g].name.as_str());
+    for (k, _, _) in pa::W_SET {
+        let Some(&(i, _)) = found.iter().find(|(_, id)| id == k) else { continue };
+        let f = &p.funcs[i];
+        let item = |t: &Type| matches!(t, Type::Param(q) if p.params[*q].proj.is_some());
+        for q in &f.tparams {
+            let pd = &p.params[*q];
+            if pd.proj.is_some() {
+                assert!(!pd.bounds.has(TraitId::Copy) && !pd.bounds.has(TraitId::Clone), "{k}: an item type is Copy or Clone");
+            }
+        }
+        let mut addrs = Vec::new();
+        let mut in_fn_args = Vec::new();
+        crate::own::walk_block(&f.body, &mut |e| {
+            if let H::AddrOf(x) = &e.kind
+                && item(&x.ty)
+            {
+                addrs.push(e.span);
+            }
+            if let H::Call(g, _, args, _) = &e.kind {
+                for a in args {
+                    if fn_call(*g) {
+                        // (A closure's arguments, packed as a tuple.)
+                        crate::own::walk_expr(a, &mut |x| {
+                            if let H::AddrOf(y) = &x.kind
+                                && item(&y.ty)
+                            {
+                                in_fn_args.push(x.span);
+                            }
+                        }, &mut |_| {});
+                    } else if let H::AddrOf(x) = &a.kind
+                        && item(&x.ty)
+                    {
+                        panic!("{k}: an item's address given to {}", p.funcs[*g].name);
+                    }
+                }
+            }
+        }, &mut |_| {});
+        addrs.sort_by_key(|s| s.lo);
+        in_fn_args.sort_by_key(|s| s.lo);
+        assert_eq!(addrs, in_fn_args, "{k}: an item's address used other than as a closure's argument");
+    }
 }

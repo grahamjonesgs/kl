@@ -48472,3 +48472,60 @@ tests/fail/lt2w_* 43, and LT2's c02 moved to tests/run.
 
 **Undone:** LT2w-b (A6) waits for LT1+ and LT1p-c (LD667). W2's probes
 are rerun after whichever of LT1+ and LT2w-a merges second (MINOR 10).
+
+#### 38.38.14 Fix round 1: the built review's findings (LT2w-5, LT2w-6)
+
+~/.cache/kl-lt2w-built-review/review1.md: 1 BLOCKER, 1 MAJOR, 4 MINOR,
+2 NIT. LT2w-5 holds the BLOCKER and MAJOR fixes alone; LT2w-6 the rest.
+
+| Finding | Answer |
+|---|---|
+| BLOCKER 1: W3 ran at every admitted call, and counted a type parameter as writable, so main's generic `collect`/`partition`/`unzip`/`fold` into `[dyn]T` were refused (g01–g04), and g07's text changed | W3 and W1's depth text run only at a `w_call`; `w_calls` records only a writable admitted argument (LT2w-1 also recorded read-only ones at W rows); W3 and W4 count a type parameter as view-free (`writable_np`). The gate list below. Pins: tests/run lt2w_fr1_g01–g04, lt2w_gov_* (11 generic programs main compiles: `collect`, `fold`, `partition`, `unzip`, `zip`, `chain`, `skip`/`take`, `enumerate`, `filter`, `max_by_key`, `Option`), tests/fail lt2w_fr1_g07 (main's text) |
+| MAJOR 2: W4 missed a writable slice through an R9 parameter (`(**x)[..]`, `(**x).iter_mut()`, `**x` as a `[]T`; w03b, w12, w14, w29–w31): K ≠ 0 | W4 refuses an `H::Slice` of a writable type whose base is rooted at a writable item's parameter (LD679). tests/fail lt2w_fr1_w03b, w12, w14, w29, w30, w31; w13 and w15 are refused too. Main accepts no write through a `*const *X` outside LT2w's closures: it can't form one (`fn f(q: *const *i64)` and `&p` of a `*i64` are refused), and through a `*const` of a rule 1 owner or view struct its weakening refuses the write (`*q[0] = 5`: "cannot assign through a read-only pointer"; `q.r[..]` is `[]const`) |
+| MINOR 3: a write through a W item counted as a write of the read-only places its set holds (c09, c10, c12, c13) | Fixed, not listed (LD678): the loans a clamped borrow made read-only, and the borrows through them, are checked as reads by a write or a writable borrow through them. c09, c10, c12, c13 run (tests/run lt2w_fr1_c09, c10, c12, c13) with rustc's output; c01–c03, c05, e02 stay refused |
+| MINOR 4: LD671's cost is wider (`[dyn]box dyn Tr` through adapters, c20) | Listed in LD671 (below) and chapter 12; tests/fail lt2w_fr1_c20 |
+| MINOR 5: chapter 12's stale rows | Rewritten: the `zip` read and view-struct items are taken now; the rows list `[dyn]box dyn Tr`, writable slices in R9 closures, and r05 |
+| MINOR 6: `w_audit` saw only assignment shapes | `w_audit_items`: no item type of a W row is `Copy` or `Clone` (so own.rs's moves keep each item in one place: fact 2), and an item's address is only a closure call's argument, never a `var self` method's, `swap`'s, `take`'s or a value |
+| NIT 7: r05, R5's lifetime cost | Listed (chapter 12's row; tests/fail lt2w_fr1_r05), beside main's c11 |
+| NIT 8: W1's depth refusal text | Its own text, at the admission and at the result ("nests a writable view deeper than klc follows"); d01_d18 |
+
+**The gate list** (BLOCKER 1's audit; plainargs.rs's header has it too).
+Each new LT2w check is reached only from a `w_call` admission or a
+writable plain view, which main refuses:
+1. `admit_checked`'s W tier and W1's depth text: only where R1 refuses a
+   writable plain view;
+2. `admit_checked`'s W3 text at a refused owner (`collect`'s `B`): only at
+   a `w_call`;
+3. `Admitted::w_calls`: only a writable admitted argument, or W2's element
+   at `IterMut`'s functions;
+4. `admitted_result_ok`'s depth text and W3: only at a `w_call`;
+5. `r9_walk`'s W4 (writes, copies out, slices): only parameters over an item
+   holding a writable view (`writable_np`), which only a writable admission
+   records;
+6. W2 in check/iter_for.rs lifts a refusal; `SET`'s `IterMut` rows are
+   reached only through it;
+7. mono.rs's backstop tier: only an admitted instance with a writable
+   plain view argument;
+8. types.rs `iter_fn_help` (LD660): only U's refusal where an `IterMut` is
+   held;
+9. borrow.rs `clamp_next`/`clamp_r5`, loans.rs's `clamp` and `clamped_ro`
+   (LD675, LD678): only at a `w_call`, and the loans its borrows made.
+
+**Decisions** (decided by Claude, for Graham to review):
+- **LD678. A loan a clamped borrow made read-only through a read-only
+  loan, and every borrow through it, is a read to a write or writable
+  borrow through it.** Why: LD675's premise, that no view writes through a
+  read-only loan, carried from the borrow to the writes made through its
+  result. The write goes to the writable side's place (`v`'s element), so
+  checking `w`'s or `t`'s path as a write was a false conflict. It wins
+  c09, c10, c12 and c13, as main's c14 (`&rs[i]`).
+- **LD679. W4 refuses a writable slice of a place reached through a
+  writable item's view.** Why: Rust's `&&mut T` is read-only. Main's
+  `place_access` doesn't weaken `*x` for `x: *const *X`, a type only LT2w's
+  closures form, so W4 is the narrowest place to refuse it; check.rs is
+  unchanged (the coordinator's ruling).
+- **LD680. W3 and W4 count a type parameter as view-free** (`writable_np`).
+  Why: in a program's template a `T` is storable (U, LD220), as W1's
+  `w_elem_ok` already says.
+- **LD671, amended.** Its cost includes `iter_mut()` over trait objects
+  (`[dyn]box dyn Tr`) through an adapter (c20), the commoner one.
