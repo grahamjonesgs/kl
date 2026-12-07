@@ -1,0 +1,9 @@
+// `**x` in a struct literal.
+struct W { s: String }
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let n = v.iter().filter(|x| { let w = W { s: **x }; w.s.len > 0 }).count();
+    print(n, v[0], "\n");
+}
+
+// error: r9h_struct_lit.kl:5:50: error: cannot move this String out of `**x`: it is reached through `x`, a view

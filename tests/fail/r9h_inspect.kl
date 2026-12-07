@@ -1,0 +1,7 @@
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let a = v.iter().inspect(|x| { let s = **x; print(s.len, "\n"); }).count();
+    print(a, v[0], "\n");
+}
+
+// error: r9h_inspect.kl:3:44: error: cannot move this String out of `**x`: it is reached through `x`, a view

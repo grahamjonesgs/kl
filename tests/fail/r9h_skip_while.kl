@@ -1,0 +1,7 @@
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc")); v.push(format("de"));
+    let a = v.iter().skip_while(|x| { let s = **x; s.len > 5 }).count();
+    print(a, v[0], "\n");
+}
+
+// error: r9h_skip_while.kl:3:47: error: cannot move this String out of `**x`: it is reached through `x`, a view

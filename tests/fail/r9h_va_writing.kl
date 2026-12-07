@@ -1,0 +1,9 @@
+// A V-a writing closure (captures `out` writably) over [dyn][dyn]i64 items.
+fn main() {
+    var v: [dyn][dyn]i64 = []; v.push([]); v[0].push(7);
+    var out: [dyn][dyn]i64 = [];
+    v.iter().filter(|x| { out.push(**x); true }).for_each(|y| { print((*y).len, "\n"); });
+    print(out.len, v[0][0], "\n");
+}
+
+// error: r9h_va_writing.kl:5:36: error: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view

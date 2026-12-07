@@ -1,0 +1,9 @@
+// `**x` as a by-value argument.
+fn eat(s: String) -> bool { s.len > 0 }
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    let n = v.iter().filter(|x| eat(**x)).count();
+    print(n, v[0], "\n");
+}
+
+// error: r9h_byval_arg.kl:5:37: error: cannot move this String out of `**x`: it is reached through `x`, a view

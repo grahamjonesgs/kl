@@ -1,0 +1,11 @@
+// A program's generic fn calling find with T = String.
+fn has<T>(xs: []const T, f: fn(*const T) -> bool) -> bool {
+    xs.iter().find(|x| { let s = **x; f(&s) }).is_some()
+}
+fn nonempty(s: *const String) -> bool { s.len > 0 }
+fn main() {
+    var v: [dyn]String = []; v.push(format("abc"));
+    print(has(v[..], nonempty), v[0], "\n");
+}
+
+// error: r9h_generic_string.kl:3:34: error: cannot move this T out of `**x`: it is reached through `x`, a view
