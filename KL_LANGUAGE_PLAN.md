@@ -51724,3 +51724,16 @@ differences, 0 diagnostics changes; run output differs only in the same
     from one that keeps a child across it. This is LD752's mechanism.
   - rustc refuses the twin (two `&mut *x.r`).
   - None is in main's tree or guide. Pinned: vbh_hoist_join_two_args_ro.
+
+### 38.41 LT2w-b0: A6 redesigned against F8 as built (deferred)
+
+LT2w-b (A6, `&` of places holding a writable view, §38.38.2) was redesigned
+as LT2w-b0 (LD681–LD692) after LT1p-c changed F8, and the design had one
+review: 2 BLOCKER, 5 MAJOR, 7 MINOR, 2 NIT. **Graham deferred LT2w-b on
+2026-12-07** (it isn't needed for self-hosting), so the design was not
+revised and LD681–LD692 are not decisions in force. The design and its
+review are kept as they stood in docs/design/lt2wb0.md and
+docs/design/lt2wb0-review1.md. Review finding 2 was a hole in main, fixed as
+VBH (§38.40); finding 1 is VBH's hole as A6 would have reached it. The
+other findings stay open for a later LT2w-b. A6 stays refused with main's
+texts.

@@ -1,7 +1,8 @@
 # Self-hosting: klc written in Kl
 
 *Drafted 2026-12-07, during the LT1+/LT2u/LT2x/LT2w batch, to start after it.
-Status: **not started**. Nothing here is decided until Graham approves it.*
+Status: **approved by Graham on 2026-12-07** (decisions in §6); the batch
+closed 2026-12-08 (main 5714a9e); SH0 is next.*
 
 ## 1. Goal
 
@@ -67,10 +68,11 @@ buildable after it.
 4. **Write ordinary Kl.** klk should be the code a user would write. Where Kl
    gets in the way (a cost, a "not yet", slow compiles), record it in
    OPEN_ITEMS as a language finding. Don't work around it in silence.
-5. **The same process as the language work:** design ahead, one design
-   review, the designer builds, a built review, a fresh final verification,
-   the board, then merge. The same governing rule applies to any change to
-   klc or the library that this work needs.
+5. **The same process as the language work**, lightened for SH0–SH4 (§6):
+   design ahead, one design review, the designer builds, a built review, the
+   oracle as the merge gate, the board, then merge; SH5 adds a fresh final
+   verification. The same governing rule applies to any change to klc or the
+   library that this work needs.
 
 ## 4. Milestones
 
@@ -151,17 +153,30 @@ estimates in lines of Kl, tests not counted.
 | klk on the board is slow | Expected, as for clang on the board; measure, and use the PC for the test suite |
 | Two compilers drifting while the language changes | Freeze language work during SH5, or require each language change to land in both |
 
-## 6. Decisions for Graham
+## 6. Decisions (Graham, 2026-12-07)
 
-1. **Start after the batch?** The proposal: SH0 starts once the batch's
-   merges and the full board run are done; SH1 once LT1p-c and LT2u are in
-   main.
-2. **The name** (klk while both exist, or something else), and where it
-   lives: `kl/klk/` in this repo, or a repo of its own.
-3. **Agent budget:** the language work ran up to 4 agents. The proposal is
-   ~2 for SH0–SH2, with more only for SH5's reviews.
-4. **Language freeze during SH5**, or dual landing.
-5. **Whether SH6 (tools, and replacing klc) is in scope at all.**
+1. **Start after the batch:** yes. LT2w-b was deferred and LT2u-e shelved
+   for it; SH0 starts once LT2u and VBH are merged and the full board run is
+   done.
+2. **Name and place:** **klk**, in this repo (a `klk/` directory), sharing
+   tests/, lib/ and the plan.
+3. **Process for SH0–SH4: lighter** than §3 principle 5: a design and one
+   design review, the build, one built review, and **the oracle as the merge
+   gate** (the same verdicts and IR as klc over its suite). No separate fresh
+   final verification. The full pipeline, with a fresh final verification,
+   returns for SH5.
+4. **When Kl gets in the way:** record it in OPEN_ITEMS, work around it with
+   a comment, and fix the language or klc only when it blocks the work or the
+   fix is cheap.
+5. **Agents:** up to 2 at once. Spend is kept low: mostly one agent;
+   Sonnet for library, tooling, tests and measurement, Opus for reviews and
+   the compiler core.
+
+Still open, to ask when they come up:
+- a language freeze during SH5, or dual landing;
+- whether SH6 (tools, and replacing klc) is in scope;
+- how strict IR identity is (the default: byte-identical, normalised only
+  where a difference is shown harmless).
 
 ## 7. Rough size and order
 

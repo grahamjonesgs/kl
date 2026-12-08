@@ -3050,6 +3050,15 @@ elements (W2).
   - **the delta board** (5adf7d4 against 77557c8): 14 programs, Linux 12/12 plain and 12/12 checked, native 7/7;
   - **follow-ups, VBH-f:** NIT 5 (fix check): n02 (`f(W2 { w: mkp(x.r).0 }, x.r)`) reaches the new arm's `HeldUnknown`, which the comment and §38.40 call unreachable; it fails closed with the right advice, but the debug build adds "(a klc bug in this debug build …)". Correct the comment and record and pin n02. `owner_view_held` lacks the `&*b` path's `narrow` (less precise, not less safe). LD750–LD755 are decided by Claude, for Graham to review.
 
+- **The LT1+/LT2u/LT2x/LT2w batch closed 2026-12-08** (Graham 2026-12-06, unattended; main 5714a9e):
+  - **merged:** LT2x (951e844), LT1+ (43646eb), R9H (7a39768, a main hole), LT2w-a (cf95ba5), LT1p-c (15b0368), LT2u (77557c8), VBH (5714a9e, a main hole). Each passed its final verification with 0 BLOCKER and 0 MAJOR, the governing rule (cmp.py against the main before it) and a delta board run;
+  - **the full board run** on kits from main's code (vbhole 5adf7d4): Linux 2,098/2,100 plain and 2,098/2,100 checked (2 manual), native 101/101, bare metal 11/12 plain and checked (`reaction`, which needs the buttons), board-check --boot 19 PASS, 0 FAIL. The board's /usr/bin/klc is now main 5714a9e's;
+  - **deferred:** LT2w-b (A6), Graham 2026-12-07, as not needed for self-hosting. Its redesign LT2w-b0 and its design review (2 BLOCKER, 5 MAJOR, 7 MINOR, 2 NIT, open) are kept as they stood in docs/design/ (plan §38.41);
+  - **shelved:** LT2u-e (LT2w-u, writable views through a program's templates); LT2u-20 refuses it, failing closed;
+  - **follow-ups:** LT1p-c-f, LT2w-a-f, LT2u-f, R9H-f, LT2x-f, VBH-f (above), and the debug build's test-thread stack margin (several suite tests now run on klc's own 64 MB stack);
+  - **decisions for Graham to review:** the LD numbers of the batch's steps (LT2x, LT1+, R9H, LT2w-a, LT1p-c, LT2u and VBH, LD500–LD755 as recorded in §38.35–§38.40, except the deferred LD681–LD692), each marked "decided by Claude";
+  - **next:** self-hosting (SELF_HOSTING_PLAN.md), from SH0.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
