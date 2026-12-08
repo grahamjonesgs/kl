@@ -1,0 +1,25 @@
+// SH0: process.Command: output() captures standard output and error together (300000 bytes
+// on one and 200000 on the other: a reader that took them in turn would deadlock).
+use os;
+use process;
+
+fn main() -> Result<(), os.Error> {
+    let o = process.Command.new("sh").arg("-c").arg("echo out; echo err >&2; exit 2").output()?;
+    print(o.status, "|", o.stdout, "|", o.stderr, "|\n");
+    let words = ["x", "y z", ""];
+    let e = process.Command.new("echo").arg("a").args(words[..]).output()?;
+    print(e.stdout);
+    let big = process.Command.new("sh").arg("-c").arg("head -c 300000 /dev/zero >&2; head -c 200000 /dev/zero; echo done").output()?;
+    print(big.stdout.len, " ", big.stderr.len, "\n");
+    let cat = process.Command.new("cat").output()?;
+    print(cat.stdout.len, " ", cat.status.success(), "\n");
+    Ok(())
+}
+
+// targets: x86 linux
+// out: exit status: 2|out
+// out: |err
+// out: |
+// out: a x y z 
+// out: 200005 300000
+// out: 0 true

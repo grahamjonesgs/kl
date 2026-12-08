@@ -1,0 +1,43 @@
+// SH0: process.temp_file and temp_dir: new files with random names, owner-only modes, made
+// with O_EXCL; the caller closes and removes them.
+use os;
+use process;
+
+fn main() -> Result<(), os.Error> {
+    let a = process.temp_file("sh0-", ".ll")?;
+    let b = process.temp_file("sh0-", ".ll")?;
+    print(a.path[..] != b.path[..], " ", a.path[0..9] == "/tmp/sh0-" || a.path.len > 9, "\n");
+    a.file.write("hello")?;
+    a.file.close()?;
+    let text = os.read_file(a.path)?;
+    print(text, " ", process.is_file(a.path), " ", process.is_dir(a.path), "\n");
+    free(text);
+    let mode = process.Command.new("stat").arg("-c").arg("%a").arg(a.path).output()?;
+    print("mode ", mode.stdout);
+    os.remove(a.path)?;
+    b.file.close()?;
+    os.remove(b.path)?;
+    print(process.is_file(a.path), "\n");
+    let d = process.temp_dir("sh0-dir-")?;
+    let dm = process.Command.new("stat").arg("-c").arg("%a").arg(d).output()?;
+    print("dir ", process.is_dir(d), " ", dm.stdout);
+    process.remove_dir(d)?;
+    print(process.is_dir(d), " ", process.temp_file("a/b", "").is_err(), "\n");
+    let real = process.canonicalize("/tmp/..")?;
+    print(real, "\n");
+    free(a.path);
+    free(b.path);
+    free(d);
+    Ok(())
+}
+
+// targets: x86 linux
+// flags: --leak-check
+// out: true true
+// out: hello true false
+// out: mode 600
+// out: false
+// out: dir true 700
+// out: false true
+// out: /
+// stderr: leak check: 0 allocations outstanding

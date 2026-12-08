@@ -1,0 +1,14 @@
+// SH0: the slice of keys can't be held across a remove (the last key moves).
+use collections;
+
+fn main() {
+    var m: collections.HashMap<i64, i64> = collections.HashMap.new();
+    m.insert(1, 1);
+    m.insert(2, 2);
+    let ks = m.keys();
+    let k = 1;
+    m.remove(&k);
+    print(ks[0], "\n");
+}
+
+// error: hashmap_keys_then_remove.kl:10:5: error: cannot lend a writable view of `m` to this call while a read-only view of `m` is in use

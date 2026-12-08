@@ -1,0 +1,39 @@
+// SH0: String keys and values, and tuples as keys, with the leak check: every key and value
+// is freed by the table (replaced, removed, cleared or dropped with it).
+use collections;
+
+fn main() {
+    var m: collections.HashMap<String, String> = collections.HashMap.new();
+    m.insert(format("alpha"), format("a"));
+    m.insert(format("beta"), format("b"));
+    let old = m.insert(format("alpha"), format("A"));
+    print(old.unwrap(), "\n");
+    var q = format("alpha");
+    print(*m.get(&q).unwrap(), "\n");
+    free(q);
+    q = format("beta");
+    let gone = m.remove(&q);
+    print(gone.unwrap(), " ", m.len(), "\n");
+    free(q);
+    var t: collections.HashMap<(i64, String), i64> = collections.HashMap.new();
+    t.insert((1, format("x")), 5);
+    t.insert((2, format("x")), 6);
+    let key = (2, format("x"));
+    print(*t.get(&key).unwrap(), "\n");
+    for i in 0..200 {
+        m.insert(format("key", i), format(i));
+    }
+    print(m.len(), "\n");
+    t.clear();
+    var s: collections.HashSet<String> = collections.HashSet.new();
+    print(s.insert(format("x")), s.insert(format("x")), "\n");
+}
+
+// flags: --leak-check
+// out: a
+// out: A
+// out: b 1
+// out: 6
+// out: 201
+// out: truefalse
+// stderr: leak check: 0 allocations outstanding

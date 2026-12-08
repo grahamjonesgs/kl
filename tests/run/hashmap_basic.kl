@@ -1,0 +1,48 @@
+// SH0: collections.HashMap with integer keys: insert (returning the old value), get, get_mut,
+// contains_key, remove, clear, get_or_insert_with, the slices of keys and values.
+use collections;
+
+fn main() {
+    var m: collections.HashMap<i64, i64> = collections.HashMap.new();
+    print(m.is_empty(), " ", m.len(), "\n");
+    for i in 0..1000 {
+        m.insert(i * 3, i);
+    }
+    print(m.len(), "\n");
+    var k: i64 = 30;
+    print(*m.get(&k).unwrap(), "\n");
+    print(m.insert(30, 7).unwrap(), " ", *m.get(&k).unwrap(), "\n");
+    *m.get_mut(&k).unwrap() += 1;
+    print(*m.get(&k).unwrap(), " ", m.contains_key(&k), "\n");
+    k = 31;
+    print(m.contains_key(&k), " ", m.get(&k).is_none(), "\n");
+    k = 30;
+    print(m.remove(&k).unwrap(), " ", m.contains_key(&k), " ", m.len(), "\n");
+    print(m.remove(&k).is_none(), "\n");
+    // The last entry took 30's place (entry 10).
+    print(m.keys()[10], " ", m.values()[10], "\n");
+    var total: i64 = 0;
+    for i in 0..m.len() {
+        total += m.values()[i];
+    }
+    print(total, "\n");
+    k = 5000;
+    *m.get_or_insert_with(k, || 100) += 1;
+    *m.get_or_insert_with(k, || 100) += 1;
+    print(*m.get(&k).unwrap(), " ", m.len(), "\n");
+    m.clear();
+    print(m.len(), " ", m.get(&k).is_none(), "\n");
+}
+
+// out: true 0
+// out: 1000
+// out: 10
+// out: 10 7
+// out: 8 true
+// out: false true
+// out: 8 false 999
+// out: true
+// out: 2997 999
+// out: 499490
+// out: 102 1000
+// out: 0 true

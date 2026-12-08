@@ -180,3 +180,62 @@ pub fn hash_key<K: Hash>(k: *const K) -> u64 {
     k.hash(&h);
     h.finish()
 }
+
+// ---- tests (`klc test lib/hash.kl`) -------------------------------------------
+//
+// The values are pinned: they were computed independently (a Python version of the
+// function), so a change of the hash fails here, on purpose.
+
+test fn pinned_values() {
+    let zero: i64 = 0;
+    let one: i64 = 1;
+    let minus: i64 = -1;
+    let abc = format("abc");
+    assert_eq(hash_key(&zero), 0);
+    assert_eq(hash_key(&one), 1775505815959095491);
+    assert_eq(hash_key(&minus), 7900381083770275874);
+    assert_eq(hash_key(&abc), 10949084014880616952);
+    assert_eq(of_str("hello world, 9 bytes+"), 12306432096762949372);
+    free(abc);
+}
+
+test fn a_string_and_its_text_hash_alike() {
+    let s = format("identifier_with_more_than_eight_bytes");
+    assert_eq(hash_key(&s), of_str("identifier_with_more_than_eight_bytes"));
+    free(s);
+}
+
+test fn lengths_and_zero_bytes_count() {
+    assert(of_str("a") != of_str("a\0"));
+    assert(of_str("") != of_str("\0"));
+    assert(of_str("12345678") != of_str("123456789"));
+}
+
+test fn widths_agree() {
+    let a: i32 = -5;
+    let b: i64 = -5;
+    let c: u8 = 200;
+    let d: u64 = 200;
+    assert_eq(hash_key(&a), hash_key(&b));
+    assert_eq(hash_key(&c), hash_key(&d));
+}
+
+test fn tuples_options_arrays() {
+    let p = (1, true);
+    let q = (1, false);
+    assert(hash_key(&p) != hash_key(&q));
+    let some: Option<i64> = Some(0);
+    let none: Option<i64> = None;
+    assert(hash_key(&some) != hash_key(&none));
+    var xs: [dyn]i64 = [];
+    xs.push(1);
+    xs.push(2);
+    var ys: [dyn]i64 = [];
+    ys.push(1);
+    ys.push(2);
+    assert_eq(hash_key(&xs), hash_key(&ys));
+    ys.push(3);
+    assert(hash_key(&xs) != hash_key(&ys));
+    free(xs);
+    free(ys);
+}

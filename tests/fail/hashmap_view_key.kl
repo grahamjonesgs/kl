@@ -1,0 +1,33 @@
+// SH0: klc's collections.HashMap can't have a view struct as its key type: a library's
+// generic code is checked as klc's own (LT2u: "a type parameter stands for a type that can be
+// stored"). A compiler's tokens go in a StrMap (owned keys), or in a copy of
+// lib/collections.kl beside the program, which is then the program's own code.
+use collections;
+use hash;
+
+struct Name<'a> {
+    s: str,
+}
+
+impl hash.Hash for Name {
+    fn hash(self, h: *hash.Hasher) {
+        h.write(self.s);
+    }
+}
+
+impl PartialEq for Name {
+    fn eq(self, o: *const Name) -> bool {
+        self.s == o.s
+    }
+}
+
+impl Eq for Name {}
+
+fn main() {
+    let text = format("alpha");
+    var m: collections.HashMap<Name, i64> = collections.HashMap.new();
+    m.insert(Name { s: text[..] }, 1);
+    free(text);
+}
+
+// error: hashmap_view_key.kl:28:45: error: `Name` holds a view, and a type parameter stands for a type that can be stored

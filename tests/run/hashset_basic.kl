@@ -1,0 +1,44 @@
+// SH0: collections.HashSet and the Hash trait for a program's own key type.
+use collections;
+use hash;
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+impl hash.Hash for Point {
+    fn hash(self, h: *hash.Hasher) {
+        self.x.hash(h);
+        self.y.hash(h);
+    }
+}
+
+impl PartialEq for Point {
+    fn eq(self, o: *const Point) -> bool {
+        self.x == o.x && self.y == o.y
+    }
+}
+
+impl Eq for Point {}
+
+fn main() {
+    var seen: collections.HashSet<Point> = collections.HashSet.new();
+    var added = 0;
+    for i in 0..30 {
+        if seen.insert(Point { x: i % 5, y: i % 3 }) {
+            added += 1;
+        }
+    }
+    print(added, " ", seen.len(), "\n");
+    let p = Point { x: 4, y: 2 };
+    let q = Point { x: 5, y: 2 };
+    print(seen.contains(&p), " ", seen.contains(&q), "\n");
+    print(seen.remove(&p), seen.remove(&p), " ", seen.len(), "\n");
+    print(seen.as_slice()[0].x, seen.as_slice()[0].y, "\n");
+}
+
+// out: 15 15
+// out: true false
+// out: truefalse 14
+// out: 00

@@ -1,0 +1,13 @@
+// SH0: a view of a value can't outlive the table.
+use collections;
+
+fn main() {
+    var m: collections.HashMap<i64, String> = collections.HashMap.new();
+    m.insert(1, format("one"));
+    let k = 1;
+    let p = m.get(&k).unwrap();
+    drop(m);
+    print(*p, "\n");
+}
+
+// error: hashmap_get_then_drop.kl:9:10: error: cannot move `m` while a read-only view of `m` is in use

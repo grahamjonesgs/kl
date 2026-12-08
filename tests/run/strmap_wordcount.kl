@@ -1,0 +1,35 @@
+// SH0: a word count with collections.StrMap<i64> (the keys are copied on first insert, the
+// lookups take a str), then the words in the order they first appeared; and a StrSet that
+// numbers names.
+use collections;
+
+fn main() {
+    let text = format("the quick brown fox jumps over the lazy dog and the quick cat");
+    var counts: collections.StrMap<i64> = collections.StrMap.new();
+    var start = 0;
+    for i in 0..text.len + 1 {
+        if i == text.len || text[i] == ' ' {
+            *counts.get_or_insert_with(text[start..i], || 0) += 1;
+            start = i + 1;
+        }
+    }
+    free(text);
+    let keys = counts.keys();
+    for i in 0..counts.len() {
+        if *counts.value_at(i) > 1 {
+            print(keys[i], "=", *counts.value_at(i), "\n");
+        }
+    }
+    print(counts.len(), " ", counts.get("fox").is_some(), " ", counts.get("cow").is_none(), "\n");
+    var names = collections.StrSet.new();
+    print(names.intern("x"), names.intern("y"), names.intern("x"), names.intern("z"), "\n");
+    print(names.as_slice()[2], "\n");
+}
+
+// flags: --leak-check
+// out: the=3
+// out: quick=2
+// out: 10 true true
+// out: 0102
+// out: z
+// stderr: leak check: 0 allocations outstanding

@@ -1,0 +1,29 @@
+// SH0: determinism. The hash values are fixed (no seed), and a table's order is its insertion
+// order with swap-remove: this program must print the same on every target and every run.
+use collections;
+use hash;
+
+fn main() {
+    let a: i64 = 1;
+    let b: i64 = -1;
+    print(hash.hash_key(&a), " ", hash.hash_key(&b), " ", hash.of_str("hello world, 9 bytes+"), "\n");
+    var m: collections.HashMap<i64, i64> = collections.HashMap.new();
+    var seed: u64 = 99;
+    for step in 0..400 {
+        seed = seed * 6364136223846793005 + 1442695040888963407;
+        let k = ((seed >> 33) % 50) as i64;
+        if (seed >> 20) % 3 == 0 {
+            m.remove(&k);
+        } else {
+            m.insert(k, step);
+        }
+    }
+    print(m.len(), ":");
+    for i in 0..m.len() {
+        print(" ", m.keys()[i], "=", m.values()[i]);
+    }
+    print("\n");
+}
+
+// out: 1775505815959095491 7900381083770275874 12306432096762949372
+// out: 31: 4=384 10=241 19=375 14=391 11=380 13=367 35=386 28=345 8=379 31=388 30=325 33=295 42=396 7=392 3=352 49=268 1=173 43=261 45=398 23=351 44=370 18=378 0=290 6=334 22=309 15=353 32=310 16=374 17=243 34=372 29=393

@@ -110,3 +110,44 @@ pub fn len_utf8(lead: u8) -> i64 {
         1
     }
 }
+
+// ---- tests (`klc test lib/ascii.kl`) ------------------------------------------
+
+test fn classes() {
+    assert(is_digit('7') && !is_digit('a'));
+    assert(is_hex_digit('F') && is_hex_digit('0') && !is_hex_digit('g'));
+    assert(is_alpha('Q') && is_alpha('q') && !is_alpha('_') && !is_alpha('1'));
+    assert(is_ident_start('_') && !is_ident_start('1') && is_ident('1') && !is_ident('-'));
+    assert(is_alnum('z') && is_alnum('0') && !is_alnum(' '));
+}
+
+test fn digits() {
+    assert_eq(digit_value('7', 8), Some(7));
+    assert_eq(digit_value('8', 8), None);
+    assert_eq(digit_value('z', 36), Some(35));
+    assert_eq(digit_value('Z', 36), Some(35));
+    assert_eq(digit_value('z', 35), None);
+    assert_eq(digit_value('/', 10), None);
+}
+
+test fn parsing_u64() {
+    assert_eq(parse_u64("0", 10), Ok(0));
+    assert_eq(parse_u64("ff", 16), Ok(255));
+    assert_eq(parse_u64("1010", 2), Ok(10));
+    assert_eq(parse_u64("18446744073709551615", 10), Ok(0xFFFF_FFFF_FFFF_FFFF));
+    assert_eq(parse_u64("18446744073709551616", 10), Err(ParseError.TooBig));
+    assert_eq(parse_u64("ffffffffffffffff", 16), Ok(0xFFFF_FFFF_FFFF_FFFF));
+    assert_eq(parse_u64("10000000000000000", 16), Err(ParseError.TooBig));
+    assert_eq(parse_u64("", 10), Err(ParseError.Empty));
+    assert_eq(parse_u64("12x", 10), Err(ParseError.Bad));
+    assert_eq(parse_u64("-1", 10), Err(ParseError.Bad));
+    assert_eq(parse_u64("2", 2), Err(ParseError.Bad));
+}
+
+test fn utf8_lengths() {
+    assert_eq(len_utf8('a'), 1);
+    assert_eq(len_utf8(0xC3), 2);
+    assert_eq(len_utf8(0xE2), 3);
+    assert_eq(len_utf8(0xF0), 4);
+    assert_eq(len_utf8(0x80), 1);
+}

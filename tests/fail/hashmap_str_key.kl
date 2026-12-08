@@ -1,0 +1,12 @@
+// SH0: a str can't be a HashMap key (a [dyn]str holds only static strs, and a trait can't be
+// implemented for a view): the keys of a table of text are a String (StrMap does the copying).
+use collections;
+
+fn main() {
+    let text = format("alpha beta");
+    var m: collections.HashMap<str, i64> = collections.HashMap.new();
+    m.insert(text[0..5], 1);
+    free(text);
+}
+
+// error: hashmap_str_key.kl:7:44: error: `str` is a view, and a type parameter stands for a type that can be stored

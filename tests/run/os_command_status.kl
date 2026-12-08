@@ -1,0 +1,32 @@
+// SH0: process.Command: status() with inherited streams (the child's output follows what
+// print buffered, in order), exit codes, a signal, a missing program, a NUL in an argument.
+use os;
+use process;
+
+fn main() -> Result<(), os.Error> {
+    print("before\n");
+    let a = process.Command.new("echo").arg("from the child").status()?;
+    print("after: ", a, " ", a.success(), "\n");
+    let b = process.Command.new("sh").arg("-c").arg("exit 3").status()?;
+    print(b, " ", b.code().unwrap(), " ", b.success(), "\n");
+    let c = process.Command.new("sh").arg("-c").arg("kill -9 $$").status()?;
+    print(c, " ", c.signal().unwrap(), " ", c.code().is_none(), "\n");
+    match process.Command.new("no-such-program-sh0").status() {
+        Ok(_) => print("started?\n"),
+        Err(e) => print(e.message(), " ", e.kind() == os.ErrorKind.NotFound, "\n"),
+    }
+    match process.Command.new("echo").arg("a\0b").status() {
+        Ok(_) => print("started?\n"),
+        Err(e) => print("EINVAL ", e.code(), "\n"),
+    }
+    Ok(())
+}
+
+// targets: x86 linux
+// out: before
+// out: from the child
+// out: after: exit status: 0 true
+// out: exit status: 3 3 false
+// out: signal: 9 (SIGKILL) 9 true
+// out: No such file or directory true
+// out: EINVAL 22

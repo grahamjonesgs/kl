@@ -1,0 +1,15 @@
+// SH0: a view of a value can't be held across an insert (the table may grow and move).
+use collections;
+
+fn main() {
+    var m: collections.HashMap<i64, String> = collections.HashMap.new();
+    let k = 1;
+    m.insert(k, format("one"));
+    let p = m.get(&k).unwrap();
+    for i in 2..100 {
+        m.insert(i, format("v"));
+    }
+    print(*p, "\n");
+}
+
+// error: hashmap_get_then_insert.kl:10:9: error: cannot lend a writable view of `m` to this call while a read-only view of `m` is in use

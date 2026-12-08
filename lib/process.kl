@@ -11,12 +11,13 @@
 //! doesn't wait on a parent reading the other. What `print` buffered is written before
 //! the program starts, so the output stays in order.
 //! ```kl no_run
+//! use os;
 //! use process;
 //!
 //! fn main() -> Result<(), os.Error> {
 //!     let out = process.Command.new("echo").arg("hello").output()?;
 //!     assert(out.status.success());
-//!     assert_eq(out.stdout, "hello\n");
+//!     assert_eq(out.stdout[..], "hello\n");
 //!     Ok(())
 //! }
 //! ```
@@ -406,4 +407,141 @@ pub fn canonicalize(path: str) -> Result<String, os.Error> {
         return Err(os.Error { errno: e });
     }
     Ok(format(c.str_in(buf[..])))
+}
+
+// ---- tests (`klc test lib/process.kl`; they run /bin/sh and `echo`) ------------------
+
+fn sh(script: str) -> Command {
+    Command.new("sh").arg("-c").arg(script)
+}
+
+test fn status_and_exit_codes() -> Result<(), os.Error> {
+    let ok = Command.new("true").status()?;
+    assert(ok.success());
+    assert_eq(ok.code(), Some(0));
+    let bad = sh("exit 3").status()?;
+    assert(!bad.success());
+    assert_eq(bad.code(), Some(3));
+    assert_eq(bad.signal(), None);
+    Ok(())
+}
+
+test fn output_is_captured() -> Result<(), os.Error> {
+    let o = sh("echo out; echo err >&2; exit 2").output()?;
+    assert_eq(o.status.code(), Some(2));
+    assert_eq(o.stdout[..], "out\n");
+    assert_eq(o.stderr[..], "err\n");
+    let e = Command.new("echo").arg("a").args(["b c", ""][..]).output()?;
+    assert_eq(e.stdout[..], "a b c \n");
+    // Standard input is /dev/null: `cat` ends at once.
+    let cat = Command.new("cat").output()?;
+    assert_eq(cat.stdout.len, 0);
+    Ok(())
+}
+
+test fn both_pipes_fill_at_once() -> Result<(), os.Error> {
+    // 300000 bytes on stderr, then 200000 on stdout: a reader that finished stdout first
+    // would deadlock against the full stderr pipe.
+    let o = sh("head -c 300000 /dev/zero >&2; head -c 200000 /dev/zero; echo done").output()?;
+    assert_eq(o.stdout.len, 200005);
+    assert_eq(o.stderr.len, 300000);
+    Ok(())
+}
+
+test fn a_signal_ends_it() -> Result<(), os.Error> {
+    let k = sh("kill -9 $$").status()?;
+    assert_eq(k.signal(), Some(9));
+    assert_eq(k.code(), None);
+    assert(!k.success());
+    let o = sh("kill -15 $$").output()?;
+    assert_eq(o.status.signal(), Some(15));
+    Ok(())
+}
+
+test fn missing_program_and_bad_arguments() {
+    let r = Command.new("this-program-does-not-exist").status();
+    assert(r.is_err());
+    assert_eq(r.unwrap_err().kind(), os.ErrorKind.NotFound);
+    let o = Command.new("this-program-does-not-exist").output();
+    assert_eq(o.unwrap_err().code(), 2);
+    let nul = Command.new("echo").arg("a\0b").status();
+    assert_eq(nul.unwrap_err().code(), EINVAL);
+    let nul2 = Command.new("ec\0ho").output();
+    assert_eq(nul2.unwrap_err().code(), EINVAL);
+}
+
+test fn only_the_standard_descriptors_reach_the_child() -> Result<(), os.Error> {
+    // Only 0, 1 and 2 are open in the child (the pipes' ends are close-on-exec).
+    let o = sh("ls /proc/self/fd | wc -l").output()?;
+    let n = text_of(o.stdout[..]);
+    assert(n <= 5);
+    Ok(())
+}
+
+/// The number at the start of `s`.
+fn text_of(s: str) -> i64 {
+    var n: i64 = 0;
+    for i in 0..s.len {
+        if s[i] >= '0' && s[i] <= '9' {
+            n = n * 10 + (s[i] - '0') as i64;
+        }
+    }
+    n
+}
+
+test fn status_text() -> Result<(), os.Error> {
+    let a = sh("exit 3").status()?;
+    let b = sh("kill -9 $$").status()?;
+    let ta = format(a);
+    let tb = format(b);
+    assert_eq(ta[..], "exit status: 3");
+    assert_eq(tb[..], "signal: 9 (SIGKILL)");
+    Ok(())
+}
+
+test fn temp_files() -> Result<(), os.Error> {
+    let a = temp_file("kltest", ".ll")?;
+    let b = temp_file("kltest", ".ll")?;
+    assert(a.path[..] != b.path[..]);
+    assert(text_ends(a.path[..], ".ll"));
+    a.file.write("hello")?;
+    a.file.close()?;
+    let body = os.read_file(a.path[..])?;
+    assert_eq(body[..], "hello");
+    assert(is_file(a.path[..]));
+    assert(!is_dir(a.path[..]));
+    let m = Command.new("stat").arg("-c").arg("%a").arg(a.path[..]).output()?;
+    assert_eq(m.stdout[..], "600\n");
+    os.remove(a.path[..])?;
+    assert(!is_file(a.path[..]));
+    b.file.close()?;
+    os.remove(b.path[..])?;
+    Ok(())
+}
+
+fn text_ends(s: str, suffix: str) -> bool {
+    s.len >= suffix.len && s[s.len - suffix.len..s.len] == suffix
+}
+
+test fn temp_dirs_and_names() -> Result<(), os.Error> {
+    let d = temp_dir("kldir")?;
+    assert(is_dir(d[..]));
+    let m = Command.new("stat").arg("-c").arg("%a").arg(d[..]).output()?;
+    assert_eq(m.stdout[..], "700\n");
+    remove_dir(d[..])?;
+    assert(!is_dir(d[..]));
+    assert(remove_dir(d[..]).is_err());
+    assert_eq(temp_file("a/b", "").unwrap_err().code(), EINVAL);
+    assert_eq(temp_file("a", "/x").unwrap_err().code(), EINVAL);
+    assert_eq(temp_dir("a\0b").unwrap_err().code(), EINVAL);
+    Ok(())
+}
+
+test fn paths() -> Result<(), os.Error> {
+    let real = canonicalize("/tmp/../tmp/.")?;
+    assert_eq(real[..], "/tmp");
+    assert(canonicalize("/no/such/path").is_err());
+    assert(is_dir("/tmp") && !is_file("/tmp"));
+    assert(!is_file("/no/such/path") && !is_dir("a\0b"));
+    Ok(())
 }

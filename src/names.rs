@@ -1462,7 +1462,7 @@ impl Globals {
 
     /// The module of klc's library `process` (SH0), if the program uses it.
     pub fn process_module(&self) -> Option<usize> {
-        self.mods.list.iter().position(|m| m.builtin && m.name == "process")
+        self.mods.list.iter().position(|m| (m.builtin || m.own_library) && m.name == "process")
     }
 
     /// `no_view_in` for an owner's element type (milestone LT-S, rule 1,

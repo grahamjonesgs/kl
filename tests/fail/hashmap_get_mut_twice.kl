@@ -1,0 +1,12 @@
+// SH0: two live writable views into one table (two get_or_insert_with results) are refused.
+use collections;
+
+fn main() {
+    var m: collections.HashMap<i64, i64> = collections.HashMap.new();
+    let a = m.get_or_insert_with(1, || 0);
+    let b = m.get_or_insert_with(2, || 0);
+    *a += 1;
+    *b += 1;
+}
+
+// error: hashmap_get_mut_twice.kl:7:13: error: cannot lend a writable view of `m` to this call while a view of `m` is in use
