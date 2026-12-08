@@ -2163,6 +2163,15 @@ bae98400abdd031c x86_64-linux tests/run/os_path_nul.kl
 eb0ce1832466dd6c klausscpu-linux tests/run/os_pipe.kl
 950180e7a3a04b87 x86_64-linux tests/run/os_prompt.kl
 83d4057eba9cdcd5 klausscpu-linux tests/run/os_prompt.kl
+e099d73ae4d6d360 x86_64-linux tests/run/os_spawn_export_own/main.kl
+68a2e56d03397f72 klausscpu-linux tests/run/os_spawn_export_own/main.kl
+3ffd859807b74a4a klausscpu-none tests/run/os_spawn_export_own/main.kl
+c164ba003e7fe377 x86_64-linux tests/run/os_spawn_extern_own/main.kl
+588067064c08e9d1 klausscpu-linux tests/run/os_spawn_extern_own/main.kl
+cff9cd6422f4fb1f klausscpu-none tests/run/os_spawn_extern_own/main.kl
+77dd1c0446bc6d67 x86_64-linux tests/run/os_spawn_in_string/main.kl
+cdf465aa4d45ff4d klausscpu-linux tests/run/os_spawn_in_string/main.kl
+4ff7a19453fb87d7 klausscpu-none tests/run/os_spawn_in_string/main.kl
 79d5c7f8ff39b804 x86_64-linux tests/run/os_stdin.kl
 71081b995ceb1e32 klausscpu-linux tests/run/os_stdin.kl
 fbfb00a0e9418975 x86_64-linux tests/run/os_stdin_big.kl

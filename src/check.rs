@@ -433,6 +433,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let handler_info: Vec<(usize, Span, String)> = handlers.iter().map(|(h, sp, w)| (h.func, *sp, w.clone())).collect();
     let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
     let os = g.os_module().is_some();
+    let process = g.process_module().is_some();
     // `fn main() -> Result<(), E>` (milestone S): the C entry runs a wrapper
     // that prints an `Err` and gives the exit status.
     let mut funcs = funcs;
@@ -474,7 +475,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let t_outlives: std::collections::HashMap<usize, Vec<(crate::types::ParamId, String)>> = g.funcs.iter().enumerate().filter(|(_, f)| !f.t_outlives.is_empty()).map(|(i, f)| (i, f.t_outlives.clone())).collect();
     let lt_leaves = std::mem::take(&mut g.lt_leaves);
     let last_call_id = g.call_ids.get();
-    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_written: g.f8_written.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default(), t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id, type_spans };
+    let mut prog = hir::Program { structs: g.structs, enums: g.enums, funcs, regs: g.regs, main, globals, handlers, os, process, tests, lazy, c_library: opts.c_library, params: g.params, reached: Vec::new(), traits: g.traits, impl_fns: Default::default(), drop_hidden, texts: g.texts, assoc_values, may_grow, own_wheres, proj_stops, lost_at, index_calls, admitted, verdicts, view_verdicts, vtables: Vec::new(), lt_leaves, f8: g.f8.get(), f8_forms: g.f8_forms.take(), f8_written: g.f8_written.take(), f8_locals: Default::default(), f8_fns: Default::default(), f8_on: Default::default(), t_outlives, inst_regions: Default::default(), own_instances: Default::default(), last_call_id, type_spans };
     name_dyn_enums(&mut prog);
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was

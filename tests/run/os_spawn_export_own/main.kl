@@ -1,0 +1,5 @@
+// No `process`: an export fn named kl_os_spawn, and one named close.
+export fn kl_os_spawn(x: i64) -> i64 { x + 1 }
+export fn close(fd: i32) -> i32 { 0 }
+fn main() { print(kl_os_spawn(41), "\n"); }
+// out: 42

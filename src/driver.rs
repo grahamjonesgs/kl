@@ -120,6 +120,9 @@ pub struct Compiled {
     /// A library's C header (`klc build --lib`, milestone Q2): its `export
     /// fn`s' prototypes; empty for a program.
     pub header: String,
+    /// The program loads the library `process`: the runtime needs
+    /// `-DKL_PROCESS`.
+    pub process: bool,
 }
 
 /// A `test fn` of the program (milestone P).
@@ -178,7 +181,7 @@ fn compile_text_for(path: String, text: String, target: Target, mmio: Mmio, chec
                 .collect();
             let ll = if test && tests.is_empty() { String::new() } else { lower::lower(&p, &src, target, mmio, checked, debug, test)? };
             let header = if lib { crate::cheader::header(&p, &src.files[0].path) } else { String::new() };
-            Ok(Compiled { ll, warnings: diags.render_all(&src), tests, header })
+            Ok(Compiled { ll, warnings: diags.render_all(&src), tests, header, process: p.process })
         }
         _ => Err(diags.render_all(&src)),
     }
@@ -358,7 +361,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
     if opts.lib && opts.target == Target::KlausscpuNone {
         return Err(LIB_BAREMETAL.into());
     }
-    let Compiled { ll, warnings, tests, header } = compile_to_ll(&opts.input, opts.text.as_deref(), opts.target, mmio, opts.checked, opts.debug, opts.test, opts.lib)?;
+    let Compiled { ll, warnings, tests, header, process } = compile_to_ll(&opts.input, opts.text.as_deref(), opts.target, mmio, opts.checked, opts.debug, opts.test, opts.lib)?;
     eprint!("{warnings}");
     if opts.test && tests.is_empty() {
         return Ok(tests);
@@ -391,7 +394,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
 
     let clang = clang.unwrap();
     if opts.lib {
-        return build_library(opts, &clang, &tmp.0, &ll_path, &rt_path, mmio, &header, ll.contains(PROCESS_SYM)).map(|()| tests);
+        return build_library(opts, &clang, &tmp.0, &ll_path, &rt_path, mmio, &header, process).map(|()| tests);
     }
     // The program's C files, each compiled on its own (the runtime's -D
     // options below aren't theirs), at the program's level, with -g too.
@@ -416,7 +419,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
         .args(&objects)
         .arg("-o")
         .arg(&opts.output);
-    cmd.args(runtime_defines(opts, mmio, ll.contains(PROCESS_SYM)));
+    cmd.args(runtime_defines(opts, mmio, process));
     if opts.target == Target::KlausscpuLinux {
         // Static, as when K1 started: the executable runs on any of the
         // board's images (the board's clang links static ones too).
@@ -434,9 +437,8 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
 }
 
 /// The `-D` options runtime/klrt.c is compiled with for a hosted build.
-/// A symbol the IR of a program that loads lib/process.kl declares (and no other does): the
-/// runtime's process helpers (klrt.c's KL_PROCESS part) are compiled only for it.
-const PROCESS_SYM: &str = "@kl_os_spawn";
+/// The runtime's process helpers (klrt.c's KL_PROCESS part) are compiled only
+/// for a program that loads lib/process.kl (`Program::process`).
 
 fn runtime_defines(opts: &BuildOptions, mmio: Mmio, process: bool) -> Vec<&'static str> {
     let mut v = Vec::new();

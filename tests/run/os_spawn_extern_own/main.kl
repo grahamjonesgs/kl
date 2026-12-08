@@ -1,0 +1,5 @@
+// No `process`: the program's own C function happens to be named kl_os_spawn.
+extern fn kl_os_spawn(x: i64) -> i64;
+fn main() { print(unsafe { kl_os_spawn(41) }, "\n"); }
+// c: spawn.c
+// out: 42

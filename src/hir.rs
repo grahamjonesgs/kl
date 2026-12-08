@@ -33,6 +33,9 @@ pub struct Program {
     /// The program uses klc's library `os` (milestone S): main passes argc
     /// and argv to the runtime.
     pub os: bool,
+    /// The program loads the library `process` (SH0): the runtime is built
+    /// with its helpers (decided here, never from the IR text).
+    pub process: bool,
     /// The `test fn`s of the program and its modules (milestone P), in
     /// declaration order (the program's file first).
     pub tests: Vec<Test>,

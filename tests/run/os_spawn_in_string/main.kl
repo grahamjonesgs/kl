@@ -1,0 +1,6 @@
+// The text @kl_os_spawn in a string constant doesn't pull the process helpers into the
+// runtime (-DKL_PROCESS follows `use process`, not the IR text): the program's own C
+// kl_os_spawn, which Kl never names, links.
+fn main() { print("@kl_os_spawn\n"); }
+// c: spawn.c
+// out: @kl_os_spawn
