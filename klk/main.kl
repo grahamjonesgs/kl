@@ -7,6 +7,8 @@ use symtab.{Syms};
 use paths;
 use lexer;
 use dump;
+use ast;
+use parser;
 
 let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin]] [--lib DIR] FILE\n";
 
@@ -69,8 +71,13 @@ fn main() {
     if tokens {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         dump.tokens(&out, toks[..], &sy);
+    } else if !mods {
+        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
+        var tree = ast.Ast.new();
+        let m = parser.parse(toks, &diags, &sy, &tree);
+        dump.tree_lines(&out, dump.Ctx { a: &tree, sy: &sy }, &m);
     } else {
-        os.eprint("klk dump-ast: only --tokens so far\n");
+        os.eprint("klk dump-ast: --modules isn't written yet\n");
         os.exit(2);
     }
     dump.diagnostics(&out, &diags, &src);

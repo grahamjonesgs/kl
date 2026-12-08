@@ -1,0 +1,1097 @@
+//! The syntax tree: klc's src/ast.rs, as arenas of plain data.
+//!
+//! Every `Expr`, `Stmt`, `Pattern`, `TypeExpr` and `Block` is a node of an
+//! arena in `Ast`, named by its index (an `i64`); so is every element of a
+//! list (`Vec<T>` in ast.rs), and each list is a `List`, a run of node ids in
+//! the shared pool `Ast.ids`. A `Box<T>` is the id of the `T`. Names and
+//! literal bytes are symbols (symtab.kl). Nothing in a node owns memory, so
+//! a node copies as a value, and one `Ast` holds every module of a program
+//! (the files share one position space).
+//!
+//! Kl's shape: tuple variants where ast.rs has struct variants (dump.kl
+//! prints them with ast.rs's field names); `Wide` for ast.rs's u128 and
+//! i128.
+use diag.{Span};
+use wide.{Wide};
+
+pub struct Ident {
+    name: i64,
+    span: Span,
+}
+
+/// A run of ids in `Ast.ids`.
+pub struct List {
+    start: i64,
+    len: i64,
+}
+
+/// `(u128, Span)` (or `(i128, Span)`, `VariantDecl.value`).
+pub struct NumSpan {
+    v: Wide,
+    span: Span,
+}
+
+pub struct SpanPair {
+    a: Span,
+    b: Span,
+}
+
+pub struct ImplHeader {
+    ty: Ident,
+    generics: List,
+    args: List,
+    lifetimes: List,
+    arg_lts: List,
+}
+
+pub struct GenericParam {
+    name: Ident,
+    bounds: List,
+    span: Span,
+}
+
+pub struct BoundRef {
+    name: Ident,
+    paren: Option<Span>,
+    args: List,
+    /// `(Ident, TypeExpr)`s: `Binding`s.
+    bindings: List,
+    span: Span,
+}
+
+/// `(Ident, TypeExpr)`: a bound's binding, an `impl`'s associated type.
+pub struct Binding {
+    name: Ident,
+    ty: i64,
+}
+
+pub struct WherePred {
+    ty: i64,
+    bounds: List,
+    span: Span,
+}
+
+pub struct TraitParam {
+    name: Ident,
+    default: Option<i64>,
+}
+
+pub struct AssocTypeDecl {
+    name: Ident,
+    bounds: List,
+    span: Span,
+}
+
+pub struct ConstDecl {
+    name: Ident,
+    ty: i64,
+    value: Option<i64>,
+    public: bool,
+    span: Span,
+}
+
+pub struct Use {
+    name: Ident,
+    names: List,
+    listed: bool,
+    span: Span,
+}
+
+pub enum Item {
+    Fn(FnDecl),
+    Struct(StructDecl),
+    Enum(EnumDecl),
+    Device(DeviceDecl),
+    Global(GlobalDecl),
+    Interrupt(InterruptDecl),
+    Every(EveryDecl),
+    Trait(TraitDecl),
+    Impl(ImplDecl),
+}
+
+pub struct TraitDecl {
+    name: Ident,
+    public: bool,
+    params: List,
+    supers: List,
+    methods: List,
+    assoc: List,
+    consts: List,
+    span: Span,
+}
+
+pub struct ImplDecl {
+    id: u32,
+    generics: List,
+    lifetimes: List,
+    trait_: BoundRef,
+    head: i64,
+    methods: List,
+    /// `Binding`s.
+    assoc: List,
+    consts: List,
+    wheres: List,
+    span: Span,
+}
+
+/// ast.rs's `Decl { provided }` and `Impl { id }`.
+pub enum TraitPart {
+    Decl(bool),
+    Impl(u32),
+}
+
+pub struct GlobalDecl {
+    name: Ident,
+    public: bool,
+    mutable: bool,
+    shared: Option<Span>,
+    ty: Option<i64>,
+    init: i64,
+    attrs: List,
+    extern_: Option<Span>,
+    owner: Option<Ident>,
+}
+
+/// `(Vec<u8>, Span)`: an attribute's value, a symbol.
+pub struct SymSpan {
+    sym: i64,
+    span: Span,
+}
+
+pub struct Attr {
+    name: Ident,
+    args: Option<List>,
+    value: Option<SymSpan>,
+    unsafe_: Option<Span>,
+    span: Span,
+}
+
+pub enum AttrArg {
+    Word(Ident),
+    Int(Wide, Span),
+    Call(Ident, List, Span),
+}
+
+pub struct InterruptDecl {
+    device: Ident,
+    source: Ident,
+    body: i64,
+    span: Span,
+}
+
+pub struct EveryDecl {
+    period: NumSpan,
+    unit: Ident,
+    body: i64,
+    span: Span,
+}
+
+pub struct DeviceDecl {
+    name: Ident,
+    base: NumSpan,
+    regs: List,
+    irqs: List,
+}
+
+/// `(Ident, Ident, (u128, Span))`.
+pub struct Ack {
+    dev: Ident,
+    reg: Ident,
+    v: NumSpan,
+}
+
+pub struct IrqDecl {
+    name: Ident,
+    source: NumSpan,
+    ack: Option<Ack>,
+}
+
+pub enum Mode {
+    R,
+    W,
+    RW,
+}
+
+/// `(Mode, Option<TypeExpr>, Span)`.
+pub struct RegMode {
+    mode: Mode,
+    ty: Option<i64>,
+    span: Span,
+}
+
+pub struct RegDecl {
+    name: Ident,
+    modes: List,
+    offset: NumSpan,
+    attrs: List,
+    fields: List,
+}
+
+pub struct RegFieldDecl {
+    name: Ident,
+    hi: u32,
+    lo: u32,
+    single: bool,
+    ty: Option<i64>,
+    span: Span,
+}
+
+/// `(String, Ident)`: a `T: 'a`.
+pub struct TOutlives {
+    name: i64,
+    lt: Ident,
+}
+
+pub struct FnDecl {
+    name: Ident,
+    public: bool,
+    generics: List,
+    lifetimes: List,
+    abi: FnAbi,
+    unsafe_: Option<Span>,
+    params: List,
+    variadic: Option<Span>,
+    ret: Option<i64>,
+    wheres: List,
+    t_outlives: List,
+    body: i64,
+    method: Option<MethodDecl>,
+    test: Option<Span>,
+    attrs: List,
+}
+
+/// `(Recv, Span)`.
+pub struct RecvAt {
+    recv: Recv,
+    span: Span,
+}
+
+pub struct MethodDecl {
+    ty: Ident,
+    recv: Option<RecvAt>,
+    generics: List,
+    args: List,
+    lifetimes: List,
+    trait_: Option<TraitPart>,
+    wheres: List,
+}
+
+pub enum Recv {
+    Ref,
+    Mut,
+    Value,
+}
+
+pub enum FnAbi {
+    Kl,
+    Extern(Span),
+    Export(Span),
+    Intrinsic,
+}
+
+pub struct Param {
+    name: Ident,
+    ty: i64,
+}
+
+pub struct StructDecl {
+    name: Ident,
+    public: bool,
+    generics: List,
+    views: Option<Ident>,
+    lifetimes: List,
+    fields: List,
+    attrs: List,
+    union: Option<Span>,
+}
+
+pub struct EnumDecl {
+    name: Ident,
+    public: bool,
+    generics: List,
+    views: Option<Ident>,
+    lifetimes: List,
+    tag: Option<i64>,
+    variants: List,
+    attrs: List,
+}
+
+pub struct VariantDecl {
+    name: Ident,
+    fields: Option<List>,
+    /// An i128.
+    value: Option<NumSpan>,
+}
+
+pub struct FieldDecl {
+    name: Ident,
+    ty: i64,
+    bits: Option<NumSpan>,
+}
+
+pub struct TypeExpr {
+    kind: TypeKind,
+    span: Span,
+    lts: List,
+}
+
+pub struct LifetimeParam {
+    name: Ident,
+    bounds: List,
+}
+
+pub enum TypeKind {
+    Name(i64),
+    Array(i64, i64),
+    Slice(i64, ViewKw),
+    Ptr(i64, ViewKw),
+    Box(i64),
+    Dyn(i64),
+    Fn(List, Option<i64>),
+    /// The type, a `BoundRef` id, the names.
+    Qualified(i64, i64, List),
+    Generic(Ident, List),
+    Unit,
+    Tuple(List),
+    Never,
+    /// A `BoundRef` id.
+    Object(i64),
+}
+
+pub enum ViewKw {
+    Plain,
+    Const,
+    Raw,
+}
+
+pub struct Block {
+    stmts: List,
+    tail: Option<i64>,
+    span: Span,
+}
+
+/// ast.rs's struct variants: `Let { name, mutable, ty, init }`, `Assign {
+/// op, place, value, span }`, `Expr { expr, semi }`, `LetElse { pat,
+/// mutable, ty, init, els, span }`.
+pub enum Stmt {
+    Let(Ident, bool, Option<i64>, i64),
+    Assign(Option<BinOp>, i64, i64, Span),
+    Defer(i64),
+    WaitUntil(i64, Span),
+    Expr(i64, bool),
+    LetElse(i64, bool, Option<i64>, i64, Option<i64>, Span),
+}
+
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    And,
+    Or,
+    Xor,
+    Shl,
+    Shr,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    LogAnd,
+    LogOr,
+}
+
+pub fn binop_symbol(op: BinOp) -> str {
+    match op {
+        BinOp.Add => "+",
+        BinOp.Sub => "-",
+        BinOp.Mul => "*",
+        BinOp.Div => "/",
+        BinOp.Rem => "%",
+        BinOp.And => "&",
+        BinOp.Or => "|",
+        BinOp.Xor => "^",
+        BinOp.Shl => "<<",
+        BinOp.Shr => ">>",
+        BinOp.Eq => "==",
+        BinOp.Ne => "!=",
+        BinOp.Lt => "<",
+        BinOp.Le => "<=",
+        BinOp.Gt => ">",
+        BinOp.Ge => ">=",
+        BinOp.LogAnd => "&&",
+        BinOp.LogOr => "||",
+    }
+}
+
+pub fn is_comparison(op: BinOp) -> bool {
+    match op {
+        BinOp.Eq | BinOp.Ne | BinOp.Lt | BinOp.Le | BinOp.Gt | BinOp.Ge => true,
+        _ => false,
+    }
+}
+
+pub enum UnOp {
+    Neg,
+    Not,
+}
+
+pub enum LayoutOp {
+    SizeOf,
+    AlignOf,
+    OffsetOf,
+}
+
+pub struct Expr {
+    kind: ExprKind,
+    span: Span,
+}
+
+/// Ids are of `Expr`s unless said. `StructLit` is ast.rs's `StructLit {
+/// name, fields }`, its fields `FieldInit`s.
+pub enum ExprKind {
+    Int(Wide),
+    Float(u64),
+    Char(u8),
+    Bool(bool),
+    /// A symbol of the bytes.
+    Str(i64),
+    Name(i64),
+    Null,
+    AddrOf(i64),
+    Deref(i64),
+    BoxNew(i64),
+    /// A type, and the count.
+    Alloc(i64, Option<i64>),
+    /// The op, a type, the field.
+    Layout(LayoutOp, i64, Option<Ident>),
+    StructLit(Ident, List),
+    ArrayLit(List),
+    ArrayRepeat(i64, i64),
+    Unary(UnOp, i64),
+    Binary(BinOp, i64, i64),
+    /// The value, a type.
+    Cast(i64, i64),
+    Call(i64, List),
+    Field(i64, Ident),
+    /// Types.
+    TypeArgs(i64, List),
+    Index(i64, i64),
+    Slice(i64, Option<i64>, Option<i64>, bool),
+    /// The condition, a block, the `else`.
+    If(i64, i64, Option<i64>),
+    While(Option<Ident>, i64, i64),
+    Loop(Option<Ident>, i64),
+    /// The label, a pattern, the sequence, a block.
+    For(Option<Ident>, i64, ForIter, i64),
+    Block(i64),
+    LabeledBlock(Ident, i64),
+    Tuple(List),
+    Range(i64, i64, bool),
+    Critical(i64),
+    Unsafe(i64),
+    /// The value, `Arm`s, broken.
+    Match(i64, List, bool),
+    Return(Option<i64>),
+    Break(Option<Ident>, Option<i64>),
+    Continue(Option<Ident>),
+    /// A `WaitChange` id.
+    WaitChange(i64),
+    Try(i64),
+    /// A pattern, the value, a block, the `else`.
+    IfLet(i64, i64, i64, Option<i64>),
+    WhileLet(Option<Ident>, i64, i64, i64),
+    Unit,
+    /// A type, a `BoundRef`, the names.
+    Qualified(i64, i64, List),
+    /// A `Closure` id.
+    Closure(i64),
+}
+
+/// `(Ident, Expr)`.
+pub struct FieldInit {
+    name: Ident,
+    value: i64,
+}
+
+/// `(Pattern, Option<TypeExpr>)`.
+pub struct ClosureParam {
+    pat: i64,
+    ty: Option<i64>,
+}
+
+pub struct Closure {
+    move_: Option<Span>,
+    params: List,
+    ret: Option<i64>,
+    body: i64,
+    head: Span,
+}
+
+/// `(Expr, Ident, Option<Block>)`.
+pub struct Within {
+    time: i64,
+    unit: Ident,
+    els: Option<i64>,
+}
+
+pub struct WaitChange {
+    reg: i64,
+    from: Option<i64>,
+    within: Option<Within>,
+}
+
+pub struct Arm {
+    pats: List,
+    guard: Option<i64>,
+    body: i64,
+}
+
+pub struct Pattern {
+    kind: PatKind,
+    span: Span,
+}
+
+/// ast.rs's struct variants: `Variant { enum_name, variant, fields }`,
+/// `Builtin { variant, fields }`, `Struct { name, fields, rest }` (its
+/// fields `FieldPat`s), `Range { lo, hi, inclusive }`.
+pub enum PatKind {
+    Wild,
+    Bind(Ident),
+    /// An i128.
+    Int(Wide),
+    Bool(bool),
+    Variant(Ident, Ident, Option<List>),
+    Builtin(Ident, Option<List>),
+    Unit,
+    Tuple(List),
+    Struct(Ident, List, bool),
+    Str(i64),
+    Or(List),
+    Range(Option<i64>, Option<i64>, bool),
+    At(Ident, i64),
+    Rest,
+}
+
+/// `(Ident, Pattern)`.
+pub struct FieldPat {
+    name: Ident,
+    pat: i64,
+}
+
+pub enum ForIter {
+    /// Exprs, inclusive, `RangeOp`s.
+    Range(i64, i64, bool, List),
+    Each(i64),
+}
+
+pub enum RangeOp {
+    Rev(Span),
+    StepBy(i64, Span),
+}
+
+/// One file's tree (ast.rs's `Module` without `mods`, which the loader's
+/// `merge` fills, SH2).
+pub struct Module {
+    items: [dyn]Item,
+    uses: [dyn]Use,
+    broken: [dyn]String,
+    impls: [dyn]ImplHeader,
+    move_names: [dyn]SpanPair,
+}
+
+/// The arenas.
+pub struct Ast {
+    ids: [dyn]i64,
+    exprs: [dyn]Expr,
+    stmts: [dyn]Stmt,
+    pats: [dyn]Pattern,
+    types: [dyn]TypeExpr,
+    blocks: [dyn]Block,
+    idents: [dyn]Ident,
+    params: [dyn]Param,
+    generics: [dyn]GenericParam,
+    bounds: [dyn]BoundRef,
+    bindings: [dyn]Binding,
+    wheres: [dyn]WherePred,
+    trait_params: [dyn]TraitParam,
+    assoc_types: [dyn]AssocTypeDecl,
+    consts: [dyn]ConstDecl,
+    attrs: [dyn]Attr,
+    attr_args: [dyn]AttrArg,
+    lifetimes: [dyn]LifetimeParam,
+    fields: [dyn]FieldDecl,
+    variants: [dyn]VariantDecl,
+    regs: [dyn]RegDecl,
+    reg_modes: [dyn]RegMode,
+    reg_fields: [dyn]RegFieldDecl,
+    irqs: [dyn]IrqDecl,
+    t_outlives: [dyn]TOutlives,
+    field_inits: [dyn]FieldInit,
+    field_pats: [dyn]FieldPat,
+    closure_params: [dyn]ClosureParam,
+    closures: [dyn]Closure,
+    waits: [dyn]WaitChange,
+    arms: [dyn]Arm,
+    range_ops: [dyn]RangeOp,
+}
+
+/// Adds `x` to arena `v`, giving its id.
+pub fn put<T>(v: *[dyn]T, x: T) -> i64 {
+    v.push(x);
+    v.len - 1
+}
+
+pub fn empty() -> List {
+    List { start: 0, len: 0 }
+}
+
+impl Ast {
+    pub fn new() -> Ast {
+        Ast {
+            ids: [],
+            exprs: [],
+            stmts: [],
+            pats: [],
+            types: [],
+            blocks: [],
+            idents: [],
+            params: [],
+            generics: [],
+            bounds: [],
+            bindings: [],
+            wheres: [],
+            trait_params: [],
+            assoc_types: [],
+            consts: [],
+            attrs: [],
+            attr_args: [],
+            lifetimes: [],
+            fields: [],
+            variants: [],
+            regs: [],
+            reg_modes: [],
+            reg_fields: [],
+            irqs: [],
+            t_outlives: [],
+            field_inits: [],
+            field_pats: [],
+            closure_params: [],
+            closures: [],
+            waits: [],
+            arms: [],
+            range_ops: [],
+        }
+    }
+
+    /// A list of the ids `v`.
+    pub fn list(var self, v: []const i64) -> List {
+        let start = self.ids.len;
+        self.ids.extend_from_slice(v);
+        List { start: start, len: v.len }
+    }
+
+    /// Element `i` of list `l`.
+    pub fn at(self, l: List, i: i64) -> i64 {
+        self.ids[l.start + i]
+    }
+
+    pub fn expr(var self, kind: ExprKind, span: Span) -> i64 {
+        put(&self.exprs, Expr { kind: kind, span: span })
+    }
+
+    pub fn pat(var self, kind: PatKind, span: Span) -> i64 {
+        put(&self.pats, Pattern { kind: kind, span: span })
+    }
+
+    pub fn ty(var self, kind: TypeKind, span: Span, lts: List) -> i64 {
+        put(&self.types, TypeExpr { kind: kind, span: span, lts: lts })
+    }
+
+    pub fn block(var self, stmts: List, tail: Option<i64>, span: Span) -> i64 {
+        put(&self.blocks, Block { stmts: stmts, tail: tail, span: span })
+    }
+
+    pub fn ident(var self, id: Ident) -> i64 {
+        put(&self.idents, id)
+    }
+
+    // ---- deep copies (where klc clones a tree: SH2 rewrites nodes in place) ----
+
+    /// A copy of the list `l` of idents.
+    pub fn clone_idents(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let x = self.idents[self.at(l, i)];
+            v.push(self.ident(x));
+        }
+        self.list(v[..])
+    }
+
+    pub fn clone_lifetimes(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let x = self.lifetimes[self.at(l, i)];
+            let b = self.clone_idents(x.bounds);
+            v.push(put(&self.lifetimes, LifetimeParam { name: x.name, bounds: b }));
+        }
+        self.list(v[..])
+    }
+
+    pub fn clone_types(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let t = self.at(l, i);
+            v.push(self.clone_type(t));
+        }
+        self.list(v[..])
+    }
+
+    pub fn clone_opt_type(var self, t: Option<i64>) -> Option<i64> {
+        match t {
+            Some(x) => Some(self.clone_type(x)),
+            None => None,
+        }
+    }
+
+    pub fn clone_type(var self, t: i64) -> i64 {
+        let x = self.types[t];
+        let kind = match x.kind {
+            TypeKind.Array(n, e) => {
+                let n2 = self.clone_expr(n);
+                TypeKind.Array(n2, self.clone_type(e))
+            }
+            TypeKind.Slice(e, k) => TypeKind.Slice(self.clone_type(e), k),
+            TypeKind.Ptr(e, k) => TypeKind.Ptr(self.clone_type(e), k),
+            TypeKind.Box(e) => TypeKind.Box(self.clone_type(e)),
+            TypeKind.Dyn(e) => TypeKind.Dyn(self.clone_type(e)),
+            TypeKind.Fn(ps, r) => {
+                let ps2 = self.clone_types(ps);
+                TypeKind.Fn(ps2, self.clone_opt_type(r))
+            }
+            TypeKind.Qualified(e, b, names) => {
+                let e2 = self.clone_type(e);
+                let b2 = self.clone_bound_id(b);
+                TypeKind.Qualified(e2, b2, self.clone_idents(names))
+            }
+            TypeKind.Generic(n, args) => TypeKind.Generic(n, self.clone_types(args)),
+            TypeKind.Tuple(es) => TypeKind.Tuple(self.clone_types(es)),
+            TypeKind.Object(b) => TypeKind.Object(self.clone_bound_id(b)),
+            k => k,
+        };
+        let lts = self.clone_idents(x.lts);
+        self.ty(kind, x.span, lts)
+    }
+
+    pub fn clone_bound(var self, b: BoundRef) -> BoundRef {
+        let args = self.clone_types(b.args);
+        var bs: [dyn]i64 = [];
+        for i in 0..b.bindings.len {
+            let x = self.bindings[self.at(b.bindings, i)];
+            let t = self.clone_type(x.ty);
+            bs.push(put(&self.bindings, Binding { name: x.name, ty: t }));
+        }
+        let bindings = self.list(bs[..]);
+        BoundRef { name: b.name, paren: b.paren, args: args, bindings: bindings, span: b.span }
+    }
+
+    pub fn clone_bound_id(var self, b: i64) -> i64 {
+        let x = self.bounds[b];
+        let c = self.clone_bound(x);
+        put(&self.bounds, c)
+    }
+
+    pub fn clone_bounds(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let b = self.at(l, i);
+            v.push(self.clone_bound_id(b));
+        }
+        self.list(v[..])
+    }
+
+    pub fn clone_generics(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let g = self.generics[self.at(l, i)];
+            let b = self.clone_bounds(g.bounds);
+            v.push(put(&self.generics, GenericParam { name: g.name, bounds: b, span: g.span }));
+        }
+        self.list(v[..])
+    }
+
+    pub fn clone_wheres(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let w = self.wheres[self.at(l, i)];
+            let t = self.clone_type(w.ty);
+            let b = self.clone_bounds(w.bounds);
+            v.push(put(&self.wheres, WherePred { ty: t, bounds: b, span: w.span }));
+        }
+        self.list(v[..])
+    }
+
+    fn clone_exprs(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let e = self.at(l, i);
+            v.push(self.clone_expr(e));
+        }
+        self.list(v[..])
+    }
+
+    fn clone_opt_expr(var self, e: Option<i64>) -> Option<i64> {
+        match e {
+            Some(x) => Some(self.clone_expr(x)),
+            None => None,
+        }
+    }
+
+    fn clone_block(var self, b: i64) -> i64 {
+        let x = self.blocks[b];
+        var v: [dyn]i64 = [];
+        for i in 0..x.stmts.len {
+            let s = self.at(x.stmts, i);
+            v.push(self.clone_stmt(s));
+        }
+        let stmts = self.list(v[..]);
+        let tail = self.clone_opt_expr(x.tail);
+        self.block(stmts, tail, x.span)
+    }
+
+    fn clone_opt_block(var self, b: Option<i64>) -> Option<i64> {
+        match b {
+            Some(x) => Some(self.clone_block(x)),
+            None => None,
+        }
+    }
+
+    fn clone_stmt(var self, s: i64) -> i64 {
+        let st = match self.stmts[s] {
+            Stmt.Let(n, m, t, e) => {
+                let t2 = self.clone_opt_type(t);
+                Stmt.Let(n, m, t2, self.clone_expr(e))
+            }
+            Stmt.Assign(op, p, v, sp) => {
+                let p2 = self.clone_expr(p);
+                Stmt.Assign(op, p2, self.clone_expr(v), sp)
+            }
+            Stmt.Defer(x) => Stmt.Defer(self.clone_stmt(x)),
+            Stmt.WaitUntil(e, sp) => Stmt.WaitUntil(self.clone_expr(e), sp),
+            Stmt.Expr(e, semi) => Stmt.Expr(self.clone_expr(e), semi),
+            Stmt.LetElse(p, m, t, e, els, sp) => {
+                let p2 = self.clone_pat(p);
+                let t2 = self.clone_opt_type(t);
+                let e2 = self.clone_expr(e);
+                Stmt.LetElse(p2, m, t2, e2, self.clone_opt_block(els), sp)
+            }
+        };
+        put(&self.stmts, st)
+    }
+
+    fn clone_pats(var self, l: List) -> List {
+        var v: [dyn]i64 = [];
+        for i in 0..l.len {
+            let p = self.at(l, i);
+            v.push(self.clone_pat(p));
+        }
+        self.list(v[..])
+    }
+
+    fn clone_opt_pats(var self, l: Option<List>) -> Option<List> {
+        match l {
+            Some(x) => Some(self.clone_pats(x)),
+            None => None,
+        }
+    }
+
+    fn clone_opt_pat(var self, p: Option<i64>) -> Option<i64> {
+        match p {
+            Some(x) => Some(self.clone_pat(x)),
+            None => None,
+        }
+    }
+
+    fn clone_pat(var self, p: i64) -> i64 {
+        let x = self.pats[p];
+        let kind = match x.kind {
+            PatKind.Variant(e, v, fs) => PatKind.Variant(e, v, self.clone_opt_pats(fs)),
+            PatKind.Builtin(v, fs) => PatKind.Builtin(v, self.clone_opt_pats(fs)),
+            PatKind.Tuple(ps) => PatKind.Tuple(self.clone_pats(ps)),
+            PatKind.Struct(n, fs, rest) => {
+                var v: [dyn]i64 = [];
+                for i in 0..fs.len {
+                    let f = self.field_pats[self.at(fs, i)];
+                    let q = self.clone_pat(f.pat);
+                    v.push(put(&self.field_pats, FieldPat { name: f.name, pat: q }));
+                }
+                PatKind.Struct(n, self.list(v[..]), rest)
+            }
+            PatKind.Or(ps) => PatKind.Or(self.clone_pats(ps)),
+            PatKind.Range(lo, hi, inc) => {
+                let lo2 = self.clone_opt_pat(lo);
+                PatKind.Range(lo2, self.clone_opt_pat(hi), inc)
+            }
+            PatKind.At(n, q) => PatKind.At(n, self.clone_pat(q)),
+            k => k,
+        };
+        self.pat(kind, x.span)
+    }
+
+    /// A copy of expression `e` and everything under it.
+    pub fn clone_expr(var self, e: i64) -> i64 {
+        let x = self.exprs[e];
+        let kind = match x.kind {
+            ExprKind.AddrOf(a) => ExprKind.AddrOf(self.clone_expr(a)),
+            ExprKind.Deref(a) => ExprKind.Deref(self.clone_expr(a)),
+            ExprKind.BoxNew(a) => ExprKind.BoxNew(self.clone_expr(a)),
+            ExprKind.Alloc(t, n) => {
+                let t2 = self.clone_type(t);
+                ExprKind.Alloc(t2, self.clone_opt_expr(n))
+            }
+            ExprKind.Layout(op, t, f) => ExprKind.Layout(op, self.clone_type(t), f),
+            ExprKind.StructLit(n, fs) => {
+                var v: [dyn]i64 = [];
+                for i in 0..fs.len {
+                    let f = self.field_inits[self.at(fs, i)];
+                    let val = self.clone_expr(f.value);
+                    v.push(put(&self.field_inits, FieldInit { name: f.name, value: val }));
+                }
+                ExprKind.StructLit(n, self.list(v[..]))
+            }
+            ExprKind.ArrayLit(es) => ExprKind.ArrayLit(self.clone_exprs(es)),
+            ExprKind.ArrayRepeat(a, n) => {
+                let a2 = self.clone_expr(a);
+                ExprKind.ArrayRepeat(a2, self.clone_expr(n))
+            }
+            ExprKind.Unary(op, a) => ExprKind.Unary(op, self.clone_expr(a)),
+            ExprKind.Binary(op, a, b) => {
+                let a2 = self.clone_expr(a);
+                ExprKind.Binary(op, a2, self.clone_expr(b))
+            }
+            ExprKind.Cast(a, t) => {
+                let a2 = self.clone_expr(a);
+                ExprKind.Cast(a2, self.clone_type(t))
+            }
+            ExprKind.Call(f, args) => {
+                let f2 = self.clone_expr(f);
+                ExprKind.Call(f2, self.clone_exprs(args))
+            }
+            ExprKind.Field(a, n) => ExprKind.Field(self.clone_expr(a), n),
+            ExprKind.TypeArgs(a, ts) => {
+                let a2 = self.clone_expr(a);
+                ExprKind.TypeArgs(a2, self.clone_types(ts))
+            }
+            ExprKind.Index(a, i) => {
+                let a2 = self.clone_expr(a);
+                ExprKind.Index(a2, self.clone_expr(i))
+            }
+            ExprKind.Slice(a, lo, hi, inc) => {
+                let a2 = self.clone_expr(a);
+                let lo2 = self.clone_opt_expr(lo);
+                ExprKind.Slice(a2, lo2, self.clone_opt_expr(hi), inc)
+            }
+            ExprKind.If(c, b, els) => {
+                let c2 = self.clone_expr(c);
+                let b2 = self.clone_block(b);
+                ExprKind.If(c2, b2, self.clone_opt_expr(els))
+            }
+            ExprKind.While(l, c, b) => {
+                let c2 = self.clone_expr(c);
+                ExprKind.While(l, c2, self.clone_block(b))
+            }
+            ExprKind.Loop(l, b) => ExprKind.Loop(l, self.clone_block(b)),
+            ExprKind.For(l, p, it, b) => {
+                let p2 = self.clone_pat(p);
+                let it2 = match it {
+                    ForIter.Range(lo, hi, inc, ops) => {
+                        let lo2 = self.clone_expr(lo);
+                        let hi2 = self.clone_expr(hi);
+                        var v: [dyn]i64 = [];
+                        for i in 0..ops.len {
+                            let op = match self.range_ops[self.at(ops, i)] {
+                                RangeOp.StepBy(k, sp) => RangeOp.StepBy(self.clone_expr(k), sp),
+                                o => o,
+                            };
+                            v.push(put(&self.range_ops, op));
+                        }
+                        ForIter.Range(lo2, hi2, inc, self.list(v[..]))
+                    }
+                    ForIter.Each(a) => ForIter.Each(self.clone_expr(a)),
+                };
+                ExprKind.For(l, p2, it2, self.clone_block(b))
+            }
+            ExprKind.Block(b) => ExprKind.Block(self.clone_block(b)),
+            ExprKind.LabeledBlock(l, b) => ExprKind.LabeledBlock(l, self.clone_block(b)),
+            ExprKind.Tuple(es) => ExprKind.Tuple(self.clone_exprs(es)),
+            ExprKind.Range(a, b, inc) => {
+                let a2 = self.clone_expr(a);
+                ExprKind.Range(a2, self.clone_expr(b), inc)
+            }
+            ExprKind.Critical(b) => ExprKind.Critical(self.clone_block(b)),
+            ExprKind.Unsafe(b) => ExprKind.Unsafe(self.clone_block(b)),
+            ExprKind.Match(a, arms, broken) => {
+                let a2 = self.clone_expr(a);
+                var v: [dyn]i64 = [];
+                for i in 0..arms.len {
+                    let arm = self.arms[self.at(arms, i)];
+                    let ps = self.clone_pats(arm.pats);
+                    let g = self.clone_opt_expr(arm.guard);
+                    let body = self.clone_expr(arm.body);
+                    v.push(put(&self.arms, Arm { pats: ps, guard: g, body: body }));
+                }
+                ExprKind.Match(a2, self.list(v[..]), broken)
+            }
+            ExprKind.Return(v) => ExprKind.Return(self.clone_opt_expr(v)),
+            ExprKind.Break(l, v) => ExprKind.Break(l, self.clone_opt_expr(v)),
+            ExprKind.WaitChange(w) => {
+                let x = self.waits[w];
+                let reg = self.clone_expr(x.reg);
+                let from = self.clone_opt_expr(x.from);
+                let within = match x.within {
+                    Some(wi) => {
+                        let t = self.clone_expr(wi.time);
+                        Some(Within { time: t, unit: wi.unit, els: self.clone_opt_block(wi.els) })
+                    }
+                    None => None,
+                };
+                ExprKind.WaitChange(put(&self.waits, WaitChange { reg: reg, from: from, within: within }))
+            }
+            ExprKind.Try(a) => ExprKind.Try(self.clone_expr(a)),
+            ExprKind.IfLet(p, a, b, els) => {
+                let p2 = self.clone_pat(p);
+                let a2 = self.clone_expr(a);
+                let b2 = self.clone_block(b);
+                ExprKind.IfLet(p2, a2, b2, self.clone_opt_expr(els))
+            }
+            ExprKind.WhileLet(l, p, a, b) => {
+                let p2 = self.clone_pat(p);
+                let a2 = self.clone_expr(a);
+                ExprKind.WhileLet(l, p2, a2, self.clone_block(b))
+            }
+            ExprKind.Qualified(t, b, names) => {
+                let t2 = self.clone_type(t);
+                let b2 = self.clone_bound_id(b);
+                ExprKind.Qualified(t2, b2, self.clone_idents(names))
+            }
+            ExprKind.Closure(c) => {
+                let x = self.closures[c];
+                var v: [dyn]i64 = [];
+                for i in 0..x.params.len {
+                    let cp = self.closure_params[self.at(x.params, i)];
+                    let p = self.clone_pat(cp.pat);
+                    let t = self.clone_opt_type(cp.ty);
+                    v.push(put(&self.closure_params, ClosureParam { pat: p, ty: t }));
+                }
+                let params = self.list(v[..]);
+                let ret = self.clone_opt_type(x.ret);
+                let body = self.clone_expr(x.body);
+                ExprKind.Closure(put(&self.closures, Closure { move_: x.move_, params: params, ret: ret, body: body, head: x.head }))
+            }
+            k => k,
+        };
+        self.expr(kind, x.span)
+    }
+}

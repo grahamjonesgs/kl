@@ -1,6 +1,7 @@
 //! `klk dump-ast`: the same text as klc's hidden `klc dump-ast` (src/dump.rs),
 //! which prints each node as Rust's `{:?}` does. This file writes that text
 //! for klk's tokens, syntax tree, modules and diagnostics.
+use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, LayoutOp, List, Mode, Module, NumSpan, PatKind, RangeOp, Recv, Stmt, TraitPart, TypeKind, UnOp, ViewKw};
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
 use symtab.{Syms};
@@ -239,4 +240,1252 @@ pub fn diagnostics(out: *String, diags: *const Diags, src: *const Source) {
     append(out, "rendered\n");
     let r = diags.render_all(src);
     append(out, r);
+}
+
+// ---- the syntax tree, as Rust's `{:?}` of ast.rs's types ----------------
+
+/// What printing a node reads: the arenas and the symbols.
+pub struct Ctx<'a> {
+    a: *const Ast,
+    sy: *const Syms,
+}
+
+/// One file's tree: `item`, `use`, `broken`, `impl` and `move_name` lines.
+pub fn tree_lines(o: *String, c: Ctx, m: *const Module) {
+    for it in m.items.iter() {
+        append(o, "item ");
+        item(o, c, *it);
+        append(o, "\n");
+    }
+    for u in m.uses.iter() {
+        append(o, "use Use { name: ");
+        ident(o, c, u.name);
+        append(o, ", names: ");
+        idents(o, c, u.names);
+        append(o, ", listed: ", u.listed, ", span: ");
+        dspan(o, u.span);
+        append(o, " }\n");
+    }
+    for b in m.broken.iter() {
+        append(o, "broken ");
+        dstr(o, *b);
+        append(o, "\n");
+    }
+    for h in m.impls.iter() {
+        append(o, "impl ImplHeader { ty: ");
+        ident(o, c, h.ty);
+        append(o, ", generics: ");
+        generics(o, c, h.generics);
+        append(o, ", args: ");
+        idents(o, c, h.args);
+        append(o, ", lifetimes: ");
+        lifetimes(o, c, h.lifetimes);
+        append(o, ", arg_lts: ");
+        idents(o, c, h.arg_lts);
+        append(o, " }\n");
+    }
+    for mv in m.move_names.iter() {
+        append(o, "move_name (");
+        dspan(o, mv.a);
+        append(o, ", ");
+        dspan(o, mv.b);
+        append(o, ")\n");
+    }
+}
+
+fn name(o: *String, c: Ctx, n: i64) {
+    dstr(o, c.sy.text(n));
+}
+
+fn ident(o: *String, c: Ctx, id: Ident) {
+    append(o, "Ident { name: ");
+    name(o, c, id.name);
+    append(o, ", span: ");
+    dspan(o, id.span);
+    append(o, " }");
+}
+
+fn opt_ident(o: *String, c: Ctx, id: Option<Ident>) {
+    match id {
+        Some(i) => {
+            append(o, "Some(");
+            ident(o, c, i);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+}
+
+fn opt_span(o: *String, s: Option<Span>) {
+    match s {
+        Some(x) => {
+            append(o, "Some(");
+            dspan(o, x);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+}
+
+/// `[a, b]`, each element printed by `f`.
+fn each(o: *String, c: Ctx, l: List, f: fn(*String, Ctx, i64)) {
+    append(o, "[");
+    for i in 0..l.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        f(o, c, c.a.at(l, i));
+    }
+    append(o, "]");
+}
+
+/// `Some(x)` or `None` of a node id, `x` printed by `f`.
+fn opt(o: *String, c: Ctx, x: Option<i64>, f: fn(*String, Ctx, i64)) {
+    match x {
+        Some(v) => {
+            append(o, "Some(");
+            f(o, c, v);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+}
+
+fn ident_at(o: *String, c: Ctx, i: i64) {
+    ident(o, c, c.a.idents[i]);
+}
+
+fn idents(o: *String, c: Ctx, l: List) {
+    each(o, c, l, ident_at);
+}
+
+fn num(o: *String, n: NumSpan) {
+    append(o, "(");
+    n.v.udec(o);
+    append(o, ", ");
+    dspan(o, n.span);
+    append(o, ")");
+}
+
+fn opt_num(o: *String, n: Option<NumSpan>) {
+    match n {
+        Some(x) => {
+            append(o, "Some(");
+            num(o, x);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+}
+
+fn lifetime(o: *String, c: Ctx, i: i64) {
+    let l = c.a.lifetimes[i];
+    append(o, "LifetimeParam { name: ");
+    ident(o, c, l.name);
+    append(o, ", bounds: ");
+    idents(o, c, l.bounds);
+    append(o, " }");
+}
+
+fn lifetimes(o: *String, c: Ctx, l: List) {
+    each(o, c, l, lifetime);
+}
+
+fn generic(o: *String, c: Ctx, i: i64) {
+    let g = c.a.generics[i];
+    append(o, "GenericParam { name: ");
+    ident(o, c, g.name);
+    append(o, ", bounds: ");
+    each(o, c, g.bounds, bound_at);
+    append(o, ", span: ");
+    dspan(o, g.span);
+    append(o, " }");
+}
+
+fn generics(o: *String, c: Ctx, l: List) {
+    each(o, c, l, generic);
+}
+
+fn bound(o: *String, c: Ctx, b: BoundRef) {
+    append(o, "BoundRef { name: ");
+    ident(o, c, b.name);
+    append(o, ", paren: ");
+    opt_span(o, b.paren);
+    append(o, ", args: ");
+    each(o, c, b.args, ty);
+    append(o, ", bindings: ");
+    each(o, c, b.bindings, binding);
+    append(o, ", span: ");
+    dspan(o, b.span);
+    append(o, " }");
+}
+
+fn bound_at(o: *String, c: Ctx, i: i64) {
+    bound(o, c, c.a.bounds[i]);
+}
+
+fn binding(o: *String, c: Ctx, i: i64) {
+    let b = c.a.bindings[i];
+    append(o, "(");
+    ident(o, c, b.name);
+    append(o, ", ");
+    ty(o, c, b.ty);
+    append(o, ")");
+}
+
+fn where_pred(o: *String, c: Ctx, i: i64) {
+    let w = c.a.wheres[i];
+    append(o, "WherePred { ty: ");
+    ty(o, c, w.ty);
+    append(o, ", bounds: ");
+    each(o, c, w.bounds, bound_at);
+    append(o, ", span: ");
+    dspan(o, w.span);
+    append(o, " }");
+}
+
+fn trait_param(o: *String, c: Ctx, i: i64) {
+    let p = c.a.trait_params[i];
+    append(o, "TraitParam { name: ");
+    ident(o, c, p.name);
+    append(o, ", default: ");
+    opt(o, c, p.default, ty);
+    append(o, " }");
+}
+
+fn assoc_type(o: *String, c: Ctx, i: i64) {
+    let x = c.a.assoc_types[i];
+    append(o, "AssocTypeDecl { name: ");
+    ident(o, c, x.name);
+    append(o, ", bounds: ");
+    each(o, c, x.bounds, bound_at);
+    append(o, ", span: ");
+    dspan(o, x.span);
+    append(o, " }");
+}
+
+fn const_decl(o: *String, c: Ctx, i: i64) {
+    let x = c.a.consts[i];
+    append(o, "ConstDecl { name: ");
+    ident(o, c, x.name);
+    append(o, ", ty: ");
+    ty(o, c, x.ty);
+    append(o, ", value: ");
+    opt(o, c, x.value, expr);
+    append(o, ", public: ", x.public, ", span: ");
+    dspan(o, x.span);
+    append(o, " }");
+}
+
+fn attr(o: *String, c: Ctx, i: i64) {
+    let x = c.a.attrs[i];
+    append(o, "Attr { name: ");
+    ident(o, c, x.name);
+    append(o, ", args: ");
+    match x.args {
+        Some(l) => {
+            append(o, "Some(");
+            each(o, c, l, attr_arg);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", value: ");
+    match x.value {
+        Some(v) => {
+            append(o, "Some((");
+            dbytes(o, c.sy.text(v.sym));
+            append(o, ", ");
+            dspan(o, v.span);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", unsafe_: ");
+    opt_span(o, x.unsafe_);
+    append(o, ", span: ");
+    dspan(o, x.span);
+    append(o, " }");
+}
+
+fn attr_arg(o: *String, c: Ctx, i: i64) {
+    match c.a.attr_args[i] {
+        AttrArg.Word(id) => {
+            append(o, "Word(");
+            ident(o, c, id);
+            append(o, ")");
+        }
+        AttrArg.Int(v, s) => {
+            append(o, "Int(");
+            v.udec(o);
+            append(o, ", ");
+            dspan(o, s);
+            append(o, ")");
+        }
+        AttrArg.Call(id, l, s) => {
+            append(o, "Call(");
+            ident(o, c, id);
+            append(o, ", ");
+            each(o, c, l, attr_arg);
+            append(o, ", ");
+            dspan(o, s);
+            append(o, ")");
+        }
+    }
+}
+
+fn param(o: *String, c: Ctx, i: i64) {
+    let p = c.a.params[i];
+    append(o, "Param { name: ");
+    ident(o, c, p.name);
+    append(o, ", ty: ");
+    ty(o, c, p.ty);
+    append(o, " }");
+}
+
+fn t_outlives(o: *String, c: Ctx, i: i64) {
+    let t = c.a.t_outlives[i];
+    append(o, "(");
+    name(o, c, t.name);
+    append(o, ", ");
+    ident(o, c, t.lt);
+    append(o, ")");
+}
+
+fn field_decl(o: *String, c: Ctx, i: i64) {
+    let f = c.a.fields[i];
+    append(o, "FieldDecl { name: ");
+    ident(o, c, f.name);
+    append(o, ", ty: ");
+    ty(o, c, f.ty);
+    append(o, ", bits: ");
+    opt_num(o, f.bits);
+    append(o, " }");
+}
+
+fn variant_decl(o: *String, c: Ctx, i: i64) {
+    let v = c.a.variants[i];
+    append(o, "VariantDecl { name: ");
+    ident(o, c, v.name);
+    append(o, ", fields: ");
+    match v.fields {
+        Some(l) => {
+            append(o, "Some(");
+            each(o, c, l, ty);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", value: ");
+    match v.value {
+        Some(n) => {
+            append(o, "Some((");
+            n.v.sdec(o);
+            append(o, ", ");
+            dspan(o, n.span);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, " }");
+}
+
+fn mode_name(m: Mode) -> str {
+    match m {
+        Mode.R => "R",
+        Mode.W => "W",
+        Mode.RW => "RW",
+    }
+}
+
+fn reg_mode(o: *String, c: Ctx, i: i64) {
+    let m = c.a.reg_modes[i];
+    append(o, "(", mode_name(m.mode), ", ");
+    opt(o, c, m.ty, ty);
+    append(o, ", ");
+    dspan(o, m.span);
+    append(o, ")");
+}
+
+fn reg_field(o: *String, c: Ctx, i: i64) {
+    let f = c.a.reg_fields[i];
+    append(o, "RegFieldDecl { name: ");
+    ident(o, c, f.name);
+    append(o, ", hi: ", f.hi, ", lo: ", f.lo, ", single: ", f.single, ", ty: ");
+    opt(o, c, f.ty, ty);
+    append(o, ", span: ");
+    dspan(o, f.span);
+    append(o, " }");
+}
+
+fn reg_decl(o: *String, c: Ctx, i: i64) {
+    let r = c.a.regs[i];
+    append(o, "RegDecl { name: ");
+    ident(o, c, r.name);
+    append(o, ", modes: ");
+    each(o, c, r.modes, reg_mode);
+    append(o, ", offset: ");
+    num(o, r.offset);
+    append(o, ", attrs: ");
+    idents(o, c, r.attrs);
+    append(o, ", fields: ");
+    each(o, c, r.fields, reg_field);
+    append(o, " }");
+}
+
+fn irq_decl(o: *String, c: Ctx, i: i64) {
+    let q = c.a.irqs[i];
+    append(o, "IrqDecl { name: ");
+    ident(o, c, q.name);
+    append(o, ", source: ");
+    num(o, q.source);
+    append(o, ", ack: ");
+    match q.ack {
+        Some(k) => {
+            append(o, "Some((");
+            ident(o, c, k.dev);
+            append(o, ", ");
+            ident(o, c, k.reg);
+            append(o, ", ");
+            num(o, k.v);
+            append(o, "))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, " }");
+}
+
+fn trait_part(o: *String, p: Option<TraitPart>) {
+    match p {
+        Some(TraitPart.Decl(b)) => append(o, "Some(Decl { provided: ", b, " })"),
+        Some(TraitPart.Impl(id)) => append(o, "Some(Impl { id: ", id, " })"),
+        None => append(o, "None"),
+    }
+}
+
+fn item(o: *String, c: Ctx, it: Item) {
+    match it {
+        Item.Fn(f) => {
+            append(o, "Fn(FnDecl { name: ");
+            ident(o, c, f.name);
+            append(o, ", public: ", f.public, ", generics: ");
+            generics(o, c, f.generics);
+            append(o, ", lifetimes: ");
+            lifetimes(o, c, f.lifetimes);
+            append(o, ", abi: ");
+            match f.abi {
+                FnAbi.Kl => append(o, "Kl"),
+                FnAbi.Extern(s) => {
+                    append(o, "Extern(");
+                    dspan(o, s);
+                    append(o, ")");
+                }
+                FnAbi.Export(s) => {
+                    append(o, "Export(");
+                    dspan(o, s);
+                    append(o, ")");
+                }
+                FnAbi.Intrinsic => append(o, "Intrinsic"),
+            }
+            append(o, ", unsafe_: ");
+            opt_span(o, f.unsafe_);
+            append(o, ", params: ");
+            each(o, c, f.params, param);
+            append(o, ", variadic: ");
+            opt_span(o, f.variadic);
+            append(o, ", ret: ");
+            opt(o, c, f.ret, ty);
+            append(o, ", wheres: ");
+            each(o, c, f.wheres, where_pred);
+            append(o, ", t_outlives: ");
+            each(o, c, f.t_outlives, t_outlives);
+            append(o, ", body: ");
+            block(o, c, f.body);
+            append(o, ", method: ");
+            match f.method {
+                Some(m) => {
+                    append(o, "Some(MethodDecl { ty: ");
+                    ident(o, c, m.ty);
+                    append(o, ", recv: ");
+                    match m.recv {
+                        Some(r) => {
+                            let k = match r.recv {
+                                Recv.Ref => "Ref",
+                                Recv.Mut => "Mut",
+                                Recv.Value => "Value",
+                            };
+                            append(o, "Some((", k, ", ");
+                            dspan(o, r.span);
+                            append(o, "))");
+                        }
+                        None => append(o, "None"),
+                    }
+                    append(o, ", generics: ");
+                    generics(o, c, m.generics);
+                    append(o, ", args: ");
+                    idents(o, c, m.args);
+                    append(o, ", lifetimes: ");
+                    lifetimes(o, c, m.lifetimes);
+                    append(o, ", trait_: ");
+                    trait_part(o, m.trait_);
+                    append(o, ", wheres: ");
+                    each(o, c, m.wheres, where_pred);
+                    append(o, " })");
+                }
+                None => append(o, "None"),
+            }
+            append(o, ", test: ");
+            opt_span(o, f.test);
+            append(o, ", attrs: ");
+            each(o, c, f.attrs, attr);
+            append(o, " })");
+        }
+        Item.Struct(d) => {
+            append(o, "Struct(StructDecl { name: ");
+            ident(o, c, d.name);
+            append(o, ", public: ", d.public, ", generics: ");
+            generics(o, c, d.generics);
+            append(o, ", views: ");
+            opt_ident(o, c, d.views);
+            append(o, ", lifetimes: ");
+            lifetimes(o, c, d.lifetimes);
+            append(o, ", fields: ");
+            each(o, c, d.fields, field_decl);
+            append(o, ", attrs: ");
+            each(o, c, d.attrs, attr);
+            append(o, ", union: ");
+            opt_span(o, d.union);
+            append(o, " })");
+        }
+        Item.Enum(d) => {
+            append(o, "Enum(EnumDecl { name: ");
+            ident(o, c, d.name);
+            append(o, ", public: ", d.public, ", generics: ");
+            generics(o, c, d.generics);
+            append(o, ", views: ");
+            opt_ident(o, c, d.views);
+            append(o, ", lifetimes: ");
+            lifetimes(o, c, d.lifetimes);
+            append(o, ", tag: ");
+            opt(o, c, d.tag, ty);
+            append(o, ", variants: ");
+            each(o, c, d.variants, variant_decl);
+            append(o, ", attrs: ");
+            each(o, c, d.attrs, attr);
+            append(o, " })");
+        }
+        Item.Device(d) => {
+            append(o, "Device(DeviceDecl { name: ");
+            ident(o, c, d.name);
+            append(o, ", base: ");
+            num(o, d.base);
+            append(o, ", regs: ");
+            each(o, c, d.regs, reg_decl);
+            append(o, ", irqs: ");
+            each(o, c, d.irqs, irq_decl);
+            append(o, " })");
+        }
+        Item.Global(g) => {
+            append(o, "Global(GlobalDecl { name: ");
+            ident(o, c, g.name);
+            append(o, ", public: ", g.public, ", mutable: ", g.mutable, ", shared: ");
+            opt_span(o, g.shared);
+            append(o, ", ty: ");
+            opt(o, c, g.ty, ty);
+            append(o, ", init: ");
+            expr(o, c, g.init);
+            append(o, ", attrs: ");
+            each(o, c, g.attrs, attr);
+            append(o, ", extern_: ");
+            opt_span(o, g.extern_);
+            append(o, ", owner: ");
+            opt_ident(o, c, g.owner);
+            append(o, " })");
+        }
+        Item.Interrupt(d) => {
+            append(o, "Interrupt(InterruptDecl { device: ");
+            ident(o, c, d.device);
+            append(o, ", source: ");
+            ident(o, c, d.source);
+            append(o, ", body: ");
+            block(o, c, d.body);
+            append(o, ", span: ");
+            dspan(o, d.span);
+            append(o, " })");
+        }
+        Item.Every(d) => {
+            append(o, "Every(EveryDecl { period: ");
+            num(o, d.period);
+            append(o, ", unit: ");
+            ident(o, c, d.unit);
+            append(o, ", body: ");
+            block(o, c, d.body);
+            append(o, ", span: ");
+            dspan(o, d.span);
+            append(o, " })");
+        }
+        Item.Trait(d) => {
+            append(o, "Trait(TraitDecl { name: ");
+            ident(o, c, d.name);
+            append(o, ", public: ", d.public, ", params: ");
+            each(o, c, d.params, trait_param);
+            append(o, ", supers: ");
+            each(o, c, d.supers, bound_at);
+            append(o, ", methods: ");
+            idents(o, c, d.methods);
+            append(o, ", assoc: ");
+            each(o, c, d.assoc, assoc_type);
+            append(o, ", consts: ");
+            each(o, c, d.consts, const_decl);
+            append(o, ", span: ");
+            dspan(o, d.span);
+            append(o, " })");
+        }
+        Item.Impl(d) => {
+            append(o, "Impl(ImplDecl { id: ", d.id, ", generics: ");
+            generics(o, c, d.generics);
+            append(o, ", lifetimes: ");
+            lifetimes(o, c, d.lifetimes);
+            append(o, ", trait_: ");
+            bound(o, c, d.trait_);
+            append(o, ", head: ");
+            ty(o, c, d.head);
+            append(o, ", methods: ");
+            idents(o, c, d.methods);
+            append(o, ", assoc: ");
+            each(o, c, d.assoc, binding);
+            append(o, ", consts: ");
+            each(o, c, d.consts, const_decl);
+            append(o, ", wheres: ");
+            each(o, c, d.wheres, where_pred);
+            append(o, ", span: ");
+            dspan(o, d.span);
+            append(o, " })");
+        }
+    }
+}
+
+fn kw_name(k: ViewKw) -> str {
+    match k {
+        ViewKw.Plain => "Plain",
+        ViewKw.Const => "Const",
+        ViewKw.Raw => "Raw",
+    }
+}
+
+fn ty(o: *String, c: Ctx, i: i64) {
+    let t = c.a.types[i];
+    append(o, "TypeExpr { kind: ");
+    match t.kind {
+        TypeKind.Name(n) => {
+            append(o, "Name(");
+            name(o, c, n);
+            append(o, ")");
+        }
+        TypeKind.Array(n, e) => {
+            append(o, "Array(");
+            expr(o, c, n);
+            append(o, ", ");
+            ty(o, c, e);
+            append(o, ")");
+        }
+        TypeKind.Slice(e, k) => {
+            append(o, "Slice(");
+            ty(o, c, e);
+            append(o, ", ", kw_name(k), ")");
+        }
+        TypeKind.Ptr(e, k) => {
+            append(o, "Ptr(");
+            ty(o, c, e);
+            append(o, ", ", kw_name(k), ")");
+        }
+        TypeKind.Box(e) => {
+            append(o, "Box(");
+            ty(o, c, e);
+            append(o, ")");
+        }
+        TypeKind.Dyn(e) => {
+            append(o, "Dyn(");
+            ty(o, c, e);
+            append(o, ")");
+        }
+        TypeKind.Fn(ps, r) => {
+            append(o, "Fn(");
+            each(o, c, ps, ty);
+            append(o, ", ");
+            opt(o, c, r, ty);
+            append(o, ")");
+        }
+        TypeKind.Qualified(e, b, ns) => {
+            append(o, "Qualified(");
+            ty(o, c, e);
+            append(o, ", ");
+            bound_at(o, c, b);
+            append(o, ", ");
+            idents(o, c, ns);
+            append(o, ")");
+        }
+        TypeKind.Generic(n, args) => {
+            append(o, "Generic(");
+            ident(o, c, n);
+            append(o, ", ");
+            each(o, c, args, ty);
+            append(o, ")");
+        }
+        TypeKind.Unit => append(o, "Unit"),
+        TypeKind.Tuple(es) => {
+            append(o, "Tuple(");
+            each(o, c, es, ty);
+            append(o, ")");
+        }
+        TypeKind.Never => append(o, "Never"),
+        TypeKind.Object(b) => {
+            append(o, "Object(");
+            bound_at(o, c, b);
+            append(o, ")");
+        }
+    }
+    append(o, ", span: ");
+    dspan(o, t.span);
+    append(o, ", lts: ");
+    idents(o, c, t.lts);
+    append(o, " }");
+}
+
+fn block(o: *String, c: Ctx, i: i64) {
+    let b = c.a.blocks[i];
+    append(o, "Block { stmts: ");
+    each(o, c, b.stmts, stmt);
+    append(o, ", tail: ");
+    opt(o, c, b.tail, expr);
+    append(o, ", span: ");
+    dspan(o, b.span);
+    append(o, " }");
+}
+
+fn binop_name(op: BinOp) -> str {
+    match op {
+        BinOp.Add => "Add",
+        BinOp.Sub => "Sub",
+        BinOp.Mul => "Mul",
+        BinOp.Div => "Div",
+        BinOp.Rem => "Rem",
+        BinOp.And => "And",
+        BinOp.Or => "Or",
+        BinOp.Xor => "Xor",
+        BinOp.Shl => "Shl",
+        BinOp.Shr => "Shr",
+        BinOp.Eq => "Eq",
+        BinOp.Ne => "Ne",
+        BinOp.Lt => "Lt",
+        BinOp.Le => "Le",
+        BinOp.Gt => "Gt",
+        BinOp.Ge => "Ge",
+        BinOp.LogAnd => "LogAnd",
+        BinOp.LogOr => "LogOr",
+    }
+}
+
+fn opt_type(o: *String, c: Ctx, t: Option<i64>) {
+    opt(o, c, t, ty);
+}
+
+fn stmt(o: *String, c: Ctx, i: i64) {
+    match c.a.stmts[i] {
+        Stmt.Let(n, m, t, e) => {
+            append(o, "Let { name: ");
+            ident(o, c, n);
+            append(o, ", mutable: ", m, ", ty: ");
+            opt_type(o, c, t);
+            append(o, ", init: ");
+            expr(o, c, e);
+            append(o, " }");
+        }
+        Stmt.Assign(op, p, v, s) => {
+            append(o, "Assign { op: ");
+            match op {
+                Some(b) => append(o, "Some(", binop_name(b), ")"),
+                None => append(o, "None"),
+            }
+            append(o, ", place: ");
+            expr(o, c, p);
+            append(o, ", value: ");
+            expr(o, c, v);
+            append(o, ", span: ");
+            dspan(o, s);
+            append(o, " }");
+        }
+        Stmt.Defer(s) => {
+            append(o, "Defer(");
+            stmt(o, c, s);
+            append(o, ")");
+        }
+        Stmt.WaitUntil(e, s) => {
+            append(o, "WaitUntil(");
+            expr(o, c, e);
+            append(o, ", ");
+            dspan(o, s);
+            append(o, ")");
+        }
+        Stmt.Expr(e, semi) => {
+            append(o, "Expr { expr: ");
+            expr(o, c, e);
+            append(o, ", semi: ", semi, " }");
+        }
+        Stmt.LetElse(p, m, t, e, els, s) => {
+            append(o, "LetElse { pat: ");
+            pat(o, c, p);
+            append(o, ", mutable: ", m, ", ty: ");
+            opt_type(o, c, t);
+            append(o, ", init: ");
+            expr(o, c, e);
+            append(o, ", els: ");
+            opt(o, c, els, block);
+            append(o, ", span: ");
+            dspan(o, s);
+            append(o, " }");
+        }
+    }
+}
+
+fn pat(o: *String, c: Ctx, i: i64) {
+    let p = c.a.pats[i];
+    append(o, "Pattern { kind: ");
+    match p.kind {
+        PatKind.Wild => append(o, "Wild"),
+        PatKind.Bind(id) => {
+            append(o, "Bind(");
+            ident(o, c, id);
+            append(o, ")");
+        }
+        PatKind.Int(v) => {
+            append(o, "Int(");
+            v.sdec(o);
+            append(o, ")");
+        }
+        PatKind.Bool(b) => append(o, "Bool(", b, ")"),
+        PatKind.Variant(e, v, fs) => {
+            append(o, "Variant { enum_name: ");
+            ident(o, c, e);
+            append(o, ", variant: ");
+            ident(o, c, v);
+            append(o, ", fields: ");
+            opt_pats(o, c, fs);
+            append(o, " }");
+        }
+        PatKind.Builtin(v, fs) => {
+            append(o, "Builtin { variant: ");
+            ident(o, c, v);
+            append(o, ", fields: ");
+            opt_pats(o, c, fs);
+            append(o, " }");
+        }
+        PatKind.Unit => append(o, "Unit"),
+        PatKind.Tuple(ps) => {
+            append(o, "Tuple(");
+            each(o, c, ps, pat);
+            append(o, ")");
+        }
+        PatKind.Struct(n, fs, rest) => {
+            append(o, "Struct { name: ");
+            ident(o, c, n);
+            append(o, ", fields: ");
+            each(o, c, fs, field_pat);
+            append(o, ", rest: ", rest, " }");
+        }
+        PatKind.Str(s) => {
+            append(o, "Str(");
+            dbytes(o, c.sy.text(s));
+            append(o, ")");
+        }
+        PatKind.Or(ps) => {
+            append(o, "Or(");
+            each(o, c, ps, pat);
+            append(o, ")");
+        }
+        PatKind.Range(lo, hi, inc) => {
+            append(o, "Range { lo: ");
+            opt(o, c, lo, pat);
+            append(o, ", hi: ");
+            opt(o, c, hi, pat);
+            append(o, ", inclusive: ", inc, " }");
+        }
+        PatKind.At(id, q) => {
+            append(o, "At(");
+            ident(o, c, id);
+            append(o, ", ");
+            pat(o, c, q);
+            append(o, ")");
+        }
+        PatKind.Rest => append(o, "Rest"),
+    }
+    append(o, ", span: ");
+    dspan(o, p.span);
+    append(o, " }");
+}
+
+fn opt_pats(o: *String, c: Ctx, l: Option<List>) {
+    match l {
+        Some(x) => {
+            append(o, "Some(");
+            each(o, c, x, pat);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+}
+
+fn field_pat(o: *String, c: Ctx, i: i64) {
+    let f = c.a.field_pats[i];
+    append(o, "(");
+    ident(o, c, f.name);
+    append(o, ", ");
+    pat(o, c, f.pat);
+    append(o, ")");
+}
+
+fn field_init(o: *String, c: Ctx, i: i64) {
+    let f = c.a.field_inits[i];
+    append(o, "(");
+    ident(o, c, f.name);
+    append(o, ", ");
+    expr(o, c, f.value);
+    append(o, ")");
+}
+
+fn arm(o: *String, c: Ctx, i: i64) {
+    let x = c.a.arms[i];
+    append(o, "Arm { pats: ");
+    each(o, c, x.pats, pat);
+    append(o, ", guard: ");
+    opt(o, c, x.guard, expr);
+    append(o, ", body: ");
+    expr(o, c, x.body);
+    append(o, " }");
+}
+
+fn range_op(o: *String, c: Ctx, i: i64) {
+    match c.a.range_ops[i] {
+        RangeOp.Rev(s) => {
+            append(o, "Rev(");
+            dspan(o, s);
+            append(o, ")");
+        }
+        RangeOp.StepBy(e, s) => {
+            append(o, "StepBy(");
+            expr(o, c, e);
+            append(o, ", ");
+            dspan(o, s);
+            append(o, ")");
+        }
+    }
+}
+
+fn closure_param(o: *String, c: Ctx, i: i64) {
+    let p = c.a.closure_params[i];
+    append(o, "(");
+    pat(o, c, p.pat);
+    append(o, ", ");
+    opt(o, c, p.ty, ty);
+    append(o, ")");
+}
+
+/// `name(a, b)` of exprs: the shape of most variants.
+fn e1(o: *String, c: Ctx, n: str, a: i64) {
+    append(o, n, "(");
+    expr(o, c, a);
+    append(o, ")");
+}
+
+fn e2(o: *String, c: Ctx, n: str, a: i64, b: i64) {
+    append(o, n, "(");
+    expr(o, c, a);
+    append(o, ", ");
+    expr(o, c, b);
+    append(o, ")");
+}
+
+fn b1(o: *String, c: Ctx, n: str, b: i64) {
+    append(o, n, "(");
+    block(o, c, b);
+    append(o, ")");
+}
+
+fn expr(o: *String, c: Ctx, i: i64) {
+    let x = c.a.exprs[i];
+    append(o, "Expr { kind: ");
+    match x.kind {
+        ExprKind.Int(v) => {
+            append(o, "Int(");
+            v.udec(o);
+            append(o, ")");
+        }
+        ExprKind.Float(b) => append(o, "Float(", b, ")"),
+        ExprKind.Char(ch) => append(o, "Char(", ch, ")"),
+        ExprKind.Bool(b) => append(o, "Bool(", b, ")"),
+        ExprKind.Str(s) => {
+            append(o, "Str(");
+            dbytes(o, c.sy.text(s));
+            append(o, ")");
+        }
+        ExprKind.Name(n) => {
+            append(o, "Name(");
+            name(o, c, n);
+            append(o, ")");
+        }
+        ExprKind.Null => append(o, "Null"),
+        ExprKind.AddrOf(a) => e1(o, c, "AddrOf", a),
+        ExprKind.Deref(a) => e1(o, c, "Deref", a),
+        ExprKind.BoxNew(a) => e1(o, c, "BoxNew", a),
+        ExprKind.Alloc(t, n) => {
+            append(o, "Alloc(");
+            ty(o, c, t);
+            append(o, ", ");
+            opt(o, c, n, expr);
+            append(o, ")");
+        }
+        ExprKind.Layout(op, t, f) => {
+            let k = match op {
+                LayoutOp.SizeOf => "SizeOf",
+                LayoutOp.AlignOf => "AlignOf",
+                LayoutOp.OffsetOf => "OffsetOf",
+            };
+            append(o, "Layout(", k, ", ");
+            ty(o, c, t);
+            append(o, ", ");
+            opt_ident(o, c, f);
+            append(o, ")");
+        }
+        ExprKind.StructLit(n, fs) => {
+            append(o, "StructLit { name: ");
+            ident(o, c, n);
+            append(o, ", fields: ");
+            each(o, c, fs, field_init);
+            append(o, " }");
+        }
+        ExprKind.ArrayLit(es) => {
+            append(o, "ArrayLit(");
+            each(o, c, es, expr);
+            append(o, ")");
+        }
+        ExprKind.ArrayRepeat(a, n) => e2(o, c, "ArrayRepeat", a, n),
+        ExprKind.Unary(op, a) => {
+            let k = match op {
+                UnOp.Neg => "Neg",
+                UnOp.Not => "Not",
+            };
+            append(o, "Unary(", k, ", ");
+            expr(o, c, a);
+            append(o, ")");
+        }
+        ExprKind.Binary(op, a, b) => {
+            append(o, "Binary(", binop_name(op), ", ");
+            expr(o, c, a);
+            append(o, ", ");
+            expr(o, c, b);
+            append(o, ")");
+        }
+        ExprKind.Cast(a, t) => {
+            append(o, "Cast(");
+            expr(o, c, a);
+            append(o, ", ");
+            ty(o, c, t);
+            append(o, ")");
+        }
+        ExprKind.Call(f, args) => {
+            append(o, "Call(");
+            expr(o, c, f);
+            append(o, ", ");
+            each(o, c, args, expr);
+            append(o, ")");
+        }
+        ExprKind.Field(a, n) => {
+            append(o, "Field(");
+            expr(o, c, a);
+            append(o, ", ");
+            ident(o, c, n);
+            append(o, ")");
+        }
+        ExprKind.TypeArgs(a, ts) => {
+            append(o, "TypeArgs(");
+            expr(o, c, a);
+            append(o, ", ");
+            each(o, c, ts, ty);
+            append(o, ")");
+        }
+        ExprKind.Index(a, b) => e2(o, c, "Index", a, b),
+        ExprKind.Slice(a, lo, hi, inc) => {
+            append(o, "Slice(");
+            expr(o, c, a);
+            append(o, ", ");
+            opt(o, c, lo, expr);
+            append(o, ", ");
+            opt(o, c, hi, expr);
+            append(o, ", ", inc, ")");
+        }
+        ExprKind.If(cond, b, els) => {
+            append(o, "If(");
+            expr(o, c, cond);
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ", ");
+            opt(o, c, els, expr);
+            append(o, ")");
+        }
+        ExprKind.While(l, cond, b) => {
+            append(o, "While(");
+            opt_ident(o, c, l);
+            append(o, ", ");
+            expr(o, c, cond);
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ")");
+        }
+        ExprKind.Loop(l, b) => {
+            append(o, "Loop(");
+            opt_ident(o, c, l);
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ")");
+        }
+        ExprKind.For(l, p, it, b) => {
+            append(o, "For(");
+            opt_ident(o, c, l);
+            append(o, ", ");
+            pat(o, c, p);
+            append(o, ", ");
+            match it {
+                ForIter.Range(lo, hi, inc, ops) => {
+                    append(o, "Range(");
+                    expr(o, c, lo);
+                    append(o, ", ");
+                    expr(o, c, hi);
+                    append(o, ", ", inc, ", ");
+                    each(o, c, ops, range_op);
+                    append(o, ")");
+                }
+                ForIter.Each(a) => e1(o, c, "Each", a),
+            }
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ")");
+        }
+        ExprKind.Block(b) => b1(o, c, "Block", b),
+        ExprKind.LabeledBlock(l, b) => {
+            append(o, "LabeledBlock(");
+            ident(o, c, l);
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ")");
+        }
+        ExprKind.Tuple(es) => {
+            append(o, "Tuple(");
+            each(o, c, es, expr);
+            append(o, ")");
+        }
+        ExprKind.Range(a, b, inc) => {
+            append(o, "Range(");
+            expr(o, c, a);
+            append(o, ", ");
+            expr(o, c, b);
+            append(o, ", ", inc, ")");
+        }
+        ExprKind.Critical(b) => b1(o, c, "Critical", b),
+        ExprKind.Unsafe(b) => b1(o, c, "Unsafe", b),
+        ExprKind.Match(a, arms, broken) => {
+            append(o, "Match(");
+            expr(o, c, a);
+            append(o, ", ");
+            each(o, c, arms, arm);
+            append(o, ", ", broken, ")");
+        }
+        ExprKind.Return(v) => {
+            append(o, "Return(");
+            opt(o, c, v, expr);
+            append(o, ")");
+        }
+        ExprKind.Break(l, v) => {
+            append(o, "Break(");
+            opt_ident(o, c, l);
+            append(o, ", ");
+            opt(o, c, v, expr);
+            append(o, ")");
+        }
+        ExprKind.Continue(l) => {
+            append(o, "Continue(");
+            opt_ident(o, c, l);
+            append(o, ")");
+        }
+        ExprKind.WaitChange(w) => {
+            let x = c.a.waits[w];
+            append(o, "WaitChange(WaitChange { reg: ");
+            expr(o, c, x.reg);
+            append(o, ", from: ");
+            opt(o, c, x.from, expr);
+            append(o, ", within: ");
+            match x.within {
+                Some(wi) => {
+                    append(o, "Some((");
+                    expr(o, c, wi.time);
+                    append(o, ", ");
+                    ident(o, c, wi.unit);
+                    append(o, ", ");
+                    opt(o, c, wi.els, block);
+                    append(o, "))");
+                }
+                None => append(o, "None"),
+            }
+            append(o, " })");
+        }
+        ExprKind.Try(a) => e1(o, c, "Try", a),
+        ExprKind.IfLet(p, a, b, els) => {
+            append(o, "IfLet(");
+            pat(o, c, p);
+            append(o, ", ");
+            expr(o, c, a);
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ", ");
+            opt(o, c, els, expr);
+            append(o, ")");
+        }
+        ExprKind.WhileLet(l, p, a, b) => {
+            append(o, "WhileLet(");
+            opt_ident(o, c, l);
+            append(o, ", ");
+            pat(o, c, p);
+            append(o, ", ");
+            expr(o, c, a);
+            append(o, ", ");
+            block(o, c, b);
+            append(o, ")");
+        }
+        ExprKind.Unit => append(o, "Unit"),
+        ExprKind.Qualified(t, b, ns) => {
+            append(o, "Qualified(");
+            ty(o, c, t);
+            append(o, ", ");
+            bound_at(o, c, b);
+            append(o, ", ");
+            idents(o, c, ns);
+            append(o, ")");
+        }
+        ExprKind.Closure(k) => {
+            let x = c.a.closures[k];
+            append(o, "Closure(Closure { move_: ");
+            opt_span(o, x.move_);
+            append(o, ", params: ");
+            each(o, c, x.params, closure_param);
+            append(o, ", ret: ");
+            opt(o, c, x.ret, ty);
+            append(o, ", body: ");
+            expr(o, c, x.body);
+            append(o, ", head: ");
+            dspan(o, x.head);
+            append(o, " })");
+        }
+    }
+    append(o, ", span: ");
+    dspan(o, x.span);
+    append(o, " }");
 }

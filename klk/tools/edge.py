@@ -130,6 +130,41 @@ FILES = {
     'two_deep.kl': None,  # filled below
 }
 
+# Files that reach parser messages no other input reaches (the coverage
+# report's list, SH1).
+REACH = {
+    'reach_attr_str.kl': '#[unsafe(link_section = 5)]\nfn main() {}\n',
+    'reach_attr_unsafe_close.kl': '#[unsafe(link_section = ".x"]\nfn main() {}\n',
+    'reach_attr_unsafe_paren.kl': '#[unsafe link_section = ".x"]\nfn main() {}\n',
+    'reach_bindings_order.kl': 'trait T<A> { type B; }\nfn f<X: T<B = i64, i64>>() {}\nfn main() {}\n',
+    'reach_box_lt.kl': "fn f(x: box 'a i64) {}\nfn main() {}\n",
+    'reach_dev_ack_dot.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0 ack D a = 1; }\nfn main() {}\n',
+    'reach_dev_ack_eq.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0 ack D.a 1; }\nfn main() {}\n',
+    'reach_dev_at.kl': 'device D at 0x100 { reg a: RW u32 0; }\nfn main() {}\n',
+    'reach_dev_bits.kl': 'device D at 0x100 { reg a: RW u32 @ 0 { f: bite 3 } }\nfn main() {}\n',
+    'reach_dev_body.kl': 'device D at 0x100 { fn x }\nfn main() {}\n',
+    'reach_dev_colon.kl': 'device D at 0x100 { reg a: RW u32 @ 0 { f bit 3 } }\nfn main() {}\n',
+    'reach_dev_dotdot.kl': 'device D at 0x100 { reg a: RW u32 @ 0 { f: bits 3 0 } }\nfn main() {}\n',
+    'reach_dev_mode.kl': 'device D at 0x100 { reg a: X u32 @ 0; }\nfn main() {}\n',
+    'reach_fn_lt.kl': "fn f<T: 'a>(x: T) {}\nfn main() {}\n",
+    'reach_impl_assoc_bound.kl': 'trait T { type A; }\nstruct S {}\nimpl T for S { type A: Copy; }\nfn main() {}\n',
+    'reach_impl_assoc_twice.kl': 'trait T { type A; let N: i64; }\nstruct S {}\nimpl T for S { type A = i64; type A = i64; let N: i64 = 1; let N: i64 = 2; }\nfn main() {}\n',
+    'reach_impl_assoc_type.kl': 'trait T { type A; }\nstruct S {}\nimpl T for S { type A; }\nfn main() {}\n',
+    'reach_impl_for.kl': 'trait Tr<X> {}\nstruct S {}\nimpl Tr<i64>> for S {}\nfn main() {}\n',
+    'reach_impl_type.kl': 'struct S {}\nimpl S { type A = i64; }\nfn main() {}\n',
+    'reach_let_else_semi.kl': 'fn main() { let Some(x) = f() else { return; } let y = 1; }\n',
+    'reach_lt_bound.kl': "trait T { type A: 'a; }\nfn main() {}\n",
+    'reach_lt_order.kl': "struct S<'a, T> { x: T }\nimpl<'a, T> S<T, 'a> {}\nfn f(x: S<i64, 'a>) {}\nfn main() {}\n",
+    'reach_offset_of.kl': 'struct S { a: i64 }\nfn main() { let x = offset_of(S a); }\n',
+    'reach_qual_name.kl': 'trait T { type A; }\nfn f<X: T>() { let y: <X as T>.5 = 1; }\nfn main() {}\n',
+    'reach_static_lt.kl': "fn f<'static>() {}\nfn g<'_>() {}\nfn main() {}\n",
+    'reach_trait_const.kl': 'trait T { let N: i64; }\nstruct S {}\nimpl T for S { let N: i64; }\nimpl S { let M: i64; }\nfn main() {}\n',
+    'reach_trait_default.kl': 'trait T<A = i64, B> {}\nfn main() {}\n',
+    'reach_trait_pub.kl': 'trait T { pub fn f(self); }\nfn main() {}\n',
+    'reach_trait_twice.kl': 'trait T { type A; type A; let N: i64; let N: i64; }\nfn main() {}\n',
+    'reach_variant_value.kl': 'enum E { A = x, B }\nfn main() {}\n',
+}
+FILES.update(REACH)
 
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)

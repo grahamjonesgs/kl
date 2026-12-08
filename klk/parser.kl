@@ -1,0 +1,4767 @@
+//! Recursive-descent parser: tokens to the syntax tree (klc's src/parser.rs).
+//!
+//! Errors are pushed to the diagnostics list and the failing rule returns
+//! `Err(())`. Statement and item rules then resynchronise (skip to the next
+//! `;`, `}` or item keyword), so a file with several mistakes reports
+//! several errors.
+//!
+//! Precedence, loosest first (as in Rust):
+//!   `..` `..=` (not chainable), `||`, `&&`, comparisons (not chainable),
+//!   `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, `as`, unary `- !`, postfix
+//!   (call, field, index). Inside `[ ]`, `a..b` is a slice's bounds.
+//!
+//! Kl's shape: the nodes go in the arenas of an `Ast` (ast.kl), which the
+//! parser owns while it runs, as it does the diagnostics and the symbol table
+//! (moved in and out by `parse`). Left out (SELF_HOSTING_PLAN.md, SH6): the
+//! tokens' roles (only `klc fmt` reads them; the one rule that looks at one,
+//! `qualified`, parses the same either way) and the fixes of diagnostics
+//! (only the language server shows them).
+use ast.{Ack, Arm, Ast, AttrArg, Attr, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
+use diag.{Diag, Diags, Span};
+use lexer.{Tok, Token};
+use symtab;
+use symtab.{Syms};
+use wide.{Wide};
+use text;
+
+/// How deeply expressions, blocks, types, prefix operators and `else if`s
+/// may nest (klc's MAX_NESTING).
+let MAX_NESTING: i64 = 512;
+
+/// A receiver as parsed: its parameter (a `Param` id; None when there is
+/// nothing to check it as), and its kind (None after an error).
+struct Receiver {
+    param: Option<i64>,
+    recv: Option<RecvAt>,
+}
+
+/// The `impl` block a function is parsed in: its type, and for a generic
+/// `impl` its parameters and the type's arguments as written.
+struct ImplCtx {
+    ty: Ident,
+    generics: List,
+    args: List,
+    lifetimes: List,
+    arg_lts: List,
+    /// A `trait`'s or a trait's `impl`'s: the type the receiver stands for
+    /// as written, and what the functions are to the trait.
+    head: Option<i64>,
+    trait_: Option<TraitPart>,
+    /// `Self` was replaced by the type's name in the block's tokens.
+    subst: bool,
+    wheres: List,
+}
+
+/// A statement, a block's tail, or nothing (`;`).
+enum StmtOrTail {
+    Stmt(Stmt),
+    Tail(i64),
+    Empty,
+}
+
+/// The `qualified` form's parts: a type, a `BoundRef` id, the names, and
+/// the last name's span.
+struct QualParts {
+    ty: i64,
+    bound: i64,
+    names: List,
+    end: Span,
+}
+
+/// Parses one file's tokens. The tree's nodes go in `tree`.
+pub fn parse(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast) -> Module {
+    let move_decl = move_scan(tokens[..]);
+    var p = Parser {
+        toks: tokens,
+        pos: 0,
+        impls: [],
+        tree: take(tree),
+        diags: take(diags),
+        sy: take(table),
+        no_struct: false,
+        in_cast: false,
+        body_depth: 0,
+        bound_lts: [],
+        t_outs: [],
+        intrinsic_next: false,
+        depth: 0,
+        too_deep: false,
+        bound_subject: None,
+        move_decl: move_decl,
+        move_names: [],
+    };
+    var m = p.module();
+    m.move_names = take(&p.move_names);
+    *diags = take(&p.diags);
+    *table = take(&p.sy);
+    *tree = take(&p.tree);
+    m
+}
+
+/// The `move` scan: `move` starts a closure only in a file whose every
+/// other identifier token `move` is followed by `|` or `||`, "other" leaving
+/// out a `move` after `.`, after `fn` and before `(`. None when the file's
+/// `move`s allow closures; else the first other `move`.
+pub fn move_scan(toks: []const Token) -> Option<Span> {
+    for i in 0..toks.len {
+        if toks[i].tok != Tok.Ident(symtab.W_MOVE) {
+            continue;
+        }
+        if i > 0 {
+            match toks[i - 1].tok {
+                Tok.Dot | Tok.Fn => continue,
+                _ => {}
+            }
+        }
+        if i + 1 < toks.len {
+            match toks[i + 1].tok {
+                Tok.LParen | Tok.Pipe | Tok.OrOr => continue,
+                _ => {}
+            }
+        }
+        return Some(toks[i].span);
+    }
+    None
+}
+
+fn is_ident(t: Tok) -> bool {
+    match t {
+        Tok.Ident(_) => true,
+        _ => false,
+    }
+}
+
+fn is_label(t: Tok) -> bool {
+    match t {
+        Tok.Label(_) => true,
+        _ => false,
+    }
+}
+
+fn is_int(t: Tok) -> bool {
+    match t {
+        Tok.Int(_) => true,
+        _ => false,
+    }
+}
+
+fn is_float(t: Tok) -> bool {
+    match t {
+        Tok.Float(_) => true,
+        _ => false,
+    }
+}
+
+fn sp(lo: u32, hi: u32) -> Span {
+    Span { lo: lo, hi: hi }
+}
+
+struct Parser {
+    toks: [dyn]Token,
+    pos: i64,
+    /// Each `impl T` header.
+    impls: [dyn]ImplHeader,
+    tree: Ast,
+    diags: Diags,
+    sy: Syms,
+    /// Set while parsing the head of `if`, `while` and `for`, where `x {`
+    /// starts the body rather than a struct literal.
+    no_struct: bool,
+    /// Parsing the type after `as`.
+    in_cast: bool,
+    /// Inside a function's body: a lifetime written in a type there is
+    /// refused, but `'_`.
+    body_depth: i64,
+    /// The lifetimes named by `T: 'a` bounds since the last check.
+    bound_lts: [dyn]Ident,
+    /// Each `T: 'a` since the last function.
+    t_outs: [dyn]TOutlives,
+    /// The next function has `#[intrinsic]`.
+    intrinsic_next: bool,
+    /// How deeply the rules that recurse are nested.
+    depth: i64,
+    /// The nesting limit was reported (once per file).
+    too_deep: bool,
+    /// The type parameter whose bounds are being parsed.
+    bound_subject: Option<i64>,
+    /// The file names a value `move` (`move_scan`).
+    move_decl: Option<Span>,
+    move_names: [dyn]SpanPair,
+}
+
+impl Parser {
+    // ---- token helpers -------------------------------------------------
+
+    fn peek(self) -> Tok {
+        self.toks[self.pos].tok
+    }
+
+    fn peek_at(self, k: i64) -> Tok {
+        var i = self.pos + k;
+        if i > self.toks.len - 1 {
+            i = self.toks.len - 1;
+        }
+        self.toks[i].tok
+    }
+
+    fn span(self) -> Span {
+        self.toks[self.pos].span
+    }
+
+    fn peek_span_at(self, k: i64) -> Span {
+        var i = self.pos + k;
+        if i > self.toks.len - 1 {
+            i = self.toks.len - 1;
+        }
+        self.toks[i].span
+    }
+
+    /// Span of the most recently consumed token.
+    fn prev_span(self) -> Span {
+        if self.pos == 0 {
+            return self.toks[0].span;
+        }
+        self.toks[self.pos - 1].span
+    }
+
+    fn bump(var self) -> Token {
+        let t = self.toks[self.pos];
+        if t.tok != Tok.Eof {
+            self.pos += 1;
+        }
+        t
+    }
+
+    /// One level deeper, or false with an error if that is more than
+    /// MAX_NESTING levels (klc's `nested`; the caller steps back out).
+    fn enter(var self) -> bool {
+        if self.depth >= MAX_NESTING {
+            if !self.too_deep {
+                self.too_deep = true;
+                let at = self.span();
+                self.diags.error(at, format("this is nested too deeply: more than ", MAX_NESTING, " levels of expressions, blocks, types or `else if`s"));
+            }
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+
+    fn at(self, t: Tok) -> bool {
+        self.peek() == t
+    }
+
+    fn at_word(self, w: i64) -> bool {
+        self.peek() == Tok.Ident(w)
+    }
+
+    fn eat(var self, t: Tok) -> bool {
+        if self.at(t) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn name(self, id: i64) -> str {
+        self.sy.text(id)
+    }
+
+    fn intern(var self, s: str) -> i64 {
+        self.sy.intern(s)
+    }
+
+    fn push(var self, d: Diag) {
+        self.diags.push(d);
+    }
+
+    fn error_here(var self, what: str) {
+        if self.at(Tok.Error) {
+            return; // the lexer has explained this one
+        }
+        if self.at(Tok.Eof) && self.diags.has_errors() {
+            return; // most likely a consequence of the earlier error
+        }
+        let found = lexer.describe(self.peek(), &self.sy);
+        // A missing `;` is shown just after the previous token.
+        var at = self.span();
+        if text.starts_with(what, "`;`") && self.pos > 0 {
+            let end = self.prev_span().hi;
+            at = sp(end, end + 1);
+        }
+        self.diags.error(at, format("expected ", what, ", found ", found));
+    }
+
+    fn expect(var self, t: Tok, what: str) -> Result<Span, ()> {
+        if self.at(t) {
+            Ok(self.bump().span)
+        } else {
+            self.error_here(what);
+            Err(())
+        }
+    }
+
+    fn ident(var self, what: str) -> Result<Ident, ()> {
+        if let Tok.Ident(n) = self.peek() {
+            let at = self.bump().span;
+            Ok(Ident { name: n, span: at })
+        } else {
+            self.error_here(what);
+            Err(())
+        }
+    }
+
+    fn list(var self, v: []const i64) -> List {
+        self.tree.list(v)
+    }
+
+    fn expr_span(self, e: i64) -> Span {
+        self.tree.exprs[e].span
+    }
+
+    fn type_span(self, t: i64) -> Span {
+        self.tree.types[t].span
+    }
+
+    fn new_expr(var self, kind: ExprKind, at: Span) -> i64 {
+        self.tree.expr(kind, at)
+    }
+
+    fn new_type(var self, kind: TypeKind, at: Span, lts: List) -> i64 {
+        self.tree.ty(kind, at, lts)
+    }
+
+    fn new_ident(var self, id: Ident) -> i64 {
+        self.tree.ident(id)
+    }
+
+    /// An array length: a constant expression.
+    fn length(var self) -> Result<i64, ()> {
+        match self.peek() {
+            Tok.RBracket | Tok.Semi | Tok.Eof => {
+                self.error_here("an array length (a constant such as `16` or `SIZE * 2`)");
+                return Err(());
+            }
+            _ => {}
+        }
+        self.expr_ns(false)
+    }
+
+    /// `expr` with the struct-literal restriction set to `no_struct`.
+    fn expr_ns(var self, no_struct: bool) -> Result<i64, ()> {
+        let saved = self.no_struct;
+        self.no_struct = no_struct;
+        let r = self.expr();
+        self.no_struct = saved;
+        r
+    }
+
+    // ---- items ---------------------------------------------------------
+
+    /// Is the next token the contextual keyword `kw` followed by a name?
+    fn at_contextual_item(self, kw: i64) -> bool {
+        self.at_word(kw) && is_ident(self.peek_at(1))
+    }
+
+    /// `impl Name` or `impl<T> Name<T>`.
+    fn at_impl(self) -> bool {
+        self.at_contextual_item(symtab.W_IMPL) || (self.at_word(symtab.W_IMPL) && self.peek_at(1) == Tok.Lt)
+    }
+
+    /// `extern fn` or `export fn`.
+    fn at_abi_fn(self) -> bool {
+        (self.at_word(symtab.W_EXTERN) || self.at_word(symtab.W_EXPORT)) && self.peek_at(1) == Tok.Fn
+    }
+
+    /// `test fn`.
+    fn at_test_fn(self) -> bool {
+        self.at_word(symtab.W_TEST) && self.peek_at(1) == Tok.Fn
+    }
+
+    /// `unsafe fn` (or `unsafe extern fn`, rejected in fn_decl).
+    fn at_unsafe_fn(self) -> bool {
+        if !self.at(Tok.Unsafe) {
+            return false;
+        }
+        match self.peek_at(1) {
+            Tok.Fn => true,
+            Tok.Ident(k) => (k == symtab.W_EXTERN || k == symtab.W_EXPORT) && self.peek_at(2) == Tok.Fn,
+            _ => false,
+        }
+    }
+
+    fn module(var self) -> Module {
+        var items: [dyn]Item = [];
+        var broken: [dyn]String = [];
+        var uses: [dyn]ast.Use = [];
+        while !self.at(Tok.Eof) {
+            if self.at_contextual_item(symtab.W_USE) {
+                match self.use_decl() {
+                    Ok(u) => uses.push(u),
+                    Err(()) => self.sync_item(),
+                }
+                continue;
+            }
+            if self.at_impl() {
+                self.impl_decl(&items, &broken);
+                continue;
+            }
+            if self.at_trait() {
+                self.trait_decl(false, &items, &broken);
+                continue;
+            }
+            if self.at_word(symtab.W_PUB) {
+                let save = self.pos;
+                self.pos += 1;
+                let t = self.at_trait();
+                self.pos = save;
+                if t {
+                    self.bump();
+                    self.trait_decl(true, &items, &broken);
+                    continue;
+                }
+            }
+            if self.at(Tok.Unsafe) && self.peek_at(1) == Tok.Ident(symtab.W_TRAIT) && is_ident(self.peek_at(2)) {
+                let at = self.span();
+                self.push(Diag.error(at, format("Kl has no `unsafe trait`")).note(None, format("an `unsafe trait` makes its implementations promise what the compiler can't check; Kl's traits are all safe")));
+                self.bump();
+                self.trait_decl(false, &items, &broken);
+                continue;
+            }
+            // `#[...]` attributes, before `pub`.
+            var attrs = self.attrs();
+            // An enum takes `#[derive(...)]` and `#[allow(...)]` only.
+            var k = 0;
+            if self.at_word(symtab.W_PUB) {
+                k = 1;
+            }
+            let on_enum = self.peek_at(k) == Tok.Enum;
+            if on_enum && self.any_attr_not(attrs[..]) {
+                let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
+                self.push(Diag.error(at, format("an attribute must come before a struct, a top-level variable or a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable")));
+                var kept: [dyn]i64 = [];
+                for a in attrs {
+                    let n = self.tree.attrs[a].name.name;
+                    if n == symtab.W_DERIVE || n == symtab.W_ALLOW {
+                        kept.push(a);
+                    }
+                }
+                attrs = kept;
+            }
+            if attrs.len > 0 && !self.at_attr_target() {
+                let at = self.tree.attrs[attrs[0]].span.to(self.tree.attrs[attrs[attrs.len - 1]].span);
+                self.push(Diag.error(at, format("an attribute must come before a struct, a top-level variable or a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[unsafe(link_section = \"...\")]` and `#[align(N)]` on a top-level variable")));
+            }
+            var intrinsic = false;
+            for a in attrs {
+                if self.tree.attrs[a].name.name == symtab.W_INTRINSIC {
+                    intrinsic = true;
+                }
+            }
+            self.intrinsic_next = intrinsic;
+            // `pub` before an item another module may use.
+            let public = self.at_pub();
+            if public {
+                let at = self.bump().span;
+                var why: Option<str> = None;
+                var ok = false;
+                match self.peek() {
+                    Tok.Fn | Tok.Struct | Tok.Enum | Tok.Let | Tok.Var => ok = true,
+                    _ => {}
+                }
+                if ok {
+                } else if self.at_shared() || self.at_abi_fn() || self.at_unsafe_fn() || self.at_extern_global() || self.at_contextual_item(symtab.W_UNION) {
+                } else if self.at_contextual_item(symtab.W_DEVICE) {
+                    why = Some("a device is visible in every module, so it takes no `pub`");
+                } else if self.at_contextual_item(symtab.W_INTERRUPT) || self.at_every() {
+                    why = Some("a handler belongs to the program, not to a module's interface, so it takes no `pub`");
+                } else if self.at_contextual_item(symtab.W_USE) {
+                    why = Some("`use` brings a module in for this file only; it can't be `pub`");
+                } else if self.at_impl() {
+                    why = Some("an `impl` block isn't exported itself: write `pub` before each method other modules may call");
+                } else if self.at_test_fn() {
+                    why = Some("a test belongs to its module and only `klc test` runs it, so it takes no `pub`");
+                } else {
+                    self.error_here("`fn`, `struct`, `enum`, `let` or `var` after `pub`");
+                    self.sync_item();
+                    continue;
+                }
+                if let Some(w) = why {
+                    self.push(Diag.error(at, format("`pub` isn't allowed here")).note(None, format(w)));
+                }
+            }
+            // The item's name, if the parse gets that far.
+            var at = 1;
+            if self.at_unsafe_fn() {
+                at = if self.peek_at(1) == Tok.Fn { 2 } else { 3 };
+            } else if self.at_shared() || self.at_abi_fn() || self.at_test_fn() || self.at_extern_global() {
+                at = 2;
+            }
+            let name: Option<i64> = match self.peek_at(at) {
+                Tok.Ident(n) => Some(n),
+                _ => None,
+            };
+            let r = self.item(public, &items, &broken, &uses);
+            match r {
+                Ok(Some(item)) => {
+                    let al = self.list(attrs[..]);
+                    let it = match item {
+                        Item.Fn(f) => {
+                            var g = f;
+                            g.attrs = al;
+                            Item.Fn(g)
+                        }
+                        Item.Struct(d) => {
+                            var g = d;
+                            g.attrs = al;
+                            Item.Struct(g)
+                        }
+                        Item.Enum(d) => {
+                            var g = d;
+                            g.attrs = al;
+                            Item.Enum(g)
+                        }
+                        Item.Global(d) => {
+                            var g = d;
+                            g.attrs = al;
+                            Item.Global(g)
+                        }
+                        other => other,
+                    };
+                    items.push(it);
+                }
+                Ok(None) => {}
+                Err(()) => {
+                    if let Some(n) = name {
+                        broken.push(format(self.name(n)));
+                    }
+                    self.sync_item();
+                }
+            }
+        }
+        Module { items: items, uses: uses, broken: broken, impls: take(&self.impls), move_names: [] }
+    }
+
+    /// Does any of the attributes `attrs` have a name other than `derive`
+    /// and `allow`?
+    fn any_attr_not(self, attrs: []const i64) -> bool {
+        for a in attrs {
+            let n = self.tree.attrs[a].name.name;
+            if n != symtab.W_DERIVE && n != symtab.W_ALLOW {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// One item after its attributes and `pub` (module's match): the item,
+    /// None for what was handled here (an `impl`, a `use` after `pub`).
+    fn item(var self, public: bool, items: *[dyn]Item, broken: *[dyn]String, uses: *[dyn]ast.Use) -> Result<Option<Item>, ()> {
+        match self.peek() {
+            Tok.Fn => {
+                var f = self.fn_decl(None)?;
+                f.public = public;
+                return Ok(Some(Item.Fn(f)));
+            }
+            Tok.Struct => {
+                var d = self.struct_decl()?;
+                d.public = public;
+                return Ok(Some(Item.Struct(d)));
+            }
+            Tok.Enum => {
+                var d = self.enum_decl()?;
+                d.public = public;
+                return Ok(Some(Item.Enum(d)));
+            }
+            Tok.Let | Tok.Var => {
+                var g = self.global_decl()?;
+                g.public = public;
+                return Ok(Some(Item.Global(g)));
+            }
+            _ => {}
+        }
+        if self.at_abi_fn() || self.at_unsafe_fn() {
+            var f = self.fn_decl(None)?;
+            f.public = public;
+            return Ok(Some(Item.Fn(f)));
+        }
+        if self.at_test_fn() {
+            let at = self.bump().span; // `test`
+            var f = self.fn_decl(None)?;
+            f.test = Some(at);
+            return Ok(Some(Item.Fn(f)));
+        }
+        if self.at_contextual_item(symtab.W_UNION) {
+            var d = self.struct_decl()?;
+            d.public = public;
+            return Ok(Some(Item.Struct(d)));
+        }
+        if self.at_shared() {
+            var g = self.global_decl()?;
+            g.public = public;
+            return Ok(Some(Item.Global(g)));
+        }
+        if self.at_extern_global() {
+            var g = self.extern_global_decl()?;
+            g.public = public;
+            return Ok(Some(Item.Global(g)));
+        }
+        if self.at_contextual_item(symtab.W_DEVICE) {
+            return Ok(Some(Item.Device(self.device_decl()?)));
+        }
+        if self.at_contextual_item(symtab.W_INTERRUPT) {
+            return Ok(Some(Item.Interrupt(self.interrupt_decl()?)));
+        }
+        if self.at_every() {
+            return Ok(Some(Item.Every(self.every_decl()?)));
+        }
+        if self.at_impl() {
+            // After `pub` (reported).
+            self.impl_decl(items, broken);
+            return Ok(None);
+        }
+        if self.at_contextual_item(symtab.W_USE) {
+            // After `pub` (reported): parse it as a `use`.
+            match self.use_decl() {
+                Ok(u) => uses.push(u),
+                Err(()) => self.sync_item(),
+            }
+            return Ok(None);
+        }
+        if self.at(Tok.Const) {
+            self.const_item();
+            return Err(());
+        }
+        self.error_here("`fn`, `struct`, `enum`, `device`, `use`, a variable, `interrupt`, `every` or `test fn`");
+        Err(())
+    }
+
+    /// Attributes before an item: `#[name]`, `#[name(args)]`, `#[name =
+    /// "text"]`, and `#[unsafe(...)]` around one. One that fails to parse is
+    /// skipped to its `]`.
+    fn attrs(var self) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        while self.at(Tok.Hash) {
+            match self.attr() {
+                Ok(a) => out.push(put(&self.tree.attrs, a)),
+                Err(()) => {
+                    loop {
+                        match self.peek() {
+                            Tok.RBracket | Tok.Eof | Tok.LBrace | Tok.Semi => break,
+                            _ => {}
+                        }
+                        self.bump();
+                    }
+                    self.eat(Tok.RBracket);
+                }
+            }
+        }
+        out
+    }
+
+    fn attr(var self) -> Result<Attr, ()> {
+        let start = self.bump().span; // `#`
+        self.expect(Tok.LBracket, "`[` (an attribute is written `#[name]`)")?;
+        var unsafe_: Option<Span> = None;
+        if self.at(Tok.Unsafe) {
+            let at = self.bump().span;
+            self.expect(Tok.LParen, "`(` (an unsafe attribute is written `#[unsafe(name = \"...\")]`)")?;
+            unsafe_ = Some(at);
+        }
+        let name = self.ident("an attribute's name")?;
+        var args: Option<List> = None;
+        if self.at(Tok.LParen) {
+            args = Some(self.attr_args()?);
+        }
+        var value: Option<SymSpan> = None;
+        if args.is_none() && self.eat(Tok.Eq) {
+            match self.peek() {
+                Tok.Str(s) => {
+                    let at = self.bump().span;
+                    value = Some(SymSpan { sym: s, span: at });
+                }
+                _ => {
+                    self.error_here("a string after `=`");
+                    return Err(());
+                }
+            }
+        }
+        if unsafe_.is_some() {
+            self.expect(Tok.RParen, "`)` (closing `unsafe(`)")?;
+        }
+        let end = self.expect(Tok.RBracket, "`]`")?;
+        Ok(Attr { name: name, args: args, value: value, unsafe_: unsafe_, span: start.to(end) })
+    }
+
+    /// `(a, b(c), 16)`, an attribute's arguments (`(` is next).
+    fn attr_args(var self) -> Result<List, ()> {
+        self.bump();
+        var v: [dyn]i64 = [];
+        while !self.at(Tok.RParen) {
+            if let Tok.Int(n) = self.peek() {
+                let at = self.bump().span;
+                v.push(put(&self.tree.attr_args, AttrArg.Int(n, at)));
+            } else {
+                let id = self.ident("an attribute's argument")?;
+                if self.at(Tok.LParen) {
+                    let inner = self.attr_args()?;
+                    let at = id.span.to(self.prev_span());
+                    v.push(put(&self.tree.attr_args, AttrArg.Call(id, inner, at)));
+                } else {
+                    v.push(put(&self.tree.attr_args, AttrArg.Word(id)));
+                }
+            }
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.RParen, "`)` or `,`")?;
+        Ok(self.list(v[..]))
+    }
+
+    /// Can an attribute stand before what comes next: a struct, a
+    /// top-level variable or a function (after an optional `pub`)?
+    fn at_attr_target(self) -> bool {
+        var k = 0;
+        if self.at_word(symtab.W_PUB) {
+            k = 1;
+        }
+        match self.peek_at(k) {
+            Tok.Fn | Tok.Struct | Tok.Enum | Tok.Let | Tok.Var | Tok.Unsafe => true,
+            Tok.Ident(n) => n == symtab.W_SHARED || n == symtab.W_EXTERN || n == symtab.W_EXPORT || (n == symtab.W_UNION && is_ident(self.peek_at(k + 1))),
+            _ => false,
+        }
+    }
+
+    /// `pub` before an item.
+    fn at_pub(self) -> bool {
+        if !self.at_word(symtab.W_PUB) {
+            return false;
+        }
+        match self.peek_at(1) {
+            Tok.Fn | Tok.Struct | Tok.Enum | Tok.Let | Tok.Var | Tok.Unsafe => true,
+            Tok.Ident(n) => {
+                n == symtab.W_SHARED
+                    || n == symtab.W_DEVICE
+                    || n == symtab.W_INTERRUPT
+                    || n == symtab.W_EVERY
+                    || n == symtab.W_USE
+                    || n == symtab.W_EXTERN
+                    || n == symtab.W_EXPORT
+                    || n == symtab.W_IMPL
+                    || (n == symtab.W_UNION && is_ident(self.peek_at(2)))
+                    || (n == symtab.W_TEST && self.peek_at(2) == Tok.Fn)
+            }
+            _ => false,
+        }
+    }
+
+    /// `use NAME;` or `use NAME.{a, b};` (`use` is next).
+    fn use_decl(var self) -> Result<ast.Use, ()> {
+        let start = self.bump().span; // `use`
+        let name = self.ident("a module name")?;
+        var names: [dyn]i64 = [];
+        let listed = self.at(Tok.Dot);
+        if self.eat(Tok.Dot) {
+            if !self.at(Tok.LBrace) {
+                let at = self.span();
+                let n = self.name(name.name);
+                let d = Diag.error(at, format("expected `{` and the names to bring in")).note(None, format("write `use ", n, ".{a, b};` to use a module's items without `", n, ".` (there are no glob imports)"));
+                self.push(d);
+                return Err(());
+            }
+            self.bump();
+            while !self.at(Tok.RBrace) {
+                let n = self.ident("a name to bring in")?;
+                names.push(self.new_ident(n));
+                if !self.eat(Tok.Comma) {
+                    break;
+                }
+            }
+            let close = self.expect(Tok.RBrace, "`}` or `,`")?;
+            if names.len == 0 {
+                self.diags.error(close, format("`use NAME.{}` brings in nothing: list some names, or write `use NAME;`"));
+            }
+        }
+        let end = self.expect(Tok.Semi, "`;`")?;
+        let l = self.list(names[..]);
+        Ok(ast.Use { name: name, names: l, listed: listed, span: start.to(end) })
+    }
+
+    /// After an error at item level: skip to the next item outside any
+    /// braces.
+    fn sync_item(var self) {
+        var depth = 0;
+        // Always make progress.
+        if !self.at(Tok.Eof) {
+            match self.bump().tok {
+                Tok.LBrace => depth += 1,
+                Tok.RBrace => depth -= 1,
+                _ => {}
+            }
+        }
+        loop {
+            match self.peek() {
+                Tok.Eof => return,
+                Tok.Fn | Tok.Struct | Tok.Enum if depth <= 0 && is_ident(self.peek_at(1)) => return,
+                _ if depth <= 0
+                    && (self.at_contextual_item(symtab.W_DEVICE)
+                        || self.at_contextual_item(symtab.W_UNION)
+                        || self.at_impl()
+                        || self.at_trait()
+                        || self.at_pub()
+                        || self.at_contextual_item(symtab.W_USE)
+                        || self.at_contextual_item(symtab.W_INTERRUPT)
+                        || self.at_shared()
+                        || self.at_abi_fn()
+                        || self.at_extern_global()
+                        || self.at_unsafe_fn()
+                        || self.at_test_fn()
+                        || self.at_every()) => return,
+                Tok.Let | Tok.Var if depth <= 0 => return,
+                Tok.Hash if depth <= 0 && self.peek_at(1) == Tok.LBracket => return,
+                Tok.LBrace => depth += 1,
+                Tok.RBrace => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    /// `const NAME = ...` (as in Rust or C): Kl's constants are `let`s.
+    fn const_item(var self) {
+        let at = self.span();
+        self.push(Diag.error(at, format("Kl has no `const` declarations: a constant is `let NAME = value;`")).note(None, format("`const` only makes read-only views: `*const T` and `[]const T`")));
+    }
+
+    /// `shared var` or `shared let`.
+    fn at_shared(self) -> bool {
+        if !self.at_word(symtab.W_SHARED) {
+            return false;
+        }
+        match self.peek_at(1) {
+            Tok.Var | Tok.Let => true,
+            _ => false,
+        }
+    }
+
+    /// `every N`.
+    fn at_every(self) -> bool {
+        self.at_word(symtab.W_EVERY) && is_int(self.peek_at(1))
+    }
+
+    /// `[shared] var NAME [: T] = e;` or `let NAME [: T] = e;` at the top level.
+    fn global_decl(var self) -> Result<GlobalDecl, ()> {
+        var shared: Option<Span> = None;
+        if self.at_shared() {
+            shared = Some(self.bump().span);
+        }
+        let mutable = self.bump().tok == Tok.Var;
+        let name = self.ident("a variable name")?;
+        if self.at(Tok.Lt) {
+            let at = self.span();
+            let d = Diag.error(at, format("a top-level variable can't be generic: `", self.name(name.name), "` has one type")).note(None, format("Kl has no generic constants: only functions, structs, enums and `impl` blocks take type parameters"));
+            self.push(d);
+            return Err(());
+        }
+        var ty: Option<i64> = None;
+        if self.eat(Tok.Colon) {
+            ty = Some(self.type_expr()?);
+        }
+        if !self.at(Tok.Eq) {
+            self.error_here("`=` and an initial value (variables must be initialised)");
+            return Err(());
+        }
+        self.bump();
+        let init = self.expr()?;
+        self.expect(Tok.Semi, "`;`")?;
+        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: shared, ty: ty, init: init, attrs: ast.empty(), extern_: None, owner: None })
+    }
+
+    /// `extern let NAME: T;` or `extern var NAME: T;`.
+    fn at_extern_global(self) -> bool {
+        if !self.at_word(symtab.W_EXTERN) {
+            return false;
+        }
+        match self.peek_at(1) {
+            Tok.Let | Tok.Var => true,
+            _ => false,
+        }
+    }
+
+    /// `extern let NAME: T;` or `extern var NAME: T;`: a C global.
+    fn extern_global_decl(var self) -> Result<GlobalDecl, ()> {
+        let at = self.bump().span; // `extern`
+        let mutable = self.bump().tok == Tok.Var;
+        let word = if mutable { "var" } else { "let" };
+        let name = self.ident("a variable name")?;
+        if !self.at(Tok.Colon) {
+            let here = self.span();
+            let d = Diag.error(here, format("a C global needs its type: `extern ", word, " ", self.name(name.name), ": T;`")).note(Some(at), format("`extern` declares a variable C defines, and the compiler can't see C's declaration"));
+            self.push(d);
+            return Err(());
+        }
+        self.bump();
+        let ty = self.type_expr()?;
+        if self.at(Tok.Eq) {
+            let eq = self.bump().span;
+            let v = self.expr()?;
+            let n = self.name(name.name);
+            let d = Diag.error(eq.to(self.expr_span(v)), format("an `extern ", word, "` has no value here: `", n, "` is a C variable, and C gives it its value"))
+                .note(Some(at), format("`extern` declares a variable defined in C (in a C file or library klc links)"))
+                .help(format("end the declaration after the type, or remove `extern` to define the variable in Kl (`", word, " ", n, ": T = value;`)"));
+            self.push(d);
+        }
+        self.expect(Tok.Semi, "`;` (an `extern` variable is declared without a value)")?;
+        let end = self.prev_span();
+        let init = self.new_expr(ExprKind.Unit, end);
+        Ok(GlobalDecl { name: name, public: false, mutable: mutable, shared: None, ty: Some(ty), init: init, attrs: ast.empty(), extern_: Some(at), owner: None })
+    }
+
+    /// `interrupt Dev.source { body }`.
+    fn interrupt_decl(var self) -> Result<InterruptDecl, ()> {
+        let start = self.bump().span; // `interrupt`
+        let device = self.ident("a device name")?;
+        self.expect(Tok.Dot, "`.` and the interrupt's name (`interrupt Timer.tick { ... }`)")?;
+        let source = self.ident("the interrupt's name")?;
+        let at = start.to(source.span);
+        let body = self.block()?;
+        Ok(InterruptDecl { device: device, source: source, body: body, span: at })
+    }
+
+    /// `every N ms { body }`.
+    fn every_decl(var self) -> Result<EveryDecl, ()> {
+        let start = self.bump().span; // `every`
+        let period = self.int_lit("the period (an integer literal)")?;
+        if !(self.at_word(symtab.W_MS) || self.at_word(symtab.W_S)) {
+            self.error_here("a unit, `ms` or `s` (`every 100 ms { ... }`)");
+            return Err(());
+        }
+        let unit = self.ident("a unit")?;
+        let at = start.to(unit.span);
+        let body = self.block()?;
+        Ok(EveryDecl { period: period, unit: unit, body: body, span: at })
+    }
+
+    /// A function, of the `impl` block `of` if given (then its first
+    /// parameter may be a receiver).
+    fn fn_decl(var self, of: Option<ImplCtx>) -> Result<FnDecl, ()> {
+        var unsafe_: Option<Span> = None;
+        if self.at(Tok.Unsafe) {
+            unsafe_ = Some(self.bump().span);
+        }
+        var abi = FnAbi.Kl;
+        if self.at_word(symtab.W_EXTERN) {
+            abi = FnAbi.Extern(self.bump().span);
+        } else if self.at_word(symtab.W_EXPORT) {
+            abi = FnAbi.Export(self.bump().span);
+        } else if self.intrinsic_next && of.is_none() {
+            abi = FnAbi.Intrinsic;
+        }
+        self.expect(Tok.Fn, "`fn`")?;
+        let name = self.ident("a function name")?;
+        var lifetimes: [dyn]i64 = [];
+        self.bound_lts = [];
+        self.t_outs = [];
+        var generics = ast.empty();
+        if self.at(Tok.Lt) {
+            var none: Option<Ident> = None;
+            generics = self.generic_params(false, &none, &lifetimes)?;
+        }
+        if let Some(at) = unsafe_ {
+            var why: Option<str> = None;
+            match abi {
+                FnAbi.Extern(_) => why = Some("every call of an `extern fn` needs `unsafe` already"),
+                FnAbi.Export(_) => why = Some("C calls an `export fn`, so `unsafe` would say nothing to C; write an `unsafe fn` that the export calls"),
+                _ => {}
+            }
+            if let Some(w) = why {
+                self.push(Diag.error(at, format("`unsafe` can't go with `extern` or `export`")).note(None, format(w)).help(format("leave out `unsafe`")));
+            }
+        }
+        self.expect(Tok.LParen, "`(`")?;
+        var params: [dyn]i64 = [];
+        var recv: Option<RecvAt> = None;
+        var variadic: Option<Span> = None;
+        while !self.at(Tok.RParen) {
+            if self.at(Tok.DotDotDot) {
+                variadic = Some(self.variadic_dots(abi, name, params.len == 0)?);
+                break;
+            }
+            if self.at_receiver() {
+                let first = params.len == 0 && recv.is_none();
+                let r = self.receiver(of, first)?;
+                if r.recv.is_some() {
+                    recv = r.recv;
+                }
+                if let Some(p) = r.param {
+                    params.push(p);
+                }
+                if !self.eat(Tok.Comma) {
+                    break;
+                }
+                continue;
+            }
+            let pname = self.ident("a parameter name")?;
+            self.expect(Tok.Colon, "`:` and the parameter's type")?;
+            let ty = self.type_expr()?;
+            params.push(put(&self.tree.params, Param { name: pname, ty: ty }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.RParen, "`)` or `,`")?;
+        var ret: Option<i64> = None;
+        if self.eat(Tok.Arrow) {
+            ret = Some(self.type_expr()?);
+        }
+        let wheres = self.where_clause()?;
+        // The lifetimes `T: 'a` names are declared: the function's or its
+        // `impl`'s.
+        let named = take(&self.bound_lts);
+        var check = true;
+        if let Some(c) = of {
+            check = c.lifetimes.len > 0;
+        }
+        if check {
+            for l in named {
+                var known = l.name == symtab.W_STATIC || l.name == symtab.W_UNDERSCORE;
+                for x in lifetimes {
+                    if self.tree.lifetimes[x].name.name == l.name {
+                        known = true;
+                    }
+                }
+                if let Some(c) = of {
+                    for i in 0..c.lifetimes.len {
+                        if self.tree.lifetimes[self.tree.at(c.lifetimes, i)].name.name == l.name {
+                            known = true;
+                        }
+                    }
+                }
+                if !known {
+                    let ln = self.name(l.name);
+                    let d = Diag.error(l.span, format("`'", ln, "` isn't declared: add it to the function's generics, `fn ", self.name(name.name), "<'", ln, ">`"));
+                    self.push(d);
+                }
+            }
+        }
+        let params_l = self.list(params[..]);
+        let lifetimes_l = self.list(lifetimes[..]);
+        var body = -1;
+        var is_decl = false;
+        if let Some(c) = of {
+            if let Some(TraitPart.Decl(_)) = c.trait_ {
+                is_decl = true;
+            }
+        }
+        match abi {
+            FnAbi.Extern(at) => {
+                if self.at(Tok.LBrace) {
+                    let here = self.span();
+                    let d = Diag.error(here, format("an `extern fn` has no body: `", self.name(name.name), "` is a C function, defined in C"))
+                        .note(Some(at), format("`extern` declares a function written in C (in a C file or library klc links)"))
+                        .help(format("end the declaration with `;`, or remove `extern` to write the function in Kl (`export fn` lets C call it)"));
+                    self.push(d);
+                    self.block()?;
+                } else {
+                    self.expect(Tok.Semi, "`;` (an `extern fn` is declared without a body)")?;
+                }
+                let end = self.prev_span();
+                body = self.tree.block(ast.empty(), None, end);
+            }
+            FnAbi.Intrinsic if self.at(Tok.Semi) => {
+                let end = self.bump().span;
+                body = self.tree.block(ast.empty(), None, end);
+            }
+            _ if self.at(Tok.Semi) && is_decl => {
+                // A trait's required method.
+                let end = self.bump().span;
+                let t_outlives = self.take_t_outs();
+                let b = self.tree.block(ast.empty(), None, end);
+                let c = of.unwrap();
+                let method = self.method_decl(c, recv, Some(TraitPart.Decl(false)));
+                return Ok(FnDecl { name: name, public: false, generics: generics, lifetimes: lifetimes_l, abi: abi, unsafe_: unsafe_, params: params_l, variadic: variadic, ret: ret, wheres: wheres, t_outlives: t_outlives, body: b, method: Some(method), test: None, attrs: ast.empty() });
+            }
+            _ if self.at(Tok.Semi) => {
+                let here = self.span();
+                let d = Diag.error(here, format("expected `{` and the function's body")).help(format("a function written in C is declared `extern fn ", self.name(name.name), "(...);`"));
+                self.push(d);
+                return Err(());
+            }
+            _ => {
+                self.body_depth += 1;
+                let b = self.block();
+                self.body_depth -= 1;
+                body = b?;
+            }
+        }
+        var method: Option<MethodDecl> = None;
+        if let Some(c) = of {
+            method = Some(self.method_decl(c, recv, c.trait_));
+        }
+        let t_outlives = self.take_t_outs();
+        Ok(FnDecl { name: name, public: false, generics: generics, lifetimes: lifetimes_l, abi: abi, unsafe_: unsafe_, params: params_l, variadic: variadic, ret: ret, wheres: wheres, t_outlives: t_outlives, body: body, method: method, test: None, attrs: ast.empty() })
+    }
+
+    /// A function's `MethodDecl`: copies of its `impl`'s parts.
+    fn method_decl(var self, c: ImplCtx, recv: Option<RecvAt>, part: Option<TraitPart>) -> MethodDecl {
+        let generics = self.tree.clone_generics(c.generics);
+        let args = self.tree.clone_idents(c.args);
+        let lifetimes = self.tree.clone_lifetimes(c.lifetimes);
+        let wheres = self.tree.clone_wheres(c.wheres);
+        MethodDecl { ty: c.ty, recv: recv, generics: generics, args: args, lifetimes: lifetimes, trait_: part, wheres: wheres }
+    }
+
+    /// The `T: 'a`s since the function started, as a list.
+    fn take_t_outs(var self) -> List {
+        let outs = take(&self.t_outs);
+        var v: [dyn]i64 = [];
+        for o in outs {
+            v.push(put(&self.tree.t_outlives, o));
+        }
+        self.list(v[..])
+    }
+
+    /// The `...` of a variadic `extern fn`, next: last, and after at least
+    /// one named parameter. Anywhere else it is reported.
+    fn variadic_dots(var self, abi: FnAbi, name: Ident, first: bool) -> Result<Span, ()> {
+        let at = self.bump().span;
+        match abi {
+            FnAbi.Extern(_) => {
+                if first {
+                    let d = Diag.error(at, format("`...` needs a named parameter before it: C's variadic functions have at least one (`extern fn ", self.name(name.name), "(fmt: *const u8, ...)`)"))
+                        .note(None, format("the C function reads the named parameters to know what the others are (printf's format string, a count)"));
+                    self.push(d);
+                }
+            }
+            FnAbi.Export(_) => self.push(
+                Diag.error(at, format("an `export fn` can't be variadic: Kl can't define a function taking `...`"))
+                .note(None, format("Kl reads no C `va_list` (Rust's own `...` definitions, `c_variadic`, are unstable)"))
+                .help(format("take the values as fixed parameters, or a pointer to an array of them and its length")),
+            ),
+            _ => self.push(
+                Diag.error(at, format("only an `extern fn` (a C function) can take `...`"))
+                .note(None, format("`...` declares a C variadic function such as `printf`; Kl's own functions have a fixed parameter list"))
+                .help(format("take a slice (`[]const T`) for any number of values")),
+            ),
+        }
+        if !self.at(Tok.RParen) {
+            self.error_here("`)`: `...` comes last, after the named parameters");
+            return Err(());
+        }
+        Ok(at)
+    }
+
+    /// Is a receiver next in a parameter list: `self` or `var self`?
+    fn at_receiver(self) -> bool {
+        self.at_word(symtab.W_SELF) || (self.at(Tok.Var) && self.peek_at(1) == Tok.Ident(symtab.W_SELF))
+    }
+
+    /// The type the `impl` block `c` is for, written at its name: `Stack`,
+    /// or `Stack<T>` with the `impl`'s parameters (klc's `own_type`).
+    fn own_type(var self, c: ImplCtx) -> i64 {
+        if let Some(h) = c.head {
+            return self.tree.clone_type(h);
+        }
+        let lts = self.tree.clone_idents(c.arg_lts);
+        if c.args.len == 0 {
+            return self.new_type(TypeKind.Name(c.ty.name), c.ty.span, lts);
+        }
+        var v: [dyn]i64 = [];
+        for i in 0..c.args.len {
+            let a = self.tree.idents[self.tree.at(c.args, i)];
+            v.push(self.new_type(TypeKind.Name(a.name), a.span, ast.empty()));
+        }
+        let args = self.list(v[..]);
+        self.new_type(TypeKind.Generic(c.ty, args), c.ty.span, lts)
+    }
+
+    /// `own_type` at span `at`.
+    fn own_type_at(var self, c: ImplCtx, at: Span) -> i64 {
+        let t = self.own_type(c);
+        self.tree.types[t].span = at;
+        t
+    }
+
+    /// Is `t` the block's type, as `self: Self` writes it?
+    fn is_self(self, c: ImplCtx, t: i64) -> bool {
+        let x = self.tree.types[t];
+        if !c.subst && x.kind == TypeKind.Name(symtab.W_SELF_TYPE) {
+            return true;
+        }
+        if let Some(h) = c.head {
+            return self.strip_spans(h) == self.strip_spans(t);
+        }
+        match x.kind {
+            TypeKind.Name(n) => n == c.ty.name,
+            TypeKind.Generic(n, _) => !c.subst && n.name == c.ty.name,
+            _ => false,
+        }
+    }
+
+    /// A receiver, `self`, `var self` or `self: Self` (the next tokens), as
+    /// the parameter `self` of the type it stands for. One anywhere else
+    /// (`first` false, or not in an `impl`) is reported, and None given for
+    /// its kind.
+    fn receiver(var self, of: Option<ImplCtx>, first: bool) -> Result<Receiver, ()> {
+        var var_at: Option<Span> = None;
+        if self.at(Tok.Var) {
+            var_at = Some(self.bump().span);
+        }
+        let me = self.ident("`self`")?;
+        var at = me.span;
+        if let Some(v) = var_at {
+            at = v.to(me.span);
+        }
+        var written: Option<i64> = None;
+        if self.eat(Tok.Colon) {
+            let t = self.type_expr()?;
+            at = at.to(self.type_span(t));
+            written = Some(t);
+        }
+        let Some(c) = of else {
+            self.push(
+                Diag.error(at, format("`self` is a method's receiver, and this function isn't in an `impl` block"))
+                .note(None, format("a method is declared in `impl Type { ... }`, and called `value.method(...)`"))
+                .help(format("rename the parameter, or move the function into an `impl` block of its type")),
+            );
+            var param: Option<i64> = None;
+            if let Some(t) = written {
+                param = Some(put(&self.tree.params, Param { name: me, ty: t }));
+            }
+            return Ok(Receiver { param: param, recv: None });
+        };
+        if !first {
+            self.push(
+                Diag.error(at, format("`self` can only be a method's first parameter"))
+                .note(None, format("the receiver comes first: `fn name(self, ...)`, `fn name(var self, ...)` or `fn name(self: Self, ...)`")),
+            );
+            let ty = match written {
+                Some(t) => t,
+                None => self.own_type_at(c, at),
+            };
+            let p = put(&self.tree.params, Param { name: me, ty: ty });
+            return Ok(Receiver { param: Some(p), recv: None });
+        }
+        var r = Recv.Ref;
+        match written {
+            None => {
+                if var_at.is_some() {
+                    r = Recv.Mut;
+                }
+            }
+            Some(t) => {
+                if self.is_self(c, t) {
+                    r = Recv.Value;
+                    if let Some(v) = var_at {
+                        self.push(
+                            Diag.error(v, format("a parameter can't be `var`, so neither can `self: Self`"))
+                            .note(None, format("`self: Self` takes the value (a copy, or a move for owners); `var self` is a writable view of the caller's"))
+                            .help(format("copy it into a variable to change it: `var me = self;`")),
+                        );
+                    }
+                } else {
+                    var shown: Option<str> = None;
+                    match self.tree.types[t].kind {
+                        TypeKind.Ptr(e, ViewKw.Const) => {
+                            if self.is_self(c, e) {
+                                shown = Some("write `self` for a read-only view (`*const Self`)");
+                            }
+                        }
+                        TypeKind.Ptr(e, ViewKw.Plain) => {
+                            if self.is_self(c, e) {
+                                shown = Some("write `var self` for a writable view (`*Self`)");
+                            }
+                        }
+                        _ => {}
+                    }
+                    let tspan = self.type_span(t);
+                    var d = Diag.error(tspan, format("a receiver is `self`, `var self` or `self: Self`"))
+                        .note(None, format("`self` is a read-only view (`*const Self`), `var self` a writable one (`*Self`), and `self: Self` takes the value"));
+                    if let Some(h) = shown {
+                        d = d.help(format(h));
+                    }
+                    self.push(d);
+                    let p = put(&self.tree.params, Param { name: me, ty: t });
+                    return Ok(Receiver { param: Some(p), recv: None });
+                }
+            }
+        }
+        let ty = match r {
+            Recv.Ref => {
+                let own = self.own_type(c);
+                self.new_type(TypeKind.Ptr(own, ViewKw.Const), me.span, ast.empty())
+            }
+            Recv.Mut => {
+                let own = self.own_type(c);
+                self.new_type(TypeKind.Ptr(own, ViewKw.Plain), me.span, ast.empty())
+            }
+            Recv.Value => {
+                let at2 = match written {
+                    Some(t) => self.type_span(t),
+                    None => c.ty.span,
+                };
+                self.own_type_at(c, at2)
+            }
+        };
+        let p = put(&self.tree.params, Param { name: me, ty: ty });
+        Ok(Receiver { param: Some(p), recv: Some(RecvAt { recv: r, span: at }) })
+    }
+
+    /// A list of type parameters, `<T, U: Ord + Copy>` (`<` is next), and
+    /// the lifetimes before them, which go in `lts`. For a struct's or
+    /// enum's declaration (`marked`) its view mark, a lifetime first in the
+    /// list, goes in `views` too (klc's `generic_params_marked`).
+    fn generic_params(var self, marked: bool, views: *Option<Ident>, lts: *[dyn]i64) -> Result<List, ()> {
+        let open = self.bump().span;
+        var out: [dyn]i64 = [];
+        loop {
+            if let Tok.Label(l) = self.peek() {
+                let at = self.span();
+                let first = out.len == 0 && marked && views.is_none();
+                if first && l != symtab.W_STATIC {
+                    self.bump();
+                    *views = Some(Ident { name: l, span: at });
+                    let bounds = self.lifetime_bounds();
+                    lts.push(put(&self.tree.lifetimes, LifetimeParam { name: Ident { name: l, span: at }, bounds: bounds }));
+                    if !self.eat(Tok.Comma) {
+                        break;
+                    }
+                    continue;
+                }
+                let ln = format(self.name(l));
+                var err: Option<Diag> = None;
+                if marked && l == symtab.W_STATIC {
+                    err = Some(Diag.error(at, format("`'static` doesn't mark a struct: a struct that holds views is marked with one lifetime, `<'a>`")).note(None, format("the mark says that the struct's `str` fields (and its view fields) may view what it doesn't own; a struct of static strs needs no mark")));
+                } else if marked && views.is_none() {
+                    err = Some(Diag.error(at, format("the mark `'", ln, "` comes first, before the type parameters")));
+                } else if l == symtab.W_STATIC {
+                    err = Some(Diag.error(at, format("`'static` is no lifetime parameter: it is always there, and needs no declaring")));
+                } else if l == symtab.W_UNDERSCORE {
+                    err = Some(Diag.error(at, format("`'_` can't be declared: name the lifetime (`'a`)")));
+                } else if out.len > 0 {
+                    err = Some(Diag.error(at, format("lifetimes come before type parameters: move `'", ln, "` first")));
+                }
+                // (Out of order in a function's or `impl`'s list: reported,
+                // and kept, so its uses aren't "undeclared".)
+                let twice = self.declares(lts[..], l);
+                let keep = !marked && out.len > 0 && l != symtab.W_STATIC && l != symtab.W_UNDERSCORE && !twice;
+                self.bump();
+                let bounds = self.lifetime_bounds();
+                match err {
+                    Some(d) => {
+                        self.push(d);
+                        if keep {
+                            lts.push(put(&self.tree.lifetimes, LifetimeParam { name: Ident { name: l, span: at }, bounds: bounds }));
+                        }
+                    }
+                    None => {
+                        if twice {
+                            self.push(Diag.error(at, format("`'", ln, "` is declared twice")).help(format("give each lifetime its own name")));
+                        } else {
+                            lts.push(put(&self.tree.lifetimes, LifetimeParam { name: Ident { name: l, span: at }, bounds: bounds }));
+                        }
+                    }
+                }
+                if !self.eat(Tok.Comma) {
+                    break;
+                }
+                continue;
+            }
+            if self.at_close_angle() {
+                if out.len == 0 && lts.len == 0 && (!marked || views.is_none()) {
+                    let at = open.to(self.span());
+                    self.push(Diag.error(at, format("`<>` declares no type parameters")).help(format("leave out `<>`, or name the parameters: `<T>`")));
+                }
+                break;
+            }
+            match self.peek() {
+                Tok.Const => {
+                    let at = self.span();
+                    self.push(Diag.error(at, format("Kl has no const generics: a type parameter stands for a type, not a value")).note(None, format("an array's length is a constant (`[16]T`); pass a length that varies as a slice, `[]T`")));
+                    return Err(());
+                }
+                Tok.Ident(_) => {}
+                _ => {
+                    self.error_here("a type parameter's name");
+                    return Err(());
+                }
+            }
+            let name = self.ident("a type parameter's name")?;
+            var at = name.span;
+            var bounds: [dyn]i64 = [];
+            self.bound_subject = Some(name.name);
+            if self.eat(Tok.Colon) {
+                loop {
+                    // `T: 'a`: parsed and ignored (its name checked).
+                    if let Tok.Label(l) = self.peek() {
+                        let lspan = self.bump().span;
+                        self.t_outs.push(TOutlives { name: name.name, lt: Ident { name: l, span: lspan } });
+                        self.bound_lts.push(Ident { name: l, span: lspan });
+                        if !self.eat(Tok.Plus) {
+                            break;
+                        }
+                        continue;
+                    }
+                    if self.at(Tok.Question) {
+                        let here = self.span();
+                        self.push(no_sized_or_lifetime(here, is_label(self.peek())));
+                        return Err(());
+                    }
+                    let b = self.bound_ref("a bound (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug` or `Display`)")?;
+                    at = at.to(b.span);
+                    bounds.push(put(&self.tree.bounds, b));
+                    if !self.eat(Tok.Plus) {
+                        break;
+                    }
+                }
+            }
+            if self.at(Tok.Eq) {
+                let here = self.span();
+                let d = Diag.error(here, format("Kl has no default type arguments: `", self.name(name.name), "` is given at each use, or inferred")).note(None, format("write the parameter alone, `<T>`; a call infers it from its arguments, and `f.<i64>(...)` names it"));
+                self.push(d);
+                return Err(());
+            }
+            let bl = self.list(bounds[..]);
+            out.push(put(&self.tree.generics, GenericParam { name: name, bounds: bl, span: at }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        if !self.at_close_angle() {
+            self.error_here("`>` or `,` after the type parameters");
+            return Err(());
+        }
+        self.close_angle()?;
+        Ok(self.list(out[..]))
+    }
+
+    /// Does the list `lts` of lifetime parameters declare `l`?
+    fn declares(self, lts: []const i64, l: i64) -> bool {
+        for x in lts {
+            if self.tree.lifetimes[x].name.name == l {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The bounds after a lifetime parameter, `'b: 'a + 'c`.
+    fn lifetime_bounds(var self) -> List {
+        var out: [dyn]i64 = [];
+        if self.peek() == Tok.Colon && is_label(self.peek_at(1)) {
+            self.bump();
+            while let Tok.Label(b) = self.peek() {
+                let at = self.bump().span;
+                out.push(self.new_ident(Ident { name: b, span: at }));
+                if !(self.peek() == Tok.Plus && is_label(self.peek_at(1))) {
+                    break;
+                }
+                self.bump();
+            }
+        }
+        self.list(out[..])
+    }
+
+    /// Replaces `Self` by `name` in the tokens of the block next, to its
+    /// matching `}` (or the end), but after a `.`.
+    fn subst_self(var self, name: i64) {
+        var depth = 0;
+        var after_dot = false;
+        var i = self.pos;
+        while i < self.toks.len {
+            match self.toks[i].tok {
+                Tok.LBrace => depth += 1,
+                Tok.RBrace => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                Tok.Ident(n) if n == symtab.W_SELF_TYPE && !after_dot => self.toks[i].tok = Tok.Ident(name),
+                _ => {}
+            }
+            after_dot = self.toks[i].tok == Tok.Dot;
+            i += 1;
+        }
+    }
+
+    /// `impl Type { fn ... }` (`impl` is next): each function becomes an
+    /// item of its own, a method or associated function of `Type`. `Self`
+    /// inside stands for `Type`.
+    fn impl_decl(var self, items: *[dyn]Item, broken: *[dyn]String) {
+        let start = self.bump().span; // `impl`
+        var lifetimes: [dyn]i64 = [];
+        var generics = ast.empty();
+        if self.at(Tok.Lt) {
+            var none: Option<Ident> = None;
+            match self.generic_params(false, &none, &lifetimes) {
+                Ok(g) => generics = g,
+                Err(()) => {
+                    self.sync_item();
+                    return;
+                }
+            }
+        }
+        let lifetimes_l = self.list(lifetimes[..]);
+        // `impl Trait for Type`.
+        if self.trait_impl_next() {
+            self.trait_impl(start, generics, lifetimes_l, items, broken);
+            return;
+        }
+        let Ok(ty) = self.ident("a type name") else {
+            self.sync_item();
+            return;
+        };
+        var args: [dyn]i64 = [];
+        var arg_lts: [dyn]i64 = [];
+        var last_arg: Option<Ident> = None;
+        if self.at(Tok.Lt) {
+            self.bump();
+            loop {
+                match self.peek() {
+                    Tok.Ident(n) => {
+                        let at = self.bump().span;
+                        let a = Ident { name: n, span: at };
+                        args.push(self.new_ident(a));
+                        last_arg = Some(a);
+                    }
+                    // A lifetime argument: `impl<'a> Lexer<'a>`.
+                    Tok.Label(l) => {
+                        let at = self.bump().span;
+                        if let Some(a) = last_arg {
+                            let d = Diag.error(at, format("lifetimes come before type arguments: move `'", self.name(l), "` before `", self.name(a.name), "`"));
+                            self.push(d);
+                        }
+                        arg_lts.push(self.new_ident(Ident { name: l, span: at }));
+                    }
+                    _ => {
+                        let here = self.span();
+                        self.push(Diag.error(here, format("an `impl` of a generic type names it with its own parameters: `impl<T> Stack<T>`")).note(None, format("methods belong to the whole generic type, never to one of its instances")));
+                        self.sync_item();
+                        return;
+                    }
+                }
+                if !self.eat(Tok.Comma) || self.at_close_angle() {
+                    break;
+                }
+            }
+            if self.close_angle().is_err() {
+                self.sync_item();
+                return;
+            }
+        }
+        let args_l = self.list(args[..]);
+        let arg_lts_l = self.list(arg_lts[..]);
+        let hg = self.tree.clone_generics(generics);
+        let ha = self.tree.clone_idents(args_l);
+        let hl = self.tree.clone_lifetimes(lifetimes_l);
+        let hal = self.tree.clone_idents(arg_lts_l);
+        self.impls.push(ImplHeader { ty: ty, generics: hg, args: ha, lifetimes: hl, arg_lts: hal });
+        if self.at(Tok.Dot) && is_ident(self.peek_at(1)) {
+            self.bump();
+            let t = self.bump();
+            let Tok.Ident(tn) = t.tok else { return };
+            let n = self.name(ty.name);
+            let m = self.name(tn);
+            let d = Diag.error(ty.span.to(t.span), format("methods of `", n, ".", m, "` can only be defined in module `", n, "`"))
+                .note(None, format("an `impl` block must be in the same module as its type, so a type's methods are all in one place"))
+                .help(format("write a function here that takes a `", n, ".", m, "`, or add the method in module `", n, "`"));
+            self.push(d);
+            self.sync_item();
+            return;
+        }
+        let Ok(wheres) = self.where_clause() else {
+            self.sync_item();
+            return;
+        };
+        if !self.at(Tok.LBrace) {
+            self.error_here("`{` and the `impl` block's functions");
+            self.sync_item();
+            return;
+        }
+        let subst = generics.len == 0 && args.len == 0;
+        let ctx = ImplCtx { ty: ty, generics: generics, args: args_l, lifetimes: lifetimes_l, arg_lts: arg_lts_l, head: None, trait_: None, subst: subst, wheres: wheres };
+        // `Self` is the type, everywhere in the block; in a generic `impl`
+        // the resolver gives `Self` the type with the `impl`'s parameters.
+        if subst {
+            self.subst_self(ty.name);
+        }
+        self.bump(); // `{`
+        while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
+            var public = false;
+            if self.at_word(symtab.W_PUB) {
+                match self.peek_at(1) {
+                    Tok.Fn | Tok.Unsafe | Tok.Ident(_) | Tok.Let | Tok.Const => public = true,
+                    _ => {}
+                }
+            }
+            if public {
+                self.bump();
+            }
+            // An inherent constant: `pub let ONE: Fixed = ...;`.
+            if self.at(Tok.Let) || self.at(Tok.Const) {
+                match self.const_decl(public, true) {
+                    Ok(c) => {
+                        let init = match c.value {
+                            Some(v) => v,
+                            None => self.new_expr(ExprKind.Unit, c.span),
+                        };
+                        items.push(Item.Global(GlobalDecl { name: c.name, public: c.public, mutable: false, shared: None, ty: Some(c.ty), init: init, attrs: ast.empty(), extern_: None, owner: Some(ty) }));
+                    }
+                    Err(()) => self.sync_method(),
+                }
+                continue;
+            }
+            if self.at_word(symtab.W_TYPE) && is_ident(self.peek_at(1)) {
+                let at = self.span();
+                self.push(Diag.error(at, format("an `impl` of a type itself has no associated types: `type NAME = ...;` gives a trait's associated type its value in that trait's `impl`")).help(format("write the type itself where it is used, or declare a trait with the associated type")));
+                self.skip_past_semi();
+                continue;
+            }
+            if !(self.at(Tok.Fn) || self.at_unsafe_fn() || self.at_abi_fn()) {
+                self.error_here("`fn` (an `impl` block holds functions) or `}`");
+                self.sync_method();
+                continue;
+            }
+            let k = if self.at_unsafe_fn() || self.at_abi_fn() { 2 } else { 1 };
+            let name: Option<i64> = match self.peek_at(k) {
+                Tok.Ident(n) => Some(n),
+                _ => None,
+            };
+            match self.fn_decl(Some(ctx)) {
+                Ok(f) => {
+                    var g = f;
+                    g.public = public;
+                    items.push(Item.Fn(g));
+                }
+                Err(()) => {
+                    if let Some(n) = name {
+                        broken.push(format(self.name(ty.name), "::", self.name(n)));
+                    }
+                    self.sync_method();
+                }
+            }
+        }
+        let _ = self.expect(Tok.RBrace, "`}`");
+    }
+
+    /// Is a trait's `impl` next, after `impl` and its parameters: `Trait
+    /// for`, `m.Trait for`, or either with type arguments before `for`?
+    fn trait_impl_next(self) -> bool {
+        if !is_ident(self.peek()) {
+            return false;
+        }
+        var k = 1;
+        if self.peek_at(k) == Tok.Dot && is_ident(self.peek_at(k + 1)) {
+            k += 2;
+        }
+        match self.peek_at(k) {
+            Tok.Lt | Tok.Shl => {
+                // The arguments: balanced angle brackets, then `for`.
+                var depth = 0;
+                loop {
+                    match self.peek_at(k) {
+                        Tok.Lt => depth += 1,
+                        Tok.Shl => depth += 2,
+                        Tok.Gt => depth -= 1,
+                        Tok.Shr => depth -= 2,
+                        Tok.Ge => depth -= 1,
+                        Tok.ShrEq => depth -= 2,
+                        Tok.LBrace | Tok.RBrace | Tok.Semi | Tok.Eof => return false,
+                        _ => {}
+                    }
+                    k += 1;
+                    if depth <= 0 {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.peek_at(k) == Tok.For
+    }
+
+    /// `trait Name`, `trait Name:` or `trait Name<`.
+    fn at_trait(self) -> bool {
+        if !(self.at_word(symtab.W_TRAIT) && is_ident(self.peek_at(1))) {
+            return false;
+        }
+        match self.peek_at(2) {
+            Tok.LBrace | Tok.Colon | Tok.Lt => true,
+            Tok.Ident(w) => w == symtab.W_WHERE,
+            _ => false,
+        }
+    }
+
+    /// A trait's name where one is written: `Shape` or `m.Shape`, with its
+    /// type arguments and bindings: `ops.Add<i64>`, `Iterator<Item = u8>`.
+    fn bound_ref(var self, what: str) -> Result<BoundRef, ()> {
+        var id = self.ident(what)?;
+        if self.at(Tok.Dot) && is_ident(self.peek_at(1)) {
+            self.bump();
+            let t = self.ident(what)?;
+            let n = format(self.name(id.name), ".", self.name(t.name));
+            id = Ident { name: self.intern(n[..]), span: id.span.to(t.span) };
+        }
+        var args: [dyn]i64 = [];
+        var binds: [dyn]i64 = [];
+        var paren: Option<Span> = None;
+        var at = id.span;
+        // `Fn(A, B) -> R`: the trait's argument a tuple of the parameters'
+        // types and its `Output` bound to `R` (`()` without the arrow).
+        if self.at(Tok.LParen) {
+            let open = self.bump().span;
+            var tys: [dyn]i64 = [];
+            while !self.at(Tok.RParen) {
+                tys.push(self.type_expr()?);
+                if !self.eat(Tok.Comma) {
+                    break;
+                }
+            }
+            let close = self.expect(Tok.RParen, "`)` or `,`")?;
+            var a = 0;
+            if tys.len == 0 {
+                a = self.new_type(TypeKind.Unit, open.to(close), ast.empty());
+            } else {
+                let l = self.list(tys[..]);
+                a = self.new_type(TypeKind.Tuple(l), open.to(close), ast.empty());
+            }
+            let out_name = Ident { name: self.intern("Output"), span: open.to(close) };
+            var out = 0;
+            var end = close;
+            if self.eat(Tok.Arrow) {
+                out = self.type_expr()?;
+                end = self.type_span(out);
+            } else {
+                out = self.new_type(TypeKind.Unit, close, ast.empty());
+            }
+            args.push(a);
+            binds.push(put(&self.tree.bindings, Binding { name: out_name, ty: out }));
+            paren = Some(open);
+            at = at.to(end);
+            let al = self.list(args[..]);
+            let bl = self.list(binds[..]);
+            return Ok(BoundRef { name: id, paren: paren, args: al, bindings: bl, span: at });
+        }
+        if !self.at_open_angle() {
+            return Ok(BoundRef { name: id, paren: None, args: ast.empty(), bindings: ast.empty(), span: at });
+        }
+        self.open_angle();
+        loop {
+            if self.at_close_angle() {
+                if args.len == 0 && binds.len == 0 {
+                    self.error_here("a type argument");
+                    return Err(());
+                }
+                break;
+            }
+            // `Item = u8`: a binding; `Item: Ord`: Rust's associated type
+            // bound, refused.
+            var binding = false;
+            if let Tok.Ident(_) = self.peek() {
+                match self.peek_at(1) {
+                    Tok.Eq | Tok.Colon => binding = self.peek_at(2) != Tok.Colon,
+                    _ => {}
+                }
+            }
+            if binding {
+                let name = self.ident("an associated type")?;
+                if self.at(Tok.Colon) {
+                    let here = name.span.to(self.span());
+                    let n = self.name(name.name);
+                    let subject = match self.bound_subject {
+                        Some(s) => self.name(s),
+                        None => "T",
+                    };
+                    let d = Diag.error(here, format("a bound can't bound an associated type inside its arguments (`", n, ": ...`)")).help(format("write it as a `where` predicate: `where ", subject, ".", n, ": ...`"));
+                    self.push(d);
+                    return Err(());
+                }
+                self.bump(); // `=`
+                let t = self.type_expr()?;
+                binds.push(put(&self.tree.bindings, Binding { name: name, ty: t }));
+            } else {
+                if binds.len > 0 {
+                    let here = self.span();
+                    self.push(Diag.error(here, format("a trait's type arguments come before its bindings: `Trait<A, Name = T>`")));
+                    return Err(());
+                }
+                args.push(self.type_expr()?);
+            }
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        let end = self.close_angle()?;
+        let al = self.list(args[..]);
+        let bl = self.list(binds[..]);
+        Ok(BoundRef { name: id, paren: None, args: al, bindings: bl, span: at.to(end) })
+    }
+
+    /// Is a `<` opening type arguments next (or the first half of a `<<`)?
+    fn at_open_angle(self) -> bool {
+        match self.peek() {
+            Tok.Lt | Tok.Shl => true,
+            _ => false,
+        }
+    }
+
+    /// The `<` opening type arguments: a `<<` is split, its second `<` left
+    /// for what follows.
+    fn open_angle(var self) -> Span {
+        if self.at(Tok.Shl) {
+            let lo = self.toks[self.pos].span.lo;
+            self.toks[self.pos].tok = Tok.Lt;
+            self.toks[self.pos].span.lo = lo + 1;
+            return sp(lo, lo + 1);
+        }
+        self.bump().span
+    }
+
+    /// A `where` clause, if one is next: `where T: Ord, I.Item: Display` up
+    /// to the `{` or `;`.
+    fn where_clause(var self) -> Result<List, ()> {
+        var out: [dyn]i64 = [];
+        if !self.at_word(symtab.W_WHERE) {
+            return Ok(ast.empty());
+        }
+        self.bump();
+        loop {
+            match self.peek() {
+                Tok.LBrace | Tok.Semi | Tok.Eof => {
+                    if out.len == 0 {
+                        self.error_here("a predicate after `where` (`T: Ord`)");
+                        return Err(());
+                    }
+                    break;
+                }
+                _ => {}
+            }
+            let ty = self.type_expr()?;
+            self.expect(Tok.Colon, "`:` and the bounds")?;
+            var bounds: [dyn]i64 = [];
+            var at = self.type_span(ty);
+            loop {
+                // `where T: 'a`: parsed and ignored.
+                if let Tok.Label(l) = self.peek() {
+                    let lspan = self.bump().span;
+                    // (Its subject, when it is a type parameter's bare name.)
+                    if let TypeKind.Name(n) = self.tree.types[ty].kind {
+                        if !diag.contains(self.name(n), ".") {
+                            self.t_outs.push(TOutlives { name: n, lt: Ident { name: l, span: lspan } });
+                        }
+                    }
+                    self.bound_lts.push(Ident { name: l, span: lspan });
+                    if !self.eat(Tok.Plus) {
+                        break;
+                    }
+                    continue;
+                }
+                if self.at(Tok.Question) {
+                    let here = self.span();
+                    self.push(no_sized_or_lifetime(here, is_label(self.peek())));
+                    return Err(());
+                }
+                let b = self.bound_ref("a bound")?;
+                at = at.to(b.span);
+                bounds.push(put(&self.tree.bounds, b));
+                if !self.eat(Tok.Plus) {
+                    break;
+                }
+            }
+            if bounds.len > 0 {
+                let bl = self.list(bounds[..]);
+                out.push(put(&self.tree.wheres, WherePred { ty: ty, bounds: bl, span: at }));
+            }
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        Ok(self.list(out[..]))
+    }
+
+    /// `where` on an item that takes none (a trait or a struct), `what`
+    /// saying why. Reported, and skipped to the `{`.
+    fn where_refused(var self, what: str) -> Result<(), ()> {
+        if !self.at_word(symtab.W_WHERE) {
+            return Ok(());
+        }
+        let note = if what == "a trait" {
+            "a trait's requirements are its supertraits (`trait Num: Copy + ops.Add<Output = Self>`) and its associated types' bounds"
+        } else {
+            "a struct's or enum's type parameters take no bounds: the functions and `impl`s that need one say it"
+        };
+        let here = self.span();
+        self.push(Diag.error(here, format(what, " has no `where` clause")).note(None, format(note)));
+        loop {
+            match self.peek() {
+                Tok.LBrace | Tok.Semi | Tok.Eof => break,
+                _ => {}
+            }
+            self.bump();
+        }
+        Ok(())
+    }
+
+    /// A trait's type parameters, `<T, Rhs = Self>` (`<` is next): no
+    /// bounds, defaults last.
+    fn trait_params(var self) -> Result<List, ()> {
+        let open = self.open_angle();
+        var out: [dyn]i64 = [];
+        loop {
+            if self.at_close_angle() {
+                if out.len == 0 {
+                    let at = open.to(self.span());
+                    self.push(Diag.error(at, format("`<>` declares no type parameters")).help(format("leave out `<>`, or name the parameters: `<T>`")));
+                }
+                break;
+            }
+            if self.at(Tok.Const) {
+                let here = self.span();
+                self.push(Diag.error(here, format("Kl has no const generics: a type parameter stands for a type, not a value")));
+                return Err(());
+            }
+            let name = self.ident("a type parameter's name")?;
+            if self.at(Tok.Colon) {
+                let colon = self.bump().span;
+                var end = colon;
+                loop {
+                    let b = self.bound_ref("a bound")?;
+                    if !self.eat(Tok.Plus) {
+                        end = b.span;
+                        break;
+                    }
+                }
+                let n = self.name(name.name);
+                let d = Diag.error(colon.to(end), format("a trait's type parameter takes no bounds: the function or `impl` that needs `", n, "` bounded says so"))
+                    .note(None, format("as a struct's parameters, a trait's are bounded where they are used (`impl<T: Copy> Tr<T> for S<T>`, `fn f<T: Copy, X: Tr<T>>`)"));
+                self.push(d);
+            }
+            var default: Option<i64> = None;
+            if self.eat(Tok.Eq) {
+                default = Some(self.type_expr()?);
+            } else {
+                var i = out.len - 1;
+                while i >= 0 {
+                    let prev = self.tree.trait_params[out[i]];
+                    if prev.default.is_some() {
+                        let d = Diag.error(name.span, format("`", self.name(name.name), "` has no default, but comes after `", self.name(prev.name.name), "`, which has one"))
+                            .note(None, format("the parameters with defaults come last: `trait Tr<A, B = A>`"));
+                        self.push(d);
+                        break;
+                    }
+                    i -= 1;
+                }
+            }
+            out.push(put(&self.tree.trait_params, TraitParam { name: name, default: default }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.close_angle()?;
+        Ok(self.list(out[..]))
+    }
+
+    /// An associated constant, `let NAME: T [= value];` (`let` or `const`
+    /// is next). `needs_value`: an `impl`'s, which must give one.
+    fn const_decl(var self, public: bool, needs_value: bool) -> Result<ConstDecl, ()> {
+        let start = self.span();
+        if self.at(Tok.Const) {
+            let at = self.bump().span;
+            self.push(Diag.error(at, format("an associated constant is written `let NAME: T`, Kl's constant, not `const`")).note(None, format("in Kl `const` only makes a view read-only (`*const T`); a constant is a `let`")));
+        } else {
+            self.expect(Tok.Let, "`let`")?;
+        }
+        let name = self.ident("the constant's name")?;
+        if !self.at(Tok.Colon) {
+            let here = self.span();
+            let d = Diag.error(here, format("an associated constant's type is written: `let ", self.name(name.name), ": T = ...;`"));
+            self.push(d);
+            return Err(());
+        }
+        self.bump();
+        let ty = self.type_expr()?;
+        var value: Option<i64> = None;
+        if self.eat(Tok.Eq) {
+            value = Some(self.expr_ns(false)?);
+        } else if needs_value {
+            let here = self.span();
+            let n = self.name(name.name);
+            let d = Diag.error(here, format("give `", n, "` its value: `let ", n, ": T = ...;`"));
+            self.push(d);
+        }
+        let end = self.expect(Tok.Semi, "`;`")?;
+        Ok(ConstDecl { name: name, ty: ty, value: value, public: public, span: start.to(end) })
+    }
+
+    /// `[pub] trait Name<P>: A + B { fn ...; type T; let C: T; }` (`trait`
+    /// is next): the trait, then each method as an item of its own.
+    fn trait_decl(var self, public: bool, items: *[dyn]Item, broken: *[dyn]String) {
+        let start = self.bump().span; // `trait`
+        let Ok(name) = self.ident("a trait's name") else {
+            self.sync_item();
+            return;
+        };
+        var params = ast.empty();
+        if self.at(Tok.Lt) {
+            match self.trait_params() {
+                Ok(ps) => params = ps,
+                Err(()) => {
+                    broken.push(format(self.name(name.name)));
+                    self.sync_item();
+                    return;
+                }
+            }
+        }
+        var supers: [dyn]i64 = [];
+        if self.eat(Tok.Colon) {
+            loop {
+                if self.at(Tok.Question) || is_label(self.peek()) {
+                    let here = self.span();
+                    self.push(no_sized_or_lifetime(here, is_label(self.peek())));
+                    broken.push(format(self.name(name.name)));
+                    self.sync_item();
+                    return;
+                }
+                match self.bound_ref("a supertrait's name") {
+                    Ok(t) => supers.push(put(&self.tree.bounds, t)),
+                    Err(()) => {
+                        broken.push(format(self.name(name.name)));
+                        self.sync_item();
+                        return;
+                    }
+                }
+                if !self.eat(Tok.Plus) {
+                    break;
+                }
+            }
+        }
+        if self.where_refused("a trait").is_err() || !self.at(Tok.LBrace) {
+            if !self.at(Tok.LBrace) {
+                self.error_here("`{` and the trait's methods");
+            }
+            broken.push(format(self.name(name.name)));
+            self.sync_item();
+            return;
+        }
+        self.bump(); // `{`
+        // The trait's parameters, by name: its methods' types may name them.
+        var gs: [dyn]i64 = [];
+        for i in 0..params.len {
+            let p = self.tree.trait_params[self.tree.at(params, i)];
+            gs.push(put(&self.tree.generics, GenericParam { name: p.name, bounds: ast.empty(), span: p.name.span }));
+        }
+        let generics = self.list(gs[..]);
+        let head = self.new_type(TypeKind.Name(symtab.W_SELF_TYPE), name.span, ast.empty());
+        let ctx = ImplCtx { ty: name, generics: generics, args: ast.empty(), lifetimes: ast.empty(), arg_lts: ast.empty(), head: Some(head), trait_: Some(TraitPart.Decl(true)), subst: false, wheres: ast.empty() };
+        var methods: [dyn]i64 = [];
+        var assoc: [dyn]i64 = [];
+        var consts: [dyn]i64 = [];
+        while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
+            var pub_item = false;
+            if self.at_word(symtab.W_PUB) {
+                match self.peek_at(1) {
+                    Tok.Fn | Tok.Unsafe | Tok.Let | Tok.Const => pub_item = true,
+                    Tok.Ident(t) => pub_item = t == symtab.W_TYPE,
+                    _ => {}
+                }
+            }
+            if pub_item {
+                let at = self.bump().span;
+                self.push(Diag.error(at, format("a trait's items take no `pub`: they are as visible as their trait")));
+            }
+            if self.at_unsafe_fn() {
+                let at = self.span();
+                self.push(
+                    Diag.error(at, format("a trait's method can't be `unsafe` (Kl has no `unsafe fn` in traits)"))
+                    .note(None, format("a trait method may be called from generic code, which can't know it needs `unsafe`"))
+                    .help(format("make the method safe, with an `unsafe` block inside its implementations")),
+                );
+                self.sync_method();
+                continue;
+            }
+            if self.at_word(symtab.W_TYPE) && is_ident(self.peek_at(1)) {
+                match self.assoc_type_decl() {
+                    Ok(a) => {
+                        var prev: Option<Span> = None;
+                        for x in assoc {
+                            let p = self.tree.assoc_types[x];
+                            if p.name.name == a.name.name && prev.is_none() {
+                                prev = Some(p.name.span);
+                            }
+                        }
+                        if let Some(ps) = prev {
+                            let d = Diag.error(a.name.span, format("trait `", self.name(name.name), "` declares `", self.name(a.name.name), "` twice")).note(Some(ps), format("the first is here"));
+                            self.push(d);
+                        } else {
+                            assoc.push(put(&self.tree.assoc_types, a));
+                        }
+                    }
+                    Err(()) => self.sync_method(),
+                }
+                continue;
+            }
+            match self.peek() {
+                Tok.Let | Tok.Const => {
+                    match self.const_decl(false, false) {
+                        Ok(c) => {
+                            var prev: Option<Span> = None;
+                            for x in consts {
+                                let p = self.tree.consts[x];
+                                if p.name.name == c.name.name && prev.is_none() {
+                                    prev = Some(p.name.span);
+                                }
+                            }
+                            if let Some(ps) = prev {
+                                let d = Diag.error(c.name.span, format("trait `", self.name(name.name), "` declares `", self.name(c.name.name), "` twice")).note(Some(ps), format("the first is here"));
+                                self.push(d);
+                            } else {
+                                consts.push(put(&self.tree.consts, c));
+                            }
+                        }
+                        Err(()) => self.sync_method(),
+                    }
+                    continue;
+                }
+                Tok.Fn => {}
+                _ => {
+                    self.error_here("`fn`, `type` or `let` (a trait holds methods, associated types and constants) or `}`");
+                    self.sync_method();
+                    continue;
+                }
+            }
+            let mname: Option<i64> = match self.peek_at(1) {
+                Tok.Ident(n) => Some(n),
+                _ => None,
+            };
+            match self.fn_decl(Some(ctx)) {
+                Ok(f) => {
+                    methods.push(self.new_ident(f.name));
+                    items.push(Item.Fn(f));
+                }
+                Err(()) => {
+                    if let Some(n) = mname {
+                        broken.push(format(self.name(name.name), "::", self.name(n)));
+                    }
+                    self.sync_method();
+                }
+            }
+        }
+        let end = self.span();
+        let _ = self.expect(Tok.RBrace, "`}`");
+        let sl = self.list(supers[..]);
+        let ml = self.list(methods[..]);
+        let al = self.list(assoc[..]);
+        let cl = self.list(consts[..]);
+        items.push(Item.Trait(TraitDecl { name: name, public: public, params: params, supers: sl, methods: ml, assoc: al, consts: cl, span: start.to(end) }));
+    }
+
+    /// `type NAME [: BOUND + ...];` in a trait (`type` is next).
+    fn assoc_type_decl(var self) -> Result<AssocTypeDecl, ()> {
+        let start = self.bump().span; // `type`
+        let name = self.ident("the associated type's name")?;
+        if self.at(Tok.Lt) {
+            let here = self.span();
+            self.push(Diag.error(here, format("an associated type takes no parameters")).note(None, format("Kl has no generic associated types (Rust's GATs)")));
+            return Err(());
+        }
+        var bounds: [dyn]i64 = [];
+        if self.eat(Tok.Colon) {
+            loop {
+                if self.at(Tok.Question) || is_label(self.peek()) {
+                    let here = self.span();
+                    self.push(no_sized_or_lifetime(here, is_label(self.peek())));
+                    return Err(());
+                }
+                let b = self.bound_ref("a bound")?;
+                bounds.push(put(&self.tree.bounds, b));
+                if !self.eat(Tok.Plus) {
+                    break;
+                }
+            }
+        }
+        if self.at(Tok.Eq) {
+            let here = self.span();
+            let d = Diag.error(here, format("an associated type has no default: every `impl` gives `", self.name(name.name), "` its value")).note(None, format("Rust's associated type defaults are unstable; an `impl` writes `type NAME = TYPE;`"));
+            self.push(d);
+            return Err(());
+        }
+        let end = self.expect(Tok.Semi, "`;`")?;
+        let bl = self.list(bounds[..]);
+        Ok(AssocTypeDecl { name: name, bounds: bl, span: start.to(end) })
+    }
+
+    /// `impl[<P>] Trait<A> for Type where ... { fn ...; type X = T; let C:
+    /// T = v; }`, after `impl` and its parameters (`start` is the word
+    /// `impl`): each function an item of its own, and the `impl` itself.
+    fn trait_impl(var self, start: Span, generics: List, lifetimes: List, items: *[dyn]Item, broken: *[dyn]String) {
+        let Ok(trait_) = self.bound_ref("a trait's name") else {
+            self.sync_item();
+            return;
+        };
+        let _ = self.expect(Tok.For, "`for`");
+        let Ok(head) = self.type_expr() else {
+            self.sync_item();
+            return;
+        };
+        let Ok(wheres) = self.where_clause() else {
+            self.sync_item();
+            return;
+        };
+        if !self.at(Tok.LBrace) {
+            self.error_here("`{` and the `impl`'s functions");
+            self.sync_item();
+            return;
+        }
+        // Bindings belong inside the braces.
+        var assoc: [dyn]i64 = [];
+        var tr = trait_;
+        if tr.bindings.len > 0 {
+            let first = self.tree.bindings[self.tree.at(tr.bindings, 0)];
+            let last = self.tree.bindings[self.tree.at(tr.bindings, tr.bindings.len - 1)];
+            let fname = self.name(first.name.name);
+            let d = Diag.error(first.name.span.to(self.type_span(last.ty)), format("an `impl` gives an associated type its value inside its braces, not in its header")).help(format("write `type ", fname, " = ...;` in the `impl`"));
+            self.push(d);
+            // (Kept as the values they give, so nothing else is reported.)
+            for i in 0..tr.bindings.len {
+                assoc.push(self.tree.at(tr.bindings, i));
+            }
+            tr.bindings = ast.empty();
+        }
+        let id = start.lo;
+        // `Self` is replaced by the type's name for a struct or enum named
+        // alone; for a built-in or generic type it is resolved.
+        let hx = self.tree.types[head];
+        var subst_name: Option<i64> = None;
+        if let TypeKind.Name(n) = hx.kind {
+            let s = self.name(n);
+            if generics.len == 0 && !diag.contains(s, ".") && !plain_builtin_type(s) && n != symtab.W_SELF_TYPE {
+                subst_name = Some(n);
+            }
+        }
+        let tyname = match hx.kind {
+            TypeKind.Name(n) => Ident { name: n, span: hx.span },
+            TypeKind.Generic(n, _) => n,
+            _ => Ident { name: symtab.W_SELF_TYPE, span: hx.span },
+        };
+        let cg = self.tree.clone_generics(generics);
+        let cl = self.tree.clone_lifetimes(lifetimes);
+        let cal = self.tree.clone_idents(hx.lts);
+        let ch = self.tree.clone_type(head);
+        let ctx = ImplCtx { ty: tyname, generics: cg, args: ast.empty(), lifetimes: cl, arg_lts: cal, head: Some(ch), trait_: Some(TraitPart.Impl(id)), subst: subst_name.is_some(), wheres: ast.empty() };
+        if let Some(n) = subst_name {
+            self.subst_self(n);
+        }
+        self.bump(); // `{`
+        var methods: [dyn]i64 = [];
+        var consts: [dyn]i64 = [];
+        while !self.at(Tok.RBrace) && !self.at(Tok.Eof) {
+            if self.at_word(symtab.W_PUB) {
+                match self.peek_at(1) {
+                    Tok.Fn | Tok.Unsafe | Tok.Ident(_) | Tok.Let | Tok.Const => {
+                        let at = self.bump().span;
+                        self.push(Diag.error(at, format("a function of a trait's `impl` takes no `pub`: it is as visible as its trait")));
+                    }
+                    _ => {}
+                }
+            }
+            // `type Item = u64;`.
+            if self.at_word(symtab.W_TYPE) && is_ident(self.peek_at(1)) {
+                self.bump();
+                let Ok(n) = self.ident("the associated type's name") else {
+                    self.sync_method();
+                    continue;
+                };
+                let nn = format(self.name(n.name));
+                if self.at(Tok.Lt) {
+                    let here = self.span();
+                    self.push(Diag.error(here, format("an associated type takes no parameters")).note(None, format("Kl has no generic associated types (Rust's GATs)")));
+                    self.sync_method();
+                    continue;
+                }
+                if self.at(Tok.Colon) {
+                    let here = self.span();
+                    self.push(Diag.error(here, format("an `impl` gives `", nn, "` its value, `type ", nn, " = TYPE;`: its bounds are the trait's")));
+                    self.sync_method();
+                    continue;
+                }
+                if self.at(Tok.Semi) {
+                    self.push(Diag.error(n.span, format("give `", nn, "` its type: `type ", nn, " = TYPE;`")));
+                    self.bump();
+                    continue;
+                }
+                if self.expect(Tok.Eq, "`=` and the type").is_err() {
+                    self.sync_method();
+                    continue;
+                }
+                let Ok(t) = self.type_expr() else {
+                    self.sync_method();
+                    continue;
+                };
+                let _ = self.expect(Tok.Semi, "`;`");
+                var prev: Option<Span> = None;
+                for x in assoc {
+                    let b = self.tree.bindings[x];
+                    if b.name.name == n.name && prev.is_none() {
+                        prev = Some(b.name.span);
+                    }
+                }
+                if let Some(ps) = prev {
+                    self.push(Diag.error(n.span, format("this `impl` gives `", nn, "` its value twice")).note(Some(ps), format("the first is here")));
+                    continue;
+                }
+                assoc.push(put(&self.tree.bindings, Binding { name: n, ty: t }));
+                continue;
+            }
+            if self.at(Tok.Let) || self.at(Tok.Const) {
+                match self.const_decl(false, true) {
+                    Ok(c) => {
+                        var prev: Option<Span> = None;
+                        for x in consts {
+                            let p = self.tree.consts[x];
+                            if p.name.name == c.name.name && prev.is_none() {
+                                prev = Some(p.name.span);
+                            }
+                        }
+                        if let Some(ps) = prev {
+                            let d = Diag.error(c.name.span, format("this `impl` gives `", self.name(c.name.name), "` its value twice")).note(Some(ps), format("the first is here"));
+                            self.push(d);
+                        } else {
+                            consts.push(put(&self.tree.consts, c));
+                        }
+                    }
+                    Err(()) => self.sync_method(),
+                }
+                continue;
+            }
+            if !(self.at(Tok.Fn) || self.at_unsafe_fn() || self.at_abi_fn()) {
+                self.error_here("`fn`, `type` or `let` (an `impl` block holds functions, associated types and constants) or `}`");
+                self.sync_method();
+                continue;
+            }
+            let k = if self.at_unsafe_fn() || self.at_abi_fn() { 2 } else { 1 };
+            let name: Option<i64> = match self.peek_at(k) {
+                Tok.Ident(n) => Some(n),
+                _ => None,
+            };
+            match self.fn_decl(Some(ctx)) {
+                Ok(f) => {
+                    methods.push(self.new_ident(f.name));
+                    items.push(Item.Fn(f));
+                }
+                Err(()) => {
+                    if let Some(n) = name {
+                        broken.push(format("impl#", id, "::", self.name(n)));
+                    }
+                    self.sync_method();
+                }
+            }
+        }
+        let end = self.span();
+        let _ = self.expect(Tok.RBrace, "`}`");
+        let ml = self.list(methods[..]);
+        let al = self.list(assoc[..]);
+        let cl2 = self.list(consts[..]);
+        items.push(Item.Impl(ImplDecl { id: id, generics: generics, lifetimes: lifetimes, trait_: tr, head: head, methods: ml, assoc: al, consts: cl2, wheres: wheres, span: start.to(end) }));
+    }
+
+    /// Skip to after the next `;` at this level (or to a `}`).
+    fn skip_past_semi(var self) {
+        loop {
+            match self.peek() {
+                Tok.Semi | Tok.RBrace | Tok.Eof => break,
+                _ => {}
+            }
+            self.bump();
+        }
+        self.eat(Tok.Semi);
+    }
+
+    /// After an error in an `impl` block: skip to its next function or its
+    /// closing `}` (not consumed).
+    fn sync_method(var self) {
+        var depth = 0;
+        if !self.at(Tok.Eof) && !self.at(Tok.RBrace) {
+            match self.bump().tok {
+                Tok.LBrace => depth += 1,
+                Tok.RBrace => depth -= 1,
+                _ => {}
+            }
+        }
+        loop {
+            match self.peek() {
+                Tok.Eof => return,
+                Tok.RBrace if depth <= 0 => return,
+                Tok.Fn if depth <= 0 && is_ident(self.peek_at(1)) => return,
+                Tok.Ident(k) if depth <= 0 && k == symtab.W_PUB && (self.peek_at(1) == Tok.Fn || self.peek_at(1) == Tok.Unsafe) => return,
+                _ if depth <= 0 && (self.at_unsafe_fn() || self.at_abi_fn()) => return,
+                Tok.LBrace => depth += 1,
+                Tok.RBrace => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    /// `struct Name { a: T, ... }`, or `union Name { ... }`. A field may be
+    /// a C bitfield, `name: T bits N`.
+    fn struct_decl(var self) -> Result<StructDecl, ()> {
+        var union: Option<Span> = None;
+        if self.at_contextual_item(symtab.W_UNION) {
+            union = Some(self.bump().span);
+        } else {
+            self.expect(Tok.Struct, "`struct`")?;
+        }
+        let name = self.ident(if union.is_some() { "a union name" } else { "a struct name" })?;
+        var views: Option<Ident> = None;
+        var lifetimes: [dyn]i64 = [];
+        var generics = ast.empty();
+        if self.at(Tok.Lt) {
+            generics = self.generic_params(true, &views, &lifetimes)?;
+        }
+        self.where_refused("a struct")?;
+        self.expect(Tok.LBrace, "`{`")?;
+        var fields: [dyn]i64 = [];
+        while !self.at(Tok.RBrace) {
+            let fname = self.ident("a field name")?;
+            self.expect(Tok.Colon, "`:` and the field's type")?;
+            let ty = self.type_expr()?;
+            var bits: Option<NumSpan> = None;
+            if self.at_word(symtab.W_BITS) {
+                let at = self.bump().span;
+                let n = self.int_lit("the bitfield's width in bits (`bits 3`)")?;
+                bits = Some(NumSpan { v: n.v, span: at.to(n.span) });
+            }
+            fields.push(put(&self.tree.fields, FieldDecl { name: fname, ty: ty, bits: bits }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.RBrace, "`}` or `,`")?;
+        let ll = self.list(lifetimes[..]);
+        let fl = self.list(fields[..]);
+        Ok(StructDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, fields: fl, attrs: ast.empty(), union: union })
+    }
+
+    fn enum_decl(var self) -> Result<EnumDecl, ()> {
+        self.expect(Tok.Enum, "`enum`")?;
+        let name = self.ident("an enum name")?;
+        var views: Option<Ident> = None;
+        var lifetimes: [dyn]i64 = [];
+        var generics = ast.empty();
+        if self.at(Tok.Lt) {
+            generics = self.generic_params(true, &views, &lifetimes)?;
+        }
+        var tag: Option<i64> = None;
+        if self.eat(Tok.Colon) {
+            tag = Some(self.type_expr()?);
+        }
+        self.expect(Tok.LBrace, "`{`")?;
+        var variants: [dyn]i64 = [];
+        while !self.at(Tok.RBrace) {
+            let vname = self.ident("a variant name")?;
+            var fields: Option<List> = None;
+            if self.at(Tok.LParen) {
+                let open = self.bump().span;
+                var tys: [dyn]i64 = [];
+                while !self.at(Tok.RParen) {
+                    tys.push(self.type_expr()?);
+                    if !self.eat(Tok.Comma) {
+                        break;
+                    }
+                }
+                let close = self.expect(Tok.RParen, "`)` or `,`")?;
+                if tys.len == 0 {
+                    self.diags.error(open.to(close), format("a variant without values is written without `()`"));
+                }
+                fields = Some(self.list(tys[..]));
+            }
+            var value: Option<NumSpan> = None;
+            if self.eat(Tok.Eq) {
+                let start = self.span();
+                let neg = self.eat(Tok.Minus);
+                match self.peek() {
+                    Tok.Int(v) => {
+                        let at = start.to(self.bump().span);
+                        value = Some(NumSpan { v: if neg { v.neg() } else { v }, span: at });
+                    }
+                    _ => {
+                        self.error_here("an integer literal (the variant's value)");
+                        return Err(());
+                    }
+                }
+            }
+            variants.push(put(&self.tree.variants, VariantDecl { name: vname, fields: fields, value: value }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.RBrace, "`}` or `,`")?;
+        let ll = self.list(lifetimes[..]);
+        let vl = self.list(variants[..]);
+        Ok(EnumDecl { name: name, public: false, generics: generics, views: views, lifetimes: ll, tag: tag, variants: vl, attrs: ast.empty() })
+    }
+
+    /// An integer literal (an address, offset or bit number) and its span.
+    fn int_lit(var self, what: str) -> Result<NumSpan, ()> {
+        if let Tok.Int(v) = self.peek() {
+            let at = self.bump().span;
+            Ok(NumSpan { v: v, span: at })
+        } else {
+            self.error_here(what);
+            Err(())
+        }
+    }
+
+    /// `device Name at ADDR { reg ...; ... }`.
+    fn device_decl(var self) -> Result<DeviceDecl, ()> {
+        self.bump(); // `device`
+        let name = self.ident("a device name")?;
+        if !self.at_word(symtab.W_AT) {
+            self.error_here("`at` and the device's base address");
+            return Err(());
+        }
+        self.bump();
+        let base = self.int_lit("the device's base address (an integer literal)")?;
+        self.expect(Tok.LBrace, "`{`")?;
+        var regs: [dyn]i64 = [];
+        var irqs: [dyn]i64 = [];
+        while !self.at(Tok.RBrace) {
+            if self.at_word(symtab.W_REG) {
+                self.bump();
+                let r = self.reg_decl()?;
+                regs.push(put(&self.tree.regs, r));
+            } else if self.at_word(symtab.W_INTERRUPT) {
+                self.bump();
+                let q = self.irq_decl()?;
+                irqs.push(put(&self.tree.irqs, q));
+            } else if self.at(Tok.Semi) {
+                self.bump();
+            } else {
+                self.error_here("`reg`, `interrupt` or `}`");
+                return Err(());
+            }
+        }
+        self.bump();
+        let rl = self.list(regs[..]);
+        let il = self.list(irqs[..]);
+        Ok(DeviceDecl { name: name, base: base, regs: rl, irqs: il })
+    }
+
+    /// After `interrupt` in a device: `NAME = N [ack Dev.reg = V];`.
+    fn irq_decl(var self) -> Result<IrqDecl, ()> {
+        let name = self.ident("the interrupt's name")?;
+        self.expect(Tok.Eq, "`=` and the interrupt source's number (`interrupt tick = 0;`)")?;
+        let source = self.int_lit("the interrupt source's number (an integer literal)")?;
+        var ack: Option<Ack> = None;
+        if self.at_word(symtab.W_ACK) {
+            self.bump();
+            let dev = self.ident("a device name")?;
+            self.expect(Tok.Dot, "`.` and a register name (`ack Blit.status = 2`)")?;
+            let reg = self.ident("a register name")?;
+            self.expect(Tok.Eq, "`=` and the value to write")?;
+            let v = self.int_lit("the value to write (an integer literal)")?;
+            ack = Some(Ack { dev: dev, reg: reg, v: v });
+        }
+        self.expect(Tok.Semi, "`;`")?;
+        Ok(IrqDecl { name: name, source: source, ack: ack })
+    }
+
+    /// After `reg`: `name : MODE [TYPE] [, MODE TYPE] @ OFFSET [attrs] [{
+    /// fields }] [;]`.
+    fn reg_decl(var self) -> Result<RegDecl, ()> {
+        let name = self.ident("a register name")?;
+        self.expect(Tok.Colon, "`:` and the register's access mode (`R`, `W` or `RW`)")?;
+        var modes: [dyn]i64 = [];
+        loop {
+            var mode = Mode.R;
+            if self.at_word(symtab.W_R) {
+                mode = Mode.R;
+            } else if self.at_word(symtab.W_W) {
+                mode = Mode.W;
+            } else if self.at_word(symtab.W_RW) {
+                mode = Mode.RW;
+            } else {
+                self.error_here("an access mode (`R`, `W` or `RW`)");
+                return Err(());
+            }
+            let mspan = self.bump().span;
+            var ty: Option<i64> = None;
+            match self.peek() {
+                Tok.At | Tok.Comma => {}
+                _ => ty = Some(self.type_expr()?),
+            }
+            modes.push(put(&self.tree.reg_modes, RegMode { mode: mode, ty: ty, span: mspan }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.At, "`@` and the register's offset")?;
+        let offset = self.int_lit("the register's offset (an integer literal)")?;
+        var attrs: [dyn]i64 = [];
+        // Attributes up to `;` or `{`; `reg` means the `;` is missing.
+        loop {
+            match self.peek() {
+                Tok.Ident(a) if a != symtab.W_REG => {}
+                _ => break,
+            }
+            let a = self.ident("an attribute")?;
+            attrs.push(self.new_ident(a));
+        }
+        var fields: [dyn]i64 = [];
+        if self.eat(Tok.LBrace) {
+            while !self.at(Tok.RBrace) {
+                let fname = self.ident("a field name")?;
+                self.expect(Tok.Colon, "`:` and the field's bits (`bit N` or `bits HI..LO`)")?;
+                var single = false;
+                var start = self.span();
+                if self.at_word(symtab.W_BIT) {
+                    single = true;
+                    start = self.bump().span;
+                } else if self.at_word(symtab.W_BITS) {
+                    start = self.bump().span;
+                } else {
+                    self.error_here("`bit N` or `bits HI..LO`");
+                    return Err(());
+                }
+                let hi = self.int_lit("a bit number")?;
+                var lo = hi;
+                if !single {
+                    self.expect(Tok.DotDot, "`..` and the lowest bit (`bits HI..LO`)")?;
+                    lo = self.int_lit("a bit number")?;
+                }
+                var end = lo.span;
+                var ty: Option<i64> = None;
+                if self.eat(Tok.As) {
+                    let t = self.type_expr()?;
+                    end = self.type_span(t);
+                    ty = Some(t);
+                }
+                fields.push(put(&self.tree.reg_fields, RegFieldDecl { name: fname, hi: clamp(hi.v), lo: clamp(lo.v), single: single, ty: ty, span: start.to(end) }));
+                if !self.eat(Tok.Comma) {
+                    break;
+                }
+            }
+            self.expect(Tok.RBrace, "`}` or `,`")?;
+            self.eat(Tok.Semi);
+        } else {
+            self.expect(Tok.Semi, "`;`")?;
+        }
+        let ml = self.list(modes[..]);
+        let al = self.list(attrs[..]);
+        let fl = self.list(fields[..]);
+        Ok(RegDecl { name: name, modes: ml, offset: offset, attrs: al, fields: fl })
+    }
+
+    // ---- types ---------------------------------------------------------
+
+    fn type_expr(var self) -> Result<i64, ()> {
+        if !self.enter() {
+            return Err(());
+        }
+        let r = self.type_expr_in();
+        self.depth -= 1;
+        r
+    }
+
+    fn type_expr_in(var self) -> Result<i64, ()> {
+        let start = self.span();
+        match self.peek() {
+            Tok.Fn => {
+                // `fn(A, B) -> R`.
+                self.bump();
+                self.expect(Tok.LParen, "`(` and the parameter types")?;
+                var params: [dyn]i64 = [];
+                while !self.at(Tok.RParen) {
+                    params.push(self.type_expr()?);
+                    if !self.eat(Tok.Comma) {
+                        break;
+                    }
+                }
+                var end = self.expect(Tok.RParen, "`)` or `,`")?;
+                var ret: Option<i64> = None;
+                if self.eat(Tok.Arrow) {
+                    let r = self.type_expr()?;
+                    end = self.type_span(r);
+                    ret = Some(r);
+                }
+                let pl = self.list(params[..]);
+                return Ok(self.new_type(TypeKind.Fn(pl, ret), start.to(end), ast.empty()));
+            }
+            Tok.LParen => {
+                if self.peek_at(1) == Tok.RParen {
+                    // `()`, the unit type.
+                    self.bump();
+                    let end = self.bump().span;
+                    return Ok(self.new_type(TypeKind.Unit, start.to(end), ast.empty()));
+                }
+                // `(A, B)` or `(A,)`, a tuple; `(A)` is A.
+                self.bump();
+                var elems: [dyn]i64 = [];
+                elems.push(self.type_expr()?);
+                var comma = false;
+                while self.eat(Tok.Comma) {
+                    comma = true;
+                    if self.at(Tok.RParen) {
+                        break;
+                    }
+                    elems.push(self.type_expr()?);
+                }
+                let end = self.expect(Tok.RParen, "`)` or `,`")?;
+                if !comma {
+                    let t = elems[elems.len - 1];
+                    self.tree.types[t].span = start.to(end);
+                    return Ok(t);
+                }
+                let el = self.list(elems[..]);
+                return Ok(self.new_type(TypeKind.Tuple(el), start.to(end), ast.empty()));
+            }
+            Tok.Lt | Tok.Shl => {
+                if !self.in_cast || self.at(Tok.Lt) {
+                    // `<T as Trait>.Name`: the qualified form.
+                    let q = self.qualified()?;
+                    return Ok(self.new_type(TypeKind.Qualified(q.ty, q.bound, q.names), start.to(q.end), ast.empty()));
+                }
+                self.error_here("a type");
+                return Err(());
+            }
+            Tok.Star => {
+                self.bump();
+                // `*'a T`, `*'a const T`.
+                var lts: [dyn]i64 = [];
+                self.view_lifetime(&lts);
+                let kw = self.view_kw();
+                if kw == ViewKw.Raw {
+                    self.view_lifetime(&lts);
+                }
+                let elem = self.type_expr()?;
+                let at = start.to(self.type_span(elem));
+                let ll = self.list(lts[..]);
+                return Ok(self.new_type(TypeKind.Ptr(elem, kw), at, ll));
+            }
+            Tok.Box => {
+                self.bump();
+                // (An owner has no lifetime.)
+                if let Tok.Label(l) = self.peek() {
+                    let at = self.bump().span;
+                    self.push(Diag.error(at, format("a `box` owns what it points at: it has no lifetime (`'", self.name(l), "`)")));
+                }
+                let inner = self.type_expr()?;
+                let at = start.to(self.type_span(inner));
+                return Ok(self.new_type(TypeKind.Box(inner), at, ast.empty()));
+            }
+            Tok.LBracket => {
+                self.bump();
+                if self.at_word(symtab.W_DYN) {
+                    self.bump();
+                    self.expect(Tok.RBracket, "`]`")?;
+                    let elem = self.type_expr()?;
+                    let at = start.to(self.type_span(elem));
+                    return Ok(self.new_type(TypeKind.Dyn(elem), at, ast.empty()));
+                }
+                if self.eat(Tok.RBracket) {
+                    // `[]'a T`.
+                    var lts: [dyn]i64 = [];
+                    self.view_lifetime(&lts);
+                    let kw = self.view_kw();
+                    if kw == ViewKw.Raw {
+                        self.view_lifetime(&lts);
+                    }
+                    let elem = self.type_expr()?;
+                    let at = start.to(self.type_span(elem));
+                    let ll = self.list(lts[..]);
+                    return Ok(self.new_type(TypeKind.Slice(elem, kw), at, ll));
+                }
+                let n = self.length()?;
+                self.expect(Tok.RBracket, "`]`")?;
+                let elem = self.type_expr()?;
+                let at = start.to(self.type_span(elem));
+                return Ok(self.new_type(TypeKind.Array(n, elem), at, ast.empty()));
+            }
+            Tok.Bang => {
+                self.bump();
+                return Ok(self.new_type(TypeKind.Never, start, ast.empty()));
+            }
+            Tok.Const => {
+                let here = self.span();
+                self.push(Diag.error(here, format("`const` goes after `*` or `[]`: `*const T` and `[]const T` are read-only views")).note(None, format("arrays, structs and `[dyn]` arrays are read-only when the variable holding them is a `let`")));
+                return Err(());
+            }
+            Tok.Ident(k) => {
+                if k == symtab.W_DYN {
+                    if let Tok.Ident(n) = self.peek_at(1) {
+                        if n != symtab.W_WHERE {
+                            return self.object_type(start);
+                        }
+                    }
+                }
+                if k == symtab.W_IMPL && is_ident(self.peek_at(1)) {
+                    let at = self.span().to(self.peek_span_at(1));
+                    self.push(Diag.error(at, format("Kl has no `impl Trait` types")).help(format("write a type parameter: `fn f<T: Shape>(x: T)`")));
+                    return Err(());
+                }
+                return self.named_type();
+            }
+            _ => {
+                self.error_here("a type");
+                Err(())
+            }
+        }
+    }
+
+    /// `dyn Trait` (`dyn` and a name other than `where` are next).
+    fn object_type(var self, start: Span) -> Result<i64, ()> {
+        self.bump();
+        let b = self.bound_ref("a trait's name")?;
+        var at = start.to(b.span);
+        // `dyn A + B`: one trait. Outside a cast only.
+        if !self.in_cast && self.at(Tok.Plus) && is_ident(self.peek_at(1)) {
+            let here = self.span().to(self.peek_span_at(1));
+            let n = self.name(b.name.name);
+            self.push(Diag.error(here, format("a trait object has one trait")).help(format("declare one with both, `trait AB: ", n, " + B {}`, and `impl AB for S {}`")));
+            return Err(());
+        }
+        // `dyn Tr + 'a`: the object's bound.
+        var lts: [dyn]i64 = [];
+        if self.at(Tok.Plus) && is_label(self.peek_at(1)) {
+            self.bump();
+            let here = self.span();
+            self.view_lifetime(&lts);
+            at = at.to(here);
+        }
+        let bid = put(&self.tree.bounds, b);
+        let ll = self.list(lts[..]);
+        Ok(self.new_type(TypeKind.Object(bid), at, ll))
+    }
+
+    /// A type by name: `T`, `m.Type`, `T.Item`, `Option<T>`.
+    fn named_type(var self) -> Result<i64, ()> {
+        var id = self.ident("a type")?;
+        // `module.Type`; with more names, a projection.
+        while self.at(Tok.Dot) && is_ident(self.peek_at(1)) {
+            self.bump();
+            let t = self.ident("a type")?;
+            let n = format(self.name(id.name), ".", self.name(t.name));
+            id = Ident { name: self.intern(n[..]), span: id.span.to(t.span) };
+        }
+        // `Option<T>`: a generic type and its arguments. After `as`, a
+        // built-in type without parameters isn't one (`n as i8 < 0`). A `<<`
+        // outside a cast opens two.
+        let opens = self.at(Tok.Lt) || (self.at(Tok.Shl) && !self.in_cast);
+        if opens && (!self.in_cast || !plain_builtin_type(self.name(id.name))) {
+            self.open_angle();
+            var args: [dyn]i64 = [];
+            var lts: [dyn]i64 = [];
+            loop {
+                // A lifetime argument: `Lexer<'a>`; before the type arguments.
+                if let Tok.Label(l) = self.peek() {
+                    if args.len > 0 {
+                        let here = self.span();
+                        let shown = self.type_text(args[args.len - 1]);
+                        self.push(Diag.error(here, format("lifetimes come before type arguments: move `'", self.name(l), "` before `", shown, "`")));
+                    }
+                    self.view_lifetime(&lts);
+                    if !self.eat(Tok.Comma) || self.at_close_angle() {
+                        break;
+                    }
+                    continue;
+                }
+                args.push(self.type_expr()?);
+                if !self.eat(Tok.Comma) || self.at_close_angle() {
+                    break;
+                }
+            }
+            let end = self.close_angle()?;
+            let ll = self.list(lts[..]);
+            if args.len == 0 {
+                return Ok(self.new_type(TypeKind.Name(id.name), id.span.to(end), ll));
+            }
+            let al = self.list(args[..]);
+            return Ok(self.new_type(TypeKind.Generic(id, al), id.span.to(end), ll));
+        }
+        Ok(self.new_type(TypeKind.Name(id.name), id.span, ast.empty()))
+    }
+
+    /// `<TYPE as BOUND>.NAME { .NAME }` (`<` or `<<` is next).
+    fn qualified(var self) -> Result<QualParts, ()> {
+        if self.at(Tok.Lt) {
+            self.bump();
+        } else {
+            self.open_angle();
+        }
+        if !self.enter() {
+            return Err(());
+        }
+        let saved = self.in_cast;
+        self.in_cast = false;
+        let r = self.type_expr_in();
+        self.in_cast = saved;
+        self.depth -= 1;
+        let ty = r?;
+        if !self.at(Tok.As) {
+            self.error_here("`as` and a trait (`<T as Trait>.Name`)");
+            return Err(());
+        }
+        self.bump();
+        let b = self.bound_ref("a trait's name")?;
+        self.close_angle()?;
+        var names: [dyn]i64 = [];
+        if !self.at(Tok.Dot) {
+            self.error_here("`.` and an associated item's name (`<T as Trait>.Name`)");
+            return Err(());
+        }
+        var end = self.span();
+        while self.at(Tok.Dot) && is_ident(self.peek_at(1)) {
+            self.bump();
+            let n = self.ident("an associated item's name")?;
+            end = n.span;
+            names.push(self.new_ident(n));
+        }
+        if names.len == 0 {
+            self.error_here("an associated item's name");
+            return Err(());
+        }
+        let bid = put(&self.tree.bounds, b);
+        let nl = self.list(names[..]);
+        Ok(QualParts { ty: ty, bound: bid, names: nl, end: end })
+    }
+
+    /// Is the next token a `>` closing type arguments (or the start of
+    /// `>>`, `>=`, `>>=`)?
+    fn at_close_angle(self) -> bool {
+        match self.peek() {
+            Tok.Gt | Tok.Shr | Tok.Ge | Tok.ShrEq => true,
+            _ => false,
+        }
+    }
+
+    /// The `>` closing type arguments: `>>` closes two, so it is split, and
+    /// the second `>` stays for the outer type (also `>=`, `>>=`).
+    fn close_angle(var self) -> Result<Span, ()> {
+        var rest: Option<Tok> = None;
+        match self.peek() {
+            Tok.Shr => rest = Some(Tok.Gt),
+            Tok.Ge => rest = Some(Tok.Eq),
+            Tok.ShrEq => rest = Some(Tok.Ge),
+            _ => {}
+        }
+        if let Some(r) = rest {
+            let lo = self.toks[self.pos].span.lo;
+            self.toks[self.pos].tok = r;
+            self.toks[self.pos].span.lo = lo + 1;
+            return Ok(sp(lo, lo + 1));
+        }
+        self.expect(Tok.Gt, "`>` or `,` after the type arguments")
+    }
+
+    /// A lifetime written in a type, if one is next: kept in `lts`; in a
+    /// body refused, but `'_`.
+    fn view_lifetime(var self, lts: *[dyn]i64) {
+        let Tok.Label(l) = self.peek() else { return };
+        let at = self.bump().span;
+        if self.body_depth > 0 {
+            if l != symtab.W_UNDERSCORE {
+                let d = Diag.error(at, format("lifetimes are inferred in a body: delete `'", self.name(l), "`")).note(None, format("a lifetime is written in a signature or a declaration; in a body the checker works out how long each view lives"));
+                self.push(d);
+            }
+            return;
+        }
+        lts.push(self.new_ident(Ident { name: l, span: at }));
+    }
+
+    /// `const` or `raw` after `*` or `[]`.
+    fn view_kw(var self) -> ViewKw {
+        if self.eat(Tok.Const) {
+            return ViewKw.Const;
+        }
+        if self.at_word(symtab.W_RAW) && (self.starts_type(1) || is_label(self.peek_at(1))) {
+            self.bump();
+            return ViewKw.Raw;
+        }
+        ViewKw.Plain
+    }
+
+    /// Does the token `k` ahead start a type?
+    fn starts_type(self, k: i64) -> bool {
+        match self.peek_at(k) {
+            Tok.Ident(_) | Tok.Star | Tok.LBracket | Tok.Fn | Tok.Box | Tok.Const | Tok.Bang | Tok.LParen => true,
+            _ => false,
+        }
+    }
+
+    // ---- blocks and statements ----------------------------------------
+
+    fn block(var self) -> Result<i64, ()> {
+        let start = self.expect(Tok.LBrace, "`{`")?;
+        // Inside braces struct literals are allowed again.
+        if !self.enter() {
+            return Err(());
+        }
+        let saved = self.no_struct;
+        self.no_struct = false;
+        let r = self.block_rest(start);
+        self.no_struct = saved;
+        self.depth -= 1;
+        r
+    }
+
+    fn block_rest(var self, start: Span) -> Result<i64, ()> {
+        var stmts: [dyn]i64 = [];
+        var tail: Option<i64> = None;
+        loop {
+            if self.at(Tok.RBrace) {
+                break;
+            }
+            if self.at(Tok.Eof) {
+                if !self.diags.has_errors() {
+                    self.diags.error(start, format("unclosed `{`"));
+                }
+                return Err(());
+            }
+            match self.stmt() {
+                Ok(StmtOrTail.Stmt(s)) => stmts.push(put(&self.tree.stmts, s)),
+                Ok(StmtOrTail.Tail(e)) => tail = Some(e),
+                Ok(StmtOrTail.Empty) => {}
+                Err(()) => self.sync_stmt(),
+            }
+        }
+        let end = self.bump().span;
+        let sl = self.list(stmts[..]);
+        Ok(self.tree.block(sl, tail, start.to(end)))
+    }
+
+    /// After an error in a statement: skip past the next `;` or stop before
+    /// the `}` that closes the current block.
+    fn sync_stmt(var self) {
+        var depth = 0;
+        loop {
+            match self.peek() {
+                Tok.Eof => return,
+                Tok.Semi if depth == 0 => {
+                    self.bump();
+                    return;
+                }
+                Tok.RBrace if depth == 0 => return,
+                Tok.LBrace => depth += 1,
+                Tok.RBrace => depth -= 1,
+                Tok.Let | Tok.Var if depth == 0 => return,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    fn stmt(var self) -> Result<StmtOrTail, ()> {
+        match self.peek() {
+            Tok.Fn if is_ident(self.peek_at(1)) => {
+                let here = self.span();
+                self.push(Diag.error(here, format("functions can only be declared at the top level, not inside a block")).note(None, format("functions don't capture local variables; declare it outside and pass what it needs as parameters")));
+                // Skip the whole nested function: its header, then its body.
+                loop {
+                    match self.peek() {
+                        Tok.LBrace | Tok.Eof | Tok.RBrace => break,
+                        _ => {}
+                    }
+                    self.bump();
+                }
+                if self.at(Tok.LBrace) {
+                    let _ = self.block();
+                }
+                return Ok(StmtOrTail.Empty);
+            }
+            Tok.Semi => {
+                self.bump();
+                return Ok(StmtOrTail.Empty);
+            }
+            Tok.Const => {
+                self.const_item();
+                return Err(());
+            }
+            Tok.Defer => {
+                let start = self.bump().span;
+                match self.peek() {
+                    Tok.Let | Tok.Var | Tok.Defer => {
+                        let what = lexer.describe(self.peek(), &self.sy);
+                        let here = self.span();
+                        self.diags.error(here, format(what, " can't be deferred; defer an expression, assignment or block"));
+                        return Err(());
+                    }
+                    _ => {}
+                }
+                let s = match self.stmt()? {
+                    StmtOrTail.Stmt(s) => s,
+                    StmtOrTail.Tail(e) => Stmt.Expr(e, true),
+                    StmtOrTail.Empty => {
+                        self.diags.error(start, format("`defer` needs a statement"));
+                        return Err(());
+                    }
+                };
+                let id = put(&self.tree.stmts, s);
+                return Ok(StmtOrTail.Stmt(Stmt.Defer(id)));
+            }
+            Tok.Ident(w) if w == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_UNTIL) => {
+                let start = self.bump().span;
+                self.bump();
+                let cond = self.expr()?;
+                let end = self.expect(Tok.Semi, "`;`")?;
+                return Ok(StmtOrTail.Stmt(Stmt.WaitUntil(cond, start.to(end))));
+            }
+            Tok.Let | Tok.Var => {
+                if self.at_let_pattern() {
+                    return self.let_else();
+                }
+                let mutable = self.bump().tok == Tok.Var;
+                let name = self.ident("a variable name")?;
+                var ty: Option<i64> = None;
+                if self.eat(Tok.Colon) {
+                    ty = Some(self.type_expr()?);
+                }
+                if !self.at(Tok.Eq) {
+                    self.error_here("`=` and an initial value (variables must be initialised)");
+                    return Err(());
+                }
+                self.bump();
+                let init = self.expr()?;
+                // Keep the declaration even without its `;`.
+                let _ = self.expect(Tok.Semi, "`;`");
+                return Ok(StmtOrTail.Stmt(Stmt.Let(name, mutable, ty, init)));
+            }
+            _ => {}
+        }
+        if self.at_block_like() {
+            // A block-like expression ends the statement by itself, unless
+            // it is the last thing in the block.
+            let e = self.block_like()?;
+            if self.eat(Tok.Semi) {
+                return Ok(StmtOrTail.Stmt(Stmt.Expr(e, true)));
+            } else if self.at(Tok.RBrace) {
+                return Ok(StmtOrTail.Tail(e));
+            }
+            return Ok(StmtOrTail.Stmt(Stmt.Expr(e, false)));
+        }
+        let e = self.expr()?;
+        if let Some(op) = assign_op(self.peek()) {
+            self.bump();
+            let value = self.expr()?;
+            let at = self.expr_span(e).to(self.expr_span(value));
+            // `x += 1 }` is accepted without the `;`, as in Rust.
+            if !self.at(Tok.RBrace) {
+                self.expect(Tok.Semi, "`;`")?;
+            }
+            return Ok(StmtOrTail.Stmt(Stmt.Assign(op, e, value, at)));
+        }
+        if self.eat(Tok.Semi) {
+            Ok(StmtOrTail.Stmt(Stmt.Expr(e, true)))
+        } else if self.at(Tok.RBrace) {
+            Ok(StmtOrTail.Tail(e))
+        } else {
+            self.error_here("`;`");
+            Err(())
+        }
+    }
+
+    /// `let PATTERN = e else { ... };` (`let` or `var` is next).
+    fn let_else(var self) -> Result<StmtOrTail, ()> {
+        let start = self.span();
+        let mutable = self.bump().tok == Tok.Var;
+        let pat = self.or_pattern()?;
+        var ty: Option<i64> = None;
+        if self.eat(Tok.Colon) {
+            ty = Some(self.type_expr()?);
+        }
+        self.expect(Tok.Eq, "`=` and the value to match")?;
+        let init = self.expr()?;
+        // `let Some(v) = wait change R within T ms else { ... };`: the
+        // `else` went to the wait.
+        if !self.at(Tok.Else) {
+            if let ExprKind.WaitChange(w) = self.tree.exprs[init].kind {
+                if let Some(wi) = self.tree.waits[w].within {
+                    if wi.els.is_some() {
+                        let at = self.expr_span(init);
+                        self.push(
+                            Diag.error(at, format("this `else` is the `wait change`'s, so the let-else has none"))
+                            .note(None, format("a `wait change ... within` takes the `else` after it as what to do on a timeout"))
+                            .help(format("put the wait in parentheses: `let Some(v) = (wait change R within T ms) else { ... };`")),
+                        );
+                        return Err(());
+                    }
+                }
+            }
+        }
+        // Without `else`: the pattern must match every value.
+        if !self.at(Tok.Else) {
+            let end = self.expect(Tok.Semi, "`;`, or `else { ... }` (a let-else)")?;
+            return Ok(StmtOrTail.Stmt(Stmt.LetElse(pat, mutable, ty, init, None, start.to(end))));
+        }
+        self.bump();
+        let els = self.block()?;
+        let end = self.expect(Tok.Semi, "`;` after the `else` block")?;
+        Ok(StmtOrTail.Stmt(Stmt.LetElse(pat, mutable, ty, init, Some(els), start.to(end))))
+    }
+
+    /// After `let` or `var`: a pattern rather than a name?
+    fn at_let_pattern(self) -> bool {
+        match self.peek_at(1) {
+            Tok.Ident(n) => {
+                if is_builtin_variant(n) {
+                    return true;
+                }
+                match self.peek_at(2) {
+                    Tok.Dot | Tok.LBrace | Tok.At => true,
+                    _ => false,
+                }
+            }
+            Tok.LParen | Tok.Int(_) | Tok.Char(_) | Tok.Str(_) | Tok.True | Tok.False | Tok.Minus | Tok.DotDot | Tok.DotDotEq => true,
+            _ => false,
+        }
+    }
+
+    // ---- expressions ---------------------------------------------------
+
+    pub fn expr(var self) -> Result<i64, ()> {
+        if !self.enter() {
+            return Err(());
+        }
+        let r = self.range_expr();
+        self.depth -= 1;
+        r
+    }
+
+    /// An expression that may not be a range at its top: an index or a
+    /// slice's bound.
+    fn expr_no_range(var self) -> Result<i64, ()> {
+        if !self.enter() {
+            return Err(());
+        }
+        let r = self.binary(0);
+        self.depth -= 1;
+        r
+    }
+
+    /// `a..b` or `a..=b`, or an expression without one.
+    fn range_expr(var self) -> Result<i64, ()> {
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq => {
+                let op = if self.at(Tok.DotDot) { ".." } else { "..=" };
+                let here = self.span();
+                self.push(Diag.error(here, format("a range value needs its start: Kl has no `", op, "b` or `..` values (Rust's `RangeTo` and `RangeFull`)")).help(format("write both ends, `0..b`")));
+                return Err(());
+            }
+            _ => {}
+        }
+        let lo = self.binary(0)?;
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq => {}
+            _ => return Ok(lo),
+        }
+        let inclusive = self.bump().tok == Tok.DotDotEq;
+        var no_end = false;
+        match self.peek() {
+            Tok.Semi | Tok.RParen | Tok.RBracket | Tok.RBrace | Tok.Comma | Tok.Eof => no_end = true,
+            _ => {}
+        }
+        if no_end || (self.no_struct && self.at(Tok.LBrace)) {
+            let msg = if inclusive { "an inclusive range needs its end (`a..=b`)" } else { "a range value needs its end: Kl has no `a..` values (Rust's `RangeFrom`)" };
+            let at = self.prev_span();
+            self.push(Diag.error(at, format(msg)).help(format("write both ends, `a..b`")));
+            return Err(());
+        }
+        let hi = self.binary(0)?;
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq => {
+                let here = self.span();
+                self.diags.error(here, format("ranges can't be chained (`a..b..c`); use parentheses"));
+                return Err(());
+            }
+            _ => {}
+        }
+        let at = self.expr_span(lo).to(self.expr_span(hi));
+        Ok(self.new_expr(ExprKind.Range(lo, hi, inclusive), at))
+    }
+
+    /// An expression in the head of `if`/`while`/`for`.
+    fn cond_expr(var self) -> Result<i64, ()> {
+        self.expr_ns(true)
+    }
+
+    /// Precedence climbing over the binary operators.
+    fn binary(var self, min_prec: i64) -> Result<i64, ()> {
+        var lhs = self.cast()?;
+        loop {
+            let Some(bp) = binop_of(self.peek()) else { break };
+            if bp.prec < min_prec {
+                break;
+            }
+            self.bump();
+            let rhs = self.binary(bp.prec + 1)?;
+            if let Some(next) = binop_of(self.peek()) {
+                if ast.is_comparison(bp.op) && ast.is_comparison(next.op) {
+                    let here = self.span();
+                    self.diags.error(here, format("comparison operators cannot be chained (`", ast.binop_symbol(next.op), "` after `", ast.binop_symbol(bp.op), "`); use parentheses"));
+                    return Err(());
+                }
+            }
+            let at = self.expr_span(lhs).to(self.expr_span(rhs));
+            lhs = self.new_expr(ExprKind.Binary(bp.op, lhs, rhs), at);
+        }
+        Ok(lhs)
+    }
+
+    fn cast(var self) -> Result<i64, ()> {
+        var e = self.unary()?;
+        while self.eat(Tok.As) {
+            let saved = self.in_cast;
+            self.in_cast = true;
+            let ty = self.type_expr();
+            self.in_cast = saved;
+            let t = ty?;
+            let at = self.expr_span(e).to(self.type_span(t));
+            e = self.new_expr(ExprKind.Cast(e, t), at);
+        }
+        Ok(e)
+    }
+
+    fn unary(var self) -> Result<i64, ()> {
+        match self.peek() {
+            Tok.Minus | Tok.Bang | Tok.Amp | Tok.Star | Tok.Box => {
+                if !self.enter() {
+                    return Err(());
+                }
+                let r = self.unary_in();
+                self.depth -= 1;
+                r
+            }
+            _ => self.unary_in(),
+        }
+    }
+
+    fn unary_in(var self) -> Result<i64, ()> {
+        var op = UnOp.Neg;
+        match self.peek() {
+            Tok.Minus => op = UnOp.Neg,
+            Tok.Bang => op = UnOp.Not,
+            Tok.Amp | Tok.Star | Tok.Box => {
+                let tok = self.bump().tok;
+                let start = self.prev_span();
+                let e = self.unary()?;
+                let at = start.to(self.expr_span(e));
+                let kind = match tok {
+                    Tok.Amp => ExprKind.AddrOf(e),
+                    Tok.Star => ExprKind.Deref(e),
+                    _ => ExprKind.BoxNew(e),
+                };
+                return Ok(self.new_expr(kind, at));
+            }
+            _ => return self.postfix(),
+        }
+        let start = self.bump().span;
+        let e = self.unary()?;
+        let at = start.to(self.expr_span(e));
+        Ok(self.new_expr(ExprKind.Unary(op, e), at))
+    }
+
+    fn postfix(var self) -> Result<i64, ()> {
+        let e = self.primary()?;
+        self.postfix_ops(e)
+    }
+
+    /// The calls, fields, indexes and `?`s after `e`.
+    fn postfix_ops(var self, first: i64) -> Result<i64, ()> {
+        var e = first;
+        loop {
+            match self.peek() {
+                Tok.LParen => {
+                    self.bump();
+                    let saved = self.no_struct;
+                    self.no_struct = false;
+                    let r = self.comma_list(Tok.RParen);
+                    self.no_struct = saved;
+                    let args = r?;
+                    let end = self.expect(Tok.RParen, "`)` or `,`")?;
+                    let at = self.expr_span(e).to(end);
+                    e = self.new_expr(ExprKind.Call(e, args), at);
+                }
+                // `f::<T>(...)`, Rust's turbofish: Kl's is `f.<T>(...)`.
+                // Reported, and read as that.
+                Tok.Colon if self.peek_at(1) == Tok.Colon && self.peek_at(2) == Tok.Lt => {
+                    let colons = self.span().to(self.toks[self.pos + 1].span);
+                    self.push(Diag.error(colons, format("Kl writes explicit type arguments after a `.`: `f.<T>(...)`, not `f::<T>(...)`")).note(None, format("Kl writes Rust's `::` as `.` (`E.from_int`, `module.f`), and so Rust's `::<` as `.<`")));
+                    self.bump();
+                    self.bump();
+                    e = self.type_args(e)?;
+                }
+                Tok.Dot => {
+                    match self.peek_at(1) {
+                        Tok.Lt | Tok.Shl => {
+                            self.bump();
+                            e = self.type_args(e)?;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    self.bump();
+                    // `t.0`: a tuple's element.
+                    var field = Ident { name: 0, span: self.span() };
+                    if let Tok.Int(n) = self.peek() {
+                        let at = self.bump().span;
+                        var s: String = [];
+                        n.udec(&s);
+                        // Only plain decimal, as written.
+                        if (at.hi - at.lo) as i64 != s.len {
+                            self.diags.error(at, format("a tuple's element is named by a plain decimal number (`t.0`, `t.1`), without a leading zero, `_`, prefix or suffix"));
+                        }
+                        field = Ident { name: self.intern(s[..]), span: at };
+                    } else {
+                        field = self.ident("a field name")?;
+                    }
+                    let at = self.expr_span(e).to(field.span);
+                    e = self.new_expr(ExprKind.Field(e, field), at);
+                }
+                Tok.LBracket => {
+                    self.bump();
+                    let saved = self.no_struct;
+                    self.no_struct = false;
+                    let r = self.index_or_slice(e);
+                    self.no_struct = saved;
+                    e = r?;
+                }
+                Tok.Question => {
+                    let end = self.bump().span;
+                    let at = self.expr_span(e).to(end);
+                    e = self.new_expr(ExprKind.Try(e), at);
+                }
+                _ => return Ok(e),
+            }
+        }
+    }
+
+    /// After `e.`: explicit type arguments `<A, B>` (`<` is next).
+    fn type_args(var self, e: i64) -> Result<i64, ()> {
+        self.open_angle();
+        var args: [dyn]i64 = [];
+        loop {
+            if self.at_close_angle() && args.len == 0 {
+                self.error_here("a type (`f.<i64>(...)` gives `f` its type arguments)");
+                return Err(());
+            }
+            args.push(self.type_expr()?);
+            if !self.eat(Tok.Comma) || self.at_close_angle() {
+                break;
+            }
+        }
+        let end = self.close_angle()?;
+        let at = self.expr_span(e).to(end);
+        if self.at(Tok.LBrace) && !self.no_struct {
+            var named = false;
+            match self.tree.exprs[e].kind {
+                ExprKind.Name(_) | ExprKind.Field(_, _) => named = true,
+                _ => {}
+            }
+            if named {
+                self.push(Diag.error(at, format("a struct literal takes no type arguments: its type comes from its fields' values, or from the type expected")).help(format("write `Name { ... }`, and if nothing says its type, give it one: `let s: Stack<i64> = Stack { ... };`")));
+                return Err(());
+            }
+        }
+        let al = self.list(args[..]);
+        Ok(self.new_expr(ExprKind.TypeArgs(e, al), at))
+    }
+
+    /// After `base[`: an index `base[i]` or a slice `base[lo..hi]`.
+    fn index_or_slice(var self, base: i64) -> Result<i64, ()> {
+        var lo: Option<i64> = None;
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq => {}
+            _ => lo = Some(self.expr_no_range()?),
+        }
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq => {
+                let inclusive = self.bump().tok == Tok.DotDotEq;
+                var hi: Option<i64> = None;
+                if self.at(Tok.RBracket) {
+                    if inclusive {
+                        self.error_here("the end of an inclusive range (`a[i..=j]`)");
+                        return Err(());
+                    }
+                } else {
+                    hi = Some(self.expr_no_range()?);
+                }
+                let end = self.expect(Tok.RBracket, "`]`")?;
+                let at = self.expr_span(base).to(end);
+                return Ok(self.new_expr(ExprKind.Slice(base, lo, hi, inclusive), at));
+            }
+            _ => {}
+        }
+        let end = self.expect(Tok.RBracket, "`]` or `..`")?;
+        let at = self.expr_span(base).to(end);
+        Ok(self.new_expr(ExprKind.Index(base, lo.unwrap()), at))
+    }
+
+    /// Comma-separated expressions up to (not including) `close`; a
+    /// trailing comma is allowed.
+    fn comma_list(var self, close: Tok) -> Result<List, ()> {
+        var v: [dyn]i64 = [];
+        self.comma_items(close, &v)?;
+        Ok(self.list(v[..]))
+    }
+
+    fn comma_items(var self, close: Tok, v: *[dyn]i64) -> Result<(), ()> {
+        while !self.at(close) {
+            v.push(self.expr()?);
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn primary(var self) -> Result<i64, ()> {
+        let start = self.span();
+        // `<T as Trait>.f`: the qualified form.
+        if self.at(Tok.Lt) && (self.starts_type(1) || self.peek_at(1) == Tok.Lt) {
+            let q = self.qualified()?;
+            return Ok(self.new_expr(ExprKind.Qualified(q.ty, q.bound, q.names), start.to(q.end)));
+        }
+        // A closure.
+        if self.at_closure() {
+            return self.closure();
+        }
+        if let Some(decl) = self.move_decl {
+            if self.at_word(symtab.W_MOVE) {
+                match self.peek_at(1) {
+                    Tok.Pipe | Tok.OrOr => {
+                        let end = self.statement_end();
+                        self.move_names.push(SpanPair { a: start.to(end), b: decl });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        var kind = ExprKind.Null;
+        match self.peek() {
+            Tok.Int(v) => {
+                self.bump();
+                kind = ExprKind.Int(v);
+            }
+            Tok.Float(v) => {
+                self.bump();
+                kind = ExprKind.Float(v);
+            }
+            Tok.Char(c) => {
+                self.bump();
+                kind = ExprKind.Char(c);
+            }
+            Tok.Str(s) => {
+                self.bump();
+                kind = ExprKind.Str(s);
+            }
+            Tok.True | Tok.False => kind = ExprKind.Bool(self.bump().tok == Tok.True),
+            Tok.Null => {
+                self.bump();
+                kind = ExprKind.Null;
+            }
+            Tok.Ident(name) => return self.primary_name(start, name),
+            Tok.LParen => {
+                if self.peek_at(1) == Tok.RParen {
+                    // `()`, the unit value.
+                    self.bump();
+                    let end = self.bump().span;
+                    return Ok(self.new_expr(ExprKind.Unit, start.to(end)));
+                }
+                self.bump();
+                let e = self.expr_ns(false)?;
+                // `(a, b)`, `(a,)`: a tuple.
+                if self.at(Tok.Comma) {
+                    var elems: [dyn]i64 = [];
+                    elems.push(e);
+                    while self.eat(Tok.Comma) {
+                        if self.at(Tok.RParen) {
+                            break;
+                        }
+                        elems.push(self.expr_ns(false)?);
+                    }
+                    let end = self.expect(Tok.RParen, "`)` or `,`")?;
+                    let el = self.list(elems[..]);
+                    return Ok(self.new_expr(ExprKind.Tuple(el), start.to(end)));
+                }
+                let end = self.expect(Tok.RParen, "`)`")?;
+                self.tree.exprs[e].span = start.to(end);
+                return Ok(e);
+            }
+            Tok.LBracket => {
+                self.bump();
+                let saved = self.no_struct;
+                self.no_struct = false;
+                let r = self.array_lit(start);
+                self.no_struct = saved;
+                return r;
+            }
+            _ if self.at_block_like() => return self.block_like(),
+            Tok.Return => {
+                self.bump();
+                var value: Option<i64> = None;
+                match self.peek() {
+                    Tok.Semi | Tok.RBrace | Tok.RParen | Tok.Comma => {}
+                    _ => value = Some(self.expr()?),
+                }
+                let end = match value {
+                    Some(v) => self.expr_span(v),
+                    None => start,
+                };
+                return Ok(self.new_expr(ExprKind.Return(value), start.to(end)));
+            }
+            Tok.Break => {
+                self.bump();
+                let label = self.opt_label();
+                var value: Option<i64> = None;
+                if self.starts_expr() {
+                    value = Some(self.expr()?);
+                }
+                kind = ExprKind.Break(label, value);
+            }
+            Tok.Continue => {
+                self.bump();
+                kind = ExprKind.Continue(self.opt_label());
+            }
+            _ => {
+                self.error_here("an expression");
+                return Err(());
+            }
+        }
+        let at = start.to(self.prev_span());
+        Ok(self.new_expr(kind, at))
+    }
+
+    /// A primary expression starting with the name `name` (next).
+    fn primary_name(var self, start: Span, name: i64) -> Result<i64, ()> {
+        if self.at_block_like() {
+            return self.block_like();
+        }
+        if name == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_CHANGE) {
+            return self.wait_change();
+        }
+        if self.peek_at(1) == Tok.LParen {
+            if let Some(op) = layout_op(self.name(name)) {
+                // `size_of(T)`, `align_of(T)`, `offset_of(T, field)`: the
+                // first argument is a type.
+                self.bump();
+                self.bump();
+                let ty = self.type_expr()?;
+                var field: Option<Ident> = None;
+                if op == LayoutOp.OffsetOf {
+                    self.expect(Tok.Comma, "`,` and a field's name (`offset_of(T, field)`)")?;
+                    if let Tok.Int(n) = self.peek() {
+                        // A tuple's element, `offset_of((u8, u32), 1)`.
+                        let at = self.bump().span;
+                        var s: String = [];
+                        n.udec(&s);
+                        field = Some(Ident { name: self.intern(s[..]), span: at });
+                    } else {
+                        field = Some(self.ident("a field's name")?);
+                    }
+                }
+                self.eat(Tok.Comma);
+                let end = self.expect(Tok.RParen, "`)`")?;
+                return Ok(self.new_expr(ExprKind.Layout(op, ty, field), start.to(end)));
+            }
+            if name == symtab.W_ALLOC {
+                // `alloc(T)` / `alloc([]T, n)`: the first argument is a type.
+                self.bump();
+                self.bump();
+                let ty = self.type_expr()?;
+                var n: Option<i64> = None;
+                if self.eat(Tok.Comma) && !self.at(Tok.RParen) {
+                    n = Some(self.expr_ns(false)?);
+                }
+                self.eat(Tok.Comma);
+                let end = self.expect(Tok.RParen, "`)`")?;
+                return Ok(self.new_expr(ExprKind.Alloc(ty, n), start.to(end)));
+            }
+        }
+        self.bump();
+        if self.at(Tok.LBrace) && !self.no_struct {
+            return self.struct_lit(Ident { name: name, span: start });
+        }
+        // `module.Type { ... }`: another module's struct.
+        if !self.no_struct && self.at(Tok.Dot) && self.peek_at(2) == Tok.LBrace {
+            if let Tok.Ident(t) = self.peek_at(1) {
+                self.bump();
+                let end = self.bump().span;
+                let n = format(self.name(name), ".", self.name(t));
+                let id = self.intern(n[..]);
+                return self.struct_lit(Ident { name: id, span: start.to(end) });
+            }
+        }
+        let at = start.to(self.prev_span());
+        Ok(self.new_expr(ExprKind.Name(name), at))
+    }
+
+    /// Does a closure start here: `|`, `||`, or `move` before one of them
+    /// in a file whose `move`s allow it?
+    fn at_closure(self) -> bool {
+        match self.peek() {
+            Tok.Pipe | Tok.OrOr => true,
+            Tok.Ident(n) => {
+                if n != symtab.W_MOVE || self.move_decl.is_some() {
+                    return false;
+                }
+                match self.peek_at(1) {
+                    Tok.Pipe | Tok.OrOr => true,
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// The span of the last token of the statement starting here: up to a
+    /// `;` or `,` outside brackets, or before a closing bracket of an
+    /// enclosing one.
+    fn statement_end(self) -> Span {
+        var depth = 0;
+        var last = self.span();
+        var i = self.pos;
+        while i < self.toks.len {
+            let t = self.toks[i];
+            match t.tok {
+                Tok.LParen | Tok.LBracket | Tok.LBrace => depth += 1,
+                Tok.RParen | Tok.RBracket | Tok.RBrace if depth == 0 => break,
+                Tok.RParen | Tok.RBracket | Tok.RBrace => depth -= 1,
+                Tok.Semi | Tok.Comma if depth == 0 => break,
+                Tok.Eof => break,
+                _ => {}
+            }
+            last = t.span;
+            i += 1;
+        }
+        last
+    }
+
+    /// `[move] |params| body`, `[move] || body`, `|params| -> T { ... }`.
+    /// The body is any expression (an assignment taken as a block holding
+    /// it).
+    fn closure(var self) -> Result<i64, ()> {
+        let start = self.span();
+        var move_: Option<Span> = None;
+        if self.at_word(symtab.W_MOVE) {
+            move_ = Some(self.bump().span);
+        }
+        var params: [dyn]i64 = [];
+        var head_end = start;
+        if self.at(Tok.OrOr) {
+            head_end = self.bump().span;
+        } else {
+            self.bump();
+            loop {
+                if self.at(Tok.Pipe) {
+                    break;
+                }
+                if !self.enter() {
+                    return Err(());
+                }
+                let pr = self.pattern();
+                self.depth -= 1;
+                let p = pr?;
+                var t: Option<i64> = None;
+                if self.eat(Tok.Colon) {
+                    t = Some(self.type_expr()?);
+                }
+                params.push(put(&self.tree.closure_params, ClosureParam { pat: p, ty: t }));
+                if !self.eat(Tok.Comma) {
+                    break;
+                }
+            }
+            if !self.at(Tok.Pipe) {
+                self.error_here(if params.len == 0 { "a closure's parameter, or `|`" } else { "`,` or `|` after the closure's parameter" });
+                return Err(());
+            }
+            head_end = self.bump().span;
+        }
+        let head = start.to(head_end);
+        var ret: Option<i64> = None;
+        if self.eat(Tok.Arrow) {
+            ret = Some(self.type_expr()?);
+        }
+        var body = 0;
+        if let Some(rt) = ret {
+            if !self.at(Tok.LBrace) {
+                // `|x| -> i64 x + 1`: Rust's error too.
+                let here = self.span();
+                if !self.enter() {
+                    return Err(());
+                }
+                let er = self.expr();
+                self.depth -= 1;
+                let e = er?;
+                let shown = self.type_text(rt);
+                let es = self.expr_span(e);
+                self.push(Diag.error(here.to(es), format("a closure with a return type needs a block: `-> ", shown, " { ... }`")));
+                // (Taken as that block, so the rest of the statement is kept.)
+                let b = self.tree.block(ast.empty(), Some(e), es);
+                body = self.new_expr(ExprKind.Block(b), es);
+            } else {
+                let b = self.block()?;
+                let bs = self.tree.blocks[b].span;
+                body = self.new_expr(ExprKind.Block(b), bs);
+            }
+        } else {
+            if !self.enter() {
+                return Err(());
+            }
+            let er = self.expr();
+            self.depth -= 1;
+            var e = er?;
+            // `|i| total += i`: an assignment is a statement in Kl; as a
+            // closure's body it is taken as a block holding it.
+            if let Some(op) = assign_op(self.peek()) {
+                self.bump();
+                if !self.enter() {
+                    return Err(());
+                }
+                let vr = self.expr();
+                self.depth -= 1;
+                let value = vr?;
+                let at = self.expr_span(e).to(self.expr_span(value));
+                let s = put(&self.tree.stmts, Stmt.Assign(op, e, value, at));
+                let sl = self.list([s][..]);
+                let b = self.tree.block(sl, None, at);
+                e = self.new_expr(ExprKind.Block(b), at);
+            }
+            body = e;
+        }
+        let at = start.to(self.expr_span(body));
+        let pl = self.list(params[..]);
+        let c = put(&self.tree.closures, Closure { move_: move_, params: pl, ret: ret, body: body, head: head });
+        Ok(self.new_expr(ExprKind.Closure(c), at))
+    }
+
+    /// `wait change REG [from OLD] [within T ms|s else BLOCK]` (`wait` and
+    /// `change` are next).
+    fn wait_change(var self) -> Result<i64, ()> {
+        let start = self.bump().span;
+        self.bump();
+        let reg = self.postfix()?;
+        var from: Option<i64> = None;
+        if self.at_word(symtab.W_FROM) {
+            self.bump();
+            // Above comparisons and `&&`/`||`, which apply to the result.
+            from = Some(self.binary(4)?);
+        }
+        var end = self.prev_span();
+        var within: Option<Within> = None;
+        if self.at_word(symtab.W_WITHIN) {
+            self.bump();
+            let t = self.expr()?;
+            if !(self.at_word(symtab.W_MS) || self.at_word(symtab.W_S)) {
+                self.error_here("`ms` or `s` (the timeout's unit)");
+                return Err(());
+            }
+            let unit = self.ident("a unit")?;
+            // Without `else`, the wait gives an `Option`.
+            var els: Option<i64> = None;
+            if self.eat(Tok.Else) {
+                let b = self.block()?;
+                end = self.tree.blocks[b].span;
+                els = Some(b);
+            } else {
+                end = unit.span;
+            }
+            within = Some(Within { time: t, unit: unit, els: els });
+        } else if self.at(Tok.Else) {
+            let here = self.span();
+            self.push(Diag.error(here, format("`else` after a `wait change` needs a timeout before it")).note(None, format("write `wait change REG within N ms else { ... }`; without `within` the wait has no end")));
+            return Err(());
+        }
+        let w = put(&self.tree.waits, WaitChange { reg: reg, from: from, within: within });
+        Ok(self.new_expr(ExprKind.WaitChange(w), start.to(end)))
+    }
+
+    fn struct_lit(var self, name: Ident) -> Result<i64, ()> {
+        self.expect(Tok.LBrace, "`{`")?;
+        var fields: [dyn]i64 = [];
+        while !self.at(Tok.RBrace) {
+            let f = self.ident("a field name")?;
+            self.expect(Tok.Colon, "`:`")?;
+            let v = self.expr_ns(false)?;
+            fields.push(put(&self.tree.field_inits, FieldInit { name: f, value: v }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        let end = self.expect(Tok.RBrace, "`}` or `,`")?;
+        let fl = self.list(fields[..]);
+        Ok(self.new_expr(ExprKind.StructLit(name, fl), name.span.to(end)))
+    }
+
+    /// After `[`: `[a, b, c]` or `[value; N]`.
+    fn array_lit(var self, start: Span) -> Result<i64, ()> {
+        if self.at(Tok.RBracket) {
+            let end = self.bump().span;
+            return Ok(self.new_expr(ExprKind.ArrayLit(ast.empty()), start.to(end)));
+        }
+        let first = self.expr()?;
+        if self.eat(Tok.Semi) {
+            let n = self.length()?;
+            let end = self.expect(Tok.RBracket, "`]`")?;
+            return Ok(self.new_expr(ExprKind.ArrayRepeat(first, n), start.to(end)));
+        }
+        var elems: [dyn]i64 = [];
+        elems.push(first);
+        if self.eat(Tok.Comma) {
+            self.comma_items(Tok.RBracket, &elems)?;
+        }
+        let end = self.expect(Tok.RBracket, "`]` or `,`")?;
+        let el = self.list(elems[..]);
+        Ok(self.new_expr(ExprKind.ArrayLit(el), start.to(end)))
+    }
+
+    /// A label after `break` or `continue`, if there is one.
+    fn opt_label(var self) -> Option<Ident> {
+        if let Tok.Label(n) = self.peek() {
+            let at = self.bump().span;
+            return Some(Ident { name: n, span: at });
+        }
+        None
+    }
+
+    /// Can the next token start an expression (the value of a `break`)?
+    fn starts_expr(self) -> bool {
+        match self.peek() {
+            Tok.Int(_) | Tok.Float(_) | Tok.Char(_) | Tok.Str(_) | Tok.Ident(_) | Tok.Label(_) | Tok.True | Tok.False | Tok.Null | Tok.LParen | Tok.LBracket | Tok.Minus | Tok.Bang | Tok.Amp | Tok.Star | Tok.Box | Tok.If | Tok.Match | Tok.Loop | Tok.While | Tok.For | Tok.Return | Tok.Break | Tok.Continue => true,
+            // In a condition `{` starts the body.
+            Tok.LBrace => !self.no_struct,
+            _ => false,
+        }
+    }
+
+    /// Does a block-like expression start here: `if`, `while`, `loop`,
+    /// `for`, `match`, `{`, `critical {`, or a label (`'outer: loop`)?
+    fn at_block_like(self) -> bool {
+        match self.peek() {
+            Tok.If | Tok.While | Tok.Loop | Tok.For | Tok.LBrace | Tok.Match | Tok.Unsafe => true,
+            Tok.Label(_) => self.peek_at(1) == Tok.Colon,
+            // In a condition `critical {` is a variable and the body.
+            Tok.Ident(k) => k == symtab.W_CRITICAL && self.peek_at(1) == Tok.LBrace && !self.no_struct,
+            _ => false,
+        }
+    }
+
+    /// `if`, `while`, `loop`, `for`, `match`, `critical` or a `{ }` block; a
+    /// loop may have a label (`'outer: for ...`).
+    fn block_like(var self) -> Result<i64, ()> {
+        let start = self.span();
+        var label: Option<Ident> = None;
+        if let Tok.Label(name) = self.peek() {
+            let at = self.bump().span;
+            self.expect(Tok.Colon, "`:` after the label")?;
+            match self.peek() {
+                Tok.Loop | Tok.While | Tok.For | Tok.LBrace => {}
+                _ => {
+                    let d = Diag.error(at, format("the label `'", self.name(name), "` must be on a loop or a block")).note(None, format("a label goes before `loop`, `while`, `for` or `{`: `'outer: for i in 0..n { ... }`, `'found: { ... break 'found x; ... }`"));
+                    self.push(d);
+                    return Err(());
+                }
+            }
+            label = Some(Ident { name: name, span: at });
+        }
+        var kind = ExprKind.Unit;
+        match self.peek() {
+            Tok.If => return self.if_expr(),
+            Tok.While => {
+                self.bump();
+                // `while let PATTERN = e { ... }`.
+                if self.eat(Tok.Let) {
+                    let p = self.or_pattern()?;
+                    self.expect(Tok.Eq, "`=` and the value to match")?;
+                    let x = self.cond_expr()?;
+                    let body = self.block()?;
+                    kind = ExprKind.WhileLet(label, p, x, body);
+                } else {
+                    let cond = self.cond_expr()?;
+                    let body = self.block()?;
+                    kind = ExprKind.While(label, cond, body);
+                }
+            }
+            Tok.Loop => {
+                self.bump();
+                kind = ExprKind.Loop(label, self.block()?);
+            }
+            Tok.For => {
+                self.bump();
+                // A name, or a pattern: `for (a, b) in pairs`.
+                let var_ = self.pattern()?;
+                self.expect(Tok.In, "`in`")?;
+                // `lo..hi` is a range expression, taken apart here.
+                let first = self.cond_expr()?;
+                let iter = self.range_chain(first);
+                let body = self.block()?;
+                kind = ExprKind.For(label, var_, iter, body);
+            }
+            Tok.LBrace => {
+                match label {
+                    Some(l) => kind = ExprKind.LabeledBlock(l, self.block()?),
+                    None => kind = ExprKind.Block(self.block()?),
+                }
+            }
+            Tok.Match => return self.match_expr(),
+            Tok.Ident(k) if k == symtab.W_CRITICAL => {
+                self.bump();
+                kind = ExprKind.Critical(self.block()?);
+            }
+            Tok.Unsafe => {
+                self.bump();
+                kind = ExprKind.Unsafe(self.block()?);
+            }
+            _ => {
+                self.error_here("a block");
+                return Err(());
+            }
+        }
+        let at = start.to(self.prev_span());
+        Ok(self.new_expr(kind, at))
+    }
+
+    fn if_expr(var self) -> Result<i64, ()> {
+        let start = self.expect(Tok.If, "`if`")?;
+        // `if let PATTERN = e { ... }`.
+        var pat: Option<i64> = None;
+        if self.eat(Tok.Let) {
+            let p = self.or_pattern()?;
+            self.expect(Tok.Eq, "`=` and the value to match")?;
+            pat = Some(p);
+        }
+        let cond = self.cond_expr()?;
+        let then = self.block()?;
+        var els: Option<i64> = None;
+        if self.eat(Tok.Else) {
+            if self.at(Tok.If) {
+                if !self.enter() {
+                    return Err(());
+                }
+                let r = self.if_expr();
+                self.depth -= 1;
+                els = Some(r?);
+            } else {
+                let b = self.block()?;
+                let bs = self.tree.blocks[b].span;
+                els = Some(self.new_expr(ExprKind.Block(b), bs));
+            }
+        }
+        let kind = match pat {
+            Some(p) => ExprKind.IfLet(p, cond, then, els),
+            None => ExprKind.If(cond, then, els),
+        };
+        let at = start.to(self.prev_span());
+        Ok(self.new_expr(kind, at))
+    }
+
+    // ---- match ---------------------------------------------------------
+
+    fn match_expr(var self) -> Result<i64, ()> {
+        let start = self.expect(Tok.Match, "`match`")?;
+        let scrutinee = self.cond_expr()?;
+        self.expect(Tok.LBrace, "`{` and the match arms")?;
+        let saved = self.no_struct;
+        self.no_struct = false;
+        var arms: [dyn]i64 = [];
+        let r = self.match_arms(&arms);
+        self.no_struct = saved;
+        let broken = r?;
+        let end = self.expect(Tok.RBrace, "`}`")?;
+        let al = self.list(arms[..]);
+        Ok(self.new_expr(ExprKind.Match(scrutinee, al, broken), start.to(end)))
+    }
+
+    /// The arms up to the closing `}`, and whether one failed. After an
+    /// error in an arm, parsing resumes at the next arm.
+    fn match_arms(var self, arms: *[dyn]i64) -> Result<bool, ()> {
+        var broken = false;
+        while !self.at(Tok.RBrace) {
+            if self.at(Tok.Eof) {
+                return Err(());
+            }
+            match self.match_arm() {
+                Ok(arm) => arms.push(put(&self.tree.arms, arm)),
+                Err(()) => {
+                    broken = true;
+                    self.sync_arm();
+                }
+            }
+        }
+        Ok(broken)
+    }
+
+    /// Skip to the start of the next arm: past a `,` or up to the `}` that
+    /// closes the match, outside any brackets.
+    fn sync_arm(var self) {
+        var depth = 0;
+        loop {
+            match self.peek() {
+                Tok.Eof => return,
+                Tok.Comma if depth == 0 => {
+                    self.bump();
+                    return;
+                }
+                Tok.RBrace if depth == 0 => return,
+                Tok.LBrace | Tok.LParen | Tok.LBracket => depth += 1,
+                Tok.RBrace | Tok.RParen | Tok.RBracket => depth -= 1,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    /// One arm, with the `,` after it.
+    fn match_arm(var self) -> Result<Arm, ()> {
+        var pats: [dyn]i64 = [];
+        pats.push(self.pattern()?);
+        while self.eat(Tok.Pipe) {
+            pats.push(self.pattern()?);
+        }
+        var guard: Option<i64> = None;
+        if self.eat(Tok.If) {
+            guard = Some(self.expr()?);
+        }
+        self.expect(Tok.FatArrow, "`=>`")?;
+        let block_like = self.at_block_like();
+        // A block-like body ends the arm (as in Rust).
+        var body = if block_like { self.block_like()? } else { self.expr()? };
+        // An assignment as an arm body is taken as a block holding it.
+        if !block_like {
+            if let Some(op) = assign_op(self.peek()) {
+                self.bump();
+                let value = self.expr()?;
+                let at = self.expr_span(body).to(self.expr_span(value));
+                let s = put(&self.tree.stmts, Stmt.Assign(op, body, value, at));
+                let sl = self.list([s][..]);
+                let b = self.tree.block(sl, None, at);
+                body = self.new_expr(ExprKind.Block(b), at);
+            }
+        }
+        let pl = self.list(pats[..]);
+        let arm = Arm { pats: pl, guard: guard, body: body };
+        // A comma separates arms; after a block it is optional.
+        if !self.eat(Tok.Comma) && !self.at(Tok.RBrace) && !block_like {
+            self.error_here("`,` or `}` after the match arm");
+            return Err(());
+        }
+        Ok(arm)
+    }
+
+    fn pat_kind(self, p: i64) -> PatKind {
+        self.tree.pats[p].kind
+    }
+
+    fn pat_span(self, p: i64) -> Span {
+        self.tree.pats[p].span
+    }
+
+    /// A pattern without `|` at its top: one of `pattern_atom`'s, or a
+    /// range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the `..` of a tuple
+    /// or variant pattern.
+    fn pattern(var self) -> Result<i64, ()> {
+        let start = self.span();
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq => {
+                let inclusive = self.at(Tok.DotDotEq);
+                if !inclusive && !self.at_range_bound(1) {
+                    self.bump();
+                    return Ok(self.tree.pat(PatKind.Rest, start));
+                }
+                self.bump();
+                let hi = self.pattern_atom()?;
+                let at = start.to(self.pat_span(hi));
+                return Ok(self.tree.pat(PatKind.Range(None, Some(hi), inclusive), at));
+            }
+            _ => {}
+        }
+        let paren_lo = self.at(Tok.LParen);
+        let lo = self.pattern_atom()?;
+        // A name too (`n..=9`), for the checker's error on the bound.
+        let bound = match self.pat_kind(lo) {
+            PatKind.Int(_) | PatKind.Str(_) | PatKind.Bool(_) | PatKind.Variant(_, _, None) | PatKind.Bind(_) => true,
+            _ => false,
+        };
+        var dots = false;
+        match self.peek() {
+            Tok.DotDot | Tok.DotDotEq | Tok.DotDotDot => dots = true,
+            _ => {}
+        }
+        if !bound || !dots {
+            return Ok(lo);
+        }
+        if paren_lo {
+            self.paren_bound(lo);
+        }
+        // `a...b`, the old spelling.
+        if self.at(Tok.DotDotDot) {
+            let op = self.span();
+            self.push(Diag.error(op, format("`...` range patterns are written `..=`")).note(None, format("`a...b` was Rust's old spelling of the inclusive range `a..=b`")));
+            self.bump();
+            let hi = self.pattern_atom()?;
+            let at = start.to(self.pat_span(hi));
+            return Ok(self.tree.pat(PatKind.Range(Some(lo), Some(hi), true), at));
+        }
+        let inclusive = self.at(Tok.DotDotEq);
+        if !self.at_range_bound(1) && self.peek_at(1) != Tok.LParen {
+            let op = self.span();
+            if inclusive {
+                // Reported; checked as `a..`.
+                self.push(Diag.error(op, format("inclusive range with no end")).help(format("a range up to the type's largest value is written `a..`")));
+            }
+            self.bump();
+            return Ok(self.tree.pat(PatKind.Range(Some(lo), None, false), start.to(op)));
+        }
+        self.bump();
+        let paren_hi = self.at(Tok.LParen);
+        let hi = self.pattern_atom()?;
+        if paren_hi {
+            self.paren_bound(hi);
+        }
+        let at = start.to(self.pat_span(hi));
+        Ok(self.tree.pat(PatKind.Range(Some(lo), Some(hi), inclusive), at))
+    }
+
+    /// A range pattern's bound in parentheses, `0..=(9)`: an error.
+    fn paren_bound(var self, b: i64) {
+        let at = self.pat_span(b);
+        self.push(Diag.error(at, format("a range pattern's bound can't be in parentheses")));
+    }
+
+    /// Does a range pattern's bound start `k` tokens ahead?
+    fn at_range_bound(self, k: i64) -> bool {
+        match self.peek_at(k) {
+            Tok.Int(_) | Tok.Char(_) | Tok.Minus | Tok.Float(_) | Tok.Ident(_) | Tok.Str(_) | Tok.True | Tok.False => true,
+            _ => false,
+        }
+    }
+
+    fn pattern_atom(var self) -> Result<i64, ()> {
+        let start = self.span();
+        var kind = PatKind.Wild;
+        match self.peek() {
+            Tok.Ident(n) => kind = self.name_pattern(n)?,
+            Tok.Int(v) => {
+                self.bump();
+                kind = PatKind.Int(v);
+            }
+            Tok.Float(_) => return self.float_pattern(),
+            Tok.Minus if is_float(self.peek_at(1)) => return self.float_pattern(),
+            Tok.Minus if is_int(self.peek_at(1)) => {
+                self.bump();
+                let Tok.Int(v) = self.bump().tok else { return Err(()) };
+                kind = PatKind.Int(v.neg());
+            }
+            Tok.Char(c) => {
+                self.bump();
+                kind = PatKind.Int(Wide.of(c as u64));
+            }
+            Tok.Str(b) => {
+                self.bump();
+                kind = PatKind.Str(b);
+            }
+            Tok.True | Tok.False => kind = PatKind.Bool(self.bump().tok == Tok.True),
+            Tok.LParen => {
+                if self.peek_at(1) == Tok.RParen {
+                    // `()`.
+                    self.bump();
+                    self.bump();
+                    kind = PatKind.Unit;
+                } else {
+                    // `(a, b)`, `(a,)`; `(p)` is p.
+                    self.bump();
+                    var ps: [dyn]i64 = [];
+                    ps.push(self.or_pattern()?);
+                    var comma = false;
+                    while self.eat(Tok.Comma) {
+                        comma = true;
+                        if self.at(Tok.RParen) {
+                            break;
+                        }
+                        ps.push(self.or_pattern()?);
+                    }
+                    let end = self.expect(Tok.RParen, "`)` or `,`")?;
+                    // `(..)` is a tuple of any length.
+                    if !comma && self.pat_kind(ps[0]) != PatKind.Rest {
+                        let p = ps[ps.len - 1];
+                        self.tree.pats[p].span = start.to(end);
+                        return Ok(p);
+                    }
+                    kind = PatKind.Tuple(self.list(ps[..]));
+                }
+            }
+            _ => {
+                self.error_here("a pattern (`Enum.Variant`, `Some(x)`, `None`, `Ok(v)`, `Err(e)`, `(a, b)`, `Point { x, y }`, a literal, a range, a name or `_`)");
+                return Err(());
+            }
+        }
+        let at = start.to(self.prev_span());
+        Ok(self.tree.pat(kind, at))
+    }
+
+    /// A float literal can't be a pattern: reported, and the arm counts as
+    /// one that failed to parse (a float or `-` and a float is next).
+    fn float_pattern(var self) -> Result<i64, ()> {
+        let lo = self.span();
+        if self.at(Tok.Minus) {
+            self.bump();
+        }
+        let hi = self.bump().span;
+        self.push(
+            Diag.error(lo.to(hi), format("a float literal can't be a pattern"))
+            .note(None, format("f64's `==` isn't an equivalence (NaN isn't equal to itself, and -0.0 equals 0.0), so match doesn't compare floats"))
+            .help(format("compare in a guard (`x if x == 1.5 =>`) or with `if`")),
+        );
+        Err(())
+    }
+
+    /// A pattern starting with the name `n` (next).
+    fn name_pattern(var self, n: i64) -> Result<PatKind, ()> {
+        if n == symtab.W_UNDERSCORE {
+            self.bump();
+            return Ok(PatKind.Wild);
+        }
+        // `name @ p`.
+        if self.peek_at(1) == Tok.At {
+            let name = self.ident("a name")?;
+            self.bump();
+            let p = self.pattern()?;
+            return Ok(PatKind.At(name, p));
+        }
+        // `Some(x)`, `None`, `Ok(v)`, `Err(e)`: a built-in enum's variant.
+        if is_builtin_variant(n) {
+            let variant = self.ident("a variant name")?;
+            let fields = self.variant_fields()?;
+            return Ok(PatKind.Builtin(variant, fields));
+        }
+        // `Point { x, y }`.
+        if self.peek_at(1) == Tok.LBrace {
+            let name = self.ident("a struct name")?;
+            return self.struct_pattern(name);
+        }
+        if self.peek_at(1) == Tok.Dot {
+            // `module.Point { x, y }`.
+            if is_ident(self.peek_at(2)) && self.peek_at(3) == Tok.LBrace {
+                let m = self.ident("a module name")?;
+                self.bump();
+                let t = self.ident("a struct name")?;
+                let s = format(self.name(m.name), ".", self.name(t.name));
+                let id = self.intern(s[..]);
+                return self.struct_pattern(Ident { name: id, span: m.span.to(t.span) });
+            }
+            // `Tree.<i64>.Leaf`: a pattern's types come from the value.
+            if self.peek_at(2) == Tok.Lt {
+                let at = self.toks[self.pos + 1].span.to(self.toks[self.pos + 2].span);
+                self.push(Diag.error(at, format("a pattern takes no type arguments: its type is the matched value's")).help(format("write the variant without them: `Tree.Leaf`")));
+                return Err(());
+            }
+            var enum_name = self.ident("an enum name")?;
+            self.bump();
+            var variant = self.ident("a variant name")?;
+            // `module.Enum.Variant`: another module's enum.
+            if self.at(Tok.Dot) && is_ident(self.peek_at(1)) {
+                self.bump();
+                let v = self.ident("a variant name")?;
+                let s = format(self.name(enum_name.name), ".", self.name(variant.name));
+                enum_name = Ident { name: self.intern(s[..]), span: enum_name.span.to(variant.span) };
+                variant = v;
+            }
+            let fields = self.variant_fields()?;
+            return Ok(PatKind.Variant(enum_name, variant, fields));
+        }
+        Ok(PatKind.Bind(self.ident("a pattern")?))
+    }
+
+    /// A pattern with `|` alternatives: one `PatKind.Or`, or the pattern
+    /// itself.
+    fn or_pattern(var self) -> Result<i64, ()> {
+        let first = self.pattern()?;
+        if !self.at(Tok.Pipe) {
+            return Ok(first);
+        }
+        let start = self.pat_span(first);
+        var alts: [dyn]i64 = [];
+        alts.push(first);
+        while self.eat(Tok.Pipe) {
+            alts.push(self.pattern()?);
+        }
+        let at = start.to(self.prev_span());
+        let al = self.list(alts[..]);
+        Ok(self.tree.pat(PatKind.Or(al), at))
+    }
+
+    /// A struct pattern's fields after its name: `{ a, b: p, .. }`.
+    fn struct_pattern(var self, name: Ident) -> Result<PatKind, ()> {
+        self.expect(Tok.LBrace, "`{`")?;
+        var fields: [dyn]i64 = [];
+        var rest = false;
+        while !self.at(Tok.RBrace) {
+            if self.eat(Tok.DotDot) {
+                rest = true;
+                break;
+            }
+            let f = self.ident("a field name")?;
+            var p = 0;
+            if self.eat(Tok.Colon) {
+                p = self.or_pattern()?;
+            } else {
+                p = self.tree.pat(PatKind.Bind(f), f.span);
+            }
+            fields.push(put(&self.tree.field_pats, FieldPat { name: f, pat: p }));
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.RBrace, "`}`, `,` or `..`")?;
+        let fl = self.list(fields[..]);
+        Ok(PatKind.Struct(name, fl, rest))
+    }
+
+    /// A variant pattern's values after its name, `(a, _, Some(c))`, if any.
+    fn variant_fields(var self) -> Result<Option<List>, ()> {
+        if !self.eat(Tok.LParen) {
+            return Ok(None);
+        }
+        var fs: [dyn]i64 = [];
+        while !self.at(Tok.RParen) {
+            fs.push(self.or_pattern()?);
+            if !self.eat(Tok.Comma) {
+                break;
+            }
+        }
+        self.expect(Tok.RParen, "`)` or `,`")?;
+        Ok(Some(self.list(fs[..])))
+    }
+
+    /// A `for` loop's sequence: a range `lo..hi`, or in parentheses with
+    /// adapters, `(lo..hi).rev().step_by(k)`, or anything else.
+    fn range_chain(var self, e: i64) -> ForIter {
+        var ops: [dyn]i64 = [];
+        var cur = e;
+        loop {
+            match self.tree.exprs[cur].kind {
+                ExprKind.Range(lo, hi, inclusive) => {
+                    var rev: [dyn]i64 = [];
+                    var i = ops.len - 1;
+                    while i >= 0 {
+                        rev.push(ops[i]);
+                        i -= 1;
+                    }
+                    return ForIter.Range(lo, hi, inclusive, self.list(rev[..]));
+                }
+                ExprKind.Call(f, args) => {
+                    match self.tree.exprs[f].kind {
+                        ExprKind.Field(base, m) => {
+                            if m.name == symtab.W_REV && args.len == 0 {
+                                ops.push(put(&self.tree.range_ops, RangeOp.Rev(m.span)));
+                                cur = base;
+                            } else if m.name == symtab.W_STEP_BY && args.len == 1 {
+                                let k = self.tree.at(args, 0);
+                                let hi = self.tree.exprs[cur].span.hi;
+                                ops.push(put(&self.tree.range_ops, RangeOp.StepBy(k, sp(m.span.lo, hi))));
+                                cur = base;
+                            } else {
+                                return ForIter.Each(e);
+                            }
+                        }
+                        _ => return ForIter.Each(e),
+                    }
+                }
+                _ => return ForIter.Each(e),
+            }
+        }
+    }
+
+    // ---- types as text -------------------------------------------------
+
+    /// klc's `strip_spans`: a written type's text for `same_type_expr`. A
+    /// kind klc shows with its spans (`{:?}`) can only equal itself, and two
+    /// types compared here are never the same node: it is shown by its id.
+    fn strip_spans(self, t: i64) -> String {
+        let x = self.tree.types[t];
+        var out: String = [];
+        match x.kind {
+            TypeKind.Name(n) => append(&out, self.name(n)),
+            TypeKind.Generic(n, args) => {
+                append(&out, self.name(n.name), "<");
+                for i in 0..args.len {
+                    if i > 0 {
+                        append(&out, ",");
+                    }
+                    append(&out, self.strip_spans(self.tree.at(args, i)));
+                }
+                append(&out, ">");
+            }
+            TypeKind.Slice(e, k) => append(&out, "[]", kw_debug(k), " ", self.strip_spans(e)),
+            TypeKind.Ptr(e, k) => append(&out, "*", kw_debug(k), " ", self.strip_spans(e)),
+            TypeKind.Box(e) => append(&out, "box ", self.strip_spans(e)),
+            TypeKind.Dyn(e) => append(&out, "[dyn]", self.strip_spans(e)),
+            TypeKind.Tuple(es) => {
+                append(&out, "(");
+                for i in 0..es.len {
+                    if i > 0 {
+                        append(&out, ",");
+                    }
+                    append(&out, self.strip_spans(self.tree.at(es, i)));
+                }
+                append(&out, ")");
+            }
+            TypeKind.Object(b) => append(&out, "dyn ", self.bound_text(self.tree.bounds[b])),
+            TypeKind.Unit => append(&out, "Unit"),
+            TypeKind.Never => append(&out, "Never"),
+            TypeKind.Fn(ps, None) if ps.len == 0 => append(&out, "Fn([], None)"),
+            _ => append(&out, "Span { #", t, " }"),
+        }
+        out
+    }
+
+    /// A type as Kl writes it (klc's `type_text`).
+    fn type_text(self, t: i64) -> String {
+        let x = self.tree.types[t];
+        var out: String = [];
+        match x.kind {
+            TypeKind.Name(n) => {
+                append(&out, self.name(n));
+                if x.lts.len > 0 {
+                    append(&out, "<");
+                    self.lts_text(&out, x.lts, ", ", "");
+                    append(&out, ">");
+                }
+            }
+            TypeKind.Generic(n, args) => {
+                append(&out, self.name(n.name), "<");
+                self.lts_text(&out, x.lts, ", ", "");
+                for i in 0..args.len {
+                    if i > 0 || x.lts.len > 0 {
+                        append(&out, ", ");
+                    }
+                    append(&out, self.type_text(self.tree.at(args, i)));
+                }
+                append(&out, ">");
+            }
+            TypeKind.Slice(e, k) => {
+                append(&out, "[]");
+                self.lts_each(&out, x.lts, " ");
+                append(&out, kw_text(k), self.type_text(e));
+            }
+            TypeKind.Ptr(e, k) => {
+                append(&out, "*");
+                self.lts_each(&out, x.lts, " ");
+                append(&out, kw_text(k), self.type_text(e));
+            }
+            TypeKind.Box(e) => append(&out, "box ", self.type_text(e)),
+            TypeKind.Dyn(e) => append(&out, "[dyn]", self.type_text(e)),
+            TypeKind.Array(_, e) => append(&out, "[_]", self.type_text(e)),
+            TypeKind.Tuple(es) => {
+                append(&out, "(");
+                self.types_text(&out, es);
+                if es.len == 1 {
+                    append(&out, ",");
+                }
+                append(&out, ")");
+            }
+            TypeKind.Fn(ps, r) => {
+                append(&out, "fn(");
+                self.types_text(&out, ps);
+                append(&out, ")");
+                if let Some(rt) = r {
+                    append(&out, " -> ", self.type_text(rt));
+                }
+            }
+            TypeKind.Unit => append(&out, "()"),
+            TypeKind.Never => append(&out, "!"),
+            TypeKind.Qualified(e, b, names) => {
+                append(&out, "<", self.type_text(e), " as ", self.bound_text(self.tree.bounds[b]), ">.");
+                for i in 0..names.len {
+                    if i > 0 {
+                        append(&out, ".");
+                    }
+                    append(&out, self.name(self.tree.idents[self.tree.at(names, i)].name));
+                }
+            }
+            TypeKind.Object(b) => {
+                append(&out, "dyn ", self.bound_text(self.tree.bounds[b]));
+                if x.lts.len > 0 {
+                    append(&out, " + ");
+                    self.lts_text(&out, x.lts, " + ", "");
+                }
+            }
+        }
+        out
+    }
+
+    /// The lifetimes `lts` as `'a` joined by `sep`.
+    fn lts_text(self, out: *String, lts: List, sep: str, after: str) {
+        for i in 0..lts.len {
+            if i > 0 {
+                append(out, sep);
+            }
+            append(out, "'", self.name(self.tree.idents[self.tree.at(lts, i)].name), after);
+        }
+    }
+
+    /// Each lifetime of `lts` as `'a` and `after`.
+    fn lts_each(self, out: *String, lts: List, after: str) {
+        for i in 0..lts.len {
+            append(out, "'", self.name(self.tree.idents[self.tree.at(lts, i)].name), after);
+        }
+    }
+
+    /// The types `l` joined by `, `.
+    fn types_text(self, out: *String, l: List) {
+        for i in 0..l.len {
+            if i > 0 {
+                append(out, ", ");
+            }
+            append(out, self.type_text(self.tree.at(l, i)));
+        }
+    }
+
+    /// A bound as Kl writes it (klc's `bound_text`).
+    fn bound_text(self, b: BoundRef) -> String {
+        var out: String = [];
+        append(&out, self.name(b.name.name));
+        // Rust's sugar for the `Fn` traits: `Fn(i64) -> bool`.
+        if b.paren.is_some() {
+            append(&out, "(");
+            if b.args.len > 0 {
+                let a = self.tree.types[self.tree.at(b.args, 0)];
+                match a.kind {
+                    TypeKind.Tuple(ts) => self.types_text(&out, ts),
+                    TypeKind.Unit => {}
+                    _ => self.types_text(&out, b.args),
+                }
+            }
+            append(&out, ")");
+            if b.bindings.len > 0 {
+                let t = self.tree.bindings[self.tree.at(b.bindings, 0)].ty;
+                if self.tree.types[t].kind != TypeKind.Unit {
+                    append(&out, " -> ", self.type_text(t));
+                }
+            }
+            return out;
+        }
+        if b.args.len + b.bindings.len == 0 {
+            return out;
+        }
+        append(&out, "<");
+        self.types_text(&out, b.args);
+        for i in 0..b.bindings.len {
+            if i > 0 || b.args.len > 0 {
+                append(&out, ", ");
+            }
+            let x = self.tree.bindings[self.tree.at(b.bindings, i)];
+            append(&out, self.name(x.name.name), " = ", self.type_text(x.ty));
+        }
+        append(&out, ">");
+        out
+    }
+}
+
+/// `ViewKw`'s `{:?}`.
+fn kw_debug(k: ViewKw) -> str {
+    match k {
+        ViewKw.Plain => "Plain",
+        ViewKw.Const => "Const",
+        ViewKw.Raw => "Raw",
+    }
+}
+
+fn kw_text(k: ViewKw) -> str {
+    match k {
+        ViewKw.Plain => "",
+        ViewKw.Const => "const ",
+        ViewKw.Raw => "raw ",
+    }
+}
+
+/// `?Sized` or a lifetime as a bound.
+fn no_sized_or_lifetime(at: Span, lifetime: bool) -> Diag {
+    if lifetime {
+        return Diag.error(at, format("a trait or an associated type takes no lifetime bound: a bound is a trait")).note(None, format("Kl's traits have no lifetimes (plan §38, LD18)"));
+    }
+    Diag.error(at, format("Kl has no `?Sized` bound: a bound is a trait")).note(None, format("every Kl type has a size"))
+}
+
+/// A built-in type without type parameters: after `as`, such a name
+/// followed by `<` is a comparison (`n as i8 < 0`).
+fn plain_builtin_type(n: str) -> bool {
+    match n {
+        "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "bool" | "f64" | "str" | "String" => true,
+        _ => false,
+    }
+}
+
+/// `Some`, `None`, `Ok` or `Err`: the bare variants of the built-in
+/// generic enums.
+fn is_builtin_variant(n: i64) -> bool {
+    n == symtab.W_SOME || n == symtab.W_NONE || n == symtab.W_OK || n == symtab.W_ERR
+}
+
+fn layout_op(n: str) -> Option<LayoutOp> {
+    match n {
+        "size_of" => Some(LayoutOp.SizeOf),
+        "align_of" => Some(LayoutOp.AlignOf),
+        "offset_of" => Some(LayoutOp.OffsetOf),
+        _ => None,
+    }
+}
+
+/// `v.min(1000) as u32`.
+fn clamp(v: Wide) -> u32 {
+    if v.hi != 0 || v.lo > 1000 {
+        return 1000;
+    }
+    v.lo as u32
+}
+
+/// The operator of an assignment token: `=` is `Some(None)`.
+fn assign_op(t: Tok) -> Option<Option<BinOp>> {
+    let op = match t {
+        Tok.Eq => None,
+        Tok.PlusEq => Some(BinOp.Add),
+        Tok.MinusEq => Some(BinOp.Sub),
+        Tok.StarEq => Some(BinOp.Mul),
+        Tok.SlashEq => Some(BinOp.Div),
+        Tok.PercentEq => Some(BinOp.Rem),
+        Tok.AmpEq => Some(BinOp.And),
+        Tok.PipeEq => Some(BinOp.Or),
+        Tok.CaretEq => Some(BinOp.Xor),
+        Tok.ShlEq => Some(BinOp.Shl),
+        Tok.ShrEq => Some(BinOp.Shr),
+        _ => return None,
+    };
+    Some(op)
+}
+
+/// A binary operator and its precedence (higher binds tighter).
+struct BinPrec {
+    op: BinOp,
+    prec: i64,
+}
+
+fn binop_of(t: Tok) -> Option<BinPrec> {
+    let (op, prec) = match t {
+        Tok.OrOr => (BinOp.LogOr, 1),
+        Tok.AndAnd => (BinOp.LogAnd, 2),
+        Tok.EqEq => (BinOp.Eq, 3),
+        Tok.Ne => (BinOp.Ne, 3),
+        Tok.Lt => (BinOp.Lt, 3),
+        Tok.Le => (BinOp.Le, 3),
+        Tok.Gt => (BinOp.Gt, 3),
+        Tok.Ge => (BinOp.Ge, 3),
+        Tok.Pipe => (BinOp.Or, 4),
+        Tok.Caret => (BinOp.Xor, 5),
+        Tok.Amp => (BinOp.And, 6),
+        Tok.Shl => (BinOp.Shl, 7),
+        Tok.Shr => (BinOp.Shr, 7),
+        Tok.Plus => (BinOp.Add, 8),
+        Tok.Minus => (BinOp.Sub, 8),
+        Tok.Star => (BinOp.Mul, 9),
+        Tok.Slash => (BinOp.Div, 9),
+        Tok.Percent => (BinOp.Rem, 9),
+        _ => return None,
+    };
+    Some(BinPrec { op: op, prec: prec })
+}

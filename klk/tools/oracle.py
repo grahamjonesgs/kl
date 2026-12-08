@@ -156,6 +156,7 @@ def review_probes():
 def edge_files(dest):
     """Inputs aimed at what the rest of the corpus doesn't reach (klk/tools/edge.py)."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.dont_write_bytecode = True
     import edge
     return edge.write_all(dest)
 
@@ -269,7 +270,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
     ap.add_argument('--per-file', type=int, default=12)
-    ap.add_argument('--stack', type=int, default=0, help="klk's stack limit in MB (0: the default)")
+    ap.add_argument('--stack', type=int, default=64, help="klk's stack limit in MB (0: the default; 64, klc's thread's stack, by default)")
     ap.add_argument('--only', help='a regex: only inputs whose path matches')
     ap.add_argument('--coverage-exit', action='store_true')
     ap.add_argument('--max-show', type=int, default=40)

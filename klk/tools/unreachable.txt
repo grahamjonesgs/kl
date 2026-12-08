@@ -1,0 +1,8 @@
+# Message sites no input can reach: the message, a tab, why.
+expected `if`	if_expr is called only at `if` (block_like's `Tok::If` arm)
+expected `match`	match_expr is called only at `match` (block_like's `Tok::Match` arm)
+expected `let`	const_decl is called only at `let` or `const`, and `const` is handled before the expect
+expected `struct`	struct_decl is called only at `struct` or at the contextual `union`
+expected `enum`	enum_decl is called only at `enum`
+expected a block	block_like is called only when at_block_like holds, and after a label the next token is checked to be `loop`, `while`, `for` or `{`
+expected `:` after the label	at_block_like takes a label only when `:` follows it
