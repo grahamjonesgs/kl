@@ -6,6 +6,7 @@ use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
 use modules.{Loaded, ModInfo};
 use symtab.{Syms};
+use debugesc;
 
 /// FNV-1a, 64 bits, of `bytes`.
 pub fn fnv(bytes: str) -> u64 {
@@ -27,13 +28,34 @@ pub fn hex16(out: *String, v: u64) {
     }
 }
 
-/// Rust's `{:?}` of a `str`: quoted, with `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and
-/// `\u{..}` for the other control characters. (Other characters are written
-/// as they are: Rust also escapes unprintable non-ASCII characters, which the
-/// paths and names klc prints don't hold; identifiers are ASCII.)
+/// Rust's `{:?}` of a `str`: quoted, with `\"`, `\\`, `\n`, `\r`, `\t`, `\0`, and
+/// `\u{..}` for the other control characters and for the non-ASCII ones Rust
+/// doesn't print as they are (debugesc.kl). Bytes that aren't UTF-8 are
+/// written as they are (klc's strings are UTF-8).
 pub fn dstr(out: *String, s: str) {
     append(out, "\"");
-    for c in s {
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if c >= 0x80 {
+            let n = utf8_len(s, i);
+            if n == 0 {
+                diag.push_byte(out, c);
+                i += 1;
+                continue;
+            }
+            var cp = (c as u32) & (0x7f >> n as u32);
+            for k in 1..n {
+                cp = (cp << 6) | (s[i + k] as u32 & 0x3f);
+            }
+            if debugesc.escaped(cp) {
+                uhex(out, cp);
+            } else {
+                append(out, s[i..i + n]);
+            }
+            i += n;
+            continue;
+        }
         if c == '"' {
             append(out, "\\\"");
         } else if c == '\\' {
@@ -47,18 +69,60 @@ pub fn dstr(out: *String, s: str) {
         } else if c == 0 {
             append(out, "\\0");
         } else if c < 0x20 || c == 0x7f {
-            append(out, "\\u{");
-            let digits = "0123456789abcdef";
-            if c >= 16 {
-                diag.push_byte(out, digits[(c >> 4) as i64]);
-            }
-            diag.push_byte(out, digits[(c & 15) as i64]);
-            append(out, "}");
+            uhex(out, c as u32);
         } else {
             diag.push_byte(out, c);
         }
+        i += 1;
     }
     append(out, "\"");
+}
+
+/// `\u{hex}`, lowercase, without leading zeros.
+fn uhex(out: *String, cp: u32) {
+    let digits = "0123456789abcdef";
+    append(out, "\\u{");
+    var shift = 20;
+    while shift > 0 && (cp >> shift as u32) == 0 {
+        shift -= 4;
+    }
+    while shift >= 0 {
+        diag.push_byte(out, digits[((cp >> shift as u32) & 15) as i64]);
+        shift -= 4;
+    }
+    append(out, "}");
+}
+
+/// The length of the UTF-8 sequence at `s[i]` (a byte >= 0x80), or 0 if it
+/// isn't one.
+fn utf8_len(s: str, i: i64) -> i64 {
+    let c = s[i];
+    var n = 0;
+    if c >= 0xc2 && c <= 0xdf {
+        n = 2;
+    } else if c >= 0xe0 && c <= 0xef {
+        n = 3;
+    } else if c >= 0xf0 && c <= 0xf4 {
+        n = 4;
+    }
+    if n == 0 || i + n > s.len {
+        return 0;
+    }
+    for k in 1..n {
+        if (s[i + k] & 0xc0) != 0x80 {
+            return 0;
+        }
+    }
+    n
+}
+
+test fn debug_strings() {
+    var o: String = [];
+    dstr(&o, "a\"b\\c\n\t\x01\x7f");
+    assert_eq(o, "\"a\\\"b\\\\c\\n\\t\\u{1}\\u{7f}\"");
+    o = [];
+    dstr(&o, "nb\xc2\xa0sp cmb\xcc\x81 \xc3\xa9 \xe4\xb8\xad \xc2\xad");
+    assert_eq(o, "\"nb\\u{a0}sp cmb\\u{301} \xc3\xa9 \xe4\xb8\xad \\u{ad}\"");
 }
 
 /// `{:?}` of a `Vec<u8>`: `[104, 105]`.

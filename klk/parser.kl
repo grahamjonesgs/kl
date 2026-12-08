@@ -234,6 +234,14 @@ impl Parser {
 
     /// One level deeper, or false with an error if that is more than
     /// MAX_NESTING levels (klc's `nested`; the caller steps back out).
+    ///
+    /// (A choice, not a Kl limit: klc's `nested(|p| p.rule())` closure form
+    /// works in Kl (design probe p7), but each level would add a closure's
+    /// frames on the recursion's path, which is what bounds klk's depth
+    /// (OPEN_ITEMS §1h item 21). The price: every caller must do `self.depth
+    /// -= 1` before any `?` that leaves it. The same goes for the explicit
+    /// save and restore of `no_struct` and `in_cast`, klc's `with_no_struct`
+    /// and `with_cast`.)
     fn enter(var self) -> bool {
         if self.depth >= MAX_NESTING {
             if !self.too_deep {
@@ -4161,9 +4169,10 @@ impl Parser {
     /// range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the `..` of a tuple
     /// or variant pattern.
     ///
-    /// (No depth limit, as in klc, which runs on a 64 MB thread's stack; Kl
-    /// can't give `main` a bigger stack, so klk needs `ulimit -s 65536` for
-    /// patterns ~3,000 deep and more: OPEN_ITEMS §1h, item 21.)
+    /// (No depth limit, as in klc, which runs on a 64 MB thread's stack. Kl
+    /// can't give `main` a bigger stack: klk takes patterns ~2,800 deep on
+    /// 8 MB and ~22,700 on 64 MB (klc ~32,700), and past that dies with a
+    /// bare SIGSEGV: OPEN_ITEMS §1h, item 21.)
     fn pattern(var self) -> Result<i64, ()> {
         let start = self.span();
         match self.peek() {

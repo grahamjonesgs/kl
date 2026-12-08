@@ -82,6 +82,10 @@ fn main() {
         // §1h, item 18); klk reads them from a directory: `--lib`,
         // else `KLK_LIB`, else `lib` in the current directory.
         let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+        if let Err(why) = modules.check_lib(&env) {
+            os.eprint(format(why, "\n"));
+            os.exit(2);
+        }
         var tree = ast.Ast.new();
         let l = modules.load_files(env, &src, &diags, &sy, &tree);
         dump.loaded(&out, dump.Ctx { a: &tree, sy: &sy }, &l, &src, digest);

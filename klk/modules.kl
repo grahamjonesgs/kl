@@ -153,6 +153,26 @@ impl Env {
     }
 }
 
+/// Every library file klk reads (klc's built-in libraries, the prelude and
+/// lib/slice.kl) can be read from `env.lib`: else why not, as a message. (klc
+/// embeds them; a missing or wrong directory would otherwise load an empty
+/// prelude.)
+pub fn check_lib(env: *const Env) -> Result<(), String> {
+    for n in LIBRARY_NAMES {
+        check_one(env, n)?;
+    }
+    check_one(env, "prelude")?;
+    check_one(env, "slice")
+}
+
+fn check_one(env: *const Env, name: str) -> Result<(), String> {
+    let p = paths.join(env.lib[..], format(name, ".kl")[..]);
+    match os.read_file(p[..]) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format("klk: can't read klc's library ", p, ": ", paths.os_error(e), " (give klc's lib directory with --lib DIR or KLK_LIB)")),
+    }
+}
+
 /// Loads the program's file (`src`'s first) and every module it reaches,
 /// lexing and parsing each.
 pub fn load_files(env: Env, src: *Source, diags: *Diags, table: *Syms, tree: *Ast) -> Loaded {
