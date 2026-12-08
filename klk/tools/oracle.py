@@ -121,10 +121,14 @@ def rust_string(s):
 
 
 def unit_sources(dest):
-    """The Kl programs in klc's unit tests: string literals in src/ that look
-    like Kl items (MINOR 7 of the design review)."""
+    """The Kl programs in klc's unit tests: string literals in src/ (MINOR 7 of
+    the design review; the built review's MAJOR 1). Those that look like Kl
+    items, and every literal of parser.rs's tests, for the single-file forms;
+    jlib.rs's and modules.rs's for the loader form, which runs the code they
+    test (as they are when they are items, else inside `fn main() { }`).
+    Returns (single-file inputs, loader inputs)."""
     os.makedirs(dest, exist_ok=True)
-    out = []
+    single, loader = [], []
     seen = set()
     lit = re.compile(r'r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)"', re.S)
     item = re.compile(r'(^|\n|\{|;)\s*(pub\s+)?(fn|struct|enum|impl|trait|use|let|var|device)\b')
@@ -135,18 +139,32 @@ def unit_sources(dest):
             if k < 0:
                 continue
             text = text[k:]
+        base = os.path.basename(rs)[:-3]
         for m in lit.finditer(text):
             s = m.group(2) if m.group(2) is not None else rust_string(m.group(3))
-            if len(s) < 8 or not item.search(s) or s in seen:
+            if len(s) < 8 or s in seen:
+                continue
+            is_item = bool(item.search(s))
+            if not is_item and base not in ('parser', 'jlib', 'modules'):
                 continue
             seen.add(s)
-            p = os.path.join(dest, f'{os.path.basename(rs)[:-3]}_{len(out):05d}.kl')
+            p = os.path.join(dest, f'{base}_{len(seen):05d}.kl')
             open(p, 'w', encoding='utf-8', errors='surrogateescape').write(s)
-            out.append(p)
-    return out
+            single.append(p)
+            if base in ('jlib', 'modules'):
+                if is_item:
+                    loader.append(p)
+                else:
+                    q = os.path.join(dest, f'{base}_{len(seen):05d}_main.kl')
+                    open(q, 'w', encoding='utf-8', errors='surrogateescape').write('fn main() {\n' + s + '\n}\n')
+                    loader.append(q)
+    return single, loader
 
 
 def review_probes():
+    """The design reviews' probes on this machine (~/.cache/kl-*review*/probes):
+    machine state, not the repo's, so the report gives their count and a
+    digest of their contents apart."""
     out = []
     for p in glob.glob(os.path.expanduser('~/.cache/kl-*review*/probes/**/*.kl'), recursive=True):
         out.append(p)
@@ -181,9 +199,17 @@ def program_files(guide):
 TOKRE = re.compile(rb'^tok Token \{ tok: (.*), span: Span \{ lo: (\d+), hi: (\d+) \} \}$')
 
 
+INJECT = [b' var ', b' let ', b' pub fn ', b' pub unsafe fn ', b' fn x ', b' #[', b' impl ', b' , ', b' } ', b' [a, b] ', b' (a, b) ', b' { a, b } ', b' every ', b' test fn ', b' match x { ', b' => ', b' else ', b' use m; ']
+OPENS = (b'LBracket', b'LParen', b'LBrace')
+CLOSES = (b'RBracket', b'RParen', b'RBrace')
+
+
 def mutants(klc, sample, dest, per_file, rng):
-    """Deletions of one token, truncations after one, swaps of two neighbours
-    (the design review's MAJOR 1), from klc's token spans."""
+    """From klc's token spans: deletions of one token, truncations after one,
+    swaps of two neighbours (the design review's MAJOR 1); and insertions of a
+    copied token, a copied bracketed run, or a keyword or punctuation from
+    INJECT (the built review's MAJOR 1: they land inside what the parser's
+    `sync_*` recovery skips). `per_file` of each family per file."""
     os.makedirs(dest, exist_ok=True)
     out = []
     for f in sample:
@@ -194,15 +220,15 @@ def mutants(klc, sample, dest, per_file, rng):
         for line in so.split(b'\n'):
             m = TOKRE.match(line)
             if m and m.group(1) != b'Eof':
-                spans.append((int(m.group(2)), int(m.group(3))))
-        if len(spans) < 2:
+                spans.append((int(m.group(2)), int(m.group(3)), m.group(1)))
+        if len(spans) < 4:
             continue
         data = open(os.path.join(REPO, f) if not os.path.isabs(f) else f, 'rb').read()
         base = re.sub(r'[^A-Za-z0-9_]', '_', f)[-60:]
         for k in range(per_file):
             i = rng.randrange(len(spans) - 1)
             kind = k % 3
-            (a, b), (c, d) = spans[i], spans[i + 1]
+            (a, b, _), (c, d, _) = spans[i], spans[i + 1]
             if kind == 0:
                 m = data[:a] + data[b:]
             elif kind == 1:
@@ -212,27 +238,71 @@ def mutants(klc, sample, dest, per_file, rng):
             p = os.path.join(dest, f'{base}_{k}_{"dts"[kind]}{i}.kl')
             open(p, 'wb').write(m)
             out.append(p)
+        opens = [j for j, s in enumerate(spans) if s[2] in OPENS]
+        for k in range(per_file):
+            i = rng.randrange(len(spans))
+            at = spans[i][0]
+            kind = k % 3
+            if kind == 0:
+                a, b, _ = spans[rng.randrange(len(spans))]
+                ins = b' ' + data[a:b] + b' '
+            elif kind == 1:
+                if not opens:
+                    continue
+                j = rng.choice(opens)
+                depth, e = 0, j
+                while e < len(spans):
+                    t = spans[e][2]
+                    depth += t in OPENS
+                    depth -= t in CLOSES
+                    if depth == 0:
+                        break
+                    e += 1
+                if e >= len(spans) or e - j > 40:
+                    continue
+                ins = b' ' + data[spans[j][0]:spans[e][1]] + b' '
+            else:
+                ins = rng.choice(INJECT)
+            p = os.path.join(dest, f'{base}_i{k}_{"tbk"[kind]}{i}.kl')
+            open(p, 'wb').write(data[:at] + ins + data[at:])
+            out.append(p)
     return out
 
 
 # ---- message coverage ----------------------------------------------------------
 
 def message_sites():
-    """The texts of src/parser.rs's and src/lexer.rs's messages (the review's
-    msgs.py): `error_here("what")` is `expected what`; `expect(&Tok::X,
-    "what")` too; `Diag::error`, `diags.error`, `self.err`. Each by its longest
-    literal part (the parts between `{...}`)."""
+    """The texts of the messages of src/lexer.rs, src/parser.rs and the
+    loader's part of src/modules.rs (`load_files`, `visit`, `find`):
+    `error_here("what")` is `expected what`, and so are `expect(&Tok::X,
+    "what")` and the helpers that end in `error_here(what)` (`ident`,
+    `int_lit`, `bound_ref`; their key is `expected what, found`, so that one
+    isn't the prefix of another); `where_refused("what")`; `Diag::error`,
+    `diags.error`, `self.err`; `error_here(if .. {"a"} else {"b"})` and `let
+    msg = if .. {"a"} else {"b"}`. Each by its longest literal part (the parts
+    between `{...}`)."""
+    S = r'"((?:[^"\\]|\\.)*)"'
     sites = []
-    for name in ['parser', 'lexer']:
+    for name in ['parser', 'lexer', 'modules']:
         text = open(os.path.join(REPO, f'src/{name}.rs')).read().split('#[cfg(test)]')[0]
-        for m in re.finditer(r'error_here\(\s*(?:&format!\()?"((?:[^"\\]|\\.)*)"', text):
+        if name == 'modules':
+            text = text[text.index('pub fn load_files'):text.index('fn item_name')]
+        for m in re.finditer(r'error_here\(\s*(?:&format!\()?' + S, text):
             sites.append((name, 'expected ' + m.group(1)))
-        for m in re.finditer(r'(?:Diag::error|diags\.error|self\.err)\(\s*[^,]+,\s*(?:format!\()?"((?:[^"\\]|\\.)*)"', text):
+        for m in re.finditer(r'(?:Diag::error|diags\.error|self\.err)\(\s*[^,]+,\s*(?:format!\()?' + S, text):
             sites.append((name, m.group(1)))
-        for m in re.finditer(r'self\.err\(\s*[^,]+,\s*[^,]+,\s*(?:format!\()?"((?:[^"\\]|\\.)*)"', text):
+        for m in re.finditer(r'self\.err\(\s*[^,]+,\s*[^,]+,\s*(?:format!\()?' + S, text):
             sites.append((name, m.group(1)))
-        for m in re.finditer(r'expect\(&Tok::\w+, "((?:[^"\\]|\\.)*)"', text):
+        for m in re.finditer(r'expect\(&Tok::\w+, ' + S, text):
             sites.append((name, 'expected ' + m.group(1)))
+        for m in re.finditer(r'self\.(?:ident|int_lit|bound_ref)\(' + S + r'\)', text):
+            sites.append((name, 'expected ' + m.group(1) + ', found'))
+        for m in re.finditer(r'self\.where_refused\(' + S + r'\)', text):
+            sites.append((name, m.group(1) + ' has no `where` clause'))
+        for m in re.finditer(r'error_here\(if [^{]*\{\s*' + S + r'\s*\}\s*else\s*\{\s*' + S, text):
+            sites += [(name, 'expected ' + m.group(1)), (name, 'expected ' + m.group(2))]
+        for m in re.finditer(r'let msg = if [^{]*\{\s*' + S + r'[^}]*\}\s*else\s*\{\s*' + S, text):
+            sites += [(name, m.group(1)), (name, m.group(2))]
     out = []
     for name, s in sites:
         s = s.replace('\\\\', '\\').replace('\\"', '"')
@@ -274,6 +344,7 @@ def main():
     ap.add_argument('--only', help='a regex: only inputs whose path matches')
     ap.add_argument('--coverage-exit', action='store_true')
     ap.add_argument('--max-show', type=int, default=40)
+    ap.add_argument('--stop-after', type=int, default=0, help='stop after this many differences (0: never)')
     a = ap.parse_args()
     out = a.out
     os.makedirs(out, exist_ok=True)
@@ -283,8 +354,12 @@ def main():
     forms = a.forms.split(',')
 
     guide = [rel(p) for p in guide_blocks(os.path.join(out, 'guide'))]
-    files = repo_files() + guide + review_probes() + [rel(p) for p in unit_sources(os.path.join(out, 'unit'))]
+    probes = review_probes()
+    unit, unit_loader = unit_sources(os.path.join(out, 'unit'))
+    files = repo_files() + guide + probes + [rel(p) for p in unit]
     edges = [rel(p) for p in edge_files(os.path.join(out, 'edge'))]
+    import edge
+    known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
     muts = [rel(p) for p in mutants(a.klc, sample, os.path.join(out, 'mut'), a.per_file, rng)] if a.mutants else []
@@ -298,14 +373,21 @@ def main():
         if 'ast' in forms:
             jobs.append(('ast', f, None))
     if 'modules' in forms:
-        for f in progs + [e for e in edges if '/mod_' in e or e.endswith('/main.kl')]:
+        # Every edge file, the unit-test inputs of jlib.rs and modules.rs,
+        # and every 8th mutant, besides the programs.
+        loader_muts = muts[::8]
+        for f in progs + [e for e in edges if not e.endswith('/m.kl')] + [rel(p) for p in unit_loader] + loader_muts:
             jobs.append(('modules', f, None))
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append(('modules', f, var))
     if a.only:
         jobs = [j for j in jobs if re.search(a.only, j[1])]
-    print(f'inputs: {len(files)} files, {len(edges)} edge files, {len(muts)} mutants, {len(progs)} programs; {len(jobs)} comparisons', flush=True)
+    import hashlib
+    h = hashlib.sha256()
+    for p in probes:
+        h.update(open(p, 'rb').read())
+    print(f'inputs: {len(files)} files ({len(probes)} of them review probes on this machine, digest {h.hexdigest()[:12]}), {len(edges)} edge files, {len(unit_loader)} loader unit inputs, {len(muts)} mutants, {len(progs)} programs; {len(jobs)} comparisons', flush=True)
 
     def one(j):
         form, f, var = j
@@ -318,9 +400,29 @@ def main():
         return j, r1, r2
 
     diffs = []
+    known_seen = {}
     times = {}
     emitted = set()
     msgre = re.compile(rb'^(?:diag \d+ \d+ \w+ |  note \S+ \S+ |  help )(.*)$', re.M)
+
+    def quiet(r):
+        """klk's stderr less a `--leak-check` build's report: of no
+        allocations, or any after `os.exit(1)` (an unreadable file), which
+        skips the drops."""
+        lines = [l for l in r[2].split(b'\n') if l]
+        return [l for l in lines if not (l.startswith(b'leak check: 0 allocations outstanding') or (r[0] == 1 and l.startswith(b'leak check: ')))]
+
+    def differs(r1, r2):
+        """(The built review's NIT 1: a timeout on either side, a klc status
+        other than 0 or 1, or anything on either side's stderr is a
+        difference too.)"""
+        if r1[0] == 'timeout' or r2[0] == 'timeout' or r1[0] not in (0, 1):
+            return True
+        if r1[2] or quiet(r2):
+            return True
+        return (r1[0], r1[1]) != (r2[0], r2[1])
+
+    stopped = False
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for n, (j, r1, r2) in enumerate(ex.map(one, jobs)):
             form = j[0]
@@ -328,11 +430,17 @@ def main():
             t[0] += 1
             t[1] += r1[3]
             t[2] += r2[3]
-            if True:
-                for m in msgre.finditer(r1[1]):
-                    emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
-            if (r1[0], r1[1]) != (r2[0], r2[1]):
+            for m in msgre.finditer(r1[1]):
+                emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
+            kk = (form, os.path.basename(j[1]))
+            if kk in known and j[2] is None:
+                known_seen[kk] = differs(r1, r2)
+            elif differs(r1, r2):
                 diffs.append((j, r1, r2))
+                if a.stop_after and len(diffs) >= a.stop_after:
+                    stopped = True
+                    ex.shutdown(wait=False, cancel_futures=True)
+                    break
             if (n + 1) % 2000 == 0:
                 print(f'  {n + 1}/{len(jobs)}, {len(diffs)} differ', flush=True)
 
@@ -344,10 +452,17 @@ def main():
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')
         rep.append('  ' + first_diff(r1[1], r2[1]))
+        if r1[2]:
+            rep.append('  klc stderr: ' + r1[2][:300].decode(errors='replace'))
         if r2[2]:
             rep.append('  klk stderr: ' + r2[2][:300].decode(errors='replace'))
     if len(diffs) > a.max_show:
         rep.append(f'... and {len(diffs) - a.max_show} more')
+    if stopped:
+        rep.append(f'stopped after {len(diffs)} differences (--stop-after)')
+    stale = [k for k, d in known_seen.items() if not d]
+    for k, d in sorted(known_seen.items()):
+        rep.append(f'known difference {k[0]} {k[1]}: ' + ('differs, as recorded: ' if d else 'STALE, now equal: ') + known[k])
     # Coverage of the message sites.
     blob = b'\n'.join(sorted(emitted)).decode(errors='replace')
     listed = {}
@@ -359,7 +474,7 @@ def main():
                 listed[k] = why
     sites = message_sites()
     missing = [(n, k) for n, k in sites if k not in blob and k not in listed]
-    for name in ('lexer', 'parser'):
+    for name in ('lexer', 'parser', 'modules'):
         ss = [k for n, k in sites if n == name]
         rep.append(f'{name} message sites: {len(ss)}, reached {sum(1 for k in ss if k in blob)}, listed unreachable {sum(1 for k in ss if k not in blob and k in listed)}, missing {sum(1 for k in ss if k not in blob and k not in listed)}')
     for n, k in missing:
@@ -370,7 +485,7 @@ def main():
         for j, r1, r2 in diffs:
             fh.write(f'{j[0]} {j[1]} {j[2] or ""}\n')
     print(text)
-    ok = not diffs and (not a.coverage_exit or not missing)
+    ok = not diffs and not stale and (not a.coverage_exit or not missing)
     sys.exit(0 if ok else 1)
 
 

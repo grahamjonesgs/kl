@@ -6,3 +6,14 @@ expected `struct`	struct_decl is called only at `struct` or at the contextual `u
 expected `enum`	enum_decl is called only at `enum`
 expected a block	block_like is called only when at_block_like holds, and after a label the next token is checked to be `loop`, `while`, `for` or `{`
 expected `:` after the label	at_block_like takes a label only when `:` follows it
+expected a module name, found	use_decl is called only at the contextual `use`, which needs a name next (at_contextual_item); the struct pattern `m.P {` only when tokens 0..3 are `NAME . NAME {`
+expected the period (an integer literal), found	every_decl is called only when at_every holds: `every` and an integer
+expected a unit, found	both sites are in the `ms`/`s` arm of a match on the name
+expected `self`, found	receiver is called only when at_receiver holds: `self`, or `var self`
+expected a type parameter, found	in the `Tok::Ident` arm (klc's `.expect("at a name")`)
+expected an associated type, found	inside `if let Tok::Ident(n) = self.peek()`
+expected the associated type's name, found	both callers check `type` then an identifier (assoc_type_decl from the trait body, the `impl`'s `type Item = ...`)
+expected an attribute, found	the register's attribute loop runs while the next token is an identifier
+expected a name, found	in the `Tok::Ident(_) if peek_at(1) == At` arm (`name @ p`)
+expected a pattern, found	in the `Tok::Ident(_)` arm of pattern_atom
+expected a closure's parameter, or `|`	at that point `params` isn't empty: the loop parsed at least one parameter (`||` is handled before it)

@@ -133,6 +133,7 @@ FILES = {
 # Files that reach parser messages no other input reaches (the coverage
 # report's list, SH1).
 REACH = {
+    'reach_where_empty.kl': 'fn f() where { }\nstruct S<T> where {}\nfn main() {}\n',
     'reach_attr_str.kl': '#[unsafe(link_section = 5)]\nfn main() {}\n',
     'reach_attr_unsafe_close.kl': '#[unsafe(link_section = ".x"]\nfn main() {}\n',
     'reach_attr_unsafe_paren.kl': '#[unsafe link_section = ".x"]\nfn main() {}\n',
@@ -165,6 +166,57 @@ REACH = {
     'reach_variant_value.kl': 'enum E { A = x, B }\nfn main() {}\n',
 }
 FILES.update(REACH)
+# The built review's probes (MAJOR 1, MINOR 1): recovery and loader cases
+# the mutants missed, and the texts passed through `ident`, `int_lit` and
+# `bound_ref`.
+REVIEW2 = {
+    'rv2_sync_method_pub_unsafe.kl': 'struct S {}\nimpl S {\n    fn a(self) -> i64 { 1 } 5 6\n    pub unsafe fn b(self) {}\n    fn c(self) {}\n}\nfn main() {}\n',
+    'rv2_looprev.kl': 'fn main() { for i in (0..5).rev().foo() { } }\n',
+    'rv2_reach_assoc_impl.kl': 'trait T { type A; }\nstruct S {}\nimpl T for S { type 5 = i64; type = i64; }\nfn main() {}\n',
+    'rv2_reach_assoc_name.kl': 'trait T { type 5; fn f(self); }\nfn main() {}\n',
+    'rv2_reach_bitwidth.kl': 'struct S { a: u32 bits x, b: u8 }\nfn main() {}\n',
+    'rv2_reach_bound_trait.kl': 'fn f<T: 5>() {}\nfn g<T: A + 5>() {}\nfn main() {}\n',
+    'rv2_reach_closure_param.kl': 'fn main() { let f = |5| 1; let g = |a, 5| 2; let h = 3; }\n',
+    'rv2_reach_const_name.kl': 'trait T { let 5: i64; fn f(self); }\nstruct S {}\nimpl S { let : i64 = 1; }\nfn main() {}\n',
+    'rv2_reach_dev_ackdev.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0 ack 5.a = 1; }\nfn main() {}\n',
+    'rv2_reach_dev_ackreg.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0 ack D.5 = 1; }\nfn main() {}\n',
+    'rv2_reach_dev_ackval.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0 ack D.a = x; }\nfn main() {}\n',
+    'rv2_reach_dev_bit.kl': 'device D at 0x100 { reg a: RW u32 @ 0 { f: bit x } }\nfn main() {}\n',
+    'rv2_reach_dev_bits.kl': 'device D at 0x100 { reg a: RW u32 @ 0 { f: bits 3..x } }\nfn main() {}\n',
+    'rv2_reach_dev_offset.kl': 'device D at 0x100 { reg a: RW u32 @ x; }\nfn main() {}\n',
+    'rv2_reach_dev_regname.kl': 'device D at 0x100 { reg 5: RW u32 @ 0; }\nfn main() {}\n',
+    'rv2_reach_dev_src.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = x; }\nfn main() {}\n',
+    'rv2_reach_dyn_trait.kl': 'fn f(x: box dyn 5) {}\nfn g(x: *dyn ) {}\nfn main() {}\n',
+    'rv2_reach_every_period.kl': 'every x ms { }\nfn main() {}\n',
+    'rv2_reach_every_period2.kl': 'every 5 x { }\nfn main() {}\n',
+    'rv2_reach_impl_trait_name.kl': 'struct S {}\nimpl<T> 5 for S {}\nimpl 6 for S {}\nfn main() {}\n',
+    'rv2_reach_incl_range.kl': 'fn main() { let r = a[1..=]; let s = 1..=; let t = 2; }\n',
+    'rv2_reach_interrupt_dev.kl': 'interrupt 5.x { }\ninterrupt D.5 { }\nfn main() {}\n',
+    'rv2_reach_offset_field.kl': 'struct S { a: i64 }\nfn main() { let x = offset_of(S, "a"); let y = 1; }\n',
+    'rv2_reach_recv_self.kl': 'struct S {}\nimpl S { fn f(var 5) {} fn g(self) {} }\nfn main() {}\n',
+    'rv2_reach_recv_self2.kl': 'struct S {}\nimpl S { fn f(var) {} }\nfn main() {}\n',
+    'rv2_reach_supertrait.kl': 'trait T: 5 { fn f(self); }\nfn main() {}\n',
+    'rv2_reach_supertrait2.kl': 'trait T: A + { fn f(self); }\nfn main() {}\n',
+    'rv2_reach_trait_name.kl': 'trait 5 { }\nfn main() {}\n',
+    'rv2_reach_use_name.kl': 'use m.{a, 5};\nfn main() {}\n',
+    'rv2_reach_use_name2.kl': 'use m.{a,\n',
+    'rv2_reach_where_trait.kl': 'fn f<T>() where T: 5 {}\nfn main() {}\n',
+    # `use m.{f};` then `use m;`: the use-twice count (loader form).
+    'mod_usetwice/main.kl': 'use m.{f};\nuse m;\nfn main() { m.f(); f(); }\n',
+    'mod_usetwice/m.kl': 'pub fn f() {}\n',
+    # Names Rust's `{:?}` escapes (U+00A0, U+0301, a quote, a backslash, a
+    # tab), in a root file's name and in a module directory's (NIT 5).
+    'esc_nb\u00a0sp.kl': 'fn main() {}\n',
+    'esc_cmb\u0301.kl': 'fn main() {}\n',
+    'esc_q"b\\s\tt.kl': 'fn main() {}\n',
+    'mod_esc_w\u00e9\u0301\u00a0"q\\x/main.kl': 'use m;\nfn main() { m.f(); }\n',
+    'mod_esc_w\u00e9\u0301\u00a0"q\\x/m.kl': 'pub fn f() {}\n',
+    # A module that is a directory, and one that can't be read (write_all).
+    'mod_dirmod/main.kl': 'use m;\nfn main() {}\n',
+    'mod_permmod/main.kl': 'use m;\nfn main() {}\n',
+    'mod_permmod/m.kl': 'pub fn f() {}\n',
+}
+FILES.update(REVIEW2)
 
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
@@ -182,8 +234,10 @@ def write_all(dest):
     for k in KINDS:
         for n in (511, 512, 513):
             w(f'nest_{k}_{n}.kl', nest(k, n))
-    # Patterns have no depth limit in klc (it runs on a 64 MB stack).
-    for n in (512, 2000, 20000):
+    # Patterns have no depth limit in klc (it runs on a 64 MB stack): klk
+    # takes ~2,800 levels on 8 MB, ~22,700 on 64 MB, klc ~32,700 (OPEN_ITEMS
+    # §1h item 21). 25,000 is between them: a known difference (KNOWN).
+    for n in (512, 2000, 2700, 20000, 25000):
         w(f'nest_pattern_{n}.kl', nest('pattern', n))
     # `too_deep` is reported once per file.
     w('two_deep.kl', 'fn main() {\n    let x = ' + '(' * 600 + '1' + ')' * 600 + ';\n    let y: ' + 'Option<' * 600 + 'i64' + '>' * 600 + ' = None;\n}\n')
@@ -194,4 +248,15 @@ def write_all(dest):
     w('bad_utf8_root.kl', b'fn main() { let s = "\xff"; }\n', True)
     w('mod_bad_utf8/main.kl', 'use m;\nfn main() { m.f(); }\n')
     w('mod_bad_utf8/m.kl', b'pub fn f() { let s = "\xc3\x28"; }\n', True)
+    os.makedirs(os.path.join(dest, 'mod_dirmod/m.kl'), exist_ok=True)
+    os.chmod(os.path.join(dest, 'mod_permmod/m.kl'), 0)
     return out
+
+
+# Inputs on which klk is known to differ from klc: (form, file name) -> why.
+# The harness reports them apart, and fails if one stops differing (the
+# record would be stale).
+KNOWN = {
+    ('ast', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+    ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+}
