@@ -1,0 +1,162 @@
+"""Edge files for the oracle harness (oracle.py): inputs the corpus doesn't
+reach. `write_all(dest)` writes them and returns their paths. Programs of
+several modules go in directories `mod_NAME/` with a `main.kl` (the harness
+runs the loader form on those)."""
+import os
+
+
+def nest(kind, n):
+    """A program with one construct nested `n` deep (each `nested` site of
+    parser.rs; patterns, which have no limit, too)."""
+    if kind == 'paren':
+        e = '(' * n + '1' + ')' * n
+        return f'fn main() {{ let x = {e}; }}\n'
+    if kind == 'block':
+        return 'fn main() { let x = ' + '{ ' * n + '1' + ' }' * n + '; }\n'
+    if kind == 'type':
+        return 'fn main() { let x: ' + 'Option<' * n + 'i64' + '>' * n + ' = None; }\n'
+    if kind == 'unary':
+        return 'fn main() { let x = ' + '- ' * n + '1; }\n'
+    if kind == 'not':
+        return 'fn main() { let x = ' + '!' * n + 'true; }\n'
+    if kind == 'deref':
+        return 'fn main() { let x = ' + '*' * n + 'p; }\n'
+    if kind == 'elseif':
+        return 'fn main() { let a = true; if a { 1; }' + ' else if a { 1; }' * n + ' }\n'
+    if kind == 'closure':
+        return 'fn main() { let f = ' + '|x| ' * n + 'x; }\n'
+    if kind == 'qualified':
+        return 'fn main() { let x = ' + '<' * n + 'T' + ' as Tr>.A' * n + '; }\n'
+    if kind == 'qualtype':
+        return 'fn f(x: ' + '<' * n + 'T' + ' as Tr>.A' * n + ') {}\n'
+    if kind == 'index':
+        return 'fn main() { let x = a' + '[a' * n + ']' * n + '; }\n'
+    if kind == 'array':
+        return 'fn main() { let x = ' + '[' * n + '1' + ']' * n + '; }\n'
+    if kind == 'fntype':
+        return 'fn f(x: ' + 'fn(' * n + 'i64' + ')' * n + ') {}\n'
+    if kind == 'ptrtype':
+        return 'fn f(x: ' + '*' * n + 'i64) {}\n'
+    if kind == 'pattern':
+        return 'fn main() { match v { ' + '(' * n + 'x' + ',)' * n + ' => 1, _ => 2 } }\n'
+    if kind == 'closurepat':
+        return 'fn main() { let f = |' + '(' * n + 'x' + ',)' * n + '| 1; }\n'
+    if kind == 'struct':
+        return 'fn main() { let x = ' + 'S { a: ' * n + '1' + ' }' * n + '; }\n'
+    if kind == 'call':
+        return 'fn main() { let x = ' + 'f(' * n + '1' + ')' * n + '; }\n'
+    raise ValueError(kind)
+
+
+KINDS = ['paren', 'block', 'type', 'unary', 'not', 'deref', 'elseif', 'closure', 'qualified', 'qualtype',
+         'index', 'array', 'fntype', 'ptrtype', 'closurepat', 'struct', 'call']
+
+FILES = {
+    # MINOR 6 of the design review: the angle-token splits.
+    'angle_splits.kl': (
+        'fn main() {\n'
+        '    let x: Option<Option<i64>>= None;\n'
+        '    var y: Option<i64>= None;\n'
+        '    var z: Option<Option<i64>>>= 3;\n'
+        '    let w = <<T as Tr>.X as Tr>.Y;\n'
+        '    let v: [dyn]Option<Option<Option<u8>>> = [];\n'
+        '    a >>= b;\n'
+        '}\n'
+        'fn g(x: Pair<Option<i64>, Option<Option<u8>>>) -> Option<Option<i64>>{ x }\n'
+    ),
+    # The `Self` scan of an unclosed `impl` reaches the end of the file.
+    'impl_unclosed_self.kl': (
+        'struct P { x: i64 }\n'
+        'impl P {\n'
+        '    fn f() -> Self { Self { x: 1 } }\n'
+        '    fn g(self) -> i64 { self.Self }\n'
+        'fn h() -> Self { Self }\n'
+        'struct Q { s: Self }\n'
+    ),
+    'impl_self_dot.kl': (
+        'struct P { x: i64 }\n'
+        'impl P { fn f(self) -> Self { let a = x.Self; Self { x: 1 } } }\n'
+        'trait T { fn m(self) -> Self; }\n'
+        'impl T for P { fn m(self) -> Self { Self { x: 2 } } }\n'
+        'impl T for i64 { fn m(self) -> Self { Self } }\n'
+        'fn after() -> Self { Self }\n'
+    ),
+    # Lexer: escapes shown as Latin-1, positions inside a character.
+    'lex_escapes.kl': 'fn main() {\n    let a = "\\é";\n    let b = \'\\é\';\n    let c = \'é\';\n    let d = "\\x4";\n    let e = \'\\x4g\';\n    let f = "\\q\\0\\t\\r\\n\\\\\\"\\\'\\x41";\n}\n',
+    'lex_numbers.kl': (
+        'fn main() {\n'
+        '    let a = 0x1ffffffffffffffffffg;\n'
+        '    let b = 18446744073709551615;\n'
+        '    let c = 18446744073709551616;\n'
+        '    let d = 340282366920938463463374607431768211456;\n'
+        '    let e = 0x;\n'
+        '    let f = 0b102;\n'
+        '    let g = 0o78;\n'
+        '    let h = 1e400;\n'
+        '    let i = 1.5e;\n'
+        '    let j = 1_000.25;\n'
+        '    let k = 2.5E-1_0;\n'
+        '    let l = 1e_5;\n'
+        '    let m = t.0.1;\n'
+        '    let n = 1..2;\n'
+        '    let o = 1.max(2);\n'
+        '    let p = 1.5f;\n'
+        '    let q = 0.1e-400;\n'
+        '    let r = 0xFFFF_ffff;\n'
+        '    let s = 1___2;\n'
+        '    let t = 1.0e+5;\n'
+        '    let u = 5..=6;\n'
+        '}\n'
+    ),
+    'lex_chars.kl': "fn main() {\n    let a = '';\n    let b = 'ab';\n    let c = 'a\n    let d = '\\n';\n    let e = 'x;\n    let f = '\\'';\n    let g = 'ab\n}\n",
+    'lex_unexpected.kl': 'fn main() {\n    let a = $ ~ ` é 😀 \x01;\n    let b = 1;\n}\n',
+    'lex_tab_error.kl': 'fn main() {\n\tlet x = ;\n\t\tlet y = "a\tb" $;\n}\n',
+    'lex_crlf_error.kl': 'fn main() {\r\n    let x = ;\r\n    let y = 1\r\n}\r\n',
+    'lex_lone_cr.kl': 'fn main() {\r    let x = 1; $\r}\r',
+    'lex_comment_open.kl': 'fn main() { /* a /* nested */ still open\n',
+    'lex_comment_nested.kl': 'fn main() { /* a /* b */ c */ let x = 1; /**/ /***/ }\n// end',
+    'lex_string_open.kl': 'fn main() {\n    let s = "never closed;\n}\n',
+    'lex_escape_eof.kl': 'fn main() { let s = "abc\\',
+    'lex_char_eof.kl': "fn main() { let c = '",
+    'lex_labels.kl': "fn main() { 'outer: loop { break 'outer; } let a = 'b'; let c = '_x; let d = '9'; 'é }\n",
+    'lex_all_tokens.kl': (
+        'fn let var if else while loop for in break continue return struct as true false defer null const enum match box unsafe\n'
+        '( ) { } [ ] , ; : . .. ..= ... -> => @ # ? = == != < <= > >= + - * / % & | ^ ! && || << >> += -= *= /= %= &= |= ^= <<= >>=\n'
+        'x _y z9 \'a 1 2.0 \'c\' "s"\n'
+    ),
+    'empty.kl': '',
+    'spaces.kl': '  \n\t\n\x0c\r\n',
+    'only_comment.kl': '// nothing\n',
+    'two_deep.kl': None,  # filled below
+}
+
+
+def write_all(dest):
+    os.makedirs(dest, exist_ok=True)
+    out = []
+
+    def w(name, text, binary=False):
+        p = os.path.join(dest, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if binary:
+            open(p, 'wb').write(text)
+        else:
+            open(p, 'w', encoding='utf-8', newline='').write(text)
+        out.append(p)
+
+    for k in KINDS:
+        for n in (511, 512, 513):
+            w(f'nest_{k}_{n}.kl', nest(k, n))
+    # Patterns have no depth limit in klc (it runs on a 64 MB stack).
+    for n in (512, 2000, 20000):
+        w(f'nest_pattern_{n}.kl', nest('pattern', n))
+    # `too_deep` is reported once per file.
+    w('two_deep.kl', 'fn main() {\n    let x = ' + '(' * 600 + '1' + ')' * 600 + ';\n    let y: ' + 'Option<' * 600 + 'i64' + '>' * 600 + ' = None;\n}\n')
+    for name, text in FILES.items():
+        if text is not None:
+            w(name, text)
+    # Files that aren't UTF-8: the program's file, and a module.
+    w('bad_utf8_root.kl', b'fn main() { let s = "\xff"; }\n', True)
+    w('mod_bad_utf8/main.kl', 'use m;\nfn main() { m.f(); }\n')
+    w('mod_bad_utf8/m.kl', b'pub fn f() { let s = "\xc3\x28"; }\n', True)
+    return out

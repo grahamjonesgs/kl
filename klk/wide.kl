@@ -1,0 +1,129 @@
+//! 128-bit integers, which Kl doesn't have (OPEN_ITEMS §1h, limit 19): klc's
+//! lexer keeps an integer literal's value in a `u128` (it reports more than 64
+//! bits, but after a bad digit the value is kept as read), and its parser
+//! negates one as an `i128` for patterns and enum tags. Only what the front
+//! end does with them is here: multiply by a radix and add a digit (checked),
+//! compare with u64's range, negate (two's complement, wrapping as klc's
+//! release build does) and print in decimal.
+
+/// A 128-bit integer as two halves; signed or unsigned by how it is printed.
+pub struct Wide {
+    hi: u64,
+    lo: u64,
+}
+
+impl Wide {
+    pub fn of(v: u64) -> Wide {
+        Wide { hi: 0, lo: v }
+    }
+
+    pub fn zero() -> Wide {
+        Wide { hi: 0, lo: 0 }
+    }
+
+    /// Above u64's range?
+    pub fn big(self) -> bool {
+        self.hi != 0
+    }
+
+    /// `self * m + d`, if it fits in 128 bits (`m` and `d` below 2^32).
+    pub fn mul_add(self: Self, m: u64, d: u64) -> Option<Wide> {
+        let mask: u64 = 0xffff_ffff;
+        let a = (self.lo & mask) * m;
+        let b = (self.lo >> 32) * m;
+        // lo * m = a + (b << 32), with a carry into hi of (b >> 32) and the
+        // carry of the low addition.
+        let blo = b << 32;
+        var lo = a + blo;
+        var carry: u64 = b >> 32;
+        if lo < a {
+            carry += 1;
+        }
+        let lo2 = lo + d;
+        if lo2 < lo {
+            carry += 1;
+        }
+        lo = lo2;
+        if self.hi != 0 && self.hi > 0xffff_ffff_ffff_ffff / m {
+            return None;
+        }
+        let hm = self.hi * m;
+        let hi = hm + carry;
+        if hi < hm {
+            return None;
+        }
+        Some(Wide { hi: hi, lo: lo })
+    }
+
+    /// `-self` in two's complement (wrapping).
+    pub fn neg(self: Self) -> Wide {
+        let lo = !self.lo + 1;
+        var hi = !self.hi;
+        if lo == 0 {
+            hi += 1;
+        }
+        Wide { hi: hi, lo: lo }
+    }
+
+    /// Unsigned decimal.
+    pub fn udec(self: Self, out: *String) {
+        if self.hi == 0 {
+            append(out, self.lo);
+            return;
+        }
+        // Repeated division by 10, from the top 32 bits down.
+        var parts: [4]u64 = [self.hi >> 32, self.hi & 0xffff_ffff, self.lo >> 32, self.lo & 0xffff_ffff];
+        var digits: [dyn]u8 = [];
+        loop {
+            var zero = true;
+            for p in parts {
+                if p != 0 {
+                    zero = false;
+                }
+            }
+            if zero {
+                break;
+            }
+            var rem: u64 = 0;
+            for i in 0..4 {
+                let cur = (rem << 32) | parts[i];
+                parts[i] = cur / 10;
+                rem = cur % 10;
+            }
+            digits.push('0' + rem as u8);
+        }
+        var i = digits.len - 1;
+        while i >= 0 {
+            let b: [1]u8 = [digits[i]];
+            append(out, b[..] as str);
+            i -= 1;
+        }
+    }
+
+    /// Signed decimal (as an `i128`).
+    pub fn sdec(self: Self, out: *String) {
+        if self.hi >> 63 == 1 {
+            append(out, "-");
+            self.neg().udec(out);
+        } else {
+            self.udec(out);
+        }
+    }
+}
+
+test fn wide_arithmetic() {
+    var w = Wide.of(0xffff_ffff_ffff_ffff);
+    w = w.mul_add(16, 15).unwrap();
+    var s: String = [];
+    w.udec(&s);
+    assert_eq(s, "295147905179352825855");
+    var t: String = [];
+    Wide.of(5).neg().sdec(&t);
+    assert_eq(t, "-5");
+    var u: String = [];
+    Wide.of(0).neg().sdec(&u);
+    assert_eq(u, "0");
+    let max = Wide { hi: 0xffff_ffff_ffff_ffff, lo: 0xffff_ffff_ffff_ffff };
+    assert(max.mul_add(2, 0).is_none());
+    assert(max.mul_add(1, 1).is_none());
+}

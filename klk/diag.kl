@@ -1,0 +1,386 @@
+//! Source files, spans and diagnostics: klc's src/diag.rs.
+//!
+//! Every phase reports problems as `Diag`s carrying a byte `Span` into the
+//! files of one compilation, which share one position space. Rendering turns
+//! the span into `file:line:col`, the source line and a caret under the problem.
+//!
+//! Left out (klc's language server and SH2): `Diag.fixes` (never rendered) and
+//! `suggest` (not used before name resolution).
+
+/// A half-open byte range `lo..hi` in the position space of all files.
+pub struct Span {
+    lo: u32,
+    hi: u32,
+}
+
+impl Span {
+    pub fn new(lo: i64, hi: i64) -> Span {
+        Span { lo: lo as u32, hi: hi as u32 }
+    }
+
+    /// The smallest span covering both.
+    pub fn to(self: Self, other: Span) -> Span {
+        let lo = if self.lo < other.lo { self.lo } else { other.lo };
+        let hi = if self.hi > other.hi { self.hi } else { other.hi };
+        Span { lo: lo, hi: hi }
+    }
+}
+
+/// One source file with its line table.
+pub struct File {
+    /// The path as given (or `lib/NAME.kl` for a library of klc's).
+    path: String,
+    text: String,
+    /// Where the file starts in the position space shared by all files.
+    base: i64,
+    /// The byte offset (within the file) of the start of each line.
+    line_starts: [dyn]i64,
+}
+
+/// Where a position is: its file, and its 1-based line and column.
+pub struct Loc {
+    file: i64,
+    line: i64,
+    col: i64,
+}
+
+/// The files of one compilation: the program, then the modules it uses.
+pub struct Source {
+    files: [dyn]File,
+}
+
+impl Source {
+    pub fn new() -> Source {
+        Source { files: [] }
+    }
+
+    /// Adds a file; returns its base position (for the lexer). One position of
+    /// gap after each file, so an end-of-file span is never the next file's
+    /// first byte.
+    pub fn add(var self, path: String, text: String) -> i64 {
+        var base = 0;
+        if self.files.len > 0 {
+            let f = &self.files[self.files.len - 1];
+            base = f.base + f.text.len + 1;
+        }
+        var line_starts: [dyn]i64 = [];
+        line_starts.push(0);
+        for i in 0..text.len {
+            if text[i] == '\n' {
+                line_starts.push(i + 1);
+            }
+        }
+        self.files.push(File { path: path, text: text, base: base, line_starts: line_starts });
+        base
+    }
+
+    /// The file holding position `pos` (an index into `files`).
+    pub fn file_at(self, pos: u32) -> i64 {
+        let p = pos as i64;
+        var i = self.files.len - 1;
+        while i >= 0 {
+            if self.files[i].base <= p {
+                return i;
+            }
+            i -= 1;
+        }
+        0
+    }
+
+    /// The file, 1-based line and column (counted in characters) of a position.
+    pub fn locate(self, pos: u32) -> Loc {
+        let k = self.file_at(pos);
+        let f = &self.files[k];
+        var p = pos as i64 - f.base;
+        if p > f.text.len {
+            p = f.text.len;
+        }
+        // A span's end can fall inside a multi-byte character.
+        while p < f.text.len && is_continuation(f.text[p]) {
+            p -= 1;
+        }
+        // The last line starting at or before p.
+        var lo = 0;
+        var hi = f.line_starts.len - 1;
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            if f.line_starts[mid] <= p {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        let start = f.line_starts[lo];
+        Loc { file: k, line: lo + 1, col: char_count(f.text[start..p]) + 1 }
+    }
+
+    /// The text of file `k`'s 1-based line, without its newline (and a `\r`
+    /// before it).
+    pub fn line_text(self, k: i64, line: i64) -> str {
+        let f = &self.files[k];
+        let start = f.line_starts[line - 1];
+        var end = f.text.len;
+        if line < f.line_starts.len {
+            end = f.line_starts[line] - 1;
+        }
+        // `trim_end_matches('\r')`: every trailing `\r`.
+        while end > start && f.text[end - 1] == '\r' {
+            end -= 1;
+        }
+        f.text[start..end]
+    }
+}
+
+/// A UTF-8 continuation byte (not a character's start).
+pub fn is_continuation(b: u8) -> bool {
+    b >= 0x80 && b < 0xc0
+}
+
+/// How many characters `s` (UTF-8) holds.
+pub fn char_count(s: str) -> i64 {
+    var n = 0;
+    for b in s {
+        if !is_continuation(b) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// A secondary message, pointing somewhere or not.
+pub struct Note {
+    span: Option<Span>,
+    msg: String,
+}
+
+/// An error or a warning. Warnings are shown but don't stop compilation.
+pub struct Diag {
+    span: Span,
+    warning: bool,
+    msg: String,
+    notes: [dyn]Note,
+    /// Suggestions (`= help: ...`), after the notes.
+    helps: [dyn]String,
+}
+
+impl Diag {
+    pub fn error(span: Span, msg: String) -> Diag {
+        Diag { span: span, warning: false, msg: msg, notes: [], helps: [] }
+    }
+
+    /// (klc's `Diag::warning`: a field and a method can't share a name, §1h item 9.)
+    pub fn new_warning(span: Span, msg: String) -> Diag {
+        Diag { span: span, warning: true, msg: msg, notes: [], helps: [] }
+    }
+
+    pub fn note(self: Self, span: Option<Span>, msg: String) -> Diag {
+        var d = self;
+        d.notes.push(Note { span: span, msg: msg });
+        d
+    }
+
+    /// A suggestion, shown as `= help: ...`.
+    pub fn help(self: Self, msg: String) -> Diag {
+        var d = self;
+        d.helps.push(msg);
+        d
+    }
+
+    /// Renders as `file:line:col: error: msg`, the source line and a caret.
+    pub fn render(self, src: *const Source, out: *String) {
+        let kind = if self.warning { "warning" } else { "error" };
+        render_one(out, src, self.span, kind, self.msg);
+        for n in self.notes.iter() {
+            match n.span {
+                Some(s) => render_one(out, src, s, "note", n.msg),
+                None => append(out, "  = note: ", n.msg, "\n"),
+            }
+        }
+        for h in self.helps.iter() {
+            append(out, "  = help: ", *h, "\n");
+        }
+    }
+}
+
+fn render_one(out: *String, src: *const Source, span: Span, kind: str, msg: str) {
+    let at = src.locate(span.lo);
+    append(out, src.files[at.file].path, ":", at.line, ":", at.col, ": ", kind, ": ", msg, "\n");
+    let text = src.line_text(at.file, at.line);
+    // Underline the whole span when it stays on one line, else just its start.
+    var last = span.hi;
+    if last < span.lo + 1 {
+        last = span.lo + 1;
+    }
+    let end = src.locate(last - 1);
+    var width = 1;
+    if end.line == at.line && end.col >= at.col {
+        width = end.col - at.col + 1;
+    }
+    let gutter = format(at.line);
+    append(out, gutter, " | ");
+    for c in text {
+        if c == '\t' {
+            append(out, " ");
+        } else {
+            push_byte(out, c);
+        }
+    }
+    append(out, "\n");
+    repeat(out, " ", gutter.len);
+    append(out, " | ");
+    repeat(out, " ", at.col - 1);
+    repeat(out, "^", width);
+    append(out, "\n");
+}
+
+/// Appends one byte to a String.
+pub fn push_byte(out: *String, c: u8) {
+    let b: [1]u8 = [c];
+    append(out, b[..] as str);
+}
+
+/// Appends `s` `n` times.
+pub fn repeat(out: *String, s: str, n: i64) {
+    for _ in 0..n {
+        append(out, s);
+    }
+}
+
+/// Every diagnostic of the phases, in the order they were pushed.
+pub struct Diags {
+    list: [dyn]Diag,
+}
+
+impl Diags {
+    pub fn new() -> Diags {
+        Diags { list: [] }
+    }
+
+    pub fn push(var self, d: Diag) {
+        // The prelude's items as users see them (milestone W): `$cmp.x` is
+        // `cmp.x`, `$prelude.X` is `X`.
+        var d = d;
+        if has_dollar(&d) {
+            d.msg = fix_shown(d.msg);
+            for i in 0..d.notes.len {
+                d.notes[i].msg = fix_shown(take(&d.notes[i].msg));
+            }
+            for i in 0..d.helps.len {
+                d.helps[i] = fix_shown(take(&d.helps[i]));
+            }
+        }
+        self.list.push(d);
+    }
+
+    pub fn error(var self, span: Span, msg: String) {
+        self.push(Diag.error(span, msg));
+    }
+
+    pub fn has_errors(self) -> bool {
+        for d in self.list.iter() {
+            if !d.warning {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// All diagnostics in source order (each phase reports in order, but the
+    /// lexer runs before the parser, and so on), then the count of errors.
+    pub fn render_all(self, src: *const Source) -> String {
+        var order: [dyn]i64 = [];
+        for i in 0..self.list.len {
+            order.push(i);
+        }
+        order.sort_by_key(|i| self.list[*i].span.lo);
+        var out: String = [];
+        for i in order.iter() {
+            self.list[*i].render(src, &out);
+        }
+        var n = 0;
+        for d in self.list.iter() {
+            if !d.warning {
+                n += 1;
+            }
+        }
+        if n > 0 {
+            append(&out, n, " error");
+            if n != 1 {
+                append(&out, "s");
+            }
+            append(&out, " found\n");
+        }
+        out
+    }
+}
+
+fn has_dollar(d: *const Diag) -> bool {
+    if contains(d.msg, "$") {
+        return true;
+    }
+    for n in d.notes.iter() {
+        if contains(n.msg, "$") {
+            return true;
+        }
+    }
+    for h in d.helps.iter() {
+        if contains(*h, "$") {
+            return true;
+        }
+    }
+    false
+}
+
+/// `Diags::push`'s rewriting: a text naming the prelude's or `$cmp`'s items
+/// gets every internal module name as users see it (modules::shown_key).
+fn fix_shown(s: String) -> String {
+    if !contains(s, "$prelude.") && !contains(s, "$cmp.") {
+        return s;
+    }
+    shown_key(s)
+}
+
+/// modules::shown_key: the prelude's items bare (`$prelude.Ord` is `Ord`),
+/// lib/cmp.kl's as `cmp.x`, and so on.
+pub fn shown_key(k: str) -> String {
+    var s = replace(k, "$prelude.", "");
+    s = replace(s, "$cmp.", "cmp.");
+    s = replace(s, "$ops.", "ops.");
+    s = replace(s, "$num.", "num.");
+    s = replace(s, "$iter.", "iter.");
+    s = replace(s, "$slice.", "slice.");
+    s
+}
+
+/// Does `s` hold `needle`?
+pub fn contains(s: str, needle: str) -> bool {
+    find_from(s, needle, 0) >= 0
+}
+
+/// Where `needle` first starts in `s` at or after `from`, or -1.
+pub fn find_from(s: str, needle: str, from: i64) -> i64 {
+    var i = from;
+    while i + needle.len <= s.len {
+        if s[i..i + needle.len] == needle {
+            return i;
+        }
+        i += 1;
+    }
+    -1
+}
+
+/// `s` with every `from` replaced by `to` (Rust's `str::replace`).
+pub fn replace(s: str, from: str, to: str) -> String {
+    var out: String = [];
+    var at = 0;
+    loop {
+        let i = find_from(s, from, at);
+        if i < 0 {
+            break;
+        }
+        append(&out, s[at..i], to);
+        at = i + from.len;
+    }
+    append(&out, s[at..]);
+    out
+}

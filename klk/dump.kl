@@ -1,0 +1,242 @@
+//! `klk dump-ast`: the same text as klc's hidden `klc dump-ast` (src/dump.rs),
+//! which prints each node as Rust's `{:?}` does. This file writes that text
+//! for klk's tokens, syntax tree, modules and diagnostics.
+use diag.{Diags, Source, Span};
+use lexer.{Tok, Token};
+use symtab.{Syms};
+
+/// FNV-1a, 64 bits, of `bytes`.
+pub fn fnv(bytes: str) -> u64 {
+    var h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h = h ^ b as u64;
+        h = h * 0x0000_0100_0000_01b3;
+    }
+    h
+}
+
+/// `{:016x}`.
+pub fn hex16(out: *String, v: u64) {
+    let digits = "0123456789abcdef";
+    var i = 60;
+    while i >= 0 {
+        diag.push_byte(out, digits[((v >> i as u64) & 15) as i64]);
+        i -= 4;
+    }
+}
+
+/// Rust's `{:?}` of a `str`: quoted, with `\"`, `\\`, `\n`, `\r`, `\t`, `\0` and
+/// `\u{..}` for the other control characters. (Other characters are written
+/// as they are: Rust also escapes unprintable non-ASCII characters, which the
+/// paths and names klc prints don't hold; identifiers are ASCII.)
+pub fn dstr(out: *String, s: str) {
+    append(out, "\"");
+    for c in s {
+        if c == '"' {
+            append(out, "\\\"");
+        } else if c == '\\' {
+            append(out, "\\\\");
+        } else if c == '\n' {
+            append(out, "\\n");
+        } else if c == '\r' {
+            append(out, "\\r");
+        } else if c == '\t' {
+            append(out, "\\t");
+        } else if c == 0 {
+            append(out, "\\0");
+        } else if c < 0x20 || c == 0x7f {
+            append(out, "\\u{");
+            let digits = "0123456789abcdef";
+            if c >= 16 {
+                diag.push_byte(out, digits[(c >> 4) as i64]);
+            }
+            diag.push_byte(out, digits[(c & 15) as i64]);
+            append(out, "}");
+        } else {
+            diag.push_byte(out, c);
+        }
+    }
+    append(out, "\"");
+}
+
+/// `{:?}` of a `Vec<u8>`: `[104, 105]`.
+pub fn dbytes(out: *String, s: str) {
+    append(out, "[");
+    for i in 0..s.len {
+        if i > 0 {
+            append(out, ", ");
+        }
+        append(out, s[i]);
+    }
+    append(out, "]");
+}
+
+pub fn dspan(out: *String, s: Span) {
+    append(out, "Span { lo: ", s.lo, ", hi: ", s.hi, " }");
+}
+
+/// `{:?}` of a `Tok`.
+pub fn dtok(out: *String, t: Tok, sy: *const Syms) {
+    match t {
+        Tok.Ident(s) => {
+            append(out, "Ident(");
+            dstr(out, sy.text(s));
+            append(out, ")");
+        }
+        Tok.Int(v) => {
+            append(out, "Int(");
+            v.udec(out);
+            append(out, ")");
+        }
+        Tok.Float(b) => append(out, "Float(", b, ")"),
+        Tok.Char(c) => append(out, "Char(", c, ")"),
+        Tok.Str(s) => {
+            append(out, "Str(");
+            dbytes(out, sy.text(s));
+            append(out, ")");
+        }
+        Tok.Label(s) => {
+            append(out, "Label(");
+            dstr(out, sy.text(s));
+            append(out, ")");
+        }
+        _ => append(out, tok_name(t)),
+    }
+}
+
+/// The name of a token kind without a value, as Rust spells the variant.
+fn tok_name(t: Tok) -> str {
+    match t {
+        Tok.Fn => "Fn",
+        Tok.Let => "Let",
+        Tok.Var => "Var",
+        Tok.If => "If",
+        Tok.Else => "Else",
+        Tok.While => "While",
+        Tok.Loop => "Loop",
+        Tok.For => "For",
+        Tok.In => "In",
+        Tok.Break => "Break",
+        Tok.Continue => "Continue",
+        Tok.Return => "Return",
+        Tok.Struct => "Struct",
+        Tok.As => "As",
+        Tok.True => "True",
+        Tok.False => "False",
+        Tok.Defer => "Defer",
+        Tok.Null => "Null",
+        Tok.Const => "Const",
+        Tok.Enum => "Enum",
+        Tok.Match => "Match",
+        Tok.Box => "Box",
+        Tok.Unsafe => "Unsafe",
+        Tok.LParen => "LParen",
+        Tok.RParen => "RParen",
+        Tok.LBrace => "LBrace",
+        Tok.RBrace => "RBrace",
+        Tok.LBracket => "LBracket",
+        Tok.RBracket => "RBracket",
+        Tok.Comma => "Comma",
+        Tok.Semi => "Semi",
+        Tok.Colon => "Colon",
+        Tok.Dot => "Dot",
+        Tok.DotDot => "DotDot",
+        Tok.DotDotEq => "DotDotEq",
+        Tok.DotDotDot => "DotDotDot",
+        Tok.Arrow => "Arrow",
+        Tok.FatArrow => "FatArrow",
+        Tok.At => "At",
+        Tok.Hash => "Hash",
+        Tok.Question => "Question",
+        Tok.Eq => "Eq",
+        Tok.EqEq => "EqEq",
+        Tok.Ne => "Ne",
+        Tok.Lt => "Lt",
+        Tok.Le => "Le",
+        Tok.Gt => "Gt",
+        Tok.Ge => "Ge",
+        Tok.Plus => "Plus",
+        Tok.Minus => "Minus",
+        Tok.Star => "Star",
+        Tok.Slash => "Slash",
+        Tok.Percent => "Percent",
+        Tok.Amp => "Amp",
+        Tok.Pipe => "Pipe",
+        Tok.Caret => "Caret",
+        Tok.Bang => "Bang",
+        Tok.AndAnd => "AndAnd",
+        Tok.OrOr => "OrOr",
+        Tok.Shl => "Shl",
+        Tok.Shr => "Shr",
+        Tok.PlusEq => "PlusEq",
+        Tok.MinusEq => "MinusEq",
+        Tok.StarEq => "StarEq",
+        Tok.SlashEq => "SlashEq",
+        Tok.PercentEq => "PercentEq",
+        Tok.AmpEq => "AmpEq",
+        Tok.PipeEq => "PipeEq",
+        Tok.CaretEq => "CaretEq",
+        Tok.ShlEq => "ShlEq",
+        Tok.ShrEq => "ShrEq",
+        Tok.Error => "Error",
+        Tok.Eof => "Eof",
+        _ => "?",
+    }
+}
+
+/// `tok Token { tok: ..., span: ... }`, one line per token.
+pub fn tokens(out: *String, toks: []const Token, sy: *const Syms) {
+    for t in toks {
+        append(out, "tok Token { tok: ");
+        dtok(out, t.tok, sy);
+        append(out, ", span: ");
+        dspan(out, t.span);
+        append(out, " }\n");
+    }
+}
+
+/// A message on one line: `\` and line ends escaped.
+fn escaped(out: *String, s: str) {
+    for c in s {
+        if c == '\\' {
+            append(out, "\\\\");
+        } else if c == '\n' {
+            append(out, "\\n");
+        } else if c == '\r' {
+            append(out, "\\r");
+        } else {
+            diag.push_byte(out, c);
+        }
+    }
+}
+
+/// The diagnostics: the list as pushed (every span), then rendered.
+pub fn diagnostics(out: *String, diags: *const Diags, src: *const Source) {
+    append(out, "diagnostics\n");
+    for d in diags.list.iter() {
+        append(out, "diag ", d.span.lo, " ", d.span.hi, " ");
+        if d.warning {
+            append(out, "warning ");
+        } else {
+            append(out, "error ");
+        }
+        escaped(out, d.msg);
+        append(out, "\n");
+        for n in d.notes.iter() {
+            match n.span {
+                Some(s) => append(out, "  note ", s.lo, " ", s.hi, " "),
+                None => append(out, "  note - - "),
+            }
+            escaped(out, n.msg);
+            append(out, "\n");
+        }
+        for h in d.helps.iter() {
+            append(out, "  help ");
+            escaped(out, *h);
+            append(out, "\n");
+        }
+    }
+    append(out, "rendered\n");
+    let r = diags.render_all(src);
+    append(out, r);
+}

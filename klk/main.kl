@@ -1,0 +1,78 @@
+//! klk: the Kl compiler written in Kl (SELF_HOSTING_PLAN.md). So far its front
+//! end (SH1): `klk dump-ast` prints what klc's hidden `klc dump-ast` prints, the
+//! oracle klk is compared with (klk/tools/oracle.sh).
+use os;
+use diag.{Diags, Source};
+use symtab.{Syms};
+use paths;
+use lexer;
+use dump;
+
+let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin]] [--lib DIR] FILE\n";
+
+fn usage() -> ! {
+    os.eprint(USAGE);
+    os.exit(2)
+}
+
+fn main() {
+    let args = os.args();
+    if args.len < 2 || args[1] != "dump-ast" {
+        usage();
+    }
+    var tokens = false;
+    var mods = false;
+    var digest = false;
+    var file: Option<str> = None;
+    var lib: Option<str> = os.getenv("KLK_LIB");
+    var i = 2;
+    while i < args.len {
+        let a = args[i];
+        if a == "--tokens" {
+            tokens = true;
+        } else if a == "--modules" {
+            mods = true;
+        } else if a == "--digest-builtin" {
+            digest = true;
+        } else if a == "--lib" {
+            i += 1;
+            if i >= args.len {
+                usage();
+            }
+            lib = Some(args[i]);
+        } else if a.len > 0 && a[0] == '-' {
+            os.eprint(format("klk dump-ast: unknown option `", a, "`\n", USAGE));
+            os.exit(2);
+        } else {
+            file = Some(a);
+        }
+        i += 1;
+    }
+    let Some(path) = file else { usage() };
+    if (tokens && mods) || (digest && !mods) {
+        usage();
+    }
+    // As `klc build` reads the program's file.
+    let text = match paths.read_to_string(path) {
+        Ok(t) => t,
+        Err(why) => {
+            print("error: klc: can't read ", path, ": ", why, "\n");
+            os.exit(1);
+        }
+    };
+    var out: String = [];
+    append(&out, "file ", path, "\n");
+    var src = Source.new();
+    src.add(format(path), text);
+    var diags = Diags.new();
+    var sy = Syms.new();
+    if tokens {
+        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
+        dump.tokens(&out, toks[..], &sy);
+    } else {
+        os.eprint("klk dump-ast: only --tokens so far\n");
+        os.exit(2);
+    }
+    dump.diagnostics(&out, &diags, &src);
+    print(out);
+}

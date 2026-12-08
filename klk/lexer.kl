@@ -1,0 +1,768 @@
+//! The lexer: source text to tokens (klc's src/lexer.rs).
+//!
+//! Hand-written. On a bad character or a malformed literal it reports an
+//! error and keeps going, so one typo doesn't hide later problems.
+//!
+//! Kl's shape: names, labels and string literals are symbol ids (symtab.kl);
+//! an integer literal's value is a `Wide` (Kl has no u128); the lexer owns
+//! the diagnostics and the symbol table while it runs (moved in and out by
+//! `lex`), holding only the text as a view.
+use diag.{Diag, Diags, Span};
+use symtab.{Syms};
+use wide.{Wide};
+use text;
+
+pub enum Tok {
+    Ident(i64),
+    /// An integer literal; its value kept wider than any Kl type.
+    Int(Wide),
+    /// A float literal: the f64's bits.
+    Float(u64),
+    /// A character literal such as `'A'`: one byte.
+    Char(u8),
+    /// A string literal, escapes already processed (a symbol of its bytes).
+    Str(i64),
+    /// A loop label or lifetime such as `'outer` (the name without the quote).
+    Label(i64),
+    Fn,
+    Let,
+    Var,
+    If,
+    Else,
+    While,
+    Loop,
+    For,
+    In,
+    Break,
+    Continue,
+    Return,
+    Struct,
+    As,
+    True,
+    False,
+    Defer,
+    Null,
+    Const,
+    Enum,
+    Match,
+    Box,
+    Unsafe,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Comma,
+    Semi,
+    Colon,
+    Dot,
+    DotDot,
+    DotDotEq,
+    DotDotDot,
+    Arrow,
+    FatArrow,
+    At,
+    Hash,
+    Question,
+    Eq,
+    EqEq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Amp,
+    Pipe,
+    Caret,
+    Bang,
+    AndAnd,
+    OrOr,
+    Shl,
+    Shr,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    SlashEq,
+    PercentEq,
+    AmpEq,
+    PipeEq,
+    CaretEq,
+    ShlEq,
+    ShrEq,
+    /// A character that can't start a token. The lexer has reported it; the
+    /// parser stops at it without another message.
+    Error,
+    Eof,
+}
+
+/// How a token is shown in "expected X, found Y" messages.
+pub fn describe(t: Tok, sy: *const Syms) -> String {
+    match t {
+        Tok.Ident(s) => format("identifier `", sy.text(s), "`"),
+        Tok.Int(_) => format("integer literal"),
+        Tok.Float(_) => format("float literal"),
+        Tok.Char(_) => format("character literal"),
+        Tok.Str(_) => format("string literal"),
+        Tok.Label(l) => format("label `'", sy.text(l), "`"),
+        Tok.Eof => format("end of file"),
+        Tok.Error => format("an invalid character"),
+        _ => format("`", text_of(t), "`"),
+    }
+}
+
+/// A keyword's or a punctuation token's text.
+pub fn text_of(t: Tok) -> str {
+    match t {
+        Tok.Fn => "fn",
+        Tok.Let => "let",
+        Tok.Var => "var",
+        Tok.If => "if",
+        Tok.Else => "else",
+        Tok.While => "while",
+        Tok.Loop => "loop",
+        Tok.For => "for",
+        Tok.In => "in",
+        Tok.Break => "break",
+        Tok.Continue => "continue",
+        Tok.Return => "return",
+        Tok.Struct => "struct",
+        Tok.As => "as",
+        Tok.True => "true",
+        Tok.False => "false",
+        Tok.Defer => "defer",
+        Tok.Null => "null",
+        Tok.Const => "const",
+        Tok.Enum => "enum",
+        Tok.Match => "match",
+        Tok.Box => "box",
+        Tok.Unsafe => "unsafe",
+        Tok.LParen => "(",
+        Tok.RParen => ")",
+        Tok.LBrace => "{",
+        Tok.RBrace => "}",
+        Tok.LBracket => "[",
+        Tok.RBracket => "]",
+        Tok.Comma => ",",
+        Tok.Semi => ";",
+        Tok.Colon => ":",
+        Tok.Dot => ".",
+        Tok.DotDot => "..",
+        Tok.DotDotEq => "..=",
+        Tok.DotDotDot => "...",
+        Tok.Arrow => "->",
+        Tok.FatArrow => "=>",
+        Tok.At => "@",
+        Tok.Hash => "#",
+        Tok.Question => "?",
+        Tok.Eq => "=",
+        Tok.EqEq => "==",
+        Tok.Ne => "!=",
+        Tok.Lt => "<",
+        Tok.Le => "<=",
+        Tok.Gt => ">",
+        Tok.Ge => ">=",
+        Tok.Plus => "+",
+        Tok.Minus => "-",
+        Tok.Star => "*",
+        Tok.Slash => "/",
+        Tok.Percent => "%",
+        Tok.Amp => "&",
+        Tok.Pipe => "|",
+        Tok.Caret => "^",
+        Tok.Bang => "!",
+        Tok.AndAnd => "&&",
+        Tok.OrOr => "||",
+        Tok.Shl => "<<",
+        Tok.Shr => ">>",
+        Tok.PlusEq => "+=",
+        Tok.MinusEq => "-=",
+        Tok.StarEq => "*=",
+        Tok.SlashEq => "/=",
+        Tok.PercentEq => "%=",
+        Tok.AmpEq => "&=",
+        Tok.PipeEq => "|=",
+        Tok.CaretEq => "^=",
+        Tok.ShlEq => "<<=",
+        Tok.ShrEq => ">>=",
+        _ => "",
+    }
+}
+
+pub struct Token {
+    tok: Tok,
+    span: Span,
+}
+
+fn keyword(s: str) -> Option<Tok> {
+    let t = match s {
+        "fn" => Tok.Fn,
+        "let" => Tok.Let,
+        "var" => Tok.Var,
+        "if" => Tok.If,
+        "else" => Tok.Else,
+        "while" => Tok.While,
+        "loop" => Tok.Loop,
+        "for" => Tok.For,
+        "in" => Tok.In,
+        "break" => Tok.Break,
+        "continue" => Tok.Continue,
+        "return" => Tok.Return,
+        "struct" => Tok.Struct,
+        "as" => Tok.As,
+        "true" => Tok.True,
+        "false" => Tok.False,
+        "defer" => Tok.Defer,
+        "null" => Tok.Null,
+        "const" => Tok.Const,
+        "enum" => Tok.Enum,
+        "match" => Tok.Match,
+        "box" => Tok.Box,
+        "unsafe" => Tok.Unsafe,
+        _ => return None,
+    };
+    Some(t)
+}
+
+/// The lexer's state. It owns the diagnostics and the symbol table while it
+/// runs (`lex` moves them in and out): a view struct holding the text and
+/// views of those too is one view to a call (OPEN_ITEMS §1h, item 16).
+struct Lexer<'a> {
+    src: str,
+    pos: i64,
+    /// The file's base position, added to every span.
+    base: i64,
+    diags: Diags,
+    syms: Syms,
+}
+
+/// Tokenizes a whole file that starts at position `base`. The result always
+/// ends with `Tok.Eof`.
+pub fn lex(source: str, base: i64, diags: *Diags, table: *Syms) -> [dyn]Token {
+    var lx = Lexer { src: source, pos: 0, base: base, diags: take(diags), syms: take(table) };
+    var out: [dyn]Token = [];
+    loop {
+        lx.skip_trivia();
+        let start = lx.pos;
+        if start >= lx.src.len {
+            out.push(Token { tok: Tok.Eof, span: Span.new(base + start, base + start) });
+            break;
+        }
+        let tok = lx.token(lx.src[start]);
+        out.push(Token { tok: tok, span: Span.new(base + start, base + lx.pos) });
+    }
+    *diags = take(&lx.diags);
+    *table = take(&lx.syms);
+    out
+}
+
+fn is_space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == 0x0c || c == '\r'
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn is_alpha(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+fn is_alnum(c: u8) -> bool {
+    is_alpha(c) || is_digit(c)
+}
+
+/// `c`'s value as a digit of base `radix`, as Rust's `char::to_digit`.
+fn digit_of(c: u8, radix: u64) -> Option<u64> {
+    var d: u64 = 99;
+    if is_digit(c) {
+        d = (c - '0') as u64;
+    } else if c >= 'a' && c <= 'z' {
+        d = (c - 'a') as u64 + 10;
+    } else if c >= 'A' && c <= 'Z' {
+        d = (c - 'A') as u64 + 10;
+    }
+    if d < radix {
+        Some(d)
+    } else {
+        None
+    }
+}
+
+/// The length of the UTF-8 character starting with byte `lead` (a valid file).
+pub fn utf8_len(lead: u8) -> i64 {
+    if lead < 0x80 {
+        1
+    } else if lead < 0xe0 {
+        2
+    } else if lead < 0xf0 {
+        3
+    } else {
+        4
+    }
+}
+
+impl Lexer {
+    fn peek(self, k: i64) -> Option<u8> {
+        let i = self.pos + k;
+        if i < self.src.len {
+            Some(self.src[i])
+        } else {
+            None
+        }
+    }
+
+    fn at_byte(self, i: i64) -> Option<u8> {
+        if i >= 0 && i < self.src.len {
+            Some(self.src[i])
+        } else {
+            None
+        }
+    }
+
+    fn err(var self, lo: i64, hi: i64, msg: String) {
+        self.diags.error(Span.new(self.base + lo, self.base + hi), msg);
+    }
+
+    /// The character at byte `i` as `std::str::from_utf8(&src[i..])` gives
+    /// it: the text from a character's start is valid UTF-8, but from inside
+    /// one it isn't, and klc then shows `?` (one byte).
+    fn char_at(self, i: i64) -> str {
+        if i >= self.src.len || diag.is_continuation(self.src[i]) {
+            return "?";
+        }
+        var n = utf8_len(self.src[i]);
+        if i + n > self.src.len {
+            n = self.src.len - i;
+        }
+        self.src[i..i + n]
+    }
+
+    /// Skips whitespace and comments (`//` and nestable `/* */`).
+    fn skip_trivia(var self) {
+        loop {
+            match (self.peek(0), self.peek(1)) {
+                (Some(c), _) if is_space(c) => self.pos += 1,
+                (Some('/'), Some('/')) => {
+                    while self.pos < self.src.len && self.src[self.pos] != '\n' {
+                        self.pos += 1;
+                    }
+                }
+                (Some('/'), Some('*')) => {
+                    let start = self.pos;
+                    self.pos += 2;
+                    var depth = 1;
+                    while depth > 0 {
+                        match (self.peek(0), self.peek(1)) {
+                            (None, _) => {
+                                self.err(start, start + 2, format("unterminated block comment"));
+                                return;
+                            }
+                            (Some('*'), Some('/')) => {
+                                depth -= 1;
+                                self.pos += 2;
+                            }
+                            (Some('/'), Some('*')) => {
+                                depth += 1;
+                                self.pos += 2;
+                            }
+                            _ => self.pos += 1,
+                        }
+                    }
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// Lexes one token starting with byte `c`. A byte that can't start a token
+    /// is reported and becomes `Tok.Error`.
+    fn token(var self, c: u8) -> Tok {
+        let start = self.pos;
+        if is_alpha(c) || c == '_' {
+            while self.pos < self.src.len && (is_alnum(self.src[self.pos]) || self.src[self.pos] == '_') {
+                self.pos += 1;
+            }
+            let s = self.src[start..self.pos];
+            return match keyword(s) {
+                Some(k) => k,
+                None => Tok.Ident(self.syms.intern(s)),
+            };
+        }
+        if is_digit(c) {
+            return self.number();
+        }
+        if c == '\'' {
+            if let Some(l) = self.label() {
+                return l;
+            }
+            return self.char_lit();
+        }
+        if c == '"' {
+            return self.str_lit();
+        }
+        // Punctuation: longest match first.
+        let (tok, len) = match (self.peek(0), self.peek(1), self.peek(2)) {
+            (Some('<'), Some('<'), Some('=')) => (Tok.ShlEq, 3),
+            (Some('>'), Some('>'), Some('=')) => (Tok.ShrEq, 3),
+            (Some('.'), Some('.'), Some('=')) => (Tok.DotDotEq, 3),
+            (Some('.'), Some('.'), Some('.')) => (Tok.DotDotDot, 3),
+            (Some('.'), Some('.'), _) => (Tok.DotDot, 2),
+            (Some('-'), Some('>'), _) => (Tok.Arrow, 2),
+            (Some('='), Some('='), _) => (Tok.EqEq, 2),
+            (Some('='), Some('>'), _) => (Tok.FatArrow, 2),
+            (Some('!'), Some('='), _) => (Tok.Ne, 2),
+            (Some('<'), Some('='), _) => (Tok.Le, 2),
+            (Some('>'), Some('='), _) => (Tok.Ge, 2),
+            (Some('<'), Some('<'), _) => (Tok.Shl, 2),
+            (Some('>'), Some('>'), _) => (Tok.Shr, 2),
+            (Some('&'), Some('&'), _) => (Tok.AndAnd, 2),
+            (Some('|'), Some('|'), _) => (Tok.OrOr, 2),
+            (Some('+'), Some('='), _) => (Tok.PlusEq, 2),
+            (Some('-'), Some('='), _) => (Tok.MinusEq, 2),
+            (Some('*'), Some('='), _) => (Tok.StarEq, 2),
+            (Some('/'), Some('='), _) => (Tok.SlashEq, 2),
+            (Some('%'), Some('='), _) => (Tok.PercentEq, 2),
+            (Some('&'), Some('='), _) => (Tok.AmpEq, 2),
+            (Some('|'), Some('='), _) => (Tok.PipeEq, 2),
+            (Some('^'), Some('='), _) => (Tok.CaretEq, 2),
+            (Some('('), _, _) => (Tok.LParen, 1),
+            (Some(')'), _, _) => (Tok.RParen, 1),
+            (Some('{'), _, _) => (Tok.LBrace, 1),
+            (Some('}'), _, _) => (Tok.RBrace, 1),
+            (Some('['), _, _) => (Tok.LBracket, 1),
+            (Some(']'), _, _) => (Tok.RBracket, 1),
+            (Some(','), _, _) => (Tok.Comma, 1),
+            (Some(';'), _, _) => (Tok.Semi, 1),
+            (Some(':'), _, _) => (Tok.Colon, 1),
+            (Some('.'), _, _) => (Tok.Dot, 1),
+            (Some('='), _, _) => (Tok.Eq, 1),
+            (Some('<'), _, _) => (Tok.Lt, 1),
+            (Some('>'), _, _) => (Tok.Gt, 1),
+            (Some('+'), _, _) => (Tok.Plus, 1),
+            (Some('-'), _, _) => (Tok.Minus, 1),
+            (Some('*'), _, _) => (Tok.Star, 1),
+            (Some('/'), _, _) => (Tok.Slash, 1),
+            (Some('%'), _, _) => (Tok.Percent, 1),
+            (Some('&'), _, _) => (Tok.Amp, 1),
+            (Some('|'), _, _) => (Tok.Pipe, 1),
+            (Some('^'), _, _) => (Tok.Caret, 1),
+            (Some('@'), _, _) => (Tok.At, 1),
+            (Some('#'), _, _) => (Tok.Hash, 1),
+            (Some('?'), _, _) => (Tok.Question, 1),
+            (Some('!'), _, _) => (Tok.Bang, 1),
+            _ => {
+                // Skip a whole UTF-8 character so the message shows it intact.
+                let ch = self.char_at(start);
+                self.pos += ch.len;
+                let msg = format("unexpected character `", ch, "`");
+                self.err(start, self.pos, msg);
+                return Tok.Error;
+            }
+        };
+        self.pos += len;
+        tok
+    }
+
+    /// An integer literal: decimal, `0x`, `0b` or `0o`, with `_` separators;
+    /// or a float literal (milestone N).
+    fn number(var self) -> Tok {
+        let start = self.pos;
+        let fe = self.float_end();
+        if fe >= 0 {
+            return self.float(start, fe);
+        }
+        var radix: u64 = 10;
+        match (self.peek(0), self.peek(1)) {
+            (Some('0'), Some('x' | 'X')) => radix = 16,
+            (Some('0'), Some('b' | 'B')) => radix = 2,
+            (Some('0'), Some('o' | 'O')) => radix = 8,
+            _ => {}
+        }
+        if radix != 10 {
+            self.pos += 2;
+        }
+        var value = Wide.zero();
+        var digits = 0;
+        var overflow = false;
+        var bad = -1;
+        while self.pos < self.src.len {
+            let c = self.src[self.pos];
+            if c == '_' {
+                self.pos += 1;
+                continue;
+            }
+            if !is_alnum(c) {
+                break;
+            }
+            match digit_of(c, radix) {
+                Some(d) => {
+                    digits += 1;
+                    match value.mul_add(radix, d) {
+                        Some(v) => value = v,
+                        None => overflow = true,
+                    }
+                }
+                None => {
+                    if bad < 0 {
+                        bad = self.pos;
+                    }
+                }
+            }
+            self.pos += 1;
+        }
+        if bad >= 0 {
+            self.err(bad, bad + 1, format("invalid digit for a base ", radix, " literal"));
+        } else if digits == 0 {
+            self.err(start, self.pos, format("integer literal has no digits"));
+        } else if overflow || value.big() {
+            self.err(start, self.pos, format("integer literal is too large (more than 64 bits)"));
+            // Reported once; 0 keeps the checker from complaining again.
+            return Tok.Int(Wide.zero());
+        }
+        Tok.Int(value)
+    }
+
+    /// Where a float literal starting here ends, if this is one (else -1):
+    /// decimal digits (and `_`), then `.` and a digit, or `e`/`E` with an
+    /// optional sign and a digit, or both. Not `1.`, and not after a lone
+    /// `.`: `t.0.1` is a tuple's field of a field.
+    fn float_end(self) -> i64 {
+        let start = self.pos;
+        if start >= 1 && self.src[start - 1] == '.' && !(start >= 2 && self.src[start - 2] == '.') {
+            return -1;
+        }
+        if self.src[start] == '0' {
+            match self.at_byte(start + 1) {
+                Some('x' | 'X' | 'b' | 'B' | 'o' | 'O') => return -1,
+                _ => {}
+            }
+        }
+        var i = self.digits(start);
+        var float = false;
+        if self.at_byte(i) == Some('.') {
+            if let Some(c) = self.at_byte(i + 1) {
+                if is_digit(c) {
+                    i = self.digits(i + 1);
+                    float = true;
+                }
+            }
+        }
+        match self.at_byte(i) {
+            Some('e' | 'E') => {
+                var j = i + 1;
+                match self.at_byte(j) {
+                    Some('+' | '-') => j += 1,
+                    _ => {}
+                }
+                // `_` may come before the exponent's digits (as in Rust).
+                while self.at_byte(j) == Some('_') {
+                    j += 1;
+                }
+                if let Some(c) = self.at_byte(j) {
+                    if is_digit(c) {
+                        i = self.digits(j);
+                        float = true;
+                    }
+                }
+            }
+            _ => {}
+        }
+        if float {
+            i
+        } else {
+            -1
+        }
+    }
+
+    /// Past the digits and `_`s from `i`.
+    fn digits(self, i: i64) -> i64 {
+        var j = i;
+        while j < self.src.len && (is_digit(self.src[j]) || self.src[j] == '_') {
+            j += 1;
+        }
+        j
+    }
+
+    /// The float literal at `start..end`, correctly rounded. Letters or digits
+    /// right after it are an error, as in an integer literal.
+    fn float(var self, start: i64, end: i64) -> Tok {
+        self.pos = end;
+        var t: String = [];
+        for c in self.src[start..end] {
+            if c != '_' {
+                diag.push_byte(&t, c);
+            }
+        }
+        if self.pos < self.src.len && (is_alnum(self.src[self.pos]) || self.src[self.pos] == '_') {
+            let at = self.pos;
+            while self.pos < self.src.len && (is_alnum(self.src[self.pos]) || self.src[self.pos] == '_') {
+                self.pos += 1;
+            }
+            self.err(at, self.pos, format("unexpected characters after a float literal (Kl has no literal suffixes: `2.0` is an f64)"));
+            return Tok.Float(0);
+        }
+        let v = match text.parse_float(t) {
+            Ok(x) => x,
+            Err(_) => 0.0,
+        };
+        if v.is_infinite() {
+            self.err(start, end, format("float literal is too large for f64 (its largest is about 1.8e308; `f64.INFINITY` is infinity)"));
+            return Tok.Float(0);
+        }
+        Tok.Float(v.to_bits())
+    }
+
+    /// One escape sequence after a backslash, for char and string literals.
+    fn escape(var self) -> u8 {
+        let at = self.pos;
+        self.pos += 1; // the backslash
+        if self.pos >= self.src.len {
+            self.err(at, self.pos, format("unterminated escape sequence"));
+            return 0;
+        }
+        let c = self.src[self.pos];
+        self.pos += 1;
+        match c {
+            'n' => '\n',
+            't' => '\t',
+            'r' => '\r',
+            '0' => 0,
+            '\\' => '\\',
+            '\'' => '\'',
+            '"' => '"',
+            'x' => {
+                let a = match self.peek(0) {
+                    Some(x) => digit_of(x, 16),
+                    None => None,
+                };
+                let b = match self.peek(1) {
+                    Some(x) => digit_of(x, 16),
+                    None => None,
+                };
+                match (a, b) {
+                    (Some(a), Some(b)) => {
+                        self.pos += 2;
+                        (a * 16 + b) as u8
+                    }
+                    _ => {
+                        self.err(at, self.pos, format("`\\x` needs two hex digits"));
+                        0
+                    }
+                }
+            }
+            _ => {
+                // klc shows the byte as a Latin-1 character (`c as char`).
+                var m: String = [];
+                append(&m, "unknown escape `\\");
+                latin1(&m, c);
+                append(&m, "`");
+                self.err(at, self.pos, m);
+                0
+            }
+        }
+    }
+
+    /// A label: `'` and a name that isn't followed by a closing `'` (as in
+    /// Rust, `'a'` is a character and `'a` a label).
+    fn label(var self) -> Option<Tok> {
+        let start = self.pos + 1;
+        match self.at_byte(start) {
+            Some(c) if is_alpha(c) || c == '_' => {}
+            _ => return None,
+        }
+        var end = start;
+        while end < self.src.len && (is_alnum(self.src[end]) || self.src[end] == '_') {
+            end += 1;
+        }
+        if self.at_byte(end) == Some('\'') {
+            return None;
+        }
+        self.pos = end;
+        Some(Tok.Label(self.syms.intern(self.src[start..end])))
+    }
+
+    fn char_lit(var self) -> Tok {
+        let start = self.pos;
+        self.pos += 1;
+        var value: u8 = 0;
+        match self.peek(0) {
+            Some('\\') => value = self.escape(),
+            Some('\'') => {
+                self.pos += 1;
+                self.err(start, self.pos, format("empty character literal"));
+                return Tok.Char(0);
+            }
+            Some('\n') | None => {
+                self.err(start, self.pos, format("unterminated character literal"));
+                return Tok.Char(0);
+            }
+            Some(c) => {
+                if c >= 0x80 {
+                    // Characters are bytes; a multi-byte UTF-8 char doesn't fit.
+                    self.pos += self.char_at(self.pos).len;
+                    self.err(start, self.pos, format("character literal must be one byte (ASCII)"));
+                } else {
+                    self.pos += 1;
+                    value = c;
+                }
+            }
+        }
+        if self.peek(0) == Some('\'') {
+            self.pos += 1;
+            return Tok.Char(value);
+        }
+        // More than one character: skip to the closing quote on this line, if
+        // there is one, so lexing resumes after the literal.
+        var q = self.pos;
+        while q < self.src.len && self.src[q] != '\n' && self.src[q] != '\'' {
+            q += 1;
+        }
+        if q < self.src.len && self.src[q] == '\'' {
+            self.pos = q + 1;
+            self.err(start, self.pos, format("a character literal holds one byte (use a string for more)"));
+        } else {
+            self.err(start, self.pos, format("unterminated character literal"));
+        }
+        Tok.Char(value)
+    }
+
+    fn str_lit(var self) -> Tok {
+        let start = self.pos;
+        self.pos += 1;
+        var bytes: [dyn]u8 = [];
+        loop {
+            match self.peek(0) {
+                None => {
+                    self.err(start, start + 1, format("unterminated string literal"));
+                    break;
+                }
+                Some('"') => {
+                    self.pos += 1;
+                    break;
+                }
+                Some('\\') => bytes.push(self.escape()),
+                Some(c) => {
+                    bytes.push(c);
+                    self.pos += 1;
+                }
+            }
+        }
+        Tok.Str(self.syms.intern(bytes[..] as str))
+    }
+}
+
+/// Appends byte `c` as the character U+00cc (Rust's `c as char`), in UTF-8.
+pub fn latin1(out: *String, c: u8) {
+    if c < 0x80 {
+        diag.push_byte(out, c);
+    } else {
+        diag.push_byte(out, 0xc0 | (c >> 6));
+        diag.push_byte(out, 0x80 | (c & 0x3f));
+    }
+}

@@ -1,0 +1,99 @@
+//! The symbol table: every name, label and string literal of a compilation is
+//! interned once and kept as an `i64` id (klc keeps `String`s; SD5). The words
+//! the parser tests are interned first, in the order of `WORDS`, so they have
+//! the fixed ids below (`Tok.Ident(W_PUB)` is the word `pub`).
+use collections;
+
+pub let W_PUB: i64 = 0;
+pub let W_IMPL: i64 = 1;
+pub let W_USE: i64 = 2;
+pub let W_TRAIT: i64 = 3;
+pub let W_UNION: i64 = 4;
+pub let W_DEVICE: i64 = 5;
+pub let W_INTERRUPT: i64 = 6;
+pub let W_EVERY: i64 = 7;
+pub let W_SHARED: i64 = 8;
+pub let W_EXTERN: i64 = 9;
+pub let W_EXPORT: i64 = 10;
+pub let W_TEST: i64 = 11;
+pub let W_SELF_TYPE: i64 = 12;
+pub let W_SELF: i64 = 13;
+pub let W_MOVE: i64 = 14;
+pub let W_RAW: i64 = 15;
+pub let W_DYN: i64 = 16;
+pub let W_WHERE: i64 = 17;
+pub let W_TYPE: i64 = 18;
+pub let W_WAIT: i64 = 19;
+pub let W_UNTIL: i64 = 20;
+pub let W_CHANGE: i64 = 21;
+pub let W_FROM: i64 = 22;
+pub let W_WITHIN: i64 = 23;
+pub let W_MS: i64 = 24;
+pub let W_S: i64 = 25;
+pub let W_ACK: i64 = 26;
+pub let W_AT: i64 = 27;
+pub let W_REG: i64 = 28;
+pub let W_CRITICAL: i64 = 29;
+pub let W_BIT: i64 = 30;
+pub let W_BITS: i64 = 31;
+pub let W_R: i64 = 32;
+pub let W_W: i64 = 33;
+pub let W_RW: i64 = 34;
+pub let W_STATIC: i64 = 35;
+pub let W_UNDERSCORE: i64 = 36;
+pub let W_INTRINSIC: i64 = 37;
+pub let W_DERIVE: i64 = 38;
+pub let W_ALLOW: i64 = 39;
+pub let W_REV: i64 = 40;
+pub let W_STEP_BY: i64 = 41;
+pub let W_ALLOC: i64 = 42;
+pub let W_STR: i64 = 43;
+pub let W_STRING: i64 = 44;
+pub let W_BOOL: i64 = 45;
+pub let W_SOME: i64 = 46;
+pub let W_NONE: i64 = 47;
+pub let W_OK: i64 = 48;
+pub let W_ERR: i64 = 49;
+pub let W_ITER: i64 = 50;
+
+let WORDS: [51]str = [
+    "pub", "impl", "use", "trait", "union", "device", "interrupt", "every", "shared", "extern",
+    "export", "test", "Self", "self", "move", "raw", "dyn", "where", "type", "wait", "until",
+    "change", "from", "within", "ms", "s", "ack", "at", "reg", "critical", "bit", "bits", "R", "W",
+    "RW", "static", "_", "intrinsic", "derive", "allow", "rev", "step_by", "alloc", "str",
+    "String", "bool", "Some", "None", "Ok", "Err", "iter",
+];
+
+/// The interned texts.
+pub struct Syms {
+    set: collections.StrSet,
+}
+
+impl Syms {
+    /// A table holding the words, at their fixed ids.
+    pub fn new() -> Syms {
+        var s = Syms { set: collections.StrSet.new() };
+        for w in WORDS {
+            s.set.intern(w);
+        }
+        s
+    }
+
+    /// The id of `text`, adding it if it is new.
+    pub fn intern(var self, text: str) -> i64 {
+        self.set.intern(text)
+    }
+
+    /// The text of id `id`.
+    pub fn text(self, id: i64) -> str {
+        self.set.as_slice()[id][..]
+    }
+}
+
+test fn words_have_their_ids() {
+    let s = Syms.new();
+    assert_eq(s.text(W_PUB), "pub");
+    assert_eq(s.text(W_SELF_TYPE), "Self");
+    assert_eq(s.text(W_ITER), "iter");
+    assert_eq(s.set.len(), WORDS.len);
+}
