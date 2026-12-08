@@ -197,3 +197,49 @@ SH0–SH4 give a self-hosting compiler that type-checks, about 30,000–45,000
 lines. SH5 makes it a full replacement. The estimates are from klc's Rust
 line counts. Kl has no macros, so code klc generates with them (or
 repeats) will be written out, and the estimates may run high.
+
+## 8. SH0 as built (2026-12-08)
+
+Branch `sh0` from beb41e6 (commits SH0-1 to SH0-n). The design (docs/design is not used: a short
+design was reviewed, ~/.cache/kl-sh0-review/review.md: 1 BLOCKER, 1 MAJOR, 6 MINOR, 3 NIT, all applied).
+
+- **Four new library modules, none touching an existing one:** `hash` (the `Hash` trait, `Hasher`, a
+  fixed FxHash-style hash with a murmur finalizer, no seed), `collections` (`HashMap<K, V>`,
+  `HashSet<K>`, `StrMap<V>`, `StrSet`), `process` (`Command` with `status` and `output`, `ExitStatus`,
+  `temp_file`, `temp_dir`, `remove_dir`, `is_file`, `is_dir`, `canonicalize`) and `ascii` (character
+  classes, `digit_value`, `parse_u64` with exact overflow, `len_utf8`). **Why modules and not `os` and
+  `text`:** klc emits every function, struct and extern declaration of every module a program loads, so
+  an addition to `os` or `text` would change the IR of every program that uses them (the review's
+  BLOCKER 1). klc changes: the library list (before `iter`), `YIELDING`, the `kl_os_` extern rule for
+  `process`, the bare-metal refusal of `use process;`, and the runtime's new libc names in
+  `RUNTIME_LIBC`.
+- **Tables** keep entries in insertion order in dense arrays with an open-addressed index (linear
+  probing, at most 3/4 full, backward-shift deletion, `remove` is `swap_remove`), so iteration order
+  depends only on the operations. `keys()` and `values()` are slices (Kl can't write an iterator over
+  pairs of pointers). Names for SH1: `StrSet.intern(s) -> i64`; keep `i64` symbol ids, not `str`
+  slices.
+- **`HashMap<str, V>` can't exist**, nor a view struct as a library table's key: OPEN_ITEMS §1h
+  (12 limits with their code and workarounds). This corrects §2 and §7 above.
+- **Runtime:** `kl_os_spawn` (posix_spawnp, an empty signal mask, default SIGPIPE and SIGALRM, pipes
+  above descriptor 2, stdin from /dev/null when capturing), `kl_os_wait`, `kl_os_mktemp`
+  (mkstemps/mkdtemp: random names, `O_EXCL`, 0600/0700), `kl_os_filetype`, `kl_os_rmdir`. `output()`
+  drains stdout and stderr with one `poll` loop and closes both pipes before it waits.
+- **Governing rule:** cmp.py (OLD klc-main-beb41e6): 3,003 programs, 17,844 builds, 0 newly refused,
+  0 IR differences; diagnostics differ in 12 programs (the note listing klc's built-in libraries names
+  the four new ones). One exception, argued: the runtime now calls `close`, `fcntl`, `pipe`, `stat`,
+  `waitpid`, `mkstemps`, `mkdtemp`, `rmdir`, `environ` and the `posix_spawn` family, so an `export fn`
+  of one of those names is refused as the other runtime names are (it would take the C library's
+  place); no program of main's tree, the guide or the corpora has one.
+- **Benchmark** (x86-64, -O2, one run, not gated; i64 keys 1e6 / `str` keys 1e5):
+
+  | | insert | get | remove |
+  |---|---|---|---|
+  | Kl `HashMap<i64, i64>` 1e6 | 130 ms | 46 ms | 94 ms |
+  | Rust std (SipHash) | 71 ms | 69 ms | 71 ms |
+  | Rust std (the same Fx hash) | 30 ms | 15 ms | 29 ms |
+  | Kl `StrMap<i64>` 1e5 | 12 ms | 7 ms | 13 ms |
+  | Rust `HashMap<&str, _>` (SipHash / Fx) | 6 / 3 ms | 2 / 2 ms | 2 / 2 ms |
+
+  (The Kl `StrMap` insert copies each key into a String.) Sources: ~/.cache/kl-sh0-tmp/bench/.
+- **Left for SH1/SH3** (the review's gap list): `Command.current_dir`, stdin for `Command`, an
+  ordered map (klc uses `BTreeMap` 28 times), `shift_remove`, set operations and `retain`/`drain`.
