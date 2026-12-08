@@ -115,10 +115,12 @@ pub struct Index {
 }
 
 impl Index {
+    /// An empty one (nothing allocated yet).
     pub fn new() -> Index {
         Index { slots: null, hs: [] }
     }
 
+    /// How many entries.
     pub fn len(self) -> i64 {
         self.hs.len
     }
@@ -261,6 +263,7 @@ impl<K: hash.Hash + Eq, V> HashMap<K, V> {
         self.ks.len
     }
 
+    /// Does it have no entries?
     pub fn is_empty(self) -> bool {
         self.ks.len == 0
     }
@@ -317,6 +320,7 @@ impl<K: hash.Hash + Eq, V> HashMap<K, V> {
         }
     }
 
+    /// Is there an entry for `k`?
     pub fn contains_key(self, k: *const K) -> bool {
         self.find(k, hash.hash_key(k)) >= 0
     }
@@ -331,7 +335,7 @@ impl<K: hash.Hash + Eq, V> HashMap<K, V> {
         }
     }
 
-    /// The value of the value `k`, or, if there is none, what `f` makes, added under `k`:
+    /// The value of `k`, or, if there is none, what `f` makes, added under `k`:
     /// Rust's `entry(k).or_insert_with(f)`.
     pub fn get_or_insert_with<F: FnOnce() -> V>(var self, k: K, f: F) -> *V {
         let h = hash.hash_key(&k);
@@ -400,18 +404,22 @@ pub struct HashSet<K> {
 }
 
 impl<K: hash.Hash + Eq> HashSet<K> {
+    /// An empty one (nothing allocated yet).
     pub fn new() -> Self {
         HashSet { m: HashMap.new() }
     }
 
+    /// An empty one with room for `n` entries.
     pub fn with_capacity(n: i64) -> Self {
         HashSet { m: HashMap.with_capacity(n) }
     }
 
+    /// How many entries.
     pub fn len(self) -> i64 {
         self.m.len()
     }
 
+    /// Does it have no entries?
     pub fn is_empty(self) -> bool {
         self.m.is_empty()
     }
@@ -424,6 +432,7 @@ impl<K: hash.Hash + Eq> HashSet<K> {
         }
     }
 
+    /// Is `k` a member?
     pub fn contains(self, k: *const K) -> bool {
         self.m.contains_key(k)
     }
@@ -436,10 +445,12 @@ impl<K: hash.Hash + Eq> HashSet<K> {
         }
     }
 
+    /// The entry number of `k` (its place in the order), if it is there.
     pub fn get_index_of(self, k: *const K) -> Option<i64> {
         self.m.get_index_of(k)
     }
 
+    /// Removes everything.
     pub fn clear(var self) {
         self.m.clear();
     }
@@ -461,10 +472,12 @@ pub struct StrMap<V> {
 }
 
 impl<V> StrMap<V> {
+    /// An empty one (nothing allocated yet).
     pub fn new() -> Self {
         StrMap { ix: Index.new(), ks: [], vs: [] }
     }
 
+    /// An empty one with room for `n` entries.
     pub fn with_capacity(n: i64) -> Self {
         var m: StrMap<V> = StrMap { ix: Index.new(), ks: [], vs: [] };
         m.ix.reserve(n);
@@ -473,10 +486,12 @@ impl<V> StrMap<V> {
         m
     }
 
+    /// How many entries.
     pub fn len(self) -> i64 {
         self.ks.len
     }
 
+    /// Does it have no entries?
     pub fn is_empty(self) -> bool {
         self.ks.len == 0
     }
@@ -512,6 +527,7 @@ impl<V> StrMap<V> {
         None
     }
 
+    /// The value of `k`, if there is one.
     pub fn get(self, k: str) -> Option<*const V> {
         let e = self.find(k, hash.of_str(k));
         if e < 0 {
@@ -521,6 +537,7 @@ impl<V> StrMap<V> {
         }
     }
 
+    /// The value of `k`, to change.
     pub fn get_mut(var self, k: str) -> Option<*V> {
         let e = self.find(k, hash.of_str(k));
         if e < 0 {
@@ -530,6 +547,7 @@ impl<V> StrMap<V> {
         }
     }
 
+    /// Is there an entry for `k`?
     pub fn contains_key(self, k: str) -> bool {
         self.find(k, hash.of_str(k)) >= 0
     }
@@ -568,6 +586,7 @@ impl<V> StrMap<V> {
         Some(swap_remove_at(&self.vs, e))
     }
 
+    /// Removes everything.
     pub fn clear(var self) {
         self.ix.clear();
         clear_all(&self.ks);
@@ -579,14 +598,17 @@ impl<V> StrMap<V> {
         self.ks[..]
     }
 
+    /// The values, in the keys' order.
     pub fn values(self) -> []const V {
         self.vs[..]
     }
 
+    /// The values, to change.
     pub fn values_mut(var self) -> []V {
         self.vs[..]
     }
 
+    /// The value of entry `i`.
     pub fn value_at(self, i: i64) -> *const V {
         &self.vs[i]
     }
@@ -599,14 +621,17 @@ pub struct StrSet {
 }
 
 impl StrSet {
+    /// An empty one (nothing allocated yet).
     pub fn new() -> StrSet {
         StrSet { m: StrMap.new() }
     }
 
+    /// How many entries.
     pub fn len(self) -> i64 {
         self.m.len()
     }
 
+    /// Does it have no entries?
     pub fn is_empty(self) -> bool {
         self.m.is_empty()
     }
@@ -626,10 +651,12 @@ impl StrSet {
         self.m.get_index_of(k).unwrap()
     }
 
+    /// Is `k` a member?
     pub fn contains(self, k: str) -> bool {
         self.m.contains_key(k)
     }
 
+    /// The entry number of `k` (its place in the order), if it is there.
     pub fn get_index_of(self, k: str) -> Option<i64> {
         self.m.get_index_of(k)
     }
@@ -643,6 +670,7 @@ impl StrSet {
         }
     }
 
+    /// Removes everything.
     pub fn clear(var self) {
         self.m.clear();
     }
