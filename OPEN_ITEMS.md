@@ -3042,6 +3042,14 @@ elements (W2).
   - **follow-ups, LT2u-f:** NIT (the fix check): LT2u-21's note says concrete code's region shape; concrete code also needs the target to be a view struct, an LT-S owner or an F8 pointee (unreachable: main refuses those shapes first, x05–x07). The costs in §38.37.16 and guide chapter 10 (MINOR 8, LT2u-20, `recursive_views`, f17's nested store) are candidates to lift later;
   - **LT2u-e** (LT2w-u, writable views through a program's templates) is **shelved** (Graham 2026-12-07): LT2u-20 refuses `iter_mut()` over view-holding elements in a template given a plain view, failing closed.
 
+- **VBH merged 2026-12-08** (main fast-forwarded to vbhole 5adf7d4, then this record): the fix of main's V-b1 lend hole (§38.40, LD750–LD755), found by the LT2w-b0 design review:
+  - **the fix review, also its final verification** (~/.cache/kl-vbh-review/review.md): BLOCKER 1, a temporary box lent implicitly inside a struct literal, tuple or `Some(..)` given to a call reached the callee without its held set (LD751's first argument was wrong; a use after free on main too). Fix round 1 (VBH-7) gives a temporary owner's lend the temporary's value as its held set. MINOR 2 (hidden locals of `if`/`match`/block owners take the new arm; more of main's use-after-frees closed) and MINOR 3 (tests) fixed in the same round;
+  - **the fix check** (the merge gate, the same reviewer): 0 BLOCKER, 0 MAJOR, 0 MINOR, 1 NIT; verdict merge. cmp.py against main 77557c8: 2,959 programs, 17,628 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes;
+  - **newly refused probes** (none in main's tree): p37, p41 (LD752) and t04 (LD755), sound reads the checker can't tell from a use after free; rustc refuses all three. **Newly accepted probes:** l02, f12, p52, h03, n12 (LD753) and f01, f10, f15, f22 (LD754), each clean under `--checked`, rustc-agreed or matching main's explicit `&*b` twin;
+  - **the full checks at 07bc1b2** (5adf7d4 adds docs only): release and debug 406 unit and 15,654 suite tests passed; the three kits exit 0;
+  - **the delta board** (5adf7d4 against 77557c8): 14 programs, Linux 12/12 plain and 12/12 checked, native 7/7;
+  - **follow-ups, VBH-f:** NIT 5 (fix check): n02 (`f(W2 { w: mkp(x.r).0 }, x.r)`) reaches the new arm's `HeldUnknown`, which the comment and §38.40 call unreachable; it fails closed with the right advice, but the debug build adds "(a klc bug in this debug build …)". Correct the comment and record and pin n02. `owner_view_held` lacks the `&*b` path's `narrow` (less precise, not less safe). LD750–LD755 are decided by Claude, for Graham to review.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
