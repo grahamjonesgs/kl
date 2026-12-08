@@ -123,6 +123,10 @@ estimates in lines of Kl, tests not counted.
   use it only on code the Rust klc has accepted.
 - On the board: stage 2 cross-built, then stage 3 built on the board by
   stage 2, with the IR compared with the PC's.
+- **Needs (from SH1):** klk reads klc's library texts at run time (`--lib`,
+  `KLK_LIB`; Kl has no `include_str`, OPEN_ITEMS §1h item 18). Before the
+  fixed point either Kl gets `include_str` or klk's library path is pinned
+  (stage 2 and 3 must read the same library files as stage 1).
 - **Exit:** the fixed point on the PC and on the board; klk's build time
   measured against klc's.
 
@@ -254,3 +258,42 @@ design was reviewed, ~/.cache/kl-sh0-review/review.md: 1 BLOCKER, 1 MAJOR, 6 MIN
   arguments from the buffer's length (safe code can set any field of a pub struct: a memory error
   otherwise); `output()` returns the read error; `pipe2` and `mkostemps` with `O_CLOEXEC`;
   `StrSet.intern` probes once.
+
+## 9. SH1 as built (2026-12-08)
+
+Branch `sh1` from 57c3c08 (SH1-1 to SH1-7). Design: ~/.cache/kl-sh1-tmp/sh1-design.md, reviewed
+(~/.cache/kl-sh1-review/review.md: 0 BLOCKER, 1 MAJOR, 7 MINOR, 6 NIT; the MAJOR, every MINOR and the
+NITs applied).
+
+- **The oracle in klc (SH1-1):** hidden `klc dump-ast [--tokens | --modules [--digest-builtin]] FILE`
+  (src/dump.rs): Rust's `{:?}` of every token, tree node, `ModInfo` and region, then the diagnostics
+  twice (the list as pushed, with every span, and rendered). `modules::load` is split into
+  `load_files` (the loader) and `merge` (SH2's). cmp.py: 3,026 programs, 17,982 builds, 0 newly
+  refused, 0 IR differences, 0 diagnostics differences (klc unchanged since).
+- **klk (klk/, 9,980 lines of Kl in 11 files):** diag, symtab (interned names, fixed ids for the
+  words the parser tests), wide (128-bit literal values), paths (Rust's `Path` on `/` paths), lexer,
+  ast (arenas of plain data, ids, one shared list pool), parser (a port of parser.rs), jlib and
+  modules (the loader before `merge`), dump and main (`klk dump-ast`, the same options and output as
+  klc's, plus `--lib DIR`).
+- **The harness** (klk/tools/oracle.sh, oracle.py, edge.py): every .kl of tests/, lib/ and
+  examples/, the guide's blocks, the review probes, the Kl sources in klc's unit tests, 108 edge
+  files (depth 511/512/513 at every nesting site, patterns 512/2,000/20,000 deep, angle splits,
+  tabs, CRLF, files that aren't UTF-8, files that reach rare messages) and 7,200 seeded mutants;
+  the loader form on cmp.py's 3,050 programs and on slices under `KLC_NO_I_LIBS` and
+  `KLC_NO_J_LIBS`; a coverage report of the message sites of lexer.rs and parser.rs.
+- **Result:** tokens 7,420, ast 14,620 and modules 3,498 inputs, all equal; lexer sites 15/15
+  reached, parser 152/159 reached and 7 listed unreachable with their reasons
+  (klk/tools/unreachable.txt). klc builds klk in 2.9 s. `klk dump-ast` is a little faster than
+  klc's (parser.kl 14 vs 21 ms; 16,000 lines 30 vs 47 ms; `--modules` of klk itself 31 vs 42 ms;
+  most of both is printing).
+- **Stack:** klk runs on `main`'s 8 MB stack, klc on a 64 MB thread; patterns have no depth limit,
+  so klk takes ~3,000-deep patterns on 8 MB and needs 64 MB for 20,000. The harness runs klk with a
+  64 MB stack limit (OPEN_ITEMS §1h item 21).
+- **Left out, in one place:** the parser's roles (the language server's highlighting) and the
+  diagnostics' fixes (`klc fix`), both SH6; `load`'s `Files.context` loop (the language server's,
+  SH6); `merge` (keys, `use m.{a}`, qualified names: SH2). klk reads klc's libraries from a
+  directory (`--lib`, `KLK_LIB`, else `lib`), which SH4 must pin or replace with `include_str` (SH4
+  above).
+- **Kl limits found:** OPEN_ITEMS §1h items 16–21. None blocked; klc wasn't changed for them.
+- **SH0-f** (additions to `hash`, `collections`, `process`, `ascii`): not exercised; klk's helpers
+  are in klk/, so nothing was added to the libraries.

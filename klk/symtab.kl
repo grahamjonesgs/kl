@@ -2,6 +2,10 @@
 //! interned once and kept as an `i64` id (klc keeps `String`s; SD5). The words
 //! the parser tests are interned first, in the order of `WORDS`, so they have
 //! the fixed ids below (`Tok.Ident(W_PUB)` is the word `pub`).
+//!
+//! (Named `symtab`, not `syms`: a module's name can't also name a local or a
+//! function of a file that uses it, and `syms` is the natural parameter name:
+//! OPEN_ITEMS §1h, item 20.)
 use collections;
 
 pub let W_PUB: i64 = 0;

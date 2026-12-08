@@ -4160,6 +4160,10 @@ impl Parser {
     /// A pattern without `|` at its top: one of `pattern_atom`'s, or a
     /// range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the `..` of a tuple
     /// or variant pattern.
+    ///
+    /// (No depth limit, as in klc, which runs on a 64 MB thread's stack; Kl
+    /// can't give `main` a bigger stack, so klk needs `ulimit -s 65536` for
+    /// patterns ~3,000 deep and more: OPEN_ITEMS §1h, item 21.)
     fn pattern(var self) -> Result<i64, ()> {
         let start = self.span();
         match self.peek() {

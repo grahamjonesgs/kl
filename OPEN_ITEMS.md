@@ -3121,6 +3121,32 @@ rule and the bare-metal refusal for `process`).
 15. **A library's own tests can't live in the library's file** if they need helper structs or functions:
     they go in tests/libtests/ (the suite runs them).
 
+Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't changed:
+
+16. **A one-lifetime view struct is one view to a call** (a cost, not a limit): in `struct Lexer<'a> {
+    src: str, diags: *Diags, syms: *StrSet }`, `self.syms.intern(self.src[a..b])` is refused ("this
+    call gets two views of `self.{src, diags, syms}`"), even through a local copy of the slice; rustc
+    accepts (the fields are apart). Guide ch. 6: such a struct is read whole. Two lifetimes split it:
+    `struct Lexer<'a, 'b> { src: str<'a>, ..., diags: *'b Diags, syms: *'b StrSet }` with `impl<'a,
+    'b> Lexer<'a, 'b>` compiles (the review's probe r16a); at most two lifetimes per struct. klk's
+    lexer and parser instead own the diagnostics and the symbol table while they run (moved in and
+    out with `take`; klk/lexer.kl `Lexer`, klk/parser.kl `parse`).
+17. **No `[dyn]` literal with elements** (`vec![..]`): `var v: [dyn]i64 = [3, 1, 0]` is refused.
+    Workarounds: `append(&v, a, b, c)`, or a fixed array and `v.extend_from_slice(a[..])`.
+18. **No `include_str`**: klk reads klc's library texts at run time from a directory (`--lib`,
+    `KLK_LIB`, else `lib`; klk/main.kl). SH4 (klk builds itself and its programs) needs one of
+    `include_str` or a pinned library path (SELF_HOSTING_PLAN §4 SH4).
+19. **No 128-bit integers**: klc's `u128`/`i128` literal values are a two-word `Wide` (klk/wide.kl);
+    harmless, as the parser does no 128-bit arithmetic beyond negation.
+20. **A module's name can't name a local, a parameter or a function** of a file that uses it (`use
+    syms;` with a parameter `syms`; `use modules;` with a function `modules`). Workaround: the module
+    is `symtab`, the dump function `loaded` (klk/symtab.kl).
+21. **`main` runs on the default 8 MB stack**, and Kl can't ask for more (klc runs its phases on a
+    64 MB thread). klc's patterns have no depth limit; klk's parser frames are larger, so klk takes
+    ~3,000-deep patterns on 8 MB and needs 32 to 64 MB for 20,000 (klc 64 MB). The oracle runs klk
+    with a 64 MB stack limit (`--stack`, default 64); `ulimit -s 65536` does it by hand
+    (klk/parser.kl `pattern`).
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`
