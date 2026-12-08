@@ -891,6 +891,31 @@ reference; bounds and coverage), tests/hw/random_hardware.kl (the TRNG
 protocol on the mock), tests/run/random_no_trng.kl, tests/fail/
 random_linux.kl.
 
+### Hash tables, processes and ASCII (SH0: `use collections;`, `hash`, `process`, `ascii`)
+
+Four libraries for a compiler written in Kl (SELF_HOSTING_PLAN.md, SH0). Each is a module of its
+own, so no existing program's IR changes: klc emits every function, struct and extern of a loaded
+module, used or not, which is why none of this is in `os` or `text`. Their names yield to a
+program's own module of the same name, as every library since milestone W.
+
+| Item | Gives |
+|---|---|
+| `hash.Hash` (`fn hash(self, h: *hash.Hasher)`), `hash.Hasher` (`new`, `write_u64`, `write(bytes)`, `finish`) | what a key type implements; impls for the integer types, `bool`, `String`, `(A, B)`, `(A, B, C)`, `Option<T>` and `[dyn]T`. **A fixed hash** (FxHash's step over 8-byte words and a murmur finalizer, no seed): the same on every run and target; not for keys an attacker chooses. `hash.of_str(s)`, `hash.hash_key(&k)` |
+| `collections.HashMap<K, V>` (`K: hash.Hash + Eq`) | `new`, `with_capacity`, `insert` (the old value back), `get`, `get_mut`, `contains_key`, `remove`, `get_or_insert_with(k, f)` (`entry().or_insert_with`), `clear`, `len`, `is_empty`, `keys()`, `values()`, `values_mut()` (slices), `get_index_of`, `value_at`, `key_at` (`K: Copy`) |
+| `collections.HashSet<K>` | `new`, `insert` (true if new), `contains`, `remove`, `clear`, `len`, `as_slice()` |
+| `collections.StrMap<V>`, `collections.StrSet` | the same with **`str` lookups**: the keys are copied into Strings on first insert. `StrSet.intern(s) -> i64` numbers each distinct text |
+| `process.Command` | `Command.new(prog).arg(a).args(xs)` (each call takes the command and gives it back), `.status()` (inherited streams), `.output()` (stdout and stderr captured together, stdin from /dev/null) -> `process.ExitStatus` (`success`, `code`, `signal`) and `process.Output { status, stdout, stderr }` |
+| `process.temp_file(prefix, suffix)`, `temp_dir(prefix)`, `remove_dir`, `is_file`, `is_dir`, `canonicalize` | random-named files made with `O_EXCL` (mode 0600; directories 0700) in `$TMPDIR` or `/tmp`; the caller removes them |
+| `ascii.is_digit`, `is_alpha`, `is_ident_start`, ..., `digit_value(c, base)`, `parse_u64(s, base)`, `len_utf8(lead)` | a lexer's character classes; `parse_u64` reports overflow exactly |
+
+A table keeps its entries in insertion order (dense arrays with an open-addressed index on the side:
+linear probing, at most 3/4 full, backward-shift deletion), so its iteration order depends only on the
+operations, never on the hash; `remove` is IndexMap's `swap_remove`. `process` is for the Linux
+targets (it needs `use os;` for `os.Error`); `use process;` on bare metal is an error. A `str` can't
+be a key and a view struct can't either (OPEN_ITEMS §1h). Tests: `klc test lib/hash.kl` (and
+`collections`, `ascii`, `process`), tests/run/hashmap_*, strmap_wordcount, hashset_basic,
+hash_order_deterministic, os_command_*, os_tempfile, and tests/fail/hashmap_*.
+
 ### Interrupts (K5)
 
 A program can do work when an interrupt arrives: on bare metal with an

@@ -1279,6 +1279,45 @@ A load can't be `Release` or `AcqRel`, a store can't be `Acquire` or
 `AcqRel`, a `compare_exchange`'s failure ordering can't be `Release` or
 `AcqRel`; the ordering is a constant.
 
+## The `collections`, `hash`, `process` and `ascii` libraries
+
+`use collections;` (`HashMap<K, V>`, `HashSet<K>`, `StrMap<V>`, `StrSet`), `use hash;` (the `Hash`
+trait and `Hasher`), `use process;` (Linux only: `Command`, temporary files) and `use ascii;`
+(a lexer's character classes), each with the other modules a program uses: README's "Hash tables,
+processes and ASCII" lists every item, and `klc doc --lib` has the pages. A table is an insertion-ordered
+array of entries with a hash index beside it, so iterating it (`keys()` and `values()` are slices; there
+is no `iter()` or `entry()`) gives the same order on every run and every target. `get(&k)` takes a
+pointer, and a literal's address can't be taken: `let k = 3; m.get(&k)`. A `str` is not a key type:
+use `StrMap` (the keys are copied when first inserted, lookups take a `str`) or `StrSet.intern`.
+
+```kl
+use collections;
+use hash;
+
+struct Point { x: i64, y: i64 }
+
+impl hash.Hash for Point {
+    fn hash(self, h: *hash.Hasher) {
+        self.x.hash(h);
+        self.y.hash(h);
+    }
+}
+impl PartialEq for Point {
+    fn eq(self, o: *const Point) -> bool { self.x == o.x && self.y == o.y }
+}
+impl Eq for Point {}
+
+fn main() {
+    var seen: collections.HashSet<Point> = collections.HashSet.new();
+    seen.insert(Point { x: 1, y: 2 });
+    let p = Point { x: 1, y: 2 };
+    print(seen.contains(&p), "\n");
+}
+```
+```text output
+true
+```
+
 ## Hardware syntax
 
 ```text

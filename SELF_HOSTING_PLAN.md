@@ -39,12 +39,15 @@ buildable after it.
   lifetimes_xpart_w06_nested_parser).
 - **The batch adds the rest of that style:**
   - LT1p-c: `&lexer` and `&parser` when they hold views;
-  - LT2u: a program's own generic containers holding views, e.g.
-    `HashMap<str, Id>`;
+  - LT2u: a program's own generic code given plain views (`id<str>`,
+    `largest<str>`). **Not** a `HashMap<str, Id>`: a `[dyn]` holds only
+    static strs, and `[dyn]` of a generic instance holding views isn't
+    followed (OPEN_ITEMS §1h, found in SH0). Tables of names are `StrMap`
+    and `StrSet`, with owned keys and `i64` ids;
   - LT2w: writable views through iterators.
 - **What is missing:**
-  - a hash map: the library has none;
-  - process spawning: `os` can't run clang;
+  - a hash map: SH0 built it (collections);
+  - process spawning: SH0 built `process`;
   - shared ownership (no `Rc`/`RefCell`), which a compiler can do without by
     using arenas addressed by integer ids;
   - experience at scale: the largest Kl program in the tests is about 2,000
@@ -182,9 +185,9 @@ Still open, to ask when they come up:
 
 | Milestone | Kl lines (est.) | Depends on |
 |---|---|---|
-| SH0 library | 800–1,500 | main today (str-keyed maps after LT2u) |
+| SH0 library | 800–1,500 | main today (`StrMap`: owned keys, `str` lookups) |
 | SH1 front end | 6,000–9,000 | SH0; LT1p-c for `&lexer` |
-| SH2 types | 12,000–18,000 | SH1; LT2u for `str`-keyed generic tables |
+| SH2 types | 12,000–18,000 | SH1; names as `StrSet` ids (not `str`-keyed tables) |
 | SH3 mono and IR | 10,000–15,000 | SH2 |
 | SH4 fixed point | small | SH3 |
 | SH5 ownership | 25,000–35,000 | SH4 |

@@ -3059,6 +3059,64 @@ elements (W2).
   - **decisions for Graham to review:** the LD numbers of the batch's steps (LT2x, LT1+, R9H, LT2w-a, LT1p-c, LT2u and VBH, LD500–LD755 as recorded in §38.35–§38.40, except the deferred LD681–LD692), each marked "decided by Claude";
   - **next:** self-hosting (SELF_HOSTING_PLAN.md), from SH0.
 
+## 1h. Self-hosting: Kl limits found (SH0, 2026-12-08)
+
+Each limit found while building the library klk needs (lib/hash.kl, collections.kl, process.kl,
+ascii.kl), with the code that hit it and what the library does instead. None blocked the work, so klc
+is changed only for the new modules themselves (the library list, `YIELDING`, the `kl_os_` extern
+rule and the bare-metal refusal for `process`).
+
+1. **A `str` can't be a table's key.** Three recorded rules each stop `HashMap<str, V>`:
+   `[dyn]T` at `T = str` holds only static strs (E3', so `fn put(var self, k: K)` at `K = str` is
+   refused: "can't store this str in a [dyn]str array"); `[dyn]` of a generic instance that holds
+   views (`[dyn]Slot<K, V>` at `K = str`) isn't followed (LT2u's built-review MINOR 2); and no trait
+   can be implemented for a view (LD606: `impl Hash for str`, `impl Borrowed<str> for String`).
+   (tests/fail/hashmap_str_key.kl.) Workaround: `collections.StrMap<V>` and `StrSet` copy each key
+   into a String on its first insert and look up by `str`; `StrSet.intern` numbers names so a
+   compiler keeps `i64` ids instead of `str` slices.
+2. **A view struct can't be a key either, in klc's library.** `HashMap<Name, V>` with
+   `struct Name<'a> { s: str }` works in a program's own module, but a library's generics are
+   checked as klc's own, which refuse a type argument that holds a view ("`Name` holds a view, and a
+   type parameter stands for a type that can be stored", LD617's backstop). The design review had
+   found it accepted only in a sibling module, and even there `remove`, `clear`, `keys()` and a
+   `[dyn]` of such tables are refused ($slice's `swap_remove` and `truncate` would get a plain view,
+   LD617; LT2u's MINOR 2). (tests/fail/hashmap_view_key.kl.) Workaround: `StrMap`; or copy
+   lib/collections.kl beside the program.
+3. **No borrowed lookup (Rust's `Borrow`).** `HashMap<String, V>.get(&String)` is the only form: a
+   generic `get_str` needs a trait over `str` (item 1) and an inherent `impl<V> Map<String, V>` is
+   refused ("an `impl` of a generic type is written for all of it"). Workaround: `StrMap`.
+4. **A user iterator can't yield a pair of pointers.** `type Item = (*const K, *const V)` is
+   refused ("an associated type's value is stored, as a type argument is"). Workaround: the tables keep
+   dense arrays and give `keys()`, `values()` and `values_mut()` as slices that pair up by index.
+5. **`where K: Copy` on one method binds the whole `impl`** (`fn key_at(self, i: i64) -> K where K:
+   Copy` inside `impl<K: Eq, V>` makes `new` need `K: Copy` too: `HashMap<String, V>` was refused). The
+   note points at the `impl`'s parameter list. Workaround: `key_at` in a second `impl<K: ... + Copy,
+   V>` block.
+6. **`()` isn't a type argument.** `HashMap<K, ()>` is refused. Workaround: `collections.Unit`, an
+   empty struct.
+7. **A literal's address can't be taken**: `m.get(&3)` is refused ("cannot take the address of a
+   temporary value"); `let k = 3; m.get(&k)`.
+8. **No static call on an explicit generic instance** (`HashMap<K, V>.hash_of(k)` doesn't parse).
+   Workaround: a free generic function (`hash.hash_key`).
+9. **A field and a method can't share a name** (`keys`): the fields are `ks` and `vs`.
+10. **`for x in xs` over owners or view holders by value is refused**: `.iter()` or an index loop.
+11. **A library can't call the library code behind `v.swap_remove(i)` and `v.clear()`** unless the
+    *program's* own files name them (milestone E's scan, ED29): a table whose body used them failed
+    to compile in a program that didn't. Nor can a library's `test fn`: they are checked in every
+    program that uses the library. Workaround: collections.kl does both with `set_len` (a `[dyn]T` is
+    its data pointer, length and capacity), as lib/slice.kl does, and its tests avoid `iter_mut` and
+    `swap_remove`.
+12. **klc emits every function, struct and extern declaration of every module a program loads**, used
+    or not (only methods, generics and closures are pruned). So nothing can be added to `os` or
+    `text` without changing the IR of every program that uses them (the design review's BLOCKER 1);
+    the new libraries are modules of their own, and `process` is the one place that calls the
+    runtime's `kl_os_` helpers beside `os`.
+
+**Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
+directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
+here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`
+operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Command`.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
