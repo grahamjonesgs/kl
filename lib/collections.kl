@@ -66,7 +66,6 @@
 //! For a compiler's names, use `StrSet.intern` and keep the `i64` ids.
 use hash;
 
-
 // ---- [dyn] helpers ------------------------------------------------------------
 //
 // klc loads the library code behind `v.swap_remove(i)` and `v.clear()` only for a program

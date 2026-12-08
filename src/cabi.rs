@@ -402,6 +402,10 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
     "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top",
+    // lib/process.kl's helpers (SH0): spawning, waiting, temporary files, stat.
+    "close", "environ", "fcntl", "mkdtemp", "mkstemps", "pipe", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen",
+    "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_init", "posix_spawnattr_destroy", "posix_spawnattr_init",
+    "posix_spawnattr_setflags", "posix_spawnattr_setsigdefault", "posix_spawnattr_setsigmask", "posix_spawnp", "rmdir", "stat", "waitpid",
 ];
 
 /// The C library's (libm's) functions klc's f64 code calls (milestone N's
