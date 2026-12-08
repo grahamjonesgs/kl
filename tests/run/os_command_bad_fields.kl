@@ -1,0 +1,28 @@
+// SH0 (the built review's MAJOR 1): the fields of a pub struct are visible, so safe code can
+// build a process.Command with any buffer; the runtime counts the arguments from the buffer's
+// length and never reads past it. Here the buffer has no NUL at its end.
+use os;
+use process;
+
+fn main() -> Result<(), os.Error> {
+    let c = process.Command { prog: format("echo"), argv: format("x"), bad: false };
+    let o = c.output()?;
+    print("[", o.stdout, "]\n");
+    let d = process.Command { prog: format("echo"), argv: format("a\0b\0c"), bad: false };
+    let p = d.output()?;
+    print("[", p.stdout, "]\n");
+    let e = process.Command { prog: format("echo"), argv: [], bad: false };
+    let q = e.output()?;
+    print("[", q.stdout, "]\n");
+    Ok(())
+}
+
+// targets: x86 linux
+// flags: --leak-check
+// out: [x
+// out: ]
+// out: [a b c
+// out: ]
+// out: [
+// out: ]
+// stderr: leak check: 0 allocations outstanding

@@ -1746,7 +1746,8 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
     if opts.baremetal
         && let Some(os) = g.os_module()
     {
-        for m in &g.mods.list {
+        // (A klc library's own `use os;`, `process`'s, isn't the program's to be told of.)
+        for m in g.mods.list.iter().filter(|m| !m.builtin) {
             for (_, _, span) in m.uses.iter().filter(|(n, id, _)| n == "os" && *id == Some(os)) {
                 diags.push(
                     Diag::error(*span, "module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)")
@@ -2612,6 +2613,17 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
                         ast::FnAbi::Export(at) => vec![(at, String::new())],
                         _ => Vec::new(),
                     }),
+            );
+            continue;
+        }
+        // SH0: a program that loads lib/process.kl gets the runtime's process helpers.
+        let proc_loaded = g.process_module().is_some();
+        let own_proc = proc_loaded && g.process_module() == Some(g.mods.at(f.name.span.lo));
+        if proc_loaded && !own_proc && (crate::cabi::PROCESS_RUNTIME.contains(&sym) || (export && crate::cabi::PROCESS_LIBC.contains(&sym))) {
+            diags.push(
+                Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses in a program that loads `process`, so it can't be an `{}`", if export { "export fn" } else { "extern fn" }))
+                    .note(None, format!("this program uses `process`, whose runtime calls `{sym}`: the program would define it in the runtime's place"))
+                    .help("rename the function"),
             );
             continue;
         }

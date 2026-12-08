@@ -28,12 +28,14 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
-#include <spawn.h>
-#include <sys/stat.h>
 #include <sys/time.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef KL_PROCESS
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#endif
 #endif
 
 /* Where a panic happened: a constant emitted by klc for each check site. */
@@ -806,6 +808,7 @@ _Noreturn void kl_os_exit(int64_t code)
 	kl_exit((int)code);
 }
 
+#ifdef KL_PROCESS
 /*
  * ---- the process module (lib/process.kl, SH0) --------------------------
  *
@@ -813,6 +816,9 @@ _Noreturn void kl_os_exit(int64_t code)
  * the rest (the poll loop that drains the pipes, the Strings).
  */
 extern char **environ;
+/* In glibc's and musl's headers only under _GNU_SOURCE; both libraries have them. */
+extern int pipe2(int fds[2], int flags);
+extern int mkostemps(char *tmpl, int suffix_len, int flags);
 
 /* A pipe whose two ends are at least 3 and close-on-exec: the child's
  * descriptors 0 to 2 are set up by dup2, and a pipe end that happened to
@@ -820,9 +826,11 @@ extern char **environ;
  * or kept open by it. 0 or -errno. */
 static int pipe_high(int fds[2])
 {
-	if (pipe(fds) < 0)
+	if (pipe2(fds, O_CLOEXEC) < 0)
 		return -errno;
 	for (int i = 0; i < 2; i++) {
+		if (fds[i] >= 3)
+			continue;
 		int fd = fcntl(fds[i], F_DUPFD_CLOEXEC, 3);
 		if (fd < 0) {
 			int e = errno;
@@ -838,7 +846,8 @@ static int pipe_high(int fds[2])
 
 /*
  * Starts `prog` (looked up in PATH) with the arguments argv_nul holds, each
- * ended by a NUL byte (argc of them; argv[0] is `prog`). Standard input is
+ * ended by a NUL byte (argv_len bytes, and one more NUL after them; argv[0]
+ * is `prog`). Standard input is
  * /dev/null when `capture` is set, else inherited, and with `capture`
  * standard output and error are pipes, whose read ends go to fds[0] and
  * fds[1]; otherwise all three are inherited. What `print` buffered is
@@ -846,9 +855,14 @@ static int pipe_high(int fds[2])
  * an empty signal mask and the default SIGPIPE and SIGALRM. The pid, or
  * -errno.
  */
-int64_t kl_os_spawn(const char *prog, const char *argv_nul, int64_t argc, int64_t capture, int64_t *fds)
+int64_t kl_os_spawn(const char *prog, const char *argv_nul, int64_t argv_len, int64_t capture, int64_t *fds)
 {
 	flush_stdout();
+	/* The arguments are counted from the buffer (its length, then a NUL
+	 * after it): safe code can set any field of Kl's Command. */
+	int64_t argc = 0;
+	for (const char *q = argv_nul; q < argv_nul + argv_len; q += strlen(q) + 1)
+		argc++;
 	char **argv = calloc((size_t)argc + 2, sizeof *argv);
 	if (!argv)
 		return -ENOMEM;
@@ -957,11 +971,8 @@ int64_t kl_os_mktemp(char *tmpl, int64_t suffix_len, int64_t dir)
 {
 	if (dir)
 		return mkdtemp(tmpl) ? 0 : -(int64_t)errno;
-	int fd = mkstemps(tmpl, (int)suffix_len);
-	if (fd < 0)
-		return -(int64_t)errno;
-	fcntl(fd, F_SETFD, FD_CLOEXEC);
-	return fd;
+	int fd = mkostemps(tmpl, (int)suffix_len, O_CLOEXEC);
+	return fd < 0 ? -(int64_t)errno : fd;
 }
 
 /* What `path` is, following links: 1 a file, 2 a directory, 3 something
@@ -979,6 +990,7 @@ int64_t kl_os_rmdir(const char *path)
 {
 	return rmdir(path) < 0 ? -(int64_t)errno : 0;
 }
+#endif /* KL_PROCESS: compiled only for a program that loads lib/process.kl */
 #endif
 
 /* What an automatic drop of a checked build is dropping (milestone A,

@@ -895,8 +895,12 @@ random_linux.kl.
 
 Four libraries for a compiler written in Kl (SELF_HOSTING_PLAN.md, SH0). Each is a module of its
 own, so no existing program's IR changes: klc emits every function, struct and extern of a loaded
-module, used or not, which is why none of this is in `os` or `text`. Their names yield to a
-program's own module of the same name, as every library since milestone W.
+module, used or not, which is why none of this is in `os` or `text`. A program's own `use hash;`
+(or `collections`, `process`, `ascii`) finds the program's own file of that name first, as for every
+library since milestone W, **but** klc's `collections` uses klc's `hash`, so a program with its own
+`hash.kl` that also uses `collections` has two modules named `hash` and is refused (tests/fail/
+own_hash_module); name your module differently. Later additions to these four modules change the IR
+of the programs that use them (SELF_HOSTING_PLAN §8, SH0-f).
 
 | Item | Gives |
 |---|---|
@@ -912,8 +916,8 @@ A table keeps its entries in insertion order (dense arrays with an open-addresse
 linear probing, at most 3/4 full, backward-shift deletion), so its iteration order depends only on the
 operations, never on the hash; `remove` is IndexMap's `swap_remove`. `process` is for the Linux
 targets (it needs `use os;` for `os.Error`); `use process;` on bare metal is an error. A `str` can't
-be a key and a view struct can't either (OPEN_ITEMS §1h). Tests: `klc test lib/hash.kl` (and
-`collections`, `ascii`, `process`), tests/run/hashmap_*, strmap_wordcount, hashset_basic,
+be a key and a view struct can't either (OPEN_ITEMS §1h). Tests: `klc test lib/hash.kl` and `lib/ascii.kl`, and tests/libtests/collections_tests.kl and
+process_tests.kl (in files of their own, so that no test-only item is in the library), tests/run/hashmap_*, strmap_wordcount, hashset_basic,
 hash_order_deterministic, os_command_*, os_tempfile, and tests/fail/hashmap_*.
 
 ### Interrupts (K5)

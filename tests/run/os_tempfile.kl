@@ -12,15 +12,15 @@ fn main() -> Result<(), os.Error> {
     let text = os.read_file(a.path)?;
     print(text, " ", process.is_file(a.path), " ", process.is_dir(a.path), "\n");
     free(text);
-    let mode = process.Command.new("stat").arg("-c").arg("%a").arg(a.path).output()?;
-    print("mode ", mode.stdout);
+    let mode = process.Command.new("ls").arg("-ld").arg(a.path).output()?;
+    print("mode ", mode.stdout[0..10], "\n");
     os.remove(a.path)?;
     b.file.close()?;
     os.remove(b.path)?;
     print(process.is_file(a.path), "\n");
     let d = process.temp_dir("sh0-dir-")?;
-    let dm = process.Command.new("stat").arg("-c").arg("%a").arg(d).output()?;
-    print("dir ", process.is_dir(d), " ", dm.stdout);
+    let dm = process.Command.new("ls").arg("-ld").arg(d).output()?;
+    print("dir ", process.is_dir(d), " ", dm.stdout[0..10], "\n");
     process.remove_dir(d)?;
     print(process.is_dir(d), " ", process.temp_file("a/b", "").is_err(), "\n");
     let real = process.canonicalize("/tmp/..")?;
@@ -35,9 +35,9 @@ fn main() -> Result<(), os.Error> {
 // flags: --leak-check
 // out: true true
 // out: hello true false
-// out: mode 600
+// out: mode -rw-------
 // out: false
-// out: dir true 700
+// out: dir true drwx------
 // out: false true
 // out: /
 // stderr: leak check: 0 allocations outstanding

@@ -1403,6 +1403,35 @@ fn runtime_symbols_reserved() -> Result<(), String> {
     if o.status.code() != Some(1) || !missed.is_empty() {
         return Err(format!("export fns of the runtime's C library functions {missed:?} aren't rejected:\n{err}"));
     }
+    // SH0: the names klrt.c calls only with -DKL_PROCESS (a program that loads `process`) are
+    // refused as exports in such a program (`PROCESS_LIBC`) and accepted in any other.
+    {
+        let obj = dir.join("klrt-proc.o");
+        let o = Command::new("clang").args(["-DKL_MMIO_MOCK", "-DKL_PROCESS", "-O2", "-c"]).arg(&klrt).arg("-o").arg(&obj).output().map_err(|e| format!("can't run clang: {e}"))?;
+        if !o.status.success() {
+            return Err(format!("klrt.c -DKL_PROCESS failed:\n{}", show(&o.stderr)));
+        }
+        let o = Command::new(bin.join("llvm-nm")).arg("--undefined-only").arg(&obj).output().map_err(|e| format!("can't run llvm-nm: {e}"))?;
+        let extra: Vec<String> = show(&o.stdout).lines().filter_map(|l| l.split_whitespace().last()).filter(|s| !syms.iter().any(|x| x == s)).map(|s| s.to_string()).collect();
+        if extra.len() < 10 {
+            return Err(format!("too few process symbols: {extra:?}"));
+        }
+        let body: String = extra.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
+        let f = dir.join("exports-proc.kl");
+        std::fs::write(&f, format!("use process;\n{body}")).unwrap();
+        let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+        let err = show(&o.stderr);
+        let missed: Vec<&String> = extra.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
+        if o.status.code() != Some(1) || !missed.is_empty() {
+            return Err(format!("export fns of the process helpers' C names {missed:?} aren't rejected in a program that uses `process`:\n{err}"));
+        }
+        let f = dir.join("exports-noproc.kl");
+        std::fs::write(&f, &body).unwrap();
+        let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+        if !o.status.success() {
+            return Err(format!("the process helpers' C names must be free in a program that doesn't use `process`:\n{}", show(&o.stderr)));
+        }
+    }
     // Milestone N's review: the functions klc's f64 code calls (libm's,
     // and compiler-rt's soft float on KlaussCPU), the undefined symbols of
     // f64 programs' objects at -O0 and -O2, can't be exported either.
@@ -1697,6 +1726,18 @@ fn library_tests(out_dir: &Path) -> Result<(), String> {
     }
     if ran < 4 {
         problems.push(format!("only {ran} libraries have tests (text, fmt, random and display should)"));
+    }
+    // SH0: tests/libtests/*.kl are the tests of the libraries whose own files must carry no
+    // test-only items (klc emits every function and struct of a loaded library into each
+    // program that uses it): ordinary programs that `use` the library, run as `klc test`.
+    for p in kl_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/libtests"), &None) {
+        for extra in [&[][..], &["--checked"][..]] {
+            let o = Command::new(KLC).arg("test").arg(&p).args(extra).stdin(std::process::Stdio::null()).output().expect("klc runs");
+            let out = show(&o.stdout);
+            if !o.status.success() || out.contains("FAIL") || out.starts_with("no test") {
+                problems.push(format!("klc test {} {}: status {:?}\n{out}{}", p.display(), extra.join(" "), o.status.code(), show(&o.stderr)));
+            }
+        }
     }
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }

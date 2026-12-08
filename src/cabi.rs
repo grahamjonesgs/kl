@@ -378,7 +378,7 @@ pub fn reserved(name: &str) -> bool {
     if matches!(name, "main" | "memcmp") {
         return true;
     }
-    if !name.starts_with("kl_") {
+    if !name.starts_with("kl_") || PROCESS_RUNTIME.contains(&name) {
         return false;
     }
     if name.starts_with("kl_irq_") || name == "kl_every_body" {
@@ -402,11 +402,20 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer",
     "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf",
     "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top",
-    // lib/process.kl's helpers (SH0): spawning, waiting, temporary files, stat.
-    "close", "environ", "fcntl", "mkdtemp", "mkstemps", "pipe", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen",
+];
+
+/// The C library names the runtime calls only for a program that loads lib/process.kl
+/// (SH0: klrt.c's KL_PROCESS part, compiled for it alone): an `export fn` of one of these
+/// is refused in such a program, and accepted, as on main, in any other.
+pub const PROCESS_LIBC: &[&str] = &[
+    "close", "environ", "fcntl", "mkdtemp", "mkostemps", "pipe2", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen",
     "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_init", "posix_spawnattr_destroy", "posix_spawnattr_init",
     "posix_spawnattr_setflags", "posix_spawnattr_setsigdefault", "posix_spawnattr_setsigmask", "posix_spawnp", "rmdir", "stat", "waitpid",
 ];
+
+/// The runtime's own helpers for lib/process.kl, which only that library may name: for any
+/// other program they are free names, as on main.
+pub const PROCESS_RUNTIME: &[&str] = &["kl_os_spawn", "kl_os_wait", "kl_os_mktemp", "kl_os_filetype", "kl_os_rmdir"];
 
 /// The C library's (libm's) functions klc's f64 code calls (milestone N's
 /// review): the methods' (`hir::FloatOp::libm`), the ones LLVM calls for

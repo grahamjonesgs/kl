@@ -1,0 +1,13 @@
+// SH0: a writable view of a value can't be held across a remove.
+use collections;
+
+fn main() {
+    var m: collections.HashMap<i64, i64> = collections.HashMap.new();
+    m.insert(1, 1);
+    let k = 1;
+    let p = m.get_mut(&k).unwrap();
+    m.remove(&k);
+    *p = 5;
+}
+
+// error: hashmap_get_mut_then_remove.kl:9:5: error: cannot lend a writable view of `m` to this call while a view of `m` is in use

@@ -3112,6 +3112,15 @@ rule and the bare-metal refusal for `process`).
     the new libraries are modules of their own, and `process` is the one place that calls the
     runtime's `kl_os_` helpers beside `os`.
 
+13. **The fields of a `pub` struct are all visible** (guide ch. 13), so a library type can't keep an
+    invariant its `unsafe` code needs: `process.Command` once held an argument count that the C helper
+    trusted, and safe code could set it (the built review's MAJOR 1). The runtime now takes every
+    count from a buffer's length. A library's own file can't hide a field.
+14. **SH0-f:** every later free function, struct or extern added to `hash`, `collections`, `process` or
+    `ascii` changes the IR of the programs that use them (item 12); see SELF_HOSTING_PLAN §8.
+15. **A library's own tests can't live in the library's file** if they need helper structs or functions:
+    they go in tests/libtests/ (the suite runs them).
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`

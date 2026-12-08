@@ -200,7 +200,7 @@ repeats) will be written out, and the estimates may run high.
 
 ## 8. SH0 as built (2026-12-08)
 
-Branch `sh0` from beb41e6 (commits SH0-1 to SH0-n). The design (docs/design is not used: a short
+Branch `sh0` from beb41e6 (commits SH0-1 to SH0-6, then the built review's fix round, SH0-7 on). The design (docs/design is not used: a short
 design was reviewed, ~/.cache/kl-sh0-review/review.md: 1 BLOCKER, 1 MAJOR, 6 MINOR, 3 NIT, all applied).
 
 - **Four new library modules, none touching an existing one:** `hash` (the `Hash` trait, `Hasher`, a
@@ -226,10 +226,10 @@ design was reviewed, ~/.cache/kl-sh0-review/review.md: 1 BLOCKER, 1 MAJOR, 6 MIN
   drains stdout and stderr with one `poll` loop and closes both pipes before it waits.
 - **Governing rule:** cmp.py (OLD klc-main-beb41e6): 3,003 programs, 17,844 builds, 0 newly refused,
   0 IR differences; diagnostics differ in 12 programs (the note listing klc's built-in libraries names
-  the four new ones). One exception, argued: the runtime now calls `close`, `fcntl`, `pipe`, `stat`,
-  `waitpid`, `mkstemps`, `mkdtemp`, `rmdir`, `environ` and the `posix_spawn` family, so an `export fn`
-  of one of those names is refused as the other runtime names are (it would take the C library's
-  place); no program of main's tree, the guide or the corpora has one.
+  the four new ones). No exception: the runtime's process helpers (klrt.c's `KL_PROCESS` part) are compiled only for a program
+  that loads `process` (klc passes `-DKL_PROCESS` when the IR declares `@kl_os_spawn`), and the libc names
+  they use (`PROCESS_LIBC`) are refused as `export fn` only in such a program; any other program's binary
+  is main's.
 - **Benchmark** (x86-64, -O2, one run, not gated; i64 keys 1e6 / `str` keys 1e5):
 
   | | insert | get | remove |
@@ -243,3 +243,14 @@ design was reviewed, ~/.cache/kl-sh0-review/review.md: 1 BLOCKER, 1 MAJOR, 6 MIN
   (The Kl `StrMap` insert copies each key into a String.) Sources: ~/.cache/kl-sh0-tmp/bench/.
 - **Left for SH1/SH3** (the review's gap list): `Command.current_dir`, stdin for `Command`, an
   ordered map (klc uses `BTreeMap` 28 times), `shift_remove`, set operations and `retain`/`drain`.
+- **SH0-f (a ratchet, decided later):** klc emits every free function, struct and extern of every module a
+  program loads, so **any later addition to `hash`, `collections`, `process` or `ascii` that is a free
+  function, a struct or an extern changes the IR of every program that uses them** (and their ir.sums
+  lines, which the SH0 programs now have). Methods are pruned; `Command.current_dir` (a field, perhaps a
+  new extern) and an ordered map (a struct) are not. Test-only items are therefore kept out of the four
+  files (tests/libtests/). Whether klc prunes unreached items of these modules, or such additions count as
+  governing-rule exceptions listed program by program, is for SH1 to decide; nothing is built now.
+- **The built review's fix round:** `Command` no longer has a count field and the runtime counts the
+  arguments from the buffer's length (safe code can set any field of a pub struct: a memory error
+  otherwise); `output()` returns the read error; `pipe2` and `mkostemps` with `O_CLOEXEC`;
+  `StrSet.intern` probes once.

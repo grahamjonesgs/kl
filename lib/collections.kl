@@ -59,11 +59,10 @@
 //! }
 //! ```
 //!
-//! **A view-holding key** (`struct Name<'a> { s: str }`) works for `insert`, `get`,
-//! `get_mut`, `contains_key` and `get_or_insert_with`, with lifetimes written in the structs
-//! that hold the table. `remove`, `clear`, `keys()`, `key_at`'s slice forms and a `[dyn]` of
-//! such tables are refused (klc doesn't follow the views through them yet: OPEN_ITEMS §1h).
-//! For a compiler's names, use `StrSet.intern` and keep the `i64` ids.
+//! **Keys that are views.** A `str` can't be a key, and neither can a struct holding a view
+//! (`struct Name<'a> { s: str }`): a library's generic code is checked as klc's own, which refuses
+//! a type argument that holds a view (OPEN_ITEMS §1h, items 1 and 2). For a compiler's names use
+//! `StrSet.intern` and keep the `i64` ids.
 use hash;
 
 // ---- [dyn] helpers ------------------------------------------------------------
@@ -563,15 +562,22 @@ impl<V> StrMap<V> {
 
     /// The value of `k`, or, if there is none, what `f` makes, added under `k` (copied).
     pub fn get_or_insert_with<F: FnOnce() -> V>(var self, k: str, f: F) -> *V {
-        let h = hash.of_str(k);
-        var e = self.find(k, h);
-        if e < 0 {
-            self.ix.add(h);
-            self.ks.push(format(k));
-            self.vs.push(f());
-            e = self.ks.len - 1;
-        }
+        let e = self.index_or_insert_with(k, f);
         &self.vs[e]
+    }
+
+    /// The entry number of `k`, adding it first (with what `f` makes) if it isn't there:
+    /// one probe (IndexMap's `insert_full`).
+    pub fn index_or_insert_with<F: FnOnce() -> V>(var self, k: str, f: F) -> i64 {
+        let h = hash.of_str(k);
+        let e = self.find(k, h);
+        if e >= 0 {
+            return e;
+        }
+        self.ix.add(h);
+        self.ks.push(format(k));
+        self.vs.push(f());
+        self.ks.len - 1
     }
 
     /// Removes `k`, giving its value back (the last entry takes its place).
@@ -646,8 +652,7 @@ impl StrSet {
     /// The number of `k`, adding it first if it isn't there: the same text always gives the
     /// same number (IndexSet's `insert_full`).
     pub fn intern(var self, k: str) -> i64 {
-        self.m.get_or_insert_with(k, || Unit {});
-        self.m.get_index_of(k).unwrap()
+        self.m.index_or_insert_with(k, || Unit {})
     }
 
     /// Is `k` a member?
@@ -678,311 +683,4 @@ impl StrSet {
     pub fn as_slice(self) -> []const String {
         self.m.keys()
     }
-}
-
-// ---- tests (`klc test lib/collections.kl`) --------------------------------------
-
-/// A key whose hash is chosen by the test (colliding, or none at all).
-struct Probe {
-    id: i64,
-    h: i64,
-}
-
-impl hash.Hash for Probe {
-    fn hash(self, h: *hash.Hasher) {
-        self.h.hash(h);
-    }
-}
-
-impl PartialEq for Probe {
-    fn eq(self, o: *const Probe) -> bool {
-        self.id == o.id
-    }
-}
-
-impl Eq for Probe {}
-
-test fn empty_tables_find_nothing() {
-    let m: HashMap<i64, i64> = HashMap.new();
-    let k: i64 = 1;
-    assert(m.get(&k).is_none());
-    assert(!m.contains_key(&k));
-    assert_eq(m.len(), 0);
-    assert(m.is_empty());
-    assert(m.get_index_of(&k).is_none());
-    var m2: HashMap<i64, i64> = HashMap.new();
-    assert(m2.remove(&k).is_none());
-    var s: StrMap<i64> = StrMap.new();
-    assert(s.get("a").is_none());
-    assert(s.remove("a").is_none());
-}
-
-test fn insert_get_replace_remove() {
-    var m: HashMap<i64, String> = HashMap.new();
-    assert(m.insert(1, format("one")).is_none());
-    assert(m.insert(2, format("two")).is_none());
-    let old = m.insert(1, format("uno"));
-    let o = old.unwrap();
-    assert_eq(o[..], "one");
-    free(o);
-    let k1: i64 = 1;
-    let k3: i64 = 3;
-    assert_eq(m.get(&k1).unwrap()[..], "uno");
-    assert(m.get(&k3).is_none());
-    assert(m.contains_key(&k1));
-    append(m.get_mut(&k1).unwrap(), "!");
-    assert_eq(m.get(&k1).unwrap()[..], "uno!");
-    assert_eq(m.len(), 2);
-    let gone = m.remove(&k1).unwrap();
-    assert_eq(gone[..], "uno!");
-    free(gone);
-    assert_eq(m.len(), 1);
-    assert(m.remove(&k1).is_none());
-    assert_eq(m.keys()[0], 2);
-    assert_eq(m.values()[0][..], "two");
-    m.clear();
-    assert(m.is_empty());
-    assert(m.insert(9, format("nine")).is_none());
-    assert_eq(m.len(), 1);
-}
-
-test fn insertion_order_and_swap_remove() {
-    var m: HashMap<i64, i64> = HashMap.with_capacity(4);
-    for i in 0..10 {
-        m.insert(100 - i, i);
-    }
-    for i in 0..10 {
-        assert_eq(m.keys()[i], 100 - i);
-        assert_eq(m.key_at(i), 100 - i);
-    }
-    let k: i64 = 98;
-    assert_eq(m.remove(&k).unwrap(), 2);
-    // The last entry (91) took its place.
-    assert_eq(m.keys()[2], 91);
-    let k91 = 91;
-    assert_eq(m.get_index_of(&k91).unwrap(), 2);
-    assert_eq(*m.value_at(2), 9);
-    assert_eq(m.len(), 9);
-    let vs = m.values_mut();
-    for i in 0..vs.len {
-        vs[i] += 1;
-    }
-    assert_eq(*m.get(&k91).unwrap(), 10);
-}
-
-test fn get_or_insert_with_makes_once() {
-    var m: HashMap<i64, i64> = HashMap.new();
-    var made = 0;
-    for i in 0..6 {
-        let p = m.get_or_insert_with(i % 3, || 10);
-        *p += 1;
-        made += 1;
-    }
-    assert_eq(made, 6);
-    assert_eq(m.len(), 3);
-    assert_eq(m.values()[0], 12);
-    assert_eq(m.values()[2], 12);
-}
-
-test fn growth_keeps_everything() {
-    var m: HashMap<i64, i64> = HashMap.new();
-    var n: i64 = 0;
-    while n < 5000 {
-        m.insert(n * 4096, n);
-        n += 1;
-        if n == 5 || n == 6 || n == 7 || n == 13 || n == 97 || n == 1000 {
-            for i in 0..n {
-                let k = i * 4096;
-                assert_eq(*m.get(&k).unwrap(), i);
-            }
-        }
-    }
-    assert_eq(m.len(), 5000);
-    let miss: i64 = 4096 * 5000;
-    assert(m.get(&miss).is_none());
-}
-
-test fn collisions_and_removal() {
-    // Every key has the same hash: one long probe chain.
-    var m: HashMap<Probe, i64> = HashMap.new();
-    for i in 0..20 {
-        m.insert(Probe { id: i, h: 7 }, i * 10);
-    }
-    for i in 0..20 {
-        let k = Probe { id: i, h: 7 };
-        assert_eq(*m.get(&k).unwrap(), i * 10);
-    }
-    // Remove from the middle, the front and the back of the chain; the rest stay found.
-    for i in [5, 0, 19, 11, 12] {
-        let k = Probe { id: i, h: 7 };
-        assert_eq(m.remove(&k).unwrap(), i * 10);
-    }
-    assert_eq(m.len(), 15);
-    for i in 0..20 {
-        let k = Probe { id: i, h: 7 };
-        let gone = i == 5 || i == 0 || i == 19 || i == 11 || i == 12;
-        assert_eq(m.contains_key(&k), !gone);
-        if !gone {
-            assert_eq(*m.get(&k).unwrap(), i * 10);
-        }
-    }
-}
-
-test fn index_backward_shift_wraps_past_the_end() {
-    // Raw hashes: slot 7 is the last of 8.
-    var ix = Index.new();
-    ix.add(7); // entry 0 at slot 7
-    ix.add(7); // entry 1 wraps to slot 0
-    ix.add(7); // entry 2 at slot 1
-    ix.add(0); // entry 3: home 0 is taken, slot 2
-    ix.remove(0);
-    // Entry 3 (the last) took number 0; the others moved back so that every hash is still
-    // found by probing from its home.
-    assert_eq(ix.len(), 3);
-    for e in 0..3 {
-        var s = ix.start(ix.hash(e));
-        var seen = false;
-        while ix.entry(s) >= 0 {
-            if ix.entry(s) == e {
-                seen = true;
-            }
-            s = ix.next(s);
-        }
-        assert(seen);
-    }
-}
-
-test fn removing_the_last_entry() {
-    var m: HashMap<i64, i64> = HashMap.new();
-    m.insert(1, 1);
-    m.insert(2, 2);
-    let k: i64 = 2;
-    assert_eq(m.remove(&k).unwrap(), 2);
-    assert_eq(m.len(), 1);
-    assert_eq(m.keys()[0], 1);
-    m.insert(2, 3);
-    assert_eq(*m.get(&k).unwrap(), 3);
-}
-
-test fn against_a_plain_model() {
-    // A seeded sequence of inserts, replaces and removes, checked against two arrays.
-    var m: HashMap<i64, i64> = HashMap.new();
-    var mk: [dyn]i64 = [];
-    var mv: [dyn]i64 = [];
-    var seed: u64 = 12345;
-    for step in 0..6000 {
-        seed = seed * 6364136223846793005 + 1442695040888963407;
-        let key = ((seed >> 33) % 300) as i64;
-        let op = (seed >> 20) % 3;
-        var at: i64 = -1;
-        for i in 0..mk.len {
-            if mk[i] == key {
-                at = i;
-            }
-        }
-        if op < 2 {
-            m.insert(key, step);
-            if at >= 0 {
-                mv[at] = step;
-            } else {
-                mk.push(key);
-                mv.push(step);
-            }
-        } else {
-            let got = m.remove(&key);
-            assert_eq(got.is_some(), at >= 0);
-            if at >= 0 {
-                assert_eq(got.unwrap(), mv[at]);
-                swap_remove_at(&mk, at);
-                swap_remove_at(&mv, at);
-            }
-        }
-        assert_eq(m.len(), mk.len);
-    }
-    for i in 0..mk.len {
-        assert_eq(m.keys()[i], mk[i]);
-        assert_eq(m.values()[i], mv[i]);
-        assert_eq(*m.get(&mk[i]).unwrap(), mv[i]);
-    }
-    free(mk);
-    free(mv);
-}
-
-test fn string_keys_and_tuples() {
-    var m: HashMap<String, i64> = HashMap.new();
-    m.insert(format("alpha"), 1);
-    m.insert(format("beta"), 2);
-    let k = format("alpha");
-    assert_eq(*m.get(&k).unwrap(), 1);
-    var t: HashMap<(i64, String), i64> = HashMap.new();
-    t.insert((1, format("x")), 5);
-    let q = (1, format("x"));
-    assert_eq(*t.get(&q).unwrap(), 5);
-    let q2 = (2, format("x"));
-    assert(t.get(&q2).is_none());
-}
-
-test fn sets() {
-    var s: HashSet<i64> = HashSet.new();
-    assert(s.insert(5));
-    assert(s.insert(6));
-    assert(!s.insert(5));
-    let five: i64 = 5;
-    let seven: i64 = 7;
-    assert(s.contains(&five));
-    assert(!s.contains(&seven));
-    assert_eq(s.len(), 2);
-    assert(s.remove(&five));
-    assert(!s.remove(&five));
-    assert_eq(s.as_slice()[0], 6);
-    let six: i64 = 6;
-    assert_eq(s.get_index_of(&six).unwrap(), 0);
-    s.clear();
-    assert(s.is_empty());
-}
-
-test fn str_maps() {
-    var m: StrMap<i64> = StrMap.with_capacity(2);
-    let text = format("the cat and the dog and the bird");
-    var n = 0;
-    var a: i64 = 0;
-    for i in 0..text.len + 1 {
-        if i == text.len || text[i] == ' ' {
-            *m.get_or_insert_with(text[a..i], || 0) += 1;
-            n += 1;
-            a = i + 1;
-        }
-    }
-    assert_eq(n, 8);
-    assert_eq(m.len(), 5);
-    assert_eq(*m.get("the").unwrap(), 3);
-    assert_eq(*m.get("and").unwrap(), 2);
-    assert(m.get("fish").is_none());
-    assert_eq(m.keys()[1][..], "cat");
-    assert_eq(m.get_index_of("dog").unwrap(), 3);
-    assert_eq(m.insert("dog", 9).unwrap(), 1);
-    *m.get_mut("dog").unwrap() += 1;
-    assert_eq(*m.value_at(3), 10);
-    assert_eq(m.remove("cat").unwrap(), 1);
-    assert_eq(m.keys()[1][..], "bird");
-    free(text);
-    m.clear();
-    assert(m.is_empty());
-}
-
-test fn interning() {
-    var s = StrSet.new();
-    assert_eq(s.intern("fn"), 0);
-    assert_eq(s.intern("main"), 1);
-    assert_eq(s.intern("fn"), 0);
-    let word = format("main");
-    assert_eq(s.intern(word[..]), 1);
-    free(word);
-    assert_eq(s.as_slice()[1][..], "main");
-    assert(s.contains("fn") && !s.contains("x"));
-    assert(s.insert("x"));
-    assert(!s.insert("x"));
-    assert_eq(s.len(), 3);
-    assert(s.remove("fn"));
-    assert_eq(s.get_index_of("x").unwrap(), 0);
 }

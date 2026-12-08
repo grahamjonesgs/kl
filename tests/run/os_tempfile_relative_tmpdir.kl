@@ -1,0 +1,16 @@
+// SH0: a relative $TMPDIR is ignored (the temporary file goes to /tmp).
+use os;
+use process;
+
+fn main() -> Result<(), os.Error> {
+    let t = process.temp_file("sh0-", "")?;
+    print(t.path[0..9], "\n");
+    t.file.close()?;
+    os.remove(t.path)?;
+    free(t.path);
+    Ok(())
+}
+
+// targets: x86 linux
+// env: TMPDIR=relative/dir
+// out: /tmp/sh0-

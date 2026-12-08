@@ -1,0 +1,7 @@
+pub struct Hasher {
+    x: i64,
+}
+
+pub fn one() -> i64 {
+    1
+}

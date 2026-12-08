@@ -391,7 +391,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
 
     let clang = clang.unwrap();
     if opts.lib {
-        return build_library(opts, &clang, &tmp.0, &ll_path, &rt_path, mmio, &header).map(|()| tests);
+        return build_library(opts, &clang, &tmp.0, &ll_path, &rt_path, mmio, &header, ll.contains(PROCESS_SYM)).map(|()| tests);
     }
     // The program's C files, each compiled on its own (the runtime's -D
     // options below aren't theirs), at the program's level, with -g too.
@@ -416,7 +416,7 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
         .args(&objects)
         .arg("-o")
         .arg(&opts.output);
-    cmd.args(runtime_defines(opts, mmio));
+    cmd.args(runtime_defines(opts, mmio, ll.contains(PROCESS_SYM)));
     if opts.target == Target::KlausscpuLinux {
         // Static, as when K1 started: the executable runs on any of the
         // board's images (the board's clang links static ones too).
@@ -434,8 +434,15 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
 }
 
 /// The `-D` options runtime/klrt.c is compiled with for a hosted build.
-fn runtime_defines(opts: &BuildOptions, mmio: Mmio) -> Vec<&'static str> {
+/// A symbol the IR of a program that loads lib/process.kl declares (and no other does): the
+/// runtime's process helpers (klrt.c's KL_PROCESS part) are compiled only for it.
+const PROCESS_SYM: &str = "@kl_os_spawn";
+
+fn runtime_defines(opts: &BuildOptions, mmio: Mmio, process: bool) -> Vec<&'static str> {
     let mut v = Vec::new();
+    if process {
+        v.push("-DKL_PROCESS");
+    }
     if opts.leak_check || opts.checked {
         v.push("-DKL_LEAK_CHECK");
     }
@@ -459,7 +466,7 @@ const LIB_BAREMETAL: &str = "klc: a library for C (--lib) is for x86_64-linux an
 /// constructor that sets the runtime up), the runtime's, compiled as for a
 /// program, and the C files' objects, in one archive (`opts.output`,
 /// `libNAME.a`), with the C header of the exports beside it (`NAME.h`).
-fn build_library(opts: &BuildOptions, clang: &Path, dir: &Path, ll: &Path, klrt: &Path, mmio: Mmio, header: &str) -> Result<(), String> {
+fn build_library(opts: &BuildOptions, clang: &Path, dir: &Path, ll: &Path, klrt: &Path, mmio: Mmio, header: &str, process: bool) -> Result<(), String> {
     let mut objects = Vec::new();
     let mut cmd = Command::new(clang);
     let prog = dir.join("prog.o");
@@ -468,7 +475,7 @@ fn build_library(opts: &BuildOptions, clang: &Path, dir: &Path, ll: &Path, klrt:
     objects.push(prog);
     let rt = dir.join("klrt.o");
     let mut cmd = Command::new(clang);
-    cmd.arg(format!("-O{}", opts.opt)).arg("-c").arg(klrt).arg("-o").arg(&rt).args(runtime_defines(opts, mmio));
+    cmd.arg(format!("-O{}", opts.opt)).arg("-c").arg(klrt).arg("-o").arg(&rt).args(runtime_defines(opts, mmio, process));
     if opts.debug {
         cmd.arg("-g");
     }

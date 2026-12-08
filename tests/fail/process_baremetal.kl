@@ -1,0 +1,11 @@
+// SH0: the process module is for Linux: on bare metal `use process;` is an error (one error:
+// klc's own `use os;` inside it isn't reported).
+use process;
+
+fn main() {
+    print(process.is_dir("/"), "\n");
+}
+
+// flags: --target klausscpu-none
+// error: process_baremetal.kl:3:1: error: module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+// error: help: build with `--target klausscpu-linux`
