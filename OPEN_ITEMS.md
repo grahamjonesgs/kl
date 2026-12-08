@@ -3139,13 +3139,20 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
 19. **No 128-bit integers**: klc's `u128`/`i128` literal values are a two-word `Wide` (klk/wide.kl);
     harmless, as the parser does no 128-bit arithmetic beyond negation.
 20. **A module's name can't name a local, a parameter or a function** of a file that uses it (`use
-    syms;` with a parameter `syms`; `use modules;` with a function `modules`). Workaround: the module
-    is `symtab`, the dump function `loaded` (klk/symtab.kl).
+    syms;` with a parameter `syms`; `use modules;` with a function `modules`). A deliberate rule, with
+    its own message and note ("`syms.x` must mean one thing"), so a cost, not a limit (the built
+    review's NIT 4). klk's module is `symtab`, its dump function `loaded` (klk/symtab.kl).
 21. **`main` runs on the default 8 MB stack**, and Kl can't ask for more (klc runs its phases on a
-    64 MB thread). klc's patterns have no depth limit; klk's parser frames are larger, so klk takes
-    ~3,000-deep patterns on 8 MB and needs 32 to 64 MB for 20,000 (klc 64 MB). The oracle runs klk
-    with a 64 MB stack limit (`--stack`, default 64); `ulimit -s 65536` does it by hand
-    (klk/parser.kl `pattern`).
+    64 MB thread). klc's patterns have no depth limit (every other nesting is bounded by MAX_NESTING,
+    512, which needs at most ~3 MB). Measured by bisection (the built review, x86-64): klk takes
+    ~2,800 pattern levels on 8 MB and ~22,700 on 64 MB; klc ~32,700. Past its limit klk dies with a
+    **bare SIGSEGV** and no message (klc: "has overflowed its stack", SIGABRT). The oracle runs klk
+    with a 64 MB stack limit (`--stack`, default 64); its edge files include 2,700 and 20,000 levels
+    (equal) and 25,000 (a recorded known difference, which the harness checks still differs). An
+    option, for Graham (it newly refuses programs, so it is a governing-rule exception): give
+    `pattern` klc's `nested` guard in both parser.rs and parser.kl; then 512 levels fit main's 8 MB
+    and klk and klc agree up to the shared limit. SH4 needs it or a measured stack on the board
+    (SELF_HOSTING_PLAN §4 SH4). (klk/parser.kl `pattern`.)
 
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
