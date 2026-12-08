@@ -1,0 +1,112 @@
+//! ASCII character classes and digits (`use ascii;`), for lexers: bytes (`u8`) in, no
+//! allocation. Pure code: every target.
+//! ```kl
+//! use ascii;
+//!
+//! fn main() {
+//!     assert(ascii.is_ident_start('_'));
+//!     assert_eq(ascii.digit_value('f', 16), Some(15));
+//!     assert_eq(ascii.digit_value('g', 16), None);
+//!     assert_eq(ascii.len_utf8(0xE2), 3);
+//! }
+//! ```
+
+/// Is `c` '0' to '9'?
+pub fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+/// Is `c` a decimal or hex digit?
+pub fn is_hex_digit(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+pub fn is_upper(c: u8) -> bool {
+    c >= 'A' && c <= 'Z'
+}
+
+pub fn is_lower(c: u8) -> bool {
+    c >= 'a' && c <= 'z'
+}
+
+/// Is `c` an ASCII letter?
+pub fn is_alpha(c: u8) -> bool {
+    is_upper(c) || is_lower(c)
+}
+
+pub fn is_alnum(c: u8) -> bool {
+    is_alpha(c) || is_digit(c)
+}
+
+/// Can `c` start an identifier: a letter or `_`?
+pub fn is_ident_start(c: u8) -> bool {
+    is_alpha(c) || c == '_'
+}
+
+/// Can `c` continue an identifier: a letter, a digit or `_`?
+pub fn is_ident(c: u8) -> bool {
+    is_alnum(c) || c == '_'
+}
+
+/// `c`'s value as a digit in `base` (2 to 36; digits, then letters of either case), if it
+/// is one.
+pub fn digit_value(c: u8, base: i64) -> Option<i64> {
+    var v: i64 = 99;
+    if is_digit(c) {
+        v = (c - '0') as i64;
+    } else if is_lower(c) {
+        v = (c - 'a') as i64 + 10;
+    } else if is_upper(c) {
+        v = (c - 'A') as i64 + 10;
+    }
+    if v < base {
+        Some(v)
+    } else {
+        None
+    }
+}
+
+/// The unsigned integer `s` writes in `base` (2 to 36): digits only, no sign, no prefix, no
+/// `_`. `Err(Empty)` for an empty str, `Err(Bad)` for another byte, `Err(TooBig)` past
+/// u64's range (exactly: u64's maximum is accepted).
+pub fn parse_u64(s: str, base: i64) -> Result<u64, ParseError> {
+    if s.len == 0 {
+        return Err(ParseError.Empty);
+    }
+    var m: u64 = 0;
+    for i in 0..s.len {
+        let Some(d) = digit_value(s[i], base) else {
+            return Err(ParseError.Bad);
+        };
+        let b = base as u64;
+        if m > (0xFFFF_FFFF_FFFF_FFFF - d as u64) / b {
+            return Err(ParseError.TooBig);
+        }
+        m = m * b + d as u64;
+    }
+    Ok(m)
+}
+
+/// Why `parse_u64` couldn't read a number.
+pub enum ParseError {
+    /// An empty str.
+    Empty,
+    /// A byte that isn't a digit of the base.
+    Bad,
+    /// Past u64's range.
+    TooBig,
+}
+
+/// How many bytes the UTF-8 character that starts with byte `lead` has (1 for ASCII; 1 as
+/// well for a byte that can't start a character, so a scanner moves on).
+pub fn len_utf8(lead: u8) -> i64 {
+    if lead >= 0xF0 && lead < 0xF8 {
+        4
+    } else if lead >= 0xE0 && lead < 0xF0 {
+        3
+    } else if lead >= 0xC0 && lead < 0xE0 {
+        2
+    } else {
+        1
+    }
+}

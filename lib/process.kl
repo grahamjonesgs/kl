@@ -1,0 +1,409 @@
+//! Running programs, temporary files and paths (`use process;`), Rust's `std::process` shape
+//! as far as Kl goes. For the Linux targets only (x86_64-linux and klausscpu-linux), like
+//! `os`, which it uses for `os.Error` and `os.File`.
+//!
+//! `Command.new(program)` takes the program's name (looked up in `PATH`) and its arguments one
+//! by one, with no shell in between. Each builder method **takes the command and gives it
+//! back**, so a chain works on a temporary (`Command.new("ls").arg("-l").status()`) and a
+//! loop writes `c = c.arg(a)`. `status()` runs the program with this process's standard
+//! streams; `output()` runs it with standard input from /dev/null and captures what it
+//! writes to standard output and error, both at once, so a child that fills one pipe
+//! doesn't wait on a parent reading the other. What `print` buffered is written before
+//! the program starts, so the output stays in order.
+//! ```kl no_run
+//! use process;
+//!
+//! fn main() -> Result<(), os.Error> {
+//!     let out = process.Command.new("echo").arg("hello").output()?;
+//!     assert(out.status.success());
+//!     assert_eq(out.stdout, "hello\n");
+//!     Ok(())
+//! }
+//! ```
+//! A temporary file's name is random, the file is made new (`O_EXCL`) with mode 0600, and a
+//! temporary directory has mode 0700, in `$TMPDIR` if that is an absolute path, else `/tmp`.
+//! The caller closes the file and removes it (`os.remove`, `process.remove_dir`).
+use os;
+use c;
+
+extern fn read(fd: i32, buf: *u8, n: u64) -> i64;
+extern fn close(fd: i32) -> i32;
+extern fn poll(fds: *Pollfd, n: u64, ms: i32) -> i32;
+extern fn realpath(path: *const u8, out: *u8) -> *raw u8;
+extern fn __errno_location() -> *raw i32;
+
+extern fn kl_os_spawn(prog: *const u8, argv: *const u8, argc: i64, capture: i64, fds: *i64) -> i64;
+extern fn kl_os_wait(pid: i64) -> i64;
+extern fn kl_os_mktemp(tmpl: *u8, suffix_len: i64, dir: i64) -> i64;
+extern fn kl_os_filetype(path: *const u8) -> i64;
+extern fn kl_os_rmdir(path: *const u8) -> i64;
+extern fn kl_os_files(delta: i64);
+
+/// C's `struct pollfd`.
+struct Pollfd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+let EINTR: i64 = 4;
+let EINVAL: i64 = 22;
+let POLLIN: i16 = 1;
+
+fn has_nul(s: str) -> bool {
+    for b in s {
+        if b == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn last_errno() -> i64 {
+    let e = unsafe { *__errno_location() };
+    e as i64
+}
+
+// ---- how a program ended -----------------------------------------------------
+
+/// How a program ended: with an exit code, or killed by a signal.
+pub struct ExitStatus {
+    /// The runtime's code: 0 to 255 for an exit, 256 + the signal (+ 128 if it dumped core).
+    raw: i64,
+}
+
+impl ExitStatus {
+    /// Did it exit with code 0?
+    pub fn success(self) -> bool {
+        self.raw == 0
+    }
+
+    /// The exit code, unless a signal ended it.
+    pub fn code(self) -> Option<i64> {
+        if self.raw < 256 {
+            Some(self.raw)
+        } else {
+            None
+        }
+    }
+
+    /// The signal that ended it, if one did.
+    pub fn signal(self) -> Option<i64> {
+        if self.raw >= 256 {
+            Some((self.raw - 256) % 128)
+        } else {
+            None
+        }
+    }
+
+    /// Did a signal end it, with a core dump?
+    pub fn core_dumped(self) -> bool {
+        self.raw >= 256 + 128
+    }
+}
+
+fn signal_name(n: i64) -> str {
+    match n {
+        1 => " (SIGHUP)",
+        2 => " (SIGINT)",
+        3 => " (SIGQUIT)",
+        4 => " (SIGILL)",
+        6 => " (SIGABRT)",
+        7 => " (SIGBUS)",
+        8 => " (SIGFPE)",
+        9 => " (SIGKILL)",
+        11 => " (SIGSEGV)",
+        13 => " (SIGPIPE)",
+        14 => " (SIGALRM)",
+        15 => " (SIGTERM)",
+        _ => "",
+    }
+}
+
+/// "exit status: 3", or "signal: 9 (SIGKILL)" (and " (core dumped)"): Rust's text.
+impl Display for ExitStatus {
+    fn fmt(self, f: *Formatter) {
+        var s: String = [];
+        match self.signal() {
+            Some(n) => {
+                append(&s, "signal: ", n, signal_name(n));
+                if self.core_dumped() {
+                    append(&s, " (core dumped)");
+                }
+            }
+            None => append(&s, "exit status: ", self.raw),
+        }
+        f.write(s);
+        free(s);
+    }
+}
+
+/// What `Command.output` captured: how the program ended, and what it wrote to standard
+/// output and error (bytes: a String holds any).
+pub struct Output {
+    status: ExitStatus,
+    stdout: String,
+    stderr: String,
+}
+
+// ---- Command --------------------------------------------------------------
+
+/// A program to run, with its arguments (`Command.new("clang").arg("-c").arg("a.c")`).
+pub struct Command {
+    prog: String,
+    /// The arguments, each followed by a NUL byte.
+    argv: String,
+    n: i64,
+    /// Did the program's name or an argument hold a NUL byte (it can't be passed)?
+    bad: bool,
+}
+
+impl Command {
+    /// A command that runs `program` (looked up in `PATH` if it has no `/`).
+    pub fn new(program: str) -> Command {
+        Command { prog: format(program), argv: [], n: 0, bad: has_nul(program) }
+    }
+
+    /// Adds an argument. (One with a NUL byte makes `status` and `output` fail with EINVAL.)
+    pub fn arg(self: Self, a: str) -> Command {
+        var cmd = self;
+        if has_nul(a) {
+            cmd.bad = true;
+        }
+        append(&cmd.argv, a, "\0");
+        cmd.n += 1;
+        cmd
+    }
+
+    /// Adds each of `xs` as an argument.
+    pub fn args(self: Self, xs: []const str) -> Command {
+        var cmd = self;
+        for i in 0..xs.len {
+            cmd = cmd.arg(xs[i]);
+        }
+        cmd
+    }
+
+    /// Runs it with this process's standard input, output and error, and waits for it.
+    /// `Err` if it can't be started (`e.kind()` is `NotFound` for a missing program).
+    pub fn status(self: Self) -> Result<ExitStatus, os.Error> {
+        if self.bad {
+            return Err(os.Error { errno: EINVAL });
+        }
+        let pid = self.start(false, null)?;
+        let r = unsafe { kl_os_wait(pid) };
+        if r < 0 {
+            return Err(os.Error { errno: -r });
+        }
+        Ok(ExitStatus { raw: r })
+    }
+
+    /// Runs it with standard input from /dev/null, captures its standard output and error,
+    /// and waits for it.
+    pub fn output(self: Self) -> Result<Output, os.Error> {
+        if self.bad {
+            return Err(os.Error { errno: EINVAL });
+        }
+        var fds: [2]i64 = [-1; 2];
+        let pid = self.start(true, &fds[0])?;
+        var out: String = [];
+        var err: String = [];
+        let failed = drain(fds[0] as i32, fds[1] as i32, &out, &err);
+        // Both read ends are closed now, so a child still writing gets EPIPE and ends: the
+        // wait can't hang.
+        let r = unsafe { kl_os_wait(pid) };
+        if failed != 0 {
+            free(out);
+            free(err);
+            return Err(os.Error { errno: failed });
+        }
+        if r < 0 {
+            free(out);
+            free(err);
+            return Err(os.Error { errno: -r });
+        }
+        Ok(Output { status: ExitStatus { raw: r }, stdout: out, stderr: err })
+    }
+
+    /// Starts the program: its pid, or the error.
+    fn start(self, capture: bool, fds: *i64) -> Result<i64, os.Error> {
+        let prog = c.string(self.prog[..]);
+        // `argv` is empty for no arguments: any pointer will do then, none is read.
+        let args = c.string(self.argv[..]);
+        let pid = unsafe { kl_os_spawn(c.ptr(prog), &args[0], self.n, if capture { 1 } else { 0 }, fds) };
+        free(prog);
+        free(args);
+        if pid < 0 {
+            return Err(os.Error { errno: -pid });
+        }
+        Ok(pid)
+    }
+}
+
+/// Reads the pipes `a` and `b` to their ends together, into `x` and `y`, and closes them:
+/// 0, or the errno that stopped it.
+fn drain(a: i32, b: i32, x: *String, y: *String) -> i64 {
+    var buf: [16384]u8 = [0; 16384];
+    var p = [Pollfd { fd: a, events: POLLIN, revents: 0 }, Pollfd { fd: b, events: POLLIN, revents: 0 }];
+    var failed: i64 = 0;
+    while (p[0].fd >= 0 || p[1].fd >= 0) && failed == 0 {
+        // poll isn't restarted by SA_RESTART: the `every` timer's SIGALRM ends it with EINTR.
+        let r = unsafe { poll(&p[0], 2, -1) };
+        if r < 0 {
+            let e = last_errno();
+            if e != EINTR {
+                failed = e;
+            }
+            continue;
+        }
+        for i in 0..2 {
+            if p[i].fd >= 0 && p[i].revents != 0 {
+                let n = unsafe { read(p[i].fd, &buf[0], 16384) };
+                if n < 0 && last_errno() == EINTR {
+                    continue;
+                }
+                if n <= 0 {
+                    // The end (or an error on this pipe: what came is all there will be).
+                    unsafe { close(p[i].fd); }
+                    p[i].fd = -1;
+                } else if i == 0 {
+                    append(x, buf[0..n] as str);
+                } else {
+                    append(y, buf[0..n] as str);
+                }
+            }
+        }
+    }
+    for i in 0..2 {
+        if p[i].fd >= 0 {
+            unsafe { close(p[i].fd); }
+        }
+    }
+    failed
+}
+
+// ---- temporary files ------------------------------------------------------
+
+/// A temporary file, open for reading and writing, and where it is. The caller closes the
+/// file and removes `path` with `os.remove`.
+pub struct TempFile {
+    file: os.File,
+    path: String,
+}
+
+/// `$TMPDIR` if it is an absolute path, else "/tmp".
+fn tmp_dir() -> String {
+    if let Some(d) = os.getenv("TMPDIR") {
+        if d.len > 0 && d[0] == '/' && !has_nul(d) {
+            return format(d);
+        }
+    }
+    format("/tmp")
+}
+
+/// Makes the template `<dir>/<prefix>XXXXXX<suffix>` real: the descriptor (0 for a
+/// directory) and the name, or the errno.
+fn make(prefix: str, suffix: str, dir: bool) -> Result<(i64, String), os.Error> {
+    for i in 0..prefix.len {
+        if prefix[i] == '/' {
+            return Err(os.Error { errno: EINVAL });
+        }
+    }
+    for i in 0..suffix.len {
+        if suffix[i] == '/' {
+            return Err(os.Error { errno: EINVAL });
+        }
+    }
+    if has_nul(prefix) || has_nul(suffix) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let d = tmp_dir();
+    var t: String = [];
+    append(&t, d, "/", prefix, "XXXXXX", suffix);
+    free(d);
+    var b = c.string(t[..]);
+    let r = unsafe { kl_os_mktemp(&b[0], suffix.len, if dir { 1 } else { 0 }) };
+    if r < 0 {
+        free(b);
+        free(t);
+        return Err(os.Error { errno: -r });
+    }
+    // The name the C library chose, replacing the template's.
+    let name = format(c.str_in(b[..]));
+    free(b);
+    free(t);
+    Ok((r, name))
+}
+
+/// Makes a new file in the temporary directory, named `<prefix>` then six random letters
+/// and digits then `<suffix>` (neither may hold a `/`), open for reading and writing.
+pub fn temp_file(prefix: str, suffix: str) -> Result<TempFile, os.Error> {
+    let (fd, path) = make(prefix, suffix, false)?;
+    unsafe { kl_os_files(1); }
+    Ok(TempFile { file: os.File { fd: fd as i32, open: true, ahead: null, have: 0, at: 0 }, path: path })
+}
+
+/// Makes a new directory in the temporary directory, named `<prefix>` then six random
+/// letters and digits: its path.
+pub fn temp_dir(prefix: str) -> Result<String, os.Error> {
+    let (_, path) = make(prefix, "", true)?;
+    Ok(path)
+}
+
+/// Removes the empty directory at `path` (`os.remove` is for files).
+pub fn remove_dir(path: str) -> Result<(), os.Error> {
+    if has_nul(path) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let p = c.string(path);
+    let r = unsafe { kl_os_rmdir(c.ptr(p)) };
+    free(p);
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(())
+}
+
+// ---- paths ------------------------------------------------------------------
+
+/// What kind of thing `path` names (following links): 1 a file, 2 a directory, 3 other, 0
+/// if there is nothing (or it can't be looked at).
+fn kind(path: str) -> i64 {
+    if has_nul(path) {
+        return 0;
+    }
+    let p = c.string(path);
+    let r = unsafe { kl_os_filetype(c.ptr(p)) };
+    free(p);
+    if r < 0 {
+        0
+    } else {
+        r
+    }
+}
+
+/// Is there a regular file at `path`?
+pub fn is_file(path: str) -> bool {
+    kind(path) == 1
+}
+
+/// Is there a directory at `path`?
+pub fn is_dir(path: str) -> bool {
+    kind(path) == 2
+}
+
+/// `path` made absolute, with its links and `.` and `..` resolved; the file must exist.
+pub fn canonicalize(path: str) -> Result<String, os.Error> {
+    if has_nul(path) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let p = c.string(path);
+    var buf: [4097]u8 = [0; 4097];
+    let r = unsafe { realpath(c.ptr(p), &buf[0]) };
+    let e = last_errno();
+    free(p);
+    if r == null {
+        return Err(os.Error { errno: e });
+    }
+    Ok(format(c.str_in(buf[..])))
+}

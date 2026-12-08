@@ -1460,6 +1460,11 @@ impl Globals {
         self.mods.list.iter().position(|m| m.builtin && m.name == "os")
     }
 
+    /// The module of klc's library `process` (SH0), if the program uses it.
+    pub fn process_module(&self) -> Option<usize> {
+        self.mods.list.iter().position(|m| m.builtin && m.name == "process")
+    }
+
     /// `no_view_in` for an owner's element type (milestone LT-S, rule 1,
     /// plan §38.5.11): an owner may hold views (`[dyn]S`, `[2]S`, `box S`,
     /// `[dyn]*[dyn]i64`), but no view closure or V-a view instance (LD62),
@@ -1747,6 +1752,21 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
                     Diag::error(*span, "module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)")
                         .note(None, "on bare metal there is no operating system: no arguments, files, environment or exit status")
                         .help("for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`"),
+                );
+            }
+        }
+    }
+
+    // 0b. klc's `process` library is for Linux too (SH0).
+    if opts.baremetal
+        && let Some(pm) = g.process_module()
+    {
+        for m in &g.mods.list {
+            for (_, _, span) in m.uses.iter().filter(|(n, id, _)| n == "process" && *id == Some(pm)) {
+                diags.push(
+                    Diag::error(*span, "module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)")
+                        .note(None, "on bare metal there is no operating system: no processes to run and no temporary files")
+                        .help("build with `--target klausscpu-linux`"),
                 );
             }
         }
@@ -2632,7 +2652,11 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
         // klc's own IR never declares (milestone S); its `text` and `fmt`
         // libraries the `kl_f64_` ones (milestone N).
         let os_runtime = !export
-            && ((sym.starts_with("kl_os_") && g.os_module() == Some(g.mods.at(f.name.span.lo)))
+            && ((sym.starts_with("kl_os_") && {
+                // lib/process.kl (SH0) calls the runtime's spawn and temp-file helpers.
+                let at = g.mods.at(f.name.span.lo);
+                g.os_module() == Some(at) || g.process_module() == Some(at)
+            })
                 || (sym.starts_with("kl_f64_") && {
                     let m = &g.mods.list[g.mods.at(f.name.span.lo)];
                     m.builtin || m.own_library

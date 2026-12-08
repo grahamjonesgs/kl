@@ -314,7 +314,7 @@ pub const PRELUDE: &str = "$prelude";
 /// The libraries that yield to a program's own module of their name:
 /// those added from milestone W on (WD24), and `atomic` (milestone Q2's,
 /// Graham's reversal of its n6 in milestone X).
-const YIELDING: &[&str] = &["cmp", "atomic", "ops", "num", "fixed", "iter"];
+const YIELDING: &[&str] = &["cmp", "atomic", "ops", "num", "fixed", "iter", "hash", "collections", "process", "ascii"];
 pub const CMP: &str = "$cmp";
 
 /// The libraries klc loads under an internal identity (`$cmp`, and

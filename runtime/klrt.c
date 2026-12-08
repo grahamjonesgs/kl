@@ -28,7 +28,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <spawn.h>
+#include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #endif
@@ -801,6 +804,180 @@ void kl_os_files(int64_t delta)
 _Noreturn void kl_os_exit(int64_t code)
 {
 	kl_exit((int)code);
+}
+
+/*
+ * ---- the process module (lib/process.kl, SH0) --------------------------
+ *
+ * Running a program, waiting for it, and making temporary files. Kl does
+ * the rest (the poll loop that drains the pipes, the Strings).
+ */
+extern char **environ;
+
+/* A pipe whose two ends are at least 3 and close-on-exec: the child's
+ * descriptors 0 to 2 are set up by dup2, and a pipe end that happened to
+ * be 1 or 2 (a parent with a closed standard stream) would be overwritten
+ * or kept open by it. 0 or -errno. */
+static int pipe_high(int fds[2])
+{
+	if (pipe(fds) < 0)
+		return -errno;
+	for (int i = 0; i < 2; i++) {
+		int fd = fcntl(fds[i], F_DUPFD_CLOEXEC, 3);
+		if (fd < 0) {
+			int e = errno;
+			close(fds[0]);
+			close(fds[1]);
+			return -e;
+		}
+		close(fds[i]);
+		fds[i] = fd;
+	}
+	return 0;
+}
+
+/*
+ * Starts `prog` (looked up in PATH) with the arguments argv_nul holds, each
+ * ended by a NUL byte (argc of them; argv[0] is `prog`). Standard input is
+ * /dev/null when `capture` is set, else inherited, and with `capture`
+ * standard output and error are pipes, whose read ends go to fds[0] and
+ * fds[1]; otherwise all three are inherited. What `print` buffered is
+ * written first, so a child's output follows it in order. The child has
+ * an empty signal mask and the default SIGPIPE and SIGALRM. The pid, or
+ * -errno.
+ */
+int64_t kl_os_spawn(const char *prog, const char *argv_nul, int64_t argc, int64_t capture, int64_t *fds)
+{
+	flush_stdout();
+	char **argv = calloc((size_t)argc + 2, sizeof *argv);
+	if (!argv)
+		return -ENOMEM;
+	argv[0] = (char *)prog;
+	const char *p = argv_nul;
+	for (int64_t i = 0; i < argc; i++) {
+		argv[i + 1] = (char *)p;
+		p += strlen(p) + 1;
+	}
+	int out[2] = {-1, -1}, err[2] = {-1, -1};
+	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t at;
+	int rc = posix_spawn_file_actions_init(&fa);
+	if (rc) {
+		free(argv);
+		return -rc;
+	}
+	rc = posix_spawnattr_init(&at);
+	if (rc) {
+		posix_spawn_file_actions_destroy(&fa);
+		free(argv);
+		return -rc;
+	}
+	sigset_t none, dfl;
+	sigemptyset(&none);
+	sigemptyset(&dfl);
+	sigaddset(&dfl, SIGPIPE);
+	sigaddset(&dfl, SIGALRM);
+	posix_spawnattr_setsigmask(&at, &none);
+	posix_spawnattr_setsigdefault(&at, &dfl);
+	posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+	pid_t pid = -1;
+	if (capture) {
+		rc = pipe_high(out);
+		if (rc == 0) {
+			rc = pipe_high(err);
+			if (rc) {
+				close(out[0]);
+				close(out[1]);
+				out[0] = out[1] = -1;
+			}
+		}
+		if (rc) {
+			rc = -rc;
+		} else {
+			rc = posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+			if (!rc)
+				rc = posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+			if (!rc)
+				rc = posix_spawn_file_actions_adddup2(&fa, err[1], 2);
+		}
+	}
+	if (!rc)
+		rc = posix_spawnp(&pid, prog, &fa, &at, argv, environ);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&at);
+	free(argv);
+	if (out[1] >= 0) {
+		close(out[1]);
+		close(err[1]);
+	}
+	if (rc) {
+		if (out[0] >= 0) {
+			close(out[0]);
+			close(err[0]);
+		}
+		return -(int64_t)rc;
+	}
+	if (capture) {
+		fds[0] = out[0];
+		fds[1] = err[0];
+	}
+	return pid;
+}
+
+/* Waits for `pid`: its exit code (0 to 255), 256 plus the signal that
+ * ended it (+ 128 more if it dumped core), or -errno. */
+int64_t kl_os_wait(int64_t pid)
+{
+	int st;
+	pid_t r;
+	do
+		r = waitpid((pid_t)pid, &st, 0);
+	while (r < 0 && errno == EINTR);
+	if (r < 0)
+		return -(int64_t)errno;
+	if (WIFEXITED(st))
+		return WEXITSTATUS(st);
+	if (WIFSIGNALED(st)) {
+		int64_t v = 256 + WTERMSIG(st);
+#ifdef WCOREDUMP
+		if (WCOREDUMP(st))
+			v += 128;
+#endif
+		return v;
+	}
+	return 256;
+}
+
+/* Makes a file (`dir` 0) or a directory (`dir` 1) from the template in
+ * `tmpl`, a NUL-ended "...XXXXXX" (then `suffix_len` more bytes for a
+ * file), rewriting it in place: the file's descriptor (close-on-exec), 0
+ * for a directory, or -errno. The names are random and the file is
+ * created with O_EXCL and mode 0600 (the directory 0700). */
+int64_t kl_os_mktemp(char *tmpl, int64_t suffix_len, int64_t dir)
+{
+	if (dir)
+		return mkdtemp(tmpl) ? 0 : -(int64_t)errno;
+	int fd = mkstemps(tmpl, (int)suffix_len);
+	if (fd < 0)
+		return -(int64_t)errno;
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+	return fd;
+}
+
+/* What `path` is, following links: 1 a file, 2 a directory, 3 something
+ * else, or -errno. */
+int64_t kl_os_filetype(const char *path)
+{
+	struct stat st;
+	if (stat(path, &st) < 0)
+		return -(int64_t)errno;
+	return S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : 3;
+}
+
+/* rmdir. 0 or -errno. */
+int64_t kl_os_rmdir(const char *path)
+{
+	return rmdir(path) < 0 ? -(int64_t)errno : 0;
 }
 #endif
 

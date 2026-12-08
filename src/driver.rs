@@ -26,6 +26,11 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("os", include_str!("../lib/os.kl")),
     ("cpu", include_str!("../lib/cpu.kl")),
     ("atomic", include_str!("../lib/atomic.kl")),
+    // SH0: added before `iter`, since CMP_KL and the others below are indexed from the end.
+    ("hash", include_str!("../lib/hash.kl")),
+    ("collections", include_str!("../lib/collections.kl")),
+    ("process", include_str!("../lib/process.kl")),
+    ("ascii", include_str!("../lib/ascii.kl")),
     ("iter", include_str!("../lib/iter.kl")),
     ("fixed", include_str!("../lib/fixed.kl")),
     ("ops", include_str!("../lib/ops.kl")),

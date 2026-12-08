@@ -1,0 +1,182 @@
+//! Hashing for the tables of `collections` (`use hash;`): the `Hash` trait, `Hasher`, and the
+//! hash of a str. Pure code: every target, nothing allocated.
+//!
+//! **The hash is fixed.** There is no seed and no randomness: the same key gives the same
+//! hash in every run and on every target, so a table's behaviour depends only on what is put
+//! in it (and `collections` keeps entries in insertion order, so even its iteration order
+//! doesn't depend on the hash). The function is FxHash's step (a rotate, an xor and a
+//! multiplication) over 8-byte words, then a finalizer that mixes the high bits down, since
+//! a table picks its slot from the low bits. It is made for compilers and tools whose keys
+//! come from the program, **not for keys an attacker chooses** (no resistance to
+//! collision attacks), and it is not a stable format: don't store its values.
+//!
+//! A key type writes `impl hash.Hash for T` (and has `Eq`, which the prelude gives or
+//! `impl Eq` states). Rust's `Hash::hash<H: Hasher>(&self, state: &mut H)` has a generic
+//! method; here there is one `Hasher`, so `hash` isn't generic.
+//! ```kl
+//! use hash;
+//!
+//! struct Point { x: i64, y: i64 }
+//!
+//! impl hash.Hash for Point {
+//!     fn hash(self, h: *hash.Hasher) {
+//!         self.x.hash(h);
+//!         self.y.hash(h);
+//!     }
+//! }
+//!
+//! fn main() {
+//!     let p = Point { x: 1, y: 2 };
+//!     let q = Point { x: 1, y: 2 };
+//!     assert_eq(hash.hash_key(&p), hash.hash_key(&q));
+//! }
+//! ```
+
+/// The state of a hash being computed: `Hash::hash` feeds it with `write_u64` and
+/// `write`, and `finish` reads the result.
+pub struct Hasher {
+    state: u64,
+}
+
+impl Hasher {
+    /// A new hasher (always the same starting state).
+    pub fn new() -> Hasher {
+        Hasher { state: 0 }
+    }
+
+    /// Mixes in one 64-bit word.
+    pub fn write_u64(var self, w: u64) {
+        self.state = ((self.state << 5) | (self.state >> 59)) ^ w;
+        self.state = self.state * 0x517cc1b727220a95;
+    }
+
+    /// Mixes in `bytes` (a str or a String is bytes too): 8 bytes at a time, as
+    /// little-endian words (the same on every target), the last word zero-padded, then
+    /// the length, so "a" and "a\0" differ.
+    pub fn write(var self, bytes: []const u8) {
+        var i: i64 = 0;
+        while i < bytes.len {
+            var w: u64 = 0;
+            var k: i64 = 0;
+            while k < 8 && i + k < bytes.len {
+                w = w | ((bytes[i + k] as u64) << (8 * k as u64));
+                k += 1;
+            }
+            self.write_u64(w);
+            i += 8;
+        }
+        self.write_u64(bytes.len as u64);
+    }
+
+    /// The hash of what was written (it doesn't change the hasher).
+    pub fn finish(self) -> u64 {
+        var x = self.state;
+        x = x ^ (x >> 32);
+        x = x * 0x9E3779B97F4A7C15;
+        x ^ (x >> 29)
+    }
+}
+
+/// A type whose values can be hashed: equal values (`Eq`) must feed the hasher the same
+/// words.
+pub trait Hash {
+    fn hash(self, h: *Hasher);
+}
+
+impl Hash for i8 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as i64 as u64);
+    }
+}
+impl Hash for i16 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as i64 as u64);
+    }
+}
+impl Hash for i32 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as i64 as u64);
+    }
+}
+impl Hash for i64 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as u64);
+    }
+}
+impl Hash for u8 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as u64);
+    }
+}
+impl Hash for u16 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as u64);
+    }
+}
+impl Hash for u32 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self as u64);
+    }
+}
+impl Hash for u64 {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(*self);
+    }
+}
+impl Hash for bool {
+    fn hash(self, h: *Hasher) {
+        h.write_u64(if *self { 1 } else { 0 });
+    }
+}
+impl Hash for String {
+    fn hash(self, h: *Hasher) {
+        h.write(self[..]);
+    }
+}
+impl<A: Hash, B: Hash> Hash for (A, B) {
+    fn hash(self, h: *Hasher) {
+        self.0.hash(h);
+        self.1.hash(h);
+    }
+}
+impl<A: Hash, B: Hash, C: Hash> Hash for (A, B, C) {
+    fn hash(self, h: *Hasher) {
+        self.0.hash(h);
+        self.1.hash(h);
+        self.2.hash(h);
+    }
+}
+impl<T: Hash> Hash for Option<T> {
+    fn hash(self, h: *Hasher) {
+        match *self {
+            Some(x) => {
+                h.write_u64(1);
+                x.hash(h);
+            }
+            None => h.write_u64(0),
+        }
+    }
+}
+impl<T: Hash> Hash for [dyn]T {
+    fn hash(self, h: *Hasher) {
+        for i in 0..self.len {
+            self[i].hash(h);
+        }
+        h.write_u64(self.len as u64);
+    }
+}
+
+/// The hash of a str's bytes: what a `String` of the same text hashes to, and what
+/// `collections.StrMap` uses. (A `str` can't implement `Hash`: it is a view.)
+pub fn of_str(s: str) -> u64 {
+    var h = Hasher.new();
+    h.write(s);
+    h.finish()
+}
+
+/// The hash of `*k`: a new `Hasher`, `k.hash`, `finish`.
+pub fn hash_key<K: Hash>(k: *const K) -> u64 {
+    var h = Hasher.new();
+    k.hash(&h);
+    h.finish()
+}

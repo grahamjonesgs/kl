@@ -1,0 +1,619 @@
+//! Hash tables (`use collections;`): `HashMap<K, V>` and `HashSet<K>` for any key with
+//! `hash.Hash` and `Eq`, and `StrMap<V>` and `StrSet` for keys that arrive as a `str`. Pure
+//! code over `[dyn]` and `box []`: every target.
+//!
+//! **Insertion order.** A table keeps its entries in the order they were added, in dense
+//! arrays (`keys()` and `values()` are slices of them), with an open-addressed index on the
+//! side (linear probing, at most 3/4 full, backward-shift deletion: no tombstones). So the
+//! iteration order depends only on the sequence of operations, never on the hash function,
+//! the table's size or the machine. `remove` is IndexMap's `swap_remove`: the last entry
+//! takes the removed one's place. There is no `shift_remove`.
+//!
+//! **Where it differs from Rust's.**
+//! - `get(&k)` takes a `*const K`, and a literal's address can't be taken: `let k = 3; m.get(&k)`.
+//! - No `iter()` or `entry()`: `keys()`, `values()` and `values_mut()` are slices that pair up
+//!   by index (`for i in 0..m.len() { let k = &m.keys()[i]; ... }`), and `get_or_insert_with`
+//!   does what `entry(k).or_insert_with(f)` does.
+//! - A `str` can't be a key (Kl keeps only static strs in a `[dyn]str`, and a trait can't be
+//!   implemented for a view): `StrMap` and `StrSet` copy each key into a String on its first
+//!   insert, and look up by `str`.
+//! - Views are checked as for any owner: a `get` result can't be held across an `insert`,
+//!   `keys()` not across a `remove`, and so on.
+//!
+//! A word count over a text:
+//! ```kl
+//! use collections;
+//! use text;
+//!
+//! fn main() {
+//!     var counts: collections.StrMap<i64> = collections.StrMap.new();
+//!     let s = "the cat and the dog and the bird";
+//!     var sp = text.split(' ');
+//!     while let Some(w) = sp.next(s) {
+//!         *counts.get_or_insert_with(w, || 0) += 1;
+//!     }
+//!     assert_eq(*counts.get("the").unwrap(), 3);
+//!     assert_eq(counts.len(), 5);
+//!     assert_eq(counts.keys()[0], "the");
+//! }
+//! ```
+//! A table with keys of your own:
+//! ```kl
+//! use collections;
+//! use hash;
+//!
+//! struct Id { n: i64 }
+//! impl hash.Hash for Id {
+//!     fn hash(self, h: *hash.Hasher) { self.n.hash(h); }
+//! }
+//! impl PartialEq for Id {
+//!     fn eq(self, o: *const Id) -> bool { self.n == o.n }
+//! }
+//! impl Eq for Id {}
+//!
+//! fn main() {
+//!     var m: collections.HashMap<Id, String> = collections.HashMap.new();
+//!     m.insert(Id { n: 7 }, format("seven"));
+//!     let k = Id { n: 7 };
+//!     assert_eq(*m.get(&k).unwrap(), "seven");
+//! }
+//! ```
+//!
+//! **A view-holding key** (`struct Name<'a> { s: str }`) works for `insert`, `get`,
+//! `get_mut`, `contains_key` and `get_or_insert_with`, with lifetimes written in the structs
+//! that hold the table. `remove`, `clear`, `keys()`, `key_at`'s slice forms and a `[dyn]` of
+//! such tables are refused (klc doesn't follow the views through them yet: OPEN_ITEMS §1h).
+//! For a compiler's names, use `StrSet.intern` and keep the `i64` ids.
+use hash;
+
+/// An empty value, for a table that has keys only (`()` can't be a type argument).
+pub struct Unit {}
+
+// ---- the index --------------------------------------------------------------
+
+/// The index of a table (the part that doesn't depend on its key and value types): the
+/// hash of each entry, and a power-of-two array of slots holding an entry's number plus 1
+/// (0: empty). Internal: `HashMap` and `StrMap` use it.
+pub struct Index {
+    slots: box []i64,
+    hs: [dyn]u64,
+}
+
+impl Index {
+    pub fn new() -> Index {
+        Index { slots: null, hs: [] }
+    }
+
+    pub fn len(self) -> i64 {
+        self.hs.len
+    }
+
+    /// The first slot to look at for hash `h`, or -1 for a table that has no slots yet.
+    pub fn start(self, h: u64) -> i64 {
+        if self.slots.len == 0 {
+            return -1;
+        }
+        (h as i64) & (self.slots.len - 1)
+    }
+
+    /// The entry in slot `s`, or -1 if it is empty.
+    pub fn entry(self, s: i64) -> i64 {
+        self.slots[s] - 1
+    }
+
+    /// The slot after `s`.
+    pub fn next(self, s: i64) -> i64 {
+        (s + 1) & (self.slots.len - 1)
+    }
+
+    /// Entry `e`'s hash.
+    pub fn hash(self, e: i64) -> u64 {
+        self.hs[e]
+    }
+
+    fn slot_of(self, e: i64) -> i64 {
+        var s = self.start(self.hs[e]);
+        while self.slots[s] != e + 1 {
+            s = self.next(s);
+        }
+        s
+    }
+
+    /// Makes room for `extra` more entries without another rebuild.
+    pub fn reserve(var self, extra: i64) {
+        let need = self.hs.len + extra;
+        var cap: i64 = 8;
+        while need * 4 > cap * 3 {
+            cap *= 2;
+        }
+        if cap > self.slots.len {
+            self.rebuild(cap);
+        }
+        self.hs.reserve(extra);
+    }
+
+    fn rebuild(var self, cap: i64) {
+        free(take(&self.slots));
+        self.slots = alloc([]i64, cap);
+        for e in 0..self.hs.len {
+            var s = (self.hs[e] as i64) & (cap - 1);
+            while self.slots[s] != 0 {
+                s = (s + 1) & (cap - 1);
+            }
+            self.slots[s] = e + 1;
+        }
+    }
+
+    /// Adds a new entry with hash `h`, growing the table first if it would be more than 3/4
+    /// full: the entry's number (the caller adds the key and value at the same place).
+    pub fn add(var self, h: u64) -> i64 {
+        if self.slots.len == 0 {
+            self.rebuild(8);
+        } else if (self.hs.len + 1) * 4 > self.slots.len * 3 {
+            self.rebuild(self.slots.len * 2);
+        }
+        var s = self.start(h);
+        while self.slots[s] != 0 {
+            s = self.next(s);
+        }
+        self.slots[s] = self.hs.len + 1;
+        self.hs.push(h);
+        self.hs.len - 1
+    }
+
+    /// Removes entry `e`: the last entry takes its number (the caller `swap_remove`s the
+    /// key and value the same way). Backward-shift deletion: the entries after the hole
+    /// that the hole is in the way of move back, so probing never meets a gap.
+    pub fn remove(var self, e: i64) {
+        let mask = self.slots.len - 1;
+        var s = self.slot_of(e);
+        self.slots[s] = 0;
+        var j = (s + 1) & mask;
+        while self.slots[j] != 0 {
+            let d = self.slots[j] - 1;
+            let home = (self.hs[d] as i64) & mask;
+            if ((j - home) & mask) >= ((j - s) & mask) {
+                self.slots[s] = self.slots[j];
+                self.slots[j] = 0;
+                s = j;
+            }
+            j = (j + 1) & mask;
+        }
+        let last = self.hs.len - 1;
+        if e != last {
+            let ls = self.slot_of(last);
+            self.slots[ls] = e + 1;
+        }
+        self.hs.swap_remove(e);
+    }
+
+    /// Empties the table, keeping its slots.
+    pub fn clear(var self) {
+        for s in 0..self.slots.len {
+            self.slots[s] = 0;
+        }
+        self.hs.clear();
+    }
+}
+
+// ---- HashMap ----------------------------------------------------------------
+
+/// A map from keys to values, in insertion order (see the module's text). `K` needs
+/// `hash.Hash` and `Eq`.
+pub struct HashMap<K, V> {
+    ix: Index,
+    ks: [dyn]K,
+    vs: [dyn]V,
+}
+
+impl<K: hash.Hash + Eq, V> HashMap<K, V> {
+    /// An empty map (nothing allocated yet).
+    pub fn new() -> Self {
+        HashMap { ix: Index.new(), ks: [], vs: [] }
+    }
+
+    /// An empty map with room for `n` entries.
+    pub fn with_capacity(n: i64) -> Self {
+        var m: HashMap<K, V> = HashMap { ix: Index.new(), ks: [], vs: [] };
+        m.ix.reserve(n);
+        m.ks.reserve(n);
+        m.vs.reserve(n);
+        m
+    }
+
+    /// How many entries.
+    pub fn len(self) -> i64 {
+        self.ks.len
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.ks.len == 0
+    }
+
+    /// The entry's number (its place in `keys()`), or -1.
+    fn find(self, k: *const K, h: u64) -> i64 {
+        var s = self.ix.start(h);
+        while s >= 0 {
+            let e = self.ix.entry(s);
+            if e < 0 {
+                return -1;
+            }
+            if self.ix.hash(e) == h && self.ks[e] == *k {
+                return e;
+            }
+            s = self.ix.next(s);
+        }
+        -1
+    }
+
+    /// Adds `k` and `v`; if `k` was there, its value is replaced and the old one returned (the
+    /// old key stays, the new one is dropped, as Rust's).
+    pub fn insert(var self, k: K, v: V) -> Option<V> {
+        let h = hash.hash_key(&k);
+        let e = self.find(&k, h);
+        if e >= 0 {
+            let old = take(&self.vs[e]);
+            self.vs[e] = v;
+            return Some(old);
+        }
+        self.ix.add(h);
+        self.ks.push(k);
+        self.vs.push(v);
+        None
+    }
+
+    /// The value of `k`, if there is one.
+    pub fn get(self, k: *const K) -> Option<*const V> {
+        let e = self.find(k, hash.hash_key(k));
+        if e < 0 {
+            None
+        } else {
+            Some(&self.vs[e])
+        }
+    }
+
+    /// The value of `k`, to change.
+    pub fn get_mut(var self, k: *const K) -> Option<*V> {
+        let e = self.find(k, hash.hash_key(k));
+        if e < 0 {
+            None
+        } else {
+            Some(&self.vs[e])
+        }
+    }
+
+    pub fn contains_key(self, k: *const K) -> bool {
+        self.find(k, hash.hash_key(k)) >= 0
+    }
+
+    /// The entry's number of `k` (its place in `keys()` and `values()`), if there is one.
+    pub fn get_index_of(self, k: *const K) -> Option<i64> {
+        let e = self.find(k, hash.hash_key(k));
+        if e < 0 {
+            None
+        } else {
+            Some(e)
+        }
+    }
+
+    /// The value of the value `k`, or, if there is none, what `f` makes, added under `k`:
+    /// Rust's `entry(k).or_insert_with(f)`.
+    pub fn get_or_insert_with<F: FnOnce() -> V>(var self, k: K, f: F) -> *V {
+        let h = hash.hash_key(&k);
+        var e = self.find(&k, h);
+        if e < 0 {
+            self.ix.add(h);
+            self.ks.push(k);
+            self.vs.push(f());
+            e = self.ks.len - 1;
+        }
+        &self.vs[e]
+    }
+
+    /// Removes `k`, giving its value back. The last entry takes its place in the order
+    /// (IndexMap's `swap_remove`).
+    pub fn remove(var self, k: *const K) -> Option<V> {
+        let e = self.find(k, hash.hash_key(k));
+        if e < 0 {
+            return None;
+        }
+        self.ix.remove(e);
+        drop(self.ks.swap_remove(e));
+        Some(self.vs.swap_remove(e))
+    }
+
+    /// Removes everything (the table keeps its size).
+    pub fn clear(var self) {
+        self.ix.clear();
+        self.ks.clear();
+        self.vs.clear();
+    }
+
+    /// The keys, in order: entry `i`'s key is `keys()[i]`.
+    pub fn keys(self) -> []const K {
+        self.ks[..]
+    }
+
+    /// The values, in the keys' order.
+    pub fn values(self) -> []const V {
+        self.vs[..]
+    }
+
+    /// The values, to change (the keys can't be: the index depends on them).
+    pub fn values_mut(var self) -> []V {
+        self.vs[..]
+    }
+
+    /// The value of entry `i`.
+    pub fn value_at(self, i: i64) -> *const V {
+        &self.vs[i]
+    }
+}
+
+impl<K: hash.Hash + Eq + Copy, V> HashMap<K, V> {
+    /// Entry `i`'s key, copied: for keys that are `Copy` (`keys()` is the way for the others).
+    pub fn key_at(self, i: i64) -> K {
+        self.ks[i]
+    }
+}
+
+// ---- HashSet ----------------------------------------------------------------
+
+/// A set of keys, in insertion order: a `HashMap` with no values.
+pub struct HashSet<K> {
+    m: HashMap<K, Unit>,
+}
+
+impl<K: hash.Hash + Eq> HashSet<K> {
+    pub fn new() -> Self {
+        HashSet { m: HashMap.new() }
+    }
+
+    pub fn with_capacity(n: i64) -> Self {
+        HashSet { m: HashMap.with_capacity(n) }
+    }
+
+    pub fn len(self) -> i64 {
+        self.m.len()
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.m.is_empty()
+    }
+
+    /// Adds `k`: true if it wasn't there (if it was, the set is unchanged).
+    pub fn insert(var self, k: K) -> bool {
+        match self.m.insert(k, Unit {}) {
+            Some(_) => false,
+            None => true,
+        }
+    }
+
+    pub fn contains(self, k: *const K) -> bool {
+        self.m.contains_key(k)
+    }
+
+    /// Removes `k`: true if it was there (the last entry takes its place).
+    pub fn remove(var self, k: *const K) -> bool {
+        match self.m.remove(k) {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    pub fn get_index_of(self, k: *const K) -> Option<i64> {
+        self.m.get_index_of(k)
+    }
+
+    pub fn clear(var self) {
+        self.m.clear();
+    }
+
+    /// The members, in order.
+    pub fn as_slice(self) -> []const K {
+        self.m.keys()
+    }
+}
+
+// ---- StrMap and StrSet -------------------------------------------------------
+
+/// A map from text to values, in insertion order, looked up by `str`. Each key is copied
+/// into a String when it is first inserted; looking up allocates nothing.
+pub struct StrMap<V> {
+    ix: Index,
+    ks: [dyn]String,
+    vs: [dyn]V,
+}
+
+impl<V> StrMap<V> {
+    pub fn new() -> Self {
+        StrMap { ix: Index.new(), ks: [], vs: [] }
+    }
+
+    pub fn with_capacity(n: i64) -> Self {
+        var m: StrMap<V> = StrMap { ix: Index.new(), ks: [], vs: [] };
+        m.ix.reserve(n);
+        m.ks.reserve(n);
+        m.vs.reserve(n);
+        m
+    }
+
+    pub fn len(self) -> i64 {
+        self.ks.len
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.ks.len == 0
+    }
+
+    fn find(self, k: str, h: u64) -> i64 {
+        var s = self.ix.start(h);
+        while s >= 0 {
+            let e = self.ix.entry(s);
+            if e < 0 {
+                return -1;
+            }
+            if self.ix.hash(e) == h && self.ks[e] == k {
+                return e;
+            }
+            s = self.ix.next(s);
+        }
+        -1
+    }
+
+    /// Adds `k` (copied) with `v`; if `k` was there, its value is replaced and the old one
+    /// returned.
+    pub fn insert(var self, k: str, v: V) -> Option<V> {
+        let h = hash.of_str(k);
+        let e = self.find(k, h);
+        if e >= 0 {
+            let old = take(&self.vs[e]);
+            self.vs[e] = v;
+            return Some(old);
+        }
+        self.ix.add(h);
+        self.ks.push(format(k));
+        self.vs.push(v);
+        None
+    }
+
+    pub fn get(self, k: str) -> Option<*const V> {
+        let e = self.find(k, hash.of_str(k));
+        if e < 0 {
+            None
+        } else {
+            Some(&self.vs[e])
+        }
+    }
+
+    pub fn get_mut(var self, k: str) -> Option<*V> {
+        let e = self.find(k, hash.of_str(k));
+        if e < 0 {
+            None
+        } else {
+            Some(&self.vs[e])
+        }
+    }
+
+    pub fn contains_key(self, k: str) -> bool {
+        self.find(k, hash.of_str(k)) >= 0
+    }
+
+    /// The entry's number of `k`, if there is one.
+    pub fn get_index_of(self, k: str) -> Option<i64> {
+        let e = self.find(k, hash.of_str(k));
+        if e < 0 {
+            None
+        } else {
+            Some(e)
+        }
+    }
+
+    /// The value of `k`, or, if there is none, what `f` makes, added under `k` (copied).
+    pub fn get_or_insert_with<F: FnOnce() -> V>(var self, k: str, f: F) -> *V {
+        let h = hash.of_str(k);
+        var e = self.find(k, h);
+        if e < 0 {
+            self.ix.add(h);
+            self.ks.push(format(k));
+            self.vs.push(f());
+            e = self.ks.len - 1;
+        }
+        &self.vs[e]
+    }
+
+    /// Removes `k`, giving its value back (the last entry takes its place).
+    pub fn remove(var self, k: str) -> Option<V> {
+        let e = self.find(k, hash.of_str(k));
+        if e < 0 {
+            return None;
+        }
+        self.ix.remove(e);
+        free(self.ks.swap_remove(e));
+        Some(self.vs.swap_remove(e))
+    }
+
+    pub fn clear(var self) {
+        self.ix.clear();
+        self.ks.clear();
+        self.vs.clear();
+    }
+
+    /// The keys, in order.
+    pub fn keys(self) -> []const String {
+        self.ks[..]
+    }
+
+    pub fn values(self) -> []const V {
+        self.vs[..]
+    }
+
+    pub fn values_mut(var self) -> []V {
+        self.vs[..]
+    }
+
+    pub fn value_at(self, i: i64) -> *const V {
+        &self.vs[i]
+    }
+}
+
+/// A set of text, in insertion order, looked up by `str`. `intern` gives each distinct text
+/// a number (its place in `as_slice()`): a compiler's symbols, as `i64` ids.
+pub struct StrSet {
+    m: StrMap<Unit>,
+}
+
+impl StrSet {
+    pub fn new() -> StrSet {
+        StrSet { m: StrMap.new() }
+    }
+
+    pub fn len(self) -> i64 {
+        self.m.len()
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.m.is_empty()
+    }
+
+    /// Adds `k`: true if it wasn't there.
+    pub fn insert(var self, k: str) -> bool {
+        match self.m.insert(k, Unit {}) {
+            Some(_) => false,
+            None => true,
+        }
+    }
+
+    /// The number of `k`, adding it first if it isn't there: the same text always gives the
+    /// same number (IndexSet's `insert_full`).
+    pub fn intern(var self, k: str) -> i64 {
+        self.m.get_or_insert_with(k, || Unit {});
+        self.m.get_index_of(k).unwrap()
+    }
+
+    pub fn contains(self, k: str) -> bool {
+        self.m.contains_key(k)
+    }
+
+    pub fn get_index_of(self, k: str) -> Option<i64> {
+        self.m.get_index_of(k)
+    }
+
+    /// Removes `k`: true if it was there (the last entry takes its place, so earlier numbers
+    /// of that entry change).
+    pub fn remove(var self, k: str) -> bool {
+        match self.m.remove(k) {
+            Some(_) => true,
+            None => false,
+        }
+    }
+
+    pub fn clear(var self) {
+        self.m.clear();
+    }
+
+    /// The members, in order: `as_slice()[id]` is the text `intern` numbered `id`.
+    pub fn as_slice(self) -> []const String {
+        self.m.keys()
+    }
+}
