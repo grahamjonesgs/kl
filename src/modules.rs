@@ -234,6 +234,15 @@ fn stem(path: &str) -> String {
 /// resolve the modules' names (see the top of this file). The program's
 /// file is `src`'s first file.
 pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
+    let Loaded { parsed, infos, regions } = load_files(files, src, diags);
+    let mut m = merge(parsed, infos, diags);
+    m.mods.j_regions = regions;
+    m
+}
+
+/// `load` before `merge`: lex and parse the program's file and every
+/// module it reaches (`klc dump-ast --modules` shows this).
+pub fn load_files(files: &Files, src: &mut Source, diags: &mut Diags) -> Loaded {
     let root_path = src.files[0].path.clone();
     let tokens = lexer::lex(&src.files[0].text, 0, diags);
     let named = crate::jlib::tokens_names(&tokens);
@@ -298,10 +307,16 @@ pub fn load(files: &Files, src: &mut Source, diags: &mut Diags) -> ast::Module {
         }
     }
     let regions = crate::jlib::regions(&l.src.files, &l.infos);
-    let Loader { parsed, infos, diags, .. } = l;
-    let mut m = merge(parsed, infos, diags);
-    m.mods.j_regions = regions;
-    m
+    let Loader { parsed, infos, .. } = l;
+    Loaded { parsed, infos, regions }
+}
+
+/// What `load_files` gives: each module's syntax tree as parsed (before
+/// `merge`), its `ModInfo`, and the regions (`jlib::regions`).
+pub struct Loaded {
+    pub parsed: Vec<ast::Module>,
+    pub infos: Vec<ModInfo>,
+    pub regions: Vec<(u32, u32)>,
 }
 
 /// lib/slice.kl's internal identity (milestone J, plan §30.6.4): the

@@ -1220,6 +1220,38 @@ fn checked_paths(opt: &str, bare: bool) -> Result<(), String> {
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// `klc dump-ast` (hidden; self-hosting SH1): its three forms run and print
+/// their first lines (only the stable ones, so an AST change doesn't break
+/// this), and an unreadable file is an error.
+fn dump_ast_cli() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/dump-ast");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.kl"), "use os;\nfn main() { let x = 1 }\n").unwrap();
+    let t = dir.join("t.kl");
+    let t = t.to_str().unwrap();
+    let o = klc(&["dump-ast", "--tokens", t]);
+    let out = show(&o.stdout);
+    if !o.status.success() || !out.starts_with(&format!("file {t}\ntok Token {{ tok: Ident(\"use\")")) || !out.contains("\ndiagnostics\n") {
+        return Err(format!("--tokens: {out}"));
+    }
+    let o = klc(&["dump-ast", t]);
+    let out = show(&o.stdout);
+    if !o.status.success() || !out.contains("\nitem Fn(FnDecl { name: Ident { name: \"main\"") || !out.contains("\nuse Use { name: Ident { name: \"os\"") || !out.contains("error: expected `;`, found `}`") {
+        return Err(format!("plain: {out}"));
+    }
+    let o = klc(&["dump-ast", "--modules", "--digest-builtin", t]);
+    let out = show(&o.stdout);
+    if !o.status.success() || !out.contains("\nmodule 0 ModInfo { name: \"t\"") || !out.contains("path: \"lib/os.kl\"") || !out.contains("\ndigest ") || !out.contains("\nregions ") {
+        return Err(format!("--modules: {out}"));
+    }
+    let o = klc(&["dump-ast", dir.join("missing.kl").to_str().unwrap()]);
+    if o.status.code() != Some(1) || !show(&o.stdout).starts_with("error: klc: can't read ") {
+        return Err(format!("a missing file: {}", show(&o.stdout)));
+    }
+    Ok(())
+}
+
 /// `klc build|run prog.kl FILE.c... -l NAME` (milestone F): the C files
 /// are compiled and linked, `-l` links a library (both spellings), and
 /// the mistakes are reported: a missing C file, one that doesn't compile,
@@ -2319,6 +2351,7 @@ fn main() {
     if filter.is_none() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
+        jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {
