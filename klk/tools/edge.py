@@ -124,6 +124,9 @@ FILES = {
         '( ) { } [ ] , ; : . .. ..= ... -> => @ # ? = == != < <= > >= + - * / % & | ^ ! && || << >> += -= *= /= %= &= |= ^= <<= >>=\n'
         'x _y z9 \'a 1 2.0 \'c\' "s"\n'
     ),
+    # A number right after a leading `.` (the lexer's tuple-index rule at
+    # position 1).
+    'lex_leading_dot.kl': '.0.1\n',
     'empty.kl': '',
     'spaces.kl': '  \n\t\n\x0c\r\n',
     'only_comment.kl': '// nothing\n',
@@ -225,6 +228,8 @@ def write_all(dest):
     def w(name, text, binary=False):
         p = os.path.join(dest, name)
         os.makedirs(os.path.dirname(p), exist_ok=True)
+        if os.path.isfile(p):
+            os.chmod(p, 0o644)  # mod_permmod/m.kl, from an earlier run
         if binary:
             open(p, 'wb').write(text)
         else:
