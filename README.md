@@ -898,8 +898,7 @@ own, so no existing program's IR changes: klc emits every function, struct and e
 module, used or not, which is why none of this is in `os` or `text`. A program's own `use hash;`
 (or `collections`, `process`, `ascii`) finds the program's own file of that name first, as for every
 library since milestone W, **but** klc's `collections` uses klc's `hash`, so a program with its own
-`hash.kl` that also uses `collections` has two modules named `hash` and is refused (tests/fail/
-own_hash_module); name your module differently. Later additions to these four modules change the IR
+`hash.kl` that also uses `collections` has two modules named `hash` and is refused; name your module differently. Later additions to these four modules change the IR
 of the programs that use them (SELF_HOSTING_PLAN §8, SH0-f).
 
 | Item | Gives |
