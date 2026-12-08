@@ -1,0 +1,280 @@
+//! The library regions the loader keeps or blanks: klc's src/jlib.rs (the
+//! parts the module loader uses).
+//!
+//! lib/prelude.kl and lib/iter.kl hold regions, `//# closures` (milestone
+//! J's), `//# collect` (E's) and `//# views` (V's), each to `//# end`. A
+//! region is loaded whole when a file of the program names one of its names
+//! (an identifier token), else blanked: its bytes replaced by spaces, line
+//! ends kept, so positions don't move.
+use diag.{File, Span};
+use lexer.{Tok, Token};
+use symtab.{Syms};
+
+/// Which region sets are wanted.
+pub struct Want {
+    j: bool,
+    e: bool,
+    v: bool,
+}
+
+pub fn none() -> Want {
+    Want { j: false, e: false, v: false }
+}
+
+pub fn all() -> Want {
+    Want { j: true, e: true, v: true }
+}
+
+/// The sets wanted when the program's files name `named`: none with
+/// `KLC_NO_J_LIBS` set (`off`); E's and V's load J's too.
+pub fn want_of(named: Want, off: bool) -> Want {
+    if off {
+        return none();
+    }
+    Want { j: named.j || named.e || named.v, e: named.e || named.v, v: named.v }
+}
+
+let ITER_METHODS: [21]str = [
+    "map", "filter", "filter_map", "take_while", "skip_while", "map_while", "inspect", "flat_map", "scan", "for_each", "fold", "reduce", "any", "all", "find", "find_map", "position", "max_by_key", "min_by_key", "max_by", "min_by",
+];
+
+let ADAPTER_TYPES: [9]str = ["Map", "Filter", "FilterMap", "TakeWhile", "SkipWhile", "MapWhile", "Inspect", "FlatMap", "Scan"];
+
+let SLICE_METHODS: [7]str = ["sort", "sort_by", "sort_by_key", "sort_unstable", "sort_unstable_by", "sort_unstable_by_key", "retain"];
+
+let E_SCAN: [20]str = [
+    "collect", "partition", "unzip", "from_iter", "FromIterator", "next_back", "rev", "nth_back", "rfind", "rfold", "DoubleEndedIterator", "Rev", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice",
+];
+
+let V_METHODS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
+
+let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
+
+fn listed(words: []const str, s: str) -> bool {
+    for w in words {
+        if w == s {
+            return true;
+        }
+    }
+    false
+}
+
+/// A name of J's region set.
+fn scan_name(s: str) -> bool {
+    listed(ITER_METHODS[..], s) || listed(ADAPTER_TYPES[..], s) || listed(SLICE_METHODS[..], s)
+}
+
+let START: str = "//# closures";
+let START_E: str = "//# collect";
+let START_V: str = "//# views";
+let END: str = "//# end";
+
+/// A region: where it starts and ends, and its set (0 J, 1 E, 2 V).
+struct Region {
+    lo: i64,
+    hi: i64,
+    kind: i64,
+}
+
+/// The first region at or after `at`.
+fn next_region(text: str, at: i64) -> Option<Region> {
+    var lo = -1;
+    var kind = 0;
+    let starts: [3]str = [START, START_E, START_V];
+    for k in 0..3 {
+        let i = diag.find_from(text, starts[k], at);
+        if i >= 0 && (lo < 0 || i < lo) {
+            lo = i;
+            kind = k;
+        }
+    }
+    if lo < 0 {
+        return None;
+    }
+    let j = diag.find_from(text, END, lo);
+    let hi = if j < 0 { text.len } else { j + END.len };
+    Some(Region { lo: lo, hi: hi, kind: kind })
+}
+
+/// `text` with the regions `keep` doesn't want blanked.
+pub fn blank(text: str, keep: Want) -> String {
+    var out: String = [];
+    var at = 0;
+    while let Some(r) = next_region(text, at) {
+        append(&out, text[at..r.lo]);
+        if (r.kind == 1 && keep.e) || (r.kind == 0 && keep.j) || (r.kind == 2 && keep.v) {
+            append(&out, text[r.lo..r.hi]);
+        } else {
+            for i in r.lo..r.hi {
+                if text[i] == '\n' {
+                    append(&out, "\n");
+                } else {
+                    append(&out, " ");
+                }
+            }
+        }
+        at = r.hi;
+    }
+    append(&out, text[at..]);
+    out
+}
+
+/// The regions of a built-in module's file `f` (all of lib/slice.kl,
+/// `slice`), added to `out`.
+pub fn file_regions(f: *const File, slice: bool, out: *[dyn]Span) {
+    let base = f.base;
+    if slice {
+        out.push(Span.new(base, base + f.text.len));
+        return;
+    }
+    var at = 0;
+    while let Some(r) = next_region(f.text, at) {
+        out.push(Span.new(base + r.lo, base + r.hi));
+        at = r.hi;
+    }
+}
+
+fn tok_at(toks: []const Token, k: i64) -> Tok {
+    if k < 0 || k >= toks.len {
+        return Tok.Eof;
+    }
+    toks[k].tok
+}
+
+/// The region sets a file's tokens name.
+pub fn tokens_names(toks: []const Token, sy: *const Syms) -> Want {
+    var w = none();
+    for i in 0..toks.len {
+        let Tok.Ident(id) = toks[i].tok else { continue };
+        let s = sy.text(id);
+        if !w.j && scan_name(s) {
+            w.j = true;
+        }
+        if !w.e && listed(E_SCAN[..], s) && !(s == "rev" && loop_rev(toks, i, sy)) {
+            w.e = true;
+        }
+        if !w.v {
+            let m = listed(V_METHODS[..], s) && i > 0 && toks[i - 1].tok == Tok.Dot && tok_at(toks, i + 1) == Tok.LParen;
+            var t = false;
+            if listed(V_TYPES[..], s) && i > 1 && toks[i - 1].tok == Tok.Dot {
+                if let Tok.Ident(x) = toks[i - 2].tok {
+                    t = sy.text(x) == "iter";
+                }
+            }
+            if m || t {
+                w.v = true;
+            }
+        }
+        if w.j && w.e && w.v {
+            break;
+        }
+    }
+    w
+}
+
+fn is_call(toks: []const Token, k: i64, name: str, sy: *const Syms) -> bool {
+    if let Tok.Ident(s) = tok_at(toks, k) {
+        return sy.text(s) == name;
+    }
+    false
+}
+
+/// Is the `rev` at `i` a `for` loop's over a range, `for i in
+/// (a..b).rev() {` (with more `.rev()` and `.step_by(k)`)? That one isn't
+/// E's.
+fn loop_rev(toks: []const Token, i: i64, sy: *const Syms) -> bool {
+    if !(tok_at(toks, i + 1) == Tok.LParen && tok_at(toks, i + 2) == Tok.RParen) {
+        return false;
+    }
+    var k = i + 3;
+    loop {
+        let t = tok_at(toks, k);
+        if t == Tok.LBrace && k < toks.len {
+            break;
+        }
+        if t == Tok.Dot && k < toks.len && is_call(toks, k + 1, "rev", sy) && tok_at(toks, k + 2) == Tok.LParen && tok_at(toks, k + 3) == Tok.RParen {
+            k += 4;
+        } else if t == Tok.Dot && k < toks.len && is_call(toks, k + 1, "step_by", sy) && tok_at(toks, k + 2) == Tok.LParen {
+            let close = matching(toks, k + 2);
+            if close < 0 {
+                return false;
+            }
+            k = close + 1;
+        } else {
+            return false;
+        }
+    }
+    if i == 0 || tok_at(toks, i - 1) != Tok.Dot {
+        return false;
+    }
+    k = i - 1; // the `.` before `rev`
+    loop {
+        if k < 1 {
+            return false;
+        }
+        let close = k - 1;
+        if tok_at(toks, close) != Tok.RParen {
+            return false;
+        }
+        let open = matching_back(toks, close);
+        if open < 0 {
+            return false;
+        }
+        let call = open >= 2 && tok_at(toks, open - 2) == Tok.Dot && ((is_call(toks, open - 1, "rev", sy) && open + 1 == close) || is_call(toks, open - 1, "step_by", sy));
+        if call {
+            k = open - 2;
+            continue;
+        }
+        if open == 0 || tok_at(toks, open - 1) != Tok.In {
+            return false;
+        }
+        var depth = 0;
+        for j in open + 1..close {
+            match toks[j].tok {
+                Tok.LParen | Tok.LBracket | Tok.LBrace => depth += 1,
+                Tok.RParen | Tok.RBracket | Tok.RBrace => depth -= 1,
+                Tok.DotDot | Tok.DotDotEq if depth == 0 => return true,
+                _ => {}
+            }
+        }
+        return false;
+    }
+}
+
+/// The `)` matching the `(` at `open`, or -1.
+fn matching(toks: []const Token, open: i64) -> i64 {
+    var depth = 0;
+    for k in open..toks.len {
+        match toks[k].tok {
+            Tok.LParen => depth += 1,
+            Tok.RParen => {
+                depth -= 1;
+                if depth == 0 {
+                    return k;
+                }
+            }
+            _ => {}
+        }
+    }
+    -1
+}
+
+/// The `(` matching the `)` at `close`, or -1.
+fn matching_back(toks: []const Token, close: i64) -> i64 {
+    var depth = 0;
+    var k = close;
+    while k >= 0 {
+        match toks[k].tok {
+            Tok.RParen => depth += 1,
+            Tok.LParen => {
+                depth -= 1;
+                if depth == 0 {
+                    return k;
+                }
+            }
+            _ => {}
+        }
+        k -= 1;
+    }
+    -1
+}

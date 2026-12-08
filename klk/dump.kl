@@ -4,6 +4,7 @@
 use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, LayoutOp, List, Mode, Module, NumSpan, PatKind, RangeOp, Recv, Stmt, TraitPart, TypeKind, UnOp, ViewKw};
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
+use modules.{Loaded, ModInfo};
 use symtab.{Syms};
 
 /// FNV-1a, 64 bits, of `bytes`.
@@ -1487,5 +1488,83 @@ fn expr(o: *String, c: Ctx, i: i64) {
     }
     append(o, ", span: ");
     dspan(o, x.span);
+    append(o, " }");
+}
+
+// ---- the module loader ----------------------------------------------------
+
+/// `--modules`: each module's `ModInfo`, its text's digest and its tree (a
+/// built-in module's tree as a digest with `digest`), then the regions.
+pub fn loaded(o: *String, c: Ctx, l: *const Loaded, src: *const Source, digest: bool) {
+    for m in 0..l.infos.len {
+        let info = &l.infos[m];
+        append(o, "module ", m, " ");
+        mod_info(o, info);
+        append(o, "\n");
+        var found = false;
+        for f in src.files.iter() {
+            if !found && f.base == info.base && f.path == info.path {
+                found = true;
+                append(o, "text ");
+                hex16(o, fnv(f.text[..]));
+                append(o, " ", f.text.len, "\n");
+            }
+        }
+        if !found {
+            append(o, "text none\n");
+        }
+        var lines: String = [];
+        tree_lines(&lines, c, &l.parsed[m]);
+        if digest && info.builtin {
+            append(o, "digest ");
+            hex16(o, fnv(lines[..]));
+            append(o, "\n");
+        } else {
+            append(o, lines);
+        }
+    }
+    append(o, "regions [");
+    for i in 0..l.regions.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", l.regions[i].lo, ", ", l.regions[i].hi, ")");
+    }
+    append(o, "]\n");
+}
+
+fn mod_info(o: *String, m: *const ModInfo) {
+    append(o, "ModInfo { name: ");
+    dstr(o, m.name[..]);
+    append(o, ", path: ");
+    dstr(o, m.path[..]);
+    append(o, ", disk: ");
+    match m.disk {
+        Some(d) => {
+            append(o, "Some(");
+            dstr(o, d[..]);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+    append(o, ", builtin: ", m.builtin, ", own_library: ", m.own_library, ", base: ", m.base, ", uses: [");
+    for i in 0..m.uses.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let u = &m.uses[i];
+        append(o, "(");
+        dstr(o, u.name[..]);
+        append(o, ", ");
+        match u.dep {
+            Some(d) => append(o, "Some(", d, ")"),
+            None => append(o, "None"),
+        }
+        append(o, ", ");
+        dspan(o, u.span);
+        append(o, ")");
+    }
+    append(o, "], imports: {}, via: ");
+    opt_span(o, m.via);
     append(o, " }");
 }

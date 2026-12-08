@@ -1,0 +1,575 @@
+//! The module loader: klc's src/modules.rs, `load_files` (the part before
+//! `merge`, SH2).
+//!
+//! `use NAME;` finds NAME.kl in the importing file's directory, else klc's
+//! built-in library lib/NAME.kl (a built-in library finds only built-in
+//! ones); both is an error. Modules may use other modules, but not in a
+//! cycle, and each is read once however many use it. The prelude, and
+//! milestone I's `ops` and `num`, are loaded with every program under
+//! internal names (`$prelude`, ...), and the library regions (jlib.kl) are
+//! kept or blanked.
+//!
+//! Kl's shape: klc embeds its libraries (`include_str!`); klk reads them from
+//! a directory (`--lib`, `KLK_LIB`). Left out: `Files.context` (the language
+//! server's, SH6).
+use ast.{Ast, Ident, Module, Use};
+use diag.{Diag, Diags, Source, Span};
+use jlib.{Want};
+use lexer.{Token};
+use parser;
+use paths.{Read};
+use symtab.{Syms};
+use os;
+use process;
+
+/// klc's built-in libraries, in its order (driver.rs's LIBRARIES).
+let LIBRARY_NAMES: [19]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "iter", "fixed", "ops", "num", "cmp"];
+
+/// The libraries that yield to a program's own module of their name.
+let YIELDING: [10]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash", "collections", "process", "ascii"];
+
+let PRELUDE: str = "$prelude";
+let SLICE: str = "$slice";
+
+/// One `use` of a module: the name, the module (None if not found) and
+/// the declaration's span.
+pub struct ModUse {
+    name: String,
+    dep: Option<i64>,
+    span: Span,
+}
+
+/// One module: a file of the program (modules.rs's `ModInfo`; `imports`,
+/// which `merge` fills, is left out).
+pub struct ModInfo {
+    name: String,
+    path: String,
+    disk: Option<String>,
+    builtin: bool,
+    own_library: bool,
+    base: i64,
+    uses: [dyn]ModUse,
+    via: Option<Span>,
+}
+
+/// A loaded module's identity: `D:` and its canonical path, or `L:` and a
+/// library's (internal) name.
+struct IdEntry {
+    key: String,
+    id: i64,
+}
+
+/// A library file loaded with regions blanked: the module, its file, its
+/// whole text and what was kept.
+struct Blanked {
+    id: i64,
+    file: i64,
+    text: String,
+    kept: Want,
+}
+
+/// What `load_files` gives.
+pub struct Loaded {
+    parsed: [dyn]Module,
+    infos: [dyn]ModInfo,
+    regions: [dyn]Span,
+}
+
+/// Where the libraries come from, and the hidden switches.
+pub struct Env {
+    lib: String,
+    no_i: bool,
+    no_j: bool,
+}
+
+struct Loader {
+    env: Env,
+    src: Source,
+    diags: Diags,
+    sy: Syms,
+    tree: Ast,
+    parsed: [dyn]Module,
+    infos: [dyn]ModInfo,
+    ids: [dyn]IdEntry,
+    /// The modules being loaded, outermost first (for cycles).
+    stack: [dyn]i64,
+    /// Which region sets the program's files loaded so far name.
+    named: Want,
+    blanked: [dyn]Blanked,
+}
+
+/// A file's module name: its name without `.kl`.
+fn stem(path: str) -> String {
+    match paths.file_stem(path) {
+        Some(s) => format(s),
+        None => format(path),
+    }
+}
+
+fn listed(words: []const str, s: str) -> bool {
+    for w in words {
+        if w == s {
+            return true;
+        }
+    }
+    false
+}
+
+/// A file's identity.
+fn identity(p: str) -> String {
+    match process.canonicalize(p) {
+        Ok(c) => format("D:", c),
+        Err(_) => format("D:", p),
+    }
+}
+
+/// The libraries klc loads under an internal identity (`$cmp`, `$ops`,
+/// `$num`, `$iter`).
+fn internal_lib(name: str) -> bool {
+    name == "cmp" || name == "ops" || name == "num" || name == "iter"
+}
+
+impl Env {
+    /// The text of klc's built-in library `name`, if it has one.
+    fn library(self, name: str) -> Option<String> {
+        if !listed(LIBRARY_NAMES[..], name) {
+            return None;
+        }
+        self.lib_file(name)
+    }
+
+    /// lib/NAME.kl's text.
+    fn lib_file(self, name: str) -> Option<String> {
+        let p = paths.join(self.lib[..], format(name, ".kl")[..]);
+        match os.read_file(p[..]) {
+            Ok(t) => Some(t),
+            Err(_) => None,
+        }
+    }
+
+    /// Is `name` one of milestone I's libraries in a `KLC_NO_I_LIBS=1` run?
+    fn i_lib_off(self, name: str) -> bool {
+        self.no_i && (name == "ops" || name == "num" || name == "fixed" || name == "iter")
+    }
+}
+
+/// Loads the program's file (`src`'s first) and every module it reaches,
+/// lexing and parsing each.
+pub fn load_files(env: Env, src: *Source, diags: *Diags, table: *Syms, tree: *Ast) -> Loaded {
+    var l = Loader { env: env, src: take(src), diags: take(diags), sy: take(table), tree: take(tree), parsed: [], infos: [], ids: [], stack: [], named: jlib.none(), blanked: [] };
+    l.load();
+    let regions = l.regions();
+    *src = take(&l.src);
+    *diags = take(&l.diags);
+    *table = take(&l.sy);
+    *tree = take(&l.tree);
+    Loaded { parsed: take(&l.parsed), infos: take(&l.infos), regions: regions }
+}
+
+impl Loader {
+    /// Lexes file `fi` of `src` (at its base) and gives its tokens.
+    fn lex_file(var self, fi: i64) -> [dyn]Token {
+        var d = take(&self.diags);
+        var s = take(&self.sy);
+        let base = self.src.files[fi].base;
+        let toks = lexer.lex(self.src.files[fi].text[..], base, &d, &s);
+        self.diags = d;
+        self.sy = s;
+        toks
+    }
+
+    fn parse(var self, toks: [dyn]Token) -> Module {
+        var d = take(&self.diags);
+        var s = take(&self.sy);
+        var t = take(&self.tree);
+        let m = parser.parse(toks, &d, &s, &t);
+        self.diags = d;
+        self.sy = s;
+        self.tree = t;
+        m
+    }
+
+    fn id_of(self, key: str) -> Option<i64> {
+        for e in self.ids.iter() {
+            if e.key == key {
+                return Some(e.id);
+            }
+        }
+        None
+    }
+
+    fn wanted(self) -> Want {
+        jlib.want_of(self.named, self.env.no_j)
+    }
+
+    fn load(var self) {
+        let root_path = format(self.src.files[0].path);
+        let tokens = self.lex_file(0);
+        self.named = jlib.tokens_names(tokens[..], &self.sy);
+        let root = self.parse(tokens);
+        let rstem = stem(root_path[..]);
+        var own_library = false;
+        if let Some(lt) = self.env.library(rstem[..]) {
+            own_library = lt == self.src.files[0].text;
+        }
+        self.infos.push(ModInfo { name: format(rstem), path: format(root_path), disk: Some(format(root_path)), builtin: false, own_library: own_library, base: 0, uses: [], via: None });
+        self.parsed.push(root);
+        self.ids.push(IdEntry { key: identity(root_path[..]), id: 0 });
+        // `klc test lib/cmp.kl` in klc's checkout: the file is klc's `cmp`
+        // itself, which the prelude uses: one copy.
+        if own_library && internal_lib(rstem[..]) {
+            self.ids.push(IdEntry { key: format("L:$", rstem), id: 0 });
+        }
+        self.visit(0);
+        // The prelude: loaded with every program, after every other module.
+        self.find_internal(PRELUDE);
+        // Milestone I: lib/ops.kl and lib/num.kl too.
+        if !self.env.no_i {
+            self.find_internal("$ops");
+            self.find_internal("$num");
+        }
+        // Milestone J's and E's library regions: each set whole when a file
+        // of the program names one of its names, else blanked.
+        let want = self.wanted();
+        let blanked = take(&self.blanked);
+        for b in blanked.iter() {
+            if b.kept == want {
+                continue;
+            }
+            let text = jlib.blank(b.text[..], want);
+            self.src.files[b.file].text = text;
+            let tokens = self.lex_file(b.file);
+            var parsed = self.parse(tokens);
+            parsed.uses = take(&self.parsed[b.id].uses);
+            self.parsed[b.id] = parsed;
+        }
+        if want.j && !self.env.no_i {
+            self.find_internal(SLICE);
+        }
+    }
+
+    /// `find` of a `use` no file wrote (the prelude, `$ops`, ...).
+    fn find_internal(var self, name: str) {
+        let u = Use { name: Ident { name: self.sy.intern(name), span: Span.new(0, 0) }, names: ast.empty(), listed: false, span: Span.new(0, 0) };
+        self.find(0, u);
+    }
+
+    /// The regions of the built-in modules' files.
+    fn regions(self) -> [dyn]Span {
+        var out: [dyn]Span = [];
+        for m in self.infos.iter() {
+            if !m.builtin {
+                continue;
+            }
+            for f in self.src.files.iter() {
+                if f.base == m.base && f.path == m.path {
+                    jlib.file_regions(f, m.name == SLICE, &out);
+                    break;
+                }
+            }
+        }
+        out
+    }
+
+    fn visit(var self, id: i64) {
+        self.stack.push(id);
+        let uses = take(&self.parsed[id].uses);
+        for u in uses.iter() {
+            let name = format(self.sy.text(u.name.name));
+            var prev: Option<Span> = None;
+            for x in self.infos[id].uses.iter() {
+                if x.name == name && prev.is_none() {
+                    prev = Some(x.span);
+                }
+            }
+            if let Some(p) = prev {
+                // `use m;` and `use m.{a};` may both be written; the same
+                // `use` twice is a slip.
+                var count = 0;
+                for x in uses.iter() {
+                    if x.name.name == u.name.name && !x.listed {
+                        count += 1;
+                    }
+                }
+                if count > 1 && !u.listed {
+                    self.diags.push(Diag.error(u.name.span, format("`use ", name, ";` appears twice")).note(Some(p), format("the first is here")));
+                }
+                continue;
+            }
+            let dep = self.find(id, *u);
+            if let Some(d) = dep {
+                var k = -1;
+                for i in 0..self.stack.len {
+                    if self.stack[i] == d && k < 0 {
+                        k = i;
+                    }
+                }
+                if k >= 0 {
+                    var chain: String = [];
+                    for i in k..self.stack.len {
+                        append(&chain, self.infos[self.stack[i]].name, " -> ");
+                    }
+                    append(&chain, self.infos[d].name);
+                    var dg = Diag.error(u.name.span, format("module `", name, "` can't use itself")).note(None, format("a module's own items are visible in it without `use`"));
+                    if d != id {
+                        dg = Diag.error(u.name.span, format("`use ", name, ";` makes a cycle of modules: ", chain))
+                            .note(None, format("a module is compiled after the modules it uses, so modules can't use each other in a cycle"))
+                            .help(format("move what the modules in the cycle share into a module of its own, which they can all use"));
+                    }
+                    self.diags.push(dg);
+                    self.infos[id].uses.push(ModUse { name: name, dep: None, span: u.span });
+                    continue;
+                }
+            }
+            self.infos[id].uses.push(ModUse { name: name, dep: dep, span: u.span });
+        }
+        // `use` lists, kept for `merge`.
+        self.parsed[id].uses = uses;
+        self.stack.pop();
+    }
+
+    /// The directory of module `from`'s file ("" if none).
+    fn dir_of(self, from: i64) -> String {
+        if let Some(d) = self.infos[from].disk {
+            if let Some(p) = paths.parent(d[..]) {
+                return format(p);
+            }
+        }
+        format("")
+    }
+
+    /// The module `use u` names, loading it (and what it uses) if it is
+    /// new; None if there is none (reported).
+    fn find(var self, from: i64, u: Use) -> Option<i64> {
+        let name = format(self.sy.text(u.name.name));
+        var lib: Option<String> = None;
+        if !self.env.i_lib_off(name[..]) {
+            lib = self.env.library(name[..]);
+        }
+        // The prelude, and lib/cmp.kl, which it uses: by their internal
+        // identities. A file's own `cmp.kl` comes first.
+        var internal: Option<String> = None;
+        var itext: String = [];
+        if name == PRELUDE {
+            var text = self.env.lib_file("prelude").unwrap_or(format(""));
+            if self.env.no_i {
+                let i = diag.find_from(text[..], "/// A conversion that can't fail (milestone I)", 0);
+                if i >= 0 {
+                    text = format(text[..i]);
+                }
+            }
+            internal = Some(format(PRELUDE));
+            itext = text;
+        } else if name == SLICE {
+            internal = Some(format(SLICE));
+            itext = self.env.lib_file("slice").unwrap_or(format(""));
+        } else if name.len > 1 && name[0] == '$' && internal_lib(name[1..]) {
+            // Loaded with every program (`$ops`, `$num`).
+            internal = Some(format(name));
+            itext = self.env.lib_file(name[1..]).unwrap_or(format(""));
+        } else if internal_lib(name[..]) && !self.env.i_lib_off(name[..]) {
+            let text = self.env.lib_file(name[..]).unwrap_or(format(""));
+            let local = paths.join(self.dir_of(from)[..], format(name, ".kl")[..]);
+            var take_lib = true;
+            if !self.infos[from].builtin {
+                match paths.read_module(local[..]) {
+                    // (klc's own lib/cmp.kl, in klc's checkout, is klc's.)
+                    Read.Text(t) => take_lib = t == text,
+                    Read.Failed(_) => take_lib = false,
+                    Read.Missing => {}
+                }
+            }
+            if take_lib {
+                internal = Some(format("$", name));
+                itext = text;
+            }
+        }
+        if let Some(iname) = internal {
+            let key = format("L:", iname);
+            if let Some(id) = self.id_of(key[..]) {
+                return Some(id);
+            }
+            let path = format("lib/", iname[1..], ".kl");
+            // Milestone J's and E's regions, blanked unless a file of the
+            // program loaded so far names their names.
+            let j_lib = iname == PRELUDE || iname == "$iter" || iname == SLICE;
+            let want = self.wanted();
+            let blanked = j_lib && want != jlib.all();
+            var text = itext;
+            var whole: String = [];
+            if blanked {
+                whole = text;
+                text = jlib.blank(whole[..], want);
+            }
+            let base = self.src.add(format(path), text);
+            let fi = self.src.files.len - 1;
+            let tokens = self.lex_file(fi);
+            let parsed = self.parse(tokens);
+            let id = self.infos.len;
+            if blanked {
+                self.blanked.push(Blanked { id: id, file: fi, text: whole, kept: want });
+            }
+            let via = self.via(from, u.span);
+            self.infos.push(ModInfo { name: iname, path: path, disk: None, builtin: true, own_library: false, base: base, uses: [], via: via });
+            self.parsed.push(parsed);
+            self.ids.push(IdEntry { key: key, id: id });
+            self.visit(id);
+            return Some(id);
+        }
+        var key: String = [];
+        var path: String = [];
+        var text: String = [];
+        var builtin = false;
+        if self.infos[from].builtin {
+            match lib {
+                Some(t) => {
+                    key = format("L:", name);
+                    path = format("lib/", name, ".kl");
+                    text = t;
+                    builtin = true;
+                }
+                None => {
+                    self.diags.push(Diag.error(u.name.span, format("klc has no built-in library `", name, "`")).note(None, format("a built-in library can use only other built-in libraries")));
+                    return None;
+                }
+            }
+        } else {
+            let local = paths.join(self.dir_of(from)[..], format(name, ".kl")[..]);
+            var local_text: Option<String> = None;
+            match paths.read_module(local[..]) {
+                Read.Text(t) => local_text = Some(t),
+                // A file that is there but can't be read is an error, not a
+                // reason to take a built-in library of the same name.
+                Read.Failed(why) => {
+                    self.diags.push(Diag.error(u.name.span, format("can't read `", local, "`: ", why)).note(None, format("`use ", name, ";` names module `", name, "`, the file `", local, "`")));
+                    return None;
+                }
+                Read.Missing => {}
+            }
+            match local_text {
+                Some(t) => {
+                    match lib {
+                        Some(l) => {
+                            if self.own_library(from, t[..], l[..]) {
+                                key = format("L:", name);
+                                path = format("lib/", name, ".kl");
+                                text = l;
+                                builtin = true;
+                            } else if listed(YIELDING[..], name[..]) {
+                                // A library added from milestone W on yields
+                                // to the program's own module of its name.
+                                key = identity(local[..]);
+                                path = format(local);
+                                text = t;
+                            } else {
+                                self.diags.push(
+                                    Diag.error(u.name.span, format("`use ", name, ";` is ambiguous: there is a file `", local, "`, and klc has a built-in library `", name, "`"))
+                                    .note(None, format("`", local, "` and klc's `lib/", name, ".kl` would both be module `", name, "`"))
+                                    .help(format("rename `", local, "` (a module is named after its file)")),
+                                );
+                                key = identity(local[..]);
+                                path = format(local);
+                                text = t;
+                            }
+                        }
+                        None => {
+                            key = identity(local[..]);
+                            path = format(local);
+                            text = t;
+                        }
+                    }
+                }
+                None => {
+                    match lib {
+                        Some(l) => {
+                            key = format("L:", name);
+                            path = format("lib/", name, ".kl");
+                            text = l;
+                            builtin = true;
+                        }
+                        None => {
+                            var names: String = [];
+                            for n in LIBRARY_NAMES {
+                                if self.env.i_lib_off(n) {
+                                    continue;
+                                }
+                                if names.len > 0 {
+                                    append(&names, ", ");
+                                }
+                                append(&names, "`", n, "`");
+                            }
+                            self.diags.push(
+                                Diag.error(u.name.span, format("no module `", name, "`: there is no file `", local, "`, and klc has no built-in library `", name, "`"))
+                                .note(None, format("klc's built-in libraries are: ", names)),
+                            );
+                            return None;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(id) = self.id_of(key[..]) {
+            // One file under two names (a link): it would be two modules.
+            if self.infos[id].name != name {
+                let opath = format(self.infos[id].path);
+                let oname = format(self.infos[id].name);
+                self.diags.push(
+                    Diag.error(u.name.span, format("`", path, "` and `", opath, "` are the same file, so `", name, "` would be module `", oname, "` again under another name"))
+                    .note(None, format("a file is one module, with one name: its file's (one of the two names is a link to the other)"))
+                    .help(format("write `use ", oname, ";`")),
+                );
+                return None;
+            }
+            return Some(id);
+        }
+        let base = self.src.add(format(path), text);
+        let fi = self.src.files.len - 1;
+        let tokens = self.lex_file(fi);
+        // (The program's own files only: klc's libraries can't call the
+        // regions' code outside them.)
+        if !builtin {
+            let w = jlib.tokens_names(tokens[..], &self.sy);
+            self.named.j = self.named.j || w.j;
+            self.named.e = self.named.e || w.e;
+            self.named.v = self.named.v || w.v;
+        }
+        let parsed = self.parse(tokens);
+        let id = self.infos.len;
+        let via = self.via(from, u.span);
+        var disk: Option<String> = None;
+        if !builtin {
+            disk = Some(format(path));
+        }
+        self.infos.push(ModInfo { name: name, path: path, disk: disk, builtin: builtin, own_library: false, base: base, uses: [], via: via });
+        self.parsed.push(parsed);
+        self.ids.push(IdEntry { key: key, id: id });
+        self.visit(id);
+        Some(id)
+    }
+
+    /// The `use` in the program's file through which a module reached from
+    /// `from` (by a `use` at `at`) is first reached.
+    fn via(self, from: i64, at: Span) -> Option<Span> {
+        if from == 0 {
+            if at == Span.new(0, 0) {
+                return None;
+            }
+            return Some(at);
+        }
+        self.infos[from].via
+    }
+
+    /// klc's own library file tested in klc's checkout (`klc test
+    /// lib/random.kl`): it and the file next to it are klc's libraries.
+    fn own_library(self, from: i64, t: str, l: str) -> bool {
+        if t != l {
+            return false;
+        }
+        let Some(d) = self.infos[from].disk else { return false };
+        let Read.Text(mine) = paths.read_module(d[..]) else { return false };
+        match self.env.library(self.infos[from].name[..]) {
+            Some(b) => b == mine,
+            None => false,
+        }
+    }
+}

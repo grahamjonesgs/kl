@@ -9,6 +9,7 @@ use lexer;
 use dump;
 use ast;
 use parser;
+use modules;
 
 let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin]] [--lib DIR] FILE\n";
 
@@ -77,8 +78,13 @@ fn main() {
         let m = parser.parse(toks, &diags, &sy, &tree);
         dump.tree_lines(&out, dump.Ctx { a: &tree, sy: &sy }, &m);
     } else {
-        os.eprint("klk dump-ast: --modules isn't written yet\n");
-        os.exit(2);
+        // klc embeds its libraries (`include_str!`, which Kl lacks: OPEN_ITEMS
+        // §1h, item 18); klk reads them from a directory: `--lib`,
+        // else `KLK_LIB`, else `lib` in the current directory.
+        let env = modules.Env { lib: format(lib.unwrap_or("lib")), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+        var tree = ast.Ast.new();
+        let l = modules.load_files(env, &src, &diags, &sy, &tree);
+        dump.loaded(&out, dump.Ctx { a: &tree, sy: &sy }, &l, &src, digest);
     }
     dump.diagnostics(&out, &diags, &src);
     print(out);
