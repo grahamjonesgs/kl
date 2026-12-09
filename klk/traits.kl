@@ -1506,6 +1506,8 @@ fn param_bounds(g: *Names, todo: []const Todo, done: *collections.HashSet<i64>, 
 /// shared with its trait or `impl` (`local` gets the bounds its `where`
 /// puts on their projections); `has_la`: whether `local_assume` is given.
 fn where_pred(g: *Names, w: ast.WherePred, scope: []const i64, self_ty: i64, assumed: *[dyn]names.TyBound, shared: Option<[]const i64>, local: *[dyn]names.TyBound, impl_method: bool, has_la: bool, local_assume: *[dyn]names.TyBound, diags: *Diags) {
+    // (A slice has no `clone`/`to_vec`, OPEN_ITEMS §1h item 33: copied
+    // element by element.)
     var shared_ps: [dyn]i64 = [];
     if let Some(sh) = shared {
         for x in sh {

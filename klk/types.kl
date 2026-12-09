@@ -5732,21 +5732,21 @@ impl Tys {
                 let vi = self.one_inst(tr, va.b);
                 if self.satisfies_inst(va.a, vi, os).is_ok() {
                     let f = first.unwrap();
-                    if self.rule_hits.is_some() {
-                        var nh: [dyn]Pair = [];
+                    // (No `var` binding in a pattern, OPEN_ITEMS §1h item
+                    // 32: the listener's vector is taken out of the field,
+                    // pushed to, and put back.)
+                    if let Some(taken) = take(&self.rule_hits) {
+                        var hs = taken;
                         var dup = false;
-                        if let Some(hs) = self.rule_hits {
-                            for h in hs.iter() {
-                                if h.a == ty && h.b == f {
-                                    dup = true;
-                                }
-                                nh.push(*h);
+                        for h in hs.iter() {
+                            if h.a == ty && h.b == f {
+                                dup = true;
                             }
                         }
                         if !dup {
-                            nh.push(Pair { a: ty, b: f });
-                            self.rule_hits = Some(nh);
+                            hs.push(Pair { a: ty, b: f });
                         }
+                        self.rule_hits = Some(hs);
                     }
                     return Ok(());
                 }
@@ -5781,7 +5781,7 @@ impl Tys {
 
     /// `listen_rules`, in two halves: start listening (the saved listener).
     pub fn listen_begin(var self) -> Option<[dyn]Pair> {
-        let saved = self.rule_hits.clone();
+        let saved = take(&self.rule_hits);
         self.rule_hits = Some([]);
         saved
     }
