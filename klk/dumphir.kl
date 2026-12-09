@@ -297,7 +297,7 @@ fn decl_key(o: *String, k: i64) {
     }
 }
 
-fn regions_text(o: *String, r: *const FnRegions) {
+pub fn regions_text(o: *String, r: *const FnRegions) {
     append(o, "trait_fn ", r.trait_fn, " by_regions ", r.by_regions, " names ");
     strs(o, r.names[..]);
     append(o, " own [");
@@ -437,7 +437,7 @@ fn device_debug(o: *String, d: *const DeviceDef) {
     append(o, "] }");
 }
 
-fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
+pub fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
     append(o, "RegDef { full_name: ");
     dump.dstr(o, r.full_name[..]);
     append(o, ", name: ");
@@ -997,7 +997,7 @@ fn opt_ty(cn: *const Canon, t: *const Tys, x: Option<i64>) -> String {
 }
 
 /// A `Head` as Rust's `{:?}` shows it.
-fn head_debug(o: *String, h: types.Head) {
+pub fn head_debug(o: *String, h: types.Head) {
     match h {
         types.Head.Struct(id) => append(o, "Struct(", id, ")"),
         types.Head.Enum(id) => append(o, "Enum(", id, ")"),
@@ -1019,7 +1019,7 @@ fn head_debug(o: *String, h: types.Head) {
 }
 
 /// A `Traits.table` key's head (`Tys::head_key`'s second part).
-fn key_head_debug(o: *String, t: *const Tys, hk: i64) {
+pub fn key_head_debug(o: *String, t: *const Tys, hk: i64) {
     let code = t.nodes[hk].a - 1000;
     let v = t.nodes[hk].b;
     match code {
@@ -1055,7 +1055,7 @@ fn dispatch_debug(d: types.Dispatch) -> str {
     }
 }
 
-fn opt_debug(o: *String, x: Option<i64>, wrap: str) {
+pub fn opt_debug(o: *String, x: Option<i64>, wrap: str) {
     match x {
         Some(v) => {
             if wrap.len > 0 {

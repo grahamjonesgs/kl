@@ -1,0 +1,5524 @@
+//! klc's raw dump (`klc dump-hir --raw --at B|C|D`, SH3a0) read into SH2's
+//! arenas, and klk's program printed in that format (self-hosting SH3a1,
+//! SH3's design §3 and its Revision 1, R4).
+//!
+//! `read` parses a dump into a `Dump`: the header (target, flags, the
+//! source files), the `Program` (hir.kl's arenas, types.kl's `Tys`), and
+//! what the program doesn't hold: the source texts' lengths and digests (a
+//! stage reads the files themselves), `f8_on`, `inst_regions`' count and
+//! the projection count (`proj-count`), and the dump's tail after the
+//! program (the builder's inputs, the diagnostics, `phases`), kept as text.
+//! `write` prints a `Dump` as klc does, from the program: the lines klc
+//! derives from it (`counts`, the layouts, `f8_fn`, `lt2x_now`, a
+//! function's `sources`/`all_static`/`any_obj`, the projection lines) are
+//! computed by klk's own code, so that the round trip
+//! (`klk dump-hir --raw --from-dump X`, byte-equal to X) checks them too.
+//!
+//! `--scramble SEED` (R4): the reader reads the dump twice. The first read
+//! counts the arenas' entries (and each list's length) and records each
+//! type's and plan's text; the second puts the expressions, statements,
+//! blocks, arms, patterns, strings, waits, drop plans and lists at slots
+//! a seeded permutation of reading order gives, and interns the recorded
+//! types and plans first, in a seeded order. Struct, enum, function,
+//! local, parameter and trait ids stay pinned. The printed text must not
+//! change: no stage may depend on arena or interner order.
+//!
+//! Formats are dump_hir.rs's (raw mode): see its `raw_program`, `Pr`,
+//! `Canon` (raw: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and the table printers.
+
+use collections;
+use os;
+use diag.{Span};
+use diag;
+use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
+use types.{Tys, Type, Tg, View, IntTy, Builtin, BuiltinStruct, StructDef, EnumDef, ParamDef, ParamOf, Field, Pad, VariantDef, InstOf, RangeOf, GenericOf, ClosureDef, Capture, CaptureMode, FnKind, Proj, TraitDef, TraitMethod, AssocType, AssocConst, ConstValue, Dispatch, Head, ImplDef, TyInst, Impls, LangTraits, Lay};
+use types;
+use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, FnInst, FnSym, PlanTag, DropPlans, ExitPlan, ScopeDrop, StmtDrop, AtomicOp, AtomicOrder, AtomicOrders, FloatOp, PrintTo, BindMode, RegAccess, RegWait, Global, Handler, HandlerKind, Test, ImplFnKey, DropHidden, OwnWhere, ProjStop, LostAt, IdPair, ClosureAdmit, Vtable, SlotFn, FnRegions, Split, RetSplit, TOut, PLAN_NONE, PLAN_WHOLE, PLAN_NIL};
+use hir;
+use device.{RegDef, FieldDef, Side};
+use wide.{Wide};
+use names;
+use dump;
+use dumphir;
+
+// types.kl's keys of its interning tables (its `K_SINST`, `K_EINST`,
+// `K_ENUM` and `K_RANGE`, private there: SH3a1 asks for them `pub`).
+let K_SINST: i64 = 1;
+let K_EINST: i64 = 2;
+let K_ENUM: i64 = 3;
+let K_RANGE: i64 = 4;
+
+// ---- the dump ---------------------------------------------------------------------
+
+/// A `file` line: a source file of the program.
+pub struct FileRec {
+    base: i64,
+    len: i64,
+    fnv: u64,
+    path: String,
+}
+
+/// A `text` line: a module's text, by its length and FNV digest (the
+/// dump holds no text: `Program.texts` stays empty until a stage reads
+/// the files).
+pub struct TextRec {
+    base: i64,
+    len: i64,
+    fnv: u64,
+}
+
+pub struct Dump {
+    /// `B`, `C` or `D`.
+    at: String,
+    target: String,
+    mmio: String,
+    test: bool,
+    lib: bool,
+    files: [dyn]FileRec,
+    /// Whether the hook was reached (else no program: `hook X not reached`).
+    reached: bool,
+    /// `at-hook diagnostics N`.
+    at_diags: i64,
+    prog: Program,
+    texts: [dyn]TextRec,
+    f8_on: bool,
+    /// `inst_regions`' count (the regions themselves are SH5's records,
+    /// left out of the dump).
+    inst_regions: i64,
+    /// `proj-count`: the parameters `Traits.proj_index` has seen (klk's
+    /// `Tys.proj_seen`, kept at 0 so that klk's index rebuilds itself).
+    proj_count: i64,
+    /// The lines after the program, as they are.
+    tail: [dyn]String,
+}
+
+// ---- the cursor --------------------------------------------------------------------
+
+/// A line being read.
+struct Cur<'a> {
+    s: str,
+    i: i64,
+    line: i64,
+}
+
+impl Cur {
+    fn fail(self, what: str) -> ! {
+        var e = self.i + 70;
+        if e > self.s.len {
+            e = self.s.len;
+        }
+        var b = self.i;
+        if b > self.s.len {
+            b = self.s.len;
+        }
+        os.eprint(format("klk: hirio: line ", self.line, " byte ", self.i, ": expected ", what, " at `", self.s[b..e], "`\n"));
+        os.exit(2)
+    }
+
+    fn done(self) -> bool {
+        self.i >= self.s.len
+    }
+
+    fn peek(self) -> u8 {
+        if self.i < self.s.len {
+            self.s[self.i]
+        } else {
+            0
+        }
+    }
+
+    fn peek2(self) -> u8 {
+        if self.i + 1 < self.s.len {
+            self.s[self.i + 1]
+        } else {
+            0
+        }
+    }
+
+    fn at(self, w: str) -> bool {
+        self.i + w.len <= self.s.len && self.s[self.i..self.i + w.len] == w
+    }
+
+    fn eat(var self, w: str) -> bool {
+        if self.at(w) {
+            self.i += w.len;
+            return true;
+        }
+        false
+    }
+
+    fn need(var self, w: str) {
+        if !self.eat(w) {
+            self.fail(format("`", w, "`")[..]);
+        }
+    }
+
+    fn end(self) {
+        if !self.done() {
+            self.fail("the line's end");
+        }
+    }
+
+    /// An unsigned decimal (wrapping, as klc's `u64`s).
+    fn u64(var self) -> u64 {
+        let st = self.i;
+        var v: u64 = 0;
+        while self.i < self.s.len && self.s[self.i] >= '0' && self.s[self.i] <= '9' {
+            v = v * 10 + (self.s[self.i] - '0') as u64;
+            self.i += 1;
+        }
+        if self.i == st {
+            self.fail("a number");
+        }
+        v
+    }
+
+    /// A signed decimal.
+    fn int(var self) -> i64 {
+        if self.eat("-") {
+            return 0 - self.u64() as i64;
+        }
+        self.u64() as i64
+    }
+
+    fn bool(var self) -> bool {
+        if self.eat("true") {
+            return true;
+        }
+        if self.eat("false") {
+            return false;
+        }
+        self.fail("a bool")
+    }
+
+    /// Letters, digits and `_`.
+    fn word(var self) -> str {
+        let st = self.i;
+        while self.i < self.s.len {
+            let c = self.s[self.i];
+            if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
+                self.i += 1;
+            } else {
+                break;
+            }
+        }
+        if self.i == st {
+            self.fail("a word");
+        }
+        self.s[st..self.i]
+    }
+
+    /// `lo-hi`.
+    fn span(var self) -> Span {
+        let lo = self.int();
+        self.need("-");
+        let hi = self.int();
+        Span.new(lo, hi)
+    }
+
+    /// `X` and a number (`F4`, `L2`, `c7`, `x0`).
+    fn id(var self, x: str) -> i64 {
+        self.need(x);
+        self.u64() as i64
+    }
+
+    /// Rust's `{:?}` of a string, back to its bytes.
+    fn dstr(var self) -> String {
+        self.need("\"");
+        var o: String = [];
+        loop {
+            if self.i >= self.s.len {
+                self.fail("a closing `\"`");
+            }
+            let c = self.s[self.i];
+            self.i += 1;
+            if c == '"' {
+                break;
+            }
+            if c != '\\' {
+                diag.push_byte(&o, c);
+                continue;
+            }
+            let e = self.peek();
+            self.i += 1;
+            if e == 'n' {
+                append(&o, "\n");
+            } else if e == 'r' {
+                append(&o, "\r");
+            } else if e == 't' {
+                append(&o, "\t");
+            } else if e == '0' {
+                diag.push_byte(&o, 0);
+            } else if e == '\\' || e == '"' || e == '\'' {
+                diag.push_byte(&o, e);
+            } else if e == 'u' {
+                self.need("{");
+                var cp: u32 = 0;
+                while self.peek() != '}' {
+                    let h = self.peek();
+                    var d: u32 = 0;
+                    if h >= '0' && h <= '9' {
+                        d = (h - '0') as u32;
+                    } else if h >= 'a' && h <= 'f' {
+                        d = (h - 'a') as u32 + 10;
+                    } else {
+                        self.fail("a hex digit");
+                    }
+                    cp = cp * 16 + d;
+                    self.i += 1;
+                }
+                self.i += 1;
+                utf8(&o, cp);
+            } else {
+                self.fail("an escape");
+            }
+        }
+        o
+    }
+
+    /// `[a, b, ...]` of numbers.
+    fn ints(var self) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        self.need("[");
+        if self.eat("]") {
+            return v;
+        }
+        loop {
+            v.push(self.int());
+            if self.eat("]") {
+                return v;
+            }
+            self.need(", ");
+        }
+    }
+
+    /// `{a, b, ...}` (a `BTreeSet`'s `{:?}`).
+    fn int_set(var self) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        self.need("{");
+        if self.eat("}") {
+            return v;
+        }
+        loop {
+            v.push(self.int());
+            if self.eat("}") {
+                return v;
+            }
+            self.need(", ");
+        }
+    }
+
+    /// `None` or `Some(N)`.
+    fn opt_int(var self) -> Option<i64> {
+        if self.eat("None") {
+            return None;
+        }
+        self.need("Some(");
+        let v = self.int();
+        self.need(")");
+        Some(v)
+    }
+
+    /// `[(a, b), ...]`.
+    fn pairs(var self) -> [dyn]IdPair {
+        var v: [dyn]IdPair = [];
+        self.need("[");
+        if self.eat("]") {
+            return v;
+        }
+        loop {
+            self.need("(");
+            let a = self.int();
+            self.need(", ");
+            let b = self.int();
+            self.need(")");
+            v.push(IdPair { a: a, b: b });
+            if self.eat("]") {
+                return v;
+            }
+            self.need(", ");
+        }
+    }
+
+    /// `[TraitId(a), ...]`.
+    fn trait_ids(var self) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        self.need("[");
+        if self.eat("]") {
+            return v;
+        }
+        loop {
+            self.need("TraitId(");
+            v.push(self.int());
+            self.need(")");
+            if self.eat("]") {
+                return v;
+            }
+            self.need(", ");
+        }
+    }
+
+    /// `["...", ...]`.
+    fn dstrs(var self) -> [dyn]String {
+        var v: [dyn]String = [];
+        self.need("[");
+        if self.eat("]") {
+            return v;
+        }
+        loop {
+            v.push(self.dstr());
+            if self.eat("]") {
+                return v;
+            }
+            self.need(", ");
+        }
+    }
+
+    /// `[true, false, ...]`.
+    fn bools(var self) -> [dyn]bool {
+        var v: [dyn]bool = [];
+        self.need("[");
+        if self.eat("]") {
+            return v;
+        }
+        loop {
+            v.push(self.bool());
+            if self.eat("]") {
+                return v;
+            }
+            self.need(", ");
+        }
+    }
+
+    /// `Span { lo: A, hi: B }`.
+    fn span_debug(var self) -> Span {
+        self.need("Span { lo: ");
+        let lo = self.int();
+        self.need(", hi: ");
+        let hi = self.int();
+        self.need(" }");
+        Span.new(lo, hi)
+    }
+}
+
+/// A code point's UTF-8 bytes.
+fn utf8(o: *String, cp: u32) {
+    if cp < 0x80 {
+        diag.push_byte(o, cp as u8);
+    } else if cp < 0x800 {
+        diag.push_byte(o, (0xc0 | (cp >> 6)) as u8);
+        diag.push_byte(o, (0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        diag.push_byte(o, (0xe0 | (cp >> 12)) as u8);
+        diag.push_byte(o, (0x80 | ((cp >> 6) & 0x3f)) as u8);
+        diag.push_byte(o, (0x80 | (cp & 0x3f)) as u8);
+    } else {
+        diag.push_byte(o, (0xf0 | (cp >> 18)) as u8);
+        diag.push_byte(o, (0x80 | ((cp >> 12) & 0x3f)) as u8);
+        diag.push_byte(o, (0x80 | ((cp >> 6) & 0x3f)) as u8);
+        diag.push_byte(o, (0x80 | (cp & 0x3f)) as u8);
+    }
+}
+
+/// A cursor on line `n` of `s`.
+fn cur(s: str, n: i64) -> Cur {
+    Cur { s: s, i: 0, line: n }
+}
+
+// ---- the reader: arenas, placement and scrambling ------------------------------
+
+// The arenas the reader places by a permutation (R4).
+let C_EXPR: i64 = 0;
+let C_STMT: i64 = 1;
+let C_BLOCK: i64 = 2;
+let C_ARM: i64 = 3;
+let C_PAT: i64 = 4;
+let C_STR: i64 = 5;
+let C_WAIT: i64 = 6;
+let C_DPLAN: i64 = 7;
+let C_LIST: i64 = 8;
+let N_CLASS: i64 = 9;
+
+struct Rd {
+    p: Program,
+    /// Placing by `perm` (the second read of `--scramble`).
+    sc: bool,
+    /// Recording the types' and plans' texts (the first read).
+    rec: bool,
+    /// Entries made, per arena, in reading order.
+    n: [9]i64,
+    perm: [dyn][dyn]i64,
+    /// Each list's length (first read) and start (second read).
+    llen: [dyn]i64,
+    lstart: [dyn]i64,
+    ty_texts: collections.StrSet,
+    plan_texts: collections.StrSet,
+    d_texts: [dyn]TextRec,
+    f8_on: bool,
+    inst_regions: i64,
+    proj_count: i64,
+    reached: bool,
+    at_diags: i64,
+}
+
+impl Rd {
+    fn new() -> Rd {
+        Rd {
+            p: Program.new(Tys.new(), Hir.new()),
+            sc: false,
+            rec: false,
+            n: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+            perm: [],
+            llen: [],
+            lstart: [],
+            ty_texts: collections.StrSet.new(),
+            plan_texts: collections.StrSet.new(),
+            d_texts: [],
+            f8_on: false,
+            inst_regions: 0,
+            proj_count: 0,
+            reached: false,
+            at_diags: 0,
+        }
+    }
+
+    /// The next entry of arena `c`: its slot when placing, else -1.
+    fn slot(var self, c: i64) -> i64 {
+        let k = self.n[c];
+        self.n[c] += 1;
+        if self.sc {
+            return self.perm[c][k];
+        }
+        -1
+    }
+
+    fn put_expr(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
+        let s = self.slot(C_EXPR);
+        if s < 0 {
+            return self.p.hir.expr(kind, ty, span);
+        }
+        self.p.hir.exprs[s] = Expr { kind: kind, ty: ty, span: span };
+        s
+    }
+
+    fn put_stmt(var self, st: Stmt) -> i64 {
+        let s = self.slot(C_STMT);
+        if s < 0 {
+            return self.p.hir.stmt(st);
+        }
+        self.p.hir.stmts[s] = st;
+        s
+    }
+
+    fn put_block(var self, b: Block) -> i64 {
+        let s = self.slot(C_BLOCK);
+        if s < 0 {
+            self.p.hir.blocks.push(b);
+            return self.p.hir.blocks.len - 1;
+        }
+        self.p.hir.blocks[s] = b;
+        s
+    }
+
+    fn put_arm(var self, a: Arm) -> i64 {
+        let s = self.slot(C_ARM);
+        if s < 0 {
+            self.p.hir.arms.push(a);
+            return self.p.hir.arms.len - 1;
+        }
+        self.p.hir.arms[s] = a;
+        s
+    }
+
+    fn put_pat(var self, pt: Pat) -> i64 {
+        let s = self.slot(C_PAT);
+        if s < 0 {
+            return self.p.hir.pat(pt);
+        }
+        self.p.hir.pats[s] = pt;
+        s
+    }
+
+    fn put_str(var self, v: String) -> i64 {
+        let s = self.slot(C_STR);
+        if s < 0 {
+            self.p.hir.strs.push(v);
+            return self.p.hir.strs.len - 1;
+        }
+        self.p.hir.strs[s] = v;
+        s
+    }
+
+    fn put_wait(var self, w: RegWait) -> i64 {
+        let s = self.slot(C_WAIT);
+        if s < 0 {
+            return self.p.hir.wait(w);
+        }
+        self.p.hir.waits[s] = w;
+        s
+    }
+
+    fn put_dplan(var self, d: DropPlans) -> i64 {
+        let s = self.slot(C_DPLAN);
+        if s < 0 {
+            return self.p.hir.drop_plan(d);
+        }
+        self.p.hir.drop_plans[s] = d;
+        s
+    }
+
+    fn put_list(var self, xs: []const i64) -> List {
+        let k = self.n[C_LIST];
+        self.n[C_LIST] += 1;
+        if !self.sc {
+            self.llen.push(xs.len);
+            return self.p.hir.list(xs);
+        }
+        let st = self.lstart[k];
+        for i in 0..xs.len {
+            self.p.hir.ids[st + i] = xs[i];
+        }
+        List { start: st, len: xs.len }
+    }
+
+    /// Sets up the second read of `--scramble`: the permutations, the
+    /// arenas filled with placeholders, and the recorded types and plans
+    /// interned in a seeded order. `first` is the first read.
+    fn scramble(var self, first: *const Rd, seed: u64) {
+        var g = Rng { s: seed };
+        self.sc = true;
+        for c in 0..N_CLASS {
+            self.perm.push(g.perm(first.n[c]));
+        }
+        for _ in 0..first.n[C_EXPR] {
+            self.p.hir.exprs.push(Expr { kind: ExprKind.Null, ty: types.ERROR, span: Span.new(0, 0) });
+        }
+        for _ in 0..first.n[C_STMT] {
+            self.p.hir.stmts.push(Stmt.Expr(0));
+        }
+        for _ in 0..first.n[C_BLOCK] {
+            self.p.hir.blocks.push(Block { stmts: List { start: 0, len: 0 }, tail: None, ty: types.ERROR, end: Span.new(0, 0), drops: [] });
+        }
+        for _ in 0..first.n[C_ARM] {
+            self.p.hir.arms.push(Arm { pats: List { start: 0, len: 0 }, guard: None, body: 0, drops: [], rest: PLAN_NONE });
+        }
+        for _ in 0..first.n[C_PAT] {
+            self.p.hir.pats.push(Pat.Wild);
+        }
+        for _ in 0..first.n[C_STR] {
+            self.p.hir.strs.push([]);
+        }
+        for _ in 0..first.n[C_WAIT] {
+            self.p.hir.waits.push(RegWait { acc: RegAccess { reg: 0, has_field: false, hi: 0, lo: 0, ty: types.ERROR }, old: None, within: None, within_ms: 0, within_block: 0 });
+        }
+        for _ in 0..first.n[C_DPLAN] {
+            self.p.hir.drop_plans.push(DropPlans.new());
+        }
+        // The lists: in a permuted order, each its own range of the pool.
+        let lp = self.perm[C_LIST].clone();
+        var order: [dyn]i64 = [];
+        for _ in 0..lp.len {
+            order.push(0);
+        }
+        for k in 0..lp.len {
+            order[lp[k]] = k;
+        }
+        for _ in 0..lp.len {
+            self.lstart.push(0);
+        }
+        var at = self.p.hir.ids.len;
+        for j in order.iter() {
+            self.lstart[*j] = at;
+            at += first.llen[*j];
+        }
+        while self.p.hir.ids.len < at {
+            self.p.hir.ids.push(0);
+        }
+        // The types and plans, interned first, in a seeded order.
+        let tt = first.ty_texts.as_slice();
+        for k in g.perm(tt.len) {
+            var c = cur(tt[k][..], 0);
+            self.ty(&c);
+            c.end();
+        }
+        let pt = first.plan_texts.as_slice();
+        for k in g.perm(pt.len) {
+            var c = cur(pt[k][..], 0);
+            self.plan(&c);
+            c.end();
+        }
+    }
+}
+
+/// splitmix64.
+struct Rng {
+    s: u64,
+}
+
+impl Rng {
+    fn next(var self) -> u64 {
+        self.s = self.s + 0x9E37_79B9_7F4A_7C15;
+        var z = self.s;
+        z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9;
+        z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB;
+        z ^ (z >> 31)
+    }
+
+    /// A permutation of `0..n` (Fisher-Yates).
+    fn perm(var self, n: i64) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        for i in 0..n {
+            v.push(i);
+        }
+        var i = n - 1;
+        while i > 0 {
+            let j = (self.next() % (i + 1) as u64) as i64;
+            let x = v[i];
+            v[i] = v[j];
+            v[j] = x;
+            i -= 1;
+        }
+        v
+    }
+}
+
+// ---- the reader: types -------------------------------------------------------------
+
+fn view_of(c: *Cur) -> View {
+    if c.eat("mut ") {
+        return View.Mut;
+    }
+    if c.eat("const ") {
+        return View.Const;
+    }
+    if c.eat("own ") {
+        return View.Own;
+    }
+    if c.eat("raw ") {
+        return View.Raw;
+    }
+    c.fail("a view")
+}
+
+/// Whether `w` is `X` and digits.
+fn is_id(w: str, x: u8) -> bool {
+    if w.len < 2 || w[0] != x {
+        return false;
+    }
+    for i in 1..w.len {
+        if w[i] < '0' || w[i] > '9' {
+            return false;
+        }
+    }
+    true
+}
+
+fn num_of(w: str) -> i64 {
+    var v: i64 = 0;
+    for i in 1..w.len {
+        v = v * 10 + (w[i] - '0') as i64;
+    }
+    v
+}
+
+impl Rd {
+    /// A type (raw `Canon::write_ty`); its text recorded on the first read.
+    fn ty(var self, c: *Cur) -> i64 {
+        let st = c.i;
+        let x = self.ty_in(c);
+        if self.rec {
+            self.ty_texts.insert(c.s[st..c.i]);
+        }
+        x
+    }
+
+    fn ty_in(var self, c: *Cur) -> i64 {
+        let b = c.peek();
+        if b == '(' {
+            c.need("()");
+            return types.UNIT;
+        }
+        if b == '!' {
+            c.i += 1;
+            return types.NEVER;
+        }
+        if b == '{' {
+            c.need("{error}");
+            return types.ERROR;
+        }
+        if b == '[' {
+            if c.eat("[dyn]") {
+                let e = self.ty_in(c);
+                return self.p.tys.mk(Type.Dyn(e));
+            }
+            if c.eat("[]") {
+                let v = view_of(c);
+                let e = self.ty_in(c);
+                return self.p.tys.slice(e, v);
+            }
+            c.need("[");
+            let n = c.u64();
+            c.need("]");
+            let e = self.ty_in(c);
+            return self.p.tys.mk(Type.Array(e, n));
+        }
+        if b == '*' {
+            c.i += 1;
+            let v = view_of(c);
+            if c.at("dyn ") {
+                let dt = self.dyn_t(c);
+                return self.p.tys.mk(Type.DynPtr(dt, v));
+            }
+            let e = self.ty_in(c);
+            return self.p.tys.ptr(e, v);
+        }
+        if c.eat("fn(") {
+            let ps = self.tys_to(c, ')');
+            c.need(") -> ");
+            let r = self.ty_in(c);
+            let l = self.p.tys.list(ps[..]);
+            return self.p.tys.mk(Type.Fn(l, r));
+        }
+        if c.eat("erased ") {
+            let dt = self.dyn_t(c);
+            return self.p.tys.mk(Type.Erased(dt));
+        }
+        let w = c.word();
+        if is_id(w, 'P') {
+            return self.p.tys.param(num_of(w));
+        }
+        if is_id(w, 'S') {
+            return self.p.tys.struct_ty(num_of(w));
+        }
+        if is_id(w, 'E') {
+            return self.p.tys.mk(Type.Enum(num_of(w)));
+        }
+        if is_id(w, 'T') {
+            return self.p.tys.tagged(num_of(w));
+        }
+        if w == "f64" {
+            return types.F64;
+        }
+        if w == "bool" {
+            return types.BOOL;
+        }
+        if w == "str" {
+            return types.STR;
+        }
+        if w == "String" {
+            return types.STRING;
+        }
+        if w == "Formatter" {
+            return types.FORMATTER;
+        }
+        if let Some(i) = IntTy.from_name(w) {
+            return self.p.tys.int(i);
+        }
+        c.i -= w.len;
+        c.fail("a type")
+    }
+
+    /// Types separated by `, ` up to `stop` (not taken).
+    fn tys_to(var self, c: *Cur, stop: u8) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        if c.peek() == stop {
+            return v;
+        }
+        loop {
+            v.push(self.ty(c));
+            if !c.eat(", ") {
+                return v;
+            }
+        }
+    }
+
+    /// A type list (`Tys` list) up to `stop`.
+    fn ty_list(var self, c: *Cur, stop: u8) -> i64 {
+        let v = self.tys_to(c, stop);
+        self.p.tys.list(v[..])
+    }
+
+    /// `R3<ARGS; K=T, ...>`: a trait instance.
+    fn inst(var self, c: *Cur) -> i64 {
+        let tr = c.id("R");
+        c.need("<");
+        let args = self.tys_to(c, ';');
+        c.need(";");
+        var ps: [dyn]i64 = [];
+        if c.eat(" ") {
+            if c.peek() != '>' {
+                loop {
+                    let k = c.int();
+                    c.need("=");
+                    let ty = self.ty(c);
+                    ps.push(self.p.tys.pair(k, ty));
+                    if !c.eat(", ") {
+                        break;
+                    }
+                }
+            }
+        }
+        c.need(">");
+        let al = self.p.tys.list(args[..]);
+        let bl = self.p.tys.list(ps[..]);
+        self.p.tys.inst(tr, al, bl)
+    }
+
+    /// Instances separated by `, ` up to `stop`.
+    fn insts_to(var self, c: *Cur, stop: u8) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        if c.peek() == stop {
+            return v;
+        }
+        loop {
+            v.push(self.inst(c));
+            if !c.eat(", ") {
+                return v;
+            }
+        }
+    }
+
+    /// `dyn INST + [INST, ...]`.
+    fn dyn_t(var self, c: *Cur) -> i64 {
+        c.need("dyn ");
+        let i = self.inst(c);
+        c.need(" + [");
+        let ss = self.insts_to(c, ']');
+        c.need("]");
+        let l = self.p.tys.list(ss[..]);
+        self.p.tys.dyn_trait(i, l)
+    }
+
+    /// `-` or a type.
+    fn opt_ty(var self, c: *Cur) -> Option<i64> {
+        if c.peek() == '-' && (c.peek2() == ',' || c.peek2() == ']' || c.peek2() == ' ' || c.peek2() == 0) {
+            c.i += 1;
+            return None;
+        }
+        Some(self.ty(c))
+    }
+
+    /// `P3`s separated by `, ` up to `]`, in `[...]`.
+    fn params_list(var self, c: *Cur) -> [dyn]i64 {
+        var v: [dyn]i64 = [];
+        c.need("[");
+        if c.eat("]") {
+            return v;
+        }
+        loop {
+            v.push(c.id("P"));
+            if c.eat("]") {
+                return v;
+            }
+            c.need(", ");
+        }
+    }
+}
+
+// ---- the reader: drop plans --------------------------------------------------------
+
+impl Rd {
+    /// A plan (`plan_text`); its text recorded on the first read.
+    fn plan(var self, c: *Cur) -> i64 {
+        let st = c.i;
+        let x = self.plan_in(c);
+        if self.rec {
+            self.plan_texts.insert(c.s[st..c.i]);
+        }
+        x
+    }
+
+    fn plan_in(var self, c: *Cur) -> i64 {
+        if c.eat("-") {
+            return PLAN_NONE;
+        }
+        if c.eat("W") {
+            return PLAN_WHOLE;
+        }
+        if c.eat("(box ") {
+            let q = self.plan_in(c);
+            c.need(")");
+            return self.p.hir.plan_box(q);
+        }
+        if c.eat("(parts") {
+            var ks: [dyn]i64 = [];
+            var ps: [dyn]i64 = [];
+            while c.eat(" ") {
+                ks.push(c.int());
+                c.need(":");
+                ps.push(self.plan_in(c));
+            }
+            c.need(")");
+            return self.p.hir.plan_parts(ks[..], ps[..]);
+        }
+        c.need("(variants");
+        var vs: [dyn]i64 = [];
+        var ls: [dyn]i64 = [];
+        while c.eat(" ") {
+            vs.push(c.int());
+            c.need(":(");
+            var ks: [dyn]i64 = [];
+            var ps: [dyn]i64 = [];
+            if c.peek() != ')' {
+                loop {
+                    ks.push(c.int());
+                    c.need(":");
+                    ps.push(self.plan_in(c));
+                    if !c.eat(" ") {
+                        break;
+                    }
+                }
+            }
+            c.need(")");
+            ls.push(self.p.hir.plan_items(ks[..], ps[..]));
+        }
+        c.need(")");
+        self.p.hir.plan_variants(vs[..], ls[..])
+    }
+
+    /// `(end PLAN exits [xN:PLAN ...])`: a `DropPlans` id.
+    fn drop_plans(var self, c: *Cur) -> i64 {
+        c.need("(end ");
+        let end = self.plan(c);
+        c.need(" exits [");
+        var exits: [dyn]ExitPlan = [];
+        if c.peek() != ']' {
+            loop {
+                let x = c.id("x");
+                c.need(":");
+                let p = self.plan(c);
+                exits.push(ExitPlan { exit: x, plan: p });
+                if !c.eat(" ") {
+                    break;
+                }
+            }
+        }
+        c.need("])");
+        self.put_dplan(DropPlans { end: end, exits: exits })
+    }
+
+    /// `(L3 temp false PLANS)`.
+    fn scope_drop(var self, c: *Cur) -> ScopeDrop {
+        c.need("(L");
+        let l = c.int();
+        c.need(" temp ");
+        let temp = c.bool();
+        c.need(" ");
+        let ps = self.drop_plans(c);
+        c.need(")");
+        ScopeDrop { local: l, plans: ps, temp: temp }
+    }
+
+    /// ` drops [K:(...) ...]` (a block's).
+    fn stmt_drops(var self, c: *Cur) -> [dyn]StmtDrop {
+        var v: [dyn]StmtDrop = [];
+        c.need(" drops [");
+        if c.eat("]") {
+            return v;
+        }
+        loop {
+            let k = c.int();
+            c.need(":");
+            let d = self.scope_drop(c);
+            v.push(StmtDrop { at: k, drop: d });
+            if c.eat("]") {
+                return v;
+            }
+            c.need(" ");
+        }
+    }
+
+    /// `[(...) ...]` (an arm's, a function's parameters').
+    fn scope_drops(var self, c: *Cur) -> [dyn]ScopeDrop {
+        var v: [dyn]ScopeDrop = [];
+        c.need("[");
+        if c.eat("]") {
+            return v;
+        }
+        loop {
+            v.push(self.scope_drop(c));
+            if c.eat("]") {
+                return v;
+            }
+            c.need(" ");
+        }
+    }
+}
+
+// ---- names of the enums klc prints with `{:?}` ------------------------------------
+
+let BINOPS: [18]str = ["Add", "Sub", "Mul", "Div", "Rem", "And", "Or", "Xor", "Shl", "Shr", "Eq", "Ne", "Lt", "Le", "Gt", "Ge", "LogAnd", "LogOr"];
+let ATOMIC_OPS: [12]str = ["Load", "Store", "Swap", "CompareExchange", "FetchAdd", "FetchSub", "FetchAnd", "FetchOr", "FetchXor", "FetchMax", "FetchMin", "FetchNand"];
+let ORDERS: [5]str = ["Relaxed", "Release", "Acquire", "AcqRel", "SeqCst"];
+let FLOAT_OPS: [35]str = ["Abs", "Sqrt", "Floor", "Ceil", "Round", "Trunc", "Fract", "Min", "Max", "Clamp", "Powi", "Powf", "Exp", "Ln", "Log10", "Log2", "Sin", "Cos", "Tan", "Asin", "Acos", "Atan", "Atan2", "Hypot", "IsNan", "IsFinite", "IsInfinite", "IsSignNegative", "IsSignPositive", "Signum", "Copysign", "ToDegrees", "ToRadians", "ToBits", "FromBits"];
+let BIND_MODES: [4]str = ["Value", "Address", "View", "Take"];
+let LAYOUT_OPS: [3]str = ["SizeOf", "AlignOf", "OffsetOf"];
+let DISPATCHES: [8]str = ["Unknown", "Ref", "Mut", "Value", "NoRecv", "Generic", "Where", "SelfIn"];
+
+fn binop_of(k: i64) -> BinOp {
+    let all: [18]BinOp = [BinOp.Add, BinOp.Sub, BinOp.Mul, BinOp.Div, BinOp.Rem, BinOp.And, BinOp.Or, BinOp.Xor, BinOp.Shl, BinOp.Shr, BinOp.Eq, BinOp.Ne, BinOp.Lt, BinOp.Le, BinOp.Gt, BinOp.Ge, BinOp.LogAnd, BinOp.LogOr];
+    all[k]
+}
+
+fn order_of(k: i64) -> AtomicOrder {
+    let all: [5]AtomicOrder = [AtomicOrder.Relaxed, AtomicOrder.Release, AtomicOrder.Acquire, AtomicOrder.AcqRel, AtomicOrder.SeqCst];
+    all[k]
+}
+
+fn bind_of(k: i64) -> BindMode {
+    let all: [4]BindMode = [BindMode.Value, BindMode.Address, BindMode.View, BindMode.Take];
+    all[k]
+}
+
+fn layout_of(k: i64) -> LayoutOp {
+    let all: [3]LayoutOp = [LayoutOp.SizeOf, LayoutOp.AlignOf, LayoutOp.OffsetOf];
+    all[k]
+}
+
+fn dispatch_of(k: i64) -> Dispatch {
+    let all: [8]Dispatch = [Dispatch.Unknown, Dispatch.Ref, Dispatch.Mut, Dispatch.Value, Dispatch.NoRecv, Dispatch.Generic, Dispatch.Where, Dispatch.SelfIn];
+    all[k]
+}
+
+/// The index of `w` in `names`, else a failure.
+fn pick(c: *Cur, ns: []const str, what: str) -> i64 {
+    let st = c.i;
+    let w = c.word();
+    for k in 0..ns.len {
+        if ns[k] == w {
+            return k;
+        }
+    }
+    c.i = st;
+    c.fail(what)
+}
+
+// ---- the reader: expressions -------------------------------------------------------
+
+impl Rd {
+    /// ` (EXPR)`.
+    fn sub(var self, c: *Cur) -> i64 {
+        c.need(" ");
+        self.expr(c)
+    }
+
+    /// ` -` or ` (EXPR)`.
+    fn opt_sub(var self, c: *Cur) -> Option<i64> {
+        if c.eat(" -") {
+            return None;
+        }
+        Some(self.sub(c))
+    }
+
+    /// ` (EXPR)`s up to `)`.
+    fn subs(var self, c: *Cur) -> List {
+        var v: [dyn]i64 = [];
+        while c.at(" (") {
+            v.push(self.sub(c));
+        }
+        self.put_list(v[..])
+    }
+
+    /// `reg5 None u32` / `reg5 Some((0, 4)) u8`.
+    fn reg(var self, c: *Cur) -> RegAccess {
+        let r = c.id("reg");
+        c.need(" ");
+        var a = RegAccess { reg: r, has_field: false, hi: 0, lo: 0, ty: types.ERROR };
+        if !c.eat("None") {
+            c.need("Some((");
+            a.has_field = true;
+            a.hi = c.int();
+            c.need(", ");
+            a.lo = c.int();
+            c.need("))");
+        }
+        c.need(" ");
+        a.ty = self.ty(c);
+        a
+    }
+
+    /// `(Kind :TYPE @LO-HI payload...)` (`Pr::expr`).
+    fn expr(var self, c: *Cur) -> i64 {
+        c.need("(");
+        let st = c.i;
+        let k = c.word();
+        c.need(" :");
+        let ty = self.ty(c);
+        c.need(" @");
+        let span = c.span();
+        let kind = self.payload(c, k, st);
+        c.need(")");
+        self.put_expr(kind, ty, span)
+    }
+
+    fn payload(var self, c: *Cur, k: str, st: i64) -> ExprKind {
+        let b = k[0];
+        if b == 'A' {
+            if k == "AddrOf" {
+                return ExprKind.AddrOf(self.sub(c));
+            }
+            if k == "Alloc" {
+                return ExprKind.Alloc(self.opt_sub(c));
+            }
+            if k == "Atomic" {
+                c.need(" ");
+                let op = pick(c, ATOMIC_OPS[..], "an atomic op");
+                c.need(" [");
+                let ok = pick(c, ORDERS[..], "an order");
+                c.need(", ");
+                let fail = pick(c, ORDERS[..], "an order");
+                c.need("]");
+                let p = self.sub(c);
+                let xs = self.subs(c);
+                return ExprKind.Atomic(AtomicOp.all()[op], p, xs, AtomicOrders { ok: order_of(ok), fail: order_of(fail) });
+            }
+            if k == "Append" {
+                let p = self.sub(c);
+                return ExprKind.Append(p, self.subs(c));
+            }
+            if k == "ArrayLit" {
+                return ExprKind.ArrayLit(self.subs(c));
+            }
+            if k == "ArrayRepeat" {
+                c.need(" x");
+                let n = c.u64();
+                return ExprKind.ArrayRepeat(self.sub(c), n);
+            }
+            if k == "AssocConst" {
+                c.need(" ");
+                let tr = c.id("R");
+                c.need(" <");
+                let ts = self.ty_list(c, '>');
+                c.need("> ");
+                return ExprKind.AssocConst(tr, ts, c.int());
+            }
+        } else if b == 'B' {
+            if k == "Bool" {
+                c.need(" ");
+                return ExprKind.Bool(c.bool());
+            }
+            if k == "Binary" {
+                c.need(" ");
+                let op = binop_of(pick(c, BINOPS[..], "an operator"));
+                let x = self.sub(c);
+                let y = self.sub(c);
+                return ExprKind.Binary(op, x, y);
+            }
+            if k == "Block" {
+                c.need(" ");
+                return ExprKind.Block(self.block(c));
+            }
+            if k == "Break" {
+                c.need(" ");
+                let n = c.int();
+                c.need(" x");
+                let x = c.int();
+                let v = self.opt_sub(c);
+                return ExprKind.Break(n, v, x);
+            }
+            if k == "BoxNew" {
+                return ExprKind.BoxNew(self.sub(c));
+            }
+        } else if b == 'C' {
+            if k == "Call" {
+                c.need(" ");
+                let f = c.id("F");
+                c.need(" <");
+                let ts = self.ty_list(c, '>');
+                c.need("> ");
+                let id = c.id("c");
+                let xs = self.subs(c);
+                return ExprKind.Call(f, ts, xs, id);
+            }
+            if k == "Cast" {
+                return ExprKind.Cast(self.sub(c));
+            }
+            if k == "Clone" {
+                return ExprKind.Clone(self.sub(c));
+            }
+            if k == "Cmp" {
+                c.need(" ");
+                let total = c.bool();
+                let x = self.sub(c);
+                return ExprKind.Cmp(total, x, self.sub(c));
+            }
+            if k == "CallIndirect" {
+                let f = self.sub(c);
+                return ExprKind.CallIndirect(f, self.subs(c));
+            }
+            if k == "Cap" {
+                return ExprKind.Cap(self.sub(c));
+            }
+            if k == "Continue" {
+                c.need(" ");
+                let n = c.int();
+                c.need(" x");
+                return ExprKind.Continue(n, c.int());
+            }
+        } else if b == 'D' {
+            if k == "Deref" {
+                return ExprKind.Deref(self.sub(c));
+            }
+            if k == "Drop" {
+                return ExprKind.Drop(self.sub(c));
+            }
+            if k == "DynCall" {
+                c.need(" ");
+                let f = c.id("F");
+                c.need(" ");
+                let slot = c.int();
+                c.need(" ");
+                let id = c.id("c");
+                let xs = self.subs(c);
+                return ExprKind.DynCall(f, slot, xs, id);
+            }
+        } else if b == 'E' {
+            if k == "Equal" {
+                c.need(" ");
+                let eq = c.bool();
+                let x = self.sub(c);
+                return ExprKind.Equal(eq, x, self.sub(c));
+            }
+            if k == "EmptyGrowable" {
+                return ExprKind.EmptyGrowable;
+            }
+        } else if b == 'F' {
+            if k == "Field" {
+                c.need(" .");
+                let f = c.int();
+                return ExprKind.Field(self.sub(c), f);
+            }
+            if k == "Float" {
+                c.need(" ");
+                return ExprKind.Float(c.u64());
+            }
+            if k == "FuncRef" {
+                c.need(" ");
+                let f = c.id("F");
+                c.need(" <");
+                let ts = self.ty_list(c, '>');
+                c.need(">");
+                return ExprKind.FuncRef(f, ts);
+            }
+            if k == "ForRange" {
+                c.need(" ");
+                let l = c.id("L");
+                c.need(" ");
+                let incl = c.bool();
+                let lo = self.sub(c);
+                let hi = self.sub(c);
+                c.need(" ");
+                return ExprKind.ForRange(l, lo, hi, incl, self.block(c));
+            }
+            if k == "ForEach" {
+                c.need(" ");
+                let l = c.id("L");
+                let x = self.sub(c);
+                c.need(" ");
+                return ExprKind.ForEach(l, x, self.block(c));
+            }
+            if k == "ForEachRef" {
+                c.need(" ");
+                let l = c.id("L");
+                c.need(" ");
+                let w = c.bool();
+                let x = self.sub(c);
+                c.need(" ");
+                let bl = self.block(c);
+                return ExprKind.ForEachRef(l, x, bl, w);
+            }
+            if k == "FloatOp" {
+                c.need(" ");
+                let op = pick(c, FLOAT_OPS[..], "a float op");
+                return ExprKind.FloatOp(FloatOp.all()[op], self.subs(c));
+            }
+            if k == "Free" {
+                return ExprKind.Free(self.sub(c));
+            }
+            if k == "Forget" {
+                return ExprKind.Forget(self.sub(c));
+            }
+        } else if b == 'G' {
+            if k == "Global" {
+                c.need(" ");
+                return ExprKind.Global(c.id("G"));
+            }
+        } else if b == 'I' {
+            if k == "Int" {
+                c.need(" ");
+                return ExprKind.Int(c.u64());
+            }
+            if k == "If" {
+                let x = self.sub(c);
+                c.need(" ");
+                let th = self.block(c);
+                return ExprKind.If(x, th, self.opt_sub(c));
+            }
+            if k == "Index" {
+                let x = self.sub(c);
+                return ExprKind.Index(x, self.sub(c));
+            }
+            if k == "IrqDisable" {
+                return ExprKind.IrqDisable;
+            }
+            if k == "IrqRestore" {
+                return ExprKind.IrqRestore(self.sub(c));
+            }
+        } else if b == 'L' {
+            if k == "Local" {
+                c.need(" ");
+                return ExprKind.Local(c.id("L"));
+            }
+            if k == "Len" {
+                return ExprKind.Len(self.sub(c));
+            }
+            if k == "Loop" {
+                c.need(" ");
+                return ExprKind.Loop(self.block(c));
+            }
+            if k == "LayoutOf" {
+                c.need(" ");
+                let op = layout_of(pick(c, LAYOUT_OPS[..], "a layout op"));
+                c.need(" ");
+                let t = self.ty(c);
+                c.need(" ");
+                var f = -1;
+                if let Some(x) = c.opt_int() {
+                    f = x;
+                }
+                return ExprKind.LayoutOf(op, t, f);
+            }
+        } else if b == 'M' {
+            if k == "Match" {
+                let x = self.sub(c);
+                var arms: [dyn]i64 = [];
+                while c.eat(" ") {
+                    arms.push(self.arm(c));
+                }
+                return ExprKind.Match(x, self.put_list(arms[..]));
+            }
+            if k == "MoveOut" {
+                return ExprKind.MoveOut(self.sub(c));
+            }
+        } else if b == 'N' {
+            if k == "Null" {
+                return ExprKind.Null;
+            }
+        } else if b == 'O' {
+            if k == "Order" {
+                c.need(" ");
+                let op = binop_of(pick(c, BINOPS[..], "an operator"));
+                let x = self.sub(c);
+                let y = self.sub(c);
+                return ExprKind.Order(op, x, y);
+            }
+        } else if b == 'P' {
+            if k == "Print" {
+                c.need(" ");
+                var to = PrintTo.Out;
+                if c.eat("Out") {
+                    to = PrintTo.Out;
+                } else if c.eat("Err") {
+                    to = PrintTo.Err;
+                } else if c.eat("Format") {
+                    to = PrintTo.Format;
+                    if c.eat("ter(") {
+                        to = PrintTo.Formatter(c.bool());
+                        c.need(")");
+                    }
+                } else {
+                    c.need("Panic(");
+                    to = PrintTo.Panic(c.u64());
+                    c.need(")");
+                }
+                return ExprKind.Print(self.subs(c), to);
+            }
+            if k == "Panic" {
+                return ExprKind.Panic(self.sub(c));
+            }
+        } else if b == 'R' {
+            if k == "Return" {
+                c.need(" x");
+                let x = c.int();
+                return ExprKind.Return(self.opt_sub(c), x);
+            }
+            if k == "Retype" {
+                return ExprKind.Retype(self.sub(c));
+            }
+            if k == "Reserve" {
+                let x = self.sub(c);
+                return ExprKind.Reserve(x, self.sub(c));
+            }
+            if k == "RegRead" {
+                c.need(" ");
+                return ExprKind.RegRead(self.reg(c));
+            }
+            if k == "RegWrite" {
+                c.need(" ");
+                let a = self.reg(c);
+                return ExprKind.RegWrite(a, self.sub(c));
+            }
+            if k == "RegCompound" {
+                c.need(" ");
+                let op = binop_of(pick(c, BINOPS[..], "an operator"));
+                c.need(" ");
+                let a = self.reg(c);
+                return ExprKind.RegCompound(op, a, self.sub(c));
+            }
+            if k == "RegWait" {
+                c.need(" ");
+                let a = self.reg(c);
+                let old = self.opt_sub(c);
+                var w = RegWait { acc: a, old: old, within: None, within_ms: 0, within_block: 0 };
+                if !c.eat(" -") {
+                    c.need(" within ");
+                    w.within_ms = c.u64();
+                    w.within = Some(self.sub(c));
+                    c.need(" ");
+                    w.within_block = self.block(c);
+                }
+                return ExprKind.RegWait(self.put_wait(w));
+            }
+        } else if b == 'S' {
+            if k == "Str" {
+                c.need(" ");
+                let lossy = c.dstr();
+                var v = lossy;
+                if c.eat(" bytes") {
+                    let bs = c.ints();
+                    v = [];
+                    for x in bs.iter() {
+                        diag.push_byte(&v, *x as u8);
+                    }
+                }
+                return ExprKind.Str(self.put_str(v));
+            }
+            if k == "StructLit" {
+                var ks: [dyn]i64 = [];
+                var xs: [dyn]i64 = [];
+                while c.eat(" .") {
+                    ks.push(c.int());
+                    xs.push(self.sub(c));
+                }
+                let kl = self.put_list(ks[..]);
+                return ExprKind.StructLit(kl, self.put_list(xs[..]));
+            }
+            if k == "Slice" {
+                c.need(" ");
+                let incl = c.bool();
+                let x = self.sub(c);
+                let lo = self.opt_sub(c);
+                let hi = self.opt_sub(c);
+                return ExprKind.Slice(x, lo, hi, incl);
+            }
+            if k == "Swap" {
+                let x = self.sub(c);
+                return ExprKind.Swap(x, self.sub(c));
+            }
+        } else if b == 'T' {
+            if k == "Temp" {
+                let x = self.sub(c);
+                c.need(" ");
+                return ExprKind.Temp(x, self.drop_plans(c));
+            }
+            if k == "Take" {
+                return ExprKind.Take(self.sub(c));
+            }
+        } else if b == 'U' {
+            if k == "Unary" {
+                c.need(" ");
+                var op = UnOp.Neg;
+                if c.eat("Not") {
+                    op = UnOp.Not;
+                } else {
+                    c.need("Neg");
+                }
+                return ExprKind.Unary(op, self.sub(c));
+            }
+            if k == "Unsize" {
+                return ExprKind.Unsize(self.sub(c));
+            }
+        } else if b == 'V' {
+            if k == "Variant" {
+                c.need(" ");
+                c.i += 1;
+                let e = c.u64() as i64;
+                c.need(" ");
+                let n = c.int();
+                return ExprKind.Variant(e, n, self.subs(c));
+            }
+        } else if b == 'W' {
+            if k == "While" {
+                let x = self.sub(c);
+                c.need(" ");
+                return ExprKind.While(x, self.block(c));
+            }
+            if k == "WaitShared" {
+                return ExprKind.WaitShared(self.sub(c));
+            }
+            if k == "WaitPoll" {
+                return ExprKind.WaitPoll(self.sub(c));
+            }
+        }
+        c.i = st;
+        c.fail("an expression's kind")
+    }
+
+    /// `{:TYPE @END drops [...] [stmt] ... tail EXPR}`.
+    fn block(var self, c: *Cur) -> i64 {
+        c.need("{:");
+        let ty = self.ty(c);
+        c.need(" @");
+        let end = c.span();
+        let drops = self.stmt_drops(c);
+        var ss: [dyn]i64 = [];
+        while c.at(" [") {
+            c.i += 1;
+            ss.push(self.stmt(c));
+        }
+        var tail: Option<i64> = None;
+        if c.eat(" tail ") {
+            tail = Some(self.expr(c));
+        }
+        c.need("}");
+        let l = self.put_list(ss[..]);
+        self.put_block(Block { stmts: l, tail: tail, ty: ty, end: end, drops: drops })
+    }
+
+    /// `[let L0 X]`, `[assign PLAN P X]`, `[assignOp P X]`, `[defer S]`, `[expr X]`.
+    fn stmt(var self, c: *Cur) -> i64 {
+        c.need("[");
+        var s = Stmt.Expr(0);
+        if c.eat("let ") {
+            let l = c.id("L");
+            c.need(" ");
+            s = Stmt.Let(l, self.expr(c));
+        } else if c.eat("assign ") {
+            let plan = self.plan(c);
+            c.need(" ");
+            let p = self.expr(c);
+            s = Stmt.Assign(p, self.sub(c), plan);
+        } else if c.eat("assign") {
+            let op = binop_of(pick(c, BINOPS[..], "an operator"));
+            c.need(" ");
+            let p = self.expr(c);
+            s = Stmt.CompoundAssign(op, p, self.sub(c));
+        } else if c.eat("defer ") {
+            s = Stmt.Defer(self.stmt(c));
+        } else {
+            c.need("expr ");
+            s = Stmt.Expr(self.expr(c));
+        }
+        c.need("]");
+        self.put_stmt(s)
+    }
+
+    /// `<arm PAT ... - => BODY drops [...] rest PLAN>` (or `if GUARD`).
+    fn arm(var self, c: *Cur) -> i64 {
+        c.need("<arm");
+        var ps: [dyn]i64 = [];
+        while c.at(" (") {
+            c.i += 1;
+            ps.push(self.pat(c));
+        }
+        var guard: Option<i64> = None;
+        if !c.eat(" -") {
+            c.need(" if ");
+            guard = Some(self.expr(c));
+        }
+        c.need(" => ");
+        let body = self.expr(c);
+        c.need(" drops ");
+        let drops = self.scope_drops(c);
+        c.need(" rest ");
+        let rest = self.plan(c);
+        c.need(">");
+        let pl = self.put_list(ps[..]);
+        self.put_arm(Arm { pats: pl, guard: guard, body: body, drops: drops, rest: rest })
+    }
+
+    /// ` (PAT)`s up to `)`.
+    fn sub_pats(var self, c: *Cur) -> List {
+        var v: [dyn]i64 = [];
+        while c.eat(" ") {
+            v.push(self.pat(c));
+        }
+        self.put_list(v[..])
+    }
+
+    fn pat(var self, c: *Cur) -> i64 {
+        c.need("(");
+        var p = Pat.Wild;
+        if c.eat("Wild") {
+            p = Pat.Wild;
+        } else if c.eat("Bind ") {
+            let l = c.id("L");
+            c.need(" ");
+            p = Pat.Bind(l, bind_of(pick(c, BIND_MODES[..], "a binding mode")));
+        } else if c.eat("Int ") {
+            p = Pat.Int(c.u64());
+        } else if c.eat("Bool ") {
+            p = Pat.Bool(c.bool());
+        } else if c.eat("Variant ") {
+            let k = c.int();
+            p = Pat.Variant(k, self.sub_pats(c));
+        } else if c.eat("Struct") {
+            p = Pat.Struct(self.sub_pats(c));
+        } else if c.eat("Str ") {
+            let bs = c.ints();
+            var v: String = [];
+            for x in bs.iter() {
+                diag.push_byte(&v, *x as u8);
+            }
+            p = Pat.Str(self.put_str(v));
+        } else if c.eat("Or") {
+            p = Pat.Or(self.sub_pats(c));
+        } else if c.eat("Range ") {
+            let lo = c.u64();
+            c.need(" ");
+            p = Pat.Range(lo, c.u64());
+        } else {
+            c.need("At ");
+            let l = c.id("L");
+            c.need(" ");
+            let m = bind_of(pick(c, BIND_MODES[..], "a binding mode"));
+            c.need(" ");
+            p = Pat.At(l, m, self.pat(c));
+        }
+        c.need(")");
+        self.put_pat(p)
+    }
+}
+
+// ---- the reader: the tables --------------------------------------------------------
+
+fn int_of(c: *Cur) -> IntTy {
+    let st = c.i;
+    let w = c.word();
+    for t in IntTy.all() {
+        if t.debug() == w {
+            return t;
+        }
+    }
+    c.i = st;
+    c.fail("an integer type")
+}
+
+/// `Range` or `RangeInclusive`.
+fn bstruct_of(c: *Cur) -> BuiltinStruct {
+    if c.eat("RangeInclusive") {
+        return BuiltinStruct.RangeInclusive;
+    }
+    c.need("Range");
+    BuiltinStruct.Range
+}
+
+/// `Option` or `Result`.
+fn builtin_of(c: *Cur) -> Builtin {
+    if c.eat("Option") {
+        return Builtin.Option;
+    }
+    c.need("Result");
+    Builtin.Result
+}
+
+/// `Head`'s `{:?}`.
+fn head_of(c: *Cur) -> Head {
+    let st = c.i;
+    let w = c.word();
+    if w == "Struct" || w == "Enum" || w == "Array" || w == "Tuple" {
+        c.need("(");
+        let n = c.int();
+        c.need(")");
+        return if w == "Struct" { Head.Struct(n) } else if w == "Enum" { Head.Enum(n) } else if w == "Array" { Head.Array(n as u64) } else { Head.Tuple(n) };
+    }
+    if w == "Int" {
+        c.need("(");
+        let i = int_of(c);
+        c.need(")");
+        return Head.Int(i);
+    }
+    if w == "Range" {
+        c.need("(");
+        let b = bstruct_of(c);
+        c.need(")");
+        return Head.Range(b);
+    }
+    if w == "Bool" {
+        return Head.Bool;
+    }
+    if w == "F64" {
+        return Head.F64;
+    }
+    if w == "String" {
+        return Head.String;
+    }
+    if w == "Dyn" {
+        return Head.Dyn;
+    }
+    if w == "Box" {
+        return Head.Box;
+    }
+    if w == "BoxSlice" {
+        return Head.BoxSlice;
+    }
+    if w == "Option" {
+        return Head.Option;
+    }
+    if w == "Result" {
+        return Head.Result;
+    }
+    if w == "RawPtr" {
+        return Head.RawPtr;
+    }
+    if w == "RawSlice" {
+        return Head.RawSlice;
+    }
+    c.i = st;
+    c.fail("a head")
+}
+
+/// `Struct(N)` / `Enum(N)`: an owner key (names.kl's).
+fn decl_of(c: *Cur) -> i64 {
+    if c.eat("Struct(") {
+        let n = c.int();
+        c.need(")");
+        return names.owner_struct(n);
+    }
+    c.need("Enum(");
+    let n = c.int();
+    c.need(")");
+    names.owner_enum(n)
+}
+
+/// `[F3, -, ...]`: function ids, -1 for none.
+fn fn_ids(c: *Cur) -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    c.need("[");
+    if c.eat("]") {
+        return v;
+    }
+    loop {
+        if c.eat("-") {
+            v.push(-1);
+        } else {
+            v.push(c.id("F"));
+        }
+        if c.eat("]") {
+            return v;
+        }
+        c.need(", ");
+    }
+}
+
+/// `[None, Some(3), ...]`.
+fn opt_ints(c: *Cur) -> [dyn]Option<i64> {
+    var v: [dyn]Option<i64> = [];
+    c.need("[");
+    if c.eat("]") {
+        return v;
+    }
+    loop {
+        v.push(c.opt_int());
+        if c.eat("]") {
+            return v;
+        }
+        c.need(", ");
+    }
+}
+
+impl Rd {
+    /// `struct S3 name "..." fields [...] ... span -`.
+    fn struct_line(var self, c: *Cur) {
+        let id = c.id("struct S");
+        c.need(" name ");
+        var d = StructDef.plain(c.dstr());
+        c.need(" fields [");
+        if !c.eat("]") {
+            loop {
+                let st = c.i;
+                while c.peek() != ':' && !c.done() {
+                    c.i += 1;
+                }
+                let n = c.s[st..c.i];
+                c.need(": ");
+                let ty = self.ty(c);
+                d.fields.push(Field { name: format(n), ty: ty });
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" params ");
+        d.params = self.params_list(c);
+        c.need(" inst ");
+        if !c.eat("-") {
+            let tm = c.id("S");
+            c.need("<");
+            let a = self.ty_list(c, '>');
+            c.need(">");
+            d.inst = Some(InstOf { tm: tm, args: a });
+        }
+        c.need(" tuple ");
+        d.tuple = c.bool();
+        c.need(" packed ");
+        d.packed = c.opt_int();
+        c.need(" align ");
+        d.align = c.opt_int();
+        c.need(" generic ");
+        if !c.eat("-") {
+            let b = bstruct_of(c);
+            c.need("<");
+            let t = self.ty(c);
+            c.need(">");
+            d.generic = Some(RangeOf { b: b, t: t });
+        }
+        c.need(" union ");
+        d.union = c.bool();
+        c.need(" bits ");
+        // (`Vec<Option<u32>>`: -1 for `None`, as types.kl keeps it.)
+        for b in opt_ints(c) {
+            d.bits.push(b.unwrap_or(-1));
+        }
+        c.need(" pads [");
+        if !c.eat("]") {
+            loop {
+                let at = c.int();
+                c.need(" ");
+                let ty = self.ty(c);
+                c.need(" ");
+                let w = c.int();
+                d.pads.push(Pad { at: at, ty: ty, w: w });
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" allow_zero ");
+        d.allow_zero = c.bool();
+        c.need(" closure ");
+        if !c.eat("-") {
+            let x = self.closure(c);
+            self.p.tys.closures.push(x);
+            d.closure = Some(self.p.tys.closures.len - 1);
+        }
+        c.need(" views ");
+        d.views = c.bool();
+        c.need(" span ");
+        // (The spans are read from `type_spans`.)
+        while !c.done() {
+            c.i += 1;
+        }
+        if id != self.p.tys.structs.len {
+            c.fail("the next struct id");
+        }
+        self.p.tys.structs.push(d);
+    }
+
+    /// `(KEY shown SHOWN @SPAN move B KIND params (TYS) ret T body F captures [...] enc F|-)`.
+    fn closure(var self, c: *Cur) -> ClosureDef {
+        c.need("(");
+        let key = c.dstr();
+        c.need(" shown ");
+        let shown = c.dstr();
+        c.need(" @");
+        let span = c.span();
+        c.need(" move ");
+        let mv = c.bool();
+        c.need(" ");
+        var kind = FnKind.Fn;
+        if c.eat("Once") {
+            kind = FnKind.Once;
+        } else if c.eat("Mut") {
+            kind = FnKind.Mut;
+        } else {
+            c.need("Fn");
+        }
+        c.need(" params (");
+        let ps = self.ty_list(c, ')');
+        c.need(") ret ");
+        let ret = self.ty(c);
+        c.need(" body ");
+        let body = c.id("F");
+        c.need(" captures [");
+        var cs: [dyn]Capture = [];
+        if !c.eat("]") {
+            loop {
+                cs.push(capture_of(c));
+                if c.eat("]") {
+                    break;
+                }
+                c.need(" ");
+            }
+        }
+        c.need(" enc ");
+        var enc: Option<i64> = None;
+        if !c.eat("-") {
+            enc = Some(c.id("F"));
+        }
+        c.need(")");
+        ClosureDef { shown: shown, span: span, move_: mv, kind: kind, params: ps, ret: ret, body: body, captures: cs, key: key, enc: enc }
+    }
+
+    /// `enum E3 name "..." tag U8 variants [...] ... span -`.
+    fn enum_line(var self, c: *Cur) {
+        let id = c.id("enum E");
+        c.need(" name ");
+        let name = c.dstr();
+        c.need(" tag ");
+        let tag = int_of(c);
+        c.need(" variants [");
+        var vs: [dyn]VariantDef = [];
+        if !c.eat("]") {
+            loop {
+                let n = c.word();
+                c.need(" = ");
+                let neg = c.eat("-");
+                var w = Wide.zero();
+                let st = c.i;
+                while c.peek() >= '0' && c.peek() <= '9' {
+                    w = w.mul_add(10, (c.peek() - '0') as u64).unwrap();
+                    c.i += 1;
+                }
+                if c.i == st {
+                    c.fail("a number");
+                }
+                if neg {
+                    w = w.neg();
+                }
+                c.need(" (");
+                let fs = self.ty_list(c, ')');
+                c.need(")");
+                vs.push(VariantDef { name: format(n), value: w, fields: fs });
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" tagged ");
+        let tagged = c.bool();
+        c.need(" generic ");
+        var generic: Option<GenericOf> = None;
+        if !c.eat("-") {
+            let b = builtin_of(c);
+            c.need("<");
+            let a = self.ty_list(c, '>');
+            c.need(">");
+            generic = Some(GenericOf { b: b, args: a });
+        }
+        c.need(" params ");
+        let ps = self.params_list(c);
+        c.need(" inst ");
+        var inst: Option<InstOf> = None;
+        if !c.eat("-") {
+            let tm = c.id("E");
+            c.need("<");
+            let a = self.ty_list(c, '>');
+            c.need(">");
+            inst = Some(InstOf { tm: tm, args: a });
+        }
+        c.need(" allow_zero ");
+        let az = c.bool();
+        c.need(" views ");
+        let views = c.bool();
+        if id != self.p.tys.enums.len {
+            c.fail("the next enum id");
+        }
+        self.p.tys.enums.push(EnumDef { name: name, tag: tag, variants: vs, tagged: tagged, generic: generic, params: ps, inst: inst, allow_zero: az, views: views });
+    }
+
+    /// `param P3 name "T" of fn F2 proj - copy_of - written [...] ...`.
+    fn param_line(var self, c: *Cur) {
+        let id = c.id("param P");
+        c.need(" name ");
+        let name = c.dstr();
+        c.need(" of ");
+        var of = ParamOf.Func(0);
+        if c.eat("fn ") {
+            of = ParamOf.Func(c.id("F"));
+        } else if c.eat("struct ") {
+            of = ParamOf.Struct(c.id("S"));
+        } else if c.eat("enum ") {
+            of = ParamOf.Enum(c.id("E"));
+        } else if c.eat("impl ") {
+            of = ParamOf.Impl(c.span());
+        } else if c.eat("trait-impl ") {
+            of = ParamOf.TraitImpl(c.int());
+        } else if c.eat("trait-param ") {
+            of = ParamOf.TraitParam(c.id("R"));
+        } else if c.eat("trait ") {
+            of = ParamOf.Trait(c.id("R"));
+        } else {
+            c.need("projection ");
+            of = ParamOf.Projection(c.id("P"));
+        }
+        c.need(" proj ");
+        var proj: Option<Proj> = None;
+        if !c.eat("-") {
+            c.need("(");
+            let t = self.ty(c);
+            c.need(" ");
+            let i = self.inst(c);
+            c.need(" ");
+            let k = c.int();
+            c.need(")");
+            proj = Some(Proj { owner: t, inst: i, k: k });
+        }
+        c.need(" copy_of ");
+        var copy_of: Option<i64> = None;
+        if !c.eat("-") {
+            copy_of = Some(c.id("P"));
+        }
+        c.need(" written ");
+        let written = c.trait_ids();
+        c.need(" bounds Bounds(");
+        let bounds = c.trait_ids();
+        c.need(") span ");
+        let span = c.span();
+        c.need(" decl ");
+        let decl = c.span();
+        c.need(" insts [");
+        let insts = self.insts_to(c, ']');
+        c.need("] written_insts [");
+        let wi = self.insts_to(c, ']');
+        c.need("]");
+        if id != self.p.tys.params.len {
+            c.fail("the next parameter id");
+        }
+        self.p.tys.params.push(ParamDef { name: name, written: written, bounds: bounds, span: span, decl: decl, of: of, insts: insts, written_insts: wi, proj: proj, copy_of: copy_of });
+    }
+
+    /// `trait K "name" public B @SPAN module N supers [...] self P params [...] defaults [...] view_targets [...] super_insts [...]`.
+    fn trait_line(var self, c: *Cur) {
+        let id = c.id("trait ");
+        c.need(" ");
+        let name = c.dstr();
+        c.need(" public ");
+        let public = c.bool();
+        c.need(" @");
+        let span = c.span();
+        c.need(" module ");
+        let module = c.int();
+        c.need(" supers ");
+        let supers = c.trait_ids();
+        c.need(" self ");
+        let sp = c.id("P");
+        c.need(" params ");
+        let ps = self.params_list(c);
+        c.need(" defaults [");
+        var defaults: [dyn]Option<i64> = [];
+        if !c.eat("]") {
+            loop {
+                defaults.push(self.opt_ty(c));
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" view_targets [");
+        var vt: [dyn]Option<i64> = [];
+        if !c.eat("]") {
+            loop {
+                vt.push(self.opt_ty(c));
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" super_insts [");
+        let si = self.insts_to(c, ']');
+        c.need("]");
+        if id != self.p.tys.traits.defs.len {
+            c.fail("the next trait id");
+        }
+        self.p.tys.traits.defs.push(TraitDef { name: name, public: public, span: span, module: module, supers: supers, methods: [], self_param: sp, view_targets: vt, params: ps, defaults: defaults, super_insts: si, assoc: [], consts: [] });
+    }
+
+    /// A trait's `  method`, `  assoc` and `  const` lines.
+    fn trait_item(var self, c: *Cur) {
+        let k = self.p.tys.traits.defs.len - 1;
+        if k < 0 {
+            c.fail("a trait before its items");
+        }
+        if c.eat("  method ") {
+            let name = c.dstr();
+            c.need(" ");
+            let f = c.id("F");
+            c.need(" provided ");
+            let pr = c.bool();
+            c.need(" recv ");
+            let rv = c.bool();
+            c.need(" ");
+            let d = dispatch_of(pick(c, DISPATCHES[..], "a dispatch"));
+            self.p.tys.traits.defs[k].methods.push(TraitMethod { name: name, func: f, provided: pr, recv: rv, dispatch: d });
+        } else if c.eat("  assoc ") {
+            let name = c.dstr();
+            c.need(" @");
+            let span = c.span();
+            c.need(" [");
+            let bs = self.insts_to(c, ']');
+            c.need("]");
+            self.p.tys.traits.defs[k].assoc.push(AssocType { name: name, span: span, bounds: bs });
+        } else {
+            c.need("  const ");
+            let name = c.dstr();
+            c.need(" @");
+            let span = c.span();
+            c.need(" ");
+            let ty = self.ty(c);
+            c.need(" ");
+            let dv = c.opt_int();
+            self.p.tys.traits.defs[k].consts.push(AssocConst { name: name, span: span, ty: ty, default: dv });
+        }
+    }
+
+    /// `impl K R3 for T head H params [...] methods [...] module N @SPAN trait@SPAN derived B key N args [...] assoc [...] consts [...] wheres [...] library B`.
+    fn impl_line(var self, c: *Cur) {
+        let id = c.id("impl ");
+        c.need(" ");
+        let tr = c.id("R");
+        c.need(" for ");
+        let ty = self.ty(c);
+        c.need(" head ");
+        let head = head_of(c);
+        c.need(" params ");
+        let ps = self.params_list(c);
+        c.need(" methods ");
+        let ms = fn_ids(c);
+        c.need(" module ");
+        let module = c.int();
+        c.need(" @");
+        let span = c.span();
+        c.need(" trait@");
+        let tspan = c.span();
+        c.need(" derived ");
+        let derived = c.bool();
+        c.need(" key ");
+        let key = c.int();
+        c.need(" args [");
+        let args = self.ty_list(c, ']');
+        c.need("] assoc [");
+        let assoc = self.tys_to(c, ']');
+        c.need("] consts ");
+        let consts = opt_ints(c);
+        c.need(" wheres [");
+        var wh: [dyn]TyInst = [];
+        if !c.eat("]") {
+            loop {
+                let t = self.ty(c);
+                c.need(": ");
+                let i = self.inst(c);
+                wh.push(TyInst { ty: t, inst: i });
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" library ");
+        let lib = c.bool();
+        if id != self.p.tys.traits.impls.len {
+            c.fail("the next impl id");
+        }
+        self.p.tys.traits.impls.push(ImplDef { trait_: tr, head: head, ty: ty, params: ps, methods: ms, module: module, span: span, trait_span: tspan, derived: derived, key: key, trait_args: args, assoc: assoc, consts: consts, wheres: wh, library: lib });
+    }
+
+    /// `trait-table R3 HEAD N` / `trait-multi R3 HEAD [N, ...]`.
+    fn table_line(var self, c: *Cur, multi: bool) {
+        let tr = c.id("R");
+        c.need(" ");
+        let h = head_of(c);
+        c.need(" ");
+        let k = self.p.tys.head_key(tr, h);
+        if multi {
+            let l = c.ints();
+            self.p.tys.traits.multi.insert(k, Impls { list: l });
+        } else {
+            let i = c.int();
+            self.p.tys.traits.table.insert(k, i);
+        }
+    }
+
+    /// `lang LangTraits { ... }`: its options in order (dumphir.kl's
+    /// printer checks the names).
+    fn lang_line(var self, c: *Cur) {
+        var v: [dyn]Option<i64> = [];
+        while !c.done() {
+            if c.eat("None") {
+                v.push(None);
+            } else if c.eat("Some(TraitId(") {
+                v.push(Some(c.int()));
+            } else if c.eat("Some(") {
+                v.push(Some(c.int()));
+            } else {
+                c.i += 1;
+            }
+        }
+        if v.len != 46 {
+            c.fail("46 options");
+        }
+        let lg = &self.p.tys.traits.lang;
+        for i in 0..10 {
+            lg.binary[i] = v[i];
+            lg.assign[i] = v[10 + i];
+        }
+        lg.neg = v[20];
+        lg.not = v[21];
+        lg.index = v[22];
+        lg.index_mut = v[23];
+        lg.from = v[24];
+        lg.into = v[25];
+        lg.try_from = v[26];
+        lg.try_into = v[27];
+        lg.try_from_int_error = v[28];
+        lg.iterator = v[29];
+        lg.sum = v[30];
+        lg.product = v[31];
+        lg.sum_of = v[32];
+        lg.product_of = v[33];
+        lg.sum_ref_of = v[34];
+        lg.product_ref_of = v[35];
+        lg.into_iter = v[36];
+        lg.box_iter = v[37];
+        lg.fn_once = v[38];
+        lg.fn_mut = v[39];
+        lg.fn_ = v[40];
+        lg.from_iterator = v[41];
+        lg.double_ended = v[42];
+        lg.collect_option = v[43];
+        lg.collect_result = v[44];
+        lg.unzip_of = v[45];
+    }
+
+    /// `marks lt2u structs [...] enums [...] j_lazy [...] promoted [...]`.
+    fn marks_line(var self, c: *Cur) {
+        c.need("marks lt2u structs ");
+        let strs1 = c.dstrs();
+        for s in strs1.iter() {
+            self.p.tys.s_lt2u.insert(num_of(s[..]));
+        }
+        c.need(" enums ");
+        let strs2 = c.dstrs();
+        for s in strs2.iter() {
+            self.p.tys.e_lt2u.insert(num_of(s[..]));
+        }
+        c.need(" j_lazy ");
+        let strs3 = c.dstrs();
+        for s in strs3.iter() {
+            self.p.tys.j_only.insert(num_of(s[..]));
+        }
+        c.need(" promoted ");
+        let strs4 = c.dstrs();
+        for s in strs4.iter() {
+            var q = cur(s[..], c.line);
+            let id = q.id("E");
+            q.need(" (");
+            let at = q.int();
+            q.need(", 0, ");
+            let n = q.int();
+            q.need(")");
+            q.end();
+            let k = self.p.tys.key(0, at, n);
+            self.p.tys.promoted.insert(id, k);
+            self.p.tys.n_promoted += 1;
+        }
+    }
+
+    /// `S3<TYS>` / `E3<TYS>`: (template, args).
+    fn inst_key(var self, c: *Cur, x: str) -> IdPair {
+        let tm = c.id(x);
+        c.need("<");
+        let a = self.ty_list(c, '>');
+        c.need(">");
+        IdPair { a: tm, b: a }
+    }
+
+    /// `None` or `Some([..])`: deferring, and the list.
+    fn deferred(var self, c: *Cur) -> Option<[dyn]i64> {
+        if c.eat("None") {
+            return None;
+        }
+        c.need("Some(");
+        let v = c.ints();
+        c.need(")");
+        Some(v)
+    }
+
+    /// `struct-tables tuples [...] insts [...] reserved [...] deferred D generic [...]`.
+    fn struct_tables(var self, c: *Cur) {
+        c.need("struct-tables tuples [");
+        if !c.eat("]") {
+            loop {
+                c.need("(");
+                let l = self.ty_list(c, ')');
+                c.need(") ");
+                let id = c.id("S");
+                self.p.tys.tuples.insert(l, id);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" insts [");
+        if !c.eat("]") {
+            loop {
+                let ik = self.inst_key(c, "S");
+                c.need(" ");
+                let id = c.id("S");
+                let k = self.p.tys.key(K_SINST, ik.a, ik.b);
+                self.p.tys.s_insts.insert(k, id);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" reserved [");
+        if !c.eat("]") {
+            loop {
+                let id = c.id("S");
+                c.need(" ");
+                let ik = self.inst_key(c, "S");
+                let k = self.p.tys.key(K_SINST, ik.a, ik.b);
+                self.p.tys.s_reserved.insert(id, k);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" deferred ");
+        if let Some(v) = self.deferred(c) {
+            self.p.tys.s_deferring = true;
+            self.p.tys.s_deferred = v;
+        }
+        c.need(" generic [");
+        if !c.eat("]") {
+            loop {
+                let b = bstruct_of(c);
+                c.need("<");
+                let t = self.ty(c);
+                c.need("> ");
+                let id = c.id("S");
+                let k = self.p.tys.key(K_RANGE, b as i64, t);
+                self.p.tys.tuples.insert(k, id);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.end();
+    }
+
+    /// `enum-tables generic [...] insts [...] reserved [...] deferred D j_ctx B`.
+    fn enum_tables(var self, c: *Cur) {
+        c.need("enum-tables generic [");
+        if !c.eat("]") {
+            loop {
+                let b = builtin_of(c);
+                c.need("<");
+                let a = self.ty_list(c, '>');
+                c.need("> ");
+                let id = c.id("E");
+                let k = self.p.tys.key(K_ENUM, b as i64, a);
+                self.p.tys.e_generic.insert(k, id);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" insts [");
+        if !c.eat("]") {
+            loop {
+                let ik = self.inst_key(c, "E");
+                c.need(" ");
+                let id = c.id("E");
+                let k = self.p.tys.key(K_EINST, ik.a, ik.b);
+                self.p.tys.e_insts.insert(k, id);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" reserved [");
+        if !c.eat("]") {
+            loop {
+                let id = c.id("E");
+                c.need(" ");
+                let ik = self.inst_key(c, "E");
+                let k = self.p.tys.key(K_EINST, ik.a, ik.b);
+                self.p.tys.e_reserved.insert(id, k);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(", ");
+            }
+        }
+        c.need(" deferred ");
+        if let Some(v) = self.deferred(c) {
+            self.p.tys.e_deferring = true;
+            self.p.tys.e_deferred = v;
+        }
+        c.need(" j_ctx ");
+        self.p.tys.j_ctx = c.bool();
+        c.end();
+    }
+}
+
+/// `("name" Mode @DECL @USED writes B assigns B of_var B moves B write_at S move_at S)`.
+fn capture_of(c: *Cur) -> Capture {
+    c.need("(");
+    let name = c.dstr();
+    c.need(" ");
+    var mode = CaptureMode.Copy;
+    if c.eat("Copy") {
+        mode = CaptureMode.Copy;
+    } else if c.eat("StaticStr") {
+        mode = CaptureMode.StaticStr;
+    } else if c.eat("Move") {
+        mode = CaptureMode.Move;
+    } else {
+        c.need("View(");
+        let v = c.word();
+        c.need(")");
+        mode = CaptureMode.View(if v == "Mut" { View.Mut } else if v == "Const" { View.Const } else if v == "Own" { View.Own } else { View.Raw });
+    }
+    c.need(" @");
+    let decl = c.span();
+    c.need(" @");
+    let used = c.span();
+    c.need(" writes ");
+    let writes = c.bool();
+    c.need(" assigns ");
+    let assigns = c.bool();
+    c.need(" of_var ");
+    let of_var = c.bool();
+    c.need(" moves ");
+    let moves = c.bool();
+    c.need(" write_at ");
+    let wa = opt_span(c);
+    c.need(" move_at ");
+    let ma = opt_span(c);
+    c.need(")");
+    Capture { name: name, mode: mode, decl: decl, used: used, writes: writes, assigns: assigns, of_var: of_var, moves: moves, write_at: wa, move_at: ma }
+}
+
+fn opt_span(c: *Cur) -> Option<Span> {
+    if c.eat("-") {
+        return None;
+    }
+    Some(c.span())
+}
+
+// ---- the reader: functions and the program's own lines --------------------------
+
+/// `{:?}` of `FnAbi`.
+fn abi_of(c: *Cur) -> FnAbi {
+    if c.eat("Kl") {
+        return FnAbi.Kl;
+    }
+    if c.eat("Intrinsic") {
+        return FnAbi.Intrinsic;
+    }
+    if c.eat("Extern(") {
+        let s = c.span_debug();
+        c.need(")");
+        return FnAbi.Extern(s);
+    }
+    c.need("Export(");
+    let s = c.span_debug();
+    c.need(")");
+    FnAbi.Export(s)
+}
+
+/// A function's `  regions` (names/regions.rs's `FnRegions`; the answers
+/// after `ret_f8` are computed when printed).
+fn regions_of(c: *Cur) -> FnRegions {
+    c.need("  regions trait_fn ");
+    let tf = c.bool();
+    c.need(" by_regions ");
+    let br = c.bool();
+    c.need(" names ");
+    let names_ = c.dstrs();
+    c.need(" own [");
+    var own: [dyn][dyn]i64 = [];
+    if !c.eat("]") {
+        loop {
+            own.push(c.ints());
+            if c.eat("]") {
+                break;
+            }
+            c.need(", ");
+        }
+    }
+    c.need(" held [");
+    var held: [dyn][dyn]i64 = [];
+    if !c.eat("]") {
+        loop {
+            held.push(c.ints());
+            if c.eat("]") {
+                break;
+            }
+            c.need(", ");
+        }
+    }
+    c.need(" ret ");
+    var rk = hir.RET_NOT_VIEW;
+    var rl: [dyn]i64 = [];
+    var rp: i64 = 0;
+    if c.eat("Labels(") {
+        rk = hir.RET_LABELS;
+        rl = c.ints();
+        c.need(")");
+    } else if c.eat("E6Pending(") {
+        rk = hir.RET_E6;
+        rp = c.int();
+        c.need(")");
+    } else {
+        c.need("NotView");
+    }
+    c.need(" out ");
+    var out: [dyn][dyn]bool = [];
+    let strs5 = c.dstrs();
+    for s in strs5.iter() {
+        var row: [dyn]bool = [];
+        for b in s[..] {
+            row.push(b == '1');
+        }
+        out.push(row);
+    }
+    c.need(" split [");
+    var split: [dyn]Option<Split> = [];
+    if !c.eat("]") {
+        loop {
+            if c.eat("None") {
+                split.push(None);
+            } else {
+                c.need("Some(Split { decl: ");
+                let d = decl_of(c);
+                c.need(", held: ");
+                let h = c.bool();
+                c.need(", lts: [");
+                let a = c.int();
+                c.need(", ");
+                let b = c.int();
+                c.need("] })");
+                split.push(Some(Split { decl: d, held: h, a: a, b: b }));
+            }
+            if c.eat("]") {
+                break;
+            }
+            c.need(", ");
+        }
+    }
+    c.need(" ret_split ");
+    var rs: Option<RetSplit> = None;
+    if !c.eat("None") {
+        c.need("Some((");
+        let d = decl_of(c);
+        c.need(", [");
+        let a = c.int();
+        c.need(", ");
+        let b = c.int();
+        c.need("]))");
+        rs = Some(RetSplit { decl: d, a: a, b: b });
+    }
+    c.need(" t_out [");
+    var to: [dyn]TOut = [];
+    if !c.eat("]") {
+        loop {
+            c.need("(");
+            let a = c.int();
+            c.need(", ");
+            let b = c.int();
+            c.need(")");
+            to.push(TOut { a: a, b: b });
+            if c.eat("]") {
+                break;
+            }
+            c.need(", ");
+        }
+    }
+    c.need(" obj ");
+    let obj = opt_ints(c);
+    c.need(" obj_ret ");
+    let obj_ret = c.opt_int();
+    c.need(" ret_f8 ");
+    let rf = c.ints();
+    c.need(" sources ");
+    FnRegions { trait_fn: tf, by_regions: br, names: names_, own: own, held: held, ret_kind: rk, ret_labels: rl, ret_pending: rp, out: out, split: split, ret_split: rs, t_out: to, obj: obj, obj_ret: obj_ret, ret_f8: rf }
+}
+
+/// klc's `{:?}` of a `Vec<String>`: the strings.
+fn str_list(c: *Cur) -> [dyn]String {
+    c.dstrs()
+}
+
+/// `RegDef { ... }`'s `{:?}` (dumphir.kl's `reg_debug`).
+fn regdef_of(rd: *Rd, c: *Cur) -> RegDef {
+    c.need("RegDef { full_name: ");
+    let full = c.dstr();
+    c.need(", name: ");
+    let name = c.dstr();
+    c.need(", addr: ");
+    let addr = c.u64();
+    c.need(", readable: ");
+    let r = c.bool();
+    c.need(", writable: ");
+    let w = c.bool();
+    c.need(", read: ");
+    let rs = side_of(c);
+    c.need(", write: ");
+    let ws = side_of(c);
+    c.need(", consuming: ");
+    let cons = c.bool();
+    c.need(", trigger: ");
+    let trig = c.bool();
+    c.need(", shadowed: ");
+    let sh = c.bool();
+    c.need(", linux: ");
+    let lx = c.bool();
+    c.need(", waitable: ");
+    let wt = c.bool();
+    c.need(", fields: [");
+    var fs: [dyn]FieldDef = [];
+    if !c.eat("]") {
+        loop {
+            c.need("FieldDef { name: ");
+            let n = c.dstr();
+            c.need(", lo: ");
+            let lo = c.int();
+            c.need(", width: ");
+            let wd = c.int();
+            c.need(", ty: ");
+            var ty = types.ERROR;
+            if c.eat("Int(") {
+                ty = rd.p.tys.int(int_of(c));
+                c.need(")");
+            } else if c.eat("Bool") {
+                ty = types.BOOL;
+            } else if c.eat("Enum(") {
+                ty = rd.p.tys.mk(Type.Enum(c.int()));
+                c.need(")");
+            } else {
+                c.need("Error");
+            }
+            c.need(" }");
+            fs.push(FieldDef { name: n, lo: lo, width: wd, ty: ty });
+            if c.eat("]") {
+                break;
+            }
+            c.need(", ");
+        }
+    }
+    c.need(" }");
+    RegDef { full_name: full, name: name, addr: addr, readable: r, writable: w, read: rs, write: ws, consuming: cons, trigger: trig, shadowed: sh, linux: lx, waitable: wt, fields: fs }
+}
+
+fn side_of(c: *Cur) -> Option<Side> {
+    if c.eat("None") {
+        return None;
+    }
+    c.need("Some(Side { ty: ");
+    let t = int_of(c);
+    c.need(", width: ");
+    let w = c.int();
+    c.need(" })");
+    Some(Side { ty: t, width: w })
+}
+
+/// klc's text's lines, as (start, end) (without their `\n`s).
+fn lines_of(text: str) -> [dyn]IdPair {
+    var v: [dyn]IdPair = [];
+    var st = 0;
+    for i in 0..text.len {
+        if text[i] == '\n' {
+            v.push(IdPair { a: st, b: i });
+            st = i + 1;
+        }
+    }
+    if st < text.len {
+        v.push(IdPair { a: st, b: text.len });
+    }
+    v
+}
+
+/// Line `i` of `tx`.
+fn ln(tx: str, lb: []const IdPair, i: i64) -> str {
+    tx[lb[i].a..lb[i].b]
+}
+
+fn hexv(c: *Cur) -> u64 {
+    var v: u64 = 0;
+    let st = c.i;
+    loop {
+        let h = c.peek();
+        if h >= '0' && h <= '9' {
+            v = v * 16 + (h - '0') as u64;
+        } else if h >= 'a' && h <= 'f' {
+            v = v * 16 + (h - 'a') as u64 + 10;
+        } else {
+            break;
+        }
+        c.i += 1;
+    }
+    if c.i == st {
+        c.fail("a hex number");
+    }
+    v
+}
+
+impl Rd {
+    /// A function: its header line and the lines after it (`Pr::func`); `i`
+    /// at the header. The index after its last line.
+    fn func(var self, tx: str, lb: []const IdPair, i0: i64) -> i64 {
+        var i = i0;
+        var c = cur(ln(tx, lb, i), i + 1);
+        let id = c.id("fn ");
+        c.need(" ");
+        let name = c.dstr();
+        c.need(" params ");
+        let params = c.ints();
+        c.need(" ret ");
+        let ret = self.ty(&c);
+        c.need(" span ");
+        let span = c.span();
+        c.need(" end ");
+        let end = c.span();
+        c.need(" abi ");
+        let abi = abi_of(&c);
+        c.need(" variadic ");
+        let variadic = c.bool();
+        c.need(" tparams ");
+        let tparams = self.params_list(&c);
+        c.need(" impl_tparams ");
+        let itp = c.int();
+        c.need(" trait_decl ");
+        var td: Option<i64> = None;
+        if !c.eat("-") {
+            td = Some(c.id("F"));
+        }
+        c.end();
+        i += 1;
+        var regions: Option<i64> = None;
+        if i < lb.len && text_starts(ln(tx, lb, i), "  regions ") {
+            var q = cur(ln(tx, lb, i), i + 1);
+            let r = regions_of(&q);
+            self.p.regions.push(r);
+            regions = Some(self.p.regions.len - 1);
+            i += 1;
+        }
+        var q = cur(ln(tx, lb, i), i + 1);
+        q.need("  inst ");
+        var inst: Option<FnInst> = None;
+        if !q.eat("-") {
+            let tm = q.id("F");
+            q.need(" <");
+            let a = self.ty_list(&q, '>');
+            q.need(">");
+            inst = Some(FnInst { tm: tm, args: a });
+        }
+        q.need(" sym ");
+        var sym: Option<FnSym> = None;
+        if !q.eat("-") {
+            let a = q.dstr();
+            q.need(" ");
+            let b = q.dstr();
+            sym = Some(FnSym { sym: a, shown: b });
+        }
+        q.need(" param_drops ");
+        let pd = self.scope_drops(&q);
+        q.end();
+        i += 1;
+        var locals: [dyn]Local = [];
+        while i < lb.len && text_starts(ln(tx, lb, i), "  local L") {
+            var l = cur(ln(tx, lb, i), i + 1);
+            let k = l.id("  local L");
+            if k != locals.len {
+                l.fail("the next local");
+            }
+            l.need(" ");
+            let n = l.dstr();
+            l.need(" ");
+            let ty = self.ty(&l);
+            l.need(" @");
+            let sp = l.span();
+            l.need(" ");
+            let pm = l.bool();
+            l.end();
+            locals.push(Local { name: n, ty: ty, span: sp, param: pm });
+            i += 1;
+        }
+        var b = cur(ln(tx, lb, i), i + 1);
+        b.need("  body :");
+        let bty = self.ty(&b);
+        b.need(" @");
+        let bend = b.span();
+        let drops = self.stmt_drops(&b);
+        b.end();
+        i += 1;
+        var ss: [dyn]i64 = [];
+        while i < lb.len && text_starts(ln(tx, lb, i), "  [") {
+            var s = cur(ln(tx, lb, i), i + 1);
+            s.need("  ");
+            ss.push(self.stmt(&s));
+            s.end();
+            i += 1;
+        }
+        var tail: Option<i64> = None;
+        if i < lb.len && text_starts(ln(tx, lb, i), "  tail ") {
+            var t = cur(ln(tx, lb, i), i + 1);
+            t.need("  tail ");
+            tail = Some(self.expr(&t));
+            t.end();
+            i += 1;
+        }
+        let sl = self.put_list(ss[..]);
+        let body = self.put_block(Block { stmts: sl, tail: tail, ty: bty, end: bend, drops: drops });
+        if id != self.p.funcs.len {
+            c.fail("the next function id");
+        }
+        self.p.funcs.push(Func { name: name, params: params, ret: ret, locals: locals, body: body, span: span, end: end, abi: abi, variadic: variadic, tparams: tparams, impl_tparams: itp, inst: inst, sym: sym, trait_decl: td, param_drops: pd, regions: regions });
+        i
+    }
+
+    /// `global K "name" T mutable B shared B @SPAN section S align A extern B init X`.
+    fn global_line(var self, c: *Cur) {
+        let id = c.id("global ");
+        c.need(" ");
+        let name = c.dstr();
+        c.need(" ");
+        let ty = self.ty(c);
+        c.need(" mutable ");
+        let m = c.bool();
+        c.need(" shared ");
+        let sh = c.bool();
+        c.need(" @");
+        let span = c.span();
+        c.need(" section ");
+        var section: Option<String> = None;
+        if !c.eat("None") {
+            c.need("Some(");
+            section = Some(c.dstr());
+            c.need(")");
+        }
+        c.need(" align ");
+        let align = c.opt_int();
+        c.need(" extern ");
+        let ex = c.bool();
+        c.need(" init ");
+        let init = self.expr(c);
+        if id != self.p.globals.len {
+            c.fail("the next global id");
+        }
+        self.p.globals.push(Global { name: name, ty: ty, mutable: m, shared: sh, init: init, span: span, section: section, align: align, extern_: ex });
+    }
+
+    /// The program's own lines after the functions (`raw_program`).
+    fn prog_line(var self, c: *Cur, w: str) {
+        if w == "assoc" {
+            let k = c.id("assoc ");
+            if k != self.p.assoc_values.len {
+                c.fail("the next value");
+            }
+            c.need(" ");
+            if c.eat("none") {
+                self.p.assoc_values.push(None);
+            } else {
+                let x = self.expr(c);
+                self.p.assoc_values.push(Some(x));
+            }
+        } else if w == "reg" {
+            let k = c.id("reg ");
+            if k != self.p.regs.len {
+                c.fail("the next register");
+            }
+            c.need(" ");
+            let r = regdef_of(self, c);
+            self.p.regs.push(r);
+        } else if w == "handler" {
+            c.need("handler ");
+            var kind = HandlerKind.Every(0);
+            if c.eat("interrupt ") {
+                kind = HandlerKind.Interrupt(c.dstr());
+            } else {
+                c.need("every ");
+                kind = HandlerKind.Every(c.u64());
+            }
+            c.need(" source ");
+            let src = c.int();
+            c.need(" ack ");
+            var h = Handler { kind: kind, source: src, has_ack: false, ack_reg: 0, ack_value: 0, func: 0 };
+            if !c.eat("None") {
+                c.need("Some((");
+                h.has_ack = true;
+                h.ack_reg = c.int();
+                c.need(", ");
+                h.ack_value = c.u64();
+                c.need("))");
+            }
+            c.need(" func ");
+            h.func = c.id("F");
+            self.p.handlers.push(h);
+        } else if w == "test" {
+            c.need("test ");
+            let f = c.id("F");
+            c.need(" run ");
+            let r = c.id("F");
+            c.need(" ");
+            let name = c.dstr();
+            c.need(" @");
+            let span = c.span();
+            c.need(" library ");
+            let lib = c.bool();
+            self.p.tests.push(Test { func: f, run: r, name: name, span: span, library: lib });
+        } else if w == "main" {
+            c.need("main F");
+            self.p.main = c.u64() as i64;
+            c.need(" c_library ");
+            self.p.c_library = c.bool();
+            c.need(" os ");
+            self.p.os = c.bool();
+            c.need(" process ");
+            self.p.process = c.bool();
+        } else if w == "lazy" {
+            c.need("lazy ");
+            for _ in 0..self.p.funcs.len {
+                self.p.lazy.push(false);
+            }
+            for k in c.ints() {
+                while self.p.lazy.len <= k {
+                    self.p.lazy.push(false);
+                }
+                self.p.lazy[k] = true;
+            }
+        } else if w == "reached" {
+            c.need("reached ");
+            let n = c.int();
+            c.need(" ");
+            for _ in 0..n {
+                self.p.reached.push(false);
+            }
+            for k in c.ints() {
+                self.p.reached[k] = true;
+            }
+        } else if w == "impl-fn" {
+            c.need("impl-fn ");
+            let tr = c.id("R");
+            c.need(" ");
+            let m = c.int();
+            c.need(" ");
+            let ty = self.ty(c);
+            c.need(" ");
+            let f = c.id("F");
+            self.p.impl_fns.insert(ImplFnKey { tr: tr, m: m, ty: ty }, f);
+        } else if w == "drop_hidden" {
+            c.need("drop_hidden [");
+            if !c.eat("]") {
+                loop {
+                    c.need("(");
+                    let b = c.int();
+                    c.need(", ");
+                    let h = c.bool();
+                    c.need(")");
+                    self.p.drop_hidden.push(DropHidden { base: b, hidden: h });
+                    if c.eat("]") {
+                        break;
+                    }
+                    c.need(", ");
+                }
+            }
+        } else if w == "text" {
+            c.need("text ");
+            let b = c.int();
+            c.need(" len ");
+            let n = c.int();
+            c.need(" fnv ");
+            let f = hexv(c);
+            self.d_texts.push(TextRec { base: b, len: n, fnv: f });
+        } else if w == "may_grow" {
+            c.need("may_grow ");
+            self.p.may_grow = opt_ints(c);
+        } else if w == "own_wheres" {
+            c.need("own_wheres ");
+            let strs6 = str_list(c);
+            for s in strs6.iter() {
+                var q = cur(s[..], c.line);
+                let t = self.ty(&q);
+                q.need(" ");
+                let n = q.dstr();
+                q.end();
+                self.p.own_wheres.push(OwnWhere { ty: t, note: n });
+            }
+        } else if w == "proj_stops" {
+            c.need("proj_stops ");
+            let strs7 = str_list(c);
+            for s in strs7.iter() {
+                var q = cur(s[..], c.line);
+                let p = q.id("P");
+                q.need(" ");
+                let n = q.dstr();
+                q.need(" ");
+                let h = q.dstr();
+                q.end();
+                self.p.proj_stops.push(ProjStop { root: p, note: n, help: h });
+            }
+        } else if w == "lost_at" {
+            c.need("lost_at ");
+            let strs8 = str_list(c);
+            for s in strs8.iter() {
+                var q = cur(s[..], c.line);
+                let a = q.span();
+                q.need(" ");
+                let b = q.span();
+                q.end();
+                self.p.lost_at.push(LostAt { func: a, at: b });
+            }
+        } else if w == "index_calls" {
+            c.need("index_calls ");
+            for p in c.pairs() {
+                self.p.index_calls.insert(p);
+            }
+        } else if w == "admitted" {
+            self.admitted_line(c);
+        } else if w == "vtable" {
+            let k = c.id("vtable ");
+            if k != self.p.vtables.len {
+                c.fail("the next vtable");
+            }
+            c.need(" ");
+            let ct = self.ty(c);
+            c.need(" ");
+            let dt = self.dyn_t(c);
+            c.need(" slots [");
+            var slots: [dyn]Option<SlotFn> = [];
+            if !c.eat("]") {
+                loop {
+                    slots.push(slot_of(c));
+                    if c.eat("]") {
+                        break;
+                    }
+                    c.need(" ");
+                }
+            }
+            c.need(" sym ");
+            let s1 = c.dstr();
+            c.need(" ");
+            let s2 = c.dstr();
+            c.need(" boxed ");
+            let bx = c.bool();
+            self.p.vtables.push(Vtable { concrete: ct, dt: dt, slots: slots, sym: s1, sym2: s2, boxed: bx });
+        } else if w == "own_instances" {
+            c.need("own_instances ");
+            for k in c.ints() {
+                self.p.own_instances.insert(k);
+            }
+            c.need(" inst_regions ");
+            self.inst_regions = c.int();
+        } else if w == "last_call_id" {
+            c.need("last_call_id ");
+            self.p.last_call_id = c.int();
+        } else if w == "type_spans" {
+            c.need("type_spans structs [");
+            while !c.eat("]") {
+                c.eat(" ");
+                self.p.struct_spans.push(c.span());
+            }
+            c.need(" enums [");
+            while !c.eat("]") {
+                c.eat(" ");
+                self.p.enum_spans.push(c.span());
+            }
+        } else if w == "f8" {
+            c.need("f8 ");
+            self.p.f8 = c.bool();
+            c.need(" f8_on ");
+            self.f8_on = c.bool();
+            c.need(" f8_forms ");
+            for p in c.pairs() {
+                self.p.f8_forms.insert(p);
+            }
+            c.need(" f8_written ");
+            for p in c.pairs() {
+                self.p.f8_written.insert(p);
+            }
+            c.need(" f8_fns ");
+            for k in c.ints() {
+                self.p.f8_fns.insert(k);
+            }
+            c.need(" f8_locals ");
+            let strs9 = str_list(c);
+            for s in strs9.iter() {
+                var q = cur(s[..], c.line);
+                let f = q.id("F");
+                q.need(" ");
+                let ls = q.int_set();
+                q.end();
+                self.p.f8_locals.insert(f, ls);
+            }
+        } else {
+            c.fail("a line of the program");
+        }
+        c.end();
+    }
+
+    /// `admitted calls [...] closures [...] ... w_calls [...]`.
+    fn admitted_line(var self, c: *Cur) {
+        let a = &self.p.admitted;
+        c.need("admitted calls ");
+        for k in c.ints() {
+            a.calls.insert(k);
+        }
+        c.need(" closures ");
+        let strs10 = str_list(c);
+        for s in strs10.iter() {
+            var q = cur(s[..], c.line);
+            let f = q.id("F");
+            q.need(" ");
+            let ls = q.ints();
+            q.end();
+            a.closures.insert(f, ls);
+        }
+        c.need(" closure_structs ");
+        let strs11 = str_list(c);
+        for s in strs11.iter() {
+            var q = cur(s[..], c.line);
+            let st = q.id("S");
+            q.need(" ");
+            let ks = q.ints();
+            q.end();
+            a.closure_structs.push(ClosureAdmit { st: st, fields: ks });
+        }
+        c.need(" exempt ");
+        for k in c.ints() {
+            a.exempt.insert(k);
+        }
+        c.need(" own ");
+        for k in c.ints() {
+            a.own.insert(k);
+        }
+        c.need(" own_values ");
+        let strs12 = str_list(c);
+        for s in strs12.iter() {
+            var q = cur(s[..], c.line);
+            let f = q.id("F");
+            q.need(" <");
+            let ts = self.ty_list(&q, '>');
+            q.need(">");
+            q.end();
+            self.p.admitted.own_values.insert(IdPair { a: f, b: ts });
+        }
+        c.need(" boxed_views ");
+        for p in c.pairs() {
+            self.p.admitted.boxed_views.insert(p);
+        }
+        // (`lt2x_now`: computed when printed.)
+        c.need(" lt2x_now ");
+        c.bool();
+        c.need(" str_collect ");
+        self.p.admitted.str_collect = c.bool();
+        c.need(" w_calls ");
+        for k in c.ints() {
+            self.p.admitted.w_calls.insert(k);
+        }
+    }
+}
+
+/// `Direct(1)`, `NoRecv(3, false)`, `FnPtr`, `-`, ...: a vtable slot.
+fn slot_of(c: *Cur) -> Option<SlotFn> {
+    if c.eat("-") {
+        return None;
+    }
+    let st = c.i;
+    let w = c.word();
+    if w == "FnPtr" {
+        return Some(SlotFn.FnPtr);
+    }
+    if w == "FnPtrOnce" {
+        return Some(SlotFn.FnPtrOnce);
+    }
+    c.need("(");
+    let f = c.int();
+    if w == "NoRecv" {
+        c.need(", ");
+        let b = c.bool();
+        c.need(")");
+        return Some(SlotFn.NoRecv(f, b));
+    }
+    c.need(")");
+    if w == "Direct" {
+        return Some(SlotFn.Direct(f));
+    }
+    if w == "ByValue" {
+        return Some(SlotFn.ByValue(f));
+    }
+    if w == "CopyThen" {
+        return Some(SlotFn.CopyThen(f));
+    }
+    if w == "OnceRef" {
+        return Some(SlotFn.OnceRef(f));
+    }
+    if w == "Forward" {
+        return Some(SlotFn.Forward(f));
+    }
+    if w == "ForwardOnce" {
+        return Some(SlotFn.ForwardOnce(f));
+    }
+    c.i = st;
+    c.fail("a vtable slot")
+}
+
+fn text_starts(s: str, w: str) -> bool {
+    s.len >= w.len && s[..w.len] == w
+}
+
+/// The first word of a line (up to a space).
+fn first_word(s: str) -> str {
+    var i = 0;
+    while i < s.len && s[i] != ' ' {
+        i += 1;
+    }
+    s[..i]
+}
+
+impl Rd {
+    /// Reads a dump's lines.
+    fn read(var self, tx: str, lb: []const IdPair) -> Dump {
+        var d = Dump { at: [], target: [], mmio: [], test: false, lib: false, files: [], reached: false, at_diags: 0, prog: Program.new(Tys.new(), Hir.new()), texts: [], f8_on: false, inst_regions: 0, proj_count: 0, tail: [] };
+        var c = cur(ln(tx, lb, 0), 1);
+        c.need("raw ");
+        d.at = format(c.word());
+        c.end();
+        c = cur(ln(tx, lb, 1), 2);
+        c.need("target ");
+        let st = c.i;
+        while c.peek() != ' ' && !c.done() {
+            c.i += 1;
+        }
+        d.target = format(c.s[st..c.i]);
+        c.need(" mmio ");
+        d.mmio = format(c.word());
+        c.need(" test ");
+        d.test = c.bool();
+        c.need(" lib ");
+        d.lib = c.bool();
+        c.end();
+        var i = 2;
+        while i < lb.len && text_starts(ln(tx, lb, i), "file ") {
+            c = cur(ln(tx, lb, i), i + 1);
+            let k = c.id("file ");
+            if k != d.files.len {
+                c.fail("the next file");
+            }
+            c.need(" base ");
+            let b = c.int();
+            c.need(" len ");
+            let n = c.int();
+            c.need(" fnv ");
+            let f = hexv(&c);
+            c.need(" ");
+            let p = c.dstr();
+            c.end();
+            d.files.push(FileRec { base: b, len: n, fnv: f, path: p });
+            i += 1;
+        }
+        c = cur(ln(tx, lb, i), i + 1);
+        c.need("hook ");
+        c.need(d.at[..]);
+        if c.eat(" not reached") {
+            c.end();
+            i += 1;
+        } else {
+            c.end();
+            self.reached = true;
+            i += 1;
+            c = cur(ln(tx, lb, i), i + 1);
+            c.need("at-hook diagnostics ");
+            self.at_diags = c.int();
+            c.end();
+            i += 1;
+            while i < lb.len {
+                let l = ln(tx, lb, i);
+                let w = first_word(l);
+                if w == "left-out" {
+                    i += 1;
+                    break;
+                }
+                if w == "fn" {
+                    i = self.func(tx, lb, i);
+                    continue;
+                }
+                c = cur(l, i + 1);
+                if w == "counts" || w == "layout" || w == "f8_fn" {
+                    // (Computed when printed.)
+                } else if w == "struct" {
+                    self.struct_line(&c);
+                } else if w == "enum" {
+                    self.enum_line(&c);
+                } else if w == "param" {
+                    self.param_line(&c);
+                } else if w == "trait" {
+                    self.trait_line(&c);
+                } else if w == "" {
+                    self.trait_item(&c);
+                } else if w == "impl" {
+                    self.impl_line(&c);
+                } else if w == "trait-table" || w == "trait-multi" {
+                    c.need(w);
+                    c.need(" ");
+                    self.table_line(&c, w == "trait-multi");
+                } else if w == "assumption" {
+                    c.need("assumption ");
+                    let t = self.ty(&c);
+                    c.need(": ");
+                    let x = self.inst(&c);
+                    self.p.tys.traits.assumptions.push(TyInst { ty: t, inst: x });
+                } else if w == "value" {
+                    let k = c.id("value ");
+                    if k != self.p.tys.traits.values.len {
+                        c.fail("the next value");
+                    }
+                    c.need(" ");
+                    let n = c.dstr();
+                    c.need(" ");
+                    let t = self.ty(&c);
+                    c.need(" params ");
+                    let ps = self.params_list(&c);
+                    c.need(" self ");
+                    let s = self.opt_ty(&c);
+                    c.need(" @");
+                    let sp = c.span();
+                    self.p.tys.traits.values.push(ConstValue { name: n, ty: t, params: ps, self_ty: s, span: sp });
+                } else if w == "proj-count" {
+                    c.need("proj-count ");
+                    self.proj_count = c.int();
+                } else if w == "proj" {
+                    // (The parameters' `proj` give them: printed from those.)
+                } else if w == "lang" {
+                    self.lang_line(&c);
+                } else if w == "marks" {
+                    self.marks_line(&c);
+                } else if w == "struct-tables" {
+                    self.struct_tables(&c);
+                } else if w == "enum-tables" {
+                    self.enum_tables(&c);
+                } else if w == "global" {
+                    self.global_line(&c);
+                } else {
+                    self.prog_line(&c, w);
+                }
+                i += 1;
+            }
+        }
+        while i < lb.len {
+            d.tail.push(format(ln(tx, lb, i)));
+            i += 1;
+        }
+        d
+    }
+}
+
+/// `read`'s answer, the program moved in.
+fn finish(rd: *Rd, d: Dump) -> Dump {
+    var o = d;
+    o.prog = take(&rd.p);
+    o.texts = take(&rd.d_texts);
+    o.f8_on = rd.f8_on;
+    o.inst_regions = rd.inst_regions;
+    o.proj_count = rd.proj_count;
+    o.reached = rd.reached;
+    o.at_diags = rd.at_diags;
+    o
+}
+
+/// Reads klc's raw dump `text`; with `seed`, scrambled (R4).
+pub fn read(text: str, seed: Option<u64>) -> Dump {
+    let ls = lines_of(text);
+    if ls.len < 3 {
+        os.eprint("klk: hirio: not a raw dump\n");
+        os.exit(2);
+    }
+    var rd = Rd.new();
+    match seed {
+        None => {
+            let d = rd.read(text, ls[..]);
+            finish(&rd, d)
+        }
+        Some(s) => {
+            rd.rec = true;
+            let _ = rd.read(text, ls[..]);
+            var r2 = Rd.new();
+            r2.scramble(&rd, s);
+            let d = r2.read(text, ls[..]);
+            finish(&r2, d)
+        }
+    }
+}
+
+// ---- the printer: types (raw `Canon`) ----------------------------------------------
+
+fn view_text(v: View) -> str {
+    match v {
+        View.Mut => "mut",
+        View.Const => "const",
+        View.Own => "own",
+        View.Raw => "raw",
+    }
+}
+
+fn sp(o: *String, s: Span) {
+    append(o, s.lo, "-", s.hi);
+}
+
+fn wty(o: *String, t: *const Tys, x: i64) {
+    match t.ty(x) {
+        Type.Int(i) => append(o, i.name()),
+        Type.F64 => append(o, "f64"),
+        Type.Bool => append(o, "bool"),
+        Type.Str => append(o, "str"),
+        Type.String => append(o, "String"),
+        Type.Unit => append(o, "()"),
+        Type.Never => append(o, "!"),
+        Type.Error => append(o, "{error}"),
+        Type.Formatter => append(o, "Formatter"),
+        Type.Param(p) => append(o, "P", p),
+        Type.Array(e, n) => {
+            append(o, "[", n, "]");
+            wty(o, t, e);
+        }
+        Type.Slice(e, v) => {
+            append(o, "[]", view_text(v), " ");
+            wty(o, t, e);
+        }
+        Type.Ptr(e, v) => {
+            append(o, "*", view_text(v), " ");
+            wty(o, t, e);
+        }
+        Type.Dyn(e) => {
+            append(o, "[dyn]");
+            wty(o, t, e);
+        }
+        Type.Fn(ps, r) => {
+            append(o, "fn(");
+            wtys_list(o, t, ps);
+            append(o, ") -> ");
+            wty(o, t, r);
+        }
+        Type.Struct(id) => append(o, "S", id),
+        Type.Enum(id) => append(o, "E", id),
+        Type.Tagged(id) => append(o, "T", id),
+        Type.DynPtr(dt, v) => {
+            append(o, "*", view_text(v), " ");
+            wdyn(o, t, dt);
+        }
+        Type.Erased(dt) => {
+            append(o, "erased ");
+            wdyn(o, t, dt);
+        }
+    }
+}
+
+fn wtys(o: *String, t: *const Tys, xs: []const i64) {
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        wty(o, t, xs[i]);
+    }
+}
+
+fn wtys_list(o: *String, t: *const Tys, l: i64) {
+    let xs = t.elems(l);
+    wtys(o, t, xs[..]);
+}
+
+/// `R3<ARGS; K=T, ...>`.
+fn winst(o: *String, t: *const Tys, i: i64) {
+    append(o, "R", t.inst_trait(i), "<");
+    wtys_list(o, t, t.inst_args(i));
+    append(o, "; ");
+    let bs = t.elems(t.inst_bindings(i));
+    for k in 0..bs.len {
+        if k > 0 {
+            append(o, ", ");
+        }
+        append(o, t.nodes[bs[k]].a, "=");
+        wty(o, t, t.nodes[bs[k]].b);
+    }
+    append(o, ">");
+}
+
+fn winsts(o: *String, t: *const Tys, xs: []const i64) {
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        winst(o, t, xs[i]);
+    }
+}
+
+/// `dyn INST + [INST, ...]`.
+fn wdyn(o: *String, t: *const Tys, dt: i64) {
+    append(o, "dyn ");
+    winst(o, t, t.nodes[dt].a);
+    append(o, " + [");
+    let ss = t.elems(t.nodes[dt].b);
+    winsts(o, t, ss[..]);
+    append(o, "]");
+}
+
+fn wopt_ty(o: *String, t: *const Tys, x: Option<i64>) {
+    match x {
+        Some(y) => wty(o, t, y),
+        None => append(o, "-"),
+    }
+}
+
+/// `P1, P2` (no brackets).
+fn wparams(o: *String, ps: []const i64) {
+    for i in 0..ps.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "P", ps[i]);
+    }
+}
+
+/// `{:?}` of a `Vec<usize>`.
+fn wints(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, xs[i]);
+    }
+    append(o, "]");
+}
+
+fn wopt_int(o: *String, x: Option<i64>) {
+    match x {
+        Some(v) => append(o, "Some(", v, ")"),
+        None => append(o, "None"),
+    }
+}
+
+fn wtrait_ids(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "TraitId(", xs[i], ")");
+    }
+    append(o, "]");
+}
+
+/// `{:?}` of a `Vec<String>`.
+fn wdstrs(o: *String, xs: []const String) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        dump.dstr(o, xs[i][..]);
+    }
+    append(o, "]");
+}
+
+/// `{:?}` of sorted `(u32, u32)`s.
+fn wpairs(o: *String, s: *const collections.HashSet<IdPair>) {
+    var v: [dyn]IdPair = [];
+    for p in s.as_slice() {
+        v.push(p);
+    }
+    v.sort_by(|x, y| if x.a != y.a { x.a.cmp(&y.a) } else { x.b.cmp(&y.b) });
+    append(o, "[");
+    for i in 0..v.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", v[i].a, ", ", v[i].b, ")");
+    }
+    append(o, "]");
+}
+
+/// A set's ids, sorted.
+fn sorted_set(s: *const collections.HashSet<i64>) -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    for x in s.as_slice() {
+        v.push(x);
+    }
+    v.sort();
+    v
+}
+
+// ---- the printer: drop plans --------------------------------------------------------
+
+fn wplan(o: *String, h: *const Hir, p: i64) {
+    let n = h.plans[p];
+    match n.tag {
+        PlanTag.None => append(o, "-"),
+        PlanTag.Whole => append(o, "W"),
+        PlanTag.Box => {
+            append(o, "(box ");
+            wplan(o, h, n.a);
+            append(o, ")");
+        }
+        PlanTag.Parts => {
+            append(o, "(parts");
+            for it in h.plan_list(n.a) {
+                append(o, " ", h.plans[it].a, ":");
+                wplan(o, h, h.plans[it].b);
+            }
+            append(o, ")");
+        }
+        PlanTag.Variants => {
+            append(o, "(variants");
+            for it in h.plan_list(n.a) {
+                append(o, " ", h.plans[it].a, ":(");
+                var first = true;
+                let inner = h.plan_list(h.plans[it].b);
+                for jt in inner.iter() {
+                    if !first {
+                        append(o, " ");
+                    }
+                    first = false;
+                    append(o, h.plans[*jt].a, ":");
+                    wplan(o, h, h.plans[*jt].b);
+                }
+                append(o, ")");
+            }
+            append(o, ")");
+        }
+        _ => append(o, "?plan"),
+    }
+}
+
+fn wdrop_plans(o: *String, h: *const Hir, d: i64) {
+    let dp = &h.drop_plans[d];
+    append(o, "(end ");
+    wplan(o, h, dp.end);
+    append(o, " exits [");
+    for i in 0..dp.exits.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        append(o, "x", dp.exits[i].exit, ":");
+        wplan(o, h, dp.exits[i].plan);
+    }
+    append(o, "])");
+}
+
+fn wscope_drop(o: *String, h: *const Hir, d: ScopeDrop) {
+    append(o, "(L", d.local, " temp ", d.temp, " ");
+    wdrop_plans(o, h, d.plans);
+    append(o, ")");
+}
+
+// ---- the printer: expressions (`Pr`) ------------------------------------------------
+
+struct Pw<'a> {
+    t: *const Tys,
+    h: *const Hir,
+}
+
+fn kind_text(k: ExprKind) -> str {
+    match k {
+        ExprKind.Int(_) => "Int",
+        ExprKind.Float(_) => "Float",
+        ExprKind.Bool(_) => "Bool",
+        ExprKind.Str(_) => "Str",
+        ExprKind.Local(_) => "Local",
+        ExprKind.Global(_) => "Global",
+        ExprKind.IrqDisable => "IrqDisable",
+        ExprKind.IrqRestore(_) => "IrqRestore",
+        ExprKind.WaitShared(_) => "WaitShared",
+        ExprKind.WaitPoll(_) => "WaitPoll",
+        ExprKind.Null => "Null",
+        ExprKind.AddrOf(_) => "AddrOf",
+        ExprKind.Deref(_) => "Deref",
+        ExprKind.Alloc(_) => "Alloc",
+        ExprKind.Free(_) => "Free",
+        ExprKind.Drop(_) => "Drop",
+        ExprKind.Forget(_) => "Forget",
+        ExprKind.Temp(_, _) => "Temp",
+        ExprKind.MoveOut(_) => "MoveOut",
+        ExprKind.Cmp(_, _, _) => "Cmp",
+        ExprKind.Take(_) => "Take",
+        ExprKind.Swap(_, _) => "Swap",
+        ExprKind.Atomic(_, _, _, _) => "Atomic",
+        ExprKind.Clone(_) => "Clone",
+        ExprKind.Retype(_) => "Retype",
+        ExprKind.Append(_, _) => "Append",
+        ExprKind.Reserve(_, _) => "Reserve",
+        ExprKind.Panic(_) => "Panic",
+        ExprKind.EmptyGrowable => "EmptyGrowable",
+        ExprKind.StructLit(_, _) => "StructLit",
+        ExprKind.ArrayLit(_) => "ArrayLit",
+        ExprKind.ArrayRepeat(_, _) => "ArrayRepeat",
+        ExprKind.Unary(_, _) => "Unary",
+        ExprKind.Binary(_, _, _) => "Binary",
+        ExprKind.Cast(_) => "Cast",
+        ExprKind.LayoutOf(_, _, _) => "LayoutOf",
+        ExprKind.AssocConst(_, _, _) => "AssocConst",
+        ExprKind.Call(_, _, _, _) => "Call",
+        ExprKind.FuncRef(_, _) => "FuncRef",
+        ExprKind.CallIndirect(_, _) => "CallIndirect",
+        ExprKind.Variant(_, _, _) => "Variant",
+        ExprKind.Print(_, _) => "Print",
+        ExprKind.RegRead(_) => "RegRead",
+        ExprKind.RegWrite(_, _) => "RegWrite",
+        ExprKind.RegCompound(_, _, _) => "RegCompound",
+        ExprKind.RegWait(_) => "RegWait",
+        ExprKind.Field(_, _) => "Field",
+        ExprKind.Index(_, _) => "Index",
+        ExprKind.Slice(_, _, _, _) => "Slice",
+        ExprKind.Len(_) => "Len",
+        ExprKind.Cap(_) => "Cap",
+        ExprKind.If(_, _, _) => "If",
+        ExprKind.While(_, _) => "While",
+        ExprKind.Loop(_) => "Loop",
+        ExprKind.ForRange(_, _, _, _, _) => "ForRange",
+        ExprKind.ForEach(_, _, _) => "ForEach",
+        ExprKind.ForEachRef(_, _, _, _) => "ForEachRef",
+        ExprKind.Block(_) => "Block",
+        ExprKind.Match(_, _) => "Match",
+        ExprKind.Return(_, _) => "Return",
+        ExprKind.Break(_, _, _) => "Break",
+        ExprKind.Continue(_, _) => "Continue",
+        ExprKind.Equal(_, _, _) => "Equal",
+        ExprKind.FloatOp(_, _) => "FloatOp",
+        ExprKind.BoxNew(_) => "BoxNew",
+        ExprKind.Unsize(_) => "Unsize",
+        ExprKind.DynCall(_, _, _, _) => "DynCall",
+        ExprKind.Order(_, _, _) => "Order",
+    }
+}
+
+fn binop_text(op: BinOp) -> str {
+    BINOPS[op as i64]
+}
+
+fn bind_text(m: BindMode) -> str {
+    BIND_MODES[m as i64]
+}
+
+/// Rust's `String::from_utf8_lossy`: each maximal invalid prefix of a
+/// UTF-8 sequence becomes U+FFFD. Whether `s` is UTF-8 at all.
+fn lossy(s: str, o: *String) -> bool {
+    var ok = true;
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if c < 0x80 {
+            diag.push_byte(o, c);
+            i += 1;
+            continue;
+        }
+        var n = 0;
+        var lo: u8 = 0x80;
+        var hi: u8 = 0xbf;
+        if c >= 0xc2 && c <= 0xdf {
+            n = 2;
+        } else if c >= 0xe0 && c <= 0xef {
+            n = 3;
+            if c == 0xe0 {
+                lo = 0xa0;
+            } else if c == 0xed {
+                hi = 0x9f;
+            }
+        } else if c >= 0xf0 && c <= 0xf4 {
+            n = 4;
+            if c == 0xf0 {
+                lo = 0x90;
+            } else if c == 0xf4 {
+                hi = 0x8f;
+            }
+        }
+        // The valid prefix's length: the first byte, then continuations
+        // (the second one in [lo, hi]).
+        var k = 1;
+        if n > 0 {
+            while k < n && i + k < s.len {
+                let b = s[i + k];
+                let in_range = if k == 1 { b >= lo && b <= hi } else { b >= 0x80 && b <= 0xbf };
+                if !in_range {
+                    break;
+                }
+                k += 1;
+            }
+        }
+        if n > 0 && k == n {
+            append(o, s[i..i + n]);
+            i += n;
+        } else {
+            ok = false;
+            append(o, "\xef\xbf\xbd");
+            i += k;
+        }
+    }
+    ok
+}
+
+impl Pw {
+    fn ty(self, o: *String, x: i64) {
+        wty(o, self.t, x);
+    }
+
+    fn sub(self, o: *String, x: i64) {
+        append(o, " ");
+        self.expr(o, x);
+    }
+
+    fn opt(self, o: *String, x: Option<i64>) {
+        match x {
+            Some(e) => self.sub(o, e),
+            None => append(o, " -"),
+        }
+    }
+
+    fn subs(self, o: *String, l: List) {
+        for i in 0..l.len {
+            self.sub(o, self.h.ids[l.start + i]);
+        }
+    }
+
+    fn reg(self, o: *String, a: RegAccess) {
+        append(o, "reg", a.reg, " ");
+        if a.has_field {
+            append(o, "Some((", a.hi, ", ", a.lo, "))");
+        } else {
+            append(o, "None");
+        }
+        append(o, " ");
+        self.ty(o, a.ty);
+    }
+
+    fn expr(self, o: *String, e: i64) {
+        let x = self.h.exprs[e];
+        append(o, "(", kind_text(x.kind), " :");
+        self.ty(o, x.ty);
+        append(o, " @");
+        sp(o, x.span);
+        self.payload(o, x.kind);
+        append(o, ")");
+    }
+
+    fn payload(self, o: *String, k: ExprKind) {
+        match k {
+            ExprKind.Int(v) => append(o, " ", v),
+            ExprKind.Float(v) => append(o, " ", v),
+            ExprKind.Bool(b) => append(o, " ", b),
+            ExprKind.Str(s) => {
+                let b = self.h.strs[s][..];
+                var l: String = [];
+                let ok = lossy(b, &l);
+                append(o, " ");
+                dump.dstr(o, l[..]);
+                if !ok {
+                    append(o, " bytes");
+                    dump.dbytes(o, b);
+                }
+            }
+            ExprKind.Local(l) => append(o, " L", l),
+            ExprKind.Global(g) => append(o, " G", g),
+            ExprKind.IrqDisable | ExprKind.Null | ExprKind.EmptyGrowable => {}
+            ExprKind.IrqRestore(x) => self.sub(o, x),
+            ExprKind.WaitShared(x) => self.sub(o, x),
+            ExprKind.WaitPoll(x) => self.sub(o, x),
+            ExprKind.AddrOf(x) => self.sub(o, x),
+            ExprKind.Deref(x) => self.sub(o, x),
+            ExprKind.Free(x) => self.sub(o, x),
+            ExprKind.Drop(x) => self.sub(o, x),
+            ExprKind.Forget(x) => self.sub(o, x),
+            ExprKind.MoveOut(x) => self.sub(o, x),
+            ExprKind.Take(x) => self.sub(o, x),
+            ExprKind.Clone(x) => self.sub(o, x),
+            ExprKind.Retype(x) => self.sub(o, x),
+            ExprKind.Panic(x) => self.sub(o, x),
+            ExprKind.Cast(x) => self.sub(o, x),
+            ExprKind.Len(x) => self.sub(o, x),
+            ExprKind.Cap(x) => self.sub(o, x),
+            ExprKind.BoxNew(x) => self.sub(o, x),
+            ExprKind.Unsize(x) => self.sub(o, x),
+            ExprKind.Alloc(n) => self.opt(o, n),
+            ExprKind.Temp(x, ps) => {
+                self.sub(o, x);
+                append(o, " ");
+                wdrop_plans(o, self.h, ps);
+            }
+            ExprKind.Cmp(total, a, b) => {
+                append(o, " ", total);
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.Swap(a, b) => {
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.Reserve(a, b) => {
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.Index(a, b) => {
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.Atomic(op, p, xs, ord) => {
+                append(o, " ", ATOMIC_OPS[op as i64], " [", ORDERS[ord.ok as i64], ", ", ORDERS[ord.fail as i64], "]");
+                self.sub(o, p);
+                self.subs(o, xs);
+            }
+            ExprKind.Append(p, xs) => {
+                self.sub(o, p);
+                self.subs(o, xs);
+            }
+            ExprKind.StructLit(ks, xs) => {
+                for i in 0..xs.len {
+                    append(o, " .", self.h.ids[ks.start + i]);
+                    self.sub(o, self.h.ids[xs.start + i]);
+                }
+            }
+            ExprKind.ArrayLit(xs) => self.subs(o, xs),
+            ExprKind.ArrayRepeat(x, n) => {
+                append(o, " x", n);
+                self.sub(o, x);
+            }
+            ExprKind.Unary(op, x) => {
+                append(o, if op == UnOp.Neg { " Neg" } else { " Not" });
+                self.sub(o, x);
+            }
+            ExprKind.Binary(op, a, b) => {
+                append(o, " ", binop_text(op));
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.Order(op, a, b) => {
+                append(o, " ", binop_text(op));
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.Equal(eq, a, b) => {
+                append(o, " ", eq);
+                self.sub(o, a);
+                self.sub(o, b);
+            }
+            ExprKind.LayoutOf(op, t, f) => {
+                append(o, " ", LAYOUT_OPS[op as i64], " ");
+                self.ty(o, t);
+                append(o, " ");
+                wopt_int(o, if f < 0 { None } else { Some(f) });
+            }
+            ExprKind.AssocConst(tr, ts, k) => {
+                append(o, " R", tr, " <");
+                wtys_list(o, self.t, ts);
+                append(o, "> ", k);
+            }
+            ExprKind.Call(f, ts, xs, id) => {
+                append(o, " F", f, " <");
+                wtys_list(o, self.t, ts);
+                append(o, "> c", id);
+                self.subs(o, xs);
+            }
+            ExprKind.FuncRef(f, ts) => {
+                append(o, " F", f, " <");
+                wtys_list(o, self.t, ts);
+                append(o, ">");
+            }
+            ExprKind.CallIndirect(f, xs) => {
+                self.sub(o, f);
+                self.subs(o, xs);
+            }
+            ExprKind.Variant(eid, k, xs) => {
+                append(o, " ");
+                if eid >= 0 && eid < self.t.enums.len {
+                    append(o, if self.t.enums[eid].tagged { "T" } else { "E" }, eid);
+                } else {
+                    append(o, "{error}");
+                }
+                append(o, " ", k);
+                self.subs(o, xs);
+            }
+            ExprKind.Print(xs, to) => {
+                match to {
+                    PrintTo.Out => append(o, " Out"),
+                    PrintTo.Err => append(o, " Err"),
+                    PrintTo.Format => append(o, " Format"),
+                    PrintTo.Panic(n) => append(o, " Panic(", n, ")"),
+                    PrintTo.Formatter(b) => append(o, " Formatter(", b, ")"),
+                }
+                self.subs(o, xs);
+            }
+            ExprKind.RegRead(a) => {
+                append(o, " ");
+                self.reg(o, a);
+            }
+            ExprKind.RegWrite(a, x) => {
+                append(o, " ");
+                self.reg(o, a);
+                self.sub(o, x);
+            }
+            ExprKind.RegCompound(op, a, x) => {
+                append(o, " ", binop_text(op), " ");
+                self.reg(o, a);
+                self.sub(o, x);
+            }
+            ExprKind.RegWait(w) => {
+                let rw = &self.h.waits[w];
+                append(o, " ");
+                self.reg(o, rw.acc);
+                self.opt(o, rw.old);
+                match rw.within {
+                    Some(t) => {
+                        append(o, " within ", rw.within_ms);
+                        self.sub(o, t);
+                        append(o, " ");
+                        self.block(o, rw.within_block);
+                    }
+                    None => append(o, " -"),
+                }
+            }
+            ExprKind.Field(x, k) => {
+                append(o, " .", k);
+                self.sub(o, x);
+            }
+            ExprKind.Slice(x, lo, hi, incl) => {
+                append(o, " ", incl);
+                self.sub(o, x);
+                self.opt(o, lo);
+                self.opt(o, hi);
+            }
+            ExprKind.If(c, th, el) => {
+                self.sub(o, c);
+                append(o, " ");
+                self.block(o, th);
+                self.opt(o, el);
+            }
+            ExprKind.While(c, b) => {
+                self.sub(o, c);
+                append(o, " ");
+                self.block(o, b);
+            }
+            ExprKind.Loop(b) => {
+                append(o, " ");
+                self.block(o, b);
+            }
+            ExprKind.Block(b) => {
+                append(o, " ");
+                self.block(o, b);
+            }
+            ExprKind.ForRange(l, lo, hi, incl, b) => {
+                append(o, " L", l, " ", incl);
+                self.sub(o, lo);
+                self.sub(o, hi);
+                append(o, " ");
+                self.block(o, b);
+            }
+            ExprKind.ForEach(l, x, b) => {
+                append(o, " L", l);
+                self.sub(o, x);
+                append(o, " ");
+                self.block(o, b);
+            }
+            ExprKind.ForEachRef(l, x, b, w) => {
+                append(o, " L", l, " ", w);
+                self.sub(o, x);
+                append(o, " ");
+                self.block(o, b);
+            }
+            ExprKind.Match(x, arms) => {
+                self.sub(o, x);
+                for i in 0..arms.len {
+                    append(o, " ");
+                    self.arm(o, self.h.ids[arms.start + i]);
+                }
+            }
+            ExprKind.Return(x, exit) => {
+                append(o, " x", exit);
+                self.opt(o, x);
+            }
+            ExprKind.Break(k, x, exit) => {
+                append(o, " ", k, " x", exit);
+                self.opt(o, x);
+            }
+            ExprKind.Continue(k, exit) => append(o, " ", k, " x", exit),
+            ExprKind.FloatOp(op, xs) => {
+                append(o, " ", FLOAT_OPS[op as i64]);
+                self.subs(o, xs);
+            }
+            ExprKind.DynCall(f, slot, xs, id) => {
+                append(o, " F", f, " ", slot, " c", id);
+                self.subs(o, xs);
+            }
+        }
+    }
+
+    /// ` drops [K:(...) ...]`.
+    fn stmt_drops(self, o: *String, ds: []const StmtDrop) {
+        append(o, " drops [");
+        for i in 0..ds.len {
+            if i > 0 {
+                append(o, " ");
+            }
+            append(o, ds[i].at, ":");
+            wscope_drop(o, self.h, ds[i].drop);
+        }
+        append(o, "]");
+    }
+
+    fn scope_drops(self, o: *String, ds: []const ScopeDrop) {
+        append(o, "[");
+        for i in 0..ds.len {
+            if i > 0 {
+                append(o, " ");
+            }
+            wscope_drop(o, self.h, ds[i]);
+        }
+        append(o, "]");
+    }
+
+    fn block(self, o: *String, b: i64) {
+        let bl = &self.h.blocks[b];
+        append(o, "{:");
+        self.ty(o, bl.ty);
+        append(o, " @");
+        sp(o, bl.end);
+        self.stmt_drops(o, bl.drops[..]);
+        for i in 0..bl.stmts.len {
+            append(o, " ");
+            self.stmt(o, self.h.ids[bl.stmts.start + i]);
+        }
+        if let Some(t) = bl.tail {
+            append(o, " tail ");
+            self.expr(o, t);
+        }
+        append(o, "}");
+    }
+
+    fn stmt(self, o: *String, s: i64) {
+        match self.h.stmts[s] {
+            Stmt.Let(l, x) => {
+                append(o, "[let L", l, " ");
+                self.expr(o, x);
+            }
+            Stmt.Assign(p, x, plan) => {
+                append(o, "[assign ");
+                wplan(o, self.h, plan);
+                append(o, " ");
+                self.expr(o, p);
+                self.sub(o, x);
+            }
+            Stmt.CompoundAssign(op, p, x) => {
+                append(o, "[assign", binop_text(op), " ");
+                self.expr(o, p);
+                self.sub(o, x);
+            }
+            Stmt.Defer(t) => {
+                append(o, "[defer ");
+                self.stmt(o, t);
+            }
+            Stmt.Expr(x) => {
+                append(o, "[expr ");
+                self.expr(o, x);
+            }
+        }
+        append(o, "]");
+    }
+
+    fn arm(self, o: *String, a: i64) {
+        let ar = &self.h.arms[a];
+        append(o, "<arm");
+        for i in 0..ar.pats.len {
+            append(o, " ");
+            self.pat(o, self.h.ids[ar.pats.start + i]);
+        }
+        match ar.guard {
+            Some(g) => {
+                append(o, " if ");
+                self.expr(o, g);
+            }
+            None => append(o, " -"),
+        }
+        append(o, " => ");
+        self.expr(o, ar.body);
+        append(o, " drops ");
+        self.scope_drops(o, ar.drops[..]);
+        append(o, " rest ");
+        wplan(o, self.h, ar.rest);
+        append(o, ">");
+    }
+
+    fn pats(self, o: *String, l: List) {
+        for i in 0..l.len {
+            append(o, " ");
+            self.pat(o, self.h.ids[l.start + i]);
+        }
+    }
+
+    fn pat(self, o: *String, p: i64) {
+        match self.h.pats[p] {
+            Pat.Wild => append(o, "(Wild)"),
+            Pat.Bind(l, m) => append(o, "(Bind L", l, " ", bind_text(m), ")"),
+            Pat.Int(v) => append(o, "(Int ", v, ")"),
+            Pat.Bool(b) => append(o, "(Bool ", b, ")"),
+            Pat.Variant(k, ps) => {
+                append(o, "(Variant ", k);
+                self.pats(o, ps);
+                append(o, ")");
+            }
+            Pat.Struct(ps) => {
+                append(o, "(Struct");
+                self.pats(o, ps);
+                append(o, ")");
+            }
+            Pat.Str(s) => {
+                append(o, "(Str ");
+                dump.dbytes(o, self.h.strs[s][..]);
+                append(o, ")");
+            }
+            Pat.Or(ps) => {
+                append(o, "(Or");
+                self.pats(o, ps);
+                append(o, ")");
+            }
+            Pat.Range(lo, hi) => append(o, "(Range ", lo, " ", hi, ")"),
+            Pat.At(l, m, q) => {
+                append(o, "(At L", l, " ", bind_text(m), " ");
+                self.pat(o, q);
+                append(o, ")");
+            }
+        }
+    }
+}
+
+// ---- the printer: the tables -------------------------------------------------------
+
+fn wspan_opt(o: *String, xs: []const Span, id: i64) {
+    if id < xs.len {
+        sp(o, xs[id]);
+    } else {
+        append(o, "-");
+    }
+}
+
+/// `struct_line`.
+fn wstruct(o: *String, p: *const Program, id: i64) {
+    let t = &p.tys;
+    let d = &t.structs[id];
+    append(o, "struct S", id, " name ");
+    dump.dstr(o, d.name[..]);
+    append(o, " fields [");
+    for i in 0..d.fields.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, d.fields[i].name, ": ");
+        wty(o, t, d.fields[i].ty);
+    }
+    append(o, "] params [");
+    wparams(o, d.params[..]);
+    append(o, "] inst ");
+    match d.inst {
+        Some(i) => {
+            append(o, "S", i.tm, "<");
+            wtys_list(o, t, i.args);
+            append(o, ">");
+        }
+        None => append(o, "-"),
+    }
+    append(o, " tuple ", d.tuple, " packed ");
+    wopt_int(o, d.packed);
+    append(o, " align ");
+    wopt_int(o, d.align);
+    append(o, " generic ");
+    match d.generic {
+        Some(g) => {
+            append(o, g.b.name(), "<");
+            wty(o, t, g.t);
+            append(o, ">");
+        }
+        None => append(o, "-"),
+    }
+    append(o, " union ", d.union, " bits [");
+    for i in 0..d.bits.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        wopt_int(o, if d.bits[i] < 0 { None } else { Some(d.bits[i]) });
+    }
+    append(o, "]");
+    append(o, " pads [");
+    for i in 0..d.pads.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, d.pads[i].at, " ");
+        wty(o, t, d.pads[i].ty);
+        append(o, " ", d.pads[i].w);
+    }
+    append(o, "] allow_zero ", d.allow_zero, " closure ");
+    match d.closure {
+        Some(k) => wclosure(o, t, &t.closures[k]),
+        None => append(o, "-"),
+    }
+    append(o, " views ", d.views, " span ");
+    wspan_opt(o, p.struct_spans[..], id);
+    append(o, "\n");
+}
+
+fn wclosure(o: *String, t: *const Tys, x: *const ClosureDef) {
+    append(o, "(");
+    dump.dstr(o, x.key[..]);
+    append(o, " shown ");
+    dump.dstr(o, x.shown[..]);
+    append(o, " @");
+    sp(o, x.span);
+    append(o, " move ", x.move_, " ", match x.kind {
+        FnKind.Once => "Once",
+        FnKind.Mut => "Mut",
+        FnKind.Fn => "Fn",
+    }, " params (");
+    wtys_list(o, t, x.params);
+    append(o, ") ret ");
+    wty(o, t, x.ret);
+    append(o, " body F", x.body, " captures [");
+    for i in 0..x.captures.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        let k = &x.captures[i];
+        append(o, "(");
+        dump.dstr(o, k.name[..]);
+        append(o, " ");
+        match k.mode {
+            CaptureMode.Copy => append(o, "Copy"),
+            CaptureMode.StaticStr => append(o, "StaticStr"),
+            CaptureMode.Move => append(o, "Move"),
+            CaptureMode.View(v) => append(o, "View(", v.debug(), ")"),
+        }
+        append(o, " @");
+        sp(o, k.decl);
+        append(o, " @");
+        sp(o, k.used);
+        append(o, " writes ", k.writes, " assigns ", k.assigns, " of_var ", k.of_var, " moves ", k.moves, " write_at ");
+        match k.write_at {
+            Some(s) => sp(o, s),
+            None => append(o, "-"),
+        }
+        append(o, " move_at ");
+        match k.move_at {
+            Some(s) => sp(o, s),
+            None => append(o, "-"),
+        }
+        append(o, ")");
+    }
+    append(o, "] enc ");
+    match x.enc {
+        Some(f) => append(o, "F", f),
+        None => append(o, "-"),
+    }
+    append(o, ")");
+}
+
+/// `enum_line`.
+fn wenum(o: *String, p: *const Program, id: i64) {
+    let t = &p.tys;
+    let d = &t.enums[id];
+    append(o, "enum E", id, " name ");
+    dump.dstr(o, d.name[..]);
+    append(o, " tag ", d.tag.debug(), " variants [");
+    for i in 0..d.variants.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let v = &d.variants[i];
+        append(o, v.name, " = ");
+        v.value.sdec(o);
+        append(o, " (");
+        wtys_list(o, t, v.fields);
+        append(o, ")");
+    }
+    append(o, "] tagged ", d.tagged, " generic ");
+    match d.generic {
+        Some(g) => {
+            append(o, g.b.name(), "<");
+            wtys_list(o, t, g.args);
+            append(o, ">");
+        }
+        None => append(o, "-"),
+    }
+    append(o, " params [");
+    wparams(o, d.params[..]);
+    append(o, "] inst ");
+    match d.inst {
+        Some(i) => {
+            append(o, "E", i.tm, "<");
+            wtys_list(o, t, i.args);
+            append(o, ">");
+        }
+        None => append(o, "-"),
+    }
+    append(o, " allow_zero ", d.allow_zero, " views ", d.views, " span ");
+    wspan_opt(o, p.enum_spans[..], id);
+    append(o, "\n");
+}
+
+/// `param_line`.
+fn wparam(o: *String, t: *const Tys, id: i64) {
+    let d = &t.params[id];
+    append(o, "param P", id, " name ");
+    dump.dstr(o, d.name[..]);
+    append(o, " of ");
+    match d.of {
+        ParamOf.Func(f) => append(o, "fn F", f),
+        ParamOf.Struct(s) => append(o, "struct S", s),
+        ParamOf.Enum(e) => append(o, "enum E", e),
+        ParamOf.Impl(s) => {
+            append(o, "impl ");
+            sp(o, s);
+        }
+        ParamOf.Trait(x) => append(o, "trait R", x),
+        ParamOf.TraitImpl(i) => append(o, "trait-impl ", i),
+        ParamOf.TraitParam(x) => append(o, "trait-param R", x),
+        ParamOf.Projection(q) => append(o, "projection P", q),
+    }
+    append(o, " proj ");
+    match d.proj {
+        Some(pj) => {
+            append(o, "(");
+            wty(o, t, pj.owner);
+            append(o, " ");
+            winst(o, t, pj.inst);
+            append(o, " ", pj.k, ")");
+        }
+        None => append(o, "-"),
+    }
+    append(o, " copy_of ");
+    match d.copy_of {
+        Some(q) => append(o, "P", q),
+        None => append(o, "-"),
+    }
+    append(o, " written ");
+    wtrait_ids(o, d.written[..]);
+    append(o, " bounds Bounds(");
+    wtrait_ids(o, d.bounds[..]);
+    append(o, ") span ");
+    sp(o, d.span);
+    append(o, " decl ");
+    sp(o, d.decl);
+    append(o, " insts [");
+    winsts(o, t, d.insts[..]);
+    append(o, "] written_insts [");
+    winsts(o, t, d.written_insts[..]);
+    append(o, "]\n");
+}
+
+/// A `Traits.table` key's head (`Tys::head_key`'s second part).
+fn wkey_head(o: *String, t: *const Tys, hk: i64) {
+    dumphir.key_head_debug(o, t, hk);
+}
+
+/// `traits`: the traits, the `impl`s and their tables, the projections
+/// (from the parameters' `proj`, the first `proj_count`) and `lang`.
+fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
+    let tr = &t.traits;
+    for k in 0..tr.defs.len {
+        let d = &tr.defs[k];
+        append(o, "trait ", k, " ");
+        dump.dstr(o, d.name[..]);
+        append(o, " public ", d.public, " @");
+        sp(o, d.span);
+        append(o, " module ", d.module, " supers ");
+        wtrait_ids(o, d.supers[..]);
+        append(o, " self P", d.self_param, " params [");
+        wparams(o, d.params[..]);
+        append(o, "] defaults [");
+        for i in 0..d.defaults.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            wopt_ty(o, t, d.defaults[i]);
+        }
+        append(o, "] view_targets [");
+        for i in 0..d.view_targets.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            wopt_ty(o, t, d.view_targets[i]);
+        }
+        append(o, "] super_insts [");
+        winsts(o, t, d.super_insts[..]);
+        append(o, "]\n");
+        for m in d.methods.iter() {
+            append(o, "  method ");
+            dump.dstr(o, m.name[..]);
+            append(o, " F", m.func, " provided ", m.provided, " recv ", m.recv, " ", DISPATCHES[m.dispatch as i64], "\n");
+        }
+        for a in d.assoc.iter() {
+            append(o, "  assoc ");
+            dump.dstr(o, a.name[..]);
+            append(o, " @");
+            sp(o, a.span);
+            append(o, " [");
+            winsts(o, t, a.bounds[..]);
+            append(o, "]\n");
+        }
+        for a in d.consts.iter() {
+            append(o, "  const ");
+            dump.dstr(o, a.name[..]);
+            append(o, " @");
+            sp(o, a.span);
+            append(o, " ");
+            wty(o, t, a.ty);
+            append(o, " ");
+            wopt_int(o, a.default);
+            append(o, "\n");
+        }
+    }
+    for k in 0..tr.impls.len {
+        let im = &tr.impls[k];
+        append(o, "impl ", k, " R", im.trait_, " for ");
+        wty(o, t, im.ty);
+        append(o, " head ");
+        dumphir.head_debug(o, im.head);
+        append(o, " params [");
+        wparams(o, im.params[..]);
+        append(o, "] methods [");
+        for i in 0..im.methods.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            if im.methods[i] < 0 {
+                append(o, "-");
+            } else {
+                append(o, "F", im.methods[i]);
+            }
+        }
+        append(o, "] module ", im.module, " @");
+        sp(o, im.span);
+        append(o, " trait@");
+        sp(o, im.trait_span);
+        append(o, " derived ", im.derived, " key ", im.key, " args [");
+        wtys_list(o, t, im.trait_args);
+        append(o, "] assoc [");
+        wtys(o, t, im.assoc[..]);
+        append(o, "] consts [");
+        for i in 0..im.consts.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            wopt_int(o, im.consts[i]);
+        }
+        append(o, "] wheres [");
+        for i in 0..im.wheres.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            wty(o, t, im.wheres[i].ty);
+            append(o, ": ");
+            winst(o, t, im.wheres[i].inst);
+        }
+        append(o, "] library ", im.library, "\n");
+    }
+    var tb: [dyn]String = [];
+    for k in tr.table.keys() {
+        var l: String = [];
+        append(&l, "trait-table R", t.nodes[k].b, " ");
+        wkey_head(&l, t, t.nodes[k].c);
+        append(&l, " ", *tr.table.get(&k).unwrap());
+        tb.push(l);
+    }
+    sorted_out(o, &tb);
+    for k in tr.multi.keys() {
+        var l: String = [];
+        append(&l, "trait-multi R", t.nodes[k].b, " ");
+        wkey_head(&l, t, t.nodes[k].c);
+        append(&l, " ");
+        wints(&l, tr.multi.get(&k).unwrap().list[..]);
+        tb.push(l);
+    }
+    sorted_out(o, &tb);
+    for a in tr.assumptions.iter() {
+        append(o, "assumption ");
+        wty(o, t, a.ty);
+        append(o, ": ");
+        winst(o, t, a.inst);
+        append(o, "\n");
+    }
+    for k in 0..tr.values.len {
+        let v = &tr.values[k];
+        append(o, "value ", k, " ");
+        dump.dstr(o, v.name[..]);
+        append(o, " ");
+        wty(o, t, v.ty);
+        append(o, " params [");
+        wparams(o, v.params[..]);
+        append(o, "] self ");
+        wopt_ty(o, t, v.self_ty);
+        append(o, " @");
+        sp(o, v.span);
+        append(o, "\n");
+    }
+    // The projection index: the first of each (owner, instance, k) among
+    // the first `proj_count` parameters (types.rs's `proj_param`).
+    append(o, "proj-count ", proj_count, "\n");
+    var seen_k: collections.HashMap<IdPair, [dyn]i64> = collections.HashMap.new();
+    for p in 0..proj_count {
+        if p >= t.params.len {
+            break;
+        }
+        if let Some(pj) = t.params[p].proj {
+            let key = IdPair { a: pj.owner, b: pj.inst };
+            var dup = false;
+            if let Some(ks) = seen_k.get(&key) {
+                for x in ks.iter() {
+                    if *x == pj.k {
+                        dup = true;
+                    }
+                }
+            }
+            if dup {
+                continue;
+            }
+            if let Some(ks) = seen_k.get_mut(&key) {
+                ks.push(pj.k);
+            } else {
+                var ks: [dyn]i64 = [];
+                ks.push(pj.k);
+                seen_k.insert(key, ks);
+            }
+            var l: String = [];
+            append(&l, "proj ");
+            wty(&l, t, pj.owner);
+            append(&l, " ");
+            winst(&l, t, pj.inst);
+            append(&l, " ", pj.k, " -> P", p);
+            tb.push(l);
+        }
+    }
+    sorted_out(o, &tb);
+    wlang(o, &tr.lang);
+}
+
+fn wlang(o: *String, lg: *const LangTraits) {
+    append(o, "lang LangTraits { binary: [");
+    for i in 0..10 {
+        if i > 0 {
+            append(o, ", ");
+        }
+        dumphir.opt_debug(o, lg.binary[i], "TraitId");
+    }
+    append(o, "], assign: [");
+    for i in 0..10 {
+        if i > 0 {
+            append(o, ", ");
+        }
+        dumphir.opt_debug(o, lg.assign[i], "TraitId");
+    }
+    let ts: [26]str = ["neg", "not", "index", "index_mut", "from", "into", "try_from", "try_into", "try_from_int_error", "iterator", "sum", "product", "sum_of", "product_of", "sum_ref_of", "product_ref_of", "into_iter", "box_iter", "fn_once", "fn_mut", "fn_", "from_iterator", "double_ended", "collect_option", "collect_result", "unzip_of"];
+    let vs: [26]Option<i64> = [lg.neg, lg.not, lg.index, lg.index_mut, lg.from, lg.into, lg.try_from, lg.try_into, lg.try_from_int_error, lg.iterator, lg.sum, lg.product, lg.sum_of, lg.product_of, lg.sum_ref_of, lg.product_ref_of, lg.into_iter, lg.box_iter, lg.fn_once, lg.fn_mut, lg.fn_, lg.from_iterator, lg.double_ended, lg.collect_option, lg.collect_result, lg.unzip_of];
+    // (The ids that aren't traits: an `impl`'s, a function's.)
+    let plain: [26]bool = [false, false, false, false, false, false, false, false, true, false, false, false, true, true, true, true, true, true, false, false, false, false, false, true, true, true];
+    append(o, "]");
+    for i in 0..26 {
+        append(o, ", ", ts[i], ": ");
+        dumphir.opt_debug(o, vs[i], if plain[i] { "" } else { "TraitId" });
+    }
+    append(o, " }\n");
+}
+
+/// The lines, sorted, then emptied.
+fn sorted_out(o: *String, xs: *[dyn]String) {
+    xs.sort();
+    for x in xs.iter() {
+        append(o, x, "\n");
+    }
+    *xs = [];
+}
+
+/// `marks` and the interning tables (raw mode).
+fn wmarks(o: *String, t: *const Tys) {
+    let ss = sorted_set(&t.s_lt2u);
+    let es = sorted_set(&t.e_lt2u);
+    let jl = sorted_set(&t.j_only);
+    append(o, "marks lt2u structs [");
+    for i in 0..ss.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "\"S", ss[i], "\"");
+    }
+    append(o, "] enums [");
+    for i in 0..es.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "\"E", es[i], "\"");
+    }
+    append(o, "] j_lazy [");
+    for i in 0..jl.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "\"E", jl[i], "\"");
+    }
+    append(o, "] promoted [");
+    var pr: [dyn]i64 = [];
+    for k in t.promoted.keys() {
+        pr.push(k);
+    }
+    pr.sort();
+    for i in 0..pr.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let n = t.nodes[*t.promoted.get(&pr[i]).unwrap()];
+        append(o, "\"E", pr[i], " (", n.b, ", 0, ", n.c, ")\"");
+    }
+    append(o, "]\n");
+    // The struct tables, each by id.
+    var tu: [dyn]IdPair = [];
+    var rg: [dyn]IdPair = [];
+    for k in t.tuples.keys() {
+        let id = *t.tuples.get(&k).unwrap();
+        if t.nodes[k].tag == Tg.Key && t.nodes[k].a == K_RANGE {
+            rg.push(IdPair { a: id, b: k });
+        } else {
+            tu.push(IdPair { a: id, b: k });
+        }
+    }
+    by_a(&tu);
+    by_a(&rg);
+    append(o, "struct-tables tuples [");
+    for i in 0..tu.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(");
+        wtys_list(o, t, tu[i].b);
+        append(o, ") S", tu[i].a);
+    }
+    append(o, "] insts [");
+    winst_table(o, t, &t.s_insts, "S");
+    append(o, "] reserved [");
+    wreserved(o, t, &t.s_reserved, "S");
+    append(o, "] deferred ");
+    wdeferred(o, t.s_deferring, t.s_deferred[..]);
+    append(o, " generic [");
+    for i in 0..rg.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let n = t.nodes[rg[i].b];
+        append(o, if n.b == 0 { "Range" } else { "RangeInclusive" }, "<");
+        wty(o, t, n.c);
+        append(o, "> S", rg[i].a);
+    }
+    append(o, "]\n");
+    // The enum tables.
+    var ge: [dyn]IdPair = [];
+    for k in t.e_generic.keys() {
+        ge.push(IdPair { a: *t.e_generic.get(&k).unwrap(), b: k });
+    }
+    by_a(&ge);
+    append(o, "enum-tables generic [");
+    for i in 0..ge.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let n = t.nodes[ge[i].b];
+        append(o, if n.b == 0 { "Option" } else { "Result" }, "<");
+        wtys_list(o, t, n.c);
+        append(o, "> E", ge[i].a);
+    }
+    append(o, "] insts [");
+    winst_table(o, t, &t.e_insts, "E");
+    append(o, "] reserved [");
+    wreserved(o, t, &t.e_reserved, "E");
+    append(o, "] deferred ");
+    wdeferred(o, t.e_deferring, t.e_deferred[..]);
+    append(o, " j_ctx ", t.j_ctx, "\n");
+}
+
+fn by_a(v: *[dyn]IdPair) {
+    v.sort_by(|x, y| x.a.cmp(&y.a));
+}
+
+/// An instance table (key `Key(K, tm, args)` to id), by id.
+fn winst_table(o: *String, t: *const Tys, m: *const collections.HashMap<i64, i64>, x: str) {
+    var v: [dyn]IdPair = [];
+    for k in m.keys() {
+        v.push(IdPair { a: *m.get(&k).unwrap(), b: k });
+    }
+    by_a(&v);
+    for i in 0..v.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let n = t.nodes[v[i].b];
+        append(o, x, n.b, "<");
+        wtys_list(o, t, n.c);
+        append(o, "> ", x, v[i].a);
+    }
+}
+
+fn wreserved(o: *String, t: *const Tys, m: *const collections.HashMap<i64, i64>, x: str) {
+    var v: [dyn]IdPair = [];
+    for k in m.keys() {
+        v.push(IdPair { a: k, b: *m.get(&k).unwrap() });
+    }
+    by_a(&v);
+    for i in 0..v.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let n = t.nodes[v[i].b];
+        append(o, x, v[i].a, " ", x, n.b, "<");
+        wtys_list(o, t, n.c);
+        append(o, ">");
+    }
+}
+
+fn wdeferred(o: *String, on: bool, v: []const i64) {
+    if !on {
+        append(o, "None");
+        return;
+    }
+    append(o, "Some(");
+    wints(o, v);
+    append(o, ")");
+}
+
+/// `layouts`, by klk's types.kl.
+fn wlayouts(o: *String, t: *Tys) {
+    for id in 0..t.structs.len {
+        var generic = false;
+        let n = t.structs[id].fields.len;
+        for i in 0..n {
+            let f = t.structs[id].fields[i].ty;
+            if t.has_param(f) {
+                generic = true;
+            }
+        }
+        if generic {
+            append(o, "layout S", id, " generic\n");
+            continue;
+        }
+        let st = t.struct_ty(id);
+        let l = t.size_align(st);
+        append(o, "layout S", id, " size ");
+        l.size.udec(o);
+        append(o, " align ", l.align, " offsets [");
+        let offs = t.field_offsets(id);
+        for i in 0..offs.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            offs[i].udec(o);
+        }
+        append(o, "]");
+        if t.structs[id].c_laid() {
+            let cl = t.c_layout(id);
+            append(o, " bits [");
+            for i in 0..cl.offs.len {
+                if i > 0 {
+                    append(o, ", ");
+                }
+                cl.offs[i].udec(o);
+            }
+            append(o, "]");
+        }
+        append(o, "\n");
+    }
+    for id in 0..t.enums.len {
+        var generic = false;
+        let nv = t.enums[id].variants.len;
+        for v in 0..nv {
+            for f in t.elems(t.enums[id].variants[v].fields) {
+                if t.has_param(f) {
+                    generic = true;
+                }
+            }
+        }
+        if generic {
+            append(o, "layout E", id, " generic\n");
+            continue;
+        }
+        let et = if t.enums[id].tagged { t.tagged(id) } else { t.mk(Type.Enum(id)) };
+        let l = t.size_align(et);
+        append(o, "layout E", id, " size ");
+        l.size.udec(o);
+        append(o, " align ", l.align);
+        if !t.enums[id].tagged {
+            append(o, "\n");
+            continue;
+        }
+        let pl = t.payload_layout(id);
+        append(o, " payload ");
+        pl.size.udec(o);
+        append(o, " ", pl.align, " variants [");
+        for v in 0..nv {
+            if v > 0 {
+                append(o, " ");
+            }
+            let fs = t.elems(t.enums[id].variants[v].fields);
+            let offs = t.record_offsets(fs[..]);
+            append(o, "[");
+            for i in 0..offs.len {
+                if i > 0 {
+                    append(o, ", ");
+                }
+                offs[i].udec(o);
+            }
+            append(o, "]");
+        }
+        append(o, "]\n");
+    }
+}
+
+// ---- the printer: functions and the program ---------------------------------------
+
+fn wfunc(o: *String, p: *const Program, id: i64) {
+    let f = &p.funcs[id];
+    let w = Pw { t: &p.tys, h: &p.hir };
+    append(o, "fn ", id, " ");
+    dump.dstr(o, f.name[..]);
+    append(o, " params ");
+    wints(o, f.params[..]);
+    append(o, " ret ");
+    w.ty(o, f.ret);
+    append(o, " span ");
+    sp(o, f.span);
+    append(o, " end ");
+    sp(o, f.end);
+    append(o, " abi ");
+    match f.abi {
+        FnAbi.Kl => append(o, "Kl"),
+        FnAbi.Intrinsic => append(o, "Intrinsic"),
+        FnAbi.Extern(s) => {
+            append(o, "Extern(");
+            dump.dspan(o, s);
+            append(o, ")");
+        }
+        FnAbi.Export(s) => {
+            append(o, "Export(");
+            dump.dspan(o, s);
+            append(o, ")");
+        }
+    }
+    append(o, " variadic ", f.variadic, " tparams [");
+    wparams(o, f.tparams[..]);
+    append(o, "] impl_tparams ", f.impl_tparams, " trait_decl ");
+    match f.trait_decl {
+        Some(t) => append(o, "F", t),
+        None => append(o, "-"),
+    }
+    append(o, "\n");
+    if let Some(r) = f.regions {
+        append(o, "  regions ");
+        dumphir.regions_text(o, &p.regions[r]);
+        append(o, "\n");
+    }
+    append(o, "  inst ");
+    match f.inst {
+        Some(i) => {
+            append(o, "F", i.tm, " <");
+            wtys_list(o, &p.tys, i.args);
+            append(o, ">");
+        }
+        None => append(o, "-"),
+    }
+    append(o, " sym ");
+    match f.sym {
+        Some(s) => {
+            dump.dstr(o, s.sym[..]);
+            append(o, " ");
+            dump.dstr(o, s.shown[..]);
+        }
+        None => append(o, "-"),
+    }
+    append(o, " param_drops ");
+    w.scope_drops(o, f.param_drops[..]);
+    append(o, "\n");
+    for k in 0..f.locals.len {
+        let l = &f.locals[k];
+        append(o, "  local L", k, " ");
+        dump.dstr(o, l.name[..]);
+        append(o, " ");
+        w.ty(o, l.ty);
+        append(o, " @");
+        sp(o, l.span);
+        append(o, " ", l.param, "\n");
+    }
+    let b = &p.hir.blocks[f.body];
+    append(o, "  body :");
+    w.ty(o, b.ty);
+    append(o, " @");
+    sp(o, b.end);
+    w.stmt_drops(o, b.drops[..]);
+    append(o, "\n");
+    for i in 0..b.stmts.len {
+        append(o, "  ");
+        w.stmt(o, p.hir.ids[b.stmts.start + i]);
+        append(o, "\n");
+    }
+    if let Some(t) = b.tail {
+        append(o, "  tail ");
+        w.expr(o, t);
+        append(o, "\n");
+    }
+}
+
+fn wglobal(o: *String, p: *const Program, id: i64) {
+    let g = &p.globals[id];
+    let w = Pw { t: &p.tys, h: &p.hir };
+    append(o, "global ", id, " ");
+    dump.dstr(o, g.name[..]);
+    append(o, " ");
+    w.ty(o, g.ty);
+    append(o, " mutable ", g.mutable, " shared ", g.shared, " @");
+    sp(o, g.span);
+    append(o, " section ");
+    match g.section {
+        Some(s) => {
+            append(o, "Some(");
+            dump.dstr(o, s[..]);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+    append(o, " align ");
+    wopt_int(o, g.align);
+    append(o, " extern ", g.extern_, " init ");
+    w.expr(o, g.init);
+    append(o, "\n");
+}
+
+/// A `Vec<String>`'s `{:?}`, the strings sorted first.
+fn wsorted_strs(o: *String, xs: *[dyn]String) {
+    xs.sort();
+    wdstrs(o, xs[..]);
+}
+
+/// `raw_program`'s lines after the functions.
+fn wprog_rest(o: *String, d: *const Dump) {
+    let p = &d.prog;
+    let t = &p.tys;
+    let w = Pw { t: &p.tys, h: &p.hir };
+    for k in 0..p.globals.len {
+        wglobal(o, p, k);
+    }
+    for k in 0..p.assoc_values.len {
+        match p.assoc_values[k] {
+            Some(x) => {
+                append(o, "assoc ", k, " ");
+                w.expr(o, x);
+                append(o, "\n");
+            }
+            None => append(o, "assoc ", k, " none\n"),
+        }
+    }
+    for k in 0..p.regs.len {
+        append(o, "reg ", k, " ");
+        dumphir.reg_debug(t, o, &p.regs[k]);
+        append(o, "\n");
+    }
+    for h in p.handlers.iter() {
+        append(o, "handler ");
+        match h.kind {
+            HandlerKind.Interrupt(n) => {
+                append(o, "interrupt ");
+                dump.dstr(o, n[..]);
+            }
+            HandlerKind.Every(ms) => append(o, "every ", ms),
+        }
+        append(o, " source ", h.source, " ack ");
+        if h.has_ack {
+            append(o, "Some((", h.ack_reg, ", ", h.ack_value, "))");
+        } else {
+            append(o, "None");
+        }
+        append(o, " func F", h.func, "\n");
+    }
+    for x in p.tests.iter() {
+        append(o, "test F", x.func, " run F", x.run, " ");
+        dump.dstr(o, x.name[..]);
+        append(o, " @");
+        sp(o, x.span);
+        append(o, " library ", x.library, "\n");
+    }
+    append(o, "main F", p.main as u64, " c_library ", p.c_library, " os ", p.os, " process ", p.process, "\n");
+    var on: [dyn]i64 = [];
+    for i in 0..p.lazy.len {
+        if p.lazy[i] {
+            on.push(i);
+        }
+    }
+    append(o, "lazy ");
+    wints(o, on[..]);
+    append(o, "\n");
+    on = [];
+    for i in 0..p.reached.len {
+        if p.reached[i] {
+            on.push(i);
+        }
+    }
+    append(o, "reached ", p.reached.len, " ");
+    wints(o, on[..]);
+    append(o, "\n");
+    var ls: [dyn]String = [];
+    for k in p.impl_fns.keys() {
+        var l: String = [];
+        append(&l, "impl-fn R", k.tr, " ", k.m, " ");
+        wty(&l, t, k.ty);
+        append(&l, " F", *p.impl_fns.get(&k).unwrap());
+        ls.push(l);
+    }
+    sorted_out(o, &ls);
+    append(o, "drop_hidden [");
+    for i in 0..p.drop_hidden.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", p.drop_hidden[i].base, ", ", p.drop_hidden[i].hidden, ")");
+    }
+    append(o, "]\n");
+    for x in d.texts.iter() {
+        append(o, "text ", x.base, " len ", x.len, " fnv ");
+        dump.hex16(o, x.fnv);
+        append(o, "\n");
+    }
+    append(o, "may_grow [");
+    for i in 0..p.may_grow.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        wopt_int(o, p.may_grow[i]);
+    }
+    append(o, "]\n");
+    for x in p.own_wheres.iter() {
+        var l: String = [];
+        wty(&l, t, x.ty);
+        append(&l, " ");
+        dump.dstr(&l, x.note[..]);
+        ls.push(l);
+    }
+    append(o, "own_wheres ");
+    wdstrs(o, ls[..]);
+    append(o, "\n");
+    ls = [];
+    for x in p.proj_stops.iter() {
+        var l: String = [];
+        append(&l, "P", x.root, " ");
+        dump.dstr(&l, x.note[..]);
+        append(&l, " ");
+        dump.dstr(&l, x.help[..]);
+        ls.push(l);
+    }
+    append(o, "proj_stops ");
+    wdstrs(o, ls[..]);
+    append(o, "\n");
+    ls = [];
+    for x in p.lost_at.iter() {
+        var l: String = [];
+        sp(&l, x.func);
+        append(&l, " ");
+        sp(&l, x.at);
+        ls.push(l);
+    }
+    append(o, "lost_at ");
+    wdstrs(o, ls[..]);
+    append(o, "\n");
+    ls = [];
+    append(o, "index_calls ");
+    wpairs(o, &p.index_calls);
+    append(o, "\n");
+    wadmitted(o, p);
+    for k in 0..p.vtables.len {
+        let v = &p.vtables[k];
+        append(o, "vtable ", k, " ");
+        wty(o, t, v.concrete);
+        append(o, " ");
+        wdyn(o, t, v.dt);
+        append(o, " slots [");
+        for i in 0..v.slots.len {
+            if i > 0 {
+                append(o, " ");
+            }
+            match v.slots[i] {
+                None => append(o, "-"),
+                Some(SlotFn.Direct(f)) => append(o, "Direct(", f, ")"),
+                Some(SlotFn.ByValue(f)) => append(o, "ByValue(", f, ")"),
+                Some(SlotFn.FnPtr) => append(o, "FnPtr"),
+                Some(SlotFn.FnPtrOnce) => append(o, "FnPtrOnce"),
+                Some(SlotFn.CopyThen(f)) => append(o, "CopyThen(", f, ")"),
+                Some(SlotFn.NoRecv(f, b)) => append(o, "NoRecv(", f, ", ", b, ")"),
+                Some(SlotFn.OnceRef(f)) => append(o, "OnceRef(", f, ")"),
+                Some(SlotFn.Forward(f)) => append(o, "Forward(", f, ")"),
+                Some(SlotFn.ForwardOnce(f)) => append(o, "ForwardOnce(", f, ")"),
+            }
+        }
+        append(o, "] sym ");
+        dump.dstr(o, v.sym[..]);
+        append(o, " ");
+        dump.dstr(o, v.sym2[..]);
+        append(o, " boxed ", v.boxed, "\n");
+    }
+    let oi = sorted_set(&p.own_instances);
+    append(o, "own_instances ");
+    wints(o, oi[..]);
+    append(o, " inst_regions ", d.inst_regions, "\n");
+    append(o, "last_call_id ", p.last_call_id, "\n");
+    append(o, "type_spans structs [");
+    for i in 0..p.struct_spans.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        sp(o, p.struct_spans[i]);
+    }
+    append(o, "] enums [");
+    for i in 0..p.enum_spans.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        sp(o, p.enum_spans[i]);
+    }
+    append(o, "]\n");
+    let ff = sorted_set(&p.f8_fns);
+    for k in p.f8_locals.keys() {
+        var l: String = [];
+        append(&l, "F", k, " {");
+        var ls2 = p.f8_locals.get(&k).unwrap().clone();
+        ls2.sort();
+        for i in 0..ls2.len {
+            if i > 0 {
+                append(&l, ", ");
+            }
+            append(&l, ls2[i]);
+        }
+        append(&l, "}");
+        ls.push(l);
+    }
+    append(o, "f8 ", p.f8, " f8_on ", d.f8_on, " f8_forms ");
+    wpairs(o, &p.f8_forms);
+    append(o, " f8_written ");
+    wpairs(o, &p.f8_written);
+    append(o, " f8_fns ");
+    wints(o, ff[..]);
+    append(o, " f8_locals ");
+    wsorted_strs(o, &ls);
+    append(o, "\n");
+    var f8: [dyn]i64 = [];
+    for i in 0..p.funcs.len {
+        if p.f8_fn(i) {
+            f8.push(i);
+        }
+    }
+    append(o, "f8_fn ");
+    wints(o, f8[..]);
+    append(o, "\nleft-out verdicts view_verdicts lt_leaves t_outlives inst_regions (SH5's records)\n");
+}
+
+/// `admitted_text` (raw: `lt2x_now`'s answer).
+fn wadmitted(o: *String, p: *const Program) {
+    let a = &p.admitted;
+    let t = &p.tys;
+    append(o, "admitted calls ");
+    let calls = sorted_set(&a.calls);
+    wints(o, calls[..]);
+    var ls: [dyn]String = [];
+    for k in a.closures.keys() {
+        var l: String = [];
+        append(&l, "F", k, " ");
+        wints(&l, a.closures.get(&k).unwrap()[..]);
+        ls.push(l);
+    }
+    append(o, " closures ");
+    wsorted_strs(o, &ls);
+    ls = [];
+    for x in a.closure_structs.iter() {
+        var l: String = [];
+        append(&l, "S", x.st, " ");
+        wints(&l, x.fields[..]);
+        ls.push(l);
+    }
+    append(o, " closure_structs ");
+    wdstrs(o, ls[..]);
+    ls = [];
+    append(o, " exempt ");
+    let ex = sorted_set(&a.exempt);
+    wints(o, ex[..]);
+    append(o, " own ");
+    let ow = sorted_set(&a.own);
+    wints(o, ow[..]);
+    for x in a.own_values.as_slice() {
+        var l: String = [];
+        append(&l, "F", x.a, " <");
+        wtys_list(&l, t, x.b);
+        append(&l, ">");
+        ls.push(l);
+    }
+    append(o, " own_values ");
+    wsorted_strs(o, &ls);
+    append(o, " boxed_views ");
+    wpairs(o, &a.boxed_views);
+    var lt2x = a.boxed_views.len() > 0;
+    for f in p.funcs.iter() {
+        if let Some(r) = f.regions {
+            if p.regions[r].any_obj() {
+                lt2x = true;
+            }
+        }
+    }
+    append(o, " lt2x_now ", lt2x, " str_collect ", a.str_collect, " w_calls ");
+    let wc = sorted_set(&a.w_calls);
+    wints(o, wc[..]);
+    append(o, "\n");
+}
+
+/// Writes `d` as klc's raw dump.
+pub fn write(o: *String, d: *Dump) {
+    append(o, "raw ", d.at, "\ntarget ", d.target, " mmio ", d.mmio, " test ", d.test, " lib ", d.lib, "\n");
+    for k in 0..d.files.len {
+        let f = &d.files[k];
+        append(o, "file ", k, " base ", f.base, " len ", f.len, " fnv ");
+        dump.hex16(o, f.fnv);
+        append(o, " ");
+        dump.dstr(o, f.path[..]);
+        append(o, "\n");
+    }
+    if !d.reached {
+        append(o, "hook ", d.at, " not reached\n");
+    } else {
+        var lay: String = [];
+        wlayouts(&lay, &d.prog.tys);
+        let p = &d.prog;
+        append(o, "hook ", d.at, "\nat-hook diagnostics ", d.at_diags, "\n");
+        append(o, "counts structs ", p.tys.structs.len, " enums ", p.tys.enums.len, " params ", p.tys.params.len, " funcs ", p.funcs.len, " globals ", p.globals.len, " traits ", p.tys.traits.defs.len, " impls ", p.tys.traits.impls.len, "\n");
+        for id in 0..p.tys.structs.len {
+            wstruct(o, p, id);
+        }
+        for id in 0..p.tys.enums.len {
+            wenum(o, p, id);
+        }
+        for id in 0..p.tys.params.len {
+            wparam(o, &p.tys, id);
+        }
+        wtraits(o, &p.tys, d.proj_count);
+        wmarks(o, &p.tys);
+        append(o, lay);
+        for id in 0..p.funcs.len {
+            wfunc(o, p, id);
+        }
+        wprog_rest(o, d);
+    }
+    for l in d.tail.iter() {
+        append(o, l, "\n");
+    }
+}
+
+/// The arenas' and interners' order, digested (`KLK_HIRIO_DIGEST`, the
+/// check that `--scramble` moves them): FNV over each arena's entries'
+/// spans or tags in id order.
+pub fn digest(o: *String, d: *const Dump) {
+    let h = &d.prog.hir;
+    var e: String = [];
+    for x in h.exprs.iter() {
+        append(&e, x.span.lo, ",", x.ty, ";");
+    }
+    var l: String = [];
+    for x in h.ids.iter() {
+        append(&l, x, ",");
+    }
+    var t: String = [];
+    for x in d.prog.tys.nodes.iter() {
+        append(&t, x.tag as i64, ",", x.a, ",", x.b, ",", x.c, ";");
+    }
+    var p: String = [];
+    for x in h.plans.iter() {
+        append(&p, x.tag as i64, ",", x.a, ",", x.b, ";");
+    }
+    append(o, "exprs ", h.exprs.len, " ");
+    dump.hex16(o, dump.fnv(e[..]));
+    append(o, " ids ", h.ids.len, " ");
+    dump.hex16(o, dump.fnv(l[..]));
+    append(o, " types ", d.prog.tys.nodes.len, " ");
+    dump.hex16(o, dump.fnv(t[..]));
+    append(o, " plans ", h.plans.len, " ");
+    dump.hex16(o, dump.fnv(p[..]));
+    append(o, "\n");
+}
+
+test fn debug_strings_read_back() {
+    var c = cur("\"a\\\"b\\\\c\\n\\t\\r\\u{1}\\u{a0}\\0'\" rest", 1);
+    let s = c.dstr();
+    assert_eq(s, "a\"b\\c\n\t\r\x01\xc2\xa0\0'");
+    assert(c.eat(" rest"));
+    var o: String = [];
+    dump.dstr(&o, s[..]);
+    assert_eq(o, "\"a\\\"b\\\\c\\n\\t\\r\\u{1}\\u{a0}\\0'\"");
+}
+
+test fn lossy_as_rust() {
+    var o: String = [];
+    assert(lossy("h\xc3\xa9", &o));
+    assert_eq(o, "h\xc3\xa9");
+    o = [];
+    assert(!lossy("a\xe0\x80b\xf0\x9f\x98", &o));
+    assert_eq(o, "a\xef\xbf\xbd\xef\xbf\xbdb\xef\xbf\xbd");
+    o = [];
+    assert(!lossy("\xed\xa0\x80", &o));
+    assert_eq(o, "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd");
+}
+
+test fn seeded_permutations() {
+    var g = Rng { s: 7 };
+    let p = g.perm(50);
+    var seen: [dyn]bool = [];
+    for _ in 0..50 {
+        seen.push(false);
+    }
+    var moved = 0;
+    for i in 0..50 {
+        assert(!seen[p[i]]);
+        seen[p[i]] = true;
+        if p[i] != i {
+            moved += 1;
+        }
+    }
+    assert(moved > 0);
+    var h = Rng { s: 7 };
+    assert_eq(h.perm(50), p);
+}
+
+test fn types_and_plans_read_back() {
+    var rd = Rd.new();
+    let texts: [6]str = ["*const dyn R2<P3, i64; 0=[]own u8> + [R1<; >]", "fn(S1, T2) -> [4][dyn]E3", "erased dyn R0<; > + []", "*mut [3]()", "{error}", "[]raw !"];
+    for x in texts {
+        var c = cur(x, 1);
+        let t = rd.ty(&c);
+        c.end();
+        var o: String = [];
+        wty(&o, &rd.p.tys, t);
+        assert_eq(o[..], x);
+    }
+    let plans: [4]str = ["-", "(box (parts 0:W 2:(box -)))", "(variants 1:(0:W 1:-) 3:())", "(parts)"];
+    for x in plans {
+        var c = cur(x, 1);
+        let p = rd.plan(&c);
+        c.end();
+        var o: String = [];
+        wplan(&o, &rd.p.hir, p);
+        assert_eq(o[..], x);
+    }
+}

@@ -14,6 +14,13 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         run-twice determinism). --out keeps the dumps. The oracles are the
         release klc's (a debug klc fills debug-only records:
         `admitted.exempt`).
+    stages.py roundtrip [--klc K] [--klk K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
+        SH3a1's exit: each raw dump at B, C and D (as `sweep` makes them,
+        hook reached or not) read by klk and printed back
+        (`klk dump-hir --raw --from-dump X`) must be byte-equal to X, and so
+        must the same with `--scramble S` for each seed (default 1,2: the
+        arenas and interners in a seeded order, R4). --keep DIR keeps the
+        dumps that differ, with klk's output beside them.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -179,6 +186,71 @@ def sweep(a):
     return 1 if bad or varies else 0
 
 
+def roundtrip(a):
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
+    jobs = jobs[::a.every]
+    work = [(p, o, at) for p, o in jobs for at in 'BCD']
+    seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
+    tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-rt-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+
+    def one(k):
+        p, o, at = work[k]
+        rc, out, err = dump(a.klc, p, o, at)
+        if rc not in (0, 1) or err:
+            return k, 'klc', rc, err[:200], b''
+        f = os.path.join(tmp, f'{k}.{at}')
+        open(f, 'wb').write(out)
+        for s in seeds:
+            cmd = [a.klk, 'dump-hir', '--raw', '--from-dump', f] + ([] if s is None else ['--scramble', str(s)])
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
+            except subprocess.TimeoutExpired:
+                return k, 'timeout', s, b'', b''
+            if r.returncode != 0 or r.stdout != out:
+                if a.keep:
+                    open(f + '.klk', 'wb').write(r.stdout + r.stderr)
+                else:
+                    os.unlink(f)
+                return k, 'differs', s, r.stderr[:300], first_diff(out, r.stdout)
+        os.unlink(f)
+        return k, 'ok', rc, b'', b''
+
+    tally, bad, size = collections.Counter(), [], 0
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for k, what, x, err, diff in ex.map(one, range(len(work))):
+            tally[what] += 1
+            if what == 'ok':
+                tally['reached' if x == 0 else 'not reached'] += 1
+            else:
+                bad.append((work[k], what, x, err, diff))
+    if not a.keep:
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
+    print(f'{len(jobs)} programs x targets, {len(work)} dumps, seeds {seeds}: equal {tally["ok"]} '
+          f'(hook reached {tally["reached"]}, not {tally["not reached"]}); differ {tally["differs"]}, '
+          f'klc failed {tally["klc"]}, klk timed out {tally["timeout"]}')
+    for (p, o, at), what, x, err, diff in bad[:40]:
+        print('  ', os.path.relpath(p, REPO), ' '.join(o), at, what, x, err.decode(errors='replace').strip(), diff)
+    return 1 if bad else 0
+
+
+def first_diff(a, b):
+    """The first line where `b` differs from `a`, both shortened."""
+    la, lb = a.split(b'\n'), b.split(b'\n')
+    for i in range(max(len(la), len(lb))):
+        x = la[i] if i < len(la) else b'<none>'
+        y = lb[i] if i < len(lb) else b'<none>'
+        if x != y:
+            j = next((k for k in range(min(len(x), len(y))) if x[k] != y[k]), min(len(x), len(y)))
+            return f'line {i + 1} col {j + 1}: {x[max(0, j - 40):j + 60]!r} / {y[max(0, j - 40):j + 60]!r}'
+    return ''
+
+
 def f8r9(a):
     tot_f, tot_r, tot_n = 0, 0, 0
     for f in a.files:
@@ -303,6 +375,15 @@ def main():
     s.add_argument('--out')
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('roundtrip')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--seeds', default='1,2')
+    s.add_argument('--keep', metavar='DIR')
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -314,9 +395,13 @@ def main():
     a = ap.parse_args()
     if getattr(a, 'klc', None):
         a.klc = os.path.abspath(a.klc)
+    if getattr(a, 'klk', None):
+        a.klk = os.path.abspath(a.klk)
+    if getattr(a, 'keep', None):
+        a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
 
 
 if __name__ == '__main__':
