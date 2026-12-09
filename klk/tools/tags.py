@@ -300,6 +300,84 @@ def fn_tags(text, trait_names):
     return res
 
 
+# ---- the functions' diagnostics' sites (SH2b1) ---------------------------------------
+
+# (Decided by Claude, for Graham to review.) A refused use of a later
+# step's feature leaves no trace in the HIR (an error expression), so a
+# function is also tagged by where klc made the diagnostics pushed while it
+# was checked (`items`, `sites`): a later step's file, or one of check.rs's
+# functions that a later step ports.
+SITE_FILES = {
+    'src/check/coverage.rs': 'b2', 'src/check/option.rs': 'b2', 'src/check/float.rs': 'b2',
+    'src/check/ranges.rs': 'b2', 'src/check/range_values.rs': 'b2', 'src/check/tuples.rs': 'b2',
+    'src/check/assert.rs': 'b2', 'src/check/varargs.rs': 'b2', 'src/check/c_globals.rs': 'b2',
+    'src/check/cdata.rs': 'b2',
+    'src/check/generic.rs': 'c', 'src/check/traits.rs': 'c', 'src/check/user_ops.rs': 'c',
+    'src/check/convert.rs': 'c', 'src/check/plainargs.rs': 'c', 'src/check/callonly.rs': 'c',
+    'src/check/viewparams.rs': 'c',
+    'src/check/closures.rs': 'd', 'src/check/combinators.rs': 'd', 'src/check/iter_for.rs': 'd',
+    'src/check/collect.rs': 'd', 'src/check/sorts.rs': 'd',
+    'src/check/dyn_.rs': 'SH4b', 'src/check/dyn_methods.rs': 'SH4b', 'src/names/dyntrait.rs': 'SH4b',
+}
+# check.rs's functions a later step ports (the rest are b1's).
+CHECK_FNS = {
+    'b2': ['pattern', 'struct_pattern', 'range_pattern', 'bind_name', 'match_expr', 'let_else', 'variant', 'find_variant',
+           'bare_variant', 'enum_name', 'const_global', 'const_value_ok', 'const_origin', 'const_deps_first', 'global',
+           'int_const', 'array_len', 'length_ok', 'len_in_range', 'fold_const', 'c_global', 'tuple', 'range',
+           'if_let', 'while_let', 'try_expr'],
+    'c': ['assoc_call', 'method_value', 'trait_call', 'type_args_value', 'qualified_value', 'trait_compound',
+          'implicit_call_ok', 'targs_ok'],
+    'd': ['closure', 'for_loop_iter'],
+    'SH4b': ['wait_change', 'atomic', 'atomic_orders', 'ordering_const', 'reg_write', 'reg_read', 'reg_path',
+             'find_reg', 'intrinsic_ok', 'check_linux', 'trigger', 'write_value', 'warn_consuming', 'critical',
+             'handler_body', 'misaligned', 'misaligned_no_view', 'shared_root', 'dyn_block', 'dyn_closure_hint'],
+}
+_check_map = None
+
+
+def check_fn_at(line):
+    """The check.rs function holding `line` (by `fn NAME` starts)."""
+    global _check_map
+    if _check_map is None:
+        _check_map = []
+        for n, l in enumerate(open(os.path.join(REPO, 'src/check.rs')), 1):
+            m = re.match(r'^\s*(?:pub(?:\(crate\))? )?fn ([a-z_0-9]+)', l)
+            if m:
+                _check_map.append((n, m.group(1)))
+    name = None
+    for n, f in _check_map:
+        if n > line:
+            break
+        name = f
+    return name
+
+
+def site_step(site):
+    f, _, ln = site.rpartition(':')
+    if f in SITE_FILES:
+        return SITE_FILES[f]
+    if f == 'src/check.rs' and ln.isdigit():
+        fn = check_fn_at(int(ln))
+        for step, names in CHECK_FNS.items():
+            if fn in names:
+                return step
+    return None
+
+
+def fn_site_tags(text):
+    """Each function item's tags from its diagnostics' sites: {KEY: tags}."""
+    sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', text, re.M)}
+    out = {}
+    for lab, a, b in re.findall(r'^item fn (.*) (\d+) (\d+)$', text, re.M):
+        t = set()
+        for n in range(int(a), int(b)):
+            s = site_step(sites.get(n, ''))
+            if s:
+                t.add(s)
+        out[lab] = t
+    return out
+
+
 # ---- the run ------------------------------------------------------------------------
 
 def targets_of(path):

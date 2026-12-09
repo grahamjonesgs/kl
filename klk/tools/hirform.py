@@ -93,13 +93,24 @@ def learn_digests(full_text):
     if isinstance(full_text, bytes):
         full_text = full_text.decode(errors='replace')
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full_text, re.M))
-    tg = dict(tags.fn_tags(full_text, {x[1:-1] for x in traits}))
+    tg = all_tags(full_text)
     for k, t in tags.fn_blocks(full_text):
         if t == 'handler':
             continue
         d = f'{fnv((t + chr(10)).encode()):016x}'
         with _lock:
             _digest_tags[d] = tg.get(k, set())
+
+
+def all_tags(text):
+    """Each function's tags (`fn_tags`, and its diagnostics' sites)."""
+    traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', text, re.M))
+    tg = dict(tags.fn_tags(text, {x[1:-1] for x in traits}))
+    for key, t in tags.fn_site_tags(text).items():
+        q = '"' + key.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        if q in tg:
+            tg[q] = tg[q] | t
+    return tg
 
 
 def digests_needed(klc_out, klk_out):
@@ -124,7 +135,7 @@ def compare(klc_out, klk_out, stats=None):
     out = []
     full = klc_out.decode(errors='replace') if isinstance(klc_out, bytes) else klc_out
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full, re.M))
-    tg = dict(tags.fn_tags(full, {x[1:-1] for x in traits}))
+    tg = all_tags(full)
     checked = set()
     st = stats if stats is not None else {}
     for i in sorted(set(c) | set(k)):
