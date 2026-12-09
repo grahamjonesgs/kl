@@ -227,6 +227,11 @@ REVIEW2 = {
     'mod_pub12/m.kl': ''.join(f'pub fn f{i}() {{}}\n' for i in range(12)),
     'mod_pub13/main.kl': 'use m.{nope};\nfn main() {}\n',
     'mod_pub13/m.kl': ''.join(f'pub fn f{i}() {{}}\n' for i in range(13)),
+    # Two parser sites the seeded mutants alone reached, until KF1's new
+    # tests/ files reshuffled them: `<T as Tr>` with no `.Name`, and a
+    # qualified path's trait that isn't a name.
+    'kf1_reach_qual_dot.kl': 'fn f(x: <i64 as Tr>) {}\nfn main() {}\n',
+    'kf1_reach_qual_trait.kl': 'fn f(x: <i64 as 5>.A) {}\nfn main() {}\n',
 }
 FILES.update(REVIEW2)
 
