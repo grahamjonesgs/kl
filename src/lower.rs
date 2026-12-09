@@ -1353,7 +1353,11 @@ impl Module<'_> {
         let d = self.prog.defs();
         match t {
             Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
-            Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
+            // (Checked: a type only written behind a pointer or slice was
+            // never refused for its size, and `[2^60][2^60][2^60]u8`
+            // overflowed here, a debug klc's panic, KF1. None compares
+            // element by element.)
+            Type::Array(e, n) => self.memcmp_size(e).and_then(|s| s.checked_mul(*n as u128)).filter(|&p| p <= crate::types::MAX_SIZE),
             // A union or bitfield struct (milestone Q2) isn't all bytes.
             Type::Struct(id) if self.prog.structs[*id].c_laid() => None,
             // (Each struct once: nested instances, the review's m5.)

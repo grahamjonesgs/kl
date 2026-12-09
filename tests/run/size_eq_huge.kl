@@ -1,0 +1,15 @@
+// `==` on arrays too large to exist, behind pointers and slices: a debug
+// klc overflowed working out how many bytes to compare (KF1, the review's
+// MINOR 1). The functions are never called.
+struct W<T> { a: T, b: i64 }
+
+fn f(a: [2]i64, b: [2]i64) -> bool { a == b }
+fn g(a: [][1152921504606846976][1152921504606846976][1152921504606846976]u8, b: [][1152921504606846976][1152921504606846976][1152921504606846976]u8) -> bool { a == b }
+fn h(a: *W<[134217728][1152921504606846976][1152921504606846976]u8>, b: *W<[134217728][1152921504606846976][1152921504606846976]u8>) -> bool { *a == *b }
+fn k(a: *[2][134217728][1152921504606846976][1152921504606846976]u8, b: *[2][134217728][1152921504606846976][1152921504606846976]u8) -> bool { *a == *b }
+
+fn main() {
+    print(f([1, 2], [1, 2]), "\n");
+}
+
+// out: true
