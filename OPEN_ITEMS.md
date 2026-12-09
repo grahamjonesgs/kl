@@ -3264,6 +3264,12 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **decisions for Graham** (§11): per-item comparison keyed by name, ids ignored; pending widened to bounds, `where`s, trait objects, projections, qualified paths and Drop/Iterator questions until the trait step; a pending function's own checks wait with it;
   - **follow-ups, SH2a1-f:** MINOR 5 and NITs 7–10 of the fix check (to the SH2 builder with SH2a2); kill M3 when layouts are gated.
 
+- **SH2a2 merged 2026-12-09** (main fast-forwarded to sh2 7959e56, then this record): klk's trait step (traits.kl, gtraits and ops in types.kl, Names' trait methods; SELF_HOSTING_PLAN §12 "SH2a2 as built"), under the lighter process. klk/ and records only: klc, lib, runtime and tests unchanged;
+  - **the built review** (~/.cache/kl-sh2a2-review/review.md): 0 BLOCKER, 2 MAJOR (only the last derived impl per program was compared; the gtraits/ops answers were barely reached: edge files sig_answers_* now ask 42 built-in bounds of 35 kinds of type), 5 MINOR, 6 NIT (NIT 6, a klc wrong refusal of an associated type's `ops.Add` bound, went to KF1); fixes SH2a2-fix-1..6; **the fix check:** 0 BLOCKER, 0 MAJOR, 2 MINOR (F1 bound-refs compared in full; F2 a global's tag reads only its type), 1 NIT, all fixed in fix-6, checked by me; verdict mergeable. All 27 review mutants that aren't equivalent fail the gate on the repo's corpus alone, except M3 (layouts, waiting for SH3a0's `--layouts`);
+  - **the harness at 7959e56:** 48,939 comparisons, all equal except KNOWN (nest_pattern_25000, huge*; KF1 clears them); sigs: 859,538 functions and 116,898 types compared; 361 own functions and 56 types pending (SH4b and `const`); 6,189 diagnostics compared, 62 excused inside pending items; with nothing pending, impls and instances are compared line by line in klc's order;
+  - **decision for Graham** (§12): where something is pending, klk's instances need only be among klc's;
+  - **follow-ups:** the `layout` lines when sh3 merges; KF1's follow-ups in klk (empty KNOWN, "the bound is here", NIT 6).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
