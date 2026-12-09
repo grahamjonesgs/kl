@@ -618,6 +618,24 @@ pub fn check_items(g: *Names, dl: *const DeclLts, diags: *Diags) {
                     refuse_bound_args(&g.tree, &g.sy, w.bounds, "in a `where` clause", &out);
                 }
             }
+            Item.Trait(t) => {
+                for i in 0..t.assoc.len {
+                    let a = g.tree.assoc_types[g.tree.ids[t.assoc.start + i]];
+                    refuse_bound_args(&g.tree, &g.sy, a.bounds, "in a trait's bound", &out);
+                }
+                for i in 0..t.consts.len {
+                    let c = g.tree.consts[g.tree.ids[t.consts.start + i]];
+                    refuse_all(&g.tree, &g.sy, c.ty, "in a constant's type", &out);
+                }
+                for i in 0..t.params.len {
+                    let p = g.tree.trait_params[g.tree.ids[t.params.start + i]];
+                    if let Some(d) = p.default {
+                        refuse_all(&g.tree, &g.sy, d, "in a trait's parameter", &out);
+                    }
+                }
+                refuse_bound_args(&g.tree, &g.sy, t.supers, "in a supertrait", &out);
+            }
+            Item.Impl(im) => trait_impl(g, dl, im, &out),
             _ => {}
         }
         push_all(diags, &out);
@@ -630,7 +648,7 @@ pub fn check_items(g: *Names, dl: *const DeclLts, diags: *Diags) {
             None => [],
         };
         var out: [dyn]Diag = [];
-        header(g, h.lifetimes, h.arg_lts, decl[..], tn[..], h.ty.span, &out);
+        header(g, h.lifetimes, h.arg_lts, decl[..], tn[..], h.ty.span, false, &out);
         push_all(diags, &out);
     }
 }
@@ -645,13 +663,17 @@ fn plural(n: i64) -> str {
 }
 
 /// `header`: an inherent `impl`'s lifetimes.
-fn header(g: *Names, lts: List, args: List, decl: []const String, ty: str, at: Span, out: *[dyn]Diag) {
+fn header(g: *Names, lts: List, args: List, decl: []const String, ty: str, at: Span, trait_: bool, out: *[dyn]Diag) {
     let decl_n = decl.len;
     for i in 0..lts.len {
         let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
         if l.bounds.len > 0 {
             let b = ident_at(&g.tree, l.bounds, 0);
-            out.push(not_yet(b.span, g.sy.text(b.name), "as an `impl`'s bound"));
+            if trait_ {
+                out.push(every_ty(b.span, ty));
+            } else {
+                out.push(not_yet(b.span, g.sy.text(b.name), "as an `impl`'s bound"));
+            }
         }
     }
     if decl_n >= 3 {
@@ -677,7 +699,11 @@ fn header(g: *Names, lts: List, args: List, decl: []const String, ty: str, at: S
             }
         }
         if an == "static" {
-            out.push(not_yet(a.span, "static", "in an `impl`'s type"));
+            if trait_ {
+                out.push(every_ty(a.span, ty));
+            } else {
+                out.push(not_yet(a.span, "static", "in an `impl`'s type"));
+            }
         } else {
             var declared = false;
             for j in 0..lts.len {
@@ -1807,4 +1833,102 @@ pub fn of_fn(g: *Names, dl: *const DeclLts, f: FnDecl, id: i64, params: []const 
         obj_ret: obj_ret,
         ret_f8: take(&w.f8_ret),
     })
+}
+
+/// `writes_lifetimes`: does a function's signature write a lifetime?
+pub fn writes_lifetimes(tree: *const Ast, sy: *const Syms, f: ast.FnDecl) -> bool {
+    var ls: [dyn]Ident = [];
+    for k in 0..f.params.len {
+        let p = tree.params[tree.ids[f.params.start + k]];
+        written(tree, sy, p.ty, &ls);
+    }
+    if let Some(r) = f.ret {
+        written(tree, sy, r, &ls);
+    }
+    ls.len > 0 || f.lifetimes.len > 0
+}
+
+fn every_ty(at: Span, ty: str) -> Diag {
+    Diag.error(at, format("a trait `impl` is for every `", ty, "`: put the constraint on the method")).note(None, format("a trait's `impl` applies to every lifetime its type is used with (the checker never chooses an `impl` by lifetimes)"))
+}
+
+/// regions.rs's `trait_impl`: a trait's `impl`: its header (LD50), its
+/// associated types' values (E7: the self type's lifetime), and "not yet"
+/// elsewhere.
+fn trait_impl(g: *Names, dl: *const DeclLts, im: ast.ImplDecl, out: *[dyn]Diag) {
+    let head = g.tree.types[im.head];
+    var tyname: String = [];
+    var tyspan = head.span;
+    match head.kind {
+        ast.TypeKind.Name(n) => tyname = format(g.sy.text(n)),
+        ast.TypeKind.Generic(n, args) => {
+            for k in 0..args.len {
+                refuse_all(&g.tree, &g.sy, g.tree.ids[args.start + k], "in an `impl`'s type argument", out);
+            }
+            tyname = format(g.sy.text(n.name));
+            tyspan = n.span;
+        }
+        _ => refuse_all(&g.tree, &g.sy, im.head, "in an `impl`'s type", out),
+    }
+    let decl = dl.of(g, tyname[..], tyspan);
+    let dv = match decl {
+        Some(v) => v,
+        None => [],
+    };
+    header(g, im.lifetimes, head.lts, dv[..], tyname[..], tyspan, true, out);
+    for k in 0..im.trait_.args.len {
+        refuse_all(&g.tree, &g.sy, g.tree.ids[im.trait_.args.start + k], "in an `impl`'s trait", out);
+    }
+    for k in 0..im.trait_.bindings.len {
+        refuse_all(&g.tree, &g.sy, g.tree.bindings[g.tree.ids[im.trait_.bindings.start + k]].ty, "in an `impl`'s trait", out);
+    }
+    // (An empty name: none.)
+    var own: String = [];
+    if im.lifetimes.len > 0 {
+        let l = g.tree.lifetimes[g.tree.ids[im.lifetimes.start]];
+        own = format(g.sy.text(l.name.name));
+    } else if decl.is_some() && dv.len > 0 {
+        own = dv[0].clone();
+    }
+    if decl.is_some() && dv.len == 2 {
+        for k in 0..im.assoc.len {
+            let t = g.tree.bindings[g.tree.ids[im.assoc.start + k]].ty;
+            var ls: [dyn]Ident = [];
+            written(&g.tree, &g.sy, t, &ls);
+            for l in ls.iter() {
+                out.push(not_yet2(l.span, g.sy.text(l.name), "in an associated type of a type with two lifetimes"));
+            }
+            var ps: [dyn]Pos = [];
+            dl.positions(g, t, &ps);
+            if ls.len == 0 && ps.len > 0 {
+                out.push(Diag.error(g.tree.types[t].span, format("`", hir.shown(tyname[..]), "` has two lifetimes: an associated type's view can't take one of them yet")).note(None, format("Kl doesn't take a lifetime in an associated type of a struct or enum with two lifetimes yet")));
+            }
+        }
+        for k in 0..im.consts.len {
+            refuse_all(&g.tree, &g.sy, g.tree.consts[g.tree.ids[im.consts.start + k]].ty, "in a constant's type", out);
+        }
+        for k in 0..im.wheres.len {
+            refuse_all(&g.tree, &g.sy, g.tree.wheres[g.tree.ids[im.wheres.start + k]].ty, "in a `where` clause", out);
+        }
+        return;
+    }
+    for k in 0..im.assoc.len {
+        let t = g.tree.bindings[g.tree.ids[im.assoc.start + k]].ty;
+        var ls: [dyn]Ident = [];
+        written(&g.tree, &g.sy, t, &ls);
+        for l in ls.iter() {
+            let ln = g.sy.text(l.name);
+            let skip = own.len > 0 && own[..] == ln && own[..] != "_";
+            if skip {
+                continue;
+            }
+            out.push(not_yet(l.span, ln, "in an associated type"));
+        }
+    }
+    for k in 0..im.consts.len {
+        refuse_all(&g.tree, &g.sy, g.tree.consts[g.tree.ids[im.consts.start + k]].ty, "in a constant's type", out);
+    }
+    for k in 0..im.wheres.len {
+        refuse_all(&g.tree, &g.sy, g.tree.wheres[g.tree.ids[im.wheres.start + k]].ty, "in a `where` clause", out);
+    }
 }

@@ -1,0 +1,2239 @@
+//! names/traits.rs's steps: the traits and their implementations at the
+//! top level (milestone W, plan §25.2–§25.7, §25.11): the trait table
+//! (the prelude's nine first), the `impl`s (their heads, the orphan rule,
+//! overlap, the built-in methods' names, the methods against the trait's),
+//! the derives, and generic traits' instances (milestone I). `Globals`'
+//! trait methods are names.kl's (`resolve_in` needs them).
+
+use collections;
+use diag.{Diag, Diags, Span, starts_with, contains, find_from};
+use diag;
+use ast.{Ast, Module, Item, FnAbi, Ident, List};
+use ast;
+use types.{Tys, Type, View, IntTy, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why, ParamOf, ParamDef, AssocType, AssocConst, Pend};
+use types;
+use names.{Names, TraitFn, BRef, Missing, Asserted, bare, is_builtin_type, drop_bound, rfind, is_prelude};
+use names;
+use attrs;
+use symtab;
+use merge;
+use parser;
+use hir;
+use regions;
+
+fn has_i64(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// `collect_traits` (step 1t): registered, the prelude's nine first; then
+/// their supertraits, without cycles, and each `Self`'s bounds.
+pub fn collect_traits(g: *Names, diags: *Diags) {
+    var decls: [dyn]i64 = [];
+    for want in 0..9 {
+        let key = format("$prelude.", types.prelude_name(want));
+        for idx in 0..g.m.items.len {
+            if let Item.Trait(t) = g.m.items[idx] {
+                if g.text(t.name.name) == key {
+                    decls.push(idx);
+                    break;
+                }
+            }
+        }
+    }
+    for idx in 0..g.m.items.len {
+        if let Item.Trait(_) = g.m.items[idx] {
+            if !has_i64(decls[..], idx) {
+                decls.push(idx);
+            }
+        }
+    }
+    var registered: [dyn]types.Pair = [];
+    for idx in decls {
+        let Item.Trait(t) = g.m.items[idx] else { continue };
+        let n = format(g.text(t.name.name));
+        let bn = format(bare(n[..]));
+        if is_builtin_type(bn[..]) {
+            diags.error(t.name.span, format("`", bn, "` is a built-in type and can't name a trait"));
+            g.broken.push(t.name.name);
+            continue;
+        }
+        if let Some(prev) = g.type_span(t.name.name) {
+            diags.push(g.twice(t.name.span, prev, n[..], format("`", n, "` is already the name of a type or device"), "defined here"));
+            g.broken.push(t.name.name);
+            continue;
+        }
+        if let Some(prev) = g.trait_ids.get(&t.name.name) {
+            diags.push(Diag.error(t.name.span, format("trait `", diag.shown_key(n[..]), "` is defined twice")).note(Some(g.tys.traits.defs[*prev].span), format("first defined here")));
+            continue;
+        }
+        let tid = g.tys.traits.defs.len;
+        let self_param = g.tys.params.len;
+        let own = g.tys.inst(tid, types.NIL, types.NIL);
+        g.tys.params.push(ParamDef { name: format("Self"), written: one(tid), bounds: [], span: t.name.span, decl: t.name.span, of: ParamOf.Trait(tid), insts: [], written_insts: one(own), proj: None, copy_of: None });
+        g.trait_ids.insert(t.name.name, tid);
+        let module_id = g.mods.at(t.name.span.lo as i64);
+        var params: [dyn]i64 = [];
+        for k in 0..t.params.len {
+            let tp = g.tree.trait_params[g.tree.ids[t.params.start + k]];
+            let pn = format(g.text(tp.name.name));
+            var why: Option<str> = None;
+            if pn == "Self" || pn == "self" {
+                why = Some("it names the type implementing the trait");
+            } else if is_builtin_type(pn[..]) || types.BuiltinStruct.from_name(pn[..]).is_some() {
+                why = Some("it is a built-in type");
+            } else {
+                for k2 in 0..k {
+                    let x = g.tree.trait_params[g.tree.ids[t.params.start + k2]];
+                    if x.name.name == tp.name.name {
+                        why = Some("the trait has a parameter of that name already");
+                        break;
+                    }
+                }
+                if why.is_none() {
+                    for a in 0..t.assoc.len {
+                        if g.tree.assoc_types[g.tree.ids[t.assoc.start + a]].name.name == tp.name.name {
+                            why = Some("the trait has an associated type of that name");
+                            break;
+                        }
+                    }
+                }
+            }
+            if let Some(w) = why {
+                diags.push(Diag.error(tp.name.span, format("`", pn, "` can't name a trait's type parameter: ", w)).help(format("pick another name")));
+            }
+            params.push(g.tys.params.len);
+            g.tys.params.push(ParamDef { name: pn, written: [], bounds: [], span: tp.name.span, decl: tp.name.span, of: ParamOf.TraitParam(tid), insts: [], written_insts: [], proj: None, copy_of: None });
+        }
+        var assoc: [dyn]AssocType = [];
+        for a in 0..t.assoc.len {
+            let ad = g.tree.assoc_types[g.tree.ids[t.assoc.start + a]];
+            assoc.push(AssocType { name: format(g.text(ad.name.name)), span: ad.name.span, bounds: [] });
+        }
+        var consts: [dyn]AssocConst = [];
+        for c in 0..t.consts.len {
+            let cd = g.tree.consts[g.tree.ids[t.consts.start + c]];
+            consts.push(AssocConst { name: format(g.text(cd.name.name)), span: cd.name.span, ty: types.ERROR, default: None });
+        }
+        var defaults: [dyn]Option<i64> = [];
+        for _ in 0..params.len {
+            defaults.push(None);
+        }
+        g.tys.traits.defs.push(TraitDef {
+            name: n,
+            public: t.public,
+            span: t.name.span,
+            module: module_id,
+            supers: [],
+            methods: [],
+            self_param: self_param,
+            view_targets: [],
+            params: params,
+            defaults: defaults,
+            super_insts: [],
+            assoc: assoc,
+            consts: consts,
+        });
+        registered.push(types.Pair { a: tid, b: idx });
+    }
+    // Supertraits.
+    for r in registered.iter() {
+        let Item.Trait(t) = g.m.items[r.b] else { continue };
+        var supers: [dyn]i64 = [];
+        for k in 0..t.supers.len {
+            let s = g.tree.bounds[g.tree.ids[t.supers.start + k]];
+            let Some(st) = g.trait_ref(s.name, "supertrait", diags) else { continue };
+            if st == types.DROP {
+                diags.push(drop_bound(s.span, "a supertrait"));
+                continue;
+            }
+            if has_i64(supers[..], st) && s.args.len == 0 {
+                diags.push(Diag.error(s.span, format("`", g.text(s.name.name), "` is a supertrait twice")));
+                continue;
+            }
+            if !has_i64(supers[..], st) {
+                supers.push(st);
+            }
+        }
+        g.tys.traits.defs[r.a].supers = supers;
+    }
+    // A trait can't be its own supertrait, through others or not.
+    for r in registered.iter() {
+        let Item.Trait(t) = g.m.items[r.b] else { continue };
+        let tid = r.a;
+        var stack = g.tys.traits.defs[tid].supers.clone();
+        var seen: [dyn]i64 = [];
+        var cycle = false;
+        while stack.len > 0 {
+            let x = stack[stack.len - 1];
+            stack.truncate(stack.len - 1);
+            if x == tid {
+                cycle = true;
+                break;
+            }
+            if !has_i64(seen[..], x) {
+                seen.push(x);
+                for y in g.tys.traits.defs[x].supers.iter() {
+                    stack.push(*y);
+                }
+            }
+        }
+        if cycle {
+            diags.push(
+                Diag.error(t.name.span, format("trait `", diag.shown_key(g.text(t.name.name)), "` is its own supertrait"))
+                .note(None, format("a type implementing it would have to implement it first: supertraits can't go round in a cycle")),
+            );
+            g.tys.traits.defs[tid].supers = [];
+        }
+    }
+    // Each trait's `Self`: bounded by the trait and its supertraits.
+    for r in registered.iter() {
+        let p = g.tys.traits.defs[r.a].self_param;
+        var bs: [dyn]i64 = [];
+        g.tys.with_supers(&bs, r.a);
+        g.tys.params[p].bounds = bs;
+    }
+}
+
+/// `collect_impls` (step 1b): each registered with its parameters and
+/// trait (its head comes in `impl_heads`), keyed by its id.
+pub fn collect_impls(g: *Names, diags: *Diags) {
+    for idx in 0..g.m.items.len {
+        let Item.Impl(i) = g.m.items[idx] else { continue };
+        let k = g.tys.traits.impls.len;
+        let label = format("impl ", i.id);
+        let params = g.declare_params(i.generics, ParamOf.TraitImpl(k), None, label[..], diags);
+        let tr = g.trait_ref(i.trait_.name, "trait", diags);
+        g.impl_ids.insert(i.id as i64, k);
+        let m = g.mods.at(i.span.lo as i64);
+        g.tys.traits.impls.push(ImplDef {
+            trait_: match tr {
+                Some(t) => t,
+                None => -1,
+            },
+            head: Head.Bool,
+            ty: types.ERROR,
+            params: params,
+            methods: [],
+            module: m,
+            span: i.span,
+            trait_span: i.trait_.name.span,
+            derived: false,
+            key: i.id as i64,
+            trait_args: types.NIL,
+            assoc: [],
+            consts: [],
+            wheres: [],
+            library: g.mods.list[m].builtin,
+        });
+    }
+}
+
+/// `impl_methods`: each `impl`'s functions matched to its trait's
+/// methods by name; the required ones it doesn't write kept (`missing`).
+pub fn impl_methods(g: *Names, diags: *Diags) {
+    for item_idx in 0..g.m.items.len {
+        let Item.Impl(i) = g.m.items[item_idx] else { continue };
+        let iid = i.id as i64;
+        set_ctx(g, format("impl ", iid), i.span);
+        let Some(ip) = g.impl_ids.get(&iid) else { continue };
+        let idx = *ip;
+        let tid = g.tys.traits.impls[idx].trait_;
+        if tid < 0 {
+            continue;
+        }
+        let tname = g.trait_name(tid);
+        let n = g.tys.traits.defs[tid].methods.len;
+        var ms: [dyn]i64 = [];
+        for _ in 0..n {
+            ms.push(-1);
+        }
+        g.tys.traits.impls[idx].methods = ms;
+        for k in 0..i.methods.len {
+            let m = g.tree.idents[g.tree.ids[i.methods.start + k]];
+            let mn = format(g.text(m.name));
+            let key = format("impl#", i.id, "::", mn);
+            let Some(ks) = g.sy.find(key[..]) else { continue };
+            let Some(fp) = g.func_ids.get(&ks) else { continue };
+            let fid = *fp;
+            if g.funcs[fid].span.lo != m.span.lo || g.funcs[fid].span.hi != m.span.hi {
+                continue;
+            }
+            var mi = -1;
+            for x in 0..n {
+                if g.tys.traits.defs[tid].methods[x].name == mn {
+                    mi = x;
+                    break;
+                }
+            }
+            if mi >= 0 {
+                g.funcs[fid].trait_fn = Some(TraitFn.Impl(idx, mi));
+                g.tys.traits.impls[idx].methods[mi] = fid;
+            } else {
+                var names_: [dyn]String = [];
+                for x in g.tys.traits.defs[tid].methods.iter() {
+                    names_.push(x.name.clone());
+                }
+                var d = Diag.error(m.span, format("`", mn, "` isn't a method of trait `", tname, "`"));
+                if names_.len == 0 {
+                    d = d.note(None, format("`", tname, "` has no methods"));
+                } else {
+                    d = d.note(None, format("its methods are: ", names.join(names_[..], ", ")));
+                }
+                d = d.note(None, format("a trait's `impl` holds only the trait's methods; write other functions in an `impl` of the type itself, or outside"));
+                diags.push(attrs.did_you_mean(d, mn[..], names_[..]));
+                g.broken.push(ks);
+            }
+        }
+        var missing: [dyn]i64 = [];
+        for x in 0..n {
+            if !g.tys.traits.defs[tid].methods[x].provided && g.tys.traits.impls[idx].methods[x] < 0 {
+                missing.push(x);
+            }
+        }
+        if missing.len > 0 {
+            g.missing.push(Missing { imp: idx, idx: missing });
+        }
+    }
+}
+
+/// `impl_word`: an `impl`'s keyword.
+pub fn impl_word(span: Span) -> Span {
+    Span.new(span.lo as i64, span.lo as i64 + 4)
+}
+
+fn head_mod_name(g: *const Names, m: i64) -> String {
+    let n = g.mods.list[m].name.clone();
+    if m == 0 {
+        return format("the program's file");
+    }
+    if n == "$prelude" {
+        return format("klc's prelude");
+    }
+    if merge.internal(n[..]) {
+        return format("klc's library `", n[1..], "`");
+    }
+    format("module `", n, "`")
+}
+
+/// `builtin_methods`: the built-in methods of a head.
+pub fn builtin_methods(head: Head) -> [dyn]str {
+    var v: [dyn]str = [];
+    match head {
+        Head.Option => {
+            for x in ["is_some", "is_none", "unwrap", "expect", "unwrap_or"] {
+                v.push(x);
+            }
+        }
+        Head.Result => {
+            for x in ["is_ok", "is_err", "unwrap", "unwrap_err", "expect", "unwrap_or"] {
+                v.push(x);
+            }
+        }
+        Head.Range(b) => {
+            match b {
+                types.BuiltinStruct.Range => {
+                    for x in ["contains", "is_empty", "len"] {
+                        v.push(x);
+                    }
+                }
+                types.BuiltinStruct.RangeInclusive => {
+                    for x in ["start", "end", "contains", "is_empty", "len"] {
+                        v.push(x);
+                    }
+                }
+            }
+            v.push("rev");
+            v.push("step_by");
+            match b {
+                types.BuiltinStruct.RangeInclusive => {
+                    v.push("start");
+                    v.push("end");
+                }
+                _ => {}
+            }
+        }
+        Head.F64 => {
+            for o in hir.FloatOp.all() {
+                if o != hir.FloatOp.FromBits {
+                    v.push(o.name());
+                }
+            }
+        }
+        Head.Int(_) => {
+            for o in hir.AtomicOp.all() {
+                v.push(o.name());
+            }
+        }
+        Head.Bool => {
+            for o in hir.AtomicOp.all() {
+                if o.on_bool() {
+                    v.push(o.name());
+                }
+            }
+        }
+        _ => {}
+    }
+    v
+}
+
+/// `impl_heads` (step 4): the `impl`s' types resolved and checked.
+pub fn impl_heads(g: *Names, diags: *Diags) {
+    for item_idx in 0..g.m.items.len {
+        let Item.Impl(i) = g.m.items[item_idx] else { continue };
+        let iid = i.id as i64;
+        set_ctx(g, format("impl ", iid), i.span);
+        let Some(ip) = g.impl_ids.get(&iid) else { continue };
+        let idx = *ip;
+        let params = g.tys.traits.impls[idx].params.clone();
+        let pl = g.tys.list(params[..]);
+        let sc = names.Scope { params: pl, self_ty: -1, behind_ptr: false };
+        let hte = g.tree.types[i.head];
+        var ty = types.ERROR;
+        match hte.kind {
+            ast.TypeKind.Object(b) => {
+                let shown = format("dyn ", parser.bound_text(&g.tree, &g.sy, g.tree.bounds[b]));
+                diags.push(Diag.error(hte.span, format("`", shown, "` has no size, so it has no `impl`s of its own: implement the trait for the types, or for `box T`")).note(None, format("a trait object's methods are its trait's, called through its table")));
+            }
+            _ => ty = g.resolve_in(i.head, sc, diags),
+        }
+        g.tys.traits.impls[idx].ty = ty;
+        let tid = g.tys.traits.impls[idx].trait_;
+        if tid < 0 || g.tys.contains_error(ty) {
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        let tname = g.trait_name(tid);
+        let shown = g.tys.show(ty);
+        let ac = types.a_code(shown[..]);
+        let refuse_msg = format("`", tname, "` can't be implemented for ", ac, ": ");
+        var bad: Option<Diag> = None;
+        match g.tys.ty(ty) {
+            Type.Param(_) => bad = Some(Diag.error(hte.span, format(refuse_msg, "an `impl` for a type parameter would be for every type (a blanket `impl`), which Kl doesn't have")).help(format("give the types the trait one by one, or ask for the trait as a bound (`T: Display`), or make it a supertrait"))),
+            Type.Ptr(_, View.Mut | View.Const) | Type.Slice(_, View.Mut | View.Const) | Type.Str => bad = Some(Diag.error(hte.span, format(refuse_msg, "it is a view, and a method's `self` would be a view of a view")).help(format("implement it for `String`, or for the type the view points to"))),
+            Type.Unit | Type.Never => bad = Some(Diag.error(hte.span, format(refuse_msg, "it holds no value"))),
+            Type.Fn(_, _) => bad = Some(Diag.error(hte.span, format(refuse_msg, "a function type has no `impl`s")).help(format("put the function in a struct and implement the trait for the struct"))),
+            Type.Formatter => bad = Some(Diag.error(hte.span, format(refuse_msg, "`Formatter` is the prelude's printing sink"))),
+            _ => {}
+        }
+        if let Some(d) = bad {
+            diags.push(d);
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        let Some(head) = g.tys.head_of(ty) else {
+            diags.push(Diag.error(hte.span, format(refuse_msg, "it isn't a type an `impl` can be for")));
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        };
+        let args = g.tys.head_args(ty);
+        var same = args.len == params.len;
+        if same {
+            for k in 0..args.len {
+                if args[k] != g.tys.param(params[k]) {
+                    same = false;
+                }
+            }
+        }
+        if !same {
+            var concrete = args.len > 0;
+            for a in args.iter() {
+                if g.tys.has_param(*a) {
+                    concrete = false;
+                }
+            }
+            let d = if concrete && params.len == 0 && tid == types.DROP {
+                Diag.error(hte.span, format("`impl Drop for ", shown, "` is for one instance of a generic type, which Kl doesn't have")).note(None, format("a `Drop` is for every instance of its type, with no bounds: `impl<T> Drop for Stack<T>`"))
+            } else if concrete && params.len == 0 {
+                Diag.error(hte.span, format("`impl ", tname, " for ", shown, "` is for one instance of a generic type, which Kl doesn't have")).note(None, format("an `impl` is for all of a type: `impl<T> Shape for Stack<T>`; bounds limit it to the instances that have them (`impl<T: Shape> ...`)"))
+            } else {
+                var pn: [dyn]String = [];
+                for p in params.iter() {
+                    pn.push(g.tys.params[*p].name.clone());
+                }
+                Diag.error(hte.span, format("an `impl` of a trait is written for all of a type, its parameters each once and in order: `impl<", names.join(pn[..], ", "), "> ", tname, " for ...`")).note(None, format("each of the `impl`'s type parameters is one of the type's arguments, once and in order; a blanket or per-instance `impl` isn't in Kl"))
+            };
+            diags.push(d);
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        g.tys.traits.impls[idx].head = head;
+        if let Head.Struct(sid) = head {
+            if !g.tys.traits.impls[idx].library && params.len > 0 && g.tys.structs[sid].views {
+                let sm = g.mods.at(g.struct_spans[sid].lo as i64);
+                if sm >= 0 && sm < g.mods.list.len && g.mods.list[sm].builtin {
+                    let sn = shown_msg(g.tys.structs[sid].name[..]);
+                    diags.push(
+                        Diag.error(impl_word(i.span), format("not yet: an `impl` of yours for klc's generic `", shown_msg(shown[..]), "`"))
+                        .note(None, format("its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and klc's own `next` must stay the only one its iterators run (plan §38.37, LD637; LT2w's W1)"))
+                        .help(format("write a function for the concrete iterator (`fn take_two(it: *", sn, "<i64>)`), or implement the trait for a struct of yours")),
+                    );
+                    g.tys.traits.impls[idx].trait_ = -1;
+                    continue;
+                }
+            }
+        }
+        if g.tys.traits.defs[tid].params.len > 0 {
+            continue;
+        }
+        let here = g.mods.at(i.span.lo as i64);
+        let trait_mod: Option<i64> = if is_prelude(tid) { None } else { Some(g.tys.traits.defs[tid].module) };
+        let head_mod: Option<i64> = match head {
+            Head.Struct(s) => Some(g.mods.at(g.struct_spans[s].lo as i64)),
+            Head.Enum(e) => if e < g.enum_spans.len { Some(g.mods.at(g.enum_spans[e].lo as i64)) } else { None },
+            _ => None,
+        };
+        if trait_mod != Some(here) && head_mod != Some(here) {
+            var d = Diag.error(impl_word(i.span), format("`impl ", tname, " for ", shown, "` must be in the module of the trait or of the type"));
+            d = match trait_mod {
+                None => match head_mod {
+                    None => d.note(None, format("`", tname, "` is the prelude's and ", shown, " is built in: only klc implements the prelude's traits for built-in types")),
+                    Some(hm) => d.note(None, format("`", tname, "` is the prelude's, and ", shown, " is declared in ", head_mod_name(g, hm))),
+                },
+                Some(tm) => match head_mod {
+                    None => d.note(None, format("`", tname, "` is declared in ", head_mod_name(g, tm), ", and ", shown, " is built in")),
+                    Some(hm) => d.note(None, format("`", tname, "` is declared in ", head_mod_name(g, tm), ", and ", shown, " in ", head_mod_name(g, hm))),
+                },
+            };
+            diags.push(d.note(None, format("so no two modules can give a type the same trait, and combining modules never makes a conflict (Rust's orphan rule, with modules for crates)")));
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        let hk = g.tys.head_key(tid, head);
+        if let Some(pp) = g.tys.traits.table.get(&hk) {
+            let prev = *pp;
+            let what = if g.tys.traits.impls[prev].derived { "derived" } else { "implemented" };
+            diags.push(
+                Diag.error(impl_word(i.span), format(ac, " implements `", tname, "` twice"))
+                .note(Some(g.tys.traits.impls[prev].span), format("it is ", what, " here first"))
+                .note(None, format("a type has at most one implementation of a trait, for all of it")),
+            );
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        if tid == types.COPY {
+            var d = Diag.error(impl_word(i.span), format("`Copy` can't be implemented: Kl's `Copy` is structural")).note(None, format("a type is `Copy` when it owns no memory and has no `Drop`"));
+            match head {
+                Head.Struct(_) | Head.Enum(_) => d = d.help(format("to check that a type is `Copy`, derive it: `#[derive(Copy)]`")),
+                _ => {}
+            }
+            diags.push(d);
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        if tid == types.DROP {
+            if let Head.Struct(s) = head {
+                if g.tys.structs[s].union {
+                    diags.push(Diag.error(hte.span, format("a union can't have a `Drop`: `", shown, "`'s fields are plain data, which nothing frees")));
+                    g.tys.traits.impls[idx].trait_ = -1;
+                    continue;
+                }
+            }
+            let ok = match head {
+                Head.Struct(_) | Head.Enum(_) => true,
+                _ => false,
+            };
+            if !ok {
+                diags.push(Diag.error(hte.span, format("`Drop` can be implemented only for a struct or an enum, not for ", ac)));
+                g.tys.traits.impls[idx].trait_ = -1;
+                continue;
+            }
+            for p in params.iter() {
+                let pd = g.tys.params[*p].clone();
+                if pd.written.len == 0 {
+                    continue;
+                }
+                var bn: [dyn]String = [];
+                for b in pd.written.iter() {
+                    bn.push(g.trait_name(*b));
+                }
+                let bounds = names.join(bn[..], " + ");
+                diags.push(
+                    Diag.error(pd.span.to(pd.decl), format("`impl Drop for ", shown, "` can't bound `", pd.name, "`: a `Drop` is for every `", shown, "`"))
+                    .note(None, format("a struct's or enum's parameters take no bounds, so every `", shown, "` has this `Drop`, whatever `", pd.name, "` is: its `drop` can't assume `", pd.name, ": ", bounds, "`"))
+                    .help(format("remove the bounds; cleanup that needs an operation of a parameter goes in a method of an `impl` with the bound, called before `drop`")),
+                );
+            }
+        }
+        if !is_prelude(tid) {
+            let builtin = builtin_methods(head);
+            let ms = g.tys.traits.defs[tid].methods.clone();
+            for m in ms.iter() {
+                var hit = false;
+                for b in builtin.iter() {
+                    if m.name == *b {
+                        hit = true;
+                    }
+                }
+                if hit {
+                    diags.push(
+                        Diag.error(hte.span, format(ac, " has a built-in method `", m.name, "`, which `x.", m.name, "(...)` would call instead of `", tname, ".", m.name, "`"))
+                        .note(Some(g.funcs[m.func].span), format("`", tname, "` has a method `", m.name, "`"))
+                        .help(format("rename the trait's method")),
+                    );
+                }
+            }
+        }
+        g.tys.traits.table.insert(hk, idx);
+    }
+}
+
+fn recv_written(r: Option<ast.Recv>) -> String {
+    match r {
+        None => format("no receiver (an associated function)"),
+        Some(ast.Recv.Ref) => format("`self`"),
+        Some(ast.Recv.Mut) => format("`var self`"),
+        Some(ast.Recv.Value) => format("`self: Self`"),
+    }
+}
+
+/// `prelude_named`: one of the prelude's nine traits by name.
+fn prelude_named(n: str) -> Option<i64> {
+    for t in 0..9 {
+        if types.prelude_name(t) == n {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// `collect_derives` (step 2c'): `PartialOrd` and `Ord` recorded as
+/// implementations; the automatic traits' kept for their check.
+pub fn collect_derives(g: *Names, diags: *Diags) {
+    for idx in 0..g.m.items.len {
+        match g.m.items[idx] {
+            Item.Struct(s) => {
+                let Some(ip) = g.struct_ids.get(&s.name.name) else { continue };
+                let id = *ip;
+                let sp = g.struct_spans[id];
+                if sp.lo != s.name.span.lo || sp.hi != s.name.span.hi {
+                    continue;
+                }
+                let on = if s.union.is_some() { "a union" } else { "a struct" };
+                let ds = attrs.derives(&g.tree, &g.sy, s.attrs, on, diags);
+                record(g, ds[..], s.name, Head.Struct(id), s.union.is_some(), diags);
+            }
+            Item.Enum(e) => {
+                let ds = attrs.derives(&g.tree, &g.sy, e.attrs, "an enum", diags);
+                let Some(ip) = g.enum_ids.get(&e.name.name) else { continue };
+                let id = *ip;
+                let sp = g.enum_spans[id];
+                if sp.lo != e.name.span.lo || sp.hi != e.name.span.hi {
+                    continue;
+                }
+                record(g, ds[..], e.name, Head.Enum(id), false, diags);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn record(g: *Names, ds: []const Ident, name: Ident, head: Head, union: bool, diags: *Diags) {
+    let ty = match head {
+        Head.Struct(id) => {
+            let st = g.tys.struct_ty(id);
+            match g.tys.generic_parts(st) {
+                Some(gp) => {
+                    let s2 = g.tys.struct_instance(gp.tm, gp.args);
+                    g.tys.struct_ty(s2)
+                }
+                None => st,
+            }
+        }
+        Head.Enum(id) => {
+            let et = g.tys.enum_ty(id);
+            match g.tys.generic_parts(et) {
+                Some(gp) => {
+                    let e2 = g.tys.enum_instance(gp.tm, gp.args);
+                    g.tys.enum_ty(e2)
+                }
+                None => et,
+            }
+        }
+        _ => types.ERROR,
+    };
+    var has_po = false;
+    for d in ds {
+        if g.text(d.name) == "PartialOrd" {
+            has_po = true;
+        }
+    }
+    for d in ds {
+        let dn = format(g.text(d.name));
+        var tp = prelude_named(dn[..]);
+        if tp.is_some() && g.hides_prelude(g.mods.at(d.span.lo as i64), dn[..]) {
+            tp = None;
+        }
+        let Some(t) = tp else {
+            let user = g.trait_named(dn[..], d.span).is_some();
+            var e = Diag.error(d.span, format("`", dn, "` can't be derived"));
+            if user {
+                e = e.note(None, format("only the prelude's traits are derived; Kl has no procedural macros")).help(format("write `impl ", dn, " for ", bare(g.text(name.name)), " { ... }`"));
+            } else {
+                e = e.note(None, format("`#[derive]` takes `PartialOrd` and `Ord` (generated), and `Copy`, `Clone`, `PartialEq`, `Eq`, `Debug` (checked)"));
+                let cands: [7]String = [format("PartialOrd"), format("Ord"), format("Copy"), format("Clone"), format("PartialEq"), format("Eq"), format("Debug")];
+                e = attrs.did_you_mean(e, dn[..], cands[..]);
+            }
+            diags.push(e);
+            continue;
+        };
+        if t == types.DISPLAY || t == types.DROP {
+            let why = if t == types.DISPLAY { "how a value is shown to users is for its type to say: write `impl Display for ...`" } else { "cleanup is code of the type's own: write `impl Drop for ...`" };
+            diags.push(Diag.error(d.span, format("`", dn, "` can't be derived")).note(None, format(why)));
+            continue;
+        }
+        if union {
+            diags.push(Diag.error(d.span, format("a union can't derive `", dn, "`")).note(None, format("a union's fields are plain data with no `==` and no order: which field is live isn't known")));
+            continue;
+        }
+        if t == types.ORD && !has_po {
+            diags.push(Diag.error(d.span, format("`Ord` needs `PartialOrd`: write `#[derive(PartialOrd, Ord)]`")));
+            continue;
+        }
+        if t == types.PARTIAL_ORD || t == types.ORD {
+            let idx = g.tys.traits.impls.len;
+            var params: [dyn]i64 = [];
+            if let Some(gp) = g.tys.generic_parts(ty) {
+                for a in g.tys.elems(gp.args) {
+                    if let Type.Param(p) = g.tys.ty(a) {
+                        params.push(p);
+                    }
+                }
+            }
+            let n = g.tys.traits.defs[t].methods.len;
+            var ms: [dyn]i64 = [];
+            for _ in 0..n {
+                ms.push(-1);
+            }
+            let m = g.mods.at(name.span.lo as i64);
+            g.tys.traits.impls.push(ImplDef { trait_: t, head: head, ty: ty, params: params, methods: ms, module: m, span: d.span, trait_span: d.span, derived: true, key: 0, trait_args: types.NIL, assoc: [], consts: [], wheres: [], library: false });
+            let hk = g.tys.head_key(t, head);
+            g.tys.traits.table.insert(hk, idx);
+            continue;
+        }
+        g.asserted.push(Asserted { head: head, tr: t, span: d.span, ty: ty });
+    }
+}
+
+/// `impl_signatures`: each `impl`'s methods against the trait's.
+pub fn impl_signatures(g: *Names, diags: *Diags) {
+    for idx in 0..g.tys.traits.impls.len {
+        let tr = g.tys.traits.impls[idx].trait_;
+        if tr < 0 || g.tys.traits.impls[idx].derived {
+            continue;
+        }
+        let tname = g.trait_name(tr);
+        let ms = g.tys.traits.impls[idx].methods.clone();
+        for mi in 0..ms.len {
+            let fid = ms[mi];
+            if fid < 0 {
+                continue;
+            }
+            let f = g.funcs[fid].clone();
+            let dfn = g.tys.traits.defs[tr].methods[mi].func;
+            let decl = g.funcs[dfn].clone();
+            let mname = g.tys.traits.defs[tr].methods[mi].name.clone();
+            let theirs = decl.generics[decl.impl_generics..];
+            let mine = f.generics[f.impl_generics..];
+            var problem: Option<String> = None;
+            let same_recv = match decl.recv {
+                None => f.recv.is_none(),
+                Some(a) => match f.recv {
+                    Some(b) => a as i64 == b as i64,
+                    None => false,
+                },
+            };
+            if !same_recv {
+                problem = Some(format("the trait's takes ", recv_written(decl.recv), ", this one ", recv_written(f.recv)));
+            } else if theirs.len != mine.len {
+                problem = Some(format("the trait's has ", theirs.len, " type parameter", if theirs.len == 1 { "" } else { "s" }, " of its own, this one ", mine.len));
+            } else if bounds_differ(g, theirs, mine) {
+                problem = Some(format("its type parameters' bounds differ from the trait's"));
+            } else if decl.params.len != f.params.len {
+                problem = Some(format("the trait's takes ", decl.params.len, " argument", if decl.params.len == 1 { "" } else { "s" }, ", this one ", f.params.len));
+            } else {
+                var map: [dyn]Sub = [];
+                map.push(Sub { p: g.tys.traits.defs[tr].self_param, t: g.tys.traits.impls[idx].ty });
+                let tps = g.tys.traits.defs[tr].params.clone();
+                let tas = g.tys.elems(g.tys.traits.impls[idx].trait_args);
+                var k = 0;
+                while k < tps.len && k < tas.len {
+                    map.push(Sub { p: tps[k], t: tas[k] });
+                    k += 1;
+                }
+                for k2 in 0..theirs.len {
+                    map.push(Sub { p: theirs[k2], t: g.tys.param(mine[k2]) });
+                }
+                let j = g.in_j_region(g.tys.traits.impls[idx].span) && !g.tys.j_ctx;
+                if j {
+                    g.tys.j_ctx = true;
+                }
+                var want_params: [dyn]i64 = [];
+                for t in decl.params.iter() {
+                    want_params.push(g.tys.subst(*t, map[..]));
+                }
+                let want_ret = g.tys.subst(decl.ret, map[..]);
+                if j {
+                    g.tys.j_ctx = false;
+                }
+                var err = g.tys.contains_error(want_ret) || g.tys.contains_error(f.ret);
+                for t in want_params.iter() {
+                    if g.tys.contains_error(*t) {
+                        err = true;
+                    }
+                }
+                for t in f.params.iter() {
+                    if g.tys.contains_error(*t) {
+                        err = true;
+                    }
+                }
+                if err {
+                    continue;
+                }
+                for k3 in 0..want_params.len {
+                    let w = want_params[k3];
+                    let h = f.params[k3];
+                    if w != h && problem.is_none() {
+                        let pn = if k3 < f.param_names.len { f.param_names[k3].clone() } else { format("") };
+                        var fmt = false;
+                        if let Type.Ptr(x, _) = g.tys.ty(w) {
+                            fmt = x == types.FORMATTER;
+                        }
+                        if fmt && g.hides_prelude(g.mods.at(f.span.lo as i64), "Formatter") {
+                            diags.push(
+                                Diag.error(f.span, format("`", mname, "` takes the prelude's `*Formatter`, but in this file `Formatter` names its own type"))
+                                .note(None, format("a program's own `Formatter` hides the prelude's in its module, where a `Debug` or `Display` `impl` can't name it"))
+                                .help(format("rename this module's `Formatter`, or write the `impl` in another module")),
+                            );
+                            problem = Some(format(""));
+                            continue;
+                        }
+                        problem = Some(format("`", pn, "` is ", g.tys.show(h), " here, but ", g.tys.show(w), " in the trait"));
+                    }
+                }
+                if problem.is_none() && want_ret != f.ret {
+                    problem = Some(format("it returns ", g.tys.show(f.ret), " here, but ", g.tys.show(want_ret), " in the trait"));
+                }
+            }
+            if let Some(p) = problem {
+                if p.len > 0 {
+                    diags.push(
+                        Diag.error(f.span, format("`", mname, "` doesn't have the signature of `", tname, ".", mname, "`: ", p))
+                        .note(Some(decl.span), format("the trait's method is declared here"))
+                        .note(None, format("a method of an `impl` has exactly the trait's signature, with `Self` the `impl`'s type")),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn bounds_differ(g: *const Names, a: []const i64, b: []const i64) -> bool {
+    for k in 0..a.len {
+        let x = g.tys.params[a[k]].bounds[..];
+        let y = g.tys.params[b[k]].bounds[..];
+        if x.len != y.len {
+            return true;
+        }
+        for j in 0..x.len {
+            if x[j] != y[j] {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `impl_clashes`: a written method named like a field or variant.
+pub fn impl_clashes(g: *Names, diags: *Diags) {
+    for idx in 0..g.tys.traits.impls.len {
+        let tr = g.tys.traits.impls[idx].trait_;
+        if tr < 0 || g.tys.traits.impls[idx].derived {
+            continue;
+        }
+        let ms = g.tys.traits.impls[idx].methods.clone();
+        for mi in 0..ms.len {
+            let fid = ms[mi];
+            if fid < 0 {
+                continue;
+            }
+            let mname = g.tys.traits.defs[tr].methods[mi].name.clone();
+            var what = "";
+            var tn: String = [];
+            match g.tys.traits.impls[idx].head {
+                Head.Struct(s) => {
+                    for f in g.tys.structs[s].fields.iter() {
+                        if f.name == mname {
+                            what = "field";
+                            tn = g.tys.structs[s].name.clone();
+                        }
+                    }
+                }
+                Head.Enum(e) => {
+                    for v in g.tys.enums[e].variants.iter() {
+                        if v.name == mname {
+                            what = "variant";
+                            tn = g.tys.enums[e].name.clone();
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if what.len == 0 {
+                continue;
+            }
+            let call = if what == "field" { format("`x.", mname, "(...)`") } else { format("`", tn, ".", mname, "`") };
+            diags.push(Diag.error(g.funcs[fid].span, format("`", mname, "` is a ", what, " of `", tn, "`: the trait's method would be hidden by it in ", call)).help(format("rename the ", what)));
+        }
+    }
+}
+
+/// `view_targets`: each trait's view targets, then each trait method's
+/// one-input rule.
+pub fn view_targets(g: *Names, diags: *Diags) {
+    for t in 0..g.tys.traits.defs.len {
+        var out: [dyn]Option<i64> = [];
+        let sp = g.tys.traits.defs[t].self_param;
+        let ms = g.tys.traits.defs[t].methods.clone();
+        for m in ms.iter() {
+            let recv = g.funcs[m.func].recv;
+            let ok = match recv {
+                Some(ast.Recv.Ref) | Some(ast.Recv.Mut) => true,
+                _ => false,
+            };
+            if !ok {
+                continue;
+            }
+            let ret = g.funcs[m.func].ret;
+            if !g.tys.view_like(ret) {
+                continue;
+            }
+            for target in g.tys.view_targets(ret) {
+                var ps: [dyn]i64 = [];
+                g.collect_params(target, &ps);
+                var all_own = true;
+                for p in ps.iter() {
+                    var own = *p == sp;
+                    if !own {
+                        if let Some(pj) = g.tys.params[*p].proj {
+                            if let Type.Param(o) = g.tys.ty(pj.owner) {
+                                own = o == sp;
+                            }
+                        }
+                    }
+                    if !own {
+                        all_own = false;
+                    }
+                }
+                let entry: Option<i64> = if all_own { Some(target) } else { None };
+                var dup = false;
+                for x in out.iter() {
+                    if *x == entry {
+                        dup = true;
+                    }
+                }
+                if !dup {
+                    out.push(entry);
+                }
+            }
+        }
+        g.tys.traits.defs[t].view_targets = out;
+    }
+    for idx in 0..g.m.items.len {
+        let Item.Fn(f) = g.m.items[idx] else { continue };
+        let Some(md) = f.method else { continue };
+        let Some(ast.TraitPart.Decl(_)) = md.trait_ else { continue };
+        let Some(ip) = g.func_ids.get(&f.name.name) else { continue };
+        let id = *ip;
+        let Some(rt) = f.ret else { continue };
+        if regions.writes_lifetimes(&g.tree, &g.sy, f) {
+            continue;
+        }
+        let names_ = g.fn_param_names(f);
+        let params = g.funcs[id].params.clone();
+        let ret = g.funcs[id].ret;
+        g.no_lt_help = true;
+        let what = format("`", hir.shown(g.text(f.name.name)), "`");
+        let rs = g.tree.types[rt].span;
+        g.one_input(params[..], ret, rs, what[..], Some(names_[..]), true, diags);
+        g.no_lt_help = false;
+    }
+}
+
+/// `expr_type_names`: does the type `t` name `n` anywhere (a name, or the
+/// first part of a dotted one)?
+fn expr_type_names(tree: *const Ast, sy: *const symtab.Syms, t: i64, n: str) -> bool {
+    let te = tree.types[t];
+    match te.kind {
+        ast.TypeKind.Name(x) => {
+            let s = sy.text(x);
+            let d = find_from(s, ".", 0);
+            s == n || (d >= 0 && s[..d] == n)
+        }
+        ast.TypeKind.Array(_, e) => expr_type_names(tree, sy, e, n),
+        ast.TypeKind.Slice(e, _) => expr_type_names(tree, sy, e, n),
+        ast.TypeKind.Ptr(e, _) => expr_type_names(tree, sy, e, n),
+        ast.TypeKind.Box(e) => expr_type_names(tree, sy, e, n),
+        ast.TypeKind.Dyn(e) => expr_type_names(tree, sy, e, n),
+        ast.TypeKind.Fn(ps, r) => {
+            for k in 0..ps.len {
+                if expr_type_names(tree, sy, tree.ids[ps.start + k], n) {
+                    return true;
+                }
+            }
+            match r {
+                Some(x) => expr_type_names(tree, sy, x, n),
+                None => false,
+            }
+        }
+        ast.TypeKind.Generic(_, _) | ast.TypeKind.Tuple(_) => {
+            let args = type_args(te.kind);
+            for k in 0..args.len {
+                if expr_type_names(tree, sy, tree.ids[args.start + k], n) {
+                    return true;
+                }
+            }
+            false
+        }
+        ast.TypeKind.Qualified(x, b, _) => {
+            if expr_type_names(tree, sy, x, n) {
+                return true;
+            }
+            let br = tree.bounds[b];
+            for k in 0..br.args.len {
+                if expr_type_names(tree, sy, tree.ids[br.args.start + k], n) {
+                    return true;
+                }
+            }
+            false
+        }
+        ast.TypeKind.Object(b) => bound_names(tree, sy, tree.bounds[b], n),
+        _ => false,
+    }
+}
+
+fn bound_names(tree: *const Ast, sy: *const symtab.Syms, br: ast.BoundRef, n: str) -> bool {
+    for k in 0..br.args.len {
+        if expr_type_names(tree, sy, tree.ids[br.args.start + k], n) {
+            return true;
+        }
+    }
+    for k in 0..br.bindings.len {
+        if expr_type_names(tree, sy, tree.bindings[tree.ids[br.bindings.start + k]].ty, n) {
+            return true;
+        }
+    }
+    false
+}
+
+/// `expr_has_projection`.
+fn expr_has_projection(tree: *const Ast, sy: *const symtab.Syms, t: i64) -> bool {
+    let te = tree.types[t];
+    match te.kind {
+        ast.TypeKind.Name(x) => contains(sy.text(x), "."),
+        ast.TypeKind.Qualified(_, _, _) => true,
+        ast.TypeKind.Array(_, e) => expr_has_projection(tree, sy, e),
+        ast.TypeKind.Slice(e, _) => expr_has_projection(tree, sy, e),
+        ast.TypeKind.Ptr(e, _) => expr_has_projection(tree, sy, e),
+        ast.TypeKind.Box(e) => expr_has_projection(tree, sy, e),
+        ast.TypeKind.Dyn(e) => expr_has_projection(tree, sy, e),
+        ast.TypeKind.Fn(ps, r) => {
+            for k in 0..ps.len {
+                if expr_has_projection(tree, sy, tree.ids[ps.start + k]) {
+                    return true;
+                }
+            }
+            match r {
+                Some(x) => expr_has_projection(tree, sy, x),
+                None => false,
+            }
+        }
+        ast.TypeKind.Generic(_, _) | ast.TypeKind.Tuple(_) => {
+            let args = type_args(te.kind);
+            for k in 0..args.len {
+                if expr_has_projection(tree, sy, tree.ids[args.start + k]) {
+                    return true;
+                }
+            }
+            false
+        }
+        ast.TypeKind.Object(b) => {
+            let br = tree.bounds[b];
+            for k in 0..br.args.len {
+                if expr_has_projection(tree, sy, tree.ids[br.args.start + k]) {
+                    return true;
+                }
+            }
+            for k in 0..br.bindings.len {
+                if expr_has_projection(tree, sy, tree.bindings[tree.ids[br.bindings.start + k]].ty) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// `ImplDef::inst`: an `impl`'s trait instance.
+fn impl_inst(g: *Names, i: i64) -> i64 {
+    let tr = g.tys.traits.impls[i].trait_;
+    let ta = g.tys.traits.impls[i].trait_args;
+    g.tys.inst(tr, ta, types.NIL)
+}
+
+/// `TraitDef::own_inst`: the trait over its own parameters.
+fn own_inst(g: *Names, t: i64) -> i64 {
+    let ps = g.tys.traits.defs[t].params.clone();
+    let l = g.tys.param_list(ps[..]);
+    g.tys.inst(t, l, types.NIL)
+}
+
+fn same_span(a: Span, b: Span) -> bool {
+    a.lo == b.lo && a.hi == b.hi
+}
+
+/// A type parameter waiting for its bounds: its scope and `Self`.
+struct Todo {
+    p: i64,
+    scope: [dyn]i64,
+    self_ty: i64,
+}
+
+fn mk_scope(g: *Names, ps: []const i64, self_ty: i64) -> names.Scope {
+    let l = g.tys.list(ps);
+    names.Scope { params: l, self_ty: self_ty, behind_ptr: false }
+}
+
+fn has_assoc_bound(g: *Names, p: i64) -> bool {
+    for i in g.tys.params[p].insts.iter() {
+        let tr = g.tys.inst_trait(*i);
+        if tr < 0 || tr >= g.tys.traits.defs.len || g.tys.traits.defs[tr].assoc.len > 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `bound_instances` (step 4t'): the bounds with arguments, the traits'
+/// defaults, supertraits and associated items, the `where` clauses and the
+/// `impl`s' trait arguments and associated values.
+pub fn bound_instances(g: *Names, diags: *Diags) {
+    // 1. The traits' defaults.
+    for idx in 0..g.m.items.len {
+        let Item.Trait(t) = g.m.items[idx] else { continue };
+        let Some(tp0) = g.trait_ids.get(&t.name.name) else { continue };
+        let tid = *tp0;
+        set_ctx(g, format("trait ", g.tys.traits.defs[tid].name), t.name.span);
+        if !same_span(g.tys.traits.defs[tid].span, t.name.span) {
+            continue;
+        }
+        var scope: [dyn]i64 = [];
+        scope.push(g.tys.traits.defs[tid].self_param);
+        for p in g.tys.traits.defs[tid].params.iter() {
+            scope.push(*p);
+        }
+        for k in 0..t.params.len {
+            let tp = g.tree.trait_params[g.tree.ids[t.params.start + k]];
+            let Some(de) = tp.default else { continue };
+            let sc = mk_scope(g, scope[..1 + k], -1);
+            var later: Option<Ident> = None;
+            for k2 in k..t.params.len {
+                let x = g.tree.trait_params[g.tree.ids[t.params.start + k2]];
+                if expr_type_names(&g.tree, &g.sy, de, g.text(x.name.name)) {
+                    later = Some(x.name);
+                    break;
+                }
+            }
+            let ds = g.tree.types[de].span;
+            if let Some(l) = later {
+                diags.push(Diag.error(ds, format("the default of `", g.text(tp.name.name), "` names `", g.text(l.name), "`, a parameter after it")).note(None, format("a default may name `Self` and the parameters before it")));
+                continue;
+            }
+            let ty = g.resolve_in(de, sc, diags);
+            if !g.tys.contains_error(ty) && g.type_arg_ok(ty, ds, diags) {
+                g.tys.traits.defs[tid].defaults[k] = Some(ty);
+            }
+        }
+    }
+    // Supertraits' instances and associated types' bounds.
+    for idx in 0..g.m.items.len {
+        let Item.Trait(t) = g.m.items[idx] else { continue };
+        let Some(tp0) = g.trait_ids.get(&t.name.name) else { continue };
+        let tid = *tp0;
+        set_ctx(g, format("trait ", g.tys.traits.defs[tid].name), t.name.span);
+        if !same_span(g.tys.traits.defs[tid].span, t.name.span) {
+            continue;
+        }
+        var scope: [dyn]i64 = [];
+        scope.push(g.tys.traits.defs[tid].self_param);
+        for p in g.tys.traits.defs[tid].params.iter() {
+            scope.push(*p);
+        }
+        let me = g.tys.param(g.tys.traits.defs[tid].self_param);
+        let sc = mk_scope(g, scope[..], -1);
+        var supers: [dyn]i64 = [];
+        for k in 0..t.supers.len {
+            let s = g.tree.bounds[g.tree.ids[t.supers.start + k]];
+            if let Some(r) = g.resolve_bound(s, me, sc, diags) {
+                if g.tys.inst_trait(r.inst) == types.DROP {
+                    continue;
+                }
+                supers.push(r.inst);
+                for e in r.extra {
+                    supers.push(e);
+                }
+            }
+        }
+        g.tys.traits.defs[tid].super_insts = supers;
+        for a in 0..t.assoc.len {
+            let at = g.tree.assoc_types[g.tree.ids[t.assoc.start + a]];
+            var bs: [dyn]i64 = [];
+            for k in 0..at.bounds.len {
+                let b = g.tree.bounds[g.tree.ids[at.bounds.start + k]];
+                if let Some(r) = g.resolve_bound(b, me, sc, diags) {
+                    bs.push(r.inst);
+                    for e in r.extra {
+                        bs.push(e);
+                    }
+                }
+            }
+            g.tys.traits.defs[tid].assoc[a].bounds = bs;
+        }
+    }
+    // Each trait's `Self`: its own instance, closed.
+    for t in 0..g.tys.traits.defs.len {
+        let sp = g.tys.traits.defs[t].self_param;
+        let own = own_inst(g, t);
+        let ones: [1]i64 = [own];
+        let me = g.tys.param(sp);
+        let c = g.close_insts(ones[..], me);
+        g.tys.params[sp].insts = c.out;
+        g.tys.params[sp].written_insts = one(own);
+    }
+    for t in 0..g.tys.traits.defs.len {
+        let sp = g.tys.traits.defs[t].self_param;
+        g.make_projs(sp, 0);
+    }
+    for idx in 0..g.m.items.len {
+        let Item.Trait(t) = g.m.items[idx] else { continue };
+        let Some(tp0) = g.trait_ids.get(&t.name.name) else { continue };
+        let tid = *tp0;
+        set_ctx(g, format("trait ", g.tys.traits.defs[tid].name), t.name.span);
+        if !same_span(g.tys.traits.defs[tid].span, t.name.span) {
+            continue;
+        }
+        var scope: [dyn]i64 = [];
+        scope.push(g.tys.traits.defs[tid].self_param);
+        for p in g.tys.traits.defs[tid].params.iter() {
+            scope.push(*p);
+        }
+        for c in 0..t.consts.len {
+            let cd = g.tree.consts[g.tree.ids[t.consts.start + c]];
+            let sc = mk_scope(g, scope[..], -1);
+            let ty = g.resolve_in(cd.ty, sc, diags);
+            g.tys.traits.defs[tid].consts[c].ty = ty;
+            if let Some(v) = cd.value {
+                let k = g.tys.traits.values.len;
+                g.tys.traits.values.push(types.ConstValue { name: format(g.text(cd.name.name)), ty: ty, params: scope.clone(), self_ty: None, span: cd.name.span });
+                g.const_exprs.push(v);
+                g.tys.traits.defs[tid].consts[c].default = Some(k);
+            }
+        }
+    }
+    // 2. The `impl`s' trait arguments.
+    impl_args(g, diags);
+    // 3. Each type parameter's bounds with arguments, in order.
+    var todo: [dyn]Todo = [];
+    for i in 0..g.tys.traits.impls.len {
+        let ps = g.tys.traits.impls[i].params.clone();
+        let ty = g.tys.traits.impls[i].ty;
+        for p in ps.iter() {
+            todo.push(Todo { p: *p, scope: ps.clone(), self_ty: ty });
+        }
+    }
+    for f in 0..g.funcs.len {
+        let st = match g.impl_self(f) {
+            Some(t) => t,
+            None => -1,
+        };
+        let gs = g.funcs[f].generics.clone();
+        for p in gs.iter() {
+            todo.push(Todo { p: *p, scope: gs.clone(), self_ty: st });
+        }
+    }
+    // (An `impl`'s method's own parameters after the `impl`s' associated
+    // types.)
+    var own_of_impl: collections.HashSet<i64> = collections.HashSet.new();
+    for f in 0..g.funcs.len {
+        if let Some(TraitFn.Impl(_, _)) = g.funcs[f].trait_fn {
+            var k = g.funcs[f].impl_generics;
+            if k > g.funcs[f].generics.len {
+                k = g.funcs[f].generics.len;
+            }
+            for j in k..g.funcs[f].generics.len {
+                own_of_impl.insert(g.funcs[f].generics[j]);
+            }
+        }
+    }
+    var later: [dyn]Todo = [];
+    var now: [dyn]Todo = [];
+    for t in todo.iter() {
+        let c = Todo { p: t.p, scope: t.scope.clone(), self_ty: t.self_ty };
+        if own_of_impl.contains(&t.p) {
+            later.push(c);
+        } else {
+            now.push(c);
+        }
+    }
+    var done: collections.HashSet<i64> = collections.HashSet.new();
+    param_bounds(g, now[..], &done, diags);
+    var later_ps: collections.HashSet<i64> = collections.HashSet.new();
+    for t in later.iter() {
+        later_ps.insert(t.p);
+    }
+    for p in 0..g.tys.params.len {
+        let is_proj = match g.tys.params[p].of {
+            ParamOf.Projection(_) => true,
+            _ => false,
+        };
+        if !is_proj && g.tys.params[p].proj.is_none() && !later_ps.contains(&p) && has_assoc_bound(g, p) {
+            g.make_projs(p, 0);
+        }
+    }
+    // 4. `where` clauses: the `impl`s' first.
+    for idx in 0..g.m.items.len {
+        let Item.Impl(i) = g.m.items[idx] else { continue };
+        let iid = i.id as i64;
+        set_ctx(g, format("impl ", iid), i.span);
+        let Some(ip) = g.impl_ids.get(&iid) else { continue };
+        let k = *ip;
+        let scope = g.tys.traits.impls[k].params.clone();
+        let self_ty = g.tys.traits.impls[k].ty;
+        var assumed: [dyn]names.TyBound = [];
+        var unused: [dyn]names.TyBound = [];
+        var unused2: [dyn]names.TyBound = [];
+        for j in 0..i.wheres.len {
+            let w = g.tree.wheres[g.tree.ids[i.wheres.start + j]];
+            where_pred(g, w, scope[..], self_ty, &assumed, None, &unused, false, false, &unused2, diags);
+        }
+        var ws: [dyn]TyInst = [];
+        for a in assumed {
+            ws.push(TyInst { ty: a.ty, inst: a.inst });
+        }
+        g.tys.traits.impls[k].wheres = ws;
+    }
+    // 5. The `impl`s' associated types and constants.
+    impl_assoc(g, diags);
+    param_bounds(g, later[..], &done, diags);
+    for p in 0..g.tys.params.len {
+        let is_proj = match g.tys.params[p].of {
+            ParamOf.Projection(_) => true,
+            _ => false,
+        };
+        if !is_proj && g.tys.params[p].proj.is_none() && has_assoc_bound(g, p) {
+            g.make_projs(p, 0);
+        }
+    }
+    // The functions' `where`s.
+    var spans: [dyn]names.WhereSpan = [];
+    for idx in 0..g.m.items.len {
+        let Item.Fn(f) = g.m.items[idx] else { continue };
+        let Some(fp) = g.func_ids.get(&f.name.name) else { continue };
+        let id = *fp;
+        if !same_span(g.funcs[id].span, f.name.span) {
+            continue;
+        }
+        set_ctx(g, format("fnsig ", g.funcs[id].key), f.name.span);
+        let scope = g.funcs[id].generics.clone();
+        let self_ty = match g.impl_self(id) {
+            Some(t) => t,
+            None => -1,
+        };
+        var preds: [dyn]i64 = [];
+        if let Some(md) = f.method {
+            if md.trait_.is_none() {
+                for j in 0..md.wheres.len {
+                    preds.push(g.tree.ids[md.wheres.start + j]);
+                }
+            }
+        }
+        for j in 0..f.wheres.len {
+            preds.push(g.tree.ids[f.wheres.start + j]);
+        }
+        var assumed: [dyn]names.TyBound = [];
+        let ig = g.funcs[id].impl_generics;
+        let shared = scope[..ig];
+        let impl_method = match g.funcs[id].trait_fn {
+            Some(TraitFn.Impl(_, _)) => true,
+            _ => false,
+        };
+        var local: [dyn]names.TyBound = [];
+        var local_assume: [dyn]names.TyBound = [];
+        var installed: [dyn]names.PDef = [];
+        var n_installed = 0;
+        var pending = preds;
+        var head = 0;
+        var waited = 0;
+        while head < pending.len {
+            let wi = pending[head];
+            head += 1;
+            let remaining = pending.len - head;
+            let w = g.tree.wheres[wi];
+            if waited < remaining + 1 && remaining > 0 {
+                let sc = mk_scope(g, scope[..], self_ty);
+                var quiet = Diags.new();
+                let rt = g.resolve_in(w.ty, sc, &quiet);
+                if g.tys.contains_error(rt) {
+                    pending.push(wi);
+                    waited += 1;
+                    continue;
+                }
+            }
+            waited = 0;
+            let start = g.tys.traits.assumptions.len - n_installed;
+            let k = assumed.len;
+            where_pred(g, w, scope[..], self_ty, &assumed, Some(shared), &local, impl_method, true, &local_assume, diags);
+            spans.push(names.WhereSpan { f: id, lo: k, hi: assumed.len, span: w.span });
+            var q = installed.len;
+            while q > 0 {
+                q -= 1;
+                g.tys.params[installed[q].p] = installed[q].d.clone();
+            }
+            installed = [];
+            let bd = g.bounded_defs(local[..]);
+            for k5 in 0..bd.len {
+                installed.push(names.PDef { p: bd[k5].p, d: g.tys.params[bd[k5].p].clone() });
+                g.tys.params[bd[k5].p] = bd[k5].d.clone();
+            }
+            var rest: [dyn]TyInst = [];
+            for x in 0..g.tys.traits.assumptions.len {
+                if x < start || x >= start + n_installed {
+                    rest.push(g.tys.traits.assumptions[x]);
+                }
+            }
+            for la in local_assume.iter() {
+                rest.push(TyInst { ty: la.ty, inst: la.inst });
+            }
+            g.tys.traits.assumptions = rest;
+            n_installed = local_assume.len;
+        }
+        var q = installed.len;
+        while q > 0 {
+            q -= 1;
+            g.tys.params[installed[q].p] = installed[q].d.clone();
+        }
+        let n = g.tys.traits.assumptions.len;
+        g.tys.traits.assumptions.truncate(n - n_installed);
+        g.funcs[id].wheres = assumed;
+        g.funcs[id].local_bounds = local;
+        g.funcs[id].local_assumptions = local_assume;
+    }
+    // The `impl`s' functions have their `impl`'s assumptions too.
+    for f in 0..g.funcs.len {
+        if let Some(TraitFn.Impl(i, _)) = g.funcs[f].trait_fn {
+            var w: [dyn]names.TyBound = [];
+            for x in g.tys.traits.impls[i].wheres.iter() {
+                w.push(names.TyBound { ty: x.ty, inst: x.inst });
+            }
+            for x in g.funcs[f].wheres.iter() {
+                w.push(*x);
+            }
+            g.funcs[f].wheres = w;
+        }
+    }
+    g.where_spans = spans;
+}
+
+/// `param_bounds`: each type parameter's bounds with arguments.
+fn param_bounds(g: *Names, todo: []const Todo, done: *collections.HashSet<i64>, diags: *Diags) {
+    for t in todo.iter() {
+        let p = t.p;
+        if done.contains(&p) {
+            continue;
+        }
+        done.insert(p);
+        param_ctx(g, p);
+        let Some(refs0) = g.bound_refs.get(&p) else {
+            var any = false;
+            for i in g.tys.params[p].insts.iter() {
+                if !is_prelude(g.tys.inst_trait(*i)) {
+                    any = true;
+                }
+            }
+            if any {
+                let span = g.tys.params[p].decl;
+                let e: [dyn]i64 = [];
+                g.bound_param(p, e[..], span, 0, diags);
+            }
+            continue;
+        };
+        let refs = refs0.clone();
+        let sc = mk_scope(g, t.scope[..], t.self_ty);
+        let me = g.tys.param(p);
+        var insts: [dyn]i64 = [];
+        var written_insts = g.tys.params[p].written_insts.clone();
+        for r in refs {
+            let Some(res) = g.resolve_bound(r.b, me, sc, diags) else { continue };
+            var at = -1;
+            for k in 0..written_insts.len {
+                let w = written_insts[k];
+                if at < 0 && g.tys.inst_trait(w) == r.tr && g.tys.inst_args(w) == types.NIL && g.tys.inst_bindings(w) == types.NIL {
+                    at = k;
+                }
+            }
+            if at >= 0 {
+                written_insts[at] = res.inst;
+            } else {
+                written_insts.push(res.inst);
+            }
+            insts.push(res.inst);
+            for e in res.extra {
+                insts.push(e);
+            }
+        }
+        g.tys.params[p].written_insts = written_insts;
+        let span = g.tys.params[p].decl;
+        g.bound_param(p, insts[..], span, 0, diags);
+    }
+}
+
+/// `where_pred`: a `where` predicate. `shared`: a function's parameters
+/// shared with its trait or `impl` (`local` gets the bounds its `where`
+/// puts on their projections); `has_la`: whether `local_assume` is given.
+fn where_pred(g: *Names, w: ast.WherePred, scope: []const i64, self_ty: i64, assumed: *[dyn]names.TyBound, shared: Option<[]const i64>, local: *[dyn]names.TyBound, impl_method: bool, has_la: bool, local_assume: *[dyn]names.TyBound, diags: *Diags) {
+    var shared_ps: [dyn]i64 = [];
+    if let Some(sh) = shared {
+        for x in sh {
+            shared_ps.push(x);
+        }
+    }
+    let sc = mk_scope(g, scope, self_ty);
+    let ty = g.resolve_in(w.ty, sc, diags);
+    if g.tys.contains_error(ty) {
+        return;
+    }
+    var insts: [dyn]i64 = [];
+    for k in 0..w.bounds.len {
+        let b = g.tree.bounds[g.tree.ids[w.bounds.start + k]];
+        let bn = format(g.text(b.name.name));
+        if g.trait_named(bn[..], b.name.span).is_none() {
+            let _ = g.trait_ref(b.name, "bound", diags);
+            continue;
+        }
+        if let Some(r) = g.resolve_bound(b, ty, sc, diags) {
+            if g.tys.inst_trait(r.inst) == types.DROP {
+                diags.push(drop_bound(b.span, "a bound"));
+                continue;
+            }
+            insts.push(r.inst);
+            for e in r.extra {
+                insts.push(e);
+            }
+        }
+    }
+    if let Type.Param(p) = g.tys.ty(ty) {
+        var shared_root = false;
+        if shared.is_some() {
+            if let ParamOf.Projection(root) = g.tys.params[p].of {
+                shared_root = has_i64(shared_ps[..], root);
+            }
+        }
+        if shared_root {
+            for i in insts {
+                assumed.push(names.TyBound { ty: ty, inst: i });
+                local.push(names.TyBound { ty: p, inst: i });
+                let saved = g.tys.params[p].clone();
+                var all = g.tys.params[p].insts.clone();
+                all.push(i);
+                let c = g.close_insts(all[..], ty);
+                g.tys.params[p].insts = c.out;
+                g.make_projs(p, 0);
+                g.tys.params[p] = saved;
+            }
+            return;
+        }
+        for i in insts.iter() {
+            let tr = g.tys.inst_trait(*i);
+            if !has_i64(g.tys.params[p].written[..], tr) {
+                g.tys.params[p].written.push(tr);
+            }
+            g.tys.params[p].written_insts.push(*i);
+        }
+        g.bound_param(p, insts[..], w.span, 0, diags);
+        return;
+    }
+    var any_param = g.tys.has_param(ty);
+    if !any_param {
+        for i in insts.iter() {
+            for a in g.tys.elems(g.tys.inst_args(*i)) {
+                if g.tys.has_param(a) {
+                    any_param = true;
+                }
+            }
+            for b in g.tys.binds_of(*i) {
+                if g.tys.has_param(b.b) {
+                    any_param = true;
+                }
+            }
+        }
+    }
+    if !any_param {
+        if impl_method {
+            for i in insts.iter() {
+                if g.tys.satisfies_inst(ty, *i, false).is_err() {
+                    diags.push(Diag.error(w.span, format("`", g.tys.show(ty), "` isn't `", g.inst_text(*i, ty), "`, which this `where` requires")).note(None, format("a bound on a type without parameters is true or false for every use: here it is false")));
+                }
+            }
+            return;
+        }
+        diags.push(Diag.error(w.span, format("a `where` bound must mention the item's type parameters")).note(None, format("`", g.tys.show(ty), "` holds none, so the bound would be true or false for every use")));
+        return;
+    }
+    var own = false;
+    if shared_ps.len > 0 {
+        own = holds_shared(g, ty, shared_ps[..]);
+        if !own {
+            for i in insts.iter() {
+                for a in g.tys.elems(g.tys.inst_args(*i)) {
+                    if holds_shared(g, a, shared_ps[..]) {
+                        own = true;
+                    }
+                }
+            }
+        }
+    }
+    for i in insts {
+        let bare = g.tys.bare_of(i);
+        if has_la && own {
+            local_assume.push(names.TyBound { ty: ty, inst: bare });
+        } else {
+            g.tys.traits.assumptions.push(TyInst { ty: ty, inst: bare });
+        }
+        assumed.push(names.TyBound { ty: ty, inst: i });
+        let tr = g.tys.inst_trait(i);
+        if tr < 0 || tr >= g.tys.traits.defs.len {
+            continue;
+        }
+        let assoc = g.tys.traits.defs[tr].assoc.clone();
+        for a in 0..assoc.len {
+            if g.tys.binding(i, a).is_some() || g.tys.proj_param(ty, bare, a).is_some() {
+                continue;
+            }
+            let root = if scope.len > 0 { scope[0] } else { 0 };
+            let name = format("<", g.tys.show(ty), " as ", g.inst_text(bare, ty), ">.", assoc[a].name);
+            g.tys.params.push(ParamDef { name: name, written: [], bounds: [], span: w.span, decl: w.span, of: ParamOf.Projection(root), insts: [], written_insts: [], proj: Some(types.Proj { owner: ty, inst: bare, k: a }), copy_of: None });
+        }
+    }
+}
+
+fn holds_shared(g: *Names, t: i64, shared_ps: []const i64) -> bool {
+    var ps: [dyn]i64 = [];
+    g.tys.params_in(t, &ps);
+    for p in ps {
+        if has_i64(shared_ps, p) {
+            return true;
+        }
+        if let ParamOf.Projection(r) = g.tys.params[p].of {
+            if has_i64(shared_ps, r) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn module_of_head(g: *const Names, h: Head) -> Option<i64> {
+    match h {
+        Head.Struct(s) => if s < g.struct_spans.len { Some(g.mods.at(g.struct_spans[s].lo as i64)) } else { None },
+        Head.Enum(e) => if e < g.enum_spans.len { Some(g.mods.at(g.enum_spans[e].lo as i64)) } else { None },
+        _ => None,
+    }
+}
+
+fn impl_header(g: *Names, i: i64) -> String {
+    let inst = impl_inst(g, i);
+    let ty = g.tys.traits.impls[i].ty;
+    format("impl ", g.inst_text(inst, ty), " for ", g.tys.show(ty))
+}
+
+fn multi_push(g: *Names, k: i64, idx: i64) {
+    if let Some(v) = g.tys.traits.multi.get(&k) {
+        var l = v.list.clone();
+        l.push(idx);
+        g.tys.traits.multi.insert(k, types.Impls { list: l });
+    } else {
+        g.tys.traits.multi.insert(k, types.Impls { list: one(idx) });
+    }
+}
+
+/// `impl_args`: the `impl`s' trait arguments, then the generic traits'
+/// table with its overlap check, the orphan rule's case (c) and the
+/// rules' refusals.
+fn impl_args(g: *Names, diags: *Diags) {
+    for item_idx in 0..g.m.items.len {
+        let Item.Impl(i) = g.m.items[item_idx] else { continue };
+        let iid = i.id as i64;
+        set_ctx(g, format("impl ", iid), i.span);
+        let Some(ip) = g.impl_ids.get(&iid) else { continue };
+        let idx = *ip;
+        let tid = g.tys.traits.impls[idx].trait_;
+        if tid < 0 {
+            continue;
+        }
+        if g.tys.traits.defs[tid].params.len == 0 {
+            if i.trait_.args.len > 0 {
+                let tn = g.trait_name(tid);
+                diags.push(Diag.error(i.trait_.span, format("`", tn, "` takes no type arguments")).help(format("write `", tn, "`")));
+            }
+            continue;
+        }
+        if g.tys.traits.lang.fn_kind(tid).is_some() {
+            diags.push(
+                Diag.error(impl_word(i.span), format("closures and function values implement `Fn`, `FnMut` and `FnOnce`; a type of yours can't implement `", g.trait_name(tid), "`"))
+                .note(None, format("klc gives them by rule (Rust's `impl`s of them are unstable)"))
+                .help(format("give the type a method, and pass a closure that calls it: `|x| v.apply(x)`")),
+            );
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        let params = g.tys.traits.impls[idx].params.clone();
+        let ty = g.tys.traits.impls[idx].ty;
+        let sc = mk_scope(g, params[..], ty);
+        var bare = i.trait_;
+        bare.bindings = ast.List { start: 0, len: 0 };
+        let Some(r) = g.resolve_bound(bare, ty, sc, diags) else {
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        };
+        let inst = r.inst;
+        g.tys.traits.impls[idx].trait_args = g.tys.inst_args(inst);
+        let head = g.tys.traits.impls[idx].head;
+        let tname = g.trait_name(tid);
+        let shown = g.tys.show(ty);
+        let header = format("impl ", g.inst_text(inst, ty), " for ", shown);
+        let word = impl_word(i.span);
+        let l = g.tys.traits.lang;
+        if l.into == Some(tid) || l.try_into == Some(tid) {
+            let from = if l.into == Some(tid) { "From" } else { "TryFrom" };
+            let what = if l.into == Some(tid) { "Into" } else { "TryInto" };
+            let target = match g.tys.first(g.tys.inst_args(inst)) {
+                Some(a) => g.tys.show(a),
+                None => format("T"),
+            };
+            diags.push(
+                Diag.error(word, format("`", what, "` isn't implemented: implement `", from, "<", shown, "> for ", target, "`, and `", shown, ": ", what, "<", target, ">` follows from it"))
+                .note(None, format("klc gives every type `", what, "<T>` exactly when `T: ", from, "` of it (Rust's blanket `impl`, as a rule)")),
+            );
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        if l.from == Some(tid) {
+            if let Some(a) = g.tys.first(g.tys.inst_args(inst)) {
+                var m: [dyn]Sub = [];
+                if g.tys.unify(ty, a, params[..], &m) {
+                    diags.push(
+                        Diag.error(word, format("`", header, "` conflicts with klc's `impl<T> From<T> for T`"))
+                        .note(None, format("every type converts from itself already: `From.from(x)` with `x` of the type is `x`")),
+                    );
+                    g.tys.traits.impls[idx].trait_ = -1;
+                    continue;
+                }
+            }
+        }
+        let here = g.mods.at(i.span.lo as i64);
+        let tm = g.tys.traits.defs[tid].module;
+        let trait_mod: Option<i64> = if !is_prelude(tid) && (!g.mods.list[tm].builtin || tm == here) { Some(tm) } else { None };
+        let head_mod = module_of_head(g, head);
+        var arg_mod: Option<i64> = None;
+        for a in g.tys.elems(g.tys.inst_args(inst)) {
+            if let Type.Param(_) = g.tys.ty(a) {
+                break;
+            }
+            if let Some(h) = g.tys.head_of(a) {
+                if let Some(m) = module_of_head(g, h) {
+                    if m == here {
+                        arg_mod = Some(m);
+                        break;
+                    }
+                }
+            }
+        }
+        if trait_mod != Some(here) && head_mod != Some(here) && arg_mod.is_none() {
+            var d = Diag.error(word, format("`", header, "` must be in the module of the trait, of the type, or of a type among the trait's arguments"));
+            d = match trait_mod {
+                None => match head_mod {
+                    None => d.note(None, format("`", tname, "` is klc's and ", shown, " is built in")),
+                    Some(hm) => d.note(None, format("`", tname, "` is klc's, and ", shown, " is declared in ", head_mod_name(g, hm))),
+                },
+                Some(t2) => match head_mod {
+                    None => d.note(None, format("`", tname, "` is declared in ", head_mod_name(g, t2), ", and ", shown, " is built in")),
+                    Some(hm) => d.note(None, format("`", tname, "` is declared in ", head_mod_name(g, t2), ", and ", shown, " in ", head_mod_name(g, hm))),
+                },
+            };
+            diags.push(d.note(None, format("so no two modules can give a type the same implementation (Rust's orphan rule, with modules for crates)")));
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        let hk = g.tys.head_key(tid, head);
+        let prev: [dyn]i64 = match g.tys.traits.multi.get(&hk) {
+            Some(v) => v.list.clone(),
+            None => [],
+        };
+        var clash_j = -1;
+        var clash_at = -1;
+        for j in prev {
+            if let Some(at) = g.tys.overlap(idx, j) {
+                clash_j = j;
+                clash_at = at;
+                break;
+            }
+        }
+        if clash_j >= 0 {
+            let mine_lib = g.mods.list[g.mods.at(g.tys.traits.impls[idx].span.lo as i64)].builtin;
+            let other_lib = g.mods.list[g.mods.at(g.tys.traits.impls[clash_j].span.lo as i64)].builtin;
+            let at_shown = g.tys.show(clash_at);
+            if mine_lib && !other_lib {
+                let oh = impl_header(g, clash_j);
+                let kh = impl_header(g, idx);
+                diags.push(
+                    Diag.error(g.tys.traits.impls[clash_j].span, format("`", oh, "` conflicts with klc's `", kh, "` for ", types.a_code(at_shown[..])))
+                    .note(None, format("a type has at most one implementation of a trait instance; two `impl`s overlap when some type would match both (their bounds aren't consulted)")),
+                );
+                g.tys.traits.impls[clash_j].trait_ = -1;
+                var kept: [dyn]i64 = [];
+                if let Some(v) = g.tys.traits.multi.get(&hk) {
+                    for x in v.list.iter() {
+                        if *x != clash_j {
+                            kept.push(*x);
+                        }
+                    }
+                }
+                kept.push(idx);
+                g.tys.traits.multi.insert(hk, types.Impls { list: kept });
+                continue;
+            }
+            let oh = impl_header(g, clash_j);
+            diags.push(
+                Diag.error(word, format("`", header, "` conflicts with `", oh, "` for ", types.a_code(at_shown[..])))
+                .note(Some(g.tys.traits.impls[clash_j].span), format("the other `impl` is here"))
+                .note(None, format("a type has at most one implementation of a trait instance; two `impl`s overlap when some type would match both (their bounds aren't consulted)")),
+            );
+            g.tys.traits.impls[idx].trait_ = -1;
+            continue;
+        }
+        multi_push(g, hk, idx);
+    }
+}
+
+/// `impl_assoc`: the `impl`s' associated types' values and constants.
+fn impl_assoc(g: *Names, diags: *Diags) {
+    for pass in 0..2 {
+        for item_idx in 0..g.m.items.len {
+            let Item.Impl(i) = g.m.items[item_idx] else { continue };
+            let iid = i.id as i64;
+            set_ctx(g, format("impl ", iid), i.span);
+            let Some(ip) = g.impl_ids.get(&iid) else { continue };
+            let idx = *ip;
+            let tid = g.tys.traits.impls[idx].trait_;
+            if tid < 0 {
+                continue;
+            }
+            let td = g.tys.traits.defs[tid].clone();
+            let params = g.tys.traits.impls[idx].params.clone();
+            let ty = g.tys.traits.impls[idx].ty;
+            let sc = mk_scope(g, params[..], ty);
+            if pass == 0 {
+                var v: [dyn]i64 = [];
+                for _ in 0..td.assoc.len {
+                    v.push(types.ERROR);
+                }
+                g.tys.traits.impls[idx].assoc = v;
+            }
+            var quiet = Diags.new();
+            for k in 0..i.assoc.len {
+                let bd = g.tree.bindings[g.tree.ids[i.assoc.start + k]];
+                let nm = format(g.text(bd.name.name));
+                var a = -1;
+                for x in 0..td.assoc.len {
+                    if td.assoc[x].name == nm {
+                        a = x;
+                        break;
+                    }
+                }
+                if a < 0 {
+                    if pass == 0 {
+                        let tname = g.trait_name(tid);
+                        var have: [dyn]String = [];
+                        for x in td.assoc.iter() {
+                            have.push(x.name.clone());
+                        }
+                        var d = Diag.error(bd.name.span, format("`", nm, "` isn't an associated type of trait `", tname, "`"));
+                        if have.len == 0 {
+                            d = d.note(None, format("`", tname, "` has no associated types"));
+                        } else {
+                            d = d.note(None, format("its associated types are: ", quoted(have[..])));
+                        }
+                        diags.push(attrs.did_you_mean(d, nm[..], have[..]));
+                    }
+                    continue;
+                }
+                let te = bd.ty;
+                let ts = g.tree.types[te].span;
+                var t = types.ERROR;
+                if pass == 1 {
+                    let before = diags.list.len;
+                    t = g.resolve_in(te, sc, diags);
+                    if g.tys.contains_error(t) && diags.list.len == before && expr_has_projection(&g.tree, &g.sy, te) {
+                        diags.push(
+                            Diag.error(ts, format("`", g.tys.show(ty), ".", nm, "` is defined through itself"))
+                            .note(None, format("an associated type's value can't depend on itself, through other `impl`s or a growing type (Rust's \"overflow evaluating\")")),
+                        );
+                    }
+                } else {
+                    t = g.resolve_in(te, sc, &quiet);
+                }
+                if pass == 1 && !g.tys.contains_error(t) {
+                    let what = format("`", nm, "`");
+                    if g.valueless(t, ts, what[..], diags) {
+                        let library = g.tys.traits.impls[idx].library;
+                        let view_item = g.tys.view_struct(ty) && g.tys.view_like(t) && !g.tys.closure_held(t) && ((!g.tys.has_param(t) && !g.tys.has_param(ty)) || library);
+                        if !view_item && g.tys.storable_arg(t) != 0 {
+                            let sh = format("`", g.tys.show(t), "`");
+                            diags.push(Diag.error(ts, format("`", nm, "` can't be ", types.a_type(sh[..]), ": an associated type's value is stored, as a type argument is")).note(None, format("it may not be a view (or hold one), `()` or `!`")));
+                            continue;
+                        }
+                    }
+                }
+                g.tys.traits.impls[idx].assoc[a] = t;
+            }
+            if pass == 1 {
+                let os = g.os_module().is_some();
+                let ii = impl_inst(g, idx);
+                let map = g.tys.trait_map(ii, ty);
+                for a in 0..td.assoc.len {
+                    let v = g.tys.traits.impls[idx].assoc[a];
+                    if g.tys.contains_error(v) {
+                        continue;
+                    }
+                    for b0 in td.assoc[a].bounds.iter() {
+                        let b = g.tys.subst_inst(*b0, map[..]);
+                        var at_te = i.trait_.name.span;
+                        for k in 0..i.assoc.len {
+                            let bd = g.tree.bindings[g.tree.ids[i.assoc.start + k]];
+                            if g.text(bd.name.name) == td.assoc[a].name {
+                                at_te = g.tree.types[bd.ty].span;
+                                break;
+                            }
+                        }
+                        let saved = g.tys.listen_begin();
+                        let r = g.tys.satisfies_inst(v, b, os);
+                        let _ = g.tys.listen_end(saved);
+                        if r.is_err() {
+                            let tname = g.trait_name(tid);
+                            let it = g.inst_text(b, v);
+                            diags.push(
+                                Diag.error(at_te, format("`", g.tys.show(v), "` can't be `", td.assoc[a].name, "`: it isn't `", it, "`"))
+                                .note(Some(td.assoc[a].span), format("trait `", tname, "` needs `", td.assoc[a].name, ": ", it, "`")),
+                            );
+                        }
+                    }
+                }
+                var missing: [dyn]String = [];
+                for x in td.assoc.iter() {
+                    var given = false;
+                    for k in 0..i.assoc.len {
+                        let bd = g.tree.bindings[g.tree.ids[i.assoc.start + k]];
+                        if g.text(bd.name.name) == x.name {
+                            given = true;
+                        }
+                    }
+                    if !given {
+                        missing.push(x.name.clone());
+                    }
+                }
+                if missing.len > 0 {
+                    let tname = g.trait_name(tid);
+                    let s = if missing.len == 1 { "" } else { "s" };
+                    diags.push(
+                        Diag.error(i.trait_.name.span, format("`impl ", tname, "` is missing the associated type", s, " ", quoted(missing[..])))
+                        .note(Some(td.span), format("trait `", tname, "` is declared here"))
+                        .help(format("give it its value: `type ", missing[0], " = ...;`")),
+                    );
+                }
+            }
+        }
+    }
+    // The constants.
+    for item_idx in 0..g.m.items.len {
+        let Item.Impl(i) = g.m.items[item_idx] else { continue };
+        let iid = i.id as i64;
+        set_ctx(g, format("impl ", iid), i.span);
+        let Some(ip) = g.impl_ids.get(&iid) else { continue };
+        let idx = *ip;
+        let tid = g.tys.traits.impls[idx].trait_;
+        if tid < 0 {
+            continue;
+        }
+        let td = g.tys.traits.defs[tid].clone();
+        let params = g.tys.traits.impls[idx].params.clone();
+        let ty = g.tys.traits.impls[idx].ty;
+        var map: [dyn]Sub = [];
+        map.push(Sub { p: td.self_param, t: ty });
+        let tas = g.tys.elems(g.tys.traits.impls[idx].trait_args);
+        var k0 = 0;
+        while k0 < td.params.len && k0 < tas.len {
+            map.push(Sub { p: td.params[k0], t: tas[k0] });
+            k0 += 1;
+        }
+        var cs: [dyn]Option<i64> = [];
+        for _ in 0..td.consts.len {
+            cs.push(None);
+        }
+        g.tys.traits.impls[idx].consts = cs;
+        let tname = g.trait_name(tid);
+        var written_names: [dyn]String = [];
+        for j in 0..i.consts.len {
+            let c = g.tree.consts[g.tree.ids[i.consts.start + j]];
+            let cn = format(g.text(c.name.name));
+            written_names.push(cn.clone());
+            var k = -1;
+            for x in 0..td.consts.len {
+                if td.consts[x].name == cn {
+                    k = x;
+                    break;
+                }
+            }
+            if k < 0 {
+                var have: [dyn]String = [];
+                for x in td.consts.iter() {
+                    have.push(x.name.clone());
+                }
+                var d = Diag.error(c.name.span, format("`", cn, "` isn't an associated constant of trait `", tname, "`"));
+                if have.len == 0 {
+                    d = d.note(None, format("`", tname, "` has no associated constants"));
+                } else {
+                    d = d.note(None, format("its constants are: ", quoted(have[..])));
+                }
+                diags.push(attrs.did_you_mean(d, cn[..], have[..]));
+                continue;
+            }
+            if let Head.Enum(e) = g.tys.traits.impls[idx].head {
+                var is_var = false;
+                for v in g.tys.enums[e].variants.iter() {
+                    if v.name == cn {
+                        is_var = true;
+                    }
+                }
+                if is_var {
+                    let en = g.tys.enums[e].name.clone();
+                    diags.push(Diag.error(c.name.span, format("`", cn, "` is a variant of `", en, "`: `", en, ".", cn, "` would mean the variant")).help(format("the trait's constant is reached as `<E as Trait>.NAME`; rename the variant to give it here")));
+                    continue;
+                }
+            }
+            let sc = mk_scope(g, params[..], ty);
+            let written = g.resolve_in(c.ty, sc, diags);
+            let want = g.tys.subst(td.consts[k].ty, map[..]);
+            if !g.tys.contains_error(written) && !g.tys.contains_error(want) && written != want {
+                let ws = g.tys.show(want);
+                diags.push(Diag.error(g.tree.types[c.ty].span, format("`", cn, "` is ", types.a_code(ws[..]), " in trait `", tname, "`, so here too")).note(Some(td.consts[k].span), format("the trait's constant is declared here")));
+                continue;
+            }
+            let Some(v) = c.value else { continue };
+            let vi = g.tys.traits.values.len;
+            g.tys.traits.values.push(types.ConstValue { name: cn.clone(), ty: want, params: params.clone(), self_ty: Some(ty), span: c.name.span });
+            g.const_exprs.push(v);
+            g.tys.traits.impls[idx].consts[k] = Some(vi);
+        }
+        var missing: [dyn]String = [];
+        for k in 0..td.consts.len {
+            let x = td.consts[k].clone();
+            var named = false;
+            for w in written_names.iter() {
+                if *w == x.name {
+                    named = true;
+                }
+            }
+            if x.default.is_none() && g.tys.traits.impls[idx].consts[k].is_none() && !named {
+                missing.push(x.name.clone());
+            }
+        }
+        if missing.len > 0 {
+            let s = if missing.len == 1 { "" } else { "s" };
+            diags.push(
+                Diag.error(i.trait_.name.span, format("`impl ", tname, "` is missing the constant", s, " ", quoted(missing[..])))
+                .note(Some(td.span), format("trait `", tname, "` is declared here"))
+                .help(format("give it its value: `let ", missing[0], ": ... = ...;`")),
+            );
+        }
+    }
+}
+
+fn quoted(xs: []const String) -> String {
+    var out: [dyn]String = [];
+    for x in xs.iter() {
+        out.push(format("`", x, "`"));
+    }
+    names.join(out[..], ", ")
+}
+
+fn opt_trait(g: *Names, k: str) -> Option<i64> {
+    let Some(s) = g.sy.find(k) else { return None };
+    match g.trait_ids.get(&s) {
+        Some(t) => Some(*t),
+        None => None,
+    }
+}
+
+fn opt_struct(g: *Names, k: str) -> Option<i64> {
+    let Some(s) = g.sy.find(k) else { return None };
+    match g.struct_ids.get(&s) {
+        Some(t) => Some(*t),
+        None => None,
+    }
+}
+
+fn opt_func(g: *Names, k: str) -> Option<i64> {
+    let Some(s) = g.sy.find(k) else { return None };
+    match g.func_ids.get(&s) {
+        Some(t) => Some(*t),
+        None => None,
+    }
+}
+
+/// `lang_traits`: klc's traits the operations reach by identity.
+pub fn lang_traits(g: *Names) -> types.LangTraits {
+    let ns: [10]str = ["Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr"];
+    var l = types.LangTraits.new();
+    for k in 0..10 {
+        let a = format("$ops.", ns[k]);
+        l.binary[k] = opt_trait(g, a[..]);
+        let b = format("$ops.", ns[k], "Assign");
+        l.assign[k] = opt_trait(g, b[..]);
+    }
+    l.neg = opt_trait(g, "$ops.Neg");
+    l.not = opt_trait(g, "$ops.Not");
+    l.index = opt_trait(g, "$ops.Index");
+    l.index_mut = opt_trait(g, "$ops.IndexMut");
+    l.from = opt_trait(g, "$prelude.From");
+    l.into = opt_trait(g, "$prelude.Into");
+    l.try_from = opt_trait(g, "$prelude.TryFrom");
+    l.try_into = opt_trait(g, "$prelude.TryInto");
+    l.try_from_int_error = opt_struct(g, "$num.TryFromIntError");
+    l.iterator = opt_trait(g, "$prelude.Iterator");
+    l.sum = opt_trait(g, "$iter.Sum");
+    l.product = opt_trait(g, "$iter.Product");
+    l.sum_of = opt_func(g, "$iter.sum_of");
+    l.product_of = opt_func(g, "$iter.product_of");
+    l.sum_ref_of = opt_func(g, "$iter.sum_ref_of");
+    l.product_ref_of = opt_func(g, "$iter.product_ref_of");
+    l.into_iter = opt_struct(g, "$iter.IntoIter");
+    l.box_iter = opt_struct(g, "$iter.BoxIter");
+    l.fn_once = opt_trait(g, "$prelude.FnOnce");
+    l.fn_mut = opt_trait(g, "$prelude.FnMut");
+    l.fn_ = opt_trait(g, "$prelude.Fn");
+    l.from_iterator = opt_trait(g, "$prelude.FromIterator");
+    l.double_ended = opt_trait(g, "$prelude.DoubleEndedIterator");
+    l.collect_option = opt_func(g, "$iter.collect_option");
+    l.collect_result = opt_func(g, "$iter.collect_result");
+    l.unzip_of = opt_func(g, "$iter.unzip_of");
+    l
+}
+
+fn one(x: i64) -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    v.push(x);
+    v
+}
+
+fn type_args(k: ast.TypeKind) -> List {
+    match k {
+        ast.TypeKind.Generic(_, a) => a,
+        ast.TypeKind.Tuple(a) => a,
+        _ => List { start: 0, len: 0 },
+    }
+}
+
+/// `names::shown_msg`: a key as a message shows it.
+fn shown_msg(key: str) -> String {
+    var s = hir.shown(key);
+    for pre in ["$iter.", "$ops.", "$num.", "$slice."] {
+        s = names.replace_all(s[..], pre, pre[1..]);
+    }
+    s
+}
+
+/// `dyntrait::dispatch`: how each trait method is called (the trait
+/// tables'; a `dyn` call's check is SH4b's).
+pub fn dispatch(g: *Names) {
+    for t in 0..g.tys.traits.defs.len {
+        let me = g.tys.traits.defs[t].self_param;
+        for mi in 0..g.tys.traits.defs[t].methods.len {
+            let f = g.tys.traits.defs[t].methods[mi].func;
+            let k = match g.funcs[f].recv {
+                None => types.Dispatch.NoRecv,
+                Some(r) => {
+                    if g.funcs[f].generics.len > g.funcs[f].impl_generics {
+                        types.Dispatch.Generic
+                    } else if g.funcs[f].local_bounds.len > 0 || g.funcs[f].local_assumptions.len > 0 || g.funcs[f].wheres.len > 0 {
+                        types.Dispatch.Where
+                    } else if names_self(g, f, me) {
+                        types.Dispatch.SelfIn
+                    } else {
+                        match r {
+                            ast.Recv.Ref => types.Dispatch.Ref,
+                            ast.Recv.Mut => types.Dispatch.Mut,
+                            ast.Recv.Value => types.Dispatch.Value,
+                        }
+                    }
+                }
+            };
+            g.tys.traits.defs[t].methods[mi].dispatch = k;
+        }
+    }
+}
+
+/// Whether function `f`'s parameters after the first, or its result,
+/// name parameter `me`.
+fn names_self(g: *Names, f: i64, me: i64) -> bool {
+    var ts: [dyn]i64 = [];
+    for k in 1..g.funcs[f].params.len {
+        ts.push(g.funcs[f].params[k]);
+    }
+    ts.push(g.funcs[f].ret);
+    for t in ts.iter() {
+        var ps: [dyn]i64 = [];
+        g.tys.params_in(*t, &ps);
+        if has_i64(ps[..], me) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The item a trait step is at (`Names.ctx_label`): a pending answer there
+/// makes it pending.
+fn set_ctx(g: *Names, label: String, at: Span) {
+    g.ctx_label = label;
+    g.ctx_at = at;
+}
+
+pub fn clear_ctx(g: *Names) {
+    g.ctx_label = [];
+}
+
+/// A type parameter's item, as `set_ctx` labels it.
+fn param_ctx(g: *Names, p: i64) {
+    let at = g.tys.params[p].decl;
+    match g.tys.params[p].of {
+        ParamOf.Func(f) => set_ctx(g, format("fnsig ", g.funcs[f].key), at),
+        ParamOf.TraitImpl(i) => set_ctx(g, format("impl ", g.tys.traits.impls[i].key), at),
+        ParamOf.Trait(t) => set_ctx(g, format("trait ", g.tys.traits.defs[t].name), at),
+        ParamOf.TraitParam(t) => set_ctx(g, format("trait ", g.tys.traits.defs[t].name), at),
+        _ => clear_ctx(g),
+    }
+}

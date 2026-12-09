@@ -68,16 +68,47 @@ impl Canon {
             ParamOf.Struct(s) => owner = format("struct ", if s < t.structs.len { t.structs[s].name[..] } else { "?" }),
             ParamOf.Enum(e) => owner = format("enum ", if e < t.enums.len { t.enums[e].name[..] } else { "?" }),
             ParamOf.Impl(s) => owner = format("impl ", s.lo),
-            ParamOf.Trait(x) => owner = format("trait ?trait", x),
-            ParamOf.TraitImpl(i) => owner = format("trait impl ", i),
-            ParamOf.TraitParam(x) => owner = format("trait param ?trait", x),
+            ParamOf.Trait(x) => owner = format("trait ", self.trait_name(t, x)),
+            ParamOf.TraitImpl(i) => owner = format("trait impl ", if i >= 0 && i < t.traits.impls.len { t.traits.impls[i].key } else { 0 }),
+            ParamOf.TraitParam(x) => owner = format("trait param ", self.trait_name(t, x)),
             ParamOf.Projection(q) => owner = format("projection of ", self.param(t, q)),
+        }
+        var proj: String = [];
+        if let Some(pj) = t.params[p].proj {
+            proj = format(" proj(", self.ty(t, pj.owner), ", ", self.inst(t, pj.inst), ", ", pj.k, ")");
         }
         var copy: String = [];
         if let Some(q) = t.params[p].copy_of {
             copy = format(" copy_of(", self.param(t, q), ")");
         }
-        format(t.params[p].name, "@(", owner, ")", copy)
+        format(t.params[p].name, "@(", owner, ")", proj, copy)
+    }
+
+    pub fn trait_name(self, t: *const Tys, x: i64) -> String {
+        if x >= 0 && x < t.traits.defs.len {
+            return t.traits.defs[x].name.clone();
+        }
+        if x < 0 {
+            return format("?trait18446744073709551615");
+        }
+        format("?trait", x)
+    }
+
+    /// A `TraitInst`: `Name<args; k=T, ...>`.
+    pub fn inst(self, t: *const Tys, i: i64) -> String {
+        var bs: [dyn]String = [];
+        for p in t.elems(t.inst_bindings(i)) {
+            bs.push(format(t.nodes[p].a, "=", self.ty(t, t.nodes[p].b)));
+        }
+        format(self.trait_name(t, t.inst_trait(i)), "<", self.tys_list(t, t.inst_args(i)), "; ", names.join(bs[..], ", "), ">")
+    }
+
+    pub fn dyn_trait(self, t: *const Tys, dt: i64) -> String {
+        var ss: [dyn]String = [];
+        for s in t.elems(t.nodes[dt].b) {
+            ss.push(self.inst(t, s));
+        }
+        format("dyn ", self.inst(t, t.nodes[dt].a), " + [", names.join(ss[..], ", "), "]")
     }
 
     pub fn struct_name(self, t: *const Tys, id: i64) -> String {
@@ -171,8 +202,8 @@ impl Canon {
             Type.Struct(id) => append(o, "S[", self.struct_name(t, id), "]"),
             Type.Enum(id) => append(o, "E[", self.enum_name(t, id), "]"),
             Type.Tagged(id) => append(o, "T[", self.enum_name(t, id), "]"),
-            Type.DynPtr(_, v) => append(o, "*", view_name(v), " dyn ?"),
-            Type.Erased(_) => append(o, "erased ?"),
+            Type.DynPtr(dt, v) => append(o, "*", view_name(v), " ", self.dyn_trait(t, dt)),
+            Type.Erased(dt) => append(o, "erased ", self.dyn_trait(t, dt)),
         }
     }
 }
@@ -433,7 +464,7 @@ fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
 fn pend_name(p: Pend) -> str {
     match p {
         Pend.No => "-",
-        Pend.A2 => "a2",
+        Pend.Dyn => "SH4b",
         Pend.Const => "const",
     }
 }
@@ -602,7 +633,37 @@ pub fn sigs(o: *String, c: *Collected) {
             }
             append(o, cn.param(t, f.generics[i]));
         }
-        append(o, "] impl_generics ", f.impl_generics, " trait_fn - wheres [] local_bounds [] local_assumptions [] recv ");
+        append(o, "] impl_generics ", f.impl_generics, " trait_fn ");
+        match f.trait_fn {
+            Some(names.TraitFn.Decl(tr, i)) => append(o, "decl ", cn.trait_name(t, tr), " ", i),
+            Some(names.TraitFn.Impl(i, m)) => {
+                append(o, "impl ", i, " ");
+                usize_text(o, m);
+            }
+            None => append(o, "-"),
+        }
+        append(o, " wheres [");
+        for i in 0..f.wheres.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.ty(t, f.wheres[i].ty), ": ", cn.inst(t, f.wheres[i].inst));
+        }
+        append(o, "] local_bounds [");
+        for i in 0..f.local_bounds.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, f.local_bounds[i].ty), ": ", cn.inst(t, f.local_bounds[i].inst));
+        }
+        append(o, "] local_assumptions [");
+        for i in 0..f.local_assumptions.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.ty(t, f.local_assumptions[i].ty), ": ", cn.inst(t, f.local_assumptions[i].inst));
+        }
+        append(o, "] recv ");
         recv_debug(o, f.recv);
         append(o, "\n");
         if let Some(ri) = f.regions {
@@ -648,6 +709,7 @@ pub fn sigs(o: *String, c: *Collected) {
         opt_i64(o, gl.attrs.align);
         append(o, " } extern ", gl.extern_, "\n");
     }
+    traits_text(o, &cn, t);
     for p in 0..t.params.len {
         append(o, "param ", p, " ", cn.param(t, p), " written ");
         trait_ids(o, t.params[p].written[..]);
@@ -658,7 +720,7 @@ pub fn sigs(o: *String, c: *Collected) {
         sp(o, t.params[p].span);
         append(o, " decl ");
         sp(o, t.params[p].decl);
-        append(o, " insts [] written_insts []\n");
+        append(o, " insts [", insts_text(&cn, t, t.params[p].insts[..]), "] written_insts [", insts_text(&cn, t, t.params[p].written_insts[..]), "]\n");
     }
     var tables: [dyn]String = [];
     for k in g.struct_ids.keys() {
@@ -706,6 +768,22 @@ pub fn sigs(o: *String, c: *Collected) {
     }
     sorted_lines(o, &tables);
     tables = [];
+    for k in g.trait_ids.keys() {
+        var l: String = [];
+        append(&l, "trait-id ");
+        dump.dstr(&l, g.sy.text(k));
+        append(&l, " ", *g.trait_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    for k in g.impl_ids.keys() {
+        var l: String = [];
+        append(&l, "impl-id ", k, " ", *g.impl_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
     for k in g.impl_params.keys() {
         var l: String = [];
         append(&l, "impl-params ", k, " ");
@@ -721,6 +799,22 @@ pub fn sigs(o: *String, c: *Collected) {
             }
             None => append(&l, "None"),
         }
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    // (klc prints each bound's tree too: the harness compares the traits.)
+    for k in g.bound_refs.keys() {
+        var l: String = [];
+        append(&l, "bound-refs ", cn.param(t, k), " [");
+        let rs = g.bound_refs.get(&k).unwrap();
+        for i in 0..rs.len {
+            if i > 0 {
+                append(&l, ", ");
+            }
+            dump.dstr(&l, cn.trait_name(t, rs[i].tr)[..]);
+        }
+        append(&l, "]");
         tables.push(l);
     }
     sorted_lines(o, &tables);
@@ -756,6 +850,60 @@ pub fn sigs(o: *String, c: *Collected) {
         span_debug(o, g.length_errors[i]);
     }
     append(o, "]\n");
+    append(o, "pending_mixed [");
+    for i in 0..g.pending_mixed.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let pm = &g.pending_mixed[i];
+        var l: String = [];
+        append(&l, if pm.b == 0 { "Some(Option)" } else { "Some(Result)" }, " (", cn.tys_list(t, pm.args), ") @");
+        sp(&l, pm.span);
+        dump.dstr(o, l[..]);
+    }
+    append(o, "] dyn_pending []\nwhere_spans [");
+    for i in 0..g.where_spans.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let w = &g.where_spans[i];
+        append(o, "(", w.f, ", ", w.lo, "..", w.hi, ", ");
+        span_debug(o, w.span);
+        append(o, ")");
+    }
+    append(o, "]\nproj_stops [");
+    for i in 0..g.proj_stops.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let ps = &g.proj_stops[i];
+        var l: String = [];
+        append(&l, cn.param(t, ps.root), " ", cn.param(t, ps.last), " ", ps.limit);
+        dump.dstr(o, l[..]);
+    }
+    append(o, "]\nasserted [");
+    for i in 0..g.asserted.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let a = &g.asserted[i];
+        var l: String = [];
+        head_debug(&l, a.head);
+        append(&l, " ", cn.trait_name(t, a.tr), " @");
+        sp(&l, a.span);
+        append(&l, " ", cn.ty(t, a.ty));
+        dump.dstr(o, l[..]);
+    }
+    append(o, "] missing [");
+    for i in 0..g.missing.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", g.missing[i].imp, ", ");
+        i64s(o, g.missing[i].idx[..]);
+        append(o, ")");
+    }
+    append(o, "] const_exprs ", g.const_exprs.len, "\n");
     append(o, "expansion_edges [");
     for i in 0..g.expansion_edges.len {
         if i > 0 {
@@ -812,4 +960,321 @@ pub fn sigs(o: *String, c: *Collected) {
     for p in g.pending.iter() {
         append(o, "pending ", pend_name(p.why), if p.own { " own " } else { " lib " }, p.label, "\n");
     }
+}
+
+/// A `usize` field that klk keeps as -1 for `usize::MAX`.
+fn usize_text(o: *String, x: i64) {
+    if x < 0 {
+        append(o, "18446744073709551615");
+    } else {
+        append(o, x);
+    }
+}
+
+fn insts_text(cn: *const Canon, t: *const Tys, xs: []const i64) -> String {
+    var o: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&o, ", ");
+        }
+        append(&o, cn.inst(t, xs[i]));
+    }
+    o
+}
+
+fn opt_ty(cn: *const Canon, t: *const Tys, x: Option<i64>) -> String {
+    match x {
+        Some(y) => cn.ty(t, y),
+        None => format("-"),
+    }
+}
+
+/// A `Head` as Rust's `{:?}` shows it.
+fn head_debug(o: *String, h: types.Head) {
+    match h {
+        types.Head.Struct(id) => append(o, "Struct(", id, ")"),
+        types.Head.Enum(id) => append(o, "Enum(", id, ")"),
+        types.Head.Int(i) => append(o, "Int(", int_debug(i), ")"),
+        types.Head.Bool => append(o, "Bool"),
+        types.Head.F64 => append(o, "F64"),
+        types.Head.String => append(o, "String"),
+        types.Head.Array(n) => append(o, "Array(", n, ")"),
+        types.Head.Dyn => append(o, "Dyn"),
+        types.Head.Box => append(o, "Box"),
+        types.Head.BoxSlice => append(o, "BoxSlice"),
+        types.Head.Option => append(o, "Option"),
+        types.Head.Result => append(o, "Result"),
+        types.Head.Tuple(n) => append(o, "Tuple(", n, ")"),
+        types.Head.RawPtr => append(o, "RawPtr"),
+        types.Head.RawSlice => append(o, "RawSlice"),
+        types.Head.Range(b) => append(o, "Range(", b.name(), ")"),
+    }
+}
+
+/// A `Traits.table` key's head (`Tys::head_key`'s second part).
+fn key_head_debug(o: *String, t: *const Tys, hk: i64) {
+    let code = t.nodes[hk].a - 1000;
+    let v = t.nodes[hk].b;
+    match code {
+        0 => append(o, "Struct(", v, ")"),
+        1 => append(o, "Enum(", v, ")"),
+        2 => append(o, "Int(", int_debug(IntTy.all()[v]), ")"),
+        3 => append(o, "Bool"),
+        4 => append(o, "F64"),
+        5 => append(o, "String"),
+        6 => append(o, "Array(", v, ")"),
+        7 => append(o, "Dyn"),
+        8 => append(o, "Box"),
+        9 => append(o, "BoxSlice"),
+        10 => append(o, "Option"),
+        11 => append(o, "Result"),
+        12 => append(o, "Tuple(", v, ")"),
+        13 => append(o, "RawPtr"),
+        14 => append(o, "RawSlice"),
+        _ => append(o, "Range(", if v == 0 { "Range" } else { "RangeInclusive" }, ")"),
+    }
+}
+
+fn dispatch_debug(d: types.Dispatch) -> str {
+    match d {
+        types.Dispatch.Unknown => "Unknown",
+        types.Dispatch.Ref => "Ref",
+        types.Dispatch.Mut => "Mut",
+        types.Dispatch.Value => "Value",
+        types.Dispatch.NoRecv => "NoRecv",
+        types.Dispatch.Generic => "Generic",
+        types.Dispatch.Where => "Where",
+        types.Dispatch.SelfIn => "SelfIn",
+    }
+}
+
+fn opt_debug(o: *String, x: Option<i64>, wrap: str) {
+    match x {
+        Some(v) => {
+            if wrap.len > 0 {
+                append(o, "Some(", wrap, "(", v, "))");
+            } else {
+                append(o, "Some(", v, ")");
+            }
+        }
+        None => append(o, "None"),
+    }
+}
+
+/// dump_hir.rs's `traits`: the traits, the `impl`s and their tables.
+fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
+    let tr = &t.traits;
+    for k in 0..tr.defs.len {
+        let d = &tr.defs[k];
+        append(o, "trait ", k, " ");
+        dump.dstr(o, d.name[..]);
+        append(o, " public ", d.public, " @");
+        sp(o, d.span);
+        append(o, " module ", d.module, " supers [");
+        for i in 0..d.supers.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, "TraitId(", d.supers[i], ")");
+        }
+        append(o, "] self ", cn.param(t, d.self_param), " params [");
+        for i in 0..d.params.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, d.params[i]));
+        }
+        append(o, "] defaults [");
+        for i in 0..d.defaults.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, opt_ty(cn, t, d.defaults[i]));
+        }
+        append(o, "] view_targets [");
+        for i in 0..d.view_targets.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, opt_ty(cn, t, d.view_targets[i]));
+        }
+        append(o, "] super_insts [", insts_text(cn, t, d.super_insts[..]), "]\n");
+        for m in d.methods.iter() {
+            append(o, "  method ");
+            dump.dstr(o, m.name[..]);
+            append(o, " ", cn.fname(m.func), " provided ", m.provided, " recv ", m.recv, " ", dispatch_debug(m.dispatch), "\n");
+        }
+        for a in d.assoc.iter() {
+            append(o, "  assoc ");
+            dump.dstr(o, a.name[..]);
+            append(o, " @");
+            sp(o, a.span);
+            append(o, " [", insts_text(cn, t, a.bounds[..]), "]\n");
+        }
+        for a in d.consts.iter() {
+            append(o, "  const ");
+            dump.dstr(o, a.name[..]);
+            append(o, " @");
+            sp(o, a.span);
+            append(o, " ", cn.ty(t, a.ty), " ");
+            opt_debug(o, a.default, "");
+            append(o, "\n");
+        }
+    }
+    for k in 0..tr.impls.len {
+        let im = &tr.impls[k];
+        append(o, "impl ", k, " ", cn.trait_name(t, im.trait_), " for ", cn.ty(t, im.ty), " head ");
+        head_debug(o, im.head);
+        append(o, " params [");
+        for i in 0..im.params.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, im.params[i]));
+        }
+        append(o, "] methods [");
+        for i in 0..im.methods.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            if im.methods[i] < 0 {
+                append(o, "-");
+            } else {
+                append(o, cn.fname(im.methods[i]));
+            }
+        }
+        append(o, "] module ", im.module, " @");
+        sp(o, im.span);
+        append(o, " trait@");
+        sp(o, im.trait_span);
+        append(o, " derived ", im.derived, " key ", im.key, " args [", cn.tys_list(t, im.trait_args), "] assoc [", cn.tys(t, im.assoc[..]), "] consts [");
+        for i in 0..im.consts.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            opt_debug(o, im.consts[i], "");
+        }
+        append(o, "] wheres [");
+        for i in 0..im.wheres.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.ty(t, im.wheres[i].ty), ": ", cn.inst(t, im.wheres[i].inst));
+        }
+        append(o, "] library ", im.library, "\n");
+    }
+    var tb: [dyn]String = [];
+    for k in tr.table.keys() {
+        var l: String = [];
+        append(&l, "trait-table ", cn.trait_name(t, t.nodes[k].b), " ");
+        key_head_debug(&l, t, t.nodes[k].c);
+        append(&l, " ", *tr.table.get(&k).unwrap());
+        tb.push(l);
+    }
+    sorted_lines(o, &tb);
+    tb = [];
+    for k in tr.multi.keys() {
+        var l: String = [];
+        append(&l, "trait-multi ", cn.trait_name(t, t.nodes[k].b), " ");
+        key_head_debug(&l, t, t.nodes[k].c);
+        append(&l, " ");
+        i64s(&l, tr.multi.get(&k).unwrap().list[..]);
+        tb.push(l);
+    }
+    sorted_lines(o, &tb);
+    for a in tr.assumptions.iter() {
+        append(o, "assumption ", cn.ty(t, a.ty), ": ", cn.inst(t, a.inst), "\n");
+    }
+    for k in 0..tr.values.len {
+        let v = &tr.values[k];
+        append(o, "value ", k, " ");
+        dump.dstr(o, v.name[..]);
+        append(o, " ", cn.ty(t, v.ty), " params [");
+        for i in 0..v.params.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, v.params[i]));
+        }
+        append(o, "] self ", opt_ty(cn, t, v.self_ty), " @");
+        sp(o, v.span);
+        append(o, "\n");
+    }
+    append(o, "proj-count ", t.proj_seen, "\n");
+    tb = [];
+    for k in t.proj_ix.keys() {
+        let k2 = t.nodes[k].c;
+        var l: String = [];
+        append(&l, "proj ", cn.ty(t, t.nodes[k].b), " ", cn.inst(t, t.nodes[k2].b), " ", t.nodes[k2].c, " -> ", cn.param(t, *t.proj_ix.get(&k).unwrap()));
+        tb.push(l);
+    }
+    sorted_lines(o, &tb);
+    let lg = &tr.lang;
+    append(o, "lang LangTraits { binary: [");
+    for i in 0..10 {
+        if i > 0 {
+            append(o, ", ");
+        }
+        opt_debug(o, lg.binary[i], "TraitId");
+    }
+    append(o, "], assign: [");
+    for i in 0..10 {
+        if i > 0 {
+            append(o, ", ");
+        }
+        opt_debug(o, lg.assign[i], "TraitId");
+    }
+    append(o, "], neg: ");
+    opt_debug(o, lg.neg, "TraitId");
+    append(o, ", not: ");
+    opt_debug(o, lg.not, "TraitId");
+    append(o, ", index: ");
+    opt_debug(o, lg.index, "TraitId");
+    append(o, ", index_mut: ");
+    opt_debug(o, lg.index_mut, "TraitId");
+    append(o, ", from: ");
+    opt_debug(o, lg.from, "TraitId");
+    append(o, ", into: ");
+    opt_debug(o, lg.into, "TraitId");
+    append(o, ", try_from: ");
+    opt_debug(o, lg.try_from, "TraitId");
+    append(o, ", try_into: ");
+    opt_debug(o, lg.try_into, "TraitId");
+    append(o, ", try_from_int_error: ");
+    opt_debug(o, lg.try_from_int_error, "");
+    append(o, ", iterator: ");
+    opt_debug(o, lg.iterator, "TraitId");
+    append(o, ", sum: ");
+    opt_debug(o, lg.sum, "TraitId");
+    append(o, ", product: ");
+    opt_debug(o, lg.product, "TraitId");
+    append(o, ", sum_of: ");
+    opt_debug(o, lg.sum_of, "");
+    append(o, ", product_of: ");
+    opt_debug(o, lg.product_of, "");
+    append(o, ", sum_ref_of: ");
+    opt_debug(o, lg.sum_ref_of, "");
+    append(o, ", product_ref_of: ");
+    opt_debug(o, lg.product_ref_of, "");
+    append(o, ", into_iter: ");
+    opt_debug(o, lg.into_iter, "");
+    append(o, ", box_iter: ");
+    opt_debug(o, lg.box_iter, "");
+    append(o, ", fn_once: ");
+    opt_debug(o, lg.fn_once, "TraitId");
+    append(o, ", fn_mut: ");
+    opt_debug(o, lg.fn_mut, "TraitId");
+    append(o, ", fn_: ");
+    opt_debug(o, lg.fn_, "TraitId");
+    append(o, ", from_iterator: ");
+    opt_debug(o, lg.from_iterator, "TraitId");
+    append(o, ", double_ended: ");
+    opt_debug(o, lg.double_ended, "TraitId");
+    append(o, ", collect_option: ");
+    opt_debug(o, lg.collect_option, "");
+    append(o, ", collect_result: ");
+    opt_debug(o, lg.collect_result, "");
+    append(o, ", unzip_of: ");
+    opt_debug(o, lg.unzip_of, "");
+    append(o, " }\n");
 }

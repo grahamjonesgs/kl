@@ -20,93 +20,13 @@ use cabi;
 use names.{Names, CheckOptions, Scope, bare, c_symbol, new_names};
 use regions.{DeclLts};
 use regions;
+use traits;
 
 /// `collect`'s result: the table and each function's regions (`FnSig.regions`
 /// indexes `regions`).
 pub struct Collected {
     g: Names,
     regions: [dyn]FnRegions,
-}
-
-/// Is an `impl Trait for Type` (trait `tn`) one SH2a1 must keep `has_drop`
-/// or `is_iterator` from answering? Its type's struct or enum code.
-fn impl_head(g: *Names, im: ast.ImplDecl) -> i64 {
-    let te = g.tree.types[im.head];
-    var n: String = [];
-    var at = te.span;
-    match te.kind {
-        TypeKind.Name(s) => n = format(g.sy.text(s)),
-        TypeKind.Generic(id, _) => {
-            n = format(g.sy.text(id.name));
-            at = id.span;
-        }
-        _ => return -1,
-    }
-    let k = g.key_sym(n[..], at);
-    if let Some(id) = g.struct_ids.get(&k) {
-        return names.owner_struct(*id);
-    }
-    if let Some(id) = g.enum_ids.get(&k) {
-        return names.owner_enum(*id);
-    }
-    -1
-}
-
-/// The trait steps SH2a1 leaves to SH2a2: the traits' names (for
-/// `collect_fns`' clash), and the types an `impl Drop` or `impl Iterator`
-/// is for (so that `has_drop`/`is_iterator` pend rather than answer).
-fn trait_names(g: *Names) {
-    var k = 0;
-    for idx in 0..g.m.items.len {
-        let item = g.m.items[idx];
-        match item {
-            Item.Trait(t) => {
-                g.trait_ids.insert(t.name.name, k);
-                k += 1;
-                let n = format(g.sy.text(t.name.name));
-                g.pend(format("trait ", n), Pend.A2, t.name.span);
-            }
-            Item.Impl(im) => {
-                g.pend(format("impl ", im.id), Pend.A2, im.trait_.span);
-                let tn = format(g.sy.text(im.trait_.name.name));
-                let b = format(bare(tn[..]));
-                let code = impl_head(g, im);
-                if code >= 0 {
-                    if b == "Drop" {
-                        g.tys.a2_drop.insert(code);
-                    }
-                    if b == "Iterator" {
-                        g.tys.a2_iter.insert(code);
-                    }
-                }
-            }
-            // (A struct's or enum's derives are a trait step's: their
-            // diagnostics wait with the item, which is still compared.)
-            Item.Struct(sd) => {
-                if has_derive(g, sd.attrs) {
-                    let n = format(g.sy.text(sd.name.name));
-                    g.pend(format("derive ", n), Pend.A2, sd.name.span);
-                }
-            }
-            Item.Enum(ed) => {
-                if has_derive(g, ed.attrs) {
-                    let n = format(g.sy.text(ed.name.name));
-                    g.pend(format("derive ", n), Pend.A2, ed.name.span);
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn has_derive(g: *Names, attrs: ast.List) -> bool {
-    for i in 0..attrs.len {
-        let a = g.tree.attrs[g.tree.ids[attrs.start + i]];
-        if g.sy.text(a.name.name) == "derive" {
-            return true;
-        }
-    }
-    false
 }
 
 fn generic_fn_refusals(g: *Names, f: FnDecl, diags: *Diags) {
@@ -579,7 +499,15 @@ fn same_span(a: Span, b: Span) -> bool {
 }
 
 /// The function signatures (collect's step 4).
-fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, diags: *Diags) {
+/// A signature whose one-input rule waits for the traits' view targets.
+struct LaterOne {
+    id: i64,
+    at: Span,
+    names: [dyn]String,
+    taken: [dyn]String,
+}
+
+fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]LaterOne, diags: *Diags) {
     for idx in 0..g.m.items.len {
         let item = g.m.items[idx];
         let Item.Fn(f) = item else { continue };
@@ -591,31 +519,30 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, diags: *Diags)
         let key = g.funcs[id].key.clone();
         let label = format("fnsig ", key);
         g.tys.pend = Pend.No;
-        let gens = g.funcs[id].generics.clone();
-        let gl = g.tys.list(gens[..]);
-        var self_ty = -1;
-        if let Some(m) = g.funcs[id].method {
-            if g.funcs[id].impl_generics > 0 {
-                var args: [dyn]i64 = [];
-                for i in 0..g.funcs[id].impl_generics {
-                    args.push(g.tys.param(gens[i]));
+        // A function of an `impl` refused at its header: its signature
+        // isn't looked at.
+        if let Some(names.TraitFn.Impl(ix, _)) = g.funcs[id].trait_fn {
+            if g.tys.traits.impls[ix].trait_ < 0 {
+                var ps: [dyn]i64 = [];
+                for _ in 0..f.params.len {
+                    ps.push(types.ERROR);
                 }
-                let al = g.tys.list(args[..]);
-                let o = m.owner;
-                if names.owner_is_enum(o) {
-                    let e = names.owner_id(o);
-                    let inst = g.tys.enum_instance(e, al);
-                    self_ty = g.tys.enum_ty(inst);
-                } else {
-                    let s = g.tys.struct_instance(names.owner_id(o), al);
-                    self_ty = g.tys.struct_ty(s);
-                }
+                g.funcs[id].params = ps;
+                g.funcs[id].ret = types.ERROR;
+                continue;
             }
         }
+        let gens = g.funcs[id].generics.clone();
+        let gl = g.tys.list(gens[..]);
+        let self_ty = match g.impl_self(id) {
+            Some(t) => t,
+            None => -1,
+        };
         let sc = Scope { params: gl, self_ty: self_ty, behind_ptr: false };
         if f.generics.len > 0 {
             generic_fn_refusals(g, f, diags);
         }
+        let saved = g.push_local_bounds(id);
         var params: [dyn]i64 = [];
         for k in 0..f.params.len {
             let p = param_at(g, f, k);
@@ -637,6 +564,7 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, diags: *Diags)
             ret = g.resolve_in(rt, sc, diags);
             g.f8_sig = false;
         }
+        g.pop_local_bounds(saved);
         // (A signature a trait step would decide is SH2a2's: its checks
         // wait with it.)
         let pending = g.tys.pend != Pend.No;
@@ -652,6 +580,14 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, diags: *Diags)
                     if g.tys.view_like(*p) {
                         static_view = false;
                     }
+                }
+            }
+        }
+        var user_bounds = false;
+        for p in gens.iter() {
+            for t in g.tys.params[*p].bounds.iter() {
+                if !names.is_prelude(*t) {
+                    user_bounds = true;
                 }
             }
         }
@@ -691,10 +627,15 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, diags: *Diags)
                 for k in 0..f.params.len {
                     pnames.push(format(g.sy.text(param_at(g, f, k).name.name)));
                 }
-                g.lt_taken = regions.around(g, dl, f);
-                let what = format("`", hir.shown(key[..]), "`");
-                g.one_input(params[..], ret, g.tree.types[rt].span, what[..], Some(pnames[..]), true, diags);
-                g.lt_taken = [];
+                let taken = regions.around(g, dl, f);
+                if user_bounds {
+                    later.push(LaterOne { id: id, at: g.tree.types[rt].span, names: pnames, taken: taken });
+                } else {
+                    g.lt_taken = taken;
+                    let what = format("`", hir.shown(key[..]), "`");
+                    g.one_input(params[..], ret, g.tree.types[rt].span, what[..], Some(pnames[..]), true, diags);
+                    g.lt_taken = [];
+                }
             }
         }
         match f.abi {
@@ -733,8 +674,12 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     var edecls: [dyn]i64 = [];
     var ddecls: [dyn]i64 = [];
     g.collect_types(&sdecls, &edecls, &ddecls, diags);
-    trait_names(&g);
+    traits.collect_traits(&g, diags);
+    traits.collect_impls(&g, diags);
+    traits.clear_ctx(&g);
     g.collect_fns(diags);
+    traits.impl_methods(&g, diags);
+    traits.clear_ctx(&g);
     g.globals_names(diags);
     g.param_names(diags);
     g.device_clashes(diags);
@@ -772,19 +717,32 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     g.fill_instances();
     g.check_marks(sdecls[..], edecls[..], diags);
     g.method_clashes(diags);
+    traits.collect_derives(&g, diags);
+    traits.clear_ctx(&g);
     g.collect_devices(ddecls[..], diags);
     g.containment(diags);
     g.too_large(diags);
     g.packed_and_unions(sdecls[..], diags);
     g.layouts_ready = true;
     g.mixed_later(diags);
+    traits.impl_heads(&g, diags);
+    traits.clear_ctx(&g);
+    g.tys.traits.lang = traits.lang_traits(&g);
+    traits.bound_instances(&g, diags);
+    traits.clear_ctx(&g);
+    // (`dyntrait::dyn_later`: the dyn types' object-safety check is SH4b's;
+    // the headers are known from here on.)
+    g.headers_ready = true;
     let dl = DeclLts.new(&g);
     regions.check_items(&g, &dl, diags);
     for k in dl.leaves.keys() {
         g.lt_two.insert(k);
     }
-    signatures(&g, &rs, &dl, diags);
+    var later: [dyn]LaterOne = [];
+    signatures(&g, &rs, &dl, &later, diags);
     c_names(&g, klrt, diags);
+    traits.view_targets(&g, diags);
+    traits.clear_ctx(&g);
     // The regions again, now that every signature is known (their
     // diagnostics were told the first time).
     for idx in 0..g.m.items.len {
@@ -803,7 +761,43 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
             Some(r) => rs[ri] = r,
             None => g.funcs[id].regions = None,
         }
+        var waits = false;
+        for x in later.iter() {
+            if x.id == id {
+                waits = true;
+            }
+        }
+        if waits {
+            for d in scratch.list.iter() {
+                if diag.contains(d.msg[..], "but its parameters have several lifetimes it could view") {
+                    diags.push(d.clone());
+                }
+            }
+        }
     }
+    traits.dispatch(&g);
+    for x in later.iter() {
+        let ps = g.funcs[x.id].params.clone();
+        let rt = g.funcs[x.id].ret;
+        if let Some(ri) = g.funcs[x.id].regions {
+            if rs[ri].by_regions {
+                let skip = match g.tys.view_sources(ps[..], rt) {
+                    Some(v) => v.len > 0,
+                    None => true,
+                };
+                if skip {
+                    continue;
+                }
+            }
+        }
+        g.lt_taken = x.taken.clone();
+        let what = format("`", hir.shown(g.funcs[x.id].key[..]), "`");
+        g.one_input(ps[..], rt, x.at, what[..], Some(x.names[..]), true, diags);
+        g.lt_taken = [];
+    }
+    traits.impl_signatures(&g, diags);
+    traits.impl_clashes(&g, diags);
+    traits.clear_ctx(&g);
     for k in 0..g.globals.len {
         if g.globals[k].constant() {
             continue;

@@ -662,6 +662,30 @@ impl LangTraits {
         None
     }
 
+    pub fn fn_trait(self, k: FnKind) -> Option<i64> {
+        match k {
+            FnKind.Once => self.fn_once,
+            FnKind.Mut => self.fn_mut,
+            FnKind.Fn => self.fn_,
+        }
+    }
+
+    /// The position of `t` among the binary operators' traits, else their
+    /// `...Assign`s'.
+    pub fn binary_pos(self, t: i64) -> Option<i64> {
+        for k in 0..10 {
+            if self.binary[k] == Some(t) {
+                return Some(k);
+            }
+        }
+        for k in 0..10 {
+            if self.assign[k] == Some(t) {
+                return Some(k);
+            }
+        }
+        None
+    }
+
     pub fn is_lang(self, t: i64) -> bool {
         let one = Some(t);
         for x in self.binary {
@@ -703,8 +727,8 @@ pub struct Traits {
 /// What a query of a later step's code left undone (SH2's "pending").
 pub enum Pend {
     No,
-    /// Traits (SH2a2): names/traits.rs, gtraits.rs.
-    A2,
+    /// Trait objects (SH4b): dyn_.rs, dyn_methods.rs, names/dyntrait.rs.
+    Dyn,
     /// A value names asks the checker for (SH2b2): a non-literal length.
     Const,
 }
@@ -713,7 +737,7 @@ impl Pend {
     pub fn name(self: Self) -> str {
         match self {
             Pend.No => "-",
-            Pend.A2 => "a2",
+            Pend.Dyn => "SH4b",
             Pend.Const => "const",
         }
     }
@@ -754,6 +778,8 @@ let K_ENUM: i64 = 3;
 let K_RANGE: i64 = 4;
 let K_HEAD: i64 = 5;
 let K_LAYOUT: i64 = 6;
+let K_PROJ: i64 = 7;
+let K_PROJ2: i64 = 8;
 
 pub struct Tys {
     nodes: [dyn]TyNode,
@@ -792,13 +818,12 @@ pub struct Tys {
     vw_stack: [dyn]i64,
     /// The first later step a query needed, since it was last cleared.
     pend: Pend,
-    /// The structs (`2 id`) and enums (`2 id + 1`) an uncollected `impl
-    /// Drop` or `impl Iterator` names (SH2a2's).
-    a2_drop: collections.HashSet<i64>,
-    a2_iter: collections.HashSet<i64>,
-    /// The type parameters whose bounds SH2a1 didn't collect: whether one
-    /// is `Copy` (an owner) is SH2a2's.
-    a2_params: collections.HashSet<i64>,
+    /// `proj_param`'s index: (owner, bare instance, index) to the
+    /// projection parameter, and how many parameters it has seen.
+    proj_ix: collections.HashMap<i64, i64>,
+    proj_seen: i64,
+    /// `listen_rules`'s hits while a listener listens.
+    rule_hits: Option<[dyn]Pair>,
 }
 
 impl Tys {
@@ -842,9 +867,9 @@ impl Tys {
             vt_stack: [],
             vw_stack: [],
             pend: Pend.No,
-            a2_drop: collections.HashSet.new(),
-            a2_params: collections.HashSet.new(),
-            a2_iter: collections.HashSet.new(),
+            proj_ix: collections.HashMap.new(),
+            proj_seen: 0,
+            rule_hits: None,
         };
         t.node(Tg.Nil, 0, 0, 0);
         t.node(Tg.Unit, 0, 0, 0);
@@ -2009,9 +2034,10 @@ impl Tys {
                 if o2 == pj.owner && i2 == pj.inst {
                     return t;
                 }
-                // gtraits::project: SH2a2's.
-                self.pending(Pend.A2);
-                return ERROR;
+                return match self.project(o2, i2, pj.k) {
+                    Some(x) => x,
+                    None => ERROR,
+                };
             }
         }
         t
@@ -2402,9 +2428,6 @@ impl Tys {
     }
 
     pub fn is_iterator(var self, t: i64) -> bool {
-        if self.a2_heads(t, false) {
-            return false;
-        }
         let Some(it) = self.traits.lang.iterator else { return false };
         if self.traits.impls.len == 0 {
             return false;
@@ -2423,30 +2446,7 @@ impl Tys {
     }
 
     pub fn has_drop(var self, t: i64) -> bool {
-        if self.a2_heads(t, true) {
-            return false;
-        }
         self.traits.impls.len > 0 && self.impl_for(DROP, t).is_some()
-    }
-
-    /// Before SH2a2 collects the `impl`s: is `t`'s struct or enum one an
-    /// `impl Drop` (`drop`) or `impl Iterator` names? Then the answer is
-    /// a2's, and the query is pending.
-    fn a2_heads(var self, t: i64, drop: bool) -> bool {
-        let set_empty = if drop { self.a2_drop.len() == 0 } else { self.a2_iter.len() == 0 };
-        if set_empty {
-            return false;
-        }
-        let code = match self.head_of(t) {
-            Some(Head.Struct(id)) => 2 * id,
-            Some(Head.Enum(id)) => 2 * id + 1,
-            _ => return false,
-        };
-        let hit = if drop { self.a2_drop.contains(&code) } else { self.a2_iter.contains(&code) };
-        if hit {
-            self.pending(Pend.A2);
-        }
-        hit
     }
 }
 
@@ -2641,10 +2641,6 @@ impl Tys {
             Type.Param(p) => {
                 if p < 0 || p >= self.params.len {
                     return true;
-                }
-                if self.a2_params.contains(&p) {
-                    self.pending(Pend.A2);
-                    return false;
                 }
                 for b in self.params[p].bounds.iter() {
                     if *b == COPY {
@@ -3711,6 +3707,25 @@ impl Tys {
         self.erase_const(a) == self.erase_const(b)
     }
 
+    /// Does one of trait `tr`'s view targets, `Self` being `me`, reach `to`?
+    fn vt_reaches(var self, tr: i64, me: i64, to: i64, seen: *[dyn]i64) -> bool {
+        let vts = self.traits.defs[tr].view_targets.clone();
+        let sp = self.traits.defs[tr].self_param;
+        for vt in vts {
+            match vt {
+                None => return true,
+                Some(x0) => {
+                    let m: [1]Sub = [Sub { p: sp, t: me }];
+                    let x = self.subst(x0, m[..]);
+                    if self.same_erased(x, to) || self.reaches(x, to, seen) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn reaches(var self, from: i64, to: i64, seen: *[dyn]i64) -> bool {
         if self.same_erased(from, to) || self.is_flexible(from) || self.is_flexible(to) {
             return true;
@@ -3725,15 +3740,36 @@ impl Tys {
                 Tg.Param | Tg.Erased | Tg.DynPtr => return true,
                 _ => {}
             }
-            // gtraits::satisfies_inst / ops::satisfies: SH2a2's and SH2b1's.
-            self.pending(Pend.A2);
-            return false;
+            let dt = self.nodes[to].a;
+            let di = self.nodes[dt].a;
+            let t = self.inst_trait(di);
+            let generic = t >= 0 && t < self.traits.defs.len && self.traits.defs[t].params.len > 0;
+            let has = if generic || self.traits.lang.is_lang(t) {
+                let bare = self.bare_of(di);
+                self.satisfies_inst(from, bare, false).is_ok()
+            } else {
+                self.satisfies(from, t, false).is_ok()
+            };
+            if has {
+                return true;
+            }
         }
         seen.push(from);
         match self.ty(from) {
-            Type.DynPtr(_, View.Own) | Type.Erased(_) => {
-                // dynobj::closed and the traits' view targets: SH4b's.
-                self.pending(Pend.A2);
+            Type.DynPtr(dt, View.Own) => {
+                let e = self.node(Tg.Erased, dt, 0, 0);
+                self.reaches(e, to, seen)
+            }
+            Type.Erased(dt) => {
+                for i in self.dyn_closed(dt) {
+                    let tr = self.inst_trait(i);
+                    if tr < 0 || tr >= self.traits.defs.len {
+                        continue;
+                    }
+                    if self.vt_reaches(tr, from, to, seen) {
+                        return true;
+                    }
+                }
                 false
             }
             Type.Array(_, _) | Type.Dyn(_) | Type.Ptr(_, View.Own) | Type.Slice(_, View.Own) => {
@@ -3791,16 +3827,11 @@ impl Tys {
                     return false;
                 }
                 // A bound's view-returning methods (milestone W): its traits'.
-                for b in self.params[p].bounds.iter() {
-                    if *b >= 0 && *b < self.traits.defs.len {
-                        for vt in self.traits.defs[*b].view_targets.iter() {
-                            match *vt {
-                                None => return true,
-                                Some(_) => {
-                                    self.pending(Pend.A2);
-                                    return false;
-                                }
-                            }
+                let bs = self.params[p].bounds.clone();
+                for b in bs {
+                    if b >= 0 && b < self.traits.defs.len {
+                        if self.vt_reaches(b, from, to, seen) {
+                            return true;
                         }
                     }
                 }
@@ -4621,5 +4652,1708 @@ impl Tys {
             }
             None => format("`fn f(s: str)`, with `s.bytes()` inside"),
         }
+    }
+}
+
+// ---- check/ops.rs: the shared predicates (SH2a2: what `satisfies` asks) -----------
+
+/// `ops::Why`: why a type fails a predicate.
+pub enum Why {
+    Owns,
+    View,
+    File,
+    /// The type with the `Drop`.
+    Drop(i64),
+    RawSlice,
+    Union(String),
+    NotOrdered,
+    Valueless,
+    /// A parameter without the bound (a prelude trait id).
+    Bound(i64, i64),
+    NoImpl,
+    /// The `impl`, its parameter, the trait it lacks.
+    ImplBound(i64, i64, i64),
+    UserEq,
+    /// The associated type's name, what the type gives, what was wanted.
+    Binding(String, i64, i64),
+    /// The parameter and the instance (bindings dropped) it lacks.
+    BoundInst(i64, i64),
+    Closure(i64),
+}
+
+fn seen_has(seen: []const i64, t: i64) -> bool {
+    for x in seen {
+        if x == t {
+            return true;
+        }
+    }
+    false
+}
+
+impl Tys {
+    /// The fields of a struct, or every variant's fields of a tagged enum,
+    /// that a predicate walks (`Type::Struct`, `Type::Tagged`); none else.
+    fn walk_parts(self, t: i64) -> Option<[dyn]i64> {
+        match self.ty(t) {
+            Type.Struct(id) => Some(self.sfields(id)),
+            Type.Tagged(id) => Some(self.all_vfields(id)),
+            _ => None,
+        }
+    }
+
+    pub fn holds_closure(var self, t: i64) -> Option<i64> {
+        var seen: [dyn]i64 = [];
+        self.holds_closure_go(t, &seen)
+    }
+
+    fn holds_closure_go(var self, t: i64, seen: *[dyn]i64) -> Option<i64> {
+        if seen_has(seen[..], t) {
+            return None;
+        }
+        if self.is_closure(t) {
+            return Some(t);
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                if let Some(c) = self.holds_closure_go(f, seen) {
+                    return Some(c);
+                }
+            }
+            return None;
+        }
+        match self.ty(t) {
+            _ => match self.inner_of(t, 1) {
+                Some(e) => self.holds_closure_go(e, seen),
+                None => None,
+            },
+        }
+    }
+
+    /// `ops::impl_holds`: do `t`'s arguments meet the bounds of `impl` `idx`
+    /// of its head?
+    pub fn impl_holds(var self, idx: i64, t: i64, os: bool) -> Result<(), Why> {
+        if self.traits.impls[idx].derived {
+            let tr = self.traits.impls[idx].trait_;
+            let fields = match self.walk_parts(t) {
+                Some(fs) => fs,
+                None => [],
+            };
+            for f in fields {
+                self.satisfies(f, tr, os)?;
+            }
+            if tr == ORD {
+                self.comparable_total(t)?;
+            }
+            return Ok(());
+        }
+        let args = self.head_args(t);
+        let ps = self.traits.impls[idx].params.clone();
+        var map: [dyn]Sub = [];
+        for i in 0..ps.len {
+            if i < args.len {
+                map.push(Sub { p: ps[i], t: args[i] });
+            }
+        }
+        for i in 0..ps.len {
+            if i >= args.len {
+                break;
+            }
+            let q = ps[i];
+            let a = args[i];
+            let ws = self.params[q].written_insts.clone();
+            for b in ws {
+                let bt = self.inst_trait(b);
+                let r = if self.llen(self.inst_args(b)) == 0 && self.llen(self.inst_bindings(b)) == 0 {
+                    self.satisfies(a, bt, os)
+                } else {
+                    let sb = self.subst_inst(b, map[..]);
+                    self.satisfies_inst(a, sb, os)
+                };
+                if r.is_err() {
+                    return Err(Why.ImplBound(idx, q, bt));
+                }
+            }
+        }
+        let ws = self.traits.impls[idx].wheres.clone();
+        for w in ws {
+            let ty = self.subst(w.ty, map[..]);
+            let inst = self.subst_inst(w.inst, map[..]);
+            if self.satisfies_inst(ty, inst, os).is_err() {
+                return Err(Why.NoImpl);
+            }
+        }
+        Ok(())
+    }
+
+    fn bound_of(self, p: i64, b: i64) -> Result<(), Why> {
+        if p >= 0 && p < self.params.len {
+            for x in self.params[p].bounds.iter() {
+                if *x == b {
+                    return Ok(());
+                }
+            }
+        }
+        Err(Why.Bound(p, b))
+    }
+
+    /// `ops::copies` (`Copy`).
+    pub fn copies(var self, t: i64) -> Result<(), Why> {
+        if let Type.Param(p) = self.ty(t) {
+            return self.bound_of(p, COPY);
+        }
+        if !self.owns(t) {
+            return Ok(());
+        }
+        var seen: [dyn]i64 = [];
+        if !self.owns_without_params(t, &seen) {
+            var ps: [dyn]i64 = [];
+            var seen2: [dyn]i64 = [];
+            self.ops_params_in(t, &ps, &seen2);
+            for p in ps {
+                if self.bound_of(p, COPY).is_err() {
+                    return Err(Why.Bound(p, COPY));
+                }
+            }
+        }
+        Err(Why.Owns)
+    }
+
+    fn owns_without_params(var self, t: i64, seen: *[dyn]i64) -> bool {
+        if seen_has(seen[..], t) {
+            return false;
+        }
+        match self.ty(t) {
+            Type.Param(_) => return false,
+            _ => {}
+        }
+        if self.is_owner(t) {
+            return true;
+        }
+        match self.ty(t) {
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
+                if self.has_drop(t) || self.is_iterator(t) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        if let Type.Array(e, _) = self.ty(t) {
+            return self.owns_without_params(e, seen);
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                if self.owns_without_params(f, seen) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn ops_params_in(var self, t: i64, out: *[dyn]i64, seen: *[dyn]i64) {
+        if seen_has(seen[..], t) {
+            return;
+        }
+        match self.ty(t) {
+            Type.Param(p) => {
+                if !seen_has(out[..], p) {
+                    out.push(p);
+                }
+            }
+            _ => if let Some(e) = self.inner_of(t, 2) {
+                self.ops_params_in(e, out, seen);
+            } else {
+                if let Some(fs) = self.walk_parts(t) {
+                    seen.push(t);
+                    for f in fs {
+                        self.ops_params_in(f, out, seen);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `ops::clonable` (`Clone`).
+    pub fn clonable(var self, t: i64, os: bool) -> Result<(), Why> {
+        if let Some(i) = self.user_impl_of(t, CLONE) {
+            return self.impl_holds(i, t, os);
+        }
+        if self.view_like(t) {
+            return Err(Why.View);
+        }
+        if os && self.holds_file(t) {
+            return Err(Why.File);
+        }
+        if let Some(p) = self.drop_uncloned(t) {
+            return Err(Why.Drop(p));
+        }
+        var seen: [dyn]i64 = [];
+        self.clonable_go(t, os, &seen)
+    }
+
+    fn clonable_go(var self, t: i64, os: bool, seen: *[dyn]i64) -> Result<(), Why> {
+        if seen_has(seen[..], t) {
+            return Ok(());
+        }
+        match self.ty(t) {
+            Type.Param(p) => return self.bound_of(p, CLONE),
+            Type.DynPtr(_, View.Own) => return Err(Why.NoImpl),
+            Type.Struct(_) | Type.Tagged(_) => {
+                if let Some(i) = self.user_impl_of(t, CLONE) {
+                    return self.impl_holds(i, t, os);
+                }
+            }
+            _ if self.inner_of(t, 2).is_some() => return self.clonable_go(self.inner_of(t, 2).unwrap(), os, seen),
+            _ => {}
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                self.clonable_go(f, os, seen)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn holds_file(var self, t: i64) -> bool {
+        var seen: [dyn]i64 = [];
+        self.holds_file_go(t, &seen)
+    }
+
+    fn holds_file_go(var self, t: i64, seen: *[dyn]i64) -> bool {
+        if seen_has(seen[..], t) {
+            return false;
+        }
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if self.structs[id].name == "os.File" && self.structs[id].inst.is_none() {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        match self.ty(t) {
+            Type.Struct(_) | Type.Tagged(_) => {
+                if self.user_impl_of(t, CLONE).is_some() {
+                    return false;
+                }
+                seen.push(t);
+                for f in self.walk_parts(t).unwrap() {
+                    if self.holds_file_go(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => match self.inner_of(t, 2) {
+                Some(e) => self.holds_file_go(e, seen),
+                None => false,
+            },
+        }
+    }
+
+    pub fn drop_uncloned(var self, t: i64) -> Option<i64> {
+        if self.traits.impls.len == 0 {
+            return None;
+        }
+        var seen: [dyn]i64 = [];
+        self.drop_uncloned_go(t, &seen)
+    }
+
+    fn drop_uncloned_go(var self, t: i64, seen: *[dyn]i64) -> Option<i64> {
+        if seen_has(seen[..], t) {
+            return None;
+        }
+        match self.ty(t) {
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
+                if self.user_impl_of(t, CLONE).is_some() {
+                    return None;
+                }
+                if self.has_drop(t) {
+                    return Some(t);
+                }
+            }
+            _ => {}
+        }
+        if let Some(e) = self.inner_of(t, 2) {
+            return self.drop_uncloned_go(e, seen);
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                if let Some(x) = self.drop_uncloned_go(f, seen) {
+                    return Some(x);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn holds_union(var self, t: i64) -> Option<String> {
+        var seen: [dyn]i64 = [];
+        self.holds_union_go(t, false, &seen)
+    }
+
+    /// `holds_union` (`eq`: `holds_union_eq`, where a part with its own
+    /// `PartialEq` compares as it says).
+    fn holds_union_go(var self, t: i64, eq: bool, seen: *[dyn]i64) -> Option<String> {
+        if seen_has(seen[..], t) {
+            return None;
+        }
+        if eq {
+            match self.ty(t) {
+                Type.Struct(_) | Type.Tagged(_) => {
+                    if self.user_impl_of(t, PARTIAL_EQ).is_some() {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Type.Struct(id) = self.ty(t) {
+            if self.structs[id].union {
+                return Some(self.structs[id].name.clone());
+            }
+        }
+        if let Some(e) = self.inner_of(t, 3) {
+            return self.holds_union_go(e, eq, seen);
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                if let Some(x) = self.holds_union_go(f, eq, seen) {
+                    return Some(x);
+                }
+            }
+        }
+        None
+    }
+
+    fn holds_union_eq(var self, t: i64) -> Option<String> {
+        var seen: [dyn]i64 = [];
+        self.holds_union_go(t, self.traits.impls.len > 0, &seen)
+    }
+
+    /// `ops::comparable` (`PartialEq`).
+    pub fn comparable(var self, t: i64) -> Result<(), Why> {
+        if let Some(i) = self.user_impl_of(t, PARTIAL_EQ) {
+            return self.impl_holds(i, t, false);
+        }
+        if let Some(c) = self.holds_closure(t) {
+            return Err(Why.Closure(c));
+        }
+        if let Some(u) = self.holds_union_eq(t) {
+            return Err(Why.Union(u));
+        }
+        if self.compares_raw(t) {
+            return Err(Why.RawSlice);
+        }
+        var seen: [dyn]i64 = [];
+        self.eq_walk(t, PARTIAL_EQ, &seen)
+    }
+
+    /// `ops::comparable_total` (`Eq`).
+    pub fn comparable_total(var self, t: i64) -> Result<(), Why> {
+        let own = self.user_impl_of(t, PARTIAL_EQ).is_some();
+        if !own {
+            if let Some(c) = self.holds_closure(t) {
+                return Err(Why.Closure(c));
+            }
+        }
+        if own {
+            self.comparable(t)?;
+            return match self.user_impl_of(t, EQ) {
+                Some(i) => self.impl_holds(i, t, false),
+                None => Err(Why.UserEq),
+            };
+        }
+        if let Some(u) = self.holds_union_eq(t) {
+            return Err(Why.Union(u));
+        }
+        if self.compares_raw(t) {
+            return Err(Why.RawSlice);
+        }
+        var seen: [dyn]i64 = [];
+        self.eq_walk(t, EQ, &seen)?;
+        if self.compares_f64(t) {
+            return Err(Why.NotOrdered);
+        }
+        Ok(())
+    }
+
+    fn eq_walk(var self, t: i64, b: i64, seen: *[dyn]i64) -> Result<(), Why> {
+        if seen_has(seen[..], t) {
+            return Ok(());
+        }
+        match self.ty(t) {
+            Type.Param(p) => return self.bound_of(p, b),
+            Type.Struct(_) | Type.Tagged(_) => {
+                if self.user_impl_of(t, PARTIAL_EQ).is_some() {
+                    return if b == EQ { self.comparable_total(t) } else { self.comparable(t) };
+                }
+            }
+            _ if self.inner_of(t, 3).is_some() => return self.eq_walk(self.inner_of(t, 3).unwrap(), b, seen),
+            _ => {}
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                self.eq_walk(f, b, seen)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `ops::orderable` (`PartialOrd`).
+    pub fn orderable(var self, t: i64) -> Result<(), Why> {
+        match self.ty(t) {
+            Type.Param(p) => return self.bound_of(p, PARTIAL_ORD),
+            Type.Int(_) | Type.F64 | Type.Bool => return Ok(()),
+            Type.Slice(e, View.Raw) => {
+                if self.is_int(e) {
+                    return Err(Why.RawSlice);
+                }
+            }
+            _ => {}
+        }
+        if let Some(e) = self.elem(t) {
+            if self.is_int(e) {
+                return Ok(());
+            }
+        }
+        match self.ty(t) {
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => match self.user_impl_of(t, PARTIAL_ORD) {
+                Some(i) => self.impl_holds(i, t, false),
+                None => Err(Why.NotOrdered),
+            },
+            _ => Err(Why.NotOrdered),
+        }
+    }
+
+    /// `ops::orderable_total` (`Ord`).
+    pub fn orderable_total(var self, t: i64) -> Result<(), Why> {
+        match self.ty(t) {
+            Type.Param(p) => return self.bound_of(p, ORD),
+            Type.F64 => return Err(Why.NotOrdered),
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
+                if self.elem(t).is_none() {
+                    return match self.user_impl_of(t, ORD) {
+                        Some(i) => self.impl_holds(i, t, false),
+                        None => Err(Why.NotOrdered),
+                    };
+                }
+            }
+            _ => {}
+        }
+        self.orderable(t)
+    }
+
+    /// `ops::printable_top` (`Display`).
+    pub fn printable_top(var self, t: i64) -> Result<(), Why> {
+        let own = self.user_impl_of(t, DISPLAY);
+        if own.is_none() {
+            if let Some(c) = self.holds_closure(t) {
+                return Err(Why.Closure(c));
+            }
+        }
+        match self.ty(t) {
+            Type.Param(p) => self.bound_of(p, DISPLAY),
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) if own.is_some() => self.impl_holds(own.unwrap(), t, false),
+            Type.Ptr(e, View.Mut | View.Const | View.Own) => self.printable_top(e),
+            _ => self.printable_inside(t),
+        }
+    }
+
+    /// `ops::printable_inside` (`Debug`).
+    pub fn printable_inside(var self, t: i64) -> Result<(), Why> {
+        if self.user_impl_of(t, DEBUG).is_none() {
+            if let Some(c) = self.holds_closure(t) {
+                return Err(Why.Closure(c));
+            }
+        }
+        var seen: [dyn]i64 = [];
+        self.printable_go(t, &seen)
+    }
+
+    fn printable_go(var self, t: i64, seen: *[dyn]i64) -> Result<(), Why> {
+        if seen_has(seen[..], t) {
+            return Ok(());
+        }
+        match self.ty(t) {
+            Type.Param(p) => return self.bound_of(p, DEBUG),
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
+                if let Some(i) = self.user_impl_of(t, DEBUG) {
+                    return self.impl_holds(i, t, false);
+                }
+            }
+            _ if self.inner_of(t, 4).is_some() => return self.printable_go(self.inner_of(t, 4).unwrap(), seen),
+            _ => {}
+        }
+        if let Some(fs) = self.walk_parts(t) {
+            seen.push(t);
+            for f in fs {
+                self.printable_go(f, seen)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `ops::storable_arg` as a `Why`.
+    pub fn storable_why(var self, t: i64) -> Result<(), Why> {
+        let k = self.storable_arg(t);
+        if k == 1 {
+            return Err(Why.Valueless);
+        }
+        if k == 2 {
+            return Err(Why.View);
+        }
+        Ok(())
+    }
+
+    /// `ops::satisfies`: does `t` have trait `b` (a trait without
+    /// parameters)?
+    pub fn satisfies(var self, t: i64, b: i64, os: bool) -> Result<(), Why> {
+        let is_param = match self.ty(t) {
+            Type.Param(_) => true,
+            _ => false,
+        };
+        if !is_param {
+            let asm = self.traits.assumptions.clone();
+            for a in asm {
+                if a.ty == t && self.llen(self.inst_args(a.inst)) == 0 && self.trait_implies(self.inst_trait(a.inst), b) {
+                    return Ok(());
+                }
+            }
+        }
+        if let Type.Param(p) = self.ty(t) {
+            return self.bound_of(p, b);
+        }
+        if b == COPY {
+            return self.copies(t);
+        }
+        if b == CLONE {
+            return self.clonable(t, os);
+        }
+        if b == PARTIAL_EQ {
+            return self.comparable(t);
+        }
+        if b == EQ {
+            return self.comparable_total(t);
+        }
+        if b == PARTIAL_ORD {
+            return self.orderable(t);
+        }
+        if b == ORD {
+            return self.orderable_total(t);
+        }
+        if b == DEBUG {
+            return self.printable_inside(t);
+        }
+        if b == DISPLAY {
+            return self.printable_top(t);
+        }
+        self.implements(t, b)
+    }
+
+    /// `ops::trait_implies`: is `b` `t` or one of its supertraits?
+    pub fn trait_implies(self, t: i64, b: i64) -> bool {
+        var todo: [dyn]i64 = [];
+        todo.push(t);
+        var seen: [dyn]i64 = [];
+        while todo.len > 0 {
+            let x = todo[todo.len - 1];
+            todo.truncate(todo.len - 1);
+            if x == b {
+                return true;
+            }
+            if seen_has(seen[..], x) {
+                continue;
+            }
+            seen.push(x);
+            if x >= 0 && x < self.traits.defs.len {
+                for s in self.traits.defs[x].supers.iter() {
+                    todo.push(*s);
+                }
+            }
+        }
+        false
+    }
+
+    /// `ops::implements`: a program's trait `b`, by its `impl`s.
+    pub fn implements(var self, t: i64, b: i64) -> Result<(), Why> {
+        if b >= 0 && b < self.traits.defs.len && self.traits.defs[b].params.len > 0 {
+            return Err(Why.NoImpl);
+        }
+        if self.traits.lang.is_lang(b) {
+            let i = self.bare_inst(b);
+            return self.satisfies_inst(t, i, false);
+        }
+        match self.impl_for(b, t) {
+            Some(i) => self.impl_holds(i, t, false),
+            None => Err(Why.NoImpl),
+        }
+    }
+}
+
+// ---- gtraits.rs: generic traits at the level of types (SH2a2) -----------------------
+
+/// gtraits' `MAX_DEPTH`.
+pub let MAX_DEPTH: i64 = 32;
+
+/// `impl_for_inst`'s answer: the `impl` and its substitution.
+pub struct ImplHit {
+    i: i64,
+    map: [dyn]Sub,
+}
+
+/// A type's shape for unification.
+struct Parts {
+    key: String,
+    xs: [dyn]i64,
+}
+
+/// `dynobj::closed`'s working instance.
+struct DynCl {
+    tr: i64,
+    args: i64,
+    /// (index, type) pairs.
+    binds: [dyn]Pair,
+}
+
+fn sort_binds(bs: *[dyn]Pair) {
+    var i = 1;
+    while i < bs.len {
+        var j = i;
+        while j > 0 && bs[j - 1].a > bs[j].a {
+            let x = bs[j - 1];
+            bs[j - 1] = bs[j];
+            bs[j] = x;
+            j -= 1;
+        }
+        i += 1;
+    }
+}
+
+/// gtraits' `lossless`: Rust's lossless conversions, `From<s> for t`.
+fn lossless_int(a: IntTy, b: IntTy) -> bool {
+    if a as i64 == b as i64 {
+        return false;
+    }
+    if a.signed() && !b.signed() {
+        return false;
+    }
+    b.bits() > a.bits()
+}
+
+impl Tys {
+    /// `names::head_args`: the arguments of `t`'s head.
+    pub fn head_args(var self, t: i64) -> [dyn]i64 {
+        match self.ty(t) {
+            Type.Array(_, _) | Type.Dyn(_) | Type.Ptr(_, _) | Type.Slice(_, _) => {
+                var v: [dyn]i64 = [];
+                v.push(self.inner(t).unwrap());
+                return v;
+            }
+            Type.Struct(id) => {
+                if self.has_struct(id) && self.structs[id].tuple {
+                    return self.sfields(id);
+                }
+                if self.has_struct(id) {
+                    if let Some(g) = self.structs[id].generic {
+                        var v: [dyn]i64 = [];
+                        v.push(g.t);
+                        return v;
+                    }
+                }
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.enum_id(t).unwrap();
+                if self.has_enum(id) {
+                    if let Some(g) = self.enums[id].generic {
+                        return self.elems(g.args);
+                    }
+                }
+            }
+            _ => {}
+        }
+        match self.generic_parts(t) {
+            Some(g) => self.elems(g.args),
+            None => [],
+        }
+    }
+
+    /// The `impl`s of trait `t` for head `h`.
+    pub fn impls_of(var self, t: i64, h: Head) -> [dyn]i64 {
+        let k = self.head_key(t, h);
+        if let Some(v) = self.traits.multi.get(&k) {
+            return v.list.clone();
+        }
+        var out: [dyn]i64 = [];
+        if let Some(i) = self.traits.table.get(&k) {
+            out.push(*i);
+        }
+        out
+    }
+
+    /// The substitution making `impl` `i` an `impl` for `t`.
+    pub fn impl_map(var self, i: i64, t: i64) -> [dyn]Sub {
+        let args = self.head_args(t);
+        let ps = self.traits.impls[i].params.clone();
+        var out: [dyn]Sub = [];
+        var k = 0;
+        while k < ps.len && k < args.len {
+            out.push(Sub { p: ps[k], t: args[k] });
+            k += 1;
+        }
+        out
+    }
+
+    /// The `impl` of `t`'s head whose trait arguments are `inst`'s.
+    pub fn impl_for_inst(var self, t: i64, inst: i64) -> Option<ImplHit> {
+        let Some(h) = self.head_of(t) else { return None };
+        let tr = self.inst_trait(inst);
+        let want = self.inst_args(inst);
+        for i in self.impls_of(tr, h) {
+            if self.traits.impls[i].trait_ != tr {
+                continue;
+            }
+            let map = self.impl_map(i, t);
+            let ta = self.traits.impls[i].trait_args;
+            let args = self.subst_list(ta, map[..]);
+            if args == want {
+                return Some(ImplHit { i: i, map: map });
+            }
+        }
+        None
+    }
+
+    /// The trait instance (of `inst` and its supertraits) declaring the
+    /// associated type `name`, and its index there.
+    pub fn assoc_named(var self, inst: i64, name: str, self_ty: i64) -> Option<Pair> {
+        var todo: [dyn]i64 = [];
+        todo.push(inst);
+        var seen: [dyn]i64 = [];
+        while todo.len > 0 {
+            let x = todo[todo.len - 1];
+            todo.truncate(todo.len - 1);
+            if seen_has(seen[..], x) {
+                continue;
+            }
+            seen.push(x);
+            let tr = self.inst_trait(x);
+            if tr < 0 || tr >= self.traits.defs.len {
+                continue;
+            }
+            for a in 0..self.traits.defs[tr].assoc.len {
+                if self.traits.defs[tr].assoc[a].name == name {
+                    return Some(Pair { a: x, b: a });
+                }
+            }
+            let map = self.trait_map(x, self_ty);
+            let sups = self.traits.defs[tr].super_insts.clone();
+            for s in sups {
+                todo.push(self.subst_inst(s, map[..]));
+            }
+        }
+        None
+    }
+
+    /// The substitution of a trait's `Self` and parameters.
+    pub fn trait_map(var self, inst: i64, self_ty: i64) -> [dyn]Sub {
+        var map: [dyn]Sub = [];
+        let tr = self.inst_trait(inst);
+        if tr < 0 || tr >= self.traits.defs.len {
+            return map;
+        }
+        map.push(Sub { p: self.traits.defs[tr].self_param, t: self_ty });
+        let ps = self.traits.defs[tr].params.clone();
+        let args = self.elems(self.inst_args(inst));
+        var k = 0;
+        while k < ps.len && k < args.len {
+            map.push(Sub { p: ps[k], t: args[k] });
+            k += 1;
+        }
+        map
+    }
+
+    /// The binding instance `inst` gives associated type `a`.
+    pub fn binding(self, inst: i64, a: i64) -> Option<i64> {
+        for p in self.elems(self.inst_bindings(inst)) {
+            if self.nodes[p].a == a {
+                return Some(self.nodes[p].b);
+            }
+        }
+        None
+    }
+
+    /// The instance without its bindings.
+    pub fn bare_of(var self, inst: i64) -> i64 {
+        self.inst(self.inst_trait(inst), self.inst_args(inst), NIL)
+    }
+
+    /// Same trait and arguments.
+    pub fn same_trait(self, x: i64, y: i64) -> bool {
+        self.inst_trait(x) == self.inst_trait(y) && self.inst_args(x) == self.inst_args(y)
+    }
+
+    fn proj_key(var self, owner: i64, bare: i64, a: i64) -> i64 {
+        let k2 = self.key(K_PROJ2, bare, a);
+        self.key(K_PROJ, owner, k2)
+    }
+
+    /// The projection parameter for (`owner`, `inst`, `a`), if one was made.
+    pub fn proj_param(var self, owner: i64, inst: i64, a: i64) -> Option<i64> {
+        let bare = self.bare_of(inst);
+        if self.proj_seen > self.params.len {
+            self.proj_ix = collections.HashMap.new();
+            self.proj_seen = 0;
+        }
+        var p = self.proj_seen;
+        while p < self.params.len {
+            if let Some(pj) = self.params[p].proj {
+                let k = self.proj_key(pj.owner, pj.inst, pj.k);
+                if !self.proj_ix.contains_key(&k) {
+                    self.proj_ix.insert(k, p);
+                }
+            }
+            p += 1;
+        }
+        self.proj_seen = self.params.len;
+        let k = self.proj_key(owner, bare, a);
+        match self.proj_ix.get(&k) {
+            Some(q) => Some(*q),
+            None => None,
+        }
+    }
+
+    /// `project(type, instance, index)`: the associated type normalized.
+    pub fn project(var self, ty: i64, inst: i64, a: i64) -> Option<i64> {
+        self.project_depth(ty, inst, a, 0)
+    }
+
+    fn project_depth(var self, ty: i64, inst: i64, a: i64, depth: i64) -> Option<i64> {
+        if depth > MAX_DEPTH || self.is_flexible(ty) {
+            return Some(ERROR);
+        }
+        match self.ty(ty) {
+            Type.Erased(dt) => {
+                return match self.dyn_binding(dt, inst, a) {
+                    Some(x) => Some(x),
+                    None => Some(ERROR),
+                };
+            }
+            Type.Param(p) => {
+                if p < 0 || p >= self.params.len {
+                    return None;
+                }
+                let bis = self.params[p].insts.clone();
+                for bi in bis {
+                    if self.same_trait(bi, inst) {
+                        if let Some(b) = self.binding(bi, a) {
+                            return Some(b);
+                        }
+                    }
+                }
+                if let Some(q) = self.proj_param(ty, inst, a) {
+                    return Some(self.param(q));
+                }
+                return self.builtin_assoc(ty, inst, a);
+            }
+            _ => {}
+        }
+        if let Some(hit) = self.impl_for_inst(ty, inst) {
+            if a < 0 || a >= self.traits.impls[hit.i].assoc.len {
+                return None;
+            }
+            let v = self.traits.impls[hit.i].assoc[a];
+            return Some(self.subst(v, hit.map[..]));
+        }
+        if let Some(q) = self.proj_param(ty, inst, a) {
+            return Some(self.param(q));
+        }
+        self.builtin_assoc(ty, inst, a)
+    }
+
+    /// The associated type of a built-in implementation, by rule.
+    fn builtin_assoc(var self, ty: i64, inst: i64, a: i64) -> Option<i64> {
+        let l = self.traits.lang;
+        let t = self.inst_trait(inst);
+        if self.builtin_holds(ty, inst) {
+            var bin = false;
+            for x in l.binary {
+                if x == Some(t) {
+                    bin = true;
+                }
+            }
+            if bin || l.neg == Some(t) || l.not == Some(t) {
+                return Some(ty);
+            }
+            if l.try_from == Some(t) {
+                return match l.try_from_int_error {
+                    Some(s) => Some(self.struct_ty(s)),
+                    None => None,
+                };
+            }
+            if l.iterator == Some(t) {
+                if let Type.DynPtr(dt, _) = self.ty(ty) {
+                    return self.dyn_binding(dt, inst, a);
+                }
+                return match self.range_of(ty) {
+                    Some(r) => Some(self.int(r.int)),
+                    None => None,
+                };
+            }
+            if l.fn_kind(t).is_some() {
+                let Some(f) = self.first(self.inst_args(inst)) else { return None };
+                return self.fn_output(ty, f, 0);
+            }
+        }
+        if l.try_into == Some(t) && a == 0 {
+            let Some(target) = self.first(self.inst_args(inst)) else { return None };
+            let Some(tf) = l.try_from else { return None };
+            let one: [1]i64 = [ty];
+            let al = self.list(one[..]);
+            let ti = self.inst(tf, al, NIL);
+            return self.project_depth(target, ti, 0, 1);
+        }
+        None
+    }
+
+    /// `satisfies_inst`: does `ty` have trait instance `inst`?
+    pub fn satisfies_inst(var self, ty: i64, inst: i64, os: bool) -> Result<(), Why> {
+        let tr = self.inst_trait(inst);
+        if tr < 0 || tr >= self.traits.defs.len {
+            return Err(Why.NoImpl);
+        }
+        if self.is_flexible(ty) || self.contains_error(ty) {
+            return Ok(());
+        }
+        for x in self.elems(self.inst_args(inst)) {
+            if self.contains_error(x) {
+                return Ok(());
+            }
+        }
+        if self.traits.defs[tr].params.len == 0 && !self.traits.lang.is_lang(tr) {
+            self.satisfies(ty, tr, os)?;
+        } else {
+            self.has_inst(ty, inst, os)?;
+        }
+        for p in self.elems(self.inst_bindings(inst)) {
+            let a = self.nodes[p].a;
+            let want = self.nodes[p].b;
+            let got = match self.project(ty, inst, a) {
+                Some(g) => g,
+                None => ERROR,
+            };
+            if got != want && !self.is_flexible(got) && !self.is_flexible(want) {
+                let name = if a >= 0 && a < self.traits.defs[tr].assoc.len { self.traits.defs[tr].assoc[a].name.clone() } else { format("?") };
+                return Err(Why.Binding(name, got, want));
+            }
+        }
+        Ok(())
+    }
+
+    fn one_inst(var self, tr: i64, arg: i64) -> i64 {
+        let one: [1]i64 = [arg];
+        let al = self.list(one[..]);
+        self.inst(tr, al, NIL)
+    }
+
+    /// `has_inst`: `satisfies_inst` without the bindings.
+    fn has_inst(var self, ty: i64, inst: i64, os: bool) -> Result<(), Why> {
+        let l = self.traits.lang;
+        let tr = self.inst_trait(inst);
+        let first = self.first(self.inst_args(inst));
+        if let Type.Param(p) = self.ty(ty) {
+            if p < 0 || p >= self.params.len {
+                return Err(Why.NoImpl);
+            }
+            let bis = self.params[p].insts.clone();
+            for bi in bis {
+                if self.same_trait(bi, inst) {
+                    return Ok(());
+                }
+            }
+            if l.from == Some(tr) && first == Some(ty) {
+                return Ok(());
+            }
+            if l.into == Some(tr) {
+                if let Some(target) = first {
+                    if target != ty && self.rule_into(ty, target, l.from, os) {
+                        return Ok(());
+                    }
+                }
+            }
+            if l.try_into == Some(tr) {
+                if let Some(target) = first {
+                    if let Some(tf) = l.try_from {
+                        let ti = self.one_inst(tf, ty);
+                        if self.satisfies_inst(target, ti, os).is_ok() {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            return Err(Why.BoundInst(p, self.bare_of(inst)));
+        }
+        let bare = self.bare_of(inst);
+        for x in self.traits.assumptions.iter() {
+            if x.ty == ty && x.inst == bare {
+                return Ok(());
+            }
+        }
+        if let Some(hit) = self.impl_for_inst(ty, inst) {
+            return self.impl_holds(hit.i, ty, os);
+        }
+        if self.builtin_holds(ty, inst) {
+            return Ok(());
+        }
+        if l.into == Some(tr) {
+            if let Some(target) = first {
+                if self.rule_into(ty, target, l.from, os) {
+                    return Ok(());
+                }
+            }
+        }
+        if l.try_into == Some(tr) {
+            if let Some(target) = first {
+                if let Some(tf) = l.try_from {
+                    let ti = self.one_inst(tf, ty);
+                    if self.satisfies_inst(target, ti, os).is_ok() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        if l.from_iterator == Some(tr) {
+            if let Some(va) = self.from_iter_rule(ty, first) {
+                let vi = self.one_inst(tr, va.b);
+                if self.satisfies_inst(va.a, vi, os).is_ok() {
+                    let f = first.unwrap();
+                    if self.rule_hits.is_some() {
+                        var nh: [dyn]Pair = [];
+                        var dup = false;
+                        if let Some(hs) = self.rule_hits {
+                            for h in hs.iter() {
+                                if h.a == ty && h.b == f {
+                                    dup = true;
+                                }
+                                nh.push(*h);
+                            }
+                        }
+                        if !dup {
+                            nh.push(Pair { a: ty, b: f });
+                            self.rule_hits = Some(nh);
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        Err(Why.NoImpl)
+    }
+
+    /// Milestone E's rule: `V` and `A` (as a `Pair`) for `ty:
+    /// FromIterator<arg>`.
+    pub fn from_iter_rule(var self, ty: i64, arg: Option<i64>) -> Option<Pair> {
+        let Some(y0) = arg else { return None };
+        let Type.Tagged(x) = self.ty(ty) else { return None };
+        let Type.Tagged(y) = self.ty(y0) else { return None };
+        let Some(gx) = self.enums[x].generic else { return None };
+        let Some(gy) = self.enums[y].generic else { return None };
+        if gx.b as i64 != gy.b as i64 {
+            return None;
+        }
+        let ax = self.elems(gx.args);
+        let ay = self.elems(gy.args);
+        match gx.b {
+            Builtin.Option => Some(Pair { a: ax[0], b: ay[0] }),
+            Builtin.Result => {
+                if ax[1] == ay[1] {
+                    return Some(Pair { a: ax[0], b: ay[0] });
+                }
+                None
+            }
+        }
+    }
+
+    /// `listen_rules`, in two halves: start listening (the saved listener).
+    pub fn listen_begin(var self) -> Option<[dyn]Pair> {
+        let saved = self.rule_hits.clone();
+        self.rule_hits = Some([]);
+        saved
+    }
+
+    /// Stop listening: the hits, the saved listener restored.
+    pub fn listen_end(var self, saved: Option<[dyn]Pair>) -> [dyn]Pair {
+        var out: [dyn]Pair = [];
+        if let Some(h) = self.rule_hits {
+            for x in h.iter() {
+                out.push(*x);
+            }
+        }
+        self.rule_hits = saved;
+        out
+    }
+
+    fn rule_into(var self, s: i64, t: i64, from: Option<i64>, os: bool) -> bool {
+        let Some(f) = from else { return false };
+        let i = self.one_inst(f, s);
+        self.satisfies_inst(t, i, os).is_ok()
+    }
+
+    /// `builtin_holds`: a built-in implementation of `inst` for `ty`.
+    pub fn builtin_holds(var self, ty: i64, inst: i64) -> bool {
+        let l = self.traits.lang;
+        let t = self.inst_trait(inst);
+        let rhs = self.first(self.inst_args(inst));
+        if let Some(k) = l.binary_pos(t) {
+            return self.binary_builtin(k, ty, rhs);
+        }
+        if l.neg == Some(t) {
+            return match self.ty(ty) {
+                Type.Int(i) => i.signed(),
+                Type.F64 => true,
+                _ => false,
+            };
+        }
+        if l.not == Some(t) {
+            return self.is_int(ty) || ty == BOOL;
+        }
+        if l.from == Some(t) {
+            let Some(s) = rhs else { return false };
+            return s == ty || self.lossless(s, ty);
+        }
+        if l.try_from == Some(t) {
+            return self.is_int(ty) && rhs.is_some() && self.is_int(rhs.unwrap());
+        }
+        if l.iterator == Some(t) {
+            if let Type.DynPtr(dt, View.Own) = self.ty(ty) {
+                return self.dyn_has_trait(dt, t);
+            }
+            return self.range_of(ty).is_some();
+        }
+        if l.sum == Some(t) || l.product == Some(t) {
+            if !(self.is_int(ty) || ty == F64) {
+                return false;
+            }
+            return match rhs {
+                None => true,
+                Some(a) => {
+                    if a == ty {
+                        return true;
+                    }
+                    match self.ty(a) {
+                        Type.Ptr(x, View.Const) => x == ty,
+                        _ => false,
+                    }
+                }
+            };
+        }
+        if l.double_ended == Some(t) {
+            return self.range_of(ty).is_some();
+        }
+        if let Some(k) = l.fn_kind(t) {
+            return self.fn_holds(ty, k, rhs);
+        }
+        false
+    }
+
+    /// `fn_holds`: does `ty` have the `Fn` trait of kind `k` with `Args`?
+    pub fn fn_holds(var self, ty: i64, k: FnKind, args0: Option<i64>) -> bool {
+        let Some(a0) = args0 else { return false };
+        let Some(args) = self.fn_args(a0) else { return false };
+        if let Some(cs) = self.closure_sig(ty) {
+            let al = self.list(args[..]);
+            return cs.kind as i64 >= k as i64 && cs.params == al;
+        }
+        match self.ty(ty) {
+            Type.Fn(ps, r) => {
+                let al = self.list(args[..]);
+                ps == al && r != NEVER && !self.view_like(r)
+            }
+            Type.DynPtr(dt, v) => {
+                let Some(have) = self.dyn_fn_kind(dt) else { return false };
+                let a = self.fn_args_type(args[..]);
+                if self.first(self.inst_args(self.nodes[dt].a)) != Some(a) {
+                    return false;
+                }
+                match v {
+                    View.Const => have as i64 == FnKind.Fn as i64,
+                    View.Mut => have as i64 >= FnKind.Mut as i64 && k as i64 <= FnKind.Mut as i64,
+                    _ => have as i64 >= k as i64,
+                }
+            }
+            Type.Ptr(g, View.Mut) => {
+                if k as i64 == FnKind.Fn as i64 {
+                    return false;
+                }
+                let at = self.fn_args_type(args[..]);
+                self.fn_holds_any(g, FnKind.Mut, at)
+            }
+            Type.Ptr(g, View.Const) => {
+                let at = self.fn_args_type(args[..]);
+                self.fn_holds_any(g, FnKind.Fn, at)
+            }
+            _ => false,
+        }
+    }
+
+    /// The strongest `Fn` trait a dyn type's trait is or has.
+    pub fn dyn_fn_kind(var self, dt: i64) -> Option<FnKind> {
+        var best: Option<FnKind> = None;
+        for i in self.dyn_closed(dt) {
+            if let Some(k) = self.traits.lang.fn_kind(self.inst_trait(i)) {
+                best = match best {
+                    Some(b) => if k as i64 > b as i64 { Some(k) } else { Some(b) },
+                    None => Some(k),
+                };
+            }
+        }
+        best
+    }
+
+    fn fn_holds_any(var self, g: i64, k: FnKind, args: i64) -> bool {
+        let Some(t) = self.traits.lang.fn_trait(k) else { return false };
+        let i = self.one_inst(t, args);
+        self.satisfies_inst(g, i, false).is_ok()
+    }
+
+    /// The result type of a call of `ty` with `args`.
+    fn fn_output(var self, ty: i64, args: i64, depth: i64) -> Option<i64> {
+        if let Some(cs) = self.closure_sig(ty) {
+            return Some(cs.ret);
+        }
+        match self.ty(ty) {
+            Type.Fn(_, r) => Some(r),
+            Type.DynPtr(dt, _) => {
+                let Some(once) = self.traits.lang.fn_once else { return None };
+                let i = self.one_inst(once, args);
+                self.dyn_binding(dt, i, 0)
+            }
+            Type.Ptr(g, _) => {
+                let Some(once) = self.traits.lang.fn_once else { return None };
+                let i = self.one_inst(once, args);
+                self.project_depth(g, i, 0, depth + 1)
+            }
+            _ => None,
+        }
+    }
+
+    /// The built-in implementation of binary operator trait `k`.
+    pub fn binary_builtin(self, k: i64, ty: i64, rhs0: Option<i64>) -> bool {
+        let rhs = match rhs0 {
+            Some(r) => r,
+            None => ty,
+        };
+        if k >= 0 && k <= 4 {
+            return (self.is_int(ty) || ty == F64) && rhs == ty;
+        }
+        if k >= 5 && k <= 7 {
+            return (self.is_int(ty) || ty == BOOL) && rhs == ty;
+        }
+        if k == 8 || k == 9 {
+            return self.is_int(ty) && self.is_int(rhs);
+        }
+        false
+    }
+
+    /// Rust's lossless conversions: `From<s> for t` built in.
+    pub fn lossless(self, s: i64, t: i64) -> bool {
+        match self.ty(s) {
+            Type.Bool => match self.ty(t) {
+                Type.Int(_) | Type.F64 => true,
+                _ => false,
+            },
+            Type.Int(a) => match self.ty(t) {
+                Type.F64 => a.bits() <= 32,
+                Type.Int(b) => lossless_int(a, b),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// The types a built-in implementation of generic trait `t` takes as
+    /// its first argument for `Self` = `ty`.
+    pub fn builtin_candidates(var self, ty: i64, t: i64) -> [dyn]i64 {
+        let l = self.traits.lang;
+        var ints: [dyn]i64 = [];
+        for i in IntTy.all() {
+            ints.push(self.int(i));
+        }
+        var out: [dyn]i64 = [];
+        if let Some(k) = l.binary_pos(t) {
+            if (k == 8 || k == 9) && self.is_int(ty) {
+                return ints;
+            }
+            if self.binary_builtin(k, ty, None) {
+                out.push(ty);
+            }
+            return out;
+        }
+        if l.from == Some(t) {
+            out.push(ty);
+            ints.push(BOOL);
+            for s in ints {
+                if self.lossless(s, ty) {
+                    out.push(s);
+                }
+            }
+            return out;
+        }
+        if l.try_from == Some(t) && self.is_int(ty) {
+            return ints;
+        }
+        if (l.sum == Some(t) || l.product == Some(t)) && (self.is_int(ty) || ty == F64) {
+            out.push(ty);
+        }
+        out
+    }
+
+    // ---- dynobj.rs: the trait instances of a dyn type -------------------------------
+
+    fn dyn_visit(var self, i: DynCl, me: i64, out: *[dyn]DynCl, depth: i64) {
+        if depth > 32 {
+            return;
+        }
+        for x in 0..out.len {
+            if out[x].tr == i.tr && out[x].args == i.args {
+                for b in i.binds {
+                    var has = false;
+                    for y in out[x].binds.iter() {
+                        if y.a == b.a {
+                            has = true;
+                        }
+                    }
+                    if !has {
+                        out[x].binds.push(b);
+                        sort_binds(&out[x].binds);
+                    }
+                }
+                return;
+            }
+        }
+        if i.tr < 0 || i.tr >= self.traits.defs.len {
+            return;
+        }
+        if i.tr < 9 {
+            for s in implies(i.tr) {
+                self.dyn_visit(DynCl { tr: s, args: NIL, binds: [] }, me, out, depth + 1);
+            }
+        } else {
+            let binds = self.binds_list(i.binds[..]);
+            let ii = self.inst(i.tr, i.args, binds);
+            let map = self.trait_map(ii, me);
+            let sis = self.traits.defs[i.tr].super_insts.clone();
+            for s in sis {
+                let si = self.subst_inst(s, map[..]);
+                let c = self.dyn_cl(si);
+                self.dyn_visit(c, me, out, depth + 1);
+            }
+            let sups = self.traits.defs[i.tr].supers.clone();
+            for s in sups {
+                var named = false;
+                for x in sis.iter() {
+                    if self.inst_trait(*x) == s {
+                        named = true;
+                    }
+                }
+                if !named {
+                    self.dyn_visit(DynCl { tr: s, args: NIL, binds: [] }, me, out, depth + 1);
+                }
+            }
+        }
+        for x in 0..out.len {
+            if out[x].tr == i.tr && out[x].args == i.args {
+                for b in i.binds {
+                    var has = false;
+                    for y in out[x].binds.iter() {
+                        if y.a == b.a {
+                            has = true;
+                        }
+                    }
+                    if !has {
+                        out[x].binds.push(b);
+                    }
+                }
+                return;
+            }
+        }
+        out.push(i);
+    }
+
+    fn dyn_cl(self, inst: i64) -> DynCl {
+        var bs: [dyn]Pair = [];
+        for p in self.elems(self.inst_bindings(inst)) {
+            bs.push(Pair { a: self.nodes[p].a, b: self.nodes[p].b });
+        }
+        DynCl { tr: self.inst_trait(inst), args: self.inst_args(inst), binds: bs }
+    }
+
+    pub fn binds_list(var self, bs: []const Pair) -> i64 {
+        var ps: [dyn]i64 = [];
+        for b in bs {
+            ps.push(self.pair(b.a, b.b));
+        }
+        self.list(ps[..])
+    }
+
+    /// `dynobj::closed`: every trait instance dyn type `dt` has, with
+    /// the bindings it fixes.
+    pub fn dyn_closed(var self, dt: i64) -> [dyn]i64 {
+        let me = self.node(Tg.Erased, dt, 0, 0);
+        var out: [dyn]DynCl = [];
+        let own = self.nodes[dt].a;
+        self.dyn_visit(DynCl { tr: self.inst_trait(own), args: self.inst_args(own), binds: [] }, me, &out, 0);
+        for w in self.dyn_insts(dt) {
+            let wt = self.inst_trait(w);
+            let wa = self.inst_args(w);
+            for x in 0..out.len {
+                if out[x].tr == wt && out[x].args == wa {
+                    for p in self.elems(self.inst_bindings(w)) {
+                        let a = self.nodes[p].a;
+                        let t = self.nodes[p].b;
+                        var set = false;
+                        for y in 0..out[x].binds.len {
+                            if out[x].binds[y].a == a {
+                                out[x].binds[y].b = t;
+                                set = true;
+                            }
+                        }
+                        if !set {
+                            out[x].binds.push(Pair { a: a, b: t });
+                        }
+                    }
+                    sort_binds(&out[x].binds);
+                    break;
+                }
+            }
+        }
+        var res: [dyn]i64 = [];
+        for k in 0..out.len {
+            let bl = self.binds_list(out[k].binds[..]);
+            res.push(self.inst(out[k].tr, out[k].args, bl));
+        }
+        res
+    }
+
+    /// `dynobj::binding`.
+    pub fn dyn_binding(var self, dt: i64, inst: i64, a: i64) -> Option<i64> {
+        for x in self.dyn_closed(dt) {
+            if self.same_trait(x, inst) {
+                return self.binding(x, a);
+            }
+        }
+        None
+    }
+
+    /// `dynobj::has_trait`.
+    pub fn dyn_has_trait(var self, dt: i64, t: i64) -> bool {
+        for x in self.dyn_closed(dt) {
+            if self.inst_trait(x) == t {
+                return true;
+            }
+        }
+        false
+    }
+
+    // ---- unification (overlap) ------------------------------------------------------
+
+    fn uparts(var self, t: i64) -> Option<Parts> {
+        match self.ty(t) {
+            Type.Array(e, n) => return Some(Parts { key: format("[", n, "]"), xs: one(e) }),
+            Type.Slice(e, v) => return Some(Parts { key: format("[]", v.debug()), xs: one(e) }),
+            Type.Ptr(e, v) => return Some(Parts { key: format("*", v.debug()), xs: one(e) }),
+            Type.Dyn(e) => return Some(Parts { key: format("dyn"), xs: one(e) }),
+            Type.Fn(ps, r) => {
+                var v = self.elems(ps);
+                let n = v.len;
+                v.push(r);
+                return Some(Parts { key: format("fn", n), xs: v });
+            }
+            Type.Struct(id) => {
+                if self.has_struct(id) && self.structs[id].tuple {
+                    let fs = self.sfields(id);
+                    return Some(Parts { key: format("tuple", fs.len), xs: fs });
+                }
+                if self.has_struct(id) {
+                    if let Some(g) = self.structs[id].generic {
+                        return Some(Parts { key: format("range", g.b.name()), xs: one(g.t) });
+                    }
+                }
+            }
+            Type.Tagged(id) => {
+                if self.has_enum(id) {
+                    if let Some(g) = self.enums[id].generic {
+                        return Some(Parts { key: format("builtin", g.b.name()), xs: self.elems(g.args) });
+                    }
+                }
+            }
+            _ => {}
+        }
+        match self.generic_parts(t) {
+            Some(g) => {
+                let k = if g.is_enum { format("enum", g.tm) } else { format("struct", g.tm) };
+                Some(Parts { key: k, xs: self.elems(g.args) })
+            }
+            None => None,
+        }
+    }
+
+    /// `unify`: `vars` the variables; extends `map`.
+    pub fn unify(var self, a0: i64, b0: i64, vars: []const i64, map: *[dyn]Sub) -> bool {
+        let a = self.uresolve(a0, map[..]);
+        let b = self.uresolve(b0, map[..]);
+        if a == b {
+            return true;
+        }
+        if let Type.Param(p) = self.ty(a) {
+            if seen_has(vars, p) {
+                return self.ubind(p, b, map);
+            }
+        }
+        if let Type.Param(p) = self.ty(b) {
+            if seen_has(vars, p) {
+                return self.ubind(p, a, map);
+            }
+        }
+        let Some(pa) = self.uparts(a) else { return false };
+        let Some(pb) = self.uparts(b) else { return false };
+        if pa.key != pb.key || pa.xs.len != pb.xs.len {
+            return false;
+        }
+        for i in 0..pa.xs.len {
+            if !self.unify(pa.xs[i], pb.xs[i], vars, map) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn uresolve(var self, t: i64, map: []const Sub) -> i64 {
+        if map.len == 0 || !self.has_param(t) {
+            return t;
+        }
+        var cur = self.subst(t, map);
+        for _ in 0..8 {
+            let next = self.subst(cur, map);
+            if next == cur {
+                break;
+            }
+            cur = next;
+        }
+        cur
+    }
+
+    fn ubind(var self, p: i64, t: i64, map: *[dyn]Sub) -> bool {
+        var ps: [dyn]i64 = [];
+        self.params_in(t, &ps);
+        if seen_has(ps[..], p) {
+            return false;
+        }
+        map.push(Sub { p: p, t: t });
+        true
+    }
+
+    /// `overlap`: where two `impl`s of one generic trait for one head meet.
+    pub fn overlap(var self, i: i64, j: i64) -> Option<i64> {
+        let ap = self.traits.impls[i].params.clone();
+        let bp = self.traits.impls[j].params.clone();
+        if ap.len != bp.len {
+            return None;
+        }
+        var rename: [dyn]Sub = [];
+        for k in 0..bp.len {
+            rename.push(Sub { p: bp[k], t: self.param(ap[k]) });
+        }
+        var map: [dyn]Sub = [];
+        let xs = self.elems(self.traits.impls[i].trait_args);
+        let ys = self.elems(self.traits.impls[j].trait_args);
+        var k = 0;
+        while k < xs.len && k < ys.len {
+            let y = self.subst(ys[k], rename[..]);
+            if !self.unify(xs[k], y, ap[..], &map) {
+                return None;
+            }
+            k += 1;
+        }
+        let aty = self.traits.impls[i].ty;
+        Some(self.uresolve(aty, map[..]))
+    }
+}
+
+impl Tys {
+    /// `Bounds::with_supers`: the set with trait `b` and its supertraits.
+    pub fn with_supers(self, bs: *[dyn]i64, b: i64) {
+        for x in bs.iter() {
+            if *x == b {
+                return;
+            }
+        }
+        bs.push(b);
+        bs.sort();
+        let sups = if b >= 0 && b < 9 {
+            implies(b)
+        } else if b >= 0 && b < self.traits.defs.len {
+            self.traits.defs[b].supers.clone()
+        } else {
+            []
+        };
+        for x in sups {
+            self.with_supers(bs, x);
+        }
+    }
+}
+
+impl Tys {
+    /// The part of `head_key(tr, h)` that is the head.
+    pub fn head_only_key(var self, h: Head) -> i64 {
+        let c = head_code(h);
+        self.key(1000 + c.a, c.b, 0)
+    }
+
+    /// A list of `Pair`s (index, type) as a bindings list, sorted.
+    pub fn bindings_of(var self, bs: []const Pair) -> i64 {
+        var v: [dyn]Pair = [];
+        for b in bs {
+            v.push(b);
+        }
+        sort_binds(&v);
+        self.binds_list(v[..])
+    }
+
+    /// An instance's bindings as `Pair`s.
+    pub fn binds_of(self, inst: i64) -> [dyn]Pair {
+        var out: [dyn]Pair = [];
+        for p in self.elems(self.inst_bindings(inst)) {
+            out.push(Pair { a: self.nodes[p].a, b: self.nodes[p].b });
+        }
+        out
+    }
+}
+
+fn one(x: i64) -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    v.push(x);
+    v
+}
+
+impl Tys {
+    /// The part a predicate walks into: `mode` 1 an array's, any slice's,
+    /// a `[dyn]`'s or a box's element; 2 an array's, `[dyn]`'s, `box []`'s
+    /// or box's; 3 an array's, any slice's or `[dyn]`'s; 4 an array's,
+    /// `[dyn]`'s, or a non-raw slice's or pointer's.
+    pub fn inner_of(self, t: i64, mode: i64) -> Option<i64> {
+        let n = self.nodes[t];
+        let ok = match n.tag {
+            Tg.Array | Tg.Dyn => true,
+            Tg.Slice => mode == 1 || mode == 3 || (mode == 2 && n.b == View.Own as i64) || (mode == 4 && n.b != View.Raw as i64),
+            Tg.Ptr => ((mode == 1 || mode == 2) && n.b == View.Own as i64) || (mode == 4 && n.b != View.Raw as i64),
+            _ => false,
+        };
+        if ok { Some(n.a) } else { None }
     }
 }
