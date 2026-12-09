@@ -101,6 +101,9 @@ class Side:
         # (A trait's block, by name, and an `impl`'s line, by key.)
         self.traits = {}
         self.impls = {}
+        # (In klc's order, for a program with nothing pending.)
+        self.impl_list = []
+        self.inst_list = []
         skipping = False
         block = None
         for l in body:
@@ -122,12 +125,17 @@ class Side:
             if kind == 'impl':
                 m = re.search(r' key (\d+) ', l)
                 if m:
-                    self.impls[m.group(1)] = l
+                    # (A derived `impl` has key 0: keyed by its trait and
+                    # type instead, the SH2a2 review's MAJOR 1.)
+                    d = re.match(r'^impl \d+ (.*?) head ', l) if ' derived true ' in l else None
+                    self.impls[('derived ' + d.group(1)) if d else m.group(1)] = l
+                    self.impl_list.append(l)
                     continue
             m = TYPE.match(l)
             if m and kind in ('struct', 'enum'):
                 if m.group(5) == '-':
                     self.insts.add(l)
+                    self.inst_list.append(l)
                 else:
                     self.types[(kind, unq(m.group(3)))] = l
                 continue
@@ -210,9 +218,15 @@ def compare(klc_out, klk_out, merged=b''):
         x, y = c.types.get(key), k.types.get(key)
         if x != y:
             out.append(f'{key[0]} {key[1]}:\n    klc: {x}\n    klk: {y}')
-    for l in sorted(k.insts - c.insts):
-        # (A pending function's parameters may make instances klc's
-        # trait step never asks for.)
+    if not pend:
+        # (Nothing pending: the instances both ways, in klc's order, so
+        # their ids too; the SH2a2 review's MINOR 1.)
+        for x, y in diff_lists(c.inst_list, k.inst_list):
+            out.append(f'instance:\n    klc: {x}\n    klk: {y}')
+    for l in sorted(k.insts - c.insts) if pend else []:
+        # (Something pending: klk's must be among klc's. A pending item may
+        # leave instances unmade, and a pending function's parameters may
+        # make instances klc's trait step never asks for.)
         if any(f'@(fn {f})' in l for f in pend_fns):
             continue
         out.append(f'instance only klk has: {l}')
@@ -247,7 +261,11 @@ def compare(klc_out, klk_out, merged=b''):
         if x != y:
             for xl, yl in diff_lists(x or [], y or []):
                 out.append(f'trait {name}:\n    klc: {xl}\n    klk: {yl}')
-    for key in sorted(set(c.impls) | set(k.impls), key=int):
+    if not pend:
+        # (Nothing pending: every `impl` line in klc's order, ids and all.)
+        for x, y in diff_lists(c.impl_list, k.impl_list):
+            out.append(f'impl:\n    klc: {x}\n    klk: {y}')
+    for key in sorted(set(c.impls) | set(k.impls), key=str) if pend else []:
         if key in pend_impls:
             continue
         x, y = c.impls.get(key), k.impls.get(key)
@@ -332,7 +350,7 @@ def extents(merged, labels):
 # The klc files klk ports (SH2a1, SH2a2): a diagnostic made in one of them
 # is klk's to make, so a note in a pending item doesn't excuse it (the
 # SH2a1 fix check's MINOR 5).
-PORTED = ('src/names.rs', 'src/names/regions.rs', 'src/names/traits.rs', 'src/attrs.rs', 'src/cdata.rs', 'src/device.rs', 'src/types.rs', 'src/cabi.rs', 'src/gtraits.rs', 'src/ops.rs')
+PORTED = ('src/names.rs', 'src/names/regions.rs', 'src/names/traits.rs', 'src/attrs.rs', 'src/cdata.rs', 'src/device.rs', 'src/types.rs', 'src/cabi.rs', 'src/gtraits.rs', 'src/check/ops.rs')
 
 
 def sites_of(klc_out):
@@ -484,7 +502,7 @@ def tag_check(klc_out, klk_out, merged):
             else:
                 m = re.search(r'^item Impl\(ImplDecl \{ id: ' + re.escape(name) + r', .*$', mt, re.M)
             src = m.group(0) if m else ''
-            ok = {'SH4b': 'kind: Object(' in src, 'const': bool(tags.NONLIT_LEN.search(src))}.get(why, False)
+            ok = {'SH4b': 'kind: Object(' in tags.no_bodies(src), 'const': bool(tags.NONLIT_LEN.search(src))}.get(why, False)
             if not ok:
                 out.append(f'pending {why} {label}: klc\'s item holds no such reason')
             continue
