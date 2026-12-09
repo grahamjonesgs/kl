@@ -3249,9 +3249,10 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   checked against `MAX_SIZE`, so `*Option<H>` printed a payload size past LLVM's range ("expected number
   in address space"; newly so after the size-wrap fix, which made H 2^100 bytes instead of 0), and with
   `-g` any pointee of 2^61 bytes or more failed in debug info ("value for 'size' too large", on main
-  too). One rule now, check.rs `parts_too_large`, after the instances: every type the program names (in
-  a declaration, a global, a signature, a local or an expression, of its own types and every instance),
-  with what it points at or holds, is at most 1 TiB, else "type T is too large". Chosen over clamping the
+  too). One rule now, check.rs `parts_too_large`, after the instances: every type klc lays out (in a
+  declaration, a global, a signature, a local or an expression, of its own types and every instance),
+  with what it points at or holds, is at most 1 TiB, else "type T is too large" (what klc never lowers, an associated type's value
+  nothing uses or a closure a generic instance never calls, isn't looked at). Chosen over clamping the
   two printers because it covers every path that lays a type out, present and future, with klc's own
   message. It newly refuses programs that name a type over 1 TiB only behind a pointer, a slice, a
   `[dyn]`, a function type or a `[0]` array (cmp: none in main's tree). tests/fail/size_behind_ptr.kl

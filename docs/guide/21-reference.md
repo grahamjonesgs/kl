@@ -1985,6 +1985,13 @@ error: mismatched types: expected [3]i64, found [2]i64
 - **Nesting**: more than 512 levels of nested expressions, blocks, types,
   patterns, prefix operators or `else if`s is an error ("nested too
   deeply").
+- **Type size**: a type is at most 1 TiB (2^40 bytes), wherever it is
+  named: a value's type, and also a type only behind a pointer, a slice
+  or a `[dyn]`. `*raw [4398046511104]u8` (4 TiB), say to view memory C
+  gives you, is an error ("type ... is too large"): point at a smaller
+  array, or use a `[]raw u8` slice (an address and a length). Earlier
+  versions of klc checked only values, and accepted such a type named
+  only behind a pointer.
 - **`klc fmt`** (chapter 22) keeps your line breaks: it doesn't wrap long
   lines or join short ones, and it doesn't reindent the later lines of a
   multi-line comment. It doesn't format a file with syntax errors.

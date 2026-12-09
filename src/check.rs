@@ -650,11 +650,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     Some(prog)
 }
 
-/// A type over the size limit (types::MAX_SIZE, 1 TiB) wherever the
-/// program names one, not only as a value (KF1, the built review's
-/// MINOR 2): behind a pointer, a slice, a `[dyn]`, a function type or a
-/// `[0]` array, in a field, a global, a local, a signature or an
-/// expression, of the program's own types and of every instance. No value
+/// A type over the size limit (types::MAX_SIZE, 1 TiB) wherever klc
+/// lays one out, not only as a value (KF1, the built review's MINOR 2):
+/// behind a pointer, a slice, a `[dyn]`, a function type or a `[0]`
+/// array, in a field, a global, a local, a signature or an expression, of
+/// the program's own types and of every instance (not in what is never
+/// lowered: an associated type's value nothing uses, a closure a generic
+/// instance never calls; the fix check's NIT A). No value
 /// of such a type can exist, but klc lays out every type it names: a
 /// tagged enum's payload size and debug info's sizes in bits went into the
 /// IR past LLVM's range (`*Option<H>`; with `-g`, any pointee of 2^61
