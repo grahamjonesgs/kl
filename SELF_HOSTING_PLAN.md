@@ -155,7 +155,9 @@ estimates in lines of Kl, tests not counted.
   with a bare SIGSEGV on patterns ~2,800 deep (OPEN_ITEMS §1h item 21);
   frame sizes on klausscpu differ. Before the board stages: the pattern
   depth guard (Graham's decision: it newly refuses patterns more than 512
-  deep), or klk's limit measured on the board.
+  deep), or klk's limit measured on the board. **Done at KF1** (2026-12-09):
+  klc and klk count patterns in `nested` (512); the 8 MB stack on the board
+  is still to be measured with the deepest 512-level inputs.
 - **Exit:** the fixed point on the PC and on the board; klk's build time
   measured against klc's.
 
@@ -351,7 +353,8 @@ mergeable after the fixes, all taken in SH1-8 on).
   klk takes ~2,800 pattern levels on 8 MB and ~22,700 on 64 MB, klc ~32,700; past its limit klk dies
   with a bare SIGSEGV. The harness runs klk with a 64 MB stack limit, and checks 25,000 levels as a
   recorded known difference. The depth guard that would remove it is Graham's decision (OPEN_ITEMS
-  §1h item 21; SH4's needs).
+  §1h item 21; SH4's needs). (Built at KF1: patterns count in `nested`, and nest_pattern_25000 is
+  an equal comparison.)
 - **Left out, in one place:** the parser's roles (the language server's highlighting) and the
   diagnostics' fixes (`klc fix`), both SH6; `load`'s `Files.context` loop (the language server's,
   SH6); `merge` (keys, `use m.{a}`, qualified names: SH2). klk reads klc's libraries from a

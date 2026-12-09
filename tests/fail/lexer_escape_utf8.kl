@@ -1,0 +1,19 @@
+// A non-ASCII character after a backslash: the whole character is the
+// escape (KF1). Its first byte was shown as Latin-1 (`\Ã`), and lexing went
+// on inside it: a char literal was then "more than one byte", and an
+// unterminated one gave "unexpected character `?`".
+fn main() {
+    let s = "a\éb";
+    let c = '\é';
+    let d = '\€
+    let e = 1;
+}
+
+// error: lexer_escape_utf8.kl:6:15: error: unknown escape `\é`
+// error: lexer_escape_utf8.kl:7:14: error: unknown escape `\é`
+// error: lexer_escape_utf8.kl:8:14: error: unknown escape `\€`
+// error: lexer_escape_utf8.kl:8:13: error: unterminated character literal
+// no-error: holds one byte
+// no-error: unexpected character
+// no-error: `\Ã
+// no-error: `\â

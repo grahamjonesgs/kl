@@ -1192,15 +1192,33 @@ pub fn bound_instances(g: *Names, diags: *Diags) {
         g.tys.traits.defs[tid].super_insts = supers;
         for a in 0..t.assoc.len {
             let at = g.tree.assoc_types[g.tree.ids[t.assoc.start + a]];
+            // klc's placeholder for a trait's default `Self` in the bounds,
+            // the projection `Self.U`, kept only when a bound uses it (KF1).
+            let ph = g.tys.params.len;
+            let own = own_inst(g, tid);
+            let sp = g.tys.traits.defs[tid].self_param;
+            let aname = g.tys.traits.defs[tid].assoc[a].name.clone();
+            let aspan = g.tys.traits.defs[tid].assoc[a].span;
+            g.tys.params.push(ParamDef { name: format("Self.", aname), written: [], bounds: [], span: aspan, decl: aspan, of: ParamOf.Projection(sp), insts: [], written_insts: [], proj: Some(types.Proj { owner: me, inst: own, k: a }), copy_of: None });
+            let pht = g.tys.param(ph);
             var bs: [dyn]i64 = [];
             for k in 0..at.bounds.len {
                 let b = g.tree.bounds[g.tree.ids[at.bounds.start + k]];
-                if let Some(r) = g.resolve_bound(b, me, sc, diags) {
+                if let Some(r) = g.resolve_bound_for(b, me, pht, sc, diags) {
                     bs.push(r.inst);
                     for e in r.extra {
                         bs.push(e);
                     }
                 }
+            }
+            var used = false;
+            for x in bs.iter() {
+                if g.inst_mentions(*x, ph) {
+                    used = true;
+                }
+            }
+            if g.tys.params.len == ph + 1 && !used {
+                let _ = g.tys.params.pop();
             }
             g.tys.traits.defs[tid].assoc[a].bounds = bs;
         }
@@ -1520,6 +1538,9 @@ fn where_pred(g: *Names, w: ast.WherePred, scope: []const i64, self_ty: i64, ass
         return;
     }
     var insts: [dyn]i64 = [];
+    // (Each bound's own span, for "the bound is here", KF1.)
+    var at_tr: [dyn]i64 = [];
+    var at_span: [dyn]Span = [];
     for k in 0..w.bounds.len {
         let b = g.tree.bounds[g.tree.ids[w.bounds.start + k]];
         let bn = format(g.text(b.name.name));
@@ -1532,6 +1553,8 @@ fn where_pred(g: *Names, w: ast.WherePred, scope: []const i64, self_ty: i64, ass
                 diags.push(drop_bound(b.span, "a bound"));
                 continue;
             }
+            at_tr.push(g.tys.inst_trait(r.inst));
+            at_span.push(b.span);
             insts.push(r.inst);
             for e in r.extra {
                 insts.push(e);
@@ -1565,6 +1588,14 @@ fn where_pred(g: *Names, w: ast.WherePred, scope: []const i64, self_ty: i64, ass
                 g.tys.params[p].written.push(tr);
             }
             g.tys.params[p].written_insts.push(*i);
+            var span = w.span;
+            for j in 0..at_tr.len {
+                if at_tr[j] == tr {
+                    span = at_span[j];
+                    break;
+                }
+            }
+            g.note_bound_span(p, tr, span);
         }
         g.bound_param(p, insts[..], w.span, 0, diags);
         return;
@@ -1922,8 +1953,16 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                     if g.tys.contains_error(v) {
                         continue;
                     }
+                    // (A default `Self` in a bound is the value, KF1.)
+                    var m2: [dyn]Sub = [];
+                    for x in map.iter() {
+                        m2.push(*x);
+                    }
+                    if let Some(ph) = g.assoc_self(tid, a) {
+                        m2.push(Sub { p: ph, t: v });
+                    }
                     for b0 in td.assoc[a].bounds.iter() {
-                        let b = g.tys.subst_inst(*b0, map[..]);
+                        let b = g.tys.subst_inst(*b0, m2[..]);
                         var at_te = i.trait_.name.span;
                         for k in 0..i.assoc.len {
                             let bd = g.tree.bindings[g.tree.ids[i.assoc.start + k]];

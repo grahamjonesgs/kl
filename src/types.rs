@@ -1255,7 +1255,10 @@ fn reaches(from: &Type, to: &Type, d: &Defs, seen: &mut Vec<Type>) -> bool {
 pub const MAX_SIZE: u128 = 1 << 40;
 
 /// Size and alignment in bytes, the same on both targets (LP64, natural
-/// alignment). Saturates far above MAX_SIZE.
+/// alignment). Saturates far above MAX_SIZE, at HUGE: every size is at
+/// most HUGE and every alignment at most attrs::MAX_ALIGN, so the sums and
+/// roundings below stay far inside u128; only an array's product needs
+/// `saturating_mul`.
 pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
     match t {
         Type::Int(i) => (i.bits() as u128 / 8, i.bits() as u128 / 8),
@@ -1265,8 +1268,11 @@ pub fn size_align(t: &Type, d: &Defs) -> (u128, u128) {
         Type::Str | Type::Slice(..) | Type::DynPtr(..) => (16, 8),
         Type::Dyn(_) | Type::String => (24, 8),
         Type::Array(e, n) => {
+            // `s` is at most HUGE and `n` below 2^64, so the product can
+            // pass u128's range: saturate (`[2^60][2^60][2^60]u8` wrapped
+            // to size 0 and was accepted, KF1).
             let (s, a) = size_align(e, d);
-            ((s * *n as u128).min(HUGE), a)
+            (s.saturating_mul(*n as u128).min(HUGE), a)
         }
         Type::Struct(id) => memo_layout(0, *id, || struct_layout(&d.structs[*id], d)),
         Type::Enum(id) => {

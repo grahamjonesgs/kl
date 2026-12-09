@@ -3090,7 +3090,7 @@ rule and the bare-metal refusal for `process`).
    dense arrays and give `keys()`, `values()` and `values_mut()` as slices that pair up by index.
 5. **`where K: Copy` on one method binds the whole `impl`** (`fn key_at(self, i: i64) -> K where K:
    Copy` inside `impl<K: Eq, V>` makes `new` need `K: Copy` too: `HashMap<String, V>` was refused). The
-   note points at the `impl`'s parameter list. Workaround: `key_at` in a second `impl<K: ... + Copy,
+   note pointed at the `impl`'s parameter list (fixed at KF1: it points at the `where`). Workaround: `key_at` in a second `impl<K: ... + Copy,
    V>` block.
 6. **`()` isn't a type argument.** `HashMap<K, ()>` is refused. Workaround: `collections.Unit`, an
    empty struct.
@@ -3142,7 +3142,7 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     syms;` with a parameter `syms`; `use modules;` with a function `modules`). A deliberate rule, with
     its own message and note ("`syms.x` must mean one thing"), so a cost, not a limit (the built
     review's NIT 4). klk's module is `symtab`, its dump function `loaded` (klk/symtab.kl).
-21. **`main` runs on the default 8 MB stack**, and Kl can't ask for more (klc runs its phases on a
+21. **Fixed at KF1** (the depth guard; "Fixed during self-hosting (KF1)" below). **`main` runs on the default 8 MB stack**, and Kl can't ask for more (klc runs its phases on a
     64 MB thread). klc's patterns have no depth limit (every other nesting is bounded by MAX_NESTING,
     512, which needs at most ~3 MB). Measured by bisection (the built review, x86-64): klk takes
     ~2,800 pattern levels on 8 MB and ~22,700 on 64 MB; klc ~32,700. Past its limit klk dies with a
@@ -3284,6 +3284,103 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **round trip:** 18,042 dumps (6,014 program×targets, guide included) at B, C and D, byte-equal unscrambled and under seeds 1 and 2, source files read and checked;
   - **deferred to SH2b1's merge:** MINOR 1 (hirio's RegAccess use follows sh2's `(lo, width)`: lo = klc's .0, width = .1), MINOR 6 (the dumphir cross-check as a gate; run once at that merge and recorded here), NITs 1, 2, 4 (types.K_*, lt2x_now into hir.kl, one printer or two);
   - **follow-ups, SH3a1-f:** the `Type.Erased` probe in stage-edge and §21's text; the plans digest under seeds (diagnostic only).
+
+### Fixed during self-hosting (KF1)
+
+klc bugs found by the self-hosting work, fixed in klc on branch `kf1` (Graham, 2026-12-09: "Fix very
+large nested array type error and any other errors in KLc that you find in this work"), each with a
+regression test. Programs a fix newly refuses are the ones it is meant to (listed in the KF1 report).
+
+- **An array's size wrapped past 2^128** (SH2a1's built review, MINOR 4): types.rs `size_align`
+  multiplied the element size (saturated at 2^100) by the length in `u128` without saturating, so
+  `[2^60][2^60][2^60]u8` had size 0 and was accepted (as a struct field, `alloc`, `size_of`, an enum
+  payload, a tuple, a generic instance or a parameter); safe code writing into one segfaulted, and a
+  debug klc panicked. It saturates now, and every such type is "too large" (1 TiB, `MAX_SIZE`), as
+  `[2^60][2^60]u8` already was. tests/fail/size_wrap.kl. klk's types.kl (branch sh2) already
+  saturates (`wide.mul_cap`): its recorded difference on probes/huge.kl goes.
+- **Patterns had no depth limit** (§1h item 21; SH1's design review MINOR 4, its built review
+  MINOR 2): every other nesting stops at 512 levels (parser.rs `nested`), but a pattern ~33,000 deep
+  overflowed klc's 64 MB stack (SIGABRT), and klk died with a bare SIGSEGV at ~2,800 levels on 8 MB.
+  `pattern` is now one `nested` level in parser.rs and klk/parser.kl alike (the closure parameter's
+  own `nested` goes, so a closure counts as before): a pattern past the shared 512 is "nested too
+  deeply". It newly refuses patterns that, with the expressions around them, nest more than 512 deep.
+  tests/fail/nest_pattern_deep.kl, and three pattern cases and a 500-deep pattern in the suite's
+  `deep_nesting`. The oracle's known difference nest_pattern_25000 (edge.KNOWN) is now an equal
+  comparison.
+- **A non-ASCII character after `\` was lexed by its first byte** (SH1's design review, MINOR 6):
+  lexer.rs `escape` printed that byte as Latin-1 (`"\é"`: "unknown escape `\Ã`") and left the
+  position inside the character, so `'\é'` also got "a character literal holds one byte" and an
+  unterminated `'\é` "unexpected character `?`" (a 1-byte span). The escape is now the whole
+  character: "unknown escape `\é`" alone. klk/lexer.kl follows (its `latin1` helper goes).
+  tests/fail/lexer_escape_utf8.kl.
+- **`==`'s byte count overflowed too** (KF1's built review, MINOR 1): lower.rs `memcmp_size` multiplied an
+  array's element bytes by its length unchecked, so `==` on `[]H` or `*a == *b` with H =
+  `[2^60][2^60][2^60]u8` behind a pointer panicked a debug klc (release wrapped, for values that can't
+  exist). The product is checked and kept within 1 TiB, else the arrays compare element by element.
+  tests/run/size_eq_huge.kl (moved to tests/fail by the next fix, which refuses such types).
+- **A type over 1 TiB behind a pointer reached clang** (KF1's built review, MINOR 2): only values were
+  checked against `MAX_SIZE`, so `*Option<H>` printed a payload size past LLVM's range ("expected number
+  in address space"; newly so after the size-wrap fix, which made H 2^100 bytes instead of 0), and with
+  `-g` any pointee of 2^61 bytes or more failed in debug info ("value for 'size' too large", on main
+  too). One rule now, check.rs `parts_too_large`, after the instances: every type klc lays out (in a
+  declaration, a global, a signature, a local or an expression, of its own types and every instance),
+  with what it points at or holds, is at most 1 TiB, else "type T is too large" (what klc never lowers, an associated type's value
+  nothing uses or a closure a generic instance never calls, isn't looked at). Chosen over clamping the
+  two printers because it covers every path that lays a type out, present and future, with klc's own
+  message. It newly refuses programs that name a type over 1 TiB only behind a pointer, a slice, a
+  `[dyn]`, a function type or a `[0]` array (cmp: none in main's tree). tests/fail/size_behind_ptr.kl
+  (with `-g`). klk: SH3 (mono's port) adds the same pass.
+- **A large `[v; n]` global ran klc out of memory** (found by KF1's built review; on main too): lower.rs
+  wrote the constant as `n` separate strings, then joined them, about 5x the IR text, so `var G:
+  [2^28]i64 = [1; 2^28]` needed 9.8 GB and aborted under a 4 GB limit. It is written in one string now,
+  the same IR text: `[1; 2^24]` of `u8` 1.1 GB → 210 MB, `[1; 2^28]` of `i64` 9.8 GB → 3.7 GB (12.2 s →
+  4.4 s). Suite job "globals: a large [v; n] global is built in little memory". **The rest is open, and
+  inherent:** a very large initialised global needs memory about the size of its IR text (2^28 `i64`s
+  are ~2 GB of text, and the object file has 2 GiB of data whatever the IR says). If it is ever needed,
+  a compact form: above a threshold, a scalar repeat as a packed struct of power-of-2 vector splats,
+  `<{ <2^a x T> splat (T v), ... }>` (exact layout, no padding), which changes those programs' IR.
+- **The lexer was quadratic on unknown escapes** (KF1's built review, NIT 1): the escape fix, and the two
+  older sites for an unexpected character and a non-ASCII character literal, decoded the rest of the
+  file to read one character. lexer.rs `char_at` reads at most 4 bytes (20,000 `\q` in 2.5 MB: 1.57 s →
+  main's 0.04 s). klk's `char_at` already read one character. Suite job "lexer: many unknown escapes".
+- **"Nested too deeply" names patterns** (KF1's built review, NIT 2), in klc and klk: "more than 512
+  levels of expressions, blocks, types, patterns or `else if`s".
+- **"the bound is here" pointed at the wrong place** (§1h item 5's note; KF1's built review, MINOR 3):
+  at the parameter's declaration (`K: Eq`, `<T>`) even when the unmet bound was written elsewhere, in a
+  `where` or later in the `<...>`. names.rs `Globals::bound_spans` keeps each written bound's span, by
+  (parameter, trait): the bound in the `<...>` (`Copy` of `T: Eq + Copy`) or in a `where`
+  (`Copy` of a method's `where K: Copy` that binds its `impl`; the bound, not the whole predicate,
+  since KF1-18); the note points there (generic.rs
+  `bound_at`), else at the declaration as before. tests/fail/bound_note_span.kl; the note in
+  traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: names.kl and traits.kl record the
+  same spans (`bound_spans`, KF1-19, after main's SH2 merged into kf1); the note itself comes with the
+  checker's port.
+- **An associated type's bound took a default `Self` for the trait's `Self`** (SH2a2's built review,
+  NIT 6; on main too): `trait Tr { type U: ops.Add; }` with `type U = i64` was refused ("isn't
+  `ops.Add<S>`"), and `u + u` on a `T.U` couldn't be written; rustc accepts the twin. A trait's default
+  `Self` (`Rhs` of `ops.Add`) in an associated type's bound is now the associated type, as in Rust; a
+  `Self` written in the bound (`type U: ops.Add<Self>`) is still the trait's `Self`. names/traits.rs:
+  `resolve_bound_for`, a placeholder parameter `Self.U` (the projection, kept only when a bound uses
+  it), replaced by the projection parameter (`make_projs`) and by the `impl`'s value (`assoc_self`).
+  It newly accepts such programs, and (KF1's fix check, MINOR A) newly refuses one class, as rustc
+  does: generic code that used a projection's defaulted operator trait with the owner type on the right
+  (`fn f<T: Tr + Copy>(u: T.U, t: T) -> T.U.Output { u + t }` with `type U: ops.Add` printed 7 on main;
+  now "mismatched types for `+`: T.U and T"; none in main's tree).
+  tests/run/assoc_bound_default_self.kl, tests/fail/ the same name and assoc_bound_default_owner.kl.
+  klk follows (KF1-19): names.kl `resolve_bound_for`, `assoc_self`, `make_projs`; traits.kl's
+  placeholder and impl check; the sigs dumps of the NIT 6 programs and the fix check's s* probes are
+  equal in klc and klk (the dump shows the placeholder in the bound).
+- **Known, not changed** (KF1's built review, NIT 3): a too-deep tuple pattern in a `match` arm gives a
+  follow-on "expected a pattern", as `sync_arm` stops at the first depth-0 comma among the remaining
+  closers. main does the same for a too-deep tuple expression in an arm; klc and klk agree.
+- **The debug suite's `fail/lt2w_fr1_g07_deep_ro_filters.kl` was killed at its 30 s limit** (KF1): a
+  debug klc took 17.5 s at load 2, 26 s at load 11 and over 30 s at load 28. Not load alone: klc's time
+  doubles per `.filter` of the chain, and the test is 18 deep, mono's limit (§2, "klc's time is
+  exponential in a `.filter` chain's depth"). tests/suite.rs gives a debug klc 90 s for a tests/fail
+  program (release keeps 30 s).
+- **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
+  missing features: an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
+  `hash.kl` with `collections`) fails closed only where names clash: README now says so.
 
 ## 2. Open: the language
 
@@ -3468,6 +3565,13 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   its use 0.56 s / 13 MB. Left as is (contrived; Graham accepted TH's
   compile cost): the fix is to answer facts between copies of one value
   from the value's own, by its `Vid`, rather than storing them.
+- **klc's time is exponential in a `.filter` chain's depth** (found by KF1's fix check, on main too;
+  ~/.cache/kl-kf1-review/slow/): each `.filter(...)` of a chain doubles the time, the
+  `Filter<Filter<...>, closure>` types apparently walked without sharing. Debug klc at load ~11: 12
+  filters 1.2 s, 14 3.0 s, 16 6.7 s, 17 12.5 s, 18 26.1 s; release klc 16 1.2 s, 17 1.8 s, 18 3.7 s
+  (main's 1.2, 1.75, 2.9 s). Mono's nesting limit of 18 bounds it, and
+  fail/lt2w_fr1_g07_deep_ro_filters.kl is exactly 18 deep: the debug suite gives tests/fail 90 s
+  (KF1), not 30. Not fixed; for Graham (a KF2, perhaps).
 - **Errors that hid each other** (main's, found by milestone TH's fifth
   verification; plan §31.6): `Loans::run` drops an error that another
   hides (`same`, `here` by priority, `mutual` by order), and three errors

@@ -34,7 +34,7 @@ fn main() {
 // error: traits_review_b_impl_bound.kl:15:38: error: `U` isn't `Shape`, which `Stack<U>.nm` needs: `U` has no bounds
 // error: = help: add the bound: `fn h<U: Shape>`
 // error: traits_review_b_impl_bound.kl:29:11: error: `i64` isn't `Shape`, which `Stack<i64>.nm` needs of `T`
-// error: traits_review_b_impl_bound.kl:11:6: note: the bound is here
+// error: traits_review_b_impl_bound.kl:11:9: note: the bound is here
 // error: traits_review_b_impl_bound.kl:31:11: error: `O3` isn't `Ord`, which `Wrap<O3>.cmp` needs of `T`
 // no-error: has no method
 // error: = note: an `O3` has its own `PartialOrd`, and no `impl Ord`

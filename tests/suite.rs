@@ -369,8 +369,12 @@ fn stem(p: &Path) -> String {
 /// interrupts left off, would otherwise hang the suite).
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long klc may take to refuse a tests/fail program.
-const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long klc may take to refuse a tests/fail program: 30 s, 90 s for a
+/// debug klc (`cargo test` without `--release`). KF1's fix check: a debug
+/// klc took 26 s for fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11 (its
+/// time doubles per `.filter` of the chain, OPEN_ITEMS) and over 30 s under
+/// load.
+const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 
 /// Run a command to completion, as `Command::output`, but kill it after
 /// `limit`. Standard input is empty.
@@ -2052,6 +2056,10 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
         ("types", format!("fn f(x: {}i64{}) {{}}\nfn main() {{}}\n", "Option<".repeat(n), ">".repeat(n))),
         ("pointers", format!("fn f(x: {}i64) {{}}\nfn main() {{}}\n", "*".repeat(n))),
         ("else if", format!("fn main() {{ let x = 1; if x == 0 {{}} {} }}\n", "else if x == 1 {} ".repeat(n))),
+        // Patterns (KF1; they had no limit, and this overflowed klc's stack).
+        ("patterns", format!("fn main() {{ let v = 1; match v {{ {}x{} => 1, }}; }}\n", "(".repeat(n), ",)".repeat(n))),
+        ("closure patterns", format!("fn main() {{ let f = |{}x{}| 1; }}\n", "(".repeat(n), ")".repeat(n))),
+        ("variant patterns", format!("fn main() {{ let v: Option<i64> = None; if let {}x{} = v {{}} }}\n", "Some(".repeat(n), ")".repeat(n))),
     ];
     let mut problems = Vec::new();
     for (what, text) in &cases {
@@ -2071,7 +2079,49 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     if !o.status.success() || o.stdout != b"501\n" {
         problems.push(format!("500 levels: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
     }
+    let ok = dir.join("deep_ok_pattern.kl");
+    std::fs::write(&ok, format!("fn main() {{\n    let v = 7;\n    let a = match v {{\n        {}x{} => x,\n    }};\n    print(a, \"\\n\");\n}}\n", "(".repeat(500), ")".repeat(500))).unwrap();
+    let o = Command::new(KLC).args(["run"]).arg(&ok).output().expect("klc runs");
+    if !o.status.success() || o.stdout != b"7\n" {
+        problems.push(format!("a pattern 500 levels deep: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
+    }
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
+}
+
+/// KF1 (the built review): a global's `[v; n]` was written out as `n`
+/// separate strings before being joined, about 70 bytes an element, so
+/// `[1; 2^24]` of `u8` needed 1.1 GB and `[1; 2^28]` of `i64` aborted klc.
+/// It is written in one string now, the same IR text: 2^24 elements in
+/// 210 MB, here given 900 MB of address space (it passes at 500 MB; the
+/// old way needed 1.1 GB).
+fn global_repeat_memory(out_dir: &Path) -> Result<(), String> {
+    let f = out_dir.join("global_repeat_memory.kl");
+    std::fs::write(&f, "var G: [16777216]u8 = [1; 16777216];\nfn main() { print(G[5], \"\\n\"); }\n").map_err(|e| e.to_string())?;
+    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", KLC, f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("status {:?}\n{}", o.status.code(), show(&o.stderr)));
+    }
+    Ok(())
+}
+
+/// KF1 (the built review's NIT 1): an unknown escape, an unexpected
+/// character and a non-ASCII character literal each decoded the rest of
+/// the file to read one character, so many of them were quadratic (30,000
+/// of each in 2 MB: 17 s to lex). Now 0.2 s in release.
+fn many_bad_chars(out_dir: &Path) -> Result<(), String> {
+    let f = out_dir.join("many_bad_chars.kl");
+    let body: String = (0..30_000).map(|i| format!("    let a{i} = \"\\é\";\n    let b{i} = £;\n    let c{i} = 'é';\n")).collect();
+    std::fs::write(&f, format!("fn main() {{\n{body}}}\n")).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["dump-ast", "--tokens", f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let t = start.elapsed();
+    if !String::from_utf8_lossy(&o.stdout).contains("Error") {
+        return Err(format!("no error tokens:\n{}", show(&o.stderr)));
+    }
+    if t > std::time::Duration::from_secs(10) {
+        return Err(format!("it took {t:?}"));
+    }
+    Ok(())
 }
 
 /// Milestone I (plan §28.19, the fifth verification's MINOR 3): checking
@@ -2394,6 +2444,14 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("lexer: many unknown escapes and bad characters lex in linear time".into(), Box::new(move || many_bad_chars(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "globals: a large [v; n] global is built in little memory".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("globals: a large [v; n] global is built in little memory".into(), Box::new(move || global_repeat_memory(&d))));
     }
     if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
         let d = out_dir.clone();
