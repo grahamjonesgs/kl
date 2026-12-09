@@ -606,6 +606,7 @@ def main():
     if 'hir' in times:
         st = hir_stats
         rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ")
+        rep.append(f"hir pending by source tags alone (not gated): {st.get('src only', 0)} (" + ', '.join(f"{k[9:]} {v}" for k, v in sorted(st.items()) if k.startswith('src only ')) + ")")
     if 'hir' in times:
         # (A measurement, not gated: check.rs's message sites outside the
         # functions tags.CHECK_FNS gives a later step, and how many klk

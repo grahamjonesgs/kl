@@ -23,6 +23,7 @@ QS = r'"(?:[^"\\]|\\.)*"'
 FN = re.compile(r'^fn (\d+) (' + QS + r')(.*)$')
 
 _digest_tags = {}
+_digest_base = {}
 _lock = threading.Lock()
 
 
@@ -98,19 +99,22 @@ def learn_digests(full_text):
         full_text = full_text.decode(errors='replace')
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full_text, re.M))
     tg = all_tags(full_text)
+    tb = all_tags(full_text, source=False)
     for k, t in tags.fn_blocks(full_text):
         if t == 'handler':
             continue
         d = f'{fnv((t + chr(10)).encode()):016x}'
         with _lock:
             _digest_tags[d] = tg.get(k, set())
+            _digest_base[d] = tb.get(k, set())
 
 
-def all_tags(text):
-    """Each function's tags (`fn_tags`, and its diagnostics' sites)."""
+def all_tags(text, source=True):
+    """Each function's tags (`fn_tags`, and its diagnostics' sites; and,
+    with `source`, its source's: `tags.source_tags`)."""
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', text, re.M))
     tg = dict(tags.fn_tags(text, {x[1:-1] for x in traits}))
-    for q, t in tags.source_tags(text).items():
+    for q, t in (tags.source_tags(text).items() if source else []):
         if q in tg:
             tg[q] = tg[q] | t
     for key, t in tags.fn_site_tags(text).items():
@@ -158,6 +162,7 @@ def compare(klc_out, klk_out, stats=None):
     full = klc_out.decode(errors='replace') if isinstance(klc_out, bytes) else klc_out
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full, re.M))
     tg = all_tags(full)
+    tb = all_tags(full, source=False)
     checked = set()
     st = stats if stats is not None else {}
     for i in sorted(set(c) | set(k)):
@@ -182,6 +187,13 @@ def compare(klc_out, klk_out, stats=None):
                 out.append(f'fn {i} {x[0]}: pending {why}, and klc\'s tags are unknown')
             elif not any(s in tags.later_or_equal(why) for s in t):
                 out.append(f'fn {i} {x[0]}: pending {why}, but its tags are {sorted(t) or "none"}')
+            else:
+                # (A measurement: a pending function that only its source's
+                # tags allow, `source_tags`' loosening.)
+                b = _digest_base.get(dm.group(1)) if dm else tb.get(x[0])
+                if not any(s in tags.later_or_equal(why) for s in (b or set())):
+                    st['src only'] = st.get('src only', 0) + 1
+                    st['src only ' + why] = st.get('src only ' + why, 0) + 1
             if len(out) > n0:
                 st['bad pend'] = st.get('bad pend', 0) + 1
             continue
