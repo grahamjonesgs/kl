@@ -368,7 +368,8 @@ changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, p
   `callonly::analyse`) and hook B (before `hoist_lends`), the declarations, the functions as
   S-expressions with types by structure, the tables in id order, then the diagnostics, the phase
   counts (`phases names N A N B N`, `-` where a hook wasn't reached), the diagnostics pushed while
-  each global, function and associated constant was checked (`item LABEL FROM TO`) and the sites.
+  each item was checked (`item LABEL FROM TO`; the labels are listed under SH2a0-fix below) and the
+  sites.
   Everything printed is destructured without `..` and matched without `_` (R5).
   - cmp.py against main d2b4fe1: 3,026 programs, 17,982 builds, 0 newly refused, 0 IR differences,
     0 diagnostics differences; run output: the same 11 noise programs as SH1.
@@ -386,3 +387,25 @@ changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, p
   all equal (the recorded `nest_pattern_25000` stack difference in ast, modules and merged); lexer,
   parser and loader sites as at SH1; merge sites 15 of 15 reached.
 - **R2's pending-tag script** goes with SH2a1, where the checker's verdicts it compares first exist.
+- **SH2a0-fix (the built review: 0 BLOCKER, 1 MAJOR, 1 MINOR, 9 NIT):**
+  - **MAJOR 1, R1's answers printed:** `marks` (LT2u's view marks of structs and enums, `j_lazy`,
+    the promoted enums' `order_key`) in `--sigs` and at hooks A and B; each function's regions whole
+    (`fnregions` in `--sigs`, a `regions` line in hook A's functions), with `sources`, `all_static`
+    (per parameter, own and held) and `any_obj`; `Admitted` whole in `--sigs` and at A and B (with
+    `str_collect`, `w_calls`, `own`, `own_values`, the R9 `closures`); at B `lt2x` (worked out
+    without filling `Admitted`'s cache), `f8_fns` and `f8_fn`. Still left out, as SH5's records:
+    `verdicts`, `view_verdicts`, `lt_leaves`, `t_outlives`, `inst_regions`, `own_instances`.
+  - **MINOR 1, the items:** `fn K` (through retype's klc-bug check), `global K` (a `var`), `let K`,
+    `extern K`, `assoc K`, `handler interrupt D.S` / `handler every N UNIT` (both interrupt paths),
+    and the item-level passes `pass private_in_public`, `pass missing_methods`, `pass into_fixes`,
+    `pass impl_method_wheres`, `pass impl_rules`, `pass c_library handlers`. A diagnostic in none of
+    them (between names and hook A: none known; after A: by phase and site, R4) is in the "outside"
+    group, compared in order once the pass that makes it is ported.
+  - **NITs:** `#[track_caller]` on `mismatch_value` (1); klk's `sorted` is `sort_by`, `is_file` is
+    `process.is_file` (2); edge files mod_pub12 and mod_pub13 (the `pubs.len <= 12` mutant now
+    fails on mod_pub12) (3); diag.rs notes the panic-location effect (4); `dump-hir --test` (5);
+    `ON` cleared at the end (6); hook B prints `renamed struct|enum ID OLD -> NEW` for what the
+    passes after A renamed (7); `merged_lines` destructures `ast::Module` (8); the records (9).
+  - **Determinism (design §2's first task):** the review ran `dump-hir` five times on 583 programs
+    (release and debug), all stable; after the fix, 163 programs twice each with and without
+    `--sigs`: 0 differences, 0 nonzero exits.
