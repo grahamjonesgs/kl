@@ -39,9 +39,13 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         sub-multisets of klc's. klk names each function it leaves out
         (`pending F<id> REASON` on stderr); a REASON must be one of the
         function's tags in klc's D dump (`fn_tags`), else the program
-        fails. Unscrambled and with each seed (default 1,2), the IR must
-        be the same. Counts: functions equal, pending (by reason) and
-        differing.
+        fails. With nothing pending, every function of klc's but the
+        helpers (`@kl.what.N`, d2's) must be in klk's IR. Unscrambled and
+        with each seed (default 1,2), the IR must be the same. A test
+        program's (`--test`) IR is klc's `klc test` caught by a stand-in
+        clang (KLC_CLANG), on x86_64-linux; elsewhere, or without a
+        `test fn`, klk's IR is only run and checked across the seeds.
+        Counts: functions equal, pending (by reason) and differing.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -402,14 +406,46 @@ def lower(a):
     seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-lower-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
+    catcher = os.path.join(tmp, 'catch-clang.sh')
+    with open(catcher, 'w') as c:
+        c.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
+    os.chmod(catcher, 0o755)
 
     def one(k):
         p, o = jobs[k]
         rc, dd, err = dump(a.klc, p, o, 'D')
         if rc != 0:
             return k, 'not reached', None
-        r = subprocess.run([a.klc, 'build', os.path.basename(p), '--emit-ll', '-o', '-'] + o, cwd=os.path.dirname(p),
-                           capture_output=True, timeout=300, preexec_fn=limit)
+        if '--test' in o:
+            # `klc build` takes no --test and `klc test` no --emit-ll: klc's
+            # test IR is caught from `klc test` by a stand-in clang that
+            # keeps its prog.ll (KLC_CLANG). `klc test` builds for this
+            # machine (bare metal finds its clang by directory, and
+            # klausscpu-linux is refused) and nothing without a `test fn`:
+            # there klk's IR is only run, unscrambled and scrambled.
+            out = os.path.join(tmp, f'{k}.test.ll')
+            if o[o.index('--target') + 1] == 'x86_64-linux':
+                env = dict(os.environ, KLC_CLANG=catcher, KLK_CATCH_LL=out)
+                subprocess.run([a.klc, 'test', os.path.basename(p), '--target', 'x86_64-linux'], cwd=os.path.dirname(p),
+                               capture_output=True, timeout=300, preexec_fn=limit, env=env)
+            if not os.path.exists(out):
+                f = os.path.join(tmp, f'{k}.D')
+                open(f, 'wb').write(dd)
+                outs = set()
+                for s in seeds:
+                    cmd = [a.klk, 'stage', 'lower', '--from-dump', f, '--src-dir', os.path.dirname(p),
+                           '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
+                    q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
+                    if q.returncode != 0:
+                        return k, 'klk failed', (s, q.stderr[-300:])
+                    outs.add(q.stdout)
+                os.unlink(f)
+                return k, 'test (no klc IR)' if len(outs) == 1 else 'seed differs', None
+            r = subprocess.CompletedProcess([], 0, open(out, 'rb').read(), b'')
+            os.unlink(out)
+        else:
+            r = subprocess.run([a.klc, 'build', os.path.basename(p), '--emit-ll', '-o', '-'] + o, cwd=os.path.dirname(p),
+                               capture_output=True, timeout=300, preexec_fn=limit)
         if r.returncode != 0:
             return k, 'klc build failed', r.stderr[:200]
         ref = r.stdout.decode(errors='replace')
@@ -476,7 +512,7 @@ def lower(a):
         for k, what, x in ex.map(one, range(len(jobs))):
             if what != 'ok':
                 tally[what] += 1
-                if what != 'not reached':
+                if what not in ('not reached', 'test (no klc IR)'):
                     bad.append((jobs[k], what, x))
                 continue
             n, pd, unj, errs, idn = x
@@ -489,7 +525,8 @@ def lower(a):
                 bad.append((jobs[k], 'differs', (unj + errs)[:6]))
     print(f'{len(jobs)} programs x targets: compared {tally["compared"]} (not reached {tally["not reached"]}); '
           f'byte-identical {ident}; differ {tally["differ"]}; klk failed {tally["klk failed"]}, timed out '
-          f'{tally["klk timed out"]}, seed differs {tally["seed differs"]}, klc build failed {tally["klc build failed"]}')
+          f'{tally["klk timed out"]}, seed differs {tally["seed differs"]}, klc build failed {tally["klc build failed"]}; '
+          f'test programs (klk only) {tally["test (no klc IR)"]}')
     print(f'functions klk lowered: {nf}; pending: {sum(pend.values())} ' + ' '.join(f'{k}:{v}' for k, v in pend.most_common()))
     for (p, o), what, x in bad[:a.max_show]:
         print('  ', os.path.relpath(p, REPO), ' '.join(o), what)

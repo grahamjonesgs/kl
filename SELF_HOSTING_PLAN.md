@@ -857,3 +857,66 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
   - Waiting on SH2b1's merge: MINOR 1 (`RegAccess` as `(lo, width)`), MINOR 6 (the plain-printer
     cross-check in `stages.py roundtrip`), NIT 1 (`types.K_*`), NIT 2 (`lt2x_now` in hir.kl) and
     NIT 4 (one printer or two).
+
+## 22. SH3d1 as built (2026-12-09)
+
+Branch `sh3` from main 49c9607 (SH3a1 merged). klk only; klc untouched. The design's Revision 1
+(R3, R7) as asked; hir.kl and types.kl used as they are on main, nothing added to them.
+
+- **klk/lower.kl** (6,516 lines, 6,011 of code, against the design's 4,600): lower.rs's core,
+  float.rs and cdata.rs's constants, from klc's raw dump at D. `klk stage lower --from-dump X
+  [--scramble SEED]` prints the module's IR on stdout.
+  - The module frame: header, globals, function definitions, the type definitions (lazy names
+    found by a byte trie over the text, then a worklist, SH3D8), declarations (libm's deduplicated
+    as klc's), main's entry and the test runner (`--test` dumps).
+  - Layouts (`LlLayouts`: explicit elements, the memo, alignments), functions, scopes, `scope_drop`
+    and the drops by klc's plans, statements, places, every `ExprKind`, calls, arithmetic, casts,
+    slices, `append`/`reserve`, `match` and its patterns, strings and panic locations, float.rs's
+    operations, constants (cdata.rs's bytes).
+  - The emission is SH3D6's: a line is written into the function's body, never formatted first;
+    lower.rs's last-first `%vN` renaming (`splice`) for the comparison and order code.
+  - **Helpers (R7):** eq/ord/cmp/clone/drop and print helpers are called by name, registered as
+    klc does (same keys, same numbering); their bodies are SH3d2's. Every `print` call site is
+    d1's, not only scalars and `str`.
+  - **Pending:** a function that needs what is d2's or SH4b's is left out whole and named on stderr,
+    `pending F<id> REASON`: `d2-ffi` (a call of a C function; also `pending decl F<id>` for C
+    declarations and `pending wrapper F<id>` for export wrappers, cabi's), `sh4b-dyn` (Unsize,
+    DynCall), `sh4b-reg`, `sh4b-wait`, `sh4b-atomic`, `sh4b-critical`, `sh4b-intrinsic`,
+    `sh4b-handler` (and `pending main sh4b-handler`: main's entry with handlers).
+  - Recursion: `expr_inner` dispatches only, one method per kind (`ex_*`), and `binary` splits off
+    its short-circuit and operator halves. Before, one level of `1 + 1 + ...` took about 3.2 KB of
+    stack, and stage-edge/deep6000.kl overflowed klk's 8 MB; now it lowers.
+- **hirio.kl:** the `Dump` keeps the `diag.Source` klc held (each file added in the dump's order,
+  checked against its `base`), for panic locations.
+- **stages.py** (SH3a0's harness, extended):
+  - `lowershare` (R7): the expected pending share from klc's D, by tags (`fn_tags`). On the corpus
+    3,409 programs × targets reach D; of 136,828 functions with a body d1 had to lower 97.6%.
+  - `lower`: klk's IR against `klc build --emit-ll` by R3 (`ir`): types equal by name and klk's
+    names a subset; globals, functions, declarations and attribute groups sub-multisets, after
+    resolving `@.str`/`.strv`/`.loc` and masking `@kl.what.N`; the header equal. A pending REASON
+    must be one of the function's tags. With nothing pending, every function of klc's but the
+    helpers must be in klk's IR. The IR must be the same unscrambled and with each seed.
+  - Test programs: `klc test` has no `--emit-ll`, so a stand-in clang (`KLC_CLANG`) keeps
+    klc's `prog.ll`; on x86_64 with a `test fn` that is compared. Bare metal, klausscpu-linux
+    (`klc test` refuses it) and files without tests: klk only, checked across the seeds.
+- **Checks:**
+  - `stages.py lower` on the whole corpus, the guide's programs and stage-edge/, unscrambled and
+    with seeds 1 and 2: 6,016 programs × targets, hook D reached 4,186; **compared 4,163, differ 0**
+    (1,005 byte-identical: no helper and nothing pending); 22 test programs klk only; 0 klk
+    failures, 0 seed differences; 1 klc failure (tests/fail/lib_baremetal.kl, refused as it
+    should be). Functions lowered 143,017; pending 2,563: d2-ffi 1,639, sh4b-dyn 433,
+    sh4b-reg 186, sh4b-handler 140, sh4b-wait 57, sh4b-atomic 45, sh4b-intrinsic 32,
+    sh4b-critical 31. No pending reason outside a function's tags.
+  - klk on itself (klk/main.kl, x86_64 and klausscpu-linux): 0 differences; 2,202 functions, 24
+    pending, all d2-ffi (none SH4b's). 9.3 MB of dump to 30 MB of IR in 0.26 s, 110 MB.
+  - `klc test klk/main.kl`: 21 passed (one lower.kl's: names and constants); `klc fmt --check klk`
+    clean.
+- **Kl limits met** (worked around, for SH4's list):
+  - no bindings in `|` patterns (such arms split);
+  - `null` is a keyword, and `types`, `wide` can't name a local where the module is used;
+  - a method returning a view of `self` blocks later `var` calls in the same expression;
+  - `v.extend(view)` refused (`push_all`);
+  - a big `match` function's frame is the sum of its arms' locals: deep recursion through it
+    needs the arms in methods of their own.
+- **Waiting:** SH3b (drops) for SH2b1's merge; SH3d2 (the helpers' bodies, print.rs, `c_call`,
+  cabi, export wrappers, `--lib` init) next.
