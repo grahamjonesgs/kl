@@ -190,6 +190,7 @@ impl Walk<'_> {
         }
     }
 
+    #[track_caller]
     fn refuse(&mut self, e: &hir::Expr, why: &str) {
         let what = match &crate::borrow::strip(e).kind {
             H::Local(id) => format!("`{}`", self.prog.funcs[self.f].locals[*id].name),
@@ -202,6 +203,7 @@ impl Walk<'_> {
         );
     }
 
+    #[track_caller]
     fn refuse_storage(&mut self, e: &hir::Expr, why: &str) {
         self.out.push(
             Diag::error(e.span, format!("this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): {why}"))

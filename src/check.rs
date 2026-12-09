@@ -167,6 +167,8 @@ impl<'a> FnChecker<'a> {
 }
 
 pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &mut Diags) -> Option<hir::Program> {
+    // (Hidden, self-hosting SH2: `klc dump-hir`'s count after names.)
+    crate::dump_hir::names_done(diags.list.len());
     // Top-level variables first: their types (written, or their initial
     // value's) are needed by the functions.
     // A `let` is evaluated by `const_global` (perhaps already, for an
@@ -196,9 +198,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             continue;
         }
         let written = g.globals[id].ty.clone();
+        crate::dump_hir::enter(|| format!("global {}", v.name.name), diags.list.len());
         let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
         c.in_global = true;
         globals[id] = Some(c.global(v, id, written));
+        crate::dump_hir::exit(diags.list.len());
     }
     for (k, gl) in globals.iter().enumerate() {
         if g.globals[k].ty.is_none() {
@@ -230,6 +234,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             // (Its `where` on its trait's `Self.Item`: in force here only,
             // milestone I-b.)
             let saved = g.push_local_bounds(id);
+            crate::dump_hir::enter(|| format!("fn {}", f.name.name), diags.list.len());
             let mut c = FnChecker::new(&g, &mut *diags, g.funcs[id].ret.clone(), opts);
             // (Milestone E's rules' functions: their view instance's
             // obligation is recorded where a rule is used, ED25.)
@@ -245,6 +250,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 lost_at.push((hf.span, at));
             }
             drop(c);
+            crate::dump_hir::exit(diags.list.len());
             g.pop_local_bounds(saved);
             // (And for every later pass: the body's own copies of those
             // parameters, the core review's MAJOR 1.)
@@ -344,6 +350,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         let cv = g.traits.values[k].clone();
         let e = &g.const_exprs[k];
         let before = diags.list.iter().filter(|x| !x.warning).count();
+        crate::dump_hir::enter(|| format!("assoc {}", cv.name), diags.list.len());
         let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
         c.tparams = cv.params.clone();
         c.self_ty = cv.self_ty.clone();
@@ -361,6 +368,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         if crate::types::owns(&cv.ty, &g.defs()) && !cv.ty.contains_error() {
             diags.push(Diag::error(cv.span, format!("the constant `{}` would own memory: {}", cv.name, crate::names::a_type(&g.show(&cv.ty).to_string()))).note(None, "a constant is copied wherever it is used, so it holds plain data"));
         }
+        crate::dump_hir::exit(diags.list.len());
         let after = diags.list.iter().filter(|x| !x.warning).count();
         assoc_values.push((ok && after == before).then_some(x));
     }
@@ -369,6 +377,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     closures::renumber(&mut g, &mut funcs, &mut globals, &mut assoc_values, closure_base);
     // Call-only and result-only parameters (milestone J, plan §30.5.5,
     // §30.5.9), and the calls that needed them.
+    // (Hidden, self-hosting SH2: `klc dump-hir`'s hook A.)
+    crate::dump_hir::hook_a(&g, &funcs, &globals, &handlers, &assoc_values, diags.list.len());
     let verdicts = callonly::analyse(&g, &funcs);
     callonly::impls_keep(&g, &verdicts, diags);
     // Type parameters that admit views (milestone V-a, plan §32.4), and
@@ -532,6 +542,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         }
     }
+    // (Hidden, self-hosting SH2: `klc dump-hir`'s hook B.)
+    crate::dump_hir::hook_b(&prog, diags.list.len());
     // Each exit numbered (milestone A), for the drops' plans.
     crate::hoist::hoist_lends(&mut prog);
     crate::drops::number_exits(&mut prog);
@@ -2237,6 +2249,7 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
 }
 
 /// A `test fn` called, or used as a value (milestone P).
+#[track_caller]
 fn test_called(name: &str, span: Span, decl: Span) -> Diag {
     Diag::error(span, format!("`{name}` is a `test fn`: only `klc test` runs it"))
         .note(Some(decl), "it is declared here")
@@ -2669,6 +2682,7 @@ impl FnChecker<'_> {
         self.g.show(t).to_string()
     }
 
+    #[track_caller]
     fn error(&mut self, span: Span, msg: impl Into<String>) {
         self.diags.error(span, msg);
     }
@@ -3088,6 +3102,7 @@ impl FnChecker<'_> {
         coerces(found, want) || found.is_flexible() || want.contains_error() || found.contains_error()
     }
 
+    #[track_caller]
     fn mismatch(&mut self, span: Span, want: &Type, found: &Type) {
         let msg = format!("mismatched types: expected {}, found {}", self.show(want), self.show(found));
         let d = Diag::error(span, msg);
@@ -4350,6 +4365,7 @@ impl FnChecker<'_> {
     /// decided by Claude): an assignment through the view drops the old
     /// value, so the memory must already hold a valid `T`, which C's or
     /// recycled memory doesn't.
+    #[track_caller]
     fn raw_view_warning(&mut self, span: Span, t: &Type) {
         if !crate::types::owns(t, &self.g.defs()) || crate::types::view_like(t, &self.g.defs()) {
             return;
@@ -4362,6 +4378,7 @@ impl FnChecker<'_> {
         );
     }
 
+    #[track_caller]
     fn raw_needs_unsafe(&mut self, span: Span, what: &str) -> bool {
         if self.unsafe_depth > 0 {
             self.unsafe_used += 1;
@@ -4376,6 +4393,7 @@ impl FnChecker<'_> {
 
     /// A call of the C function (`c`) or `unsafe fn` `name` (declared at
     /// `decl`) needs an `unsafe` block; reports it outside one.
+    #[track_caller]
     fn extern_needs_unsafe(&mut self, name: &str, span: Span, decl: Span, c: bool, call: Span) {
         if self.unsafe_depth > 0 {
             self.unsafe_used += 1;
@@ -4400,6 +4418,7 @@ impl FnChecker<'_> {
         self.diags.push(d.help(format!("`unsafe {{ {name}(...) }}`")).fix("wrap the call in `unsafe { }`", fix));
     }
 
+    #[track_caller]
     fn require_int(&mut self, x: &hir::Expr, span: Span, what: &str) {
         if !x.ty.is_int() && !x.ty.is_flexible() {
             let msg = format!("{what} must be an integer, found {}", self.show(&x.ty));
@@ -5556,6 +5575,7 @@ impl FnChecker<'_> {
     /// Report a `return` (`k` None) or a `break`/`continue` to the loop
     /// `k` that leaves a `match` guard: if the guard ends that way, its
     /// bindings (which the next arm may bind again) could leave with it.
+    #[track_caller]
     fn no_jump_from_guard(&mut self, k: Option<usize>, what: &str, span: Span) {
         if let Some(floor) = self.guard_floor
             && k.is_none_or(|k| k < floor)
@@ -5650,6 +5670,7 @@ impl FnChecker<'_> {
     }
 
     /// A loop body: its value, if any, is discarded, as in Rust it must be ().
+    #[track_caller]
     fn unit_block(&mut self, b: &ast::Block) -> hir::Block {
         let blk = self.block(b, Some(&Type::Unit));
         if !matches!(blk.ty, Type::Unit | Type::Never | Type::Error) {
@@ -7330,6 +7351,7 @@ impl FnChecker<'_> {
 
     /// A `var self` method called on a read-only receiver (`p`, the view
     /// it would be given).
+    #[track_caller]
     fn recv_read_only(&mut self, p: &hir::Expr, span: Span, shown: &str) {
         let (origin, notes, fix) = self.const_origin(p, "pointer");
         let mname = shown.rsplit('.').next().unwrap_or(shown);
@@ -8934,6 +8956,7 @@ impl FnChecker<'_> {
         hir::Expr { kind: H::AddrOf(Box::new(p)), ty, span }
     }
 
+    #[track_caller]
     fn misaligned_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
         let (sname, fname) = self.misaligned(p).unwrap();
         let t = self.show(&p.ty).to_string();
@@ -9223,6 +9246,7 @@ impl FnChecker<'_> {
     }
 
     /// Report a pointer or slice into a `shared` variable.
+    #[track_caller]
     fn shared_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) {
         let id = self.shared_root(p).unwrap();
         let name = self.g.globals[id].name.clone();

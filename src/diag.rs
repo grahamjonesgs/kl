@@ -128,6 +128,10 @@ pub struct Diag {
     /// Fixes the language server offers as quick fixes (milestone L):
     /// each a title and text edits, none shown by `render`.
     pub fixes: Vec<Fix>,
+    /// Where klc made it (`#[track_caller]` on the constructors and the
+    /// message helpers): `klc dump-hir`'s classification of diagnostics by
+    /// pass (self-hosting SH2). Never rendered.
+    pub site: &'static std::panic::Location<'static>,
 }
 
 /// A mechanical fix of a diagnostic: replace each span (in the position
@@ -139,12 +143,14 @@ pub struct Fix {
 }
 
 impl Diag {
+    #[track_caller]
     pub fn error(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, warning: false, msg: msg.into(), notes: Vec::new(), helps: Vec::new(), fixes: Vec::new() }
+        Diag { span, warning: false, msg: msg.into(), notes: Vec::new(), helps: Vec::new(), fixes: Vec::new(), site: std::panic::Location::caller() }
     }
 
+    #[track_caller]
     pub fn warning(span: Span, msg: impl Into<String>) -> Diag {
-        Diag { span, warning: true, msg: msg.into(), notes: Vec::new(), helps: Vec::new(), fixes: Vec::new() }
+        Diag { span, warning: true, msg: msg.into(), notes: Vec::new(), helps: Vec::new(), fixes: Vec::new(), site: std::panic::Location::caller() }
     }
 
     pub fn note(mut self, span: Option<Span>, msg: impl Into<String>) -> Diag {
@@ -237,6 +243,7 @@ impl Diags {
         self.list.push(d);
     }
 
+    #[track_caller]
     pub fn error(&mut self, span: Span, msg: impl Into<String>) {
         self.push(Diag::error(span, msg));
     }

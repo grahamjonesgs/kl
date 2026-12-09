@@ -187,6 +187,7 @@ impl FnRegions {
 /// lifetime beyond V-b1's mark was refused "not yet"; LT1b-1 takes them.
 const CHECKER: bool = true;
 
+#[track_caller]
 fn not_yet(span: Span, l: &str, what: &str) -> Diag {
     Diag::error(span, format!("`'{l}` {what}: Kl doesn't take a lifetime there yet"))
         .note(None, "Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)")
@@ -194,6 +195,7 @@ fn not_yet(span: Span, l: &str, what: &str) -> Diag {
 
 /// `not_yet` where two lifetimes are declared (milestone LT1b-2): the
 /// note says Kl takes two.
+#[track_caller]
 fn not_yet2(span: Span, l: &str, what: &str) -> Diag {
     Diag::error(span, format!("`'{l}` {what}: Kl doesn't take a lifetime there yet"))
         .note(None, "Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold")

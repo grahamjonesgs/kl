@@ -1582,6 +1582,7 @@ impl FnChecker<'_> {
     /// review, core B-2): `==`, `<`, `swap`, `clone`, `append`... would read
     /// or copy the `Formatter` it points to, which is no value. Reports
     /// the first such operand of `op` (as written: "`==`"); true if so.
+    #[track_caller]
     pub(super) fn formatter_operand(&mut self, xs: &[&hir::Expr], op: &str, span: Span) -> bool {
         let defs = self.g.defs();
         let Some(x) = xs.iter().find(|x| crate::types::holds_formatter(&x.ty, &defs)) else {
@@ -2034,6 +2035,7 @@ impl FnChecker<'_> {
 impl FnChecker<'_> {
     /// `call`, `call_mut` or `call_once` named (milestone J, plan §30.4.2):
     /// refused, as Rust's are unstable; the value is called instead.
+    #[track_caller]
     pub(super) fn fn_trait_named(&mut self, t: TraitId, name: &ast::Ident) -> bool {
         if self.g.traits.lang.fn_kind(t).is_none() {
             return false;

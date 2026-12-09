@@ -248,6 +248,7 @@ pub(super) fn collect_traits(g: &mut Globals, module: &ast::Module, diags: &mut 
 }
 
 /// A bound or supertrait naming `Drop` (plan §25.2).
+#[track_caller]
 pub(super) fn drop_bound(at: Span, what: &str) -> Diag {
     Diag::error(at, format!("`Drop` can't be {what}"))
         .note(None, "every type can be given to `drop`; `Drop` only adds cleanup, so a bound on it says nothing")

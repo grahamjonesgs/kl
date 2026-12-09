@@ -11,7 +11,17 @@
 //!   (`modules::load_files`, before `merge`): each module's `ModInfo`, a
 //!   digest of its text (after blanking) and its tree; with
 //!   `--digest-builtin` a built-in module's tree lines are replaced by their
-//!   digest; then the regions and the diagnostics.
+//!   digest; then the regions and the diagnostics;
+//! - `klc dump-ast --merged [--digest-builtin] FILE` (SH2): `modules::load`,
+//!   `merge` included: the merged tree (names are keys; with
+//!   `--digest-builtin` the items of built-in modules are one digest), then
+//!   `Modules` (each `ModInfo` with its `imports` as sorted `import` lines,
+//!   the keys, the items and the devices sorted), the regions and the
+//!   diagnostics.
+//!
+//! `--sites` (SH2) adds a `sites` section after the rendered diagnostics:
+//! where klc made each one (`Diag::site`), for klk's harness, which compares
+//! the output without it.
 //!
 //! The diagnostics are printed twice: as the list holds them (in the order
 //! they were pushed, with every span, `fixes` left out), then as klc renders
@@ -26,7 +36,7 @@ use crate::ast;
 use crate::diag::{Diags, Source};
 use crate::{driver, lexer, modules, parser};
 
-const USAGE: &str = "usage: klc dump-ast [--tokens | --modules [--digest-builtin]] FILE";
+const USAGE: &str = "usage: klc dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--sites] FILE";
 
 /// FNV-1a, 64 bits.
 fn fnv(bytes: &[u8]) -> u64 {
@@ -64,8 +74,93 @@ fn tree_lines(m: &ast::Module) -> String {
     out
 }
 
+/// `--merged`: the merged tree, then `Modules` (SH2).
+fn merged_lines(out: &mut String, m: &ast::Module, digest: bool) {
+    let mods = &m.mods;
+    // The items of built-in modules as one digest (they are the same in
+    // every program); the program's own modules' items in full.
+    let mut lib = String::new();
+    for it in &m.items {
+        let at = item_pos(it);
+        if digest && mods.list.get(mods.at(at)).is_some_and(|x| x.builtin) {
+            let _ = writeln!(lib, "item {it:?}");
+        } else {
+            let _ = writeln!(out, "item {it:?}");
+        }
+    }
+    if digest {
+        let _ = writeln!(out, "digest {:016x}", fnv(lib.as_bytes()));
+    }
+    for u in &m.uses {
+        let _ = writeln!(out, "use {u:?}");
+    }
+    for b in &m.broken {
+        let _ = writeln!(out, "broken {b:?}");
+    }
+    for h in &m.impls {
+        let _ = writeln!(out, "impl {h:?}");
+    }
+    for mv in &m.move_names {
+        let _ = writeln!(out, "move_name {mv:?}");
+    }
+    let modules::Modules { list, items, keys, devices, j_regions } = mods;
+    for (i, info) in list.iter().enumerate() {
+        let mut shown = info.clone();
+        shown.imports.clear();
+        let _ = writeln!(out, "module {i} {shown:?}");
+        let mut im: Vec<(&String, &(String, crate::diag::Span))> = info.imports.iter().collect();
+        im.sort_by(|a, b| a.0.cmp(b.0));
+        for (n, (k, sp)) in im {
+            let _ = writeln!(out, "import {i} {n:?} {k:?} {sp:?}");
+        }
+    }
+    let mut ks: Vec<&String> = keys.iter().collect();
+    ks.sort();
+    for k in ks {
+        let _ = writeln!(out, "key {k:?}");
+    }
+    let mut its: Vec<(&String, &modules::ItemMeta)> = items.iter().collect();
+    its.sort_by(|a, b| a.0.cmp(b.0));
+    for (k, it) in its {
+        let _ = writeln!(out, "meta {k:?} {it:?}");
+    }
+    let mut ds: Vec<&String> = devices.iter().collect();
+    ds.sort();
+    for d in ds {
+        let _ = writeln!(out, "device {d:?}");
+    }
+    let _ = writeln!(out, "regions {j_regions:?}");
+}
+
+/// Where an item is (`modules::item_span`'s position): its module.
+fn item_pos(it: &ast::Item) -> u32 {
+    match it {
+        ast::Item::Fn(f) => f.name.span.lo,
+        ast::Item::Struct(s) => s.name.span.lo,
+        ast::Item::Enum(e) => e.name.span.lo,
+        ast::Item::Device(d) => d.name.span.lo,
+        ast::Item::Global(g) => g.name.span.lo,
+        ast::Item::Interrupt(d) => d.span.lo,
+        ast::Item::Every(e) => e.span.lo,
+        ast::Item::Trait(t) => t.name.span.lo,
+        ast::Item::Impl(i) => i.span.lo,
+    }
+}
+
+/// The diagnostics: the list as pushed, then rendered; with `sites`, where
+/// klc made each (SH2).
+pub fn diagnostics_sites(out: &mut String, diags: &Diags, src: &Source, sites: bool) {
+    diagnostics(out, diags, src);
+    if sites {
+        out.push_str("sites\n");
+        for (i, d) in diags.list.iter().enumerate() {
+            let _ = writeln!(out, "site {i} {}:{}", d.site.file(), d.site.line());
+        }
+    }
+}
+
 /// The diagnostics: the list as pushed, then rendered.
-fn diagnostics(out: &mut String, diags: &Diags, src: &Source) {
+pub fn diagnostics(out: &mut String, diags: &Diags, src: &Source) {
     out.push_str("diagnostics\n");
     for d in &diags.list {
         let _ = writeln!(out, "diag {} {} {} {}", d.span.lo, d.span.hi, if d.warning { "warning" } else { "error" }, escaped(&d.msg));
@@ -91,12 +186,16 @@ pub fn main(args: &[String]) -> ExitCode {
     let mut tokens = false;
     let mut mods = false;
     let mut digest = false;
+    let mut merged = false;
+    let mut sites = false;
     let mut file = None;
     for a in args {
         match a.as_str() {
             "--tokens" => tokens = true,
             "--modules" => mods = true,
             "--digest-builtin" => digest = true,
+            "--merged" => merged = true,
+            "--sites" => sites = true,
             s if s.starts_with('-') => {
                 eprintln!("klc dump-ast: unknown option `{s}`\n{USAGE}");
                 return ExitCode::from(2);
@@ -108,7 +207,7 @@ pub fn main(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if (tokens && mods) || (digest && !mods) {
+    if (tokens as u8 + mods as u8 + merged as u8) > 1 || (digest && !mods && !merged) {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
@@ -129,6 +228,10 @@ pub fn main(args: &[String]) -> ExitCode {
         for t in &toks {
             let _ = writeln!(out, "tok {t:?}");
         }
+    } else if merged {
+        let files = modules::Files { library: &driver::library, read: &driver::read_file, context: &[] };
+        let m = modules::load(&files, &mut src, &mut diags);
+        merged_lines(&mut out, &m, digest);
     } else if !mods {
         let toks = lexer::lex(&src.files[0].text, 0, &mut diags);
         let m = parser::parse(toks, &mut diags);
@@ -153,7 +256,7 @@ pub fn main(args: &[String]) -> ExitCode {
         }
         let _ = writeln!(out, "regions {:?}", l.regions);
     }
-    diagnostics(&mut out, &diags, &src);
+    diagnostics_sites(&mut out, &diags, &src, sites);
     print!("{out}");
     ExitCode::SUCCESS
 }

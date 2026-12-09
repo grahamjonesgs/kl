@@ -19,6 +19,7 @@ mod doc_html;
 mod driver;
 mod drops;
 mod dump;
+mod dump_hir;
 mod dynobj;
 #[cfg(test)]
 mod dynobj_tests;
@@ -191,6 +192,10 @@ fn klc_main() -> ExitCode {
     // Hidden (self-hosting SH1): the oracle klk's front end is compared with.
     if cmd == "dump-ast" {
         return dump::main(&args[1..]);
+    }
+    // Hidden (self-hosting SH2): the oracle of klk's names and checker.
+    if cmd == "dump-hir" {
+        return dump_hir::main(&args[1..]);
     }
     let (run, test) = match cmd.as_str() {
         "build" => (false, false),

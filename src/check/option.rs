@@ -215,6 +215,7 @@ impl FnChecker<'_> {
     /// (And whether `s` is a place reached through a read-only view, whose
     /// bindings take the read-only type: VB49's `ro_pat`, as `match`'s,
     /// LTSfu's LD302.)
+    #[track_caller]
     fn scrutinee(&mut self, s: &hir::Expr, span: Span) -> (Option<View>, bool, bool) {
         let bind_view = if self.movable(s) { None } else { Some(if matches!(self.place_access(s), Access::Write) { View::Mut } else { View::Const }) };
         let sty = &s.ty;
@@ -233,6 +234,7 @@ impl FnChecker<'_> {
 
     /// Check a pattern of `if let`, `while let` or let-else (`what`) in the
     /// current scope: it must be able to fail.
+    #[track_caller]
     fn refutable_pattern(&mut self, p: &ast::Pattern, sty: &Type, matchable: bool, bind_view: Option<View>, ro: bool, what: &str) -> hir::Pat {
         let before = self.diags.list.len();
         self.bind_view = bind_view;

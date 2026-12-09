@@ -1252,6 +1252,46 @@ fn dump_ast_cli() -> Result<(), String> {
     Ok(())
 }
 
+/// `klc dump-ast --merged` and `--sites`, and `klc dump-hir` (hidden;
+/// self-hosting SH2): they run and print their sections; a diagnostic's
+/// site is where klc made it; the phases' counts and the item ranges are
+/// there.
+fn dump_hir_cli() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/dump-hir");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.kl"), "use os;\nuse m.{g};\nstruct P { x: i64 }\nfn f(p: P) -> i64 { p.x + 1 }\nfn main() { let q: i64 = \"a\"; os.exit(f(P { x: 1 }) as i32); }\n").unwrap();
+    std::fs::write(dir.join("m.kl"), "fn g() {}\n").unwrap();
+    let t = dir.join("t.kl");
+    let t = t.to_str().unwrap();
+    let o = klc(&["dump-ast", "--merged", "--digest-builtin", "--sites", t]);
+    let out = show(&o.stdout);
+    for want in ["\nitem Fn(FnDecl { name: Ident { name: \"main\"", "\ndigest ", "\nimport 0 \"g\" \"m.g\" ", "\nkey \"m.g\"\n", "\nmeta \"m.g\" ItemMeta { module: 1, name: \"g\", public: false", "error the function `g` is private to module `m`", "\nsites\nsite 0 src/modules.rs:"] {
+        if !o.status.success() || !out.contains(want) {
+            return Err(format!("--merged: no `{want}` in {out}"));
+        }
+    }
+    let o = klc(&["dump-hir", "--sigs", "--target", "x86_64-linux", t]);
+    let out = show(&o.stdout);
+    for want in ["\nsigs\n", "\nstruct P name \"P\" fields [x: i64]", "\nfnsig 0 \"f\" params (S[P]) names [\"p\"] ret i64", "\nphases names 1 A - B -\n"] {
+        if !o.status.success() || !out.contains(want) {
+            return Err(format!("--sigs: no `{want}` in {out}"));
+        }
+    }
+    let o = klc(&["dump-hir", "--digest-builtin", "--target", "x86_64-linux", t]);
+    let out = show(&o.stdout);
+    for want in ["\nhook A\nfn 0 \"f\" params [0] ret i64", "  tail (Binary :i64 @", " digest ", "\nphases names 1 A 3 B -\n", "\nitem fn main 1 3\n", "\nsite 1 src/check.rs:"] {
+        if !o.status.success() || !out.contains(want) {
+            return Err(format!("dump-hir: no `{want}` in {out}"));
+        }
+    }
+    let o = klc(&["dump-hir", "--bogus", t]);
+    if o.status.code() != Some(2) {
+        return Err(format!("an unknown option: {:?}", o.status.code()));
+    }
+    Ok(())
+}
+
 /// `klc build|run prog.kl FILE.c... -l NAME` (milestone F): the C files
 /// are compiled and linked, `-l` links a library (both spellings), and
 /// the mistakes are reported: a missing C file, one that doesn't compile,
@@ -2352,6 +2392,7 @@ fn main() {
         jobs.push(("klc on the board (KLC_HOST)".into(), Box::new(board_host)));
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
+        jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {

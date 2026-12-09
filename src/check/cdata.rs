@@ -65,6 +65,7 @@ impl FnChecker<'_> {
 
     /// `&s.f` of a bitfield (milestone Q2): refused, as in C. True when it
     /// is one (reported).
+    #[track_caller]
     pub(super) fn bitfield_no_view(&mut self, p: &hir::Expr, span: Span, what: &str) -> bool {
         let Some((id, i)) = self.bitfield_of(p) else { return false };
         let def = &self.g.structs[id];

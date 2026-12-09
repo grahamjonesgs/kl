@@ -882,6 +882,7 @@ impl Globals {
     /// after W)? A `*Formatter` is only ever a parameter's whole type, or
     /// a local's: never held in another value, so a type holding one is
     /// refused where it is written, as an expression of it is. Reported.
+    #[track_caller]
     fn formatter_held(&self, outer: &Type, parts: &[Type], span: Span, diags: &mut Diags) -> bool {
         if !parts.iter().any(formatter_view) {
             return false;
@@ -1238,6 +1239,7 @@ pub fn owner_of(t: &Type) -> Option<Owner> {
 
 /// The word after `*` or `[]`.
 /// `*raw dyn T` or `[]dyn T` (milestone Y, YD1).
+#[track_caller]
 fn dyn_pointer_kind(span: Span) -> Diag {
     Diag::error(span, "a trait object is `box dyn`, `*dyn` or `*const dyn`")
         .note(None, "a raw pointer and a slice point to values of one known type; a trait object is a pointer and a table of methods")
@@ -1267,6 +1269,7 @@ fn mentions_view_struct(t: &Type, d: &crate::types::Defs) -> bool {
 
 /// A raw pointer (or raw slice) to a value holding a view struct, refused
 /// (milestone V-b, plan §37.2's rule 2, Vbf-10, Vbf-13).
+#[track_caller]
 pub fn raw_view_struct(shown: &str, span: Span) -> Diag {
     Diag::error(span, format!("a raw pointer can't point to {}: it holds views, which a raw pointer would let outlive what they view", a_code(shown)))
         .note(None, "a view struct lives only in locals, parameters and temporaries, where the compiler checks that its views don't outlive what they view")
@@ -1481,6 +1484,7 @@ impl Globals {
     /// keep, and `!` is only a function's result. They stand as a
     /// function's result, `()` also as a local's type and in `Option` and
     /// `Result` (`Result<(), E>`).
+    #[track_caller]
     pub fn valueless(&self, t: &Type, span: Span, what: &str, diags: &mut Diags) -> bool {
         let d = match t {
             Type::Unit => Diag::error(span, format!("{what} can't be (): it holds nothing"))
@@ -1577,6 +1581,7 @@ pub fn library_of(module: &ast::Module, sp: Span) -> Option<&str> {
 /// can clash across modules: when one of the two comes from a module and
 /// the other from the program, the error is at the program's, the one its
 /// author can rename, whichever came first.
+#[track_caller]
 fn twice(module: &ast::Module, at: Span, prev: Span, n: &str, msg: String, note: &str) -> Diag {
     let (mine, lib, theirs) = match (library_of(module, at), library_of(module, prev)) {
         (Some(lib), None) => (prev, lib, at),
@@ -3522,6 +3527,7 @@ impl Globals {
 
 /// The error for an array length naming a type parameter (`[size_of(T)]u8`,
 /// `[x; size_of(T)]`).
+#[track_caller]
 pub fn length_names_param(at: Span) -> Diag {
     Diag::error(at, "an array's length can't depend on a type parameter: Kl has no const generics")
         .note(None, "a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance")

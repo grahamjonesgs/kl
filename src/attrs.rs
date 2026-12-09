@@ -29,6 +29,7 @@ pub struct GlobalAttrs {
     pub align: Option<u128>,
 }
 
+#[track_caller]
 fn unknown(a: &Attr, on: &str, known: &[&str], diags: &mut Diags) {
     diags.push(
         Diag::error(a.name.span, format!("unknown attribute `{}` on {on}", a.name.name))
@@ -39,6 +40,7 @@ fn unknown(a: &Attr, on: &str, known: &[&str], diags: &mut Diags) {
 
 /// `#[unsafe(...)]` around an attribute that isn't unsafe (Rust: "`align`
 /// is not an unsafe attribute"). Only `link_section` is.
+#[track_caller]
 fn not_unsafe(a: &Attr, diags: &mut Diags) {
     if let Some(at) = a.unsafe_.filter(|_| a.name.name != "link_section") {
         diags.push(

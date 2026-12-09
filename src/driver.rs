@@ -216,7 +216,7 @@ pub fn front_end_for(path: String, text: String, target: Target, mmio: Mmio, fil
 /// `front_end_for`; with `c_library`, a library for C (`klc build --lib`,
 /// milestone Q2): no `main`.
 #[allow(clippy::too_many_arguments)]
-fn front_end_opts(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool, test: bool, c_library: bool) -> Front {
+pub fn front_end_opts(path: String, text: String, target: Target, mmio: Mmio, files: &Files, module_ok: bool, test: bool, c_library: bool) -> Front {
     let mut src = Source::new(path, text);
     let mut diags = Diags::default();
     let module = crate::modules::load(files, &mut src, &mut diags);

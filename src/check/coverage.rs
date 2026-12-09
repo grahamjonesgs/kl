@@ -172,6 +172,7 @@ impl FnChecker<'_> {
         self.cov_steps.get() > COVERAGE_LIMIT
     }
 
+    #[track_caller]
     fn too_complex(&mut self, span: Span, what: &str) {
         self.diags.push(
             Diag::error(span, format!("this {what} is too complex to check for the values it misses"))
