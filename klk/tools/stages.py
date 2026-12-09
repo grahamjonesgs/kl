@@ -28,45 +28,52 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         R7): each reached function with a body, tagged by the features of
         a later step it has (`fn_tags`): SH4b's (dyn, a register, an
         atomic, wait, critical, an intrinsic call, a handler) and d2's (a
-        print of anything but integers, bool and str; a call of a C
-        function). Prints the shares: functions d1 must lower, and those it
-        may leave pending, by tag.
+        call of a C function). Prints the shares: functions d1 must lower,
+        and those it may leave pending, by tag.
     stages.py lower --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
         SH3d's oracle: for each program and target whose hook D is reached,
         `klk stage lower --from-dump D` against `klc build --emit-ll`, by
-        R3's rules (`ir`): klk's type definitions each equal klc's, its
-        globals, functions, declarations and attribute groups
-        sub-multisets of klc's. klk names each function it leaves out
-        (`pending F<id> REASON` on stderr); a REASON must be one of the
-        function's tags in klc's D dump (`fn_tags`), else the program
-        fails. With nothing pending, every function of klc's but the
-        helpers (`@kl.what.N`, d2's) must be in klk's IR. Unscrambled and
-        with each seed (default 1,2), the IR must be the same. A test
-        program's (`--test`) IR is klc's `klc test` caught by a stand-in
-        clang (KLC_CLANG), on x86_64-linux; elsewhere, or without a
-        `test fn`, klk's IR is only run and checked across the seeds.
-        Counts: functions equal, pending (by reason) and differing.
+        R3's rules (`check_ir`, below) and the pending lines klk prints on
+        stderr: `pending F<id> R` (a function left out), `pending decl F<id>
+        R` (a C declaration), `pending wrapper F<id> R` (an export's
+        wrapper), `pending main R` (the `@main` of a program with
+        handlers), `pending shim @SYM R` (a vtable slot's shim). R must be
+        one of the function's tags in klc's D dump (`fn_tags`), the decl's
+        function `Extern`, the wrapper's `Export`, main's program have
+        handlers, a shim's have vtables and R be `sh4b-dyn`. Every function
+        klc defines but klk doesn't must be a helper (`@kl.what.N`, d2's)
+        or what a pending line names: a pending function's symbol (from the
+        dump: `func_symbol`, or an instance's `sym`; a handler's also the
+        dispatcher's `@kl_irq_body_N[.K]`, `@kl_every_body[.K]`), a wrapper's
+        C symbol, `@main`, a shim. Unscrambled and with each seed (default
+        1,2), the IR must be the same. A test program's (`--test`) IR is
+        klc's `klc test` caught by a stand-in clang (KLC_CLANG), on
+        x86_64-linux; elsewhere (bare metal, klausscpu-linux) or without a
+        `test fn`, klk's IR is only run and checked across the seeds; a
+        file with a `test fn` whose IR isn't caught on x86_64-linux fails.
+        Counts: functions equal, pending (by reason), helper numbers
+        compared unmasked or mapped, differing.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
         (Revision 1 check, MINOR R1-c).
-    stages.py ir A.ll B.ll [--identity]
-        Compare klc's IR (A) with klk's (B) by R3's rules: within a body
-        `@.str.N`, `@.strv.N` and `@.loc.N` resolve to their initializers,
-        and the other numbered names `@kl.WHAT.N` are masked to `@kl.WHAT.#`
-        (not `@kl.sink.N`, stdout against stderr: the check's NIT a); then
-        B's type definitions must each equal A's of that name, and B's
-        globals, functions (helpers included) and declarations must be
-        sub-multisets of A's; the header (`target triple`, `target
-        datalayout`, `source_filename`) must be equal and B's attribute
-        groups a sub-multiset of A's (comments and metadata aren't compared:
-        `-g` is SH3f's). (A helper klc registers while it makes another
-        helper's body is numbered where d1, which makes no bodies, can't
-        number it: the mask makes that harmless, the check's NIT b.)
-        A blind spot inherent to R3's mask: a body calling another helper of
-        the same kind (`@kl.drop.1` for `@kl.drop.2`) passes; d2's byte
-        identity catches it, so d1's exit, which uses this mode, doesn't.
-        --identity: byte identity (what holds where nothing is pending).
+    stages.py ir A.ll B.ll [--identity] [--dump D --err E]
+        Compare klc's IR (A) with klk's (B) by R3's rules (`check_ir`):
+        within a body `@.str.N`, `@.strv.N` and `@.loc.N` resolve to their
+        initializers; B's type definitions must each equal A's of that name,
+        B's globals, functions and declarations be sub-multisets of A's and
+        in A's order (each list a subsequence of A's), its attribute groups
+        a sub-multiset of A's, the header (`target triple`, `target
+        datalayout`, `source_filename`) equal; every type, symbol and
+        attribute group B uses must be defined or declared in B (but the
+        helpers `@kl.what.N`, d2's). The helpers' numbers (`@kl.what.N`,
+        not `@kl.sink.N`) must map one to one, B's to A's, over all B's
+        functions and globals; where nothing is pending (the helpers a
+        pending function registers shift the numbers after them), the map
+        must be the identity. With nothing pending and no helper
+        body in A, B must be A byte for byte. Comments and metadata aren't
+        compared (`-g` is SH3f's).
+        --identity: byte identity only.
 """
 import argparse, collections, concurrent.futures as cf, glob, os, re, resource, subprocess, sys
 
@@ -282,7 +289,6 @@ FN_LINE = re.compile(r'^fn (\d+) "((?:[^"\\]|\\.)*)" .* abi (\w+)')
 SH4B_KINDS = {'DynCall': 'dyn', 'Unsize': 'dyn', 'RegRead': 'reg', 'RegWrite': 'reg', 'RegCompound': 'reg',
               'RegWait': 'wait', 'WaitShared': 'wait', 'WaitPoll': 'wait', 'Atomic': 'atomic',
               'IrqDisable': 'critical', 'IrqRestore': 'critical'}
-SCALAR = re.compile(r'^(i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|bool|str)$')
 
 
 def nodes(text):
@@ -317,6 +323,71 @@ def nodes(text):
                     x[3] = i
         i += 1
     return out
+
+
+def debug_str(t):
+    """A Rust `{:?}` string's text (its quotes taken off)."""
+    out, i = [], 1
+    while i < len(t) - 1:
+        c = t[i]
+        if c == '\\':
+            n = t[i + 1]
+            if n == 'u':
+                j = t.index('}', i)
+                out.append(chr(int(t[i + 3:j], 16)))
+                i = j + 1
+                continue
+            out.append({'n': '\n', 't': '\t', 'r': '\r', '0': '\0'}.get(n, n))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+
+DSTR = r'"(?:[^"\\]|\\.)*"'
+
+
+def func_symbol(name):
+    """lower.rs's `func_symbol`: `kl.NAME`, `"kl.m::NAME"`, `"kl.m::Type.f"`,
+    `"kl::Type.f"`."""
+    if '::' in name:
+        ty, f = name.split('::', 1)
+        if '.' in ty:
+            m, t = ty.split('.', 1)
+            return f'"kl.{m}::{t}.{f}"'
+        return f'"kl::{ty}.{f}"'
+    if '.' in name:
+        m, n = name.split('.', 1)
+        return f'"kl.{m}::{n}"'
+    return f'kl.{name}'
+
+
+def dump_info(dump):
+    """From a D dump: each function's abi, name and symbol (`@` + an
+    instance's `sym`, else `func_symbol` of its name), the handlers'
+    functions, and whether the program has vtables."""
+    abi, sym, name, cur, handlers, vtables = {}, {}, {}, None, set(), False
+    for ln in dump.split('\n'):
+        m = re.match(r'^fn (\d+) (' + DSTR + r') .* abi (\w+)', ln)
+        if m:
+            cur = int(m.group(1))
+            abi[cur] = m.group(3)
+            name[cur] = debug_str(m.group(2))
+            sym[cur] = '@' + func_symbol(name[cur])
+            continue
+        if cur is not None and ln.startswith('  inst '):
+            m = re.search(r' sym (' + DSTR + ')', ln)
+            if m:
+                sym[cur] = '@' + debug_str(m.group(1))
+            continue
+        if not ln.startswith('  '):
+            cur = None
+        if ln.startswith('handler '):
+            handlers.add(int(re.search(r' func F(\d+)', ln).group(1)))
+        elif ln.startswith('vtable '):
+            vtables = True
+    return {'abi': abi, 'sym': sym, 'name': name, 'handlers': handlers, 'vtables': vtables}
 
 
 def fn_tags(dump):
@@ -359,9 +430,6 @@ def fn_tags(dump):
                     tags.add('sh4b-intrinsic')
                 elif (abi.get(g) or '').startswith('Extern'):
                     tags.add('d2-ffi')
-            elif k == 'Print':
-                if any(not SCALAR.match(kid[1]) for kid in kids):
-                    tags.add('d2-print')
         out[f] = tags
     return out
 
@@ -424,10 +492,13 @@ def lower(a):
             # klausscpu-linux is refused) and nothing without a `test fn`:
             # there klk's IR is only run, unscrambled and scrambled.
             out = os.path.join(tmp, f'{k}.test.ll')
-            if o[o.index('--target') + 1] == 'x86_64-linux':
+            x86 = o[o.index('--target') + 1] == 'x86_64-linux'
+            if x86:
                 env = dict(os.environ, KLC_CLANG=catcher, KLK_CATCH_LL=out)
                 subprocess.run([a.klc, 'test', os.path.basename(p), '--target', 'x86_64-linux'], cwd=os.path.dirname(p),
                                capture_output=True, timeout=300, preexec_fn=limit, env=env)
+            if not os.path.exists(out) and x86 and re.search(rb'^test .* library false$', dd, re.M):
+                return k, 'klc build failed', b'klc test has tests but wrote no prog.ll'
             if not os.path.exists(out):
                 f = os.path.join(tmp, f'{k}.D')
                 open(f, 'wb').write(dd)
@@ -451,7 +522,9 @@ def lower(a):
         ref = r.stdout.decode(errors='replace')
         f = os.path.join(tmp, f'{k}.D')
         open(f, 'wb').write(dd)
-        tags = fn_tags(dd.decode(errors='replace'))
+        dtext = dd.decode(errors='replace')
+        tags = fn_tags(dtext)
+        info = dump_info(dtext)
         first = None
         res = None
         for s in seeds:
@@ -467,47 +540,25 @@ def lower(a):
                 return k, 'klk failed', (s, q.stderr[-300:])
             if first is None:
                 first = q.stdout
-                pend = collections.Counter()
-                bad = []
-                for ln in q.stderr.decode(errors='replace').split('\n'):
-                    m = re.match(r'pending F(\d+) (\S+)', ln)
-                    if m:
-                        fid, why = int(m.group(1)), m.group(2)
-                        pend[why] += 1
-                        if why not in tags.get(fid, set()):
-                            bad.append(f'F{fid} pending {why}, tags {sorted(tags.get(fid, set()))}')
-                A, B = norm(ref), norm(q.stdout.decode(errors='replace'))
-                errs = []
-                for t, v in B[0].items():
-                    if t not in A[0]:
-                        errs.append(f'type {t} not in klc\'s IR')
-                    elif A[0][t] != v:
-                        errs.append(f'type {t}: klc {A[0][t]} klk {v}')
-                if A[4] != B[4]:
-                    errs.append(f'header: klc {A[4]} klk {B[4]}')
-                for what, ia in (('global', 1), ('function', 2), ('declaration', 3), ('attribute group', 5)):
-                    extra = B[ia] - A[ia]
-                    for x in extra:
-                        errs.append(f'{what} not in klc\'s IR: {x[:300]}')
-                if not pend and not any(l.startswith('pending ') for l in q.stderr.decode(errors='replace').split('\n')):
-                    # Nothing pending: every function but the helpers
-                    # (`@kl.eq.N`, ..., whose bodies are SH3d2's) is there.
-                    want = collections.Counter({k: v for k, v in A[2].items() if not HELPER_DEF.match(k)})
-                    for x in want - B[2]:
-                        errs.append(f'function missing in klk\'s IR: {x[:300]}')
-                nf = sum(B[2].values())
-                ident = q.stdout.decode(errors='replace') == ref
-                res = (nf, pend, bad, errs, ident)
-                if (bad or errs) and a.keep:
+                pl = pending_lines(q.stderr.decode(errors='replace'))
+                errs = ['a pending line klk printed isn\'t one of the forms'] if None in pl else []
+                pl = [x for x in pl if x is not None]
+                errs2, facts = check_ir(ref, q.stdout.decode(errors='replace'), pl, info, tags)
+                errs += errs2
+                pend = collections.Counter(why for kind, what, why in pl if kind == 'F')
+                nf = len(split_ir(q.stdout.decode(errors='replace'))[2])
+                res = (nf, pend, errs, facts)
+                if errs and a.keep:
                     open(f + '.ll', 'wb').write(q.stdout)
                     open(f + '.klc.ll', 'w').write(ref)
+                    open(f + '.err', 'wb').write(q.stderr)
             elif q.stdout != first:
                 return k, 'seed differs', s
-        if not ((res[2] or res[3]) and a.keep):
+        if not (res[2] and a.keep):
             os.unlink(f)
         return k, 'ok', res
 
-    tally, pend, nf, ident, bad = collections.Counter(), collections.Counter(), 0, 0, []
+    tally, pend, nf, ident, maps, bad = collections.Counter(), collections.Counter(), 0, 0, collections.Counter(), []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for k, what, x in ex.map(one, range(len(jobs))):
             if what != 'ok':
@@ -515,19 +566,21 @@ def lower(a):
                 if what not in ('not reached', 'test (no klc IR)'):
                     bad.append((jobs[k], what, x))
                 continue
-            n, pd, unj, errs, idn = x
+            n, pd, errs, facts = x
             tally['compared'] += 1
             nf += n
             pend += pd
-            ident += idn
-            if unj or errs:
+            ident += facts['identical']
+            maps[facts['helper_map']] += 1
+            if errs:
                 tally['differ'] += 1
-                bad.append((jobs[k], 'differs', (unj + errs)[:6]))
+                bad.append((jobs[k], 'differs', errs[:6]))
     print(f'{len(jobs)} programs x targets: compared {tally["compared"]} (not reached {tally["not reached"]}); '
           f'byte-identical {ident}; differ {tally["differ"]}; klk failed {tally["klk failed"]}, timed out '
           f'{tally["klk timed out"]}, seed differs {tally["seed differs"]}, klc build failed {tally["klc build failed"]}; '
           f'test programs (klk only) {tally["test (no klc IR)"]}')
     print(f'functions klk lowered: {nf}; pending: {sum(pend.values())} ' + ' '.join(f'{k}:{v}' for k, v in pend.most_common()))
+    print(f'helper numbers: the same as klc\'s in {maps["identity"]}, mapped one to one in {maps["mapped"]}')
     for (p, o), what, x in bad[:a.max_show]:
         print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
         if isinstance(x, list):
@@ -618,17 +671,219 @@ def resolver(globs):
     return res
 
 
-def norm(text):
-    types, globs, funcs, decls, other = split_ir(text)
-    res = resolver(globs)
-    mask = lambda t: NUMBERED.sub(r'@\1.#', res(t))
-    g = collections.Counter(mask(x) for x in globs if not CONST.match(x))
-    f = collections.Counter(mask(x) for x in funcs)
-    # The header (the triple, data layout, source file name) and the
-    # attribute groups; comments and metadata (`-g`, SH3f's) aside.
-    head = [x for x in other if x.startswith(('target ', 'source_filename'))]
-    attrs = collections.Counter(x for x in other if x.startswith('attributes '))
-    return types, g, f, collections.Counter(decls), head, attrs
+NAME = re.compile(r'([%@])("(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*)')
+CSTR = re.compile(r'c"[^"]*"')
+DEF_SYM = re.compile(r'^define [^@]*(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*))\(')
+DECL_SYM = re.compile(r'^declare [^@]*(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*))\(')
+GLOB_SYM = re.compile(r'^(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*)) =')
+NUM_TOK = re.compile(r'@kl\.(?!sink\b)([a-z_]+)\.(\d+)\b')
+
+
+def subseq(xs, ys):
+    """Is xs a subsequence of ys?"""
+    it = iter(ys)
+    return all(any(x == y for y in it) for x in xs)
+
+
+def check_ir(ref, mine, pending=None, info=None, tags=None):
+    """klk's IR (`mine`) against klc's (`ref`), as `ir`'s docstring says;
+    with `pending` (klk's pending lines), `info` (`dump_info`) and `tags`
+    (`fn_tags`), `lower`'s pending rules too. Gives (errors, facts)."""
+    errs = []
+    TA, GA, FA, DA, OA = split_ir(ref)
+    TB, GB, FB, DB, OB = split_ir(mine)
+    resa, resb = resolver(GA), resolver(GB)
+    mask = lambda t: NUMBERED.sub(r'@\1.#', t)
+    helper_a = [bool(HELPER_DEF.match(mask(x))) for x in FA]
+    has_helper = any(helper_a)
+    npend = len(pending) if pending is not None else 0
+    facts = {'identical': ref == mine, 'helper_map': 'identity'}
+    # Byte identity where nothing is pending and klc has no helper body.
+    if pending is not None and npend == 0 and not has_helper and ref != mine:
+        a, b = ref.split('\n'), mine.split('\n')
+        k = next((i for i in range(min(len(a), len(b))) if a[i] != b[i]), min(len(a), len(b)))
+        errs.append(f'not byte-identical (nothing pending, no helper): line {k + 1}: klc {a[k][:150] if k < len(a) else "<end>"!r} klk {b[k][:150] if k < len(b) else "<end>"!r}')
+    # Types: each of klk's equal to klc's, and in klc's order.
+    for t, v in TB.items():
+        if t not in TA:
+            errs.append(f'type {t} not in klc\'s IR')
+        elif TA[t] != v:
+            errs.append(f'type {t}: klc {TA[t]} klk {v}')
+    if not subseq(list(TB), list(TA)):
+        errs.append('type definitions not in klc\'s order')
+    head = lambda o: [x for x in o if x.startswith(('target ', 'source_filename'))]
+    if head(OA) != head(OB):
+        errs.append(f'header: klc {head(OA)} klk {head(OB)}')
+    attrs = lambda o: collections.Counter(x for x in o if x.startswith('attributes '))
+    for x in attrs(OB) - attrs(OA):
+        errs.append(f'attribute group not in klc\'s IR: {x}')
+    # Functions and globals (constants resolved): klk's, helper numbers
+    # masked, a sub-multiset of klc's and in its order.
+    ma = [mask(resa(x)) for x in FA]
+    mb = [mask(resb(x)) for x in FB]
+    for x in collections.Counter(mb) - collections.Counter(ma):
+        errs.append(f'function not in klc\'s IR: {x[:300]}')
+    if not subseq(mb, ma):
+        errs.append('functions not in klc\'s order')
+    ga = [mask(resa(x)) for x in GA if not CONST.match(x)]
+    gb = [mask(resb(x)) for x in GB if not CONST.match(x)]
+    for x in collections.Counter(gb) - collections.Counter(ga):
+        errs.append(f'global not in klc\'s IR: {x[:300]}')
+    if not subseq(gb, ga):
+        errs.append('globals not in klc\'s order')
+    for x in collections.Counter(DB) - collections.Counter(DA):
+        errs.append(f'declaration not in klc\'s IR: {x[:300]}')
+    if not subseq(DB, DA):
+        errs.append('declarations not in klc\'s order')
+    # The helpers' numbers: klk's map to klc's one to one, over each of
+    # klk's functions and globals and its counterpart (the same text,
+    # masked).
+    by_mask = collections.defaultdict(list)
+    for x, m in zip(FA, ma):
+        by_mask[m].append(resa(x))
+    for x, m in zip([g for g in GA if not CONST.match(g)], ga):
+        by_mask[m].append(resa(x))
+    fwd, back, bad_map = {}, {}, set()
+    for x in [resb(f) for f in FB] + [resb(g) for g in GB if not CONST.match(g)]:
+        cands = by_mask.get(mask(x))
+        if not cands:
+            continue
+        # (The same masked text: the same helpers' kinds in the same order.
+        # Of several candidates, one that agrees with the map so far.)
+        tb = NUM_TOK.findall(x)
+        best = None
+        for c in cands:
+            pairs = list(zip(tb, NUM_TOK.findall(c)))
+            if all(fwd.get(u, v) == v and back.get(v, u) == u for u, v in pairs):
+                best = pairs
+                break
+            if best is None:
+                best = pairs
+        for u, v in best or []:
+            if fwd.get(u, v) != v or back.get(v, u) != u:
+                bad_map.add(f'@kl.{u[0]}.{u[1]}')
+            fwd.setdefault(u, v)
+            back.setdefault(v, u)
+    for h in sorted(bad_map):
+        errs.append(f'helper {h} stands for two of klc\'s (or two of klk\'s for one): a wrong helper')
+    if any(u != v for u, v in fwd.items()):
+        facts['helper_map'] = 'mapped'
+        if pending is not None and npend == 0:
+            u, v = next((u, v) for u, v in fwd.items() if u != v)
+            errs.append(f'helper numbers differ with nothing pending: klk @kl.{u[0]}.{u[1]} is klc\'s @kl.{v[0]}.{v[1]}')
+    # Referential completeness: what klk's IR uses, it defines or declares.
+    defined = set()
+    for f in FB:
+        m = DEF_SYM.match(f)
+        if m:
+            defined.add(m.group(1))
+    for d in DB:
+        m = DECL_SYM.match(d)
+        if m:
+            defined.add(m.group(1))
+    for g in GB:
+        m = GLOB_SYM.match(g)
+        if m:
+            defined.add(m.group(1))
+    helper_syms = set()
+    for f, h in zip(FA, helper_a):
+        if h:
+            helper_syms.add(DEF_SYM.match(f).group(1))
+    # (Names scanned left to right: a quoted name's text, `{closure@f.kl}`,
+    # is part of it; strings `c"..."` aside. A pending function's symbol
+    # may be used: klk's `@main` calls a `@kl.main` left out.)
+    body = CSTR.sub('c""', '\n'.join(FB + GB))
+    names = NAME.findall(body)
+    used = set('@' + n for k, n in names if k == '@')
+    if info is not None:
+        defined |= set(info['sym'][w] for kind, w, why in pending if kind == 'F')
+    else:
+        # (No pending lines: what klc defines may be what klk left out.)
+        defined |= set(DEF_SYM.match(f).group(1) for f in FA if DEF_SYM.match(f))
+    mapped = set()
+    for (kind, n), (ka, na) in fwd.items():
+        if f'@kl.{ka}.{na}' in helper_syms:
+            mapped.add(f'@kl.{kind}.{n}')
+    for u in sorted(used - defined - mapped - (helper_syms if not fwd else set())):
+        errs.append(f'klk uses {u} but doesn\'t define or declare it')
+    for u in sorted(set('%' + n for k, n in names if k == '%') & (set(TA) - set(TB))):
+        errs.append(f'klk uses type {u} but doesn\'t define it')
+    adefs = set(re.findall(r'^attributes (#\d+)', mine, re.M))
+    for u in sorted(set(re.findall(r'\) (#\d+)', '\n'.join(FB + DB))) - adefs):
+        errs.append(f'klk uses attribute group {u} but doesn\'t define it')
+    if pending is None:
+        return errs, facts
+    # Every klc define klk lacks (helpers aside) is named by a pending line.
+    explained = set()
+    for kind, what, why in pending:
+        if kind == 'F':
+            explained.add(info['sym'].get(what))
+            if why == 'sh4b-handler':
+                explained.add('handler-dispatch')
+        elif kind == 'wrapper':
+            name = info['name'].get(what, '')
+            explained.add('@' + name.rsplit('.', 1)[-1])
+        elif kind == 'main':
+            explained.add('@main')
+            explained.add('handler-dispatch')
+        elif kind == 'shim':
+            explained.add(what)
+    for f, h in zip(FA, helper_a):
+        if h:
+            continue
+        sm = DEF_SYM.match(f).group(1)
+        if sm in defined or sm in explained:
+            continue
+        if 'handler-dispatch' in explained and re.match(r'^@(kl_irq_body_\d+|kl_every_body)(\.\d+)?$', sm):
+            continue
+        errs.append(f'klc defines {sm}, klk neither does nor names it pending')
+    # The pending lines themselves.
+    for kind, what, why in pending:
+        if kind == 'F':
+            if why not in tags.get(what, set()):
+                errs.append(f'F{what} pending {why}, tags {sorted(tags.get(what, set()))}')
+        elif kind == 'decl':
+            if not info['abi'].get(what, '').startswith('Extern') or why != 'd2-ffi':
+                errs.append(f'pending decl F{what} {why}: abi {info["abi"].get(what)}')
+        elif kind == 'wrapper':
+            if not info['abi'].get(what, '').startswith('Export') or why != 'd2-ffi':
+                errs.append(f'pending wrapper F{what} {why}: abi {info["abi"].get(what)}')
+        elif kind == 'main':
+            if not info['handlers'] or why != 'sh4b-handler':
+                errs.append(f'pending main {why}: handlers {sorted(info["handlers"])}')
+        elif kind == 'shim':
+            if not info['vtables'] or why != 'sh4b-dyn' or '.{dyn}' not in what:
+                errs.append(f'pending shim {what} {why}: the program has vtables: {info["vtables"]}')
+    return errs, facts
+
+
+PENDING = re.compile(r'^pending (?:(F)(\d+)|(decl) F(\d+)|(wrapper) F(\d+)|(main)|(shim) (\S+)) (\S+)$')
+
+
+def pending_lines(err):
+    """klk's pending lines: (kind, what, reason); kind F, decl, wrapper
+    (what: a function id), main, shim (what: its symbol). Other lines that
+    start `pending` are an error (None in the list)."""
+    out = []
+    for ln in err.split('\n'):
+        if not ln.startswith('pending'):
+            continue
+        m = PENDING.match(ln)
+        if not m:
+            out.append(None)
+            continue
+        g = m.groups()
+        if g[0]:
+            out.append(('F', int(g[1]), g[9]))
+        elif g[2]:
+            out.append(('decl', int(g[3]), g[9]))
+        elif g[4]:
+            out.append(('wrapper', int(g[5]), g[9]))
+        elif g[6]:
+            out.append(('main', None, g[9]))
+        else:
+            out.append(('shim', g[8], g[9]))
+    return out
 
 
 def ir(a):
@@ -637,21 +892,15 @@ def ir(a):
         same = ta == tb
         print('identical' if same else 'differ')
         return 0 if same else 1
-    A, B = norm(ta), norm(tb)
-    errs = []
-    for k, v in B[0].items():
-        if k not in A[0]:
-            errs.append(f'type {k} not in klc\'s IR')
-        elif A[0][k] != v:
-            errs.append(f'type {k}: klc {A[0][k]} klk {v}')
-    if A[4] != B[4]:
-        errs.append(f'header: klc {A[4]} klk {B[4]}')
-    for what, ia in (('global', 1), ('function', 2), ('declaration', 3), ('attribute group', 5)):
-        extra = B[ia] - A[ia]
-        for x in extra:
-            errs.append(f'{what} not in klc\'s IR ({extra[x]}x): {x[:400]}')
-    missing = sum((A[i] - B[i]).total() for i in (1, 2, 3, 5)) + len(set(A[0]) - set(B[0]))
-    print(f'{len(errs)} differences; klc items klk lacks (pending): {missing}')
+    if a.dump and a.err:
+        dd = open(a.dump).read()
+        pl = pending_lines(open(a.err).read())
+        errs = ['a pending line klk printed isn\'t one of the forms'] if None in pl else []
+        e2, facts = check_ir(ta, tb, [x for x in pl if x is not None], dump_info(dd), fn_tags(dd))
+        errs += e2
+    else:
+        errs, facts = check_ir(ta, tb)
+    print(f'{len(errs)} differences; helper numbers {facts["helper_map"]}')
     for e in errs[:50]:
         print('  ', e)
     return 1 if errs else 0
@@ -700,6 +949,8 @@ def main():
     s.add_argument('a')
     s.add_argument('b')
     s.add_argument('--identity', action='store_true')
+    s.add_argument('--dump', help="klc's D dump of the program (with --err: lower's pending rules)")
+    s.add_argument('--err', help="klk's stderr (its pending lines)")
     a = ap.parse_args()
     if getattr(a, 'klc', None):
         a.klc = os.path.abspath(a.klc)
