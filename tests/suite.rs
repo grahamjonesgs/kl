@@ -2067,6 +2067,26 @@ fn global_repeat_memory(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// KF1 (the built review's NIT 1): an unknown escape, an unexpected
+/// character and a non-ASCII character literal each decoded the rest of
+/// the file to read one character, so many of them were quadratic (30,000
+/// of each in 2 MB: 17 s to lex). Now 0.2 s in release.
+fn many_bad_chars(out_dir: &Path) -> Result<(), String> {
+    let f = out_dir.join("many_bad_chars.kl");
+    let body: String = (0..30_000).map(|i| format!("    let a{i} = \"\\é\";\n    let b{i} = £;\n    let c{i} = 'é';\n")).collect();
+    std::fs::write(&f, format!("fn main() {{\n{body}}}\n")).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["dump-ast", "--tokens", f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let t = start.elapsed();
+    if !String::from_utf8_lossy(&o.stdout).contains("Error") {
+        return Err(format!("no error tokens:\n{}", show(&o.stderr)));
+    }
+    if t > std::time::Duration::from_secs(10) {
+        return Err(format!("it took {t:?}"));
+    }
+    Ok(())
+}
+
 /// Milestone I (plan §28.19, the fifth verification's MINOR 3): checking
 /// 8000 generic functions bounded by a trait with an associated type is
 /// linear (projection parameters are looked up by a map, and a call's
@@ -2387,6 +2407,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("lexer: many unknown escapes and bad characters lex in linear time".into(), Box::new(move || many_bad_chars(&d))));
     }
     if filter.as_ref().is_none_or(|f| "globals: a large [v; n] global is built in little memory".contains(f.as_str())) {
         let d = out_dir.clone();

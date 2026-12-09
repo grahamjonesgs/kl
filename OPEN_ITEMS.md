@@ -3265,6 +3265,10 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   are ~2 GB of text, and the object file has 2 GiB of data whatever the IR says). If it is ever needed,
   a compact form: above a threshold, a scalar repeat as a packed struct of power-of-2 vector splats,
   `<{ <2^a x T> splat (T v), ... }>` (exact layout, no padding), which changes those programs' IR.
+- **The lexer was quadratic on unknown escapes** (KF1's built review, NIT 1): the escape fix, and the two
+  older sites for an unexpected character and a non-ASCII character literal, decoded the rest of the
+  file to read one character. lexer.rs `char_at` reads at most 4 bytes (20,000 `\q` in 2.5 MB: 1.57 s →
+  main's 0.04 s). klk's `char_at` already read one character. Suite job "lexer: many unknown escapes".
 - **"the bound is here" pointed at the wrong place** (§1h item 5's note; KF1's built review, MINOR 3):
   at the parameter's declaration (`K: Eq`, `<T>`) even when the unmet bound was written elsewhere, in a
   `where` or later in the `<...>`. names.rs `Globals::bound_spans` keeps each written bound's span, by

@@ -268,6 +268,19 @@ impl Lexer<'_> {
         self.src.get(self.pos + k).copied()
     }
 
+    /// The character starting at byte `i`, '?' at the end or inside a
+    /// character. Reads at most 4 bytes: decoding the rest of the file
+    /// each time made many unknown escapes quadratic (KF1's built review,
+    /// NIT 1).
+    fn char_at(&self, i: usize) -> char {
+        let b = &self.src[i.min(self.src.len())..(i + 4).min(self.src.len())];
+        let ok = match std::str::from_utf8(b) {
+            Ok(t) => t,
+            Err(e) => std::str::from_utf8(&b[..e.valid_up_to()]).unwrap_or(""),
+        };
+        ok.chars().next().unwrap_or('?')
+    }
+
     fn err(&mut self, lo: usize, hi: usize, msg: impl Into<String>) {
         self.diags.error(Span::new(self.base + lo, self.base + hi), msg);
     }
@@ -388,9 +401,8 @@ impl Lexer<'_> {
             [Some(b'!'), ..] => (Tok::Bang, 1),
             _ => {
                 // Skip a whole UTF-8 character so the message shows it intact.
-                let text = std::str::from_utf8(&self.src[start..]).unwrap_or("?");
-                let ch = text.chars().next().unwrap_or('?');
-                self.pos += ch.len_utf8().max(1);
+                let ch = self.char_at(start);
+                self.pos += ch.len_utf8();
                 self.err(start, self.pos, format!("unexpected character `{ch}`"));
                 return Tok::Error;
             }
@@ -553,7 +565,7 @@ impl Lexer<'_> {
                 // The whole character: a non-ASCII one's first byte was
                 // shown as Latin-1 (`\é` as `\Ã`), and lexing went on inside
                 // it (KF1).
-                let ch = std::str::from_utf8(&self.src[at + 1..]).ok().and_then(|t| t.chars().next()).unwrap_or('?');
+                let ch = self.char_at(at + 1);
                 self.pos = at + 1 + ch.len_utf8();
                 self.err(at, self.pos, format!("unknown escape `\\{ch}`"));
                 0
@@ -596,9 +608,7 @@ impl Lexer<'_> {
             Some(c) => {
                 if c >= 0x80 {
                     // Characters are bytes; a multi-byte UTF-8 char doesn't fit.
-                    let text = std::str::from_utf8(&self.src[self.pos..]).unwrap_or("?");
-                    let len = text.chars().next().map_or(1, |ch| ch.len_utf8());
-                    self.pos += len;
+                    self.pos += self.char_at(self.pos).len_utf8();
                     self.err(start, self.pos, "character literal must be one byte (ASCII)");
                     0
                 } else {
