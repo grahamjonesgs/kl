@@ -3286,7 +3286,11 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   `Self` written in the bound (`type U: ops.Add<Self>`) is still the trait's `Self`. names/traits.rs:
   `resolve_bound_for`, a placeholder parameter `Self.U` (the projection, kept only when a bound uses
   it), replaced by the projection parameter (`make_projs`) and by the `impl`'s value (`assoc_self`).
-  It newly accepts programs only. tests/run/assoc_bound_default_self.kl, tests/fail/ the same name.
+  It newly accepts such programs, and (KF1's fix check, MINOR A) newly refuses one class, as rustc
+  does: generic code that used a projection's defaulted operator trait with the owner type on the right
+  (`fn f<T: Tr + Copy>(u: T.U, t: T) -> T.U.Output { u + t }` with `type U: ops.Add` printed 7 on main;
+  now "mismatched types for `+`: T.U and T"; none in main's tree).
+  tests/run/assoc_bound_default_self.kl, tests/fail/ the same name and assoc_bound_default_owner.kl.
   klk: SH2's traits.kl does the same (the dump shows the placeholder in the bound).
 - **Known, not changed** (KF1's built review, NIT 3): a too-deep tuple pattern in a `match` arm gives a
   follow-on "expected a pattern", as `sync_arm` stops at the first depth-0 comma among the remaining
