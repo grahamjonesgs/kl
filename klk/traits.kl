@@ -466,9 +466,9 @@ pub fn impl_heads(g: *Names, diags: *Diags) {
             if !g.tys.traits.impls[idx].library && params.len > 0 && g.tys.structs[sid].views {
                 let sm = g.mods.at(g.struct_spans[sid].lo as i64);
                 if sm >= 0 && sm < g.mods.list.len && g.mods.list[sm].builtin {
-                    let sn = shown_msg(g.tys.structs[sid].name[..]);
+                    let sn = hir.shown_msg(g.tys.structs[sid].name[..]);
                     diags.push(
-                        Diag.error(impl_word(i.span), format("not yet: an `impl` of yours for klc's generic `", shown_msg(shown[..]), "`"))
+                        Diag.error(impl_word(i.span), format("not yet: an `impl` of yours for klc's generic `", hir.shown_msg(shown[..]), "`"))
                         .note(None, format("its type parameter may be a view (`iter()` over view structs gives `Iter<Rest>`), and klc's own `next` must stay the only one its iterators run (plan §38.37, LD637; LT2w's W1)"))
                         .help(format("write a function for the concrete iterator (`fn take_two(it: *", sn, "<i64>)`), or implement the trait for a struct of yours")),
                     );
@@ -2156,15 +2156,6 @@ fn type_args(k: ast.TypeKind) -> List {
         ast.TypeKind.Tuple(a) => a,
         _ => List { start: 0, len: 0 },
     }
-}
-
-/// `names::shown_msg`: a key as a message shows it.
-fn shown_msg(key: str) -> String {
-    var s = hir.shown(key);
-    for pre in ["$iter.", "$ops.", "$num.", "$slice."] {
-        s = names.replace_all(s[..], pre, pre[1..]);
-    }
-    s
 }
 
 /// `dyntrait::dispatch`: how each trait method is called (the trait

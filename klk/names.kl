@@ -4785,19 +4785,3 @@ impl Names {
         self.tys.traits.assumptions.truncate(s.n);
     }
 }
-
-/// Every `from` in `s` replaced by `to`.
-pub fn replace_all(s: str, from: str, to: str) -> String {
-    var out: String = [];
-    var i = 0;
-    while i < s.len {
-        if i + from.len <= s.len && s[i..i + from.len] == from {
-            append(&out, to);
-            i += from.len;
-        } else {
-            append(&out, s[i..i + 1]);
-            i += 1;
-        }
-    }
-    out
-}
