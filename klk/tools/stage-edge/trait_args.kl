@@ -1,0 +1,41 @@
+// targets: x86 linux
+// SH3a1's built review (MINOR 5): trait instances with two and more type
+// arguments, which no other program of the corpus has (`R3<i64, bool; >`:
+// a reader or printer that reverses or drops one passes the rest).
+trait Conv<A, B> {
+    fn conv(self, a: A) -> B;
+}
+
+trait Three<A, B, C> {
+    type Out;
+    fn three(self, a: A, b: B, c: C) -> Self.Out;
+}
+
+struct X {
+    v: i64,
+}
+
+impl Conv<i64, bool> for X {
+    fn conv(self, a: i64) -> bool {
+        self.v == a
+    }
+}
+
+impl Three<i64, bool, u8> for X {
+    type Out = i64;
+    fn three(self, a: i64, b: bool, c: u8) -> i64 {
+        if b { self.v + a + c as i64 } else { 0 }
+    }
+}
+
+fn use_it<T: Conv<i64, bool>>(t: T) -> bool {
+    t.conv(3)
+}
+
+fn use_three<T: Three<i64, bool, u8, Out = i64>>(t: T) -> i64 {
+    t.three(1, true, 2)
+}
+
+fn main() {
+    print(use_it(X { v: 3 }), " ", use_three(X { v: 3 }), "\n");
+}

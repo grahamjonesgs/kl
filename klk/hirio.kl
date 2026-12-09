@@ -27,6 +27,7 @@
 //! `Canon` (raw: `F4`, `R2`, `S3`, `E5`/`T5`, `P7`) and the table printers.
 
 use collections;
+use hash;
 use os;
 use diag.{Span};
 use diag;
@@ -92,6 +93,9 @@ pub struct Dump {
     proj_count: i64,
     /// The lines after the program, as they are.
     tail: [dyn]String,
+    /// `--scramble`: the `Tys` nodes the second read interned in reading
+    /// order, not in the seeded one (`KLK_HIRIO_DIGEST`'s `late`).
+    late: i64,
 }
 
 // ---- the cursor --------------------------------------------------------------------
@@ -439,22 +443,32 @@ let C_STR: i64 = 5;
 let C_WAIT: i64 = 6;
 let C_DPLAN: i64 = 7;
 let C_LIST: i64 = 8;
-let N_CLASS: i64 = 9;
+// (klk's own arenas, which klc's dump numbers in struct and function order.)
+let C_CLOSURE: i64 = 9;
+let C_REGION: i64 = 10;
+let N_CLASS: i64 = 11;
 
 struct Rd {
     p: Program,
     /// Placing by `perm` (the second read of `--scramble`).
     sc: bool,
-    /// Recording the types' and plans' texts (the first read).
+    /// Recording the interned units' texts (the first read).
     rec: bool,
     /// Entries made, per arena, in reading order.
-    n: [9]i64,
+    n: [11]i64,
     perm: [dyn][dyn]i64,
     /// Each list's length (first read) and start (second read).
     llen: [dyn]i64,
     lstart: [dyn]i64,
-    ty_texts: collections.StrSet,
-    plan_texts: collections.StrSet,
+    /// What the first read interned, as texts, each with its kind first
+    /// (`unit`): types, type lists, trait instances, table keys and plans.
+    units: collections.StrSet,
+    /// The second read's closures and regions, by slot.
+    cl_slots: [dyn]Option<ClosureDef>,
+    rg_slots: [dyn]Option<FnRegions>,
+    /// `Tys` nodes interned before the second read (`KLK_HIRIO_DIGEST`'s
+    /// `late`: those after are in reading order).
+    pre_nodes: i64,
     d_texts: [dyn]TextRec,
     f8_on: bool,
     inst_regions: i64,
@@ -469,12 +483,14 @@ impl Rd {
             p: Program.new(Tys.new(), Hir.new()),
             sc: false,
             rec: false,
-            n: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+            n: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             perm: [],
             llen: [],
             lstart: [],
-            ty_texts: collections.StrSet.new(),
-            plan_texts: collections.StrSet.new(),
+            units: collections.StrSet.new(),
+            cl_slots: [],
+            rg_slots: [],
+            pre_nodes: 0,
             d_texts: [],
             f8_on: false,
             inst_regions: 0,
@@ -569,6 +585,35 @@ impl Rd {
         s
     }
 
+    fn put_closure(var self, x: ClosureDef) -> i64 {
+        let s = self.slot(C_CLOSURE);
+        if s < 0 {
+            self.p.tys.closures.push(x);
+            return self.p.tys.closures.len - 1;
+        }
+        self.cl_slots[s] = Some(x);
+        s
+    }
+
+    fn put_region(var self, x: FnRegions) -> i64 {
+        let s = self.slot(C_REGION);
+        if s < 0 {
+            self.p.regions.push(x);
+            return self.p.regions.len - 1;
+        }
+        self.rg_slots[s] = Some(x);
+        s
+    }
+
+    /// Records a unit's text (the first read).
+    fn unit_rec(var self, kind: str, c: *Cur, st: i64) {
+        if self.rec {
+            var u: String = [];
+            append(&u, kind, c.s[st..c.i]);
+            self.units.insert(u[..]);
+        }
+    }
+
     fn put_list(var self, xs: []const i64) -> List {
         let k = self.n[C_LIST];
         self.n[C_LIST] += 1;
@@ -616,6 +661,12 @@ impl Rd {
         for _ in 0..first.n[C_DPLAN] {
             self.p.hir.drop_plans.push(DropPlans.new());
         }
+        for _ in 0..first.n[C_CLOSURE] {
+            self.cl_slots.push(None);
+        }
+        for _ in 0..first.n[C_REGION] {
+            self.rg_slots.push(None);
+        }
         // The lists: in a permuted order, each its own range of the pool.
         let lp = self.perm[C_LIST].clone();
         var order: [dyn]i64 = [];
@@ -636,19 +687,120 @@ impl Rd {
         while self.p.hir.ids.len < at {
             self.p.hir.ids.push(0);
         }
-        // The types and plans, interned first, in a seeded order.
-        let tt = first.ty_texts.as_slice();
-        for k in g.perm(tt.len) {
-            var c = cur(tt[k][..], 0);
-            self.ty(&c);
-            c.end();
+        // What the first read interned, interned first, in a seeded order.
+        let us = first.units.as_slice();
+        for k in g.perm(us.len) {
+            self.unit(us[k][..]);
         }
-        let pt = first.plan_texts.as_slice();
-        for k in g.perm(pt.len) {
-            var c = cur(pt[k][..], 0);
-            self.plan(&c);
+        self.pre_nodes = self.p.tys.nodes.len;
+    }
+
+    /// Interns a unit `units` recorded: its kind, then its text.
+    fn unit(var self, u: str) {
+        let kind = u[0];
+        if kind == 'l' {
+            if u.len == 2 {
+                return;
+            }
+            var c = cur(u[2..], 0);
+            let _ = self.ty_list(&c, u[1]);
             c.end();
+            return;
         }
+        var c = cur(u[1..], 0);
+        if kind == 't' {
+            let _ = self.ty(&c);
+        } else if kind == 'p' {
+            let _ = self.plan(&c);
+        } else if kind == 'i' {
+            let _ = self.inst(&c);
+        } else if kind == 'h' {
+            let _ = self.head_unit(&c);
+        } else if kind == 's' {
+            let _ = self.inst_key_unit(&c, "S", K_SINST);
+        } else if kind == 'e' {
+            let _ = self.inst_key_unit(&c, "E", K_EINST);
+        } else if kind == 'r' {
+            let _ = self.range_unit(&c);
+        } else if kind == 'g' {
+            let _ = self.generic_unit(&c);
+        } else {
+            let _ = self.promoted_unit(&c);
+        }
+        c.end();
+    }
+
+    /// The second read's closures and regions, from their slots.
+    fn unslot(var self) {
+        for i in 0..self.cl_slots.len {
+            self.p.tys.closures.push(take(&self.cl_slots[i]).unwrap());
+        }
+        for i in 0..self.rg_slots.len {
+            self.p.regions.push(take(&self.rg_slots[i]).unwrap());
+        }
+    }
+
+    /// The maps and sets filled in a seeded order (klk's iterate in
+    /// insertion order, the dump's are sorted: a stage that iterates one
+    /// where klc sorts must not see klc's order).
+    fn shuffle(var self, g: *Rng) {
+        let t = &self.p.tys;
+        shuffle_map(&t.traits.table, g);
+        shuffle_map(&t.traits.multi, g);
+        shuffle_map(&t.tuples, g);
+        shuffle_map(&t.s_insts, g);
+        shuffle_map(&t.s_reserved, g);
+        shuffle_set(&t.s_lt2u, g);
+        shuffle_map(&t.e_generic, g);
+        shuffle_map(&t.e_insts, g);
+        shuffle_map(&t.e_reserved, g);
+        shuffle_set(&t.e_lt2u, g);
+        shuffle_set(&t.j_only, g);
+        shuffle_map(&t.promoted, g);
+        let p = &self.p;
+        shuffle_map(&p.impl_fns, g);
+        shuffle_set(&p.index_calls, g);
+        shuffle_set(&p.own_instances, g);
+        shuffle_set(&p.f8_forms, g);
+        shuffle_set(&p.f8_written, g);
+        shuffle_map(&p.f8_locals, g);
+        shuffle_set(&p.f8_fns, g);
+        let a = &p.admitted;
+        shuffle_set(&a.calls, g);
+        shuffle_map(&a.closures, g);
+        shuffle_set(&a.exempt, g);
+        shuffle_set(&a.own, g);
+        shuffle_set(&a.own_values, g);
+        shuffle_set(&a.boxed_views, g);
+        shuffle_set(&a.w_calls, g);
+    }
+}
+
+/// `m`'s entries inserted again, in a seeded order.
+fn shuffle_map<K: hash.Hash + Eq + Copy, V>(m: *collections.HashMap<K, V>, g: *Rng) {
+    var ks: [dyn]K = [];
+    for i in 0..m.len() {
+        ks.push(m.key_at(i));
+    }
+    let p = g.perm(ks.len);
+    var n: collections.HashMap<K, V> = collections.HashMap.new();
+    for i in 0..p.len {
+        let v = m.remove(&ks[p[i]]).unwrap();
+        n.insert(ks[p[i]], v);
+    }
+    *m = n;
+}
+
+/// `m`'s entries inserted again, in a seeded order.
+fn shuffle_set<K: hash.Hash + Eq + Copy>(m: *collections.HashSet<K>, g: *Rng) {
+    var ks: [dyn]K = [];
+    for k in m.as_slice() {
+        ks.push(k);
+    }
+    m.clear();
+    let p = g.perm(ks.len);
+    for i in 0..p.len {
+        m.insert(ks[p[i]]);
     }
 }
 
@@ -728,9 +880,7 @@ impl Rd {
     fn ty(var self, c: *Cur) -> i64 {
         let st = c.i;
         let x = self.ty_in(c);
-        if self.rec {
-            self.ty_texts.insert(c.s[st..c.i]);
-        }
+        self.unit_rec("t", c, st);
         x
     }
 
@@ -836,12 +986,28 @@ impl Rd {
 
     /// A type list (`Tys` list) up to `stop`.
     fn ty_list(var self, c: *Cur, stop: u8) -> i64 {
+        let st = c.i;
         let v = self.tys_to(c, stop);
-        self.p.tys.list(v[..])
+        let l = self.p.tys.list(v[..]);
+        if self.rec {
+            var u: String = [];
+            diag.push_byte(&u, 'l');
+            diag.push_byte(&u, stop);
+            append(&u, c.s[st..c.i]);
+            self.units.insert(u[..]);
+        }
+        l
     }
 
     /// `R3<ARGS; K=T, ...>`: a trait instance.
     fn inst(var self, c: *Cur) -> i64 {
+        let st = c.i;
+        let x = self.inst_in(c);
+        self.unit_rec("i", c, st);
+        x
+    }
+
+    fn inst_in(var self, c: *Cur) -> i64 {
         let tr = c.id("R");
         c.need("<");
         let args = self.tys_to(c, ';');
@@ -924,9 +1090,7 @@ impl Rd {
     fn plan(var self, c: *Cur) -> i64 {
         let st = c.i;
         let x = self.plan_in(c);
-        if self.rec {
-            self.plan_texts.insert(c.s[st..c.i]);
-        }
+        self.unit_rec("p", c, st);
         x
     }
 
@@ -1799,6 +1963,9 @@ impl Rd {
         var w = RegWait { acc: a, old: old, within: None, within_ms: 0, within_block: 0 };
         if !c.eat(" -") {
             c.need(" within ");
+            // (klc's `scale`: the timeout's unit in ms, 1 or 1000; the
+            // timeout itself is `within`'s expression. hir.kl's
+            // `within_ms` holds it.)
             w.within_ms = c.u64();
             w.within = Some(self.sub(c));
             c.need(" ");
@@ -2243,8 +2410,7 @@ impl Rd {
         c.need(" closure ");
         if !c.eat("-") {
             let x = self.closure(c);
-            self.p.tys.closures.push(x);
-            d.closure = Some(self.p.tys.closures.len - 1);
+            d.closure = Some(self.put_closure(x));
         }
         c.need(" views ");
         d.views = c.bool();
@@ -2572,11 +2738,8 @@ impl Rd {
 
     /// `trait-table R3 HEAD N` / `trait-multi R3 HEAD [N, ...]`.
     fn table_line(var self, c: *Cur, multi: bool) {
-        let tr = c.id("R");
+        let k = self.head_unit(c);
         c.need(" ");
-        let h = head_of(c);
-        c.need(" ");
-        let k = self.p.tys.head_key(tr, h);
         if multi {
             let l = c.ints();
             self.p.tys.traits.multi.insert(k, Impls { list: l });
@@ -2640,23 +2803,23 @@ impl Rd {
     /// `marks lt2u structs [...] enums [...] j_lazy [...] promoted [...]`.
     fn marks_line(var self, c: *Cur) {
         c.need("marks lt2u structs ");
-        let strs1 = c.dstrs();
-        for s in strs1.iter() {
+        let strs = c.dstrs();
+        for s in strs.iter() {
             self.p.tys.s_lt2u.insert(num_of(s[..]));
         }
         c.need(" enums ");
-        let strs2 = c.dstrs();
-        for s in strs2.iter() {
+        let strs = c.dstrs();
+        for s in strs.iter() {
             self.p.tys.e_lt2u.insert(num_of(s[..]));
         }
         c.need(" j_lazy ");
-        let strs3 = c.dstrs();
-        for s in strs3.iter() {
+        let strs = c.dstrs();
+        for s in strs.iter() {
             self.p.tys.j_only.insert(num_of(s[..]));
         }
         c.need(" promoted ");
-        let strs4 = c.dstrs();
-        for s in strs4.iter() {
+        let strs = c.dstrs();
+        for s in strs.iter() {
             var q = cur(s[..], c.line);
             let id = q.id("E");
             q.need(" (");
@@ -2665,10 +2828,70 @@ impl Rd {
             let n = q.int();
             q.need(")");
             q.end();
-            let k = self.p.tys.key(0, at, n);
+            var u: String = [];
+            append(&u, at, " ", n);
+            var uc = cur(u[..], c.line);
+            let k = self.promoted_unit(&uc);
+            if self.rec {
+                var r: String = [];
+                append(&r, "k", u);
+                self.units.insert(r[..]);
+            }
             self.p.tys.promoted.insert(id, k);
             self.p.tys.n_promoted += 1;
         }
+    }
+
+    /// `R3 HEAD`: a `Traits.table` key.
+    fn head_unit(var self, c: *Cur) -> i64 {
+        let st = c.i;
+        let tr = c.id("R");
+        c.need(" ");
+        let h = head_of(c);
+        let k = self.p.tys.head_key(tr, h);
+        self.unit_rec("h", c, st);
+        k
+    }
+
+    /// `S3<TYS>` / `E3<TYS>`: an instance's key (`what` `K_SINST` or `K_EINST`).
+    fn inst_key_unit(var self, c: *Cur, x: str, what: i64) -> i64 {
+        let st = c.i;
+        let ik = self.inst_key(c, x);
+        let k = self.p.tys.key(what, ik.a, ik.b);
+        self.unit_rec(if what == K_SINST { "s" } else { "e" }, c, st);
+        k
+    }
+
+    /// `BSTRUCT<T>`: a range's key.
+    fn range_unit(var self, c: *Cur) -> i64 {
+        let st = c.i;
+        let b = bstruct_of(c);
+        c.need("<");
+        let t = self.ty(c);
+        c.need(">");
+        let k = self.p.tys.key(K_RANGE, b as i64, t);
+        self.unit_rec("r", c, st);
+        k
+    }
+
+    /// `BUILTIN<TYS>`: an `Option`'s or `Result`'s key.
+    fn generic_unit(var self, c: *Cur) -> i64 {
+        let st = c.i;
+        let b = builtin_of(c);
+        c.need("<");
+        let a = self.ty_list(c, '>');
+        c.need(">");
+        let k = self.p.tys.key(K_ENUM, b as i64, a);
+        self.unit_rec("g", c, st);
+        k
+    }
+
+    /// `AT N`: a promoted enum's key (the unit's own text).
+    fn promoted_unit(var self, c: *Cur) -> i64 {
+        let at = c.int();
+        c.need(" ");
+        let n = c.int();
+        self.p.tys.key(0, at, n)
     }
 
     /// `S3<TYS>` / `E3<TYS>`: (template, args).
@@ -2710,10 +2933,9 @@ impl Rd {
         c.need(" insts [");
         if !c.eat("]") {
             loop {
-                let ik = self.inst_key(c, "S");
+                let k = self.inst_key_unit(c, "S", K_SINST);
                 c.need(" ");
                 let id = c.id("S");
-                let k = self.p.tys.key(K_SINST, ik.a, ik.b);
                 self.p.tys.s_insts.insert(k, id);
                 if c.eat("]") {
                     break;
@@ -2726,8 +2948,7 @@ impl Rd {
             loop {
                 let id = c.id("S");
                 c.need(" ");
-                let ik = self.inst_key(c, "S");
-                let k = self.p.tys.key(K_SINST, ik.a, ik.b);
+                let k = self.inst_key_unit(c, "S", K_SINST);
                 self.p.tys.s_reserved.insert(id, k);
                 if c.eat("]") {
                     break;
@@ -2743,12 +2964,9 @@ impl Rd {
         c.need(" generic [");
         if !c.eat("]") {
             loop {
-                let b = bstruct_of(c);
-                c.need("<");
-                let t = self.ty(c);
-                c.need("> ");
+                let k = self.range_unit(c);
+                c.need(" ");
                 let id = c.id("S");
-                let k = self.p.tys.key(K_RANGE, b as i64, t);
                 self.p.tys.tuples.insert(k, id);
                 if c.eat("]") {
                     break;
@@ -2764,12 +2982,9 @@ impl Rd {
         c.need("enum-tables generic [");
         if !c.eat("]") {
             loop {
-                let b = builtin_of(c);
-                c.need("<");
-                let a = self.ty_list(c, '>');
-                c.need("> ");
+                let k = self.generic_unit(c);
+                c.need(" ");
                 let id = c.id("E");
-                let k = self.p.tys.key(K_ENUM, b as i64, a);
                 self.p.tys.e_generic.insert(k, id);
                 if c.eat("]") {
                     break;
@@ -2780,10 +2995,9 @@ impl Rd {
         c.need(" insts [");
         if !c.eat("]") {
             loop {
-                let ik = self.inst_key(c, "E");
+                let k = self.inst_key_unit(c, "E", K_EINST);
                 c.need(" ");
                 let id = c.id("E");
-                let k = self.p.tys.key(K_EINST, ik.a, ik.b);
                 self.p.tys.e_insts.insert(k, id);
                 if c.eat("]") {
                     break;
@@ -2796,8 +3010,7 @@ impl Rd {
             loop {
                 let id = c.id("E");
                 c.need(" ");
-                let ik = self.inst_key(c, "E");
-                let k = self.p.tys.key(K_EINST, ik.a, ik.b);
+                let k = self.inst_key_unit(c, "E", K_EINST);
                 self.p.tys.e_reserved.insert(id, k);
                 if c.eat("]") {
                     break;
@@ -2930,8 +3143,8 @@ fn regions_of(c: *Cur) -> FnRegions {
     }
     c.need(" out ");
     var out: [dyn][dyn]bool = [];
-    let strs5 = c.dstrs();
-    for s in strs5.iter() {
+    let strs = c.dstrs();
+    for s in strs.iter() {
         var row: [dyn]bool = [];
         for b in s[..] {
             row.push(b == '1');
@@ -3155,8 +3368,7 @@ impl Rd {
         if i < lb.len && text_starts(ln(tx, lb, i), "  regions ") {
             var q = cur(ln(tx, lb, i), i + 1);
             let r = regions_of(&q);
-            self.p.regions.push(r);
-            regions = Some(self.p.regions.len - 1);
+            regions = Some(self.put_region(r));
             i += 1;
         }
         var q = cur(ln(tx, lb, i), i + 1);
@@ -3392,8 +3604,8 @@ impl Rd {
             self.p.may_grow = opt_ints(c);
         } else if w == "own_wheres" {
             c.need("own_wheres ");
-            let strs6 = str_list(c);
-            for s in strs6.iter() {
+            let strs = str_list(c);
+            for s in strs.iter() {
                 var q = cur(s[..], c.line);
                 let t = self.ty(&q);
                 q.need(" ");
@@ -3403,8 +3615,8 @@ impl Rd {
             }
         } else if w == "proj_stops" {
             c.need("proj_stops ");
-            let strs7 = str_list(c);
-            for s in strs7.iter() {
+            let strs = str_list(c);
+            for s in strs.iter() {
                 var q = cur(s[..], c.line);
                 let p = q.id("P");
                 q.need(" ");
@@ -3416,8 +3628,8 @@ impl Rd {
             }
         } else if w == "lost_at" {
             c.need("lost_at ");
-            let strs8 = str_list(c);
-            for s in strs8.iter() {
+            let strs = str_list(c);
+            for s in strs.iter() {
                 var q = cur(s[..], c.line);
                 let a = q.span();
                 q.need(" ");
@@ -3498,8 +3710,8 @@ impl Rd {
                 self.p.f8_fns.insert(k);
             }
             c.need(" f8_locals ");
-            let strs9 = str_list(c);
-            for s in strs9.iter() {
+            let strs = str_list(c);
+            for s in strs.iter() {
                 var q = cur(s[..], c.line);
                 let f = q.id("F");
                 q.need(" ");
@@ -3521,8 +3733,8 @@ impl Rd {
             a.calls.insert(k);
         }
         c.need(" closures ");
-        let strs10 = str_list(c);
-        for s in strs10.iter() {
+        let strs = str_list(c);
+        for s in strs.iter() {
             var q = cur(s[..], c.line);
             let f = q.id("F");
             q.need(" ");
@@ -3531,8 +3743,8 @@ impl Rd {
             a.closures.insert(f, ls);
         }
         c.need(" closure_structs ");
-        let strs11 = str_list(c);
-        for s in strs11.iter() {
+        let strs = str_list(c);
+        for s in strs.iter() {
             var q = cur(s[..], c.line);
             let st = q.id("S");
             q.need(" ");
@@ -3549,8 +3761,8 @@ impl Rd {
             a.own.insert(k);
         }
         c.need(" own_values ");
-        let strs12 = str_list(c);
-        for s in strs12.iter() {
+        let strs = str_list(c);
+        for s in strs.iter() {
             var q = cur(s[..], c.line);
             let f = q.id("F");
             q.need(" <");
@@ -3635,7 +3847,7 @@ fn first_word(s: str) -> str {
 impl Rd {
     /// Reads a dump's lines.
     fn read(var self, tx: str, lb: []const IdPair) -> Dump {
-        var d = Dump { at: [], target: [], mmio: [], test: false, lib: false, files: [], reached: false, at_diags: 0, prog: Program.new(Tys.new(), Hir.new()), texts: [], f8_on: false, inst_regions: 0, proj_count: 0, tail: [] };
+        var d = Dump { at: [], target: [], mmio: [], test: false, lib: false, files: [], reached: false, at_diags: 0, prog: Program.new(Tys.new(), Hir.new()), texts: [], f8_on: false, inst_regions: 0, proj_count: 0, tail: [], late: 0 };
         var c = cur(ln(tx, lb, 0), 1);
         c.need("raw ");
         d.at = format(c.word());
@@ -3779,6 +3991,7 @@ fn finish(rd: *Rd, d: Dump) -> Dump {
     o.proj_count = rd.proj_count;
     o.reached = rd.reached;
     o.at_diags = rd.at_diags;
+    o.late = if rd.sc { o.prog.tys.nodes.len - rd.pre_nodes } else { 0 };
     o
 }
 
@@ -3876,6 +4089,9 @@ pub fn read(text: str, seed: Option<u64>) -> Dump {
             var r2 = Rd.new();
             r2.scramble(&rd, s);
             let d = r2.read(text, ls[..]);
+            r2.unslot();
+            var g = Rng { s: s ^ 0x5348_3361_3166_6978 };
+            r2.shuffle(&g);
             finish(&r2, d)
         }
     }
@@ -6026,7 +6242,7 @@ pub fn digest(o: *String, d: *const Dump) {
     dump.hex16(o, dump.fnv(e[..]));
     append(o, " ids ", h.ids.len, " ");
     dump.hex16(o, dump.fnv(l[..]));
-    append(o, " types ", d.prog.tys.nodes.len, " ");
+    append(o, " types ", d.prog.tys.nodes.len, " late ", d.late, " ");
     dump.hex16(o, dump.fnv(t[..]));
     append(o, " plans ", h.plans.len, " ");
     dump.hex16(o, dump.fnv(p[..]));
@@ -6053,6 +6269,20 @@ test fn lossy_as_rust() {
     o = [];
     assert(!lossy("\xed\xa0\x80", &o));
     assert_eq(o, "\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd");
+}
+
+test fn admitted_closure_structs_read_back() {
+    // (klc's check drains `closure_structs` into `closures` before hook B,
+    // so no dump has one: SH3a1's built review, MINOR 5.)
+    let line = "admitted calls [1, 4] closures [\"F2 [0]\"] closure_structs [\"S3 [0, 2]\", \"S5 []\"] exempt [] own [] own_values [] boxed_views [] lt2x_now false str_collect false w_calls [4]";
+    var rd = Rd.new();
+    var c = cur(line, 1);
+    rd.admitted_line(&c);
+    c.end();
+    assert_eq(rd.p.admitted.closure_structs.len, 2);
+    var o: String = [];
+    wadmitted(&o, &rd.p);
+    assert_eq(o[..], format(line, "\n"));
 }
 
 test fn seeded_permutations() {

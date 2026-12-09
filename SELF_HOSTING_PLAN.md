@@ -764,7 +764,7 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
     interning tables by types.kl's keys); functions, globals, associated values, registers,
     handlers, tests and the `Program`'s fields. What the program doesn't hold is kept beside it in
     `Dump`: the header (target, mmio, flags, files), the source texts' lengths and digests
-    (`Program.texts` stays empty: a stage reads the files), `f8_on`, `inst_regions`' count,
+    (`Program.texts` is read from the files: SH3a1-fix, below), `f8_on`, `inst_regions`' count,
     `proj-count`, and the lines after the program (the builder's inputs, the diagnostics, `phases`)
     as text.
   - `write`: the dump from the program. What klc derives is computed by klk's own code, so the round
@@ -809,3 +809,41 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
   - klc untouched: no src/ or tests/ change, so cmp.py and the suites are as at ba6bfcb.
   - A trial merge with SH2's branch `sh2` (git merge-tree) has no conflicts: main.kl's additions
     are at its end and in `main`'s first lines, dumphir.kl's are the five `pub`s.
+- **SH3a1-fix (the built review, ~/.cache/kl-sh3a1-review/review.md: 0 BLOCKER, 0 MAJOR, 6 MINOR,
+  5 NIT; its cross-check of hirio's reading through SH2's own printer: 4,285 programs × targets
+  equal):**
+  - **MINOR 2, `Program.texts`:** mono's diagnostics read it (mono_traits.rs's `in_library`,
+    `text_of`), so it is filled now, not in SH3c. The CLI reads each `file` of the header,
+    relative paths from `--src-dir DIR` (where klc dumped; default `.`), klc's built-in libraries
+    `lib/NAME.kl` from `--libdir DIR` too (default `lib`), and takes a file only if its length and
+    FNV are the dump's: as it is, or with its regions blanked as klc loaded it (klk's own
+    `jlib.blank`, each of the 8 ways). Anything else fails, exit 2, with each path tried. The
+    `text` lines are printed from the texts read, so the round trip checks them.
+  - **MINOR 3, the orders R4 left:** (1) the reader records every unit it interns, by kind and
+    text: types, type lists, trait instances (with their bindings), the tables' keys (trait-table
+    heads, struct and enum instances, ranges, `Option`/`Result`s, promoted enums) and plans; the
+    second read interns them all first, in a seeded order. `KLK_HIRIO_DIGEST`'s `late` counts the
+    `Tys` nodes the second read made in reading order: 0 on klk/main.kl's dumps at B, C and D
+    (it was 1,692 of 3,962). (2) Every map and set is filled again in a seeded order after the
+    second read: `Traits.table`/`multi`, `tuples`, `s_insts`, `s_reserved`, `s_lt2u`, `e_generic`,
+    `e_insts`, `e_reserved`, `e_lt2u`, `j_only`, `promoted`, `impl_fns`, `index_calls`,
+    `own_instances`, the F8 sets, `f8_locals` and every `admitted` set and map. (3) `Tys.closures`
+    and `Program.regions` are placed by a permutation, as the HIR arenas are.
+  - **MINOR 4, decision 8:** `Rd.payload` and `Pw.payload` only dispatch, one method per kind.
+    klc's own nesting limit comes first: klc overflows its stack at about 11,500 terms of
+    `1 + 1 + ...` and dumps 11,250, which klk reads and prints at B, C and D (and scrambled) on
+    an 8 MB stack. klk/tools/stage-edge/deep6000.kl keeps 6,000 terms in the round trip.
+  - **MINOR 5, constructs the corpus lacks:** klk/tools/stage-edge/ (in stages.py's corpus):
+    `trait_args.kl`, trait instances of two and three type arguments, one with a binding (the
+    review's p2.kl, extended). Two can't come from any dump: `Type.Erased` is only made inside
+    klc's queries (dynobj.rs's `closed`, `trait_map`), never stored; `admitted.closure_structs`
+    is drained into `closures` by check.rs before hook B. hirio's unit tests read and print both
+    (`types_and_plans_read_back`, `admitted_closure_structs_read_back`). Unexercised and harmless:
+    `assoc N none`, `s_deferred`/`e_deferred` as `Some([..])`, `*raw dyn`, `f8_on true`, `exempt`
+    (a debug klc's).
+  - **NITs:** the numbered `strs1`..`strs12` are one shadowed `strs` (3); `RegWait.within_ms` holds
+    klc's `scale`, the timeout's unit in ms (1 or 1000), not a time: said at hirio's reader (5;
+    hir.kl's field comment is SH2's to change).
+  - Waiting on SH2b1's merge: MINOR 1 (`RegAccess` as `(lo, width)`), MINOR 6 (the plain-printer
+    cross-check in `stages.py roundtrip`), NIT 1 (`types.K_*`), NIT 2 (`lt2x_now` in hir.kl) and
+    NIT 4 (one printer or two).
