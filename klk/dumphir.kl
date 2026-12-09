@@ -12,6 +12,7 @@ use diag;
 use ast.{FnAbi, Recv};
 use types.{Tys, Type, View, IntTy, ParamOf, Pend, Builtin};
 use types;
+use wide.{Wide};
 use hir.{MainErr, FnRegions};
 use hir;
 use device.{DeviceDef, RegDef, Side};
@@ -490,7 +491,7 @@ fn sorted_lines(o: *String, xs: *[dyn]String) {
 }
 
 /// `sigs`: the collected table, as dump_hir.rs's `sigs` prints it.
-pub fn sigs(o: *String, c: *Collected) {
+pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     var g = &c.g;
     var fns: [dyn]String = [];
     for f in g.funcs.iter() {
@@ -970,6 +971,9 @@ pub fn sigs(o: *String, c: *Collected) {
     append(o, " promoted ");
     strs(o, mpr[..]);
     append(o, "\n");
+    if layouts && g.layouts_ready {
+        layout_lines(o, &cn, t);
+    }
     // (klk's own: where each module's text begins, so that the oracle can
     // tell a library's diagnostics.)
     for m in g.mods.list.iter() {
@@ -1911,5 +1915,86 @@ pub fn items(o: *String, ck: *check.Ck) {
     append(o, "items\n");
     for it in ck.items.iter() {
         append(o, "item ", it.label, " ", it.from, " ", it.to, "\n");
+    }
+}
+
+fn wides(o: *String, ws: []const Wide) {
+    append(o, "[");
+    for i in 0..ws.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        ws[i].udec(o);
+    }
+    append(o, "]");
+}
+
+/// klc's `--layouts` lines (SH3a0): each struct's and enum's size,
+/// alignment and offsets (a C-laid struct's bits, a tagged enum's payload
+/// and variants), in id order; a template's `generic`.
+pub fn layout_lines(o: *String, cn: *const Canon, t: *Tys) {
+    for id in 0..t.structs.len {
+        var generic = false;
+        for i in 0..t.structs[id].fields.len {
+            let ft = t.structs[id].fields[i].ty;
+            if t.has_param(ft) {
+                generic = true;
+            }
+        }
+        let name = cn.struct_name(t, id);
+        if generic {
+            append(o, "layout ", name, " generic\n");
+            continue;
+        }
+        let st = t.struct_ty(id);
+        let l = t.size_align(st);
+        append(o, "layout ", name, " size ");
+        l.size.udec(o);
+        append(o, " align ", l.align, " offsets ");
+        let offs = t.field_offsets(id);
+        wides(o, offs[..]);
+        if t.structs[id].c_laid() {
+            append(o, " bits ");
+            let c = t.c_layout(id);
+            wides(o, c.offs[..]);
+        }
+        append(o, "\n");
+    }
+    for id in 0..t.enums.len {
+        let name = cn.enum_name(t, id);
+        var generic = false;
+        for v in 0..t.enums[id].variants.len {
+            for f in t.vfields(id, v) {
+                if t.has_param(f) {
+                    generic = true;
+                }
+            }
+        }
+        if generic {
+            append(o, "layout ", name, " generic\n");
+            continue;
+        }
+        let et = t.enum_ty(id);
+        let l = t.size_align(et);
+        append(o, "layout ", name, " size ");
+        l.size.udec(o);
+        append(o, " align ", l.align);
+        if !t.enums[id].tagged {
+            append(o, "\n");
+            continue;
+        }
+        let p = t.payload_layout(id);
+        append(o, " payload ");
+        p.size.udec(o);
+        append(o, " ", p.align, " variants [");
+        for v in 0..t.enums[id].variants.len {
+            if v > 0 {
+                append(o, " ");
+            }
+            let fs = t.vfields(id, v);
+            let ro = t.record_offsets(fs[..]);
+            wides(o, ro[..]);
+        }
+        append(o, "]\n");
     }
 }

@@ -499,8 +499,9 @@ def main():
             e = dict(env)
             if var:
                 e[var] = '1'
-            r1 = run([a.klc, 'dump-hir', '--sigs'] + test + [f], e)
-            r2 = run([a.klk, 'dump-hir', '--sigs'] + test + [f], e, a.stack)
+            # (`--layouts`: klc's own layouts, gated since sh3's SH3a0.)
+            r1 = run([a.klc, 'dump-hir', '--sigs', '--layouts'] + test + [f], e)
+            r2 = run([a.klk, 'dump-hir', '--sigs', '--layouts'] + test + [f], e, a.stack)
             # (R2's tags: the pending items' reasons, from klc's dumps.)
             # (The merged tree: the pending items' extents, for the
             # diagnostics' excusal.)
@@ -600,7 +601,7 @@ def main():
         rep.append(f'{form}: {cnt} inputs, {cnt - nd} equal, {nd} differ; klc {t1:.1f} s, klk {t2:.1f} s')
     if 'sigs' in times:
         st = sigs_stats
-        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
+        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st.get('layout', 0)} layouts compared; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
     if 'hir' in times:
         st = hir_stats
         rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ")

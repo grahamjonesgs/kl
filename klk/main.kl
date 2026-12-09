@@ -26,7 +26,7 @@ use collect;
 use check;
 use dumphir;
 
-let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir [--sigs | --digest-builtin] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
+let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -39,6 +39,7 @@ fn usage() -> ! {
 /// `extern` can't take, from `KLK_RUNTIME` (else `DIR/../runtime/klrt.c`).
 fn dump_hir(args: []const str) {
     var sigs = false;
+    var layouts = false;
     var digest = false;
     var test = false;
     var c_library = false;
@@ -51,6 +52,8 @@ fn dump_hir(args: []const str) {
         let a = args[i];
         if a == "--sigs" {
             sigs = true;
+        } else if a == "--layouts" {
+            layouts = true;
         } else if a == "--digest-builtin" {
             digest = true;
         } else if a == "--test" {
@@ -123,7 +126,7 @@ fn dump_hir(args: []const str) {
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], &diags);
     if sigs {
         append(&out, "sigs\n");
-        dumphir.sigs(&out, &c);
+        dumphir.sigs(&out, &c, layouts);
         dump.diagnostics(&out, &diags, &src);
         print(out);
         return;

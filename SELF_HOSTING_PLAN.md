@@ -486,6 +486,7 @@ mergeable after the fixes. Fixed on `sh2` in SH2a1-fix-1 to -3; no klc change.
   each `main` prints `size_of`, `align_of` and `offset_of`): SH2b2's hook-A comparison will catch
   layouts through klc's folded constants, or SH3a0's dump if it prints per-type layouts, whichever
   lands first. Until then M3 isn't killed; the path that kills it is recorded here when it lands.
+  **Gated since SH2b1-5 (2026-12-09):** the sigs form runs `dump-hir --sigs --layouts` on both compilers and compares every `layout` line (size, align, offsets; `bits` for unions and bitfields; `payload` and `variants` for tagged enums; `generic` for templates) whole when nothing in the input is pending, else klk's lines by name less the pending types' and pending functions' (klk/tools/sigs.py). The full sigs run: 6,514 inputs, 486,801 layouts compared, 0 differ. Mutant M3 (types.kl's `record_layout` taking the last field's alignment) fails it: 174 inputs differ, every one on a `layout` line (first `shapes.Grid size 14 align 2` against klk's `size 13 align 1`).
 - **MINOR 1, site coverage:** the sigs form reports the message sites of names.rs,
   names/regions.rs and attrs.rs from klc's `sites` (a `#[track_caller]` function's site by its
   message, as its line is its caller's), and `--coverage-exit` fails on any not reached nor listed.
@@ -517,7 +518,7 @@ mergeable after the fixes. Fixed on `sh2` in SH2a1-fix-1 to -3; no klc change.
   (tests/fail/modules_unknown_types), M2 (m2_around.kl), M4 (tests/fail/union_decl_errors.kl), M5
   (sig_view_type_arg.kl, and the earlier review's probe f03_zip_alias_fn.kl), M6
   (tests/run/array_sum.kl); a klk that skips the several-views refusal fails it on sub1.kl and on
-  tests/fail. M3 waits for the layout path (MAJOR 2 above).
+  tests/fail. M3 fails it since SH2b1-5 (the layouts gated, MAJOR 2 above).
 
 ## 12. SH2a2 as built (2026-12-09)
 
@@ -575,6 +576,8 @@ gtraits.rs in klk. klc isn't changed.
     sig_packed_bits.kl (packed bitfields, refused). **Exit criterion of the step that gates layouts**
     (klk's `layout` lines against SH3a0's `klc dump-hir --layouts`, on sh2 once sh3 merges, or else
     SH2b2's hook A): mutant M3 (a record's alignment from its last field) fails the gate.
+    Met in SH2b1-5: both files' `layout` lines are compared and equal, and M3 fails the gate (§11
+    MAJOR 2).
   - NIT 10: huge.kl's third struct is `Fits` (`Ok` was refused as the built-in).
   - Site coverage of SH2a2's own file (the coordinator's ask before the review): the sigs form
     reports names/traits.rs too (gtraits.rs and check/ops.rs have no diagnostic sites). Its
@@ -646,8 +649,8 @@ The built review (~/.cache/kl-sh2a2-review/review.md, at 4b3b553): 0 BLOCKER, 2 
   attrs.rs 27 + 4, names/traits.rs 67 + 12; none missing.
 - **Mutants** (the sigs form of the gate, stopping at the first difference): all 13 fail. The review's a15
   (first at tests/run/fixes_review_trait_fns.kl), a17 (u1), a18 (u10), a19 (u11), a6
-  (tests/fail/gtraits_decl), a7 (u10), a8 (u8b); SH2a1's M1, M2, M4, M5, M6 and sub1; M3 waits for
-  the layout path. (The harness also reads the review's probes on this machine; checked apart, the
+  (tests/fail/gtraits_decl), a7 (u10), a8 (u8b); SH2a1's M1, M2, M4, M5, M6 and sub1; M3 waited for
+  the layout path, and fails it since SH2b1-5 (§11 MAJOR 2). (The harness also reads the review's probes on this machine; checked apart, the
   edge files alone kill them: sig_answers_derivable kills a6, a7, a18 and a19, sig_answers_arith
   a8, rv4_u12 a15, rv4_u1 and rv4_u2 a17.)
 - **The fix check** (review.md "Fix check", at 1f01349): 0 BLOCKER, 0 MAJOR, 2 MINOR, 1 NIT,
