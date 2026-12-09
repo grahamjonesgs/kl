@@ -3142,7 +3142,7 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     syms;` with a parameter `syms`; `use modules;` with a function `modules`). A deliberate rule, with
     its own message and note ("`syms.x` must mean one thing"), so a cost, not a limit (the built
     review's NIT 4). klk's module is `symtab`, its dump function `loaded` (klk/symtab.kl).
-21. **`main` runs on the default 8 MB stack**, and Kl can't ask for more (klc runs its phases on a
+21. **Fixed at KF1** (the depth guard; "Fixed during self-hosting (KF1)" below). **`main` runs on the default 8 MB stack**, and Kl can't ask for more (klc runs its phases on a
     64 MB thread). klc's patterns have no depth limit (every other nesting is bounded by MAX_NESTING,
     512, which needs at most ~3 MB). Measured by bisection (the built review, x86-64): klk takes
     ~2,800 pattern levels on 8 MB and ~22,700 on 64 MB; klc ~32,700. Past its limit klk dies with a
@@ -3225,6 +3225,15 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   debug klc panicked. It saturates now, and every such type is "too large" (1 TiB, `MAX_SIZE`), as
   `[2^60][2^60]u8` already was. tests/fail/size_wrap.kl. klk's types.kl (branch sh2) already
   saturates (`wide.mul_cap`): its recorded difference on probes/huge.kl goes.
+- **Patterns had no depth limit** (§1h item 21; SH1's design review MINOR 4, its built review
+  MINOR 2): every other nesting stops at 512 levels (parser.rs `nested`), but a pattern ~33,000 deep
+  overflowed klc's 64 MB stack (SIGABRT), and klk died with a bare SIGSEGV at ~2,800 levels on 8 MB.
+  `pattern` is now one `nested` level in parser.rs and klk/parser.kl alike (the closure parameter's
+  own `nested` goes, so a closure counts as before): a pattern past the shared 512 is "nested too
+  deeply". It newly refuses patterns that, with the expressions around them, nest more than 512 deep.
+  tests/fail/nest_pattern_deep.kl, and three pattern cases and a 500-deep pattern in the suite's
+  `deep_nesting`. The oracle's known difference nest_pattern_25000 (edge.KNOWN) is now an equal
+  comparison.
 
 ## 2. Open: the language
 

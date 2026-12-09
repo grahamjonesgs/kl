@@ -133,8 +133,8 @@ impl ImplCtx {
     }
 }
 
-/// How deeply expressions, blocks, types, prefix operators and `else if`s
-/// may nest. The parser, the checker and lowering recurse that deep, and
+/// How deeply expressions, blocks, types, patterns (KF1), prefix operators
+/// and `else if`s may nest, together. The parser, the checker and lowering recurse that deep, and
 /// a file of 100 000 nested parentheses would overflow klc's stack (64 MB,
 /// main.rs): 512 levels is far beyond real code and leaves the debug
 /// build, whose frames are larger, room to spare (it survives 1000).
@@ -3317,7 +3317,7 @@ impl Parser<'_> {
                 if self.at(&Tok::Pipe) {
                     break;
                 }
-                let p = self.nested(|p| p.pattern())?;
+                let p = self.pattern()?;
                 let t = if self.eat(&Tok::Colon) { Some(self.type_expr()?) } else { None };
                 params.push((p, t));
                 if !self.eat(&Tok::Comma) {
@@ -3697,8 +3697,14 @@ impl Parser<'_> {
     /// A pattern without `|` at its top: one of `pattern_atom`'s, or
     /// (milestone Q2) a range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the
     /// `..` of a tuple or variant pattern (`PatKind::Rest`; the checker
-    /// refuses it elsewhere).
+    /// refuses it elsewhere). One level deeper (`nested`, KF1): patterns
+    /// had no depth limit, and one ~33,000 deep overflowed klc's stack
+    /// (OPEN_ITEMS §1h item 21).
     fn pattern(&mut self) -> PResult<Pattern> {
+        self.nested(|p| p.pattern_in())
+    }
+
+    fn pattern_in(&mut self) -> PResult<Pattern> {
         let start = self.span();
         if matches!(self.peek(), Tok::DotDot | Tok::DotDotEq) {
             let inclusive = self.peek() == &Tok::DotDotEq;

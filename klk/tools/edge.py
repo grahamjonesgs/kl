@@ -7,7 +7,7 @@ import os
 
 def nest(kind, n):
     """A program with one construct nested `n` deep (each `nested` site of
-    parser.rs; patterns, which have no limit, too)."""
+    parser.rs; patterns, counted since KF1)."""
     if kind == 'paren':
         e = '(' * n + '1' + ')' * n
         return f'fn main() {{ let x = {e}; }}\n'
@@ -248,9 +248,9 @@ def write_all(dest):
     for k in KINDS:
         for n in (511, 512, 513):
             w(f'nest_{k}_{n}.kl', nest(k, n))
-    # Patterns have no depth limit in klc (it runs on a 64 MB stack): klk
-    # takes ~2,800 levels on 8 MB, ~22,700 on 64 MB, klc ~32,700 (OPEN_ITEMS
-    # §1h item 21). 25,000 is between them: a known difference (KNOWN).
+    # Patterns had no depth limit (klk took ~2,800 levels on 8 MB, ~22,700
+    # on 64 MB, klc ~32,700: OPEN_ITEMS §1h item 21); since KF1 both count
+    # them in `nested` (512), so every one of these is refused alike.
     for n in (512, 2000, 2700, 20000, 25000):
         w(f'nest_pattern_{n}.kl', nest('pattern', n))
     # `too_deep` is reported once per file.
@@ -271,7 +271,4 @@ def write_all(dest):
 # The harness reports them apart, and fails if one stops differing (the
 # record would be stale).
 KNOWN = {
-    ('ast', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
-    ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
-    ('merged', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
 }

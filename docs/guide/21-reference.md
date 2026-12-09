@@ -1983,7 +1983,8 @@ error: mismatched types: expected [3]i64, found [2]i64
   can't derive one: write `impl PartialOrd`). Strings compare byte by
   byte, with no locale or Unicode collation.
 - **Nesting**: more than 512 levels of nested expressions, blocks, types,
-  prefix operators or `else if`s is an error ("nested too deeply").
+  patterns, prefix operators or `else if`s is an error ("nested too
+  deeply").
 - **`klc fmt`** (chapter 22) keeps your line breaks: it doesn't wrap long
   lines or join short ones, and it doesn't reindent the later lines of a
   multi-line comment. It doesn't format a file with syntax errors.

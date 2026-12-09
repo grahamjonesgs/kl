@@ -2019,6 +2019,10 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
         ("types", format!("fn f(x: {}i64{}) {{}}\nfn main() {{}}\n", "Option<".repeat(n), ">".repeat(n))),
         ("pointers", format!("fn f(x: {}i64) {{}}\nfn main() {{}}\n", "*".repeat(n))),
         ("else if", format!("fn main() {{ let x = 1; if x == 0 {{}} {} }}\n", "else if x == 1 {} ".repeat(n))),
+        // Patterns (KF1; they had no limit, and this overflowed klc's stack).
+        ("patterns", format!("fn main() {{ let v = 1; match v {{ {}x{} => 1, }}; }}\n", "(".repeat(n), ",)".repeat(n))),
+        ("closure patterns", format!("fn main() {{ let f = |{}x{}| 1; }}\n", "(".repeat(n), ")".repeat(n))),
+        ("variant patterns", format!("fn main() {{ let v: Option<i64> = None; if let {}x{} = v {{}} }}\n", "Some(".repeat(n), ")".repeat(n))),
     ];
     let mut problems = Vec::new();
     for (what, text) in &cases {
@@ -2037,6 +2041,12 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     let o = Command::new(KLC).args(["run"]).arg(&ok).output().expect("klc runs");
     if !o.status.success() || o.stdout != b"501\n" {
         problems.push(format!("500 levels: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
+    }
+    let ok = dir.join("deep_ok_pattern.kl");
+    std::fs::write(&ok, format!("fn main() {{\n    let v = 7;\n    let a = match v {{\n        {}x{} => x,\n    }};\n    print(a, \"\\n\");\n}}\n", "(".repeat(500), ")".repeat(500))).unwrap();
+    let o = Command::new(KLC).args(["run"]).arg(&ok).output().expect("klc runs");
+    if !o.status.success() || o.stdout != b"7\n" {
+        problems.push(format!("a pattern 500 levels deep: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
     }
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
