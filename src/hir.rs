@@ -209,9 +209,15 @@ impl Admitted {
         if let Some(b) = self.lt2x_any.get() {
             return b;
         }
-        let b = !self.boxed_views.is_empty() || funcs.iter().any(|f| f.regions.as_ref().is_some_and(|r| r.any_obj()));
+        let b = self.lt2x_now(funcs);
         self.lt2x_any.set(Some(b));
         b
+    }
+
+    /// `lt2x`'s answer now, without filling its cache (`klc dump-hir`:
+    /// filling it at hook B would be wrong, since mono adds functions).
+    pub fn lt2x_now(&self, funcs: &[Func]) -> bool {
+        !self.boxed_views.is_empty() || funcs.iter().any(|f| f.regions.as_ref().is_some_and(|r| r.any_obj()))
     }
 
     pub fn call(&self, id: CallId) -> bool {

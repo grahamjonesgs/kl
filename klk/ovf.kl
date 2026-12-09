@@ -1,0 +1,128 @@
+//! Checked and saturating 64-bit arithmetic, and klc's `i128` values (an
+//! enum's variant values, `IntTy::range`) as two's-complement `Wide`s: Kl
+//! has neither `checked_*` nor 128-bit integers (OPEN_ITEMS §1h, 23).
+
+use wide.{Wide};
+use wide;
+use types.{IntTy};
+
+/// `a.checked_add(b)` on u64s.
+pub fn add_u64(a: u64, b: u64) -> Option<u64> {
+    let s = a + b;
+    if s < a {
+        return None;
+    }
+    Some(s)
+}
+
+/// `a.checked_mul(b)` on u64s.
+pub fn mul_u64(a: u64, b: u64) -> Option<u64> {
+    if a == 0 || b == 0 {
+        return Some(0);
+    }
+    let p = a * b;
+    if p / b != a {
+        return None;
+    }
+    Some(p)
+}
+
+/// `a.saturating_sub(b)` on u64s (and spans' u32s).
+pub fn sat_sub(a: u64, b: u64) -> u64 {
+    if b > a {
+        return 0;
+    }
+    a - b
+}
+
+/// An i128 as a `Wide`: negative when its top bit is set.
+pub fn negative(a: Wide) -> bool {
+    (a.hi >> 63) == 1
+}
+
+/// `a < b` on i128s.
+pub fn slt(a: Wide, b: Wide) -> bool {
+    let na = negative(a);
+    let nb = negative(b);
+    if na != nb {
+        return na;
+    }
+    wide.lt(a, b)
+}
+
+pub fn same(a: Wide, b: Wide) -> bool {
+    a.hi == b.hi && a.lo == b.lo
+}
+
+/// `a + 1` on i128s (wrapping, as klc's never overflows: values are at
+/// most u64's).
+pub fn inc(a: Wide) -> Wide {
+    let lo = a.lo + 1;
+    var hi = a.hi;
+    if lo == 0 {
+        hi = hi + 1;
+    }
+    Wide { hi: hi, lo: lo }
+}
+
+/// An i64 as an i128.
+pub fn of_i64(v: i64) -> Wide {
+    if v < 0 {
+        return Wide { hi: 0xffff_ffff_ffff_ffff, lo: v as u64 };
+    }
+    Wide { hi: 0, lo: v as u64 }
+}
+
+/// `IntTy::range`: the type's least and greatest values.
+pub fn range_lo(t: IntTy) -> Wide {
+    let b = t.bits();
+    if !t.signed() {
+        return Wide.zero();
+    }
+    // -(1 << (b - 1))
+    of_i64(-1 - (((1 as u64) << (b - 1) as u64) - 1) as i64)
+}
+
+pub fn range_hi(t: IntTy) -> Wide {
+    let b = t.bits();
+    if t.signed() {
+        return Wide.of(((1 as u64) << (b - 1) as u64) - 1);
+    }
+    if b == 64 {
+        return Wide.of(0xffff_ffff_ffff_ffff);
+    }
+    Wide.of(((1 as u64) << b as u64) - 1)
+}
+
+/// Is `v` in `t`'s range?
+pub fn fits(v: Wide, t: IntTy) -> bool {
+    !slt(v, range_lo(t)) && !slt(range_hi(t), v)
+}
+
+test fn ovf_ranges() {
+    assert(add_u64(0xffff_ffff_ffff_ffff, 1).is_none());
+    assert(add_u64(2, 3).unwrap() == 5);
+    assert(mul_u64(0x1_0000_0000, 0x1_0000_0000).is_none());
+    assert(mul_u64(6, 7).unwrap() == 42);
+    assert(sat_sub(3, 5) == 0);
+    let i8t = IntTy.of(0);
+    var s: String = [];
+    range_lo(i8t).sdec(&s);
+    assert_eq(s, "-128");
+    var s2: String = [];
+    range_hi(i8t).sdec(&s2);
+    assert_eq(s2, "127");
+    assert(fits(of_i64(-128), i8t));
+    assert(!fits(of_i64(-129), i8t));
+    assert(!fits(of_i64(128), i8t));
+    let i64t = IntTy.of(3);
+    var s3: String = [];
+    range_lo(i64t).sdec(&s3);
+    assert_eq(s3, "-9223372036854775808");
+    let u64t = IntTy.of(7);
+    assert(fits(Wide.of(0xffff_ffff_ffff_ffff), u64t));
+    assert(!fits(of_i64(-1), u64t));
+    assert(!fits(inc(Wide.of(0xffff_ffff_ffff_ffff)), u64t));
+    assert(slt(of_i64(-5), of_i64(3)));
+    assert(!slt(of_i64(3), of_i64(-5)));
+}

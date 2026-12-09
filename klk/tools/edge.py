@@ -238,6 +238,116 @@ REVIEW2 = {
 }
 FILES.update(REVIEW2)
 
+# The SH2a1 built review's fixes. MINOR 1: the sigs form's message sites
+# of names.rs, names/regions.rs and attrs.rs (a `// sigs-flags:` first line
+# gives klc and klk dump-hir's flags), and its probes: m2_around (mutant
+# M2), sub1 (MAJOR 1's per-item diagnostics), ltb (a lifetime's bound isn't
+# a type's, MINOR 3), huge (MINOR 4, a recorded difference).
+SIGS = {
+    'sig_attrs.kl': '#[bogus]\nstruct A1 { x: i64 }\n#[unsafe(repr(C))]\nstruct A2 { x: i64 }\n#[repr(align(x))]\nstruct A3 { x: i64 }\n#[repr]\nstruct A4 { x: i64 }\n#[repr(C) = 1]\nstruct A5 { x: i64 }\n#[repr(align)]\nstruct A6 { x: i64 }\n#[repr(C, C)]\nstruct A7 { x: i64 }\n#[align(8)]\n#[align(8)]\nvar v1: i64 = 0;\n#[unsafe(link_section)]\nvar v2: i64 = 0;\n#[align = 8]\nvar v3: i64 = 0;\n#[align]\nvar v4: i64 = 0;\n#[weird]\nvar v5: i64 = 0;\n#[derive]\nstruct D1 { x: i64 }\n#[derive(Clone) = 1]\nstruct D2 { x: i64 }\n#[derive(Clone, Clone)]\nstruct D3 { x: i64 }\n#[derive(3)]\nstruct D4 { x: i64 }\n#[allow]\nstruct L1 { x: i64 }\n#[allow(all_zero_drop) = 1]\nstruct L2 { x: i64 }\n#[allow(all_zero_dro)]\nstruct L3 { x: i64 }\n#[allow(3)]\nstruct L4 { x: i64 }\nfn main() {}\n#[align = "8"]\nvar v6: i64 = 0;\n#[unsafe(align(8))]\nvar v7: i64 = 0;\n',
+    'huge.kl': 'struct Big { a: [1152921504606846976][1152921504606846976][1152921504606846976]u8 }\nstruct Mid { a: [1152921504606846976][1152921504606846976]u8 }\nstruct Fits { a: [1099511627776]u8 }\nfn main() { }\n',
+    'rv3_ltb.kl': 'fn pick<\'a, \'b: \'a>(x: str<\'a>, y: str<\'b>) -> str<\'a> { x }\nfn main() { print(pick("a", "b"), "\\n"); }\n',
+    'rv3_m2_around.kl': "struct L<'a> { s: str, n: i64 }\nimpl L {\n    fn pick(x: str, y: str) -> str { x }\n}\nfn main() { }\n",
+    'sig_c_global_never.kl': 'extern var nothing: !;\nstruct P<T> { x: [size_of(T)]u8 }\nfn main() {}\n',
+    'sig_device_struct.kl': 'device Dev at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nstruct Dev { x: i64 }\nfn main() {}\n',
+    'sig_device_lib_type.kl': 'use iter;\ndevice Peekable at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nfn main() {}\n',
+    'sig_intrinsic.kl': '#[intrinsic]\nfn i1() -> i64 { 1 }\n#[intrinsic]\nfn i2<T>(x: T);\n#[foo]\nfn i3() {}\nfn main() {}\n',
+    'sig_items.kl': "union U<'a> { a: *'a u8 }\nstruct S2<'a, 'b> { x: i64 }\nenum E2<'a, 'b> { A }\nenum E1<'a> { A }\nenum Big { A([1099511627777]u8), B }\nstruct K { x: i64 }\nimpl K { let A: i64 = 1; let A: i64 = 2; }\n\nfn main() {}\n",
+    'sig_c_library_main.kl': '// sigs-flags: --lib\nfn main() {}\n',
+    'sig_os_bare_metal.kl': '// sigs-flags: --target klausscpu-none\nuse os;\nuse process;\nfn main() {}\n',
+    'sig_owner_views.kl': 'struct Q3 { v: [dyn]*u8 }\nstruct Q4 { v: Option<[dyn]*u8> }\nenum Q5 { A([dyn]*u8) }\nfn b1(x: *Option<[dyn]*u8>) {}\nfn b4(x: ()) {}\nfn main() {}\n',
+    'sig_use_device.kl': 'use board;\ndevice Rgb at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nfn main() {}\n',
+    'sig_device_use.kl': 'device Rgb at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nuse board;\nfn main() {}\n',
+    'sig_types.kl': "use cmp;\nstruct W<T> { x: T }\nstruct H<T> { a: T, s: String }\nfn a1(x: cmp) {}\nfn a2(x: f32) {}\nfn a3(x: Option) {}\nfn a4(x: Range) {}\nfn a5(x: box []const u8) {}\nfn a6(x: Range<i64, i64>) {}\nfn a7(x: Range<bool>) {}\nfn a8(x: Option<i64, i64>) {}\nfn a9<T>(x: T<i64>) {}\nfn a10(x: i64<u8>) {}\nfn a11(x: W<!>) {}\nfn a12(x: Option<!>) {}\nfn a13(x: Option<H<str>>) {}\nfn a14(x: *raw dyn Clone) {}\nfn a15(x: W<()>) {}\nvar g1: Option<[dyn]str> = None;\nvar g2: () = ();\nfn main() {}\nstruct VV<'a> { s: *'a str }\nfn a16(x: *[dyn]str) {}\nfn a17(x: Option<*Formatter>) {}\nfn a18(x: *raw VV) {}\nstruct Z1 { u: () }\nfn a19(x: [3]!) {}\n",
+    'sig_assoc_two_lts.kl': "struct T2<'a, 'b> { s: *'a str, t: *'b str }\ntrait It { type Item; fn get(self) -> i64; }\nimpl<'a, 'b> It for T2<'a, 'b> { type Item = *str; fn get(self) -> i64 { 0 } }\nstruct T3<'a, 'b> { s: *'a str, t: *'b str }\nimpl<'a, 'b> It for T3<'a, 'b> { type Item = Option<*u8>; fn get(self) -> i64 { 0 } }\nfn main() {}\n",
+    'sig_lifetimes.kl': "struct V<'a> { s: str }\nstruct T2<'a, 'b> { s: *'a str, t: *'b str }\ntrait Tr { fn f(self) -> i64; }\nimpl<'a: 'static> V<'a> { fn g(self) {} }\nimpl<'a: 'static> Tr for V<'a> { fn f(self) -> i64 { 0 } }\nimpl<'a> T2<'a, 'a> { fn h(self) {} }\nimpl Tr for V<'static> { fn f(self) -> i64 { 1 } }\nimpl V<'b> { fn k(self) {} }\nimpl<'a, 'c> V<'a> { fn m(self) {} }\nstruct T3<'_, 'b> { s: *'b str }\nstruct T4<'a, 'b> { s: *'c str }\nstruct T5<'a> { s: *'c str }\nfn p(x: T2<'static>) {}\nfn q(x: *'a 'b u8) {}\nfn r(x: str<'a, 'b>) {}\nfn s(x: V<'a, 'b>) {}\nimpl<'a> V<'a> { fn n<'a>(self) {} }\nfn u<'a: 'z>(x: *'a u8) {}\nfn main() {}\nstruct Z<'a> { t: T2<'a> }\nstruct Y { s: *'q str }\n",
+    'rv3_sub1.kl': 'trait Show { fn show(self) -> i64; }\nstruct P { x: i64 }\nimpl Show for P { fn show(self) -> i64 { self.x } }\nfn pick(a: str, b: str) -> str { a }\nfn main() { }\n',
+    # (Mutant M5: a view as a type argument, refused in an item that isn't
+    # pending; before, only a probe on the reviewer's machine caught it.)
+    'sig_view_type_arg.kl': 'struct W<T> { x: T }\nfn f(w: W<*i64>) -> i64 { 0 }\nfn g(w: Option<W<[]u8>>) {}\nfn main() {}\n',
+    # (The SH2a1 fix check: MINOR 5's probes, a diagnostic of a non-pending
+    # item with a note in a pending one (n4) or in a struct with a derive
+    # (d1-d4); NIT 7's, a constant's error reached through a pending `const`
+    # item (c1, c2); NIT 8's, a packed struct's bitfields.)
+    'fx_n4_var_fn.kl': 'fn f<T: Clone>(x: T) { }\nvar f: i64 = 0;\nfn main() { }\n',
+    'fx_d1_derive_marked.kl': "#[derive(Clone)]\nstruct H<'a> { n: i64 }\nfn main() { }\n",
+    'fx_d2_derive_bits.kl': '#[derive(Clone)]\nstruct B { a: u32 bits 40, b: u8 }\nfn main() { }\n',
+    'fx_d3_derive_view.kl': '#[derive(Clone, Debug)]\nstruct V { s: [dyn]*u8, n: i64 }\nfn main() { }\n',
+    'fx_d4_derive_nomain.kl': '#[derive(Clone)]\nstruct H { n: i64 }\n',
+    'fx_c1_const_len.kl': 'let N: i64 = 1 / 0;\nfn f<T: Clone>(x: T) -> [N]u8 { [0; N] }\nfn main() { }\n',
+    'fx_c2_const_len_plain.kl': 'let N: i64 = 1 / 0;\nstruct S { a: [N]u8 }\nfn main() { }\n',
+    'sig_packed_bits.kl': '#[repr(packed)]\nstruct PB { a: u8, b: u32 bits 3, c: u32 bits 20, d: u16 }\n#[repr(packed(2))]\nstruct PB2 { a: u8, b: u64 bits 33, c: u8 }\nfn main() {}\n',
+    # (SH2a2's site coverage: names/traits.rs's collection steps, which
+    # no corpus program reached; sig_traits_decls found klk's `type_span`
+    # missing the traits.)
+    'sig_traits_decls.kl': 'trait i64 { fn f(self); }\ntrait Tw { fn f(self); }\ntrait Tw { fn g(self); }\ntrait Tp<Self> { fn f(self); }\ntrait Sa { fn a(self); }\ntrait Sb: Sa + Sa { fn b(self); }\ntrait Cy1: Cy2 { fn c(self); }\ntrait Cy2: Cy1 { fn d(self); }\ntrait Two { fn m(self); fn m(self) -> i64; }\ntrait Kc { let m: i64; fn m(self); }\nfn main() {}\n',
+    'sig_traits_impls.kl': 'trait T { fn a(self) -> i64; fn b(self) -> i64; fn c(self) -> i64; }\nstruct S { x: i64 }\nimpl T for S {\n    fn a(self) -> i64 { 1 }\n    fn a(self) -> i64 { 2 }\n    extern fn b(self) -> i64;\n    unsafe fn c(self) -> i64 { 3 }\n}\nimpl Drop for i64 { fn drop(var self) {} }\nfn main() {}\n',
+    'sig_traits_bounds.kl': 'trait It { type Item; fn get(self) -> i64; }\ntrait P<A> { fn p(self) -> i64; }\ntrait Q { fn q(self) -> i64; }\nfn f1<T: Q(i64)>(x: T) {}\nfn f2<T: Q<i64>>(x: T) {}\nfn f3<T: P<i64, u8>>(x: T) {}\nfn f4<T: It<Item = i64, Item = u8>>(x: T) {}\nfn f5<T: Fn(())>(x: T) {}\nfn f6<T: It>(x: <T as It>.Nope) {}\nfn f7<T>(x: <T as It>.Item) {}\nfn f8<T: It>(x: T) where i64: Q {}\nstruct S { x: i64 }\nimpl Q for S { fn q(self) -> i64 { 0 } }\nimpl S { fn m(self) where i64: Q {} }\nfn main() {}\n',
+    'sig_traits_more.kl': 'trait It { type Item; fn get(self) -> i64; }\ntrait Q { fn q(self) -> i64; }\nstruct S { x: i64 }\nimpl It for S { fn get(self) -> i64 { 0 } }\nfn f(x: S.Item) {}\nstruct R { x: i64 }\nimpl Q for R { fn q(self) -> i64 where u8: Q { 0 } }\nstruct D { x: i64 }\nimpl Drop for *D { fn drop(var self) {} }\nimpl Drop for [2]D { fn drop(var self) {} }\nimpl Drop for (D, i64) { fn drop(var self) {} }\nfn main() {}\n',
+}
+FILES.update(SIGS)
+# MAJOR 2: layouts aren't compared yet (SELF_HOSTING_PLAN §11): these
+# programs print sizes, alignments and offsets, for SH2b2's hook A (klc's
+# folded constants) or SH3a0's dump to compare.
+LAYOUT = {
+    'layout_records.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): records, alignment and padding.\nstruct A { a: u8, b: u64, c: u16 }\nstruct B { a: u64, b: u8 }\nstruct C { a: u8, b: u16, c: u8, d: u32, e: u8 }\nstruct D { a: bool, b: f64, c: i32 }\nstruct E { }\nstruct F { x: E, y: u8 }\nstruct G { a: [3]u8, b: u16 }\nstruct H { a: [5]u16, b: [0]u64, c: u8 }\nstruct N1 { a: A, b: u8 }\nstruct N2 { a: u8, b: N1, c: [2]B }\nstruct P { s: str, n: i64, t: u8 }\nstruct Q { p: *raw u8, b: u8 }\nstruct R { v: [dyn]u32, b: bool }\nstruct T3 { t: (u8, u64, u16), u: (bool, bool) }\nfn main() {\n    print(size_of(A), " ", align_of(A), " ", offset_of(A, a), " ", offset_of(A, b), " ", offset_of(A, c), "\\n");\n    print(size_of(B), " ", align_of(B), " ", offset_of(B, b), "\\n");\n    print(size_of(C), " ", align_of(C), " ", offset_of(C, b), " ", offset_of(C, c), " ", offset_of(C, d), " ", offset_of(C, e), "\\n");\n    print(size_of(D), " ", align_of(D), " ", offset_of(D, b), " ", offset_of(D, c), "\\n");\n    print(size_of(E), " ", align_of(E), " ", size_of(F), " ", align_of(F), " ", offset_of(F, y), "\\n");\n    print(size_of(G), " ", align_of(G), " ", offset_of(G, b), "\\n");\n    print(size_of(H), " ", align_of(H), " ", offset_of(H, b), " ", offset_of(H, c), "\\n");\n    print(size_of(N1), " ", align_of(N1), " ", offset_of(N1, b), "\\n");\n    print(size_of(N2), " ", align_of(N2), " ", offset_of(N2, b), " ", offset_of(N2, c), "\\n");\n    print(size_of(P), " ", align_of(P), " ", offset_of(P, n), " ", offset_of(P, t), "\\n");\n    print(size_of(Q), " ", align_of(Q), " ", size_of(R), " ", align_of(R), " ", offset_of(R, b), "\\n");\n    print(size_of(T3), " ", align_of(T3), " ", offset_of(T3, u), " ", size_of((u8, u64)), " ", align_of((u16, u8)), "\\n");\n    print(size_of([7]A), " ", size_of([3][5]u16), " ", align_of([2]B), "\\n");\n}\n',
+    'layout_enums.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): enums, Option and Result.\nenum Small { A, B, C }\nenum Tagged: u16 { A = 1, B = 300 }\nenum Wide: i64 { Lo = -5, Hi = 9 }\nenum Pay { None, One(u8), Two(u64, u8), Three(u16, [3]u8) }\nenum Nest { A(Pay), B(u8) }\nstruct S { a: u8, b: u32 }\nenum Holds { X(S), Y([2]S), Z }\nfn main() {\n    print(size_of(Small), " ", align_of(Small), " ", size_of(Tagged), " ", align_of(Tagged), " ", size_of(Wide), "\\n");\n    print(size_of(Pay), " ", align_of(Pay), " ", size_of(Nest), " ", align_of(Nest), "\\n");\n    print(size_of(Holds), " ", align_of(Holds), "\\n");\n    print(size_of(Option<u8>), " ", size_of(Option<u64>), " ", align_of(Option<u64>), " ", size_of(Option<S>), " ", size_of(Option<*const u8>), "\\n");\n    print(size_of(Option<Option<u16>>), " ", size_of(Result<u8, u64>), " ", align_of(Result<u8, u64>), " ", size_of(Result<S, Pay>), "\\n");\n    print(size_of([4]Pay), " ", size_of(Option<[3]u16>), " ", size_of((Pay, u8)), "\\n");\n}\n',
+    'layout_repr.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): packed, align(N), unions,\n// bitfields, generic instances.\n#[repr(packed)]\nstruct Pk { a: u8, b: u64, c: u16 }\n#[repr(packed(2))]\nstruct Pk2 { a: u8, b: u64, c: u8 }\n#[repr(align(16))]\nstruct Al { a: u8 }\n#[repr(align(64))]\nstruct Al64 { a: u32, b: u8 }\nstruct InAl { c: u8, x: Al, d: u8 }\nunion U { a: u8, b: u64, c: [3]u16 }\nunion U2 { a: [5]u8, b: u32 }\nstruct HasU { t: u8, u: U, v: U2 }\nstruct Bits { a: u32 bits 3, b: u32 bits 5, c: u32 bits 30, d: u8 }\nstruct Bits2 { a: u8 bits 1, _: u8 bits 0, b: u8 bits 7, c: u16 bits 9 }\nstruct Pair<T> { a: u8, b: T }\nstruct Wrap<T> { x: [3]T, y: Pair<T> }\nfn main() {\n    print(size_of(Pk), " ", align_of(Pk), " ", offset_of(Pk, b), " ", offset_of(Pk, c), "\\n");\n    print(size_of(Pk2), " ", align_of(Pk2), " ", offset_of(Pk2, b), " ", offset_of(Pk2, c), "\\n");\n    print(size_of(Al), " ", align_of(Al), " ", size_of(Al64), " ", align_of(Al64), "\\n");\n    print(size_of(InAl), " ", align_of(InAl), " ", offset_of(InAl, x), " ", offset_of(InAl, d), "\\n");\n    print(size_of(U), " ", align_of(U), " ", size_of(U2), " ", align_of(U2), "\\n");\n    print(size_of(HasU), " ", align_of(HasU), " ", offset_of(HasU, u), " ", offset_of(HasU, v), "\\n");\n    print(size_of(Bits), " ", align_of(Bits), " ", offset_of(Bits, d), " ", size_of(Bits2), " ", align_of(Bits2), "\\n");\n    print(size_of(Pair<u64>), " ", offset_of(Pair<u64>, b), " ", size_of(Pair<u16>), " ", align_of(Pair<Al>), "\\n");\n    print(size_of(Wrap<u32>), " ", offset_of(Wrap<u32>, y), " ", size_of(Wrap<Pk>), " ", align_of(Wrap<Al64>), "\\n");\n    print(size_of(Option<Al>), " ", align_of(Option<Al>), " ", size_of([2]Al64), "\\n");\n}\n',
+    'layout_large.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): sizes near the limit (1 TiB).\nstruct Big { a: [1099511627776]u8 }\nstruct Big2 { a: [137438953472]u64 }\nstruct Arr { a: [1024][1024][1024]u8, b: u8 }\nenum E { A([1048576]u64), B(u8) }\nfn main() {\n    print(size_of(Big), " ", size_of(Big2), " ", size_of(Arr), " ", offset_of(Arr, b), " ", align_of(Arr), "\\n");\n    print(size_of(E), " ", align_of(E), "\\n");\n}\n',
+    'layout_unions.kl': '// Layouts (the SH2a1 fix check\'s NIT 8): a packed struct holding a union;\n// a bitfield in a union.\nunion UB { a: u32 bits 5, b: u16, c: u8 }\nunion UW { a: u64 bits 40, b: [3]u8 }\n#[repr(packed)]\nstruct PU { t: u8, u: UB, v: u64 }\n#[repr(packed(2))]\nstruct PU2 { t: u8, u: UW, v: u8 }\nstruct HB { t: u8, u: UB, w: UW }\nfn main() {\n    print(size_of(UB), " ", align_of(UB), " ", size_of(UW), " ", align_of(UW), "\\n");\n    print(size_of(PU), " ", align_of(PU), " ", offset_of(PU, u), " ", offset_of(PU, v), "\\n");\n    print(size_of(PU2), " ", align_of(PU2), " ", offset_of(PU2, u), " ", offset_of(PU2, v), "\\n");\n    print(size_of(HB), " ", align_of(HB), " ", offset_of(HB, u), " ", offset_of(HB, w), "\\n");\n}\n',
+}
+FILES.update(LAYOUT)
+
+# The SH2a2 review's MAJOR 2: gtraits' and ops' built-in answers (Copy,
+# Clone, the comparisons, Debug/Display, Hash, the iteration traits, the
+# conversions, Index, every operator trait), each against each kind of type,
+# through an associated type's bound (`type U: B;`, `impl T for A { type U
+# = X; }`), where `--sigs` asks them. Mutants a6, a7, a8, a18 and a19 fail
+# on these.
+ANSWER_TYPES = ['i64', 'u8', 'i32', 'u64', 'bool', 'f64', 'str', 'String', '()', '*const P', '*raw P', '*P',
+         'box P', 'box D', '[3]i64', '[3]D', '[dyn]i64', '[dyn]D', '[]i64', 'box []i64', '(i64, bool)', '(i64, D)',
+         'Option<i64>', 'Option<D>', 'Result<i64, bool>', 'P', 'D', 'W', 'E', 'Q', 'fn(i64) -> i64', 'Range<i64>',
+         'iter.IntoIter<i64>', 'G<i64>', 'G<D>']
+ANSWER_GROUPS = {
+    'derivable': ['Copy', 'Clone', 'PartialEq', 'Eq', 'PartialOrd', 'Ord', 'Debug', 'Display', 'hash.Hash'],
+    'iteration': ['Iterator', 'DoubleEndedIterator', 'FromIterator<i64>', 'FromIterator<Option<i64>>', 'iter.Sum', 'iter.Product', 'Fn(i64) -> i64', 'FnMut(i64) -> i64'],
+    'convert': ['From<i64>', 'From<u8>', 'Into<i64>', 'Into<f64>', 'TryFrom<i64>', 'TryInto<u8>', 'Index<i64>', 'IndexMut<i64>'],
+    'arith': ['ops.Add<i64>', 'ops.Add<f64>', 'ops.Add<bool>', 'ops.Sub<u8>', 'ops.Mul<i64>', 'ops.Div<f64>', 'ops.Rem<i64>', 'ops.Neg', 'ops.Not'],
+    'bits': ['ops.BitAnd<bool>', 'ops.BitOr<i64>', 'ops.BitXor<u8>', 'ops.Shl<i64>', 'ops.Shr<u8>', 'ops.AddAssign<i64>', 'ops.ShlAssign<u8>', 'ops.BitXorAssign<bool>'],
+}
+ANSWER_HEAD = 'use ops;\nuse iter;\nuse hash;\nstruct P { n: i64 }\nstruct D { n: i64 }\nimpl Drop for D {\n    fn drop(var self) {}\n}\nunion W { a: i64, b: f64 }\nenum E { A, B }\n#[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]\nstruct Q { n: i64 }\nstruct G<T> { x: T }\n'
+
+
+def answers(group, bounds):
+    s = [f"// The built-in trait answers (the SH2a2 review's MAJOR 2), {group}: each bound\n// against each kind of type, through an associated type's bound.\n" + ANSWER_HEAD]
+    k = 0
+    for bi, b in enumerate(bounds):
+        s.append(f'trait T{bi} {{ type U: {b}; }}\n')
+        for t in ANSWER_TYPES:
+            k += 1
+            s.append(f'struct A{k} {{ k: i64 }}\nimpl T{bi} for A{k} {{ type U = {t}; }}\n')
+    s.append('fn main() {}\n')
+    return ''.join(s)
+
+
+FILES.update({f'sig_answers_{g}.kl': answers(g, bs) for g, bs in ANSWER_GROUPS.items()})
+# The SH2a2 review's probes: u1, u2 (a projection deeper than klc makes,
+# MINOR 2), u6 (a `dyn` only in a body, MINOR 4), u7, u8b, u10, u11 (the
+# built-in answers, MAJOR 2), u12 (a derived generic `impl`, MAJOR 1).
+REVIEW4 = {
+    'rv4_u1_deep_proj_sig.kl': 'trait Nest {\n    type N: Nest;\n    fn v(self: Self) -> i64;\n}\n\nfn deep<T: Nest>(t: T, u: T.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N) -> i64 {\n    t.v()\n}\n\nfn main() {\n}\n',
+    'rv4_u2_branch_proj_sig.kl': 'trait Tree {\n    type L: Tree;\n    type R: Tree;\n}\n\nfn deep<T: Tree>(u: T.L.R.L.R.L) -> i64 {\n    0\n}\n\nfn main() {\n}\n',
+    'rv4_u6_dyn_body_only.kl': 'trait Show { fn show(self) -> i64; }\nstruct S { n: i64 }\nimpl Show for S { fn show(self) -> i64 { self.n } }\nfn f(x: i64) -> i64 {\n    let b: box dyn Show = box S { n: x };\n    b.show()\n}\nfn main() { print(f(3), "\\n"); }\n',
+    'rv4_u7_drop_not_copy.kl': 'struct D { n: i64 }\nimpl Drop for D {\n    fn drop(var self) {}\n}\ntrait Tr {\n    type U: Copy;\n    fn get(self) -> i64;\n}\nstruct S { k: i64 }\nimpl Tr for S {\n    type U = D;\n    fn get(self) -> i64 { self.k }\n}\nfn main() {}\n',
+    'rv4_u8b_bool_not_add_bool.kl': 'use ops;\ntrait Tr {\n    type U: ops.Add<bool>;\n    fn get(self) -> i64;\n}\nstruct S { k: i64 }\nimpl Tr for S {\n    type U = bool;\n    fn get(self) -> i64 { self.k }\n}\nfn main() {}\n',
+    'rv4_u10_builtin_answers.kl': "// Each built-in trait answer of gtraits/ops reached through an associated type's bound.\nstruct D { n: i64 }\nimpl Drop for D {\n    fn drop(var self) {}\n}\nstruct P { n: i64 }\ntrait TCopy { type U: Copy; }\ntrait TClone { type U: Clone; }\ntrait TEq { type U: PartialEq; }\ntrait TOrd { type U: Ord; }\ntrait TPOrd { type U: PartialOrd; }\ntrait TDebug { type U: Debug; }\ntrait TDisplay { type U: Display; }\nstruct A1 { k: i64 }\nstruct A2 { k: i64 }\nstruct A3 { k: i64 }\nstruct A4 { k: i64 }\nstruct A5 { k: i64 }\nstruct A6 { k: i64 }\nstruct A7 { k: i64 }\nstruct A8 { k: i64 }\nstruct A9 { k: i64 }\nstruct A10 { k: i64 }\nstruct A11 { k: i64 }\nstruct A12 { k: i64 }\nimpl TCopy for A1 { type U = D; }\nimpl TCopy for A2 { type U = String; }\nimpl TClone for A3 { type U = P; }\nimpl TEq for A4 { type U = P; }\nimpl TEq for A5 { type U = bool; }\nimpl TOrd for A6 { type U = bool; }\nimpl TOrd for A7 { type U = f64; }\nimpl TPOrd for A8 { type U = str; }\nimpl TDebug for A9 { type U = P; }\nimpl TDisplay for A10 { type U = P; }\nimpl TDisplay for A11 { type U = i64; }\nimpl TCopy for A12 { type U = *const P; }\nfn main() {}\n",
+    'rv4_u11_eq_union.kl': 'union W { a: i64, b: f64 }\ntrait TEq { type U: PartialEq; }\ntrait TDbg { type U: Debug; }\nstruct A1 { k: i64 }\nstruct A2 { k: i64 }\nimpl TEq for A1 { type U = W; }\nimpl TDbg for A2 { type U = W; }\nfn main() {}\n',
+    'rv4_u12_derive_generic.kl': '#[derive(PartialEq, PartialOrd)]\nstruct Pair<T> { a: T, b: T }\n#[derive(PartialEq, PartialOrd, Eq, Ord)]\nenum Tag { A, B }\nfn main() {}\n',
+    # (The fix check's F2: a `dyn` only in a global's initializer closure.)
+    'rv4_g1_dyn_global_init.kl': 'trait Show { fn show(self) -> i64; }\nstruct S { n: i64 }\nimpl Show for S { fn show(self) -> i64 { self.n } }\nlet G: fn(i64) -> i64 = |x| {\n    let b: box dyn Show = box S { n: x };\n    b.show()\n};\nfn main() { print(G(2), "\\n"); }\n',
+}
+FILES.update(REVIEW4)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []

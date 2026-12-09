@@ -1,0 +1,4791 @@
+//! names.rs: the program's names and signatures (`collect`), and written
+//! types resolved (`resolve_in`); names/traits.rs's `Globals` methods
+//! (the steps themselves are traits.kl's). Trait objects' parts
+//! (names/dyntrait.rs) are SH4b's: where one would run, the item is
+//! pending.
+
+use collections;
+use diag.{Diag, Diags, Span, starts_with, contains, find_from, suggest};
+use diag;
+use ast.{Ast, Module, Item, FnAbi, Recv, Ident, List, GenericParam};
+use ast;
+use symtab.{Syms};
+use merge.{Modules};
+use merge;
+use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Pend, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
+use cdata;
+use types;
+use hir.{IdPair, MainErr, TOutlive};
+use device.{DeviceDef, RegDef, FieldEnum};
+use device;
+use attrs.{GlobalAttrs};
+use attrs;
+use parser;
+use wide.{Wide};
+use wide;
+use ovf;
+
+/// check.rs's `CheckOptions`.
+pub struct CheckOptions {
+    linux_mmio: bool,
+    baremetal: bool,
+    user_mode: bool,
+    library: bool,
+    test: bool,
+    c_library: bool,
+}
+
+pub let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];
+
+/// `Owner`: a struct (`2 * id`) or an enum (`2 * id + 1`).
+pub fn owner_struct(id: i64) -> i64 {
+    2 * id
+}
+
+pub fn owner_enum(id: i64) -> i64 {
+    2 * id + 1
+}
+
+pub fn owner_is_enum(o: i64) -> bool {
+    o % 2 == 1
+}
+
+pub fn owner_id(o: i64) -> i64 {
+    o / 2
+}
+
+pub struct MethodSig {
+    owner: i64,
+    name: String,
+    recv: Option<Recv>,
+    public: bool,
+}
+
+pub enum TraitFn {
+    Decl(i64, i64),
+    Impl(i64, i64),
+}
+
+/// `(Type, TraitInst)`.
+pub struct TyBound {
+    ty: i64,
+    inst: i64,
+}
+
+pub struct FnSig {
+    key: String,
+    params: [dyn]i64,
+    param_names: [dyn]String,
+    ret: i64,
+    span: Span,
+    abi: FnAbi,
+    unsafe_: bool,
+    variadic: bool,
+    method: Option<MethodSig>,
+    test: bool,
+    generics: [dyn]i64,
+    impl_generics: i64,
+    trait_fn: Option<TraitFn>,
+    wheres: [dyn]TyBound,
+    local_bounds: [dyn]TyBound,
+    local_assumptions: [dyn]TyBound,
+    t_outlives: [dyn]TOutlive,
+    recv: Option<Recv>,
+    /// A `Names.regions` id.
+    regions: Option<i64>,
+}
+
+impl FnSig {
+    pub fn is_extern(self) -> bool {
+        match self.abi {
+            FnAbi.Extern(_) => true,
+            _ => false,
+        }
+    }
+}
+
+pub struct GlobalSig {
+    name: String,
+    ty: Option<i64>,
+    mutable: bool,
+    shared: bool,
+    span: Span,
+    /// The declaration: an index of `Module.items`.
+    decl: i64,
+    attrs: GlobalAttrs,
+    extern_: bool,
+}
+
+impl GlobalSig {
+    pub fn constant(self) -> bool {
+        !self.mutable && !self.extern_
+    }
+}
+
+pub struct Asserted {
+    head: Head,
+    tr: i64,
+    span: Span,
+    ty: i64,
+}
+
+pub struct Missing {
+    imp: i64,
+    idx: [dyn]i64,
+}
+
+/// A bound kept for `bound_instances`: its trait and the `BoundRef`.
+pub struct BRef {
+    tr: i64,
+    b: ast.BoundRef,
+}
+
+pub struct WhereSpan {
+    f: i64,
+    lo: i64,
+    hi: i64,
+    span: Span,
+}
+
+pub struct ProjStop {
+    root: i64,
+    last: i64,
+    limit: i64,
+}
+
+/// An item klk left for a later step: its dump label and why.
+pub struct Pending {
+    label: String,
+    why: Pend,
+    /// Not of klc's libraries.
+    own: bool,
+}
+
+/// names.rs's `Globals`: owns the tree, the symbols and the modules while
+/// it collects.
+pub struct Names {
+    tree: Ast,
+    sy: Syms,
+    m: Module,
+    mods: Modules,
+    tys: Tys,
+    struct_ids: collections.HashMap<i64, i64>,
+    struct_spans: [dyn]Span,
+    enum_ids: collections.HashMap<i64, i64>,
+    enum_spans: [dyn]Span,
+    devices: [dyn]DeviceDef,
+    device_ids: collections.HashMap<i64, i64>,
+    device_spans: [dyn]Span,
+    regs: [dyn]RegDef,
+    funcs: [dyn]FnSig,
+    func_ids: collections.HashMap<i64, i64>,
+    /// `(owner, name symbol)`.
+    methods: collections.HashMap<IdPair, i64>,
+    main: Option<i64>,
+    main_err: Option<MainErr>,
+    globals: [dyn]GlobalSig,
+    global_ids: collections.HashMap<i64, i64>,
+    /// Keys (symbols).
+    broken: [dyn]i64,
+    opts: CheckOptions,
+    layouts_ready: bool,
+    headers_ready: bool,
+    early_consts: [dyn]i64,
+    length_errors: [dyn]Span,
+    params_ok: bool,
+    /// `impl_params`: by the `impl`'s type's position; None when refused.
+    impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
+    /// `trait_ids`: by key.
+    trait_ids: collections.HashMap<i64, i64>,
+    /// Each trait `impl` by its `ImplDecl.id`: its index.
+    impl_ids: collections.HashMap<i64, i64>,
+    /// The derives of automatic traits: the type's head, the trait,
+    /// where, the type.
+    asserted: [dyn]Asserted,
+    /// The `impl`s missing required methods: the `impl`, the methods.
+    missing: [dyn]Missing,
+    /// The bounds with arguments or bindings, or of generic traits, of
+    /// each type parameter (resolved in `bound_instances`).
+    bound_refs: collections.HashMap<i64, [dyn]BRef>,
+    /// The associated constants' values as written (expression ids).
+    const_exprs: [dyn]i64,
+    /// Each function's `where` predicates: (function, start, end, span).
+    where_spans: [dyn]WhereSpan,
+    /// Where projections stopped: (root, last made, limit).
+    proj_stops: [dyn]ProjStop,
+    f8: bool,
+    f8_sig: bool,
+    lib_callee: bool,
+    call_ids: i64,
+    /// Items left pending, in order.
+    pending: [dyn]Pending,
+    /// The item a trait step is at: what a pending answer there makes
+    /// pending (its label and span; an empty label: none).
+    ctx_label: String,
+    ctx_at: Span,
+    /// `lt_leaves`' keys: the structs and enums (owner codes) declaring
+    /// two lifetimes (names/regions).
+    lt_two: collections.HashSet<i64>,
+    /// `NO_LT_HELP` and `LT_TAKEN` (thread-locals in klc).
+    no_lt_help: bool,
+    lt_taken: [dyn]String,
+    pending_mixed: [dyn]PendMixed,
+    expansion_edges: [dyn]Edge,
+}
+
+/// `bare`: a key without its module (`m.f` is `f`).
+pub fn bare(key: str) -> str {
+    let i = find_from(key, ".", 0);
+    if i < 0 {
+        return key;
+    }
+    key[i + 1..]
+}
+
+pub fn c_symbol(key: str) -> str {
+    bare(key)
+}
+
+pub fn is_builtin_type(n: str) -> bool {
+    IntTy.from_name(n).is_some() || n == "bool" || n == "f64" || n == "str" || n == "String" || Builtin.from_name(n).is_some()
+}
+
+/// `builtin_variant`: `None`, `Some` (Option), `Ok`, `Err` (Result).
+pub fn builtin_variant(n: str) -> Option<Builtin> {
+    if n == "None" || n == "Some" {
+        return Some(Builtin.Option);
+    }
+    if n == "Ok" || n == "Err" {
+        return Some(Builtin.Result);
+    }
+    None
+}
+
+/// U's bound of this name (`TraitId::from_name`).
+pub fn bound_named(n: str) -> Option<i64> {
+    for t in 0..8 {
+        if types.prelude_name(t) == n {
+            return Some(t);
+        }
+    }
+    None
+}
+
+fn is_internal(m: str) -> bool {
+    m.len > 0 && m[0] == '$'
+}
+
+/// The last `::`-part of a key.
+fn last_part(k: str) -> str {
+    var i = 0;
+    var at = 0;
+    while i + 1 < k.len {
+        if k[i] == ':' && k[i + 1] == ':' {
+            at = i + 2;
+        }
+        i += 1;
+    }
+    k[at..]
+}
+
+impl Names {
+    pub fn text(self, sym: i64) -> str {
+        self.sy.text(sym)
+    }
+
+    pub fn intern(var self, s: str) -> i64 {
+        self.sy.intern(s)
+    }
+
+    /// `library_of`: the module (its name) that a span is in, if not the
+    /// program's.
+    pub fn library_of(self, sp: Span) -> Option<String> {
+        let m = self.mods.at(sp.lo as i64);
+        if m == 0 {
+            return None;
+        }
+        Some(self.mods.list[m].name.clone())
+    }
+
+    /// `twice`: an item defined twice (or a library's name taken).
+    pub fn twice(self, at: Span, prev: Span, n: str, msg: String, note: str) -> Diag {
+        let a = self.library_of(at);
+        let b = self.library_of(prev);
+        var mine = at;
+        var theirs = prev;
+        var lib = format("");
+        match a {
+            Some(l) if b.is_none() => {
+                mine = prev;
+                theirs = at;
+                lib = l;
+            }
+            _ => match b {
+                Some(l) if a.is_none() => lib = l,
+                _ => return Diag.error(at, msg).note(Some(prev), format(note)),
+            },
+        }
+        Diag.error(mine, format("`", n, "` is already defined by `use ", lib, ";`"))
+            .note(Some(theirs), format("`use ", lib, ";` defines `", n, "` here"))
+            .note(None, format("a device is visible in every module, so its name can't be used for anything else: rename yours"))
+    }
+
+    /// `type_span`: where a struct, enum or device of this key is declared.
+    pub fn type_span(self, n: i64) -> Option<Span> {
+        if let Some(id) = self.struct_ids.get(&n) {
+            return Some(self.struct_spans[*id]);
+        }
+        if let Some(id) = self.enum_ids.get(&n) {
+            return Some(self.enum_spans[*id]);
+        }
+        if let Some(id) = self.device_ids.get(&n) {
+            return Some(self.device_spans[*id]);
+        }
+        // A trait (milestone W) shares the namespace of types.
+        if let Some(t) = self.trait_ids.get(&n) {
+            return Some(self.tys.traits.defs[*t].span);
+        }
+        None
+    }
+
+    pub fn owner_name(self, o: i64) -> String {
+        if owner_is_enum(o) {
+            return self.tys.enums[owner_id(o)].name.clone();
+        }
+        self.tys.structs[owner_id(o)].name.clone()
+    }
+
+    pub fn is_broken(self, k: i64) -> bool {
+        for b in self.broken.iter() {
+            if *b == k {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Mark the item `label` pending for `why` (the first reason kept).
+    /// Is an item of the program's own (not of klc's libraries) pending?
+    pub fn any_own_pending(self) -> bool {
+        for p in self.pending.iter() {
+            if p.own {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// An item (`label`, at `at`) SH2a1 leaves pending (`why`).
+    /// A trait step's item is pending (`ctx_label`), if it set one.
+    pub fn pend_ctx(var self, why: Pend) {
+        if self.ctx_label.len > 0 {
+            let l = self.ctx_label.clone();
+            self.pend(l, why, self.ctx_at);
+        }
+    }
+
+    pub fn pend(var self, label: String, why: Pend, at: Span) {
+        for p in self.pending.iter() {
+            if p.label == label {
+                return;
+            }
+        }
+        let m = self.mods.at(at.lo as i64);
+        let own = m >= self.mods.list.len || !self.mods.list[m].builtin;
+        self.pending.push(Pending { label: label, why: why, own: own });
+    }
+}
+
+// ---- collect, step 1: the items' names -----------------------------------------
+
+pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions) -> Names {
+    Names {
+        tree: tree,
+        sy: sy,
+        m: m,
+        mods: mods,
+        tys: Tys.new(),
+        struct_ids: collections.HashMap.new(),
+        struct_spans: [],
+        enum_ids: collections.HashMap.new(),
+        enum_spans: [],
+        devices: [],
+        device_ids: collections.HashMap.new(),
+        device_spans: [],
+        regs: [],
+        funcs: [],
+        func_ids: collections.HashMap.new(),
+        methods: collections.HashMap.new(),
+        main: None,
+        main_err: None,
+        globals: [],
+        global_ids: collections.HashMap.new(),
+        broken: [],
+        opts: opts,
+        layouts_ready: false,
+        headers_ready: false,
+        early_consts: [],
+        length_errors: [],
+        params_ok: true,
+        impl_params: collections.HashMap.new(),
+        trait_ids: collections.HashMap.new(),
+        impl_ids: collections.HashMap.new(),
+        asserted: [],
+        missing: [],
+        bound_refs: collections.HashMap.new(),
+        const_exprs: [],
+        where_spans: [],
+        proj_stops: [],
+        f8: false,
+        f8_sig: false,
+        lib_callee: false,
+        call_ids: 0,
+        pending: [],
+        ctx_label: [],
+        ctx_at: Span.new(0, 0),
+        lt_two: collections.HashSet.new(),
+        no_lt_help: false,
+        lt_taken: [],
+        pending_mixed: [],
+        expansion_edges: [],
+    }
+}
+
+/// What `reserved_names` checks: a name and what it names.
+struct BadName {
+    span: Span,
+    n: String,
+    what: String,
+}
+
+impl Names {
+    fn check_reserved(self, id: Ident, what: str, n: str, bad: *[dyn]BadName) {
+        let member = what == "a variant" || what == "a field" || what == "a method";
+        let variant = builtin_variant(n).is_some() && !member;
+        let bound = bound_named(n).is_some() && !member;
+        if n == "self" || n == "Self" || variant || bound {
+            bad.push(BadName { span: id.span, n: format(n), what: format(what) });
+        }
+    }
+
+    /// `item_key`'s module part is internal (the prelude's).
+    fn internal_item(self, key: i64) -> bool {
+        let k = self.text(key);
+        let i = find_from(k, ".", 0);
+        i > 0 && is_internal(k[..i])
+    }
+
+    pub fn reserved_names(self, diags: *Diags) {
+        var bad: [dyn]BadName = [];
+        for item in self.m.items.iter() {
+            match *item {
+                Item.Fn(f) => {
+                    if self.internal_item(f.name.name) {
+                        continue;
+                    }
+                    let n = last_part(self.text(f.name.name));
+                    self.check_reserved(f.name, if f.method.is_some() { "a method" } else { "a function" }, bare(n), &bad);
+                }
+                Item.Struct(st) => {
+                    if self.internal_item(st.name.name) {
+                        continue;
+                    }
+                    self.check_reserved(st.name, "a struct", bare(self.text(st.name.name)), &bad);
+                    for j in 0..st.fields.len {
+                        let f = self.tree.fields[self.tree.ids[st.fields.start + j]];
+                        self.check_reserved(f.name, "a field", self.text(f.name.name), &bad);
+                    }
+                }
+                Item.Enum(e) => {
+                    if self.internal_item(e.name.name) {
+                        continue;
+                    }
+                    self.check_reserved(e.name, "an enum", bare(self.text(e.name.name)), &bad);
+                    for j in 0..e.variants.len {
+                        let v = self.tree.variants[self.tree.ids[e.variants.start + j]];
+                        self.check_reserved(v.name, "a variant", self.text(v.name.name), &bad);
+                    }
+                }
+                Item.Global(g) => {
+                    if self.internal_item(g.name.name) {
+                        continue;
+                    }
+                    self.check_reserved(g.name, "a variable", bare(self.text(g.name.name)), &bad);
+                }
+                Item.Trait(t) => {
+                    if self.internal_item(t.name.name) {
+                        continue;
+                    }
+                    self.check_reserved(t.name, "a trait", bare(self.text(t.name.name)), &bad);
+                }
+                Item.Device(d) => self.check_reserved(d.name, "a device", self.text(d.name.name), &bad),
+                _ => {}
+            }
+        }
+        for b in bad.iter() {
+            let n = b.n[..];
+            var why = format("");
+            match builtin_variant(n) {
+                Some(bt) => why = format("it is a variant of the built-in `", bt.name(), "`, written bare (`", n, "`)"),
+                None => {
+                    if bound_named(n).is_some() && b.what == "a trait" {
+                        why = format("the prelude has a trait `", n, "`, which every file sees");
+                    } else if bound_named(n).is_some() {
+                        why = format("it is the name of a bound (a trait from milestone W on)");
+                    } else if n == "self" {
+                        why = format("it is a method's receiver");
+                    } else {
+                        why = format("it names the type of an `impl` block");
+                    }
+                }
+            }
+            diags.push(Diag.error(b.span, format("`", n, "` can't name ", b.what, ": ", why)).help(format("pick another name")));
+        }
+    }
+
+    fn module_named(self, name: str, own: bool) -> Option<i64> {
+        for i in 0..self.mods.list.len {
+            let mi = &self.mods.list[i];
+            if (mi.builtin || (own && mi.own_library)) && mi.name == name {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    pub fn os_module(self) -> Option<i64> {
+        self.module_named("os", false)
+    }
+
+    pub fn process_module(self) -> Option<i64> {
+        self.module_named("process", true)
+    }
+
+    pub fn baremetal_uses(self, diags: *Diags) {
+        if !self.opts.baremetal {
+            return;
+        }
+        if let Some(os) = self.os_module() {
+            for mi in self.mods.list.iter() {
+                if mi.builtin {
+                    continue;
+                }
+                for u in mi.uses.iter() {
+                    if u.name == "os" && u.dep == Some(os) {
+                        diags.push(
+                            Diag.error(u.span, format("module `os` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
+                            .note(None, format("on bare metal there is no operating system: no arguments, files, environment or exit status"))
+                            .help(format("for the UART (input and output), `use uart;`; or build with `--target klausscpu-linux`")),
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(pm) = self.process_module() {
+            for mi in self.mods.list.iter() {
+                for u in mi.uses.iter() {
+                    if u.name == "process" && u.dep == Some(pm) {
+                        diags.push(
+                            Diag.error(u.span, format("module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
+                            .note(None, format("on bare metal there is no operating system: no processes to run and no temporary files"))
+                            .help(format("build with `--target klausscpu-linux`")),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// `declare_params`: a generic item's type parameters, each with its
+    /// bounds (traits the file sees); those with arguments or bindings, or
+    /// of a generic trait, kept for `bound_instances`.
+    pub fn declare_params(var self, list: List, of: ParamOf, no_bounds: Option<str>, label: str, diags: *Diags) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for i in 0..list.len {
+            let gp = self.tree.generics[self.tree.ids[list.start + i]];
+            var written: [dyn]i64 = [];
+            var bounds: [dyn]i64 = [];
+            if gp.bounds.len > 0 && no_bounds.is_some() {
+                let whose = no_bounds.unwrap();
+                let last = self.tree.bounds[self.tree.ids[gp.bounds.start + gp.bounds.len - 1]];
+                diags.push(
+                    Diag.error(gp.name.span.to(last.span), format(whose, " type parameters take no bounds: put them on the `impl` or function that needs them"))
+                    .note(None, format("a bound on a type's parameter would have to be repeated wherever the type is named; Kl's bounds belong to the code that uses the operations (`impl<T: Ord> Stack<T>`)")),
+                );
+            } else {
+                var refs: [dyn]BRef = [];
+                for bi in 0..gp.bounds.len {
+                    let b = self.tree.bounds[self.tree.ids[gp.bounds.start + bi]];
+                    let Some(x) = self.trait_ref(b.name, "bound", diags) else { continue };
+                    if x == types.DROP {
+                        diags.push(drop_bound(b.span, "a bound"));
+                        continue;
+                    }
+                    if b.args.len > 0 || b.bindings.len > 0 || self.tys.traits.defs[x].params.len > 0 {
+                        refs.push(BRef { tr: x, b: b });
+                    }
+                    var has = false;
+                    for w in written.iter() {
+                        if *w == x {
+                            has = true;
+                        }
+                    }
+                    if !has {
+                        written.push(x);
+                    }
+                    self.tys.with_supers(&bounds, x);
+                }
+                if refs.len > 0 {
+                    self.bound_refs.insert(self.tys.params.len, refs);
+                }
+            }
+            out.push(self.tys.params.len);
+            let decl = if no_bounds.is_some() { gp.name.span } else { gp.span };
+            // (`ParamDef::new`: the bare instances of its bounds.)
+            var wi: [dyn]i64 = [];
+            for w in written.iter() {
+                wi.push(self.tys.inst(*w, types.NIL, types.NIL));
+            }
+            var bi: [dyn]i64 = [];
+            for b in bounds.iter() {
+                bi.push(self.tys.inst(*b, types.NIL, types.NIL));
+            }
+            self.tys.params.push(ParamDef {
+                name: format(self.text(gp.name.name)),
+                written: written,
+                bounds: bounds,
+                span: gp.name.span,
+                decl: decl,
+                of: of,
+                insts: bi,
+                written_insts: wi,
+                proj: None,
+                copy_of: None,
+            });
+        }
+        out
+    }
+}
+
+impl Names {
+    /// The symbol of a name's key where it is written.
+    pub fn key_sym(var self, n: str, at: Span) -> i64 {
+        let k = self.mods.key(&self.sy, n, at.lo as i64);
+        self.sy.intern(k[..])
+    }
+
+    /// `module_note`: a name that is a module, or another module's item.
+    pub fn module_note(self, n: str, span: Span, what: str) -> Option<Diag> {
+        let m = self.mods.at(span.lo as i64);
+        if let Some(u) = self.mods.used(m, n) {
+            return Some(
+                Diag.error(span, format("`", n, "` is a module, not a ", if what == "name" { "value" } else { what }))
+                .note(Some(u.span), format("`use ", n, ";` brings it in here"))
+                .help(format("its items are written `", n, ".name`")),
+            );
+        }
+        if m < 0 || m >= self.mods.list.len {
+            return None;
+        }
+        for u in self.mods.list[m].uses.iter() {
+            let key = format(u.name, ".", n);
+            if u.dep.is_some() {
+                if let Some(it) = self.mods.item(&self.sy, key[..]) {
+                    if it.public {
+                        return Some(Diag.error(span, format("unknown ", what, " `", n, "`")).help(format("`", n, "` is module `", u.name, "`'s: write `", key, "`, or bring it in with `use ", u.name, ".{", n, "};`")));
+                    }
+                }
+            }
+        }
+        if m != 0 {
+            if let Some(it) = self.mods.item(&self.sy, n) {
+                if it.module == 0 {
+                    return Some(
+                        Diag.error(span, format("unknown ", what, " `", n, "`"))
+                        .note(Some(it.span), format("the program's file defines a ", merge.kind_name(it.kind), " `", n, "`, but a module can't see the program's items"))
+                        .help(format("move it into a module that both use")),
+                    );
+                }
+            }
+        }
+        None
+    }
+
+    /// `collect`'s first loop: the structs, enums and devices.
+    pub fn collect_types(var self, sdecls: *[dyn]i64, edecls: *[dyn]i64, ddecls: *[dyn]i64, diags: *Diags) {
+        for idx in 0..self.m.items.len {
+            let item = self.m.items[idx];
+            var name: Ident = Ident { name: 0, span: Span.new(0, 0) };
+            var what = "";
+            match item {
+                Item.Struct(s) => {
+                    name = s.name;
+                    what = "struct";
+                }
+                Item.Enum(e) => {
+                    name = e.name;
+                    what = "enum";
+                }
+                Item.Device(d) => {
+                    name = d.name;
+                    what = "device";
+                }
+                _ => continue,
+            }
+            let n = format(self.text(name.name));
+            let bn = bare(n[..]);
+            if is_builtin_type(bn) {
+                diags.error(name.span, format("`", bn, "` is a built-in type and can't be redefined"));
+                self.broken.push(name.name);
+                continue;
+            }
+            if let Some(prev) = self.type_span(name.name) {
+                diags.push(self.twice(name.span, prev, n[..], format(what, " `", n, "` is defined twice"), "first defined here"));
+                continue;
+            }
+            match item {
+                Item.Struct(s) => {
+                    let id = self.tys.structs.len;
+                    let whose = if s.union.is_some() { "a union's" } else { "a struct's" };
+                    let label = format("struct ", n);
+                    let params = self.declare_params(s.generics, ParamOf.Struct(id), Some(whose), label[..], diags);
+                    self.struct_ids.insert(name.name, id);
+                    var d = StructDef.plain(n.clone());
+                    d.union = s.union.is_some();
+                    d.params = params;
+                    d.views = s.views.is_some();
+                    self.tys.structs.push(d);
+                    self.struct_spans.push(s.name.span);
+                    sdecls.push(idx);
+                }
+                Item.Enum(e) => {
+                    var tagged = false;
+                    for j in 0..e.variants.len {
+                        if self.tree.variants[self.tree.ids[e.variants.start + j]].fields.is_some() {
+                            tagged = true;
+                        }
+                    }
+                    let id = self.tys.enums.len;
+                    let label = format("enum ", n);
+                    let params = self.declare_params(e.generics, ParamOf.Enum(id), Some("an enum's"), label[..], diags);
+                    self.enum_ids.insert(name.name, id);
+                    let d = EnumDef { name: n.clone(), tag: IntTy.I64, variants: [], tagged: tagged, generic: None, params: params, inst: None, allow_zero: false, views: e.views.is_some() };
+                    self.tys.enums.push(d);
+                    self.enum_spans.push(e.name.span);
+                    edecls.push(idx);
+                }
+                Item.Device(d) => {
+                    self.device_ids.insert(name.name, self.device_spans.len);
+                    self.device_spans.push(d.name.span);
+                    ddecls.push(idx);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// `collect`'s second loop: the functions and methods. A trait's or an
+    /// `impl`'s method is SH2a2's: pending.
+    pub fn collect_fns(var self, diags: *Diags) {
+        for idx in 0..self.m.items.len {
+            let Item.Fn(f) = self.m.items[idx] else { continue };
+            let n = format(self.text(f.name.name));
+            if let Some(md) = f.method {
+                match md.trait_ {
+                    Some(ast.TraitPart.Decl(provided)) => self.trait_method(f, md, provided, diags),
+                    Some(ast.TraitPart.Impl(iid)) => self.impl_method(f, md, iid as i64, diags),
+                    None => self.method_name(idx, diags),
+                }
+                continue;
+            }
+            let bn = bare(n[..]);
+            let c_in_module = match f.abi {
+                FnAbi.Extern(_) => contains(n[..], "."),
+                _ => false,
+            };
+            var builtin = false;
+            for b in BUILTIN_FUNCS {
+                if b == bn {
+                    builtin = true;
+                }
+            }
+            if builtin && !c_in_module {
+                var d = Diag.error(f.name.span, format("`", bn, "` is a built-in function and can't be redefined"));
+                if let FnAbi.Extern(_) = f.abi {
+                    d = d.note(None, format("a module's `extern fn` may have a built-in's name, since it is called qualified")).help(format("C's `", bn, "` is `c.", bn, "` (`use c;`)"));
+                }
+                diags.push(d);
+                self.broken.push(f.name.name);
+                continue;
+            }
+            if let Some(prev) = self.func_ids.get(&f.name.name) {
+                let ps = self.funcs[*prev].span;
+                diags.push(self.twice(f.name.span, ps, n[..], format("function `", n, "` is defined twice"), "first defined here"));
+                continue;
+            }
+            if let Some(t) = self.trait_ids.get(&f.name.name) {
+                let ts = self.tys.traits.defs[*t].span;
+                diags.push(self.twice(f.name.span, ts, n[..], format("`", n, "` is already the name of a trait"), "the trait is defined here"));
+                continue;
+            }
+            let library = self.mods.list[self.mods.at(f.name.span.lo as i64)].builtin;
+            let intrinsic = attrs.fn_attrs(&self.tree, &self.sy, f.attrs, library, diags);
+            if intrinsic {
+                let is_intr = match f.abi {
+                    FnAbi.Intrinsic => true,
+                    _ => false,
+                };
+                let body = self.tree.blocks[f.body];
+                if !is_intr || f.test.is_some() || body.stmts.len > 0 || body.tail.is_some() {
+                    diags.error(f.name.span, format("an `#[intrinsic]` fn is an ordinary `fn` (perhaps `unsafe`) declared without a body"));
+                }
+            }
+            let id = self.funcs.len;
+            let label = format("fnsig ", n);
+            let generics = self.declare_params(f.generics, ParamOf.Func(id), None, label[..], diags);
+            self.func_ids.insert(f.name.name, id);
+            var names: [dyn]String = [];
+            for j in 0..f.params.len {
+                let p = self.tree.params[self.tree.ids[f.params.start + j]];
+                names.push(format(self.text(p.name.name)));
+            }
+            self.funcs.push(FnSig {
+                key: n,
+                params: [],
+                param_names: names,
+                ret: types.ERROR,
+                span: f.name.span,
+                abi: f.abi,
+                unsafe_: f.unsafe_.is_some(),
+                variadic: f.variadic.is_some(),
+                method: None,
+                test: f.test.is_some(),
+                generics: generics,
+                impl_generics: 0,
+                trait_fn: None,
+                wheres: [],
+                local_bounds: [],
+                local_assumptions: [],
+                t_outlives: [],
+                recv: None,
+                regions: None,
+            });
+        }
+    }
+
+    /// `method_name`: an inherent method's owner and name.
+    fn method_name(var self, idx: i64, diags: *Diags) {
+        let Item.Fn(f) = self.m.items[idx] else { return };
+        let md = f.method.unwrap();
+        let key = format(self.text(f.name.name));
+        let name = format(last_part(key[..]));
+        let tn = format(self.text(md.ty.name));
+        let tkey = self.key_sym(tn[..], md.ty.span);
+        var owner: Option<i64> = None;
+        if is_builtin_type(tn[..]) {
+            diags.push(
+                Diag.error(md.ty.span, format("`", tn, "` is a built-in type, and built-in types have no methods"))
+                .note(None, format("methods can be added only to the program's own structs and enums"))
+                .help(format("write a function that takes the `", tn, "` as a parameter instead")),
+            );
+        } else if let Some(id) = self.struct_ids.get(&tkey) {
+            owner = Some(owner_struct(*id));
+        } else if let Some(id) = self.enum_ids.get(&tkey) {
+            owner = Some(owner_enum(*id));
+        } else if self.device_ids.contains_key(&md.ty.name) {
+            diags.push(Diag.error(md.ty.span, format("`", tn, "` is a device, not a struct or enum: it can't have methods")).help(format("write functions that use its registers")));
+        } else if self.is_broken(tkey) {
+        } else if self.func_ids.contains_key(&tkey) || self.global_ids.contains_key(&tkey) || self.mods.items.contains_key(&tkey) {
+            diags.push(Diag.error(md.ty.span, format("`", tn, "` isn't a struct or enum, so it can't have methods")));
+        } else {
+            match self.module_note(tn[..], md.ty.span, "type") {
+                Some(d) => diags.push(d),
+                None => diags.error(md.ty.span, format("unknown type `", tn, "`")),
+            }
+        }
+        let Some(o) = owner else {
+            self.broken.push(f.name.name);
+            return;
+        };
+        let here = self.mods.at(md.ty.span.lo as i64);
+        let decl = if owner_is_enum(o) { self.enum_spans[owner_id(o)] } else { self.struct_spans[owner_id(o)] };
+        let dm = self.mods.at(decl.lo as i64);
+        let tks = format(self.text(tkey));
+        if dm != here {
+            let tm = self.mods.list[dm].name.clone();
+            diags.push(
+                Diag.error(md.ty.span, format("methods of `", tks, "` can only be defined in module `", tm, "`"))
+                .note(Some(decl), format("`", tks, "` is declared here"))
+                .note(None, format("an `impl` block must be in the same module as its type, so a type's methods are all in one place"))
+                .help(format("write a function here that takes a `", tks, "`, or add the method in module `", tm, "`")),
+            );
+            self.broken.push(f.name.name);
+            return;
+        }
+        var word = "";
+        var at = Span.new(0, 0);
+        match f.abi {
+            FnAbi.Extern(s) => {
+                word = "extern";
+                at = s;
+            }
+            FnAbi.Export(s) => {
+                word = "export";
+                at = s;
+            }
+            _ => {}
+        }
+        if word.len > 0 {
+            diags.push(Diag.error(at, format("an `", word, " fn` can't be a method: C names its functions by plain names")).help(format("declare the `", word, " fn` outside the `impl` block, and call it from a method")));
+            self.broken.push(f.name.name);
+            return;
+        }
+        if let Some(prev) = self.func_ids.get(&f.name.name) {
+            let ps = self.funcs[*prev].span;
+            diags.push(
+                Diag.error(f.name.span, format("`", tks, "` has two functions named `", name, "`"))
+                .note(Some(ps), format("the first is here"))
+                .note(None, format("a type's methods and associated functions share one namespace, across all its `impl` blocks")),
+            );
+            return;
+        }
+        let label = format("fnsig ", key);
+        let Some(ig) = self.impl_generics(idx, o, label[..], diags) else {
+            self.broken.push(f.name.name);
+            return;
+        };
+        var generics = ig;
+        let impl_generics = generics.len;
+        let id = self.funcs.len;
+        for p in self.declare_params(f.generics, ParamOf.Func(id), None, label[..], diags) {
+            generics.push(p);
+        }
+        self.func_ids.insert(f.name.name, id);
+        let nsym = self.sy.intern(name[..]);
+        self.methods.insert(IdPair { a: o, b: nsym }, id);
+        var names: [dyn]String = [];
+        for j in 0..f.params.len {
+            let p = self.tree.params[self.tree.ids[f.params.start + j]];
+            names.push(format(self.text(p.name.name)));
+        }
+        let recv: Option<Recv> = match md.recv {
+            Some(r) => Some(r.recv),
+            None => None,
+        };
+        self.funcs.push(FnSig {
+            key: key,
+            params: [],
+            param_names: names,
+            ret: types.ERROR,
+            span: f.name.span,
+            abi: f.abi,
+            unsafe_: f.unsafe_.is_some(),
+            variadic: false,
+            method: Some(MethodSig { owner: o, name: name, recv: recv, public: f.public }),
+            test: false,
+            generics: generics,
+            impl_generics: impl_generics,
+            trait_fn: None,
+            wheres: [],
+            local_bounds: [],
+            local_assumptions: [],
+            t_outlives: [],
+            recv: recv,
+            regions: None,
+        });
+    }
+
+    /// `impl_generics`: an inherent `impl`'s type parameters (once per
+    /// `impl`, by its type's position).
+    fn impl_generics(var self, idx: i64, owner: i64, label: str, diags: *Diags) -> Option<[dyn]i64> {
+        let Item.Fn(f) = self.m.items[idx] else { return None };
+        let md = f.method.unwrap();
+        let key = md.ty.span.lo as i64;
+        if let Some(r) = self.impl_params.get(&key) {
+            return r.clone();
+        }
+        let tparams = if owner_is_enum(owner) { self.tys.enums[owner_id(owner)].params.clone() } else { self.tys.structs[owner_id(owner)].params.clone() };
+        let tn = self.owner_name(owner);
+        var header = md.ty.span;
+        if md.args.len > 0 {
+            header = md.ty.span.to(self.tree.idents[self.tree.ids[md.args.start + md.args.len - 1]].span);
+        }
+        var r: Option<[dyn]i64> = None;
+        if tparams.len == 0 {
+            if md.generics.len == 0 && md.args.len == 0 {
+                let e: [dyn]i64 = [];
+                r = Some(e);
+            } else {
+                diags.push(Diag.error(header, format("`", tn, "` isn't generic, so its `impl` takes no type parameters")).help(format("write `impl ", tn, "`")));
+            }
+        } else {
+            var ok = md.args.len == tparams.len && md.generics.len == md.args.len;
+            if ok {
+                for j in 0..md.args.len {
+                    let a = self.tree.idents[self.tree.ids[md.args.start + j]];
+                    let gp = self.tree.generics[self.tree.ids[md.generics.start + j]];
+                    if a.name != gp.name.name {
+                        ok = false;
+                    }
+                }
+            }
+            if ok {
+                r = Some(self.declare_params(md.generics, ParamOf.Impl(md.ty.span), None, label, diags));
+            } else {
+                var all: String = [];
+                for j in 0..tparams.len {
+                    if j > 0 {
+                        append(&all, ", ");
+                    }
+                    append(&all, self.tys.params[tparams[j]].name[..]);
+                }
+                diags.push(
+                    Diag.error(header, format("an `impl` of a generic type is written for all of it: `impl<", all, "> ", tn, "<", all, ">`"))
+                    .note(None, format("each of the `impl`'s type parameters is one of the type's arguments, once and in order; methods belong to the whole generic type, never to one of its instances"))
+                    .help(format("bounds on the parameters limit the methods to the types that have them: `impl<T: Ord> Stack<T>`")),
+                );
+            }
+        }
+        self.impl_params.insert(key, r.clone());
+        r
+    }
+}
+
+impl Names {
+    /// `globals_names`: the top-level variables and the inherent constants.
+    pub fn globals_names(var self, diags: *Diags) {
+        for idx in 0..self.m.items.len {
+            let Item.Global(v) = self.m.items[idx] else { continue };
+            let n = format(self.text(v.name.name));
+            let sep = find_from(n[..], "::", 0);
+            if v.owner.is_some() && sep >= 0 {
+                let owner = v.owner.unwrap();
+                let okey = self.sy.intern(n[..sep]);
+                let cname = format(n[sep + 2..]);
+                var o = -1;
+                if let Some(s) = self.struct_ids.get(&okey) {
+                    o = owner_struct(*s);
+                } else if let Some(e) = self.enum_ids.get(&okey) {
+                    o = owner_enum(*e);
+                }
+                if o < 0 {
+                    self.broken.push(v.name.name);
+                    continue;
+                }
+                let generic = if owner_is_enum(o) { self.tys.enums[owner_id(o)].params.len > 0 } else { self.tys.structs[owner_id(o)].params.len > 0 };
+                let tn = self.owner_name(o);
+                let csym = self.sy.intern(cname[..]);
+                var why: Option<String> = None;
+                let mk = IdPair { a: o, b: csym };
+                if generic {
+                    why = Some(format("`", tn, "` is generic, and an inherent constant is one value for every instance: Kl has none for a generic type yet"));
+                } else if self.methods.contains_key(&mk) {
+                    why = Some(format("`", tn, "` has a function `", cname, "`: `", tn, ".", cname, "` must mean one thing"));
+                } else if owner_is_enum(o) && self.has_variant(owner_id(o), cname[..]) {
+                    why = Some(format("`", tn, ".", cname, "` is a variant of `", tn, "`"));
+                } else if self.global_ids.contains_key(&v.name.name) {
+                    why = Some(format("`", tn, "` has a constant `", cname, "` already"));
+                }
+                if let Some(w) = why {
+                    diags.push(Diag.error(v.name.span, format("`", cname, "` can't be a constant of `", tn, "`: ", w)).note(Some(owner.span), format("in this `impl`")));
+                    self.broken.push(v.name.name);
+                    continue;
+                }
+                self.global_ids.insert(v.name.name, self.globals.len);
+                self.globals.push(GlobalSig { name: n, ty: None, mutable: false, shared: false, span: v.name.span, decl: idx, attrs: GlobalAttrs { section: None, align: None }, extern_: false });
+                continue;
+            }
+            let bn = format(bare(n[..]));
+            var clash: Option<String> = None;
+            var builtin = false;
+            for b in BUILTIN_FUNCS {
+                if b == bn {
+                    builtin = true;
+                }
+            }
+            if builtin {
+                clash = Some(format("`", bn, "` is a built-in function"));
+            } else if is_builtin_type(bn[..]) {
+                clash = Some(format("`", bn, "` is a built-in type"));
+            } else if let Some(f) = self.func_ids.get(&v.name.name) {
+                let fs = self.funcs[*f].span;
+                diags.push(self.twice(v.name.span, fs, n[..], format("`", n, "` is already a function"), "the function is defined here"));
+                continue;
+            } else if let Some(k) = self.global_ids.get(&v.name.name) {
+                let gs = self.globals[*k].span;
+                diags.push(self.twice(v.name.span, gs, n[..], format("variable `", n, "` is defined twice"), "first defined here"));
+                continue;
+            } else if let Some(at) = self.type_span(v.name.name) {
+                diags.push(self.twice(v.name.span, at, n[..], format("`", n, "` is already the name of a type or device"), "defined here"));
+                continue;
+            }
+            if let Some(m) = clash {
+                diags.error(v.name.span, format(m, ", so it can't name a variable"));
+                self.broken.push(v.name.name);
+                continue;
+            }
+            if let Some(at) = v.shared {
+                if !v.mutable {
+                    diags.push(
+                        Diag.error(at, format("`shared let ", n, "` would never change, so it needs no `shared`"))
+                        .note(None, format("`shared` is for variables that interrupt handlers and the main program both use: `shared var`")),
+                    );
+                }
+            }
+            if let Some(at) = v.extern_ {
+                if v.attrs.len > 0 {
+                    let a = self.tree.attrs[self.tree.ids[v.attrs.start]];
+                    diags.push(
+                        Diag.error(a.span, format("an `extern` variable takes no attributes: `", bn, "` is defined in C, which places and aligns it"))
+                        .note(Some(at), format("declared `extern` here"))
+                        .help(format("give the section or alignment in C (`__attribute__((section(\"...\")))`, `_Alignas(N)`)")),
+                    );
+                }
+            }
+            let ga = if v.extern_.is_some() { GlobalAttrs { section: None, align: None } } else { attrs.global_attrs(&self.tree, &self.sy, v.attrs, diags) };
+            self.global_ids.insert(v.name.name, self.globals.len);
+            self.globals.push(GlobalSig { name: n, ty: None, mutable: v.mutable, shared: v.shared.is_some(), span: v.name.span, decl: idx, attrs: ga, extern_: v.extern_.is_some() });
+        }
+    }
+
+    fn has_variant(self, e: i64, n: str) -> bool {
+        for v in self.tys.enums[e].variants.iter() {
+            if v.name == n {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `param_names`: a type parameter's name can't be a type's or an
+    /// item's, nor declared twice in one list.
+    pub fn param_names(var self, diags: *Diags) {
+        for pi in 0..self.tys.params.len {
+            if let ParamOf.Trait(_) = self.tys.params[pi].of {
+                continue;
+            }
+            let n = self.tys.params[pi].name.clone();
+            let span = self.tys.params[pi].span;
+            var why: Option<String> = None;
+            var at: Option<Span> = None;
+            if n == "Self" || n == "self" {
+                why = Some(format("it names the type of an `impl` block"));
+            } else if is_builtin_type(n[..]) || BuiltinStruct.from_name(n[..]).is_some() {
+                why = Some(format("it is a built-in type"));
+            } else if bound_named(n[..]).is_some() {
+                why = Some(format("it is the name of a bound (a trait from milestone W on)"));
+            } else {
+                let k = self.key_sym(n[..], span);
+                let nsym = self.sy.intern(n[..]);
+                if let Some(id) = self.struct_ids.get(&k) {
+                    why = Some(format("the struct `", n, "` has that name"));
+                    at = Some(self.struct_spans[*id]);
+                } else if let Some(id) = self.enum_ids.get(&k) {
+                    why = Some(format("the enum `", n, "` has that name"));
+                    at = Some(self.enum_spans[*id]);
+                } else if let Some(id) = self.device_ids.get(&nsym) {
+                    why = Some(format("the device `", n, "` has that name"));
+                    at = Some(self.device_spans[*id]);
+                } else if let Some(id) = self.func_ids.get(&k) {
+                    why = Some(format("the function `", n, "` has that name"));
+                    at = Some(self.funcs[*id].span);
+                } else if let Some(id) = self.global_ids.get(&k) {
+                    why = Some(format("the top-level variable `", n, "` has that name"));
+                    at = Some(self.globals[*id].span);
+                }
+            }
+            if let Some(w) = why {
+                var d = Diag.error(span, format("`", n, "` can't name a type parameter: ", w)).help(format("pick another name (type parameters are usually single capitals: `T`, `U`, `K`, `V`)"));
+                if let Some(a) = at {
+                    d = d.note(Some(a), format("it is declared here"));
+                }
+                diags.push(d);
+            }
+        }
+        var lists: [dyn][dyn]i64 = [];
+        for i in 0..self.struct_spans.len {
+            lists.push(self.tys.structs[i].params.clone());
+        }
+        for i in 0..self.enum_spans.len {
+            lists.push(self.tys.enums[i].params.clone());
+        }
+        for f in self.funcs.iter() {
+            lists.push(f.generics.clone());
+        }
+        var seen: [dyn]Span = [];
+        for list in lists.iter() {
+            for i in 0..list.len {
+                let p = list[i];
+                var q = -1;
+                for j in 0..i {
+                    if q < 0 && self.tys.params[list[j]].name == self.tys.params[p].name {
+                        q = list[j];
+                    }
+                }
+                if q < 0 {
+                    continue;
+                }
+                let ps = self.tys.params[p].span;
+                var dup = false;
+                for s in seen.iter() {
+                    if s.lo == ps.lo && s.hi == ps.hi {
+                        dup = true;
+                    }
+                }
+                if dup {
+                    continue;
+                }
+                seen.push(ps);
+                let qi = match self.tys.params[q].of {
+                    ParamOf.Impl(_) => true,
+                    _ => false,
+                };
+                let pi2 = match self.tys.params[p].of {
+                    ParamOf.Impl(_) => true,
+                    _ => false,
+                };
+                let pn = self.tys.params[p].name.clone();
+                let msg = if qi && !pi2 { format("the type parameter `", pn, "` is the `impl`'s already") } else { format("the type parameter `", pn, "` is declared twice") };
+                diags.push(Diag.error(ps, msg).note(Some(self.tys.params[q].span), format("it is declared here first")).help(format("rename one of them")));
+            }
+        }
+    }
+
+    /// Another module's item with a device's name.
+    pub fn device_clashes(var self, diags: *Diags) {
+        var clash: [dyn]ItemClash = [];
+        for k in self.mods.items.keys() {
+            let it = *self.mods.items.get(&k).unwrap();
+            let kn = merge.kind_name(it.kind);
+            if it.module != 0 && kn != "function" && self.device_ids.contains_key(&it.name) {
+                clash.push(ItemClash { span: it.span, key: k, kind: kn });
+            }
+        }
+        clash.sort_by_key(|c| c.span.lo);
+        for c in clash.iter() {
+            let key = self.text(c.key);
+            let name = bare(key);
+            let nsym = self.sy.find(name).unwrap();
+            let d = *self.device_ids.get(&nsym).unwrap();
+            diags.push(
+                Diag.error(c.span, format("the ", c.kind, " `", name, "` has the name of a device"))
+                .note(Some(self.device_spans[d]), format("the device `", name, "` is declared here"))
+                .note(None, format("devices are visible in every module, so their names can't be used for anything else")),
+            );
+        }
+    }
+}
+
+struct ItemClash {
+    span: Span,
+    key: i64,
+    kind: str,
+}
+
+pub let VIEW_STORAGE_NOTE: str = "views (`*T`, `[]T` and their `const` forms) live only in parameters, local variables and temporaries, so the compiler can check that none outlives what it views; store an index, an owner (`box T`, `box []T`, `[dyn]T`, String), or a raw pointer (`*raw T`, used in `unsafe`)";
+
+fn word_char(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 0x80
+}
+
+/// `rename_lifetime`: `'from` written `'to`, not inside a longer name.
+pub fn rename_lifetime(s: str, from: str, to: str) -> String {
+    let pat = format("'", from);
+    var out: String = [];
+    var at = 0;
+    while true {
+        let i = find_from(s, pat[..], at);
+        if i < 0 {
+            break;
+        }
+        append(&out, s[at..i]);
+        let j = i + pat.len;
+        if j < s.len && word_char(s[j]) {
+            append(&out, pat[..]);
+        } else {
+            append(&out, "'");
+            append(&out, to);
+        }
+        at = j;
+    }
+    append(&out, s[at..]);
+    out
+}
+
+impl Names {
+    /// Is every view a value of `t` holds a `str`?
+    fn only_strs(var self, t: i64) -> bool {
+        match self.tys.ty(t) {
+            Type.Str => true,
+            Type.Tagged(id) => match self.tys.generic_args(id) {
+                Some(args) => {
+                    for a in args {
+                        if self.tys.view_like(a) && !self.only_strs(a) {
+                            return false;
+                        }
+                    }
+                    true
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn lt_elem(var self, e: i64) -> String {
+        if e == types.STR {
+            return format("str");
+        }
+        self.lt_text(e, true)
+    }
+
+    /// `lt_text`: a type written with the lifetime `'a` on its views.
+    pub fn lt_text(var self, t: i64, storage: bool) -> String {
+        match self.tys.ty(t) {
+            Type.Str => return if storage { format("str") } else { format("str<'a>") },
+            Type.Ptr(e, View.Mut) => {
+                let x = self.lt_elem(e);
+                return format("*'a ", x);
+            }
+            Type.Ptr(e, View.Const) => {
+                let x = self.lt_elem(e);
+                return format("*'a const ", x);
+            }
+            Type.Slice(e, View.Mut) => {
+                let x = self.lt_elem(e);
+                return format("[]'a ", x);
+            }
+            Type.Slice(e, View.Const) => {
+                let x = self.lt_elem(e);
+                return format("[]'a const ", x);
+            }
+            Type.Dyn(e) => {
+                let x = self.lt_elem(e);
+                return format("[dyn]", x);
+            }
+            Type.Array(e, n) => {
+                let x = self.lt_elem(e);
+                return format("[", n, "]", x);
+            }
+            Type.Struct(id) if self.tys.structs[id].tuple => {
+                var fs: [dyn]String = [];
+                for f in self.tys.sfields(id) {
+                    fs.push(self.lt_text(f, false));
+                }
+                if fs.len == 1 {
+                    return format("(", fs[0], ",)");
+                }
+                return format("(", join(fs[..], ", "), ")");
+            }
+            Type.Tagged(id) if self.tys.enums[id].generic.is_some() => {
+                let g = self.tys.enums[id].generic.unwrap();
+                let name = match g.b {
+                    Builtin.Option => "Option",
+                    Builtin.Result => "Result",
+                };
+                var xs: [dyn]String = [];
+                for a in self.tys.elems(g.args) {
+                    xs.push(self.lt_text(a, false));
+                }
+                return format(name, "<", join(xs[..], ", "), ">");
+            }
+            _ => {}
+        }
+        if self.tys.view_struct(t) {
+            let shown = self.tys.show(t);
+            let code = match self.tys.ty(t) {
+                Type.Struct(id) => match self.tys.structs[id].inst {
+                    Some(i) => owner_struct(i.tm),
+                    None => owner_struct(id),
+                },
+                Type.Tagged(id) => match self.tys.enums[id].inst {
+                    Some(i) => owner_enum(i.tm),
+                    None => owner_enum(id),
+                },
+                Type.Enum(id) => match self.tys.enums[id].inst {
+                    Some(i) => owner_enum(i.tm),
+                    None => owner_enum(id),
+                },
+                _ => -1,
+            };
+            let lts = if code >= 0 && self.lt_two.contains(&code) { "'a, 'a" } else { "'a" };
+            let k = find_from(shown[..], "<", 0);
+            if k >= 0 {
+                return format(shown[..k], "<", lts, ", ", shown[k + 1..]);
+            }
+            return format(shown, "<", lts, ">");
+        }
+        self.tys.show(t)
+    }
+
+    /// `one_input`: a function returning a view has one view parameter
+    /// (or names its lifetimes).
+    pub fn one_input(var self, params: []const i64, ret: i64, span: Span, what: str, names: Option<[]const String>, refined: bool, diags: *Diags) {
+        if !self.tys.view_like(ret) {
+            return;
+        }
+        var views: [dyn]i64 = [];
+        if refined {
+            match self.tys.view_sources(params, ret) {
+                Some(v) => views = v,
+                None => {}
+            }
+        } else {
+            for i in 0..params.len {
+                if self.tys.view_like(params[i]) {
+                    views.push(i);
+                }
+            }
+        }
+        let r = self.tys.show(ret);
+        let rule = "a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)";
+        var msg: String = [];
+        if views.len == 1 {
+            return;
+        }
+        if views.len == 0 {
+            if self.only_strs(ret) {
+                return;
+            }
+            msg = format(what, " returns a view (", r, "), but has no view parameter for it to view");
+        } else {
+            var list: String = [];
+            if let Some(ns) = names {
+                var xs: [dyn]String = [];
+                for i in views.iter() {
+                    xs.push(format("`", ns[*i], "`"));
+                }
+                list = format(" (", join(xs[..], ", "), ")");
+            }
+            msg = format(what, " returns a view (", r, "), but has ", views.len, " view parameters it could view", list, ": callers couldn't tell which one the result views");
+        }
+        let fix = if self.tys.lts_owner(ret) || (self.tys.owning_view_value(ret) && !self.tys.view_struct(ret)) {
+            "return an index (or several), an owner holding no views (a String, a `[dyn]` of indexes), or split the function so that one view parameter is left"
+        } else {
+            "return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left"
+        };
+        var d = Diag.error(span, msg).note(None, format(rule)).note(None, format(fix));
+        if views.len > 1 && refined && !self.no_lt_help {
+            // `what` without its backquotes, its last `.` or `:` part.
+            var f = what;
+            while f.len > 0 && f[0] == '`' {
+                f = f[1..];
+            }
+            while f.len > 0 && f[f.len - 1] == '`' {
+                f = f[..f.len - 1];
+            }
+            var cut = 0;
+            for i in 0..f.len {
+                if f[i] == '.' || f[i] == ':' {
+                    cut = i + 1;
+                }
+            }
+            f = f[cut..];
+            var ps: [dyn]String = [];
+            if let Some(ns) = names {
+                let n = if params.len < ns.len { params.len } else { ns.len };
+                for i in 0..n {
+                    var isv = false;
+                    for v in views.iter() {
+                        if *v == i {
+                            isv = true;
+                        }
+                    }
+                    let tt = if isv { self.lt_text(params[i], false) } else { self.tys.show(params[i]) };
+                    ps.push(format(ns[i], ": ", tt));
+                }
+            }
+            var generic = self.tys.has_param(ret);
+            for p in params {
+                if self.tys.has_param(p) {
+                    generic = true;
+                }
+            }
+            let gens = if generic { "<'a, ..>" } else { "<'a>" };
+            let rt = self.lt_text(ret, false);
+            var help = format("`fn ", f, gens, "(", join(ps[..], ", "), ") -> ", rt, "`");
+            var c: u8 = 'a';
+            var pick: Option<String> = None;
+            while c <= 'z' && pick.is_none() {
+                var name: String = [];
+                diag.push_byte(&name, c);
+                var taken = false;
+                for t in self.lt_taken.iter() {
+                    if *t == name {
+                        taken = true;
+                    }
+                }
+                if !taken {
+                    pick = Some(name);
+                }
+                c += 1;
+            }
+            if let Some(n) = pick {
+                if n != "a" {
+                    help = rename_lifetime(help[..], "a", n[..]);
+                }
+            }
+            d = d.help(format("or name the lifetime the result lives for, on the result and on the parameters it may view: ", help));
+        }
+        diags.push(d);
+    }
+
+    pub fn no_view_in(var self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
+        if !self.valueless(t, span, what, diags) {
+            return false;
+        }
+        if !self.tys.view_like(t) || t == types.STR {
+            return true;
+        }
+        let shown = self.tys.show(t);
+        var d = Diag.error(span, format(""));
+        if self.tys.owning_view_value(t) && !self.tys.view_struct(t) {
+            d = Diag.error(span, format(what, " can't be ", types.a_code(shown[..]), ": it holds views, so it lives only where views live"))
+                .note(None, format("an owner holding views is a view itself: it lives only in parameters, local variables, temporaries and marked structs' fields, so the compiler can check that none outlives what it views"))
+                .help(format("keep it in a local variable (or a marked struct's field), or store owners (a String) or indexes instead of the views"));
+        } else if self.tys.is_view(t) {
+            d = Diag.error(span, format(what, " can't be a view (", shown, ")")).note(None, format(VIEW_STORAGE_NOTE));
+        } else if self.tys.view_struct(t) {
+            d = Diag.error(span, format(what, " can't be a view (", shown, ")")).note(None, format(VIEW_STORAGE_NOTE)).help(format("keep indexes into the text, or a String"));
+        } else if self.tys.is_tuple(t) {
+            d = Diag.error(span, format(what, " can't be the tuple ", shown, ": it holds a view, so it is a view itself"))
+                .note(None, format(VIEW_STORAGE_NOTE))
+                .help(format("store a struct instead (its str fields hold static strings), or indexes instead of the views"));
+        } else {
+            d = Diag.error(span, format(what, " can't be ", types.a_type(shown[..]), ": it holds a view, so it is a view itself"))
+                .note(None, format(VIEW_STORAGE_NOTE))
+                .help(format("store an `Option` of an index or of an owner instead (`Option<i64>`, `Option<String>`)"));
+        }
+        diags.push(d);
+        false
+    }
+
+    pub fn no_view_in_owner(var self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
+        if self.tys.lts_elem(t) {
+            return self.valueless(t, span, what, diags);
+        }
+        self.no_view_in(t, span, what, diags)
+    }
+
+    pub fn valueless(self, t: i64, span: Span, what: str, diags: *Diags) -> bool {
+        if t == types.UNIT {
+            diags.push(
+                Diag.error(span, format(what, " can't be (): it holds nothing"))
+                .note(None, format("`()` is the type of a function that returns nothing; its one value, `()`, needs no storage"))
+                .help(format("leave it out (`Result<(), E>` and `Option<()>` hold it where a value is needed)")),
+            );
+            return false;
+        }
+        if t == types.NEVER {
+            diags.push(Diag.error(span, format(what, " can't be !: `!` is only a function's result type")).note(None, format("`-> !` says that a function never returns (as `os.exit`); there is no value of type `!`")));
+            return false;
+        }
+        true
+    }
+}
+
+/// `xs.join(sep)`.
+pub fn join(xs: []const String, sep: str) -> String {
+    var out: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&out, sep);
+        }
+        append(&out, xs[i][..]);
+    }
+    out
+}
+
+// ---- resolving written types (names.rs's `resolve_in`) ------------------------
+
+/// names.rs's `Scope`: the type parameters in scope (a `Tys` list of
+/// parameter ids), `Self`'s type (-1: none), and whether directly behind a
+/// view.
+pub struct Scope {
+    params: i64,
+    self_ty: i64,
+    behind_ptr: bool,
+}
+
+pub fn no_scope() -> Scope {
+    Scope { params: types.NIL, self_ty: -1, behind_ptr: false }
+}
+
+/// An `Option`'s, `Result`'s or tuple's type arguments, judged once
+/// layouts are ready (`b`: -1 a tuple, else a `Builtin`).
+pub struct PendMixed {
+    b: i64,
+    args: i64,
+    span: Span,
+}
+
+/// names.rs's `Edge`.
+pub struct Edge {
+    from: i64,
+    to: i64,
+    growing: bool,
+    span: Span,
+    what: String,
+    arg: i64,
+    undecided: bool,
+    auto: bool,
+}
+
+pub let FORMATTER_USE: str = "a `fmt`'s `f` is only written to (`f.write(...)`, `f.write_debug(...)`) or passed on to a `*Formatter` parameter (another value's `fmt`)";
+
+fn dyn_pointer_kind(span: Span) -> Diag {
+    Diag.error(span, format("a trait object is `box dyn`, `*dyn` or `*const dyn`")).note(None, format("a raw pointer and a slice point to values of one known type; a trait object is a pointer and a table of methods"))
+}
+
+fn view_kw(kw: ast.ViewKw) -> View {
+    match kw {
+        ast.ViewKw.Plain => View.Mut,
+        ast.ViewKw.Const => View.Const,
+        ast.ViewKw.Raw => View.Raw,
+    }
+}
+
+pub fn raw_view_struct(shown: str, span: Span) -> Diag {
+    Diag.error(span, format("a raw pointer can't point to ", types.a_code(shown), ": it holds views, which a raw pointer would let outlive what they view"))
+        .note(None, format("a view struct lives only in locals, parameters and temporaries, where the compiler checks that its views don't outlive what they view"))
+        .help(format("keep indexes into the text, or a String, in what the raw pointer points to"))
+}
+
+pub fn length_names_param(at: Span) -> Diag {
+    Diag.error(at, format("an array's length can't depend on a type parameter: Kl has no const generics"))
+        .note(None, format("a fixed array's length is one constant, the same for every instance; `size_of(T)` is a constant only per instance"))
+        .help(format("use a `[dyn]T` (`alloc([]u8, size_of(T))` makes a `box []u8` of that length)"))
+}
+
+let MAX_LEN: u64 = 9223372036854775807;
+
+impl Names {
+    fn scope_param(self, sc: Scope, n: str) -> Option<i64> {
+        for p in self.tys.elems(sc.params) {
+            if self.tys.params[p].name == n {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    fn formatter_view(self, t: i64) -> bool {
+        match self.tys.ty(t) {
+            Type.Ptr(e, View.Mut | View.Const) => e == types.FORMATTER,
+            _ => false,
+        }
+    }
+
+    fn formatter_held(var self, outer: i64, parts: []const i64, span: Span, diags: *Diags) -> bool {
+        var any = false;
+        for p in parts {
+            if self.formatter_view(p) {
+                any = true;
+            }
+        }
+        if !any {
+            return false;
+        }
+        let shown = self.tys.show(outer);
+        diags.push(Diag.error(span, format("a `*Formatter` can't be held in another value, and this is ", types.a_code(shown[..]))).note(None, format(FORMATTER_USE)));
+        true
+    }
+
+    /// `names_seen`: the names module `at`'s text may write for `keys`.
+    pub fn names_seen(self, at: Span, keys: []const i64) -> [dyn]String {
+        let m = self.mods.at(at.lo as i64);
+        let has_prefix = m != 0 && m < self.mods.list.len;
+        let prefix = if has_prefix { format(self.mods.list[m].name, ".") } else { format("") };
+        var out: [dyn]String = [];
+        for k in keys {
+            let ks = self.text(k);
+            if contains(ks, "::") {
+                continue;
+            }
+            if has_prefix {
+                if starts_with(ks, prefix[..]) && !contains(ks[prefix.len..], ".") {
+                    out.push(format(ks[prefix.len..]));
+                }
+            } else if !contains(ks, ".") {
+                out.push(format(ks));
+            }
+            if m < self.mods.imports.len {
+                for n in self.mods.imports[m].keys() {
+                    if self.mods.imports[m].get(&n).unwrap().key == k {
+                        out.push(format(self.text(n)));
+                    }
+                }
+            }
+        }
+        out.sort();
+        var uniq: [dyn]String = [];
+        for i in 0..out.len {
+            if i == 0 || out[i] != out[i - 1] {
+                uniq.push(out[i].clone());
+            }
+        }
+        uniq
+    }
+
+    pub fn hides_prelude(self, m: i64, n: str) -> bool {
+        if m < 0 || m >= self.mods.list.len {
+            return false;
+        }
+        let own = if m == 0 { format(n) } else { format(self.mods.list[m].name, ".", n) };
+        if let Some(s) = self.sy.find(own[..]) {
+            if self.mods.keys.contains(&s) {
+                return true;
+            }
+        }
+        if let Some(s) = self.sy.find(n) {
+            if m < self.mods.imports.len && self.mods.imports[m].contains_key(&s) {
+                return true;
+            }
+            if self.mods.devices.contains(&s) {
+                return true;
+            }
+        }
+        for u in self.mods.list[m].uses.iter() {
+            if u.name == n {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `array_len` at collection: a literal length, else pending (`const`).
+    fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
+        let x = self.tree.exprs[e];
+        var v: Option<Wide> = None;
+        match x.kind {
+            ast.ExprKind.Int(w) => v = Some(w),
+            ast.ExprKind.Unary(ast.UnOp.Neg, y) => match self.tree.exprs[y].kind {
+                ast.ExprKind.Int(w) => v = Some(w.neg()),
+                _ => {}
+            },
+            _ => {}
+        }
+        let Some(w) = v else {
+            self.tys.pending(Pend.Const);
+            self.pend_ctx(Pend.Const);
+            return None;
+        };
+        if ovf.negative(w) {
+            var s: String = [];
+            w.sdec(&s);
+            diags.error(x.span, format("an array length can't be negative (this one is ", s, ")"));
+            return None;
+        }
+        if w.lo > MAX_LEN {
+            diags.push(Diag.error(x.span, format("the array length ", w.lo, " is too large")).note(None, format("an array's `.len` is an i64, so the largest length is ", MAX_LEN)));
+            return None;
+        }
+        Some(w.lo)
+    }
+
+    pub fn ty_names(self, t: i64, names: []const String) -> bool {
+        let te = self.tree.types[t];
+        match te.kind {
+            ast.TypeKind.Name(n) => {
+                let s = self.text(n);
+                for i in 0..names.len {
+                    if names[i] == s {
+                        return true;
+                    }
+                }
+                false
+            }
+            ast.TypeKind.Array(n, e) => self.expr_names_type(n, names) || self.ty_names(e, names),
+            ast.TypeKind.Slice(e, _) => self.ty_names(e, names),
+            ast.TypeKind.Ptr(e, _) => self.ty_names(e, names),
+            ast.TypeKind.Box(e) => self.ty_names(e, names),
+            ast.TypeKind.Dyn(e) => self.ty_names(e, names),
+            ast.TypeKind.Fn(ps, r) => {
+                for i in 0..ps.len {
+                    if self.ty_names(self.tree.ids[ps.start + i], names) {
+                        return true;
+                    }
+                }
+                match r {
+                    Some(r) => self.ty_names(r, names),
+                    None => false,
+                }
+            }
+            ast.TypeKind.Generic(_, args) => self.list_names(args, names),
+            ast.TypeKind.Tuple(args) => self.list_names(args, names),
+            ast.TypeKind.Unit | ast.TypeKind.Never => false,
+            ast.TypeKind.Qualified(t2, b, _) => {
+                if self.ty_names(t2, names) {
+                    return true;
+                }
+                let br = self.tree.bounds[b];
+                for i in 0..br.args.len {
+                    if self.ty_names(self.tree.ids[br.args.start + i], names) {
+                        return true;
+                    }
+                }
+                false
+            }
+            ast.TypeKind.Object(b) => {
+                let br = self.tree.bounds[b];
+                for i in 0..br.args.len {
+                    if self.ty_names(self.tree.ids[br.args.start + i], names) {
+                        return true;
+                    }
+                }
+                for i in 0..br.bindings.len {
+                    let bd = self.tree.bindings[self.tree.ids[br.bindings.start + i]];
+                    if self.ty_names(bd.ty, names) {
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    fn list_names(self, args: List, names: []const String) -> bool {
+        for i in 0..args.len {
+            if self.ty_names(self.tree.ids[args.start + i], names) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `expr_names_type`: does a length expression name one of `names`
+    /// as a type (`size_of(T)`)?
+    fn expr_names_type(self, e: i64, names: []const String) -> bool {
+        match self.tree.exprs[e].kind {
+            ast.ExprKind.Layout(_, t, _) => self.ty_names(t, names),
+            ast.ExprKind.Unary(_, x) => self.expr_names_type(x, names),
+            ast.ExprKind.Cast(x, _) => self.expr_names_type(x, names),
+            ast.ExprKind.Binary(_, a, b) => self.expr_names_type(a, names) || self.expr_names_type(b, names),
+            _ => false,
+        }
+    }
+
+    fn needs_args(self, n: str, params: []const i64, span: Span, diags: *Diags) {
+        var names: [dyn]String = [];
+        for p in params {
+            names.push(self.tys.params[p].name.clone());
+        }
+        let s = if params.len == 1 { "" } else { "s" };
+        diags.push(Diag.error(span, format("`", n, "` needs its type argument", s, ": `", n, "<", join(names[..], ", "), ">`")).note(None, format("`", n, "` is generic: each use of it names the type", s, " it holds")));
+    }
+
+    fn holds_views_iter(self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        match self.tys.ty(t) {
+            Type.Struct(id) => {
+                let tm = match self.tys.structs[id].inst {
+                    Some(i) => i.tm,
+                    None => id,
+                };
+                let name = self.tys.structs[tm].name[..];
+                if starts_with(name, "$iter.") {
+                    let rest = name[6..];
+                    for v in V_TYPES {
+                        if v == rest {
+                            return true;
+                        }
+                    }
+                }
+                if let Some(i) = self.tys.structs[id].inst {
+                    for a in self.tys.elems(i.args) {
+                        if self.holds_views_iter(a, depth + 1) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                if let Some(g) = self.tys.enums[id].generic {
+                    for a in self.tys.elems(g.args) {
+                        if self.holds_views_iter(a, depth + 1) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.Ptr(_, _) | Type.Slice(_, _) | Type.Dyn(_) | Type.Array(_, _) => self.holds_views_iter(self.tys.inner(t).unwrap(), depth + 1),
+            _ => false,
+        }
+    }
+
+    /// `type_arg_ok`.
+    pub fn type_arg_ok(var self, t: i64, span: Span, diags: *Diags) -> bool {
+        let why = self.tys.storable_arg(t);
+        if why == 0 {
+            return true;
+        }
+        var d = Diag.error(span, format(""));
+        if why == 1 && t == types.UNIT {
+            d = Diag.error(span, format("`()` holds nothing, so it can't be a type argument"))
+                .note(None, format("a generic item may store, pass and box its type parameters, which `()` can't be"))
+                .help(format("`Option<()>` and `Result<(), E>` accept it"));
+        } else if why == 1 {
+            d = Diag.error(span, format("`!` has no value, so it can't be a type argument")).note(None, format("`!` is only a function's result type, for a function that never returns"));
+        } else {
+            let shown = self.tys.show(t);
+            let what = if self.tys.is_view(t) { format("`", shown, "` is a view") } else { format("`", shown, "` holds a view") };
+            let is_dynptr = match self.tys.ty(t) {
+                Type.DynPtr(_, _) => true,
+                _ => false,
+            };
+            let help = if t == types.STR {
+                "use `String`, or write the function for `str`"
+            } else if is_dynptr {
+                "a `*dyn` is a plain view: wrap it in a closure (`|x| d(x)`), or take the trait object as a parameter of its own (`*const dyn ..`)"
+            } else if self.tys.lts_owner(t) {
+                "write the function for this type, or keep its elements in an owner that holds no views (indexes, Strings)"
+            } else {
+                "pass a view of the parameter instead (`*const T`, `[]const T`), or an owner"
+            };
+            d = Diag.error(span, format(what, ", and a type parameter stands for a type that can be stored"))
+                .note(None, format("a generic body may store its `T` (in a field, an array, a `box`), and a view can't be stored: it lives only in parameters, locals and temporaries"));
+            if self.holds_views_iter(t, 0) {
+                let collect = "collect the values and pass an owning iterator (`xs.into_iter()`)";
+                var h = format(collect);
+                if !self.lib_callee {
+                    if let Some(x) = self.tys.iter_fn_help(t) {
+                        h = x;
+                    }
+                }
+                let note = if self.tys.pva_writable(t) {
+                    "a writable view (`iter_mut()`'s) reaches klc's own adapters and consumers only: a generic function or type of yours doesn't take one yet (plan §38.38, LT2w)"
+                } else {
+                    "klc's borrowing iterators reach klc's adapters, consumers and your generic code, but not klc's other templates yet (plan §38.37, LD617)"
+                };
+                d = d.note(None, format(note)).help(h);
+            } else {
+                d = d.help(format(help));
+            }
+        }
+        diags.push(d);
+        false
+    }
+
+    pub fn in_j_region(self, span: Span) -> bool {
+        for r in self.mods.j_regions.iter() {
+            if r.lo <= span.lo && span.lo < r.hi {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `generic`: `Option<T>` or `Result<T, E>`.
+    pub fn generic(var self, b: Builtin, args: i64, span: Span, diags: *Diags) -> i64 {
+        if !self.layouts_ready {
+            self.pending_mixed.push(PendMixed { b: b as i64, args: args, span: span });
+        } else if self.mixed(b as i64, args, span, diags) {
+            return types.ERROR;
+        }
+        for t in self.tys.elems(args) {
+            if t == types.NEVER {
+                let s = self.tys.show(t);
+                diags.error(span, format("`", b.name(), "` can't hold ", s));
+                return types.ERROR;
+            }
+        }
+        let j = self.in_j_region(span) && !self.tys.j_ctx;
+        if j {
+            self.tys.j_ctx = true;
+        }
+        let id = self.tys.intern_enum(b, args);
+        if j {
+            self.tys.j_ctx = false;
+        }
+        self.tys.tagged(id)
+    }
+
+    pub fn tuple(var self, elems: i64, span: Span, diags: *Diags) -> i64 {
+        if !self.layouts_ready {
+            self.pending_mixed.push(PendMixed { b: -1, args: elems, span: span });
+        } else if self.mixed(-1, elems, span, diags) {
+            return types.ERROR;
+        }
+        let id = self.tys.tuple(elems);
+        self.tys.struct_ty(id)
+    }
+
+    /// `mixed`: an owner and a view in one tuple, `Option` or `Result`.
+    fn mixed(var self, b: i64, args: i64, span: Span, diags: *Diags) -> bool {
+        let ts = self.tys.elems(args);
+        var owner = -1;
+        var viewer = -1;
+        for t in ts.iter() {
+            if owner < 0 && self.tys.owns(*t) {
+                owner = *t;
+            }
+            if viewer < 0 && self.tys.view_like(*t) {
+                viewer = *t;
+            }
+        }
+        if owner < 0 || viewer < 0 {
+            return false;
+        }
+        var any_ovv = false;
+        var any_vi = false;
+        for t in ts.iter() {
+            if self.tys.owning_view_value(*t) {
+                any_ovv = true;
+            }
+            if self.tys.view_instance(*t) {
+                any_vi = true;
+            }
+        }
+        if any_ovv && !any_vi {
+            return false;
+        }
+        var both = -1;
+        for t in ts.iter() {
+            if both < 0 && self.tys.owns(*t) && self.tys.view_instance(*t) {
+                both = *t;
+            }
+        }
+        if both >= 0 {
+            let what = if b < 0 {
+                format("a tuple")
+            } else if b == Builtin.Option as i64 {
+                format("an `Option`")
+            } else {
+                format("a `Result`")
+            };
+            let iter = self.tys.is_iterator(both);
+            var cs: [dyn]i64 = [];
+            self.tys.held_closures(both, &cs);
+            let sb = self.tys.show(both);
+            let error = Diag.error(span, format(what, " can't hold ", if iter { "this iterator" } else { "this value" }, ", which is both an owner and a view: `", sb, "`"));
+            if cs.len == 0 {
+                diags.push(error.note(None, format("it owns memory and holds a view; a tuple, `Option` or `Result` can't be both")).help(format("keep it in a local variable of its own, or hold owners (a String) or indexes instead of the views")));
+            } else {
+                let n = if iter {
+                    "an iterator is an owner (it moves), and one holding a closure that holds a view is a view too; a tuple, `Option` or `Result` can't be both"
+                } else {
+                    "it owns memory and holds a closure that holds a view; a tuple, `Option` or `Result` can't be both"
+                };
+                diags.push(error.note(None, format(n)).help(format("use it where it is made (`.sum()`, a `for` loop), or give its closure what it needs by value (`move`)")));
+            }
+            return true;
+        }
+        let so = self.tys.show(owner);
+        let sv = self.tys.show(viewer);
+        if b < 0 {
+            diags.push(
+                Diag.error(span, format("a tuple can't hold both an owner (", so, ") and a view (", sv, ")"))
+                .note(None, format("a tuple holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both"))
+                .help(format("make the view an owner (a String instead of a str), or return an index instead of the view")),
+            );
+            return true;
+        }
+        let bn = if b == Builtin.Option as i64 { "Option" } else { "Result" };
+        diags.push(
+            Diag.error(span, format("a `", bn, "` can't hold both an owner (", so, ") and a view (", sv, ")"))
+            .note(None, format("an `Option` or `Result` holding an owner is an owner (it moves), and one holding a view is a view (it lives only in parameters, locals and temporaries); one type can't be both"))
+            .help(format("make the error an owner too (a String, an enum of codes), or return an index instead of the view")),
+        );
+        true
+    }
+
+    pub fn mixed_later(var self, diags: *Diags) {
+        let pending = take(&self.pending_mixed);
+        for p in pending.iter() {
+            self.mixed(p.b, p.args, p.span, diags);
+        }
+    }
+
+    pub fn collect_params(var self, t: i64, out: *[dyn]i64) {
+        match self.tys.ty(t) {
+            Type.Param(p) => {
+                for q in out.iter() {
+                    if *q == p {
+                        return;
+                    }
+                }
+                out.push(p);
+            }
+            Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => {
+                let e = self.tys.inner(t).unwrap();
+                self.collect_params(e, out);
+            }
+            Type.Fn(ps, r) => {
+                for x in self.tys.elems(ps) {
+                    self.collect_params(x, out);
+                }
+                self.collect_params(r, out);
+            }
+            Type.Struct(id) if self.tys.structs[id].tuple || self.tys.structs[id].generic.is_some() => {
+                for f in self.tys.sfields(id) {
+                    self.collect_params(f, out);
+                }
+            }
+            Type.Tagged(id) if self.tys.enums[id].generic.is_some() => {
+                let g = self.tys.enums[id].generic.unwrap();
+                for a in self.tys.elems(g.args) {
+                    self.collect_params(a, out);
+                }
+            }
+            _ => {
+                if let Some(gp) = self.tys.generic_parts(t) {
+                    for a in self.tys.elems(gp.args) {
+                        self.collect_params(a, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
+let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
+
+impl Names {
+    fn te_list(self, l: List) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for i in 0..l.len {
+            out.push(self.tree.ids[l.start + i]);
+        }
+        out
+    }
+
+    /// `user_generic`: a program's generic struct or enum, with arguments.
+    fn user_generic(var self, name: Ident, args: []const i64, ts: []const i64, span: Span, sc: Scope, diags: *Diags) -> i64 {
+        let n = format(self.text(name.name));
+        let k = self.key_sym(n[..], name.span);
+        var params: [dyn]i64 = [];
+        var is_enum = false;
+        var id = -1;
+        if self.scope_param(sc, n[..]).is_some() {
+            diags.push(Diag.error(span, format("`", n, "` is a type parameter, and takes no type arguments")).note(None, format("Kl's type parameters stand for types, not for generic types")));
+            return types.ERROR;
+        } else if let Some(s) = self.struct_ids.get(&k) {
+            id = *s;
+            params = self.tys.structs[id].params.clone();
+        } else if let Some(e) = self.enum_ids.get(&k) {
+            id = *e;
+            is_enum = true;
+            params = self.tys.enums[id].params.clone();
+        } else if self.is_broken(k) {
+            return types.ERROR;
+        } else if is_builtin_type(n[..]) || n == "Self" {
+            diags.push(Diag.error(span, format("`", n, "` takes no type arguments")));
+            return types.ERROR;
+        } else {
+            match self.module_note(n[..], name.span, "type") {
+                Some(d) => diags.push(d),
+                None => diags.push(Diag.error(name.span, format("unknown type `", n, "`"))),
+            }
+            return types.ERROR;
+        }
+        if params.len == 0 {
+            var d = Diag.error(span, format("`", n, "` takes no type arguments")).note(None, format("`", n, "` isn't generic: it is declared without type parameters"));
+            if BuiltinStruct.from_name(n[..]).is_some() {
+                d = d.note(None, format("this program's own type `", n, "` takes the name of the built-in `", n, "<T>`: rename it to write both"));
+            }
+            diags.push(d);
+            return types.ERROR;
+        }
+        if ts.len != params.len {
+            var want: [dyn]String = [];
+            for p in params.iter() {
+                want.push(self.tys.params[*p].name.clone());
+            }
+            diags.push(Diag.error(span, format("`", n, "` takes ", params.len, " type argument", if params.len == 1 { "" } else { "s" }, ", `", n, "<", join(want[..], ", "), ">`, but ", ts.len, " ", if ts.len == 1 { "was" } else { "were" }, " given")));
+            return types.ERROR;
+        }
+        var ok = true;
+        let tmpl_ok = if is_enum {
+            !starts_with(self.tys.enums[id].name[..], "$") || self.tys.enums[id].views
+        } else {
+            !starts_with(self.tys.structs[id].name[..], "$") || self.tys.structs[id].views
+        };
+        var admitted = false;
+        for i in 0..ts.len {
+            let t = ts[i];
+            if tmpl_ok && self.tys.is_pva(t) && !self.tys.pva_writable(t) && !self.tys.closure_held(t) {
+                admitted = true;
+                continue;
+            }
+            let a = self.tree.types[args[i]].span;
+            if !self.type_arg_ok(t, a, diags) {
+                ok = false;
+            }
+        }
+        if !ok {
+            return types.ERROR;
+        }
+        for t in ts {
+            if self.tys.contains_error(t) {
+                return types.ERROR;
+            }
+        }
+        if self.layouts_ready && sc.params != types.NIL {
+            for i in 0..params.len {
+                let a = ts[i];
+                var ps: [dyn]i64 = [];
+                self.collect_params(a, &ps);
+                for p in ps.iter() {
+                    let pt = self.tys.param(*p);
+                    self.expansion_edges.push(Edge { from: *p, to: params[i], growing: a != pt, span: span, what: n.clone(), arg: a, undecided: false, auto: false });
+                }
+            }
+        }
+        let al = self.tys.list(ts);
+        var t = types.ERROR;
+        if is_enum {
+            let inst = self.tys.enum_instance(id, al);
+            t = self.tys.enum_ty(inst);
+        } else {
+            let inst = self.tys.struct_instance(id, al);
+            t = self.tys.struct_ty(inst);
+        }
+        if admitted {
+            self.tys.lt2u_mark(t);
+        }
+        t
+    }
+
+    /// `resolve_in`: a written type, in scope `sc`. Trait objects are
+    /// SH4b's (pending); a non-literal array length is pending `const`.
+    pub fn resolve_in(var self, te_id: i64, sc: Scope, diags: *Diags) -> i64 {
+        let te = self.tree.types[te_id];
+        let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
+        match te.kind {
+            ast.TypeKind.Name(nsym) => {
+                let n = format(self.text(nsym));
+                if contains(n[..], ".") {
+                    if let Some(pp) = self.projection_parts(n[..], te.span, sc) {
+                        // The names' spans from the end (the base may be
+                        // written otherwise than it reads).
+                        var nms: [dyn]String = [];
+                        var start = 0;
+                        let r = pp.rest[..];
+                        for i in 0..r.len + 1 {
+                            if i == r.len || r[i] == '.' {
+                                nms.push(format(r[start..i]));
+                                start = i + 1;
+                            }
+                        }
+                        var rspans: [dyn]Span = [];
+                        var hi = te.span.hi as i64;
+                        let lo0 = te.span.lo as i64;
+                        var k = nms.len;
+                        while k > 0 {
+                            k -= 1;
+                            var lo = hi - nms[k].len;
+                            if lo < lo0 {
+                                lo = lo0;
+                            }
+                            rspans.push(Span.new(lo, hi));
+                            hi = lo - 1;
+                            if hi < lo0 {
+                                hi = lo0;
+                            }
+                        }
+                        var spans: [dyn]Span = [];
+                        var q = rspans.len;
+                        while q > 0 {
+                            q -= 1;
+                            spans.push(rspans[q]);
+                        }
+                        var base_hi = te.span.hi as i64;
+                        if spans.len > 0 {
+                            base_hi = spans[0].lo as i64 - 1;
+                            if base_hi < lo0 {
+                                base_hi = lo0;
+                            }
+                        }
+                        var t = self.resolve_name(pp.base[..], Span.new(lo0, base_hi), sc, diags);
+                        for j in 0..nms.len {
+                            if self.tys.contains_error(t) {
+                                return types.ERROR;
+                            }
+                            t = self.project_named(t, nms[j][..], spans[j], diags);
+                        }
+                        return t;
+                    }
+                }
+                return self.resolve_name(n[..], te.span, sc, diags);
+            }
+            ast.TypeKind.Qualified(x, b, ns) => {
+                return self.resolve_qualified(x, self.tree.bounds[b], ns, te.span, sc, diags);
+            }
+            ast.TypeKind.Array(nx, elem_te) => {
+                var names: [dyn]String = [];
+                for p in self.tys.elems(sc.params) {
+                    names.push(self.tys.params[p].name.clone());
+                }
+                if names.len > 0 && self.expr_names_type(nx, names[..]) {
+                    diags.push(length_names_param(self.tree.exprs[nx].span));
+                    return types.ERROR;
+                }
+                let len = self.array_len(nx, diags);
+                let elem = self.resolve_in(elem_te, sci, diags);
+                self.no_view_in_owner(elem, self.tree.types[elem_te].span, "an array's elements", diags);
+                return match len {
+                    Some(l) => self.tys.mk(Type.Array(elem, l)),
+                    None => types.ERROR,
+                };
+            }
+            ast.TypeKind.Slice(elem, k) => {
+                if self.is_object(elem) {
+                    diags.push(dyn_pointer_kind(te.span));
+                    return types.ERROR;
+                }
+                let es = self.tree.types[elem].span;
+                let e = self.resolve_in(elem, sci, diags);
+                if k != ast.ViewKw.Raw {
+                    if !self.tys.held_target(e) {
+                        self.no_view_in(e, es, "a slice's elements", diags);
+                    }
+                } else if self.tys.holds_held(e) {
+                    let s = self.tys.show(e);
+                    diags.push(raw_view_struct(s[..], es));
+                    return types.ERROR;
+                } else {
+                    self.valueless(e, es, "a slice's elements", diags);
+                }
+                let t = self.tys.slice(e, view_kw(k));
+                if k == ast.ViewKw.Raw && self.formatter_held(t, [e][..], te.span, diags) {
+                    return types.ERROR;
+                }
+                return t;
+            }
+            ast.TypeKind.Ptr(elem, k) => {
+                if self.is_object(elem) {
+                    if k == ast.ViewKw.Raw {
+                        diags.push(dyn_pointer_kind(te.span));
+                        return types.ERROR;
+                    }
+                    self.tys.pending(Pend.Dyn);
+                    self.pend_ctx(Pend.Dyn);
+                    return types.ERROR;
+                }
+                let top_f8 = self.f8_sig;
+                self.f8_sig = false;
+                let es = self.tree.types[elem].span;
+                let e = self.resolve_in(elem, Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: k != ast.ViewKw.Raw }, diags);
+                if k != ast.ViewKw.Raw && self.tys.view_struct(e) {
+                } else if k != ast.ViewKw.Raw && self.tys.lts_owner(e) {
+                } else if k != ast.ViewKw.Raw && top_f8 && self.f8_pointee_in_f8(e) {
+                    self.set_f8();
+                } else if k != ast.ViewKw.Raw {
+                    self.no_view_in(e, es, "what a pointer points to", diags);
+                } else if self.tys.holds_held(e) {
+                    let s = self.tys.show(e);
+                    diags.push(raw_view_struct(s[..], es));
+                    return types.ERROR;
+                } else {
+                    self.valueless(e, es, "what a pointer points to", diags);
+                }
+                let t = self.tys.ptr(e, view_kw(k));
+                if k == ast.ViewKw.Raw && self.formatter_held(t, [e][..], te.span, diags) {
+                    return types.ERROR;
+                }
+                return t;
+            }
+            ast.TypeKind.Box(inner) => {
+                let ik = self.tree.types[inner].kind;
+                match ik {
+                    ast.TypeKind.Object(_) => {
+                        self.tys.pending(Pend.Dyn);
+                        self.pend_ctx(Pend.Dyn);
+                        return types.ERROR;
+                    }
+                    ast.TypeKind.Slice(elem, ast.ViewKw.Plain) => {
+                        let e = self.resolve_in(elem, sci, diags);
+                        self.no_view_in_owner(e, self.tree.types[elem].span, "a `box []T`'s elements", diags);
+                        return self.tys.slice(e, View.Own);
+                    }
+                    ast.TypeKind.Slice(_, kw) => {
+                        let w = if kw == ast.ViewKw.Const { "const" } else { "raw" };
+                        diags.push(Diag.error(te.span, format("`box []", w, " T` isn't a type: a `box []T` owns its elements")).note(None, format("write `box []T` (it lends a `[]const T` wherever one is needed)")));
+                        return types.ERROR;
+                    }
+                    _ => {
+                        let e = self.resolve_in(inner, sci, diags);
+                        self.no_view_in_owner(e, self.tree.types[inner].span, "what a `box` holds", diags);
+                        return self.tys.ptr(e, View.Own);
+                    }
+                }
+            }
+            ast.TypeKind.Dyn(elem) => {
+                let e = self.resolve_in(elem, sci, diags);
+                self.no_view_in_owner(e, self.tree.types[elem].span, "a [dyn] array's elements", diags);
+                return self.tys.mk(Type.Dyn(e));
+            }
+            ast.TypeKind.Fn(params, ret) => {
+                let pl = self.te_list(params);
+                var ps: [dyn]i64 = [];
+                for p in pl.iter() {
+                    ps.push(self.resolve_in(*p, sci, diags));
+                }
+                for i in 0..pl.len {
+                    self.valueless(ps[i], self.tree.types[pl[i]].span, "a parameter", diags);
+                }
+                var r = types.UNIT;
+                if let Some(rt) = ret {
+                    r = self.resolve_in(rt, sci, diags);
+                    self.one_input(ps[..], r, self.tree.types[rt].span, "a function of this type", None, false, diags);
+                }
+                let l = self.tys.list(ps[..]);
+                return self.tys.mk(Type.Fn(l, r));
+            }
+            ast.TypeKind.Unit => return types.UNIT,
+            ast.TypeKind.Never => return types.NEVER,
+            ast.TypeKind.Tuple(elems) => {
+                let el = self.te_list(elems);
+                var ts: [dyn]i64 = [];
+                for e in el.iter() {
+                    ts.push(self.resolve_in(*e, sci, diags));
+                }
+                var ok = true;
+                for i in 0..el.len {
+                    if !self.valueless(ts[i], self.tree.types[el[i]].span, "a tuple's element", diags) {
+                        ok = false;
+                    }
+                }
+                if !ok {
+                    return types.ERROR;
+                }
+                for t in ts.iter() {
+                    if self.tys.contains_error(*t) {
+                        return types.ERROR;
+                    }
+                }
+                let l = self.tys.list(ts[..]);
+                let t = self.tuple(l, te.span, diags);
+                if self.formatter_held(t, ts[..], te.span, diags) {
+                    return types.ERROR;
+                }
+                return t;
+            }
+            ast.TypeKind.Object(b) => {
+                let shown = format("dyn ", parser.bound_text(&self.tree, &self.sy, self.tree.bounds[b]));
+                diags.push(
+                    Diag.error(te.span, format("`", shown, "` has no size: put it behind `box`, `*` or `*const`"))
+                    .note(None, format("a trait object is a pointer to a value of some type that implements the trait, and its methods' table: `box dyn T` owns the value, `*dyn T` and `*const dyn T` view it")),
+                );
+                return types.ERROR;
+            }
+            ast.TypeKind.Generic(name, args) => {
+                let al = self.te_list(args);
+                var ts: [dyn]i64 = [];
+                for a in al.iter() {
+                    ts.push(self.resolve_in(*a, sci, diags));
+                }
+                let gn = format(self.text(name.name));
+                let gk = self.key_sym(gn[..], name.span);
+                if let Some(b) = BuiltinStruct.from_name(gn[..]) {
+                    if !self.struct_ids.contains_key(&gk) && !self.enum_ids.contains_key(&gk) {
+                        if ts.len != 1 {
+                            diags.push(Diag.error(te.span, format("`", b.name(), "` takes one type argument, `", b.name(), "<T>`, but ", ts.len, " ", if ts.len == 1 { "was" } else { "were" }, " given")));
+                            return types.ERROR;
+                        }
+                        match self.tys.ty(ts[0]) {
+                            Type.Int(_) | Type.Param(_) => {
+                                let id = self.tys.range(b, ts[0]);
+                                return self.tys.struct_ty(id);
+                            }
+                            Type.Error => return types.ERROR,
+                            _ => {
+                                let s = self.tys.show(ts[0]);
+                                diags.push(Diag.error(self.tree.types[al[0]].span, format("a `", b.name(), "`'s ends are integers, not ", s)).note(None, format("Kl's ranges are of integers only (i8 to u64), as `for` and `contains` count through them")));
+                                return types.ERROR;
+                            }
+                        }
+                    }
+                }
+                let Some(b) = Builtin.from_name(gn[..]) else {
+                    return self.user_generic(name, al[..], ts[..], te.span, sc, diags);
+                };
+                if ts.len != b.arity() {
+                    let want = if b == Builtin.Option { "one type argument, `Option<T>`" } else { "two type arguments, `Result<T, E>`" };
+                    diags.push(Diag.error(te.span, format("`", b.name(), "` takes ", want, ", but ", ts.len, " ", if ts.len == 1 { "was" } else { "were" }, " given")));
+                    return types.ERROR;
+                }
+                for t in ts.iter() {
+                    if self.tys.contains_error(*t) {
+                        return types.ERROR;
+                    }
+                }
+                let l = self.tys.list(ts[..]);
+                let t = self.generic(b, l, te.span, diags);
+                if self.formatter_held(t, ts[..], te.span, diags) {
+                    return types.ERROR;
+                }
+                return t;
+            }
+        }
+    }
+
+    fn is_object(self, te: i64) -> bool {
+        match self.tree.types[te].kind {
+            ast.TypeKind.Object(_) => true,
+            _ => false,
+        }
+    }
+
+    /// The program has F8 forms. (`Globals.f8`: the table's `tys.f8`, klc's
+    /// `defs().f8`, stays false while names collects; the HIR's is the
+    /// program's.)
+    pub fn set_f8(var self) {
+        self.f8 = true;
+    }
+
+    /// `f8_pointee(t, &Defs { f8: true, .. })`.
+    pub fn f8_pointee_in_f8(var self, t: i64) -> bool {
+        let old = self.tys.f8;
+        self.tys.f8 = true;
+        let r = self.tys.f8_pointee(t);
+        self.tys.f8 = old;
+        r
+    }
+
+    /// `f8_ptr(t, &Defs { f8: true, .. })`.
+    pub fn f8_ptr_in_f8(var self, t: i64) -> bool {
+        let old = self.tys.f8;
+        self.tys.f8 = true;
+        let r = self.tys.f8_ptr(t);
+        self.tys.f8 = old;
+        r
+    }
+
+    fn resolve_name(var self, n: str, span: Span, sc: Scope, diags: *Diags) -> i64 {
+        if let Some(t) = IntTy.from_name(n) {
+            return self.tys.int(t);
+        }
+        if let Some(p) = self.scope_param(sc, n) {
+            return self.tys.param(p);
+        }
+        if sc.self_ty >= 0 && n == "Self" {
+            return sc.self_ty;
+        }
+        let k = self.key_sym(n, span);
+        if n == "bool" {
+            return types.BOOL;
+        }
+        if n == "f64" {
+            return types.F64;
+        }
+        if (n == "f32" || n == "float" || n == "double") && !self.struct_ids.contains_key(&k) && !self.enum_ids.contains_key(&k) {
+            diags.push(Diag.error(span, format("unknown type `", n, "`: Kl's one floating-point type is `f64`")).note(None, format("f64 is IEEE 754 double precision (C's `double`), software floating point on KlaussCPU")));
+            return types.ERROR;
+        }
+        if n == "str" {
+            return types.STR;
+        }
+        if n == "String" {
+            return types.STRING;
+        }
+        if n == "Option" || n == "Result" {
+            let args = if n == "Option" { "<T>" } else { "<T, E>" };
+            diags.push(
+                Diag.error(span, format("`", n, "` needs its type argument", if n == "Option" { "" } else { "s" }, ": `", n, args, "`"))
+                .help(format("for example `", n, if n == "Option" { "<i64>" } else { "<i64, text.ParseError>" }, "`")),
+            );
+            return types.ERROR;
+        }
+        if let Some(sp) = self.struct_ids.get(&k) {
+            let id = *sp;
+            if self.tys.structs[id].params.len > 0 {
+                let ps = self.tys.structs[id].params.clone();
+                self.needs_args(n, ps[..], span, diags);
+                return types.ERROR;
+            }
+            return self.tys.struct_ty(id);
+        }
+        if let Some(ep) = self.enum_ids.get(&k) {
+            let id = *ep;
+            if self.tys.enums[id].params.len > 0 {
+                let ps = self.tys.enums[id].params.clone();
+                self.needs_args(n, ps[..], span, diags);
+                return types.ERROR;
+            }
+            return self.tys.enum_ty(id);
+        }
+        if self.is_broken(k) {
+            return types.ERROR;
+        }
+        if n == "Formatter" && !self.hides_prelude(self.mods.at(span.lo as i64), n) {
+            if !sc.behind_ptr {
+                diags.push(
+                    Diag.error(span, format("a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`"))
+                    .note(None, format("it is where printed text goes (standard output, a String being built, a panic's message); a `fmt` writes to it with `f.write(...)`")),
+                );
+                return types.ERROR;
+            }
+            return types.FORMATTER;
+        }
+        if BuiltinStruct.from_name(n).is_some() {
+            diags.push(Diag.error(span, format("`", n, "` needs its type argument: `", n, "<T>`, T an integer type")).help(format("for example `", n, "<i64>`")));
+            return types.ERROR;
+        }
+        if n == "Self" {
+            diags.push(Diag.error(span, format("`Self` names the type of an `impl` block, and this isn't in one")).help(format("write the type's name")));
+            return types.ERROR;
+        }
+        match self.module_note(n, span, "type") {
+            Some(d) => diags.push(d),
+            None => {
+                var keys: [dyn]i64 = [];
+                for x in self.struct_ids.keys() {
+                    keys.push(x);
+                }
+                for x in self.enum_ids.keys() {
+                    keys.push(x);
+                }
+                var names = self.names_seen(span, keys[..]);
+                for b in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String", "Option", "Result"] {
+                    names.push(format(b));
+                }
+                diags.push(attrs.did_you_mean(Diag.error(span, format("unknown type `", n, "`")), n, names[..]));
+            }
+        }
+        types.ERROR
+    }
+}
+
+// ---- step 2: the types' definitions -------------------------------------------
+
+fn wide_s(w: Wide) -> String {
+    var s: String = [];
+    w.sdec(&s);
+    s
+}
+
+impl Names {
+    pub fn resolve_type(var self, te: i64, diags: *Diags) -> i64 {
+        self.resolve_in(te, no_scope(), diags)
+    }
+
+    fn generic_names(self, generics: List) -> [dyn]String {
+        var out: [dyn]String = [];
+        for i in 0..generics.len {
+            let g = self.tree.generics[self.tree.ids[generics.start + i]];
+            out.push(format(self.text(g.name.name)));
+        }
+        out
+    }
+
+    /// `mark_help`: an unmarked type's refusal of a view, with the mark.
+    fn mark_help(self, d: Diag, kw: str, name: Ident, generics: List) -> Diag {
+        let ps = self.generic_names(generics);
+        let marked = if ps.len == 0 { format("<'a>") } else { format("<'a, ", join(ps[..], ", "), ">") };
+        d.help(format("to hold views, mark the ", kw, ": `", kw, " ", self.text(name.name), marked, " { .. }`"))
+    }
+
+    /// `enum_def`: an enum's tag and variants (their fields later).
+    pub fn enum_def(var self, id: i64, e: ast.EnumDecl, diags: *Diags) {
+        var tagged = false;
+        for i in 0..e.variants.len {
+            if self.tree.variants[self.tree.ids[e.variants.start + i]].fields.is_some() {
+                tagged = true;
+            }
+        }
+        var tag = IntTy.I64;
+        if let Some(te) = e.tag {
+            let t = self.resolve_type(te, diags);
+            match self.tys.ty(t) {
+                Type.Int(i) => tag = i,
+                Type.Error => {}
+                _ => {
+                    let s = self.tys.show(t);
+                    diags.error(self.tree.types[te].span, format("an enum's tag type must be an integer type, not ", s));
+                }
+            }
+        }
+        let ename = format(self.text(e.name.name));
+        if e.variants.len == 0 {
+            diags.error(e.name.span, format("enum `", ename, "` has no variants"));
+        }
+        let lo = ovf.range_lo(tag);
+        let hi = ovf.range_hi(tag);
+        var variants: [dyn]VariantDef = [];
+        var spans: [dyn]Span = [];
+        var next = Wide.zero();
+        for i in 0..e.variants.len {
+            let v = self.tree.variants[self.tree.ids[e.variants.start + i]];
+            let vn = self.text(v.name.name);
+            var k = -1;
+            for j in 0..variants.len {
+                if k < 0 && variants[j].name == vn {
+                    k = j;
+                }
+            }
+            if k >= 0 {
+                diags.push(Diag.error(v.name.span, format("variant `", vn, "` is declared twice")).note(Some(spans[k]), format("first declared here")));
+                continue;
+            }
+            var value = next;
+            var at = v.name.span;
+            if let Some(ns) = v.value {
+                value = ns.v;
+                at = ns.span;
+            }
+            if ovf.slt(value, lo) || ovf.slt(hi, value) {
+                let range = format(wide_s(lo), "..=", wide_s(hi));
+                let msg = if v.value.is_some() {
+                    format("value ", wide_s(value), " of `", vn, "` is out of range for the tag type ", tag.name(), " (", range, ")")
+                } else {
+                    format("`", vn, "` would get the value ", wide_s(value), ", out of range for the tag type ", tag.name(), " (", range, ")")
+                };
+                diags.error(at, msg);
+            } else {
+                var same = -1;
+                for j in 0..variants.len {
+                    if same < 0 && ovf.same(variants[j].value, value) {
+                        same = j;
+                    }
+                }
+                if same >= 0 {
+                    let pn = variants[same].name.clone();
+                    diags.push(Diag.error(at, format("`", pn, "` and `", vn, "` have the same value ", wide_s(value))).note(Some(spans[same]), format("`", pn, "` is declared here")));
+                }
+            }
+            next = ovf.inc(value);
+            variants.push(VariantDef { name: format(vn), value: value, fields: types.NIL });
+            spans.push(v.name.span);
+        }
+        let az = attrs.allow_zero(&self.tree, &self.sy, e.attrs, diags);
+        let params = take(&self.tys.enums[id].params);
+        self.tys.enums[id] = EnumDef { name: ename, tag: tag, variants: variants, tagged: tagged, generic: None, params: params, inst: None, allow_zero: az, views: e.views.is_some() };
+    }
+
+    /// A struct's fields, bitfields, `#[repr]` and `#[allow_zero]`.
+    pub fn struct_fields(var self, id: i64, s: ast.StructDecl, diags: *Diags) {
+        var fields: [dyn]types.Field = [];
+        let ps0 = self.tys.structs[id].params.clone();
+        let pl = self.tys.list(ps0[..]);
+        let sc = Scope { params: pl, self_ty: -1, behind_ptr: false };
+        var bits: [dyn]i64 = [];
+        var pads: [dyn]types.Pad = [];
+        let sname = format(self.text(s.name.name));
+        for i in 0..s.fields.len {
+            let fid = self.tree.ids[s.fields.start + i];
+            let f = self.tree.fields[fid];
+            let fname = format(self.text(f.name.name));
+            if f.bits.is_some() && fname == "_" {
+                let ty = self.resolve_type(f.ty, diags);
+                if let Some(w) = cdata.bit_width(&self.tys, &self.sy, sname[..], &self.tree.fields[fid], ty, f.bits.unwrap().v, &self.tree, diags) {
+                    pads.push(types.Pad { at: fields.len, ty: ty, w: w });
+                }
+                continue;
+            }
+            var dup = false;
+            for x in fields.iter() {
+                if x.name == fname {
+                    dup = true;
+                }
+            }
+            if dup {
+                diags.error(f.name.span, format("field `", fname, "` is declared twice"));
+                continue;
+            }
+            let ty0 = self.resolve_in(f.ty, sc, diags);
+            let what = format("the field `", sname, ".", fname, "`");
+            let tspan = self.tree.types[f.ty].span;
+            var ty = ty0;
+            if s.views.is_some() {
+                if !self.valueless(ty0, tspan, what[..], diags) {
+                    ty = types.ERROR;
+                }
+            } else {
+                let n = diags.list.len;
+                if !self.no_view_in(ty0, tspan, what[..], diags) {
+                    if diags.list.len > n && s.union.is_none() && self.tys.view_like(ty0) {
+                        let d = diags.list.pop().unwrap();
+                        diags.list.push(self.mark_help(d, "struct", s.name, s.generics));
+                    }
+                    ty = types.ERROR;
+                }
+            }
+            var w: Option<i64> = None;
+            if let Some(b) = f.bits {
+                w = cdata.bit_width(&self.tys, &self.sy, sname[..], &self.tree.fields[fid], ty, b.v, &self.tree, diags);
+            }
+            bits.push(match w {
+                Some(x) => x,
+                None => -1,
+            });
+            let fty = if f.bits.is_some() && w.is_none() { types.ERROR } else { ty };
+            fields.push(types.Field { name: fname, ty: fty });
+        }
+        var any_bits = false;
+        for b in bits.iter() {
+            if *b >= 0 {
+                any_bits = true;
+            }
+        }
+        if !any_bits {
+            bits = [];
+        }
+        self.tys.structs[id].bits = bits;
+        self.tys.structs[id].pads = pads;
+        self.tys.structs[id].fields = fields;
+        let repr = attrs.struct_repr(&self.tree, &self.sy, s.attrs, diags);
+        self.tys.structs[id].allow_zero = attrs.allow_zero(&self.tree, &self.sy, s.attrs, diags);
+        if self.tys.structs[id].params.len > 0 {
+            let g0 = self.tree.generics[self.tree.ids[s.generics.start]];
+            let gl = self.tree.generics[self.tree.ids[s.generics.start + s.generics.len - 1]];
+            let generics = g0.name.span.to(gl.span);
+            if let Some(at) = s.union {
+                diags.push(
+                    Diag.error(at.to(generics), format("a union can't be generic: the layout of `", sname, "` would depend on its type arguments"))
+                    .note(None, format("a union's fields are plain data laid out as C lays them out, fixed when it is declared; a non-generic union may be a type argument")),
+                );
+            }
+            var bf: Option<Span> = None;
+            for i in 0..s.fields.len {
+                let f = self.tree.fields[self.tree.ids[s.fields.start + i]];
+                if bf.is_none() && f.bits.is_some() {
+                    bf = Some(f.bits.unwrap().span);
+                }
+            }
+            if let Some(at) = bf {
+                diags.push(
+                    Diag.error(at, format("a generic struct can't have bitfields: the layout of `", sname, "` depends on its type arguments"))
+                    .note(None, format("bitfields are laid out as C lays them out, fixed when the struct is declared; a non-generic struct with bitfields may be a type argument")),
+                );
+                self.tys.structs[id].bits = [];
+                self.tys.structs[id].pads = [];
+            }
+            if repr.packed.is_some() || repr.align.is_some() {
+                var at = s.name.span;
+                var found = false;
+                for i in 0..s.attrs.len {
+                    let a = self.tree.attrs[self.tree.ids[s.attrs.start + i]];
+                    if !found && self.text(a.name.name) == "repr" {
+                        at = a.span;
+                        found = true;
+                    }
+                }
+                diags.push(
+                    Diag.error(at, format("a generic struct can't take `#[repr(...)]`: the layout of `", sname, "` depends on its type arguments"))
+                    .note(None, format("a packed or aligned layout is fixed when the struct is declared; a non-generic `#[repr]` struct may be a type argument")),
+                );
+                return;
+            }
+        }
+        self.tys.structs[id].packed = repr.packed;
+        self.tys.structs[id].align = repr.align;
+    }
+
+    /// An enum's variants' fields.
+    pub fn enum_fields(var self, id: i64, e: ast.EnumDecl, diags: *Diags) {
+        var di = 0;
+        let ps0 = self.tys.enums[id].params.clone();
+        let pl = self.tys.list(ps0[..]);
+        let sc = Scope { params: pl, self_ty: -1, behind_ptr: false };
+        let ename = format(self.text(e.name.name));
+        for vi in 0..e.variants.len {
+            let v = self.tree.variants[self.tree.ids[e.variants.start + vi]];
+            var dup = false;
+            for j in 0..vi {
+                if self.tree.variants[self.tree.ids[e.variants.start + j]].name.name == v.name.name {
+                    dup = true;
+                }
+            }
+            if dup {
+                continue;
+            }
+            var fields: [dyn]i64 = [];
+            if let Some(fl) = v.fields {
+                for k in 0..fl.len {
+                    let te = self.tree.ids[fl.start + k];
+                    let ty = self.resolve_in(te, sc, diags);
+                    let what = format("a value of `", ename, ".", self.text(v.name.name), "`");
+                    let tspan = self.tree.types[te].span;
+                    if e.views.is_some() {
+                        fields.push(if self.valueless(ty, tspan, what[..], diags) { ty } else { types.ERROR });
+                        continue;
+                    }
+                    let n = diags.list.len;
+                    if self.no_view_in(ty, tspan, what[..], diags) {
+                        fields.push(ty);
+                    } else {
+                        if diags.list.len > n && self.tys.view_like(ty) {
+                            let d = diags.list.pop().unwrap();
+                            diags.list.push(self.mark_help(d, "enum", e.name, e.generics));
+                        }
+                        fields.push(types.ERROR);
+                    }
+                }
+            }
+            let l = self.tys.list(fields[..]);
+            self.tys.enums[id].variants[di].fields = l;
+            di += 1;
+        }
+    }
+}
+
+/// `type_expansion`'s edge: from a parameter to a template's, growing or
+/// not, at a site (enum or not, id, field or variant, variant's field), in
+/// type `t`.
+struct XEdge {
+    p: i64,
+    q: i64,
+    growing: bool,
+    site: Site,
+    t: i64,
+}
+
+struct Site {
+    is_enum: bool,
+    id: i64,
+    a: i64,
+    b: i64,
+}
+
+fn same_site(x: Site, y: Site) -> bool {
+    x.is_enum == y.is_enum && x.id == y.id && x.a == y.a && x.b == y.b
+}
+
+impl Names {
+    fn xwalk(var self, t: i64, site: Site, edges: *[dyn]XEdge, depth: i64) {
+        if depth > 64 {
+            return;
+        }
+        match self.tys.ty(t) {
+            Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => {
+                let e = self.tys.inner(t).unwrap();
+                self.xwalk(e, site, edges, depth + 1);
+                return;
+            }
+            Type.Fn(ps, r) => {
+                for x in self.tys.elems(ps) {
+                    self.xwalk(x, site, edges, depth + 1);
+                }
+                self.xwalk(r, site, edges, depth + 1);
+                return;
+            }
+            Type.Struct(id) if self.tys.structs[id].tuple || self.tys.structs[id].generic.is_some() => {
+                for f in self.tys.sfields(id) {
+                    self.xwalk(f, site, edges, depth + 1);
+                }
+                return;
+            }
+            Type.Tagged(id) if self.tys.enums[id].generic.is_some() => {
+                let g = self.tys.enums[id].generic.unwrap();
+                for a in self.tys.elems(g.args) {
+                    self.xwalk(a, site, edges, depth + 1);
+                }
+                return;
+            }
+            _ => {}
+        }
+        let Some(gp) = self.tys.generic_parts(t) else { return };
+        let qs = if gp.is_enum { self.tys.enums[gp.tm].params.clone() } else { self.tys.structs[gp.tm].params.clone() };
+        let args = self.tys.elems(gp.args);
+        let n = if args.len < qs.len { args.len } else { qs.len };
+        for i in 0..n {
+            let a = args[i];
+            var ps: [dyn]i64 = [];
+            self.collect_params(a, &ps);
+            for p in ps.iter() {
+                let pt = self.tys.param(*p);
+                edges.push(XEdge { p: *p, q: qs[i], growing: a != pt, site: site, t: t });
+            }
+            self.xwalk(a, site, edges, depth + 1);
+        }
+    }
+
+    /// `type_expansion`: a generic type whose fields give a parameter an
+    /// ever bigger type around a cycle.
+    pub fn type_expansion(var self, sdecls: []const i64, edecls: []const i64, diags: *Diags) {
+        var edges: [dyn]XEdge = [];
+        for id in 0..self.struct_spans.len {
+            if self.tys.structs[id].params.len == 0 {
+                continue;
+            }
+            let fs = self.tys.sfields(id);
+            for k in 0..fs.len {
+                self.xwalk(fs[k], Site { is_enum: false, id: id, a: k, b: 0 }, &edges, 0);
+            }
+        }
+        for id in 0..self.enum_spans.len {
+            if self.tys.enums[id].params.len == 0 {
+                continue;
+            }
+            for vi in 0..self.tys.enums[id].variants.len {
+                let fs = self.tys.elems(self.tys.enums[id].variants[vi].fields);
+                for k in 0..fs.len {
+                    self.xwalk(fs[k], Site { is_enum: true, id: id, a: vi, b: k }, &edges, 0);
+                }
+            }
+        }
+        var cut: [dyn]Site = [];
+        for e in edges.iter() {
+            if !e.growing {
+                continue;
+            }
+            var done = false;
+            for c in cut.iter() {
+                if same_site(*c, e.site) {
+                    done = true;
+                }
+            }
+            if done || !x_reaches(edges[..], e.q, e.p) {
+                continue;
+            }
+            cut.push(e.site);
+            let site = e.site;
+            var owner: String = [];
+            var span = Span.new(0, 0);
+            if site.is_enum {
+                let name = self.tys.enums[site.id].variants[site.a].name.clone();
+                owner = self.tys.enums[site.id].name.clone();
+                span = self.enum_spans[site.id];
+                let Item.Enum(ed) = self.m.items[edecls[site.id]] else { continue };
+                var found = false;
+                for i in 0..ed.variants.len {
+                    let v = self.tree.variants[self.tree.ids[ed.variants.start + i]];
+                    if !found && self.text(v.name.name) == name {
+                        found = true;
+                        if let Some(fl) = v.fields {
+                            if site.b < fl.len {
+                                span = self.tree.types[self.tree.ids[fl.start + site.b]].span;
+                            }
+                        }
+                    }
+                }
+            } else {
+                let name = self.tys.structs[site.id].fields[site.a].name.clone();
+                owner = self.tys.structs[site.id].name.clone();
+                span = self.struct_spans[site.id];
+                let Item.Struct(sd) = self.m.items[sdecls[site.id]] else { continue };
+                var found = false;
+                for i in 0..sd.fields.len {
+                    let f = self.tree.fields[self.tree.ids[sd.fields.start + i]];
+                    if !found && self.text(f.name.name) == name {
+                        found = true;
+                        span = self.tree.types[f.ty].span;
+                    }
+                }
+            }
+            let qn = self.tys.params[e.q].name.clone();
+            let st = self.tys.show(e.t);
+            diags.push(
+                Diag.error(span, format("`", owner, "` holds a `", st, "`, which gives `", qn, "` a bigger type on a path that comes back to `", owner, "`: each instance would need a bigger one, without end"))
+                .help(format("keep the type arguments the same around the cycle (`N<T>`), or make the part that changes a value")),
+            );
+        }
+        for c in cut.iter() {
+            if c.is_enum {
+                let fl = self.tys.enums[c.id].variants[c.a].fields;
+                var fs = self.tys.elems(fl);
+                fs[c.b] = types.ERROR;
+                self.tys.enums[c.id].variants[c.a].fields = self.tys.list(fs[..]);
+            } else {
+                self.tys.structs[c.id].fields[c.a].ty = types.ERROR;
+            }
+        }
+    }
+
+    /// `fill_instances`: the instances made while the templates' fields
+    /// were unknown.
+    pub fn fill_instances(var self) {
+        self.tys.s_deferring = false;
+        self.tys.e_deferring = false;
+        let ss = take(&self.tys.s_deferred);
+        let es = take(&self.tys.e_deferred);
+        for id in ss.iter() {
+            let i = self.tys.structs[*id].inst.unwrap();
+            let fields = self.tys.struct_inst_fields(i.tm, i.args);
+            self.tys.structs[*id].fields = fields;
+        }
+        for id in es.iter() {
+            let i = self.tys.enums[*id].inst.unwrap();
+            let fields = self.tys.enum_inst_fields(i.tm, i.args);
+            for v in 0..fields.len {
+                if v < self.tys.enums[*id].variants.len {
+                    self.tys.enums[*id].variants[v].fields = fields[v];
+                }
+            }
+        }
+    }
+
+    fn mentions_view_struct(var self, t: i64) -> bool {
+        if self.tys.view_struct(t) {
+            return true;
+        }
+        match self.tys.ty(t) {
+            Type.Array(_, _) | Type.Ptr(_, _) | Type.Slice(_, _) | Type.Dyn(_) => {
+                let e = self.tys.inner(t).unwrap();
+                self.mentions_view_struct(e)
+            }
+            Type.Struct(id) if self.tys.structs[id].tuple => {
+                for f in self.tys.sfields(id) {
+                    if self.mentions_view_struct(f) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => match self.tys.enums[id].generic {
+                Some(g) => {
+                    for a in self.tys.elems(g.args) {
+                        if self.mentions_view_struct(a) {
+                            return true;
+                        }
+                    }
+                    false
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn lt_names(self, lts: List) -> [dyn]String {
+        var out: [dyn]String = [];
+        for i in 0..lts.len {
+            let l = self.tree.lifetimes[self.tree.ids[lts.start + i]];
+            out.push(format(self.text(l.name.name)));
+        }
+        out
+    }
+
+    fn unused_mark(self, kind: str, m: Ident, name: Ident, lts: List) -> Diag {
+        let nm = self.text(name.name);
+        let ls = self.lt_names(lts);
+        if ls.len == 2 {
+            let note = if kind == "struct" {
+                "a struct's lifetimes are those of the views it holds (its `str` fields, `[]const T`, `*T`, ...); this one has none"
+            } else {
+                "an enum's lifetimes are those of the views it holds (its `str` values, its view values); this one has none"
+            };
+            return Diag.error(m.span, format("`", nm, "` declares `<'", ls[0], ", '", ls[1], ">` but holds no view: remove both")).note(None, format(note));
+        }
+        let mn = self.text(m.name);
+        let note = if kind == "struct" {
+            "the mark says that the struct's `str` fields (or its view fields: `[]const T`, `*T`, ...) may view what it doesn't own; this one has none"
+        } else {
+            "the mark says that the enum's `str` values (or its view values) may view what it doesn't own; this one has none"
+        };
+        Diag.error(m.span, format("`", nm, "` is marked `<'", mn, ">` but holds no view: remove `'", mn, "`")).note(None, format(note))
+    }
+
+    /// The marks: a marked union, or a marked type holding no view.
+    pub fn check_marks(var self, sdecls: []const i64, edecls: []const i64, diags: *Diags) {
+        var out: [dyn]Diag = [];
+        for id in 0..sdecls.len {
+            let Item.Struct(s) = self.m.items[sdecls[id]] else { continue };
+            let Some(m) = s.views else { continue };
+            if s.union.is_some() {
+                out.push(Diag.error(m.span, format("the union `", self.text(s.name.name), "` can't hold views: its fields share their bytes, so klc couldn't tell which view it holds")).note(None, format("keep indexes or owners in the union")));
+                continue;
+            }
+            let st = self.tys.struct_ty(id);
+            if self.tys.view_targets(st).len > 0 {
+                continue;
+            }
+            var any = false;
+            for f in self.tys.sfields(id) {
+                if self.tys.contains_error(f) || self.mentions_view_struct(f) {
+                    any = true;
+                }
+            }
+            if !any {
+                out.push(self.unused_mark("struct", m, s.name, s.lifetimes));
+            }
+        }
+        for id in 0..edecls.len {
+            let Item.Enum(e) = self.m.items[edecls[id]] else { continue };
+            let Some(m) = e.views else { continue };
+            let et = self.tys.tagged(id);
+            if self.tys.view_targets(et).len > 0 {
+                continue;
+            }
+            var any = false;
+            for f in self.tys.all_vfields(id) {
+                if self.tys.contains_error(f) || self.mentions_view_struct(f) {
+                    any = true;
+                }
+            }
+            if !any {
+                out.push(self.unused_mark("enum", m, e.name, e.lifetimes));
+            }
+        }
+        for i in 0..out.len {
+            diags.push(take(&out[i]));
+        }
+    }
+
+    /// `method_clashes`: a method named as a field or variant (or a C-like
+    /// enum's `from_int`).
+    pub fn method_clashes(var self, diags: *Diags) {
+        var found: [dyn]Diag = [];
+        var out: [dyn]IdPair = [];
+        for fi in 0..self.funcs.len {
+            let o = match self.funcs[fi].method {
+                Some(m) => m.owner,
+                None => continue,
+            };
+            let mname = match self.funcs[fi].method {
+                Some(m) => m.name.clone(),
+                None => continue,
+            };
+            let fspan = self.funcs[fi].span;
+            let tn = self.owner_name(o);
+            var what = "";
+            var at = Span.new(0, 0);
+            if !owner_is_enum(o) {
+                let id = owner_id(o);
+                var hit = false;
+                for f in self.tys.structs[id].fields.iter() {
+                    if f.name == mname {
+                        hit = true;
+                    }
+                }
+                if !hit {
+                    continue;
+                }
+                what = "field";
+                at = self.struct_spans[id];
+            } else {
+                let id = owner_id(o);
+                var hit = false;
+                for v in self.tys.enums[id].variants.iter() {
+                    if v.name == mname {
+                        hit = true;
+                    }
+                }
+                if !hit {
+                    if !self.tys.enums[id].tagged && mname == "from_int" {
+                        out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
+                        found.push(
+                            Diag.error(fspan, format("`", tn, "` is a C-like enum, so it has a built-in function `from_int` (an integer to an `Option<", tn, ">`), and it can't have a method of that name"))
+                            .note(None, format("`", tn, ".from_int(n)` must mean one thing"))
+                            .help(format("rename the method")),
+                        );
+                    }
+                    continue;
+                }
+                what = "variant";
+                at = self.enum_spans[id];
+            }
+            out.push(IdPair { a: o, b: self.sy.intern(mname[..]) });
+            let call = if what == "field" { format("`value.", mname, "`") } else { format("`", tn, ".", mname, "`") };
+            let other = if what == "field" { "a field" } else { "a variant" };
+            found.push(
+                Diag.error(fspan, format("`", tn, "` has a ", what, " `", mname, "`, so it can't have a method of that name"))
+                .note(Some(at), format("`", tn, "` is declared here"))
+                .note(None, format(call, " must mean one thing: ", other, " or a method"))
+                .help(format("rename the method")),
+            );
+        }
+        found.sort_by_key(|d| d.span.lo);
+        for i in 0..found.len {
+            diags.push(take(&found[i]));
+        }
+        for k in out.iter() {
+            self.methods.remove(k);
+        }
+    }
+}
+
+fn x_reaches(edges: []const XEdge, from: i64, to: i64) -> bool {
+    var stack: [dyn]i64 = [];
+    stack.push(from);
+    var seen: [dyn]i64 = [];
+    seen.push(from);
+    while stack.len > 0 {
+        let x = stack.pop().unwrap();
+        if x == to {
+            return true;
+        }
+        for e in edges {
+            if e.p == x {
+                var s = false;
+                for y in seen.iter() {
+                    if *y == e.q {
+                        s = true;
+                    }
+                }
+                if !s {
+                    seen.push(e.q);
+                    stack.push(e.q);
+                }
+            }
+        }
+    }
+    false
+}
+
+struct AskedEnum {
+    te: i64,
+    fe: Option<FieldEnum>,
+    ds: Diags,
+}
+
+impl Names {
+    /// A register field's `as E`: a C-like enum.
+    fn field_enum(var self, te: i64, diags: *Diags) -> Option<FieldEnum> {
+        let t = self.resolve_type(te, diags);
+        match self.tys.ty(t) {
+            Type.Enum(id) => {
+                var values: [dyn]Wide = [];
+                for v in self.tys.enums[id].variants.iter() {
+                    values.push(v.value);
+                }
+                Some(FieldEnum { ty: t, tag: self.tys.enums[id].tag, values: values, name: self.tys.enums[id].name.clone() })
+            }
+            Type.Error => None,
+            _ => {
+                let s = self.tys.show(t);
+                diags.push(
+                    Diag.error(self.tree.types[te].span, format("a field's type after `as` must be a C-like enum, not ", s))
+                    .note(None, format("a `bit N` field is a bool and a `bits HI..LO` field an unsigned integer without `as`")),
+                );
+                None
+            }
+        }
+    }
+
+    /// The devices: `device.collect`, its `as E` types resolved first (a
+    /// dry run tells which it asks for).
+    pub fn collect_devices(var self, ddecls: []const i64, diags: *Diags) {
+        var decls: [dyn]ast.DeviceDecl = [];
+        for i in ddecls {
+            let Item.Device(d) = self.m.items[i] else { continue };
+            decls.push(d);
+        }
+        var asked: [dyn]i64 = [];
+        var scratch = Diags.new();
+        {
+            let ask = |te: i64, d: *Diags| -> Option<FieldEnum> {
+                asked.push(te);
+                None
+            };
+            device.collect(&self.tree, &self.sy, decls[..], ask, &scratch);
+        }
+        var answers: [dyn]AskedEnum = [];
+        // (An answer's diagnostics are told when the real run asks, in
+        // klc's order.)
+        for te in asked.iter() {
+            var ds = Diags.new();
+            let fe = self.field_enum(*te, &ds);
+            answers.push(AskedEnum { te: *te, fe: fe, ds: ds });
+        }
+        let answer = |te: i64, d: *Diags| -> Option<FieldEnum> {
+            for i in 0..answers.len {
+                if answers[i].te == te {
+                    var ds = take(&answers[i].ds.list);
+                    for k in 0..ds.len {
+                        d.push(take(&ds[k]));
+                    }
+                    return take(&answers[i].fe);
+                }
+            }
+            None
+        };
+        let out = device.collect(&self.tree, &self.sy, decls[..], answer, diags);
+        self.devices = out.devices;
+        self.regs = out.regs;
+    }
+}
+
+// ---- step 3: containment, sizes, packed structs and unions --------------------
+
+impl Names {
+    /// A node: a struct `2 id` or an enum `2 id + 1` (owner codes).
+    fn node_types(self, n: i64) -> [dyn]i64 {
+        if owner_is_enum(n) {
+            self.tys.all_vfields(owner_id(n))
+        } else {
+            self.tys.sfields(owner_id(n))
+        }
+    }
+
+    fn contains_node(self, n: i64, target: i64, seen: *[dyn]i64) -> bool {
+        for s in seen.iter() {
+            if *s == n {
+                return false;
+            }
+        }
+        seen.push(n);
+        for t in self.node_types(n) {
+            if self.type_contains(t, target, seen) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn type_contains(self, t: i64, target: i64, path: *[dyn]i64) -> bool {
+        let n = match self.tys.ty(t) {
+            Type.Struct(s) => owner_struct(s),
+            Type.Tagged(e) => owner_enum(e),
+            Type.Array(e, _) => return self.type_contains(e, target, path),
+            _ => return false,
+        };
+        n == target || self.contains_node(n, target, path)
+    }
+
+    /// A struct or enum holding itself by value.
+    pub fn containment(var self, diags: *Diags) {
+        var nodes: [dyn]i64 = [];
+        for i in 0..self.struct_spans.len {
+            nodes.push(owner_struct(i));
+        }
+        for i in 0..self.tys.enums.len {
+            nodes.push(owner_enum(i));
+        }
+        for node in nodes.iter() {
+            var seen: [dyn]i64 = [];
+            if !self.contains_node(*node, *node, &seen) {
+                continue;
+            }
+            let id = owner_id(*node);
+            if owner_is_enum(*node) && self.tys.enums[id].generic.is_some() {
+                continue;
+            }
+            let declared = if owner_is_enum(*node) { id < self.enum_spans.len } else { id < self.struct_spans.len };
+            if declared {
+                var what = "struct";
+                var name: String = [];
+                var span = Span.new(0, 0);
+                if owner_is_enum(*node) {
+                    what = "enum";
+                    name = self.tys.enums[id].name.clone();
+                    span = self.enum_spans[id];
+                } else {
+                    if self.tys.structs[id].union {
+                        what = "union";
+                    }
+                    name = self.tys.structs[id].name.clone();
+                    span = self.struct_spans[id];
+                }
+                let note = if what == "union" {
+                    format("a union can't hold itself by value; refer to it through a raw pointer (`*raw ", name, "`: a union's fields are plain data)")
+                } else {
+                    format(if what == "enum" { "an enum" } else { "a struct" }, " can't hold itself by value; refer to it through a pointer (`*", name, "`)")
+                };
+                diags.push(Diag.error(span, format(what, " `", name, "` contains itself, so its size would be infinite")).note(None, note));
+            }
+            if owner_is_enum(*node) {
+                for v in 0..self.tys.enums[id].variants.len {
+                    var fs = self.tys.elems(self.tys.enums[id].variants[v].fields);
+                    var changed = false;
+                    for i in 0..fs.len {
+                        var p: [dyn]i64 = [];
+                        if self.type_contains(fs[i], *node, &p) {
+                            fs[i] = types.ERROR;
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        self.tys.enums[id].variants[v].fields = self.tys.list(fs[..]);
+                    }
+                }
+            } else {
+                for i in 0..self.tys.structs[id].fields.len {
+                    var p: [dyn]i64 = [];
+                    let ft = self.tys.structs[id].fields[i].ty;
+                    if self.type_contains(ft, *node, &p) {
+                        self.tys.structs[id].fields[i].ty = types.ERROR;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Structs and enums over 1 TiB.
+    pub fn too_large(var self, diags: *Diags) {
+        for id in 0..self.struct_spans.len {
+            if self.tys.structs[id].params.len > 0 {
+                continue;
+            }
+            let st = self.tys.struct_ty(id);
+            let l = self.tys.size_align(st);
+            if wide.lt(types.max_size(), l.size) {
+                let name = self.tys.structs[id].name.clone();
+                var sz: String = [];
+                l.size.udec(&sz);
+                diags.error(self.struct_spans[id], format("struct `", name, "` is too large (", sz, " bytes; the limit is 1 TiB)"));
+                for i in 0..self.tys.structs[id].fields.len {
+                    self.tys.structs[id].fields[i].ty = types.ERROR;
+                }
+            }
+        }
+        for id in 0..self.tys.enums.len {
+            if self.tys.enums[id].generic.is_some() || self.tys.enums[id].inst.is_some() || self.tys.enums[id].params.len > 0 {
+                continue;
+            }
+            let et = self.tys.enum_ty(id);
+            let l = self.tys.size_align(et);
+            if wide.lt(types.max_size(), l.size) {
+                let name = self.tys.enums[id].name.clone();
+                var sz: String = [];
+                l.size.udec(&sz);
+                diags.error(self.enum_spans[id], format("enum `", name, "` is too large (", sz, " bytes; the limit is 1 TiB)"));
+                for v in 0..self.tys.enums[id].variants.len {
+                    let n = self.tys.llen(self.tys.enums[id].variants[v].fields);
+                    var fs: [dyn]i64 = [];
+                    for _ in 0..n {
+                        fs.push(types.ERROR);
+                    }
+                    self.tys.enums[id].variants[v].fields = self.tys.list(fs[..]);
+                }
+            }
+        }
+    }
+
+    fn packed_plain(var self, t: i64, seen: *[dyn]i64) -> Option<String> {
+        match self.tys.ty(t) {
+            Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) | Type.Fn(_, _) | Type.Ptr(_, View.Raw) | Type.Error => None,
+            Type.Param(_) => Some(format("a type parameter may stand for any type")),
+            Type.Formatter => Some(format("a `Formatter` is no value")),
+            Type.Array(e, _) => self.packed_plain(e, seen),
+            Type.Struct(sid) => {
+                for s in seen.iter() {
+                    if *s == sid {
+                        return None;
+                    }
+                }
+                if self.tys.structs[sid].align.is_some() {
+                    return Some(format("`", self.tys.structs[sid].name, "` is `#[repr(align(N))]`, and a packed struct can't hold an aligned type"));
+                }
+                seen.push(sid);
+                for i in 0..self.tys.structs[sid].fields.len {
+                    let fname = self.tys.structs[sid].fields[i].name.clone();
+                    let f = self.tys.structs[sid].fields[i].ty;
+                    if let Some(why) = self.packed_plain(f, seen) {
+                        let s = self.tys.show(f);
+                        return Some(format("its field `", fname, "` is ", s, ": ", why));
+                    }
+                }
+                seen.pop();
+                None
+            }
+            Type.Tagged(_) => Some(format("an enum whose variants hold values (a tagged union, `Option`, `Result`) isn't plain data")),
+            Type.Ptr(_, View.Own) | Type.Slice(_, View.Own) | Type.Dyn(_) | Type.String => Some(format("an owner of heap memory can't be packed")),
+            Type.Str | Type.Slice(_, _) => Some(format("a str or slice can't be packed")),
+            Type.Ptr(_, _) => Some(format("a view can't be packed")),
+            Type.DynPtr(_, View.Own) => Some(format("an owner of heap memory can't be packed")),
+            Type.DynPtr(_, _) | Type.Erased(_) => Some(format("a view can't be packed")),
+            Type.Unit | Type.Never => Some(format("it has no value")),
+        }
+    }
+
+    /// `packed_fields`.
+    fn packed_fields(var self, id: i64, s: ast.StructDecl, diags: *Diags) {
+        let name = self.tys.structs[id].name.clone();
+        for k in 0..self.tys.structs[id].fields.len {
+            let n = self.tys.structs[id].fields[k].name.clone();
+            let t = self.tys.structs[id].fields[k].ty;
+            var seen: [dyn]i64 = [];
+            seen.push(id);
+            if let Some(why) = self.packed_plain(t, &seen) {
+                let span = if k < s.fields.len { self.tree.types[self.tree.fields[self.tree.ids[s.fields.start + k]].ty].span } else { s.name.span };
+                let ts = self.tys.show(t);
+                diags.push(
+                    Diag.error(span, format("the packed struct `", name, "` can't hold the field `", n, "` of type ", ts, ": ", why))
+                    .note(None, format("a `#[repr(packed)]` struct holds plain data: integers, bools, C-like enums, raw pointers, function values, and arrays and structs of those")),
+                );
+            }
+        }
+    }
+
+    pub fn packed_and_unions(var self, sdecls: []const i64, diags: *Diags) {
+        for id in 0..sdecls.len {
+            let Item.Struct(s) = self.m.items[sdecls[id]] else { continue };
+            if self.tys.structs[id].packed.is_some() {
+                self.packed_fields(id, s, diags);
+                cdata.packed_bits(&self.tys, id, &s, &self.tree, diags);
+            }
+            if self.tys.structs[id].union && self.tys.structs[id].params.len == 0 {
+                cdata.union_fields(&self.tys, &self.sy, id, &s, &self.tree, diags);
+            }
+        }
+    }
+}
+
+// ---- names/traits.rs: `Globals`' trait methods ------------------------------------
+
+/// `TraitId::prelude`.
+pub fn is_prelude(t: i64) -> bool {
+    t >= 0 && t < 9
+}
+
+impl Names {
+    /// `trait_named`: the trait named `n` where code at `at` names it.
+    pub fn trait_named(var self, n: str, at: Span) -> Option<i64> {
+        let key = self.key_sym(n, at);
+        if let Some(t) = self.trait_ids.get(&key) {
+            return Some(*t);
+        }
+        let reserved = bound_named(n).is_some();
+        if contains(n, ".") || (self.hides_prelude(self.mods.at(at.lo as i64), n) && !reserved) {
+            return None;
+        }
+        let pk = format("$prelude.", n);
+        let Some(ps) = self.sy.find(pk[..]) else { return None };
+        match self.trait_ids.get(&ps) {
+            Some(t) => Some(*t),
+            None => None,
+        }
+    }
+
+    /// The trait's name as users see it.
+    pub fn trait_name(self, t: i64) -> String {
+        if t >= 0 && t < self.tys.traits.defs.len {
+            return diag.shown_key(self.tys.traits.defs[t].name[..]);
+        }
+        format(types.prelude_name(t))
+    }
+
+    /// `trait_ref`: the trait `id` names for a bound or supertrait.
+    pub fn trait_ref(var self, id: Ident, what: str, diags: *Diags) -> Option<i64> {
+        let n = format(self.text(id.name));
+        if let Some(t) = self.trait_named(n[..], id.span) {
+            return Some(t);
+        }
+        let k = self.key_sym(n[..], id.span);
+        if self.is_broken(k) {
+            return None;
+        }
+        let kind = if self.struct_ids.contains_key(&k) {
+            Some("a struct")
+        } else if self.enum_ids.contains_key(&k) {
+            Some("an enum")
+        } else if self.func_ids.contains_key(&k) {
+            Some("a function")
+        } else if self.global_ids.contains_key(&k) {
+            Some("a variable")
+        } else if self.device_ids.contains_key(&id.name) {
+            Some("a device")
+        } else {
+            None
+        };
+        let d = match kind {
+            Some(kd) => Diag.error(id.span, format("`", n, "` is ", kd, ", not a trait")).note(None, format("a ", what, " is a trait")),
+            None => match self.module_note(n[..], id.span, "trait") {
+                Some(d) => d,
+                None => {
+                    let seen = self.traits_seen(id.span);
+                    var cands: [dyn]String = [];
+                    for x in seen.iter() {
+                        if *x != "Drop" {
+                            cands.push(x.clone());
+                        }
+                    }
+                    let d = Diag.error(id.span, format("unknown ", what, " `", n, "`")).note(None, format("a ", what, " is a trait: one of the prelude's (`Copy`, `Clone`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`, `Debug`, `Display`) or one this file declares or brings in"));
+                    attrs.did_you_mean(d, n[..], cands[..])
+                }
+            },
+        };
+        diags.push(d);
+        None
+    }
+
+    /// The traits code at `at` sees, by the names it writes them with.
+    pub fn traits_seen(self, at: Span) -> [dyn]String {
+        var keys: [dyn]i64 = [];
+        for k in self.trait_ids.keys() {
+            if !starts_with(self.text(k), "$") {
+                keys.push(k);
+            }
+        }
+        var out = self.names_seen(at, keys[..]);
+        let m = self.mods.at(at.lo as i64);
+        for t in 0..9 {
+            if !self.hides_prelude(m, types.prelude_name(t)) {
+                out.push(format(types.prelude_name(t)));
+            }
+        }
+        out.sort();
+        var uniq: [dyn]String = [];
+        for i in 0..out.len {
+            if i == 0 || out[i] != out[i - 1] {
+                uniq.push(out[i].clone());
+            }
+        }
+        uniq
+    }
+}
+
+/// A bound or supertrait naming `Drop`.
+pub fn drop_bound(at: Span, what: str) -> Diag {
+    Diag.error(at, format("`Drop` can't be ", what)).note(None, format("every type can be given to `drop`; `Drop` only adds cleanup, so a bound on it says nothing"))
+}
+
+impl Names {
+    /// `trait_method`: a function of a `trait`, registered as the trait's
+    /// method, a template whose first type parameter is `Self`.
+    fn trait_method(var self, f: ast.FnDecl, md: ast.MethodDecl, provided: bool, diags: *Diags) {
+        let key = format(self.text(f.name.name));
+        let sep = rfind(key[..], "::");
+        let tkey = if sep >= 0 { format(key[..sep]) } else { format("") };
+        let name = if sep >= 0 { format(key[sep + 2..]) } else { format("") };
+        let tks = self.sy.find(tkey[..]);
+        var tid = -1;
+        if let Some(ts) = tks {
+            if let Some(t) = self.trait_ids.get(&ts) {
+                tid = *t;
+            }
+        }
+        if tid < 0 {
+            self.broken.push(f.name.name);
+            return;
+        }
+        for m in self.tys.traits.defs[tid].methods.iter() {
+            if m.name == name {
+                diags.push(Diag.error(f.name.span, format("trait `", diag.shown_key(tkey[..]), "` has two methods named `", name, "`")).note(Some(self.funcs[m.func].span), format("the first is here")));
+                return;
+            }
+        }
+        let id = self.funcs.len;
+        let self_param = self.tys.traits.defs[tid].self_param;
+        var generics: [dyn]i64 = [];
+        generics.push(self_param);
+        for p in self.tys.traits.defs[tid].params.iter() {
+            generics.push(*p);
+        }
+        let k = generics.len;
+        let label = format("fnsig ", key);
+        for p in self.declare_params(f.generics, ParamOf.Func(id), None, label[..], diags) {
+            generics.push(p);
+        }
+        for c in self.tys.traits.defs[tid].consts.iter() {
+            if c.name == name {
+                diags.push(Diag.error(f.name.span, format("trait `", diag.shown_key(tkey[..]), "` has a constant and a function named `", name, "`")).note(Some(c.span), format("the constant is here")));
+                break;
+            }
+        }
+        let idx = self.tys.traits.defs[tid].methods.len;
+        self.tys.traits.defs[tid].methods.push(TraitMethod { name: name.clone(), func: id, provided: provided, recv: md.recv.is_some(), dispatch: types.Dispatch.Unknown });
+        self.func_ids.insert(f.name.name, id);
+        let recv: Option<Recv> = match md.recv {
+            Some(r) => Some(r.recv),
+            None => None,
+        };
+        self.funcs.push(FnSig {
+            key: key,
+            params: [],
+            param_names: self.fn_param_names(f),
+            ret: types.ERROR,
+            span: f.name.span,
+            abi: f.abi,
+            unsafe_: false,
+            variadic: false,
+            method: None,
+            test: false,
+            generics: generics,
+            impl_generics: k,
+            trait_fn: Some(TraitFn.Decl(tid, idx)),
+            wheres: [],
+            local_bounds: [],
+            local_assumptions: [],
+            t_outlives: [],
+            recv: recv,
+            regions: None,
+        });
+    }
+
+    pub fn fn_param_names(self, f: ast.FnDecl) -> [dyn]String {
+        var names: [dyn]String = [];
+        for j in 0..f.params.len {
+            let p = self.tree.params[self.tree.ids[f.params.start + j]];
+            names.push(format(self.text(p.name.name)));
+        }
+        names
+    }
+
+    /// `impl_method`: a function of a trait's `impl`, keyed `impl#N::m`.
+    fn impl_method(var self, f: ast.FnDecl, md: ast.MethodDecl, id_of_impl: i64, diags: *Diags) {
+        let key = format(self.text(f.name.name));
+        let Some(ip) = self.impl_ids.get(&id_of_impl) else {
+            self.broken.push(f.name.name);
+            return;
+        };
+        let idx = *ip;
+        if let Some(prev) = self.func_ids.get(&f.name.name) {
+            let sep = rfind(key[..], "::");
+            let short = if sep >= 0 { key[sep + 2..] } else { key[..] };
+            diags.push(Diag.error(f.name.span, format("this `impl` has two functions named `", short, "`")).note(Some(self.funcs[*prev].span), format("the first is here")));
+            return;
+        }
+        let c_at: Option<Span> = match f.abi {
+            FnAbi.Extern(a) => Some(a),
+            FnAbi.Export(a) => Some(a),
+            _ => None,
+        };
+        match c_at {
+            Some(at) => {
+                diags.push(Diag.error(at, format("a trait's method can't be `extern` or `export`: C names its functions by plain names")).help(format("declare the C function outside the `impl`, and call it from the method")));
+                self.broken.push(f.name.name);
+                return;
+            }
+            _ => {}
+        }
+        if let Some(at) = f.unsafe_ {
+            diags.push(Diag.error(at, format("a trait's method can't be `unsafe` (Kl has no `unsafe fn` in traits)")).help(format("make the method safe, with an `unsafe` block inside")));
+        }
+        let id = self.funcs.len;
+        var generics = self.tys.traits.impls[idx].params.clone();
+        let k = generics.len;
+        let label = format("fnsig ", key);
+        for p in self.declare_params(f.generics, ParamOf.Func(id), None, label[..], diags) {
+            generics.push(p);
+        }
+        self.func_ids.insert(f.name.name, id);
+        let recv: Option<Recv> = match md.recv {
+            Some(r) => Some(r.recv),
+            None => None,
+        };
+        self.funcs.push(FnSig {
+            key: key,
+            params: [],
+            param_names: self.fn_param_names(f),
+            ret: types.ERROR,
+            span: f.name.span,
+            abi: f.abi,
+            unsafe_: false,
+            variadic: false,
+            method: None,
+            test: false,
+            generics: generics,
+            impl_generics: k,
+            trait_fn: Some(TraitFn.Impl(idx, -1)),
+            wheres: [],
+            local_bounds: [],
+            local_assumptions: [],
+            t_outlives: [],
+            recv: recv,
+            regions: None,
+        });
+    }
+}
+
+/// The last `sep` in `s`, or -1.
+pub fn rfind(s: str, sep: str) -> i64 {
+    var at = -1;
+    var i = 0;
+    while i + sep.len <= s.len {
+        if s[i..i + sep.len] == sep {
+            at = i;
+        }
+        i += 1;
+    }
+    at
+}
+
+/// klc's `MAX_PROJ_DEPTH`.
+pub let MAX_PROJ_DEPTH: i64 = 15;
+
+/// `projection_base`'s answer: the start and the associated types' names.
+pub struct ProjParts {
+    base: String,
+    rest: String,
+}
+
+/// `(TraitInst, usize)`.
+pub struct InstIdx {
+    inst: i64,
+    a: i64,
+}
+
+/// `resolve_bound`'s answer: the instance and the supertraits' whose
+/// associated types its bindings name.
+pub struct Resolved {
+    inst: i64,
+    extra: [dyn]i64,
+}
+
+/// A conflict of `close_insts`: trait, associated type, one, the other.
+pub struct Conflict {
+    t: i64,
+    a: i64,
+    x: i64,
+    y: i64,
+}
+
+pub struct Closed {
+    out: [dyn]i64,
+    conflicts: [dyn]Conflict,
+}
+
+/// A working instance: trait, arguments (a list), bindings.
+struct WInst {
+    tr: i64,
+    args: i64,
+    binds: [dyn]types.Pair,
+}
+
+fn sort_pairs(bs: *[dyn]types.Pair) {
+    var i = 1;
+    while i < bs.len {
+        var j = i;
+        while j > 0 && bs[j - 1].a > bs[j].a {
+            let x = bs[j - 1];
+            bs[j - 1] = bs[j];
+            bs[j] = x;
+            j -= 1;
+        }
+        i += 1;
+    }
+}
+
+fn count_dots(s: str) -> i64 {
+    var n = 0;
+    for c in s {
+        if c == '.' {
+            n += 1;
+        }
+    }
+    n
+}
+
+impl Names {
+    /// `projection_base`: the dotted type `n` as a projection's start and
+    /// the associated types' names after it.
+    pub fn projection_parts(var self, n: str, at: Span, sc: Scope) -> Option<ProjParts> {
+        let d = find_from(n, ".", 0);
+        if d < 0 {
+            return None;
+        }
+        let head = n[..d];
+        let rest = n[d + 1..];
+        let param = self.scope_param(sc, head).is_some();
+        let hk = self.key_sym(head, at);
+        let is_type = self.struct_ids.contains_key(&hk) || self.enum_ids.contains_key(&hk);
+        if param || head == "Self" || (is_type && self.mods.used(self.mods.at(at.lo as i64), head).is_none()) {
+            return Some(ProjParts { base: format(head), rest: format(rest) });
+        }
+        let d2 = find_from(rest, ".", 0);
+        if d2 < 0 {
+            return None;
+        }
+        let key = format(head, ".", rest[..d2]);
+        let Some(ks) = self.sy.find(key[..]) else { return None };
+        if self.struct_ids.contains_key(&ks) || self.enum_ids.contains_key(&ks) {
+            return Some(ProjParts { base: key, rest: format(rest[d2 + 1..]) });
+        }
+        None
+    }
+
+    fn assoc_index(self, tr: i64, name: str) -> Option<i64> {
+        if tr < 0 || tr >= self.tys.traits.defs.len {
+            return None;
+        }
+        for a in 0..self.tys.traits.defs[tr].assoc.len {
+            if self.tys.traits.defs[tr].assoc[a].name == name {
+                return Some(a);
+            }
+        }
+        None
+    }
+
+    /// `assoc_cands`: the instances of `t`'s bounds (or `impl`s) whose
+    /// trait declares an associated type named `name`.
+    fn assoc_cands(var self, t: i64, name: str) -> [dyn]InstIdx {
+        var out: [dyn]InstIdx = [];
+        if let Type.Param(p) = self.tys.ty(t) {
+            let bis = self.tys.params[p].insts.clone();
+            for bi in bis {
+                if let Some(a) = self.assoc_index(self.tys.inst_trait(bi), name) {
+                    let bare = self.tys.bare_of(bi);
+                    var dup = false;
+                    for x in out.iter() {
+                        if x.inst == bare {
+                            dup = true;
+                        }
+                    }
+                    if !dup {
+                        out.push(InstIdx { inst: bare, a: a });
+                    }
+                }
+            }
+            return out;
+        }
+        let Some(h) = self.tys.head_of(t) else { return out };
+        let hk = self.tys.head_only_key(h);
+        var idxs: [dyn]i64 = [];
+        for k in self.tys.traits.table.keys() {
+            if self.tys.nodes[k].c == hk {
+                idxs.push(*self.tys.traits.table.get(&k).unwrap());
+            }
+        }
+        for k in self.tys.traits.multi.keys() {
+            if self.tys.nodes[k].c == hk {
+                for i in self.tys.traits.multi.get(&k).unwrap().list.iter() {
+                    idxs.push(*i);
+                }
+            }
+        }
+        idxs.sort();
+        for i in idxs {
+            let tr = self.tys.traits.impls[i].trait_;
+            if tr < 0 || self.tys.traits.impls[i].derived {
+                continue;
+            }
+            let Some(a) = self.assoc_index(tr, name) else { continue };
+            let map = self.tys.impl_map(i, t);
+            let ta = self.tys.traits.impls[i].trait_args;
+            let args = self.tys.subst_list(ta, map[..]);
+            out.push(InstIdx { inst: self.tys.inst(tr, args, types.NIL), a: a });
+        }
+        out
+    }
+
+    /// `project_named`: `t.name` in a type.
+    pub fn project_named(var self, t: i64, name: str, span: Span, diags: *Diags) -> i64 {
+        let cands = self.assoc_cands(t, name);
+        let shown = self.tys.show(t);
+        if cands.len == 1 {
+            return match self.tys.project(t, cands[0].inst, cands[0].a) {
+                Some(x) => x,
+                None => {
+                    var d = Diag.error(span, format("`", shown, ".", name, "` can't be worked out here")).note(None, format("its bound's associated type isn't known in this item"));
+                    if count_dots(shown[..]) >= 3 {
+                        d = d.note(None, format("klc follows a type parameter's associated types ", MAX_PROJ_DEPTH + 1, " levels deep (4 where more than one leads further)"));
+                    }
+                    diags.push(d);
+                    types.ERROR
+                }
+            };
+        }
+        if cands.len == 0 {
+            var have: [dyn]String = [];
+            var is_param = false;
+            if let Type.Param(p) = self.tys.ty(t) {
+                is_param = true;
+                for bi in self.tys.params[p].insts.iter() {
+                    for x in self.tys.traits.defs[self.tys.inst_trait(*bi)].assoc.iter() {
+                        var dup = false;
+                        for h in have.iter() {
+                            if *h == x.name {
+                                dup = true;
+                            }
+                        }
+                        if !dup {
+                            have.push(x.name.clone());
+                        }
+                    }
+                }
+            } else {
+                let aa = self.all_assoc_of(t);
+                for x in aa.iter() {
+                    have.push(x.clone());
+                }
+            }
+            var d = Diag.error(span, format("`", shown, "` has no associated type `", name, "`"));
+            if have.len == 0 {
+                if is_param {
+                    d = d.note(None, format("its bounds give it none: an associated type comes from a bound's trait (`", shown, ": Tr` gives `", shown, ".", name, "` when trait `Tr` declares `type ", name, ";`), and a bound of a method's own `where` only in that method"));
+                } else {
+                    d = d.note(None, format("no trait `", shown, "` implements gives it one"));
+                }
+            } else {
+                var ls: [dyn]String = [];
+                for x in have.iter() {
+                    ls.push(format("`", x, "`"));
+                }
+                let whose = if is_param { "its bounds give it" } else { "its `impl`s give it" };
+                d = d.note(None, format(whose, " ", join(ls[..], ", ")));
+            }
+            diags.push(attrs.did_you_mean(d, name, have[..]));
+            return types.ERROR;
+        }
+        var ns: [dyn]String = [];
+        for c in cands.iter() {
+            ns.push(self.inst_text(c.inst, t));
+        }
+        var whoses: [dyn]String = [];
+        var forms: [dyn]String = [];
+        for n in ns.iter() {
+            whoses.push(format("`", n, "`'s"));
+            forms.push(format("`<", shown, " as ", n, ">.", name, "`"));
+        }
+        diags.push(Diag.error(span, format("`", shown, ".", name, "` could be ", join(whoses[..], " or "), ": say which")).help(format("write ", join(forms[..], " or "))));
+        types.ERROR
+    }
+
+    /// `all_assoc_of`: the associated types the `impl`s of `t`'s head give.
+    fn all_assoc_of(var self, t: i64) -> [dyn]String {
+        var out: [dyn]String = [];
+        let Some(h) = self.tys.head_of(t) else { return out };
+        let hk = self.tys.head_only_key(h);
+        for k in 0..self.tys.traits.impls.len {
+            let tr = self.tys.traits.impls[k].trait_;
+            if tr < 0 || self.tys.traits.impls[k].derived {
+                continue;
+            }
+            let ih = self.tys.traits.impls[k].head;
+            let ik = self.tys.head_only_key(ih);
+            if ik == hk {
+                for x in self.tys.traits.defs[tr].assoc.iter() {
+                    out.push(x.name.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// `inst_text`: a trait instance as written in a message.
+    pub fn inst_text(var self, i: i64, self_ty: i64) -> String {
+        let l = self.tys.traits.lang;
+        let tr = self.tys.inst_trait(i);
+        let args = self.tys.elems(self.tys.inst_args(i));
+        if l.fn_kind(tr).is_some() && args.len > 0 {
+            if let Some(ps) = self.tys.fn_args(args[0]) {
+                let n = self.trait_name(tr);
+                var pss: [dyn]String = [];
+                for t in ps {
+                    pss.push(self.tys.show(t));
+                }
+                var out: Option<i64> = self.tys.binding(i, 0);
+                if out.is_none() {
+                    if let Type.Param(p) = self.tys.ty(self_ty) {
+                        if p >= 0 && p < self.tys.params.len {
+                            for j in self.tys.params[p].insts.iter() {
+                                if Some(self.tys.inst_trait(*j)) == l.fn_once && self.tys.inst_args(*j) == self.tys.inst_args(i) {
+                                    out = self.tys.binding(*j, 0);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                let ret = match out {
+                    None => format(""),
+                    Some(t) => if t == types.UNIT { format("") } else { format(" -> ", self.tys.show(t)) },
+                };
+                return format(n, "(", join(pss[..], ", "), ")", ret);
+            }
+        }
+        var keep = args.len;
+        while keep > 0 {
+            let k = keep - 1;
+            if k >= self.tys.traits.defs[tr].defaults.len {
+                break;
+            }
+            let Some(def) = self.tys.traits.defs[tr].defaults[k] else { break };
+            var map: [dyn]Sub = [];
+            map.push(Sub { p: self.tys.traits.defs[tr].self_param, t: self_ty });
+            let tps = self.tys.traits.defs[tr].params.clone();
+            var j = 0;
+            while j < tps.len && j < args.len {
+                map.push(Sub { p: tps[j], t: args[j] });
+                j += 1;
+            }
+            if self.tys.subst(def, map[..]) != args[k] {
+                break;
+            }
+            keep -= 1;
+        }
+        var parts: [dyn]String = [];
+        for k in 0..keep {
+            parts.push(self.tys.show(args[k]));
+        }
+        for b in self.tys.binds_of(i) {
+            let an = if b.a < self.tys.traits.defs[tr].assoc.len { self.tys.traits.defs[tr].assoc[b.a].name.clone() } else { format("?") };
+            parts.push(format(an, " = ", self.tys.show(b.b)));
+        }
+        let n = self.trait_name(tr);
+        if parts.len == 0 {
+            return n;
+        }
+        format(n, "<", join(parts[..], ", "), ">")
+    }
+
+    /// `resolve_qualified`: `<X as Trait<A>>.Name.More` in a type.
+    pub fn resolve_qualified(var self, x: i64, b: ast.BoundRef, ns: List, span: Span, sc: Scope, diags: *Diags) -> i64 {
+        let t = self.resolve_in(x, Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false }, diags);
+        if self.tys.contains_error(t) {
+            return types.ERROR;
+        }
+        let Some(r) = self.resolve_bound(b, t, sc, diags) else { return types.ERROR };
+        let inst = r.inst;
+        let first = self.tree.idents[self.tree.ids[ns.start]];
+        let fname = format(self.text(first.name));
+        let Some(da) = self.tys.assoc_named(inst, fname[..], t) else {
+            let tr = self.tys.inst_trait(inst);
+            var have: [dyn]String = [];
+            for a in self.tys.traits.defs[tr].assoc.iter() {
+                have.push(a.name.clone());
+            }
+            var d = Diag.error(first.span, format("trait `", self.trait_name(tr), "` has no associated type `", fname, "`"));
+            if have.len > 0 {
+                var ls: [dyn]String = [];
+                for h in have.iter() {
+                    ls.push(format("`", h, "`"));
+                }
+                d = d.note(None, format("its associated types are: ", join(ls[..], ", ")));
+            }
+            diags.push(attrs.did_you_mean(d, fname[..], have[..]));
+            return types.ERROR;
+        };
+        let os = self.os_module().is_some();
+        if let Err(w) = self.tys.satisfies_inst(t, inst, os) {
+            let shown = self.tys.show(t);
+            var d = Diag.error(span, format("`", shown, "` isn't `", self.inst_text(inst, t), "`"));
+            var wp = -1;
+            match w {
+                Why.BoundInst(p, _) => wp = p,
+                Why.Bound(p, _) => wp = p,
+                _ => {}
+            }
+            if wp >= 0 {
+                d = d.note(Some(self.tys.params[wp].span), format("`", self.tys.params[wp].name, "` is declared here, without that bound"));
+            }
+            diags.push(d);
+            return types.ERROR;
+        }
+        var ty = match self.tys.project(t, da.a, da.b) {
+            Some(y) => y,
+            None => types.ERROR,
+        };
+        for k in 1..ns.len {
+            if self.tys.contains_error(ty) {
+                return types.ERROR;
+            }
+            let n = self.tree.idents[self.tree.ids[ns.start + k]];
+            let nn = format(self.text(n.name));
+            ty = self.project_named(ty, nn[..], n.span, diags);
+        }
+        ty
+    }
+
+    /// `resolve_bound`: a bound as a trait instance for `Self` = `self_ty`.
+    pub fn resolve_bound(var self, b: ast.BoundRef, self_ty: i64, sc: Scope, diags: *Diags) -> Option<Resolved> {
+        let bn = format(self.text(b.name.name));
+        let Some(tid) = self.trait_named(bn[..], b.name.span) else { return None };
+        let fk = self.tys.traits.lang.fn_kind(tid);
+        if b.paren.is_some() && fk.is_none() {
+            let tname = self.trait_name(tid);
+            diags.push(Diag.error(b.name.span.to(b.paren.unwrap()), format("`", tname, "(...)`: only `Fn`, `FnMut` and `FnOnce` take their arguments in parentheses")).help(format("write `", tname, "<...>`")));
+            return None;
+        }
+        let bm = self.mods.at(b.span.lo as i64);
+        let in_prelude = bm >= 0 && bm < self.mods.list.len && self.mods.list[bm].name == "$prelude";
+        if fk.is_some() && b.paren.is_none() && !in_prelude {
+            let tname = self.trait_name(tid);
+            var d = Diag.error(b.span, format("`", tname, "`'s argument types are written in parentheses: `", tname, "(i64) -> i64`"));
+            if b.args.len == 1 && b.bindings.len == 0 {
+                let a = self.tree.ids[b.args.start];
+                let inner = match self.tree.types[a].kind {
+                    ast.TypeKind.Tuple(ts) => {
+                        var xs: [dyn]String = [];
+                        for k in 0..ts.len {
+                            xs.push(parser.type_text(&self.tree, &self.sy, self.tree.ids[ts.start + k]));
+                        }
+                        join(xs[..], ", ")
+                    }
+                    ast.TypeKind.Unit => format(""),
+                    _ => parser.type_text(&self.tree, &self.sy, a),
+                };
+                let fixed = format(tname, "(", inner, ")");
+                d = d.help(format("write `", fixed, "`"));
+            } else {
+                d = d.note(None, format("Rust's angle-bracket form of these traits is unstable; Kl has only the parentheses"));
+            }
+            diags.push(d);
+            return None;
+        }
+        if fk.is_some() && b.paren.is_some() {
+            return self.resolve_fn_bound(tid, b, sc, diags);
+        }
+        let tname = self.trait_name(tid);
+        let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
+        var args: [dyn]i64 = [];
+        for k in 0..b.args.len {
+            let a = self.tree.ids[b.args.start + k];
+            let t = self.resolve_in(a, sci, diags);
+            if self.tys.contains_error(t) {
+                return None;
+            }
+            if !self.type_arg_ok(t, self.tree.types[a].span, diags) {
+                return None;
+            }
+            args.push(t);
+        }
+        let n = self.tys.traits.defs[tid].params.len;
+        if args.len > n {
+            let d = if n == 0 {
+                Diag.error(b.span, format("`", tname, "` takes no type arguments")).help(format("write `", tname, "`"))
+            } else {
+                Diag.error(b.span, format("`", tname, "` takes ", n, " type argument", if n == 1 { "" } else { "s" }, ", but ", args.len, " ", if args.len == 1 { "was" } else { "were" }, " given"))
+            };
+            diags.push(d);
+            return None;
+        }
+        while args.len < n {
+            let k = args.len;
+            let def = if k < self.tys.traits.defs[tid].defaults.len { self.tys.traits.defs[tid].defaults[k] } else { None };
+            let Some(dv) = def else {
+                var pn: [dyn]String = [];
+                var tys_: [dyn]String = [];
+                for p in self.tys.traits.defs[tid].params.iter() {
+                    pn.push(self.tys.params[*p].name.clone());
+                    tys_.push(format("TYPE"));
+                }
+                diags.push(
+                    Diag.error(b.span, format("`", tname, "` takes ", n, " type argument", if n == 1 { "" } else { "s" }, " (`", join(pn[..], ", "), "`), but ", args.len, " ", if args.len == 1 { "was" } else { "were" }, " given"))
+                    .help(format("write `", tname, "<", join(tys_[..], ", "), ">`")),
+                );
+                return None;
+            };
+            var map: [dyn]Sub = [];
+            map.push(Sub { p: self.tys.traits.defs[tid].self_param, t: self_ty });
+            let tps = self.tys.traits.defs[tid].params.clone();
+            var j = 0;
+            while j < tps.len && j < args.len {
+                map.push(Sub { p: tps[j], t: args[j] });
+                j += 1;
+            }
+            args.push(self.tys.subst(dv, map[..]));
+        }
+        let al = self.tys.list(args[..]);
+        var me = WInst { tr: tid, args: al, binds: [] };
+        var extra: [dyn]WInst = [];
+        for k in 0..b.bindings.len {
+            let bd = self.tree.bindings[self.tree.ids[b.bindings.start + k]];
+            let te = bd.ty;
+            let t = self.resolve_in(te, sci, diags);
+            if self.tys.contains_error(t) {
+                return None;
+            }
+            let tm = self.mods.at(self.tree.types[te].span.lo as i64);
+            let library_view = self.tys.view_like(t) && tm >= 0 && tm < self.mods.list.len && self.mods.list[tm].builtin;
+            if !library_view && !self.type_arg_ok(t, self.tree.types[te].span, diags) {
+                return None;
+            }
+            let cur = self.tys.inst(tid, al, types.NIL);
+            let nm = format(self.text(bd.name.name));
+            let Some(da) = self.tys.assoc_named(cur, nm[..], self_ty) else {
+                var have: [dyn]String = [];
+                for a in self.tys.traits.defs[tid].assoc.iter() {
+                    have.push(a.name.clone());
+                }
+                var d = Diag.error(bd.name.span, format("`", tname, "` has no associated type `", nm, "`"));
+                if have.len == 0 {
+                    d = d.note(None, format("`", tname, "` has no associated types"));
+                } else {
+                    var ls: [dyn]String = [];
+                    for h in have.iter() {
+                        ls.push(format("`", h, "`"));
+                    }
+                    d = d.note(None, format("its associated types are: ", join(ls[..], ", ")));
+                }
+                diags.push(attrs.did_you_mean(d, nm[..], have[..]));
+                return None;
+            };
+            let decl = da.a;
+            let a = da.b;
+            let dt = self.tys.inst_trait(decl);
+            let da_args = self.tys.inst_args(decl);
+            var twice = false;
+            if dt == tid && da_args == al {
+                for x in me.binds.iter() {
+                    if x.a == a {
+                        twice = true;
+                    }
+                }
+                if !twice {
+                    me.binds.push(types.Pair { a: a, b: t });
+                    sort_pairs(&me.binds);
+                }
+            } else {
+                var at = -1;
+                for e in 0..extra.len {
+                    if extra[e].tr == dt && extra[e].args == da_args {
+                        at = e;
+                    }
+                }
+                if at < 0 {
+                    extra.push(WInst { tr: dt, args: da_args, binds: self.tys.binds_of(decl) });
+                    at = extra.len - 1;
+                }
+                for x in extra[at].binds.iter() {
+                    if x.a == a {
+                        twice = true;
+                    }
+                }
+                if !twice {
+                    extra[at].binds.push(types.Pair { a: a, b: t });
+                    sort_pairs(&extra[at].binds);
+                }
+            }
+            if twice {
+                diags.push(Diag.error(bd.name.span, format("`", nm, "` is bound twice")));
+                return None;
+            }
+        }
+        let mb = self.tys.bindings_of(me.binds[..]);
+        let inst = self.tys.inst(tid, al, mb);
+        var ex: [dyn]i64 = [];
+        for k in 0..extra.len {
+            let eb = self.tys.bindings_of(extra[k].binds[..]);
+            ex.push(self.tys.inst(extra[k].tr, extra[k].args, eb));
+        }
+        Some(Resolved { inst: inst, extra: ex })
+    }
+
+    /// `resolve_fn_bound`: a bound `Fn(A, B) -> R`.
+    fn resolve_fn_bound(var self, tid: i64, b: ast.BoundRef, sc: Scope, diags: *Diags) -> Option<Resolved> {
+        let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
+        let tname = self.trait_name(tid);
+        if b.args.len == 0 {
+            return None;
+        }
+        let a = self.tree.ids[b.args.start];
+        var elems: [dyn]i64 = [];
+        match self.tree.types[a].kind {
+            ast.TypeKind.Tuple(ts) => {
+                for k in 0..ts.len {
+                    elems.push(self.tree.ids[ts.start + k]);
+                }
+            }
+            ast.TypeKind.Unit => {}
+            _ => elems.push(a),
+        }
+        var ps: [dyn]i64 = [];
+        for te in elems {
+            let t = self.resolve_in(te, sci, diags);
+            if self.tys.contains_error(t) {
+                return None;
+            }
+            if t == types.UNIT || t == types.NEVER {
+                diags.error(self.tree.types[te].span, format("a closure's parameter can't be of type ", self.tys.show(t)));
+                return None;
+            }
+            ps.push(t);
+        }
+        let args = self.tys.fn_args_type(ps[..]);
+        if b.bindings.len == 0 {
+            return None;
+        }
+        let rte = self.tree.bindings[self.tree.ids[b.bindings.start]].ty;
+        let r = self.resolve_in(rte, sci, diags);
+        if self.tys.contains_error(r) {
+            return None;
+        }
+        let rs = self.tree.types[rte].span;
+        if r == types.NEVER {
+            diags.push(Diag.error(rs, format("`", tname, "(...) -> !`: a closure's result can't be `!`")).note(None, format("a function value with a `!` result has none of the `Fn` traits: its result could never be passed on")));
+            return None;
+        }
+        if self.tys.view_like(r) {
+            diags.push(Diag.error(rs, format("a closure can't return a view in Kl yet (`-> ", self.tys.show(r), "`): return an index, a copy or an owned value")).note(None, format("a closure's result can't hold a view of its parameters or of what it captures (views in structs, milestone V, will allow it)")));
+            return None;
+        }
+        let one: [1]i64 = [args];
+        let al = self.tys.list(one[..]);
+        let inst = self.tys.inst(tid, al, types.NIL);
+        let Some(once) = self.tys.traits.lang.fn_once else { return None };
+        let pr: [1]types.Pair = [types.Pair { a: 0, b: r }];
+        let ob = self.tys.bindings_of(pr[..]);
+        let out = self.tys.inst(once, al, ob);
+        if tid == once {
+            return Some(Resolved { inst: out, extra: [] });
+        }
+        var ex: [dyn]i64 = [];
+        ex.push(out);
+        Some(Resolved { inst: inst, extra: ex })
+    }
+
+    /// `close_insts`: the instances closed under their supertraits, merged
+    /// per (trait, arguments) with their bindings joined.
+    pub fn close_insts(var self, written: []const i64, self_ty: i64) -> Closed {
+        var out: [dyn]WInst = [];
+        var conflicts: [dyn]Conflict = [];
+        var todo: [dyn]i64 = [];
+        var k = written.len;
+        while k > 0 {
+            k -= 1;
+            todo.push(written[k]);
+        }
+        var guard = 0;
+        while todo.len > 0 {
+            let i = todo[todo.len - 1];
+            todo.truncate(todo.len - 1);
+            guard += 1;
+            if guard > 512 {
+                break;
+            }
+            let tr = self.tys.inst_trait(i);
+            if tr < 0 || tr >= self.tys.traits.defs.len {
+                continue;
+            }
+            let args = self.tys.inst_args(i);
+            if self.tys.llen(args) != self.tys.traits.defs[tr].params.len {
+                continue;
+            }
+            var at = -1;
+            for x in 0..out.len {
+                if out[x].tr == tr && out[x].args == args {
+                    at = x;
+                }
+            }
+            if at >= 0 {
+                for b in self.tys.binds_of(i) {
+                    var found = false;
+                    for y in out[at].binds.iter() {
+                        if y.a == b.a {
+                            found = true;
+                            if y.b != b.b {
+                                conflicts.push(Conflict { t: tr, a: b.a, x: y.b, y: b.b });
+                            }
+                        }
+                    }
+                    if !found {
+                        out[at].binds.push(b);
+                        sort_pairs(&out[at].binds);
+                    }
+                }
+                continue;
+            }
+            out.push(WInst { tr: tr, args: args, binds: self.tys.binds_of(i) });
+            if is_prelude(tr) {
+                for s in types.implies(tr) {
+                    todo.push(self.tys.bare_inst(s));
+                }
+                continue;
+            }
+            let map = self.tys.trait_map(i, self_ty);
+            let sis = self.tys.traits.defs[tr].super_insts.clone();
+            for s in sis.iter() {
+                todo.push(self.tys.subst_inst(*s, map[..]));
+            }
+            let sups = self.tys.traits.defs[tr].supers.clone();
+            for s in sups {
+                var named = false;
+                for x in sis.iter() {
+                    if self.tys.inst_trait(*x) == s {
+                        named = true;
+                    }
+                }
+                if !named {
+                    todo.push(self.tys.bare_inst(s));
+                }
+            }
+        }
+        var res: [dyn]i64 = [];
+        for k in 0..out.len {
+            let bl = self.tys.binds_list(out[k].binds[..]);
+            res.push(self.tys.inst(out[k].tr, out[k].args, bl));
+        }
+        Closed { out: res, conflicts: conflicts }
+    }
+
+    /// `bound_param`: give type parameter `p` the bound instances `insts`.
+    pub fn bound_param(var self, p: i64, insts: []const i64, span: Span, depth: i64, diags: *Diags) {
+        let me = self.tys.param(p);
+        var all = self.tys.params[p].insts.clone();
+        for i in insts {
+            all.push(i);
+        }
+        let c = self.close_insts(all[..], me);
+        for x in c.conflicts {
+            let an = if x.a < self.tys.traits.defs[x.t].assoc.len { self.tys.traits.defs[x.t].assoc[x.a].name.clone() } else { format("?") };
+            diags.push(Diag.error(span, format("`", self.tys.params[p].name, ".", an, "` is bound to two types: `", self.tys.show(x.x), "` and `", self.tys.show(x.y), "`")).note(None, format("an associated type has one value per type")));
+        }
+        var bounds = self.tys.params[p].bounds.clone();
+        for i in c.out.iter() {
+            self.tys.with_supers(&bounds, self.tys.inst_trait(*i));
+        }
+        self.tys.params[p].bounds = bounds;
+        self.tys.params[p].insts = c.out;
+        self.make_projs(p, depth);
+    }
+
+    /// `make_projs`: the projection parameters of `p`.
+    pub fn make_projs(var self, p: i64, depth: i64) {
+        let root = match self.tys.params[p].of {
+            ParamOf.Projection(r) => r,
+            _ => p,
+        };
+        var leading = 0;
+        if depth > 3 {
+            for i in self.tys.params[p].insts.iter() {
+                let tr = self.tys.inst_trait(*i);
+                if tr < 0 || tr >= self.tys.traits.defs.len {
+                    continue;
+                }
+                for a in 0..self.tys.traits.defs[tr].assoc.len {
+                    if self.tys.binding(*i, a).is_some() {
+                        continue;
+                    }
+                    var leads = false;
+                    for b in self.tys.traits.defs[tr].assoc[a].bounds.iter() {
+                        let bt = self.tys.inst_trait(*b);
+                        if bt >= 0 && bt < self.tys.traits.defs.len && self.tys.traits.defs[bt].assoc.len > 0 {
+                            leads = true;
+                        }
+                    }
+                    if leads {
+                        leading += 1;
+                    }
+                }
+            }
+        }
+        if depth > MAX_PROJ_DEPTH || (depth > 3 && leading > 1) {
+            if leading > 0 {
+                var dup = false;
+                for s in self.proj_stops.iter() {
+                    if s.root == root && s.last == p {
+                        dup = true;
+                    }
+                }
+                if !dup {
+                    let lim = if depth > MAX_PROJ_DEPTH { MAX_PROJ_DEPTH + 1 } else { 4 };
+                    self.proj_stops.push(ProjStop { root: root, last: p, limit: lim });
+                }
+            }
+            return;
+        }
+        let me = self.tys.param(p);
+        let insts = self.tys.params[p].insts.clone();
+        for inst in insts.iter() {
+            let tr = self.tys.inst_trait(*inst);
+            if tr < 0 || tr >= self.tys.traits.defs.len {
+                continue;
+            }
+            let assoc = self.tys.traits.defs[tr].assoc.clone();
+            for a in 0..assoc.len {
+                if self.tys.binding(*inst, a).is_some() {
+                    continue;
+                }
+                let bare = self.tys.bare_of(*inst);
+                if self.tys.proj_param(me, bare, a).is_some() {
+                    continue;
+                }
+                var clash = false;
+                for x in insts.iter() {
+                    if self.tys.same_trait(*x, *inst) {
+                        continue;
+                    }
+                    for y in self.tys.traits.defs[self.tys.inst_trait(*x)].assoc.iter() {
+                        if y.name == assoc[a].name {
+                            clash = true;
+                        }
+                    }
+                }
+                let pname = self.tys.params[p].name.clone();
+                let name = if clash { format("<", pname, " as ", self.inst_text(bare, me), ">.", assoc[a].name) } else { format(pname, ".", assoc[a].name) };
+                let q = self.tys.params.len;
+                let span = self.tys.params[p].span;
+                let decl = self.tys.params[p].decl;
+                self.tys.params.push(ParamDef { name: name, written: [], bounds: [], span: span, decl: decl, of: ParamOf.Projection(root), insts: [], written_insts: [], proj: Some(types.Proj { owner: me, inst: bare, k: a }), copy_of: None });
+                let map = self.tys.trait_map(bare, me);
+                var bs: [dyn]i64 = [];
+                for b in assoc[a].bounds.iter() {
+                    bs.push(self.tys.subst_inst(*b, map[..]));
+                }
+                var written: [dyn]i64 = [];
+                for b in bs.iter() {
+                    written.push(self.tys.inst_trait(*b));
+                }
+                self.tys.params[q].written = written;
+                self.tys.params[q].written_insts = bs.clone();
+                var scratch = Diags.new();
+                self.bound_param(q, bs[..], span, depth + 1, &scratch);
+            }
+        }
+    }
+}
+
+/// A parameter and its definition, as `bounded_defs` makes it.
+pub struct PDef {
+    p: i64,
+    d: ParamDef,
+}
+
+impl Names {
+    /// `impl_self`: `Self` of function `fid`, if it has one.
+    pub fn impl_self(var self, fid: i64) -> Option<i64> {
+        match self.funcs[fid].trait_fn {
+            Some(TraitFn.Decl(t, _)) => return Some(self.tys.param(self.tys.traits.defs[t].self_param)),
+            Some(TraitFn.Impl(i, _)) => return Some(self.tys.traits.impls[i].ty),
+            None => {}
+        }
+        if self.funcs[fid].impl_generics == 0 {
+            return None;
+        }
+        let Some(m) = self.funcs[fid].method else { return None };
+        var args: [dyn]i64 = [];
+        for k in 0..self.funcs[fid].impl_generics {
+            args.push(self.tys.param(self.funcs[fid].generics[k]));
+        }
+        let al = self.tys.list(args[..]);
+        if owner_is_enum(m.owner) {
+            let id = self.tys.enum_instance(owner_id(m.owner), al);
+            return Some(self.tys.enum_ty(id));
+        }
+        let s = self.tys.struct_instance(owner_id(m.owner), al);
+        Some(self.tys.struct_ty(s))
+    }
+
+    /// `bounded_defs`: the parameters `list` bounds, each as it is with
+    /// those bounds (`TyBound.ty` a parameter).
+    pub fn bounded_defs(var self, list: []const TyBound) -> [dyn]PDef {
+        var out: [dyn]PDef = [];
+        for x in list {
+            let p = x.ty;
+            var k = -1;
+            for j in 0..out.len {
+                if out[j].p == p {
+                    k = j;
+                }
+            }
+            if k < 0 {
+                out.push(PDef { p: p, d: self.tys.params[p].clone() });
+                k = out.len - 1;
+            }
+            var all = out[k].d.insts.clone();
+            all.push(x.inst);
+            let me = self.tys.param(p);
+            let c = self.close_insts(all[..], me);
+            var bounds = out[k].d.bounds.clone();
+            for i in c.out.iter() {
+                self.tys.with_supers(&bounds, self.tys.inst_trait(*i));
+            }
+            out[k].d.bounds = bounds;
+            out[k].d.insts = c.out;
+        }
+        out
+    }
+}
+
+/// `push_local_bounds`' saved state.
+pub struct LocalSaved {
+    saved: [dyn]PDef,
+    n: i64,
+}
+
+impl Names {
+    /// `push_local_bounds`: put function `id`'s local bounds on their
+    /// parameters, and its own assumptions after the global ones.
+    pub fn push_local_bounds(var self, id: i64) -> LocalSaved {
+        var saved: [dyn]PDef = [];
+        let lb = self.funcs[id].local_bounds.clone();
+        let bd = self.bounded_defs(lb[..]);
+        for k in 0..bd.len {
+            saved.push(PDef { p: bd[k].p, d: self.tys.params[bd[k].p].clone() });
+            self.tys.params[bd[k].p] = bd[k].d.clone();
+        }
+        let n = self.tys.traits.assumptions.len;
+        for la in self.funcs[id].local_assumptions.iter() {
+            self.tys.traits.assumptions.push(TyInst { ty: la.ty, inst: la.inst });
+        }
+        LocalSaved { saved: saved, n: n }
+    }
+
+    /// `pop_local_bounds`.
+    pub fn pop_local_bounds(var self, s: LocalSaved) {
+        var k = s.saved.len;
+        while k > 0 {
+            k -= 1;
+            self.tys.params[s.saved[k].p] = s.saved[k].d.clone();
+        }
+        self.tys.traits.assumptions.truncate(s.n);
+    }
+}

@@ -1,0 +1,276 @@
+//! cabi.rs's checker half (milestone Q): which types may cross to C, the
+//! names C may not take, the runtime's libc and libm names, and C's
+//! notion of the same type. (`classify`, `scalar_ll`, `vararg_ext` are the
+//! lowering's: SH3.)
+
+use diag.{starts_with, contains, find_from};
+use types.{Tys, Type, View};
+use types;
+use hir.{shown};
+
+pub enum Pos {
+    Param,
+    Result,
+    /// What a `*T` or `*const T` points to, or a struct's field: memory C
+    /// reads, so it must have C's layout.
+    Memory,
+}
+
+impl Pos {
+    fn is(self: Self, o: Pos) -> bool {
+        self as i64 == o as i64
+    }
+}
+
+/// Why a type can't cross to C, and the help.
+pub struct Problem {
+    why: String,
+    help: String,
+}
+
+fn no(why: String, help: String) -> Option<Problem> {
+    Some(Problem { why: why, help: help })
+}
+
+/// `problem`: why `t` can't cross to C at `pos`, if it can't.
+pub fn problem(tys: *Tys, t: i64, pos: Pos) -> Option<Problem> {
+    var seen: [dyn]i64 = [];
+    problem_in(tys, t, pos, &seen)
+}
+
+fn problem_in(tys: *Tys, t: i64, pos: Pos, seen: *[dyn]i64) -> Option<Problem> {
+    match tys.ty(t) {
+        Type.Struct(id) if tys.structs[id].inst.is_some() && !tys.structs[id].tuple => {
+            let tm = tys.structs[id].inst.unwrap().tm;
+            let tn = shown(tys.structs[tm].name[..]);
+            let s = tys.show(t);
+            return no(format(s, " is an instance of the generic struct `", tn, "`, which has no C name"), format("declare a non-generic struct with the same fields: C sees it by its name"));
+        }
+        Type.Enum(id) if tys.enums[id].inst.is_some() => return generic_enum(tys, t, id),
+        Type.Tagged(id) if tys.enums[id].inst.is_some() => return generic_enum(tys, t, id),
+        _ => {}
+    }
+    match tys.ty(t) {
+        Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) | Type.Error | Type.Never => None,
+        Type.Unit if pos.is(Pos.Result) => None,
+        Type.Unit => no(format("() has no C type"), format("leave it out")),
+        Type.Param(_) => no(format("a type parameter has no C type"), format("write a function for each type")),
+        Type.Formatter => no(format("a `Formatter` has no C type: it is Kl's printing sink"), format("print into a String with `format` and pass the text")),
+        Type.Ptr(_, View.Raw) => None,
+        Type.Ptr(e, View.Own) => {
+            let s = tys.show(t);
+            no(format("a box (", s, ") can't cross to C: C doesn't follow Kl's ownership"), format("pass a view of what it holds (`*T`, which a box lends), or a raw pointer (`b as *raw T`)"))
+        }
+        Type.Ptr(e, _) => match problem_in(tys, e, Pos.Memory, seen) {
+            Some(p) => {
+                let s = tys.show(e);
+                no(format("C would read what it points to, and ", p.why), format(p.help, "; or pass a raw pointer (`*raw ", s, "`), which C sees as an opaque pointer"))
+            }
+            None => None,
+        },
+        Type.Str if pos.is(Pos.Result) => no(
+            format("a str has no C type: it is a pointer and a length, and isn't NUL-terminated"),
+            format("for a C string use `*raw u8` (C's `char *`): `unsafe { c.str(p as *const u8) }` views one C gives, and `c.string(s)` makes one for C (`use c;`)"),
+        ),
+        Type.Str => no(
+            format("a str has no C type: it is a pointer and a length, and isn't NUL-terminated"),
+            format("for a C string use `*const u8`: `let cs = c.string(s);` makes a NUL-terminated copy and `c.ptr(cs)` its pointer (`use c;`); or a pointer and a length"),
+        ),
+        Type.Slice(_, View.Own) => {
+            let s = tys.show(t);
+            no(format("a box (", s, ") can't cross to C: C doesn't follow Kl's ownership"), format("use a pointer to its first element (`&b[0]`, a view) and its length; or a raw pointer"))
+        }
+        Type.Slice(e, _) => {
+            let s = tys.show(t);
+            let se = tys.show(e);
+            no(format("a slice (", s, ") has no C type: it is a pointer and a length"), format("pass a pointer to the first element and the length (`p: *const ", se, ", n: u64`, called with `&xs[0], xs.len as u64`)"))
+        }
+        Type.String => no(
+            format("a String can't cross to C: it is an owner, and its text isn't NUL-terminated"),
+            format("pass a C string: `c.string(s)` makes a NUL-terminated copy (`use c;`); or a pointer to its bytes and its length (`&s[0]`, `s.len`)"),
+        ),
+        Type.Dyn(_) => {
+            let s = tys.show(t);
+            no(format("an owner (", s, ") can't cross to C: C doesn't follow Kl's ownership"), format("pass a pointer to its elements and their number (`&xs[0]`, `xs.len as u64`)"))
+        }
+        Type.Tagged(id) if tys.enums[id].generic.is_some() => {
+            let is_option = starts_with(tys.enums[id].name[..], "Option<");
+            let s = tys.show(t);
+            let help = if is_option {
+                "pass the value and a separate bool (or a C-like enum) saying whether it is there, or a raw pointer that is null for `None` (`*raw T`)"
+            } else {
+                "return the value through a pointer parameter and an error code as the result (an integer or a C-like enum), as C functions do"
+            };
+            no(format(s, " can't cross to C: Kl's `Option` and `Result` have no C layout"), format(help))
+        }
+        Type.Tagged(_) => {
+            let s = tys.show(t);
+            no(format("the enum ", s, " holds values (a tagged union), which has no C layout"), format("use a C-like enum (variants without values), or a struct"))
+        }
+        Type.Fn(_, _) => {
+            let s = tys.show(t);
+            no(format("a Kl function value (", s, ") can't cross to C: Kl functions don't use C's calling convention"), format("C can call a Kl function declared `export fn` by its name"))
+        }
+        Type.DynPtr(_, _) | Type.Erased(_) => {
+            let s = tys.show(t);
+            no(format("a trait object (", s, ") can't cross to C: C has no vtables"), format("pass a function value (an `export fn`) and a context pointer"))
+        }
+        Type.Array(e, _) if pos.is(Pos.Memory) => match problem_in(tys, e, Pos.Memory, seen) {
+            Some(p) => no(format("its elements can't cross: ", p.why), p.help),
+            None => None,
+        },
+        Type.Array(_, _) if pos.is(Pos.Result) => {
+            let s = tys.show(t);
+            no(format("C returns no array (", s, ") by value"), format("return a struct that holds the array, or fill an array C is given a pointer to"))
+        }
+        Type.Array(e, _) => {
+            let s = tys.show(t);
+            let se = tys.show(e);
+            no(format("C passes no array (", s, ") by value"), format("pass a pointer: `*", s, "` to the whole array, or `*", se, "` to its first element"))
+        }
+        Type.Struct(id) if tys.structs[id].tuple => {
+            let s = tys.show(t);
+            no(format("a tuple (", s, ") can't cross to C: Kl's tuples have no C layout"), format("declare a struct with the same fields (C sees a struct), or pass the values one by one"))
+        }
+        Type.Struct(id) if tys.structs[id].generic.is_some() => {
+            let s = tys.show(t);
+            no(format("a range (", s, ") can't cross to C: Kl's ranges have no C type"), format("pass its two ends (`r.start`, `r.end`) one by one, or declare a struct of them"))
+        }
+        Type.Struct(_) if !pos.is(Pos.Memory) && tys.has_repr(t) => {
+            let s = tys.show(t);
+            no(format(s, " is (or holds) a `#[repr(packed)]` or `#[repr(align(N))]` struct, which klc passes to C only through a pointer"), format("pass a pointer (`*", s, "` or `*const ", s, "`): C sees the same layout"))
+        }
+        Type.Struct(id) => {
+            for x in seen.iter() {
+                if *x == id {
+                    return None;
+                }
+            }
+            let name = tys.structs[id].name.clone();
+            let sz = tys.size_align(t).size;
+            if sz.hi == 0 && sz.lo == 0 {
+                return no(format("struct `", name, "` has size 0, which no C struct has"), format("give it a field, or leave it out"));
+            }
+            seen.push(id);
+            let n = tys.structs[id].fields.len;
+            for i in 0..n {
+                let ft = tys.structs[id].fields[i].ty;
+                if let Some(p) = problem_in(tys, ft, Pos.Memory, seen) {
+                    seen.pop();
+                    let what = if tys.structs[id].union { "union" } else { "struct" };
+                    let fname = tys.structs[id].fields[i].name.clone();
+                    let fs = tys.show(ft);
+                    return no(format(what, " `", name, "` has no C layout: its field `", fname, "` is ", fs, ", and ", p.why), p.help);
+                }
+            }
+            seen.pop();
+            None
+        }
+    }
+}
+
+fn generic_enum(tys: *Tys, t: i64, id: i64) -> Option<Problem> {
+    let tm = tys.enums[id].inst.unwrap().tm;
+    let tn = shown(tys.enums[tm].name[..]);
+    let s = tys.show(t);
+    no(format(s, " is an instance of the generic enum `", tn, "`, which has no C name"), format("declare a non-generic enum with the same variants: C sees it by its name"))
+}
+
+fn word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+/// `reserved`: a name an `export fn` may not take (klc's runtime's, given
+/// as `klrt`: runtime/klrt.c's text, which klc embeds).
+pub fn reserved(name: str, klrt: str) -> bool {
+    if name == "main" || name == "memcmp" {
+        return true;
+    }
+    if !starts_with(name, "kl_") || in_list(name, process_runtime()[..]) {
+        return false;
+    }
+    if starts_with(name, "kl_irq_") || name == "kl_every_body" {
+        return true;
+    }
+    var i = find_from(klrt, name, 0);
+    while i >= 0 {
+        let before = i == 0 || !word(klrt[i - 1]);
+        let j = i + name.len;
+        let after = j >= klrt.len || !word(klrt[j]);
+        if before && after {
+            return true;
+        }
+        i = find_from(klrt, name, i + name.len);
+    }
+    false
+}
+
+pub fn in_list(name: str, list: []const str) -> bool {
+    for x in list {
+        if x == name {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn runtime_libc() -> [45]str {
+    ["atexit", "calloc", "clock_gettime", "__errno_location", "_exit", "exit", "fflush", "fputc", "free", "fwrite", "getenv", "getrlimit", "ioctl", "malloc", "memcpy", "memmove", "memset", "memcmp", "nanosleep", "open", "realloc", "setitimer", "sigaction", "sigaddset", "sigdelset", "sigemptyset", "sigismember", "sigprocmask", "sigsuspend", "snprintf", "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top"]
+}
+
+pub fn process_libc() -> [19]str {
+    ["close", "environ", "fcntl", "mkdtemp", "mkostemps", "pipe2", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen", "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_init", "posix_spawnattr_destroy", "posix_spawnattr_init", "posix_spawnattr_setflags", "posix_spawnattr_setsigdefault", "posix_spawnattr_setsigmask", "posix_spawnp", "rmdir", "stat", "waitpid"]
+}
+
+pub fn process_runtime() -> [5]str {
+    ["kl_os_spawn", "kl_os_wait", "kl_os_mktemp", "kl_os_filetype", "kl_os_rmdir"]
+}
+
+pub fn f64_libm() -> [25]str {
+    ["acos", "asin", "atan", "atan2", "ceil", "copysign", "cos", "exp", "exp10", "exp2", "fabs", "floor", "fmod", "hypot", "ldexp", "log", "log10", "log2", "pow", "round", "sin", "sincos", "sqrt", "tan", "trunc"]
+}
+
+pub fn f64_runtime(name: str) -> bool {
+    in_list(name, f64_libm()[..]) || (starts_with(name, "__") && contains(name, "df"))
+}
+
+pub fn c_variadic() -> [28]str {
+    ["printf", "fprintf", "dprintf", "sprintf", "snprintf", "asprintf", "scanf", "fscanf", "sscanf", "wprintf", "fwprintf", "swprintf", "wscanf", "fwscanf", "swscanf", "syslog", "open", "openat", "fcntl", "ioctl", "execl", "execle", "execlp", "prctl", "ptrace", "mq_open", "sem_open", "ulimit"]
+}
+
+/// An integer type's id (its `IntTy` as i64), or a C-like enum's tag's.
+fn c_int(tys: *const Tys, t: i64) -> i64 {
+    match tys.ty(t) {
+        Type.Int(i) => i as i64,
+        Type.Enum(id) => tys.enums[id].tag as i64,
+        _ => -1,
+    }
+}
+
+/// `same_c_type`: do `a` and `b` mean the same C type?
+pub fn same_c_type(tys: *const Tys, a: i64, b: i64) -> bool {
+    match tys.ty(a) {
+        Type.Ptr(x, va) => match tys.ty(b) {
+            Type.Ptr(y, vb) => {
+                if va as i64 == View.Raw as i64 || vb as i64 == View.Raw as i64 {
+                    return true;
+                }
+                return same_c_type(tys, x, y);
+            }
+            _ => {}
+        },
+        Type.Array(x, n) => match tys.ty(b) {
+            Type.Array(y, m) => return n == m && same_c_type(tys, x, y),
+            _ => {}
+        },
+        _ => {}
+    }
+    let x = c_int(tys, a);
+    let y = c_int(tys, b);
+    if x >= 0 && y >= 0 {
+        let xi = types.IntTy.of(x);
+        let yi = types.IntTy.of(y);
+        return xi.bits() == yi.bits() && (xi.signed() == yi.signed() || xi.bits() == 64);
+    }
+    a == b
+}

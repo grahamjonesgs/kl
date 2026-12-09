@@ -2046,7 +2046,8 @@ impl<'a> Builder<'a> {
         };
         // Milestone LT2x (X5): is the function active? (Never one of a
         // program main compiles: each trigger is a form main refuses.)
-        if prog.admitted.lt2x(&prog.funcs) || prog.admitted.str_collect || f.locals.iter().any(|l| crate::types::str_holder(&l.ty)) {
+        let gate = prog.admitted.lt2x(&prog.funcs) || prog.admitted.str_collect || f.locals.iter().any(|l| crate::types::str_holder(&l.ty));
+        if gate {
             b.hinfo = crate::own::holder_info(prog, f, &|| prog.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(usize::MAX), f.inst.is_some());
             b.active = active_fn(prog, f, &b.hinfo);
         }
@@ -2056,6 +2057,9 @@ impl<'a> Builder<'a> {
         {
             b.r9 = prog.admitted.r9(id).to_vec();
         }
+        // (Hidden, self-hosting SH3a0: `klc dump-hir --raw --at B`'s
+        // per-function inputs.)
+        crate::dump_hir::builder_inputs(prog, id, gate, b.active, &b.hinfo, &b.r9);
         // Milestone LT2x (LD569): the hover of each holder local of an
         // active function says what it may hold and where it may go.
         if b.active && crate::ide::recording() {

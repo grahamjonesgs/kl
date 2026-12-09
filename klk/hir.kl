@@ -1,0 +1,2346 @@
+//! hir.rs: the typed tree, the checker's output and the lowering's input.
+//!
+//! Every node lives in an arena of `Hir` and is named by its index, so an
+//! expression's id and an arm's id are stable (klc keys its drop and mono
+//! tables by their addresses). A `Box<Expr>` is an expression id, a
+//! `Vec<Expr>` a `List` of ids in `Hir.ids`; types are `Ty` ids
+//! (types.kl). A drop `Plan` is a `i64` into an interned table, so two
+//! plans are equal exactly when their ids are (SH3's request §2).
+
+use collections;
+use hash;
+use diag.{Span};
+use diag;
+use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
+use types.{Tys, Type, View, Form, Sub, Pair, ERROR};
+use types;
+use device.{RegDef};
+
+// ---- drop plans -----------------------------------------------------------------
+
+/// hir.rs's `Plan` and the cells of its lists.
+pub enum PlanTag {
+    None,
+    Whole,
+    /// `a`: a list of `Item`s (field, plan).
+    Parts,
+    /// `a`: the boxed plan.
+    Box,
+    /// `a`: a list of `Item`s (variant, a list of `Item`s (field, plan)).
+    Variants,
+    /// A list's cell: `a` the item, `b` the rest.
+    Cons,
+    Nil,
+    /// `(u32, x)`: `a` the number, `b` the plan or list.
+    Item,
+}
+
+pub struct PlanNode {
+    tag: PlanTag,
+    a: i64,
+    b: i64,
+}
+
+impl PartialEq for PlanNode {
+    fn eq(self, other: *const PlanNode) -> bool {
+        self.tag == other.tag && self.a == other.a && self.b == other.b
+    }
+}
+
+impl Eq for PlanNode {}
+
+impl hash.Hash for PlanNode {
+    fn hash(self, h: *hash.Hasher) {
+        (self.tag as i64).hash(h);
+        self.a.hash(h);
+        self.b.hash(h);
+    }
+}
+
+/// `Plan`s are `PlanId`s (i64), interned: `PLAN_NONE`, `PLAN_WHOLE` and
+/// the empty list are made first.
+pub let PLAN_NONE: i64 = 0;
+pub let PLAN_WHOLE: i64 = 1;
+pub let PLAN_NIL: i64 = 2;
+
+/// `(i64, Plan)`.
+pub struct ExitPlan {
+    exit: i64,
+    plan: i64,
+}
+
+/// `DropPlans`: the plan at the scope's end, and at each exit leaving it.
+pub struct DropPlans {
+    end: i64,
+    exits: [dyn]ExitPlan,
+}
+
+impl DropPlans {
+    pub fn new() -> DropPlans {
+        DropPlans { end: PLAN_NONE, exits: [] }
+    }
+
+    /// `DropPlans::at`.
+    pub fn at(self, x: Option<i64>) -> i64 {
+        match x {
+            None => self.end,
+            Some(e) => {
+                for p in self.exits.iter() {
+                    if p.exit == e {
+                        return p.plan;
+                    }
+                }
+                PLAN_NONE
+            }
+        }
+    }
+
+    pub fn is_none(self) -> bool {
+        if self.end != PLAN_NONE {
+            return false;
+        }
+        for p in self.exits.iter() {
+            if p.plan != PLAN_NONE {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn same(self, o: *const DropPlans) -> bool {
+        if self.end != o.end || self.exits.len != o.exits.len {
+            return false;
+        }
+        for i in 0..self.exits.len {
+            if self.exits[i].exit != o.exits[i].exit || self.exits[i].plan != o.exits[i].plan {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// `ScopeDrop`: `plans` is a `DropPlans` id (`Hir.drop_plans`).
+pub struct ScopeDrop {
+    local: i64,
+    plans: i64,
+    temp: bool,
+}
+
+/// `Block.drops`'s `(usize, ScopeDrop)`.
+pub struct StmtDrop {
+    at: i64,
+    drop: ScopeDrop,
+}
+
+// ---- small enums ------------------------------------------------------------------
+
+pub enum AtomicOp {
+    Load,
+    Store,
+    Swap,
+    CompareExchange,
+    FetchAdd,
+    FetchSub,
+    FetchAnd,
+    FetchOr,
+    FetchXor,
+    FetchMax,
+    FetchMin,
+    FetchNand,
+}
+
+impl AtomicOp {
+    pub fn all() -> [12]AtomicOp {
+        [AtomicOp.Load, AtomicOp.Store, AtomicOp.Swap, AtomicOp.CompareExchange, AtomicOp.FetchAdd, AtomicOp.FetchSub, AtomicOp.FetchAnd, AtomicOp.FetchOr, AtomicOp.FetchXor, AtomicOp.FetchMax, AtomicOp.FetchMin, AtomicOp.FetchNand]
+    }
+
+    pub fn name(self: Self) -> str {
+        match self {
+            AtomicOp.Load => "load",
+            AtomicOp.Store => "store",
+            AtomicOp.Swap => "swap",
+            AtomicOp.CompareExchange => "compare_exchange",
+            AtomicOp.FetchAdd => "fetch_add",
+            AtomicOp.FetchSub => "fetch_sub",
+            AtomicOp.FetchAnd => "fetch_and",
+            AtomicOp.FetchOr => "fetch_or",
+            AtomicOp.FetchXor => "fetch_xor",
+            AtomicOp.FetchMax => "fetch_max",
+            AtomicOp.FetchMin => "fetch_min",
+            AtomicOp.FetchNand => "fetch_nand",
+        }
+    }
+
+    pub fn from_name(n: str) -> Option<AtomicOp> {
+        for o in AtomicOp.all() {
+            if o.name() == n {
+                return Some(o);
+            }
+        }
+        None
+    }
+
+    pub fn arity(self: Self) -> i64 {
+        match self {
+            AtomicOp.Load => 0,
+            AtomicOp.CompareExchange => 2,
+            _ => 1,
+        }
+    }
+
+    pub fn writes(self: Self) -> bool {
+        match self {
+            AtomicOp.Load => false,
+            _ => true,
+        }
+    }
+
+    pub fn on_bool(self: Self) -> bool {
+        match self {
+            AtomicOp.FetchAdd | AtomicOp.FetchSub | AtomicOp.FetchMax | AtomicOp.FetchMin => false,
+            _ => true,
+        }
+    }
+}
+
+pub enum AtomicOrder {
+    Relaxed,
+    Release,
+    Acquire,
+    AcqRel,
+    SeqCst,
+}
+
+impl AtomicOrder {
+    pub fn from_name(n: str) -> Option<AtomicOrder> {
+        if n == "Relaxed" {
+            return Some(AtomicOrder.Relaxed);
+        }
+        if n == "Release" {
+            return Some(AtomicOrder.Release);
+        }
+        if n == "Acquire" {
+            return Some(AtomicOrder.Acquire);
+        }
+        if n == "AcqRel" {
+            return Some(AtomicOrder.AcqRel);
+        }
+        if n == "SeqCst" {
+            return Some(AtomicOrder.SeqCst);
+        }
+        None
+    }
+
+    pub fn llvm(self: Self) -> str {
+        match self {
+            AtomicOrder.Relaxed => "monotonic",
+            AtomicOrder.Release => "release",
+            AtomicOrder.Acquire => "acquire",
+            AtomicOrder.AcqRel => "acq_rel",
+            AtomicOrder.SeqCst => "seq_cst",
+        }
+    }
+}
+
+/// `AtomicOrders`: success and failure.
+pub struct AtomicOrders {
+    ok: AtomicOrder,
+    fail: AtomicOrder,
+}
+
+pub fn seq_cst() -> AtomicOrders {
+    AtomicOrders { ok: AtomicOrder.SeqCst, fail: AtomicOrder.SeqCst }
+}
+
+pub enum FloatOp {
+    Abs,
+    Sqrt,
+    Floor,
+    Ceil,
+    Round,
+    Trunc,
+    Fract,
+    Min,
+    Max,
+    Clamp,
+    Powi,
+    Powf,
+    Exp,
+    Ln,
+    Log10,
+    Log2,
+    Sin,
+    Cos,
+    Tan,
+    Asin,
+    Acos,
+    Atan,
+    Atan2,
+    Hypot,
+    IsNan,
+    IsFinite,
+    IsInfinite,
+    IsSignNegative,
+    IsSignPositive,
+    Signum,
+    Copysign,
+    ToDegrees,
+    ToRadians,
+    ToBits,
+    FromBits,
+}
+
+pub enum FloatArgs {
+    None,
+    F64,
+    F64F64,
+    I32,
+}
+
+impl FloatOp {
+    pub fn all() -> [35]FloatOp {
+        [FloatOp.Abs, FloatOp.Sqrt, FloatOp.Floor, FloatOp.Ceil, FloatOp.Round, FloatOp.Trunc, FloatOp.Fract, FloatOp.Min, FloatOp.Max, FloatOp.Clamp, FloatOp.Powi, FloatOp.Powf, FloatOp.Exp, FloatOp.Ln, FloatOp.Log10, FloatOp.Log2, FloatOp.Sin, FloatOp.Cos, FloatOp.Tan, FloatOp.Asin, FloatOp.Acos, FloatOp.Atan, FloatOp.Atan2, FloatOp.Hypot, FloatOp.IsNan, FloatOp.IsFinite, FloatOp.IsInfinite, FloatOp.IsSignNegative, FloatOp.IsSignPositive, FloatOp.Signum, FloatOp.Copysign, FloatOp.ToDegrees, FloatOp.ToRadians, FloatOp.ToBits, FloatOp.FromBits]
+    }
+
+    pub fn name(self: Self) -> str {
+        let d = self.doc_name();
+        d[4..]
+    }
+
+    pub fn doc_name(self: Self) -> str {
+        match self {
+            FloatOp.Abs => "f64.abs",
+            FloatOp.Sqrt => "f64.sqrt",
+            FloatOp.Floor => "f64.floor",
+            FloatOp.Ceil => "f64.ceil",
+            FloatOp.Round => "f64.round",
+            FloatOp.Trunc => "f64.trunc",
+            FloatOp.Fract => "f64.fract",
+            FloatOp.Min => "f64.min",
+            FloatOp.Max => "f64.max",
+            FloatOp.Clamp => "f64.clamp",
+            FloatOp.Powi => "f64.powi",
+            FloatOp.Powf => "f64.powf",
+            FloatOp.Exp => "f64.exp",
+            FloatOp.Ln => "f64.ln",
+            FloatOp.Log10 => "f64.log10",
+            FloatOp.Log2 => "f64.log2",
+            FloatOp.Sin => "f64.sin",
+            FloatOp.Cos => "f64.cos",
+            FloatOp.Tan => "f64.tan",
+            FloatOp.Asin => "f64.asin",
+            FloatOp.Acos => "f64.acos",
+            FloatOp.Atan => "f64.atan",
+            FloatOp.Atan2 => "f64.atan2",
+            FloatOp.Hypot => "f64.hypot",
+            FloatOp.IsNan => "f64.is_nan",
+            FloatOp.IsFinite => "f64.is_finite",
+            FloatOp.IsInfinite => "f64.is_infinite",
+            FloatOp.IsSignNegative => "f64.is_sign_negative",
+            FloatOp.IsSignPositive => "f64.is_sign_positive",
+            FloatOp.Signum => "f64.signum",
+            FloatOp.Copysign => "f64.copysign",
+            FloatOp.ToDegrees => "f64.to_degrees",
+            FloatOp.ToRadians => "f64.to_radians",
+            FloatOp.ToBits => "f64.to_bits",
+            FloatOp.FromBits => "f64.from_bits",
+        }
+    }
+
+    /// The op `x.n()` names (not `from_bits`, a function).
+    pub fn method(n: str) -> Option<FloatOp> {
+        for o in FloatOp.all() {
+            let fb = match o {
+                FloatOp.FromBits => true,
+                _ => false,
+            };
+            if !fb && o.name() == n {
+                return Some(o);
+            }
+        }
+        None
+    }
+
+    pub fn args(self: Self) -> FloatArgs {
+        match self {
+            FloatOp.Min | FloatOp.Max | FloatOp.Powf | FloatOp.Atan2 | FloatOp.Hypot | FloatOp.Copysign => FloatArgs.F64,
+            FloatOp.Clamp => FloatArgs.F64F64,
+            FloatOp.Powi => FloatArgs.I32,
+            _ => FloatArgs.None,
+        }
+    }
+
+    /// The result's type (a `Ty`).
+    pub fn result(self: Self) -> i64 {
+        match self {
+            FloatOp.IsNan | FloatOp.IsFinite | FloatOp.IsInfinite | FloatOp.IsSignNegative | FloatOp.IsSignPositive => types.BOOL,
+            FloatOp.ToBits => types.INT0 + 7,
+            _ => types.F64,
+        }
+    }
+
+    pub fn libm(self: Self) -> Option<str> {
+        match self {
+            FloatOp.Powf => Some("pow"),
+            FloatOp.Exp => Some("exp"),
+            FloatOp.Ln => Some("log"),
+            FloatOp.Log10 => Some("log10"),
+            FloatOp.Log2 => Some("log2"),
+            FloatOp.Sin => Some("sin"),
+            FloatOp.Cos => Some("cos"),
+            FloatOp.Tan => Some("tan"),
+            FloatOp.Asin => Some("asin"),
+            FloatOp.Acos => Some("acos"),
+            FloatOp.Atan => Some("atan"),
+            FloatOp.Atan2 => Some("atan2"),
+            FloatOp.Hypot => Some("hypot"),
+            _ => None,
+        }
+    }
+}
+
+pub enum PrintTo {
+    Out,
+    Err,
+    Format,
+    Panic(u64),
+    Formatter(bool),
+}
+
+pub enum MainErr {
+    Errno,
+    Value,
+}
+
+pub enum BindMode {
+    Value,
+    Address,
+    View,
+    Take,
+}
+
+// ---- registers --------------------------------------------------------------------
+
+/// `RegAccess`: `field` is `(hi, lo)` when `has_field`.
+pub struct RegAccess {
+    reg: i64,
+    has_field: bool,
+    hi: i64,
+    lo: i64,
+    ty: i64,
+}
+
+/// `RegWait`: `old` an expression id; `within` (time, ms, block id).
+pub struct RegWait {
+    acc: RegAccess,
+    old: Option<i64>,
+    within: Option<i64>,
+    within_ms: u64,
+    within_block: i64,
+}
+
+// ---- the tree ---------------------------------------------------------------------
+
+/// `ExprKind`: ids of `Hir.exprs` (`x`), lists of them (`List`), blocks
+/// (`Hir.blocks`), arms (a `List` of `Hir.arms` ids), strings
+/// (`Hir.strs`), drop plans (`Hir.drop_plans`).
+pub enum ExprKind {
+    Int(u64),
+    Float(u64),
+    Bool(bool),
+    /// A `Hir.strs` id.
+    Str(i64),
+    Local(i64),
+    Global(i64),
+    IrqDisable,
+    IrqRestore(i64),
+    WaitShared(i64),
+    WaitPoll(i64),
+    Null,
+    AddrOf(i64),
+    Deref(i64),
+    Alloc(Option<i64>),
+    Free(i64),
+    Drop(i64),
+    Forget(i64),
+    /// The expression, a `Hir.drop_plans` id.
+    Temp(i64, i64),
+    MoveOut(i64),
+    Cmp(bool, i64, i64),
+    Take(i64),
+    Swap(i64, i64),
+    Atomic(AtomicOp, i64, List, AtomicOrders),
+    Clone(i64),
+    Retype(i64),
+    Append(i64, List),
+    Reserve(i64, i64),
+    Panic(i64),
+    EmptyGrowable,
+    /// The fields' indexes (a `List` of `Hir.ids` holding numbers), the
+    /// values.
+    StructLit(List, List),
+    ArrayLit(List),
+    ArrayRepeat(i64, u64),
+    Unary(UnOp, i64),
+    Binary(BinOp, i64, i64),
+    Cast(i64),
+    /// The op, the type, the field (-1 for none).
+    LayoutOf(LayoutOp, i64, i64),
+    /// The trait, its arguments (a `Ty` list), the value's index.
+    AssocConst(i64, i64, i64),
+    /// The function, its type arguments (a `Ty` list), the arguments.
+    Call(i64, i64, List, i64),
+    FuncRef(i64, i64),
+    CallIndirect(i64, List),
+    Variant(i64, i64, List),
+    Print(List, PrintTo),
+    RegRead(RegAccess),
+    RegWrite(RegAccess, i64),
+    RegCompound(BinOp, RegAccess, i64),
+    /// A `Hir.waits` id.
+    RegWait(i64),
+    Field(i64, i64),
+    Index(i64, i64),
+    Slice(i64, Option<i64>, Option<i64>, bool),
+    Len(i64),
+    Cap(i64),
+    /// The condition, the block, the `else`.
+    If(i64, i64, Option<i64>),
+    While(i64, i64),
+    Loop(i64),
+    ForRange(i64, i64, i64, bool, i64),
+    ForEach(i64, i64, i64),
+    ForEachRef(i64, i64, i64, bool),
+    Block(i64),
+    /// The scrutinee, the arms (a `List` of `Hir.arms` ids).
+    Match(i64, List),
+    Return(Option<i64>, i64),
+    Break(i64, Option<i64>, i64),
+    Continue(i64, i64),
+    Equal(bool, i64, i64),
+    FloatOp(FloatOp, List),
+    BoxNew(i64),
+    Unsize(i64),
+    DynCall(i64, i64, List, i64),
+    Order(BinOp, i64, i64),
+}
+
+pub struct Expr {
+    kind: ExprKind,
+    ty: i64,
+    span: Span,
+}
+
+/// `Stmt`: expression ids; `Assign`'s plan; `Defer`'s statement id.
+pub enum Stmt {
+    Let(i64, i64),
+    Assign(i64, i64, i64),
+    CompoundAssign(BinOp, i64, i64),
+    Defer(i64),
+    Expr(i64),
+}
+
+/// `Block`: statement ids (a `List`), the tail, its type, where it ends.
+pub struct Block {
+    stmts: List,
+    tail: Option<i64>,
+    ty: i64,
+    end: Span,
+    drops: [dyn]StmtDrop,
+}
+
+pub struct Arm {
+    /// `Hir.pats` ids.
+    pats: List,
+    guard: Option<i64>,
+    body: i64,
+    drops: [dyn]ScopeDrop,
+    rest: i64,
+}
+
+/// `Pat`: lists of `Hir.pats` ids; `Str` a `Hir.strs` id.
+pub enum Pat {
+    Wild,
+    Bind(i64, BindMode),
+    Int(u64),
+    Bool(bool),
+    Variant(i64, List),
+    Struct(List),
+    Str(i64),
+    Or(List),
+    Range(u64, u64),
+    At(i64, BindMode, i64),
+}
+
+pub struct Local {
+    name: String,
+    ty: i64,
+    span: Span,
+    param: bool,
+}
+
+/// `Func.inst`: the template and its type arguments (a `Ty` list).
+pub struct FnInst {
+    tm: i64,
+    args: i64,
+}
+
+/// `Func.sym`: the symbol and the shown name.
+pub struct FnSym {
+    sym: String,
+    shown: String,
+}
+
+pub struct Func {
+    name: String,
+    params: [dyn]i64,
+    ret: i64,
+    locals: [dyn]Local,
+    /// A `Hir.blocks` id.
+    body: i64,
+    span: Span,
+    end: Span,
+    abi: FnAbi,
+    variadic: bool,
+    tparams: [dyn]i64,
+    impl_tparams: i64,
+    inst: Option<FnInst>,
+    sym: Option<FnSym>,
+    trait_decl: Option<i64>,
+    param_drops: [dyn]ScopeDrop,
+    /// A `Program.regions` id (names/regions' `FnRegions`).
+    regions: Option<i64>,
+}
+
+impl Func {
+    pub fn is_extern(self) -> bool {
+        match self.abi {
+            FnAbi.Extern(_) => true,
+            _ => false,
+        }
+    }
+
+    pub fn is_intrinsic(self) -> bool {
+        match self.abi {
+            FnAbi.Intrinsic => true,
+            _ => false,
+        }
+    }
+
+    pub fn bodiless(self) -> bool {
+        self.is_extern() || self.is_intrinsic()
+    }
+}
+
+/// The arenas: every node of a program's functions, globals and constants.
+pub struct Hir {
+    exprs: [dyn]Expr,
+    stmts: [dyn]Stmt,
+    blocks: [dyn]Block,
+    arms: [dyn]Arm,
+    pats: [dyn]Pat,
+    /// The lists' ids (and `StructLit`'s field numbers).
+    ids: [dyn]i64,
+    strs: [dyn]String,
+    waits: [dyn]RegWait,
+    drop_plans: [dyn]DropPlans,
+    plans: [dyn]PlanNode,
+    plan_index: collections.HashMap<PlanNode, i64>,
+}
+
+impl Hir {
+    pub fn new() -> Hir {
+        var h = Hir {
+            exprs: [],
+            stmts: [],
+            blocks: [],
+            arms: [],
+            pats: [],
+            ids: [],
+            strs: [],
+            waits: [],
+            drop_plans: [],
+            plans: [],
+            plan_index: collections.HashMap.new(),
+        };
+        h.plan(PlanTag.None, 0, 0);
+        h.plan(PlanTag.Whole, 0, 0);
+        h.plan(PlanTag.Nil, 0, 0);
+        h
+    }
+
+    pub fn expr(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
+        self.exprs.push(Expr { kind: kind, ty: ty, span: span });
+        self.exprs.len - 1
+    }
+
+    pub fn stmt(var self, s: Stmt) -> i64 {
+        self.stmts.push(s);
+        self.stmts.len - 1
+    }
+
+    /// `Block::new`.
+    pub fn block(var self, stmts: List, tail: Option<i64>, ty: i64) -> i64 {
+        self.blocks.push(Block { stmts: stmts, tail: tail, ty: ty, end: Span.new(0, 0), drops: [] });
+        self.blocks.len - 1
+    }
+
+    pub fn arm(var self, pats: List, guard: Option<i64>, body: i64) -> i64 {
+        self.arms.push(Arm { pats: pats, guard: guard, body: body, drops: [], rest: PLAN_NONE });
+        self.arms.len - 1
+    }
+
+    pub fn pat(var self, p: Pat) -> i64 {
+        self.pats.push(p);
+        self.pats.len - 1
+    }
+
+    pub fn str(var self, s: str) -> i64 {
+        self.strs.push(format(s));
+        self.strs.len - 1
+    }
+
+    pub fn wait(var self, w: RegWait) -> i64 {
+        self.waits.push(w);
+        self.waits.len - 1
+    }
+
+    pub fn drop_plan(var self, d: DropPlans) -> i64 {
+        self.drop_plans.push(d);
+        self.drop_plans.len - 1
+    }
+
+    pub fn list(var self, xs: []const i64) -> List {
+        let start = self.ids.len;
+        for x in xs {
+            self.ids.push(x);
+        }
+        List { start: start, len: xs.len }
+    }
+
+    pub fn items(self, l: List) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for i in 0..l.len {
+            out.push(self.ids[l.start + i]);
+        }
+        out
+    }
+
+    // ---- plans ----
+
+    pub fn plan(var self, tag: PlanTag, a: i64, b: i64) -> i64 {
+        let n = PlanNode { tag: tag, a: a, b: b };
+        if let Some(id) = self.plan_index.get(&n) {
+            return *id;
+        }
+        self.plans.push(n);
+        let id = self.plans.len - 1;
+        self.plan_index.insert(n, id);
+        id
+    }
+
+    /// A list of `Item`s from (number, plan-or-list) pairs.
+    pub fn plan_items(var self, nums: []const i64, xs: []const i64) -> i64 {
+        var l = PLAN_NIL;
+        var i = nums.len;
+        while i > 0 {
+            i -= 1;
+            let it = self.plan(PlanTag.Item, nums[i], xs[i]);
+            l = self.plan(PlanTag.Cons, it, l);
+        }
+        l
+    }
+
+    pub fn plan_parts(var self, fields: []const i64, plans: []const i64) -> i64 {
+        let l = self.plan_items(fields, plans);
+        self.plan(PlanTag.Parts, l, 0)
+    }
+
+    pub fn plan_box(var self, p: i64) -> i64 {
+        self.plan(PlanTag.Box, p, 0)
+    }
+
+    /// `Variants`: each variant's parts as a list (`plan_items`).
+    pub fn plan_variants(var self, vs: []const i64, parts: []const i64) -> i64 {
+        let l = self.plan_items(vs, parts);
+        self.plan(PlanTag.Variants, l, 0)
+    }
+
+    /// A list's items (`Item` ids).
+    pub fn plan_list(self, l: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        var c = l;
+        while self.plans[c].tag == PlanTag.Cons {
+            out.push(self.plans[c].a);
+            c = self.plans[c].b;
+        }
+        out
+    }
+
+    // ---- patterns ----
+
+    pub fn irrefutable(self, p: i64) -> bool {
+        match self.pats[p] {
+            Pat.Wild | Pat.Bind(_, _) => true,
+            Pat.Struct(ps) => {
+                for q in self.items(ps) {
+                    if !self.irrefutable(q) {
+                        return false;
+                    }
+                }
+                true
+            }
+            Pat.Or(ps) => {
+                for q in self.items(ps) {
+                    if self.irrefutable(q) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Pat.At(_, _, q) => self.irrefutable(q),
+            _ => false,
+        }
+    }
+
+    /// `Pat::binds`: the locals a pattern binds, in order.
+    pub fn binds(self, p: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        self.each_bind(p, &out);
+        out
+    }
+
+    fn each_bind(self, p: i64, out: *[dyn]i64) {
+        match self.pats[p] {
+            Pat.Bind(id, _) => out.push(id),
+            Pat.Variant(_, ps) => {
+                for q in self.items(ps) {
+                    self.each_bind(q, out);
+                }
+            }
+            Pat.Struct(ps) => {
+                for q in self.items(ps) {
+                    self.each_bind(q, out);
+                }
+            }
+            Pat.Or(ps) => {
+                for q in self.items(ps) {
+                    self.each_bind(q, out);
+                }
+            }
+            Pat.At(id, _, q) => {
+                out.push(id);
+                self.each_bind(q, out);
+            }
+            _ => {}
+        }
+    }
+
+    pub fn flat(self, p: i64) -> bool {
+        match self.pats[p] {
+            Pat.Variant(_, ps) => {
+                for q in self.items(ps) {
+                    match self.pats[q] {
+                        Pat.Wild | Pat.Bind(_, _) => {}
+                        _ => return false,
+                    }
+                }
+                true
+            }
+            Pat.Struct(_) | Pat.Str(_) | Pat.Or(_) | Pat.Range(_, _) | Pat.At(_, _, _) => false,
+            _ => true,
+        }
+    }
+
+    // ---- walkers (SH3's request §4) ----
+
+    /// `own::children`: an expression's direct children in evaluation
+    /// order, each an expression id (`kids`) or, where `is_block`, a block
+    /// id.
+    pub fn children(self, e: i64, kids: *[dyn]i64, is_block: *[dyn]bool) {
+        match self.exprs[e].kind {
+            ExprKind.IrqRestore(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.WaitShared(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.WaitPoll(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.AddrOf(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Deref(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Free(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Drop(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Forget(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Temp(x, _) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.MoveOut(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Retype(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Take(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Clone(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Panic(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.ArrayRepeat(x, _) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Unary(_, x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Cast(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Field(x, _) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Len(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Cap(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.RegWrite(_, x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.BoxNew(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.Unsize(x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.RegCompound(_, _, x) => {
+                kids.push(x);
+                is_block.push(false);
+            }
+            ExprKind.DynCall(_, _, xs, _) => self.push_list(xs, kids, is_block),
+            ExprKind.Alloc(n) => {
+                if let Some(x) = n {
+                    kids.push(x);
+                    is_block.push(false);
+                }
+            }
+            ExprKind.Append(p, xs) => {
+                kids.push(p);
+                is_block.push(false);
+                self.push_list(xs, kids, is_block);
+            }
+            ExprKind.Reserve(p, n) => self.push_two(p, n, kids, is_block),
+            ExprKind.StructLit(_, xs) => self.push_list(xs, kids, is_block),
+            ExprKind.ArrayLit(xs) => self.push_list(xs, kids, is_block),
+            ExprKind.Call(_, _, xs, _) => self.push_list(xs, kids, is_block),
+            ExprKind.Variant(_, _, xs) => self.push_list(xs, kids, is_block),
+            ExprKind.Print(xs, _) => self.push_list(xs, kids, is_block),
+            ExprKind.FloatOp(_, xs) => self.push_list(xs, kids, is_block),
+            ExprKind.Binary(_, a, b) => self.push_two(a, b, kids, is_block),
+            ExprKind.Index(a, b) => self.push_two(a, b, kids, is_block),
+            ExprKind.Equal(_, a, b) => self.push_two(a, b, kids, is_block),
+            ExprKind.Order(_, a, b) => self.push_two(a, b, kids, is_block),
+            ExprKind.Cmp(_, a, b) => self.push_two(a, b, kids, is_block),
+            ExprKind.Swap(a, b) => self.push_two(a, b, kids, is_block),
+            ExprKind.Atomic(_, p, args, _) => {
+                kids.push(p);
+                is_block.push(false);
+                self.push_list(args, kids, is_block);
+            }
+            ExprKind.CallIndirect(f, xs) => {
+                kids.push(f);
+                is_block.push(false);
+                self.push_list(xs, kids, is_block);
+            }
+            ExprKind.RegWait(w) => {
+                if let Some(x) = self.waits[w].old {
+                    kids.push(x);
+                    is_block.push(false);
+                }
+                if let Some(t) = self.waits[w].within {
+                    kids.push(t);
+                    is_block.push(false);
+                    kids.push(self.waits[w].within_block);
+                    is_block.push(true);
+                }
+            }
+            ExprKind.Slice(b, lo, hi, _) => {
+                kids.push(b);
+                is_block.push(false);
+                if let Some(x) = lo {
+                    kids.push(x);
+                    is_block.push(false);
+                }
+                if let Some(x) = hi {
+                    kids.push(x);
+                    is_block.push(false);
+                }
+            }
+            ExprKind.If(c, t, els) => {
+                kids.push(c);
+                is_block.push(false);
+                kids.push(t);
+                is_block.push(true);
+                if let Some(x) = els {
+                    kids.push(x);
+                    is_block.push(false);
+                }
+            }
+            ExprKind.While(c, b) => {
+                kids.push(c);
+                is_block.push(false);
+                kids.push(b);
+                is_block.push(true);
+            }
+            ExprKind.Loop(b) => {
+                kids.push(b);
+                is_block.push(true);
+            }
+            ExprKind.Block(b) => {
+                kids.push(b);
+                is_block.push(true);
+            }
+            ExprKind.ForRange(_, lo, hi, _, b) => {
+                self.push_two(lo, hi, kids, is_block);
+                kids.push(b);
+                is_block.push(true);
+            }
+            ExprKind.ForEach(_, s, b) => {
+                kids.push(s);
+                is_block.push(false);
+                kids.push(b);
+                is_block.push(true);
+            }
+            ExprKind.ForEachRef(_, s, b, _) => {
+                kids.push(s);
+                is_block.push(false);
+                kids.push(b);
+                is_block.push(true);
+            }
+            ExprKind.Match(x, arms) => {
+                kids.push(x);
+                is_block.push(false);
+                for a in self.items(arms) {
+                    if let Some(g) = self.arms[a].guard {
+                        kids.push(g);
+                        is_block.push(false);
+                    }
+                    kids.push(self.arms[a].body);
+                    is_block.push(false);
+                }
+            }
+            ExprKind.Return(x, _) => {
+                if let Some(y) = x {
+                    kids.push(y);
+                    is_block.push(false);
+                }
+            }
+            ExprKind.Break(_, x, _) => {
+                if let Some(y) = x {
+                    kids.push(y);
+                    is_block.push(false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn push_list(self, xs: List, kids: *[dyn]i64, is_block: *[dyn]bool) {
+        for i in 0..xs.len {
+            kids.push(self.ids[xs.start + i]);
+            is_block.push(false);
+        }
+    }
+
+    fn push_two(self, a: i64, b: i64, kids: *[dyn]i64, is_block: *[dyn]bool) {
+        kids.push(a);
+        is_block.push(false);
+        kids.push(b);
+        is_block.push(false);
+    }
+
+    /// mono.rs's `walk_block_mut`: every expression of a block, children
+    /// first (post-order); `Assign`'s target before its value. `out`
+    /// gets the expression ids in visiting order.
+    pub fn post_block(self, b: i64, out: *[dyn]i64) {
+        for s in self.items(self.blocks[b].stmts) {
+            self.post_stmt(s, out);
+        }
+        if let Some(t) = self.blocks[b].tail {
+            self.post_expr(t, out);
+        }
+    }
+
+    pub fn post_stmt(self, s: i64, out: *[dyn]i64) {
+        match self.stmts[s] {
+            Stmt.Let(_, x) => self.post_expr(x, out),
+            Stmt.Expr(x) => self.post_expr(x, out),
+            Stmt.Assign(p, x, _) => {
+                self.post_expr(p, out);
+                self.post_expr(x, out);
+            }
+            Stmt.CompoundAssign(_, p, x) => {
+                self.post_expr(p, out);
+                self.post_expr(x, out);
+            }
+            Stmt.Defer(inner) => self.post_stmt(inner, out),
+        }
+    }
+
+    pub fn post_expr(self, e: i64, out: *[dyn]i64) {
+        var kids: [dyn]i64 = [];
+        var blk: [dyn]bool = [];
+        self.children(e, &kids, &blk);
+        for i in 0..kids.len {
+            if blk[i] {
+                self.post_block(kids[i], out);
+            } else {
+                self.post_expr(kids[i], out);
+            }
+        }
+        out.push(e);
+    }
+
+    /// own.rs's `walk_block`: pre-order, a statement before what it holds,
+    /// an assignment's value before its target. `exprs` and `stmts` get
+    /// the ids in visiting order; `order` interleaves them (an expression
+    /// id `e` as `e`, a statement id `s` as `-1 - s`).
+    pub fn pre_block(self, b: i64, order: *[dyn]i64) {
+        for s in self.items(self.blocks[b].stmts) {
+            self.pre_stmt(s, order);
+        }
+        if let Some(t) = self.blocks[b].tail {
+            self.pre_expr(t, order);
+        }
+    }
+
+    pub fn pre_stmt(self, s: i64, order: *[dyn]i64) {
+        order.push(-1 - s);
+        match self.stmts[s] {
+            Stmt.Let(_, x) => self.pre_expr(x, order),
+            Stmt.Expr(x) => self.pre_expr(x, order),
+            Stmt.Assign(p, x, _) => {
+                self.pre_expr(x, order);
+                self.pre_expr(p, order);
+            }
+            Stmt.CompoundAssign(_, p, x) => {
+                self.pre_expr(x, order);
+                self.pre_expr(p, order);
+            }
+            Stmt.Defer(inner) => self.pre_stmt(inner, order),
+        }
+    }
+
+    pub fn pre_expr(self, e: i64, order: *[dyn]i64) {
+        order.push(e);
+        var kids: [dyn]i64 = [];
+        var blk: [dyn]bool = [];
+        self.children(e, &kids, &blk);
+        for i in 0..kids.len {
+            if blk[i] {
+                self.pre_block(kids[i], order);
+            } else {
+                self.pre_expr(kids[i], order);
+            }
+        }
+    }
+}
+
+// ---- the program ------------------------------------------------------------------
+
+/// A pair of ids as a table key: `(FuncId, type list)`, a span's `(lo, hi)`.
+pub struct IdPair {
+    a: i64,
+    b: i64,
+}
+
+impl hash.Hash for IdPair {
+    fn hash(self, h: *hash.Hasher) {
+        self.a.hash(h);
+        self.b.hash(h);
+    }
+}
+
+impl PartialEq for IdPair {
+    fn eq(self, o: *const IdPair) -> bool {
+        self.a == o.a && self.b == o.b
+    }
+}
+
+impl Eq for IdPair {}
+
+/// `Admitted.closure_structs`'s `(StructId, Vec<usize>)`.
+pub struct ClosureAdmit {
+    st: i64,
+    fields: [dyn]i64,
+}
+
+/// `Admitted` (milestone LT2, plan §38.29.12.2): call ids are i64s, 0 for
+/// none (`CallId::NONE`).
+pub struct Admitted {
+    calls: collections.HashSet<i64>,
+    closures: collections.HashMap<i64, [dyn]i64>,
+    closure_structs: [dyn]ClosureAdmit,
+    exempt: collections.HashSet<i64>,
+    own: collections.HashSet<i64>,
+    /// `(FuncId, type list)`.
+    own_values: collections.HashSet<IdPair>,
+    /// Spans `(lo, hi)`.
+    boxed_views: collections.HashSet<IdPair>,
+    /// `lt2x_any`, worked out once: -1 not yet, 0, 1.
+    lt2x_any: i64,
+    str_collect: bool,
+    w_calls: collections.HashSet<i64>,
+}
+
+impl Admitted {
+    pub fn new() -> Admitted {
+        Admitted {
+            calls: collections.HashSet.new(),
+            closures: collections.HashMap.new(),
+            closure_structs: [],
+            exempt: collections.HashSet.new(),
+            own: collections.HashSet.new(),
+            own_values: collections.HashSet.new(),
+            boxed_views: collections.HashSet.new(),
+            lt2x_any: -1,
+            str_collect: false,
+            w_calls: collections.HashSet.new(),
+        }
+    }
+
+    pub fn call(self, id: i64) -> bool {
+        id != 0 && self.calls.contains(&id)
+    }
+
+    pub fn own_call(self, id: i64) -> bool {
+        id != 0 && self.own.contains(&id)
+    }
+
+    pub fn any(self) -> bool {
+        self.calls.len() > 0 || self.own.len() > 0 || self.own_values.len() > 0
+    }
+
+    pub fn w_call(self, id: i64) -> bool {
+        id != 0 && self.w_calls.contains(&id)
+    }
+
+    /// The R9 parameters of an admitted closure.
+    pub fn r9(self, id: i64) -> [dyn]i64 {
+        match self.closures.get(&id) {
+            Some(v) => v.clone(),
+            None => {
+                let e: [dyn]i64 = [];
+                e
+            }
+        }
+    }
+}
+
+pub enum SlotFn {
+    Direct(i64),
+    ByValue(i64),
+    FnPtr,
+    FnPtrOnce,
+    CopyThen(i64),
+    NoRecv(i64, bool),
+    OnceRef(i64),
+    Forward(i64),
+    ForwardOnce(i64),
+}
+
+/// `Vtable` (milestone Y): the concrete type, the dyn type (a `DynT`
+/// node), the slots, the symbols.
+pub struct Vtable {
+    concrete: i64,
+    dt: i64,
+    slots: [dyn]Option<SlotFn>,
+    sym: String,
+    sym2: String,
+    boxed: bool,
+}
+
+pub struct Test {
+    func: i64,
+    run: i64,
+    name: String,
+    span: Span,
+    library: bool,
+}
+
+pub struct Global {
+    name: String,
+    ty: i64,
+    mutable: bool,
+    shared: bool,
+    /// An expression id.
+    init: i64,
+    span: Span,
+    section: Option<String>,
+    align: Option<i64>,
+    extern_: bool,
+}
+
+pub enum HandlerKind {
+    Interrupt(String),
+    Every(u64),
+}
+
+pub struct Handler {
+    kind: HandlerKind,
+    source: i64,
+    /// `ack`: the register and its value, when `has_ack`.
+    has_ack: bool,
+    ack_reg: i64,
+    ack_value: u64,
+    func: i64,
+}
+
+/// `impl_fns`' key: (trait, method, type).
+pub struct ImplFnKey {
+    tr: i64,
+    m: i64,
+    ty: i64,
+}
+
+impl hash.Hash for ImplFnKey {
+    fn hash(self, h: *hash.Hasher) {
+        self.tr.hash(h);
+        self.m.hash(h);
+        self.ty.hash(h);
+    }
+}
+
+impl PartialEq for ImplFnKey {
+    fn eq(self, o: *const ImplFnKey) -> bool {
+        self.tr == o.tr && self.m == o.m && self.ty == o.ty
+    }
+}
+
+impl Eq for ImplFnKey {}
+
+pub struct DropHidden {
+    base: i64,
+    hidden: bool,
+}
+
+pub struct SrcText {
+    base: i64,
+    text: String,
+}
+
+pub struct OwnWhere {
+    ty: i64,
+    note: String,
+}
+
+pub struct ProjStop {
+    root: i64,
+    note: String,
+    help: String,
+}
+
+pub struct LostAt {
+    func: Span,
+    at: Span,
+}
+
+pub struct TOutlive {
+    param: i64,
+    lt: String,
+}
+
+/// hir.rs's `Program`. Its types, structs, enums, type parameters and
+/// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
+/// are the checker's, SH2b's; the regions' tables come with names/regions.)
+// ---- names/regions.rs's `FnRegions` (SH2a1; regions.kl computes them) ------
+
+/// A label: an index into `FnRegions.names`; 0 is `'static`.
+pub let STATIC: i64 = 0;
+/// borrow.rs's `VARIANT`: a path's variant step.
+pub let VARIANT: i64 = 2147483648;
+
+/// `Split`: a parameter of a two-lifetime type, by value or behind a view.
+pub struct Split {
+    decl: i64,
+    held: bool,
+    a: i64,
+    b: i64,
+}
+
+pub struct RetSplit {
+    decl: i64,
+    a: i64,
+    b: i64,
+}
+
+pub struct TOut {
+    a: i64,
+    b: i64,
+}
+
+/// `Ret`: 0 not a view, 1 the labels, 2 E6 pending (parameter `ret_pending`).
+pub let RET_NOT_VIEW: i64 = 0;
+pub let RET_LABELS: i64 = 1;
+pub let RET_E6: i64 = 2;
+
+pub struct FnRegions {
+    trait_fn: bool,
+    by_regions: bool,
+    names: [dyn]String,
+    own: [dyn][dyn]i64,
+    held: [dyn][dyn]i64,
+    ret_kind: i64,
+    ret_labels: [dyn]i64,
+    ret_pending: i64,
+    out: [dyn][dyn]bool,
+    split: [dyn]Option<Split>,
+    ret_split: Option<RetSplit>,
+    t_out: [dyn]TOut,
+    obj: [dyn]Option<i64>,
+    obj_ret: Option<i64>,
+    ret_f8: [dyn]i64,
+}
+
+pub fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+impl FnRegions {
+    pub fn outlives(self, a: i64, b: i64) -> bool {
+        if a < 0 || a >= self.out.len || b < 0 || b >= self.out[a].len {
+            return false;
+        }
+        self.out[a][b]
+    }
+
+    fn reaches(self, ls: []const i64) -> bool {
+        for y in ls {
+            for x in self.ret_labels.iter() {
+                if *x != STATIC && self.outlives(y, *x) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn reaches_label(self, ls: []const i64, x: i64) -> bool {
+        if x == STATIC {
+            return false;
+        }
+        for y in ls {
+            if self.outlives(y, x) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn routes(self, k: i64) -> bool {
+        if self.ret_kind == RET_E6 {
+            return self.ret_pending == k;
+        }
+        if self.ret_kind == RET_LABELS {
+            return self.reaches(self.own[k][..]) || self.reaches(self.held[k][..]);
+        }
+        false
+    }
+
+    pub fn sources(self) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for k in 0..self.own.len {
+            if self.routes(k) {
+                out.push(k);
+            }
+        }
+        out
+    }
+
+    pub fn held_only(self, k: i64) -> bool {
+        if self.ret_kind == RET_E6 {
+            return self.ret_pending == k;
+        }
+        if self.ret_kind == RET_LABELS {
+            return !self.reaches(self.own[k][..]) && self.reaches(self.held[k][..]);
+        }
+        false
+    }
+
+    pub fn lives_for(self, k: i64, ls: []const i64, rl: []const i64) -> bool {
+        if self.ret_kind == RET_E6 {
+            return self.ret_pending == k;
+        }
+        if self.ret_kind != RET_LABELS || ls.len == 0 {
+            return false;
+        }
+        for y in ls {
+            for x in rl {
+                if !self.outlives(y, x) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    pub fn static_own(self, k: i64) -> bool {
+        if k >= self.own.len {
+            return false;
+        }
+        for x in self.own[k].iter() {
+            if self.outlives(*x, STATIC) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn static_held(self, k: i64) -> bool {
+        if k >= self.held.len {
+            return false;
+        }
+        for x in self.held[k].iter() {
+            if self.outlives(*x, STATIC) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn all_static(self, k: i64, held: bool) -> bool {
+        let n = if held { self.held.len } else { self.own.len };
+        if k >= n {
+            return false;
+        }
+        let ls = if held { self.held[k][..] } else { self.own[k][..] };
+        if ls.len == 0 {
+            return false;
+        }
+        for x in ls {
+            if !self.outlives(x, STATIC) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn any_static(self) -> bool {
+        for k in 0..self.own.len {
+            if self.static_own(k) || self.static_held(k) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn show(self, l: i64) -> String {
+        format("'", self.names[l])
+    }
+
+    pub fn any_obj(self) -> bool {
+        if self.obj_ret.is_some() {
+            return true;
+        }
+        for o in self.obj.iter() {
+            if o.is_some() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A two-lifetime declaration's leaf: a path and the lifetime (0 or 1).
+pub struct Leaf {
+    path: [dyn]i64,
+    j: i64,
+}
+
+/// `split_ty`'s answer.
+pub struct SplitTy {
+    by_view: bool,
+    ty: i64,
+    leaves: [dyn]Leaf,
+}
+
+pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
+    var out: [dyn]Leaf = [];
+    for i in 0..xs.len {
+        out.push(Leaf { path: xs[i].path.clone(), j: xs[i].j });
+    }
+    out
+}
+
+pub struct Program {
+    tys: Tys,
+    hir: Hir,
+    funcs: [dyn]Func,
+    main: i64,
+    globals: [dyn]Global,
+    c_library: bool,
+    handlers: [dyn]Handler,
+    os: bool,
+    process: bool,
+    tests: [dyn]Test,
+    lazy: [dyn]bool,
+    reached: [dyn]bool,
+    impl_fns: collections.HashMap<ImplFnKey, i64>,
+    drop_hidden: [dyn]DropHidden,
+    texts: [dyn]SrcText,
+    /// Expression ids, by `Traits.values` index.
+    assoc_values: [dyn]Option<i64>,
+    may_grow: [dyn]Option<i64>,
+    own_wheres: [dyn]OwnWhere,
+    proj_stops: [dyn]ProjStop,
+    lost_at: [dyn]LostAt,
+    /// Spans `(lo, hi)`.
+    index_calls: collections.HashSet<IdPair>,
+    admitted: Admitted,
+    vtables: [dyn]Vtable,
+    t_outlives: collections.HashMap<i64, [dyn]TOutlive>,
+    own_instances: collections.HashSet<i64>,
+    last_call_id: i64,
+    struct_spans: [dyn]Span,
+    enum_spans: [dyn]Span,
+    f8: bool,
+    f8_forms: collections.HashSet<IdPair>,
+    f8_written: collections.HashSet<IdPair>,
+    f8_locals: collections.HashMap<i64, [dyn]i64>,
+    f8_fns: collections.HashSet<i64>,
+    /// `Func.regions` ids.
+    regions: [dyn]FnRegions,
+    /// An instance's G3 regions (milestone LT2u), by (template, type
+    /// argument list).
+    inst_regions: collections.HashMap<IdPair, FnRegions>,
+    /// The two-lifetime declarations' leaves, by owner code (`DeclKey`).
+    lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
+    /// The devices' registers (hir.rs's `Program.regs`; SH4b's).
+    regs: [dyn]RegDef,
+}
+
+pub fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 {
+        return a;
+    }
+    gcd(b, a % b)
+}
+
+impl Program {
+    pub fn new(tys: Tys, hir: Hir) -> Program {
+        Program {
+            tys: tys,
+            hir: hir,
+            funcs: [],
+            main: -1,
+            globals: [],
+            c_library: false,
+            handlers: [],
+            os: false,
+            process: false,
+            tests: [],
+            lazy: [],
+            reached: [],
+            impl_fns: collections.HashMap.new(),
+            drop_hidden: [],
+            texts: [],
+            assoc_values: [],
+            may_grow: [],
+            own_wheres: [],
+            proj_stops: [],
+            lost_at: [],
+            index_calls: collections.HashSet.new(),
+            admitted: Admitted.new(),
+            vtables: [],
+            t_outlives: collections.HashMap.new(),
+            own_instances: collections.HashSet.new(),
+            last_call_id: 0,
+            struct_spans: [],
+            enum_spans: [],
+            f8: false,
+            f8_forms: collections.HashSet.new(),
+            f8_written: collections.HashSet.new(),
+            f8_locals: collections.HashMap.new(),
+            f8_fns: collections.HashSet.new(),
+            regions: [],
+            inst_regions: collections.HashMap.new(),
+            lt_leaves: collections.HashMap.new(),
+            regs: [],
+        }
+    }
+
+    /// `two_lts` (milestone LT1b-2): the leaves of `t`'s declaration if it
+    /// is one of two lifetimes (an instance's are its template's).
+    pub fn two_lts(self, t: i64) -> Option<[dyn]Leaf> {
+        var k = -1;
+        match self.tys.ty(t) {
+            Type.Struct(id) => {
+                if id >= self.tys.structs.len {
+                    return None;
+                }
+                k = 2 * (match self.tys.structs[id].inst {
+                    Some(i) => i.tm,
+                    None => id,
+                });
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.tys.enum_id(t).unwrap();
+                if id >= self.tys.enums.len {
+                    return None;
+                }
+                k = 2 * (match self.tys.enums[id].inst {
+                    Some(i) => i.tm,
+                    None => id,
+                }) + 1;
+            }
+            _ => return None,
+        }
+        match self.lt_leaves.get(&k) {
+            Some(ls) => Some(copy_leaves(ls[..])),
+            None => None,
+        }
+    }
+
+    /// `split_leaves` (LT1b-2, D3): the leaves of a split value's type `t`,
+    /// a two-lifetime declaration whose instance's type arguments hold no
+    /// view.
+    pub fn split_leaves(var self, t: i64) -> Option<[dyn]Leaf> {
+        var args = -1;
+        match self.tys.ty(t) {
+            Type.Struct(id) if id < self.tys.structs.len => {
+                if let Some(i) = self.tys.structs[id].inst {
+                    args = i.args;
+                }
+            }
+            Type.Tagged(id) if id < self.tys.enums.len => {
+                if let Some(i) = self.tys.enums[id].inst {
+                    args = i.args;
+                }
+            }
+            Type.Enum(id) if id < self.tys.enums.len => {
+                if let Some(i) = self.tys.enums[id].inst {
+                    args = i.args;
+                }
+            }
+            _ => {}
+        }
+        if args >= 0 {
+            for x in self.tys.elems(args) {
+                if self.tys.view_like(x) {
+                    return None;
+                }
+            }
+        }
+        self.two_lts(t)
+    }
+
+    /// `split_ty` (D3): a split position's type `t`, a split value by value
+    /// (`by_view` false) or a `*`/`*const` view of one: the declaration's
+    /// type and its leaves.
+    pub fn split_ty(var self, t: i64) -> Option<SplitTy> {
+        match self.tys.ty(t) {
+            Type.Ptr(e, View.Mut | View.Const) => match self.split_leaves(e) {
+                Some(l) => Some(SplitTy { by_view: true, ty: e, leaves: l }),
+                None => None,
+            },
+            _ => match self.split_leaves(t) {
+                Some(l) => Some(SplitTy { by_view: false, ty: t, leaves: l }),
+                None => None,
+            },
+        }
+    }
+
+    /// `inst_regions_of`'s key: an instance's (milestone LT2u G3), if it is
+    /// one given a plain view.
+    fn inst_key(self, f: i64) -> Option<IdPair> {
+        if self.inst_regions.len() == 0 {
+            return None;
+        }
+        match self.funcs[f].inst {
+            Some(i) => {
+                let k = IdPair { a: i.tm, b: i.args };
+                if self.inst_regions.contains_key(&k) {
+                    return Some(k);
+                }
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// `regions_of`: function `f`'s regions when its calls and returns are
+    /// routed by them (milestone LT1): an instance given a plain view its
+    /// own (LT2u G3), another instance its template's.
+    pub fn regions_of(self, f: i64) -> Option<*const FnRegions> {
+        if let Some(k) = self.inst_key(f) {
+            return Some(self.inst_regions.get(&k).unwrap());
+        }
+        let t = match self.funcs[f].inst {
+            Some(i) => i.tm,
+            None => f,
+        };
+        match self.funcs[t].regions {
+            Some(r) if self.regions[r].by_regions => Some(&self.regions[r]),
+            _ => None,
+        }
+    }
+
+    /// `call_regions`: the regions a call of `f` with type arguments
+    /// `targs` (a list) is routed by (LT2u G3: a template's call with an
+    /// `Own` admission takes its instance's), else `regions_of`.
+    pub fn call_regions(self, f: i64, targs: i64) -> Option<*const FnRegions> {
+        if self.tys.llen(targs) > 0 && self.inst_regions.len() > 0 {
+            let k = IdPair { a: f, b: targs };
+            if let Some(r) = self.inst_regions.get(&k) {
+                return Some(r);
+            }
+        }
+        self.regions_of(f)
+    }
+
+    /// `call_sources`: `sources_of` for a call with type arguments `targs`.
+    pub fn call_sources(var self, f: i64, targs: i64) -> [dyn]i64 {
+        if self.tys.llen(targs) > 0 && self.inst_regions.len() > 0 {
+            let k = IdPair { a: f, b: targs };
+            if let Some(r) = self.inst_regions.get(&k) {
+                return r.sources();
+            }
+        }
+        self.sources_of(f)
+    }
+
+    /// `sources_of`: the view sources of `f`'s calls (plan §9.5's one-input
+    /// rule), the parameters its result may view: an instance's are its
+    /// template's (plan §23.14, invariant 9); a signature routed by its
+    /// lifetimes, those its result's lifetimes route from (LT1, LD33); a
+    /// trait `impl`'s method, the trait's declaration's (milestone W),
+    /// unless only the `impl` makes the result a view (V-b, VB15).
+    pub fn sources_of(var self, f: i64) -> [dyn]i64 {
+        if let Some(k) = self.inst_key(f) {
+            return self.inst_regions.get(&k).unwrap().sources();
+        }
+        var t = match self.funcs[f].inst {
+            Some(i) => i.tm,
+            None => f,
+        };
+        if let Some(r) = self.funcs[t].regions {
+            if self.regions[r].by_regions {
+                return self.regions[r].sources();
+            }
+        }
+        if let Some(dc) = self.funcs[t].trait_decl {
+            let own_view = !self.tys.view_like(self.funcs[dc].ret) && self.tys.view_like(self.funcs[t].ret);
+            if !own_view {
+                t = dc;
+            }
+        }
+        var params: [dyn]i64 = [];
+        for p in self.funcs[t].params.iter() {
+            params.push(self.funcs[t].locals[*p].ty);
+        }
+        let ret = self.funcs[t].ret;
+        match self.tys.view_sources(params[..], ret) {
+            Some(v) => v,
+            None => [],
+        }
+    }
+
+    /// `unvouched_result` (own.rs, OWNFIX, LD351): can't the callee `f`'s
+    /// declaration vouch for what a view result of its call (type `ty`,
+    /// arguments `args`, expression ids) views?
+    pub fn unvouched_result(var self, f: i64, ty: i64, args: []const i64) -> bool {
+        if !self.tys.view_like(ty) || self.tys.view_like(self.funcs[f].ret) {
+            return false;
+        }
+        if self.sources_of(f).len > 0 {
+            return false;
+        }
+        if self.funcs[f].trait_decl.is_none() && self.tys.trait_method_of(f).is_none() {
+            return false;
+        }
+        for a in args {
+            let at = self.hir.exprs[a].ty;
+            if self.tys.view_like(at) || self.tys.holds_held(at) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn every_periods(self) -> [dyn]u64 {
+        var out: [dyn]u64 = [];
+        for h in self.handlers.iter() {
+            match h.kind {
+                HandlerKind.Every(ms) => out.push(ms),
+                HandlerKind.Interrupt(_) => {}
+            }
+        }
+        out
+    }
+
+    /// The periods' greatest common divisor.
+    pub fn every_ms(self) -> Option<u64> {
+        let ps = self.every_periods();
+        if ps.len == 0 {
+            return None;
+        }
+        var g = ps[0];
+        for i in 1..ps.len {
+            g = gcd(g, ps[i]);
+        }
+        Some(g)
+    }
+
+    fn base_of(self, f: i64) -> i64 {
+        match self.funcs[f].inst {
+            Some(i) => i.tm,
+            None => f,
+        }
+    }
+
+    pub fn closure_shown(self, f: i64) -> Option<String> {
+        if f < 0 || f >= self.funcs.len {
+            return None;
+        }
+        let base = self.base_of(f);
+        if !diag.contains(self.funcs[base].name[..], "{closure#") {
+            return None;
+        }
+        for s in self.tys.structs.iter() {
+            if let Some(c) = s.closure {
+                if self.tys.closures[c].body == base {
+                    return Some(self.tys.closures[c].shown.clone());
+                }
+            }
+        }
+        None
+    }
+
+    fn targ_list(var self, ts: []const i64) -> String {
+        if ts.len == 0 {
+            return format("");
+        }
+        var s = format("<");
+        for i in 0..ts.len {
+            if i > 0 {
+                append(&s, ", ");
+            }
+            let n = self.tys.type_name(ts[i], Form.Shown);
+            append(&s, n[..]);
+        }
+        append(&s, ">");
+        s
+    }
+
+    pub fn fn_shown(var self, f: i64) -> String {
+        if let Some(c) = self.closure_shown(f) {
+            return c;
+        }
+        let base = self.base_of(f);
+        let targs = match self.funcs[f].inst {
+            Some(i) => self.tys.elems(i.args),
+            None => {
+                let e: [dyn]i64 = [];
+                e
+            }
+        };
+        for ii in 0..self.tys.traits.impls.len {
+            var mi = -1;
+            for j in 0..self.tys.traits.impls[ii].methods.len {
+                if mi < 0 && self.tys.traits.impls[ii].methods[j] == base {
+                    mi = j;
+                }
+            }
+            if mi >= 0 {
+                let np = self.tys.traits.impls[ii].params.len;
+                let k = if np < targs.len { np } else { targs.len };
+                var map: [dyn]Sub = [];
+                for j in 0..k {
+                    map.push(Sub { p: self.tys.traits.impls[ii].params[j], t: targs[j] });
+                }
+                let ity = self.tys.traits.impls[ii].ty;
+                let ty = self.tys.subst(ity, map[..]);
+                let tr = self.tys.traits.impls[ii].trait_;
+                var m = format("?");
+                if tr >= 0 && tr < self.tys.traits.defs.len && mi < self.tys.traits.defs[tr].methods.len {
+                    m = self.tys.traits.defs[tr].methods[mi].name.clone();
+                }
+                let tn = self.tys.type_name(ty, Form.Shown);
+                let rest = self.targ_list(targs[k..]);
+                return format(tn, ".", m, rest);
+            }
+        }
+        if let Some(p) = self.tys.trait_method_of(base) {
+            if targs.len > 0 {
+                let m = self.tys.traits.defs[p.a].methods[p.b].name.clone();
+                let tn = self.tys.type_name(targs[0], Form.Shown);
+                let rest = self.targ_list(targs[1..]);
+                return format(tn, ".", m, rest);
+            }
+        }
+        let name = diag.shown_key(shown(self.funcs[base].name[..])[..]);
+        let rest = self.targ_list(targs[..]);
+        format(name, rest)
+    }
+
+    pub fn is_trait_fn(self, f: i64) -> bool {
+        let base = self.base_of(f);
+        diag.contains(self.funcs[base].name[..], "#") || self.tys.trait_method_of(base).is_some()
+    }
+
+    pub fn is_trait_method(self, f: i64) -> bool {
+        let base = self.base_of(f);
+        self.funcs[f].trait_decl.is_some() || self.funcs[base].trait_decl.is_some() || self.tys.trait_method_of(base).is_some()
+    }
+
+    pub fn msg_name(var self, f: i64) -> String {
+        if let Some(c) = self.closure_shown(f) {
+            return c;
+        }
+        let n = self.funcs[f].name.clone();
+        if n == "$iter.iter_of" {
+            return format("iter");
+        }
+        if n == "$iter.iter_mut_of" {
+            return format("iter_mut");
+        }
+        if n == "$iter.Bytes::of" {
+            return format("bytes");
+        }
+        if self.is_trait_fn(f) {
+            return self.fn_shown(f);
+        }
+        shown(n[..])
+    }
+
+    /// `text_around`: the text before and after `pos` in its file (the
+    /// split point as an index into `texts[i].text`; -1 for none).
+    pub fn text_around(self, pos: i64) -> Pair2 {
+        var i = self.texts.len;
+        while i > 0 {
+            i -= 1;
+            if self.texts[i].base <= pos {
+                let at = pos - self.texts[i].base;
+                if at <= self.texts[i].text.len {
+                    return Pair2 { file: i, at: at };
+                }
+                return Pair2 { file: -1, at: 0 };
+            }
+        }
+        Pair2 { file: -1, at: 0 }
+    }
+
+    pub fn drop_is_prelude(self, pos: i64) -> bool {
+        var i = self.drop_hidden.len;
+        while i > 0 {
+            i -= 1;
+            if self.drop_hidden[i].base <= pos {
+                return !self.drop_hidden[i].hidden;
+            }
+        }
+        true
+    }
+
+    /// `f8_fn`: is function `id` (or its template) one of F8's?
+    pub fn f8_fn(self, id: i64) -> bool {
+        if !self.f8 {
+            return false;
+        }
+        var t = id;
+        if id >= 0 && id < self.funcs.len {
+            t = self.base_of(id);
+        }
+        self.f8_fns.contains(&t)
+    }
+
+    /// `with_f8`'s switch: the predicates' F8 flag for function `id`; the
+    /// caller restores the old one returned.
+    pub fn f8_enter(var self, id: i64) -> bool {
+        let old = self.tys.f8;
+        self.tys.f8 = self.f8_fn(id);
+        old
+    }
+
+    pub fn f8_leave(var self, old: bool) {
+        self.tys.f8 = old;
+    }
+
+    /// `vs_impl_fn`: the view struct's own `impl` method a trait method's
+    /// call reaches, by its first type argument.
+    pub fn vs_impl_fn(var self, f: i64, targs: []const i64) -> Option<i64> {
+        if targs.len == 0 {
+            return None;
+        }
+        let st = match self.tys.viewed_struct(targs[0]) {
+            Some(x) => x,
+            None => targs[0],
+        };
+        if !self.tys.view_struct(st) || self.tys.has_param(st) {
+            return None;
+        }
+        let Some(p) = self.tys.trait_method_of(f) else { return None };
+        let Some(i) = self.tys.impl_for(p.a, st) else { return None };
+        if p.b >= self.tys.traits.impls[i].methods.len {
+            return None;
+        }
+        let m = self.tys.traits.impls[i].methods[p.b];
+        if m < 0 {
+            return None;
+        }
+        Some(m)
+    }
+
+    /// `error_types`: how many of a function's locals and expressions have
+    /// a type holding an error.
+    pub fn error_types(var self, f: i64) -> i64 {
+        var n = 0;
+        for l in self.funcs[f].locals.iter() {
+            if self.tys.contains_error(l.ty) {
+                n += 1;
+            }
+        }
+        var order: [dyn]i64 = [];
+        self.hir.pre_block(self.funcs[f].body, &order);
+        for x in order {
+            if x >= 0 && self.tys.contains_error(self.hir.exprs[x].ty) {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// `first_error_type`: the innermost expression inside the first that
+    /// lost its type, else the first local that did.
+    pub fn first_error_type(var self, f: i64) -> Option<Span> {
+        var all: [dyn]Span = [];
+        var order: [dyn]i64 = [];
+        self.hir.pre_block(self.funcs[f].body, &order);
+        for x in order {
+            if x >= 0 && self.tys.contains_error(self.hir.exprs[x].ty) {
+                all.push(self.hir.exprs[x].span);
+            }
+        }
+        if all.len > 0 {
+            let first = all[0];
+            var best = first;
+            var found = false;
+            for s in all.iter() {
+                if s.lo >= first.lo && s.hi <= first.hi && (!found || s.hi - s.lo < best.hi - best.lo) {
+                    best = *s;
+                    found = true;
+                }
+            }
+            return Some(best);
+        }
+        for l in self.funcs[f].locals.iter() {
+            if self.tys.contains_error(l.ty) {
+                return Some(l.span);
+            }
+        }
+        None
+    }
+
+    /// `retype`: substitute type arguments through a function's locals,
+    /// result and nodes (mono's walk order).
+    pub fn retype(var self, f: i64, map: []const Sub) {
+        if map.len == 0 {
+            return;
+        }
+        for i in 0..self.funcs[f].locals.len {
+            let t = self.funcs[f].locals[i].ty;
+            self.funcs[f].locals[i].ty = self.tys.subst(t, map);
+        }
+        let r = self.funcs[f].ret;
+        self.funcs[f].ret = self.tys.subst(r, map);
+        let b = self.funcs[f].body;
+        let bt = self.hir.blocks[b].ty;
+        self.hir.blocks[b].ty = self.tys.subst(bt, map);
+        var order: [dyn]i64 = [];
+        self.hir.post_block(b, &order);
+        for e in order {
+            let t = self.hir.exprs[e].ty;
+            self.hir.exprs[e].ty = self.tys.subst(t, map);
+            match self.hir.exprs[e].kind {
+                ExprKind.If(_, blk, _) => self.retype_block(blk, map),
+                ExprKind.While(_, blk) => self.retype_block(blk, map),
+                ExprKind.Loop(blk) => self.retype_block(blk, map),
+                ExprKind.Block(blk) => self.retype_block(blk, map),
+                ExprKind.ForRange(_, _, _, _, blk) => self.retype_block(blk, map),
+                ExprKind.ForEach(_, _, blk) => self.retype_block(blk, map),
+                ExprKind.ForEachRef(_, _, blk, _) => self.retype_block(blk, map),
+                ExprKind.Call(g, ts, xs, c) => {
+                    let ts2 = self.subst_list(ts, map);
+                    self.hir.exprs[e].kind = ExprKind.Call(g, ts2, xs, c);
+                }
+                ExprKind.FuncRef(g, ts) => {
+                    let ts2 = self.subst_list(ts, map);
+                    self.hir.exprs[e].kind = ExprKind.FuncRef(g, ts2);
+                }
+                ExprKind.AssocConst(tr, ts, i) => {
+                    let ts2 = self.subst_list(ts, map);
+                    self.hir.exprs[e].kind = ExprKind.AssocConst(tr, ts2, i);
+                }
+                ExprKind.LayoutOf(op, t2, fi) => {
+                    let t3 = self.tys.subst(t2, map);
+                    self.hir.exprs[e].kind = ExprKind.LayoutOf(op, t3, fi);
+                }
+                ExprKind.Variant(eid, v, xs) => {
+                    let et = self.tys.enum_ty(eid);
+                    let st = self.tys.subst(et, map);
+                    if let Some(id) = self.tys.enum_id(st) {
+                        self.hir.exprs[e].kind = ExprKind.Variant(id, v, xs);
+                    }
+                }
+                ExprKind.RegWait(w) => {
+                    if self.hir.waits[w].within.is_some() {
+                        let blk = self.hir.waits[w].within_block;
+                        self.retype_block(blk, map);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn retype_block(var self, b: i64, map: []const Sub) {
+        let t = self.hir.blocks[b].ty;
+        self.hir.blocks[b].ty = self.tys.subst(t, map);
+    }
+
+    fn subst_list(var self, l: i64, map: []const Sub) -> i64 {
+        var xs: [dyn]i64 = [];
+        for t in self.tys.elems(l) {
+            xs.push(self.tys.subst(t, map));
+        }
+        self.tys.list(xs[..])
+    }
+}
+
+/// `text_around`'s answer: the file (`texts` index, -1 for none) and the
+/// split point in its text.
+pub struct Pair2 {
+    file: i64,
+    at: i64,
+}
+
+/// `names::shown`: a `Type::name` key is `Type.name`.
+/// names.rs's `shown_msg`: `shown` for a message, milestone I's libraries
+/// as they are written (`iter.Peekable.peek` for `$iter.Peekable::peek`).
+pub fn shown_msg(key: str) -> String {
+    var s = shown(key);
+    for pre in ["$iter.", "$ops.", "$num.", "$slice."] {
+        s = diag.replace(s[..], pre, pre[1..]);
+    }
+    s
+}
+
+pub fn shown(key: str) -> String {
+    let i = diag.find_from(key, "::", 0);
+    if i < 0 {
+        return format(key);
+    }
+    format(key[..i], ".", key[i + 2..])
+}
+
+test fn plans_interned() {
+    var h = Hir.new();
+    let a = h.plan_parts([0, 2][..], [PLAN_WHOLE, PLAN_WHOLE][..]);
+    let b = h.plan_parts([0, 2][..], [PLAN_WHOLE, PLAN_WHOLE][..]);
+    let c = h.plan_parts([0, 1][..], [PLAN_WHOLE, PLAN_WHOLE][..]);
+    assert(a == b);
+    assert(a != c);
+    let bx = h.plan_box(a);
+    assert(h.plan_box(b) == bx);
+    assert(h.plan_list(h.plans[a].a).len == 2);
+    var d = DropPlans.new();
+    assert(d.is_none());
+    d.exits.push(ExitPlan { exit: 3, plan: bx });
+    assert(!d.is_none());
+    assert(d.at(Some(3)) == bx);
+    assert(d.at(Some(4)) == PLAN_NONE);
+    assert(d.at(None) == PLAN_NONE);
+}
+
+test fn walker_orders() {
+    var h = Hir.new();
+    let sp = Span.new(0, 0);
+    // x = a + b; (target 0, value 3 over 1 and 2)
+    let x = h.expr(ExprKind.Local(0), types.I64, sp);
+    let a = h.expr(ExprKind.Local(1), types.I64, sp);
+    let b = h.expr(ExprKind.Local(2), types.I64, sp);
+    let s = h.expr(ExprKind.Binary(BinOp.Add, a, b), types.I64, sp);
+    let st = h.stmt(Stmt.Assign(x, s, PLAN_NONE));
+    let l = h.list([st][..]);
+    let blk = h.block(l, None, types.UNIT);
+    var post: [dyn]i64 = [];
+    h.post_block(blk, &post);
+    assert(post.len == 4);
+    assert(post[0] == x && post[1] == a && post[2] == b && post[3] == s);
+    var pre: [dyn]i64 = [];
+    h.pre_block(blk, &pre);
+    assert(pre.len == 5);
+    assert(pre[0] == -1 - st && pre[1] == s && pre[2] == a && pre[3] == b && pre[4] == x);
+    let p1 = h.pat(Pat.Bind(4, BindMode.Value));
+    let p2 = h.pat(Pat.Wild);
+    let pl = h.list([p1, p2][..]);
+    let pv = h.pat(Pat.Variant(1, pl));
+    assert(h.flat(pv));
+    let bs = h.binds(pv);
+    assert(bs.len == 1 && bs[0] == 4);
+    assert(!h.irrefutable(pv));
+    assert(FloatOp.method("sqrt").is_some());
+    assert(FloatOp.method("from_bits").is_none());
+    assert_eq(FloatOp.Atan2.name(), "atan2");
+    assert(AtomicOp.from_name("fetch_nand").is_some());
+}
+
+test fn shown_msg_libraries() {
+    let a = shown_msg("$iter.Peekable::peek");
+    assert(a[..] == "iter.Peekable.peek");
+    let b = shown_msg("Stack::push");
+    assert(b[..] == "Stack.push");
+}

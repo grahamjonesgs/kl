@@ -1,0 +1,527 @@
+//! device.rs: memory-mapped devices (milestone K), their registers,
+//! fields and interrupts: the declarations (the checker's register
+//! accesses are SH2b's).
+
+use diag.{Diag, Diags, Span, push_byte};
+use ast.{Ast, DeviceDecl, RegDecl, Mode, Ident, TypeKind};
+use symtab.{Syms};
+use types.{Tys, IntTy};
+use types;
+use wide.{Wide};
+use wide;
+use ovf;
+
+pub let IRQ_SOURCES: i64 = 4;
+
+pub struct IrqDef {
+    name: String,
+    full_name: String,
+    source: i64,
+    /// `ack`: the register and the value, when `has_ack`.
+    has_ack: bool,
+    ack_reg: i64,
+    ack_value: u64,
+    span: Span,
+}
+
+pub struct DeviceDef {
+    name: String,
+    regs: [dyn]i64,
+    irqs: [dyn]IrqDef,
+}
+
+/// `FieldEnum`'s `(Type, IntTy, Vec<i128>, String)`.
+pub struct FieldEnum {
+    ty: i64,
+    tag: IntTy,
+    values: [dyn]Wide,
+    name: String,
+}
+
+pub struct Side {
+    ty: IntTy,
+    width: i64,
+}
+
+pub struct FieldDef {
+    name: String,
+    lo: i64,
+    width: i64,
+    ty: i64,
+}
+
+pub struct RegDef {
+    full_name: String,
+    name: String,
+    addr: u64,
+    readable: bool,
+    writable: bool,
+    read: Option<Side>,
+    write: Option<Side>,
+    consuming: bool,
+    trigger: bool,
+    shadowed: bool,
+    linux: bool,
+    waitable: bool,
+    fields: [dyn]FieldDef,
+}
+
+impl RegDef {
+    pub fn field(self, name: str) -> Option<i64> {
+        for i in 0..self.fields.len {
+            if self.fields[i].name == name {
+                return Some(i);
+            }
+        }
+        None
+    }
+}
+
+pub fn uint_for(bits: i64) -> IntTy {
+    if bits <= 8 {
+        return IntTy.U8;
+    }
+    if bits <= 16 {
+        return IntTy.U16;
+    }
+    if bits <= 32 {
+        return IntTy.U32;
+    }
+    IntTy.U64
+}
+
+/// `{:X}` of a u128.
+pub fn hex_upper(v: Wide) -> String {
+    var out: String = [];
+    let digits = "0123456789ABCDEF";
+    var started = false;
+    var i = 31;
+    while i >= 0 {
+        let word = if i >= 16 { v.hi } else { v.lo };
+        let sh = (i % 16) * 4;
+        let d = ((word >> sh as u64) & 15) as i64;
+        if d != 0 || started || i == 0 {
+            push_byte(&out, digits[d]);
+            started = true;
+        }
+        i -= 1;
+    }
+    out
+}
+
+fn dec(v: Wide) -> String {
+    var s: String = [];
+    v.udec(&s);
+    s
+}
+
+fn resolve_side(tree: *const Ast, syms: *const Syms, te: i64, diags: *Diags) -> Option<Side> {
+    let t = tree.types[te];
+    if let TypeKind.Name(sym) = t.kind {
+        let n = syms.text(sym);
+        if let Some(it) = IntTy.from_name(n) {
+            return Some(Side { ty: it, width: it.bits() });
+        }
+        if n.len > 1 && n[0] == 'u' && n[1] != '0' {
+            var ok = true;
+            var bits: i64 = 0;
+            for i in 1..n.len {
+                if n[i] < '0' || n[i] > '9' {
+                    ok = false;
+                } else if bits < 1000000000 {
+                    bits = bits * 10 + (n[i] - '0') as i64;
+                }
+            }
+            // (u32's parse: a number past u32 isn't one.)
+            if ok && n.len <= 11 && bits <= 4294967295 {
+                if bits >= 1 && bits <= 64 {
+                    return Some(Side { ty: uint_for(bits), width: bits });
+                }
+                diags.error(t.span, format("a register is 64 bits at most, so `", n, "` is too wide"));
+                return None;
+            }
+        }
+    }
+    diags.push(Diag.error(t.span, format("a register's value type must be an integer type")).note(None, format("write `u8`..`u64` or `i8`..`i64`, or `uN` for an N-bit register (`RW u12`)")));
+    None
+}
+
+/// `device::collect`: the devices and their registers; `enum_type`
+/// resolves a field's `as E` (names.rs's closure).
+pub fn collect<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *const Syms, decls: []const DeviceDecl, enum_type: F, diags: *Diags) -> Devices {
+    var enum_type = enum_type;
+    var devices: [dyn]DeviceDef = [];
+    var regs: [dyn]RegDef = [];
+    for di in 0..decls.len {
+        let d = decls[di];
+        let bv = d.base.v;
+        let bspan = d.base.span;
+        var base: u64 = 0;
+        if bv.hi != 0 {
+            diags.error(bspan, format("the base address is too large (more than 64 bits)"));
+        } else {
+            base = bv.lo;
+        }
+        if base % 8 != 0 {
+            diags.error(bspan, format("the base address 0x", hex_upper(Wide.of(base)), " isn't 8-byte aligned (registers are 64-bit doublewords)"));
+        }
+        let dname = syms.text(d.name.name);
+        var ids: [dyn]i64 = [];
+        var names: [dyn]i64 = [];
+        var name_spans: [dyn]Span = [];
+        var offs: [dyn]Wide = [];
+        var off_names: [dyn]i64 = [];
+        var off_spans: [dyn]Span = [];
+        for ri in 0..d.regs.len {
+            let r = tree.regs[tree.ids[d.regs.start + ri]];
+            let n = syms.text(r.name.name);
+            var prev: Option<Span> = None;
+            for k in 0..names.len {
+                if names[k] == r.name.name {
+                    prev = Some(name_spans[k]);
+                }
+            }
+            if let Some(p) = prev {
+                diags.push(Diag.error(r.name.span, format("register `", n, "` is declared twice in `", dname, "`")).note(Some(p), format("first declared here")));
+                continue;
+            }
+            names.push(r.name.name);
+            name_spans.push(r.name.span);
+            let off = r.offset.v;
+            let ospan = r.offset.span;
+            if off.lo % 8 != 0 {
+                diags.error(ospan, format("offset 0x", hex_upper(off), " isn't a multiple of 8 (registers are 64-bit doublewords at 8-byte offsets)"));
+            }
+            var at = -1;
+            for k in 0..offs.len {
+                if offs[k].hi == off.hi && offs[k].lo == off.lo {
+                    at = k;
+                }
+            }
+            if at >= 0 {
+                let other = syms.text(off_names[at]);
+                diags.push(Diag.error(ospan, format("`", n, "` and `", other, "` are both at offset 0x", hex_upper(off))).note(Some(off_spans[at]), format("`", other, "` is declared here")));
+                off_names[at] = r.name.name;
+                off_spans[at] = r.name.span;
+            } else {
+                offs.push(off);
+                off_names.push(r.name.name);
+                off_spans.push(r.name.span);
+            }
+            // base + off, at most u64::MAX - 7.
+            var addr: u64 = 0;
+            let sum = wide.add(Wide.of(base), off);
+            if sum.hi == 0 && sum.lo <= 0xffff_ffff_ffff_fff8 && !(off.hi != 0) {
+                addr = sum.lo;
+            } else {
+                diags.error(ospan, format("the register's address is beyond 64 bits"));
+            }
+            let reg = reg_def(tree, syms, &d, &r, addr, &enum_type, diags);
+            ids.push(regs.len);
+            regs.push(reg);
+        }
+        devices.push(DeviceDef { name: format(dname), regs: ids, irqs: [] });
+    }
+    for di in 0..decls.len {
+        let d = decls[di];
+        let dname = syms.text(d.name.name);
+        var irqs: [dyn]IrqDef = [];
+        for qi in 0..d.irqs.len {
+            let q = tree.irqs[tree.ids[d.irqs.start + qi]];
+            let n = syms.text(q.name.name);
+            let full_name = format(dname, ".", n);
+            var prev: Option<Span> = None;
+            for x in irqs.iter() {
+                if prev.is_none() && x.name == n {
+                    prev = Some(x.span);
+                }
+            }
+            if let Some(p) = prev {
+                diags.push(Diag.error(q.name.span, format("interrupt `", full_name, "` is declared twice")).note(Some(p), format("first declared here")));
+                continue;
+            }
+            var clash = false;
+            for r in devices[di].regs.iter() {
+                if regs[*r].name == n {
+                    clash = true;
+                }
+            }
+            if clash {
+                diags.error(q.name.span, format("`", n, "` is already a register of `", dname, "`"));
+                continue;
+            }
+            let src = q.source.v;
+            if src.hi != 0 || src.lo >= IRQ_SOURCES as u64 {
+                diags.push(Diag.error(q.source.span, format("there is no interrupt source ", dec(src))).note(None, format("KlaussCPU's interrupt controller has sources 0 to 3 (timer, blitter, Ethernet/SD, VGA vsync)")));
+                continue;
+            }
+            var irq = IrqDef { name: format(n), full_name: full_name, source: src.lo as i64, has_ack: false, ack_reg: -1, ack_value: 0, span: q.name.span };
+            if let Some(a) = q.ack {
+                if let Some(r) = resolve_ack(syms, devices[..], regs[..], a.dev, a.reg, a.v.v, a.v.span, diags) {
+                    irq.has_ack = true;
+                    irq.ack_reg = r;
+                    irq.ack_value = a.v.v.lo;
+                }
+            }
+            irqs.push(irq);
+        }
+        devices[di].irqs = irqs;
+    }
+    Devices { devices: devices, regs: regs }
+}
+
+pub struct Devices {
+    devices: [dyn]DeviceDef,
+    regs: [dyn]RegDef,
+}
+
+fn resolve_ack(syms: *const Syms, devices: []const DeviceDef, regs: []const RegDef, dev: Ident, reg: Ident, val: Wide, vspan: Span, diags: *Diags) -> Option<i64> {
+    let dn = syms.text(dev.name);
+    var di = -1;
+    for i in 0..devices.len {
+        if di < 0 && devices[i].name == dn {
+            di = i;
+        }
+    }
+    if di < 0 {
+        diags.error(dev.span, format("unknown device `", dn, "`"));
+        return None;
+    }
+    let rn = syms.text(reg.name);
+    var r = -1;
+    for x in devices[di].regs.iter() {
+        if r < 0 && regs[*x].name == rn {
+            r = *x;
+        }
+    }
+    if r < 0 {
+        var list: String = [];
+        for k in 0..devices[di].regs.len {
+            if k > 0 {
+                append(&list, ", ");
+            }
+            append(&list, regs[devices[di].regs[k]].name[..]);
+        }
+        diags.push(Diag.error(reg.span, format("device `", devices[di].name, "` has no register `", rn, "`")).note(None, format("its registers are: ", list)));
+        return None;
+    }
+    if !regs[r].writable {
+        diags.error(reg.span, format("`", regs[r].full_name, "` is read-only, so it can't acknowledge an interrupt"));
+        return None;
+    }
+    var width: i64 = 64;
+    match regs[r].write {
+        Some(side) => width = side.width,
+        None => {
+            if !regs[r].trigger {
+                diags.error(reg.span, format("`", regs[r].full_name, "` has no value type, so it can't be written as a whole"));
+                return None;
+            }
+        }
+    }
+    if val.hi != 0 || (width < 64 && (val.lo >> width as u64) != 0) {
+        diags.error(vspan, format(dec(val), " is too wide for the ", width, "-bit register `", regs[r].full_name, "`"));
+        return None;
+    }
+    Some(r)
+}
+
+fn same_side(a: Option<Side>, b: Option<Side>) -> bool {
+    match a {
+        Some(x) => match b {
+            Some(y) => x.ty as i64 == y.ty as i64 && x.width == y.width,
+            None => false,
+        },
+        None => b.is_none(),
+    }
+}
+
+fn reg_def<F: FnMut(i64, *Diags) -> Option<FieldEnum>>(tree: *const Ast, syms: *const Syms, d: *const DeviceDecl, r: *const RegDecl, addr: u64, enum_type: *F, diags: *Diags) -> RegDef {
+    let full_name = format(syms.text(d.name.name), ".", syms.text(r.name.name));
+    var readable = false;
+    var writable = false;
+    var read: Option<Side> = None;
+    var write: Option<Side> = None;
+    for mi in 0..r.modes.len {
+        let m = tree.reg_modes[tree.ids[r.modes.start + mi]];
+        var side: Option<Side> = None;
+        if let Some(te) = m.ty {
+            side = resolve_side(tree, syms, te, diags);
+        }
+        let want_r = match m.mode {
+            Mode.W => false,
+            _ => true,
+        };
+        let want_w = match m.mode {
+            Mode.R => false,
+            _ => true,
+        };
+        if (want_r && readable) || (want_w && writable) {
+            diags.error(m.span, format("`", full_name, "` gives an access mode twice"));
+            continue;
+        }
+        if want_r {
+            readable = true;
+            read = side;
+        }
+        if want_w {
+            writable = true;
+            write = side;
+        }
+    }
+    var def = RegDef {
+        full_name: full_name.clone(),
+        name: format(syms.text(r.name.name)),
+        addr: addr,
+        readable: readable,
+        writable: writable,
+        read: read,
+        write: write,
+        consuming: false,
+        trigger: false,
+        shadowed: false,
+        linux: false,
+        waitable: false,
+        fields: [],
+    };
+    for ai in 0..r.attrs.len {
+        let a = tree.idents[tree.ids[r.attrs.start + ai]];
+        let an = syms.text(a.name);
+        var was = false;
+        if an == "consuming" {
+            was = def.consuming;
+            def.consuming = true;
+        } else if an == "trigger" {
+            was = def.trigger;
+            def.trigger = true;
+        } else if an == "shadowed" {
+            was = def.shadowed;
+            def.shadowed = true;
+        } else if an == "linux" {
+            was = def.linux;
+            def.linux = true;
+        } else if an == "waitable" {
+            was = def.waitable;
+            def.waitable = true;
+        } else {
+            diags.push(Diag.error(a.span, format("unknown register attribute `", an, "`")).note(None, format("the attributes are `consuming`, `trigger`, `shadowed`, `linux` and `waitable`")));
+            continue;
+        }
+        if was {
+            diags.error(a.span, format("`", an, "` is given twice"));
+        }
+    }
+    if def.consuming && !readable {
+        diags.error(attr_span(tree, syms, r, "consuming"), format("`", full_name, "` is `consuming` but can't be read"));
+    }
+    if def.waitable && (!readable || def.consuming) {
+        let why = if readable { "reading it has a side effect (`consuming`)" } else { "it can't be read" };
+        diags.error(attr_span(tree, syms, r, "waitable"), format("`", full_name, "` is `waitable`, but ", why, ": waiting for a change reads it again and again"));
+    }
+    if def.shadowed && !writable {
+        diags.error(attr_span(tree, syms, r, "shadowed"), format("`", full_name, "` is `shadowed` but can't be written"));
+    }
+    if def.trigger {
+        let span = attr_span(tree, syms, r, "trigger");
+        if readable {
+            diags.error(span, format("`", full_name, "` is a `trigger` (any write acts), so it must be write-only (`W`)"));
+        }
+        if write.is_some() || r.fields.len > 0 {
+            diags.error(span, format("a `trigger` register's value is ignored, so `", full_name, "` can't have a value type or fields"));
+        }
+        if def.shadowed {
+            diags.error(span, format("a `trigger` register can't be `shadowed`"));
+        }
+    }
+    if read.is_some() && write.is_some() && !same_side(read, write) && r.fields.len > 0 {
+        diags.error(r.name.span, format("`", full_name, "` is read and written in different formats, so it can't have fields (they would mean different bits)"));
+    }
+    var width: i64 = 64;
+    if let Some(s) = read {
+        width = s.width;
+    } else if let Some(s) = write {
+        width = s.width;
+    }
+    for fi in 0..r.fields.len {
+        let f = tree.reg_fields[tree.ids[r.fields.start + fi]];
+        let fname = syms.text(f.name.name);
+        var dup = false;
+        for g in def.fields.iter() {
+            if g.name == fname {
+                dup = true;
+            }
+        }
+        if dup {
+            diags.error(f.name.span, format("field `", fname, "` is declared twice"));
+            continue;
+        }
+        if fname == "trigger" {
+            diags.error(f.name.span, format("a field can't be called `trigger` (`.trigger()` writes a trigger register)"));
+        }
+        let hi = f.hi as i64;
+        let lo = f.lo as i64;
+        if hi < lo {
+            diags.error(f.span, format("`bits ", hi, "..", lo, "` must name the highest bit first (`bits ", lo, "..", hi, "`)"));
+            continue;
+        }
+        if hi >= width {
+            diags.error(f.span, format("bit ", hi, " is outside `", full_name, "`, which has ", width, " bits"));
+            continue;
+        }
+        let fw = hi - lo + 1;
+        var ty = types.ERROR;
+        match f.ty {
+            None => {
+                if f.single {
+                    ty = types.BOOL;
+                } else {
+                    ty = types.INT0 + uint_for(fw) as i64;
+                }
+            }
+            Some(te) => {
+                match (*enum_type)(te, diags) {
+                    None => ty = types.ERROR,
+                    Some(fe) => {
+                        var bad = false;
+                        for v in fe.values.iter() {
+                            if ovf.negative(*v) || v.hi != 0 || (fw < 64 && (v.lo >> fw as u64) != 0) {
+                                bad = true;
+                            }
+                        }
+                        let tspan = tree.types[te].span;
+                        if bad {
+                            diags.error(tspan, format("enum `", fe.name, "` has values that don't fit the ", fw, "-bit field `", fname, "`"));
+                        }
+                        if fe.tag.bits() < fw {
+                            diags.error(tspan, format("enum `", fe.name, "`'s tag type ", fe.tag.name(), " is narrower than the ", fw, "-bit field"));
+                        }
+                        ty = fe.ty;
+                    }
+                }
+            }
+        }
+        for g in def.fields.iter() {
+            if lo < g.lo + g.width && g.lo < lo + fw {
+                diags.error(f.span, format("field `", fname, "` overlaps field `", g.name, "`"));
+            }
+        }
+        def.fields.push(FieldDef { name: format(fname), lo: lo, width: fw, ty: ty });
+    }
+    def
+}
+
+fn attr_span(tree: *const Ast, syms: *const Syms, r: *const RegDecl, name: str) -> Span {
+    for ai in 0..r.attrs.len {
+        let a = tree.idents[tree.ids[r.attrs.start + ai]];
+        if syms.text(a.name) == name {
+            return a.span;
+        }
+    }
+    r.name.span
+}
+
+test fn device_hex() {
+    assert_eq(hex_upper(Wide.of(0)), "0");
+    assert_eq(hex_upper(Wide.of(0xF0001A)), "F0001A");
+    assert_eq(hex_upper(Wide { hi: 1, lo: 0 }), "10000000000000000");
+}

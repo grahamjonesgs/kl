@@ -1,7 +1,8 @@
 //! klk: the Kl compiler written in Kl (SELF_HOSTING_PLAN.md). So far its front
-//! end (SH1) and the merging of modules (SH2a0): `klk dump-ast` prints what
-//! klc's hidden `klc dump-ast` prints, the oracle klk is compared with
-//! (klk/tools/oracle.sh).
+//! end (SH1), the merging of modules (SH2a0) and names' collection without
+//! the traits (SH2a1): `klk dump-ast` and `klk dump-hir --sigs` print what
+//! klc's hidden `klc dump-ast` and `klc dump-hir --sigs` print, the oracles
+//! klk is compared with (klk/tools/oracle.sh).
 use os;
 use diag.{Diags, Source};
 use symtab.{Syms};
@@ -12,16 +13,122 @@ use ast;
 use parser;
 use modules;
 use merge;
+use types;
+use hir;
+use ovf;
+use attrs;
+use cdata;
+use cabi;
+use device;
+use names;
+use regions;
+use collect;
+use dumphir;
 
-let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n";
+let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir --sigs [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
     os.exit(2)
 }
 
+/// `klk dump-hir --sigs`: names::collect's table, as `klc dump-hir --sigs`
+/// prints it (SH2a1; dumphir.kl). klk reads klc's libraries from `--libdir`
+/// (else `KLK_LIB`, else `lib`) and the runtime's C text, whose names an
+/// `extern` can't take, from `KLK_RUNTIME` (else `DIR/../runtime/klrt.c`).
+fn dump_hir(args: []const str) {
+    var sigs = false;
+    var test = false;
+    var c_library = false;
+    var target = "klausscpu-linux";
+    var mmio: Option<str> = None;
+    var file: Option<str> = None;
+    var lib: Option<str> = os.getenv("KLK_LIB");
+    var i = 2;
+    while i < args.len {
+        let a = args[i];
+        if a == "--sigs" {
+            sigs = true;
+        } else if a == "--test" {
+            test = true;
+        } else if a == "--lib" {
+            c_library = true;
+        } else if a == "--target" || a == "--mmio" || a == "--libdir" {
+            i += 1;
+            if i >= args.len {
+                usage();
+            }
+            if a == "--target" {
+                target = args[i];
+            } else if a == "--mmio" {
+                mmio = Some(args[i]);
+            } else {
+                lib = Some(args[i]);
+            }
+        } else if a.len > 0 && a[0] == '-' {
+            os.eprint(format("klk dump-hir: unknown option `", a, "`\n", USAGE));
+            os.exit(2);
+        } else {
+            file = Some(a);
+        }
+        i += 1;
+    }
+    if !sigs || (target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none") {
+        usage();
+    }
+    let Some(path) = file else { usage() };
+    let m = match mmio {
+        Some(x) => x,
+        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
+    };
+    let text = match paths.read_to_string(path) {
+        Ok(t) => t,
+        Err(why) => {
+            print("error: klc: can't read ", path, ": ", why, "\n");
+            os.exit(1);
+        }
+    };
+    let libdir = format(lib.unwrap_or("lib"));
+    let rt_path = match os.getenv("KLK_RUNTIME") {
+        Some(r) => format(r),
+        None => format(libdir, "/../runtime/klrt.c"),
+    };
+    let klrt = match paths.read_to_string(rt_path[..]) {
+        Ok(t) => t,
+        Err(why) => {
+            os.eprint(format("klk: can't read the runtime ", rt_path, ": ", why, "\n"));
+            os.exit(2);
+        }
+    };
+    var out: String = [];
+    append(&out, "file ", path, "\n");
+    var src = Source.new();
+    src.add(format(path), text);
+    var diags = Diags.new();
+    var sy = Syms.new();
+    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    if let Err(why) = modules.check_lib(&env) {
+        os.eprint(format(why, "\n"));
+        os.exit(2);
+    }
+    var tree = ast.Ast.new();
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+    let l = modules.load_files(env, &src, &diags, &sy, &tree);
+    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library };
+    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], &diags);
+    append(&out, "sigs\n");
+    dumphir.sigs(&out, &c);
+    dump.diagnostics(&out, &diags, &src);
+    print(out);
+}
+
 fn main() {
     let args = os.args();
+    if args.len >= 2 && args[1] == "dump-hir" {
+        dump_hir(args[..]);
+        return;
+    }
     if args.len < 2 || args[1] != "dump-ast" {
         usage();
     }
