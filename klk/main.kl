@@ -11,6 +11,7 @@ use diag.{Diags, Source};
 use symtab.{Syms};
 use paths;
 use hirio;
+use lower;
 use lexer;
 use dump;
 use ast;
@@ -312,7 +313,9 @@ fn dump_raw(args: []const str) {
 
 /// `klk stage drops|mono|lower --from-dump X [--scramble SEED]` (SH3's
 /// stage mode, design §3): a stage run on klc's dump at its hook (B, C,
-/// D). The stages come with SH3b, SH3c and SH3d: until then each reads its
+/// D). `lower` (SH3d1) prints the module's IR on stdout and a line
+/// `pending ... REASON` on stderr for each function left to SH3d2 or SH4b;
+/// `drops` and `mono` come with SH3b and SH3c: until then each reads its
 /// dump and says it isn't built (exit 3).
 fn stage(args: []const str) {
     if args.len < 3 {
@@ -334,6 +337,16 @@ fn stage(args: []const str) {
     if d.at != want {
         os.eprint(format("klk stage ", s, ": the dump is klc's at ", d.at, ", the stage reads the one at ", want, "\n"));
         os.exit(2);
+    }
+    if !d.reached {
+        os.eprint(format("klk stage ", s, ": klc didn't reach hook ", d.at, " (its dump has no program)\n"));
+        os.exit(2);
+    }
+    if s == "lower" {
+        var d2 = d;
+        let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], d2.test);
+        print(ir);
+        return;
     }
     os.eprint(format("klk stage ", s, ": not built yet (", step, ")\n"));
     os.exit(3);
