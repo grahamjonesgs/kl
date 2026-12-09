@@ -1459,7 +1459,13 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         hir.ExprKind.Bool(b) => append(o, " ", b),
         hir.ExprKind.Str(s) => {
             append(o, " ");
-            dump.dstr(o, c.h.strs[s][..]);
+            let b = c.h.strs[s][..];
+            let (text, valid) = lossy(b);
+            dump.dstr(o, text[..]);
+            if !valid {
+                append(o, " bytes");
+                u8s_debug(o, b);
+            }
         }
         hir.ExprKind.Local(l) => append(o, " L", l),
         hir.ExprKind.Global(g) => append(o, " G", g),
@@ -1782,6 +1788,61 @@ fn pr_pat(o: *String, c: PrCtx, p: i64) {
 }
 
 /// `{:?}` of a `Vec<u8>`.
+/// `String::from_utf8_lossy`: each maximal invalid sequence one U+FFFD;
+/// and whether `b` was valid UTF-8.
+fn lossy(b: str) -> (String, bool) {
+    var out: String = [];
+    var valid = true;
+    var i = 0;
+    while i < b.len {
+        let c = b[i];
+        if c < 0x80 {
+            diag.push_byte(&out, c);
+            i += 1;
+            continue;
+        }
+        var n = 0;
+        var lo: u8 = 0x80;
+        var hi: u8 = 0xbf;
+        if c >= 0xc2 && c <= 0xdf {
+            n = 2;
+        } else if c >= 0xe0 && c <= 0xef {
+            n = 3;
+            if c == 0xe0 {
+                lo = 0xa0;
+            } else if c == 0xed {
+                hi = 0x9f;
+            }
+        } else if c >= 0xf0 && c <= 0xf4 {
+            n = 4;
+            if c == 0xf0 {
+                lo = 0x90;
+            } else if c == 0xf4 {
+                hi = 0x8f;
+            }
+        }
+        var k = 1;
+        if n > 0 {
+            while k < n && i + k < b.len {
+                let d = b[i + k];
+                let ok = if k == 1 { d >= lo && d <= hi } else { d >= 0x80 && d <= 0xbf };
+                if !ok {
+                    break;
+                }
+                k += 1;
+            }
+        }
+        if n > 0 && k == n {
+            append(&out, b[i..i + n]);
+        } else {
+            valid = false;
+            append(&out, "�");
+        }
+        i += k;
+    }
+    (out, valid)
+}
+
 fn u8s_debug(o: *String, b: str) {
     append(o, "[");
     for i in 0..b.len {

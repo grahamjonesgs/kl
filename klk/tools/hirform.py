@@ -110,6 +110,9 @@ def all_tags(text):
     """Each function's tags (`fn_tags`, and its diagnostics' sites)."""
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', text, re.M))
     tg = dict(tags.fn_tags(text, {x[1:-1] for x in traits}))
+    for q, t in tags.source_tags(text).items():
+        if q in tg:
+            tg[q] = tg[q] | t
     for key, t in tags.fn_site_tags(text).items():
         q = '"' + key.replace('\\', '\\\\').replace('"', '\\"') + '"'
         if q in tg:
@@ -137,6 +140,21 @@ def compare(klc_out, klk_out, stats=None):
     c, d1, it1 = parse(klc_out)
     k, d2, it2 = parse(klk_out)
     out = []
+    # (Decided by Claude, for Graham to review.) Closure bodies come after
+    # every function, numbered as klc checks them; one whose closure klc
+    # refuses isn't made. Until d, klk lists each closure of the source
+    # `pending d`, so closures are matched by name, and a klk closure
+    # pending d that klc didn't make is left out.
+    ck = {x[0]: i for i, x in c.items() if '{closure#' in x[0]}
+    kk = {x[0]: i for i, x in k.items() if '{closure#' in x[0]}
+    if ck or kk:
+        k2 = {i: x for i, x in k.items() if '{closure#' not in x[0]}
+        for name, j in kk.items():
+            if name in ck:
+                k2[ck[name]] = k[j]
+            elif k[j][2] != 'd':
+                k2[j if j not in c else max(list(c) + list(k)) + 1 + j] = k[j]
+        k = k2
     full = klc_out.decode(errors='replace') if isinstance(klc_out, bytes) else klc_out
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full, re.M))
     tg = all_tags(full)
