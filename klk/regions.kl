@@ -1,0 +1,1810 @@
+//! names/regions.rs: the lifetimes a signature writes (milestones LT1-LT3),
+//! as SH2a1 takes them (design R1): `DeclLts` (the declarations'
+//! lifetimes and two-lifetime leaves), `check_items`, `of_fn` (each
+//! function's regions and their outlives relation), `around` and `f8_sig`.
+//! A label is an index into `FnRegions.names`; 0 is `'static`. A `DeclKey`
+//! is an owner code (`2 id` a struct, `2 id + 1` an enum). Trait items'
+//! lifetimes are SH2a2's (their functions are pending `a2`).
+
+use collections;
+use diag.{Diag, Diags, Span, find_from};
+use diag;
+use ast.{Ast, Item, Ident, List, TypeKind, ViewKw, FnDecl, Recv};
+use ast;
+use symtab.{Syms};
+use types.{Type, View};
+use types;
+use hir.{copy_leaves, has, FnRegions, Split, RetSplit, TOut, Leaf, STATIC, VARIANT, RET_NOT_VIEW, RET_LABELS, RET_E6};
+use hir;
+use parser;
+use names.{Names, owner_struct, owner_enum, owner_is_enum, owner_id};
+
+fn not_yet(span: Span, l: str, what: str) -> Diag {
+    Diag.error(span, format("`'", l, "` ", what, ": Kl doesn't take a lifetime there yet"))
+        .note(None, format("Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one lifetime per struct or enum (`struct Lexer<'a>`)"))
+}
+
+fn not_yet2(span: Span, l: str, what: str) -> Diag {
+    Diag.error(span, format("`'", l, "` ", what, ": Kl doesn't take a lifetime there yet"))
+        .note(None, format("Kl takes named lifetimes in the signatures of functions and inherent methods (`fn f<'a>(x: str<'a>) -> str<'a>`), and one or two lifetimes per struct or enum (`struct Two<'a, 'b>`), written on the views its fields hold"))
+}
+
+pub struct SplitErr {
+    key: i64,
+    idx: i64,
+    span: Span,
+    text: String,
+}
+
+/// A part of a declaration: its path and its written type.
+struct Part {
+    path: [dyn]i64,
+    te: i64,
+}
+
+struct Shape {
+    names: [dyn]String,
+    parts: [dyn]Part,
+}
+
+struct Memo {
+    ok: bool,
+    leaves: [dyn]Leaf,
+}
+
+/// A lifetime position in a written type: the lifetime written (if any)
+/// and where one would be written (`after`: as `<'a>`).
+struct Pos {
+    lt: Option<Ident>,
+    fix: bool,
+    at: Span,
+    after: bool,
+}
+
+pub struct DeclLts {
+    structs: collections.HashMap<i64, [dyn]String>,
+    enums: collections.HashMap<i64, [dyn]String>,
+    /// The two-lifetime declarations' leaves, by `DeclKey`.
+    leaves: collections.HashMap<i64, [dyn]Leaf>,
+    split_errs: [dyn]SplitErr,
+}
+
+fn idx_of(lnames: []const String, n: str) -> i64 {
+    for i in 0..lnames.len {
+        if lnames[i] == n {
+            return i;
+        }
+    }
+    -1
+}
+
+fn lt_names(tree: *const Ast, sy: *const Syms, lts: List) -> [dyn]String {
+    var out: [dyn]String = [];
+    for i in 0..lts.len {
+        let l = tree.lifetimes[tree.ids[lts.start + i]];
+        out.push(format(sy.text(l.name.name)));
+    }
+    out
+}
+
+fn ident_at(tree: *const Ast, l: List, i: i64) -> Ident {
+    tree.idents[tree.ids[l.start + i]]
+}
+
+fn sort_keys(ks: *[dyn]i64) {
+    ks.sort();
+}
+
+impl DeclLts {
+    pub fn new(g: *Names) -> DeclLts {
+        var out = DeclLts { structs: collections.HashMap.new(), enums: collections.HashMap.new(), leaves: collections.HashMap.new(), split_errs: [] };
+        var shapes: collections.HashMap<i64, Shape> = collections.HashMap.new();
+        for idx in 0..g.m.items.len {
+            match g.m.items[idx] {
+                Item.Struct(s) => {
+                    var id = -1;
+                    for i in 0..g.struct_spans.len {
+                        if id < 0 && g.struct_spans[i].lo == s.name.span.lo && g.struct_spans[i].hi == s.name.span.hi {
+                            id = i;
+                        }
+                    }
+                    if id >= 0 {
+                        let lnames = lt_names(&g.tree, &g.sy, s.lifetimes);
+                        out.structs.insert(id, lnames.clone());
+                        var parts: [dyn]Part = [];
+                        for k in 0..s.fields.len {
+                            let f = g.tree.fields[g.tree.ids[s.fields.start + k]];
+                            var p: [dyn]i64 = [];
+                            p.push(k);
+                            parts.push(Part { path: p, te: f.ty });
+                        }
+                        shapes.insert(owner_struct(id), Shape { names: lnames, parts: parts });
+                    }
+                }
+                Item.Enum(e) => {
+                    var id = -1;
+                    for i in 0..g.enum_spans.len {
+                        if id < 0 && g.enum_spans[i].lo == e.name.span.lo && g.enum_spans[i].hi == e.name.span.hi {
+                            id = i;
+                        }
+                    }
+                    if id >= 0 {
+                        let lnames = lt_names(&g.tree, &g.sy, e.lifetimes);
+                        out.enums.insert(id, lnames.clone());
+                        var parts: [dyn]Part = [];
+                        for v in 0..e.variants.len {
+                            let vd = g.tree.variants[g.tree.ids[e.variants.start + v]];
+                            if let Some(fl) = vd.fields {
+                                for k in 0..fl.len {
+                                    var p: [dyn]i64 = [];
+                                    p.push(VARIANT | v);
+                                    p.push(k);
+                                    parts.push(Part { path: p, te: g.tree.ids[fl.start + k] });
+                                }
+                            }
+                        }
+                        shapes.insert(owner_enum(id), Shape { names: lnames, parts: parts });
+                    }
+                }
+                _ => {}
+            }
+        }
+        var memo: collections.HashMap<i64, Memo> = collections.HashMap.new();
+        var keys: [dyn]i64 = [];
+        for k in shapes.keys() {
+            if shapes.get(&k).unwrap().names.len == 2 {
+                keys.push(k);
+            }
+        }
+        sort_keys(&keys);
+        for k in keys.iter() {
+            out.leaves_of(g, &shapes, *k, &memo);
+        }
+        for k in keys.iter() {
+            let sh = shapes.get(k).unwrap();
+            let lnames = sh.names.clone();
+            var tes: [dyn]i64 = [];
+            for p in sh.parts.iter() {
+                tes.push(p.te);
+            }
+            for idx in 0..tes.len {
+                var scratch: [dyn]Leaf = [];
+                let nopath: [dyn]i64 = [];
+                let r = out.split_part(g, &shapes, &memo, tes[idx], nopath[..], lnames[..], &scratch);
+                if r >= 0 {
+                    var inner_refused = false;
+                    if let Some(kn) = out.decl_n(g, r) {
+                        if kn.n == 2 {
+                            inner_refused = match memo.get(&kn.key) {
+                                Some(m) => !m.ok,
+                                None => true,
+                            };
+                        }
+                    }
+                    if !inner_refused {
+                        let span = g.tree.types[r].span;
+                        let text = parser.type_text(&g.tree, &g.sy, r);
+                        out.split_errs.push(SplitErr { key: *k, idx: idx, span: span, text: text });
+                    }
+                }
+            }
+        }
+        for k in memo.keys() {
+            let m = memo.get(&k).unwrap();
+            if m.ok {
+                out.leaves.insert(k, copy_leaves(m.leaves[..]));
+            }
+        }
+        out
+    }
+
+    pub fn of(self, g: *Names, n: str, at: Span) -> Option<[dyn]String> {
+        let key = g.key_sym(n, at);
+        if let Some(id) = g.struct_ids.get(&key) {
+            return match self.structs.get(id) {
+                Some(v) => Some(v.clone()),
+                None => None,
+            };
+        }
+        if let Some(id) = g.enum_ids.get(&key) {
+            return match self.enums.get(id) {
+                Some(v) => Some(v.clone()),
+                None => None,
+            };
+        }
+        None
+    }
+
+    pub fn key_of(self, g: *Names, n: str, at: Span) -> Option<i64> {
+        let key = g.key_sym(n, at);
+        if let Some(id) = g.struct_ids.get(&key) {
+            if self.structs.contains_key(id) {
+                return Some(owner_struct(*id));
+            }
+        }
+        if let Some(id) = g.enum_ids.get(&key) {
+            if self.enums.contains_key(id) {
+                return Some(owner_enum(*id));
+            }
+        }
+        None
+    }
+
+    fn names_len(self, k: i64) -> i64 {
+        let oid = owner_id(k);
+        if owner_is_enum(k) {
+            match self.enums.get(&oid) {
+                Some(v) => v.len,
+                None => 0,
+            }
+        } else {
+            match self.structs.get(&oid) {
+                Some(v) => v.len,
+                None => 0,
+            }
+        }
+    }
+
+    fn names_of(self, k: i64) -> [dyn]String {
+        let oid = owner_id(k);
+        if owner_is_enum(k) {
+            match self.enums.get(&oid) {
+                Some(v) => v.clone(),
+                None => [],
+            }
+        } else {
+            match self.structs.get(&oid) {
+                Some(v) => v.clone(),
+                None => [],
+            }
+        }
+    }
+
+    fn decl_n(self, g: *Names, te: i64) -> Option<KeyN> {
+        let x = g.tree.types[te];
+        var n: String = [];
+        var at = x.span;
+        match x.kind {
+            TypeKind.Name(s) => n = format(g.sy.text(s)),
+            TypeKind.Generic(id, _) => {
+                n = format(g.sy.text(id.name));
+                at = id.span;
+            }
+            _ => return None,
+        }
+        let k = self.key_of(g, n[..], at)?;
+        Some(KeyN { key: k, n: self.names_len(k) })
+    }
+
+    fn leaves_of(self, g: *Names, shapes: *const collections.HashMap<i64, Shape>, k: i64, memo: *collections.HashMap<i64, Memo>) -> Option<[dyn]Leaf> {
+        if let Some(m) = memo.get(&k) {
+            if m.ok {
+                return Some(copy_leaves(m.leaves[..]));
+            }
+            return None;
+        }
+        memo.insert(k, Memo { ok: false, leaves: [] });
+        let sh = shapes.get(&k)?;
+        if sh.names.len != 2 {
+            return None;
+        }
+        let lnames = sh.names.clone();
+        var parts: [dyn]Part = [];
+        for p in sh.parts.iter() {
+            parts.push(Part { path: p.path.clone(), te: p.te });
+        }
+        var out: [dyn]Leaf = [];
+        for p in parts.iter() {
+            if self.split_part(g, shapes, memo, p.te, p.path[..], lnames[..], &out) >= 0 {
+                return None;
+            }
+        }
+        memo.insert(k, Memo { ok: true, leaves: copy_leaves(out[..]) });
+        Some(out)
+    }
+
+    /// `split_part`: -1 if split, else the written type that isn't.
+    fn split_part(self, g: *Names, shapes: *const collections.HashMap<i64, Shape>, memo: *collections.HashMap<i64, Memo>, te: i64, path: []const i64, lnames: []const String, out: *[dyn]Leaf) -> i64 {
+        var s: [dyn]i64 = [];
+        self.lts_in(g, te, lnames, &s);
+        if s.len == 0 {
+            return -1;
+        }
+        if s.len == 1 {
+            var p: [dyn]i64 = [];
+            for x in path {
+                p.push(x);
+            }
+            out.push(Leaf { path: p, j: s[0] });
+            return -1;
+        }
+        let x = g.tree.types[te];
+        match x.kind {
+            TypeKind.Tuple(es) => {
+                for i in 0..es.len {
+                    var p: [dyn]i64 = [];
+                    for y in path {
+                        p.push(y);
+                    }
+                    p.push(i);
+                    let r = self.split_part(g, shapes, memo, g.tree.ids[es.start + i], p[..], lnames, out);
+                    if r >= 0 {
+                        return r;
+                    }
+                }
+                -1
+            }
+            TypeKind.Name(_) | TypeKind.Generic(_, _) => {
+                let Some(kn) = self.decl_n(g, te) else { return te };
+                if kn.n != 2 {
+                    return te;
+                }
+                if let TypeKind.Generic(_, args) = x.kind {
+                    var a: [dyn]i64 = [];
+                    for i in 0..args.len {
+                        self.lts_in(g, g.tree.ids[args.start + i], lnames, &a);
+                    }
+                    if a.len > 0 {
+                        return te;
+                    }
+                }
+                var inner: [dyn]i64 = [];
+                for j in 0..2 {
+                    if j < x.lts.len {
+                        let l = ident_at(&g.tree, x.lts, j);
+                        inner.push(idx_of(lnames, g.sy.text(l.name)));
+                    } else {
+                        inner.push(-1);
+                    }
+                }
+                let Some(ls) = self.leaves_of(g, shapes, kn.key, memo) else { return te };
+                for lf in ls.iter() {
+                    let o = inner[lf.j];
+                    if o < 0 {
+                        return te;
+                    }
+                    var p: [dyn]i64 = [];
+                    for y in path {
+                        p.push(y);
+                    }
+                    for y in lf.path.iter() {
+                        p.push(*y);
+                    }
+                    out.push(Leaf { path: p, j: o });
+                }
+                -1
+            }
+            _ => te,
+        }
+    }
+
+    /// The declared lifetimes (indexes into `names`) a written type holds,
+    /// sorted, once each.
+    fn lts_in(self, g: *Names, te: i64, lnames: []const String, out: *[dyn]i64) {
+        var ps: [dyn]Pos = [];
+        self.positions(g, te, &ps);
+        for p in ps.iter() {
+            if let Some(l) = p.lt {
+                let i = idx_of(lnames, g.sy.text(l.name));
+                if i >= 0 && !has(out[..], i) {
+                    out.push(i);
+                }
+            }
+        }
+        out.sort();
+    }
+
+    fn lt_at(self, g: *Names, lts: List, i: i64) -> Option<Ident> {
+        if i >= lts.len {
+            return None;
+        }
+        let l = ident_at(&g.tree, lts, i);
+        if g.sy.text(l.name) == "_" {
+            return None;
+        }
+        Some(l)
+    }
+
+    fn is_bare_str(self, g: *Names, e: i64) -> bool {
+        match g.tree.types[e].kind {
+            TypeKind.Name(n) => g.sy.text(n) == "str",
+            _ => false,
+        }
+    }
+
+    /// `positions`: each place a written type holds a lifetime.
+    fn positions(self, g: *Names, te: i64, out: *[dyn]Pos) {
+        let x = g.tree.types[te];
+        match x.kind {
+            TypeKind.Ptr(inner, kw) => self.view_positions(g, te, inner, kw, 1, out),
+            TypeKind.Slice(inner, kw) => self.view_positions(g, te, inner, kw, 2, out),
+            TypeKind.Box(inner) => match g.tree.types[inner].kind {
+                TypeKind.Slice(e, _) => {
+                    if !self.is_bare_str(g, e) {
+                        self.positions(g, e, out);
+                    }
+                }
+                _ => self.positions(g, inner, out),
+            },
+            TypeKind.Dyn(e) => {
+                if !self.is_bare_str(g, e) {
+                    self.positions(g, e, out);
+                }
+            }
+            TypeKind.Array(_, e) => {
+                if !self.is_bare_str(g, e) {
+                    self.positions(g, e, out);
+                }
+            }
+            TypeKind.Name(n) if g.sy.text(n) == "str" => {
+                out.push(Pos { lt: self.lt_at(g, x.lts, 0), fix: true, at: Span.new(x.span.hi as i64, x.span.hi as i64), after: true });
+            }
+            TypeKind.Name(_) | TypeKind.Generic(_, _) => {
+                let n = match self.decl_n(g, te) {
+                    Some(kn) => kn.n,
+                    None => 0,
+                };
+                let is_name = match x.kind {
+                    TypeKind.Name(_) => true,
+                    _ => false,
+                };
+                for i in 0..n {
+                    let fix = n == 1 && x.lts.len == 0 && is_name;
+                    out.push(Pos { lt: self.lt_at(g, x.lts, i), fix: fix, at: Span.new(x.span.hi as i64, x.span.hi as i64), after: true });
+                }
+                if let TypeKind.Generic(_, args) = x.kind {
+                    for i in 0..args.len {
+                        self.positions(g, g.tree.ids[args.start + i], out);
+                    }
+                }
+            }
+            TypeKind.Tuple(es) => {
+                for i in 0..es.len {
+                    self.positions(g, g.tree.ids[es.start + i], out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn view_positions(self, g: *Names, te: i64, inner: i64, kw: ViewKw, skip: i64, out: *[dyn]Pos) {
+        if kw == ViewKw.Raw {
+            return;
+        }
+        let x = g.tree.types[te];
+        let lo = x.span.lo as i64 + skip;
+        out.push(Pos { lt: self.lt_at(g, x.lts, 0), fix: true, at: Span.new(lo, lo), after: false });
+        if !self.is_bare_str(g, inner) {
+            self.positions(g, inner, out);
+        }
+    }
+}
+
+struct KeyN {
+    key: i64,
+    n: i64,
+}
+
+/// `written`: every lifetime a written type names (not `'_`, nor a trait
+/// object's `'static`).
+pub fn written(tree: *const Ast, sy: *const Syms, te: i64, out: *[dyn]Ident) {
+    let x = tree.types[te];
+    let object = match x.kind {
+        TypeKind.Object(_) => true,
+        _ => false,
+    };
+    for i in 0..x.lts.len {
+        let l = ident_at(tree, x.lts, i);
+        let n = sy.text(l.name);
+        if n != "_" && !(object && n == "static") {
+            out.push(l);
+        }
+    }
+    match x.kind {
+        TypeKind.Array(_, e) => written(tree, sy, e, out),
+        TypeKind.Slice(e, _) => written(tree, sy, e, out),
+        TypeKind.Ptr(e, _) => written(tree, sy, e, out),
+        TypeKind.Box(e) => written(tree, sy, e, out),
+        TypeKind.Dyn(e) => written(tree, sy, e, out),
+        TypeKind.Fn(ps, r) => {
+            for i in 0..ps.len {
+                written(tree, sy, tree.ids[ps.start + i], out);
+            }
+            if let Some(rt) = r {
+                written(tree, sy, rt, out);
+            }
+        }
+        TypeKind.Qualified(t, b, _) => {
+            written(tree, sy, t, out);
+            bound_written(tree, sy, b, out);
+        }
+        TypeKind.Generic(_, args) => {
+            for i in 0..args.len {
+                written(tree, sy, tree.ids[args.start + i], out);
+            }
+        }
+        TypeKind.Tuple(args) => {
+            for i in 0..args.len {
+                written(tree, sy, tree.ids[args.start + i], out);
+            }
+        }
+        TypeKind.Object(b) => bound_written(tree, sy, b, out),
+        TypeKind.Name(_) | TypeKind.Unit | TypeKind.Never => {}
+    }
+}
+
+fn bound_written(tree: *const Ast, sy: *const Syms, b: i64, out: *[dyn]Ident) {
+    let br = tree.bounds[b];
+    for i in 0..br.args.len {
+        written(tree, sy, tree.ids[br.args.start + i], out);
+    }
+    for i in 0..br.bindings.len {
+        written(tree, sy, tree.bindings[tree.ids[br.bindings.start + i]].ty, out);
+    }
+}
+
+fn refuse_all(tree: *const Ast, sy: *const Syms, te: i64, what: str, out: *[dyn]Diag) {
+    var ls: [dyn]Ident = [];
+    written(tree, sy, te, &ls);
+    for l in ls.iter() {
+        out.push(not_yet(l.span, sy.text(l.name), what));
+    }
+}
+
+fn refuse_bound_args(tree: *const Ast, sy: *const Syms, bounds: List, what: str, out: *[dyn]Diag) {
+    for i in 0..bounds.len {
+        let br = tree.bounds[tree.ids[bounds.start + i]];
+        for j in 0..br.args.len {
+            refuse_all(tree, sy, tree.ids[br.args.start + j], what, out);
+        }
+        for j in 0..br.bindings.len {
+            refuse_all(tree, sy, tree.bindings[tree.ids[br.bindings.start + j]].ty, what, out);
+        }
+    }
+}
+
+fn push_all(diags: *Diags, xs: *[dyn]Diag) {
+    for i in 0..xs.len {
+        diags.push(take(&xs[i]));
+    }
+}
+
+/// `check_items`: the declarations' and inherent `impl`s' lifetimes, and
+/// lifetimes where Kl takes none. (Traits and trait `impl`s: SH2a2's.)
+pub fn check_items(g: *Names, dl: *const DeclLts, diags: *Diags) {
+    for idx in 0..g.m.items.len {
+        var out: [dyn]Diag = [];
+        let item = g.m.items[idx];
+        match item {
+            Item.Struct(s) => {
+                let nm = format(g.sy.text(s.name.name));
+                let key = dl.key_of(g, nm[..], s.name.span);
+                var fields: [dyn]FieldTe = [];
+                for i in 0..s.fields.len {
+                    let f = g.tree.fields[g.tree.ids[s.fields.start + i]];
+                    fields.push(FieldTe { name: format(g.sy.text(f.name.name)), te: f.ty });
+                }
+                let ty = format(g.sy.text(s.name.name));
+                decl(g, dl, key, ty[..], s.lifetimes, fields[..], &out);
+            }
+            Item.Enum(e) => {
+                let nm = format(g.sy.text(e.name.name));
+                let key = dl.key_of(g, nm[..], e.name.span);
+                var fields: [dyn]FieldTe = [];
+                for v in 0..e.variants.len {
+                    let vd = g.tree.variants[g.tree.ids[e.variants.start + v]];
+                    if let Some(fl) = vd.fields {
+                        for k in 0..fl.len {
+                            fields.push(FieldTe { name: format(g.sy.text(vd.name.name), ".", k), te: g.tree.ids[fl.start + k] });
+                        }
+                    }
+                }
+                let ty = format(g.sy.text(e.name.name));
+                decl(g, dl, key, ty[..], e.lifetimes, fields[..], &out);
+            }
+            Item.Global(gd) => {
+                if let Some(t) = gd.ty {
+                    refuse_all(&g.tree, &g.sy, t, "in a top-level variable's type", &out);
+                }
+            }
+            Item.Fn(f) => {
+                for i in 0..f.generics.len {
+                    let gp = g.tree.generics[g.tree.ids[f.generics.start + i]];
+                    refuse_bound_args(&g.tree, &g.sy, gp.bounds, "in a bound", &out);
+                }
+                for i in 0..f.wheres.len {
+                    let w = g.tree.wheres[g.tree.ids[f.wheres.start + i]];
+                    refuse_all(&g.tree, &g.sy, w.ty, "in a `where` clause", &out);
+                    refuse_bound_args(&g.tree, &g.sy, w.bounds, "in a `where` clause", &out);
+                }
+            }
+            _ => {}
+        }
+        push_all(diags, &out);
+    }
+    for i in 0..g.m.impls.len {
+        let h = g.m.impls[i];
+        let tn = format(g.sy.text(h.ty.name));
+        let decl = match dl.of(g, tn[..], h.ty.span) {
+            Some(v) => v,
+            None => [],
+        };
+        var out: [dyn]Diag = [];
+        header(g, h.lifetimes, h.arg_lts, decl[..], tn[..], h.ty.span, &out);
+        push_all(diags, &out);
+    }
+}
+
+struct FieldTe {
+    name: String,
+    te: i64,
+}
+
+fn plural(n: i64) -> str {
+    if n == 1 { "lifetime" } else { "lifetimes" }
+}
+
+/// `header`: an inherent `impl`'s lifetimes.
+fn header(g: *Names, lts: List, args: List, decl: []const String, ty: str, at: Span, out: *[dyn]Diag) {
+    let decl_n = decl.len;
+    for i in 0..lts.len {
+        let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
+        if l.bounds.len > 0 {
+            let b = ident_at(&g.tree, l.bounds, 0);
+            out.push(not_yet(b.span, g.sy.text(b.name), "as an `impl`'s bound"));
+        }
+    }
+    if decl_n >= 3 {
+        return;
+    }
+    let st = hir.shown(ty);
+    for i in 0..args.len {
+        let a = ident_at(&g.tree, args, i);
+        let an = g.sy.text(a.name);
+        if an == "_" {
+            continue;
+        }
+        if decl_n == 2 && an != "static" {
+            var twice = false;
+            for j in 0..i {
+                if g.sy.text(ident_at(&g.tree, args, j).name) == an {
+                    twice = true;
+                }
+            }
+            if twice {
+                out.push(not_yet2(a.span, an, "twice in an `impl`'s type").note(None, format("an `impl` of a struct or enum with two lifetimes names each of them once (`impl<'a, 'b> Two<'a, 'b>`), or none (`impl Two`)")));
+                continue;
+            }
+        }
+        if an == "static" {
+            out.push(not_yet(a.span, "static", "in an `impl`'s type"));
+        } else {
+            var declared = false;
+            for j in 0..lts.len {
+                let l = g.tree.lifetimes[g.tree.ids[lts.start + j]];
+                if g.sy.text(l.name.name) == an {
+                    declared = true;
+                }
+            }
+            if !declared {
+                out.push(Diag.error(a.span, format("`'", an, "` isn't declared: add it to the `impl`, `impl<'", an, ">`")));
+            }
+        }
+    }
+    if args.len > decl_n {
+        let at2 = if args.len > 0 { ident_at(&g.tree, args, 0).span } else { at };
+        let d = if decl_n == 0 { format("`", st, "` takes no lifetime: it holds no views") } else { format("`", st, "` takes ", decl_n, " ", plural(decl_n)) };
+        out.push(Diag.error(at2, d));
+    } else if decl_n == 2 && args.len > 0 && args.len < 2 {
+        out.push(Diag.error(ident_at(&g.tree, args, 0).span, format("`", st, "` takes 2 lifetimes (`'", decl[0], "`, `'", decl[1], "`): write both, or none to elide them")));
+    }
+    var named = 0;
+    for i in 0..args.len {
+        if g.sy.text(ident_at(&g.tree, args, i).name) != "_" {
+            named += 1;
+        }
+    }
+    for i in 0..lts.len {
+        let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
+        let ln = g.sy.text(l.name.name);
+        var used = false;
+        for j in 0..args.len {
+            if g.sy.text(ident_at(&g.tree, args, j).name) == ln {
+                used = true;
+            }
+        }
+        if !used {
+            let d = if decl_n == 0 {
+                format("`'", ln, "` isn't used by the `impl`'s type: `", st, "` holds no views (takes no lifetime): delete `'", ln, "`")
+            } else if named >= decl_n {
+                format("`'", ln, "` isn't used by the `impl`'s type: `", st, "` takes ", decl_n, " ", plural(decl_n), ": delete `'", ln, "`")
+            } else {
+                format("`'", ln, "` isn't used by the `impl`'s type: write `", st, "<'", ln, ">`")
+            };
+            out.push(Diag.error(l.name.span, d));
+        }
+    }
+}
+
+/// `decl`: a struct's or enum's lifetimes and its fields' (`fields`: each
+/// field's name and written type).
+fn decl(g: *Names, dl: *const DeclLts, key: Option<i64>, ty: str, lts: List, fields: []const FieldTe, out: *[dyn]Diag) {
+    let st = hir.shown(ty);
+    for i in 2..lts.len {
+        let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
+        out.push(
+            Diag.error(l.name.span, format("`'", g.sy.text(l.name.name), "` is a third lifetime: a struct or enum with more than two lifetimes isn't in Kl yet"))
+            .note(None, format("Kl takes one or two lifetimes per struct or enum (`struct Two<'a, 'b>`): each view it holds lives for one of them")),
+        );
+    }
+    for i in 0..lts.len {
+        let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
+        if l.bounds.len > 0 {
+            let b = ident_at(&g.tree, l.bounds, 0);
+            if lts.len >= 2 {
+                out.push(not_yet2(b.span, g.sy.text(b.name), "as a declaration's bound"));
+            } else {
+                out.push(not_yet(b.span, g.sy.text(b.name), "as a declaration's bound"));
+            }
+        }
+    }
+    let all = lt_names(&g.tree, &g.sy, lts);
+    let has_one = all.len > 0;
+    let one_s = if has_one { all[0].clone() } else { format("") };
+    let two = lts.len == 2;
+    if two {
+        for i in 0..lts.len {
+            let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
+            if g.sy.text(l.name.name) == "_" {
+                out.push(Diag.error(l.name.span, format("`'_` can't be declared: name `", st, "`'s lifetime (`'a`, `'b`)")).note(None, format("`'_` is an elided lifetime in a use; a struct's or enum's lifetimes are declared by name (Rust's E0637)")));
+            }
+        }
+    }
+    var lnames: [dyn]String = [];
+    for i in 0..all.len {
+        if i < 2 {
+            lnames.push(all[i].clone());
+        }
+    }
+    if two {
+        var fixed: [dyn]Written = [];
+        for i in 0..fields.len {
+            storage_written(g, fields[i].te, false, &fixed);
+        }
+        for w in fixed.iter() {
+            out.push(not_yet2(w.l.span, g.sy.text(w.l.name), if w.fnty { "in a function type" } else { "on a `str` kept in storage" }));
+        }
+        var used: [dyn]String = [];
+        var elided = false;
+        for fi in 0..fields.len {
+            var ps: [dyn]Pos = [];
+            dl.positions(g, fields[fi].te, &ps);
+            for p in ps.iter() {
+                match p.lt {
+                    Some(l) => used.push(format(g.sy.text(l.name))),
+                    None => elided = true,
+                }
+            }
+        }
+        var foreign = false;
+        for u in used.iter() {
+            if idx_of(lnames[..], u[..]) < 0 {
+                foreign = true;
+            }
+        }
+        let uses0 = idx_of(used[..], lnames[0][..]) >= 0;
+        let uses1 = idx_of(used[..], lnames[1][..]) >= 0;
+        if !elided && !foreign && fixed.len == 0 && (uses0 || uses1) {
+            for i in 0..2 {
+                let l = g.tree.lifetimes[g.tree.ids[lts.start + i]];
+                let ln = g.sy.text(l.name.name);
+                if ln != "_" && idx_of(used[..], ln) < 0 {
+                    out.push(Diag.error(l.name.span, format("`", st, "` doesn't use `'", ln, "`: write it on a view a field holds, or remove it")).note(None, format("each of a struct's or enum's two lifetimes is the lifetime of views it holds (Rust's E0392)")));
+                }
+            }
+        }
+    }
+    for idx in 0..fields.len {
+        let fname = fields[idx].name.clone();
+        let t = fields[idx].te;
+        var ls: [dyn]Ident = [];
+        written(&g.tree, &g.sy, t, &ls);
+        var bad = false;
+        for l in ls.iter() {
+            let ln = g.sy.text(l.name);
+            let is_one = has_one && one_s == ln && one_s != "_";
+            if ln == "static" {
+                out.push(if two { not_yet2(l.span, "static", "in a field") } else { not_yet(l.span, "static", "in a field") });
+                bad = true;
+            } else if is_one && lts.len == 1 {
+            } else if two && idx_of(lnames[..], ln) >= 0 {
+            } else if two {
+                out.push(Diag.error(l.span, format("`'", ln, "` isn't declared: this declaration's lifetimes are `'", lnames[0], "` and `'", lnames[1], "`")));
+                bad = true;
+            } else if lts.len < 2 {
+                let d = if has_one && one_s != "_" {
+                    Diag.error(l.span, format("`'", ln, "` isn't declared: this declaration's lifetime is `'", one_s, "`"))
+                } else {
+                    Diag.error(l.span, format("`'", ln, "` isn't declared: declare it, `<'", ln, ">`"))
+                };
+                out.push(d);
+            }
+        }
+        if nested_counts(g, dl, t, two, out) {
+            bad = true;
+        }
+        if !two || lts.len > 2 || bad {
+            continue;
+        }
+        var ps: [dyn]Pos = [];
+        dl.positions(g, t, &ps);
+        var first_none = -1;
+        var nones = 0;
+        for i in 0..ps.len {
+            if ps[i].lt.is_none() {
+                nones += 1;
+                if first_none < 0 {
+                    first_none = i;
+                }
+            }
+        }
+        if first_none >= 0 {
+            var at = g.tree.types[t].span;
+            for i in 0..ps.len {
+                if ps[i].lt.is_none() && ps[i].fix {
+                    at = ps[i].at;
+                    break;
+                }
+            }
+            let span = if ps[first_none].fix { at } else { g.tree.types[t].span };
+            out.push(
+                Diag.error(span, format("`", st, "` has two lifetimes: say which `", fname, "` lives for"))
+                .note(None, format("in a struct or enum with two lifetimes, each view a field holds is written with one of them (`str<'", lnames[0], ">`, `*'", lnames[0], " T`)")),
+            );
+            continue;
+        }
+        if let Some(k) = key {
+            for e in dl.split_errs.iter() {
+                if e.key == k && e.idx == idx {
+                    out.push(
+                        Diag.error(e.span, format("`", fname, "` holds views of two lifetimes in one place (`", e.text, "`): Kl doesn't take that yet"))
+                        .note(None, format("each part of a struct or enum with two lifetimes holds views of one of them, or is split by value into such parts (fields, tuple elements, a nested struct's or enum's parts); a view of a struct holding views, or an owner or `Option` of both, isn't split")),
+                    );
+                }
+            }
+        }
+    }
+}
+
+struct Written {
+    l: Ident,
+    fnty: bool,
+}
+
+fn storage_written(g: *Names, te: i64, storage: bool, out: *[dyn]Written) {
+    let x = g.tree.types[te];
+    match x.kind {
+        TypeKind.Fn(_, _) => {
+            var ls: [dyn]Ident = [];
+            written(&g.tree, &g.sy, te, &ls);
+            for l in ls.iter() {
+                out.push(Written { l: *l, fnty: true });
+            }
+        }
+        TypeKind.Name(n) if storage && g.sy.text(n) == "str" => {
+            for i in 0..x.lts.len {
+                let l = ident_at(&g.tree, x.lts, i);
+                let ln = g.sy.text(l.name);
+                if ln != "_" && ln != "static" {
+                    out.push(Written { l: l, fnty: false });
+                }
+            }
+        }
+        TypeKind.Ptr(e, kw) if kw != ViewKw.Raw => storage_written(g, e, true, out),
+        TypeKind.Slice(e, kw) if kw != ViewKw.Raw => storage_written(g, e, true, out),
+        TypeKind.Box(e) => match g.tree.types[e].kind {
+            TypeKind.Slice(y, _) => storage_written(g, y, true, out),
+            _ => storage_written(g, e, false, out),
+        },
+        TypeKind.Dyn(e) => storage_written(g, e, true, out),
+        TypeKind.Array(_, e) => storage_written(g, e, true, out),
+        TypeKind.Generic(_, args) => {
+            for i in 0..args.len {
+                storage_written(g, g.tree.ids[args.start + i], false, out);
+            }
+        }
+        TypeKind.Tuple(args) => {
+            for i in 0..args.len {
+                storage_written(g, g.tree.ids[args.start + i], false, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn nested_counts(g: *Names, dl: *const DeclLts, te: i64, two: bool, out: *[dyn]Diag) -> bool {
+    var bad = false;
+    let x = g.tree.types[te];
+    if let Some(kn) = dl.decl_n(g, te) {
+        if kn.n == 2 {
+            let given = x.lts.len;
+            if given != 2 && !(given == 0 && !two) {
+                let ns = dl.names_of(kn.key);
+                let n = match x.kind {
+                    TypeKind.Generic(id, _) => format(g.sy.text(id.name)),
+                    TypeKind.Name(s) => format(g.sy.text(s)),
+                    _ => format(""),
+                };
+                let at = if x.lts.len > 0 { ident_at(&g.tree, x.lts, 0).span } else { x.span };
+                out.push(Diag.error(at, format("`", hir.shown(n[..]), "` takes 2 lifetimes (`'", ns[0], "`, `'", ns[1], "`): write both")));
+                bad = true;
+            }
+        }
+    }
+    match x.kind {
+        TypeKind.Ptr(e, _) => {
+            if nested_counts(g, dl, e, two, out) {
+                bad = true;
+            }
+        }
+        TypeKind.Slice(e, _) => {
+            if nested_counts(g, dl, e, two, out) {
+                bad = true;
+            }
+        }
+        TypeKind.Box(e) => {
+            if nested_counts(g, dl, e, two, out) {
+                bad = true;
+            }
+        }
+        TypeKind.Dyn(e) => {
+            if nested_counts(g, dl, e, two, out) {
+                bad = true;
+            }
+        }
+        TypeKind.Array(_, e) => {
+            if nested_counts(g, dl, e, two, out) {
+                bad = true;
+            }
+        }
+        TypeKind.Generic(_, args) => {
+            for i in 0..args.len {
+                if nested_counts(g, dl, g.tree.ids[args.start + i], two, out) {
+                    bad = true;
+                }
+            }
+        }
+        TypeKind.Tuple(args) => {
+            for i in 0..args.len {
+                if nested_counts(g, dl, g.tree.ids[args.start + i], two, out) {
+                    bad = true;
+                }
+            }
+        }
+        _ => {}
+    }
+    bad
+}
+
+// ---- a function's regions ------------------------------------------------------
+
+pub let OWN: i64 = 0;
+pub let HELD: i64 = 1;
+pub let RET: i64 = 2;
+
+struct EnvLt {
+    name: String,
+    l: i64,
+}
+
+struct Seen2 {
+    te: i64,
+    a: i64,
+    b: i64,
+}
+
+struct Walk {
+    names: [dyn]String,
+    env: [dyn]EnvLt,
+    impl_lt: [dyn]i64,
+    pairs: [dyn]TOut,
+    wrote: bool,
+    fresh: [2]i64,
+    fresh2: [2]i64,
+    seen2: [dyn]Seen2,
+    labels0: [dyn]i64,
+    labels1: [dyn]i64,
+    labels2: [dyn]i64,
+    ret_elided: bool,
+    f8_ret: [dyn]i64,
+    f8_in: bool,
+    receiver: bool,
+    declare_at: Span,
+    declare_alone: bool,
+    nfresh: i64,
+    fname: String,
+    top: i64,
+    diags: [dyn]Diag,
+}
+
+impl Walk {
+    fn new_lt(var self, name: String) -> i64 {
+        self.names.push(name);
+        self.names.len - 1
+    }
+
+    fn env_find(self, n: str) -> i64 {
+        var i = self.env.len - 1;
+        while i >= 0 {
+            if self.env[i].name == n {
+                return self.env[i].l;
+            }
+            i -= 1;
+        }
+        -1
+    }
+
+    /// `pos`: the label of a lifetime position (-1: none).
+    fn pos(var self, sy: *const Syms, w: Option<Ident>, region: i64, enclosing: []const i64, receiver_impl: bool, slot: i64) -> i64 {
+        let j = if slot >= 0 { slot } else { 0 };
+        var wn: Option<Ident> = None;
+        if let Some(x) = w {
+            if sy.text(x.name) != "_" {
+                wn = Some(x);
+            }
+        }
+        var l = -1;
+        match wn {
+            None => {
+                if receiver_impl && self.impl_lt.len > j {
+                    l = self.impl_lt[j];
+                } else if region == RET {
+                    self.ret_elided = true;
+                    return -1;
+                } else {
+                    let two = slot >= 0;
+                    let i = if two { slot } else if region == OWN { 0 } else { 1 };
+                    let cur = if two { self.fresh2[i] } else { self.fresh[i] };
+                    if cur >= 0 {
+                        l = cur;
+                    } else {
+                        self.nfresh += 1;
+                        l = self.new_lt(format(self.nfresh));
+                        if two {
+                            self.fresh2[i] = l;
+                        } else {
+                            self.fresh[i] = l;
+                        }
+                    }
+                }
+            }
+            Some(x) => {
+                let xn = sy.text(x.name);
+                if xn == "static" {
+                    if !self.receiver {
+                        self.wrote = true;
+                    }
+                    l = STATIC;
+                } else {
+                    let found = self.env_find(xn);
+                    if found >= 0 {
+                        if !self.receiver {
+                            self.wrote = true;
+                        }
+                        l = found;
+                    } else if self.receiver {
+                        return -1;
+                    } else {
+                        let fname = self.fname.clone();
+                        self.diags.push(
+                            Diag.error(x.span, format("`'", xn, "` isn't declared: add it to the function's generics, `fn ", fname, "<'", xn, ">`"))
+                            .note(None, format("every lifetime a signature uses is declared in its `<..>`, before the type parameters (Rust's E0261)")),
+                        );
+                        return -1;
+                    }
+                }
+            }
+        }
+        if region == OWN {
+            if !has(self.labels0[..], l) {
+                self.labels0.push(l);
+            }
+        } else if region == HELD {
+            if !has(self.labels1[..], l) {
+                self.labels1.push(l);
+            }
+        } else if !has(self.labels2[..], l) {
+            self.labels2.push(l);
+        }
+        if self.f8_in && region == RET && !has(self.f8_ret[..], l) {
+            self.f8_ret.push(l);
+        }
+        if region != RET {
+            for e in enclosing {
+                self.pairs.push(TOut { a: l, b: e });
+            }
+        }
+        l
+    }
+
+    fn static_pos(var self, tree: *const Ast, sy: *const Syms, te: i64) {
+        let x = tree.types[te];
+        for i in 0..x.lts.len {
+            let l = ident_at(tree, x.lts, i);
+            let ln = sy.text(l.name);
+            if ln != "_" && ln != "static" {
+                self.diags.push(not_yet(l.span, ln, "on a `str` kept in storage").note(None, format("a `str` behind a view, or an element of an array, a slice or a `[dyn]`, is a static string (`str<'static>`)")));
+            }
+        }
+    }
+
+    fn lt_opt(self, tree: *const Ast, lts: List, i: i64) -> Option<Ident> {
+        if i < lts.len { Some(ident_at(tree, lts, i)) } else { None }
+    }
+
+    fn written_not_yet(var self, g: *Names, te: i64, what: str) {
+        var ls: [dyn]Ident = [];
+        written(&g.tree, &g.sy, te, &ls);
+        for l in ls.iter() {
+            self.diags.push(not_yet(l.span, g.sy.text(l.name), what));
+        }
+    }
+
+    fn walk(var self, g: *Names, dl: *const DeclLts, te: i64, region: i64, enclosing: *[dyn]i64, top_held: bool) {
+        let x = g.tree.types[te];
+        match x.kind {
+            TypeKind.Fn(_, _) => self.written_not_yet(g, te, "in a function type"),
+            TypeKind.Ptr(inner, kw) => self.walk_view(g, dl, te, inner, kw, region, enclosing, top_held),
+            TypeKind.Slice(inner, kw) => self.walk_view(g, dl, te, inner, kw, region, enclosing, top_held),
+            TypeKind.Box(inner) => match g.tree.types[inner].kind {
+                TypeKind.Slice(e, _) => {
+                    if dl.is_bare_str(g, e) {
+                        self.static_pos(&g.tree, &g.sy, e);
+                    } else {
+                        self.walk(g, dl, e, region, enclosing, false);
+                    }
+                }
+                _ => self.walk(g, dl, inner, region, enclosing, false),
+            },
+            TypeKind.Dyn(e) => self.walk_elem(g, dl, e, region, enclosing),
+            TypeKind.Array(_, e) => self.walk_elem(g, dl, e, region, enclosing),
+            TypeKind.Name(n) if g.sy.text(n) == "str" => {
+                if x.lts.len > 1 {
+                    self.diags.push(Diag.error(ident_at(&g.tree, x.lts, 1).span, format("a `str` has one lifetime")));
+                }
+                let w = self.lt_opt(&g.tree, x.lts, 0);
+                self.pos(&g.sy, w, region, enclosing[..], false, -1);
+            }
+            TypeKind.Name(_) | TypeKind.Generic(_, _) => {
+                var n: String = [];
+                var at = x.span;
+                var is_generic = false;
+                match x.kind {
+                    TypeKind.Name(s) => n = format(g.sy.text(s)),
+                    TypeKind.Generic(id, _) => {
+                        n = format(g.sy.text(id.name));
+                        at = id.span;
+                        is_generic = true;
+                    }
+                    _ => {}
+                }
+                let decl = match dl.of(g, n[..], at) {
+                    Some(v) => v,
+                    None => [],
+                };
+                let sn = hir.shown(n[..]);
+                if decl.len == 0 {
+                    for i in 0..x.lts.len {
+                        let l = ident_at(&g.tree, x.lts, i);
+                        let ln = g.sy.text(l.name);
+                        if ln != "_" {
+                            let d = if n == "Option" || n == "Result" || is_generic {
+                                format("`", sn, "` takes no lifetime: write it on its type argument (`", sn, "<str<'", ln, ">>`)")
+                            } else {
+                                format("`", sn, "` takes no lifetime: it holds no views")
+                            };
+                            self.diags.push(Diag.error(l.span, d));
+                            break;
+                        }
+                    }
+                } else if decl.len == 1 {
+                    if x.lts.len > 1 {
+                        self.diags.push(Diag.error(ident_at(&g.tree, x.lts, 1).span, format("`", sn, "` takes 1 lifetime (`'", decl[0], "`)")));
+                    }
+                    let recv = self.receiver;
+                    let w = self.lt_opt(&g.tree, x.lts, 0);
+                    self.pos(&g.sy, w, region, enclosing[..], recv, -1);
+                } else if decl.len == 2 {
+                    let recv = self.receiver;
+                    if x.lts.len != 2 && x.lts.len > 0 {
+                        if !recv {
+                            let at2 = ident_at(&g.tree, x.lts, 0).span;
+                            self.diags.push(Diag.error(at2, format("`", sn, "` takes 2 lifetimes (`'", decl[0], "`, `'", decl[1], "`): write both, or none to elide them")).note(None, format("Rust's E0107")));
+                        }
+                        for i in 0..x.lts.len {
+                            if i < 2 {
+                                let w = Some(ident_at(&g.tree, x.lts, i));
+                                self.pos(&g.sy, w, region, enclosing[..], recv, -1);
+                            }
+                        }
+                    } else {
+                        let w0 = self.lt_opt(&g.tree, x.lts, 0);
+                        let a = self.pos(&g.sy, w0, region, enclosing[..], recv, 0);
+                        let w1 = self.lt_opt(&g.tree, x.lts, 1);
+                        let b = self.pos(&g.sy, w1, region, enclosing[..], recv, 1);
+                        self.seen2.push(Seen2 { te: te, a: a, b: b });
+                    }
+                }
+                if let TypeKind.Generic(_, args) = x.kind {
+                    for i in 0..args.len {
+                        self.walk(g, dl, g.tree.ids[args.start + i], region, enclosing, false);
+                    }
+                }
+            }
+            TypeKind.Tuple(es) => {
+                for i in 0..es.len {
+                    self.walk(g, dl, g.tree.ids[es.start + i], region, enclosing, false);
+                }
+            }
+            TypeKind.Object(b) => {
+                for i in 0..x.lts.len {
+                    let l = ident_at(&g.tree, x.lts, i);
+                    let ln = g.sy.text(l.name);
+                    if ln != "_" && ln != "static" {
+                        self.diags.push(not_yet(l.span, ln, "as a trait object's bound"));
+                    }
+                }
+                let br = g.tree.bounds[b];
+                for i in 0..br.args.len {
+                    self.written_not_yet(g, g.tree.ids[br.args.start + i], "in a trait object's trait");
+                }
+                for i in 0..br.bindings.len {
+                    self.written_not_yet(g, g.tree.bindings[g.tree.ids[br.bindings.start + i]].ty, "in a trait object's trait");
+                }
+            }
+            TypeKind.Qualified(_, _, _) | TypeKind.Unit | TypeKind.Never => self.written_not_yet(g, te, "here"),
+        }
+    }
+
+    fn walk_elem(var self, g: *Names, dl: *const DeclLts, e: i64, region: i64, enclosing: *[dyn]i64) {
+        if dl.is_bare_str(g, e) {
+            self.static_pos(&g.tree, &g.sy, e);
+        } else {
+            self.walk(g, dl, e, region, enclosing, false);
+        }
+    }
+
+    fn walk_view(var self, g: *Names, dl: *const DeclLts, te: i64, inner: i64, kw: ViewKw, region: i64, enclosing: *[dyn]i64, top_held: bool) {
+        let x = g.tree.types[te];
+        if kw == ViewKw.Raw {
+            for i in 0..x.lts.len {
+                let l = ident_at(&g.tree, x.lts, i);
+                let ln = g.sy.text(l.name);
+                if ln != "_" {
+                    self.diags.push(Diag.error(l.span, format("a raw pointer has no lifetime (`'", ln, "`): the compiler doesn't check what it points at")));
+                }
+            }
+            return;
+        }
+        if x.lts.len > 1 {
+            self.diags.push(Diag.error(ident_at(&g.tree, x.lts, 1).span, format("a view has one lifetime")));
+        }
+        let w = self.lt_opt(&g.tree, x.lts, 0);
+        let label = self.pos(&g.sy, w, region, enclosing[..], false, -1);
+        if label >= 0 {
+            enclosing.push(label);
+        }
+        let inner_region = if top_held { HELD } else { region };
+        let at_top = te == self.top;
+        let f8_top = region == RET && at_top && f8_sig(&g.tree, &g.sy, te);
+        if f8_top {
+            self.f8_in = true;
+        }
+        if dl.is_bare_str(g, inner) && at_top && f8_sig(&g.tree, &g.sy, te) {
+            g.set_f8();
+            let iw = self.lt_opt(&g.tree, g.tree.types[inner].lts, 0);
+            self.pos(&g.sy, iw, inner_region, enclosing[..], false, -1);
+        } else if dl.is_bare_str(g, inner) {
+            self.static_pos(&g.tree, &g.sy, inner);
+        } else {
+            self.walk(g, dl, inner, inner_region, enclosing, false);
+        }
+        self.f8_in = false;
+        if label >= 0 {
+            enclosing.pop();
+        }
+    }
+}
+
+/// `split_at`: a parameter's (or the result's) two-lifetime declaration,
+/// behind a view (`held`) or not, and its labels.
+fn split_at(dl: *const DeclLts, g: *Names, seen: []const Seen2, te: i64, t: i64) -> Option<Split> {
+    var inner = te;
+    var held = false;
+    var tt = t;
+    match g.tree.types[te].kind {
+        TypeKind.Ptr(e, ViewKw.Plain | ViewKw.Const) => match g.tys.ty(t) {
+            Type.Ptr(xx, View.Mut | View.Const) => {
+                inner = e;
+                held = true;
+                tt = xx;
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    let kn = dl.decl_n(g, inner)?;
+    if kn.n != 2 {
+        return None;
+    }
+    let id = match g.tys.ty(tt) {
+        Type.Struct(s) => match g.tys.structs[s].inst {
+            Some(i) => owner_struct(i.tm),
+            None => owner_struct(s),
+        },
+        Type.Tagged(_) | Type.Enum(_) => {
+            let e = g.tys.enum_id(tt).unwrap();
+            match g.tys.enums[e].inst {
+                Some(i) => owner_enum(i.tm),
+                None => owner_enum(e),
+            }
+        }
+        _ => return None,
+    };
+    if id != kn.key {
+        return None;
+    }
+    for s in seen {
+        if s.te == inner {
+            return Some(Split { decl: kn.key, held: held, a: s.a, b: s.b });
+        }
+    }
+    None
+}
+
+/// `around`: the lifetimes declared around a function (its own, its
+/// `impl`'s and its type's).
+pub fn around(g: *Names, dl: *const DeclLts, f: FnDecl) -> [dyn]String {
+    var out = lt_names(&g.tree, &g.sy, f.lifetimes);
+    if let Some(m) = f.method {
+        let ml = lt_names(&g.tree, &g.sy, m.lifetimes);
+        for i in 0..ml.len {
+            out.push(ml[i].clone());
+        }
+        let tn = format(g.sy.text(m.ty.name));
+        if let Some(v) = dl.of(g, tn[..], m.ty.span) {
+            for i in 0..v.len {
+                out.push(v[i].clone());
+            }
+        }
+    }
+    out
+}
+
+/// `f8_sig`: a view whose target is written with a lifetime (`*str<'a>`).
+pub fn f8_sig(tree: *const Ast, sy: *const Syms, te: i64) -> bool {
+    match tree.types[te].kind {
+        TypeKind.Ptr(inner, kw) if kw != ViewKw.Raw => {
+            var ls: [dyn]Ident = [];
+            written(tree, sy, inner, &ls);
+            for l in ls.iter() {
+                let n = sy.text(l.name);
+                if n != "static" && n != "_" {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn last_seg(s: str) -> str {
+    var at = 0;
+    for i in 0..s.len {
+        if s[i] == '.' || s[i] == ':' {
+            at = i + 1;
+        }
+    }
+    s[at..]
+}
+
+fn obj_lt(g: *Names, w: *const Walk, te: i64, skip: bool) -> Option<i64> {
+    if skip {
+        return None;
+    }
+    let TypeKind.Box(inner) = g.tree.types[te].kind else { return None };
+    let TypeKind.Object(_) = g.tree.types[inner].kind else { return None };
+    let il = g.tree.types[inner].lts;
+    if il.len == 0 {
+        return None;
+    }
+    let l = ident_at(&g.tree, il, 0);
+    let ln = g.sy.text(l.name);
+    if ln == "_" || ln == "static" {
+        return None;
+    }
+    let found = w.env_find(ln);
+    if found >= 0 { Some(found) } else { None }
+}
+
+fn union_into(out: *[dyn]i64, xs: []const i64) {
+    for x in xs {
+        if !has(out[..], x) {
+            out.push(x);
+        }
+    }
+}
+
+/// `of_fn`: function `id`'s regions (declaration `f`, parameter types
+/// `params`, result `ret`), or None if no view is in its signature.
+pub fn of_fn(g: *Names, dl: *const DeclLts, f: FnDecl, id: i64, params: []const i64, ret: i64, diags: *Diags) -> Option<FnRegions> {
+    let trait_fn = g.funcs[id].trait_fn.is_some();
+    let full = hir.shown(g.sy.text(f.name.name));
+    var w = Walk {
+        names: [],
+        env: [],
+        impl_lt: [],
+        pairs: [],
+        wrote: false,
+        fresh: [-1, -1],
+        fresh2: [-1, -1],
+        seen2: [],
+        labels0: [],
+        labels1: [],
+        labels2: [],
+        ret_elided: false,
+        f8_ret: [],
+        f8_in: false,
+        receiver: false,
+        declare_at: Span.new(0, 0),
+        declare_alone: true,
+        nfresh: 0,
+        fname: format(last_seg(full[..])),
+        top: -1,
+        diags: [],
+    };
+    w.names.push(format("static"));
+    if f.lifetimes.len > 0 {
+        let l = g.tree.lifetimes[g.tree.ids[f.lifetimes.start]];
+        w.declare_at = Span.new(l.name.span.lo as i64, l.name.span.lo as i64);
+        w.declare_alone = false;
+    } else if f.generics.len > 0 {
+        let g0 = g.tree.generics[g.tree.ids[f.generics.start]];
+        w.declare_at = Span.new(g0.span.lo as i64, g0.span.lo as i64);
+        w.declare_alone = false;
+    } else {
+        w.declare_at = Span.new(f.name.span.hi as i64, f.name.span.hi as i64);
+    }
+    var recv: Option<Recv> = None;
+    if let Some(m) = f.method {
+        if let Some(r) = m.recv {
+            recv = Some(r.recv);
+        }
+        let tn = format(g.sy.text(m.ty.name));
+        let decl = match dl.of(g, tn[..], m.ty.span) {
+            Some(v) => v,
+            None => [],
+        };
+        var lts: [dyn]String = [];
+        let mls = lt_names(&g.tree, &g.sy, m.lifetimes);
+        if decl.len == 2 {
+            lts = if mls.len == 0 { decl.clone() } else { mls };
+        } else if mls.len > 0 {
+            lts.push(mls[0].clone());
+        } else if decl.len == 1 && decl[0] != "_" {
+            lts.push(decl[0].clone());
+        }
+        for i in 0..lts.len {
+            let n = lts[i].clone();
+            let l = w.new_lt(n.clone());
+            w.env.push(EnvLt { name: n, l: l });
+            w.impl_lt.push(l);
+        }
+    }
+    for i in 0..f.lifetimes.len {
+        let lp = g.tree.lifetimes[g.tree.ids[f.lifetimes.start + i]];
+        let ln = format(g.sy.text(lp.name.name));
+        if w.env_find(ln[..]) >= 0 {
+            w.diags.push(Diag.error(lp.name.span, format("`'", ln, "` is already the `impl`'s lifetime here: name it differently")).note(None, format("a method's lifetimes may not shadow its `impl`'s (Rust's E0496)")));
+            continue;
+        }
+        let l = w.new_lt(ln.clone());
+        w.env.push(EnvLt { name: ln, l: l });
+        w.wrote = true;
+    }
+    for i in 0..f.lifetimes.len {
+        let lp = g.tree.lifetimes[g.tree.ids[f.lifetimes.start + i]];
+        let ln = format(g.sy.text(lp.name.name));
+        let a = w.env_find(ln[..]);
+        if a < 0 {
+            continue;
+        }
+        for j in 0..lp.bounds.len {
+            let b = ident_at(&g.tree, lp.bounds, j);
+            let bn = g.sy.text(b.name);
+            if bn == "static" {
+                w.diags.push(not_yet(b.span, "static", "as a lifetime's bound").note(None, format("a lifetime that outlives `'static` is `'static`: write `'static` in its place")));
+            } else {
+                let bl = w.env_find(bn);
+                if bl >= 0 {
+                    w.pairs.push(TOut { a: a, b: bl });
+                } else {
+                    let fname = w.fname.clone();
+                    w.diags.push(Diag.error(b.span, format("`'", bn, "` isn't declared: add it to the function's generics, `fn ", fname, "<'", bn, ">`")));
+                }
+            }
+        }
+    }
+    var own: [dyn][dyn]i64 = [];
+    var held: [dyn][dyn]i64 = [];
+    var split: [dyn]Option<Split> = [];
+    var obj: [dyn]Option<i64> = [];
+    let generic = g.funcs[id].generics.len > 0;
+    let skip_obj = trait_fn || generic;
+    for k in 0..f.params.len {
+        let p = g.tree.params[g.tree.ids[f.params.start + k]];
+        w.fresh = [-1, -1];
+        w.fresh2 = [-1, -1];
+        w.labels0 = [];
+        w.labels1 = [];
+        w.receiver = k == 0 && recv.is_some();
+        let pt = if k < params.len { params[k] } else { types.ERROR };
+        let f8 = f8_sig(&g.tree, &g.sy, p.ty) && g.f8_ptr_in_f8(pt);
+        let is_view_te = match g.tree.types[p.ty].kind {
+            TypeKind.Ptr(_, _) | TypeKind.Slice(_, _) => true,
+            _ => false,
+        };
+        let top_held = (g.tys.viewed_struct(pt).is_some() && is_view_te) || f8;
+        let o = obj_lt(g, &w, p.ty, skip_obj);
+        obj.push(o);
+        w.top = p.ty;
+        match o {
+            Some(l) => {
+                w.wrote = true;
+                w.labels0.push(l);
+            }
+            None => {
+                var enc: [dyn]i64 = [];
+                w.walk(g, dl, p.ty, OWN, &enc, top_held);
+            }
+        }
+        if top_held && w.labels1.len == 0 {
+            w.nfresh += 1;
+            let l = w.new_lt(format(w.nfresh));
+            w.labels1.push(l);
+        }
+        if w.labels0.len == 0 && g.tys.view_like(pt) {
+            w.nfresh += 1;
+            let l = w.new_lt(format(w.nfresh));
+            w.labels0.push(l);
+        }
+        own.push(take(&w.labels0));
+        held.push(take(&w.labels1));
+        var sp: Option<Split> = None;
+        if let Some(s) = split_at(dl, g, w.seen2[..], p.ty, pt) {
+            if s.a >= 0 && s.b >= 0 {
+                sp = Some(s);
+            }
+        }
+        split.push(sp);
+    }
+    w.receiver = false;
+    var obj_ret: Option<i64> = None;
+    if let Some(rt) = f.ret {
+        obj_ret = obj_lt(g, &w, rt, skip_obj);
+        w.top = rt;
+        match obj_ret {
+            Some(l) => {
+                w.wrote = true;
+                w.labels2.push(l);
+            }
+            None => {
+                var enc: [dyn]i64 = [];
+                w.walk(g, dl, rt, RET, &enc, false);
+            }
+        }
+    }
+    var ret_seen: Option<Split> = None;
+    if let Some(rt) = f.ret {
+        if let Some(s) = split_at(dl, g, w.seen2[..], rt, ret) {
+            if !s.held {
+                ret_seen = Some(s);
+            }
+        }
+    }
+    var elided_answer: i64 = -1;
+    var ret_labels = take(&w.labels2);
+    var by_regions = w.wrote;
+    if trait_fn && by_regions {
+        for k in 0..f.params.len {
+            let p = g.tree.params[g.tree.ids[f.params.start + k]];
+            w.written_not_yet(g, p.ty, "in a trait's method");
+        }
+        if let Some(rt) = f.ret {
+            w.written_not_yet(g, rt, "in a trait's method");
+        }
+        for i in 0..f.lifetimes.len {
+            let lp = g.tree.lifetimes[g.tree.ids[f.lifetimes.start + i]];
+            w.diags.push(not_yet(lp.name.span, g.sy.text(lp.name.name), "on a trait's method"));
+        }
+        by_regions = false;
+    }
+    var ret_kind = if g.tys.view_like(ret) || obj_ret.is_some() { RET_LABELS } else { RET_NOT_VIEW };
+    var ret_pending = -1;
+    let view_ret = ret_kind != RET_NOT_VIEW;
+    var name_it = false;
+    if view_ret && ret_labels.len == 0 {
+        w.ret_elided = true;
+    }
+    if view_ret && w.ret_elided {
+        let cands = match g.tys.view_sources(params, ret) {
+            Some(v) => v,
+            None => [],
+        };
+        var lts: [dyn]i64 = [];
+        for k in cands.iter() {
+            union_into(&lts, own[*k][..]);
+            union_into(&lts, held[*k][..]);
+        }
+        let recv_ref = match recv {
+            Some(r) => r != Recv.Value,
+            None => false,
+        };
+        if cands.len == 0 {
+            ret_labels.push(STATIC);
+            elided_answer = STATIC;
+        } else if cands.len == 1 && g.tys.viewed_struct(params[cands[0]]).is_some() && own[cands[0]].len <= 1 && held[cands[0]].len == 1 && ret_labels.len == 0 {
+            ret_kind = RET_E6;
+            ret_pending = cands[0];
+        } else if lts.len == 1 {
+            ret_labels.push(lts[0]);
+            elided_answer = lts[0];
+        } else if recv_ref && has(cands[..], 0) && !trait_fn {
+            by_regions = true;
+            if g.tys.viewed_struct(params[0]).is_some() && own[0].len <= 1 && held[0].len == 1 && ret_labels.len == 0 {
+                ret_kind = RET_E6;
+                ret_pending = 0;
+            } else if own[0].len == 1 {
+                ret_labels.push(own[0][0]);
+                elided_answer = own[0][0];
+            } else {
+                name_it = true;
+            }
+        } else {
+            name_it = true;
+        }
+    }
+    let cands = match g.tys.view_sources(params, ret) {
+        Some(v) => v,
+        None => [],
+    };
+    var split_cand = false;
+    if name_it && !trait_fn && cands.len == 1 {
+        let k = cands[0];
+        split_cand = k < split.len && split[k].is_some();
+    }
+    if name_it {
+        ret_kind = RET_NOT_VIEW;
+        if by_regions || split_cand {
+            let at = match f.ret {
+                Some(r) => g.tree.types[r].span,
+                None => f.name.span,
+            };
+            let fname = format(last_seg(full[..]));
+            let lt = g.lt_text(ret, false);
+            var impl_key: Option<i64> = None;
+            var impl_two: Option<String> = None;
+            if let Some(m) = f.method {
+                let tn = format(g.sy.text(m.ty.name));
+                impl_key = dl.key_of(g, tn[..], m.ty.span);
+                if w.impl_lt.len == 2 {
+                    impl_two = Some(hir.shown(tn[..]));
+                }
+            }
+            let ret_key: Option<i64> = match g.tys.ty(ret) {
+                Type.Struct(s) => match g.tys.structs[s].inst {
+                    Some(i) => Some(owner_struct(i.tm)),
+                    None => Some(owner_struct(s)),
+                },
+                Type.Tagged(_) | Type.Enum(_) => {
+                    let e = g.tys.enum_id(ret).unwrap();
+                    match g.tys.enums[e].inst {
+                        Some(i) => Some(owner_enum(i.tm)),
+                        None => Some(owner_enum(e)),
+                    }
+                }
+                _ => None,
+            };
+            var help: String = [];
+            let has_impl = w.impl_lt.len > 0;
+            let same_key = match impl_key {
+                Some(a) => match ret_key {
+                    Some(b) => a == b,
+                    None => false,
+                },
+                None => false,
+            };
+            if has_impl && f.lifetimes.len == 0 && impl_two.is_some() && same_key {
+                let a = w.names[w.impl_lt[0]].clone();
+                let b = w.names[w.impl_lt[1]].clone();
+                help = format("the `impl`'s lifetimes are `'", a, "` and `'", b, "`: write them on the result, `-> ", impl_two.unwrap(), "<'", a, ", '", b, ">`, and on the parameters it views (`Self` has its lifetimes elided)");
+            } else if has_impl && f.lifetimes.len == 0 && impl_two.is_some() {
+                let a = w.names[w.impl_lt[0]].clone();
+                let b = w.names[w.impl_lt[1]].clone();
+                help = format("the `impl`'s lifetimes are `'", a, "` and `'", b, "`: write the one the result lives for on it, `-> ", diag.replace(lt[..], "'a", format("'", a)[..]), "`, and on the parameters it views");
+            } else if has_impl && f.lifetimes.len == 0 {
+                let n = w.names[w.impl_lt[0]].clone();
+                help = format("the `impl`'s lifetime is `'", n, "`: write it on the result, `-> ", diag.replace(lt[..], "'a", format("'", n)[..]), "`, and on the parameters it views (`Self` has its lifetime elided)");
+            } else if f.lifetimes.len > 0 {
+                let lp = g.tree.lifetimes[g.tree.ids[f.lifetimes.start]];
+                let ln = g.sy.text(lp.name.name);
+                help = format("write one of `", fname, "`'s lifetimes on the result, `-> ", diag.replace(lt[..], "'a", format("'", ln)[..]), "`, and on the parameters it views");
+            } else {
+                help = format("for example `fn ", fname, "<'a>(..) -> ", lt, "`, with `'a` on the parameters it views");
+            }
+            w.diags.push(Diag.error(at, format("`", full, "` returns a view, but its parameters have several lifetimes it could view: name the lifetime the result lives for")).help(help));
+        }
+    }
+    let n = w.names.len;
+    var out: [dyn][dyn]bool = [];
+    for a in 0..n {
+        var row: [dyn]bool = [];
+        for b in 0..n {
+            row.push(a == b || a == STATIC);
+        }
+        out.push(row);
+    }
+    for pr in w.pairs.iter() {
+        out[pr.a][pr.b] = true;
+    }
+    for k in 0..n {
+        for i in 0..n {
+            if out[i][k] {
+                for j in 0..n {
+                    if out[k][j] {
+                        out[i][j] = true;
+                    }
+                }
+            }
+        }
+    }
+    push_all(diags, &w.diags);
+    var any_view = view_ret;
+    for t in params {
+        if g.tys.view_like(t) {
+            any_view = true;
+        }
+    }
+    if !any_view && !by_regions {
+        return None;
+    }
+    var ret_split: Option<RetSplit> = None;
+    if ret_kind == RET_LABELS {
+        if let Some(s) = ret_seen {
+            let a = if s.a >= 0 { s.a } else { elided_answer };
+            let b = if s.b >= 0 { s.b } else { elided_answer };
+            if a >= 0 && b >= 0 {
+                ret_split = Some(RetSplit { decl: s.decl, a: a, b: b });
+            }
+        }
+    }
+    let rl = if ret_kind == RET_LABELS { ret_labels } else { [] };
+    Some(FnRegions {
+        trait_fn: trait_fn,
+        by_regions: by_regions,
+        names: take(&w.names),
+        own: own,
+        held: held,
+        ret_kind: ret_kind,
+        ret_labels: rl,
+        ret_pending: ret_pending,
+        out: out,
+        split: split,
+        ret_split: ret_split,
+        t_out: [],
+        obj: obj,
+        obj_ret: obj_ret,
+        ret_f8: take(&w.f8_ret),
+    })
+}

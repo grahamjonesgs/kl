@@ -12,9 +12,8 @@ use hash;
 use diag.{Span};
 use diag;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
-use types.{Tys, Type, Form, Sub, Pair, ERROR};
+use types.{Tys, Type, View, Form, Sub, Pair, ERROR};
 use types;
-
 
 // ---- drop plans -----------------------------------------------------------------
 
@@ -1392,6 +1391,230 @@ pub struct TOutlive {
 /// hir.rs's `Program`. Its types, structs, enums, type parameters and
 /// traits are `tys`'s; its nodes `hir`'s. (`verdicts` and `view_verdicts`
 /// are the checker's, SH2b's; the regions' tables come with names/regions.)
+// ---- names/regions.rs's `FnRegions` (SH2a1; regions.kl computes them) ------
+
+/// A label: an index into `FnRegions.names`; 0 is `'static`.
+pub let STATIC: i64 = 0;
+/// borrow.rs's `VARIANT`: a path's variant step.
+pub let VARIANT: i64 = 2147483648;
+
+/// `Split`: a parameter of a two-lifetime type, by value or behind a view.
+pub struct Split {
+    decl: i64,
+    held: bool,
+    a: i64,
+    b: i64,
+}
+
+pub struct RetSplit {
+    decl: i64,
+    a: i64,
+    b: i64,
+}
+
+pub struct TOut {
+    a: i64,
+    b: i64,
+}
+
+/// `Ret`: 0 not a view, 1 the labels, 2 E6 pending (parameter `ret_pending`).
+pub let RET_NOT_VIEW: i64 = 0;
+pub let RET_LABELS: i64 = 1;
+pub let RET_E6: i64 = 2;
+
+pub struct FnRegions {
+    trait_fn: bool,
+    by_regions: bool,
+    names: [dyn]String,
+    own: [dyn][dyn]i64,
+    held: [dyn][dyn]i64,
+    ret_kind: i64,
+    ret_labels: [dyn]i64,
+    ret_pending: i64,
+    out: [dyn][dyn]bool,
+    split: [dyn]Option<Split>,
+    ret_split: Option<RetSplit>,
+    t_out: [dyn]TOut,
+    obj: [dyn]Option<i64>,
+    obj_ret: Option<i64>,
+    ret_f8: [dyn]i64,
+}
+
+pub fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+impl FnRegions {
+    pub fn outlives(self, a: i64, b: i64) -> bool {
+        if a < 0 || a >= self.out.len || b < 0 || b >= self.out[a].len {
+            return false;
+        }
+        self.out[a][b]
+    }
+
+    fn reaches(self, ls: []const i64) -> bool {
+        for y in ls {
+            for x in self.ret_labels.iter() {
+                if *x != STATIC && self.outlives(y, *x) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn reaches_label(self, ls: []const i64, x: i64) -> bool {
+        if x == STATIC {
+            return false;
+        }
+        for y in ls {
+            if self.outlives(y, x) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn routes(self, k: i64) -> bool {
+        if self.ret_kind == RET_E6 {
+            return self.ret_pending == k;
+        }
+        if self.ret_kind == RET_LABELS {
+            return self.reaches(self.own[k][..]) || self.reaches(self.held[k][..]);
+        }
+        false
+    }
+
+    pub fn sources(self) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for k in 0..self.own.len {
+            if self.routes(k) {
+                out.push(k);
+            }
+        }
+        out
+    }
+
+    pub fn held_only(self, k: i64) -> bool {
+        if self.ret_kind == RET_E6 {
+            return self.ret_pending == k;
+        }
+        if self.ret_kind == RET_LABELS {
+            return !self.reaches(self.own[k][..]) && self.reaches(self.held[k][..]);
+        }
+        false
+    }
+
+    pub fn lives_for(self, k: i64, ls: []const i64, rl: []const i64) -> bool {
+        if self.ret_kind == RET_E6 {
+            return self.ret_pending == k;
+        }
+        if self.ret_kind != RET_LABELS || ls.len == 0 {
+            return false;
+        }
+        for y in ls {
+            for x in rl {
+                if !self.outlives(y, x) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    pub fn static_own(self, k: i64) -> bool {
+        if k >= self.own.len {
+            return false;
+        }
+        for x in self.own[k].iter() {
+            if self.outlives(*x, STATIC) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn static_held(self, k: i64) -> bool {
+        if k >= self.held.len {
+            return false;
+        }
+        for x in self.held[k].iter() {
+            if self.outlives(*x, STATIC) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn all_static(self, k: i64, held: bool) -> bool {
+        let n = if held { self.held.len } else { self.own.len };
+        if k >= n {
+            return false;
+        }
+        let ls = if held { self.held[k][..] } else { self.own[k][..] };
+        if ls.len == 0 {
+            return false;
+        }
+        for x in ls {
+            if !self.outlives(x, STATIC) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn any_static(self) -> bool {
+        for k in 0..self.own.len {
+            if self.static_own(k) || self.static_held(k) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn show(self, l: i64) -> String {
+        format("'", self.names[l])
+    }
+
+    pub fn any_obj(self) -> bool {
+        if self.obj_ret.is_some() {
+            return true;
+        }
+        for o in self.obj.iter() {
+            if o.is_some() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A two-lifetime declaration's leaf: a path and the lifetime (0 or 1).
+pub struct Leaf {
+    path: [dyn]i64,
+    j: i64,
+}
+
+/// `split_ty`'s answer.
+pub struct SplitTy {
+    by_view: bool,
+    ty: i64,
+    leaves: [dyn]Leaf,
+}
+
+pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
+    var out: [dyn]Leaf = [];
+    for i in 0..xs.len {
+        out.push(Leaf { path: xs[i].path.clone(), j: xs[i].j });
+    }
+    out
+}
+
 pub struct Program {
     tys: Tys,
     hir: Hir,
@@ -1428,6 +1651,13 @@ pub struct Program {
     f8_written: collections.HashSet<IdPair>,
     f8_locals: collections.HashMap<i64, [dyn]i64>,
     f8_fns: collections.HashSet<i64>,
+    /// `Func.regions` ids.
+    regions: [dyn]FnRegions,
+    /// An instance's G3 regions (milestone LT2u), by (template, type
+    /// argument list).
+    inst_regions: collections.HashMap<IdPair, FnRegions>,
+    /// The two-lifetime declarations' leaves, by owner code (`DeclKey`).
+    lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
 }
 
 pub fn gcd(a: u64, b: u64) -> u64 {
@@ -1473,7 +1703,208 @@ impl Program {
             f8_written: collections.HashSet.new(),
             f8_locals: collections.HashMap.new(),
             f8_fns: collections.HashSet.new(),
+            regions: [],
+            inst_regions: collections.HashMap.new(),
+            lt_leaves: collections.HashMap.new(),
         }
+    }
+
+    /// `two_lts` (milestone LT1b-2): the leaves of `t`'s declaration if it
+    /// is one of two lifetimes (an instance's are its template's).
+    pub fn two_lts(self, t: i64) -> Option<[dyn]Leaf> {
+        var k = -1;
+        match self.tys.ty(t) {
+            Type.Struct(id) => {
+                if id >= self.tys.structs.len {
+                    return None;
+                }
+                k = 2 * (match self.tys.structs[id].inst {
+                    Some(i) => i.tm,
+                    None => id,
+                });
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.tys.enum_id(t).unwrap();
+                if id >= self.tys.enums.len {
+                    return None;
+                }
+                k = 2 * (match self.tys.enums[id].inst {
+                    Some(i) => i.tm,
+                    None => id,
+                }) + 1;
+            }
+            _ => return None,
+        }
+        match self.lt_leaves.get(&k) {
+            Some(ls) => Some(copy_leaves(ls[..])),
+            None => None,
+        }
+    }
+
+    /// `split_leaves` (LT1b-2, D3): the leaves of a split value's type `t`,
+    /// a two-lifetime declaration whose instance's type arguments hold no
+    /// view.
+    pub fn split_leaves(var self, t: i64) -> Option<[dyn]Leaf> {
+        var args = -1;
+        match self.tys.ty(t) {
+            Type.Struct(id) if id < self.tys.structs.len => {
+                if let Some(i) = self.tys.structs[id].inst {
+                    args = i.args;
+                }
+            }
+            Type.Tagged(id) if id < self.tys.enums.len => {
+                if let Some(i) = self.tys.enums[id].inst {
+                    args = i.args;
+                }
+            }
+            Type.Enum(id) if id < self.tys.enums.len => {
+                if let Some(i) = self.tys.enums[id].inst {
+                    args = i.args;
+                }
+            }
+            _ => {}
+        }
+        if args >= 0 {
+            for x in self.tys.elems(args) {
+                if self.tys.view_like(x) {
+                    return None;
+                }
+            }
+        }
+        self.two_lts(t)
+    }
+
+    /// `split_ty` (D3): a split position's type `t`, a split value by value
+    /// (`by_view` false) or a `*`/`*const` view of one: the declaration's
+    /// type and its leaves.
+    pub fn split_ty(var self, t: i64) -> Option<SplitTy> {
+        match self.tys.ty(t) {
+            Type.Ptr(e, View.Mut | View.Const) => match self.split_leaves(e) {
+                Some(l) => Some(SplitTy { by_view: true, ty: e, leaves: l }),
+                None => None,
+            },
+            _ => match self.split_leaves(t) {
+                Some(l) => Some(SplitTy { by_view: false, ty: t, leaves: l }),
+                None => None,
+            },
+        }
+    }
+
+    /// `inst_regions_of`'s key: an instance's (milestone LT2u G3), if it is
+    /// one given a plain view.
+    fn inst_key(self, f: i64) -> Option<IdPair> {
+        if self.inst_regions.len() == 0 {
+            return None;
+        }
+        match self.funcs[f].inst {
+            Some(i) => {
+                let k = IdPair { a: i.tm, b: i.args };
+                if self.inst_regions.contains_key(&k) {
+                    return Some(k);
+                }
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// `regions_of`: function `f`'s regions when its calls and returns are
+    /// routed by them (milestone LT1): an instance given a plain view its
+    /// own (LT2u G3), another instance its template's.
+    pub fn regions_of(self, f: i64) -> Option<*const FnRegions> {
+        if let Some(k) = self.inst_key(f) {
+            return Some(self.inst_regions.get(&k).unwrap());
+        }
+        let t = match self.funcs[f].inst {
+            Some(i) => i.tm,
+            None => f,
+        };
+        match self.funcs[t].regions {
+            Some(r) if self.regions[r].by_regions => Some(&self.regions[r]),
+            _ => None,
+        }
+    }
+
+    /// `call_regions`: the regions a call of `f` with type arguments
+    /// `targs` (a list) is routed by (LT2u G3: a template's call with an
+    /// `Own` admission takes its instance's), else `regions_of`.
+    pub fn call_regions(self, f: i64, targs: i64) -> Option<*const FnRegions> {
+        if self.tys.llen(targs) > 0 && self.inst_regions.len() > 0 {
+            let k = IdPair { a: f, b: targs };
+            if let Some(r) = self.inst_regions.get(&k) {
+                return Some(r);
+            }
+        }
+        self.regions_of(f)
+    }
+
+    /// `call_sources`: `sources_of` for a call with type arguments `targs`.
+    pub fn call_sources(var self, f: i64, targs: i64) -> [dyn]i64 {
+        if self.tys.llen(targs) > 0 && self.inst_regions.len() > 0 {
+            let k = IdPair { a: f, b: targs };
+            if let Some(r) = self.inst_regions.get(&k) {
+                return r.sources();
+            }
+        }
+        self.sources_of(f)
+    }
+
+    /// `sources_of`: the view sources of `f`'s calls (plan §9.5's one-input
+    /// rule), the parameters its result may view: an instance's are its
+    /// template's (plan §23.14, invariant 9); a signature routed by its
+    /// lifetimes, those its result's lifetimes route from (LT1, LD33); a
+    /// trait `impl`'s method, the trait's declaration's (milestone W),
+    /// unless only the `impl` makes the result a view (V-b, VB15).
+    pub fn sources_of(var self, f: i64) -> [dyn]i64 {
+        if let Some(k) = self.inst_key(f) {
+            return self.inst_regions.get(&k).unwrap().sources();
+        }
+        var t = match self.funcs[f].inst {
+            Some(i) => i.tm,
+            None => f,
+        };
+        if let Some(r) = self.funcs[t].regions {
+            if self.regions[r].by_regions {
+                return self.regions[r].sources();
+            }
+        }
+        if let Some(dc) = self.funcs[t].trait_decl {
+            let own_view = !self.tys.view_like(self.funcs[dc].ret) && self.tys.view_like(self.funcs[t].ret);
+            if !own_view {
+                t = dc;
+            }
+        }
+        var params: [dyn]i64 = [];
+        for p in self.funcs[t].params.iter() {
+            params.push(self.funcs[t].locals[*p].ty);
+        }
+        let ret = self.funcs[t].ret;
+        match self.tys.view_sources(params[..], ret) {
+            Some(v) => v,
+            None => [],
+        }
+    }
+
+    /// `unvouched_result` (own.rs, OWNFIX, LD351): can't the callee `f`'s
+    /// declaration vouch for what a view result of its call (type `ty`,
+    /// arguments `args`, expression ids) views?
+    pub fn unvouched_result(var self, f: i64, ty: i64, args: []const i64) -> bool {
+        if !self.tys.view_like(ty) || self.tys.view_like(self.funcs[f].ret) {
+            return false;
+        }
+        if self.sources_of(f).len > 0 {
+            return false;
+        }
+        if self.funcs[f].trait_decl.is_none() && self.tys.trait_method_of(f).is_none() {
+            return false;
+        }
+        for a in args {
+            let at = self.hir.exprs[a].ty;
+            if self.tys.view_like(at) || self.tys.holds_held(at) {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn every_periods(self) -> [dyn]u64 {
