@@ -1266,7 +1266,7 @@ fn dump_hir_cli() -> Result<(), String> {
     let t = t.to_str().unwrap();
     let o = klc(&["dump-ast", "--merged", "--digest-builtin", "--sites", t]);
     let out = show(&o.stdout);
-    for want in ["\nitem Fn(FnDecl { name: Ident { name: \"main\"", "\ndigest ", "\nimport 0 \"g\" \"m.g\" ", "\nkey \"m.g\"\n", "\nmeta \"m.g\" ItemMeta { module: 1, name: \"g\", public: false", "error the function `g` is private to module `m`", "\nsites\nsite 0 src/modules.rs:"] {
+    for want in ["\nitem Fn(FnDecl { name: Ident { name: \"main\"", "\ndigest ", "\nimport 0 \"g\" \"m.g\" ", "\nkey \"m.g\"\n", "\nmeta \"m.g\" ItemMeta { module: 3, name: \"g\", public: false", "error the function `g` is private to module `m`", "\nsites\nsite 0 src/modules.rs:"] {
         if !o.status.success() || !out.contains(want) {
             return Err(format!("--merged: no `{want}` in {out}"));
         }
