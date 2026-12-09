@@ -512,3 +512,43 @@ mergeable after the fixes. Fixed on `sh2` in SH2a1-fix-1 to -3; no klc change.
   (tests/run/array_sum.kl); a klk that skips the several-views refusal fails it on sub1.kl and on
   tests/fail. M3 waits for the layout path (MAJOR 2 above).
 
+## 12. SH2a2 as built (2026-12-09)
+
+Branch `sh2` (on SH2a1-fix, 13fe991). Design R7's step a2: names' trait steps (names/traits.rs) and
+gtraits.rs in klk. klc isn't changed.
+
+- **klk:** traits.kl (new: `collect_traits`, `collect_impls`, `impl_methods`, `collect_derives`,
+  `impl_heads`, `lang_traits`, `bound_instances` with `impl_args`, `impl_assoc`, `param_bounds` and
+  `where_pred`, `view_targets`, `impl_signatures`, `impl_clashes`, and dyntrait.rs's `dispatch`, the
+  trait tables' answer); types.kl gains gtraits.rs (instances interned as `Tg.Inst` nodes,
+  `satisfies`, `project`, `impl_for_inst`, the built-in rules, unification and overlap) and ops.rs's
+  predicates; names.kl gains `Globals`' trait methods (`resolve_bound`, `close_insts`,
+  `bound_param`, `make_projs`, `project_named`, `resolve_qualified`, `push_local_bounds`, ...);
+  regions.kl gains `writes_lifetimes` and `check_items`' trait and trait-`impl` arms. collect.kl runs
+  the steps in klc's order, with the signatures' `Self`, local bounds and the one-input rule that
+  waits for the traits' view targets (`later_one_input`).
+- **Left pending:** a trait object (`pending SH4b`: dyn_.rs, dyn_methods.rs, names/dyntrait.rs's
+  `resolve_dyn` and `dyn_later` are SH4b's) and a non-literal array length (`pending const`). A trait
+  step that meets one makes its item pending (`impl KEY`, `trait NAME`, `fnsig KEY`).
+- **Not ported (decided by Claude, for Graham to review):** names/traits.rs's steps that check.rs
+  runs (`missing_methods`, `into_fixes`, `impl_rules`, `impl_method_wheres`, the rule-use
+  obligations) and the tables only check reads (`own_wheres`, `local_param_copies`,
+  `proj_stop_texts`, `normalized`): SH3's, with the checker that reports them. A diagnostic's quick
+  fix stays unported (SH2a0-f).
+- **The harness, form `sigs`:** the trait items are now compared: each trait's block (with its
+  methods, associated types and constants) by name, each `impl` by key, the type parameters'
+  bounds and instances, the functions' `trait_fn`, `wheres`, `local_bounds` and
+  `local_assumptions`, and the trait tables (`trait-table`, `trait-multi`, `assumption`, `value`,
+  `proj`, `lang`, `trait-id`, `impl-id`, `bound-refs` by trait, `where_spans`, `proj_stops`,
+  `asserted`, `missing`, `pending_mixed`). Not compared: klc's raw `table` lines and check's lines
+  (`admitted`, `own_list`, `linux_lib`); the LT2u marks and F8, and the diagnostics per item, as in
+  SH2a1-fix. R2's tags: a trait object is SH4b's.
+- **Result (oracle.sh --coverage-exit, 2026-12-09, on SH2a1-fix):** exit 0. 48,750 comparisons, all
+  equal but the recorded differences (the pattern depth; huge.kl, huge2.kl, huge3.kl): tokens 7,580,
+  ast 21,861, modules 5,525, merged 5,525, sigs 8,259. In `sigs`: 855,246 functions compared and 360
+  pending, all the programs' own (of 31,886; SH2a1-fix: 13,761, and every library trait method),
+  114,806 declared types compared and 55 pending; 4,732 diagnostics compared exactly in 2,496 of
+  8,256 inputs, 60 of klc's excused (inside a pending item) in 26 inputs; no input is compared as a
+  subset any more (SH2a1 as built: 2,640). Message sites as at SH2a1-fix, none missing. R7's exit
+  holds: `--sigs` equal on every input but the SH4b items, `const` still pending. klk is 33,582 lines
+  of Kl in 25 files (traits.kl 2,239).

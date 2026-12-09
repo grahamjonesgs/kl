@@ -3190,6 +3190,14 @@ Found at SH2a1 (klk's names and types, 2026-12-09); none blocked it, and klc was
 31. **A `str` from a method of `self` keeps all of `self` lent** (item 16's cost for one-lifetime
     receivers): a name read with `self.text(sym)` is copied (`format(...)`) before `self` is written.
 
+Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't changed:
+
+32. **`Option` has five methods** (`is_some`, `is_none`, `unwrap`, `expect`, `unwrap_or`): no `take`,
+    `as_ref` or `map`, and an owner can't be moved out of an `Option` field (`self.rule_hits`): klk
+    clones it, or matches. (The same family as items 10 and 30.)
+33. **A slice has no `clone`** (`to_vec`): a `[]T` seen through a view is copied into a `[dyn]T` by a
+    loop.
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`
@@ -3228,6 +3236,11 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **layouts aren't gated yet** (MAJOR 2): klc's `--sigs` prints no sizes, alignments or offsets, so klk's layouts are checked only through what they refuse, and the review's mutant M3 (a record's alignment from its last field) passes; a layout corpus is in klk/tools/edge.py (`LAYOUT`) for SH2b2's hook A (klc's folded constants) or SH3a0's dump, whichever lands first;
   - **klk's known difference** (MINOR 4): klc's `size_align` wraps an array's size in u128 (`[2^60][2^60][2^60]u8` is 0 bytes, a soundness hole recorded for Graham), klk saturates and says "too large": huge.kl is in edge.KNOWN until klc is fixed;
   - **the oracle after the fixes** (`--coverage-exit`, exit 0): 48,745 comparisons, all equal but the recorded differences; in `sigs` 4,091 diagnostics compared exactly in 2,176 of 8,255 inputs, 513 excused in pending items (35 the held-back "no `main`"); 13,761 of the programs' own 31,883 functions pending; the sites of names.rs, names/regions.rs and attrs.rs all reached or listed; the review's mutants M1, M2, M4, M5, M6 and the sub1 case fail the gate, M3 waits for the layout path.
+- **SH2a2 built 2026-12-09** (branch `sh2`, on SH2a1-fix 13fe991; SELF_HOSTING_PLAN §12 "SH2a2 as built"): names' trait steps and gtraits in klk (traits.kl; types.kl, names.kl, regions.kl, collect.kl), no klc change:
+  - **left pending:** trait objects (`pending SH4b`) and non-literal array lengths (`pending const`); 360 of the programs' own 31,886 functions and 55 declared types;
+  - **decided by Claude, for Graham to review:** names/traits.rs's check-side steps (`missing_methods`, `into_fixes`, `impl_rules`, `impl_method_wheres`, the rule-use obligations, `own_wheres`, `local_param_copies`, `proj_stop_texts`, `normalized`) are SH3's; dyntrait.rs's `dispatch` is ported;
+  - **Kl limits:** §1h items 32–33;
+  - **the oracle** (`--coverage-exit`, exit 0): 48,750 comparisons, all equal but the recorded differences; `sigs` 8,259 inputs, 855,246 functions compared, 4,732 diagnostics compared exactly, 60 excused inside pending items in 26 inputs; awaiting its built review.
 
 ## 2. Open: the language
 
