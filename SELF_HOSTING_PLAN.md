@@ -625,16 +625,15 @@ The built review (~/.cache/kl-sh2a2-review/review.md, at 4b3b553): 0 BLOCKER, 2 
   unreachable.txt); SH2b2's exit names `missing_methods`, `impl_rules` and `impl_method_wheres`
   (§4 SH2).
 - **MINOR 4:** R2's SH4b tag reads a function's or trait's signature, not its bodies (tags.py
-  `no_bodies`, used by tag_check too): a `dyn` only in a body (u6, an edge file) can't make a
-  signature pending.
+  `no_bodies`, used by tag_check too): a `dyn` only in a function's body (u6, an edge file) can't
+  make a signature pending; for globals, see the fix check's F2 below.
 - **MINOR 5:** OPEN_ITEMS §1h item 32 reworded (no `take`/`as_ref` method and no `var` binding in a
   pattern; the built-in `take(&field)` moves an owner out); item 33's cost too. klk's `rule_hits`
   uses take, push and put back.
 - **NITs:** 1 and 2 (OPEN_ITEMS' numbers; the pending globals, traits and `impl`), 3 (`PORTED` names
-  src/check/ops.rs) and 5 (the workarounds commented at their sites) done. **NIT 4 not done**
-  (decided by Claude, for Graham to review): `bound-refs` is compared by trait name, not by which
-  written bound; klc's line prints no span, so tying each to its bound means a klc dump change or
-  reading the merged tree, for SH2c's check/traits.rs, which reads them. **NIT 6** (klc takes an
+  src/check/ops.rs) and 5 (the workarounds commented at their sites) done. **NIT 4** was
+  deferred here on a false reason (that klc's line prints no span); it is done in SH2a2-fix-6, below.
+  **NIT 6** (klc takes an
   associated type's bound's default `Rhs = Self` as the trait's `Self`: a wrong refusal) goes to
   KF1; traits.kl follows when KF1 merges.
 - **Pending, all told (NIT 2):** 361 of the programs' own 32,012 functions (351 SH4b, 10 `const`), 56 declared types (21 SH4b,
@@ -651,3 +650,18 @@ The built review (~/.cache/kl-sh2a2-review/review.md, at 4b3b553): 0 BLOCKER, 2 
   the layout path. (The harness also reads the review's probes on this machine; checked apart, the
   edge files alone kill them: sig_answers_derivable kills a6, a7, a18 and a19, sig_answers_arith
   a8, rv4_u12 a15, rv4_u1 and rv4_u2 a17.)
+- **The fix check** (review.md "Fix check", at 1f01349): 0 BLOCKER, 0 MAJOR, 2 MINOR, 1 NIT,
+  mergeable; on the repo's own corpus (no review probes) every mutant that isn't equivalent fails but
+  M3. SH2a2-fix-6:
+  - **F1 (NIT 4 done):** klc's `bound-refs` line is `{:?}` of `(trait, BoundRef)`, spans and all; klk
+    prints the same form (dumphir.kl through dump.kl's `bound`, now public), and sigs.py compares the
+    line whole, so which written bound stands behind each trait is gated.
+  - **F2:** `no_bodies` also drops closure bodies (`body: Expr { ... }`) and a global's initializer
+    (from `, init: `): a global's signature is its declared type. The fix check's g1 (a `dyn` only in
+    a global's initializer closure) is edge file rv4_g1_dyn_global_init.kl; a false `pending SH4b
+    globalsig G` in its klk output now fails the tag check ("its tags are none").
+  - **F3:** OPEN_ITEMS' SH2a2 row has the post-fix numbers and fixes 1..6.
+  - The harness after them: exit 0. 48,939 comparisons, all equal but the recorded differences (tokens 7,625, ast
+    21,906, modules 5,552, merged 5,552, sigs 8,304); `sigs` 859,538 functions compared, 361 pending
+    (of the programs' own 32,015), 116,898 types compared, 56 pending; 6,189 diagnostics compared
+    exactly in 2,528 inputs, 62 excused in 28; sites as above, none missing.
