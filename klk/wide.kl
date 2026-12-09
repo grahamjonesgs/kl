@@ -127,3 +127,114 @@ test fn wide_arithmetic() {
     assert(max.mul_add(2, 0).is_none());
     assert(max.mul_add(1, 1).is_none());
 }
+
+// ---- sizes (types.rs's `u128` layouts, capped at 2^100) ----------------------
+
+/// types.rs's `HUGE`: 2^100, where sizes stop growing.
+pub fn huge() -> Wide {
+    Wide { hi: 1 << 36, lo: 0 }
+}
+
+pub fn lt(a: Wide, b: Wide) -> bool {
+    a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo)
+}
+
+pub fn min(a: Wide, b: Wide) -> Wide {
+    if lt(b, a) { b } else { a }
+}
+
+pub fn max(a: Wide, b: Wide) -> Wide {
+    if lt(a, b) { b } else { a }
+}
+
+/// `a + b` (wrapping; sizes stay far below 2^128).
+pub fn add(a: Wide, b: Wide) -> Wide {
+    let lo = a.lo + b.lo;
+    var hi = a.hi + b.hi;
+    if lo < a.lo {
+        hi += 1;
+    }
+    Wide { hi: hi, lo: lo }
+}
+
+/// The number of bits `v` needs.
+fn bit_len(v: u64) -> i64 {
+    var n = 0;
+    var x = v;
+    while x != 0 {
+        n += 1;
+        x = x >> 1;
+    }
+    n
+}
+
+pub fn bits_of(a: Wide) -> i64 {
+    if a.hi != 0 {
+        return 64 + bit_len(a.hi);
+    }
+    bit_len(a.lo)
+}
+
+/// `(a * n).min(HUGE)`, for `a` at most HUGE.
+pub fn mul_cap(a: Wide, n: u64) -> Wide {
+    if n == 0 || (a.hi == 0 && a.lo == 0) {
+        return Wide.zero();
+    }
+    // Past 101 bits the product is at least 2^100.
+    if bits_of(a) + bit_len(n) > 101 {
+        return huge();
+    }
+    let mask: u64 = 0xffff_ffff;
+    let p0 = a.mul_add(n & mask, 0).unwrap();
+    let p1 = a.mul_add(n >> 32, 0).unwrap();
+    let s = Wide { hi: (p1.hi << 32) | (p1.lo >> 32), lo: p1.lo << 32 };
+    min(add(p0, s), huge())
+}
+
+/// `a.div_ceil(al) * al` for a power of two `al`.
+pub fn round_up(a: Wide, al: i64) -> Wide {
+    let m = (al - 1) as u64;
+    let s = add(a, Wide.of(m));
+    Wide { hi: s.hi, lo: s.lo & !m }
+}
+
+/// `a.div_ceil(p)` for a power of two `p`.
+pub fn div_ceil_pow2(a: Wide, p: i64) -> Wide {
+    let r = round_up(a, p);
+    var k = 0;
+    while (1 << k) < p {
+        k += 1;
+    }
+    if k == 0 {
+        return r;
+    }
+    Wide { hi: r.hi >> k, lo: (r.lo >> k) | (r.hi << (64 - k)) }
+}
+
+/// `a * 8`.
+pub fn times8(a: Wide) -> Wide {
+    Wide { hi: (a.hi << 3) | (a.lo >> 61), lo: a.lo << 3 }
+}
+
+/// `a % p` for a power of two `p` (below 2^63).
+pub fn mod_pow2(a: Wide, p: i64) -> u64 {
+    a.lo & ((p - 1) as u64)
+}
+
+test fn sizes() {
+    let h = huge();
+    assert(bits_of(h) == 101);
+    assert(mul_cap(Wide.of(1 << 40), 1 << 40).hi == 1 << 16);
+    assert(mul_cap(Wide.of(1 << 60), 1 << 50) == h);
+    assert(round_up(Wide.of(9), 8).lo == 16);
+    assert(div_ceil_pow2(Wide.of(9), 8).lo == 2);
+    assert(times8(Wide { hi: 0, lo: 1 << 62 }).hi == 2);
+    var s: String = [];
+    mul_cap(Wide.of(3), 0xffff_ffff_ffff_ffff).udec(&s);
+    assert_eq(s, "55340232221128654845");
+}
+
+/// `a / 8`, rounded down.
+pub fn div_floor8(a: Wide) -> Wide {
+    Wide { hi: a.hi >> 3, lo: (a.lo >> 3) | (a.hi << 61) }
+}

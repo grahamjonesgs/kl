@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""R2 of SH2's design (Revision 1): the later-step features each item holds, from klc.
+
+klk ports klc's checker in steps (SELF_HOSTING_PLAN §4, the design's R7 table). Until a
+step is built klk says "pending REASON" for what it can't do yet; this script says, from
+klc's own dumps, which reasons each item may give. The harness fails when klk leaves an
+item pending for a reason its tags don't hold (or a later step's).
+
+Steps, in order: a1 (names, types), a2 (traits), const (a value names asks the checker
+for), b1 (bodies' core), b2 (patterns, Option/Result, f64, ranges, tuples, globals),
+c (generic calls, trait methods, user operators and conversions), d (closures,
+iterators, collect, sorts), SH4b (dyn, the machine, handlers).
+
+Two forms:
+- sigs: each `klc dump-hir --sigs` item (keyed as the harness keys them: `struct NAME`,
+  `fnsig KEY`, `param DESC`, ...), tagged a2 (a trait, `impl`, bound, `where`, a trait's or
+  trait impl's parameter or method, a projection), const (its declaration writes an array
+  length that isn't a literal: klc's `dump-ast --merged`), or `inst` (a struct or enum
+  instance, a tuple or an `Option`/`Result`: made as a side effect, by whichever item
+  needed it first).
+- fns: each function of hook A (`klc dump-hir --digest-builtin`), tagged by what its
+  S-expressions hold (the first matching patterns below; heuristics, recorded so that a
+  wrong tag shows as a harness failure, never as a silent pass).
+
+  klk/tools/tags.py [--forms sigs,fns] [--only REGEX] [--show N] [--klc KLC] [FILE...]
+
+With no FILE, every program of the corpus (oracle.py's `program_files` and the guide's
+blocks). Prints, per step, the share of items expected to be pending when it is built.
+"""
+import argparse, concurrent.futures as cf, os, re, subprocess, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+import oracle  # noqa: E402
+
+REPO = oracle.REPO
+STEPS = ['a1', 'a2', 'const', 'b1', 'b2', 'c', 'd', 'SH4b']
+
+
+def later_or_equal(step):
+    return set(STEPS[STEPS.index(step):])
+
+
+# ---- sigs -------------------------------------------------------------------------
+
+TRAIT_KINDS = ('trait', 'impl', 'trait-table', 'trait-multi', 'assumption', 'value', 'proj-count', 'proj', 'lang', 'trait-id', 'impl-id', 'bound-refs')
+DYN = re.compile(r'(?:\*(?:mut|const|own|raw) |erased )dyn ')
+TRAIT_OWNER = re.compile(r'@\((?:trait |trait impl |trait param |projection of )')
+
+
+def ast_items(text):
+    """Each item of klc's merged tree: (kind, name) -> its text."""
+    out = {}
+    for line in text.split('\n'):
+        m = re.match(r'^item (\w+)\(\w+ \{ name: Ident \{ name: "((?:[^"\\]|\\.)*)"', line)
+        if m:
+            out[(m.group(1), m.group(2))] = line
+    return out
+
+
+NONLIT_LEN = re.compile(r'Array\(Expr \{ kind: (?!Int\()')
+
+
+def sigs_items(text):
+    """klc's `--sigs` output as (key, line, kind) in order, up to the diagnostics.
+    Ids are replaced by what they name (the harness's keys)."""
+    lines = text.split('\n')
+    body = []
+    for l in lines[2:]:
+        if l == 'diagnostics':
+            break
+        body.append(l)
+    structs = [l for l in body if l.startswith('struct ')]
+    fn_keys = {}
+    for l in body:
+        m = re.match(r'^fnsig (\d+) ("(?:[^"\\]|\\.)*")', l)
+        if m:
+            fn_keys[m.group(1)] = m.group(2)
+    out = []
+    trait_block = False
+    for l in body:
+        if l.startswith('  '):
+            # A trait's method, associated type or constant.
+            out.append(('trait-part ' + l.strip(), l, 'trait'))
+            continue
+        word = l.split(' ', 1)[0]
+        if word in ('struct', 'enum'):
+            name = l[len(word) + 1:l.index(' name "')]
+            out.append((f'{word} {name}', l, word))
+        elif word == 'fnsig':
+            m = re.match(r'^fnsig \d+ (.*)$', l)
+            k = re.match(r'^("(?:[^"\\]|\\.)*")', m.group(1)).group(1)
+            out.append((f'fnsig {k}', f'fnsig {m.group(1)}', 'fnsig'))
+        elif word == 'fnregions':
+            m = re.match(r'^fnregions \d+ (.*)$', l)
+            k = re.match(r'^("(?:[^"\\]|\\.)*")', m.group(1)).group(1)
+            out.append((f'fnregions {k}', f'fnregions {m.group(1)}', 'fnregions'))
+        elif word == 'globalsig':
+            m = re.match(r'^globalsig \d+ (.*)$', l)
+            k = re.match(r'^("(?:[^"\\]|\\.)*")', m.group(1)).group(1)
+            out.append((f'globalsig {k}', f'globalsig {m.group(1)}', 'globalsig'))
+        elif word == 'param':
+            m = re.match(r'^param \d+ (.*?) written ', l)
+            out.append((f'param {m.group(1)}', re.sub(r'^param \d+ ', 'param ', l), 'param'))
+        elif word in ('device', 'reg', 'method'):
+            out.append((l if word == 'method' else ' '.join(l.split(' ')[:2]), l, word))
+        elif word == 'func-id':
+            m = re.match(r'^func-id ("(?:[^"\\]|\\.)*") (\d+)$', l)
+            line = f'func-id {m.group(1)} {fn_keys.get(m.group(2), "#" + m.group(2))}'
+            out.append((line, line, 'table-id'))
+        elif word in ('struct-id', 'enum-id', 'device-id', 'global-id'):
+            m = re.match(r'^\S+ ("(?:[^"\\]|\\.)*") (\d+)$', l)
+            out.append((f'{word} {m.group(1)}', l, 'table-id'))
+        elif word in TRAIT_KINDS or word == 'impl-params':
+            out.append((l, l, 'trait'))
+        elif word == 'table':
+            out.append((' '.join(l.split(' ')[:3]), l, 'table'))
+        else:
+            out.append((word, l, 'misc'))
+    return out
+
+
+def a2_heads(merged_text):
+    """The types an `impl Drop` or `impl Iterator` is for: whether they own,
+    or iterate, is a trait step's answer."""
+    out = set()
+    for m in re.finditer(r'^item Impl\(ImplDecl \{ id: \d+, generics: .*?, trait_: BoundRef \{ name: Ident \{ name: "(?:[^"]*\.)?(?:Drop|Iterator)", .*?\}, head: TypeExpr \{ kind: (?:Name\("((?:[^"\\]|\\.)*)"\)|Generic\(Ident \{ name: "((?:[^"\\]|\\.)*)")', merged_text, re.M):
+        out.add(m.group(1) or m.group(2))
+    return out
+
+
+def sigs_tags(sigs_text, merged_text):
+    items = ast_items(merged_text)
+    heads = a2_heads(merged_text)
+    heads_re = re.compile(r'[SET]\[(?:' + '|'.join(re.escape(h) for h in heads) + r')[\]<]') if heads else None
+    tagged = []
+    for key, line, kind in sigs_items(sigs_text):
+        tags = set()
+        if kind == 'trait':
+            tags.add('a2')
+        elif kind in ('struct', 'enum'):
+            if ' inst - ' not in line or ' generic - ' not in line or ' tuple true ' in line:
+                tags.add('inst')
+            if TRAIT_OWNER.search(line):
+                tags.add('a2')
+            name = key.split(' ', 1)[1]
+            src = items.get(('Struct' if kind == 'struct' else 'Enum', name))
+            if src and NONLIT_LEN.search(src):
+                tags.add('const')
+        elif kind in ('fnsig', 'fnregions'):
+            if TRAIT_OWNER.search(line) or (kind == 'fnsig' and ' trait_fn - ' not in line):
+                tags.add('a2')
+            if kind == 'fnsig' and (re.search(r' wheres \[[^\]]', line) or re.search(r' local_bounds \[[^\]]', line) or re.search(r' local_assumptions \[[^\]]', line)):
+                tags.add('a2')
+            k = key.split(' ', 1)[1]
+            if k.startswith('"impl#'):
+                tags.add('a2')
+            name = k[1:-1]
+            src = items.get(('Fn', name))
+            if src and NONLIT_LEN.search(src):
+                tags.add('const')
+            # (A type parameter's bounds, not a lifetime's: `'b: 'a`.)
+            if src and re.search(r'GenericParam \{ name: Ident \{ name: "(?:[^"\\]|\\.)*", span: Span \{ lo: \d+, hi: \d+ \} \}, bounds: \[[^\]]|wheres: \[[^\]]', src):
+                tags.add('a2')
+        elif kind == 'globalsig':
+            name = key.split(' ', 1)[1][1:-1]
+            src = items.get(('Global', name))
+            if src and NONLIT_LEN.search(src):
+                tags.add('const')
+            if TRAIT_OWNER.search(line):
+                tags.add('a2')
+        elif kind == 'param':
+            if TRAIT_OWNER.search(line) or not re.search(r' bounds Bounds\(\[\]\) ', line) or not re.search(r' written \[\] ', line):
+                tags.add('a2')
+        elif kind == 'method':
+            if TRAIT_OWNER.search(line):
+                tags.add('a2')
+        elif kind == 'table':
+            tags.add('table')
+        elif kind == 'misc':
+            word = key
+            if TRAIT_OWNER.search(line) or (word in ('where_spans', 'proj_stops') and not line.endswith(' []')) or (word == 'asserted' and not line.startswith('asserted [] ')):
+                tags.add('a2')
+        # (A trait object or a qualified path names a trait: SH2a1 resolves
+        # no trait name; a type an `impl Drop` or `impl Iterator` is for
+        # asks a trait step whether it owns.)
+        if kind in ('struct', 'enum', 'fnsig', 'fnregions', 'globalsig', 'param', 'method'):
+            if DYN.search(line) or (heads_re and heads_re.search(line)):
+                tags.add('a2')
+            if kind in ('struct', 'enum', 'fnsig', 'globalsig'):
+                name = key.split(' ', 1)[1]
+                if kind in ('fnsig', 'globalsig'):
+                    name = name[1:-1]
+                src = items.get(({'struct': 'Struct', 'enum': 'Enum', 'fnsig': 'Fn', 'globalsig': 'Global'}[kind], name))
+                if src and re.search(r'kind: (?:Object|Qualified)\(', src):
+                    tags.add('a2')
+        tagged.append((key, line, tags))
+    return tagged
+
+
+# ---- fns --------------------------------------------------------------------------
+
+FN_RULES = [
+    ('SH4b', re.compile(r'dyn |erased |\((?:Unsize|DynCall|RegRead|RegWrite|RegCompound|RegWait|Atomic|IrqDisable|IrqRestore|WaitShared|WaitPoll) |abi Intrinsic')),
+    ('d', re.compile(r'\{closure |"it\$"|::collect |::sort|\.sort')),
+    ('c', re.compile(r'\(AssocConst |\(Call :\S+ @\S+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :\S+ @\S+ \S+ <[^>]')),
+    ('b2', re.compile(r'\(Match |\(Variant |T\[(?:Option|Result)<|f64|\(Float|\(ForRange |Range(?:Inclusive)?<|S\[\(|\(Global |variadic true')),
+]
+
+
+def fn_blocks(text):
+    """Hook A's functions: (key, text) in order."""
+    a = text.find('\nhook A\n')
+    if a < 0:
+        return []
+    out = []
+    cur = None
+    for l in text[a + 8:].split('\n'):
+        if l.startswith('fn '):
+            m = re.match(r'^fn \d+ ("(?:[^"\\]|\\.)*")', l)
+            cur = [m.group(1), [l]]
+            out.append(cur)
+        elif l.startswith('  ') and cur is not None:
+            cur[1].append(l)
+        else:
+            cur = None
+            if not l.startswith('fn '):
+                if l.startswith(('global ', 'handler ', 'assoc ', 'trait ', 'impl ', 'table ', 'marks ', 'admitted ')):
+                    if l.startswith('handler '):
+                        m = re.search(r' func ("(?:[^"\\]|\\.)*") ', l)
+                        if m:
+                            out.append([m.group(1), ['handler']])
+    return [(k, '\n'.join(ls)) for k, ls in out]
+
+
+def fn_tags(text, trait_names):
+    blocks = fn_blocks(text)
+    handlers = {k for k, t in blocks if t == 'handler'}
+    res = []
+    for k, t in blocks:
+        if t == 'handler':
+            continue
+        if ' digest ' in t.split('\n', 1)[0]:
+            continue
+        tags = set()
+        if k in handlers:
+            tags.add('SH4b')
+        if '{closure#' in k:
+            tags.add('d')
+        for step, rx in FN_RULES:
+            if rx.search(t):
+                tags.add(step)
+        for m in re.finditer(r'\(Call :\S+ @\S+ (\S+?)::', t):
+            if m.group(1) in trait_names:
+                tags.add('c')
+        res.append((k, tags))
+    return res
+
+
+# ---- the run ------------------------------------------------------------------------
+
+def targets_of(path):
+    try:
+        head = open(os.path.join(REPO, path), errors='replace').read(400)
+    except OSError:
+        return None
+    m = re.search(r'^// targets: (.*)$', head, re.M)
+    return m.group(1).split()[0] if m else None
+
+
+def one(klc, f, forms):
+    t = targets_of(f)
+    tgt = ['--target', t] if t else []
+    out = {}
+
+    def run(args):
+        r = oracle.run([klc] + args + [f], dict(os.environ), timeout=120)
+        return r[1].decode('utf-8', 'replace') if r[0] != 'timeout' else ''
+    if 'sigs' in forms:
+        out['sigs'] = sigs_tags(run(['dump-hir', '--sigs'] + tgt), run(['dump-ast', '--merged']))
+    if 'fns' in forms:
+        text = run(['dump-hir', '--digest-builtin'] + tgt)
+        traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', text, re.M))
+        out['fns'] = fn_tags(text, {x[1:-1] for x in traits})
+    return f, out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    ap.add_argument('--forms', default='sigs,fns')
+    ap.add_argument('--only')
+    ap.add_argument('--jobs', type=int, default=8)
+    ap.add_argument('--show', type=int, default=0, help='print the tags of the first N files')
+    ap.add_argument('files', nargs='*')
+    a = ap.parse_args()
+    forms = a.forms.split(',')
+    files = a.files or oracle.program_files([oracle.rel(p) for p in oracle.guide_blocks(os.path.expanduser('~/.cache/kl-sh2-tmp/tags/guide'))])
+    if a.only:
+        files = [f for f in files if re.search(a.only, f)]
+    sig_count = {}
+    fn_count = {}
+    n_sig = n_fn = n_user = 0
+    user_count = {}
+    progs_free = 0
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for i, (f, out) in enumerate(ex.map(lambda f: one(a.klc, f, forms), files)):
+            if 'sigs' in out:
+                user = [(k, l, t) for k, l, t in out['sigs'] if 'table' not in t]
+                for k, _, t in user:
+                    lib = '$' in k
+                    n_sig += 1
+                    n_user += not lib
+                    for s in t:
+                        sig_count[s] = sig_count.get(s, 0) + 1
+                        if not lib:
+                            user_count[s] = user_count.get(s, 0) + 1
+                    if not t and not lib:
+                        user_count['none'] = user_count.get('none', 0) + 1
+            if 'fns' in out:
+                free = True
+                for _, t in out['fns']:
+                    n_fn += 1
+                    # (Pending at a step when it holds a later step's feature.)
+                    key = max((STEPS.index(s) for s in t), default=None)
+                    fn_count[key] = fn_count.get(key, 0) + 1
+                    if t:
+                        free = False
+                progs_free += free
+            if i < a.show:
+                print(f'== {f}')
+                for k, l, t in out.get('sigs', []):
+                    if t:
+                        print(f'  sig {",".join(sorted(t))} {k}')
+                for k, t in out.get('fns', []):
+                    print(f'  fn {",".join(sorted(t)) or "-"} {k}')
+    print(f'files {len(files)}')
+    if 'sigs' in forms:
+        print(f'sigs items {n_sig} (tables apart): ' + ', '.join(f'{s} {c} ({100 * c / max(n_sig, 1):.1f}%)' for s, c in sorted(sig_count.items())))
+        print(f'  of them not naming a library item ($): {n_user}: ' + ', '.join(f'{s} {c} ({100 * c / max(n_user, 1):.1f}%)' for s, c in sorted(user_count.items())))
+    if 'fns' in forms:
+        print(f'functions {n_fn} (built-in modules\' apart: digests)')
+        for st in STEPS[3:]:
+            # Pending at step st: any feature of a later step.
+            later = [STEPS.index(s) for s in STEPS[STEPS.index(st) + 1:]]
+            c = sum(v for k, v in fn_count.items() if k is not None and k in later)
+            print(f'  expected pending when {st} is built: {c} ({100 * c / max(n_fn, 1):.1f}%)')
+
+
+if __name__ == '__main__':
+    main()

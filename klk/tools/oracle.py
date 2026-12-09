@@ -6,7 +6,8 @@ compares their output and exit status byte for byte:
 
 - forms: `tokens` (--tokens), `ast` (one file), `modules` (--modules
   --digest-builtin, the loader), `merged` (--merged --digest-builtin, the
-  loader and `merge`, SH2a0);
+  loader and `merge`, SH2a0), `sigs` (`dump-hir --sigs`, names::collect,
+  SH2a1: item by item, klk/tools/sigs.py);
 - the corpus: every .kl under tests/, lib/ and examples/; every ```kl block
   of docs/guide; the review probes (~/.cache/kl-*review*/probes); the Kl
   sources in klc's unit tests (string literals in src/); generated edge files;
@@ -178,6 +179,7 @@ def edge_files(dest):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     sys.dont_write_bytecode = True
     import edge
+    import sigs
     return edge.write_all(dest)
 
 
@@ -333,6 +335,43 @@ def merge_sites():
     return out
 
 
+SIGS_FILES = ('src/names.rs', 'src/names/regions.rs', 'src/attrs.rs')
+
+
+def sigs_sites():
+    """The diagnostic sites of the files the sigs form ports (the SH2a1
+    built review's MINOR 1): each `Diag::error(`, `Diag::warning(` or
+    `diags.error(` line before the tests, as (file, line, the message's
+    longest literal part, whether the line is in a `#[track_caller]`
+    function). `--sigs`'s `sites` gives a line for each diagnostic: the
+    site's, or for a `#[track_caller]` function's its caller's, so those
+    are reached by their message instead. A line with no literal part (a
+    message made elsewhere) is keyed by its text; one that opens the call
+    (`Diag::error(` at its end) by the literal on the next two lines."""
+    out = []
+    for f in SIGS_FILES:
+        lines = open(os.path.join(REPO, f)).read().split('\n')
+        end = next((i for i, l in enumerate(lines) if l.startswith('#[cfg(test)]') and i > 100), len(lines))
+        tc = pend = False
+        for i in range(end):
+            l = lines[i]
+            if l.strip() == '#[track_caller]':
+                pend = True
+            elif re.match(r'\s*(pub(\([a-z]+\))? )?fn \w+', l):
+                tc, pend = pend, False
+            if not re.search(r'Diag::(error|warning)\(|diags\.error\(', l):
+                continue
+            text = ' '.join(lines[i:i + 3]) if l.rstrip().endswith('(') else l
+            m = re.search(r'"((?:[^"\\]|\\.)*)"', text)
+            if m:
+                parts = re.split(r'\{[^}]*\}', m.group(1).replace('\\\\', '\\').replace('\\"', '"'))
+                k = max(parts, key=len).strip()
+            else:
+                k = l.strip()
+            out.append((f, i + 1, k, tc))
+    return out
+
+
 # ---- comparing -----------------------------------------------------------------
 
 def first_diff(a, b):
@@ -355,7 +394,7 @@ def main():
     ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
-    ap.add_argument('--forms', default='tokens,ast,modules,merged')
+    ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs')
     ap.add_argument('--out', default=os.path.expanduser('~/.cache/kl-sh2-tmp/oracle'))
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
@@ -379,6 +418,7 @@ def main():
     files = repo_files() + guide + probes + [rel(p) for p in unit]
     edges = [rel(p) for p in edge_files(os.path.join(out, 'edge'))]
     import edge
+    import sigs
     known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
@@ -403,6 +443,15 @@ def main():
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append((form, f, var))
+    if 'sigs' in forms:
+        # The programs, the review probes, the edge files and every 8th
+        # mutant; a slice of the programs under KLC_NO_I_LIBS=1 and
+        # KLC_NO_J_LIBS=1.
+        for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
+            jobs.append(('sigs', f, None))
+        for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
+            for f in slice_:
+                jobs.append(('sigs', f, var))
     if a.only:
         jobs = [j for j in jobs if re.search(a.only, j[1])]
     import hashlib
@@ -413,6 +462,24 @@ def main():
 
     def one(j):
         form, f, var = j
+        if form == 'sigs':
+            test = ['--test'] if '/klctest/' in f else []
+            # (An edge file's own flags: `// sigs-flags: --target T`.)
+            first = open(f, 'rb').readline()
+            if first.startswith(b'// sigs-flags: '):
+                test += first[15:].decode().split()
+            e = dict(env)
+            if var:
+                e[var] = '1'
+            r1 = run([a.klc, 'dump-hir', '--sigs'] + test + [f], e)
+            r2 = run([a.klk, 'dump-hir', '--sigs'] + test + [f], e, a.stack)
+            # (R2's tags: the pending items' reasons, from klc's dumps.)
+            # (The merged tree: the pending items' extents, for the
+            # diagnostics' excusal.)
+            if r1[0] in (0, 1) and r2[0] in (0, 1) and b'\npending ' in r2[1]:
+                m = run([a.klc, 'dump-ast', '--merged', f], e)
+                r1 = r1 + (sigs.tag_check(r1[1], r2[1], m[1]) if r1[0] == 0 and r2[0] == 0 else [], m[1])
+            return j, r1, r2
         flags = {'tokens': ['--tokens'], 'ast': [], 'modules': ['--modules', '--digest-builtin'], 'merged': ['--merged', '--digest-builtin']}[form]
         e = dict(env)
         if var:
@@ -431,6 +498,9 @@ def main():
         return j, r1, r2
 
     site_lines = set()
+    sigs_lines = set()
+    sigs_emitted = set()
+    sigs_stats = {}
     diffs = []
     known_seen = {}
     times = {}
@@ -444,7 +514,10 @@ def main():
         lines = [l for l in r[2].split(b'\n') if l]
         return [l for l in lines if not (l.startswith(b'leak check: 0 allocations outstanding') or (r[0] == 1 and l.startswith(b'leak check: ')))]
 
-    def differs(r1, r2):
+    def merged(r1):
+        return r1[5] if len(r1) > 5 else b''
+
+    def differs(r1, r2, form=None):
         """(The built review's NIT 1: a timeout on either side, a klc status
         other than 0 or 1, or anything on either side's stderr is a
         difference too.)"""
@@ -452,6 +525,8 @@ def main():
             return True
         if r1[2] or quiet(r2):
             return True
+        if form == 'sigs':
+            return r1[0] != r2[0] or bool(sigs.compare(r1[1], r2[1], merged(r1))) or len(r1) > 4 and bool(r1[4])
         return (r1[0], r1[1]) != (r2[0], r2[1])
 
     stopped = False
@@ -462,12 +537,22 @@ def main():
             t[0] += 1
             t[1] += r1[3]
             t[2] += r2[3]
+            if form == 'sigs' and r1[0] != 'timeout':
+                k = r1[1].rfind(b'\nsites\n')
+                if k >= 0:
+                    for m in re.finditer(rb'^site \d+ (\S+):(\d+)$', r1[1][k:], re.M):
+                        sigs_lines.add((m.group(1).decode(), int(m.group(2))))
+                for m in msgre.finditer(r1[1]):
+                    sigs_emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
+            if form == 'sigs' and r1[0] == 0 and r2[0] == 0:
+                for k_, v_ in sigs.stats(r1[1], r2[1], merged(r1)).items():
+                    sigs_stats[k_] = sigs_stats.get(k_, 0) + v_
             for m in msgre.finditer(r1[1]):
                 emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
             kk = (form, os.path.basename(j[1]))
             if kk in known and j[2] is None:
-                known_seen[kk] = differs(r1, r2)
-            elif differs(r1, r2):
+                known_seen[kk] = differs(r1, r2, form)
+            elif differs(r1, r2, form):
                 diffs.append((j, r1, r2))
                 if a.stop_after and len(diffs) >= a.stop_after:
                     stopped = True
@@ -480,10 +565,17 @@ def main():
     for form, (cnt, t1, t2) in times.items():
         nd = sum(1 for d in diffs if d[0][0] == form)
         rep.append(f'{form}: {cnt} inputs, {cnt - nd} equal, {nd} differ; klc {t1:.1f} s, klk {t2:.1f} s')
+    if 'sigs' in times:
+        st = sigs_stats
+        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')
-        rep.append('  ' + first_diff(r1[1], r2[1]))
+        if form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
+            ds = sigs.compare(r1[1], r2[1], merged(r1)) + (r1[4] if len(r1) > 4 else [])
+            rep.append('  ' + '\n  '.join(d[:600] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
+        else:
+            rep.append('  ' + first_diff(r1[1], r2[1]))
         if r1[2]:
             rep.append('  klc stderr: ' + r1[2][:300].decode(errors='replace'))
         if r2[2]:
@@ -514,9 +606,21 @@ def main():
     if 'merged' in forms:
         ms = merge_sites()
         miss = [(ln, k) for ln, k in ms if ln not in site_lines and k not in listed]
+        missing += [('modules', k) for _, k in miss]
         rep.append(f'merge message sites: {len(ms)}, reached {sum(1 for ln, _ in ms if ln in site_lines)}, listed unreachable {sum(1 for ln, k in ms if ln not in site_lines and k in listed)}, missing {len(miss)}')
         for ln, k in miss:
             rep.append(f'  NOT REACHED modules.rs:{ln}: {k[:120]}')
+    if 'sigs' in forms:
+        ss = sigs_sites()
+        sblob = b'\n'.join(sorted(sigs_emitted)).decode(errors='replace')
+        for f in SIGS_FILES:
+            mine = [(ln, k) for g, ln, k, tc in ss if g == f]
+            hit = {ln for g, ln, k, tc in ss if g == f and ((f, ln) in sigs_lines if not tc else k in sblob)}
+            miss = [(ln, k) for ln, k in mine if ln not in hit and k not in listed]
+            missing += [(f, k) for _, k in miss]
+            rep.append(f'{f} message sites: {len(mine)}, reached {len(hit)}, listed unreachable {sum(1 for ln, k in mine if ln not in hit and k in listed)}, missing {len(miss)}')
+            for ln, k in miss:
+                rep.append(f'  NOT REACHED {f}:{ln}: {k[:120]}')
     text = '\n'.join(rep)
     open(os.path.join(out, 'report.txt'), 'w').write(text + '\n')
     with open(os.path.join(out, 'diffs.txt'), 'w') as fh:

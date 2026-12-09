@@ -4531,145 +4531,155 @@ impl Parser {
 
     /// A type as Kl writes it (klc's `type_text`).
     fn type_text(self, t: i64) -> String {
-        let x = self.tree.types[t];
-        var out: String = [];
-        match x.kind {
-            TypeKind.Name(n) => {
-                append(&out, self.name(n));
-                if x.lts.len > 0 {
-                    append(&out, "<");
-                    self.lts_text(&out, x.lts, ", ", "");
-                    append(&out, ">");
-                }
-            }
-            TypeKind.Generic(n, args) => {
-                append(&out, self.name(n.name), "<");
-                self.lts_text(&out, x.lts, ", ", "");
-                for i in 0..args.len {
-                    if i > 0 || x.lts.len > 0 {
-                        append(&out, ", ");
-                    }
-                    append(&out, self.type_text(self.tree.at(args, i)));
-                }
-                append(&out, ">");
-            }
-            TypeKind.Slice(e, k) => {
-                append(&out, "[]");
-                self.lts_each(&out, x.lts, " ");
-                append(&out, kw_text(k), self.type_text(e));
-            }
-            TypeKind.Ptr(e, k) => {
-                append(&out, "*");
-                self.lts_each(&out, x.lts, " ");
-                append(&out, kw_text(k), self.type_text(e));
-            }
-            TypeKind.Box(e) => append(&out, "box ", self.type_text(e)),
-            TypeKind.Dyn(e) => append(&out, "[dyn]", self.type_text(e)),
-            TypeKind.Array(_, e) => append(&out, "[_]", self.type_text(e)),
-            TypeKind.Tuple(es) => {
-                append(&out, "(");
-                self.types_text(&out, es);
-                if es.len == 1 {
-                    append(&out, ",");
-                }
-                append(&out, ")");
-            }
-            TypeKind.Fn(ps, r) => {
-                append(&out, "fn(");
-                self.types_text(&out, ps);
-                append(&out, ")");
-                if let Some(rt) = r {
-                    append(&out, " -> ", self.type_text(rt));
-                }
-            }
-            TypeKind.Unit => append(&out, "()"),
-            TypeKind.Never => append(&out, "!"),
-            TypeKind.Qualified(e, b, names) => {
-                append(&out, "<", self.type_text(e), " as ", self.bound_text(self.tree.bounds[b]), ">.");
-                for i in 0..names.len {
-                    if i > 0 {
-                        append(&out, ".");
-                    }
-                    append(&out, self.name(self.tree.idents[self.tree.at(names, i)].name));
-                }
-            }
-            TypeKind.Object(b) => {
-                append(&out, "dyn ", self.bound_text(self.tree.bounds[b]));
-                if x.lts.len > 0 {
-                    append(&out, " + ");
-                    self.lts_text(&out, x.lts, " + ", "");
-                }
-            }
-        }
-        out
-    }
-
-    /// The lifetimes `lts` as `'a` joined by `sep`.
-    fn lts_text(self, out: *String, lts: List, sep: str, after: str) {
-        for i in 0..lts.len {
-            if i > 0 {
-                append(out, sep);
-            }
-            append(out, "'", self.name(self.tree.idents[self.tree.at(lts, i)].name), after);
-        }
-    }
-
-    /// Each lifetime of `lts` as `'a` and `after`.
-    fn lts_each(self, out: *String, lts: List, after: str) {
-        for i in 0..lts.len {
-            append(out, "'", self.name(self.tree.idents[self.tree.at(lts, i)].name), after);
-        }
-    }
-
-    /// The types `l` joined by `, `.
-    fn types_text(self, out: *String, l: List) {
-        for i in 0..l.len {
-            if i > 0 {
-                append(out, ", ");
-            }
-            append(out, self.type_text(self.tree.at(l, i)));
-        }
+        type_text(&self.tree, &self.sy, t)
     }
 
     /// A bound as Kl writes it (klc's `bound_text`).
     fn bound_text(self, b: BoundRef) -> String {
-        var out: String = [];
-        append(&out, self.name(b.name.name));
-        // Rust's sugar for the `Fn` traits: `Fn(i64) -> bool`.
-        if b.paren.is_some() {
-            append(&out, "(");
-            if b.args.len > 0 {
-                let a = self.tree.types[self.tree.at(b.args, 0)];
-                match a.kind {
-                    TypeKind.Tuple(ts) => self.types_text(&out, ts),
-                    TypeKind.Unit => {}
-                    _ => self.types_text(&out, b.args),
+        bound_text(&self.tree, &self.sy, b)
+    }
+}
+
+/// A type as Kl writes it (klc's `type_text`).
+pub fn type_text(tree: *const Ast, sy: *const Syms, t: i64) -> String {
+    let x = tree.types[t];
+    var out: String = [];
+    match x.kind {
+        TypeKind.Name(n) => {
+            append(&out, sy.text(n));
+            if x.lts.len > 0 {
+                append(&out, "<");
+                lts_text(tree, sy, &out, x.lts, ", ", "");
+                append(&out, ">");
+            }
+        }
+        TypeKind.Generic(n, args) => {
+            append(&out, sy.text(n.name), "<");
+            lts_text(tree, sy, &out, x.lts, ", ", "");
+            for i in 0..args.len {
+                if i > 0 || x.lts.len > 0 {
+                    append(&out, ", ");
                 }
+                append(&out, type_text(tree, sy, tree.at(args, i)));
+            }
+            append(&out, ">");
+        }
+        TypeKind.Slice(e, k) => {
+            append(&out, "[]");
+            lts_each(tree, sy, &out, x.lts, " ");
+            append(&out, kw_text(k), type_text(tree, sy, e));
+        }
+        TypeKind.Ptr(e, k) => {
+            append(&out, "*");
+            lts_each(tree, sy, &out, x.lts, " ");
+            append(&out, kw_text(k), type_text(tree, sy, e));
+        }
+        TypeKind.Box(e) => append(&out, "box ", type_text(tree, sy, e)),
+        TypeKind.Dyn(e) => append(&out, "[dyn]", type_text(tree, sy, e)),
+        TypeKind.Array(_, e) => append(&out, "[_]", type_text(tree, sy, e)),
+        TypeKind.Tuple(es) => {
+            append(&out, "(");
+            types_text(tree, sy, &out, es);
+            if es.len == 1 {
+                append(&out, ",");
             }
             append(&out, ")");
-            if b.bindings.len > 0 {
-                let t = self.tree.bindings[self.tree.at(b.bindings, 0)].ty;
-                if self.tree.types[t].kind != TypeKind.Unit {
-                    append(&out, " -> ", self.type_text(t));
+        }
+        TypeKind.Fn(ps, r) => {
+            append(&out, "fn(");
+            types_text(tree, sy, &out, ps);
+            append(&out, ")");
+            if let Some(rt) = r {
+                append(&out, " -> ", type_text(tree, sy, rt));
+            }
+        }
+        TypeKind.Unit => append(&out, "()"),
+        TypeKind.Never => append(&out, "!"),
+        TypeKind.Qualified(e, b, names) => {
+            append(&out, "<", type_text(tree, sy, e), " as ", bound_text(tree, sy, tree.bounds[b]), ">.");
+            for i in 0..names.len {
+                if i > 0 {
+                    append(&out, ".");
                 }
+                append(&out, sy.text(tree.idents[tree.at(names, i)].name));
             }
-            return out;
         }
-        if b.args.len + b.bindings.len == 0 {
-            return out;
-        }
-        append(&out, "<");
-        self.types_text(&out, b.args);
-        for i in 0..b.bindings.len {
-            if i > 0 || b.args.len > 0 {
-                append(&out, ", ");
+        TypeKind.Object(b) => {
+            append(&out, "dyn ", bound_text(tree, sy, tree.bounds[b]));
+            if x.lts.len > 0 {
+                append(&out, " + ");
+                lts_text(tree, sy, &out, x.lts, " + ", "");
             }
-            let x = self.tree.bindings[self.tree.at(b.bindings, i)];
-            append(&out, self.name(x.name.name), " = ", self.type_text(x.ty));
         }
-        append(&out, ">");
-        out
     }
+    out
+}
+
+/// The lifetimes `lts` as `'a` joined by `sep`.
+fn lts_text(tree: *const Ast, sy: *const Syms, out: *String, lts: List, sep: str, after: str) {
+    for i in 0..lts.len {
+        if i > 0 {
+            append(out, sep);
+        }
+        append(out, "'", sy.text(tree.idents[tree.at(lts, i)].name), after);
+    }
+}
+
+/// Each lifetime of `lts` as `'a` and `after`.
+fn lts_each(tree: *const Ast, sy: *const Syms, out: *String, lts: List, after: str) {
+    for i in 0..lts.len {
+        append(out, "'", sy.text(tree.idents[tree.at(lts, i)].name), after);
+    }
+}
+
+/// The types `l` joined by `, `.
+fn types_text(tree: *const Ast, sy: *const Syms, out: *String, l: List) {
+    for i in 0..l.len {
+        if i > 0 {
+            append(out, ", ");
+        }
+        append(out, type_text(tree, sy, tree.at(l, i)));
+    }
+}
+
+/// A bound as Kl writes it (klc's `bound_text`).
+pub fn bound_text(tree: *const Ast, sy: *const Syms, b: BoundRef) -> String {
+    var out: String = [];
+    append(&out, sy.text(b.name.name));
+    // Rust's sugar for the `Fn` traits: `Fn(i64) -> bool`.
+    if b.paren.is_some() {
+        append(&out, "(");
+        if b.args.len > 0 {
+            let a = tree.types[tree.at(b.args, 0)];
+            match a.kind {
+                TypeKind.Tuple(ts) => types_text(tree, sy, &out, ts),
+                TypeKind.Unit => {}
+                _ => types_text(tree, sy, &out, b.args),
+            }
+        }
+        append(&out, ")");
+        if b.bindings.len > 0 {
+            let t = tree.bindings[tree.at(b.bindings, 0)].ty;
+            if tree.types[t].kind != TypeKind.Unit {
+                append(&out, " -> ", type_text(tree, sy, t));
+            }
+        }
+        return out;
+    }
+    if b.args.len + b.bindings.len == 0 {
+        return out;
+    }
+    append(&out, "<");
+    types_text(tree, sy, &out, b.args);
+    for i in 0..b.bindings.len {
+        if i > 0 || b.args.len > 0 {
+            append(&out, ", ");
+        }
+        let x = tree.bindings[tree.at(b.bindings, i)];
+        append(&out, sy.text(x.name.name), " = ", type_text(tree, sy, x.ty));
+    }
+    append(&out, ">");
+    out
 }
 
 /// `ViewKw`'s `{:?}`.

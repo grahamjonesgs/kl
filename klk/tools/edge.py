@@ -230,6 +230,46 @@ REVIEW2 = {
 }
 FILES.update(REVIEW2)
 
+# The SH2a1 built review's fixes. MINOR 1: the sigs form's message sites
+# of names.rs, names/regions.rs and attrs.rs (a `// sigs-flags:` first line
+# gives klc and klk dump-hir's flags), and its probes: m2_around (mutant
+# M2), sub1 (MAJOR 1's per-item diagnostics), ltb (a lifetime's bound isn't
+# a type's, MINOR 3), huge (MINOR 4, a recorded difference).
+SIGS = {
+    'sig_attrs.kl': '#[bogus]\nstruct A1 { x: i64 }\n#[unsafe(repr(C))]\nstruct A2 { x: i64 }\n#[repr(align(x))]\nstruct A3 { x: i64 }\n#[repr]\nstruct A4 { x: i64 }\n#[repr(C) = 1]\nstruct A5 { x: i64 }\n#[repr(align)]\nstruct A6 { x: i64 }\n#[repr(C, C)]\nstruct A7 { x: i64 }\n#[align(8)]\n#[align(8)]\nvar v1: i64 = 0;\n#[unsafe(link_section)]\nvar v2: i64 = 0;\n#[align = 8]\nvar v3: i64 = 0;\n#[align]\nvar v4: i64 = 0;\n#[weird]\nvar v5: i64 = 0;\n#[derive]\nstruct D1 { x: i64 }\n#[derive(Clone) = 1]\nstruct D2 { x: i64 }\n#[derive(Clone, Clone)]\nstruct D3 { x: i64 }\n#[derive(3)]\nstruct D4 { x: i64 }\n#[allow]\nstruct L1 { x: i64 }\n#[allow(all_zero_drop) = 1]\nstruct L2 { x: i64 }\n#[allow(all_zero_dro)]\nstruct L3 { x: i64 }\n#[allow(3)]\nstruct L4 { x: i64 }\nfn main() {}\n#[align = "8"]\nvar v6: i64 = 0;\n#[unsafe(align(8))]\nvar v7: i64 = 0;\n',
+    'huge.kl': 'struct Big { a: [1152921504606846976][1152921504606846976][1152921504606846976]u8 }\nstruct Mid { a: [1152921504606846976][1152921504606846976]u8 }\nstruct Ok { a: [1099511627776]u8 }\nfn main() { }\n',
+    'rv3_ltb.kl': 'fn pick<\'a, \'b: \'a>(x: str<\'a>, y: str<\'b>) -> str<\'a> { x }\nfn main() { print(pick("a", "b"), "\\n"); }\n',
+    'rv3_m2_around.kl': "struct L<'a> { s: str, n: i64 }\nimpl L {\n    fn pick(x: str, y: str) -> str { x }\n}\nfn main() { }\n",
+    'sig_c_global_never.kl': 'extern var nothing: !;\nstruct P<T> { x: [size_of(T)]u8 }\nfn main() {}\n',
+    'sig_device_struct.kl': 'device Dev at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nstruct Dev { x: i64 }\nfn main() {}\n',
+    'sig_device_lib_type.kl': 'use iter;\ndevice Peekable at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nfn main() {}\n',
+    'sig_intrinsic.kl': '#[intrinsic]\nfn i1() -> i64 { 1 }\n#[intrinsic]\nfn i2<T>(x: T);\n#[foo]\nfn i3() {}\nfn main() {}\n',
+    'sig_items.kl': "union U<'a> { a: *'a u8 }\nstruct S2<'a, 'b> { x: i64 }\nenum E2<'a, 'b> { A }\nenum E1<'a> { A }\nenum Big { A([1099511627777]u8), B }\nstruct K { x: i64 }\nimpl K { let A: i64 = 1; let A: i64 = 2; }\n\nfn main() {}\n",
+    'sig_c_library_main.kl': '// sigs-flags: --lib\nfn main() {}\n',
+    'sig_os_bare_metal.kl': '// sigs-flags: --target klausscpu-none\nuse os;\nuse process;\nfn main() {}\n',
+    'sig_owner_views.kl': 'struct Q3 { v: [dyn]*u8 }\nstruct Q4 { v: Option<[dyn]*u8> }\nenum Q5 { A([dyn]*u8) }\nfn b1(x: *Option<[dyn]*u8>) {}\nfn b4(x: ()) {}\nfn main() {}\n',
+    'sig_use_device.kl': 'use board;\ndevice Rgb at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nfn main() {}\n',
+    'sig_device_use.kl': 'device Rgb at 0xF009_0000 {\n    reg ctl : RW u16 @ 0x00;\n}\nuse board;\nfn main() {}\n',
+    'sig_types.kl': "use cmp;\nstruct W<T> { x: T }\nstruct H<T> { a: T, s: String }\nfn a1(x: cmp) {}\nfn a2(x: f32) {}\nfn a3(x: Option) {}\nfn a4(x: Range) {}\nfn a5(x: box []const u8) {}\nfn a6(x: Range<i64, i64>) {}\nfn a7(x: Range<bool>) {}\nfn a8(x: Option<i64, i64>) {}\nfn a9<T>(x: T<i64>) {}\nfn a10(x: i64<u8>) {}\nfn a11(x: W<!>) {}\nfn a12(x: Option<!>) {}\nfn a13(x: Option<H<str>>) {}\nfn a14(x: *raw dyn Clone) {}\nfn a15(x: W<()>) {}\nvar g1: Option<[dyn]str> = None;\nvar g2: () = ();\nfn main() {}\nstruct VV<'a> { s: *'a str }\nfn a16(x: *[dyn]str) {}\nfn a17(x: Option<*Formatter>) {}\nfn a18(x: *raw VV) {}\nstruct Z1 { u: () }\nfn a19(x: [3]!) {}\n",
+    'sig_assoc_two_lts.kl': "struct T2<'a, 'b> { s: *'a str, t: *'b str }\ntrait It { type Item; fn get(self) -> i64; }\nimpl<'a, 'b> It for T2<'a, 'b> { type Item = *str; fn get(self) -> i64 { 0 } }\nstruct T3<'a, 'b> { s: *'a str, t: *'b str }\nimpl<'a, 'b> It for T3<'a, 'b> { type Item = Option<*u8>; fn get(self) -> i64 { 0 } }\nfn main() {}\n",
+    'sig_lifetimes.kl': "struct V<'a> { s: str }\nstruct T2<'a, 'b> { s: *'a str, t: *'b str }\ntrait Tr { fn f(self) -> i64; }\nimpl<'a: 'static> V<'a> { fn g(self) {} }\nimpl<'a: 'static> Tr for V<'a> { fn f(self) -> i64 { 0 } }\nimpl<'a> T2<'a, 'a> { fn h(self) {} }\nimpl Tr for V<'static> { fn f(self) -> i64 { 1 } }\nimpl V<'b> { fn k(self) {} }\nimpl<'a, 'c> V<'a> { fn m(self) {} }\nstruct T3<'_, 'b> { s: *'b str }\nstruct T4<'a, 'b> { s: *'c str }\nstruct T5<'a> { s: *'c str }\nfn p(x: T2<'static>) {}\nfn q(x: *'a 'b u8) {}\nfn r(x: str<'a, 'b>) {}\nfn s(x: V<'a, 'b>) {}\nimpl<'a> V<'a> { fn n<'a>(self) {} }\nfn u<'a: 'z>(x: *'a u8) {}\nfn main() {}\nstruct Z<'a> { t: T2<'a> }\nstruct Y { s: *'q str }\n",
+    'rv3_sub1.kl': 'trait Show { fn show(self) -> i64; }\nstruct P { x: i64 }\nimpl Show for P { fn show(self) -> i64 { self.x } }\nfn pick(a: str, b: str) -> str { a }\nfn main() { }\n',
+    # (Mutant M5: a view as a type argument, refused in an item that isn't
+    # pending; before, only a probe on the reviewer's machine caught it.)
+    'sig_view_type_arg.kl': 'struct W<T> { x: T }\nfn f(w: W<*i64>) -> i64 { 0 }\nfn g(w: Option<W<[]u8>>) {}\nfn main() {}\n',
+}
+FILES.update(SIGS)
+# MAJOR 2: layouts aren't compared yet (SELF_HOSTING_PLAN §11): these
+# programs print sizes, alignments and offsets, for SH2b2's hook A (klc's
+# folded constants) or SH3a0's dump to compare.
+LAYOUT = {
+    'layout_records.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): records, alignment and padding.\nstruct A { a: u8, b: u64, c: u16 }\nstruct B { a: u64, b: u8 }\nstruct C { a: u8, b: u16, c: u8, d: u32, e: u8 }\nstruct D { a: bool, b: f64, c: i32 }\nstruct E { }\nstruct F { x: E, y: u8 }\nstruct G { a: [3]u8, b: u16 }\nstruct H { a: [5]u16, b: [0]u64, c: u8 }\nstruct N1 { a: A, b: u8 }\nstruct N2 { a: u8, b: N1, c: [2]B }\nstruct P { s: str, n: i64, t: u8 }\nstruct Q { p: *raw u8, b: u8 }\nstruct R { v: [dyn]u32, b: bool }\nstruct T3 { t: (u8, u64, u16), u: (bool, bool) }\nfn main() {\n    print(size_of(A), " ", align_of(A), " ", offset_of(A, a), " ", offset_of(A, b), " ", offset_of(A, c), "\\n");\n    print(size_of(B), " ", align_of(B), " ", offset_of(B, b), "\\n");\n    print(size_of(C), " ", align_of(C), " ", offset_of(C, b), " ", offset_of(C, c), " ", offset_of(C, d), " ", offset_of(C, e), "\\n");\n    print(size_of(D), " ", align_of(D), " ", offset_of(D, b), " ", offset_of(D, c), "\\n");\n    print(size_of(E), " ", align_of(E), " ", size_of(F), " ", align_of(F), " ", offset_of(F, y), "\\n");\n    print(size_of(G), " ", align_of(G), " ", offset_of(G, b), "\\n");\n    print(size_of(H), " ", align_of(H), " ", offset_of(H, b), " ", offset_of(H, c), "\\n");\n    print(size_of(N1), " ", align_of(N1), " ", offset_of(N1, b), "\\n");\n    print(size_of(N2), " ", align_of(N2), " ", offset_of(N2, b), " ", offset_of(N2, c), "\\n");\n    print(size_of(P), " ", align_of(P), " ", offset_of(P, n), " ", offset_of(P, t), "\\n");\n    print(size_of(Q), " ", align_of(Q), " ", size_of(R), " ", align_of(R), " ", offset_of(R, b), "\\n");\n    print(size_of(T3), " ", align_of(T3), " ", offset_of(T3, u), " ", size_of((u8, u64)), " ", align_of((u16, u8)), "\\n");\n    print(size_of([7]A), " ", size_of([3][5]u16), " ", align_of([2]B), "\\n");\n}\n',
+    'layout_enums.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): enums, Option and Result.\nenum Small { A, B, C }\nenum Tagged: u16 { A = 1, B = 300 }\nenum Wide: i64 { Lo = -5, Hi = 9 }\nenum Pay { None, One(u8), Two(u64, u8), Three(u16, [3]u8) }\nenum Nest { A(Pay), B(u8) }\nstruct S { a: u8, b: u32 }\nenum Holds { X(S), Y([2]S), Z }\nfn main() {\n    print(size_of(Small), " ", align_of(Small), " ", size_of(Tagged), " ", align_of(Tagged), " ", size_of(Wide), "\\n");\n    print(size_of(Pay), " ", align_of(Pay), " ", size_of(Nest), " ", align_of(Nest), "\\n");\n    print(size_of(Holds), " ", align_of(Holds), "\\n");\n    print(size_of(Option<u8>), " ", size_of(Option<u64>), " ", align_of(Option<u64>), " ", size_of(Option<S>), " ", size_of(Option<*const u8>), "\\n");\n    print(size_of(Option<Option<u16>>), " ", size_of(Result<u8, u64>), " ", align_of(Result<u8, u64>), " ", size_of(Result<S, Pay>), "\\n");\n    print(size_of([4]Pay), " ", size_of(Option<[3]u16>), " ", size_of((Pay, u8)), "\\n");\n}\n',
+    'layout_repr.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): packed, align(N), unions,\n// bitfields, generic instances.\n#[repr(packed)]\nstruct Pk { a: u8, b: u64, c: u16 }\n#[repr(packed(2))]\nstruct Pk2 { a: u8, b: u64, c: u8 }\n#[repr(align(16))]\nstruct Al { a: u8 }\n#[repr(align(64))]\nstruct Al64 { a: u32, b: u8 }\nstruct InAl { c: u8, x: Al, d: u8 }\nunion U { a: u8, b: u64, c: [3]u16 }\nunion U2 { a: [5]u8, b: u32 }\nstruct HasU { t: u8, u: U, v: U2 }\nstruct Bits { a: u32 bits 3, b: u32 bits 5, c: u32 bits 30, d: u8 }\nstruct Bits2 { a: u8 bits 1, _: u8 bits 0, b: u8 bits 7, c: u16 bits 9 }\nstruct Pair<T> { a: u8, b: T }\nstruct Wrap<T> { x: [3]T, y: Pair<T> }\nfn main() {\n    print(size_of(Pk), " ", align_of(Pk), " ", offset_of(Pk, b), " ", offset_of(Pk, c), "\\n");\n    print(size_of(Pk2), " ", align_of(Pk2), " ", offset_of(Pk2, b), " ", offset_of(Pk2, c), "\\n");\n    print(size_of(Al), " ", align_of(Al), " ", size_of(Al64), " ", align_of(Al64), "\\n");\n    print(size_of(InAl), " ", align_of(InAl), " ", offset_of(InAl, x), " ", offset_of(InAl, d), "\\n");\n    print(size_of(U), " ", align_of(U), " ", size_of(U2), " ", align_of(U2), "\\n");\n    print(size_of(HasU), " ", align_of(HasU), " ", offset_of(HasU, u), " ", offset_of(HasU, v), "\\n");\n    print(size_of(Bits), " ", align_of(Bits), " ", offset_of(Bits, d), " ", size_of(Bits2), " ", align_of(Bits2), "\\n");\n    print(size_of(Pair<u64>), " ", offset_of(Pair<u64>, b), " ", size_of(Pair<u16>), " ", align_of(Pair<Al>), "\\n");\n    print(size_of(Wrap<u32>), " ", offset_of(Wrap<u32>, y), " ", size_of(Wrap<Pk>), " ", align_of(Wrap<Al64>), "\\n");\n    print(size_of(Option<Al>), " ", align_of(Option<Al>), " ", size_of([2]Al64), "\\n");\n}\n',
+    'layout_large.kl': '// Layouts (the SH2a1 built review\'s MAJOR 2): sizes near the limit (1 TiB).\nstruct Big { a: [1099511627776]u8 }\nstruct Big2 { a: [137438953472]u64 }\nstruct Arr { a: [1024][1024][1024]u8, b: u8 }\nenum E { A([1048576]u64), B(u8) }\nfn main() {\n    print(size_of(Big), " ", size_of(Big2), " ", size_of(Arr), " ", offset_of(Arr, b), " ", align_of(Arr), "\\n");\n    print(size_of(E), " ", align_of(E), "\\n");\n}\n',
+}
+FILES.update(LAYOUT)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
@@ -271,7 +311,15 @@ def write_all(dest):
 # The harness reports them apart, and fails if one stops differing (the
 # record would be stale).
 KNOWN = {
+    # (The SH2a1 built review's MINOR 4: klc's `size_align` multiplies an
+    # array's size in u128 without saturating, so [2^60][2^60][2^60]u8 is 0
+    # bytes in klc and too large in klk, which saturates. klc's bug is
+    # OPEN_ITEMS'; klk is right.)
+    ('sigs', 'huge.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
+    ('sigs', 'huge2.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
+    ('sigs', 'huge3.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
     ('ast', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('merged', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+    ('sigs', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
 }

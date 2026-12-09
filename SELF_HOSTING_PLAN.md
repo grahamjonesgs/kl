@@ -409,3 +409,106 @@ changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, p
   - **Determinism (design §2's first task):** the review ran `dump-hir` five times on 583 programs
     (release and debug), all stable; after the fix, 163 programs twice each with and without
     `--sigs`: 0 differences, 0 nonzero exits.
+
+## 11. SH2a1 as built (2026-12-09)
+
+Branch `sh2` (on 998f276, SH2a0-fix-3; main's merge commit cd0097a isn't in it, and sh2 merges
+onto it cleanly). Design R7's step a1: names' collection without the
+traits. klc isn't changed (SH3a0 owns src/dump_hir.rs meanwhile).
+
+- **klk, new files:** types.kl (types.rs less `LlLayouts`: the interner, `type_name`, `subst`, the
+  instances, the layouts, the view and owner predicates), hir.kl (hir.rs whole: arenas, `Plan`
+  interned as `PlanId`, the two statement walkers, `Program`, and names/regions.rs's `FnRegions` with
+  the `Program` methods that read it: `regions_of`, `sources_of`, `call_regions`, `call_sources`,
+  `unvouched_result`, `two_lts`, `split_leaves`, `split_ty`), ovf.kl, attrs.kl, cdata.kl, cabi.kl
+  (the checker half), device.kl (declarations), names.kl (`Globals` as `Names`, `resolve_in`, and
+  collect's steps), regions.kl (R1's a1: `DeclLts`, `check_items`, `of_fn`, `around`, `f8_sig`),
+  collect.kl (`collect`'s driver: the signatures, `c_names`, `c_globals`, `main`'s checks), and
+  dumphir.kl with `klk dump-hir --sigs`. R1's other a1 decisions are types.kl's `is_pva`,
+  `pva_writable`, `ro_pva`, `storable_arg` (plainargs' refusal) and `lt2u_mark`/`mark_views`.
+- **What SH2a1 leaves pending** (`pending a2|const own|lib LABEL` in klk's dump): every trait and
+  trait `impl` (and its methods); a type parameter's bounds and every `where` (the function, or each
+  method of a bounded `impl`, is pending); a trait object, a projection or a qualified path in a
+  signature; whether a type with an `impl Drop` or `impl Iterator` owns or iterates (`has_drop` and
+  `is_iterator` ask, and the asking item is pending); a non-literal array length (`const`). A pending
+  function's later checks (the one-input rule, `c_signature`, `test_signature`, its regions'
+  diagnostics) wait with it, and `main`'s "no `main`" waits while an item of the program's own is
+  pending (a trait step's refusal would silence it).
+- **klc's runtime text:** klk reads runtime/klrt.c from `KLK_RUNTIME`, else `LIB/../runtime/klrt.c`
+  (`cabi.reserved`'s names); klk's diagnostics have no quick fixes (SH2a0-f, accepted 2026-12-09).
+- **The harness, form `sigs`** (klk/tools/sigs.py; decided by Claude, for Graham to review): klc's
+  dump numbers instances, functions and parameters in the order its trait steps make them, so the
+  comparison is per item, keyed by name: declared structs and enums, functions with their regions,
+  globals, type parameters, devices and registers line by line less the id; klk's instances must be
+  among klc's (one way: klc's trait steps make more), and no id is compared but the declared
+  structs' and enums' (`struct-id`, `enum-id`, exactly), until SH2a2's whole `--sigs` and SH2d's id
+  tables (SH3 lowers in klc's id order); the methods, name tables, `main`, `broken`, `layouts_ready`
+  and `expansion_edges` less the pending or trait functions' entries. Pending items aren't compared,
+  and R2's check (klk/tools/tags.py, from klc's dumps) fails any pending item whose tags don't hold
+  its reason. Run on the programs, the review probes, the edge files, every 8th mutant and the
+  KLC_NO_I_LIBS/KLC_NO_J_LIBS slice. The diagnostics, as built, were compared as a subset in a
+  program with a pending item of its own; SH2a1-fix makes that per item (below).
+- **Result (oracle.sh, 2026-12-09):** 48,584 comparisons, all equal except the recorded pattern-depth
+  difference (limit 21, now listed for `sigs` too): tokens 7,540, ast 21,821, modules 5,502, merged
+  5,502, sigs 8,219. In `sigs`: 112,114 functions and 114,229 declared types compared; 13,749 of the
+  programs' own 31,785 functions pending (43%; R2's tags allow 14,320; 6,789 of the 13,749 only for a
+  bound), and the libraries' trait `impl` methods pending in every program; 3,335 diagnostics
+  compared exactly, over the 5,578 inputs compared exactly (1,803 of them with a diagnostic), and
+  2,640 inputs compared as a subset, in which 504 of klc's diagnostics were excused; R2's check
+  passes on every pending item. klk is 27,659 lines of Kl in 24 files; klc builds it in about 9 s.
+  (Numbers corrected by the built review's NIT 1.)
+
+### SH2a1-fix (the built review, 2026-12-09)
+
+The built review (~/.cache/kl-sh2a1-built-review/review.md): 0 BLOCKER, 2 MAJOR, 4 MINOR, 6 NIT,
+mergeable after the fixes. Fixed on `sh2` in SH2a1-fix-1 to -3; no klc change.
+
+- **MAJOR 1, diagnostics per item** (R3): a klc diagnostic klk lacks is excused only when it, or a
+  note of it, lies in the extent (klc's merged tree) of an item klk lists as pending, or it is "the
+  program has no `main` function" held back while an item of the program's own is pending. Every
+  other diagnostic is compared exactly, in klc's order and count, in every program; the review's
+  sub1.kl (a refusal of a non-pending function in a program with a trait) is now caught. A struct's
+  or enum's `#[derive]` is a trait step's: klk lists it `pending a2 derive NAME` (its item is still
+  compared).
+- **MAJOR 2, layouts aren't gated yet.** klc's `--sigs` prints no sizes, alignments or offsets, and
+  klc isn't changed in SH2a1, so types.kl's `size_align`, `record_layout` and the enum layouts are
+  compared only through what they refuse ("too large"). Mutant M3 (a record's alignment taken from
+  its last field) passes the gate today. A layout corpus is in the edge files (edge.py `LAYOUT`:
+  records with padding, nesting, arrays, tuples, enums with payloads, `Option` and `Result`,
+  `#[repr(packed)]`, `packed(2)`, `align(N)`, unions, bitfields, generic instances, sizes near 1 TiB;
+  each `main` prints `size_of`, `align_of` and `offset_of`): SH2b2's hook-A comparison will catch
+  layouts through klc's folded constants, or SH3a0's dump if it prints per-type layouts, whichever
+  lands first. Until then M3 isn't killed; the path that kills it is recorded here when it lands.
+- **MINOR 1, site coverage:** the sigs form reports the message sites of names.rs,
+  names/regions.rs and attrs.rs from klc's `sites` (a `#[track_caller]` function's site by its
+  message, as its line is its caller's), and `--coverage-exit` fails on any not reached nor listed.
+  Edge files (edge.py `SIGS`) reach 66 more, among them m2_around.kl, which kills mutant M2; the 7
+  left are in klk/tools/unreachable.txt with their reasons (the parser never builds them, or only
+  klc's libraries could). An edge file's first line `// sigs-flags: ...` passes dump-hir's flags
+  (`--target klausscpu-none`, `--lib`).
+- **MINOR 2:** klk prints `f8` and `marks lt2u` (R1's a1 answers). The marks, `j_lazy` and the
+  promoted entries are compared over klk's types in klc's order; F8 exactly, or klk's `true` implying
+  klc's while an item of the program's own is pending.
+- **MINOR 3:** an `impl N` label must be one of klc's `impl-id`s, a `derive N` one of klc's items
+  with `#[derive]`; the bounds tag matches a type parameter's bounds, not a lifetime's (`'b: 'a`).
+- **MINOR 4, a recorded difference:** klc's `size_align` multiplies an array's size in u128 without
+  saturating, so `[2^60][2^60][2^60]u8` is 0 bytes in klc (a soundness hole, OPEN_ITEMS) and too large
+  in klk, which saturates (`wide.mul_cap`). klk is right; huge.kl (and the review's huge2, huge3) are
+  in edge.KNOWN until klc is fixed.
+- **NITs:** 1 the numbers above; 2 the branch base above; 3 hir.kl has `shown_msg` and
+  `Program.regs`; 4 limit 27 reworded (a *writable* borrow); 5 the one-way instances and the ids
+  above; 6 the decisions' costs (OPEN_ITEMS' SH2a1 row).
+- **Result (oracle.sh --coverage-exit, 2026-12-09):** exit 0. 48,745 comparisons, all equal but the
+  recorded differences (the pattern depth, limit 21; huge.kl, huge2.kl, huge3.kl): tokens 7,579, ast
+  21,860, modules 5,524, merged 5,524, sigs 8,258. In `sigs`: 112,649 functions and 114,793 declared
+  types compared; 13,761 of the programs' own 31,883 functions pending; 4,091 diagnostics compared
+  exactly in 2,176 of 8,255 inputs, and 513 of klc's excused in 265 inputs (35 of them the held-back
+  "no `main`"). Message sites: lexer 15/15, parser 186 + 18 listed, loader 8/8, merge 15/15,
+  names.rs 117 + 2 listed, names/regions.rs 27 + 1, attrs.rs 27 + 4, none missing. (One edge file
+  added after the run, sig_view_type_arg.kl, is equal in every form.)
+- **The review's mutants, on a scratch copy of the fix's klk, through the sigs form:** M1 fails it
+  (tests/fail/modules_unknown_types), M2 (m2_around.kl), M4 (tests/fail/union_decl_errors.kl), M5
+  (sig_view_type_arg.kl, and the earlier review's probe f03_zip_alias_fn.kl), M6
+  (tests/run/array_sum.kl); a klk that skips the several-views refusal fails it on sub1.kl and on
+  tests/fail. M3 waits for the layout path (MAJOR 2 above).
+
