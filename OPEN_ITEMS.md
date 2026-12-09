@@ -3279,6 +3279,12 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **the delta board** (b974813 against 8f5a13d): 0 changed programs; native smoke 7/7;
   - **follow-ups:** SH2 gates klk's layouts with `--layouts` (kills the SH2a1 review's mutant M3); SH3's mono port needs KF1's `parts_too_large`.
 
+- **SH3a1 merged 2026-12-09** (main fast-forwarded to sh3 12ca141, then this record): klk/hirio.kl, the reader and printer of klc's raw dumps (SELF_HOSTING_PLAN §21 "SH3a1 as built"), `klk dump-hir --raw --from-dump X [--scramble SEED] [--src-dir D] [--libdir D]`, the `klk stage drops|mono|lower` skeleton, `stages.py roundtrip`, klk/tools/stage-edge/. klk/ and records only: klc, lib, runtime and tests unchanged;
+  - **the built review** (~/.cache/kl-sh3a1-review/review.md): 0 BLOCKER, 0 MAJOR, 6 MINOR, 5 NIT. The reviewer printed hirio's reading of klc's B dumps with SH2's own printer: equal to klc's dumps on 4,285 program×targets. Fixes 3514f58, 8f794ef, 12ca141: Program.texts loaded and checked by length and fnv; every interned unit, map, set and klk-only arena placed in seeded order (an unsorted-printer mutant now fails under seeds 1 and 2); one method per payload kind (11,250-term expressions read on 8 MB); stage-edge inputs; **the fix check:** 0 BLOCKER, 0 MAJOR, 1 MINOR (`Type.Erased` can be stored, via `TraitDef.view_targets`: the plan's claim corrected later, a probe added), 1 NIT; verdict approve;
+  - **round trip:** 18,042 dumps (6,014 program×targets, guide included) at B, C and D, byte-equal unscrambled and under seeds 1 and 2, source files read and checked;
+  - **deferred to SH2b1's merge:** MINOR 1 (hirio's RegAccess use follows sh2's `(lo, width)`: lo = klc's .0, width = .1), MINOR 6 (the dumphir cross-check as a gate; run once at that merge and recorded here), NITs 1, 2, 4 (types.K_*, lt2x_now into hir.kl, one printer or two);
+  - **follow-ups, SH3a1-f:** the `Type.Erased` probe in stage-edge and §21's text; the plans digest under seeds (diagnostic only).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
