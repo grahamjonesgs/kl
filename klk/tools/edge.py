@@ -232,6 +232,9 @@ REVIEW2 = {
     # qualified path's trait that isn't a name.
     'kf1_reach_qual_dot.kl': 'fn f(x: <i64 as Tr>) {}\nfn main() {}\n',
     'kf1_reach_qual_trait.kl': 'fn f(x: <i64 as 5>.A) {}\nfn main() {}\n',
+    # And, after KF1's second round of tests/ files, an `extern` variable's
+    # declaration without its `;`.
+    'kf1_reach_extern_semi.kl': 'extern let x: i64\nfn main() {}\n',
 }
 FILES.update(REVIEW2)
 
