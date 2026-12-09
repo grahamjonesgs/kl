@@ -369,8 +369,12 @@ fn stem(p: &Path) -> String {
 /// interrupts left off, would otherwise hang the suite).
 const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long klc may take to refuse a tests/fail program.
-const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long klc may take to refuse a tests/fail program: 30 s, 90 s for a
+/// debug klc (`cargo test` without `--release`). KF1's fix check: a debug
+/// klc took 26 s for fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11 (its
+/// time doubles per `.filter` of the chain, OPEN_ITEMS) and over 30 s under
+/// load.
+const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 
 /// Run a command to completion, as `Command::output`, but kill it after
 /// `limit`. Standard input is empty.

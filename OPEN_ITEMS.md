@@ -3295,9 +3295,11 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
 - **Known, not changed** (KF1's built review, NIT 3): a too-deep tuple pattern in a `match` arm gives a
   follow-on "expected a pattern", as `sync_arm` stops at the first depth-0 comma among the remaining
   closers. main does the same for a too-deep tuple expression in an arm; klc and klk agree.
-- **The debug suite's `fail/lt2w_fr1_g07_deep_ro_filters.kl` sits near its 30 s limit** (KF1): 22 s at
-  load 11, 17.5 s at load 2, killed at 30 s under load 28 (KF1's first debug run); it passed on a
-  quiet rerun. A slower debug klc, or a busy machine, would time it out.
+- **The debug suite's `fail/lt2w_fr1_g07_deep_ro_filters.kl` was killed at its 30 s limit** (KF1): a
+  debug klc took 17.5 s at load 2, 26 s at load 11 and over 30 s at load 28. Not load alone: klc's time
+  doubles per `.filter` of the chain, and the test is 18 deep, mono's limit (§2, "klc's time is
+  exponential in a `.filter` chain's depth"). tests/suite.rs gives a debug klc 90 s for a tests/fail
+  program (release keeps 30 s).
 - **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
   missing features: an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
   `hash.kl` with `collections`) fails closed only where names clash: README now says so.
@@ -3485,6 +3487,13 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   its use 0.56 s / 13 MB. Left as is (contrived; Graham accepted TH's
   compile cost): the fix is to answer facts between copies of one value
   from the value's own, by its `Vid`, rather than storing them.
+- **klc's time is exponential in a `.filter` chain's depth** (found by KF1's fix check, on main too;
+  ~/.cache/kl-kf1-review/slow/): each `.filter(...)` of a chain doubles the time, the
+  `Filter<Filter<...>, closure>` types apparently walked without sharing. Debug klc at load ~11: 12
+  filters 1.2 s, 14 3.0 s, 16 6.7 s, 17 12.5 s, 18 26.1 s; release klc 16 1.2 s, 17 1.8 s, 18 3.7 s
+  (main's 1.2, 1.75, 2.9 s). Mono's nesting limit of 18 bounds it, and
+  fail/lt2w_fr1_g07_deep_ro_filters.kl is exactly 18 deep: the debug suite gives tests/fail 90 s
+  (KF1), not 30. Not fixed; for Graham (a KF2, perhaps).
 - **Errors that hid each other** (main's, found by milestone TH's fifth
   verification; plan §31.6): `Loans::run` drops an error that another
   hides (`same`, `here` by priority, `mutual` by order), and three errors
