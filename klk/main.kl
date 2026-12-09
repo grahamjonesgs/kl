@@ -13,6 +13,7 @@ use parser;
 use modules;
 use merge;
 use types;
+use hir;
 
 let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n";
 
