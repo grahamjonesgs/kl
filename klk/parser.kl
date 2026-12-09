@@ -247,7 +247,7 @@ impl Parser {
             if !self.too_deep {
                 self.too_deep = true;
                 let at = self.span();
-                self.diags.error(at, format("this is nested too deeply: more than ", MAX_NESTING, " levels of expressions, blocks, types or `else if`s"));
+                self.diags.error(at, format("this is nested too deeply: more than ", MAX_NESTING, " levels of expressions, blocks, types, patterns or `else if`s"));
             }
             return false;
         }

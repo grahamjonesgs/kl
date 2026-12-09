@@ -251,7 +251,7 @@ impl Parser<'_> {
         if self.depth >= MAX_NESTING {
             if !self.too_deep {
                 self.too_deep = true;
-                self.diags.error(self.span(), format!("this is nested too deeply: more than {MAX_NESTING} levels of expressions, blocks, types or `else if`s"));
+                self.diags.error(self.span(), format!("this is nested too deeply: more than {MAX_NESTING} levels of expressions, blocks, types, patterns or `else if`s"));
             }
             return Err(());
         }

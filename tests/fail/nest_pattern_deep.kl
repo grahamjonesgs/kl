@@ -9,4 +9,4 @@ fn main() {
     print(y, "\n");
 }
 
-// error: nest_pattern_deep.kl:7:519: error: this is nested too deeply: more than 512 levels
+// error: nest_pattern_deep.kl:7:519: error: this is nested too deeply: more than 512 levels of expressions, blocks, types, patterns or `else if`s

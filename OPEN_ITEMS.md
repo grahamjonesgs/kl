@@ -3269,6 +3269,8 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   older sites for an unexpected character and a non-ASCII character literal, decoded the rest of the
   file to read one character. lexer.rs `char_at` reads at most 4 bytes (20,000 `\q` in 2.5 MB: 1.57 s →
   main's 0.04 s). klk's `char_at` already read one character. Suite job "lexer: many unknown escapes".
+- **"Nested too deeply" names patterns** (KF1's built review, NIT 2), in klc and klk: "more than 512
+  levels of expressions, blocks, types, patterns or `else if`s".
 - **"the bound is here" pointed at the wrong place** (§1h item 5's note; KF1's built review, MINOR 3):
   at the parameter's declaration (`K: Eq`, `<T>`) even when the unmet bound was written elsewhere, in a
   `where` or later in the `<...>`. names.rs `Globals::bound_spans` keeps each written bound's span, by
