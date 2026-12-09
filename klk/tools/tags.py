@@ -321,7 +321,10 @@ DYN_SIG = re.compile(rb'(?<![\w\[])dyn\s+[A-Za-z_(]')
 
 # `Self` outside an impl's own name (c's: generic and trait `Self`), and
 # closures (d's).
-C_BODY = re.compile(rb'\bSelf\b')
+# (`extend`'s and `extend_from_slice`'s library helpers: their type
+# arguments' refusals come from names.rs (U's rule), with no site tag; the
+# SH2b1 built review's MINOR 3.)
+C_BODY = re.compile(rb'\bSelf\b|\.\s*extend(?:_from_slice)?\s*\(')
 CLOSURE = re.compile(rb'(?:[(,=:\[{]|\breturn|\bmove|\bbox)\s*\|')
 
 
@@ -369,11 +372,22 @@ def source_tags(text):
     src = b'\n'.join([src] + others)
     # The program's enums (their variants, `E.V`) and top-level variables.
     names = re.findall(rb'^(?:pub\s+)?(?:extern\s+)?(?:shared\s+)?(?:let|var|enum)\s+([A-Za-z_]\w*)', src, re.M)
-    b2_names = re.compile(rb'(?<![\w.])(?:' + b'|'.join(re.escape(n) for n in names) + rb')\b') if names else None
+    b2_alts = [rb'(?<![\w.])(?:' + b'|'.join(re.escape(n) for n in names) + rb')\b'] if names else []
+    # A library enum's variants (`cpu.Sr.CYCLE`, klc's `table enum`), b2's:
+    # klc's HIR hides one under a call it refuses (`intrinsic_ok`, b1's,
+    # checks the arguments' values).
+    for en, vs in re.findall(r'^table enum \d+ EnumDef \{ name: "(?:[\w$]+\.)+(\w+)", .*?variants: \[(.*)$', text, re.M):
+        vn = re.findall(r'VariantDef \{ name: "(\w+)"', vs)
+        if vn:
+            b2_alts.append(rb'\b' + re.escape(en.encode()) + rb'\s*\.\s*(?:' + b'|'.join(re.escape(v.encode()) for v in vn) + rb')\b')
+    b2_names = re.compile(b'|'.join(b2_alts)) if b2_alts else None
     # c's: the methods of traits (`x.m()` found through a trait), the
     # inherent constants (`T.N`, globals `T::N`), the program's types
     # with a user index (`impl Index`).
-    alts = [rb'\.\s*' + re.escape(m.encode()) + rb'\s*\(' for m in set(re.findall(r'^  method "(\w+)" ', text, re.M))]
+    # (Not a name the program's own types have as an inherent function,
+    # `Shape::area`: such a call is b1's, the SH2b1 built review's MAJOR 2.)
+    inherent = {k.rsplit('::', 1)[1][:-1] for k, _ in blocks if re.fullmatch(r'"[A-Za-z_]\w*::\w+"', k)}
+    alts = [rb'\.\s*' + re.escape(m.encode()) + rb'\s*\(' for m in set(re.findall(r'^  method "(\w+)" ', text, re.M)) - inherent]
     alts += [rb'\b' + re.escape(a.encode()) + rb'\s*\.\s*' + re.escape(b.encode()) + rb'\b'
              for a, b in re.findall(r'^global \d+ "(?:[\w$]+\.)*(\w+)::(\w+)"', text, re.M)]
     alts += [rb'\b' + re.escape(t) + rb'\b' for t in re.findall(rb'^impl(?:\s*<[^>]*>)?\s+(?:[\w.]*\.)?(?:Index|IndexMut)\b[^\n]*?\bfor\s+(\w+)', src, re.M)]
@@ -386,6 +400,12 @@ def source_tags(text):
         sym = {b'Add': b'+', b'Sub': b'-', b'Mul': b'*', b'Div': b'/', b'Rem': b'%', b'BitAnd': b'&', b'BitOr': b'|', b'BitXor': b'^',
                b'Shl': b'<<', b'Shr': b'>>', b'Neg': b'-', b'Not': b'!'}[tr]
         alts.append(re.escape(sym))
+    # `==` and `!=` with a user `PartialEq`, the order with a user
+    # `PartialOrd`/`Ord` (W's user_ops: c's).
+    if re.search(rb'^impl\b[^\n{]*?\bPartialEq\b', src, re.M):
+        alts.append(rb'==|!=')
+    if re.search(rb'^impl\b[^\n{]*?\b(?:PartialOrd|Ord)\b', src, re.M):
+        alts.append(rb' (?:<=|>=|<|>) ')
     c_names = re.compile(b'|'.join(alts)) if alts else None
     # A struct's field of a `dyn` type: the struct is pending SH4b in klk
     # (klc's `{error}` when the trait is unknown), and so is a use of it.
@@ -476,14 +496,51 @@ SITE_FILES = {
     'src/check/coverage.rs': 'b2', 'src/check/option.rs': 'b2', 'src/check/float.rs': 'b2',
     'src/check/ranges.rs': 'b2', 'src/check/range_values.rs': 'b2', 'src/check/tuples.rs': 'b2',
     'src/check/assert.rs': 'b2', 'src/check/varargs.rs': 'b2', 'src/check/c_globals.rs': 'b2',
-    'src/check/cdata.rs': 'b2',
     'src/check/generic.rs': 'c', 'src/check/traits.rs': 'c', 'src/check/user_ops.rs': 'c',
     'src/check/convert.rs': 'c', 'src/check/plainargs.rs': 'c', 'src/check/callonly.rs': 'c',
     'src/check/viewparams.rs': 'c',
     'src/check/closures.rs': 'd', 'src/check/combinators.rs': 'd', 'src/check/iter_for.rs': 'd',
     'src/check/collect.rs': 'd', 'src/check/sorts.rs': 'd',
-    'src/check/dyn_.rs': 'SH4b', 'src/check/dyn_methods.rs': 'SH4b', 'src/names/dyntrait.rs': 'SH4b',
+    'src/check/dyn_.rs': 'SH4b', 'src/names/dyntrait.rs': 'SH4b',
 }
+# (The SH2b1 built review's MAJOR 1.) Files SH2b1 ported in part: b1's
+# functions' sites are b1's (no tag); the rest, by function, a later
+# step's. dyn_methods.rs is milestone E's `[dyn]T` methods: b1 up to the
+# library helpers' calls (from `fid.expect`), c's after. cdata.rs: b1's
+# `union_access`, `bit_fits` and `bitfield_no_view`; `union_compare`
+# (`==` on a union) b2's.
+PART_FILES = {
+    'src/check/dyn_methods.rs': ('let fid = fid.expect("a helper");', 'c'),
+}
+PART_FNS = {
+    'src/check/cdata.rs': {'union_compare': 'b2', 'holds_union': 'b2'},
+}
+_part_lines = {}
+
+
+def _file_lines(f):
+    if f not in _part_lines:
+        try:
+            _part_lines[f] = open(os.path.join(REPO, f)).read().split('\n')
+        except OSError:
+            _part_lines[f] = []
+    return _part_lines[f]
+
+
+def _fn_at(f, line):
+    name = None
+    for n, l in enumerate(_file_lines(f), 1):
+        if n > line:
+            break
+        m = re.match(r'^\s*(?:pub(?:\(\w+\))? )?fn ([a-z_0-9]+)', l)
+        if m:
+            name = m.group(1)
+    return name
+
+
+# A refusal's operand type in klc's message is built in (`i64`, `str`,
+# `[]u8`, `*T`, ...): b1's own refusal, not a user type's operators (c's).
+BUILTIN_SHOWN = re.compile(r'^(?:[iu](?:8|16|32|64|128)|isize|usize|bool|str|f64|String|Formatter|\(|\[|\*|!|\{error\})')
 # check.rs's functions a later step ports (the rest are b1's).
 CHECK_FNS = {
     'b2': ['pattern', 'struct_pattern', 'range_pattern', 'bind_name', 'match_expr', 'let_else', 'variant', 'find_variant',
@@ -494,7 +551,7 @@ CHECK_FNS = {
           'implicit_call_ok', 'targs_ok'],
     'd': ['closure', 'for_loop_iter'],
     'SH4b': ['wait_change', 'atomic', 'atomic_orders', 'ordering_const', 'reg_write', 'reg_read', 'reg_path',
-             'find_reg', 'intrinsic_ok', 'check_linux', 'trigger', 'write_value', 'warn_consuming', 'critical',
+             'find_reg', 'check_linux', 'trigger', 'write_value', 'warn_consuming', 'critical',
              'handler_body', 'misaligned', 'misaligned_no_view', 'shared_root', 'dyn_block', 'dyn_closure_hint'],
 }
 _check_map = None
@@ -528,10 +585,19 @@ def check_fn_at(line):
     return name
 
 
-def site_step(site):
+def site_step(site, msg=''):
+    """A diagnostic's step from where klc made it (`site`) and its message
+    (`msg`)."""
     f, _, ln = site.rpartition(':')
     if f in SITE_FILES:
         return SITE_FILES[f]
+    if f in PART_FILES and ln.isdigit():
+        mark, step = PART_FILES[f]
+        lines = _file_lines(f)
+        at = next((n for n, l in enumerate(lines, 1) if mark in l), None)
+        return step if at is not None and int(ln) > at else None
+    if f in PART_FNS and ln.isdigit():
+        return PART_FNS[f].get(_fn_at(f, int(ln)))
     if f == 'src/check.rs' and ln.isdigit():
         # A device register's refusals in b1's functions (`recv_not_place`'s
         # "register" case): the register paths are SH4b's. So are views
@@ -539,15 +605,17 @@ def site_step(site):
         ln_text = check_line(int(ln))
         if 'a device register' in ln_text or 'misaligned_no_view(' in ln_text or 'shared_no_view(' in ln_text:
             return 'SH4b'
+        # An operator refused on a type of the program's (or a type
+        # parameter): its message comes with user_ops.rs's helps (c's). On
+        # a built-in type it is b1's own refusal.
+        m = re.search(r"operator `[^`]*` can't be applied to (.*)$|^cannot \w+ a value of type (.*)$", msg)
+        if m:
+            t = m.group(1) or m.group(2)
+            return None if BUILTIN_SHOWN.match(t) else 'c'
         # "has no method": reached when no trait's method was found either,
-        # and method lookup through traits is c's.
-        # (So is an operator refused on a type, its message made just
-        # before: its user operators are.)
-        before = ' '.join(check_line(n) for n in range(int(ln) - 3, int(ln) + 1))
-        if re.search(r"can't be applied to|cannot \{what\} a value of type", before):
-            return 'c'
-        if re.search(r"has no method|self\.diags\.push\(d\.did_you_mean\(&field\.name, field\.span, (?:cands|seen)", ln_text) or (
-                'Diag::error(field.span, msg).note(None, note)' in ln_text):
+        # and method lookup through traits is c's. ("has no field" is
+        # b1's.)
+        if 'has no method' in msg or re.search(r'has no function `\w+` here', msg):
             return 'c'
         fn = check_fn_at(int(ln))
         for step, names in CHECK_FNS.items():
@@ -559,11 +627,14 @@ def site_step(site):
 def fn_site_tags(text):
     """Each function item's tags from its diagnostics' sites: {KEY: tags}."""
     sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', text, re.M)}
+    k = text.find('\ndiagnostics\n')
+    e = text.find('\nrendered\n', k) if k >= 0 else -1
+    msgs = re.findall(r'^diag \S+ \S+ \w+ (.*)$', text[k:e] if k >= 0 else '', re.M)
     out = {}
     for lab, a, b in re.findall(r'^item fn (.*) (\d+) (\d+)$', text, re.M):
         t = set()
         for n in range(int(a), int(b)):
-            s = site_step(sites.get(n, ''))
+            s = site_step(sites.get(n, ''), msgs[n] if n < len(msgs) else '')
             if s:
                 t.add(s)
         out[lab] = t

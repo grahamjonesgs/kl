@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""klk's stack frames (the SH2b1 built review's MINOR 4): each function's
+`sub $N, %rsp` from `objdump -d` of an x86-64 klk, largest first, and those
+on the recursive checking path (`Ck.expr` and what it recurses through).
+
+usage: frames.py KLK [--top N]"""
+import argparse
+import re
+import subprocess
+
+# The functions an expression's recursion passes through, one frame each
+# per level (`Ck.expr` dispatches to these).
+PATH = ['Ck.expr', 'Ck.expr_kind', 'Ck.binary', 'Ck.unary', 'Ck.call', 'Ck.path_call', 'Ck.addr_of', 'Ck.name',
+        'Ck.field_access', 'Ck.index', 'Ck.block', 'Ck.if_expr', 'Ck.match_expr', 'Ck.stmt']
+
+
+def frames(klk):
+    out = subprocess.run(['objdump', '-d', '--no-show-raw-insn', klk], capture_output=True, text=True, check=True).stdout
+    fn = None
+    seen = {}
+    for line in out.split('\n'):
+        m = re.match(r'^[0-9a-f]+ <(.*)>:$', line)
+        if m:
+            fn = m.group(1)
+            continue
+        m = re.search(r'sub\s+\$0x([0-9a-f]+),%rsp', line)
+        if m and fn and fn not in seen:
+            seen[fn] = int(m.group(1), 16)
+    return seen
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('klk')
+    ap.add_argument('--top', type=int, default=15)
+    a = ap.parse_args()
+    seen = frames(a.klk)
+    print(f'{len(seen)} functions with a frame; the largest:')
+    for f, v in sorted(seen.items(), key=lambda x: -x[1])[:a.top]:
+        print(f'  {v:7} {f}')
+    print('the recursive checking path:')
+    for p in PATH:
+        for f, v in sorted(seen.items()):
+            if f.endswith('check::' + p):
+                print(f'  {v:7} {f}')
+
+
+if __name__ == '__main__':
+    main()

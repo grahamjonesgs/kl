@@ -1858,12 +1858,19 @@ impl Ck {
         let id = self.declare(name.name, ty, mutable, name.span);
         self.f.local_info[id].static_str = static_str;
         if ext.len > 0 {
+            // (In front of what is already queued, as klc's `insert(k, s)`;
+            // the SH2b1 built review's NIT 3.)
             let first = ext[0];
+            var front: [dyn]i64 = [];
             for k in 1..ext.len {
-                self.f.pending_stmts.push(ext[k]);
+                front.push(ext[k]);
             }
             let last = self.hir.stmt(hir.Stmt.Let(id, value));
-            self.f.pending_stmts.push(last);
+            front.push(last);
+            for k in 0..self.f.pending_stmts.len {
+                front.push(self.f.pending_stmts[k]);
+            }
+            self.f.pending_stmts = front;
             return (self.hir.stmts[first], d);
         }
         (hir.Stmt.Let(id, value), d)
@@ -2396,7 +2403,19 @@ impl Ck {
             ast.ExprKind.AddrOf(x) => self.addr_of(x, expected, span),
             ast.ExprKind.Deref(x) => self.deref(x, expected, span),
             ast.ExprKind.Alloc(te, n) => self.alloc(te, n, span),
-            ast.ExprKind.Tuple(_) | ast.ExprKind.Range(_, _, _) | ast.ExprKind.Match(_, _, _) | ast.ExprKind.Try(_)
+            ast.ExprKind.Range(lo, hi, _) => {
+                // A range value is b2's, but an error in an end is the
+                // range's (klc's `{error}` with b1's report), as SH2b1-13's
+                // `insert`.
+                let a = self.expr(lo, None);
+                let b = self.expr(hi, None);
+                if self.ty_of(a) == types.ERROR || self.ty_of(b) == types.ERROR {
+                    return self.err(span);
+                }
+                self.pending("b2");
+                self.err(span)
+            }
+            ast.ExprKind.Tuple(_) | ast.ExprKind.Match(_, _, _) | ast.ExprKind.Try(_)
                 | ast.ExprKind.IfLet(_, _, _, _) | ast.ExprKind.WhileLet(_, _, _, _) | ast.ExprKind.LabeledBlock(_, _) => {
                     self.pending("b2");
                     self.err(span)
@@ -4752,8 +4771,20 @@ impl Ck {
         let ns = nsv[..];
         let bspan = self.ast_span(base);
         let k = self.g.key_sym(ns, bspan);
-        if self.g.enum_ids.get(&k).is_some() {
-            // (Variants: b2's; methods and constants: c's.)
+        if let Some(ep) = self.g.enum_ids.get(&k) {
+            // `E.f`, a function of an enum that isn't generic, as a value
+            // (`method_value`), as a struct's.
+            let eid = *ep;
+            let mk = hir.IdPair { a: eid * 2 + 1, b: field.name };
+            if let Some(fp) = self.g.methods.get(&mk) {
+                let fid = *fp;
+                if self.g.tys.enums[eid].params.len == 0 && self.g.funcs[fid].generics.len == 0 {
+                    return Some(self.method_value(fid, field, span));
+                }
+                self.pending("c");
+                return Some(self.err(span));
+            }
+            // (Variants: b2's; constants: c's.)
             self.pending("b2");
             return Some(self.err(span));
         }
@@ -4831,6 +4862,28 @@ impl Ck {
 
     /// Does any trait declare a constant or function `n` (which `T.n`
     /// may name: c's)?
+    /// `trait_named_const`, less the traits of other modules that aren't
+    /// `pub` (never in `traits_visible` at `at`).
+    fn trait_named_seen(self, n: str, at: Span) -> bool {
+        let here = self.g.mods.at(at.lo as i64);
+        for d in self.g.tys.traits.defs.iter() {
+            if !d.public && d.module != here {
+                continue;
+            }
+            for m in d.methods.iter() {
+                if m.name == n {
+                    return true;
+                }
+            }
+            for c in d.consts.iter() {
+                if c.name == n {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn trait_named_const(self, n: str) -> bool {
         for d in self.g.tys.traits.defs.iter() {
             for m in d.methods.iter() {
@@ -5828,6 +5881,21 @@ impl Ck {
     }
 }
 
+impl Ck {
+    /// Whether lib/slice.kl's helper of a `[dyn]T` method is loaded
+    /// (jlib.rs `dyn_fn`; `push` and `reserve` have none): klc's
+    /// `dyn_method` gives the call back to the field lookup when it isn't
+    /// (under `KLC_NO_I_LIBS`).
+    fn dyn_helper_loaded(var self, m: str) -> bool {
+        let h = if m == "truncate" || m == "clear" { "truncate" } else if m == "insert" { "rotate_in" } else { m };
+        if m == "push" || m == "reserve" {
+            return true;
+        }
+        let k = self.g.intern(format("$slice.", h)[..]);
+        self.g.func_ids.get(&k).is_some()
+    }
+}
+
 /// lib/slice.kl's helper of a `[dyn]T` method (jlib.rs `DYN_METHODS`).
 pub let DYN_METHODS: [10]str = ["push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice", "reserve"];
 
@@ -6437,6 +6505,9 @@ impl Ck {
         if let Some(sid) = self.struct_name(base) {
             return self.assoc_call(sid * 2, m, args, span);
         }
+        if let Some(eid) = self.enum_name_of(base) {
+            return self.assoc_call(eid * 2 + 1, m, args, span);
+        }
         let bspan = self.ast_span(base);
         let mname = format(self.text(m.name));
         let b = self.expr(base, None);
@@ -6505,7 +6576,7 @@ impl Ck {
                 return self.pend_args("c", args, span);
             }
             if let Type.Dyn(elem) = self.g.tys.ty(dt) {
-                if str_in(DYN_METHODS[..], mname[..]) {
+                if str_in(DYN_METHODS[..], mname[..]) && self.dyn_helper_loaded(mname[..]) {
                     return self.dyn_method(d, elem, bspan, m, args, span);
                 }
             }
@@ -6544,6 +6615,20 @@ impl Ck {
         let ps = self.g.tys.list(self.g.funcs[fid].params[..]);
         let ty = self.g.tys.mk(Type.Fn(ps, self.g.funcs[fid].ret));
         self.mk(hir.ExprKind.FuncRef(fid, types.NIL), ty, span)
+    }
+
+    /// The enum `e` names (a name that isn't a local's).
+    fn enum_name_of(var self, e: i64) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let ns = format(self.text(n));
+        let k = self.g.key_sym(ns[..], self.ast_span(e));
+        match self.g.enum_ids.get(&k) {
+            Some(ep) => Some(*ep),
+            None => None,
+        }
     }
 
     /// `struct_name`: the struct `e` names (a name that isn't a local's).
@@ -6626,7 +6711,12 @@ impl Ck {
             let eid = *ep;
             let o = eid * 2 + 1;
             let mk = hir.IdPair { a: o, b: m.name };
-            if self.g.methods.get(&mk).is_some() {
+            if let Some(fp) = self.g.methods.get(&mk) {
+                // `Enum.f(...)`: a function of an enum that isn't generic is
+                // b1's (`assoc_call`), as a struct's is.
+                if self.g.tys.enums[eid].params.len == 0 && self.g.funcs[*fp].generics.len == 0 {
+                    return None;
+                }
                 return Some(format("c"));
             }
             if mname == "from_int" {
@@ -6666,7 +6756,9 @@ impl Ck {
                 if ns == "f64" && mname == "from_bits" {
                     return Some(format("b2"));
                 }
-                return Some(format(if self.trait_named_const(mname[..]) { "c" } else { "b2" }));
+                // (A trait of another module's that isn't `pub` isn't seen
+                // here, `traits_visible`: then klc's float.rs refuses it.)
+                return Some(format(if self.trait_named_seen(mname[..], m.span) { "c" } else { "b2" }));
             }
         }
         if self.param_named(ns[..]) {
@@ -7010,9 +7102,52 @@ impl Ck {
             return self.err(span);
         }
         let gives = m == "pop" || m == "remove" || m == "swap_remove" || m == "extend_from_slice" || m == "extend";
-        if (elem == types.STR || self.g.tys.lts_elem(elem)) && gives {
-            // (Refusals of the helpers' calls: with them, c's.)
-            return self.pend_args("c", args, span);
+        // `[dyn]str`: only what moves elements by swaps and drops.
+        if elem == types.STR && gives {
+            let v = self.text_or(bspan, "v");
+            let help = if m == "pop" {
+                format("read the last one first, then shorten it: `let s = ", v, "[", v, ".len - 1]; ", v, ".truncate(", v, ".len - 1);`")
+            } else if m == "extend_from_slice" {
+                format("`push` each: `for x in xs { ", v, ".push(x); }`")
+            } else if m == "extend" {
+                format("`push` each: `for x in it { ", v, ".push(x); }`, or `collect` into a new `[dyn]str`")
+            } else {
+                format("read it first, then remove it in a `[dyn]` of another element type, or rebuild `", v, "` with `push`")
+            };
+            let what = if m == "extend_from_slice" { "can't copy elements into a `[dyn]str`" } else if m == "extend" { "can't move elements into a `[dyn]str`" } else { "can't give out an element of a `[dyn]str`" };
+            self.diags.push(Diag.error(name.span, format("`", m, "` ", what))
+                .note(None, format("klc's library moves elements as a type parameter, which a `str` can't be"))
+                .help(help));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        // A `[dyn]` holding views: what gives an element out of klc's
+        // library, or takes elements in through a template.
+        if self.g.tys.lts_elem(elem) && gives {
+            let es = self.show(elem);
+            let v = self.text_or(bspan, "v");
+            let owning = self.g.tys.owns(elem);
+            let help = if m == "pop" && owning {
+                format("use the last one through a view first (`let x = &", v, "[", v, ".len - 1];`), then shorten it: `", v, ".truncate(", v, ".len - 1);`")
+            } else if m == "pop" {
+                format("read the last one first, then shorten it: `let x = ", v, "[", v, ".len - 1]; ", v, ".truncate(", v, ".len - 1);`")
+            } else if (m == "extend" || m == "extend_from_slice") && owning {
+                format("build each new element and `push` it into `", v, "`")
+            } else if m == "extend" {
+                format("`push` each element into `", v, "` where it is made")
+            } else if m == "extend_from_slice" {
+                let a = if args.len > 0 { self.text_or(self.ast_span(self.ids_at(args, 0)), "xs") } else { format("xs") };
+                format("`push` each, by index: `for i in 0..", a, ".len { ", v, ".push(", a, "[i]); }`")
+            } else if owning {
+                format("use it through a view first (`&", v, "[i]`), then rebuild `", v, "` with `push`, or `truncate` it")
+            } else {
+                format("read it first (`", v, "[i]`), then rebuild `", v, "` with `push`, or `truncate` it")
+            };
+            self.diags.push(Diag.error(name.span, format("`", m, "` can't move elements of a `[dyn]", es, "`: they hold views"))
+                .note(None, format("klc's library moves elements as a type parameter, which a value holding views can't be yet: klc couldn't follow their views through it"))
+                .help(help));
+            self.exprs_none(args);
+            return self.err(span);
         }
         let place = match self.kind_of(x) {
             hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,

@@ -191,6 +191,11 @@ def compare(klc_out, klk_out, stats=None):
                 # (A measurement: a pending function that only its source's
                 # tags allow, `source_tags`' loosening.)
                 b = _digest_base.get(dm.group(1)) if dm else tb.get(x[0])
+                # (The SH2b1 built review's MINOR 5: how many carry their
+                # own step's tag among klc's HIR or site tags, not only a
+                # later one, so a drift towards loose passes shows.)
+                if why in (b or set()):
+                    st['exact'] = st.get('exact', 0) + 1
                 if not any(s in tags.later_or_equal(why) for s in (b or set())):
                     st['src only'] = st.get('src only', 0) + 1
                     st['src only ' + why] = st.get('src only ' + why, 0) + 1
@@ -218,6 +223,13 @@ def compare(klc_out, klk_out, stats=None):
     reached = st.setdefault('sites', set()) if stats is not None else set()
     i1 = {lab: (a, b) for lab, a, b in it1}
     i2 = {lab: (a, b) for lab, a, b in it2}
+    # (The SH2b1 built review's NIT 4: R3 compares a function item's
+    # diagnostics only. klk's diagnostics outside every item are counted,
+    # so a misattributed one shows.)
+    inside = set()
+    for a_, b_ in i2.values():
+        inside.update(range(a_, b_))
+    st['diag outside'] = st.get('diag outside', 0) + sum(1 for n in range(len(d2)) if n not in inside)
     for key in sorted(checked):
         lab = 'fn ' + key[1:-1].replace('\\"', '"').replace('\\\\', '\\')
         r1, r2 = i1.get(lab), i2.get(lab)
