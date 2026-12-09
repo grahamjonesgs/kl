@@ -123,7 +123,9 @@ impl Canon {
             return format(base, "<", self.tys_list(t, i.args), ">");
         }
         if let Some(c) = t.structs[id].closure {
-            return format("{closure ", t.closures[c].shown, "}");
+            // By its body's key, `main.{closure#0}`, as dump_hir.rs:240 does
+            // (`shown`, `{closure@main.kl:12:15}`, is the messages').
+            return format("{closure ", t.closures[c].key, "}");
         }
         if t.structs[id].tuple {
             var fs: [dyn]i64 = [];
@@ -554,7 +556,7 @@ pub fn sigs(o: *String, c: *Collected, layouts: bool) {
         }
         append(o, "] allow_zero ", t.structs[id].allow_zero, " closure ");
         match t.structs[id].closure {
-            Some(k) => append(o, t.closures[k].shown),
+            Some(k) => append(o, t.closures[k].key),
             None => append(o, "-"),
         }
         append(o, " views ", t.structs[id].views, " span ");
