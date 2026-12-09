@@ -2397,6 +2397,8 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
         return;
     }
     let mut insts = Vec::new();
+    // (Each bound's own span, for "the bound is here", KF1.)
+    let mut at: Vec<(TraitId, Span)> = Vec::new();
     for b in &w.bounds {
         if g.trait_named(&b.name.name, b.name.span).is_none() {
             g.trait_ref(&b.name, "bound", diags);
@@ -2407,6 +2409,7 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
                 diags.push(drop_bound(b.span, "a bound"));
                 continue;
             }
+            at.push((i.trait_, b.span));
             insts.push(i);
             insts.extend(extra);
         }
@@ -2444,7 +2447,8 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
                     g.params[p].written.push(i.trait_);
                 }
                 g.params[p].written_insts.push(i.clone());
-                g.bound_spans.entry((p, i.trait_)).or_insert(w.span);
+                let span = at.iter().find(|(t, _)| *t == i.trait_).map_or(w.span, |x| x.1);
+                g.bound_spans.entry((p, i.trait_)).or_insert(span);
             }
             g.bound_param(p, insts, w.span, 0, diags);
         }

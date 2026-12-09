@@ -1,5 +1,6 @@
 // "the bound is here" points at the bound that isn't met: in the `<...>`,
-// in a `where`, or in a method's `where` that binds its `impl` (KF1, the
+// in a `where` (the bound, not the whole predicate: the fix check's NIT
+// C), or in a method's `where` that binds its `impl` (KF1, the
 // built review's MINOR 3, OPEN_ITEMS §1h item 5). It pointed at the
 // parameter's declaration, `T` or `K: Eq`, where no such bound is written.
 struct M<K, V> { k: [dyn]K, v: [dyn]V }
@@ -9,17 +10,22 @@ impl<K: Eq, V> M<K, V> {
 }
 fn f<T>(x: T) -> i64 where T: Copy { 1 }
 fn g<T: Eq + Copy>(x: T) -> i64 { 1 }
+fn h<T>(x: T) -> i64 where T: Eq + Copy { 1 }
 fn main() {
     let m: M<String, i64> = M.new();
     let s = format("a");
     print(f(s), "\n");
     let t = format("b");
     print(g(t), "\n");
+    let r = format("c");
+    print(h(r), "\n");
 }
 
-// error: bound_note_span.kl:13:29: error: `String` isn't `Copy`, which `M.new` needs of `K`
-// error: bound_note_span.kl:8:40: note: the bound is here
-// error: bound_note_span.kl:15:11: error: `String` isn't `Copy`, which `f` needs of `T`
-// error: bound_note_span.kl:10:28: note: the bound is here
-// error: bound_note_span.kl:17:11: error: `String` isn't `Copy`, which `g` needs of `T`
-// error: bound_note_span.kl:11:14: note: the bound is here
+// error: bound_note_span.kl:15:29: error: `String` isn't `Copy`, which `M.new` needs of `K`
+// error: bound_note_span.kl:9:43: note: the bound is here
+// error: bound_note_span.kl:17:11: error: `String` isn't `Copy`, which `f` needs of `T`
+// error: bound_note_span.kl:11:31: note: the bound is here
+// error: bound_note_span.kl:19:11: error: `String` isn't `Copy`, which `g` needs of `T`
+// error: bound_note_span.kl:12:14: note: the bound is here
+// error: bound_note_span.kl:21:11: error: `String` isn't `Copy`, which `h` needs of `T`
+// error: bound_note_span.kl:13:36: note: the bound is here

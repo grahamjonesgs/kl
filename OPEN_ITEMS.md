@@ -3275,8 +3275,9 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
 - **"the bound is here" pointed at the wrong place** (§1h item 5's note; KF1's built review, MINOR 3):
   at the parameter's declaration (`K: Eq`, `<T>`) even when the unmet bound was written elsewhere, in a
   `where` or later in the `<...>`. names.rs `Globals::bound_spans` keeps each written bound's span, by
-  (parameter, trait): the bound in the `<...>` (`Copy` of `T: Eq + Copy`) or the `where` predicate
-  (`K: Copy` of a method's `where` that binds its `impl`); the note points there (generic.rs
+  (parameter, trait): the bound in the `<...>` (`Copy` of `T: Eq + Copy`) or in a `where`
+  (`Copy` of a method's `where K: Copy` that binds its `impl`; the bound, not the whole predicate,
+  since KF1-18); the note points there (generic.rs
   `bound_at`), else at the declaration as before. tests/fail/bound_note_span.kl; the note in
   traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: SH2's names.kl and traits.kl
   record the same spans; the note itself comes with the checker's port.
