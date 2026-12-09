@@ -3202,6 +3202,16 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **cmp.py against main d2b4fe1:** 3,026 programs, 17,982 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes; the language server's diagnostics and quick fixes unchanged on 238 tests/fail programs;
   - **the oracle:** tokens, ast, modules and merged all equal (40,331 comparisons; the recorded pattern-depth difference); merge's 15 message sites reached; the pending-tag script (design R2) lands with SH2a1; awaiting its built review.
 
+- **SH2a0 merged 2026-12-09** (main fast-forwarded to sh2 998f276, then this record): klc's oracles for klk's checker, and klk's merge (SELF_HOSTING_PLAN §4 SH2, §10 "SH2a0 as built"), under the lighter process:
+  - **klc (hidden, no behaviour change):** `Diag::site` via `#[track_caller]` (in no `==`, hash, sort, dedup, render or language-server output); `klc dump-ast --merged [--digest-builtin] [--sites]`; `klc dump-hir [--sigs] [--digest-builtin] [--target] [--mmio] [--lib] [--test]` (src/dump_hir.rs) at hook A (before `callonly::analyse`) and hook B (before `hoist_lends`): types by structure, tables in id order, R1's answers (LT2u marks, `j_lazy`/promoted `order_key`, regions in full with `sources`/`all_static`/`any_obj`, `Admitted` in full, at B `lt2x`, `f8_fns`, `f8_fn`), phase counts, a diagnostics range for every item kind, sites. The hooks are inert unless dumping;
+  - **klk/:** merge.kl (modules.rs's `merge`, `use m.{a}`, clashes, `check_ref`, the Rewriter), `suggest` in diag.kl; `klk dump-ast --merged`; the harness's `merged` form and merge site coverage (15/15) from klc's `--sites`;
+  - **the built review** (~/.cache/kl-sh2a0-built-review/review.md): 0 BLOCKER, 1 MAJOR (dump-hir left out the type effects and answers R1 moves into SH2), 1 MINOR (per-item ranges missed `let`/extern globals, handlers and item-level passes), 9 NIT (incl. a surviving merge.kl mutant, killed by edge files mod_pub12/13). Fixes SH2a0-fix-1..3 (4dfdc38, b6bd620, 998f276); **the fix check:** 0/0/0, 2 optional NITs (A: the marks are read through accessors, not destructured; B: hook B repeats `Admitted::lt2x`'s formula); verdict mergeable;
+  - **cmp.py against main d2b4fe1** (at 998f276): 3,026 programs, 17,982 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes (the reviewer's own samples of 605 programs, twice, agree); run output: the same 11 noise programs; klc speed unchanged; language-server replies identical on 238 tests/fail programs;
+  - **the full checks at 998f276:** release and debug 406 unit and 15,801 suite tests passed; ir.sums unchanged; kits exit 0;
+  - **the harness:** 40,365 comparisons (tokens, ast, modules, merged), all equal except nest_pattern_25000 (limit 21); dump-hir deterministic over 370 programs × 5 runs;
+  - **the delta board** (2c12ab3 and again at the fix head): 0 changed programs; native smoke 7/7;
+  - **follow-ups, SH2a0-f:** NITs A and B; klk reads runtime/klrt.c from disk for `cabi.reserved` (klc embeds it; SH4 with limit 18); klk's diagnostics keep no quick fixes (the dump doesn't print them).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
