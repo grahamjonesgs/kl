@@ -3154,6 +3154,23 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     and klk and klc agree up to the shared limit. SH4 needs it or a measured stack on the board
     (SELF_HOSTING_PLAN §4 SH4). (klk/parser.kl `pattern`.)
 
+Found at SH2's design (klk's checker, 2026-12-08; probes ~/.cache/kl-sh2-tmp/probes/, the review's
+~/.cache/kl-sh2-review/probes/); none blocks, and Graham (2026-12-09) chose no language work for them now:
+
+22. **klc emits no `llvm.lifetime` markers**, so a function's frame holds every local and temporary of
+    every arm at once: a 150-arm `match` had a 24 KB frame and recursed 345 levels on 8 MB (each arm
+    outlined into a method: 37,381). Markers on single-block temporaries gave the same function a
+    136-byte frame (the review's measurement), but they change every program's IR (a governing-rule
+    exception, sensible only before SH3). klk's recursive dispatchers only dispatch: each arm is a method.
+23. **No `checked_*` integer methods and no `i128`/`u128`** (Kl's integers wrap, so klc's `wrapping_*`
+    are plain operators): klc's ~30 `checked_*` calls and its i128 ranges go through klk's ovf.kl.
+24. **`|` alternatives can't bind names** (`Slice(e, _) | Ptr(e, _) => ...`; klc has ~217 such arms):
+    duplicated arms or a helper.
+25. **No let-chains**: `if let Some(x) = o && x > 2` parses as `let Some(x) = (o && x > 2)` (klc has ~123):
+    nested `if`s.
+Also used, not new: no `Rc`/`RefCell` (§2 of SELF_HOSTING_PLAN: klk's checker is one owner with ids) and
+no ordered map (the SH0 list below).
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`

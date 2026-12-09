@@ -107,6 +107,16 @@ estimates in lines of Kl, tests not counted.
 - **Oracle:** a typed-HIR dump from both compilers. Type errors match klc's
   texts for tests/fail programs whose refusal comes from typing.
 - **Exit:** the same typed HIR on every program klc accepts.
+- **Scope note (Graham, 2026-12-09; design ~/.cache/kl-sh2-tmp/sh2-design.md, reviewed):** the Rust
+  in scope is ~37,000 lines (names, names/traits, types.rs and the messages were missing from the
+  estimate above), so SH2 is **≈ 43,000 lines of Kl** (the review's ~46,000, less the ~3,000 deferred).
+  **Shortest route to SH4:** SH2 builds first what klk's own source and the libraries it loads need
+  (generics, traits, closures, iterators, f64, FFI); `dyn` (check/dyn_.rs, dyn_methods.rs,
+  names/dyntrait.rs) and the machine part (devices, registers, handlers, atomics, waits) move to
+  **SH4b**, after SH4. The SH5-file functions SH2 code branches on (regions' `of_fn`/`around`/`f8_sig`,
+  plainargs' `admit_*`, callonly's `pending_arg`, viewparams' `view_pending`, `lt2u::mark`) are ported
+  up to their answers and type effects; only their records are SH5's. Steps SH2a0 (klc's dump, landed
+  alone with cmp.py 0/0/0), a1, a2, b1, b2, c, d, each with its own built review.
 
 ### SH3: mono and lowering to LLVM IR (≈ 10,000–15,000)
 - Monomorphisation, drops, closures, `dyn` vtables, the runtime calls, the C
@@ -114,6 +124,13 @@ estimates in lines of Kl, tests not counted.
 - **Oracle:** tests/ir.sums. klk's IR must be byte-identical to klc's for
   each program and target (x86_64-linux, klausscpu-linux, klausscpu-none).
 - **Exit:** tests/run passes with identical IR on all three targets.
+- **The drop half (Graham, 2026-12-09):** automatic drops are planned by borrow.rs (`borrow::check`
+  returns `drops::analyse`'s plans; `drops::apply` writes them into the HIR), after hoist.rs rewrites
+  the HIR. SH3 therefore ports hoist.rs, `number_exits`, drops.rs and borrow.rs's CFG builder and
+  move/drop-plan half (not the loans, the borrow checking or their messages, which stay SH5's), so
+  that SH3 and SH4 reach identical IR. Mono re-runs that half on instances (mono.rs `check_funcs`).
+  Adds ~3,000–4,000 lines. `dyn`'s vtables (mono_dyn.rs, lower/dyn_.rs) and the machine's lowering
+  move to SH4b.
 
 ### SH4: the fixed point
 - The Rust klc builds klk (stage 1); stage 1 builds klk (stage 2); stage 2
@@ -134,6 +151,14 @@ estimates in lines of Kl, tests not counted.
   deep), or klk's limit measured on the board.
 - **Exit:** the fixed point on the PC and on the board; klk's build time
   measured against klc's.
+
+### SH4b: `dyn` and the machine, after the fixed point
+- What SH2 and SH3 deferred (Graham, 2026-12-09): trait objects (check/dyn_.rs, dyn_methods.rs,
+  names/dyntrait.rs, mono_dyn.rs, lower/dyn_.rs) and the machine (devices, registers, `wait`,
+  atomics, `critical`, intrinsics, interrupt and `every` handlers, `contexts`, and their lowering).
+  Neither klk nor a library it loads uses them. ≈ 3,000 lines in the checker, more in lowering.
+- **Oracle:** SH2's and SH3's, with their "deferred" pending reasons removed.
+- **Exit:** SH2's and SH3's exits on every program.
 
 ### SH5: ownership, borrowing and lifetimes (≈ 25,000–35,000)
 - own.rs, borrow.rs, loans.rs, lifetimes, regions and every LT and VB rule,
@@ -184,6 +209,16 @@ estimates in lines of Kl, tests not counted.
    Sonnet for library, tooling, tests and measurement, Opus for reviews and
    the compiler core.
 
+**Graham, 2026-12-08/09 (SH2's design review):**
+6. **Shortest route to SH4:** SH2 builds first what klk's source and its libraries need; `dyn` and the
+   machine part move to SH4b (§4).
+7. **SH3 ports the drop half** of borrow.rs with hoist.rs and drops.rs (§4 SH3).
+8. **No language work now:** let-chains, `|` alternatives that bind names, checked integer methods and
+   LLVM lifetime markers stay recorded costs (OPEN_ITEMS §1h 22–25); klk's recursive dispatchers only
+   dispatch (each arm a method).
+9. **klc's oracle change** (`Diag.site`, `dump-ast --merged`, `dump-hir`) approved, landed alone as
+   SH2a0 with its own cmp.py run and both suites.
+
 Still open, to ask when they come up:
 - a language freeze during SH5, or dual landing;
 - whether SH6 (tools, and replacing klc) is in scope;
@@ -196,9 +231,10 @@ Still open, to ask when they come up:
 |---|---|---|
 | SH0 library | 800–1,500 | main today (`StrMap`: owned keys, `str` lookups) |
 | SH1 front end | 6,000–9,000 | SH0; LT1p-c for `&lexer` |
-| SH2 types | 12,000–18,000 | SH1; names as `StrSet` ids (not `str`-keyed tables) |
-| SH3 mono and IR | 10,000–15,000 | SH2 |
+| SH2 types | ≈ 43,000 (was 12,000–18,000) | SH1; names as `StrSet` ids (not `str`-keyed tables) |
+| SH3 mono and IR | 13,000–19,000 (with the drop half) | SH2 |
 | SH4 fixed point | small | SH3 |
+| SH4b `dyn`, machine | ≈ 3,000 + lowering | SH4 |
 | SH5 ownership | 25,000–35,000 | SH4 |
 | SH6 tools | 10,000+ | SH5 |
 
