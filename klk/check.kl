@@ -27,6 +27,7 @@ use uses;
 use cover;
 use dump;
 use traits;
+use jlib;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -4969,14 +4970,29 @@ impl Ck {
                 }
             }
         }
-        if self.builtin_or_range(self.ty_of(b0)) {
-            // (`Option`'s and `Result`'s fields, a range's: b2's.)
-            self.pending("b2");
-            return self.err(span);
+        if !call && self.builtin_receiver(self.ty_of(b0)).is_some() {
+            return self.builtin_field(b0, field, span);
         }
         let b = self.auto_deref(b0);
         let bt = self.ty_of(b);
-        if self.builtin_or_range(bt) {
+        if self.g.tys.range_of(bt).is_some() {
+            if let Some(x) = self.range_field(b, field, call, span) {
+                return x;
+            }
+        }
+        if call {
+            if let Type.Struct(id) = self.g.tys.ty(bt) {
+                if let Some(g) = self.g.tys.structs[id].generic {
+                    if self.g.tys.has_param(g.t) {
+                        let shown = self.show(bt);
+                        self.error(field.span, format("`", fname, "` of ", types.a_code(shown[..]), " needs its ends to be of an integer type, and a type parameter can't promise that"));
+                        return self.err(span);
+                    }
+                }
+            }
+        }
+        if self.builtin_receiver(bt).is_some() {
+            // (A call through an `Option`'s field: no such field.)
             self.pending("b2");
             return self.err(span);
         }
@@ -6488,8 +6504,28 @@ impl Ck {
                 return self.err(span);
             }
         }
-        if self.builtin_or_range(bt) || self.builtin_or_range(inner) || inner == types.F64 {
-            // (Option's, Result's, ranges' and f64's methods: b2's.)
+        // Each built-in type's methods act as inherent ones; another name
+        // goes on to the traits (c's), else to the type's own message.
+        if let Some((bk, _)) = self.builtin_receiver(bt) {
+            let own = str_in(builtin_methods(bk)[..], mname[..]);
+            if own || is_combinator(bk, mname[..]) || !self.trait_named_const(mname[..]) {
+                return self.builtin_method(b, bspan, m, args, span);
+            }
+            return self.pend_args("c", args, span);
+        }
+        if let Some(ri) = self.range_receiver(bt) {
+            let own = (str_in(range_methods(ri.b)[..], mname[..]) && mname != "rev") || mname == "start" || mname == "end";
+            if own || !self.trait_named_const(mname[..]) {
+                if mname == "unzip" {
+                    // (`unzip_call`: collect.rs, d's.)
+                    return self.pend_args("d", args, span);
+                }
+                return self.range_method(b, bspan, m, args, span);
+            }
+            return self.pend_args("c", args, span);
+        }
+        if inner == types.F64 {
+            // (f64's methods: float.rs, b2's.)
             return self.pend_args("b2", args, span);
         }
         if let Some(o) = owner_of(&self.g.tys, bt) {
@@ -10169,5 +10205,449 @@ impl Ck {
         let a2 = self.hir.arm(l2, None, early);
         let al = self.hir.list([a1, a2][..]);
         self.mk(hir.ExprKind.Match(s, al), t, span)
+    }
+}
+
+pub let OPTION_METHODS: [5]str = ["is_some", "is_none", "unwrap", "expect", "unwrap_or"];
+pub let RESULT_METHODS: [6]str = ["is_ok", "is_err", "unwrap", "unwrap_err", "expect", "unwrap_or"];
+pub let OPTION_J: [11]str = ["map", "map_or", "map_or_else", "and_then", "or_else", "unwrap_or_else", "ok_or", "ok_or_else", "filter", "is_some_and", "is_none_or"];
+pub let RESULT_J: [11]str = ["map", "map_err", "map_or", "map_or_else", "and_then", "or_else", "unwrap_or_else", "is_ok_and", "is_err_and", "ok", "err"];
+
+/// `Option`'s or `Result`'s own methods (`builtin_method`'s).
+pub fn builtin_methods(b: types.Builtin) -> [dyn]str {
+    var out: [dyn]str = [];
+    match b {
+        types.Builtin.Option => for m in OPTION_METHODS.iter() {
+            out.push(*m);
+        },
+        types.Builtin.Result => for m in RESULT_METHODS.iter() {
+            out.push(*m);
+        },
+    }
+    out
+}
+
+/// combinators.rs `is_combinator`.
+pub fn is_combinator(b: types.Builtin, m: str) -> bool {
+    match b {
+        types.Builtin.Option => str_in(OPTION_J[..], m),
+        types.Builtin.Result => str_in(RESULT_J[..], m),
+    }
+}
+
+impl Ck {
+    /// `builtin_receiver`: `Option` or `Result`, or a pointer to one.
+    fn builtin_receiver(self, t: i64) -> Option<(types.Builtin, i64)> {
+        match self.g.tys.ty(t) {
+            Type.Ptr(i, _) => self.builtin_of(i),
+            _ => self.builtin_of(t),
+        }
+    }
+
+    /// The receiver's value: through a pointer, what it points to (None
+    /// after a raw pointer's refusal).
+    fn deref_receiver(var self, r: i64, rspan: Span) -> Option<i64> {
+        match self.g.tys.ty(self.ty_of(r)) {
+            Type.Ptr(t, v) => {
+                if v == View.Raw && !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") {
+                    return None;
+                }
+                Some(self.mk(hir.ExprKind.Deref(r), t, rspan))
+            }
+            _ => Some(r),
+        }
+    }
+
+    fn wilds(var self, n: i64) -> ast.List {
+        var ps: [dyn]i64 = [];
+        for _ in 0..n {
+            ps.push(self.wild_pat());
+        }
+        self.hir.list(ps[..])
+    }
+
+    /// option.rs `builtin_method`: `r.name(args)`, `r` an `Option` or a
+    /// `Result` (or a pointer to one).
+    fn builtin_method(var self, r: i64, rspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let (b, eid) = self.builtin_receiver(self.ty_of(r)).unwrap();
+        let et = self.g.tys.mk(Type.Tagged(eid));
+        let tname = self.show(et);
+        let mv = format(self.text(name.name));
+        let m = mv[..];
+        let methods = builtin_methods(b);
+        if !str_in(methods[..], m) && is_combinator(b, m) {
+            // (Milestone J's combinators: combinators.rs, d's.)
+            return self.pend_args("d", args, span);
+        }
+        if !str_in(methods[..], m) {
+            var all: [dyn]str = methods.clone();
+            match b {
+                types.Builtin.Option => for x in OPTION_J.iter() {
+                    all.push(*x);
+                },
+                types.Builtin.Result => for x in RESULT_J.iter() {
+                    all.push(*x);
+                },
+            }
+            self.diags.push(Diag.error(name.span, format("`", tname, "` has no method `", m, "`")).note(None, format("its methods are: ", join_strs(all[..], ", "))));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let want_args = if m == "expect" || m == "unwrap_or" { 1 } else { 0 };
+        if args.len != want_args {
+            let what = if m == "expect" { "one argument, the message" } else if m == "unwrap_or" { "one argument, the default value" } else { "no arguments" };
+            self.error(span, format("`", m, "` takes ", what, ", but ", args.len, " ", was_were(args.len), " given"));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let Some(recv) = self.deref_receiver(r, rspan) else { return self.err(span) };
+        let tested = if m == "is_some" || m == "is_err" { 1 } else if m == "is_none" || m == "is_ok" { 0 } else { -1 };
+        if tested >= 0 {
+            let nf = self.g.tys.elems(self.g.tys.enums[eid].variants[tested].fields).len;
+            let ws = self.wilds(nf);
+            let p1 = self.hir.pat(hir.Pat.Variant(tested, ws));
+            let t1 = self.mk(hir.ExprKind.Bool(true), types.BOOL, span);
+            let w = self.wild_pat();
+            let f1 = self.mk(hir.ExprKind.Bool(false), types.BOOL, span);
+            let l1 = self.hir.list([p1][..]);
+            let a1 = self.hir.arm(l1, None, t1);
+            let l2 = self.hir.list([w][..]);
+            let a2 = self.hir.arm(l2, None, f1);
+            let al = self.hir.list([a1, a2][..]);
+            return self.mk(hir.ExprKind.Match(recv, al), types.BOOL, span);
+        }
+        let good = if b == types.Builtin.Option || m == "unwrap_err" { 1 } else { 0 };
+        let t = self.variant_field(eid, good);
+        if !self.movable(recv) && self.g.tys.owns(t) {
+            let place = match self.kind_of(recv) {
+                hir.ExprKind.Deref(_) => "reached through a view",
+                _ => "reached through a view, an index or a global",
+            };
+            let bn = if b == types.Builtin.Option { "Option" } else { "Result" };
+            self.diags.push(Diag.error(name.span, format("`", m, "` takes the value out of ", tname, ", which owns memory and is ", place))
+                .note(None, format("`", m, "` takes its receiver by value (`self: Self`), so it moves what the `", bn, "` holds"))
+                .help(format("take it out first, `take(&...).", m, "(...)`, which leaves `None` behind; or `match` it to look at the value")));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let other = 1 - good;
+        let ofs = self.g.tys.elems(self.g.tys.enums[eid].variants[other].fields);
+        let other_ty: Option<i64> = if ofs.len > 0 { Some(ofs[0]) } else { None };
+        var print_other = false;
+        if b == types.Builtin.Result && m != "unwrap_or" {
+            if let Some(ot) = other_ty {
+                print_other = self.movable(recv) || !self.g.tys.owns(ot);
+            }
+        }
+        if print_other {
+            if let Some(ot) = other_ty {
+                if let Err(types.Why.Bound(_, _)) = self.g.tys.printable_inside(ot) {
+                    // (`require` of a parameter's `Debug`: c's.)
+                    self.pending("c");
+                    self.exprs_none(args);
+                    return self.err(span);
+                }
+            }
+        }
+        var other_pat = self.wild_pat();
+        var otherwise = 0;
+        if m == "unwrap_or" {
+            let d = Dest { kind: DestKind.Arg, a: format(tname, ".unwrap_or"), b: format("default"), ty: 0 };
+            otherwise = self.expr_into(self.ids_at(args, 0), t, d);
+        } else if print_other {
+            let msg = if m == "expect" {
+                self.expr_into(self.ids_at(args, 0), types.STR, dest(DestKind.Other))
+            } else {
+                let txt = if m == "unwrap" { "called `unwrap` on an `Err` value" } else { "called `unwrap_err` on an `Ok` value" };
+                let si = self.hir.str(txt);
+                self.mk(hir.ExprKind.Str(si), types.STR, name.span)
+            };
+            let ot = other_ty.unwrap();
+            let id = self.declare_hidden("failed$", ot, false, span);
+            let bp = self.hir.pat(hir.Pat.Bind(id, hir.BindMode.Value));
+            let bl = self.hir.list([bp][..]);
+            other_pat = self.hir.pat(hir.Pat.Variant(other, bl));
+            let ssi = self.hir.str(": ");
+            let sep = self.mk(hir.ExprKind.Str(ssi), types.STR, name.span);
+            let val = self.mk(hir.ExprKind.Local(id), ot, name.span);
+            let pl = self.hir.list([msg, sep, val][..]);
+            otherwise = self.mk(hir.ExprKind.Print(pl, hir.PrintTo.Panic(4)), types.NEVER, name.span);
+        } else {
+            let msg = if m == "expect" {
+                self.expr_into(self.ids_at(args, 0), types.STR, dest(DestKind.Other))
+            } else {
+                let txt = if b == types.Builtin.Option { "called `unwrap` on `None`" } else if m == "unwrap" { "called `unwrap` on an `Err` value" } else { "called `unwrap_err` on an `Ok` value" };
+                let si = self.hir.str(txt);
+                self.mk(hir.ExprKind.Str(si), types.STR, name.span)
+            };
+            otherwise = self.mk(hir.ExprKind.Panic(msg), types.NEVER, name.span);
+        }
+        let v = self.declare_hidden("value$", t, false, span);
+        let value = self.mk(hir.ExprKind.Local(v), t, span);
+        let vp = self.hir.pat(hir.Pat.Bind(v, hir.BindMode.Value));
+        let vl = self.hir.list([vp][..]);
+        let gp = self.hir.pat(hir.Pat.Variant(good, vl));
+        let l1 = self.hir.list([gp][..]);
+        let a1 = self.hir.arm(l1, None, value);
+        let l2 = self.hir.list([other_pat][..]);
+        let a2 = self.hir.arm(l2, None, otherwise);
+        let al = self.hir.list([a1, a2][..]);
+        self.mk(hir.ExprKind.Match(recv, al), t, span)
+    }
+
+    /// option.rs `builtin_field`: `r.name` without a call.
+    fn builtin_field(var self, r: i64, field: ast.Ident, span: Span) -> i64 {
+        let (b, eid) = self.builtin_receiver(self.ty_of(r)).unwrap();
+        let et = self.g.tys.mk(Type.Tagged(eid));
+        let tname = self.show(et);
+        let f = format(self.text(field.name));
+        let methods = builtin_methods(b);
+        let d = if str_in(methods[..], f[..]) {
+            Diag.error(field.span, format("`", f, "` is a method of `", tname, "`, so it must be called: `.", f, "(...)`"))
+                .note(None, format("the built-in methods of `Option` and `Result` aren't function values"))
+        } else {
+            Diag.error(field.span, format("`", tname, "` has no field `", f, "`")).note(None, format("match it to get at its value: `match x { Some(v) => ..., None => ... }`"))
+        };
+        self.diags.push(d);
+        self.err(span)
+    }
+}
+
+fn join_strs(xs: []const str, sep: str) -> String {
+    var out: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&out, sep);
+        }
+        append(&out, xs[i]);
+    }
+    out
+}
+
+/// `BuiltinStruct::methods`.
+pub fn range_methods(k: types.BuiltinStruct) -> [dyn]str {
+    var out: [dyn]str = [];
+    if k == types.BuiltinStruct.RangeInclusive {
+        out.push("start");
+        out.push("end");
+    }
+    out.push("contains");
+    out.push("is_empty");
+    out.push("len");
+    out
+}
+
+pub let ITERATOR_METHODS: [12]str = ["zip", "enumerate", "chain", "take", "skip", "cycle", "peekable", "into_iter", "iter", "next", "by_ref", "fuse"];
+
+/// range_values.rs `not_in_j`.
+pub fn not_in_j(m: str) -> Option<str> {
+    if m == "try_fold" {
+        return Some("it needs Rust's `Try` trait, which Kl doesn't have yet: use `fold` with a `match`, or a `for` loop with `?`");
+    }
+    if m == "rposition" {
+        return Some("it goes backwards counting from the front, which needs the iterator's length (`ExactSizeIterator`), which Kl doesn't have yet: `rev()` then `position`, and count from the back");
+    }
+    None
+}
+
+impl Ck {
+    /// `range_receiver`: a range, or a pointer to one.
+    fn range_receiver(self, t: i64) -> Option<types.RangeInt> {
+        match self.g.tys.ty(t) {
+            Type.Ptr(i, _) => self.g.tys.range_of(i),
+            _ => self.g.tys.range_of(t),
+        }
+    }
+
+    /// range_values.rs `range_field`.
+    fn range_field(var self, r: i64, field: ast.Ident, call: bool, span: Span) -> Option<i64> {
+        let Some(ri) = self.range_receiver(self.ty_of(r)) else { return None };
+        let k = ri.b;
+        let tname = self.show(self.ty_of(r));
+        let nv = format(self.text(field.name));
+        let n = nv[..];
+        let se = n == "start" || n == "end";
+        if k == types.BuiltinStruct.Range && se {
+            return None;
+        }
+        let methods = range_methods(k);
+        let d = if k == types.BuiltinStruct.RangeInclusive && se && !call {
+            Diag.error(field.span, format("a `RangeInclusive`'s `", n, "` is read by its method: `.", n, "()`"))
+                .note(None, format("`", tname, "` has no public fields (as in Rust)"))
+        } else if str_in(methods[..], n) && !call {
+            Diag.error(field.span, format("`", n, "` is a method of `", tname, "`, so it must be called: `.", n, "()`")).note(None, format("the built-in methods of a range aren't function values"))
+        } else if call {
+            return None;
+        } else {
+            let fields = if k == types.BuiltinStruct.Range { "its fields are: start, end; " } else { "" };
+            Diag.error(field.span, format("`", tname, "` has no field `", n, "`")).note(None, format(fields, "its methods are: ", join_strs(methods[..], ", ")))
+        };
+        self.diags.push(d);
+        Some(self.err(span))
+    }
+
+    /// range_values.rs `range_method` (outside a `for` loop's sequence:
+    /// its adapters are b2's `for`).
+    fn range_method(var self, r: i64, rspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let ri = self.range_receiver(self.ty_of(r)).unwrap();
+        let k = ri.b;
+        let t = self.g.tys.mk(Type.Int(ri.int));
+        let rid0 = self.g.tys.range(k, t);
+        let rt = self.g.tys.struct_ty(rid0);
+        let tname = self.show(rt);
+        let mv = format(self.text(name.name));
+        let m = mv[..];
+        let methods = range_methods(k);
+        if m == "rev" || m == "step_by" {
+            let want = if m == "step_by" { 1 } else { 0 };
+            let d = if args.len == want && m == "rev" && self.g.tys.traits.lang.double_ended.is_some() {
+                Diag.error(name.span, format("`.rev()` off a `for` loop's top is the prelude's `DoubleEndedIterator.rev`, and this module's own `DoubleEndedIterator` hides it here"))
+                    .help(format("rename this module's `DoubleEndedIterator`, or loop over it where it is made: `for i in r.rev() { ... }`"))
+            } else if args.len != want {
+                let what = if want == 0 { "no arguments" } else { "one argument, the step" };
+                Diag.error(span, format("`", m, "` takes ", what, ", but ", args.len, " ", was_were(args.len), " given"))
+            } else {
+                let call = if m == "rev" { "rev()" } else { "step_by(k)" };
+                let why = if m == "rev" { "Kl's iterators only go forwards (there is no `DoubleEndedIterator`)" } else { "Kl has no iterator values here" };
+                Diag.error(name.span, format("`.", call, "` makes no value: ", why, ", so a range takes it only as a `for` loop's sequence"))
+                    .help(format("loop over it where it is made: `for i in r.", call, " { ... }`"))
+            };
+            self.diags.push(d);
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        if k == types.BuiltinStruct.Range && (m == "start" || m == "end") {
+            self.diags.push(Diag.error(name.span, format("`", m, "` is a field of `", tname, "`, not a method: `r.", m, "`")).note(None, format("a `RangeInclusive`'s ends are read by methods, a `Range`'s are its fields (as in Rust)")));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        if !str_in(methods[..], m) {
+            var d = Diag.error(name.span, format("`", tname, "` has no method `", m, "`")).note(None, format("its methods are: ", join_strs(methods[..], ", ")));
+            if jlib.iter_method(m) {
+                d = d.note(None, format("`", m, "` is a method of the prelude's `Iterator`, which this module's own `Iterator` hides here"));
+            } else if let Some(n) = not_in_j(m) {
+                d = d.note(None, format("`", m, "`: ", n));
+            } else if str_in(ITERATOR_METHODS[..], m) {
+                d = d.note(None, format("Kl has no iterator values: a range is its two ends, and only `for` goes through it (with `.rev()` and `.step_by(k)`)"));
+            } else {
+                let incl = k == types.BuiltinStruct.Range;
+                let h = if m == "count" {
+                    Some(format("`len()` counts its values"))
+                } else if m == "min" || m == "first" {
+                    Some(format("its smallest value is its start (`", if incl { "r.start" } else { "r.start()" }, "`), when it isn't empty"))
+                } else if m == "max" || m == "last" {
+                    Some(format("its largest value is ", if incl { "`r.end - 1`" } else { "its end, `r.end()`" }, ", when it isn't empty"))
+                } else if m == "nth" {
+                    Some(format("its value number n is `start + n`, when n is below `len()`"))
+                } else if m == "sum" || m == "product" {
+                    Some(format("add them up in a `for` loop: `for i in r { ", if m == "sum" { "total += i;" } else { "total *= i;" }, " }`"))
+                } else {
+                    None
+                };
+                if let Some(h) = h {
+                    d = d.help(h);
+                }
+            }
+            self.diags.push(d);
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let want = if m == "contains" { 1 } else { 0 };
+        if args.len != want {
+            let what = if want == 1 { "one argument, the value" } else { "no arguments" };
+            self.error(span, format("`", m, "` takes ", what, ", but ", args.len, " ", was_were(args.len), " given"));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let Some(recv) = self.deref_receiver(r, rspan) else { return self.err(span) };
+        if m == "start" || m == "end" {
+            let f = self.mk(hir.ExprKind.Field(recv, if m == "start" { 0 } else { 1 }), t, span);
+            let nb: [dyn]i64 = [];
+            let nl = self.hir.list(nb[..]);
+            let blk = self.hir.block(nl, Some(f), t);
+            return self.mk(hir.ExprKind.Block(blk), t, span);
+        }
+        let rid = self.declare_hidden("range$", rt, false, span);
+        var stmts: [dyn]i64 = [];
+        stmts.push(self.hir.stmt(hir.Stmt.Let(rid, recv)));
+        let incl = k.inclusive();
+        let below = if incl { ast.BinOp.Le } else { ast.BinOp.Lt };
+        var value = 0;
+        if m == "contains" {
+            let d = Dest { kind: DestKind.Arg, a: format(tname, ".contains"), b: format("x"), ty: 0 };
+            let x = self.expr_into(self.ids_at(args, 0), t, d);
+            if self.g.tys.contains_error(self.ty_of(x)) {
+                return self.err(span);
+            }
+            let xid = self.declare_hidden("x$", t, false, span);
+            stmts.push(self.hir.stmt(hir.Stmt.Let(xid, x)));
+            let s0 = self.range_end(rid, rt, 0, t, span);
+            let x1 = self.mk(hir.ExprKind.Local(xid), t, span);
+            let lo = self.mk(hir.ExprKind.Binary(ast.BinOp.Le, s0, x1), types.BOOL, span);
+            let x2 = self.mk(hir.ExprKind.Local(xid), t, span);
+            let e1 = self.range_end(rid, rt, 1, t, span);
+            let hi = self.mk(hir.ExprKind.Binary(below, x2, e1), types.BOOL, span);
+            value = self.mk(hir.ExprKind.Binary(ast.BinOp.LogAnd, lo, hi), types.BOOL, span);
+        } else if m == "is_empty" {
+            let s0 = self.range_end(rid, rt, 0, t, span);
+            let e1 = self.range_end(rid, rt, 1, t, span);
+            value = self.mk(hir.ExprKind.Binary(if incl { ast.BinOp.Gt } else { ast.BinOp.Ge }, s0, e1), types.BOOL, span);
+        } else {
+            let u64 = self.g.tys.mk(Type.Int(IntTy.U64));
+            let e1 = self.range_end(rid, rt, 1, t, span);
+            let c1 = self.mk(hir.ExprKind.Cast(e1), u64, span);
+            let s0 = self.range_end(rid, rt, 0, t, span);
+            let c0 = self.mk(hir.ExprKind.Cast(s0), u64, span);
+            let width = self.mk(hir.ExprKind.Binary(ast.BinOp.Sub, c1, c0), u64, span);
+            var full = width;
+            if incl {
+                let wid = self.declare_hidden("width$", u64, false, span);
+                var inner: [dyn]i64 = [];
+                inner.push(self.hir.stmt(hir.Stmt.Let(wid, width)));
+                if ri.int.bits() == 64 {
+                    let a = self.hir.str("the length of ");
+                    let m1 = self.mk(hir.ExprKind.Str(a), types.STR, name.span);
+                    let s2 = self.range_end(rid, rt, 0, t, span);
+                    let b2 = self.hir.str("..=");
+                    let m2 = self.mk(hir.ExprKind.Str(b2), types.STR, name.span);
+                    let e2 = self.range_end(rid, rt, 1, t, span);
+                    let c2 = self.hir.str(" doesn't fit in a u64 (`len()`)");
+                    let m3 = self.mk(hir.ExprKind.Str(c2), types.STR, name.span);
+                    let pl = self.hir.list([m1, s2, m2, e2, m3][..]);
+                    let panic = self.mk(hir.ExprKind.Print(pl, hir.PrintTo.Panic(0)), types.NEVER, name.span);
+                    let w1 = self.mk(hir.ExprKind.Local(wid), u64, span);
+                    let mx = self.mk(hir.ExprKind.Int(0xffff_ffff_ffff_ffff), u64, span);
+                    let all = self.mk(hir.ExprKind.Binary(ast.BinOp.Eq, w1, mx), types.BOOL, span);
+                    let ps = self.hir.stmt(hir.Stmt.Expr(panic));
+                    let tl = self.hir.list([ps][..]);
+                    let then = self.hir.block(tl, None, types.NEVER);
+                    let ifx = self.mk(hir.ExprKind.If(all, then, None), types.UNIT, span);
+                    inner.push(self.hir.stmt(hir.Stmt.Expr(ifx)));
+                }
+                let w2 = self.mk(hir.ExprKind.Local(wid), u64, span);
+                let one = self.mk(hir.ExprKind.Int(1), u64, span);
+                let plus = self.mk(hir.ExprKind.Binary(ast.BinOp.Add, w2, one), u64, span);
+                let il = self.hir.list(inner[..]);
+                let ib = self.hir.block(il, Some(plus), u64);
+                full = self.mk(hir.ExprKind.Block(ib), u64, span);
+            }
+            let s3 = self.range_end(rid, rt, 0, t, span);
+            let e3 = self.range_end(rid, rt, 1, t, span);
+            let some = self.mk(hir.ExprKind.Binary(below, s3, e3), types.BOOL, span);
+            let nb: [dyn]i64 = [];
+            let nl = self.hir.list(nb[..]);
+            let then = self.hir.block(nl, Some(full), u64);
+            let zero = self.mk(hir.ExprKind.Int(0), u64, span);
+            value = self.mk(hir.ExprKind.If(some, then, Some(zero)), u64, span);
+        }
+        let ty = self.ty_of(value);
+        let sl = self.hir.list(stmts[..]);
+        let blk = self.hir.block(sl, Some(value), ty);
+        self.mk(hir.ExprKind.Block(blk), ty, span)
+    }
+
+    fn range_end(var self, rid: i64, rt: i64, i: i64, t: i64, span: Span) -> i64 {
+        let l = self.mk(hir.ExprKind.Local(rid), rt, span);
+        self.mk(hir.ExprKind.Field(l, i), t, span)
     }
 }
