@@ -5,6 +5,8 @@ use ast.{Ast, AttrArg, BinOp, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, L
 use diag.{Diags, Source, Span};
 use lexer.{Tok, Token};
 use modules.{Loaded, ModInfo};
+use merge.{Merged};
+use merge;
 use symtab.{Syms};
 use debugesc;
 
@@ -322,6 +324,11 @@ pub fn tree_lines(o: *String, c: Ctx, m: *const Module) {
         item(o, c, *it);
         append(o, "\n");
     }
+    tree_rest(o, c, m);
+}
+
+/// A tree's `use`, `broken`, `impl` and `move_name` lines.
+fn tree_rest(o: *String, c: Ctx, m: *const Module) {
     for u in m.uses.iter() {
         append(o, "use Use { name: ");
         ident(o, c, u.name);
@@ -1631,4 +1638,156 @@ fn mod_info(o: *String, m: *const ModInfo) {
     append(o, "], imports: {}, via: ");
     opt_span(o, m.via);
     append(o, " }");
+}
+
+// ---- `--merged` (SH2): the merged tree and the modules --------------------------
+
+/// The merged tree (the items of built-in modules as one digest with
+/// `digest`), then `Modules`: each `ModInfo` and its imports, the keys, the
+/// items and the devices, sorted; then the regions.
+pub fn merged(o: *String, c: Ctx, g: *const Merged, digest: bool) {
+    let mods = &g.mods;
+    var lib: String = [];
+    for it in g.m.items.iter() {
+        let at = mods.at(merge.item_pos(*it));
+        if digest && at < mods.list.len && mods.list[at].builtin {
+            append(&lib, "item ");
+            item(&lib, c, *it);
+            append(&lib, "\n");
+        } else {
+            append(o, "item ");
+            item(o, c, *it);
+            append(o, "\n");
+        }
+    }
+    if digest {
+        append(o, "digest ");
+        hex16(o, fnv(lib[..]));
+        append(o, "\n");
+    }
+    tree_rest(o, c, &g.m);
+    for m in 0..mods.list.len {
+        append(o, "module ", m, " ");
+        mod_info(o, &mods.list[m]);
+        append(o, "\n");
+        let im = &mods.imports[m];
+        var names: [dyn]String = [];
+        for i in 0..im.len() {
+            names.push(format(c.sy.text(im.key_at(i))));
+        }
+        let order = sorted(names[..]);
+        for i in order.iter() {
+            let x = im.value_at(*i);
+            append(o, "import ", m, " ");
+            dstr(o, c.sy.text(im.key_at(*i)));
+            append(o, " ");
+            dstr(o, c.sy.text(x.key));
+            append(o, " ");
+            dspan(o, x.span);
+            append(o, "\n");
+        }
+    }
+    var keys: [dyn]String = [];
+    for k in mods.keys.as_slice() {
+        keys.push(format(c.sy.text(k)));
+    }
+    let ko = sorted(keys[..]);
+    for i in ko.iter() {
+        append(o, "key ");
+        dstr(o, keys[*i][..]);
+        append(o, "\n");
+    }
+    var inames: [dyn]String = [];
+    for i in 0..mods.items.len() {
+        inames.push(format(c.sy.text(mods.items.key_at(i))));
+    }
+    let items = sorted(inames[..]);
+    for i in items.iter() {
+        let it = mods.items.value_at(*i);
+        append(o, "meta ");
+        dstr(o, c.sy.text(mods.items.key_at(*i)));
+        append(o, " ItemMeta { module: ", it.module, ", name: ");
+        dstr(o, c.sy.text(it.name));
+        append(o, ", public: ", it.public, ", span: ");
+        dspan(o, it.span);
+        append(o, ", kind: ");
+        dstr(o, merge.kind_name(it.kind));
+        append(o, " }\n");
+    }
+    var devs: [dyn]String = [];
+    for k in mods.devices.as_slice() {
+        devs.push(format(c.sy.text(k)));
+    }
+    let dvo = sorted(devs[..]);
+    for i in dvo.iter() {
+        append(o, "device ");
+        dstr(o, devs[*i][..]);
+        append(o, "\n");
+    }
+    append(o, "regions [");
+    for i in 0..mods.j_regions.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", mods.j_regions[i].lo, ", ", mods.j_regions[i].hi, ")");
+    }
+    append(o, "]\n");
+}
+
+/// The indices of `texts` in byte order (as Rust's `String`s sort; stable).
+fn sorted(texts: []const String) -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    for i in 0..texts.len {
+        v.push(i);
+    }
+    // A merge sort, bottom up.
+    var tmp: [dyn]i64 = [];
+    for i in 0..texts.len {
+        tmp.push(i);
+    }
+    var w = 1;
+    while w < v.len {
+        var lo = 0;
+        while lo < v.len {
+            var mid = lo + w;
+            if mid > v.len {
+                mid = v.len;
+            }
+            var hi = lo + 2 * w;
+            if hi > v.len {
+                hi = v.len;
+            }
+            var a = lo;
+            var b = mid;
+            var k = lo;
+            while k < hi {
+                if a < mid && (b >= hi || !less(texts[v[b]][..], texts[v[a]][..])) {
+                    tmp[k] = v[a];
+                    a += 1;
+                } else {
+                    tmp[k] = v[b];
+                    b += 1;
+                }
+                k += 1;
+            }
+            lo = hi;
+        }
+        for i in 0..v.len {
+            v[i] = tmp[i];
+        }
+        w *= 2;
+    }
+    v
+}
+
+/// Is `a` before `b` in byte order?
+fn less(a: str, b: str) -> bool {
+    var i = 0;
+    while i < a.len && i < b.len {
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+        i += 1;
+    }
+    a.len < b.len
 }

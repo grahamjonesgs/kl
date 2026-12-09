@@ -1,6 +1,7 @@
 //! klk: the Kl compiler written in Kl (SELF_HOSTING_PLAN.md). So far its front
-//! end (SH1): `klk dump-ast` prints what klc's hidden `klc dump-ast` prints, the
-//! oracle klk is compared with (klk/tools/oracle.sh).
+//! end (SH1) and the merging of modules (SH2a0): `klk dump-ast` prints what
+//! klc's hidden `klc dump-ast` prints, the oracle klk is compared with
+//! (klk/tools/oracle.sh).
 use os;
 use diag.{Diags, Source};
 use symtab.{Syms};
@@ -10,8 +11,9 @@ use dump;
 use ast;
 use parser;
 use modules;
+use merge;
 
-let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin]] [--lib DIR] FILE\n";
+let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -25,6 +27,7 @@ fn main() {
     }
     var tokens = false;
     var mods = false;
+    var merged = false;
     var digest = false;
     var file: Option<str> = None;
     var lib: Option<str> = os.getenv("KLK_LIB");
@@ -35,6 +38,8 @@ fn main() {
             tokens = true;
         } else if a == "--modules" {
             mods = true;
+        } else if a == "--merged" {
+            merged = true;
         } else if a == "--digest-builtin" {
             digest = true;
         } else if a == "--lib" {
@@ -52,7 +57,13 @@ fn main() {
         i += 1;
     }
     let Some(path) = file else { usage() };
-    if (tokens && mods) || (digest && !mods) {
+    var forms = 0;
+    for f in [tokens, mods, merged] {
+        if f {
+            forms += 1;
+        }
+    }
+    if forms > 1 || (digest && !mods && !merged) {
         usage();
     }
     // As `klc build` reads the program's file.
@@ -72,7 +83,7 @@ fn main() {
     if tokens {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         dump.tokens(&out, toks[..], &sy);
-    } else if !mods {
+    } else if !mods && !merged {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         var tree = ast.Ast.new();
         let m = parser.parse(toks, &diags, &sy, &tree);
@@ -87,8 +98,14 @@ fn main() {
             os.exit(2);
         }
         var tree = ast.Ast.new();
+        let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
         let l = modules.load_files(env, &src, &diags, &sy, &tree);
-        dump.loaded(&out, dump.Ctx { a: &tree, sy: &sy }, &l, &src, digest);
+        if merged {
+            let g = merge.merge(l, &env2, &diags, &sy, &tree);
+            dump.merged(&out, dump.Ctx { a: &tree, sy: &sy }, &g, digest);
+        } else {
+            dump.loaded(&out, dump.Ctx { a: &tree, sy: &sy }, &l, &src, digest);
+        }
     }
     dump.diagnostics(&out, &diags, &src);
     print(out);

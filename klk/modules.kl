@@ -11,7 +11,7 @@
 //!
 //! Kl's shape: klc embeds its libraries (`include_str!`); klk reads them from
 //! a directory (`--lib`, `KLK_LIB`). Left out: `Files.context` (the language
-//! server's, SH6).
+//! server's, SH6). `merge` is merge.kl's.
 use ast.{Ast, Ident, Module, Use};
 use diag.{Diag, Diags, Source, Span};
 use jlib.{Want};
@@ -139,7 +139,7 @@ impl Env {
     }
 
     /// lib/NAME.kl's text.
-    fn lib_file(self, name: str) -> Option<String> {
+    pub fn lib_file(self, name: str) -> Option<String> {
         let p = paths.join(self.lib[..], format(name, ".kl")[..]);
         match os.read_file(p[..]) {
             Ok(t) => Some(t),

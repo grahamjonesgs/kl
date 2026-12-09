@@ -218,6 +218,9 @@ REVIEW2 = {
     'mod_dirmod/main.kl': 'use m;\nfn main() {}\n',
     'mod_permmod/main.kl': 'use m;\nfn main() {}\n',
     'mod_permmod/m.kl': 'pub fn f() {}\n',
+    # SH2a0's `merge`: a name brought in that is a device's.
+    'mod_devclash/main.kl': 'use m.{Led};\ndevice Led at 0x100 { reg a: RW u32 @ 0; }\nfn main() {}\n',
+    'mod_devclash/m.kl': 'pub fn Led() {}\n',
 }
 FILES.update(REVIEW2)
 
@@ -264,4 +267,5 @@ def write_all(dest):
 KNOWN = {
     ('ast', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+    ('merged', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
 }

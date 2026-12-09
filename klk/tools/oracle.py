@@ -5,17 +5,19 @@ Runs klc's hidden `klc dump-ast` and `klk dump-ast` on the same inputs and
 compares their output and exit status byte for byte:
 
 - forms: `tokens` (--tokens), `ast` (one file), `modules` (--modules
-  --digest-builtin, the loader);
+  --digest-builtin, the loader), `merged` (--merged --digest-builtin, the
+  loader and `merge`, SH2a0);
 - the corpus: every .kl under tests/, lib/ and examples/; every ```kl block
   of docs/guide; the review probes (~/.cache/kl-*review*/probes); the Kl
   sources in klc's unit tests (string literals in src/); generated edge files;
   and a mutation corpus (deletions, truncations and swaps of tokens of a
   seeded sample of files), regenerated from a fixed seed on every run;
-- the loader form runs on the programs cmp.py builds, and on a slice of them
+- the loader forms run on the programs cmp.py builds, and on a slice of them
   under KLC_NO_I_LIBS=1 and KLC_NO_J_LIBS=1;
 - a coverage report: every message site of src/lexer.rs and src/parser.rs
   that no run made klc emit, less those klk/tools/unreachable.txt lists with
-  a reason.
+  a reason; and for `merged`, every `Diag::error` of `merge` and what it calls
+  in src/modules.rs that no run reached (klc's `--sites`, SH2).
 
 Exit 0 iff no input differs (and, with --coverage-exit, every site is reached
 or listed).
@@ -313,6 +315,24 @@ def message_sites():
     return out
 
 
+def merge_sites():
+    """The `Diag::error`s of `merge` and what it calls (from `fn merge` to the
+    end of src/modules.rs, or its tests): (line, the message's longest literal part), the
+    line `--sites` gives for a diagnostic made there."""
+    lines = open(os.path.join(REPO, 'src/modules.rs')).read().split('\n')
+    start = next(i for i, l in enumerate(lines) if l.startswith('fn merge('))
+    end = next((i for i, l in enumerate(lines) if l.startswith('#[cfg(test)]')), len(lines))
+    out = []
+    for i in range(start, end):
+        m = re.search(r'Diag::error\([^,]+,\s*(?:format!\()?"((?:[^"\\]|\\.)*)"', lines[i])
+        if m:
+            parts = re.split(r'\{[^}]*\}', m.group(1).replace('\\\\', '\\').replace('\\"', '"'))
+            out.append((i + 1, max(parts, key=len).strip()))
+        elif 'Diag::error(' in lines[i]:
+            out.append((i + 1, lines[i].strip()))
+    return out
+
+
 # ---- comparing -----------------------------------------------------------------
 
 def first_diff(a, b):
@@ -335,8 +355,8 @@ def main():
     ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
-    ap.add_argument('--forms', default='tokens,ast,modules')
-    ap.add_argument('--out', default=os.path.expanduser('~/.cache/kl-sh1-tmp/oracle'))
+    ap.add_argument('--forms', default='tokens,ast,modules,merged')
+    ap.add_argument('--out', default=os.path.expanduser('~/.cache/kl-sh2-tmp/oracle'))
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
     ap.add_argument('--per-file', type=int, default=12)
@@ -372,15 +392,17 @@ def main():
             jobs.append(('tokens', f, None))
         if 'ast' in forms:
             jobs.append(('ast', f, None))
-    if 'modules' in forms:
+    for form in ('modules', 'merged'):
+        if form not in forms:
+            continue
         # Every edge file, the unit-test inputs of jlib.rs and modules.rs,
         # and every 8th mutant, besides the programs.
         loader_muts = muts[::8]
         for f in progs + [e for e in edges if not e.endswith('/m.kl')] + [rel(p) for p in unit_loader] + loader_muts:
-            jobs.append(('modules', f, None))
+            jobs.append((form, f, None))
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
-                jobs.append(('modules', f, var))
+                jobs.append((form, f, var))
     if a.only:
         jobs = [j for j in jobs if re.search(a.only, j[1])]
     import hashlib
@@ -391,14 +413,24 @@ def main():
 
     def one(j):
         form, f, var = j
-        flags = {'tokens': ['--tokens'], 'ast': [], 'modules': ['--modules', '--digest-builtin']}[form]
+        flags = {'tokens': ['--tokens'], 'ast': [], 'modules': ['--modules', '--digest-builtin'], 'merged': ['--merged', '--digest-builtin']}[form]
         e = dict(env)
         if var:
             e[var] = '1'
-        r1 = run([a.klc, 'dump-ast'] + flags + [f], e)
+        # (`merged`: klc says where it made each diagnostic, for the
+        # coverage; the comparison is of the rest.)
+        sites = ['--sites'] if form == 'merged' else []
+        r1 = run([a.klc, 'dump-ast'] + flags + sites + [f], e)
         r2 = run([a.klk, 'dump-ast'] + flags + [f], e, a.stack)
+        if sites and r1[0] != 'timeout':
+            k = r1[1].rfind(b'\nsites\n')
+            if k >= 0:
+                for m in re.finditer(rb'^site \d+ src/modules\.rs:(\d+)$', r1[1][k:], re.M):
+                    site_lines.add(int(m.group(1)))
+                r1 = (r1[0], r1[1][:k + 1], r1[2], r1[3])
         return j, r1, r2
 
+    site_lines = set()
     diffs = []
     known_seen = {}
     times = {}
@@ -479,6 +511,12 @@ def main():
         rep.append(f'{name} message sites: {len(ss)}, reached {sum(1 for k in ss if k in blob)}, listed unreachable {sum(1 for k in ss if k not in blob and k in listed)}, missing {sum(1 for k in ss if k not in blob and k not in listed)}')
     for n, k in missing:
         rep.append(f'  NOT REACHED {n}: {k[:120]}')
+    if 'merged' in forms:
+        ms = merge_sites()
+        miss = [(ln, k) for ln, k in ms if ln not in site_lines and k not in listed]
+        rep.append(f'merge message sites: {len(ms)}, reached {sum(1 for ln, _ in ms if ln in site_lines)}, listed unreachable {sum(1 for ln, k in ms if ln not in site_lines and k in listed)}, missing {len(miss)}')
+        for ln, k in miss:
+            rep.append(f'  NOT REACHED modules.rs:{ln}: {k[:120]}')
     text = '\n'.join(rep)
     open(os.path.join(out, 'report.txt'), 'w').write(text + '\n')
     with open(os.path.join(out, 'diffs.txt'), 'w') as fh:

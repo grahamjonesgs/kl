@@ -1,0 +1,1357 @@
+//! Merging the modules: klc's src/modules.rs `merge` (self-hosting SH2a0),
+//! `Modules` and its lookups, `module_clashes`, `check_ref` and the
+//! `Rewriter` of qualified names.
+//!
+//! The modules' items become one tree, each named by its key (`f` in the
+//! program's file, `m.f` in module `m`; a method `Type::f`, a trait impl's
+//! `impl#N::f`); `use m.{a}` lists are resolved into each module's imports;
+//! and every qualified name `m.x` in a type, a pattern, a struct literal or an
+//! expression is checked and replaced by its key.
+//!
+//! Kl's shape: names are symbols (symtab.kl), so `Modules`' tables are keyed by
+//! the key's symbol, and the imports are a table per module beside `list`
+//! (modules.rs keeps them in `ModInfo`). The tree is rewritten in its arenas.
+//! Left out: the language server's quick fix of `check_ref`'s typo (SH6).
+use ast.{Ast, BoundRef, ExprKind, FnAbi, ForIter, Ident, Item, List, Module, PatKind, RangeOp, Stmt, TraitPart, TypeKind};
+use diag.{Diag, Diags, Span};
+use modules.{Env, Loaded, ModInfo};
+use symtab.{Syms};
+use collections;
+use os;
+use paths;
+
+/// What an item is (modules.rs's `ItemMeta.kind` texts).
+pub enum Kind {
+    Function,
+    Struct,
+    Enum,
+    Constant,
+    Variable,
+    Trait,
+}
+
+pub fn kind_name(k: Kind) -> str {
+    match k {
+        Kind.Function => "function",
+        Kind.Struct => "struct",
+        Kind.Enum => "enum",
+        Kind.Constant => "constant",
+        Kind.Variable => "variable",
+        Kind.Trait => "trait",
+    }
+}
+
+/// What an item is, for messages: its module, its name as declared (a
+/// symbol), `pub`, its name's span and its kind.
+pub struct ItemMeta {
+    module: i64,
+    name: i64,
+    public: bool,
+    span: Span,
+    kind: Kind,
+}
+
+/// What a `use m.{a}` brings in as `a`: the key, and where `a` is written.
+pub struct Import {
+    key: i64,
+    span: Span,
+}
+
+/// A module's `use` of `name`: the module (None if not found) and the
+/// declaration's span.
+pub struct Used {
+    dep: Option<i64>,
+    span: Span,
+}
+
+/// The program's modules: the program's file is module 0.
+pub struct Modules {
+    list: [dyn]ModInfo,
+    /// Each module's imports: name -> what it brings in.
+    imports: [dyn]collections.HashMap<i64, Import>,
+    /// Every item that parsed (not devices), by key.
+    items: collections.HashMap<i64, ItemMeta>,
+    /// Every item's key, those that failed to parse included.
+    keys: collections.HashSet<i64>,
+    /// Every device's name (they are global).
+    devices: collections.HashSet<i64>,
+    /// Milestone J's library regions loaded.
+    j_regions: [dyn]Span,
+}
+
+/// `load`'s result: the merged tree and the modules.
+pub struct Merged {
+    m: Module,
+    mods: Modules,
+}
+
+/// Is module `name` one of the prelude's (milestone W)?
+pub fn internal(name: str) -> bool {
+    name.len > 0 && name[0] == '$'
+}
+
+/// The functions Kl has built in (names.rs's BUILTIN_FUNCS).
+let BUILTIN_FUNCS: [15]str = ["print", "alloc", "free", "append", "panic", "take", "swap", "clone", "format", "assert", "assert_eq", "assert_ne", "size_of", "align_of", "offset_of"];
+
+/// The built-ins klc's library `os` has besides its items (modules.rs's
+/// OS_BUILTINS).
+let OS_BUILTINS: [1]str = ["eprint"];
+
+/// U's bounds (types.rs's `TraitId::ALL`).
+let BOUNDS: [8]str = ["Copy", "Clone", "PartialEq", "Eq", "PartialOrd", "Ord", "Debug", "Display"];
+
+fn listed(words: []const str, s: str) -> bool {
+    for w in words {
+        if w == s {
+            return true;
+        }
+    }
+    false
+}
+
+/// Where `.` first is in `s`, or -1.
+fn dot(s: str) -> i64 {
+    diag.find_from(s, ".", 0)
+}
+
+impl Modules {
+    /// The module whose text holds position `pos`.
+    pub fn at(self, pos: i64) -> i64 {
+        var i = self.list.len - 1;
+        while i >= 0 {
+            if self.list[i].base <= pos {
+                return i;
+            }
+            i -= 1;
+        }
+        0
+    }
+
+    /// The module used as `name` in module `m`, if it uses one so named.
+    pub fn used(self, m: i64, name: str) -> Option<Used> {
+        if m < 0 || m >= self.list.len {
+            return None;
+        }
+        for u in self.list[m].uses.iter() {
+            if u.name[..] == name {
+                return Some(Used { dep: u.dep, span: u.span });
+            }
+        }
+        None
+    }
+
+    /// The key of item `x` of module `dep`.
+    pub fn item_key(self, dep: i64, x: str) -> String {
+        if dep == 0 {
+            format(x)
+        } else {
+            format(self.list[dep].name, ".", x)
+        }
+    }
+
+    /// Is `k` an item's key?
+    pub fn has_key(self, sy: *const Syms, k: str) -> bool {
+        match sy.find(k) {
+            Some(id) => self.keys.contains(&id),
+            None => false,
+        }
+    }
+
+    /// The item keyed `k`.
+    pub fn item(self, sy: *const Syms, k: str) -> Option<ItemMeta> {
+        let Some(id) = sy.find(k) else { return None };
+        match self.items.get(&id) {
+            Some(p) => Some(*p),
+            None => None,
+        }
+    }
+
+    /// What module `m`'s `use x.{n}` brings in as `n`.
+    pub fn import(self, sy: *const Syms, m: i64, n: str) -> Option<Import> {
+        let Some(id) = sy.find(n) else { return None };
+        match self.imports[m].get(&id) {
+            Some(p) => Some(*p),
+            None => None,
+        }
+    }
+
+    pub fn is_device(self, sy: *const Syms, n: str) -> bool {
+        match sy.find(n) {
+            Some(id) => self.devices.contains(&id),
+            None => false,
+        }
+    }
+
+    /// Is the program's file its only module, the prelude's aside?
+    pub fn lone(self) -> bool {
+        for i in 1..self.list.len {
+            if !internal(self.list[i].name[..]) {
+                return false;
+            }
+            for x in self.list.iter() {
+                if internal(x.name[..]) {
+                    continue;
+                }
+                for u in x.uses.iter() {
+                    if u.dep == Some(i) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The key of the item that name `n`, written at `pos`, stands for (if it
+    /// isn't a local variable): modules.rs's `Modules::key`.
+    pub fn key(self, sy: *const Syms, n: str, pos: i64) -> String {
+        if dot(n) >= 0 {
+            return format(n);
+        }
+        let m = self.at(pos);
+        if m == 0 {
+            if self.has_key(sy, n) || self.lone() {
+                return format(n);
+            }
+            return match self.import(sy, 0, n) {
+                Some(im) => format(sy.text(im.key)),
+                None => format(n),
+            };
+        }
+        let own = format(self.list[m].name, ".", n);
+        if self.has_key(sy, own[..]) {
+            return own;
+        }
+        if let Some(im) = self.import(sy, m, n) {
+            return format(sy.text(im.key));
+        }
+        if self.has_key(sy, n) {
+            for u in self.list[m].uses.iter() {
+                if u.dep == Some(0) {
+                    return format(n);
+                }
+            }
+            return own;
+        }
+        format(n)
+    }
+}
+
+/// Why `n` can't name a module, if it can't (modules.rs's `reserved_module`).
+fn reserved_module(n: str) -> Option<str> {
+    if n == "Option" || n == "Result" {
+        return Some("it is a built-in type");
+    }
+    if n == "Some" || n == "None" {
+        return Some("it is a variant of the built-in `Option`");
+    }
+    if n == "Ok" || n == "Err" {
+        return Some("it is a variant of the built-in `Result`");
+    }
+    if listed(BOUNDS[..], n) {
+        return Some("it is the name of a bound (a trait from milestone W on)");
+    }
+    None
+}
+
+/// An item's position (modules.rs's `item_span`'s start).
+pub fn item_pos(it: Item) -> i64 {
+    let s = match it {
+        Item.Fn(f) => f.name.span,
+        Item.Struct(s) => s.name.span,
+        Item.Enum(e) => e.name.span,
+        Item.Device(d) => d.name.span,
+        Item.Global(g) => g.name.span,
+        Item.Interrupt(d) => d.span,
+        Item.Every(e) => e.span,
+        Item.Trait(t) => t.name.span,
+        Item.Impl(i) => i.span,
+    };
+    s.lo as i64
+}
+
+/// The merging, and the rewriting of one item at a time: owns what it
+/// works on while it runs (as `Loader` does).
+struct Merger {
+    env: Env,
+    sy: Syms,
+    tree: Ast,
+    diags: Diags,
+    mods: Modules,
+    broken: [dyn]String,
+    /// The module of the item being rewritten.
+    m: i64,
+    /// The type parameters of the item being rewritten (`T` of `T.Item`
+    /// names one, not a module).
+    tparams: [dyn]i64,
+}
+
+/// Merges the modules' items into one tree, named by their keys, and
+/// resolves what is resolved here (modules.rs's `merge`; `load` sets the
+/// regions).
+pub fn merge(l: Loaded, env: *const Env, diags: *Diags, table: *Syms, tree: *Ast) -> Merged {
+    var g = Merger {
+        env: Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j },
+        sy: take(table),
+        tree: take(tree),
+        diags: take(diags),
+        mods: Modules { list: [], imports: [], items: collections.HashMap.new(), keys: collections.HashSet.new(), devices: collections.HashSet.new(), j_regions: [] },
+        broken: [],
+        m: 0,
+        tparams: [],
+    };
+    var l = l;
+    let regions = take(&l.regions);
+    var out = g.run(take(&l.parsed), take(&l.infos));
+    out.mods.j_regions = regions;
+    *table = take(&g.sy);
+    *tree = take(&g.tree);
+    *diags = take(&g.diags);
+    out
+}
+
+impl Merger {
+    fn text(self, s: i64) -> String {
+        format(self.sy.text(s))
+    }
+
+    fn intern(var self, s: str) -> i64 {
+        self.sy.intern(s)
+    }
+
+    fn push(var self, d: Diag) {
+        self.diags.push(d);
+    }
+
+    fn run(var self, parsed: [dyn]Module, infos: [dyn]ModInfo) -> Merged {
+        var out = Module { items: [], uses: [], broken: [], impls: [], move_names: [] };
+        var uses_of: [dyn][dyn]ast.Use = [];
+        var parsed = parsed;
+        for m in 0..parsed.len {
+            let mname = format(infos[m].name);
+            var pm = take(&parsed[m]);
+            for it in pm.items.iter() {
+                self.merge_item(m, mname[..], infos[m].path[..], *it, &out);
+            }
+            for b in pm.broken.iter() {
+                let key = qualify(m, mname[..], *b);
+                let k = self.intern(key[..]);
+                self.mods.keys.insert(k);
+                self.broken.push(key);
+            }
+            out.impls.extend_from_slice(pm.impls[..]);
+            out.move_names.extend_from_slice(pm.move_names[..]);
+            uses_of.push(take(&pm.uses));
+        }
+        // `use m.{a, b}`, and module names that clash.
+        self.mods.list = infos;
+        for _ in 0..self.mods.list.len {
+            self.mods.imports.push(collections.HashMap.new());
+        }
+        for m in 0..uses_of.len {
+            for u in uses_of[m].iter() {
+                self.use_list(m, *u, &out);
+            }
+        }
+        // Module names that clash, once the names brought in are known.
+        for m in 0..uses_of.len {
+            // (Not the prelude's own `use cmp;`, milestone W.)
+            if !internal(self.mods.list[m].name[..]) {
+                self.module_clashes(m, uses_of[m][..]);
+            }
+        }
+        // Qualified names.
+        for i in 0..out.items.len {
+            let it = out.items[i];
+            self.m = self.mods.at(item_pos(it));
+            out.items[i] = self.item(it);
+        }
+        out.broken = take(&self.broken);
+        if uses_of.len > 0 {
+            out.uses = take(&uses_of[0]);
+        }
+        Merged { m: out, mods: take(&self.mods) }
+    }
+
+    /// One item of module `m`: its key, the tables (merge's first loop).
+    fn merge_item(var self, m: i64, mname: str, mpath: str, item: Item, out: *Module) {
+        match item {
+            Item.Device(d) => {
+                self.mods.devices.insert(d.name.name);
+            }
+            Item.Interrupt(d) => {
+                if m != 0 {
+                    self.push(
+                        Diag.error(d.span, format("an `interrupt` handler must be in the program's file, not in module `", mname, "`"))
+                        .note(None, format("a source has one handler for the whole program, so handlers belong to the program"))
+                        .help(format("write the handler in the program's file, and call the module's functions from it")),
+                    );
+                    return;
+                }
+            }
+            Item.Every(e) => {
+                if m != 0 {
+                    self.push(
+                        Diag.error(e.span, format("an `every` handler must be in the program's file, not in module `", mname, "`"))
+                        .note(None, format("the `every` handlers share the program's one timer, so they belong to the program"))
+                        .help(format("write the `every` in the program's file, and call the module's functions from it")),
+                    );
+                    return;
+                }
+            }
+            Item.Fn(f) => {
+                if let Some(md) = f.method {
+                    // A method or associated function (milestone R): keyed
+                    // `Type::name` after its type's key; a trait `impl`'s,
+                    // `impl#N::m`.
+                    let name = self.text(f.name.name);
+                    let key = match md.trait_ {
+                        Some(TraitPart.Impl(id)) => format("impl#", id, "::", name),
+                        _ => {
+                            let ty = self.text(md.ty.name);
+                            format(qualify(m, mname, ty[..]), "::", name)
+                        }
+                    };
+                    var g = f;
+                    g.name.name = self.intern(key[..]);
+                    out.items.push(Item.Fn(g));
+                    return;
+                }
+                if m != 0 && self.sy.text(f.name.name) == "main" {
+                    self.push(
+                        Diag.error(f.name.span, format("`fn main` must be in the program's file, not in module `", mname, "`"))
+                        .note(None, format("the program starts at the `main` of the file given to klc; `", mpath, "` is a module it uses"))
+                        .help(format("rename this function, or build this file as a program of its own")),
+                    );
+                }
+            }
+            Item.Global(gl) => {
+                if let Some(owner) = gl.owner {
+                    // An inherent constant (milestone I): `Type::NAME`.
+                    let o = self.text(owner.name);
+                    let key = format(qualify(m, mname, o[..]), "::", self.sy.text(gl.name.name));
+                    var g = gl;
+                    g.name.name = self.intern(key[..]);
+                    out.items.push(Item.Global(g));
+                    return;
+                }
+            }
+            _ => {}
+        }
+        // Its key, and what it is.
+        let named = match item {
+            Item.Fn(f) => Some((f.name, Kind.Function, f.public)),
+            Item.Struct(s) => Some((s.name, Kind.Struct, s.public)),
+            Item.Enum(e) => Some((e.name, Kind.Enum, e.public)),
+            Item.Global(g) => Some((g.name, if g.mutable { Kind.Variable } else { Kind.Constant }, g.public)),
+            Item.Trait(t) => Some((t.name, Kind.Trait, t.public)),
+            _ => None,
+        };
+        let Some((id, kind, public)) = named else {
+            out.items.push(item);
+            return;
+        };
+        let key = qualify(m, mname, self.sy.text(id.name));
+        let k = self.intern(key[..]);
+        self.mods.keys.insert(k);
+        if !self.mods.items.contains_key(&k) {
+            self.mods.items.insert(k, ItemMeta { module: m, name: id.name, public: public, span: id.span, kind: kind });
+        }
+        out.items.push(renamed(item, k));
+    }
+
+    /// One `use u.{a, b}` of module `m` (merge's second loop).
+    fn use_list(var self, m: i64, u: ast.Use, out: *const Module) {
+        let uname = self.text(u.name.name);
+        let Some(used) = self.mods.used(m, uname[..]) else { return };
+        for i in 0..u.names.len {
+            let a = self.tree.idents[self.tree.at(u.names, i)];
+            let aname = self.text(a.name);
+            let key = match used.dep {
+                Some(dep) => self.mods.item_key(dep, aname[..]),
+                None => format(uname, ".", aname),
+            };
+            let found = match used.dep {
+                Some(dep) => self.check_ref(dep, uname[..], aname[..], a.span),
+                None => {
+                    self.broken.push(format(key));
+                    false
+                }
+            };
+            let ks = self.intern(key[..]);
+            if !found {
+                // Recorded, so its uses aren't reported again.
+                if !self.mods.imports[m].contains_key(&a.name) {
+                    self.mods.imports[m].insert(a.name, Import { key: ks, span: a.span });
+                }
+                continue;
+            }
+            if listed(BUILTIN_FUNCS[..], aname[..]) && module_extern(out, ks) {
+                // A module's C function may have a built-in's name (`c.free`),
+                // but only qualified: here `free` is Kl's.
+                self.push(
+                    Diag.error(a.span, format("`", aname, "` is a built-in function, so `", key, "` can't be brought in unqualified"))
+                    .help(format("write `", key, "` where you call it, and leave `", aname, "` out of the list")),
+                );
+                continue;
+            }
+            if let Some(prev) = self.mods.import(&self.sy, m, aname[..]) {
+                let pk = self.text(prev.key);
+                var what = format("`", aname, "` is brought in from two modules (`", pk, "` and `", key, "`)");
+                if pk == key {
+                    what = format("`", aname, "` is brought in twice");
+                }
+                self.push(Diag.error(a.span, what).note(Some(prev.span), format("it is brought in here first")));
+                continue;
+            }
+            let own = qualify(m, self.mods.list[m].name[..], aname[..]);
+            if let Some(it) = self.mods.item(&self.sy, own[..]) {
+                let kn = kind_name(it.kind);
+                self.push(
+                    Diag.error(a.span, format("`use ", uname, ".{", aname, "}` brings in `", aname, "`, but this module defines a ", kn, " `", aname, "` too"))
+                    .note(Some(it.span), format("the ", kn, " `", aname, "` is defined here"))
+                    .help(format("rename one, or leave `", aname, "` out of the list and write `", key, "`")),
+                );
+                continue;
+            }
+            if self.mods.devices.contains(&a.name) {
+                self.push(
+                    Diag.error(a.span, format("`", aname, "` is already the name of a device"))
+                    .note(None, format("devices are visible in every module, so nothing brought in may take a device's name"))
+                    .help(format("leave `", aname, "` out of the list and write `", key, "`")),
+                );
+                continue;
+            }
+            self.mods.imports[m].insert(a.name, Import { key: ks, span: a.span });
+        }
+    }
+
+    /// A module name that is also the name of something else module `m` sees.
+    fn module_clashes(var self, m: i64, uses: []const ast.Use) {
+        var seen: [dyn]i64 = [];
+        for u in uses {
+            let ns = u.name.name;
+            if has(seen[..], ns) {
+                continue;
+            }
+            let n = self.text(ns);
+            // `Option`, `Result` and their variants (milestone O) name
+            // built-in things.
+            if let Some(what) = reserved_module(n[..]) {
+                seen.push(ns);
+                self.push(Diag.error(u.name.span, format("a module can't be named `", n, "`: ", what)).help(format("rename the file `", n, ".kl`")));
+                continue;
+            }
+            match self.mods.used(m, n[..]) {
+                Some(x) => {
+                    if x.dep.is_none() {
+                        continue;
+                    }
+                }
+                None => continue,
+            }
+            seen.push(ns);
+            let own = qualify(m, self.mods.list[m].name[..], n[..]);
+            if let Some(it) = self.mods.item(&self.sy, own[..]) {
+                let kn = kind_name(it.kind);
+                self.push(
+                    Diag.error(u.name.span, format("module `", n, "` has the same name as a ", kn, " of this module"))
+                    .note(Some(it.span), format("the ", kn, " `", n, "` is defined here"))
+                    .note(None, format("`", n, ".x` must mean one thing: an item of module `", n, "`"))
+                    .help(format("rename the ", kn)),
+                );
+            } else if let Some(im) = self.mods.import(&self.sy, m, n[..]) {
+                let key = self.text(im.key);
+                let d = dot(key[..]);
+                var from: String = [];
+                if d >= 0 {
+                    from = format(key[..d]);
+                }
+                self.push(
+                    Diag.error(u.name.span, format("module `", n, "` has the same name as `", key, "`, which `use ", from, ".{", n, "}` brings in as `", n, "`"))
+                    .note(Some(im.span), format("`", key, "` is brought in as `", n, "` here"))
+                    .note(None, format("`", n, ".x` must mean one thing: an item of module `", n, "`"))
+                    .help(format("leave `", n, "` out of the list and write `", key, "`")),
+                );
+            } else if self.mods.devices.contains(&ns) {
+                self.push(
+                    Diag.error(u.name.span, format("module `", n, "` has the same name as a device"))
+                    .note(None, format("devices are visible in every module, so `", n, ".x` would mean both a register and a module's item")),
+                );
+            }
+        }
+    }
+
+    /// Checks a use of `x` from module `dep` (written `mname.x` at `span`):
+    /// it must exist and be `pub`. Reports a problem (and marks the key as
+    /// broken, so the checker doesn't report it again). False if there is no
+    /// such item.
+    fn check_ref(var self, dep: i64, mname: str, x: str, span: Span) -> bool {
+        let key = self.mods.item_key(dep, x);
+        // A built-in of klc's library `os`, called like `print` (milestone S).
+        if self.mods.list[dep].builtin && self.mods.list[dep].name[..] == "os" && listed(OS_BUILTINS[..], x) {
+            return true;
+        }
+        if let Some(it) = self.mods.item(&self.sy, key[..]) {
+            if it.public {
+                return true;
+            }
+            let path = format(self.mods.list[dep].path);
+            let what = match it.kind {
+                Kind.Function => "fn",
+                Kind.Struct => "struct",
+                Kind.Enum => "enum",
+                Kind.Constant => "let",
+                _ => "var",
+            };
+            self.push(
+                Diag.error(span, format("the ", kind_name(it.kind), " `", x, "` is private to module `", mname, "`"))
+                .note(Some(it.span), format("`", x, "` is declared here, without `pub`"))
+                .help(format("if other modules should use it, add `pub` in ", path, ": `pub ", what, " ", x, "`")),
+            );
+            return true;
+        }
+        if self.mods.has_key(&self.sy, key[..]) {
+            return true;
+        }
+        var d = Diag.error(span, format("module `", mname, "` has no item `", x, "`"));
+        // The program's own module hiding klc's library of its name
+        // (milestone I): `ops.Sub` meant klc's.
+        if !self.mods.list[dep].builtin && self.hides_lib(self.mods.list[dep].name[..], x) {
+            d = d
+                .note(None, format("`", x, "` is an item of klc's library `", mname, "`, but this program's own module `", mname, "` hides that library, so klc's `", mname, ".", x, "` can't be named here"))
+                .help(format("rename the program's `", mname, ".kl` (and its `use ", mname, ";`) to name klc's `", mname, ".", x, "`"));
+            self.push(d);
+            self.broken.push(key);
+            return false;
+        }
+        if self.mods.is_device(&self.sy, x) {
+            d = d.note(None, format("`", x, "` is a device, and devices are visible in every module: write `", x, "`, not `", mname, ".", x, "`"));
+        } else {
+            var pubs: [dyn]String = [];
+            for k in 0..self.mods.items.len() {
+                let it = *self.mods.items.value_at(k);
+                if it.module == dep && it.public {
+                    pubs.push(self.text(it.name));
+                }
+            }
+            pubs.sort();
+            if pubs.len == 0 {
+                d = d.note(None, format("module `", mname, "` (", self.mods.list[dep].path, ") has no `pub` items"));
+            } else if pubs.len <= 12 {
+                var list: String = [];
+                for i in 0..pubs.len {
+                    if i > 0 {
+                        append(&list, ", ");
+                    }
+                    append(&list, "`", pubs[i], "`");
+                }
+                d = d.note(None, format("its `pub` items are: ", list));
+            }
+            if let Some(s) = diag.suggest(x, pubs[..]) {
+                d = d.help(format("did you mean `", mname, ".", s, "`?"));
+            }
+        }
+        self.push(d);
+        self.broken.push(key);
+        false
+    }
+
+    /// Does klc's library `name` (`cmp`, `ops`, `num`, `iter`, which a module
+    /// of the program's own of that name hides) have a `pub` item `x`?
+    fn hides_lib(self, name: str, x: str) -> bool {
+        if !(name == "cmp" || name == "ops" || name == "num" || name == "iter") {
+            return false;
+        }
+        let Some(text) = self.env.lib_file(name) else { return false };
+        diag.contains(text[..], format("pub trait ", x)[..]) || diag.contains(text[..], format("pub struct ", x)[..]) || diag.contains(text[..], format("pub enum ", x)[..]) || diag.contains(text[..], format("pub fn ", x)[..])
+    }
+
+    fn is_broken(self, name: str) -> bool {
+        for b in self.broken.iter() {
+            if b[..] == name {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Does module `m` of the program have a module of its own named `name`
+    /// (`ops`, `num`, `iter`) that hides klc's library: one loaded, or a file
+    /// `name.kl` beside `m`'s (modules.rs's `local_shadow`)?
+    fn local_shadow(self, name: str) -> bool {
+        if !(name == "ops" || name == "num" || name == "iter") {
+            return false;
+        }
+        for i in 1..self.mods.list.len {
+            if self.mods.list[i].name[..] == name && !self.mods.list[i].builtin {
+                return true;
+            }
+        }
+        if self.m < 0 || self.m >= self.mods.list.len {
+            return false;
+        }
+        let Some(disk) = self.mods.list[self.m].disk else { return false };
+        let Some(dir) = paths.parent(disk[..]) else { return false };
+        let file = format(name, ".kl");
+        let p = paths.join(dir, file[..]);
+        is_file(p[..])
+    }
+
+    // ---- the Rewriter -------------------------------------------------------
+
+    /// Can `head`, the first name of a dotted type, start a projection
+    /// (milestone I): `Self`, a type parameter of the item, or one of the
+    /// program's types?
+    fn projection_head(self, head: str) -> bool {
+        if self.mods.used(self.m, head).is_some() {
+            return false;
+        }
+        if head == "Self" {
+            return true;
+        }
+        for p in self.tparams.iter() {
+            if self.sy.text(*p) == head {
+                return true;
+            }
+        }
+        var base = 0;
+        if self.m >= 0 && self.m < self.mods.list.len {
+            base = self.mods.list[self.m].base;
+        }
+        let k = self.mods.key(&self.sy, head, base);
+        self.mods.has_key(&self.sy, k[..])
+    }
+
+    /// The type parameters' names of `it`.
+    fn set_tparams(var self, it: Item) {
+        self.tparams.clear();
+        match it {
+            Item.Fn(f) => {
+                for i in 0..f.generics.len {
+                    self.tparams.push(self.tree.generics[self.tree.at(f.generics, i)].name.name);
+                }
+                if let Some(md) = f.method {
+                    for i in 0..md.generics.len {
+                        self.tparams.push(self.tree.generics[self.tree.at(md.generics, i)].name.name);
+                    }
+                }
+            }
+            Item.Impl(im) => {
+                for i in 0..im.generics.len {
+                    self.tparams.push(self.tree.generics[self.tree.at(im.generics, i)].name.name);
+                }
+            }
+            Item.Trait(t) => {
+                for i in 0..t.params.len {
+                    self.tparams.push(self.tree.trait_params[self.tree.at(t.params, i)].name.name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Rewrites the qualified names in one item.
+    fn item(var self, it: Item) -> Item {
+        self.set_tparams(it);
+        match it {
+            Item.Fn(f) => {
+                // Bounds name traits (milestone W): `m.Shape`.
+                self.generic_bounds(f.generics);
+                var mw = ast.empty();
+                if let Some(md) = f.method {
+                    self.generic_bounds(md.generics);
+                    mw = md.wheres;
+                }
+                self.where_preds(f.wheres);
+                self.where_preds(mw);
+                for i in 0..f.params.len {
+                    let p = self.tree.params[self.tree.at(f.params, i)];
+                    self.ty(p.ty);
+                }
+                self.opt_ty(f.ret);
+                self.block(f.body);
+            }
+            Item.Struct(s) => {
+                for i in 0..s.fields.len {
+                    let fd = self.tree.fields[self.tree.at(s.fields, i)];
+                    self.ty(fd.ty);
+                }
+            }
+            Item.Enum(e) => {
+                self.opt_ty(e.tag);
+                for i in 0..e.variants.len {
+                    let v = self.tree.variants[self.tree.at(e.variants, i)];
+                    if let Some(fs) = v.fields {
+                        self.tys(fs);
+                    }
+                }
+            }
+            Item.Device(d) => {
+                for i in 0..d.regs.len {
+                    let r = self.tree.regs[self.tree.at(d.regs, i)];
+                    for k in 0..r.modes.len {
+                        let md = self.tree.reg_modes[self.tree.at(r.modes, k)];
+                        self.opt_ty(md.ty);
+                    }
+                    for k in 0..r.fields.len {
+                        let fd = self.tree.reg_fields[self.tree.at(r.fields, k)];
+                        self.opt_ty(fd.ty);
+                    }
+                }
+            }
+            Item.Global(g) => {
+                self.opt_ty(g.ty);
+                self.expr(g.init);
+            }
+            Item.Interrupt(d) => self.block(d.body),
+            Item.Every(e) => self.block(e.body),
+            Item.Trait(t) => {
+                self.bounds(t.supers);
+                // Milestone I: defaults, associated types' bounds, constants.
+                for i in 0..t.params.len {
+                    let p = self.tree.trait_params[self.tree.at(t.params, i)];
+                    self.opt_ty(p.default);
+                }
+                for i in 0..t.assoc.len {
+                    let a = self.tree.assoc_types[self.tree.at(t.assoc, i)];
+                    self.bounds(a.bounds);
+                }
+                self.consts(t.consts);
+            }
+            Item.Impl(im) => {
+                var x = im;
+                x.trait_ = self.bound_ref(im.trait_);
+                self.generic_bounds(im.generics);
+                self.ty(im.head);
+                self.where_preds(im.wheres);
+                for i in 0..im.assoc.len {
+                    let b = self.tree.bindings[self.tree.at(im.assoc, i)];
+                    self.ty(b.ty);
+                }
+                self.consts(im.consts);
+                return Item.Impl(x);
+            }
+        }
+        it
+    }
+
+    fn generic_bounds(var self, l: List) {
+        for i in 0..l.len {
+            let gp = self.tree.generics[self.tree.at(l, i)];
+            self.bounds(gp.bounds);
+        }
+    }
+
+    fn where_preds(var self, l: List) {
+        for i in 0..l.len {
+            let w = self.tree.wheres[self.tree.at(l, i)];
+            self.ty(w.ty);
+            self.bounds(w.bounds);
+        }
+    }
+
+    fn consts(var self, l: List) {
+        for i in 0..l.len {
+            let c = self.tree.consts[self.tree.at(l, i)];
+            self.ty(c.ty);
+            self.opt_expr(c.value);
+        }
+    }
+
+    fn bounds(var self, l: List) {
+        for i in 0..l.len {
+            let b = self.tree.at(l, i);
+            self.bound(b);
+        }
+    }
+
+    /// A bound (milestone I): its trait's name, its arguments, its bindings'
+    /// types.
+    fn bound_ref(var self, b: BoundRef) -> BoundRef {
+        var x = b;
+        x.name.name = self.path(b.name.name, b.name.span, "trait");
+        self.tys(b.args);
+        for i in 0..b.bindings.len {
+            let bd = self.tree.bindings[self.tree.at(b.bindings, i)];
+            self.ty(bd.ty);
+        }
+        x
+    }
+
+    fn bound(var self, id: i64) {
+        let b = self.tree.bounds[id];
+        let x = self.bound_ref(b);
+        self.tree.bounds[id] = x;
+    }
+
+    /// A qualified name `m.x` written at `span` (in a type, a struct literal
+    /// or a pattern, where it can be nothing else): checked; its key.
+    fn path(var self, name: i64, span: Span, what: str) -> i64 {
+        let text = self.text(name);
+        let d = dot(text[..]);
+        if d < 0 {
+            return name;
+        }
+        let m = format(text[..d]);
+        let x = format(text[d + 1..]);
+        match self.mods.used(self.m, m[..]) {
+            Some(u) => match u.dep {
+                Some(dep) => {
+                    self.check_ref(dep, m[..], x[..], span);
+                    // The key, by the module's own name (milestone W's `cmp`).
+                    let key = self.mods.item_key(dep, x[..]);
+                    return self.intern(key[..]);
+                }
+                None => self.broken.push(text),
+            },
+            None => {
+                if !self.is_broken(text[..]) {
+                    if self.local_shadow(m[..]) {
+                        // `use ops;` would bring in the program's own
+                        // `ops.kl`, not klc's library (milestone I).
+                        self.push(
+                            Diag.error(span, format("unknown ", what, " `", text, "`: this file doesn't use a module `", m, "`"))
+                            .note(None, format("this program's own `", m, ".kl` would be the module `use ", m, ";` brings in, and it hides klc's library `", m, "`"))
+                            .help(format("rename the program's `", m, ".kl` to name klc's `", text, "`")),
+                        );
+                    } else {
+                        self.push(
+                            Diag.error(span, format("unknown ", what, " `", text, "`: this file doesn't use a module `", m, "`"))
+                            .help(format("to use module `", m, "`'s items, add `use ", m, ";` to this file")),
+                        );
+                    }
+                    self.broken.push(text);
+                }
+            }
+        }
+        name
+    }
+
+    fn tys(var self, l: List) {
+        for i in 0..l.len {
+            let t = self.tree.at(l, i);
+            self.ty(t);
+        }
+    }
+
+    fn opt_ty(var self, t: Option<i64>) {
+        if let Some(x) = t {
+            self.ty(x);
+        }
+    }
+
+    fn ty(var self, t: i64) {
+        let x = self.tree.types[t];
+        match x.kind {
+            TypeKind.Name(n) => self.type_name(t, n, x.span),
+            TypeKind.Qualified(e, b, _) => {
+                self.ty(e);
+                self.bound(b);
+            }
+            // `dyn m.Shape` (milestone Y): the trait's name, as a bound's.
+            TypeKind.Object(b) => self.bound(b),
+            TypeKind.Array(n, e) => {
+                self.expr(n);
+                self.ty(e);
+            }
+            TypeKind.Slice(e, _) => self.ty(e),
+            TypeKind.Ptr(e, _) => self.ty(e),
+            TypeKind.Box(e) => self.ty(e),
+            TypeKind.Dyn(e) => self.ty(e),
+            TypeKind.Fn(ps, r) => {
+                self.tys(ps);
+                self.opt_ty(r);
+            }
+            // `m.Stack<i64>` (milestone U): the name is checked as a type's.
+            TypeKind.Generic(n, args) => {
+                let k = self.path(n.name, n.span, "type");
+                self.tree.types[t].kind = TypeKind.Generic(Ident { name: k, span: n.span }, args);
+                self.tys(args);
+            }
+            TypeKind.Tuple(args) => self.tys(args),
+            TypeKind.Unit => {}
+            TypeKind.Never => {}
+        }
+    }
+
+    /// A type's name: `m.Type`, and from milestone I `m.Type.Item` (the
+    /// module's item's key and the names after it); `T.Item`, `Self.Item`
+    /// and `Fib.Item` (a type parameter or a type first) are names.rs's.
+    fn type_name(var self, t: i64, n: i64, span: Span) {
+        let text = self.text(n);
+        let d = dot(text[..]);
+        if d >= 0 {
+            let head = format(text[..d]);
+            let rest = format(text[d + 1..]);
+            if dot(rest[..]) >= 0 || self.projection_head(head[..]) {
+                if self.mods.used(self.m, head[..]).is_some() {
+                    let d2 = dot(rest[..]);
+                    let key = format(head, ".", rest[..d2]);
+                    let at = Span.new(span.lo as i64, span.lo as i64 + key.len);
+                    let k = self.intern(key[..]);
+                    let k2 = self.path(k, at, "type");
+                    let whole = format(self.sy.text(k2), ".", rest[d2 + 1..]);
+                    let kw = self.intern(whole[..]);
+                    self.tree.types[t].kind = TypeKind.Name(kw);
+                } else if !self.projection_head(head[..]) {
+                    self.path(n, span, "type");
+                }
+                return;
+            }
+        }
+        let k = self.path(n, span, "type");
+        self.tree.types[t].kind = TypeKind.Name(k);
+    }
+
+    /// The enums and structs a pattern names (`m.E.V`, `m.P { .. }`), at any
+    /// depth (milestone Q).
+    fn pat(var self, p: i64) {
+        let x = self.tree.pats[p];
+        match x.kind {
+            PatKind.Variant(e, v, fields) => {
+                let k = self.path(e.name, e.span, "enum");
+                self.tree.pats[p].kind = PatKind.Variant(Ident { name: k, span: e.span }, v, fields);
+                self.opt_pats(fields);
+            }
+            PatKind.Builtin(_, fields) => self.opt_pats(fields),
+            PatKind.Tuple(ps) => self.pats(ps),
+            PatKind.Or(ps) => self.pats(ps),
+            PatKind.Struct(n, fields, rest) => {
+                let k = self.path(n.name, n.span, "struct");
+                self.tree.pats[p].kind = PatKind.Struct(Ident { name: k, span: n.span }, fields, rest);
+                for i in 0..fields.len {
+                    let fp = self.tree.field_pats[self.tree.at(fields, i)];
+                    self.pat(fp.pat);
+                }
+            }
+            PatKind.Range(lo, hi, _) => {
+                if let Some(q) = lo {
+                    self.pat(q);
+                }
+                if let Some(q) = hi {
+                    self.pat(q);
+                }
+            }
+            PatKind.At(_, q) => self.pat(q),
+            PatKind.Wild => {}
+            PatKind.Bind(_) => {}
+            PatKind.Int(_) => {}
+            PatKind.Bool(_) => {}
+            PatKind.Unit => {}
+            PatKind.Str(_) => {}
+            PatKind.Rest => {}
+        }
+    }
+
+    fn pats(var self, l: List) {
+        for i in 0..l.len {
+            let q = self.tree.at(l, i);
+            self.pat(q);
+        }
+    }
+
+    fn opt_pats(var self, l: Option<List>) {
+        if let Some(x) = l {
+            self.pats(x);
+        }
+    }
+
+    fn block(var self, b: i64) {
+        let x = self.tree.blocks[b];
+        for i in 0..x.stmts.len {
+            let s = self.tree.at(x.stmts, i);
+            self.stmt(s);
+        }
+        self.opt_expr(x.tail);
+    }
+
+    fn opt_block(var self, b: Option<i64>) {
+        if let Some(x) = b {
+            self.block(x);
+        }
+    }
+
+    fn stmt(var self, s: i64) {
+        match self.tree.stmts[s] {
+            Stmt.Let(_, _, ty, init) => {
+                self.opt_ty(ty);
+                self.expr(init);
+            }
+            Stmt.Assign(_, place, value, _) => {
+                self.expr(place);
+                self.expr(value);
+            }
+            Stmt.Defer(x) => self.stmt(x),
+            Stmt.WaitUntil(e, _) => self.expr(e),
+            Stmt.Expr(e, _) => self.expr(e),
+            Stmt.LetElse(p, _, ty, init, els, _) => {
+                self.pat(p);
+                self.opt_ty(ty);
+                self.expr(init);
+                self.opt_block(els);
+            }
+        }
+    }
+
+    fn exprs(var self, l: List) {
+        for i in 0..l.len {
+            let e = self.tree.at(l, i);
+            self.expr(e);
+        }
+    }
+
+    fn opt_expr(var self, e: Option<i64>) {
+        if let Some(x) = e {
+            self.expr(x);
+        }
+    }
+
+    fn expr(var self, e: i64) {
+        let x = self.tree.exprs[e];
+        match x.kind {
+            ExprKind.Qualified(t, b, _) => {
+                self.ty(t);
+                self.bound(b);
+            }
+            // A closure (milestone J): its parameters' patterns and types,
+            // its return type and its body.
+            ExprKind.Closure(c) => {
+                let cl = self.tree.closures[c];
+                for i in 0..cl.params.len {
+                    let cp = self.tree.closure_params[self.tree.at(cl.params, i)];
+                    self.pat(cp.pat);
+                    self.opt_ty(cp.ty);
+                }
+                self.opt_ty(cl.ret);
+                self.expr(cl.body);
+            }
+            ExprKind.AddrOf(a) => self.expr(a),
+            ExprKind.Deref(a) => self.expr(a),
+            ExprKind.BoxNew(a) => self.expr(a),
+            ExprKind.Unary(_, a) => self.expr(a),
+            ExprKind.Layout(_, t, _) => self.ty(t),
+            ExprKind.Alloc(t, n) => {
+                self.ty(t);
+                self.opt_expr(n);
+            }
+            ExprKind.StructLit(n, fields) => {
+                let k = self.path(n.name, n.span, "struct");
+                self.tree.exprs[e].kind = ExprKind.StructLit(Ident { name: k, span: n.span }, fields);
+                for i in 0..fields.len {
+                    let fi = self.tree.field_inits[self.tree.at(fields, i)];
+                    self.expr(fi.value);
+                }
+            }
+            ExprKind.ArrayLit(xs) => self.exprs(xs),
+            ExprKind.Tuple(xs) => self.exprs(xs),
+            ExprKind.Range(lo, hi, _) => {
+                self.expr(lo);
+                self.expr(hi);
+            }
+            ExprKind.ArrayRepeat(a, n) => {
+                self.expr(a);
+                self.expr(n);
+            }
+            ExprKind.Binary(_, a, b) => {
+                self.expr(a);
+                self.expr(b);
+            }
+            ExprKind.Index(a, b) => {
+                self.expr(a);
+                self.expr(b);
+            }
+            ExprKind.Cast(a, t) => {
+                self.expr(a);
+                self.ty(t);
+            }
+            // `util.max.<i64>` (milestone U).
+            ExprKind.TypeArgs(a, ts) => {
+                self.expr(a);
+                self.tys(ts);
+            }
+            ExprKind.Call(f, args) => {
+                self.expr(f);
+                self.exprs(args);
+            }
+            ExprKind.Field(base, f) => self.field(e, base, f),
+            ExprKind.Slice(a, lo, hi, _) => {
+                self.expr(a);
+                self.opt_expr(lo);
+                self.opt_expr(hi);
+            }
+            ExprKind.If(c, then, els) => {
+                self.expr(c);
+                self.block(then);
+                self.opt_expr(els);
+            }
+            ExprKind.While(_, c, b) => {
+                self.expr(c);
+                self.block(b);
+            }
+            ExprKind.Loop(_, b) => self.block(b),
+            ExprKind.Block(b) => self.block(b),
+            ExprKind.Critical(b) => self.block(b),
+            ExprKind.Unsafe(b) => self.block(b),
+            ExprKind.LabeledBlock(_, b) => self.block(b),
+            ExprKind.For(_, p, it, b) => {
+                self.pat(p);
+                match it {
+                    ForIter.Range(lo, hi, _, ops) => {
+                        self.expr(lo);
+                        self.expr(hi);
+                        for i in 0..ops.len {
+                            match self.tree.range_ops[self.tree.at(ops, i)] {
+                                RangeOp.StepBy(k, _) => self.expr(k),
+                                RangeOp.Rev(_) => {}
+                            }
+                        }
+                    }
+                    ForIter.Each(a) => self.expr(a),
+                }
+                self.block(b);
+            }
+            ExprKind.Match(a, arms, _) => {
+                self.expr(a);
+                for i in 0..arms.len {
+                    let arm = self.tree.arms[self.tree.at(arms, i)];
+                    self.pats(arm.pats);
+                    self.opt_expr(arm.guard);
+                    self.expr(arm.body);
+                }
+            }
+            ExprKind.Return(v) => self.opt_expr(v),
+            ExprKind.Break(_, v) => self.opt_expr(v),
+            ExprKind.Try(a) => self.expr(a),
+            ExprKind.IfLet(p, a, then, els) => {
+                self.pat(p);
+                self.expr(a);
+                self.block(then);
+                self.opt_expr(els);
+            }
+            ExprKind.WhileLet(_, p, a, b) => {
+                self.pat(p);
+                self.expr(a);
+                self.block(b);
+            }
+            ExprKind.WaitChange(w) => {
+                let wc = self.tree.waits[w];
+                self.expr(wc.reg);
+                self.opt_expr(wc.from);
+                if let Some(wi) = wc.within {
+                    self.expr(wi.time);
+                    self.opt_block(wi.els);
+                }
+            }
+            ExprKind.Int(_) => {}
+            ExprKind.Float(_) => {}
+            ExprKind.Char(_) => {}
+            ExprKind.Bool(_) => {}
+            ExprKind.Str(_) => {}
+            ExprKind.Name(_) => {}
+            ExprKind.Null => {}
+            ExprKind.Continue(_) => {}
+            ExprKind.Unit => {}
+        }
+    }
+
+    /// `base.f`: `m.x`, `m` a module this file uses, is the key (a `Name`).
+    fn field(var self, e: i64, base: i64, f: Ident) {
+        let b = self.tree.exprs[base];
+        if let ExprKind.Name(ms) = b.kind {
+            let m = self.text(ms);
+            if let Some(u) = self.mods.used(self.m, m[..]) {
+                let fname = self.text(f.name);
+                var key = format(m, ".", fname);
+                match u.dep {
+                    Some(dep) => {
+                        self.check_ref(dep, m[..], fname[..], f.span);
+                        key = self.mods.item_key(dep, fname[..]);
+                    }
+                    None => self.broken.push(format(key)),
+                }
+                let k = self.intern(key[..]);
+                self.tree.exprs[e] = ast.Expr { kind: ExprKind.Name(k), span: b.span.to(f.span) };
+                return;
+            }
+        }
+        self.expr(base);
+    }
+}
+
+/// `n` in module `m` (named `mname`): `n` in the program's file, else
+/// `mname.n`.
+fn qualify(m: i64, mname: str, n: str) -> String {
+    if m == 0 {
+        format(n)
+    } else {
+        format(mname, ".", n)
+    }
+}
+
+/// `it` with its name `k` (an item `item_name` names).
+fn renamed(it: Item, k: i64) -> Item {
+    match it {
+        Item.Fn(f) => {
+            var x = f;
+            x.name.name = k;
+            Item.Fn(x)
+        }
+        Item.Struct(s) => {
+            var x = s;
+            x.name.name = k;
+            Item.Struct(x)
+        }
+        Item.Enum(e) => {
+            var x = e;
+            x.name.name = k;
+            Item.Enum(x)
+        }
+        Item.Global(g) => {
+            var x = g;
+            x.name.name = k;
+            Item.Global(x)
+        }
+        Item.Trait(t) => {
+            var x = t;
+            x.name.name = k;
+            Item.Trait(x)
+        }
+        other => other,
+    }
+}
+
+/// Is there a module's `extern fn` keyed `k` among the items so far?
+fn module_extern(out: *const Module, k: i64) -> bool {
+    for it in out.items.iter() {
+        if let Item.Fn(f) = *it {
+            if f.name.name == k {
+                if let FnAbi.Extern(_) = f.abi {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn has(v: []const i64, x: i64) -> bool {
+    for y in v {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// Is there a file (not a directory) at `p`? (Rust's `Path::is_file`.)
+fn is_file(p: str) -> bool {
+    if !os.exists(p) {
+        return false;
+    }
+    match os.read_file(p) {
+        Ok(_) => true,
+        // EISDIR: a directory.
+        Err(e) => e.code() != 21,
+    }
+}

@@ -1,11 +1,11 @@
 #!/bin/bash
-# The oracle of klk's front end (self-hosting SH1): builds klk with the
+# The oracle of klk's front end (self-hosting SH1; `merge`, SH2a0): builds klk with the
 # checkout's release klc, then compares `klk dump-ast` with `klc dump-ast` on
 # the whole corpus (oracle.py; its options pass through, e.g. --forms tokens).
 #   klk/tools/oracle.sh [--out DIR] [oracle.py options...]
 set -e
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-out=${ORACLE_OUT:-$HOME/.cache/kl-sh1-tmp/oracle}
+out=${ORACLE_OUT:-$HOME/.cache/kl-sh2-tmp/oracle}
 mkdir -p "$out"
 klc=${KLC:-$repo/target/release/klc}
 klk=$out/klk

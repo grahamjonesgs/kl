@@ -88,6 +88,11 @@ impl Syms {
         self.set.intern(text)
     }
 
+    /// The id of `text` if it is interned (nothing added).
+    pub fn find(self, text: str) -> Option<i64> {
+        self.set.get_index_of(text)
+    }
+
     /// The text of id `id`.
     pub fn text(self, id: i64) -> str {
         self.set.as_slice()[id][..]
