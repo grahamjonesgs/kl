@@ -3192,11 +3192,15 @@ Found at SH2a1 (klk's names and types, 2026-12-09); none blocked it, and klc was
 
 Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't changed:
 
-32. **`Option` has five methods** (`is_some`, `is_none`, `unwrap`, `expect`, `unwrap_or`): no `take`,
-    `as_ref` or `map`, and an owner can't be moved out of an `Option` field (`self.rule_hits`): klk
-    clones it, or matches. (The same family as items 10 and 30.)
-33. **A slice has no `clone`** (`to_vec`): a `[]T` seen through a view is copied into a `[dyn]T` by a
-    loop.
+32. **`Option` has no `take` or `as_ref` method, and a pattern can't bind `var`** (`Some(var hs)`
+    doesn't parse): `o.take()` is refused ("`Option<i64>` has no method `take`", whose note lists
+    the 16 methods, `map` among them). An owner is moved out of an `Option` field with the built-in
+    `take(&self.f)`, which leaves `None`; a field's vector is then updated by take, push and put
+    back (klk's `rule_hits` in types.kl, since SH2a2-fix). (The same family as items 10 and 30;
+    corrected by the SH2a2 built review's MINOR 5.)
+33. **A slice has no `clone`** (`to_vec`): a `[]T` seen through a view is copied into a `[dyn]T`
+    element by element, by a loop or `xs.iter().map(|x| *x).collect()` (`where_pred`'s
+    `shared_ps` in traits.kl).
 
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
@@ -3237,10 +3241,11 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **klk's known difference** (MINOR 4): klc's `size_align` wraps an array's size in u128 (`[2^60][2^60][2^60]u8` is 0 bytes, a soundness hole recorded for Graham), klk saturates and says "too large": huge.kl is in edge.KNOWN until klc is fixed;
   - **the oracle after the fixes** (`--coverage-exit`, exit 0): 48,745 comparisons, all equal but the recorded differences; in `sigs` 4,091 diagnostics compared exactly in 2,176 of 8,255 inputs, 513 excused in pending items (35 the held-back "no `main`"); 13,761 of the programs' own 31,883 functions pending; the sites of names.rs, names/regions.rs and attrs.rs all reached or listed; the review's mutants M1, M2, M4, M5, M6 and the sub1 case fail the gate, M3 waits for the layout path.
 - **SH2a2 built 2026-12-09** (branch `sh2`, on SH2a1-fix 13fe991; SELF_HOSTING_PLAN §12 "SH2a2 as built"): names' trait steps and gtraits in klk (traits.kl; types.kl, names.kl, regions.kl, collect.kl), no klc change:
-  - **left pending:** trait objects (`pending SH4b`) and non-literal array lengths (`pending const`); 360 of the programs' own 31,886 functions and 55 declared types;
-  - **decided by Claude, for Graham to review:** names/traits.rs's check-side steps (`missing_methods`, `into_fixes`, `impl_rules`, `impl_method_wheres`, the rule-use obligations, `own_wheres`, `local_param_copies`, `proj_stop_texts`, `normalized`) are SH3's; dyntrait.rs's `dispatch` is ported;
+  - **left pending:** trait objects (`pending SH4b`) and non-literal array lengths (`pending const`); 361 of the programs' own 31,944 functions (351 SH4b, 10 `const`), 56 declared types (21 SH4b, 35 `const`), 212 globals (183 SH4b, 29 `const`), 3 traits and 1 `impl`;
+  - **decided by Claude, for Graham to review:** names/traits.rs's check-side steps (`missing_methods`, `into_fixes`, `impl_rules`, `impl_method_wheres`, `own_wheres`, `local_param_copies`, `proj_stop_texts`, `normalized`) are SH2b2's (design §1 row 2, R7's "rows 1–2"; SH2b2's exit names the first three, SELF_HOSTING_PLAN §4 SH2), the rule-use obligations SH5's records; dyntrait.rs's `dispatch` is ported;
   - **Kl limits:** §1h items 32–33;
-  - **the oracle** (`--coverage-exit`, exit 0): 48,750 comparisons, all equal but the recorded differences; `sigs` 8,259 inputs, 855,246 functions compared, 4,732 diagnostics compared exactly, 60 excused inside pending items in 26 inputs; awaiting its built review.
+  - **the oracle** (`--coverage-exit`, exit 0, 4b3b553): 48,827 comparisons, all equal but the recorded differences; `sigs` 8,276 inputs, 856,799 functions compared, 4,763 diagnostics compared exactly in 2,507 inputs, 62 excused inside pending items in 28 inputs; names/traits.rs 66 sites reached, 13 listed;
+  - **the built review** (~/.cache/kl-sh2a2-review/review.md): 0 BLOCKER, 2 MAJOR (derived `impl`s, all key 0, were compared one per program; gtraits' and ops' built-in answers barely gated: mutants a6–a8, a18, a19), 5 MINOR, 6 NIT; fixes SH2a2-fix-1..N (§12 "SH2a2-fix"); NIT 6 (klc takes an associated type's bound's default `Rhs = Self` as the trait's `Self`, a wrong refusal) goes to KF1, and traits.kl follows it when KF1 merges.
 
 - **SH2a0 merged 2026-12-09** (main fast-forwarded to sh2 998f276, then this record): klc's oracles for klk's checker, and klk's merge (SELF_HOSTING_PLAN §4 SH2, §10 "SH2a0 as built"), under the lighter process:
   - **klc (hidden, no behaviour change):** `Diag::site` via `#[track_caller]` (in no `==`, hash, sort, dedup, render or language-server output); `klc dump-ast --merged [--digest-builtin] [--sites]`; `klc dump-hir [--sigs] [--digest-builtin] [--target] [--mmio] [--lib] [--test]` (src/dump_hir.rs) at hook A (before `callonly::analyse`) and hook B (before `hoist_lends`): types by structure, tables in id order, R1's answers (LT2u marks, `j_lazy`/promoted `order_key`, regions in full with `sources`/`all_static`/`any_obj`, `Admitted` in full, at B `lt2x`, `f8_fns`, `f8_fn`), phase counts, a diagnostics range for every item kind, sites. The hooks are inert unless dumping;

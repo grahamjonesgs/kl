@@ -117,6 +117,13 @@ estimates in lines of Kl, tests not counted.
   plainargs' `admit_*`, callonly's `pending_arg`, viewparams' `view_pending`, `lt2u::mark`) are ported
   up to their answers and type effects; only their records are SH5's. Steps SH2a0 (klc's dump, landed
   alone with cmp.py 0/0/0), a1, a2, b1, b2, c, d, each with its own built review.
+- **SH2b2's exit also names (the SH2a2 built review's MINOR 3; decided by Claude, for Graham to
+  review):** names/traits.rs's check-side passes `missing_methods`, `impl_rules` and
+  `impl_method_wheres` ported, their diagnostics compared per item through hook A's `pass` labels,
+  names/traits.rs's site coverage reported in the hook-A form, and their three `FILE fn NAME`
+  entries gone from klk/tools/unreachable.txt. (`own_wheres`, `local_param_copies`,
+  `proj_stop_texts` and `normalized` land with SH2b2 or with SH2c's generic.rs, whichever reads them
+  first; the rule-use obligations are viewparams' records, SH5's.)
 
 ### SH3: mono and lowering to LLVM IR (≈ 10,000–15,000)
 - Monomorphisation, drops, closures, `dyn` vtables, the runtime calls, the C
@@ -533,8 +540,10 @@ gtraits.rs in klk. klc isn't changed.
 - **Not ported (decided by Claude, for Graham to review):** names/traits.rs's steps that check.rs
   runs (`missing_methods`, `into_fixes`, `impl_rules`, `impl_method_wheres`, the rule-use
   obligations) and the tables only check reads (`own_wheres`, `local_param_copies`,
-  `proj_stop_texts`, `normalized`): SH3's, with the checker that reports them. A diagnostic's quick
-  fix stays unported (SH2a0-f).
+  `proj_stop_texts`, `normalized`): SH2b2's, with the checker that reports them (design §1 row 2,
+  R7's "rows 1–2"; klc's hook-A dump labels them `pass ...`; corrected from "SH3's" by the built
+  review's MINOR 3), and the rule-use obligations are SH5's records. A diagnostic's quick fix stays
+  unported (SH2a0-f).
 - **The harness, form `sigs`:** the trait items are now compared: each trait's block (with its
   methods, associated types and constants) by name, each `impl` by key, the type parameters'
   bounds and instances, the functions' `trait_fn`, `wheres`, `local_bounds` and
@@ -574,12 +583,71 @@ gtraits.rs in klk. klc isn't changed.
     the types' namespace), so a trait defined twice got klc's unreachable "defined twice" instead of
     "already the name of a type", and `broken` lacked it; fixed in names.kl. Listed in
     unreachable.txt: the functions `--sigs` never runs (`missing_methods`, `impl_rules`,
-    `impl_method_wheres`: check.rs's, SH3's; listed by function, `FILE fn NAME`), and three sites
-    with reasons (a trait defined twice, `Drop` for a non-struct, a projection with no candidate's
-    binding).
+    `impl_method_wheres`: check.rs's, SH2b2's; listed by function, `FILE fn NAME`), and two sites
+    with reasons (a trait defined twice, `Drop` for a non-struct; a third, a projection with no
+    candidate's binding, was reachable: SH2a2-fix).
   - The harness after them (`--coverage-exit`, exit 0): 48,807 comparisons, all equal but the
     recorded differences; `sigs` 8,272 inputs, 361 own functions and 56 types pending, 4,736
     diagnostics compared exactly in 2,503 inputs, 62 excused in 28; sites as before, none missing.
   - With names/traits.rs gated (`--coverage-exit`, exit 0): 48,827 comparisons, all equal but the
     recorded differences; `sigs` 8,276 inputs, 4,763 diagnostics compared exactly in 2,507 inputs, 62
     excused in 28; names/traits.rs 66 sites reached and 13 listed, none missing.
+
+### SH2a2-fix (the built review, 2026-12-09)
+
+The built review (~/.cache/kl-sh2a2-review/review.md, at 4b3b553): 0 BLOCKER, 2 MAJOR, 5 MINOR,
+6 NIT. Fixes SH2a2-fix-1..5:
+
+- **MAJOR 1:** every derived `impl` has key 0, so sigs.py's `impl` dict kept one per program (mutant
+  a15, a derived `impl`'s params left empty, passed). Now, where nothing is pending, every `impl` line
+  is compared in klc's order (ids too); where something is, by key, a derived one by its trait and
+  type. rv4_u12_derive_generic.kl kills a15.
+- **MAJOR 2:** gtraits' and ops' built-in answers are gated by edge files: sig_answers_derivable,
+  _iteration, _convert, _arith and _bits ask 42 bounds (`Copy`, `Clone`, `PartialEq`/`Eq`,
+  `PartialOrd`/`Ord`, `Debug`, `Display`, `hash.Hash`, `Iterator`, `DoubleEndedIterator`,
+  `FromIterator` (with the `Option` rule), `Sum`, `Product`, `Fn`/`FnMut`, `From`, `Into`, `TryFrom`,
+  `TryInto`, `Index`/`IndexMut`, every operator and assignment-operator trait with matched and
+  mismatched operands, `Neg`, `Not`) of 35 kinds of type (each integer width class, `bool`, `f64`,
+  `str`, `String`, unit, the pointer kinds, `box`, arrays, vectors, slices, tuples, `Option`,
+  `Result`, structs with and without `Drop`, a union, an enum, a derived struct, a function type, a
+  range, an iterator, a generic struct) through an associated type's bound, `--sigs`' way of asking
+  them; plus the review's probes u7, u8b, u10, u11 (edge `rv4_*`). Mutants a6, a7, a8, a18 and a19
+  fail the gate.
+- **MINOR 1:** where nothing is pending (most inputs), instances are compared both ways in klc's
+  order, so their ids too. **Kept "klk's among klc's" only where something is pending** (decided by
+  Claude, for Graham to review): a pending item may leave instances unmade, and a pending
+  function's parameters may make instances klc's trait step never asks for; the `impl`s there are
+  compared by key.
+- **MINOR 2:** "`...` can't be worked out here" is reachable (a projection deeper than klc makes
+  projections, the review's u1 and u2, now edge files); its unreachable.txt entry is gone, and
+  mutant a17 fails the gate.
+- **MINOR 3:** the check-side trait passes are SH2b2's, not SH3's (here, OPEN_ITEMS,
+  unreachable.txt); SH2b2's exit names `missing_methods`, `impl_rules` and `impl_method_wheres`
+  (§4 SH2).
+- **MINOR 4:** R2's SH4b tag reads a function's or trait's signature, not its bodies (tags.py
+  `no_bodies`, used by tag_check too): a `dyn` only in a body (u6, an edge file) can't make a
+  signature pending.
+- **MINOR 5:** OPEN_ITEMS §1h item 32 reworded (no `take`/`as_ref` method and no `var` binding in a
+  pattern; the built-in `take(&field)` moves an owner out); item 33's cost too. klk's `rule_hits`
+  uses take, push and put back.
+- **NITs:** 1 and 2 (OPEN_ITEMS' numbers; the pending globals, traits and `impl`), 3 (`PORTED` names
+  src/check/ops.rs) and 5 (the workarounds commented at their sites) done. **NIT 4 not done**
+  (decided by Claude, for Graham to review): `bound-refs` is compared by trait name, not by which
+  written bound; klc's line prints no span, so tying each to its bound means a klc dump change or
+  reading the merged tree, for SH2c's check/traits.rs, which reads them. **NIT 6** (klc takes an
+  associated type's bound's default `Rhs = Self` as the trait's `Self`: a wrong refusal) goes to
+  KF1; traits.kl follows when KF1 merges.
+- **Pending, all told (NIT 2):** 361 of the programs' own 32,012 functions (351 SH4b, 10 `const`), 56 declared types (21 SH4b,
+  35 `const`), and, as the review counted at 4b3b553, 212 globals (183 SH4b, 29 `const`), 3 traits
+  and 1 `impl`.
+- **The harness (`--coverage-exit`):** exit 0. 48,934 comparisons, all equal but the recorded differences:
+  tokens 7,624, ast 21,905, modules 5,551, merged 5,551, sigs 8,303. In `sigs`: 859,447 functions
+  compared, 361 pending; 116,886 declared types compared, 56 pending; 6,189 diagnostics compared
+  exactly in 2,528 inputs, 62 excused in 28. Sites: names.rs 117 + 2 listed, regions.rs 27 + 1,
+  attrs.rs 27 + 4, names/traits.rs 67 + 12; none missing.
+- **Mutants** (the sigs form of the gate, stopping at the first difference): all 13 fail. The review's a15
+  (first at tests/run/fixes_review_trait_fns.kl), a17 (u1), a18 (u10), a19 (u11), a6
+  (tests/fail/gtraits_decl), a7 (u10), a8 (u8b); SH2a1's M1, M2, M4, M5, M6 and sub1; M3 waits for
+  the layout path. (The harness also reads the review's probes on this machine; checked apart, the
+  edge files alone kill them: sig_answers_derivable kills a6, a7, a18 and a19, sig_answers_arith
+  a8, rv4_u12 a15, rv4_u1 and rv4_u2 a17.)
