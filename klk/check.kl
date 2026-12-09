@@ -24,6 +24,8 @@ use wide;
 use ovf;
 use attrs;
 use uses;
+use cover;
+use dump;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -83,6 +85,15 @@ pub struct Fs {
     refused_ctx: i64,
     /// `raw_cast_operand`: the operand of `as *raw T` being checked.
     raw_cast_operand: bool,
+    /// How a pattern binds owner parts (`bind_view`), and read-only
+    /// (`ro_pat`).
+    bind_view: Option<View>,
+    ro_pat: bool,
+    /// In a `match` guard: the loops outside it (`guard_floor`).
+    guard_floor: Option<i64>,
+    /// A let-else's pattern for one name (option.rs's `only_name`): the
+    /// other names are `_`.
+    only_name: Option<Span>,
 }
 
 pub fn new_fs(ret: i64) -> Fs {
@@ -112,6 +123,10 @@ pub fn new_fs(ret: i64) -> Fs {
         defer_labels: [],
         refused_ctx: 0,
         raw_cast_operand: false,
+        bind_view: None,
+        ro_pat: false,
+        guard_floor: None,
+        only_name: None,
     }
 }
 
@@ -156,6 +171,8 @@ pub struct Ck {
     /// The place an assignment writes is a field: a union's is written,
     /// not read (milestone Q2).
     union_store: bool,
+    /// coverage.rs's patterns and step count.
+    cov: cover.Cov,
 }
 
 impl Ck {
@@ -508,6 +525,7 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
         no_raw_view_warning: false,
         take_arg: false,
         union_store: false,
+        cov: cover.Cov.new(),
     };
     ck.global_closures();
     ck.functions();
@@ -1801,10 +1819,7 @@ impl Ck {
                 self.pending("SH4b");
                 (hir.Stmt.Expr(self.err(span)), false)
             }
-            ast.Stmt.LetElse(_, _, _, _, _, span) => {
-                self.pending("b2");
-                (hir.Stmt.Expr(self.err(span)), false)
-            }
+            ast.Stmt.LetElse(pat, mutable, te, init, els, span) => self.let_else(pat, mutable, te, init, els, span),
             ast.Stmt.Expr(e, semi) => {
                 let x = self.expr(e, None);
                 let t = self.ty_of(x);
@@ -2385,6 +2400,9 @@ impl Ck {
             ast.ExprKind.Break(label, value) => self.break_expr(label, value, span),
             ast.ExprKind.Continue(label) => {
                 let target = self.loop_target(label, "continue", span);
+                if let Some(k) = target {
+                    self.no_jump_from_guard(Some(k), "continue", span);
+                }
                 let depth = match target {
                     Some(k) => self.f.loops.len - 1 - k,
                     None => 0,
@@ -2396,11 +2414,13 @@ impl Ck {
             ast.ExprKind.AddrOf(x) => self.addr_of(x, expected, span),
             ast.ExprKind.Deref(x) => self.deref(x, expected, span),
             ast.ExprKind.Alloc(te, n) => self.alloc(te, n, span),
-            ast.ExprKind.Tuple(_) | ast.ExprKind.Range(_, _, _) | ast.ExprKind.Match(_, _, _) | ast.ExprKind.Try(_)
-                | ast.ExprKind.IfLet(_, _, _, _) | ast.ExprKind.WhileLet(_, _, _, _) | ast.ExprKind.LabeledBlock(_, _) => {
-                    self.pending("b2");
-                    self.err(span)
-                }
+            ast.ExprKind.Match(sc, arms, broken) => self.match_expr(sc, arms, broken, expected, span),
+            ast.ExprKind.IfLet(pat, x, then, els) => self.if_let(pat, x, then, els, expected, span),
+            ast.ExprKind.WhileLet(label, pat, x, body) => self.while_let(label, pat, x, body, span),
+            ast.ExprKind.Tuple(_) | ast.ExprKind.Range(_, _, _) | ast.ExprKind.Try(_) | ast.ExprKind.LabeledBlock(_, _) => {
+                self.pending("b2");
+                self.err(span)
+            }
             ast.ExprKind.WaitChange(_) | ast.ExprKind.Critical(_) => {
                 self.pending("SH4b");
                 self.err(span)
@@ -2812,6 +2832,9 @@ impl Ck {
 
     fn break_expr(var self, label: Option<ast.Ident>, value: Option<i64>, span: Span) -> i64 {
         let target = self.loop_target(label, "break", span);
+        if let Some(k) = target {
+            self.no_jump_from_guard(Some(k), "break", span);
+        }
         let Some(k) = target else {
             if let Some(v) = value {
                 self.expr(v, None);
@@ -2901,6 +2924,7 @@ impl Ck {
         if self.f.in_defer {
             self.error(span, format("`return` can't be used in a deferred statement"));
         }
+        self.no_jump_from_guard(None, "return", span);
         let ret = self.f.ret;
         if ret == types.NEVER {
             let name = match self.f.fn_name {
@@ -7491,5 +7515,2145 @@ fn pend_step(p: types.Pend) -> str {
         types.Pend.Dyn => "SH4b",
         types.Pend.Const => "b2",
         types.Pend.No => "-",
+    }
+}
+
+// ---- patterns and `match` (check.rs's `match_expr`, `pattern`; option.rs's
+// `if let`, `while let`, let-else; coverage.rs's checks: b2's) ----
+
+/// `matchable_type`: what `match` can match on.
+fn matchable(tys: *const Tys, t: i64) -> bool {
+    match tys.ty(t) {
+        Type.Int(_) => true,
+        Type.Bool => true,
+        Type.Enum(_) => true,
+        Type.Tagged(_) => true,
+        Type.Struct(_) => true,
+        Type.Str => true,
+        Type.String => true,
+        _ => tys.is_flexible(t),
+    }
+}
+
+let MATCHABLE: str = "match works on integers, bools, enums, structs, tuples and strings";
+
+/// `rest_slots`' answer: the slots (`-1` for `_`), or the error.
+struct Slots {
+    ok: bool,
+    slots: [dyn]i64,
+    /// `RestError::Twice`'s span.
+    twice: Option<Span>,
+    given: i64,
+    rest: bool,
+}
+
+/// An integer of type `t` as a witness shows it (`int_text`).
+fn int_text(v: Wide, t: IntTy) -> String {
+    if ovf.same(v, ovf.range_hi(t)) {
+        return format(t.name(), ".MAX");
+    }
+    if t.signed() && ovf.same(v, ovf.range_lo(t)) {
+        return format(t.name(), ".MIN");
+    }
+    var s: String = [];
+    v.sdec(&s);
+    s
+}
+
+fn range_text(lo: Wide, hi: Wide, op: str, t: IntTy) -> String {
+    format(int_text(lo, t), op, int_text(hi, t))
+}
+
+impl Ck {
+    /// `rest_slots`: the patterns of list `ps` against `n` values.
+    fn rest_slots(self, ps: ast.List, n: i64) -> Slots {
+        var rests: [dyn]i64 = [];
+        for k in 0..ps.len {
+            if let ast.PatKind.Rest = self.g.tree.pats[self.ids_at(ps, k)].kind {
+                rests.push(k);
+            }
+        }
+        if rests.len > 1 {
+            return Slots { ok: false, slots: [], twice: Some(self.g.tree.pats[self.ids_at(ps, rests[1])].span), given: 0, rest: false };
+        }
+        let given = ps.len - rests.len;
+        if rests.len == 0 {
+            if given != n {
+                return Slots { ok: false, slots: [], twice: None, given: given, rest: false };
+            }
+            var out: [dyn]i64 = [];
+            for k in 0..ps.len {
+                out.push(self.ids_at(ps, k));
+            }
+            return Slots { ok: true, slots: out, twice: None, given: given, rest: false };
+        }
+        if given > n {
+            return Slots { ok: false, slots: [], twice: None, given: given, rest: true };
+        }
+        let r = rests[0];
+        var out: [dyn]i64 = [];
+        for k in 0..r {
+            out.push(self.ids_at(ps, k));
+        }
+        for _ in 0..(n - given) {
+            out.push(-1);
+        }
+        for k in (r + 1)..ps.len {
+            out.push(self.ids_at(ps, k));
+        }
+        Slots { ok: true, slots: out, twice: None, given: given, rest: true }
+    }
+
+    /// `view_of`: the type of a view (`v`) of a value of type `t`.
+    fn view_of_ty(var self, t: i64, v: View) -> i64 {
+        match self.g.tys.ty(t) {
+            Type.Ptr(e, View.Own) => self.g.tys.ptr(e, v),
+            Type.DynPtr(_, View.Own) => {
+                self.pending("SH4b");
+                types.ERROR
+            }
+            Type.Slice(e, View.Own) => self.g.tys.slice(e, v),
+            Type.Dyn(e) => self.g.tys.slice(e, v),
+            Type.String => types.STR,
+            _ => self.g.tys.ptr(t, v),
+        }
+    }
+
+    /// `movable`: may owner values move out of place `e`?
+    fn movable(self, e: i64) -> bool {
+        match self.kind_of(e) {
+            hir.ExprKind.Field(b, _) => self.movable(b),
+            hir.ExprKind.Deref(p) => {
+                match self.g.tys.ty(self.ty_of(p)) {
+                    Type.Ptr(_, View.Own) => self.movable(p),
+                    _ => false,
+                }
+            }
+            hir.ExprKind.Global(_) => false,
+            hir.ExprKind.Index(_, _) => false,
+            _ => true,
+        }
+    }
+
+    /// `pure_place`: reading it again gives it again.
+    fn pure_place(self, e: i64) -> bool {
+        match self.kind_of(e) {
+            hir.ExprKind.Local(_) => true,
+            hir.ExprKind.Global(_) => true,
+            hir.ExprKind.Field(b, _) => self.pure_place(b),
+            hir.ExprKind.Deref(b) => self.pure_place(b),
+            hir.ExprKind.Index(b, i) => {
+                let simple = match self.kind_of(i) {
+                    hir.ExprKind.Int(_) => true,
+                    hir.ExprKind.Local(_) => true,
+                    _ => false,
+                };
+                self.pure_place(b) && simple
+            }
+            _ => false,
+        }
+    }
+
+    /// The names a pattern binds, in order (`Pattern::names`).
+    fn pat_names(self, p: i64, out: *[dyn]ast.Ident) {
+        match self.g.tree.pats[p].kind {
+            ast.PatKind.Bind(id) => out.push(id),
+            ast.PatKind.At(id, q) => {
+                out.push(id);
+                self.pat_names(q, out);
+            }
+            ast.PatKind.Variant(_, _, fs) => {
+                if let Some(l) = fs {
+                    for k in 0..l.len {
+                        self.pat_names(self.ids_at(l, k), out);
+                    }
+                }
+            }
+            ast.PatKind.Builtin(_, fs) => {
+                if let Some(l) = fs {
+                    for k in 0..l.len {
+                        self.pat_names(self.ids_at(l, k), out);
+                    }
+                }
+            }
+            ast.PatKind.Tuple(l) => {
+                for k in 0..l.len {
+                    self.pat_names(self.ids_at(l, k), out);
+                }
+            }
+            ast.PatKind.Struct(_, l, _) => {
+                for k in 0..l.len {
+                    let fp = self.g.tree.field_pats[self.ids_at(l, k)];
+                    self.pat_names(fp.pat, out);
+                }
+            }
+            ast.PatKind.Or(l) => {
+                if l.len > 0 {
+                    self.pat_names(self.ids_at(l, 0), out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `variant_shown`: `Some`, or `E.V`.
+    fn variant_shown(self, eid: i64, vi: i64) -> String {
+        let d = &self.g.tys.enums[eid];
+        if d.generic.is_some() {
+            return d.variants[vi].name.clone();
+        }
+        format(d.name, ".", d.variants[vi].name)
+    }
+
+    /// `method_names`: an owner's functions (with a receiver: `recv`), in
+    /// source order.
+    fn method_names(self, o: i64, recv: bool, at: Option<Span>) -> [dyn]String {
+        var v: [dyn]i64 = [];
+        var ns: [dyn]String = [];
+        for k in self.g.methods.keys() {
+            if k.a != o {
+                continue;
+            }
+            let id = *self.g.methods.get(&k).unwrap();
+            let f = &self.g.funcs[id];
+            let Some(m) = f.method else { continue };
+            if m.recv.is_some() != recv {
+                continue;
+            }
+            if let Some(sp) = at {
+                if !m.public && self.g.mods.at(f.span.lo as i64) != self.g.mods.at(sp.lo as i64) {
+                    continue;
+                }
+            }
+            v.push(f.span.lo as i64);
+            ns.push(m.name.clone());
+        }
+        // In order of their spans (a stable insertion sort of indexes).
+        var order: [dyn]i64 = [];
+        for k in 0..v.len {
+            var i = order.len;
+            while i > 0 && v[order[i - 1]] > v[k] {
+                i -= 1;
+            }
+            order.push(k);
+            var j = order.len - 1;
+            while j > i {
+                order[j] = order[j - 1];
+                j -= 1;
+            }
+            order[i] = k;
+        }
+        var out: [dyn]String = [];
+        for k in order.iter() {
+            out.push(ns[*k].clone());
+        }
+        out
+    }
+    /// `find_variant`: variant `name` of enum `eid`, reported if none.
+    fn find_variant(var self, eid: i64, name: ast.Ident) -> Option<i64> {
+        let n = format(self.text(name.name));
+        for i in 0..self.g.tys.enums[eid].variants.len {
+            if self.g.tys.enums[eid].variants[i].name == n {
+                return Some(i);
+            }
+        }
+        var vnames: [dyn]String = [];
+        for v in self.g.tys.enums[eid].variants.iter() {
+            vnames.push(v.name.clone());
+        }
+        let ename = self.g.tys.enums[eid].name.clone();
+        var note = format("its variants are: ", names.join(vnames[..], ", "));
+        let o = names.owner_enum(eid);
+        var fns = self.method_names(o, false, None);
+        let fns2 = self.method_names(o, true, None);
+        for x in fns2.iter() {
+            fns.push(x.clone());
+        }
+        if fns.len > 0 {
+            note = format(note, "; its functions are: ", names.join(fns[..], ", "));
+        }
+        var cands: [dyn]String = [];
+        for x in vnames.iter() {
+            cands.push(x.clone());
+        }
+        let seen1 = self.method_names(o, false, Some(name.span));
+        for x in seen1.iter() {
+            cands.push(x.clone());
+        }
+        let seen2 = self.method_names(o, true, Some(name.span));
+        for x in seen2.iter() {
+            cands.push(x.clone());
+        }
+        let d = Diag.error(name.span, format("enum `", ename, "` has no variant `", n, "`")).note(None, note);
+        self.diags.push(attrs.did_you_mean(d, n[..], cands[..]));
+        None
+    }
+}
+
+impl Ck {
+    fn no_jump_from_guard(var self, k: Option<i64>, what: str, span: Span) {
+        let Some(floor) = self.f.guard_floor else { return };
+        let leaves = match k {
+            Some(k) => k < floor,
+            None => true,
+        };
+        if leaves {
+            self.diags.push(Diag.error(span, format("`", what, "` can't leave a `match` guard"))
+                .note(None, format("a guard only tests: its bindings are on loan to it, and if it fails the next arm binds the same values again; test in the guard, and jump in the arm's body")));
+        }
+    }
+
+    /// `pattern`: a pattern against the scrutinee type `sty`, declaring
+    /// its bindings in the current scope.
+    fn pattern(var self, p: i64, sty: i64, matchable: bool, multi: bool) -> i64 {
+        let skip = !matchable || self.g.tys.is_flexible(sty);
+        var seen: [dyn]String = [];
+        self.sub_pattern(p, sty, skip, multi, true, &seen)
+    }
+
+    fn pat_mismatch(var self, p: i64, ty: i64, what: String) {
+        let msg = format("mismatched types: the value is ", self.show(ty), ", but this pattern is ", what);
+        self.error(self.g.tree.pats[p].span, msg);
+    }
+
+    fn wild_pat(var self) -> i64 {
+        self.hir.pat(hir.Pat.Wild)
+    }
+
+    /// `sub_pattern`: a pattern at any depth against a value of type `ty`.
+    fn sub_pattern(var self, p: i64, ty: i64, skip0: bool, multi: bool, top: bool, seen: *[dyn]String) -> i64 {
+        let skip = skip0 || self.g.tys.is_flexible(ty);
+        let pspan = self.g.tree.pats[p].span;
+        match self.g.tree.pats[p].kind {
+            ast.PatKind.Wild => self.wild_pat(),
+            ast.PatKind.Bind(id) => {
+                if let Some(only) = self.f.only_name {
+                    if id.span != only {
+                        return self.wild_pat();
+                    }
+                }
+                let (x, mode) = self.bind_name(id, ty, skip, multi, top, seen, false);
+                self.hir.pat(hir.Pat.Bind(x, mode))
+            }
+            ast.PatKind.At(id, q) => self.at_pattern(id, q, ty, skip, multi, top, seen),
+            ast.PatKind.Range(lo, hi, inclusive) => self.range_pattern(lo, hi, inclusive, ty, skip, pspan),
+            ast.PatKind.Rest => {
+                if skip {
+                    return self.wild_pat();
+                }
+                self.diags.push(Diag.error(pspan, format("`..` can't be a pattern here"))
+                    .note(None, format("`..` stands for the values not matched in a tuple or variant pattern, `(a, ..)`, `V(x, .., z)`, and for the fields not named in a struct pattern"))
+                    .help(format("use `_` to match any one value")));
+                self.wild_pat()
+            }
+            ast.PatKind.Int(v) => {
+                if skip {
+                    return self.wild_pat();
+                }
+                let Some(t) = self.int_of(ty) else {
+                    self.pat_mismatch(p, ty, format("an integer"));
+                    return self.wild_pat();
+                };
+                let lo = ovf.range_lo(t);
+                let hi = ovf.range_hi(t);
+                if ovf.slt(v, lo) || ovf.slt(hi, v) {
+                    var vs: String = [];
+                    v.sdec(&vs);
+                    var los: String = [];
+                    lo.sdec(&los);
+                    var his: String = [];
+                    hi.sdec(&his);
+                    self.error(pspan, format("literal ", vs, " is out of range for ", t.name(), " (", los, "..=", his, ")"));
+                }
+                self.hir.pat(hir.Pat.Int(v.lo))
+            }
+            ast.PatKind.Bool(b) => {
+                if skip {
+                    return self.wild_pat();
+                }
+                if ty == types.BOOL {
+                    return self.hir.pat(hir.Pat.Bool(b));
+                }
+                self.pat_mismatch(p, ty, format("a bool"));
+                self.wild_pat()
+            }
+            ast.PatKind.Str(sid) => {
+                if skip {
+                    return self.wild_pat();
+                }
+                if ty == types.STR || ty == types.STRING {
+                    let k = self.hir.str(self.g.sy.text(sid));
+                    return self.hir.pat(hir.Pat.Str(k));
+                }
+                self.pat_mismatch(p, ty, format("a string"));
+                self.wild_pat()
+            }
+            ast.PatKind.Unit => {
+                if !skip && ty != types.UNIT {
+                    let msg = format("mismatched types: `()` matches a value of type (), but this value is ", self.show(ty));
+                    self.diags.push(Diag.error(pspan, msg).help(format("bind it to a name, or ignore it with `_`")));
+                }
+                self.wild_pat()
+            }
+            ast.PatKind.Tuple(ps) => self.tuple_pattern(p, ps, ty, skip, multi, seen),
+            ast.PatKind.Struct(name, fields, rest) => self.struct_pattern(name, fields, rest, ty, skip, multi, pspan, seen),
+            ast.PatKind.Or(alts) => {
+                var out: [dyn]i64 = [];
+                for k in 0..alts.len {
+                    out.push(self.sub_pattern(self.ids_at(alts, k), ty, skip, true, top, seen));
+                }
+                if skip {
+                    return self.wild_pat();
+                }
+                let l = self.hir.list(out[..]);
+                self.hir.pat(hir.Pat.Or(l))
+            }
+            ast.PatKind.Variant(enum_name, variant, fields) => self.enum_pattern(p, enum_name, variant, fields, ty, skip, multi, seen),
+            ast.PatKind.Builtin(variant, fields) => {
+                if skip {
+                    self.opt_patterns_as_error(fields, multi, seen);
+                    return self.wild_pat();
+                }
+                self.builtin_pattern(variant, fields, ty, pspan, multi, seen)
+            }
+        }
+    }
+
+    /// `x @ p` (milestone Q2).
+    fn at_pattern(var self, id: ast.Ident, q: i64, ty: i64, skip: bool, multi: bool, top: bool, seen: *[dyn]String) -> i64 {
+        // (option.rs's `only_name` keeps an `@` pattern whole.)
+        let saved_only = self.f.only_name;
+        self.f.only_name = None;
+        let saved = self.f.bind_view;
+        var qnames: [dyn]ast.Ident = [];
+        self.pat_names(q, &qnames);
+        let mut_view = match saved {
+            Some(View.Mut) => true,
+            _ => false,
+        };
+        let demoted = mut_view && qnames.len > 0;
+        if demoted {
+            self.f.bind_view = Some(View.Const);
+        }
+        let (x, mode) = self.bind_name(id, ty, skip, multi, top, seen, true);
+        let inner = self.sub_pattern(q, ty, skip, multi, top, seen);
+        self.f.bind_view = saved;
+        var binds: [dyn]i64 = [];
+        self.pat_binds(inner, &binds);
+        if demoted {
+            var any_view = false;
+            for l in binds.iter() {
+                let lt = self.f.locals[*l].ty;
+                let v = match self.g.tys.ty(lt) {
+                    Type.Ptr(_, View.Const) => true,
+                    Type.Ptr(_, View.Mut) => true,
+                    Type.Slice(_, View.Const) => true,
+                    Type.Slice(_, View.Mut) => true,
+                    Type.Str => true,
+                    _ => false,
+                };
+                if v {
+                    any_view = true;
+                }
+            }
+            if !any_view {
+                let w = match self.g.tys.ty(self.f.locals[x].ty) {
+                    Type.Ptr(e, View.Const) => Some(self.g.tys.ptr(e, View.Mut)),
+                    Type.Slice(e, View.Const) => Some(self.g.tys.slice(e, View.Mut)),
+                    _ => None,
+                };
+                if let Some(w) = w {
+                    self.f.locals[x].ty = w;
+                }
+            }
+        }
+        if !skip && self.f.bind_view.is_none() && self.g.tys.owns(ty) {
+            for l in binds.iter() {
+                let lt = self.f.locals[*l].ty;
+                if !self.g.tys.owns(lt) {
+                    continue;
+                }
+                let y = self.f.locals[*l].name.clone();
+                let sp = self.f.locals[*l].span;
+                let t = self.show(ty);
+                let idn = format(self.text(id.name));
+                self.diags.push(Diag.error(sp, format("`", y, "` can't be bound here: `", idn, " @` moves the whole value (", types.a_type(t[..]), ") into `", idn, "`, so a part of it that owns memory can't move into `", y, "` too"))
+                    .note(None, format("a part that owns nothing (an integer, a bool, a view) may be bound beside the whole: it is copied"))
+                    .help(format("use `_` here and take the part from `", idn, "` in the arm, or match through a view to bind views of both")));
+            }
+        }
+        self.f.only_name = saved_only;
+        self.hir.pat(hir.Pat.At(x, mode, inner))
+    }
+
+    /// `Pat::binds`: the locals a checked pattern binds, in order.
+    fn pat_binds(self, p: i64, out: *[dyn]i64) {
+        match self.hir.pats[p] {
+            hir.Pat.Bind(x, _) => out.push(x),
+            hir.Pat.At(x, _, q) => {
+                out.push(x);
+                self.pat_binds(q, out);
+            }
+            hir.Pat.Variant(_, l) => {
+                for k in self.hir.items(l) {
+                    self.pat_binds(k, out);
+                }
+            }
+            hir.Pat.Struct(l) => {
+                for k in self.hir.items(l) {
+                    self.pat_binds(k, out);
+                }
+            }
+            hir.Pat.Or(l) => {
+                for k in self.hir.items(l) {
+                    self.pat_binds(k, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tuple_pattern(var self, p: i64, ps: ast.List, ty: i64, skip: bool, multi: bool, seen: *[dyn]String) -> i64 {
+        var elems: Option<[dyn]i64> = None;
+        if let Type.Struct(id) = self.g.tys.ty(ty) {
+            if self.g.tys.structs[id].tuple {
+                elems = Some(self.g.tys.sfields(id));
+            }
+        }
+        if skip {
+            self.patterns_as_error(ps, multi, seen);
+            return self.wild_pat();
+        }
+        let Some(ts) = elems else {
+            var n = 0;
+            for k in 0..ps.len {
+                if let ast.PatKind.Rest = self.g.tree.pats[self.ids_at(ps, k)].kind {
+                    continue;
+                }
+                n += 1;
+            }
+            self.pat_mismatch(p, ty, format("a tuple of ", n));
+            self.patterns_as_error(ps, multi, seen);
+            return self.wild_pat();
+        };
+        let sl = self.rest_slots(ps, ts.len);
+        if sl.ok {
+            var out: [dyn]i64 = [];
+            for i in 0..sl.slots.len {
+                if sl.slots[i] < 0 {
+                    out.push(self.wild_pat());
+                } else {
+                    out.push(self.sub_pattern(sl.slots[i], ts[i], false, multi, false, seen));
+                }
+            }
+            let l = self.hir.list(out[..]);
+            return self.hir.pat(hir.Pat.Struct(l));
+        }
+        if let Some(sp) = sl.twice {
+            self.error(sp, format("`..` can only be used once per tuple pattern"));
+        } else {
+            let besides = if sl.rest { " besides `..`" } else { "" };
+            let msg = format("mismatched types: the value is ", self.show(ty), ", a tuple of ", ts.len, ", but this pattern has ", sl.given, besides);
+            self.error(self.g.tree.pats[p].span, msg);
+        }
+        self.patterns_as_error(ps, multi, seen);
+        self.wild_pat()
+    }
+
+    /// `patterns_as_error`: declare a bad pattern's names with the Error
+    /// type.
+    fn patterns_as_error(var self, ps: ast.List, multi: bool, seen: *[dyn]String) {
+        for k in 0..ps.len {
+            self.sub_pattern(self.ids_at(ps, k), types.ERROR, true, multi, false, seen);
+        }
+    }
+
+    fn opt_patterns_as_error(var self, ps: Option<ast.List>, multi: bool, seen: *[dyn]String) {
+        if let Some(l) = ps {
+            self.patterns_as_error(l, multi, seen);
+        }
+    }
+
+    /// `T.MIN` or `T.MAX` of integer type `bt` in a pattern (`int_const`).
+    fn int_const(var self, bt: IntTy, item: ast.Ident, call: bool) -> Option<Wide> {
+        let n = format(self.text(item.name));
+        let v = if n == "MIN" {
+            ovf.range_lo(bt)
+        } else if n == "MAX" {
+            ovf.range_hi(bt)
+        } else {
+            var cands: [dyn]String = [];
+            cands.push(format("MIN"));
+            cands.push(format("MAX"));
+            let d = Diag.error(item.span, format(bt.name(), " has no associated item `", n, "`"))
+                .note(None, format("an integer type's associated constants are `MIN` and `MAX`"));
+            self.diags.push(attrs.did_you_mean(d, n[..], cands[..]));
+            return None;
+        };
+        if call {
+            self.error(item.span, format("`", bt.name(), ".", n, "` is a constant, not a variant: write it without `(...)`"));
+            return None;
+        }
+        Some(v)
+    }
+
+    /// `range_pattern`: `lo..=hi` or `lo..hi`, either bound left out.
+    fn range_pattern(var self, lo: Option<i64>, hi: Option<i64>, inclusive: bool, ty: i64, skip: bool, span: Span) -> i64 {
+        if skip {
+            return self.wild_pat();
+        }
+        let Some(t) = self.int_of(ty) else {
+            let msg = format("mismatched types: the value is ", self.show(ty), ", but this pattern is a range of integers");
+            self.diags.push(Diag.error(span, msg).note(None, format("range patterns match integers (and characters, which are u8)")));
+            return self.wild_pat();
+        };
+        let l = self.range_bound(lo, t, ovf.range_lo(t));
+        let h = self.range_bound(hi, t, ovf.range_hi(t));
+        let Some(l) = l else { return self.wild_pat() };
+        let Some(h) = h else { return self.wild_pat() };
+        let exclusive = hi.is_some() && !inclusive;
+        if exclusive && !ovf.slt(l, h) {
+            self.diags.push(Diag.error(span, format("lower range bound must be less than upper: `", range_text(l, h, "..", t), "` matches no value"))
+                .note(None, format("`a..b` leaves out b")));
+            return self.wild_pat();
+        }
+        if !exclusive && ovf.slt(h, l) {
+            self.error(span, format("lower range bound must be less than or equal to upper: `", range_text(l, h, "..=", t), "` matches no value"));
+            return self.wild_pat();
+        }
+        let h2 = if exclusive { dec_wide(h) } else { h };
+        self.hir.pat(hir.Pat.Range(l.lo, h2.lo))
+    }
+
+    fn range_bound(var self, b: Option<i64>, t: IntTy, dflt: Wide) -> Option<Wide> {
+        let Some(b) = b else { return Some(dflt) };
+        let bspan = self.g.tree.pats[b].span;
+        match self.g.tree.pats[b].kind {
+            ast.PatKind.Int(v) => {
+                let min = ovf.range_lo(t);
+                let max = ovf.range_hi(t);
+                if ovf.slt(v, min) || ovf.slt(max, v) {
+                    var vs: String = [];
+                    v.sdec(&vs);
+                    var los: String = [];
+                    min.sdec(&los);
+                    var his: String = [];
+                    max.sdec(&his);
+                    self.error(bspan, format("literal ", vs, " is out of range for ", t.name(), " (", los, "..=", his, ")"));
+                    return None;
+                }
+                return Some(v);
+            }
+            ast.PatKind.Variant(en, variant, fields) => {
+                let ens = format(self.text(en.name));
+                if let Some(bt) = IntTy.from_name(ens[..]) {
+                    let Some(v) = self.int_const(bt, variant, fields.is_some()) else { return None };
+                    if bt != t {
+                        let msg = format("mismatched types: the value is ", t.name(), ", but this bound is `", bt.name(), ".", self.text(variant.name), "`, ", types.a_type(bt.name()));
+                        self.error(bspan, msg);
+                        return None;
+                    }
+                    return Some(v);
+                }
+            }
+            _ => {}
+        }
+        self.diags.push(Diag.error(bspan, format("a range pattern's bounds are integer or character literals, or `T.MIN` and `T.MAX`"))
+            .help(format("for example `1..=9`, `'a'..='z'`, `-5..0`, `10..`, `..=i64.MAX`")));
+        None
+    }
+}
+
+/// `a - 1` on i128s.
+fn dec_wide(a: Wide) -> Wide {
+    var hi = a.hi;
+    if a.lo == 0 {
+        hi = hi - 1;
+    }
+    Wide { hi: hi, lo: a.lo - 1 }
+}
+
+impl Ck {
+    /// `bind_name`: a name bound by a pattern (`at`: the `x` of `x @ p`).
+    fn bind_name(var self, id: ast.Ident, ty: i64, skip: bool, multi: bool, top: bool, seen: *[dyn]String, at: bool) -> (i64, hir.BindMode) {
+        let n = format(self.text(id.name));
+        if multi {
+            self.error(id.span, format("a pattern with `|` alternatives can't bind names; use `_`"));
+        }
+        var twice = false;
+        for s in seen.iter() {
+            if *s == n {
+                twice = true;
+            }
+        }
+        if twice {
+            self.error(id.span, format("`", n, "` is bound twice in this pattern"));
+        }
+        seen.push(n.clone());
+        if !skip {
+            if let Some(eid) = self.g.tys.enum_id(ty) {
+                var hit = false;
+                for v in self.g.tys.enums[eid].variants.iter() {
+                    if v.name == n {
+                        hit = true;
+                    }
+                }
+                if hit {
+                    let en = self.g.tys.enums[eid].name.clone();
+                    self.error(id.span, format("`", n, "` here is a new name that matches every value, not the variant; write `", en, ".", n, "`"));
+                }
+            }
+        }
+        let owning = !skip && self.g.tys.owns(ty);
+        var mode = hir.BindMode.Value;
+        var lty = ty;
+        if skip {
+            lty = types.ERROR;
+        } else if let Some(v) = self.f.bind_view {
+            if top && owning && !at {
+                let t = self.show(ty);
+                self.diags.push(Diag.error(id.span, format("`", n, "` can't be bound to the whole value here: ", types.a_type(t[..]), " owns memory, and the value is reached through a view, an index or a global"))
+                    .note(None, format("match its variants instead: their owner values are bound as views of them")));
+            } else if owning {
+                mode = if self.g.tys.is_owner(ty) { hir.BindMode.View } else { hir.BindMode.Address };
+                lty = self.view_of_ty(ty, v);
+            }
+        }
+        if self.f.ro_pat {
+            lty = self.ro_type(lty);
+        }
+        let local = self.declare(id.name, lty, false, id.span);
+        self.f.local_info[local].kind = LocalKind.Pattern;
+        (local, mode)
+    }
+
+    /// `struct_pattern`: `Name { a, b: p, .. }`.
+    fn struct_pattern(var self, name: ast.Ident, fields: ast.List, rest: bool, ty: i64, skip: bool, multi: bool, pspan: Span, seen: *[dyn]String) -> i64 {
+        let nsv = format(self.text(name.name));
+        let ns = nsv[..];
+        if ns == "Self" && self.f.self_ty.is_some() {
+            let st = self.f.self_ty.unwrap();
+            if self.g.tys.generic_parts(st).is_some() {
+                // (A generic `impl`'s `Self { .. }`: c's.)
+                self.pending("c");
+                self.field_patterns_as_error(fields, multi, seen);
+                return self.wild_pat();
+            }
+        }
+        let k = self.g.key_sym(ns, name.span);
+        let Some(idp) = self.g.struct_ids.get(&k) else {
+            if self.g.enum_ids.get(&k).is_some() {
+                self.error(name.span, format("`", ns, "` is an enum, not a struct; match its variants (`", ns, ".V(...)`)"));
+            } else if ns == "Range" || ns == "RangeInclusive" {
+                self.pending("b2");
+            } else if !self.g.is_broken(k) {
+                var ks: [dyn]i64 = [];
+                for x in self.g.struct_ids.keys() {
+                    ks.push(x);
+                }
+                let seen_names = self.g.names_seen(name.span, ks[..]);
+                self.diags.push(attrs.did_you_mean(Diag.error(name.span, format("unknown struct `", ns, "`")), ns, seen_names[..]));
+            }
+            self.field_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        };
+        let id0 = *idp;
+        if skip {
+            self.field_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        if self.g.tys.structs[id0].params.len > 0 {
+            // (A generic struct's pattern, `instance_of`: c's.)
+            self.pending("c");
+            self.field_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        let id = id0;
+        let sty = self.g.tys.mk(Type.Struct(id));
+        if ty != sty {
+            let msg = format("mismatched types: the value is ", self.show(ty), ", but this pattern is a `", ns, "`");
+            var d = Diag.error(pspan, msg);
+            if let Type.Ptr(t, _) = self.g.tys.ty(ty) {
+                if t == sty {
+                    d = d.note(None, format("dereference the pointer: `match *p { ... }`"));
+                }
+            }
+            self.diags.push(d);
+            self.field_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        let dname = self.g.tys.structs[id].name.clone();
+        if self.g.tys.structs[id].union {
+            self.diags.push(Diag.error(pspan, format("a union (`", dname, "`) can't be matched by its fields"))
+                .note(None, format("a union doesn't know which of its fields it holds"))
+                .help(format("bind it to a name (or `_`), and read the field you know it holds in `unsafe`")));
+            self.field_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        let nf = self.g.tys.structs[id].fields.len;
+        var out: [dyn]i64 = [];
+        var named: [dyn]bool = [];
+        for _ in 0..nf {
+            out.push(-1);
+            named.push(false);
+        }
+        for k in 0..fields.len {
+            let fp = self.g.tree.field_pats[self.ids_at(fields, k)];
+            let fname = format(self.text(fp.name.name));
+            var pos = -1;
+            for i in 0..nf {
+                if self.g.tys.structs[id].fields[i].name == fname {
+                    pos = i;
+                    break;
+                }
+            }
+            if pos >= 0 && self.g.tys.structs[id].bit_width(pos).is_some() {
+                named[pos] = true;
+                self.diags.push(Diag.error(fp.name.span, format("`", dname, ".", fname, "` is a bitfield, which a pattern can't name"))
+                    .help(format("leave it to `..`, and read it as `x.", fname, "`")));
+                self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
+            } else if pos >= 0 {
+                if named[pos] {
+                    self.error(fp.name.span, format("field `", fname, "` is named twice in this pattern"));
+                }
+                named[pos] = true;
+                let ft = self.g.tys.structs[id].fields[pos].ty;
+                out[pos] = self.sub_pattern(fp.pat, ft, false, multi, false, seen);
+            } else {
+                var cands: [dyn]String = [];
+                for f in self.g.tys.structs[id].fields.iter() {
+                    cands.push(f.name.clone());
+                }
+                let d = Diag.error(fp.name.span, format("struct `", dname, "` has no field `", fname, "`"));
+                self.diags.push(attrs.did_you_mean(d, fname[..], cands[..]));
+                self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
+            }
+        }
+        var missing: [dyn]String = [];
+        for i in 0..nf {
+            if !named[i] {
+                missing.push(format("`", self.g.tys.structs[id].fields[i].name, "`"));
+            }
+        }
+        if !rest && missing.len > 0 {
+            let s = if missing.len == 1 { "" } else { "s" };
+            self.diags.push(Diag.error(pspan, format("this pattern doesn't name the field", s, " ", names.join(missing[..], ", "), " of `", dname, "`"))
+                .help(format("name each field, or end the pattern with `..` to ignore the others")));
+        }
+        for i in 0..nf {
+            if out[i] < 0 {
+                out[i] = self.wild_pat();
+            }
+        }
+        let l = self.hir.list(out[..]);
+        self.hir.pat(hir.Pat.Struct(l))
+    }
+
+    fn field_patterns_as_error(var self, fields: ast.List, multi: bool, seen: *[dyn]String) {
+        for k in 0..fields.len {
+            let fp = self.g.tree.field_pats[self.ids_at(fields, k)];
+            self.sub_pattern(fp.pat, types.ERROR, true, multi, false, seen);
+        }
+    }
+
+    /// `E.V(fields)`, `u8.MAX` (sub_pattern's `Variant` arm).
+    fn enum_pattern(var self, p: i64, enum_name: ast.Ident, variant: ast.Ident, fields: Option<ast.List>, ty: i64, skip: bool, multi: bool, seen: *[dyn]String) -> i64 {
+        let pspan = self.g.tree.pats[p].span;
+        let ens = format(self.text(enum_name.name));
+        if let Some(bt) = IntTy.from_name(ens[..]) {
+            let Some(v) = self.int_const(bt, variant, fields.is_some()) else {
+                self.opt_patterns_as_error(fields, multi, seen);
+                return self.wild_pat();
+            };
+            if skip {
+                return self.wild_pat();
+            }
+            if let Some(t) = self.int_of(ty) {
+                if t == bt {
+                    return self.hir.pat(hir.Pat.Int(v.lo));
+                }
+            }
+            self.pat_mismatch(p, ty, format("`", bt.name(), ".", self.text(variant.name), "`, ", types.a_type(bt.name())));
+            return self.wild_pat();
+        }
+        if ens == "Self" && self.f.self_ty.is_some() {
+            let st = self.f.self_ty.unwrap();
+            if self.g.tys.generic_parts(st).is_some() {
+                // (A generic `impl`'s `Self.V`: c's.)
+                self.pending("c");
+                self.opt_patterns_as_error(fields, multi, seen);
+                return self.wild_pat();
+            }
+        }
+        let k = self.g.key_sym(ens[..], enum_name.span);
+        let Some(eidp) = self.g.enum_ids.get(&k) else {
+            if let Some(b) = types.Builtin.from_name(ens[..]) {
+                let vs = match b {
+                    types.Builtin.Option => "`Some(x)` and `None`",
+                    types.Builtin.Result => "`Ok(x)` and `Err(e)`",
+                };
+                let d = Diag.error(pspan, format("`", ens, "` is a built-in type, and its variants are written bare"))
+                    .help(format("write ", vs, ", without `", ens, ".`"));
+                self.diags.push(d);
+            } else if !self.g.is_broken(k) {
+                var ks: [dyn]i64 = [];
+                for x in self.g.enum_ids.keys() {
+                    ks.push(x);
+                }
+                let seen_names = self.g.names_seen(enum_name.span, ks[..]);
+                self.diags.push(attrs.did_you_mean(Diag.error(enum_name.span, format("unknown enum `", ens, "`")), ens[..], seen_names[..]));
+            }
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        };
+        let eid = *eidp;
+        let vi = self.find_variant(eid, variant);
+        if skip {
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        if self.g.tys.enums[eid].params.len > 0 {
+            // (A generic enum's variant, `instance_of`: c's.)
+            self.pending("c");
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        if self.g.tys.enum_id(ty) != Some(eid) {
+            let msg = format("mismatched types: the value is ", self.show(ty), ", but this pattern is a variant of `", ens, "`");
+            var d = Diag.error(pspan, msg);
+            if let Type.Ptr(t, _) = self.g.tys.ty(ty) {
+                if self.g.tys.enum_id(t) == Some(eid) {
+                    d = d.note(None, format("dereference the pointer: `match *p { ... }`"));
+                }
+            }
+            self.diags.push(d);
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        let Some(vi) = vi else {
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        };
+        self.variant_pattern(eid, vi, fields, pspan, multi, seen)
+    }
+
+    /// `variant_pattern`: `E.V(fields)` against variant `vi` of `eid`.
+    fn variant_pattern(var self, eid: i64, vi: i64, fields: Option<ast.List>, pspan: Span, multi: bool, seen: *[dyn]String) -> i64 {
+        let full = self.variant_shown(eid, vi);
+        let ftys = self.g.tys.elems(self.g.tys.enums[eid].variants[vi].fields);
+        let n = ftys.len;
+        if let Some(fs) = fields {
+            var has_rest = false;
+            for k in 0..fs.len {
+                if let ast.PatKind.Rest = self.g.tree.pats[self.ids_at(fs, k)].kind {
+                    has_rest = true;
+                }
+            }
+            if n > 0 && has_rest {
+                let sl = self.rest_slots(fs, n);
+                if sl.ok {
+                    var out: [dyn]i64 = [];
+                    for i in 0..sl.slots.len {
+                        if sl.slots[i] < 0 {
+                            out.push(self.wild_pat());
+                        } else {
+                            out.push(self.sub_pattern(sl.slots[i], ftys[i], false, multi, false, seen));
+                        }
+                    }
+                    let l = self.hir.list(out[..]);
+                    return self.hir.pat(hir.Pat.Variant(vi, l));
+                }
+                if let Some(sp) = sl.twice {
+                    self.error(sp, format("`..` can only be used once per variant pattern"));
+                } else {
+                    let s = if n == 1 { "" } else { "s" };
+                    self.error(pspan, format("`", full, "` holds ", n, " value", s, ", but the pattern has ", sl.given, " besides `..`"));
+                }
+                self.patterns_as_error(fs, multi, seen);
+                return self.wild_pat();
+            }
+        }
+        let given = match fields {
+            Some(l) => l.len,
+            None => 0,
+        };
+        let s = if n == 1 { "" } else { "s" };
+        match fields {
+            None => {
+                if n > 0 {
+                    var blanks: [dyn]String = [];
+                    for _ in 0..n {
+                        blanks.push(format("_"));
+                    }
+                    self.error(pspan, format("`", full, "` holds ", n, " value", s, "; match them with names or `_`: `", full, "(", names.join(blanks[..], ", "), ")`"));
+                }
+            }
+            Some(_) => {
+                if n == 0 {
+                    self.error(pspan, format("`", full, "` holds no values; write it without `()`"));
+                } else if given != n {
+                    self.error(pspan, format("`", full, "` holds ", n, " value", s, ", but the pattern has ", given));
+                }
+            }
+        }
+        if given != n {
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        var out: [dyn]i64 = [];
+        if let Some(fs) = fields {
+            for k in 0..fs.len {
+                out.push(self.sub_pattern(self.ids_at(fs, k), ftys[k], false, multi, false, seen));
+            }
+        }
+        let l = self.hir.list(out[..]);
+        self.hir.pat(hir.Pat.Variant(vi, l))
+    }
+
+    /// `builtin_of`: the built-in generic enum `t` is an instance of.
+    fn builtin_of(self, t: i64) -> Option<(types.Builtin, i64)> {
+        match self.g.tys.ty(t) {
+            Type.Tagged(id) => {
+                match self.g.tys.enums[id].generic {
+                    Some(g) => Some((g.b, id)),
+                    None => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// `builtin_pattern`: `Some(x)`, `None`, `Ok(v)`, `Err(e)`.
+    fn builtin_pattern(var self, variant: ast.Ident, fields: Option<ast.List>, sty: i64, pspan: Span, multi: bool, seen: *[dyn]String) -> i64 {
+        let vn = format(self.text(variant.name));
+        let b = names.builtin_variant(vn[..]).unwrap();
+        var eid = -1;
+        if let Some((sb, id)) = self.builtin_of(sty) {
+            if sb == b {
+                eid = id;
+            }
+        }
+        if eid < 0 {
+            let msg = format("mismatched types: the value is ", self.show(sty), ", but this pattern is a variant of `", b.name(), "`");
+            var d = Diag.error(pspan, msg);
+            var helped = false;
+            if let Some(e) = self.g.tys.enum_id(sty) {
+                if self.g.tys.enums[e].generic.is_none() {
+                    var has = false;
+                    for v in self.g.tys.enums[e].variants.iter() {
+                        if v.name == vn {
+                            has = true;
+                        }
+                    }
+                    if has {
+                        let en = self.g.tys.enums[e].name.clone();
+                        d = d.help(format("a variant of `", en, "` is written `", en, ".", vn, "`"));
+                        helped = true;
+                    }
+                }
+            }
+            if !helped {
+                if let Type.Ptr(t, _) = self.g.tys.ty(sty) {
+                    if self.builtin_of(t).is_some() {
+                        d = d.note(None, format("dereference the pointer: `match *p { ... }`"));
+                    }
+                }
+            }
+            self.diags.push(d);
+            self.opt_patterns_as_error(fields, multi, seen);
+            return self.wild_pat();
+        }
+        var vi = 0;
+        for i in 0..self.g.tys.enums[eid].variants.len {
+            if self.g.tys.enums[eid].variants[i].name == vn {
+                vi = i;
+            }
+        }
+        self.variant_pattern(eid, vi, fields, pspan, multi, seen)
+    }
+}
+
+impl Ck {
+    /// `p_of`: a checked pattern matching a value of type `t` as the
+    /// coverage algorithm sees it.
+    fn p_of(var self, p: i64, t: i64) -> i64 {
+        match self.hir.pats[p] {
+            hir.Pat.Wild => 0,
+            hir.Pat.Bind(_, _) => 0,
+            hir.Pat.At(_, _, q) => self.p_of(q, t),
+            hir.Pat.Int(v) => {
+                let x = cover.int_value(v, self.int_of(t));
+                let none: [dyn]i64 = [];
+                self.cov.ctor(cover.ct_range(x, x), none[..])
+            }
+            hir.Pat.Range(a, b) => {
+                let it = self.int_of(t);
+                let none: [dyn]i64 = [];
+                self.cov.ctor(cover.ct_range(cover.int_value(a, it), cover.int_value(b, it)), none[..])
+            }
+            hir.Pat.Bool(b) => {
+                let none: [dyn]i64 = [];
+                self.cov.ctor(cover.ct_bool(b), none[..])
+            }
+            hir.Pat.Str(k) => {
+                let c = self.cov.str_ct(self.hir.strs[k][..]);
+                let none: [dyn]i64 = [];
+                self.cov.ctor(c, none[..])
+            }
+            hir.Pat.Variant(vi, l) => {
+                let c = cover.ct_variant(vi);
+                let ks = self.p_parts(l, t, c);
+                self.cov.ctor(c, ks[..])
+            }
+            hir.Pat.Struct(l) => {
+                let c = cover.ct_single();
+                let ks = self.p_parts(l, t, c);
+                self.cov.ctor(c, ks[..])
+            }
+            hir.Pat.Or(l) => {
+                var ks: [dyn]i64 = [];
+                for q in self.hir.items(l) {
+                    ks.push(self.p_of(q, t));
+                }
+                self.cov.alts(ks[..])
+            }
+        }
+    }
+
+    fn p_parts(var self, l: ast.List, t: i64, c: cover.Ct) -> [dyn]i64 {
+        let ts = self.cov.ctor_tys(&self.g.tys, t, c);
+        var out: [dyn]i64 = [];
+        let items = self.hir.items(l);
+        for k in 0..items.len {
+            let qt = if k < ts.len { ts[k] } else { types.ERROR };
+            out.push(self.p_of(items[k], qt));
+        }
+        out
+    }
+
+    fn too_complex(var self, span: Span, what: str) {
+        self.diags.push(Diag.error(span, format("this ", what, " is too complex to check for the values it misses"))
+            .note(None, format("Kl gives up after ", cover.COVERAGE_LIMIT, " steps, as rustc does past its pattern complexity limit"))
+            .help(format("split it: match on one part, then on the next in an inner `match`")));
+    }
+
+    fn one_row(var self, p: i64) -> [dyn]cover.Row {
+        var ps: [dyn]i64 = [];
+        ps.push(p);
+        var rows: [dyn]cover.Row = [];
+        rows.push(cover.Row { ps: ps });
+        rows
+    }
+
+    /// `covers_all`: does the pattern match every value of type `t`?
+    fn covers_all(var self, p: i64, t: i64) -> bool {
+        self.cov.start();
+        let q = self.p_of(p, t);
+        let rows = self.one_row(q);
+        let tys = [t];
+        let m = self.cov.missing(&self.g.tys, rows[..], tys[..]);
+        m.is_none() && !self.cov.gave_up()
+    }
+
+    /// `irrefutable_let`: a `let` without `else` must match every value.
+    fn irrefutable_let(var self, p: i64, t: i64, span: Span) {
+        self.cov.start();
+        let q = self.p_of(p, t);
+        let rows = self.one_row(q);
+        let tys = [t];
+        let m = self.cov.missing(&self.g.tys, rows[..], tys[..]);
+        if self.cov.gave_up() {
+            self.too_complex(span, "pattern");
+            return;
+        }
+        let Some(w) = m else { return };
+        let shown = self.cov_shown(w[0], t);
+        self.diags.push(Diag.error(span, format("this pattern doesn't match every value (`", shown, "` isn't matched), so a `let` without `else` can't use it"))
+            .help(format("add `else { ... }` to say what happens then (a let-else), or use `match` or `if let`")));
+    }
+
+    /// coverage.rs's `shown`: a witness as Kl writes it.
+    fn cov_shown(var self, p: i64, t: i64) -> String {
+        let tag = self.cov.nodes[p].tag;
+        if tag == cover.P_OR {
+            let ks = self.cov.nodes[p].kids.clone();
+            var parts: [dyn]String = [];
+            for k in ks.iter() {
+                parts.push(self.cov_shown(*k, t));
+            }
+            return names.join(parts[..], " | ");
+        }
+        if tag == cover.P_WILD {
+            return format("_");
+        }
+        let c = self.cov.nodes[p].c;
+        let ps = self.cov.nodes[p].kids.clone();
+        if c.k == cover.C_BOOL {
+            return format(if c.a == 1 { "true" } else { "false" });
+        }
+        if c.k == cover.C_RANGE {
+            if let Some(it) = self.int_of(t) {
+                if ovf.same(c.lo, ovf.range_lo(it)) && ovf.same(c.hi, ovf.range_hi(it)) {
+                    return format("_");
+                }
+                if ovf.same(c.lo, c.hi) {
+                    return int_text(c.lo, it);
+                }
+                return range_text(c.lo, c.hi, "..=", it);
+            }
+            var a: String = [];
+            c.lo.sdec(&a);
+            if ovf.same(c.lo, c.hi) {
+                return a;
+            }
+            var b: String = [];
+            c.hi.sdec(&b);
+            return format(a, "..=", b);
+        }
+        if c.k == cover.C_STR {
+            let (txt, _) = dump.lossy(self.cov.str_text(c.s));
+            var out: String = [];
+            dump.dstr(&out, txt[..]);
+            return out;
+        }
+        let ts = self.cov.ctor_tys(&self.g.tys, t, c);
+        var parts: [dyn]String = [];
+        for k in 0..ps.len {
+            let qt = if k < ts.len { ts[k] } else { types.ERROR };
+            parts.push(self.cov_shown(ps[k], qt));
+        }
+        if c.k == cover.C_VARIANT {
+            let eid = match self.g.tys.ty(t) {
+                Type.Enum(id) => id,
+                Type.Tagged(id) => id,
+                _ => -1,
+            };
+            if eid < 0 {
+                return format("_");
+            }
+            let name = self.variant_shown(eid, c.a);
+            if ps.len == 0 {
+                return name;
+            }
+            return format(name, "(", names.join(parts[..], ", "), ")");
+        }
+        // Single.
+        let Type.Struct(id) = self.g.tys.ty(t) else { return format("()") };
+        if self.g.tys.structs[id].tuple {
+            if parts.len == 1 {
+                return format("(", parts[0], ",)");
+            }
+            return format("(", names.join(parts[..], ", "), ")");
+        }
+        var all_wild = true;
+        for k in ps.iter() {
+            if self.cov.nodes[*k].tag != cover.P_WILD {
+                all_wild = false;
+            }
+        }
+        let sname = self.g.tys.structs[id].name.clone();
+        if all_wild {
+            return format(sname, " { .. }");
+        }
+        var named: [dyn]String = [];
+        for k in 0..parts.len {
+            if k < self.g.tys.structs[id].fields.len && parts[k] != "_" {
+                named.push(format(self.g.tys.structs[id].fields[k].name, ": ", parts[k]));
+            }
+        }
+        format(sname, " { ", names.join(named[..], ", "), ", .. }")
+    }
+
+    /// `nested_ors`: the alternatives nested in pattern `ap` (checked as
+    /// `hp`, of type `t`), each as its path and its alternatives' spans.
+    fn nested_ors(var self, ap: i64, hp: i64, t: i64, path: *[dyn]i64, paths: *[dyn][dyn]i64, spans: *[dyn][dyn]Span) {
+        var kids: [dyn]i64 = [];
+        var kid_ap: [dyn]i64 = [];
+        var kid_hp: [dyn]i64 = [];
+        var kid_t: [dyn]i64 = [];
+        let hk = self.hir.pats[hp];
+        match self.g.tree.pats[ap].kind {
+            ast.PatKind.Or(aps) => {
+                let hl = match hk {
+                    hir.Pat.Or(l) => Some(l),
+                    _ => None,
+                };
+                let Some(hl) = hl else { return };
+                if aps.len != hl.len {
+                    return;
+                }
+                let hps = self.hir.items(hl);
+                paths.push(path.clone());
+                var sp: [dyn]Span = [];
+                for k in 0..aps.len {
+                    sp.push(self.g.tree.pats[self.ids_at(aps, k)].span);
+                }
+                spans.push(sp);
+                for k in 0..aps.len {
+                    kids.push(k);
+                    kid_ap.push(self.ids_at(aps, k));
+                    kid_hp.push(hps[k]);
+                    kid_t.push(t);
+                }
+            }
+            ast.PatKind.Tuple(aps) => {
+                let hl = match hk {
+                    hir.Pat.Struct(l) => Some(l),
+                    _ => None,
+                };
+                let Some(hl) = hl else { return };
+                let hps = self.hir.items(hl);
+                let ts = self.cov.ctor_tys(&self.g.tys, t, cover.ct_single());
+                let sl = self.rest_slots(aps, hps.len);
+                if !sl.ok {
+                    return;
+                }
+                for k in 0..sl.slots.len {
+                    if sl.slots[k] >= 0 && k < hps.len {
+                        kids.push(k);
+                        kid_ap.push(sl.slots[k]);
+                        kid_hp.push(hps[k]);
+                        kid_t.push(if k < ts.len { ts[k] } else { types.ERROR });
+                    }
+                }
+            }
+            ast.PatKind.At(_, a) => {
+                if let hir.Pat.At(_, _, h) = hk {
+                    self.nested_ors(a, h, t, path, paths, spans);
+                }
+                return;
+            }
+            ast.PatKind.Struct(_, fields, _) => {
+                let hl = match hk {
+                    hir.Pat.Struct(l) => Some(l),
+                    _ => None,
+                };
+                let Some(hl) = hl else { return };
+                let hps = self.hir.items(hl);
+                let Type.Struct(id) = self.g.tys.ty(t) else { return };
+                for j in 0..fields.len {
+                    let fp = self.g.tree.field_pats[self.ids_at(fields, j)];
+                    let fname = format(self.text(fp.name.name));
+                    for k in 0..self.g.tys.structs[id].fields.len {
+                        if self.g.tys.structs[id].fields[k].name == fname {
+                            if k < hps.len {
+                                kids.push(k);
+                                kid_ap.push(fp.pat);
+                                kid_hp.push(hps[k]);
+                                kid_t.push(self.g.tys.structs[id].fields[k].ty);
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            ast.PatKind.Variant(_, _, fs) => self.nested_variant_kids(fs, hk, t, &kids, &kid_ap, &kid_hp, &kid_t),
+            ast.PatKind.Builtin(_, fs) => self.nested_variant_kids(fs, hk, t, &kids, &kid_ap, &kid_hp, &kid_t),
+            _ => {}
+        }
+        for i in 0..kids.len {
+            path.push(kids[i]);
+            self.nested_ors(kid_ap[i], kid_hp[i], kid_t[i], path, paths, spans);
+            path.pop();
+        }
+    }
+
+    fn nested_variant_kids(var self, fs: Option<ast.List>, hk: hir.Pat, t: i64, kids: *[dyn]i64, kid_ap: *[dyn]i64, kid_hp: *[dyn]i64, kid_t: *[dyn]i64) {
+        let Some(aps) = fs else { return };
+        let (vi, hl) = match hk {
+            hir.Pat.Variant(vi, l) => (vi, l),
+            _ => return,
+        };
+        let hps = self.hir.items(hl);
+        let ts = self.cov.ctor_tys(&self.g.tys, t, cover.ct_variant(vi));
+        let sl = self.rest_slots(aps, hps.len);
+        if !sl.ok {
+            return;
+        }
+        for k in 0..sl.slots.len {
+            if sl.slots[k] >= 0 && k < hps.len {
+                kids.push(k);
+                kid_ap.push(sl.slots[k]);
+                kid_hp.push(hps[k]);
+                kid_t.push(if k < ts.len { ts[k] } else { types.ERROR });
+            }
+        }
+    }
+}
+
+impl Ck {
+    /// `scrutinee`: how a matched value's owner parts are bound, whether
+    /// it can be matched (reported if not), and `ro_pat`.
+    fn scrutinee(var self, s: i64, span: Span) -> (Option<View>, bool, bool) {
+        let bind_view = if self.movable(s) {
+            None
+        } else {
+            match self.place_access(s).kind {
+                AccessKind.Write => Some(View.Mut),
+                _ => Some(View.Const),
+            }
+        };
+        let sty = self.ty_of(s);
+        let m = matchable(&self.g.tys, sty);
+        if !m {
+            self.not_matchable(sty, span);
+        }
+        let ro = self.ro_through_vs(s);
+        (bind_view, m, ro)
+    }
+
+    fn not_matchable(var self, sty: i64, span: Span) {
+        let msg = format("can't match on a value of type ", self.show(sty), " (", MATCHABLE, ")");
+        var d = Diag.error(span, msg);
+        if let Type.Ptr(t, _) = self.g.tys.ty(sty) {
+            if self.g.tys.enum_id(t).is_some() {
+                d = d.note(None, format("dereference the pointer: `match *p { ... }`"));
+            }
+        }
+        self.diags.push(d);
+    }
+
+    /// `match_expr`.
+    fn match_expr(var self, scrut: i64, arms: ast.List, broken: bool, expected: Option<i64>, span: Span) -> i64 {
+        let s = self.expr(scrut, None);
+        let sty = self.ty_of(s);
+        let bind_view = if self.movable(s) {
+            None
+        } else {
+            match self.place_access(s).kind {
+                AccessKind.Write => Some(View.Mut),
+                _ => Some(View.Const),
+            }
+        };
+        let m = matchable(&self.g.tys, sty);
+        if !m {
+            self.not_matchable(sty, self.ast_span(scrut));
+        }
+        // Without an expected type, the arms that aren't just literals
+        // first (a stable sort by `context_rank`).
+        var order: [dyn]i64 = [];
+        for k in 0..arms.len {
+            let rank = if expected.is_none() { self.context_rank(self.g.tree.arms[self.ids_at(arms, k)].body) } else { 0 };
+            var i = order.len;
+            while i > 0 && expected.is_none() && self.context_rank(self.g.tree.arms[self.ids_at(arms, order[i - 1])].body) > rank {
+                i -= 1;
+            }
+            order.push(k);
+            var j = order.len - 1;
+            while j > i {
+                order[j] = order[j - 1];
+                j -= 1;
+            }
+            order[i] = k;
+        }
+        var want = expected;
+        var ty: Option<i64> = None;
+        var bad_types = false;
+        var pat_errors = broken;
+        var out: [dyn]i64 = [];
+        for _ in 0..arms.len {
+            out.push(-1);
+        }
+        let ro_s = self.ro_through_vs(s);
+        for k in order.iter() {
+            let arm = self.g.tree.arms[self.ids_at(arms, *k)];
+            self.f.scopes.push(collections.HashMap.new());
+            let multi = arm.pats.len > 1;
+            let before = self.diags.list.len;
+            self.f.bind_view = bind_view;
+            self.f.ro_pat = ro_s;
+            var pats: [dyn]i64 = [];
+            for i in 0..arm.pats.len {
+                pats.push(self.pattern(self.ids_at(arm.pats, i), sty, m, multi));
+            }
+            self.f.ro_pat = false;
+            self.f.bind_view = None;
+            if self.diags.list.len > before {
+                pat_errors = true;
+            }
+            let saved = self.f.guard_floor;
+            self.f.guard_floor = Some(self.f.loops.len);
+            // An `x @ p` of the whole value through a writable view is
+            // read-only in the guard.
+            var whole: [dyn]i64 = [];
+            var whole_ty: [dyn]i64 = [];
+            if arm.guard.is_some() {
+                for hp in pats.iter() {
+                    if let hir.Pat.At(x, _, _) = self.hir.pats[*hp] {
+                        let t = self.f.locals[x].ty;
+                        let ro = match self.g.tys.ty(t) {
+                            Type.Ptr(e, View.Mut) => Some(self.g.tys.ptr(e, View.Const)),
+                            Type.Slice(e, View.Mut) => Some(self.g.tys.slice(e, View.Const)),
+                            _ => None,
+                        };
+                        if let Some(r) = ro {
+                            self.f.locals[x].ty = r;
+                            whole.push(x);
+                            whole_ty.push(t);
+                        }
+                    }
+                }
+            }
+            let in_guard = self.diags.list.len;
+            let guard = match arm.guard {
+                Some(g) => Some(self.expr_as(g, types.BOOL)),
+                None => None,
+            };
+            for x in whole.iter() {
+                let n = format("`", self.f.locals[*x].name, "`");
+                for i in in_guard..self.diags.list.len {
+                    if !self.diags.list[i].warning && contains(self.diags.list[i].msg[..], n[..]) {
+                        self.diags.list[i].notes.push(diag.Note { span: None, msg: format("in a `match` guard, ", n, " (an `@` binding of the whole value matched) is read-only: writing through it could replace or empty the value, changing the variant the match is testing; write through it in the arm's body") });
+                    }
+                }
+            }
+            for i in 0..whole.len {
+                self.f.locals[whole[i]].ty = whole_ty[i];
+            }
+            self.f.guard_floor = saved;
+            var body = self.expr(arm.body, want);
+            if let Some(w) = want {
+                if lendable(&self.g.tys, self.ty_of(body), w) {
+                    body = self.lend(body, w, dest(DestKind.Other));
+                }
+                if self.g.tys.dyn_of(w).is_some() && self.ty_of(body) != w && !self.g.tys.is_flexible(self.ty_of(body)) && !self.coerces(self.ty_of(body), w) {
+                    self.pending("SH4b");
+                }
+            }
+            self.f.scopes.pop();
+            let bt = self.ty_of(body);
+            if bt != types.NEVER {
+                match ty {
+                    None => ty = Some(bt),
+                    Some(t) => {
+                        if let Some(j) = self.join(bt, t) {
+                            ty = Some(j);
+                        } else if lendable(&self.g.tys, t, bt) {
+                            ty = Some(bt);
+                        } else if self.g.tys.dyn_of(bt).is_some() && self.is_box(t) {
+                            self.pending("SH4b");
+                            ty = Some(bt);
+                        } else if !self.compatible(bt, t) && !self.compatible(t, bt) {
+                            let msg = format("match arms have different types: ", self.show(t), " and ", self.show(bt));
+                            self.closure_pair(t, bt);
+                            self.error(self.ast_span(arm.body), msg);
+                            bad_types = true;
+                        } else if self.g.tys.is_flexible(t) {
+                            ty = Some(bt);
+                        }
+                    }
+                }
+                let flexible_want = match want {
+                    None => true,
+                    Some(w) => self.g.tys.is_flexible(w),
+                };
+                if flexible_want && !self.g.tys.is_flexible(bt) {
+                    want = Some(bt);
+                }
+            }
+            let pl = self.hir.list(pats[..]);
+            out[*k] = self.hir.arm(pl, guard, body);
+        }
+        if let Some(t) = ty {
+            if self.g.tys.dyn_of(t).is_some() {
+                for a in out.iter() {
+                    let bt = self.ty_of(self.hir.arms[*a].body);
+                    if bt != t && bt != types.NEVER && !self.g.tys.is_flexible(bt) && !self.coerces(bt, t) {
+                        self.pending("SH4b");
+                    }
+                }
+            }
+            if self.g.tys.is_view(t) {
+                for a in out.iter() {
+                    let b = self.hir.arms[*a].body;
+                    if lendable(&self.g.tys, self.ty_of(b), t) {
+                        let nb = self.lend(b, t, dest(DestKind.Other));
+                        self.hir.arms[*a].body = nb;
+                    }
+                }
+            }
+        }
+        if m && !self.g.tys.is_flexible(sty) && !pat_errors {
+            self.check_coverage(sty, arms, out[..], span);
+        }
+        let rty = if bad_types {
+            types.ERROR
+        } else {
+            match ty {
+                Some(t) => t,
+                None => if arms.len == 0 { types.ERROR } else { types.NEVER },
+            }
+        };
+        let al = self.hir.list(out[..]);
+        self.mk(hir.ExprKind.Match(s, al), rty, span)
+    }
+
+    fn is_box(self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Ptr(_, View.Own) => true,
+            _ => false,
+        }
+    }
+
+    /// `check_coverage`: unreachable arms and exhaustiveness.
+    fn check_coverage(var self, sty: i64, arms: ast.List, out: []const i64, span: Span) {
+        let tys = [sty];
+        self.cov.start();
+        var rows: [dyn]cover.Row = [];
+        var ranges_lo: [dyn]Wide = [];
+        var ranges_hi: [dyn]Wide = [];
+        for ai in 0..arms.len {
+            let a = self.g.tree.arms[self.ids_at(arms, ai)];
+            let hpats = self.hir.items(self.hir.arms[out[ai]].pats);
+            let has_guard = self.hir.arms[out[ai]].guard.is_some();
+            var mine: [dyn]cover.Row = [];
+            for pi in 0..a.pats.len {
+                let p = self.ids_at(a.pats, pi);
+                let pspan = self.g.tree.pats[p].span;
+                let hp = hpats[pi];
+                let q0 = self.p_of(hp, sty);
+                var above: [dyn]cover.Row = [];
+                for r in rows.iter() {
+                    above.push(cover.Row { ps: r.ps.clone() });
+                }
+                for r in mine.iter() {
+                    above.push(cover.Row { ps: r.ps.clone() });
+                }
+                let q = [q0];
+                let useful = self.cov.useful(&self.g.tys, above[..], q[..], tys[..]);
+                if self.cov.gave_up() {
+                    self.too_complex(span, "match");
+                    return;
+                }
+                if !useful {
+                    var total_above = false;
+                    for r in above.iter() {
+                        if self.cov.total(r.ps[0]) {
+                            total_above = true;
+                        }
+                    }
+                    let why = if total_above {
+                        format("an earlier pattern matches every value")
+                    } else {
+                        self.never_reached_why(q0, sty)
+                    };
+                    self.error(pspan, format("this pattern is never reached: ", why));
+                } else {
+                    let qtag = self.cov.nodes[q0].tag;
+                    let qc = self.cov.nodes[q0].c;
+                    if qtag == cover.P_C && qc.k == cover.C_RANGE && ovf.slt(qc.lo, qc.hi) {
+                        if let Some(it) = self.int_of(sty) {
+                            let x = qc.lo;
+                            let y = qc.hi;
+                            var shared: Option<Wide> = None;
+                            for i in 0..ranges_lo.len {
+                                let a2 = ranges_lo[i];
+                                let b2 = ranges_hi[i];
+                                if ovf.slt(a2, b2) && ovf.same(b2, x) {
+                                    shared = Some(b2);
+                                    break;
+                                }
+                                if ovf.slt(a2, b2) && ovf.same(a2, y) {
+                                    shared = Some(a2);
+                                    break;
+                                }
+                            }
+                            if let Some(v) = shared {
+                                self.diags.push(Diag.new_warning(pspan, format("multiple patterns overlap on their endpoints: this range and one above both match `", int_text(v, it), "`"))
+                                    .note(None, format("the value goes to the arm above"))
+                                    .help(format("if the ranges are meant to be apart, end the one above with `..` (`a..b` leaves out b)")));
+                            }
+                            ranges_lo.push(x);
+                            ranges_hi.push(y);
+                        }
+                    }
+                    // Each alternative inside, against the rows above and
+                    // the alternatives before it.
+                    var path: [dyn]i64 = [];
+                    var paths: [dyn][dyn]i64 = [];
+                    var spans: [dyn][dyn]Span = [];
+                    self.nested_ors(p, hp, sty, &path, &paths, &spans);
+                    for oi in 0..paths.len {
+                        let Some(at) = self.cov.at(q0, paths[oi][..]) else { continue };
+                        if self.cov.nodes[at].tag != cover.P_OR {
+                            continue;
+                        }
+                        let alts = self.cov.nodes[at].kids.clone();
+                        for j in 0..alts.len {
+                            if j >= spans[oi].len {
+                                break;
+                            }
+                            let qj = [self.cov.focused(q0, paths[oi][..], alts[j], false)];
+                            var above2: [dyn]cover.Row = [];
+                            for r in above.iter() {
+                                above2.push(cover.Row { ps: r.ps.clone() });
+                            }
+                            let before_alts = self.cov.alts(alts[..j]);
+                            let fb = self.cov.focused(q0, paths[oi][..], before_alts, true);
+                            var fr: [dyn]i64 = [];
+                            fr.push(fb);
+                            above2.push(cover.Row { ps: fr });
+                            let u = self.cov.useful(&self.g.tys, above2[..], qj[..], tys[..]);
+                            if self.cov.gave_up() {
+                                self.too_complex(span, "match");
+                                return;
+                            }
+                            if !u {
+                                let why = if j == 0 { "the patterns above match" } else { "the alternatives before it (with the patterns above) match" };
+                                self.error(spans[oi][j], format("this pattern is never reached: ", why, " every value it does"));
+                            }
+                        }
+                    }
+                }
+                var qr: [dyn]i64 = [];
+                qr.push(q0);
+                mine.push(cover.Row { ps: qr });
+            }
+            if !has_guard {
+                for r in mine.iter() {
+                    rows.push(cover.Row { ps: r.ps.clone() });
+                }
+            }
+        }
+        let mres = self.cov.missing(&self.g.tys, rows[..], tys[..]);
+        if self.cov.gave_up() {
+            self.too_complex(span, "match");
+            return;
+        }
+        if mres.is_none() {
+            return;
+        }
+        // What isn't covered, per constructor at the top.
+        var wits: [dyn]i64 = [];
+        let is_single = match self.g.tys.ty(sty) {
+            Type.Struct(_) => true,
+            Type.Unit => true,
+            _ => false,
+        };
+        let top = self.cov.top_ctors(&self.g.tys, sty, rows[..]);
+        var listed = false;
+        if let Some(all) = top {
+            if !is_single {
+                listed = true;
+                for c in all.iter() {
+                    let ts = self.cov.ctor_tys(&self.g.tys, sty, *c);
+                    let n = ts.len;
+                    let sp = self.cov.spec(rows[..], *c, n);
+                    if let Some(w) = self.cov.missing(&self.g.tys, sp[..], ts[..]) {
+                        wits.push(self.cov.ctor(*c, w[..]));
+                    }
+                }
+            }
+        }
+        if !listed {
+            if let Some(w) = self.cov.missing(&self.g.tys, rows[..], tys[..]) {
+                for x in w.iter() {
+                    wits.push(*x);
+                }
+            }
+        }
+        if self.cov.gave_up() {
+            self.too_complex(span, "match");
+            return;
+        }
+        var flat = true;
+        for w in wits.iter() {
+            let n = &self.cov.nodes[*w];
+            if n.tag != cover.P_C {
+                flat = false;
+            } else {
+                for k in n.kids.iter() {
+                    if self.cov.nodes[*k].tag != cover.P_WILD {
+                        flat = false;
+                    }
+                }
+            }
+        }
+        let eid = match self.g.tys.ty(sty) {
+            Type.Enum(e) => e,
+            Type.Tagged(e) => e,
+            _ => -1,
+        };
+        if eid >= 0 && flat {
+            var missing: [dyn]String = [];
+            for w in wits.iter() {
+                let c = self.cov.nodes[*w].c;
+                let none: [dyn]i64 = [];
+                let bare = self.cov.ctor(c, none[..]);
+                let et = self.g.tys.mk(Type.Enum(eid));
+                missing.push(format("`", self.cov_shown(bare, et), "`"));
+            }
+            let s = if missing.len == 1 { "" } else { "s" };
+            self.diags.push(Diag.error(span, format("non-exhaustive match: missing variant", s, " ", names.join(missing[..], ", ")))
+                .note(None, format("add an arm for each, or a `_` arm")));
+            return;
+        }
+        if sty == types.BOOL {
+            var parts: [dyn]String = [];
+            for w in wits.iter() {
+                parts.push(self.cov_shown(*w, sty));
+            }
+            self.error(span, format("non-exhaustive match: `", names.join(parts[..], "` and `"), "` not covered"));
+            return;
+        }
+        var all_wild = true;
+        for w in wits.iter() {
+            if self.cov.nodes[*w].tag != cover.P_WILD {
+                all_wild = false;
+            }
+        }
+        if all_wild {
+            self.error(span, format("non-exhaustive match on ", self.show(sty), ": add a `_` arm for the other values"));
+            return;
+        }
+        var shown: [dyn]String = [];
+        for i in 0..wits.len {
+            if i < 3 {
+                shown.push(format("`", self.cov_shown(wits[i], sty), "`"));
+            }
+        }
+        let more = if wits.len > 3 { format(" and ", wits.len - 3, " more") } else { format("") };
+        self.diags.push(Diag.error(span, format("non-exhaustive match: ", names.join(shown[..], ", "), more, " not covered"))
+            .note(None, format("add arms for them, or a `_` arm")));
+    }
+
+    fn never_reached_why(var self, q0: i64, sty: i64) -> String {
+        let n = &self.cov.nodes[q0];
+        if n.tag == cover.P_C {
+            let c = n.c;
+            if c.k == cover.C_VARIANT {
+                var all_wild = true;
+                for k in n.kids.iter() {
+                    if self.cov.nodes[*k].tag != cover.P_WILD {
+                        all_wild = false;
+                    }
+                }
+                if all_wild {
+                    let eid = self.g.tys.enum_id(sty).unwrap();
+                    return format("`", self.variant_shown(eid, c.a), "` is already matched above");
+                }
+            }
+            if c.k == cover.C_BOOL {
+                return format("`", if c.a == 1 { "true" } else { "false" }, "` is already matched above");
+            }
+            if c.k == cover.C_RANGE && ovf.same(c.lo, c.hi) {
+                return format("this value is already matched above");
+            }
+            if c.k == cover.C_STR {
+                return format("this value is already matched above");
+            }
+        }
+        format("the patterns above match every value it does")
+    }
+}
+
+impl Ck {
+    /// `refutable_pattern`: a pattern of `if let`, `while let` or
+    /// let-else (`what`): it must be able to fail.
+    fn refutable_pattern(var self, p: i64, sty: i64, m: bool, bind_view: Option<View>, ro: bool, what: str) -> i64 {
+        let before = self.diags.list.len;
+        self.f.bind_view = bind_view;
+        self.f.ro_pat = ro;
+        let pat = self.pattern(p, sty, m, false);
+        self.f.ro_pat = false;
+        self.f.bind_view = None;
+        let simple = match self.g.tree.pats[p].kind {
+            ast.PatKind.Wild => true,
+            ast.PatKind.Bind(_) => true,
+            _ => false,
+        };
+        let total = simple || (m && !self.g.tys.is_flexible(sty) && self.diags.list.len == before && self.covers_all(pat, sty));
+        if total {
+            let help = if what == "let-else" { "write a plain `let`" } else { "use `let` to bind the value, or a `match`" };
+            self.diags.push(Diag.error(self.g.tree.pats[p].span, format("this pattern matches every value, so `", what, "` has nothing to test"))
+                .note(None, format("a pattern can fail only where it tests something: a variant (`Some(x)`, `None`, `Ok(v)`, `Err(e)`, `E.V(...)`), a literal or a range not covering its type, at any depth; names, `_`, a range of all of a type's values (`0..=255` of a u8), and tuples and structs of them match every value"))
+                .help(format(help)));
+        }
+        pat
+    }
+
+    fn unit_expr(var self, span: Span) -> i64 {
+        let b = self.hir.block(ast.List { start: 0, len: 0 }, None, types.UNIT);
+        self.mk(hir.ExprKind.Block(b), types.UNIT, span)
+    }
+
+    fn two_arms(var self, p: i64, t: i64, e: i64) -> ast.List {
+        let pl = self.hir.list([p][..]);
+        let a1 = self.hir.arm(pl, None, t);
+        let w = self.wild_pat();
+        let wl = self.hir.list([w][..]);
+        let a2 = self.hir.arm(wl, None, e);
+        self.hir.list([a1, a2][..])
+    }
+
+    /// `if let PATTERN = x { then } else els`.
+    fn if_let(var self, pat: i64, x: i64, then: i64, els: Option<i64>, expected: Option<i64>, span: Span) -> i64 {
+        let s = self.expr(x, None);
+        let (bind_view, m, ro) = self.scrutinee(s, self.ast_span(x));
+        let tb = self.g.tree.blocks[then];
+        let then_rank = if tb.stmts.len == 0 {
+            match tb.tail {
+                Some(t) => self.context_rank(t),
+                None => 0,
+            }
+        } else {
+            0
+        };
+        var early_else: Option<i64> = None;
+        if let Some(e) = els {
+            if expected.is_none() && self.context_rank(e) < then_rank {
+                early_else = Some(self.expr(e, None));
+            }
+        }
+        self.f.scopes.push(collections.HashMap.new());
+        let p = self.refutable_pattern(pat, self.ty_of(s), m, bind_view, ro, "if let");
+        let want = match early_else {
+            Some(e) => if self.g.tys.is_flexible(self.ty_of(e)) { expected } else { Some(self.ty_of(e)) },
+            None => expected,
+        };
+        let t = self.block(then, want);
+        self.f.scopes.pop();
+        if let Some(w) = expected {
+            if lendable(&self.g.tys, self.hir.blocks[t].ty, w) {
+                self.lend_block(t, w, dest(DestKind.Other));
+            }
+        }
+        let Some(ee) = els else {
+            let tt = self.hir.blocks[t].ty;
+            if tt != types.UNIT && tt != types.NEVER && tt != types.ERROR {
+                let at = match tb.tail {
+                    Some(x) => self.ast_span(x),
+                    None => tb.span,
+                };
+                self.error(at, format("`if let` without `else` can't produce a value (found ", self.show(tt), ")"));
+            }
+            let unit = self.unit_expr(span);
+            let ty = if tt == types.NEVER || tt == types.UNIT { types.UNIT } else { types.ERROR };
+            let tx = self.mk(hir.ExprKind.Block(t), tt, tb.span);
+            let arms = self.two_arms(p, tx, unit);
+            return self.mk(hir.ExprKind.Match(s, arms), ty, span);
+        };
+        var e = match early_else {
+            Some(e) => e,
+            None => {
+                let tt = self.hir.blocks[t].ty;
+                let w = if self.g.tys.is_flexible(tt) { expected } else { Some(tt) };
+                self.expr(ee, w)
+            }
+        };
+        if lendable(&self.g.tys, self.ty_of(e), self.hir.blocks[t].ty) {
+            let w = self.hir.blocks[t].ty;
+            e = self.lend(e, w, dest(DestKind.Other));
+        } else if lendable(&self.g.tys, self.hir.blocks[t].ty, self.ty_of(e)) {
+            let w = self.ty_of(e);
+            self.lend_block(t, w, dest(DestKind.Other));
+        }
+        let tt = self.hir.blocks[t].ty;
+        let et = self.ty_of(e);
+        let ty = if tt == types.NEVER {
+            et
+        } else if et == types.NEVER {
+            tt
+        } else if let Some(j) = self.join(et, tt) {
+            j
+        } else if self.compatible(et, tt) {
+            if tt == types.ERROR { et } else { tt }
+        } else {
+            self.error(self.ast_span(ee), format("`if let` and `else` have different types: ", self.show(tt), " and ", self.show(et)));
+            types.ERROR
+        };
+        let tx = self.mk(hir.ExprKind.Block(t), tt, tb.span);
+        let arms = self.two_arms(p, tx, e);
+        self.mk(hir.ExprKind.Match(s, arms), ty, span)
+    }
+
+    /// `['label:] while let PATTERN = x { body }`.
+    fn while_let(var self, label: Option<ast.Ident>, pat: i64, x: i64, body: i64, span: Span) -> i64 {
+        self.push_loop(label, "while", None);
+        let s = self.expr(x, None);
+        let (bind_view, m, ro) = self.scrutinee(s, self.ast_span(x));
+        self.f.scopes.push(collections.HashMap.new());
+        let p = self.refutable_pattern(pat, self.ty_of(s), m, bind_view, ro, "while let");
+        let b = self.unit_block(body);
+        self.f.scopes.pop();
+        self.f.loops.pop();
+        let bty = self.hir.blocks[b].ty;
+        let bspan = self.g.tree.blocks[body].span;
+        let bx = self.mk(hir.ExprKind.Block(b), bty, bspan);
+        let brk = self.mk(hir.ExprKind.Break(0, None, 0), types.NEVER, span);
+        let arms = self.two_arms(p, bx, brk);
+        let mx = self.mk(hir.ExprKind.Match(s, arms), types.UNIT, span);
+        let blk = self.hir.block(ast.List { start: 0, len: 0 }, Some(mx), types.UNIT);
+        self.mk(hir.ExprKind.Loop(blk), types.UNIT, span)
+    }
+
+    /// `let_pattern`.
+    fn let_pattern(var self, p: i64, sty: i64, m: bool, bind_view: Option<View>, ro: bool, what: str) -> i64 {
+        if what == "let-else" {
+            return self.refutable_pattern(p, sty, m, bind_view, ro, what);
+        }
+        self.f.bind_view = bind_view;
+        self.f.ro_pat = ro;
+        let pat = self.pattern(p, sty, m, false);
+        self.f.ro_pat = false;
+        self.f.bind_view = None;
+        if what == "let" && m && !self.g.tys.is_flexible(sty) {
+            self.irrefutable_let(pat, sty, self.g.tree.pats[p].span);
+        }
+        pat
+    }
+
+    /// `let PATTERN = init else { els };` (or without `else`).
+    fn let_else(var self, pat: i64, mutable: bool, te: Option<i64>, init: i64, els: Option<i64>, span: Span) -> (hir.Stmt, bool) {
+        let what = if els.is_some() { "let-else" } else { "let" };
+        let s = match te {
+            Some(te) => {
+                let ty = self.resolve_type(te);
+                self.expr_into(init, ty, dest(DestKind.Other))
+            }
+            None => self.expr(init, None),
+        };
+        let ispan = self.ast_span(init);
+        let (bind_view, m, ro) = self.scrutinee(s, ispan);
+        var els_x: Option<i64> = None;
+        if let Some(eb0) = els {
+            let eb = self.block(eb0, None);
+            let ebt = self.hir.blocks[eb].ty;
+            let espan = self.g.tree.blocks[eb0].span;
+            if ebt != types.NEVER && ebt != types.ERROR {
+                let hi = if espan.hi > 0 { espan.hi - 1 } else { 0 };
+                let end = Span { lo: hi, hi: espan.hi };
+                self.diags.push(Diag.error(end, format("the `else` block of a let-else must not finish: the names after it would have no value"))
+                    .note(None, format("end it with `return`, `break`, `continue` or `panic(...)`")));
+            }
+            let ety = if ebt == types.ERROR { types.ERROR } else { types.NEVER };
+            els_x = Some(self.mk(hir.ExprKind.Block(eb), ety, espan));
+        }
+        let sty = self.ty_of(s);
+        let diverges = sty == types.NEVER;
+        var pnames: [dyn]ast.Ident = [];
+        self.pat_names(pat, &pnames);
+        for k in 0..pnames.len {
+            var dup = false;
+            for j in 0..k {
+                if pnames[j].name == pnames[k].name {
+                    dup = true;
+                }
+            }
+            if dup {
+                self.error(pnames[k].span, format("`", self.text(pnames[k].name), "` is bound twice in this pattern"));
+                for j in 0..pnames.len {
+                    var earlier = false;
+                    for i in 0..j {
+                        if pnames[i].name == pnames[j].name {
+                            earlier = true;
+                        }
+                    }
+                    if !earlier {
+                        self.declare(pnames[j].name, types.ERROR, mutable, pnames[j].span);
+                    }
+                }
+                return (hir.Stmt.Expr(self.err(span)), false);
+            }
+        }
+        if pnames.len == 0 {
+            self.f.scopes.push(collections.HashMap.new());
+            let p = self.let_pattern(pat, sty, m, bind_view, ro, what);
+            self.f.scopes.pop();
+            let unit = self.unit_expr(span);
+            let pl = self.hir.list([p][..]);
+            var arms: [dyn]i64 = [];
+            arms.push(self.hir.arm(pl, None, unit));
+            if let Some(e) = els_x {
+                let w = self.wild_pat();
+                let wl = self.hir.list([w][..]);
+                arms.push(self.hir.arm(wl, None, e));
+            }
+            let al = self.hir.list(arms[..]);
+            let mx = self.mk(hir.ExprKind.Match(s, al), types.UNIT, span);
+            return (hir.Stmt.Expr(mx), diverges);
+        }
+        var stmts: [dyn]hir.Stmt = [];
+        var scrut = s;
+        if !(pnames.len == 1 || self.pure_place(s)) {
+            if !self.movable(s) {
+                self.diags.push(Diag.error(ispan, format("a ", what, " with several names matches its value once per name, and this place can't be read again unchanged (it isn't a variable, or it has an index that runs code)"))
+                    .help(format("put the value in a variable first, `let v = ...;`, or bind fewer names")));
+                return (hir.Stmt.Expr(self.err(span)), false);
+            }
+            let id = self.declare_hidden(if els.is_some() { "let-else$" } else { "let$" }, sty, false, ispan);
+            let sp = self.hir.exprs[s].span;
+            stmts.push(hir.Stmt.Let(id, s));
+            scrut = self.mk(hir.ExprKind.Local(id), sty, sp);
+        }
+        var els_left = els_x;
+        var first_used = false;
+        for k in 0..pnames.len {
+            let name = pnames[k];
+            self.f.scopes.push(collections.HashMap.new());
+            let before = self.diags.list.len;
+            self.f.only_name = Some(name.span);
+            let p = self.let_pattern(pat, self.ty_of(scrut), m, bind_view, ro, if k == 0 { what } else { "" });
+            self.f.only_name = None;
+            if k > 0 {
+                while self.diags.list.len > before {
+                    self.diags.list.pop();
+                }
+            }
+            let inner = self.lookup(name.name);
+            self.f.scopes.pop();
+            let ty = match inner {
+                Some(id) => self.f.locals[id].ty,
+                None => types.ERROR,
+            };
+            let value = match inner {
+                Some(id) => self.mk(hir.ExprKind.Local(id), ty, name.span),
+                None => self.err(name.span),
+            };
+            var other: Option<i64> = None;
+            if !first_used {
+                other = els_left;
+                els_left = None;
+                first_used = true;
+            } else if els.is_some() {
+                let msg = self.hir.str("let-else: the value changed");
+                let mx = self.mk(hir.ExprKind.Str(msg), types.STR, span);
+                other = Some(self.mk(hir.ExprKind.Panic(mx), types.NEVER, span));
+            }
+            let pl = self.hir.list([p][..]);
+            var arms: [dyn]i64 = [];
+            arms.push(self.hir.arm(pl, None, value));
+            if let Some(o) = other {
+                let w = self.wild_pat();
+                let wl = self.hir.list([w][..]);
+                arms.push(self.hir.arm(wl, None, o));
+            }
+            let al = self.hir.list(arms[..]);
+            let sc = if k == 0 { scrut } else { self.clone_place(scrut) };
+            let mx = self.mk(hir.ExprKind.Match(sc, al), ty, span);
+            let id = self.declare(name.name, ty, mutable, name.span);
+            stmts.push(hir.Stmt.Let(id, mx));
+        }
+        for k in 1..stmts.len {
+            let st = self.hir.stmt(stmts[k]);
+            self.f.pending_stmts.push(st);
+        }
+        (stmts[0], diverges)
+    }
+
+    /// A pure place's expression again (`Expr::clone`).
+    fn clone_place(var self, e: i64) -> i64 {
+        let t = self.ty_of(e);
+        let sp = self.hir.exprs[e].span;
+        let k = match self.kind_of(e) {
+            hir.ExprKind.Field(b, f) => hir.ExprKind.Field(self.clone_place(b), f),
+            hir.ExprKind.Deref(b) => hir.ExprKind.Deref(self.clone_place(b)),
+            hir.ExprKind.Index(b, i) => {
+                let b2 = self.clone_place(b);
+                hir.ExprKind.Index(b2, self.clone_place(i))
+            }
+            other => other,
+        };
+        self.mk(k, t, sp)
     }
 }

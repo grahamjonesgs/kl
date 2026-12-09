@@ -1,0 +1,743 @@
+//! Exhaustiveness and unreachable arms (klc's check/coverage.rs, milestone
+//! Q): usefulness over a pattern matrix (Maranget, 2007), with integer
+//! ranges split at their ends (Q2) and the step limit.
+//!
+//! The patterns the algorithm sees are hash-consed nodes (`Cov.nodes`), so
+//! two equal patterns are one node and coverage.rs's comparisons of
+//! sub-problems (`tried`) compare node ids. The checker (check.kl) builds
+//! the nodes from its HIR patterns (`p_of`) and words the messages.
+
+use collections;
+use types.{Tys, Type, IntTy};
+use types;
+use wide.{Wide};
+use wide;
+use ovf;
+
+/// coverage.rs's `COVERAGE_LIMIT`.
+pub let COVERAGE_LIMIT: i64 = 1000000;
+
+/// Node kinds.
+pub let P_WILD: i64 = 0;
+pub let P_C: i64 = 1;
+pub let P_OR: i64 = 2;
+
+/// Constructor kinds.
+pub let C_BOOL: i64 = 0;
+pub let C_VARIANT: i64 = 1;
+pub let C_SINGLE: i64 = 2;
+pub let C_RANGE: i64 = 3;
+pub let C_STR: i64 = 4;
+
+/// A constructor (coverage.rs's `Ctor`): `a` the bool (0/1) or the
+/// variant's index, `lo..=hi` a range's (as i128s), `s` a string's
+/// interned index.
+pub struct Ct {
+    k: i64,
+    a: i64,
+    lo: Wide,
+    hi: Wide,
+    s: i64,
+}
+
+pub fn ct_bool(b: bool) -> Ct {
+    Ct { k: C_BOOL, a: if b { 1 } else { 0 }, lo: Wide.zero(), hi: Wide.zero(), s: 0 }
+}
+
+pub fn ct_variant(vi: i64) -> Ct {
+    Ct { k: C_VARIANT, a: vi, lo: Wide.zero(), hi: Wide.zero(), s: 0 }
+}
+
+pub fn ct_single() -> Ct {
+    Ct { k: C_SINGLE, a: 0, lo: Wide.zero(), hi: Wide.zero(), s: 0 }
+}
+
+pub fn ct_range(lo: Wide, hi: Wide) -> Ct {
+    Ct { k: C_RANGE, a: 0, lo: lo, hi: hi, s: 0 }
+}
+
+fn wle(a: Wide, b: Wide) -> bool {
+    !ovf.slt(b, a)
+}
+
+fn ct_eq(x: Ct, y: Ct) -> bool {
+    x.k == y.k && x.a == y.a && ovf.same(x.lo, y.lo) && ovf.same(x.hi, y.hi) && x.s == y.s
+}
+
+/// `Ctor::covers`: does every value of `c` have constructor `d`?
+pub fn covers(d: Ct, c: Ct) -> bool {
+    if d.k == C_RANGE && c.k == C_RANGE {
+        return wle(d.lo, c.lo) && wle(c.hi, d.hi);
+    }
+    ct_eq(d, c)
+}
+
+/// `a - 1` on i128s.
+fn dec(a: Wide) -> Wide {
+    var hi = a.hi;
+    if a.lo == 0 {
+        hi = hi - 1;
+    }
+    Wide { hi: hi, lo: a.lo - 1 }
+}
+
+/// A pattern node: `_`, a constructor with its values' patterns, or
+/// alternatives.
+pub struct PN {
+    tag: i64,
+    c: Ct,
+    kids: [dyn]i64,
+}
+
+/// A row of patterns (node ids).
+pub struct Row {
+    ps: [dyn]i64,
+}
+
+fn copy(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs {
+        out.push(x);
+    }
+    out
+}
+
+fn row_of(xs: []const i64) -> Row {
+    Row { ps: copy(xs) }
+}
+
+fn rows_copy(rows: []const Row) -> [dyn]Row {
+    var out: [dyn]Row = [];
+    for r in rows.iter() {
+        out.push(row_of(r.ps[..]));
+    }
+    out
+}
+
+/// A sub-problem (coverage.rs's `(Vec<Row>, Vec<P>, Vec<Type>)`).
+pub struct Sub {
+    rows: [dyn]Row,
+    q: [dyn]i64,
+    tys: [dyn]i64,
+}
+
+pub struct Cov {
+    nodes: [dyn]PN,
+    keys: collections.StrSet,
+    strs: collections.StrSet,
+    texts: [dyn]String,
+    steps: i64,
+}
+
+impl Cov {
+    pub fn new() -> Cov {
+        var c = Cov { nodes: [], keys: collections.StrSet.new(), strs: collections.StrSet.new(), texts: [], steps: 0 };
+        // Node 0 is `_`.
+        let none: [dyn]i64 = [];
+        let _ = c.node(P_WILD, ct_single(), none[..]);
+        c
+    }
+
+    /// The node `(tag, c, kids)`, one per distinct pattern.
+    pub fn node(var self, tag: i64, c: Ct, kids: []const i64) -> i64 {
+        var key: String = [];
+        append(&key, tag, ":", c.k, ":", c.a, ":", c.lo.hi, ":", c.lo.lo, ":", c.hi.hi, ":", c.hi.lo, ":", c.s);
+        for k in kids {
+            append(&key, ",", k);
+        }
+        let i = self.keys.intern(key[..]);
+        if i == self.nodes.len {
+            self.nodes.push(PN { tag: tag, c: c, kids: copy(kids) });
+        }
+        i
+    }
+
+    pub fn wild(self) -> i64 {
+        0
+    }
+
+    pub fn ctor(var self, c: Ct, kids: []const i64) -> i64 {
+        self.node(P_C, c, kids)
+    }
+
+    pub fn alts(var self, kids: []const i64) -> i64 {
+        self.node(P_OR, ct_single(), kids)
+    }
+
+    pub fn str_ct(var self, b: str) -> Ct {
+        let s = self.strs.intern(b);
+        if s == self.texts.len {
+            self.texts.push(format(b));
+        }
+        Ct { k: C_STR, a: 0, lo: Wide.zero(), hi: Wide.zero(), s: s }
+    }
+
+    pub fn str_text(self, s: i64) -> str {
+        self.texts[s][..]
+    }
+
+    /// `P::total`: matches every value.
+    pub fn total(self, p: i64) -> bool {
+        let n = &self.nodes[p];
+        if n.tag == P_WILD {
+            return true;
+        }
+        if n.tag == P_OR {
+            for k in n.kids.iter() {
+                if self.total(*k) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if n.c.k != C_SINGLE {
+            return false;
+        }
+        for k in n.kids.iter() {
+            if !self.total(*k) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn start(var self) {
+        self.steps = 0;
+    }
+
+    fn tick(var self) -> bool {
+        self.steps += 1;
+        self.steps > COVERAGE_LIMIT
+    }
+
+    pub fn gave_up(self) -> bool {
+        self.steps > COVERAGE_LIMIT
+    }
+
+    // ---- the algorithm ----
+
+    /// `ctors`: all the constructors of type `t` when finitely many.
+    fn ctors(self, ts: *const Tys, t: i64) -> Option<[dyn]Ct> {
+        var out: [dyn]Ct = [];
+        match ts.ty(t) {
+            Type.Bool => {
+                out.push(ct_bool(true));
+                out.push(ct_bool(false));
+            }
+            Type.Enum(id) => {
+                for vi in 0..ts.enums[id].variants.len {
+                    out.push(ct_variant(vi));
+                }
+            }
+            Type.Tagged(id) => {
+                for vi in 0..ts.enums[id].variants.len {
+                    out.push(ct_variant(vi));
+                }
+            }
+            Type.Struct(_) => out.push(ct_single()),
+            Type.Unit => out.push(ct_single()),
+            _ => return None,
+        }
+        Some(out)
+    }
+
+    /// `ctor_tys`: the types of constructor `c`'s values in type `t`.
+    pub fn ctor_tys(self, ts: *const Tys, t: i64, c: Ct) -> [dyn]i64 {
+        match ts.ty(t) {
+            Type.Tagged(id) => {
+                if c.k == C_VARIANT {
+                    return ts.elems(ts.enums[id].variants[c.a].fields);
+                }
+            }
+            Type.Struct(id) => {
+                if c.k == C_SINGLE {
+                    return ts.sfields(id);
+                }
+            }
+            _ => {}
+        }
+        []
+    }
+
+    /// `expand`: the rows with alternatives at their head made one row each.
+    fn expand(self, rows: []const Row) -> [dyn]Row {
+        var out: [dyn]Row = [];
+        for r in rows.iter() {
+            if r.ps.len > 0 && self.nodes[r.ps[0]].tag == P_OR {
+                var more: [dyn]Row = [];
+                for a in self.nodes[r.ps[0]].kids.iter() {
+                    var v: [dyn]i64 = [];
+                    v.push(*a);
+                    for i in 1..r.ps.len {
+                        v.push(r.ps[i]);
+                    }
+                    more.push(Row { ps: v });
+                }
+                let ex = self.expand(more[..]);
+                for x in ex.iter() {
+                    out.push(row_of(x.ps[..]));
+                }
+            } else {
+                out.push(row_of(r.ps[..]));
+            }
+        }
+        out
+    }
+
+    /// `alternatives`: nested alternatives flattened, in order.
+    fn alternatives(self, alts: []const i64, out: *[dyn]i64) {
+        for a in alts {
+            if self.nodes[a].tag == P_OR {
+                let ks = copy(self.nodes[a].kids[..]);
+                self.alternatives(ks[..], out);
+            } else {
+                out.push(a);
+            }
+        }
+    }
+
+    /// `specialize`: the rows whose head can be `c` (`n` values).
+    fn specialize(self, rows: []const Row, c: Ct, n: i64) -> [dyn]Row {
+        let rows = self.expand(rows);
+        var out: [dyn]Row = [];
+        for r in rows.iter() {
+            let h = &self.nodes[r.ps[0]];
+            if h.tag == P_WILD {
+                var v: [dyn]i64 = [];
+                for _ in 0..n {
+                    v.push(0);
+                }
+                for i in 1..r.ps.len {
+                    v.push(r.ps[i]);
+                }
+                out.push(Row { ps: v });
+            } else if h.tag == P_C && covers(h.c, c) {
+                var v = copy(h.kids[..]);
+                while v.len > n {
+                    v.pop();
+                }
+                while v.len < n {
+                    v.push(0);
+                }
+                for i in 1..r.ps.len {
+                    v.push(r.ps[i]);
+                }
+                out.push(Row { ps: v });
+            }
+        }
+        out
+    }
+
+    /// `default_rows`: the rows headed by `_`, without it.
+    fn default_rows(self, rows: []const Row) -> [dyn]Row {
+        let ex = self.expand(rows);
+        var out: [dyn]Row = [];
+        for r in ex.iter() {
+            if self.nodes[r.ps[0]].tag == P_WILD {
+                out.push(row_of(r.ps[1..]));
+            }
+        }
+        out
+    }
+
+    /// `int_heads`: the integer ranges heading `rows` (expanded).
+    fn int_heads(self, rows: []const Row) -> [dyn]Ct {
+        var out: [dyn]Ct = [];
+        for r in rows.iter() {
+            let h = &self.nodes[r.ps[0]];
+            if h.tag == P_C && h.c.k == C_RANGE {
+                out.push(h.c);
+            }
+        }
+        out
+    }
+
+    /// `int_pieces`: integer type `t`'s values cut at the ends of the
+    /// ranges heading `rows`, when there are some.
+    fn int_pieces(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
+        let Type.Int(it) = ts.ty(t) else { return None };
+        let heads = self.int_heads(rows);
+        if heads.len == 0 {
+            return None;
+        }
+        Some(split(ovf.range_lo(it), ovf.range_hi(it), heads[..]))
+    }
+
+    fn pieces_or_ctors(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
+        if let Some(p) = self.int_pieces(ts, t, rows) {
+            return Some(p);
+        }
+        self.ctors(ts, t)
+    }
+
+    /// `specialized`: the problem left once the first value is `c` with
+    /// values matching `ps`.
+    fn specialized(self, ts: *const Tys, rows: []const Row, c: Ct, ps: []const i64, q: []const i64, tys: []const i64) -> Sub {
+        var cts = self.ctor_tys(ts, tys[0], c);
+        let n = if cts.len > ps.len { cts.len } else { ps.len };
+        while cts.len < n {
+            cts.push(types.ERROR);
+        }
+        for i in 1..tys.len {
+            cts.push(tys[i]);
+        }
+        var q2 = copy(ps);
+        while q2.len < n {
+            q2.push(0);
+        }
+        for i in 1..q.len {
+            q2.push(q[i]);
+        }
+        Sub { rows: self.specialize(rows, c, n), q: q2, tys: cts }
+    }
+
+    fn sub_key(self, s: *const Sub, with_q: bool) -> String {
+        var k: String = [];
+        for r in s.rows.iter() {
+            for p in r.ps.iter() {
+                append(&k, *p, ",");
+            }
+            append(&k, ";");
+        }
+        append(&k, "|");
+        if with_q {
+            for p in s.q.iter() {
+                append(&k, *p, ",");
+            }
+        }
+        append(&k, "|");
+        for t in s.tys.iter() {
+            append(&k, *t, ",");
+        }
+        k
+    }
+
+    /// `useful`: is row `q` (of values of types `tys`) useful against `rows`?
+    pub fn useful(var self, ts: *const Tys, rows0: []const Row, q: []const i64, tys: []const i64) -> bool {
+        if q.len == 0 || rows0.len == 0 {
+            return rows0.len == 0;
+        }
+        if self.tick() {
+            return false;
+        }
+        let rows = self.expand(rows0);
+        let t = tys[0];
+        let head = q[0];
+        let none: [dyn]i64 = [];
+        let tag = self.nodes[head].tag;
+        if tag == P_OR {
+            var alts: [dyn]i64 = [];
+            let ks = copy(self.nodes[head].kids[..]);
+            self.alternatives(ks[..], &alts);
+            var tried = collections.StrSet.new();
+            for a in alts.iter() {
+                let an = &self.nodes[*a];
+                let sub = if an.tag == P_C && an.c.k == C_RANGE {
+                    var q2: [dyn]i64 = [];
+                    q2.push(*a);
+                    for i in 1..q.len {
+                        q2.push(q[i]);
+                    }
+                    Sub { rows: rows_copy(rows[..]), q: q2, tys: copy(tys) }
+                } else if an.tag == P_C {
+                    let kids = copy(an.kids[..]);
+                    self.specialized(ts, rows[..], an.c, kids[..], q, tys)
+                } else {
+                    var q2: [dyn]i64 = [];
+                    q2.push(0);
+                    for i in 1..q.len {
+                        q2.push(q[i]);
+                    }
+                    Sub { rows: rows_copy(rows[..]), q: q2, tys: copy(tys) }
+                };
+                let key = self.sub_key(&sub, true);
+                if tried.get_index_of(key[..]).is_some() {
+                    continue;
+                }
+                if self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]) {
+                    return true;
+                }
+                if self.gave_up() {
+                    return false;
+                }
+                let _ = tried.insert(key[..]);
+            }
+            return false;
+        }
+        if tag == P_C && self.nodes[head].c.k == C_RANGE {
+            let c = self.nodes[head].c;
+            let heads = self.int_heads(rows[..]);
+            let pieces = split(c.lo, c.hi, heads[..]);
+            var tried = collections.StrSet.new();
+            for pc in pieces.iter() {
+                let sub = self.specialized(ts, rows[..], *pc, none[..], q, tys);
+                let key = self.sub_key(&sub, true);
+                if tried.get_index_of(key[..]).is_some() {
+                    continue;
+                }
+                if self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]) {
+                    return true;
+                }
+                if self.gave_up() {
+                    return false;
+                }
+                let _ = tried.insert(key[..]);
+            }
+            return false;
+        }
+        if tag == P_C {
+            let c = self.nodes[head].c;
+            let kids = copy(self.nodes[head].kids[..]);
+            let sub = self.specialized(ts, rows[..], c, kids[..], q, tys);
+            return self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]);
+        }
+        // `_`: a complete signature tries each constructor.
+        var heads: [dyn]Ct = [];
+        for r in rows.iter() {
+            let h = &self.nodes[r.ps[0]];
+            if h.tag == P_C {
+                heads.push(h.c);
+            }
+        }
+        if let Some(all) = self.pieces_or_ctors(ts, t, rows[..]) {
+            if all.len > 0 && all_covered(all[..], heads[..]) {
+                var tried = collections.StrSet.new();
+                for c in all.iter() {
+                    let sub = self.specialized(ts, rows[..], *c, none[..], q, tys);
+                    let key = self.sub_key(&sub, true);
+                    if tried.get_index_of(key[..]).is_some() {
+                        continue;
+                    }
+                    if self.useful(ts, sub.rows[..], sub.q[..], sub.tys[..]) {
+                        return true;
+                    }
+                    if self.gave_up() {
+                        return false;
+                    }
+                    let _ = tried.insert(key[..]);
+                }
+                return false;
+            }
+        }
+        let d = self.default_rows(rows[..]);
+        self.useful(ts, d[..], q[1..], tys[1..])
+    }
+
+    /// `missing`: values of types `tys` no row matches, one witness per
+    /// type.
+    pub fn missing(var self, ts: *const Tys, rows0: []const Row, tys: []const i64) -> Option<[dyn]i64> {
+        if rows0.len == 0 {
+            var w: [dyn]i64 = [];
+            for _ in 0..tys.len {
+                w.push(0);
+            }
+            return Some(w);
+        }
+        if tys.len == 0 {
+            return None;
+        }
+        if self.tick() {
+            return None;
+        }
+        let rows = self.expand(rows0);
+        let t = tys[0];
+        var heads: [dyn]Ct = [];
+        for r in rows.iter() {
+            let h = &self.nodes[r.ps[0]];
+            if h.tag == P_C {
+                heads.push(h.c);
+            }
+        }
+        var all: Option<[dyn]Ct> = None;
+        if let Some(a) = self.pieces_or_ctors(ts, t, rows[..]) {
+            if a.len > 0 {
+                all = Some(a);
+            }
+        }
+        if let Some(a) = all {
+            if all_covered(a[..], heads[..]) {
+                var tried = collections.StrSet.new();
+                for c in a.iter() {
+                    var cts = self.ctor_tys(ts, t, *c);
+                    let n = cts.len;
+                    for i in 1..tys.len {
+                        cts.push(tys[i]);
+                    }
+                    let sub = Sub { rows: self.specialize(rows[..], *c, n), q: [], tys: cts };
+                    let key = self.sub_key(&sub, false);
+                    if tried.get_index_of(key[..]).is_some() {
+                        continue;
+                    }
+                    if let Some(w) = self.missing(ts, sub.rows[..], sub.tys[..]) {
+                        let head = self.ctor(*c, w[..n]);
+                        var out: [dyn]i64 = [];
+                        out.push(head);
+                        for i in n..w.len {
+                            out.push(w[i]);
+                        }
+                        return Some(out);
+                    }
+                    if self.gave_up() {
+                        return None;
+                    }
+                    let _ = tried.insert(key[..]);
+                }
+                return None;
+            }
+            let d = self.default_rows(rows[..]);
+            let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+            var head = 0;
+            if heads.len > 0 {
+                for c in a.iter() {
+                    if !any_covers(heads[..], *c) {
+                        let n = self.ctor_tys(ts, t, *c).len;
+                        var ws: [dyn]i64 = [];
+                        for _ in 0..n {
+                            ws.push(0);
+                        }
+                        head = self.ctor(*c, ws[..]);
+                        break;
+                    }
+                }
+            }
+            var out: [dyn]i64 = [];
+            out.push(head);
+            for x in w.iter() {
+                out.push(*x);
+            }
+            return Some(out);
+        }
+        let d = self.default_rows(rows[..]);
+        let Some(w) = self.missing(ts, d[..], tys[1..]) else { return None };
+        var out: [dyn]i64 = [];
+        out.push(0);
+        for x in w.iter() {
+            out.push(*x);
+        }
+        Some(out)
+    }
+
+    /// The constructors of `sty` to list what isn't covered, or None
+    /// (coverage.rs's `int_pieces(..).or_else(ctors)` on expanded rows).
+    pub fn top_ctors(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
+        let ex = self.expand(rows);
+        self.pieces_or_ctors(ts, t, ex[..])
+    }
+
+    pub fn spec(self, rows: []const Row, c: Ct, n: i64) -> [dyn]Row {
+        self.specialize(rows, c, n)
+    }
+
+    /// `at`: the pattern at `path` in `p`.
+    pub fn at(self, p: i64, path: []const i64) -> Option<i64> {
+        if path.len == 0 {
+            return Some(p);
+        }
+        let n = &self.nodes[p];
+        if n.tag == P_WILD {
+            return None;
+        }
+        let k = path[0];
+        if k >= n.kids.len {
+            return None;
+        }
+        self.at(n.kids[k], path[1..])
+    }
+
+    /// `focused`: `p` with the pattern at `path` replaced by `new`, and
+    /// the alternatives on the way by their branch (with those before it
+    /// when `before`).
+    pub fn focused(var self, p: i64, path: []const i64, new: i64, before: bool) -> i64 {
+        if path.len == 0 {
+            return new;
+        }
+        let k = path[0];
+        let tag = self.nodes[p].tag;
+        if tag == P_C {
+            var ps = copy(self.nodes[p].kids[..]);
+            let c = self.nodes[p].c;
+            ps[k] = self.focused(ps[k], path[1..], new, before);
+            return self.ctor(c, ps[..]);
+        }
+        if tag == P_OR {
+            let ps = copy(self.nodes[p].kids[..]);
+            if before {
+                var alts = copy(ps[..k]);
+                alts.push(self.focused(ps[k], path[1..], new, before));
+                return self.alts(alts[..]);
+            }
+            return self.focused(ps[k], path[1..], new, before);
+        }
+        0
+    }
+}
+
+fn all_covered(all: []const Ct, heads: []const Ct) -> bool {
+    for c in all {
+        if !any_covers(heads, c) {
+            return false;
+        }
+    }
+    true
+}
+
+fn any_covers(heads: []const Ct, c: Ct) -> bool {
+    for h in heads {
+        if covers(h, c) {
+            return true;
+        }
+    }
+    false
+}
+
+/// `split`: `lo..=hi` cut at the ends of the ranges `heads`.
+pub fn split(lo: Wide, hi: Wide, heads: []const Ct) -> [dyn]Ct {
+    var cuts: [dyn]Wide = [];
+    for h in heads {
+        let ends = [h.lo, ovf.inc(h.hi)];
+        for c in ends {
+            if ovf.slt(lo, c) && wle(c, hi) {
+                cuts.push(c);
+            }
+        }
+    }
+    // Sorted, without repeats (a few: insertion).
+    var sorted: [dyn]Wide = [];
+    for c in cuts.iter() {
+        var i = 0;
+        while i < sorted.len && ovf.slt(sorted[i], *c) {
+            i += 1;
+        }
+        if i < sorted.len && ovf.same(sorted[i], *c) {
+            continue;
+        }
+        sorted.push(*c);
+        var j = sorted.len - 1;
+        while j > i {
+            sorted[j] = sorted[j - 1];
+            j -= 1;
+        }
+        sorted[i] = *c;
+    }
+    var out: [dyn]Ct = [];
+    var start = lo;
+    for c in sorted.iter() {
+        out.push(ct_range(start, dec(*c)));
+        start = *c;
+    }
+    out.push(ct_range(start, hi));
+    out
+}
+
+/// `int_value`: an integer pattern's bit pattern `v` as a value of `t`.
+pub fn int_value(v: u64, t: Option<IntTy>) -> Wide {
+    match t {
+        Some(it) => {
+            if !it.signed() {
+                return Wide.of(v);
+            }
+        }
+        None => {}
+    }
+    ovf.of_i64(v as i64)
+}

@@ -386,6 +386,12 @@ def source_tags(text):
         sym = {b'Add': b'+', b'Sub': b'-', b'Mul': b'*', b'Div': b'/', b'Rem': b'%', b'BitAnd': b'&', b'BitOr': b'|', b'BitXor': b'^',
                b'Shl': b'<<', b'Shr': b'>>', b'Neg': b'-', b'Not': b'!'}[tr]
         alts.append(re.escape(sym))
+    # `==` and `!=` with a user `PartialEq`, the order with a user
+    # `PartialOrd`/`Ord` (W's user_ops: c's).
+    if re.search(rb'^impl\b[^\n{]*?\bPartialEq\b', src, re.M):
+        alts.append(rb'==|!=')
+    if re.search(rb'^impl\b[^\n{]*?\b(?:PartialOrd|Ord)\b', src, re.M):
+        alts.append(rb' (?:<=|>=|<|>) ')
     c_names = re.compile(b'|'.join(alts)) if alts else None
     sig_fns = set()
     dyn_fns = set()
