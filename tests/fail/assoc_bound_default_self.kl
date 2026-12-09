@@ -1,0 +1,19 @@
+// An associated type's bound's defaulted `Self` is the associated type
+// (`type U: ops.Add` is `ops.Add<Self.U>`, KF1), but a `Self` written in the
+// bound is still the trait's `Self`, as in Rust; and a type without the
+// trait is still refused.
+use ops;
+
+trait Tr { type U: ops.Add; }
+trait Ex { type U: ops.Add<Self>; }
+
+struct S { k: i64 }
+struct N { k: i64 }
+
+impl Tr for S { type U = N; }
+impl Ex for S { type U = i64; }
+
+fn main() {}
+
+// error: assoc_bound_default_self.kl:13:26: error: `N` can't be `U`: it isn't `ops.Add`
+// error: assoc_bound_default_self.kl:14:26: error: `i64` can't be `U`: it isn't `ops.Add<S>`

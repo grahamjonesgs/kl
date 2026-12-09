@@ -3279,6 +3279,15 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   `bound_at`), else at the declaration as before. tests/fail/bound_note_span.kl; the note in
   traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: SH2's names.kl and traits.kl
   record the same spans; the note itself comes with the checker's port.
+- **An associated type's bound took a default `Self` for the trait's `Self`** (SH2a2's built review,
+  NIT 6; on main too): `trait Tr { type U: ops.Add; }` with `type U = i64` was refused ("isn't
+  `ops.Add<S>`"), and `u + u` on a `T.U` couldn't be written; rustc accepts the twin. A trait's default
+  `Self` (`Rhs` of `ops.Add`) in an associated type's bound is now the associated type, as in Rust; a
+  `Self` written in the bound (`type U: ops.Add<Self>`) is still the trait's `Self`. names/traits.rs:
+  `resolve_bound_for`, a placeholder parameter `Self.U` (the projection, kept only when a bound uses
+  it), replaced by the projection parameter (`make_projs`) and by the `impl`'s value (`assoc_self`).
+  It newly accepts programs only. tests/run/assoc_bound_default_self.kl, tests/fail/ the same name.
+  klk: SH2's traits.kl does the same (the dump shows the placeholder in the bound).
 - **Known, not changed** (KF1's built review, NIT 3): a too-deep tuple pattern in a `match` arm gives a
   follow-on "expected a pattern", as `sync_arm` stops at the first depth-0 comma among the remaining
   closers. main does the same for a too-deep tuple expression in an arm; klc and klk agree.
