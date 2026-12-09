@@ -1273,14 +1273,14 @@ fn dump_hir_cli() -> Result<(), String> {
     }
     let o = klc(&["dump-hir", "--sigs", "--target", "x86_64-linux", t]);
     let out = show(&o.stdout);
-    for want in ["\nsigs\n", "\nstruct P name \"P\" fields [x: i64]", "\nfnsig 0 \"f\" params (S[P]) names [\"p\"] ret i64", "\nphases names 1 A - B -\n"] {
+    for want in ["\nsigs\n", "\nstruct P name \"P\" fields [x: i64]", "\nfnsig 0 \"f\" params (S[P]) names [\"p\"] ret i64", "\nphases names 1 A - B - C - D -\n"] {
         if !o.status.success() || !out.contains(want) {
             return Err(format!("--sigs: no `{want}` in {out}"));
         }
     }
     let o = klc(&["dump-hir", "--digest-builtin", "--target", "x86_64-linux", t]);
     let out = show(&o.stdout);
-    for want in ["\nhook A\nfn 0 \"f\" params [0] ret i64", "  tail (Binary :i64 @", " digest ", "\nphases names 1 A 3 B -\n", "\nitem fn main 1 3\n", "\nsite 1 src/check.rs:"] {
+    for want in ["\nhook A\nfn 0 \"f\" params [0] ret i64", "  tail (Binary :i64 @", " digest ", "\nphases names 1 A 3 B - C - D -\n", "\nitem fn main 1 3\n", "\nsite 1 src/check.rs:"] {
         if !o.status.success() || !out.contains(want) {
             return Err(format!("dump-hir: no `{want}` in {out}"));
         }
@@ -1301,8 +1301,8 @@ fn dump_hir_cli() -> Result<(), String> {
     let r = dir.join("r.kl");
     let r = r.to_str().unwrap();
     for (at, wants) in [
-        ("B", &["raw B\ntarget x86_64-linux mmio mock test false lib false\nfile 0 base 0 ", "\nhook B\n", "\nfn 0 \"id\" params [0] ret P", "\ninputs F1 gate false active false ", " lt2x_now false ", "\ndiagnostics 0 errors 0\n"][..]),
-        ("C", &["\nhook C\n", "  body :() @98-99 drops [0:(L0 temp false (end W exits []))]\n"][..]),
+        ("B", &["raw B\ntarget x86_64-linux mmio mock test false lib false\nfile 0 base 0 ", "\nhook B\n", "\nfn 0 \"id\" params [0] ret P", "\ninputs F1 gate false active false ", " lt2x_now false ", "\nrendered\nphases B 0 C 0 D 0\ndiagnostics 0 errors 0\n"][..]),
+        ("C", &["\nhook C\nat-hook diagnostics 0\n", "  body :() @98-99 drops [0:(L0 temp false (end W exits []))]\n"][..]),
         ("D", &["\nhook D\n", "\n  inst F0 <i64> sym \"\\\"kl::id<i64>\\\"\" \"id<i64>\" param_drops []\n", "\nreached "][..]),
     ] {
         let o = klc(&["dump-hir", "--raw", "--at", at, "--target", "x86_64-linux", r]);

@@ -410,7 +410,9 @@ changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, p
     (release and debug), all stable; after the fix, 163 programs twice each with and without
     `--sigs`: 0 differences, 0 nonzero exits.
 
-## 11. SH3a0 as built (2026-12-09)
+## 20. SH3a0 as built (2026-12-09)
+
+(SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
 
 Branch `sh3` from cd0097a. Design ~/.cache/kl-sh3-tmp/sh3-design.md with its Revision 1 and the
 Revision 1 check (~/.cache/kl-sh3-review/review.md: 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT, all folded).
@@ -439,15 +441,16 @@ SH3a0 is klc's change alone, plus the harness; no klk code.
     `all_static` per parameter is in each function's `regions` line.
   Left out, named: SH5's records (`verdicts`, `view_verdicts`, `lt_leaves`, `t_outlives`,
   `inst_regions`' regions). A header gives the target, mmio, flags and the source files; exit
-  status 1 when the hook isn't reached. The plain and `--sigs` dumps print as before.
+  status 1 when the hook isn't reached. The plain and `--sigs` dumps print as before. The stage
+  oracles are the release klc's dumps: a debug klc fills debug-only records (`admitted.exempt`,
+  check/generic.rs), so its dumps differ there.
 - **Layouts (the SH2a1 built review's MAJOR 2, asked of SH3a0):** `dump-hir --layouts` prints klc's
   own layouts, from types.rs's `size_align`, `field_offsets`, `c_layout`, `payload_layout` and
   `record_offsets` with nothing recomputed: per struct and enum in id order, `layout NAME size N
   align N offsets [...]` (a union's or bitfield struct's `bits [...]` too; a tagged enum's
   `payload SIZE ALIGN variants [[...] ...]`; a template `generic`), after the tables at hooks A and
   B (B: those made since A, the instances), and in `--sigs` once `layouts_ready`. The raw dumps
-  always print them. Sizes past 2^128 print as klc computes them (probes/huge3.kl's `Big`: size 0;
-  the debug klc panics there, in its build as in the dump; the review's MINOR 4, not fixed here).
+  always print them, whatever `size_align` answers, the largest sizes included.
 - **The plain and `--sigs` dumps** print as at cd0097a but for the `site` lines of check.rs, whose
   line numbers hooks C and D shift by 5 (a sample of 1,218 dumps: equal with `site` lines left out).
 - **The harness, klk/tools/stages.py:** `sweep` (the raw dump at B, C and D on the corpus, run
@@ -464,10 +467,28 @@ SH3a0 is klc's change alone, plus the harness; no klk code.
     release klc: 0 differences, 0 bad exits or stderr; B reached 4,291, C 3,500, D 3,410
     (1.9 GB of dumps). The debug klc on every 7th: 2,091 dumps, 0 panics.
 - **R1-c (the Revision 1 check):** at hook B, klk/main.kl (836 functions, 698 klk's own; x86_64 and
-  klausscpu-linux, and with `--test`) and lib/*.kl with `--test` (16 reach B; atomic, c, cpu,
+  klausscpu-linux, and with `--test`) and lib/*.kl with `--test` (14 reach B; atomic, c, cpu,
   iter, ops, os and prelude can't be compiled as the main file, and their functions are in every
   other dump): **0 `f8_fn` functions, 0 with R9 parameters**, `lt2x` false, `str_collect` false.
-  Of klk's 762 functions the builder builds, one passes the hinfo gate (a str-holder local) and
-  none is `active`. So neither F8 nor R9 needs to move forward from SH5 for klk.
+  Of the 762 functions the builder builds for klk/main.kl, one passes the hinfo gate: klc's library
+  function `jlib.next_region` (a `[3]str` local), not klk's own code; none is `active`. So neither F8 nor R9 needs to move forward from SH5 for klk.
 - **R1-a and R1-b** (SH3b's text): folded into the design ("Revision 1 check, folded"):
   `capture_vars` is kept; the gate is ported as written, pending(SH4b) where only `lt2x` opens it.
+- **SH3a0-fix (the built review, ~/.cache/kl-sh3a0-review/review.md: 0 BLOCKER, 0 MAJOR, 1 MINOR,
+  5 NIT):**
+  - **MINOR 1, the diagnostics at C and D:** hooks C and D take the diagnostics' count. The plain
+    dump's line is `phases names N A N B N C N D N`. The raw dump prints `at-hook diagnostics N`
+    after `hook X`, then the diagnostics (as the plain dump prints them) and `phases B N C N D N`
+    before its `diagnostics N errors E` line, so SH3c takes those pushed after C.
+  - **NITs:** the release klc's dumps are the oracles (1); the layouts' text is neutral about the
+    largest sizes (2); 14 libraries reach B, and the one gated function is `jlib.next_region` (3);
+    stages.py's `ir` compares the header (triple, data layout, source file name) and the attribute
+    groups, documents R3's same-kind helper blind spot, `limit()` sets the soft limit only (so it
+    runs under `ulimit -v 4000000`), and `sweep --guide DIR` adds the guide's programs, with a
+    `// flags: --target T` line's target honoured (4); this section is §20 (5).
+  - Checks of the fix: cmp.py against cd0097a 0/0/0 (17,982 builds identical; the same 11 noise
+    programs); both suites pass (406 and 15,801; under a machine load of ~25 the debug suite twice
+    timed out fail/lt2w_fr1_g07_deep_ro_filters.kl at its 30 s limit: the debug klc takes 19 s on
+    it idle, as KF1's does, and it passed at load 2); the kits build; the raw sweep with the guide's
+    programs, under `ulimit -v 4000000`: 6,011 programs × targets, 18,033 dumps run twice, 0
+    differences, 0 bad exits or stderr.

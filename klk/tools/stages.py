@@ -3,13 +3,17 @@
 Revision 1): klc's raw dumps (`klc dump-hir --raw --at B|C|D`, SH3a0) and the
 LLVM IR comparison that judges klk's mono, drop half and lowering.
 
-    stages.py sweep [--klc K] [--every N] [--twice] [--out DIR] [FILE...]
+    stages.py sweep [--klc K] [--every N] [--twice] [--out DIR] [--guide DIR] [FILE...]
         Run the raw dump at B, C and D on the corpus (cmp.py's programs, each
         target its `// targets:` line names; tests/klctest and lib/*.kl with
         --test; klk/main.kl), or on FILEs: every run must exit 0 (the hook
-        reached) or 1 (not reached), with nothing on stderr; with --twice
+        reached) or 1 (not reached), with nothing on stderr; --guide DIR adds
+        the guide's programs (extracted into DIR, as cmp.py's extract.py); a
+        `// flags: --target T` line gives the target; with --twice
         each is run again and must print the same bytes (HashMap order,
-        run-twice determinism). --out keeps the dumps.
+        run-twice determinism). --out keeps the dumps. The oracles are the
+        release klc's (a debug klc fills debug-only records:
+        `admitted.exempt`).
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -21,12 +25,18 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         (not `@kl.sink.N`, stdout against stderr: the check's NIT a); then
         B's type definitions must each equal A's of that name, and B's
         globals, functions (helpers included) and declarations must be
-        sub-multisets of A's. (A helper klc registers while it makes
-        another helper's body is numbered where d1, which makes no bodies,
-        can't number it: the mask makes that harmless, the check's NIT b.)
+        sub-multisets of A's; the header (`target triple`, `target
+        datalayout`, `source_filename`) must be equal and B's attribute
+        groups a sub-multiset of A's (comments and metadata aren't compared:
+        `-g` is SH3f's). (A helper klc registers while it makes another
+        helper's body is numbered where d1, which makes no bodies, can't
+        number it: the mask makes that harmless, the check's NIT b.)
+        A blind spot inherent to R3's mask: a body calling another helper of
+        the same kind (`@kl.drop.1` for `@kl.drop.2`) passes; d2's byte
+        identity catches it, so d1's exit, which uses this mode, doesn't.
         --identity: byte identity (what holds where nothing is pending).
 """
-import argparse, collections, concurrent.futures as cf, os, re, resource, subprocess, sys
+import argparse, collections, concurrent.futures as cf, glob, os, re, resource, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
@@ -34,7 +44,11 @@ DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests
 
 
 def limit():
-    resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+    # (The soft limit only, at most the hard one: under the machine's
+    # `ulimit -v 4000000` a hard limit above it can't be set.)
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    want = 4 << 30 if hard == resource.RLIM_INFINITY else min(4 << 30, hard)
+    resource.setrlimit(resource.RLIMIT_AS, (want, hard))
 
 
 def corpus(root):
@@ -79,7 +93,39 @@ def jobs_of(p, d):
         keep.append('--test')
     if d == 'tests/fail':
         tg = ['x86']
+    # (A `// flags: --target T` line: that target alone, as cmp.py builds it.)
+    if '--target' in fl:
+        k = fl.index('--target')
+        return [(p, ['--target', fl[k + 1]] + keep)] if k + 1 < len(fl) else []
     return [(p, ['--target', TMAP[t]] + keep) for t in tg if t in TMAP]
+
+
+def guide(root, out):
+    """The guide's ```kl blocks with a `fn main` (or marked `fail`) as
+    programs in `out` (cmp.py's extract.py), with their flags and
+    targets."""
+    os.makedirs(out, exist_ok=True)
+    for md in sorted(glob.glob(os.path.join(root, 'docs/guide/*.md'))):
+        lines = open(md).read().split('\n')
+        name = os.path.basename(md)[:-3]
+        i = 0
+        while i < len(lines):
+            if lines[i].startswith('```kl'):
+                info = lines[i][5:].strip()
+                start = j = i + 1
+                while j < len(lines) and lines[j] != '```':
+                    j += 1
+                body = '\n'.join(lines[start:j]) + '\n'
+                if 'fn main' in body or 'fail' in info:
+                    fl = re.search(r'flags="([^"]*)"', info)
+                    hdr = f'// flags: {fl.group(1)}\n' if fl else ''
+                    tg = re.search(r'targets=(\S+)', info)
+                    if tg:
+                        hdr += f'// targets: {tg.group(1).replace(",", " ")}\n'
+                    open(os.path.join(out, f'{name}_{start}.kl'), 'w').write(hdr + body)
+                i = j
+            i += 1
+    return [q for e in sorted(os.listdir(out)) for q in jobs_of(os.path.join(out, e), 'guide')]
 
 
 def dump(klc, path, opts, at):
@@ -88,7 +134,9 @@ def dump(klc, path, opts, at):
 
 
 def sweep(a):
-    jobs = [(f, ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
     work = [(p, o, at) for p, o in jobs for at in 'BCD']
 
@@ -211,7 +259,11 @@ def norm(text):
     mask = lambda t: NUMBERED.sub(r'@\1.#', res(t))
     g = collections.Counter(mask(x) for x in globs if not CONST.match(x))
     f = collections.Counter(mask(x) for x in funcs)
-    return types, g, f, collections.Counter(decls)
+    # The header (the triple, data layout, source file name) and the
+    # attribute groups; comments and metadata (`-g`, SH3f's) aside.
+    head = [x for x in other if x.startswith(('target ', 'source_filename'))]
+    attrs = collections.Counter(x for x in other if x.startswith('attributes '))
+    return types, g, f, collections.Counter(decls), head, attrs
 
 
 def ir(a):
@@ -227,11 +279,13 @@ def ir(a):
             errs.append(f'type {k} not in klc\'s IR')
         elif A[0][k] != v:
             errs.append(f'type {k}: klc {A[0][k]} klk {v}')
-    for what, ia in (('global', 1), ('function', 2), ('declaration', 3)):
+    if A[4] != B[4]:
+        errs.append(f'header: klc {A[4]} klk {B[4]}')
+    for what, ia in (('global', 1), ('function', 2), ('declaration', 3), ('attribute group', 5)):
         extra = B[ia] - A[ia]
         for x in extra:
             errs.append(f'{what} not in klc\'s IR ({extra[x]}x): {x[:400]}')
-    missing = sum((A[i] - B[i]).total() for i in (1, 2, 3)) + len(set(A[0]) - set(B[0]))
+    missing = sum((A[i] - B[i]).total() for i in (1, 2, 3, 5)) + len(set(A[0]) - set(B[0]))
     print(f'{len(errs)} differences; klc items klk lacks (pending): {missing}')
     for e in errs[:50]:
         print('  ', e)
@@ -247,6 +301,7 @@ def main():
     s.add_argument('--twice', action='store_true')
     s.add_argument('--jobs', type=int, default=8)
     s.add_argument('--out')
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))

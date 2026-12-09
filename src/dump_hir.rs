@@ -51,7 +51,9 @@
 //!   parameters, `f8_fn`), and the `admitted` line gives `lt2x_now`. Left
 //!   out, named: SH5's records (`verdicts`, `view_verdicts`, `lt_leaves`,
 //!   `t_outlives`, `inst_regions`' regions). Exit status 1 when the hook
-//!   isn't reached.
+//!   isn't reached. The stage oracles are the release klc's dumps
+//!   (klk/tools/stages.py's default): a debug klc fills debug-only records
+//!   (`admitted.exempt`, check/generic.rs), so its dumps differ there.
 //! - `--layouts` (the SH2a1 built review, MAJOR 2): klc's own layouts of
 //!   the structs and enums (size, alignment, field offsets; a tagged enum's
 //!   payload and variants), after the tables at hooks A and B (those made
@@ -86,6 +88,10 @@ thread_local! {
     /// tables at A.
     static AT_A: Cell<Option<(usize, usize, usize, usize, usize)>> = const { Cell::new(None) };
     static AT_B: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The diagnostics' count at hooks C and D (SH3a0's built review,
+    /// MINOR 1: SH3c compares the diagnostics pushed after C).
+    static AT_C: Cell<Option<usize>> = const { Cell::new(None) };
+    static AT_D: Cell<Option<usize>> = const { Cell::new(None) };
     /// The diagnostics' count after `names::collect`.
     static AT_NAMES: Cell<Option<usize>> = const { Cell::new(None) };
     /// The structs' and enums' names at hook A (hook B prints those the
@@ -1168,9 +1174,9 @@ fn param_line(o: &mut String, c: &Canon, p: usize) {
 /// struct's, a union's or one with bitfields, adds each field's offset in
 /// bits), and a tagged enum's payload and each variant's offsets. Computed
 /// by types.rs's own `size_align`, `field_offsets`, `c_layout`,
-/// `payload_layout` and `record_offsets`, as they answer (sizes past 2^128
-/// wrap as klc's do: the SH2a1 built review's MINOR 4). A template (a field
-/// of a type parameter) is `generic`.
+/// `payload_layout` and `record_offsets`: whatever they answer, the
+/// largest sizes included, is printed. A template (a field of a type
+/// parameter) is `generic`.
 fn layouts(o: &mut String, c: &Canon, from: (usize, usize)) {
     use crate::types::{c_layout, field_offsets, has_param, record_offsets, size_align};
     let d = &c.d;
@@ -1472,7 +1478,7 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
     }
     if let Some(at) = RAW.with(Cell::get) {
         if at == 'B' {
-            raw_program(prog, at);
+            raw_program(prog, at, ndiags);
             RECORD.with(|r| r.set(true));
         }
         AT_B.with(|b| b.set(Some(ndiags)));
@@ -1582,21 +1588,26 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
 
 /// Hook C (check.rs, after `drops::apply`): the program with its drops'
 /// plans, raw.
-pub fn hook_c(prog: &hir::Program) {
+pub fn hook_c(prog: &hir::Program, ndiags: usize) {
     if !active() {
         return;
     }
     RECORD.with(|r| r.set(false));
+    AT_C.with(|c| c.set(Some(ndiags)));
     if RAW.with(Cell::get) == Some('C') {
-        raw_program(prog, 'C');
+        raw_program(prog, 'C', ndiags);
     }
 }
 
 /// Hook D (check.rs, after `unique_symbols`, as `check` returns): what
 /// `lower::lower` is given, raw.
-pub fn hook_d(prog: &hir::Program) {
-    if active() && RAW.with(Cell::get) == Some('D') {
-        raw_program(prog, 'D');
+pub fn hook_d(prog: &hir::Program, ndiags: usize) {
+    if !active() {
+        return;
+    }
+    AT_D.with(|d| d.set(Some(ndiags)));
+    if RAW.with(Cell::get) == Some('D') {
+        raw_program(prog, 'D', ndiags);
     }
 }
 
@@ -1631,7 +1642,7 @@ pub fn builder_inputs(prog: &hir::Program, id: usize, gate: bool, active: bool, 
 /// the tree, drop plans and mono's fields included; maps sorted. Left out
 /// (named): SH5's records (`verdicts`, `view_verdicts`, `lt_leaves`,
 /// `t_outlives`, `inst_regions`), and `texts`' text (the header's files).
-fn raw_program(prog: &hir::Program, at: char) {
+fn raw_program(prog: &hir::Program, at: char, ndiags: usize) {
     let hir::Program {
         structs,
         enums,
@@ -1675,7 +1686,7 @@ fn raw_program(prog: &hir::Program, at: char) {
         f8_on,
     } = prog;
     let c = Canon { d: prog.defs(), fns: Vec::new(), raw: true };
-    let mut o = format!("hook {at}\n");
+    let mut o = format!("hook {at}\nat-hook diagnostics {ndiags}\n");
     let _ = writeln!(o, "counts structs {} enums {} params {} funcs {} globals {} traits {} impls {}", structs.len(), enums.len(), params.len(), funcs.len(), globals.len(), c.d.traits.defs.len(), c.d.traits.impls.len());
     for id in 0..structs.len() {
         struct_line(&mut o, &c, id, type_spans.0.get(id));
@@ -1781,8 +1792,10 @@ fn raw_program(prog: &hir::Program, at: char) {
 
 /// `klc dump-hir --raw --at X`: a header (`raw X`, the target, mmio and
 /// flags, and the source files: base, length, FNV), the program at hook X,
-/// at B the builder's inputs (`builder_inputs`), and the diagnostics'
-/// count. Exit status 1 when hook X isn't reached.
+/// at B the builder's inputs (`builder_inputs`), the diagnostics (as the
+/// plain dump prints them, so SH3c can take those pushed after C), the
+/// count at each hook (`phases`; each hook's own as `at-hook`) and in all.
+/// Exit status 1 when hook X isn't reached.
 fn raw_main(path: String, text: String, at: char, target: Target, mmio: Mmio, test: bool, c_library: bool) -> ExitCode {
     RAW.with(|r| r.set(Some(at)));
     let files = modules::Files { library: &driver::library, read: &driver::read_file, context: &[] };
@@ -1804,6 +1817,9 @@ fn raw_main(path: String, text: String, at: char, target: Target, mmio: Mmio, te
             let _ = writeln!(out, "{l}");
         }
     });
+    crate::dump::diagnostics(&mut out, &f.diags, &f.src);
+    let show = |n: Option<usize>| n.map_or("-".to_string(), |n| n.to_string());
+    let _ = writeln!(out, "phases B {} C {} D {}", show(AT_B.with(Cell::get)), show(AT_C.with(Cell::get)), show(AT_D.with(Cell::get)));
     let errors = f.diags.list.iter().filter(|d| !d.warning).count();
     let _ = writeln!(out, "diagnostics {} errors {errors}", f.diags.list.len());
     print!("{out}");
@@ -1906,7 +1922,8 @@ pub fn main(args: &[String]) -> ExitCode {
     let show = |n: Option<usize>| n.map_or("-".to_string(), |n| n.to_string());
     let a = AT_A.with(Cell::get).map(|x| x.0);
     let b = AT_B.with(Cell::get);
-    let _ = writeln!(out, "phases names {} A {} B {}", show(n_names), show(a), show(b));
+    let (c, d) = (AT_C.with(Cell::get), AT_D.with(Cell::get));
+    let _ = writeln!(out, "phases names {} A {} B {} C {} D {}", show(n_names), show(a), show(b), show(c), show(d));
     out.push_str("items\n");
     ITEMS.with(|it| {
         for (l, from, to) in it.borrow().iter() {
