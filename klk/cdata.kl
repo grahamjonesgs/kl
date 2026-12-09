@@ -1,0 +1,166 @@
+//! cdata.rs: C's data layouts (milestone Q2): bitfields, unions, and
+//! packed structs without bitfields.
+
+use diag.{Diag, Diags, Span};
+use ast.{Ast, FieldDecl, StructDecl};
+use symtab.{Syms};
+use types.{Tys, Type, View};
+use wide.{Wide};
+
+fn wide_text(n: Wide) -> String {
+    var s: String = [];
+    n.udec(&s);
+    s
+}
+
+/// `bit_width`: field `f`'s width (`n`, its `bits N`), checked against
+/// its type `t`.
+pub fn bit_width(tys: *Tys, syms: *const Syms, owner: str, f: *const FieldDecl, t: i64, n: Wide, tree: *const Ast, diags: *Diags) -> Option<i64> {
+    let Some(b) = f.bits else { return None };
+    let span = b.span;
+    let fname = syms.text(f.name.name);
+    let named = fname != "_";
+    let what = if named { format("the bitfield `", owner, ".", fname, "`") } else { format("an unnamed bitfield") };
+    var max: i64 = 0;
+    match tys.ty(t) {
+        Type.Int(i) => max = i.bits(),
+        Type.Bool => max = 1,
+        Type.Error => return None,
+        _ => {
+            let shown = tys.show(t);
+            diags.push(
+                Diag.error(tree.types[f.ty].span, format(what, " must have an integer type or bool, not ", shown))
+                    .note(None, format("a bitfield is C's `T name : N;`: T is an integer type (`unsigned x : 3;` is `x: u32 bits 3`) or C's `_Bool`")),
+            );
+            return None;
+        }
+    }
+    if n.hi != 0 || n.lo > max as u64 {
+        let unit = if max == 1 { "bit" } else { "bits" };
+        let shown = tys.show(t);
+        diags.push(
+            Diag.error(span, format(what, " is ", wide_text(n), " bits wide, but its type ", shown, " has only ", max, " ", unit))
+                .note(None, format("a bitfield lies within its type's storage unit, as in C")),
+        );
+        return None;
+    }
+    if n.lo == 0 {
+        for d in diags.list.iter() {
+            if !d.warning && d.span.lo >= span.lo && d.span.hi <= span.hi {
+                return None;
+            }
+        }
+    }
+    if n.lo == 0 && named {
+        let shown = tys.show(t);
+        diags.push(
+            Diag.error(span, format(what, " is 0 bits wide: only an unnamed bitfield can be"))
+                .note(None, format("a zero-width bitfield (C's `T : 0;`) moves the next field to the next unit of T; it holds no value"))
+                .help(format("write `_: ", shown, " bits 0`")),
+        );
+        return None;
+    }
+    Some(n.lo as i64)
+}
+
+/// `union_fields`' `plain`: why `t` isn't plain data, if it isn't.
+fn plain(tys: *Tys, t: i64, seen: *[dyn]i64) -> Option<String> {
+    match tys.ty(t) {
+        Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) | Type.Ptr(_, View.Raw) | Type.Error => None,
+        Type.Param(_) => Some(format("a type parameter may stand for any type")),
+        Type.Formatter => Some(format("a `Formatter` is no value")),
+        Type.Array(e, _) => plain(tys, e, seen),
+        Type.Struct(sid) => {
+            for s in seen.iter() {
+                if *s == sid {
+                    return None;
+                }
+            }
+            if tys.structs[sid].tuple {
+                return Some(format("a tuple has no C layout"));
+            }
+            if tys.structs[sid].generic.is_some() {
+                return Some(format("a range has no C layout"));
+            }
+            seen.push(sid);
+            let n = tys.structs[sid].fields.len;
+            for i in 0..n {
+                let ft = tys.structs[sid].fields[i].ty;
+                if let Some(why) = plain(tys, ft, seen) {
+                    let fname = tys.structs[sid].fields[i].name.clone();
+                    let shown = tys.show(ft);
+                    return Some(format("its field `", fname, "` is ", shown, ": ", why));
+                }
+            }
+            seen.pop();
+            None
+        }
+        Type.Fn(_, _) => Some(format("a function value has no C type")),
+        Type.Tagged(_) => Some(format("an enum whose variants hold values (a tagged union, `Option`, `Result`) isn't plain data")),
+        Type.Ptr(_, View.Own) | Type.Slice(_, View.Own) | Type.Dyn(_) | Type.String => Some(format("an owner of heap memory can't be in a union")),
+        Type.Str | Type.Slice(_, _) => Some(format("a str or slice can't be in a union")),
+        Type.Ptr(_, _) => Some(format("a view can't be in a union (use a raw pointer, `*raw T`)")),
+        Type.DynPtr(_, View.Own) => Some(format("an owner of heap memory can't be in a union")),
+        Type.DynPtr(_, _) | Type.Erased(_) => Some(format("a view can't be in a union (use a raw pointer, `*raw T`)")),
+        Type.Unit | Type.Never => Some(format("it has no value")),
+    }
+}
+
+/// `union_fields`: a union's fields are plain data.
+pub fn union_fields(tys: *Tys, syms: *const Syms, id: i64, s: *const StructDecl, tree: *const Ast, diags: *Diags) {
+    let name = tys.structs[id].name.clone();
+    if tys.structs[id].fields.len == 0 {
+        diags.push(Diag.error(s.name.span, format("the union `", name, "` has no fields")).note(None, format("a union holds one of its fields at a time, so it needs at least one (as in Rust and C)")));
+        return;
+    }
+    let nf = tys.structs[id].fields.len;
+    for k in 0..nf {
+        let t = tys.structs[id].fields[k].ty;
+        var seen: [dyn]i64 = [];
+        seen.push(id);
+        if let Some(why) = plain(tys, t, &seen) {
+            // The k-th field kept (an unnamed bitfield is a pad).
+            var span = s.name.span;
+            var kept = 0;
+            var found = false;
+            for j in 0..s.fields.len {
+                let f = tree.fields[tree.ids[s.fields.start + j]];
+                if !found && (syms.text(f.name.name) != "_" || f.bits.is_none()) {
+                    if kept == k {
+                        span = tree.types[f.ty].span;
+                        found = true;
+                    }
+                    kept += 1;
+                }
+            }
+            let fname = tys.structs[id].fields[k].name.clone();
+            let shown = tys.show(t);
+            diags.push(
+                Diag.error(span, format("the union `", name, "` can't hold the field `", fname, "` of type ", shown, ": ", why))
+                    .note(None, format("a union's fields share their bytes, so they hold plain data: integers, f64, bools, C-like enums, raw pointers, and arrays, structs and unions of those")),
+            );
+        }
+    }
+}
+
+/// `packed_bits`: a packed struct or union has no bitfields.
+pub fn packed_bits(tys: *const Tys, id: i64, s: *const StructDecl, tree: *const Ast, diags: *Diags) {
+    if tys.structs[id].packed.is_some() && tys.structs[id].has_bits() {
+        var at = s.name.span;
+        var found = false;
+        for j in 0..s.fields.len {
+            let f = tree.fields[tree.ids[s.fields.start + j]];
+            if !found {
+                if let Some(b) = f.bits {
+                    at = b.span;
+                    found = true;
+                }
+            }
+        }
+        let what = if tys.structs[id].union { "union" } else { "struct" };
+        diags.push(
+            Diag.error(at, format("the packed ", what, " `", tys.structs[id].name, "` can't have bitfields"))
+                .note(None, format("C compilers lay out packed bitfields bit after bit, with rules of their own, which klc doesn't follow")),
+        );
+    }
+}
