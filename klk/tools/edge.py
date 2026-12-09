@@ -274,4 +274,5 @@ KNOWN = {
     ('ast', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('merged', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+    ('sigs', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
 }

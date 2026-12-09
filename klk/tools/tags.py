@@ -44,6 +44,7 @@ def later_or_equal(step):
 # ---- sigs -------------------------------------------------------------------------
 
 TRAIT_KINDS = ('trait', 'impl', 'trait-table', 'trait-multi', 'assumption', 'value', 'proj-count', 'proj', 'lang', 'trait-id', 'impl-id', 'bound-refs')
+DYN = re.compile(r'(?:\*(?:mut|const|own|raw) |erased )dyn ')
 TRAIT_OWNER = re.compile(r'@\((?:trait |trait impl |trait param |projection of )')
 
 
@@ -119,8 +120,19 @@ def sigs_items(text):
     return out
 
 
+def a2_heads(merged_text):
+    """The types an `impl Drop` or `impl Iterator` is for: whether they own,
+    or iterate, is a trait step's answer."""
+    out = set()
+    for m in re.finditer(r'^item Impl\(ImplDecl \{ id: \d+, generics: .*?, trait_: BoundRef \{ name: Ident \{ name: "(?:[^"]*\.)?(?:Drop|Iterator)", .*?\}, head: TypeExpr \{ kind: (?:Name\("((?:[^"\\]|\\.)*)"\)|Generic\(Ident \{ name: "((?:[^"\\]|\\.)*)")', merged_text, re.M):
+        out.add(m.group(1) or m.group(2))
+    return out
+
+
 def sigs_tags(sigs_text, merged_text):
     items = ast_items(merged_text)
+    heads = a2_heads(merged_text)
+    heads_re = re.compile(r'[SET]\[(?:' + '|'.join(re.escape(h) for h in heads) + r')[\]<]') if heads else None
     tagged = []
     for key, line, kind in sigs_items(sigs_text):
         tags = set()
@@ -168,6 +180,19 @@ def sigs_tags(sigs_text, merged_text):
             word = key
             if TRAIT_OWNER.search(line) or (word in ('where_spans', 'proj_stops') and not line.endswith(' []')) or (word == 'asserted' and not line.startswith('asserted [] ')):
                 tags.add('a2')
+        # (A trait object or a qualified path names a trait: SH2a1 resolves
+        # no trait name; a type an `impl Drop` or `impl Iterator` is for
+        # asks a trait step whether it owns.)
+        if kind in ('struct', 'enum', 'fnsig', 'fnregions', 'globalsig', 'param', 'method'):
+            if DYN.search(line) or (heads_re and heads_re.search(line)):
+                tags.add('a2')
+            if kind in ('struct', 'enum', 'fnsig', 'globalsig'):
+                name = key.split(' ', 1)[1]
+                if kind in ('fnsig', 'globalsig'):
+                    name = name[1:-1]
+                src = items.get(({'struct': 'Struct', 'enum': 'Enum', 'fnsig': 'Fn', 'globalsig': 'Global'}[kind], name))
+                if src and re.search(r'kind: (?:Object|Qualified)\(', src):
+                    tags.add('a2')
         tagged.append((key, line, tags))
     return tagged
 

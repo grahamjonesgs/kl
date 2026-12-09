@@ -6,7 +6,8 @@ compares their output and exit status byte for byte:
 
 - forms: `tokens` (--tokens), `ast` (one file), `modules` (--modules
   --digest-builtin, the loader), `merged` (--merged --digest-builtin, the
-  loader and `merge`, SH2a0);
+  loader and `merge`, SH2a0), `sigs` (`dump-hir --sigs`, names::collect,
+  SH2a1: item by item, klk/tools/sigs.py);
 - the corpus: every .kl under tests/, lib/ and examples/; every ```kl block
   of docs/guide; the review probes (~/.cache/kl-*review*/probes); the Kl
   sources in klc's unit tests (string literals in src/); generated edge files;
@@ -178,6 +179,7 @@ def edge_files(dest):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     sys.dont_write_bytecode = True
     import edge
+    import sigs
     return edge.write_all(dest)
 
 
@@ -355,7 +357,7 @@ def main():
     ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
-    ap.add_argument('--forms', default='tokens,ast,modules,merged')
+    ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs')
     ap.add_argument('--out', default=os.path.expanduser('~/.cache/kl-sh2-tmp/oracle'))
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
@@ -379,6 +381,7 @@ def main():
     files = repo_files() + guide + probes + [rel(p) for p in unit]
     edges = [rel(p) for p in edge_files(os.path.join(out, 'edge'))]
     import edge
+    import sigs
     known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
@@ -403,6 +406,15 @@ def main():
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append((form, f, var))
+    if 'sigs' in forms:
+        # The programs, the review probes, the edge files and every 8th
+        # mutant; a slice of the programs under KLC_NO_I_LIBS=1 and
+        # KLC_NO_J_LIBS=1.
+        for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
+            jobs.append(('sigs', f, None))
+        for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
+            for f in slice_:
+                jobs.append(('sigs', f, var))
     if a.only:
         jobs = [j for j in jobs if re.search(a.only, j[1])]
     import hashlib
@@ -413,6 +425,18 @@ def main():
 
     def one(j):
         form, f, var = j
+        if form == 'sigs':
+            test = ['--test'] if '/klctest/' in f else []
+            e = dict(env)
+            if var:
+                e[var] = '1'
+            r1 = run([a.klc, 'dump-hir', '--sigs'] + test + [f], e)
+            r2 = run([a.klk, 'dump-hir', '--sigs'] + test + [f], e, a.stack)
+            # (R2's tags: the pending items' reasons, from klc's dumps.)
+            if r1[0] == 0 and r2[0] == 0 and b'\npending ' in r2[1]:
+                m = run([a.klc, 'dump-ast', '--merged', f], e)
+                r1 = r1 + (sigs.tag_check(r1[1], r2[1], m[1]),)
+            return j, r1, r2
         flags = {'tokens': ['--tokens'], 'ast': [], 'modules': ['--modules', '--digest-builtin'], 'merged': ['--merged', '--digest-builtin']}[form]
         e = dict(env)
         if var:
@@ -431,6 +455,7 @@ def main():
         return j, r1, r2
 
     site_lines = set()
+    sigs_stats = {}
     diffs = []
     known_seen = {}
     times = {}
@@ -444,7 +469,7 @@ def main():
         lines = [l for l in r[2].split(b'\n') if l]
         return [l for l in lines if not (l.startswith(b'leak check: 0 allocations outstanding') or (r[0] == 1 and l.startswith(b'leak check: ')))]
 
-    def differs(r1, r2):
+    def differs(r1, r2, form=None):
         """(The built review's NIT 1: a timeout on either side, a klc status
         other than 0 or 1, or anything on either side's stderr is a
         difference too.)"""
@@ -452,6 +477,8 @@ def main():
             return True
         if r1[2] or quiet(r2):
             return True
+        if form == 'sigs':
+            return r1[0] != r2[0] or bool(sigs.compare(r1[1], r2[1])) or len(r1) > 4 and bool(r1[4])
         return (r1[0], r1[1]) != (r2[0], r2[1])
 
     stopped = False
@@ -462,12 +489,15 @@ def main():
             t[0] += 1
             t[1] += r1[3]
             t[2] += r2[3]
+            if form == 'sigs' and r1[0] == 0 and r2[0] == 0:
+                for k_, v_ in sigs.stats(r1[1], r2[1]).items():
+                    sigs_stats[k_] = sigs_stats.get(k_, 0) + v_
             for m in msgre.finditer(r1[1]):
                 emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
             kk = (form, os.path.basename(j[1]))
             if kk in known and j[2] is None:
-                known_seen[kk] = differs(r1, r2)
-            elif differs(r1, r2):
+                known_seen[kk] = differs(r1, r2, form)
+            elif differs(r1, r2, form):
                 diffs.append((j, r1, r2))
                 if a.stop_after and len(diffs) >= a.stop_after:
                     stopped = True
@@ -480,10 +510,17 @@ def main():
     for form, (cnt, t1, t2) in times.items():
         nd = sum(1 for d in diffs if d[0][0] == form)
         rep.append(f'{form}: {cnt} inputs, {cnt - nd} equal, {nd} differ; klc {t1:.1f} s, klk {t2:.1f} s')
+    if 'sigs' in times:
+        st = sigs_stats
+        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own); {st['ty']} declared types compared, {st['ty_pend']} pending; {st['diag']} diagnostics compared exactly, {st['subset']} programs' diagnostics as a subset")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')
-        rep.append('  ' + first_diff(r1[1], r2[1]))
+        if form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
+            ds = sigs.compare(r1[1], r2[1]) + (r1[4] if len(r1) > 4 else [])
+            rep.append('  ' + '\n  '.join(d[:600] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
+        else:
+            rep.append('  ' + first_diff(r1[1], r2[1]))
         if r1[2]:
             rep.append('  klc stderr: ' + r1[2][:300].decode(errors='replace'))
         if r2[2]:
