@@ -409,3 +409,45 @@ changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, p
   - **Determinism (design §2's first task):** the review ran `dump-hir` five times on 583 programs
     (release and debug), all stable; after the fix, 163 programs twice each with and without
     `--sigs`: 0 differences, 0 nonzero exits.
+
+## 11. SH2a1 as built (2026-12-09)
+
+Branch `sh2` (on SH2a0, merged as main cd0097a). Design R7's step a1: names' collection without the
+traits. klc isn't changed (SH3a0 owns src/dump_hir.rs meanwhile).
+
+- **klk, new files:** types.kl (types.rs less `LlLayouts`: the interner, `type_name`, `subst`, the
+  instances, the layouts, the view and owner predicates), hir.kl (hir.rs whole: arenas, `Plan`
+  interned as `PlanId`, the two statement walkers, `Program`, and names/regions.rs's `FnRegions` with
+  the `Program` methods that read it: `regions_of`, `sources_of`, `call_regions`, `call_sources`,
+  `unvouched_result`, `two_lts`, `split_leaves`, `split_ty`), ovf.kl, attrs.kl, cdata.kl, cabi.kl
+  (the checker half), device.kl (declarations), names.kl (`Globals` as `Names`, `resolve_in`, and
+  collect's steps), regions.kl (R1's a1: `DeclLts`, `check_items`, `of_fn`, `around`, `f8_sig`),
+  collect.kl (`collect`'s driver: the signatures, `c_names`, `c_globals`, `main`'s checks), and
+  dumphir.kl with `klk dump-hir --sigs`. R1's other a1 decisions are types.kl's `is_pva`,
+  `pva_writable`, `ro_pva`, `storable_arg` (plainargs' refusal) and `lt2u_mark`/`mark_views`.
+- **What SH2a1 leaves pending** (`pending a2|const own|lib LABEL` in klk's dump): every trait and
+  trait `impl` (and its methods); a type parameter's bounds and every `where` (the function, or each
+  method of a bounded `impl`, is pending); a trait object, a projection or a qualified path in a
+  signature; whether a type with an `impl Drop` or `impl Iterator` owns or iterates (`has_drop` and
+  `is_iterator` ask, and the asking item is pending); a non-literal array length (`const`). A pending
+  function's later checks (the one-input rule, `c_signature`, `test_signature`, its regions'
+  diagnostics) wait with it, and `main`'s "no `main`" waits while an item of the program's own is
+  pending (a trait step's refusal would silence it).
+- **klc's runtime text:** klk reads runtime/klrt.c from `KLK_RUNTIME`, else `LIB/../runtime/klrt.c`
+  (`cabi.reserved`'s names); klk's diagnostics have no quick fixes (SH2a0-f, accepted 2026-12-09).
+- **The harness, form `sigs`** (klk/tools/sigs.py; decided by Claude, for Graham to review): klc's
+  dump numbers instances, functions and parameters in the order its trait steps make them, so the
+  comparison is per item, keyed by name: declared structs and enums, functions with their regions,
+  globals, type parameters, devices and registers line by line less the id; klk's instances must be
+  among klc's; the methods, name tables, `main`, `broken`, `layouts_ready` and `expansion_edges`
+  less the pending or trait functions' entries; the diagnostics exactly, or, when the program has a
+  pending item of its own or klc reports in a library, klk's must be among klc's. Pending items
+  aren't compared, and R2's check (klk/tools/tags.py, from klc's dumps) fails any pending item whose
+  tags don't hold its reason. Run on the programs, the review probes, the edge files, every 8th
+  mutant and the KLC_NO_I_LIBS/KLC_NO_J_LIBS slice.
+- **Result (oracle.sh, 2026-12-09):** 48,584 comparisons, all equal except the recorded pattern-depth
+  difference (limit 21, now listed for `sigs` too): tokens 7,540, ast 21,821, modules 5,502, merged
+  5,502, sigs 8,219. In `sigs`: 112,114 functions and 114,229 declared types compared; 13,749 of the
+  programs' own functions pending (the libraries' trait `impl` methods are pending in every
+  program); 3,335 programs' diagnostics compared exactly, 2,640 as a subset; R2's check passes on
+  every pending item. klk is 27,659 lines of Kl in 24 files; klc builds it in about 9 s.

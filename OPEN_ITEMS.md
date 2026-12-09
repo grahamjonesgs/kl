@@ -3171,6 +3171,24 @@ Found at SH2's design (klk's checker, 2026-12-08; probes ~/.cache/kl-sh2-tmp/pro
 Also used, not new: no `Rc`/`RefCell` (§2 of SELF_HOSTING_PLAN: klk's checker is one owner with ids) and
 no ordered map (the SH0 list below).
 
+Found at SH2a1 (klk's names and types, 2026-12-09); none blocked it, and klc wasn't changed:
+
+26. **Modules can't use each other in a cycle.** klc's names.rs, names/regions.rs and hir.rs refer to
+    one another; in klk `FnRegions` (with `Leaf` and the labels' constants) is in hir.kl, regions.kl
+    uses names.kl, and `collect`'s driver is a module of its own (collect.kl) that uses both.
+27. **A closure can't borrow what the call it's passed to borrows too:** device.rs's `collect` takes a
+    resolver that resolves a field's `as E` type through `Globals`, which klk can't lend twice. klk runs
+    device.kl's `collect` once with a resolver that only records the types asked for, resolves them,
+    then runs it again with one that answers (keeping each answer's diagnostics for its turn, so they
+    come in klc's order). (klk/names.kl `collect_devices`.)
+28. **`[]` isn't a slice argument:** `f([])` where `f` takes `[]const i64` is refused; klk passes
+    `e[..]` of a `let e: [dyn]i64 = [];`.
+29. **A local can't have a used module's name** (`names`, `ast`): regions.kl's locals are `lnames`.
+30. **`unwrap()` can't move an owner out of an indexed `Option`** (`self.funcs[i].method.unwrap().name`):
+    a `match` that clones the field. (Rust's `as_ref()`; the same family as item 10.)
+31. **A `str` from a method of `self` keeps all of `self` lent** (item 16's cost for one-lifetime
+    receivers): a name read with `self.text(sym)` is copied (`format(...)`) before `self` is written.
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`
@@ -3201,6 +3219,10 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
 - **SH2a0 built 2026-12-09** (branch `sh2`; SELF_HOSTING_PLAN §4 SH2's scope note, §10 "SH2a0 as built"; design ~/.cache/kl-sh2-tmp/sh2-design.md, Revision 1): klc's oracles for klk's checker, hidden, landed alone (SELF_HOSTING_PLAN §6 decision 9): `Diag::site` (`#[track_caller]`), `klc dump-ast --merged` and `--sites`, `klc dump-hir [--sigs] [--digest-builtin]` (hooks A and B, per-item diagnostics, phase counts); and klk's `merge` (klk/merge.kl) with `klk dump-ast --merged`:
   - **cmp.py against main d2b4fe1:** 3,026 programs, 17,982 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes; the language server's diagnostics and quick fixes unchanged on 238 tests/fail programs;
   - **the oracle:** tokens, ast, modules and merged all equal (40,331 comparisons; the recorded pattern-depth difference); merge's 15 message sites reached; the pending-tag script (design R2) lands with SH2a1; awaiting its built review.
+- **SH2a1 built 2026-12-09** (branch `sh2`, on main cd0097a; SELF_HOSTING_PLAN §11 "SH2a1 as built"): names' collection without the traits in klk (types, hir, ovf, attrs, cdata, cabi, device, names, regions, collect, dumphir; `klk dump-hir --sigs`), no klc change:
+  - **decided by Claude, for Graham to review:** the oracle's `sigs` form compares item by item (klk/tools/sigs.py's rules: instances as a subset; diagnostics as a subset when an item of the program's own is pending or klc reports in a library), and klk leaves pending, besides traits and `impl`s, whatever a trait step answers: bounds and `where`s (their functions, or every method of a bounded `impl`), trait objects, projections and qualified paths, and whether a type with an `impl Drop` or `impl Iterator` owns; a pending function's later checks and the "no `main`" error wait with it;
+  - **Kl limits:** §1h items 26–31;
+  - **the oracle:** 48,584 comparisons, all equal but the recorded pattern-depth difference (now in `sigs` too): tokens 7,540, ast 21,821, modules 5,502, merged 5,502, sigs 8,219 (the programs, the review probes, the edge files, every 8th mutant, the KLC_NO_I_LIBS/KLC_NO_J_LIBS slice); in `sigs`, 112,114 functions and 114,229 declared types compared, 13,749 of the programs' own functions pending, 3,335 programs' diagnostics compared exactly and 2,640 as a subset; R2's tag check passes on every pending item; message sites as at SH2a0; awaiting its built review.
 
 ## 2. Open: the language
 
