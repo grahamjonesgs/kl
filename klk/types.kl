@@ -792,6 +792,10 @@ pub struct Tys {
     vw_stack: [dyn]i64,
     /// The first later step a query needed, since it was last cleared.
     pend: Pend,
+    /// The structs (`2 id`) and enums (`2 id + 1`) an uncollected `impl
+    /// Drop` or `impl Iterator` names (SH2a2's).
+    a2_drop: collections.HashSet<i64>,
+    a2_iter: collections.HashSet<i64>,
 }
 
 impl Tys {
@@ -835,6 +839,8 @@ impl Tys {
             vt_stack: [],
             vw_stack: [],
             pend: Pend.No,
+            a2_drop: collections.HashSet.new(),
+            a2_iter: collections.HashSet.new(),
         };
         t.node(Tg.Nil, 0, 0, 0);
         t.node(Tg.Unit, 0, 0, 0);
@@ -2392,6 +2398,9 @@ impl Tys {
     }
 
     pub fn is_iterator(var self, t: i64) -> bool {
+        if self.a2_heads(t, false) {
+            return false;
+        }
         let Some(it) = self.traits.lang.iterator else { return false };
         if self.traits.impls.len == 0 {
             return false;
@@ -2410,7 +2419,30 @@ impl Tys {
     }
 
     pub fn has_drop(var self, t: i64) -> bool {
+        if self.a2_heads(t, true) {
+            return false;
+        }
         self.traits.impls.len > 0 && self.impl_for(DROP, t).is_some()
+    }
+
+    /// Before SH2a2 collects the `impl`s: is `t`'s struct or enum one an
+    /// `impl Drop` (`drop`) or `impl Iterator` names? Then the answer is
+    /// a2's, and the query is pending.
+    fn a2_heads(var self, t: i64, drop: bool) -> bool {
+        let set_empty = if drop { self.a2_drop.len() == 0 } else { self.a2_iter.len() == 0 };
+        if set_empty {
+            return false;
+        }
+        let code = match self.head_of(t) {
+            Some(Head.Struct(id)) => 2 * id,
+            Some(Head.Enum(id)) => 2 * id + 1,
+            _ => return false,
+        };
+        let hit = if drop { self.a2_drop.contains(&code) } else { self.a2_iter.contains(&code) };
+        if hit {
+            self.pending(Pend.A2);
+        }
+        hit
     }
 }
 
@@ -4284,4 +4316,302 @@ test fn types_generic_instances() {
     var s2: String = [];
     t.size_align(big).size.udec(&s2);
     assert_eq(s2, "36893488147419103232");
+}
+
+// ---- plainargs.rs's predicates and LT2u's mark (R1's a1 decisions) -------------
+
+fn lib_def(name: str) -> bool {
+    name.len > 0 && name[0] == '$'
+}
+
+impl Tys {
+    /// plainargs.rs's `is_pva`: a plain view argument.
+    pub fn is_pva(var self, t: i64) -> bool {
+        self.view_like(t) && !self.closure_held(t)
+    }
+
+    /// plainargs.rs's `pva_writable`.
+    pub fn pva_writable(var self, t: i64) -> bool {
+        if self.holds_writable(t) {
+            return true;
+        }
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        self.pva_w_go(t, &seen)
+    }
+
+    fn pva_w_go(var self, t: i64, seen: *collections.HashSet<i64>) -> bool {
+        if !seen.insert(t) {
+            return false;
+        }
+        match self.ty(t) {
+            Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) => return true,
+            Type.DynPtr(_, View.Mut | View.Const) => return true,
+            Type.Param(_) => return true,
+            _ => {}
+        }
+        if self.lts_owner(t) {
+            let e = self.owner_elem(t).unwrap();
+            return self.pva_w_go(e, seen);
+        }
+        match self.ty(t) {
+            Type.Ptr(e, View.Const) => self.view_like(e) && self.pva_w_go(e, seen),
+            Type.Slice(e, View.Const) => self.view_like(e) && self.pva_w_go(e, seen),
+            Type.Struct(_) if self.is_closure(t) => false,
+            Type.Struct(id) => {
+                for f in self.sfields(id) {
+                    if self.pva_w_go(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => match self.generic_args(id) {
+                Some(args) => {
+                    for a in args {
+                        if self.pva_w_go(a, seen) {
+                            return true;
+                        }
+                    }
+                    false
+                }
+                None => {
+                    for f in self.all_vfields(id) {
+                        if self.pva_w_go(f, seen) {
+                            return true;
+                        }
+                    }
+                    false
+                }
+            },
+            _ => false,
+        }
+    }
+
+    /// lt2u.rs's `ro_pva`: a read-only plain view argument.
+    pub fn ro_pva(var self, a: i64) -> bool {
+        self.is_pva(a) && !self.pva_writable(a) && !self.closure_held(a)
+    }
+
+    /// lt2u.rs's `mark`: the instances of the program's generic types a
+    /// read-only plain view argument makes view types (LT2u).
+    pub fn lt2u_mark(var self, t: i64) {
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.has_struct(id) {
+                    return;
+                }
+                if self.structs[id].tuple {
+                    for f in self.sfields(id) {
+                        self.lt2u_mark(f);
+                    }
+                } else if let Some(i) = self.structs[id].inst {
+                    let prog_tm = self.has_struct(i.tm) && !lib_def(self.structs[i.tm].name[..]) && self.structs[i.tm].closure.is_none();
+                    let args = self.elems(i.args);
+                    var any = false;
+                    for a in args.iter() {
+                        if !any && self.ro_pva(*a) {
+                            any = true;
+                        }
+                    }
+                    if prog_tm && self.structs[id].closure.is_none() && any && !self.struct_views(id) {
+                        self.mark_struct_views(id);
+                        for f in self.sfields(id) {
+                            self.lt2u_mark(f);
+                        }
+                    }
+                    for a in args {
+                        self.lt2u_mark(a);
+                    }
+                }
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.enum_id(t).unwrap();
+                if !self.has_enum(id) {
+                    return;
+                }
+                if let Some(g) = self.enums[id].generic {
+                    for a in self.elems(g.args) {
+                        self.lt2u_mark(a);
+                    }
+                } else if let Some(i) = self.enums[id].inst {
+                    let prog_tm = self.has_enum(i.tm) && !lib_def(self.enums[i.tm].name[..]);
+                    let args = self.elems(i.args);
+                    var any = false;
+                    for a in args.iter() {
+                        if !any && self.ro_pva(*a) {
+                            any = true;
+                        }
+                    }
+                    if prog_tm && any && !self.enum_views(id) {
+                        self.mark_enum_views(id);
+                        for f in self.all_vfields(id) {
+                            self.lt2u_mark(f);
+                        }
+                    }
+                    for a in args {
+                        self.lt2u_mark(a);
+                    }
+                }
+            }
+            Type.Ptr(_, _) | Type.Slice(_, _) | Type.Array(_, _) | Type.Dyn(_) => {
+                let e = self.inner(t).unwrap();
+                self.lt2u_mark(e);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Tys {
+    /// ops.rs's `storable_arg`: 0 ok, 1 valueless, 2 a view.
+    pub fn storable_arg(var self, t: i64) -> i64 {
+        if t == UNIT || t == NEVER {
+            return 1;
+        }
+        if self.view_like(t) {
+            return 2;
+        }
+        0
+    }
+
+    /// plainargs.rs's `holds_trait_object`.
+    pub fn holds_trait_object(var self, t: i64) -> bool {
+        self.hto_go(t, 0)
+    }
+
+    fn hto_go(var self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return true;
+        }
+        match self.ty(t) {
+            Type.DynPtr(_, _) => true,
+            Type.Array(_, _) | Type.Dyn(_) | Type.Ptr(_, _) | Type.Slice(_, _) => {
+                let e = self.inner(t).unwrap();
+                self.hto_go(e, depth + 1)
+            }
+            Type.Struct(_) if self.is_closure(t) => false,
+            Type.Struct(id) => {
+                for f in self.sfields(id) {
+                    if self.hto_go(f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.enum_id(t).unwrap();
+                match self.generic_args(id) {
+                    Some(args) => {
+                        for a in args {
+                            if self.hto_go(a, depth + 1) {
+                                return true;
+                            }
+                        }
+                        false
+                    }
+                    None => {
+                        for f in self.all_vfields(id) {
+                            if self.hto_go(f, depth + 1) {
+                                return true;
+                            }
+                        }
+                        false
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// plainargs.rs's `w2_elem`.
+    pub fn w2_elem(var self, x: i64) -> bool {
+        let plain = match self.ty(x) {
+            Type.Struct(id) => self.structs[id].inst.is_none() && self.structs[id].params.len == 0,
+            Type.Tagged(id) => self.enums[id].inst.is_none() && self.enums[id].generic.is_none() && self.enums[id].params.len == 0,
+            Type.Enum(id) => self.enums[id].inst.is_none() && self.enums[id].generic.is_none() && self.enums[id].params.len == 0,
+            _ => false,
+        };
+        plain && self.view_struct(x) && !self.pva_writable(x) && !self.holds_trait_object(x)
+    }
+
+    fn shown_key_of(var self, t: i64) -> String {
+        let s = self.show(t);
+        shown_key(s[..])
+    }
+
+    /// `iter_fn_help`: the help for a borrowing iterator given where a
+    /// storable type is wanted (`storable`: ops.rs's `storable_arg`).
+    pub fn iter_fn_help(var self, t: i64) -> Option<String> {
+        let its = self.borrowing_iters_all(t);
+        if its.len == 0 {
+            return None;
+        }
+        let first = its[0];
+        let alone = its.len == 1 && first == t;
+        var out: String = [];
+        let fe = self.borrowing_elem(first);
+        let fe_storable = match fe {
+            Some(x) => self.storable_arg(x) == 0,
+            None => true,
+        };
+        if alone && fe_storable {
+            let s1 = self.shown_key_of(first);
+            let sq = self.iter_seq(first);
+            out = format("write the function for the concrete type (`fn f(it: *", s1, ")`) or for the sequence (", sq, ")");
+        } else if its.len == 1 {
+            let sq = self.iter_seq(first);
+            out = format("write the function for the sequence (", sq, ")");
+        } else {
+            out = format("write the function for the sequences (");
+            for i in 0..its.len {
+                if i > 0 {
+                    append(&out, "; ");
+                }
+                let sq = self.iter_seq(its[i]);
+                append(&out, sq[..]);
+            }
+            append(&out, ")");
+        }
+        if !alone {
+            append(&out, " and apply the adapters inside");
+        }
+        var all = true;
+        for b in its.iter() {
+            let mut_ = match self.template_name(*b) {
+                Some(n) => n == "$iter.IterMut",
+                None => false,
+            };
+            let st = match self.borrowing_elem(*b) {
+                Some(x) => self.storable_arg(x) == 0,
+                None => false,
+            };
+            if mut_ || !st {
+                all = false;
+            }
+        }
+        if all {
+            append(&out, ", or collect the values and pass an owning iterator (`f(xs.into_iter())`)");
+        }
+        Some(out)
+    }
+
+    fn iter_seq(var self, b: i64) -> String {
+        let is_mut = match self.template_name(b) {
+            Some(n) => n == "$iter.IterMut",
+            None => false,
+        };
+        match self.borrowing_elem(b) {
+            Some(x) => {
+                let s = self.shown_key_of(x);
+                if is_mut && (self.storable_arg(x) == 0 || self.w2_elem(x)) {
+                    return format("`fn f(xs: []", s, ")`, with `xs.iter_mut()` inside");
+                }
+                if is_mut {
+                    return format("`fn f(xs: []", s, ")`, looping over its indexes");
+                }
+                format("`fn f(xs: []const ", s, ")`, with `xs.iter()` inside")
+            }
+            None => format("`fn f(s: str)`, with `s.bytes()` inside"),
+        }
+    }
 }

@@ -19,6 +19,7 @@ use attrs;
 use cdata;
 use cabi;
 use device;
+use names;
 
 let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n";
 
