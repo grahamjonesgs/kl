@@ -3404,6 +3404,13 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   - **the delta board** (26d58d1 against ba6bfcb): assoc_bound_default_self 2/2 plain, 2/2 checked; native 7/7;
   - **open:** the `.filter` chain's exponential compile time (§2), a candidate KF2; SH3c's mono port mirrors `parts_too_large`.
 
+- **SH3d1 merged 2026-12-10** (main merged sh3 7f2a182; SELF_HOSTING_PLAN §22): klk's lowering core, klk/lower.kl (lower.rs's core, float.rs, cdata.rs's constants), `klk stage lower --from-dump`, the R3 IR oracle `stages.py lower`/`ir` with one shared `check_ir`:
+  - **the built review and fix check** (~/.cache/kl-sh3d1-review/review.md): round 1 0 BLOCKER, 1 MAJOR (the gate checked only klk ⊆ klc), 4 MINOR, 3 NIT; fix check: all fixed, open MINOR A (a missing global nothing refers to passes the gate; fix before SH3d2 relies on it) and a NIT (a method chain of 8,000 still overflows klk's stack; §22 says 6,000); verdict mergeable;
+  - **the gate at 7f2a182** (reviewer's full rerun, unscrambled and seeds 1, 2): 4,166 program×targets compared, 0 differ, 1,008 byte-identical (required where nothing is pending), helper numbers klc's own in 4,139 and one to one in 27; 143,060 functions lowered, 2,563 pending (d2-ffi and SH4b reasons, each one of the function's tags); all 15 review mutants fail; klk lowering its own dump: 0 differences;
+  - **after the merge, with main's klc (KF1)**: `lower --every 5 --seeds 1,2` 678 compared, 0 differ; hirio's round trip `--every 10` 1,470 dumps equal; the one klc failure is tests/fail/lib_baremetal.kl, refused as it should be;
+  - **a klk bug the stricter gate found**: print helpers keyed by type, not print.rs's `print_key` (fixed);
+  - **open:** MINOR A and the chain bound (SH3d2's first commit); klc's nesting guard missing `match` bodies and postfix chains is in KF2.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
