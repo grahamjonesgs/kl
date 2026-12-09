@@ -23,6 +23,7 @@ use wide.{Wide};
 use wide;
 use ovf;
 use attrs;
+use uses;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -3939,32 +3940,8 @@ impl Ck {
 
     // ---- not ported yet ----
 
-    fn struct_lit(var self, name: ast.Ident, fields: ast.List, expected: Option<i64>, span: Span) -> i64 {
-        self.todo(span, "struct_lit")
-    }
-
-    fn cast(var self, x: i64, te: i64, span: Span) -> i64 {
-        self.todo(span, "cast")
-    }
-
     fn call(var self, callee: i64, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
         self.todo(span, "call")
-    }
-
-    fn field(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
-        self.todo(span, "field")
-    }
-
-    fn for_loop(var self, label: Option<ast.Ident>, var_: i64, iter: ast.ForIter, body: i64, span: Span) -> i64 {
-        self.todo(span, "for_loop")
-    }
-
-    fn box_new(var self, x: i64, expected: Option<i64>, span: Span) -> i64 {
-        self.todo(span, "box_new")
-    }
-
-    fn layout(var self, op: ast.LayoutOp, te: i64, field: Option<ast.Ident>, expected: Option<i64>, span: Span) -> i64 {
-        self.todo(span, "layout")
     }
 }
 
@@ -4636,5 +4613,1055 @@ impl Ck {
             },
             _ => false,
         }
+    }
+}
+
+pub fn owner_of(tys: *const Tys, t: i64) -> Option<i64> {
+    match tys.ty(t) {
+        Type.Struct(id) => Some(id * 2),
+        Type.Enum(id) => Some(id * 2 + 1),
+        Type.Tagged(id) => Some(id * 2 + 1),
+        Type.Ptr(inner, _) => match tys.ty(inner) {
+            Type.Struct(id) => Some(id * 2),
+            Type.Enum(id) => Some(id * 2 + 1),
+            Type.Tagged(id) => Some(id * 2 + 1),
+            Type.Ptr(b, View.Own) => match tys.ty(b) {
+                Type.Struct(id) => Some(id * 2),
+                Type.Enum(id) => Some(id * 2 + 1),
+                Type.Tagged(id) => Some(id * 2 + 1),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl Ck {
+    // ---- fields ----
+
+    /// A type's name as a field's base (`E.Red`, `S.new`, `u8.MAX`,
+    /// `Dev.reg`): what a later step does, or a number's constant here.
+    /// None: an ordinary value.
+    fn type_base(var self, base: i64, field: ast.Ident, span: Span) -> Option<i64> {
+        let n = match self.ast_kind(base) {
+            ast.ExprKind.Name(n) => n,
+            ast.ExprKind.TypeArgs(_, _) => {
+                self.pending("c");
+                return Some(self.err(span));
+            }
+            _ => return None,
+        };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let nsv = format(self.text(n));
+        let ns = nsv[..];
+        let bspan = self.ast_span(base);
+        let k = self.g.key_sym(ns, bspan);
+        if self.g.enum_ids.get(&k).is_some() {
+            // (Variants: b2's; methods and constants: c's.)
+            self.pending("b2");
+            return Some(self.err(span));
+        }
+        if self.g.struct_ids.get(&k).is_some() || ns == "Self" || self.g.trait_ids.get(&k).is_some() {
+            self.pending("c");
+            return Some(self.err(span));
+        }
+        if self.g.device_ids.get(&k).is_some() || self.g.device_ids.get(&n).is_some() {
+            self.pending("SH4b");
+            return Some(self.err(span));
+        }
+        for p in self.f.tparams.iter() {
+            if self.g.tys.params[*p].name == ns {
+                self.pending("c");
+                return Some(self.err(span));
+            }
+        }
+        let num = IntTy.from_name(ns);
+        if num.is_none() && ns != "f64" {
+            return None;
+        }
+        if self.g.global_ids.get(&k).is_some() || self.g.func_ids.get(&k).is_some() {
+            return None;
+        }
+        let Some(t) = num else {
+            self.pending("b2");
+            return Some(self.err(span));
+        };
+        let fname = format(self.text(field.name));
+        let ty = self.g.tys.int(t);
+        if fname == "MIN" {
+            let v = ovf.range_lo(t);
+            return Some(self.mk(hir.ExprKind.Int(v.lo), ty, span));
+        }
+        if fname == "MAX" {
+            let v = ovf.range_hi(t);
+            return Some(self.mk(hir.ExprKind.Int(v.lo), ty, span));
+        }
+        // (Not `MIN` or `MAX`: a trait's constant may be it, c's.)
+        if self.trait_named_const(fname[..]) {
+            self.pending("c");
+            return Some(self.err(span));
+        }
+        var cands: [dyn]String = [];
+        cands.push(format("MIN"));
+        cands.push(format("MAX"));
+        self.diags.push(attrs.did_you_mean(
+            Diag.error(field.span, format(t.name(), " has no associated item `", fname, "`"))
+            .note(None, format("an integer type's associated constants are `MIN` and `MAX`")),
+            fname[..], cands[..]));
+        Some(self.err(span))
+    }
+
+    /// Does any trait declare a constant or function `n` (which `T.n`
+    /// may name: c's)?
+    fn trait_named_const(self, n: str) -> bool {
+        for d in self.g.tys.traits.defs.iter() {
+            for m in d.methods.iter() {
+                if m.name == n {
+                    return true;
+                }
+            }
+            for c in d.consts.iter() {
+                if c.name == n {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    fn field(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
+        if let Some(x) = self.type_base(base, field, span) {
+            return x;
+        }
+        if let ast.ExprKind.Field(_, _) = self.ast_kind(base) {
+            if self.device_path(base) {
+                self.pending("SH4b");
+                return self.err(span);
+            }
+        }
+        let b = self.expr(base, None);
+        let x = self.field_access(b, self.ast_span(base), field, span, false);
+        if let hir.ExprKind.Field(fb, _) = self.kind_of(x) {
+            if let Type.Struct(id) = self.g.tys.ty(self.ty_of(fb)) {
+                if self.g.tys.structs[id].union {
+                    // (`union_access`: cdata.rs, b2's.)
+                    self.pending("b2");
+                }
+            }
+        }
+        x
+    }
+
+    /// `field_access`: `b.field` (`call`: a method's name, c's).
+    pub fn field_access(var self, b0: i64, base_span: Span, field: ast.Ident, span: Span, call: bool) -> i64 {
+        let fname = format(self.text(field.name));
+        if let Type.Ptr(_, View.Raw) = self.g.tys.ty(self.ty_of(b0)) {
+            if !self.raw_needs_unsafe(base_span, "read a field through a raw pointer") {
+                return self.err(span);
+            }
+        }
+        if !call {
+            if let Some(o) = owner_of(&self.g.tys, self.ty_of(b0)) {
+                let mk = hir.IdPair { a: o, b: field.name };
+                if let Some(fidp) = self.g.methods.get(&mk) {
+                    let fid = *fidp;
+                    let tn = self.g.owner_name(o);
+                    let at = self.g.funcs[fid].span;
+                    let has_recv = match self.g.funcs[fid].method {
+                        Some(m) => m.recv.is_some(),
+                        None => false,
+                    };
+                    let d = if has_recv {
+                        Diag.error(field.span, format("`", fname, "` is a method of `", tn, "`, so it must be called: `.", fname, "(...)`"))
+                            .note(Some(at), format("it is declared here"))
+                            .help(format("as a function value, it is `", tn, ".", fname, "` (it takes the receiver as its first argument)"))
+                    } else {
+                        Diag.error(field.span, format("`", fname, "` is an associated function of `", tn, "` (it has no `self`), so it isn't reached through a value"))
+                            .note(Some(at), format("it is declared here"))
+                            .help(format("call it `", tn, ".", fname, "(...)`"))
+                    };
+                    self.diags.push(d);
+                    return self.err(span);
+                }
+            }
+        }
+        if self.builtin_or_range(self.ty_of(b0)) {
+            // (`Option`'s and `Result`'s fields, a range's: b2's.)
+            self.pending("b2");
+            return self.err(span);
+        }
+        let b = self.auto_deref(b0);
+        let bt = self.ty_of(b);
+        if self.builtin_or_range(bt) {
+            self.pending("b2");
+            return self.err(span);
+        }
+        match self.g.tys.ty(bt) {
+            Type.Struct(id) => {
+                if self.g.tys.is_closure(bt) {
+                    self.pending("d");
+                    return self.err(span);
+                }
+                var found = -1;
+                for i in 0..self.g.tys.structs[id].fields.len {
+                    if self.g.tys.structs[id].fields[i].name == fname {
+                        found = i;
+                        break;
+                    }
+                }
+                if found >= 0 {
+                    var t = self.g.tys.structs[id].fields[found].ty;
+                    if self.ro_through_vs(b) {
+                        t = self.ro_type(t);
+                    }
+                    return self.mk(hir.ExprKind.Field(b, found), t, span);
+                }
+                if call {
+                    self.pending("c");
+                    return self.err(span);
+                }
+                let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
+                let nf = self.g.tys.structs[id].fields.len;
+                if self.g.tys.structs[id].tuple {
+                    let which = if nf == 1 { format("`.0`") } else { format("`.0` to `.", nf - 1, "`") };
+                    self.error(field.span, format("the tuple ", self.g.tys.structs[id].name, " has no element `.", fname, "`: it has ", nf, " (", which, ")"));
+                    return self.err(span);
+                }
+                var fl: String = [];
+                var cands: [dyn]String = [];
+                for f in self.g.tys.structs[id].fields.iter() {
+                    if fl.len > 0 {
+                        append(&fl, ", ");
+                    }
+                    append(&fl, f.name);
+                    cands.push(f.name.clone());
+                }
+                let d = Diag.error(field.span, format("struct `", dn, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
+                self.diags.push(attrs.did_you_mean(d, fname[..], cands[..]));
+                self.err(span)
+            }
+            Type.Enum(_) | Type.Tagged(_) => {
+                if call {
+                    self.pending("c");
+                    return self.err(span);
+                }
+                self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
+                self.err(span)
+            }
+            Type.Array(_, _) | Type.Slice(_, _) | Type.Str | Type.Dyn(_) | Type.String => {
+                if fname == "len" {
+                    return self.mk(hir.ExprKind.Len(b), types.I64, span);
+                }
+                let growable = self.g.tys.is_growable(bt);
+                if growable && fname == "cap" {
+                    return self.mk(hir.ExprKind.Cap(b), types.I64, span);
+                }
+                if call {
+                    self.pending("c");
+                    return self.err(span);
+                }
+                self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
+                self.err(span)
+            }
+            Type.Never => b,
+            Type.Error => self.err(span),
+            Type.DynPtr(_, _) => {
+                self.pending("SH4b");
+                self.err(span)
+            }
+            Type.F64 => {
+                self.pending("b2");
+                self.err(span)
+            }
+            _ => {
+                if call {
+                    self.pending("c");
+                    return self.err(span);
+                }
+                self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
+                self.err(span)
+            }
+        }
+    }
+
+    /// `builtin_receiver` (an `Option`, a `Result`) or `range_receiver`.
+    fn builtin_or_range(var self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Tagged(id) => self.g.tys.enums[id].generic.is_some(),
+            Type.Struct(id) => self.g.tys.range_of(t).is_some(),
+            _ => false,
+        }
+    }
+}
+
+impl Ck {
+    // ---- struct literals ----
+
+    fn struct_lit(var self, name: ast.Ident, fields: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let nsv = format(self.text(name.name));
+        let ns = nsv[..];
+        let k = self.g.key_sym(ns, name.span);
+        if ns == "Self" && self.f.self_ty.is_some() {
+            // (A generic `impl`'s `Self { ... }`: c's.)
+            self.pending("c");
+            return self.err(span);
+        }
+        let Some(idp) = self.g.struct_ids.get(&k) else {
+            if let Some(eid) = self.g.enum_ids.get(&k) {
+                let e = &self.g.tys.enums[*eid];
+                let first = if e.variants.len > 0 { e.variants[0].name.clone() } else { format("Name") };
+                let ex = format(e.name, ".", first);
+                self.error(name.span, format("`", ns, "` is an enum, not a struct; its values are variants such as `", ex, "`"));
+            } else if ns == "Self" {
+                self.diags.push(Diag.error(name.span, format("`Self` names the type of an `impl` block, and this isn't in one")).help(format("write the type's name")));
+            } else if ns == "Range" || ns == "RangeInclusive" {
+                self.pending("b2");
+            } else if !self.g.is_broken(k) {
+                let keys = self.g.struct_ids.keys();
+                var ks: [dyn]i64 = [];
+                for x in keys {
+                    ks.push(x);
+                }
+                let seen = self.g.names_seen(name.span, ks[..]);
+                self.diags.push(attrs.did_you_mean(Diag.error(name.span, format("unknown struct `", ns, "`")), ns, seen[..]));
+            }
+            for i in 0..fields.len {
+                let fi = self.g.tree.field_inits[self.ids_at(fields, i)];
+                self.expr(fi.value, None);
+            }
+            return self.err(span);
+        };
+        let id = *idp;
+        if self.g.tys.structs[id].params.len > 0 {
+            // (A generic struct's instance: `infer`, c's.)
+            self.pending("c");
+            return self.err(span);
+        }
+        if self.g.tys.structs[id].union {
+            self.pending("b2");
+            return self.err(span);
+        }
+        let nf = self.g.tys.structs[id].fields.len;
+        var seen: [dyn]bool = [];
+        for _ in 0..nf {
+            seen.push(false);
+        }
+        var nums: [dyn]i64 = [];
+        var xs: [dyn]i64 = [];
+        for k2 in 0..fields.len {
+            let fi = self.g.tree.field_inits[self.ids_at(fields, k2)];
+            let fname = format(self.text(fi.name.name));
+            var found = -1;
+            for i in 0..nf {
+                if self.g.tys.structs[id].fields[i].name == fname {
+                    found = i;
+                    break;
+                }
+            }
+            if found >= 0 {
+                if seen[found] {
+                    self.error(fi.name.span, format("field `", fname, "` is given twice"));
+                }
+                seen[found] = true;
+                let t = self.g.tys.structs[id].fields[found].ty;
+                let d = Dest { kind: DestKind.Field, a: self.g.tys.structs[id].name.clone(), b: fname.clone(), ty: 0 };
+                let x = self.expr_into(fi.value, t, d);
+                let bits = &self.g.tys.structs[id].bits;
+                if found < bits.len && bits[found] >= 0 {
+                    // (`bit_fits`: cdata.rs, b2's.)
+                    self.pending("b2");
+                }
+                nums.push(found);
+                xs.push(x);
+            } else {
+                var cands: [dyn]String = [];
+                for f in self.g.tys.structs[id].fields.iter() {
+                    cands.push(f.name.clone());
+                }
+                let d = Diag.error(fi.name.span, format("struct `", self.g.tys.structs[id].name, "` has no field `", fname, "`"));
+                self.diags.push(attrs.did_you_mean(d, fname[..], cands[..]));
+                self.expr(fi.value, None);
+            }
+        }
+        var missing: String = [];
+        var nmiss = 0;
+        for i in 0..nf {
+            if !seen[i] {
+                if nmiss > 0 {
+                    append(&missing, ", ");
+                }
+                append(&missing, "`", self.g.tys.structs[id].fields[i].name, "`");
+                nmiss += 1;
+            }
+        }
+        if nmiss > 0 {
+            self.error(span, format("missing field", if nmiss > 1 { "s" } else { "" }, " ", missing, " in `", self.g.tys.structs[id].name, "` literal"));
+        }
+        let ty = self.g.tys.struct_ty(id);
+        let ln = self.hir.list(nums[..]);
+        let lx = self.hir.list(xs[..]);
+        self.mk(hir.ExprKind.StructLit(ln, lx), ty, span)
+    }
+}
+
+impl Ck {
+    // ---- `for` ----
+
+    /// `for PAT in ITER BODY`. Ranges, patterns and iterators are later
+    /// steps' (b2, b2, d); here, `for x in s` over a sequence or a view of
+    /// one.
+    fn for_loop(var self, label: Option<ast.Ident>, pat: i64, iter: ast.ForIter, body: i64, span: Span) -> i64 {
+        let pt = self.g.tree.pats[pat];
+        var name: Option<ast.Ident> = None;
+        match pt.kind {
+            ast.PatKind.Bind(id) => name = Some(id),
+            ast.PatKind.Wild => {}
+            _ => {
+                // (`for_pattern_body`: patterns are b2's.)
+                self.pending("b2");
+                return self.err(span);
+            }
+        }
+        let bind = match pt.kind {
+            ast.PatKind.Wild => false,
+            _ => true,
+        };
+        let seq = match iter {
+            ast.ForIter.Range(_, _, _, _) => {
+                // (`range_bounds`, `stepped_range`: range_values.rs, b2's.)
+                self.pending("b2");
+                return self.err(span);
+            }
+            ast.ForIter.Each(x) => x,
+        };
+        let sspan = self.ast_span(seq);
+        let s = self.expr(seq, None);
+        let st = self.ty_of(s);
+        if self.g.tys.range_of(st).is_some() {
+            self.pending("b2");
+            return self.err(span);
+        }
+        if self.g.tys.is_raw(st) {
+            self.raw_needs_unsafe(sspan, "loop over a raw slice");
+        }
+        if self.g.tys.elem(st).is_none() && self.iterates(st) {
+            // (`iterator_loop`: iter_for.rs, d's.)
+            self.pending("d");
+            return self.err(span);
+        }
+        if let Type.Ptr(t, vk) = self.g.tys.ty(st) {
+            let seq_view = match vk {
+                View.Mut => true,
+                View.Const => true,
+                _ => false,
+            };
+            let over = match self.g.tys.ty(t) {
+                Type.Array(_, _) => true,
+                Type.Dyn(_) => true,
+                Type.Slice(_, View.Own) => true,
+                _ => false,
+            };
+            if seq_view && over {
+                return self.for_view(label, pt, name, s, t, vk, seq, body, span);
+            }
+        }
+        let elem = match self.g.tys.elem(st) {
+            Some(t) => t,
+            None => {
+                self.not_iterable(st, sspan);
+                types.ERROR
+            }
+        };
+        if self.g.tys.lts_elem(elem) {
+            let t = self.show(elem);
+            let text = self.text_or(sspan, "xs");
+            let is_slice = match self.g.tys.ty(st) {
+                Type.Slice(_, _) => true,
+                _ => false,
+            };
+            let help = if is_slice {
+                let base = if ends_with(text[..], "[..]") { format(text[..text.len - 4]) } else { text.clone() };
+                format("go through the indexes: `for i in 0..", base, ".len { let x = &", base, "[i]; .. }`")
+            } else {
+                format("loop over views of the elements: `for x in &", text, "`")
+            };
+            self.diags.push(Diag.error(sspan, format("`for` can't give the elements by value here: they hold views (`", t, "`)"))
+                .note(None, format("klc follows the views an owner holds only where the owner is; a copy taken out by a loop would carry them where it can't"))
+                .help(help));
+            return self.err(span);
+        }
+        if self.g.tys.owns(elem) {
+            self.owned_elems(pt, name, s, seq, elem);
+        }
+        self.f.scopes.push(collections.HashMap.new());
+        self.push_loop(label, "for", None);
+        let vn = match name {
+            Some(n) => n,
+            None => ast.Ident { name: self.g.sy.intern("_"), span: pt.span },
+        };
+        let id = self.declare(vn.name, elem, false, vn.span);
+        self.f.local_info[id].kind = LocalKind.Loop;
+        let blk = self.unit_block(body);
+        self.f.loops.pop();
+        self.f.scopes.pop();
+        self.mk(hir.ExprKind.ForEach(id, s, blk), types.UNIT, span)
+    }
+
+    /// `for x in e` over a view of an array, a `[dyn]T` or a `box []T`:
+    /// `x` views each element; the lend is writable only if the body
+    /// writes through `x` (VB30).
+    fn for_view(var self, label: Option<ast.Ident>, pt: ast.Pattern, name: Option<ast.Ident>, s: i64, t: i64, vk: View, seq: i64, body: i64, span: Span) -> i64 {
+        let elem = self.g.tys.elem(t).unwrap();
+        let sspan = self.ast_span(seq);
+        let written = self.text_or(sspan, "&v");
+        let text = if starts_with(written[..], "&") { format(trim_start(written[1..])) } else { written.clone() };
+        let xn = match name {
+            Some(n) => {
+                let v = format(self.text(n.name));
+                if v == "_" { format("x") } else { v }
+            }
+            None => format("x"),
+        };
+        let what = format("`for ", xn, " in ", written, "` would give a view of each element");
+        if self.elem_view_refused(elem, sspan, what[..], text[..], xn[..]) {
+            return self.err(span);
+        }
+        let xty = self.g.tys.mk(Type.Ptr(elem, vk));
+        let vn = match name {
+            Some(n) => n,
+            None => {
+                // (`_` is `Wild` here: klc's `var` is `_`, a name.)
+                ast.Ident { name: self.g.sy.intern("_"), span: pt.span }
+            }
+        };
+        self.f.scopes.push(collections.HashMap.new());
+        self.push_loop(label, "for", None);
+        let id = self.declare(vn.name, xty, false, vn.span);
+        self.f.local_info[id].kind = LocalKind.Loop;
+        let blk = self.unit_block(body);
+        self.f.loops.pop();
+        self.f.scopes.pop();
+        var w = false;
+        if let View.Mut = vk {
+            var lt: [dyn]i64 = [];
+            for l in self.f.locals.iter() {
+                lt.push(l.ty);
+            }
+            w = uses.writes_through(&self.hir, &self.g.tys, blk, id, lt);
+        }
+        self.mk(hir.ExprKind.ForEachRef(id, s, blk, w), types.UNIT, span)
+    }
+
+    /// `iterates`: a type that has `Iterator` (a view or box of one).
+    fn iterates(var self, t: i64) -> bool {
+        let Some(it) = self.g.tys.traits.lang.iterator else { return false };
+        let inner = match self.g.tys.ty(t) {
+            Type.Ptr(i, View.Own) => i,
+            Type.Ptr(i, View.Raw) => return false,
+            Type.Ptr(i, _) => match self.g.tys.ty(i) {
+                Type.Ptr(x, View.Own) => x,
+                _ => i,
+            },
+            Type.DynPtr(_, _) => {
+                // (`dynobj::has_trait`: SH4b's.)
+                self.pending("SH4b");
+                return false;
+            }
+            _ => t,
+        };
+        if self.g.tys.is_flexible(inner) || self.g.tys.contains_error(inner) {
+            return false;
+        }
+        let os = self.g.os_module().is_some();
+        match self.g.tys.satisfies(inner, it, os) {
+            Ok(_) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// `cannot iterate over` a type with no elements.
+    fn not_iterable(var self, st: i64, sspan: Span) {
+        if self.g.tys.is_flexible(st) {
+            return;
+        }
+        if let Type.Struct(id) = self.g.tys.ty(st) {
+            if self.g.tys.structs[id].generic.is_some() && self.g.tys.range_of(st).is_none() {
+                // (A range of a type parameter: c's.)
+                self.pending("c");
+                return;
+            }
+        }
+        let msg = format("cannot iterate over ", self.show(st), " (use an array, slice, str or a range `a..b`)");
+        let target = match self.g.tys.ty(st) {
+            Type.Ptr(t, _) => t,
+            _ => st,
+        };
+        let own = match self.g.tys.ty(target) {
+            Type.Struct(id) => self.g.tys.range_of(target).is_none() && !self.g.tys.is_tuple(target) && !self.g.tys.is_closure(target),
+            Type.Enum(_) => true,
+            Type.Tagged(id) => self.g.tys.enums[id].generic.is_none(),
+            _ => false,
+        };
+        if own && self.g.tys.traits.lang.iterator.is_some() {
+            let shown = self.show(target);
+            let m = self.g.mods.at(sspan.lo as i64);
+            if self.g.hides_prelude(m, "Iterator") {
+                self.diags.push(Diag.error(sspan, msg).help(format("implement the prelude's `Iterator` for `", shown, "` to loop over it"))
+                    .note(None, format("`Iterator` here is the prelude's: a name of this module's own hides it, so it can't be named in this module")));
+            } else {
+                self.diags.push(Diag.error(sspan, msg).help(format("implement `Iterator` for `", shown, "` to loop over it: `impl Iterator for ", shown, " { type Item = ...; fn next(var self) -> Option<Self.Item> { ... } }`")));
+            }
+            return;
+        }
+        self.error(sspan, msg);
+    }
+
+    /// `for` can't give elements that own memory by value.
+    fn owned_elems(var self, pt: ast.Pattern, name: Option<ast.Ident>, s: i64, seq: i64, elem: i64) {
+        let t = self.show(elem);
+        let what = match name {
+            Some(v) => format("`", self.text(v.name), "`"),
+            None => format("`_`"),
+        };
+        let bound = self.g.tys.copies(elem);
+        if let Err(types.Why.Bound(_, _)) = bound {
+            // (`bound_fix`: generic.rs, c's.)
+            self.pending("c");
+            return;
+        }
+        let read_only = match self.g.tys.ty(self.ty_of(s)) {
+            Type.Slice(_, View.Const) => true,
+            Type.Ptr(_, View.Const) => true,
+            _ => false,
+        };
+        let how = if read_only {
+            "go through the indexes (`for i in 0..xs.len`) and use `&xs[i]`, a view of each"
+        } else {
+            "go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out"
+        };
+        let each = types.a_type(t[..]);
+        let why = match self.g.tys.moves_for_drop(elem) {
+            Some(w) => w,
+            None => format("owns memory"),
+        };
+        var d = Diag.error(pt.span, format("`for` can't give ", what, " the elements by value: each is ", each, ", which ", why)).note(None, format(how));
+        let owner = match self.g.tys.ty(self.ty_of(s)) {
+            Type.Dyn(_) => true,
+            Type.Slice(_, View.Own) => true,
+            _ => false,
+        };
+        if owner && self.g.tys.traits.lang.iterator.is_some() && self.movable_owner(s) {
+            d = d.help(format("or consume the array, which gives the elements by value: `.into_iter()`"));
+        }
+        self.diags.push(d);
+    }
+
+    fn movable_owner(self, e: i64) -> bool {
+        match self.hir.exprs[e].kind {
+            hir.ExprKind.Local(_) => true,
+            hir.ExprKind.Field(b, _) => {
+                match self.g.tys.ty(self.hir.exprs[b].ty) {
+                    Type.Ptr(_, _) => false,
+                    _ => self.movable_owner(b),
+                }
+            }
+            hir.ExprKind.Deref(_) => false,
+            hir.ExprKind.Index(_, _) => false,
+            hir.ExprKind.Global(_) => false,
+            _ => true,
+        }
+    }
+
+    /// The program's text at `span`, or `or`.
+    fn text_or(self, span: Span, or: str) -> String {
+        match self.text_of(span) {
+            Some(t) => format(t),
+            None => format(or),
+        }
+    }
+}
+
+impl Ck {
+    // ---- `as` ----
+
+    /// `raw_from`: the raw pointer of the same type as view or owner `t`.
+    fn raw_from(var self, t: i64) -> Option<i64> {
+        match self.g.tys.ty(t) {
+            Type.Ptr(e, View.Raw) => None,
+            Type.Ptr(e, _) => Some(self.g.tys.mk(Type.Ptr(e, View.Raw))),
+            Type.Slice(e, View.Raw) => None,
+            Type.Slice(e, _) => Some(self.g.tys.mk(Type.Slice(e, View.Raw))),
+            Type.Dyn(e) => Some(self.g.tys.mk(Type.Slice(e, View.Raw))),
+            Type.Str | Type.String => Some(self.g.tys.mk(Type.Slice(types.U8, View.Raw))),
+            _ => None,
+        }
+    }
+
+    /// `x as T`.
+    fn cast(var self, x: i64, te: i64, span: Span) -> i64 {
+        let target = self.resolve_type(te);
+        let tspan = self.g.tree.types[te].span;
+        let raw_target = match self.g.tys.ty(target) {
+            Type.Ptr(t, View.Raw) => Some(t),
+            Type.Slice(t, View.Raw) => Some(t),
+            _ => None,
+        };
+        if let Some(t) = raw_target {
+            if self.g.tys.holds_held(t) {
+                let shown = self.show(t);
+                self.diags.push(names.raw_view_struct(shown[..], tspan));
+                self.expr(x, None);
+                return self.err(span);
+            }
+        }
+        if let Type.DynPtr(_, _) = self.g.tys.ty(target) {
+            // (`e as box dyn Tr`: SH4b's.)
+            self.pending("SH4b");
+            self.expr(x, None);
+            return self.err(span);
+        }
+        let v = self.cast_operand(x, target);
+        let vt = self.ty_of(v);
+        let is_raw_t = self.g.tys.is_raw(target);
+        if is_raw_t && self.raw_from(vt) == Some(target) {
+            let k = if self.g.tys.is_growable(vt) { hir.ExprKind.Slice(v, None, None, false) } else { hir.ExprKind.Retype(v) };
+            return self.mk(k, target, span);
+        }
+        if let Type.Ptr(_, View.Raw) = self.g.tys.ty(vt) {
+            if let Type.Ptr(_, View.Raw) = self.g.tys.ty(target) {
+                return self.mk(hir.ExprKind.Retype(v), target, span);
+            }
+        }
+        if self.g.tys.is_raw(vt) && self.raw_from(target) == Some(vt) && !self.g.tys.is_growable(target) {
+            let what = format("convert a raw pointer to a ", self.show(target));
+            if !self.raw_needs_unsafe(span, what[..]) {
+                return self.err(span);
+            }
+            match self.g.tys.ty(target) {
+                Type.Ptr(t, View.Mut) => self.raw_view_warning(span, t),
+                Type.Slice(t, View.Mut) => self.raw_view_warning(span, t),
+                _ => {}
+            }
+            return self.mk(hir.ExprKind.Retype(v), target, span);
+        }
+        if let Some(x) = self.cast_address(v, vt, target, span) {
+            return x;
+        }
+        // Bytes as a str (milestone S).
+        if let Type.Slice(e, vk) = self.g.tys.ty(vt) {
+            let viewish = match vk {
+                View.Mut => true,
+                View.Const => true,
+                _ => false,
+            };
+            if viewish && e == types.U8 && target == types.STR {
+                return self.mk(hir.ExprKind.Retype(v), target, span);
+            }
+        }
+        if let Type.Int(_) = self.g.tys.ty(vt) {
+            match self.g.tys.ty(target) {
+                Type.Bool => {
+                    // (`int_to_bool`: `n != 0`.)
+                    let vs = self.span_of(v);
+                    let zero = self.mk(hir.ExprKind.Int(0), vt, vs);
+                    return self.mk(hir.ExprKind.Binary(ast.BinOp.Ne, v, zero), types.BOOL, span);
+                }
+                Type.Enum(_) => {
+                    // (`int_to_enum`: a `match`, b2's.)
+                    self.pending("b2");
+                    return self.err(span);
+                }
+                Type.Tagged(eid) => {
+                    let name = self.g.tys.enums[eid].name.clone();
+                    let vs = self.show(vt);
+                    self.diags.push(Diag.error(span, format("cannot cast ", vs, " to ", name, ": an integer converts only to a C-like enum, and `", name, "`'s variants hold values"))
+                        .help(format("build the variant you mean (`E.V(...)`), or match the integer")));
+                    return self.err(span);
+                }
+                _ => {}
+            }
+        }
+        let ok = self.castable_to(vt, target);
+        if !ok {
+            let msg = format("cannot cast ", self.show(vt), " to ", self.show(target), " (`as` converts between integers and f64, bools and C-like enums to integers, and integers to bools and C-like enums)");
+            var d = Diag.error(span, msg);
+            let vty = self.g.tys.ty(vt);
+            let is_be = match vty {
+                Type.Bool | Type.Enum(_) => true,
+                _ => false,
+            };
+            if vt == types.F64 && target == types.BOOL {
+                d = d.help(format("compare it: `x != 0.0`"));
+            } else if is_be && target == types.F64 {
+                d = d.help(format("convert to an integer first: `x as i64 as f64`"));
+            } else if self.raw_from(vt).is_some() || self.g.tys.is_raw(vt) || is_raw_t {
+                d = d.note(None, format("`as` also makes a raw pointer of the same type from a view or an owner (`p as *raw T`, `xs as []raw T`), and, in `unsafe`, a view or owner back from one; and a raw pointer of any type from another (`p as *raw u8`)"));
+            }
+            self.diags.push(d);
+            return self.err(span);
+        }
+        if vt == types.F64 || target == types.F64 {
+            // (f64: b2's.)
+            self.pending("b2");
+        }
+        self.mk(hir.ExprKind.Cast(v), target, span)
+    }
+
+    /// The operand of `as`: a literal takes the target type when it fits.
+    fn cast_operand(var self, x: i64, target: i64) -> i64 {
+        let xspan = self.ast_span(x);
+        if let Some(n) = self.literal_value(x) {
+            let neg = ovf.slt(n, Wide.zero());
+            let t = match self.int_of(target) {
+                Some(t) => if !ovf.slt(n, ovf.range_lo(t)) && !ovf.slt(ovf.range_hi(t), n) {
+                    t
+                } else if ovf.slt(ovf.range_hi(IntTy.I64), n) {
+                    IntTy.U64
+                } else {
+                    IntTy.I64
+                },
+                None => if self.g.tys.is_raw(target) && !neg {
+                    IntTy.U64
+                } else if ovf.slt(ovf.range_hi(IntTy.I64), n) {
+                    IntTy.U64
+                } else {
+                    IntTy.I64
+                },
+            };
+            return self.int_literal(n, t, xspan);
+        }
+        let raw_ptr = match self.g.tys.ty(target) {
+            Type.Ptr(_, View.Raw) => true,
+            _ => false,
+        };
+        let arith = match self.ast_kind(x) {
+            ast.ExprKind.Binary(_, _, _) => true,
+            ast.ExprKind.Unary(_, _) => true,
+            _ => false,
+        };
+        if raw_ptr && arith {
+            let u = self.g.tys.int(IntTy.U64);
+            return self.expr(x, Some(u));
+        }
+        let addr = match self.ast_kind(x) {
+            ast.ExprKind.AddrOf(_) => true,
+            _ => false,
+        };
+        self.f.raw_cast_operand = self.g.tys.is_raw(target) && addr;
+        let v = self.expr(x, None);
+        self.f.raw_cast_operand = false;
+        v
+    }
+
+    /// A pointer's address and a raw pointer from one (milestone H).
+    fn cast_address(var self, v: i64, vt: i64, target: i64, span: Span) -> Option<i64> {
+        let from_ptr = match self.g.tys.ty(vt) {
+            Type.Ptr(_, View.Own) => 2,
+            Type.Ptr(_, _) => 1,
+            _ => 0,
+        };
+        let to_raw = match self.g.tys.ty(target) {
+            Type.Ptr(_, View.Raw) => 1,
+            Type.Ptr(_, _) => 2,
+            _ => 0,
+        };
+        let from_int = self.int_of(vt).is_some();
+        let to_int = self.int_of(target).is_some();
+        let u64t = self.g.tys.int(IntTy.U64);
+        if (from_ptr == 1 && target == u64t) || (vt == u64t && to_raw == 1) {
+            return Some(self.mk(hir.ExprKind.Cast(v), target, span));
+        }
+        if (from_ptr > 0 && to_int) || (from_int && to_raw > 0) {
+            var d = Diag.error(span, format("cannot cast ", self.show(vt), " to ", self.show(target)));
+            if from_ptr == 2 {
+                d = d.note(None, format("a box's address: make a raw pointer first (`b as *raw T as u64`)"));
+            } else if to_raw == 1 || from_ptr > 0 {
+                d = d.note(None, format("an address is a u64: `p as u64`, and `a as *raw T` (from a u64)"));
+            } else {
+                d = d.note(None, format("an address converts only to a raw pointer, `a as *raw T`: a view must point at something Kl knows"));
+            }
+            self.diags.push(d);
+            return Some(self.err(span));
+        }
+        None
+    }
+
+    /// `as`'s plain conversions: integers, bools, C-like enums, f64.
+    fn castable_to(self, a: i64, b: i64) -> bool {
+        if self.g.tys.is_flexible(a) || self.g.tys.is_flexible(b) {
+            return true;
+        }
+        match self.g.tys.ty(b) {
+            Type.Int(_) => match self.g.tys.ty(a) {
+                Type.Int(_) | Type.Bool | Type.Enum(_) | Type.F64 => true,
+                _ => false,
+            },
+            Type.Bool => a == types.BOOL,
+            Type.F64 => match self.g.tys.ty(a) {
+                Type.Int(_) | Type.F64 => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+fn layout_op_name(op: ast.LayoutOp) -> str {
+    match op {
+        ast.LayoutOp.SizeOf => "size_of",
+        ast.LayoutOp.AlignOf => "align_of",
+        ast.LayoutOp.OffsetOf => "offset_of",
+    }
+}
+
+impl Ck {
+    // ---- `box e`, `size_of` ----
+
+    /// `box e` (check/dyn_.rs): the plain case; a `box dyn` and boxes of
+    /// views are SH4b's.
+    fn box_new(var self, x: i64, expected: Option<i64>, span: Span) -> i64 {
+        var hint: Option<i64> = None;
+        if let Some(e) = expected {
+            match self.g.tys.ty(e) {
+                Type.Ptr(t, View.Own) => hint = Some(t),
+                Type.DynPtr(_, View.Own) => {
+                    self.pending("SH4b");
+                }
+                _ => {}
+            }
+        }
+        var v = self.expr(x, hint);
+        if let Some(h) = hint {
+            if !self.g.tys.is_flexible(h) {
+                v = self.fit(v, h, self.ast_span(x), dest(DestKind.Other));
+            }
+        }
+        let t = self.ty_of(v);
+        if self.g.tys.contains_error(t) {
+            return self.err(span);
+        }
+        let xspan = self.ast_span(x);
+        if t == types.UNIT || t == types.NEVER {
+            let ts = self.show(t);
+            self.diags.push(Diag.error(xspan, format("`box` puts a value on the heap, and ", ts, " has none")).note(None, format("a `box` holds a value of a type with one")));
+            return self.err(span);
+        }
+        if t == types.STR {
+            if !self.static_str_value(v) {
+                self.diags.push(Diag.error(xspan, format("a `box` keeps this str, and it views text that something else owns"))
+                    .note(None, format("a `box str` holds only a static str (a literal or a top-level `let`)"))
+                    .help(format("box a String instead (`box format(...)`)")));
+                return self.err(span);
+            }
+        } else if self.g.tys.view_like(t) && !self.g.tys.lts_elem(t) {
+            // (`box_holds_view`: dyn_.rs, SH4b's.)
+            self.pending("SH4b");
+            return self.err(span);
+        }
+        let bt = self.g.tys.mk(Type.Ptr(t, View.Own));
+        self.mk(hir.ExprKind.BoxNew(v), bt, span)
+    }
+
+    /// `size_of(T)`, `align_of(T)`, `offset_of(T, f)`.
+    fn layout(var self, op: ast.LayoutOp, te: i64, field: Option<ast.Ident>, expected: Option<i64>, span: Span) -> i64 {
+        let t = self.resolve_type(te);
+        let tspan = self.g.tree.types[te].span;
+        let on = layout_op_name(op);
+        if self.g.tys.contains_error(t) {
+            return self.err(span);
+        }
+        if t == types.NEVER {
+            self.error(tspan, format("`!` has no values, so no `", on, "`"));
+            return self.err(span);
+        }
+        let it = match expected {
+            Some(e) => match self.int_of(e) {
+                Some(i) => i,
+                None => IntTy.I64,
+            },
+            None => IntTy.I64,
+        };
+        let offset = match op {
+            ast.LayoutOp.OffsetOf => true,
+            _ => false,
+        };
+        let sid = match self.g.tys.ty(t) {
+            Type.Struct(id) => id,
+            _ => -1,
+        };
+        var k = -1;
+        if offset {
+            let f = field.unwrap();
+            let fname = format(self.text(f.name));
+            if sid < 0 {
+                let ts = self.show(t);
+                var d = Diag.error(tspan, format("`offset_of` takes a struct or a tuple, not ", ts));
+                if !self.g.tys.has_param(t) {
+                    d = d.note(None, format("`offset_of(T, field)` gives the field's offset in bytes from the start of a T"));
+                }
+                self.diags.push(d);
+                return self.err(span);
+            }
+            for i in 0..self.g.tys.structs[sid].fields.len {
+                if self.g.tys.structs[sid].fields[i].name == fname {
+                    k = i;
+                    break;
+                }
+            }
+            if k < 0 {
+                let sname = self.g.tys.structs[sid].name.clone();
+                if self.g.tys.has_param(t) {
+                    self.error(f.span, format("struct `", sname, "` has no field `", fname, "`"));
+                    return self.err(span);
+                }
+                if self.g.tys.structs[sid].tuple {
+                    self.error(f.span, format("the tuple ", sname, " has no element ", fname));
+                    return self.err(span);
+                }
+                var fl: String = [];
+                var cands: [dyn]String = [];
+                for fd in self.g.tys.structs[sid].fields.iter() {
+                    if fl.len > 0 {
+                        append(&fl, ", ");
+                    }
+                    append(&fl, fd.name);
+                    cands.push(fd.name.clone());
+                }
+                let d = Diag.error(f.span, format("struct `", sname, "` has no field `", fname, "`")).note(None, format("its fields are: ", fl));
+                self.diags.push(attrs.did_you_mean(d, fname[..], cands[..]));
+                return self.err(span);
+            }
+        }
+        if self.g.tys.has_param(t) {
+            // (Each instance's own constant: c's generics.)
+            let ity = self.g.tys.int(it);
+            return self.mk(hir.ExprKind.LayoutOf(op, t, k), ity, span);
+        }
+        let lay = self.g.tys.size_align(t);
+        if wide.lt(types.max_size(), lay.size) {
+            var n: String = [];
+            lay.size.udec(&n);
+            self.error(tspan, format(self.show(t), " is too large (", n, " bytes; the limit is 1 TiB)"));
+            return self.err(span);
+        }
+        let v = match op {
+            ast.LayoutOp.SizeOf => lay.size,
+            ast.LayoutOp.AlignOf => Wide.of(lay.align as u64),
+            ast.LayoutOp.OffsetOf => {
+                if let Some(_) = self.g.tys.structs[sid].bit_width(k) {
+                    let f = field.unwrap();
+                    let sname = self.g.tys.structs[sid].name.clone();
+                    self.diags.push(Diag.error(f.span, format("`", sname, ".", self.text(f.name), "` is a bitfield, which has no offset in bytes"))
+                        .note(None, format("a bitfield is some of the bits of a byte or more; C's `offsetof` refuses one too")));
+                    return self.err(span);
+                }
+                let offs = self.g.tys.field_offsets(sid);
+                offs[k]
+            }
+        };
+        self.int_literal(v, it, span)
     }
 }

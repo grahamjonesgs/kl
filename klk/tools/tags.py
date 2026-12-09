@@ -246,7 +246,7 @@ def no_bodies(src):
 FN_RULES = [
     ('SH4b', re.compile(r'dyn |erased |\((?:Unsize|DynCall|RegRead|RegWrite|RegCompound|RegWait|Atomic|IrqDisable|IrqRestore|WaitShared|WaitPoll) |abi Intrinsic')),
     ('d', re.compile(r'\{closure |"it\$"|::collect |::sort|\.sort')),
-    ('c', re.compile(r'\(AssocConst |\(Call :\S+ @\S+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :\S+ @\S+ \S+ <[^>]')),
+    ('c', re.compile(r'\bS\[(?!Range(?:Inclusive)?<)[^\]\[<(]*<|\(AssocConst |\(Call :\S+ @\S+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :\S+ @\S+ \S+ <[^>]')),
     ('b2', re.compile(r'\(Match |\(Variant |T\[(?:Option|Result)<|f64|\(Float|\(ForRange |Range(?:Inclusive)?<|S\[\(|\(Global |variadic true')),
 ]
 
