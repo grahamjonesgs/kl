@@ -353,3 +353,36 @@ mergeable after the fixes, all taken in SH1-8 on).
 - **Kl limits found:** OPEN_ITEMS §1h items 16–21. None blocked; klc wasn't changed for them.
 - **SH0-f** (additions to `hash`, `collections`, `process`, `ascii`): not exercised; klk's helpers
   are in klk/, so nothing was added to the libraries.
+
+## 10. SH2a0 as built (2026-12-09)
+
+Branch `sh2` from d2b4fe1. Design ~/.cache/kl-sh2-tmp/sh2-design.md with its Revision 1 (the review's
+changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, plus klk's `merge`.
+
+- **klc (SH2a0-1), hidden, no behaviour change:** `Diag::site` (`#[track_caller]` on
+  `Diag::error`/`warning`, `Diags::error` and the message helpers; never rendered, not in the
+  language server's JSON); `klc dump-ast --merged [--digest-builtin]` (the merged tree, then
+  `Modules`: each module's imports, the keys, the items and the devices, sorted) and `--sites` (where
+  each diagnostic was made); `klc dump-hir [--sigs] [--digest-builtin] [--target T] [--mmio M]
+  [--lib]` (src/dump_hir.rs): after names (`--sigs`), or at check.rs's hook A (before
+  `callonly::analyse`) and hook B (before `hoist_lends`), the declarations, the functions as
+  S-expressions with types by structure, the tables in id order, then the diagnostics, the phase
+  counts (`phases names N A N B N`, `-` where a hook wasn't reached), the diagnostics pushed while
+  each global, function and associated constant was checked (`item LABEL FROM TO`) and the sites.
+  Everything printed is destructured without `..` and matched without `_` (R5).
+  - cmp.py against main d2b4fe1: 3,026 programs, 17,982 builds, 0 newly refused, 0 IR differences,
+    0 diagnostics differences; run output: the same 11 noise programs as SH1.
+  - The language server, klc against main d2b4fe1 on 238 tests/fail programs (open, wait for the
+    diagnostics, ask for every diagnostic's code actions): all replies the same (607 diagnostics,
+    40 quick fixes with edits). (klc has no `fix` command: its fixes are the server's code actions.)
+- **klk (SH2a0-2):** klk/merge.kl (modules.rs's `merge`, `Modules` and its lookups, `module_clashes`,
+  `check_ref` with the did-you-mean of diag.rs's `suggest`, now in diag.kl, and the `Rewriter`), and
+  `klk dump-ast --merged`. Kl's shape: names are symbols, so `Modules`' tables are keyed by the key's
+  symbol and each module's imports are a table beside `list`; the tree is rewritten in its arenas.
+  Left out: `check_ref`'s quick fix (the language server's, SH6).
+- **The harness:** the `merged` form (--merged --digest-builtin) on every loader-form input, and the
+  coverage of merge's 15 `Diag::error` sites by klc's `--sites`; one new edge file (a name brought
+  in that is a device's). Result: tokens 7,525, ast 21,806, modules 5,500 and merged 5,500 inputs,
+  all equal (the recorded `nest_pattern_25000` stack difference in ast, modules and merged); lexer,
+  parser and loader sites as at SH1; merge sites 15 of 15 reached.
+- **R2's pending-tag script** goes with SH2a1, where the checker's verdicts it compares first exist.
