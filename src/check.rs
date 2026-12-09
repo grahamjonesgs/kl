@@ -590,6 +590,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // copy it.
     let mut prog = prog;
     crate::drops::apply(&mut prog, drop_plans);
+    // (Hidden, self-hosting SH3a0: `klc dump-hir --raw`'s hook C.)
+    crate::dump_hir::hook_c(&prog, diags.list.len());
     // The automatic drops' edges, from what each body drops (milestone I,
     // the fourth and fifth verifications): only for the budget.
     let auto = traits::auto_drop_edges(&prog);
@@ -644,6 +646,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // Literals that can make a live all-zero value of a type with a
     // `Drop` (milestone A, AD30), per instance.
     crate::drops::all_zero_warnings(&prog, diags);
+    // (Hidden, self-hosting SH3a0: `klc dump-hir --raw`'s hook D, what
+    // lowering is given.)
+    crate::dump_hir::hook_d(&prog, diags.list.len());
     Some(prog)
 }
 
