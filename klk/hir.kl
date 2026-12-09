@@ -422,12 +422,13 @@ pub enum BindMode {
 
 // ---- registers --------------------------------------------------------------------
 
-/// `RegAccess`: `field` is `(hi, lo)` when `has_field`.
+/// `RegAccess`: `field` is `(lo, width)`, the field's lowest bit and
+/// width, when `has_field` (klc's order).
 pub struct RegAccess {
     reg: i64,
     has_field: bool,
-    hi: i64,
     lo: i64,
+    width: i64,
     ty: i64,
 }
 

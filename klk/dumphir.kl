@@ -1558,7 +1558,8 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         hir.ExprKind.AssocConst(tr, ts, k) => append(o, " ", c.cn.trait_name(c.t, tr), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), "> ", k),
         hir.ExprKind.Call(f, ts, xs, id) => {
             append(o, " ", c.cn.fname(f), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), "> ");
-            if id >= 0 {
+            // (klc's convention: c0 is none.)
+            if id > 0 {
                 append(o, "id");
             } else {
                 append(o, "noid");

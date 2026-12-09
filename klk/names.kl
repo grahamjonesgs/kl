@@ -216,6 +216,8 @@ pub struct Names {
     f8: bool,
     f8_sig: bool,
     lib_callee: bool,
+    /// `call_id`'s count: the last call id given (0: none yet; klc's
+    /// `CallId(0)` is none).
     call_ids: i64,
     /// Items left pending, in order.
     pending: [dyn]Pending,
