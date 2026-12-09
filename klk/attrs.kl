@@ -1,0 +1,525 @@
+//! attrs.rs: attributes (milestone H's `#[repr]`, Q's `link_section` and
+//! `align`, W's `derive`, X's `allow`). Fixes (the language server's quick
+//! fixes) aren't kept: `klc dump-hir` doesn't print them.
+
+use diag.{Diag, Diags, Span, suggest, starts_with};
+use ast.{Ast, Attr, AttrArg, Ident, List};
+use symtab.{Syms};
+use wide.{Wide};
+
+pub let MAX_ALIGN: i64 = 65536;
+
+/// `Repr`: `packed`, `align` (0 for none).
+pub struct Repr {
+    packed: Option<i64>,
+    align: Option<i64>,
+}
+
+pub struct GlobalAttrs {
+    section: Option<String>,
+    align: Option<i64>,
+}
+
+fn name_of(syms: *const Syms, a: *const Attr) -> str {
+    syms.text(a.name.name)
+}
+
+/// `Diag::did_you_mean`'s help.
+pub fn did_you_mean(d: Diag, name: str, candidates: []const String) -> Diag {
+    match suggest(name, candidates) {
+        Some(s) => d.help(format("did you mean `", s, "`?")),
+        None => d,
+    }
+}
+
+/// The name a `known` entry suggests: `#[repr(C)]` is `repr`.
+fn known_word(k: str) -> String {
+    var i = 0;
+    while i < k.len && (k[i] == '#' || k[i] == '[') {
+        i += 1;
+    }
+    var j = i;
+    while j < k.len && k[j] != '(' && k[j] != ' ' && k[j] != ']' {
+        j += 1;
+    }
+    format(k[i..j])
+}
+
+fn unknown(syms: *const Syms, a: *const Attr, on: str, known: []const str, diags: *Diags) {
+    let n = name_of(syms, a);
+    var list: String = [];
+    var words: [dyn]String = [];
+    for i in 0..known.len {
+        if i > 0 {
+            append(&list, ", ");
+        }
+        append(&list, known[i]);
+        words.push(known_word(known[i]));
+    }
+    let d = Diag.error(a.name.span, format("unknown attribute `", n, "` on ", on)).note(None, format(on, " takes ", list));
+    diags.push(did_you_mean(d, n, words[..]));
+}
+
+fn not_unsafe(syms: *const Syms, a: *const Attr, diags: *Diags) {
+    let n = name_of(syms, a);
+    if let Some(at) = a.unsafe_ {
+        if n != "link_section" {
+            diags.push(
+                Diag.error(at, format("`", n, "` isn't an unsafe attribute"))
+                    .help(format("write it without `unsafe(...)`: `#[", n, "...]`"))
+                    .note(None, format("only `link_section` is written `#[unsafe(...)]`")),
+            );
+        }
+    }
+}
+
+/// `RESERVED_SECTIONS`: a name (with `*`: any section it starts) and why.
+fn reserved_list() -> [32]str {
+    [".init_array*", ".fini_array*", ".preinit_array*", ".ctors*", ".dtors*", ".init", ".fini", ".text*", ".tdata*", ".tbss*", ".data.rel.ro*", ".got*", ".plt*", ".eh_frame*", ".gcc_except_table*", ".dynamic*", ".dynsym*", ".dynstr*", ".hash", ".gnu.hash*", ".gnu.version*", ".rel", ".rela", ".interp*", ".note*", ".debug*", ".zdebug*", ".stab*", ".comment", ".symtab", ".strtab", ".shstrtab"]
+}
+
+fn reserved_why(i: i64) -> str {
+    let before = "the C runtime calls each word in it as a function before `main`";
+    let after = "the C runtime calls each word in it as a function after `main`";
+    let tls = "it holds thread-local data, which isn't addressed as an ordinary variable";
+    let dl = "the dynamic linker reads it";
+    let rel = "the linker reads it as relocations";
+    let dbg = "it holds debugging information, which isn't loaded";
+    match i {
+        0 => before,
+        1 => after,
+        2 => before,
+        3 => before,
+        4 => after,
+        5 => "it holds code the C runtime runs before `main`",
+        6 => "it holds code the C runtime runs after `main`",
+        7 => "it holds the program's code, which isn't writable",
+        8 => tls,
+        9 => tls,
+        10 => "the loader makes it read-only once the program is relocated",
+        11 => "the dynamic linker fills it with addresses",
+        12 => "it holds the code that calls shared libraries",
+        13 => "the unwinder reads it as call-frame information",
+        14 => "the unwinder reads it as exception tables",
+        15 => dl,
+        16 => dl,
+        17 => dl,
+        18 => dl,
+        19 => dl,
+        20 => dl,
+        21 => rel,
+        22 => rel,
+        23 => "it names the program's dynamic linker",
+        24 => "the linker and the loader read it as notes",
+        25 => dbg,
+        26 => dbg,
+        27 => dbg,
+        28 => "it isn't loaded",
+        29 => "it holds the symbol table, which isn't loaded",
+        30 => "it holds the symbol table's names, which aren't loaded",
+        _ => "it holds the section names, which aren't loaded",
+    }
+}
+
+/// `name` or a section named after it (`name.x`).
+fn named_after(name: str, p: str) -> bool {
+    name == p || (starts_with(name, p) && name.len > p.len && name[p.len] == '.')
+}
+
+/// `reserved_section`: the reserved stem and why.
+pub fn reserved_section(name: str) -> Option<Reserved> {
+    let ps = reserved_list();
+    for i in 0..ps.len {
+        let p = ps[i];
+        if p[p.len - 1] == '*' {
+            let stem = p[..p.len - 1];
+            if starts_with(name, stem) {
+                return Some(Reserved { stem: stem, why: reserved_why(i) });
+            }
+        } else if named_after(name, p) {
+            return Some(Reserved { stem: p, why: reserved_why(i) });
+        }
+    }
+    None
+}
+
+pub struct Reserved {
+    stem: str,
+    why: str,
+}
+
+pub fn nobits_section(name: str) -> bool {
+    named_after(name, ".bss") || named_after(name, ".sbss") || named_after(name, ".lbss")
+}
+
+fn pow2_upto(n: Wide, max: i64) -> bool {
+    n.hi == 0 && n.lo != 0 && (n.lo & (n.lo - 1)) == 0 && n.lo <= max as u64
+}
+
+fn wide_text(n: Wide) -> String {
+    var s: String = [];
+    n.udec(&s);
+    s
+}
+
+fn align_arg(tree: *const Ast, name: str, args: List, span: Span, diags: *Diags) -> Option<i64> {
+    if args.len == 1 {
+        if let AttrArg.Int(n, at) = tree.attr_args[tree.ids[args.start]] {
+            if n.hi == 0 && n.lo == 0 {
+                for d in diags.list.iter() {
+                    if !d.warning && d.span.lo == at.lo && d.span.hi == at.hi {
+                        return None;
+                    }
+                }
+            }
+            if !pow2_upto(n, MAX_ALIGN) {
+                let note = if name == "packed" { "for example `packed(2)` or `packed(4)` (C's `#pragma pack(N)`)" } else { "for example `align(8)`, `align(32)` (a cache line) or `align(512)` (an SD sector)" };
+                diags.push(Diag.error(at, format("`", name, "(", wide_text(n), ")`: an alignment must be a power of two from 1 to ", MAX_ALIGN)).note(None, format(note)));
+                return None;
+            }
+            return Some(n.lo as i64);
+        }
+    }
+    diags.error(span, format("`", name, "` takes one integer, the alignment in bytes: `", name, "(16)`"));
+    None
+}
+
+fn is_int_name(n: str) -> bool {
+    n == "u8" || n == "u16" || n == "u32" || n == "u64" || n == "i8" || n == "i16" || n == "i32" || n == "i64"
+}
+
+/// `struct_repr`: a struct's `#[repr(...)]`.
+pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> Repr {
+    var r = Repr { packed: None, align: None };
+    var seen_repr: Option<Span> = None;
+    var packed_at: Option<Span> = None;
+    var align_at: Option<Span> = None;
+    for k in 0..attrs.len {
+        let a = tree.attrs[tree.ids[attrs.start + k]];
+        let n = name_of(syms, &a);
+        if n == "derive" || n == "allow" {
+            continue;
+        }
+        not_unsafe(syms, &a, diags);
+        if n != "repr" {
+            unknown(syms, &a, "a struct", ["#[repr(C)]", "#[repr(packed)]", "#[repr(align(N))]", "#[allow(all_zero_drop)]"][..], diags);
+            continue;
+        }
+        if let Some(prev) = seen_repr {
+            diags.push(Diag.error(a.span, format("a struct takes one `#[repr(...)]`")).note(Some(prev), format("the first is here")).help(format("list them in one: `#[repr(C, packed)]`")));
+            continue;
+        }
+        seen_repr = Some(a.span);
+        let Some(args) = a.args else {
+            diags.push(Diag.error(a.span, format("`#[repr]` needs what to change: `#[repr(packed)]` or `#[repr(align(N))]`")));
+            continue;
+        };
+        if a.value.is_some() {
+            diags.error(a.span, format("`#[repr(...)]` takes no `=`"));
+        }
+        var words: [dyn]i64 = [];
+        var word_spans: [dyn]Span = [];
+        for j in 0..args.len {
+            let arg = tree.attr_args[tree.ids[args.start + j]];
+            let w: Option<Ident> = match arg {
+                AttrArg.Word(w) => Some(w),
+                AttrArg.Call(w, _, _) => Some(w),
+                AttrArg.Int(_, _) => None,
+            };
+            if let Some(w) = w {
+                var dup = -1;
+                for q in 0..words.len {
+                    if dup < 0 && words[q] == w.name {
+                        dup = q;
+                    }
+                }
+                if dup >= 0 {
+                    diags.push(Diag.error(w.span, format("`", syms.text(w.name), "` is given twice in `#[repr(...)]`")).note(Some(word_spans[dup]), format("the first is here")));
+                    continue;
+                }
+                words.push(w.name);
+                word_spans.push(w.span);
+            }
+            match arg {
+                AttrArg.Word(w) => {
+                    let wn = syms.text(w.name);
+                    if wn == "C" {
+                    } else if wn == "packed" {
+                        packed_at = Some(w.span);
+                        r.packed = Some(1);
+                    } else if wn == "align" {
+                        diags.error(w.span, format("`align` takes the alignment in bytes: `#[repr(align(16))]`"));
+                    } else {
+                        var d = Diag.error(w.span, format("`", wn, "` isn't a struct representation klc knows")).note(None, format("a struct takes `C` (its layout is C's already), `packed` and `align(N)`"));
+                        if is_int_name(wn) {
+                            d = d.note(None, format("an enum's tag type is written after its name: `enum E: u8 { ... }`"));
+                        }
+                        diags.push(d);
+                    }
+                }
+                AttrArg.Call(w, inner, span) => {
+                    let wn = syms.text(w.name);
+                    if wn == "packed" {
+                        packed_at = Some(w.span);
+                        r.packed = Some(align_arg(tree, "packed", inner, span, diags).unwrap_or(1));
+                    } else if wn == "align" {
+                        align_at = Some(w.span);
+                        if let Some(n) = align_arg(tree, "align", inner, span, diags) {
+                            r.align = match r.align {
+                                Some(m) => Some(if m > n { m } else { n }),
+                                None => Some(n),
+                            };
+                        }
+                    } else {
+                        diags.push(Diag.error(w.span, format("`", wn, "` isn't a struct representation klc knows")).note(None, format("a struct takes `C` (its layout is C's already), `packed` and `align(N)`")));
+                    }
+                }
+                AttrArg.Int(n, at) => {
+                    diags.push(Diag.error(at, format(wide_text(n), " isn't a struct representation klc knows")).note(None, format("a struct takes `C` (its layout is C's already), `packed` and `align(N)`")));
+                }
+            }
+        }
+    }
+    if let Some(p) = packed_at {
+        if let Some(al) = align_at {
+            diags.push(
+                Diag.error(al, format("a struct can't be both `packed` and `align(N)`"))
+                    .note(Some(p), format("`packed` is here"))
+                    .note(None, format("as in Rust: put the packed struct inside an aligned one, or align the variable (`#[align(N)]`)")),
+            );
+            r.align = None;
+        }
+    }
+    r
+}
+
+fn graphic_name(t: str) -> bool {
+    if t.len == 0 {
+        return false;
+    }
+    for i in 0..t.len {
+        let c = t[i];
+        if c < 0x21 || c > 0x7e || c == '"' || c == '\\' || c == ',' {
+            return false;
+        }
+    }
+    true
+}
+
+/// `global_attrs`: a top-level variable's attributes.
+pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> GlobalAttrs {
+    var g = GlobalAttrs { section: None, align: None };
+    var seen: [dyn]i64 = [];
+    var seen_at: [dyn]Span = [];
+    for k in 0..attrs.len {
+        let a = tree.attrs[tree.ids[attrs.start + k]];
+        let n = name_of(syms, &a);
+        var dup = -1;
+        for q in 0..seen.len {
+            if dup < 0 && seen[q] == a.name.name {
+                dup = q;
+            }
+        }
+        if dup >= 0 {
+            diags.push(Diag.error(a.span, format("`#[", n, "]` is given twice")).note(Some(seen_at[dup]), format("the first is here")));
+            continue;
+        }
+        if n == "link_section" {
+            seen.push(a.name.name);
+            seen_at.push(a.span);
+            if a.unsafe_.is_none() {
+                diags.push(
+                    Diag.error(a.span, format("`link_section` is an unsafe attribute: write `#[unsafe(link_section = \"...\")]`"))
+                        .note(None, format("the section a variable goes in decides what the linker and the loader do with it, which Kl's checks can't see"))
+                        .help(format("wrap it in `unsafe(...)`, as Rust 2024 does: `#[unsafe(link_section = \".dma\")]`")),
+                );
+                continue;
+            }
+            match a.value {
+                Some(v) if a.args.is_none() => {
+                    let text = syms.text(v.sym);
+                    if !graphic_name(text) {
+                        diags.push(Diag.error(v.span, format("a section's name must be printable ASCII without spaces, quotes, backslashes or commas")).note(None, format("for example `#[unsafe(link_section = \".dma\")]`")));
+                    } else if let Some(r) = reserved_section(text) {
+                        diags.push(
+                            Diag.error(v.span, format("a variable can't go in the section `", text, "`: ", r.why))
+                                .note(None, format("`", r.stem, "` and the sections named after it are the toolchain's, even in `unsafe`"))
+                                .help(format("give the section a name of its own, such as `.kl_dma`")),
+                        );
+                    } else {
+                        g.section = Some(format(text));
+                    }
+                }
+                _ => diags.error(a.span, format("`link_section` takes the section's name: `#[unsafe(link_section = \".dma\")]`")),
+            }
+        } else if n == "align" {
+            not_unsafe(syms, &a, diags);
+            seen.push(a.name.name);
+            seen_at.push(a.span);
+            if a.value.is_some() {
+                diags.error(a.span, format("`#[align(N)]` takes the alignment in parentheses, not `=`"));
+                continue;
+            }
+            match a.args {
+                Some(args) => g.align = align_arg(tree, "align", args, a.span, diags),
+                None => {
+                    g.align = None;
+                    diags.error(a.span, format("`#[align]` takes the alignment in bytes: `#[align(32)]`"));
+                }
+            }
+        } else if n == "repr" {
+            not_unsafe(syms, &a, diags);
+            diags.push(Diag.error(a.span, format("`#[repr(...)]` goes on a struct, not on a variable")).help(format("to align a variable, write `#[align(N)]`")));
+        } else {
+            not_unsafe(syms, &a, diags);
+            unknown(syms, &a, "a top-level variable", ["#[unsafe(link_section = \"NAME\")]", "#[align(N)]"][..], diags);
+        }
+    }
+    g
+}
+
+/// `fn_attrs`: is the function `#[intrinsic]` (klc's libraries only)?
+pub fn fn_attrs(tree: *const Ast, syms: *const Syms, attrs: List, library: bool, diags: *Diags) -> bool {
+    var intrinsic = false;
+    for k in 0..attrs.len {
+        let a = tree.attrs[tree.ids[attrs.start + k]];
+        not_unsafe(syms, &a, diags);
+        let n = name_of(syms, &a);
+        if n == "intrinsic" && library {
+            if a.args.is_some() || a.value.is_some() {
+                diags.error(a.span, format("`#[intrinsic]` takes no arguments"));
+            }
+            intrinsic = true;
+        } else if n == "intrinsic" {
+            diags.push(Diag.error(a.span, format("`#[intrinsic]` is for klc's own libraries: klc builds the function's body itself")).help(format("the CPU's intrinsics are in `use cpu;`")));
+            intrinsic = true;
+        } else if n == "repr" || n == "link_section" || n == "align" {
+            diags.push(Diag.error(a.span, format("`#[", n, "]` doesn't go on a function")).note(None, format("`#[repr(...)]` goes on a struct, `#[link_section]` and `#[align]` on a top-level variable")));
+        } else if library {
+            unknown(syms, &a, "a function", ["#[intrinsic]"][..], diags);
+        } else {
+            diags.push(Diag.error(a.name.span, format("unknown attribute `", n, "` on a function")).note(None, format("Kl's functions take no attributes")));
+        }
+    }
+    intrinsic
+}
+
+fn args_text(tree: *const Ast, syms: *const Syms, xs: List, out: *String) {
+    for j in 0..xs.len {
+        if j > 0 {
+            append(out, ", ");
+        }
+        match tree.attr_args[tree.ids[xs.start + j]] {
+            AttrArg.Word(w) => append(out, syms.text(w.name)),
+            AttrArg.Int(n, _) => {
+                let t = wide_text(n);
+                append(out, t[..]);
+            }
+            AttrArg.Call(w, inner, _) => {
+                append(out, syms.text(w.name));
+                append(out, "(");
+                args_text(tree, syms, inner, out);
+                append(out, ")");
+            }
+        }
+    }
+}
+
+/// `attrs::shown`: an attribute as written, `#[repr(C, packed)]`.
+pub fn shown(tree: *const Ast, syms: *const Syms, a: *const Attr) -> String {
+    var s = format(syms.text(a.name.name));
+    if let Some(xs) = a.args {
+        append(&s, "(");
+        args_text(tree, syms, xs, &s);
+        append(&s, ")");
+    }
+    if let Some(v) = a.value {
+        append(&s, " = \"");
+        append(&s, syms.text(v.sym));
+        append(&s, "\"");
+    }
+    if a.unsafe_.is_some() {
+        s = format("unsafe(", s, ")");
+    }
+    format("#[", s, "]")
+}
+
+/// `derives`: the traits `#[derive(...)]` names.
+pub fn derives(tree: *const Ast, syms: *const Syms, attrs: List, on: str, diags: *Diags) -> [dyn]Ident {
+    var out: [dyn]Ident = [];
+    for k in 0..attrs.len {
+        let a = tree.attrs[tree.ids[attrs.start + k]];
+        let n = name_of(syms, &a);
+        if n != "derive" {
+            if on == "an enum" && n != "allow" {
+                not_unsafe(syms, &a, diags);
+                unknown(syms, &a, on, ["#[derive(...)]", "#[allow(all_zero_drop)]"][..], diags);
+            }
+            continue;
+        }
+        not_unsafe(syms, &a, diags);
+        let Some(args) = a.args else {
+            diags.push(Diag.error(a.span, format("`#[derive]` needs the traits to derive: `#[derive(PartialOrd, Ord)]`")));
+            continue;
+        };
+        if a.value.is_some() {
+            diags.error(a.span, format("`#[derive(...)]` takes no `=`"));
+        }
+        for j in 0..args.len {
+            match tree.attr_args[tree.ids[args.start + j]] {
+                AttrArg.Word(w) => {
+                    var prev: Option<Span> = None;
+                    for x in out.iter() {
+                        if prev.is_none() && x.name == w.name {
+                            prev = Some(x.span);
+                        }
+                    }
+                    if let Some(p) = prev {
+                        diags.push(Diag.error(w.span, format("`", syms.text(w.name), "` is derived twice")).note(Some(p), format("the first is here")));
+                        continue;
+                    }
+                    out.push(w);
+                }
+                AttrArg.Int(_, sp) => diags.push(Diag.error(sp, format("`#[derive(...)]` takes the names of traits: `#[derive(PartialOrd, Ord)]`"))),
+                AttrArg.Call(_, _, sp) => diags.push(Diag.error(sp, format("`#[derive(...)]` takes the names of traits: `#[derive(PartialOrd, Ord)]`"))),
+            }
+        }
+    }
+    out
+}
+
+/// `allow_zero`: `#[allow(all_zero_drop)]` (milestone X).
+pub fn allow_zero(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Diags) -> bool {
+    var on = false;
+    for k in 0..attrs.len {
+        let a = tree.attrs[tree.ids[attrs.start + k]];
+        if name_of(syms, &a) != "allow" {
+            continue;
+        }
+        not_unsafe(syms, &a, diags);
+        let Some(args) = a.args else {
+            diags.push(Diag.error(a.span, format("`#[allow]` needs the lint to allow: `#[allow(all_zero_drop)]`")));
+            continue;
+        };
+        if a.value.is_some() {
+            diags.error(a.span, format("`#[allow(...)]` takes no `=`"));
+        }
+        for j in 0..args.len {
+            match tree.attr_args[tree.ids[args.start + j]] {
+                AttrArg.Word(w) => {
+                    let wn = syms.text(w.name);
+                    if wn == "all_zero_drop" {
+                        on = true;
+                    } else {
+                        let d = Diag.error(w.span, format("unknown lint `", wn, "`")).note(None, format("klc has one lint to allow: `all_zero_drop` (an all-zero value of a type with a `Drop` is meant to be \"not live\")"));
+                        let cands: [1]String = [format("all_zero_drop")];
+                        diags.push(did_you_mean(d, wn, cands[..]));
+                    }
+                }
+                AttrArg.Int(_, sp) => diags.push(Diag.error(sp, format("`#[allow(...)]` takes the name of a lint: `#[allow(all_zero_drop)]`"))),
+                AttrArg.Call(_, _, sp) => diags.push(Diag.error(sp, format("`#[allow(...)]` takes the name of a lint: `#[allow(all_zero_drop)]`"))),
+            }
+        }
+    }
+    on
+}
