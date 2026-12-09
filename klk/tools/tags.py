@@ -194,12 +194,44 @@ def sigs_tags(sigs_text, merged_text):
                 if kind in ('fnsig', 'globalsig'):
                     name = name[1:-1]
                 src = items.get(({'struct': 'Struct', 'enum': 'Enum', 'fnsig': 'Fn', 'globalsig': 'Global'}[kind], name))
-                if src and re.search(r'kind: Object\(', src):
+                if src and re.search(r'kind: Object\(', no_bodies(src)):
                     tags.add('SH4b')
                 if src and re.search(r'kind: Qualified\(', src):
                     tags.add('a2')
         tagged.append((key, line, tags))
     return tagged
+
+
+def no_bodies(src):
+    """An item's merged-tree line less every `body: Block { ... }` (its
+    signature's, or a trait's methods' signatures, without what the bodies
+    write; the SH2a2 review's MINOR 4)."""
+    out, i = [], 0
+    while True:
+        j = src.find('body: Block {', i)
+        if j < 0:
+            out.append(src[i:])
+            return ''.join(out)
+        out.append(src[i:j])
+        k, depth, q = j + len('body: Block '), 0, False
+        while k < len(src):
+            ch = src[k]
+            if q:
+                if ch == '\\':
+                    k += 1
+                elif ch == '"':
+                    q = False
+            elif ch == '"':
+                q = True
+            elif ch == '{':
+                depth += 1
+            elif ch == '}':
+                depth -= 1
+                if depth == 0:
+                    k += 1
+                    break
+            k += 1
+        i = k
 
 
 # ---- fns --------------------------------------------------------------------------
