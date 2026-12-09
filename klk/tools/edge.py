@@ -254,6 +254,9 @@ SIGS = {
     'sig_assoc_two_lts.kl': "struct T2<'a, 'b> { s: *'a str, t: *'b str }\ntrait It { type Item; fn get(self) -> i64; }\nimpl<'a, 'b> It for T2<'a, 'b> { type Item = *str; fn get(self) -> i64 { 0 } }\nstruct T3<'a, 'b> { s: *'a str, t: *'b str }\nimpl<'a, 'b> It for T3<'a, 'b> { type Item = Option<*u8>; fn get(self) -> i64 { 0 } }\nfn main() {}\n",
     'sig_lifetimes.kl': "struct V<'a> { s: str }\nstruct T2<'a, 'b> { s: *'a str, t: *'b str }\ntrait Tr { fn f(self) -> i64; }\nimpl<'a: 'static> V<'a> { fn g(self) {} }\nimpl<'a: 'static> Tr for V<'a> { fn f(self) -> i64 { 0 } }\nimpl<'a> T2<'a, 'a> { fn h(self) {} }\nimpl Tr for V<'static> { fn f(self) -> i64 { 1 } }\nimpl V<'b> { fn k(self) {} }\nimpl<'a, 'c> V<'a> { fn m(self) {} }\nstruct T3<'_, 'b> { s: *'b str }\nstruct T4<'a, 'b> { s: *'c str }\nstruct T5<'a> { s: *'c str }\nfn p(x: T2<'static>) {}\nfn q(x: *'a 'b u8) {}\nfn r(x: str<'a, 'b>) {}\nfn s(x: V<'a, 'b>) {}\nimpl<'a> V<'a> { fn n<'a>(self) {} }\nfn u<'a: 'z>(x: *'a u8) {}\nfn main() {}\nstruct Z<'a> { t: T2<'a> }\nstruct Y { s: *'q str }\n",
     'rv3_sub1.kl': 'trait Show { fn show(self) -> i64; }\nstruct P { x: i64 }\nimpl Show for P { fn show(self) -> i64 { self.x } }\nfn pick(a: str, b: str) -> str { a }\nfn main() { }\n',
+    # (Mutant M5: a view as a type argument, refused in an item that isn't
+    # pending; before, only a probe on the reviewer's machine caught it.)
+    'sig_view_type_arg.kl': 'struct W<T> { x: T }\nfn f(w: W<*i64>) -> i64 { 0 }\nfn g(w: Option<W<[]u8>>) {}\nfn main() {}\n',
 }
 FILES.update(SIGS)
 # MAJOR 2: layouts aren't compared yet (SELF_HOSTING_PLAN §11): these

@@ -412,7 +412,8 @@ changes and Graham's decisions of 2026-12-08/09). SH2a0 is klc's change alone, p
 
 ## 11. SH2a1 as built (2026-12-09)
 
-Branch `sh2` (on SH2a0, merged as main cd0097a). Design R7's step a1: names' collection without the
+Branch `sh2` (on 998f276, SH2a0-fix-3; main's merge commit cd0097a isn't in it, and sh2 merges
+onto it cleanly). Design R7's step a1: names' collection without the
 traits. klc isn't changed (SH3a0 owns src/dump_hir.rs meanwhile).
 
 - **klk, new files:** types.kl (types.rs less `LlLayouts`: the interner, `type_name`, `subst`, the
@@ -439,15 +440,75 @@ traits. klc isn't changed (SH3a0 owns src/dump_hir.rs meanwhile).
   dump numbers instances, functions and parameters in the order its trait steps make them, so the
   comparison is per item, keyed by name: declared structs and enums, functions with their regions,
   globals, type parameters, devices and registers line by line less the id; klk's instances must be
-  among klc's; the methods, name tables, `main`, `broken`, `layouts_ready` and `expansion_edges`
-  less the pending or trait functions' entries; the diagnostics exactly, or, when the program has a
-  pending item of its own or klc reports in a library, klk's must be among klc's. Pending items
-  aren't compared, and R2's check (klk/tools/tags.py, from klc's dumps) fails any pending item whose
-  tags don't hold its reason. Run on the programs, the review probes, the edge files, every 8th
-  mutant and the KLC_NO_I_LIBS/KLC_NO_J_LIBS slice.
+  among klc's (one way: klc's trait steps make more), and no id is compared but the declared
+  structs' and enums' (`struct-id`, `enum-id`, exactly), until SH2a2's whole `--sigs` and SH2d's id
+  tables (SH3 lowers in klc's id order); the methods, name tables, `main`, `broken`, `layouts_ready`
+  and `expansion_edges` less the pending or trait functions' entries. Pending items aren't compared,
+  and R2's check (klk/tools/tags.py, from klc's dumps) fails any pending item whose tags don't hold
+  its reason. Run on the programs, the review probes, the edge files, every 8th mutant and the
+  KLC_NO_I_LIBS/KLC_NO_J_LIBS slice. The diagnostics, as built, were compared as a subset in a
+  program with a pending item of its own; SH2a1-fix makes that per item (below).
 - **Result (oracle.sh, 2026-12-09):** 48,584 comparisons, all equal except the recorded pattern-depth
   difference (limit 21, now listed for `sigs` too): tokens 7,540, ast 21,821, modules 5,502, merged
   5,502, sigs 8,219. In `sigs`: 112,114 functions and 114,229 declared types compared; 13,749 of the
-  programs' own functions pending (the libraries' trait `impl` methods are pending in every
-  program); 3,335 programs' diagnostics compared exactly, 2,640 as a subset; R2's check passes on
-  every pending item. klk is 27,659 lines of Kl in 24 files; klc builds it in about 9 s.
+  programs' own 31,785 functions pending (43%; R2's tags allow 14,320; 6,789 of the 13,749 only for a
+  bound), and the libraries' trait `impl` methods pending in every program; 3,335 diagnostics
+  compared exactly, over the 5,578 inputs compared exactly (1,803 of them with a diagnostic), and
+  2,640 inputs compared as a subset, in which 504 of klc's diagnostics were excused; R2's check
+  passes on every pending item. klk is 27,659 lines of Kl in 24 files; klc builds it in about 9 s.
+  (Numbers corrected by the built review's NIT 1.)
+
+### SH2a1-fix (the built review, 2026-12-09)
+
+The built review (~/.cache/kl-sh2a1-built-review/review.md): 0 BLOCKER, 2 MAJOR, 4 MINOR, 6 NIT,
+mergeable after the fixes. Fixed on `sh2` in SH2a1-fix-1 to -3; no klc change.
+
+- **MAJOR 1, diagnostics per item** (R3): a klc diagnostic klk lacks is excused only when it, or a
+  note of it, lies in the extent (klc's merged tree) of an item klk lists as pending, or it is "the
+  program has no `main` function" held back while an item of the program's own is pending. Every
+  other diagnostic is compared exactly, in klc's order and count, in every program; the review's
+  sub1.kl (a refusal of a non-pending function in a program with a trait) is now caught. A struct's
+  or enum's `#[derive]` is a trait step's: klk lists it `pending a2 derive NAME` (its item is still
+  compared).
+- **MAJOR 2, layouts aren't gated yet.** klc's `--sigs` prints no sizes, alignments or offsets, and
+  klc isn't changed in SH2a1, so types.kl's `size_align`, `record_layout` and the enum layouts are
+  compared only through what they refuse ("too large"). Mutant M3 (a record's alignment taken from
+  its last field) passes the gate today. A layout corpus is in the edge files (edge.py `LAYOUT`:
+  records with padding, nesting, arrays, tuples, enums with payloads, `Option` and `Result`,
+  `#[repr(packed)]`, `packed(2)`, `align(N)`, unions, bitfields, generic instances, sizes near 1 TiB;
+  each `main` prints `size_of`, `align_of` and `offset_of`): SH2b2's hook-A comparison will catch
+  layouts through klc's folded constants, or SH3a0's dump if it prints per-type layouts, whichever
+  lands first. Until then M3 isn't killed; the path that kills it is recorded here when it lands.
+- **MINOR 1, site coverage:** the sigs form reports the message sites of names.rs,
+  names/regions.rs and attrs.rs from klc's `sites` (a `#[track_caller]` function's site by its
+  message, as its line is its caller's), and `--coverage-exit` fails on any not reached nor listed.
+  Edge files (edge.py `SIGS`) reach 66 more, among them m2_around.kl, which kills mutant M2; the 7
+  left are in klk/tools/unreachable.txt with their reasons (the parser never builds them, or only
+  klc's libraries could). An edge file's first line `// sigs-flags: ...` passes dump-hir's flags
+  (`--target klausscpu-none`, `--lib`).
+- **MINOR 2:** klk prints `f8` and `marks lt2u` (R1's a1 answers). The marks, `j_lazy` and the
+  promoted entries are compared over klk's types in klc's order; F8 exactly, or klk's `true` implying
+  klc's while an item of the program's own is pending.
+- **MINOR 3:** an `impl N` label must be one of klc's `impl-id`s, a `derive N` one of klc's items
+  with `#[derive]`; the bounds tag matches a type parameter's bounds, not a lifetime's (`'b: 'a`).
+- **MINOR 4, a recorded difference:** klc's `size_align` multiplies an array's size in u128 without
+  saturating, so `[2^60][2^60][2^60]u8` is 0 bytes in klc (a soundness hole, OPEN_ITEMS) and too large
+  in klk, which saturates (`wide.mul_cap`). klk is right; huge.kl (and the review's huge2, huge3) are
+  in edge.KNOWN until klc is fixed.
+- **NITs:** 1 the numbers above; 2 the branch base above; 3 hir.kl has `shown_msg` and
+  `Program.regs`; 4 limit 27 reworded (a *writable* borrow); 5 the one-way instances and the ids
+  above; 6 the decisions' costs (OPEN_ITEMS' SH2a1 row).
+- **Result (oracle.sh --coverage-exit, 2026-12-09):** exit 0. 48,745 comparisons, all equal but the
+  recorded differences (the pattern depth, limit 21; huge.kl, huge2.kl, huge3.kl): tokens 7,579, ast
+  21,860, modules 5,524, merged 5,524, sigs 8,258. In `sigs`: 112,649 functions and 114,793 declared
+  types compared; 13,761 of the programs' own 31,883 functions pending; 4,091 diagnostics compared
+  exactly in 2,176 of 8,255 inputs, and 513 of klc's excused in 265 inputs (35 of them the held-back
+  "no `main`"). Message sites: lexer 15/15, parser 186 + 18 listed, loader 8/8, merge 15/15,
+  names.rs 117 + 2 listed, names/regions.rs 27 + 1, attrs.rs 27 + 4, none missing. (One edge file
+  added after the run, sig_view_type_arg.kl, is equal in every form.)
+- **The review's mutants, on a scratch copy of the fix's klk, through the sigs form:** M1 fails it
+  (tests/fail/modules_unknown_types), M2 (m2_around.kl), M4 (tests/fail/union_decl_errors.kl), M5
+  (sig_view_type_arg.kl, and the earlier review's probe f03_zip_alias_fn.kl), M6
+  (tests/run/array_sum.kl); a klk that skips the several-views refusal fails it on sub1.kl and on
+  tests/fail. M3 waits for the layout path (MAJOR 2 above).
+
