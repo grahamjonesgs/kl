@@ -689,7 +689,7 @@ fn fl_new(fid: i64) -> Fl {
 /// method on them (each is called once), making its frame, which every
 /// level of the recursion holds, their size too: called through these
 /// values, which it can't see through (Kl has no `noinline`, OPEN_ITEMS
-/// §1h 34). SH3d1's built review, MINOR 2.
+/// §1h 38). SH3d1's built review, MINOR 2.
 struct Outlined {
     st_assign: fn(*Lw, i64, i64, i64),
     st_compound: fn(*Lw, BinOp, i64, i64),
@@ -3906,7 +3906,7 @@ impl Lw {
 }
 
 /// `v.extend(xs)`, which Kl refuses for a view's elements (a type parameter
-/// stands for a type that can be stored: OPEN_ITEMS §1h 35).
+/// stands for a type that can be stored: OPEN_ITEMS §1h 39).
 fn push_all(v: *[dyn]i64, xs: []const i64) {
     for i in 0..xs.len {
         v.push(xs[i]);
@@ -5408,7 +5408,7 @@ impl Lw {
     // program's `match`es nest in arm bodies (klc lowers 6,000 levels). Kl's
     // frames hold every local of every path (no lifetime markers, OPEN_ITEMS
     // §1h 22), and LLVM inlines a method called once, so the work off that
-    // path is done by methods called through `self.o` (§1h 34), and the
+    // path is done by methods called through `self.o` (§1h 38), and the
     // match's state is on the heap (`f.ms`): match_expr and arm keep only
     // what the recursion needs. (SH3d1's built review, MINOR 2;
     // stage-edge/match6000.kl.)
@@ -6268,7 +6268,7 @@ impl Lw {
         append(&self.f.body, "icmp eq ptr ", p, ", null\n");
         let some = self.vline();
         append(&self.f.body, "icmp ne i64 ", n, ", 0\n");
-        // (lower.rs's `null`: a keyword in Kl, OPEN_ITEMS §1h 36.)
+        // (lower.rs's `null`: a keyword in Kl, OPEN_ITEMS §1h 40.)
         let isnul = self.vline();
         append(&self.f.body, "and i1 ", isnull, ", ", some, "\n");
         let ok2 = self.new_label("ptr.ok");

@@ -916,11 +916,11 @@ Branch `sh3` from main 49c9607 (SH3a1 merged). klk only; klc untouched. The desi
     clean.
 - **Kl limits met** (worked around, for SH4's list; corrected by SH3d1-fix, MINOR 4):
   - no bindings in `|` patterns (OPEN_ITEMS §1h 24; such arms split, each commented);
-  - `null` is a keyword (§1h 36), and `types`, `wide` can't name a local where the module is
+  - `null` is a keyword (§1h 40), and `types`, `wide` can't name a local where the module is
     used (§1h 29);
-  - `v.extend(view)` refused (§1h 35; `push_all`);
+  - `v.extend(view)` refused (§1h 39; `push_all`);
   - a big function's frame is the sum of its paths' locals (§1h 22), and LLVM inlines a method
-    called once (no `noinline`, §1h 34): see MINOR 2 below.
+    called once (no `noinline`, §1h 38): see MINOR 2 below.
   - (As built this list also said "a method returning a view of `self` blocks later `var` calls":
     not a limit. `-> str<'static>` says the view isn't of `self`, as Rust's `&'static str`;
     `align_of_addr` now returns one.)
@@ -957,12 +957,12 @@ found), fixed on 2d83b92:
   klk's 8 MB stack, as klc lowers them: stage-edge/chain6000.kl (a method chain), match6000.kl
   (`match` nested in arm bodies, flat patterns) and nmatch6000.kl (non-flat patterns), byte-identical
   unscrambled and scrambled; hirio's round trip on them equal three ways. Splitting alone didn't
-  shrink the frames: LLVM inlines a method called once (§1h 34). The work off the recursions'
+  shrink the frames: LLVM inlines a method called once (§1h 38). The work off the recursions'
   paths is called through function values (`Lw.o`, `Outlined`), and a `match`'s state lives on
   the heap (`Fl.ms`). Frames per level (clang `-fstack-usage` on klk's IR): a method chain 1,072
   bytes (expr 392, ex_block 184, block 328, stmt 168; stmt was 744), a `match` 624 (expr 392,
   match_expr 232 with arm inlined; was 2,744), deep6000's 1,296 (expr, binary).
-- **MINOR 4:** §22's limits corrected (above); OPEN_ITEMS §1h 34–36 added (no `noinline`,
+- **MINOR 4:** §22's limits corrected (above); OPEN_ITEMS §1h 38–40 added (no `noinline`,
   `v.extend(view)`, `null`); each workaround site commented.
 - **NIT 1:** `d2-print` gone from `fn_tags`, the accepted reasons and lower.kl's doc. **NIT 2:**
   `klk stage` on a dump whose hook wasn't reached says so (exit 2), not a panic. **NIT 3:** above.
