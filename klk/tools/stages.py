@@ -23,6 +23,25 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         files (`Program.texts`) from the program's directory, where klc
         dumped, and lib/, checked by their digests. --keep DIR keeps the
         dumps that differ, with klk's output beside them.
+    stages.py lowershare [--klc K] [--every N] [FILE...]
+        SH3d1's pending share, expected from klc's D dumps (Revision 1,
+        R7): each reached function with a body, tagged by the features of
+        a later step it has (`fn_tags`): SH4b's (dyn, a register, an
+        atomic, wait, critical, an intrinsic call, a handler) and d2's (a
+        print of anything but integers, bool and str; a call of a C
+        function). Prints the shares: functions d1 must lower, and those it
+        may leave pending, by tag.
+    stages.py lower --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
+        SH3d's oracle: for each program and target whose hook D is reached,
+        `klk stage lower --from-dump D` against `klc build --emit-ll`, by
+        R3's rules (`ir`): klk's type definitions each equal klc's, its
+        globals, functions, declarations and attribute groups
+        sub-multisets of klc's. klk names each function it leaves out
+        (`pending F<id> REASON` on stderr); a REASON must be one of the
+        function's tags in klc's D dump (`fn_tags`), else the program
+        fails. Unscrambled and with each seed (default 1,2), the IR must
+        be the same. Counts: functions equal, pending (by reason) and
+        differing.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -255,6 +274,238 @@ def first_diff(a, b):
     return ''
 
 
+FN_LINE = re.compile(r'^fn (\d+) "((?:[^"\\]|\\.)*)" .* abi (\w+)')
+SH4B_KINDS = {'DynCall': 'dyn', 'Unsize': 'dyn', 'RegRead': 'reg', 'RegWrite': 'reg', 'RegCompound': 'reg',
+              'RegWait': 'wait', 'WaitShared': 'wait', 'WaitPoll': 'wait', 'Atomic': 'atomic',
+              'IrqDisable': 'critical', 'IrqRestore': 'critical'}
+SCALAR = re.compile(r'^(i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|bool|str)$')
+
+
+def nodes(text):
+    """The expression nodes of a dump's text: (kind, type text, position of
+    the node's `(`), with each node's end; strings and the type texts
+    skipped."""
+    out, stack, i, n = [], [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == '\\' else 1
+            i += 1
+            continue
+        if ch == '(':
+            m = re.match(r'\(([A-Z][A-Za-z]*) :', text[i:i + 40])
+            if m:
+                j = text.find(' @', i + m.end())
+                node = [m.group(1), text[i + m.end():j], i, None, []]
+                if stack:
+                    stack[-1][4].append(node)
+                out.append(node)
+                stack.append(node)
+                i = j
+                continue
+            stack.append(None)
+        elif ch == ')':
+            if stack:
+                x = stack.pop()
+                if x is not None:
+                    x[3] = i
+        i += 1
+    return out
+
+
+def fn_tags(dump):
+    """For each reached function with a body in a D dump: the set of the
+    later steps' features it has (empty: SH3d1 must lower it)."""
+    lines = dump.split('\n')
+    abi, blocks, cur, reached, handlers = {}, {}, None, set(), set()
+    for ln in lines:
+        m = FN_LINE.match(ln)
+        if m:
+            cur = int(m.group(1))
+            abi[cur] = m.group(3)
+            blocks[cur] = [ln]
+            continue
+        if ln.startswith('  ') and cur is not None:
+            blocks[cur].append(ln)
+            continue
+        cur = None
+        if ln.startswith('reached '):
+            reached = set(int(x) for x in re.findall(r'\d+', ln.split('[', 1)[1]))
+        elif ln.startswith('handler '):
+            handlers.add(int(re.search(r' func F(\d+)', ln).group(1)))
+    out = {}
+    for f in sorted(reached):
+        if abi.get(f) != 'Kl' and not (abi.get(f) or '').startswith('Export'):
+            continue
+        text = '\n'.join(blocks[f])
+        tags = set()
+        if f in handlers:
+            tags.add('sh4b-handler')
+        if re.search(r'\bdyn R\d', text):
+            tags.add('sh4b-dyn')
+        for k, ty, at, end, kids in nodes(text):
+            if k in SH4B_KINDS:
+                tags.add('sh4b-' + SH4B_KINDS[k])
+            elif k in ('Call', 'FuncRef'):
+                m = re.match(r'\((?:Call|FuncRef) :.*? @\d+-\d+ F(\d+)', text[at:at + 400])
+                g = int(m.group(1)) if m else None
+                if abi.get(g) == 'Intrinsic':
+                    tags.add('sh4b-intrinsic')
+                elif (abi.get(g) or '').startswith('Extern'):
+                    tags.add('d2-ffi')
+            elif k == 'Print':
+                if any(not SCALAR.match(kid[1]) for kid in kids):
+                    tags.add('d2-print')
+        out[f] = tags
+    return out
+
+
+def lowershare(a):
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    jobs = jobs[::a.every]
+
+    def one(job):
+        p, o = job
+        rc, out, err = dump(a.klc, p, o, 'D')
+        if rc != 0:
+            return None
+        return fn_tags(out.decode(errors='replace'))
+
+    total, d1, by, progs, progs_d1 = 0, 0, collections.Counter(), 0, 0
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for r in ex.map(one, jobs):
+            if r is None:
+                continue
+            progs += 1
+            if all(not t for t in r.values()):
+                progs_d1 += 1
+            for f, t in r.items():
+                total += 1
+                if not t:
+                    d1 += 1
+                for x in t:
+                    by[x] += 1
+    print(f'{progs} programs x targets reach D: {progs_d1} with nothing pending; {total} functions: d1 lowers {d1} '
+          f'({100 * d1 / max(total, 1):.1f}%), may leave {total - d1} pending')
+    for k, v in by.most_common():
+        print(f'  {k}: {v}')
+    return 0
+
+
+def lower(a):
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
+    jobs = jobs[::a.every]
+    seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
+    tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-lower-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+
+    def one(k):
+        p, o = jobs[k]
+        rc, dd, err = dump(a.klc, p, o, 'D')
+        if rc != 0:
+            return k, 'not reached', None
+        r = subprocess.run([a.klc, 'build', os.path.basename(p), '--emit-ll', '-o', '-'] + o, cwd=os.path.dirname(p),
+                           capture_output=True, timeout=300, preexec_fn=limit)
+        if r.returncode != 0:
+            return k, 'klc build failed', r.stderr[:200]
+        ref = r.stdout.decode(errors='replace')
+        f = os.path.join(tmp, f'{k}.D')
+        open(f, 'wb').write(dd)
+        tags = fn_tags(dd.decode(errors='replace'))
+        first = None
+        res = None
+        for s in seeds:
+            cmd = [a.klk, 'stage', 'lower', '--from-dump', f, '--src-dir', os.path.dirname(p),
+                   '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
+            try:
+                q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
+            except subprocess.TimeoutExpired:
+                return k, 'klk timed out', s
+            if q.returncode != 0:
+                if a.keep:
+                    open(f + '.err', 'wb').write(q.stderr)
+                return k, 'klk failed', (s, q.stderr[-300:])
+            if first is None:
+                first = q.stdout
+                pend = collections.Counter()
+                bad = []
+                for ln in q.stderr.decode(errors='replace').split('\n'):
+                    m = re.match(r'pending F(\d+) (\S+)', ln)
+                    if m:
+                        fid, why = int(m.group(1)), m.group(2)
+                        pend[why] += 1
+                        if why not in tags.get(fid, set()):
+                            bad.append(f'F{fid} pending {why}, tags {sorted(tags.get(fid, set()))}')
+                A, B = norm(ref), norm(q.stdout.decode(errors='replace'))
+                errs = []
+                for t, v in B[0].items():
+                    if t not in A[0]:
+                        errs.append(f'type {t} not in klc\'s IR')
+                    elif A[0][t] != v:
+                        errs.append(f'type {t}: klc {A[0][t]} klk {v}')
+                if A[4] != B[4]:
+                    errs.append(f'header: klc {A[4]} klk {B[4]}')
+                for what, ia in (('global', 1), ('function', 2), ('declaration', 3), ('attribute group', 5)):
+                    extra = B[ia] - A[ia]
+                    for x in extra:
+                        errs.append(f'{what} not in klc\'s IR: {x[:300]}')
+                if not pend and not any(l.startswith('pending ') for l in q.stderr.decode(errors='replace').split('\n')):
+                    # Nothing pending: every function but the helpers
+                    # (`@kl.eq.N`, ..., whose bodies are SH3d2's) is there.
+                    want = collections.Counter({k: v for k, v in A[2].items() if not HELPER_DEF.match(k)})
+                    for x in want - B[2]:
+                        errs.append(f'function missing in klk\'s IR: {x[:300]}')
+                nf = sum(B[2].values())
+                ident = q.stdout.decode(errors='replace') == ref
+                res = (nf, pend, bad, errs, ident)
+                if (bad or errs) and a.keep:
+                    open(f + '.ll', 'wb').write(q.stdout)
+                    open(f + '.klc.ll', 'w').write(ref)
+            elif q.stdout != first:
+                return k, 'seed differs', s
+        if not ((res[2] or res[3]) and a.keep):
+            os.unlink(f)
+        return k, 'ok', res
+
+    tally, pend, nf, ident, bad = collections.Counter(), collections.Counter(), 0, 0, []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for k, what, x in ex.map(one, range(len(jobs))):
+            if what != 'ok':
+                tally[what] += 1
+                if what != 'not reached':
+                    bad.append((jobs[k], what, x))
+                continue
+            n, pd, unj, errs, idn = x
+            tally['compared'] += 1
+            nf += n
+            pend += pd
+            ident += idn
+            if unj or errs:
+                tally['differ'] += 1
+                bad.append((jobs[k], 'differs', (unj + errs)[:6]))
+    print(f'{len(jobs)} programs x targets: compared {tally["compared"]} (not reached {tally["not reached"]}); '
+          f'byte-identical {ident}; differ {tally["differ"]}; klk failed {tally["klk failed"]}, timed out '
+          f'{tally["klk timed out"]}, seed differs {tally["seed differs"]}, klc build failed {tally["klc build failed"]}')
+    print(f'functions klk lowered: {nf}; pending: {sum(pend.values())} ' + ' '.join(f'{k}:{v}' for k, v in pend.most_common()))
+    for (p, o), what, x in bad[:a.max_show]:
+        print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
+        if isinstance(x, list):
+            for e in x:
+                print('      ', e[:300])
+        else:
+            print('      ', str(x)[:300])
+    if not a.keep:
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
+    return 1 if bad else 0
+
+
 def f8r9(a):
     tot_f, tot_r, tot_n = 0, 0, 0
     for f in a.files:
@@ -281,6 +532,7 @@ def f8r9(a):
 # ---- the IR ------------------------------------------------------------------
 
 NUMBERED = re.compile(r'@(kl\.(?!sink\b)[a-z_]+)\.\d+\b')
+HELPER_DEF = re.compile(r'define [^@]*@kl\.(?!sink\b)[a-z_]+\.#\(')
 CONST = re.compile(r'@\.(str|strv|loc)\.\d+\b')
 
 
@@ -388,6 +640,21 @@ def main():
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('lowershare')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('files', nargs='*')
+    s = sub.add_parser('lower')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--seeds', default='1,2')
+    s.add_argument('--keep', metavar='DIR')
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -405,7 +672,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
 
 
 if __name__ == '__main__':
