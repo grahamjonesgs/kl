@@ -3240,6 +3240,11 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   unterminated `'\é` "unexpected character `?`" (a 1-byte span). The escape is now the whole
   character: "unknown escape `\é`" alone. klk/lexer.kl follows (its `latin1` helper goes).
   tests/fail/lexer_escape_utf8.kl.
+- **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
+  missing features. Left for Graham: "the bound is here" points at the parameter's declaration even when
+  the unmet bound is in a `where` (§1h item 5's note; a span per written bound, ~50–80 lines, changes
+  those programs' notes); an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
+  `hash.kl` with `collections`) fails closed only where names clash: README now says so.
 
 ## 2. Open: the language
 
