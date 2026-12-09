@@ -844,6 +844,10 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
   - **NITs:** the numbered `strs1`..`strs12` are one shadowed `strs` (3); `RegWait.within_ms` holds
     klc's `scale`, the timeout's unit in ms (1 or 1000), not a time: said at hirio's reader (5;
     hir.kl's field comment is SH2's to change).
+  - Checks of the fix: the round trip on the whole corpus, the guide's programs and stage-edge/,
+    unscrambled and with seeds 1 and 2: 6,014 programs × targets, 18,042 dumps (hook reached
+    13,642, not 4,400), all byte-equal three ways, each with its source files read and checked;
+    `klc test klk/main.kl` 20 passed (5 hirio's); `klc fmt --check klk` clean.
   - Waiting on SH2b1's merge: MINOR 1 (`RegAccess` as `(lo, width)`), MINOR 6 (the plain-printer
     cross-check in `stages.py roundtrip`), NIT 1 (`types.K_*`), NIT 2 (`lt2x_now` in hir.kl) and
     NIT 4 (one printer or two).
