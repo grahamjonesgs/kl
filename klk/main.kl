@@ -14,6 +14,7 @@ use modules;
 use merge;
 use types;
 use hir;
+use ovf;
 
 let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n";
 
