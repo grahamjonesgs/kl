@@ -392,6 +392,10 @@ def source_tags(text):
         alts.append(rb'==|!=')
     if re.search(rb'^impl\b[^\n{]*?\b(?:PartialOrd|Ord)\b', src, re.M):
         alts.append(rb' (?:<=|>=|<|>) ')
+    # `?` converting an error with a user `From` (option.rs `try_expr`'s
+    # implicit call: c's).
+    if re.search(rb'^impl\b[^\n{]*?\bFrom\s*<', src, re.M):
+        alts.append(rb'[\w)\]]\?')
     c_names = re.compile(b'|'.join(alts)) if alts else None
     # A struct's field of a `dyn` type: the struct is pending SH4b in klk
     # (klc's `{error}` when the trait is unknown), and so is a use of it.

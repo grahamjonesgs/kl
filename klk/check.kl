@@ -26,6 +26,7 @@ use attrs;
 use uses;
 use cover;
 use dump;
+use traits;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -2420,10 +2421,7 @@ impl Ck {
             ast.ExprKind.Tuple(xs) => self.tuple_lit(xs, expected, span),
             ast.ExprKind.LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
             ast.ExprKind.Range(lo, hi, inclusive) => self.range_lit(lo, hi, inclusive, expected, span),
-            ast.ExprKind.Try(_) => {
-                self.pending("b2");
-                self.err(span)
-            }
+            ast.ExprKind.Try(x) => self.try_expr(x, expected, span),
             ast.ExprKind.WaitChange(_) | ast.ExprKind.Critical(_) => {
                 self.pending("SH4b");
                 self.err(span)
@@ -2500,9 +2498,7 @@ impl Ck {
             return self.err(span);
         }
         if names.builtin_variant(ns).is_some() {
-            // (`bare_variant`: b2's.)
-            self.pending("b2");
-            return self.err(span);
+            return self.bare_variant(ns, false, ast.List { start: 0, len: 0 }, expected, span);
         }
         let k = self.g.key_sym(ns, span);
         if self.g.global_ids.get(&k).is_some() {
@@ -5962,8 +5958,7 @@ impl Ck {
         }
         let ns = format(self.text(n));
         if names.builtin_variant(ns[..]).is_some() {
-            // (`bare_variant`: option.rs, b2's.)
-            return self.pend_args("b2", args, span);
+            return self.bare_variant(ns[..], true, args, expected, span);
         }
         let k = self.g.key_sym(ns[..], cspan);
         if self.g.global_ids.get(&k).is_some() {
@@ -9923,5 +9918,256 @@ impl Ck {
         let ln = self.hir.list([0, 1][..]);
         let lx = self.hir.list([a, b][..]);
         self.mk(hir.ExprKind.StructLit(ln, lx), rt, span)
+    }
+}
+
+impl Ck {
+    /// option.rs `bare_variant`: `Some(x)`, `None`, `Ok(x)` or `Err(e)`
+    /// (`has_args` false when written without parentheses).
+    fn bare_variant(var self, n: str, has_args: bool, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let b = names.builtin_variant(n).unwrap();
+        let vi = if n == "None" || n == "Ok" { 0 } else { 1 };
+        let holds = n != "None";
+        if has_args && !holds {
+            self.error(span, format("`None` holds no value; write it without `()`"));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        if !has_args && holds {
+            self.error(span, format("`", n, "` holds a value: write `", n, "(x)`"));
+            return self.err(span);
+        }
+        if has_args && args.len != 1 {
+            self.error(span, format("`", n, "` holds one value, but ", args.len, " were given"));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        var want: Option<i64> = None;
+        if let Some(e) = expected {
+            if let Some((eb, id)) = self.builtin_of(e) {
+                if eb == b {
+                    want = Some(id);
+                }
+            }
+        }
+        let Some(id) = want else {
+            if n == "Some" {
+                let x = self.expr(self.ids_at(args, 0), None);
+                let xt = self.ty_of(x);
+                if xt == types.NEVER {
+                    return x;
+                }
+                if xt == types.ERROR {
+                    return self.err(span);
+                }
+                let l = self.g.tys.list([xt][..]);
+                let t = self.g.generic(types.Builtin.Option, l, span, &self.diags);
+                let Type.Tagged(id) = self.g.tys.ty(t) else { return self.err(span) };
+                let xl = self.hir.list([x][..]);
+                return self.mk(hir.ExprKind.Variant(id, 1, xl), t, span);
+            }
+            if has_args {
+                self.exprs_none(args);
+            }
+            if let Some(e) = expected {
+                if self.g.tys.contains_error(e) {
+                    return self.err(span);
+                }
+                if !self.g.tys.is_flexible(e) {
+                    let msg = format("mismatched types: expected ", self.show(e), ", found `", n, "`, a variant of `", b.name(), "`");
+                    self.error(span, msg);
+                    return self.err(span);
+                }
+            }
+            let (what, example) = match b {
+                types.Builtin.Option => (format("which `Option` type `", n, "` is here"), format("`let x: Option<i64> = None;`")),
+                types.Builtin.Result => (format("which `Result` type `", n, "(...)` is here: it needs both the value's type and the error's"), format("`let r: Result<i64, text.ParseError> = ", n, "(...);`")),
+            };
+            self.diags.push(Diag.error(span, format("can't tell ", what))
+                .note(None, format("`None`, `Ok(x)` and `Err(e)` take their type from where they are used: a variable's declared type, a parameter, the function's result, or the other branch of an `if` or `match`"))
+                .help(format("give the variable a type: ", example)));
+            return self.err(span);
+        };
+        let et = self.g.tys.mk(Type.Tagged(id));
+        var vals: [dyn]i64 = [];
+        if has_args {
+            let ft = self.g.tys.elems(self.g.tys.enums[id].variants[vi].fields)[0];
+            vals.push(self.expr_into(self.ids_at(args, 0), ft, dest(DestKind.Other)));
+        }
+        let vl = self.hir.list(vals[..]);
+        self.mk(hir.ExprKind.Variant(id, vi, vl), et, span)
+    }
+}
+
+impl Ck {
+    /// option.rs `programs_type`.
+    fn programs_type(var self, t: i64) -> bool {
+        let Some(h) = self.g.tys.head_of(t) else { return false };
+        let Some(m) = traits.module_of_head(&self.g, h) else { return false };
+        m < self.g.mods.list.len && !self.g.mods.list[m].builtin
+    }
+
+    /// option.rs `from_writable`.
+    fn from_writable(var self, se: i64, re: i64) -> bool {
+        let plain = match self.g.tys.ty(re) {
+            Type.Struct(id) => id < self.g.tys.structs.len && self.g.tys.structs[id].params.len == 0 && self.g.tys.structs[id].inst.is_none() && self.g.tys.structs[id].generic.is_none() && !self.g.tys.structs[id].tuple,
+            Type.Enum(id) => id < self.g.tys.enums.len && self.g.tys.enums[id].params.len == 0 && self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none(),
+            Type.Tagged(id) => id < self.g.tys.enums.len && self.g.tys.enums[id].params.len == 0 && self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none(),
+            _ => false,
+        };
+        let simple = self.g.tys.is_int(re) || re == types.BOOL || re == types.F64 || re == types.STRING;
+        (self.programs_type(re) && plain) || (self.programs_type(se) && simple)
+    }
+
+    fn variant_field(self, eid: i64, vi: i64) -> i64 {
+        self.g.tys.elems(self.g.tys.enums[eid].variants[vi].fields)[0]
+    }
+
+    /// option.rs `try_expr`: `x?`.
+    fn try_expr(var self, x: i64, expected: Option<i64>, span: Span) -> i64 {
+        let ret = self.f.ret;
+        let fb = self.builtin_of(ret);
+        var hint: Option<i64> = None;
+        if let Some((b, rid)) = fb {
+            if let Some(t) = expected {
+                if !self.g.tys.is_flexible(t) && !self.g.tys.contains_error(t) && t != types.UNIT {
+                    var args: [dyn]i64 = [];
+                    args.push(t);
+                    if b == types.Builtin.Result {
+                        args.push(self.variant_field(rid, 1));
+                    }
+                    var owns = false;
+                    var views = false;
+                    for a in args.iter() {
+                        owns = owns || self.g.tys.owns(*a);
+                        views = views || self.g.tys.view_like(*a);
+                    }
+                    if !(owns && views) {
+                        let l = self.g.tys.list(args[..]);
+                        let id = self.g.tys.intern_enum(b, l);
+                        hint = Some(self.g.tys.tagged(id));
+                    }
+                }
+            }
+        }
+        let s = self.expr(x, hint);
+        let st = self.ty_of(s);
+        if self.g.tys.is_flexible(st) {
+            return s;
+        }
+        if self.f.in_defer {
+            self.error(span, format("`?` can't be used in a deferred statement: it may return from the function"));
+        }
+        self.no_jump_from_guard(None, "?", span);
+        let what = match self.f.fn_name {
+            Some(f) => format("`", f, "`"),
+            None => match self.f.handler {
+                Some(h) => format(h),
+                None => format("this code"),
+            },
+        };
+        let Some((sb, sid)) = self.builtin_of(st) else {
+            self.error(span, format("`?` takes an `Option` or a `Result`, not ", self.show(st)));
+            return self.err(span);
+        };
+        let Some((rb, rid)) = fb else {
+            let none = if sb == types.Builtin.Option { "None" } else { "Err(e)" };
+            let kind = if sb == types.Builtin.Option { "an `Option`" } else { "a `Result`" };
+            let rs = self.show(ret);
+            let ss = self.show(st);
+            self.diags.push(Diag.error(span, format("`?` returns early from ", what, ", which doesn't return an `Option` or a `Result` (it returns ", rs, ")"))
+                .note(None, format("`?` on ", ss, " returns `", none, "` from the function when it has no value"))
+                .help(format("use `match`, `if let`, a let-else, or `.unwrap()` here; or make the function return ", kind)));
+            return self.err(span);
+        };
+        if sb != rb {
+            let kind = if sb == types.Builtin.Option { "an `Option`" } else { "a `Result`" };
+            let help = if sb == types.Builtin.Option { "turn the `None` into an error: `let Some(v) = x else { return Err(...); };`" } else { "turn the error into `None`: `let Ok(v) = x else { return None; };`" };
+            let rs = self.show(ret);
+            let ss = self.show(st);
+            self.diags.push(Diag.error(span, format("`?` on ", ss, " needs a function returning ", kind, ", but ", what, " returns ", rs))
+                .note(None, format("Kl doesn't convert between `Option` and `Result`"))
+                .help(format(help)));
+            return self.err(span);
+        }
+        if sb == types.Builtin.Result {
+            let se = self.variant_field(sid, 1);
+            let re = self.variant_field(rid, 1);
+            if se != re && !self.g.tys.contains_error(se) && !self.g.tys.contains_error(re) {
+                let os = self.g.os_module().is_some();
+                var found = false;
+                if let Some(f) = self.g.tys.traits.lang.from {
+                    let al = self.g.tys.list([se][..]);
+                    let nb: [dyn]i64 = [];
+                    let bl = self.g.tys.list(nb[..]);
+                    let inst = self.g.tys.inst(f, al, bl);
+                    found = self.g.tys.satisfies_inst(re, inst, os).is_ok();
+                }
+                if found {
+                    // (`F.from(e)`: the implicit call's checks and edges, c's.)
+                    self.pending("c");
+                    return self.err(span);
+                }
+                let msg = format("`?` can't return this error: it is ", self.show(se), ", but ", what, " returns ", self.show(ret), ", whose error is ", self.show(re));
+                let header = format("From<", self.show(se), "> for ", self.show(re));
+                let generic = self.g.tys.has_param(se) || self.g.tys.has_param(re);
+                let no_from = self.g.tys.traits.lang.from.is_none();
+                let conv = if no_from || self.g.tys.view_like(re) {
+                    format("")
+                } else if generic {
+                    format(", or require it: `where ", self.show(re), ": From<", self.show(se), ">`")
+                } else if self.from_writable(se, re) {
+                    format(", or implement `", header, "`")
+                } else {
+                    format("")
+                };
+                let note = if no_from {
+                    format("`?` returns the error as it is: Kl doesn't convert one error type to another")
+                } else {
+                    format("`?` converts an error only with `From`, and there is no `", header, "`")
+                };
+                let res = self.show(re);
+                self.diags.push(Diag.error(span, msg).note(None, note)
+                    .help(format("match the error and return an `Err` of ", res, ": `let v = match x { Ok(v) => v, Err(e) => return Err(...) };`", conv)));
+                return self.err(span);
+            }
+        }
+        let (bind_view, _, _) = self.scrutinee(s, self.ast_span(x));
+        if bind_view.is_some() && self.g.tys.owns(st) {
+            let ss = self.show(st);
+            self.diags.push(Diag.error(span, format("`?` takes the value out of ", ss, ", which owns memory and is reached through a view, an index or a global"))
+                .help(format("take it out first: `take(&...)?` moves it out and leaves `None` (or `Ok` of an empty value) behind")));
+            return self.err(span);
+        }
+        let (good, bad) = if sb == types.Builtin.Option { (1, 0) } else { (0, 1) };
+        let t = self.variant_field(sid, good);
+        let v = self.declare_hidden("value$", t, false, span);
+        let value = self.mk(hir.ExprKind.Local(v), t, span);
+        var back: [dyn]i64 = [];
+        var bad_pat = 0;
+        if sb == types.Builtin.Option {
+            let nb: [dyn]i64 = [];
+            let nl = self.hir.list(nb[..]);
+            bad_pat = self.hir.pat(hir.Pat.Variant(bad, nl));
+        } else {
+            let et = self.variant_field(sid, 1);
+            let e = self.declare_hidden("error$", et, false, span);
+            back.push(self.mk(hir.ExprKind.Local(e), et, span));
+            let bp = self.hir.pat(hir.Pat.Bind(e, hir.BindMode.Value));
+            let bpl = self.hir.list([bp][..]);
+            bad_pat = self.hir.pat(hir.Pat.Variant(bad, bpl));
+        }
+        let bl = self.hir.list(back[..]);
+        let bx = self.mk(hir.ExprKind.Variant(rid, bad, bl), ret, span);
+        let early = self.mk(hir.ExprKind.Return(Some(bx), 0), types.NEVER, span);
+        let gp = self.hir.pat(hir.Pat.Bind(v, hir.BindMode.Value));
+        let gpl = self.hir.list([gp][..]);
+        let good_pat = self.hir.pat(hir.Pat.Variant(good, gpl));
+        let l1 = self.hir.list([good_pat][..]);
+        let a1 = self.hir.arm(l1, None, value);
+        let l2 = self.hir.list([bad_pat][..]);
+        let a2 = self.hir.arm(l2, None, early);
+        let al = self.hir.list([a1, a2][..]);
+        self.mk(hir.ExprKind.Match(s, al), t, span)
     }
 }
