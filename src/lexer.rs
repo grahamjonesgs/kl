@@ -550,7 +550,12 @@ impl Lexer<'_> {
                 }
             }
             _ => {
-                self.err(at, self.pos, format!("unknown escape `\\{}`", c as char));
+                // The whole character: a non-ASCII one's first byte was
+                // shown as Latin-1 (`\é` as `\Ã`), and lexing went on inside
+                // it (KF1).
+                let ch = std::str::from_utf8(&self.src[at + 1..]).ok().and_then(|t| t.chars().next()).unwrap_or('?');
+                self.pos = at + 1 + ch.len_utf8();
+                self.err(at, self.pos, format!("unknown escape `\\{ch}`"));
                 0
             }
         }

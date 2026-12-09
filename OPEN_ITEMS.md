@@ -3234,6 +3234,12 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   tests/fail/nest_pattern_deep.kl, and three pattern cases and a 500-deep pattern in the suite's
   `deep_nesting`. The oracle's known difference nest_pattern_25000 (edge.KNOWN) is now an equal
   comparison.
+- **A non-ASCII character after `\` was lexed by its first byte** (SH1's design review, MINOR 6):
+  lexer.rs `escape` printed that byte as Latin-1 (`"\é"`: "unknown escape `\Ã`") and left the
+  position inside the character, so `'\é'` also got "a character literal holds one byte" and an
+  unterminated `'\é` "unexpected character `?`" (a 1-byte span). The escape is now the whole
+  character: "unknown escape `\é`" alone. klk/lexer.kl follows (its `latin1` helper goes).
+  tests/fail/lexer_escape_utf8.kl.
 
 ## 2. Open: the language
 
