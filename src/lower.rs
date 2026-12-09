@@ -1305,8 +1305,20 @@ impl Module<'_> {
                 if *n == 0 || matches!(v.as_str(), "0" | "false" | "null" | "zeroinitializer") {
                     return "zeroinitializer".into();
                 }
+                // Written out in one string (the same text as joining `n`
+                // copies): a vector of `n` strings for `[1; 2^28]` asked
+                // for 6 GB and aborted klc (KF1's built review).
                 let part = format!("{} {v}", self.llty(&x.ty));
-                format!("[{}]", vec![part; *n as usize].join(", "))
+                let mut out = String::with_capacity((part.len() + 2).saturating_mul(*n as usize).saturating_add(2).min(1 << 30));
+                out.push('[');
+                for i in 0..*n {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&part);
+                }
+                out.push(']');
+                out
             }
             H::StructLit(fields) => {
                 let mut fs: Vec<&(usize, hir::Expr)> = fields.iter().collect();

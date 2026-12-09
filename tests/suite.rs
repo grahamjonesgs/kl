@@ -2051,6 +2051,22 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     if problems.is_empty() { Ok(()) } else { Err(problems.join("\n")) }
 }
 
+/// KF1 (the built review): a global's `[v; n]` was written out as `n`
+/// separate strings before being joined, about 70 bytes an element, so
+/// `[1; 2^24]` of `u8` needed 1.1 GB and `[1; 2^28]` of `i64` aborted klc.
+/// It is written in one string now, the same IR text: 2^24 elements in
+/// 210 MB, here given 900 MB of address space (it passes at 500 MB; the
+/// old way needed 1.1 GB).
+fn global_repeat_memory(out_dir: &Path) -> Result<(), String> {
+    let f = out_dir.join("global_repeat_memory.kl");
+    std::fs::write(&f, "var G: [16777216]u8 = [1; 16777216];\nfn main() { print(G[5], \"\\n\"); }\n").map_err(|e| e.to_string())?;
+    let o = output_within(Command::new("sh").args(["-c", "ulimit -v 900000; exec \"$0\" build \"$1\" --target x86_64-linux --emit-ll -o /dev/null", KLC, f.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("status {:?}\n{}", o.status.code(), show(&o.stderr)));
+    }
+    Ok(())
+}
+
 /// Milestone I (plan §28.19, the fifth verification's MINOR 3): checking
 /// 8000 generic functions bounded by a trait with an associated type is
 /// linear (projection parameters are looked up by a map, and a call's
@@ -2371,6 +2387,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "globals: a large [v; n] global is built in little memory".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("globals: a large [v; n] global is built in little memory".into(), Box::new(move || global_repeat_memory(&d))));
     }
     if filter.as_ref().is_none_or(|f| "klc fmt".contains(f.as_str())) {
         let d = out_dir.clone();

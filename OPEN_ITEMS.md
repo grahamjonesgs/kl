@@ -3256,6 +3256,15 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   message. It newly refuses programs that name a type over 1 TiB only behind a pointer, a slice, a
   `[dyn]`, a function type or a `[0]` array (cmp: none in main's tree). tests/fail/size_behind_ptr.kl
   (with `-g`). klk: SH3 (mono's port) adds the same pass.
+- **A large `[v; n]` global ran klc out of memory** (found by KF1's built review; on main too): lower.rs
+  wrote the constant as `n` separate strings, then joined them, about 5x the IR text, so `var G:
+  [2^28]i64 = [1; 2^28]` needed 9.8 GB and aborted under a 4 GB limit. It is written in one string now,
+  the same IR text: `[1; 2^24]` of `u8` 1.1 GB → 210 MB, `[1; 2^28]` of `i64` 9.8 GB → 3.7 GB (12.2 s →
+  4.4 s). Suite job "globals: a large [v; n] global is built in little memory". **The rest is open, and
+  inherent:** a very large initialised global needs memory about the size of its IR text (2^28 `i64`s
+  are ~2 GB of text, and the object file has 2 GiB of data whatever the IR says). If it is ever needed,
+  a compact form: above a threshold, a scalar repeat as a packed struct of power-of-2 vector splats,
+  `<{ <2^a x T> splat (T v), ... }>` (exact layout, no padding), which changes those programs' IR.
 - **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
   missing features. Left for Graham: "the bound is here" points at the parameter's declaration even when
   the unmet bound is in a `where` (§1h item 5's note; a span per written bound, ~50–80 lines, changes
