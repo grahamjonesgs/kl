@@ -3212,6 +3212,20 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **the delta board** (2c12ab3 and again at the fix head): 0 changed programs; native smoke 7/7;
   - **follow-ups, SH2a0-f:** NITs A and B; klk reads runtime/klrt.c from disk for `cabi.reserved` (klc embeds it; SH4 with limit 18); klk's diagnostics keep no quick fixes (the dump doesn't print them).
 
+### Fixed during self-hosting (KF1)
+
+klc bugs found by the self-hosting work, fixed in klc on branch `kf1` (Graham, 2026-12-09: "Fix very
+large nested array type error and any other errors in KLc that you find in this work"), each with a
+regression test. Programs a fix newly refuses are the ones it is meant to (listed in the KF1 report).
+
+- **An array's size wrapped past 2^128** (SH2a1's built review, MINOR 4): types.rs `size_align`
+  multiplied the element size (saturated at 2^100) by the length in `u128` without saturating, so
+  `[2^60][2^60][2^60]u8` had size 0 and was accepted (as a struct field, `alloc`, `size_of`, an enum
+  payload, a tuple, a generic instance or a parameter); safe code writing into one segfaulted, and a
+  debug klc panicked. It saturates now, and every such type is "too large" (1 TiB, `MAX_SIZE`), as
+  `[2^60][2^60]u8` already was. tests/fail/size_wrap.kl. klk's types.kl (branch sh2) already
+  saturates (`wide.mul_cap`): its recorded difference on probes/huge.kl goes.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
