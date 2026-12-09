@@ -300,7 +300,7 @@ def compare(klc_out, klk_out, merged=b''):
     own_pend = any(o for _, _, o in pend)
     if c.f8 != k.f8 and not (own_pend and c.f8 and not k.f8):
         out.append(f'f8:\n    klc: {c.f8}\n    klk: {k.f8}')
-    out += diag_verdict(d1, d2, pend, merged)[0]
+    out += diag_verdict(d1, d2, pend, merged, sites_of(klc_out))[0]
     return out
 
 
@@ -321,7 +321,7 @@ def extents(merged, labels):
         kind, iid, name = m.group(1), m.group(2), m.group(3)
         name = unq(name) if name else None
         lab = {'Struct': f'struct {name}', 'Enum': f'enum {name}', 'Fn': f'fnsig {name}', 'Impl': f'impl {iid}', 'Trait': f'trait {name}', 'Global': f'globalsig {name}'}.get(kind)
-        if lab not in labels and not (kind in ('Struct', 'Enum') and f'derive {name}' in labels):
+        if lab not in labels and not (kind == 'Global' and '*global' in labels):
             continue
         nums = [int(x) for x in re.findall(r'(?:lo|hi): (\d+)', line)]
         if nums:
@@ -329,34 +329,68 @@ def extents(merged, labels):
     return out
 
 
-def diag_verdict(d1, d2, pend, merged):
+# The klc files klk ports (SH2a1, SH2a2): a diagnostic made in one of them
+# is klk's to make, so a note in a pending item doesn't excuse it (the
+# SH2a1 fix check's MINOR 5).
+PORTED = ('src/names.rs', 'src/names/regions.rs', 'src/names/traits.rs', 'src/attrs.rs', 'src/cdata.rs', 'src/device.rs', 'src/types.rs', 'src/cabi.rs', 'src/gtraits.rs', 'src/ops.rs')
+
+
+def sites_of(klc_out):
+    """klc's `sites` section: each diagnostic's file, in push order."""
+    t = klc_out.decode(errors='replace') if isinstance(klc_out, bytes) else klc_out
+    k = t.rfind('\nsites\n')
+    if k < 0:
+        return None
+    return [f for f, _ in re.findall(r'^site \d+ (\S+):(\d+)$', t[k:], re.M)]
+
+
+def diag_verdict(d1, d2, pend, merged, sites=None):
     """The diagnostics' comparison (the design's R3, the SH2a1 built
     review's MAJOR 1): a diagnostic of klc's that klk lacks is excused only
     when it lies in an item klk lists as pending (its extent in klc's merged
     tree), or is "no `main`", which klk holds back while an item of the
-    program's own is pending; every other one is compared in klc's order,
+    program's own is pending, or (made outside the files klk ports, by klc's
+    `sites`) has a note in a pending item or lies in a top-level `let` while
+    a `const` item is pending; every other one is compared in klc's order,
     count included. (differences, diagnostics compared, excused.)"""
     labels = {l for _, l, _ in pend}
     own_pending = any(o for _, _, o in pend)
     ext = extents(merged, labels)
+    # (A top-level `let` a pending `const` item's length evaluates.)
+    gext = extents(merged, {'*global'}) if any(w == 'const' for w, _, _ in pend) else []
 
-    def excusable(g):
+    def excusable(g, site):
         f = g[0].split(' ')
         lo, hi = int(f[1]), int(f[2])
         if lo == 0 and hi == 0 and NO_MAIN in g[0]:
             return own_pending
-        # (Its span, or a note's: an array length's constant is reported
-        # where the constant is, with a note in the pending item.)
-        spans = [(lo, hi)] + [(int(m.group(1)), int(m.group(2))) for m in (re.match(r'^  note (\d+) (\d+) ', l) for l in g[1:]) if m]
-        return any(a <= x and y <= b + 1 for x, y in spans for a, b in ext)
+        inside = lambda spans, ex: any(a <= x and y <= b + 1 for x, y in spans for a, b in ex)
+        if inside([(lo, hi)], ext):
+            return True
+        # (The SH2a1 fix check's MINOR 5 and NIT 7: a diagnostic made where
+        # klk doesn't port (check.rs's constants, at an array length's
+        # constant) is excused through a note in a pending item, or at a
+        # top-level `let` while a `const` item is pending; one made in a
+        # file klk ports, or of unknown site, only by its own span.)
+        if site is None or site in PORTED:
+            return False
+        notes = [(int(m.group(1)), int(m.group(2))) for m in (re.match(r'^  note (\d+) (\d+) ', l) for l in g[1:]) if m]
+        return inside(notes, ext) or inside([(lo, hi)], gext)
 
     r1 = d1[:d1.index('rendered')] if 'rendered' in d1 else d1
     r2 = d2[:d2.index('rendered')] if 'rendered' in d2 else d2
     g1, g2 = groups(r1), groups(r2)
     left = list(g2)
     keep1, excused = [], 0
-    for g in g1:
-        if g[0].startswith('diag ') and excusable(g):
+    site = {}
+    k = 0
+    for i, g in enumerate(g1):
+        if g[0].startswith('diag '):
+            site[i] = sites[k] if sites is not None and k < len(sites) else None
+            k += 1
+    ok1 = [g[0].startswith('diag ') and excusable(g, site[i]) for i, g in enumerate(g1)]
+    for i, g in enumerate(g1):
+        if ok1[i]:
             if g in left:
                 left.remove(g)
             else:
@@ -365,7 +399,7 @@ def diag_verdict(d1, d2, pend, merged):
         keep1.append(g)
     # (klk's own diagnostics of a pending item that klc has too are taken
     # out above; any other klk diagnostic is compared.)
-    keep2 = [g for g in g2 if not (g[0].startswith('diag ') and excusable(g) and g in g1)]
+    keep2 = [g for g in g2 if not (g[0].startswith('diag ') and any(ok1[i] for i, x in enumerate(g1) if x == g))]
     n = sum(1 for g in keep1 if g[0].startswith('diag '))
     if not excused and keep1 == g1 and keep2 == g2:
         # (Nothing excused: the rendered text is compared too.)
@@ -413,7 +447,7 @@ def stats(klc_out, klk_out, merged=b''):
     k = Side(b2)
     pf = {l[6:]: own for _, l, own in pend if l.startswith('fnsig ')}
     pt = [l for _, l, _ in pend if l.startswith(('struct ', 'enum '))]
-    _, n, excused = diag_verdict(d1, d2, pend, merged)
+    _, n, excused = diag_verdict(d1, d2, pend, merged, sites_of(klc_out))
     return {
         'fn': sum(1 for f in k.fns if f not in pf),
         'fn_pend': len(pf),

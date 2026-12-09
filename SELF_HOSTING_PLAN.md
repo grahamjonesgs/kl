@@ -552,3 +552,21 @@ gtraits.rs in klk. klc isn't changed.
   subset any more (SH2a1 as built: 2,640). Message sites as at SH2a1-fix, none missing. R7's exit
   holds: `--sigs` equal on every input but the SH4b items, `const` still pending. klk is 33,582 lines
   of Kl in 25 files (traits.kl 2,239).
+- **The SH2a1 fix check's follow-ups (SH2a1-f), done here:**
+  - MINOR 5: a note in a pending item excuses a diagnostic only when klc made it outside the files
+    klk ports (by klc's `sites`; sigs.py `PORTED`), as check.rs's constants at an array length; a
+    diagnostic made in a ported file is excused only by its own span. Derives aren't pending since
+    SH2a2's trait step, so their extent no longer excuses anything, and the derive refusals (attrs.rs
+    390, 400, 405, names/traits.rs 988-1010) are compared: NIT 9's three sites are klk's from here.
+    The fix check's probes are edge files (`fx_*`); n4 and d1-d4 fail a klk that drops their
+    diagnostics.
+  - NIT 7: a diagnostic made outside the ported files at a top-level `let`, while a `const` item is
+    pending, is excused (c1, c2 equal).
+  - NIT 8: layout_unions.kl (a packed struct holding a union, bitfields in a union) and
+    sig_packed_bits.kl (packed bitfields, refused). **Exit criterion of the step that gates layouts**
+    (klk's `layout` lines against SH3a0's `klc dump-hir --layouts`, on sh2 once sh3 merges, or else
+    SH2b2's hook A): mutant M3 (a record's alignment from its last field) fails the gate.
+  - NIT 10: huge.kl's third struct is `Fits` (`Ok` was refused as the built-in).
+  - The harness after them (`--coverage-exit`, exit 0): 48,807 comparisons, all equal but the
+    recorded differences; `sigs` 8,272 inputs, 361 own functions and 56 types pending, 4,736
+    diagnostics compared exactly in 2,503 inputs, 62 excused in 28; sites as before, none missing.
