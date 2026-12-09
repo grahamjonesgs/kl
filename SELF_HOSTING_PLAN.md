@@ -111,8 +111,8 @@ estimates in lines of Kl, tests not counted.
   in scope is ~37,000 lines (names, names/traits, types.rs and the messages were missing from the
   estimate above), so SH2 is **≈ 43,000 lines of Kl** (the review's ~46,000, less the ~3,000 deferred).
   **Shortest route to SH4:** SH2 builds first what klk's own source and the libraries it loads need
-  (generics, traits, closures, iterators, f64, FFI); `dyn` (check/dyn_.rs, dyn_methods.rs,
-  names/dyntrait.rs) and the machine part (devices, registers, handlers, atomics, waits) move to
+  (generics, traits, closures, iterators, f64, FFI); `dyn` (check/dyn_.rs, names/dyntrait.rs;
+  not dyn_methods.rs, corrected at SH2b1: see SH4b below) and the machine part (devices, registers, handlers, atomics, waits) move to
   **SH4b**, after SH4. The SH5-file functions SH2 code branches on (regions' `of_fn`/`around`/`f8_sig`,
   plainargs' `admit_*`, callonly's `pending_arg`, viewparams' `view_pending`, `lt2u::mark`) are ported
   up to their answers and type effects; only their records are SH5's. Steps SH2a0 (klc's dump, landed
@@ -160,10 +160,15 @@ estimates in lines of Kl, tests not counted.
   measured against klc's.
 
 ### SH4b: `dyn` and the machine, after the fixed point
-- What SH2 and SH3 deferred (Graham, 2026-12-09): trait objects (check/dyn_.rs, dyn_methods.rs,
+- What SH2 and SH3 deferred (Graham, 2026-12-09): trait objects (check/dyn_.rs,
   names/dyntrait.rs, mono_dyn.rs, lower/dyn_.rs) and the machine (devices, registers, `wait`,
   atomics, `critical`, intrinsics, interrupt and `every` handlers, `contexts`, and their lowering).
   Neither klk nor a library it loads uses them. ≈ 3,000 lines in the checker, more in lowering.
+- **Correction (SH2b1, 2026-12-09; R7):** check/dyn_methods.rs was listed here, but it isn't about
+  trait objects: it is milestone E's built-in methods of `[dyn]T` (`push`, `reserve`, `pop`,
+  `remove`, `insert`, `extend`, ...), which klk's own source uses throughout. It stays in SH2:
+  `push` and `reserve` are SH2b1's (built), the methods that call lib/slice.kl's generic helpers go
+  with generic calls (SH2c). Decided by Claude, for Graham to review.
 - **Oracle:** SH2's and SH3's, with their "deferred" pending reasons removed.
 - **Exit:** SH2's and SH3's exits on every program.
 
@@ -668,6 +673,89 @@ The built review (~/.cache/kl-sh2a2-review/review.md, at 4b3b553): 0 BLOCKER, 2 
     21,906, modules 5,552, merged 5,552, sigs 8,304); `sigs` 859,538 functions compared, 361 pending
     (of the programs' own 32,015), 116,898 types compared, 56 pending; 6,189 diagnostics compared
     exactly in 2,528 inputs, 62 excused in 28; sites as above, none missing.
+
+## 13. SH2b1 as built (2026-12-09)
+
+Branch `sh2` (from main 8f5a13d; main ba6bfcb merged in for SH3a0's `--layouts`). Design R7's row
+SH2b1: FnChecker's core and C calls in klk, with klc's hook-A HIR as the oracle. klc isn't changed.
+Commits SH2b1-1 to SH2b1-11, then main 49c9607 (SH3a1's hirio.kl) merged in, then the
+records.
+
+- **klk:** check.kl (new, ~7,500 lines: `Ck`, check.rs's function loop and FnChecker's core:
+  blocks, statements, locals and scopes, places and read-only reports, literals, names, `if`,
+  `while`, `loop`, `for` over sequences and views, `break`/`return`, operators and ops.rs's built-in
+  answers, `==`, casts, index and slice, `&`, `*`, `alloc`, `box`, fields and struct literals,
+  arrays, strings, `size_of`/`align_of`/`offset_of`, the built-ins, `print`/`format`, calls of
+  functions, methods, inherent functions and C functions (FFI, `extern`, `export`), `take`/`swap`;
+  cdata.rs's `union_access`, `bit_fits` and `bitfield_no_view` and `intrinsic_ok`, ported ahead
+  because they are small); uses.kl (closures.rs's `Walk` and `writes_through`, R1's own::walk_*);
+  dumphir.kl's hook-A printer (functions, locals, the regions line, the expression tree, the
+  per-item diagnostic ranges, `--digest-builtin`); R1's b1 items in types.kl (`strip`,
+  `local_of_place`, `ro_pva`).
+- **Left pending** (`fn ID "KEY" pending STEP`), by the step R7 gives the construct, and where R7
+  doesn't say, by the nearest (decided by Claude, for Graham to review):
+  - **b2:** variants and `E.from_int`, `Option`/`Result`/range/`f64` methods, globals, ranges and
+    range or pattern `for`, int-to-C-enum casts, asserts, a C variadic call's extra arguments, a
+    signature with a non-literal array length;
+  - **c:** generic types' and traits' associated calls (`T.f`, `Self.f`), generic struct literals,
+    trait-method calls, inherent constants (`T.N`), a user `Index`, user operators, `Formatter`
+    methods, a function's own `where`;
+  - **d:** closures, `Fn`-bounded calls, iterator loops, the D_METHODS (`iter`, `into_iter`,
+    `bytes`, `copied`, `cloned`, `sort*`, `retain`, `unzip`, `fetch_update`, `rev`, `next_back`);
+  - **SH4b:** `dyn`, atomics, device paths and registers, shared and misaligned views,
+    `wait`/`critical`, `free`/`clone` of a `box dyn`, linux_calls' records.
+- **R1's b1:** `mark` and `literal_formable` sit at generic struct literals and generic variants
+  (check.rs 5788, 7751), which are c's and b2's, so they go with those steps.
+- **R7 corrected:** dyn_methods.rs was placed in SH4b, but it is milestone E's `[dyn]T` methods
+  (`push`, `reserve`, `pop`, ...), which klk itself uses. b1 ports `push` and `reserve`; the
+  slice-helper methods (generic helper calls) pend c. §4's scope note and SH4b now say so.
+- **SH3a1's asks (SH2b1-6):** `K_SINST`, `K_EINST`, `K_ENUM`, `K_RANGE` are `pub`; `RegAccess`'s
+  fields are `lo, width`, as klc's; call ids are one count from 1, 0 meaning none, as klc's, and the
+  printer prints `id` when it is above 0.
+- **The layouts gate (SH2b1-5):** klk prints and compares `layout` lines in the sigs form
+  (`--layouts`); 486,801 compared, 0 differ; mutant M3 now fails the gate in 174 inputs.
+- **Closure types (SH2b1-8):** dumphir.kl named a closure's struct by `shown`
+  (`{closure@main.kl:12:15}`), klc's dump by `key` (`main.{closure#0}`, dump_hir.rs:240), found by
+  the SH3a1 review. No gate could see it: klk makes no `ClosureDef` before d's step; `--sigs` has no
+  closure types (klc makes them in FnChecker, after hook A; none in 45 closure-heavy programs' sigs
+  dumps), and in the hir form a function with a closure is pending d. d's step compares them first.
+- **The harness, form `hir`** (now in the default forms): per function, klc's and klk's hook-A
+  blocks, built-in modules' functions by digest; a pending function must carry the step's tag
+  (R2: tags.py's `fn_tags` from klc's HIR, the diagnostic sites of its items, and, for what klc
+  refused (`{error}`), its source: `source_tags`, decided by Claude, for Graham to review); each
+  checked function's diagnostics exactly (R3). An ungated measurement reports the klc sites reached
+  in checked functions with equal diagnostics.
+- **Kl limits:** OPEN_ITEMS §1h items 34–37.
+- **`source_tags`' loosening, measured** (ungated report line): of the 362,525 pending functions
+  in the corpus (no mutants), 133 pass the tag check only by their source's tags (SH4b 27, b2 33, c
+  29, d 44); in klk's own source, 4 (all c).
+- **klk's own source** (`klk dump-hir klk/main.kl`, equal to klc's): 1,854 of its own functions,
+  454 checked and equal, 1,400 pending (b2 1,229, c 97, d 74, SH4b 0); of the 386 built-in
+  functions it loads, 158 checked (by digest), 228 pending.
+- **The oracle** (`--coverage-exit`, all forms, 300-file mutants): 57,283 comparisons. tokens 7,635,
+  modules 5,552, merged 5,552 and sigs 8,314 inputs all equal (sigs: 860,693 functions, 117,055
+  types and 607,119 layouts compared, 6,189 diagnostics exact, 62 excused); its six differences (five
+  mutants' tags, ast deep30000.kl) were fixed or recorded in SH2b1-11, and the rerun of ast and hir
+  is clean: ast 21,916 inputs equal; hir 8,314 inputs equal, 408,178 functions compared (393,008 by
+  built-in digest), 1 differs (huge3.kl, KNOWN), 0 pending wrongly, 461,374 pending (SH4b 1,205, b2
+  247,772, c 164,788, d 47,609), 1,118 diagnostics compared exactly. Without mutants: 6,524 inputs,
+  320,762 functions compared, 362,525 pending, 694 diagnostics. Recorded differences: huge*.kl
+  (klc's u128 wrap), nest_pattern_25000.kl and deep30000.kl (stacks). Message-site coverage: none
+  missing. Sites reached (not gated): 131 klc sites; of check.rs's 200 sites outside the later
+  steps' functions, 84.
+- **After merging main 49c9607 (SH3a1):** hirio.kl reads klc's `RegAccess` field `.0` into `lo` and
+  `.1` into `width` (the SH3a1 built review's MINOR 1) and uses types.kl's `K_*` (NIT 1). `klc test
+  klk/main.kl` 20 passed; `klc fmt --check klk` clean. `stages.py roundtrip --every 2`, seeds 1 and
+  2: 2,441 programs × targets, 7,323 dumps, all equal three ways (hook reached 5,606), 0 klk
+  failures.
+- **The SH3a1 fix check's merge condition (MINOR 6):** the reviewer's cross-check
+  (~/.cache/kl-sh3a1-review/scripts/xcheck.py and xsigs.py, with probes/xcheck-probe.patch on a
+  copy of the merged klk/; klc main ba6bfcb), the whole corpus: klc's raw B dump read by hirio and
+  printed by dumphir.kl's plain printer against klc's plain hook A: **4,288 equal, 0 differ** (594
+  never reach A). The script's ` bytes[..]` mask had to go: SH2b1's printer prints them now, as
+  klc's does (with the mask: 11 differences, all such strings). xsigs, hirio's tables by the sigs
+  printer against klc's `--sigs`: 4,284 equal, 4 differ, the same four as the review's (klc's own
+  `name` text for `dyn` types at collection). The SH3 builder makes it a standing gate.
 
 ## 20. SH3a0 as built (2026-12-09)
 

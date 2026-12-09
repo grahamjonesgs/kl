@@ -3202,6 +3202,20 @@ Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't c
     element by element, by a loop or `xs.iter().map(|x| *x).collect()` (`where_pred`'s
     `shared_ps` in traits.kl).
 
+Found at SH2b1 (klk's checker core, 2026-12-09); none blocked it, and klc wasn't changed:
+
+34. **An or-pattern can't bind names** (`A(x) | B(x) => ...`): each alternative is its own arm, with
+    the body repeated (check.kl's `type_has_dyn`, `receiver`; the builder expanded them with a
+    script).
+35. **A call that takes `var self` can't take an argument read from `self`** ("this call gets two
+    views of `*self`"): `self.diags.push(Diag.error(.., self.show(t)))` and a `str` a method of
+    `self` returns (`sig_pend`'s step name) are bound to a local first, or returned as a value
+    (an enum) rather than a `str`. (Item 31's family.)
+36. **An `Option` matched by value twice is moved twice**: a second `match` on the same local is
+    refused; the first match binds `var` defaults and `if let` reads the rest.
+37. **No `\u{...}` escape in a string literal, and `String.new()` isn't seen in a file that doesn't
+    name its trait**: U+FFFD is written as its UTF-8 bytes, an empty `String` as `[]`.
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`
@@ -3246,6 +3260,15 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **Kl limits:** §1h items 32–33;
   - **the oracle** (`--coverage-exit`, exit 0, after SH2a2-fix-6): 48,939 comparisons, all equal but the recorded differences; `sigs` 8,304 inputs, 859,538 functions compared (361 of the programs' own 32,015 pending), 6,189 diagnostics compared exactly in 2,528 inputs, 62 excused inside pending items in 28 inputs; names/traits.rs 67 sites reached, 12 listed;
   - **the built review** (~/.cache/kl-sh2a2-review/review.md): 0 BLOCKER, 2 MAJOR (derived `impl`s, all key 0, were compared one per program; gtraits' and ops' built-in answers barely gated: mutants a6–a8, a18, a19), 5 MINOR, 6 NIT; fixes SH2a2-fix-1..6 (§12 "SH2a2-fix"); **the fix check:** 0 BLOCKER, 0 MAJOR, 2 MINOR (F1: NIT 4's deferral reason was false, now done, `bound-refs` compared whole; F2: a global's initializer closure could still tag it SH4b), 1 NIT (this row), mergeable; NIT 6 (klc takes an associated type's bound's default `Rhs = Self` as the trait's `Self`, a wrong refusal) goes to KF1, and traits.kl follows it when KF1 merges.
+- **SH2b1 built 2026-12-09** (branch `sh2`, from main 8f5a13d, main ba6bfcb and 49c9607 merged in; SELF_HOSTING_PLAN §13 "SH2b1 as built"): FnChecker's core and C calls in klk (check.kl, uses.kl, dumphir.kl's hook-A printer; `klk dump-hir`), no klc change:
+  - **left pending** (`fn ID "KEY" pending STEP`, the tag check requiring that step's tag): b2, c, d and SH4b constructs, the steps chosen where R7 doesn't say (decided by Claude, for Graham to review); klk's own source: 454 of its 1,854 functions checked and equal, 1,400 pending (b2 1,229, c 97, d 74);
+  - **the tag check's loosening** (`source_tags`, for what klc's HIR shows only as `{error}`; decided by Claude, for Graham to review): 133 of the corpus's 362,525 pending functions pass by their source's tags alone (SH4b 27, b2 33, c 29, d 44), 4 in klk's own source;
+  - **R7 corrected:** dyn_methods.rs is milestone E's `[dyn]T` methods, used by klk, so SH2's, not SH4b's (§4's scope note and SH4b);
+  - **SH3a1's asks:** `types.K_*` pub, `RegAccess` as `(lo, width)`, call ids from 1 (0 none); hirio.kl fixed in the merge of 49c9607; a closure's type printed by its key, as klc's dump (found by the SH3a1 review; no gate could see it before d's step);
+  - **Kl limits:** §1h items 34–37;
+  - **the oracle** (`--coverage-exit`, all forms now including `hir`): 57,283 comparisons, then the ast and hir rerun clean; hir 408,178 functions compared, 1 differs (huge3.kl, KNOWN), 0 pending wrongly, 1,118 diagnostics exact; layouts gated in sigs (607,119 compared; mutant M3 fails it);
+  - **after the merge:** `stages.py roundtrip --every 2` 7,323 dumps equal three ways; the SH3a1 fix check's cross-check (MINOR 6) 4,288 equal, 0 differ, xsigs the review's same 4 klc-name differences;
+  - **held:** the KF1 follow-ups (empty KNOWN, "the bound is here", NIT 6), until KF1 is merged into sh2.
 
 - **SH2a0 merged 2026-12-09** (main fast-forwarded to sh2 998f276, then this record): klc's oracles for klk's checker, and klk's merge (SELF_HOSTING_PLAN §4 SH2, §10 "SH2a0 as built"), under the lighter process:
   - **klc (hidden, no behaviour change):** `Diag::site` via `#[track_caller]` (in no `==`, hash, sort, dedup, render or language-server output); `klc dump-ast --merged [--digest-builtin] [--sites]`; `klc dump-hir [--sigs] [--digest-builtin] [--target] [--mmio] [--lib] [--test]` (src/dump_hir.rs) at hook A (before `callonly::analyse`) and hook B (before `hoist_lends`): types by structure, tables in id order, R1's answers (LT2u marks, `j_lazy`/promoted `order_key`, regions in full with `sources`/`all_static`/`any_obj`, `Admitted` in full, at B `lt2x`, `f8_fns`, `f8_fn`), phase counts, a diagnostics range for every item kind, sites. The hooks are inert unless dumping;
