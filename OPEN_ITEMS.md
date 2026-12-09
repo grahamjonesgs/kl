@@ -3239,6 +3239,13 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **the delta board** (2c12ab3 and again at the fix head): 0 changed programs; native smoke 7/7;
   - **follow-ups, SH2a0-f:** NITs A and B; klk reads runtime/klrt.c from disk for `cabi.reserved` (klc embeds it; SH4 with limit 18); klk's diagnostics keep no quick fixes (the dump doesn't print them).
 
+- **SH2a1 merged 2026-12-09** (main merged sh2a1-fix 13fe991, then this record): klk's types, HIR, names, regions a1 and collect, with `klk dump-hir --sigs` (SELF_HOSTING_PLAN §4 SH2, §11 "SH2a1 as built" and "SH2a1-fix"), under the lighter process. klk/ and records only: klc, lib, runtime and tests unchanged, so cmp, the suites and the board are not in play;
+  - **klk/:** tags.py (R2), types.kl (types.rs less LlLayouts), hir.kl (hir.rs whole: arenas, interned PlanId, both walkers, FnRegions and the regions-reading Program methods, `shown_msg`, `Program.regs`), ovf.kl, attrs.kl, cdata.kl, cabi.kl (checker half), device.kl, names.kl, regions.kl, collect.kl, dumphir.kl; the harness's `sigs` form (sigs.py) with R2's tag check, per-item diagnostic excusal, marks and F8 compared, site coverage for names.rs, names/regions.rs and attrs.rs;
+  - **the built review** (~/.cache/kl-sh2a1-built-review/review.md): 0 BLOCKER, 2 MAJOR (subset diagnostics could hide a missed SH2a1 diagnostic: excusal is now per pending item; layouts are not gated: recorded, a LAYOUT edge corpus added, SH3a0's `--layouts` or SH2b2's hook A will gate them), 4 MINOR, 6 NIT; fixes SH2a1-fix-1..3; **the fix check:** 0 BLOCKER, 0 MAJOR, 1 MINOR (5: a note or a derive extent inside a pending item can excuse a diagnostic of a non-pending item; hides nothing on the corpus), 4 NIT; verdict mergeable. Mutants M1, M2, M4–M8 and sub1 fail the gate; M3 (alignment) waits for the layout path;
+  - **the harness at 13fe991:** 48,750 comparisons, all equal except the KNOWN entries (nest_pattern_25000; huge, huge2, huge3, which KF1 turns into equal comparisons); 13,761 of 31,886 own functions pending (SH2a2 brings it to 360);
+  - **decisions for Graham** (§11): per-item comparison keyed by name, ids ignored; pending widened to bounds, `where`s, trait objects, projections, qualified paths and Drop/Iterator questions until the trait step; a pending function's own checks wait with it;
+  - **follow-ups, SH2a1-f:** MINOR 5 and NITs 7–10 of the fix check (to the SH2 builder with SH2a2); kill M3 when layouts are gated.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
