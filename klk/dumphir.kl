@@ -771,6 +771,37 @@ pub fn sigs(o: *String, c: *Collected) {
         dump.dstr(o, l[..]);
     }
     append(o, "]\n");
+    var mss: [dyn]String = [];
+    for i in 0..t.structs.len {
+        if t.s_lt2u.contains(&i) {
+            mss.push(cn.struct_name(t, i));
+        }
+    }
+    var mes: [dyn]String = [];
+    var mjl: [dyn]String = [];
+    var mpr: [dyn]String = [];
+    for i in 0..t.enums.len {
+        if t.e_lt2u.contains(&i) {
+            mes.push(cn.enum_name(t, i));
+        }
+        if t.j_lazy(i) {
+            mjl.push(cn.enum_name(t, i));
+        }
+        let ok = t.order_key(i);
+        if ok[1] == 0 {
+            mpr.push(format(cn.enum_name(t, i), " (", ok[0], ", ", ok[1], ", ", ok[2], ")"));
+        }
+    }
+    append(o, "f8 ", g.f8, " f8_sig false lib_callee false\n");
+    append(o, "marks lt2u structs ");
+    strs(o, mss[..]);
+    append(o, " enums ");
+    strs(o, mes[..]);
+    append(o, " j_lazy ");
+    strs(o, mjl[..]);
+    append(o, " promoted ");
+    strs(o, mpr[..]);
+    append(o, "\n");
     // (klk's own: where each module's text begins, so that the oracle can
     // tell a library's diagnostics.)
     for m in g.mods.list.iter() {

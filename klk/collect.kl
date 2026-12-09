@@ -80,9 +80,33 @@ fn trait_names(g: *Names) {
                     }
                 }
             }
+            // (A struct's or enum's derives are a trait step's: their
+            // diagnostics wait with the item, which is still compared.)
+            Item.Struct(sd) => {
+                if has_derive(g, sd.attrs) {
+                    let n = format(g.sy.text(sd.name.name));
+                    g.pend(format("derive ", n), Pend.A2, sd.name.span);
+                }
+            }
+            Item.Enum(ed) => {
+                if has_derive(g, ed.attrs) {
+                    let n = format(g.sy.text(ed.name.name));
+                    g.pend(format("derive ", n), Pend.A2, ed.name.span);
+                }
+            }
             _ => {}
         }
     }
+}
+
+fn has_derive(g: *Names, attrs: ast.List) -> bool {
+    for i in 0..attrs.len {
+        let a = g.tree.attrs[g.tree.ids[attrs.start + i]];
+        if g.sy.text(a.name.name) == "derive" {
+            return true;
+        }
+    }
+    false
 }
 
 fn generic_fn_refusals(g: *Names, f: FnDecl, diags: *Diags) {

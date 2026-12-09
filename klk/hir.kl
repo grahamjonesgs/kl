@@ -14,6 +14,7 @@ use diag;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
 use types.{Tys, Type, View, Form, Sub, Pair, ERROR};
 use types;
+use device.{RegDef};
 
 // ---- drop plans -----------------------------------------------------------------
 
@@ -1658,6 +1659,8 @@ pub struct Program {
     inst_regions: collections.HashMap<IdPair, FnRegions>,
     /// The two-lifetime declarations' leaves, by owner code (`DeclKey`).
     lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
+    /// The devices' registers (hir.rs's `Program.regs`; SH4b's).
+    regs: [dyn]RegDef,
 }
 
 pub fn gcd(a: u64, b: u64) -> u64 {
@@ -1706,6 +1709,7 @@ impl Program {
             regions: [],
             inst_regions: collections.HashMap.new(),
             lt_leaves: collections.HashMap.new(),
+            regs: [],
         }
     }
 
@@ -2264,6 +2268,16 @@ pub struct Pair2 {
 }
 
 /// `names::shown`: a `Type::name` key is `Type.name`.
+/// names.rs's `shown_msg`: `shown` for a message, milestone I's libraries
+/// as they are written (`iter.Peekable.peek` for `$iter.Peekable::peek`).
+pub fn shown_msg(key: str) -> String {
+    var s = shown(key);
+    for pre in ["$iter.", "$ops.", "$num.", "$slice."] {
+        s = diag.replace(s[..], pre, pre[1..]);
+    }
+    s
+}
+
 pub fn shown(key: str) -> String {
     let i = diag.find_from(key, "::", 0);
     if i < 0 {
@@ -2322,4 +2336,11 @@ test fn walker_orders() {
     assert(FloatOp.method("from_bits").is_none());
     assert_eq(FloatOp.Atan2.name(), "atan2");
     assert(AtomicOp.from_name("fetch_nand").is_some());
+}
+
+test fn shown_msg_libraries() {
+    let a = shown_msg("$iter.Peekable::peek");
+    assert(a[..] == "iter.Peekable.peek");
+    let b = shown_msg("Stack::push");
+    assert(b[..] == "Stack.push");
 }
