@@ -530,6 +530,18 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     if vs && VT_STACK.with(|st| st.borrow().contains(t)) {
         return Vec::new();
     }
+    // (Each type's answer is kept for the rest of the outermost call, KF2:
+    // an instance's arm asks `view_like` of each type argument and then
+    // walks its fields, which hold the same argument, so an adapter chain
+    // (`Filter<Filter<...>, F>`) was walked 2^depth times. Kept only where
+    // no view struct is on VT_STACK, so the answer is the type's own, the
+    // same wherever it is asked; dropped when the outermost call returns,
+    // as `d` may grow between calls.)
+    let pure = VT_STACK.with(|st| st.borrow().is_empty());
+    if pure && let Some(out) = VT_MEMO.with(|m| m.borrow().1.get(t).cloned()) {
+        return out;
+    }
+    VT_MEMO.with(|m| m.borrow_mut().0 += 1);
     if vs {
         VT_STACK.with(|st| st.borrow_mut().push(t.clone()));
     }
@@ -537,11 +549,23 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     if vs {
         VT_STACK.with(|st| st.borrow_mut().pop());
     }
+    VT_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        m.0 -= 1;
+        if m.0 == 0 {
+            m.1.clear();
+        } else if pure {
+            m.1.insert(t.clone(), out.clone());
+        }
+    });
     out
 }
 
 thread_local! {
     static VT_STACK: std::cell::RefCell<Vec<Type>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// `view_targets`'s answers during its outermost call: (the calls
+    /// open, the answers).
+    static VT_MEMO: RefCell<(u32, HashMap<Type, Vec<Type>>)> = RefCell::new((0, HashMap::new()));
 }
 
 /// Is `t` an owner type of LT-S's rule 1 (plan §38.5.11): `[dyn]T`,

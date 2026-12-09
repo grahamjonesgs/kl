@@ -372,8 +372,8 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// How long klc may take to refuse a tests/fail program: 30 s, 90 s for a
 /// debug klc (`cargo test` without `--release`). KF1's fix check: a debug
 /// klc took 26 s for fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11 (its
-/// time doubles per `.filter` of the chain, OPEN_ITEMS) and over 30 s under
-/// load.
+/// time doubled per `.filter` of the chain) and over 30 s under load. KF2
+/// made that 0.2 s (`adapter_chains`); the 90 s stays as room under load.
 const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 
 /// Run a command to completion, as `Command::output`, but kill it after
@@ -2150,6 +2150,35 @@ fn many_projections(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// KF2: iterator adapter chains as deep as mono takes (17 `filter`s; 10
+/// `enumerate().map(..)`s, `filter(..).map(..)`s; 8 `zip(..).map(..)`s)
+/// compile in well under a second: `types::view_targets` asked `view_like`
+/// of an instance's type arguments and then walked its fields, which hold
+/// them, so each adapter doubled the time (main: 17 filters 1.1 s, 10
+/// `enumerate`s minutes). 20 s is room for a loaded machine and a debug klc.
+fn adapter_chains(out_dir: &Path) -> Result<(), String> {
+    let chain = |head: &str, step: &str, n: usize| format!("    for x in {head}{} {{ s += 1; }}\n", step.repeat(n));
+    let src = format!(
+        "fn main() {{\n    var v: [dyn]i64 = []; v.push(1);\n    var w: [dyn]i64 = []; w.push(2);\n    var s = 0;\n{}{}{}{}    print(s, \"\\n\");\n}}\n",
+        chain("v.iter()", ".filter(|x| **x > 0)", 17),
+        chain("v.iter().map(|y| *y)", ".enumerate().map(|p: (i64, i64)| -> i64 { p.1 })", 10),
+        chain("v.iter().map(|y| *y)", ".filter(|x| *x > 0).map(|x: i64| -> i64 { x })", 10),
+        chain("v.iter().map(|y| *y)", ".zip(w.iter().map(|y| *y)).map(|p: (i64, i64)| -> i64 { p.0 })", 8),
+    );
+    let f = out_dir.join("adapter_chains.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("klc refused it:\n{}", show(&o.stderr)));
+    }
+    let t = start.elapsed();
+    if t > std::time::Duration::from_secs(20) {
+        return Err(format!("it took {t:?}"));
+    }
+    Ok(())
+}
+
 /// Tuples of 128 and 256 views (milestone TH, the fourth verification's
 /// MAJOR 1): a function reading each element of its tuple parameter, in a
 /// loop too, and a literal of them, flat and as a balanced tree, compile in
@@ -2444,6 +2473,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "types: deep iterator adapter chains compile quickly".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("types: deep iterator adapter chains compile quickly".into(), Box::new(move || adapter_chains(&d))));
     }
     if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
         let d = out_dir.clone();
