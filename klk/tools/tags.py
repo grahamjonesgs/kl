@@ -377,6 +377,8 @@ def source_tags(text):
     alts += [rb'\b' + re.escape(a.encode()) + rb'\s*\.\s*' + re.escape(b.encode()) + rb'\b'
              for a, b in re.findall(r'^global \d+ "(?:[\w$]+\.)*(\w+)::(\w+)"', text, re.M)]
     alts += [rb'\b' + re.escape(t) + rb'\b' for t in re.findall(rb'^impl(?:\s*<[^>]*>)?\s+(?:[\w.]*\.)?(?:Index|IndexMut)\b[^\n]*?\bfor\s+(\w+)', src, re.M)]
+    # Generic enums' variants (`E.V(..)`, `E.<T>.V`: `infer`, c's).
+    alts += [rb'(?<![\w.])' + re.escape(n) + rb'\s*\.' for n in re.findall(rb'^(?:pub\s+)?enum\s+(\w+)\s*<', src, re.M)]
     # Generic structs' literals (`W { .. }`) and generic functions' calls.
     alts += [rb'(?<![\w.])' + re.escape(n) + rb'\s*(?:\.\s*<[^{;]*)?\{' for n in re.findall(rb'^(?:pub\s+)?struct\s+(\w+)\s*<', src, re.M)]
     gen_fns = {k[1:-1] for k, t in blocks if re.search(r' tparams \[(?!\])', t.split('\n', 1)[0]) and re.fullmatch(r'"\w+"', k)}

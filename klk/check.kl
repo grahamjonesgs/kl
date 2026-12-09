@@ -2071,7 +2071,7 @@ impl Ck {
         let p = self.expr(place, None);
         self.union_store = false;
         let pt = self.ty_of(p);
-        if op.is_some() && self.user_type(pt) {
+        if op.is_some() && self.user_type(pt) && self.has_op_trait(pt, op.unwrap()) {
             // `p op= v` on a type of the program's (user_ops.rs).
             self.pending("c");
             return (hir.Stmt.Expr(self.err(span)), false);
@@ -3127,6 +3127,30 @@ impl Ck {
         if self.g.tys.is_closure(a) && self.g.tys.is_closure(b) {
             self.pending("d");
         }
+    }
+
+    /// `trait_compound`'s test: may the type have `op`'s `ops` trait or its
+    /// `...Assign` (a parameter's bounds are c's)?
+    fn has_op_trait(var self, t: i64, op: ast.BinOp) -> bool {
+        if let Type.Param(_) = self.g.tys.ty(t) {
+            return true;
+        }
+        let k = op as i64;
+        if k > 9 {
+            return false;
+        }
+        let Some(h) = self.g.tys.head_of(t) else { return false };
+        if let Some(tr) = self.g.tys.traits.lang.assign[k] {
+            if self.g.tys.impls_of(tr, h).len > 0 {
+                return true;
+            }
+        }
+        if let Some(tr) = self.g.tys.traits.lang.binary[k] {
+            if self.g.tys.impls_of(tr, h).len > 0 {
+                return true;
+            }
+        }
+        false
     }
 
     /// `trait_index`'s test: may the type have `ops.Index` or
@@ -4777,8 +4801,12 @@ impl Ck {
         let bspan = self.ast_span(base);
         let k = self.g.key_sym(ns, bspan);
         if self.g.enum_ids.get(&k).is_some() {
-            // (Variants: b2's; methods and constants: c's.)
-            self.pending("b2");
+            if let Some(eid) = self.variant_enum(base, field) {
+                return Some(self.variant(eid, field, false, ast.List { start: 0, len: 0 }, span));
+            }
+            // (Methods, constants, `from_int`, a generic enum's variants:
+            // c's.)
+            self.pending("c");
             return Some(self.err(span));
         }
         if let Some(sp) = self.g.struct_ids.get(&k) {
@@ -6475,6 +6503,9 @@ impl Ck {
         if let Some(sid) = self.struct_name(base) {
             return self.assoc_call(sid * 2, m, args, span);
         }
+        if let Some(eid) = self.variant_enum(base, m) {
+            return self.variant(eid, m, true, args, span);
+        }
         let bspan = self.ast_span(base);
         let mname = format(self.text(m.name));
         let b = self.expr(base, None);
@@ -6687,20 +6718,15 @@ impl Ck {
             if self.g.methods.get(&mk).is_some() {
                 return Some(format("c"));
             }
-            if mname == "from_int" {
+            if self.variant_enum(base, m).is_some() {
+                return None;
+            }
+            if mname == "from_int" && self.g.tys.enums[eid].params.len == 0 {
                 // (`from_int_call`: its HIR is a match making variants and
                 // an `Option`, b2's.)
                 return Some(format("b2"));
             }
-            for v in self.g.tys.enums[eid].variants.iter() {
-                if v.name == mname {
-                    return Some(format("b2"));
-                }
-            }
-            if self.trait_named_const(mname[..]) {
-                return Some(format("c"));
-            }
-            return Some(format("b2"));
+            return Some(format("c"));
         }
         if let Some(sp) = self.g.struct_ids.get(&k) {
             // `Struct.f(...)`: a function of a struct that isn't generic is
@@ -10649,5 +10675,88 @@ impl Ck {
     fn range_end(var self, rid: i64, rt: i64, i: i64, t: i64, span: Span) -> i64 {
         let l = self.mk(hir.ExprKind.Local(rid), rt, span);
         self.mk(hir.ExprKind.Field(l, i), t, span)
+    }
+}
+
+impl Ck {
+    /// The enum (not generic) a name `E` names, where `E.f` is a variant
+    /// or its "no variant" message; None: another step's (a function, a
+    /// constant, a trait's: c's) or not an enum.
+    fn variant_enum(var self, base: i64, field: ast.Ident) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(base) else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let nsv = format(self.text(n));
+        let k = self.g.key_sym(nsv[..], self.ast_span(base));
+        let Some(ep) = self.g.enum_ids.get(&k) else { return None };
+        let eid = *ep;
+        if self.g.tys.enums[eid].params.len > 0 {
+            return None;
+        }
+        let o = eid * 2 + 1;
+        let mk = hir.IdPair { a: o, b: field.name };
+        if self.g.methods.get(&mk).is_some() {
+            return None;
+        }
+        let fname = format(self.text(field.name));
+        let ck = format(self.g.tys.enums[eid].name, "::", fname);
+        if let Some(c) = self.g.sy.find(ck[..]) {
+            if self.g.global_ids.get(&c).is_some() {
+                return None;
+            }
+        }
+        for v in self.g.tys.enums[eid].variants.iter() {
+            if v.name == fname {
+                return Some(eid);
+            }
+        }
+        if fname == "from_int" || self.trait_named_const(fname[..]) {
+            return None;
+        }
+        Some(eid)
+    }
+
+    /// check.rs `variant`: `E.V` (`has_args` false) or `E.V(args)`, E not
+    /// generic.
+    fn variant(var self, eid: i64, name: ast.Ident, has_args: bool, args: ast.List, span: Span) -> i64 {
+        let Some(vi) = self.find_variant(eid, name) else {
+            self.exprs_none(args);
+            return self.err(span);
+        };
+        let full = format(self.g.tys.enums[eid].name, ".", self.text(name.name));
+        let fields = self.g.tys.elems(self.g.tys.enums[eid].variants[vi].fields);
+        let ty = if self.g.tys.enums[eid].tagged { self.g.tys.mk(Type.Tagged(eid)) } else { self.g.tys.mk(Type.Enum(eid)) };
+        let n = fields.len;
+        var vals: [dyn]i64 = [];
+        if !has_args {
+            if n > 0 {
+                var tys: [dyn]String = [];
+                for t in fields.iter() {
+                    tys.push(self.show(*t));
+                }
+                let msg = format("`", full, "` holds ", n, " value", if n == 1 { "" } else { "s" }, " (", names.join(tys[..], ", "), "); give ", if n == 1 { "it" } else { "them" }, ": `", full, "(...)`");
+                self.error(span, msg);
+                return self.err(span);
+            }
+        } else if n == 0 {
+            self.error(span, format("`", full, "` holds no values; write it without `()`"));
+            self.exprs_none(args);
+            return self.err(span);
+        } else {
+            if args.len != n {
+                let msg = format("`", full, "` holds ", n, " value", if n == 1 { "" } else { "s" }, " but ", args.len, " ", was_were(args.len), " given");
+                self.error(span, msg);
+            }
+            for i in 0..args.len {
+                let a = self.ids_at(args, i);
+                vals.push(if i < n { self.expr_as(a, fields[i]) } else { self.expr(a, None) });
+            }
+            if args.len != n {
+                return self.err(span);
+            }
+        }
+        let vl = self.hir.list(vals[..]);
+        self.mk(hir.ExprKind.Variant(eid, vi, vl), ty, span)
     }
 }
