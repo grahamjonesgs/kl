@@ -1285,9 +1285,42 @@ fn dump_hir_cli() -> Result<(), String> {
             return Err(format!("dump-hir: no `{want}` in {out}"));
         }
     }
+    // `--layouts` (the SH2a1 built review, MAJOR 2): klc's layouts.
+    for args in [&["dump-hir", "--layouts", "--target", "x86_64-linux", t][..], &["dump-hir", "--sigs", "--layouts", "--target", "x86_64-linux", t]] {
+        let out = show(&klc(args).stdout);
+        if !out.contains("\nlayout P size 8 align 8 offsets [0]\n") || !out.contains("\nlayout Option<str> size 24 align 8 payload 16 8 variants [[] [0]]\n") {
+            return Err(format!("{args:?}: no layouts in {out}"));
+        }
+    }
     let o = klc(&["dump-hir", "--bogus", t]);
     if o.status.code() != Some(2) {
         return Err(format!("an unknown option: {:?}", o.status.code()));
+    }
+    // The raw dumps (SH3a0): hooks B, C and D, by id, drops and instances.
+    std::fs::write(dir.join("r.kl"), "fn id<T>(x: T) -> T { x }\nfn main() { var s: String = []; append(&s, \"a\"); print(id(1), s, \"\\n\"); }\n").unwrap();
+    let r = dir.join("r.kl");
+    let r = r.to_str().unwrap();
+    for (at, wants) in [
+        ("B", &["raw B\ntarget x86_64-linux mmio mock test false lib false\nfile 0 base 0 ", "\nhook B\n", "\nfn 0 \"id\" params [0] ret P", "\ninputs F1 gate false active false ", " lt2x_now false ", "\ndiagnostics 0 errors 0\n"][..]),
+        ("C", &["\nhook C\n", "  body :() @98-99 drops [0:(L0 temp false (end W exits []))]\n"][..]),
+        ("D", &["\nhook D\n", "\n  inst F0 <i64> sym \"\\\"kl::id<i64>\\\"\" \"id<i64>\" param_drops []\n", "\nreached "][..]),
+    ] {
+        let o = klc(&["dump-hir", "--raw", "--at", at, "--target", "x86_64-linux", r]);
+        let out = show(&o.stdout);
+        for want in wants {
+            if !o.status.success() || !out.contains(want) {
+                return Err(format!("--raw --at {at}: no `{want}` in {out}"));
+            }
+        }
+    }
+    let o = klc(&["dump-hir", "--raw", "--at", "B", "--target", "x86_64-linux", t]);
+    if o.status.code() != Some(1) || !show(&o.stdout).contains("\nhook B not reached\n") {
+        return Err(format!("--raw, not reached: {:?}", o.status.code()));
+    }
+    for bad in [&["dump-hir", "--at", "B", r][..], &["dump-hir", "--raw", r], &["dump-hir", "--raw", "--at", "E", r], &["dump-hir", "--raw", "--at", "B", "--sigs", r]] {
+        if klc(bad).status.code() != Some(2) {
+            return Err(format!("{bad:?}: not a usage error"));
+        }
     }
     Ok(())
 }
