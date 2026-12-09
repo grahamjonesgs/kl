@@ -153,14 +153,24 @@ fn usage_error(msg: &str) -> ExitCode {
 /// klc's own stack: the parser, the checker and the constant evaluator
 /// recurse (a chain of constants each using the next one is evaluated
 /// depth first), so the 8 MB of a main thread would be too little for a
-/// long chain.
-const STACK: usize = 64 << 20;
+/// long chain. Sized (KF2) for the tallest expression the parser takes
+/// (parser::MAX_HEIGHT, with MAX_NESTING levels in it): 16,384 chained
+/// method calls need 119 MB in a release build and 1.3 GB in a debug
+/// build, whose frames are about 11 times larger. Address space only:
+/// what a program doesn't reach isn't used.
+const STACK: usize = if cfg!(debug_assertions) { 2048 << 20 } else { 256 << 20 };
+
+/// The stack if STACK can't be had (an address space limit, `ulimit -v`):
+/// main's before KF2.
+const STACK_SMALL: usize = 64 << 20;
 
 fn main() -> ExitCode {
-    match std::thread::Builder::new().stack_size(STACK).spawn(klc_main) {
-        Ok(t) => t.join().unwrap_or_else(|_| ExitCode::from(101)),
-        Err(_) => klc_main(),
+    for size in [STACK, STACK_SMALL] {
+        if let Ok(t) = std::thread::Builder::new().stack_size(size).spawn(klc_main) {
+            return t.join().unwrap_or_else(|_| ExitCode::from(101));
+        }
     }
+    klc_main()
 }
 
 fn klc_main() -> ExitCode {

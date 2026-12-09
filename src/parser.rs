@@ -140,11 +140,21 @@ impl ImplCtx {
 /// build, whose frames are larger, room to spare (it survives 1000).
 pub const MAX_NESTING: u32 = 512;
 
+/// How tall an expression may be (KF2): its chains' links (binary
+/// operators, casts, and a call, method call, field, index, `?` or type
+/// arguments after an operand), each one level, on top of the levels
+/// nested in them (`nested`, at most MAX_NESTING). A chain doesn't nest,
+/// so MAX_NESTING doesn't bound it, but every pass after the parser
+/// recurses down it, and 12,000 `+`s or method calls overflowed klc's
+/// stack (a SIGABRT). 16,384 is far beyond real code, and klc's stack
+/// (main.rs) is sized for it, with the nesting under it, in both builds.
+pub const MAX_HEIGHT: u32 = 16384;
+
 /// `parse`, and each token's role (fmt.rs).
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
     let roles = vec![Role::None; tokens.len()];
     let move_decl = move_scan(&tokens);
-    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), t_outlives: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, bound_subject: None, move_decl, move_names: Vec::new() };
+    let mut p = Parser { toks: tokens, pos: 0, impls: Vec::new(), diags, no_struct: false, in_cast: false, body_depth: 0, bound_lts: Vec::new(), t_outlives: Vec::new(), roles, intrinsic_next: false, depth: 0, too_deep: false, height: 0, too_long: false, bound_subject: None, move_decl, move_names: Vec::new() };
     let mut m = p.module();
     m.move_names = std::mem::take(&mut p.move_names);
     (m, p.roles)
@@ -203,6 +213,13 @@ struct Parser<'a> {
     depth: u32,
     /// The nesting limit was reported (once per file).
     too_deep: bool,
+    /// The height of the parts parsed so far at this level (KF2): each
+    /// `nested` level and each link of a chain (`chain_link`) adds one to
+    /// the tallest part under it; `nested` and the chains keep the tallest
+    /// of the parts beside each other.
+    height: u32,
+    /// The chain limit was reported (once per file).
+    too_long: bool,
     /// The type parameter whose bounds are being parsed (milestone I: the
     /// associated type bound's help names it).
     bound_subject: Option<String>,
@@ -256,9 +273,51 @@ impl Parser<'_> {
             return Err(());
         }
         self.depth += 1;
+        let beside = std::mem::replace(&mut self.height, 0);
         let r = f(self);
+        self.height = beside.max(self.height + 1);
         self.depth -= 1;
         r
+    }
+
+    /// The start of a chain (KF2): the height of the parts beside it,
+    /// for `chain_end`; its first operand's is counted from 0.
+    fn chain_start(&mut self) -> u32 {
+        std::mem::replace(&mut self.height, 0)
+    }
+
+    /// One more link of a chain of height `h` (KF2), whose new part (an
+    /// operand, the arguments, an index), parsed since the last link, is
+    /// `self.height` tall; `at` is its operator. Fails, with an error, past
+    /// MAX_HEIGHT.
+    fn chain_link(&mut self, h: u32, at: Span) -> PResult<u32> {
+        let h = h.max(self.height) + 1;
+        self.height = 0;
+        if h > MAX_HEIGHT {
+            if !self.too_long {
+                self.too_long = true;
+                self.diags.push(
+                    crate::diag::Diag::error(at, format!("this expression is too long: more than {MAX_HEIGHT} levels of operators, calls, fields, indexes and casts, with what is nested in them"))
+                        .help("split it up with `let`s"),
+                );
+            }
+            return Err(());
+        }
+        Ok(h)
+    }
+
+    /// A part of a chain of height `h` that isn't a link of its own (KF2: a
+    /// method call's arguments), `self.height` tall.
+    fn chain_join(&mut self, h: u32) -> u32 {
+        let h = h.max(self.height);
+        self.height = 0;
+        h
+    }
+
+    /// The end of a chain of height `h` (KF2), beside parts of height
+    /// `beside` (`chain_start`).
+    fn chain_end(&mut self, beside: u32, h: u32) {
+        self.height = beside.max(h);
     }
 
     /// Mark the next token's role (fmt.rs).
@@ -2909,13 +2968,17 @@ impl Parser<'_> {
 
     /// Precedence climbing over the binary operators.
     fn binary(&mut self, min_prec: u8) -> PResult<Expr> {
+        let beside = self.chain_start();
         let mut lhs = self.cast()?;
+        let mut h = self.height;
         while let Some((op, prec)) = binop_of(self.peek()) {
             if prec < min_prec {
                 break;
             }
-            self.bump();
+            let at = self.bump().span;
+            self.height = 0;
             let rhs = self.binary(prec + 1)?;
+            h = self.chain_link(h, at)?;
             if let Some((op2, _)) = binop_of(self.peek()).filter(|(o, _)| op.is_comparison() && o.is_comparison()) {
                 self.diags.error(
                     self.span(),
@@ -2926,19 +2989,26 @@ impl Parser<'_> {
             let span = lhs.span.to(rhs.span);
             lhs = Expr { kind: ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), span };
         }
+        self.chain_end(beside, h);
         Ok(lhs)
     }
 
     fn cast(&mut self) -> PResult<Expr> {
+        let beside = self.chain_start();
         let mut e = self.unary()?;
-        while self.eat(&Tok::As) {
+        let mut h = self.height;
+        while self.at(&Tok::As) {
+            let at = self.bump().span;
+            self.height = 0;
             let saved = std::mem::replace(&mut self.in_cast, true);
             let ty = self.type_expr();
             self.in_cast = saved;
             let ty = ty?;
+            h = self.chain_link(h, at)?;
             let span = e.span.to(ty.span);
             e = Expr { kind: ExprKind::Cast(Box::new(e), ty), span };
         }
+        self.chain_end(beside, h);
         Ok(e)
     }
 
@@ -2981,8 +3051,15 @@ impl Parser<'_> {
     }
 
     fn postfix(&mut self) -> PResult<Expr> {
+        let beside = self.chain_start();
         let mut e = self.primary()?;
+        let mut h = self.height;
         loop {
+            // (Each operation is a link of the chain, KF2, but a call of a
+            // field or of type arguments, a method call, is one with them.)
+            let at = self.span();
+            let call_of = matches!(e.kind, ExprKind::Field(..) | ExprKind::TypeArgs(..));
+            self.height = 0;
             match self.peek() {
                 Tok::LParen => {
                     self.mark(Role::Postfix);
@@ -2991,6 +3068,8 @@ impl Parser<'_> {
                     let end = self.expect(&Tok::RParen, "`)` or `,`")?;
                     let span = e.span.to(end);
                     e = Expr { kind: ExprKind::Call(Box::new(e), args), span };
+                    h = if call_of { self.chain_join(h) } else { self.chain_link(h, at)? };
+                    continue;
                 }
                 // `f::<T>(...)`, Rust's turbofish: Kl's is `f.<T>(...)`
                 // (milestone U). Reported with the fix, and read as that.
@@ -3039,8 +3118,12 @@ impl Parser<'_> {
                     let span = e.span.to(end);
                     e = Expr { kind: ExprKind::Try(Box::new(e)), span };
                 }
-                _ => return Ok(e),
+                _ => {
+                    self.chain_end(beside, h);
+                    return Ok(e);
+                }
             }
+            h = self.chain_link(h, at)?;
         }
     }
 

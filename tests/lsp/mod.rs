@@ -755,6 +755,21 @@ fn formatting(s: &mut Session) -> Result<(), String> {
     has("nesting too deep", &d, &["this is nested too deeply"])?;
     let f = s.request(118, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
     has("formatting a document nested too deeply", &f, &[r#""result":[]"#])?;
+    // A chain taller than the parser's MAX_HEIGHT (KF2: 12,000 `+`s
+    // overflowed klc's stack) is an error too; one of 16,384 is checked,
+    // and hover finds its innermost operand.
+    let long = format!("fn main() {{\n    let a = 1{};\n}}\n", " + 1".repeat(20_000));
+    change(s, &uri, 8, &long);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a chain too long", &d, &["this expression is too long"])?;
+    let f = s.request(119, "textDocument/formatting", &format!(r#"{{"textDocument":{{"uri":{}}},"options":{{}}}}"#, q(&uri)))?;
+    has("formatting a document with a chain too long", &f, &[r#""result":[]"#])?;
+    let tall = format!("fn main() {{\n    let a = 1{};\n    print(a);\n}}\n", " + 1".repeat(16_384));
+    change(s, &uri, 9, &tall);
+    let d = s.latest_diagnostics(&uri)?;
+    has("a chain of 16,384", &d, &[r#""diagnostics":[]"#])?;
+    let h = s.request(120, "textDocument/hover", &at(&uri, (1, 12)))?;
+    has("hover at the foot of a chain of 16,384", &h, &["i64"])?;
     s.notify("textDocument/didClose", &format!(r#"{{"textDocument":{{"uri":{}}}}}"#, q(&uri)));
     Ok(())
 }

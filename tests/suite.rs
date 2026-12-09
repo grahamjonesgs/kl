@@ -2044,7 +2044,9 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
 
 /// Nesting deeper than the parser's limit (parser::MAX_NESTING, 512) is a
 /// compile error, never a stack overflow, for klc build and klc fmt (and
-/// the language server: tests/lsp); 500 levels still compile and run.
+/// the language server: tests/lsp); 500 levels still compile and run. So
+/// is a chain taller than parser::MAX_HEIGHT (16,384: KF2), and a chain of
+/// 16,384 compiles and runs.
 fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     let dir = out_dir.join("deep-nesting");
     std::fs::create_dir_all(&dir).unwrap();
@@ -2075,6 +2077,45 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
             if o.status.code() != Some(1) || !err.contains("this is nested too deeply: more than 512 levels") || err.matches("nested too deeply").count() != 1 {
                 problems.push(format!("{what}, klc {}: status {:?}\n{}", args[0], o.status.code(), &err[..err.len().min(2000)]));
             }
+        }
+    }
+    // Chains taller than MAX_HEIGHT (KF2: 12,000 `+`s or method calls
+    // overflowed klc's stack): refused, with the chain's own message.
+    let chains = [
+        ("binary operators", format!("fn main() {{ let a = 1{}; }}\n", " + 1".repeat(n))),
+        ("logical operators", format!("fn main() {{ let b = true; let a = b{}; }}\n", " && b".repeat(n))),
+        ("method calls", format!("struct S {{}}\nimpl S {{ fn f(self) -> S {{ self }} }}\nfn main() {{ let a = S {{}}{}; }}\n", ".f()".repeat(n))),
+        ("fields", format!("fn main() {{ let a = s{}; }}\n", ".f".repeat(n))),
+        ("calls", format!("fn main() {{ let a = f{}; }}\n", "()".repeat(n))),
+        ("indexes", format!("fn main() {{ let a = s{}; }}\n", "[0]".repeat(n))),
+        ("casts", format!("fn main() {{ let a = 1{}; }}\n", " as i64".repeat(n))),
+        ("tries", format!("fn main() {{ let a = s{}; }}\n", "?".repeat(n))),
+        ("chains in chains", format!("fn main() {{ let a = {}1{}; }}\n", "(".repeat(400), format!("{})", " + 1".repeat(50)).repeat(400))),
+    ];
+    for (what, text) in &chains {
+        let f = dir.join(format!("chain_{}.kl", what.replace(' ', "_")));
+        std::fs::write(&f, text).unwrap();
+        for args in [vec!["build", "--emit-ll", "-o", "-"], vec!["fmt", "--check"]] {
+            let o = Command::new(KLC).args(&args).arg(&f).output().expect("klc runs");
+            let err = String::from_utf8_lossy(&o.stderr);
+            if o.status.code() != Some(1) || !err.contains("this expression is too long: more than 16384 levels") || err.matches("too long").count() != 1 {
+                problems.push(format!("{what}, klc {}: status {:?}\n{}", args[0], o.status.code(), &err[..err.len().min(2000)]));
+            }
+        }
+    }
+    // 16,384 levels compile and run: `+`, method calls, and a chain of
+    // `+` in the arguments of the innermost of a chain of method calls.
+    let tall = [
+        ("binary operators", format!("fn main() {{\n    let a: i64 = 1{};\n    print(a, \"\\n\");\n}}\n", " + 1".repeat(16384)), "16385\n"),
+        ("method calls", format!("struct S {{ v: i64 }}\nimpl S {{ fn f(self) -> S {{ S {{ v: self.v + 1 }} }} }}\nfn main() {{\n    let s = S {{ v: 0 }};\n    let a = s{};\n    print(a.v, \"\\n\");\n}}\n", ".f()".repeat(16384)), "16384\n"),
+        ("both", format!("struct S {{ v: i64 }}\nimpl S {{ fn f(self, d: i64) -> S {{ S {{ v: self.v + d }} }} }}\nfn main() {{\n    let s = S {{ v: 0 }};\n    let a = s.f(1{}){};\n    print(a.v, \"\\n\");\n}}\n", " + 1".repeat(383), ".f(1)".repeat(15999)), "16383\n"),
+    ];
+    for (what, text, want) in &tall {
+        let f = dir.join(format!("tall_{}.kl", what.replace(' ', "_")));
+        std::fs::write(&f, text).unwrap();
+        let o = Command::new(KLC).args(["run"]).arg(&f).output().expect("klc runs");
+        if !o.status.success() || o.stdout != want.as_bytes() {
+            problems.push(format!("16,384 levels of {what}: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
         }
     }
     let ok = dir.join("deep_ok.kl");

@@ -28,6 +28,12 @@ use text;
 /// may nest (klc's MAX_NESTING).
 let MAX_NESTING: i64 = 512;
 
+/// How tall an expression may be (klc's MAX_HEIGHT, KF2): its chains'
+/// links (binary operators, casts, and a call, method call, field, index,
+/// `?` or type arguments after an operand), each one level, on top of the
+/// levels nested in them.
+let MAX_HEIGHT: i64 = 16384;
+
 /// A receiver as parsed: its parameter (a `Param` id; None when there is
 /// nothing to check it as), and its kind (None after an error).
 struct Receiver {
@@ -86,6 +92,9 @@ pub fn parse(tokens: [dyn]Token, diags: *Diags, table: *Syms, tree: *Ast) -> Mod
         intrinsic_next: false,
         depth: 0,
         too_deep: false,
+        height: 0,
+        beside: [],
+        too_long: false,
         bound_subject: None,
         move_decl: move_decl,
         move_names: [],
@@ -182,6 +191,14 @@ struct Parser {
     depth: i64,
     /// The nesting limit was reported (once per file).
     too_deep: bool,
+    /// The height of the parts parsed so far at this level (klc's
+    /// `height`, KF2).
+    height: i64,
+    /// The `height` of each level `enter`ed, for `leave` (klc's `nested`
+    /// keeps it in a local).
+    beside: [dyn]i64,
+    /// The chain limit was reported (once per file).
+    too_long: bool,
     /// The type parameter whose bounds are being parsed.
     bound_subject: Option<i64>,
     /// The file names a value `move` (`move_scan`).
@@ -252,7 +269,68 @@ impl Parser {
             return false;
         }
         self.depth += 1;
+        self.beside.push(self.height);
+        self.height = 0;
         true
+    }
+
+    /// Back out of a level `enter`ed (klc's `nested`, after its rule):
+    /// the level is one taller than its parts, beside those before it.
+    fn leave(var self) {
+        self.depth -= 1;
+        let b = self.beside[self.beside.len - 1];
+        self.beside.pop();
+        if self.height + 1 > b {
+            self.height += 1;
+        } else {
+            self.height = b;
+        }
+    }
+
+    /// The start of a chain (klc's `chain_start`, KF2): the height of the
+    /// parts beside it.
+    fn chain_start(var self) -> i64 {
+        let b = self.height;
+        self.height = 0;
+        b
+    }
+
+    /// One more link of a chain of height `h` (klc's `chain_link`).
+    fn chain_link(var self, h: i64, at: Span) -> Result<i64, ()> {
+        var n = h;
+        if self.height > n {
+            n = self.height;
+        }
+        n += 1;
+        self.height = 0;
+        if n > MAX_HEIGHT {
+            if !self.too_long {
+                self.too_long = true;
+                self.push(Diag.error(at, format("this expression is too long: more than ", MAX_HEIGHT, " levels of operators, calls, fields, indexes and casts, with what is nested in them")).help(format("split it up with `let`s")));
+            }
+            return Err(());
+        }
+        Ok(n)
+    }
+
+    /// A part of a chain that isn't a link of its own (klc's
+    /// `chain_join`: a method call's arguments).
+    fn chain_join(var self, h: i64) -> i64 {
+        var n = h;
+        if self.height > n {
+            n = self.height;
+        }
+        self.height = 0;
+        n
+    }
+
+    /// The end of a chain (klc's `chain_end`).
+    fn chain_end(var self, beside: i64, h: i64) {
+        if h > beside {
+            self.height = h;
+        } else {
+            self.height = beside;
+        }
     }
 
     fn at(self, t: Tok) -> bool {
@@ -2670,7 +2748,7 @@ impl Parser {
             return Err(());
         }
         let r = self.type_expr_in();
-        self.depth -= 1;
+        self.leave();
         r
     }
 
@@ -2906,7 +2984,7 @@ impl Parser {
         self.in_cast = false;
         let r = self.type_expr_in();
         self.in_cast = saved;
-        self.depth -= 1;
+        self.leave();
         let ty = r?;
         if !self.at(Tok.As) {
             self.error_here("`as` and a trait (`<T as Trait>.Name`)");
@@ -3011,7 +3089,7 @@ impl Parser {
         self.no_struct = false;
         let r = self.block_rest(start);
         self.no_struct = saved;
-        self.depth -= 1;
+        self.leave();
         r
     }
 
@@ -3233,7 +3311,7 @@ impl Parser {
             return Err(());
         }
         let r = self.range_expr();
-        self.depth -= 1;
+        self.leave();
         r
     }
 
@@ -3244,7 +3322,7 @@ impl Parser {
             return Err(());
         }
         let r = self.binary(0);
-        self.depth -= 1;
+        self.leave();
         r
     }
 
@@ -3296,14 +3374,18 @@ impl Parser {
 
     /// Precedence climbing over the binary operators.
     fn binary(var self, min_prec: i64) -> Result<i64, ()> {
+        let beside = self.chain_start();
         var lhs = self.cast()?;
+        var h = self.height;
         loop {
             let Some(bp) = binop_of(self.peek()) else { break };
             if bp.prec < min_prec {
                 break;
             }
-            self.bump();
+            let op_at = self.bump().span;
+            self.height = 0;
             let rhs = self.binary(bp.prec + 1)?;
+            h = self.chain_link(h, op_at)?;
             if let Some(next) = binop_of(self.peek()) {
                 if ast.is_comparison(bp.op) && ast.is_comparison(next.op) {
                     let here = self.span();
@@ -3314,20 +3396,27 @@ impl Parser {
             let at = self.expr_span(lhs).to(self.expr_span(rhs));
             lhs = self.new_expr(ExprKind.Binary(bp.op, lhs, rhs), at);
         }
+        self.chain_end(beside, h);
         Ok(lhs)
     }
 
     fn cast(var self) -> Result<i64, ()> {
+        let beside = self.chain_start();
         var e = self.unary()?;
-        while self.eat(Tok.As) {
+        var h = self.height;
+        while self.at(Tok.As) {
+            let as_at = self.bump().span;
+            self.height = 0;
             let saved = self.in_cast;
             self.in_cast = true;
             let ty = self.type_expr();
             self.in_cast = saved;
             let t = ty?;
+            h = self.chain_link(h, as_at)?;
             let at = self.expr_span(e).to(self.type_span(t));
             e = self.new_expr(ExprKind.Cast(e, t), at);
         }
+        self.chain_end(beside, h);
         Ok(e)
     }
 
@@ -3338,7 +3427,7 @@ impl Parser {
                     return Err(());
                 }
                 let r = self.unary_in();
-                self.depth -= 1;
+                self.leave();
                 r
             }
             _ => self.unary_in(),
@@ -3371,14 +3460,26 @@ impl Parser {
     }
 
     fn postfix(var self) -> Result<i64, ()> {
+        let beside = self.chain_start();
         let e = self.primary()?;
-        self.postfix_ops(e)
+        self.postfix_ops(e, beside)
     }
 
     /// The calls, fields, indexes and `?`s after `e`.
-    fn postfix_ops(var self, first: i64) -> Result<i64, ()> {
+    /// `beside`: `postfix`'s `chain_start` (KF2: each operation is a link
+    /// of the chain, but a call of a field or of type arguments, a method
+    /// call, is one with them).
+    fn postfix_ops(var self, first: i64, beside: i64) -> Result<i64, ()> {
         var e = first;
+        var h = self.height;
         loop {
+            let op_at = self.span();
+            var call_of = false;
+            match self.tree.exprs[e].kind {
+                ExprKind.Field(_, _) | ExprKind.TypeArgs(_, _) => call_of = true,
+                _ => {}
+            }
+            self.height = 0;
             match self.peek() {
                 Tok.LParen => {
                     self.bump();
@@ -3390,6 +3491,12 @@ impl Parser {
                     let end = self.expect(Tok.RParen, "`)` or `,`")?;
                     let at = self.expr_span(e).to(end);
                     e = self.new_expr(ExprKind.Call(e, args), at);
+                    if call_of {
+                        h = self.chain_join(h);
+                    } else {
+                        h = self.chain_link(h, op_at)?;
+                    }
+                    continue;
                 }
                 // `f::<T>(...)`, Rust's turbofish: Kl's is `f.<T>(...)`.
                 // Reported, and read as that.
@@ -3405,6 +3512,7 @@ impl Parser {
                         Tok.Lt | Tok.Shl => {
                             self.bump();
                             e = self.type_args(e)?;
+                            h = self.chain_link(h, op_at)?;
                             continue;
                         }
                         _ => {}
@@ -3440,8 +3548,12 @@ impl Parser {
                     let at = self.expr_span(e).to(end);
                     e = self.new_expr(ExprKind.Try(e), at);
                 }
-                _ => return Ok(e),
+                _ => {
+                    self.chain_end(beside, h);
+                    return Ok(e);
+                }
             }
+            h = self.chain_link(h, op_at)?;
         }
     }
 
@@ -3795,7 +3907,7 @@ impl Parser {
                     return Err(());
                 }
                 let er = self.expr();
-                self.depth -= 1;
+                self.leave();
                 let e = er?;
                 let shown = self.type_text(rt);
                 let es = self.expr_span(e);
@@ -3813,7 +3925,7 @@ impl Parser {
                 return Err(());
             }
             let er = self.expr();
-            self.depth -= 1;
+            self.leave();
             var e = er?;
             // `|i| total += i`: an assignment is a statement in Kl; as a
             // closure's body it is taken as a block holding it.
@@ -3823,7 +3935,7 @@ impl Parser {
                     return Err(());
                 }
                 let vr = self.expr();
-                self.depth -= 1;
+                self.leave();
                 let value = vr?;
                 let at = self.expr_span(e).to(self.expr_span(value));
                 let s = put(&self.tree.stmts, Stmt.Assign(op, e, value, at));
@@ -4043,7 +4155,7 @@ impl Parser {
                     return Err(());
                 }
                 let r = self.if_expr();
-                self.depth -= 1;
+                self.leave();
                 els = Some(r?);
             } else {
                 let b = self.block()?;
@@ -4136,7 +4248,7 @@ impl Parser {
                 return Err(());
             }
             let r = self.block_like();
-            self.depth -= 1;
+            self.leave();
             body = r?;
         } else {
             body = self.expr()?;
@@ -4181,7 +4293,7 @@ impl Parser {
             return Err(());
         }
         let r = self.pattern_in();
-        self.depth -= 1;
+        self.leave();
         r
     }
 
