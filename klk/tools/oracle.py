@@ -335,7 +335,7 @@ def merge_sites():
     return out
 
 
-SIGS_FILES = ('src/names.rs', 'src/names/regions.rs', 'src/attrs.rs')
+SIGS_FILES = ('src/names.rs', 'src/names/regions.rs', 'src/attrs.rs', 'src/names/traits.rs')
 
 
 def sigs_sites():
@@ -343,7 +343,7 @@ def sigs_sites():
     built review's MINOR 1): each `Diag::error(`, `Diag::warning(` or
     `diags.error(` line before the tests, as (file, line, the message's
     longest literal part, whether the line is in a `#[track_caller]`
-    function). `--sigs`'s `sites` gives a line for each diagnostic: the
+    function, the function's name). `--sigs`'s `sites` gives a line for each diagnostic: the
     site's, or for a `#[track_caller]` function's its caller's, so those
     are reached by their message instead. A line with no literal part (a
     message made elsewhere) is keyed by its text; one that opens the call
@@ -353,12 +353,14 @@ def sigs_sites():
         lines = open(os.path.join(REPO, f)).read().split('\n')
         end = next((i for i, l in enumerate(lines) if l.startswith('#[cfg(test)]') and i > 100), len(lines))
         tc = pend = False
+        fname = ''
         for i in range(end):
             l = lines[i]
             if l.strip() == '#[track_caller]':
                 pend = True
             elif re.match(r'\s*(pub(\([a-z]+\))? )?fn \w+', l):
                 tc, pend = pend, False
+                fname = re.match(r'\s*(?:pub(?:\([a-z]+\))? )?fn (\w+)', l).group(1)
             if not re.search(r'Diag::(error|warning)\(|diags\.error\(', l):
                 continue
             text = ' '.join(lines[i:i + 3]) if l.rstrip().endswith('(') else l
@@ -368,7 +370,7 @@ def sigs_sites():
                 k = max(parts, key=len).strip()
             else:
                 k = l.strip()
-            out.append((f, i + 1, k, tc))
+            out.append((f, i + 1, k, tc, fname))
     return out
 
 
@@ -613,9 +615,11 @@ def main():
     if 'sigs' in forms:
         ss = sigs_sites()
         sblob = b'\n'.join(sorted(sigs_emitted)).decode(errors='replace')
+        # (A site is listed by its message, or by its function, `FILE fn
+        # NAME`, for a function `--sigs` never runs.)
         for f in SIGS_FILES:
-            mine = [(ln, k) for g, ln, k, tc in ss if g == f]
-            hit = {ln for g, ln, k, tc in ss if g == f and ((f, ln) in sigs_lines if not tc else k in sblob)}
+            mine = [(ln, k if f'{f} fn {fn}' not in listed else f'{f} fn {fn}') for g, ln, k, tc, fn in ss if g == f]
+            hit = {ln for g, ln, k, tc, fn in ss if g == f and ((f, ln) in sigs_lines if not tc else k in sblob)}
             miss = [(ln, k) for ln, k in mine if ln not in hit and k not in listed]
             missing += [(f, k) for _, k in miss]
             rep.append(f'{f} message sites: {len(mine)}, reached {len(hit)}, listed unreachable {sum(1 for ln, k in mine if ln not in hit and k in listed)}, missing {len(miss)}')

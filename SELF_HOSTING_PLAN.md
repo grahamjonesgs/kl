@@ -567,6 +567,19 @@ gtraits.rs in klk. klc isn't changed.
     (klk's `layout` lines against SH3a0's `klc dump-hir --layouts`, on sh2 once sh3 merges, or else
     SH2b2's hook A): mutant M3 (a record's alignment from its last field) fails the gate.
   - NIT 10: huge.kl's third struct is `Fits` (`Ok` was refused as the built-in).
+  - Site coverage of SH2a2's own file (the coordinator's ask before the review): the sigs form
+    reports names/traits.rs too (gtraits.rs and check/ops.rs have no diagnostic sites). Its
+    collection steps' sites no corpus program reached are reached by four edge files
+    (`sig_traits_*`), which found one klk bug: `type_span` didn't answer for a trait (klc's shares
+    the types' namespace), so a trait defined twice got klc's unreachable "defined twice" instead of
+    "already the name of a type", and `broken` lacked it; fixed in names.kl. Listed in
+    unreachable.txt: the functions `--sigs` never runs (`missing_methods`, `impl_rules`,
+    `impl_method_wheres`: check.rs's, SH3's; listed by function, `FILE fn NAME`), and three sites
+    with reasons (a trait defined twice, `Drop` for a non-struct, a projection with no candidate's
+    binding).
   - The harness after them (`--coverage-exit`, exit 0): 48,807 comparisons, all equal but the
     recorded differences; `sigs` 8,272 inputs, 361 own functions and 56 types pending, 4,736
     diagnostics compared exactly in 2,503 inputs, 62 excused in 28; sites as before, none missing.
+  - With names/traits.rs gated (`--coverage-exit`, exit 0): 48,827 comparisons, all equal but the
+    recorded differences; `sigs` 8,276 inputs, 4,763 diagnostics compared exactly in 2,507 inputs, 62
+    excused in 28; names/traits.rs 66 sites reached and 13 listed, none missing.

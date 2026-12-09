@@ -269,6 +269,13 @@ SIGS = {
     'fx_c1_const_len.kl': 'let N: i64 = 1 / 0;\nfn f<T: Clone>(x: T) -> [N]u8 { [0; N] }\nfn main() { }\n',
     'fx_c2_const_len_plain.kl': 'let N: i64 = 1 / 0;\nstruct S { a: [N]u8 }\nfn main() { }\n',
     'sig_packed_bits.kl': '#[repr(packed)]\nstruct PB { a: u8, b: u32 bits 3, c: u32 bits 20, d: u16 }\n#[repr(packed(2))]\nstruct PB2 { a: u8, b: u64 bits 33, c: u8 }\nfn main() {}\n',
+    # (SH2a2's site coverage: names/traits.rs's collection steps, which
+    # no corpus program reached; sig_traits_decls found klk's `type_span`
+    # missing the traits.)
+    'sig_traits_decls.kl': 'trait i64 { fn f(self); }\ntrait Tw { fn f(self); }\ntrait Tw { fn g(self); }\ntrait Tp<Self> { fn f(self); }\ntrait Sa { fn a(self); }\ntrait Sb: Sa + Sa { fn b(self); }\ntrait Cy1: Cy2 { fn c(self); }\ntrait Cy2: Cy1 { fn d(self); }\ntrait Two { fn m(self); fn m(self) -> i64; }\ntrait Kc { let m: i64; fn m(self); }\nfn main() {}\n',
+    'sig_traits_impls.kl': 'trait T { fn a(self) -> i64; fn b(self) -> i64; fn c(self) -> i64; }\nstruct S { x: i64 }\nimpl T for S {\n    fn a(self) -> i64 { 1 }\n    fn a(self) -> i64 { 2 }\n    extern fn b(self) -> i64;\n    unsafe fn c(self) -> i64 { 3 }\n}\nimpl Drop for i64 { fn drop(var self) {} }\nfn main() {}\n',
+    'sig_traits_bounds.kl': 'trait It { type Item; fn get(self) -> i64; }\ntrait P<A> { fn p(self) -> i64; }\ntrait Q { fn q(self) -> i64; }\nfn f1<T: Q(i64)>(x: T) {}\nfn f2<T: Q<i64>>(x: T) {}\nfn f3<T: P<i64, u8>>(x: T) {}\nfn f4<T: It<Item = i64, Item = u8>>(x: T) {}\nfn f5<T: Fn(())>(x: T) {}\nfn f6<T: It>(x: <T as It>.Nope) {}\nfn f7<T>(x: <T as It>.Item) {}\nfn f8<T: It>(x: T) where i64: Q {}\nstruct S { x: i64 }\nimpl Q for S { fn q(self) -> i64 { 0 } }\nimpl S { fn m(self) where i64: Q {} }\nfn main() {}\n',
+    'sig_traits_more.kl': 'trait It { type Item; fn get(self) -> i64; }\ntrait Q { fn q(self) -> i64; }\nstruct S { x: i64 }\nimpl It for S { fn get(self) -> i64 { 0 } }\nfn f(x: S.Item) {}\nstruct R { x: i64 }\nimpl Q for R { fn q(self) -> i64 where u8: Q { 0 } }\nstruct D { x: i64 }\nimpl Drop for *D { fn drop(var self) {} }\nimpl Drop for [2]D { fn drop(var self) {} }\nimpl Drop for (D, i64) { fn drop(var self) {} }\nfn main() {}\n',
 }
 FILES.update(SIGS)
 # MAJOR 2: layouts aren't compared yet (SELF_HOSTING_PLAN §11): these

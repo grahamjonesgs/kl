@@ -25,3 +25,10 @@ a view has one lifetime	the parser takes a second lifetime on a view only after 
 `#[derive(...)]` takes no `=`	the parser takes `= "..."` only on an attribute without arguments (attr), and `#[derive]` without them is refused first
 `#[allow(...)]` takes no `=`	the parser takes `= "..."` only on an attribute without arguments (attr), and `#[allow]` without them is refused first
 `#[intrinsic]` takes no arguments	only in klc's own libraries (fn_attrs' `library`), none of which writes arguments; a program's `#[intrinsic]` is refused before
+# (The sigs form's sites of names/traits.rs, SH2a2's port.)
+src/names/traits.rs fn missing_methods	check.rs runs it after collection (a missing method of an `impl`), not `--sigs`: SH3's, with the checker
+src/names/traits.rs fn impl_rules	check.rs runs it after collection (derive and `impl` rules), not `--sigs`: SH3's, with the checker
+src/names/traits.rs fn impl_method_wheres	check.rs runs it after collection (an `impl` method's `where` against its trait's), not `--sigs`: SH3's, with the checker
+` is defined twice	names/traits.rs collect_traits' "trait `X` is defined twice": type_span answers for traits too (a trait shares the types' namespace), so the "already the name of a type or device" refusal comes first
+`Drop` can be implemented only for a struct or an enum, not for	the orphan rule refuses first: `Drop` is the prelude's, so its `impl` must be in its head's module, which only a struct or enum has; klc's libraries write no such `impl`
+` can't be worked out here	project_named's one candidate with no projection: a bound's projection parameters are made with the bound (bound_param, make_projs), and no program found reaches a bound without them (tried: generic `impl`s, `where`s on projections, supertraits, associated-type bounds, TryInto's rule)

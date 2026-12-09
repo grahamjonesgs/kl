@@ -341,6 +341,10 @@ impl Names {
         if let Some(id) = self.device_ids.get(&n) {
             return Some(self.device_spans[*id]);
         }
+        // A trait (milestone W) shares the namespace of types.
+        if let Some(t) = self.trait_ids.get(&n) {
+            return Some(self.tys.traits.defs[*t].span);
+        }
         None
     }
 
