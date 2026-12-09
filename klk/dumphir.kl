@@ -1,0 +1,784 @@
+//! `klk dump-hir --sigs`: what `klc dump-hir --sigs` prints after
+//! names::collect (src/dump_hir.rs's `sigs`), item by item, for the
+//! oracle's `sigs` form (klk/tools/oracle.py). SH2a1 prints every item it
+//! collects; what it leaves to SH2a2 (traits) or to `const` (a
+//! non-literal array length) it lists as `pending REASON LABEL`, and the
+//! oracle doesn't compare those items. The trait tables (`traits`, the
+//! trait and impl ids, the bound references) are SH2a2's and not printed.
+
+use collections;
+use diag.{Span};
+use diag;
+use ast.{FnAbi, Recv};
+use types.{Tys, Type, View, IntTy, ParamOf, Pend, Builtin};
+use types;
+use hir.{MainErr, FnRegions};
+use hir;
+use device.{DeviceDef, RegDef, Side};
+use names.{Names, owner_is_enum, owner_id};
+use collect.{Collected};
+use dump;
+
+fn sp(o: *String, s: Span) {
+    append(o, s.lo, "-", s.hi);
+}
+
+fn int_debug(i: IntTy) -> str {
+    match i {
+        IntTy.I8 => "I8",
+        IntTy.I16 => "I16",
+        IntTy.I32 => "I32",
+        IntTy.I64 => "I64",
+        IntTy.U8 => "U8",
+        IntTy.U16 => "U16",
+        IntTy.U32 => "U32",
+        IntTy.U64 => "U64",
+    }
+}
+
+fn view_name(v: View) -> str {
+    match v {
+        View.Mut => "mut",
+        View.Const => "const",
+        View.Own => "own",
+        View.Raw => "raw",
+    }
+}
+
+/// dump_hir.rs's `Canon`: the canonical names of types.
+pub struct Canon {
+    fns: [dyn]String,
+}
+
+impl Canon {
+    fn fname(self, f: i64) -> String {
+        if f >= 0 && f < self.fns.len {
+            return self.fns[f].clone();
+        }
+        format("#", f)
+    }
+
+    pub fn param(self, t: *const Tys, p: i64) -> String {
+        if p < 0 || p >= t.params.len {
+            return format("?param", p);
+        }
+        var owner: String = [];
+        match t.params[p].of {
+            ParamOf.Func(f) => owner = format("fn ", self.fname(f)),
+            ParamOf.Struct(s) => owner = format("struct ", if s < t.structs.len { t.structs[s].name[..] } else { "?" }),
+            ParamOf.Enum(e) => owner = format("enum ", if e < t.enums.len { t.enums[e].name[..] } else { "?" }),
+            ParamOf.Impl(s) => owner = format("impl ", s.lo),
+            ParamOf.Trait(x) => owner = format("trait ?trait", x),
+            ParamOf.TraitImpl(i) => owner = format("trait impl ", i),
+            ParamOf.TraitParam(x) => owner = format("trait param ?trait", x),
+            ParamOf.Projection(q) => owner = format("projection of ", self.param(t, q)),
+        }
+        var copy: String = [];
+        if let Some(q) = t.params[p].copy_of {
+            copy = format(" copy_of(", self.param(t, q), ")");
+        }
+        format(t.params[p].name, "@(", owner, ")", copy)
+    }
+
+    pub fn struct_name(self, t: *const Tys, id: i64) -> String {
+        if id < 0 || id >= t.structs.len {
+            return format("?struct", id);
+        }
+        if let Some(i) = t.structs[id].inst {
+            let base = self.struct_name(t, i.tm);
+            return format(base, "<", self.tys_list(t, i.args), ">");
+        }
+        if let Some(c) = t.structs[id].closure {
+            return format("{closure ", t.closures[c].shown, "}");
+        }
+        if t.structs[id].tuple {
+            var fs: [dyn]i64 = [];
+            for f in t.structs[id].fields.iter() {
+                fs.push(f.ty);
+            }
+            return format("(", self.tys(t, fs[..]), ")");
+        }
+        if let Some(g) = t.structs[id].generic {
+            return format(g.b.name(), "<", self.ty(t, g.t), ">");
+        }
+        t.structs[id].name.clone()
+    }
+
+    pub fn enum_name(self, t: *const Tys, id: i64) -> String {
+        if id < 0 || id >= t.enums.len {
+            return format("?enum", id);
+        }
+        if let Some(i) = t.enums[id].inst {
+            return format(self.enum_name(t, i.tm), "<", self.tys_list(t, i.args), ">");
+        }
+        if let Some(g) = t.enums[id].generic {
+            return format(g.b.name(), "<", self.tys_list(t, g.args), ">");
+        }
+        t.enums[id].name.clone()
+    }
+
+    pub fn tys(self, t: *const Tys, ts: []const i64) -> String {
+        var o: String = [];
+        for i in 0..ts.len {
+            if i > 0 {
+                append(&o, ", ");
+            }
+            self.write_ty(t, &o, ts[i]);
+        }
+        o
+    }
+
+    pub fn tys_list(self, t: *const Tys, l: i64) -> String {
+        let xs = t.elems(l);
+        self.tys(t, xs[..])
+    }
+
+    pub fn ty(self, t: *const Tys, x: i64) -> String {
+        var o: String = [];
+        self.write_ty(t, &o, x);
+        o
+    }
+
+    fn write_ty(self, t: *const Tys, o: *String, x: i64) {
+        match t.ty(x) {
+            Type.Int(i) => append(o, i.name()),
+            Type.F64 => append(o, "f64"),
+            Type.Bool => append(o, "bool"),
+            Type.Str => append(o, "str"),
+            Type.String => append(o, "String"),
+            Type.Unit => append(o, "()"),
+            Type.Never => append(o, "!"),
+            Type.Error => append(o, "{error}"),
+            Type.Formatter => append(o, "Formatter"),
+            Type.Param(p) => append(o, "P[", self.param(t, p), "]"),
+            Type.Array(e, n) => {
+                append(o, "[", n, "]");
+                self.write_ty(t, o, e);
+            }
+            Type.Slice(e, v) => {
+                append(o, "[]", view_name(v), " ");
+                self.write_ty(t, o, e);
+            }
+            Type.Ptr(e, v) => {
+                append(o, "*", view_name(v), " ");
+                self.write_ty(t, o, e);
+            }
+            Type.Dyn(e) => {
+                append(o, "[dyn]");
+                self.write_ty(t, o, e);
+            }
+            Type.Fn(ps, r) => append(o, "fn(", self.tys_list(t, ps), ") -> ", self.ty(t, r)),
+            Type.Struct(id) => append(o, "S[", self.struct_name(t, id), "]"),
+            Type.Enum(id) => append(o, "E[", self.enum_name(t, id), "]"),
+            Type.Tagged(id) => append(o, "T[", self.enum_name(t, id), "]"),
+            Type.DynPtr(_, v) => append(o, "*", view_name(v), " dyn ?"),
+            Type.Erased(_) => append(o, "erased ?"),
+        }
+    }
+}
+
+fn opt_i64(o: *String, x: Option<i64>) {
+    match x {
+        Some(v) => append(o, "Some(", v, ")"),
+        None => append(o, "None"),
+    }
+}
+
+fn i64s(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, xs[i]);
+    }
+    append(o, "]");
+}
+
+fn trait_ids(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "TraitId(", xs[i], ")");
+    }
+    append(o, "]");
+}
+
+fn strs(o: *String, xs: []const String) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        dump.dstr(o, xs[i][..]);
+    }
+    append(o, "]");
+}
+
+fn bools(o: *String, xs: []const bool) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, if xs[i] { "true" } else { "false" });
+    }
+    append(o, "]");
+}
+
+fn span_debug(o: *String, s: Span) {
+    append(o, "Span { lo: ", s.lo, ", hi: ", s.hi, " }");
+}
+
+fn abi_debug(o: *String, a: FnAbi) {
+    match a {
+        FnAbi.Kl => append(o, "Kl"),
+        FnAbi.Extern(s) => {
+            append(o, "Extern(");
+            span_debug(o, s);
+            append(o, ")");
+        }
+        FnAbi.Export(s) => {
+            append(o, "Export(");
+            span_debug(o, s);
+            append(o, ")");
+        }
+        FnAbi.Intrinsic => append(o, "Intrinsic"),
+    }
+}
+
+fn recv_debug(o: *String, r: Option<Recv>) {
+    match r {
+        Some(Recv.Ref) => append(o, "Some(Ref)"),
+        Some(Recv.Mut) => append(o, "Some(Mut)"),
+        Some(Recv.Value) => append(o, "Some(Value)"),
+        None => append(o, "None"),
+    }
+}
+
+fn decl_key(o: *String, k: i64) {
+    if owner_is_enum(k) {
+        append(o, "Enum(", owner_id(k), ")");
+    } else {
+        append(o, "Struct(", owner_id(k), ")");
+    }
+}
+
+fn regions_text(o: *String, r: *const FnRegions) {
+    append(o, "trait_fn ", r.trait_fn, " by_regions ", r.by_regions, " names ");
+    strs(o, r.names[..]);
+    append(o, " own [");
+    for i in 0..r.own.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        i64s(o, r.own[i][..]);
+    }
+    append(o, "] held [");
+    for i in 0..r.held.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        i64s(o, r.held[i][..]);
+    }
+    append(o, "] ret ");
+    if r.ret_kind == hir.RET_NOT_VIEW {
+        append(o, "NotView");
+    } else if r.ret_kind == hir.RET_LABELS {
+        append(o, "Labels(");
+        i64s(o, r.ret_labels[..]);
+        append(o, ")");
+    } else {
+        append(o, "E6Pending(", r.ret_pending, ")");
+    }
+    append(o, " out [");
+    for i in 0..r.out.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "\"");
+        for b in r.out[i].iter() {
+            append(o, if *b { "1" } else { "0" });
+        }
+        append(o, "\"");
+    }
+    append(o, "] split [");
+    for i in 0..r.split.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        match r.split[i] {
+            Some(s) => {
+                append(o, "Some(Split { decl: ");
+                decl_key(o, s.decl);
+                append(o, ", held: ", s.held, ", lts: [", s.a, ", ", s.b, "] })");
+            }
+            None => append(o, "None"),
+        }
+    }
+    append(o, "] ret_split ");
+    match r.ret_split {
+        Some(s) => {
+            append(o, "Some((");
+            decl_key(o, s.decl);
+            append(o, ", [", s.a, ", ", s.b, "]))");
+        }
+        None => append(o, "None"),
+    }
+    append(o, " t_out [");
+    for i in 0..r.t_out.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", r.t_out[i].a, ", ", r.t_out[i].b, ")");
+    }
+    append(o, "] obj [");
+    for i in 0..r.obj.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        opt_i64(o, r.obj[i]);
+    }
+    append(o, "] obj_ret ");
+    opt_i64(o, r.obj_ret);
+    append(o, " ret_f8 ");
+    i64s(o, r.ret_f8[..]);
+    append(o, " sources ");
+    let s = r.sources();
+    i64s(o, s[..]);
+    var st_own: [dyn]bool = [];
+    var st_held: [dyn]bool = [];
+    for k in 0..r.own.len {
+        st_own.push(r.all_static(k, false));
+        st_held.push(r.all_static(k, true));
+    }
+    append(o, " all_static own ");
+    bools(o, st_own[..]);
+    append(o, " held ");
+    bools(o, st_held[..]);
+    append(o, " any_obj ", r.any_obj());
+}
+
+fn side_debug(o: *String, s: Option<Side>) {
+    match s {
+        Some(x) => append(o, "Some(Side { ty: ", int_debug(x.ty), ", width: ", x.width, " })"),
+        None => append(o, "None"),
+    }
+}
+
+fn type_debug(t: *const Tys, o: *String, x: i64) {
+    match t.ty(x) {
+        Type.Int(i) => append(o, "Int(", int_debug(i), ")"),
+        Type.Bool => append(o, "Bool"),
+        Type.Enum(id) => append(o, "Enum(", id, ")"),
+        Type.Error => append(o, "Error"),
+        _ => append(o, "?"),
+    }
+}
+
+fn device_debug(o: *String, d: *const DeviceDef) {
+    append(o, "DeviceDef { name: ");
+    dump.dstr(o, d.name[..]);
+    append(o, ", regs: ");
+    i64s(o, d.regs[..]);
+    append(o, ", irqs: [");
+    for i in 0..d.irqs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let q = &d.irqs[i];
+        append(o, "IrqDef { name: ");
+        dump.dstr(o, q.name[..]);
+        append(o, ", full_name: ");
+        dump.dstr(o, q.full_name[..]);
+        append(o, ", source: ", q.source, ", ack: ");
+        if q.has_ack {
+            append(o, "Some((", q.ack_reg, ", ", q.ack_value, "))");
+        } else {
+            append(o, "None");
+        }
+        append(o, ", span: ");
+        span_debug(o, q.span);
+        append(o, " }");
+    }
+    append(o, "] }");
+}
+
+fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
+    append(o, "RegDef { full_name: ");
+    dump.dstr(o, r.full_name[..]);
+    append(o, ", name: ");
+    dump.dstr(o, r.name[..]);
+    append(o, ", addr: ", r.addr, ", readable: ", r.readable, ", writable: ", r.writable, ", read: ");
+    side_debug(o, r.read);
+    append(o, ", write: ");
+    side_debug(o, r.write);
+    append(o, ", consuming: ", r.consuming, ", trigger: ", r.trigger, ", shadowed: ", r.shadowed, ", linux: ", r.linux, ", waitable: ", r.waitable, ", fields: [");
+    for i in 0..r.fields.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let f = &r.fields[i];
+        append(o, "FieldDef { name: ");
+        dump.dstr(o, f.name[..]);
+        append(o, ", lo: ", f.lo, ", width: ", f.width, ", ty: ");
+        type_debug(t, o, f.ty);
+        append(o, " }");
+    }
+    append(o, "] }");
+}
+
+fn pend_name(p: Pend) -> str {
+    match p {
+        Pend.No => "-",
+        Pend.A2 => "a2",
+        Pend.Const => "const",
+    }
+}
+
+fn sorted_lines(o: *String, xs: *[dyn]String) {
+    xs.sort();
+    for i in 0..xs.len {
+        append(o, xs[i], "\n");
+    }
+}
+
+/// `sigs`: the collected table, as dump_hir.rs's `sigs` prints it.
+pub fn sigs(o: *String, c: *Collected) {
+    var g = &c.g;
+    var fns: [dyn]String = [];
+    for f in g.funcs.iter() {
+        fns.push(f.key.clone());
+    }
+    let cn = Canon { fns: fns };
+    var t = &g.tys;
+    for id in 0..t.structs.len {
+        let name = t.structs[id].name.clone();
+        append(o, "struct ", cn.struct_name(t, id), " name ");
+        dump.dstr(o, name[..]);
+        append(o, " fields [");
+        for i in 0..t.structs[id].fields.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            let fty = t.structs[id].fields[i].ty;
+            append(o, t.structs[id].fields[i].name, ": ", cn.ty(t, fty));
+        }
+        append(o, "] params [");
+        for i in 0..t.structs[id].params.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, t.structs[id].params[i]));
+        }
+        append(o, "] inst ");
+        match t.structs[id].inst {
+            Some(i) => append(o, cn.struct_name(t, i.tm), "<", cn.tys_list(t, i.args), ">"),
+            None => append(o, "-"),
+        }
+        append(o, " tuple ", t.structs[id].tuple, " packed ");
+        opt_i64(o, t.structs[id].packed);
+        append(o, " align ");
+        opt_i64(o, t.structs[id].align);
+        append(o, " generic ");
+        match t.structs[id].generic {
+            Some(r) => append(o, r.b.name(), "<", cn.ty(t, r.t), ">"),
+            None => append(o, "-"),
+        }
+        append(o, " union ", t.structs[id].union, " bits [");
+        for i in 0..t.structs[id].bits.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            let b = t.structs[id].bits[i];
+            if b >= 0 {
+                append(o, "Some(", b, ")");
+            } else {
+                append(o, "None");
+            }
+        }
+        append(o, "] pads [");
+        for i in 0..t.structs[id].pads.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            let pd = t.structs[id].pads[i];
+            append(o, pd.at, " ", cn.ty(t, pd.ty), " ", pd.w);
+        }
+        append(o, "] allow_zero ", t.structs[id].allow_zero, " closure ");
+        match t.structs[id].closure {
+            Some(k) => append(o, t.closures[k].shown),
+            None => append(o, "-"),
+        }
+        append(o, " views ", t.structs[id].views, " span ");
+        if id < g.struct_spans.len {
+            sp(o, g.struct_spans[id]);
+        } else {
+            append(o, "-");
+        }
+        append(o, "\n");
+    }
+    for id in 0..t.enums.len {
+        let name = t.enums[id].name.clone();
+        append(o, "enum ", cn.enum_name(t, id), " name ");
+        dump.dstr(o, name[..]);
+        append(o, " tag ", int_debug(t.enums[id].tag), " variants [");
+        for i in 0..t.enums[id].variants.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            var v: String = [];
+            t.enums[id].variants[i].value.sdec(&v);
+            let fl = t.enums[id].variants[i].fields;
+            append(o, t.enums[id].variants[i].name, " = ", v, " (", cn.tys_list(t, fl), ")");
+        }
+        append(o, "] tagged ", t.enums[id].tagged, " generic ");
+        match t.enums[id].generic {
+            Some(gn) => append(o, gn.b.name(), "<", cn.tys_list(t, gn.args), ">"),
+            None => append(o, "-"),
+        }
+        append(o, " params [");
+        for i in 0..t.enums[id].params.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, t.enums[id].params[i]));
+        }
+        append(o, "] inst ");
+        match t.enums[id].inst {
+            Some(i) => append(o, cn.enum_name(t, i.tm), "<", cn.tys_list(t, i.args), ">"),
+            None => append(o, "-"),
+        }
+        append(o, " allow_zero ", t.enums[id].allow_zero, " views ", t.enums[id].views, " span ");
+        if id < g.enum_spans.len {
+            sp(o, g.enum_spans[id]);
+        } else {
+            append(o, "-");
+        }
+        append(o, "\n");
+    }
+    for k in 0..g.devices.len {
+        append(o, "device ", k, " ");
+        device_debug(o, &g.devices[k]);
+        append(o, " span ");
+        if k < g.device_spans.len {
+            sp(o, g.device_spans[k]);
+        } else {
+            append(o, "-");
+        }
+        append(o, "\n");
+    }
+    for k in 0..g.regs.len {
+        append(o, "reg ", k, " ");
+        reg_debug(t, o, &g.regs[k]);
+        append(o, "\n");
+    }
+    for k in 0..g.funcs.len {
+        let f = &g.funcs[k];
+        append(o, "fnsig ", k, " ");
+        dump.dstr(o, f.key[..]);
+        append(o, " params (", cn.tys(t, f.params[..]), ") names ");
+        strs(o, f.param_names[..]);
+        append(o, " ret ", cn.ty(t, f.ret), " span ");
+        sp(o, f.span);
+        append(o, " abi ");
+        abi_debug(o, f.abi);
+        append(o, " unsafe ", f.unsafe_, " variadic ", f.variadic, " method ");
+        match f.method {
+            Some(m) => {
+                let ow = if owner_is_enum(m.owner) { cn.enum_name(t, owner_id(m.owner)) } else { cn.struct_name(t, owner_id(m.owner)) };
+                append(o, ow, ".", m.name, " recv ");
+                recv_debug(o, m.recv);
+                append(o, " public ", m.public);
+            }
+            None => append(o, "-"),
+        }
+        append(o, " test ", f.test, " generics [");
+        for i in 0..f.generics.len {
+            if i > 0 {
+                append(o, ", ");
+            }
+            append(o, cn.param(t, f.generics[i]));
+        }
+        append(o, "] impl_generics ", f.impl_generics, " trait_fn - wheres [] local_bounds [] local_assumptions [] recv ");
+        recv_debug(o, f.recv);
+        append(o, "\n");
+        if let Some(ri) = f.regions {
+            append(o, "fnregions ", k, " ");
+            dump.dstr(o, f.key[..]);
+            append(o, " ");
+            regions_text(o, &c.regions[ri]);
+            append(o, "\n");
+        }
+    }
+    var ms: [dyn]String = [];
+    for key in g.methods.keys() {
+        let fi = *g.methods.get(&key).unwrap();
+        let ow = if owner_is_enum(key.a) { cn.enum_name(t, owner_id(key.a)) } else { cn.struct_name(t, owner_id(key.a)) };
+        var l: String = [];
+        append(&l, "method ", ow, " ");
+        dump.dstr(&l, g.sy.text(key.b));
+        append(&l, " ", cn.fname(fi));
+        ms.push(l);
+    }
+    sorted_lines(o, &ms);
+    for k in 0..g.globals.len {
+        let gl = &g.globals[k];
+        append(o, "globalsig ", k, " ");
+        dump.dstr(o, gl.name[..]);
+        append(o, " ");
+        match gl.ty {
+            Some(x) => append(o, cn.ty(t, x)),
+            None => append(o, "-"),
+        }
+        append(o, " mutable ", gl.mutable, " shared ", gl.shared, " span ");
+        sp(o, gl.span);
+        append(o, " attrs GlobalAttrs { section: ");
+        match gl.attrs.section {
+            Some(s) => {
+                append(o, "Some(");
+                dump.dstr(o, s[..]);
+                append(o, ")");
+            }
+            None => append(o, "None"),
+        }
+        append(o, ", align: ");
+        opt_i64(o, gl.attrs.align);
+        append(o, " } extern ", gl.extern_, "\n");
+    }
+    for p in 0..t.params.len {
+        append(o, "param ", p, " ", cn.param(t, p), " written ");
+        trait_ids(o, t.params[p].written[..]);
+        append(o, " bounds Bounds(");
+        trait_ids(o, t.params[p].bounds[..]);
+        append(o, ")");
+        append(o, " span ");
+        sp(o, t.params[p].span);
+        append(o, " decl ");
+        sp(o, t.params[p].decl);
+        append(o, " insts [] written_insts []\n");
+    }
+    var tables: [dyn]String = [];
+    for k in g.struct_ids.keys() {
+        var l: String = [];
+        append(&l, "struct-id ");
+        dump.dstr(&l, g.sy.text(k));
+        append(&l, " ", *g.struct_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    for k in g.enum_ids.keys() {
+        var l: String = [];
+        append(&l, "enum-id ");
+        dump.dstr(&l, g.sy.text(k));
+        append(&l, " ", *g.enum_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    for k in g.device_ids.keys() {
+        var l: String = [];
+        append(&l, "device-id ");
+        dump.dstr(&l, g.sy.text(k));
+        append(&l, " ", *g.device_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    for k in g.func_ids.keys() {
+        var l: String = [];
+        append(&l, "func-id ");
+        dump.dstr(&l, g.sy.text(k));
+        append(&l, " ", *g.func_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    for k in g.global_ids.keys() {
+        var l: String = [];
+        append(&l, "global-id ");
+        dump.dstr(&l, g.sy.text(k));
+        append(&l, " ", *g.global_ids.get(&k).unwrap());
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    tables = [];
+    for k in g.impl_params.keys() {
+        var l: String = [];
+        append(&l, "impl-params ", k, " ");
+        match *g.impl_params.get(&k).unwrap() {
+            Some(ps) => {
+                var xs: [dyn]String = [];
+                for p in ps.iter() {
+                    xs.push(cn.param(t, *p));
+                }
+                append(&l, "Some(");
+                strs(&l, xs[..]);
+                append(&l, ")");
+            }
+            None => append(&l, "None"),
+        }
+        tables.push(l);
+    }
+    sorted_lines(o, &tables);
+    append(o, "main ");
+    match g.main {
+        Some(m) => {
+            append(o, "Some(");
+            dump.dstr(o, cn.fname(m)[..]);
+            append(o, ")");
+        }
+        None => append(o, "None"),
+    }
+    append(o, " main_err ");
+    match g.main_err {
+        Some(MainErr.Errno) => append(o, "Some(Errno)"),
+        Some(MainErr.Value) => append(o, "Some(Value)"),
+        None => append(o, "None"),
+    }
+    append(o, "\nbroken [");
+    for i in 0..g.broken.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        dump.dstr(o, g.sy.text(g.broken[i]));
+    }
+    append(o, "]\nlayouts_ready ", g.layouts_ready, " headers_ready ", g.headers_ready, " early_consts ");
+    i64s(o, g.early_consts[..]);
+    append(o, " length_errors [");
+    for i in 0..g.length_errors.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        span_debug(o, g.length_errors[i]);
+    }
+    append(o, "]\n");
+    append(o, "expansion_edges [");
+    for i in 0..g.expansion_edges.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let e = &g.expansion_edges[i];
+        var l: String = [];
+        append(&l, cn.param(t, e.from), " -> ", cn.param(t, e.to), " growing ", e.growing, " @");
+        sp(&l, e.span);
+        append(&l, " ");
+        dump.dstr(&l, e.what[..]);
+        append(&l, " ", cn.ty(t, e.arg), " undecided ", e.undecided, " auto ", e.auto);
+        dump.dstr(o, l[..]);
+    }
+    append(o, "]\n");
+    // (klk's own: where each module's text begins, so that the oracle can
+    // tell a library's diagnostics.)
+    for m in g.mods.list.iter() {
+        append(o, "module ");
+        dump.dstr(o, m.name[..]);
+        append(o, " ", m.base, if m.builtin { " lib" } else { " own" }, "\n");
+    }
+    for p in g.pending.iter() {
+        append(o, "pending ", pend_name(p.why), if p.own { " own " } else { " lib " }, p.label, "\n");
+    }
+}

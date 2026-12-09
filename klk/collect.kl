@@ -1,0 +1,841 @@
+//! names.rs's `collect`, as SH2a1 takes it: every step that needs no
+//! trait (design R1). The trait steps (traits, `impl`s, derives, bound
+//! instances, `dyn` dispatch, `impl` signatures) are SH2a2's: what they
+//! would decide is pending `a2` (`Names.pending`), and so is every item
+//! whose signature reaches one. A non-literal array length is pending
+//! `const`.
+
+use collections;
+use diag.{Diag, Diags, Span, find_from, starts_with};
+use diag;
+use ast.{Ast, Module, Item, FnAbi, FnDecl, Recv, TypeKind};
+use ast;
+use symtab.{Syms};
+use merge.{Modules};
+use types.{Type, View, IntTy, Builtin, Pend};
+use types;
+use hir.{MainErr, TOutlive, FnRegions};
+use hir;
+use cabi;
+use names.{Names, CheckOptions, Scope, bare, c_symbol, new_names};
+use regions.{DeclLts};
+use regions;
+
+/// `collect`'s result: the table and each function's regions (`FnSig.regions`
+/// indexes `regions`).
+pub struct Collected {
+    g: Names,
+    regions: [dyn]FnRegions,
+}
+
+/// Is an `impl Trait for Type` (trait `tn`) one SH2a1 must keep `has_drop`
+/// or `is_iterator` from answering? Its type's struct or enum code.
+fn impl_head(g: *Names, im: ast.ImplDecl) -> i64 {
+    let te = g.tree.types[im.head];
+    var n: String = [];
+    var at = te.span;
+    match te.kind {
+        TypeKind.Name(s) => n = format(g.sy.text(s)),
+        TypeKind.Generic(id, _) => {
+            n = format(g.sy.text(id.name));
+            at = id.span;
+        }
+        _ => return -1,
+    }
+    let k = g.key_sym(n[..], at);
+    if let Some(id) = g.struct_ids.get(&k) {
+        return names.owner_struct(*id);
+    }
+    if let Some(id) = g.enum_ids.get(&k) {
+        return names.owner_enum(*id);
+    }
+    -1
+}
+
+/// The trait steps SH2a1 leaves to SH2a2: the traits' names (for
+/// `collect_fns`' clash), and the types an `impl Drop` or `impl Iterator`
+/// is for (so that `has_drop`/`is_iterator` pend rather than answer).
+fn trait_names(g: *Names) {
+    var k = 0;
+    for idx in 0..g.m.items.len {
+        let item = g.m.items[idx];
+        match item {
+            Item.Trait(t) => {
+                g.trait_ids.insert(t.name.name, k);
+                k += 1;
+                let n = format(g.sy.text(t.name.name));
+                g.pend(format("trait ", n), Pend.A2, t.name.span);
+            }
+            Item.Impl(im) => {
+                g.pend(format("impl ", im.id), Pend.A2, im.trait_.span);
+                let tn = format(g.sy.text(im.trait_.name.name));
+                let b = format(bare(tn[..]));
+                let code = impl_head(g, im);
+                if code >= 0 {
+                    if b == "Drop" {
+                        g.tys.a2_drop.insert(code);
+                    }
+                    if b == "Iterator" {
+                        g.tys.a2_iter.insert(code);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn generic_fn_refusals(g: *Names, f: FnDecl, diags: *Diags) {
+    let g0 = g.tree.generics[g.tree.ids[f.generics.start]];
+    let gl = g.tree.generics[g.tree.ids[f.generics.start + f.generics.len - 1]];
+    let at = g0.name.span.to(gl.span);
+    let name = hir.shown(g.sy.text(f.name.name));
+    let bn = format(bare(name[..]));
+    match f.abi {
+        FnAbi.Extern(_) => diags.push(Diag.error(at, format("an `extern fn` can't be generic: C has no type parameters")).help(format("declare the C function for the types it takes"))),
+        FnAbi.Export(_) => diags.push(
+            Diag.error(at, format("an `export fn` can't be generic: C calls one function by one name"))
+            .help(format("export a wrapper per type, `export fn ", bn, "_i64(...) { ", bn, ".<i64>(...) }`")),
+        ),
+        FnAbi.Intrinsic => diags.push(Diag.error(at, format("an `#[intrinsic]` fn can't be generic"))),
+        FnAbi.Kl => {}
+    }
+    if f.test.is_some() {
+        diags.push(Diag.error(at, format("a `test fn` can't be generic: nothing could say which types it is for")).help(format("write a test per type")));
+    }
+}
+
+fn param_at(g: *const Names, f: FnDecl, k: i64) -> ast.Param {
+    g.tree.params[g.tree.ids[f.params.start + k]]
+}
+
+/// `c_signature`: an `extern`/`export` fn's types across C.
+fn c_signature(g: *Names, f: FnDecl, params: []const i64, ret: i64, diags: *Diags) {
+    let word = match f.abi {
+        FnAbi.Extern(_) => "extern",
+        _ => "export",
+    };
+    let fname = format(g.sy.text(f.name.name));
+    let name = bare(fname[..]);
+    for k in 0..f.params.len {
+        if k >= params.len {
+            break;
+        }
+        let p = param_at(g, f, k);
+        let t = params[k];
+        if let Some(pr) = cabi.problem(&g.tys, t, cabi.Pos.Param) {
+            let s = g.tys.show(t);
+            diags.push(Diag.error(g.tree.types[p.ty].span, format("the ", word, " fn `", name, "` can't pass ", s, " (parameter `", g.sy.text(p.name.name), "`) to or from C: ", pr.why)).help(pr.help));
+        }
+    }
+    let is_extern = match f.abi {
+        FnAbi.Extern(_) => true,
+        _ => false,
+    };
+    let mut_ret = match g.tys.ty(ret) {
+        Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) => true,
+        _ => false,
+    };
+    if is_extern && mut_ret {
+        if let Some(src) = g.tys.view_sources(params, ret) {
+            if src.len == 1 {
+                let k = src[0];
+                let cv = match g.tys.ty(params[k]) {
+                    Type.Ptr(_, View.Const) | Type.Slice(_, View.Const) | Type.DynPtr(_, View.Const) => true,
+                    _ => false,
+                };
+                if cv {
+                    let at = match f.ret {
+                        Some(r) => g.tree.types[r].span,
+                        None => f.name.span,
+                    };
+                    let s = g.tys.show(ret);
+                    let ro1 = replace_first(s[..], "*", "*const ");
+                    let ro = replace_first(ro1[..], "[]", "[]const ");
+                    let pn = format(g.sy.text(param_at(g, f, k).name.name));
+                    diags.push(
+                        Diag.error(at, format("the extern fn `", name, "` returns a writable view (", s, ") of what its read-only parameter `", pn, "` views"))
+                        .note(None, format("the result views what that argument views (the one-input rule), so through it the caller could write data it may only read"))
+                        .help(format("return a read-only view (`", ro, "`), or a raw pointer (`*raw ...`) if the memory is C's")),
+                    );
+                }
+            }
+        }
+    }
+    if let Some(pr) = cabi.problem(&g.tys, ret, cabi.Pos.Result) {
+        let at = match f.ret {
+            Some(r) => g.tree.types[r].span,
+            None => f.name.span,
+        };
+        let s = g.tys.show(ret);
+        diags.push(Diag.error(at, format("the ", word, " fn `", name, "` can't return ", s, " across C: ", pr.why)).help(pr.help));
+    }
+}
+
+/// `test_signature`.
+fn test_signature(g: *Names, f: FnDecl, at: Span, ret: i64, diags: *Diags) {
+    let fname = format(g.sy.text(f.name.name));
+    let name = bare(fname[..]);
+    if name == "main" {
+        diags.push(Diag.error(f.name.span, format("`main` can't be a `test fn`")).help(format("give the test another name; `klc test` runs the tests, not `main`")));
+    }
+    if let Some(u) = f.unsafe_ {
+        diags.push(Diag.error(u, format("a `test fn` can't be `unsafe`")).help(format("write an `unsafe` block inside it")));
+    }
+    if f.params.len > 0 {
+        let p0 = param_at(g, f, 0);
+        let pl = param_at(g, f, f.params.len - 1);
+        diags.push(
+            Diag.error(p0.name.span.to(g.tree.types[pl.ty].span), format("the test `", name, "` takes parameters, but `klc test` passes none"))
+            .note(Some(at), format("a `test fn` takes no parameters")),
+        );
+    }
+    var ok = ret == types.UNIT || ret == types.ERROR;
+    if !ok {
+        if let Some(id) = g.tys.enum_id(ret) {
+            if let Some(gn) = g.tys.enums[id].generic {
+                if gn.b == Builtin.Result {
+                    let a0 = g.tys.first(gn.args).unwrap();
+                    ok = a0 == types.UNIT || a0 == types.ERROR;
+                }
+            }
+        }
+    }
+    if !ok {
+        let sp = match f.ret {
+            Some(r) => g.tree.types[r].span,
+            None => f.name.span,
+        };
+        let s = g.tys.show(ret);
+        diags.push(
+            Diag.error(sp, format("a `test fn` returns nothing or a `Result<(), E>`, not ", s))
+            .note(None, format("a test passes when it returns (or returns `Ok(())`); a panic, an `Err` or a non-zero exit fails it"))
+            .help(format("check the value inside the test with `assert_eq(...)`")),
+        );
+    }
+}
+
+/// `main_result`: 0 none, 1 errno, 2 a value; -1 refused (`d` set).
+fn main_result(g: *Names, ret: i64, span: Span, d: *Option<Diag>) -> Option<MainErr> {
+    let what = "`main` must return nothing, an i32 (the exit status), or a `Result<(), E>`";
+    if ret == types.UNIT || ret == types.ERROR || ret == g.tys.int(IntTy.I32) {
+        return None;
+    }
+    var args: [dyn]i64 = [];
+    var is_result = false;
+    if let Some(id) = g.tys.enum_id(ret) {
+        if let Some(gn) = g.tys.enums[id].generic {
+            if gn.b == Builtin.Result {
+                is_result = true;
+                args = g.tys.elems(gn.args);
+            }
+        }
+    }
+    let s = g.tys.show(ret);
+    if !is_result {
+        *d = Some(Diag.error(span, format(what, ", not ", s)));
+        return None;
+    }
+    if args[0] != types.UNIT {
+        let e = g.tys.show(args[1]);
+        *d = Some(
+            Diag.error(span, format(what, ", not ", s))
+            .note(None, format("`Ok` holds nothing in main's result: the program's success is its exit status 0"))
+            .help(format("return `Result<(), ", e, ">`")),
+        );
+        return None;
+    }
+    match g.tys.ty(args[1]) {
+        Type.Struct(id) if g.os_module().is_some() && g.tys.structs[id].name == "os.Error" => Some(MainErr.Errno),
+        Type.Error => None,
+        _ => Some(MainErr.Value),
+    }
+}
+
+fn show_sig(g: *Names, params: []const i64, ret: i64, variadic: bool) -> String {
+    if !variadic {
+        let l = g.tys.list(params);
+        let t = g.tys.mk(Type.Fn(l, ret));
+        return g.tys.show(t);
+    }
+    var ps: [dyn]String = [];
+    for p in params {
+        ps.push(g.tys.show(p));
+    }
+    ps.push(format("..."));
+    let r = if ret == types.UNIT { format("") } else { format(" -> ", g.tys.show(ret)) };
+    format("fn(", names.join(ps[..], ", "), ")", r)
+}
+
+struct SeenC {
+    sym: String,
+    key: String,
+    idx: i64,
+}
+
+fn module_builtin(g: *const Names, sp: Span) -> bool {
+    let m = g.mods.at(sp.lo as i64);
+    m < g.mods.list.len && g.mods.list[m].builtin
+}
+
+/// `c_names`: the C names of `extern` and `export` fns.
+fn c_names(g: *Names, klrt: str, diags: *Diags) {
+    var seen: [dyn]SeenC = [];
+    for idx in 0..g.m.items.len {
+        let item = g.m.items[idx];
+        let Item.Fn(f) = item else { continue };
+        let export = match f.abi {
+            FnAbi.Kl | FnAbi.Intrinsic => continue,
+            FnAbi.Export(_) => true,
+            FnAbi.Extern(_) => false,
+        };
+        let Some(idp) = g.func_ids.get(&f.name.name) else { continue };
+        let id = *idp;
+        let fs = g.funcs[id].span;
+        if fs.lo != f.name.span.lo || fs.hi != f.name.span.hi {
+            continue;
+        }
+        let key = format(g.sy.text(f.name.name));
+        let sym = format(c_symbol(key[..]));
+        if sym == "main" && export {
+            diags.push(
+                Diag.error(f.name.span, format("`main` can't be an `export fn`"))
+                .note(None, format("klc makes the program's C `main`, which runs Kl's `fn main`"))
+                .help(format("write `fn main` without `export`")),
+            );
+            continue;
+        }
+        let pm = g.process_module();
+        let proc_loaded = pm.is_some();
+        let here = g.mods.at(f.name.span.lo as i64);
+        let own_proc = proc_loaded && pm.unwrap() == here;
+        if proc_loaded && !own_proc && (cabi.in_list(sym[..], cabi.process_runtime()[..]) || (export && cabi.in_list(sym[..], cabi.process_libc()[..]))) {
+            diags.push(
+                Diag.error(f.name.span, format("`", sym, "` is a C name klc's runtime uses in a program that loads `process`, so it can't be an `", if export { "export fn" } else { "extern fn" }, "`"))
+                .note(None, format("this program uses `process`, whose runtime calls `", sym, "`: the program would define it in the runtime's place"))
+                .help(format("rename the function")),
+            );
+            continue;
+        }
+        if export && cabi.in_list(sym[..], cabi.runtime_libc()[..]) {
+            diags.push(
+                Diag.error(f.name.span, format("`", sym, "` is a C library function klc's runtime calls, so an `export fn` can't take its name"))
+                .note(None, format("the program would define `", sym, "` in the C library's place, and the runtime's (and the C library's) calls of it would reach this function"))
+                .help(format("rename the function")),
+            );
+            continue;
+        }
+        if !export && f.variadic.is_none() && cabi.in_list(sym[..], cabi.c_variadic()[..]) {
+            var ps: [dyn]String = [];
+            let n = if f.params.len < g.funcs[id].params.len { f.params.len } else { g.funcs[id].params.len };
+            for k in 0..n {
+                let p = param_at(g, f, k);
+                let t = g.funcs[id].params[k];
+                ps.push(format(g.sy.text(p.name.name), ": ", g.tys.show(t)));
+            }
+            let with = if ps.len == 0 { format("...") } else { format(names.join(ps[..], ", "), ", ...") };
+            diags.push(
+                Diag.error(f.name.span, format("`", sym, "` is a variadic C function (`...` in C's declaration), so its `extern fn` must say so"))
+                .note(None, format("declared with a fixed parameter list, it would be called as a different function (on x86-64 f64 arguments arrive wrong)"))
+                .help(format("declare it with `...` after its named parameters: `extern fn ", sym, "(", with, ")`")),
+            );
+            continue;
+        }
+        if export && cabi.f64_runtime(sym[..]) {
+            let lib = if cabi.in_list(sym[..], cabi.f64_libm()[..]) { "the C library's (libm's)" } else { "compiler-rt's soft-float" };
+            diags.push(
+                Diag.error(f.name.span, format("`", sym, "` is ", lib, " function klc's f64 code calls, so an `export fn` can't take its name"))
+                .note(None, format("the program would define `", sym, "` in its place, and klc's f64 operations (its methods, `%`, or every operation on KlaussCPU's soft float) would call this function"))
+                .help(format("rename the function")),
+            );
+            continue;
+        }
+        var os_runtime = false;
+        if !export {
+            if starts_with(sym[..], "kl_os_") {
+                let om = g.os_module();
+                os_runtime = (om.is_some() && om.unwrap() == here) || (pm.is_some() && pm.unwrap() == here);
+            } else if starts_with(sym[..], "kl_f64_") {
+                os_runtime = g.mods.list[here].builtin || g.mods.list[here].own_library;
+            }
+        }
+        if cabi.reserved(sym[..], klrt) && !os_runtime {
+            let kind = if export { "export" } else { "extern" };
+            var d = Diag.error(f.name.span, format("`", sym, "` is a C name klc's runtime uses, so it can't be an `", kind, " fn`"));
+            if sym == "memcmp" {
+                d = d.help(format("compare with `==`: it compares strings, slices, arrays and structs by content"));
+            } else {
+                d = d.help(format("rename the function"));
+            }
+            diags.push(d);
+            continue;
+        }
+        var prev = -1;
+        for i in 0..seen.len {
+            if prev < 0 && seen[i].sym == sym {
+                prev = i;
+            }
+        }
+        if prev >= 0 {
+            let pitem = g.m.items[seen[prev].idx];
+            let Item.Fn(pf) = pitem else { continue };
+            let pexport = match pf.abi {
+                FnAbi.Export(_) => true,
+                _ => false,
+            };
+            let pkey = seen[prev].key.clone();
+            let pkey_sym = g.sy.find(pkey[..]).unwrap();
+            let pid = *g.func_ids.get(&pkey_sym).unwrap();
+            if export || pexport {
+                let what = if export && pexport { "exported twice" } else { "both declared `extern` and exported" };
+                diags.push(
+                    Diag.error(f.name.span, format("the C function `", sym, "` is ", what))
+                    .note(Some(pf.name.span), format("`", pkey, "` is `", sym, "` too"))
+                    .note(None, format("C names are global: one program can define each only once"))
+                    .help(format("rename one of them")),
+                );
+            } else {
+                var same = g.funcs[pid].params.len == g.funcs[id].params.len && g.funcs[pid].variadic == g.funcs[id].variadic;
+                if same {
+                    for i in 0..g.funcs[pid].params.len {
+                        if !cabi.same_c_type(&g.tys, g.funcs[pid].params[i], g.funcs[id].params[i]) {
+                            same = false;
+                        }
+                    }
+                }
+                if same && !cabi.same_c_type(&g.tys, g.funcs[pid].ret, g.funcs[id].ret) {
+                    same = false;
+                }
+                if !same {
+                    let swap = module_builtin(g, f.name.span) && !module_builtin(g, pf.name.span);
+                    let here_sp = if swap { pf.name.span } else { f.name.span };
+                    let there = if swap { f.name.span } else { pf.name.span };
+                    let here_id = if swap { pid } else { id };
+                    let there_id = if swap { id } else { pid };
+                    let there_key = if swap { key.clone() } else { pkey.clone() };
+                    var lib: String = [];
+                    if module_builtin(g, there) {
+                        let dot = find_from(there_key[..], ".", 0);
+                        let m = if dot >= 0 { there_key[..dot] } else { there_key[..] };
+                        lib = format(" (in klc's library `", m, "`)");
+                    }
+                    let tp = g.funcs[there_id].params.clone();
+                    let tsig = show_sig(g, tp[..], g.funcs[there_id].ret, g.funcs[there_id].variadic);
+                    let hp = g.funcs[here_id].params.clone();
+                    let hsig = show_sig(g, hp[..], g.funcs[here_id].ret, g.funcs[here_id].variadic);
+                    diags.push(
+                        Diag.error(here_sp, format("the C function `", sym, "` is declared twice with different types"))
+                        .note(Some(there), format("`", there_key, "`", lib, " declares it as ", tsig))
+                        .note(None, format("here it is ", hsig))
+                        .help(format("declare it with the same parameter and result types (pointers of any kind to the same type are the same in C, and a raw pointer is any pointer)")),
+                    );
+                }
+            }
+            continue;
+        }
+        seen.push(SeenC { sym: sym, key: key, idx: idx });
+    }
+}
+
+/// `c_globals`: `extern` variables' C names and types.
+fn c_globals(g: *Names, klrt: str, diags: *Diags) {
+    var seen: [dyn]SeenC = [];
+    for idx in 0..g.m.items.len {
+        let item = g.m.items[idx];
+        let Item.Global(v) = item else { continue };
+        let Some(at) = v.extern_ else { continue };
+        let Some(kp) = g.global_ids.get(&v.name.name) else { continue };
+        let k = *kp;
+        if g.globals[k].span.lo != v.name.span.lo {
+            continue;
+        }
+        let word = if v.mutable { "var" } else { "let" };
+        let key = format(g.sy.text(v.name.name));
+        let sym = format(c_symbol(key[..]));
+        let ty = match g.globals[k].ty {
+            Some(t) => t,
+            None => types.ERROR,
+        };
+        let tspan = match v.ty {
+            Some(t) => g.tree.types[t].span,
+            None => v.name.span,
+        };
+        match g.tys.ty(ty) {
+            Type.Ptr(inner, View.Mut | View.Const) => {
+                let ro = format("*raw ", g.tys.show(inner));
+                let s = g.tys.show(ty);
+                diags.push(
+                    Diag.error(tspan, format("the C global `", sym, "` can't hold a view (", s, "): C may change it at any time, so the compiler can't track what it points to"))
+                    .help(format("declare it a raw pointer (`", ro, "`; C's `const char *` is `*raw u8`), and view what it points to in `unsafe` code")),
+                );
+                continue;
+            }
+            _ => {}
+        }
+        if ty == types.NEVER {
+            diags.error(tspan, format("the C global `", sym, "` can't have type `!`, which has no values"));
+            continue;
+        }
+        if let Some(pr) = cabi.problem(&g.tys, ty, cabi.Pos.Memory) {
+            let s = g.tys.show(ty);
+            diags.push(Diag.error(tspan, format("the C global `", sym, "` can't have type ", s, ": ", pr.why)).help(pr.help));
+            continue;
+        }
+        if sym == "errno" {
+            diags.push(
+                Diag.error(v.name.span, format("`errno` can't be an `extern` variable: C's errno is thread-local, a macro over a function in the C libraries"))
+                .note(Some(at), format("`extern ", word, "` declares an ordinary global variable"))
+                .help(format("call the C library's function: `extern fn __errno_location() -> *raw i32;` (glibc and musl), or use Kl's `os` library, whose errors carry the errno")),
+            );
+            continue;
+        }
+        if cabi.reserved(sym[..], klrt) {
+            diags.push(Diag.error(v.name.span, format("`", sym, "` is a C name klc's runtime uses, so it can't be an `extern ", word, "`")).help(format("rename it")));
+            continue;
+        }
+        var fhit = -1;
+        for fi in 0..g.funcs.len {
+            let c = match g.funcs[fi].abi {
+                FnAbi.Extern(_) | FnAbi.Export(_) => true,
+                _ => false,
+            };
+            if fhit < 0 && c && c_symbol(g.funcs[fi].key[..]) == sym {
+                fhit = fi;
+            }
+        }
+        if fhit >= 0 {
+            let what = if g.funcs[fhit].is_extern() { "declared as an `extern fn`" } else { "an `export fn`" };
+            diags.push(
+                Diag.error(v.name.span, format("the C name `", sym, "` is both a C global and ", what))
+                .note(Some(g.funcs[fhit].span), format("`", hir.shown(g.funcs[fhit].key[..]), "` is `", sym, "` too"))
+                .note(None, format("C names are global: one symbol is a variable or a function, not both"))
+                .help(format("rename one of them")),
+            );
+            continue;
+        }
+        var prev = -1;
+        for i in 0..seen.len {
+            if prev < 0 && seen[i].sym == sym {
+                prev = i;
+            }
+        }
+        if prev >= 0 {
+            let pk = seen[prev].idx;
+            let pty = match g.globals[pk].ty {
+                Some(t) => t,
+                None => types.ERROR,
+            };
+            if !cabi.same_c_type(&g.tys, pty, ty) {
+                let ps = g.tys.show(pty);
+                let s = g.tys.show(ty);
+                diags.push(
+                    Diag.error(tspan, format("the C global `", sym, "` is declared twice with different types"))
+                    .note(Some(g.globals[pk].span), format("`", g.globals[pk].name, "` declares it as ", ps))
+                    .note(None, format("here it is ", s))
+                    .help(format("declare it with the same type (C names are global: it is one variable)")),
+                );
+            }
+            continue;
+        }
+        seen.push(SeenC { sym: sym, key: key, idx: k });
+    }
+}
+
+/// `str::replacen(from, to, 1)`.
+fn replace_first(s: str, from: str, to: str) -> String {
+    let i = find_from(s, from, 0);
+    if i < 0 {
+        return format(s);
+    }
+    format(s[..i], to, s[i + from.len..])
+}
+
+fn same_span(a: Span, b: Span) -> bool {
+    a.lo == b.lo && a.hi == b.hi
+}
+
+/// The function signatures (collect's step 4).
+fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, diags: *Diags) {
+    for idx in 0..g.m.items.len {
+        let item = g.m.items[idx];
+        let Item.Fn(f) = item else { continue };
+        let Some(idp) = g.func_ids.get(&f.name.name) else { continue };
+        let id = *idp;
+        if !same_span(g.funcs[id].span, f.name.span) {
+            continue;
+        }
+        let key = g.funcs[id].key.clone();
+        let label = format("fnsig ", key);
+        g.tys.pend = Pend.No;
+        let gens = g.funcs[id].generics.clone();
+        let gl = g.tys.list(gens[..]);
+        var self_ty = -1;
+        if let Some(m) = g.funcs[id].method {
+            if g.funcs[id].impl_generics > 0 {
+                var args: [dyn]i64 = [];
+                for i in 0..g.funcs[id].impl_generics {
+                    args.push(g.tys.param(gens[i]));
+                }
+                let al = g.tys.list(args[..]);
+                let o = m.owner;
+                if names.owner_is_enum(o) {
+                    let e = names.owner_id(o);
+                    let inst = g.tys.enum_instance(e, al);
+                    self_ty = g.tys.enum_ty(inst);
+                } else {
+                    let s = g.tys.struct_instance(names.owner_id(o), al);
+                    self_ty = g.tys.struct_ty(s);
+                }
+            }
+        }
+        let sc = Scope { params: gl, self_ty: self_ty, behind_ptr: false };
+        if f.generics.len > 0 {
+            generic_fn_refusals(g, f, diags);
+        }
+        var params: [dyn]i64 = [];
+        for k in 0..f.params.len {
+            let p = param_at(g, f, k);
+            g.f8_sig = regions.f8_sig(&g.tree, &g.sy, p.ty);
+            let t = g.resolve_in(p.ty, sc, diags);
+            g.f8_sig = false;
+            params.push(t);
+        }
+        for k in 0..f.params.len {
+            let p = param_at(g, f, k);
+            let what = format("the parameter `", g.sy.text(p.name.name), "`");
+            if !g.valueless(params[k], g.tree.types[p.ty].span, what[..], diags) {
+                params[k] = types.ERROR;
+            }
+        }
+        var ret = types.UNIT;
+        if let Some(rt) = f.ret {
+            g.f8_sig = regions.f8_sig(&g.tree, &g.sy, rt);
+            ret = g.resolve_in(rt, sc, diags);
+            g.f8_sig = false;
+        }
+        // (A signature a trait step would decide is SH2a2's: its checks
+        // wait with it.)
+        let pending = g.tys.pend != Pend.No;
+        var static_view = false;
+        if module_builtin(g, f.name.span) {
+            let cr = match g.tys.ty(ret) {
+                Type.Slice(_, View.Const) | Type.Ptr(_, View.Const) => true,
+                _ => false,
+            };
+            if cr {
+                static_view = true;
+                for p in params.iter() {
+                    if g.tys.view_like(*p) {
+                        static_view = false;
+                    }
+                }
+            }
+        }
+        var quiet = Diags.new();
+        let rg = if pending { regions.of_fn(g, dl, f, id, params[..], ret, &quiet) } else { regions.of_fn(g, dl, f, id, params[..], ret, diags) };
+        var touts: [dyn]TOutlive = [];
+        for i in 0..f.t_outlives.len {
+            let to = g.tree.t_outlives[g.tree.ids[f.t_outlives.start + i]];
+            let tn = g.sy.text(to.name);
+            for p in gens.iter() {
+                if g.tys.params[*p].name == tn {
+                    touts.push(TOutlive { param: *p, lt: format(g.sy.text(to.lt.name)) });
+                    break;
+                }
+            }
+        }
+        var by_regions = false;
+        match rg {
+            Some(r) => {
+                by_regions = r.by_regions;
+                if by_regions {
+                    if let Some(v) = g.tys.view_sources(params[..], ret) {
+                        if v.len == 0 {
+                            by_regions = false;
+                        }
+                    }
+                }
+                g.funcs[id].regions = Some(rs.len);
+                rs.push(r);
+            }
+            None => g.funcs[id].regions = None,
+        }
+        g.funcs[id].t_outlives = touts;
+        if let Some(rt) = f.ret {
+            if !pending && !static_view && !by_regions && g.funcs[id].trait_fn.is_none() {
+                var pnames: [dyn]String = [];
+                for k in 0..f.params.len {
+                    pnames.push(format(g.sy.text(param_at(g, f, k).name.name)));
+                }
+                g.lt_taken = regions.around(g, dl, f);
+                let what = format("`", hir.shown(key[..]), "`");
+                g.one_input(params[..], ret, g.tree.types[rt].span, what[..], Some(pnames[..]), true, diags);
+                g.lt_taken = [];
+            }
+        }
+        match f.abi {
+            FnAbi.Extern(_) | FnAbi.Export(_) if !pending => c_signature(g, f, params[..], ret, diags),
+            _ => {}
+        }
+        if let Some(at) = f.test {
+            if !pending {
+                test_signature(g, f, at, ret, diags);
+            }
+        }
+        g.funcs[id].params = params;
+        g.funcs[id].ret = ret;
+        if g.tys.pend != Pend.No {
+            let why = g.tys.pend;
+            g.pend(label, why, f.name.span);
+        }
+    }
+}
+
+/// `collect`: the program's names and signatures. `klrt` is the runtime's
+/// C text (runtime/klrt.c), whose names an `extern`/`export` can't take.
+pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions, klrt: str, diags: *Diags) -> Collected {
+    var g = new_names(tree, sy, m, mods, opts);
+    var rs: [dyn]FnRegions = [];
+    g.reserved_names(diags);
+    for i in 0..g.m.broken.len {
+        let b = g.m.broken[i].clone();
+        let s = g.sy.intern(b[..]);
+        g.broken.push(s);
+    }
+    g.tys.s_deferring = true;
+    g.tys.e_deferring = true;
+    g.baremetal_uses(diags);
+    var sdecls: [dyn]i64 = [];
+    var edecls: [dyn]i64 = [];
+    var ddecls: [dyn]i64 = [];
+    g.collect_types(&sdecls, &edecls, &ddecls, diags);
+    trait_names(&g);
+    g.collect_fns(diags);
+    g.globals_names(diags);
+    g.param_names(diags);
+    g.device_clashes(diags);
+    for id in 0..edecls.len {
+        let Item.Enum(e) = g.m.items[edecls[id]] else { continue };
+        g.tys.pend = Pend.No;
+        g.enum_def(id, e, diags);
+        if g.tys.pend != Pend.No {
+            let why = g.tys.pend;
+            let n = format(g.sy.text(e.name.name));
+            g.pend(format("enum ", n), why, e.name.span);
+        }
+    }
+    for id in 0..sdecls.len {
+        let Item.Struct(s) = g.m.items[sdecls[id]] else { continue };
+        g.tys.pend = Pend.No;
+        g.struct_fields(id, s, diags);
+        if g.tys.pend != Pend.No {
+            let why = g.tys.pend;
+            let n = format(g.sy.text(s.name.name));
+            g.pend(format("struct ", n), why, s.name.span);
+        }
+    }
+    for id in 0..edecls.len {
+        let Item.Enum(e) = g.m.items[edecls[id]] else { continue };
+        g.tys.pend = Pend.No;
+        g.enum_fields(id, e, diags);
+        if g.tys.pend != Pend.No {
+            let why = g.tys.pend;
+            let n = format(g.sy.text(e.name.name));
+            g.pend(format("enum ", n), why, e.name.span);
+        }
+    }
+    g.type_expansion(sdecls[..], edecls[..], diags);
+    g.fill_instances();
+    g.check_marks(sdecls[..], edecls[..], diags);
+    g.method_clashes(diags);
+    g.collect_devices(ddecls[..], diags);
+    g.containment(diags);
+    g.too_large(diags);
+    g.packed_and_unions(sdecls[..], diags);
+    g.layouts_ready = true;
+    g.mixed_later(diags);
+    let dl = DeclLts.new(&g);
+    regions.check_items(&g, &dl, diags);
+    for k in dl.leaves.keys() {
+        g.lt_two.insert(k);
+    }
+    signatures(&g, &rs, &dl, diags);
+    c_names(&g, klrt, diags);
+    // The regions again, now that every signature is known (their
+    // diagnostics were told the first time).
+    for idx in 0..g.m.items.len {
+        let item = g.m.items[idx];
+        let Item.Fn(f) = item else { continue };
+        let Some(idp) = g.func_ids.get(&f.name.name) else { continue };
+        let id = *idp;
+        if !same_span(g.funcs[id].span, f.name.span) {
+            continue;
+        }
+        let Some(ri) = g.funcs[id].regions else { continue };
+        let ps = g.funcs[id].params.clone();
+        let rt = g.funcs[id].ret;
+        var scratch = Diags.new();
+        match regions.of_fn(&g, &dl, f, id, ps[..], rt, &scratch) {
+            Some(r) => rs[ri] = r,
+            None => g.funcs[id].regions = None,
+        }
+    }
+    for k in 0..g.globals.len {
+        if g.globals[k].constant() {
+            continue;
+        }
+        let Item.Global(v) = g.m.items[g.globals[k].decl] else { continue };
+        if let Some(te) = v.ty {
+            g.tys.pend = Pend.No;
+            g.globals[k].ty = Some(g.resolve_type(te, diags));
+            if g.tys.pend != Pend.No {
+                let why = g.tys.pend;
+                let n = g.globals[k].name.clone();
+                g.pend(format("globalsig ", n), why, v.name.span);
+            }
+        }
+    }
+    c_globals(&g, klrt, diags);
+    let main_sym = g.sy.find("main");
+    var main_id = -1;
+    if let Some(ms) = main_sym {
+        if let Some(id) = g.func_ids.get(&ms) {
+            main_id = *id;
+        }
+    }
+    if g.opts.c_library && main_id >= 0 {
+        diags.push(
+            Diag.error(g.funcs[main_id].span, format("a library for C (`klc build --lib`) has no `main`: the C program that links it has its own"))
+            .note(None, format("C calls the library's `export fn`s; Kl's runtime is set up when the C program starts"))
+            .help(format("rename it, and export what C should call (`export fn`), or build the file as a program (without `--lib`)")),
+        );
+        return Collected { g: g, regions: rs };
+    }
+    if main_id < 0 {
+        // (Whether a trait step refuses something decides it: not told
+        // while an item of the program's own is pending.)
+        if !(diags.has_errors() || g.opts.library || g.opts.test || g.opts.c_library || g.any_own_pending()) {
+            diags.error(Span.new(0, 0), format("the program has no `main` function"));
+        }
+        return Collected { g: g, regions: rs };
+    }
+    let sp = g.funcs[main_id].span;
+    if g.funcs[main_id].params.len > 0 {
+        diags.error(sp, format("`main` takes no parameters"));
+    }
+    if g.funcs[main_id].generics.len > 0 {
+        diags.push(Diag.error(sp, format("`main` can't be generic")).note(None, format("nothing could say which types its type parameters stand for: the program starts at `main` with none")));
+    }
+    if g.funcs[main_id].unsafe_ {
+        diags.error(sp, format("`main` can't be an `unsafe fn`: nothing calls it from `unsafe` code (write an `unsafe` block inside it)"));
+    }
+    var d: Option<Diag> = None;
+    let mr = g.funcs[main_id].ret;
+    let e = main_result(&g, mr, sp, &d);
+    match d {
+        Some(x) => diags.push(x),
+        None => g.main_err = e,
+    }
+    g.main = Some(main_id);
+    Collected { g: g, regions: rs }
+}
