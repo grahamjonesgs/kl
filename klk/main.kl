@@ -232,23 +232,32 @@ fn main() {
 
 // ---- klc's raw dumps (SH3a1) ------------------------------------------------------
 
-let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED]\n       klk stage drops|mono|lower --from-dump DUMP [--scramble SEED]\n";
+let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n";
 
 fn usage_raw() -> ! {
     os.eprint(USAGE_RAW);
     os.exit(2)
 }
 
-/// `--from-dump X [--scramble SEED]` from `args[i0..]`: the dump, read.
+/// `--from-dump X [--scramble SEED] [--src-dir DIR] [--libdir DIR]` from
+/// `args[i0..]`: the dump, read, with its source files (`Program.texts`)
+/// read from DIR (default `.`: the directory klc dumped in) and klc's
+/// built-in libraries from `--libdir` (default `lib`).
 fn from_dump(args: []const str, i0: i64, cmd: str) -> hirio.Dump {
     var path: Option<str> = None;
     var seed: Option<u64> = None;
+    var src_dir = ".";
+    var libdir = "lib";
     var i = i0;
     while i < args.len {
         let a = args[i];
-        if (a == "--from-dump" || a == "--scramble") && i + 1 < args.len {
+        if (a == "--from-dump" || a == "--scramble" || a == "--src-dir" || a == "--libdir") && i + 1 < args.len {
             if a == "--from-dump" {
                 path = Some(args[i + 1]);
+            } else if a == "--src-dir" {
+                src_dir = args[i + 1];
+            } else if a == "--libdir" {
+                libdir = args[i + 1];
             } else {
                 let n = args[i + 1];
                 var v: u64 = 0;
@@ -279,7 +288,9 @@ fn from_dump(args: []const str, i0: i64, cmd: str) -> hirio.Dump {
             os.exit(2);
         }
     };
-    hirio.read(t[..], seed)
+    var d = hirio.read(t[..], seed);
+    hirio.load_texts(&d, src_dir, libdir);
+    d
 }
 
 /// `klk dump-hir --raw --from-dump X [--scramble SEED]` (SH3a1): klc's raw

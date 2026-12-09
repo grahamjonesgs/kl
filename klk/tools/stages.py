@@ -19,7 +19,9 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         hook reached or not) read by klk and printed back
         (`klk dump-hir --raw --from-dump X`) must be byte-equal to X, and so
         must the same with `--scramble S` for each seed (default 1,2: the
-        arenas and interners in a seeded order, R4). --keep DIR keeps the
+        arenas and interners in a seeded order, R4). klk reads the source
+        files (`Program.texts`) from the program's directory, where klc
+        dumped, and lib/, checked by their digests. --keep DIR keeps the
         dumps that differ, with klk's output beside them.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
@@ -204,7 +206,7 @@ def roundtrip(a):
         f = os.path.join(tmp, f'{k}.{at}')
         open(f, 'wb').write(out)
         for s in seeds:
-            cmd = [a.klk, 'dump-hir', '--raw', '--from-dump', f] + ([] if s is None else ['--scramble', str(s)])
+            cmd = [a.klk, 'dump-hir', '--raw', '--from-dump', f, '--src-dir', os.path.dirname(p), '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
                 r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
             except subprocess.TimeoutExpired:

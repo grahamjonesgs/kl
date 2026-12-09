@@ -33,13 +33,15 @@ use diag;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
 use types.{Tys, Type, Tg, View, IntTy, Builtin, BuiltinStruct, StructDef, EnumDef, ParamDef, ParamOf, Field, Pad, VariantDef, InstOf, RangeOf, GenericOf, ClosureDef, Capture, CaptureMode, FnKind, Proj, TraitDef, TraitMethod, AssocType, AssocConst, ConstValue, Dispatch, Head, ImplDef, TyInst, Impls, LangTraits, Lay};
 use types;
-use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, FnInst, FnSym, PlanTag, DropPlans, ExitPlan, ScopeDrop, StmtDrop, AtomicOp, AtomicOrder, AtomicOrders, FloatOp, PrintTo, BindMode, RegAccess, RegWait, Global, Handler, HandlerKind, Test, ImplFnKey, DropHidden, OwnWhere, ProjStop, LostAt, IdPair, ClosureAdmit, Vtable, SlotFn, FnRegions, Split, RetSplit, TOut, PLAN_NONE, PLAN_WHOLE, PLAN_NIL};
+use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, FnInst, FnSym, PlanTag, DropPlans, ExitPlan, ScopeDrop, StmtDrop, AtomicOp, AtomicOrder, AtomicOrders, FloatOp, PrintTo, BindMode, RegAccess, RegWait, Global, Handler, HandlerKind, Test, ImplFnKey, DropHidden, OwnWhere, ProjStop, LostAt, IdPair, SrcText, ClosureAdmit, Vtable, SlotFn, FnRegions, Split, RetSplit, TOut, PLAN_NONE, PLAN_WHOLE, PLAN_NIL};
 use hir;
 use device.{RegDef, FieldDef, Side};
 use wide.{Wide};
 use names;
 use dump;
 use dumphir;
+use paths;
+use jlib;
 
 // types.kl's keys of its interning tables (its `K_SINST`, `K_EINST`,
 // `K_ENUM` and `K_RANGE`, private there: SH3a1 asks for them `pub`).
@@ -59,8 +61,8 @@ pub struct FileRec {
 }
 
 /// A `text` line: a module's text, by its length and FNV digest (the
-/// dump holds no text: `Program.texts` stays empty until a stage reads
-/// the files).
+/// dump holds no text: `load_texts` reads the files into
+/// `Program.texts`, checked against these).
 pub struct TextRec {
     base: i64,
     len: i64,
@@ -1155,413 +1157,753 @@ impl Rd {
         let b = k[0];
         if b == 'A' {
             if k == "AddrOf" {
-                return ExprKind.AddrOf(self.sub(c));
+                return self.e_addr_of(c);
             }
             if k == "Alloc" {
-                return ExprKind.Alloc(self.opt_sub(c));
+                return self.e_alloc(c);
             }
             if k == "Atomic" {
-                c.need(" ");
-                let op = pick(c, ATOMIC_OPS[..], "an atomic op");
-                c.need(" [");
-                let ok = pick(c, ORDERS[..], "an order");
-                c.need(", ");
-                let fail = pick(c, ORDERS[..], "an order");
-                c.need("]");
-                let p = self.sub(c);
-                let xs = self.subs(c);
-                return ExprKind.Atomic(AtomicOp.all()[op], p, xs, AtomicOrders { ok: order_of(ok), fail: order_of(fail) });
+                return self.e_atomic(c);
             }
             if k == "Append" {
-                let p = self.sub(c);
-                return ExprKind.Append(p, self.subs(c));
+                return self.e_append(c);
             }
             if k == "ArrayLit" {
-                return ExprKind.ArrayLit(self.subs(c));
+                return self.e_array_lit(c);
             }
             if k == "ArrayRepeat" {
-                c.need(" x");
-                let n = c.u64();
-                return ExprKind.ArrayRepeat(self.sub(c), n);
+                return self.e_array_repeat(c);
             }
             if k == "AssocConst" {
-                c.need(" ");
-                let tr = c.id("R");
-                c.need(" <");
-                let ts = self.ty_list(c, '>');
-                c.need("> ");
-                return ExprKind.AssocConst(tr, ts, c.int());
+                return self.e_assoc_const(c);
             }
         } else if b == 'B' {
             if k == "Bool" {
-                c.need(" ");
-                return ExprKind.Bool(c.bool());
+                return self.e_bool(c);
             }
             if k == "Binary" {
-                c.need(" ");
-                let op = binop_of(pick(c, BINOPS[..], "an operator"));
-                let x = self.sub(c);
-                let y = self.sub(c);
-                return ExprKind.Binary(op, x, y);
+                return self.e_binary(c);
             }
             if k == "Block" {
-                c.need(" ");
-                return ExprKind.Block(self.block(c));
+                return self.e_block(c);
             }
             if k == "Break" {
-                c.need(" ");
-                let n = c.int();
-                c.need(" x");
-                let x = c.int();
-                let v = self.opt_sub(c);
-                return ExprKind.Break(n, v, x);
+                return self.e_break(c);
             }
             if k == "BoxNew" {
-                return ExprKind.BoxNew(self.sub(c));
+                return self.e_box_new(c);
             }
         } else if b == 'C' {
             if k == "Call" {
-                c.need(" ");
-                let f = c.id("F");
-                c.need(" <");
-                let ts = self.ty_list(c, '>');
-                c.need("> ");
-                let id = c.id("c");
-                let xs = self.subs(c);
-                return ExprKind.Call(f, ts, xs, id);
+                return self.e_call(c);
             }
             if k == "Cast" {
-                return ExprKind.Cast(self.sub(c));
+                return self.e_cast(c);
             }
             if k == "Clone" {
-                return ExprKind.Clone(self.sub(c));
+                return self.e_clone(c);
             }
             if k == "Cmp" {
-                c.need(" ");
-                let total = c.bool();
-                let x = self.sub(c);
-                return ExprKind.Cmp(total, x, self.sub(c));
+                return self.e_cmp(c);
             }
             if k == "CallIndirect" {
-                let f = self.sub(c);
-                return ExprKind.CallIndirect(f, self.subs(c));
+                return self.e_call_indirect(c);
             }
             if k == "Cap" {
-                return ExprKind.Cap(self.sub(c));
+                return self.e_cap(c);
             }
             if k == "Continue" {
-                c.need(" ");
-                let n = c.int();
-                c.need(" x");
-                return ExprKind.Continue(n, c.int());
+                return self.e_continue(c);
             }
         } else if b == 'D' {
             if k == "Deref" {
-                return ExprKind.Deref(self.sub(c));
+                return self.e_deref(c);
             }
             if k == "Drop" {
-                return ExprKind.Drop(self.sub(c));
+                return self.e_drop(c);
             }
             if k == "DynCall" {
-                c.need(" ");
-                let f = c.id("F");
-                c.need(" ");
-                let slot = c.int();
-                c.need(" ");
-                let id = c.id("c");
-                let xs = self.subs(c);
-                return ExprKind.DynCall(f, slot, xs, id);
+                return self.e_dyn_call(c);
             }
         } else if b == 'E' {
             if k == "Equal" {
-                c.need(" ");
-                let eq = c.bool();
-                let x = self.sub(c);
-                return ExprKind.Equal(eq, x, self.sub(c));
+                return self.e_equal(c);
             }
             if k == "EmptyGrowable" {
-                return ExprKind.EmptyGrowable;
+                return self.e_empty_growable(c);
             }
         } else if b == 'F' {
             if k == "Field" {
-                c.need(" .");
-                let f = c.int();
-                return ExprKind.Field(self.sub(c), f);
+                return self.e_field(c);
             }
             if k == "Float" {
-                c.need(" ");
-                return ExprKind.Float(c.u64());
+                return self.e_float(c);
             }
             if k == "FuncRef" {
-                c.need(" ");
-                let f = c.id("F");
-                c.need(" <");
-                let ts = self.ty_list(c, '>');
-                c.need(">");
-                return ExprKind.FuncRef(f, ts);
+                return self.e_func_ref(c);
             }
             if k == "ForRange" {
-                c.need(" ");
-                let l = c.id("L");
-                c.need(" ");
-                let incl = c.bool();
-                let lo = self.sub(c);
-                let hi = self.sub(c);
-                c.need(" ");
-                return ExprKind.ForRange(l, lo, hi, incl, self.block(c));
+                return self.e_for_range(c);
             }
             if k == "ForEach" {
-                c.need(" ");
-                let l = c.id("L");
-                let x = self.sub(c);
-                c.need(" ");
-                return ExprKind.ForEach(l, x, self.block(c));
+                return self.e_for_each(c);
             }
             if k == "ForEachRef" {
-                c.need(" ");
-                let l = c.id("L");
-                c.need(" ");
-                let w = c.bool();
-                let x = self.sub(c);
-                c.need(" ");
-                let bl = self.block(c);
-                return ExprKind.ForEachRef(l, x, bl, w);
+                return self.e_for_each_ref(c);
             }
             if k == "FloatOp" {
-                c.need(" ");
-                let op = pick(c, FLOAT_OPS[..], "a float op");
-                return ExprKind.FloatOp(FloatOp.all()[op], self.subs(c));
+                return self.e_float_op(c);
             }
             if k == "Free" {
-                return ExprKind.Free(self.sub(c));
+                return self.e_free(c);
             }
             if k == "Forget" {
-                return ExprKind.Forget(self.sub(c));
+                return self.e_forget(c);
             }
         } else if b == 'G' {
             if k == "Global" {
-                c.need(" ");
-                return ExprKind.Global(c.id("G"));
+                return self.e_global(c);
             }
         } else if b == 'I' {
             if k == "Int" {
-                c.need(" ");
-                return ExprKind.Int(c.u64());
+                return self.e_int(c);
             }
             if k == "If" {
-                let x = self.sub(c);
-                c.need(" ");
-                let th = self.block(c);
-                return ExprKind.If(x, th, self.opt_sub(c));
+                return self.e_if(c);
             }
             if k == "Index" {
-                let x = self.sub(c);
-                return ExprKind.Index(x, self.sub(c));
+                return self.e_index(c);
             }
             if k == "IrqDisable" {
-                return ExprKind.IrqDisable;
+                return self.e_irq_disable(c);
             }
             if k == "IrqRestore" {
-                return ExprKind.IrqRestore(self.sub(c));
+                return self.e_irq_restore(c);
             }
         } else if b == 'L' {
             if k == "Local" {
-                c.need(" ");
-                return ExprKind.Local(c.id("L"));
+                return self.e_local(c);
             }
             if k == "Len" {
-                return ExprKind.Len(self.sub(c));
+                return self.e_len(c);
             }
             if k == "Loop" {
-                c.need(" ");
-                return ExprKind.Loop(self.block(c));
+                return self.e_loop(c);
             }
             if k == "LayoutOf" {
-                c.need(" ");
-                let op = layout_of(pick(c, LAYOUT_OPS[..], "a layout op"));
-                c.need(" ");
-                let t = self.ty(c);
-                c.need(" ");
-                var f = -1;
-                if let Some(x) = c.opt_int() {
-                    f = x;
-                }
-                return ExprKind.LayoutOf(op, t, f);
+                return self.e_layout_of(c);
             }
         } else if b == 'M' {
             if k == "Match" {
-                let x = self.sub(c);
-                var arms: [dyn]i64 = [];
-                while c.eat(" ") {
-                    arms.push(self.arm(c));
-                }
-                return ExprKind.Match(x, self.put_list(arms[..]));
+                return self.e_match(c);
             }
             if k == "MoveOut" {
-                return ExprKind.MoveOut(self.sub(c));
+                return self.e_move_out(c);
             }
         } else if b == 'N' {
             if k == "Null" {
-                return ExprKind.Null;
+                return self.e_null(c);
             }
         } else if b == 'O' {
             if k == "Order" {
-                c.need(" ");
-                let op = binop_of(pick(c, BINOPS[..], "an operator"));
-                let x = self.sub(c);
-                let y = self.sub(c);
-                return ExprKind.Order(op, x, y);
+                return self.e_order(c);
             }
         } else if b == 'P' {
             if k == "Print" {
-                c.need(" ");
-                var to = PrintTo.Out;
-                if c.eat("Out") {
-                    to = PrintTo.Out;
-                } else if c.eat("Err") {
-                    to = PrintTo.Err;
-                } else if c.eat("Format") {
-                    to = PrintTo.Format;
-                    if c.eat("ter(") {
-                        to = PrintTo.Formatter(c.bool());
-                        c.need(")");
-                    }
-                } else {
-                    c.need("Panic(");
-                    to = PrintTo.Panic(c.u64());
-                    c.need(")");
-                }
-                return ExprKind.Print(self.subs(c), to);
+                return self.e_print(c);
             }
             if k == "Panic" {
-                return ExprKind.Panic(self.sub(c));
+                return self.e_panic(c);
             }
         } else if b == 'R' {
             if k == "Return" {
-                c.need(" x");
-                let x = c.int();
-                return ExprKind.Return(self.opt_sub(c), x);
+                return self.e_return(c);
             }
             if k == "Retype" {
-                return ExprKind.Retype(self.sub(c));
+                return self.e_retype(c);
             }
             if k == "Reserve" {
-                let x = self.sub(c);
-                return ExprKind.Reserve(x, self.sub(c));
+                return self.e_reserve(c);
             }
             if k == "RegRead" {
-                c.need(" ");
-                return ExprKind.RegRead(self.reg(c));
+                return self.e_reg_read(c);
             }
             if k == "RegWrite" {
-                c.need(" ");
-                let a = self.reg(c);
-                return ExprKind.RegWrite(a, self.sub(c));
+                return self.e_reg_write(c);
             }
             if k == "RegCompound" {
-                c.need(" ");
-                let op = binop_of(pick(c, BINOPS[..], "an operator"));
-                c.need(" ");
-                let a = self.reg(c);
-                return ExprKind.RegCompound(op, a, self.sub(c));
+                return self.e_reg_compound(c);
             }
             if k == "RegWait" {
-                c.need(" ");
-                let a = self.reg(c);
-                let old = self.opt_sub(c);
-                var w = RegWait { acc: a, old: old, within: None, within_ms: 0, within_block: 0 };
-                if !c.eat(" -") {
-                    c.need(" within ");
-                    w.within_ms = c.u64();
-                    w.within = Some(self.sub(c));
-                    c.need(" ");
-                    w.within_block = self.block(c);
-                }
-                return ExprKind.RegWait(self.put_wait(w));
+                return self.e_reg_wait(c);
             }
         } else if b == 'S' {
             if k == "Str" {
-                c.need(" ");
-                let lossy = c.dstr();
-                var v = lossy;
-                if c.eat(" bytes") {
-                    let bs = c.ints();
-                    v = [];
-                    for x in bs.iter() {
-                        diag.push_byte(&v, *x as u8);
-                    }
-                }
-                return ExprKind.Str(self.put_str(v));
+                return self.e_str(c);
             }
             if k == "StructLit" {
-                var ks: [dyn]i64 = [];
-                var xs: [dyn]i64 = [];
-                while c.eat(" .") {
-                    ks.push(c.int());
-                    xs.push(self.sub(c));
-                }
-                let kl = self.put_list(ks[..]);
-                return ExprKind.StructLit(kl, self.put_list(xs[..]));
+                return self.e_struct_lit(c);
             }
             if k == "Slice" {
-                c.need(" ");
-                let incl = c.bool();
-                let x = self.sub(c);
-                let lo = self.opt_sub(c);
-                let hi = self.opt_sub(c);
-                return ExprKind.Slice(x, lo, hi, incl);
+                return self.e_slice(c);
             }
             if k == "Swap" {
-                let x = self.sub(c);
-                return ExprKind.Swap(x, self.sub(c));
+                return self.e_swap(c);
             }
         } else if b == 'T' {
             if k == "Temp" {
-                let x = self.sub(c);
-                c.need(" ");
-                return ExprKind.Temp(x, self.drop_plans(c));
+                return self.e_temp(c);
             }
             if k == "Take" {
-                return ExprKind.Take(self.sub(c));
+                return self.e_take(c);
             }
         } else if b == 'U' {
             if k == "Unary" {
-                c.need(" ");
-                var op = UnOp.Neg;
-                if c.eat("Not") {
-                    op = UnOp.Not;
-                } else {
-                    c.need("Neg");
-                }
-                return ExprKind.Unary(op, self.sub(c));
+                return self.e_unary(c);
             }
             if k == "Unsize" {
-                return ExprKind.Unsize(self.sub(c));
+                return self.e_unsize(c);
             }
         } else if b == 'V' {
             if k == "Variant" {
-                c.need(" ");
-                c.i += 1;
-                let e = c.u64() as i64;
-                c.need(" ");
-                let n = c.int();
-                return ExprKind.Variant(e, n, self.subs(c));
+                return self.e_variant(c);
             }
         } else if b == 'W' {
             if k == "While" {
-                let x = self.sub(c);
-                c.need(" ");
-                return ExprKind.While(x, self.block(c));
+                return self.e_while(c);
             }
             if k == "WaitShared" {
-                return ExprKind.WaitShared(self.sub(c));
+                return self.e_wait_shared(c);
             }
             if k == "WaitPoll" {
-                return ExprKind.WaitPoll(self.sub(c));
+                return self.e_wait_poll(c);
             }
         }
         c.i = st;
         c.fail("an expression's kind")
+    }
+
+    /// `AddrOf`.
+    fn e_addr_of(var self, c: *Cur) -> ExprKind {
+        ExprKind.AddrOf(self.sub(c))
+    }
+
+    /// `Alloc`.
+    fn e_alloc(var self, c: *Cur) -> ExprKind {
+        ExprKind.Alloc(self.opt_sub(c))
+    }
+
+    /// `Atomic`.
+    fn e_atomic(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let op = pick(c, ATOMIC_OPS[..], "an atomic op");
+        c.need(" [");
+        let ok = pick(c, ORDERS[..], "an order");
+        c.need(", ");
+        let fail = pick(c, ORDERS[..], "an order");
+        c.need("]");
+        let p = self.sub(c);
+        let xs = self.subs(c);
+        ExprKind.Atomic(AtomicOp.all()[op], p, xs, AtomicOrders { ok: order_of(ok), fail: order_of(fail) })
+    }
+
+    /// `Append`.
+    fn e_append(var self, c: *Cur) -> ExprKind {
+        let p = self.sub(c);
+        ExprKind.Append(p, self.subs(c))
+    }
+
+    /// `ArrayLit`.
+    fn e_array_lit(var self, c: *Cur) -> ExprKind {
+        ExprKind.ArrayLit(self.subs(c))
+    }
+
+    /// `ArrayRepeat`.
+    fn e_array_repeat(var self, c: *Cur) -> ExprKind {
+        c.need(" x");
+        let n = c.u64();
+        ExprKind.ArrayRepeat(self.sub(c), n)
+    }
+
+    /// `AssocConst`.
+    fn e_assoc_const(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let tr = c.id("R");
+        c.need(" <");
+        let ts = self.ty_list(c, '>');
+        c.need("> ");
+        ExprKind.AssocConst(tr, ts, c.int())
+    }
+
+    /// `Bool`.
+    fn e_bool(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Bool(c.bool())
+    }
+
+    /// `Binary`.
+    fn e_binary(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let op = binop_of(pick(c, BINOPS[..], "an operator"));
+        let x = self.sub(c);
+        let y = self.sub(c);
+        ExprKind.Binary(op, x, y)
+    }
+
+    /// `Block`.
+    fn e_block(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Block(self.block(c))
+    }
+
+    /// `Break`.
+    fn e_break(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let n = c.int();
+        c.need(" x");
+        let x = c.int();
+        let v = self.opt_sub(c);
+        ExprKind.Break(n, v, x)
+    }
+
+    /// `BoxNew`.
+    fn e_box_new(var self, c: *Cur) -> ExprKind {
+        ExprKind.BoxNew(self.sub(c))
+    }
+
+    /// `Call`.
+    fn e_call(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let f = c.id("F");
+        c.need(" <");
+        let ts = self.ty_list(c, '>');
+        c.need("> ");
+        let id = c.id("c");
+        let xs = self.subs(c);
+        ExprKind.Call(f, ts, xs, id)
+    }
+
+    /// `Cast`.
+    fn e_cast(var self, c: *Cur) -> ExprKind {
+        ExprKind.Cast(self.sub(c))
+    }
+
+    /// `Clone`.
+    fn e_clone(var self, c: *Cur) -> ExprKind {
+        ExprKind.Clone(self.sub(c))
+    }
+
+    /// `Cmp`.
+    fn e_cmp(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let total = c.bool();
+        let x = self.sub(c);
+        ExprKind.Cmp(total, x, self.sub(c))
+    }
+
+    /// `CallIndirect`.
+    fn e_call_indirect(var self, c: *Cur) -> ExprKind {
+        let f = self.sub(c);
+        ExprKind.CallIndirect(f, self.subs(c))
+    }
+
+    /// `Cap`.
+    fn e_cap(var self, c: *Cur) -> ExprKind {
+        ExprKind.Cap(self.sub(c))
+    }
+
+    /// `Continue`.
+    fn e_continue(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let n = c.int();
+        c.need(" x");
+        ExprKind.Continue(n, c.int())
+    }
+
+    /// `Deref`.
+    fn e_deref(var self, c: *Cur) -> ExprKind {
+        ExprKind.Deref(self.sub(c))
+    }
+
+    /// `Drop`.
+    fn e_drop(var self, c: *Cur) -> ExprKind {
+        ExprKind.Drop(self.sub(c))
+    }
+
+    /// `DynCall`.
+    fn e_dyn_call(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let f = c.id("F");
+        c.need(" ");
+        let slot = c.int();
+        c.need(" ");
+        let id = c.id("c");
+        let xs = self.subs(c);
+        ExprKind.DynCall(f, slot, xs, id)
+    }
+
+    /// `Equal`.
+    fn e_equal(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let eq = c.bool();
+        let x = self.sub(c);
+        ExprKind.Equal(eq, x, self.sub(c))
+    }
+
+    /// `EmptyGrowable`.
+    fn e_empty_growable(var self, c: *Cur) -> ExprKind {
+        ExprKind.EmptyGrowable
+    }
+
+    /// `Field`.
+    fn e_field(var self, c: *Cur) -> ExprKind {
+        c.need(" .");
+        let f = c.int();
+        ExprKind.Field(self.sub(c), f)
+    }
+
+    /// `Float`.
+    fn e_float(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Float(c.u64())
+    }
+
+    /// `FuncRef`.
+    fn e_func_ref(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let f = c.id("F");
+        c.need(" <");
+        let ts = self.ty_list(c, '>');
+        c.need(">");
+        ExprKind.FuncRef(f, ts)
+    }
+
+    /// `ForRange`.
+    fn e_for_range(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let l = c.id("L");
+        c.need(" ");
+        let incl = c.bool();
+        let lo = self.sub(c);
+        let hi = self.sub(c);
+        c.need(" ");
+        ExprKind.ForRange(l, lo, hi, incl, self.block(c))
+    }
+
+    /// `ForEach`.
+    fn e_for_each(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let l = c.id("L");
+        let x = self.sub(c);
+        c.need(" ");
+        ExprKind.ForEach(l, x, self.block(c))
+    }
+
+    /// `ForEachRef`.
+    fn e_for_each_ref(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let l = c.id("L");
+        c.need(" ");
+        let w = c.bool();
+        let x = self.sub(c);
+        c.need(" ");
+        let bl = self.block(c);
+        ExprKind.ForEachRef(l, x, bl, w)
+    }
+
+    /// `FloatOp`.
+    fn e_float_op(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let op = pick(c, FLOAT_OPS[..], "a float op");
+        ExprKind.FloatOp(FloatOp.all()[op], self.subs(c))
+    }
+
+    /// `Free`.
+    fn e_free(var self, c: *Cur) -> ExprKind {
+        ExprKind.Free(self.sub(c))
+    }
+
+    /// `Forget`.
+    fn e_forget(var self, c: *Cur) -> ExprKind {
+        ExprKind.Forget(self.sub(c))
+    }
+
+    /// `Global`.
+    fn e_global(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Global(c.id("G"))
+    }
+
+    /// `Int`.
+    fn e_int(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Int(c.u64())
+    }
+
+    /// `If`.
+    fn e_if(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        c.need(" ");
+        let th = self.block(c);
+        ExprKind.If(x, th, self.opt_sub(c))
+    }
+
+    /// `Index`.
+    fn e_index(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        ExprKind.Index(x, self.sub(c))
+    }
+
+    /// `IrqDisable`.
+    fn e_irq_disable(var self, c: *Cur) -> ExprKind {
+        ExprKind.IrqDisable
+    }
+
+    /// `IrqRestore`.
+    fn e_irq_restore(var self, c: *Cur) -> ExprKind {
+        ExprKind.IrqRestore(self.sub(c))
+    }
+
+    /// `Local`.
+    fn e_local(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Local(c.id("L"))
+    }
+
+    /// `Len`.
+    fn e_len(var self, c: *Cur) -> ExprKind {
+        ExprKind.Len(self.sub(c))
+    }
+
+    /// `Loop`.
+    fn e_loop(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.Loop(self.block(c))
+    }
+
+    /// `LayoutOf`.
+    fn e_layout_of(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let op = layout_of(pick(c, LAYOUT_OPS[..], "a layout op"));
+        c.need(" ");
+        let t = self.ty(c);
+        c.need(" ");
+        var f = -1;
+        if let Some(x) = c.opt_int() {
+            f = x;
+        }
+        ExprKind.LayoutOf(op, t, f)
+    }
+
+    /// `Match`.
+    fn e_match(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        var arms: [dyn]i64 = [];
+        while c.eat(" ") {
+            arms.push(self.arm(c));
+        }
+        ExprKind.Match(x, self.put_list(arms[..]))
+    }
+
+    /// `MoveOut`.
+    fn e_move_out(var self, c: *Cur) -> ExprKind {
+        ExprKind.MoveOut(self.sub(c))
+    }
+
+    /// `Null`.
+    fn e_null(var self, c: *Cur) -> ExprKind {
+        ExprKind.Null
+    }
+
+    /// `Order`.
+    fn e_order(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let op = binop_of(pick(c, BINOPS[..], "an operator"));
+        let x = self.sub(c);
+        let y = self.sub(c);
+        ExprKind.Order(op, x, y)
+    }
+
+    /// `Print`.
+    fn e_print(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        var to = PrintTo.Out;
+        if c.eat("Out") {
+            to = PrintTo.Out;
+        } else if c.eat("Err") {
+            to = PrintTo.Err;
+        } else if c.eat("Format") {
+            to = PrintTo.Format;
+            if c.eat("ter(") {
+                to = PrintTo.Formatter(c.bool());
+                c.need(")");
+            }
+        } else {
+            c.need("Panic(");
+            to = PrintTo.Panic(c.u64());
+            c.need(")");
+        }
+        ExprKind.Print(self.subs(c), to)
+    }
+
+    /// `Panic`.
+    fn e_panic(var self, c: *Cur) -> ExprKind {
+        ExprKind.Panic(self.sub(c))
+    }
+
+    /// `Return`.
+    fn e_return(var self, c: *Cur) -> ExprKind {
+        c.need(" x");
+        let x = c.int();
+        ExprKind.Return(self.opt_sub(c), x)
+    }
+
+    /// `Retype`.
+    fn e_retype(var self, c: *Cur) -> ExprKind {
+        ExprKind.Retype(self.sub(c))
+    }
+
+    /// `Reserve`.
+    fn e_reserve(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        ExprKind.Reserve(x, self.sub(c))
+    }
+
+    /// `RegRead`.
+    fn e_reg_read(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        ExprKind.RegRead(self.reg(c))
+    }
+
+    /// `RegWrite`.
+    fn e_reg_write(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let a = self.reg(c);
+        ExprKind.RegWrite(a, self.sub(c))
+    }
+
+    /// `RegCompound`.
+    fn e_reg_compound(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let op = binop_of(pick(c, BINOPS[..], "an operator"));
+        c.need(" ");
+        let a = self.reg(c);
+        ExprKind.RegCompound(op, a, self.sub(c))
+    }
+
+    /// `RegWait`.
+    fn e_reg_wait(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let a = self.reg(c);
+        let old = self.opt_sub(c);
+        var w = RegWait { acc: a, old: old, within: None, within_ms: 0, within_block: 0 };
+        if !c.eat(" -") {
+            c.need(" within ");
+            w.within_ms = c.u64();
+            w.within = Some(self.sub(c));
+            c.need(" ");
+            w.within_block = self.block(c);
+        }
+        ExprKind.RegWait(self.put_wait(w))
+    }
+
+    /// `Str`.
+    fn e_str(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let lossy = c.dstr();
+        var v = lossy;
+        if c.eat(" bytes") {
+            let bs = c.ints();
+            v = [];
+            for x in bs.iter() {
+                diag.push_byte(&v, *x as u8);
+            }
+        }
+        ExprKind.Str(self.put_str(v))
+    }
+
+    /// `StructLit`.
+    fn e_struct_lit(var self, c: *Cur) -> ExprKind {
+        var ks: [dyn]i64 = [];
+        var xs: [dyn]i64 = [];
+        while c.eat(" .") {
+            ks.push(c.int());
+            xs.push(self.sub(c));
+        }
+        let kl = self.put_list(ks[..]);
+        ExprKind.StructLit(kl, self.put_list(xs[..]))
+    }
+
+    /// `Slice`.
+    fn e_slice(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        let incl = c.bool();
+        let x = self.sub(c);
+        let lo = self.opt_sub(c);
+        let hi = self.opt_sub(c);
+        ExprKind.Slice(x, lo, hi, incl)
+    }
+
+    /// `Swap`.
+    fn e_swap(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        ExprKind.Swap(x, self.sub(c))
+    }
+
+    /// `Temp`.
+    fn e_temp(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        c.need(" ");
+        ExprKind.Temp(x, self.drop_plans(c))
+    }
+
+    /// `Take`.
+    fn e_take(var self, c: *Cur) -> ExprKind {
+        ExprKind.Take(self.sub(c))
+    }
+
+    /// `Unary`.
+    fn e_unary(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        var op = UnOp.Neg;
+        if c.eat("Not") {
+            op = UnOp.Not;
+        } else {
+            c.need("Neg");
+        }
+        ExprKind.Unary(op, self.sub(c))
+    }
+
+    /// `Unsize`.
+    fn e_unsize(var self, c: *Cur) -> ExprKind {
+        ExprKind.Unsize(self.sub(c))
+    }
+
+    /// `Variant`.
+    fn e_variant(var self, c: *Cur) -> ExprKind {
+        c.need(" ");
+        c.i += 1;
+        let e = c.u64() as i64;
+        c.need(" ");
+        let n = c.int();
+        ExprKind.Variant(e, n, self.subs(c))
+    }
+
+    /// `While`.
+    fn e_while(var self, c: *Cur) -> ExprKind {
+        let x = self.sub(c);
+        c.need(" ");
+        ExprKind.While(x, self.block(c))
+    }
+
+    /// `WaitShared`.
+    fn e_wait_shared(var self, c: *Cur) -> ExprKind {
+        ExprKind.WaitShared(self.sub(c))
+    }
+
+    /// `WaitPoll`.
+    fn e_wait_poll(var self, c: *Cur) -> ExprKind {
+        ExprKind.WaitPoll(self.sub(c))
     }
 
     /// `{:TYPE @END drops [...] [stmt] ... tail EXPR}`.
@@ -3440,6 +3782,81 @@ fn finish(rd: *Rd, d: Dump) -> Dump {
     o
 }
 
+/// Reads the dump's source files into `Program.texts` (mono's
+/// diagnostics read them: klc's `in_library`, `text_of`), each checked
+/// against the dump's length and FNV digest; a file missing or different
+/// fails, with exit status 2. A relative path is read from `src_dir`
+/// (klc's directory when it dumped); klc's built-in library `lib/NAME.kl`
+/// from `libdir` too (a file there is taken only if its digest matches,
+/// as it is or with its regions blanked as klc loaded it).
+pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
+    var got: [dyn]String = [];
+    for k in 0..d.files.len {
+        let f = &d.files[k];
+        var tries: [dyn]String = [];
+        if f.path.len > 0 && f.path[0] == '/' {
+            tries.push(f.path.clone());
+        } else {
+            tries.push(paths.join(src_dir, f.path[..]));
+        }
+        if text_starts(f.path[..], "lib/") {
+            tries.push(paths.join(libdir, f.path[4..]));
+        }
+        var why: String = [];
+        var found: Option<String> = None;
+        for i in 0..tries.len {
+            match paths.read_to_string(tries[i][..]) {
+                Ok(t) => {
+                    if t.len == f.len && dump.fnv(t[..]) == f.fnv {
+                        found = Some(t);
+                        break;
+                    }
+                    // A library with regions, loaded with some blanked
+                    // (klc's `jlib::blank`): klk's blanking, each way.
+                    if t.len == f.len && text_starts(f.path[..], "lib/") {
+                        for w in 0..8 {
+                            let b = jlib.blank(t[..], jlib.Want { j: w & 1 != 0, e: w & 2 != 0, v: w & 4 != 0 });
+                            if dump.fnv(b[..]) == f.fnv {
+                                found = Some(b);
+                                break;
+                            }
+                        }
+                        if found.is_some() {
+                            break;
+                        }
+                    }
+                    append(&why, "\n  ", tries[i], ": len ", t.len, " fnv ");
+                    dump.hex16(&why, dump.fnv(t[..]));
+                }
+                Err(e) => append(&why, "\n  ", tries[i], ": ", e),
+            }
+        }
+        let Some(t) = found else {
+            var m: String = [];
+            append(&m, "klk: hirio: the dump's file ", k, " \"", f.path, "\" (len ", f.len, " fnv ");
+            dump.hex16(&m, f.fnv);
+            append(&m, ") isn't there (--src-dir, --libdir):", why, "\n");
+            os.eprint(m);
+            os.exit(2);
+        };
+        got.push(t);
+    }
+    for i in 0..d.texts.len {
+        let x = d.texts[i];
+        var at = -1;
+        for k in 0..d.files.len {
+            if d.files[k].base == x.base {
+                at = k;
+            }
+        }
+        if at < 0 || d.files[at].len != x.len || d.files[at].fnv != x.fnv {
+            os.eprint(format("klk: hirio: the dump's text at ", x.base, " is none of its files\n"));
+            os.exit(2);
+        }
+        d.prog.texts.push(SrcText { base: x.base, text: got[at].clone() });
+    }
+}
+
 /// Reads klc's raw dump `text`; with `seed`, scrambled (R4).
 pub fn read(text: str, seed: Option<u64>) -> Dump {
     let ls = lines_of(text);
@@ -3919,17 +4336,7 @@ impl Pw {
             ExprKind.Int(v) => append(o, " ", v),
             ExprKind.Float(v) => append(o, " ", v),
             ExprKind.Bool(b) => append(o, " ", b),
-            ExprKind.Str(s) => {
-                let b = self.h.strs[s][..];
-                var l: String = [];
-                let ok = lossy(b, &l);
-                append(o, " ");
-                dump.dstr(o, l[..]);
-                if !ok {
-                    append(o, " bytes");
-                    dump.dbytes(o, b);
-                }
-            }
+            ExprKind.Str(_) => self.w_str(o, k),
             ExprKind.Local(l) => append(o, " L", l),
             ExprKind.Global(g) => append(o, " G", g),
             ExprKind.IrqDisable | ExprKind.Null | ExprKind.EmptyGrowable => {}
@@ -3952,215 +4359,381 @@ impl Pw {
             ExprKind.BoxNew(x) => self.sub(o, x),
             ExprKind.Unsize(x) => self.sub(o, x),
             ExprKind.Alloc(n) => self.opt(o, n),
-            ExprKind.Temp(x, ps) => {
-                self.sub(o, x);
-                append(o, " ");
-                wdrop_plans(o, self.h, ps);
-            }
-            ExprKind.Cmp(total, a, b) => {
-                append(o, " ", total);
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.Swap(a, b) => {
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.Reserve(a, b) => {
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.Index(a, b) => {
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.Atomic(op, p, xs, ord) => {
-                append(o, " ", ATOMIC_OPS[op as i64], " [", ORDERS[ord.ok as i64], ", ", ORDERS[ord.fail as i64], "]");
-                self.sub(o, p);
-                self.subs(o, xs);
-            }
-            ExprKind.Append(p, xs) => {
-                self.sub(o, p);
-                self.subs(o, xs);
-            }
-            ExprKind.StructLit(ks, xs) => {
-                for i in 0..xs.len {
-                    append(o, " .", self.h.ids[ks.start + i]);
-                    self.sub(o, self.h.ids[xs.start + i]);
-                }
-            }
+            ExprKind.Temp(_, _) => self.w_temp(o, k),
+            ExprKind.Cmp(_, _, _) => self.w_cmp(o, k),
+            ExprKind.Swap(_, _) => self.w_swap(o, k),
+            ExprKind.Reserve(_, _) => self.w_reserve(o, k),
+            ExprKind.Index(_, _) => self.w_index(o, k),
+            ExprKind.Atomic(_, _, _, _) => self.w_atomic(o, k),
+            ExprKind.Append(_, _) => self.w_append(o, k),
+            ExprKind.StructLit(_, _) => self.w_struct_lit(o, k),
             ExprKind.ArrayLit(xs) => self.subs(o, xs),
-            ExprKind.ArrayRepeat(x, n) => {
-                append(o, " x", n);
-                self.sub(o, x);
-            }
-            ExprKind.Unary(op, x) => {
-                append(o, if op == UnOp.Neg { " Neg" } else { " Not" });
-                self.sub(o, x);
-            }
-            ExprKind.Binary(op, a, b) => {
-                append(o, " ", binop_text(op));
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.Order(op, a, b) => {
-                append(o, " ", binop_text(op));
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.Equal(eq, a, b) => {
-                append(o, " ", eq);
-                self.sub(o, a);
-                self.sub(o, b);
-            }
-            ExprKind.LayoutOf(op, t, f) => {
-                append(o, " ", LAYOUT_OPS[op as i64], " ");
-                self.ty(o, t);
-                append(o, " ");
-                wopt_int(o, if f < 0 { None } else { Some(f) });
-            }
-            ExprKind.AssocConst(tr, ts, k) => {
-                append(o, " R", tr, " <");
-                wtys_list(o, self.t, ts);
-                append(o, "> ", k);
-            }
-            ExprKind.Call(f, ts, xs, id) => {
-                append(o, " F", f, " <");
-                wtys_list(o, self.t, ts);
-                append(o, "> c", id);
-                self.subs(o, xs);
-            }
-            ExprKind.FuncRef(f, ts) => {
-                append(o, " F", f, " <");
-                wtys_list(o, self.t, ts);
-                append(o, ">");
-            }
-            ExprKind.CallIndirect(f, xs) => {
-                self.sub(o, f);
-                self.subs(o, xs);
-            }
-            ExprKind.Variant(eid, k, xs) => {
-                append(o, " ");
-                if eid >= 0 && eid < self.t.enums.len {
-                    append(o, if self.t.enums[eid].tagged { "T" } else { "E" }, eid);
-                } else {
-                    append(o, "{error}");
-                }
-                append(o, " ", k);
-                self.subs(o, xs);
-            }
-            ExprKind.Print(xs, to) => {
-                match to {
-                    PrintTo.Out => append(o, " Out"),
-                    PrintTo.Err => append(o, " Err"),
-                    PrintTo.Format => append(o, " Format"),
-                    PrintTo.Panic(n) => append(o, " Panic(", n, ")"),
-                    PrintTo.Formatter(b) => append(o, " Formatter(", b, ")"),
-                }
-                self.subs(o, xs);
-            }
-            ExprKind.RegRead(a) => {
-                append(o, " ");
-                self.reg(o, a);
-            }
-            ExprKind.RegWrite(a, x) => {
-                append(o, " ");
-                self.reg(o, a);
-                self.sub(o, x);
-            }
-            ExprKind.RegCompound(op, a, x) => {
-                append(o, " ", binop_text(op), " ");
-                self.reg(o, a);
-                self.sub(o, x);
-            }
-            ExprKind.RegWait(w) => {
-                let rw = &self.h.waits[w];
-                append(o, " ");
-                self.reg(o, rw.acc);
-                self.opt(o, rw.old);
-                match rw.within {
-                    Some(t) => {
-                        append(o, " within ", rw.within_ms);
-                        self.sub(o, t);
-                        append(o, " ");
-                        self.block(o, rw.within_block);
-                    }
-                    None => append(o, " -"),
-                }
-            }
-            ExprKind.Field(x, k) => {
-                append(o, " .", k);
-                self.sub(o, x);
-            }
-            ExprKind.Slice(x, lo, hi, incl) => {
-                append(o, " ", incl);
-                self.sub(o, x);
-                self.opt(o, lo);
-                self.opt(o, hi);
-            }
-            ExprKind.If(c, th, el) => {
-                self.sub(o, c);
-                append(o, " ");
-                self.block(o, th);
-                self.opt(o, el);
-            }
-            ExprKind.While(c, b) => {
-                self.sub(o, c);
-                append(o, " ");
-                self.block(o, b);
-            }
-            ExprKind.Loop(b) => {
-                append(o, " ");
-                self.block(o, b);
-            }
-            ExprKind.Block(b) => {
-                append(o, " ");
-                self.block(o, b);
-            }
-            ExprKind.ForRange(l, lo, hi, incl, b) => {
-                append(o, " L", l, " ", incl);
-                self.sub(o, lo);
-                self.sub(o, hi);
-                append(o, " ");
-                self.block(o, b);
-            }
-            ExprKind.ForEach(l, x, b) => {
-                append(o, " L", l);
-                self.sub(o, x);
-                append(o, " ");
-                self.block(o, b);
-            }
-            ExprKind.ForEachRef(l, x, b, w) => {
-                append(o, " L", l, " ", w);
-                self.sub(o, x);
-                append(o, " ");
-                self.block(o, b);
-            }
-            ExprKind.Match(x, arms) => {
-                self.sub(o, x);
-                for i in 0..arms.len {
-                    append(o, " ");
-                    self.arm(o, self.h.ids[arms.start + i]);
-                }
-            }
-            ExprKind.Return(x, exit) => {
-                append(o, " x", exit);
-                self.opt(o, x);
-            }
-            ExprKind.Break(k, x, exit) => {
-                append(o, " ", k, " x", exit);
-                self.opt(o, x);
-            }
+            ExprKind.ArrayRepeat(_, _) => self.w_array_repeat(o, k),
+            ExprKind.Unary(_, _) => self.w_unary(o, k),
+            ExprKind.Binary(_, _, _) => self.w_binary(o, k),
+            ExprKind.Order(_, _, _) => self.w_order(o, k),
+            ExprKind.Equal(_, _, _) => self.w_equal(o, k),
+            ExprKind.LayoutOf(_, _, _) => self.w_layout_of(o, k),
+            ExprKind.AssocConst(_, _, _) => self.w_assoc_const(o, k),
+            ExprKind.Call(_, _, _, _) => self.w_call(o, k),
+            ExprKind.FuncRef(_, _) => self.w_func_ref(o, k),
+            ExprKind.CallIndirect(_, _) => self.w_call_indirect(o, k),
+            ExprKind.Variant(_, _, _) => self.w_variant(o, k),
+            ExprKind.Print(_, _) => self.w_print(o, k),
+            ExprKind.RegRead(_) => self.w_reg_read(o, k),
+            ExprKind.RegWrite(_, _) => self.w_reg_write(o, k),
+            ExprKind.RegCompound(_, _, _) => self.w_reg_compound(o, k),
+            ExprKind.RegWait(_) => self.w_reg_wait(o, k),
+            ExprKind.Field(_, _) => self.w_field(o, k),
+            ExprKind.Slice(_, _, _, _) => self.w_slice(o, k),
+            ExprKind.If(_, _, _) => self.w_if(o, k),
+            ExprKind.While(_, _) => self.w_while(o, k),
+            ExprKind.Loop(_) => self.w_loop(o, k),
+            ExprKind.Block(_) => self.w_block(o, k),
+            ExprKind.ForRange(_, _, _, _, _) => self.w_for_range(o, k),
+            ExprKind.ForEach(_, _, _) => self.w_for_each(o, k),
+            ExprKind.ForEachRef(_, _, _, _) => self.w_for_each_ref(o, k),
+            ExprKind.Match(_, _) => self.w_match(o, k),
+            ExprKind.Return(_, _) => self.w_return(o, k),
+            ExprKind.Break(_, _, _) => self.w_break(o, k),
             ExprKind.Continue(k, exit) => append(o, " ", k, " x", exit),
-            ExprKind.FloatOp(op, xs) => {
-                append(o, " ", FLOAT_OPS[op as i64]);
-                self.subs(o, xs);
-            }
-            ExprKind.DynCall(f, slot, xs, id) => {
-                append(o, " F", f, " ", slot, " c", id);
-                self.subs(o, xs);
-            }
+            ExprKind.FloatOp(_, _) => self.w_float_op(o, k),
+            ExprKind.DynCall(_, _, _, _) => self.w_dyn_call(o, k),
         }
+    }
+
+    /// `Str`.
+    fn w_str(self, o: *String, k: ExprKind) {
+        let ExprKind.Str(s) = k else { return };
+        let b = self.h.strs[s][..];
+        var l: String = [];
+        let ok = lossy(b, &l);
+        append(o, " ");
+        dump.dstr(o, l[..]);
+        if !ok {
+            append(o, " bytes");
+            dump.dbytes(o, b);
+        }
+    }
+
+    /// `Temp`.
+    fn w_temp(self, o: *String, k: ExprKind) {
+        let ExprKind.Temp(x, ps) = k else { return };
+        self.sub(o, x);
+        append(o, " ");
+        wdrop_plans(o, self.h, ps);
+    }
+
+    /// `Cmp`.
+    fn w_cmp(self, o: *String, k: ExprKind) {
+        let ExprKind.Cmp(total, a, b) = k else { return };
+        append(o, " ", total);
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `Swap`.
+    fn w_swap(self, o: *String, k: ExprKind) {
+        let ExprKind.Swap(a, b) = k else { return };
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `Reserve`.
+    fn w_reserve(self, o: *String, k: ExprKind) {
+        let ExprKind.Reserve(a, b) = k else { return };
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `Index`.
+    fn w_index(self, o: *String, k: ExprKind) {
+        let ExprKind.Index(a, b) = k else { return };
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `Atomic`.
+    fn w_atomic(self, o: *String, k: ExprKind) {
+        let ExprKind.Atomic(op, p, xs, ord) = k else { return };
+        append(o, " ", ATOMIC_OPS[op as i64], " [", ORDERS[ord.ok as i64], ", ", ORDERS[ord.fail as i64], "]");
+        self.sub(o, p);
+        self.subs(o, xs);
+    }
+
+    /// `Append`.
+    fn w_append(self, o: *String, k: ExprKind) {
+        let ExprKind.Append(p, xs) = k else { return };
+        self.sub(o, p);
+        self.subs(o, xs);
+    }
+
+    /// `StructLit`.
+    fn w_struct_lit(self, o: *String, k: ExprKind) {
+        let ExprKind.StructLit(ks, xs) = k else { return };
+        for i in 0..xs.len {
+            append(o, " .", self.h.ids[ks.start + i]);
+            self.sub(o, self.h.ids[xs.start + i]);
+        }
+    }
+
+    /// `ArrayRepeat`.
+    fn w_array_repeat(self, o: *String, k: ExprKind) {
+        let ExprKind.ArrayRepeat(x, n) = k else { return };
+        append(o, " x", n);
+        self.sub(o, x);
+    }
+
+    /// `Unary`.
+    fn w_unary(self, o: *String, k: ExprKind) {
+        let ExprKind.Unary(op, x) = k else { return };
+        append(o, if op == UnOp.Neg { " Neg" } else { " Not" });
+        self.sub(o, x);
+    }
+
+    /// `Binary`.
+    fn w_binary(self, o: *String, k: ExprKind) {
+        let ExprKind.Binary(op, a, b) = k else { return };
+        append(o, " ", binop_text(op));
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `Order`.
+    fn w_order(self, o: *String, k: ExprKind) {
+        let ExprKind.Order(op, a, b) = k else { return };
+        append(o, " ", binop_text(op));
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `Equal`.
+    fn w_equal(self, o: *String, k: ExprKind) {
+        let ExprKind.Equal(eq, a, b) = k else { return };
+        append(o, " ", eq);
+        self.sub(o, a);
+        self.sub(o, b);
+    }
+
+    /// `LayoutOf`.
+    fn w_layout_of(self, o: *String, k: ExprKind) {
+        let ExprKind.LayoutOf(op, t, f) = k else { return };
+        append(o, " ", LAYOUT_OPS[op as i64], " ");
+        self.ty(o, t);
+        append(o, " ");
+        wopt_int(o, if f < 0 { None } else { Some(f) });
+    }
+
+    /// `AssocConst`.
+    fn w_assoc_const(self, o: *String, k: ExprKind) {
+        let ExprKind.AssocConst(tr, ts, k) = k else { return };
+        append(o, " R", tr, " <");
+        wtys_list(o, self.t, ts);
+        append(o, "> ", k);
+    }
+
+    /// `Call`.
+    fn w_call(self, o: *String, k: ExprKind) {
+        let ExprKind.Call(f, ts, xs, id) = k else { return };
+        append(o, " F", f, " <");
+        wtys_list(o, self.t, ts);
+        append(o, "> c", id);
+        self.subs(o, xs);
+    }
+
+    /// `FuncRef`.
+    fn w_func_ref(self, o: *String, k: ExprKind) {
+        let ExprKind.FuncRef(f, ts) = k else { return };
+        append(o, " F", f, " <");
+        wtys_list(o, self.t, ts);
+        append(o, ">");
+    }
+
+    /// `CallIndirect`.
+    fn w_call_indirect(self, o: *String, k: ExprKind) {
+        let ExprKind.CallIndirect(f, xs) = k else { return };
+        self.sub(o, f);
+        self.subs(o, xs);
+    }
+
+    /// `Variant`.
+    fn w_variant(self, o: *String, k: ExprKind) {
+        let ExprKind.Variant(eid, k, xs) = k else { return };
+        append(o, " ");
+        if eid >= 0 && eid < self.t.enums.len {
+            append(o, if self.t.enums[eid].tagged { "T" } else { "E" }, eid);
+        } else {
+            append(o, "{error}");
+        }
+        append(o, " ", k);
+        self.subs(o, xs);
+    }
+
+    /// `Print`.
+    fn w_print(self, o: *String, k: ExprKind) {
+        let ExprKind.Print(xs, to) = k else { return };
+        match to {
+            PrintTo.Out => append(o, " Out"),
+            PrintTo.Err => append(o, " Err"),
+            PrintTo.Format => append(o, " Format"),
+            PrintTo.Panic(n) => append(o, " Panic(", n, ")"),
+            PrintTo.Formatter(b) => append(o, " Formatter(", b, ")"),
+        }
+        self.subs(o, xs);
+    }
+
+    /// `RegRead`.
+    fn w_reg_read(self, o: *String, k: ExprKind) {
+        let ExprKind.RegRead(a) = k else { return };
+        append(o, " ");
+        self.reg(o, a);
+    }
+
+    /// `RegWrite`.
+    fn w_reg_write(self, o: *String, k: ExprKind) {
+        let ExprKind.RegWrite(a, x) = k else { return };
+        append(o, " ");
+        self.reg(o, a);
+        self.sub(o, x);
+    }
+
+    /// `RegCompound`.
+    fn w_reg_compound(self, o: *String, k: ExprKind) {
+        let ExprKind.RegCompound(op, a, x) = k else { return };
+        append(o, " ", binop_text(op), " ");
+        self.reg(o, a);
+        self.sub(o, x);
+    }
+
+    /// `RegWait`.
+    fn w_reg_wait(self, o: *String, k: ExprKind) {
+        let ExprKind.RegWait(w) = k else { return };
+        let rw = &self.h.waits[w];
+        append(o, " ");
+        self.reg(o, rw.acc);
+        self.opt(o, rw.old);
+        match rw.within {
+            Some(t) => {
+                append(o, " within ", rw.within_ms);
+                self.sub(o, t);
+                append(o, " ");
+                self.block(o, rw.within_block);
+            }
+            None => append(o, " -"),
+        }
+    }
+
+    /// `Field`.
+    fn w_field(self, o: *String, k: ExprKind) {
+        let ExprKind.Field(x, k) = k else { return };
+        append(o, " .", k);
+        self.sub(o, x);
+    }
+
+    /// `Slice`.
+    fn w_slice(self, o: *String, k: ExprKind) {
+        let ExprKind.Slice(x, lo, hi, incl) = k else { return };
+        append(o, " ", incl);
+        self.sub(o, x);
+        self.opt(o, lo);
+        self.opt(o, hi);
+    }
+
+    /// `If`.
+    fn w_if(self, o: *String, k: ExprKind) {
+        let ExprKind.If(c, th, el) = k else { return };
+        self.sub(o, c);
+        append(o, " ");
+        self.block(o, th);
+        self.opt(o, el);
+    }
+
+    /// `While`.
+    fn w_while(self, o: *String, k: ExprKind) {
+        let ExprKind.While(c, b) = k else { return };
+        self.sub(o, c);
+        append(o, " ");
+        self.block(o, b);
+    }
+
+    /// `Loop`.
+    fn w_loop(self, o: *String, k: ExprKind) {
+        let ExprKind.Loop(b) = k else { return };
+        append(o, " ");
+        self.block(o, b);
+    }
+
+    /// `Block`.
+    fn w_block(self, o: *String, k: ExprKind) {
+        let ExprKind.Block(b) = k else { return };
+        append(o, " ");
+        self.block(o, b);
+    }
+
+    /// `ForRange`.
+    fn w_for_range(self, o: *String, k: ExprKind) {
+        let ExprKind.ForRange(l, lo, hi, incl, b) = k else { return };
+        append(o, " L", l, " ", incl);
+        self.sub(o, lo);
+        self.sub(o, hi);
+        append(o, " ");
+        self.block(o, b);
+    }
+
+    /// `ForEach`.
+    fn w_for_each(self, o: *String, k: ExprKind) {
+        let ExprKind.ForEach(l, x, b) = k else { return };
+        append(o, " L", l);
+        self.sub(o, x);
+        append(o, " ");
+        self.block(o, b);
+    }
+
+    /// `ForEachRef`.
+    fn w_for_each_ref(self, o: *String, k: ExprKind) {
+        let ExprKind.ForEachRef(l, x, b, w) = k else { return };
+        append(o, " L", l, " ", w);
+        self.sub(o, x);
+        append(o, " ");
+        self.block(o, b);
+    }
+
+    /// `Match`.
+    fn w_match(self, o: *String, k: ExprKind) {
+        let ExprKind.Match(x, arms) = k else { return };
+        self.sub(o, x);
+        for i in 0..arms.len {
+            append(o, " ");
+            self.arm(o, self.h.ids[arms.start + i]);
+        }
+    }
+
+    /// `Return`.
+    fn w_return(self, o: *String, k: ExprKind) {
+        let ExprKind.Return(x, exit) = k else { return };
+        append(o, " x", exit);
+        self.opt(o, x);
+    }
+
+    /// `Break`.
+    fn w_break(self, o: *String, k: ExprKind) {
+        let ExprKind.Break(k, x, exit) = k else { return };
+        append(o, " ", k, " x", exit);
+        self.opt(o, x);
+    }
+
+    /// `FloatOp`.
+    fn w_float_op(self, o: *String, k: ExprKind) {
+        let ExprKind.FloatOp(op, xs) = k else { return };
+        append(o, " ", FLOAT_OPS[op as i64]);
+        self.subs(o, xs);
+    }
+
+    /// `DynCall`.
+    fn w_dyn_call(self, o: *String, k: ExprKind) {
+        let ExprKind.DynCall(f, slot, xs, id) = k else { return };
+        append(o, " F", f, " ", slot, " c", id);
+        self.subs(o, xs);
     }
 
     /// ` drops [K:(...) ...]`.
@@ -5193,9 +5766,10 @@ fn wprog_rest(o: *String, d: *const Dump) {
         append(o, "(", p.drop_hidden[i].base, ", ", p.drop_hidden[i].hidden, ")");
     }
     append(o, "]\n");
-    for x in d.texts.iter() {
-        append(o, "text ", x.base, " len ", x.len, " fnv ");
-        dump.hex16(o, x.fnv);
+    // (From the texts `load_texts` read, so that the round trip checks them.)
+    for x in p.texts.iter() {
+        append(o, "text ", x.base, " len ", x.text.len, " fnv ");
+        dump.hex16(o, dump.fnv(x.text[..]));
         append(o, "\n");
     }
     append(o, "may_grow [");
