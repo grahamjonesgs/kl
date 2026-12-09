@@ -3382,6 +3382,14 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   missing features: an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
   `hash.kl` with `collections`) fails closed only where names clash: README now says so.
 
+- **KF1 merged 2026-12-09** (main merged kf1 26d58d1; details under §1h "Fixed during self-hosting (KF1)"): klc bugs found by the self-hosting work, fixed under Graham's decision of 2026-12-09 ("fix … any other errors in KLc that you find in this work. That is more important than the rule about all old programs must compile"):
+  - **fixes:** size_align's u128 wrap (huge types now hit the 1 TiB "too large" rule); `parts_too_large`, every type klc lays out at most 1 TiB, also behind pointers; memcmp_size's debug overflow; patterns count in the nesting limit (limit 21 fixed, klk follows); unknown non-ASCII escapes; "the bound is here" points at the unmet bound; an associated type's `ops.Add` bound takes the associated type as `Rhs` (as Rust); the lexer linear on bad escapes; large `[v; n]` globals in a fraction of the memory with identical IR; the nesting message names patterns; debug-built suite fail tests get 90 s;
+  - **the built review and fix check** (~/.cache/kl-kf1-review/review.md): round 1 0 BLOCKER, 0 MAJOR, 3 MINOR, 4 NIT; fix check 0, 0, 2 MINOR, 3 NIT, all fixed; verdict mergeable; I checked KF1-15..19;
+  - **cmp.py against main** (cmp4): main's tree 0 newly refused, 0 IR differences, 20 diagnostics changed (only the bound note's column and caret); the newly refused and newly accepted programs are all the fixes' own tests and probes; the classes newly refused are listed in the KF1 section;
+  - **the full checks at 26d58d1:** release and debug 406 unit and 15,822 suite tests passed; ir.sums unchanged; kits exit 0; oracle.sh --coverage-exit 0 with KNOWN empty; after the merge, hirio's round trip on a tenth of the corpus 1,470 dumps equal;
+  - **the delta board** (26d58d1 against ba6bfcb): assoc_bound_default_self 2/2 plain, 2/2 checked; native 7/7;
+  - **open:** the `.filter` chain's exponential compile time (§2), a candidate KF2; SH3c's mono port mirrors `parts_too_large`.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
