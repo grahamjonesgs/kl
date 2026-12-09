@@ -26,8 +26,15 @@
 //! Everything printed is destructured without `..` and matched without `_`,
 //! so a new field or kind is a compile error here until it is printed or
 //! named as left out (SH2's design, R5). Left out on purpose: what the
-//! later passes fill in (drop plans, instances, symbols, regions) and the
-//! SH5 analyses' records.
+//! later passes fill in (drop plans, instances, symbols) and the SH5
+//! analyses' records (`verdicts`, `lt_leaves`, `t_outlives`,
+//! `inst_regions`, `own_instances`). Printed because SH2 decides them (R1):
+//! each function's regions whole (`fnregions`, and `regions` in hook A's
+//! functions, with `sources`, `all_static` and `any_obj`), `Admitted`
+//! whole (`--sigs`, A and B), `lt2x` and `f8_fn` (B), and the marks the
+//! tables keep beside their defs (`marks`: LT2u's view marks, `j_lazy`,
+//! the promoted enums' `order_key`); hook B prints the structs and enums
+//! renamed since A. `--test` checks as `klc test` does.
 
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
@@ -41,7 +48,7 @@ use crate::target::{Mmio, Target};
 use crate::types::{Defs, DynTrait, ParamOf, TraitInst, Type, View};
 use crate::{check, driver, modules, names};
 
-const USAGE: &str = "usage: klc dump-hir [--sigs] [--digest-builtin] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
+const USAGE: &str = "usage: klc dump-hir [--sigs] [--digest-builtin] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
@@ -57,6 +64,9 @@ thread_local! {
     static AT_B: Cell<Option<usize>> = const { Cell::new(None) };
     /// The diagnostics' count after `names::collect`.
     static AT_NAMES: Cell<Option<usize>> = const { Cell::new(None) };
+    /// The structs' and enums' names at hook A (hook B prints those the
+    /// passes between rename: `name_dyn_enums`).
+    static A_NAMES: RefCell<(Vec<String>, Vec<String>)> = const { RefCell::new((Vec::new(), Vec::new())) };
 }
 
 /// `names::collect` is done (check.rs, as `check` starts).
@@ -628,8 +638,8 @@ impl Pr<'_> {
     /// A function: its header, locals and body, each statement on a line.
     fn func(&mut self, id: usize, f: &Func) {
         // Left out: `inst` and `sym` (mono's), `param_drops` (the drop
-        // pass's), `regions` (SH5's).
-        let Func { name, params, ret, locals, body, span, end, abi, variadic, tparams, impl_tparams, inst: _, sym: _, trait_decl, param_drops: _, regions: _ } = f;
+        // pass's).
+        let Func { name, params, ret, locals, body, span, end, abi, variadic, tparams, impl_tparams, inst: _, sym: _, trait_decl, param_drops: _, regions } = f;
         let tps: Vec<String> = tparams.iter().map(|p| self.c.param(*p)).collect();
         let td = trait_decl.map_or_else(|| "-".to_string(), |t| self.c.fname(t));
         let _ = writeln!(
@@ -640,6 +650,9 @@ impl Pr<'_> {
             sp(*end),
             tps.join(", ")
         );
+        if let Some(r) = regions {
+            let _ = writeln!(self.o, "  regions {}", regions_text(r));
+        }
         for (k, l) in locals.iter().enumerate() {
             let hir::Local { name, ty, span, param } = l;
             let _ = writeln!(self.o, "  local L{k} {name:?} {} @{} {param}", self.c.ty(ty), sp(*span));
@@ -778,6 +791,64 @@ fn tables(o: &mut String, d: &Defs, from: (usize, usize, usize)) {
     }
 }
 
+/// The marks `Structs` and `Enums` keep beside their defs (SH2a0's built
+/// review, MAJOR 1): LT2u's view marks (`lt2u_views`, read by
+/// `view_struct`), and an enum's `j_lazy` and `order_key` (the IR's type
+/// order). Every id, by its name.
+fn marks(o: &mut String, c: &Canon) {
+    let d = &c.d;
+    let ss: Vec<String> = (0..d.structs.len()).filter(|&i| d.structs.lt2u_marked(i)).map(|i| c.struct_name(i)).collect();
+    let es: Vec<String> = (0..d.enums.len()).filter(|&i| d.enums.lt2u_marked(i)).map(|i| c.enum_name(i)).collect();
+    let jl: Vec<String> = (0..d.enums.len()).filter(|&i| d.enums.j_lazy(i)).map(|i| c.enum_name(i)).collect();
+    let pr: Vec<String> = (0..d.enums.len())
+        .filter_map(|i| {
+            let (at, k, n) = d.enums.order_key(i);
+            (k == 0).then(|| format!("{} ({at}, {k}, {n})", c.enum_name(i)))
+        })
+        .collect();
+    let _ = writeln!(o, "marks lt2u structs {ss:?} enums {es:?} j_lazy {jl:?} promoted {pr:?}");
+}
+
+/// A function's regions (names/regions.rs), whole, and the answers SH2
+/// takes from them (`sources`, `all_static`, `any_obj`).
+fn regions_text(r: &crate::names::regions::FnRegions) -> String {
+    let crate::names::regions::FnRegions { trait_fn, by_regions, names, own, held, ret, out, split, ret_split, t_out, obj, obj_ret, ret_f8 } = r;
+    let out: Vec<String> = out.iter().map(|row| row.iter().map(|b| if *b { '1' } else { '0' }).collect()).collect();
+    let st = |held: bool| -> Vec<bool> { (0..own.len()).map(|k| r.all_static(k, held)).collect() };
+    format!(
+        "trait_fn {trait_fn} by_regions {by_regions} names {names:?} own {own:?} held {held:?} ret {ret:?} out {out:?} split {split:?} ret_split {ret_split:?} t_out {t_out:?} obj {obj:?} obj_ret {obj_ret:?} ret_f8 {ret_f8:?} sources {:?} all_static own {:?} held {:?} any_obj {}",
+        r.sources(),
+        st(false),
+        st(true),
+        r.any_obj()
+    )
+}
+
+/// What the checker admitted (hir.rs's `Admitted`), whole, sets sorted.
+fn admitted_text(c: &Canon, a: &hir::Admitted) -> String {
+    let hir::Admitted { calls, closures, closure_structs, exempt, own, own_values, boxed_views, lt2x_any, str_collect, w_calls } = a;
+    let ids = |s: &std::collections::HashSet<hir::CallId>| {
+        let mut v: Vec<u32> = s.iter().map(|c| c.0).collect();
+        v.sort();
+        v
+    };
+    let mut cl: Vec<String> = closures.iter().map(|(f, ls)| format!("{} {ls:?}", c.fname(*f))).collect();
+    cl.sort();
+    let cs: Vec<String> = closure_structs.iter().map(|(s, ks)| format!("{} {ks:?}", c.struct_name(*s))).collect();
+    let mut ov: Vec<String> = own_values.iter().map(|(f, ts)| format!("{} <{}>", c.fname(*f), c.tys(ts))).collect();
+    ov.sort();
+    let mut bv: Vec<(u32, u32)> = boxed_views.iter().copied().collect();
+    bv.sort();
+    format!(
+        "admitted calls {:?} closures {cl:?} closure_structs {cs:?} exempt {:?} own {:?} own_values {ov:?} boxed_views {bv:?} lt2x_any {:?} str_collect {str_collect} w_calls {:?}",
+        ids(calls),
+        ids(exempt),
+        ids(own),
+        lt2x_any.get(),
+        ids(w_calls)
+    )
+}
+
 fn traits(o: &mut String, c: &Canon) {
     let crate::types::Traits { defs, impls, table, multi, assumptions, values, proj_index, lang } = c.d.traits;
     for (k, t) in defs.iter().enumerate() {
@@ -896,7 +967,7 @@ fn sigs(o: &mut String, g: &Globals) {
         own_list,
         index_calls,
         call_ids,
-        admitted: _,
+        admitted,
         f8,
         f8_forms: _,
         f8_written: _,
@@ -967,7 +1038,7 @@ fn sigs(o: &mut String, g: &Globals) {
         let _ = writeln!(o, "reg {k} {r:?}");
     }
     for (k, f) in funcs.iter().enumerate() {
-        let names::FnSig { key, params, param_names, ret, span, abi, unsafe_, variadic, method, test, generics, impl_generics, trait_fn, wheres, local_bounds, local_assumptions, t_outlives: _, recv, regions: _ } = f;
+        let names::FnSig { key, params, param_names, ret, span, abi, unsafe_, variadic, method, test, generics, impl_generics, trait_fn, wheres, local_bounds, local_assumptions, t_outlives: _, recv, regions } = f;
         let m = method.as_ref().map_or("-".into(), |m| {
             let names::MethodSig { owner, name, recv, public } = m;
             let ow = match owner {
@@ -992,6 +1063,9 @@ fn sigs(o: &mut String, g: &Globals) {
             local_bounds.iter().map(|(p, i)| format!("{}: {}", c.param(*p), c.inst(i))).collect::<Vec<_>>().join(", "),
             local_assumptions.iter().map(|(t, i)| format!("{}: {}", c.ty(t), c.inst(i))).collect::<Vec<_>>().join(", "),
         );
+        if let Some(r) = regions {
+            let _ = writeln!(o, "fnregions {k} {key:?} {}", regions_text(r));
+        }
     }
     let mut ms: Vec<String> = methods
         .iter()
@@ -1067,6 +1141,8 @@ fn sigs(o: &mut String, g: &Globals) {
     let _ = writeln!(o, "expansion_edges {ee:?}");
     let asr: Vec<String> = asserted.iter().map(|(h, t, s, ty)| format!("{h:?} {} @{} {}", c.trait_name(t.0), sp(*s), c.ty(ty))).collect();
     let _ = writeln!(o, "asserted {asr:?} missing {missing:?} const_exprs {}", const_exprs.len());
+    let _ = writeln!(o, "{}", admitted_text(&c, &admitted.borrow()));
+    marks(o, &c);
     tables(o, d, (0, 0, 0));
 }
 
@@ -1128,8 +1204,11 @@ pub fn hook_a(g: &Globals, funcs: &[(usize, Func)], globals: &[Option<hir::Globa
         }
     }
     traits(&mut o, &c);
+    let _ = writeln!(o, "{}", admitted_text(&c, &g.admitted.borrow()));
+    marks(&mut o, &c);
     tables(&mut o, &c.d, (0, 0, 0));
     OUT.with(|x| x.borrow_mut().push_str(&o));
+    A_NAMES.with(|n| *n.borrow_mut() = (c.d.structs.iter().map(|x| x.name.clone()).collect(), c.d.enums.iter().map(|x| x.name.clone()).collect()));
     let nf = funcs.iter().map(|(i, _)| i + 1).max().unwrap_or(0);
     AT_A.with(|a| a.set(Some((ndiags, nf, c.d.structs.len(), c.d.enums.len(), c.d.params.len()))));
 }
@@ -1167,7 +1246,7 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
         verdicts: _,
         view_verdicts: _,
         index_calls,
-        admitted: _,
+        admitted,
         vtables: _,
         lt_leaves: _,
         t_outlives: _,
@@ -1179,7 +1258,7 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
         f8_forms,
         f8_written,
         f8_locals: _,
-        f8_fns: _,
+        f8_fns,
         f8_on: _,
     } = prog;
     let c = Canon { d: prog.defs(), fns: funcs.iter().map(|f| f.name.clone()).collect() };
@@ -1213,6 +1292,27 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
     let _ = writeln!(o, "f8 {f8} f8_forms {:?} f8_written {:?}", sorted(f8_forms), sorted(f8_written));
     let _ = writeln!(o, "type_spans {type_spans:?}");
     let _ = writeln!(o, "last_call_id {last_call_id}");
+    let _ = writeln!(o, "{}", admitted_text(&c, admitted));
+    // (`Admitted::lt2x` as it would answer, without filling its cache.)
+    let lt2x = !admitted.boxed_views.is_empty() || funcs.iter().any(|f| f.regions.as_ref().is_some_and(|r| r.any_obj()));
+    let mut ff: Vec<String> = f8_fns.iter().map(|f| c.fname(*f)).collect();
+    ff.sort();
+    let on: Vec<String> = (0..funcs.len()).filter(|&i| prog.f8_fn(i)).map(|i| c.fname(i)).collect();
+    let _ = writeln!(o, "lt2x {lt2x} f8_fns {ff:?} f8_fn {on:?}");
+    marks(&mut o, &c);
+    A_NAMES.with(|n| {
+        let n = n.borrow();
+        for (id, old) in n.0.iter().enumerate() {
+            if c.d.structs.get(id).is_some_and(|x| x.name != *old) {
+                let _ = writeln!(o, "renamed struct {id} {old:?} -> {:?}", c.d.structs[id].name);
+            }
+        }
+        for (id, old) in n.1.iter().enumerate() {
+            if c.d.enums.get(id).is_some_and(|x| x.name != *old) {
+                let _ = writeln!(o, "renamed enum {id} {old:?} -> {:?}", c.d.enums[id].name);
+            }
+        }
+    });
     tables(&mut o, &c.d, (ns, ne, np));
     OUT.with(|x| x.borrow_mut().push_str(&o));
     AT_B.with(|b| b.set(Some(ndiags)));
@@ -1222,6 +1322,7 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
 
 pub fn main(args: &[String]) -> ExitCode {
     let mut sigs_only = false;
+    let mut test = false;
     let mut digest = false;
     let mut target = crate::target::DEFAULT;
     let mut mmio = None;
@@ -1233,6 +1334,7 @@ pub fn main(args: &[String]) -> ExitCode {
             "--sigs" => sigs_only = true,
             "--digest-builtin" => digest = true,
             "--lib" => c_library = true,
+            "--test" => test = true,
             "--target" => match it.next().and_then(|t| Target::from_name(t)) {
                 Some(t) => target = t,
                 None => {
@@ -1276,14 +1378,14 @@ pub fn main(args: &[String]) -> ExitCode {
         let mut src = Source::new(path.clone(), text);
         let mut diags = Diags::default();
         let module = modules::load(&files, &mut src, &mut diags);
-        let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, user_mode: target == Target::KlausscpuLinux, library: false, test: false, c_library };
+        let opts = check::CheckOptions { linux_mmio: mmio == Mmio::Linux, baremetal: target == Target::KlausscpuNone, user_mode: target == Target::KlausscpuLinux, library: false, test, c_library };
         let g = names::collect(&module, opts, &mut diags);
         out.push_str("sigs\n");
         sigs(&mut out, &g);
         let n = diags.list.len();
         (src, diags, Some(n))
     } else {
-        let f = driver::front_end_opts(path.clone(), text, target, mmio, &files, false, false, c_library);
+        let f = driver::front_end_opts(path.clone(), text, target, mmio, &files, false, test, c_library);
         out.push_str(&OUT.with(|x| std::mem::take(&mut *x.borrow_mut())));
         (f.src, f.diags, AT_NAMES.with(Cell::get))
     };
@@ -1305,5 +1407,6 @@ pub fn main(args: &[String]) -> ExitCode {
         let _ = writeln!(out, "site {i} {}:{}", d.site.file(), d.site.line());
     }
     print!("{out}");
+    ON.with(|x| x.set(false));
     ExitCode::SUCCESS
 }

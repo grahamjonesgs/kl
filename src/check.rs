@@ -181,10 +181,13 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             continue;
         }
         if g.globals[id].extern_ {
+            crate::dump_hir::enter(|| format!("extern {}", v.name.name), diags.list.len());
             globals[id] = Some(c_globals::declaration(&g, id, &mut *diags, opts));
+            crate::dump_hir::exit(diags.list.len());
             continue;
         }
         if !g.globals[id].mutable {
+            crate::dump_hir::enter(|| format!("let {}", v.name.name), diags.list.len());
             if g.early_consts.borrow().contains(&id)
                 && let Some(gl) = g.const_global(id, diags)
             {
@@ -195,6 +198,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 let sig = &g.globals[id];
                 hir::Global { name: sig.name.clone(), ty: Type::Error, mutable: false, shared: false, init: err_expr(sig.span), span: sig.span, section: None, align: None, extern_: false }
             }));
+            crate::dump_hir::exit(diags.list.len());
             continue;
         }
         let written = g.globals[id].ty.clone();
@@ -210,12 +214,24 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         }
     }
     crate::ide::top_level(&g);
+    // (The item-level passes' diagnostics, each its own item in
+    // `klc dump-hir`'s list.)
+    crate::dump_hir::enter(|| "pass private_in_public".to_string(), diags.list.len());
     private_in_public(&g, diags);
+    crate::dump_hir::exit(diags.list.len());
+    crate::dump_hir::enter(|| "pass missing_methods".to_string(), diags.list.len());
     crate::names::missing_methods(&g, diags);
+    crate::dump_hir::exit(diags.list.len());
     g.own_list = g.own_wheres();
+    crate::dump_hir::enter(|| "pass into_fixes".to_string(), diags.list.len());
     crate::names::into_fixes(&g, module, diags);
+    crate::dump_hir::exit(diags.list.len());
+    crate::dump_hir::enter(|| "pass impl_method_wheres".to_string(), diags.list.len());
     crate::names::impl_method_wheres(&mut g, diags);
+    crate::dump_hir::exit(diags.list.len());
+    crate::dump_hir::enter(|| "pass impl_rules".to_string(), diags.list.len());
     crate::names::impl_rules(&g, diags);
+    crate::dump_hir::exit(diags.list.len());
     let mut funcs = Vec::new();
     let mut lost_at: Vec<(Span, Span)> = Vec::new();
     for item in &module.items {
@@ -250,7 +266,6 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                 lost_at.push((hf.span, at));
             }
             drop(c);
-            crate::dump_hir::exit(diags.list.len());
             g.pop_local_bounds(saved);
             // (And for every later pass: the body's own copies of those
             // parameters, the core review's MAJOR 1.)
@@ -265,6 +280,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                     diags.push(Diag::error(f.name.span, format!("klc bug: a type in `{}` can't be worked out with its own `where`", crate::names::shown_msg(&g.funcs[id].key))));
                 }
             }
+            crate::dump_hir::exit(diags.list.len());
             hf.tparams = g.funcs[id].generics.clone();
             hf.impl_tparams = g.funcs[id].impl_generics;
             // A trait `impl`'s method: the trait's, for its view sources.
@@ -281,6 +297,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // them, and the C program owns the process's timer, signals and
     // interrupts.
     if opts.c_library {
+        crate::dump_hir::enter(|| "pass c_library handlers".to_string(), diags.list.len());
         for item in &module.items {
             let (span, what) = match item {
                 ast::Item::Every(e) => (e.span, "an `every` handler"),
@@ -293,23 +310,28 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
                     .help("build it as a program (with `fn main`), or have the C program call an `export fn` when it is time"),
             );
         }
+        crate::dump_hir::exit(diags.list.len());
     }
     // Handlers: each body becomes a function after the named ones.
     let mut handlers: Vec<(hir::Handler, Span, String)> = Vec::new();
     for item in &module.items {
         let (body, span, what, kind, source, ack) = match item {
             ast::Item::Interrupt(d) => {
+                crate::dump_hir::enter(|| format!("handler interrupt {}.{}", d.device.name, d.source.name), diags.list.len());
                 let Some((irq, name)) = interrupt_source(&g, d, opts, diags) else {
                     // Still check the body for its own errors.
                     let mut c = FnChecker::new(&g, &mut *diags, Type::Unit, opts);
                     c.handler = Some(format!("the interrupt handler `{}.{}`", d.device.name, d.source.name));
                     c.handler_body(&d.body, "irq", d.span);
+                    drop(c);
+                    crate::dump_hir::exit(diags.list.len());
                     continue;
                 };
                 let what = format!("the interrupt handler `{name}`");
                 (&d.body, d.span, what, hir::HandlerKind::Interrupt(name), irq.source, irq.ack)
             }
             ast::Item::Every(e) => {
+                crate::dump_hir::enter(|| format!("handler every {} {}", e.period.0, e.unit.name), diags.list.len());
                 let ms = every_period(e, diags);
                 // With several (milestone Q), each is named by its period.
                 let several = module.items.iter().filter(|i| matches!(i, ast::Item::Every(_))).count() > 1;
@@ -339,6 +361,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             hir::HandlerKind::Every(_) => format!("every.{}", handlers.iter().filter(|(h, _, _)| matches!(h.kind, hir::HandlerKind::Every(_))).count() + 1),
         };
         let f = c.handler_body(body, &name, span);
+        drop(c);
+        crate::dump_hir::exit(diags.list.len());
         let id = g.funcs.len() + handlers.len();
         funcs.push((id, f));
         handlers.push((hir::Handler { kind, source, ack, func: id }, span, what));
@@ -3245,6 +3269,7 @@ impl FnChecker<'_> {
     }
 
     /// Report the value `x`, which doesn't fit `want`.
+    #[track_caller]
     fn mismatch_value(&mut self, span: Span, want: &Type, x: &hir::Expr, dest: &Dest) {
         if !const_for_mut(&x.ty, want) {
             return self.mismatch(span, want, &x.ty);

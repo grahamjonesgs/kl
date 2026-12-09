@@ -76,11 +76,12 @@ fn tree_lines(m: &ast::Module) -> String {
 
 /// `--merged`: the merged tree, then `Modules` (SH2).
 fn merged_lines(out: &mut String, m: &ast::Module, digest: bool) {
-    let mods = &m.mods;
+    // (Whole: a new field is a compile error here until it is printed.)
+    let ast::Module { items: m_items, uses, mods, broken, impls, move_names } = m;
     // The items of built-in modules as one digest (they are the same in
     // every program); the program's own modules' items in full.
     let mut lib = String::new();
-    for it in &m.items {
+    for it in m_items {
         let at = item_pos(it);
         if digest && mods.list.get(mods.at(at)).is_some_and(|x| x.builtin) {
             let _ = writeln!(lib, "item {it:?}");
@@ -91,16 +92,16 @@ fn merged_lines(out: &mut String, m: &ast::Module, digest: bool) {
     if digest {
         let _ = writeln!(out, "digest {:016x}", fnv(lib.as_bytes()));
     }
-    for u in &m.uses {
+    for u in uses {
         let _ = writeln!(out, "use {u:?}");
     }
-    for b in &m.broken {
+    for b in broken {
         let _ = writeln!(out, "broken {b:?}");
     }
-    for h in &m.impls {
+    for h in impls {
         let _ = writeln!(out, "impl {h:?}");
     }
-    for mv in &m.move_names {
+    for mv in move_names {
         let _ = writeln!(out, "move_name {mv:?}");
     }
     let modules::Modules { list, items, keys, devices, j_regions } = mods;

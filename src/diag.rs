@@ -130,7 +130,9 @@ pub struct Diag {
     pub fixes: Vec<Fix>,
     /// Where klc made it (`#[track_caller]` on the constructors and the
     /// message helpers): `klc dump-hir`'s classification of diagnostics by
-    /// pass (self-hosting SH2). Never rendered.
+    /// pass (self-hosting SH2). Never rendered. (A helper with
+    /// `#[track_caller]` that panics on a klc bug, an `unwrap`, reports its
+    /// caller's line in the panic message: only an internal error's text.)
     pub site: &'static std::panic::Location<'static>,
 }
 
