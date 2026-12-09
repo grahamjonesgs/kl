@@ -2424,6 +2424,7 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
                     g.params[p].written.push(i.trait_);
                 }
                 g.params[p].written_insts.push(i.clone());
+                g.bound_spans.entry((p, i.trait_)).or_insert(w.span);
             }
             g.bound_param(p, insts, w.span, 0, diags);
         }

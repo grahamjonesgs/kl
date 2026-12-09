@@ -3090,7 +3090,7 @@ rule and the bare-metal refusal for `process`).
    dense arrays and give `keys()`, `values()` and `values_mut()` as slices that pair up by index.
 5. **`where K: Copy` on one method binds the whole `impl`** (`fn key_at(self, i: i64) -> K where K:
    Copy` inside `impl<K: Eq, V>` makes `new` need `K: Copy` too: `HashMap<String, V>` was refused). The
-   note points at the `impl`'s parameter list. Workaround: `key_at` in a second `impl<K: ... + Copy,
+   note pointed at the `impl`'s parameter list (fixed at KF1: it points at the `where`). Workaround: `key_at` in a second `impl<K: ... + Copy,
    V>` block.
 6. **`()` isn't a type argument.** `HashMap<K, ()>` is refused. Workaround: `collections.Unit`, an
    empty struct.
@@ -3265,10 +3265,16 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   are ~2 GB of text, and the object file has 2 GiB of data whatever the IR says). If it is ever needed,
   a compact form: above a threshold, a scalar repeat as a packed struct of power-of-2 vector splats,
   `<{ <2^a x T> splat (T v), ... }>` (exact layout, no padding), which changes those programs' IR.
+- **"the bound is here" pointed at the wrong place** (§1h item 5's note; KF1's built review, MINOR 3):
+  at the parameter's declaration (`K: Eq`, `<T>`) even when the unmet bound was written elsewhere, in a
+  `where` or later in the `<...>`. names.rs `Globals::bound_spans` keeps each written bound's span, by
+  (parameter, trait): the bound in the `<...>` (`Copy` of `T: Eq + Copy`) or the `where` predicate
+  (`K: Copy` of a method's `where` that binds its `impl`); the note points there (generic.rs
+  `bound_at`), else at the declaration as before. tests/fail/bound_note_span.kl; the note in
+  traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: SH2's names.kl and traits.kl
+  record the same spans; the note itself comes with the checker's port.
 - **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
-  missing features. Left for Graham: "the bound is here" points at the parameter's declaration even when
-  the unmet bound is in a `where` (§1h item 5's note; a span per written bound, ~50–80 lines, changes
-  those programs' notes); an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
+  missing features: an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
   `hash.kl` with `collections`) fails closed only where names clash: README now says so.
 
 ## 2. Open: the language

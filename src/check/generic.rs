@@ -978,7 +978,7 @@ impl FnChecker<'_> {
                     };
                     d = d.note(Some(if kind == crate::types::FnKind::Once { x.move_at } else { x.write_at }.unwrap_or(x.used)), text);
                 }
-                self.diags.push(d.note(Some(self.g.params[p].decl), "the bound is here"));
+                self.diags.push(d.note(Some(self.bound_at(p, i.trait_)), "the bound is here"));
                 return false;
             }
             let mut d = match &w {
@@ -999,7 +999,7 @@ impl FnChecker<'_> {
                         let _ = bi;
                         d = d.help(format!("add `{text}` to `{on}`'s bound")).fix(help, fix);
                     }
-                    self.diags.push(d.note(Some(self.g.params[p].decl), "the bound is here"));
+                    self.diags.push(d.note(Some(self.bound_at(p, i.trait_)), "the bound is here"));
                     return false;
                 }
                 // Qualified, as a type may have several `Output`s (the
@@ -1033,11 +1033,11 @@ impl FnChecker<'_> {
             {
                 let has: Vec<String> = self.trait_hint_for(inst.trait_, t).map(|h| h.cands.iter().map(|c| format!("`{}<{}>`", self.g.trait_name(inst.trait_), c.iter().map(|x| self.show(x).to_string()).collect::<Vec<_>>().join(", "))).collect()).unwrap_or_default();
                 if !has.is_empty() {
-                    self.diags.push(d.note(Some(self.g.params[p].decl), "the bound is here").note(None, format!("`{shown}` has {}", has.join(" and "))));
+                    self.diags.push(d.note(Some(self.bound_at(p, i.trait_)), "the bound is here").note(None, format!("`{shown}` has {}", has.join(" and "))));
                     return false;
                 }
             }
-            d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            d = d.note(Some(self.bound_at(p, i.trait_)), "the bound is here");
             // (Where the prelude's `Iterator` is hidden, milestone I-b.)
             if let Some(n) = self.hidden_prelude_note(inst.trait_, span) {
                 d = d.note(None, n);
@@ -1064,6 +1064,14 @@ impl FnChecker<'_> {
             return false;
         }
         true
+    }
+
+    /// Where parameter `p`'s written bound on trait `t` is (KF1): in its
+    /// `<...>` or a `where`, else (a bound it was given otherwise, or a
+    /// method's copy of the parameter) its declaration.
+    fn bound_at(&self, p: ParamId, t: crate::types::TraitId) -> Span {
+        let q = self.g.params[p].copy_of.unwrap_or(p);
+        self.g.bound_spans.get(&(p, t)).or_else(|| self.g.bound_spans.get(&(q, t))).copied().unwrap_or(self.g.params[p].decl)
     }
 
     /// The quick fix adding the bound instance `bi` to parameter `p`
@@ -1097,7 +1105,7 @@ impl FnChecker<'_> {
                 }
                 _ => Diag::error(span, format!("`{shown}` isn't `{}`, which `{who}` needs of `{pn}`", self.g.trait_name(b))),
             };
-            d = d.note(Some(self.g.params[p].decl), "the bound is here");
+            d = d.note(Some(self.bound_at(p, b)), "the bound is here");
             if let Some(n) = self.hidden_prelude_note(b, span) {
                 d = d.note(None, n);
             }

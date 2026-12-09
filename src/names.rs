@@ -363,6 +363,10 @@ pub struct Globals {
     /// The bounds with arguments or bindings, or of generic traits, of each
     /// type parameter (milestone I): resolved in `traits::bound_instances`.
     pub bound_refs: HashMap<ParamId, Vec<(crate::types::TraitId, ast::BoundRef)>>,
+    /// Where each type parameter's written bounds are (KF1, OPEN_ITEMS
+    /// §1h item 5), by (parameter, trait): the bound in its `<...>`, or the
+    /// `where` predicate that gives it. "the bound is here" points there.
+    pub bound_spans: HashMap<(ParamId, crate::types::TraitId), Span>,
     /// The associated constants' values as written (milestone I), by their
     /// index in `Traits::values`: checked by check.rs.
     pub const_exprs: Vec<ast::Expr>,
@@ -1740,6 +1744,7 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         asserted: Vec::new(),
         missing: Vec::new(),
         bound_refs: HashMap::new(),
+        bound_spans: HashMap::new(),
         const_exprs: Vec::new(),
     };
     // Instances of generic types made before the templates' fields are
@@ -3203,6 +3208,7 @@ fn declare_params(g: &mut Globals, list: &[ast::GenericParam], of: ParamOf, no_b
                 if !written.contains(&x) {
                     written.push(x);
                 }
+                g.bound_spans.entry((g.params.len(), x)).or_insert(b.span);
                 bounds = bounds.with_supers(x, &g.traits);
             }
             if !refs.is_empty() {
