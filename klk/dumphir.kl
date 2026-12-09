@@ -803,7 +803,10 @@ pub fn sigs(o: *String, c: *Collected) {
     }
     sorted_lines(o, &tables);
     tables = [];
-    // (klc prints each bound's tree too: the harness compares the traits.)
+    // (Each bound's trait and its written tree, as klc's `{:?}` of
+    // `(trait, BoundRef)`: which written bound, by its spans; the SH2a2
+    // review's NIT 4.)
+    let dc = dump.Ctx { a: &g.tree, sy: &g.sy };
     for k in g.bound_refs.keys() {
         var l: String = [];
         append(&l, "bound-refs ", cn.param(t, k), " [");
@@ -812,7 +815,11 @@ pub fn sigs(o: *String, c: *Collected) {
             if i > 0 {
                 append(&l, ", ");
             }
+            append(&l, "(");
             dump.dstr(&l, cn.trait_name(t, rs[i].tr)[..]);
+            append(&l, ", ");
+            dump.bound(&l, dc, rs[i].b);
+            append(&l, ")");
         }
         append(&l, "]");
         tables.push(l);

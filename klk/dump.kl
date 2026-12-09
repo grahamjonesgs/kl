@@ -478,7 +478,8 @@ fn generics(o: *String, c: Ctx, l: List) {
     each(o, c, l, generic);
 }
 
-fn bound(o: *String, c: Ctx, b: BoundRef) {
+/// A bound, as `{:?}` of ast.rs's `BoundRef` (dumphir's `bound-refs` too).
+pub fn bound(o: *String, c: Ctx, b: BoundRef) {
     append(o, "BoundRef { name: ");
     ident(o, c, b.name);
     append(o, ", paren: ");

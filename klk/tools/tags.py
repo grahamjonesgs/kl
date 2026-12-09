@@ -203,17 +203,24 @@ def sigs_tags(sigs_text, merged_text):
 
 
 def no_bodies(src):
-    """An item's merged-tree line less every `body: Block { ... }` (its
-    signature's, or a trait's methods' signatures, without what the bodies
-    write; the SH2a2 review's MINOR 4)."""
+    """An item's merged-tree line less what isn't its signature (the SH2a2
+    review's MINOR 4 and its fix check's F2): every function body (`body:
+    Block { ... }`) and closure body (`body: Expr { ... }`), and a global's
+    initializer (from `, init: ` on: a global's signature is its declared
+    type)."""
+    if src.startswith('item Global('):
+        i = src.find(', init: ')
+        if i >= 0:
+            src = src[:i]
     out, i = [], 0
     while True:
-        j = src.find('body: Block {', i)
-        if j < 0:
+        js = [j for j in (src.find('body: Block {', i), src.find('body: Expr {', i)) if j >= 0]
+        if not js:
             out.append(src[i:])
             return ''.join(out)
+        j = min(js)
         out.append(src[i:j])
-        k, depth, q = j + len('body: Block '), 0, False
+        k, depth, q = src.index('{', j), 0, False
         while k < len(src):
             ch = src[k]
             if q:

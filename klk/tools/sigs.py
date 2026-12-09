@@ -25,8 +25,8 @@ Claude, for Graham to review):
   pending item's extent in klc's merged tree, or is "no `main`", held back
   while an item of the program's own is pending; the rest exactly, in
   klc's order and count;
-- `bound-refs`: each parameter's traits (klc's line shows each bound's
-  tree too);
+- `bound-refs`: each parameter's traits with their written bounds, spans
+  and all (the SH2a2 review's NIT 4), as any other line;
 - the LT2u marks, `j_lazy` and the promoted entries over klk's types, in
   klc's order; `f8` exactly, or klk's `true` implying klc's while an item of
   the program's own is pending (MINOR 2);
@@ -164,13 +164,6 @@ class Side:
             m = FUNCID.match(l)
             if m:
                 self.func_ids[unq(m.group(1))] = m.group(2)
-                continue
-            if kind == 'bound-refs':
-                # (klc's shows each bound's tree: its traits are compared.)
-                m = re.match(r'^bound-refs (.*?) \[(.*)\]$', l)
-                if m:
-                    names = re.findall(r'\((' + QS + r'), BoundRef \{', m.group(2)) if 'BoundRef' in m.group(2) else re.findall(QS, m.group(2))
-                    self.tables.append(f'bound-refs {m.group(1)} [{", ".join(names)}]')
                 continue
             if kind in ('device', 'reg'):
                 self.devices.append(l)
