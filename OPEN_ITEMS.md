@@ -3189,6 +3189,10 @@ Found at SH2a1 (klk's names and types, 2026-12-09); none blocked it, and klc was
     a `match` that clones the field. (Rust's `as_ref()`; the same family as item 10.)
 31. **A `str` from a method of `self` keeps all of `self` lent** (item 16's cost for one-lifetime
     receivers): a name read with `self.text(sym)` is copied (`format(...)`) before `self` is written.
+    *Corrected (the SH2b1 built review's NIT 2, the SH3d1 review's MINOR 4):* this is Rust's elision
+    too, and Kl has Rust's answer: a method returning text that doesn't live in `self` says so,
+    `-> str<'static>` (~/.cache/kl-sh3d1-review/probes/p_static.kl builds and runs), and then `self`
+    isn't kept lent. Only a `str` that really is `self`'s needs the copy.
 
 Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't changed:
 
@@ -3208,11 +3212,17 @@ Found at SH2b1 (klk's checker core, 2026-12-09); none blocked it, and klc wasn't
     the body repeated (check.kl's `type_has_dyn`, `receiver`; the builder expanded them with a
     script).
 35. **A call that takes `var self` can't take an argument read from `self`** ("this call gets two
-    views of `*self`"): `self.diags.push(Diag.error(.., self.show(t)))` and a `str` a method of
-    `self` returns (`sig_pend`'s step name) are bound to a local first, or returned as a value
-    (an enum) rather than a `str`. (Item 31's family.)
-36. **An `Option` matched by value twice is moved twice**: a second `match` on the same local is
-    refused; the first match binds `var` defaults and `if let` reads the rest.
+    views of `*self`"), as in Rust (E0502, E0499). *Reworded (the SH2b1 built review's NIT 2):*
+    two causes, neither new. `self.diags.push(Diag.error(.., self.show(t)))` is refused only because
+    klk's `show` takes `var self` (it caches), and rustc refuses that too: no interior mutability
+    (no `RefCell`, "also used, not new" after item 25; with `show(self)` it compiles). A `str` a method of `self` returns
+    (`sig_pend`'s step name) is item 31's, answered by `-> str<'static>` when the text isn't
+    `self`'s. klk binds such values to a local first.
+36. **An `Option` can't be matched through a view** (`match &o` is refused: "can't match on a value
+    of type `*const Option<String>`"). *Reworded (the SH2b1 built review's NIT 2):* matching an
+    `Option` by value twice moves it twice, which rustc refuses as well; Kl's own gap is that the
+    second match can't look through `&o`, as Rust's can. klk's first match binds `var` defaults
+    and `if let` reads the rest.
 37. **No `\u{...}` escape in a string literal, and `String.new()` isn't seen in a file that doesn't
     name its trait**: U+FFFD is written as its UTF-8 bytes, an empty `String` as `[]`.
 
@@ -3307,6 +3317,23 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **round trip:** 18,042 dumps (6,014 program×targets, guide included) at B, C and D, byte-equal unscrambled and under seeds 1 and 2, source files read and checked;
   - **deferred to SH2b1's merge:** MINOR 1 (hirio's RegAccess use follows sh2's `(lo, width)`: lo = klc's .0, width = .1), MINOR 6 (the dumphir cross-check as a gate; run once at that merge and recorded here), NITs 1, 2, 4 (types.K_*, lt2x_now into hir.kl, one printer or two);
   - **follow-ups, SH3a1-f:** the `Type.Erased` probe in stage-edge and §21's text; the plans digest under seeds (diagnostic only).
+
+### For a klc fix stream (KF2): klc crashes found by the self-hosting work
+
+Graham's rule (2026-12-09): a klc crash goes to a klc fix stream, not to klk. Not fixed yet; the
+oracle's KNOWN (klk/tools/edge.py) lists them, and checks that they still differ.
+
+- **klc's checker overflows its stack on deep left spines and unguarded nestings** (the SH2b1 built
+  review's MINOR 6, the SH3d1 review's MINOR 3): parser.rs's `nested` (MAX_NESTING 512, KF1 counts
+  patterns too) isn't entered for a left-nested binary chain (`Parser::binary` builds it in a
+  loop), a postfix (method-call) chain, or a block-like match arm body (`match_arm` calls
+  `block_like()` directly). klc's parser takes 30,000 left-nested `+` (SH3a1 review probe
+  deep30000.kl), a 12,000-long method chain (cm12000.kl) and 12,000 nested `match`es (m12000.kl),
+  then `klc build` and `klc dump-hir` **abort** ("thread has overflowed its stack", exit 134): a
+  crash, not a diagnostic. klc accepts a match nested 800 deep. The fix is to count those levels
+  (which newly refuses programs past 512: a governing-rule item, checked with cmp.py) or to make the
+  checker iterate the left spine. It also bounds what SH4 must match on klk's stack: klk's own
+  parser segfaults on the same three (a bare SIGSEGV on 64 MB), §1h item 21's family.
 
 ### Fixed during self-hosting (KF1)
 

@@ -326,8 +326,12 @@ def compare(klc_out, klk_out, merged=b''):
             out.append(f'layout:\n    klc: {x}\n    klk: {y}')
     else:
         pend_type_names = {n for _, n in pend_types}
+        # (The SH2b1 built review's NIT 1: a layout klc has and klk lacks
+        # isn't flagged here, since a pending body's types (a `dyn` call's
+        # argument tuple) are klc's alone; only the layouts compared are
+        # counted, `stats`' `layout`.)
         for name in sorted(k.layouts):
-            if name.split('<', 1)[0] in pend_type_names or any(f'@(fn {f})' in name for f in pend_fns):
+            if skipped_layout(name, pend_type_names, pend_fns):
                 continue
             x, y = c.layouts.get(name), k.layouts[name]
             if x != y:
@@ -337,6 +341,12 @@ def compare(klc_out, klk_out, merged=b''):
         out.append(f'f8:\n    klc: {c.f8}\n    klk: {k.f8}')
     out += diag_verdict(d1, d2, pend, merged, sites_of(klc_out))[0]
     return out
+
+
+def skipped_layout(name, pend_type_names, pend_fns):
+    """A layout of a pending type, or of an instance a pending function
+    makes: not compared."""
+    return name.split('<', 1)[0] in pend_type_names or any(f'@(fn {f})' in name for f in pend_fns)
 
 
 ITEM = re.compile(r'^item (\w+)\(\w+ \{ (?:id: (\d+), )?(?:name: Ident \{ name: (' + QS + '))?')
@@ -490,7 +500,7 @@ def stats(klc_out, klk_out, merged=b''):
         'fn_own': sum(1 for f, rest in k.fns.items() if f not in pf and not in_lib(mods, rest)) + sum(1 for o in pf.values() if o),
         'ty': len(k.types) - len(pt),
         'ty_pend': len(pt),
-        'layout': len(k.layout_list),
+        'layout': len(k.layout_list) if not pend else sum(1 for nm in k.layouts if not skipped_layout(nm, {l.split(' ', 1)[1] for l in pt}, set(pf))),
         'diag': n,
         'excused': excused,
         'no_main_held': 1 if any(NO_MAIN in l for l in d1) and not any(NO_MAIN in l for l in d2) else 0,

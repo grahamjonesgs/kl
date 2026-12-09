@@ -183,6 +183,41 @@ def edge_files(dest):
     return edge.write_all(dest)
 
 
+TARGET_NAMES = {'x86': None, 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
+
+
+def prog_flags(f):
+    """(The SH2b1 built review's MINOR 1.) A program's own checker
+    options, from its `// flags:` line (`--target T`, `--lib`, `--mmio M`),
+    and the other targets its `// targets:` line names: [ARGS, ...], the
+    first the run at the program's own (or klc's default) target."""
+    try:
+        text = open(f, 'rb').read().decode('utf-8', 'replace')
+    except OSError:
+        return [[]]
+    base = []
+    m = re.search(r'^// flags: (.*)$', text, re.M)
+    if m:
+        w = m.group(1).split()
+        i = 0
+        while i < len(w):
+            if w[i] in ('--target', '--mmio') and i + 1 < len(w):
+                base += w[i:i + 2]
+                i += 2
+                continue
+            if w[i] == '--lib':
+                base.append('--lib')
+            i += 1
+    out = [base]
+    m = re.search(r'^// targets: (.*)$', text, re.M)
+    if m and '--target' not in base:
+        for t in m.group(1).split():
+            tt = TARGET_NAMES.get(t)
+            if tt:
+                out.append(base + ['--target', tt])
+    return out
+
+
 def program_files(guide):
     """The programs cmp.py builds: .kl files, and main.kl of directories."""
     out = []
@@ -429,6 +464,7 @@ def main():
     muts = [rel(p) for p in mutants(a.klc, sample, os.path.join(out, 'mut'), a.per_file, rng)] if a.mutants else []
     progs = program_files(guide)
     slice_ = sorted(set([p for p in progs if p.endswith('/main.kl')] + rng.sample(progs, min(100, len(progs)))))
+    progs_set = set(progs)
 
     jobs = []
     for f in files + edges + muts:
@@ -452,7 +488,8 @@ def main():
         # mutant; a slice of the programs under KLC_NO_I_LIBS=1 and
         # KLC_NO_J_LIBS=1.
         for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
-            jobs.append(('sigs', f, None))
+            for k, args in enumerate(prog_flags(f) if f in progs_set else [[]]):
+                jobs.append(('sigs', f, ('ARGS:' + ' '.join(args)) if args else None))
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append(('sigs', f, var))
@@ -460,7 +497,8 @@ def main():
         # (SH2b1 on: hook A, function by function; the same inputs as
         # `sigs`.)
         for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
-            jobs.append(('hir', f, None))
+            for k, args in enumerate(prog_flags(f) if f in progs_set else [[]]):
+                jobs.append(('hir', f, ('ARGS:' + ' '.join(args)) if args else None))
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append(('hir', f, var))
@@ -480,7 +518,9 @@ def main():
             if first.startswith(b'// sigs-flags: '):
                 test += first[15:].decode().split()
             e = dict(env)
-            if var:
+            if var and var.startswith('ARGS:'):
+                test += var[5:].split()
+            elif var:
                 e[var] = '1'
             r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e)
             r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack)
@@ -498,7 +538,9 @@ def main():
             if first.startswith(b'// sigs-flags: '):
                 test += first[15:].decode().split()
             e = dict(env)
-            if var:
+            if var and var.startswith('ARGS:'):
+                test += var[5:].split()
+            elif var:
                 e[var] = '1'
             # (`--layouts`: klc's own layouts, gated since sh3's SH3a0.)
             r1 = run([a.klc, 'dump-hir', '--sigs', '--layouts'] + test + [f], e)
@@ -605,7 +647,7 @@ def main():
         rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st.get('layout', 0)} layouts compared; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
     if 'hir' in times:
         st = hir_stats
-        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ")
+        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly, {st.get('exact', 0)} pending with their own step's tag (klc's HIR or site tags); {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ, {st.get('diag outside', 0)} of klk's outside every function item (not compared)")
         rep.append(f"hir pending by source tags alone (not gated): {st.get('src only', 0)} (" + ', '.join(f"{k[9:]} {v}" for k, v in sorted(st.items()) if k.startswith('src only ')) + ")")
     if 'hir' in times:
         # (A measurement, not gated: check.rs's message sites outside the
@@ -619,7 +661,7 @@ def main():
         rep.append(f"hir sites: {len(hir_stats.get('sites', set()))} klc sites reached in checked functions; check.rs: {len(b1)} sites outside later steps' functions, {sum(1 for n in b1 if n in got)} reached")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
-        rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')
+        rep.append(f'DIFF {form} {f}' + ((f' ({var[5:]})' if var.startswith('ARGS:') else f' ({var}=1)') if var else '') + f': status klc {r1[0]} klk {r2[0]}')
         if form == 'hir' and r1[0] == r2[0] and r1[0] != 'timeout':
             ds = hirform.compare(r1[1], r2[1])
             rep.append('  ' + '\n  '.join(d[:900] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
