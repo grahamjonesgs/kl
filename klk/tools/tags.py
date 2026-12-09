@@ -181,18 +181,22 @@ def sigs_tags(sigs_text, merged_text):
             word = key
             if TRAIT_OWNER.search(line) or (word in ('where_spans', 'proj_stops') and not line.endswith(' []')) or (word == 'asserted' and not line.startswith('asserted [] ')):
                 tags.add('a2')
-        # (A trait object or a qualified path names a trait: SH2a1 resolves
-        # no trait name; a type an `impl Drop` or `impl Iterator` is for
-        # asks a trait step whether it owns.)
+        # (A trait object is SH4b's; a qualified path names a trait, and a
+        # type an `impl Drop` or `impl Iterator` is for asks a trait step
+        # whether it owns: a2's.)
         if kind in ('struct', 'enum', 'fnsig', 'fnregions', 'globalsig', 'param', 'method'):
-            if DYN.search(line) or (heads_re and heads_re.search(line)):
+            if DYN.search(line):
+                tags.add('SH4b')
+            if heads_re and heads_re.search(line):
                 tags.add('a2')
             if kind in ('struct', 'enum', 'fnsig', 'globalsig'):
                 name = key.split(' ', 1)[1]
                 if kind in ('fnsig', 'globalsig'):
                     name = name[1:-1]
                 src = items.get(({'struct': 'Struct', 'enum': 'Enum', 'fnsig': 'Fn', 'globalsig': 'Global'}[kind], name))
-                if src and re.search(r'kind: (?:Object|Qualified)\(', src):
+                if src and re.search(r'kind: Object\(', src):
+                    tags.add('SH4b')
+                if src and re.search(r'kind: Qualified\(', src):
                     tags.add('a2')
         tagged.append((key, line, tags))
     return tagged

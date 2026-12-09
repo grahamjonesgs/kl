@@ -1,29 +1,37 @@
-"""The oracle's `sigs` form (SH2a1): `klc dump-hir --sigs` against `klk
-dump-hir --sigs`, item by item.
+"""The oracle's `sigs` form (SH2a1, SH2a2): `klc dump-hir --sigs` against
+`klk dump-hir --sigs`, item by item.
 
-klk's SH2a1 takes no trait step (design R1): whatever a trait step would
-decide is pending (`pending a2 LABEL`, or `pending const LABEL` for a
-non-literal array length), and so its numbering of the instances, the
-functions and the parameters differs from klc's. So the comparison is per
-item, keyed by name, not of the whole output (decided by Claude, for Graham
-to review):
+klk takes the trait step since SH2a2. What it still leaves is pending
+(`pending SH4b LABEL` for a `dyn` type, whose step is SH4b's, or `pending
+const LABEL` for a non-literal array length), and a pending item can change
+the numbering of the instances, the functions and the parameters. So the
+comparison is per item, keyed by name, not of the whole output (decided by
+Claude, for Graham to review):
 
 - a declared struct or enum (`span` not `-`), a function (`fnsig`, its
   `fnregions`), a global (`globalsig`), a type parameter (`param`, keyed by
   its canonical name), a device and a register: the same line on both sides,
   less the leading id; an item klk lists as pending is not compared;
-- klc's trait items (`trait_fn decl ...`, and the parameters of traits and
-  trait impls) aren't klk's: klc's are not compared;
 - an instance (a struct or enum line with `span -`): klk's must be among
-  klc's (a trait step makes more of them);
+  klc's (a pending item may leave some unmade);
 - the methods, the name tables (`struct-id` ... `impl-params`), `main`,
   `layouts_ready`, `expansion_edges`: the same, less the entries of pending
-  or trait functions; `broken` too, less the trait impls' methods;
-- the diagnostics: the same, unless the program has a pending item of its
-  own (not of klc's libraries: `pending WHY own LABEL`), when klk's must be
-  among klc's (a trait step's refusal may leave a later step quiet);
-- klc's trait tables (`trait`, `impl`, `assoc`, `table`, ...) are not
-  compared.
+  functions; `broken` too;
+- the traits, the `impl`s and their tables (`trait`, `impl`, `trait-table`,
+  `trait-multi`, `assumption`, `value`, `proj`, `lang`, `trait-id`,
+  `impl-id`, `where_spans`, `proj_stops`, `asserted`, ...): the same;
+- the diagnostics, per item (the SH2a1 built review's MAJOR 1): a klc
+  diagnostic klk lacks is excused only when it (or a note of it) lies in a
+  pending item's extent in klc's merged tree, or is "no `main`", held back
+  while an item of the program's own is pending; the rest exactly, in
+  klc's order and count;
+- `bound-refs`: each parameter's traits (klc's line shows each bound's
+  tree too);
+- the LT2u marks, `j_lazy` and the promoted entries over klk's types, in
+  klc's order; `f8` exactly, or klk's `true` implying klc's while an item of
+  the program's own is pending (MINOR 2);
+- not compared: `table` (klc's raw `{:?}` of its tables, by number), and
+  check's (`admitted`, `own_list`, `linux_lib`).
 """
 import re
 
@@ -35,7 +43,7 @@ METHOD = re.compile(r'^method (.*) (' + QS + r') (\S+)$')
 FUNCID = re.compile(r'^func-id (' + QS + r') (\d+)$')
 TYPE = re.compile(r'^(struct|enum) (.*?) name (' + QS + r') (.*) span (\S+)$')
 MARKS = re.compile(r'^marks lt2u structs (\[.*?\]) enums (\[.*?\]) j_lazy (\[.*?\]) promoted (\[.*?\])$')
-SKIP = ('trait', 'trait-id', 'trait-table', 'impl', 'impl-id', 'assoc', 'table', 'bound-refs', 'proj', 'proj-count', 'proj_stops', 'admitted', 'asserted', 'own_list', 'pending_mixed', 'where_spans', 'lang', 'linux_lib', 'trait-multi', 'assumption', 'value')
+SKIP = ('table', 'admitted', 'own_list', 'linux_lib')
 
 
 def unq(s):
@@ -90,14 +98,32 @@ class Side:
         self.broken = []
         self.f8 = None
         self.marks = None
+        # (A trait's block, by name, and an `impl`'s line, by key.)
+        self.traits = {}
+        self.impls = {}
         skipping = False
+        block = None
         for l in body:
             if l.startswith(' '):
-                if not skipping:
+                if block is not None:
+                    block.append(l)
+                elif not skipping:
                     self.rest.append(l)
                 continue
             kind = l.split(' ', 1)[0]
             skipping = kind in SKIP
+            block = None
+            if kind == 'trait':
+                m = re.match(r'^trait \d+ (' + QS + ')', l)
+                if m:
+                    block = [l]
+                    self.traits[unq(m.group(1))] = block
+                    continue
+            if kind == 'impl':
+                m = re.search(r' key (\d+) ', l)
+                if m:
+                    self.impls[m.group(1)] = l
+                    continue
             m = TYPE.match(l)
             if m and kind in ('struct', 'enum'):
                 if m.group(5) == '-':
@@ -131,6 +157,13 @@ class Side:
             if m:
                 self.func_ids[unq(m.group(1))] = m.group(2)
                 continue
+            if kind == 'bound-refs':
+                # (klc's shows each bound's tree: its traits are compared.)
+                m = re.match(r'^bound-refs (.*?) \[(.*)\]$', l)
+                if m:
+                    names = re.findall(r'\((' + QS + r'), BoundRef \{', m.group(2)) if 'BoundRef' in m.group(2) else re.findall(QS, m.group(2))
+                    self.tables.append(f'bound-refs {m.group(1)} [{", ".join(names)}]')
+                continue
             if kind in ('device', 'reg'):
                 self.devices.append(l)
             elif kind in ('struct-id', 'enum-id', 'device-id', 'global-id', 'impl-params'):
@@ -147,30 +180,16 @@ class Side:
                 self.broken = [unq(x) for x in re.findall(QS, l)]
             elif kind == 'expansion_edges':
                 self.edges = re.findall(QS, l)
-            elif kind == 'layouts_ready':
-                # (`headers_ready` is set by a trait step, SH2a2's.)
-                self.rest.append(re.sub(r' headers_ready \S+', '', l))
             else:
                 self.rest.append(l)
 
 
-def trait_fn(rest):
-    """klc's `trait_fn` field of a fnsig line: `-`, `decl ...` or `impl ...`."""
-    m = re.search(r' trait_fn (.*?) wheres ', rest)
-    return m.group(1) if m else '-'
-
-
-def param_owner_skipped(p, pend_fns, trait_fns):
-    if 'projection of' in p:
-        return True
-    m = re.search(r'@\((.*)\)$', p)
-    owner = m.group(1) if m else ''
-    if owner.startswith(('trait ', 'projection of')):
-        return True
-    if owner.startswith('fn '):
-        k = owner[3:]
-        return k in pend_fns or k in trait_fns
-    return False
+def param_owner_skipped(p, pend_fns, pend_traits, pend_impls):
+    m = re.search(r'@\((?:projection of [^@]*@\()?(fn|trait|trait param|trait impl) ([^)]*)\)', p)
+    if not m:
+        return False
+    owner = m.group(2)
+    return owner in {'fn': pend_fns, 'trait': pend_traits, 'trait param': pend_traits, 'trait impl': pend_impls}[m.group(1)]
 
 
 def compare(klc_out, klk_out, merged=b''):
@@ -182,7 +201,8 @@ def compare(klc_out, klk_out, merged=b''):
     pend_fns = {l[6:] for _, l, _ in pend if l.startswith('fnsig ')}
     pend_types = {tuple(l.split(' ', 1)) for _, l, _ in pend if l.startswith(('struct ', 'enum '))}
     pend_globals = {l[10:] for _, l, _ in pend if l.startswith('globalsig ')}
-    trait_fns = {key for key, rest in c.fns.items() if trait_fn(rest).startswith('decl')}
+    pend_traits = {l[6:] for _, l, _ in pend if l.startswith('trait ')}
+    pend_impls = {l[5:] for _, l, _ in pend if l.startswith('impl ')}
     # Declared types.
     for key in sorted(set(c.types) | set(k.types)):
         if key in pend_types:
@@ -201,8 +221,6 @@ def compare(klc_out, klk_out, merged=b''):
         if key in pend_fns:
             continue
         x, y = c.fns.get(key), k.fns.get(key)
-        if y is None and key in trait_fns:
-            continue
         if x != y:
             out.append(f'fnsig {key}:\n    klc: {x}\n    klk: {y}')
             continue
@@ -216,15 +234,26 @@ def compare(klc_out, klk_out, merged=b''):
         if x != y:
             out.append(f'globalsig {key}:\n    klc: {x}\n    klk: {y}')
     for key in sorted(set(c.params) | set(k.params)):
-        if param_owner_skipped(key, pend_fns, trait_fns):
+        if param_owner_skipped(key, pend_fns, pend_traits, pend_impls):
             continue
         x, y = c.params.get(key), k.params.get(key)
-        # (A bound is a trait step's: SH2a2's.)
-        if x is not None and not x.startswith(' written [] bounds Bounds([]) '):
-            continue
         if x != y:
             out.append(f'param {key}:\n    klc: {x}\n    klk: {y}')
-    skip_fns = pend_fns | trait_fns
+    # The traits and the `impl`s.
+    for name in sorted(set(c.traits) | set(k.traits)):
+        if name in pend_traits:
+            continue
+        x, y = c.traits.get(name), k.traits.get(name)
+        if x != y:
+            for xl, yl in diff_lists(x or [], y or []):
+                out.append(f'trait {name}:\n    klc: {xl}\n    klk: {yl}')
+    for key in sorted(set(c.impls) | set(k.impls), key=int):
+        if key in pend_impls:
+            continue
+        x, y = c.impls.get(key), k.impls.get(key)
+        if x != y:
+            out.append(f'impl {key}:\n    klc: {x}\n    klk: {y}')
+    skip_fns = pend_fns
 
     def methods(s):
         return sorted(f'method {o} {n} {f}' for o, n, f in s.methods if f not in skip_fns)
@@ -246,8 +275,7 @@ def compare(klc_out, klk_out, merged=b''):
             out.append(f'{name}:\n    klc: {x}\n    klk: {y}')
 
     def edges(s):
-        # (A trait impl's or trait's edges are a trait step's.)
-        return [e for e in s.edges if '(trait ' not in e and 'projection of' not in e and not any(f'@(fn {f})' in e for f in skip_fns)]
+        return [e for e in s.edges if not any(f'@(fn {f})' in e for f in skip_fns)]
 
     for x, y in diff_lists([b for b in c.broken if b not in skip_fns], [b for b in k.broken if b not in skip_fns]):
         out.append(f'broken:\n    klc: {x}\n    klk: {y}')
@@ -410,26 +438,21 @@ def tag_check(klc_out, klk_out, merged):
     if not pend:
         return []
     tagged = {k: t for k, _, t in tags.sigs_tags(klc_out.decode(errors='replace'), merged.decode(errors='replace'))}
-    traits = set(re.findall(r'^trait \d+ "((?:[^"\\]|\\.)*)"', klc_out.decode(errors='replace'), re.M))
-    impls = set(re.findall(r'^impl-id (\d+) \d+$', klc_out.decode(errors='replace'), re.M))
-    mt = merged.decode(errors='replace')
     out = []
+    mt = merged.decode(errors='replace')
     for why, label, _ in pend:
         kind, _, name = label.partition(' ')
-        if kind == 'trait':
-            if why != 'a2' or name not in traits:
-                out.append(f'pending {why} {label}: klc has no such trait')
-            continue
-        if kind == 'impl':
-            # (An `impl` of a trait is a trait step's: one klc has.)
-            if why != 'a2' or name not in impls:
-                out.append(f'pending {why} {label}: klc has no such impl (or it isn\'t a2)')
-            continue
-        if kind == 'derive':
-            # (A struct's or enum's derives are a trait step's.)
-            src = re.search(r'^item (?:Struct|Enum)\(\w+ \{ name: Ident \{ name: "' + re.escape(name) + r'".*$', mt, re.M)
-            if why != 'a2' or not src or not re.search(r'Attr \{ name: Ident \{ name: "derive"', src.group(0)):
-                out.append(f'pending {why} {label}: klc\'s item has no derive')
+        if kind in ('trait', 'impl'):
+            # (A trait or `impl` is pending when it writes a trait object
+            # (SH4b's) or a non-literal array length (`const`'s).)
+            if kind == 'trait':
+                m = re.search(r'^item Trait\(TraitDecl \{ name: Ident \{ name: "' + re.escape(name) + r'".*$', mt, re.M)
+            else:
+                m = re.search(r'^item Impl\(ImplDecl \{ id: ' + re.escape(name) + r', .*$', mt, re.M)
+            src = m.group(0) if m else ''
+            ok = {'SH4b': 'kind: Object(' in src, 'const': bool(tags.NONLIT_LEN.search(src))}.get(why, False)
+            if not ok:
+                out.append(f'pending {why} {label}: klc\'s item holds no such reason')
             continue
         key = f'{kind} "{name}"' if kind in ('fnsig', 'globalsig') else label
         t = tagged.get(key)
