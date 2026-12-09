@@ -290,6 +290,54 @@ LAYOUT = {
 }
 FILES.update(LAYOUT)
 
+# The SH2a2 review's MAJOR 2: gtraits' and ops' built-in answers (Copy,
+# Clone, the comparisons, Debug/Display, Hash, the iteration traits, the
+# conversions, Index, every operator trait), each against each kind of type,
+# through an associated type's bound (`type U: B;`, `impl T for A { type U
+# = X; }`), where `--sigs` asks them. Mutants a6, a7, a8, a18 and a19 fail
+# on these.
+ANSWER_TYPES = ['i64', 'u8', 'i32', 'u64', 'bool', 'f64', 'str', 'String', '()', '*const P', '*raw P', '*P',
+         'box P', 'box D', '[3]i64', '[3]D', '[dyn]i64', '[dyn]D', '[]i64', 'box []i64', '(i64, bool)', '(i64, D)',
+         'Option<i64>', 'Option<D>', 'Result<i64, bool>', 'P', 'D', 'W', 'E', 'Q', 'fn(i64) -> i64', 'Range<i64>',
+         'iter.IntoIter<i64>', 'G<i64>', 'G<D>']
+ANSWER_GROUPS = {
+    'derivable': ['Copy', 'Clone', 'PartialEq', 'Eq', 'PartialOrd', 'Ord', 'Debug', 'Display', 'hash.Hash'],
+    'iteration': ['Iterator', 'DoubleEndedIterator', 'FromIterator<i64>', 'FromIterator<Option<i64>>', 'iter.Sum', 'iter.Product', 'Fn(i64) -> i64', 'FnMut(i64) -> i64'],
+    'convert': ['From<i64>', 'From<u8>', 'Into<i64>', 'Into<f64>', 'TryFrom<i64>', 'TryInto<u8>', 'Index<i64>', 'IndexMut<i64>'],
+    'arith': ['ops.Add<i64>', 'ops.Add<f64>', 'ops.Add<bool>', 'ops.Sub<u8>', 'ops.Mul<i64>', 'ops.Div<f64>', 'ops.Rem<i64>', 'ops.Neg', 'ops.Not'],
+    'bits': ['ops.BitAnd<bool>', 'ops.BitOr<i64>', 'ops.BitXor<u8>', 'ops.Shl<i64>', 'ops.Shr<u8>', 'ops.AddAssign<i64>', 'ops.ShlAssign<u8>', 'ops.BitXorAssign<bool>'],
+}
+ANSWER_HEAD = 'use ops;\nuse iter;\nuse hash;\nstruct P { n: i64 }\nstruct D { n: i64 }\nimpl Drop for D {\n    fn drop(var self) {}\n}\nunion W { a: i64, b: f64 }\nenum E { A, B }\n#[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]\nstruct Q { n: i64 }\nstruct G<T> { x: T }\n'
+
+
+def answers(group, bounds):
+    s = [f"// The built-in trait answers (the SH2a2 review's MAJOR 2), {group}: each bound\n// against each kind of type, through an associated type's bound.\n" + ANSWER_HEAD]
+    k = 0
+    for bi, b in enumerate(bounds):
+        s.append(f'trait T{bi} {{ type U: {b}; }}\n')
+        for t in ANSWER_TYPES:
+            k += 1
+            s.append(f'struct A{k} {{ k: i64 }}\nimpl T{bi} for A{k} {{ type U = {t}; }}\n')
+    s.append('fn main() {}\n')
+    return ''.join(s)
+
+
+FILES.update({f'sig_answers_{g}.kl': answers(g, bs) for g, bs in ANSWER_GROUPS.items()})
+# The SH2a2 review's probes: u1, u2 (a projection deeper than klc makes,
+# MINOR 2), u6 (a `dyn` only in a body, MINOR 4), u7, u8b, u10, u11 (the
+# built-in answers, MAJOR 2), u12 (a derived generic `impl`, MAJOR 1).
+REVIEW4 = {
+    'rv4_u1_deep_proj_sig.kl': 'trait Nest {\n    type N: Nest;\n    fn v(self: Self) -> i64;\n}\n\nfn deep<T: Nest>(t: T, u: T.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N.N) -> i64 {\n    t.v()\n}\n\nfn main() {\n}\n',
+    'rv4_u2_branch_proj_sig.kl': 'trait Tree {\n    type L: Tree;\n    type R: Tree;\n}\n\nfn deep<T: Tree>(u: T.L.R.L.R.L) -> i64 {\n    0\n}\n\nfn main() {\n}\n',
+    'rv4_u6_dyn_body_only.kl': 'trait Show { fn show(self) -> i64; }\nstruct S { n: i64 }\nimpl Show for S { fn show(self) -> i64 { self.n } }\nfn f(x: i64) -> i64 {\n    let b: box dyn Show = box S { n: x };\n    b.show()\n}\nfn main() { print(f(3), "\\n"); }\n',
+    'rv4_u7_drop_not_copy.kl': 'struct D { n: i64 }\nimpl Drop for D {\n    fn drop(var self) {}\n}\ntrait Tr {\n    type U: Copy;\n    fn get(self) -> i64;\n}\nstruct S { k: i64 }\nimpl Tr for S {\n    type U = D;\n    fn get(self) -> i64 { self.k }\n}\nfn main() {}\n',
+    'rv4_u8b_bool_not_add_bool.kl': 'use ops;\ntrait Tr {\n    type U: ops.Add<bool>;\n    fn get(self) -> i64;\n}\nstruct S { k: i64 }\nimpl Tr for S {\n    type U = bool;\n    fn get(self) -> i64 { self.k }\n}\nfn main() {}\n',
+    'rv4_u10_builtin_answers.kl': "// Each built-in trait answer of gtraits/ops reached through an associated type's bound.\nstruct D { n: i64 }\nimpl Drop for D {\n    fn drop(var self) {}\n}\nstruct P { n: i64 }\ntrait TCopy { type U: Copy; }\ntrait TClone { type U: Clone; }\ntrait TEq { type U: PartialEq; }\ntrait TOrd { type U: Ord; }\ntrait TPOrd { type U: PartialOrd; }\ntrait TDebug { type U: Debug; }\ntrait TDisplay { type U: Display; }\nstruct A1 { k: i64 }\nstruct A2 { k: i64 }\nstruct A3 { k: i64 }\nstruct A4 { k: i64 }\nstruct A5 { k: i64 }\nstruct A6 { k: i64 }\nstruct A7 { k: i64 }\nstruct A8 { k: i64 }\nstruct A9 { k: i64 }\nstruct A10 { k: i64 }\nstruct A11 { k: i64 }\nstruct A12 { k: i64 }\nimpl TCopy for A1 { type U = D; }\nimpl TCopy for A2 { type U = String; }\nimpl TClone for A3 { type U = P; }\nimpl TEq for A4 { type U = P; }\nimpl TEq for A5 { type U = bool; }\nimpl TOrd for A6 { type U = bool; }\nimpl TOrd for A7 { type U = f64; }\nimpl TPOrd for A8 { type U = str; }\nimpl TDebug for A9 { type U = P; }\nimpl TDisplay for A10 { type U = P; }\nimpl TDisplay for A11 { type U = i64; }\nimpl TCopy for A12 { type U = *const P; }\nfn main() {}\n",
+    'rv4_u11_eq_union.kl': 'union W { a: i64, b: f64 }\ntrait TEq { type U: PartialEq; }\ntrait TDbg { type U: Debug; }\nstruct A1 { k: i64 }\nstruct A2 { k: i64 }\nimpl TEq for A1 { type U = W; }\nimpl TDbg for A2 { type U = W; }\nfn main() {}\n',
+    'rv4_u12_derive_generic.kl': '#[derive(PartialEq, PartialOrd)]\nstruct Pair<T> { a: T, b: T }\n#[derive(PartialEq, PartialOrd, Eq, Ord)]\nenum Tag { A, B }\nfn main() {}\n',
+}
+FILES.update(REVIEW4)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
