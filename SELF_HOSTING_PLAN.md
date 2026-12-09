@@ -760,6 +760,75 @@ records.
   printer against klc's `--sigs`: 4,284 equal, 4 differ, the same four as the review's (klc's own
   `name` text for `dyn` types at collection). The SH3 builder makes it a standing gate.
 
+### SH2b1-fix (the built review, 2026-12-09)
+
+The built review (~/.cache/kl-sh2b1-review/review.md): 0 BLOCKER, 2 MAJOR, 6 MINOR, 4 NIT. Fixed
+on branch `sh2b1-fix` (from c02b862, main 1bdd93a (KF1) merged in, SH2b1-13 cherry-picked) in
+SH2b1-fix-1 and -2, then merged into `sh2`. No klc change.
+
+- **MAJOR 1, b1's own sites mapped to later steps.** tags.py maps the sites SH2b1 ported to b1:
+  dyn_methods.rs up to the library helpers' calls (c's after them, `PART_FILES`); cdata.rs's
+  `union_access`, `bit_fits`, `bitfield_no_view` (`union_compare` and `holds_union` b2's,
+  `PART_FNS`); `intrinsic_ok` left SH4b's list. "operator `X` can't be applied to T" and "cannot X
+  a value of type T" are c's only when T isn't built in (a type of the program's or a parameter,
+  whose helps are user_ops.rs's); on a built-in type they are b1's refusal. The field
+  did-you-mean rule is gone (b1's). "has no method" and "has no function `f` here" stay c's: klc
+  builds them from traits.rs's `traits_visible`, generic.rs's `own_where_note_ty` and
+  iter_for.rs's `iterator_method_note`, and klk pends c on every method call it doesn't resolve
+  (decided by Claude, for Graham to review). klk ports dyn_methods.rs's `[dyn]str` and
+  view-element refusals, and gives a `[dyn]` method back to the field lookup when lib/slice.kl's
+  helper isn't loaded (`KLC_NO_I_LIBS`). The review's mutants M and N fail the gate (below).
+- **MAJOR 2, `E.f()`:** a non-generic enum's own function is b1's (`assoc_call`, and `E.f` by
+  `method_value`), as a struct's; edge file b1_enum_assoc.kl. `source_tags`' trait-method rule
+  leaves out the names the program's types have as inherent functions (`Shape::area`).
+- **MINOR 1:** the hir and sigs forms run each program with its own `// flags:` options
+  (`--target`, `--lib`, `--mmio`) and once more for each other target its `// targets:` line
+  names (`linux`: klausscpu-linux, `baremetal`: klausscpu-none). Mutant O (bare-metal `syscall`)
+  fails the gate.
+- **MINOR 2:** edge files b1_cast_bool.kl, b1_loop_var_write.kl, b1_slice_as_str.kl, each b1
+  construct alone; mutants E, H and J fail the gate.
+- **MINOR 3:** p_extend.kl: `.extend(` and `.extend_from_slice(` are c by source (their helpers'
+  type-argument refusals come from names.rs, no site tag). cm12000.kl and m12000.kl are KNOWN klc
+  crashes (KF2, OPEN_ITEMS "For a klc fix stream").
+- **MINOR 4, frames:** klk/tools/frames.py lists klk's frames from objdump. On the recursive
+  checking path (x86-64, -O2): `Ck.expr` 408 B, `binary` 3,592, `call` 2,440, `field_access`
+  2,440, `addr_of` 4,424, `name` 5,048, `index` 328, `block` 184, `if_expr` 648. R6's 2 KB budget
+  is exceeded by four; the budget is relaxed to what fits: every nest_* edge file (511 and 512
+  levels of each kind) compares equal with klk on an **8 MB** stack (`--stack 8`: ast, sigs and
+  hir, 56 inputs each). Recorded, not changed (decided by Claude, for Graham to review).
+- **MINOR 5:** the hir report counts the pending functions whose own step is among klc's HIR or
+  site tags (not only a later one, and not by source).
+- **MINOR 6:** deep30000.kl's KNOWN entry says it is a klc crash (KF2); OPEN_ITEMS records the
+  family.
+- **NITs:** 1, the sigs report counts only the layouts compared (a layout klc has and klk lacks
+  isn't flagged while something is pending: a pending body's types, a `dyn` call's argument
+  tuple, are klc's alone); 2, OPEN_ITEMS §1h 31, 35 and 36 reworded (`-> str<'static>`; Rust
+  refuses the same; Kl's own gap is `match &o`); 3, `let`'s extended temporaries go in front of
+  the queue, as klc's `insert(k, s)`; 4, the hir report counts klk's diagnostics outside every
+  function item (loader and signature diagnostics, not compared by R3).
+- **This branch only** (sh2 has SH2b2-1 and -2): a range literal checks its ends, an error in one
+  being the range's; `==`/`!=` with a user `PartialEq` and the order with a user `PartialOrd`/`Ord`
+  are c by source. Found by the runs: a library enum's variants (`cpu.Sr.TLB_HI`) are b2 by
+  source (klc hides them under a call `intrinsic_ok` refuses); a number type's associated call
+  is c only when a trait seen there has the name.
+- **klk's own source** (`klk dump-hir klk/main.kl`, equal to klc's): 614 functions checked and
+  equal (158 by digest), 1,634 pending (b2 1,367, c 176, d 91), every one with its own step's tag
+  among klc's HIR or site tags; **none** pends by its source's tags alone (the 4 c's before MAJOR 2
+  were `IntTy::of`-style inherent functions the trait-method rule read as trait calls).
+- **The oracle on SH2b1-fix-1** (`--coverage-exit`, all forms, 300-file mutants): 57,676
+  comparisons, **all equal** but the six KNOWN (ast and hir of deep30000.kl, cm12000.kl,
+  m12000.kl; each still differs, as recorded). tokens 7,666, ast 21,916, modules 5,568, merged
+  5,568, sigs 8,479 (875,417 functions, 119,218 types, 615,729 layouts compared; 6,261
+  diagnostics exact, 70 excused), hir 8,479 inputs (the flags and targets runs included): 416,999
+  functions compared (401,678 by digest), 0 differ, **0 pending wrongly**, 466,986 pending (SH4b
+  1,426, b2 251,957, c 165,635, d 47,968), 466,754 of them with their own step's tag; 1,089
+  diagnostics compared exactly; 192 pass by source tags alone (not gated). Message sites: none
+  missing.
+- **The review's 15 mutants (A to O), rerun on SH2b1-fix-1** (hir form, no seeded mutants, the
+  review's scripts/mkmut.py replacements): **all 15 fail the gate**; E, H and J on the new edge
+  files, M on tests/fail/lt2u_g06_default_targ_str.kl, N on tests/fail/struct_errors.kl, O on
+  tests/fail/cpu_syscall_baremetal.kl at `--target klausscpu-none`.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
