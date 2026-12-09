@@ -3279,6 +3279,12 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   `bound_at`), else at the declaration as before. tests/fail/bound_note_span.kl; the note in
   traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: SH2's names.kl and traits.kl
   record the same spans; the note itself comes with the checker's port.
+- **Known, not changed** (KF1's built review, NIT 3): a too-deep tuple pattern in a `match` arm gives a
+  follow-on "expected a pattern", as `sync_arm` stops at the first depth-0 comma among the remaining
+  closers. main does the same for a too-deep tuple expression in an arm; klc and klk agree.
+- **The debug suite's `fail/lt2w_fr1_g07_deep_ro_filters.kl` sits near its 30 s limit** (KF1): 22 s at
+  load 11, 17.5 s at load 2, killed at 30 s under load 28 (KF1's first debug run); it passed on a
+  quiet rerun. A slower debug klc, or a busy machine, would time it out.
 - **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
   missing features: an optional let-chain help (item 25). SH0's built review MINOR 3 (a program's own
   `hash.kl` with `collections`) fails closed only where names clash: README now says so.
