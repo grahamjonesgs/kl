@@ -599,6 +599,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // The instances of generic code (milestone U, mono.rs).
     crate::mono::instantiate(&mut prog, diags);
     name_dyn_enums(&mut prog);
+    if !diags.has_errors() {
+        parts_too_large(&prog, diags);
+    }
     if diags.has_errors() {
         return None;
     }
@@ -645,6 +648,71 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // `Drop` (milestone A, AD30), per instance.
     crate::drops::all_zero_warnings(&prog, diags);
     Some(prog)
+}
+
+/// A type over the size limit (types::MAX_SIZE, 1 TiB) wherever the
+/// program names one, not only as a value (KF1, the built review's
+/// MINOR 2): behind a pointer, a slice, a `[dyn]`, a function type or a
+/// `[0]` array, in a field, a global, a local, a signature or an
+/// expression, of the program's own types and of every instance. No value
+/// of such a type can exist, but klc lays out every type it names: a
+/// tagged enum's payload size and debug info's sizes in bits went into the
+/// IR past LLVM's range (`*Option<H>`; with `-g`, any pointee of 2^61
+/// bytes or more), so clang refused the IR. One rule, here after the
+/// instances, covers every path that prints a size. Each such type is
+/// reported once, where it is first met: the declarations, then the
+/// globals, then the functions.
+fn parts_too_large(prog: &hir::Program, diags: &mut Diags) {
+    let d = prog.defs();
+    let mut seen: std::collections::HashSet<Type> = std::collections::HashSet::new();
+    // The first part of `t` (itself, or a type it holds or points at) over
+    // the limit, with its size; each type is looked at once.
+    fn part(t: &Type, d: &crate::types::Defs, seen: &mut std::collections::HashSet<Type>) -> Option<(Type, u128)> {
+        if seen.contains(t) || crate::types::has_param(t, d) {
+            return None;
+        }
+        seen.insert(t.clone());
+        let (size, _) = crate::types::size_align(t, d);
+        if size > crate::types::MAX_SIZE {
+            return Some((t.clone(), size));
+        }
+        match t {
+            Type::Ptr(e, _) | Type::Slice(e, _) | Type::Dyn(e) | Type::Array(e, _) => part(e, d, seen),
+            Type::Fn(ps, r) => ps.iter().chain(std::iter::once(&**r)).find_map(|x| part(x, d, seen)),
+            Type::Struct(id) => d.structs[*id].fields.iter().find_map(|(_, f)| part(f, d, seen)),
+            Type::Tagged(id) => d.enums[*id].variants.iter().flat_map(|v| v.fields.iter()).find_map(|f| part(f, d, seen)),
+            _ => None,
+        }
+    }
+    let report = |t: &Type, span: Span, seen: &mut std::collections::HashSet<Type>, diags: &mut Diags| {
+        if let Some((big, size)) = part(t, &d, seen) {
+            let shown = crate::types::type_name(&big, d, crate::types::Form::Shown);
+            diags.push(
+                Diag::error(span, format!("type {shown} is too large ({size} bytes; the limit is 1 TiB)"))
+                    .note(None, "a type is limited to 1 TiB wherever it is named: behind a pointer, a slice or a `[dyn]` too"),
+            );
+        }
+    };
+    let (sspans, espans) = &prog.type_spans;
+    for (id, span) in sspans.iter().enumerate() {
+        report(&Type::Struct(id), *span, &mut seen, diags);
+    }
+    for (id, span) in espans.iter().enumerate() {
+        if prog.enums[id].tagged {
+            report(&Type::Tagged(id), *span, &mut seen, diags);
+        }
+    }
+    for g in &prog.globals {
+        report(&g.ty, g.span, &mut seen, diags);
+        crate::own::walk_expr(&g.init, &mut |e| report(&e.ty, e.span, &mut seen, diags), &mut |_| {});
+    }
+    for f in prog.funcs.iter().filter(|f| f.tparams.is_empty()) {
+        for l in &f.locals {
+            report(&l.ty, l.span, &mut seen, diags);
+        }
+        report(&f.ret, f.span, &mut seen, diags);
+        crate::own::walk_block(&f.body, &mut |e| report(&e.ty, e.span, &mut seen, diags), &mut |_| {});
+    }
 }
 
 /// `drop` of a type that owns memory, reached from a handler through

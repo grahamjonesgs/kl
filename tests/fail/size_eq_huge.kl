@@ -1,6 +1,7 @@
 // `==` on arrays too large to exist, behind pointers and slices: a debug
 // klc overflowed working out how many bytes to compare (KF1, the review's
-// MINOR 1). The functions are never called.
+// MINOR 1). Since KF1-7 such types are refused wherever they are named (a
+// debug klc refuses them cleanly, never panics).
 struct W<T> { a: T, b: i64 }
 
 fn f(a: [2]i64, b: [2]i64) -> bool { a == b }
@@ -12,4 +13,7 @@ fn main() {
     print(f([1, 2], [1, 2]), "\n");
 }
 
-// out: true
+// error: size_eq_huge.kl:8:6: error: type [1152921504606846976][1152921504606846976][1152921504606846976]u8 is too large
+// error: size_eq_huge.kl:9:6: error: type W<[134217728][1152921504606846976][1152921504606846976]u8> is too large
+// error: size_eq_huge.kl:10:6: error: type [2][134217728][1152921504606846976][1152921504606846976]u8 is too large
+// no-error: panicked

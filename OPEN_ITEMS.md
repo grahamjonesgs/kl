@@ -3245,6 +3245,17 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   `[2^60][2^60][2^60]u8` behind a pointer panicked a debug klc (release wrapped, for values that can't
   exist). The product is checked and kept within 1 TiB, else the arrays compare element by element.
   tests/run/size_eq_huge.kl (moved to tests/fail by the next fix, which refuses such types).
+- **A type over 1 TiB behind a pointer reached clang** (KF1's built review, MINOR 2): only values were
+  checked against `MAX_SIZE`, so `*Option<H>` printed a payload size past LLVM's range ("expected number
+  in address space"; newly so after the size-wrap fix, which made H 2^100 bytes instead of 0), and with
+  `-g` any pointee of 2^61 bytes or more failed in debug info ("value for 'size' too large", on main
+  too). One rule now, check.rs `parts_too_large`, after the instances: every type the program names (in
+  a declaration, a global, a signature, a local or an expression, of its own types and every instance),
+  with what it points at or holds, is at most 1 TiB, else "type T is too large". Chosen over clamping the
+  two printers because it covers every path that lays a type out, present and future, with klc's own
+  message. It newly refuses programs that name a type over 1 TiB only behind a pointer, a slice, a
+  `[dyn]`, a function type or a `[0]` array (cmp: none in main's tree). tests/fail/size_behind_ptr.kl
+  (with `-g`). klk: SH3 (mono's port) adds the same pass.
 - **Surveyed, not changed** (~/.cache/kl-kf-tmp/survey.md): §1h's other items are deliberate rules or
   missing features. Left for Graham: "the bound is here" points at the parameter's declaration even when
   the unmet bound is in a `where` (§1h item 5's note; a span per written bound, ~50–80 lines, changes
