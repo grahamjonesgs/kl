@@ -1,0 +1,391 @@
+//! check.rs's `check`, to hook A (SH2b1: FnChecker's core). Each function
+//! body is checked by `Ck`, which owns names' `Names` (the tree, the
+//! symbols, the types), the diagnostics and the HIR arenas; the current
+//! function's state is `Fs` (klc's FnChecker fields). What a later step
+//! ports (patterns, `Option`, f64, globals: b2; generic and trait calls:
+//! c; closures, iterators: d; `dyn` and the machine: SH4b) makes the
+//! function pending (`pend`): its HIR is dropped, its diagnostics too, and
+//! `klk dump-hir` prints `fn ID "KEY" pending STEP`.
+
+use collections;
+use diag.{Diag, Diags, Span};
+use diag;
+use ast.{FnDecl, FnAbi, Item, TraitPart, Recv};
+use ast;
+use types.{Tys, Type, View, IntTy};
+use types;
+use hir.{Hir, Func, Local, FnRegions};
+use hir;
+use names.{Names, CheckOptions};
+use names;
+use collect.{Collected};
+
+/// What declared a local (for messages).
+pub enum LocalKind {
+    Let,
+    Param,
+    Loop,
+    Pattern,
+}
+
+pub struct LocalInfo {
+    mutable: bool,
+    span: Span,
+    kind: LocalKind,
+    static_str: bool,
+}
+
+/// A loop being checked, for `break` and `continue`.
+pub struct LoopCtx {
+    label: Option<String>,
+    kind: str,
+    broke: bool,
+    ty: Option<i64>,
+    hint: Option<i64>,
+    bad: bool,
+    from_literal: bool,
+    retry: Option<i64>,
+}
+
+/// The function being checked: klc's FnChecker fields.
+pub struct Fs {
+    locals: [dyn]Local,
+    local_info: [dyn]LocalInfo,
+    /// Innermost last: symbol -> local.
+    scopes: [dyn]collections.HashMap<i64, i64>,
+    ret: i64,
+    loops: [dyn]LoopCtx,
+    in_defer: bool,
+    handler: Option<String>,
+    critical: i64,
+    in_global: bool,
+    unsafe_depth: i64,
+    unsafe_used: i64,
+    in_extern: bool,
+    in_params: bool,
+    fn_name: Option<String>,
+    recv: Option<Recv>,
+    func_id: Option<i64>,
+    tparams: [dyn]i64,
+    self_ty: Option<i64>,
+    poisoned: bool,
+    lost_at: Option<Span>,
+    /// The later step this function waits for (empty: none).
+    pend: String,
+}
+
+pub fn new_fs(ret: i64) -> Fs {
+    Fs {
+        locals: [],
+        local_info: [],
+        scopes: [],
+        ret: ret,
+        loops: [],
+        in_defer: false,
+        handler: None,
+        critical: 0,
+        in_global: false,
+        unsafe_depth: 0,
+        unsafe_used: 0,
+        in_extern: false,
+        in_params: false,
+        fn_name: None,
+        recv: None,
+        func_id: None,
+        tparams: [],
+        self_ty: None,
+        poisoned: false,
+        lost_at: None,
+        pend: [],
+    }
+}
+
+/// A function as checking left it: its HIR, or the step it waits for.
+pub struct Done {
+    id: i64,
+    func: Option<Func>,
+    pend: String,
+}
+
+/// `klc dump-hir`'s item: the diagnostics pushed while it was checked.
+pub struct ItemRange {
+    label: String,
+    from: i64,
+    to: i64,
+}
+
+pub struct Ck {
+    g: Names,
+    diags: Diags,
+    hir: Hir,
+    regions: [dyn]FnRegions,
+    opts: CheckOptions,
+    f: Fs,
+    funcs: [dyn]Done,
+    items: [dyn]ItemRange,
+    /// The items being checked (indexes of `items`).
+    item_stack: [dyn]i64,
+}
+
+impl Ck {
+    // ---- the items (`klc dump-hir`'s `enter`/`exit`) ----
+
+    fn enter(var self, label: String) {
+        self.items.push(ItemRange { label: label, from: self.diags.list.len, to: self.diags.list.len });
+        self.item_stack.push(self.items.len - 1);
+    }
+
+    fn exit(var self) {
+        let Some(k) = self.item_stack.pop() else { return };
+        self.items[k].to = self.diags.list.len;
+    }
+
+    /// The current function waits for `step` (the first reason given
+    /// stands).
+    pub fn pending(var self, step: str) {
+        if self.f.pend.len == 0 {
+            append(&self.f.pend, step);
+        }
+    }
+
+    pub fn pended(self) -> bool {
+        self.f.pend.len > 0
+    }
+
+    pub fn error(var self, span: Span, msg: String) {
+        self.diags.push(Diag.error(span, msg));
+    }
+
+    // ---- functions ----
+
+    /// check.rs's function loop: each function of the module, in order.
+    fn functions(var self) {
+        for k in 0..self.g.m.items.len {
+            let Item.Fn(f) = self.g.m.items[k] else { continue };
+            let Some(idp) = self.g.func_ids.get(&f.name.name) else { continue };
+            let id = *idp;
+            if self.g.funcs[id].span != f.name.span {
+                continue;
+            }
+            if let Some(md) = f.method {
+                if let Some(TraitPart.Decl(provided)) = md.trait_ {
+                    if !provided {
+                        let s = self.stub(f, id);
+                        self.funcs.push(Done { id: id, func: Some(s), pend: [] });
+                        continue;
+                    }
+                }
+            }
+            let key = self.g.sy.text(f.name.name);
+            self.enter(format("fn ", key));
+            let from = self.diags.list.len;
+            self.f = new_fs(self.g.funcs[id].ret);
+            var hf = self.func(f, id);
+            hf.regions = self.g.funcs[id].regions;
+            if self.pended() {
+                // (Its diagnostics are klc's to compare only when it is
+                // checked whole.)
+                while self.diags.list.len > from {
+                    self.diags.list.pop();
+                }
+                self.exit();
+                let why = take(&self.f.pend);
+                self.funcs.push(Done { id: id, func: None, pend: why });
+                continue;
+            }
+            self.exit();
+            hf.tparams = copy_i64s(self.g.funcs[id].generics[..]);
+            hf.impl_tparams = self.g.funcs[id].impl_generics;
+            if let Some(tf) = self.g.funcs[id].trait_fn {
+                if let names.TraitFn.Impl(i, mi) = tf {
+                    if i >= 0 && i < self.g.tys.traits.impls.len {
+                        let t = self.g.tys.traits.impls[i].trait_;
+                        if t >= 0 && mi < self.g.tys.traits.defs[t].methods.len {
+                            hf.trait_decl = Some(self.g.tys.traits.defs[t].methods[mi].func);
+                        }
+                    }
+                }
+            }
+            self.funcs.push(Done { id: id, func: Some(hf), pend: [] });
+        }
+    }
+
+    /// A trait's required method: a stub standing for the implementations.
+    fn stub(var self, f: FnDecl, id: i64) -> Func {
+        var locals: [dyn]Local = [];
+        var params: [dyn]i64 = [];
+        for i in 0..f.params.len {
+            let p = self.g.tree.params[self.g.tree.ids[f.params.start + i]];
+            let name = format(self.g.sy.text(p.name.name));
+            locals.push(Local { name: name, ty: self.g.funcs[id].params[i], span: p.name.span, param: true });
+            params.push(i);
+        }
+        let body = self.hir.block(ast.List { start: 0, len: 0 }, None, types.UNIT);
+        Func {
+            name: format(self.g.sy.text(f.name.name)),
+            params: params,
+            ret: self.g.funcs[id].ret,
+            locals: locals,
+            body: body,
+            span: f.name.span,
+            end: self.block_end(f.body),
+            abi: FnAbi.Intrinsic,
+            variadic: false,
+            tparams: copy_i64s(self.g.funcs[id].generics[..]),
+            impl_tparams: self.g.funcs[id].impl_generics,
+            inst: None,
+            sym: None,
+            trait_decl: None,
+            param_drops: [],
+            regions: self.g.funcs[id].regions,
+        }
+    }
+
+    pub fn block_end(self, b: i64) -> Span {
+        let s = self.g.tree.blocks[b].span;
+        var lo = s.hi as i64 - 1;
+        if lo < s.lo as i64 {
+            lo = s.lo as i64;
+        }
+        Span.new(lo, s.hi as i64)
+    }
+
+    /// `FnChecker::func`.
+    fn func(var self, f: FnDecl, id: i64) -> Func {
+        self.f.tparams = copy_i64s(self.g.funcs[id].generics[..]);
+        self.f.self_ty = self.g.impl_self(id);
+        self.f.scopes.push(collections.HashMap.new());
+        var params: [dyn]i64 = [];
+        self.f.in_extern = match f.abi {
+            FnAbi.Extern(_) => true,
+            _ => false,
+        };
+        for i in 0..f.params.len {
+            let p = self.g.tree.params[self.g.tree.ids[f.params.start + i]];
+            let ty = self.g.funcs[id].params[i];
+            if self.f.scopes[0].get(&p.name.name).is_some() {
+                let n = self.g.sy.text(p.name.name);
+                self.error(p.name.span, format("parameter `", n, "` is declared twice"));
+            }
+            self.f.in_params = true;
+            let l = self.declare(p.name.name, ty, false, p.name.span);
+            self.f.in_params = false;
+            self.f.local_info[l].kind = LocalKind.Param;
+            self.f.locals[l].param = true;
+            params.push(l);
+        }
+        let name = format(self.g.sy.text(f.name.name));
+        let bodiless = match f.abi {
+            FnAbi.Extern(_) => true,
+            FnAbi.Intrinsic => true,
+            _ => false,
+        };
+        if bodiless {
+            self.f.scopes.pop();
+            let body = self.hir.block(ast.List { start: 0, len: 0 }, None, types.UNIT);
+            return Func {
+                name: name,
+                params: params,
+                ret: self.f.ret,
+                locals: take(&self.f.locals),
+                body: body,
+                span: f.name.span,
+                end: self.g.tree.blocks[f.body].span,
+                abi: f.abi,
+                variadic: f.variadic.is_some(),
+                tparams: [],
+                impl_tparams: 0,
+                inst: None,
+                sym: None,
+                trait_decl: None,
+                param_drops: [],
+                regions: None,
+            };
+        }
+        self.f.fn_name = Some(hir.shown_msg(name[..]));
+        self.f.recv = match f.method {
+            Some(m) => match m.recv {
+                Some(r) => Some(r.recv),
+                None => None,
+            },
+            None => None,
+        };
+        self.f.func_id = Some(id);
+        if f.unsafe_.is_some() {
+            self.f.unsafe_depth = 1;
+        }
+        // (The bodies themselves: the next increments.)
+        self.pending("b1");
+        let body = self.hir.block(ast.List { start: 0, len: 0 }, None, types.UNIT);
+        self.f.scopes.pop();
+        Func {
+            name: name,
+            params: params,
+            ret: self.f.ret,
+            locals: take(&self.f.locals),
+            body: body,
+            span: f.name.span,
+            end: self.block_end(f.body),
+            abi: f.abi,
+            variadic: false,
+            tparams: [],
+            impl_tparams: 0,
+            inst: None,
+            sym: None,
+            trait_decl: None,
+            param_drops: [],
+            regions: None,
+        }
+    }
+
+    // ---- locals ----
+
+    /// `declare`: a new local in the innermost scope.
+    pub fn declare(var self, name: i64, ty: i64, mutable: bool, span: Span) -> i64 {
+        let text = format(self.g.sy.text(name));
+        let id = self.f.locals.len;
+        self.f.locals.push(Local { name: text, ty: ty, span: span, param: false });
+        self.f.local_info.push(LocalInfo { mutable: mutable, span: span, kind: LocalKind.Let, static_str: false });
+        let last = self.f.scopes.len - 1;
+        self.f.scopes[last].insert(name, id);
+        id
+    }
+
+    pub fn lookup(self, name: i64) -> Option<i64> {
+        var i = self.f.scopes.len;
+        while i > 0 {
+            i -= 1;
+            if let Some(l) = self.f.scopes[i].get(&name) {
+                return Some(*l);
+            }
+        }
+        None
+    }
+}
+
+pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs {
+        out.push(x);
+    }
+    out
+}
+
+/// check.rs's `check`, to hook A: the functions (globals, handlers and
+/// associated constants are b2's and SH4b's).
+pub fn check(c: Collected, diags: Diags) -> Ck {
+    let opts = c.g.opts;
+    var ck = Ck {
+        g: c.g,
+        diags: diags,
+        hir: Hir.new(),
+        regions: c.regions,
+        opts: opts,
+        f: new_fs(0),
+        funcs: [],
+        items: [],
+        item_stack: [],
+    };
+    ck.functions();
+    ck
+}

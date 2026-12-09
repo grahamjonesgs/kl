@@ -421,6 +421,7 @@ def main():
     edges = [rel(p) for p in edge_files(os.path.join(out, 'edge'))]
     import edge
     import sigs
+    import hirform
     known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
@@ -454,6 +455,14 @@ def main():
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append(('sigs', f, var))
+    if 'hir' in forms:
+        # (SH2b1 on: hook A, function by function; the same inputs as
+        # `sigs`.)
+        for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
+            jobs.append(('hir', f, None))
+        for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
+            for f in slice_:
+                jobs.append(('hir', f, var))
     if a.only:
         jobs = [j for j in jobs if re.search(a.only, j[1])]
     import hashlib
@@ -464,6 +473,23 @@ def main():
 
     def one(j):
         form, f, var = j
+        if form == 'hir':
+            test = ['--test'] if '/klctest/' in f else []
+            first = open(f, 'rb').readline()
+            if first.startswith(b'// sigs-flags: '):
+                test += first[15:].decode().split()
+            e = dict(env)
+            if var:
+                e[var] = '1'
+            r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e)
+            r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack)
+            # (R2's tags of a built-in function klk leaves pending: from a
+            # full dump, learnt once per digest.)
+            if r1[0] in (0, 1) and r2[0] in (0, 1) and hirform.digests_needed(r1[1], r2[1]):
+                full = run([a.klc, 'dump-hir'] + test + [f], e)
+                if full[0] != 'timeout':
+                    hirform.learn_digests(full[1])
+            return j, r1, r2
         if form == 'sigs':
             test = ['--test'] if '/klctest/' in f else []
             # (An edge file's own flags: `// sigs-flags: --target T`.)
@@ -503,6 +529,7 @@ def main():
     sigs_lines = set()
     sigs_emitted = set()
     sigs_stats = {}
+    hir_stats = {}
     diffs = []
     known_seen = {}
     times = {}
@@ -529,6 +556,8 @@ def main():
             return True
         if form == 'sigs':
             return r1[0] != r2[0] or bool(sigs.compare(r1[1], r2[1], merged(r1))) or len(r1) > 4 and bool(r1[4])
+        if form == 'hir':
+            return r1[0] != r2[0] or bool(hirform.compare(r1[1], r2[1]))
         return (r1[0], r1[1]) != (r2[0], r2[1])
 
     stopped = False
@@ -546,6 +575,8 @@ def main():
                         sigs_lines.add((m.group(1).decode(), int(m.group(2))))
                 for m in msgre.finditer(r1[1]):
                     sigs_emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
+            if form == 'hir' and r1[0] != 'timeout' and r2[0] != 'timeout':
+                hirform.compare(r1[1], r2[1], hir_stats)
             if form == 'sigs' and r1[0] == 0 and r2[0] == 0:
                 for k_, v_ in sigs.stats(r1[1], r2[1], merged(r1)).items():
                     sigs_stats[k_] = sigs_stats.get(k_, 0) + v_
@@ -570,10 +601,16 @@ def main():
     if 'sigs' in times:
         st = sigs_stats
         rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
+    if 'hir' in times:
+        st = hir_stats
+        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('diag', 0)} diagnostics compared")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')
-        if form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
+        if form == 'hir' and r1[0] == r2[0] and r1[0] != 'timeout':
+            ds = hirform.compare(r1[1], r2[1])
+            rep.append('  ' + '\n  '.join(d[:900] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
+        elif form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
             ds = sigs.compare(r1[1], r2[1], merged(r1)) + (r1[4] if len(r1) > 4 else [])
             rep.append('  ' + '\n  '.join(d[:600] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
         else:
