@@ -279,6 +279,9 @@ def fn_blocks(text):
 def fn_tags(text, trait_names):
     blocks = fn_blocks(text)
     handlers = {k for k, t in blocks if t == 'handler'}
+    # A call of a C variadic function (`variadic_args`, varargs.rs: b2's).
+    variadic = [k[1:-1] for k, t in blocks if t != 'handler' and ' variadic true ' in t.split('\n', 1)[0]]
+    vcall = re.compile(r'\(Call :.*? @\d+-\d+ (?:' + '|'.join(re.escape(v) for v in variadic) + r') <') if variadic else None
     res = []
     for k, t in blocks:
         if t == 'handler':
@@ -293,6 +296,8 @@ def fn_tags(text, trait_names):
         for step, rx in FN_RULES:
             if rx.search(t):
                 tags.add(step)
+        if vcall and vcall.search(t):
+            tags.add('b2')
         for m in re.finditer(r'\(Call :\S+ @\S+ (\S+?)::', t):
             if m.group(1) in trait_names:
                 tags.add('c')
@@ -322,7 +327,10 @@ CLOSURE = re.compile(rb'(?:[(,=:\[{]|\breturn|\bmove|\bbox)\s*\|')
 
 # Option and Result, tuples (b2's): in a signature, or written in a body.
 B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
-B2_BODY = re.compile(rb'\b(?:Some|None|Ok|Err)\b')
+B2_BODY = re.compile(rb'\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
+                     rb'|[=,:\[]\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b')
+# `wait`, `critical` (SH4b's).
+SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 
 
 # The iterator and closure methods klk leaves to d (check.kl's D_METHODS):
@@ -347,6 +355,18 @@ def source_tags(text):
     except OSError:
         return {}
     blocks = [(k, t) for k, t in fn_blocks(text) if t != 'handler']
+    # A program of several files (`DIR/main.kl`): its modules are beside it.
+    d = os.path.dirname(os.path.join(REPO, m.group(1)))
+    others = []
+    if os.path.basename(m.group(1)) == 'main.kl':
+        for x in sorted(os.listdir(d)):
+            if x.endswith('.kl') and x != 'main.kl':
+                try:
+                    others.append(open(os.path.join(d, x), 'rb').read())
+                except OSError:
+                    pass
+    main_src = src
+    src = b'\n'.join([src] + others)
     # The program's enums (their variants, `E.V`) and top-level variables.
     names = re.findall(rb'^(?:pub\s+)?(?:extern\s+)?(?:shared\s+)?(?:let|var|enum)\s+([A-Za-z_]\w*)', src, re.M)
     b2_names = re.compile(rb'(?<![\w.])(?:' + b'|'.join(re.escape(n) for n in names) + rb')\b') if names else None
@@ -357,16 +377,44 @@ def source_tags(text):
     alts += [rb'\b' + re.escape(a.encode()) + rb'\s*\.\s*' + re.escape(b.encode()) + rb'\b'
              for a, b in re.findall(r'^global \d+ "(?:[\w$]+\.)*(\w+)::(\w+)"', text, re.M)]
     alts += [rb'\b' + re.escape(t) + rb'\b' for t in re.findall(rb'^impl(?:\s*<[^>]*>)?\s+(?:[\w.]*\.)?(?:Index|IndexMut)\b[^\n]*?\bfor\s+(\w+)', src, re.M)]
+    # Generic structs' literals (`W { .. }`) and generic functions' calls.
+    alts += [rb'(?<![\w.])' + re.escape(n) + rb'\s*(?:\.\s*<[^{;]*)?\{' for n in re.findall(rb'^(?:pub\s+)?struct\s+(\w+)\s*<', src, re.M)]
+    gen_fns = {k[1:-1] for k, t in blocks if re.search(r' tparams \[(?!\])', t.split('\n', 1)[0]) and re.fullmatch(r'"\w+"', k)}
+    alts += [rb'(?<![\w.])' + re.escape(n.encode()) + rb'\s*(?:\.\s*<|\()' for n in gen_fns]
+    # The operators of the ops traits the program implements.
+    for tr in set(re.findall(rb'^impl\b[^\n{]*?\b(?:ops\.)?(Add|Sub|Mul|Div|Rem|BitAnd|BitOr|BitXor|Shl|Shr|Neg|Not)(?:Assign)?\b', src, re.M)):
+        sym = {b'Add': b'+', b'Sub': b'-', b'Mul': b'*', b'Div': b'/', b'Rem': b'%', b'BitAnd': b'&', b'BitOr': b'|', b'BitXor': b'^',
+               b'Shl': b'<<', b'Shr': b'>>', b'Neg': b'-', b'Not': b'!'}[tr]
+        alts.append(re.escape(sym))
     c_names = re.compile(b'|'.join(alts)) if alts else None
     sig_fns = set()
+    dyn_fns = set()
+    bodies = {}
     out = {}
     for k, t in blocks:
         h = re.search(r' span (\d+)-(\d+) end (\d+)-(\d+) ', t.split('\n', 1)[0])
         if not h:
             continue
         a, b, c = int(h.group(1)), int(h.group(2)), int(h.group(4))
-        if c > len(src) or src[a:b].decode(errors='replace') != k[1:-1].rsplit('.', 1)[-1].rsplit('::', 1)[-1]:
-            continue
+        name = k[1:-1].rsplit('.', 1)[-1].rsplit('::', 1)[-1]
+        src = main_src
+        shift = 0
+        if c > len(src) or src[a:b].decode(errors='replace') != name:
+            # Another module's function: its file is beside the program's,
+            # and the function's text is found by its name and length.
+            found = None
+            for text_ in others:
+                for fm in re.finditer(rb'\bfn\s+(' + re.escape(name.encode()) + rb')\b', text_):
+                    p_ = fm.start(1)
+                    if text_[p_ + (c - a) - 1:p_ + (c - a)] == b'}':
+                        found = (text_, p_)
+                        break
+                if found:
+                    break
+            if not found:
+                continue
+            src, shift = found[0], found[1] - a
+            a, b, c = a + shift, b + shift, c + shift
         brace = src.find(b'{', b, c)
         if brace < 0:
             continue
@@ -387,12 +435,22 @@ def source_tags(text):
         # header is part of their signatures.)
         im = re.match(r'"impl#(\d+)::', k)
         ih = b''
-        if im and int(im.group(1)) < len(src):
-            o = int(im.group(1))
+        if im and 0 <= int(im.group(1)) + shift < len(src):
+            o = int(im.group(1)) + shift
             e = src.find(b'{', o)
             ih = src[o:e] if e > 0 else b''
-        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih):
+        if DYN_SIG.search(src[b:brace]):
+            dyn_fns.add(k[1:-1])
+        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih) or SH4B_BODY.search(src[brace:c]):
             out[k] = out.get(k, set()) | {'SH4b'}
+        bodies[k] = src[brace:c]
+    # A call of a function whose signature is pending SH4b is pending too.
+    plain = [f for f in dyn_fns if re.fullmatch(r'\w+', f)]
+    if plain:
+        rx = re.compile(rb'(?<![\w.])(?:' + b'|'.join(re.escape(f.encode()) for f in plain) + rb')\s*\(')
+        for k, body in bodies.items():
+            if rx.search(body):
+                out[k] = out.get(k, set()) | {'SH4b'}
     if sig_fns:
         call = re.compile(r'\((?:Call|FuncRef) :.*? @\d+-\d+ (' + '|'.join(re.escape(f) for f in sig_fns) + r') <')
         for k, t in blocks:
@@ -477,7 +535,12 @@ def site_step(site):
             return 'SH4b'
         # "has no method": reached when no trait's method was found either,
         # and method lookup through traits is c's.
-        if re.search(r'has no method|self\.diags\.push\(d\.did_you_mean\(&field\.name, field\.span, (?:cands|seen)', ln_text) or (
+        # (So is an operator refused on a type, its message made just
+        # before: its user operators are.)
+        before = ' '.join(check_line(n) for n in range(int(ln) - 3, int(ln) + 1))
+        if re.search(r"can't be applied to|cannot \{what\} a value of type", before):
+            return 'c'
+        if re.search(r"has no method|self\.diags\.push\(d\.did_you_mean\(&field\.name, field\.span, (?:cands|seen)", ln_text) or (
                 'Diag::error(field.span, msg).note(None, note)' in ln_text):
             return 'c'
         fn = check_fn_at(int(ln))

@@ -200,7 +200,10 @@ def compare(klc_out, klk_out, stats=None):
             continue
         st['fn same'] = st.get('fn same', 0) + 1
         checked.add(x[0])
-    # R3: each checked function's diagnostics.
+    # R3: each checked function's diagnostics (and their klc sites, for the
+    # coverage report: a site is reached when klk checked its function).
+    sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', full, re.M)}
+    reached = st.setdefault('sites', set()) if stats is not None else set()
     i1 = {lab: (a, b) for lab, a, b in it1}
     i2 = {lab: (a, b) for lab, a, b in it2}
     for key in sorted(checked):
@@ -208,6 +211,10 @@ def compare(klc_out, klk_out, stats=None):
         r1, r2 = i1.get(lab), i2.get(lab)
         xs = d1[r1[0]:r1[1]] if r1 else []
         ys = d2[r2[0]:r2[1]] if r2 else []
+        if r1 and xs == ys:
+            for n in range(r1[0], r1[1]):
+                if n in sites:
+                    reached.add(sites[n])
         st['diag'] = st.get('diag', 0) + len(xs)
         if xs != ys:
             st['diag differ'] = st.get('diag differ', 0) + 1

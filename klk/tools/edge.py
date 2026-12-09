@@ -392,4 +392,7 @@ KNOWN = {
     ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('merged', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
     ('sigs', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+    ('hir', 'huge3.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
+    ('hir', 'deep30000.kl'): "both overflow their stacks (64 MB) on 30,000 `+` (an SH3a1 review probe): klc aborts (-6), klk segfaults (-11); the outputs are equal",
+    ('hir', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
 }

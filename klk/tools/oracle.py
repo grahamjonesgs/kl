@@ -422,6 +422,7 @@ def main():
     import edge
     import sigs
     import hirform
+    import tags
     known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
@@ -605,6 +606,16 @@ def main():
     if 'hir' in times:
         st = hir_stats
         rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ")
+    if 'hir' in times:
+        # (A measurement, not gated: check.rs's message sites outside the
+        # functions tags.CHECK_FNS gives a later step, and how many klk
+        # reached in a function it checked, its diagnostics equal.)
+        lines = open(os.path.join(REPO, 'src/check.rs')).read().split('\n')
+        later = {n for ns in tags.CHECK_FNS.values() for n in ns}
+        b1 = [i + 1 for i, l in enumerate(lines) if re.search(r'Diag::(?:error|warning)\(|diags\.error\(|self\.error\(', l)
+              and tags.check_fn_at(i + 1) not in later]
+        got = {int(x.split(':')[1]) for x in hir_stats.get('sites', set()) if x.startswith('src/check.rs:')}
+        rep.append(f"hir sites: {len(hir_stats.get('sites', set()))} klc sites reached in checked functions; check.rs: {len(b1)} sites outside later steps' functions, {sum(1 for n in b1 if n in got)} reached")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')

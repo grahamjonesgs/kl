@@ -4422,10 +4422,14 @@ impl Ck {
                     if everies == 1 { format("every") } else { format("every.", n_every) }
                 }
                 Item.Interrupt(d) => {
-                    if !self.opts.baremetal {
+                    let irq = if self.opts.baremetal { self.irq_name(d) } else { None };
+                    let Some(name) = irq else {
+                        // (`interrupt_source` refused it: the body is still
+                        // checked, as `irq`, and its closures named so.)
+                        var n = 0;
+                        self.closures_in_block(d.body, format("irq"), &n);
                         continue;
-                    }
-                    let Some(name) = self.irq_name(d) else { continue };
+                    };
                     format("irq.", name)
                 }
                 _ => continue,
