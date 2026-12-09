@@ -1740,54 +1740,6 @@ fn sorted(texts: []const String) -> [dyn]i64 {
     for i in 0..texts.len {
         v.push(i);
     }
-    // A merge sort, bottom up.
-    var tmp: [dyn]i64 = [];
-    for i in 0..texts.len {
-        tmp.push(i);
-    }
-    var w = 1;
-    while w < v.len {
-        var lo = 0;
-        while lo < v.len {
-            var mid = lo + w;
-            if mid > v.len {
-                mid = v.len;
-            }
-            var hi = lo + 2 * w;
-            if hi > v.len {
-                hi = v.len;
-            }
-            var a = lo;
-            var b = mid;
-            var k = lo;
-            while k < hi {
-                if a < mid && (b >= hi || !less(texts[v[b]][..], texts[v[a]][..])) {
-                    tmp[k] = v[a];
-                    a += 1;
-                } else {
-                    tmp[k] = v[b];
-                    b += 1;
-                }
-                k += 1;
-            }
-            lo = hi;
-        }
-        for i in 0..v.len {
-            v[i] = tmp[i];
-        }
-        w *= 2;
-    }
+    v.sort_by(|a, b| texts[*a].cmp(&texts[*b]));
     v
-}
-
-/// Is `a` before `b` in byte order?
-fn less(a: str, b: str) -> bool {
-    var i = 0;
-    while i < a.len && i < b.len {
-        if a[i] != b[i] {
-            return a[i] < b[i];
-        }
-        i += 1;
-    }
-    a.len < b.len
 }

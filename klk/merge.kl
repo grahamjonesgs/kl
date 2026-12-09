@@ -17,8 +17,8 @@ use diag.{Diag, Diags, Span};
 use modules.{Env, Loaded, ModInfo};
 use symtab.{Syms};
 use collections;
-use os;
 use paths;
+use process;
 
 /// What an item is (modules.rs's `ItemMeta.kind` texts).
 pub enum Kind {
@@ -1344,14 +1344,8 @@ fn has(v: []const i64, x: i64) -> bool {
     false
 }
 
-/// Is there a file (not a directory) at `p`? (Rust's `Path::is_file`.)
+/// Is there a file (not a directory) at `p`? (Rust's `Path::is_file`:
+/// `stat`, following links, a regular file.)
 fn is_file(p: str) -> bool {
-    if !os.exists(p) {
-        return false;
-    }
-    match os.read_file(p) {
-        Ok(_) => true,
-        // EISDIR: a directory.
-        Err(e) => e.code() != 21,
-    }
+    process.is_file(p)
 }

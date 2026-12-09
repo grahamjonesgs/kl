@@ -221,6 +221,12 @@ REVIEW2 = {
     # SH2a0's `merge`: a name brought in that is a device's.
     'mod_devclash/main.kl': 'use m.{Led};\ndevice Led at 0x100 { reg a: RW u32 @ 0; }\nfn main() {}\n',
     'mod_devclash/m.kl': 'pub fn Led() {}\n',
+    # SH2a0's built review, NIT 3: `check_ref` lists a module's `pub` items
+    # when it has at most 12 (12 listed, 13 not).
+    'mod_pub12/main.kl': 'use m.{nope};\nfn main() {}\n',
+    'mod_pub12/m.kl': ''.join(f'pub fn f{i}() {{}}\n' for i in range(12)),
+    'mod_pub13/main.kl': 'use m.{nope};\nfn main() {}\n',
+    'mod_pub13/m.kl': ''.join(f'pub fn f{i}() {{}}\n' for i in range(13)),
 }
 FILES.update(REVIEW2)
 
