@@ -796,6 +796,9 @@ pub struct Tys {
     /// Drop` or `impl Iterator` names (SH2a2's).
     a2_drop: collections.HashSet<i64>,
     a2_iter: collections.HashSet<i64>,
+    /// The type parameters whose bounds SH2a1 didn't collect: whether one
+    /// is `Copy` (an owner) is SH2a2's.
+    a2_params: collections.HashSet<i64>,
 }
 
 impl Tys {
@@ -840,6 +843,7 @@ impl Tys {
             vw_stack: [],
             pend: Pend.No,
             a2_drop: collections.HashSet.new(),
+            a2_params: collections.HashSet.new(),
             a2_iter: collections.HashSet.new(),
         };
         t.node(Tg.Nil, 0, 0, 0);
@@ -2637,6 +2641,10 @@ impl Tys {
             Type.Param(p) => {
                 if p < 0 || p >= self.params.len {
                     return true;
+                }
+                if self.a2_params.contains(&p) {
+                    self.pending(Pend.A2);
+                    return false;
                 }
                 for b in self.params[p].bounds.iter() {
                     if *b == COPY {

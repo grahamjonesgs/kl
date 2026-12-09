@@ -30,7 +30,7 @@ pub fn bit_width(tys: *Tys, syms: *const Syms, owner: str, f: *const FieldDecl, 
             let shown = tys.show(t);
             diags.push(
                 Diag.error(tree.types[f.ty].span, format(what, " must have an integer type or bool, not ", shown))
-                    .note(None, format("a bitfield is C's `T name : N;`: T is an integer type (`unsigned x : 3;` is `x: u32 bits 3`) or C's `_Bool`")),
+                .note(None, format("a bitfield is C's `T name : N;`: T is an integer type (`unsigned x : 3;` is `x: u32 bits 3`) or C's `_Bool`")),
             );
             return None;
         }
@@ -40,7 +40,7 @@ pub fn bit_width(tys: *Tys, syms: *const Syms, owner: str, f: *const FieldDecl, 
         let shown = tys.show(t);
         diags.push(
             Diag.error(span, format(what, " is ", wide_text(n), " bits wide, but its type ", shown, " has only ", max, " ", unit))
-                .note(None, format("a bitfield lies within its type's storage unit, as in C")),
+            .note(None, format("a bitfield lies within its type's storage unit, as in C")),
         );
         return None;
     }
@@ -55,8 +55,8 @@ pub fn bit_width(tys: *Tys, syms: *const Syms, owner: str, f: *const FieldDecl, 
         let shown = tys.show(t);
         diags.push(
             Diag.error(span, format(what, " is 0 bits wide: only an unnamed bitfield can be"))
-                .note(None, format("a zero-width bitfield (C's `T : 0;`) moves the next field to the next unit of T; it holds no value"))
-                .help(format("write `_: ", shown, " bits 0`")),
+            .note(None, format("a zero-width bitfield (C's `T : 0;`) moves the next field to the next unit of T; it holds no value"))
+            .help(format("write `_: ", shown, " bits 0`")),
         );
         return None;
     }
@@ -137,7 +137,7 @@ pub fn union_fields(tys: *Tys, syms: *const Syms, id: i64, s: *const StructDecl,
             let shown = tys.show(t);
             diags.push(
                 Diag.error(span, format("the union `", name, "` can't hold the field `", fname, "` of type ", shown, ": ", why))
-                    .note(None, format("a union's fields share their bytes, so they hold plain data: integers, f64, bools, C-like enums, raw pointers, and arrays, structs and unions of those")),
+                .note(None, format("a union's fields share their bytes, so they hold plain data: integers, f64, bools, C-like enums, raw pointers, and arrays, structs and unions of those")),
             );
         }
     }
@@ -160,7 +160,7 @@ pub fn packed_bits(tys: *const Tys, id: i64, s: *const StructDecl, tree: *const 
         let what = if tys.structs[id].union { "union" } else { "struct" };
         diags.push(
             Diag.error(at, format("the packed ", what, " `", tys.structs[id].name, "` can't have bitfields"))
-                .note(None, format("C compilers lay out packed bitfields bit after bit, with rules of their own, which klc doesn't follow")),
+            .note(None, format("C compilers lay out packed bitfields bit after bit, with rules of their own, which klc doesn't follow")),
         );
     }
 }

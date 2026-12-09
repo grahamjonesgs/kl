@@ -66,8 +66,8 @@ fn not_unsafe(syms: *const Syms, a: *const Attr, diags: *Diags) {
         if n != "link_section" {
             diags.push(
                 Diag.error(at, format("`", n, "` isn't an unsafe attribute"))
-                    .help(format("write it without `unsafe(...)`: `#[", n, "...]`"))
-                    .note(None, format("only `link_section` is written `#[unsafe(...)]`")),
+                .help(format("write it without `unsafe(...)`: `#[", n, "...]`"))
+                .note(None, format("only `link_section` is written `#[unsafe(...)]`")),
             );
         }
     }
@@ -284,8 +284,8 @@ pub fn struct_repr(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Dia
         if let Some(al) = align_at {
             diags.push(
                 Diag.error(al, format("a struct can't be both `packed` and `align(N)`"))
-                    .note(Some(p), format("`packed` is here"))
-                    .note(None, format("as in Rust: put the packed struct inside an aligned one, or align the variable (`#[align(N)]`)")),
+                .note(Some(p), format("`packed` is here"))
+                .note(None, format("as in Rust: put the packed struct inside an aligned one, or align the variable (`#[align(N)]`)")),
             );
             r.align = None;
         }
@@ -330,8 +330,8 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
             if a.unsafe_.is_none() {
                 diags.push(
                     Diag.error(a.span, format("`link_section` is an unsafe attribute: write `#[unsafe(link_section = \"...\")]`"))
-                        .note(None, format("the section a variable goes in decides what the linker and the loader do with it, which Kl's checks can't see"))
-                        .help(format("wrap it in `unsafe(...)`, as Rust 2024 does: `#[unsafe(link_section = \".dma\")]`")),
+                    .note(None, format("the section a variable goes in decides what the linker and the loader do with it, which Kl's checks can't see"))
+                    .help(format("wrap it in `unsafe(...)`, as Rust 2024 does: `#[unsafe(link_section = \".dma\")]`")),
                 );
                 continue;
             }
@@ -343,8 +343,8 @@ pub fn global_attrs(tree: *const Ast, syms: *const Syms, attrs: List, diags: *Di
                     } else if let Some(r) = reserved_section(text) {
                         diags.push(
                             Diag.error(v.span, format("a variable can't go in the section `", text, "`: ", r.why))
-                                .note(None, format("`", r.stem, "` and the sections named after it are the toolchain's, even in `unsafe`"))
-                                .help(format("give the section a name of its own, such as `.kl_dma`")),
+                            .note(None, format("`", r.stem, "` and the sections named after it are the toolchain's, even in `unsafe`"))
+                            .help(format("give the section a name of its own, such as `.kl_dma`")),
                         );
                     } else {
                         g.section = Some(format(text));
