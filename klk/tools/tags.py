@@ -159,7 +159,8 @@ def sigs_tags(sigs_text, merged_text):
             src = items.get(('Fn', name))
             if src and NONLIT_LEN.search(src):
                 tags.add('const')
-            if src and re.search(r'bounds: \[[^\]]|wheres: \[[^\]]', src):
+            # (A type parameter's bounds, not a lifetime's: `'b: 'a`.)
+            if src and re.search(r'GenericParam \{ name: Ident \{ name: "(?:[^"\\]|\\.)*", span: Span \{ lo: \d+, hi: \d+ \} \}, bounds: \[[^\]]|wheres: \[[^\]]', src):
                 tags.add('a2')
         elif kind == 'globalsig':
             name = key.split(' ', 1)[1][1:-1]
