@@ -3346,8 +3346,9 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   (`Copy` of a method's `where K: Copy` that binds its `impl`; the bound, not the whole predicate,
   since KF1-18); the note points there (generic.rs
   `bound_at`), else at the declaration as before. tests/fail/bound_note_span.kl; the note in
-  traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: SH2's names.kl and traits.kl
-  record the same spans; the note itself comes with the checker's port.
+  traits_review_b_impl_bound.kl moves from `T: Shape` to `Shape`. klk: names.kl and traits.kl record the
+  same spans (`bound_spans`, KF1-19, after main's SH2 merged into kf1); the note itself comes with the
+  checker's port.
 - **An associated type's bound took a default `Self` for the trait's `Self`** (SH2a2's built review,
   NIT 6; on main too): `trait Tr { type U: ops.Add; }` with `type U = i64` was refused ("isn't
   `ops.Add<S>`"), and `u + u` on a `T.U` couldn't be written; rustc accepts the twin. A trait's default
@@ -3360,7 +3361,9 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   (`fn f<T: Tr + Copy>(u: T.U, t: T) -> T.U.Output { u + t }` with `type U: ops.Add` printed 7 on main;
   now "mismatched types for `+`: T.U and T"; none in main's tree).
   tests/run/assoc_bound_default_self.kl, tests/fail/ the same name and assoc_bound_default_owner.kl.
-  klk: SH2's traits.kl does the same (the dump shows the placeholder in the bound).
+  klk follows (KF1-19): names.kl `resolve_bound_for`, `assoc_self`, `make_projs`; traits.kl's
+  placeholder and impl check; the sigs dumps of the NIT 6 programs and the fix check's s* probes are
+  equal in klc and klk (the dump shows the placeholder in the bound).
 - **Known, not changed** (KF1's built review, NIT 3): a too-deep tuple pattern in a `match` arm gives a
   follow-on "expected a pattern", as `sync_arm` stops at the first depth-0 comma among the remaining
   closers. main does the same for a too-deep tuple expression in an arm; klc and klk agree.
