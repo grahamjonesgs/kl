@@ -835,10 +835,11 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
     an 8 MB stack. klk/tools/stage-edge/deep6000.kl keeps 6,000 terms in the round trip.
   - **MINOR 5, constructs the corpus lacks:** klk/tools/stage-edge/ (in stages.py's corpus):
     `trait_args.kl`, trait instances of two and three type arguments, one with a binding (the
-    review's p2.kl, extended). Two can't come from any dump: `Type.Erased` is only made inside
-    klc's queries (dynobj.rs's `closed`, `trait_map`), never stored; `admitted.closure_structs`
-    is drained into `closures` by check.rs before hook B. hirio's unit tests read and print both
-    (`types_and_plans_read_back`, `admitted_closure_structs_read_back`). Unexercised and harmless:
+    review's p2.kl, extended), and `erased.kl` (the fix check's Fix-MINOR 1, below).
+    `admitted.closure_structs` can't come from any dump: check.rs drains it into `closures` before
+    hook B; a unit test reads and prints it (`admitted_closure_structs_read_back`). (This item
+    first said `Type.Erased` couldn't either; it can: the fix check's Fix-MINOR 1, below.)
+    Unexercised and harmless:
     `assoc N none`, `s_deferred`/`e_deferred` as `Some([..])`, `*raw dyn`, `f8_on true`, `exempt`
     (a debug klc's).
   - **NITs:** the numbered `strs1`..`strs12` are one shadowed `strs` (3); `RegWait.within_ms` holds
@@ -848,6 +849,11 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
     unscrambled and with seeds 1 and 2: 6,014 programs × targets, 18,042 dumps (hook reached
     13,642, not 4,400), all byte-equal three ways, each with its source files read and checked;
     `klc test klk/main.kl` 20 passed (5 hirio's); `klc fmt --check klk` clean.
+  - **The fix check's Fix-MINOR 1:** `Type.Erased` *is* stored: types.rs's `view_targets` gives
+    `[Type::Erased(dt)]` for a `*const`/`*mut dyn T`, and names/traits.rs keeps it in
+    `TraitDef.view_targets` for a trait method with a view receiver whose result views a `dyn`;
+    the raw dump carries it (`view_targets [erased dyn R9<; > + []]`). The review's probe is
+    klk/tools/stage-edge/erased.kl; hirio already read and printed it (B, C, D, seeds none, 1, 2).
   - Waiting on SH2b1's merge: MINOR 1 (`RegAccess` as `(lo, width)`), MINOR 6 (the plain-printer
     cross-check in `stages.py roundtrip`), NIT 1 (`types.K_*`), NIT 2 (`lt2x_now` in hir.kl) and
     NIT 4 (one printer or two).

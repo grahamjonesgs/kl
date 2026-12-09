@@ -1,0 +1,12 @@
+// targets: x86 linux
+// SH3a1's fix check (Fix-MINOR 1): a trait method whose result views a
+// `dyn` stores `Type.Erased` in its `TraitDef.view_targets` (types.rs's
+// `view_targets`, names/traits.rs), which the raw dump carries
+// (`view_targets [erased dyn R9<; > + []]`). The review's probe.
+trait Shape { fn area(self) -> i64; }
+struct Sq { s: i64 }
+impl Shape for Sq { fn area(self) -> i64 { self.s * self.s } }
+trait Holder { fn get(self) -> *const dyn Shape; }
+struct H { b: Sq }
+impl Holder for H { fn get(self) -> *const dyn Shape { &self.b } }
+fn main() { let h = H { b: Sq { s: 3 } }; print(h.get().area(), "\n"); }
