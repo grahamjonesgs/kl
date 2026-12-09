@@ -3202,6 +3202,20 @@ Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't c
     element by element, by a loop or `xs.iter().map(|x| *x).collect()` (`where_pred`'s
     `shared_ps` in traits.kl).
 
+Found at SH3d1 (klk's lowering core, 2026-12-09; the built review's MINOR 4); none blocked it, and
+klc wasn't changed:
+
+34. **No `noinline` (nor any control of inlining)**: LLVM inlines a function called once into its
+    caller, so outlining an arm into a method (item 22's remedy) doesn't shrink a frame when the
+    method has one call site: its locals come back into the frame every level of a recursion holds.
+    Workaround: call the method through a function value (a struct field of `fn` type), which LLVM
+    can't see through: klk/lower.kl's `Outlined` (`self.o`) for the recursions of long method
+    chains and of `match`es nested in arm bodies, with a `match`'s state on the heap (`Fl.ms`).
+35. **`v.extend(view)` is refused** for a `[dyn]T` and a view's elements ("a type parameter stands
+    for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
+36. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
+    (`types` and `wide` as locals are item 29's.)
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`

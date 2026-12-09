@@ -863,7 +863,7 @@ Branch `sh3` at ba6bfcb (SH3a0 merged). klk only; klc untouched.
 Branch `sh3` from main 49c9607 (SH3a1 merged). klk only; klc untouched. The design's Revision 1
 (R3, R7) as asked; hir.kl and types.kl used as they are on main, nothing added to them.
 
-- **klk/lower.kl** (6,516 lines, 6,011 of code, against the design's 4,600): lower.rs's core,
+- **klk/lower.kl** (6,812 lines, 6,203 of code, after SH3d1-fix; the design said 4,600): lower.rs's core,
   float.rs and cdata.rs's constants, from klc's raw dump at D. `klk stage lower --from-dump X
   [--scramble SEED]` prints the module's IR on stdout.
   - The module frame: header, globals, function definitions, the type definitions (lazy names
@@ -876,16 +876,18 @@ Branch `sh3` from main 49c9607 (SH3a1 merged). klk only; klc untouched. The desi
   - The emission is SH3D6's: a line is written into the function's body, never formatted first;
     lower.rs's last-first `%vN` renaming (`splice`) for the comparison and order code.
   - **Helpers (R7):** eq/ord/cmp/clone/drop and print helpers are called by name, registered as
-    klc does (same keys, same numbering); their bodies are SH3d2's. Every `print` call site is
-    d1's, not only scalars and `str`.
+    klc does (same keys, print.rs's `print_key` included since SH3d1-fix, same numbering); their
+    bodies are SH3d2's. Every `print` call site is d1's, not only scalars and `str`.
   - **Pending:** a function that needs what is d2's or SH4b's is left out whole and named on stderr,
     `pending F<id> REASON`: `d2-ffi` (a call of a C function; also `pending decl F<id>` for C
     declarations and `pending wrapper F<id>` for export wrappers, cabi's), `sh4b-dyn` (Unsize,
     DynCall), `sh4b-reg`, `sh4b-wait`, `sh4b-atomic`, `sh4b-critical`, `sh4b-intrinsic`,
-    `sh4b-handler` (and `pending main sh4b-handler`: main's entry with handlers).
+    `sh4b-handler` (and `pending main sh4b-handler`: main's entry with handlers). Since
+    SH3d1-fix also `pending shim SYM sh4b-dyn`, each vtable slot's shim (lower/dyn_.rs).
   - Recursion: `expr_inner` dispatches only, one method per kind (`ex_*`), and `binary` splits off
     its short-circuit and operator halves. Before, one level of `1 + 1 + ...` took about 3.2 KB of
-    stack, and stage-edge/deep6000.kl overflowed klk's 8 MB; now it lowers.
+    stack, and stage-edge/deep6000.kl overflowed klk's 8 MB; now it lowers. (SH3d1-fix, MINOR 2:
+    the other recursions klc's nesting guard doesn't bound, below.)
 - **hirio.kl:** the `Dump` keeps the `diag.Source` klc held (each file added in the dump's order,
   checked against its `base`), for panic locations.
 - **stages.py** (SH3a0's harness, extended):
@@ -896,13 +898,14 @@ Branch `sh3` from main 49c9607 (SH3a1 merged). klk only; klc untouched. The desi
     resolving `@.str`/`.strv`/`.loc` and masking `@kl.what.N`; the header equal. A pending REASON
     must be one of the function's tags. With nothing pending, every function of klc's but the
     helpers must be in klk's IR. The IR must be the same unscrambled and with each seed.
+    (As built this checked only klk ⊆ klc; SH3d1-fix's `check_ir`, below, enforces R3.)
   - Test programs: `klc test` has no `--emit-ll`, so a stand-in clang (`KLC_CLANG`) keeps
     klc's `prog.ll`; on x86_64 with a `test fn` that is compared. Bare metal, klausscpu-linux
     (`klc test` refuses it) and files without tests: klk only, checked across the seeds.
 - **Checks:**
   - `stages.py lower` on the whole corpus, the guide's programs and stage-edge/, unscrambled and
     with seeds 1 and 2: 6,016 programs × targets, hook D reached 4,186; **compared 4,163, differ 0**
-    (1,005 byte-identical: no helper and nothing pending); 22 test programs klk only; 0 klk
+    (1,005 byte-identical, counted, not then required: SH3d1-fix); 22 test programs klk only; 0 klk
     failures, 0 seed differences; 1 klc failure (tests/fail/lib_baremetal.kl, refused as it
     should be). Functions lowered 143,017; pending 2,563: d2-ffi 1,639, sh4b-dyn 433,
     sh4b-reg 186, sh4b-handler 140, sh4b-wait 57, sh4b-atomic 45, sh4b-intrinsic 32,
@@ -911,12 +914,71 @@ Branch `sh3` from main 49c9607 (SH3a1 merged). klk only; klc untouched. The desi
     pending, all d2-ffi (none SH4b's). 9.3 MB of dump to 30 MB of IR in 0.26 s, 110 MB.
   - `klc test klk/main.kl`: 21 passed (one lower.kl's: names and constants); `klc fmt --check klk`
     clean.
-- **Kl limits met** (worked around, for SH4's list):
-  - no bindings in `|` patterns (such arms split);
-  - `null` is a keyword, and `types`, `wide` can't name a local where the module is used;
-  - a method returning a view of `self` blocks later `var` calls in the same expression;
-  - `v.extend(view)` refused (`push_all`);
-  - a big `match` function's frame is the sum of its arms' locals: deep recursion through it
-    needs the arms in methods of their own.
+- **Kl limits met** (worked around, for SH4's list; corrected by SH3d1-fix, MINOR 4):
+  - no bindings in `|` patterns (OPEN_ITEMS §1h 24; such arms split, each commented);
+  - `null` is a keyword (§1h 36), and `types`, `wide` can't name a local where the module is
+    used (§1h 29);
+  - `v.extend(view)` refused (§1h 35; `push_all`);
+  - a big function's frame is the sum of its paths' locals (§1h 22), and LLVM inlines a method
+    called once (no `noinline`, §1h 34): see MINOR 2 below.
+  - (As built this list also said "a method returning a view of `self` blocks later `var` calls":
+    not a limit. `-> str<'static>` says the view isn't of `self`, as Rust's `&'static str`;
+    `align_of_addr` now returns one.)
 - **Waiting:** SH3b (drops) for SH2b1's merge; SH3d2 (the helpers' bodies, print.rs, `c_call`,
   cabi, export wrappers, `--lib` init) next.
+
+### SH3d1-fix (2026-12-09)
+
+The built review (~/.cache/kl-sh3d1-review/review.md: 0 BLOCKER, 1 MAJOR, 4 MINOR, 3 NIT; no wrong IR
+found), fixed on 2d83b92:
+
+- **MAJOR 1, the gate:** stages.py's `check_ir` (both `lower` and `ir`) now also requires:
+  - byte identity where nothing is pending and klc's IR has no helper body;
+  - klk's functions, globals, declarations and type definitions each in klc's order (a
+    subsequence of klc's list);
+  - referential completeness: every type, symbol and attribute group klk's IR uses is defined or
+    declared in it (a helper `@kl.what.N`, d2's, aside; also a function klk left out, which its
+    `@main` may call);
+  - every function klc defines and klk doesn't is a helper or named by a pending line: a pending
+    function's symbol (from the dump: `func_symbol` of its name, or an instance's `sym`; a
+    handler's also the dispatcher's `@kl_irq_body_N`/`@kl_every_body[.K]`), an export's C symbol
+    (`pending wrapper`), `@main` (`pending main`), a shim (`pending shim SYM sh4b-dyn`, new: klk
+    names every vtable slot's shim);
+  - the side lines checked (NIT 3): a `pending decl F` is `Extern`, a `pending wrapper F`
+    `Export`, `pending main` needs handlers, a shim needs vtables and `sh4b-dyn`; any other
+    `pending` line fails; an x86_64 test program with a `test fn` whose IR isn't caught fails.
+- **MINOR 1, the helpers' numbers:** compared, not masked: klk's numbers must map one to one to
+  klc's over every function and global, and be klc's own wherever nothing is pending (only then
+  do pending functions' registrations shift them). That found a klk bug: print helpers were keyed
+  by the type, not print.rs's `print_key` (a `*const T` and a `*mut T` share one), so klk made a
+  second helper where klc reuses one (print_values.kl, traits_review_b_print_view.kl: the
+  review's "nested registration" NIT b was this). Fixed in lower.kl's `print_fn`.
+- **MINOR 2, the stack:** the recursions klc's nesting guard doesn't bound now fit 6,000 levels on
+  klk's 8 MB stack, as klc lowers them: stage-edge/chain6000.kl (a method chain), match6000.kl
+  (`match` nested in arm bodies, flat patterns) and nmatch6000.kl (non-flat patterns), byte-identical
+  unscrambled and scrambled; hirio's round trip on them equal three ways. Splitting alone didn't
+  shrink the frames: LLVM inlines a method called once (§1h 34). The work off the recursions'
+  paths is called through function values (`Lw.o`, `Outlined`), and a `match`'s state lives on
+  the heap (`Fl.ms`). Frames per level (clang `-fstack-usage` on klk's IR): a method chain 1,072
+  bytes (expr 392, ex_block 184, block 328, stmt 168; stmt was 744), a `match` 624 (expr 392,
+  match_expr 232 with arm inlined; was 2,744), deep6000's 1,296 (expr, binary).
+- **MINOR 4:** §22's limits corrected (above); OPEN_ITEMS §1h 34–36 added (no `noinline`,
+  `v.extend(view)`, `null`); each workaround site commented.
+- **NIT 1:** `d2-print` gone from `fn_tags`, the accepted reasons and lower.kl's doc. **NIT 2:**
+  `klk stage` on a dump whose hook wasn't reached says so (exit 2), not a panic. **NIT 3:** above.
+- **Mutants** (the review's mutate.py and its 15 mutants on this tree, the 1-in-7 sample): all
+  fail the gate now: fnorder (387 programs differ), lazytype (132), decl (3), omit
+  (36), helper (108), cast (43), gep (280), droporder (93), guard (8), srem (27), esclower (417),
+  escbs (9), f64bit (18), pad2 (3); pad on the 7 layout programs (packed, repr, align: 1).
+- **Checks:** `stages.py lower` on the whole corpus, the guide's programs and stage-edge/,
+  unscrambled and with seeds 1 and 2: 6,019 programs × targets; compared 4,166, **differ 0** (3
+  at first: bare metal's several `every` handlers are dispatched from `@kl_irq_body_0.K`, which the
+  rule then didn't name; widened, the three rechecked on their kept IR);
+  1,008 byte-identical (each one required where nothing is pending and klc has no helper
+  body); helper numbers klc's own in 4,139, mapped one to one in 27 (all with something
+  pending); 22 test programs klk only; 0 klk failures, 0 seed differences; klc build failed
+  1 (tests/fail/lib_baremetal.kl, refused as it should be). Functions lowered 143,060; pending
+  2,563 (as before: d2-ffi 1,639, sh4b-dyn 433, reg 186, handler 140, wait 57, atomic 45,
+  intrinsic 32, critical 31). klk on itself: 0 differences (`stages.py ir --dump --err`), 2,202
+  functions, 24 pending (d2-ffi), 0.37 s, 111 MB.
+  `klc test klk/main.kl` 21 passed; `klc fmt --check klk` clean.
