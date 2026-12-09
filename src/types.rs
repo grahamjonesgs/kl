@@ -3107,6 +3107,74 @@ impl Structs {
     }
 }
 
+/// The tables `Structs` and `Enums` keep beside their defs, whole, each
+/// sorted by the id it gives (self-hosting: `klc dump-hir` reads them
+/// through `Structs::tables` and `Enums::tables`, which destructure the
+/// containers, so a new table is a compile error there: SH2a0's built
+/// review, NIT A).
+pub struct StructTables {
+    pub tuples: Vec<(Vec<Type>, StructId)>,
+    pub insts: Vec<((StructId, Vec<Type>), StructId)>,
+    pub reserved: Vec<(StructId, (StructId, Vec<Type>))>,
+    pub deferred: Option<Vec<StructId>>,
+    pub generic: Vec<((BuiltinStruct, Type), StructId)>,
+    pub lt2u_views: Vec<StructId>,
+}
+
+pub struct EnumTables {
+    pub generic: Vec<((Builtin, Vec<Type>), EnumId)>,
+    pub insts: Vec<((EnumId, Vec<Type>), EnumId)>,
+    pub reserved: Vec<(EnumId, (EnumId, Vec<Type>))>,
+    pub deferred: Option<Vec<EnumId>>,
+    pub j_ctx: bool,
+    pub j_only: Vec<EnumId>,
+    pub promoted: Vec<(EnumId, (usize, usize))>,
+    pub lt2u_views: Vec<EnumId>,
+}
+
+/// A map's entries, sorted by `key` (an id: each is given once).
+fn by_id<K: Clone, V: Clone, I: Ord>(m: &HashMap<K, V>, key: impl Fn(&(K, V)) -> I) -> Vec<(K, V)> {
+    let mut v: Vec<(K, V)> = m.iter().map(|(k, x)| (k.clone(), x.clone())).collect();
+    v.sort_by_key(|e| key(e));
+    v
+}
+
+fn sorted_ids(s: &std::collections::HashSet<usize>) -> Vec<usize> {
+    let mut v: Vec<usize> = s.iter().copied().collect();
+    v.sort_unstable();
+    v
+}
+
+impl Structs {
+    pub fn tables(&self) -> StructTables {
+        let Structs { seg: _, tuples, insts, reserved, deferred, generic, lt2u_views } = self;
+        StructTables {
+            tuples: by_id(&tuples.borrow(), |e| e.1),
+            insts: by_id(&insts.borrow(), |e| e.1),
+            reserved: by_id(&reserved.borrow(), |e| e.0),
+            deferred: deferred.borrow().clone(),
+            generic: by_id(&generic.borrow(), |e| e.1),
+            lt2u_views: sorted_ids(&lt2u_views.borrow()),
+        }
+    }
+}
+
+impl Enums {
+    pub fn tables(&self) -> EnumTables {
+        let Enums { seg: _, generic, insts, reserved, deferred, j_ctx, j_only, promoted, lt2u_views } = self;
+        EnumTables {
+            generic: by_id(&generic.borrow(), |e| e.1),
+            insts: by_id(&insts.borrow(), |e| e.1),
+            reserved: by_id(&reserved.borrow(), |e| e.0),
+            deferred: deferred.borrow().clone(),
+            j_ctx: j_ctx.get(),
+            j_only: sorted_ids(&j_only.borrow()),
+            promoted: by_id(&promoted.borrow(), |e| e.0),
+            lt2u_views: sorted_ids(&lt2u_views.borrow()),
+        }
+    }
+}
+
 impl std::ops::Index<StructId> for Structs {
     type Output = StructDef;
     fn index(&self, i: StructId) -> &StructDef {

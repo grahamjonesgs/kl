@@ -665,3 +665,86 @@ The built review (~/.cache/kl-sh2a2-review/review.md, at 4b3b553): 0 BLOCKER, 2 
     21,906, modules 5,552, merged 5,552, sigs 8,304); `sigs` 859,538 functions compared, 361 pending
     (of the programs' own 32,015), 116,898 types compared, 56 pending; 6,189 diagnostics compared
     exactly in 2,528 inputs, 62 excused in 28; sites as above, none missing.
+
+## 20. SH3a0 as built (2026-12-09)
+
+(SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
+
+Branch `sh3` from cd0097a. Design ~/.cache/kl-sh3-tmp/sh3-design.md with its Revision 1 and the
+Revision 1 check (~/.cache/kl-sh3-review/review.md: 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT, all folded).
+SH3a0 is klc's change alone, plus the harness; no klk code.
+
+- **klc, hidden, no behaviour change:** `klc dump-hir --raw --at B|C|D [--test] [--target T]
+  [--mmio M] [--lib] FILE` (src/dump_hir.rs), a raw mode of SH2a0's printer (`Canon::raw`), not a
+  second printer. Hook B is SH2a0's; hook C is new, after `drops::apply`; hook D is new, at the end
+  of `check`, after `unique_symbols` (what `lower::lower` is given). Each prints the whole `Program`:
+  - functions, traits, structs, enums and type parameters by id (`F4`, `R2`, `S3`, `E5`/`T5`, `P7`);
+  - the fields SH2a0 left out: each block's, arm's and parameter's drops (`(L3 temp false (end PLAN
+    exits [x2:PLAN]))`, plans as `-`, `W`, `(parts ...)`, `(box ...)`, `(variants ...)`), the
+    assignments' and temporaries' plans, an arm's `rest`, `inst`, `sym`, call ids (`c12`);
+  - every table whole: structs (a closure's `ClosureDef` and captures whole), enums, type
+    parameters, traits and impls, the marks, and the containers' interning tables
+    (`struct-tables`, `enum-tables`, read through new `Structs::tables`/`Enums::tables`, which
+    destructure them: SH2a0's built review, NIT A);
+  - the `Program`'s fields with maps sorted (`reached`, `impl_fns`, `lazy`, `drop_hidden`,
+    `index_calls`, `may_grow`, `vtables`, the F8 records, `last_call_id`, `type_spans`, `own_instances`;
+    `texts` as base, length and FNV, the header's files); `admitted` whole with `lt2x_now` (new
+    `Admitted::lt2x_now`, the non-caching answer, shared with `lt2x` and hook B: NIT B);
+  - at B, after the program, the inputs borrow.rs's builder took for each function it built (a
+    hidden hook in `Builder::build`, recording only between hooks B and C of a dump at B):
+    `inputs F<id> gate G active A dynamic [...] dyn_exprs [...] nonstatic [...] r9 [...] f8_fn F`
+    (the gate is `lt2x || str_collect || a str-holder local`, the Revision 1 check's R1-b);
+    `all_static` per parameter is in each function's `regions` line.
+  Left out, named: SH5's records (`verdicts`, `view_verdicts`, `lt_leaves`, `t_outlives`,
+  `inst_regions`' regions). A header gives the target, mmio, flags and the source files; exit
+  status 1 when the hook isn't reached. The plain and `--sigs` dumps print as before. The stage
+  oracles are the release klc's dumps: a debug klc fills debug-only records (`admitted.exempt`,
+  check/generic.rs), so its dumps differ there.
+- **Layouts (the SH2a1 built review's MAJOR 2, asked of SH3a0):** `dump-hir --layouts` prints klc's
+  own layouts, from types.rs's `size_align`, `field_offsets`, `c_layout`, `payload_layout` and
+  `record_offsets` with nothing recomputed: per struct and enum in id order, `layout NAME size N
+  align N offsets [...]` (a union's or bitfield struct's `bits [...]` too; a tagged enum's
+  `payload SIZE ALIGN variants [[...] ...]`; a template `generic`), after the tables at hooks A and
+  B (B: those made since A, the instances), and in `--sigs` once `layouts_ready`. The raw dumps
+  always print them, whatever `size_align` answers, the largest sizes included.
+- **The plain and `--sigs` dumps** print as at cd0097a but for the `site` lines of check.rs, whose
+  line numbers hooks C and D shift by 5 (a sample of 1,218 dumps: equal with `site` lines left out).
+- **The harness, klk/tools/stages.py:** `sweep` (the raw dump at B, C and D on the corpus, run
+  twice), `f8r9` (R1-c's count) and `ir` (R3's IR comparison: strings and locations resolved,
+  `@kl.WHAT.N` masked but not `@kl.sink.N` (the check's NIT a), types by name, the rest as
+  sub-multisets; `--identity`).
+- **Checks:**
+  - cmp.py against main cd0097a: 3,026 programs, 17,982 builds, all identical: 0 newly refused,
+    0 IR differences, 0 diagnostics differences; run output: the same 11 noise programs as SH2a0.
+  - Both suites (release and debug): 406 unit tests and 15,801 suite checks passed. The five
+    kits (board, checked, native, bare metal, bare metal checked) build.
+  - Determinism and panics: every program of the corpus (tests/, examples, lib/*.kl with `--test`,
+    klk/main.kl), each target: 4,879 programs × targets, 14,637 dumps, each run twice with the
+    release klc: 0 differences, 0 bad exits or stderr; B reached 4,291, C 3,500, D 3,410
+    (1.9 GB of dumps). The debug klc on every 7th: 2,091 dumps, 0 panics.
+- **R1-c (the Revision 1 check):** at hook B, klk/main.kl (836 functions, 698 klk's own; x86_64 and
+  klausscpu-linux, and with `--test`) and lib/*.kl with `--test` (14 reach B; atomic, c, cpu,
+  iter, ops, os and prelude can't be compiled as the main file, and their functions are in every
+  other dump): **0 `f8_fn` functions, 0 with R9 parameters**, `lt2x` false, `str_collect` false.
+  Of the 762 functions the builder builds for klk/main.kl, one passes the hinfo gate: klc's library
+  function `jlib.next_region` (a `[3]str` local), not klk's own code; none is `active`. So neither F8 nor R9 needs to move forward from SH5 for klk.
+- **R1-a and R1-b** (SH3b's text): folded into the design ("Revision 1 check, folded"):
+  `capture_vars` is kept; the gate is ported as written, pending(SH4b) where only `lt2x` opens it.
+- **SH3a0-fix (the built review, ~/.cache/kl-sh3a0-review/review.md: 0 BLOCKER, 0 MAJOR, 1 MINOR,
+  5 NIT):**
+  - **MINOR 1, the diagnostics at C and D:** hooks C and D take the diagnostics' count. The plain
+    dump's line is `phases names N A N B N C N D N`. The raw dump prints `at-hook diagnostics N`
+    after `hook X`, then the diagnostics (as the plain dump prints them) and `phases B N C N D N`
+    before its `diagnostics N errors E` line, so SH3c takes those pushed after C.
+  - **NITs:** the release klc's dumps are the oracles (1); the layouts' text is neutral about the
+    largest sizes (2); 14 libraries reach B, and the one gated function is `jlib.next_region` (3);
+    stages.py's `ir` compares the header (triple, data layout, source file name) and the attribute
+    groups, documents R3's same-kind helper blind spot, `limit()` sets the soft limit only (so it
+    runs under `ulimit -v 4000000`), and `sweep --guide DIR` adds the guide's programs, with a
+    `// flags: --target T` line's target honoured (4); this section is §20 (5).
+  - Checks of the fix: cmp.py against cd0097a 0/0/0 (17,982 builds identical; the same 11 noise
+    programs); both suites pass (406 and 15,801; under a machine load of ~25 the debug suite twice
+    timed out fail/lt2w_fr1_g07_deep_ro_filters.kl at its 30 s limit: the debug klc takes 19 s on
+    it idle, as KF1's does, and it passed at load 2); the kits build; the raw sweep with the guide's
+    programs, under `ulimit -v 4000000`: 6,011 programs × targets, 18,033 dumps run twice, 0
+    differences, 0 bad exits or stderr.
