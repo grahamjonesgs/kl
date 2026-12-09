@@ -1,0 +1,30 @@
+// A type over 1 TiB is refused wherever it is named, behind a pointer, a
+// slice or a `[dyn]` too (KF1, the built review's MINOR 2). `*Option<H>`
+// reached clang with a payload size past LLVM's range ("expected number in
+// address space"), and with `-g` any pointee of 2^61 bytes or more did
+// ("value for 'size' too large").
+// flags: -g
+struct Z { a: [0][1152921504606846976][1152921504606846976][1152921504606846976]u8 }
+enum E { A(*raw [2305843009213693952]u8), B }
+struct W<T> { a: T, b: i64 }
+
+fn f1(p: *Option<[1099511627777]u8>) -> i64 { 1 }
+fn f2(s: []([1099511627778]u8, i64)) -> i64 { s.len }
+fn f3(p: *W<[1099511627779]u8>) -> i64 { 1 }
+fn f4() -> [dyn][1099511627780]u8 { [] }
+fn f5(p: fn(*[1099511627781]u8) -> i64) -> i64 { 1 }
+
+fn main() {
+    let p = 0 as *raw [1099511627782]u8;
+    print(size_of(*const [8]u8), "\n");
+}
+
+// error: size_behind_ptr.kl:7:8: error: type [1152921504606846976][1152921504606846976][1152921504606846976]u8 is too large
+// error: size_behind_ptr.kl:8:6: error: type [2305843009213693952]u8 is too large (2305843009213693952 bytes; the limit is 1 TiB)
+// error: size_behind_ptr.kl:11:7: error: type Option<[1099511627777]u8> is too large
+// error: size_behind_ptr.kl:12:7: error: type ([1099511627778]u8, i64) is too large
+// error: size_behind_ptr.kl:13:7: error: type W<[1099511627779]u8> is too large
+// error: size_behind_ptr.kl:14:4: error: type [1099511627780]u8 is too large
+// error: size_behind_ptr.kl:15:7: error: type [1099511627781]u8 is too large
+// error: size_behind_ptr.kl:18:9: error: type [1099511627782]u8 is too large
+// error: a type is limited to 1 TiB wherever it is named

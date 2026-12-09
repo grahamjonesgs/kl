@@ -1,0 +1,14 @@
+// KF1-13 newly refuses this (KF1's fix check, MINOR A), as rustc does: `type
+// U: ops.Add` is `ops.Add<Self.U>`, so `T.U + T` has no `Add`. Main took the
+// default `Rhs` for the owner, `ops.Add<T>`, and printed 7.
+use ops;
+
+trait Tr { type U: ops.Add + Copy; }
+
+impl Tr for i64 { type U = i64; }
+
+fn f<T: Tr + Copy>(u: T.U, t: T) -> T.U.Output { u + t }
+
+fn main() { print(f(3, 4), "\n"); }
+
+// error: assoc_bound_default_owner.kl:10:50: error: mismatched types for `+`: T.U and T

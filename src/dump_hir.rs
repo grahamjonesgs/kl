@@ -1272,6 +1272,8 @@ fn sigs(o: &mut String, g: &Globals) {
         asserted,
         missing,
         bound_refs,
+        // (Spans, left out: they reach diagnostics, which are compared.)
+        bound_spans: _,
         const_exprs,
     } = g;
     let c = Canon { d: g.defs(), fns: funcs.iter().map(|f| f.key.clone()).collect(), raw: false };

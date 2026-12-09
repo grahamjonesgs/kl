@@ -134,6 +134,14 @@ pub struct Missing {
     idx: [dyn]i64,
 }
 
+/// Where a type parameter's written bound is (KF1, klc's
+/// `Globals::bound_spans`): the parameter, the trait, the bound's span.
+pub struct BSpan {
+    p: i64,
+    tr: i64,
+    span: Span,
+}
+
 /// A bound kept for `bound_instances`: its trait and the `BoundRef`.
 pub struct BRef {
     tr: i64,
@@ -207,6 +215,10 @@ pub struct Names {
     /// The bounds with arguments or bindings, or of generic traits, of
     /// each type parameter (resolved in `bound_instances`).
     bound_refs: collections.HashMap<i64, [dyn]BRef>,
+    /// Each written bound's span, the first per (parameter, trait), for
+    /// "the bound is here" (KF1; kept, not dumped: the checker's port
+    /// reads it).
+    bound_spans: [dyn]BSpan,
     /// The associated constants' values as written (expression ids).
     const_exprs: [dyn]i64,
     /// Each function's `where` predicates: (function, start, end, span).
@@ -435,6 +447,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         asserted: [],
         missing: [],
         bound_refs: collections.HashMap.new(),
+        bound_spans: [],
         const_exprs: [],
         where_spans: [],
         proj_stops: [],
@@ -635,6 +648,7 @@ impl Names {
                     if !has {
                         written.push(x);
                     }
+                    self.note_bound_span(self.tys.params.len, x, b.span);
                     self.tys.with_supers(&bounds, x);
                 }
                 if refs.len > 0 {
@@ -4256,8 +4270,80 @@ impl Names {
         ty
     }
 
+    /// Records where parameter `p`'s bound on trait `tr` is written, the
+    /// first time (KF1, klc's `bound_spans`).
+    pub fn note_bound_span(var self, p: i64, tr: i64, span: Span) {
+        for x in self.bound_spans.iter() {
+            if x.p == p && x.tr == tr {
+                return;
+            }
+        }
+        self.bound_spans.push(BSpan { p: p, tr: tr, span: span });
+    }
+
+    /// Does trait instance `i` mention type parameter `p` (KF1)?
+    pub fn inst_mentions(var self, i: i64, p: i64) -> bool {
+        var ps: [dyn]i64 = [];
+        for x in self.tys.elems(self.tys.inst_args(i)) {
+            self.tys.params_in(x, &ps);
+        }
+        for x in self.tys.elems(self.tys.inst_bindings(i)) {
+            let t = self.tys.nodes[x].b;
+            self.tys.params_in(t, &ps);
+        }
+        for q in ps.iter() {
+            if *q == p {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// klc's `assoc_self`: the placeholder for associated type `a` of trait
+    /// `t` in its bounds' arguments (a trait's default `Self`, KF1).
+    pub fn assoc_self(var self, t: i64, a: i64) -> Option<i64> {
+        if t < 0 || t >= self.tys.traits.defs.len || a >= self.tys.traits.defs[t].assoc.len {
+            return None;
+        }
+        let sp = self.tys.traits.defs[t].self_param;
+        let me = self.tys.param(sp);
+        var ps: [dyn]i64 = [];
+        let bs = self.tys.traits.defs[t].assoc[a].bounds.clone();
+        for b in bs.iter() {
+            for x in self.tys.elems(self.tys.inst_args(*b)) {
+                self.tys.params_in(x, &ps);
+            }
+            for x in self.tys.elems(self.tys.inst_bindings(*b)) {
+                let ty = self.tys.nodes[x].b;
+                self.tys.params_in(ty, &ps);
+            }
+        }
+        for p in ps.iter() {
+            let ok = match self.tys.params[*p].of {
+                ParamOf.Projection(r) => r == sp,
+                _ => false,
+            };
+            if !ok {
+                continue;
+            }
+            if let Some(pj) = self.tys.params[*p].proj {
+                if pj.owner == me && self.tys.inst_trait(pj.inst) == t && pj.k == a {
+                    return Some(*p);
+                }
+            }
+        }
+        None
+    }
+
     /// `resolve_bound`: a bound as a trait instance for `Self` = `self_ty`.
     pub fn resolve_bound(var self, b: ast.BoundRef, self_ty: i64, sc: Scope, diags: *Diags) -> Option<Resolved> {
+        self.resolve_bound_for(b, self_ty, self_ty, sc, diags)
+    }
+
+    /// `resolve_bound_for` (KF1): `bounded`, the bounded type, stands for
+    /// `Self` in the trait's defaults (an associated type's bound, `type U:
+    /// ops.Add`, is `ops.Add<Self.U>`).
+    pub fn resolve_bound_for(var self, b: ast.BoundRef, self_ty: i64, bounded: i64, sc: Scope, diags: *Diags) -> Option<Resolved> {
         let bn = format(self.text(b.name.name));
         let Some(tid) = self.trait_named(bn[..], b.name.span) else { return None };
         let fk = self.tys.traits.lang.fn_kind(tid);
@@ -4336,7 +4422,7 @@ impl Names {
                 return None;
             };
             var map: [dyn]Sub = [];
-            map.push(Sub { p: self.tys.traits.defs[tid].self_param, t: self_ty });
+            map.push(Sub { p: self.tys.traits.defs[tid].self_param, t: bounded });
             let tps = self.tys.traits.defs[tid].params.clone();
             var j = 0;
             while j < tps.len && j < args.len {
@@ -4677,7 +4763,12 @@ impl Names {
                 let span = self.tys.params[p].span;
                 let decl = self.tys.params[p].decl;
                 self.tys.params.push(ParamDef { name: name, written: [], bounds: [], span: span, decl: decl, of: ParamOf.Projection(root), insts: [], written_insts: [], proj: Some(types.Proj { owner: me, inst: bare, k: a }), copy_of: None });
-                let map = self.tys.trait_map(bare, me);
+                var map = self.tys.trait_map(bare, me);
+                // (A trait's default `Self` in the bound is the projection,
+                // KF1.)
+                if let Some(ph) = self.assoc_self(self.tys.inst_trait(bare), a) {
+                    map.push(Sub { p: ph, t: self.tys.param(q) });
+                }
                 var bs: [dyn]i64 = [];
                 for b in assoc[a].bounds.iter() {
                     bs.push(self.tys.subst_inst(*b, map[..]));

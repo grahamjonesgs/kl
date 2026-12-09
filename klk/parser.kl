@@ -247,7 +247,7 @@ impl Parser {
             if !self.too_deep {
                 self.too_deep = true;
                 let at = self.span();
-                self.diags.error(at, format("this is nested too deeply: more than ", MAX_NESTING, " levels of expressions, blocks, types or `else if`s"));
+                self.diags.error(at, format("this is nested too deeply: more than ", MAX_NESTING, " levels of expressions, blocks, types, patterns or `else if`s"));
             }
             return false;
         }
@@ -3765,12 +3765,7 @@ impl Parser {
                 if self.at(Tok.Pipe) {
                     break;
                 }
-                if !self.enter() {
-                    return Err(());
-                }
-                let pr = self.pattern();
-                self.depth -= 1;
-                let p = pr?;
+                let p = self.pattern()?;
                 var t: Option<i64> = None;
                 if self.eat(Tok.Colon) {
                     t = Some(self.type_expr()?);
@@ -4167,13 +4162,19 @@ impl Parser {
 
     /// A pattern without `|` at its top: one of `pattern_atom`'s, or a
     /// range `a..=b`, `a..b`, `a..`, `..=b`, `..b`, or the `..` of a tuple
-    /// or variant pattern.
-    ///
-    /// (No depth limit, as in klc, which runs on a 64 MB thread's stack. Kl
-    /// can't give `main` a bigger stack: klk takes patterns ~2,800 deep on
-    /// 8 MB and ~22,700 on 64 MB (klc ~32,700), and past that dies with a
-    /// bare SIGSEGV: OPEN_ITEMS §1h, item 21.)
+    /// or variant pattern. One level deeper (klc's `nested`, KF1): with no
+    /// limit, klk died with a bare SIGSEGV ~2,800 levels deep on 8 MB
+    /// (OPEN_ITEMS §1h, item 21).
     fn pattern(var self) -> Result<i64, ()> {
+        if !self.enter() {
+            return Err(());
+        }
+        let r = self.pattern_in();
+        self.depth -= 1;
+        r
+    }
+
+    fn pattern_in(var self) -> Result<i64, ()> {
         let start = self.span();
         match self.peek() {
             Tok.DotDot | Tok.DotDotEq => {

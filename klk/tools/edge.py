@@ -7,7 +7,7 @@ import os
 
 def nest(kind, n):
     """A program with one construct nested `n` deep (each `nested` site of
-    parser.rs; patterns, which have no limit, too)."""
+    parser.rs; patterns, counted since KF1)."""
     if kind == 'paren':
         e = '(' * n + '1' + ')' * n
         return f'fn main() {{ let x = {e}; }}\n'
@@ -227,6 +227,14 @@ REVIEW2 = {
     'mod_pub12/m.kl': ''.join(f'pub fn f{i}() {{}}\n' for i in range(12)),
     'mod_pub13/main.kl': 'use m.{nope};\nfn main() {}\n',
     'mod_pub13/m.kl': ''.join(f'pub fn f{i}() {{}}\n' for i in range(13)),
+    # Two parser sites the seeded mutants alone reached, until KF1's new
+    # tests/ files reshuffled them: `<T as Tr>` with no `.Name`, and a
+    # qualified path's trait that isn't a name.
+    'kf1_reach_qual_dot.kl': 'fn f(x: <i64 as Tr>) {}\nfn main() {}\n',
+    'kf1_reach_qual_trait.kl': 'fn f(x: <i64 as 5>.A) {}\nfn main() {}\n',
+    # And, after KF1's second round of tests/ files, an `extern` variable's
+    # declaration without its `;`.
+    'kf1_reach_extern_semi.kl': 'extern let x: i64\nfn main() {}\n',
 }
 FILES.update(REVIEW2)
 
@@ -358,9 +366,9 @@ def write_all(dest):
     for k in KINDS:
         for n in (511, 512, 513):
             w(f'nest_{k}_{n}.kl', nest(k, n))
-    # Patterns have no depth limit in klc (it runs on a 64 MB stack): klk
-    # takes ~2,800 levels on 8 MB, ~22,700 on 64 MB, klc ~32,700 (OPEN_ITEMS
-    # §1h item 21). 25,000 is between them: a known difference (KNOWN).
+    # Patterns had no depth limit (klk took ~2,800 levels on 8 MB, ~22,700
+    # on 64 MB, klc ~32,700: OPEN_ITEMS §1h item 21); since KF1 both count
+    # them in `nested` (512), so every one of these is refused alike.
     for n in (512, 2000, 2700, 20000, 25000):
         w(f'nest_pattern_{n}.kl', nest('pattern', n))
     # `too_deep` is reported once per file.
@@ -381,19 +389,10 @@ def write_all(dest):
 # The harness reports them apart, and fails if one stops differing (the
 # record would be stale).
 KNOWN = {
-    # (The SH2a1 built review's MINOR 4: klc's `size_align` multiplies an
-    # array's size in u128 without saturating, so [2^60][2^60][2^60]u8 is 0
-    # bytes in klc and too large in klk, which saturates. klc's bug is
-    # OPEN_ITEMS'; klk is right.)
-    ('sigs', 'huge.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
-    ('sigs', 'huge2.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
-    ('sigs', 'huge3.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
-    ('ast', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
-    ('modules', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
-    ('merged', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
-    ('sigs', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
-    ('hir', 'huge3.kl'): "klc's u128 wrap in size_align (OPEN_ITEMS): klk says `Big` is too large, klc doesn't",
-    ('ast', 'deep30000.kl'): "klk's stack: 64 MB doesn't take 30,000 left-nested `+` (an SH3a1 review probe; deep10000.kl is equal), klc's parser does (§1h item 21's family)",
-    ('hir', 'deep30000.kl'): "both overflow their stacks (64 MB) on 30,000 `+` (an SH3a1 review probe): klc aborts (-6), klk segfaults (-11); the outputs are equal",
-    ('hir', 'nest_pattern_25000.kl'): "klk's stack: 64 MB takes ~22,700 pattern levels, klc's ~32,700 (§1h item 21)",
+    # (KF1 cleared huge*.kl and nest_pattern_25000.kl. Expression depth
+    # has no guard: on deep30000.kl, an SH3a1 review probe, klc's parser
+    # takes 30,000 left-nested `+` and klk's doesn't, and both checkers
+    # overflow.)
+    ('ast', 'deep30000.kl'): "klk's stack: 64 MB doesn't take 30,000 left-nested `+` (deep10000.kl is equal), klc's parser does (§1h item 21's family)",
+    ('hir', 'deep30000.kl'): "both overflow their stacks (64 MB) on 30,000 `+`: klc aborts (-6), klk segfaults (-11); the outputs are equal",
 }

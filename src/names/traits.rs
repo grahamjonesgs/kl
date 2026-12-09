@@ -1636,6 +1636,14 @@ impl Globals {
     /// types its bindings name (`T: Num<Output = T>`, `Output` being
     /// `ops.Add`'s). None after an error (reported).
     pub fn resolve_bound(&self, b: &ast::BoundRef, self_ty: &Type, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
+        self.resolve_bound_for(b, self_ty, None, sc, diags)
+    }
+
+    /// `resolve_bound`, with the bounded type `bounded` (when it isn't
+    /// `self_ty`) standing for `Self` in the trait's defaults: an
+    /// associated type's bound, `type U: ops.Add`, is `ops.Add<Self.U>`, as
+    /// in Rust (KF1; SH2a2's built review, NIT 6).
+    pub fn resolve_bound_for(&self, b: &ast::BoundRef, self_ty: &Type, bounded: Option<&Type>, sc: Scope, diags: &mut Diags) -> Option<(TraitInst, Vec<TraitInst>)> {
         let tid = self.trait_named(&b.name.name, b.name.span)?;
         // The `Fn` traits (milestone J, plan §30.3, §30.4.2): only Rust's
         // parenthesized sugar names their arguments, and only they take it.
@@ -1715,7 +1723,7 @@ impl Globals {
                 );
                 return None;
             };
-            let mut map = vec![(td.self_param, self_ty.clone())];
+            let mut map = vec![(td.self_param, bounded.unwrap_or(self_ty).clone())];
             map.extend(td.params.iter().copied().zip(args.iter().cloned()));
             args.push(crate::types::subst(def, &map, self.defs()));
         }
@@ -1953,15 +1961,14 @@ impl Globals {
                 pd.proj = Some((me.clone(), bare.clone(), a));
                 self.params.push(pd);
                 // Its declared bounds, `Self` the owner.
-                let map = crate::gtraits::trait_map(&bare, &me, &self.defs());
-                let qt = Type::Param(q);
-                let bs: Vec<TraitInst> = at.bounds.iter().map(|b| b.subst(&map, self.defs())).map(|b| {
-                    // (`Self` in the bound's own arguments stands for the
-                    // projection: `type Unit: Mul<Output = Self>` hardly
-                    // occurs; left as the owner.)
-                    b
-                }).collect();
-                let _ = qt;
+                let mut map = crate::gtraits::trait_map(&bare, &me, &self.defs());
+                // (`Self` written in the bound's own arguments is the
+                // owner, as in Rust; a trait's default `Self` there is the
+                // projection, KF1.)
+                if let Some(ph) = self.assoc_self(inst.trait_, a) {
+                    map.push((ph, Type::Param(q)));
+                }
+                let bs: Vec<TraitInst> = at.bounds.iter().map(|b| b.subst(&map, self.defs())).collect();
                 let written: Vec<TraitId> = bs.iter().map(|b| b.trait_).collect();
                 self.params[q].written = written;
                 self.params[q].written_insts = bs.clone();
@@ -2026,12 +2033,25 @@ pub(super) fn bound_instances(g: &mut Globals, module: &ast::Module, diags: &mut
         }
         g.traits.defs[tid.0].super_insts = supers;
         for (a, at) in t.assoc.iter().enumerate() {
+            // A default `Self` in its bounds' traits (`Rhs` of `type U:
+            // ops.Add`) is the associated type, `Self.U`, not the trait's
+            // `Self` (KF1; SH2a2's built review, NIT 6): a placeholder
+            // parameter, the projection, kept only when a bound uses it;
+            // where the bounds are given a type it becomes that type
+            // (`assoc_self`).
+            let ph = g.params.len();
+            let mut pd = crate::types::ParamDef::new(format!("Self.{}", at.name.name), Vec::new(), Bounds::default(), at.name.span, at.name.span, ParamOf::Projection(td.self_param));
+            pd.proj = Some((me.clone(), td.own_inst(tid), a));
+            g.params.push(pd);
             let mut bs = Vec::new();
             for b in &at.bounds {
-                if let Some((i, extra)) = g.resolve_bound(b, &me, sc, diags) {
+                if let Some((i, extra)) = g.resolve_bound_for(b, &me, Some(&Type::Param(ph)), sc, diags) {
                     bs.push(i);
                     bs.extend(extra);
                 }
+            }
+            if g.params.len() == ph + 1 && !bs.iter().any(|b| inst_mentions(b, ph, &g.defs())) {
+                g.params.pop();
             }
             g.traits.defs[tid.0].assoc[a].bounds = bs;
         }
@@ -2377,6 +2397,8 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
         return;
     }
     let mut insts = Vec::new();
+    // (Each bound's own span, for "the bound is here", KF1.)
+    let mut at: Vec<(TraitId, Span)> = Vec::new();
     for b in &w.bounds {
         if g.trait_named(&b.name.name, b.name.span).is_none() {
             g.trait_ref(&b.name, "bound", diags);
@@ -2387,6 +2409,7 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
                 diags.push(drop_bound(b.span, "a bound"));
                 continue;
             }
+            at.push((i.trait_, b.span));
             insts.push(i);
             insts.extend(extra);
         }
@@ -2424,6 +2447,8 @@ fn where_pred(g: &mut Globals, w: &ast::WherePred, scope: &[ParamId], self_ty: O
                     g.params[p].written.push(i.trait_);
                 }
                 g.params[p].written_insts.push(i.clone());
+                let span = at.iter().find(|(t, _)| *t == i.trait_).map_or(w.span, |x| x.1);
+                g.bound_spans.entry((p, i.trait_)).or_insert(span);
             }
             g.bound_param(p, insts, w.span, 0, diags);
         }
@@ -2731,6 +2756,11 @@ fn impl_assoc(g: &mut Globals, module: &ast::Module, diags: &mut Diags) {
                     let v = g.traits.impls[idx].assoc[a].clone();
                     if v.contains_error() {
                         continue;
+                    }
+                    // (A default `Self` in a bound is the value, KF1.)
+                    let mut map = map.clone();
+                    if let Some(ph) = g.assoc_self(tid, a) {
+                        map.push((ph, v.clone()));
                     }
                     for b in &at.bounds {
                         let b = b.subst(&map, g.defs());
@@ -3087,5 +3117,31 @@ impl Globals {
             out.push((*root, note, help));
         }
         out
+    }
+}
+
+/// Does trait instance `i` mention type parameter `p` (in its arguments or
+/// bindings)?
+fn inst_mentions(i: &TraitInst, p: ParamId, d: &crate::types::Defs) -> bool {
+    let mut ps = Vec::new();
+    for t in i.args.iter().chain(i.bindings.iter().map(|(_, t)| t)) {
+        crate::types::params_in(t, d, &mut ps);
+    }
+    ps.contains(&p)
+}
+
+impl Globals {
+    /// The placeholder for associated type `a` of trait `t` in its bounds'
+    /// arguments (a trait's default `Self`, KF1), if they use one.
+    pub fn assoc_self(&self, t: TraitId, a: usize) -> Option<ParamId> {
+        let td = self.traits.defs.get(t.0)?;
+        let d = self.defs();
+        let mut ps = Vec::new();
+        for b in &td.assoc.get(a)?.bounds {
+            for x in b.args.iter().chain(b.bindings.iter().map(|(_, t)| t)) {
+                crate::types::params_in(x, &d, &mut ps);
+            }
+        }
+        ps.into_iter().find(|&p| self.params[p].of == ParamOf::Projection(td.self_param) && self.params[p].proj.as_ref().is_some_and(|(o, i, k)| *o == Type::Param(td.self_param) && i.trait_ == t && *k == a))
     }
 }

@@ -1305,8 +1305,20 @@ impl Module<'_> {
                 if *n == 0 || matches!(v.as_str(), "0" | "false" | "null" | "zeroinitializer") {
                     return "zeroinitializer".into();
                 }
+                // Written out in one string (the same text as joining `n`
+                // copies): a vector of `n` strings for `[1; 2^28]` asked
+                // for 6 GB and aborted klc (KF1's built review).
                 let part = format!("{} {v}", self.llty(&x.ty));
-                format!("[{}]", vec![part; *n as usize].join(", "))
+                let mut out = String::with_capacity((part.len() + 2).saturating_mul(*n as usize).saturating_add(2).min(1 << 30));
+                out.push('[');
+                for i in 0..*n {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&part);
+                }
+                out.push(']');
+                out
             }
             H::StructLit(fields) => {
                 let mut fs: Vec<&(usize, hir::Expr)> = fields.iter().collect();
@@ -1353,7 +1365,11 @@ impl Module<'_> {
         let d = self.prog.defs();
         match t {
             Type::Int(_) | Type::Enum(_) | Type::Ptr(..) | Type::Fn(..) => Some(crate::types::size_align(t, &d).0),
-            Type::Array(e, n) => self.memcmp_size(e).map(|s| s * *n as u128),
+            // (Checked: a type only written behind a pointer or slice was
+            // never refused for its size, and `[2^60][2^60][2^60]u8`
+            // overflowed here, a debug klc's panic, KF1. None compares
+            // element by element.)
+            Type::Array(e, n) => self.memcmp_size(e).and_then(|s| s.checked_mul(*n as u128)).filter(|&p| p <= crate::types::MAX_SIZE),
             // A union or bitfield struct (milestone Q2) isn't all bytes.
             Type::Struct(id) if self.prog.structs[*id].c_laid() => None,
             // (Each struct once: nested instances, the review's m5.)

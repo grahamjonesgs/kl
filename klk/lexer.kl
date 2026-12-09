@@ -657,12 +657,13 @@ impl Lexer {
                 }
             }
             _ => {
-                // klc shows the byte as a Latin-1 character (`c as char`).
-                var m: String = [];
-                append(&m, "unknown escape `\\");
-                latin1(&m, c);
-                append(&m, "`");
-                self.err(at, self.pos, m);
+                // The whole character (klc's KF1 fix: a non-ASCII one's
+                // first byte was shown as Latin-1, and lexing went on inside
+                // it).
+                let ch = self.char_at(at + 1);
+                self.pos = at + 1 + ch.len;
+                let msg = format("unknown escape `\\", ch, "`");
+                self.err(at, self.pos, msg);
                 0
             }
         }
@@ -754,15 +755,5 @@ impl Lexer {
             }
         }
         Tok.Str(self.syms.intern(bytes[..] as str))
-    }
-}
-
-/// Appends byte `c` as the character U+00cc (Rust's `c as char`), in UTF-8.
-pub fn latin1(out: *String, c: u8) {
-    if c < 0x80 {
-        diag.push_byte(out, c);
-    } else {
-        diag.push_byte(out, 0xc0 | (c >> 6));
-        diag.push_byte(out, 0x80 | (c & 0x3f));
     }
 }
