@@ -387,6 +387,12 @@ def source_tags(text):
                b'Shl': b'<<', b'Shr': b'>>', b'Neg': b'-', b'Not': b'!'}[tr]
         alts.append(re.escape(sym))
     c_names = re.compile(b'|'.join(alts)) if alts else None
+    # A struct's field of a `dyn` type: the struct is pending SH4b in klk
+    # (klc's `{error}` when the trait is unknown), and so is a use of it.
+    dyn_fields = set()
+    for body in re.findall(rb'^(?:pub\s+)?struct\s+\w+[^{;\n]*\{([^}]*)\}', src, re.M):
+        dyn_fields |= set(re.findall(rb'(\w+)\s*:\s*[^,;]*?(?<![\w\[])dyn\s', body))
+    dyn_field_rx = re.compile(rb'\.\s*(?:' + b'|'.join(re.escape(f) for f in sorted(dyn_fields)) + rb')\b') if dyn_fields else None
     sig_fns = set()
     dyn_fns = set()
     bodies = {}
@@ -441,7 +447,7 @@ def source_tags(text):
             ih = src[o:e] if e > 0 else b''
         if DYN_SIG.search(src[b:brace]):
             dyn_fns.add(k[1:-1])
-        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih) or SH4B_BODY.search(src[brace:c]):
+        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih) or SH4B_BODY.search(src[brace:c]) or (dyn_field_rx and dyn_field_rx.search(src[brace:c])):
             out[k] = out.get(k, set()) | {'SH4b'}
         bodies[k] = src[brace:c]
     # A call of a function whose signature is pending SH4b is pending too.

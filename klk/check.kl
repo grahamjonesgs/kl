@@ -3105,6 +3105,26 @@ impl Ck {
         }
     }
 
+    /// `trait_index`'s test: may the type have `ops.Index` or
+    /// `ops.IndexMut` (a parameter's bounds are c's)?
+    fn has_index(var self, t: i64) -> bool {
+        if let Type.Param(_) = self.g.tys.ty(t) {
+            return true;
+        }
+        let Some(h) = self.g.tys.head_of(t) else { return false };
+        if let Some(tr) = self.g.tys.traits.lang.index {
+            if self.g.tys.impls_of(tr, h).len > 0 {
+                return true;
+            }
+        }
+        if let Some(tr) = self.g.tys.traits.lang.index_mut {
+            if self.g.tys.impls_of(tr, h).len > 0 {
+                return true;
+            }
+        }
+        false
+    }
+
     fn index(var self, base: i64, idx: i64, span: Span) -> i64 {
         var b = self.expr(base, None);
         let bspan = self.ast_span(base);
@@ -3114,7 +3134,7 @@ impl Ck {
         }
         b = self.auto_deref(b);
         let bt = self.ty_of(b);
-        if self.g.tys.elem(bt).is_none() && self.user_type(bt) {
+        if self.g.tys.elem(bt).is_none() && self.user_type(bt) && self.has_index(bt) {
             // (`Index.index`: user_ops.rs, c's.)
             self.pending("c");
             return self.err(span);
@@ -7039,6 +7059,24 @@ impl Ck {
                 return self.err(span);
             }
             return self.mk(hir.ExprKind.Reserve(recv, n), types.UNIT, span);
+        }
+        if m == "insert" || m == "remove" || m == "swap_remove" {
+            // `indexed_dyn_method`: the arguments first; an error in one is
+            // the call's.
+            let a = self.ids_at(args, 0);
+            let d = Dest { kind: DestKind.Arg, a: format(shown, ".", m), b: format("index"), ty: 0 };
+            let i = self.expr_into(a, types.I64, d);
+            var bad = self.g.tys.contains_error(self.ty_of(i));
+            if m == "insert" {
+                let v = self.expr_as(self.ids_at(args, 1), elem);
+                bad = bad || self.g.tys.contains_error(self.ty_of(v));
+            }
+            if bad {
+                return self.err(span);
+            }
+            // (The helpers' calls: c's.)
+            self.pending("c");
+            return self.err(span);
         }
         // (lib/slice.kl's generic helpers: c's.)
         self.pend_args("c", args, span)
