@@ -3,17 +3,18 @@
 //! gets it (hook D: after mono and `unique_symbols`) and writes klc's IR
 //! for it, byte for byte, but for what later steps bring:
 //! - d2's: the bodies of the comparison, copying, drop and printing
-//!   helpers (their calls are made here, by the names klc gives them, so
-//!   SH3d's oracle masks their numbers), a `print` of anything but
-//!   integers, bool and str, C calls (`extern fn`s, `export fn`s'
-//!   wrappers, cabi's classifier);
-//! - SH4b's: trait objects (`dyn`), registers, atomics, `wait`,
-//!   `critical`, intrinsics, handlers.
+//!   helpers (their calls are made here, by the names and numbers klc
+//!   gives them), C calls (`extern fn`s, `export fn`s' wrappers, cabi's
+//!   classifier);
+//! - SH4b's: trait objects (`dyn`, and the vtables' shims), registers,
+//!   atomics, `wait`, `critical`, intrinsics, handlers.
 //! A function that needs one of these is left out, named on stderr as
-//! `pending F<id> REASON` (REASON: `d2-print`, `d2-ffi`, `sh4b-dyn`,
-//! `sh4b-reg`, ...), the tags stages.py's `fn_tags` finds in klc's dump;
-//! the module's parts that need one (the `@main` of a program with
-//! handlers) likewise, as `pending main REASON`.
+//! `pending F<id> REASON` (REASON: `d2-ffi`, `sh4b-dyn`, `sh4b-reg`, ...,
+//! the tags stages.py's `fn_tags` finds in klc's dump); the module's other
+//! parts likewise: `pending decl F<id> d2-ffi` (a C declaration), `pending
+//! wrapper F<id> d2-ffi` (an export's wrapper), `pending main
+//! sh4b-handler` (the `@main` of a program with handlers), `pending shim
+//! SYM sh4b-dyn` (a vtable slot's shim).
 //!
 //! Conventions of the generated code are lower.rs's (its module doc):
 //! allocas in the entry block, scalars as SSA values, aggregates by
@@ -202,6 +203,19 @@ fn func_sym(f: *const Func) -> String {
         Some(s) => s.sym.clone(),
         None => func_symbol(f.name[..]),
     }
+}
+
+/// `s` without its quotes (Rust's `trim_matches('"')`).
+fn trim_quotes(s: str) -> str {
+    var a = 0;
+    var b = s.len;
+    while a < b && s[a] == '"' {
+        a += 1;
+    }
+    while b > a && s[b - 1] == '"' {
+        b -= 1;
+    }
+    s[a..b]
 }
 
 /// `global_sym`: `@kl.g.NAME`, quoted for an inherent constant's key.
@@ -638,6 +652,8 @@ struct Fl {
     taken: [dyn]Taken,
     scrut_addr: Option<String>,
     scrut_local: Option<i64>,
+    /// The matches being lowered (match_begin).
+    ms: [dyn]MState,
     taken_whole: bool,
     c_volatile: bool,
     /// Why the function is left out (a later step's tag; empty: it isn't).
@@ -660,6 +676,7 @@ fn fl_new(fid: i64) -> Fl {
         taken: [],
         scrut_addr: None,
         scrut_local: None,
+        ms: [],
         taken_whole: false,
         c_volatile: false,
         pending: [],
@@ -668,7 +685,62 @@ fn fl_new(fid: i64) -> Fl {
 
 /// The lowerer: lower.rs's `Module` and `FnLower` in one owner. It owns
 /// the program (types.kl's queries memoize, so they take `var self`).
+/// The methods off the recursion's paths that LLVM would inline into a
+/// method on them (each is called once), making its frame, which every
+/// level of the recursion holds, their size too: called through these
+/// values, which it can't see through (Kl has no `noinline`, OPEN_ITEMS
+/// §1h 34). SH3d1's built review, MINOR 2.
+struct Outlined {
+    st_assign: fn(*Lw, i64, i64, i64),
+    st_compound: fn(*Lw, BinOp, i64, i64),
+    match_begin: fn(*Lw, i64, List, i64, Span) -> i64,
+    flat_head: fn(*Lw, i64, i64) -> bool,
+    nested_head: fn(*Lw, i64, i64) -> bool,
+    nested_exhausted: fn(*Lw, i64),
+    arm_tail: fn(*Lw, i64, i64, bool) -> bool,
+    flat_exhausted: fn(*Lw, i64),
+    match_end: fn(*Lw, i64) -> Val,
+    arm_enter: fn(*Lw, i64, i64),
+    arm_store: fn(*Lw, i64, Val),
+}
+
+/// match_scrut's answer: the scrutinee's value, and the match state it
+/// replaced.
+struct Scrut {
+    v: Val,
+    saved_addr: Option<String>,
+    saved_local: Option<i64>,
+}
+
+/// match_plan's answer.
+struct MatchPlan {
+    v: Val,
+    nested: bool,
+}
+
+/// A `match` being lowered (`Fl.ms`, a stack: matches nest in arms), kept
+/// off the recursion's frames: the scrutinee's value and type, the result's
+/// type and slot, flat or not, the tag, the end's label and the current
+/// arm's next, and the match state it replaced.
+struct MState {
+    v: Val,
+    st: i64,
+    ty: i64,
+    slot: String,
+    has_slot: bool,
+    nested: bool,
+    tag: String,
+    end: String,
+    next: String,
+    span: Span,
+    reach_end: bool,
+    exhausted: bool,
+    saved_addr: Option<String>,
+    saved_local: Option<i64>,
+}
+
 struct Lw {
+    o: Outlined,
     p: Program,
     src: Source,
     target: String,
@@ -1217,6 +1289,19 @@ fn cmp_key3(a: [3]i64, b: [3]i64) -> cmp.Ordering {
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
 pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
     var lw = Lw {
+        o: Outlined {
+            st_assign: Lw.st_assign,
+            st_compound: Lw.st_compound,
+            match_begin: Lw.match_begin,
+            flat_head: Lw.flat_head,
+            nested_head: Lw.nested_head,
+            nested_exhausted: Lw.nested_exhausted,
+            arm_tail: Lw.arm_tail,
+            flat_exhausted: Lw.flat_exhausted,
+            match_end: Lw.match_end,
+            arm_enter: Lw.arm_enter,
+            arm_store: Lw.arm_store,
+        },
         p: p,
         src: src,
         target: format(target),
@@ -1253,6 +1338,49 @@ pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
 impl Lw {
     fn say_pending(self, what: str, why: str) {
         os.eprint(format("pending ", what, " ", why, "\n"));
+    }
+
+    /// The shims behind the vtables' slots (lower/dyn_.rs `shim`), SH4b's:
+    /// named `pending shim SYM sh4b-dyn`, each vtable's every slot that has
+    /// one (klc makes those of the vtables a call reaches, all in functions
+    /// left out as sh4b-dyn: a superset).
+    fn say_shims(self) {
+        var done = collections.StrSet.new();
+        for vi in 0..self.p.vtables.len {
+            for k in 0..self.p.vtables[vi].slots.len {
+                let Some(sf) = self.p.vtables[vi].slots[k] else { continue };
+                var target = -1;
+                var tag = "";
+                match sf {
+                    hir.SlotFn.ByValue(f) => target = f,
+                    hir.SlotFn.CopyThen(f) => {
+                        target = f;
+                        tag = ".copy";
+                    }
+                    hir.SlotFn.NoRecv(f, once) => {
+                        target = f;
+                        tag = if once { ".once" } else { ".norecv" };
+                    }
+                    hir.SlotFn.OnceRef(f) => {
+                        target = f;
+                        tag = ".once";
+                    }
+                    hir.SlotFn.Direct(_) => continue,
+                    _ => {}
+                }
+                var name: String = [];
+                if target >= 0 {
+                    let b = func_sym(&self.p.funcs[target]);
+                    append(&name, "@\"", trim_quotes(b[..]), ".{dyn}", tag, "\"");
+                } else {
+                    append(&name, "@\"", trim_quotes(self.p.vtables[vi].sym[..]), ".{dyn}.", k, "\"");
+                }
+                if !done.contains(name[..]) {
+                    done.insert(name[..]);
+                    self.say_pending(format("shim ", name)[..], "sh4b-dyn");
+                }
+            }
+        }
     }
 
     fn module(var self) -> String {
@@ -1336,6 +1464,7 @@ impl Lw {
             }
             self.f = fl_new(-1);
         }
+        self.say_shims();
         var out: String = [];
         let mp = self.src.files[0].path.clone();
         append(&out, "; generated by klc from ", mp, "\nsource_filename = \"");
@@ -1343,6 +1472,7 @@ impl Lw {
         append(&out, "\"\ntarget datalayout = \"", datalayout(self.target[..]), "\"\ntarget triple = \"", triple(self.target[..]), "\"\n\n");
         // The types: every struct, then the tagged unions in klc's order;
         // a lazy one only where the IR names it.
+        // (lower.rs's `types`: the module `types` takes the name, §1h 29.)
         var tdefs: [dyn]TyDef = [];
         for id in 0..self.p.tys.structs.len {
             let t = self.p.tys.struct_ty(id);
@@ -1442,9 +1572,8 @@ impl Lw {
             append(&out, "\n\n");
         }
         append(&out, self.globals, "\n");
-        if self.baremetal && self.p.handlers.len > 0 {
-            self.say_pending("main", "sh4b-handler");
-        }
+        // (Bare metal with handlers: the trampolines, their declarations and
+        // `@llvm.used` come here, SH4b's; `pending main` below says so.)
         append(&out, funcs);
         if self.p.handlers.len > 0 {
             // every_dispatcher's tables and trampolines: SH4b's.
@@ -1684,6 +1813,7 @@ impl Lw {
     /// `borrow::strip`: through `Temp` and `MoveOut`.
     fn strip(self, id: i64) -> i64 {
         match self.p.hir.exprs[id].kind {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Temp(x, _) => self.strip(x),
             ExprKind.MoveOut(x) => self.strip(x),
             _ => id,
@@ -1700,12 +1830,14 @@ impl Lw {
     fn pure(self, id: i64) -> bool {
         match self.p.hir.exprs[id].kind {
             ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Local(_) | ExprKind.Global(_) | ExprKind.Null | ExprKind.FuncRef(_, _) | ExprKind.EmptyGrowable => true,
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Field(x, _) => self.pure(x),
             ExprKind.Len(x) => self.pure(x),
             ExprKind.Cap(x) => self.pure(x),
             ExprKind.Unary(_, x) => self.pure(x),
             ExprKind.Cast(x) => self.pure(x),
             ExprKind.Retype(x) => self.pure(x),
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Index(a, b) => self.pure(a) && self.pure(b),
             ExprKind.Binary(_, a, b) => self.pure(a) && self.pure(b),
             ExprKind.ArrayLit(xs) => {
@@ -1815,8 +1947,10 @@ impl Lw {
         name
     }
 
-    fn align_of_addr(self, addr: str) -> bool {
-        self.f.under.contains(addr)
+    /// lower.rs's `align_of_addr`: `, align 1` for an address that may be
+    /// misaligned (a packed struct's field), else nothing.
+    fn align_of_addr(self, addr: str) -> str<'static> {
+        if self.f.under.contains(addr) { ", align 1" } else { "" }
     }
 
     /// `field_ptr`.
@@ -1903,7 +2037,7 @@ impl Lw {
             Val.None => {}
             Val.S(s) => {
                 let ll = self.llty(t);
-                let al = align1(self.align_of_addr(dst));
+                let al = self.align_of_addr(dst);
                 self.line();
                 append(&self.f.body, "store ", if volatile { "volatile " } else { "" }, ll, " ", s, ", ptr ", dst, al, "\n");
             }
@@ -1933,7 +2067,7 @@ impl Lw {
             return Val.M(tmp);
         }
         let ll = self.llty(t);
-        let al = align1(self.align_of_addr(addr[..]));
+        let al = self.align_of_addr(addr[..]);
         let r = self.vline();
         append(&self.f.body, "load ", if volatile { "volatile " } else { "" }, ll, ", ptr ", addr, al, "\n");
         Val.S(r)
@@ -1946,6 +2080,7 @@ impl Lw {
                 let gl = &self.p.globals[g];
                 gl.shared || (self.f.c_volatile && gl.extern_)
             }
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Index(b, _) => {
                 match self.p.tys.ty(self.p.hir.exprs[b].ty) {
                     Type.Array(_, _) | Type.Struct(_) => self.shared_place(b),
@@ -2115,15 +2250,21 @@ impl Lw {
             }
         }
         if !self.f.terminated && (self.has_code(k, None) || self.has_code(k + 1, None)) {
-            if let Val.M(src) = v.clone() {
-                let bt = self.p.hir.blocks[b].ty;
-                let tmp = self.alloca(bt, "blk");
-                self.copy(bt, tmp[..], src[..]);
-                v = Val.M(tmp);
-            }
+            v = self.block_value(b, v);
         }
         self.pop_frame();
         self.pop_frame();
+        v
+    }
+
+    /// A block's value in memory, copied out before its frames' drops.
+    fn block_value(var self, b: i64, v: Val) -> Val {
+        if let Val.M(src) = v {
+            let bt = self.p.hir.blocks[b].ty;
+            let tmp = self.alloca(bt, "blk");
+            self.copy(bt, tmp[..], src[..]);
+            return Val.M(tmp);
+        }
         v
     }
 
@@ -2231,96 +2372,108 @@ impl Lw {
                 self.store(t, v, slot[..]);
             }
             Stmt.Assign(place, e, plan) => {
-                var v = self.expr(e);
-                let pk = self.x(place).kind;
-                let is_local = match pk {
-                    ExprKind.Local(_) => true,
-                    _ => false,
-                };
-                if !is_local {
-                    if let Val.M(src) = v.clone() {
-                        let et = self.ety(e);
-                        let tmp = self.alloca(et, "val");
-                        self.copy(et, tmp[..], src[..]);
-                        v = Val.M(tmp);
-                    }
-                }
-                if self.f.terminated {
-                    return;
-                }
-                let pt = self.ety(place);
-                let pspan = self.x(place).span;
-                if let ExprKind.Field(base, i) = pk {
-                    let bt = self.ety(base);
-                    if self.has_bit_access(bt, i) {
-                        let b = self.base_addr(base);
-                        if self.f.terminated {
-                            return;
-                        }
-                        let vol = self.shared_place(place);
-                        self.bit_store(bt, b[..], i, v.s()[..], vol);
-                        return;
-                    }
-                }
-                let addr = self.place(place);
-                if self.f.terminated {
-                    return;
-                }
-                let vol = self.shared_place(place);
-                if plan != PLAN_NONE && self.p.tys.owns(pt) {
-                    let old = self.alloca(pt, "old");
-                    if self.is_aggregate(pt) {
-                        self.copy_v(pt, old[..], addr[..], vol);
-                    } else {
-                        let o = self.load_v(pt, addr.clone(), vol);
-                        self.store(pt, o, old[..]);
-                    }
-                    self.store_v(pt, v, addr[..], vol);
-                    self.drop_plan(plan, pt, old[..], pspan);
-                    return;
-                }
-                self.store_v(pt, v, addr[..], vol);
+                let f = self.o.st_assign;
+                f(self, place, e, plan);
             }
             Stmt.CompoundAssign(op, place, e) => {
-                let rhs = self.expr(e).s();
-                if self.f.terminated {
-                    return;
-                }
-                let pt = self.ety(place);
-                let et = self.ety(e);
-                let pspan = self.x(place).span;
-                if let ExprKind.Field(base, i) = self.x(place).kind {
-                    let bt = self.ety(base);
-                    if self.has_bit_access(bt, i) {
-                        let b = self.base_addr(base);
-                        if self.f.terminated {
-                            return;
-                        }
-                        let vol = self.shared_place(place);
-                        let cur = self.bit_load(bt, b[..], i, vol).s();
-                        let r = self.arith(op, pt, cur, rhs, et, pspan);
-                        self.bit_store(bt, b[..], i, r[..], vol);
-                        return;
-                    }
-                }
-                let addr = self.place(place);
-                if self.f.terminated {
-                    return;
-                }
-                let ll = self.llty(pt);
-                let vol = if self.shared_place(place) { "volatile " } else { "" };
-                let al = align1(self.align_of_addr(addr[..]));
-                let cur = self.vline();
-                append(&self.f.body, "load ", vol, ll, ", ptr ", addr, al, "\n");
-                let r = self.arith(op, pt, cur, rhs, et, pspan);
-                self.line();
-                append(&self.f.body, "store ", vol, ll, " ", r, ", ptr ", addr, al, "\n");
+                let f = self.o.st_compound;
+                f(self, op, place, e);
             }
             Stmt.Defer(_) => {}
             Stmt.Expr(e) => {
                 let _ = self.expr(e);
             }
         }
+    }
+
+    // (stmt -> expr is on the recursion of a long method chain: these arms
+    // are called through `self.o`, as match_expr's helpers are.)
+    fn st_assign(var self, place: i64, e: i64, plan: i64) {
+        var v = self.expr(e);
+        let pk = self.x(place).kind;
+        let is_local = match pk {
+            ExprKind.Local(_) => true,
+            _ => false,
+        };
+        if !is_local {
+            if let Val.M(src) = v.clone() {
+                let et = self.ety(e);
+                let tmp = self.alloca(et, "val");
+                self.copy(et, tmp[..], src[..]);
+                v = Val.M(tmp);
+            }
+        }
+        if self.f.terminated {
+            return;
+        }
+        let pt = self.ety(place);
+        let pspan = self.x(place).span;
+        if let ExprKind.Field(base, i) = pk {
+            let bt = self.ety(base);
+            if self.has_bit_access(bt, i) {
+                let b = self.base_addr(base);
+                if self.f.terminated {
+                    return;
+                }
+                let vol = self.shared_place(place);
+                self.bit_store(bt, b[..], i, v.s()[..], vol);
+                return;
+            }
+        }
+        let addr = self.place(place);
+        if self.f.terminated {
+            return;
+        }
+        let vol = self.shared_place(place);
+        if plan != PLAN_NONE && self.p.tys.owns(pt) {
+            let old = self.alloca(pt, "old");
+            if self.is_aggregate(pt) {
+                self.copy_v(pt, old[..], addr[..], vol);
+            } else {
+                let o = self.load_v(pt, addr.clone(), vol);
+                self.store(pt, o, old[..]);
+            }
+            self.store_v(pt, v, addr[..], vol);
+            self.drop_plan(plan, pt, old[..], pspan);
+            return;
+        }
+        self.store_v(pt, v, addr[..], vol);
+    }
+
+    fn st_compound(var self, op: BinOp, place: i64, e: i64) {
+        let rhs = self.expr(e).s();
+        if self.f.terminated {
+            return;
+        }
+        let pt = self.ety(place);
+        let et = self.ety(e);
+        let pspan = self.x(place).span;
+        if let ExprKind.Field(base, i) = self.x(place).kind {
+            let bt = self.ety(base);
+            if self.has_bit_access(bt, i) {
+                let b = self.base_addr(base);
+                if self.f.terminated {
+                    return;
+                }
+                let vol = self.shared_place(place);
+                let cur = self.bit_load(bt, b[..], i, vol).s();
+                let r = self.arith(op, pt, cur, rhs, et, pspan);
+                self.bit_store(bt, b[..], i, r[..], vol);
+                return;
+            }
+        }
+        let addr = self.place(place);
+        if self.f.terminated {
+            return;
+        }
+        let ll = self.llty(pt);
+        let vol = if self.shared_place(place) { "volatile " } else { "" };
+        let al = self.align_of_addr(addr[..]);
+        let cur = self.vline();
+        append(&self.f.body, "load ", vol, ll, ", ptr ", addr, al, "\n");
+        let r = self.arith(op, pt, cur, rhs, et, pspan);
+        self.line();
+        append(&self.f.body, "store ", vol, ll, " ", r, ", ptr ", addr, al, "\n");
     }
 
     // ---- places -------------------------------------------------------------------
@@ -2611,7 +2764,7 @@ impl Lw {
 
     fn store_zero(var self, t: i64, addr: str) {
         let ll = self.llty(t);
-        let al = align1(self.align_of_addr(addr));
+        let al = self.align_of_addr(addr);
         let z = match self.p.tys.ty(t) {
             Type.Ptr(_, _) | Type.Fn(_, _) => "null",
             Type.Int(_) | Type.Enum(_) => "0",
@@ -2649,10 +2802,6 @@ impl Lw {
 struct IdStr {
     a: String,
     b: String,
-}
-
-fn align1(b: bool) -> str {
-    if b { ", align 1" } else { "" }
 }
 
 // ---- expressions -------------------------------------------------------------------
@@ -3505,6 +3654,7 @@ impl Lw {
     fn diverging(var self, id: i64) -> Val {
         var kids: [dyn]i64 = [];
         match self.x(id).kind {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Unary(_, x) => kids.push(x),
             ExprKind.Cast(x) => kids.push(x),
             ExprKind.Field(x, _) => kids.push(x),
@@ -3518,6 +3668,7 @@ impl Lw {
             ExprKind.Clone(x) => kids.push(x),
             ExprKind.Free(x) => kids.push(x),
             ExprKind.Drop(x) => kids.push(x),
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Swap(a, b) => {
                 kids.push(a);
                 kids.push(b);
@@ -3563,6 +3714,7 @@ impl Lw {
                 kids.push(p);
                 push_all(&kids, self.p.hir.items(args)[..]);
             }
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Call(_, _, args, _) => push_all(&kids, self.p.hir.items(args)[..]),
             ExprKind.Print(args, _) => push_all(&kids, self.p.hir.items(args)[..]),
             ExprKind.ArrayLit(args) => push_all(&kids, self.p.hir.items(args)[..]),
@@ -3587,6 +3739,7 @@ impl Lw {
                 kids.push(lo_);
                 kids.push(hi_);
             }
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.ForEach(_, seq, _) => kids.push(seq),
             ExprKind.ForEachRef(_, seq, _, _) => kids.push(seq),
             _ => {}
@@ -3752,6 +3905,8 @@ impl Lw {
     }
 }
 
+/// `v.extend(xs)`, which Kl refuses for a view's elements (a type parameter
+/// stands for a type that can be stored: OPEN_ITEMS §1h 35).
 fn push_all(v: *[dyn]i64, xs: []const i64) {
     for i in 0..xs.len {
         v.push(xs[i]);
@@ -3875,6 +4030,7 @@ impl Lw {
             return true;
         }
         match self.p.tys.ty(t) {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             Type.Array(e, _) => self.user_eq_in(e, seen),
             Type.Dyn(e) => self.user_eq_in(e, seen),
             Type.Slice(e, _) => self.user_eq_in(e, seen),
@@ -4988,13 +5144,43 @@ impl Lw {
     /// (0) of `t`; the body is d2's.
     fn print_fn(var self, top: bool, t: i64) -> String {
         self.need_put();
-        let key = format(if top { "T" } else { "V" }, ":", t);
+        var key: String = [];
+        append(&key, if top { "T" } else { "V" }, ":");
+        self.print_key_to(&key, t);
         if let Some(n) = self.print_fns.get(key[..]) {
             return n.clone();
         }
         let name = format("@kl.print.", self.print_fns.len());
         self.print_fns.insert(key[..], name.clone());
         name
+    }
+
+    /// print.rs's `print_key`, as text: a view's `const` is `mut` (one
+    /// helper prints both), through views, slices, arrays and `[dyn]`.
+    fn print_key_to(self, o: *String, t: i64) {
+        match self.p.tys.ty(t) {
+            Type.Ptr(x, v) => {
+                append(o, "P(");
+                self.print_key_to(o, x);
+                append(o, ",", print_view(v), ")");
+            }
+            Type.Slice(x, v) => {
+                append(o, "S(");
+                self.print_key_to(o, x);
+                append(o, ",", print_view(v), ")");
+            }
+            Type.Array(x, n) => {
+                append(o, "A(");
+                self.print_key_to(o, x);
+                append(o, ",", n, ")");
+            }
+            Type.Dyn(x) => {
+                append(o, "D(");
+                self.print_key_to(o, x);
+                append(o, ")");
+            }
+            _ => append(o, t),
+        }
     }
 
     fn print_generated(var self, a: i64, v: Val, sink: str, quoted: bool) {
@@ -5192,6 +5378,15 @@ fn gen_three(g: *Gen, lt: str, gt: str) -> String {
     r
 }
 
+/// A view in print_key's text: `const` as `mut`.
+fn print_view(v: View) -> i64 {
+    match v {
+        View.Own => 2,
+        View.Raw => 3,
+        _ => 1,
+    }
+}
+
 // ---- match ----------------------------------------------------------------------------
 
 impl Lw {
@@ -5207,13 +5402,92 @@ impl Lw {
         out
     }
 
+    // ---- the recursion of nested `match`es ----------------------------------------
+    //
+    // expr -> match_expr -> arm -> expr is a recursion as deep as the
+    // program's `match`es nest in arm bodies (klc lowers 6,000 levels). Kl's
+    // frames hold every local of every path (no lifetime markers, OPEN_ITEMS
+    // §1h 22), and LLVM inlines a method called once, so the work off that
+    // path is done by methods called through `self.o` (§1h 34), and the
+    // match's state is on the heap (`f.ms`): match_expr and arm keep only
+    // what the recursion needs. (SH3d1's built review, MINOR 2;
+    // stage-edge/match6000.kl.)
+
     fn match_expr(var self, scrut: i64, arms: List, ty: i64, span: Span) -> Val {
-        let has_value = !(ty == types.UNIT || ty == types.NEVER);
-        let slot = if has_value { self.alloca(ty, "matchv") } else { [] };
+        let b = self.o.match_begin;
+        let k = b(self, scrut, arms, ty, span);
+        if k < 0 {
+            return Val.None;
+        }
+        let nested = self.f.ms[k].nested;
+        var i = 0;
+        while i < arms.len {
+            let arm = self.p.hir.ids[arms.start + i];
+            let h = if nested { self.o.nested_head } else { self.o.flat_head };
+            let always = h(self, k, arm);
+            self.arm(arm, k);
+            let t = self.o.arm_tail;
+            if t(self, k, arm, always) {
+                break;
+            }
+            i += 1;
+        }
+        if !self.f.ms[k].exhausted {
+            let x = if nested { self.o.nested_exhausted } else { self.o.flat_exhausted };
+            x(self, k);
+        }
+        let e = self.o.match_end;
+        e(self, k)
+    }
+
+    /// A match's start: its value's slot, the scrutinee (match_scrut),
+    /// which arms' code (match_plan: flat arms test a tag, nested ones
+    /// branch on each pattern), the end's label. Its state, pushed on `f.ms`: its index, or -1 when the
+    /// scrutinee doesn't return.
+    fn match_begin(var self, scrut: i64, arms: List, ty: i64, span: Span) -> i64 {
+        let has_slot = !(ty == types.UNIT || ty == types.NEVER);
+        let slot = if has_slot { self.alloca(ty, "matchv") } else { [] };
+        let s = self.match_scrut(scrut, arms);
+        if self.f.terminated {
+            return -1;
+        }
+        let mp = self.match_plan(scrut, arms, s.v);
+        let st = self.ety(scrut);
+        var tag: String = [];
+        var end: String = [];
+        if !mp.nested {
+            tag = self.match_tag(st, &mp.v);
+        }
+        end = self.new_label("match.end");
+        self.f.ms.push(MState { v: mp.v, st: st, ty: ty, slot: slot, has_slot: has_slot, nested: mp.nested, tag: tag, end: end, next: [], span: span, reach_end: false, exhausted: false, saved_addr: s.saved_addr, saved_local: s.saved_local });
+        self.f.ms.len - 1
+    }
+
+    /// A match's end: the end's block and the value, the match state put
+    /// back, `f.ms` popped.
+    fn match_end(var self, k: i64) -> Val {
+        let m = self.f.ms.pop().unwrap();
+        self.f.scrut_addr = m.saved_addr;
+        self.f.scrut_local = m.saved_local;
+        if !m.reach_end {
+            return Val.None;
+        }
+        self.start(m.end[..]);
+        if m.has_slot {
+            return self.load(m.ty, m.slot);
+        }
+        Val.None
+    }
+
+    /// The scrutinee's value (its address too, for a `take` binding of a
+    /// scalar place), set as the match's (`scrut_addr`, `scrut_local`):
+    /// the values they had, to put back.
+    fn match_scrut(var self, scrut: i64, arms: List) -> Scrut {
         let pats = self.arm_pats(arms);
         var take_top = false;
         for i in 0..pats.len {
             match self.p.hir.pats[pats[i]] {
+                // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
                 Pat.Bind(_, m) => if m == BindMode.Take { take_top = true; },
                 Pat.At(_, m, _) => if m == BindMode.Take { take_top = true; },
                 _ => {}
@@ -5225,7 +5499,7 @@ impl Lw {
         if take_top && self.is_place(scrut) && !self.is_aggregate(st) {
             let a = self.place(scrut);
             if self.f.terminated {
-                return Val.None;
+                return Scrut { v: Val.None, saved_addr: None, saved_local: None };
             }
             v = self.load(st, a.clone());
             scrut_addr = Some(a);
@@ -5233,22 +5507,22 @@ impl Lw {
             v = self.expr(scrut);
         }
         if self.f.terminated {
-            return Val.None;
+            return Scrut { v: Val.None, saved_addr: None, saved_local: None };
         }
-        let saved_addr = self.f.scrut_addr.clone();
+        let saved_addr = take(&self.f.scrut_addr);
         self.f.scrut_addr = scrut_addr;
         let saved_local = self.f.scrut_local;
         self.f.scrut_local = match self.x(self.strip(scrut)).kind {
             ExprKind.Local(l) => Some(l),
             _ => None,
         };
-        let r = self.match_value(scrut, arms, ty, span, v, slot, has_value);
-        self.f.scrut_addr = saved_addr;
-        self.f.scrut_local = saved_local;
-        r
+        Scrut { v: v, saved_addr: saved_addr, saved_local: saved_local }
     }
 
-    fn match_value(var self, scrut: i64, arms: List, ty: i64, span: Span, v0: Val, slot: String, has_slot: bool) -> Val {
+    /// Whether the arms are nested (a pattern not flat, a scrutinee
+    /// not scalar), and the scrutinee's value: copied when guards may run
+    /// with bindings of a temporary.
+    fn match_plan(var self, scrut: i64, arms: List, v0: Val) -> MatchPlan {
         let pats = self.arm_pats(arms);
         var binds = false;
         var all_flat = true;
@@ -5279,10 +5553,12 @@ impl Lw {
             Type.Int(_) | Type.Bool | Type.Enum(_) | Type.Tagged(_) => true,
             _ => false,
         };
-        if !scalar || !all_flat {
-            return self.match_nested(scrut, arms, ty, span, v, slot, has_slot);
-        }
-        let tag = match self.p.tys.ty(st) {
+        MatchPlan { v: v, nested: !scalar || !all_flat }
+    }
+
+    /// The tag a flat `match` tests: the scalar, or a tagged enum's tag.
+    fn match_tag(var self, st: i64, v: *const Val) -> String {
+        match self.p.tys.ty(st) {
             Type.Tagged(id) => {
                 let ell = self.llty(st);
                 let a = v.clone().m();
@@ -5294,69 +5570,79 @@ impl Lw {
                 t
             }
             _ => v.clone().s(),
-        };
-        let end = self.new_label("match.end");
-        var reach_end = false;
-        var exhausted = false;
-        for i in 0..arms.len {
-            let arm = self.p.hir.ids[arms.start + i];
-            let body = self.new_label("arm");
-            let next = self.new_label("arm.next");
-            let ps = self.p.hir.items(self.p.hir.arms[arm].pats);
-            var always = false;
-            for k in 0..ps.len {
-                if self.p.hir.irrefutable(ps[k]) {
-                    always = true;
+        }
+    }
+
+    /// A flat arm's labels and test, branching to its body (started) or to
+    /// the next arm: whether it always matches.
+    fn flat_head(var self, k: i64, arm: i64) -> bool {
+        let body = self.new_label("arm");
+        let next = self.new_label("arm.next");
+        let st = self.f.ms[k].st;
+        let tag = self.f.ms[k].tag.clone();
+        self.f.ms[k].next = next.clone();
+        let ps = self.p.hir.items(self.p.hir.arms[arm].pats);
+        var always = false;
+        for j in 0..ps.len {
+            if self.p.hir.irrefutable(ps[j]) {
+                always = true;
+            }
+        }
+        if always {
+            let _ = self.br(body[..]);
+        } else {
+            var cond: String = [];
+            for j in 0..ps.len {
+                let c = self.pat_test(ps[j], tag[..], st);
+                if j == 0 {
+                    cond = c;
+                } else {
+                    let o = self.vline();
+                    append(&self.f.body, "or i1 ", cond, ", ", c, "\n");
+                    cond = o;
                 }
             }
-            if always {
-                let _ = self.br(body[..]);
-            } else {
-                var cond: String = [];
-                for k in 0..ps.len {
-                    let c = self.pat_test(ps[k], tag[..], st);
-                    if k == 0 {
-                        cond = c;
-                    } else {
-                        let o = self.vline();
-                        append(&self.f.body, "or i1 ", cond, ", ", c, "\n");
-                        cond = o;
-                    }
-                }
-                self.cond_br(cond[..], body[..], next[..]);
-            }
-            self.start(body[..]);
-            self.arm(arm, v.clone(), st, next[..], slot[..], has_slot, ty);
-            if self.br(end[..]) {
-                reach_end = true;
-            }
-            if always && self.p.hir.arms[arm].guard.is_none() {
-                exhausted = true;
-                break;
-            }
-            self.start(next[..]);
+            self.cond_br(cond[..], body[..], next[..]);
         }
-        if !exhausted {
-            match self.p.tys.ty(st) {
-                Type.Enum(id) => self.panic_tag(id, tag, span),
-                Type.Tagged(id) => self.panic_tag(id, tag, span),
-                _ => self.unreachable(),
-            }
+        self.start(body[..]);
+        always
+    }
+
+    /// After an arm's body: the branch to the end; whether the arm ends the
+    /// match (it always matches and has no guard), else the next arm's
+    /// block started.
+    fn arm_tail(var self, k: i64, arm: i64, always: bool) -> bool {
+        let end = self.f.ms[k].end.clone();
+        if self.br(end[..]) {
+            self.f.ms[k].reach_end = true;
         }
-        if !reach_end {
-            return Val.None;
+        if always && self.p.hir.arms[arm].guard.is_none() {
+            self.f.ms[k].exhausted = true;
+            return true;
         }
-        self.start(end[..]);
-        if has_slot {
-            return self.load(ty, slot);
+        let next = self.f.ms[k].next.clone();
+        self.start(next[..]);
+        false
+    }
+
+    /// A flat match whose arms may all fail: the panic.
+    fn flat_exhausted(var self, k: i64) {
+        let st = self.f.ms[k].st;
+        let tag = self.f.ms[k].tag.clone();
+        let span = self.f.ms[k].span;
+        match self.p.tys.ty(st) {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            Type.Enum(id) => self.panic_tag(id, tag, span),
+            Type.Tagged(id) => self.panic_tag(id, tag, span),
+            _ => self.unreachable(),
         }
-        Val.None
     }
 
     fn panic_tag(var self, id: i64, tag: String, span: Span) {
         let name = diag.shown_key(self.p.tys.enums[id].name[..]);
         let tg = self.p.tys.enums[id].tag;
         let it = self.p.tys.int(tg);
+        // (lower.rs's `wide`: klk's module `wide` takes the name, §1h 29.)
         let w64 = self.widen_i64(tag, it);
         let np = self.bytes(name[..]);
         let loc = self.loc(span);
@@ -5365,7 +5651,12 @@ impl Lw {
         self.unreachable();
     }
 
-    fn arm(var self, arm: i64, v: Val, sty: i64, next: str, slot: str, has_slot: bool, ty: i64) {
+    /// An arm's bindings, guard, the taken parts' zeroing, its frame and
+    /// drops: all but its body.
+    fn arm_enter(var self, k: i64, arm: i64) {
+        let v = self.f.ms[k].v.clone();
+        let sty = self.f.ms[k].st;
+        let next = self.f.ms[k].next.clone();
         self.f.taken = [];
         self.f.taken_whole = false;
         let ps = self.p.hir.items(self.p.hir.arms[arm].pats);
@@ -5381,14 +5672,13 @@ impl Lw {
                 let cs = c.s();
                 self.pop_frame();
                 let pass = self.new_label("arm.guard");
-                self.cond_br(cs[..], pass[..], next);
+                self.cond_br(cs[..], pass[..], next[..]);
                 self.start(pass[..]);
             } else {
                 let _ = self.f.frames.pop();
             }
         }
-        let body = self.p.hir.arms[arm].body;
-        let bspan = self.x(body).span;
+        let bspan = self.x(self.p.hir.arms[arm].body).span;
         let end = Span { lo: if bspan.hi > 0 { bspan.hi - 1 } else { 0 }, hi: bspan.hi };
         if !self.f.terminated {
             for i in 0..taken.len {
@@ -5419,13 +5709,27 @@ impl Lw {
         for i in 0..drops.len {
             self.scope_drop(drops[i], end);
         }
+    }
+
+    /// An arm: arm_enter, its body, the value stored in the match's slot.
+    fn arm(var self, arm: i64, k: i64) {
+        let f = self.o.arm_enter;
+        f(self, k, arm);
+        let body = self.p.hir.arms[arm].body;
         self.f.frames.push(LFrame { items: [], temp: true });
         let bv = self.expr(body);
-        if has_slot && !self.f.terminated {
-            self.store(ty, bv, slot);
+        if self.f.ms[k].has_slot && !self.f.terminated {
+            let s = self.o.arm_store;
+            s(self, k, bv);
         }
         self.pop_frame();
         self.pop_frame();
+    }
+
+    fn arm_store(var self, k: i64, bv: Val) {
+        let ty = self.f.ms[k].ty;
+        let slot = self.f.ms[k].slot.clone();
+        self.store(ty, bv, slot[..]);
     }
 
     fn pat_test(var self, p: i64, tag: str, sty: i64) -> String {
@@ -5458,102 +5762,92 @@ impl Lw {
 
     fn enum_of(self, t: i64) -> i64 {
         match self.p.tys.ty(t) {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             Type.Enum(id) => id,
             Type.Tagged(id) => id,
             _ => -1,
         }
     }
 
-    fn match_nested(var self, scrut: i64, arms: List, ty: i64, span: Span, v: Val, slot: String, has_slot: bool) -> Val {
-        let st = self.ety(scrut);
-        let end = self.new_label("match.end");
-        var reach_end = false;
-        var exhausted = false;
-        for i in 0..arms.len {
-            let arm = self.p.hir.ids[arms.start + i];
-            let body = self.new_label("arm");
-            let next = self.new_label("arm.next");
-            let ps = self.p.hir.items(self.p.hir.arms[arm].pats);
-            var always = false;
-            for k in 0..ps.len {
-                if self.p.hir.irrefutable(ps[k]) {
-                    always = true;
-                }
+    /// A nested arm's labels and patterns' branches (pat_branch), to its
+    /// body (started) or the next arm: whether it always matches.
+    fn nested_head(var self, k: i64, arm: i64) -> bool {
+        let st = self.f.ms[k].st;
+        let v = self.f.ms[k].v.clone();
+        let span = self.f.ms[k].span;
+        let body = self.new_label("arm");
+        let next = self.new_label("arm.next");
+        self.f.ms[k].next = next.clone();
+        let ps = self.p.hir.items(self.p.hir.arms[arm].pats);
+        var always = false;
+        for j in 0..ps.len {
+            if self.p.hir.irrefutable(ps[j]) {
+                always = true;
             }
-            if always {
+        }
+        if always {
+            let _ = self.br(body[..]);
+        } else {
+            let n = ps.len;
+            for j in 0..n {
+                let fail = if j + 1 == n { next.clone() } else { self.new_label("arm.alt") };
+                self.pat_branch(ps[j], v.clone(), st, fail[..], span);
                 let _ = self.br(body[..]);
-            } else {
-                let n = ps.len;
-                for j in 0..n {
-                    let fail = if j + 1 == n { next.clone() } else { self.new_label("arm.alt") };
-                    self.pat_branch(ps[j], v.clone(), st, fail[..], span);
-                    let _ = self.br(body[..]);
-                    if j + 1 < n {
-                        self.start(fail[..]);
-                    }
-                }
-            }
-            self.start(body[..]);
-            self.arm(arm, v.clone(), st, next[..], slot[..], has_slot, ty);
-            if self.br(end[..]) {
-                reach_end = true;
-            }
-            if always && self.p.hir.arms[arm].guard.is_none() {
-                exhausted = true;
-                break;
-            }
-            self.start(next[..]);
-        }
-        if !exhausted {
-            match self.p.tys.ty(st) {
-                Type.Enum(id) => {
-                    var tag: String = [];
-                    if let Type.Tagged(_) = self.p.tys.ty(st) {
-                        let ell = self.llty(st);
-                        let a = v.clone().m();
-                        let tp = self.vline();
-                        append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", a, ", i32 0, i32 0\n");
-                        let bits = self.p.tys.enums[id].tag.bits();
-                        tag = self.vline();
-                        append(&self.f.body, "load i", bits, ", ptr ", tp, "\n");
-                    } else {
-                        tag = v.clone().s();
-                    }
-                    self.panic_tag(id, tag, span);
-                }
-                Type.Tagged(id) => {
-                    var tag: String = [];
-                    if let Type.Tagged(_) = self.p.tys.ty(st) {
-                        let ell = self.llty(st);
-                        let a = v.clone().m();
-                        let tp = self.vline();
-                        append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", a, ", i32 0, i32 0\n");
-                        let bits = self.p.tys.enums[id].tag.bits();
-                        tag = self.vline();
-                        append(&self.f.body, "load i", bits, ", ptr ", tp, "\n");
-                    } else {
-                        tag = v.clone().s();
-                    }
-                    self.panic_tag(id, tag, span);
-                }
-                _ => {
-                    let msg = if self.int_ty(st).is_some() { "no arm of the match matches the value" } else { "no arm of the match matches the value (a variant's tag in zeroed memory)" };
-                    let mp = self.bytes(msg);
-                    let loc = self.loc(span);
-                    self.line();
-                    append(&self.f.body, "call void @kl_panic(ptr ", mp, ", i64 ", msg.len, ", ptr ", loc, ")\n");
-                    self.unreachable();
+                if j + 1 < n {
+                    self.start(fail[..]);
                 }
             }
         }
-        if !reach_end {
-            return Val.None;
+        self.start(body[..]);
+        always
+    }
+
+    /// A nested match whose arms may all fail: the panic.
+    fn nested_exhausted(var self, k: i64) {
+        let st = self.f.ms[k].st;
+        let v = self.f.ms[k].v.clone();
+        let span = self.f.ms[k].span;
+        match self.p.tys.ty(st) {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            Type.Enum(id) => {
+                var tag: String = [];
+                if let Type.Tagged(_) = self.p.tys.ty(st) {
+                    let ell = self.llty(st);
+                    let a = v.clone().m();
+                    let tp = self.vline();
+                    append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", a, ", i32 0, i32 0\n");
+                    let bits = self.p.tys.enums[id].tag.bits();
+                    tag = self.vline();
+                    append(&self.f.body, "load i", bits, ", ptr ", tp, "\n");
+                } else {
+                    tag = v.clone().s();
+                }
+                self.panic_tag(id, tag, span);
+            }
+            Type.Tagged(id) => {
+                var tag: String = [];
+                if let Type.Tagged(_) = self.p.tys.ty(st) {
+                    let ell = self.llty(st);
+                    let a = v.clone().m();
+                    let tp = self.vline();
+                    append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", a, ", i32 0, i32 0\n");
+                    let bits = self.p.tys.enums[id].tag.bits();
+                    tag = self.vline();
+                    append(&self.f.body, "load i", bits, ", ptr ", tp, "\n");
+                } else {
+                    tag = v.clone().s();
+                }
+                self.panic_tag(id, tag, span);
+            }
+            _ => {
+                let msg = if self.int_ty(st).is_some() { "no arm of the match matches the value" } else { "no arm of the match matches the value (a variant's tag in zeroed memory)" };
+                let mp = self.bytes(msg);
+                let loc = self.loc(span);
+                self.line();
+                append(&self.f.body, "call void @kl_panic(ptr ", mp, ", i64 ", msg.len, ", ptr ", loc, ")\n");
+                self.unreachable();
+            }
         }
-        self.start(end[..]);
-        if has_slot {
-            return self.load(ty, slot);
-        }
-        Val.None
     }
 
     fn pat_ok(var self, c: str, fail: str) {
@@ -5974,6 +6268,7 @@ impl Lw {
         append(&self.f.body, "icmp eq ptr ", p, ", null\n");
         let some = self.vline();
         append(&self.f.body, "icmp ne i64 ", n, ", 0\n");
+        // (lower.rs's `null`: a keyword in Kl, OPEN_ITEMS §1h 36.)
         let isnul = self.vline();
         append(&self.f.body, "and i1 ", isnull, ", ", some, "\n");
         let ok2 = self.new_label("ptr.ok");
@@ -6358,6 +6653,7 @@ impl Lw {
     fn const_bytes(var self, id: i64, out: *[dyn]u8, at: i64) {
         let e = self.x(id);
         match e.kind {
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
             ExprKind.Int(v) => le_bytes(v, out, at),
             ExprKind.Float(v) => le_bytes(v, out, at),
             ExprKind.Bool(b) => out[at] = if b { 1 } else { 0 },

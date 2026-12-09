@@ -338,6 +338,10 @@ fn stage(args: []const str) {
         os.eprint(format("klk stage ", s, ": the dump is klc's at ", d.at, ", the stage reads the one at ", want, "\n"));
         os.exit(2);
     }
+    if !d.reached {
+        os.eprint(format("klk stage ", s, ": klc didn't reach hook ", d.at, " (its dump has no program)\n"));
+        os.exit(2);
+    }
     if s == "lower" {
         var d2 = d;
         let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], d2.test);
