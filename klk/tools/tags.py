@@ -310,7 +310,7 @@ def fn_tags(text, trait_names):
 # program's source says where one is: in a function's signature (klk's
 # signature is pending `const`, and so is every call of it) or its body
 # (a constant the checker folds, b2's).
-NAME_LEN_SIG = re.compile(rb'\[\s*(?!dyn\s*\])[A-Za-z_][\w.]*\s*\]')
+NAME_LEN_SIG = re.compile(rb'\[(?!\s*(?:\d\w*|dyn)?\s*\])')
 NAME_LEN_BODY = re.compile(rb'(?<![\w\])])\[\s*(?!dyn\s*\])[A-Za-z_][\w.]*\s*\](?=[A-Za-z_\[*(])|;\s*[A-Za-z_][\w.]*\s*\]')
 
 
@@ -327,8 +327,8 @@ CLOSURE = re.compile(rb'(?:[(,=:\[{]|\breturn|\bmove|\bbox)\s*\|')
 
 # Option and Result, tuples (b2's): in a signature, or written in a body.
 B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
-B2_BODY = re.compile(rb'\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
-                     rb'|[=,:\[]\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b')
+B2_BODY = re.compile(rb'(?m)\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
+                     rb'|(?:[=,:\[({;]|^)\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b|(?<=[\w)\]])\?|\bfor\b[^{\n]*\.\.')
 # `wait`, `critical` (SH4b's).
 SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 

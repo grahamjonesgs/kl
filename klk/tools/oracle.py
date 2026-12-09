@@ -396,7 +396,7 @@ def main():
     ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
-    ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs')
+    ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs,hir')
     ap.add_argument('--out', default=os.path.expanduser('~/.cache/kl-sh2-tmp/oracle'))
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
