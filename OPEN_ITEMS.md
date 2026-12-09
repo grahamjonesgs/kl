@@ -3270,6 +3270,15 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **decision for Graham** (§12): where something is pending, klk's instances need only be among klc's;
   - **follow-ups:** the `layout` lines when sh3 merges; KF1's follow-ups in klk (empty KNOWN, "the bound is here", NIT 6).
 
+- **SH3a0 merged 2026-12-09** (main merged sh3 b974813, then this record): klc's raw dumps for SH3 (SELF_HOSTING_PLAN §20 "SH3a0 as built"; SH3's plan sections number from 20), under the lighter process:
+  - **klc (hidden, no behaviour change):** `klc dump-hir --raw --at B|C|D` prints the whole Program (tables, marks, interning, layouts, every function in full with its drop plans, Program fields, maps sorted; SH5's records named as left out) at hook B, hook C (after `drops::apply`) and hook D (what `lower::lower` is given), with the diagnostics count at each hook; a hidden recorder in borrow.rs's `Builder::build` prints each function's inputs (gate, active, dynamic, dyn_exprs, nonstatic, r9, f8_fn); `klc dump-hir --layouts` prints klc's own layouts (size, align, offsets, bits, payloads) for every struct and enum and, at B, the instances; `Structs::tables`/`Enums::tables` and `Admitted::lt2x_now` (the SH2a0 fix check's NITs A and B). klk/tools/stages.py: sweep, f8r9, ir (R3 rules, header compared);
+  - **R1-c:** klk has 0 `f8_fn` functions and 0 R9 functions on every configuration, so neither F8 nor R9 moves forward from SH5;
+  - **the built review** (~/.cache/kl-sh3a0-review/review.md): 0 BLOCKER, 0 MAJOR, 1 MINOR (no diagnostics count at hooks C and D), 5 NIT; all fixed in SH3a0-fix b974813, which I checked (the hooks stay inert unless dumping); verdict mergeable;
+  - **cmp.py against main cd0097a** (at b974813): 3,026 programs, 17,982 builds, 0 newly refused, 0 IR differences, 0 diagnostics changes (the reviewer's own sample agrees); klc speed unchanged;
+  - **the full checks at b974813:** release and debug 406 unit and 15,801 suite tests passed (debug on the third run: the known slow test, see KF1's record); kits build; raw dumps deterministic over 18,033 dumps run twice, debug klc without panics;
+  - **the delta board** (b974813 against 8f5a13d): 0 changed programs; native smoke 7/7;
+  - **follow-ups:** SH2 gates klk's layouts with `--layouts` (kills the SH2a1 review's mutant M3); SH3's mono port needs KF1's `parts_too_large`.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
