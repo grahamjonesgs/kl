@@ -1856,6 +1856,8 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
         }
         if let Some(f) = d.func {
             fns[d.id] = f.name.clone();
+        } else if d.name.len > 0 {
+            fns[d.id] = d.name.clone();
         }
     }
     let cn = Canon { fns: fns };

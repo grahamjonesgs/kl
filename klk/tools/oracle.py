@@ -603,7 +603,7 @@ def main():
         rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
     if 'hir' in times:
         st = hir_stats
-        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('diag', 0)} diagnostics compared")
+        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly; {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
         rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')

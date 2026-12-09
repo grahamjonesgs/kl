@@ -42,10 +42,14 @@ def parse(text):
             if l == 'hook A':
                 part = 1
             continue
-        if part == 1:
+        if part == 1 or part == 5:
             if l == 'diagnostics':
                 part = 2
                 cur = None
+                continue
+            if l == 'hook B' or part == 5:
+                # (Hook B is SH3's: what checking adds after hook A.)
+                part = 5
                 continue
             m = FN.match(l)
             if m:
@@ -153,12 +157,15 @@ def compare(klc_out, klk_out, stats=None):
             t = _digest_tags.get(dm.group(1)) if dm else tg.get(x[0])
             st['pend'] = st.get('pend', 0) + 1
             st['pend ' + why] = st.get('pend ' + why, 0) + 1
+            n0 = len(out)
             if why not in tags.STEPS or tags.STEPS.index(why) <= tags.STEPS.index(BUILT):
                 out.append(f'fn {i} {x[0]}: pending {why}, not a later step than {BUILT}')
             elif t is None:
                 out.append(f'fn {i} {x[0]}: pending {why}, and klc\'s tags are unknown')
             elif not any(s in tags.later_or_equal(why) for s in t):
                 out.append(f'fn {i} {x[0]}: pending {why}, but its tags are {sorted(t) or "none"}')
+            if len(out) > n0:
+                st['bad pend'] = st.get('bad pend', 0) + 1
             continue
         st['fn'] = st.get('fn', 0) + 1
         if dm:
@@ -171,7 +178,9 @@ def compare(klc_out, klk_out, stats=None):
                 if a != b:
                     out.append(f'fn {i} {x[0]}, line {n}:\n    klc: {a and a[:500]}\n    klk: {b and b[:500]}')
                     break
+            st['fn differ'] = st.get('fn differ', 0) + 1
             continue
+        st['fn same'] = st.get('fn same', 0) + 1
         checked.add(x[0])
     # R3: each checked function's diagnostics.
     i1 = {lab: (a, b) for lab, a, b in it1}
@@ -183,6 +192,7 @@ def compare(klc_out, klk_out, stats=None):
         ys = d2[r2[0]:r2[1]] if r2 else []
         st['diag'] = st.get('diag', 0) + len(xs)
         if xs != ys:
+            st['diag differ'] = st.get('diag differ', 0) + 1
             for n in range(max(len(xs), len(ys))):
                 a = xs[n] if n < len(xs) else None
                 b = ys[n] if n < len(ys) else None

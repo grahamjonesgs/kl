@@ -1754,7 +1754,7 @@ impl Names {
     }
 
     /// `array_len` at collection: a literal length, else pending (`const`).
-    fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
+    pub fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
         let x = self.tree.exprs[e];
         var v: Option<Wide> = None;
         match x.kind {
@@ -1855,7 +1855,7 @@ impl Names {
 
     /// `expr_names_type`: does a length expression name one of `names`
     /// as a type (`size_of(T)`)?
-    fn expr_names_type(self, e: i64, names: []const String) -> bool {
+    pub fn expr_names_type(self, e: i64, names: []const String) -> bool {
         match self.tree.exprs[e].kind {
             ast.ExprKind.Layout(_, t, _) => self.ty_names(t, names),
             ast.ExprKind.Unary(_, x) => self.expr_names_type(x, names),

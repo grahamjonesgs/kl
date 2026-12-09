@@ -286,7 +286,7 @@ def fn_tags(text, trait_names):
         if ' digest ' in t.split('\n', 1)[0]:
             continue
         tags = set()
-        if k in handlers:
+        if k in handlers or re.match(r'^"(every(\.\d+)?|irq\..*)"$', k):
             tags.add('SH4b')
         if '{closure#' in k:
             tags.add('d')
@@ -322,7 +322,7 @@ SITE_FILES = {
 # check.rs's functions a later step ports (the rest are b1's).
 CHECK_FNS = {
     'b2': ['pattern', 'struct_pattern', 'range_pattern', 'bind_name', 'match_expr', 'let_else', 'variant', 'find_variant',
-           'bare_variant', 'enum_name', 'const_global', 'const_value_ok', 'const_origin', 'const_deps_first', 'global',
+           'bare_variant', 'enum_name', 'const_global', 'const_value_ok', 'const_deps_first', 'global',
            'int_const', 'array_len', 'length_ok', 'len_in_range', 'fold_const', 'c_global', 'tuple', 'range',
            'if_let', 'while_let', 'try_expr'],
     'c': ['assoc_call', 'method_value', 'trait_call', 'type_args_value', 'qualified_value', 'trait_compound',

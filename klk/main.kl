@@ -129,10 +129,10 @@ fn dump_hir(args: []const str) {
         return;
     }
     // (SH2b1: the checker to hook A.)
-    var ck = check.check(c, take(&diags));
+    var ck = check.check(c, take(&diags), take(&src));
     dumphir.hook_a(&out, &ck, digest);
     let ds = take(&ck.diags);
-    dump.diagnostics(&out, &ds, &src);
+    dump.diagnostics(&out, &ds, &ck.src);
     dumphir.items(&out, &ck);
     print(out);
 }
