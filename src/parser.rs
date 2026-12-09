@@ -3674,8 +3674,11 @@ impl Parser<'_> {
         self.expect(&Tok::FatArrow, "`=>`")?;
         let block_like = self.at_block_like();
         // A block-like body ends the arm (as in Rust), so a following
-        // `-1 =>` is the next arm, not a subtraction.
-        let mut body = if block_like { self.block_like()? } else { self.expr()? };
+        // `-1 =>` is the next arm, not a subtraction. One level deeper, as
+        // `expr` is (KF2: a `match` in an arm's body in one in an arm's
+        // body ... had no depth limit, and 12,000 of them overflowed klc's
+        // stack).
+        let mut body = if block_like { self.nested(|p| p.block_like())? } else { self.expr()? };
         // An assignment is a statement in Kl; as an arm body
         // (`A => n += 1,`) it is taken as a block holding it.
         if let Some(op) = assign_op(self.peek()).filter(|_| !block_like) {

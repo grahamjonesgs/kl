@@ -2060,6 +2060,10 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
         ("patterns", format!("fn main() {{ let v = 1; match v {{ {}x{} => 1, }}; }}\n", "(".repeat(n), ",)".repeat(n))),
         ("closure patterns", format!("fn main() {{ let f = |{}x{}| 1; }}\n", "(".repeat(n), ")".repeat(n))),
         ("variant patterns", format!("fn main() {{ let v: Option<i64> = None; if let {}x{} = v {{}} }}\n", "Some(".repeat(n), ")".repeat(n))),
+        // A `match` in an arm's body (KF2; uncounted, and 12,000 overflowed
+        // klc's stack), and one in a block there.
+        ("match arms", format!("fn main() {{ let c = 1; let x = {}7{}; }}\n", "match c { 1 => ".repeat(n), ", _ => 0 }".repeat(n))),
+        ("match arm blocks", format!("fn main() {{ let c = 1; let x = {}7{}; }}\n", "match c { 1 => { ".repeat(n), " } _ => 0 }".repeat(n))),
     ];
     let mut problems = Vec::new();
     for (what, text) in &cases {

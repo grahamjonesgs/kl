@@ -4128,8 +4128,19 @@ impl Parser {
         }
         self.expect(Tok.FatArrow, "`=>`")?;
         let block_like = self.at_block_like();
-        // A block-like body ends the arm (as in Rust).
-        var body = if block_like { self.block_like()? } else { self.expr()? };
+        // A block-like body ends the arm (as in Rust). One level deeper,
+        // as `expr` is (klc's `nested`, KF2).
+        var body = 0;
+        if block_like {
+            if !self.enter() {
+                return Err(());
+            }
+            let r = self.block_like();
+            self.depth -= 1;
+            body = r?;
+        } else {
+            body = self.expr()?;
+        }
         // An assignment as an arm body is taken as a block holding it.
         if !block_like {
             if let Some(op) = assign_op(self.peek()) {
