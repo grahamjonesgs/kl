@@ -2417,7 +2417,10 @@ impl Ck {
             ast.ExprKind.Match(sc, arms, broken) => self.match_expr(sc, arms, broken, expected, span),
             ast.ExprKind.IfLet(pat, x, then, els) => self.if_let(pat, x, then, els, expected, span),
             ast.ExprKind.WhileLet(label, pat, x, body) => self.while_let(label, pat, x, body, span),
-            ast.ExprKind.Tuple(_) | ast.ExprKind.Range(_, _, _) | ast.ExprKind.Try(_) | ast.ExprKind.LabeledBlock(_, _) => {
+            ast.ExprKind.Tuple(xs) => self.tuple_lit(xs, expected, span),
+            ast.ExprKind.LabeledBlock(label, b) => self.labeled_block(label, b, expected, span),
+            ast.ExprKind.Range(lo, hi, inclusive) => self.range_lit(lo, hi, inclusive, expected, span),
+            ast.ExprKind.Try(_) => {
                 self.pending("b2");
                 self.err(span)
             }
@@ -9693,5 +9696,232 @@ impl Ck {
             other => other,
         };
         self.mk(k, t, sp)
+    }
+}
+
+impl Ck {
+    /// `(a, b)` or `(a,)` (tuples.rs `tuple_lit`).
+    fn tuple_lit(var self, xs: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        var have = false;
+        var want: [dyn]i64 = [];
+        if let Some(e) = expected {
+            if let Type.Struct(id) = self.g.tys.ty(e) {
+                if self.g.tys.structs[id].tuple && self.g.tys.structs[id].fields.len == xs.len {
+                    want = self.g.tys.sfields(id);
+                    have = true;
+                }
+            }
+        }
+        var vals: [dyn]i64 = [];
+        for i in 0..xs.len {
+            let x = self.ids_at(xs, i);
+            let v = if have { self.expr_into(x, want[i], dest(DestKind.Other)) } else { self.expr(x, None) };
+            vals.push(v);
+        }
+        var never = false;
+        var error = false;
+        for v in vals.iter() {
+            if self.ty_of(*v) == types.NEVER {
+                never = true;
+            }
+            if self.g.tys.contains_error(self.ty_of(*v)) {
+                error = true;
+            }
+        }
+        if never {
+            var stmts: [dyn]i64 = [];
+            for v in vals.iter() {
+                stmts.push(self.hir.stmt(hir.Stmt.Expr(*v)));
+            }
+            let sl = self.hir.list(stmts[..]);
+            let b = self.hir.block(sl, None, types.NEVER);
+            return self.mk(hir.ExprKind.Block(b), types.NEVER, span);
+        }
+        if error {
+            return self.err(span);
+        }
+        var ok = true;
+        for i in 0..xs.len {
+            let xspan = self.ast_span(self.ids_at(xs, i));
+            if !self.g.valueless(self.ty_of(vals[i]), xspan, "a tuple's element", &self.diags) {
+                ok = false;
+            }
+        }
+        if !ok {
+            return self.err(span);
+        }
+        var tys: [dyn]i64 = [];
+        for v in vals.iter() {
+            tys.push(self.ty_of(*v));
+        }
+        let tl = self.g.tys.list(tys[..]);
+        let ty = self.g.tuple(tl, span, &self.diags);
+        if !self.check_size(ty, span) {
+            return self.err(span);
+        }
+        if self.g.tys.is_flexible(ty) {
+            return self.err(span);
+        }
+        var nums: [dyn]i64 = [];
+        for i in 0..vals.len {
+            nums.push(i);
+        }
+        let ln = self.hir.list(nums[..]);
+        let lx = self.hir.list(vals[..]);
+        self.mk(hir.ExprKind.StructLit(ln, lx), ty, span)
+    }
+
+    /// `'label: { ... }` (tuples.rs `labeled_block`).
+    fn labeled_block(var self, label: ast.Ident, b: i64, expected: Option<i64>, span: Span) -> i64 {
+        let hint = match expected {
+            Some(t) => if !self.g.tys.is_flexible(t) && t != types.UNIT { Some(t) } else { None },
+            None => None,
+        };
+        let snap_d = self.diags.list.len;
+        let snap_l = self.f.locals.len;
+        self.push_loop(Some(label), "block", hint);
+        var blk = self.block(b, expected);
+        var ctx = self.f.loops.pop().unwrap();
+        let tail_ty = match self.hir.blocks[blk].tail {
+            Some(t) => Some(self.ty_of(t)),
+            None => None,
+        };
+        var retry = ctx.retry;
+        ctx.retry = None;
+        if retry.is_none() && ctx.from_literal {
+            if let Some(t) = tail_ty {
+                if !self.g.tys.is_flexible(t) && t != types.UNIT && ctx.ty != Some(t) {
+                    retry = Some(t);
+                }
+            }
+        }
+        if let Some(t) = retry {
+            while self.diags.list.len > snap_d {
+                self.diags.list.pop();
+            }
+            while self.f.locals.len > snap_l {
+                self.f.locals.pop();
+                self.f.local_info.pop();
+            }
+            self.push_loop(Some(label), "block", Some(t));
+            blk = self.block(b, Some(t));
+            ctx = self.f.loops.pop().unwrap();
+        }
+        let own = self.hir.blocks[blk].ty;
+        let ty = if !ctx.broke {
+            own
+        } else if ctx.bad {
+            types.ERROR
+        } else {
+            let bt = match ctx.ty {
+                Some(t) => t,
+                None => types.UNIT,
+            };
+            if own == types.NEVER {
+                bt
+            } else if let Some(j) = self.join(own, bt) {
+                j
+            } else if self.compatible(own, bt) || self.compatible(bt, own) {
+                if self.g.tys.is_flexible(bt) { own } else { bt }
+            } else {
+                let ab = self.g.tree.blocks[b];
+                let at = match ab.tail {
+                    Some(t) => self.ast_span(t),
+                    None => ab.span,
+                };
+                let msg = format("mismatched types: the block gives ", self.show(own), ", but a `break '", self.text(label.name), "` gives ", self.show(bt));
+                self.diags.push(Diag.error(at, msg).note(None, format("a labelled block's value is its last expression's or a `break`'s, so they must have the same type")));
+                types.ERROR
+            }
+        };
+        let value = self.hir.blocks[blk].tail;
+        self.hir.blocks[blk].tail = None;
+        var stmts = self.hir.items(self.hir.blocks[blk].stmts);
+        match value {
+            Some(v) => {
+                let vt = self.ty_of(v);
+                let vspan = self.hir.exprs[v].span;
+                if vt == types.NEVER {
+                    stmts.push(self.hir.stmt(hir.Stmt.Expr(v)));
+                } else if ty == types.UNIT || vt == types.UNIT {
+                    stmts.push(self.hir.stmt(hir.Stmt.Expr(v)));
+                    let br = self.mk(hir.ExprKind.Break(0, None, 0), types.NEVER, vspan);
+                    stmts.push(self.hir.stmt(hir.Stmt.Expr(br)));
+                } else {
+                    var v2 = v;
+                    if lendable(&self.g.tys, vt, ty) {
+                        v2 = self.lend(v2, ty, dest(DestKind.Other));
+                    }
+                    let br = self.mk(hir.ExprKind.Break(0, Some(v2), 0), types.NEVER, vspan);
+                    stmts.push(self.hir.stmt(hir.Stmt.Expr(br)));
+                }
+            }
+            None => {
+                if own != types.NEVER {
+                    let br = self.mk(hir.ExprKind.Break(0, None, 0), types.NEVER, span);
+                    stmts.push(self.hir.stmt(hir.Stmt.Expr(br)));
+                }
+            }
+        }
+        self.hir.blocks[blk].stmts = self.hir.list(stmts[..]);
+        self.hir.blocks[blk].ty = types.UNIT;
+        self.mk(hir.ExprKind.Loop(blk), ty, span)
+    }
+}
+
+impl Ck {
+    /// `range_bounds`: a literal takes the other bound's type, else
+    /// `hint`'s, else i64.
+    fn range_bounds(var self, lo: i64, hi: i64, hint: Option<i64>) -> (i64, i64, i64) {
+        var a = 0;
+        var b = 0;
+        if self.literal_like(lo) && !self.literal_like(hi) {
+            b = self.expr(hi, hint);
+            a = self.operand_like(lo, b, hint);
+        } else {
+            a = self.expr(lo, hint);
+            b = self.operand_like(hi, a, hint);
+        }
+        let lspan = self.ast_span(lo);
+        let hspan = self.ast_span(hi);
+        self.require_int(a, lspan, "a range bound");
+        self.require_int(b, hspan, "a range bound");
+        let at = self.ty_of(a);
+        let bt = self.ty_of(b);
+        if self.g.tys.is_int(at) && self.g.tys.is_int(bt) && at != bt {
+            let msg = format("range bounds have different types: ", self.show(at), " and ", self.show(bt));
+            self.error(Span { lo: lspan.lo, hi: hspan.hi }, msg);
+        }
+        let ty = if self.g.tys.is_flexible(at) { bt } else { at };
+        (a, b, ty)
+    }
+
+    /// `lo..hi` or `lo..=hi` as a value (range_values.rs `range_lit`).
+    fn range_lit(var self, lo: i64, hi: i64, inclusive: bool, expected: Option<i64>, span: Span) -> i64 {
+        var hint: Option<i64> = None;
+        if let Some(e) = expected {
+            if let Some(r) = self.g.tys.range_of(e) {
+                hint = Some(self.g.tys.mk(Type.Int(r.int)));
+            }
+        }
+        let (a, b, ty) = self.range_bounds(lo, hi, hint);
+        let at = self.ty_of(a);
+        let bt = self.ty_of(b);
+        if at == types.NEVER || bt == types.NEVER {
+            let s1 = self.hir.stmt(hir.Stmt.Expr(a));
+            let s2 = self.hir.stmt(hir.Stmt.Expr(b));
+            let sl = self.hir.list([s1, s2][..]);
+            let blk = self.hir.block(sl, None, types.NEVER);
+            return self.mk(hir.ExprKind.Block(blk), types.NEVER, span);
+        }
+        if !self.g.tys.is_int(ty) || !self.g.tys.is_int(at) || !self.g.tys.is_int(bt) || at != bt {
+            return self.err(span);
+        }
+        let k = if inclusive { types.BuiltinStruct.RangeInclusive } else { types.BuiltinStruct.Range };
+        let rid = self.g.tys.range(k, ty);
+        let rt = self.g.tys.struct_ty(rid);
+        let ln = self.hir.list([0, 1][..]);
+        let lx = self.hir.list([a, b][..]);
+        self.mk(hir.ExprKind.StructLit(ln, lx), rt, span)
     }
 }
