@@ -4240,10 +4240,13 @@ impl Parser {
         }
         self.expect(Tok.FatArrow, "`=>`")?;
         let block_like = self.at_block_like();
-        // A block-like body ends the arm (as in Rust). One level deeper,
-        // as `expr` is (klc's `nested`, KF2).
+        // A block-like body ends the arm (as in Rust). A bare `match` as
+        // the body is one level deeper, as `expr` is (klc's `nested`, KF2);
+        // the other block-like bodies have their block's level.
         var body = 0;
-        if block_like {
+        if block_like && !self.at(Tok.Match) {
+            body = self.block_like()?;
+        } else if block_like {
             if !self.enter() {
                 return Err(());
             }
