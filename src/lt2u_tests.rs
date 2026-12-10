@@ -438,9 +438,8 @@ mod deep_types {
 
     /// klc checks on a thread with a big stack (main.rs); so do these,
     /// whose types are nested 300 deep.
-    fn big(f: impl FnOnce() + Send + 'static) {
-        let h = std::thread::Builder::new().stack_size(crate::STACK).spawn(f).unwrap();
-        if let Err(e) = h.join() {
+    fn big(f: impl FnOnce() + Send + Clone + 'static) {
+        if let Err(e) = crate::on_klc_stack(f) {
             std::panic::resume_unwind(e);
         }
     }

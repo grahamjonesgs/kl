@@ -89,6 +89,9 @@ pub struct Dump {
     /// `--scramble`: the `Tys` nodes the second read interned in reading
     /// order, not in the seeded one (`KLK_HIRIO_DIGEST`'s `late`).
     late: i64,
+    /// The files as klc's `Source` held them (`load_texts`): the
+    /// lowering's panic locations.
+    src: diag.Source,
 }
 
 // ---- the cursor --------------------------------------------------------------------
@@ -3840,7 +3843,7 @@ fn first_word(s: str) -> str {
 impl Rd {
     /// Reads a dump's lines.
     fn read(var self, tx: str, lb: []const IdPair) -> Dump {
-        var d = Dump { at: [], target: [], mmio: [], test: false, lib: false, files: [], reached: false, at_diags: 0, prog: Program.new(Tys.new(), Hir.new()), texts: [], f8_on: false, inst_regions: 0, proj_count: 0, tail: [], late: 0 };
+        var d = Dump { at: [], target: [], mmio: [], test: false, lib: false, files: [], reached: false, at_diags: 0, prog: Program.new(Tys.new(), Hir.new()), texts: [], f8_on: false, inst_regions: 0, proj_count: 0, tail: [], late: 0, src: diag.Source.new() };
         var c = cur(ln(tx, lb, 0), 1);
         c.need("raw ");
         d.at = format(c.word());
@@ -4045,6 +4048,11 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
             os.eprint(m);
             os.exit(2);
         };
+        let base = d.src.add(f.path.clone(), t.clone());
+        if base != f.base {
+            os.eprint(format("klk: hirio: the dump's file ", k, " is at ", f.base, ", klk's Source puts it at ", base, "\n"));
+            os.exit(2);
+        }
         got.push(t);
     }
     for i in 0..d.texts.len {

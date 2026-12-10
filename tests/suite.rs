@@ -372,8 +372,8 @@ const RUN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// How long klc may take to refuse a tests/fail program: 30 s, 90 s for a
 /// debug klc (`cargo test` without `--release`). KF1's fix check: a debug
 /// klc took 26 s for fail/lt2w_fr1_g07_deep_ro_filters.kl at load 11 (its
-/// time doubles per `.filter` of the chain, OPEN_ITEMS) and over 30 s under
-/// load.
+/// time doubled per `.filter` of the chain) and over 30 s under load. KF2
+/// made that 0.2 s (`adapter_chains`); the 90 s stays as room under load.
 const FAIL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(if cfg!(debug_assertions) { 90 } else { 30 });
 
 /// Run a command to completion, as `Command::output`, but kill it after
@@ -2044,7 +2044,10 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
 
 /// Nesting deeper than the parser's limit (parser::MAX_NESTING, 512) is a
 /// compile error, never a stack overflow, for klc build and klc fmt (and
-/// the language server: tests/lsp); 500 levels still compile and run.
+/// the language server: tests/lsp); 500 levels still compile and run. So
+/// is a chain taller than parser::MAX_HEIGHT (16,384: KF2), and a chain of
+/// 16,384 compiles and runs; under an address space limit, it compiles or
+/// is refused, never a crash.
 fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     let dir = out_dir.join("deep-nesting");
     std::fs::create_dir_all(&dir).unwrap();
@@ -2060,6 +2063,10 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
         ("patterns", format!("fn main() {{ let v = 1; match v {{ {}x{} => 1, }}; }}\n", "(".repeat(n), ",)".repeat(n))),
         ("closure patterns", format!("fn main() {{ let f = |{}x{}| 1; }}\n", "(".repeat(n), ")".repeat(n))),
         ("variant patterns", format!("fn main() {{ let v: Option<i64> = None; if let {}x{} = v {{}} }}\n", "Some(".repeat(n), ")".repeat(n))),
+        // A `match` in an arm's body (KF2; uncounted, and 12,000 overflowed
+        // klc's stack), and one in a block there.
+        ("match arms", format!("fn main() {{ let c = 1; let x = {}7{}; }}\n", "match c { 1 => ".repeat(n), ", _ => 0 }".repeat(n))),
+        ("match arm blocks", format!("fn main() {{ let c = 1; let x = {}7{}; }}\n", "match c { 1 => { ".repeat(n), " } _ => 0 }".repeat(n))),
     ];
     let mut problems = Vec::new();
     for (what, text) in &cases {
@@ -2071,6 +2078,66 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
             if o.status.code() != Some(1) || !err.contains("this is nested too deeply: more than 512 levels") || err.matches("nested too deeply").count() != 1 {
                 problems.push(format!("{what}, klc {}: status {:?}\n{}", args[0], o.status.code(), &err[..err.len().min(2000)]));
             }
+        }
+    }
+    // Chains taller than MAX_HEIGHT (KF2: 12,000 `+`s or method calls
+    // overflowed klc's stack): refused, with the chain's own message.
+    let chains = [
+        ("binary operators", format!("fn main() {{ let a = 1{}; }}\n", " + 1".repeat(n))),
+        ("logical operators", format!("fn main() {{ let b = true; let a = b{}; }}\n", " && b".repeat(n))),
+        ("method calls", format!("struct S {{}}\nimpl S {{ fn f(self) -> S {{ self }} }}\nfn main() {{ let a = S {{}}{}; }}\n", ".f()".repeat(n))),
+        ("fields", format!("fn main() {{ let a = s{}; }}\n", ".f".repeat(n))),
+        ("calls", format!("fn main() {{ let a = f{}; }}\n", "()".repeat(n))),
+        ("indexes", format!("fn main() {{ let a = s{}; }}\n", "[0]".repeat(n))),
+        ("casts", format!("fn main() {{ let a = 1{}; }}\n", " as i64".repeat(n))),
+        ("tries", format!("fn main() {{ let a = s{}; }}\n", "?".repeat(n))),
+        ("chains in chains", format!("fn main() {{ let a = {}1{}; }}\n", "(".repeat(400), format!("{})", " + 1".repeat(50)).repeat(400))),
+    ];
+    for (what, text) in &chains {
+        let f = dir.join(format!("chain_{}.kl", what.replace(' ', "_")));
+        std::fs::write(&f, text).unwrap();
+        for args in [vec!["build", "--emit-ll", "-o", "-"], vec!["fmt", "--check"]] {
+            let o = Command::new(KLC).args(&args).arg(&f).output().expect("klc runs");
+            let err = String::from_utf8_lossy(&o.stderr);
+            if o.status.code() != Some(1) || !err.contains("this expression is too long: more than 16384 levels") || err.matches("too long").count() != 1 {
+                problems.push(format!("{what}, klc {}: status {:?}\n{}", args[0], o.status.code(), &err[..err.len().min(2000)]));
+            }
+        }
+    }
+    // 16,384 levels compile and run: `+`, method calls, and a chain of
+    // `+` in the arguments of the innermost of a chain of method calls.
+    let tall = [
+        ("binary operators", format!("fn main() {{\n    let a: i64 = 1{};\n    print(a, \"\\n\");\n}}\n", " + 1".repeat(16384)), "16385\n"),
+        ("method calls", format!("struct S {{ v: i64 }}\nimpl S {{ fn f(self) -> S {{ S {{ v: self.v + 1 }} }} }}\nfn main() {{\n    let s = S {{ v: 0 }};\n    let a = s{};\n    print(a.v, \"\\n\");\n}}\n", ".f()".repeat(16384)), "16384\n"),
+        ("both", format!("struct S {{ v: i64 }}\nimpl S {{ fn f(self, d: i64) -> S {{ S {{ v: self.v + d }} }} }}\nfn main() {{\n    let s = S {{ v: 0 }};\n    let a = s.f(1{}){};\n    print(a.v, \"\\n\");\n}}\n", " + 1".repeat(383), ".f(1)".repeat(15999)), "16383\n"),
+    ];
+    for (what, text, want) in &tall {
+        let f = dir.join(format!("tall_{}.kl", what.replace(' ', "_")));
+        std::fs::write(&f, text).unwrap();
+        let o = Command::new(KLC).args(["run"]).arg(&f).output().expect("klc runs");
+        if !o.status.success() || o.stdout != want.as_bytes() {
+            problems.push(format!("16,384 levels of {what}: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
+        }
+    }
+    // Under an address space limit (`ulimit -v`) klc takes less stack, and
+    // the parser's limit follows it (KF2's review, MINOR 2: with 256 MB of
+    // stack out of 280-300 MB, hello world aborted, and on the 64 MB
+    // fallback a chain of 12,000 overflowed): hello world builds, and the
+    // chain of 16,384 `+`s compiles or is refused as too long, never a
+    // crash.
+    let hello = dir.join("ulimit_hello.kl");
+    std::fs::write(&hello, "fn main() {\n    print(\"hello\\n\");\n}\n").unwrap();
+    for lim in ["250000", "300000", "1000000"] {
+        let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, KLC, "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
+        let o = klc(&hello);
+        if !o.status.success() {
+            problems.push(format!("hello world under ulimit -v {lim}: status {:?}\n{}", o.status.code(), show(&o.stderr)));
+        }
+        let o = klc(&dir.join("tall_binary_operators.kl"));
+        let err = String::from_utf8_lossy(&o.stderr);
+        let refused = o.status.code() == Some(1) && err.contains("this expression is too long: more than ") && err.matches("too long").count() == 1;
+        if !o.status.success() && !refused {
+            problems.push(format!("16,384 `+`s under ulimit -v {lim}: status {:?}\n{}", o.status.code(), &err[..err.len().min(2000)]));
         }
     }
     let ok = dir.join("deep_ok.kl");
@@ -2137,6 +2204,35 @@ fn many_projections(out_dir: &Path) -> Result<(), String> {
     }
     src.push_str("fn main() {}\n");
     let f = out_dir.join("many_projections.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("klc refused it:\n{}", show(&o.stderr)));
+    }
+    let t = start.elapsed();
+    if t > std::time::Duration::from_secs(20) {
+        return Err(format!("it took {t:?}"));
+    }
+    Ok(())
+}
+
+/// KF2: iterator adapter chains as deep as mono takes (17 `filter`s; 10
+/// `enumerate().map(..)`s, `filter(..).map(..)`s; 8 `zip(..).map(..)`s)
+/// compile in well under a second: `types::view_targets` asked `view_like`
+/// of an instance's type arguments and then walked its fields, which hold
+/// them, so each adapter doubled the time (main: 17 filters 1.1 s, 10
+/// `enumerate`s minutes). 20 s is room for a loaded machine and a debug klc.
+fn adapter_chains(out_dir: &Path) -> Result<(), String> {
+    let chain = |head: &str, step: &str, n: usize| format!("    for x in {head}{} {{ s += 1; }}\n", step.repeat(n));
+    let src = format!(
+        "fn main() {{\n    var v: [dyn]i64 = []; v.push(1);\n    var w: [dyn]i64 = []; w.push(2);\n    var s = 0;\n{}{}{}{}    print(s, \"\\n\");\n}}\n",
+        chain("v.iter()", ".filter(|x| **x > 0)", 17),
+        chain("v.iter().map(|y| *y)", ".enumerate().map(|p: (i64, i64)| -> i64 { p.1 })", 10),
+        chain("v.iter().map(|y| *y)", ".filter(|x| *x > 0).map(|x: i64| -> i64 { x })", 10),
+        chain("v.iter().map(|y| *y)", ".zip(w.iter().map(|y| *y)).map(|p: (i64, i64)| -> i64 { p.0 })", 8),
+    );
+    let f = out_dir.join("adapter_chains.kl");
     std::fs::write(&f, src).map_err(|e| e.to_string())?;
     let start = std::time::Instant::now();
     let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
@@ -2444,6 +2540,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "gtraits: many generic functions bounded by an associated type".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("gtraits: many generic functions bounded by an associated type".into(), Box::new(move || many_projections(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "types: deep iterator adapter chains compile quickly".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("types: deep iterator adapter chains compile quickly".into(), Box::new(move || adapter_chains(&d))));
     }
     if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
         let d = out_dir.clone();

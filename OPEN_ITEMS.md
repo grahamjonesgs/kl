@@ -3226,6 +3226,20 @@ Found at SH2b1 (klk's checker core, 2026-12-09); none blocked it, and klc wasn't
 37. **No `\u{...}` escape in a string literal, and `String.new()` isn't seen in a file that doesn't
     name its trait**: U+FFFD is written as its UTF-8 bytes, an empty `String` as `[]`.
 
+Found at SH3d1 (klk's lowering core, 2026-12-09; the built review's MINOR 4); none blocked it, and
+klc wasn't changed:
+
+38. **No `noinline` (nor any control of inlining)**: LLVM inlines a function called once into its
+    caller, so outlining an arm into a method (item 22's remedy) doesn't shrink a frame when the
+    method has one call site: its locals come back into the frame every level of a recursion holds.
+    Workaround: call the method through a function value (a struct field of `fn` type), which LLVM
+    can't see through: klk/lower.kl's `Outlined` (`self.o`) for the recursions of long method
+    chains and of `match`es nested in arm bodies, with a `match`'s state on the heap (`Fl.ms`).
+39. **`v.extend(view)` is refused** for a `[dyn]T` and a view's elements ("a type parameter stands
+    for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
+40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
+    (`types` and `wide` as locals are item 29's.)
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`
@@ -3440,6 +3454,156 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   - **the delta board** (26d58d1 against ba6bfcb): assoc_bound_default_self 2/2 plain, 2/2 checked; native 7/7;
   - **open:** the `.filter` chain's exponential compile time (§2), a candidate KF2; SH3c's mono port mirrors `parts_too_large`.
 
+- **SH3d1 merged 2026-12-10** (main merged sh3 7f2a182; SELF_HOSTING_PLAN §22): klk's lowering core, klk/lower.kl (lower.rs's core, float.rs, cdata.rs's constants), `klk stage lower --from-dump`, the R3 IR oracle `stages.py lower`/`ir` with one shared `check_ir`:
+  - **the built review and fix check** (~/.cache/kl-sh3d1-review/review.md): round 1 0 BLOCKER, 1 MAJOR (the gate checked only klk ⊆ klc), 4 MINOR, 3 NIT; fix check: all fixed, open MINOR A (a missing global nothing refers to passes the gate; fix before SH3d2 relies on it) and a NIT (a method chain of 8,000 still overflows klk's stack; §22 says 6,000); verdict mergeable;
+  - **the gate at 7f2a182** (reviewer's full rerun, unscrambled and seeds 1, 2): 4,166 program×targets compared, 0 differ, 1,008 byte-identical (required where nothing is pending), helper numbers klc's own in 4,139 and one to one in 27; 143,060 functions lowered, 2,563 pending (d2-ffi and SH4b reasons, each one of the function's tags); all 15 review mutants fail; klk lowering its own dump: 0 differences;
+  - **after the merge, with main's klc (KF1)**: `lower --every 5 --seeds 1,2` 678 compared, 0 differ; hirio's round trip `--every 10` 1,470 dumps equal; the one klc failure is tests/fail/lib_baremetal.kl, refused as it should be;
+  - **a klk bug the stricter gate found**: print helpers keyed by type, not print.rs's `print_key` (fixed);
+  - **open:** MINOR A and the chain bound (SH3d2's first commit); klc's nesting guard missing `match` bodies and postfix chains is in KF2.
+
+- **SH2b1 merged 2026-12-10** (main merged sh2b1-fix 927ed79: c02b862, main 1bdd93a merged in, the fixes; SELF_HOSTING_PLAN §13): klk's checker core and calls, the oracle's `hir` form (klk's hook-A HIR for every function it checks, compared whole with klc's), pending per construct across b2, c, d and SH4b with each pending function's step checked against klc's tags:
+  - **the built review and fix check** (~/.cache/kl-sh2b1-review/review.md): round 1 0 BLOCKER, 2 MAJOR (sites of b1's own refusals tagged as later steps; a plain enum's associated function pended c), 6 MINOR, 4 NIT; fix check: all fixed, 19 of 20 mutants fail (Q, a `[dyn]str` refusal pended c, fails only on a probe: an edge file is SH2b2's), verdict approve;
+  - **the gate at 927ed79** (reviewer's run, all forms, --coverage-exit): 57,724 comparisons; hir 417,557 functions compared, 0 differ, 467,141 of 467,499 pending with their own step's tag; klk's own source 614 functions checked, 1,634 pending, 0 on source tags alone;
+  - **after the merge, with main's klc** (sigs and hir, no mutants): sigs 6,703 inputs equal; hir 6,696 of 6,703 equal, 330,368 functions compared, 0 differ — the 7 are klc timing out under load on the SH3d1 review's deep probes (~/.cache/kl-sh3d1-review/probes, m/nm 5,000–8,000), the transient the fix check saw; `stages.py lower --every 5 --seeds 1,2` 678 compared, 0 differ; round trip `--every 10` 1,470 equal;
+  - **decided by Claude, for Graham:** "has no method" stays c (klc builds it from trait information); R6's frame budget relaxed to "512 levels on 8 MB", which leans on KF2 for flat chains;
+  - **open:** the edge file for mutant Q; cm8000 ast (klk's stack) a KNOWN entry; the deep probes need a longer klc timeout in the hir form; SH2b2 resumes on sh2 (~/.cache/kl-sh2-tmp/sh2b2-notes.md).
+
+### Fixed during self-hosting (KF2)
+
+klc crashes and blow-ups found by the self-hosting work, fixed on branch `kf2` under Graham's
+decision of 2026-12-09 (as KF1), each with a regression test.
+
+- **An iterator adapter chain's compile time doubled per adapter** (§2 below; KF1's fix check):
+  types.rs `view_targets_in`, for a generic instance, asks `view_like` of each type argument (which
+  walks that argument's view targets) and then walks its fields, which hold the same argument, so
+  `Filter<Filter<...>, F>` was walked 2^depth times. `view_targets` now keeps each type's answer for
+  the rest of its outermost call (VT_MEMO), only where no view struct is on VT_STACK (the answer is
+  then the type's own), dropped when that call returns. The same answers (cmp: 0 IR, 0 diagnostics
+  changes). 17 filters 1.1 s → 0.04 s (debug 12.5 s → 0.2 s), 10 `enumerate().map(..)`s 18 s →
+  0.05 s, 12 of them 290 s → 0.05 s. Suite job "types: deep iterator adapter chains compile
+  quickly" (one program of 17 filters, 10 enumerate/map, 10 filter/map, 8 zip/map: main 40 s,
+  KF2 0.1 s, 0.5 s debug; limit 20 s). klk: klk/types.kl `view_targets_in`/`view_inst_any` has the
+  same double walk (for the SH builders: the same memo).
+- **A block-like `match` arm body wasn't a nesting level** (the SH3d1 review's MINOR 3): parser.rs
+  `match_arm` parsed it outside `nested`, so `match`es in arm bodies had no depth limit, and 12,000
+  overflowed klc's stack (SIGABRT). A bare `match` as an arm's body is one `nested` level now, as
+  `expr` is; more than 512 is "nested too deeply". The other block-like bodies (`{`, `if`, `loop`,
+  ...) keep their block's level only, as on main (KF2's review, MAJOR 1: counting every block-like
+  body halved their depth, `=> {` 509 → 254, `=> loop { break` 170 → 127; fixed in KF2-fix). The
+  depth each shape takes is main's (`=> {`, `=> if`, `{ match`, `=> { let ..; match` 509; `=> loop
+  { break` 170), except `=> match`, which crashed at ~12,000 and now stops at 510: it newly refuses
+  `match`es nested directly in arm bodies 511 deep and more (the review's m512.kl). klk/parser.kl
+  follows. tests/fail/nest_match_arm_deep.kl, tests/run/nest_match_arm_500.kl,
+  nest_match_arm_blocks_509.kl, nest_match_arm_ifs_509.kl, nest_match_arm_loops_170.kl, the suite's
+  deep_nesting ("match arms", "match arm blocks").
+- **Long chains overflowed klc's stack** (deep6000.kl's shape: ~11,500 `+`s; the SH3d1 review's
+  12,000-long method chain): a chain doesn't nest, so `nested` didn't bound it, and every pass after
+  the parser recurses down it (the checker first: 5.9-7.4 KB a level in release, 81 KB in a debug
+  build). Real code has long chains, so they aren't nesting levels: the parser counts each
+  expression's height (parser.rs `chain_start`/`chain_link`/`chain_join`/`chain_end`, `nested`: each
+  link of a chain, a binary operator, a cast, a call, field, index, `?` or type arguments, one level,
+  a method call one with its field; each `nested` level one), and past MAX_HEIGHT, 16,384: "this
+  expression is too long: more than 16384 levels of operators, calls, fields, indexes and casts, with
+  what is nested in them" (help "split it up with `let`s (the limit depends on the stack klc has:
+  16384 with its full stack, less under an address space limit)"). klc's stack (main.rs) is sized for
+  it: 256 MB in release (16,384 method calls under 505 levels of the costliest nesting need 122 MB), 2
+  GB in a debug build (1.35 GB), address space only. Every command (build plain/-g/--checked, the
+  three targets, fmt, dump-ast, dump-hir, doc, test, the language server's requests) compiles chains
+  of 16,384 in both builds and refuses 16,385-100,000 cleanly. The limit counts a chain's links and
+  what is nested below its last link; up to MAX_NESTING levels may be nested above that (KF2's
+  review, NIT 1: the stack takes it). klk/parser.kl follows (the same heights, message and positions;
+  `enter`/`leave`). The suite's deep_nesting (9 chain kinds at 100,000; `+`, method calls and a `+`
+  chain in a method call's arguments at 16,384 compile and run), tests/lsp.
+  - **Less stack, a lower limit** (KF2-fix 3, KF2's review MINOR 2): under an address space limit
+    (`ulimit -v`, RLIMIT_AS) klc asks for a quarter of what is left beyond 64 MB (glibc's heap for
+    the thread), at most STACK, and at least 16 MB (96 MB in debug) if 64 MB of heap is left besides,
+    else stays on the main thread (8 MB); if a thread can't be had (the board without swap), half as
+    much, and so on. (A debug klc under a limit below ~224 MB is on its main thread, where 512 levels
+    of nesting overflow (as on main's main-thread fallback): the release build is the one to use there.) The parser's
+    limit is in proportion to the stack beyond a reserve for the nesting (8 MB release, 80 MB debug):
+    3,699 with 64 MB, 528 with 16 MB, at least 64 (`main.rs` `height_for`, `parser::set_height`). So
+    hello world builds under every limit main's did and more (KF2-3's 256 MB out of 280-300 MB
+    aborted it), a debug klc under `ulimit -v 4000000` keeps 3 GB of heap, and a long chain is
+    refused, not a crash, with less stack (KF2-3's 64 MB fallback overflowed at 12,000). The suite
+    checks hello world and the 16,384 `+`s under `ulimit -v` 250000, 300000 and 1000000; the unit
+    tests take their thread the same way (NIT 2).
+  - **Newly refused, deliberately** (KF2's review, MINOR 3), besides the chains main crashed on:
+    casts chained 16,385 deep and more (main built 16,385 and 20,000 and crashed at 30,000); `klc
+    fmt` and `dump-ast` on chains over 16,384 (main's handled 30,000 and 100,000 `+`s and 30,000
+    method calls, as only the passes after the parser recurse); any chain over the lower limit when
+    klc has less stack (above). KF2-2's `=> match` nested 511 deep and more (above).
+- **Found, not changed** (pre-existing on main, not crashes of the stack; for Graham):
+  - a field chain through views (`a.s.s...s.v`, `s: *const S`) is quadratic in the loans
+    (`Loans::step_inner`): 8,000 fields 3.9 s / 908 MB, 16,383 about 3.6 GB (TH's family, above);
+  - so is a chain of `str` comparisons, two read-only views each (KF2's review, MINOR 4): `s == s &&
+    s == s && ...`, 8,191 comparisons (height 16,382, inside the limit) peak at 5.6 GB in 13 s, main
+    and kf2 alike, and abort under `ulimit -v 4000000`; 1,000 107 MB, 2,000 361 MB, 4,000 1.37 GB
+    (4,000 of integers 50 MB);
+  - each diagnostic prints its whole source line: 16,385 errors on one 98 KB line make 1.6 GB of
+    output, and dump-hir aborts allocating it under a 4 GB limit (clipping long lines would change
+    diagnostics, and klk's diag.kl);
+  - wide lists are quadratic: a `match` of 100,000 arms 218 s, an or-pattern of 100,000 241 s, a
+    struct of 100,000 fields 15 s, a tuple of 20,000 elements 2 GB (100,000 aborts allocating 4 GB);
+  - mono's 1,024-character limit on a type argument counts the closures' names, which hold the
+    file's: the same `zip` chain compiles or not by the file's name.
+- **klk follows, for the SH builders:** klk's dump.kl `expr` takes ~4.6 KB a level, so on the
+  oracle's 64 MB stack klk prints 12,000 levels, not 16,384 (on Kl's 8 MB, under 2,000); the
+  checker's passes will need the same depth. On branch sh2, edge.KNOWN's m12000.kl entries become
+  equal comparisons (both refuse), deep30000.kl's both refuse (equal), and cm12000.kl's "hir" is no
+  longer a klc crash (klc accepts it; klk's stack is the difference).
+- **Checks** (kf2 baf4017 against main 1bdd93a):
+  - **cmp**: 3061 programs, 18,237 builds. On main's tree, 0 newly refused, 0 IR differences and 0
+    diagnostics changes. The differences are all in the new tests and the review probes. KF2-2 newly
+    refuses nest_match_arm_deep.kl, e_match511.kl, m512.kl and m2500.kl. cm12000, tall_add and
+    tall_call crashed on main and now compile. deep30000, long_add and m12000 crashed on main and
+    now give a clean error. Run outputs differ in the same 11 programs as KF1's cmp (paths.kl prints
+    addresses; 10 C-linking fragments).
+  - **suites**: release and debug, 15,835 passed, 0 failed; ir.sums unchanged.
+  - **oracle** (`--coverage-exit`): 48,994 comparisons, 1 differs: `ast` of cm12000.kl, where klk
+    overflows its 64 MB stack (main's klk does too; 128 MB takes it). This is edge.KNOWN's entry
+    on sh2. Three message sites aren't reached (parser's interrupt name, regions.rs:649 and
+    traits.rs:2527). The two new test files moved the seeded mutant sample, and KF1's mutants
+    reach all three with kf2's klc.
+  - **kits** (built, not run; no board): board.sh 2128 programs, plain and --checked; bare-metal 12
+    demos, plain and --checked; board-native.sh. All built with exit status 0.
+- **Checks after KF2's review** (KF2-fix 1-3, kf2 8c697d5 against main 1bdd93a; the review: 0
+  BLOCKER, 1 MAJOR, 4 MINOR, 2 NIT, all addressed):
+  - **depth table** (the review's depth.py, `build --emit-ll`): `=> match` 510 (main crashed at
+    ~12,000); `=> {`, `=> if`, `{ match`, `=> { let ..; match` 509 and `=> loop { break` 170, main's.
+  - **cmp**: 3075 programs, 18,363 builds. On main's tree, 0 newly refused, 0 IR differences, 0
+    diagnostics changes. Newly refused, all extra probes or KF2's tests, each deliberate: the bare
+    `=> match` nested 511 deep and more (nest_match_arm_deep.kl, arm_511, e_match511, m512, m2500:
+    KF2-2) and casts chained 16,385 and 20,000 deep (KF2-3). Diagnostics differ besides: and_16385,
+    and_20000, bits_16385, mc_16385, deep30000, long_add, m12000 crashed on main and are refused
+    cleanly; cm12000, tall_add, tall_call and try_16385 crashed on main and compile. The review's
+    armblk_255/509 and arm_510 are identical to main's. Run output: the same 11 as before.
+  - **ulimit -v** (40,000 to 4,000,000 KB and none; hello world, 16,384 `+`s and method calls, fmt and
+    dump-hir of them, 16,385 calls, 100,000 `+`s and parens, 505 `match`es in arm blocks, the
+    review's p4 x_parens and x_fors): no stack overflow in release at any limit, hello world builds
+    at every limit, and a chain over the stack's limit is refused ("more than 2446 levels" at
+    250,000, 3253 at 300,000, 14,543 at 1,000,000, 64 on the main thread); the review's heavier
+    probes run out of heap (an abort, as on main) at 40,000 and 160,000. In debug no stack overflow
+    from 230,000 up, though at 230,000 even small programs run out of heap; below about 224 MB a
+    debug klc runs on the main thread, where deep nesting overflows (above). The main-thread path
+    assumes 8 MB; under a smaller `ulimit -s` it overflows sooner (4 MB: 509 arm blocks; 2 MB: 510
+    parens). Scaling the 512-level nesting limit to the stack, as the height is, would close both
+    (the fix check's NITs 1 and 2; not done).
+  - **suites**: release and debug, 15,868 passed, 0 failed; ir.sums unchanged.
+  - **kits**: board.sh 2134 programs, plain and --checked; bare-metal 12, plain and --checked;
+    board-native.sh: all exit status 0.
+  - **oracle** (`--coverage-exit`): 49,069 comparisons, 2 differ, both `ast` of SH3d1 review probes
+    where klk overflows its 64 MB stack on a long method chain (cm12000 and the new cm8000; main's
+    klk too; 128 MB takes them). Four message sites aren't reached, all for the mutant sample, which
+    the new tests moved (KF1's mutants reach each with kf2's klc: the parser's interrupt name and
+    `extern fn` without a body, regions.rs:649, traits.rs:2527). klk's dump-ast equals klc's on 56
+    probes (the review's p3, the arm-depth shapes, the new tests), the new help included.
+
+- **KF2 merged 2026-12-10** (main merged kf2 725c3df; the section above): klc crashes and blow-ups found by the self-hosting work, under Graham's decision of 2026-12-09:
+  - **the built review and fix check** (~/.cache/kl-kf2-review/review.md): round 1 0 BLOCKER, 1 MAJOR (KF2-2 halved the limit for block-bodied arms), 4 MINOR, 2 NIT; fix check 0, 0, 0, 3 NIT (recorded above), verdict mergeable;
+  - **the delta board** (725c3df against 1bdd93a): 4 changed programs, 8/8 plain, 8/8 checked; native 7/7;
+  - **after the merge** (klk from 863ebc3, klc-kf2-8c697d5): oracle all forms with mutants, 57,713 comparisons: tokens, modules, merged, sigs all equal; ast 1 differs (cm8000, klk's 64 MB stack, as cm12000); hir 417,883 functions compared, 0 differ, 3 inputs differ, none from KF2: a review probe whose klc dump timed out under load, a mutant where klk misses "a range bound must be an integer" (SH2's), and closures_capture.kl under KLC_NO_I_LIBS (a nested closure klk doesn't list; klc's dump is identical with main's klc and klk's is unchanged from 74b01a3: SH2's); 4 message sites unreached (the mutant sample moved; KF1's mutants reach them); KNOWN deep30000 and m12000 are now equal (stale entries, SH2's to drop); `stages.py lower --every 5 --seeds 1,2` 682 compared, 0 differ; round trip `--every 10` 1,476 equal;
+  - **for the SH builders:** klk/tools/stage-edge/match6000.kl and nmatch6000.kl nest a bare `=> match` 6,000 deep, which klc now refuses (KF2-2), so `klc fmt --check klk` reports them (SH3's: a 509-deep version and a refusal case); klk's types.kl `view_targets` needs KF2-1's memo; klk's dump.kl and parser need a bigger stack or less per level for 16,384-long chains; edge.KNOWN: add ast cm8000, drop the stale entries.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
@@ -3629,7 +3793,8 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   filters 1.2 s, 14 3.0 s, 16 6.7 s, 17 12.5 s, 18 26.1 s; release klc 16 1.2 s, 17 1.8 s, 18 3.7 s
   (main's 1.2, 1.75, 2.9 s). Mono's nesting limit of 18 bounds it, and
   fail/lt2w_fr1_g07_deep_ro_filters.kl is exactly 18 deep: the debug suite gives tests/fail 90 s
-  (KF1), not 30. Not fixed; for Graham (a KF2, perhaps).
+  (KF1), not 30. **Fixed in KF2** (KF2-1, "Fixed during self-hosting (KF2)" in §1h): `view_targets`
+  keeps its answers for its outermost call; 18 filters 0.2 s in debug.
 - **Errors that hid each other** (main's, found by milestone TH's fifth
   verification; plan §31.6): `Loans::run` drops an error that another
   hides (`same`, `here` by priority, `mutual` by order), and three errors
