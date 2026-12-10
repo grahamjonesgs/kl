@@ -354,8 +354,7 @@ fn repository_formats_idempotently() {
     // On klc's own stack, as `klc fmt` runs (main.rs `STACK`): it formats
     // every tests/ file, and tests/run/lt2u_fr3_g*'s types nested 300 deep
     // are too deep for a test thread's 2 MB in a debug build.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(repository_formats_idempotently_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(repository_formats_idempotently_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
@@ -459,8 +458,7 @@ fn fuzz_mutations() {
     // On klc's own stack, as `klc fmt` runs (main.rs `STACK`): it formats
     // every tests/ file, and tests/run/lt2u_fr3_g*'s types nested 300 deep
     // are too deep for a test thread's 2 MB in a debug build.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_mutations_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(fuzz_mutations_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }

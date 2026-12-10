@@ -619,8 +619,7 @@ mod tests {
         // On klc's own stack, as klc compiles (main.rs `STACK`):
         // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a
         // test thread's 2 MB in a debug build.
-        let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(regions_change_no_ir_on_klc_stack).unwrap();
-        if let Err(e) = t.join() {
+        if let Err(e) = crate::on_klc_stack(regions_change_no_ir_on_klc_stack) {
             std::panic::resume_unwind(e);
         }
     }

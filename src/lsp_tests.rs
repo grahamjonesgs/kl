@@ -485,8 +485,7 @@ fn rename_keeps_the_program() {
     // with KL_RENAME_ALL=1 it takes every tests/run file, and
     // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
     // thread's 2 MB in a debug build.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(rename_keeps_the_program_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(rename_keeps_the_program_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
@@ -515,8 +514,7 @@ fn rename_to_other_names() {
     // with KL_RENAME_ALL=1 it takes every tests/run file, and
     // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
     // thread's 2 MB in a debug build.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(rename_to_other_names_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(rename_to_other_names_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
@@ -618,8 +616,7 @@ fn fuzz_every_position() {
     // On klc's own stack, as the language server runs (main.rs `STACK`):
     // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
     // thread's 2 MB in a debug build.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_every_position_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(fuzz_every_position_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
@@ -649,8 +646,7 @@ fn fuzz_broken_text() {
     // On klc's own stack, as the language server runs (main.rs `STACK`):
     // a broken tests/run/const_chain.kl evaluates its 2000 constants depth
     // first, too deep for a test thread's 2 MB.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(fuzz_broken_text_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(fuzz_broken_text_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
@@ -1414,8 +1410,7 @@ fn same_def_maps_each_definition() {
     // with KL_RENAME_ALL=1 it takes every tests/run file, and
     // tests/run/lt2u_fr3_g*'s types nested 300 deep are too deep for a test
     // thread's 2 MB in a debug build.
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(same_def_maps_each_definition_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(same_def_maps_each_definition_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
@@ -1452,8 +1447,7 @@ fn declarations_are_unique() {
     // too deep for a test thread's 2 MB in a debug build (main's checker
     // overflows the same way on it), and so are tests/run/lt2u_fr3_g*'s
     // types nested 300 deep (main's programs).
-    let t = std::thread::Builder::new().stack_size(crate::STACK).spawn(declarations_are_unique_on_klc_stack).unwrap();
-    if let Err(e) = t.join() {
+    if let Err(e) = crate::on_klc_stack(declarations_are_unique_on_klc_stack) {
         std::panic::resume_unwind(e);
     }
 }
