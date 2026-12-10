@@ -3598,6 +3598,12 @@ decision of 2026-12-09 (as KF1), each with a regression test.
     `extern fn` without a body, regions.rs:649, traits.rs:2527). klk's dump-ast equals klc's on 56
     probes (the review's p3, the arm-depth shapes, the new tests), the new help included.
 
+- **KF2 merged 2026-12-10** (main merged kf2 725c3df; the section above): klc crashes and blow-ups found by the self-hosting work, under Graham's decision of 2026-12-09:
+  - **the built review and fix check** (~/.cache/kl-kf2-review/review.md): round 1 0 BLOCKER, 1 MAJOR (KF2-2 halved the limit for block-bodied arms), 4 MINOR, 2 NIT; fix check 0, 0, 0, 3 NIT (recorded above), verdict mergeable;
+  - **the delta board** (725c3df against 1bdd93a): 4 changed programs, 8/8 plain, 8/8 checked; native 7/7;
+  - **after the merge** (klk from 863ebc3, klc-kf2-8c697d5): oracle all forms with mutants, 57,713 comparisons: tokens, modules, merged, sigs all equal; ast 1 differs (cm8000, klk's 64 MB stack, as cm12000); hir 417,883 functions compared, 0 differ, 3 inputs differ, none from KF2: a review probe whose klc dump timed out under load, a mutant where klk misses "a range bound must be an integer" (SH2's), and closures_capture.kl under KLC_NO_I_LIBS (a nested closure klk doesn't list; klc's dump is identical with main's klc and klk's is unchanged from 74b01a3: SH2's); 4 message sites unreached (the mutant sample moved; KF1's mutants reach them); KNOWN deep30000 and m12000 are now equal (stale entries, SH2's to drop); `stages.py lower --every 5 --seeds 1,2` 682 compared, 0 differ; round trip `--every 10` 1,476 equal;
+  - **for the SH builders:** klk/tools/stage-edge/match6000.kl and nmatch6000.kl nest a bare `=> match` 6,000 deep, which klc now refuses (KF2-2), so `klc fmt --check klk` reports them (SH3's: a 509-deep version and a refusal case); klk's types.kl `view_targets` needs KF2-1's memo; klk's dump.kl and parser need a bigger stack or less per level for 16,384-long chains; edge.KNOWN: add ast cm8000, drop the stale entries.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
