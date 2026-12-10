@@ -522,13 +522,19 @@ def main():
                 test += var[5:].split()
             elif var:
                 e[var] = '1'
-            r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e)
+            # (klc's runs get 10 minutes: a deep review probe under load
+            # took more than one, and the digests' full dump then went
+            # unread, reported as "klc's tags are unknown". A timeout is
+            # reported as a timeout.)
+            r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e, timeout=600)
             r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack)
             # (R2's tags of a built-in function klk leaves pending: from a
             # full dump, learnt once per digest.)
             if r1[0] in (0, 1) and r2[0] in (0, 1) and hirform.digests_needed(r1[1], r2[1]):
-                full = run([a.klc, 'dump-hir'] + test + [f], e)
-                if full[0] != 'timeout':
+                full = run([a.klc, 'dump-hir'] + test + [f], e, timeout=600)
+                if full[0] == 'timeout':
+                    r1 = ('timeout',) + tuple(r1[1:])
+                else:
                     hirform.learn_digests(full[1])
             return j, r1, r2
         if form == 'sigs':

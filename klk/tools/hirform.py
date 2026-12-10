@@ -165,8 +165,19 @@ def compare(klc_out, klk_out, stats=None):
     tb = all_tags(full, source=False)
     checked = set()
     st = stats if stats is not None else {}
+    # (A closure klc made in a function klk leaves pending: klk numbers
+    # every closure of the source, klc only those it makes (one whose
+    # parameter's type it can't infer isn't), so the names of the rest
+    # needn't agree: left out. tests/run/closures_capture.kl under
+    # KLC_NO_I_LIBS, the merge of main 22c80ac's follow-ups.)
+    kpend = {x[0] for x in k.values() if x[2] is not None}
+    def in_pending(name):
+        root = name.split('.{closure#', 1)[0] + '"'
+        return root in kpend
     for i in sorted(set(c) | set(k)):
         x, y = c.get(i), k.get(i)
+        if y is None and x is not None and '{closure#' in x[0] and in_pending(x[0]):
+            continue
         if x is None or y is None:
             out.append(f'fn {i}:\n    klc: {x and x[1][:300]}\n    klk: {y and y[1][:300]}')
             continue

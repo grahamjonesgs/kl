@@ -3332,22 +3332,24 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **deferred to SH2b1's merge:** MINOR 1 (hirio's RegAccess use follows sh2's `(lo, width)`: lo = klc's .0, width = .1), MINOR 6 (the dumphir cross-check as a gate; run once at that merge and recorded here), NITs 1, 2, 4 (types.K_*, lt2x_now into hir.kl, one printer or two);
   - **follow-ups, SH3a1-f:** the `Type.Erased` probe in stage-edge and §21's text; the plans digest under seeds (diagnostic only).
 
-### For a klc fix stream (KF2): klc crashes found by the self-hosting work
+### For a later klc fix stream: found by the self-hosting work
 
-Graham's rule (2026-12-09): a klc crash goes to a klc fix stream, not to klk. Not fixed yet; the
-oracle's KNOWN (klk/tools/edge.py) lists them, and checks that they still differ.
+Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not to klk.
 
-- **klc's checker overflows its stack on deep left spines and unguarded nestings** (the SH2b1 built
-  review's MINOR 6, the SH3d1 review's MINOR 3): parser.rs's `nested` (MAX_NESTING 512, KF1 counts
-  patterns too) isn't entered for a left-nested binary chain (`Parser::binary` builds it in a
-  loop), a postfix (method-call) chain, or a block-like match arm body (`match_arm` calls
-  `block_like()` directly). klc's parser takes 30,000 left-nested `+` (SH3a1 review probe
-  deep30000.kl), a 12,000-long method chain (cm12000.kl) and 12,000 nested `match`es (m12000.kl),
-  then `klc build` and `klc dump-hir` **abort** ("thread has overflowed its stack", exit 134): a
-  crash, not a diagnostic. klc accepts a match nested 800 deep. The fix is to count those levels
-  (which newly refuses programs past 512: a governing-rule item, checked with cmp.py) or to make the
-  checker iterate the left spine. It also bounds what SH4 must match on klk's stack: klk's own
-  parser segfaults on the same three (a bare SIGSEGV on 64 MB), §1h item 21's family.
+- *(Fixed in KF2, main 22c80ac: "Fixed during self-hosting (KF2)" below.)* klc's stack overflows
+  on deep left spines and unguarded nestings (deep30000.kl, cm12000.kl, m12000.kl: the SH2b1 built
+  review's MINOR 6, the SH3d1 review's MINOR 3). The oracle's KNOWN keeps only cm12000.kl's and
+  cm8000.kl's ast form: klk's `dump-ast` printer recurses once per call of a method chain and
+  overflows its 64 MB stack; klk parses and checks them (the hir form is equal).
+- **klc's check is exponential in a generic instance nested in a signature** (found at SH2b1's
+  follow-ups, porting KF2-1's memo): `struct W<T> { a: T, b: T }` and `fn f(x: W<W<...<*const
+  i64>...>>)` nested n deep: `klc dump-hir --sigs` takes 0.01 s, but the full check (hook A) 0.04 s
+  at n = 16, 0.14 s at 18, 0.56 s at 20 and 11.2 s at 24 (x2 per level; release klc 22c80ac).
+  perf: types.rs `view_writes` (with its VW stack's `Type` comparisons), the same double walk
+  KF2-1 removed from `view_targets`; the same memo would fix it. klk prints the same HIR in
+  0.01 s (its types are interned ids, compared in O(1); klk/types.kl's `view_writes` has the same
+  shape, so it takes the memo with klc's). Probe ~/.cache/kl-sh2-tmp/probes/klc_slow_w2_24.kl. Not fixed; for Graham (a KF3,
+  perhaps). The oracle's edge file vt_nested_w18.kl stays at 18 levels.
 
 ### Fixed during self-hosting (KF1)
 

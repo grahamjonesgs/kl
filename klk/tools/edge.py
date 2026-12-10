@@ -362,6 +362,28 @@ SH2B1 = {
 }
 FILES.update(SH2B1)
 
+# The follow-ups of main 22c80ac's merge: mutant Q's `[dyn]str` refusals,
+# each alone in a function (the SH2b1 review's p/dynstr_alone.kl); and
+# four message sites the seeded mutants reached only by chance: the
+# interrupt's name and an `extern fn`'s `;` (parser.rs), two lifetimes
+# given one (regions.rs), type arguments of a trait that takes none
+# (traits.rs).
+FOLLOW = {
+    'b1_dynstr_alone.kl': ('struct H { x: i64 }\nfn f(ws: [dyn]str) -> i64 {\n    var v = ws;\n    let s = v.pop();\n    1\n}\n'
+                           'fn g(hs: [dyn]*const H) -> i64 {\n    var v = hs;\n    v.swap_remove(0);\n    2\n}\n'
+                           'fn h(ws: [dyn]str, xs: [dyn]str) -> i64 {\n    var v = ws;\n    v.extend_from_slice(xs[..]);\n    3\n}\n'
+                           'fn main() {\n    var ws: [dyn]str = [];\n    ws.push("a");\n    print(f(ws), "\\n");\n}\n'),
+    'site_interrupt_name.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0; }\ninterrupt D.5 { }\nfn main() {}\n',
+    'site_extern_semi.kl': 'extern fn f() -> i64 5\nfn main() {}\n',
+    'site_extern_body.kl': 'extern fn f() -> i64 { 5 }\nfn main() {}\n',
+    'site_two_lifetimes.kl': "struct P<'a, 'b> { x: str<'a>, y: str<'b> }\nfn f(p: P<'static>) -> i64 { 1 }\nfn main() {}\n",
+    # (KF2-1's memo, ported to klk's view_targets: an instance nested 18
+    # deep in a signature, each level holding its argument twice.)
+    'vt_nested_w18.kl': 'struct W<T> { a: T, b: T }\nfn f(x: W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<*const i64>>>>>>>>>>>>>>>>>>) -> i64 { 1 }\nfn main() { print(1, "\\n"); }\n',
+    'site_trait_no_targs.kl': 'trait T { fn f(self) -> i64; }\nstruct S { n: i64 }\nimpl T<i64> for S { fn f(self) -> i64 { self.n } }\nfn main() {}\n',
+}
+FILES.update(FOLLOW)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
@@ -403,19 +425,14 @@ def write_all(dest):
 # The harness reports them apart, and fails if one stops differing (the
 # record would be stale).
 KNOWN = {
-    # (KF1 cleared huge*.kl and nest_pattern_25000.kl.) Three inputs
-    # deeper than klc's 512-level guard reaches (expression depth has no
-    # guard; a block-like match arm body and a postfix chain aren't
-    # counted): klc's parser takes them, klk's doesn't on its 64 MB stack
-    # (§1h item 21's family); and klc's checker itself aborts on them, "thread
-    # has overflowed its stack": a klc crash, for a klc fix stream (KF2),
-    # not klk's (the SH2b1 built review's MINOR 3 and MINOR 6; OPEN_ITEMS).
-    # deep30000.kl is an SH3a1 review probe, cm12000.kl and m12000.kl the
-    # SH3d1 review's.
-    ('ast', 'deep30000.kl'): "klk's stack: 64 MB doesn't take 30,000 left-nested `+` (deep10000.kl is equal), klc's parser does (§1h item 21's family)",
-    ('hir', 'deep30000.kl'): "a klc crash (KF2): klc's checker aborts (-6, its stack overflowed) on 30,000 left-nested `+`; klk segfaults (-11) too",
-    ('ast', 'cm12000.kl'): "klk's stack: 64 MB doesn't take a 12,000-long method chain, klc's parser does (§1h item 21's family)",
-    ('hir', 'cm12000.kl'): "a klc crash (KF2): klc's checker aborts (-6, its stack overflowed) on a 12,000-long method chain",
-    ('ast', 'm12000.kl'): "klk's stack: 64 MB doesn't take 12,000 nested `match`es, klc's parser does (§1h item 21's family)",
-    ('hir', 'm12000.kl'): "a klc crash (KF2): klc's checker aborts (-6, its stack overflowed) on 12,000 nested `match`es",
+    # (KF1 cleared huge*.kl and nest_pattern_25000.kl; KF2, merged at main
+    # 22c80ac, deep30000.kl and m12000.kl, and klc's crashes on them: a
+    # bare `=> match` arm is a nesting level, and chains have a height
+    # limit, 16,384.) cm12000.kl and cm8000.kl, the SH3d1 review's probes,
+    # are method chains under that limit: klc and klk parse and check them
+    # alike (the hir form is equal), but klk's `dump-ast` printer recurses
+    # once per call of the chain and overflows klk's 64 MB stack (SIGSEGV),
+    # where klc's prints them (§1h item 21's family).
+    ('ast', 'cm12000.kl'): "klk's AST printer: 64 MB doesn't take a 12,000-long method chain (klk parses and checks it: the hir form is equal), klc's does",
+    ('ast', 'cm8000.kl'): "klk's AST printer: 64 MB doesn't take an 8,000-long method chain (klk parses and checks it: the hir form is equal), klc's does",
 }
