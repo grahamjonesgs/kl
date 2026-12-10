@@ -9,8 +9,11 @@ against klk's, function by function.
   one than the step being built (`BUILT`).
 - The diagnostics pushed while a function was checked (`items`, R3) are
   compared for each function klk checks, in order, every field.
-- Globals, handlers, associated constants, the item passes and the tables
-  are b2's, SH4b's and SH2d's: not compared yet.
+- Each top-level variable klk checks must print klc's `global` line, and
+  its item's diagnostics are compared (SH2b2); one klk leaves pending is
+  gated by its line's tags, as a function is.
+- Handlers, associated constants, the item passes and the tables are
+  SH4b's and SH2d's: not compared yet.
 """
 import re
 import threading
@@ -83,6 +86,26 @@ def parse(text):
             elif l == 'sites':
                 break
     return {k: (v[0], '\n'.join(v[1]), v[2]) for k, v in fns.items()}, diags, items
+
+
+GL = re.compile(r'^global (\d+) (.*)$')
+GL_C = re.compile(r'\bT\[(?!(?:Option|Result)<)[^\]\[<(]*<')
+
+
+def globals_of(text):
+    """Hook A's `global N ...` lines: {N: the rest}."""
+    if isinstance(text, bytes):
+        text = text.decode(errors='replace')
+    a = text.find('\nhook A\n')
+    if a < 0:
+        return {}
+    e = text.find('\ndiagnostics\n', a)
+    out = {}
+    for l in text[a + 8:e if e >= 0 else len(text)].split('\n'):
+        m = GL.match(l)
+        if m:
+            out[int(m.group(1))] = m.group(2)
+    return out
 
 
 def fnv(b):
@@ -171,6 +194,10 @@ def compare(klc_out, klk_out, stats=None):
     # needn't agree: left out. tests/run/closures_capture.kl under
     # KLC_NO_I_LIBS, the merge of main 22c80ac's follow-ups.)
     kpend = {x[0] for x in k.values() if x[2] is not None}
+    # (A function that uses a top-level variable klk leaves pending is
+    # pending that variable's step: the variable's own line is gated
+    # below. tests/fail/lt3b_m5_closure_global.kl, SH2b2.)
+    gpend_k = {i: v[len('pending '):] for i, v in globals_of(klk_out).items() if v.startswith('pending ')}
     def in_pending(name):
         root = name.split('.{closure#', 1)[0] + '"'
         return root in kpend
@@ -189,6 +216,8 @@ def compare(klc_out, klk_out, stats=None):
         if y[2] is not None:
             why = y[2]
             t = _digest_tags.get(dm.group(1)) if dm else tg.get(x[0])
+            if t is not None and gpend_k:
+                t = set(t) | {gpend_k[int(g)] for g in re.findall(r'@\d+-\d+ G(\d+)\)', x[1]) if int(g) in gpend_k}
             st['pend'] = st.get('pend', 0) + 1
             st['pend ' + why] = st.get('pend ' + why, 0) + 1
             n0 = len(out)
@@ -241,8 +270,51 @@ def compare(klc_out, klk_out, stats=None):
     for a_, b_ in i2.values():
         inside.update(range(a_, b_))
     st['diag outside'] = st.get('diag outside', 0) + sum(1 for n in range(len(d2)) if n not in inside)
-    for key in sorted(checked):
-        lab = 'fn ' + key[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+    # The top-level variables (SH2b2): each global klk checks must print
+    # klc's line, and its item's diagnostics are compared; one klk leaves
+    # pending is gated as a function is, by its line's tags.
+    g1, g2 = globals_of(full), globals_of(klk_out)
+    gsite = tags.fn_site_tags(full, 'let|global|extern')
+    labels = []
+    for i in sorted(set(g1) | set(g2)):
+        a, b = g1.get(i), g2.get(i)
+        if a is None or b is None:
+            out.append(f'global {i}:\n    klc: {a and a[:300]}\n    klk: {b and b[:300]}')
+            continue
+        if b.startswith('pending '):
+            why = b[len('pending '):]
+            st['gpend'] = st.get('gpend', 0) + 1
+            st['gpend ' + why] = st.get('gpend ' + why, 0) + 1
+            t = {s_ for s_, rx in tags.FN_RULES if rx.search(a)}
+            # (A generic enum's instance, not Option's or Result's: the
+            # value's inference is generic.rs's, c's. A function's line
+            # has its source's tags too; a global's has only this.)
+            if GL_C.search(a):
+                t.add('c')
+            # (Its item's diagnostics' sites, as a function's: klc's line of
+            # a variable whose value it refused shows nothing.)
+            m = re.match(QS, a)
+            if m:
+                name = m.group(0)[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+                t |= gsite.get(name, set())
+            e = re.search(r' init \(Int :\{error\} @(\d+)-(\d+) 0\)$', a)
+            if e:
+                t |= tags.global_source_tags(full, int(e.group(1)), int(e.group(2)))
+            if why not in tags.STEPS or tags.STEPS.index(why) <= tags.STEPS.index(BUILT):
+                out.append(f'global {i}: pending {why}, not a later step than {BUILT}')
+            elif not any(s_ in tags.later_or_equal(why) for s_ in t):
+                out.append(f'global {i}: pending {why}, but its tags are {sorted(t) or "none"}:\n    klc: {a[:300]}')
+            continue
+        st['global'] = st.get('global', 0) + 1
+        if a != b:
+            st['global differ'] = st.get('global differ', 0) + 1
+            out.append(f'global {i}:\n    klc: {a[:500]}\n    klk: {b[:500]}')
+            continue
+        m = re.match(QS, a)
+        if m:
+            name = m.group(0)[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+            labels += ['let ' + name, 'global ' + name, 'extern ' + name]
+    for lab in [('fn ' + key[1:-1].replace('\\"', '"').replace('\\\\', '\\')) for key in sorted(checked)] + labels:
         r1, r2 = i1.get(lab), i2.get(lab)
         xs = d1[r1[0]:r1[1]] if r1 else []
         ys = d2[r2[0]:r2[1]] if r2 else []

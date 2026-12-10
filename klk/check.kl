@@ -28,6 +28,7 @@ use cover;
 use dump;
 use traits;
 use jlib;
+use cabi;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -173,8 +174,22 @@ pub struct Ck {
     /// The place an assignment writes is a field: a union's is written,
     /// not read (milestone Q2).
     union_store: bool,
+    /// `range_adapters`: the spans of the `.rev()` and `.step_by(k)` calls
+    /// at the top of the `for` sequence being checked, and those found on
+    /// a range (the loop's adapters, innermost first; `tree.range_ops`).
+    adapter_spans: [dyn]Span,
+    adapter_ops: [dyn]i64,
     /// coverage.rs's patterns and step count.
     cov: cover.Cov,
+    /// The top-level variables as checked (the global loop's), and the
+    /// later step each waits for (empty: none).
+    globals_out: [dyn]Option<hir.Global>,
+    gpend: [dyn]String,
+    /// `ConstState` of each (0 Todo, 1 Busy, 2 Done), `const_stack`,
+    /// `const_pre`.
+    consts: [dyn]i64,
+    const_stack: [dyn]i64,
+    const_pre: [dyn]i64,
 }
 
 impl Ck {
@@ -510,12 +525,36 @@ pub fn copy_i64s(xs: []const i64) -> [dyn]i64 {
 /// check.rs's `check`, to hook A: the functions (globals, handlers and
 /// associated constants are b2's and SH4b's).
 pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
-    let opts = c.g.opts;
+    var ck = new_ck(c.g, diags, src, c.regions);
+    // (From here the checker works lengths out itself: `give_lens`.)
+    ck.g.len_hook = None;
+    ck.check_globals();
+    ck.global_closures();
+    ck.functions();
+    ck.handlers();
+    ck.closure_bodies();
+    ck
+}
+
+/// What the names step's constant evaluations (`len_hook`) leave for the
+/// checker: the tree they made and the constants worked out.
+struct Pre {
+    hir: Hir,
+    globals_out: [dyn]Option<hir.Global>,
+    gpend: [dyn]String,
+    consts: [dyn]i64,
+}
+
+/// (At most one: `len_hook` leaves it, the next `new_ck` takes it.)
+var PRE: [dyn]Pre = [];
+
+fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> Ck {
+    let opts = g.opts;
     var ck = Ck {
-        g: c.g,
+        g: g,
         diags: diags,
         hir: Hir.new(),
-        regions: c.regions,
+        regions: regions,
         opts: opts,
         f: new_fs(0),
         funcs: [],
@@ -527,13 +566,40 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
         no_raw_view_warning: false,
         take_arg: false,
         union_store: false,
+        adapter_spans: [],
+        adapter_ops: [],
         cov: cover.Cov.new(),
+        globals_out: [],
+        gpend: [],
+        consts: [],
+        const_stack: [],
+        const_pre: [],
     };
-    ck.global_closures();
-    ck.functions();
-    ck.handlers();
-    ck.closure_bodies();
+    var pre = take(&PRE);
+    if let Some(p) = pre.pop() {
+        ck.hir = p.hir;
+        ck.globals_out = p.globals_out;
+        ck.gpend = p.gpend;
+        ck.consts = p.consts;
+    }
     ck
+}
+
+/// names' `len_hook`: a non-literal array length met while the names are
+/// collected, checked and folded by a checker of its own (klc's
+/// `Globals::array_len` makes a FnChecker), whose tree and constants are
+/// kept for the checker proper (`PRE`).
+pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
+    var ck = new_ck(take(g), take(diags), diag.Source.new(), []);
+    ck.g.len_hook = None;
+    let r = ck.array_len_ck(e);
+    ck.g.len_hook = Some(len_hook);
+    *g = take(&ck.g);
+    *diags = take(&ck.diags);
+    var pre: [dyn]Pre = [];
+    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts) });
+    PRE = pre;
+    r
 }
 
 /// Where a checked value goes (klc's `Dest`), for the read-only messages.
@@ -690,8 +756,16 @@ impl Ck {
                 self.hir.exprs[x].ty = want;
                 return x;
             }
-            hir.ExprKind.Match(_, _) => {
-                self.pending("b2");
+            hir.ExprKind.Match(_, arms) => {
+                for i in 0..arms.len {
+                    let a = self.hir.ids[arms.start + i];
+                    let body = self.hir.arms[a].body;
+                    if self.ty_of(body) != types.NEVER {
+                        let nb = self.lend(body, want, copy_dest(&d));
+                        self.hir.arms[a].body = nb;
+                    }
+                }
+                self.hir.exprs[x].ty = want;
                 return x;
             }
             _ => {}
@@ -1545,13 +1619,19 @@ impl Ck {
     pub fn require_int(var self, x: i64, span: Span, what: str) {
         let t = self.ty_of(x);
         if !self.g.tys.is_int(t) && !self.g.tys.is_flexible(t) {
-            if let Type.Struct(_) = self.g.tys.ty(t) {
-                if what == "an index" {
-                    // (A range value as an index: b2's ranges.)
-                    self.pending("b2");
+            var d = Diag.error(span, format(what, " must be an integer, found ", self.show(t)));
+            // A range value as an index: slicing takes its ends.
+            if what == "an index" {
+                if let Type.Struct(_) = self.g.tys.ty(t) {
+                    if let Some(ri) = self.range_receiver(t) {
+                        d = d.help(format(match ri.b {
+                            types.BuiltinStruct.Range => "slice with the range's ends: `xs[r.start..r.end]`",
+                            types.BuiltinStruct.RangeInclusive => "slice with the range's ends: `xs[r.start()..=r.end()]`",
+                        }));
+                    }
                 }
             }
-            self.error(span, format(what, " must be an integer, found ", self.show(t)));
+            self.diags.push(d);
         }
     }
 
@@ -1609,11 +1689,13 @@ impl Ck {
             None => -1,
         };
         let sc = names.Scope { params: pl, self_ty: st, behind_ptr: false };
+        let given = self.give_lens(lens[..]);
         let saved = self.g.tys.pend;
         self.g.tys.pend = types.Pend.No;
         let t = self.g.resolve_in(te, sc, &self.diags);
         let p = self.g.tys.pend;
         self.g.tys.pend = saved;
+        self.take_lens(given[..]);
         match p {
             types.Pend.Dyn => self.pending("SH4b"),
             types.Pend.Const => self.pending("b2"),
@@ -2199,9 +2281,6 @@ impl Ck {
                 self.expr_as(value, pt)
             }
             _ => {
-                if pt == types.F64 {
-                    self.pending("b2");
-                }
                 if !self.g.tys.is_int(pt) && pt != types.F64 {
                     self.error(span, format("`", sym, "=` needs an integer or f64, found ", self.show(pt)));
                 }
@@ -2518,10 +2597,8 @@ impl Ck {
             return self.bare_variant(ns, false, ast.List { start: 0, len: 0 }, expected, span);
         }
         let k = self.g.key_sym(ns, span);
-        if self.g.global_ids.get(&k).is_some() {
-            // (Globals: b2's.)
-            self.pending("b2");
-            return self.err(span);
+        if let Some(gp) = self.g.global_ids.get(&k) {
+            return self.global_ref(*gp, span);
         }
         if let Some(idp) = self.g.func_ids.get(&k) {
             let id = *idp;
@@ -2593,8 +2670,9 @@ impl Ck {
         } else if ns == "Self" {
             self.diags.push(Diag.error(span, format("`Self` names the type of an `impl` block, and this isn't in one")).help(format("write the type's name")));
         } else if types.Builtin.from_name(ns).is_some() {
-            // (`Option.Some(x)`: b2's.)
-            self.pending("b2");
+            let vs = if ns == "Option" { "`Some(x)` and `None`" } else { "`Ok(x)` and `Err(e)`" };
+            // (klc's quick fix, leaving out `Option.`, isn't in the dumps.)
+            self.diags.push(Diag.error(span, format("`", ns, "` is a type, not a value")).help(format("its variants are written bare: ", vs)));
         } else if let Some(d) = self.g.module_note(ns, span, "name") {
             self.diags.push(d);
         } else if !self.g.is_broken(k) {
@@ -3442,25 +3520,40 @@ impl Ck {
                 if r == e { t } else { self.g.tys.mk(Type.Ptr(r, View.Own)) }
             }
             Type.Struct(id) => {
-                if self.g.tys.structs[id].tuple {
-                    for f in self.g.tys.sfields(id) {
-                        if self.ro_type(f) != f {
-                            // (A tuple's read-only type: b2's tuples.)
-                            self.pending("b2");
-                        }
-                    }
+                if !self.g.tys.structs[id].tuple {
+                    return t;
                 }
-                t
+                let fs = self.g.tys.sfields(id);
+                var ro: [dyn]i64 = [];
+                var same = true;
+                for f in fs.iter() {
+                    let r = self.ro_type(*f);
+                    same = same && r == *f;
+                    ro.push(r);
+                }
+                if same {
+                    return t;
+                }
+                let l = self.g.tys.list(ro[..]);
+                let sid = self.g.tys.tuple(l);
+                self.g.tys.struct_ty(sid)
             }
             Type.Tagged(e) => {
-                if let Some(args) = self.g.tys.generic_args(e) {
-                    for a in args {
-                        if self.ro_type(a) != a {
-                            self.pending("b2");
-                        }
-                    }
+                let Some(gen) = self.g.tys.enums[e].generic else { return t };
+                let args = self.g.tys.elems(gen.args);
+                var ro: [dyn]i64 = [];
+                var same = true;
+                for a in args.iter() {
+                    let r = self.ro_type(*a);
+                    same = same && r == *a;
+                    ro.push(r);
                 }
-                t
+                if same {
+                    return t;
+                }
+                let l = self.g.tys.list(ro[..]);
+                let eid = self.g.tys.intern_enum(gen.b, l);
+                self.g.tys.tagged(eid)
             }
             _ => t,
         }
@@ -3700,7 +3793,14 @@ impl Ck {
             _ => false,
         };
         if is_field && self.g.tys.view_like(pt) && self.in_view_tuple(p) {
-            self.pending("b2");
+            // A view a tuple holds: the tuple's loans follow the variable;
+            // a pointer could store another.
+            let t = self.show(pt);
+            self.diags.push(
+                Diag.error(xspan, format("can't take a pointer to this ", t, ": it is part of a tuple that holds views, which is a view itself"))
+                .note(None, format(names.VIEW_STORAGE_NOTE))
+                .help(format("copy it instead (`let s = t.0;`), or assign to the element (`t.0 = ...`)")),
+            );
             return self.err(span);
         }
         if let hir.ExprKind.Field(b, _) = self.kind_of(p) {
@@ -4044,14 +4144,7 @@ impl Ck {
         }
         var len: Option<u64> = None;
         if self.local_free(n) {
-            let saved = self.g.tys.pend;
-            self.g.tys.pend = types.Pend.No;
-            len = self.g.array_len(n, &self.diags);
-            let p = self.g.tys.pend;
-            self.g.tys.pend = saved;
-            if p == types.Pend.Const {
-                self.pending("b2");
-            }
+            len = self.array_len_any(n);
         }
         var x = 0;
         var exp_elem: Option<i64> = None;
@@ -4428,12 +4521,8 @@ impl Ck {
             self.diags.push(d);
             return self.err(span);
         }
-        match self.g.tys.ty(at) {
-            Type.Struct(id) => if self.g.tys.structs[id].union {
-                self.pending("b2");
-                return self.err(span);
-            },
-            _ => {}
+        if self.union_compare(at, sym, span) {
+            return self.err(span);
         }
         match self.g.tys.comparable(at) {
             Err(types.Why.Closure(_)) => {
@@ -4986,6 +5075,23 @@ impl Ck {
         x
     }
 
+    /// cdata.rs `union_compare`: `==`, `!=` or an ordering of values of
+    /// type `t` holding a union: refused. True when reported.
+    fn union_compare(var self, t: i64, op: str, span: Span) -> bool {
+        let Some(u) = self.g.tys.holds_union(t) else { return false };
+        let is_union = match self.g.tys.ty(t) {
+            Type.Struct(id) => self.g.tys.structs[id].union,
+            _ => false,
+        };
+        let what = if is_union { format("the union `", u, "`") } else { format(self.show(t), ", which holds the union `", u, "`") };
+        self.diags.push(
+            Diag.error(span, format("`", op, "` can't compare ", what))
+            .note(None, format("a union doesn't know which of its fields it holds, so there is nothing to compare (as in Rust)"))
+            .help(format("compare the field you know it holds, in `unsafe`")),
+        );
+        true
+    }
+
     /// `union_access` (cdata.rs): reading a union's field, or pointing to
     /// it, needs `unsafe`; writing one (`store`) doesn't.
     fn union_access(var self, e: i64, field: ast.Ident, store: bool) {
@@ -5087,11 +5193,8 @@ impl Ck {
                 }
             }
         }
-        if self.builtin_receiver(bt).is_some() {
-            // (A call through an `Option`'s field: no such field.)
-            self.pending("b2");
-            return self.err(span);
-        }
+        // (An `Option`'s or `Result`'s: the enum arm below, whose message
+        // lists the methods, traits' too: c's.)
         match self.g.tys.ty(bt) {
             Type.Struct(id) => {
                 if self.g.tys.is_closure(bt) {
@@ -5177,7 +5280,11 @@ impl Ck {
             }
             Type.F64 if !call => {
                 let fname2 = format(self.text(field.name));
-                self.error(field.span, format("type f64 has no field `", fname2, "`"));
+                if hir.FloatOp.method(fname2[..]).is_some() {
+                    self.diags.push(Diag.error(field.span, format("`", fname2, "` is a method of f64, so it must be called: `.", fname2, "()`")).note(None, format("f64's methods aren't function values")));
+                } else {
+                    self.error(field.span, format("type f64 has no field `", fname2, "`"));
+                }
                 self.err(span)
             }
             _ => {
@@ -5222,7 +5329,7 @@ impl Ck {
             } else if ns == "Self" {
                 self.diags.push(Diag.error(name.span, format("`Self` names the type of an `impl` block, and this isn't in one")).help(format("write the type's name")));
             } else if ns == "Range" || ns == "RangeInclusive" {
-                self.pending("b2");
+                self.diags.push(builtin_range_struct(name, ns, false));
             } else if !self.g.is_broken(k) {
                 let keys = self.g.struct_ids.keys();
                 var ks: [dyn]i64 = [];
@@ -5242,10 +5349,6 @@ impl Ck {
         if self.g.tys.structs[id].params.len > 0 {
             // (A generic struct's instance: `infer`, c's.)
             self.pending("c");
-            return self.err(span);
-        }
-        if self.g.tys.structs[id].union {
-            self.pending("b2");
             return self.err(span);
         }
         let nf = self.g.tys.structs[id].fields.len;
@@ -5286,6 +5389,26 @@ impl Ck {
                 self.expr(fi.value, None);
             }
         }
+        // A union literal names exactly one field (Rust's E0784); the
+        // bytes past it are zero.
+        if self.g.tys.structs[id].union {
+            if nums.len != 1 && fields.len != 1 {
+                var fl: [dyn]String = [];
+                for f in self.g.tys.structs[id].fields.iter() {
+                    fl.push(f.name.clone());
+                }
+                let given = if fields.len == 0 { format("none") } else { format(fields.len) };
+                let sn = self.g.tys.structs[id].name.clone();
+                self.diags.push(
+                    Diag.error(span, format("a union literal names exactly one field, and this `", sn, "` literal names ", given))
+                    .note(None, format("a union holds one of its fields at a time; `", sn, "`'s are: ", names.join(fl[..], ", "))),
+                );
+            }
+            let uty = self.g.tys.struct_ty(id);
+            let ln = self.hir.list(nums[..]);
+            let lx = self.hir.list(xs[..]);
+            return self.mk(hir.ExprKind.StructLit(ln, lx), uty, span);
+        }
         var missing: String = [];
         var nmiss = 0;
         for i in 0..nf {
@@ -5316,25 +5439,20 @@ impl Ck {
     fn for_loop(var self, label: Option<ast.Ident>, pat: i64, iter: ast.ForIter, body: i64, span: Span) -> i64 {
         let pt = self.g.tree.pats[pat];
         var name: Option<ast.Ident> = None;
+        // A name (or `_`), or a pattern (`for$` holds the element,
+        // `for_pattern_body`).
+        var is_pat = false;
         match pt.kind {
             ast.PatKind.Bind(id) => name = Some(id),
             ast.PatKind.Wild => {}
-            _ => {
-                // (`for_pattern_body`: patterns are b2's.)
-                self.pending("b2");
-                return self.err(span);
-            }
+            _ => is_pat = true,
         }
-        let bind = match pt.kind {
-            ast.PatKind.Wild => false,
-            _ => true,
-        };
         let seq = match iter {
             ast.ForIter.Range(lo, hi, inclusive, ops) => {
                 let (a, b, ty) = self.range_bounds(lo, hi, None);
-                if ops.len > 0 {
+                if ops.len > 0 || is_pat {
                     let t = if self.g.tys.is_int(ty) { ty } else { types.ERROR };
-                    return self.stepped_range(label, pt, name, a, b, inclusive, ops, t, body, span);
+                    return self.stepped_range(label, pat, name, a, b, inclusive, ops, t, body, span);
                 }
                 self.f.scopes.push(collections.HashMap.new());
                 let vn = match name {
@@ -5352,11 +5470,23 @@ impl Ck {
             ast.ForIter.Each(x) => x,
         };
         let sspan = self.ast_span(seq);
+        // A range value: `for i in r`, `for i in r.rev().step_by(2)`:
+        // `range_method` takes these `.rev()` and `.step_by(k)` calls on a
+        // range as the loop's adapters.
+        let saved_spans = take(&self.adapter_spans);
+        let saved_ops = take(&self.adapter_ops);
+        self.adapter_spans = self.adapter_calls(seq);
         let s = self.expr(seq, None);
+        let ops = take(&self.adapter_ops);
+        self.adapter_spans = saved_spans;
+        self.adapter_ops = saved_ops;
         let st = self.ty_of(s);
-        if self.g.tys.range_of(st).is_some() {
-            self.pending("b2");
-            return self.err(span);
+        let st_ptr = match self.g.tys.ty(st) {
+            Type.Ptr(_, _) => true,
+            _ => false,
+        };
+        if self.range_receiver(st).is_some() && !st_ptr {
+            return self.range_value_loop(label, pat, s, ops[..], body, span);
         }
         if self.g.tys.is_raw(st) {
             self.raw_needs_unsafe(sspan, "loop over a raw slice");
@@ -5379,7 +5509,7 @@ impl Ck {
                 _ => false,
             };
             if seq_view && over {
-                return self.for_view(label, pt, name, s, t, vk, seq, body, span);
+                return self.for_view(label, pat, name, s, t, vk, seq, body, span);
             }
         }
         let elem = match self.g.tys.elem(st) {
@@ -5412,16 +5542,915 @@ impl Ck {
         }
         self.f.scopes.push(collections.HashMap.new());
         self.push_loop(label, "for", None);
-        let vn = match name {
-            Some(n) => n,
-            None => ast.Ident { name: self.g.sy.intern("_"), span: pt.span },
-        };
-        let id = self.declare(vn.name, elem, false, vn.span);
-        self.f.local_info[id].kind = LocalKind.Loop;
-        let blk = self.unit_block(body);
+        var id = 0;
+        var blk = 0;
+        if is_pat {
+            let (i2, b2) = self.for_pattern_body(pat, elem, body);
+            id = i2;
+            blk = b2;
+        } else {
+            let vn = match name {
+                Some(n) => n,
+                None => ast.Ident { name: self.g.sy.intern("_"), span: pt.span },
+            };
+            id = self.declare(vn.name, elem, false, vn.span);
+            self.f.local_info[id].kind = LocalKind.Loop;
+            blk = self.unit_block(body);
+        }
         self.f.loops.pop();
         self.f.scopes.pop();
         self.mk(hir.ExprKind.ForEach(id, s, blk), types.UNIT, span)
+    }
+
+    // ---- check.rs: the top-level variables (the global loop,
+    // `const_global`, `global`, `fold_const`) ----
+
+    /// The per-global tables, one entry for each global (the names step
+    /// may have begun them: `len_hook`).
+    fn size_globals(var self) {
+        while self.globals_out.len < self.g.globals.len {
+            self.globals_out.push(None);
+            self.gpend.push([]);
+            self.consts.push(0);
+        }
+    }
+
+    /// `Globals::array_len`'s checker part: the value of the non-literal
+    /// array length `e`, a constant integer expression evaluated as a
+    /// top-level initial value is (checked by a FnChecker of its own,
+    /// then folded), from 0 to MAX_LEN. None after an error (reported).
+    fn array_len_ck(var self, e: i64) -> Option<u64> {
+        self.size_globals();
+        let before = self.error_count();
+        let saved = take(&self.f);
+        self.f = new_fs(types.UNIT);
+        self.f.in_global = true;
+        self.f.scopes.push(collections.HashMap.new());
+        let x = self.expr(e, None);
+        let poisoned = self.f.poisoned;
+        let why = take(&self.f.pend);
+        self.f = saved;
+        if why.len > 0 {
+            // (What it uses waits for a later step: so does the length.)
+            self.pending(why[..]);
+            self.g.tys.pending(types.Pend.Const);
+            return None;
+        }
+        let xt = self.ty_of(x);
+        let span = self.ast_span(e);
+        if self.g.tys.contains_error(xt) || poisoned || self.error_count() > before {
+            return None;
+        }
+        let Some(t) = self.int_of(xt) else {
+            let msg = format("an array length must be an integer, found ", self.show(xt));
+            self.error(span, msg);
+            return None;
+        };
+        let v = match self.fold_const(x) {
+            Ok(y) => match self.hir.exprs[y].kind {
+                hir.ExprKind.Int(v) => v,
+                _ => return None,
+            },
+            Err((at, why2)) => {
+                self.error(at, format("an array length must be a constant", why2));
+                return None;
+            }
+        };
+        if t.signed() && (v as i64) < 0 {
+            self.error(span, format("an array length can't be negative (this one is ", v as i64, ")"));
+            return None;
+        }
+        let max: u64 = 9223372036854775807;
+        if v > max {
+            self.diags.push(Diag.error(span, format("the array length ", v, " is too large")).note(None, format("an array's `.len` is an i64, so the largest length is ", max)));
+            return None;
+        }
+        Some(v)
+    }
+
+    /// An array length in the checker: a literal by names' `array_len`,
+    /// else `array_len_ck`.
+    fn array_len_any(var self, e: i64) -> Option<u64> {
+        if self.literal_len(e) {
+            return self.g.array_len(e, &self.diags);
+        }
+        self.array_len_ck(e)
+    }
+
+    /// Is the array length `e` a literal (names' `array_len` takes it
+    /// as it is)?
+    fn literal_len(self, e: i64) -> bool {
+        match self.ast_kind(e) {
+            ast.ExprKind.Int(_) => true,
+            ast.ExprKind.Unary(ast.UnOp.Neg, y) => match self.ast_kind(y) {
+                ast.ExprKind.Int(_) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Work out the non-literal lengths `lens` for names' `array_len`
+    /// (`len_given`), in order; the ones given here, to take back.
+    fn give_lens(var self, lens: []const i64) -> [dyn]i64 {
+        var given: [dyn]i64 = [];
+        if !self.g.layouts_ready {
+            return given;
+        }
+        for e in lens {
+            if self.literal_len(e) || self.g.len_given.get(&e).is_some() {
+                continue;
+            }
+            let v = match self.array_len_ck(e) {
+                Some(n) => n as i64,
+                None => -1,
+            };
+            self.g.len_given.insert(e, v);
+            given.push(e);
+        }
+        given
+    }
+
+    fn take_lens(var self, given: []const i64) {
+        for e in given {
+            self.g.len_given.remove(&e);
+        }
+    }
+
+    /// `Globals::resolve_type` from the checker: its array lengths
+    /// worked out first.
+    fn resolve_type_g(var self, te: i64) -> i64 {
+        var lens: [dyn]i64 = [];
+        self.array_lens(te, &lens);
+        let given = self.give_lens(lens[..]);
+        let before = self.g.tys.pend;
+        self.g.tys.pend = types.Pend.No;
+        let t = self.g.resolve_type(te, &self.diags);
+        let p = self.g.tys.pend;
+        self.g.tys.pend = before;
+        self.take_lens(given[..]);
+        if p != types.Pend.No {
+            self.pending(pend_step(p));
+        }
+        t
+    }
+
+    /// check.rs's global loop: each top-level variable, in order (a `let`
+    /// by `const_global`, perhaps already; a `var` here).
+    fn check_globals(var self) {
+        let n = self.g.globals.len;
+        self.size_globals();
+        for k in 0..self.g.m.items.len {
+            let Item.Global(v) = self.g.m.items[k] else { continue };
+            let Some(idp) = self.g.global_ids.get(&v.name.name) else { continue };
+            let id = *idp;
+            if self.g.globals[id].span != v.name.span {
+                continue;
+            }
+            let key = format(self.g.sy.text(v.name.name));
+            let from = self.diags.list.len;
+            self.f = new_fs(types.UNIT);
+            let sp = self.item_pend(format("globalsig ", self.g.globals[id].name));
+            if self.g.globals[id].extern_ {
+                self.enter(format("extern ", key));
+                let gl = self.c_declaration(id);
+                self.globals_out[id] = Some(gl);
+                if sp != types.Pend.No {
+                    self.gpend[id] = format(pend_step(sp));
+                }
+            } else if !self.g.globals[id].mutable {
+                self.enter(format("let ", key));
+                if i64_in(self.g.early_consts[..], id) && self.const_global(id) {
+                    let Some(gl) = self.globals_out[id] else { continue };
+                    self.check_size(gl.ty, self.g.globals[id].span);
+                }
+                // (Not worked out: klc's loop keeps an error in its place.)
+                if !self.const_global(id) && self.gpend[id].len == 0 {
+                    let gsp = self.g.globals[id].span;
+                    let gname = self.g.globals[id].name.clone();
+                    let init = self.err(gsp);
+                    self.globals_out[id] = Some(hir.Global { name: gname, ty: types.ERROR, mutable: false, shared: false, init: init, span: gsp, section: None, align: None, extern_: false });
+                }
+            } else {
+                self.enter(format("global ", key));
+                self.f.in_global = true;
+                if sp != types.Pend.No {
+                    self.pending(pend_step(sp));
+                }
+                let written = self.g.globals[id].ty;
+                let gl = self.global(v, id, written);
+                self.gpend[id] = take(&self.f.pend);
+                self.globals_out[id] = Some(gl);
+            }
+            if self.gpend[id].len > 0 {
+                // (Its diagnostics are klc's to compare only when it is
+                // checked whole.)
+                while self.diags.list.len > from {
+                    self.diags.list.pop();
+                }
+            }
+            self.exit();
+        }
+        self.f = new_fs(types.UNIT);
+        for k in 0..n {
+            if self.g.globals[k].ty.is_none() {
+                let t = match self.globals_out[k] {
+                    Some(gl) => gl.ty,
+                    None => types.ERROR,
+                };
+                self.g.globals[k].ty = Some(t);
+            }
+        }
+    }
+
+    /// c_globals.rs `declaration`: a C global's type, and no value.
+    fn c_declaration(var self, id: i64) -> hir.Global {
+        let sig = &self.g.globals[id];
+        let name = sig.name.clone();
+        let span = sig.span;
+        let mutable = sig.mutable;
+        var ty = match sig.ty {
+            Some(t) => t,
+            None => types.ERROR,
+        };
+        if !self.g.tys.contains_error(ty) && !self.check_size(ty, span) {
+            ty = types.ERROR;
+        }
+        let none: [dyn]i64 = [];
+        let l = self.hir.list(none[..]);
+        let b = self.hir.block(l, None, types.UNIT);
+        let init = self.mk(hir.ExprKind.Block(b), types.UNIT, span);
+        hir.Global { name: name, ty: ty, mutable: mutable, shared: false, init: init, span: span, section: None, align: None, extern_: true }
+    }
+
+    /// c_globals.rs `c_global`: a use of the C global `id`.
+    fn c_global(var self, id: i64, span: Span) -> i64 {
+        let name = self.g.globals[id].name.clone();
+        let decl = self.g.globals[id].span;
+        let ty = match self.g.globals[id].ty {
+            Some(t) => t,
+            None => types.ERROR,
+        };
+        let word = if self.g.globals[id].mutable { "var" } else { "let" };
+        if self.f.in_global {
+            self.diags.push(
+                Diag.error(span, format("`", name, "` is a C global, so its value isn't known when the program is compiled"))
+                .note(Some(decl), format("it is declared `extern ", word, "` here"))
+                .note(None, format("a top-level variable's value is a constant: literals and `let` constants; set this in `main`")),
+            );
+            return self.err(span);
+        }
+        if self.f.unsafe_depth > 0 {
+            self.f.unsafe_used += 1;
+        } else {
+            self.diags.push(
+                Diag.error(span, format("using the C global `", name, "` needs an `unsafe` block"))
+                .note(Some(decl), format("it is declared `extern ", word, "` here"))
+                .note(None, format("C may change it at any time, from code the compiler can't see; write the use inside `unsafe { ... }`, where keeping it consistent is up to you"))
+                .help(format("`unsafe { ... ", name, " ... }`")),
+            );
+        }
+        self.mk(hir.ExprKind.Global(id), ty, span)
+    }
+
+    /// A top-level variable named in an expression (`expr_inner`'s
+    /// `A::Name` arm).
+    fn global_ref(var self, id: i64, span: Span) -> i64 {
+        if self.g.globals[id].extern_ {
+            return self.c_global(id, span);
+        }
+        if self.f.in_global && self.g.globals[id].mutable {
+            let n = self.g.globals[id].name.clone();
+            self.diags.push(
+                Diag.error(span, format("`", n, "` is a `var`, so its value isn't known when the program is compiled"))
+                .note(Some(self.g.globals[id].span), format("only `let` constants are compile-time values; make `", n, "` a `let`, or set this in `main`")),
+            );
+            return self.err(span);
+        }
+        var ty = types.ERROR;
+        match self.g.globals[id].ty {
+            Some(t) => ty = t,
+            None => {
+                if !self.g.globals[id].mutable {
+                    // A `let` not evaluated yet: evaluate it now.
+                    let ok = self.const_global(id);
+                    if self.gpend[id].len > 0 {
+                        let why = self.gpend[id].clone();
+                        self.pending(why[..]);
+                        return self.err(span);
+                    }
+                    let gt = match self.globals_out[id] {
+                        Some(gl) => if ok && !self.g.tys.contains_error(gl.ty) { Some(gl.ty) } else { None },
+                        None => None,
+                    };
+                    let Some(t) = gt else {
+                        self.f.poisoned = true;
+                        return self.err(span);
+                    };
+                    ty = t;
+                }
+            }
+        }
+        if id < self.gpend.len && self.gpend[id].len > 0 {
+            // (Its declaration waits for a later step: so does this.)
+            let why = self.gpend[id].clone();
+            self.pending(why[..]);
+            return self.err(span);
+        }
+        if self.f.in_global && self.g.tys.contains_error(ty) {
+            self.f.poisoned = true;
+        }
+        self.mk(hir.ExprKind.Global(id), ty, span)
+    }
+
+    /// `const_global`: evaluate the top-level `let` constant `k`, if it
+    /// hasn't been. A cycle is reported. False after an error (or when it
+    /// waits for a later step: `gpend`).
+    fn const_global(var self, k: i64) -> bool {
+        let st = self.consts[k];
+        if st == 2 {
+            return self.const_ok(k);
+        }
+        if st == 1 {
+            self.const_cycle(k);
+            return false;
+        }
+        self.const_deps_first(k);
+        if self.consts[k] == 2 {
+            return self.const_ok(k);
+        }
+        self.consts[k] = 1;
+        self.const_stack.push(k);
+        if !self.g.layouts_ready {
+            self.g.early_consts.push(k);
+        }
+        let Item.Global(v) = self.g.m.items[self.g.globals[k].decl] else { return false };
+        let saved = take(&self.f);
+        self.f = new_fs(types.UNIT);
+        let written = match v.ty {
+            Some(te) => Some(self.resolve_type_g(te)),
+            None => None,
+        };
+        self.f.in_global = true;
+        let gl = self.global(v, k, written);
+        let why = take(&self.f.pend);
+        self.f = saved;
+        self.const_stack.pop();
+        self.consts[k] = 2;
+        self.globals_out[k] = Some(gl);
+        if why.len > 0 {
+            self.pending(why[..]);
+            self.gpend[k] = why;
+            return false;
+        }
+        self.const_ok(k)
+    }
+
+    /// `const_ok`: did constant `k`'s evaluation succeed?
+    fn const_ok(self, k: i64) -> bool {
+        if self.gpend[k].len > 0 {
+            return false;
+        }
+        match self.globals_out[k] {
+            Some(gl) => !self.g.tys.contains_error(gl.ty) && !self.g.tys.contains_error(self.ty_of(gl.init)),
+            None => false,
+        }
+    }
+
+    /// `const_global`'s `Busy` arm: the cycle, each using the next, from
+    /// the one declared first.
+    fn const_cycle(var self, k0: i64) {
+        var from = 0;
+        for i in 0..self.const_stack.len {
+            if self.const_stack[i] == k0 {
+                from = i;
+                break;
+            }
+        }
+        var cycle: [dyn]i64 = [];
+        for i in from..self.const_stack.len {
+            cycle.push(self.const_stack[i]);
+        }
+        var first = 0;
+        for i in 0..cycle.len {
+            if cycle[i] < cycle[first] {
+                first = i;
+            }
+        }
+        var rot: [dyn]i64 = [];
+        for i in 0..cycle.len {
+            rot.push(cycle[(first + i) % cycle.len]);
+        }
+        let k = if rot.len > 0 { rot[0] } else { k0 };
+        var nm: [dyn]String = [];
+        for x in rot.iter() {
+            nm.push(format("`", hir.shown_msg(self.g.globals[*x].name[..]), "`"));
+        }
+        nm.push(format("`", hir.shown_msg(self.g.globals[k].name[..]), "`"));
+        var chain: String = [];
+        if nm.len == 2 {
+            append(&chain, nm[0], " uses itself");
+        } else {
+            append(&chain, nm[0], " uses ", nm[1]);
+            for i in 2..nm.len {
+                append(&chain, ", which uses ", nm[i]);
+            }
+        }
+        self.diags.push(
+            Diag.error(self.g.globals[k].span, format("the constant `", hir.shown_msg(self.g.globals[k].name[..]), "` depends on itself: ", chain))
+            .note(None, format("a constant's value can't depend on itself, directly or through other constants")),
+        );
+    }
+
+    /// The constants constant `x` names (`const_deps_first`'s `deps`).
+    fn const_deps(var self, x: i64) -> [dyn]i64 {
+        let Item.Global(d) = self.g.m.items[self.g.globals[x].decl] else { return [] };
+        var ns: [dyn]i64 = [];
+        self.const_names(d.init, &ns);
+        if let Some(te) = d.ty {
+            var lens: [dyn]i64 = [];
+            self.array_lens(te, &lens);
+            for e in lens.iter() {
+                self.const_names(*e, &ns);
+            }
+        }
+        var out: [dyn]i64 = [];
+        let at = d.name.span;
+        for s in ns.iter() {
+            let t = format(self.g.sy.text(*s));
+            let key = self.g.key_sym(t[..], at);
+            let Some(jp) = self.g.global_ids.get(&key) else { continue };
+            let j = *jp;
+            if self.g.globals[j].constant() && self.consts[j] == 0 {
+                out.push(j);
+            }
+        }
+        out
+    }
+
+    /// `const_deps_first`: evaluate the constants constant `k` names, and
+    /// those they name, leaves first, with a loop rather than recursion.
+    fn const_deps_first(var self, k: i64) {
+        if i64_in(self.const_pre[..], k) {
+            return;
+        }
+        var stack: [dyn](i64, bool) = [];
+        stack.push((k, false));
+        while let Some((x, done)) = stack.pop() {
+            if done {
+                self.const_pre.pop();
+                if x != k {
+                    self.const_global(x);
+                }
+                continue;
+            }
+            if i64_in(self.const_pre[..], x) || self.consts[x] != 0 {
+                continue;
+            }
+            self.const_pre.push(x);
+            stack.push((x, true));
+            let ds = self.const_deps(x);
+            for d in ds.iter() {
+                if !i64_in(self.const_pre[..], *d) {
+                    stack.push((*d, false));
+                }
+            }
+        }
+    }
+
+    /// `const_names`: the names an initial value uses, in the forms a
+    /// constant can have.
+    fn const_names(self, e: i64, out: *[dyn]i64) {
+        match self.ast_kind(e) {
+            ast.ExprKind.Name(n) => out.push(n),
+            ast.ExprKind.Unary(_, x) => self.const_names(x, out),
+            ast.ExprKind.Cast(x, _) => self.const_names(x, out),
+            ast.ExprKind.Field(x, _) => self.const_names(x, out),
+            ast.ExprKind.Binary(_, l, r) => {
+                self.const_names(l, out);
+                self.const_names(r, out);
+            },
+            ast.ExprKind.Index(l, r) => {
+                self.const_names(l, out);
+                self.const_names(r, out);
+            },
+            ast.ExprKind.ArrayRepeat(l, r) => {
+                self.const_names(l, out);
+                self.const_names(r, out);
+            },
+            ast.ExprKind.ArrayLit(xs) => {
+                for i in 0..xs.len {
+                    self.const_names(self.ids_at(xs, i), out);
+                }
+            },
+            ast.ExprKind.Tuple(xs) => {
+                for i in 0..xs.len {
+                    self.const_names(self.ids_at(xs, i), out);
+                }
+            },
+            ast.ExprKind.StructLit(_, fs) => {
+                for i in 0..fs.len {
+                    let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
+                    self.const_names(fi.value, out);
+                }
+            }
+            ast.ExprKind.Call(f, args) => {
+                self.const_names(f, out);
+                for i in 0..args.len {
+                    self.const_names(self.ids_at(args, i), out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `FnChecker::global`: a top-level variable's type (`written`, or its
+    /// initial value's), and its initial value, which must be a constant
+    /// (folded here).
+    fn global(var self, v: ast.GlobalDecl, id: i64, written: Option<i64>) -> hir.Global {
+        let before = self.error_count();
+        self.f.scopes.push(collections.HashMap.new());
+        let vname = format(self.g.sy.text(v.name.name));
+        var init = 0;
+        var ty = types.ERROR;
+        match written {
+            Some(t) => {
+                init = self.expr_into(v.init, t, dest_var(vname[..]));
+                ty = t;
+            }
+            None => {
+                let x = self.expr(v.init, None);
+                let xt = self.ty_of(x);
+                if xt == types.UNIT || xt == types.NEVER {
+                    self.error(self.ast_span(v.init), format("this expression has no value to give the variable"));
+                } else {
+                    ty = xt;
+                }
+                init = x;
+            }
+        }
+        self.f.scopes.pop();
+        if !self.check_size(ty, v.name.span) {
+            ty = types.ERROR;
+        }
+        if !self.g.no_view_in(ty, v.name.span, format("the top-level variable `", vname, "`")[..], &self.diags) {
+            ty = types.ERROR;
+        }
+        if self.g.tys.contains_error(self.ty_of(init)) || self.g.tys.contains_error(ty) {
+            // (As it is.)
+        } else if self.error_count() > before || self.f.poisoned {
+            // Reported inside (a `var` used, say): no second message.
+            init = self.err(self.ast_span(v.init));
+        } else {
+            match self.fold_const(init) {
+                Ok(x) => init = x,
+                Err((span, why)) => {
+                    self.diags.push(
+                        Diag.error(span, format("a top-level variable's initial value must be a constant", why))
+                        .note(None, format("constants are literals, `null`, `[]`, enum variants without values (C-like ones, `None`), function names, top-level `let` constants, integer arithmetic and casts of them, and arrays and structs of them")),
+                    );
+                    init = self.err(self.ast_span(v.init));
+                }
+            }
+        }
+        let name = self.g.globals[id].name.clone();
+        let mutable = self.g.globals[id].mutable;
+        let shared = self.g.globals[id].shared;
+        let span = self.g.globals[id].span;
+        let section = self.g.globals[id].attrs.section.clone();
+        let align = self.g.globals[id].attrs.align;
+        // A zero-filled section can't hold a non-zero start.
+        if let Some(sec) = section.clone() {
+            if attrs.nobits_section(sec[..]) && !self.g.tys.contains_error(self.ty_of(init)) && !self.const_is_zero(init) {
+                self.diags.push(
+                    Diag.error(self.ast_span(v.init), format("a variable in the section `", sec, "` must start as zero"))
+                    .note(None, format("`", sec, "` takes no space in the program file: the loader fills it with zeroes"))
+                    .help(format("start it at zero and set it in `main`, or give it another section")),
+                );
+            }
+        }
+        if shared && !self.shareable(ty) && !self.g.tys.contains_error(ty) {
+            let shown = self.show(ty);
+            self.diags.push(
+                Diag.error(v.name.span, format("a `shared` variable can't have type ", shown))
+                .note(None, format("`shared` variables are integers, f64, bools, C-like enums, or fixed arrays of them: values that one volatile access reads or writes whole")),
+            );
+        }
+        hir.Global { name: name, ty: ty, mutable: mutable, shared: shared, init: init, span: span, section: section, align: align, extern_: false }
+    }
+
+    fn error_count(self) -> i64 {
+        var n = 0;
+        for d in self.diags.list.iter() {
+            if !d.warning {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// `shareable`: what a `shared` variable can be.
+    fn shareable(self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Int(_) | Type.F64 | Type.Bool | Type.Enum(_) => true,
+            Type.Array(e, _) => self.shareable(e),
+            _ => false,
+        }
+    }
+
+    /// `const_is_zero`: is a folded constant all zero bytes?
+    fn const_is_zero(self, e: i64) -> bool {
+        match self.hir.exprs[e].kind {
+            hir.ExprKind.Int(v) => v == 0,
+            hir.ExprKind.Bool(b) => !b,
+            hir.ExprKind.Null | hir.ExprKind.EmptyGrowable => true,
+            hir.ExprKind.Cast(x) => self.const_is_zero(x),
+            hir.ExprKind.Variant(id, vi, xs) => xs.len == 0 && self.g.tys.enums[id].variants[vi].value.lo == 0 && self.g.tys.enums[id].variants[vi].value.hi == 0,
+            hir.ExprKind.ArrayLit(xs) => {
+                for i in 0..xs.len {
+                    if !self.const_is_zero(self.hir.ids[xs.start + i]) {
+                        return false;
+                    }
+                }
+                true
+            }
+            hir.ExprKind.ArrayRepeat(x, n) => n == 0 || self.const_is_zero(x),
+            hir.ExprKind.StructLit(_, xs) => {
+                for i in 0..xs.len {
+                    if !self.const_is_zero(self.hir.ids[xs.start + i]) {
+                        return false;
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `ConstEnv::constant` (the checker's): a `let` constant's folded
+    /// value, at `span`.
+    fn const_value(var self, k: i64, span: Span) -> Result<i64, (Span, String)> {
+        if self.g.globals[k].mutable {
+            return Err((span, format(" (it can't refer to another variable)")));
+        }
+        if self.consts[k] == 2 && self.const_ok(k) {
+            let Some(gl) = self.globals_out[k] else { return Err((span, [])) };
+            let x = self.hir.exprs[gl.init];
+            return Ok(self.mk(x.kind, x.ty, span));
+        }
+        Err((span, []))
+    }
+
+    /// `fold_const`: a global's initial value as a constant tree: integer
+    /// arithmetic and casts become literals, with Kl's run-time semantics
+    /// (wrapping, masked shift amounts). Err gives the span of what isn't
+    /// constant and a reason.
+    fn fold_const(var self, e: i64) -> Result<i64, (Span, String)> {
+        let x = self.hir.exprs[e];
+        let span = x.span;
+        let ty = x.ty;
+        match x.kind {
+            hir.ExprKind.Int(_) | hir.ExprKind.Float(_) | hir.ExprKind.Bool(_) | hir.ExprKind.Str(_) | hir.ExprKind.Null | hir.ExprKind.EmptyGrowable | hir.ExprKind.FuncRef(_, _) => Ok(e),
+            hir.ExprKind.Variant(id, vi, vals) => {
+                if vals.len > 0 {
+                    return Err((span, format(" (a variant holding values isn't one; only one without, such as `None`)")));
+                }
+                Ok(self.mk(hir.ExprKind.Variant(id, vi, vals), ty, span))
+            }
+            hir.ExprKind.ArrayLit(xs) => {
+                var out: [dyn]i64 = [];
+                for i in 0..xs.len {
+                    out.push(self.fold_const(self.hir.ids[xs.start + i])?);
+                }
+                let l = self.hir.list(out[..]);
+                Ok(self.mk(hir.ExprKind.ArrayLit(l), ty, span))
+            }
+            hir.ExprKind.ArrayRepeat(y, n) => {
+                let f = self.fold_const(y)?;
+                Ok(self.mk(hir.ExprKind.ArrayRepeat(f, n), ty, span))
+            }
+            hir.ExprKind.StructLit(is, xs) => {
+                var out: [dyn]i64 = [];
+                for i in 0..xs.len {
+                    out.push(self.fold_const(self.hir.ids[xs.start + i])?);
+                }
+                let l = self.hir.list(out[..]);
+                Ok(self.mk(hir.ExprKind.StructLit(is, l), ty, span))
+            }
+            hir.ExprKind.Cast(y) => {
+                let from = self.ty_of(y);
+                let fy = self.fold_const(y)?;
+                let fk = self.hir.exprs[fy].kind;
+                match fk {
+                    hir.ExprKind.Float(b) => {
+                        if ty == types.F64 {
+                            return Ok(self.mk(hir.ExprKind.Float(b), ty, span));
+                        }
+                        if let Some(t) = self.int_of(ty) {
+                            return Ok(self.mk(hir.ExprKind.Int(f64_to_int(f64.from_bits(b), t)), ty, span));
+                        }
+                    }
+                    hir.ExprKind.Int(v) => {
+                        if ty == types.F64 {
+                            if let Some(f) = self.int_of(from) {
+                                let fv = if f.signed() { v as i64 as f64 } else { v as f64 };
+                                return Ok(self.mk(hir.ExprKind.Float(fv.to_bits()), ty, span));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                let v: u64 = match fk {
+                    hir.ExprKind.Int(v) => v,
+                    hir.ExprKind.Bool(b) => if b { 1 } else { 0 },
+                    hir.ExprKind.Variant(id, vi, _) => self.g.tys.enums[id].variants[vi].value.lo,
+                    _ => return Err((span, [])),
+                };
+                match self.g.tys.ty(ty) {
+                    Type.Int(t) => Ok(self.mk(hir.ExprKind.Int(norm(v, t)), ty, span)),
+                    Type.Bool => Ok(self.mk(hir.ExprKind.Bool(v != 0), ty, span)),
+                    Type.Ptr(_, View.Raw) => Ok(self.mk(hir.ExprKind.Cast(fy), ty, span)),
+                    _ => Err((span, [])),
+                }
+            }
+            hir.ExprKind.Unary(op, y) => {
+                let fy = self.fold_const(y)?;
+                let fk = self.hir.exprs[fy].kind;
+                match op {
+                    ast.UnOp.Not => match fk {
+                        hir.ExprKind.Bool(b) => return Ok(self.mk(hir.ExprKind.Bool(!b), ty, span)),
+                        hir.ExprKind.Int(v) => if let Some(t) = self.int_of(ty) {
+                            return Ok(self.mk(hir.ExprKind.Int(norm(!v, t)), ty, span));
+                        },
+                        _ => {}
+                    },
+                    ast.UnOp.Neg => match fk {
+                        hir.ExprKind.Int(v) => if let Some(t) = self.int_of(ty) {
+                            let z: u64 = 0;
+                            return Ok(self.mk(hir.ExprKind.Int(norm(z - v, t)), ty, span));
+                        },
+                        hir.ExprKind.Float(b) => if ty == types.F64 {
+                            return Ok(self.mk(hir.ExprKind.Float(b ^ (1 << 63)), ty, span));
+                        },
+                        _ => {}
+                    },
+                }
+                Err((span, []))
+            }
+            hir.ExprKind.Binary(op, l, r) => {
+                let lt = self.ty_of(l);
+                let fl = self.fold_const(l)?;
+                let fr = self.fold_const(r)?;
+                let lk = self.hir.exprs[fl].kind;
+                let rk = self.hir.exprs[fr].kind;
+                if let hir.ExprKind.Float(a) = lk {
+                    if let hir.ExprKind.Float(b) = rk {
+                        let Some(k) = fold_f64(op, f64.from_bits(a), f64.from_bits(b)) else { return Err((span, [])) };
+                        return Ok(self.mk(k, ty, span));
+                    }
+                }
+                let Some(a) = const_int(lk) else { return Err((span, [])) };
+                let Some(b) = const_int(rk) else { return Err((span, [])) };
+                if lt == types.BOOL {
+                    let v = match op {
+                        ast.BinOp.LogAnd | ast.BinOp.And => a & b,
+                        ast.BinOp.LogOr | ast.BinOp.Or => a | b,
+                        ast.BinOp.Xor | ast.BinOp.Ne => a ^ b,
+                        ast.BinOp.Eq => !(a ^ b) & 1,
+                        _ => return Err((span, [])),
+                    };
+                    return Ok(self.mk(hir.ExprKind.Bool(v != 0), ty, span));
+                }
+                let Some(t) = self.int_of(lt) else { return Err((span, [])) };
+                let bits = t.bits() as u64;
+                let sa = a as i64;
+                let sb = b as i64;
+                let sh = b & (bits - 1);
+                var c: Option<bool> = None;
+                var v: u64 = 0;
+                match op {
+                    ast.BinOp.Add => v = a + b,
+                    ast.BinOp.Sub => v = a - b,
+                    ast.BinOp.Mul => v = a * b,
+                    ast.BinOp.And => v = a & b,
+                    ast.BinOp.Or => v = a | b,
+                    ast.BinOp.Xor => v = a ^ b,
+                    ast.BinOp.Shl => v = a << sh,
+                    ast.BinOp.Shr => v = if t.signed() { (sa >> sh) as u64 } else { a >> sh },
+                    ast.BinOp.Div | ast.BinOp.Rem => {
+                        if b == 0 {
+                            return Err((span, format(" (it divides by zero)")));
+                        }
+                        let div = match op {
+                            ast.BinOp.Div => true,
+                            _ => false,
+                        };
+                        if t.signed() {
+                            // (Rust's wrapping_div/rem: MIN / -1 is MIN, MIN % -1 is 0.)
+                            if sb == -1 {
+                                let z: u64 = 0;
+                                v = if div { z - a } else { 0 };
+                            } else {
+                                v = if div { (sa / sb) as u64 } else { (sa % sb) as u64 };
+                            }
+                        } else {
+                            v = if div { a / b } else { a % b };
+                        }
+                    }
+                    ast.BinOp.Eq => c = Some(a == b),
+                    ast.BinOp.Ne => c = Some(a != b),
+                    ast.BinOp.Lt => c = Some(if t.signed() { sa < sb } else { a < b }),
+                    ast.BinOp.Le => c = Some(if t.signed() { sa <= sb } else { a <= b }),
+                    ast.BinOp.Gt => c = Some(if t.signed() { sa > sb } else { a > b }),
+                    ast.BinOp.Ge => c = Some(if t.signed() { sa >= sb } else { a >= b }),
+                    ast.BinOp.LogAnd | ast.BinOp.LogOr => return Err((span, [])),
+                }
+                if let Some(cv) = c {
+                    return Ok(self.mk(hir.ExprKind.Bool(cv), ty, span));
+                }
+                Ok(self.mk(hir.ExprKind.Int(norm(v, t)), ty, span))
+            }
+            // A `let` constant (evaluated when it was named).
+            hir.ExprKind.Global(k) => self.const_value(k, span),
+            hir.ExprKind.AssocConst(_, _, _) => Err((span, format(" (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)"))),
+            hir.ExprKind.Len(y) => {
+                let n = match self.g.tys.ty(self.ty_of(y)) {
+                    Type.Array(_, n) => Some(n),
+                    _ => None,
+                };
+                let fy = self.fold_const(y)?;
+                if let Some(m) = n {
+                    return Ok(self.mk(hir.ExprKind.Int(m), ty, span));
+                }
+                if let hir.ExprKind.Str(s) = self.hir.exprs[fy].kind {
+                    let len = self.hir.strs[s].len as u64;
+                    return Ok(self.mk(hir.ExprKind.Int(len), ty, span));
+                }
+                Err((span, []))
+            }
+            hir.ExprKind.Field(y, i) => {
+                let fy = self.fold_const(y)?;
+                if let hir.ExprKind.StructLit(is, xs) = self.hir.exprs[fy].kind {
+                    for j in 0..is.len {
+                        if self.hir.ids[is.start + j] == i {
+                            return Ok(self.hir.ids[xs.start + j]);
+                        }
+                    }
+                }
+                Err((span, []))
+            }
+            hir.ExprKind.Index(b, i) => {
+                let signed = match self.int_of(self.ty_of(i)) {
+                    Some(t) => t.signed(),
+                    None => false,
+                };
+                let fb = self.fold_const(b)?;
+                let fi = self.fold_const(i)?;
+                let hir.ExprKind.Int(raw) = self.hir.exprs[fi].kind else { return Err((span, [])) };
+                // A negative index is out of bounds.
+                let at: u64 = if signed && (raw as i64) < 0 { u64.MAX } else { raw };
+                var len: u64 = 0;
+                var item: Option<i64> = None;
+                match self.hir.exprs[fb].kind {
+                    hir.ExprKind.ArrayLit(xs) => {
+                        len = xs.len as u64;
+                        if at < len {
+                            item = Some(self.hir.ids[xs.start + at as i64]);
+                        }
+                    }
+                    hir.ExprKind.ArrayRepeat(y, n) => {
+                        len = n;
+                        if at < n {
+                            item = Some(y);
+                        }
+                    }
+                    hir.ExprKind.Str(s) => {
+                        len = self.hir.strs[s].len as u64;
+                        if at < len {
+                            let c = self.hir.strs[s][at as i64] as u64;
+                            item = Some(self.mk(hir.ExprKind.Int(c), ty, span));
+                        }
+                    }
+                    _ => return Err((span, [])),
+                }
+                match item {
+                    Some(it) => {
+                        let ix = self.hir.exprs[it];
+                        Ok(self.mk(ix.kind, ix.ty, span))
+                    }
+                    None => {
+                        var shown: String = [];
+                        if signed {
+                            append(&shown, raw as i64);
+                        } else {
+                            append(&shown, raw);
+                        }
+                        Err((span, format(" (index out of bounds: the len is ", len, " but the index is ", shown, ")")))
+                    }
+                }
+            }
+            _ => Err((span, [])),
+        }
     }
 
     // ---- float.rs: f64's constants and methods ----
@@ -5629,6 +6658,212 @@ impl Ck {
         }
         let vl = self.hir.list(vals[..]);
         self.mk(hir.ExprKind.FloatOp(op, vl), op.result(), span)
+    }
+
+    // ---- varargs.rs: a C variadic function's further arguments ----
+
+    /// `vararg`: one argument after a variadic C function's named
+    /// parameters, checked and given C's default argument promotions.
+    fn vararg(var self, a: i64, name: str) -> i64 {
+        let span = self.ast_span(a);
+        let i32t = self.g.tys.int(IntTy.I32);
+        // An integer literal is C's `int`, and so is an expression of
+        // literals only, when its value fits.
+        let lit = self.literal_value(a);
+        let v = match lit {
+            Some(w) => Some(w),
+            None => vararg_const(&self.g.tree, a),
+        };
+        if let Some(w) = v {
+            let lo = ovf.range_lo(IntTy.I32);
+            let hi = ovf.range_hi(IntTy.I32);
+            if ovf.slt(w, lo) || ovf.slt(hi, w) {
+                var vs: String = [];
+                w.sdec(&vs);
+                let text = match self.text_of(span) {
+                    Some(t) => format(t),
+                    None => vs.clone(),
+                };
+                // (Above i64's: `v > i64::MAX`.)
+                let above = !ovf.negative(w) && (w.hi != 0 || (w.lo >> 63) == 1);
+                let in_u32 = !ovf.negative(w) && w.hi == 0 && w.lo <= 4294967295;
+                let radix = text.len > 1 && text[0] == '0' && !(text[1] >= '0' && text[1] <= '9');
+                var ty = "i64";
+                var c = "`long`, `%ld`";
+                if above {
+                    ty = "u64";
+                    c = "`unsigned long`, `%lu`";
+                } else if in_u32 && lit.is_some() && radix {
+                    // C types a hex, octal or binary literal of this value
+                    // `unsigned int` (a decimal one `long`).
+                    ty = "u32";
+                    c = "`unsigned int`, `%u` or `%x`";
+                }
+                let (what, typed) = if lit.is_some() {
+                    (format("the integer literal ", vs), format(text, " as ", ty))
+                } else {
+                    (format("this integer expression (", vs, ")"), format("(", text, ") as ", ty))
+                };
+                self.diags.push(
+                    Diag.error(span, format(what, " doesn't fit in C's `int`, the type of an untyped integer passed through `...` to `", name, "`"))
+                    .note(None, format("an integer literal without a type, or an expression of them, is passed to a variadic C function as an i32 (C's `int`, what `%d` reads)"))
+                    .help(format("give it the type the C function reads: `", typed, "` (C's ", c, ")")),
+                );
+                return self.err(span);
+            }
+            return self.expr(a, Some(i32t));
+        }
+        // `null` is C's NULL, a `void *`.
+        if let ast.ExprKind.Null = self.ast_kind(a) {
+            let pt = self.g.tys.mk(Type.Ptr(types.U8, View.Raw));
+            return self.expr(a, Some(pt));
+        }
+        let x = self.expr(a, None);
+        let xt = self.ty_of(x);
+        let shown = self.show(xt);
+        match self.g.tys.ty(xt) {
+            Type.Error | Type.Never => x,
+            // C's default argument promotions: to `int`.
+            Type.Bool => self.mk(hir.ExprKind.Cast(x), i32t, span),
+            Type.Int(i) => if i.bits() < 32 { self.mk(hir.ExprKind.Cast(x), i32t, span) } else { x },
+            Type.F64 => x,
+            Type.Ptr(_, View.Raw | View.Mut | View.Const) => x,
+            Type.Str => self.vararg_refuse(span, shown[..], name, format("it is a pointer and a length, and isn't NUL-terminated"), format("for `%s`, pass a C string: `let cs = c.string(s);` makes a NUL-terminated copy and `c.ptr(cs)` is its pointer (`use c;`); or pass the length and the bytes to `%.*s` (`s.len as i32, c.ptr(...)`)")),
+            Type.Unit => self.vararg_refuse(span, shown[..], name, format("() has no C value"), format("leave it out")),
+            Type.Enum(id) => {
+                let tag = self.g.tys.enums[id].tag.name();
+                self.vararg_refuse(span, shown[..], name, format("C passes an enum as its integer"), format("pass its integer (`v as ", tag, "`)"))
+            }
+            Type.Array(e, _) => {
+                let es = self.show(e);
+                self.vararg_refuse(span, shown[..], name, format("C passes no array by value"), format("pass a pointer to its first element (`*const ", es, "`: `&a[0]`)"))
+            }
+            _ => {
+                if let Some(pr) = cabi.problem(&self.g.tys, xt, cabi.Pos.Param) {
+                    return self.vararg_refuse(span, shown[..], name, pr.why, pr.help);
+                }
+                self.vararg_refuse(span, shown[..], name, format("klc passes only integers, f64 and pointers through `...` (C reads a struct there with `va_arg` by its own rules)"), format("pass a pointer to it (`&v`, a `*const ", shown, "`)"))
+            }
+        }
+    }
+
+    fn vararg_refuse(var self, span: Span, t: str, name: str, why: String, help: String) -> i64 {
+        self.diags.push(
+            Diag.error(span, format(types.a_type(t), " can't be passed through `...` to the C function `", name, "`: ", why))
+            .note(None, format("a variadic C function takes integers, f64 and pointers after its named parameters (C's default argument promotions)"))
+            .help(help),
+        );
+        self.err(span)
+    }
+
+    // ---- convert.rs: `n as E` and `E.from_int(n)` ----
+
+    /// `int_to_enum`: `v as E` (`option` None) or `E.from_int(v)` (`option`
+    /// the id of `Option<E>`), v an integer and E (`eid`) a C-like enum: a
+    /// `match` on the integer, one arm per variant value its type can hold.
+    fn int_to_enum(var self, v: i64, eid: i64, option: Option<i64>, span: Span) -> i64 {
+        let vt = self.ty_of(v);
+        let Some(it) = self.int_of(vt) else { return self.err(span) };
+        let lo = ovf.range_lo(it);
+        let hi = ovf.range_hi(it);
+        let ety = self.g.tys.mk(Type.Enum(eid));
+        let ename = self.g.tys.enums[eid].name.clone();
+        // The value in a hidden local (read twice by the panic).
+        let id = self.declare_hidden("value$", vt, false, self.span_of(v));
+        let out_ty = match option {
+            Some(oid) => self.g.tys.mk(Type.Tagged(oid)),
+            None => ety,
+        };
+        let none: [dyn]i64 = [];
+        var arms: [dyn]i64 = [];
+        var seen: [dyn]Wide = [];
+        for k in 0..self.g.tys.enums[eid].variants.len {
+            let value = self.g.tys.enums[eid].variants[k].value;
+            // A variant value the integer's type can't hold is never it.
+            if ovf.slt(value, lo) || ovf.slt(hi, value) {
+                continue;
+            }
+            var dup = false;
+            for w in seen.iter() {
+                if w.lo == value.lo && w.hi == value.hi {
+                    dup = true;
+                }
+            }
+            if dup {
+                continue;
+            }
+            seen.push(value);
+            let vl = self.hir.list(none[..]);
+            let var_ = self.mk(hir.ExprKind.Variant(eid, k, vl), ety, span);
+            let body = match option {
+                Some(oid) => {
+                    let l = self.hir.list([var_][..]);
+                    self.mk(hir.ExprKind.Variant(oid, 1, l), out_ty, span)
+                }
+                None => var_,
+            };
+            let p = self.hir.pat(hir.Pat.Int(value.lo));
+            let pl = self.hir.list([p][..]);
+            arms.push(self.hir.arm(pl, None, body));
+        }
+        let other = match option {
+            Some(oid) => {
+                let l = self.hir.list(none[..]);
+                self.mk(hir.ExprKind.Variant(oid, 0, l), out_ty, span)
+            }
+            None => {
+                let sid = self.hir.str(format(" is no variant of ", ename, " (`as ", ename, "`)")[..]);
+                let text = self.mk(hir.ExprKind.Str(sid), types.STR, span);
+                let loc = self.mk(hir.ExprKind.Local(id), vt, span);
+                let pl = self.hir.list([loc, text][..]);
+                self.mk(hir.ExprKind.Print(pl, hir.PrintTo.Panic(0)), types.NEVER, span)
+            }
+        };
+        let w = self.hir.pat(hir.Pat.Wild);
+        let wl = self.hir.list([w][..]);
+        arms.push(self.hir.arm(wl, None, other));
+        let sc = self.mk(hir.ExprKind.Local(id), vt, span);
+        let al = self.hir.list(arms[..]);
+        let m = self.mk(hir.ExprKind.Match(sc, al), out_ty, span);
+        let st = self.hir.stmt(hir.Stmt.Let(id, v));
+        let sl = self.hir.list([st][..]);
+        let b = self.hir.block(sl, Some(m), out_ty);
+        self.mk(hir.ExprKind.Block(b), out_ty, span)
+    }
+
+    /// `from_int_call`: `E.from_int(args)` for a C-like enum E: `Some(variant)`
+    /// if an integer is one's value, else `None`. (A tagged enum's: refused.)
+    fn from_int_call(var self, eid: i64, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let ename = self.g.tys.enums[eid].name.clone();
+        if self.g.tys.enums[eid].tagged {
+            self.diags.push(
+                Diag.error(name.span, format("`", ename, "` has no `from_int`: only a C-like enum has one, and `", ename, "`'s variants hold values"))
+                .help(format("build the variant you mean (`E.V(...)`), or match the integer")),
+            );
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        if args.len != 1 {
+            self.error(span, format("`", ename, ".from_int` takes 1 argument (an integer) but ", args.len, " ", was_were(args.len), " given"));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let a0 = self.ids_at(args, 0);
+        let v = self.expr(a0, None);
+        let vt = self.ty_of(v);
+        if self.g.tys.is_flexible(vt) {
+            return self.err(span);
+        }
+        if !self.g.tys.is_int(vt) {
+            let msg = format("`", ename, ".from_int` takes an integer, not ", types.a_type(self.show(vt)[..]));
+            self.error(self.ast_span(a0), msg);
+            return self.err(span);
+        }
+        let et = self.g.tys.mk(Type.Enum(eid));
+        let al = self.g.tys.list([et][..]);
+        let t = self.g.generic(types.Builtin.Option, al, span, &self.diags);
+        let Type.Tagged(oid) = self.g.tys.ty(t) else { return self.err(span) };
+        self.int_to_enum(v, eid, Some(oid), span)
     }
 
     // ---- assert.rs: `assert`, `assert_eq`, `assert_ne` ----
@@ -5844,7 +7079,8 @@ impl Ck {
     /// `stepped_range`: a range with adapters (`ops` not empty), `a` and
     /// `b` its checked bounds (of type `ty`, an integer), as a `loop` over
     /// an arithmetic progression worked out when the loop starts, in u64.
-    fn stepped_range(var self, label: Option<ast.Ident>, pt: ast.Pattern, name: Option<ast.Ident>, a: i64, b: i64, inclusive: bool, ops: ast.List, ty: i64, body: i64, span: Span) -> i64 {
+    fn stepped_range(var self, label: Option<ast.Ident>, pat: i64, name: Option<ast.Ident>, a: i64, b: i64, inclusive: bool, ops: ast.List, ty: i64, body: i64, span: Span) -> i64 {
+        let pt = self.g.tree.pats[pat];
         let u64t = types.INT0 + 7;
         var stmts: [dyn]i64 = [];
         let lo = self.declare_hidden("lo$", ty, true, span);
@@ -5942,13 +7178,26 @@ impl Ck {
         let first = self.declare_hidden("first$", types.BOOL, true, span);
         self.f.scopes.push(collections.HashMap.new());
         self.push_loop(label, "for", None);
-        let vn = match name {
-            Some(n) => n,
-            None => ast.Ident { name: self.g.sy.intern("_"), span: pt.span },
+        let simple = match pt.kind {
+            ast.PatKind.Bind(_) => true,
+            ast.PatKind.Wild => true,
+            _ => false,
         };
-        let vid = self.declare(vn.name, ty, false, vn.span);
-        self.f.local_info[vid].kind = LocalKind.Loop;
-        let body_blk = self.unit_block(body);
+        var vid = 0;
+        var body_blk = 0;
+        if simple {
+            let vn = match name {
+                Some(n) => n,
+                None => ast.Ident { name: self.g.sy.intern("_"), span: pt.span },
+            };
+            vid = self.declare(vn.name, ty, false, vn.span);
+            self.f.local_info[vid].kind = LocalKind.Loop;
+            body_blk = self.unit_block(body);
+        } else {
+            let (i2, b2) = self.for_pattern_body(pat, ty, body);
+            vid = i2;
+            body_blk = b2;
+        }
         self.f.loops.pop();
         self.f.scopes.pop();
         let step = if up { ast.BinOp.Add } else { ast.BinOp.Sub };
@@ -6012,7 +7261,8 @@ impl Ck {
     /// `for x in e` over a view of an array, a `[dyn]T` or a `box []T`:
     /// `x` views each element; the lend is writable only if the body
     /// writes through `x` (VB30).
-    fn for_view(var self, label: Option<ast.Ident>, pt: ast.Pattern, name: Option<ast.Ident>, s: i64, t: i64, vk: View, seq: i64, body: i64, span: Span) -> i64 {
+    fn for_view(var self, label: Option<ast.Ident>, pat: i64, name: Option<ast.Ident>, s: i64, t: i64, vk: View, seq: i64, body: i64, span: Span) -> i64 {
+        let pt = self.g.tree.pats[pat];
         let elem = self.g.tys.elem(t).unwrap();
         let sspan = self.ast_span(seq);
         let written = self.text_or(sspan, "&v");
@@ -6029,6 +7279,18 @@ impl Ck {
             return self.err(span);
         }
         let xty = self.g.tys.mk(Type.Ptr(elem, vk));
+        let simple = match pt.kind {
+            ast.PatKind.Bind(_) => true,
+            ast.PatKind.Wild => true,
+            _ => false,
+        };
+        if !simple {
+            self.diags.push(
+                Diag.error(pt.span, format("`for` over a view binds one name to a view of each element"))
+                .help(format("bind a name, and match the element in the body: `for x in &v { let (a, b) = *x; }`")),
+            );
+            return self.err(span);
+        }
         let vn = match name {
             Some(n) => n,
             None => {
@@ -6052,6 +7314,37 @@ impl Ck {
             w = uses.writes_through(&self.hir, &self.g.tys, blk, id, lt);
         }
         self.mk(hir.ExprKind.ForEachRef(id, s, blk, w), types.UNIT, span)
+    }
+
+    /// ranges.rs `for_pattern_body`: `for PATTERN in ...` where the pattern
+    /// isn't a name: the element in a hidden local, then `let PATTERN =
+    /// element;` before the body. Returns the element's local and the body.
+    fn for_pattern_body(var self, pat: i64, elem: i64, body: i64) -> (i64, i64) {
+        let pspan = self.g.tree.pats[pat].span;
+        let id = self.declare_hidden("for$", elem, false, pspan);
+        self.f.local_info[id].kind = LocalKind.Loop;
+        let sym = self.g.sy.intern("for$");
+        let top = self.f.scopes.len - 1;
+        self.f.scopes[top].insert(sym, id);
+        // (klc's `ast::Expr { kind: A::Name("for$") }`: a node of the tree
+        // of its own.)
+        let init = self.g.tree.exprs.len;
+        self.g.tree.exprs.push(ast.Expr { kind: ast.ExprKind.Name(sym), span: pspan });
+        let saved = take(&self.f.pending_stmts);
+        let (first, _) = self.let_else(pat, false, None, init, None, pspan);
+        var lets: [dyn]i64 = [];
+        lets.push(self.hir.stmt(first));
+        for x in self.f.pending_stmts.iter() {
+            lets.push(*x);
+        }
+        self.f.pending_stmts = saved;
+        let blk = self.unit_block(body);
+        let bs = self.hir.blocks[blk].stmts;
+        for i in 0..bs.len {
+            lets.push(self.hir.ids[bs.start + i]);
+        }
+        self.hir.blocks[blk].stmts = self.hir.list(lets[..]);
+        (id, blk)
     }
 
     /// `iterates`: a type that has `Iterator` (a view or box of one).
@@ -6123,7 +7416,10 @@ impl Ck {
         let t = self.show(elem);
         let what = match name {
             Some(v) => format("`", self.text(v.name), "`"),
-            None => format("`_`"),
+            None => match pt.kind {
+                ast.PatKind.Wild => format("`_`"),
+                _ => format("the pattern"),
+            },
         };
         let bound = self.g.tys.copies(elem);
         if let Err(types.Why.Bound(_, _)) = bound {
@@ -6268,11 +7564,7 @@ impl Ck {
                     let zero = self.mk(hir.ExprKind.Int(0), vt, vs);
                     return self.mk(hir.ExprKind.Binary(ast.BinOp.Ne, v, zero), types.BOOL, span);
                 }
-                Type.Enum(_) => {
-                    // (`int_to_enum`: a `match`, b2's.)
-                    self.pending("b2");
-                    return self.err(span);
-                }
+                Type.Enum(eid) => return self.int_to_enum(v, eid, None, span),
                 Type.Tagged(eid) => {
                     let name = self.g.tys.enums[eid].name.clone();
                     let vs = self.show(vt);
@@ -6686,9 +7978,40 @@ impl Ck {
             return self.bare_variant(ns[..], true, args, expected, span);
         }
         let k = self.g.key_sym(ns[..], cspan);
-        if self.g.global_ids.get(&k).is_some() {
-            // (A global's function value: globals are b2's.)
-            return self.pend_args("b2", args, span);
+        if let Some(gp) = self.g.global_ids.get(&k) {
+            // A function value in a variable: an indirect call.
+            let gid = *gp;
+            if self.f.in_global && self.g.globals[gid].mutable && !self.g.globals[gid].extern_ {
+                // A `var` in a constant's value: refused by its name
+                // (`expr`'s), whatever its type.
+                self.global_ref(gid, cspan);
+                self.exprs_none(args);
+                return self.err(span);
+            }
+            if gid < self.gpend.len && self.gpend[gid].len > 0 {
+                let why = self.gpend[gid].clone();
+                return self.pend_args(why[..], args, span);
+            }
+            let ty = match self.g.globals[gid].ty {
+                Some(t) => t,
+                None => types.ERROR,
+            };
+            if self.g.tys.is_closure(ty) || self.fn_bounded(ty) {
+                // (`call_callable`: closures.rs, d's.)
+                return self.pend_args("d", args, span);
+            }
+            let is_fn = match self.g.tys.ty(ty) {
+                Type.Fn(_, _) => true,
+                _ => false,
+            };
+            if !is_fn && !self.g.tys.is_flexible(ty) {
+                let msg = format("`", ns, "` is a variable of type ", self.show(ty), ", not a function");
+                self.error(cspan, msg);
+                self.exprs_none(args);
+                return self.err(span);
+            }
+            let f = self.expr(callee, None);
+            return self.call_value(f, callee, args, span);
         }
         self.named_call(ns[..], cspan, args, expected, span)
     }
@@ -6790,10 +8113,6 @@ impl Ck {
                 self.exprs_none(args);
                 return self.err(span);
             }
-            if args.len > np {
-                // (`variadic_args`: varargs.rs, b2's.)
-                return self.pend_args("b2", args, span);
-            }
         }
         let sp = self.sig_pend(id);
         if sp != types.Pend.No {
@@ -6806,7 +8125,19 @@ impl Ck {
         }
         let what = format("`", name, "`");
         let ret = self.g.funcs[id].ret;
-        let Some(vals) = self.args_into(params[..], args, what[..], Some(decl), span, name, pnames[..]) else { return self.err(span) };
+        // A C variadic function: the named parameters, then any number of
+        // values, promoted as C promotes them.
+        var named = args;
+        var extra = ast.List { start: 0, len: 0 };
+        if self.g.funcs[id].variadic {
+            named = ast.List { start: args.start, len: np };
+            extra = ast.List { start: args.start + np, len: args.len - np };
+        }
+        let Some(vals0) = self.args_into(params[..], named, what[..], Some(decl), span, name, pnames[..]) else { return self.err(span) };
+        var vals = vals0;
+        for i in 0..extra.len {
+            vals.push(self.vararg(self.ids_at(extra, i), name));
+        }
         if let FnAbi.Intrinsic = self.g.funcs[id].abi {
             var bad = false;
             for v in vals.iter() {
@@ -6824,8 +8155,7 @@ impl Ck {
     }
 
     /// `intrinsic_ok`: an intrinsic's constant arguments, and what bare
-    /// metal and user mode allow. (Its arguments that are enum constants,
-    /// `Sr.X` and `Ordering.X`, are variants: b2's.)
+    /// metal and user mode allow.
     fn intrinsic_ok(var self, id: i64, vals: []const i64, name_span: Span, span: Span) -> bool {
         let key = self.g.funcs[id].key.clone();
         let name = match rfind_dot(key[..]) {
@@ -6840,9 +8170,22 @@ impl Ck {
                 return true;
             }
             let v = vals[0];
-            if let hir.ExprKind.Variant(_, _, _) = self.kind_of(v) {
-                self.pending("b2");
-                return false;
+            if let hir.ExprKind.Variant(eid, vi, _) = self.kind_of(v) {
+                let vn = self.g.tys.enums[eid].variants[vi].name.clone();
+                if fence {
+                    if vn == "Relaxed" {
+                        self.diags.push(Diag.error(self.span_of(v), format("memory fences cannot have `Relaxed` ordering"))
+                            .help(format("consider using ordering modes `Acquire`, `Release`, `AcqRel` or `SeqCst`")));
+                        return false;
+                    }
+                    return true;
+                }
+                if name == "mtsr" && vn == "CYCLE" {
+                    self.diags.push(Diag.error(self.span_of(v), format("`Sr.CYCLE` is read-only: MTSR to it is an illegal instruction"))
+                        .note(None, format("the cycle counter counts from reset; measure a difference of two reads")));
+                    return false;
+                }
+                return self.intrinsic_mode_ok(name[..], shown[..], Some(vn), name_span);
             }
             let is_enum = match self.g.tys.ty(self.ty_of(v)) {
                 Type.Enum(_) => true,
@@ -6861,6 +8204,11 @@ impl Ck {
             }
             return false;
         }
+        self.intrinsic_mode_ok(name[..], shown[..], None, name_span)
+    }
+
+    /// `intrinsic_ok`'s rest: what bare metal and user mode allow.
+    fn intrinsic_mode_ok(var self, name: str, shown: str, sr: Option<String>, name_span: Span) -> bool {
         if name == "syscall" && self.opts.baremetal {
             self.diags.push(Diag.error(name_span, format("`", shown, "` asks the kernel for a system call, and a bare-metal program has no kernel"))
                 .note(None, format("SYSCALL raises an exception, and with no exception vector installed (Kl's bare-metal runtime installs none) the CPU stops"))
@@ -6870,11 +8218,21 @@ impl Ck {
         if !self.opts.user_mode {
             return true;
         }
-        if name == "cycle" || name == "fence" || name == "dcbz" || name == "syscall" {
+        let srn = match sr {
+            Some(n) => n,
+            None => format(""),
+        };
+        let mfsr_ok = name == "mfsr" && (srn == "STATUS" || srn == "TP" || srn == "CYCLE");
+        if mfsr_ok || name == "cycle" || name == "fence" || name == "dcbz" || name == "syscall" {
             return true;
         }
-        var d = Diag.error(name_span, format("`", shown, "` needs supervisor mode, and a klausscpu-linux program runs in user mode"));
-        if name == "wait" || name == "delay" {
+        let what = if (name == "mfsr" || name == "mtsr") && srn.len > 0 { format("`", shown, "(Sr.", srn, ")`") } else { format("`", shown, "`") };
+        var d = Diag.error(name_span, format(what, " needs supervisor mode, and a klausscpu-linux program runs in user mode"));
+        if name == "mfsr" {
+            d = d.note(None, format("user mode may read only `Sr.STATUS`, `Sr.TP` and `Sr.CYCLE` (CPU_ARCHITECTURE.md §13.2); the others belong to the kernel"));
+        } else if name == "mtsr" {
+            d = d.note(None, format("under Linux the system registers are the kernel's, and `Sr.TP`, the one user mode may write, is musl's thread pointer"));
+        } else if name == "wait" || name == "delay" {
             d = d.note(None, format("WAIT and DELAY are privileged; under Linux, sleep (`os.sleep_ms`) or wait for a register (`wait change`)"));
         } else if name == "tlbwi" || name == "tlbr" || name == "tlbp" || name == "tlbinv" {
             d = d.note(None, format("the TLB instructions are privileged: under Linux the TLB is the kernel's"));
@@ -7187,6 +8545,9 @@ impl Ck {
             return self.variant(eid, m, true, args, span);
         }
         if let Some(eid) = self.enum_name_of(base) {
+            if self.text(m.name) == "from_int" && self.g.tys.enums[eid].params.len == 0 {
+                return self.from_int_call(eid, m, args, span);
+            }
             return self.assoc_call(eid * 2 + 1, m, args, span);
         }
         if let Some(nt) = self.number_type_of(base) {
@@ -7231,7 +8592,10 @@ impl Ck {
             return self.pend_args("c", args, span);
         }
         if let Some(ri) = self.range_receiver(bt) {
-            let own = (str_in(range_methods(ri.b)[..], mname[..]) && mname != "rev") || mname == "start" || mname == "end";
+            // (`step_by` and `rev` at the top of a `for`'s sequence are the
+            // loop's; `rev(x)` keeps main's message, the range's.)
+            let adapter = ((mname == "step_by" || mname == "rev") && self.is_adapter(span)) || (mname == "rev" && args.len > 0);
+            let own = (str_in(range_methods(ri.b)[..], mname[..]) && mname != "rev") || mname == "start" || mname == "end" || adapter;
             if own || !self.trait_named_live(mname[..]) {
                 if mname == "unzip" {
                     // (`unzip_call`: collect.rs, d's.)
@@ -7430,9 +8794,12 @@ impl Ck {
                 return None;
             }
             if mname == "from_int" && self.g.tys.enums[eid].params.len == 0 {
-                // (`from_int_call`: its HIR is a match making variants and
-                // an `Option`, b2's.)
-                return Some(format("b2"));
+                // A C-like enum's `from_int_call`; a tagged one's trait
+                // function (c's), else its refusal (`from_int_call`).
+                if self.g.tys.enums[eid].tagged && self.trait_named_const("from_int") {
+                    return Some(format("c"));
+                }
+                return None;
             }
             return Some(format("c"));
         }
@@ -7922,6 +9289,252 @@ impl Ck {
         // (lib/slice.kl's generic helpers: c's.)
         self.pend_args("c", args, span)
     }
+}
+
+/// `norm`: `v` (a bit pattern) as the canonical pattern of integer type
+/// `t`: sign- or zero-extended from its width.
+fn norm(v: u64, t: IntTy) -> u64 {
+    let shift = 64 - t.bits();
+    if shift == 0 {
+        return v;
+    }
+    if t.signed() { ((v << shift) as i64 >> shift) as u64 } else { (v << shift) >> shift }
+}
+
+/// `int_of` in `fold_const`: an integer or a bool constant's bits.
+fn const_int(k: hir.ExprKind) -> Option<u64> {
+    match k {
+        hir.ExprKind.Int(v) => Some(v),
+        hir.ExprKind.Bool(b) => Some(if b { 1 } else { 0 }),
+        _ => None,
+    }
+}
+
+/// `f64_to_int`: `x as T` for an integer type T (Rust's `as`: toward zero,
+/// saturating, NaN to 0), the bit pattern for T.
+fn f64_to_int(x: f64, t: IntTy) -> u64 {
+    match t {
+        IntTy.I8 => x as i8 as i64 as u64,
+        IntTy.I16 => x as i16 as i64 as u64,
+        IntTy.I32 => x as i32 as i64 as u64,
+        IntTy.I64 => x as i64 as u64,
+        IntTy.U8 => x as u8 as u64,
+        IntTy.U16 => x as u16 as u64,
+        IntTy.U32 => x as u32 as u64,
+        IntTy.U64 => x as u64,
+    }
+}
+
+/// `fold_f64`: `a op b` on two f64 constants (IEEE, `%` is C's fmod), a
+/// NaN result as `f64.NAN`; None for an operator f64 hasn't.
+fn fold_f64(op: ast.BinOp, a: f64, b: f64) -> Option<hir.ExprKind> {
+    let v = match op {
+        ast.BinOp.Add => a + b,
+        ast.BinOp.Sub => a - b,
+        ast.BinOp.Mul => a * b,
+        ast.BinOp.Div => a / b,
+        ast.BinOp.Rem => a % b,
+        ast.BinOp.Eq => return Some(hir.ExprKind.Bool(a == b)),
+        ast.BinOp.Ne => return Some(hir.ExprKind.Bool(a != b)),
+        ast.BinOp.Lt => return Some(hir.ExprKind.Bool(a < b)),
+        ast.BinOp.Le => return Some(hir.ExprKind.Bool(a <= b)),
+        ast.BinOp.Gt => return Some(hir.ExprKind.Bool(a > b)),
+        ast.BinOp.Ge => return Some(hir.ExprKind.Bool(a >= b)),
+        _ => return None,
+    };
+    Some(hir.ExprKind.Float(if v.is_nan() { f64.NAN.to_bits() } else { v.to_bits() }))
+}
+
+/// `builtin_range_struct`: `Range { .. }` or `RangeInclusive { .. }`, as
+/// a literal or a pattern.
+fn builtin_range_struct(name: ast.Ident, n: str, pattern: bool) -> Diag {
+    let inclusive = n == "RangeInclusive";
+    let ends = if inclusive { "`r.start()` and `r.end()`" } else { "`r.start` and `r.end`" };
+    let make = if inclusive { "`a..=b`" } else { "`a..b`" };
+    let what = if pattern { "matched with a struct pattern" } else { "built with a struct literal" };
+    let help = if pattern { format("bind the whole range and read its ends, ", ends, ", or compare it with `==`") } else { format("write ", make) };
+    Diag.error(name.span, format("the built-in `", n, "` can't be ", what)).help(help)
+}
+
+/// varargs.rs `const_int`: the value of an integer expression of literals
+/// only (`1 + 2`, `-(1 << 33)`), computed exactly in 128 bits; None for
+/// anything else, or when it can't be (a division by zero, a shift by 128
+/// or more, beyond i128).
+fn vararg_const(tree: *const ast.Ast, e: i64) -> Option<Wide> {
+    match tree.exprs[e].kind {
+        ast.ExprKind.Int(v) => Some(v),
+        ast.ExprKind.Unary(ast.UnOp.Neg, x) => i128_neg(vararg_const(tree, x)?),
+        ast.ExprKind.Binary(op, l, r) => {
+            let a = vararg_const(tree, l)?;
+            let b = vararg_const(tree, r)?;
+            match op {
+                ast.BinOp.Add => i128_add(a, b),
+                ast.BinOp.Sub => i128_sub(a, b),
+                ast.BinOp.Mul => i128_mul(a, b),
+                ast.BinOp.Div => i128_div(a, b, true),
+                ast.BinOp.Rem => i128_div(a, b, false),
+                ast.BinOp.And => Some(Wide { hi: a.hi & b.hi, lo: a.lo & b.lo }),
+                ast.BinOp.Or => Some(Wide { hi: a.hi | b.hi, lo: a.lo | b.lo }),
+                ast.BinOp.Xor => Some(Wide { hi: a.hi ^ b.hi, lo: a.lo ^ b.lo }),
+                ast.BinOp.Shl => {
+                    // (`checked_shl`, and no bits lost: `v >> b == a`.)
+                    if ovf.negative(b) || b.hi != 0 || b.lo >= 128 {
+                        return None;
+                    }
+                    let v = shl128(a, b.lo as i64);
+                    if ovf.same(sar128(v, b.lo as i64), a) { Some(v) } else { None }
+                }
+                ast.BinOp.Shr => {
+                    if ovf.negative(b) || b.hi != 0 || b.lo >= 128 {
+                        return None;
+                    }
+                    Some(sar128(a, b.lo as i64))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn i128_min() -> Wide {
+    Wide { hi: 1 << 63, lo: 0 }
+}
+
+fn i128_neg(a: Wide) -> Option<Wide> {
+    if ovf.same(a, i128_min()) { None } else { Some(a.neg()) }
+}
+
+fn i128_add(a: Wide, b: Wide) -> Option<Wide> {
+    let r = wide.add(a, b);
+    if ovf.negative(a) == ovf.negative(b) && ovf.negative(r) != ovf.negative(a) { None } else { Some(r) }
+}
+
+fn i128_sub(a: Wide, b: Wide) -> Option<Wide> {
+    let r = wide.add(a, b.neg());
+    if ovf.negative(a) != ovf.negative(b) && ovf.negative(r) != ovf.negative(a) { None } else { Some(r) }
+}
+
+/// `a * b` of two u64s: (high, low).
+fn mul64(a: u64, b: u64) -> (u64, u64) {
+    let mask: u64 = 0xffff_ffff;
+    let al = a & mask;
+    let ah = a >> 32;
+    let bl = b & mask;
+    let bh = b >> 32;
+    let ll = al * bl;
+    let lh = al * bh;
+    let hl = ah * bl;
+    let hh = ah * bh;
+    let mid = (ll >> 32) + (lh & mask) + (hl & mask);
+    let lo = (ll & mask) | (mid << 32);
+    let hi = hh + (lh >> 32) + (hl >> 32) + (mid >> 32);
+    (hi, lo)
+}
+
+/// |a| as an unsigned 128-bit value.
+fn abs128(a: Wide) -> Wide {
+    if ovf.negative(a) { a.neg() } else { a }
+}
+
+fn i128_mul(a: Wide, b: Wide) -> Option<Wide> {
+    let neg = ovf.negative(a) != ovf.negative(b);
+    let x = abs128(a);
+    let y = abs128(b);
+    if x.hi != 0 && y.hi != 0 {
+        return None;
+    }
+    // One of them below 2^64: (big) * (small).
+    let (big, small) = if x.hi != 0 { (x, y.lo) } else { (y, x.lo) };
+    let (h1, l1) = mul64(big.lo, small);
+    let (h2, l2) = mul64(big.hi, small);
+    if h2 != 0 {
+        return None;
+    }
+    let hi = h1 + l2;
+    if hi < h1 {
+        return None;
+    }
+    let m = Wide { hi: hi, lo: l1 };
+    // At most 2^127 for a negative result, below it for a positive one.
+    if (m.hi >> 63) == 1 {
+        if neg && m.hi == (1 << 63) && m.lo == 0 {
+            return Some(m);
+        }
+        return None;
+    }
+    Some(if neg { m.neg() } else { m })
+}
+
+/// `a / b` (`div`) or `a % b`, truncating toward zero (Rust's
+/// `checked_div`/`checked_rem`): None for a zero divisor or `MIN / -1`.
+fn i128_div(a: Wide, b: Wide, div: bool) -> Option<Wide> {
+    if b.hi == 0 && b.lo == 0 {
+        return None;
+    }
+    let minus_one = Wide { hi: 0xffff_ffff_ffff_ffff, lo: 0xffff_ffff_ffff_ffff };
+    if ovf.same(a, i128_min()) && ovf.same(b, minus_one) {
+        return None;
+    }
+    let x = abs128(a);
+    let y = abs128(b);
+    // Shift-subtract long division of the magnitudes.
+    var q = Wide.zero();
+    var r = Wide.zero();
+    var i = 127;
+    while i >= 0 {
+        r = shl128(r, 1);
+        let bit = if i >= 64 { (x.hi >> (i - 64)) & 1 } else { (x.lo >> i) & 1 };
+        r.lo = r.lo | bit;
+        if !wide.lt(r, y) {
+            r = wide.add(r, y.neg());
+            if i >= 64 {
+                q.hi = q.hi | (1 << (i - 64));
+            } else {
+                q.lo = q.lo | (1 << i);
+            }
+        }
+        i -= 1;
+    }
+    if div {
+        Some(if ovf.negative(a) != ovf.negative(b) { q.neg() } else { q })
+    } else {
+        Some(if ovf.negative(a) { r.neg() } else { r })
+    }
+}
+
+/// `a << n`, n below 128 (wrapping).
+fn shl128(a: Wide, n: i64) -> Wide {
+    if n == 0 {
+        return a;
+    }
+    if n >= 64 {
+        return Wide { hi: a.lo << (n - 64), lo: 0 };
+    }
+    Wide { hi: (a.hi << n) | (a.lo >> (64 - n)), lo: a.lo << n }
+}
+
+/// `a >> n` on an i128, n below 128 (arithmetic).
+fn sar128(a: Wide, n: i64) -> Wide {
+    if n == 0 {
+        return a;
+    }
+    let fill: u64 = if ovf.negative(a) { 0xffff_ffff_ffff_ffff } else { 0 };
+    if n >= 64 {
+        let sh = n - 64;
+        let lo = if sh == 0 { a.hi } else { ((a.hi as i64) >> sh) as u64 };
+        return Wide { hi: fill, lo: lo };
+    }
+    Wide { hi: ((a.hi as i64) >> n) as u64, lo: (a.lo >> n) | (a.hi << (64 - n)) }
+}
+
+fn i64_in(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
 }
 
 /// f64's associated constants' bits (float.rs `F64_CONSTS`: Kl's own
@@ -9222,7 +10835,7 @@ impl Ck {
             if self.g.enum_ids.get(&k).is_some() {
                 self.error(name.span, format("`", ns, "` is an enum, not a struct; match its variants (`", ns, ".V(...)`)"));
             } else if ns == "Range" || ns == "RangeInclusive" {
-                self.pending("b2");
+                self.diags.push(builtin_range_struct(name, ns, true));
             } else if !self.g.is_broken(k) {
                 var ks: [dyn]i64 = [];
                 for x in self.g.struct_ids.keys() {
@@ -11364,6 +12977,78 @@ impl Ck {
         }
     }
 
+    /// range_values.rs `adapter_calls`: the calls of `.rev()` and
+    /// `.step_by(k)` at the top of a `for` loop's sequence, by their spans.
+    fn adapter_calls(self, e: i64) -> [dyn]Span {
+        var calls: [dyn]Span = [];
+        var cur = e;
+        loop {
+            let ast.ExprKind.Call(f, args) = self.g.tree.exprs[cur].kind else { break };
+            let ast.ExprKind.Field(base, m) = self.g.tree.exprs[f].kind else { break };
+            let n = self.text(m.name);
+            if !((n == "rev" && args.len == 0) || (n == "step_by" && args.len == 1)) {
+                break;
+            }
+            calls.push(self.g.tree.exprs[cur].span);
+            cur = base;
+        }
+        calls
+    }
+
+    /// Is the call at `span` one of the `for` sequence's adapter calls?
+    fn is_adapter(self, span: Span) -> bool {
+        for a in self.adapter_spans.iter() {
+            if a.lo == span.lo && a.hi == span.hi {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// range_values.rs `range_value_loop`: `for PATTERN in r` with the
+    /// adapters `ops` (innermost first), `r` a range value: the loop `for`
+    /// makes of `lo..hi`, on r's ends (r evaluated once, before the steps).
+    fn range_value_loop(var self, label: Option<ast.Ident>, pat: i64, r: i64, ops: []const i64, body: i64, span: Span) -> i64 {
+        let rt = self.ty_of(r);
+        let ri = self.range_receiver(rt).unwrap();
+        let ty = self.g.tys.mk(Type.Int(ri.int));
+        let rid = self.declare_hidden("range$", rt, false, span);
+        let l0 = self.mk(hir.ExprKind.Local(rid), rt, span);
+        let lo = self.mk(hir.ExprKind.Field(l0, 0), ty, span);
+        let l1 = self.mk(hir.ExprKind.Local(rid), rt, span);
+        let hi = self.mk(hir.ExprKind.Field(l1, 1), ty, span);
+        let pt = self.g.tree.pats[pat];
+        var inner = 0;
+        let bind = match pt.kind {
+            ast.PatKind.Bind(v) => Some(v),
+            _ => None,
+        };
+        if bind.is_some() && ops.len == 0 {
+            let v = bind.unwrap();
+            self.f.scopes.push(collections.HashMap.new());
+            let id = self.declare(v.name, ty, false, v.span);
+            self.f.local_info[id].kind = LocalKind.Loop;
+            self.push_loop(label, "for", None);
+            let blk = self.unit_block(body);
+            self.f.loops.pop();
+            self.f.scopes.pop();
+            inner = self.mk(hir.ExprKind.ForRange(id, lo, hi, ri.b.inclusive(), blk), types.UNIT, span);
+        } else {
+            // (The adapters as a list of the tree's, as the parser's are.)
+            let start = self.g.tree.ids.len;
+            for o in ops.iter() {
+                self.g.tree.ids.push(*o);
+            }
+            let ol = ast.List { start: start, len: ops.len };
+            inner = self.stepped_range(label, pat, bind, lo, hi, ri.b.inclusive(), ol, ty, body, span);
+        }
+        let s1 = self.hir.stmt(hir.Stmt.Let(rid, r));
+        let s2 = self.hir.stmt(hir.Stmt.Expr(inner));
+        let sl = self.hir.list([s1, s2][..]);
+        let b = self.hir.block(sl, None, types.UNIT);
+        self.mk(hir.ExprKind.Block(b), types.UNIT, span)
+    }
+
     /// range_values.rs `range_field`.
     fn range_field(var self, r: i64, field: ast.Ident, call: bool, span: Span) -> Option<i64> {
         let Some(ri) = self.range_receiver(self.ty_of(r)) else { return None };
@@ -11403,6 +13088,30 @@ impl Ck {
         let mv = format(self.text(name.name));
         let m = mv[..];
         let methods = range_methods(k);
+        // A `for` loop's adapter: the range itself, the adapter noted
+        // (`for_loop` makes the loop).
+        if (m == "rev" || m == "step_by") && self.is_adapter(span) {
+            let rty = self.ty_of(r);
+            var recv = r;
+            match self.g.tys.ty(rty) {
+                Type.Ptr(_, View.Raw) => {
+                    if !self.raw_needs_unsafe(rspan, "call a method through a raw pointer") {
+                        return self.err(span);
+                    }
+                    recv = self.mk(hir.ExprKind.Deref(r), rt, rspan);
+                }
+                Type.Ptr(_, _) => recv = self.mk(hir.ExprKind.Deref(r), rt, rspan),
+                _ => {}
+            }
+            let op = if m == "rev" {
+                ast.RangeOp.Rev(name.span)
+            } else {
+                ast.RangeOp.StepBy(self.ids_at(args, 0), Span { lo: name.span.lo, hi: span.hi })
+            };
+            self.adapter_ops.push(self.g.tree.range_ops.len);
+            self.g.tree.range_ops.push(op);
+            return recv;
+        }
         if m == "rev" || m == "step_by" {
             let want = if m == "step_by" { 1 } else { 0 };
             let d = if args.len == want && m == "rev" && self.g.tys.traits.lang.double_ended.is_some() {

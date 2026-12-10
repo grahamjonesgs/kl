@@ -1933,6 +1933,39 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
             }
         }
     }
+    // The top-level variables (`Pr::global`).
+    for k in 0..ck.globals_out.len {
+        if ck.gpend[k].len > 0 {
+            append(o, "global ", k, " pending ", ck.gpend[k], "\n");
+            continue;
+        }
+        match ck.globals_out[k] {
+            Some(gl) => {
+                append(o, "global ", k, " ");
+                dump.dstr(o, gl.name[..]);
+                append(o, " ", c.cn.ty(c.t, gl.ty), " mutable ", gl.mutable, " shared ", gl.shared, " @");
+                sp(o, gl.span);
+                append(o, " section ");
+                match gl.section {
+                    Some(sec) => {
+                        append(o, "Some(");
+                        dump.dstr(o, sec[..]);
+                        append(o, ")");
+                    }
+                    None => append(o, "None"),
+                }
+                append(o, " align ");
+                match gl.align {
+                    Some(a) => append(o, "Some(", a, ")"),
+                    None => append(o, "None"),
+                }
+                append(o, " extern ", gl.extern_, " init ");
+                pr_expr(o, c, gl.init);
+                append(o, "\n");
+            }
+            None => append(o, "global ", k, " none\n"),
+        }
+    }
 }
 
 /// `items`: the diagnostics pushed while each item was checked.

@@ -348,6 +348,29 @@ D_METHOD_CALL = re.compile(rb'\.(?:into_iter|iter|iter_mut|bytes|copied|cloned|s
 D_COMBINATOR = re.compile(rb'\.(?:map|map_or|map_or_else|map_err|and_then|or_else|unwrap_or_else|ok_or|ok_or_else|filter|is_some_and|is_none_or|is_ok_and|is_err_and|ok|err)\s*\(')
 
 
+def global_source_tags(text, lo, hi):
+    """A top-level variable's tags from its initial value's source (bytes
+    `lo`..`hi` of the program's main file), for one whose value klc refused
+    (its line shows only `{error}`): SH4b for a `dyn`, d for a closure or a
+    D_COMBINATOR call. (Decided by Claude, for Graham to review; SH2b2.)"""
+    m = re.match(r'file (\S+)\n', text)
+    if not m:
+        return set()
+    try:
+        src = open(os.path.join(REPO, m.group(1)), 'rb').read()
+    except OSError:
+        return set()
+    if not (0 <= lo <= hi <= len(src)):
+        return set()
+    v = src[lo:hi].decode(errors='replace')
+    t = set()
+    if re.search(r'(?<![\w])dyn\s', v):
+        t.add('SH4b')
+    if re.search(r'(?:^|[(,=\s])(?:move\s*)?\|[^|]*\|', v) or D_COMBINATOR.search(src[lo:hi]):
+        t.add('d')
+    return t
+
+
 def source_tags(text):
     """The program's functions' tags from their source, for what klc's
     HIR shows only as `{error}` when refused: b2 for a non-literal array
@@ -630,6 +653,10 @@ def site_step(site, msg=''):
         # b1's.)
         if 'has no method' in msg or re.search(r'has no function `\w+` here', msg):
             return 'c'
+        # A trait's associated constant in a constant's value (`fold_const`):
+        # resolving it is traits.rs's, c's.
+        if "a trait's associated constant isn't one here" in msg:
+            return 'c'
         fn = check_fn_at(int(ln))
         for step, names in CHECK_FNS.items():
             if fn in names:
@@ -637,14 +664,15 @@ def site_step(site, msg=''):
     return None
 
 
-def fn_site_tags(text):
-    """Each function item's tags from its diagnostics' sites: {KEY: tags}."""
+def fn_site_tags(text, kind='fn'):
+    """Each function item's tags from its diagnostics' sites: {KEY: tags}.
+    (`kind` 'let|global|extern': the top-level variables' items, SH2b2.)"""
     sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', text, re.M)}
     k = text.find('\ndiagnostics\n')
     e = text.find('\nrendered\n', k) if k >= 0 else -1
     msgs = re.findall(r'^diag \S+ \S+ \w+ (.*)$', text[k:e] if k >= 0 else '', re.M)
     out = {}
-    for lab, a, b in re.findall(r'^item fn (.*) (\d+) (\d+)$', text, re.M):
+    for lab, a, b in re.findall(r'^item (?:' + kind + r') (.*) (\d+) (\d+)$', text, re.M):
         t = set()
         for n in range(int(a), int(b)):
             s = site_step(sites.get(n, ''), msgs[n] if n < len(msgs) else '')
