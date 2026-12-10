@@ -437,6 +437,8 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     traits::operation_edges(&g, &funcs);
     let may_grow = generic::expansion(&g, diags);
     let static_edges = g.expansion_edges.borrow().clone();
+    // (Hidden, self-hosting SH3c-fix: the raw dumps carry these edges.)
+    crate::dump_hir::static_edges(&static_edges);
     // A recursive generic type holding views (MAJOR 2 of LT2u's fix round
     // 1 check): refused, fail closed. (Mono looks again at the instances
     // only its bodies make.)

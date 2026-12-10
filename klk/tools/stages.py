@@ -85,11 +85,12 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         klc's from C's count to D's; `pending F<id> R` and `pending program
         R` for a later step's node (R `sh4b-dyn`: klc must have a `dyn`
         feature; functions are then compared by key, template and type
-        arguments, R5) or `sh3e-auto-edges` (klk stopped where klc's budget,
-        counting the automatic drops' cycles, stops: klc must have a budget
-        error). Where klc stops on a later step's error, klk's diagnostics
-        must be a prefix of klc's. LT2u's records (SH5's `check_instances`)
-        and a `may_grow` changed after C are masked.
+        arguments, R5: every klk key must be klc's, every klc key klk
+        lacks must be made through a trait object, a pending function may
+        differ only where klc's body has a `dyn` node, and `reached` and the
+        `impl-fn` table are compared by key too). Where klc stops on a
+        later step's error, klk's diagnostics must equal klc's mono ones.
+        LT2u's records (SH5's `check_instances`) are masked.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -919,14 +920,13 @@ def drops(a):
 # ---- SH3c: mono, hook C to hook D --------------------------------------------
 
 # The messages SH3c's mono reports (the SH3 design's SH3D10 and Revision 1:
-# the budget, the nesting depth, too large, the associated constants', the
-# klc bugs, "can't work out a type", the zero warnings). Any other error
-# klc pushes after hook C is a later step's refusal (SH5's LT2u, backstop,
-# `unaccounted`, `recursive_views`, `mixed_in`, the view-adapter `collect`;
-# SH4b's handlers and `box` checks; SH2b2's constant folding,
-# `const_panic`).
-SH3C_MSG = re.compile(r'would make an instance of|would make too many instances|is too large|out of range for|is defined through itself|has no value|^klc bug|can\'t work out a type|can be all zero while it is live')
-LATER_MSG = re.compile(r'^the constant .* (divides by zero|index out of bounds)')
+# the budget, the nesting depth, too large, the associated constants'
+# (`const_panic` too, since SH3c-fix), the klc bugs, "can't work out a
+# type", the zero warnings). Any other error klc pushes after hook C is a
+# later step's refusal (SH5's LT2u, backstop, `unaccounted`,
+# `recursive_views`, `mixed_in`, the view-adapter `collect`; SH4b's
+# handlers and `box` checks).
+SH3C_MSG = re.compile(r'would make an instance of|would make too many instances|is too large|out of range for|is defined through itself|has no value|^klc bug|can\'t work out a type|can be all zero while it is live|^the constant .* (divides by zero|index out of bounds)')
 MONO_PENDING = re.compile(r'^pending program (\S+)$')
 MONO_PENDING_FN = re.compile(r'^pending F(\d+) (\S+)$')
 DYN_FEATURE = re.compile(rb'\((Unsize|DynCall) |^vtable |:\S*dyn |DynPtr', re.M)
@@ -1009,6 +1009,62 @@ def keyed_name(text, n_before, fid):
     return '{' + (m.group(1) if m else f'?{fid}') + '}'
 
 
+DYN_NODE = re.compile(r'\((Unsize|DynCall) |DynPtr|:\S*dyn ')
+
+
+def canon_ids(text, n_f, n_s, n_e, keys, names):
+    """`text` with the ids made after hook C (functions past `n_f`,
+    structs past `n_s`, enums past `n_e`) written as their keys: a
+    function's template and arguments, a struct's or enum's name."""
+    text = re.sub(r'\bF(\d+)\b', lambda m: keys.get(int(m.group(1)), m.group(0)) if int(m.group(1)) >= n_f else m.group(0), text)
+    text = re.sub(r'\bS(\d+)\b', lambda m: names.get(('S', int(m.group(1))), m.group(0)) if int(m.group(1)) >= n_s else m.group(0), text)
+    return re.sub(r'\bT(\d+)\b', lambda m: names.get(('T', int(m.group(1))), m.group(0)) if int(m.group(1)) >= n_e else m.group(0), text)
+
+
+def mono_tables(text, n_f, n_s, n_e):
+    """A D dump's `reached` set and `impl-fn` lines, by key (R5)."""
+    fns, _ = raw_sections(text)
+    keys = {fid: keyed_name(text, n_f, fid) for fid in fns if fid >= n_f}
+    names = {}
+    for m in re.finditer(r'^(struct S|enum T)(\d+) name ("(?:[^"\\]|\\.)*")', text, re.M):
+        names[(m.group(1)[-1], int(m.group(2)))] = '{' + m.group(3) + '}'
+    m = re.search(r'^reached \d+ \[(.*?)\]$', text, re.M)
+    reached = {keys.get(int(x), f'F{x}') for x in m.group(1).split(', ') if x} if m else set()
+    impls = {canon_ids(ln, n_f, n_s, n_e, keys, names) for ln in re.findall(r'^impl-fn .*$', text, re.M)}
+    return reached, impls
+
+
+def dyn_made(text, n_f, pending_keys):
+    """The keys klc's D reaches from a vtable's slots and from the functions
+    klk left pending (their trait objects' nodes), through calls,
+    function values and the helper `impl`s of the types their bodies
+    name: what klc's SH4b parts make."""
+    fns, _ = raw_sections(text)
+    key_of = {fid: keyed_name(text, n_f, fid) for fid in fns}
+    id_of = {v: k for k, v in key_of.items()}
+    edges = {}
+    for fid, sec in fns.items():
+        body = sec.split('\n', 1)[1] if '\n' in sec else ''
+        body = re.sub(r'^  inst F\d+ ', '  inst ', body, flags=re.M)
+        edges[fid] = {int(x) for x in re.findall(r'\bF(\d+)\b', body)}
+    impl_fns = [(ty, int(f)) for ty, f in re.findall(r'^impl-fn R\d+ \d+ (.*) F(\d+)$', text, re.M)]
+    roots = set()
+    for m in re.finditer(r'^vtable .* slots \[(.*?)\]', text, re.M):
+        roots |= {int(x) for x in re.findall(r'\((\d+)', m.group(1))}
+    roots |= {id_of[k] for k in pending_keys if k in id_of}
+    seen, todo = set(), list(roots)
+    while todo:
+        x = todo.pop()
+        if x in seen or x not in fns:
+            continue
+        seen.add(x)
+        todo += list(edges.get(x, ()))
+        for ty, f in impl_fns:
+            if f not in seen and re.search(r'(?<![\w\]])' + re.escape(ty) + r'(?!\w)', fns[x]):
+                todo.append(f)
+    return {key_of[x] for x in seen}
+
+
 def mono(a):
     jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
     if a.guide and not a.files:
@@ -1042,7 +1098,9 @@ def mono(a):
                 errs.append(f'seed {s}: klk exit {r.returncode}: {et[-300:]}')
                 break
             outs.add(r.stdout)
-            errouts.add(r.stderr)
+            # (A checked klk's leak line counts allocations, which differ
+            # by seed.)
+            errouts.add(re.sub(rb'^leak check: 0 allocations outstanding .*$', b'leak check', r.stderr, flags=re.M))
             if s is not None:
                 continue
             pend, dl, pfns = None, [], set()
@@ -1066,15 +1124,7 @@ def mono(a):
             allk = dump_diags(dt)
             m = re.search(r'^at-hook diagnostics (\d+)$', dt, re.M) if rd == 0 else None
             ref = allk[n_c:int(m.group(1))] if m else allk[n_c:]
-            later = [x for x in ref if entry_msg(x)[0] == 'error' and (LATER_MSG.search(entry_msg(x)[1]) or not SH3C_MSG.search(entry_msg(x)[1]))]
-            if pend == 'sh3e-auto-edges':
-                # (klk stopped where klc's budget, counting the automatic
-                # drops' cycles that `may_grow` gets after hook C, stops.)
-                budget = any(re.search(r'would make too many instances|calls of it deep in a recursion', entry_msg(x)[1]) for x in ref)
-                if rd == 0 or not budget:
-                    errs.append('pending program sh3e-auto-edges, but klc has no budget error from the automatic drops')
-                facts['pending sh3e-auto-edges'] += 1
-                continue
+            later = [x for x in ref if entry_msg(x)[0] == 'error' and not SH3C_MSG.search(entry_msg(x)[1])]
             if later:
                 # (A later step's refusal: klk's own messages are the
                 # SH3c ones klc pushed before it, and nothing more is
@@ -1083,7 +1133,7 @@ def mono(a):
                 # (What klc runs after the instances, and so never reaches
                 # here: KF1's sizes, the lost types, the zero warnings.)
                 mine = [x for x in mine if not re.match(r'(type .* is too large|klc can\'t work out a type|this .* can be all zero)', entry_msg(x)[1])]
-                if mine != want[:len(mine)]:
+                if mine != want:
                     errs.append(f'diagnostics (later refusal): klc {want[:2]} klk {mine[:2]}')
                 facts['refused by a later step'] += 1
                 if pend:
@@ -1106,19 +1156,38 @@ def mono(a):
                 kc, km = keyed(dt, n_before), keyed(mt0, n_before)
                 # (The functions klk left with a trait object's node undone.)
                 skip = {k2 for k2 in km if k2 in {keyed_name(mt0, n_before, x) for x in pfns}}
-                facts['functions pending (dyn)'] += len(skip)
                 extra = sorted(set(km) - set(kc))
                 if extra:
                     errs.append(f'instances klc lacks: {extra[:3]}')
+                # Those klk lacks: each made through a trait object (SH4b's).
+                made = dyn_made(dt, n_before, skip)
+                missing = set(kc) - set(km)
+                bad = sorted(missing - made)
+                if bad:
+                    errs.append(f'instances klk lacks, not made through dyn: {bad[:3]}')
+                facts['instances only klc makes (through dyn)'] += len(missing)
                 same = 0
                 for key in sorted(set(km) & set(kc)):
-                    if key in skip:
-                        continue
-                    if kc[key] != km[key]:
-                        errs.append(f'{key} differs: ' + str(first_diff(kc[key].encode(), km[key].encode())))
-                    else:
+                    if kc[key] == km[key]:
                         same += 1
+                        if key in skip:
+                            facts['functions pending (dyn), equal anyway'] += 1
+                    elif key in skip and DYN_NODE.search(kc[key]):
+                        facts['functions pending (dyn), klc has a dyn node'] += 1
+                    else:
+                        errs.append(f'{key}{" (pending)" if key in skip else ""} differs: ' + str(first_diff(kc[key].encode(), km[key].encode())))
                 facts['functions equal by key (pending)'] += same
+                # The tables by key: `reached` and the helper `impl`s.
+                cnt = lambda t, w: int(re.search(r'^counts structs (\d+) enums (\d+) ', t, re.M).group(w))
+                ns, ne = cnt(ct, 1), cnt(ct, 2)
+                rc_, ic = mono_tables(dt, n_before, ns, ne)
+                rm, im = mono_tables(mt0, n_before, ns, ne)
+                if rm - rc_ or (rc_ - rm) - made:
+                    errs.append(f'reached by key: klk only {sorted(rm - rc_)[:3]}, klc only {sorted((rc_ - rm) - made)[:3]}')
+                bad_i = sorted(x for x in ic - im if not any(k in x for k in made))
+                if im - ic or bad_i:
+                    errs.append(f'impl-fn by key: klk only {sorted(im - ic)[:2]}, klc only {bad_i[:2]}')
+                facts['tables equal by key (pending)'] += 1
                 continue
             mt = r.stdout.decode(errors='replace')
             mo = re.search(r'^own_instances \[(.*?)\]', dt, re.M)
@@ -1128,12 +1197,6 @@ def mono(a):
                 facts['LT2u records masked (SH5)'] += 1
             else:
                 dt2, mt2 = dt, mt
-            mg = re.compile(r'^may_grow .*$', re.M)
-            if mg.search(ct) and mg.search(dt) and mg.search(ct).group(0) != mg.search(dt).group(0):
-                # (The automatic drops' edges, check.rs's `expansion_auto`:
-                # its static edges aren't in the dump.)
-                dt2, mt2 = mg.sub('may_grow #', dt2), mg.sub('may_grow #', mt2)
-                facts['may_grow masked (auto-drop edges)'] += 1
             if dt2 == mt2:
                 facts['D equal' if rd == 0 else 'D not reached, equal'] += 1
             else:

@@ -1,0 +1,29 @@
+// SH3c review probe (refused): types too large only in an instance, named
+// behind a `[dyn]` and a pointer (KF1's `parts_too_large` after mono, not
+// `instance_made`'s local check: the locals themselves are small), and a
+// generic struct holding one through a field.
+
+struct Inner<T> {
+    a: [137438953473]T,
+}
+
+struct Holder<T> {
+    v: [dyn]Inner<T>,
+    n: i64,
+}
+
+fn keep<T>() -> i64 {
+    let h: Holder<T> = Holder { v: [], n: 3 };
+    h.n
+}
+
+fn point<T>(p: *const [137438953473]T) -> bool {
+    p == p
+}
+
+fn main() {
+    print(keep.<u8>(), "\n");
+    print(keep.<i64>(), "\n");
+    var n: [dyn][137438953473]u8 = [];
+    print(n.len, "\n");
+}

@@ -1637,6 +1637,14 @@ pub fn copy_leaves(xs: []const Leaf) -> [dyn]Leaf {
     out
 }
 
+/// An edge of the expansive-cycle test's graph of type parameters
+/// (names.rs `Edge`, the part `may_grow_of` reads).
+pub struct GrowEdge {
+    from: i64,
+    to: i64,
+    growing: bool,
+}
+
 pub struct Program {
     tys: Tys,
     hir: Hir,
@@ -1656,6 +1664,10 @@ pub struct Program {
     /// Expression ids, by `Traits.values` index.
     assoc_values: [dyn]Option<i64>,
     may_grow: [dyn]Option<i64>,
+    /// The expansive-cycle test's static edges (check.rs `static_edges`;
+    /// the raw dump's, SH3c-fix): `may_grow` is recomputed from them with
+    /// the automatic drops' edges after hook C.
+    static_edges: [dyn]GrowEdge,
     own_wheres: [dyn]OwnWhere,
     proj_stops: [dyn]ProjStop,
     lost_at: [dyn]LostAt,
@@ -1711,6 +1723,7 @@ impl Program {
             texts: [],
             assoc_values: [],
             may_grow: [],
+            static_edges: [],
             own_wheres: [],
             proj_stops: [],
             lost_at: [],

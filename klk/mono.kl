@@ -6,7 +6,10 @@
 //! calls resolved, the program's `impl`s the lowering's helpers call, the
 //! associated constants, the recursion budget and its refusals), then
 //! `parts_too_large` (KF1), `reached`, the "can't work out a type" check,
-//! `unique_symbols` and `all_zero_warnings`.
+//! `unique_symbols` and `all_zero_warnings`. Before them, `may_grow` is
+//! recomputed with the automatic drops' edges (traits.rs
+//! `auto_drop_edges`, generic.rs `may_grow_of`, from the dump's static
+//! edges), as check.rs does after hook C.
 //!
 //! Left to later steps: trait objects (`dyn_nodes`, `dyn_forward`, a
 //! closure call through a `dyn`, `name_dyn_enums`: SH4b; a program that
@@ -14,8 +17,7 @@
 //! compared by key); LT2u's admitted instances, their regions and their
 //! checks, `backstop`, `unaccounted`, `recursive_views`, `mixed_in` on the
 //! instances, the view-adapter `collect` refusal (SH5); the handlers'
-//! checks (SH4b); the automatic drops' edges in `may_grow` (the budget's
-//! cycles: check.rs's static edges aren't in the dump).
+//! checks (SH4b).
 //!
 //! klc takes a body out of its function while it walks it; klk's bodies
 //! are in the arenas, so a walk replaces a node by writing its id. An
@@ -29,13 +31,14 @@ use types.{Type, View, Form, Sub, Pair, Tg, IntTy, FnKind};
 use types;
 use ast.{BinOp, UnOp, LayoutOp, List};
 use ast;
-use hir.{Program, Expr, ExprKind, Stmt, Block, Arm, Func, Local, FnInst, FnSym, IdPair, ImplFnKey};
+use hir.{Program, Expr, ExprKind, Stmt, Block, Arm, Func, Local, FnInst, FnSym, IdPair, ImplFnKey, GrowEdge};
 use hir;
 use wide.{Wide};
 use wide;
 use lower;
 use text;
 use os;
+use check;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -83,10 +86,6 @@ struct Mono {
     pend_seen: collections.HashSet<i64>,
     /// The function (or `-1 - g`) being walked.
     cur: i64,
-    /// A program whose `may_grow` may lack the automatic drops' cycles
-    /// (check.rs `expansion_auto`): the instances made past which klk
-    /// stops (`pending program sh3e-auto-edges`), else -1.
-    cap_at: i64,
     /// The copy's work: (what, id) pairs and the new ids made.
     work: [dyn]IdPair,
     made: [dyn]i64,
@@ -178,7 +177,6 @@ impl Mono {
             pend_fns: [],
             pend_seen: collections.HashSet.new(),
             cur: -1,
-            cap_at: -1,
             work: [],
             made: [],
             errs: [],
@@ -1097,13 +1095,6 @@ impl Mono {
             }
         }
         if self.stopped {
-            return None;
-        }
-        if self.cap_at >= 0 && self.p.funcs.len > self.cap_at {
-            // (klc's budget would count these with the automatic drops'
-            // edges, which the dump doesn't hold.)
-            self.stopped = true;
-            self.pending = format("sh3e-auto-edges");
             return None;
         }
         let mine = self.cycles(g);
@@ -2519,12 +2510,396 @@ impl Mono {
                 }
             }
         }
-        // (klc refuses a value that would panic for this type,
-        // `check::const_panic`: SH2b2's constant folding, not in klk yet.)
+        // Worked out for this type: one that would panic is refused, as at
+        // its declaration. The value with the constants it names in their
+        // places, for the message.
+        if self.const_panic(v).is_some() {
+            let shown = self.copy_expr(v0, map[..]);
+            self.errs = [];
+            var sorder: [dyn]i64 = [];
+            self.p.hir.pre_expr(shown, &sorder);
+            for x in sorder {
+                if x < 0 {
+                    continue;
+                }
+                if let ExprKind.AssocConst(_, _, _) = self.p.hir.exprs[x].kind {
+                    let at = self.p.hir.exprs[x].span;
+                    for nm in named.iter() {
+                        if nm.span.lo == at.lo && nm.span.hi == at.hi {
+                            self.put(x, nm.value);
+                            self.p.hir.exprs[x].span = at;
+                            break;
+                        }
+                    }
+                }
+            }
+            let pn = match self.const_panic(shown) {
+                Some(x) => x,
+                None => Panic { at: span, why: [], divisor: None },
+            };
+            var what = text.trim(pn.why[..]);
+            if starts(what, "(") {
+                what = what[1..];
+            }
+            if what.len > 0 && what[what.len - 1] == ')' as u8 {
+                what = what[..what.len - 1];
+            }
+            if starts(what, "it ") {
+                what = what[3..];
+            }
+            var dg = Diag.error(span, format("the constant ", chain[0], " ", what));
+            var by: Option<i64> = None;
+            if let Some(dv) = pn.divisor {
+                for i in 0..named.len {
+                    if named[i].span.lo == dv.lo && named[i].span.hi == dv.hi && by.is_none() {
+                        by = Some(i);
+                    }
+                }
+            }
+            dg = match by {
+                Some(i) => dg.note(Some(named[i].span), format("for `", stn, "`, this is ", named[i].name, ", which is 0")),
+                None => dg.note(Some(pn.at), format("its value for `", stn, "`")),
+            };
+            if chain.len > 1 {
+                var through = format("");
+                for j in 0..chain.len {
+                    if j > 0 {
+                        append(&through, ", ");
+                    }
+                    append(&through, chain[j]);
+                }
+                dg = dg.note(None, format("worked out through ", through));
+            }
+            return Err(dg);
+        }
         chain.pop();
         self.p.hir.exprs[v].span = span;
         Ok(v)
     }
+}
+
+impl Mono {
+    fn cint(self, t: i64) -> Option<IntTy> {
+        match self.p.tys.ty(t) {
+            Type.Int(i) => Some(i),
+            _ => None,
+        }
+    }
+
+    fn cty(self, x: i64) -> i64 {
+        self.p.hir.exprs[x].ty
+    }
+
+    fn cmk(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
+        self.p.hir.expr(kind, ty, span)
+    }
+
+    /// check.rs `ConstEnv::constant` for `hir::Program`: a `let`
+    /// constant's value, at `span`.
+    fn cconst(var self, k: i64, span: Span) -> Result<i64, (Span, String)> {
+        if k < 0 || k >= self.p.globals.len {
+            return Err((span, []));
+        }
+        let gl = &self.p.globals[k];
+        if gl.mutable {
+            return Err((span, format(" (it can't refer to another variable)")));
+        }
+        if gl.extern_ || self.p.tys.contains_error(gl.ty) || self.p.tys.contains_error(self.p.hir.exprs[gl.init].ty) {
+            return Err((span, []));
+        }
+        let x = self.p.hir.exprs[gl.init];
+        Ok(self.cmk(x.kind, x.ty, span))
+    }
+
+    /// check.kl `fold_const` (SH2b2), over the program (klc's `ConstEnv`
+    /// for `hir::Program`): a constant tree folded, or why not.
+    fn fold_const(var self, e: i64) -> Result<i64, (Span, String)> {
+        let x = self.p.hir.exprs[e];
+        let span = x.span;
+        let ty = x.ty;
+        match x.kind {
+            hir.ExprKind.Int(_) | hir.ExprKind.Float(_) | hir.ExprKind.Bool(_) | hir.ExprKind.Str(_) | hir.ExprKind.Null | hir.ExprKind.EmptyGrowable | hir.ExprKind.FuncRef(_, _) => Ok(e),
+            hir.ExprKind.Variant(id, vi, vals) => {
+                if vals.len > 0 {
+                    return Err((span, format(" (a variant holding values isn't one; only one without, such as `None`)")));
+                }
+                Ok(self.cmk(hir.ExprKind.Variant(id, vi, vals), ty, span))
+            }
+            hir.ExprKind.ArrayLit(xs) => {
+                var out: [dyn]i64 = [];
+                for i in 0..xs.len {
+                    out.push(self.fold_const(self.p.hir.ids[xs.start + i])?);
+                }
+                let l = self.p.hir.list(out[..]);
+                Ok(self.cmk(hir.ExprKind.ArrayLit(l), ty, span))
+            }
+            hir.ExprKind.ArrayRepeat(y, n) => {
+                let f = self.fold_const(y)?;
+                Ok(self.cmk(hir.ExprKind.ArrayRepeat(f, n), ty, span))
+            }
+            hir.ExprKind.StructLit(is, xs) => {
+                var out: [dyn]i64 = [];
+                for i in 0..xs.len {
+                    out.push(self.fold_const(self.p.hir.ids[xs.start + i])?);
+                }
+                let l = self.p.hir.list(out[..]);
+                Ok(self.cmk(hir.ExprKind.StructLit(is, l), ty, span))
+            }
+            hir.ExprKind.Cast(y) => {
+                let from = self.cty(y);
+                let fy = self.fold_const(y)?;
+                let fk = self.p.hir.exprs[fy].kind;
+                match fk {
+                    hir.ExprKind.Float(b) => {
+                        if ty == types.F64 {
+                            return Ok(self.cmk(hir.ExprKind.Float(b), ty, span));
+                        }
+                        if let Some(t) = self.cint(ty) {
+                            return Ok(self.cmk(hir.ExprKind.Int(check.f64_to_int(f64.from_bits(b), t)), ty, span));
+                        }
+                    }
+                    hir.ExprKind.Int(v) => {
+                        if ty == types.F64 {
+                            if let Some(f) = self.cint(from) {
+                                let fv = if f.signed() { v as i64 as f64 } else { v as f64 };
+                                return Ok(self.cmk(hir.ExprKind.Float(fv.to_bits()), ty, span));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                let v: u64 = match fk {
+                    hir.ExprKind.Int(v) => v,
+                    hir.ExprKind.Bool(b) => if b { 1 } else { 0 },
+                    hir.ExprKind.Variant(id, vi, _) => self.p.tys.enums[id].variants[vi].value.lo,
+                    _ => return Err((span, [])),
+                };
+                match self.p.tys.ty(ty) {
+                    Type.Int(t) => Ok(self.cmk(hir.ExprKind.Int(check.norm(v, t)), ty, span)),
+                    Type.Bool => Ok(self.cmk(hir.ExprKind.Bool(v != 0), ty, span)),
+                    Type.Ptr(_, View.Raw) => Ok(self.cmk(hir.ExprKind.Cast(fy), ty, span)),
+                    _ => Err((span, [])),
+                }
+            }
+            hir.ExprKind.Unary(op, y) => {
+                let fy = self.fold_const(y)?;
+                let fk = self.p.hir.exprs[fy].kind;
+                match op {
+                    ast.UnOp.Not => match fk {
+                        hir.ExprKind.Bool(b) => return Ok(self.cmk(hir.ExprKind.Bool(!b), ty, span)),
+                        hir.ExprKind.Int(v) => if let Some(t) = self.cint(ty) {
+                            return Ok(self.cmk(hir.ExprKind.Int(check.norm(!v, t)), ty, span));
+                        },
+                        _ => {}
+                    },
+                    ast.UnOp.Neg => match fk {
+                        hir.ExprKind.Int(v) => if let Some(t) = self.cint(ty) {
+                            let z: u64 = 0;
+                            return Ok(self.cmk(hir.ExprKind.Int(check.norm(z - v, t)), ty, span));
+                        },
+                        hir.ExprKind.Float(b) => if ty == types.F64 {
+                            return Ok(self.cmk(hir.ExprKind.Float(b ^ (1 << 63)), ty, span));
+                        },
+                        _ => {}
+                    },
+                }
+                Err((span, []))
+            }
+            hir.ExprKind.Binary(op, l, r) => {
+                let lt = self.cty(l);
+                let fl = self.fold_const(l)?;
+                let fr = self.fold_const(r)?;
+                let lk = self.p.hir.exprs[fl].kind;
+                let rk = self.p.hir.exprs[fr].kind;
+                if let hir.ExprKind.Float(a) = lk {
+                    if let hir.ExprKind.Float(b) = rk {
+                        let Some(k) = check.fold_f64(op, f64.from_bits(a), f64.from_bits(b)) else { return Err((span, [])) };
+                        return Ok(self.cmk(k, ty, span));
+                    }
+                }
+                let Some(a) = check.const_int(lk) else { return Err((span, [])) };
+                let Some(b) = check.const_int(rk) else { return Err((span, [])) };
+                if lt == types.BOOL {
+                    let v = match op {
+                        ast.BinOp.LogAnd | ast.BinOp.And => a & b,
+                        ast.BinOp.LogOr | ast.BinOp.Or => a | b,
+                        ast.BinOp.Xor | ast.BinOp.Ne => a ^ b,
+                        ast.BinOp.Eq => !(a ^ b) & 1,
+                        _ => return Err((span, [])),
+                    };
+                    return Ok(self.cmk(hir.ExprKind.Bool(v != 0), ty, span));
+                }
+                let Some(t) = self.cint(lt) else { return Err((span, [])) };
+                let bits = t.bits() as u64;
+                let sa = a as i64;
+                let sb = b as i64;
+                let sh = b & (bits - 1);
+                var c: Option<bool> = None;
+                var v: u64 = 0;
+                match op {
+                    ast.BinOp.Add => v = a + b,
+                    ast.BinOp.Sub => v = a - b,
+                    ast.BinOp.Mul => v = a * b,
+                    ast.BinOp.And => v = a & b,
+                    ast.BinOp.Or => v = a | b,
+                    ast.BinOp.Xor => v = a ^ b,
+                    ast.BinOp.Shl => v = a << sh,
+                    ast.BinOp.Shr => v = if t.signed() { (sa >> sh) as u64 } else { a >> sh },
+                    ast.BinOp.Div | ast.BinOp.Rem => {
+                        if b == 0 {
+                            return Err((span, format(" (it divides by zero)")));
+                        }
+                        let div = match op {
+                            ast.BinOp.Div => true,
+                            _ => false,
+                        };
+                        if t.signed() {
+                            // (Rust's wrapping_div/rem: MIN / -1 is MIN, MIN % -1 is 0.)
+                            if sb == -1 {
+                                let z: u64 = 0;
+                                v = if div { z - a } else { 0 };
+                            } else {
+                                v = if div { (sa / sb) as u64 } else { (sa % sb) as u64 };
+                            }
+                        } else {
+                            v = if div { a / b } else { a % b };
+                        }
+                    }
+                    ast.BinOp.Eq => c = Some(a == b),
+                    ast.BinOp.Ne => c = Some(a != b),
+                    ast.BinOp.Lt => c = Some(if t.signed() { sa < sb } else { a < b }),
+                    ast.BinOp.Le => c = Some(if t.signed() { sa <= sb } else { a <= b }),
+                    ast.BinOp.Gt => c = Some(if t.signed() { sa > sb } else { a > b }),
+                    ast.BinOp.Ge => c = Some(if t.signed() { sa >= sb } else { a >= b }),
+                    ast.BinOp.LogAnd | ast.BinOp.LogOr => return Err((span, [])),
+                }
+                if let Some(cv) = c {
+                    return Ok(self.cmk(hir.ExprKind.Bool(cv), ty, span));
+                }
+                Ok(self.cmk(hir.ExprKind.Int(check.norm(v, t)), ty, span))
+            }
+            // A `let` constant (evaluated when it was named).
+            hir.ExprKind.Global(k) => self.cconst(k, span),
+            hir.ExprKind.AssocConst(_, _, _) => Err((span, format(" (a trait's associated constant isn't one here; an inherent constant, `impl P { let A: i64 = 3; }`, is)"))),
+            hir.ExprKind.Len(y) => {
+                let n = match self.p.tys.ty(self.cty(y)) {
+                    Type.Array(_, n) => Some(n),
+                    _ => None,
+                };
+                let fy = self.fold_const(y)?;
+                if let Some(m) = n {
+                    return Ok(self.cmk(hir.ExprKind.Int(m), ty, span));
+                }
+                if let hir.ExprKind.Str(s) = self.p.hir.exprs[fy].kind {
+                    let len = self.p.hir.strs[s].len as u64;
+                    return Ok(self.cmk(hir.ExprKind.Int(len), ty, span));
+                }
+                Err((span, []))
+            }
+            hir.ExprKind.Field(y, i) => {
+                let fy = self.fold_const(y)?;
+                if let hir.ExprKind.StructLit(is, xs) = self.p.hir.exprs[fy].kind {
+                    for j in 0..is.len {
+                        if self.p.hir.ids[is.start + j] == i {
+                            return Ok(self.p.hir.ids[xs.start + j]);
+                        }
+                    }
+                }
+                Err((span, []))
+            }
+            hir.ExprKind.Index(b, i) => {
+                let signed = match self.cint(self.cty(i)) {
+                    Some(t) => t.signed(),
+                    None => false,
+                };
+                let fb = self.fold_const(b)?;
+                let fi = self.fold_const(i)?;
+                let hir.ExprKind.Int(raw) = self.p.hir.exprs[fi].kind else { return Err((span, [])) };
+                // A negative index is out of bounds.
+                let at: u64 = if signed && (raw as i64) < 0 { u64.MAX } else { raw };
+                var len: u64 = 0;
+                var item: Option<i64> = None;
+                match self.p.hir.exprs[fb].kind {
+                    hir.ExprKind.ArrayLit(xs) => {
+                        len = xs.len as u64;
+                        if at < len {
+                            item = Some(self.p.hir.ids[xs.start + at as i64]);
+                        }
+                    }
+                    hir.ExprKind.ArrayRepeat(y, n) => {
+                        len = n;
+                        if at < n {
+                            item = Some(y);
+                        }
+                    }
+                    hir.ExprKind.Str(s) => {
+                        len = self.p.hir.strs[s].len as u64;
+                        if at < len {
+                            let c = self.p.hir.strs[s][at as i64] as u64;
+                            item = Some(self.cmk(hir.ExprKind.Int(c), ty, span));
+                        }
+                    }
+                    _ => return Err((span, [])),
+                }
+                match item {
+                    Some(it) => {
+                        let ix = self.p.hir.exprs[it];
+                        Ok(self.cmk(ix.kind, ix.ty, span))
+                    }
+                    None => {
+                        var shown: String = [];
+                        if signed {
+                            append(&shown, raw as i64);
+                        } else {
+                            append(&shown, raw);
+                        }
+                        Err((span, format(" (index out of bounds: the len is ", len, " but the index is ", shown, ")")))
+                    }
+                }
+            }
+            _ => Err((span, [])),
+        }
+    }
+
+    /// check.rs `const_panic`: the first part of a constant's value (in
+    /// own.rs's walk order) that would panic when worked out: a division by
+    /// zero or an index out of bounds, with `fold_const`'s reason and, for
+    /// a division, the divisor's place.
+    fn const_panic(var self, x: i64) -> Option<Panic> {
+        var order: [dyn]i64 = [];
+        self.p.hir.pre_expr(x, &order);
+        for e in order {
+            if e < 0 {
+                continue;
+            }
+            var divisor: Option<Span> = None;
+            match self.p.hir.exprs[e].kind {
+                ExprKind.Binary(op, _, r) => {
+                    match op {
+                        BinOp.Div | BinOp.Rem => divisor = Some(self.p.hir.exprs[r].span),
+                        _ => continue,
+                    }
+                }
+                ExprKind.Index(_, _) => {}
+                _ => continue,
+            }
+            if let Err(f) = self.fold_const(e) {
+                let (at, why) = f;
+                let div = has(why[..], "divides by zero");
+                if div || has(why[..], "index out of bounds") {
+                    return Some(Panic { at: at, why: why, divisor: if div { divisor } else { None } });
+                }
+            }
+        }
+        None
+    }
+}
+
+/// `const_panic`'s answer.
+struct Panic {
+    at: Span,
+    why: String,
+    divisor: Option<Span>,
 }
 
 // ---- the walk (mono.rs `instantiate`, `calls_in`) ----------------------------------
@@ -2645,13 +3020,6 @@ impl Mono {
     fn instantiate(var self) {
         if self.p.tys.params.len == 0 {
             return;
-        }
-        // (traits.rs `auto_drop_edges`: a program with a `Drop` of its own
-        // may have cycles klc's `may_grow` adds after hook C.)
-        for im in self.p.tys.traits.impls.iter() {
-            if im.trait_ == types.DROP && !im.derived && !im.library {
-                self.cap_at = self.p.funcs.len + 200000;
-            }
         }
         let nf = self.p.funcs.len;
         for id in 0..nf {
@@ -3267,6 +3635,12 @@ pub struct MonoOut {
 /// check.rs from hook C to hook D, without SH4b's and SH5's parts.
 pub fn run(p: Program, test: bool) -> MonoOut {
     var m = Mono.new(p);
+    // (check.rs: the automatic drops' edges, from what each body drops,
+    // join `may_grow` after hook C; only for the budget.)
+    let auto = m.auto_drop_edges();
+    if auto.len > 0 {
+        m.p.may_grow = m.may_grow_of(auto[..]);
+    }
     m.instantiate();
     if !m.diags.has_errors() {
         m.parts_too_large();
@@ -3281,4 +3655,311 @@ pub fn run(p: Program, test: bool) -> MonoOut {
     m.unique_symbols();
     m.all_zero_warnings();
     MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) }
+}
+
+impl Mono {
+    /// generic.rs `params_of`: the type parameters `t` holds, in order.
+    fn params_of(var self, t: i64, out: *[dyn]i64) {
+        match self.p.tys.ty(t) {
+            Type.Param(p) => {
+                for q in out.iter() {
+                    if *q == p {
+                        return;
+                    }
+                }
+                out.push(p);
+            }
+            Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => {
+                let e = self.p.tys.inner(t).unwrap();
+                self.params_of(e, out);
+            }
+            Type.Fn(ps, r) => {
+                for x in self.p.tys.elems(ps) {
+                    self.params_of(x, out);
+                }
+                self.params_of(r, out);
+            }
+            Type.Struct(id) if self.p.tys.structs[id].tuple || self.p.tys.structs[id].generic.is_some() => {
+                for f in self.p.tys.sfields(id) {
+                    self.params_of(f, out);
+                }
+            }
+            Type.Tagged(id) if self.p.tys.enums[id].generic.is_some() => {
+                let g = self.p.tys.enums[id].generic.unwrap();
+                for a in self.p.tys.elems(g.args) {
+                    self.params_of(a, out);
+                }
+            }
+            _ => {
+                if let Some(g) = self.p.tys.generic_parts(t) {
+                    for a in self.p.tys.elems(g.args) {
+                        self.params_of(a, out);
+                    }
+                }
+            }
+        }
+    }
+
+    /// traits.rs `trait_edges_of` for `Drop` and no method (an automatic
+    /// drop of a value of type `st`): the edges a `drop(x)` would get.
+    fn drop_edges_of(var self, st: i64, edges: *[dyn]GrowEdge) {
+        let sp = self.p.tys.traits.defs[types.DROP].self_param;
+        if let Type.Param(u) = self.p.tys.ty(st) {
+            edges.push(GrowEdge { from: u, to: sp, growing: false });
+            for im in self.p.tys.traits.impls.iter() {
+                if im.trait_ == types.DROP {
+                    for q in im.params.iter() {
+                        edges.push(GrowEdge { from: u, to: *q, growing: false });
+                    }
+                }
+            }
+            return;
+        }
+        let impls = match self.p.tys.head_of(st) {
+            Some(h) => self.p.tys.impls_of(types.DROP, h),
+            None => no_ids(),
+        };
+        for i in impls.iter() {
+            let qs = self.p.tys.traits.impls[*i].params.clone();
+            let args = self.p.tys.head_args(st);
+            var k = 0;
+            while k < qs.len && k < args.len {
+                let a = args[k];
+                var ps: [dyn]i64 = [];
+                self.params_of(a, &ps);
+                for p in ps.iter() {
+                    let pt = self.p.tys.param(*p);
+                    edges.push(GrowEdge { from: *p, to: qs[k], growing: a != pt });
+                }
+                k += 1;
+            }
+        }
+        // (A provided body's `Self`: no method is named, so none writes.)
+        var ps: [dyn]i64 = [];
+        self.params_of(st, &ps);
+        for p in ps.iter() {
+            let pt = self.p.tys.param(*p);
+            edges.push(GrowEdge { from: *p, to: sp, growing: st != pt });
+        }
+    }
+
+    /// traits.rs `parts_edges` for `Drop` (automatic): the edges of each
+    /// part of `ty` with the program's own `Drop` or a bare parameter.
+    fn parts_edges(var self, ty: i64, edges: *[dyn]GrowEdge) {
+        if !self.p.tys.has_param(ty) {
+            return;
+        }
+        var todo: [dyn]i64 = [];
+        todo.push(ty);
+        var seen: [dyn]i64 = [];
+        while todo.len > 0 {
+            let x = todo.pop().unwrap();
+            var met = false;
+            for y in seen.iter() {
+                if *y == x {
+                    met = true;
+                }
+            }
+            if met || !self.p.tys.has_param(x) {
+                continue;
+            }
+            seen.push(x);
+            let g = self.tag(x);
+            if g == Tg.Param {
+                self.drop_edges_of(x, edges);
+                continue;
+            }
+            if g == Tg.Struct || g == Tg.Enum || g == Tg.Tagged {
+                if let Some(i) = self.p.tys.user_impl_of(x, types.DROP) {
+                    if !self.p.tys.traits.impls[i].derived {
+                        self.drop_edges_of(x, edges);
+                    }
+                }
+            }
+            match self.p.tys.ty(x) {
+                Type.Struct(id) => {
+                    for f in self.p.tys.sfields(id) {
+                        todo.push(f);
+                    }
+                }
+                Type.Tagged(id) => {
+                    for f in self.p.tys.all_vfields(id) {
+                        todo.push(f);
+                    }
+                }
+                Type.Array(_, _) | Type.Dyn(_) | Type.Slice(_, _) | Type.Ptr(_, _) => todo.push(self.p.tys.inner(x).unwrap()),
+                _ => {}
+            }
+        }
+    }
+
+    /// traits.rs `auto_drop_edges`: what each generic function's drop plan
+    /// drops, the `Drop`s it runs as `drop(x)` would. None without a
+    /// program's own `Drop`.
+    fn auto_drop_edges(var self) -> [dyn]GrowEdge {
+        var edges: [dyn]GrowEdge = [];
+        var own = false;
+        for im in self.p.tys.traits.impls.iter() {
+            if im.trait_ == types.DROP && !im.derived && !im.library {
+                own = true;
+            }
+        }
+        if !own {
+            return edges;
+        }
+        for f in 0..self.p.funcs.len {
+            if self.p.funcs[f].tparams.len == 0 || self.p.funcs[f].bodiless() {
+                continue;
+            }
+            var tys: [dyn]i64 = [];
+            for d in self.dropped_types(f) {
+                var met = false;
+                for t in tys.iter() {
+                    if *t == d.ty {
+                        met = true;
+                    }
+                }
+                if !met && self.p.tys.has_param(d.ty) {
+                    tys.push(d.ty);
+                    self.parts_edges(d.ty, &edges);
+                }
+            }
+        }
+        edges
+    }
+
+    /// generic.rs `may_grow_of` over the static edges then `auto`
+    /// (`expansion_auto`): each parameter's strongly connected component
+    /// of the graph of parameters (plus a projection's owner to the
+    /// projection parameter), if that component holds a growing or a
+    /// projection edge.
+    fn may_grow_of(var self, auto: []const GrowEdge) -> [dyn]Option<i64> {
+        let n = self.p.tys.params.len;
+        var plain: [dyn][dyn]i64 = [];
+        for _ in 0..n {
+            plain.push([]);
+        }
+        var fa: [dyn]i64 = [];
+        var fb: [dyn]i64 = [];
+        let ns = self.p.static_edges.len;
+        for k in 0..ns + auto.len {
+            let e = if k < ns { self.p.static_edges[k].clone() } else { auto[k - ns].clone() };
+            if e.from < n && e.to < n {
+                plain[e.from].push(e.to);
+                if e.growing {
+                    fa.push(e.from);
+                    fb.push(e.to);
+                }
+            }
+        }
+        for r in 0..n {
+            if let Some(pr) = self.p.tys.params[r].proj {
+                var ps: [dyn]i64 = [];
+                self.params_of(pr.owner, &ps);
+                for p in ps.iter() {
+                    if *p < n {
+                        plain[*p].push(r);
+                        fa.push(*p);
+                        fb.push(r);
+                    }
+                }
+            }
+        }
+        let pc = components(plain[..]);
+        var nc = 0;
+        for c in pc.iter() {
+            if *c + 1 > nc {
+                nc = *c + 1;
+            }
+        }
+        var grows: [dyn]bool = [];
+        for _ in 0..nc {
+            grows.push(false);
+        }
+        for k in 0..fa.len {
+            if pc[fa[k]] == pc[fb[k]] {
+                grows[pc[fa[k]]] = true;
+            }
+        }
+        var out: [dyn]Option<i64> = [];
+        for p in 0..n {
+            out.push(if grows[pc[p]] { Some(pc[p]) } else { None });
+        }
+        out
+    }
+}
+
+/// generic.rs `components`: the strongly connected components of a graph
+/// given by its out-edges, a component number per node (Tarjan's
+/// algorithm, without recursion; klc's numbering).
+fn components(out: [][dyn]i64) -> [dyn]i64 {
+    let n = out.len;
+    var index: [dyn]i64 = [];
+    var low: [dyn]i64 = [];
+    var comp: [dyn]i64 = [];
+    var on_stack: [dyn]bool = [];
+    for _ in 0..n {
+        index.push(-1);
+        low.push(0);
+        comp.push(-1);
+        on_stack.push(false);
+    }
+    var stack: [dyn]i64 = [];
+    var next = 0;
+    var n_comp = 0;
+    for root in 0..n {
+        if index[root] >= 0 {
+            continue;
+        }
+        var cn: [dyn]i64 = [];
+        var ck: [dyn]i64 = [];
+        cn.push(root);
+        ck.push(0);
+        index[root] = next;
+        low[root] = next;
+        next += 1;
+        stack.push(root);
+        on_stack[root] = true;
+        while cn.len > 0 {
+            let top = cn.len - 1;
+            let x = cn[top];
+            let k = ck[top];
+            if k < out[x].len {
+                let y = out[x][k];
+                ck[top] = k + 1;
+                if index[y] < 0 {
+                    index[y] = next;
+                    low[y] = next;
+                    next += 1;
+                    stack.push(y);
+                    on_stack[y] = true;
+                    cn.push(y);
+                    ck.push(0);
+                } else if on_stack[y] && index[y] < low[x] {
+                    low[x] = index[y];
+                }
+                continue;
+            }
+            cn.pop();
+            ck.pop();
+            if cn.len > 0 {
+                let parent = cn[cn.len - 1];
+                if low[x] < low[parent] {
+                    low[parent] = low[x];
+                }
+            }
+            if low[x] == index[x] {
+                while stack.len > 0 {
+                    let y = stack.pop().unwrap();
+                    on_stack[y] = false;
+                    comp[y] = n_comp;
+                    if y == x {
+                        break;
+                    }
+                }
+                n_comp += 1;
+            }
+        }
+    }
+    comp
 }
