@@ -1,0 +1,127 @@
+// SH3c review probe: the order and names of instances. A generic function
+// value in a top-level constant (made by the global, before the roots'
+// bodies), a generic `Drop` whose body makes instances of its own, a
+// closure inside a generic method of a generic `impl` (named after the
+// enclosing instance), a nested closure, `==`, `<` and printing of
+// generic structs (the helper `impl`s), a trait method with its own type
+// parameter, a generic trait with two `impl`s for one type, and two
+// instances that differ only in a nested argument.
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+#[derive(PartialEq, PartialOrd, Debug, Clone, Copy)]
+struct Pt<T> {
+    x: T,
+    y: T,
+}
+
+struct Guard<T> {
+    tag: T,
+    n: i64,
+}
+
+fn noted<T>(t: *const T) -> i64 {
+    size_of(T)
+}
+
+impl<T> Drop for Guard<T> {
+    fn drop(var self) {
+        print("drop ", noted(&self.tag), "\n");
+        if self.n > 0 {
+            print("inner ", self.n, "\n");
+        }
+    }
+}
+
+fn biggest<T: PartialOrd + Copy>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+
+let PICK: fn(i64, i64) -> i64 = biggest;
+
+trait Conv<T> {
+    fn conv(self) -> T;
+}
+
+struct Q {
+    x: i64,
+    y: i64,
+}
+
+impl Conv<i64> for Q {
+    fn conv(self) -> i64 {
+        self.x + self.y
+    }
+}
+
+impl Conv<bool> for Q {
+    fn conv(self) -> bool {
+        self.x < self.y
+    }
+}
+
+impl<T: Display> Display for Pt<T> {
+    fn fmt(self, f: *Formatter) {
+        f.write("(", self.x, ",", self.y, ")");
+    }
+}
+
+trait Shower {
+    fn show<U: Display>(self, u: U) -> i64;
+}
+
+impl<A: Display, B> Shower for Pair<A, B> {
+    fn show<U: Display>(self, u: U) -> i64 {
+        print(self.a, " / ", u, "\n");
+        1
+    }
+}
+
+impl<A: Copy + PartialOrd, B: Copy> Pair<A, B> {
+    fn map_b<C>(self, f: fn(B) -> C) -> Pair<A, C> {
+        Pair { a: self.a, b: f(self.b) }
+    }
+
+    fn count_above(self, xs: []const A) -> i64 {
+        let lim = self.a;
+        var n = 0;
+        let above = |v: A| -> bool { v > lim };
+        for x in xs {
+            let twice = |w: A| -> bool { above(w) && above(w) };
+            if twice(x) {
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
+fn twice_b(x: i64) -> u8 {
+    (x * 2) as u8
+}
+
+fn main() {
+    print(PICK(3, 7), "\n");
+    let g = Guard { tag: Pt { x: 1, y: 2 }, n: 0 };
+    let h = Guard { tag: 2.5, n: 4 };
+    let p = Pt { x: 1, y: 5 };
+    let q = Pt { x: 1, y: 6 };
+    print(p == q, " ", p < q, " ", biggest(p, q), "\n");
+    let qq = Q { x: 2, y: 3 };
+    let c1: i64 = qq.conv();
+    let c2: bool = qq.conv();
+    print(c1, " ", c2, "\n");
+    let pr = Pair { a: 4, b: 9 };
+    print(pr.show(2.5), pr.show("u"), pr.show(Pt { x: 1 as u8, y: 2 as u8 }), "\n");
+    let m = pr.map_b(twice_b);
+    print(m.b, " ", pr.count_above([1, 5, 7, 3][..]), "\n");
+    let pf = Pair { a: 1.5, b: 'c' };
+    print(pf.count_above([1.0, 2.0][..]), "\n");
+    let n1: Pair<Pt<i64>, i64> = Pair { a: p, b: 0 };
+    let n2: Pair<Pt<u8>, i64> = Pair { a: Pt { x: 0 as u8, y: 0 as u8 }, b: 0 };
+    print(n1.show(1), n2.show(2), "\n");
+    print(g.n + h.n, "\n");
+}

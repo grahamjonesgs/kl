@@ -828,6 +828,85 @@ SH2b1-fix-1 and -2, then merged into `sh2`. No klc change.
   review's scripts/mkmut.py replacements): **all 15 fail the gate**; E, H and J on the new edge
   files, M on tests/fail/lt2u_g06_default_targ_str.kl, N on tests/fail/struct_errors.kl, O on
   tests/fail/cpu_syscall_baremetal.kl at `--target klausscpu-none`.
+- **Merged into `sh2`** (over SH2b2-1 to -5): the range literal is SH2b2-2's `range_lit` (this
+  branch's end check dropped), `E.V` and `E.V(..)` are SH2b2-5's variants first, then an enum's own
+  function (`assoc_call`, `method_value`); tags.py keeps SH2b2-3's `?` rule. tests/run and
+  tests/fail compare with 0 differences after the merge.
+
+## 14. SH2b2 as built (2026-12-10)
+
+Branch `sh2` (on SH2b1's; SH2b1-fix merged in after SH2b2-5). Design R7's row SH2b2: patterns,
+`match` and coverage, `Option`/`Result` and `?`, ranges, `f64`, constants and globals, and the
+check-side trait passes, with klc's hook-A HIR as the oracle. klc isn't changed. Commits SH2b2-1
+to SH2b2-9 (33be1e2), then the built review's fixes SH2b2-fix-1 on `sh2b2-fix`, merged into `sh2`.
+
+- **klk:** check.kl (~13,800 lines now): patterns (bindings, `@`, ranges, slices, tuples,
+  structs, variants), `match`, `if let`, `while let`, `let`-`else`; cover.kl (new, 743 lines, a
+  port of coverage.rs: constructors, wide ranges split, specialisation, the `tried` set, witnesses,
+  the step limit, range-overlap warnings); tuples, labelled blocks, range values and range `for`
+  (stepped ranges, the range adapters); `Some`/`None`/`Ok`/`Err`, `?` and its error conversion;
+  `Option`/`Result`/range methods and fields (combinators pend d); non-generic enum variants,
+  `E.from_int`, int-to-C-enum casts; asserts; C variadic calls (cabi's promotions, the i128 fold
+  helpers); `f64` (float.rs); unions; constants and globals (`check_globals`, `const_global` with
+  its cycle message, `fold_const`); the passes `missing_methods`, `impl_method_wheres`
+  (with `normalized`) and `impl_rules`, printed as hook-A `pass` items (their fixes aren't printed).
+- **No step b2 is left pending.** `Pend.Const` still maps to b2 (check.kl's `pend_step`,
+  `resolve_type`): a length the hook couldn't work out, never hit, and now refused by the gate
+  (BUILT = b2): fail-closed (the review's NIT 2).
+- **Array lengths in signatures** (`[T; N]`, `N` a constant): names.kl evaluates them while it
+  collects, but the evaluator is the checker's, and check.kl imports names.kl. Names holds
+  `len_hook`, a function value check.kl sets; it builds a whole checker for the constant and
+  hands that checker's HIR, globals and constants to the next `new_ck` through check.kl's
+  module-level `var PRE` (OPEN_ITEMS §1h item 41).
+- **The harness:** hirform's `BUILT = 'b2'` (a pending b2, or earlier, fails); globals compared
+  (lines, values, pending steps) and the three passes' items compared as labels; oracle.py counts
+  traits.rs's pass sites as reached (unreachable.txt drops them).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - a pending global is gated by its line's HIR tags, a generic enum's instance (c), its item's
+    diagnostic sites, and its declaration's source (`global_source_tags`: `dyn` → SH4b, a closure
+    or combinator → d, a trait's method called → c);
+  - a function using a klk-pending global may pend that global's step (5 uses, all fair; it applies
+    even when the global's type is written);
+  - "a trait's associated constant isn't one here" → c (generic.rs's);
+  - an atomic operation on a `shared` variable → SH4b by source (fixed to the `shared` names by
+    the review's MINOR 1);
+  - `Pend.Const` → b2 left as it is (above).
+- **Measured, not fixed (the review's NITs 1 and 3):** the new recursive paths have big frames
+  (fold_const 2,872 B, sub_pattern 2,424 B, check_coverage 3,512 B, Cov.useful 2,408 B; R6 asks
+  for dispatch-only bodies): the 500-deep pattern, `Option` and constant probes pass at an 8 MB
+  stack; split them when klk runs on the board. Coverage takes about 4× klc's time
+  (tests/fail/match_too_complex.kl: 5.6 s against 1.4 s, ~42 M allocations, from string
+  sub-problem keys and hash-consing by string); the `--checked` build, which never reuses memory,
+  runs out of 4 GB on it. Interned keys would fix both; left for SH4's speed work.
+- **Kl limits:** OPEN_ITEMS §1h items 41–43.
+- **The oracle at SH2b2-9** (`--coverage-exit`, all forms): 57,797 comparisons, all equal; hir
+  516,005 items the same, 0 differ, **0 pending wrongly**, pending SH4b 1,523, c 319,062, d 50,750
+  (no b2); message sites: none missing.
+
+### SH2b2-fix (the built review, 2026-12-10)
+
+The review (~/.cache/kl-sh2b2-review/review.md): BLOCKER 0, MAJOR 1, MINOR 3, NIT 3; 24 mutants,
+21 killed, 3 explained (E stack-only, M a corpus gap its probe now kills, O speed-only); verdict
+approve after MAJOR 1.
+
+- **MAJOR 1:** tags.py's c rule for a call or function value with type arguments
+  (`(Call :T @a-b name <T> ...`) had a lazy `.*?` that ran past the call into later match arms
+  (` <arm`), so any function with a call before a `match`, or with a `?`, got a c tag and a b2
+  construct wrongly pended c passed the gate (the review's mutant Q: 631 of 653 passed). The lazy
+  part now stays in the call's head (`(?:(?! @\d+-\d+ ).)*?`), for `Call` and `FuncRef` alike;
+  mutant Q now fails on 24 of 40 tests/run inputs with `?` (7 in the whole corpus before).
+- **MINOR 1:** the name rules follow the constructs: an atomic call is SH4b only on a `shared`
+  variable's name; `map`/`filter`/`ok`/... are combinators (d) only when no type of the program
+  has an inherent function of that name, and a global's "trait method → c" rule skips inherent
+  names too.
+- **MINOR 2:** `global_source_tags` finds a global of another module in its own file, by its
+  name, as a function's source tags do (it read only the main file: a global in a module pended
+  rightly failed the gate).
+- **MINOR 3:** this section, and §1h items 41–43.
+- **NITs:** the review's nine probes are edge files (edge.py `SH2B2_REVIEW`: among them
+  sh2b2_rem_neg1, the only input killing mutant M, and sh2b2_cov_enums and sh2b2_let_forms, the only
+  ones killing mutant B), with MINOR 2's two-module program (`mod_sh2b2_mf`); frame sizes and
+  coverage speed recorded above; `Pend.Const` left fail-closed.
 
 ## 20. SH3a0 as built (2026-12-09)
 
@@ -1415,7 +1494,7 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
 - **Kl limits met:**
   - A struct with a view field must be marked `<'a>` (holders' `Ss`). That is a rule.
   - `&` of a struct literal needs a `var` first. Also a rule.
-  - `str` has no `starts_with` method; `text.starts_with` does it (OPEN_ITEMS §1h 41).
+  - `str` has no `starts_with` method; `text.starts_with` does it (OPEN_ITEMS §1h 44).
   - A `[dyn]fn` field takes no array literal, so `Outlined` uses `[38]fn` and `[14]fn` (§1h 17,
     no `[dyn]` literal with elements).
   - No `noinline` (§1h 38). The table above is the answer, as lower.kl's.
@@ -1431,7 +1510,7 @@ fixes. Fixed on branch `sh3b-fix` from 3a368c1:
   per function against B's `admitted` line (`own_users`), not per program.
 - **MINOR 2 (thin behaviours):** the review's four probes are in stage-edge/
   (sh3b_rv_take, sh3b_rv_frames, sh3b_rv_temps, sh3b_rv_exits).
-- **MINOR 3 (records):** `sh5-own` recorded above as a decision for Graham; OPEN_ITEMS §1h item 41
+- **MINOR 3 (records):** `sh5-own` recorded above as a decision for Graham; OPEN_ITEMS §1h item 44
   (`starts_with`, answered by lib/text.kl) and a note on item 17 (the `[dyn]fn` table).
 - **NIT 1:** `bind`'s view branch writes only for a `*mut` binding (borrow.rs 6861), not `[]mut`.
 - **NIT 2:** the line counts above; `HolderInfo.pending` removed (never set); the gate asserts that
@@ -1480,8 +1559,8 @@ Branch `sh3`, on SH3b (3a368c1) with sh3b-fix merged. klk only; klc untouched.
   - `sh4b-dyn`: an `Unsize`, a `DynCall`, a method through a `dyn` receiver (`dyn_forward`, its
     node left as a placeholder), a `dyn` closure call, a `dyn` value printed (`call_slot`). The
     function is named; the gate compares the rest by key (R5).
-  - `sh3e-auto-edges`, **a pending reason the design doesn't name. *Decided by Claude, for Graham to
-    review.*** `may_grow` gains the automatic drops' cycles after hook C (traits.rs
+  - `sh3e-auto-edges`, **a pending reason the design doesn't name** (*retired by SH3c-fix*, below:
+    its cap was unsafe). As built: `may_grow` gains the automatic drops' cycles after hook C (traits.rs
     `auto_drop_edges`, check.rs `expansion_auto`), from static edges the dump doesn't carry. In a
     program with a `Drop` of its own, klk stops making instances past C's count + 200,000 and pends.
     That is where klc's budget would stop a growing `Drop` (tests/fail/gtraits_drop_recursion ran
@@ -1519,7 +1598,8 @@ Branch `sh3`, on SH3b (3a368c1) with sh3b-fix merged. klk only; klc untouched.
     - 79 are refused by a later step, with klk's diagnostics a prefix of klc's.
     - Pending sh4b-dyn 245. In those programs, **23,071 functions are equal by key** and 440 are
       pending. Pending sh3e-auto-edges 1.
-  - **klk on itself** (klk/main.kl, 2,805 functions at C): **byte-identical** at D, 0.30 s, 60 MB.
+  - **klk on itself** (klk/main.kl, 2,989 functions at C and 3,578 at D): **byte-identical** at D,
+    0.30 s, 60 MB.
   - **Checked klk** (`--checked --leak-check`):
     - on its own dump: identical, 0 of 1,733,508 allocations outstanding, 1.2 s, 317 MB;
     - through the gate on 1 in 11: differ 0, 326 leak checks clean.
@@ -1562,3 +1642,69 @@ Branch `sh3`, on SH3b (3a368c1) with sh3b-fix merged. klk only; klc untouched.
   - the automatic drops' edges at SH3e;
   - SH4b's `dyn` nodes, which the R5 comparison then retires.
 - **Next:** SH3e (build.kl), which needs SH2's end.
+
+### SH3c's built review and its fixes (SH3c-fix, 2026-12-10)
+
+The review (~/.cache/kl-sh3c-review/review.md): 0 BLOCKER, 1 MAJOR, 2 MINOR, 3 NIT; mergeable once MAJOR 1
+is fixed. The fixes are on branch `sh3c-fix`, from 984f142 with main d7a5bd8 merged in (SH2b2, SH3b).
+
+- **MAJOR 1 (the sh3e cap counted instances, not cost: klk ran out of memory where klc stops at
+  once).** I took the proper fix, so `sh3e-auto-edges` is retired:
+  - **klc** (hidden, ≈ 20 lines): the raw dumps carry check.rs's static edges. The new line is
+    `static_edges [(from, to, growing), ...]` after `may_grow`, at B, C and D.
+    - src/dump_hir.rs `static_edges` records them; check.rs calls it once, after `static_edges` is
+      made.
+    - cmp.py against main d7a5bd8: 2,655 programs, 14,640 builds, **all identical**: 0 newly
+      refused, 0 IR differences, 0 diagnostics differences. Run output differs in 2, the usual
+      noise: tests/checked/paths.kl's addresses, and tests/lsp/escape_fixes.kl, which builds for
+      running with neither.
+    - The suite's raw-dump job also checks the new line.
+  - **hir.kl/hirio.kl:** `Program.static_edges` (`GrowEdge`) is read and printed. The round trip
+    on 1 in 2 of the corpus: 7,488 dumps equal, three seeds.
+  - **mono.kl** (≈ 305 lines) ports klc's code and runs it in `run` before the instances, as
+    check.rs does:
+    - traits.rs `auto_drop_edges`, `parts_edges` and `trait_edges_of` for `Drop`;
+    - generic.rs `params_of`, `may_grow_of` and `components` (Tarjan's algorithm without
+      recursion, klc's numbering).
+  - **Cost now:**
+    - tests/fail/gtraits_drop_recursion: klk stops with klc's budget error in 0.33 s and 145 MB
+      (it was 5.2 s and 1.07 GB with a 320 MB dump).
+    - the review's 100-statement `Drop`: 0.04 s (it ran out of memory).
+    - Both bigdrop programs (20 and 100 statements) are in stage-edge. The gate's `may_grow`
+      mask is gone: all 9 programs whose `may_grow` changes after C are now byte-identical.
+- **MINOR 1 (the R5 branch checked only klk's keys):** in `sh4b-dyn` programs the gate now also
+  checks:
+  - every key only klc has is reachable in klc's D from a vtable slot or a pending function,
+    through calls, function values and the helper `impl`s of the types their bodies name
+    (`dyn_made`). There are 114 such keys, all made through `dyn`.
+  - every pending function equals klc's (348) or klc's body has a `dyn` node (92).
+  - `reached` and the `impl-fn` table, by key (instance ids and instance structs/enums written as
+    keys): equal in all 237 programs that reach D, but for what is made through `dyn`.
+- **MINOR 2:** the review's eight probes are in stage-edge: sh3c_rv_order, depth128, depth129,
+  nest32, nest33, large, large_value, offset.
+- **`const_panic` (asked for with SH2b2 merged):**
+  - mono.kl has check.kl's `fold_const` over the program, with klc's `ConstEnv` for
+    `hir::Program` (`cconst`: a `let` constant's value, refused if mutable or extern).
+  - Its helpers (`norm`, `const_int`, `f64_to_int`, `fold_f64`) are made `pub` in check.kl.
+  - `const_panic` (own.rs's walk order) and `assoc_value`'s error are ported with its notes
+    ("for `T`, this is `T.A`, which is 0", "its value for `T`", "worked out through ...").
+  - ≈ 330 lines with the copied fold (≈ 250).
+  - The gate counts these messages as SH3c's now. There is a new probe, sh3c_const_panic
+    (division and remainder by 0, a chain).
+- **NIT 1:** a later refusal's diagnostics must equal klc's mono ones (not a prefix).
+- **NIT 2:** the seeds' stderr is compared with the leak line's counts dropped.
+- **NIT 3:** the counts above are fixed (2,989 functions at C at 984f142).
+- **Checks** (sh3c-fix with main merged):
+  - `stages.py mono` on the corpus, the guide and stage-edge: 6,124 programs × targets.
+    **4,383 reach C, differ 0** over three seeds:
+    - D equal 4,024; equal "not reached" 44; diagnostics equal 77;
+    - LT2u masked 102; refused later 78;
+    - sh4b-dyn 245: 23,419 functions equal by key, tables equal in 237.
+  - Samples, three seeds:
+    - drops on 1 in 5: 874 reach B, differ 0;
+    - lower on 1 in 5: 693 compared, 610 byte-identical, differ 0.
+  - klk on itself (3,207 functions at C, 3,816 at D after SH2b2): byte-identical, 0.33 s, 68 MB.
+  - Checked klk:
+    - on its own dump: identical, 0 of 1,955,161 allocations outstanding, 1.1 s, 381 MB;
+    - through the gate on 1 in 11 with seeds: differ 0, 327 leak checks clean.
+  - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean. klc's release suites: 406 unit tests and 15,868 suite checks passed.

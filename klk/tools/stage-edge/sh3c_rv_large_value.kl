@@ -1,0 +1,18 @@
+// SH3c review probe (refused): a too-large value made in an instance's
+// body that no local holds (a call's result, a block's value), which only
+// `subst_expr`'s check reports, once per type, with its instance.
+
+fn none<T>() -> Option<T> {
+    None
+}
+
+fn probe<T>() -> bool {
+    let a = none.<[1048576]T>().is_none();
+    let b = { none.<[1048576]T>() }.is_none();
+    a && b
+}
+
+fn main() {
+    print(probe.<u8>(), "\n");
+    print(probe.<[1048576]i64>(), "\n");
+}

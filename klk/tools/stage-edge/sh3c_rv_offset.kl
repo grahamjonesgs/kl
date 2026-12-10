@@ -1,0 +1,21 @@
+// SH3c review probe: `offset_of`, `size_of` and `align_of` of a generic
+// struct folded in each instance (mono's `normalize`), each field, at
+// three type arguments; and `size_of` into a narrow integer type.
+
+struct R<T> {
+    a: u8,
+    t: T,
+    z: i64,
+    b: bool,
+}
+
+fn layout<T>() -> i64 {
+    let s: u16 = size_of(R<T>);
+    offset_of(R<T>, a) * 1000000 + offset_of(R<T>, t) * 10000 + offset_of(R<T>, z) * 100 + offset_of(R<T>, b) + align_of(R<T>) * 100000000 + s as i64 * 10000000000
+}
+
+fn main() {
+    print(layout.<u8>(), "\n");
+    print(layout.<i32>(), "\n");
+    print(layout.<[3]u16>(), "\n");
+}

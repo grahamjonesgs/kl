@@ -815,6 +815,10 @@ pub struct Tys {
     lay_memo: collections.HashMap<i64, Lay>,
     lay_owns: collections.HashMap<i64, bool>,
     vt_stack: [dyn]i64,
+    /// `view_targets`' answers during its outermost call (KF2-1's
+    /// VT_MEMO): the calls open, and the answers.
+    vt_open: i64,
+    vt_memo: collections.HashMap<i64, Impls>,
     vw_stack: [dyn]i64,
     /// The first later step a query needed, since it was last cleared.
     pend: Pend,
@@ -865,6 +869,8 @@ impl Tys {
             lay_memo: collections.HashMap.new(),
             lay_owns: collections.HashMap.new(),
             vt_stack: [],
+            vt_open: 0,
+            vt_memo: collections.HashMap.new(),
             vw_stack: [],
             pend: Pend.No,
             proj_ix: collections.HashMap.new(),
@@ -3095,11 +3101,32 @@ impl Tys {
                     return e;
                 }
             }
+        }
+        // (Each type's answer is kept for the rest of the outermost call,
+        // KF2-1: an instance's arm asks `view_like` of each type argument
+        // and then walks its fields, which hold the same argument, so an
+        // adapter chain was walked 2^depth times. Kept only where no view
+        // struct is on the stack, so the answer is the type's own; dropped
+        // when the outermost call returns.)
+        let pure = self.vt_stack.len == 0;
+        if pure {
+            if let Some(v) = self.vt_memo.get(&t) {
+                return v.list.clone();
+            }
+        }
+        self.vt_open += 1;
+        if vs {
             self.vt_stack.push(t);
         }
         let out = self.view_targets_in(t);
         if vs {
             self.vt_stack.pop();
+        }
+        self.vt_open -= 1;
+        if self.vt_open == 0 {
+            self.vt_memo.clear();
+        } else if pure {
+            self.vt_memo.insert(t, Impls { list: out.clone() });
         }
         out
     }

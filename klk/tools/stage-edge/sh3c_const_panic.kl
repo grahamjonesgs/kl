@@ -1,0 +1,60 @@
+// SH3c-fix probe (refused): associated constants that would panic only at
+// some instances (mono's `const_panic`, with SH2b2's `fold_const` over the
+// program): a division by a constant that is 0 for the type (the divisor's
+// note), a remainder by a `let` constant that is 0, worked out through
+// other constants; the types where they are fine are compiled.
+
+let ZERO: i64 = 0;
+
+trait K {
+    let A: i64;
+    let D: i64 = 100 / Self.A;
+    let R: i64 = Self.A % ZERO;
+    let E: i64 = Self.D + 1;
+}
+
+struct Two {}
+
+impl K for Two {
+    let A: i64 = 2;
+}
+
+struct Nil {}
+
+impl K for Nil {
+    let A: i64 = 0;
+}
+
+struct Big {}
+
+impl K for Big {
+    let A: i64 = 7;
+}
+
+struct W<T> {
+    x: T,
+}
+
+impl<T: K> K for W<T> {
+    let A: i64 = T.A * 2 - T.A;
+}
+
+fn d<T: K>() -> i64 {
+    T.D
+}
+
+fn r<T: K>() -> i64 {
+    T.R
+}
+
+fn e<T: K>() -> i64 {
+    T.E
+}
+
+fn main() {
+    print(d.<Two>(), " ", d.<W<Big>>(), "\n");
+    print(d.<Nil>(), " ", d.<W<Nil>>(), "\n");
+    print(r.<Two>(), "\n");
+    print(r.<W<Two>>(), "\n");
+    print(e.<Two>(), " ", e.<W<Nil>>(), "\n");
+}
