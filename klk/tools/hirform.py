@@ -21,7 +21,7 @@ import threading
 import tags
 
 # The step being built: klk may leave pending only later steps' reasons.
-BUILT = 'b1'
+BUILT = 'b2'
 QS = r'"(?:[^"\\]|\\.)*"'
 FN = re.compile(r'^fn (\d+) (' + QS + r')(.*)$')
 
@@ -89,6 +89,8 @@ def parse(text):
 
 
 GL = re.compile(r'^global (\d+) (.*)$')
+# The item-level passes klk makes (their diagnostics compared as items).
+PASSES = ['pass missing_methods', 'pass impl_method_wheres', 'pass impl_rules']
 GL_C = re.compile(r'\bT\[(?!(?:Option|Result)<)[^\]\[<(]*<')
 
 
@@ -314,6 +316,8 @@ def compare(klc_out, klk_out, stats=None):
         if m:
             name = m.group(0)[1:-1].replace('\\"', '"').replace('\\\\', '\\')
             labels += ['let ' + name, 'global ' + name, 'extern ' + name]
+    # (names/traits.rs's check-side passes, SH2b2: compared as items.)
+    labels += [p_ for p_ in PASSES if p_ in i1 or p_ in i2]
     for lab in [('fn ' + key[1:-1].replace('\\"', '"').replace('\\\\', '\\')) for key in sorted(checked)] + labels:
         r1, r2 = i1.get(lab), i2.get(lab)
         xs = d1[r1[0]:r1[1]] if r1 else []

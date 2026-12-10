@@ -12,7 +12,7 @@ use diag.{Diag, Diags, Span};
 use diag;
 use ast.{FnDecl, FnAbi, Item, TraitPart, Recv};
 use ast;
-use types.{Tys, Type, View, IntTy};
+use types.{Tys, Type, View, IntTy, Why, Sub, TyInst};
 use types;
 use hir.{Hir, Func, Local, FnRegions};
 use hir;
@@ -529,6 +529,16 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     // (From here the checker works lengths out itself: `give_lens`.)
     ck.g.len_hook = None;
     ck.check_globals();
+    // (The item-level passes, each its own item in hook A's list.)
+    ck.enter(format("pass missing_methods"));
+    ck.missing_methods();
+    ck.exit();
+    ck.enter(format("pass impl_method_wheres"));
+    ck.impl_method_wheres();
+    ck.exit();
+    ck.enter(format("pass impl_rules"));
+    ck.impl_rules();
+    ck.exit();
     ck.global_closures();
     ck.functions();
     ck.handlers();
@@ -5428,6 +5438,421 @@ impl Ck {
         let lx = self.hir.list(xs[..]);
         self.mk(hir.ExprKind.StructLit(ln, lx), ty, span)
     }
+}
+
+/// A field of a struct, or of an enum's variant (`V.i`), named.
+struct NamedField {
+    name: String,
+    ty: i64,
+}
+
+impl Ck {
+    // ---- names/traits.rs's check-side passes ----
+
+    /// `missing_methods`: the `impl`s missing required methods. (The fix
+    /// that writes them isn't printed by hook A.)
+    fn missing_methods(var self) {
+        for k in 0..self.g.missing.len {
+            let idx = self.g.missing[k].imp;
+            let tid = self.g.tys.traits.impls[idx].trait_;
+            if tid < 0 {
+                continue;
+            }
+            let tname = self.g.trait_name(tid);
+            var nl: [dyn]String = [];
+            for mi in self.g.missing[k].idx.iter() {
+                nl.push(format("`", self.g.tys.traits.defs[tid].methods[*mi].name, "`"));
+            }
+            let s = if nl.len == 1 { "" } else { "s" };
+            let tspan = self.g.tys.traits.impls[idx].trait_span;
+            let dspan = self.g.tys.traits.defs[tid].span;
+            self.diags.push(
+                Diag.error(tspan, format("`impl ", tname, "` is missing the method", s, " ", names.join(nl[..], ", ")))
+                .note(Some(dspan), format("trait `", tname, "` is declared here"))
+                .help(format("implement the missing method", s)),
+            );
+        }
+    }
+
+    /// A struct's fields, or a tagged enum's variants' (`V.i`).
+    fn named_fields(var self, t: i64) -> [dyn]NamedField {
+        var out: [dyn]NamedField = [];
+        match self.g.tys.ty(t) {
+            Type.Struct(id) => {
+                for f in self.g.tys.structs[id].fields.iter() {
+                    out.push(NamedField { name: f.name.clone(), ty: f.ty });
+                }
+            }
+            Type.Tagged(id) => {
+                for v in 0..self.g.tys.enums[id].variants.len {
+                    let vn = self.g.tys.enums[id].variants[v].name.clone();
+                    let fs = self.g.tys.elems(self.g.tys.enums[id].variants[v].fields);
+                    for i in 0..fs.len {
+                        out.push(NamedField { name: format(vn, ".", i), ty: fs[i] });
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// `impl_rules`: derive and `impl` rules, and the automatic traits'
+    /// derives.
+    fn impl_rules(var self) {
+        let os = self.g.os_module().is_some();
+        for idx in 0..self.g.tys.traits.impls.len {
+            let tid = self.g.tys.traits.impls[idx].trait_;
+            if tid < 0 {
+                continue;
+            }
+            let ity = self.g.tys.traits.impls[idx].ty;
+            let ispan = self.g.tys.traits.impls[idx].span;
+            let tname = self.g.trait_name(tid);
+            let shown = self.g.tys.show(ity);
+            if self.g.tys.traits.impls[idx].derived {
+                // A derived order: each field whose type holds no parameter
+                // has it now; the others per instance.
+                let fields = self.named_fields(ity);
+                let base = bare_type_name(shown[..]);
+                var reported = false;
+                for f in fields.iter() {
+                    if self.g.tys.has_param(f.ty) {
+                        continue;
+                    }
+                    if let Err(w) = self.g.tys.satisfies(f.ty, tid, os) {
+                        let fshown = self.g.tys.show(f.ty);
+                        var e = Diag.error(ispan, format("`", base, "` can't derive `", tname, "`: its field `", f.name, "` is ", types.a_code(fshown[..]), ", which isn't `", tname, "`"));
+                        if let Why.NotOrdered = w {
+                            if self.g.tys.has_f64(f.ty) {
+                                e = e.note(None, format(if tid == types.ORD { "an f64 may be NaN, which isn't ordered against anything: f64 is `PartialOrd` only" } else { "an f64 is ordered only partially" }));
+                            }
+                        }
+                        self.diags.push(e);
+                        reported = true;
+                        break;
+                    }
+                }
+                if !reported && tid == types.ORD && !self.g.tys.has_param(ity) && self.g.tys.comparable_total(ity).is_err() {
+                    self.error(ispan, format("`", base, "` can't derive `Ord`: it isn't `Eq` (it holds an f64, or its `PartialEq` is its own without `impl Eq`)"));
+                }
+                continue;
+            }
+            let word = Span { lo: ispan.lo, hi: ispan.lo + 4 };
+            if tid == types.EQ && self.g.tys.user_impl_of(ity, types.PARTIAL_EQ).is_none() {
+                let why = if self.g.tys.compares_f64(ity) { format(shown, " holds an f64, which may be NaN: it can't be `Eq`") } else { format(shown, "'s equality is automatic, and it is `Eq` already") };
+                self.diags.push(
+                    Diag.error(word, format("`impl Eq` needs the program's own `impl PartialEq for ", shown, "`: ", why))
+                    .note(None, format("`Eq` is the promise that a type's own `==` is an equivalence")),
+                );
+            } else if tid == types.CLONE && !self.g.tys.has_param(ity) && self.g.tys.copies(ity).is_ok() {
+                self.diags.push(
+                    Diag.error(word, format(shown, " is `Copy`, so it is cloned by copying: it can't have its own `Clone`"))
+                    .note(None, format("a `Copy` type owns no memory, so a copy is all a clone could be")),
+                );
+            } else if tid == types.DEBUG || tid == types.DISPLAY {
+                let ps = self.g.tys.traits.impls[idx].params.clone();
+                for p in ps.iter() {
+                    var bad = -1;
+                    for b in self.g.tys.params[*p].written.iter() {
+                        if *b != types.DEBUG && *b != types.DISPLAY && bad < 0 {
+                            bad = *b;
+                        }
+                    }
+                    if bad >= 0 {
+                        let decl = self.g.tys.params[*p].decl;
+                        self.diags.push(
+                            Diag.error(decl, format("a `", tname, "` `impl` may bound its parameters only by `Debug` and `Display`, not `", self.g.trait_name(bad), "`"))
+                            .note(None, format("printing must work for every ", bare_type_name(shown[..]), " whose parameters print, as every value prints")),
+                        );
+                    }
+                }
+            }
+            // The supertraits, with their arguments and bindings.
+            var supers: [dyn]i64 = [];
+            if names.is_prelude(tid) {
+                for t in types.implies(tid) {
+                    supers.push(self.g.tys.bare_inst(t));
+                }
+            } else {
+                let ii = self.g.tys.inst(tid, self.g.tys.traits.impls[idx].trait_args, types.NIL);
+                let map = self.g.tys.trait_map(ii, ity);
+                let sis = self.g.tys.traits.defs[tid].super_insts.clone();
+                for x in sis.iter() {
+                    supers.push(self.g.tys.subst_inst(*x, map[..]));
+                }
+                let sups = self.g.tys.traits.defs[tid].supers.clone();
+                for st in sups.iter() {
+                    var named = false;
+                    for x in sis.iter() {
+                        if self.g.tys.inst_trait(*x) == *st {
+                            named = true;
+                        }
+                    }
+                    if !named {
+                        supers.push(self.g.tys.bare_inst(*st));
+                    }
+                }
+            }
+            var miss: [dyn]i64 = [];
+            for x in supers.iter() {
+                if self.g.tys.satisfies_inst(ity, *x, os).is_err() {
+                    miss.push(*x);
+                }
+            }
+            if miss.len > 0 {
+                var nl: [dyn]String = [];
+                var ql: [dyn]String = [];
+                var all_po = true;
+                for x in miss.iter() {
+                    let t = self.g.inst_text(*x, ity);
+                    ql.push(format("`", t, "`"));
+                    nl.push(t);
+                    if self.g.tys.inst_trait(*x) != types.PARTIAL_ORD {
+                        all_po = false;
+                    }
+                }
+                let one = nl.len == 1;
+                var e = Diag.error(word, format("`impl ", tname, " for ", shown, "` needs ", shown, " to be ", names.join(ql[..], " and ")))
+                    .note(None, format(names.join(nl[..], " and "), " ", if one { "is a" } else { "are" }, " supertrait", if one { "" } else { "s" }, " of `", tname, "`"));
+                if all_po {
+                    e = e.help(format("derive it: `#[derive(PartialOrd)]` on ", shown, ", or implement it"));
+                }
+                self.diags.push(e);
+            }
+        }
+        // The automatic traits' derives: checked, for every instance whose
+        // parameters have the trait.
+        for k in 0..self.g.asserted.len {
+            let a = self.g.asserted[k];
+            let tr = a.tr;
+            let tname = format(types.prelude_name(tr));
+            let hk = self.g.tys.head_key(tr, a.head);
+            if let Some(ip) = self.g.tys.traits.table.get(&hk) {
+                let i = *ip;
+                if !self.g.tys.traits.impls[i].derived {
+                    let sh = self.g.tys.show(a.ty);
+                    self.diags.push(
+                        Diag.error(a.span, format("`", bare_type_name(sh[..]), "` implements `", tname, "` twice"))
+                        .note(Some(self.g.tys.traits.impls[i].span), format("it is implemented here")),
+                    );
+                    continue;
+                }
+            }
+            // The type's parameters as having every prelude trait.
+            var saved: [dyn]PBounds = [];
+            if let Some(gp) = self.g.tys.generic_parts(a.ty) {
+                let gas = self.g.tys.elems(gp.args);
+                for x in gas.iter() {
+                    if let Type.Param(p) = self.g.tys.ty(*x) {
+                        saved.push(PBounds { p: p, b: self.g.tys.params[p].bounds.clone() });
+                        var all: [dyn]i64 = [];
+                        for t in 0..8 {
+                            all.push(t);
+                        }
+                        self.g.tys.params[p].bounds = all;
+                    }
+                }
+            }
+            if let Err(w) = self.g.tys.satisfies(a.ty, tr, os) {
+                let base = bare_type_name(self.g.tys.show(a.ty)[..]);
+                let fields = self.named_fields(a.ty);
+                var culprit = -1;
+                for i in 0..fields.len {
+                    if culprit < 0 && self.g.tys.satisfies(fields[i].ty, tr, os).is_err() {
+                        culprit = i;
+                    }
+                }
+                var owns = false;
+                var drop_ = false;
+                match w {
+                    Why.Owns => owns = true,
+                    Why.Drop(_) => drop_ = true,
+                    _ => {}
+                }
+                var why: String = [];
+                if culprit >= 0 {
+                    let n = fields[culprit].name.clone();
+                    let ft = fields[culprit].ty;
+                    let fs = self.g.tys.show(ft);
+                    if owns {
+                        why = match self.g.tys.moves_for_drop(ft) {
+                            Some(mw) => format("its field `", n, "` is ", types.a_code(fs[..]), ", which ", mw),
+                            None => format("its field `", n, "` owns memory"),
+                        };
+                    } else {
+                        why = format("its field `", n, "` is ", types.a_code(fs[..]), ", which isn't `", tname, "`");
+                    }
+                } else if owns {
+                    why = match self.g.tys.moves_for_drop(a.ty) {
+                        Some(mw) => format("it ", mw),
+                        None => format("it owns memory"),
+                    };
+                } else if drop_ {
+                    why = format("it has a `Drop`");
+                } else {
+                    why = format("it isn't `", tname, "`");
+                }
+                var e = Diag.error(a.span, format("`", base, "` can't be `", tname, "`: ", why))
+                    .note(None, format("`#[derive(", tname, ")]` checks that the type is `", tname, "` already: Kl's `", tname, "` is automatic"));
+                if drop_ && culprit < 0 {
+                    e = e.note(None, format("but a type with a `Drop` is `Clone` only by an `impl Clone` of its own, which makes a copy its `drop` can clean up"))
+                        .help(format("remove the derive and write `impl Clone for ", base, "`"));
+                }
+                if tr == types.COPY && self.g.tys.iterator_part(a.ty).is_some() {
+                    e = e.note(None, format("an `Iterator` isn't `Copy`: a copy would run on its own, and the original would start again from where the copy was made"))
+                        .help(format("remove the derive; `clone(it)` copies one where that is what you want"));
+                }
+                self.diags.push(e);
+            }
+            for sv in saved.iter() {
+                self.g.tys.params[sv.p].bounds = sv.b.clone();
+            }
+        }
+    }
+
+    /// `impl_method_wheres`: an `impl` method's `where` against its
+    /// trait's method's (Rust's E0276). (The fix isn't printed.)
+    fn impl_method_wheres(var self) {
+        let spans = self.g.where_spans.clone();
+        for ws in spans.iter() {
+            let fid = ws.f;
+            let Some(names.TraitFn.Impl(i, mi)) = self.g.funcs[fid].trait_fn else { continue };
+            let itr = self.g.tys.traits.impls[i].trait_;
+            if itr < 0 || mi < 0 || self.g.tys.traits.impls[i].derived {
+                continue;
+            }
+            if mi >= self.g.tys.traits.defs[itr].methods.len {
+                continue;
+            }
+            let dfid = self.g.tys.traits.defs[itr].methods[mi].func;
+            let dg = self.g.funcs[dfid].generics.clone();
+            let dig = if self.g.funcs[dfid].impl_generics < dg.len { self.g.funcs[dfid].impl_generics } else { dg.len };
+            let fg = self.g.funcs[fid].generics.clone();
+            let fig = if self.g.funcs[fid].impl_generics < fg.len { self.g.funcs[fid].impl_generics } else { fg.len };
+            var map: [dyn]Sub = [];
+            map.push(Sub { p: self.g.tys.traits.defs[itr].self_param, t: self.g.tys.traits.impls[i].ty });
+            let tps = self.g.tys.traits.defs[itr].params.clone();
+            let targs = self.g.tys.elems(self.g.tys.traits.impls[i].trait_args);
+            for k in 0..tps.len {
+                if k < targs.len {
+                    map.push(Sub { p: tps[k], t: targs[k] });
+                }
+            }
+            var k2 = 0;
+            while dig + k2 < dg.len && fig + k2 < fg.len {
+                map.push(Sub { p: dg[dig + k2], t: self.g.tys.param(fg[fig + k2]) });
+                k2 += 1;
+            }
+            // The trait method's predicates, substituted: in force while
+            // the `impl`'s method's are asked of them.
+            var on_params: [dyn]names.TyBound = [];
+            var others: [dyn]names.TyBound = [];
+            let dws = self.g.funcs[dfid].wheres.clone();
+            for w in dws.iter() {
+                let t = self.g.tys.subst(w.ty, map[..]);
+                let ins = self.g.tys.subst_inst(w.inst, map[..]);
+                match self.g.tys.ty(t) {
+                    Type.Param(p) => on_params.push(names.TyBound { ty: p, inst: ins }),
+                    _ => others.push(names.TyBound { ty: t, inst: ins }),
+                }
+            }
+            // (The `impl`'s own `where` comes first in the method's.)
+            let own = self.g.tys.traits.impls[i].wheres.len;
+            var preds: [dyn]names.TyBound = [];
+            for k in ws.lo..ws.hi {
+                if own + k < self.g.funcs[fid].wheres.len {
+                    preds.push(self.g.funcs[fid].wheres[own + k]);
+                }
+            }
+            let pds = self.g.bounded_defs(on_params[..]);
+            var installed: [dyn]names.PDef = [];
+            for pd in pds.iter() {
+                installed.push(names.PDef { p: pd.p, d: self.g.tys.params[pd.p].clone() });
+                self.g.tys.params[pd.p] = pd.d.clone();
+            }
+            let n_assume = self.g.tys.traits.assumptions.len;
+            for o in others.iter() {
+                let bi = self.g.tys.inst(self.g.tys.inst_trait(o.inst), self.g.tys.inst_args(o.inst), types.NIL);
+                self.g.tys.traits.assumptions.push(TyInst { ty: o.ty, inst: bi });
+            }
+            var failing: [dyn]names.TyBound = [];
+            for pr in preds.iter() {
+                if self.g.tys.contains_error(pr.ty) {
+                    continue;
+                }
+                let nt = self.normalized(pr.ty);
+                if self.g.tys.satisfies_inst(nt, pr.inst, false).is_err() {
+                    failing.push(*pr);
+                }
+            }
+            self.g.tys.traits.assumptions.truncate(n_assume);
+            var j = installed.len;
+            while j > 0 {
+                j -= 1;
+                self.g.tys.params[installed[j].p] = installed[j].d.clone();
+            }
+            let tname = self.g.trait_name(itr);
+            let mname = self.g.tys.traits.defs[itr].methods[mi].name.clone();
+            let dspan = self.g.funcs[dfid].span;
+            for fl in failing.iter() {
+                let sh = self.g.tys.show(fl.ty);
+                let it = self.g.inst_text(fl.inst, fl.ty);
+                self.diags.push(
+                    Diag.error(ws.span, format("`", mname, "` requires `", sh, ": ", it, "`, which `", tname, ".", mname, "` doesn't"))
+                    .note(Some(dspan), format("the trait's method is declared here"))
+                    .note(None, format("a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)"))
+                    .help(format("remove it from the `where`, put it on the trait's method (`", tname, ".", mname, "`'s `where`, for every `impl`), or put `", sh, ": ", it, "` on the `impl` (`impl<...> ", tname, " for ... where ", sh, ": ", it, "`), which then is for the types that have it")),
+                );
+            }
+        }
+    }
+
+    /// names/traits.rs `normalized`: each type parameter that is a
+    /// projection replaced by what its owner's bounds make it, a few
+    /// levels deep.
+    fn normalized(var self, t: i64) -> i64 {
+        var cur = t;
+        for _ in 0..8 {
+            var ps: [dyn]i64 = [];
+            self.g.tys.params_in(cur, &ps);
+            var map: [dyn]Sub = [];
+            for q in ps.iter() {
+                if *q >= self.g.tys.params.len {
+                    continue;
+                }
+                let Some(pj) = self.g.tys.params[*q].proj else { continue };
+                let owner = self.normalized(pj.owner);
+                if let Some(x) = self.g.tys.project(owner, pj.inst, pj.k) {
+                    let me = self.g.tys.param(*q);
+                    if x != me && !self.g.tys.contains_error(x) {
+                        map.push(Sub { p: *q, t: x });
+                    }
+                }
+            }
+            if map.len == 0 {
+                break;
+            }
+            cur = self.g.tys.subst(cur, map[..]);
+        }
+        cur
+    }
+}
+
+/// A parameter's bounds, saved.
+struct PBounds {
+    p: i64,
+    b: [dyn]i64,
+}
+
+/// `bare_type_name`: a type's name without its type arguments.
+fn bare_type_name(s: str) -> String {
+    for i in 0..s.len {
+        if s[i] == '<' {
+            return format(s[..i]);
+        }
+    }
+    format(s)
 }
 
 impl Ck {

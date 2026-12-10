@@ -373,6 +373,11 @@ def merge_sites():
 SIGS_FILES = ('src/names.rs', 'src/names/regions.rs', 'src/attrs.rs', 'src/names/traits.rs')
 
 
+# The functions of SIGS_FILES that run only in the checker (hook A's `pass`
+# items), their sites reached in the hir form.
+HOOK_A_FNS = {('src/names/traits.rs', 'missing_methods'), ('src/names/traits.rs', 'impl_rules'), ('src/names/traits.rs', 'impl_method_wheres')}
+
+
 def sigs_sites():
     """The diagnostic sites of the files the sigs form ports (the SH2a1
     built review's MINOR 1): each `Diag::error(`, `Diag::warning(` or
@@ -721,9 +726,13 @@ def main():
         sblob = b'\n'.join(sorted(sigs_emitted)).decode(errors='replace')
         # (A site is listed by its message, or by its function, `FILE fn
         # NAME`, for a function `--sigs` never runs.)
+        # (names/traits.rs's check-side passes run after collection, not
+        # `--sigs`: their sites are reached in the hook-A form, an item
+        # whose diagnostics are equal; SH2b2.)
+        hsites = hir_stats.get('sites', set())
         for f in SIGS_FILES:
             mine = [(ln, k if f'{f} fn {fn}' not in listed else f'{f} fn {fn}') for g, ln, k, tc, fn in ss if g == f]
-            hit = {ln for g, ln, k, tc, fn in ss if g == f and ((f, ln) in sigs_lines if not tc else k in sblob)}
+            hit = {ln for g, ln, k, tc, fn in ss if g == f and (((f, ln) in sigs_lines if not tc else k in sblob) or ((f, fn) in HOOK_A_FNS and f'{f}:{ln}' in hsites))}
             miss = [(ln, k) for ln, k in mine if ln not in hit and k not in listed]
             missing += [(f, k) for _, k in miss]
             rep.append(f'{f} message sites: {len(mine)}, reached {len(hit)}, listed unreachable {sum(1 for ln, k in mine if ln not in hit and k in listed)}, missing {len(miss)}')
