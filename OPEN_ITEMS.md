@@ -3240,6 +3240,22 @@ klc wasn't changed:
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
     (`types` and `wide` as locals are item 29's.)
 
+Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
+none blocked it, and klc wasn't changed:
+
+41. **No mutual module imports:** names.kl must evaluate a constant array length while it collects,
+    and the evaluator is check.kl's, which imports names.kl. Workaround: names.kl holds a function
+    value (`len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>`) that check.kl sets; the
+    hook builds a whole checker and leaves its HIR, globals and constants for the next `new_ck` in a
+    module-level `var PRE: [dyn]Pre` (check.kl), global mutable state where Rust would pass the
+    state or have the modules import each other.
+42. **A top-level `var` that owns memory can't be viewed across a call:** `PRE` is moved out with
+    `take(&PRE)`, used, and assigned back (`PRE = pre`).
+43. **A `[dyn]T` a call returns can't be iterated in place** (`for x in self.elems(a).iter()` is
+    refused: the temporary is viewed past its statement); Rust keeps such a temporary alive to the
+    statement's end. klk binds it to a local first. (A method taking `var self` that `self`'s
+    other methods call, such as klk's `key_sym`, makes its callers `var self`: item 35's.)
+
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
 here are insertion-ordered, with `keys()` slices a caller can sort), `shift_remove`, `HashSet`

@@ -833,6 +833,81 @@ SH2b1-fix-1 and -2, then merged into `sh2`. No klc change.
   function (`assoc_call`, `method_value`); tags.py keeps SH2b2-3's `?` rule. tests/run and
   tests/fail compare with 0 differences after the merge.
 
+## 14. SH2b2 as built (2026-12-10)
+
+Branch `sh2` (on SH2b1's; SH2b1-fix merged in after SH2b2-5). Design R7's row SH2b2: patterns,
+`match` and coverage, `Option`/`Result` and `?`, ranges, `f64`, constants and globals, and the
+check-side trait passes, with klc's hook-A HIR as the oracle. klc isn't changed. Commits SH2b2-1
+to SH2b2-9 (33be1e2), then the built review's fixes SH2b2-fix-1 on `sh2b2-fix`, merged into `sh2`.
+
+- **klk:** check.kl (~13,800 lines now): patterns (bindings, `@`, ranges, slices, tuples,
+  structs, variants), `match`, `if let`, `while let`, `let`-`else`; cover.kl (new, 743 lines, a
+  port of coverage.rs: constructors, wide ranges split, specialisation, the `tried` set, witnesses,
+  the step limit, range-overlap warnings); tuples, labelled blocks, range values and range `for`
+  (stepped ranges, the range adapters); `Some`/`None`/`Ok`/`Err`, `?` and its error conversion;
+  `Option`/`Result`/range methods and fields (combinators pend d); non-generic enum variants,
+  `E.from_int`, int-to-C-enum casts; asserts; C variadic calls (cabi's promotions, the i128 fold
+  helpers); `f64` (float.rs); unions; constants and globals (`check_globals`, `const_global` with
+  its cycle message, `fold_const`); the passes `missing_methods`, `impl_method_wheres`
+  (with `normalized`) and `impl_rules`, printed as hook-A `pass` items (their fixes aren't printed).
+- **No step b2 is left pending.** `Pend.Const` still maps to b2 (check.kl's `pend_step`,
+  `resolve_type`): a length the hook couldn't work out, never hit, and now refused by the gate
+  (BUILT = b2): fail-closed (the review's NIT 2).
+- **Array lengths in signatures** (`[T; N]`, `N` a constant): names.kl evaluates them while it
+  collects, but the evaluator is the checker's, and check.kl imports names.kl. Names holds
+  `len_hook`, a function value check.kl sets; it builds a whole checker for the constant and
+  hands that checker's HIR, globals and constants to the next `new_ck` through check.kl's
+  module-level `var PRE` (OPEN_ITEMS §1h item 41).
+- **The harness:** hirform's `BUILT = 'b2'` (a pending b2, or earlier, fails); globals compared
+  (lines, values, pending steps) and the three passes' items compared as labels; oracle.py counts
+  traits.rs's pass sites as reached (unreachable.txt drops them).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - a pending global is gated by its line's HIR tags, a generic enum's instance (c), its item's
+    diagnostic sites, and its declaration's source (`global_source_tags`: `dyn` → SH4b, a closure
+    or combinator → d, a trait's method called → c);
+  - a function using a klk-pending global may pend that global's step (5 uses, all fair; it applies
+    even when the global's type is written);
+  - "a trait's associated constant isn't one here" → c (generic.rs's);
+  - an atomic operation on a `shared` variable → SH4b by source (fixed to the `shared` names by
+    the review's MINOR 1);
+  - `Pend.Const` → b2 left as it is (above).
+- **Measured, not fixed (the review's NITs 1 and 3):** the new recursive paths have big frames
+  (fold_const 2,872 B, sub_pattern 2,424 B, check_coverage 3,512 B, Cov.useful 2,408 B; R6 asks
+  for dispatch-only bodies): the 500-deep pattern, `Option` and constant probes pass at an 8 MB
+  stack; split them when klk runs on the board. Coverage takes about 4× klc's time
+  (tests/fail/match_too_complex.kl: 5.6 s against 1.4 s, ~42 M allocations, from string
+  sub-problem keys and hash-consing by string); the `--checked` build, which never reuses memory,
+  runs out of 4 GB on it. Interned keys would fix both; left for SH4's speed work.
+- **Kl limits:** OPEN_ITEMS §1h items 41–43.
+- **The oracle at SH2b2-9** (`--coverage-exit`, all forms): 57,797 comparisons, all equal; hir
+  516,005 items the same, 0 differ, **0 pending wrongly**, pending SH4b 1,523, c 319,062, d 50,750
+  (no b2); message sites: none missing.
+
+### SH2b2-fix (the built review, 2026-12-10)
+
+The review (~/.cache/kl-sh2b2-review/review.md): BLOCKER 0, MAJOR 1, MINOR 3, NIT 3; 24 mutants,
+21 killed, 3 explained (E stack-only, M a corpus gap its probe now kills, O speed-only); verdict
+approve after MAJOR 1.
+
+- **MAJOR 1:** tags.py's c rule for a call or function value with type arguments
+  (`(Call :T @a-b name <T> ...`) had a lazy `.*?` that ran past the call into later match arms
+  (` <arm`), so any function with a call before a `match`, or with a `?`, got a c tag and a b2
+  construct wrongly pended c passed the gate (the review's mutant Q: 631 of 653 passed). The lazy
+  part now stays in the call's head (`(?:(?! @\d+-\d+ ).)*?`), for `Call` and `FuncRef` alike;
+  mutant Q now fails on 24 of 40 tests/run inputs with `?` (7 in the whole corpus before).
+- **MINOR 1:** the name rules follow the constructs: an atomic call is SH4b only on a `shared`
+  variable's name; `map`/`filter`/`ok`/... are combinators (d) only when no type of the program
+  has an inherent function of that name, and a global's "trait method → c" rule skips inherent
+  names too.
+- **MINOR 2:** `global_source_tags` finds a global of another module in its own file, by its
+  name, as a function's source tags do (it read only the main file: a global in a module pended
+  rightly failed the gate).
+- **MINOR 3:** this section, and §1h items 41–43.
+- **NITs:** the review's nine probes are edge files (edge.py `SH2B2_REVIEW`: among them
+  sh2b2_rem_neg1, the only input killing mutant M, and sh2b2_cov_enums and sh2b2_let_forms, the only
+  ones killing mutant B), with MINOR 2's two-module program (`mod_sh2b2_mf`); frame sizes and
+  coverage speed recorded above; `Pend.Const` left fail-closed.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)

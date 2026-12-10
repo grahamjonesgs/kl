@@ -299,10 +299,10 @@ def compare(klc_out, klk_out, stats=None):
             if m:
                 name = m.group(0)[1:-1].replace('\\"', '"').replace('\\\\', '\\')
                 t |= gsite.get(name, set())
-            e = re.search(r' @(\d+)-\d+ section ', a)
-            ie = re.search(r' init \(\w+ :.*? @\d+-(\d+)', a)
-            if e:
-                t |= tags.global_source_tags(full, int(e.group(1)), int(ie.group(1)) if ie else 0)
+            e = re.search(r' @(\d+)-(\d+) section ', a)
+            ie = re.search(r' init \(\w+ :(?:(?! @\d+-\d+ ).)*? @\d+-(\d+)', a)
+            if e and m:
+                t |= tags.global_source_tags(full, name, int(e.group(1)), int(e.group(2)), int(ie.group(1)) if ie else 0)
             if why not in tags.STEPS or tags.STEPS.index(why) <= tags.STEPS.index(BUILT):
                 out.append(f'global {i}: pending {why}, not a later step than {BUILT}')
             elif not any(s_ in tags.later_or_equal(why) for s_ in t):
