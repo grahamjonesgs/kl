@@ -1145,3 +1145,41 @@ found), fixed on 2d83b92:
   intrinsic 32, critical 31). klk on itself: 0 differences (`stages.py ir --dump --err`), 2,202
   functions, 24 pending (d2-ffi), 0.37 s, 111 MB.
   `klc test klk/main.kl` 21 passed; `klc fmt --check klk` clean.
+
+### SH3d1-follow (2026-12-10)
+
+On main 22c80ac (SH3d1, SH2b1 and KF2 merged), commit 35f838d:
+
+- **The globals' completeness (MINOR A):** `check_ir` now requires that every global klc writes
+  and klk doesn't is used only by functions or globals klk also leaves out. A global that nothing
+  uses (a root) must be written, unless `@llvm.used` while `main` or a handler is pending. The
+  review's `@llvm.global_ctors` mutant (klk drops `--lib`'s constructor list) fails the gate:
+  all 8 `--lib` programs differ ("klc's global @llvm.global_ctors is a root ... and klk doesn't
+  write it").
+- **stage-edge at KF2's limits:** klc now refuses a bare `=> match` nested past 510, so
+  match6000.kl and nmatch6000.kl are gone. Their replacements:
+  - match510.kl, nmatch509.kl and nmatch_blocks509.kl, at the limit. The last uses `=> { match`,
+    which klc accepts as deep as its other guards allow.
+  - chain16384.kl and deep16384.kl, KF2's method-chain height limit.
+  - chain6000.kl and deep6000.kl, kept as checks on the default 8 MB stack.
+
+  `stages.py lower` writes three programs just past the limit (`edge_refused`: match511,
+  nmatch510, nmatch_blocks510). klc must refuse each with "nested too deeply", or the run fails.
+- **klk's stack (recorded, not reduced):** on 8 MB, klk lowers a method chain of about 7,500
+  and a `+` chain of about 6,000 (1,072 and 1,296 bytes a level). Fitting 16,384 levels in 8 MB
+  would need about 500 bytes a level. klk's front end needs the same (§1h 21; the oracle runs klk
+  with 64 MB). A `// stack: MB` line in a stage-edge program raises RLIMIT_STACK for its klk run
+  (`klk_limit`); the 16,384 programs use 64.
+- **SH3a1 NIT 2:** `Admitted.lt2x_now` is in hir.kl, and hirio's `wadmitted` calls it.
+  **NIT 4 (partly):** hirio uses dumphir's `view_name`, `kind_name` and `sp` (now `pub`). Sharing
+  `lossy` waits for SH2, which is moving it to dump.kl.
+- **Checks:**
+  - `stages.py lower`, on the whole corpus, the guide and stage-edge, unscrambled and with seeds 1
+    and 2:
+    - 6,049 programs × targets; compared 4,184, **differ 0**; 1,026 byte-identical;
+    - helper numbers: klc's own in 4,157, mapped one to one in 27;
+    - refused 3 of 3; klc build failed 1 (lib_baremetal, as before);
+    - pending as before (2,563).
+  - stage-edge alone: 9 compared, 8 byte-identical, 0 differ; round trip 27
+    equal.
+  - hirio's round trip: 18,138 dumps equal.
