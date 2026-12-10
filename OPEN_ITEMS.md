@@ -3501,10 +3501,15 @@ decision of 2026-12-09 (as KF1), each with a regression test.
     armblk_255/509 and arm_510 are identical to main's. Run output: the same 11 as before.
   - **ulimit -v** (40,000 to 4,000,000 KB and none; hello world, 16,384 `+`s and method calls, fmt and
     dump-hir of them, 16,385 calls, 100,000 `+`s and parens, 505 `match`es in arm blocks, the
-    review's p4 x_parens and x_fors): no signal in release at any limit, hello world builds at
-    every limit, and a chain over the stack's limit is refused ("more than 2446 levels" at 250,000,
-    3253 at 300,000, 14,543 at 1,000,000, 64 on the main thread). In debug the same from 230,000
-    up; below, deep nesting overflows the main thread (above).
+    review's p4 x_parens and x_fors): no stack overflow in release at any limit, hello world builds
+    at every limit, and a chain over the stack's limit is refused ("more than 2446 levels" at
+    250,000, 3253 at 300,000, 14,543 at 1,000,000, 64 on the main thread); the review's heavier
+    probes run out of heap (an abort, as on main) at 40,000 and 160,000. In debug no stack overflow
+    from 230,000 up, though at 230,000 even small programs run out of heap; below about 224 MB a
+    debug klc runs on the main thread, where deep nesting overflows (above). The main-thread path
+    assumes 8 MB; under a smaller `ulimit -s` it overflows sooner (4 MB: 509 arm blocks; 2 MB: 510
+    parens). Scaling the 512-level nesting limit to the stack, as the height is, would close both
+    (the fix check's NITs 1 and 2; not done).
   - **suites**: release and debug, 15,868 passed, 0 failed; ir.sums unchanged.
   - **kits**: board.sh 2134 programs, plain and --checked; bare-metal 12, plain and --checked;
     board-native.sh: all exit status 0.
