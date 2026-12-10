@@ -1268,6 +1268,23 @@ impl Admitted {
         id != 0 && self.w_calls.contains(&id)
     }
 
+    /// klc's `lt2x_now`: may any function be active (milestone LT2x,
+    /// T1-T3)? Without the `lt2x_any` cache (the raw dump's answer, and
+    /// SH3b's gate; the SH3a1 built review's NIT 2).
+    pub fn lt2x_now(self, funcs: []const Func, regions: []const FnRegions) -> bool {
+        if self.boxed_views.len() > 0 {
+            return true;
+        }
+        for f in funcs.iter() {
+            if let Some(r) = f.regions {
+                if regions[r].any_obj() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// The R9 parameters of an admitted closure.
     pub fn r9(self, id: i64) -> [dyn]i64 {
         match self.closures.get(&id) {

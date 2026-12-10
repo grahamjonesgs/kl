@@ -4100,19 +4100,6 @@ pub fn read(text: str, seed: Option<u64>) -> Dump {
 
 // ---- the printer: types (raw `Canon`) ----------------------------------------------
 
-fn view_text(v: View) -> str {
-    match v {
-        View.Mut => "mut",
-        View.Const => "const",
-        View.Own => "own",
-        View.Raw => "raw",
-    }
-}
-
-fn sp(o: *String, s: Span) {
-    append(o, s.lo, "-", s.hi);
-}
-
 fn wty(o: *String, t: *const Tys, x: i64) {
     match t.ty(x) {
         Type.Int(i) => append(o, i.name()),
@@ -4130,11 +4117,11 @@ fn wty(o: *String, t: *const Tys, x: i64) {
             wty(o, t, e);
         }
         Type.Slice(e, v) => {
-            append(o, "[]", view_text(v), " ");
+            append(o, "[]", dumphir.view_name(v), " ");
             wty(o, t, e);
         }
         Type.Ptr(e, v) => {
-            append(o, "*", view_text(v), " ");
+            append(o, "*", dumphir.view_name(v), " ");
             wty(o, t, e);
         }
         Type.Dyn(e) => {
@@ -4151,7 +4138,7 @@ fn wty(o: *String, t: *const Tys, x: i64) {
         Type.Enum(id) => append(o, "E", id),
         Type.Tagged(id) => append(o, "T", id),
         Type.DynPtr(dt, v) => {
-            append(o, "*", view_text(v), " ");
+            append(o, "*", dumphir.view_name(v), " ");
             wdyn(o, t, dt);
         }
         Type.Erased(dt) => {
@@ -4366,79 +4353,6 @@ struct Pw<'a> {
     h: *const Hir,
 }
 
-fn kind_text(k: ExprKind) -> str {
-    match k {
-        ExprKind.Int(_) => "Int",
-        ExprKind.Float(_) => "Float",
-        ExprKind.Bool(_) => "Bool",
-        ExprKind.Str(_) => "Str",
-        ExprKind.Local(_) => "Local",
-        ExprKind.Global(_) => "Global",
-        ExprKind.IrqDisable => "IrqDisable",
-        ExprKind.IrqRestore(_) => "IrqRestore",
-        ExprKind.WaitShared(_) => "WaitShared",
-        ExprKind.WaitPoll(_) => "WaitPoll",
-        ExprKind.Null => "Null",
-        ExprKind.AddrOf(_) => "AddrOf",
-        ExprKind.Deref(_) => "Deref",
-        ExprKind.Alloc(_) => "Alloc",
-        ExprKind.Free(_) => "Free",
-        ExprKind.Drop(_) => "Drop",
-        ExprKind.Forget(_) => "Forget",
-        ExprKind.Temp(_, _) => "Temp",
-        ExprKind.MoveOut(_) => "MoveOut",
-        ExprKind.Cmp(_, _, _) => "Cmp",
-        ExprKind.Take(_) => "Take",
-        ExprKind.Swap(_, _) => "Swap",
-        ExprKind.Atomic(_, _, _, _) => "Atomic",
-        ExprKind.Clone(_) => "Clone",
-        ExprKind.Retype(_) => "Retype",
-        ExprKind.Append(_, _) => "Append",
-        ExprKind.Reserve(_, _) => "Reserve",
-        ExprKind.Panic(_) => "Panic",
-        ExprKind.EmptyGrowable => "EmptyGrowable",
-        ExprKind.StructLit(_, _) => "StructLit",
-        ExprKind.ArrayLit(_) => "ArrayLit",
-        ExprKind.ArrayRepeat(_, _) => "ArrayRepeat",
-        ExprKind.Unary(_, _) => "Unary",
-        ExprKind.Binary(_, _, _) => "Binary",
-        ExprKind.Cast(_) => "Cast",
-        ExprKind.LayoutOf(_, _, _) => "LayoutOf",
-        ExprKind.AssocConst(_, _, _) => "AssocConst",
-        ExprKind.Call(_, _, _, _) => "Call",
-        ExprKind.FuncRef(_, _) => "FuncRef",
-        ExprKind.CallIndirect(_, _) => "CallIndirect",
-        ExprKind.Variant(_, _, _) => "Variant",
-        ExprKind.Print(_, _) => "Print",
-        ExprKind.RegRead(_) => "RegRead",
-        ExprKind.RegWrite(_, _) => "RegWrite",
-        ExprKind.RegCompound(_, _, _) => "RegCompound",
-        ExprKind.RegWait(_) => "RegWait",
-        ExprKind.Field(_, _) => "Field",
-        ExprKind.Index(_, _) => "Index",
-        ExprKind.Slice(_, _, _, _) => "Slice",
-        ExprKind.Len(_) => "Len",
-        ExprKind.Cap(_) => "Cap",
-        ExprKind.If(_, _, _) => "If",
-        ExprKind.While(_, _) => "While",
-        ExprKind.Loop(_) => "Loop",
-        ExprKind.ForRange(_, _, _, _, _) => "ForRange",
-        ExprKind.ForEach(_, _, _) => "ForEach",
-        ExprKind.ForEachRef(_, _, _, _) => "ForEachRef",
-        ExprKind.Block(_) => "Block",
-        ExprKind.Match(_, _) => "Match",
-        ExprKind.Return(_, _) => "Return",
-        ExprKind.Break(_, _, _) => "Break",
-        ExprKind.Continue(_, _) => "Continue",
-        ExprKind.Equal(_, _, _) => "Equal",
-        ExprKind.FloatOp(_, _) => "FloatOp",
-        ExprKind.BoxNew(_) => "BoxNew",
-        ExprKind.Unsize(_) => "Unsize",
-        ExprKind.DynCall(_, _, _, _) => "DynCall",
-        ExprKind.Order(_, _, _) => "Order",
-    }
-}
-
 fn binop_text(op: BinOp) -> str {
     BINOPS[op as i64]
 }
@@ -4540,10 +4454,10 @@ impl Pw {
 
     fn expr(self, o: *String, e: i64) {
         let x = self.h.exprs[e];
-        append(o, "(", kind_text(x.kind), " :");
+        append(o, "(", dumphir.kind_name(x.kind), " :");
         self.ty(o, x.ty);
         append(o, " @");
-        sp(o, x.span);
+        dumphir.sp(o, x.span);
         self.payload(o, x.kind);
         append(o, ")");
     }
@@ -4982,7 +4896,7 @@ impl Pw {
         append(o, "{:");
         self.ty(o, bl.ty);
         append(o, " @");
-        sp(o, bl.end);
+        dumphir.sp(o, bl.end);
         self.stmt_drops(o, bl.drops[..]);
         for i in 0..bl.stmts.len {
             append(o, " ");
@@ -5095,7 +5009,7 @@ impl Pw {
 
 fn wspan_opt(o: *String, xs: []const Span, id: i64) {
     if id < xs.len {
-        sp(o, xs[id]);
+        dumphir.sp(o, xs[id]);
     } else {
         append(o, "-");
     }
@@ -5172,7 +5086,7 @@ fn wclosure(o: *String, t: *const Tys, x: *const ClosureDef) {
     append(o, " shown ");
     dump.dstr(o, x.shown[..]);
     append(o, " @");
-    sp(o, x.span);
+    dumphir.sp(o, x.span);
     append(o, " move ", x.move_, " ", match x.kind {
         FnKind.Once => "Once",
         FnKind.Mut => "Mut",
@@ -5197,17 +5111,17 @@ fn wclosure(o: *String, t: *const Tys, x: *const ClosureDef) {
             CaptureMode.View(v) => append(o, "View(", v.debug(), ")"),
         }
         append(o, " @");
-        sp(o, k.decl);
+        dumphir.sp(o, k.decl);
         append(o, " @");
-        sp(o, k.used);
+        dumphir.sp(o, k.used);
         append(o, " writes ", k.writes, " assigns ", k.assigns, " of_var ", k.of_var, " moves ", k.moves, " write_at ");
         match k.write_at {
-            Some(s) => sp(o, s),
+            Some(s) => dumphir.sp(o, s),
             None => append(o, "-"),
         }
         append(o, " move_at ");
         match k.move_at {
-            Some(s) => sp(o, s),
+            Some(s) => dumphir.sp(o, s),
             None => append(o, "-"),
         }
         append(o, ")");
@@ -5275,7 +5189,7 @@ fn wparam(o: *String, t: *const Tys, id: i64) {
         ParamOf.Enum(e) => append(o, "enum E", e),
         ParamOf.Impl(s) => {
             append(o, "impl ");
-            sp(o, s);
+            dumphir.sp(o, s);
         }
         ParamOf.Trait(x) => append(o, "trait R", x),
         ParamOf.TraitImpl(i) => append(o, "trait-impl ", i),
@@ -5303,9 +5217,9 @@ fn wparam(o: *String, t: *const Tys, id: i64) {
     append(o, " bounds Bounds(");
     wtrait_ids(o, d.bounds[..]);
     append(o, ") span ");
-    sp(o, d.span);
+    dumphir.sp(o, d.span);
     append(o, " decl ");
-    sp(o, d.decl);
+    dumphir.sp(o, d.decl);
     append(o, " insts [");
     winsts(o, t, d.insts[..]);
     append(o, "] written_insts [");
@@ -5327,7 +5241,7 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
         append(o, "trait ", k, " ");
         dump.dstr(o, d.name[..]);
         append(o, " public ", d.public, " @");
-        sp(o, d.span);
+        dumphir.sp(o, d.span);
         append(o, " module ", d.module, " supers ");
         wtrait_ids(o, d.supers[..]);
         append(o, " self P", d.self_param, " params [");
@@ -5358,7 +5272,7 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
             append(o, "  assoc ");
             dump.dstr(o, a.name[..]);
             append(o, " @");
-            sp(o, a.span);
+            dumphir.sp(o, a.span);
             append(o, " [");
             winsts(o, t, a.bounds[..]);
             append(o, "]\n");
@@ -5367,7 +5281,7 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
             append(o, "  const ");
             dump.dstr(o, a.name[..]);
             append(o, " @");
-            sp(o, a.span);
+            dumphir.sp(o, a.span);
             append(o, " ");
             wty(o, t, a.ty);
             append(o, " ");
@@ -5395,9 +5309,9 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
             }
         }
         append(o, "] module ", im.module, " @");
-        sp(o, im.span);
+        dumphir.sp(o, im.span);
         append(o, " trait@");
-        sp(o, im.trait_span);
+        dumphir.sp(o, im.trait_span);
         append(o, " derived ", im.derived, " key ", im.key, " args [");
         wtys_list(o, t, im.trait_args);
         append(o, "] assoc [");
@@ -5456,7 +5370,7 @@ fn wtraits(o: *String, t: *const Tys, proj_count: i64) {
         append(o, "] self ");
         wopt_ty(o, t, v.self_ty);
         append(o, " @");
-        sp(o, v.span);
+        dumphir.sp(o, v.span);
         append(o, "\n");
     }
     // The projection index: the first of each (owner, instance, k) among
@@ -5788,9 +5702,9 @@ fn wfunc(o: *String, p: *const Program, id: i64) {
     append(o, " ret ");
     w.ty(o, f.ret);
     append(o, " span ");
-    sp(o, f.span);
+    dumphir.sp(o, f.span);
     append(o, " end ");
-    sp(o, f.end);
+    dumphir.sp(o, f.end);
     append(o, " abi ");
     match f.abi {
         FnAbi.Kl => append(o, "Kl"),
@@ -5847,14 +5761,14 @@ fn wfunc(o: *String, p: *const Program, id: i64) {
         append(o, " ");
         w.ty(o, l.ty);
         append(o, " @");
-        sp(o, l.span);
+        dumphir.sp(o, l.span);
         append(o, " ", l.param, "\n");
     }
     let b = &p.hir.blocks[f.body];
     append(o, "  body :");
     w.ty(o, b.ty);
     append(o, " @");
-    sp(o, b.end);
+    dumphir.sp(o, b.end);
     w.stmt_drops(o, b.drops[..]);
     append(o, "\n");
     for i in 0..b.stmts.len {
@@ -5877,7 +5791,7 @@ fn wglobal(o: *String, p: *const Program, id: i64) {
     append(o, " ");
     w.ty(o, g.ty);
     append(o, " mutable ", g.mutable, " shared ", g.shared, " @");
-    sp(o, g.span);
+    dumphir.sp(o, g.span);
     append(o, " section ");
     match g.section {
         Some(s) => {
@@ -5944,7 +5858,7 @@ fn wprog_rest(o: *String, d: *const Dump) {
         append(o, "test F", x.func, " run F", x.run, " ");
         dump.dstr(o, x.name[..]);
         append(o, " @");
-        sp(o, x.span);
+        dumphir.sp(o, x.span);
         append(o, " library ", x.library, "\n");
     }
     append(o, "main F", p.main as u64, " c_library ", p.c_library, " os ", p.os, " process ", p.process, "\n");
@@ -6022,9 +5936,9 @@ fn wprog_rest(o: *String, d: *const Dump) {
     ls = [];
     for x in p.lost_at.iter() {
         var l: String = [];
-        sp(&l, x.func);
+        dumphir.sp(&l, x.func);
         append(&l, " ");
-        sp(&l, x.at);
+        dumphir.sp(&l, x.at);
         ls.push(l);
     }
     append(o, "lost_at ");
@@ -6075,14 +5989,14 @@ fn wprog_rest(o: *String, d: *const Dump) {
         if i > 0 {
             append(o, " ");
         }
-        sp(o, p.struct_spans[i]);
+        dumphir.sp(o, p.struct_spans[i]);
     }
     append(o, "] enums [");
     for i in 0..p.enum_spans.len {
         if i > 0 {
             append(o, " ");
         }
-        sp(o, p.enum_spans[i]);
+        dumphir.sp(o, p.enum_spans[i]);
     }
     append(o, "]\n");
     let ff = sorted_set(&p.f8_fns);
@@ -6163,14 +6077,7 @@ fn wadmitted(o: *String, p: *const Program) {
     wsorted_strs(o, &ls);
     append(o, " boxed_views ");
     wpairs(o, &a.boxed_views);
-    var lt2x = a.boxed_views.len() > 0;
-    for f in p.funcs.iter() {
-        if let Some(r) = f.regions {
-            if p.regions[r].any_obj() {
-                lt2x = true;
-            }
-        }
-    }
+    let lt2x = a.lt2x_now(p.funcs[..], p.regions[..]);
     append(o, " lt2x_now ", lt2x, " str_collect ", a.str_collect, " w_calls ");
     let wc = sorted_set(&a.w_calls);
     wints(o, wc[..]);

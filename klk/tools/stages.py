@@ -92,6 +92,41 @@ def limit():
     resource.setrlimit(resource.RLIMIT_AS, (want, hard))
 
 
+def klk_limit(p):
+    """`limit`, and for a program with a `// stack: MB` line, klk's stack
+    limit (the oracle's `--stack`): klk's main runs on the 8 MB the
+    machine gives it (OPEN_ITEMS §1h 21), and an expression klc takes
+    (16,384 links of a chain, KF2) can need more (SELF_HOSTING_PLAN §22)."""
+    try:
+        m = re.search(r'^// stack: (\d+)$', open(p, errors='replace').read(4096), re.M)
+    except OSError:
+        m = None
+    if not m:
+        return limit
+    mb = int(m.group(1))
+
+    def f():
+        limit()
+        resource.setrlimit(resource.RLIMIT_STACK, (mb << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
+    return f
+
+
+# Programs klc must refuse at the edge of a stage-edge file (a file klc
+# refuses can't be in klk/, whose `klc fmt --check` would report it):
+# the depth past klc's limit of each nesting shape there (KF2: a bare
+# `match` as an arm's body is a level, 510 deep is the most; with
+# `Some(_)` patterns 509; a block arm body 509).
+def edge_refused():
+    def nest(c, head, tail, n):
+        return 'fn main() {\n    let c' + c + ';\n    let x: i64 = ' + head * n + '7' + tail * n + ';\n    print(x, "\\n");\n}\n'
+    opt = ': Option<i64> = Some(1)'
+    return {
+        'match511.kl': nest(' = 1', 'match c { 1 => ', ', _ => 0 }', 511),
+        'nmatch510.kl': nest(opt, 'match c { Some(_) => ', ', None => 0 }', 510),
+        'nmatch_blocks510.kl': nest(opt, 'match c { Some(_) => { ', ' } None => 0 }', 510),
+    }
+
+
 def corpus(root):
     """(path, [klc options]) for each program and target."""
     out = []
@@ -240,7 +275,7 @@ def roundtrip(a):
         for s in seeds:
             cmd = [a.klk, 'dump-hir', '--raw', '--from-dump', f, '--src-dir', os.path.dirname(p), '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
-                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
             except subprocess.TimeoutExpired:
                 return k, 'timeout', s, b'', b''
             if r.returncode != 0 or r.stdout != out:
@@ -474,6 +509,13 @@ def lower(a):
     seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-lower-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
+    must_refuse = set()
+    if not a.files:
+        for name, text in edge_refused().items():
+            q = os.path.join(tmp, 'refused-' + name)
+            open(q, 'w').write(text)
+            must_refuse.add(q)
+            jobs.append((q, ['--target', 'x86_64-linux']))
     catcher = os.path.join(tmp, 'catch-clang.sh')
     with open(catcher, 'w') as c:
         c.write('#!/bin/sh\nfor x in "$@"; do case "$x" in */prog.ll) cp "$x" "$KLK_CATCH_LL";; esac; done\nexit 1\n')
@@ -482,6 +524,12 @@ def lower(a):
     def one(k):
         p, o = jobs[k]
         rc, dd, err = dump(a.klc, p, o, 'D')
+        if p in must_refuse:
+            if not a.keep:
+                os.unlink(p)
+            if rc != 0 and b'error this is nested too deeply' in dd:
+                return k, 'refused', None
+            return k, 'klc build failed', b'klc took a program past its nesting limit (edge_refused)'
         if rc != 0:
             return k, 'not reached', None
         if '--test' in o:
@@ -506,7 +554,7 @@ def lower(a):
                 for s in seeds:
                     cmd = [a.klk, 'stage', 'lower', '--from-dump', f, '--src-dir', os.path.dirname(p),
                            '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
-                    q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
+                    q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
                     if q.returncode != 0:
                         return k, 'klk failed', (s, q.stderr[-300:])
                     outs.add(q.stdout)
@@ -531,7 +579,7 @@ def lower(a):
             cmd = [a.klk, 'stage', 'lower', '--from-dump', f, '--src-dir', os.path.dirname(p),
                    '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
-                q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
+                q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
             except subprocess.TimeoutExpired:
                 return k, 'klk timed out', s
             if q.returncode != 0:
@@ -563,7 +611,7 @@ def lower(a):
         for k, what, x in ex.map(one, range(len(jobs))):
             if what != 'ok':
                 tally[what] += 1
-                if what not in ('not reached', 'test (no klc IR)'):
+                if what not in ('not reached', 'test (no klc IR)', 'refused'):
                     bad.append((jobs[k], what, x))
                 continue
             n, pd, errs, facts = x
@@ -578,7 +626,7 @@ def lower(a):
     print(f'{len(jobs)} programs x targets: compared {tally["compared"]} (not reached {tally["not reached"]}); '
           f'byte-identical {ident}; differ {tally["differ"]}; klk failed {tally["klk failed"]}, timed out '
           f'{tally["klk timed out"]}, seed differs {tally["seed differs"]}, klc build failed {tally["klc build failed"]}; '
-          f'test programs (klk only) {tally["test (no klc IR)"]}')
+          f'test programs (klk only) {tally["test (no klc IR)"]}; past klc\'s nesting limit, refused {tally["refused"]} of {len(must_refuse)}')
     print(f'functions klk lowered: {nf}; pending: {sum(pend.values())} ' + ' '.join(f'{k}:{v}' for k, v in pend.most_common()))
     print(f'helper numbers: the same as klc\'s in {maps["identity"]}, mapped one to one in {maps["mapped"]}')
     for (p, o), what, x in bad[:a.max_show]:
@@ -589,6 +637,7 @@ def lower(a):
         else:
             print('      ', str(x)[:300])
     if not a.keep:
+        os.unlink(catcher)
         try:
             os.rmdir(tmp)
         except OSError:
@@ -811,6 +860,36 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     adefs = set(re.findall(r'^attributes (#\d+)', mine, re.M))
     for u in sorted(set(re.findall(r'\) (#\d+)', '\n'.join(FB + DB))) - adefs):
         errs.append(f'klk uses attribute group {u} but doesn\'t define it')
+    # Globals' completeness (the SH3d1 fix check's MINOR A): a global of
+    # klc's that klk lacks is used, and only by functions and globals klk
+    # lacks too (a pending function's vtable, say). One nothing uses is a
+    # root (`@llvm.global_ctors`, `@llvm.used`), which klk must write, but
+    # `@llvm.used` of a program whose handlers are pending (SH4b's).
+    def to_b(sym):
+        return NUM_TOK.sub(lambda m: '@kl.%s.%s' % back.get((m.group(1), m.group(2)), (m.group(1), m.group(2))), sym)
+    have_b = set(m.group(1) for m in map(DEF_SYM.match, FB) if m) | set(m.group(1) for m in map(GLOB_SYM.match, GB) if m)
+    users = []
+    for x in FA + [g for g in GA if not CONST.match(g)]:
+        m = DEF_SYM.match(x) or GLOB_SYM.match(x)
+        own = m.group(1) if m else None
+        users.append((own, set('@' + n for k, n in NAME.findall(CSTR.sub('c""', x)) if k == '@') - {own}))
+    roots_ok = set()
+    if pending is not None and any(kind == 'main' or (kind == 'F' and why == 'sh4b-handler') for kind, _, why in pending):
+        roots_ok.add('@llvm.used')
+    for g in GA:
+        if CONST.match(g):
+            continue
+        sm = GLOB_SYM.match(g).group(1)
+        if to_b(sm) in have_b:
+            continue
+        by = [own for own, u in users if sm in u]
+        if not by:
+            if sm not in roots_ok:
+                errs.append(f'klc\'s global {sm} is a root (nothing uses it), and klk doesn\'t write it')
+            continue
+        kept = [own for own in by if own is None or to_b(own) in have_b]
+        if kept:
+            errs.append(f'klc\'s global {sm} is missing, but klk has {kept[0]}, which uses it')
     if pending is None:
         return errs, facts
     # Every klc define klk lacks (helpers aside) is named by a pending line.
