@@ -2421,7 +2421,8 @@ impl Ck {
         let span = self.ast_span(e);
         let kind = self.ast_kind(e);
         match kind {
-            ast.ExprKind.TypeArgs(_, _) | ast.ExprKind.Qualified(_, _, _) => {
+            ast.ExprKind.TypeArgs(inner, tys) => return self.type_args_value(inner, tys, expected, span),
+            ast.ExprKind.Qualified(_, _, _) => {
                 self.pending("c");
                 return self.err(span);
             }
@@ -8489,7 +8490,7 @@ impl Ck {
         match self.ast_kind(callee) {
             ast.ExprKind.Field(base, m) => self.path_call(callee, base, m, args, expected, span),
             // (`f.<A>(...)`, `<T as Tr>.f(...)`: c's.)
-            ast.ExprKind.TypeArgs(_, _) => self.pend_args("c", args, span),
+            ast.ExprKind.TypeArgs(inner, tys) => self.call_with_type_args(inner, tys, self.ast_span(callee), args, expected, span),
             ast.ExprKind.Qualified(_, _, _) => self.pend_args("c", args, span),
             ast.ExprKind.Name(n) => self.name_call(callee, n, args, expected, span),
             _ => {
@@ -14519,18 +14520,72 @@ impl Ck {
                 xs[*i] = Some(x);
             }
         }
-        // (A function value for an `Fn`-bounded parameter tells the bound's
-        // arguments, `learn_fn_bound`; a bound's binding gives a parameter:
-        // closures.rs and traits, SH2c2's.)
+        // A function value given for an `Fn`-bounded parameter tells the
+        // bound's arguments and result: `compose(double, inc)`. (Closures
+        // pend d before this.)
+        var any_fn = false;
         for p in gens.iter() {
             if self.param_has_fn(*p) {
-                self.pending("c");
-                return None;
+                any_fn = true;
             }
-            for i in self.g.tys.params[*p].insts.iter() {
-                if self.g.tys.elems(self.g.tys.inst_bindings(*i)).len > 0 {
-                    self.pending("c");
-                    return None;
+        }
+        if any_fn {
+            for i in 0..args.len {
+                if let Some(x) = xs[i] {
+                    self.learn_fn_bound(params[i], self.ty_of(x), gens, &map);
+                }
+            }
+        }
+        // The bindings of the callee's bounds whose owner is known give
+        // their parameters: `I: It<Item = T>` with `I = Count` gives
+        // `T = Count.Item`.
+        var changed = true;
+        var rounds = 0;
+        while changed && rounds < 8 && count_none(map[..]) > 0 {
+            changed = false;
+            rounds += 1;
+            for gi in 0..gens.len {
+                let Some(owner) = map[gi] else { continue };
+                let insts = copy_i64s(self.g.tys.params[gens[gi]].insts[..]);
+                for inst in insts.iter() {
+                    let bl = self.g.tys.elems(self.g.tys.inst_bindings(*inst));
+                    if bl.len == 0 {
+                        continue;
+                    }
+                    var known_s: [dyn]Sub = [];
+                    for qi in 0..gens.len {
+                        if let Some(a) = map[qi] {
+                            known_s.push(Sub { p: gens[qi], t: a });
+                        }
+                    }
+                    let si = self.g.tys.subst_inst(*inst, known_s[..]);
+                    let bare = self.g.tys.bare_of(si);
+                    var open_arg = false;
+                    let bargs = self.g.tys.elems(self.g.tys.inst_args(bare));
+                    for a in bargs.iter() {
+                        if self.unknown_in(*a, gens, map[..]) {
+                            open_arg = true;
+                        }
+                    }
+                    if open_arg {
+                        continue;
+                    }
+                    for nd in bl.iter() {
+                        let an = self.g.tys.nodes[*nd].a;
+                        let pat = self.g.tys.nodes[*nd].b;
+                        if !self.unknown_in(pat, gens, map[..]) {
+                            continue;
+                        }
+                        if let Some(got) = self.g.tys.project(owner, bare, an) {
+                            if !self.g.tys.contains_error(got) {
+                                let before = count_none(map[..]);
+                                self.unify(pat, got, gens, &map);
+                                if count_none(map[..]) < before {
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -15831,4 +15886,250 @@ fn step_rank(s: str) -> i64 {
         }
     }
     100
+}
+
+impl Ck {
+    // ---- SH2c2: type arguments written (check/generic.rs) ----
+
+    /// `trait_name_expr`: the trait a name `Tr` names (not a local or a
+    /// type parameter).
+    fn trait_name_expr(var self, e: i64) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let ns = format(self.text(n));
+        if self.param_named(ns[..]) {
+            return None;
+        }
+        self.g.trait_named(ns[..], self.ast_span(e))
+    }
+
+    /// The generic function a name `f` (not a local) names.
+    fn func_named(var self, e: i64) -> Option<i64> {
+        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
+        if self.lookup(n).is_some() {
+            return None;
+        }
+        let ns = format(self.text(n));
+        let k = self.g.key_sym(ns[..], self.ast_span(e));
+        match self.g.func_ids.get(&k) {
+            Some(id) => Some(*id),
+            None => None,
+        }
+    }
+
+    /// `call_with_type_args`: `f.<A>(...)`, `x.m.<A>(...)`.
+    fn call_with_type_args(var self, inner: i64, tys: ast.List, cspan: Span, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let ispan = self.ast_span(inner);
+        match self.ast_kind(inner) {
+            ast.ExprKind.Name(n) => {
+                if self.lookup(n).is_none() {
+                    let Some(id) = self.func_named(inner) else {
+                        let ns = format(self.text(n));
+                        self.diags.push(Diag.error(ispan, format("`", ns, "` isn't a function, so it takes no type arguments here")).help(format("type arguments follow a generic function, `f.<i64>(...)`, or a generic type, `Stack.<i64>.new()`")));
+                        self.exprs_none(args);
+                        return self.err(span);
+                    };
+                    let sp = self.sig_pend(id);
+                    if sp != types.Pend.No {
+                        return self.pend_args(pend_step(sp), args, span);
+                    }
+                    let gens = copy_i64s(self.g.funcs[id].generics[..]);
+                    let what = format("`", hir.shown_msg(self.g.funcs[id].key[..]), "`");
+                    let Some(ts) = self.type_args(tys, gens[..], what[..], cspan) else {
+                        self.exprs_none(args);
+                        return self.err(span);
+                    };
+                    return self.generic_fn_call(id, Some(ts), args, expected, ispan, span);
+                }
+            }
+            ast.ExprKind.Field(base, name) => {
+                if self.lookup_type_name(base).is_none() {
+                    let bspan = self.ast_span(base);
+                    let b = self.expr(base, None);
+                    let bt = self.ty_of(b);
+                    if let Some(o) = owner_of(&self.g.tys, bt) {
+                        let mk = hir.IdPair { a: self.template_owner(o), b: name.name };
+                        if let Some(fp) = self.g.methods.get(&mk) {
+                            let fid = *fp;
+                            let sp = self.sig_pend(fid);
+                            if sp != types.Pend.No {
+                                return self.pend_args(pend_step(sp), args, span);
+                            }
+                            let ig = self.g.funcs[fid].impl_generics;
+                            let all = copy_i64s(self.g.funcs[fid].generics[..]);
+                            let own = copy_i64s(all[ig..]);
+                            let what = format("`", hir.shown_msg(self.g.funcs[fid].key[..]), "`");
+                            let Some(ts) = self.type_args(tys, own[..], what[..], cspan) else {
+                                self.exprs_none(args);
+                                return self.err(span);
+                            };
+                            return self.method_call(b, bspan, fid, name, args, Some(ts), expected, span);
+                        }
+                    }
+                    // A trait's method with parameters of its own
+                    // (`it.sum.<u64>()`).
+                    var ts: [dyn]i64 = [];
+                    var bad = false;
+                    for i in 0..tys.len {
+                        let t = self.resolve_type(self.ids_at(tys, i));
+                        if self.g.tys.contains_error(t) {
+                            bad = true;
+                        }
+                        ts.push(t);
+                    }
+                    if bad {
+                        self.exprs_none(args);
+                        return self.err(span);
+                    }
+                    if let Some(x) = self.trait_method_call(b, bspan, name, args, Some(ts), expected, span) {
+                        return x;
+                    }
+                    if self.pended() {
+                        return self.pend_args("c", args, span);
+                    }
+                    let mn = format(self.text(name.name));
+                    let shown = self.show(bt);
+                    self.error(cspan, format("`", mn, "` isn't a method of ", shown, ", so it takes no type arguments"));
+                    self.exprs_none(args);
+                    return self.err(span);
+                }
+            }
+            _ => {}
+        }
+        self.diags.push(Diag.error(cspan, format("type arguments `.<...>` follow a generic function, `f.<i64>(...)`, a generic type, `Stack.<i64>.new()`, or a method, `x.m.<i64>(...)`")));
+        self.exprs_none(args);
+        self.err(span)
+    }
+
+    /// `type_args_value`: `e.<A>` as a value, a generic function given its
+    /// type arguments (`max.<i64>`).
+    fn type_args_value(var self, inner: i64, tys: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        if let Some(id) = self.func_named(inner) {
+            if !self.g.funcs[id].test {
+                let sp = self.sig_pend(id);
+                if sp != types.Pend.No {
+                    self.pending(pend_step(sp));
+                    return self.err(span);
+                }
+                let gens = copy_i64s(self.g.funcs[id].generics[..]);
+                let what = format("`", hir.shown_msg(self.g.funcs[id].key[..]), "`");
+                let Some(ts) = self.type_args(tys, gens[..], what[..], span) else { return self.err(span) };
+                if self.g.funcs[id].unsafe_ || self.g.funcs[id].is_extern() {
+                    // (As a non-generic one: called, not a value.)
+                    return self.err(span);
+                }
+                return self.generic_fn_value(id, Some(ts), expected, span);
+            }
+        }
+        if self.lookup_type_name(inner).is_some() {
+            self.diags.push(Diag.error(span, format("this is a type with its type arguments, not a value")).help(format("name one of its functions or variants: `Stack.<i64>.new()`, `Tree.<i64>.Leaf`")));
+            return self.err(span);
+        }
+        var trait_method = false;
+        if let ast.ExprKind.Field(b, _) = self.ast_kind(inner) {
+            trait_method = self.trait_name_expr(b).is_some();
+        }
+        var d = Diag.error(span, format("type arguments `.<...>` follow a generic function, a generic type or a method"));
+        if trait_method {
+            d = d.note(None, format("a trait's method taken as a value takes none: they come from the function type it is given (`let f: fn(Range<i64>) -> i64 = ...`)"));
+            self.diags.push(d);
+            return self.err(span);
+        }
+        self.diags.push(d);
+        self.expr(inner, None);
+        self.err(span)
+    }
+}
+
+impl Ck {
+    // ---- SH2c2: `Fn` bounds in inference (check/generic.rs, closures.rs) ----
+
+    /// `param_fn`: parameter `p`'s strongest `Fn`-family bound's kind (0
+    /// `FnOnce`, 1 `FnMut`, 2 `Fn`) and its arguments type.
+    fn param_fn(self, p: i64) -> Option<(i64, i64)> {
+        var best: Option<(i64, i64)> = None;
+        for i in self.g.tys.params[p].insts.iter() {
+            let Some(k) = self.g.tys.traits.lang.fn_kind(self.g.tys.inst_trait(*i)) else { continue };
+            let r = match k {
+                types.FnKind.Once => 0,
+                types.FnKind.Mut => 1,
+                types.FnKind.Fn => 2,
+            };
+            let al = self.g.tys.elems(self.g.tys.inst_args(*i));
+            if al.len == 0 {
+                continue;
+            }
+            let better = match best {
+                Some((b, _)) => r >= b,
+                None => true,
+            };
+            if better {
+                best = Some((r, al[0]));
+            }
+        }
+        best
+    }
+
+    /// `learn_fn_bound`: what a value of type `t` given for a parameter of
+    /// type `param` (a type parameter with an `Fn`-family bound) tells of
+    /// the bound's arguments and result.
+    fn learn_fn_bound(var self, param: i64, t: i64, gens: []const i64, map: *[dyn]Option<i64>) {
+        let Type.Param(p) = self.g.tys.ty(param) else { return };
+        let Some((_, a)) = self.param_fn(p) else { return };
+        var ps: [dyn]i64 = [];
+        var r = 0;
+        if self.g.tys.is_closure(t) {
+            let Some(cs) = self.g.tys.closure_sig(t) else { return };
+            ps = self.g.tys.elems(cs.params);
+            r = cs.ret;
+        } else {
+            match self.g.tys.ty(t) {
+                Type.Fn(pl, rt) => {
+                    ps = self.g.tys.elems(pl);
+                    r = rt;
+                }
+                _ => return,
+            }
+        }
+        if let Some(want) = self.g.tys.fn_args(a) {
+            if want.len == ps.len {
+                for i in 0..want.len {
+                    self.unify(want[i], ps[i], gens, map);
+                }
+            }
+        }
+        if let Some(out) = self.fn_output_pattern(p) {
+            self.unify(out, r, gens, map);
+        }
+    }
+
+    /// `fn_output_pattern`: the `Output` binding of parameter `p`'s
+    /// `Fn`-family bound, as written, or its projection.
+    fn fn_output_pattern(var self, p: i64) -> Option<i64> {
+        let Some(once) = self.g.tys.traits.lang.fn_once else { return None };
+        let Some((_, a)) = self.param_fn(p) else { return None };
+        let al = self.g.tys.list([a][..]);
+        let inst = self.g.tys.inst(once, al, types.NIL);
+        let insts = copy_i64s(self.g.tys.params[p].insts[..]);
+        for i in insts.iter() {
+            if self.g.tys.same_trait(*i, inst) {
+                return self.g.tys.binding(*i, 0);
+            }
+        }
+        let pt = self.g.tys.mk(Type.Param(p));
+        self.g.tys.project(pt, inst, 0)
+    }
+}
+
+/// How many of `map`'s entries are unknown.
+fn count_none(map: []const Option<i64>) -> i64 {
+    var n = 0;
+    for m in map {
+        if m.is_none() {
+            n += 1;
+        }
+    }
+    n
 }
