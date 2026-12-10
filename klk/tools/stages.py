@@ -58,6 +58,22 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         file with a `test fn` whose IR isn't caught on x86_64-linux fails.
         Counts: functions equal, pending (by reason), helper numbers
         compared unmasked or mapped, differing.
+    stages.py drops --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
+        SH3b's oracle: for each program and target whose hook B is reached,
+        `klk stage drops --from-dump B` (hoist_lends, number_exits, the
+        builder, the analysis and apply) against klc's raw dump at C,
+        compared whole, unscrambled and with each seed (default 1,2: the
+        same bytes each time). klk prints on stderr each function's builder
+        inputs (B's `inputs` lines: R1's judgements, which must equal klc's)
+        and `pending F<id> R` for a function it leaves to a later step: R
+        `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9 parameters) or
+        `sh5-own` (it calls or is an instance with an `Own` admission's
+        regions, `lt2u::fill_call_regions`: C's `inst_regions` isn't 0). With
+        a pending function the dump is compared by sections: everything
+        but the functions, and each function not pending. Where klc stops
+        between B and C on errors of its own (own.rs's or borrow.rs's, SH5),
+        only klk's run and its inputs lines are checked; where B had errors,
+        klk's dump (hook C not reached) must equal klc's.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -675,6 +691,166 @@ def f8r9(a):
     return 0
 
 
+# ---- the drop half (SH3b) ------------------------------------------------------
+
+DROPS_PENDING = re.compile(r'^pending F(\d+) (\S+)$')
+INPUTS = re.compile(r'^inputs F(\d+) gate (\w+) active (\w+) dynamic (\[.*?\]) dyn_exprs (\[.*?\]) nonstatic (\[.*?\]) r9 (\[.*?\]) f8_fn (\w+)$')
+
+
+def raw_sections(text):
+    """A raw dump cut in sections: ('fn', id) for each function (its `fn N`
+    line to the next line that starts a record), and ('rest', None) for
+    everything else, in order."""
+    out, cur, key = [], [], ('rest', None)
+    for ln in text.split('\n'):
+        if ln[:1].isalpha():
+            m = re.match(r'fn (\d+) ', ln)
+            nkey = ('fn', int(m.group(1))) if m else ('rest', None)
+            if nkey != key or nkey[0] == 'fn':
+                out.append((key, cur))
+                cur, key = [], nkey
+        cur.append(ln)
+    out.append((key, cur))
+    fns = {k[1]: '\n'.join(v) for k, v in out if k[0] == 'fn'}
+    rest = '\n'.join('\n'.join(v) for k, v in out if k[0] == 'rest')
+    return fns, rest
+
+
+def drops(a):
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
+    jobs = jobs[::a.every]
+    seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
+    tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-drops-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+
+    def one(k):
+        p, o = jobs[k]
+        facts = collections.Counter()
+        rc, bd, err = dump(a.klc, p, o, 'B')
+        if rc != 0:
+            return k, 'not reached', facts, []
+        rcc, cd, _ = dump(a.klc, p, o, 'C')
+        bt = bd.decode(errors='replace')
+        ref_in = {int(m.group(1)): m.groups()[1:] for m in map(INPUTS.match, bt.split('\n')) if m}
+        f = os.path.join(tmp, f'{k}.B')
+        open(f, 'wb').write(bd)
+        errs, outs = [], set()
+        for s in seeds:
+            cmd = [a.klk, 'stage', 'drops', '--from-dump', f, '--src-dir', os.path.dirname(p),
+                   '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+            except subprocess.TimeoutExpired:
+                errs.append(f'seed {s}: klk timed out')
+                break
+            et = r.stderr.decode(errors='replace')
+            if r.returncode != 0:
+                errs.append(f'seed {s}: klk exit {r.returncode}: {et[-300:]}')
+                break
+            outs.add(r.stdout)
+            pend, mine_in = {}, {}
+            for ln in et.split('\n'):
+                if not ln:
+                    continue
+                m = DROPS_PENDING.match(ln)
+                if m:
+                    pend[int(m.group(1))] = m.group(2)
+                    continue
+                m = INPUTS.match(ln)
+                if m:
+                    mine_in[int(m.group(1))] = m.groups()[1:]
+                    continue
+                errs.append(f'seed {s}: stray stderr line {ln[:200]}')
+            if s is None:
+                # The builder's inputs (B's tail), per function: R1's
+                # judgements. The holders' answer is compared only where
+                # it isn't pending.
+                if rcc != 0 and not ref_in and mine_in:
+                    # (own.rs's errors, SH5's: klc's builder never ran.)
+                    facts['own.rs errors (no builder run at klc)'] += 1
+                    mine_in = {}
+                    pend = {}
+                if set(mine_in) != set(ref_in):
+                    errs.append(f'inputs lines for {sorted(set(mine_in) ^ set(ref_in))[:10]}')
+                for fid in sorted(set(mine_in) & set(ref_in)):
+                    x, y = ref_in[fid], mine_in[fid]
+                    if pend.get(fid) in ('sh5-f8', 'sh5-r9', 'sh5-own'):
+                        # (own.rs's reads through R9 parameters, F8 views and
+                        # an `Own` call's regions are SH5's.)
+                        x, y = (x[0],) + x[5:], (y[0],) + y[5:]
+                        facts['inputs (holders pending)'] += 1
+                    if x != y:
+                        errs.append(f'F{fid} inputs: klc {" ".join(ref_in[fid])} klk {" ".join(mine_in[fid])}')
+                    else:
+                        facts['inputs equal'] += 1
+                for fid, why in pend.items():
+                    ri = ref_in.get(fid)
+                    own = rcc != 0 or re.search(rb' inst_regions [1-9]', cd) is not None
+                    ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and own))
+                    if not ok:
+                        errs.append(f'F{fid} pending {why}, not what B says')
+                    facts['pending ' + why] += 1
+                if rcc != 0:
+                    if b'\nhook C not reached\n' in r.stdout:
+                        # (Errors at B: klk stops there too.)
+                        if r.stdout == cd:
+                            facts['C not reached, equal'] += 1
+                        else:
+                            errs.append('C (not reached) differs: ' + str(first_diff(cd, r.stdout)))
+                    else:
+                        facts['C not reached: errors of own.rs or borrow.rs (SH5)'] += 1
+                    continue
+                if not pend:
+                    if r.stdout == cd:
+                        facts['dump equal'] += 1
+                    else:
+                        errs.append('C differs: ' + str(first_diff(cd, r.stdout)))
+                    continue
+                cf_, cr = raw_sections(cd.decode(errors='replace'))
+                mf, mr = raw_sections(r.stdout.decode(errors='replace'))
+                if cr != mr:
+                    errs.append('C differs outside the functions: ' + str(first_diff(cr.encode(), mr.encode())))
+                for fid in sorted(cf_):
+                    if fid in pend:
+                        continue
+                    if cf_[fid] != mf.get(fid):
+                        errs.append(f'F{fid} differs: ' + str(first_diff(cf_[fid].encode(), (mf.get(fid) or '').encode())))
+                facts['dump equal but pending'] += 1
+        if len(outs) > 1:
+            errs.append('the seeds print different dumps')
+        if errs and a.keep:
+            open(f + '.C', 'wb').write(cd)
+        else:
+            os.unlink(f)
+        return k, ('differs' if errs else 'ok'), facts, errs
+
+    tally, facts, bad = collections.Counter(), collections.Counter(), []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for k, what, fa, errs in ex.map(one, range(len(jobs))):
+            tally[what] += 1
+            facts.update(fa)
+            if errs:
+                bad.append((jobs[k], errs))
+    if not a.keep:
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
+    print(f'{len(jobs)} programs x targets, seeds {seeds}: ok {tally["ok"]}, differ {tally["differs"]}, B not reached {tally["not reached"]}')
+    print('  ' + ', '.join(f'{k} {v}' for k, v in sorted(facts.items())))
+    n = 0
+    for (p, o), errs in bad:
+        print('  ', os.path.relpath(p, REPO), ' '.join(o), f'({len(errs)})')
+        for e in errs[:4]:
+            print('      ', e[:400])
+        n += 1
+        if n >= a.max_show:
+            break
+    return 1 if bad else 0
+
+
 # ---- the IR ------------------------------------------------------------------
 
 NUMBERED = re.compile(r'@(kl\.(?!sink\b)[a-z_]+)\.\d+\b')
@@ -1091,6 +1267,16 @@ def main():
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('drops')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--seeds', default='1,2')
+    s.add_argument('--keep', metavar='DIR')
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -1110,7 +1296,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
 
 
 if __name__ == '__main__':

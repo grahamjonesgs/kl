@@ -1,0 +1,21 @@
+// SH3b probe: a deferred `match` replayed on two ways out, where the
+// bound payload holds a value on one and nothing on the other (`o = None`
+// before the `return`): its two drop points disagree and merge.
+fn f(c: bool) -> i64 {
+    var o: Option<String> = Some(format("a"));
+    defer {
+        match o {
+            Some(v) => print(v, "\n"),
+            None => print("none\n"),
+        }
+    }
+    if c {
+        o = None;
+        return 1;
+    }
+    2
+}
+
+fn main() {
+    print(f(true), " ", f(false), "\n");
+}

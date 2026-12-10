@@ -1,0 +1,745 @@
+//! own.rs's `holder_info` (SH3b, the SH3 design's Revision 1 R1): which
+//! str holders of a function may hold strs that aren't static
+//! (`StaticStrs`, its fixpoint), for borrow.rs's `active` and its builder.
+//! Only the judgements, not the messages: each `why` is a bool here (its
+//! text never reaches the builder). Not ported: the R9 parameters' and the
+//! F8 views' reads (`r9_root`, `through_f8`): a function with either is
+//! left to SH5 by the builder, and so is the debug recheck (`recheck`).
+
+use collections;
+use types.{Type, View, CaptureMode, Sub};
+use types;
+use hir.{Program, ExprKind, Stmt, Pat, IdPair};
+
+/// `own::HolderInfo`: the dynamic str holder locals, and the expressions
+/// (by span) judged dynamic or non-static.
+pub struct HolderInfo {
+    dynamic: [dyn]i64,
+    dyn_exprs: collections.HashSet<IdPair>,
+    nonstatic: collections.HashSet<IdPair>,
+    /// Not empty: the answer is left to a later step (named).
+    pending: String,
+}
+
+impl HolderInfo {
+    pub fn new() -> HolderInfo {
+        HolderInfo { dynamic: [], dyn_exprs: collections.HashSet.new(), nonstatic: collections.HashSet.new(), pending: format("") }
+    }
+}
+
+/// `[(lo, hi), ...]`, sorted (the B dump's form).
+pub fn pairs(o: *String, xs: []const IdPair) {
+    var v: [dyn]IdPair = [];
+    for x in xs.iter() {
+        var i = v.len;
+        while i > 0 && (v[i - 1].a > x.a || (v[i - 1].a == x.a && v[i - 1].b > x.b)) {
+            i -= 1;
+        }
+        v.insert(i, *x);
+    }
+    append(o, "[");
+    for i in 0..v.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, "(", v[i].a, ", ", v[i].b, ")");
+    }
+    append(o, "]");
+}
+
+/// `str_binds`' answer for one local: the whole value (None), read from
+/// storage (Some(None)), or not static (Some(why)).
+let B_WHOLE: i64 = 0;
+let B_STATIC: i64 = 1;
+let B_DYN: i64 = 2;
+
+struct BindRec {
+    id: i64,
+    k: i64,
+}
+
+/// A local and an expression: a value it is given, a str stored into it,
+/// or a `for` loop's variable and sequence.
+struct SetRec {
+    id: i64,
+    x: i64,
+}
+
+/// `StaticStrs` (recheck off).
+struct Ss<'a> {
+    p: *'a Program,
+    f: i64,
+    dynamic: [dyn]bool,
+    raws: [dyn]bool,
+    whole: [dyn]SetRec,
+    /// The function's walk (`own::walk_block`): expressions, and
+    /// statements as `-1 - s`.
+    order: [dyn]i64,
+}
+
+/// `own::holder_info` (not the recheck mode).
+pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
+    var h = HolderInfo.new();
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[f].body, &order);
+    var me = Ss { p: p, f: f, dynamic: [], raws: [], whole: [], order: order };
+    if !me.has_holders() {
+        return h;
+    }
+    me.init();
+    me.fixpoint();
+    me.info(&h);
+    h
+}
+
+impl<'a> Ss<'a> {
+    fn lty(self, id: i64) -> i64 {
+        self.p.funcs[self.f].locals[id].ty
+    }
+
+    fn ety(self, e: i64) -> i64 {
+        self.p.hir.exprs[e].ty
+    }
+
+    fn holder(self, id: i64) -> bool {
+        self.p.tys.str_holder(self.lty(id))
+    }
+
+    fn strip(self, e: i64) -> i64 {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Temp(x, _) => self.strip(x),
+            ExprKind.MoveOut(x) => self.strip(x),
+            _ => e,
+        }
+    }
+
+    fn span_of(self, e: i64) -> IdPair {
+        let sp = self.p.hir.exprs[e].span;
+        IdPair { a: sp.lo as i64, b: sp.hi as i64 }
+    }
+
+    fn has_holders(self) -> bool {
+        for l in self.p.funcs[self.f].locals.iter() {
+            if self.p.tys.str_holder(l.ty) {
+                return true;
+            }
+        }
+        for e in self.order.iter() {
+            let e = *e;
+            if e >= 0 && self.p.tys.str_holder(self.ety(e)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `with_mode`: the parameters, the F8 forms' locals and the strs a
+    /// `match` binds.
+    fn init(var self) {
+        let f = self.f;
+        let n = self.p.funcs[f].locals.len;
+        for id in 0..n {
+            var d = false;
+            if self.p.funcs[f].locals[id].param && self.lty(id) == types.STR {
+                d = true;
+                var k = -1;
+                for i in 0..self.p.funcs[f].params.len {
+                    if self.p.funcs[f].params[i] == id && k < 0 {
+                        k = i;
+                    }
+                }
+                if k >= 0 {
+                    match self.p.regions_of(f) {
+                        Some(r) => {
+                            if r.all_static(k, false) {
+                                d = false;
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            }
+            self.dynamic.push(d);
+            self.raws.push(false);
+        }
+        let order = self.order.clone();
+        if self.p.f8 {
+            for e in order.iter() {
+                let e = *e;
+                if e < 0 {
+                    continue;
+                }
+                match self.p.hir.exprs[e].kind {
+                    ExprKind.AddrOf(x) => {
+                        let key = self.span_of(e);
+                        if self.p.f8_forms.contains(&key) {
+                            let sx = self.strip(x);
+                            match self.p.hir.exprs[sx].kind {
+                                ExprKind.Local(id) => {
+                                    if self.lty(id) == types.STR {
+                                        self.dynamic[id] = true;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            match self.p.hir.exprs[e].kind {
+                ExprKind.Match(s, arms) => {
+                    let st = self.ety(s);
+                    for a in self.p.hir.items(arms) {
+                        for q in self.p.hir.items(self.p.hir.arms[a].pats) {
+                            var out: [dyn]BindRec = [];
+                            self.str_binds(q, st, false, &out);
+                            for b in out.iter() {
+                                if self.lty(b.id) != types.STR {
+                                    continue;
+                                }
+                                if b.k == B_DYN {
+                                    self.dynamic[b.id] = true;
+                                } else if b.k == B_WHOLE {
+                                    self.whole.push(SetRec { id: b.id, x: s });
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// `str_binds`: the str bindings of pattern `q` matching a value of
+    /// type `t`; `through`: an `Option`, `Result`, tuple or view type on
+    /// the way.
+    fn str_binds(self, q: i64, t: i64, through: bool, out: *[dyn]BindRec) {
+        match self.p.hir.pats[q] {
+            Pat.Bind(id, _) => out.push(BindRec { id: id, k: B_WHOLE }),
+            Pat.At(id, _, r) => {
+                out.push(BindRec { id: id, k: B_WHOLE });
+                self.str_binds(r, t, through, out);
+            }
+            Pat.Variant(vi, ps) => match self.p.tys.ty(t) {
+                Type.Tagged(eid) => {
+                    let th = through || self.p.tys.enums[eid].generic.is_some() || self.p.tys.enum_views(eid);
+                    let fts = self.p.tys.elems(self.p.tys.enums[eid].variants[vi].fields);
+                    let qs = self.p.hir.items(ps);
+                    for k in 0..qs.len {
+                        if k < fts.len {
+                            self.part(qs[k], fts[k], th, out);
+                        }
+                    }
+                }
+                _ => {}
+            },
+            Pat.Struct(ps) => match self.p.tys.ty(t) {
+                Type.Struct(sid) => {
+                    let th = through || self.p.tys.structs[sid].tuple || self.p.tys.struct_views(sid);
+                    let qs = self.p.hir.items(ps);
+                    for k in 0..qs.len {
+                        if k < self.p.tys.structs[sid].fields.len {
+                            let ft = self.p.tys.structs[sid].fields[k].ty;
+                            self.part(qs[k], ft, th, out);
+                        }
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn part(self, q: i64, ft: i64, through: bool, out: *[dyn]BindRec) {
+        match self.p.hir.pats[q] {
+            Pat.Bind(id, _) => out.push(BindRec { id: id, k: part_kind(ft, through) }),
+            Pat.At(id, _, r) => {
+                out.push(BindRec { id: id, k: part_kind(ft, through) });
+                self.part(r, ft, through, out);
+            }
+            _ => {
+                var inner: [dyn]BindRec = [];
+                self.str_binds(q, ft, through, &inner);
+                for b in inner.iter() {
+                    if b.k != B_WHOLE {
+                        out.push(*b);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `holder_stores`: (holder local, str expression) pairs.
+    fn holder_stores(self) -> [dyn]SetRec {
+        var vecs: [dyn]SetRec = [];
+        for e in self.order.iter() {
+            let e = *e;
+            if e >= 0 {
+                continue;
+            }
+            match self.p.hir.stmts[-1 - e] {
+                Stmt.Let(v, x) => {
+                    if self.p.funcs[self.f].locals[v].name[..] == "vec$" {
+                        match self.p.hir.exprs[self.strip(x)].kind {
+                            ExprKind.AddrOf(t) => match self.p.hir.exprs[self.strip(t)].kind {
+                                ExprKind.Local(h) => {
+                                    if self.holder(h) {
+                                        vecs.push(SetRec { id: v, x: h });
+                                    }
+                                }
+                                _ => {}
+                            },
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        var out: [dyn]SetRec = [];
+        for e in self.order.iter() {
+            let e = *e;
+            if e >= 0 {
+                match self.p.hir.exprs[e].kind {
+                    ExprKind.Append(q, xs) => {
+                        var h = -1;
+                        match self.p.hir.exprs[self.strip(q)].kind {
+                            ExprKind.AddrOf(t) => match self.p.hir.exprs[self.strip(t)].kind {
+                                ExprKind.Local(l) => {
+                                    if self.holder(l) {
+                                        h = l;
+                                    }
+                                }
+                                _ => {}
+                            },
+                            ExprKind.Local(v) => {
+                                for r in vecs.iter() {
+                                    if r.id == v && h < 0 {
+                                        h = r.x;
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        if h >= 0 {
+                            for x in self.p.hir.items(xs) {
+                                if self.ety(x) == types.STR {
+                                    out.push(SetRec { id: h, x: x });
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            var h = -1;
+            var x = -1;
+            match self.p.hir.stmts[-1 - e] {
+                Stmt.Let(l, v) => {
+                    if self.holder(l) {
+                        h = l;
+                        x = v;
+                    }
+                }
+                Stmt.Assign(q, v, _) => match self.p.hir.exprs[q].kind {
+                    ExprKind.Local(l) => {
+                        if self.holder(l) {
+                            h = l;
+                            x = v;
+                        }
+                    }
+                    ExprKind.Index(b, _) => {
+                        if self.ety(v) == types.STR {
+                            match self.p.hir.exprs[self.strip(b)].kind {
+                                ExprKind.Local(l) => {
+                                    if self.holder(l) {
+                                        out.push(SetRec { id: l, x: v });
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+            if h < 0 {
+                continue;
+            }
+            match self.p.hir.exprs[x].kind {
+                ExprKind.ArrayLit(xs) => {
+                    for y in self.p.hir.items(xs) {
+                        if self.ety(y) == types.STR {
+                            out.push(SetRec { id: h, x: y });
+                        }
+                    }
+                }
+                ExprKind.ArrayRepeat(y, _) => {
+                    if self.ety(y) == types.STR {
+                        out.push(SetRec { id: h, x: y });
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn raw_ty(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Slice(_, View.Raw) => true,
+            Type.Ptr(_, View.Raw) => true,
+            _ => false,
+        }
+    }
+
+    fn raw_ptr(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Ptr(_, View.Raw) => true,
+            _ => false,
+        }
+    }
+
+    /// `raw_of`: is the str `e` made from raw memory?
+    fn raw_of(self, e: i64) -> bool {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(id) => id < self.raws.len && self.raws[id],
+            ExprKind.Retype(x) => self.raw_ty(self.ety(x)) || self.raw_of(x),
+            ExprKind.Deref(x) => self.raw_ptr(self.ety(x)) || self.raw_of(x),
+            ExprKind.Index(b, _) => self.raw_ty(self.ety(b)) || self.raw_of(b),
+            ExprKind.Slice(b, _, _, _) => self.raw_ty(self.ety(b)) || self.raw_of(b),
+            ExprKind.Field(b, _) => self.raw_of(b),
+            ExprKind.Temp(b, _) => self.raw_of(b),
+            ExprKind.MoveOut(b) => self.raw_of(b),
+            ExprKind.Unsize(b) => self.raw_of(b),
+            ExprKind.Block(b) => match self.p.hir.blocks[b].tail {
+                Some(t) => self.raw_of(t),
+                None => false,
+            },
+            ExprKind.If(_, t, els) => {
+                let a = match self.p.hir.blocks[t].tail {
+                    Some(x) => self.raw_of(x),
+                    None => false,
+                };
+                if a {
+                    return true;
+                }
+                match els {
+                    Some(x) => self.raw_of(x),
+                    None => false,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.p.hir.items(arms) {
+                    if self.raw_of(self.p.hir.arms[a].body) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// `why_holder`: may the str holder value `e` hold a str that isn't
+    /// static?
+    fn why_holder(var self, e: i64) -> bool {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(id) => self.dynamic[id],
+            ExprKind.Call(_, _, _, c) => self.p.admitted.call(c),
+            ExprKind.DynCall(_, _, _, c) => self.p.admitted.call(c),
+            ExprKind.ArrayLit(xs) => {
+                for x in self.p.hir.items(xs) {
+                    if self.why(x) {
+                        return true;
+                    }
+                }
+                false
+            }
+            ExprKind.ArrayRepeat(x, _) => self.why(x),
+            ExprKind.Block(b) => match self.p.hir.blocks[b].tail {
+                Some(t) => self.why_holder(t),
+                None => false,
+            },
+            ExprKind.If(_, t, els) => {
+                let a = match self.p.hir.blocks[t].tail {
+                    Some(x) => self.why_holder(x),
+                    None => false,
+                };
+                if a {
+                    return true;
+                }
+                match els {
+                    Some(x) => self.why_holder(x),
+                    None => false,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.p.hir.items(arms) {
+                    if self.why_holder(self.p.hir.arms[a].body) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// `why`: may the str value `e` view what isn't static?
+    fn why(var self, e: i64) -> bool {
+        let t = self.ety(e);
+        if self.p.tys.is_flexible(t) {
+            return false;
+        }
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(id) => self.dynamic[id],
+            ExprKind.Index(b, _) => {
+                let bt = self.ety(b);
+                self.p.tys.str_holder(bt) && self.why_holder(b)
+            }
+            ExprKind.Slice(b, _, _, _) => {
+                let bt = self.ety(b);
+                if bt == types.STR {
+                    return self.why(b);
+                }
+                match self.p.tys.ty(bt) {
+                    Type.String => true,
+                    _ => false,
+                }
+            }
+            ExprKind.Block(b) => match self.p.hir.blocks[b].tail {
+                Some(x) => self.why(x),
+                None => false,
+            },
+            ExprKind.Field(b, i) => {
+                let bt = self.ety(b);
+                if self.p.tys.is_closure(bt) {
+                    return match self.p.tys.ty(bt) {
+                        Type.Struct(id) => match self.p.tys.closure_of(id) {
+                            Some(co) => i < self.p.tys.closures[co.tm].captures.len && self.p.tys.closures[co.tm].captures[i].mode != CaptureMode.StaticStr,
+                            None => false,
+                        },
+                        _ => false,
+                    };
+                }
+                self.p.tys.view_struct(bt) || self.p.tys.is_tuple(bt)
+            }
+            ExprKind.If(_, tb, els) => {
+                let a = match self.p.hir.blocks[tb].tail {
+                    Some(x) => self.why(x),
+                    None => false,
+                };
+                if a {
+                    return true;
+                }
+                match els {
+                    Some(x) => self.why(x),
+                    None => false,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.p.hir.items(arms) {
+                    if self.why(self.p.hir.arms[a].body) {
+                        return true;
+                    }
+                }
+                false
+            }
+            ExprKind.Unsize(x) => self.why(x),
+            ExprKind.Call(g, targs, args, c) => {
+                if self.p.admitted.call(c) {
+                    return true;
+                }
+                let xs = self.p.hir.items(args);
+                let tas = self.p.tys.elems(targs);
+                if self.p.admitted.own_call(c) {
+                    var map: [dyn]Sub = [];
+                    let tps = self.p.funcs[g].tparams.clone();
+                    for k in 0..tps.len {
+                        if k < tas.len {
+                            map.push(Sub { p: tps[k], t: tas[k] });
+                        }
+                    }
+                    var ps: [dyn]i64 = [];
+                    let np = self.p.funcs[g].params.len;
+                    for k in 0..np {
+                        let q = self.p.funcs[g].params[k];
+                        let pt = self.p.funcs[g].locals[q].ty;
+                        ps.push(self.p.tys.subst(pt, map[..]));
+                    }
+                    let views = self.p.call_sources(g, targs);
+                    return self.why_result(ps[..], views[..], xs[..]);
+                }
+                self.why_call(g, tas[..], xs[..], t)
+            }
+            ExprKind.DynCall(g, _, args, c) => {
+                if self.p.admitted.call(c) {
+                    return true;
+                }
+                let xs = self.p.hir.items(args);
+                let none: [dyn]i64 = [];
+                self.why_call(g, none[..], xs[..], t)
+            }
+            ExprKind.CallIndirect(fv, args) => match self.p.tys.ty(self.p.hir.exprs[fv].ty) {
+                Type.Fn(pl, _) => {
+                    let ps = self.p.tys.elems(pl);
+                    var views: [dyn]i64 = [];
+                    for i in 0..ps.len {
+                        if self.p.tys.view_like(ps[i]) {
+                            views.push(i);
+                        }
+                    }
+                    let xs = self.p.hir.items(args);
+                    self.why_result(ps[..], views[..], xs[..])
+                }
+                _ => false,
+            },
+            ExprKind.Loop(_) => true,
+            ExprKind.Retype(_) => true,
+            _ => false,
+        }
+    }
+
+    fn why_call(var self, f0: i64, targs: []const i64, args: []const i64, ty: i64) -> bool {
+        let f = match self.p.vs_impl_fn(f0, targs) {
+            Some(g) => g,
+            None => f0,
+        };
+        if self.p.unvouched_result(f, ty, args) {
+            return true;
+        }
+        var ps: [dyn]i64 = [];
+        let np = self.p.funcs[f].params.len;
+        for k in 0..np {
+            let q = self.p.funcs[f].params[k];
+            ps.push(self.p.funcs[f].locals[q].ty);
+        }
+        let views = self.p.sources_of(f);
+        self.why_result(ps[..], views[..], args)
+    }
+
+    fn why_result(var self, params: []const i64, views: []const i64, args: []const i64) -> bool {
+        if views.len == 0 {
+            return false;
+        }
+        if views.len == 1 && params[views[0]] == types.STR {
+            return self.why(args[views[0]]);
+        }
+        true
+    }
+
+    /// `fixpoint`: the locals given a value that isn't static, until
+    /// nothing changes.
+    fn fixpoint(var self) {
+        let stores = self.holder_stores();
+        var sets: [dyn]SetRec = [];
+        for w in self.whole.iter() {
+            sets.push(*w);
+        }
+        var loops: [dyn]SetRec = [];
+        let order = self.order.clone();
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                match self.p.hir.stmts[-1 - e] {
+                    Stmt.Let(id, x) => sets.push(SetRec { id: id, x: x }),
+                    Stmt.Assign(q, x, _) => match self.p.hir.exprs[q].kind {
+                        ExprKind.Local(id) => sets.push(SetRec { id: id, x: x }),
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            } else {
+                match self.p.hir.exprs[e].kind {
+                    ExprKind.ForEach(w, seq, _) => {
+                        let qt = self.ety(seq);
+                        if self.p.tys.str_holder(qt) {
+                            loops.push(SetRec { id: w, x: seq });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        while true {
+            var changed = false;
+            for r in sets.iter() {
+                let id = r.id;
+                let x = r.x;
+                let lt = self.lty(id);
+                if lt == types.STR && !self.raws[id] && self.raw_of(x) {
+                    self.raws[id] = true;
+                    changed = true;
+                }
+                if lt == types.STR && !self.dynamic[id] && self.why(x) {
+                    self.dynamic[id] = true;
+                    changed = true;
+                }
+                if self.holder(id) && !self.dynamic[id] && self.why_holder(x) {
+                    self.dynamic[id] = true;
+                    changed = true;
+                }
+            }
+            for r in stores.iter() {
+                if !self.dynamic[r.id] && self.why(r.x) && !self.raw_of(r.x) {
+                    self.dynamic[r.id] = true;
+                    changed = true;
+                }
+            }
+            for r in loops.iter() {
+                if self.lty(r.id) == types.STR && !self.dynamic[r.id] && self.why_holder(r.x) {
+                    self.dynamic[r.id] = true;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// `info`: the judgement once `fixpoint` has run.
+    fn info(var self, h: *HolderInfo) {
+        let n = self.dynamic.len;
+        for i in 0..n {
+            if self.dynamic[i] && self.holder(i) {
+                h.dynamic.push(i);
+            }
+        }
+        let order = self.order.clone();
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            let et = self.ety(e);
+            if self.p.tys.str_holder(et) && self.why_holder(e) {
+                h.dyn_exprs.insert(self.span_of(e));
+            }
+        }
+        let stores = self.holder_stores();
+        for r in stores.iter() {
+            if self.why(r.x) {
+                h.nonstatic.insert(self.span_of(r.x));
+            }
+        }
+    }
+}
+
+fn part_kind(ft: i64, through: bool) -> i64 {
+    if through || ft != types.STR {
+        return B_DYN;
+    }
+    B_STATIC
+}

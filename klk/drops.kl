@@ -1,0 +1,5227 @@
+//! borrow.rs's `Builder`, its drop half (SH3b, the SH3 design §1 and
+//! Revision 1): the control-flow graph of one function with the events
+//! drops.rs reads (`Move`/`Consume` of a path, `Init`, `Empty`, `Bound`, a
+//! writable `Borrow` of a path, `Drop`). The view events and records are
+//! SH5's: a view variable is a token (`temp()`, R2), so that every arm that
+//! tests one (`Some(v)`, `local_var[id].is_some()`) is the arm klc takes.
+//! Diagnostics are left out: a program klc refuses never reaches hook C.
+//!
+//! klc keys temporaries and moves by an expression's address; klk by its
+//! id (the drops are applied after every function is built, so no id
+//! moves meanwhile).
+//!
+//! Then drops.rs: `analyse` (the moves and the parts surely not held, over
+//! the graph in reverse post-order), `decide` (each owner's plans by exit,
+//! merged), `apply` (written into the tree), and `number_exits`. `run` is
+//! check.rs from hook B to hook C: `hoist_lends`, `number_exits`,
+//! `fill_call_regions`' keys, the graphs, `apply`. Left to SH5 and named
+//! on stderr (`pending F<id> R`): an F8 function (`sh5-f8`), one with R9
+//! parameters (`sh5-r9`), and one that reads an `Own` call's regions
+//! (`sh5-own`), whose records the dump leaves out.
+//!
+//! The arms of `expr_kind` and `rest_kind` are their own functions, called
+//! through a table (`Outlined`): an expression's recursion holds their
+//! frames at every level (stage-edge's chain6000 and deep6000 on klk's
+//! 8 MB stack).
+
+use collections;
+use diag.{Span};
+use types.{Type, View};
+use types;
+use ast;
+use hir.{Program, Expr, ExprKind, Stmt, Pat, BindMode, IdPair, PLAN_NONE, PLAN_WHOLE};
+use hir;
+use holders;
+use hoist;
+use os;
+use text;
+use holders.{HolderInfo};
+
+// ---- paths ------------------------------------------------------------------------
+
+/// `Root`'s kinds.
+pub let R_LOCAL: i64 = 0;
+pub let R_GLOBAL: i64 = 1;
+pub let R_TEMP: i64 = 2;
+pub let R_PARAM: i64 = 3;
+pub let R_HELD: i64 = 4;
+
+/// `Proj`s as numbers: `Field(k)` = `k * 8`, `Index` 1, `Deref` 2,
+/// `Payload(v, k)` = `(v * 65536 + k) * 8 + 3`, `Union` 4.
+pub let P_INDEX: i64 = 1;
+pub let P_DEREF: i64 = 2;
+pub let P_UNION: i64 = 4;
+
+pub fn p_field(k: i64) -> i64 {
+    k * 8
+}
+
+pub fn p_payload(v: i64, k: i64) -> i64 {
+    (v * 65536 + k) * 8 + 3
+}
+
+pub struct PathRec {
+    rk: i64,
+    rid: i64,
+    proj: [dyn]i64,
+}
+
+/// The paths of one function, interned.
+pub struct Paths {
+    recs: [dyn]PathRec,
+    index: collections.StrMap<i64>,
+}
+
+impl Paths {
+    pub fn new() -> Paths {
+        Paths { recs: [], index: collections.StrMap.new() }
+    }
+
+    pub fn intern(var self, rk: i64, rid: i64, proj: []const i64) -> i64 {
+        var key = format(rk, ":", rid);
+        for x in proj.iter() {
+            let x = *x;
+            append(&key, ",", x);
+        }
+        if let Some(i) = self.index.get(key[..]) {
+            return *i;
+        }
+        var pv: [dyn]i64 = [];
+        for x in proj.iter() {
+            let x = *x;
+            pv.push(x);
+        }
+        self.recs.push(PathRec { rk: rk, rid: rid, proj: pv });
+        let id = self.recs.len - 1;
+        self.index.insert(key[..], id);
+        id
+    }
+
+    pub fn root(var self, rk: i64, rid: i64) -> i64 {
+        var none: [dyn]i64 = [];
+        self.intern(rk, rid, none[..])
+    }
+
+    /// `Place::push` of a path: never past a `Union`.
+    pub fn push(var self, p: i64, pr: i64) -> i64 {
+        let n = self.recs[p].proj.len;
+        if n > 0 && self.recs[p].proj[n - 1] == P_UNION {
+            return p;
+        }
+        var pv: [dyn]i64 = [];
+        for x in self.recs[p].proj.iter() {
+            let x = *x;
+            pv.push(x);
+        }
+        pv.push(pr);
+        let rk = self.recs[p].rk;
+        let rid = self.recs[p].rid;
+        self.intern(rk, rid, pv[..])
+    }
+
+    /// `p` with the projections `prs` (no `Union` test: drops.rs's own
+    /// pushes).
+    pub fn plus(var self, p: i64, pr: i64) -> i64 {
+        var pv: [dyn]i64 = [];
+        for x in self.recs[p].proj.iter() {
+            let x = *x;
+            pv.push(x);
+        }
+        pv.push(pr);
+        let rk = self.recs[p].rk;
+        let rid = self.recs[p].rid;
+        self.intern(rk, rid, pv[..])
+    }
+
+    pub fn prefix_of(self, a: i64, b: i64) -> bool {
+        if a == b {
+            return true;
+        }
+        let x = &self.recs[a];
+        let y = &self.recs[b];
+        if x.rk != y.rk || x.rid != y.rid || x.proj.len > y.proj.len {
+            return false;
+        }
+        for i in 0..x.proj.len {
+            if x.proj[i] != y.proj[i] {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn tracked(self, p: i64) -> bool {
+        let k = self.recs[p].rk;
+        k == R_LOCAL || k == R_TEMP
+    }
+}
+
+/// `Place`: a path (a `Paths` id), a place through a view, or memory the
+/// checker doesn't follow.
+pub enum Place {
+    Path(i64),
+    View,
+    Untracked,
+}
+
+// ---- events and the graph ---------------------------------------------------------
+
+/// `Owner`'s kinds: a local, a temporary (its number), an assignment's
+/// old value (the target expression's id).
+pub let O_LOCAL: i64 = 0;
+pub let O_TEMP: i64 = 1;
+pub let O_ASSIGN: i64 = 2;
+
+/// The events drops.rs reads (paths are `Paths` ids; -1 for none).
+pub enum Ev {
+    /// A move out of a path (`Place::Path` only), its id.
+    Move(i64, i64),
+    Consume(i64, i64),
+    Init(i64),
+    Empty(i64),
+    /// `Bound { local, from }`.
+    Bound(i64, i64),
+    /// A writable `Borrow` of a path.
+    BorrowW(i64),
+    /// `Drop { id, owner (kind, id), path, exit }`.
+    Drop(i64, i64, i64, i64, i64),
+}
+
+pub struct BBlock {
+    evs: [dyn]Ev,
+    succ: [dyn]i64,
+}
+
+/// `MoveSite`'s kinds: a move at an expression (its id), of a pattern's
+/// binding (the local), of a temporary (consumed).
+pub let MS_EXPR: i64 = 0;
+pub let MS_BIND: i64 = 1;
+pub let MS_TEMP: i64 = 2;
+
+pub struct MoveSite {
+    k: i64,
+    id: i64,
+}
+
+pub struct TempRec {
+    e: i64,
+    ty: i64,
+}
+
+pub struct Rest {
+    arm: i64,
+    plan: i64,
+}
+
+// ---- frames -----------------------------------------------------------------------
+
+/// `FrameKind`: `Params`, `Block`, `Arm`, `Temp(at)`.
+let FK_PARAMS: i64 = 0;
+let FK_BLOCK: i64 = 1;
+let FK_ARM: i64 = 2;
+let FK_TEMP: i64 = 3;
+
+/// `Item`'s kinds: a deferred statement, a local, a temporary, what an arm
+/// leaves (no drop event: its uses are SH5's).
+let IT_DEFER: i64 = 0;
+let IT_LOCAL: i64 = 1;
+let IT_TEMP: i64 = 2;
+let IT_REST: i64 = 3;
+
+struct Item {
+    k: i64,
+    id: i64,
+}
+
+struct Frame {
+    items: [dyn]Item,
+    kind: i64,
+}
+
+struct LoopCtx {
+    head: i64,
+    exit: i64,
+    /// The frames' depth at the loop (its `break`s and `continue`s run the
+    /// frames from there out).
+    depth: i64,
+    /// The `break` value's variable (a token, -1 for none).
+    result: i64,
+    label: i64,
+}
+
+/// What `Builder::build` gives drops.rs.
+pub struct Cfg {
+    blocks: [dyn]BBlock,
+    temps: collections.HashMap<i64, TempRec>,
+    move_sites: collections.HashMap<i64, MoveSite>,
+    rests: [dyn]Rest,
+    temp_locals: collections.HashSet<i64>,
+    paths: Paths,
+}
+
+/// The builder of one function's graph (`Bd`), holding the program for
+/// the stage.
+/// The arms of `expr_kind` and `rest_kind`, called through these values,
+/// which LLVM can't see through: inlined (each is called once), they would
+/// make those functions' frames, which every level of an expression's
+/// recursion holds, the sum of all theirs (Kl has no `noinline`, OPEN_ITEMS
+/// §1h 38; lower.kl's `Outlined`, SH3d1's MINOR 2). One call through a
+/// table, not one per arm: each call's result is a slot of the frame.
+/// stage-edge's chain6000 and deep6000 on klk's 8 MB stack.
+struct Outlined {
+    rk: [38]fn(*Bd, i64, bool, bool) -> Option<i64>,
+    ek: [14]fn(*Bd, i64, bool, bool, i64, bool, bool, i64) -> Option<i64>,
+}
+
+struct Bd {
+    o: Outlined,
+    p: Program,
+    f: i64,
+    blocks: [dyn]BBlock,
+    /// The block being filled, -1 after a jump.
+    cur: i64,
+    exit: i64,
+    nvars: i64,
+    /// Each local's view variable (a token), -1 for none.
+    local_var: [dyn]i64,
+    /// Whether a local, a view of a view struct, has its held and place
+    /// variables (`local_vs`).
+    local_vs: [dyn]bool,
+    loops: [dyn]LoopCtx,
+    frames: [dyn]Frame,
+    drop_ids: i64,
+    temp_ids: collections.HashMap<i64, i64>,
+    ntemps: i64,
+    temps: collections.HashMap<i64, TempRec>,
+    move_sites: collections.HashMap<i64, MoveSite>,
+    moves: i64,
+    rests: [dyn]Rest,
+    temp_locals: collections.HashSet<i64>,
+    in_defer: bool,
+    guard_locals: [dyn]i64,
+    reserve_next: bool,
+    read_next: bool,
+    /// `ro_scrut`: a read-only scrutinee's place is borrowed `Str`.
+    ro_scrut: bool,
+    /// A view closure's captures' variables, by `(param, field)`.
+    capture_vars: collections.HashMap<IdPair, i64>,
+    /// Each temporary's view variable (`temp_vars`).
+    temp_vars: collections.HashMap<i64, i64>,
+    /// `vec$`'s target place expression, by local.
+    vec_places: collections.HashMap<i64, i64>,
+    r9: [dyn]i64,
+    r9_held: collections.HashMap<i64, i64>,
+    active: bool,
+    hold_ok: bool,
+    trans_ok: bool,
+    tail_ok: bool,
+    place_ok: bool,
+    hinfo: HolderInfo,
+    paths: Paths,
+    /// Whether the function is pending (SH5's F8 or R9).
+    pending: String,
+}
+
+pub fn empty_ids() -> [dyn]i64 {
+    let e: [dyn]i64 = [];
+    e
+}
+
+impl Bd {
+    pub fn new(p: Program) -> Bd {
+        Bd {
+            o: Outlined {
+                rk: [Bd.rk_structlit, Bd.rk_variant, Bd.rk_arraylit, Bd.rk_floatop, Bd.rk_arrayrepeat, Bd.rk_unary, Bd.rk_cast, Bd.rk_irqrestore, Bd.rk_regwrite, Bd.rk_regcompound, Bd.rk_binary, Bd.rk_equal, Bd.rk_order, Bd.rk_cmp, Bd.rk_dyncall, Bd.rk_call, Bd.rk_callindirect, Bd.rk_print, Bd.rk_regwait, Bd.rk_len, Bd.rk_cap, Bd.rk_if, Bd.rk_while, Bd.rk_loop, Bd.rk_forrange, Bd.rk_foreach, Bd.rk_foreachref, Bd.rk_block, Bd.rk_match, Bd.rk_return, Bd.rk_break, Bd.rk_continue, Bd.rk_waitshared, Bd.rk_waitpoll, Bd.rk_take, Bd.rk_atomic, Bd.rk_swap, Bd.rk_clone],
+                ek: [Bd.ek_addrof, Bd.ek_slice, Bd.ek_retype, Bd.ek_alloc, Bd.ek_arraylit, Bd.ek_arrayrepeat, Bd.ek_boxnew, Bd.ek_unsize, Bd.ek_drop, Bd.ek_forget, Bd.ek_free, Bd.ek_append, Bd.ek_reserve, Bd.ek_panic],
+            },
+            p: p,
+            f: 0,
+            blocks: [],
+            cur: -1,
+            exit: 0,
+            nvars: 0,
+            local_var: [],
+            local_vs: [],
+            loops: [],
+            frames: [],
+            drop_ids: 0,
+            temp_ids: collections.HashMap.new(),
+            ntemps: 0,
+            temps: collections.HashMap.new(),
+            move_sites: collections.HashMap.new(),
+            moves: 0,
+            rests: [],
+            temp_locals: collections.HashSet.new(),
+            in_defer: false,
+            guard_locals: [],
+            reserve_next: false,
+            read_next: false,
+            ro_scrut: false,
+            capture_vars: collections.HashMap.new(),
+            temp_vars: collections.HashMap.new(),
+            vec_places: collections.HashMap.new(),
+            r9: [],
+            r9_held: collections.HashMap.new(),
+            active: false,
+            hold_ok: false,
+            trans_ok: false,
+            tail_ok: false,
+            place_ok: false,
+            hinfo: HolderInfo.new(),
+            paths: Paths.new(),
+            pending: format(""),
+        }
+    }
+
+    // ---- small accessors ----
+
+    fn x(self, e: i64) -> Expr {
+        self.p.hir.exprs[e]
+    }
+
+    fn kind(self, e: i64) -> ExprKind {
+        self.p.hir.exprs[e].kind
+    }
+
+    fn ety(self, e: i64) -> i64 {
+        self.p.hir.exprs[e].ty
+    }
+
+    fn ty(self, t: i64) -> Type {
+        self.p.tys.ty(t)
+    }
+
+    fn lty(self, id: i64) -> i64 {
+        self.p.funcs[self.f].locals[id].ty
+    }
+
+    fn items(self, l: ast.List) -> [dyn]i64 {
+        self.p.hir.items(l)
+    }
+
+    /// `strip`: the expression a drop's wrapper holds.
+    fn strip(self, e: i64) -> i64 {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Temp(x, _) => self.strip(x),
+            ExprKind.MoveOut(x) => self.strip(x),
+            _ => e,
+        }
+    }
+
+    fn is_place(self, e: i64) -> bool {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(_) => true,
+            ExprKind.Global(_) => true,
+            ExprKind.Field(_, _) => true,
+            ExprKind.Index(_, _) => true,
+            ExprKind.Deref(_) => true,
+            _ => false,
+        }
+    }
+
+    fn is_never(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Never => true,
+            _ => false,
+        }
+    }
+
+    fn is_unit(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Unit => true,
+            _ => false,
+        }
+    }
+
+    fn is_error(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Error => true,
+            _ => false,
+        }
+    }
+
+    fn is_array(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Array(_, _) => true,
+            _ => false,
+        }
+    }
+
+    fn view_of(self, t: i64) -> i64 {
+        match self.p.tys.ty(t) {
+            Type.Ptr(_, v) => v as i64,
+            Type.Slice(_, v) => v as i64,
+            Type.DynPtr(_, v) => v as i64,
+            _ => -1,
+        }
+    }
+
+    fn own_ptr(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Ptr(_, View.Own) => true,
+            _ => false,
+        }
+    }
+
+    /// A writable view type (`*mut T`, `[]mut T`): its borrow writes.
+    fn mut_view(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Ptr(_, View.Mut) => true,
+            Type.Slice(_, View.Mut) => true,
+            _ => false,
+        }
+    }
+
+    fn raw_view(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Ptr(_, View.Raw) => true,
+            Type.Slice(_, View.Raw) => true,
+            _ => false,
+        }
+    }
+
+    // ---- predicates of the builder ----
+
+    /// `view_like`, a holder too in an active function.
+    fn view_like(var self, t: i64) -> bool {
+        self.p.tys.view_like(t) || (self.active && self.p.tys.holder_type(t))
+    }
+
+    fn holder(var self, t: i64) -> bool {
+        self.active && self.p.tys.holder_type(t)
+    }
+
+    fn holder_local(var self, id: i64) -> bool {
+        let t = self.lty(id);
+        self.holder(t)
+    }
+
+    fn ret_ok(var self) -> bool {
+        if !self.active {
+            return false;
+        }
+        match self.p.regions_of(self.f) {
+            Some(r) => r.obj_ret.is_some(),
+            None => false,
+        }
+    }
+
+    fn vs(var self, t: i64) -> bool {
+        self.p.tys.viewed_struct(t).is_some()
+    }
+
+    fn owner_type(var self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Never => false,
+            Type.Error => false,
+            Type.Unit => false,
+            _ => self.p.tys.owner_value(t),
+        }
+    }
+
+    fn owner_local(var self, id: i64) -> bool {
+        let t = self.lty(id);
+        self.owner_type(t)
+    }
+
+    // ---- blocks and events ----
+
+    fn new_block(var self) -> i64 {
+        var evs: [dyn]Ev = [];
+        self.blocks.push(BBlock { evs: evs, succ: [] });
+        self.blocks.len - 1
+    }
+
+    fn here(var self) -> i64 {
+        if self.cur < 0 {
+            self.cur = self.new_block();
+        }
+        self.cur
+    }
+
+    fn emit(var self, ev: Ev) {
+        let b = self.here();
+        self.blocks[b].evs.push(ev);
+    }
+
+    fn goto(var self, to: i64) {
+        if self.cur >= 0 {
+            self.blocks[self.cur].succ.push(to);
+            self.cur = -1;
+        }
+    }
+
+    fn branch(var self, to: []const i64) {
+        if self.cur >= 0 {
+            for t in to.iter() {
+                let t = *t;
+                self.blocks[self.cur].succ.push(t);
+            }
+            self.cur = -1;
+        }
+    }
+
+    fn temp(var self) -> i64 {
+        self.nvars += 1;
+        self.nvars - 1
+    }
+
+    /// A view variable with no loans (`static_var`): a token.
+    fn static_var(var self) -> i64 {
+        self.here();
+        self.temp()
+    }
+
+    fn local_path(var self, id: i64) -> i64 {
+        self.paths.root(R_LOCAL, id)
+    }
+
+    fn temp_path(var self, t: i64) -> i64 {
+        self.paths.root(R_TEMP, t)
+    }
+
+    fn with(var self, pl: Place, pr: i64) -> Place {
+        match pl {
+            Place.Path(p) => Place.Path(self.paths.push(p, pr)),
+            _ => pl,
+        }
+    }
+
+    /// `Ev::Init` of a place (a path only: the analysis follows no other).
+    fn init(var self, pl: Place) {
+        match pl {
+            Place.Path(p) => self.emit(Ev.Init(p)),
+            _ => {
+                self.here();
+            }
+        };
+    }
+
+    /// `bind_local`: the local gets a new value.
+    fn bind_local(var self, id: i64) {
+        let p = self.local_path(id);
+        self.emit(Ev.Init(p));
+    }
+
+    /// A new view of `place`, of type `ty` (`borrow`): its event when the
+    /// view is writable and the place a path.
+    fn borrow(var self, place: Place, ty: i64) -> i64 {
+        self.place_ok = false;
+        match place {
+            Place.Untracked => {
+                self.here();
+                return self.temp();
+            }
+            Place.Path(p) => {
+                if self.mut_view(ty) {
+                    self.emit(Ev.BorrowW(p));
+                } else {
+                    self.here();
+                }
+            }
+            Place.View => {
+                self.here();
+            }
+        }
+        self.temp()
+    }
+
+    /// `hold`: a read-only view of the place, kept until `release`.
+    fn hold(var self, pl: Place) -> i64 {
+        match pl {
+            Place.Untracked => -1,
+            _ => self.borrow(pl, types.STR),
+        }
+    }
+}
+
+// ---- frames, drop points, temporaries, statements ----
+
+impl Bd {
+    fn push_frame(var self, kind: i64) {
+        var items: [dyn]Item = [];
+        self.frames.push(Frame { items: items, kind: kind });
+    }
+
+    fn pop_frame(var self) {
+        let k = self.frames.len - 1;
+        self.run_frames(k, -1);
+        self.frames.pop();
+    }
+
+    /// The items of the frames from `depth` out, innermost first, each
+    /// frame's last first (`exit` -1: a frame's own end).
+    fn run_frames(var self, depth: i64, exit: i64) {
+        var k = self.frames.len - 1;
+        while k >= depth {
+            self.run_frame(k, exit);
+            k -= 1;
+        }
+    }
+
+    fn run_frame(var self, k: i64, exit: i64) {
+        var items: [dyn]Item = [];
+        for it in self.frames[k].items.iter() {
+            items.push(*it);
+        }
+        var i = items.len - 1;
+        while i >= 0 {
+            let it = items[i];
+            if it.k == IT_DEFER {
+                self.deferred(it.id);
+            } else if it.k == IT_LOCAL {
+                let p = self.local_path(it.id);
+                self.drop_point(O_LOCAL, it.id, p, exit);
+            } else if it.k == IT_TEMP {
+                let p = self.temp_path(it.id);
+                self.drop_point(O_TEMP, it.id, p, exit);
+            }
+            i -= 1;
+        }
+    }
+
+    fn deferred(var self, s: i64) {
+        let saved = self.in_defer;
+        self.in_defer = true;
+        self.stmt(s);
+        self.in_defer = saved;
+    }
+
+    /// An automatic drop point (`drop_point`): the analysis's event.
+    fn drop_point(var self, ok: i64, oid: i64, path: i64, exit: i64) {
+        if self.cur < 0 {
+            return;
+        }
+        let id = self.drop_ids;
+        self.drop_ids += 1;
+        self.emit(Ev.Drop(id, ok, oid, path, exit));
+    }
+
+    /// The parts of the place `p` the value `x` leaves empty
+    /// (`empty_parts`).
+    fn empty_parts(var self, p: i64, x: i64) {
+        var out: [dyn][dyn]i64 = [];
+        var at: [dyn]i64 = [];
+        let sx = self.strip(x);
+        self.empty_paths(sx, &at, &out);
+        for proj in out.iter() {
+            var q = p;
+            for pr in proj.iter() {
+                let pr = *pr;
+                q = self.paths.plus(q, pr);
+            }
+            self.emit(Ev.Empty(q));
+        }
+    }
+
+    /// `empty_value`: the value of `e` owns nothing at run time.
+    fn empty_value(var self, e: i64) -> bool {
+        let t = self.ety(e);
+        if self.p.tys.has_drop(t) {
+            return false;
+        }
+        match self.kind(self.strip(e)) {
+            ExprKind.Null => true,
+            ExprKind.EmptyGrowable => true,
+            ExprKind.Variant(_, _, xs) => self.parts_empty(xs),
+            ExprKind.ArrayLit(xs) => self.parts_empty(xs),
+            ExprKind.StructLit(_, xs) => self.parts_empty(xs),
+            ExprKind.ArrayRepeat(x, _) => self.part_empty(x),
+            _ => false,
+        }
+    }
+
+    fn part_empty(var self, x: i64) -> bool {
+        let t = self.ety(x);
+        !self.p.tys.owns(t) || self.empty_value(x)
+    }
+
+    fn parts_empty(var self, xs: ast.List) -> bool {
+        for x in self.items(xs) {
+            if !self.part_empty(x) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn empty_paths(var self, x: i64, at: *[dyn]i64, out: *[dyn][dyn]i64) {
+        let t = self.ety(x);
+        if !self.p.tys.owns(t) {
+            return;
+        }
+        if self.empty_value(x) {
+            out.push(at.clone());
+            return;
+        }
+        match self.kind(x) {
+            ExprKind.Alloc(_) => {
+                at.push(P_DEREF);
+                out.push(at.clone());
+                at.pop();
+            }
+            ExprKind.StructLit(fs, xs) => {
+                var plain = false;
+                match self.ty(t) {
+                    Type.Struct(id) => plain = !self.p.tys.structs[id].union,
+                    _ => {}
+                }
+                if !self.p.tys.has_drop(t) && plain {
+                    let ks = self.items(fs);
+                    let vs = self.items(xs);
+                    for i in 0..vs.len {
+                        at.push(p_field(ks[i]));
+                        self.empty_paths(vs[i], at, out);
+                        at.pop();
+                    }
+                }
+            }
+            ExprKind.Variant(eid, vi, xs) => {
+                if !self.p.tys.has_drop(t) {
+                    let vals = self.items(xs);
+                    let nv = self.p.tys.enums[eid].variants.len;
+                    for v in 0..nv {
+                        let fts = self.p.tys.elems(self.p.tys.enums[eid].variants[v].fields);
+                        for k in 0..fts.len {
+                            at.push(p_payload(v, k));
+                            if v != vi {
+                                if self.p.tys.owns(fts[k]) {
+                                    out.push(at.clone());
+                                }
+                            } else if k < vals.len {
+                                self.empty_paths(vals[k], at, out);
+                            }
+                            at.pop();
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `temp_root`: the temporary number of the expression `e`.
+    fn temp_root(var self, e: i64) -> i64 {
+        match self.temp_ids.get(&e) {
+            Some(t) => return *t,
+            None => {}
+        }
+        let id = self.ntemps;
+        self.ntemps += 1;
+        self.temp_ids.insert(e, id);
+        id
+    }
+
+    /// `aliases`: the value of a block, `if` or `match` is a place's.
+    fn aliases(var self, e: i64) -> bool {
+        match self.kind(self.strip(e)) {
+            ExprKind.Block(b) => self.tail_aliases(b),
+            ExprKind.If(_, t, els) => {
+                if self.tail_aliases(t) {
+                    return true;
+                }
+                match els {
+                    Some(x) => self.is_place(self.strip(x)) || self.aliases(x),
+                    None => false,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.items(arms) {
+                    let body = self.p.hir.arms[a].body;
+                    if self.is_place(self.strip(body)) || self.aliases(body) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn tail_aliases(var self, b: i64) -> bool {
+        match self.p.hir.blocks[b].tail {
+            Some(t) => self.is_place(self.strip(t)) || self.aliases(t),
+            None => false,
+        }
+    }
+
+    /// `owning_temp`: the value of `e` (in `rd`, `Mode::Read`) is a
+    /// temporary that owns something.
+    fn owning_temp(var self, e: i64, rd: bool) -> bool {
+        let t = self.ety(e);
+        if self.is_place(e) || self.is_never(t) || self.is_error(t) || self.is_unit(t) {
+            return false;
+        }
+        self.p.tys.owner_value(t) && !self.empty_value(e) && !(rd && self.aliases(e))
+    }
+
+    fn hold_temp(var self, e: i64) {
+        let id = self.temp_root(e);
+        self.temps.insert(id, TempRec { e: e, ty: self.ety(e) });
+        let p = self.temp_path(id);
+        self.emit(Ev.Init(p));
+        var k = self.frames.len - 1;
+        var i = self.frames.len - 1;
+        while i >= 0 {
+            if self.frames[i].kind >= FK_TEMP {
+                k = i;
+                break;
+            }
+            i -= 1;
+        }
+        self.frames[k].items.push(Item { k: IT_TEMP, id: id });
+    }
+
+    /// `made`: an owning temporary is held from here.
+    fn made(var self, e: i64, rd: bool) {
+        if self.cur < 0 || !self.owning_temp(e, rd) {
+            return;
+        }
+        self.hold_temp(e);
+    }
+
+    /// `in_flight`: a local's value moved out, held as a temporary until
+    /// consumed.
+    fn in_flight(var self, e: i64) {
+        if self.cur < 0 || !self.owner_type(self.ety(e)) {
+            return;
+        }
+        self.hold_temp(e);
+    }
+
+    /// `consume`: the value of `e` is consumed here.
+    fn consume(var self, e: i64) {
+        let s = self.strip(e);
+        var id = -1;
+        match self.temp_ids.get(&s) {
+            Some(t) => id = *t,
+            None => return,
+        }
+        if !self.temps.contains_key(&id) {
+            return;
+        }
+        let mid = self.moves;
+        self.moves += 1;
+        self.move_sites.insert(mid, MoveSite { k: MS_TEMP, id: 0 });
+        let p = self.temp_path(id);
+        self.emit(Ev.Consume(p, mid));
+    }
+
+    fn local_name_is(self, id: i64, n: str) -> bool {
+        self.p.funcs[self.f].locals[id].name == n
+    }
+
+    fn stmt(var self, s: i64) {
+        match self.p.hir.stmts[s] {
+            Stmt.Defer(inner) => {
+                var k = self.frames.len - 1;
+                while k >= 0 && self.frames[k].kind != FK_BLOCK {
+                    k -= 1;
+                }
+                self.frames[k].items.push(Item { k: IT_DEFER, id: inner });
+                return;
+            }
+            _ => {}
+        }
+        self.push_frame(FK_TEMP);
+        self.stmt_inner(s);
+        self.pop_frame();
+        // A local that owns is dropped where its block ends; a method's
+        // temporary receiver (`self$T.f$`) and a `lent$` where the
+        // statement around their hidden block ends.
+        match self.p.hir.stmts[s] {
+            Stmt.Let(id, _) => {
+                if self.owner_local(id) {
+                    var at = -1;
+                    let name = &self.p.funcs[self.f].locals[id].name;
+                    if text.starts_with(name[..], "self$") || name[..] == "lent$" {
+                        self.temp_locals.insert(id);
+                        let top = self.frames.len - 1;
+                        at = top;
+                        var i = top - 1;
+                        while i >= 0 {
+                            if self.frames[i].kind >= FK_TEMP {
+                                at = i;
+                                break;
+                            }
+                            i -= 1;
+                        }
+                    } else {
+                        var k = self.frames.len - 1;
+                        while k >= 0 && self.frames[k].kind != FK_BLOCK {
+                            k -= 1;
+                        }
+                        at = k;
+                    }
+                    self.frames[at].items.push(Item { k: IT_LOCAL, id: id });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn stmt_inner(var self, s: i64) {
+        match self.p.hir.stmts[s] {
+            Stmt.Let(id, x) => {
+                let vec = self.local_name_is(id, "vec$");
+                var addr = false;
+                match self.kind(x) {
+                    ExprKind.AddrOf(_) => addr = true,
+                    _ => {}
+                }
+                self.reserve_next = vec && addr;
+                if vec {
+                    match self.kind(self.strip(x)) {
+                        ExprKind.AddrOf(t) => {
+                            self.vec_places.insert(id, t);
+                        }
+                        _ => {}
+                    }
+                }
+                self.hold_ok = self.holder_local(id);
+                self.place_ok = vec && self.receiver_holder(x) >= 0;
+                self.expr(x, false);
+                self.hold_ok = false;
+                self.place_ok = false;
+                self.reserve_next = false;
+                self.consume(x);
+                if self.local_var[id] >= 0 {
+                    if self.owner_local(id) {
+                        self.bind_local(id);
+                    }
+                } else {
+                    self.bind_local(id);
+                    let p = self.local_path(id);
+                    self.empty_parts(p, x);
+                }
+            }
+            Stmt.Assign(q, x, _) => self.assign(q, x),
+            Stmt.CompoundAssign(_, q, x) => {
+                self.expr(x, false);
+                self.place(q);
+            }
+            Stmt.Defer(_) => {}
+            Stmt.Expr(x) => {
+                self.expr(x, false);
+            }
+        }
+    }
+
+    fn assign(var self, q: i64, x: i64) {
+        match self.kind(q) {
+            ExprKind.Local(id) => self.hold_ok = self.holder_local(id),
+            _ => {}
+        }
+        let v = self.expr(x, false);
+        self.hold_ok = false;
+        var qlocal = -1;
+        match self.kind(q) {
+            ExprKind.Local(id) => qlocal = id,
+            _ => {}
+        }
+        if qlocal >= 0 && self.local_var[qlocal] >= 0 {
+            let id = qlocal;
+            // A view instance that owns: its old value is dropped.
+            if self.owner_local(id) && self.cur >= 0 {
+                self.consume(x);
+                let did = self.drop_ids;
+                self.drop_ids += 1;
+                let path = self.local_path(id);
+                self.emit(Ev.Drop(did, O_ASSIGN, q, path, -1));
+                self.emit(Ev.Init(path));
+            }
+            return;
+        }
+        // An element of a tuple holding views (milestone Q).
+        let root = self.tuple_root(q);
+        if root >= 0 {
+            match self.kind(root) {
+                ExprKind.Local(id) => {
+                    if self.local_var[id] >= 0 {
+                        let pl = self.place(q);
+                        let owner = self.owner_type(self.ety(q)) && self.cur >= 0;
+                        if owner {
+                            self.consume(x);
+                            let path = self.tracked_path(pl);
+                            let did = self.drop_ids;
+                            self.drop_ids += 1;
+                            self.emit(Ev.Drop(did, O_ASSIGN, q, path, -1));
+                        }
+                        self.init(pl);
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        // A place reached through a view of a view struct (milestone V-b):
+        // resolved through the view.
+        let qt = self.ety(q);
+        var pl = Place.Untracked;
+        let held = if self.view_like(qt) { self.held_path(q) } else { -1 };
+        let lts = if held < 0 && self.view_like(qt) { self.held_path_lts(q) } else { -1 };
+        if held >= 0 {
+            self.view(held);
+            pl = Place.View;
+        } else if lts >= 0 {
+            self.view(lts);
+            pl = Place.View;
+        } else {
+            pl = self.place(q);
+        }
+        self.consume(x);
+        // The old value is dropped (not through a raw pointer).
+        var untracked = false;
+        match pl {
+            Place.Untracked => untracked = true,
+            _ => {}
+        }
+        if self.owner_type(qt) && self.cur >= 0 && !untracked {
+            let path = self.tracked_path(pl);
+            let id = self.drop_ids;
+            self.drop_ids += 1;
+            self.emit(Ev.Drop(id, O_ASSIGN, q, path, -1));
+        }
+        self.init(pl);
+        match pl {
+            Place.Path(pp) => self.empty_parts(pp, x),
+            _ => {}
+        }
+        let _ = v;
+    }
+
+    /// A place's path when it is rooted at a local or a temporary (a drop's
+    /// path), else -1.
+    fn tracked_path(self, pl: Place) -> i64 {
+        match pl {
+            Place.Path(p) => {
+                if self.paths.tracked(p) {
+                    return p;
+                }
+                -1
+            }
+            _ => -1,
+        }
+    }
+}
+
+// ---- places and moves ----
+
+impl Bd {
+    /// `place`: the place a place expression names, evaluating what it
+    /// needs (the views it goes through, its indexes).
+    fn place(var self, e: i64) -> Place {
+        match self.kind(e) {
+            ExprKind.Local(id) => Place.Path(self.local_path(id)),
+            ExprKind.Global(g) => Place.Path(self.paths.root(R_GLOBAL, g)),
+            ExprKind.Field(b, i) => {
+                var union = false;
+                match self.ty(self.ety(b)) {
+                    Type.Struct(id) => union = self.p.tys.structs[id].union,
+                    _ => {}
+                }
+                let base = self.place_or_temp(b);
+                if union {
+                    return self.with(base, P_UNION);
+                }
+                self.with(base, p_field(i))
+            }
+            ExprKind.Index(b, i) => {
+                let bt = self.ety(b);
+                var pl = Place.Untracked;
+                match self.ty(bt) {
+                    Type.Array(_, _) => {
+                        let base = self.place_or_temp(b);
+                        pl = self.with(base, P_INDEX);
+                    }
+                    Type.Slice(_, View.Raw) => {
+                        self.expr(b, false);
+                        pl = Place.Untracked;
+                    }
+                    _ => {
+                        if self.p.tys.is_owner(bt) {
+                            let base = self.place_or_temp(b);
+                            pl = self.with(base, P_DEREF);
+                        } else {
+                            self.view(b);
+                            pl = Place.View;
+                        }
+                    }
+                }
+                self.expr(i, false);
+                pl
+            }
+            ExprKind.Deref(x) => {
+                match self.ty(self.ety(x)) {
+                    Type.Ptr(_, View.Own) => {
+                        let base = self.place_or_temp(x);
+                        self.with(base, P_DEREF)
+                    }
+                    Type.Ptr(_, View.Raw) => {
+                        self.expr(x, false);
+                        Place.Untracked
+                    }
+                    _ => {
+                        self.view(x);
+                        Place.View
+                    }
+                }
+            }
+            _ => self.temp_place(e),
+        }
+    }
+
+    fn place_or_temp(var self, e: i64) -> Place {
+        if self.is_place(e) {
+            return self.place(e);
+        }
+        self.temp_place(e)
+    }
+
+    /// A temporary value as a place: a fresh one each time it runs.
+    fn temp_place(var self, e: i64) -> Place {
+        self.expr(e, false);
+        let site = self.temp_root(e);
+        Place.Path(self.temp_path(site))
+    }
+
+    /// The value of a view-typed expression, in a variable.
+    fn view(var self, e: i64) -> i64 {
+        match self.expr(e, false) {
+            Some(v) => v,
+            None => self.static_var(),
+        }
+    }
+
+    /// A call's argument of a view type (`arg_view`): a borrow made in it is
+    /// reserved until the call.
+    fn arg_view(var self, e: i64) -> i64 {
+        self.reserve_next = match self.kind(e) {
+            ExprKind.AddrOf(_) => true,
+            ExprKind.Slice(_, _, _, _) => true,
+            ExprKind.Retype(_) => true,
+            _ => false,
+        };
+        let v = self.view(e);
+        self.reserve_next = false;
+        v
+    }
+
+    /// `mov`: move the owner out of `p` (a move at `e`).
+    fn mov(var self, p: Place, e: i64) -> bool {
+        self.mov_from(p, MoveSite { k: MS_EXPR, id: e })
+    }
+
+    /// `mov_from`: the move's event. (A move klc refuses, out of a global,
+    /// an element, through a view, of a part of a value with a `Drop`, in a
+    /// guard, never reaches hook C: those arms aren't told apart.)
+    fn mov_from(var self, p: Place, site: MoveSite) -> bool {
+        match p {
+            Place.Path(path) => {
+                let id = self.moves;
+                self.moves += 1;
+                self.move_sites.insert(id, site);
+                self.emit(Ev.Move(path, id));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // ---- the tree's shapes (free helpers of borrow.rs) ----
+
+    /// `tuple_root`: the root of a chain of elements of tuples holding views
+    /// (or of a view closure's captures), -1 for none.
+    fn tuple_root(var self, e: i64) -> i64 {
+        match self.kind(e) {
+            ExprKind.Field(b, _) => {
+                let bt = self.ety(b);
+                if !self.p.tys.tuple_like(bt) && !(self.p.tys.is_closure(bt) && self.p.tys.view_like(bt)) {
+                    return -1;
+                }
+                let r = self.tuple_root(b);
+                if r >= 0 {
+                    return r;
+                }
+                if self.p.tys.view_like(bt) {
+                    return b;
+                }
+                -1
+            }
+            _ => -1,
+        }
+    }
+
+    /// `elem_path`: the fields from `root` down to `e`; false when `e`
+    /// isn't such a chain over `root`.
+    fn elem_path(self, e: i64, root: i64, out: *[dyn]i64) -> bool {
+        var x = e;
+        var rev: [dyn]i64 = [];
+        while x != root {
+            match self.kind(x) {
+                ExprKind.Field(b, k) => {
+                    rev.push(k);
+                    x = b;
+                }
+                _ => return false,
+            }
+        }
+        var i = rev.len - 1;
+        while i >= 0 {
+            out.push(rev[i]);
+            i -= 1;
+        }
+        true
+    }
+
+    /// `held_path`'s view (`*x` of a view of a view struct, through fields
+    /// of tuples holding views), -1 for none.
+    fn held_path(var self, e: i64) -> i64 {
+        match self.kind(e) {
+            ExprKind.Deref(x) => {
+                if self.p.tys.viewed_struct(self.ety(x)).is_some() {
+                    return x;
+                }
+                -1
+            }
+            ExprKind.Field(b, _) => {
+                let bt = self.ety(b);
+                if self.p.tys.tuple_like(bt) && self.p.tys.view_like(bt) {
+                    return self.held_path(b);
+                }
+                -1
+            }
+            _ => -1,
+        }
+    }
+
+    /// `held_path`'s path too (the fields from the view's target).
+    fn held_path_full(var self, e: i64, path: *[dyn]i64) -> i64 {
+        match self.kind(e) {
+            ExprKind.Deref(x) => {
+                if self.p.tys.viewed_struct(self.ety(x)).is_some() {
+                    return x;
+                }
+                -1
+            }
+            ExprKind.Field(b, k) => {
+                let bt = self.ety(b);
+                if self.p.tys.tuple_like(bt) && self.p.tys.view_like(bt) {
+                    let r = self.held_path_full(b, path);
+                    if r >= 0 {
+                        path.push(k);
+                    }
+                    return r;
+                }
+                -1
+            }
+            _ => -1,
+        }
+    }
+
+    /// `held_path_lts`'s view: a place reached through a view of a rule 4
+    /// target with a rule 1 owner on the way; -1 for none.
+    fn held_path_lts(var self, e: i64) -> i64 {
+        var x = e;
+        var any_owner = false;
+        var base = -1;
+        while base < 0 {
+            match self.kind(x) {
+                ExprKind.Field(b, _) => {
+                    let bt = self.ety(b);
+                    if self.p.tys.tuple_like(bt) && self.p.tys.view_like(bt) {
+                        x = b;
+                        continue;
+                    }
+                    if self.p.tys.viewed_struct(bt).is_some() {
+                        return -1;
+                    }
+                    return -1;
+                }
+                ExprKind.Index(b, _) => {
+                    let bt = self.ety(b);
+                    if self.p.tys.lts_owner(bt) {
+                        any_owner = true;
+                        x = b;
+                        continue;
+                    }
+                    match self.ty(bt) {
+                        Type.Slice(_, View.Mut) => {}
+                        Type.Slice(_, View.Const) => {}
+                        _ => return -1,
+                    }
+                    if self.p.tys.viewed_struct(bt).is_some() {
+                        any_owner = true;
+                        base = b;
+                    } else {
+                        return -1;
+                    }
+                }
+                ExprKind.Deref(b) => {
+                    let bt = self.ety(b);
+                    if self.own_ptr(bt) && self.p.tys.lts_owner(bt) {
+                        any_owner = true;
+                        x = b;
+                        continue;
+                    }
+                    if self.p.tys.viewed_struct(bt).is_some() {
+                        base = b;
+                    } else {
+                        return -1;
+                    }
+                }
+                _ => return -1,
+            }
+        }
+        if !any_owner {
+            return -1;
+        }
+        base
+    }
+
+    /// `owner_place`: a place inside a rule 1 owner a local holds; the
+    /// local (or -1), with the root expression in `root`.
+    fn owner_place(var self, e: i64, root: *i64) -> i64 {
+        var x = self.strip(e);
+        var any = false;
+        loop {
+            match self.kind(x) {
+                ExprKind.Local(id) => {
+                    if !any {
+                        return -1;
+                    }
+                    *root = x;
+                    return id;
+                }
+                ExprKind.Field(b, _) => {
+                    let bt = self.ety(b);
+                    if self.p.tys.tuple_like(bt) && self.p.tys.view_like(bt) {
+                        x = self.strip(b);
+                    } else {
+                        return -1;
+                    }
+                }
+                ExprKind.Index(b, _) => {
+                    if self.p.tys.lts_owner(self.ety(b)) {
+                        any = true;
+                        x = self.strip(b);
+                    } else {
+                        return -1;
+                    }
+                }
+                ExprKind.Deref(b) => {
+                    let bt = self.ety(b);
+                    if self.own_ptr(bt) && self.p.tys.lts_owner(bt) {
+                        any = true;
+                        x = self.strip(b);
+                    } else {
+                        return -1;
+                    }
+                }
+                _ => return -1,
+            }
+        }
+    }
+
+    /// `through_raw_place`: the place is reached through a raw pointer or
+    /// raw slice.
+    fn through_raw_place(var self, e: i64) -> bool {
+        match self.kind(self.strip(e)) {
+            ExprKind.Index(b, _) => self.p.tys.is_raw(self.ety(b)) || self.through_raw_place(b),
+            ExprKind.Deref(b) => self.p.tys.is_raw(self.ety(b)) || self.through_raw_place(b),
+            ExprKind.Field(b, _) => self.through_raw_place(b),
+            _ => false,
+        }
+    }
+
+    /// `static_path`: the path of a place made of a local, fields and boxes.
+    fn static_path(var self, e: i64) -> i64 {
+        match self.kind(self.strip(e)) {
+            ExprKind.Local(id) => self.local_path(id),
+            ExprKind.Field(b, i) => {
+                let p = self.static_path(b);
+                if p < 0 {
+                    return -1;
+                }
+                self.paths.plus(p, p_field(i))
+            }
+            ExprKind.Deref(b) => {
+                if !self.own_ptr(self.ety(b)) {
+                    return -1;
+                }
+                let p = self.static_path(b);
+                if p < 0 {
+                    return -1;
+                }
+                self.paths.plus(p, P_DEREF)
+            }
+            _ => -1,
+        }
+    }
+
+    /// `receiver_holder`: the holder local a W4/W5 receiver names, -1 for
+    /// none.
+    fn receiver_holder(var self, q: i64) -> i64 {
+        var t = -1;
+        match self.kind(self.strip(q)) {
+            ExprKind.AddrOf(x) => t = x,
+            ExprKind.Local(v) => {
+                match self.vec_places.get(&v) {
+                    Some(x) => t = *x,
+                    None => return -1,
+                }
+            }
+            _ => return -1,
+        }
+        match self.kind(self.strip(t)) {
+            ExprKind.Local(h) => {
+                if self.holder_local(h) {
+                    return h;
+                }
+                -1
+            }
+            _ => -1,
+        }
+    }
+}
+
+// ---- expressions ----
+
+impl Bd {
+    /// `static_view`: a literal or a read of static storage.
+    fn static_view(self, e: i64) -> bool {
+        match self.kind(e) {
+            ExprKind.Str(_) => true,
+            ExprKind.Null => true,
+            ExprKind.EmptyGrowable => true,
+            ExprKind.FuncRef(_, _) => true,
+            ExprKind.Int(_) => true,
+            ExprKind.Float(_) => true,
+            ExprKind.Bool(_) => true,
+            ExprKind.AssocConst(_, _, _) => true,
+            ExprKind.LayoutOf(_, _, _) => true,
+            ExprKind.RegRead(_) => true,
+            ExprKind.IrqDisable => true,
+            _ => false,
+        }
+    }
+
+    /// `expr`: build an expression (`rd`: `Mode::Read`); its view
+    /// variable's token when its value is a view.
+    fn expr(var self, e: i64, rd: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Temp(x, _) => return self.expr(x, rd),
+            ExprKind.MoveOut(x) => return self.expr(x, rd),
+            _ => {}
+        }
+        let ok = self.hold_ok;
+        self.hold_ok = false;
+        let et = self.ety(e);
+        if self.holder(et) {
+            self.trans_ok = ok;
+        }
+        var v = self.expr_kind(e, rd);
+        if v.is_none() && self.active && self.p.tys.view_like(et) && !self.static_view(e) {
+            self.here();
+            v = Some(self.temp());
+        }
+        self.made(e, rd);
+        if let Some(t) = v {
+            match self.temp_ids.get(&e) {
+                Some(id) => {
+                    let k = *id;
+                    self.temp_vars.insert(k, t);
+                }
+                None => {}
+            }
+        }
+        v
+    }
+
+    /// `read_expr`: read `e` without moving it (`print`, `==`, `clone`).
+    fn read_expr(var self, e: i64) {
+        let et = self.ety(e);
+        if self.view_like(et) {
+            self.read_next = self.is_lend_form(e);
+            self.view_read(e);
+        } else if self.is_place(e) {
+            self.place(e);
+        } else {
+            self.expr(e, true);
+        }
+    }
+
+    fn is_lend_form(self, e: i64) -> bool {
+        match self.kind(e) {
+            ExprKind.AddrOf(_) => true,
+            ExprKind.Slice(_, _, _, _) => true,
+            ExprKind.Retype(_) => true,
+            _ => false,
+        }
+    }
+
+    fn view_read(var self, e: i64) -> i64 {
+        let et = self.ety(e);
+        if self.is_place(e) && self.owner_type(et) && (self.p.tys.holds_held(et) || self.holder(et)) {
+            return match self.expr(e, true) {
+                Some(v) => v,
+                None => self.static_var(),
+            };
+        }
+        self.view(e)
+    }
+
+    /// `lend_read`: a value `append` formats into a String.
+    fn lend_read(var self, e: i64) -> Option<i64> {
+        let et = self.ety(e);
+        if self.view_like(et) {
+            return Some(self.view(e));
+        }
+        match self.ty(et) {
+            Type.String => {
+                let base = self.place_or_temp(e);
+                let pl = self.with(base, P_DEREF);
+                return Some(self.borrow(pl, types.STR));
+            }
+            _ => {}
+        }
+        self.expr(e, false);
+        None
+    }
+
+    /// `runs_user`: one of the values' types may run the program's code.
+    fn runs_user_any(var self, trs: []const i64, vals: []const i64) -> bool {
+        for v in vals.iter() {
+            let v = *v;
+            let t = self.ety(v);
+            if self.p.tys.runs_user(trs, t).is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `user_op`: an operation that may run the program's code.
+    fn user_op(var self, vals: []const i64, target: i64) {
+        if target >= 0 {
+            self.arg_view(target);
+        }
+        for a in vals.iter() {
+            let a = *a;
+            let at = self.ety(a);
+            if self.view_like(at) {
+                self.read_next = self.is_lend_form(a);
+                self.view_read(a);
+            } else if self.is_place(a) {
+                self.place(a);
+            } else {
+                self.expr(a, true);
+            }
+        }
+    }
+
+    fn ptr_to_string(self, t: i64) -> bool {
+        match self.p.tys.ty(t) {
+            Type.Ptr(x, _) => match self.p.tys.ty(x) {
+                Type.String => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// The value of an arm that makes none of its own (`expr_kind`'s
+    /// end): a view's token (static, or untracked when active).
+    fn fin(var self, is_view: bool) -> Option<i64> {
+        if is_view {
+            self.here();
+            return Some(self.temp());
+        }
+        None
+    }
+
+    fn expr_kind(var self, e: i64, rd: bool) -> Option<i64> {
+        let reserved = self.reserve_next;
+        self.reserve_next = false;
+        let read_only = self.read_next;
+        self.read_next = false;
+        let et = self.ety(e);
+        let is_view = self.view_like(et);
+        if self.is_place(e) {
+            return self.place_value(e, rd);
+        }
+        let bty = if read_only { types.STR } else { et };
+        let k = self.ek_index(e);
+        if k >= 0 {
+            let f = self.o.ek[k];
+            return f(self, e, rd, is_view, et, reserved, read_only, bty);
+        }
+        if k == -2 {
+            return self.fin(is_view);
+        }
+        self.rest_kind(e, rd, is_view)
+    }
+
+    /// `expr_kind`'s arms by number (`Outlined`), -2 for `fin`, -1 for the rest.
+    fn ek_index(self, e: i64) -> i64 {
+        match self.kind(e) {
+            ExprKind.Int(_) => -2,
+            ExprKind.Float(_) => -2,
+            ExprKind.Bool(_) => -2,
+            ExprKind.Str(_) => -2,
+            ExprKind.Null => -2,
+            ExprKind.EmptyGrowable => -2,
+            ExprKind.FuncRef(_, _) => -2,
+            ExprKind.IrqDisable => -2,
+            ExprKind.RegRead(_) => -2,
+            ExprKind.LayoutOf(_, _, _) => -2,
+            ExprKind.AssocConst(_, _, _) => -2,
+            ExprKind.AddrOf(_) => 0,
+            ExprKind.Slice(_, _, _, _) => 1,
+            ExprKind.Retype(_) => 2,
+            ExprKind.Alloc(_) => 3,
+            ExprKind.ArrayLit(_) => 4,
+            ExprKind.ArrayRepeat(_, _) => 5,
+            ExprKind.BoxNew(_) => 6,
+            ExprKind.Unsize(_) => 7,
+            ExprKind.Drop(_) => 8,
+            ExprKind.Forget(_) => 9,
+            ExprKind.Free(_) => 10,
+            ExprKind.Append(_, _) => 11,
+            ExprKind.Reserve(_, _) => 12,
+            ExprKind.Panic(_) => 13,
+            _ => -1,
+        }
+    }
+
+    fn ek_addrof(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.AddrOf(x) => {
+                let xt = self.ety(x);
+                if self.p.tys.held_target(xt) {
+                    return self.addr_held(e, x, bty);
+                }
+                if self.p.tys.view_instance(xt) || (self.p.tys.is_closure(xt) && self.view_like(xt)) {
+                    return self.addr_instance(x, bty);
+                }
+                let pl = self.place(x);
+                Some(self.borrow(pl, bty))
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_slice(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Slice(b, lo, hi, _) => {
+                self.slice(e, b, lo, hi, bty, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_retype(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Retype(x) => {
+                self.retype(e, x, bty, is_view, read_only)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_alloc(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Alloc(n) => {
+                if let Some(x) = n {
+                    self.expr(x, false);
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_arraylit(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ArrayLit(xs) => {
+                if is_view {
+                    let vs = self.items(xs);
+                    for x in vs.iter() {
+                        let x = *x;
+                        self.expr(x, false);
+                    }
+                    for x in vs.iter() {
+                        let x = *x;
+                        self.consume(x);
+                    }
+                    return Some(self.temp());
+                }
+                self.rest_kind(e, rd, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_arrayrepeat(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ArrayRepeat(x, _) => {
+                if is_view {
+                    self.expr(x, false);
+                    self.consume(x);
+                    return Some(self.temp());
+                }
+                self.rest_kind(e, rd, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_boxnew(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.BoxNew(x) => {
+                let xt = self.ety(x);
+                let vc = is_view || (self.active && self.p.tys.is_closure(xt) && self.p.tys.view_like(xt));
+                self.expr(x, false);
+                self.consume(x);
+                if vc {
+                    return Some(self.temp());
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_unsize(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Unsize(x) => {
+                if self.holder(et) {
+                    self.expr(x, false);
+                    self.consume(x);
+                    return Some(self.temp());
+                }
+                if is_view {
+                    self.reserve_next = reserved;
+                    self.read_next = read_only;
+                    return self.expr(x, rd);
+                }
+                self.expr(x, false);
+                self.consume(x);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_drop(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Drop(x) => {
+                self.hold_ok = true;
+                self.expr(x, false);
+                self.consume(x);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_forget(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Forget(x) => {
+                self.expr(x, false);
+                self.consume(x);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_free(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Free(x) => {
+                let xt = self.ety(x);
+                var lv = false;
+                match self.kind(x) {
+                    ExprKind.Local(id) => lv = self.local_var[id] >= 0,
+                    _ => {}
+                }
+                if self.is_place(x) && self.p.tys.owns(xt) && !lv {
+                    let pl = self.place(x);
+                    self.mov(pl, x);
+                } else {
+                    self.hold_ok = true;
+                    self.expr(x, false);
+                    self.hold_ok = false;
+                    self.consume(x);
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_append(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Append(q, xs) => {
+                let vals = self.items(xs);
+                let to_string = self.ptr_to_string(self.ety(q));
+                if to_string && self.runs_user_any([types.DEBUG, types.DISPLAY][..], vals[..]) {
+                    self.user_op(vals[..], q);
+                    return self.fin(is_view);
+                }
+                let holder = self.receiver_holder(q);
+                self.place_ok = holder >= 0;
+                self.arg_view(q);
+                self.place_ok = false;
+                for v in vals.iter() {
+                    let v = *v;
+                    if to_string {
+                        self.lend_read(v);
+                    } else {
+                        self.expr(v, false);
+                    }
+                }
+                if !to_string {
+                    for v in vals.iter() {
+                        let v = *v;
+                        self.consume(v);
+                    }
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_reserve(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Reserve(q, n) => {
+                self.place_ok = self.receiver_holder(q) >= 0;
+                self.arg_view(q);
+                self.place_ok = false;
+                self.expr(n, false);
+                self.consume(n);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn ek_panic(var self, e: i64, rd: bool, is_view: bool, et: i64, reserved: bool, read_only: bool, bty: i64) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Panic(x) => {
+                self.read_expr(x);
+                self.cur = -1;
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    /// `AddrOf(x)` of a held target (a view struct, LT-S's rule 4 targets).
+    fn addr_held(var self, e: i64, x: i64, bty: i64) -> Option<i64> {
+        let xt = self.ety(x);
+        var pl = Place.Untracked;
+        var root = -1;
+        let lts = self.held_path_lts(x);
+        if self.p.tys.lts_elem(xt) && self.through_raw_place(x) {
+            pl = self.place(x);
+            self.static_var();
+        } else if lts >= 0 {
+            self.view(lts);
+            pl = Place.View;
+        } else if self.owner_place_var(x) {
+            pl = self.place(x);
+        } else if self.held_path(x) >= 0 {
+            let w = self.held_path(x);
+            self.view(w);
+            pl = Place.View;
+        } else if self.tuple_temp_root(x) >= 0 {
+            root = self.tuple_temp_root(x);
+            var path: [dyn]i64 = [];
+            self.elem_path(x, root, &path);
+            self.view(root);
+            let site = self.temp_root(root);
+            var tp = self.temp_path(site);
+            for k in path.iter() {
+                let k = *k;
+                tp = self.paths.plus(tp, p_field(k));
+            }
+            pl = Place.Path(tp);
+        } else if self.is_place(x) {
+            var r = self.tuple_root(x);
+            if r < 0 {
+                r = x;
+            }
+            var lv = -1;
+            match self.kind(self.strip(r)) {
+                ExprKind.Local(id) => lv = self.local_var[id],
+                _ => {}
+            }
+            pl = self.place(x);
+            if lv >= 0 {
+                var path: [dyn]i64 = [];
+                if self.elem_path(x, r, &path) && path.len > 0 {
+                    let d = self.borrow(pl, bty);
+                    let _ = d;
+                    return Some(self.temp());
+                }
+            }
+        } else {
+            self.view(x);
+            let site = self.temp_root(x);
+            pl = Place.Path(self.temp_path(site));
+        }
+        self.borrow(pl, bty);
+        let _ = e;
+        Some(self.temp())
+    }
+
+    /// `owner_place(x)` with its local's view variable.
+    fn owner_place_var(var self, x: i64) -> bool {
+        var root = -1;
+        let id = self.owner_place(x, &root);
+        id >= 0 && self.local_var[id] >= 0
+    }
+
+    /// `tuple_root(x)` when it isn't a place and `x` is an element chain
+    /// over it, else -1.
+    fn tuple_temp_root(var self, x: i64) -> i64 {
+        let r = self.tuple_root(x);
+        if r < 0 || self.is_place(r) {
+            return -1;
+        }
+        var path: [dyn]i64 = [];
+        if !self.elem_path(x, r, &path) {
+            return -1;
+        }
+        r
+    }
+
+    /// `AddrOf(x)` of a view instance or a view closure.
+    fn addr_instance(var self, x: i64, bty: i64) -> Option<i64> {
+        var pl = Place.Untracked;
+        var held = false;
+        let troot = self.tuple_temp_root(x);
+        if troot >= 0 {
+            var path: [dyn]i64 = [];
+            self.elem_path(x, troot, &path);
+            held = self.expr(troot, false).is_some();
+            let site = self.temp_root(troot);
+            var tp = self.temp_path(site);
+            for k in path.iter() {
+                let k = *k;
+                tp = self.paths.plus(tp, p_field(k));
+            }
+            pl = Place.Path(tp);
+        } else if self.is_place(x) {
+            pl = self.place(x);
+            match pl {
+                Place.Path(q) => {
+                    if self.paths.recs[q].rk == R_LOCAL {
+                        held = self.local_var[self.paths.recs[q].rid] >= 0;
+                    }
+                }
+                Place.View => held = true,
+                Place.Untracked => {}
+            }
+        } else {
+            held = self.expr(x, false).is_some();
+            let site = self.temp_root(x);
+            pl = Place.Path(self.temp_path(site));
+        }
+        let d = self.borrow(pl, bty);
+        if !held {
+            return Some(d);
+        }
+        Some(self.temp())
+    }
+
+    /// `Slice(b, lo, hi)`.
+    fn slice(var self, e: i64, b: i64, lo: Option<i64>, hi: Option<i64>, bty: i64, is_view: bool) -> Option<i64> {
+        let bt = self.ety(b);
+        let et = self.ety(e);
+        var pl = Place.Untracked;
+        var has = false;
+        var raw_e = false;
+        match self.ty(et) {
+            Type.Slice(_, View.Raw) => raw_e = true,
+            _ => {}
+        }
+        if self.is_array(bt) && !self.vs(et) {
+            let base = self.place_or_temp(b);
+            pl = self.with(base, P_INDEX);
+            has = true;
+        } else if self.raw_view(bt) {
+            self.expr(b, false);
+        } else if self.p.tys.is_owner(bt) && raw_e && lo.is_none() && hi.is_none() && !self.is_place(self.strip(b)) {
+            self.expr(b, false);
+            self.consume(b);
+            return None;
+        } else if (self.p.tys.is_owner(bt) || self.is_array(bt)) && self.vs(et) {
+            let proj = if self.is_array(bt) { P_INDEX } else { P_DEREF };
+            var base = Place.Untracked;
+            match self.owner_view_held(b) {
+                Some(q) => base = q,
+                None => {
+                    base = self.place_or_temp(b);
+                    self.static_var();
+                }
+            }
+            let q = self.with(base, proj);
+            if let Some(x) = lo {
+                self.expr(x, false);
+            }
+            if let Some(x) = hi {
+                self.expr(x, false);
+            }
+            self.borrow(q, bty);
+            return Some(self.temp());
+        } else if self.p.tys.is_owner(bt) {
+            let base = self.place_or_temp(b);
+            pl = self.with(base, P_DEREF);
+            has = true;
+        } else {
+            self.view(b);
+            if let Some(x) = lo {
+                self.expr(x, false);
+            }
+            if let Some(x) = hi {
+                self.expr(x, false);
+            }
+            return Some(self.temp());
+        }
+        if let Some(x) = lo {
+            self.expr(x, false);
+        }
+        if let Some(x) = hi {
+            self.expr(x, false);
+        }
+        if has && is_view {
+            return Some(self.borrow(pl, bty));
+        }
+        self.fin(is_view)
+    }
+
+    /// `owner_view_held`: a rule 1 owner's place and what it holds, if
+    /// borrow.rs finds them.
+    fn owner_view_held(var self, b: i64) -> Option<Place> {
+        let lts = self.held_path_lts(b);
+        if lts >= 0 {
+            self.view(lts);
+            return Some(Place.View);
+        }
+        let hp = self.held_path(b);
+        if hp >= 0 {
+            self.view(hp);
+            return Some(Place.View);
+        }
+        match self.kind(self.strip(b)) {
+            ExprKind.Deref(w) => {
+                if self.vs(self.ety(w)) {
+                    self.view(w);
+                    return Some(Place.View);
+                }
+            }
+            _ => {}
+        }
+        if self.owner_place_var(b) {
+            return Some(self.place(b));
+        }
+        match self.kind(self.strip(b)) {
+            ExprKind.Local(id) => {
+                if self.local_var[id] >= 0 {
+                    return Some(self.place(b));
+                }
+            }
+            _ => {}
+        }
+        let r = self.tuple_root(b);
+        if r >= 0 {
+            match self.kind(self.strip(r)) {
+                ExprKind.Local(id) => {
+                    var path: [dyn]i64 = [];
+                    if self.local_var[id] >= 0 && self.elem_path(b, r, &path) {
+                        return Some(self.place(b));
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// `Retype(x)`.
+    fn retype(var self, e: i64, x: i64, bty: i64, is_view: bool, read_only: bool) -> Option<i64> {
+        let xt = self.ety(x);
+        let et = self.ety(e);
+        var dyn_own = false;
+        match self.ty(xt) {
+            Type.DynPtr(_, View.Own) => dyn_own = true,
+            _ => {}
+        }
+        var dyn_view = false;
+        match self.ty(et) {
+            Type.DynPtr(_, View.Mut) => dyn_view = true,
+            Type.DynPtr(_, View.Const) => dyn_view = true,
+            _ => {}
+        }
+        if self.holder(xt) && dyn_own && dyn_view {
+            var pl = Place.Untracked;
+            var local_h = false;
+            match self.kind(self.strip(x)) {
+                ExprKind.Local(h) => local_h = self.local_var[h] >= 0,
+                _ => {}
+            }
+            if local_h {
+                self.place_ok = true;
+                let base = self.place(x);
+                pl = self.with(base, P_DEREF);
+            } else if self.is_place(x) {
+                let base = self.place(x);
+                pl = self.with(base, P_DEREF);
+            } else {
+                self.hold_ok = true;
+                self.expr(x, false);
+                self.hold_ok = false;
+                let site = self.temp_root(x);
+                pl = self.with(Place.Path(self.temp_path(site)), P_DEREF);
+            }
+            self.place_ok = true;
+            self.borrow(pl, bty);
+            return Some(self.temp());
+        }
+        let x_owner = self.p.tys.is_owner(xt);
+        if x_owner && is_view && self.vs(et) {
+            var pl = Place.Untracked;
+            if self.is_place(x) {
+                match self.owner_view_held(x) {
+                    Some(q) => pl = self.with(q, P_DEREF),
+                    None => {
+                        let base = self.place(x);
+                        pl = self.with(base, P_DEREF);
+                        self.static_var();
+                    }
+                }
+            } else {
+                self.expr(x, false);
+                let site = self.temp_root(x);
+                pl = self.with(Place.Path(self.temp_path(site)), P_DEREF);
+            }
+            self.borrow(pl, bty);
+            return Some(self.temp());
+        }
+        if x_owner && is_view {
+            let base = self.place_or_temp(x);
+            let pl = self.with(base, P_DEREF);
+            return Some(self.borrow(pl, bty));
+        }
+        if x_owner {
+            if self.is_place(x) {
+                self.place(x);
+            } else {
+                self.expr(x, false);
+                self.consume(x);
+            }
+            return self.fin(is_view);
+        }
+        var str_of_slice = false;
+        match self.ty(et) {
+            Type.Str => match self.ty(xt) {
+                Type.Slice(_, View.Mut) => str_of_slice = true,
+                Type.Slice(_, View.Const) => str_of_slice = true,
+                _ => {}
+            },
+            _ => {}
+        }
+        if str_of_slice {
+            self.read_next = match self.kind(x) {
+                ExprKind.Slice(_, _, _, _) => true,
+                ExprKind.Retype(_) => true,
+                _ => false,
+            };
+            let v = self.expr(x, false);
+            if v.is_none() {
+                return None;
+            }
+            return Some(self.temp());
+        }
+        self.expr(x, false);
+        let _ = read_only;
+        self.fin(is_view)
+    }
+}
+
+// ---- the rest of `expr_kind` ----
+
+impl Bd {
+    fn list_values(var self, xs: ast.List) {
+        let vs = self.items(xs);
+        for x in vs.iter() {
+            let x = *x;
+            self.expr(x, false);
+        }
+        for x in vs.iter() {
+            let x = *x;
+            self.consume(x);
+        }
+    }
+
+    fn rest_kind(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        let et = self.ety(e);
+        let k = self.rk_index(e);
+        if k >= 0 {
+            let f = self.o.rk[k];
+            return f(self, e, rd, is_view);
+        }
+        if k == -2 {
+            return self.fin(is_view);
+        }
+        self.fin(is_view)
+    }
+
+    /// `rest_kind`'s arms by number (`Outlined`), -2 for `fin`, -1 for the rest.
+    fn rk_index(self, e: i64) -> i64 {
+        match self.kind(e) {
+            ExprKind.StructLit(_, _) => 0,
+            ExprKind.Variant(_, _, _) => 1,
+            ExprKind.ArrayLit(_) => 2,
+            ExprKind.FloatOp(_, _) => 3,
+            ExprKind.ArrayRepeat(_, _) => 4,
+            ExprKind.Unary(_, _) => 5,
+            ExprKind.Cast(_) => 6,
+            ExprKind.IrqRestore(_) => 7,
+            ExprKind.RegWrite(_, _) => 8,
+            ExprKind.RegCompound(_, _, _) => 9,
+            ExprKind.Binary(_, _, _) => 10,
+            ExprKind.Equal(_, _, _) => 11,
+            ExprKind.Order(_, _, _) => 12,
+            ExprKind.Cmp(_, _, _) => 13,
+            ExprKind.DynCall(_, _, _, _) => 14,
+            ExprKind.Call(_, _, _, _) => 15,
+            ExprKind.CallIndirect(_, _) => 16,
+            ExprKind.Print(_, _) => 17,
+            ExprKind.RegWait(_) => 18,
+            ExprKind.Len(_) => 19,
+            ExprKind.Cap(_) => 20,
+            ExprKind.If(_, _, _) => 21,
+            ExprKind.While(_, _) => 22,
+            ExprKind.Loop(_) => 23,
+            ExprKind.ForRange(_, _, _, _, _) => 24,
+            ExprKind.ForEach(_, _, _) => 25,
+            ExprKind.ForEachRef(_, _, _, _) => 26,
+            ExprKind.Block(_) => 27,
+            ExprKind.Match(_, _) => 28,
+            ExprKind.Return(_, _) => 29,
+            ExprKind.Break(_, _, _) => 30,
+            ExprKind.Continue(_, _) => 31,
+            ExprKind.WaitShared(_) => 32,
+            ExprKind.WaitPoll(_) => 33,
+            ExprKind.Take(_) => 34,
+            ExprKind.Atomic(_, _, _, _) => 35,
+            ExprKind.Swap(_, _) => 36,
+            ExprKind.Clone(_) => 37,
+            _ => -1,
+        }
+    }
+
+    fn rk_structlit(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        let et = self.ety(e);
+        match self.kind(e) {
+            ExprKind.StructLit(_, xs) => {
+                if is_view && self.p.tys.is_closure(et) {
+                    // (A view closure's captures: evaluated, not consumed.)
+                    for x in self.items(xs) {
+                        self.expr(x, false);
+                    }
+                    return Some(self.temp());
+                }
+                self.list_values(xs);
+                if is_view {
+                    return Some(self.temp());
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_variant(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Variant(_, _, xs) => {
+                self.list_values(xs);
+                if is_view {
+                    return Some(self.temp());
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_arraylit(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ArrayLit(xs) => {
+                self.list_values(xs);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_floatop(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.FloatOp(_, xs) => {
+                self.list_values(xs);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_arrayrepeat(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ArrayRepeat(x, _) => {
+                self.one_value(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_unary(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Unary(_, x) => {
+                self.one_value(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_cast(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Cast(x) => {
+                self.one_value(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_irqrestore(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.IrqRestore(x) => {
+                self.one_value(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_regwrite(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.RegWrite(_, x) => {
+                self.one_value(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_regcompound(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.RegCompound(_, _, x) => {
+                self.one_value(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_binary(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Binary(op, l, r) => {
+                if op == ast.BinOp.LogAnd || op == ast.BinOp.LogOr {
+                    self.expr(l, false);
+                    let rhs = self.new_block();
+                    let join = self.new_block();
+                    self.branch([rhs, join][..]);
+                    self.cur = rhs;
+                    // The right operand is a temporary scope.
+                    self.push_frame(FK_TEMP);
+                    self.expr(r, false);
+                    self.pop_frame();
+                    self.goto(join);
+                    self.cur = join;
+                    return self.fin(is_view);
+                }
+                for x in [l, r].iter() {
+                    let x = *x;
+                    if self.p.tys.is_box(self.ety(x)) && self.is_place(x) {
+                        self.place(x);
+                    } else {
+                        self.expr(x, false);
+                    }
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_equal(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Equal(_, l, r) => {
+                if self.runs_user_any([types.PARTIAL_EQ][..], [l][..]) {
+                    self.user_op([l, r][..], -1);
+                    return self.fin(is_view);
+                }
+                self.compare(l, r);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_order(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Order(_, l, r) => {
+                if self.runs_user_any([types.PARTIAL_ORD][..], [l][..]) {
+                    self.user_op([l, r][..], -1);
+                    return self.fin(is_view);
+                }
+                self.compare(l, r);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_cmp(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Cmp(total, l, r) => {
+                let tr = if total { types.ORD } else { types.PARTIAL_ORD };
+                if self.runs_user_any([tr][..], [l][..]) {
+                    self.user_op([l, r][..], -1);
+                    return self.fin(is_view);
+                }
+                self.compare(l, r);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_dyncall(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        let et = self.ety(e);
+        match self.kind(e) {
+            ExprKind.DynCall(f, _, args, _) => {
+                var params: [dyn]i64 = [];
+                for q in self.p.funcs[f].params.iter() {
+                    let q = *q;
+                    params.push(self.p.funcs[f].locals[q].ty);
+                }
+                let r = self.call(params[..], et, args);
+                if self.is_never(self.p.funcs[f].ret) {
+                    self.cur = -1;
+                }
+                r
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_call(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        let et = self.ety(e);
+        match self.kind(e) {
+            ExprKind.Call(f0, targs, args, cid) => {
+                let own = self.p.admitted.own_call(cid);
+                var f = f0;
+                if !own {
+                    let ts = self.p.tys.elems(targs);
+                    if let Some(g) = self.p.vs_impl_fn(f0, ts[..]) {
+                        f = g;
+                    }
+                }
+                var params: [dyn]i64 = [];
+                for q in self.p.funcs[f].params.iter() {
+                    let q = *q;
+                    params.push(self.p.funcs[f].locals[q].ty);
+                }
+                let r = self.call(params[..], et, args);
+                if self.is_never(self.p.funcs[f].ret) {
+                    self.cur = -1;
+                }
+                r
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_callindirect(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        let et = self.ety(e);
+        match self.kind(e) {
+            ExprKind.CallIndirect(fv, args) => {
+                self.expr(fv, false);
+                var params: [dyn]i64 = [];
+                var never = false;
+                match self.ty(self.ety(fv)) {
+                    Type.Fn(ps, ret) => {
+                        params = self.p.tys.elems(ps);
+                        never = self.is_never(ret);
+                    }
+                    _ => {}
+                }
+                let r = self.call(params[..], et, args);
+                if never {
+                    self.cur = -1;
+                }
+                r
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_print(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Print(xs, to) => {
+                let vals = self.items(xs);
+                if self.runs_user_any([types.DEBUG, types.DISPLAY][..], vals[..]) {
+                    self.user_op(vals[..], -1);
+                } else {
+                    for a in vals.iter() {
+                        let a = *a;
+                        self.read_expr(a);
+                    }
+                }
+                match to {
+                    hir.PrintTo.Panic(_) => self.cur = -1,
+                    _ => {}
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_regwait(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.RegWait(w) => {
+                if let Some(o) = self.p.hir.waits[w].old {
+                    self.expr(o, false);
+                }
+                if let Some(t) = self.p.hir.waits[w].within {
+                    self.expr(t, false);
+                    let els = self.new_block();
+                    let join = self.new_block();
+                    self.branch([els, join][..]);
+                    self.cur = els;
+                    self.block(self.p.hir.waits[w].within_block, false);
+                    self.goto(join);
+                    self.cur = join;
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_len(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Len(x) => {
+                self.len_of(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_cap(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Cap(x) => {
+                self.len_of(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_if(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.If(c, t, els) => {
+                self.push_frame(FK_TEMP);
+                self.expr(c, false);
+                self.pop_frame();
+                let tb = self.new_block();
+                let eb = self.new_block();
+                let join = self.new_block();
+                self.branch([tb, eb][..]);
+                let r = if is_view { Some(self.temp()) } else { None };
+                var neg = false;
+                let np = self.null_test(c, &neg);
+                self.cur = tb;
+                if np >= 0 && !neg {
+                    self.emit(Ev.Empty(np));
+                }
+                self.block(t, rd);
+                self.goto(join);
+                self.cur = eb;
+                if np >= 0 && neg {
+                    self.emit(Ev.Empty(np));
+                }
+                if let Some(x) = els {
+                    self.push_frame(FK_TEMP);
+                    self.expr(x, rd);
+                    self.consume(x);
+                    self.pop_frame();
+                }
+                self.goto(join);
+                self.cur = join;
+                r
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_while(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.While(c, b) => {
+                let head = self.new_block();
+                let body = self.new_block();
+                let exit = self.new_block();
+                self.goto(head);
+                self.cur = head;
+                self.push_frame(FK_TEMP);
+                self.expr(c, false);
+                self.pop_frame();
+                var neg = false;
+                let np = self.null_test(c, &neg);
+                if np >= 0 && !neg {
+                    // `while p == null`: `p` is null in the body.
+                    let bb = self.new_block();
+                    let ends = self.new_block();
+                    self.branch([bb, ends][..]);
+                    self.cur = bb;
+                    self.emit(Ev.Empty(np));
+                    self.goto(body);
+                    self.cur = ends;
+                    self.goto(exit);
+                } else if np >= 0 {
+                    // `while p != null`: `p` is null where the loop ends.
+                    let ends = self.new_block();
+                    self.branch([body, ends][..]);
+                    self.cur = ends;
+                    self.emit(Ev.Empty(np));
+                    self.goto(exit);
+                } else {
+                    self.branch([body, exit][..]);
+                }
+                self.cur = body;
+                self.loop_body(b, head, exit, -1);
+                self.cur = exit;
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_loop(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Loop(b) => {
+                let head = self.new_block();
+                let exit = self.new_block();
+                let r = if is_view { Some(self.temp()) } else { None };
+                self.goto(head);
+                self.cur = head;
+                let rv = match r {
+                    Some(v) => v,
+                    None => -1,
+                };
+                self.loop_body(b, head, exit, rv);
+                self.cur = exit;
+                r
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_forrange(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ForRange(id, lo, hi, _, b) => {
+                self.expr(lo, false);
+                self.expr(hi, false);
+                let head = self.new_block();
+                let body = self.new_block();
+                let exit = self.new_block();
+                self.goto(head);
+                self.cur = head;
+                self.branch([body, exit][..]);
+                self.cur = body;
+                self.bind_local(id);
+                self.loop_body(b, head, exit, -1);
+                self.cur = exit;
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_foreach(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ForEach(id, seq, b) => {
+                self.loop_view(seq);
+                let head = self.new_block();
+                let body = self.new_block();
+                let exit = self.new_block();
+                self.goto(head);
+                self.cur = head;
+                self.branch([body, exit][..]);
+                self.cur = body;
+                if self.local_var[id] < 0 {
+                    self.bind_local(id);
+                }
+                self.loop_body(b, head, exit, -1);
+                self.cur = exit;
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_foreachref(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.ForEachRef(id, seq, b, w) => {
+                if !w {
+                    self.read_next = self.is_lend_form(seq);
+                }
+                self.view(seq);
+                self.read_next = false;
+                let head = self.new_block();
+                let body = self.new_block();
+                let exit = self.new_block();
+                self.goto(head);
+                self.cur = head;
+                self.branch([body, exit][..]);
+                self.cur = body;
+                if self.local_var[id] < 0 {
+                    self.bind_local(id);
+                }
+                self.loop_body(b, head, exit, -1);
+                self.cur = exit;
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_block(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Block(b) => {
+                self.block(b, rd)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_match(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Match(s, arms) => {
+                self.match_expr(e, s, arms, rd)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_return(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Return(x, xid) => {
+                if let Some(y) = x {
+                    self.expr(y, false);
+                    self.consume(y);
+                }
+                self.run_frames(0, xid);
+                let exit = self.exit;
+                self.goto(exit);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_break(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Break(depth, x, xid) => {
+                if let Some(y) = x {
+                    self.expr(y, false);
+                    self.consume(y);
+                }
+                let k = self.loops.len - 1 - depth;
+                let d = self.loops[k].depth;
+                let exit = self.loops[k].exit;
+                self.run_frames(d, xid);
+                self.goto(exit);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_continue(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Continue(depth, xid) => {
+                let k = self.loops.len - 1 - depth;
+                let d = self.loops[k].depth;
+                let head = self.loops[k].head;
+                self.run_frames(d, xid);
+                self.goto(head);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_waitshared(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.WaitShared(x) => {
+                self.wait(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_waitpoll(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.WaitPoll(x) => {
+                self.wait(x, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_take(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Take(q) => {
+                self.take(q, is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_atomic(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Atomic(_, q, args, _) => {
+                self.arg_view(q);
+                for a in self.items(args) {
+                    self.expr(a, false);
+                }
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_swap(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Swap(a, b) => {
+                self.arg_view(a);
+                self.arg_view(b);
+                // SH5: `swap_views` (view events; its `view` reads of the
+                // sides' views are of view-typed places).
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn rk_clone(var self, e: i64, rd: bool, is_view: bool) -> Option<i64> {
+        match self.kind(e) {
+            ExprKind.Clone(x) => {
+                if is_view {
+                    self.view(x);
+                    return Some(self.temp());
+                }
+                if self.runs_user_any([types.CLONE][..], [x][..]) {
+                    self.user_op([x][..], -1);
+                    return self.fin(is_view);
+                }
+                self.read_expr(x);
+                self.fin(is_view)
+            }
+            _ => self.fin(is_view),
+        }
+    }
+
+    fn one_value(var self, x: i64, is_view: bool) -> Option<i64> {
+        self.expr(x, false);
+        self.consume(x);
+        self.fin(is_view)
+    }
+
+    /// `==`, `<`, `cmp` without the program's code: the left side held
+    /// while the right one runs.
+    fn compare(var self, l: i64, r: i64) {
+        let lt = self.ety(l);
+        if self.view_like(lt) {
+            self.read_next = self.is_lend_form(l);
+            self.view_read(l);
+            self.read_expr(r);
+        } else if self.is_place(l) {
+            self.place(l);
+            self.read_expr(r);
+        } else {
+            self.expr(l, true);
+            self.read_expr(r);
+        }
+    }
+
+    fn len_of(var self, x: i64, is_view: bool) -> Option<i64> {
+        var lv = false;
+        match self.kind(x) {
+            ExprKind.Local(id) => lv = self.local_var[id] >= 0,
+            _ => {}
+        }
+        let xt = self.ety(x);
+        if self.is_place(x) && !lv {
+            self.place(x);
+        } else if self.view_like(xt) {
+            self.view_read(x);
+        } else {
+            self.expr(x, false);
+        }
+        self.fin(is_view)
+    }
+
+    fn wait(var self, x: i64, is_view: bool) -> Option<i64> {
+        let head = self.new_block();
+        let exit = self.new_block();
+        self.goto(head);
+        self.cur = head;
+        self.push_frame(FK_TEMP);
+        self.expr(x, false);
+        self.pop_frame();
+        self.branch([head, exit][..]);
+        self.cur = exit;
+        self.fin(is_view)
+    }
+
+    /// `local_of_place`: the local a place of it reached through no view is.
+    fn local_of_place(var self, x: i64) -> i64 {
+        match self.kind(self.strip(x)) {
+            ExprKind.Local(id) => id,
+            ExprKind.Field(b, _) => self.local_of_place(b),
+            ExprKind.Index(b, _) => {
+                if self.p.tys.is_view(self.ety(b)) {
+                    return -1;
+                }
+                self.local_of_place(b)
+            }
+            _ => -1,
+        }
+    }
+
+    fn take(var self, q: i64, is_view: bool) -> Option<i64> {
+        var x = -1;
+        match self.kind(self.strip(q)) {
+            ExprKind.AddrOf(y) => x = y,
+            _ => {}
+        }
+        if x >= 0 && is_view {
+            let w = self.held_path(x);
+            if w >= 0 {
+                self.view(w);
+                return Some(self.temp());
+            }
+        }
+        if x >= 0 && self.p.tys.holds_held(self.ety(x)) {
+            let id = self.local_of_place(x);
+            if id >= 0 && self.local_var[id] >= 0 {
+                self.view(q);
+                let sp = self.static_path(x);
+                if sp >= 0 {
+                    self.emit(Ev.Empty(sp));
+                }
+                return Some(self.temp());
+            }
+        }
+        self.view(q);
+        if x >= 0 {
+            let sp = self.static_path(x);
+            if sp >= 0 {
+                self.emit(Ev.Empty(sp));
+            }
+        }
+        self.fin(is_view)
+    }
+
+    /// `null_test`: a box compared with null; its path (or -1), and in
+    /// `neg` whether the test is `!=`.
+    fn null_test(var self, c: i64, neg: *bool) -> i64 {
+        var a = -1;
+        var b = -1;
+        var eq = false;
+        match self.kind(self.strip(c)) {
+            ExprKind.Binary(op, x, y) => {
+                if op == ast.BinOp.Eq {
+                    eq = true;
+                } else if op != ast.BinOp.Ne {
+                    return -1;
+                }
+                a = x;
+                b = y;
+            }
+            _ => return -1,
+        }
+        let an = match self.kind(self.strip(a)) {
+            ExprKind.Null => true,
+            _ => false,
+        };
+        let bn = match self.kind(self.strip(b)) {
+            ExprKind.Null => true,
+            _ => false,
+        };
+        var x = -1;
+        if bn {
+            x = a;
+        } else if an {
+            x = b;
+        } else {
+            return -1;
+        }
+        if !self.own_ptr(self.ety(x)) {
+            return -1;
+        }
+        let p = self.static_path(x);
+        *neg = !eq;
+        p
+    }
+
+    /// `loop_view`: the view a `for` loop keeps of its sequence.
+    fn loop_view(var self, seq: i64) {
+        let st = self.ety(seq);
+        match self.ty(st) {
+            Type.Array(_, _) => self.read_expr(seq),
+            Type.Slice(_, View.Raw) => {
+                self.expr(seq, false);
+            }
+            _ => {
+                if self.p.tys.is_owner(st) {
+                    let base = self.place_or_temp(seq);
+                    let pl = self.with(base, P_DEREF);
+                    self.borrow(pl, types.STR);
+                } else {
+                    self.view(seq);
+                }
+            }
+        }
+    }
+
+    fn loop_body(var self, b: i64, head: i64, exit: i64, result: i64) {
+        self.loops.push(LoopCtx { head: head, exit: exit, depth: self.frames.len, result: result, label: 0 });
+        self.block(b, false);
+        self.goto(head);
+        self.loops.pop();
+    }
+
+    fn block(var self, b: i64, rd: bool) -> Option<i64> {
+        self.block_of(b, rd, false)
+    }
+
+    /// `block_of`: a block; the function's body (`body`) runs every frame's
+    /// items where it ends.
+    fn block_of(var self, b: i64, rd: bool, body: bool) -> Option<i64> {
+        self.push_frame(FK_BLOCK);
+        for s in self.items(self.p.hir.blocks[b].stmts) {
+            self.stmt(s);
+        }
+        self.push_frame(FK_TEMP);
+        var v: Option<i64> = None;
+        let tail = self.p.hir.blocks[b].tail;
+        if let Some(t) = tail {
+            v = self.expr(t, rd);
+            self.consume(t);
+        }
+        if body {
+            self.run_frames(0, -1);
+            return v;
+        }
+        self.pop_frame();
+        self.pop_frame();
+        v
+    }
+
+    /// A call with these parameter types (`call_shared_inner`'s drop half):
+    /// each argument a view or a value, the values (and owning views)
+    /// consumed; the result a view's token when it is one.
+    fn call(var self, params: []const i64, ret: i64, args: ast.List) -> Option<i64> {
+        let xs = self.items(args);
+        var owned: [dyn]i64 = [];
+        for i in 0..xs.len {
+            let a = xs[i];
+            let at = self.ety(a);
+            var pt = at;
+            if i < params.len && self.view_like(params[i]) {
+                pt = params[i];
+            } else if self.view_like(at) {
+                pt = at;
+            } else if i < params.len {
+                pt = params[i];
+            }
+            if self.view_like(pt) {
+                self.arg_view(a);
+                if (self.p.tys.view_instance(at) || self.p.tys.holds_held(at) || self.holder(at)) && self.owner_type(at) {
+                    owned.push(a);
+                }
+            } else {
+                self.expr(a, false);
+                owned.push(a);
+            }
+        }
+        for a in owned.iter() {
+            let a = *a;
+            self.consume(a);
+        }
+        if !self.view_like(ret) {
+            return None;
+        }
+        self.here();
+        Some(self.temp())
+    }
+}
+
+// ---- `match`, patterns, place values ----
+
+/// A move a pattern makes once its arm is chosen: from `place`, into the
+/// local `local`.
+struct PatMove {
+    place: Place,
+    local: i64,
+}
+
+/// `binds_at`'s entry: a local, the projections to its part, its type.
+struct BindAt {
+    id: i64,
+    projs: [dyn]i64,
+    ty: i64,
+}
+
+impl Bd {
+    fn pat_binds(self, p: i64) -> [dyn]i64 {
+        self.p.hir.binds(p)
+    }
+
+    fn match_expr(var self, e: i64, s: i64, arms: ast.List, rd: bool) -> Option<i64> {
+        let st = self.ety(s);
+        let owning = self.view_like(st) && self.owner_type(st);
+        let part_of_temp = owning && self.is_place(s) && self.tuple_temp_root(s) >= 0;
+        var sv = false;
+        if part_of_temp {
+            self.expr(s, false);
+            sv = true;
+        } else if owning {
+            self.expr(s, self.is_place(s));
+            sv = true;
+        } else if self.view_like(st) {
+            self.view(s);
+            sv = true;
+        }
+        var sp: Option<Place> = None;
+        var slocal = false;
+        match self.kind(s) {
+            ExprKind.Local(id) => slocal = sv && true,
+            _ => {}
+        }
+        if slocal {
+            match self.kind(s) {
+                ExprKind.Local(id) => sp = Some(Place.Path(self.local_path(id))),
+                _ => {}
+            }
+        } else if part_of_temp {
+            sp = None;
+        } else if sv && self.held_local(s) {
+            let x = self.held_path(s);
+            self.view(x);
+            sp = Some(Place.View);
+        } else if owning && self.is_place(s) {
+            sp = Some(self.place(s));
+        } else if sv {
+            sp = None;
+        } else if self.is_place(s) {
+            sp = Some(self.place(s));
+        } else {
+            self.expr(s, false);
+            sp = None;
+        }
+        var scrut_temp = (!sv || owning) && !self.is_place(s) && self.owning_temp(s, false);
+        if !scrut_temp && part_of_temp {
+            let id = self.temp_root(s);
+            scrut_temp = self.temps.contains_key(&id);
+        }
+        var covered: [dyn]bool = [];
+        var nvariants = 0;
+        var seid = -1;
+        match self.ty(st) {
+            Type.Tagged(id) => {
+                nvariants = self.p.tys.enums[id].variants.len;
+                seid = id;
+            }
+            _ => {}
+        }
+        for _ in 0..nvariants {
+            covered.push(false);
+        }
+        let arm_ids = self.items(arms);
+        var any_guard = false;
+        for a in arm_ids.iter() {
+            let a = *a;
+            if self.p.hir.arms[a].guard.is_some() {
+                any_guard = true;
+            }
+        }
+        var hold = false;
+        match sp {
+            Some(pl) => {
+                if any_guard {
+                    match pl {
+                        Place.Untracked => {}
+                        _ => {
+                            self.borrow(pl, types.STR);
+                            hold = true;
+                        }
+                    }
+                }
+            }
+            None => {}
+        }
+        let r = if self.view_like(self.ety(e)) { Some(self.temp()) } else { None };
+        let join = self.new_block();
+        for arm in arm_ids.iter() {
+            let arm = *arm;
+            let body = self.new_block();
+            let next = self.new_block();
+            self.branch([body, next][..]);
+            self.cur = body;
+            var moves: [dyn]PatMove = [];
+            let pats = self.items(self.p.hir.arms[arm].pats);
+            for q in pats.iter() {
+                let q = *q;
+                self.bind(q, sp, s, &moves, hold, sv);
+            }
+            if let Some(g) = self.p.hir.arms[arm].guard {
+                self.push_frame(FK_TEMP);
+                self.expr(g, false);
+                self.pop_frame();
+                let pass = self.new_block();
+                let fail = self.new_block();
+                self.branch([pass, fail][..]);
+                self.cur = fail;
+                self.goto(next);
+                self.cur = pass;
+            }
+            for m in moves.iter() {
+                match m.place {
+                    Place.Path(from) => {
+                        let lp = self.local_path(m.local);
+                        self.emit(Ev.Bound(lp, from));
+                    }
+                    _ => {}
+                }
+                self.mov_from(m.place, MoveSite { k: MS_BIND, id: m.local });
+            }
+            self.push_frame(FK_ARM);
+            if scrut_temp {
+                self.consume(s);
+                var none: [dyn]bool = [];
+                let rest = if pats.len == 1 { self.rest_of(pats[0], st, covered[..], nvariants) } else { self.rest_of(-1, st, covered[..], nvariants) };
+                let _ = none;
+                if rest != PLAN_NONE {
+                    self.rests.push(Rest { arm: arm, plan: rest });
+                    let k = self.frames.len - 1;
+                    self.frames[k].items.push(Item { k: IT_REST, id: 0 });
+                }
+            }
+            // A local matched in place: the variants this arm rules out hold
+            // nothing here.
+            match sp {
+                Some(Place.Path(p)) => {
+                    if seid >= 0 && self.paths.recs[p].rk == R_LOCAL {
+                        let live = self.live_variants(arm, covered[..], nvariants);
+                        for vi in 0..nvariants {
+                            if live[vi] {
+                                continue;
+                            }
+                            let fts = self.p.tys.elems(self.p.tys.enums[seid].variants[vi].fields);
+                            for k in 0..fts.len {
+                                if self.p.tys.owns(fts[k]) {
+                                    let q = self.paths.plus(p, p_payload(vi, k));
+                                    self.emit(Ev.Empty(q));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for q in pats.iter() {
+                let q = *q;
+                let pb = self.pat_binds(q);
+                for id in pb.iter() {
+                    let id = *id;
+                    if self.owner_local(id) {
+                        let k = self.frames.len - 1;
+                        self.frames[k].items.push(Item { k: IT_LOCAL, id: id });
+                    }
+                }
+            }
+            self.push_frame(FK_TEMP);
+            let ab = self.p.hir.arms[arm].body;
+            self.expr(ab, rd);
+            self.consume(ab);
+            self.pop_frame();
+            self.pop_frame();
+            self.goto(join);
+            self.cur = next;
+            if self.p.hir.arms[arm].guard.is_none() {
+                self.taken_variants(arm, nvariants, &covered);
+            }
+        }
+        self.cur = -1;
+        self.cur = join;
+        r
+    }
+
+    /// `held_path(s)` whose view is a local.
+    fn held_local(var self, s: i64) -> bool {
+        let x = self.held_path(s);
+        if x < 0 {
+            return false;
+        }
+        match self.kind(x) {
+            ExprKind.Local(_) => true,
+            _ => false,
+        }
+    }
+
+    /// `live_variants`: the variants an arm may see.
+    fn live_variants(self, arm: i64, covered: []const bool, n: i64) -> [dyn]bool {
+        var out: [dyn]bool = [];
+        for _ in 0..n {
+            out.push(false);
+        }
+        for q in self.items(self.p.hir.arms[arm].pats) {
+            var vi = -1;
+            match self.p.hir.pats[q] {
+                Pat.Variant(v, _) => vi = v,
+                Pat.At(_, _, r) => match self.p.hir.pats[r] {
+                    Pat.Variant(v, _) => vi = v,
+                    _ => {}
+                },
+                _ => {}
+            }
+            if vi >= 0 {
+                set_at(&out, vi);
+            } else {
+                for v in 0..n {
+                    if !covered[v] {
+                        out[v] = true;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `taken_variants`, added to `covered`.
+    fn taken_variants(self, arm: i64, n: i64, covered: *[dyn]bool) {
+        for q in self.items(self.p.hir.arms[arm].pats) {
+            match self.p.hir.pats[q] {
+                Pat.Variant(vi, ps) => {
+                    var all = true;
+                    for r in self.items(ps) {
+                        if !self.p.hir.irrefutable(r) {
+                            all = false;
+                        }
+                    }
+                    if all {
+                        set_at(covered, vi);
+                    }
+                }
+                _ => {
+                    if self.p.hir.irrefutable(q) {
+                        for v in 0..n {
+                            covered[v] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `rest_of`: what an arm with pattern `q` (-1: `Pat::Wild`) leaves of
+    /// a matched temporary of type `t`.
+    fn rest_of(var self, q: i64, t: i64, covered: []const bool, n: i64) -> i64 {
+        if !self.p.tys.owns(t) {
+            return PLAN_NONE;
+        }
+        var pat = Pat.Wild;
+        if q >= 0 {
+            pat = self.p.hir.pats[q];
+        }
+        match pat {
+            Pat.Bind(_, _) => return PLAN_NONE,
+            Pat.At(_, _, _) => return PLAN_NONE,
+            _ => {}
+        }
+        let has_drop = self.p.tys.has_drop(t);
+        match pat {
+            Pat.Variant(vi, ps) => match self.ty(t) {
+                Type.Tagged(eid) => {
+                    if !has_drop {
+                        let fs = self.p.tys.elems(self.p.tys.enums[eid].variants[vi].fields);
+                        let qs = self.items(ps);
+                        var ks: [dyn]i64 = [];
+                        var plans: [dyn]i64 = [];
+                        var none: [dyn]bool = [];
+                        var k = 0;
+                        while k < qs.len && k < fs.len {
+                            let sub = self.rest_of(qs[k], fs[k], none[..], 0);
+                            if sub != PLAN_NONE {
+                                ks.push(k);
+                                plans.push(sub);
+                            }
+                            k += 1;
+                        }
+                        if ks.len == 0 {
+                            return PLAN_NONE;
+                        }
+                        let items = self.p.hir.plan_items(ks[..], plans[..]);
+                        return self.p.hir.plan_variants([vi][..], [items][..]);
+                    }
+                }
+                _ => {}
+            },
+            Pat.Struct(ps) => match self.ty(t) {
+                Type.Struct(sid) => {
+                    if !has_drop && !self.p.tys.structs[sid].union {
+                        var fs: [dyn]i64 = [];
+                        for fd in self.p.tys.structs[sid].fields.iter() {
+                            fs.push(fd.ty);
+                        }
+                        let qs = self.items(ps);
+                        var ks: [dyn]i64 = [];
+                        var plans: [dyn]i64 = [];
+                        var none: [dyn]bool = [];
+                        var k = 0;
+                        while k < qs.len && k < fs.len {
+                            let sub = self.rest_of(qs[k], fs[k], none[..], 0);
+                            if sub != PLAN_NONE {
+                                ks.push(k);
+                                plans.push(sub);
+                            }
+                            k += 1;
+                        }
+                        if ks.len == 0 {
+                            return PLAN_NONE;
+                        }
+                        return self.p.hir.plan_parts(ks[..], plans[..]);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        // Anything else binds nothing here: the whole value, of the variants
+        // it may still be.
+        match self.ty(t) {
+            Type.Tagged(eid) => {
+                var any_cov = false;
+                for c in covered.iter() {
+                    let c = *c;
+                    if c {
+                        any_cov = true;
+                    }
+                }
+                if n > 0 && any_cov && !has_drop {
+                    var vs: [dyn]i64 = [];
+                    var parts: [dyn]i64 = [];
+                    let nv = self.p.tys.enums[eid].variants.len;
+                    for vi in 0..nv {
+                        if covered[vi] {
+                            continue;
+                        }
+                        let fts = self.p.tys.elems(self.p.tys.enums[eid].variants[vi].fields);
+                        var ks: [dyn]i64 = [];
+                        var ws: [dyn]i64 = [];
+                        for k in 0..fts.len {
+                            if self.p.tys.owns(fts[k]) {
+                                ks.push(k);
+                                ws.push(PLAN_WHOLE);
+                            }
+                        }
+                        if ks.len > 0 {
+                            vs.push(vi);
+                            parts.push(self.p.hir.plan_items(ks[..], ws[..]));
+                        }
+                    }
+                    if vs.len == 0 {
+                        return PLAN_NONE;
+                    }
+                    return self.p.hir.plan_variants(vs[..], parts[..]);
+                }
+            }
+            _ => {}
+        }
+        PLAN_WHOLE
+    }
+
+    /// `binds_at`: the names pattern `q` binds, with their parts.
+    fn binds_at(var self, q: i64, t: i64, projs: *[dyn]i64, out: *[dyn]BindAt) {
+        match self.p.hir.pats[q] {
+            Pat.Bind(id, _) => out.push(BindAt { id: id, projs: projs.clone(), ty: t }),
+            Pat.At(id, _, r) => {
+                out.push(BindAt { id: id, projs: projs.clone(), ty: t });
+                self.binds_at(r, t, projs, out);
+            }
+            Pat.Variant(vi, ps) => match self.ty(t) {
+                Type.Tagged(eid) => {
+                    let fs = self.p.tys.elems(self.p.tys.enums[eid].variants[vi].fields);
+                    let qs = self.items(ps);
+                    for k in 0..qs.len {
+                        if k >= fs.len {
+                            continue;
+                        }
+                        projs.push(p_payload(vi, k));
+                        self.binds_at(qs[k], fs[k], projs, out);
+                        projs.pop();
+                    }
+                }
+                _ => {}
+            },
+            Pat.Struct(ps) => match self.ty(t) {
+                Type.Struct(sid) => {
+                    let qs = self.items(ps);
+                    for k in 0..qs.len {
+                        if k >= self.p.tys.structs[sid].fields.len {
+                            continue;
+                        }
+                        let ft = self.p.tys.structs[sid].fields[k].ty;
+                        projs.push(p_field(k));
+                        self.binds_at(qs[k], ft, projs, out);
+                        projs.pop();
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn place_plus(var self, sp: Option<Place>, projs: []const i64) -> Option<Place> {
+        match sp {
+            Some(pl) => {
+                var q = pl;
+                for pr in projs.iter() {
+                    let pr = *pr;
+                    q = self.with(q, pr);
+                }
+                Some(q)
+            }
+            None => None,
+        }
+    }
+
+    /// `bind`: a pattern's names from the matched place `sp` (None: a
+    /// temporary value); owner values that move out go to `moves`.
+    fn bind(var self, q: i64, sp: Option<Place>, s: i64, moves: *[dyn]PatMove, hold: bool, sv: bool) {
+        let st = self.ety(s);
+        var ids: [dyn]BindAt = [];
+        var projs: [dyn]i64 = [];
+        self.binds_at(q, st, &projs, &ids);
+        if sv {
+            for b in ids.iter() {
+                let lt = self.lty(b.id);
+                let owning = lt == b.ty && self.owner_type(b.ty);
+                let pp = self.place_plus(sp, b.projs[..]);
+                if owning {
+                    if let Some(pl) = pp {
+                        moves.push(PatMove { place: pl, local: b.id });
+                    }
+                }
+                if self.local_var[b.id] >= 0 && self.local_vs[b.id] && lt != b.ty {
+                    if let Some(pl) = pp {
+                        self.borrow(pl, lt);
+                    }
+                } else if self.local_var[b.id] >= 0 {
+                    if owning {
+                        self.bind_local(b.id);
+                    }
+                } else {
+                    self.bind_local(b.id);
+                }
+            }
+            return;
+        }
+        // The copies first, then the views (a stable sort).
+        var sorted: [dyn]BindAt = [];
+        for b in ids.iter() {
+            if self.local_var[b.id] < 0 {
+                sorted.push(b.clone());
+            }
+        }
+        for b in ids.iter() {
+            if self.local_var[b.id] >= 0 {
+                sorted.push(b.clone());
+            }
+        }
+        for b in sorted.iter() {
+            let lt = self.lty(b.id);
+            if b.projs.len == 0 && lt == b.ty {
+                if let Some(pl) = sp {
+                    if self.p.tys.owns(st) {
+                        moves.push(PatMove { place: pl, local: b.id });
+                    }
+                }
+                self.bind_local(b.id);
+                continue;
+            }
+            var pp = self.place_plus(sp, b.projs[..]);
+            if self.local_var[b.id] >= 0 && lt != b.ty {
+                if hold && pp.is_some() {
+                    pp = Some(Place.View);
+                }
+                var place = Place.Untracked;
+                match pp {
+                    Some(pl) => {
+                        if self.p.tys.is_owner(b.ty) {
+                            place = self.with(pl, P_DEREF);
+                        } else {
+                            place = pl;
+                        }
+                    }
+                    None => {}
+                }
+                match place {
+                    Place.Untracked => {}
+                    _ => {
+                        self.borrow(place, lt);
+                    }
+                }
+            } else if self.local_var[b.id] >= 0 {
+                // A str value: static (a read).
+            } else {
+                if let Some(pl) = pp {
+                    if self.p.tys.owns(b.ty) {
+                        moves.push(PatMove { place: pl, local: b.id });
+                    }
+                }
+                self.bind_local(b.id);
+            }
+        }
+    }
+
+    /// `capture_var`: whether `e` is in a view closure's capture (a field of
+    /// the body's receiver, at any depth below it).
+    fn capture_var(self, e: i64) -> bool {
+        var x = e;
+        loop {
+            match self.kind(x) {
+                ExprKind.Field(b, k) => {
+                    match self.kind(b) {
+                        ExprKind.Local(id) => {
+                            let key = IdPair { a: id, b: k };
+                            return self.capture_vars.contains_key(&key);
+                        }
+                        _ => {}
+                    }
+                    x = b;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    /// `place_value`: the value of a place expression.
+    fn place_value(var self, e: i64, rd: bool) -> Option<i64> {
+        let et = self.ety(e);
+        let value = !rd;
+        if self.active && et == types.STR {
+            match self.kind(e) {
+                ExprKind.Index(b, i) => {
+                    if self.holder(self.ety(b)) {
+                        var lv = false;
+                        match self.kind(self.strip(b)) {
+                            ExprKind.Local(h) => lv = self.local_var[h] >= 0,
+                            _ => {}
+                        }
+                        if lv || self.is_place(b) {
+                            self.place(e);
+                        } else {
+                            self.expr(b, false);
+                            self.expr(i, false);
+                        }
+                        return Some(self.temp());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if self.view_like(et) {
+            match self.kind(e) {
+                ExprKind.Local(id) => {
+                    if self.local_var[id] >= 0 {
+                        if value && self.owner_type(et) {
+                            let p = Place.Path(self.local_path(id));
+                            if self.mov(p, e) {
+                                self.in_flight(e);
+                            }
+                        }
+                        return Some(self.temp());
+                    }
+                }
+                _ => {}
+            }
+            if self.capture_var(e) {
+                return Some(self.temp());
+            }
+            let owner_value = value && self.owner_type(et);
+            if !owner_value && self.held_path(e) >= 0 {
+                let x = self.held_path(e);
+                self.view(x);
+                return Some(self.temp());
+            }
+            if self.owner_place_var(e) {
+                let p = self.place(e);
+                if owner_value {
+                    if self.mov(p, e) {
+                        self.in_flight(e);
+                    }
+                }
+                return Some(self.temp());
+            }
+            if !owner_value {
+                let x = self.held_path_lts(e);
+                if x >= 0 {
+                    self.view(x);
+                    return Some(self.temp());
+                }
+            }
+            let root = self.tuple_root(e);
+            if root >= 0 {
+                var path: [dyn]i64 = [];
+                if value && !self.is_place(root) && self.owner_type(self.ety(root)) && self.owner_type(et) && self.elem_path(e, root, &path) {
+                    self.expr(root, false);
+                    let site = self.temp_root(root);
+                    var tp = self.temp_path(site);
+                    for k in path.iter() {
+                        let k = *k;
+                        tp = self.paths.plus(tp, p_field(k));
+                    }
+                    if self.mov(Place.Path(tp), e) {
+                        self.in_flight(e);
+                    }
+                    return Some(self.temp());
+                }
+                self.expr(root, true);
+                if owner_value {
+                    let p = self.place(e);
+                    if self.mov(p, e) {
+                        self.in_flight(e);
+                    }
+                }
+                return Some(self.temp());
+            }
+            if owner_value {
+                let p = self.place(e);
+                self.mov(p, e);
+                return Some(self.temp());
+            }
+            self.place(e);
+            return Some(self.temp());
+        }
+        let p = self.place(e);
+        if value && self.p.tys.owns(et) {
+            var tracked = false;
+            match p {
+                Place.Path(q) => tracked = self.paths.recs[q].rk == R_LOCAL,
+                _ => {}
+            }
+            if self.mov(p, e) && tracked {
+                self.in_flight(e);
+            }
+        }
+        None
+    }
+}
+
+/// `xs[i] = true`, the list grown as needed (klc's sets of variants take
+/// any index: a plain enum's patterns name variants a count of 0 leaves
+/// out).
+fn set_at(xs: *[dyn]bool, i: i64) {
+    while xs.len <= i {
+        xs.push(false);
+    }
+    xs[i] = true;
+}
+
+// ---- building one function ----
+
+impl Bd {
+    fn reset(var self, f: i64) {
+        self.f = f;
+        self.blocks = [];
+        self.cur = -1;
+        self.exit = 0;
+        self.nvars = 0;
+        let n = self.p.funcs[f].locals.len;
+        self.local_var = [];
+        self.local_vs = [];
+        for _ in 0..n {
+            self.local_var.push(-1);
+            self.local_vs.push(false);
+        }
+        self.loops = [];
+        self.frames = [];
+        self.drop_ids = 0;
+        self.temp_ids = collections.HashMap.new();
+        self.ntemps = 0;
+        self.temps = collections.HashMap.new();
+        self.move_sites = collections.HashMap.new();
+        self.moves = 0;
+        self.rests = [];
+        self.temp_locals = collections.HashSet.new();
+        self.in_defer = false;
+        self.guard_locals = [];
+        self.reserve_next = false;
+        self.read_next = false;
+        self.ro_scrut = false;
+        self.capture_vars = collections.HashMap.new();
+        self.temp_vars = collections.HashMap.new();
+        self.vec_places = collections.HashMap.new();
+        self.r9 = [];
+        self.r9_held = collections.HashMap.new();
+        self.active = false;
+        self.hold_ok = false;
+        self.trans_ok = false;
+        self.tail_ok = false;
+        self.place_ok = false;
+        self.hinfo = HolderInfo.new();
+        self.paths = Paths.new();
+        self.pending = format("");
+    }
+
+    /// `active_fn`: is the function active (milestone LT2x, T1-T4)?
+    fn active_fn(var self, f: i64) -> bool {
+        if self.hinfo.dynamic.len > 0 || self.hinfo.dyn_exprs.len() > 0 {
+            return true;
+        }
+        if !self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) {
+            return false;
+        }
+        if self.any_obj(f) {
+            return true;
+        }
+        var order: [dyn]i64 = [];
+        self.p.hir.pre_block(self.p.funcs[f].body, &order);
+        for k in order.iter() {
+            let k = *k;
+            if k < 0 {
+                continue;
+            }
+            match self.kind(k) {
+                ExprKind.Unsize(x) => {
+                    let sp = self.p.hir.exprs[x].span;
+                    let key = IdPair { a: sp.lo as i64, b: sp.hi as i64 };
+                    if self.p.admitted.boxed_views.contains(&key) {
+                        return true;
+                    }
+                }
+                ExprKind.Call(g, _, _, _) => {
+                    if g < self.p.funcs.len && self.any_obj(g) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn any_obj(self, f: i64) -> bool {
+        match self.p.regions_of(f) {
+            Some(r) => r.any_obj(),
+            None => false,
+        }
+    }
+
+    /// `Builder::build`: the graph of function `f`.
+    fn build(var self, f: i64) {
+        self.reset(f);
+        var gate = self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) || self.p.admitted.str_collect;
+        for l in self.p.funcs[f].locals.iter() {
+            if self.p.tys.str_holder(l.ty) {
+                gate = true;
+            }
+        }
+        if gate {
+            self.hinfo = holders.holder_info(&self.p, f);
+            self.active = self.active_fn(f);
+        }
+        if self.p.admitted.closures.len() > 0 {
+            self.r9 = self.p.admitted.r9(f);
+        }
+        if self.p.f8_fn(f) {
+            self.pending = format("sh5-f8");
+        } else if self.r9.len > 0 {
+            self.pending = format("sh5-r9");
+        } else if self.hinfo.pending.len > 0 {
+            self.pending = self.hinfo.pending.clone();
+        }
+        self.inputs_line(f, gate);
+        let entry = self.new_block();
+        self.exit = self.new_block();
+        self.cur = entry;
+        let nl = self.p.funcs[f].locals.len;
+        for id in 0..nl {
+            let t = self.lty(id);
+            if self.p.tys.view_like(t) || (self.active && self.p.tys.holder_type(t)) {
+                self.local_var[id] = self.temp();
+            }
+        }
+        for id in 0..nl {
+            let t = self.lty(id);
+            if self.local_var[id] >= 0 && self.p.tys.viewed_struct(t).is_some() {
+                self.temp();
+                self.temp();
+                self.local_vs[id] = true;
+            }
+        }
+        let params = self.p.funcs[f].params.clone();
+        for k in 0..params.len {
+            let q = params[k];
+            let qt = self.lty(q);
+            let r9 = self.r9.clone();
+            for r in r9.iter() {
+                let r = *r;
+                if r == q {
+                    let h = self.temp();
+                    self.r9_held.insert(q, h);
+                }
+            }
+            match self.ty(qt) {
+                Type.Struct(cid) => {
+                    if self.p.tys.closure_of(cid).is_some() && self.p.tys.view_like(qt) {
+                        let nf = self.p.tys.structs[cid].fields.len;
+                        for j in 0..nf {
+                            let ft = self.p.tys.structs[cid].fields[j].ty;
+                            if self.p.tys.view_like(ft) {
+                                let v = self.temp();
+                                self.capture_vars.insert(IdPair { a: q, b: j }, v);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.push_frame(FK_PARAMS);
+        for q in params.iter() {
+            let q = *q;
+            if self.owner_local(q) {
+                self.frames[0].items.push(Item { k: IT_LOCAL, id: q });
+            }
+        }
+        let body = self.p.funcs[f].body;
+        self.block_of(body, false, true);
+        self.frames = [];
+        let exit = self.exit;
+        self.goto(exit);
+    }
+
+    /// The B dump's per-function line (`dump_hir::builder_inputs`), klk's
+    /// answer, on stderr for the harness.
+    fn inputs_line(var self, f: i64, gate: bool) {
+        var o = format("inputs F", f, " gate ", gate, " active ", self.active, " dynamic [");
+        for i in 0..self.hinfo.dynamic.len {
+            if i > 0 {
+                append(&o, ", ");
+            }
+            append(&o, self.hinfo.dynamic[i]);
+        }
+        append(&o, "] dyn_exprs ");
+        holders.pairs(&o, self.hinfo.dyn_exprs.as_slice());
+        append(&o, " nonstatic ");
+        holders.pairs(&o, self.hinfo.nonstatic.as_slice());
+        append(&o, " r9 [");
+        for i in 0..self.r9.len {
+            if i > 0 {
+                append(&o, ", ");
+            }
+            append(&o, self.r9[i]);
+        }
+        append(&o, "] f8_fn ", self.p.f8_fn(f), "\n");
+        os.eprint(o);
+    }
+}
+
+// ---- drops.rs: the analysis (plan §27.4) ----
+
+struct MvEnt {
+    path: i64,
+    ids: [dyn]i64,
+}
+
+/// What may still be held at a point (`State`): the paths that may have
+/// been moved (with the moves, sorted), those surely not held, and the
+/// temporaries surely made. Each list sorted by id.
+struct State {
+    mv: [dyn]MvEnt,
+    nh: [dyn]i64,
+    made: [dyn]i64,
+}
+
+fn sorted_insert(xs: *[dyn]i64, x: i64) {
+    var i = 0;
+    while i < xs.len && xs[i] < x {
+        i += 1;
+    }
+    if i < xs.len && xs[i] == x {
+        return;
+    }
+    xs.insert(i, x);
+}
+
+fn sorted_has(xs: []const i64, x: i64) -> bool {
+    for y in xs.iter() {
+        let y = *y;
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+fn sorted_remove(xs: *[dyn]i64, x: i64) {
+    var out: [dyn]i64 = [];
+    for y in xs.iter() {
+        let y = *y;
+        if y != x {
+            out.push(y);
+        }
+    }
+    *xs = out;
+}
+
+fn same_list(a: []const i64, b: []const i64) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+impl State {
+    fn new() -> State {
+        State { mv: [], nh: [], made: [] }
+    }
+
+    fn copy(self) -> State {
+        var mv: [dyn]MvEnt = [];
+        for m in self.mv.iter() {
+            mv.push(MvEnt { path: m.path, ids: m.ids.clone() });
+        }
+        State { mv: mv, nh: self.nh.clone(), made: self.made.clone() }
+    }
+
+    fn same(self, o: *const State) -> bool {
+        if self.mv.len != o.mv.len || !same_list(self.nh[..], o.nh[..]) || !same_list(self.made[..], o.made[..]) {
+            return false;
+        }
+        for i in 0..self.mv.len {
+            if self.mv[i].path != o.mv[i].path || !same_list(self.mv[i].ids[..], o.mv[i].ids[..]) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `mv[p] = {id}`.
+    fn set_mv(var self, p: i64, id: i64) {
+        var i = 0;
+        while i < self.mv.len && self.mv[i].path < p {
+            i += 1;
+        }
+        var ids: [dyn]i64 = [];
+        ids.push(id);
+        if i < self.mv.len && self.mv[i].path == p {
+            self.mv[i].ids = ids;
+            return;
+        }
+        self.mv.insert(i, MvEnt { path: p, ids: ids });
+    }
+
+    fn join(var self, o: *const State) {
+        for m in o.mv.iter() {
+            var i = 0;
+            while i < self.mv.len && self.mv[i].path < m.path {
+                i += 1;
+            }
+            if i < self.mv.len && self.mv[i].path == m.path {
+                for x in m.ids.iter() {
+                    let x = *x;
+                    sorted_insert(&self.mv[i].ids, x);
+                }
+            } else {
+                self.mv.insert(i, MvEnt { path: m.path, ids: m.ids.clone() });
+            }
+        }
+        var nh: [dyn]i64 = [];
+        for p in self.nh.iter() {
+            let p = *p;
+            if sorted_has(o.nh[..], p) {
+                nh.push(p);
+            }
+        }
+        self.nh = nh;
+        var made: [dyn]i64 = [];
+        for t in self.made.iter() {
+            let t = *t;
+            if sorted_has(o.made[..], t) {
+                made.push(t);
+            }
+        }
+        self.made = made;
+    }
+}
+
+/// A drop point's decision (`FnDrops.points`' entry).
+struct Point {
+    id: i64,
+    ok: i64,
+    oid: i64,
+    exit: i64,
+    plan: i64,
+    overlap: [dyn]i64,
+}
+
+/// `FnDrops`: what the analysis of one function decided.
+struct FnDrops {
+    f: i64,
+    points: [dyn]Point,
+    writebacks: [dyn]i64,
+    move_sites: collections.HashMap<i64, MoveSite>,
+    temp_addr: collections.HashMap<i64, i64>,
+    rests: [dyn]Rest,
+    temp_locals: collections.HashSet<i64>,
+}
+
+impl Bd {
+    /// `rpo`: each block's index in reverse post-order (the unreachable
+    /// ones after).
+    fn rpo(self) -> [dyn]i64 {
+        let n = self.blocks.len;
+        var post: [dyn]i64 = [];
+        var seen: [dyn]bool = [];
+        for _ in 0..n {
+            seen.push(false);
+        }
+        var sb: [dyn]i64 = [];
+        var si: [dyn]i64 = [];
+        sb.push(0);
+        si.push(0);
+        seen[0] = true;
+        while sb.len > 0 {
+            let b = sb.pop().unwrap();
+            let i = si.pop().unwrap();
+            if i < self.blocks[b].succ.len {
+                let s = self.blocks[b].succ[i];
+                sb.push(b);
+                si.push(i + 1);
+                if !seen[s] {
+                    seen[s] = true;
+                    sb.push(s);
+                    si.push(0);
+                }
+            } else {
+                post.push(b);
+            }
+        }
+        var order: [dyn]i64 = [];
+        for _ in 0..n {
+            order.push(-1);
+        }
+        var k = 0;
+        var j = post.len - 1;
+        while j >= 0 {
+            order[post[j]] = k;
+            k += 1;
+            j -= 1;
+        }
+        for b in 0..n {
+            if order[b] < 0 {
+                order[b] = k;
+                k += 1;
+            }
+        }
+        order
+    }
+
+    /// `step_ty`: the type of a part of a value of type `t`.
+    fn step_ty(var self, t: i64, pr: i64) -> i64 {
+        if pr == P_UNION {
+            return t;
+        }
+        if pr % 8 == 0 {
+            match self.ty(t) {
+                Type.Struct(id) => {
+                    let k = pr / 8;
+                    if k < self.p.tys.structs[id].fields.len {
+                        return self.p.tys.structs[id].fields[k].ty;
+                    }
+                    return types.ERROR;
+                }
+                _ => return types.ERROR,
+            }
+        }
+        if pr == P_DEREF || pr == P_INDEX {
+            if pr == P_DEREF {
+                match self.ty(t) {
+                    Type.Ptr(e, _) => return e,
+                    _ => {}
+                }
+            }
+            return match self.p.tys.elem(t) {
+                Some(e) => e,
+                None => types.ERROR,
+            };
+        }
+        // `Payload(v, k)`.
+        let vk = pr / 8;
+        let v = vk / 65536;
+        let k = vk % 65536;
+        match self.ty(t) {
+            Type.Tagged(id) => {
+                if v < self.p.tys.enums[id].variants.len {
+                    let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+                    if k < fs.len {
+                        return fs[k];
+                    }
+                }
+                types.ERROR
+            }
+            _ => types.ERROR,
+        }
+    }
+
+    /// `ty_of`: the type of the place a tracked path names.
+    fn ty_of(var self, p: i64) -> i64 {
+        let rk = self.paths.recs[p].rk;
+        let rid = self.paths.recs[p].rid;
+        var t = types.ERROR;
+        if rk == R_TEMP {
+            match self.temps.get(&rid) {
+                Some(r) => t = r.ty,
+                None => {}
+            }
+        } else if rk == R_LOCAL {
+            t = self.lty(rid);
+        }
+        let proj = self.paths.recs[p].proj.clone();
+        for pr in proj.iter() {
+            let pr = *pr;
+            t = self.step_ty(t, pr);
+        }
+        t
+    }
+
+    fn nh_covers(self, st: *const State, p: i64) -> bool {
+        for q in st.nh.iter() {
+            let q = *q;
+            if self.paths.prefix_of(q, p) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `dead`: does `p` (of type `t`) surely hold nothing?
+    fn dead(var self, st: *const State, p: i64, t: i64, depth: i64) -> bool {
+        if !self.p.tys.owns(t) || self.nh_covers(st, p) {
+            return true;
+        }
+        if depth > 8 || self.p.tys.has_drop(t) {
+            return false;
+        }
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if self.p.tys.structs[id].union {
+                    return false;
+                }
+                let nf = self.p.tys.structs[id].fields.len;
+                for k in 0..nf {
+                    let ft = self.p.tys.structs[id].fields[k].ty;
+                    let q = self.paths.plus(p, p_field(k));
+                    if !self.dead(st, q, ft, depth + 1) {
+                        return false;
+                    }
+                }
+                true
+            }
+            Type.Tagged(id) => {
+                let nv = self.p.tys.enums[id].variants.len;
+                for v in 0..nv {
+                    let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+                    for k in 0..fs.len {
+                        let q = self.paths.plus(p, p_payload(v, k));
+                        if !self.dead(st, q, fs[k], depth + 1) {
+                            return false;
+                        }
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn overlaps(self, a: i64, b: i64) -> bool {
+        self.paths.prefix_of(a, b) || self.paths.prefix_of(b, a)
+    }
+
+    /// `plan`: the plan for `p` (of type `t`) at a drop point, and the
+    /// moves to write back for it.
+    fn plan(var self, st: *const State, p: i64, t: i64, depth: i64, wb: *[dyn]i64) -> i64 {
+        if self.dead(st, p, t, depth) {
+            return PLAN_NONE;
+        }
+        var over: [dyn]i64 = [];
+        var prefix = false;
+        for i in 0..st.mv.len {
+            let q = st.mv[i].path;
+            if self.overlaps(q, p) {
+                over.push(i);
+                if self.paths.prefix_of(q, p) {
+                    prefix = true;
+                }
+            }
+        }
+        if over.len == 0 {
+            return PLAN_WHOLE;
+        }
+        if prefix || depth > 8 || self.p.tys.has_drop(t) {
+            for i in over.iter() {
+                let i = *i;
+                for x in st.mv[i].ids.iter() {
+                    let x = *x;
+                    wb.push(x);
+                }
+            }
+            return PLAN_WHOLE;
+        }
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.p.tys.structs[id].union {
+                    var ks: [dyn]i64 = [];
+                    var ps: [dyn]i64 = [];
+                    let nf = self.p.tys.structs[id].fields.len;
+                    for k in 0..nf {
+                        let ft = self.p.tys.structs[id].fields[k].ty;
+                        let q = self.paths.plus(p, p_field(k));
+                        let sub = self.plan(st, q, ft, depth + 1, wb);
+                        if sub != PLAN_NONE {
+                            ks.push(k);
+                            ps.push(sub);
+                        }
+                    }
+                    if ks.len == 0 {
+                        return PLAN_NONE;
+                    }
+                    return self.p.hir.plan_parts(ks[..], ps[..]);
+                }
+            }
+            Type.Ptr(e, View.Own) => {
+                let q = self.paths.plus(p, P_DEREF);
+                let sub = self.plan(st, q, e, depth + 1, wb);
+                return self.p.hir.plan_box(sub);
+            }
+            Type.Tagged(id) => {
+                var vs: [dyn]i64 = [];
+                var parts: [dyn]i64 = [];
+                let nv = self.p.tys.enums[id].variants.len;
+                for v in 0..nv {
+                    let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+                    var ks: [dyn]i64 = [];
+                    var ps: [dyn]i64 = [];
+                    for k in 0..fs.len {
+                        let q = self.paths.plus(p, p_payload(v, k));
+                        let sub = self.plan(st, q, fs[k], depth + 1, wb);
+                        if sub != PLAN_NONE {
+                            ks.push(k);
+                            ps.push(sub);
+                        }
+                    }
+                    if ks.len > 0 {
+                        vs.push(v);
+                        parts.push(self.p.hir.plan_items(ks[..], ps[..]));
+                    }
+                }
+                if vs.len == 0 {
+                    return PLAN_NONE;
+                }
+                return self.p.hir.plan_variants(vs[..], parts[..]);
+            }
+            _ => {}
+        }
+        for i in over.iter() {
+            let i = *i;
+            for x in st.mv[i].ids.iter() {
+                let x = *x;
+                wb.push(x);
+            }
+        }
+        PLAN_WHOLE
+    }
+
+    /// `split`: `q` held nothing and its part `p` is given a value: the
+    /// other parts on the way still hold nothing.
+    fn split(var self, st: *State, q: i64, p: i64) {
+        var at = q;
+        let from = self.paths.recs[q].proj.len;
+        let proj = self.paths.recs[p].proj.clone();
+        for j in from..proj.len {
+            let step = proj[j];
+            let t = self.ty_of(at);
+            if step % 8 == 0 {
+                match self.ty(t) {
+                    Type.Struct(id) => {
+                        let nf = self.p.tys.structs[id].fields.len;
+                        for i in 0..nf {
+                            let ft = self.p.tys.structs[id].fields[i].ty;
+                            if p_field(i) != step && self.p.tys.owns(ft) {
+                                let s = self.paths.plus(at, p_field(i));
+                                sorted_insert(&st.nh, s);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            } else if step % 8 == 3 {
+                match self.ty(t) {
+                    Type.Tagged(id) => {
+                        let nv = self.p.tys.enums[id].variants.len;
+                        for vi in 0..nv {
+                            let fs = self.p.tys.elems(self.p.tys.enums[id].variants[vi].fields);
+                            for i in 0..fs.len {
+                                if p_payload(vi, i) != step && self.p.tys.owns(fs[i]) {
+                                    let s = self.paths.plus(at, p_payload(vi, i));
+                                    sorted_insert(&st.nh, s);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            at = self.paths.plus(at, step);
+        }
+    }
+
+    /// `retain(|q| !p.prefix_of(q))` on `mv` and `nh`.
+    fn clear_under(self, st: *State, p: i64) {
+        var mv: [dyn]MvEnt = [];
+        for m in st.mv.iter() {
+            if !self.paths.prefix_of(p, m.path) {
+                mv.push(MvEnt { path: m.path, ids: m.ids.clone() });
+            }
+        }
+        st.mv = mv;
+        var nh: [dyn]i64 = [];
+        for q in st.nh.iter() {
+            let q = *q;
+            if !self.paths.prefix_of(p, q) {
+                nh.push(q);
+            }
+        }
+        st.nh = nh;
+    }
+
+    fn step(var self, st: *State, ev: Ev, out: *FnDrops, record: bool) {
+        match ev {
+            Ev.Move(p, id) => {
+                if self.paths.tracked(p) {
+                    st.set_mv(p, id);
+                    sorted_insert(&st.nh, p);
+                }
+            }
+            Ev.Consume(p, id) => {
+                if self.paths.tracked(p) {
+                    st.set_mv(p, id);
+                    sorted_insert(&st.nh, p);
+                }
+            }
+            Ev.Init(p) => {
+                if self.paths.tracked(p) {
+                    self.clear_under(st, p);
+                    var prefixes: [dyn]i64 = [];
+                    for q in st.nh.iter() {
+                        let q = *q;
+                        if self.paths.prefix_of(q, p) {
+                            prefixes.push(q);
+                        }
+                    }
+                    for q in prefixes.iter() {
+                        let q = *q;
+                        sorted_remove(&st.nh, q);
+                        self.split(st, q, p);
+                    }
+                    if self.paths.recs[p].rk == R_TEMP && self.paths.recs[p].proj.len == 0 {
+                        sorted_insert(&st.made, self.paths.recs[p].rid);
+                    }
+                }
+            }
+            Ev.Empty(p) => {
+                if self.paths.tracked(p) {
+                    sorted_insert(&st.nh, p);
+                }
+            }
+            Ev.Bound(local, from) => {
+                if self.paths.tracked(from) {
+                    let t = self.ty_of(from);
+                    if self.dead(st, from, t, 0) {
+                        sorted_insert(&st.nh, local);
+                    }
+                }
+            }
+            Ev.BorrowW(p) => {
+                if self.paths.tracked(p) {
+                    var nh: [dyn]i64 = [];
+                    for q in st.nh.iter() {
+                        let q = *q;
+                        if !self.overlaps(q, p) {
+                            nh.push(q);
+                        }
+                    }
+                    st.nh = nh;
+                }
+            }
+            Ev.Drop(id, ok, oid, path, exit) => {
+                if record {
+                    var plan = PLAN_WHOLE;
+                    var wb: [dyn]i64 = [];
+                    var overlap: [dyn]i64 = [];
+                    if path >= 0 {
+                        // (The dominance assertion, AD35: klc's panic.)
+                        if self.paths.recs[path].rk == R_TEMP && self.paths.recs[path].proj.len == 0 && !sorted_has(st.made[..], self.paths.recs[path].rid) {
+                            panic("klk bug: a temporary dropped where it may not have been made (drops.rs AD35)");
+                        }
+                        let t = self.ty_of(path);
+                        plan = self.plan(st, path, t, 0, &wb);
+                        for m in st.mv.iter() {
+                            if self.overlaps(m.path, path) {
+                                for x in m.ids.iter() {
+                                    let x = *x;
+                                    overlap.push(x);
+                                }
+                            }
+                        }
+                    }
+                    var temp_wb = false;
+                    for m in wb.iter() {
+                        let m = *m;
+                        match self.move_sites.get(&m) {
+                            Some(s) => {
+                                if s.k == MS_TEMP {
+                                    temp_wb = true;
+                                }
+                            }
+                            None => temp_wb = true,
+                        }
+                    }
+                    if temp_wb {
+                        plan = PLAN_NONE;
+                        wb = [];
+                    }
+                    for m in wb.iter() {
+                        let m = *m;
+                        out.writebacks.push(m);
+                    }
+                    out.points.push(Point { id: id, ok: ok, oid: oid, exit: exit, plan: plan, overlap: overlap });
+                }
+                if path >= 0 {
+                    self.clear_under(st, path);
+                    sorted_insert(&st.nh, path);
+                    if self.paths.recs[path].rk == R_TEMP {
+                        sorted_remove(&st.made, self.paths.recs[path].rid);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `analyse`: the analysis of plan §27.4 over the function's graph.
+    fn analyse(var self) -> FnDrops {
+        var out = FnDrops {
+            f: self.f,
+            points: [],
+            writebacks: [],
+            move_sites: self.move_sites.clone(),
+            temp_addr: collections.HashMap.new(),
+            rests: self.rests.clone(),
+            temp_locals: self.temp_locals.clone(),
+        };
+        let n = self.blocks.len;
+        var has: [dyn]bool = [];
+        var states: [dyn]State = [];
+        for _ in 0..n {
+            has.push(false);
+            states.push(State.new());
+        }
+        has[0] = true;
+        let order = self.rpo();
+        // The worklist by rpo index (`BTreeSet::pop_first`).
+        var by_order: [dyn]i64 = [];
+        var queued: [dyn]bool = [];
+        for _ in 0..n {
+            by_order.push(0);
+            queued.push(false);
+        }
+        for b in 0..n {
+            by_order[order[b]] = b;
+        }
+        queued[order[0]] = true;
+        var low = order[0];
+        while true {
+            while low < n && !queued[low] {
+                low += 1;
+            }
+            if low >= n {
+                break;
+            }
+            queued[low] = false;
+            let b = by_order[low];
+            var st = states[b].copy();
+            let nev = self.blocks[b].evs.len;
+            for i in 0..nev {
+                let ev = self.blocks[b].evs[i];
+                self.step(&st, ev, &out, false);
+            }
+            let ns = self.blocks[b].succ.len;
+            for j in 0..ns {
+                let s = self.blocks[b].succ[j];
+                var changed = false;
+                if !has[s] {
+                    states[s] = st.copy();
+                    has[s] = true;
+                    changed = true;
+                } else {
+                    let before = states[s].copy();
+                    states[s].join(&st);
+                    changed = !states[s].same(&before);
+                }
+                if changed {
+                    queued[order[s]] = true;
+                    if order[s] < low {
+                        low = order[s];
+                    }
+                }
+            }
+        }
+        for t in self.temps.keys().iter() {
+            let t = *t;
+            match self.temps.get(&t) {
+                Some(r) => {
+                    out.temp_addr.insert(t, r.e);
+                }
+                None => {}
+            }
+        }
+        for b in 0..n {
+            if !has[b] {
+                continue;
+            }
+            var st = states[b].copy();
+            let nev = self.blocks[b].evs.len;
+            for i in 0..nev {
+                let ev = self.blocks[b].evs[i];
+                self.step(&st, ev, &out, true);
+            }
+        }
+        out
+    }
+}
+
+// ---- drops.rs: the decisions written into the tree (plan §27.8) ----
+
+struct Group {
+    ok: i64,
+    oid: i64,
+    exit: i64,
+    plan: i64,
+    overlap: [dyn]i64,
+}
+
+/// `Decided`: what `apply` writes into one function.
+struct Decided {
+    locals: collections.HashMap<i64, hir.DropPlans>,
+    temps: collections.HashMap<i64, hir.DropPlans>,
+    assigns: collections.HashMap<i64, i64>,
+    move_out: collections.HashSet<i64>,
+    take: collections.HashSet<i64>,
+    rests: collections.HashMap<i64, i64>,
+    temp_locals: collections.HashSet<i64>,
+}
+
+fn plans_none(d: *const hir.DropPlans) -> bool {
+    if d.end != PLAN_NONE {
+        return false;
+    }
+    for x in d.exits.iter() {
+        if x.plan != PLAN_NONE {
+            return false;
+        }
+    }
+    true
+}
+
+fn group_less(a: *const Group, b: *const Group) -> bool {
+    if a.ok != b.ok {
+        return a.ok < b.ok;
+    }
+    if a.oid != b.oid {
+        return a.oid < b.oid;
+    }
+    a.exit < b.exit
+}
+
+/// `decide`: the plans by owner and exit, merged (a deferred statement is
+/// in the graph once for each way out).
+fn decide(fd: *const FnDrops) -> Decided {
+    var d = Decided {
+        locals: collections.HashMap.new(),
+        temps: collections.HashMap.new(),
+        assigns: collections.HashMap.new(),
+        move_out: collections.HashSet.new(),
+        take: collections.HashSet.new(),
+        rests: collections.HashMap.new(),
+        temp_locals: fd.temp_locals.clone(),
+    };
+    var wb: collections.HashSet<i64> = collections.HashSet.new();
+    for m in fd.writebacks.iter() {
+        let m = *m;
+        wb.insert(m);
+    }
+    // The points in id order.
+    var idx: [dyn]i64 = [];
+    for i in 0..fd.points.len {
+        idx.push(i);
+    }
+    var ids: [dyn]i64 = [];
+    for p in fd.points.iter() {
+        ids.push(p.id);
+    }
+    sort_by_key(&idx, ids[..]);
+    var groups: [dyn]Group = [];
+    var by: collections.StrMap<i64> = collections.StrMap.new();
+    for i in idx.iter() {
+        let i = *i;
+        let pt = &fd.points[i];
+        let key = format(pt.ok, ":", pt.oid, ":", pt.exit);
+        match by.get(key[..]) {
+            Some(g) => {
+                let k = *g;
+                if groups[k].plan != pt.plan {
+                    for m in groups[k].overlap.iter() {
+                        let m = *m;
+                        wb.insert(m);
+                    }
+                    for m in pt.overlap.iter() {
+                        let m = *m;
+                        wb.insert(m);
+                    }
+                    groups[k].plan = PLAN_WHOLE;
+                }
+                for m in pt.overlap.iter() {
+                    let m = *m;
+                    groups[k].overlap.push(m);
+                }
+            }
+            None => {
+                by.insert(key[..], groups.len);
+                groups.push(Group { ok: pt.ok, oid: pt.oid, exit: pt.exit, plan: pt.plan, overlap: pt.overlap.clone() });
+            }
+        }
+    }
+    // In key order: each owner's exits ascending, after its end.
+    var order: [dyn]i64 = [];
+    for i in 0..groups.len {
+        var j = order.len;
+        while j > 0 && group_less(&groups[i], &groups[order[j - 1]]) {
+            j -= 1;
+        }
+        order.insert(j, i);
+    }
+    for i in order.iter() {
+        let i = *i;
+        let g = &groups[i];
+        if g.ok == O_ASSIGN {
+            d.assigns.insert(g.oid, g.plan);
+            continue;
+        }
+        var key = g.oid;
+        if g.ok == O_TEMP {
+            match fd.temp_addr.get(&g.oid) {
+                Some(a) => key = *a,
+                None => continue,
+            }
+        }
+        let map = if g.ok == O_LOCAL { &d.locals } else { &d.temps };
+        if !map.contains_key(&key) {
+            map.insert(key, hir.DropPlans.new());
+        }
+        let plans = map.get_mut(&key).unwrap();
+        if g.exit < 0 {
+            plans.end = g.plan;
+        } else if g.plan != PLAN_NONE {
+            plans.exits.push(hir.ExitPlan { exit: g.exit, plan: g.plan });
+        }
+    }
+    for m in wb.as_slice().iter() {
+        let m = *m;
+        match fd.move_sites.get(&m) {
+            Some(s) => {
+                if s.k == MS_EXPR {
+                    d.move_out.insert(s.id);
+                } else if s.k == MS_BIND {
+                    d.take.insert(s.id);
+                }
+            }
+            None => {}
+        }
+    }
+    for r in fd.rests.iter() {
+        d.rests.insert(r.arm, r.plan);
+    }
+    d
+}
+
+/// Sort `idx` by `keys[idx[i]]` (insertion sort; keys distinct).
+fn sort_by_key(idx: *[dyn]i64, keys: []const i64) {
+    var i = 1;
+    while i < idx.len {
+        let x = idx[i];
+        var j = i;
+        while j > 0 && keys[idx[j - 1]] > keys[x] {
+            idx[j] = idx[j - 1];
+            j -= 1;
+        }
+        idx[j] = x;
+        i += 1;
+    }
+}
+
+impl Bd {
+    /// `apply`: one function's drops written into the tree.
+    fn apply(var self, fd: *const FnDrops) {
+        let d = decide(fd);
+        let f = fd.f;
+        let params = self.p.funcs[f].params.clone();
+        for q in params.iter() {
+            let q = *q;
+            match d.locals.get(&q) {
+                Some(dp) => {
+                    if !plans_none(dp) {
+                        let id = self.p.hir.drop_plan(dp.clone());
+                        self.p.funcs[f].param_drops.push(hir.ScopeDrop { local: q, plans: id, temp: false });
+                    }
+                }
+                None => {}
+            }
+        }
+        let body = self.p.funcs[f].body;
+        var post: [dyn]i64 = [];
+        self.p.hir.post_block(body, &post);
+        for e in post.iter() {
+            let e = *e;
+            self.apply_expr(e, &d);
+        }
+        self.apply_block(body, &d);
+    }
+
+    fn apply_expr(var self, e: i64, d: *const Decided) {
+        match self.kind(e) {
+            ExprKind.Block(b) => self.apply_block(b, d),
+            ExprKind.Loop(b) => self.apply_block(b, d),
+            ExprKind.While(_, b) => self.apply_block(b, d),
+            ExprKind.ForRange(_, _, _, _, b) => self.apply_block(b, d),
+            ExprKind.ForEach(_, _, b) => self.apply_block(b, d),
+            ExprKind.ForEachRef(_, _, b, _) => self.apply_block(b, d),
+            ExprKind.If(_, b, _) => self.apply_block(b, d),
+            ExprKind.RegWait(w) => {
+                if self.p.hir.waits[w].within.is_some() {
+                    self.apply_block(self.p.hir.waits[w].within_block, d);
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.items(arms) {
+                    self.apply_arm(a, d);
+                }
+            }
+            _ => {}
+        }
+        if d.move_out.contains(&e) {
+            let x = self.p.hir.exprs[e];
+            let inner = self.p.hir.expr(x.kind, x.ty, x.span);
+            self.p.hir.exprs[e] = Expr { kind: ExprKind.MoveOut(inner), ty: x.ty, span: x.span };
+        }
+        match d.temps.get(&e) {
+            Some(dp) => {
+                if !plans_none(dp) {
+                    let pid = self.p.hir.drop_plan(dp.clone());
+                    let x = self.p.hir.exprs[e];
+                    let inner = self.p.hir.expr(x.kind, x.ty, x.span);
+                    self.p.hir.exprs[e] = Expr { kind: ExprKind.Temp(inner, pid), ty: x.ty, span: x.span };
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn apply_block(var self, b: i64, d: *const Decided) {
+        let stmts = self.items(self.p.hir.blocks[b].stmts);
+        for i in 0..stmts.len {
+            let s = stmts[i];
+            match self.p.hir.stmts[s] {
+                Stmt.Let(id, _) => match d.locals.get(&id) {
+                    Some(dp) => {
+                        if !plans_none(dp) {
+                            let pid = self.p.hir.drop_plan(dp.clone());
+                            let sd = hir.ScopeDrop { local: id, plans: pid, temp: d.temp_locals.contains(&id) };
+                            self.p.hir.blocks[b].drops.push(hir.StmtDrop { at: i, drop: sd });
+                        }
+                    }
+                    None => {}
+                },
+                _ => {}
+            }
+            self.apply_stmt(s, d);
+        }
+    }
+
+    fn apply_stmt(var self, s: i64, d: *const Decided) {
+        match self.p.hir.stmts[s] {
+            Stmt.Assign(q, x, _) => match d.assigns.get(&q) {
+                Some(plan) => self.p.hir.stmts[s] = Stmt.Assign(q, x, *plan),
+                None => {}
+            },
+            Stmt.Defer(inner) => self.apply_stmt(inner, d),
+            _ => {}
+        }
+    }
+
+    fn apply_arm(var self, a: i64, d: *const Decided) {
+        match d.rests.get(&a) {
+            Some(r) => self.p.hir.arms[a].rest = *r,
+            None => {}
+        }
+        let pats = self.items(self.p.hir.arms[a].pats);
+        for q in pats.iter() {
+            let q = *q;
+            self.take_binds(q, d);
+        }
+        for q in pats.iter() {
+            let q = *q;
+            let bs = self.p.hir.binds(q);
+            for id in bs.iter() {
+                let id = *id;
+                match d.locals.get(&id) {
+                    Some(dp) => {
+                        if !plans_none(dp) {
+                            let pid = self.p.hir.drop_plan(dp.clone());
+                            self.p.hir.arms[a].drops.push(hir.ScopeDrop { local: id, plans: pid, temp: false });
+                        }
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// `take_binds`: the bindings whose part is written back.
+    fn take_binds(var self, q: i64, d: *const Decided) {
+        match self.p.hir.pats[q] {
+            Pat.Bind(id, mode) => {
+                if d.take.contains(&id) && mode == BindMode.Value {
+                    self.p.hir.pats[q] = Pat.Bind(id, BindMode.Take);
+                }
+            }
+            Pat.At(id, mode, r) => {
+                if d.take.contains(&id) && mode == BindMode.Value {
+                    self.p.hir.pats[q] = Pat.At(id, BindMode.Take, r);
+                }
+                self.take_binds(r, d);
+            }
+            Pat.Variant(_, ps) => {
+                for r in self.items(ps) {
+                    self.take_binds(r, d);
+                }
+            }
+            Pat.Struct(ps) => {
+                for r in self.items(ps) {
+                    self.take_binds(r, d);
+                }
+            }
+            Pat.Or(ps) => {
+                for r in self.items(ps) {
+                    self.take_binds(r, d);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `number_exits`: every `return`, `break` and `continue` of each
+/// function numbered from 1.
+pub fn number_exits(p: *Program) {
+    for f in 0..p.funcs.len {
+        var n = 0;
+        var post: [dyn]i64 = [];
+        p.hir.post_block(p.funcs[f].body, &post);
+        for e in post.iter() {
+            let e = *e;
+            match p.hir.exprs[e].kind {
+                ExprKind.Return(x, _) => {
+                    n += 1;
+                    p.hir.exprs[e].kind = ExprKind.Return(x, n);
+                }
+                ExprKind.Break(k, x, _) => {
+                    n += 1;
+                    p.hir.exprs[e].kind = ExprKind.Break(k, x, n);
+                }
+                ExprKind.Continue(k, _) => {
+                    n += 1;
+                    p.hir.exprs[e].kind = ExprKind.Continue(k, n);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `lt2u::fill_call_regions`' keys: each callee and type arguments of a
+/// call with an `Own` admission, and each function value admitted so. The
+/// regions themselves are SH5's (left out of the dump: its count only);
+/// the functions whose builder could read them are named pending.
+fn own_keys(p: *Program) -> [dyn]IdPair {
+    var keys: [dyn]IdPair = [];
+    if p.admitted.own.len() == 0 && p.admitted.own_values.len() == 0 {
+        return keys;
+    }
+    for f in 0..p.funcs.len {
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[f].body, &order);
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            var k = IdPair { a: -1, b: -1 };
+            match p.hir.exprs[e].kind {
+                ExprKind.Call(g, targs, _, c) => {
+                    if p.admitted.own_call(c) {
+                        k = IdPair { a: g, b: targs };
+                    }
+                }
+                ExprKind.FuncRef(g, targs) => {
+                    let q = IdPair { a: g, b: targs };
+                    if p.admitted.own_values.contains(&q) {
+                        k = q;
+                    }
+                }
+                _ => {}
+            }
+            if k.a < 0 {
+                continue;
+            }
+            var seen = false;
+            for x in keys.iter() {
+                if x.a == k.a && x.b == k.b {
+                    seen = true;
+                }
+            }
+            if !seen {
+                keys.push(k);
+            }
+        }
+    }
+    keys
+}
+
+/// Does function `f` use one of the keys: a call or function value of
+/// one, or is it an instance of one?
+fn uses_keys(p: *Program, f: i64, keys: []const IdPair) -> bool {
+    match p.funcs[f].inst {
+        Some(i) => {
+            for k in keys.iter() {
+                if k.a == i.tm && k.b == i.args {
+                    return true;
+                }
+            }
+        }
+        None => {}
+    }
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[f].body, &order);
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.Call(g, targs, _, _) => {
+                for k in keys.iter() {
+                    if k.a == g && k.b == targs {
+                        return true;
+                    }
+                }
+            }
+            ExprKind.FuncRef(g, targs) => {
+                for k in keys.iter() {
+                    if k.a == g && k.b == targs {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Hook B to hook C (klc check.rs): `hoist_lends`, `number_exits`,
+/// `fill_call_regions`' keys, each function's graph and analysis, then the
+/// drops written into the tree. Each function left to a later step is
+/// named on stderr (`pending F<id> REASON`), and klk's builder inputs line
+/// for each. `regions`: the count of `inst_regions` (the keys added).
+pub fn run(p: Program, regions: *i64) -> Program {
+    var q = p;
+    hoist.hoist_lends(&q);
+    number_exits(&q);
+    let keys = own_keys(&q);
+    *regions = *regions + keys.len;
+    var bd = Bd.new(q);
+    var all: [dyn]FnDrops = [];
+    let nf = bd.p.funcs.len;
+    for f in 0..nf {
+        if bd.p.funcs[f].bodiless() {
+            continue;
+        }
+        bd.build(f);
+        if bd.pending.len == 0 && keys.len > 0 && uses_keys(&bd.p, f, keys[..]) {
+            bd.pending = format("sh5-own");
+        }
+        if bd.pending.len > 0 {
+            os.eprint(format("pending F", f, " ", bd.pending, "\n"));
+        }
+        all.push(bd.analyse());
+    }
+    for fd in all.iter() {
+        bd.apply(fd);
+    }
+    take(&bd.p)
+}

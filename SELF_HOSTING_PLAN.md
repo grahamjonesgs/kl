@@ -1312,3 +1312,97 @@ Branch `sh3d2-fix` from 14ff4b1, merged into `sh3`.
   - klc build failed 1 (lib_baremetal, as before); refused 3 of 3;
   - pending 934 functions, and other lines: helper 15, main 126, shim 143. The new probes add 6
     functions and 3 helper lines.
+
+## 24. SH3b as built (2026-12-10)
+
+Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
+
+- **What it covers:** klc's work from hook B to hook C (check.rs):
+  - `hoist_lends`;
+  - `number_exits`;
+  - the keys of `fill_call_regions`;
+  - each function's graph, analysis and decisions;
+  - `apply`.
+- **Files:** klk/hoist.kl (591 lines), klk/holders.kl (745) and klk/drops.kl (5,209). That is
+  6,545 lines against the design's ≈ 5,250.
+- **`klk stage drops --from-dump B`** prints the dump at C. On stderr it prints each function's
+  builder inputs (B's `inputs` line), and `pending F<id> R` for each function left to a later
+  step.
+- **klk/drops.kl:**
+  - borrow.rs's `Builder`, its drop half:
+    - paths;
+    - frames (blocks, temporaries, `defer`, match arms and their rests);
+    - places, moves and consumes;
+    - every arm of `expr`, statements, `match`, the loops, calls with their parameters' view
+      rules, and returns, breaks and continues through the frames;
+    - the view events are left out. View variables are tokens (R2), so each arm that tests one
+      is the arm klc takes. Diagnostics are left out too: a refused program never reaches C.
+  - drops.rs: `analyse` (the state `mv`/`nh`/`made`, the worklist in reverse post-order, `dead`,
+    `plan`, `split`, and the AD35 assertion), `decide`, `apply` and `number_exits`.
+  - `active_fn` is ported whole, including `any_obj` and `boxed_views`, which the dump carries.
+- **klk/holders.kl:** own.rs's `holder_info`/`StaticStrs` (`with_mode`, `str_binds`,
+  `holder_stores`, `raw_of`, `why`, `why_holder`, `fixpoint`, `info`). Each `why` is a bool, since
+  its text reaches nothing. The recheck mode, `r9_root` and `through_f8` are not ported: those
+  functions are pending(SH5).
+- **Pending (SH5):**
+  - an F8 function (`sh5-f8`);
+  - a function with R9 parameters (`sh5-r9`);
+  - a function that calls, or is an instance of, an `Own` admission's key (`sh5-own`). The
+    regions `fill_call_regions` computes are SH5's records, which the dump leaves out. klk sets
+    only the dump's `inst_regions` count.
+  - A program with errors at B: klk prints "hook C not reached", as klc does.
+- **The stack:** the arms of `expr_kind` (14) and `rest_kind` (38) are their own functions,
+  called through a table (`Outlined`). Inlined, their frames summed to ≈ 3.8 KB per level, and
+  stage-edge's chain6000 and deep6000 overflowed klk's 8 MB. The table is one call, not one per
+  arm, because each call's result is a slot of the frame.
+- **stages.py `drops`:**
+  - For each program and target whose hook B is reached, klk's dump is compared with klc's at C:
+    whole, unscrambled and with seeds 1 and 2 (the same bytes each time).
+  - klk's `inputs` lines are compared with B's. The holders' fields are masked only for a
+    function pending SH5.
+  - Each pending reason is checked against B: `f8_fn`, the R9 list, and C's `inst_regions`.
+  - Where something is pending, the dump is compared section by section: everything but the
+    functions, then each function not pending.
+  - Where klc stops between B and C on errors of own.rs or borrow.rs (SH5's), only klk's run is
+    checked, plus its inputs lines when the builder ran.
+- **Checks:**
+  - `stages.py drops` on the whole corpus, the guide's programs and stage-edge/:
+    - 6,073 programs × targets. **5,230 reach B, differ 0.**
+    - 4,015 dumps are byte-identical with nothing pending. 317 are equal section by section
+      with something pending.
+    - 54 have errors at B and are equal (C not reached). In 844, klc stops on own.rs or
+      borrow.rs errors.
+    - **349,292 builder-inputs lines are equal.** 591 have their holder fields masked.
+    - Pending: sh5-f8 248, sh5-own 179, sh5-r9 164.
+  - **klk on itself** (klk/main.kl): **byte-identical**, nothing pending. That covers 2,805
+    functions, 11.9 MB of dump, in 0.30 s and 56 MB. So nothing of klk's own source is F8 or R9
+    (Revision 1, R1).
+  - **Checked klk** (`--checked --leak-check`):
+    - on its own dump: equal, 0 allocations outstanding, 2.6 s, 471 MB;
+    - through the gate on 1 in 11 of the corpus: differ 0 and no leak.
+  - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean.
+- **Mutants** (~/.cache/kl-sh3-tmp/b/mutate.py), each run on 1 in 5 of the corpus:
+  - caught on the corpus alone:
+    - `nh` joined as a union (711);
+    - exits numbered from 0 (711);
+    - frames run first to last (855);
+    - `has_drop` not in `dead` (20);
+    - a scope temporary's `temp` flag (9);
+    - no hoisting (5);
+    - a box's plan made whole (3);
+    - no `split` (2).
+  - caught only with three new stage-edge probes:
+    - mergekeep (differing plans not made whole), by sh3b_defer_merge;
+    - nobound (no `Ev::Bound`), by sh3b_bound_empty;
+    - loopstatic (`why`'s `loop`), by sh3b_loop_str_holder.
+  - nomade is caught by the AD35 assertion, now ported.
+  - **Survivor: tempwb.** It drops the rule that a write-back through a temporary's consume
+    leaves the plan none. I found no program that reaches it: the shapes I tried are ones klc
+    refuses (a use after a move).
+- **Kl limits met:**
+  - A struct with a view field must be marked `<'a>` (holders' `Ss`). That is a rule.
+  - `&` of a struct literal needs a `var` first. Also a rule.
+  - `str` has no `starts_with` method; `text.starts_with` does it.
+  - A `[dyn]fn` field takes no array literal, so `Outlined` uses `[38]fn` and `[14]fn`.
+  - No `noinline` (§1h 38). The table above is the answer, as lower.kl's.
+- **Next:** SH3c (mono) is unblocked.
