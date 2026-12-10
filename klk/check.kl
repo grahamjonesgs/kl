@@ -14840,7 +14840,7 @@ impl Ck {
         let u = if back.len == 0 { t } else { self.g.tys.subst(t, back[..]) };
         for f in self.g.funcs.iter() {
             for x in f.local_bounds.iter() {
-                if x.ty == u {
+                if self.g.tys.mk(Type.Param(x.ty)) == u {
                     return true;
                 }
             }
