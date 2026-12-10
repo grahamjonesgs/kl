@@ -1494,7 +1494,7 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
 - **Kl limits met:**
   - A struct with a view field must be marked `<'a>` (holders' `Ss`). That is a rule.
   - `&` of a struct literal needs a `var` first. Also a rule.
-  - `str` has no `starts_with` method; `text.starts_with` does it (OPEN_ITEMS §1h 41).
+  - `str` has no `starts_with` method; `text.starts_with` does it (OPEN_ITEMS §1h 44).
   - A `[dyn]fn` field takes no array literal, so `Outlined` uses `[38]fn` and `[14]fn` (§1h 17,
     no `[dyn]` literal with elements).
   - No `noinline` (§1h 38). The table above is the answer, as lower.kl's.
@@ -1510,7 +1510,7 @@ fixes. Fixed on branch `sh3b-fix` from 3a368c1:
   per function against B's `admitted` line (`own_users`), not per program.
 - **MINOR 2 (thin behaviours):** the review's four probes are in stage-edge/
   (sh3b_rv_take, sh3b_rv_frames, sh3b_rv_temps, sh3b_rv_exits).
-- **MINOR 3 (records):** `sh5-own` recorded above as a decision for Graham; OPEN_ITEMS §1h item 41
+- **MINOR 3 (records):** `sh5-own` recorded above as a decision for Graham; OPEN_ITEMS §1h item 44
   (`starts_with`, answered by lib/text.kl) and a note on item 17 (the `[dyn]fn` table).
 - **NIT 1:** `bind`'s view branch writes only for a `*mut` binding (borrow.rs 6861), not `[]mut`.
 - **NIT 2:** the line counts above; `HolderInfo.pending` removed (never set); the gate asserts that

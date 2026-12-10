@@ -3241,7 +3241,7 @@ klc wasn't changed:
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
     (`types` and `wide` as locals are item 29's.)
-41. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
+44. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
     answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
     `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
 
