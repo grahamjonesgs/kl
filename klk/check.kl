@@ -5211,6 +5211,7 @@ impl Ck {
                     self.pending("d");
                     return self.err(span);
                 }
+                self.struct_pend(id);
                 var found = -1;
                 for i in 0..self.g.tys.structs[id].fields.len {
                     if self.g.tys.structs[id].fields[i].name == fname {
@@ -5356,6 +5357,7 @@ impl Ck {
             return self.err(span);
         };
         let id = *idp;
+        self.struct_pend(id);
         if self.g.tys.structs[id].params.len > 0 {
             // (A generic struct's instance: `infer`, c's.)
             self.pending("c");
@@ -5471,6 +5473,39 @@ impl Ck {
                 .note(Some(dspan), format("trait `", tname, "` is declared here"))
                 .help(format("implement the missing method", s)),
             );
+        }
+    }
+
+    /// Is `e` a path (`a.b.c`) whose first name is no local and one the
+    /// names step refused (`is_broken`)?
+    fn broken_root(var self, e: i64) -> bool {
+        var cur = e;
+        loop {
+            match self.ast_kind(cur) {
+                ast.ExprKind.Field(b, _) => cur = b,
+                ast.ExprKind.Name(n) => {
+                    if self.lookup(n).is_some() {
+                        return false;
+                    }
+                    let ns = format(self.text(n));
+                    let k = self.g.key_sym(ns[..], self.ast_span(cur));
+                    return self.g.is_broken(k) || self.g.is_broken(n);
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// A struct the names step left pending (a field of a later step's
+    /// type, held as `{error}`): what uses its fields is pending too.
+    fn struct_pend(var self, id: i64) {
+        let label = format("struct ", self.g.tys.structs[id].name);
+        for p in self.g.pending.iter() {
+            if p.label == label {
+                self.pending(pend_step(p.why));
+                return;
+            }
         }
     }
 
@@ -9066,7 +9101,10 @@ impl Ck {
             Type.Struct(id) => self.g.tys.structs[id].tuple && self.g.tys.structs[id].inst.is_none(),
             _ => false,
         };
-        if !field_fn {
+        // (A receiver under a name already refused, `m.T` of a module
+        // that failed to load, has no trait's method: klc's
+        // `trait_method_call` finds none for `{error}`.)
+        if !field_fn && !(dt == types.ERROR && self.broken_root(base)) {
             if (!tuple && self.trait_named_const(mname[..])) || (tuple && self.trait_named_live(mname[..])) {
                 // (`trait_method_call`: traits.rs, c's.)
                 return self.pend_args("c", args, span);
@@ -11273,6 +11311,7 @@ impl Ck {
             return self.wild_pat();
         };
         let id0 = *idp;
+        self.struct_pend(id0);
         if skip {
             self.field_patterns_as_error(fields, multi, seen);
             return self.wild_pat();

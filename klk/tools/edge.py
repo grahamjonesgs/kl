@@ -384,6 +384,19 @@ FOLLOW = {
 }
 FILES.update(FOLLOW)
 
+# SH2b2's full run: two of FOLLOW's sites missed (`D.5` is the "name"
+# site, and one lifetime of two a function's parameter's), so reached
+# here as meant: `interrupt D t` (no `.`), a lifetime on an `impl` of a
+# struct that takes none (regions.rs `header`); and impl_rules' derived
+# `Ord` of a type whose own `PartialEq` has no `impl Eq` (names/traits.rs,
+# reached in the hook-A form).
+SH2B2 = {
+    'site_interrupt_dot.kl': 'device D at 0x100 { reg a: RW u32 @ 0; interrupt t = 0; }\ninterrupt D t { }\nfn main() {}\n',
+    'site_impl_lifetime.kl': "struct Q { x: i64 }\nimpl<'a> Q<'a> { fn f(self) -> i64 { 1 } }\nfn main() {}\n",
+    'site_derive_ord_not_eq.kl': '#[derive(PartialOrd, Ord)]\nstruct S { x: i64 }\nimpl PartialEq for S { fn eq(self, o: *const S) -> bool { self.x == o.x } }\nfn main() {}\n',
+}
+FILES.update(SH2B2)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []

@@ -333,6 +333,7 @@ B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
 B2_BODY = re.compile(rb'(?m)\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
                      rb'|(?:[=,:\[({;]|^)\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b|(?<=[\w)\]])\?|\bfor\b[^{\n]*\.\.')
 # `wait`, `critical` (SH4b's).
+ATOMIC_CALL = re.compile(rb'\.\s*(?:load|store|swap|compare_exchange|fetch_(?:add|sub|and|or|xor|nand|max|min))\s*\(')
 SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 
 
@@ -348,11 +349,14 @@ D_METHOD_CALL = re.compile(rb'\.(?:into_iter|iter|iter_mut|bytes|copied|cloned|s
 D_COMBINATOR = re.compile(rb'\.(?:map|map_or|map_or_else|map_err|and_then|or_else|unwrap_or_else|ok_or|ok_or_else|filter|is_some_and|is_none_or|is_ok_and|is_err_and|ok|err)\s*\(')
 
 
-def global_source_tags(text, lo, hi):
-    """A top-level variable's tags from its initial value's source (bytes
-    `lo`..`hi` of the program's main file), for one whose value klc refused
-    (its line shows only `{error}`): SH4b for a `dyn`, d for a closure or a
-    D_COMBINATOR call. (Decided by Claude, for Graham to review; SH2b2.)"""
+def global_source_tags(text, lo, init_hi=0):
+    """A top-level variable's tags from its declaration's source (from its
+    name, byte `lo` of the program's main file, to the next `;` or the end
+    of its value, `init_hi`), for one
+    klc's line can't show (a value it refused is `{error}`; a type naming
+    an unknown trait is `{error}` too): SH4b for a `dyn`, d for a closure
+    or a D_COMBINATOR call, c for a trait's method called. (Decided by
+    Claude, for Graham to review; SH2b2.)"""
     m = re.match(r'file (\S+)\n', text)
     if not m:
         return set()
@@ -360,14 +364,22 @@ def global_source_tags(text, lo, hi):
         src = open(os.path.join(REPO, m.group(1)), 'rb').read()
     except OSError:
         return set()
-    if not (0 <= lo <= hi <= len(src)):
+    if not (0 <= lo <= len(src)):
         return set()
-    v = src[lo:hi].decode(errors='replace')
+    hi = src.find(b';', lo)
+    if hi < 0:
+        hi = len(src)
+    # (Or to the end of its value, which may hold `;`s: a block.)
+    hi = max(hi, min(init_hi, len(src)))
+    v = src[lo:hi]
     t = set()
-    if re.search(r'(?<![\w])dyn\s', v):
+    if re.search(rb'(?<![\w])dyn\s', v):
         t.add('SH4b')
-    if re.search(r'(?:^|[(,=\s])(?:move\s*)?\|[^|]*\|', v) or D_COMBINATOR.search(src[lo:hi]):
+    if re.search(rb'(?:^|[(,=\s])(?:move\s*)?\|[^|]*\|', v) or D_COMBINATOR.search(v):
         t.add('d')
+    methods = set(re.findall(r'^  method "(\w+)" ', text, re.M))
+    if any(x.decode() in methods for x in re.findall(rb'\.\s*(\w+)\s*\(', v)):
+        t.add('c')
     return t
 
 
@@ -449,6 +461,11 @@ def source_tags(text):
     for body in re.findall(rb'^(?:pub\s+)?struct\s+\w+[^{;\n]*\{([^}]*)\}', src, re.M):
         dyn_fields |= set(re.findall(rb'(\w+)\s*:\s*[^,;]*?(?<![\w\[])dyn\s', body))
     dyn_field_rx = re.compile(rb'\.\s*(?:' + b'|'.join(re.escape(f) for f in sorted(dyn_fields)) + rb')\b') if dyn_fields else None
+    # An atomic operation (`x.load(..)`, check.rs `atomic`: SH4b's) in a
+    # program with `shared` variables: klc's HIR shows `{error}` when it
+    # refuses one's arguments. (Decided by Claude, for Graham to review;
+    # SH2b2's full run.)
+    atomic_rx = ATOMIC_CALL if re.search(rb'^\s*(?:pub\s+)?shared\s+(?:var|let)\b', src, re.M) else None
     sig_fns = set()
     dyn_fns = set()
     bodies = {}
@@ -503,7 +520,7 @@ def source_tags(text):
             ih = src[o:e] if e > 0 else b''
         if DYN_SIG.search(src[b:brace]):
             dyn_fns.add(k[1:-1])
-        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih) or SH4B_BODY.search(src[brace:c]) or (dyn_field_rx and dyn_field_rx.search(src[brace:c])):
+        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih) or SH4B_BODY.search(src[brace:c]) or (dyn_field_rx and dyn_field_rx.search(src[brace:c])) or (atomic_rx and atomic_rx.search(src[brace:c])):
             out[k] = out.get(k, set()) | {'SH4b'}
         bodies[k] = src[brace:c]
     # A call of a function whose signature is pending SH4b is pending too.
