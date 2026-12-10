@@ -541,23 +541,43 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     if pure && let Some(out) = VT_MEMO.with(|m| m.borrow().1.get(t).cloned()) {
         return out;
     }
+    /// Closes the call when it returns or unwinds (the language server
+    /// catches panics and keeps its thread, as `memo_layout`'s `Depth`):
+    /// pops its view struct and clears the memo when the outermost call is
+    /// over.
+    struct Open(bool);
+    impl Drop for Open {
+        fn drop(&mut self) {
+            if self.0 {
+                VT_STACK.with(|st| {
+                    if let Ok(mut st) = st.try_borrow_mut() {
+                        st.pop();
+                    }
+                });
+            }
+            VT_MEMO.with(|m| {
+                if let Ok(mut m) = m.try_borrow_mut() {
+                    m.0 = m.0.saturating_sub(1);
+                    if m.0 == 0 {
+                        m.1.clear();
+                    }
+                }
+            });
+        }
+    }
     VT_MEMO.with(|m| m.borrow_mut().0 += 1);
     if vs {
         VT_STACK.with(|st| st.borrow_mut().push(t.clone()));
     }
+    let open = Open(vs);
     let out = view_targets_in(t, d);
-    if vs {
-        VT_STACK.with(|st| st.borrow_mut().pop());
-    }
     VT_MEMO.with(|m| {
         let mut m = m.borrow_mut();
-        m.0 -= 1;
-        if m.0 == 0 {
-            m.1.clear();
-        } else if pure {
+        if pure && m.0 > 1 {
             m.1.insert(t.clone(), out.clone());
         }
     });
+    drop(open);
     out
 }
 
