@@ -1,0 +1,44 @@
+// SH3d2 review probe: variadic C functions whose named parameters are
+// structs (in registers and by copy), narrow integers, bools and C-like
+// enums, with struct results (in registers and through sret), and `-> !`
+// C functions in expression positions.
+enum Mode: i8 { Off = -1, On = 1 }
+
+struct Two { x: f64, n: i32 }
+struct Big { a: [3]i64 }
+struct Tiny { a: u8, b: i8 }
+
+extern fn v_two(t: Two, ...) -> Two;
+extern fn v_big(b: Big, k: u16, ...) -> Big;
+extern fn v_tiny(m: Mode, ok: bool, t: Tiny, ...) -> Tiny;
+extern fn v_none(n: u8, ...) -> i8;
+extern fn v_void(n: i32, ...);
+extern fn halt(code: i64) -> !;
+
+fn pick(k: i64) -> i64 {
+    let v = if k > 3 { unsafe { halt(k) } } else { k * 2 };
+    v + 1
+}
+
+fn guard(k: i64) -> String {
+    var s: String = [];
+    append(&s, "k");
+    if k < 0 {
+        unsafe { halt(-k); }
+    }
+    s
+}
+
+fn main() {
+    let small: i16 = -7;
+    let flag = true;
+    let m = Mode.Off;
+    unsafe {
+        let t = v_two(Two { x: 1.5, n: 2 }, 3.5, small, flag, 9);
+        let b = v_big(Big { a: [1, 2, 3] }, 7, Big { a: [4, 5, 6] }.a[1], 2.0);
+        let y = v_tiny(m, flag, Tiny { a: 1, b: -1 }, m as i8, 1.0);
+        print(t.n, " ", b.a[2], " ", y.b, " ", v_none(1, 2.0, small), "\n");
+        v_void(3, 1, 2, 3);
+    }
+    print(pick(2), " ", guard(1), "\n");
+}

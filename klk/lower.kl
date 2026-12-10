@@ -9,7 +9,8 @@
 //! stages.py's `fn_tags` finds in klc's dump); the module's other parts
 //! likewise: `pending main sh4b-handler` (the `@main` of a program with
 //! handlers), `pending shim SYM sh4b-dyn` (a vtable slot's shim), `pending
-//! helper SYM sh4b-dyn` (a helper that prints or drops a trait object).
+//! helper SYM sh4b-dyn` (a helper that prints a trait object: `print_dyn`;
+//! one that drops it, `dyn_drop`, is lowered).
 //!
 //! Conventions of the generated code are lower.rs's (its module doc):
 //! allocas in the entry block, scalars as SSA values, aggregates by
@@ -8717,13 +8718,13 @@ fn direct_ty(parts: []const CPart) -> String {
     out
 }
 
-/// The length of `s` without `suffix` at its end (lower.rs's
-/// `trim_end_matches`).
-fn trim_suffix(s: str, suffix: str) -> i64 {
+/// `s` without `suffix` at its end (lower.rs's `trim_end_matches`; a
+/// parameter's attribute is written once). The result views `s` only.
+fn trim_suffix<'a>(s: str<'a>, suffix: str) -> str<'a> {
     if text.ends_with(s, suffix) {
-        return s.len - suffix.len;
+        return s[..s.len - suffix.len];
     }
-    s.len
+    s
 }
 
 /// `xs` joined by ", ".
@@ -9080,9 +9081,7 @@ impl Lw {
                 if text.starts_with(p, "ptr ") {
                     ts.push(format("ptr"));
                 } else {
-                    let n1 = trim_suffix(p, " signext");
-                    let n2 = trim_suffix(p[..n1], " zeroext");
-                    ts.push(format(p[..n2]));
+                    ts.push(format(trim_suffix(trim_suffix(p, " signext"), " zeroext")));
                 }
             }
             ts.push(format("..."));
