@@ -1462,7 +1462,7 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
         hir.ExprKind.Str(s) => {
             append(o, " ");
             let b = c.h.strs[s][..];
-            let (text, valid) = lossy(b);
+            let (text, valid) = dump.lossy(b);
             dump.dstr(o, text[..]);
             if !valid {
                 append(o, " bytes");
@@ -1662,8 +1662,23 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             pr_opt(o, c, x);
         }
         hir.ExprKind.Continue(k, exit) => append(o, " ", k, " x", exit),
-        hir.ExprKind.FloatOp(_, xs) => {
-            append(o, " ?");
+        hir.ExprKind.FloatOp(op, xs) => {
+            // (klc: the variant's Debug name, the method's name camel-cased.)
+            append(o, " ");
+            let n = op.name();
+            var up = true;
+            for i in 0..n.len {
+                let ch = n[i];
+                if ch == '_' {
+                    up = true;
+                } else if up && ch >= 'a' && ch <= 'z' {
+                    diag.push_byte(o, ch - 32);
+                    up = false;
+                } else {
+                    diag.push_byte(o, ch);
+                    up = false;
+                }
+            }
             pr_list(o, c, xs);
         }
         hir.ExprKind.DynCall(_, _, xs, _) => {
@@ -1790,60 +1805,6 @@ fn pr_pat(o: *String, c: PrCtx, p: i64) {
 }
 
 /// `{:?}` of a `Vec<u8>`.
-/// `String::from_utf8_lossy`: each maximal invalid sequence one U+FFFD;
-/// and whether `b` was valid UTF-8.
-fn lossy(b: str) -> (String, bool) {
-    var out: String = [];
-    var valid = true;
-    var i = 0;
-    while i < b.len {
-        let c = b[i];
-        if c < 0x80 {
-            diag.push_byte(&out, c);
-            i += 1;
-            continue;
-        }
-        var n = 0;
-        var lo: u8 = 0x80;
-        var hi: u8 = 0xbf;
-        if c >= 0xc2 && c <= 0xdf {
-            n = 2;
-        } else if c >= 0xe0 && c <= 0xef {
-            n = 3;
-            if c == 0xe0 {
-                lo = 0xa0;
-            } else if c == 0xed {
-                hi = 0x9f;
-            }
-        } else if c >= 0xf0 && c <= 0xf4 {
-            n = 4;
-            if c == 0xf0 {
-                lo = 0x90;
-            } else if c == 0xf4 {
-                hi = 0x8f;
-            }
-        }
-        var k = 1;
-        if n > 0 {
-            while k < n && i + k < b.len {
-                let d = b[i + k];
-                let ok = if k == 1 { d >= lo && d <= hi } else { d >= 0x80 && d <= 0xbf };
-                if !ok {
-                    break;
-                }
-                k += 1;
-            }
-        }
-        if n > 0 && k == n {
-            append(&out, b[i..i + n]);
-        } else {
-            valid = false;
-            append(&out, "�");
-        }
-        i += k;
-    }
-    (out, valid)
-}
 
 fn u8s_debug(o: *String, b: str) {
     append(o, "[");
@@ -1970,6 +1931,39 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
                 dump.dstr(o, cn.fname(d.id)[..]);
                 append(o, " pending ", d.pend, "\n");
             }
+        }
+    }
+    // The top-level variables (`Pr::global`).
+    for k in 0..ck.globals_out.len {
+        if ck.gpend[k].len > 0 {
+            append(o, "global ", k, " pending ", ck.gpend[k], "\n");
+            continue;
+        }
+        match ck.globals_out[k] {
+            Some(gl) => {
+                append(o, "global ", k, " ");
+                dump.dstr(o, gl.name[..]);
+                append(o, " ", c.cn.ty(c.t, gl.ty), " mutable ", gl.mutable, " shared ", gl.shared, " @");
+                sp(o, gl.span);
+                append(o, " section ");
+                match gl.section {
+                    Some(sec) => {
+                        append(o, "Some(");
+                        dump.dstr(o, sec[..]);
+                        append(o, ")");
+                    }
+                    None => append(o, "None"),
+                }
+                append(o, " align ");
+                match gl.align {
+                    Some(a) => append(o, "Some(", a, ")"),
+                    None => append(o, "None"),
+                }
+                append(o, " extern ", gl.extern_, " init ");
+                pr_expr(o, c, gl.init);
+                append(o, "\n");
+            }
+            None => append(o, "global ", k, " none\n"),
         }
     }
 }

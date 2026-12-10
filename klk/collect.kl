@@ -658,8 +658,9 @@ fn signatures(g: *Names, rs: *[dyn]FnRegions, dl: *const DeclLts, later: *[dyn]L
 
 /// `collect`: the program's names and signatures. `klrt` is the runtime's
 /// C text (runtime/klrt.c), whose names an `extern`/`export` can't take.
-pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions, klrt: str, diags: *Diags) -> Collected {
+pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions, klrt: str, len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>, diags: *Diags) -> Collected {
     var g = new_names(tree, sy, m, mods, opts);
+    g.len_hook = len_hook;
     var rs: [dyn]FnRegions = [];
     g.reserved_names(diags);
     for i in 0..g.m.broken.len {

@@ -200,6 +200,14 @@ pub struct Names {
     headers_ready: bool,
     early_consts: [dyn]i64,
     length_errors: [dyn]Span,
+    /// check.kl's evaluation of a non-literal array length while the
+    /// names are collected (klc's `array_len` checks and folds it with a
+    /// FnChecker; names can't use check, so check gives this); None in
+    /// the checker, which fills `len_given` instead.
+    len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>,
+    /// The lengths the checker has worked out for the type it resolves:
+    /// an expression id -> the length, or -1 (an error, reported).
+    len_given: collections.HashMap<i64, i64>,
     params_ok: bool,
     /// `impl_params`: by the `impl`'s type's position; None when refused.
     impl_params: collections.HashMap<i64, Option<[dyn]i64>>,
@@ -440,6 +448,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         headers_ready: false,
         early_consts: [],
         length_errors: [],
+        len_hook: None,
+        len_given: collections.HashMap.new(),
         params_ok: true,
         impl_params: collections.HashMap.new(),
         trait_ids: collections.HashMap.new(),
@@ -1782,6 +1792,35 @@ impl Names {
             _ => {}
         }
         let Some(w) = v else {
+            // The lengths in struct fields and enum payloads are worked
+            // out before the layouts are known, so they are computed from
+            // integers only.
+            if !self.layouts_ready {
+                var seen: [dyn]i64 = [];
+                if let Err((at, why)) = self.length_ok(e, &seen) {
+                    for s0 in self.length_errors.iter() {
+                        if s0.lo == at.lo && s0.hi == at.hi {
+                            // (Reported for another length that uses it.)
+                            return None;
+                        }
+                    }
+                    self.length_errors.push(at);
+                    var d = Diag.error(at, format("an array length in a struct or enum must be a constant integer expression, and ", why))
+                        .note(None, format("struct and enum layouts are worked out first, so such a length can use integer literals, `let` constants, C-like enum variants, `.len` of constant arrays and strings, integer operators and `as`, but no structs"));
+                    if at.lo < x.span.lo || at.hi > x.span.hi {
+                        d = d.note(Some(x.span), format("in this array length"));
+                    }
+                    diags.push(d);
+                    return None;
+                }
+            }
+            if let Some(r) = self.len_given.get(&e) {
+                let n = *r;
+                return if n < 0 { None } else { Some(n as u64) };
+            }
+            if let Some(h) = self.len_hook {
+                return h(self, e, diags);
+            }
             self.tys.pending(Pend.Const);
             self.pend_ctx(Pend.Const);
             return None;
@@ -1797,6 +1836,93 @@ impl Names {
             return None;
         }
         Some(w.lo)
+    }
+
+    /// `length_ok`: can `e` be computed before the structs' fields are
+    /// known? Err gives what can't, and why. Follows the `let` constants
+    /// it uses (`seen` stops at a cycle, which `const_global` reports).
+    pub fn length_ok(var self, e: i64, seen: *[dyn]i64) -> Result<(), (Span, String)> {
+        let x = self.tree.exprs[e];
+        let span = x.span;
+        match x.kind {
+            ast.ExprKind.Int(_) | ast.ExprKind.Float(_) | ast.ExprKind.Char(_) | ast.ExprKind.Bool(_) | ast.ExprKind.Str(_) => Ok(()),
+            ast.ExprKind.Name(n) => {
+                let ns = format(self.sy.text(n));
+                let k = self.key_sym(ns[..], span);
+                if let Some(kp) = self.global_ids.get(&k) {
+                    let g = *kp;
+                    if self.globals[g].mutable {
+                        return Err((span, format("`", ns, "` is a `var` (only `let` constants are compile-time values)")));
+                    }
+                    if self.globals[g].extern_ {
+                        return Err((span, format("`", ns, "` is a C global (only `let` constants are compile-time values)")));
+                    }
+                    for y in seen.iter() {
+                        if *y == g {
+                            return Ok(());
+                        }
+                    }
+                    seen.push(g);
+                    let Item.Global(v) = self.m.items[self.globals[g].decl] else { return Ok(()) };
+                    return self.length_ok(v.init, seen);
+                }
+                if self.func_ids.get(&k).is_some() {
+                    return Err((span, format("`", ns, "` is a function")));
+                }
+                // An unknown name: the checker reports it.
+                Ok(())
+            }
+            ast.ExprKind.Unary(_, y) => self.length_ok(y, seen),
+            ast.ExprKind.Cast(y, _) => self.length_ok(y, seen),
+            ast.ExprKind.Binary(_, l, r) => {
+                self.length_ok(l, seen)?;
+                self.length_ok(r, seen)
+            }
+            ast.ExprKind.Index(l, r) => {
+                self.length_ok(l, seen)?;
+                self.length_ok(r, seen)
+            }
+            ast.ExprKind.ArrayLit(xs) => {
+                for i in 0..xs.len {
+                    self.length_ok(self.tree.ids[xs.start + i], seen)?;
+                }
+                Ok(())
+            }
+            ast.ExprKind.ArrayRepeat(y, n) => {
+                self.length_ok(y, seen)?;
+                self.length_ok(n, seen)
+            }
+            ast.ExprKind.Field(base, f) => {
+                let fname = format(self.sy.text(f.name));
+                if let ast.ExprKind.Name(bn) = self.tree.exprs[base].kind {
+                    let bs = format(self.sy.text(bn));
+                    let bk = self.key_sym(bs[..], self.tree.exprs[base].span);
+                    if self.global_ids.get(&bk).is_none() {
+                        if let Some(ip) = self.enum_ids.get(&bk) {
+                            if self.tys.enums[*ip].tagged {
+                                return Err((span, format("`", bs, ".", fname, "` is a variant of an enum whose variants hold values")));
+                            }
+                            return Ok(());
+                        }
+                    }
+                }
+                if fname == "len" {
+                    return self.length_ok(base, seen);
+                }
+                Err((span, format("`.", fname, "` reads a struct's field or a register")))
+            }
+            ast.ExprKind.Layout(op, _, _) => {
+                let on = match op {
+                    ast.LayoutOp.SizeOf => "size_of",
+                    ast.LayoutOp.AlignOf => "align_of",
+                    ast.LayoutOp.OffsetOf => "offset_of",
+                };
+                Err((span, format("`", on, "` needs the layouts, which are being worked out")))
+            }
+            ast.ExprKind.StructLit(_, _) => Err((span, format("a struct isn't one"))),
+            ast.ExprKind.Call(_, _) => Err((span, format("a call isn't one"))),
+            _ => Err((span, format("this isn't one"))),
+        }
     }
 
     pub fn ty_names(self, t: i64, names: []const String) -> bool {

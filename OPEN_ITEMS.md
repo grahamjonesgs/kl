@@ -3242,9 +3242,25 @@ klc wasn't changed:
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
     (`types` and `wide` as locals are item 29's.)
-41. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
+44. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
     answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
     `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
+
+Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
+none blocked it, and klc wasn't changed:
+
+41. **No mutual module imports:** names.kl must evaluate a constant array length while it collects,
+    and the evaluator is check.kl's, which imports names.kl. Workaround: names.kl holds a function
+    value (`len_hook: Option<fn(*Names, i64, *Diags) -> Option<u64>>`) that check.kl sets; the
+    hook builds a whole checker and leaves its HIR, globals and constants for the next `new_ck` in a
+    module-level `var PRE: [dyn]Pre` (check.kl), global mutable state where Rust would pass the
+    state or have the modules import each other.
+42. **A top-level `var` that owns memory can't be viewed across a call:** `PRE` is moved out with
+    `take(&PRE)`, used, and assigned back (`PRE = pre`).
+43. **A `[dyn]T` a call returns can't be iterated in place** (`for x in self.elems(a).iter()` is
+    refused: the temporary is viewed past its statement); Rust keeps such a temporary alive to the
+    statement's end. klk binds it to a local first. (A method taking `var self` that `self`'s
+    other methods call, such as klk's `key_sym`, makes its callers `var self`: item 35's.)
 
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables
@@ -3338,22 +3354,24 @@ operations (union, intersection) and `HashMap` `retain`/`drain`, stdin for `Comm
   - **deferred to SH2b1's merge:** MINOR 1 (hirio's RegAccess use follows sh2's `(lo, width)`: lo = klc's .0, width = .1), MINOR 6 (the dumphir cross-check as a gate; run once at that merge and recorded here), NITs 1, 2, 4 (types.K_*, lt2x_now into hir.kl, one printer or two);
   - **follow-ups, SH3a1-f:** the `Type.Erased` probe in stage-edge and §21's text; the plans digest under seeds (diagnostic only).
 
-### For a klc fix stream (KF2): klc crashes found by the self-hosting work
+### For a later klc fix stream: found by the self-hosting work
 
-Graham's rule (2026-12-09): a klc crash goes to a klc fix stream, not to klk. Not fixed yet; the
-oracle's KNOWN (klk/tools/edge.py) lists them, and checks that they still differ.
+Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not to klk.
 
-- **klc's checker overflows its stack on deep left spines and unguarded nestings** (the SH2b1 built
-  review's MINOR 6, the SH3d1 review's MINOR 3): parser.rs's `nested` (MAX_NESTING 512, KF1 counts
-  patterns too) isn't entered for a left-nested binary chain (`Parser::binary` builds it in a
-  loop), a postfix (method-call) chain, or a block-like match arm body (`match_arm` calls
-  `block_like()` directly). klc's parser takes 30,000 left-nested `+` (SH3a1 review probe
-  deep30000.kl), a 12,000-long method chain (cm12000.kl) and 12,000 nested `match`es (m12000.kl),
-  then `klc build` and `klc dump-hir` **abort** ("thread has overflowed its stack", exit 134): a
-  crash, not a diagnostic. klc accepts a match nested 800 deep. The fix is to count those levels
-  (which newly refuses programs past 512: a governing-rule item, checked with cmp.py) or to make the
-  checker iterate the left spine. It also bounds what SH4 must match on klk's stack: klk's own
-  parser segfaults on the same three (a bare SIGSEGV on 64 MB), §1h item 21's family.
+- *(Fixed in KF2, main 22c80ac: "Fixed during self-hosting (KF2)" below.)* klc's stack overflows
+  on deep left spines and unguarded nestings (deep30000.kl, cm12000.kl, m12000.kl: the SH2b1 built
+  review's MINOR 6, the SH3d1 review's MINOR 3). The oracle's KNOWN keeps only cm12000.kl's and
+  cm8000.kl's ast form: klk's `dump-ast` printer recurses once per call of a method chain and
+  overflows its 64 MB stack; klk parses and checks them (the hir form is equal).
+- **klc's check is exponential in a generic instance nested in a signature** (found at SH2b1's
+  follow-ups, porting KF2-1's memo): `struct W<T> { a: T, b: T }` and `fn f(x: W<W<...<*const
+  i64>...>>)` nested n deep: `klc dump-hir --sigs` takes 0.01 s, but the full check (hook A) 0.04 s
+  at n = 16, 0.14 s at 18, 0.56 s at 20 and 11.2 s at 24 (x2 per level; release klc 22c80ac).
+  perf: types.rs `view_writes` (with its VW stack's `Type` comparisons), the same double walk
+  KF2-1 removed from `view_targets`; the same memo would fix it. klk prints the same HIR in
+  0.01 s (its types are interned ids, compared in O(1); klk/types.kl's `view_writes` has the same
+  shape, so it takes the memo with klc's). Probe ~/.cache/kl-sh2-tmp/probes/klc_slow_w2_24.kl. Not fixed; for Graham (a KF3,
+  perhaps). The oracle's edge file vt_nested_w18.kl stays at 18 levels.
 
 ### Fixed during self-hosting (KF1)
 
@@ -3609,6 +3627,23 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - **the delta board** (725c3df against 1bdd93a): 4 changed programs, 8/8 plain, 8/8 checked; native 7/7;
   - **after the merge** (klk from 863ebc3, klc-kf2-8c697d5): oracle all forms with mutants, 57,713 comparisons: tokens, modules, merged, sigs all equal; ast 1 differs (cm8000, klk's 64 MB stack, as cm12000); hir 417,883 functions compared, 0 differ, 3 inputs differ, none from KF2: a review probe whose klc dump timed out under load, a mutant where klk misses "a range bound must be an integer" (SH2's), and closures_capture.kl under KLC_NO_I_LIBS (a nested closure klk doesn't list; klc's dump is identical with main's klc and klk's is unchanged from 74b01a3: SH2's); 4 message sites unreached (the mutant sample moved; KF1's mutants reach them); KNOWN deep30000 and m12000 are now equal (stale entries, SH2's to drop); `stages.py lower --every 5 --seeds 1,2` 682 compared, 0 differ; round trip `--every 10` 1,476 equal;
   - **for the SH builders:** klk/tools/stage-edge/match6000.kl and nmatch6000.kl nest a bare `=> match` 6,000 deep, which klc now refuses (KF2-2), so `klc fmt --check klk` reports them (SH3's: a 509-deep version and a refusal case); klk's types.kl `view_targets` needs KF2-1's memo; klk's dump.kl and parser need a bigger stack or less per level for 16,384-long chains; edge.KNOWN: add ast cm8000, drop the stale entries.
+
+- **SH3d2 merged 2026-12-10** (main fast-forwarded to sh3d2-fix 5e1a481: SH3d1-follow 35f838d/005b6f9, SH3d2 4365cd5/14ff4b1, the fix 5e1a481; SELF_HOSTING_PLAN §22–§23): klk's lowering completed apart from SH4b — helper bodies (eq, ord, cmp, clone, drop, list drop, dyn_drop, print) in klc's order, cabi for x86_64 and KlaussCPU, `extern fn` declarations, `c_call` (with `-> !`), `export fn` wrappers, `--lib` init; d2-ffi gone; only printing a trait object stays pending (sh4b-dyn):
+  - **SH3d1's follow-ups** (the SH3d1 fix check's MINOR A, KF2's limits): every klc global klk doesn't write is used only by what klk lacks; stage-edge at klc's limits (match510, nmatch509, nmatch_blocks509, chain16384 and deep16384 on a 64 MB stack, and three refusal cases); the chain bound recorded in §22;
+  - **the built review and fix check** (~/.cache/kl-sh3d2-review/review.md): round 1 0 BLOCKER, 0 MAJOR, 3 MINOR (the gate trusted `pending helper` lines; three behaviours no corpus program exercised; a §23 note), 2 NIT, no wrong IR; C interop byte-identical on the reviewer's ABI probes on all three targets and `--lib`; fix check: nothing open, verdict mergeable;
+  - **the gate at 5e1a481**: full `stages.py lower` (corpus, guide, stage-edge; unscrambled and seeds 1, 2) 4,202 compared, 0 differ, 3,675 byte-identical (the rest have SH4b work pending); klk lowering its own dump byte-identical on x86_64-linux and klausscpu-linux (0.32 s, 137 MB); review mutants all fail on the gate's own inputs; a `--checked --leak-check` klk: 0 leaks, the same IR.
+
+- **SH2b2 merged 2026-12-10** (main merged sh2b2-fix 67d1f8b: 33be1e2 = SH2b1-follow-1/2 and SH2b2-1..9, then SH2b2-fix-1; SELF_HOSTING_PLAN §14): klk's checker for patterns, `match`/`if let`/`while let`/let-else, exhaustiveness (cover.kl, coverage.rs's port with witnesses and the step limit), tuples, labelled blocks, ranges, Try, Option/Result, variants, f64, consts and globals with dependency order, non-literal array lengths, unions, `as E`/from_int, C varargs, for patterns, range loops, intrinsics' constants, and the check-side passes missing_methods, impl_method_wheres, impl_rules; the oracle's hirform BUILT = 'b2' (any b2 pend fails):
+  - **the built review** (~/.cache/kl-sh2b2-review/review.md): 0 BLOCKER, 1 MAJOR (tags.py's c rule for `Call`/`FuncRef` ran past the call, so mutant Q, every `?` pended c, passed in 631 of 653), 3 MINOR, 3 NIT; verdict approve after MAJOR 1; the fix is the reviewer's strict pattern, checked by the supervisor (Q now fails widely, gate green);
+  - **the gate at 67d1f8b** (builder's full run, --coverage-exit): 57,915 comparisons, every form equal but KNOWN cm8000/cm12000 ast; hir 517,510 functions the same, 0 differ, 0 pending wrongly, pending SH4b 1,523, c 319,812, d 50,859, none b2;
+  - **after the merge** (main's klc): klk builds, 21 tests, fmt clean; sigs and hir (no mutants) 6,746 inputs equal, 410,812 functions the same, 0 pending wrongly; `stages.py lower --every 5 --seeds 1,2` 685 compared, 0 differ;
+  - **decided by Claude, for Graham** (§14): pending globals gated by line tags, sites and declaration source; a function may pend the step of a pending global it uses; "associated constant isn't a constant here" → c; atomic calls → SH4b only on `shared` receivers; Pend.Const left as b2 (fails loudly); coverage speed and frame sizes deferred to SH4's speed work.
+
+- **SH3b merged 2026-12-10** (main merged sh3b-fix 6487339: SH3b 3a368c1 and its fix; SELF_HOSTING_PLAN §24): klk's drops pass, hook B → C — klk/hoist.kl (hoist.rs), klk/holders.kl (own.rs's holder_info and StaticStrs), klk/drops.kl (borrow.rs's Builder drop half, drops.rs's analyse/decide/apply/number_exits, AD35), `klk stage drops --from-dump B`, the gate `stages.py drops` (C compared whole, pending functions' plans too, only their holder fields masked; sh5-f8/sh5-r9/sh5-own checked per function against B):
+  - **the built review and fix check** (~/.cache/kl-sh3b-review/review.md): round 1 0 BLOCKER, 0 MAJOR, 3 MINOR (pending plans not compared, sh5-own per program; thin coverage of five behaviours; records), 3 NIT; fix check: nothing open, verdict mergeable; 16 of 18 review mutants fail (2 equivalent), plus `ownall`; the tempwb rule shown unreachable (instrumented klk, 7,284 jobs);
+  - **the gate**: full run 5,242 programs reach B, 0 differ, all 481 pending functions' plans equal klc's; klk's own source byte-identical at C, nothing pending (so nothing in klk is F8 or R9);
+  - **after the merge** (with SH2b2, main's klc): klk builds, 21 tests, fmt clean; `stages.py drops --every 5 --seeds 1,2` 868 ok, 0 differ; `lower --every 5` 690 compared, 0 differ; hir (no mutants) 6,746 inputs equal, 0 pending wrongly;
+  - **decided by Claude, for Graham** (§24): the pending reason `sh5-own` (functions using an Own admission's call regions, which the dump omits; 179 of 349,883 builder runs).
 
 ## 2. Open: the language
 
