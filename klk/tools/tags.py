@@ -243,10 +243,14 @@ def no_bodies(src):
 
 # ---- fns --------------------------------------------------------------------------
 
+# (A call or function value with type arguments, `name <T>`: the lazy
+# part stays inside the call's own head, `(Call :TYPE @a-b name <...`, so
+# a later `<arm` or `?`'s match doesn't count; the SH2b2 built review's
+# MAJOR 1.)
 FN_RULES = [
     ('SH4b', re.compile(r'dyn |erased |\((?:Unsize|DynCall|RegRead|RegWrite|RegCompound|RegWait|Atomic|IrqDisable|IrqRestore|WaitShared|WaitPoll) |abi Intrinsic')),
     ('d', re.compile(r'\{closure[ #]|\$prelude\.Fn(?:Mut|Once)?::call(?:_mut|_once)? |\$iter\.\w+_of |\$iter\.Bytes::of |"it\$"|::collect |::sort|\.sort')),
-    ('c', re.compile(r' tparams \[(?!\])|\bS\[(?!Range(?:Inclusive)?<)[^\]\[<(]*<|\(AssocConst |\(Call :.*? @\d+-\d+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :.*? @\d+-\d+ \S+ <[^>]| Formatter\(')),
+    ('c', re.compile(r' tparams \[(?!\])|\bS\[(?!Range(?:Inclusive)?<)[^\]\[<(]*<|\(AssocConst |\(Call :(?:(?! @\d+-\d+ ).)*? @\d+-\d+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :(?:(?! @\d+-\d+ ).)*? @\d+-\d+ \S+ <[^>]| Formatter\(')),
     ('b2', re.compile(r'\{:\(\) @0-0\} \((?:Panic|Print) :! |\(Block :\S+ @\S+ \{:\S+ @0-0 \[expr \(\S+ :! |"(?:lo|hi|step)\$" |\((?:Panic|Print) :! @\S+ (?:Panic\(\d+\) )?\(Str :str @\S+ "assertion failed|\(Match |\(Variant |T\[(?:Option|Result)<|f64|\(Float|\(ForRange |Range(?:Inclusive)?<|S\[\(|\(Global |variadic true')),
 ]
 
@@ -333,7 +337,6 @@ B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
 B2_BODY = re.compile(rb'(?m)\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
                      rb'|(?:[=,:\[({;]|^)\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b|(?<=[\w)\]])\?|\bfor\b[^{\n]*\.\.')
 # `wait`, `critical` (SH4b's).
-ATOMIC_CALL = re.compile(rb'\.\s*(?:load|store|swap|compare_exchange|fetch_(?:add|sub|and|or|xor|nand|max|min))\s*\(')
 SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 
 
@@ -346,38 +349,97 @@ D_METHOD_CALL = re.compile(rb'\.(?:into_iter|iter|iter_mut|bytes|copied|cloned|s
 # klc's HIR of one called with a function value, not a closure, has no
 # closure to tag it (the SH2b1 follow-ups' full run: guide
 # 09-option-and-result_199).
-D_COMBINATOR = re.compile(rb'\.(?:map|map_or|map_or_else|map_err|and_then|or_else|unwrap_or_else|ok_or|ok_or_else|filter|is_some_and|is_none_or|is_ok_and|is_err_and|ok|err)\s*\(')
+COMBINATORS = ['map', 'map_or', 'map_or_else', 'map_err', 'and_then', 'or_else', 'unwrap_or_else', 'ok_or', 'ok_or_else', 'filter',
+               'is_some_and', 'is_none_or', 'is_ok_and', 'is_err_and', 'ok', 'err']
+D_COMBINATOR = re.compile(rb'\.(?:' + '|'.join(COMBINATORS).encode() + rb')\s*\(')
 
 
-def global_source_tags(text, lo, init_hi=0):
-    """A top-level variable's tags from its declaration's source (from its
-    name, byte `lo` of the program's main file, to the next `;` or the end
-    of its value, `init_hi`), for one
-    klc's line can't show (a value it refused is `{error}`; a type naming
-    an unknown trait is `{error}` too): SH4b for a `dyn`, d for a closure
-    or a D_COMBINATOR call, c for a trait's method called. (Decided by
-    Claude, for Graham to review; SH2b2.)"""
+def combinator_rx(inherent):
+    """D_COMBINATOR less the names the program's own types have as
+    inherent functions (`Grid.map`: not a combinator; the SH2b2 built
+    review's MINOR 1). None when none is left."""
+    names = [n for n in COMBINATORS if n not in inherent]
+    return re.compile(rb'\.(?:' + '|'.join(names).encode() + rb')\s*\(') if names else None
+
+
+def inherent_names(text):
+    """The names of the program's own types' inherent functions
+    (`Shape::area`: hook A's `"Type::f"` keys)."""
+    return {k.rsplit('::', 1)[1][:-1] for k, _ in fn_blocks(text) if re.fullmatch(r'"[A-Za-z_]\w*::\w+"', k)}
+
+
+def atomic_rx_of(src):
+    """An atomic operation on a `shared` variable by name (`count.load(..)`,
+    check.rs `atomic`: SH4b's), or None for a program without one. (Not any
+    `.swap(..)`: a `[dyn]T`'s isn't atomic; the SH2b2 built review's
+    MINOR 1.)"""
+    names = re.findall(rb'^\s*(?:pub\s+)?shared\s+(?:var|let)\s+(\w+)', src, re.M)
+    if not names:
+        return None
+    return re.compile(rb'(?<![\w.])(?:\w+\s*\.\s*)?(?:' + b'|'.join(re.escape(n) for n in sorted(set(names))) + rb')\s*\.\s*(?:load|store|swap|compare_exchange|fetch_(?:add|sub|and|or|xor|nand|max|min))\s*\(')
+
+
+def program_files(text):
+    """The program's main file's text, and its other modules' (the
+    files beside a `main.kl`), from klc's `file` line."""
     m = re.match(r'file (\S+)\n', text)
     if not m:
-        return set()
+        return None, []
     try:
         src = open(os.path.join(REPO, m.group(1)), 'rb').read()
     except OSError:
+        return None, []
+    others = []
+    d = os.path.dirname(os.path.join(REPO, m.group(1)))
+    if os.path.basename(m.group(1)) == 'main.kl':
+        for x in sorted(os.listdir(d)):
+            if x.endswith('.kl') and x != 'main.kl':
+                try:
+                    others.append(open(os.path.join(d, x), 'rb').read())
+                except OSError:
+                    pass
+    return src, others
+
+
+def global_source_tags(text, name, lo, hi, init_hi=0):
+    """A top-level variable's tags from its declaration's source (from its
+    name, bytes `lo`..`hi` of the program, to the next `;` or the end of
+    its value, `init_hi`), for one klc's line can't show (a value it
+    refused is `{error}`; a type naming an unknown trait is `{error}` too):
+    SH4b for a `dyn`, d for a closure or a combinator call, c for a trait's
+    method called. A variable of another module is found in its file by
+    its name, as a function's is (the SH2b2 built review's MINOR 2).
+    (Decided by Claude, for Graham to review; SH2b2.)"""
+    src, others = program_files(text)
+    if src is None:
         return set()
-    if not (0 <= lo <= len(src)):
-        return set()
-    hi = src.find(b';', lo)
-    if hi < 0:
-        hi = len(src)
+    short = name.rsplit('.', 1)[-1].encode()
+    if not (0 <= lo <= hi <= len(src) and src[lo:hi] == short):
+        found = None
+        for text_ in others:
+            for fm in re.finditer(rb'\b(?:let|var)\s+(' + re.escape(short) + rb')\b', text_):
+                found = (text_, fm.start(1))
+                break
+            if found:
+                break
+        if not found:
+            return set()
+        shift = found[1] - lo
+        src, lo, init_hi = found[0], lo + shift, (init_hi + shift if init_hi else 0)
+    end = src.find(b';', lo)
+    if end < 0:
+        end = len(src)
     # (Or to the end of its value, which may hold `;`s: a block.)
-    hi = max(hi, min(init_hi, len(src)))
-    v = src[lo:hi]
+    end = max(end, min(init_hi, len(src)))
+    v = src[lo:end]
+    inherent = inherent_names(text)
     t = set()
     if re.search(rb'(?<![\w])dyn\s', v):
         t.add('SH4b')
-    if re.search(rb'(?:^|[(,=\s])(?:move\s*)?\|[^|]*\|', v) or D_COMBINATOR.search(v):
+    comb = combinator_rx(inherent)
+    if re.search(rb'(?:^|[(,=\s])(?:move\s*)?\|[^|]*\|', v) or (comb and comb.search(v)):
         t.add('d')
-    methods = set(re.findall(r'^  method "(\w+)" ', text, re.M))
+    methods = set(re.findall(r'^  method "(\w+)" ', text, re.M)) - inherent
     if any(x.decode() in methods for x in re.findall(rb'\.\s*(\w+)\s*\(', v)):
         t.add('c')
     return t
@@ -465,7 +527,8 @@ def source_tags(text):
     # program with `shared` variables: klc's HIR shows `{error}` when it
     # refuses one's arguments. (Decided by Claude, for Graham to review;
     # SH2b2's full run.)
-    atomic_rx = ATOMIC_CALL if re.search(rb'^\s*(?:pub\s+)?shared\s+(?:var|let)\b', src, re.M) else None
+    atomic_rx = atomic_rx_of(src)
+    comb_rx = combinator_rx(inherent)
     sig_fns = set()
     dyn_fns = set()
     bodies = {}
@@ -508,7 +571,7 @@ def source_tags(text):
             out[k] = out.get(k, set()) | {'c'}
         if CLOSURE.search(src[brace:c]):
             out[k] = out.get(k, set()) | {'d'}
-        if D_METHOD_CALL.search(src[brace:c]) or D_COMBINATOR.search(src[brace:c]):
+        if D_METHOD_CALL.search(src[brace:c]) or (comb_rx and comb_rx.search(src[brace:c])):
             out[k] = out.get(k, set()) | {'d'}
         # (An `impl`'s methods: `impl#N` is the `impl`'s offset, and its
         # header is part of their signatures.)
