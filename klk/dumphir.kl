@@ -1662,8 +1662,23 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             pr_opt(o, c, x);
         }
         hir.ExprKind.Continue(k, exit) => append(o, " ", k, " x", exit),
-        hir.ExprKind.FloatOp(_, xs) => {
-            append(o, " ?");
+        hir.ExprKind.FloatOp(op, xs) => {
+            // (klc: the variant's Debug name, the method's name camel-cased.)
+            append(o, " ");
+            let n = op.name();
+            var up = true;
+            for i in 0..n.len {
+                let ch = n[i];
+                if ch == '_' {
+                    up = true;
+                } else if up && ch >= 'a' && ch <= 'z' {
+                    diag.push_byte(o, ch - 32);
+                    up = false;
+                } else {
+                    diag.push_byte(o, ch);
+                    up = false;
+                }
+            }
             pr_list(o, c, xs);
         }
         hir.ExprKind.DynCall(_, _, xs, _) => {
