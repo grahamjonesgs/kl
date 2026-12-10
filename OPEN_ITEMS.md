@@ -3133,6 +3133,8 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     out with `take`; klk/lexer.kl `Lexer`, klk/parser.kl `parse`).
 17. **No `[dyn]` literal with elements** (`vec![..]`): `var v: [dyn]i64 = [3, 1, 0]` is refused.
     Workarounds: `append(&v, a, b, c)`, or a fixed array and `v.extend_from_slice(a[..])`.
+    (SH3b met it again for a `[dyn]fn` field: klk/drops.kl's `Outlined` table is a `[38]fn` and a
+    `[14]fn` instead, whose length the dispatch knows anyway.)
 18. **No `include_str`**: klk reads klc's library texts at run time from a directory (`--lib`,
     `KLK_LIB`, else `lib`; klk/main.kl). SH4 (klk builds itself and its programs) needs one of
     `include_str` or a pinned library path (SELF_HOSTING_PLAN §4 SH4).
@@ -3239,6 +3241,9 @@ klc wasn't changed:
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
     (`types` and `wide` as locals are item 29's.)
+41. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
+    answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
+    `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:

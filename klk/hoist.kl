@@ -1,0 +1,591 @@
+//! hoist.rs (SH3b): owners lent out of an `if`, `match` or block
+//! (milestone A, plan §27.19).
+//!
+//! An `if`, `match` or block whose value is a view, and whose branches make
+//! an owner and lend it, would drop that owner at the end of its branch,
+//! before the view is used. Each such owner is kept in a hidden local made
+//! empty before the construct: `{ let lent$ = []; if c { lent$ =
+//! format(a); lent$[..] } else { "-" } }`; for a `let`'s value, a local of
+//! the `let`'s block (`let$tmp`).
+//!
+//! klc rewrites the tree in place (by address); here a node that moves
+//! goes to a new id and its old id holds what replaced it, so the sets
+//! keyed by id answer as klc's keyed by address do.
+
+use collections;
+use types.{Type, View};
+use hir.{Program, Expr, ExprKind, Stmt, Local, PLAN_NONE};
+use hir;
+
+/// Where the value of a construct's branch comes from, by its root.
+enum Root {
+    /// A place that outlives the construct: read in place.
+    Outer,
+    /// A local the construct declares (or a part of one), or a part of a
+    /// temporary: dropped before the value is used.
+    Dropped,
+    /// A value made there, whole.
+    Fresh,
+    /// A value that owns nothing, or never comes.
+    Nothing,
+}
+
+struct Val {
+    e: i64,
+    r: Root,
+}
+
+pub fn hoist_lends(p: *Program) {
+    for id in 0..p.funcs.len {
+        if p.funcs[id].bodiless() {
+            continue;
+        }
+        hoist_func(p, id);
+    }
+}
+
+fn hoist_func(p: *Program, f: i64) {
+    let body = p.funcs[f].body;
+    var inner: collections.HashSet<i64> = collections.HashSet.new();
+    var skip: collections.HashSet<i64> = collections.HashSet.new();
+    var reads: collections.HashSet<i64> = collections.HashSet.new();
+    var let_values: collections.HashSet<i64> = collections.HashSet.new();
+    if let Some(t) = p.hir.blocks[body].tail {
+        skip.insert(t);
+    }
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(body, &order);
+    for k in order.iter() {
+        let k = *k;
+        if k < 0 {
+            match p.hir.stmts[-1 - k] {
+                Stmt.Let(_, x) => {
+                    let_values.insert(x);
+                }
+                _ => {}
+            }
+            continue;
+        }
+        let e = k;
+        if is_construct(p, e) {
+            tail_constructs(p, e, &inner);
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.Return(Some(x), _) => {
+                skip.insert(x);
+            }
+            ExprKind.Print(xs, _) => {
+                for x in p.hir.items(xs) {
+                    reads.insert(x);
+                }
+            }
+            ExprKind.Equal(_, a, b) => {
+                reads.insert(a);
+                reads.insert(b);
+            }
+            ExprKind.Order(_, a, b) => {
+                reads.insert(a);
+                reads.insert(b);
+            }
+            ExprKind.Cmp(_, a, b) => {
+                reads.insert(a);
+                reads.insert(b);
+            }
+            ExprKind.Panic(x) => {
+                reads.insert(x);
+            }
+            ExprKind.Clone(x) => {
+                reads.insert(x);
+            }
+            ExprKind.Append(q, xs) => {
+                if ptr_to_string(p, p.hir.exprs[q].ty) {
+                    for x in p.hir.items(xs) {
+                        reads.insert(x);
+                    }
+                }
+            }
+            ExprKind.ForEach(_, seq, _) => {
+                match p.tys.ty(p.hir.exprs[seq].ty) {
+                    Type.Array(_, _) => {
+                        reads.insert(seq);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    var post: [dyn]i64 = [];
+    p.hir.post_block(body, &post);
+    for e in post.iter() {
+        let e = *e;
+        if !is_construct(p, e) || inner.contains(&e) || skip.contains(&e) {
+            continue;
+        }
+        var found: [dyn]i64 = [];
+        let ety = p.hir.exprs[e].ty;
+        if e_ty_view(p, ety) {
+            var none: [dyn]i64 = [];
+            leaves(p, f, e, &none, &found);
+        } else if reads.contains(&e) && p.tys.owns(ety) {
+            var vals: [dyn]Val = [];
+            var none: [dyn]i64 = [];
+            values(p, f, e, &none, &vals);
+            var any = false;
+            for v in vals.iter() {
+                if !is_root(v.r, Root.Fresh) {
+                    any = true;
+                }
+            }
+            if any {
+                for v in vals.iter() {
+                    if !is_root(v.r, Root.Outer) {
+                        found.push(v.e);
+                    }
+                }
+            }
+        }
+        if found.len == 0 {
+            continue;
+        }
+        let extended = let_values.contains(&e);
+        var lets: [dyn]i64 = [];
+        for leaf in found.iter() {
+            let leaf = *leaf;
+            let span = p.hir.exprs[leaf].span;
+            let id = rewrite(p, f, leaf, extended);
+            let ty = p.funcs[f].locals[id].ty;
+            let kind = if p.tys.is_growable(ty) { ExprKind.EmptyGrowable } else { ExprKind.Null };
+            let ev = p.hir.expr(kind, ty, span);
+            lets.push(p.hir.stmt(Stmt.Let(id, ev)));
+        }
+        let span = p.hir.exprs[e].span;
+        let c = p.hir.expr(p.hir.exprs[e].kind, ety, span);
+        let l = p.hir.list(lets[..]);
+        let b = p.hir.block(l, Some(c), ety);
+        p.hir.exprs[e] = Expr { kind: ExprKind.Block(b), ty: ety, span: span };
+    }
+    // A `let`'s value: its hidden locals are the `let`'s block's (the
+    // lifetime extension of AD6, through branches).
+    lets_of_block(p, f, body);
+    var post2: [dyn]i64 = [];
+    p.hir.post_block(body, &post2);
+    for e in post2.iter() {
+        let e = *e;
+        match p.hir.exprs[e].kind {
+            ExprKind.Block(b) => lets_of_block(p, f, b),
+            ExprKind.Loop(b) => lets_of_block(p, f, b),
+            ExprKind.While(_, b) => lets_of_block(p, f, b),
+            ExprKind.ForRange(_, _, _, _, b) => lets_of_block(p, f, b),
+            ExprKind.ForEach(_, _, b) => lets_of_block(p, f, b),
+            ExprKind.ForEachRef(_, _, b, _) => lets_of_block(p, f, b),
+            ExprKind.If(_, b, _) => lets_of_block(p, f, b),
+            ExprKind.RegWait(w) => {
+                if p.hir.waits[w].within.is_some() {
+                    lets_of_block(p, f, p.hir.waits[w].within_block);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn is_root(a: Root, b: Root) -> bool {
+    (a as i64) == (b as i64)
+}
+
+fn ptr_to_string(p: *Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Ptr(e, _) => match p.tys.ty(e) {
+            Type.String => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn is_never(p: *Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Never => true,
+        _ => false,
+    }
+}
+
+fn own_ptr(p: *Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Ptr(_, View.Own) => true,
+        _ => false,
+    }
+}
+
+fn is_construct(p: *Program, e: i64) -> bool {
+    match p.hir.exprs[e].kind {
+        ExprKind.If(_, _, _) => true,
+        ExprKind.Match(_, _) => true,
+        ExprKind.Block(_) => true,
+        _ => false,
+    }
+}
+
+/// The `let`s of block `b`'s statements, pushed to `inner`.
+fn block_lets(p: *Program, b: i64, inner: *[dyn]i64) {
+    for s in p.hir.items(p.hir.blocks[b].stmts) {
+        match p.hir.stmts[s] {
+            Stmt.Let(id, _) => inner.push(id),
+            _ => {}
+        }
+    }
+}
+
+fn arm_binds(p: *Program, a: i64, inner: *[dyn]i64) {
+    for q in p.hir.items(p.hir.arms[a].pats) {
+        for id in p.hir.binds(q) {
+            inner.push(id);
+        }
+    }
+}
+
+/// The values on the way to the value of `e` (through block tails, `if`
+/// branches and `match` arms), each with where it comes from.
+fn values(p: *Program, f: i64, e: i64, inner: *[dyn]i64, out: *[dyn]Val) {
+    let n = inner.len;
+    if !is_construct(p, e) {
+        let r = root_kind(p, e, inner[..]);
+        if !is_root(r, Root.Nothing) {
+            out.push(Val { e: e, r: r });
+        }
+        return;
+    }
+    match p.hir.exprs[e].kind {
+        ExprKind.Block(b) => {
+            block_lets(p, b, inner);
+            if let Some(t) = p.hir.blocks[b].tail {
+                values(p, f, t, inner, out);
+            }
+        }
+        ExprKind.If(_, then, els) => {
+            block_lets(p, then, inner);
+            if let Some(t) = p.hir.blocks[then].tail {
+                values(p, f, t, inner, out);
+            }
+            inner.truncate(n);
+            if let Some(x) = els {
+                values(p, f, x, inner, out);
+            }
+        }
+        ExprKind.Match(_, arms) => {
+            for a in p.hir.items(arms) {
+                arm_binds(p, a, inner);
+                values(p, f, p.hir.arms[a].body, inner, out);
+                inner.truncate(n);
+            }
+        }
+        _ => {}
+    }
+    inner.truncate(n);
+}
+
+/// The value under `x`'s fields, elements and boxes.
+fn root(p: *Program, x: i64) -> i64 {
+    match p.hir.exprs[x].kind {
+        ExprKind.Field(b, _) => root(p, b),
+        ExprKind.Index(b, _) => root(p, b),
+        ExprKind.Deref(b) => {
+            if own_ptr(p, p.hir.exprs[b].ty) {
+                return root(p, b);
+            }
+            x
+        }
+        _ => x,
+    }
+}
+
+/// Where the value `x` comes from (`Root`), on a way that declares the
+/// locals `inner`.
+fn root_kind(p: *Program, x: i64, inner: []const i64) -> Root {
+    let xt = p.hir.exprs[x].ty;
+    if !p.tys.owns(xt) || is_never(p, xt) {
+        return Root.Nothing;
+    }
+    let r = root(p, x);
+    if !p.tys.owner_value(p.hir.exprs[r].ty) {
+        // Under a view or a raw pointer: what it points to outlives this.
+        return if r == x { Root.Nothing } else { Root.Outer };
+    }
+    match p.hir.exprs[r].kind {
+        ExprKind.Local(id) => {
+            for l in inner.iter() {
+                let l = *l;
+                if l == id {
+                    return Root.Dropped;
+                }
+            }
+            Root.Outer
+        }
+        ExprKind.Global(_) => Root.Outer,
+        ExprKind.Index(_, _) => Root.Outer,
+        ExprKind.Deref(_) => Root.Outer,
+        ExprKind.Field(_, _) => Root.Outer,
+        ExprKind.Null => Root.Nothing,
+        ExprKind.EmptyGrowable => Root.Nothing,
+        _ => if r == x { Root.Fresh } else { Root.Dropped },
+    }
+}
+
+/// The constructs on the way to `e`'s value, other than `e`.
+fn tail_constructs(p: *Program, e: i64, out: *collections.HashSet<i64>) {
+    match p.hir.exprs[e].kind {
+        ExprKind.Block(b) => {
+            if let Some(t) = p.hir.blocks[b].tail {
+                tail_each(p, t, out);
+            }
+        }
+        ExprKind.If(_, then, els) => {
+            if let Some(t) = p.hir.blocks[then].tail {
+                tail_each(p, t, out);
+            }
+            if let Some(x) = els {
+                tail_each(p, x, out);
+            }
+        }
+        ExprKind.Match(_, arms) => {
+            for a in p.hir.items(arms) {
+                tail_each(p, p.hir.arms[a].body, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn tail_each(p: *Program, x: i64, out: *collections.HashSet<i64>) {
+    if is_construct(p, x) {
+        out.insert(x);
+        tail_constructs(p, x, out);
+    }
+}
+
+/// The lends on the way to the value of `e` whose owner would be dropped
+/// before the value is used.
+fn leaves(p: *Program, f: i64, e: i64, inner: *[dyn]i64, out: *[dyn]i64) {
+    let ety = p.hir.exprs[e].ty;
+    let leaf = match p.hir.exprs[e].kind {
+        ExprKind.Retype(x) => lent(p, e_ty_view(p, ety), x, inner[..]),
+        ExprKind.Slice(x, None, None, false) => lent(p, e_ty_view(p, ety), x, inner[..]),
+        _ => false,
+    };
+    if leaf {
+        out.push(e);
+        return;
+    }
+    let n = inner.len;
+    match p.hir.exprs[e].kind {
+        // A trait object view of a lend (milestone Y, YD49): through it.
+        ExprKind.Unsize(x) => {
+            if p.tys.is_view(ety) {
+                leaves(p, f, x, inner, out);
+            }
+        }
+        ExprKind.Block(b) => {
+            block_lets(p, b, inner);
+            if let Some(t) = p.hir.blocks[b].tail {
+                leaves(p, f, t, inner, out);
+            }
+        }
+        ExprKind.If(_, then, els) => {
+            block_lets(p, then, inner);
+            if let Some(t) = p.hir.blocks[then].tail {
+                leaves(p, f, t, inner, out);
+            }
+            inner.truncate(n);
+            if let Some(x) = els {
+                leaves(p, f, x, inner, out);
+            }
+        }
+        ExprKind.Match(_, arms) => {
+            for a in p.hir.items(arms) {
+                arm_binds(p, a, inner);
+                leaves(p, f, p.hir.arms[a].body, inner, out);
+                inner.truncate(n);
+            }
+        }
+        _ => {}
+    }
+    inner.truncate(n);
+}
+
+fn e_ty_view(p: *Program, t: i64) -> bool {
+    p.tys.view_like(t) && !p.tys.is_raw(t)
+}
+
+/// Is `x` (lent as a view when `view`) an owner that the way to the value
+/// would drop?
+fn lent(p: *Program, view: bool, x: i64, inner: []const i64) -> bool {
+    if !view || !p.tys.is_owner(p.hir.exprs[x].ty) {
+        return false;
+    }
+    let r = root_kind(p, x, inner);
+    is_root(r, Root.Dropped) || is_root(r, Root.Fresh)
+}
+
+/// The value `leaf` is kept in a new hidden local: the root of its value
+/// is moved there first, `{ lent$ = r; leaf }` with `r` replaced by
+/// `lent$` (and so is every use of `r` in it, when `r` is a local). The
+/// local's id.
+fn rewrite(p: *Program, f: i64, leaf: i64, extended: bool) -> i64 {
+    let lspan = p.hir.exprs[leaf].span;
+    let lty = p.hir.exprs[leaf].ty;
+    var x = leaf;
+    match p.hir.exprs[leaf].kind {
+        ExprKind.Retype(y) => {
+            if !is_never(p, lty) && leaf_is_lend(p, lty, y) {
+                x = y;
+            }
+        }
+        ExprKind.Slice(y, _, _, _) => {
+            if !is_never(p, lty) && leaf_is_lend(p, lty, y) {
+                x = y;
+            }
+        }
+        _ => {}
+    }
+    // The value itself when it can move out of what holds it; else its
+    // root. A `let`'s keeps a temporary root.
+    let rx = root(p, x);
+    let temp_root = match p.hir.exprs[rx].kind {
+        ExprKind.Local(_) => false,
+        _ => true,
+    };
+    let r = if movable(p, x) && !(extended && temp_root) { x } else { root(p, x) };
+    let ty = p.hir.exprs[r].ty;
+    let span = p.hir.exprs[r].span;
+    let id = p.funcs[f].locals.len;
+    p.funcs[f].locals.push(Local { name: format("lent$"), ty: ty, span: span, param: false });
+    let value = p.hir.expr(p.hir.exprs[r].kind, ty, span);
+    p.hir.exprs[r] = Expr { kind: ExprKind.Local(id), ty: ty, span: span };
+    match p.hir.exprs[value].kind {
+        ExprKind.Local(old) => {
+            var sub: [dyn]i64 = [];
+            p.hir.post_expr(leaf, &sub);
+            for y in sub.iter() {
+                let y = *y;
+                match p.hir.exprs[y].kind {
+                    ExprKind.Local(l) => {
+                        if l == old {
+                            p.hir.exprs[y].kind = ExprKind.Local(id);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    let lend = p.hir.expr(p.hir.exprs[leaf].kind, lty, lspan);
+    let target = p.hir.expr(ExprKind.Local(id), ty, span);
+    let st = p.hir.stmt(Stmt.Assign(target, value, PLAN_NONE));
+    let sl = p.hir.list([st][..]);
+    let b = p.hir.block(sl, Some(lend), lty);
+    p.hir.exprs[leaf] = Expr { kind: ExprKind.Block(b), ty: lty, span: lspan };
+    id
+}
+
+/// Can the value `x` move out of what holds it: through fields (and
+/// boxes) of values without a `Drop`, not through an element?
+fn movable(p: *Program, x: i64) -> bool {
+    match p.hir.exprs[x].kind {
+        ExprKind.Field(b, _) => !p.tys.has_drop(p.hir.exprs[b].ty) && movable(p, b),
+        ExprKind.Deref(b) => {
+            if own_ptr(p, p.hir.exprs[b].ty) {
+                return movable(p, b);
+            }
+            true
+        }
+        ExprKind.Index(_, _) => false,
+        _ => true,
+    }
+}
+
+/// Is a `Retype`/`Slice` of `x`, of type `t`, a lend (a view of an owner)?
+fn leaf_is_lend(p: *Program, t: i64, x: i64) -> bool {
+    !p.tys.is_raw(t) && p.tys.is_owner(p.hir.exprs[x].ty) && p.tys.is_view(t)
+}
+
+/// The hidden block `hoist_func` made around a `let`'s value: its `lent$`
+/// locals become the block's (`let$tmp`), before the `let`.
+fn lets_of_block(p: *Program, f: i64, b: i64) {
+    var stmts = p.hir.items(p.hir.blocks[b].stmts);
+    var changed = false;
+    var i = 0;
+    while i < stmts.len {
+        let s = stmts[i];
+        var lid = -1;
+        var x = -1;
+        match p.hir.stmts[s] {
+            Stmt.Let(l, v) => {
+                lid = l;
+                x = v;
+            }
+            _ => {}
+        }
+        if x < 0 {
+            i += 1;
+            continue;
+        }
+        var hb = -1;
+        match p.hir.exprs[x].kind {
+            ExprKind.Block(h) => hb = h,
+            _ => {}
+        }
+        if hb < 0 {
+            i += 1;
+            continue;
+        }
+        let inner = p.hir.items(p.hir.blocks[hb].stmts);
+        var ours = inner.len > 0;
+        for t in inner.iter() {
+            let t = *t;
+            match p.hir.stmts[t] {
+                Stmt.Let(id, _) => {
+                    if p.funcs[f].locals[id].name != "lent$" {
+                        ours = false;
+                    }
+                }
+                _ => ours = false,
+            }
+        }
+        let tail = p.hir.blocks[hb].tail;
+        if !ours || tail.is_none() {
+            i += 1;
+            continue;
+        }
+        let c = tail.unwrap();
+        let no: [dyn]i64 = [];
+        p.hir.blocks[hb].stmts = p.hir.list(no[..]);
+        p.hir.blocks[hb].tail = None;
+        p.hir.stmts[s] = Stmt.Let(lid, c);
+        for t in inner.iter() {
+            let t = *t;
+            match p.hir.stmts[t] {
+                Stmt.Let(id, _) => p.funcs[f].locals[id].name = format("let$tmp"),
+                _ => {}
+            }
+        }
+        var next: [dyn]i64 = [];
+        for j in 0..i {
+            next.push(stmts[j]);
+        }
+        for t in inner.iter() {
+            let t = *t;
+            next.push(t);
+        }
+        for j in i..stmts.len {
+            next.push(stmts[j]);
+        }
+        stmts = next;
+        changed = true;
+        i += inner.len + 1;
+    }
+    if changed {
+        p.hir.blocks[b].stmts = p.hir.list(stmts[..]);
+    }
+}

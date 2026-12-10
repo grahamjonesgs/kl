@@ -12,6 +12,7 @@ use symtab.{Syms};
 use paths;
 use hirio;
 use lower;
+use drops;
 use lexer;
 use dump;
 use ast;
@@ -328,12 +329,80 @@ fn dump_raw(args: []const str) {
     }
 }
 
+fn prefix_is(s: str, p: str) -> bool {
+    s.len >= p.len && s[0..p.len] == p
+}
+
+/// Had klc errors at hook B (the first `at-hook diagnostics` of the
+/// tail's `diag` lines)?
+fn b_errors(d: *hirio.Dump) -> bool {
+    var k = 0;
+    for l in d.tail.iter() {
+        if prefix_is(l[..], "diag ") {
+            if k < d.at_diags {
+                // `diag LO HI SEVERITY ...`.
+                var i = 0;
+                var words = 0;
+                while i < l.len && words < 3 {
+                    if l[i] == 32 {
+                        words += 1;
+                    }
+                    i += 1;
+                }
+                if prefix_is(l[i..], "error ") {
+                    return true;
+                }
+            }
+            k += 1;
+        }
+    }
+    false
+}
+
+/// The dump at hook C made from the one at B: its hook, the diagnostics
+/// klc had there (the tail's `phases` line), and the tail without the
+/// builder's `inputs` lines (B's alone).
+fn stage_c(d: *hirio.Dump) {
+    d.at = format("C");
+    var tail: [dyn]String = [];
+    for l in d.tail.iter() {
+        if prefix_is(l[..], "inputs ") {
+            continue;
+        }
+        if prefix_is(l[..], "phases B ") {
+            // `phases B n C n D n`: the fifth word.
+            var i = 0;
+            var words = 0;
+            while i < l.len && words < 4 {
+                if l[i] == 32 {
+                    words += 1;
+                }
+                i += 1;
+            }
+            var n = 0;
+            var any = false;
+            while i < l.len && l[i] >= 48 && l[i] <= 57 {
+                n = n * 10 + (l[i] - 48) as i64;
+                any = true;
+                i += 1;
+            }
+            if any {
+                d.at_diags = n;
+            }
+        }
+        tail.push(l.clone());
+    }
+    d.tail = tail;
+}
+
 /// `klk stage drops|mono|lower --from-dump X [--scramble SEED]` (SH3's
 /// stage mode, design §3): a stage run on klc's dump at its hook (B, C,
 /// D). `lower` (SH3d1) prints the module's IR on stdout and a line
 /// `pending ... REASON` on stderr for each function left to SH3d2 or SH4b;
-/// `drops` and `mono` come with SH3b and SH3c: until then each reads its
-/// dump and says it isn't built (exit 3).
+/// `drops` (SH3b) prints the dump at hook C made from klc's at B (each
+/// function's builder inputs and the pending ones on stderr); `mono` comes
+/// with SH3c: until then it reads its dump and says it isn't built
+/// (exit 3).
 fn stage(args: []const str) {
     if args.len < 3 {
         usage_raw();
@@ -363,6 +432,25 @@ fn stage(args: []const str) {
         var d2 = d;
         let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], d2.test);
         print(ir);
+        return;
+    }
+    if s == "drops" {
+        var d2 = d;
+        let errs = b_errors(&d2);
+        if errs {
+            // (klc stops: own.rs and borrow.rs run on a program with
+            // errors only to add none of their own, and hook C isn't
+            // reached.)
+            d2.reached = false;
+        } else {
+            var n = d2.inst_regions;
+            d2.prog = drops.run(take(&d2.prog), &n);
+            d2.inst_regions = n;
+        }
+        stage_c(&d2);
+        var out: String = [];
+        hirio.write(&out, &d2);
+        print(out);
         return;
     }
     os.eprint(format("klk stage ", s, ": not built yet (", step, ")\n"));
