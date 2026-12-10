@@ -4937,6 +4937,36 @@ impl Ck {
         false
     }
 
+    /// `trait_named_const`, less the traits no `impl` implements (each
+    /// refused, say): a concrete built-in type (`Option<str>`, a tuple)
+    /// has a trait's method only through an `impl` (no blanket `impl`s in
+    /// Kl), so klc's own message then stands. (The SH2b1 follow-ups' full
+    /// run: u03_impl_on_option, u04_impl_on_tuple.)
+    fn trait_named_live(self, n: str) -> bool {
+        for t in 0..self.g.tys.traits.defs.len {
+            var named = false;
+            for m in self.g.tys.traits.defs[t].methods.iter() {
+                if m.name == n {
+                    named = true;
+                }
+            }
+            for c in self.g.tys.traits.defs[t].consts.iter() {
+                if c.name == n {
+                    named = true;
+                }
+            }
+            if !named {
+                continue;
+            }
+            for im in self.g.tys.traits.impls.iter() {
+                if im.trait_ == t {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn field(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
         // Only this access is the place written (milestone Q2).
         let store = self.union_store;
@@ -5090,15 +5120,17 @@ impl Ck {
                     }
                     return self.mk(hir.ExprKind.Field(b, found), t, span);
                 }
-                if call {
-                    self.pending("c");
-                    return self.err(span);
-                }
                 let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
                 let nf = self.g.tys.structs[id].fields.len;
+                // (A tuple's message comes first: no methods are listed.)
                 if self.g.tys.structs[id].tuple {
                     let which = if nf == 1 { format("`.0`") } else { format("`.0` to `.", nf - 1, "`") };
                     self.error(field.span, format("the tuple ", self.g.tys.structs[id].name, " has no element `.", fname, "`: it has ", nf, " (", which, ")"));
+                    return self.err(span);
+                }
+                if call {
+                    // (`method_names`: the struct's methods, its traits' too: c's.)
+                    self.pending("c");
                     return self.err(span);
                 }
                 var fl: String = [];
@@ -7193,14 +7225,14 @@ impl Ck {
         // goes on to the traits (c's), else to the type's own message.
         if let Some((bk, _)) = self.builtin_receiver(bt) {
             let own = str_in(builtin_methods(bk)[..], mname[..]);
-            if own || is_combinator(bk, mname[..]) || !self.trait_named_const(mname[..]) {
+            if own || is_combinator(bk, mname[..]) || !self.trait_named_live(mname[..]) {
                 return self.builtin_method(b, bspan, m, args, span);
             }
             return self.pend_args("c", args, span);
         }
         if let Some(ri) = self.range_receiver(bt) {
             let own = (str_in(range_methods(ri.b)[..], mname[..]) && mname != "rev") || mname == "start" || mname == "end";
-            if own || !self.trait_named_const(mname[..]) {
+            if own || !self.trait_named_live(mname[..]) {
                 if mname == "unzip" {
                     // (`unzip_call`: collect.rs, d's.)
                     return self.pend_args("d", args, span);
@@ -7241,8 +7273,12 @@ impl Ck {
                 }
             }
         }
+        let tuple = match self.g.tys.ty(dt) {
+            Type.Struct(id) => self.g.tys.structs[id].tuple && self.g.tys.structs[id].inst.is_none(),
+            _ => false,
+        };
         if !field_fn {
-            if self.trait_named_const(mname[..]) {
+            if (!tuple && self.trait_named_const(mname[..])) || (tuple && self.trait_named_live(mname[..])) {
                 // (`trait_method_call`: traits.rs, c's.)
                 return self.pend_args("c", args, span);
             }

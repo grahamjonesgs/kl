@@ -528,6 +528,12 @@ def main():
             # reported as a timeout.)
             r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e, timeout=600)
             r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack)
+            if r2[0] == 'timeout':
+                # (Once more, with 10 minutes: the SH2b1 follow-ups' full
+                # run timed klk out on m12000.kl, which it checks in 0.02 s
+                # alone, while klc's 10-minute deep probes ran beside it.
+                # A second timeout is reported as a timeout.)
+                r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack, timeout=600)
             # (R2's tags of a built-in function klk leaves pending: from a
             # full dump, learnt once per digest.)
             if r1[0] in (0, 1) and r2[0] in (0, 1) and hirform.digests_needed(r1[1], r2[1]):

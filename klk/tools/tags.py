@@ -339,6 +339,13 @@ SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 # The iterator and closure methods klk leaves to d (check.kl's D_METHODS):
 # a refused call of one leaves only `{error}` in klc's HIR.
 D_METHOD_CALL = re.compile(rb'\.(?:into_iter|iter|iter_mut|bytes|copied|cloned|sort\w*|retain|unzip|fetch_update|rev|next_back)\s*\(')
+# (Decided by Claude, for Graham to review.) Option's and Result's
+# combinators (combinators.rs `OPTION_J`, `RESULT_J`) are SH2d's, as the
+# design places combinators.rs: klk leaves a call of one pending d, and
+# klc's HIR of one called with a function value, not a closure, has no
+# closure to tag it (the SH2b1 follow-ups' full run: guide
+# 09-option-and-result_199).
+D_COMBINATOR = re.compile(rb'\.(?:map|map_or|map_or_else|map_err|and_then|or_else|unwrap_or_else|ok_or|ok_or_else|filter|is_some_and|is_none_or|is_ok_and|is_err_and|ok|err)\s*\(')
 
 
 def source_tags(text):
@@ -461,7 +468,7 @@ def source_tags(text):
             out[k] = out.get(k, set()) | {'c'}
         if CLOSURE.search(src[brace:c]):
             out[k] = out.get(k, set()) | {'d'}
-        if D_METHOD_CALL.search(src[brace:c]):
+        if D_METHOD_CALL.search(src[brace:c]) or D_COMBINATOR.search(src[brace:c]):
             out[k] = out.get(k, set()) | {'d'}
         # (An `impl`'s methods: `impl#N` is the `impl`'s offset, and its
         # header is part of their signatures.)
