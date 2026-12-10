@@ -716,6 +716,50 @@ def raw_sections(text):
     return fns, rest
 
 
+def targs_at(t, i):
+    """The balanced `<...>` starting at `t[i]` (`t[i] == '<'`); a function
+    type's `->` isn't a bracket."""
+    d = 0
+    for j in range(i, len(t)):
+        if t[j] == '<':
+            d += 1
+        elif t[j] == '>' and t[j - 1] != '-':
+            d -= 1
+            if d == 0:
+                return t[i:j + 1]
+    return t[i:]
+
+
+def own_users(bt):
+    """The functions of a B dump that `sh5-own` may name (lt2u
+    `fill_call_regions`' keys): each callee and type arguments of a call
+    with an `Own` admission and each function value admitted so are keys; a
+    function using one (a call or function value of it) or an instance of
+    one is a user."""
+    m = re.search(r'^admitted .* own \[(.*?)\] own_values \[(.*?)\] ', bt, re.M)
+    if not m:
+        return set()
+    calls = {int(x) for x in m.group(1).split(', ') if x}
+    keys = set(re.findall(r'"(F\d+ <.*?>)"', m.group(2)))
+    fns, _ = raw_sections(bt)
+    uses = {}
+    for fid, sec in fns.items():
+        u = set()
+        for c in re.finditer(r'\((Call|FuncRef) :.*? @\d+-\d+ (F\d+) <', sec):
+            ta = targs_at(sec, c.end() - 1)
+            k = c.group(2) + ' ' + ta
+            u.add(k)
+            if c.group(1) == 'Call':
+                cid = re.match(r' c(\d+)', sec[c.end() - 1 + len(ta):])
+                if cid and int(cid.group(1)) in calls:
+                    keys.add(k)
+        im = re.search(r'^  inst (F\d+) <', sec, re.M)
+        if im:
+            u.add(im.group(1) + ' ' + targs_at(sec, im.end() - 1))
+        uses[fid] = u
+    return {fid for fid, u in uses.items() if u & keys}
+
+
 def drops(a):
     jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
     if a.guide and not a.files:
@@ -785,14 +829,16 @@ def drops(a):
                         errs.append(f'F{fid} inputs: klc {" ".join(ref_in[fid])} klk {" ".join(mine_in[fid])}')
                     else:
                         facts['inputs equal'] += 1
+                own = own_users(bt) if 'sh5-own' in pend.values() else set()
                 for fid, why in pend.items():
                     ri = ref_in.get(fid)
-                    own = rcc != 0 or re.search(rb' inst_regions [1-9]', cd) is not None
-                    ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and own))
+                    ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and fid in own))
                     if not ok:
                         errs.append(f'F{fid} pending {why}, not what B says')
                     facts['pending ' + why] += 1
                 if rcc != 0:
+                    if b'\nhook C not reached\n' not in cd or not re.search(rb'^diagnostics \d+ errors [1-9]', cd, re.M):
+                        errs.append(f'klc exit {rcc} at C without "hook C not reached" and errors')
                     if b'\nhook C not reached\n' in r.stdout:
                         # (Errors at B: klk stops there too.)
                         if r.stdout == cd:
@@ -812,11 +858,14 @@ def drops(a):
                 mf, mr = raw_sections(r.stdout.decode(errors='replace'))
                 if cr != mr:
                     errs.append('C differs outside the functions: ' + str(first_diff(cr.encode(), mr.encode())))
+                # (A pending function's plans are compared too: every one
+                # where C is reached equals klc's; only its holder fields,
+                # above, are excused.)
                 for fid in sorted(cf_):
-                    if fid in pend:
-                        continue
                     if cf_[fid] != mf.get(fid):
-                        errs.append(f'F{fid} differs: ' + str(first_diff(cf_[fid].encode(), (mf.get(fid) or '').encode())))
+                        errs.append(f'F{fid}{" (pending " + pend[fid] + ")" if fid in pend else ""} differs: ' + str(first_diff(cf_[fid].encode(), (mf.get(fid) or '').encode())))
+                    elif fid in pend:
+                        facts['pending function, plans equal'] += 1
                 facts['dump equal but pending'] += 1
         if len(outs) > 1:
             errs.append('the seeds print different dumps')

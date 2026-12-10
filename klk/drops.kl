@@ -3640,8 +3640,27 @@ impl Bd {
                     }
                 }
                 if self.local_var[b.id] >= 0 && self.local_vs[b.id] && lt != b.ty {
+                    // (borrow.rs 6861: only a `*mut` binding writes, not a
+                    // `[]mut` one, unlike `borrow`'s other callers.)
                     if let Some(pl) = pp {
-                        self.borrow(pl, lt);
+                        let write = match self.p.tys.ty(lt) {
+                            Type.Ptr(_, View.Mut) => true,
+                            _ => false,
+                        };
+                        match pl {
+                            Place.Path(p) => {
+                                self.place_ok = false;
+                                if write {
+                                    self.emit(Ev.BorrowW(p));
+                                } else {
+                                    self.here();
+                                }
+                                self.temp();
+                            }
+                            _ => {
+                                self.borrow(pl, lt);
+                            }
+                        }
                     }
                 } else if self.local_var[b.id] >= 0 {
                     if owning {
@@ -3965,8 +3984,6 @@ impl Bd {
             self.pending = format("sh5-f8");
         } else if self.r9.len > 0 {
             self.pending = format("sh5-r9");
-        } else if self.hinfo.pending.len > 0 {
-            self.pending = self.hinfo.pending.clone();
         }
         self.inputs_line(f, gate);
         let entry = self.new_block();

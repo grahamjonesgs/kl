@@ -1323,8 +1323,8 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
   - the keys of `fill_call_regions`;
   - each function's graph, analysis and decisions;
   - `apply`.
-- **Files:** klk/hoist.kl (591 lines), klk/holders.kl (745) and klk/drops.kl (5,209). That is
-  6,545 lines against the design's ≈ 5,250.
+- **Files:** klk/hoist.kl (591 lines), klk/holders.kl (745) and klk/drops.kl (5,227) at 3a368c1.
+  That is 6,563 lines against the design's ≈ 5,250. (After SH3b-fix: 591, 743 and 5,244, 6,578.)
 - **`klk stage drops --from-dump B`** prints the dump at C. On stderr it prints each function's
   builder inputs (B's `inputs` line), and `pending F<id> R` for each function left to a later
   step.
@@ -1350,6 +1350,13 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
   - a function that calls, or is an instance of, an `Own` admission's key (`sh5-own`). The
     regions `fill_call_regions` computes are SH5's records, which the dump leaves out. klk sets
     only the dump's `inst_regions` count.
+  - **`sh5-own` is a pending reason beyond Revision 1's R1** (which names only F8 and R9).
+    *Decided by Claude, for Graham to review.* The reason: the regions come from
+    `lt2u::inst_regions` (LT2u, in SH5's list), which SH3a0 left out of the dump by name, and
+    own.rs's holders read `call_sources` through them for an `Own` call (holders.kl 581). The gap is
+    real: on tests/fail/lt2_s07, klk's StaticStrs answer is `active false dynamic []` where klc's is
+    `active true dynamic [0] ...`. The count: 179 of 349,883 builder runs on the corpus. Every
+    such function where C is reached has klc's plans anyway (the gate now compares them).
   - A program with errors at B: klk prints "hook C not reached", as klc does.
 - **The stack:** the arms of `expr_kind` (14) and `rest_kind` (38) are their own functions,
   called through a table (`Outlined`). Inlined, their frames summed to ≈ 3.8 KB per level, and
@@ -1360,11 +1367,15 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
     whole, unscrambled and with seeds 1 and 2 (the same bytes each time).
   - klk's `inputs` lines are compared with B's. The holders' fields are masked only for a
     function pending SH5.
-  - Each pending reason is checked against B: `f8_fn`, the R9 list, and C's `inst_regions`.
+  - Each pending reason is checked per function against B: `f8_fn`, the R9 list, and for
+    `sh5-own` B's `admitted` line (the function calls an `own` call id's callee and type arguments,
+    or an `own_values` function value, or is an instance of one; stages.py `own_users`).
   - Where something is pending, the dump is compared section by section: everything but the
-    functions, then each function not pending.
+    functions, then each function, the pending ones too (SH3b-fix). Only a pending function's
+    holder fields in its inputs line are excused.
   - Where klc stops between B and C on errors of own.rs or borrow.rs (SH5's), only klk's run is
-    checked, plus its inputs lines when the builder ran.
+    checked, plus its inputs lines when the builder ran. The gate asserts klc's C dump there says
+    "hook C not reached" with errors.
 - **Checks:**
   - `stages.py drops` on the whole corpus, the guide's programs and stage-edge/:
     - 6,073 programs × targets. **5,230 reach B, differ 0.**
@@ -1372,7 +1383,9 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
       with something pending.
     - 54 have errors at B and are equal (C not reached). In 844, klc stops on own.rs or
       borrow.rs errors.
-    - **349,292 builder-inputs lines are equal.** 591 have their holder fields masked.
+    - **349,292 builder-inputs lines are equal.** 591 have their holder fields masked. Most are
+      trivial: 9,403 have the gate on, 255 `active true`, and only 75 a non-empty holder answer, so
+      the holders port is checked on about 130 non-trivial functions (with the review probes).
     - Pending: sh5-f8 248, sh5-own 179, sh5-r9 164.
   - **klk on itself** (klk/main.kl): **byte-identical**, nothing pending. That covers 2,805
     functions, 11.9 MB of dump, in 0.30 s and 56 MB. So nothing of klk's own source is F8 or R9
@@ -1402,7 +1415,36 @@ Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
 - **Kl limits met:**
   - A struct with a view field must be marked `<'a>` (holders' `Ss`). That is a rule.
   - `&` of a struct literal needs a `var` first. Also a rule.
-  - `str` has no `starts_with` method; `text.starts_with` does it.
-  - A `[dyn]fn` field takes no array literal, so `Outlined` uses `[38]fn` and `[14]fn`.
+  - `str` has no `starts_with` method; `text.starts_with` does it (OPEN_ITEMS §1h 41).
+  - A `[dyn]fn` field takes no array literal, so `Outlined` uses `[38]fn` and `[14]fn` (§1h 17,
+    no `[dyn]` literal with elements).
   - No `noinline` (§1h 38). The table above is the answer, as lower.kl's.
 - **Next:** SH3c (mono) is unblocked.
+
+### SH3b's built review and its fixes (SH3b-fix, 2026-12-10)
+
+The review (~/.cache/kl-sh3b-review/review.md): 0 BLOCKER, 0 MAJOR, 3 MINOR, 3 NIT; mergeable after the
+fixes. Fixed on branch `sh3b-fix` from 3a368c1:
+
+- **MINOR 1 (the gate excused what it could check):** stages.py `drops` now compares every pending
+  function's section too (only its inputs line's holder fields stay masked), and checks `sh5-own`
+  per function against B's `admitted` line (`own_users`), not per program.
+- **MINOR 2 (thin behaviours):** the review's four probes are in stage-edge/
+  (sh3b_rv_take, sh3b_rv_frames, sh3b_rv_temps, sh3b_rv_exits).
+- **MINOR 3 (records):** `sh5-own` recorded above as a decision for Graham; OPEN_ITEMS §1h item 41
+  (`starts_with`, answered by lib/text.kl) and a note on item 17 (the `[dyn]fn` table).
+- **NIT 1:** `bind`'s view branch writes only for a `*mut` binding (borrow.rs 6861), not `[]mut`.
+- **NIT 2:** the line counts above; `HolderInfo.pending` removed (never set); the gate asserts that
+  klc's C, where it stops, says "hook C not reached" with errors.
+- **NIT 3:** the inputs lines' triviality said above.
+- **Checks:** `stages.py drops` on the corpus, the guide and stage-edge/: 6,085 programs × targets,
+  **5,242 reach B, differ 0**; 4,027 byte-identical, 317 equal by sections with something pending,
+  **481 pending functions' plans equal klc's**; 349,943 inputs lines equal, 591 masked; pending
+  sh5-f8 248, sh5-own 179, sh5-r9 164, each checked per function. klk on itself byte-identical,
+  nothing pending (0.35 s, 57 MB). `klc test klk/main.kl` 21 passed; `klc fmt --check klk` clean.
+- **The review's mutants on stage-edge/ alone** (~/.cache/kl-sh3-tmp/bfix/mutate.py), unscrambled, 22 programs × target: the five
+  the review found thin are now caught by the gate's own inputs: selfscope 1, outerfirst 1,
+  exitspre 1, notake 1, breakdepth 3 (with deferlast 2). The others: nomove, stmttemp, norest and
+  noletconsume 22 each, armpart 4, nomoveout, noborroww, joinmv and noarmempty 3 each. Not caught
+  here: letfirst and hoistret (equivalent, the review's check 4) and hoistprint (caught by 6 corpus
+  programs in the review).

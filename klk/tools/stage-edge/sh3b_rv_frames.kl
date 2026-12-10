@@ -1,0 +1,116 @@
+// SH3b review: deferred statements, locals and temporaries of nested
+// scopes run in order at `return`, `break` and `continue` (each exit its
+// own plans, merged where a deferred statement moves a local on some
+// ways out).
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn eat(x: D) {
+    print("ate ", x.id, "\n");
+}
+
+impl D {
+    fn get(self) -> i64 {
+        self.id
+    }
+}
+
+fn exits(k: i64) -> i64 {
+    let a = d(1);
+    var moved = d(2);
+    defer print("defer outer ", a.id, "\n");
+    {
+        let b = d(3);
+        defer eat(take(&moved));
+        if k == 0 {
+            return d(4).get() + b.id;
+        }
+        let c = d(5);
+        if k == 1 {
+            return c.id;
+        }
+        print("inner end ", b.id, c.id, "\n");
+    }
+    var i = 0;
+    loop {
+        let e = d(10 + i);
+        defer print("defer loop ", i, "\n");
+        i += 1;
+        if i == k {
+            break;
+        }
+        if i > 4 {
+            return e.get() + d(6).get();
+        }
+        let f = d(20 + i);
+        if i == 2 {
+            continue;
+        }
+        eat(f);
+    }
+    0
+}
+
+fn defer_moves(k: i64) -> i64 {
+    let x = d(70);
+    let y = d(71);
+    defer eat(x);
+    {
+        let z = d(72);
+        defer if k == 1 {
+            eat(z);
+        };
+        if k == 0 {
+            return y.id;
+        }
+    }
+    let w = d(73);
+    defer eat(w);
+    if k == 2 {
+        return 2;
+    }
+    k
+}
+
+fn receiver_exit(k: i64) -> i64 {
+    let n = d(80).get() + if k == 5 {
+        return 5;
+    } else {
+        0
+    };
+    var i = 0;
+    while i < 3 {
+        i += 1;
+        let m = d(81).get() + if i == k {
+            break;
+        } else if i == 1 {
+            continue;
+        } else {
+            i
+        };
+        print("m ", m, "\n");
+    }
+    n
+}
+
+fn main() {
+    print(receiver_exit(5), " ", receiver_exit(2), " ", receiver_exit(0), "\n");
+    print(defer_moves(0), " ", defer_moves(1), " ", defer_moves(2), " ", defer_moves(3), "\n");
+    print(exits(0), "\n");
+    print(exits(1), "\n");
+    print(exits(3), "\n");
+    print(exits(9), "\n");
+}

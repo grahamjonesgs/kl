@@ -17,13 +17,11 @@ pub struct HolderInfo {
     dynamic: [dyn]i64,
     dyn_exprs: collections.HashSet<IdPair>,
     nonstatic: collections.HashSet<IdPair>,
-    /// Not empty: the answer is left to a later step (named).
-    pending: String,
 }
 
 impl HolderInfo {
     pub fn new() -> HolderInfo {
-        HolderInfo { dynamic: [], dyn_exprs: collections.HashSet.new(), nonstatic: collections.HashSet.new(), pending: format("") }
+        HolderInfo { dynamic: [], dyn_exprs: collections.HashSet.new(), nonstatic: collections.HashSet.new() }
     }
 }
 

@@ -1,0 +1,105 @@
+// SH3b review: `match` bindings by value out of a local's part, on some
+// paths only (BindMode.Take: the part gets the empty value back), and
+// nested, at-bound, and through loops with break and continue.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn eat(x: D) {
+    print("ate ", x.id, "\n");
+}
+
+struct Pair {
+    a: D,
+    b: Option<D>,
+}
+
+enum E {
+    One(D),
+    Two(D, D),
+    Zero,
+}
+
+fn some_arm(c: bool) {
+    let p = Pair { a: D { id: 1 }, b: Some(D { id: 2 }) };
+    if c {
+        match p.b {
+            Some(x) => eat(x),
+            None => {}
+        }
+    }
+    print("end some_arm\n");
+}
+
+fn nested(k: i64) {
+    let e = if k == 0 { E.One(D { id: 10 }) } else if k == 1 { E.Two(D { id: 11 }, D { id: 12 }) } else { E.Zero };
+    match e {
+        E.Two(x, _) => {
+            if k > 0 {
+                eat(x);
+            }
+        }
+        _ => {}
+    }
+    print("end nested\n");
+}
+
+fn at_bound(c: bool) {
+    let e = E.Two(D { id: 20 }, D { id: 21 });
+    if c {
+        match e {
+            whole @ E.Two(_, _) => {
+                match whole {
+                    E.Two(a, b) => {
+                        eat(b);
+                        eat(a);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    print("end at_bound\n");
+}
+
+fn looped(n: i64) {
+    var i = 0;
+    while i < n {
+        let p = Pair { a: D { id: 30 + i }, b: Some(D { id: 40 + i }) };
+        i += 1;
+        if i == 2 {
+            continue;
+        }
+        match p.b {
+            Some(x) => {
+                if i == 3 {
+                    break;
+                }
+                eat(x);
+            }
+            None => {}
+        }
+        print("iter ", i, "\n");
+    }
+    print("end looped\n");
+}
+
+fn main() {
+    some_arm(true);
+    some_arm(false);
+    nested(0);
+    nested(1);
+    nested(2);
+    at_bound(true);
+    at_bound(false);
+    looped(4);
+}
