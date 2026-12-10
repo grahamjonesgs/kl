@@ -1006,6 +1006,58 @@ The review (~/.cache/kl-sh2c1-review/review.md): BLOCKER 0, MAJOR 2, MINOR 3, NI
   probes and the 2 edge files); item diagnostics compared 2,962 (2,880); message sites: none
   missing.
 
+## 16. SH2c2a as built (2026-12-11)
+
+SH2c2 split again (decided by Claude, for Graham to review): **SH2c2a** is the call and path forms of
+traits and generics; **SH2c2b** is the rest of c, chiefly R1's admissions of views as type
+arguments, which are most of what still pends c and about 5,000 lines of klc (check/plainargs.rs,
+callonly.rs, viewparams.rs, lt2u.rs). `BUILT = 'c'` waits for SH2c2b. Built on sh2 from 9a6392d:
+SH2c2-1 87f6ad4, SH2c2-2 31f218c, SH2c2-3 b977f0a, SH2c2-4 (frames), in check.kl's last `impl Ck`
+blocks.
+
+- **SH2c2-1:** type arguments written: `f.<A>(...)`, `x.m.<A>(...)` (a method's own, a trait
+  method's own) and `f.<A>` as a value (`call_with_type_args`, `type_args_value`, with their
+  messages); `infer` learns from a function value given for an `Fn`-bounded parameter
+  (`learn_fn_bound`, `param_fn`, `fn_output_pattern`) and from its bounds' bindings
+  (`I: It<Item = T>` with `I` known gives `T`).
+- **SH2c2-2:** a view struct's own `impl`'s method (`vs_self`; `resolved_fn`); `Trait.m(...)`
+  (`trait_path_call`: its "no method", `Fn.call`, `Drop.drop` and "can't infer `Self`" messages);
+  `T.m(...)`, `Self.m(...)`, `i64.m(...)`, `bool`/`String`/`f64` (`self_type_expr`,
+  `type_trait_call`, and "... has no function `m` here").
+- **SH2c2-3:** generic traits' candidates (`trait_hint_for`, `lazy_hint` for `Trait.m(...)`): an
+  integer literal for an open trait parameter, the one candidate that fits, and the two "can't
+  tell which `impl ...` this is" messages; `resolved_fn` of built-in and generic traits; the
+  "can't infer what `x.into()` converts to" message.
+- **SH2c2-4, frames:** SH2c2-3's gate failed on the SH3d1 review's cm12000.kl (a 12,000-long
+  method chain; klk segfaulted on 64 MB): LLVM inlined `call_with_type_args` and the type paths
+  into `call` and `type_args_value` into `expr`, and each level of a chain holds both frames
+  (5.6 KB at SH2c2-3; 4.4 KB at 9a6392d). They are called through function values now
+  (`CkOutlined`, lower.kl's `Outlined`: Kl has no `noinline`, §1h 38), and `path_call` is split
+  at its receiver: the head evaluates it, the rest (`path_call_on`) is called through `o`. A level
+  is `call` 1,608 B + `expr` 2,792 B; cm12000 passes on 56 MB. (`expr` stayed at 2,792 B in every
+  arrangement tried, from 824 B at 9a6392d: LLVM's choices across ~250 surviving `Ck` functions;
+  left for SH4's frame work, decided by Claude, for Graham to review.)
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - the split above, with `BUILT = 'c'` at SH2c2b's end;
+  - a generic trait's `Trait.<A>.m(...)` (`trait_path_call_with`), the `ambiguous` message (two
+    candidates) and a trait object as `Trait.m`'s first argument (SH4b) still pend;
+  - `infer`'s hint is unpacked into a struct with a `has` flag (`HintIn`): matching on the
+    `Option<TraitHint>` local would move it (Kl: no `if let Some(h) = &opt`; the match
+    dereferences only values, not views of an `Option`).
+- **Left for SH2c2b** (the tracing build's decisive c sites over tests/run and tests/fail, 438 in
+  all, from 752 at SH2c1): R1's admissions, `storable_arg` type arguments in `targs_ok` (164);
+  a function's own `where` (`push_local_bounds`, `local_param_copies`, `hir::retype`: 36); a
+  struct's constants and generic or trait functions as values (`inherent_const`, `assoc_const`,
+  `method_value`, `trait_path_value`, `type_trait_value`: 30 + 8); lib/slice.kl's generic helpers
+  on `dyn` elements (34); user_ops.rs (operators, `Index`, `==` with a user `PartialEq`, compound
+  assignment: 20 + 19 + 6 + ...); a generic or trait function of a struct called bare
+  (`bare_generic_trait`: 21); a type parameter's missing bound and an `impl`'s unmet bound at a
+  method call (12); `method_names` in a field's message (10); `j_temp` (6); qualified paths
+  (`<T as Tr>.f`); `into_by_rule`; the expansion edges (`call_edges`, `trait_edges`); and NIT 1's
+  `same_param_of` and `generic_head`.
+- **Kl limits:** OPEN_ITEMS §1h item 45 (the `Option` match above).
+- GATE_C2A
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)

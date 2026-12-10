@@ -3245,6 +3245,11 @@ klc wasn't changed:
 44. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
     answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
     `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
+45. **An `Option` of an owning struct can't be matched through a view** (SH2c2a, 2026-12-11):
+    `if let Some(h) = &opt` is refused ("can't match on a value of type *Option<...>"), and
+    `if let Some(h) = opt` moves `opt` (in a loop, "may have been moved"). Rust's match
+    ergonomics bind `h` as a reference. klk unpacks such a hint into a struct with a `has` flag
+    (check.kl `HintIn`).
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:

@@ -198,6 +198,20 @@ pub struct Ck {
     /// expected (`lazy_hint`).
     trait_hint: Option<TraitHint>,
     lazy_hint: Option<i64>,
+    o: CkOutlined,
+}
+
+/// The methods off the expression recursion's path that LLVM would inline
+/// into `call` or `expr` (each is called once), making the frame every
+/// level of a method chain holds their size too: called through these
+/// values, which it can't see through (Kl has no `noinline`, OPEN_ITEMS
+/// §1h 38; lower.kl's `Outlined`). SH2c2a: the SH3d1 review's
+/// cm12000.kl, a 12,000-long method chain on 64 MB.
+pub struct CkOutlined {
+    with_targs: fn(*Ck, i64, ast.List, Span, ast.List, Option<i64>, Span) -> i64,
+    targs_value: fn(*Ck, i64, ast.List, Option<i64>, Span) -> i64,
+    type_path: fn(*Ck, i64, ast.Ident, ast.List, Option<i64>, Span) -> Option<i64>,
+    on_value: fn(*Ck, i64, i64, i64, Span, ast.Ident, ast.List, Option<i64>, Span) -> i64,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -597,6 +611,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         vs_self: None,
         trait_hint: None,
         lazy_hint: None,
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -2441,7 +2456,10 @@ impl Ck {
         let span = self.ast_span(e);
         let kind = self.ast_kind(e);
         match kind {
-            ast.ExprKind.TypeArgs(inner, tys) => return self.type_args_value(inner, tys, expected, span),
+            ast.ExprKind.TypeArgs(inner, tys) => {
+                let f = self.o.targs_value;
+                return f(self, inner, tys, expected, span);
+            }
             ast.ExprKind.Qualified(_, _, _) => {
                 self.pending("c");
                 return self.err(span);
@@ -8510,7 +8528,10 @@ impl Ck {
         match self.ast_kind(callee) {
             ast.ExprKind.Field(base, m) => self.path_call(callee, base, m, args, expected, span),
             // (`f.<A>(...)`, `<T as Tr>.f(...)`: c's.)
-            ast.ExprKind.TypeArgs(inner, tys) => self.call_with_type_args(inner, tys, self.ast_span(callee), args, expected, span),
+            ast.ExprKind.TypeArgs(inner, tys) => {
+                let f = self.o.with_targs;
+                f(self, inner, tys, self.ast_span(callee), args, expected, span)
+            }
             ast.ExprKind.Qualified(_, _, _) => self.pend_args("c", args, span),
             ast.ExprKind.Name(n) => self.name_call(callee, n, args, expected, span),
             _ => {
@@ -9121,36 +9142,23 @@ impl Ck {
             }
             return self.assoc_call(eid * 2 + 1, m, args, base, expected, span);
         }
-        if let Some(nt) = self.number_type_of(base) {
-            // `i64.unit()`: a trait's function first (not `f64.from_bits`).
-            if !(nt == types.F64 && self.text(m.name) == "from_bits") {
-                if let Some(x) = self.type_trait_call(nt, m, args, expected, span) {
-                    return x;
-                }
-            }
-            return self.number_call(nt, m, args, span);
-        }
-        // `Trait.m(...)`, and `T.m(...)` on a type parameter, `Self` or a
-        // built-in type.
-        if let Some(t) = self.trait_name_expr(base) {
-            return self.trait_path_call(t, m, args, expected, span);
-        }
-        if let Some(st) = self.self_type_expr(base) {
-            if let Some(x) = self.type_trait_call(st, m, args, expected, span) {
-                return x;
-            }
-            if self.pended() {
-                return self.pend_args("c", args, span);
-            }
-            let shown = self.show(st);
-            let mn = format(self.text(m.name));
-            self.diags.push(Diag.error(m.span, format(types.a_code(shown[..]), " has no function `", mn, "` here")).note(None, format("its functions here are those of the traits it has that this file sees")));
-            self.exprs_none(args);
-            return self.err(span);
+        // `i64.f(...)`, `Trait.m(...)`, `T.m(...)` (outlined: `o`).
+        let tp = self.o.type_path;
+        if let Some(x) = tp(self, base, m, args, expected, span) {
+            return x;
         }
         let bspan = self.ast_span(base);
-        let mname = format(self.text(m.name));
         let b = self.expr(base, None);
+        // (The rest, outlined: a method chain's recursion holds only this
+        // head's frame, `o`.)
+        let on = self.o.on_value;
+        on(self, callee, base, b, bspan, m, args, expected, span)
+    }
+
+    /// `path_call` past its receiver `b` (written at `bspan`): the method
+    /// `m` of its type.
+    fn path_call_on(var self, callee: i64, base: i64, b: i64, bspan: Span, m: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let mname = format(self.text(m.name));
         let bt = self.ty_of(b);
         let inner = match self.g.tys.ty(bt) {
             Type.Ptr(t, _) => t,
@@ -16450,6 +16458,36 @@ impl Ck {
             Some(i) => Some(self.g.tys.int(i)),
             None => None,
         }
+    }
+
+    /// `path_call`'s paths through a type: `i64.unit()` (a trait's
+    /// function first, not `f64.from_bits`; else `number_call`),
+    /// `Trait.m(...)`, and `T.m(...)` on a type parameter, `Self` or a
+    /// built-in type. None: not one.
+    fn type_path_call(var self, base: i64, m: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> Option<i64> {
+        if let Some(nt) = self.number_type_of(base) {
+            if !(nt == types.F64 && self.text(m.name) == "from_bits") {
+                if let Some(x) = self.type_trait_call(nt, m, args, expected, span) {
+                    return Some(x);
+                }
+            }
+            return Some(self.number_call(nt, m, args, span));
+        }
+        if let Some(t) = self.trait_name_expr(base) {
+            return Some(self.trait_path_call(t, m, args, expected, span));
+        }
+        let Some(st) = self.self_type_expr(base) else { return None };
+        if let Some(x) = self.type_trait_call(st, m, args, expected, span) {
+            return Some(x);
+        }
+        if self.pended() {
+            return Some(self.pend_args("c", args, span));
+        }
+        let shown = self.show(st);
+        let mn = format(self.text(m.name));
+        self.diags.push(Diag.error(m.span, format(types.a_code(shown[..]), " has no function `", mn, "` here")).note(None, format("its functions here are those of the traits it has that this file sees")));
+        self.exprs_none(args);
+        Some(self.err(span))
     }
 
     /// `trait_method_named`: the method `name` of trait `t`, reported if it
