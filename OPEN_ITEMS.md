@@ -3645,6 +3645,11 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - **after the merge** (with SH2b2, main's klc): klk builds, 21 tests, fmt clean; `stages.py drops --every 5 --seeds 1,2` 868 ok, 0 differ; `lower --every 5` 690 compared, 0 differ; hir (no mutants) 6,746 inputs equal, 0 pending wrongly;
   - **decided by Claude, for Graham** (§24): the pending reason `sh5-own` (functions using an Own admission's call regions, which the dump omits; 179 of 349,883 builder runs).
 
+- **SH3c merged 2026-12-10** (main fast-forwarded to sh3c-fix 660120b: SH3c 984f142, main d7a5bd8 merged in, the fixes; SELF_HOSTING_PLAN §25): klk's monomorphisation, hook C → D (klk/mono.kl; `klk stage mono --from-dump C`; the gate `stages.py mono`), with KF1's parts_too_large mirrored and `const_panic` ported:
+  - **a klc change (hidden dump only):** the raw dumps at B, C and D get a `static_edges [(from, to, growing), ...]` line (src/dump_hir.rs, one call in src/check.rs; recorded only while a raw dump is made), so klk computes klc's `may_grow` with the automatic drops' edges (auto_drop_edges, may_grow_of, Tarjan's components in klc's numbering); the first build's pending reason `sh3e-auto-edges` and its instance cap are gone (the review's MAJOR 1: it ran out of memory on a large Drop body); cmp.py against d7a5bd8: 2,655 programs, 14,640 builds, 0 newly refused, 0 IR, 0 diagnostics; release suites passed; debug suite 406 unit and 9,867 suite checks passed (host only); hirio's round trip 7,488 dumps equal;
+  - **the built review and fix check** (~/.cache/kl-sh3c-review/review.md): round 1 0 BLOCKER, 1 MAJOR, 2 MINOR, 3 NIT; fix check: open MINOR F1 (in dyn programs, `dyn_made` starts from every pending function, so it excuses too much: mutant pendhelper2 passes; klk's output is right) and NIT F1, both for the next SH3 round; verdict mergeable;
+  - **the gate at 660120b**: full mono run 6,124 program×targets, 4,383 reach C, differ 0 (three seeds); gtraits_drop_recursion 0.6 s and klc's budget error (was 5.2 s, 1 GB); drops and lower samples differ 0; klk on itself byte-identical at D; checked klk leak-free.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
