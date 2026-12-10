@@ -1448,3 +1448,117 @@ fixes. Fixed on branch `sh3b-fix` from 3a368c1:
   noletconsume 22 each, armpart 4, nomoveout, noborroww, joinmv and noarmempty 3 each. Not caught
   here: letfirst and hoistret (equivalent, the review's check 4) and hoistprint (caught by 6 corpus
   programs in the review).
+
+## 25. SH3c as built (2026-12-10)
+
+Branch `sh3`, on SH3b (3a368c1) with sh3b-fix merged. klk only; klc untouched.
+
+- **What it covers:** klc's work from hook C to hook D (check.rs after `auto_drop_edges`):
+  - mono.rs `instantiate`: roots, then the globals' initialisers, then the FIFO of instances;
+    `calls_in` in post-order (R6): associated constants, trait calls, instances, helper `impl`s;
+  - `instance_made` whole: the recursion budget (depth 128, 400,000 cost units, 8 per instance,
+    the persistent map), the nesting depth (32) and name length (1,024), too-large locals and
+    values, the "in the instance" notes and `chain`/`chain_from`;
+  - copy, `subst_expr` and `normalize` (`Equal`/`Order` to plain comparisons, `LayoutOf` folded
+    with its errors);
+  - the names: `inst_name`, `instance_symbol`, closure and trait-method names;
+  - mono_traits.rs: `resolve_method`, `resolve_trait_call` (Fn traits, `into`/`try_into`, the
+    `impl_holds` klc-bug error), `builtin_op`, `fn_call`, `builtin_fn`, `need`, `helper_impls`,
+    `drop_impls`, `lang_op` (sums from -0.0, products from 1.0), the ranges' `next`/`next_back`/
+    `nth`, `try_from_int`;
+  - `assoc_value` with its cycle and no-value errors;
+  - drops.rs `dropped_types`, `reached`, the "can't work out a type" check, `unique_symbols`,
+    KF1's `parts_too_large` (every laid-out type ≤ 1 TiB after mono) and `all_zero_warnings`.
+- **Files:** klk/mono.kl (3,284 lines, against the design's ≈ 2,300 for mono.kl and monotraits.kl
+  together). klk/main.kl's `stage mono`; dump.kl's `escaped` made public.
+- **`klk stage mono --from-dump C`** prints the dump at D. On stderr it prints the diagnostics
+  pushed after C (`diag LO HI error|warning msg`, with their notes and helps), then
+  `pending F<id> R` for each function left with a later step's node, and `pending program R`.
+- **The copier is iterative** (an explicit work stack), because stage-edge's chain16384 and
+  deep16384 are 16,384 deep.
+- **Pending:**
+  - `sh4b-dyn`: an `Unsize`, a `DynCall`, a method through a `dyn` receiver (`dyn_forward`, its
+    node left as a placeholder), a `dyn` closure call, a `dyn` value printed (`call_slot`). The
+    function is named; the gate compares the rest by key (R5).
+  - `sh3e-auto-edges`, **a pending reason the design doesn't name. *Decided by Claude, for Graham to
+    review.*** `may_grow` gains the automatic drops' cycles after hook C (traits.rs
+    `auto_drop_edges`, check.rs `expansion_auto`), from static edges the dump doesn't carry. In a
+    program with a `Drop` of its own, klk stops making instances past C's count + 200,000 and pends.
+    That is where klc's budget would stop a growing `Drop` (tests/fail/gtraits_drop_recursion ran
+    klk out of memory without it). The gate accepts it only where klc's D has a budget error. The
+    fix is SH3e's: port `auto_drop_edges`, or carry the edges in the dump.
+- **Left out:**
+  - SH4b: `dyn_nodes`, `dyn_forward`, vtables, `call_slot`, `name_dyn_enums`, the handler checks;
+  - SH5: `lt2u_admitted`, the backstop, `unaccounted`, `check_instances`, `recursive_views`,
+    `mixed_in`, the reach records, the view-adapter `collect` refusal;
+  - debug only: `recheck`;
+  - `const_panic` in `assoc_value` (SH2b2's constant folding). The gate counts its "the constant …
+    divides by zero / index out of bounds" as a later step's refusal until SH2b2 merges.
+  - `may_grow`'s recomputation with the automatic drops' edges (above). In 9 programs C's and D's
+    `may_grow` differ, and the gate masks that line there.
+- **KF2-1's `view_targets` memo:** mono doesn't reach `view_targets` (its view questions are SH5's
+  `unaccounted` and SH4b's `dyn_nodes`). klk's mono on KF2-1's adapter-chain program: equal, 0.02 s.
+- **stages.py `mono`:**
+  - For each program and target whose hook C is reached, klk's dump is compared with klc's at D:
+    whole, unscrambled and with seeds 1 and 2 (the same bytes each time).
+  - klk's diagnostics must equal klc's from C's count to D's, or to the end where D isn't reached.
+  - Where klc stops on a later step's error, klk's diagnostics must be a prefix of klc's mono ones.
+    The ones klc only checks after every instance is made (sizes, lost types, zero warnings) are
+    left out there.
+  - Where klc's D has `own_instances` (SH5's `check_instances`), the gate masks LT2u's records:
+    `own_instances`, `admitted`, `last_call_id`, and the call ids in those instances.
+  - With `pending program sh4b-dyn`, klc must have a `dyn` feature at C or D. Functions are
+    compared by key (template and type arguments, `F<id>` past C's count written as keys). Every
+    key klk makes must be one of klc's, and every function not pending must be equal.
+- **Checks:**
+  - `stages.py mono` on the whole corpus, the guide's programs and stage-edge/:
+    - 6,091 programs × targets. **4,350 reach C, differ 0.**
+    - 4,012 dumps are byte-identical at D. 21 are equal at "hook D not reached".
+    - 51 have equal diagnostics.
+    - 99 have LT2u's records masked.
+    - 79 are refused by a later step, with klk's diagnostics a prefix of klc's.
+    - Pending sh4b-dyn 245. In those programs, **23,071 functions are equal by key** and 440 are
+      pending. Pending sh3e-auto-edges 1.
+  - **klk on itself** (klk/main.kl, 2,805 functions at C): **byte-identical** at D, 0.30 s, 60 MB.
+  - **Checked klk** (`--checked --leak-check`):
+    - on its own dump: identical, 0 of 1,733,508 allocations outstanding, 1.2 s, 317 MB;
+    - through the gate on 1 in 11: differ 0, 326 leak checks clean.
+  - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean.
+- **Mutants** (~/.cache/kl-sh3-tmp/c/mutate.py), 26 of them, each on 1 in 5 of the corpus:
+  - caught there:
+    - instances in LIFO order (68);
+    - no automatic drops' `impl`s (23);
+    - no helper `impl`s (22);
+    - a derived `impl` counted as the program's (13);
+    - `try_from`'s low bound (8);
+    - `..=` as `..` (7);
+    - `into` not by rule (6);
+    - no zero warnings (6);
+    - no `normalize` of `==` (4);
+    - no `unique_symbols` (2);
+    - a trait method's linkage name (2);
+    - `Clone` of a `Copy` type not by copy (2);
+    - an empty sum from 0 (2);
+    - `LayoutOf` folded as 0, no globals' calls, no budget, no `parts_too_large`, no nesting
+      depth, a receiver taken as pure (1 each).
+  - caught only by two new stage-edge probes:
+    - assocmap (an associated constant's value not substituted) and orderint (a derived C-like
+      enum's `<` left a call), by sh3c_assoc_generic;
+    - shown (a trait method instance's shown name) and nolocalsize (a too-large local of an
+      instance), by sh3c_large_local.
+  - **Survivors:**
+    - notests is equivalent: a test's runner calls it, so `reached` keeps it anyway.
+    - nolost (the "can't work out a type" check, a klc-bug guard) is reached by no program
+      klc accepts.
+- **Kl limits met:** none new. These are already §1h items:
+  - `for` over owners (10);
+  - no `[dyn]` literal with elements (17);
+  - `[]` as an argument (28);
+  - a module's name as a local (29);
+  - or-patterns that bind (34);
+  - no `Option` method to change it in place (32; noted there: no `as_mut` either).
+- **Follow-ups:**
+  - `const_panic` once SH2b2 merges;
+  - the automatic drops' edges at SH3e;
+  - SH4b's `dyn` nodes, which the R5 comparison then retires.
+- **Next:** SH3e (build.kl), which needs SH2's end.

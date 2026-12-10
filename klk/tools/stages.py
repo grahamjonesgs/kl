@@ -68,12 +68,28 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         and `pending F<id> R` for a function it leaves to a later step: R
         `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9 parameters) or
         `sh5-own` (it calls or is an instance with an `Own` admission's
-        regions, `lt2u::fill_call_regions`: C's `inst_regions` isn't 0). With
-        a pending function the dump is compared by sections: everything
-        but the functions, and each function not pending. Where klc stops
-        between B and C on errors of its own (own.rs's or borrow.rs's, SH5),
-        only klk's run and its inputs lines are checked; where B had errors,
-        klk's dump (hook C not reached) must equal klc's.
+        regions, `lt2u::fill_call_regions`: checked per function against
+        B's `admitted` line, `own_users`). With a pending function the dump
+        is compared by sections: everything but the functions, and each
+        function, the pending ones too (only their inputs lines' holder
+        fields are masked). Where klc stops between B and C on errors of its
+        own (own.rs's or borrow.rs's, SH5), only klk's run and its inputs
+        lines are checked; where B had errors, klk's dump (hook C not
+        reached) must equal klc's.
+    stages.py mono --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
+        SH3c's oracle: for each program and target whose hook C is reached,
+        `klk stage mono --from-dump C` (instances, `reached`, symbols, the
+        post-mono checks) against klc's raw dump at D, whole, unscrambled
+        and with each seed (the same bytes each time). klk prints on stderr
+        the diagnostics pushed after C (`diag ...` lines), which must equal
+        klc's from C's count to D's; `pending F<id> R` and `pending program
+        R` for a later step's node (R `sh4b-dyn`: klc must have a `dyn`
+        feature; functions are then compared by key, template and type
+        arguments, R5) or `sh3e-auto-edges` (klk stopped where klc's budget,
+        counting the automatic drops' cycles, stops: klc must have a budget
+        error). Where klc stops on a later step's error, klk's diagnostics
+        must be a prefix of klc's. LT2u's records (SH5's `check_instances`)
+        and a `may_grow` changed after C are masked.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -900,6 +916,261 @@ def drops(a):
     return 1 if bad else 0
 
 
+# ---- SH3c: mono, hook C to hook D --------------------------------------------
+
+# The messages SH3c's mono reports (the SH3 design's SH3D10 and Revision 1:
+# the budget, the nesting depth, too large, the associated constants', the
+# klc bugs, "can't work out a type", the zero warnings). Any other error
+# klc pushes after hook C is a later step's refusal (SH5's LT2u, backstop,
+# `unaccounted`, `recursive_views`, `mixed_in`, the view-adapter `collect`;
+# SH4b's handlers and `box` checks; SH2b2's constant folding,
+# `const_panic`).
+SH3C_MSG = re.compile(r'would make an instance of|would make too many instances|is too large|out of range for|is defined through itself|has no value|^klc bug|can\'t work out a type|can be all zero while it is live')
+LATER_MSG = re.compile(r'^the constant .* (divides by zero|index out of bounds)')
+MONO_PENDING = re.compile(r'^pending program (\S+)$')
+MONO_PENDING_FN = re.compile(r'^pending F(\d+) (\S+)$')
+DYN_FEATURE = re.compile(rb'\((Unsize|DynCall) |^vtable |:\S*dyn |DynPtr', re.M)
+
+
+def diag_entries(lines):
+    """`diag` lines with their `  note`/`  help` lines, one string each."""
+    out = []
+    for ln in lines:
+        if ln.startswith('diag '):
+            out.append(ln)
+        elif ln.startswith('  ') and out:
+            out[-1] += '\n' + ln
+    return out
+
+
+def dump_diags(text):
+    """A raw dump's diagnostics (its `diagnostics` section, in order)."""
+    ls = text.split('\n')
+    try:
+        i = ls.index('diagnostics')
+        j = ls.index('rendered', i)
+    except ValueError:
+        return []
+    return diag_entries(ls[i + 1:j])
+
+
+def entry_msg(e):
+    m = re.match(r'diag \d+ \d+ (error|warning) (.*)', e.split('\n')[0])
+    return (m.group(1), m.group(2)) if m else ('?', e)
+
+
+def mask_sh5(text, ids):
+    """LT2u's records in a D dump (SH5's): `own_instances`, `inst_regions`'
+    count, `admitted`, `last_call_id`, and the call ids of the instances
+    `check_instances` renumbered (`ids`)."""
+    out = []
+    cur = None
+    for ln in text.split('\n'):
+        m = re.match(r'fn (\d+) ', ln)
+        if m:
+            cur = int(m.group(1))
+        elif ln[:1].isalpha():
+            cur = None
+        if ln.startswith('own_instances ') or ln.startswith('admitted ') or ln.startswith('last_call_id '):
+            ln = ln.split(' ')[0] + ' #'
+        elif cur in ids:
+            ln = re.sub(r' c\d+\b', ' c#', ln)
+        out.append(ln)
+    return '\n'.join(out)
+
+
+def keyed(text, n_before):
+    """R5's comparison by key: each function's section keyed by its id below
+    `n_before` (hook C's) or by its instance line (template and type
+    arguments), every `F<id>` at or past `n_before` written as its key."""
+    fns, _ = raw_sections(text)
+    key = {}
+    for fid, sec in fns.items():
+        if fid < n_before:
+            continue
+        m = re.search(r'^  inst (F\d+ <.*?>) sym ', sec, re.M)
+        key[fid] = '{' + (m.group(1) if m else f'?{fid}') + '}'
+
+    def sub(t):
+        return re.sub(r'\bF(\d+)\b', lambda m: key.get(int(m.group(1)), m.group(0)) if int(m.group(1)) >= n_before else m.group(0), t)
+    out = {}
+    for fid, sec in fns.items():
+        k = f'F{fid}' if fid < n_before else key[fid]
+        body = re.sub(r'^fn \d+ ', 'fn # ', sec)
+        out[k] = sub(body)
+    return out
+
+
+def keyed_name(text, n_before, fid):
+    """`keyed`'s key of function `fid`."""
+    if fid < n_before:
+        return f'F{fid}'
+    m = re.search(r'^fn ' + str(fid) + r' .*\n(?:  .*\n)*?  inst (F\d+ <.*?>) sym ', text, re.M)
+    return '{' + (m.group(1) if m else f'?{fid}') + '}'
+
+
+def mono(a):
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
+    jobs = jobs[::a.every]
+    seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
+    tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-mono-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+
+    def one(k):
+        p, o = jobs[k]
+        facts = collections.Counter()
+        rc, cd, _ = dump(a.klc, p, o, 'C')
+        if rc != 0:
+            return k, 'not reached', facts, []
+        rd, dd, _ = dump(a.klc, p, o, 'D')
+        ct, dt = cd.decode(errors='replace'), dd.decode(errors='replace')
+        f = os.path.join(tmp, f'{k}.C')
+        open(f, 'wb').write(cd)
+        errs, outs, errouts = [], set(), set()
+        for s in seeds:
+            cmd = [a.klk, 'stage', 'mono', '--from-dump', f, '--src-dir', os.path.dirname(p),
+                   '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+            except subprocess.TimeoutExpired:
+                errs.append(f'seed {s}: klk timed out')
+                break
+            et = r.stderr.decode(errors='replace')
+            if r.returncode != 0:
+                errs.append(f'seed {s}: klk exit {r.returncode}: {et[-300:]}')
+                break
+            outs.add(r.stdout)
+            errouts.add(r.stderr)
+            if s is not None:
+                continue
+            pend, dl, pfns = None, [], set()
+            for ln in et.split('\n'):
+                if not ln:
+                    continue
+                m = MONO_PENDING.match(ln)
+                if m:
+                    pend = m.group(1)
+                elif MONO_PENDING_FN.match(ln):
+                    pfns.add(int(MONO_PENDING_FN.match(ln).group(1)))
+                elif ln.startswith('leak check: 0 allocations outstanding'):
+                    facts['leak check clean'] += 1
+                elif ln.startswith('diag ') or ln.startswith('  '):
+                    dl.append(ln)
+                else:
+                    errs.append(f'stray stderr line {ln[:200]}')
+            mine = diag_entries(dl)
+            # klc's diagnostics after hook C (to hook D, or to the end).
+            n_c = int(re.search(r'^at-hook diagnostics (\d+)$', ct, re.M).group(1))
+            allk = dump_diags(dt)
+            m = re.search(r'^at-hook diagnostics (\d+)$', dt, re.M) if rd == 0 else None
+            ref = allk[n_c:int(m.group(1))] if m else allk[n_c:]
+            later = [x for x in ref if entry_msg(x)[0] == 'error' and (LATER_MSG.search(entry_msg(x)[1]) or not SH3C_MSG.search(entry_msg(x)[1]))]
+            if pend == 'sh3e-auto-edges':
+                # (klk stopped where klc's budget, counting the automatic
+                # drops' cycles that `may_grow` gets after hook C, stops.)
+                budget = any(re.search(r'would make too many instances|calls of it deep in a recursion', entry_msg(x)[1]) for x in ref)
+                if rd == 0 or not budget:
+                    errs.append('pending program sh3e-auto-edges, but klc has no budget error from the automatic drops')
+                facts['pending sh3e-auto-edges'] += 1
+                continue
+            if later:
+                # (A later step's refusal: klk's own messages are the
+                # SH3c ones klc pushed before it, and nothing more is
+                # compared: klc stopped.)
+                want = [x for x in ref if x not in later]
+                # (What klc runs after the instances, and so never reaches
+                # here: KF1's sizes, the lost types, the zero warnings.)
+                mine = [x for x in mine if not re.match(r'(type .* is too large|klc can\'t work out a type|this .* can be all zero)', entry_msg(x)[1])]
+                if mine != want[:len(mine)]:
+                    errs.append(f'diagnostics (later refusal): klc {want[:2]} klk {mine[:2]}')
+                facts['refused by a later step'] += 1
+                if pend:
+                    facts['pending ' + pend] += 1
+                continue
+            if mine != ref:
+                errs.append(f'diagnostics: klc {ref[:2]} klk {mine[:2]}')
+            elif ref:
+                facts['diagnostics equal (some)'] += 1
+            if pend:
+                if pend != 'sh4b-dyn' or not (DYN_FEATURE.search(dd) or DYN_FEATURE.search(cd)):
+                    errs.append(f'pending program {pend}, but klc has no dyn')
+                facts['pending ' + pend] += 1
+                if rd != 0:
+                    if b'\nhook D not reached\n' not in r.stdout:
+                        errs.append('klc stops before D, klk reaches it')
+                    continue
+                n_before = int(re.search(r'^counts .* funcs (\d+) ', ct, re.M).group(1))
+                mt0 = r.stdout.decode(errors='replace')
+                kc, km = keyed(dt, n_before), keyed(mt0, n_before)
+                # (The functions klk left with a trait object's node undone.)
+                skip = {k2 for k2 in km if k2 in {keyed_name(mt0, n_before, x) for x in pfns}}
+                facts['functions pending (dyn)'] += len(skip)
+                extra = sorted(set(km) - set(kc))
+                if extra:
+                    errs.append(f'instances klc lacks: {extra[:3]}')
+                same = 0
+                for key in sorted(set(km) & set(kc)):
+                    if key in skip:
+                        continue
+                    if kc[key] != km[key]:
+                        errs.append(f'{key} differs: ' + str(first_diff(kc[key].encode(), km[key].encode())))
+                    else:
+                        same += 1
+                facts['functions equal by key (pending)'] += same
+                continue
+            mt = r.stdout.decode(errors='replace')
+            mo = re.search(r'^own_instances \[(.*?)\]', dt, re.M)
+            ids = {int(x) for x in mo.group(1).split(', ') if x} if mo else set()
+            if ids:
+                dt2, mt2 = mask_sh5(dt, ids), mask_sh5(mt, ids)
+                facts['LT2u records masked (SH5)'] += 1
+            else:
+                dt2, mt2 = dt, mt
+            mg = re.compile(r'^may_grow .*$', re.M)
+            if mg.search(ct) and mg.search(dt) and mg.search(ct).group(0) != mg.search(dt).group(0):
+                # (The automatic drops' edges, check.rs's `expansion_auto`:
+                # its static edges aren't in the dump.)
+                dt2, mt2 = mg.sub('may_grow #', dt2), mg.sub('may_grow #', mt2)
+                facts['may_grow masked (auto-drop edges)'] += 1
+            if dt2 == mt2:
+                facts['D equal' if rd == 0 else 'D not reached, equal'] += 1
+            else:
+                errs.append('D differs: ' + str(first_diff(dt2.encode(), mt2.encode())))
+        if len(outs) > 1 or len(errouts) > 1:
+            errs.append('the seeds print different dumps')
+        if errs and a.keep:
+            open(f[:-2] + '.D', 'wb').write(dd)
+        else:
+            os.unlink(f)
+        return k, ('differs' if errs else 'ok'), facts, errs
+
+    tally, facts, bad = collections.Counter(), collections.Counter(), []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for k, what, fa, errs in ex.map(one, range(len(jobs))):
+            tally[what] += 1
+            facts.update(fa)
+            if errs:
+                bad.append((jobs[k], errs))
+    if not a.keep:
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
+    print(f'{len(jobs)} programs x targets, seeds {seeds}: ok {tally["ok"]}, differ {tally["differs"]}, C not reached {tally["not reached"]}')
+    print('  ' + ', '.join(f'{k} {v}' for k, v in sorted(facts.items())))
+    n = 0
+    for (p, o), errs in bad:
+        print('  ', os.path.relpath(p, REPO), ' '.join(o), f'({len(errs)})')
+        for e in errs[:4]:
+            print('      ', e[:400])
+        n += 1
+        if n >= a.max_show:
+            break
+    return 1 if bad else 0
+
+
 # ---- the IR ------------------------------------------------------------------
 
 NUMBERED = re.compile(r'@(kl\.(?!sink\b)[a-z_]+)\.\d+\b')
@@ -1326,6 +1597,16 @@ def main():
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('mono')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--seeds', default='1,2')
+    s.add_argument('--keep', metavar='DIR')
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -1345,7 +1626,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
 
 
 if __name__ == '__main__':

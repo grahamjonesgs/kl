@@ -264,7 +264,7 @@ pub fn tokens(out: *String, toks: []const Token, sy: *const Syms) {
 }
 
 /// A message on one line: `\` and line ends escaped.
-fn escaped(out: *String, s: str) {
+pub fn escaped(out: *String, s: str) {
     for c in s {
         if c == '\\' {
             append(out, "\\\\");

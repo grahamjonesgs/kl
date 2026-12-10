@@ -13,6 +13,7 @@ use paths;
 use hirio;
 use lower;
 use drops;
+use mono;
 use lexer;
 use dump;
 use ast;
@@ -448,6 +449,56 @@ fn stage(args: []const str) {
             d2.inst_regions = n;
         }
         stage_c(&d2);
+        var out: String = [];
+        hirio.write(&out, &d2);
+        print(out);
+        return;
+    }
+    if s == "mono" {
+        var d2 = d;
+        let r = mono.run(take(&d2.prog), d2.test);
+        d2.prog = r.prog;
+        d2.at = format("D");
+        d2.reached = r.reached;
+        d2.at_diags = d2.at_diags + r.diags.list.len;
+        // klk's own diagnostics after hook C, as the dump lists them, then
+        // a later step's feature met.
+        var e: String = [];
+        for x in r.diags.list.iter() {
+            append(&e, "diag ", x.span.lo, " ", x.span.hi, " ");
+            if x.warning {
+                append(&e, "warning ");
+            } else {
+                append(&e, "error ");
+            }
+            dump.escaped(&e, x.msg[..]);
+            append(&e, "\n");
+            for n in x.notes.iter() {
+                match n.span {
+                    Some(sp) => append(&e, "  note ", sp.lo, " ", sp.hi, " "),
+                    None => append(&e, "  note - - "),
+                }
+                dump.escaped(&e, n.msg[..]);
+                append(&e, "\n");
+            }
+            for h in x.helps.iter() {
+                append(&e, "  help ");
+                dump.escaped(&e, h[..]);
+                append(&e, "\n");
+            }
+        }
+        for f in r.pend_fns.iter() {
+            append(&e, "pending F", *f, " ", r.pending, "\n");
+        }
+        if r.pending.len > 0 {
+            append(&e, "pending program ", r.pending, "\n");
+        }
+        // (`proj-count`: the parameters klc's projection index has seen,
+        // caught up when mono asked it.)
+        if d2.prog.tys.proj_seen > d2.proj_count {
+            d2.proj_count = d2.prog.tys.proj_seen;
+        }
+        os.eprint(e);
         var out: String = [];
         hirio.write(&out, &d2);
         print(out);

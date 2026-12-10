@@ -1,0 +1,3284 @@
+//! mono.rs and mono_traits.rs (SH3c, the SH3 design §1 and Revision 1):
+//! the instances of generic code, from hook C to hook D. `run` is check.rs
+//! after hook C: `mono::instantiate` (its kept parts: the walk in `todo`
+//! order, each instance a copy of its template's tree with its types
+//! substituted and the nodes that depend on them chosen again, the trait
+//! calls resolved, the program's `impl`s the lowering's helpers call, the
+//! associated constants, the recursion budget and its refusals), then
+//! `parts_too_large` (KF1), `reached`, the "can't work out a type" check,
+//! `unique_symbols` and `all_zero_warnings`.
+//!
+//! Left to later steps: trait objects (`dyn_nodes`, `dyn_forward`, a
+//! closure call through a `dyn`, `name_dyn_enums`: SH4b; a program that
+//! has one is named on stderr, `pending program sh4b-dyn`, and its dump is
+//! compared by key); LT2u's admitted instances, their regions and their
+//! checks, `backstop`, `unaccounted`, `recursive_views`, `mixed_in` on the
+//! instances, the view-adapter `collect` refusal (SH5); the handlers'
+//! checks (SH4b); the automatic drops' edges in `may_grow` (the budget's
+//! cycles: check.rs's static edges aren't in the dump).
+//!
+//! klc takes a body out of its function while it walks it; klk's bodies
+//! are in the arenas, so a walk replaces a node by writing its id. An
+//! instance's tree is copied with an explicit stack (an expression's depth
+//! is klc's chain limit, 16,384).
+
+use collections;
+use diag.{Span, Diag, Diags};
+use diag;
+use types.{Type, View, Form, Sub, Pair, Tg, IntTy, FnKind};
+use types;
+use ast.{BinOp, UnOp, LayoutOp, List};
+use ast;
+use hir.{Program, Expr, ExprKind, Stmt, Block, Arm, Func, Local, FnInst, FnSym, IdPair, ImplFnKey};
+use hir;
+use wide.{Wide};
+use wide;
+use lower;
+use text;
+use os;
+
+let MAX_DEPTH: i64 = 32;
+let MAX_NAME: i64 = 1024;
+let MAX_RECURSION_DEPTH: i64 = 128;
+let MAX_RECURSIVE_COST: i64 = 400000;
+let INSTANCE_COST: i64 = 8;
+
+// ---- the persistent map of the recursion budget (mono.rs `PMap`) -------------------
+
+/// A node of a 16-way trie: kids are node ids, -1 for none.
+struct PNode {
+    kids: [16]i64,
+    val: i64,
+}
+
+/// What made an instance: `at` (a function, or `-1 - g` for top-level
+/// variable `g`'s value) and the call.
+struct MadeBy {
+    at: i64,
+    span: Span,
+}
+
+/// `instantiate`'s state.
+struct Mono {
+    p: Program,
+    diags: Diags,
+    /// (template, type argument list) to the instance.
+    insts: collections.HashMap<IdPair, i64>,
+    todo: [dyn]i64,
+    todo_at: i64,
+    made_by: collections.HashMap<i64, MadeBy>,
+    builtins: collections.HashMap<IdPair, i64>,
+    rec: collections.HashMap<i64, i64>,
+    dense: collections.HashMap<i64, i64>,
+    under: collections.HashSet<i64>,
+    cost: i64,
+    sizes: collections.HashMap<i64, i64>,
+    stopped: bool,
+    too_deep: collections.HashSet<i64>,
+    pnodes: [dyn]PNode,
+    /// A later step's feature met (`sh4b-dyn`), else empty; the
+    /// functions it was met in (their bodies are left as klc's aren't).
+    pending: String,
+    pend_fns: [dyn]i64,
+    pend_seen: collections.HashSet<i64>,
+    /// The function (or `-1 - g`) being walked.
+    cur: i64,
+    /// A program whose `may_grow` may lack the automatic drops' cycles
+    /// (check.rs `expansion_auto`): the instances made past which klk
+    /// stops (`pending program sh3e-auto-edges`), else -1.
+    cap_at: i64,
+    /// The copy's work: (what, id) pairs and the new ids made.
+    work: [dyn]IdPair,
+    made: [dyn]i64,
+    /// `subst_expr`'s errors for the instance being made.
+    errs: [dyn]Diag,
+}
+
+fn vec_of(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs {
+        out.push(x);
+    }
+    out
+}
+
+fn no_ids() -> [dyn]i64 {
+    []
+}
+
+fn no_list() -> List {
+    List { start: 0, len: 0 }
+}
+
+fn starts(s: str, p: str) -> bool {
+    s.len >= p.len && s[0..p.len] == p
+}
+
+fn has(s: str, n: str) -> bool {
+    diag.find_from(s, n, 0) >= 0
+}
+
+/// The last place `n` is in `s`, else -1.
+fn rfind(s: str, n: str) -> i64 {
+    var i = s.len - n.len;
+    while i >= 0 {
+        if s[i..i + n.len] == n {
+            return i;
+        }
+        i -= 1;
+    }
+    -1
+}
+
+fn wide_text(w: Wide) -> String {
+    var o: String = [];
+    w.udec(&o);
+    o
+}
+
+fn layout_name(op: LayoutOp) -> str {
+    match op {
+        LayoutOp.SizeOf => "size_of",
+        LayoutOp.AlignOf => "align_of",
+        LayoutOp.OffsetOf => "offset_of",
+    }
+}
+
+/// An integer type's largest value (u64 for the unsigned 64-bit one).
+fn int_hi(it: IntTy) -> u64 {
+    let b = it.bits();
+    if it.signed() {
+        return ((1 as u64) << ((b - 1) as u64)) - 1;
+    }
+    if b == 64 {
+        return 18446744073709551615;
+    }
+    ((1 as u64) << (b as u64)) - 1
+}
+
+impl Mono {
+    fn new(p: Program) -> Mono {
+        Mono {
+            p: p,
+            diags: Diags.new(),
+            insts: collections.HashMap.new(),
+            todo: [],
+            todo_at: 0,
+            made_by: collections.HashMap.new(),
+            builtins: collections.HashMap.new(),
+            rec: collections.HashMap.new(),
+            dense: collections.HashMap.new(),
+            under: collections.HashSet.new(),
+            cost: 0,
+            sizes: collections.HashMap.new(),
+            stopped: false,
+            too_deep: collections.HashSet.new(),
+            pnodes: [],
+            pending: [],
+            pend_fns: [],
+            pend_seen: collections.HashSet.new(),
+            cur: -1,
+            cap_at: -1,
+            work: [],
+            made: [],
+            errs: [],
+        }
+    }
+
+    fn pend(var self, why: str) {
+        if self.pending.len == 0 {
+            self.pending = format(why);
+        }
+        if self.cur >= 0 && self.pend_seen.insert(self.cur) {
+            self.pend_fns.push(self.cur);
+        }
+    }
+
+    // ---- PMap ----
+
+    fn pget(self, root: i64, key: i64) -> i64 {
+        var n = root;
+        var l = 3;
+        while l >= 0 {
+            if n < 0 {
+                return 0;
+            }
+            n = self.pnodes[n].kids[(key >> (4 * l)) & 15];
+            l -= 1;
+        }
+        if n < 0 {
+            return 0;
+        }
+        self.pnodes[n].val
+    }
+
+    fn pinsert(var self, root: i64, key: i64, val: i64) -> i64 {
+        self.pgo(root, key, 4, val)
+    }
+
+    fn pgo(var self, n: i64, key: i64, level: i64, val: i64) -> i64 {
+        var node = PNode { kids: [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1], val: 0 };
+        if n >= 0 {
+            node = self.pnodes[n];
+        }
+        if level == 0 {
+            node.val = val;
+        } else {
+            let k = (key >> (4 * (level - 1))) & 15;
+            node.kids[k] = self.pgo(node.kids[k], key, level - 1, val);
+        }
+        self.pnodes.push(node);
+        self.pnodes.len - 1
+    }
+
+    // ---- small builders ----
+
+    fn ex(var self, kind: ExprKind, ty: i64, span: Span) -> i64 {
+        self.p.hir.expr(kind, ty, span)
+    }
+
+    fn items(self, l: List) -> [dyn]i64 {
+        self.p.hir.items(l)
+    }
+
+    fn list(var self, xs: []const i64) -> List {
+        self.p.hir.list(xs)
+    }
+
+    fn tlist(var self, xs: []const i64) -> i64 {
+        self.p.tys.list(xs)
+    }
+
+    fn targs(self, l: i64) -> [dyn]i64 {
+        self.p.tys.elems(l)
+    }
+
+    fn tag(self, t: i64) -> Tg {
+        self.p.tys.nodes[t].tag
+    }
+
+    fn tname(var self, t: i64) -> String {
+        self.p.tys.type_name(t, Form.Shown)
+    }
+
+    fn put(var self, e: i64, from: i64) {
+        self.p.hir.exprs[e] = self.p.hir.exprs[from];
+    }
+
+    fn local(var self, f: i64, name: str, ty: i64, span: Span) -> i64 {
+        let id = self.p.funcs[f].locals.len;
+        self.p.funcs[f].locals.push(Local { name: format(name), ty: ty, span: span, param: false });
+        id
+    }
+
+    fn sym_shown(var self, f: i64) -> String {
+        if self.p.is_trait_fn(f) {
+            return self.p.fn_shown(f);
+        }
+        match self.p.funcs[f].sym {
+            Some(s) => s.shown.clone(),
+            None => hir.shown(self.p.funcs[f].name[..]),
+        }
+    }
+
+    // ---- the chain of instances (mono.rs `chain`, `chain_from`) ----
+
+    fn chain(var self, id0: i64, d0: Diag) -> Diag {
+        var id = id0;
+        var d = d0;
+        var n = 0;
+        loop {
+            let mb = match self.made_by.get(&id) {
+                Some(m) => *m,
+                None => break,
+            };
+            if mb.at < 0 {
+                let g = -1 - mb.at;
+                let what = if self.p.is_trait_fn(id) {
+                    self.p.fn_shown(id)
+                } else {
+                    match self.p.funcs[id].sym {
+                        Some(s) => s.shown.clone(),
+                        None => hir.shown(self.p.funcs[id].name[..]),
+                    }
+                };
+                let gn = hir.shown(self.p.globals[g].name[..]);
+                return d.note(Some(mb.span), format("`", what, "` is made here, in the value of `", gn, "`"));
+            }
+            let who = self.sym_shown(mb.at);
+            let what = self.sym_shown(id);
+            d = d.note(Some(mb.span), format("`", what, "` is made here, in `", who, "`"));
+            id = mb.at;
+            n += 1;
+            if n > 8 {
+                break;
+            }
+        }
+        d
+    }
+
+    fn chain_from(var self, at: i64, d: Diag) -> Diag {
+        if at >= 0 {
+            return self.chain(at, d);
+        }
+        d
+    }
+
+    fn push(var self, d: Diag) {
+        self.diags.push(d);
+    }
+}
+
+// ---- an instance's tree (the copy, `subst_expr`, `normalize`) ----------------------
+
+let W_EXPR: i64 = 0;
+let W_EXPR_OUT: i64 = 1;
+let W_BLOCK: i64 = 2;
+let W_BLOCK_OUT: i64 = 3;
+let W_STMT: i64 = 4;
+let W_STMT_OUT: i64 = 5;
+
+impl Mono {
+    /// A copy of block `b` into new ids, each expression's types
+    /// substituted by `map` and its node chosen again (`subst_expr`) in
+    /// mono.rs's post-order (`walk_block_mut`), its errors in `errs`.
+    fn copy_block(var self, b: i64, map: []const Sub) -> i64 {
+        self.copy_tree(W_BLOCK, b, map, true)
+    }
+
+    /// A copy of expression `e`, its types substituted by `map`.
+    fn copy_expr(var self, e: i64, map: []const Sub) -> i64 {
+        self.copy_tree(W_EXPR, e, map, true)
+    }
+
+    /// A plain copy of expression `e` (klc's `clone()` of a node).
+    fn dup(var self, e: i64) -> i64 {
+        let none: [dyn]Sub = [];
+        self.copy_tree(W_EXPR, e, none[..], false)
+    }
+
+    fn copy_tree(var self, what: i64, root: i64, map: []const Sub, subst: bool) -> i64 {
+        self.work = [];
+        self.made = [];
+        self.work.push(IdPair { a: what, b: root });
+        while self.work.len > 0 {
+            let w = self.work.pop().unwrap();
+            if w.a == W_EXPR {
+                self.work.push(IdPair { a: W_EXPR_OUT, b: w.b });
+                var kids: [dyn]i64 = [];
+                var blk: [dyn]bool = [];
+                self.p.hir.children(w.b, &kids, &blk);
+                var i = kids.len;
+                while i > 0 {
+                    i -= 1;
+                    self.work.push(IdPair { a: if blk[i] { W_BLOCK } else { W_EXPR }, b: kids[i] });
+                }
+            } else if w.a == W_EXPR_OUT {
+                var kids: [dyn]i64 = [];
+                var blk: [dyn]bool = [];
+                self.p.hir.children(w.b, &kids, &blk);
+                let nk = self.take_made(kids.len);
+                let id = self.rebuild(w.b, nk[..]);
+                if subst {
+                    self.subst_expr(id, map);
+                }
+                self.made.push(id);
+            } else if w.a == W_BLOCK {
+                self.work.push(IdPair { a: W_BLOCK_OUT, b: w.b });
+                if let Some(t) = self.p.hir.blocks[w.b].tail {
+                    self.work.push(IdPair { a: W_EXPR, b: t });
+                }
+                let ss = self.items(self.p.hir.blocks[w.b].stmts);
+                var i = ss.len;
+                while i > 0 {
+                    i -= 1;
+                    self.work.push(IdPair { a: W_STMT, b: ss[i] });
+                }
+            } else if w.a == W_BLOCK_OUT {
+                let ob = self.p.hir.blocks[w.b].clone();
+                let ns = ob.stmts.len;
+                let n = ns + if ob.tail.is_some() { 1 } else { 0 };
+                let nk = self.take_made(n);
+                let sl = self.list(nk[0..ns]);
+                let tail = if ob.tail.is_some() { Some(nk[ns]) } else { None };
+                self.p.hir.blocks.push(Block { stmts: sl, tail: tail, ty: ob.ty, end: ob.end, drops: ob.drops.clone() });
+                self.made.push(self.p.hir.blocks.len - 1);
+            } else if w.a == W_STMT {
+                self.work.push(IdPair { a: W_STMT_OUT, b: w.b });
+                match self.p.hir.stmts[w.b] {
+                    Stmt.Let(_, x) => self.work.push(IdPair { a: W_EXPR, b: x }),
+                    Stmt.Expr(x) => self.work.push(IdPair { a: W_EXPR, b: x }),
+                    Stmt.Assign(pl, x, _) => {
+                        self.work.push(IdPair { a: W_EXPR, b: x });
+                        self.work.push(IdPair { a: W_EXPR, b: pl });
+                    }
+                    Stmt.CompoundAssign(_, pl, x) => {
+                        self.work.push(IdPair { a: W_EXPR, b: x });
+                        self.work.push(IdPair { a: W_EXPR, b: pl });
+                    }
+                    Stmt.Defer(inner) => self.work.push(IdPair { a: W_STMT, b: inner }),
+                }
+            } else {
+                let s = match self.p.hir.stmts[w.b] {
+                    Stmt.Let(l, _) => Stmt.Let(l, self.made.pop().unwrap()),
+                    Stmt.Expr(_) => Stmt.Expr(self.made.pop().unwrap()),
+                    Stmt.Assign(_, _, plan) => {
+                        let x = self.made.pop().unwrap();
+                        let pl = self.made.pop().unwrap();
+                        Stmt.Assign(pl, x, plan)
+                    }
+                    Stmt.CompoundAssign(op, _, _) => {
+                        let x = self.made.pop().unwrap();
+                        let pl = self.made.pop().unwrap();
+                        Stmt.CompoundAssign(op, pl, x)
+                    }
+                    Stmt.Defer(_) => Stmt.Defer(self.made.pop().unwrap()),
+                };
+                let id = self.p.hir.stmt(s);
+                self.made.push(id);
+            }
+        }
+        self.made.pop().unwrap()
+    }
+
+    /// The last `n` copies made, in order.
+    fn take_made(var self, n: i64) -> [dyn]i64 {
+        let from = self.made.len - n;
+        var out: [dyn]i64 = [];
+        for i in from..self.made.len {
+            out.push(self.made[i]);
+        }
+        self.made.truncate(from);
+        out
+    }
+
+    fn sub_list(var self, xs: List, kids: []const i64, k: i64) -> List {
+        self.list(kids[k..k + xs.len])
+    }
+
+    /// Expression `e` again, its children `kids` (the copies, in
+    /// `children`'s order).
+    fn rebuild(var self, e: i64, kids: []const i64) -> i64 {
+        let old = self.p.hir.exprs[e];
+        let kind = match old.kind {
+            ExprKind.IrqRestore(_) => ExprKind.IrqRestore(kids[0]),
+            ExprKind.WaitShared(_) => ExprKind.WaitShared(kids[0]),
+            ExprKind.WaitPoll(_) => ExprKind.WaitPoll(kids[0]),
+            ExprKind.AddrOf(_) => ExprKind.AddrOf(kids[0]),
+            ExprKind.Deref(_) => ExprKind.Deref(kids[0]),
+            ExprKind.Free(_) => ExprKind.Free(kids[0]),
+            ExprKind.Drop(_) => ExprKind.Drop(kids[0]),
+            ExprKind.Forget(_) => ExprKind.Forget(kids[0]),
+            ExprKind.Temp(_, pl) => ExprKind.Temp(kids[0], pl),
+            ExprKind.MoveOut(_) => ExprKind.MoveOut(kids[0]),
+            ExprKind.Retype(_) => ExprKind.Retype(kids[0]),
+            ExprKind.Take(_) => ExprKind.Take(kids[0]),
+            ExprKind.Clone(_) => ExprKind.Clone(kids[0]),
+            ExprKind.Panic(_) => ExprKind.Panic(kids[0]),
+            ExprKind.ArrayRepeat(_, n) => ExprKind.ArrayRepeat(kids[0], n),
+            ExprKind.Unary(op, _) => ExprKind.Unary(op, kids[0]),
+            ExprKind.Cast(_) => ExprKind.Cast(kids[0]),
+            ExprKind.Field(_, i) => ExprKind.Field(kids[0], i),
+            ExprKind.Len(_) => ExprKind.Len(kids[0]),
+            ExprKind.Cap(_) => ExprKind.Cap(kids[0]),
+            ExprKind.RegWrite(acc, _) => ExprKind.RegWrite(acc, kids[0]),
+            ExprKind.BoxNew(_) => ExprKind.BoxNew(kids[0]),
+            ExprKind.Unsize(_) => ExprKind.Unsize(kids[0]),
+            ExprKind.RegCompound(op, acc, _) => ExprKind.RegCompound(op, acc, kids[0]),
+            ExprKind.DynCall(g, s, xs, c) => ExprKind.DynCall(g, s, self.sub_list(xs, kids, 0), c),
+            ExprKind.Alloc(n) => {
+                if n.is_some() {
+                    ExprKind.Alloc(Some(kids[0]))
+                } else {
+                    ExprKind.Alloc(None)
+                }
+            }
+            ExprKind.Append(_, xs) => ExprKind.Append(kids[0], self.sub_list(xs, kids, 1)),
+            ExprKind.Reserve(_, _) => ExprKind.Reserve(kids[0], kids[1]),
+            ExprKind.StructLit(fs, xs) => ExprKind.StructLit(fs, self.sub_list(xs, kids, 0)),
+            ExprKind.ArrayLit(xs) => ExprKind.ArrayLit(self.sub_list(xs, kids, 0)),
+            ExprKind.Call(g, ts, xs, c) => ExprKind.Call(g, ts, self.sub_list(xs, kids, 0), c),
+            ExprKind.Variant(id, v, xs) => ExprKind.Variant(id, v, self.sub_list(xs, kids, 0)),
+            ExprKind.Print(xs, to) => ExprKind.Print(self.sub_list(xs, kids, 0), to),
+            ExprKind.FloatOp(op, xs) => ExprKind.FloatOp(op, self.sub_list(xs, kids, 0)),
+            ExprKind.Binary(op, _, _) => ExprKind.Binary(op, kids[0], kids[1]),
+            ExprKind.Index(_, _) => ExprKind.Index(kids[0], kids[1]),
+            ExprKind.Equal(ne, _, _) => ExprKind.Equal(ne, kids[0], kids[1]),
+            ExprKind.Order(op, _, _) => ExprKind.Order(op, kids[0], kids[1]),
+            ExprKind.Cmp(total, _, _) => ExprKind.Cmp(total, kids[0], kids[1]),
+            ExprKind.Swap(_, _) => ExprKind.Swap(kids[0], kids[1]),
+            ExprKind.Atomic(op, _, args, ord) => ExprKind.Atomic(op, kids[0], self.sub_list(args, kids, 1), ord),
+            ExprKind.CallIndirect(_, xs) => ExprKind.CallIndirect(kids[0], self.sub_list(xs, kids, 1)),
+            ExprKind.RegWait(w) => {
+                var nw = self.p.hir.waits[w];
+                var k = 0;
+                if nw.old.is_some() {
+                    nw.old = Some(kids[k]);
+                    k += 1;
+                }
+                if nw.within.is_some() {
+                    nw.within = Some(kids[k]);
+                    nw.within_block = kids[k + 1];
+                }
+                ExprKind.RegWait(self.p.hir.wait(nw))
+            }
+            ExprKind.Slice(_, lo, hi, incl) => {
+                var k = 1;
+                var nlo: Option<i64> = None;
+                var nhi: Option<i64> = None;
+                if lo.is_some() {
+                    nlo = Some(kids[k]);
+                    k += 1;
+                }
+                if hi.is_some() {
+                    nhi = Some(kids[k]);
+                }
+                ExprKind.Slice(kids[0], nlo, nhi, incl)
+            }
+            ExprKind.If(_, _, els) => {
+                if els.is_some() {
+                    ExprKind.If(kids[0], kids[1], Some(kids[2]))
+                } else {
+                    ExprKind.If(kids[0], kids[1], None)
+                }
+            }
+            ExprKind.While(_, _) => ExprKind.While(kids[0], kids[1]),
+            ExprKind.Loop(_) => ExprKind.Loop(kids[0]),
+            ExprKind.Block(_) => ExprKind.Block(kids[0]),
+            ExprKind.ForRange(l, _, _, incl, _) => ExprKind.ForRange(l, kids[0], kids[1], incl, kids[2]),
+            ExprKind.ForEach(l, _, _) => ExprKind.ForEach(l, kids[0], kids[1]),
+            ExprKind.ForEachRef(l, _, _, m) => ExprKind.ForEachRef(l, kids[0], kids[1], m),
+            ExprKind.Match(_, arms) => {
+                var k = 1;
+                var na: [dyn]i64 = [];
+                for a in self.items(arms) {
+                    var arm = self.p.hir.arms[a].clone();
+                    if arm.guard.is_some() {
+                        arm.guard = Some(kids[k]);
+                        k += 1;
+                    }
+                    arm.body = kids[k];
+                    k += 1;
+                    self.p.hir.arms.push(arm);
+                    na.push(self.p.hir.arms.len - 1);
+                }
+                ExprKind.Match(kids[0], self.list(na[..]))
+            }
+            ExprKind.Return(x, n) => {
+                if x.is_some() {
+                    ExprKind.Return(Some(kids[0]), n)
+                } else {
+                    ExprKind.Return(None, n)
+                }
+            }
+            ExprKind.Break(l, x, n) => {
+                if x.is_some() {
+                    ExprKind.Break(l, Some(kids[0]), n)
+                } else {
+                    ExprKind.Break(l, None, n)
+                }
+            }
+            k => k,
+        };
+        self.ex(kind, old.ty, old.span)
+    }
+
+    /// mono.rs `subst_expr` on the copy `e` (its children done).
+    fn subst_expr(var self, e: i64, map: []const Sub) {
+        let t0 = self.p.hir.exprs[e].ty;
+        let generic = self.p.tys.has_param(t0);
+        let t1 = self.p.tys.subst(t0, map);
+        self.p.hir.exprs[e].ty = t1;
+        var sized: [dyn]Pair = [];
+        // (`b`: 0 a value, 1 `alloc` of, 2 a block's value.)
+        if generic {
+            sized.push(Pair { a: t1, b: 0 });
+            if let ExprKind.Alloc(_) = self.p.hir.exprs[e].kind {
+                let n = self.p.tys.nodes[t1];
+                if (n.tag == Tg.Ptr || n.tag == Tg.Slice) && types.view_of(n.b) == View.Own {
+                    sized.push(Pair { a: n.a, b: 1 });
+                }
+            }
+        }
+        let bl = self.blocks_of(e);
+        if bl >= 0 {
+            let bt = self.p.hir.blocks[bl].ty;
+            if self.p.tys.has_param(bt) {
+                let nt = self.p.tys.subst(bt, map);
+                self.p.hir.blocks[bl].ty = nt;
+                sized.push(Pair { a: nt, b: 2 });
+            }
+        }
+        let span = self.p.hir.exprs[e].span;
+        for s in sized.iter() {
+            let lay = self.p.tys.size_align(s.a);
+            let shown = self.tname(s.a);
+            if wide.lt(types.max_size(), lay.size) {
+                let probe = format(" ", shown, " here");
+                var seen = false;
+                for x in self.errs.iter() {
+                    if has(x.msg[..], probe[..]) {
+                        seen = true;
+                    }
+                }
+                if !seen {
+                    let what = if s.b == 0 { "a value of type" } else if s.b == 1 { "`alloc` of" } else { "a block's value of type" };
+                    self.errs.push(Diag.error(span, format(what, " ", shown, " here is too large (", wide_text(lay.size), " bytes; the limit is 1 TiB)")));
+                }
+            }
+        }
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Call(g, ts, xs, c) => {
+                let ts2 = self.p.tys.subst_list(ts, map);
+                self.p.hir.exprs[e].kind = ExprKind.Call(g, ts2, xs, c);
+            }
+            ExprKind.FuncRef(g, ts) => {
+                let ts2 = self.p.tys.subst_list(ts, map);
+                self.p.hir.exprs[e].kind = ExprKind.FuncRef(g, ts2);
+            }
+            ExprKind.Variant(eid, v, xs) => {
+                let et = self.p.tys.enum_ty(eid);
+                let st = self.p.tys.subst(et, map);
+                if let Some(id) = self.p.tys.enum_id(st) {
+                    self.p.hir.exprs[e].kind = ExprKind.Variant(id, v, xs);
+                }
+            }
+            ExprKind.LayoutOf(op, t, k) => {
+                let t2 = self.p.tys.subst(t, map);
+                self.p.hir.exprs[e].kind = ExprKind.LayoutOf(op, t2, k);
+            }
+            ExprKind.AssocConst(tr, ts, k) => {
+                let ts2 = self.p.tys.subst_list(ts, map);
+                self.p.hir.exprs[e].kind = ExprKind.AssocConst(tr, ts2, k);
+            }
+            _ => {}
+        }
+        self.normalize(e);
+    }
+
+    /// The block an expression holds directly (mono.rs `blocks_of`), else
+    /// -1.
+    fn blocks_of(self, e: i64) -> i64 {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.If(_, t, _) => t,
+            ExprKind.While(_, b) => b,
+            ExprKind.Loop(b) => b,
+            ExprKind.Block(b) => b,
+            ExprKind.ForRange(_, _, _, _, b) => b,
+            ExprKind.ForEach(_, _, b) => b,
+            ExprKind.ForEachRef(_, _, b, _) => b,
+            ExprKind.RegWait(w) => {
+                if self.p.hir.waits[w].within.is_some() {
+                    self.p.hir.waits[w].within_block
+                } else {
+                    -1
+                }
+            }
+            _ => -1,
+        }
+    }
+
+    /// check.rs `equality`'s scalars.
+    fn scalar(self, t: i64) -> bool {
+        let g = self.tag(t);
+        g == Tg.Int || g == Tg.Bool || g == Tg.Ptr || g == Tg.Fn || g == Tg.Enum || g == Tg.F64
+    }
+
+    fn derived_c_enum(var self, t: i64) -> bool {
+        if self.tag(t) != Tg.Enum {
+            return false;
+        }
+        match self.p.tys.user_impl_of(t, types.PARTIAL_ORD) {
+            Some(i) => self.p.tys.traits.impls[i].derived,
+            None => false,
+        }
+    }
+
+    /// mono.rs `normalize`.
+    fn normalize(var self, e: i64) {
+        let span = self.p.hir.exprs[e].span;
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Equal(ne, a, b) => {
+                let at = self.p.hir.exprs[a].ty;
+                if self.scalar(at) && self.p.tys.user_impl_of(at, types.PARTIAL_EQ).is_none() {
+                    self.p.hir.exprs[e].kind = ExprKind.Binary(if ne { BinOp.Ne } else { BinOp.Eq }, a, b);
+                }
+            }
+            ExprKind.Order(op, a, b) => {
+                let at = self.p.hir.exprs[a].ty;
+                let g = self.tag(at);
+                if g == Tg.Int || g == Tg.F64 || g == Tg.Bool || self.derived_c_enum(at) {
+                    self.p.hir.exprs[e].kind = ExprKind.Binary(op, a, b);
+                }
+            }
+            ExprKind.LayoutOf(op, t, k) => {
+                let lay = self.p.tys.size_align(t);
+                var v = Wide.zero();
+                match op {
+                    LayoutOp.SizeOf => v = lay.size,
+                    LayoutOp.AlignOf => v = Wide.of(lay.align as u64),
+                    LayoutOp.OffsetOf => {
+                        if self.tag(t) == Tg.Struct && k >= 0 {
+                            let sid = self.p.tys.nodes[t].a;
+                            let offs = self.p.tys.field_offsets(sid);
+                            v = offs[k];
+                        }
+                    }
+                }
+                let et = self.p.hir.exprs[e].ty;
+                let it = match self.p.tys.ty(et) {
+                    Type.Int(i) => i,
+                    _ => IntTy.I64,
+                };
+                let hi = int_hi(it);
+                if wide.lt(types.max_size(), lay.size) {
+                    let shown = self.tname(t);
+                    self.errs.push(Diag.error(span, format("`", layout_name(op), "` of ", shown, " here: the type is too large (", wide_text(lay.size), " bytes; the limit is 1 TiB)")));
+                } else if wide.lt(Wide.of(hi), v) {
+                    let shown = self.tname(t);
+                    self.errs.push(Diag.error(span, format("`", layout_name(op), "` of ", shown, " here is ", wide_text(v), ", out of range for ", it.name(), " (0..=", hi, ")")).note(None, format("`size_of`, `align_of` and `offset_of` take the integer type the context gives them, as a literal does; only the instance knows the value")));
+                }
+                self.p.hir.exprs[e].kind = ExprKind.Int(v.lo);
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- names (mono.rs `inst_name`, `instance_symbol`, `closure_names`;
+// mono_traits.rs `trait_fn_names_in`) --------------------------------------------
+
+/// A symbol's or name's pair: (symbol, shown).
+struct Names2 {
+    sym: String,
+    shown: String,
+}
+
+fn unquote(s: str) -> String {
+    var a = 0;
+    var b = s.len;
+    while a < b && s[a] == '"' {
+        a += 1;
+    }
+    while b > a && s[b - 1] == '"' {
+        b -= 1;
+    }
+    format(s[a..b])
+}
+
+impl Mono {
+    fn args_text(var self, ts: []const i64, form: Form) -> String {
+        if ts.len == 0 {
+            return [];
+        }
+        let sep = if form != Form.Shown { "," } else { ", " };
+        var o = format("<");
+        for i in 0..ts.len {
+            if i > 0 {
+                append(&o, sep);
+            }
+            let n = self.p.tys.type_name(ts[i], form);
+            append(&o, n);
+        }
+        append(&o, ">");
+        o
+    }
+
+    fn inst_name(var self, key: str, k: i64, targs: []const i64, form: Form) -> String {
+        let i = diag.find_from(key, "::", 0);
+        if i >= 0 {
+            let a = self.args_text(targs[0..k], form);
+            let b = self.args_text(targs[k..], form);
+            return format(key[0..i], a, ".", key[i + 2..], b);
+        }
+        let a = self.args_text(targs, form);
+        format(key, a)
+    }
+
+    fn instance_symbol(var self, key: str, k: i64, targs: []const i64, form: Form) -> String {
+        let i = diag.find_from(key, "::", 0);
+        let head = if i >= 0 { key[0..i] } else { key };
+        let j = diag.find_from(head, ".", 0);
+        if j >= 0 {
+            let name = self.inst_name(key[j + 1..], k, targs, form);
+            return format("\"kl.", head[0..j], "::", name, "\"");
+        }
+        let name = self.inst_name(key, k, targs, form);
+        format("\"kl::", name, "\"")
+    }
+
+    fn closure_names(var self, g: i64, targs: []const i64) -> Option<Names2> {
+        var sid = -1;
+        var c = -1;
+        for i in 0..self.p.tys.structs.len {
+            if sid < 0 {
+                if let Some(ci) = self.p.tys.structs[i].closure {
+                    if self.p.tys.closures[ci].body == g {
+                        sid = i;
+                        c = ci;
+                    }
+                }
+            }
+        }
+        if sid < 0 {
+            return None;
+        }
+        var map: [dyn]Sub = [];
+        let ps = self.p.tys.structs[sid].params.clone();
+        for i in 0..ps.len {
+            if i < targs.len {
+                map.push(Sub { p: ps[i], t: targs[i] });
+            }
+        }
+        let key = self.p.tys.closures[c].key.clone();
+        let n = rfind(key[..], ".{closure#");
+        if n < 0 {
+            return None;
+        }
+        let suffix = key[n..];
+        var sym: String = [];
+        var shown: String = [];
+        match self.p.tys.closures[c].enc {
+            Some(e) => {
+                let etp = self.p.funcs[e].tparams.clone();
+                var eargs: [dyn]i64 = [];
+                for p in etp {
+                    var t = self.p.tys.param(p);
+                    for s in map.iter() {
+                        if s.p == p {
+                            t = s.t;
+                            break;
+                        }
+                    }
+                    eargs.push(t);
+                }
+                let ename = self.p.funcs[e].name.clone();
+                if has(ename[..], "{closure#") {
+                    match self.closure_names(e, eargs[..]) {
+                        Some(x) => {
+                            sym = unquote(x.sym[..]);
+                            shown = x.shown;
+                        }
+                        None => return None,
+                    }
+                } else if let Some(x) = self.trait_fn_names_in(e, eargs[..], Form.Symbol) {
+                    sym = unquote(x.sym[..]);
+                    shown = x.shown;
+                } else if eargs.len == 0 {
+                    let s = match self.p.funcs[e].sym {
+                        Some(fs) => fs.sym.clone(),
+                        None => lower.func_symbol(ename[..]),
+                    };
+                    sym = unquote(s[..]);
+                    shown = diag.shown_key(hir.shown(ename[..])[..]);
+                } else {
+                    let it = self.p.funcs[e].impl_tparams;
+                    let s = self.instance_symbol(ename[..], it, eargs[..], Form.Symbol);
+                    sym = unquote(s[..]);
+                    shown = self.inst_name(ename[..], it, eargs[..], Form.Symbol);
+                }
+            }
+            None => {
+                sym = format("kl.", key[0..n]);
+                shown = format(key[0..n]);
+            }
+        }
+        Some(Names2 { sym: format("\"", sym, suffix, "\""), shown: format(shown, suffix) })
+    }
+
+    fn trait_fn_names(var self, g: i64, targs: []const i64) -> Option<Names2> {
+        self.trait_fn_names_in(g, targs, Form.Symbol)
+    }
+
+    fn trait_fn_names_in(var self, g: i64, targs: []const i64, form: Form) -> Option<Names2> {
+        var t = -1;
+        var mi = -1;
+        var st = -1;
+        var own: [dyn]i64 = [];
+        var ta: [dyn]i64 = [];
+        match self.p.funcs[g].trait_decl {
+            Some(decl) => {
+                let tm = match self.p.tys.trait_method_of(decl) {
+                    Some(x) => x,
+                    None => return None,
+                };
+                t = tm.a;
+                mi = tm.b;
+                var found = -1;
+                for i in 0..self.p.tys.traits.impls.len {
+                    if found < 0 {
+                        let ms = &self.p.tys.traits.impls[i].methods;
+                        if mi < ms.len && ms[mi] == g {
+                            found = i;
+                        }
+                    }
+                }
+                if found < 0 {
+                    return None;
+                }
+                let ips = self.p.tys.traits.impls[found].params.clone();
+                var map: [dyn]Sub = [];
+                for i in 0..ips.len {
+                    if i < targs.len {
+                        map.push(Sub { p: ips[i], t: targs[i] });
+                    }
+                }
+                let ity = self.p.tys.traits.impls[found].ty;
+                st = self.p.tys.subst(ity, map[..]);
+                let tl = self.p.tys.traits.impls[found].trait_args;
+                for a in self.p.tys.elems(tl) {
+                    ta.push(self.p.tys.subst(a, map[..]));
+                }
+                if ips.len <= targs.len {
+                    for i in ips.len..targs.len {
+                        own.push(targs[i]);
+                    }
+                }
+            }
+            None => {
+                let tm = match self.p.tys.trait_method_of(g) {
+                    Some(x) => x,
+                    None => return None,
+                };
+                t = tm.a;
+                mi = tm.b;
+                let np = self.p.tys.traits.defs[t].params.len;
+                if targs.len == 0 {
+                    return None;
+                }
+                st = targs[0];
+                if 1 + np <= targs.len {
+                    for i in 1 + np..targs.len {
+                        own.push(targs[i]);
+                    }
+                    for i in 1..1 + np {
+                        ta.push(targs[i]);
+                    }
+                }
+            }
+        }
+        let key = self.p.tys.traits.defs[t].name.clone();
+        let dot = diag.find_from(key[..], ".", 0);
+        var module: String = [];
+        var has_mod = false;
+        var local = format(key[..]);
+        if dot >= 0 {
+            let m = key[0..dot];
+            local = format(key[dot + 1..]);
+            if !(m.len > 0 && m[0] == '$') || form == Form.Linkage {
+                module = format(m);
+                has_mod = true;
+            }
+        }
+        let m = self.p.tys.traits.defs[t].methods[mi].name.clone();
+        var ty = self.p.tys.type_name(st, form);
+        for a in ta.iter() {
+            append(&ty, ",");
+            let n = self.p.tys.type_name(*a, form);
+            append(&ty, n);
+        }
+        var owns: String = [];
+        if own.len > 0 {
+            owns = format("<");
+            for i in 0..own.len {
+                if i > 0 {
+                    append(&owns, ",");
+                }
+                let n = self.p.tys.type_name(own[i], form);
+                append(&owns, n);
+            }
+            append(&owns, ">");
+        }
+        let shown = format(diag.shown_key(key[..]), "<", ty, ">.", m, owns);
+        let sym = if has_mod { format("\"kl.", module, "::", local, "<", ty, ">.", m, owns, "\"") } else { format("\"kl::", local, "<", ty, ">.", m, owns, "\"") };
+        Some(Names2 { sym: sym, shown: shown })
+    }
+}
+
+// ---- the instances (mono.rs `instance_made`) --------------------------------------
+
+impl Mono {
+    /// How deeply type `t` nests (mono.rs `depth`).
+    fn depth(var self, t: i64) -> i64 {
+        let n = self.p.tys.nodes[t];
+        if n.tag == Tg.Array || n.tag == Tg.Slice || n.tag == Tg.Ptr || n.tag == Tg.Dyn {
+            return 1 + self.depth(n.a);
+        }
+        if n.tag == Tg.Fn {
+            var m = self.depth(n.b);
+            for x in self.p.tys.elems(n.a) {
+                let d = self.depth(x);
+                if d > m {
+                    m = d;
+                }
+            }
+            return 1 + m;
+        }
+        if n.tag == Tg.Struct && self.p.tys.structs[n.a].tuple {
+            var m = 0;
+            let fs = self.p.tys.sfields(n.a);
+            for x in fs {
+                let d = self.depth(x);
+                if d > m {
+                    m = d;
+                }
+            }
+            return 1 + m;
+        }
+        if n.tag == Tg.Tagged {
+            if let Some(gn) = self.p.tys.enums[n.a].generic {
+                var m = 0;
+                for x in self.p.tys.elems(gn.args) {
+                    let d = self.depth(x);
+                    if d > m {
+                        m = d;
+                    }
+                }
+                return 1 + m;
+            }
+        }
+        match self.p.tys.generic_parts(t) {
+            Some(gp) => {
+                var m = 0;
+                for x in self.p.tys.elems(gp.args) {
+                    let d = self.depth(x);
+                    if d > m {
+                        m = d;
+                    }
+                }
+                1 + m
+            }
+            None => 0,
+        }
+    }
+
+    /// The cycles of `may_grow` function `f`'s parameters are in.
+    fn cycles(self, f: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for p in self.p.funcs[f].tparams.iter() {
+            let p = *p;
+            if p >= 0 && p < self.p.may_grow.len {
+                if let Some(c) = self.p.may_grow[p] {
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
+    fn expr_count(self, b: i64) -> i64 {
+        var order: [dyn]i64 = [];
+        self.p.hir.pre_block(b, &order);
+        var n = 0;
+        for x in order {
+            if x >= 0 {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    fn instance(var self, g: i64, targs: i64, at: i64, span: Span) -> Option<i64> {
+        self.instance_made(g, targs, at, span)
+    }
+
+    fn instance_made(var self, g: i64, targs: i64, at: i64, span: Span) -> Option<i64> {
+        let key0 = IdPair { a: g, b: targs };
+        if let Some(id) = self.insts.get(&key0) {
+            return Some(*id);
+        }
+        let ts = self.targs(targs);
+        for t in ts.iter() {
+            if self.p.tys.has_param(*t) {
+                let n = self.p.funcs[g].name.clone();
+                self.push(Diag.error(span, format("klc bug: an instance of `", n, "` with a type parameter left in its type arguments")));
+                self.stopped = true;
+                return None;
+            }
+        }
+        if self.stopped {
+            return None;
+        }
+        if self.cap_at >= 0 && self.p.funcs.len > self.cap_at {
+            // (klc's budget would count these with the automatic drops'
+            // edges, which the dump doesn't hold.)
+            self.stopped = true;
+            self.pending = format("sh3e-auto-edges");
+            return None;
+        }
+        let mine = self.cycles(g);
+        var through = false;
+        if mine.len > 0 && at >= 0 {
+            if let Some(pi) = self.p.funcs[at].inst {
+                for c in self.cycles(pi.tm) {
+                    for m in mine.iter() {
+                        if *m == c {
+                            through = true;
+                        }
+                    }
+                }
+            }
+        }
+        let next = self.dense.len();
+        if !self.dense.contains_key(&g) {
+            self.dense.insert(g, next);
+        }
+        let key = *self.dense.get(&g).unwrap() & 65535;
+        var base = -1;
+        if through && at >= 0 {
+            if let Some(r) = self.rec.get(&at) {
+                base = *r;
+            }
+        }
+        let rec_depth = self.pget(base, key);
+        let under = (through && rec_depth >= 1) || (at >= 0 && self.under.contains(&at));
+        for t in ts.iter() {
+            let t = *t;
+            let name = self.tname(t);
+            if self.depth(t) > MAX_DEPTH || name.len > MAX_NAME {
+                let shown = if name.len > 80 { format(name[0..80], "...") } else { name };
+                if !self.too_deep.insert(span.lo as i64) {
+                    return None;
+                }
+                let gn = self.p.msg_name(g);
+                let d = Diag.error(span, format("this call would make an instance of `", gn, "` with a type argument nested too deeply (`", shown, "`)")).note(None, format("type arguments may nest ", MAX_DEPTH, " levels deep and be ", MAX_NAME, " characters long: a chain of generic calls that makes each type bigger never ends"));
+                let d2 = self.chain_from(at, d);
+                self.push(d2);
+                if under || through {
+                    self.stopped = true;
+                }
+                return None;
+            }
+        }
+        if under {
+            if !self.sizes.contains_key(&g) {
+                let n = self.expr_count(self.p.funcs[g].body);
+                self.sizes.insert(g, n);
+            }
+            let size = *self.sizes.get(&g).unwrap() + INSTANCE_COST;
+            if rec_depth > MAX_RECURSION_DEPTH || self.cost + size > MAX_RECURSIVE_COST {
+                self.stopped = true;
+                let gn = self.p.msg_name(g);
+                let d = if rec_depth > MAX_RECURSION_DEPTH {
+                    Diag.error(span, format("this call would make an instance of `", gn, "` ", MAX_RECURSION_DEPTH, " calls of it deep in a recursion whose types change")).note(None, format("a function may be instantiated ", MAX_RECURSION_DEPTH, " calls of itself deep in recursion whose type arguments change (Rust's recursion limit): past that the recursion is taken to be endless, and klc stops"))
+                } else {
+                    Diag.error(span, format("this call would make too many instances of recursion whose types change: more than ", MAX_RECURSIVE_COST, " cost units (here of `", gn, "`)")).note(None, format("klc makes at most ", MAX_RECURSIVE_COST, " cost units (expressions, plus ", INSTANCE_COST, " per instance) of instances that recursion makes when its type arguments change in a way the expansive-cycle test doesn't judge (through a call on a type parameter, an associated type, or an automatic drop); this size limit bounds its time and memory, and klc stops here"))
+                };
+                let d2 = self.chain_from(at, d);
+                self.push(d2);
+                return None;
+            }
+            self.cost += size;
+        }
+        var f = self.p.funcs[g].clone();
+        var map: [dyn]Sub = [];
+        for i in 0..f.tparams.len {
+            if i < ts.len {
+                map.push(Sub { p: f.tparams[i], t: ts[i] });
+            }
+        }
+        f.ret = self.p.tys.subst(f.ret, map[..]);
+        for i in 0..f.locals.len {
+            let lt = f.locals[i].ty;
+            f.locals[i].ty = self.p.tys.subst(lt, map[..]);
+        }
+        self.errs = [];
+        for l in f.locals.iter() {
+            let lay = self.p.tys.size_align(l.ty);
+            if wide.lt(types.max_size(), lay.size) {
+                let tn = self.tname(l.ty);
+                self.errs.push(Diag.error(l.span, format("`", l.name, "` would be ", tn, " here, which is too large (", wide_text(lay.size), " bytes; the limit is 1 TiB)")));
+            }
+        }
+        let nb = self.copy_block(f.body, map[..]);
+        f.body = nb;
+        let bt = self.p.hir.blocks[nb].ty;
+        self.p.hir.blocks[nb].ty = self.p.tys.subst(bt, map[..]);
+        let errors = take(&self.errs);
+        let shown0 = self.inst_name(f.name[..], f.impl_tparams, ts[..], Form.Shown);
+        var sym = match self.trait_fn_names(g, ts[..]) {
+            Some(x) => x,
+            None => match self.closure_names(g, ts[..]) {
+                Some(x) => x,
+                None => {
+                    let s = self.instance_symbol(f.name[..], f.impl_tparams, ts[..], Form.Symbol);
+                    let n = self.inst_name(f.name[..], f.impl_tparams, ts[..], Form.Symbol);
+                    Names2 { sym: s, shown: n }
+                }
+            },
+        };
+        let shown = if has(f.name[..], "#") || self.p.tys.trait_method_of(g).is_some() { sym.shown.clone() } else { shown0 };
+        f.tparams = [];
+        f.inst = Some(FnInst { tm: g, args: targs });
+        f.sym = Some(FnSym { sym: take(&sym.sym), shown: take(&sym.shown) });
+        let id = self.p.funcs.len;
+        self.p.funcs.push(f);
+        self.insts.insert(key0, id);
+        self.made_by.insert(id, MadeBy { at: at, span: span });
+        if mine.len > 0 {
+            let r = self.pinsert(base, key, rec_depth + 1);
+            self.rec.insert(id, r);
+        }
+        if under {
+            self.under.insert(id);
+        }
+        self.todo.push(id);
+        for e in errors.into_iter() {
+            let e2 = e.note(None, format("in the instance `", shown, "`"));
+            let d = self.chain(id, e2);
+            self.push(d);
+        }
+        Some(id)
+    }
+}
+
+// ---- trait calls (mono_traits.rs) --------------------------------------------------
+
+/// `Resolved`: a function and its type arguments, or klc's operation.
+struct Res {
+    builtin: bool,
+    f: i64,
+    args: [dyn]i64,
+}
+
+fn res_fn(f: i64, args: [dyn]i64) -> Res {
+    Res { builtin: false, f: f, args: args }
+}
+
+fn res_builtin() -> Res {
+    Res { builtin: true, f: -1, args: [] }
+}
+
+impl Mono {
+    fn method_name(self, t: i64, mi: i64) -> String {
+        self.p.tys.traits.defs[t].methods[mi].name.clone()
+    }
+
+    /// mono_traits.rs `resolve_method`.
+    fn resolve_method(var self, t: i64, mi: i64, targs: []const i64) -> Res {
+        let st = targs[0];
+        let decl = self.p.tys.traits.defs[t].methods[mi].func;
+        let np = self.p.tys.traits.defs[t].params.len;
+        var all: [dyn]i64 = [];
+        for x in targs {
+            all.push(x);
+        }
+        if np > 0 || self.p.tys.traits.lang.is_lang(t) {
+            var ia: [dyn]i64 = [];
+            var own: [dyn]i64 = [];
+            for i in 1..targs.len {
+                if i < 1 + np {
+                    ia.push(targs[i]);
+                } else {
+                    own.push(targs[i]);
+                }
+            }
+            let il = self.tlist(ia[..]);
+            let inst = self.p.tys.inst(t, il, types.NIL);
+            if let Some(hit) = self.p.tys.impl_for_inst(st, inst) {
+                let ms = self.p.tys.traits.impls[hit.i].methods.clone();
+                if mi < ms.len && ms[mi] >= 0 {
+                    var args = self.p.tys.head_args(st);
+                    let n = self.p.tys.traits.impls[hit.i].params.len;
+                    if args.len > n {
+                        args.truncate(n);
+                    }
+                    for x in own.iter() {
+                        args.push(*x);
+                    }
+                    return res_fn(ms[mi], args);
+                }
+                return res_fn(decl, all);
+            }
+            if self.p.tys.traits.defs[t].methods[mi].provided {
+                if self.p.tys.traits.lang.iterator == Some(t) && self.p.tys.traits.defs[t].methods[mi].name == "nth" && self.p.tys.range_of(st).is_some() {
+                    return res_builtin();
+                }
+                return res_fn(decl, all);
+            }
+            return res_builtin();
+        }
+        if t == types.CLONE && !self.p.tys.has_param(st) && !self.p.tys.owns(st) {
+            return res_builtin();
+        }
+        if let Some(i) = self.p.tys.impl_for(t, st) {
+            let ms = self.p.tys.traits.impls[i].methods.clone();
+            if mi < ms.len && ms[mi] >= 0 {
+                var args = self.p.tys.head_args(st);
+                let n = self.p.tys.traits.impls[i].params.len;
+                if args.len > n {
+                    args.truncate(n);
+                }
+                for k in 1..targs.len {
+                    args.push(targs[k]);
+                }
+                return res_fn(ms[mi], args);
+            }
+            if self.p.tys.traits.impls[i].derived && !self.p.tys.traits.defs[t].methods[mi].provided {
+                return res_builtin();
+            }
+            return res_fn(decl, all);
+        }
+        let name = self.method_name(t, mi);
+        let provided = self.p.tys.traits.defs[t].methods[mi].provided;
+        if t >= 0 && t < 9 && (!provided || name == "ne" || name == "lt" || name == "le" || name == "gt" || name == "ge") {
+            return res_builtin();
+        }
+        res_fn(decl, all)
+    }
+
+    fn deref_to(var self, x: i64, st: i64, span: Span) -> i64 {
+        self.ex(ExprKind.Deref(x), st, span)
+    }
+
+    /// mono_traits.rs `builtin_op`: the receiver first in `args`.
+    fn builtin_op(var self, t: i64, name: str, st: i64, args: []const i64, ty: i64, span: Span) -> i64 {
+        let g = self.tag(st);
+        let scalar = g == Tg.Int || g == Tg.Bool || g == Tg.Ptr || g == Tg.Fn || g == Tg.F64 || (g == Tg.Enum && self.p.tys.user_impl_of(st, types.PARTIAL_EQ).is_none());
+        var ordered = g == Tg.Int || g == Tg.Bool || g == Tg.F64;
+        if !ordered && g == Tg.Enum {
+            if let Some(i) = self.p.tys.user_impl_of(st, types.PARTIAL_ORD) {
+                ordered = self.p.tys.traits.impls[i].derived;
+            }
+        }
+        if t == types.PARTIAL_EQ && (name == "eq" || name == "ne") {
+            let a = self.deref_to(args[0], st, span);
+            let b = self.deref_to(args[1], st, span);
+            let ne = name == "ne";
+            if scalar {
+                return self.ex(ExprKind.Binary(if ne { BinOp.Ne } else { BinOp.Eq }, a, b), types.BOOL, span);
+            }
+            return self.ex(ExprKind.Equal(ne, a, b), types.BOOL, span);
+        }
+        if name == "lt" || name == "le" || name == "gt" || name == "ge" {
+            let op = if name == "lt" { BinOp.Lt } else if name == "le" { BinOp.Le } else if name == "gt" { BinOp.Gt } else { BinOp.Ge };
+            let a = self.deref_to(args[0], st, span);
+            let b = self.deref_to(args[1], st, span);
+            if ordered {
+                return self.ex(ExprKind.Binary(op, a, b), types.BOOL, span);
+            }
+            return self.ex(ExprKind.Order(op, a, b), types.BOOL, span);
+        }
+        if name == "partial_cmp" || name == "cmp" {
+            let a = self.deref_to(args[0], st, span);
+            let b = self.deref_to(args[1], st, span);
+            return self.ex(ExprKind.Cmp(name == "cmp", a, b), ty, span);
+        }
+        if t == types.CLONE && name == "clone" {
+            let a = self.deref_to(args[0], st, span);
+            return self.ex(ExprKind.Clone(a), st, span);
+        }
+        if (t == types.DEBUG || t == types.DISPLAY) && name == "fmt" {
+            let a = self.deref_to(args[0], st, span);
+            let l = self.list([args[1], a][..]);
+            return self.ex(ExprKind.Print(l, hir.PrintTo.Formatter(t == types.DEBUG)), types.UNIT, span);
+        }
+        panic("klk: no built-in operation for this trait method");
+    }
+
+    /// mono_traits.rs `resolve_trait_call`.
+    fn resolve_trait_call(var self, e: i64, at: i64) {
+        var g = -1;
+        var tl = types.NIL;
+        var is_call = false;
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Call(g2, ts, _, _) => {
+                g = g2;
+                tl = ts;
+                is_call = true;
+            }
+            ExprKind.FuncRef(g2, ts) => {
+                g = g2;
+                tl = ts;
+            }
+            _ => return,
+        }
+        if tl == types.NIL {
+            return;
+        }
+        let tm = match self.p.tys.trait_method_of(g) {
+            Some(x) => x,
+            None => return,
+        };
+        let t = tm.a;
+        let mi = tm.b;
+        let targs = self.targs(tl);
+        if self.p.tys.has_param(targs[0]) {
+            return;
+        }
+        let ty = self.p.hir.exprs[e].ty;
+        let span = self.p.hir.exprs[e].span;
+        if let Some(k) = self.p.tys.traits.lang.fn_kind(t) {
+            if let ExprKind.Call(_, _, xs, _) = self.p.hir.exprs[e].kind {
+                var args = self.items(xs);
+                let tuple = args.pop().unwrap();
+                let recv = args.pop().unwrap();
+                var spread: [dyn]i64 = [];
+                if let ExprKind.StructLit(_, vs) = self.p.hir.exprs[tuple].kind {
+                    spread = self.items(vs);
+                }
+                let n = self.fn_call(k, targs[0], recv, spread, ty, span, at);
+                self.put(e, n);
+            }
+            return;
+        }
+        if self.tag(targs[0]) == Tg.DynPtr {
+            // (`dyn_forward`: a method with a slot, through the vtable;
+            // the node is left as nothing, its function pending.)
+            self.pend("sh4b-dyn");
+            self.p.hir.exprs[e].kind = ExprKind.Bool(false);
+            return;
+        }
+        let l_into = self.p.tys.traits.lang.into;
+        let l_try_into = self.p.tys.traits.lang.try_into;
+        if (l_into == Some(t) || l_try_into == Some(t)) && targs.len >= 2 {
+            let target = if l_into == Some(t) { self.p.tys.traits.lang.from } else { self.p.tys.traits.lang.try_from };
+            if let Some(tf) = target {
+                let f = self.p.tys.traits.defs[tf].methods[0].func;
+                let nl = self.tlist([targs[1], targs[0]][..]);
+                match self.p.hir.exprs[e].kind {
+                    ExprKind.Call(_, _, xs, c) => self.p.hir.exprs[e].kind = ExprKind.Call(f, nl, xs, c),
+                    ExprKind.FuncRef(_, _) => self.p.hir.exprs[e].kind = ExprKind.FuncRef(f, nl),
+                    _ => {}
+                }
+                self.resolve_trait_call(e, at);
+                return;
+            }
+        }
+        if let Some(i) = self.p.tys.impl_for(t, targs[0]) {
+            let on_os = self.p.os;
+            if !self.p.tys.traits.impls[i].derived && self.p.tys.impl_holds(i, targs[0], on_os).is_err() {
+                let shown = self.tname(targs[0]);
+                let m = self.method_name(t, mi);
+                let tn = self.p.tys.trait_name(t);
+                self.push(Diag.error(span, format("klc bug: `", tn, ".", m, "` would run on ", types.a_code(shown[..]), ", whose type arguments don't meet its `impl`'s bounds")));
+                match self.p.hir.exprs[e].kind {
+                    ExprKind.Call(g3, _, xs, c) => self.p.hir.exprs[e].kind = ExprKind.Call(g3, types.NIL, xs, c),
+                    ExprKind.FuncRef(g3, _) => self.p.hir.exprs[e].kind = ExprKind.FuncRef(g3, types.NIL),
+                    _ => {}
+                }
+                return;
+            }
+        }
+        let r = self.resolve_method(t, mi, targs[..]);
+        if !r.builtin {
+            let nl = self.tlist(r.args[..]);
+            match self.p.hir.exprs[e].kind {
+                ExprKind.Call(_, _, xs, c) => self.p.hir.exprs[e].kind = ExprKind.Call(r.f, nl, xs, c),
+                ExprKind.FuncRef(_, _) => self.p.hir.exprs[e].kind = ExprKind.FuncRef(r.f, nl),
+                _ => {}
+            }
+            return;
+        }
+        let name = self.method_name(t, mi);
+        if is_call {
+            let xs = match self.p.hir.exprs[e].kind {
+                ExprKind.Call(_, _, xs, _) => xs,
+                _ => List { start: 0, len: 0 },
+            };
+            let args = self.items(xs);
+            if self.p.tys.traits.lang.is_lang(t) {
+                // (Milestone E's refusal of a `from_iter` that keeps its
+                // iterator, `rule_instance_why`, is SH5's.)
+                let n = self.lang_op(t, targs[..], args, ty, span, at);
+                self.put(e, n);
+            } else {
+                let n = self.builtin_op(t, name[..], targs[0], args[..], ty, span);
+                self.put(e, n);
+            }
+        } else {
+            let f = self.builtin_fn(g, t, name[..], tl);
+            self.p.hir.exprs[e].kind = ExprKind.FuncRef(f, types.NIL);
+        }
+    }
+
+    /// The receiver's value (`Self`) from a `*Self` one.
+    fn value_of(var self, r: i64, span: Span) -> i64 {
+        if let ExprKind.AddrOf(x) = self.p.hir.exprs[r].kind {
+            return x;
+        }
+        let rt = self.p.hir.exprs[r].ty;
+        let t = if self.tag(rt) == Tg.Ptr { self.p.tys.nodes[rt].a } else { rt };
+        self.ex(ExprKind.Deref(r), t, span)
+    }
+
+    fn pure_recv(self, x: i64) -> bool {
+        match self.p.hir.exprs[x].kind {
+            ExprKind.Local(_) | ExprKind.Global(_) => true,
+            ExprKind.AddrOf(q) => match self.p.hir.exprs[q].kind {
+                ExprKind.Local(_) | ExprKind.Global(_) | ExprKind.Field(_, _) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// mono_traits.rs `fn_call`.
+    fn fn_call(var self, k: FnKind, st: i64, recv: i64, args: [dyn]i64, ty: i64, span: Span, at: i64) -> i64 {
+        if self.p.tys.closure_sig(st).is_some() {
+            let sid = self.p.tys.nodes[st].a;
+            let io = self.p.tys.closure_of(sid).unwrap();
+            let body = self.p.tys.closures[io.tm].body;
+            let captures = self.p.tys.closures[io.tm].captures.len > 0;
+            let kind = self.p.tys.closures[io.tm].kind;
+            // `takes`: -1 the body takes no view of itself, else the view.
+            var takes = -1;
+            if self.p.funcs[body].params.len > 0 {
+                let p0 = self.p.funcs[body].params[0];
+                let lt = self.p.funcs[body].locals[p0].ty;
+                if self.tag(lt) == Tg.Ptr {
+                    takes = self.p.tys.nodes[lt].b;
+                }
+            }
+            var inst = body;
+            if io.args != types.NIL {
+                match self.instance(body, io.args, at, span) {
+                    Some(i) => inst = i,
+                    None => return self.ex(ExprKind.Bool(false), ty, span),
+                }
+            }
+            if !captures {
+                let al = self.list(args[..]);
+                let call = self.ex(ExprKind.Call(inst, types.NIL, al, 0), ty, span);
+                if self.pure_recv(recv) {
+                    return call;
+                }
+                let s = self.p.hir.stmt(Stmt.Expr(recv));
+                let sl = self.list([s][..]);
+                let b = self.p.hir.block(sl, Some(call), ty);
+                return self.ex(ExprKind.Block(b), ty, span);
+            }
+            var r = recv;
+            if takes < 0 {
+                if k != FnKind.Once {
+                    r = self.value_of(recv, span);
+                }
+            } else if k == FnKind.Fn || k == FnKind.Mut {
+                let pt = self.p.tys.ptr(st, types.view_of(takes));
+                self.p.hir.exprs[recv].ty = pt;
+            } else {
+                // `call_once` of a closure whose body takes a view of it.
+                let f = at;
+                let cl = self.local(f, "call.closure", st, span);
+                let res = self.local(f, "call.result", ty, span);
+                let lc = self.ex(ExprKind.Local(cl), st, span);
+                let pt = self.p.tys.ptr(st, types.view_of(takes));
+                let addr = self.ex(ExprKind.AddrOf(lc), pt, span);
+                var all = vec_of([addr][..]);
+                for a in args.iter() {
+                    all.push(*a);
+                }
+                let al = self.list(all[..]);
+                let call = self.ex(ExprKind.Call(inst, types.NIL, al, 0), ty, span);
+                let owns = self.p.tys.owns(st);
+                let s1 = self.p.hir.stmt(Stmt.Let(cl, recv));
+                let s2 = self.p.hir.stmt(Stmt.Let(res, call));
+                var ss = vec_of([s1, s2][..]);
+                if owns {
+                    let lc2 = self.ex(ExprKind.Local(cl), st, span);
+                    let dr = self.ex(ExprKind.Drop(lc2), types.UNIT, span);
+                    ss.push(self.p.hir.stmt(Stmt.Expr(dr)));
+                    self.drop_impls(st, span, at);
+                }
+                let tail = self.ex(ExprKind.Local(res), ty, span);
+                let sl = self.list(ss[..]);
+                let b = self.p.hir.block(sl, Some(tail), ty);
+                return self.ex(ExprKind.Block(b), ty, span);
+            }
+            var all = vec_of([r][..]);
+            for a in args.iter() {
+                all.push(*a);
+            }
+            let al = self.list(all[..]);
+            return self.ex(ExprKind.Call(inst, types.NIL, al, 0), ty, span);
+        }
+        let g = self.tag(st);
+        if g == Tg.Fn {
+            let f = if k == FnKind.Once { recv } else { self.value_of(recv, span) };
+            let al = self.list(args[..]);
+            return self.ex(ExprKind.CallIndirect(f, al), ty, span);
+        }
+        if g == Tg.DynPtr {
+            self.pend("sh4b-dyn");
+            return self.ex(ExprKind.Bool(false), ty, span);
+        }
+        if g == Tg.Ptr {
+            let inner = self.p.tys.nodes[st].a;
+            let v = types.view_of(self.p.tys.nodes[st].b);
+            let view = if k == FnKind.Once { recv } else { self.value_of(recv, span) };
+            let gk = if v == View.Const { FnKind.Fn } else { FnKind.Mut };
+            let vt = self.p.tys.ptr(inner, if gk == FnKind.Fn { View.Const } else { View.Mut });
+            self.p.hir.exprs[view].ty = vt;
+            return self.fn_call(gk, inner, view, args, ty, span, at);
+        }
+        let shown = self.tname(st);
+        self.push(Diag.error(span, format("klc bug: a call of `", shown, "` as a closure")));
+        self.ex(ExprKind.Bool(false), ty, span)
+    }
+
+    /// mono_traits.rs `builtin_fn`: a built-in implementation's method as a
+    /// value.
+    fn builtin_fn(var self, decl: i64, t: i64, name: str, tl: i64) -> i64 {
+        let key = IdPair { a: decl, b: tl };
+        if let Some(f) = self.builtins.get(&key) {
+            return *f;
+        }
+        let targs = self.targs(tl);
+        let lang = self.p.tys.traits.lang.is_lang(t);
+        let tm = self.p.funcs[decl].clone();
+        var map: [dyn]Sub = [];
+        for i in 0..tm.tparams.len {
+            if i < targs.len {
+                map.push(Sub { p: tm.tparams[i], t: targs[i] });
+            }
+        }
+        var locals: [dyn]Local = [];
+        for p in tm.params.iter() {
+            var l = tm.locals[*p].clone();
+            l.ty = self.p.tys.subst(l.ty, map[..]);
+            locals.push(l);
+        }
+        let ret = self.p.tys.subst(tm.ret, map[..]);
+        let span = tm.span;
+        var args: [dyn]i64 = [];
+        for i in 0..locals.len {
+            let lt = locals[i].ty;
+            args.push(self.ex(ExprKind.Local(i), lt, span));
+        }
+        let body = if lang { self.ex(ExprKind.Bool(false), types.BOOL, span) } else { self.builtin_op(t, name, targs[0], args[..], ret, span) };
+        let sym = match self.trait_fn_names(decl, targs[..]) {
+            Some(x) => Some(FnSym { sym: x.sym, shown: x.shown }),
+            None => None,
+        };
+        var params: [dyn]i64 = [];
+        for i in 0..locals.len {
+            params.push(i);
+        }
+        let el: List = List { start: 0, len: 0 };
+        let b = self.p.hir.block(el, Some(body), ret);
+        let f = Func {
+            name: tm.name.clone(),
+            params: params,
+            ret: ret,
+            locals: locals,
+            body: b,
+            span: span,
+            end: tm.end,
+            abi: ast.FnAbi.Kl,
+            variadic: false,
+            tparams: [],
+            impl_tparams: 0,
+            inst: Some(FnInst { tm: decl, args: tl }),
+            sym: sym,
+            trait_decl: None,
+            param_drops: [],
+            regions: None,
+        };
+        let id = self.p.funcs.len;
+        self.p.funcs.push(f);
+        if lang {
+            let body2 = self.lang_op(t, targs[..], args, ret, span, id);
+            let b2 = self.p.hir.block(el, Some(body2), ret);
+            self.p.funcs[id].body = b2;
+        }
+        self.todo.push(id);
+        self.builtins.insert(key, id);
+        id
+    }
+
+    /// mono_traits.rs `helper_impls`.
+    fn helper_impls(var self, e: i64, at: i64) {
+        if self.p.tys.traits.impls.len == 0 {
+            return;
+        }
+        let span = self.p.hir.exprs[e].span;
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Equal(_, a, _) => {
+                let t = self.p.hir.exprs[a].ty;
+                self.need(types.PARTIAL_EQ, ["eq", "ne"][..], t, span, at);
+            }
+            ExprKind.Order(_, a, _) => {
+                let t = self.p.hir.exprs[a].ty;
+                self.need(types.PARTIAL_ORD, ["partial_cmp", "lt", "le", "gt", "ge"][..], t, span, at);
+            }
+            ExprKind.Cmp(total, a, _) => {
+                let t = self.p.hir.exprs[a].ty;
+                if total {
+                    self.need(types.ORD, ["cmp"][..], t, span, at);
+                } else {
+                    self.need(types.PARTIAL_ORD, ["partial_cmp", "lt", "le", "gt", "ge"][..], t, span, at);
+                }
+            }
+            ExprKind.Clone(x) => {
+                let t = self.p.hir.exprs[x].ty;
+                self.need(types.CLONE, ["clone"][..], t, span, at);
+            }
+            ExprKind.Drop(x) => {
+                let t = self.p.hir.exprs[x].ty;
+                self.need(types.DROP, ["drop"][..], t, span, at);
+            }
+            ExprKind.Print(xs, to) => {
+                let skip = match to {
+                    hir.PrintTo.Formatter(_) => 1,
+                    _ => 0,
+                };
+                let all = self.items(xs);
+                for i in skip..all.len {
+                    let t = self.p.hir.exprs[all[i]].ty;
+                    self.need(types.DEBUG, ["fmt"][..], t, span, at);
+                    self.need(types.DISPLAY, ["fmt"][..], t, span, at);
+                }
+            }
+            ExprKind.Append(pl, xs) => {
+                let pt = self.p.hir.exprs[pl].ty;
+                if self.tag(pt) == Tg.Ptr && self.p.tys.nodes[pt].a == types.STRING {
+                    for x in self.items(xs) {
+                        let t = self.p.hir.exprs[x].ty;
+                        self.need(types.DEBUG, ["fmt"][..], t, span, at);
+                        self.need(types.DISPLAY, ["fmt"][..], t, span, at);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn drop_impls(var self, ty: i64, span: Span, at: i64) {
+        if self.p.tys.traits.impls.len == 0 {
+            return;
+        }
+        self.need(types.DROP, ["drop"][..], ty, span, at);
+    }
+
+    /// mono_traits.rs `need`.
+    fn need(var self, t: i64, methods: []const str, ty: i64, span: Span, at: i64) {
+        var todo = vec_of([ty][..]);
+        var seen: [dyn]i64 = [];
+        while todo.len > 0 {
+            let x = todo.pop().unwrap();
+            var dup = false;
+            for s in seen.iter() {
+                if *s == x {
+                    dup = true;
+                }
+            }
+            if dup {
+                continue;
+            }
+            seen.push(x);
+            let g = self.tag(x);
+            let user = self.p.tys.user_impl_of(x, t);
+            var program_impl = false;
+            if let Some(i) = user {
+                program_impl = (g == Tg.Struct || g == Tg.Enum || g == Tg.Tagged) && !self.p.tys.traits.impls[i].derived;
+            }
+            if program_impl {
+                let i = user.unwrap();
+                let on_os = self.p.os;
+                if let Err(w) = self.p.tys.impl_holds(i, x, on_os) {
+                    let shown = self.tname(x);
+                    var what: String = [];
+                    if let types.Why.ImplBound(_, q, b) = w {
+                        let qn = self.p.tys.params[q].name.clone();
+                        let bn = self.p.tys.trait_name(b);
+                        what = format(": `", qn, "` isn't `", bn, "`");
+                    }
+                    let itr = self.p.tys.traits.impls[i].trait_;
+                    let ity = self.p.tys.traits.impls[i].ty;
+                    let trn = self.p.tys.trait_name(itr);
+                    let tyn = self.tname(ity);
+                    let d = Diag.error(span, format("klc bug: the operation would run `impl ", trn, " for ", tyn, "` on ", types.a_code(shown[..]), ", whose type arguments don't meet the `impl`'s bounds", what));
+                    let d2 = self.chain_from(at, d);
+                    self.push(d2);
+                    continue;
+                }
+                for m in methods {
+                    var mi = -1;
+                    let ms = &self.p.tys.traits.defs[t].methods;
+                    for j in 0..ms.len {
+                        if mi < 0 && ms[j].name == m {
+                            mi = j;
+                        }
+                    }
+                    if mi < 0 {
+                        continue;
+                    }
+                    let key = ImplFnKey { tr: t, m: mi, ty: x };
+                    if self.p.impl_fns.contains_key(&key) {
+                        continue;
+                    }
+                    let r = self.resolve_method(t, mi, [x][..]);
+                    var f: Option<i64> = None;
+                    if !r.builtin {
+                        if r.args.len == 0 {
+                            f = Some(r.f);
+                        } else {
+                            let al = self.tlist(r.args[..]);
+                            f = self.instance(r.f, al, at, span);
+                        }
+                    }
+                    if let Some(fi) = f {
+                        self.p.impl_fns.insert(key, fi);
+                    }
+                }
+                if t == types.DROP {
+                    if g == Tg.Struct {
+                        for y in self.p.tys.sfields(self.p.tys.nodes[x].a) {
+                            todo.push(y);
+                        }
+                    } else if g == Tg.Tagged {
+                        for y in self.p.tys.all_vfields(self.p.tys.nodes[x].a) {
+                            todo.push(y);
+                        }
+                    }
+                }
+            } else if g == Tg.Struct {
+                for y in self.p.tys.sfields(self.p.tys.nodes[x].a) {
+                    todo.push(y);
+                }
+            } else if g == Tg.Tagged {
+                for y in self.p.tys.all_vfields(self.p.tys.nodes[x].a) {
+                    todo.push(y);
+                }
+            } else if g == Tg.Array || g == Tg.Dyn || g == Tg.Slice || g == Tg.Ptr {
+                todo.push(self.p.tys.nodes[x].a);
+            } else if g == Tg.DynPtr && (t == types.DISPLAY || t == types.DEBUG) {
+                // (A trait object printed: its slot, `call_slot`.)
+                self.pend("sh4b-dyn");
+            }
+        }
+    }
+}
+
+// ---- klc's operations for I's traits (mono_traits.rs `lang_op` and its kin) --------
+
+let OPS: [10]BinOp = [BinOp.Add, BinOp.Sub, BinOp.Mul, BinOp.Div, BinOp.Rem, BinOp.And, BinOp.Or, BinOp.Xor, BinOp.Shl, BinOp.Shr];
+
+/// One of an associated constant's names worked out (`assoc_value`).
+struct Named {
+    span: Span,
+    name: String,
+    value: i64,
+}
+
+impl Mono {
+    fn simple_operand(self, x: i64) -> bool {
+        match self.p.hir.exprs[x].kind {
+            ExprKind.Local(_) | ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) => true,
+            ExprKind.AddrOf(q) => match self.p.hir.exprs[q].kind {
+                ExprKind.Local(_) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn simple_recv(self, x: i64) -> bool {
+        match self.p.hir.exprs[x].kind {
+            ExprKind.Local(_) => true,
+            ExprKind.AddrOf(q) => match self.p.hir.exprs[q].kind {
+                ExprKind.Local(_) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn bexpr(var self, stmts: []const i64, tail: Option<i64>, ty: i64, span: Span) -> i64 {
+        let b = self.raw_block(stmts, tail, ty);
+        self.ex(ExprKind.Block(b), ty, span)
+    }
+
+    fn raw_block(var self, stmts: []const i64, tail: Option<i64>, ty: i64) -> i64 {
+        let sl = self.list(stmts);
+        self.p.hir.block(sl, tail, ty)
+    }
+
+    fn st(var self, s: Stmt) -> i64 {
+        self.p.hir.stmt(s)
+    }
+
+    fn bin(var self, op: BinOp, a: i64, b: i64, ty: i64, span: Span) -> i64 {
+        self.ex(ExprKind.Binary(op, a, b), ty, span)
+    }
+
+    fn variant_index(self, rid: i64, name: str) -> i64 {
+        let vs = &self.p.tys.enums[rid].variants;
+        for i in 0..vs.len {
+            if vs[i].name == name {
+                return i;
+            }
+        }
+        0
+    }
+
+    /// mono_traits.rs `lang_op` (`func`: the function whose body holds the
+    /// call, -1 for none).
+    fn lang_op(var self, t: i64, targs: []const i64, args0: [dyn]i64, ty: i64, span: Span, func: i64) -> i64 {
+        var args = args0;
+        let st = targs[0];
+        for k in 0..10 {
+            if self.p.tys.traits.lang.binary[k] == Some(t) {
+                let b = args.pop().unwrap();
+                let a = args.pop().unwrap();
+                return self.bin(OPS[k], a, b, st, span);
+            }
+        }
+        for k in 0..10 {
+            if self.p.tys.traits.lang.assign[k] == Some(t) {
+                let v = args.pop().unwrap();
+                let recv = args.pop().unwrap();
+                if (self.simple_operand(recv) && self.simple_operand(v)) || func < 0 {
+                    let place = self.ex(ExprKind.Deref(recv), st, span);
+                    let s = self.st(Stmt.CompoundAssign(OPS[k], place, v));
+                    return self.bexpr([s][..], None, types.UNIT, span);
+                }
+                let rt = self.p.hir.exprs[recv].ty;
+                let vt = self.p.hir.exprs[v].ty;
+                let a = self.local(func, "op.place", rt, span);
+                let b = self.local(func, "op.value", vt, span);
+                let la = self.ex(ExprKind.Local(a), rt, span);
+                let place = self.ex(ExprKind.Deref(la), st, span);
+                let lb = self.ex(ExprKind.Local(b), vt, span);
+                let s1 = self.st(Stmt.Let(a, recv));
+                let s2 = self.st(Stmt.Let(b, v));
+                let s3 = self.st(Stmt.CompoundAssign(OPS[k], place, lb));
+                return self.bexpr([s1, s2, s3][..], None, types.UNIT, span);
+            }
+        }
+        let l_neg = self.p.tys.traits.lang.neg;
+        if l_neg == Some(t) || self.p.tys.traits.lang.not == Some(t) {
+            let a = args.pop().unwrap();
+            return self.ex(ExprKind.Unary(if l_neg == Some(t) { UnOp.Neg } else { UnOp.Not }, a), st, span);
+        }
+        if self.p.tys.traits.lang.from == Some(t) {
+            let x = args.pop().unwrap();
+            let xt = self.p.hir.exprs[x].ty;
+            if xt == st {
+                return x;
+            }
+            if xt == types.BOOL && st == types.F64 {
+                let u8t = self.p.tys.int(IntTy.U8);
+                let b = self.ex(ExprKind.Cast(x), u8t, span);
+                return self.ex(ExprKind.Cast(b), st, span);
+            }
+            return self.ex(ExprKind.Cast(x), st, span);
+        }
+        if self.p.tys.traits.lang.try_from == Some(t) {
+            let x = args.pop().unwrap();
+            return self.try_from_int(x, st, ty, span, func);
+        }
+        if self.p.tys.traits.lang.iterator == Some(t) {
+            if args.len == 2 {
+                let n = args.pop().unwrap();
+                let r = args.pop().unwrap();
+                return self.range_nth(r, n, st, ty, span, func);
+            }
+            let r = args.pop().unwrap();
+            return self.range_next(r, st, ty, span, func);
+        }
+        if self.p.tys.traits.lang.from_iterator == Some(t) {
+            let it = args.pop().unwrap();
+            let arg1 = if targs.len > 1 { Some(targs[1]) } else { None };
+            let va = self.p.tys.from_iter_rule(st, arg1).unwrap();
+            let rid = self.p.tys.nodes[st].a;
+            let gn = self.p.tys.enums[rid].generic.unwrap();
+            let sargs = self.targs(gn.args);
+            var f = -1;
+            var ts: [dyn]i64 = [];
+            match gn.b {
+                types.Builtin.Option => {
+                    f = self.p.tys.traits.lang.collect_option.unwrap();
+                    ts = vec_of([va.b, va.a, targs[2]][..]);
+                }
+                types.Builtin.Result => {
+                    f = self.p.tys.traits.lang.collect_result.unwrap();
+                    ts = vec_of([va.b, sargs[1], va.a, targs[2]][..]);
+                }
+            }
+            let tl = self.tlist(ts[..]);
+            let al = self.list([it][..]);
+            return self.ex(ExprKind.Call(f, tl, al, 0), st, span);
+        }
+        if self.p.tys.traits.lang.double_ended == Some(t) {
+            let r = args.pop().unwrap();
+            return self.range_next_back(r, st, ty, span, func);
+        }
+        let l_sum = self.p.tys.traits.lang.sum;
+        if l_sum == Some(t) || self.p.tys.traits.lang.product == Some(t) {
+            let it = args.pop().unwrap();
+            let by_ref = targs.len > 1 && self.tag(targs[1]) == Tg.Ptr;
+            let is_sum = l_sum == Some(t);
+            let f = if is_sum && !by_ref {
+                self.p.tys.traits.lang.sum_of
+            } else if !is_sum && !by_ref {
+                self.p.tys.traits.lang.product_of
+            } else if is_sum {
+                self.p.tys.traits.lang.sum_ref_of
+            } else {
+                self.p.tys.traits.lang.product_ref_of
+            };
+            let start = if st == types.F64 {
+                self.ex(ExprKind.Float(if is_sum { 9223372036854775808 } else { 4607182418800017408 }), st, span)
+            } else {
+                self.ex(ExprKind.Int(if is_sum { 0 } else { 1 }), st, span)
+            };
+            let tl = self.tlist([st, targs[2]][..]);
+            let al = self.list([it, start][..]);
+            return self.ex(ExprKind.Call(f.unwrap(), tl, al, 0), st, span);
+        }
+        panic("klk: no built-in implementation of this trait");
+    }
+
+    fn field_of(var self, r: i64, st: i64, i: i64, t: i64, span: Span) -> i64 {
+        let r2 = self.dup(r);
+        let d = self.ex(ExprKind.Deref(r2), st, span);
+        self.ex(ExprKind.Field(d, i), t, span)
+    }
+
+    fn int_of(var self, v: u64, t: i64, span: Span) -> i64 {
+        self.ex(ExprKind.Int(v), t, span)
+    }
+
+    fn assign(var self, pl: i64, v: i64) -> i64 {
+        self.st(Stmt.Assign(pl, v, hir.PLAN_NONE))
+    }
+
+    /// mono_traits.rs `range_next`.
+    fn range_next(var self, r0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
+        let ri = self.p.tys.range_of(st).unwrap();
+        let t = self.p.tys.int(ri.int);
+        let rid = self.p.tys.nodes[ty].a;
+        let some_i = self.variant_index(rid, "Some");
+        let none_i = self.variant_index(rid, "None");
+        let incl = ri.b.inclusive();
+        var stmts: [dyn]i64 = [];
+        var r = r0;
+        if !self.simple_recv(r0) && func >= 0 {
+            let rt = self.p.hir.exprs[r0].ty;
+            let id = self.local(func, "range.next", rt, span);
+            stmts.push(self.st(Stmt.Let(id, r0)));
+            r = self.ex(ExprKind.Local(id), rt, span);
+        }
+        var v = -1;
+        if func >= 0 {
+            v = self.local(func, "range.value", t, span);
+        }
+        var then: [dyn]i64 = [];
+        if v >= 0 {
+            let f0 = self.field_of(r, st, 0, t, span);
+            then.push(self.st(Stmt.Let(v, f0)));
+        }
+        let val1 = self.range_value(v, r, st, t, span);
+        let one = self.int_of(1, t, span);
+        let sum = self.bin(BinOp.Add, val1, one, t, span);
+        let f0 = self.field_of(r, st, 0, t, span);
+        let step = self.assign(f0, sum);
+        if incl {
+            let val2 = self.range_value(v, r, st, t, span);
+            let f1 = self.field_of(r, st, 1, t, span);
+            let last = self.bin(BinOp.Eq, val2, f1, types.BOOL, span);
+            let d0 = self.field_of(r, st, 0, t, span);
+            let i1 = self.int_of(1, t, span);
+            let a0 = self.assign(d0, i1);
+            let d1 = self.field_of(r, st, 1, t, span);
+            let i0 = self.int_of(0, t, span);
+            let a1 = self.assign(d1, i0);
+            let done = self.raw_block([a0, a1][..], None, types.UNIT);
+            let more = self.bexpr([step][..], None, types.UNIT, span);
+            let iff = self.ex(ExprKind.If(last, done, Some(more)), types.UNIT, span);
+            then.push(self.st(Stmt.Expr(iff)));
+        } else {
+            then.push(step);
+        }
+        let val3 = self.range_value(v, r, st, t, span);
+        let sl = self.list([val3][..]);
+        let some = self.ex(ExprKind.Variant(rid, some_i, sl), ty, span);
+        let thenb = self.raw_block(then[..], Some(some), ty);
+        let nl = no_list();
+        let nv = self.ex(ExprKind.Variant(rid, none_i, nl), ty, span);
+        let none = self.bexpr(no_ids()[..], Some(nv), ty, span);
+        let c0 = self.field_of(r, st, 0, t, span);
+        let c1 = self.field_of(r, st, 1, t, span);
+        let cond = self.bin(if incl { BinOp.Le } else { BinOp.Lt }, c0, c1, types.BOOL, span);
+        let iff = self.ex(ExprKind.If(cond, thenb, Some(none)), ty, span);
+        if stmts.len == 0 {
+            return iff;
+        }
+        self.bexpr(stmts[..], Some(iff), ty, span)
+    }
+
+    fn range_value(var self, v: i64, r: i64, st: i64, t: i64, span: Span) -> i64 {
+        if v >= 0 {
+            return self.ex(ExprKind.Local(v), t, span);
+        }
+        self.field_of(r, st, 0, t, span)
+    }
+
+    /// mono_traits.rs `range_next_back`.
+    fn range_next_back(var self, r0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
+        let ri = self.p.tys.range_of(st).unwrap();
+        let t = self.p.tys.int(ri.int);
+        let rid = self.p.tys.nodes[ty].a;
+        let some_i = self.variant_index(rid, "Some");
+        let none_i = self.variant_index(rid, "None");
+        let incl = ri.b.inclusive();
+        var stmts: [dyn]i64 = [];
+        var r = r0;
+        if !self.simple_recv(r0) {
+            let rt = self.p.hir.exprs[r0].ty;
+            let id = self.local(func, "range.next_back", rt, span);
+            stmts.push(self.st(Stmt.Let(id, r0)));
+            r = self.ex(ExprKind.Local(id), rt, span);
+        }
+        let vl = self.local(func, "range.value", t, span);
+        var then: [dyn]i64 = [];
+        if incl {
+            let f1 = self.field_of(r, st, 1, t, span);
+            then.push(self.st(Stmt.Let(vl, f1)));
+            let f0 = self.field_of(r, st, 0, t, span);
+            let v1 = self.ex(ExprKind.Local(vl), t, span);
+            let last = self.bin(BinOp.Eq, f0, v1, types.BOOL, span);
+            let d0 = self.field_of(r, st, 0, t, span);
+            let i1 = self.int_of(1, t, span);
+            let a0 = self.assign(d0, i1);
+            let d1 = self.field_of(r, st, 1, t, span);
+            let i0 = self.int_of(0, t, span);
+            let a1 = self.assign(d1, i0);
+            let done = self.raw_block([a0, a1][..], None, types.UNIT);
+            let e1 = self.field_of(r, st, 1, t, span);
+            let v2 = self.ex(ExprKind.Local(vl), t, span);
+            let one = self.int_of(1, t, span);
+            let dec = self.bin(BinOp.Sub, v2, one, t, span);
+            let a2 = self.assign(e1, dec);
+            let more = self.bexpr([a2][..], None, types.UNIT, span);
+            let iff = self.ex(ExprKind.If(last, done, Some(more)), types.UNIT, span);
+            then.push(self.st(Stmt.Expr(iff)));
+        } else {
+            let f1 = self.field_of(r, st, 1, t, span);
+            let one = self.int_of(1, t, span);
+            let dec = self.bin(BinOp.Sub, f1, one, t, span);
+            then.push(self.st(Stmt.Let(vl, dec)));
+            let e1 = self.field_of(r, st, 1, t, span);
+            let v1 = self.ex(ExprKind.Local(vl), t, span);
+            then.push(self.assign(e1, v1));
+        }
+        let v3 = self.ex(ExprKind.Local(vl), t, span);
+        let sl = self.list([v3][..]);
+        let some = self.ex(ExprKind.Variant(rid, some_i, sl), ty, span);
+        let thenb = self.raw_block(then[..], Some(some), ty);
+        let nl = no_list();
+        let nv = self.ex(ExprKind.Variant(rid, none_i, nl), ty, span);
+        let none = self.bexpr(no_ids()[..], Some(nv), ty, span);
+        let c0 = self.field_of(r, st, 0, t, span);
+        let c1 = self.field_of(r, st, 1, t, span);
+        let cond = self.bin(if incl { BinOp.Le } else { BinOp.Lt }, c0, c1, types.BOOL, span);
+        let iff = self.ex(ExprKind.If(cond, thenb, Some(none)), ty, span);
+        if stmts.len == 0 {
+            return iff;
+        }
+        self.bexpr(stmts[..], Some(iff), ty, span)
+    }
+
+    fn cast_to(var self, x: i64, to: i64, span: Span) -> i64 {
+        self.ex(ExprKind.Cast(x), to, span)
+    }
+
+    fn none_of(var self, rid: i64, none_i: i64, ty: i64, span: Span) -> i64 {
+        let nl = no_list();
+        self.ex(ExprKind.Variant(rid, none_i, nl), ty, span)
+    }
+
+    /// The range left empty: `start = end`, or `1..=0`.
+    fn emptied(var self, incl: bool, r: i64, st: i64, t: i64, span: Span) -> [dyn]i64 {
+        if incl {
+            let d0 = self.field_of(r, st, 0, t, span);
+            let i1 = self.int_of(1, t, span);
+            let a0 = self.assign(d0, i1);
+            let d1 = self.field_of(r, st, 1, t, span);
+            let i0 = self.int_of(0, t, span);
+            let a1 = self.assign(d1, i0);
+            return vec_of([a0, a1][..]);
+        }
+        let d0 = self.field_of(r, st, 0, t, span);
+        let f1 = self.field_of(r, st, 1, t, span);
+        vec_of([self.assign(d0, f1)][..])
+    }
+
+    /// mono_traits.rs `range_nth`.
+    fn range_nth(var self, r0: i64, n0: i64, st: i64, ty: i64, span: Span, func: i64) -> i64 {
+        let u64t = self.p.tys.int(IntTy.U64);
+        let ri = self.p.tys.range_of(st).unwrap();
+        let t = self.p.tys.int(ri.int);
+        let rid = self.p.tys.nodes[ty].a;
+        let some_i = self.variant_index(rid, "Some");
+        let none_i = self.variant_index(rid, "None");
+        let nt = self.p.hir.exprs[n0].ty;
+        let rt = self.p.hir.exprs[r0].ty;
+        let rl = self.local(func, "range.nth", rt, span);
+        let nl = self.local(func, "range.n", nt, span);
+        let wl = self.local(func, "range.width", u64t, span);
+        let vl = self.local(func, "range.value", t, span);
+        let s1 = self.st(Stmt.Let(rl, r0));
+        let s2 = self.st(Stmt.Let(nl, n0));
+        let r = self.ex(ExprKind.Local(rl), rt, span);
+        let incl = ri.b.inclusive();
+        // The value, and the range after it.
+        let f0 = self.field_of(r, st, 0, t, span);
+        let c0 = self.cast_to(f0, u64t, span);
+        let n1 = self.ex(ExprKind.Local(nl), nt, span);
+        let c1 = self.cast_to(n1, u64t, span);
+        let add = self.bin(BinOp.Add, c0, c1, u64t, span);
+        let val = self.cast_to(add, t, span);
+        var hit = vec_of([self.st(Stmt.Let(vl, val))][..]);
+        let v1 = self.ex(ExprKind.Local(vl), t, span);
+        let one = self.int_of(1, t, span);
+        let inc = self.bin(BinOp.Add, v1, one, t, span);
+        let g0 = self.field_of(r, st, 0, t, span);
+        let step = self.assign(g0, inc);
+        if incl {
+            let v2 = self.ex(ExprKind.Local(vl), t, span);
+            let g1 = self.field_of(r, st, 1, t, span);
+            let last = self.bin(BinOp.Eq, v2, g1, types.BOOL, span);
+            let em = self.emptied(true, r, st, t, span);
+            let done = self.raw_block(em[..], None, types.UNIT);
+            let more = self.bexpr([step][..], None, types.UNIT, span);
+            let iff = self.ex(ExprKind.If(last, done, Some(more)), types.UNIT, span);
+            hit.push(self.st(Stmt.Expr(iff)));
+        } else {
+            hit.push(step);
+        }
+        let v3 = self.ex(ExprKind.Local(vl), t, span);
+        let sl = self.list([v3][..]);
+        let some = self.ex(ExprKind.Variant(rid, some_i, sl), ty, span);
+        let n2 = self.ex(ExprKind.Local(nl), nt, span);
+        let c2 = self.cast_to(n2, u64t, span);
+        let w1 = self.ex(ExprKind.Local(wl), u64t, span);
+        let within = self.bin(if incl { BinOp.Le } else { BinOp.Lt }, c2, w1, types.BOOL, span);
+        let em2 = self.emptied(incl, r, st, t, span);
+        let nn1 = self.none_of(rid, none_i, ty, span);
+        let missb = self.raw_block(em2[..], Some(nn1), ty);
+        let miss = self.ex(ExprKind.Block(missb), ty, span);
+        let hitb = self.raw_block(hit[..], Some(some), ty);
+        let pick = self.ex(ExprKind.If(within, hitb, Some(miss)), ty, span);
+        let h1 = self.field_of(r, st, 1, t, span);
+        let hc1 = self.cast_to(h1, u64t, span);
+        let h0 = self.field_of(r, st, 0, t, span);
+        let hc0 = self.cast_to(h0, u64t, span);
+        let width = self.bin(BinOp.Sub, hc1, hc0, u64t, span);
+        let k0 = self.field_of(r, st, 0, t, span);
+        let k1 = self.field_of(r, st, 1, t, span);
+        let nonempty = self.bin(if incl { BinOp.Le } else { BinOp.Lt }, k0, k1, types.BOOL, span);
+        var empty: [dyn]i64 = [];
+        if !incl {
+            empty = self.emptied(false, r, st, t, span);
+        }
+        let sw = self.st(Stmt.Let(wl, width));
+        let innerb = self.raw_block([sw][..], Some(pick), ty);
+        let nn2 = self.none_of(rid, none_i, ty, span);
+        let eb = self.raw_block(empty[..], Some(nn2), ty);
+        let ee = self.ex(ExprKind.Block(eb), ty, span);
+        let inner = self.ex(ExprKind.If(nonempty, innerb, Some(ee)), ty, span);
+        let n3 = self.ex(ExprKind.Local(nl), nt, span);
+        let z = self.int_of(0, nt, span);
+        let negative = self.bin(BinOp.Lt, n3, z, types.BOOL, span);
+        let nn3 = self.none_of(rid, none_i, ty, span);
+        let negb = self.raw_block(no_ids()[..], Some(nn3), ty);
+        let all = self.ex(ExprKind.If(negative, negb, Some(inner)), ty, span);
+        let outer = self.raw_block([s1, s2][..], Some(all), ty);
+        self.ex(ExprKind.Block(outer), ty, span)
+    }
+
+    /// mono_traits.rs `try_from_int`.
+    fn try_from_int(var self, x: i64, target: i64, ty: i64, span: Span, func: i64) -> i64 {
+        let xt = self.p.hir.exprs[x].ty;
+        let s = match self.p.tys.ty(xt) {
+            Type.Int(i) => i,
+            _ => panic("klk: try_from of a non-integer"),
+        };
+        let tt = match self.p.tys.ty(target) {
+            Type.Int(i) => i,
+            _ => panic("klk: try_from to a non-integer"),
+        };
+        let rid = self.p.tys.nodes[ty].a;
+        let ok_i = self.variant_index(rid, "Ok");
+        let err_i = self.variant_index(rid, "Err");
+        let err_ty = self.p.tys.vfields(rid, err_i)[0];
+        // `tlo <= slo` and `shi <= thi`.
+        let lo_ok = if !tt.signed() { !s.signed() } else { !s.signed() || tt.bits() >= s.bits() };
+        let hi_ok = int_hi(s) <= int_hi(tt);
+        if lo_ok && hi_ok {
+            return self.ok_of(x, s, tt, target, rid, ok_i, ty, span);
+        }
+        var stmts: [dyn]i64 = [];
+        var v = x;
+        var is_local = false;
+        if let ExprKind.Local(_) = self.p.hir.exprs[x].kind {
+            is_local = true;
+        }
+        if !is_local && func >= 0 {
+            let id = self.local(func, "try_from.value", xt, span);
+            stmts.push(self.st(Stmt.Let(id, x)));
+            v = self.ex(ExprKind.Local(id), xt, span);
+        }
+        let st = self.p.tys.int(s);
+        var conds: [dyn]i64 = [];
+        if !lo_ok {
+            // `tlo` sign-extended (a signed source; an unsigned one is never
+            // below an unsigned target's 0).
+            var k: u64 = 0;
+            if tt.signed() {
+                k = (0 as u64) - ((1 as u64) << ((tt.bits() - 1) as u64));
+            }
+            let vv = self.dup(v);
+            let kk = self.ex(ExprKind.Int(k), st, span);
+            conds.push(self.bin(BinOp.Ge, vv, kk, types.BOOL, span));
+        }
+        if !hi_ok {
+            let vv = self.dup(v);
+            let kk = self.ex(ExprKind.Int(int_hi(tt)), st, span);
+            conds.push(self.bin(BinOp.Le, vv, kk, types.BOOL, span));
+        }
+        var cond = conds[0];
+        for i in 1..conds.len {
+            cond = self.bin(BinOp.LogAnd, cond, conds[i], types.BOOL, span);
+        }
+        let el = no_list();
+        let lit = self.ex(ExprKind.StructLit(el, el), err_ty, span);
+        let ll = self.list([lit][..]);
+        let err = self.ex(ExprKind.Variant(rid, err_i, ll), ty, span);
+        let okv = self.ok_of(v, s, tt, target, rid, ok_i, ty, span);
+        let then = self.raw_block(no_ids()[..], Some(okv), ty);
+        let els = self.bexpr(no_ids()[..], Some(err), ty, span);
+        let iff = self.ex(ExprKind.If(cond, then, Some(els)), ty, span);
+        if stmts.len == 0 {
+            return iff;
+        }
+        self.bexpr(stmts[..], Some(iff), ty, span)
+    }
+
+    fn ok_of(var self, v: i64, s: IntTy, tt: IntTy, target: i64, rid: i64, ok_i: i64, ty: i64, span: Span) -> i64 {
+        var c = v;
+        if s != tt {
+            c = self.ex(ExprKind.Cast(v), target, span);
+        }
+        let l = self.list([c][..]);
+        self.ex(ExprKind.Variant(rid, ok_i, l), ty, span)
+    }
+
+    // ---- associated constants (mono_traits.rs `resolve_assoc_const`) ----
+
+    fn resolve_assoc_const(var self, e: i64) {
+        let (t, tl, k) = match self.p.hir.exprs[e].kind {
+            ExprKind.AssocConst(t, tl, k) => (t, tl, k),
+            _ => return,
+        };
+        let targs = self.targs(tl);
+        for x in targs.iter() {
+            if self.p.tys.has_param(*x) {
+                return;
+            }
+        }
+        let span = self.p.hir.exprs[e].span;
+        var chain: [dyn]String = [];
+        match self.assoc_value(t, targs[..], k, span, 0, &chain) {
+            Ok(v) => self.put(e, v),
+            Err(d) => {
+                self.push(d);
+                self.p.hir.exprs[e].kind = ExprKind.Int(0);
+            }
+        }
+    }
+
+    fn text_of(self, span: Span) -> Option<String> {
+        let lo = span.lo as i64;
+        let hi = span.hi as i64;
+        var i = self.p.texts.len;
+        while i > 0 {
+            i -= 1;
+            let b = self.p.texts[i].base;
+            if b <= lo {
+                let tx = &self.p.texts[i].text;
+                if hi < b || hi - b > tx.len || lo - b > hi - b {
+                    return None;
+                }
+                return Some(format(tx[lo - b..hi - b]));
+            }
+        }
+        None
+    }
+
+    fn assoc_value(var self, t: i64, targs: []const i64, k: i64, span: Span, depth: i64, chain: *[dyn]String) -> Result<i64, Diag> {
+        let st = targs[0];
+        let il = self.tlist(targs[1..]);
+        let inst = self.p.tys.inst(t, il, types.NIL);
+        let cname = self.p.tys.traits.defs[t].consts[k].name.clone();
+        let stn = self.tname(st);
+        chain.push(format("`", stn, ".", cname, "`"));
+        if depth > types.MAX_DEPTH {
+            var first_repeat = chain.len;
+            var i = 1;
+            while i < chain.len {
+                var rep = false;
+                for j in 0..i {
+                    if chain[j] == chain[i] {
+                        rep = true;
+                    }
+                }
+                if rep {
+                    first_repeat = i + 1;
+                    break;
+                }
+                i += 1;
+            }
+            if first_repeat == 2 {
+                var found: Option<i64> = None;
+                if let Some(hit) = self.p.tys.impl_for_inst(st, inst) {
+                    let cs = &self.p.tys.traits.impls[hit.i].consts;
+                    if k < cs.len {
+                        found = cs[k];
+                    }
+                }
+                if found.is_none() {
+                    found = self.p.tys.traits.defs[t].consts[k].default;
+                }
+                var txt: Option<String> = None;
+                if let Some(vi) = found {
+                    if vi < self.p.assoc_values.len {
+                        if let Some(v) = self.p.assoc_values[vi] {
+                            txt = self.text_of(self.p.hir.exprs[v].span);
+                        }
+                    }
+                }
+                let d = Diag.error(span, format("the constant ", chain[0], " is defined through itself"));
+                return match txt {
+                    Some(tx) => Err(d.note(None, format("`", tx, "` uses ", chain[0]))),
+                    None => Err(d),
+                };
+            }
+            var through = format("");
+            for j in 0..first_repeat {
+                if j > 0 {
+                    append(&through, ", ");
+                }
+                append(&through, chain[j]);
+            }
+            return Err(Diag.error(span, format("the constant ", chain[0], " is defined through itself")).note(None, format("worked out through ", through)));
+        }
+        var vi = -1;
+        var map: [dyn]Sub = [];
+        if let Some(hit) = self.p.tys.impl_for_inst(st, inst) {
+            let cs = &self.p.tys.traits.impls[hit.i].consts;
+            if k < cs.len {
+                if let Some(v) = cs[k] {
+                    vi = v;
+                    map = hit.map.clone();
+                }
+            }
+        }
+        if vi < 0 {
+            match self.p.tys.traits.defs[t].consts[k].default {
+                Some(v) => {
+                    vi = v;
+                    map = self.p.tys.trait_map(inst, st);
+                }
+                None => return Err(Diag.error(span, format("klc bug: no value for the constant `", stn, ".", cname, "`"))),
+            }
+        }
+        var v0 = -1;
+        if vi < self.p.assoc_values.len {
+            if let Some(v) = self.p.assoc_values[vi] {
+                v0 = v;
+            }
+        }
+        if v0 < 0 {
+            return Err(Diag.error(span, format("the constant `", cname, "` has no value (an error above)")));
+        }
+        self.errs = [];
+        let v = self.copy_expr(v0, map[..]);
+        if self.errs.len > 0 {
+            let d = self.errs[0].clone();
+            self.errs = [];
+            return Err(d);
+        }
+        // The constants it names, in turn.
+        var order: [dyn]i64 = [];
+        self.p.hir.post_expr(v, &order);
+        var named: [dyn]Named = [];
+        for x in order {
+            if let ExprKind.AssocConst(t2, tl2, k2) = self.p.hir.exprs[x].kind {
+                let ts2 = self.targs(tl2);
+                let n0 = self.tname(ts2[0]);
+                let name = format("`", n0, ".", self.p.tys.traits.defs[t2].consts[k2].name, "`");
+                match self.assoc_value(t2, ts2[..], k2, span, depth + 1, chain) {
+                    Ok(y) => {
+                        named.push(Named { span: self.p.hir.exprs[x].span, name: name, value: y });
+                        self.put(x, y);
+                    }
+                    Err(d) => return Err(d),
+                }
+            }
+        }
+        // (klc refuses a value that would panic for this type,
+        // `check::const_panic`: SH2b2's constant folding, not in klk yet.)
+        chain.pop();
+        self.p.hir.exprs[v].span = span;
+        Ok(v)
+    }
+}
+
+// ---- the walk (mono.rs `instantiate`, `calls_in`) ----------------------------------
+
+/// A type an automatic drop drops, and where (drops.rs `dropped_types`).
+struct Dropped {
+    ty: i64,
+    span: Span,
+}
+
+impl Mono {
+    fn dropped_block(self, b: i64, out: *[dyn]Dropped, locals: []const Local) {
+        for sd in self.p.hir.blocks[b].drops.iter() {
+            let l = sd.drop.local;
+            out.push(Dropped { ty: locals[l].ty, span: locals[l].span });
+        }
+        for s0 in self.items(self.p.hir.blocks[b].stmts) {
+            var s = s0;
+            loop {
+                match self.p.hir.stmts[s] {
+                    Stmt.Defer(inner) => s = inner,
+                    _ => break,
+                }
+            }
+            if let Stmt.Assign(pl, _, plan) = self.p.hir.stmts[s] {
+                if plan != hir.PLAN_NONE {
+                    out.push(Dropped { ty: self.p.hir.exprs[pl].ty, span: self.p.hir.exprs[pl].span });
+                }
+            }
+        }
+    }
+
+    /// drops.rs `dropped_types` (`emitted`'s types and places).
+    fn dropped_types(self, f: i64) -> [dyn]Dropped {
+        var out: [dyn]Dropped = [];
+        let fu = &self.p.funcs[f];
+        for sd in fu.param_drops.iter() {
+            out.push(Dropped { ty: fu.locals[sd.local].ty, span: fu.locals[sd.local].span });
+        }
+        self.dropped_block(fu.body, &out, fu.locals[..]);
+        var order: [dyn]i64 = [];
+        self.p.hir.pre_block(fu.body, &order);
+        for e in order {
+            if e < 0 {
+                continue;
+            }
+            match self.p.hir.exprs[e].kind {
+                ExprKind.Block(b) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.Loop(b) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.While(_, b) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.ForRange(_, _, _, _, b) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.ForEach(_, _, b) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.ForEachRef(_, _, b, _) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.If(_, b, _) => self.dropped_block(b, &out, fu.locals[..]),
+                ExprKind.RegWait(w) => {
+                    if self.p.hir.waits[w].within.is_some() {
+                        self.dropped_block(self.p.hir.waits[w].within_block, &out, fu.locals[..]);
+                    }
+                }
+                ExprKind.Match(s, arms) => {
+                    for a in self.items(arms) {
+                        let arm = &self.p.hir.arms[a];
+                        for sd in arm.drops.iter() {
+                            out.push(Dropped { ty: fu.locals[sd.local].ty, span: fu.locals[sd.local].span });
+                        }
+                        if arm.rest != hir.PLAN_NONE {
+                            out.push(Dropped { ty: self.p.hir.exprs[s].ty, span: self.p.hir.exprs[arm.body].span });
+                        }
+                    }
+                }
+                ExprKind.Temp(x, _) => out.push(Dropped { ty: self.p.hir.exprs[x].ty, span: self.p.hir.exprs[x].span }),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// `calls_in`'s visit of node `e` (its children done).
+    fn visit(var self, e: i64, at: i64) {
+        self.cur = at;
+        let span = self.p.hir.exprs[e].span;
+        self.resolve_assoc_const(e);
+        self.resolve_trait_call(e, at);
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Call(g, ts, xs, c) => {
+                if ts != types.NIL {
+                    self.p.hir.exprs[e].kind = ExprKind.Call(g, types.NIL, xs, c);
+                    if let Some(id) = self.instance(g, ts, at, span) {
+                        self.p.hir.exprs[e].kind = ExprKind.Call(id, types.NIL, xs, c);
+                    }
+                }
+            }
+            ExprKind.FuncRef(g, ts) => {
+                if ts != types.NIL {
+                    self.p.hir.exprs[e].kind = ExprKind.FuncRef(g, types.NIL);
+                    if let Some(id) = self.instance(g, ts, at, span) {
+                        self.p.hir.exprs[e].kind = ExprKind.FuncRef(id, types.NIL);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.helper_impls(e, at);
+        // `dyn_nodes`: a coercion's vtable, a call through one (SH4b).
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Unsize(_) | ExprKind.DynCall(_, _, _, _) => self.pend("sh4b-dyn"),
+            _ => {}
+        }
+    }
+
+    fn calls_in(var self, order: []const i64, at: i64) {
+        for e in order {
+            self.visit(e, at);
+        }
+    }
+
+    /// mono.rs `instantiate`, its kept parts.
+    fn instantiate(var self) {
+        if self.p.tys.params.len == 0 {
+            return;
+        }
+        // (traits.rs `auto_drop_edges`: a program with a `Drop` of its own
+        // may have cycles klc's `may_grow` adds after hook C.)
+        for im in self.p.tys.traits.impls.iter() {
+            if im.trait_ == types.DROP && !im.derived && !im.library {
+                self.cap_at = self.p.funcs.len + 200000;
+            }
+        }
+        let nf = self.p.funcs.len;
+        for id in 0..nf {
+            if self.p.funcs[id].trait_decl.is_some() && self.p.funcs[id].tparams.len == 0 && self.p.funcs[id].sym.is_none() {
+                let none: [dyn]i64 = [];
+                if let Some(x) = self.trait_fn_names(id, none[..]) {
+                    self.p.funcs[id].sym = Some(FnSym { sym: x.sym, shown: x.shown });
+                }
+            }
+        }
+        for id in 0..nf {
+            if self.p.funcs[id].tparams.len == 0 && self.p.funcs[id].sym.is_none() && has(self.p.funcs[id].name[..], "{closure#") {
+                let none: [dyn]i64 = [];
+                if let Some(x) = self.closure_names(id, none[..]) {
+                    self.p.funcs[id].sym = Some(FnSym { sym: x.sym, shown: x.shown });
+                }
+            }
+        }
+        for id in 0..nf {
+            if self.p.funcs[id].tparams.len == 0 {
+                self.todo.push(id);
+            }
+        }
+        for g in 0..self.p.globals.len {
+            var order: [dyn]i64 = [];
+            self.p.hir.post_expr(self.p.globals[g].init, &order);
+            self.calls_in(order[..], -1 - g);
+        }
+        while self.todo_at < self.todo.len {
+            if self.stopped {
+                break;
+            }
+            let id = self.todo[self.todo_at];
+            self.todo_at += 1;
+            var order: [dyn]i64 = [];
+            self.p.hir.post_block(self.p.funcs[id].body, &order);
+            self.calls_in(order[..], id);
+            self.cur = id;
+            for d in self.dropped_types(id) {
+                self.drop_impls(d.ty, d.span, id);
+            }
+        }
+    }
+}
+
+// ---- after the instances (check.rs, mono.rs `reached`, `unique_symbols`) -----------
+
+impl Mono {
+    fn called(self, e: i64, out: *[dyn]i64) {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Call(f, _, _, _) => out.push(f),
+            ExprKind.FuncRef(f, _) => out.push(f),
+            _ => {}
+        }
+    }
+
+    /// mono.rs `reached`.
+    fn reached(var self, test: bool) -> [dyn]bool {
+        let n = self.p.funcs.len;
+        var keep: [dyn]bool = [];
+        for i in 0..n {
+            let f = &self.p.funcs[i];
+            let lazy = i < self.p.lazy.len && self.p.lazy[i];
+            keep.push(!has(f.name[..], "::") && !has(f.name[..], "{closure#") && !lazy && f.tparams.len == 0 && f.inst.is_none());
+        }
+        for t in self.p.tests.iter() {
+            keep[t.func] = test && !t.library;
+            keep[t.run] = test && !t.library;
+        }
+        let ivs = self.p.impl_fns.values();
+        for k in 0..ivs.len {
+            keep[ivs[k]] = true;
+        }
+        var todo: [dyn]i64 = [];
+        for i in 0..n {
+            if keep[i] {
+                todo.push(i);
+            }
+        }
+        var found: [dyn]i64 = [];
+        for g in self.p.globals.iter() {
+            var order: [dyn]i64 = [];
+            self.p.hir.pre_expr(g.init, &order);
+            for e in order {
+                if e >= 0 {
+                    self.called(e, &found);
+                }
+            }
+        }
+        loop {
+            for f in found.iter() {
+                if !keep[*f] {
+                    keep[*f] = true;
+                    todo.push(*f);
+                }
+            }
+            found = [];
+            let Some(id) = todo.pop() else { break };
+            var order: [dyn]i64 = [];
+            self.p.hir.pre_block(self.p.funcs[id].body, &order);
+            for e in order {
+                if e >= 0 {
+                    self.called(e, &found);
+                }
+            }
+        }
+        keep
+    }
+
+    /// check.rs: a type klc couldn't work out, in a reached function: an
+    /// error (true).
+    fn lost_types(var self) -> bool {
+        for i in 0..self.p.funcs.len {
+            if !(i < self.p.reached.len && self.p.reached[i]) || self.p.funcs[i].tparams.len > 0 {
+                continue;
+            }
+            let Some(at0) = self.p.first_error_type(i) else { continue };
+            var at = at0;
+            let fs = self.p.funcs[i].span;
+            for l in self.p.lost_at.iter() {
+                if l.func.lo == fs.lo && l.func.hi == fs.hi {
+                    at = l.at;
+                    break;
+                }
+            }
+            let name = match self.p.funcs[i].sym {
+                Some(s) => s.shown.clone(),
+                None => hir.shown_msg(self.p.funcs[i].name[..]),
+            };
+            var d = Diag.error(at, format("klc can't work out a type here, in `", name, "`: an associated type nested deeper than klc follows them"));
+            let tmpl = match self.p.funcs[i].inst {
+                Some(fi) => fi.tm,
+                None => i,
+            };
+            let roots = self.p.funcs[tmpl].tparams.clone();
+            var stop = -1;
+            for k in 0..self.p.proj_stops.len {
+                if stop < 0 {
+                    for r in roots.iter() {
+                        if *r == self.p.proj_stops[k].root {
+                            stop = k;
+                        }
+                    }
+                }
+            }
+            if stop < 0 && self.p.proj_stops.len > 0 {
+                stop = 0;
+            }
+            if stop >= 0 {
+                let note = self.p.proj_stops[stop].note.clone();
+                let help = self.p.proj_stops[stop].help.clone();
+                d = d.note(None, note).help(help);
+            } else {
+                d = d.note(None, format("klc follows a type parameter's associated types ", 15 + 1, " levels deep (4 where more than one leads further)"));
+            }
+            self.push(d);
+            return true;
+        }
+        false
+    }
+
+    /// mono.rs `unique_symbols` (the vtables' part is SH4b's).
+    fn unique_symbols(var self) {
+        var by: collections.StrMap<[dyn]i64> = collections.StrMap.new();
+        for id in 0..self.p.funcs.len {
+            if !(id < self.p.reached.len && self.p.reached[id]) {
+                continue;
+            }
+            let s = match self.p.funcs[id].sym {
+                Some(fs) => fs.sym.clone(),
+                None => continue,
+            };
+            if !by.contains_key(s[..]) {
+                let e: [dyn]i64 = [];
+                by.insert(s[..], e);
+            }
+            by.get_mut(s[..]).unwrap().push(id);
+        }
+        // (Each group's ids ascend, so klc's sort of the groups is by
+        // their first id.)
+        var shared: [dyn][dyn]i64 = [];
+        let bv = by.values();
+        for k in 0..bv.len {
+            if bv[k].len > 1 {
+                shared.push(bv[k].clone());
+            }
+        }
+        if shared.len == 0 {
+            return;
+        }
+        var i = 1;
+        while i < shared.len {
+            var j = i;
+            while j > 0 && shared[j - 1][0] > shared[j][0] {
+                let tmp = take(&shared[j]);
+                shared[j] = take(&shared[j - 1]);
+                shared[j - 1] = tmp;
+                j -= 1;
+            }
+            i += 1;
+        }
+        var ren_ids: [dyn]i64 = [];
+        var ren_syms: [dyn]String = [];
+        for ids in shared.iter() {
+            for id in ids.iter() {
+                let id = *id;
+                var g = id;
+                var tl = types.NIL;
+                if let Some(fi) = self.p.funcs[id].inst {
+                    g = fi.tm;
+                    tl = fi.args;
+                }
+                let targs = self.targs(tl);
+                let exact = match self.trait_fn_names_in(g, targs[..], Form.Linkage) {
+                    Some(x) => x.sym,
+                    None => {
+                        let n = self.p.funcs[g].name.clone();
+                        let it = self.p.funcs[g].impl_tparams;
+                        self.instance_symbol(n[..], it, targs[..], Form.Linkage)
+                    }
+                };
+                let cur = match self.p.funcs[id].sym {
+                    Some(fs) => fs.sym.clone(),
+                    None => [],
+                };
+                if exact != cur {
+                    ren_ids.push(id);
+                    ren_syms.push(exact);
+                }
+            }
+        }
+        for k in 0..ren_ids.len {
+            let id = ren_ids[k];
+            let s = ren_syms[k].clone();
+            self.set_sym(id, s);
+        }
+        var seen: collections.StrMap<i64> = collections.StrMap.new();
+        for ids in shared.iter() {
+            for id in ids.iter() {
+                let id = *id;
+                let s = match self.p.funcs[id].sym {
+                    Some(fs) => fs.sym.clone(),
+                    None => [],
+                };
+                if !seen.contains_key(s[..]) {
+                    seen.insert(s[..], 0);
+                }
+                let np = seen.get_mut(s[..]).unwrap();
+                *np = *np + 1;
+                let n = *np;
+                if n > 1 {
+                    let base = if s.len > 0 && s[s.len - 1] == '"' { s[0..s.len - 1] } else { s[..] };
+                    let ns = format(base, "#", n, "\"");
+                    self.set_sym(id, ns);
+                }
+            }
+        }
+    }
+
+    fn set_sym(var self, id: i64, s: String) {
+        let shown = match self.p.funcs[id].sym {
+            Some(fs) => fs.shown.clone(),
+            None => [],
+        };
+        self.p.funcs[id].sym = Some(FnSym { sym: s, shown: shown });
+    }
+
+    // ---- KF1's `parts_too_large` ----
+
+    fn part_too_large(var self, t: i64, seen: *collections.HashSet<i64>) -> Option<i64> {
+        if seen.contains(&t) || self.p.tys.has_param(t) {
+            return None;
+        }
+        seen.insert(t);
+        let lay = self.p.tys.size_align(t);
+        if wide.lt(types.max_size(), lay.size) {
+            return Some(t);
+        }
+        let n = self.p.tys.nodes[t];
+        if n.tag == Tg.Ptr || n.tag == Tg.Slice || n.tag == Tg.Dyn || n.tag == Tg.Array {
+            return self.part_too_large(n.a, seen);
+        }
+        if n.tag == Tg.Fn {
+            for x in self.p.tys.elems(n.a) {
+                if let Some(b) = self.part_too_large(x, seen) {
+                    return Some(b);
+                }
+            }
+            return self.part_too_large(n.b, seen);
+        }
+        if n.tag == Tg.Struct {
+            for x in self.p.tys.sfields(n.a) {
+                if let Some(b) = self.part_too_large(x, seen) {
+                    return Some(b);
+                }
+            }
+            return None;
+        }
+        if n.tag == Tg.Tagged {
+            for x in self.p.tys.all_vfields(n.a) {
+                if let Some(b) = self.part_too_large(x, seen) {
+                    return Some(b);
+                }
+            }
+        }
+        None
+    }
+
+    fn report_large(var self, t: i64, span: Span, seen: *collections.HashSet<i64>) {
+        if let Some(big) = self.part_too_large(t, seen) {
+            let lay = self.p.tys.size_align(big);
+            let shown = self.tname(big);
+            self.push(Diag.error(span, format("type ", shown, " is too large (", wide_text(lay.size), " bytes; the limit is 1 TiB)")).note(None, format("a type is limited to 1 TiB wherever it is named: behind a pointer, a slice or a `[dyn]` too")));
+        }
+    }
+
+    /// check.rs `parts_too_large` (KF1): every laid-out type at most 1 TiB.
+    fn parts_too_large(var self) {
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        for id in 0..self.p.struct_spans.len {
+            let t = self.p.tys.struct_ty(id);
+            let sp = self.p.struct_spans[id];
+            self.report_large(t, sp, &seen);
+        }
+        for id in 0..self.p.enum_spans.len {
+            if self.p.tys.enums[id].tagged {
+                let t = self.p.tys.tagged(id);
+                let sp = self.p.enum_spans[id];
+                self.report_large(t, sp, &seen);
+            }
+        }
+        for g in 0..self.p.globals.len {
+            let gt = self.p.globals[g].ty;
+            let gs = self.p.globals[g].span;
+            self.report_large(gt, gs, &seen);
+            var order: [dyn]i64 = [];
+            self.p.hir.pre_expr(self.p.globals[g].init, &order);
+            for e in order {
+                if e >= 0 {
+                    let et = self.p.hir.exprs[e].ty;
+                    let es = self.p.hir.exprs[e].span;
+                    self.report_large(et, es, &seen);
+                }
+            }
+        }
+        for f in 0..self.p.funcs.len {
+            if self.p.funcs[f].tparams.len > 0 {
+                continue;
+            }
+            for k in 0..self.p.funcs[f].locals.len {
+                let lt = self.p.funcs[f].locals[k].ty;
+                let ls = self.p.funcs[f].locals[k].span;
+                self.report_large(lt, ls, &seen);
+            }
+            let rt = self.p.funcs[f].ret;
+            let fs = self.p.funcs[f].span;
+            self.report_large(rt, fs, &seen);
+            var order: [dyn]i64 = [];
+            self.p.hir.pre_block(self.p.funcs[f].body, &order);
+            for e in order {
+                if e >= 0 {
+                    let et = self.p.hir.exprs[e].ty;
+                    let es = self.p.hir.exprs[e].span;
+                    self.report_large(et, es, &seen);
+                }
+            }
+        }
+    }
+}
+
+// ---- live values that are all zero (drops.rs `all_zero_warnings`, AD30) ------------
+
+struct Zero {
+    lits: [dyn]i64,
+    memo: collections.HashMap<i64, bool>,
+    stack: [dyn]i64,
+}
+
+fn wide_zero(w: Wide) -> bool {
+    w.hi == 0 && w.lo == 0
+}
+
+impl Mono {
+    fn allowed_zero(self, t: i64) -> bool {
+        let n = self.p.tys.nodes[t];
+        if n.tag == Tg.Struct {
+            return self.p.tys.structs[n.a].allow_zero;
+        }
+        if n.tag == Tg.Tagged || n.tag == Tg.Enum {
+            return self.p.tys.enums[n.a].allow_zero;
+        }
+        false
+    }
+
+    fn is_const(self, x: i64) -> bool {
+        match self.p.hir.exprs[x].kind {
+            ExprKind.Int(_) | ExprKind.Bool(_) | ExprKind.Float(_) | ExprKind.Str(_) | ExprKind.Null | ExprKind.EmptyGrowable => true,
+            _ => false,
+        }
+    }
+
+    fn zero_when(self, e: i64) -> String {
+        var names: [dyn]String = [];
+        let t = self.p.hir.exprs[e].ty;
+        if let ExprKind.StructLit(fs, xs) = self.p.hir.exprs[e].kind {
+            if self.tag(t) == Tg.Struct {
+                let sid = self.p.tys.nodes[t].a;
+                let fl = self.items(fs);
+                let vl = self.items(xs);
+                for i in 0..vl.len {
+                    if !self.is_const(vl[i]) {
+                        names.push(format("`", self.p.tys.structs[sid].fields[fl[i]].name, "`"));
+                    }
+                }
+            }
+        }
+        if names.len == 0 {
+            return [];
+        }
+        if names.len == 1 {
+            return format(" (when its ", names[0], " is 0)");
+        }
+        var j: String = [];
+        for i in 0..names.len {
+            if i > 0 {
+                append(&j, ", ");
+            }
+            append(&j, names[i]);
+        }
+        format(" (when its ", j, " are all 0)")
+    }
+
+    fn literal_may_be_zero(var self, e: i64, z: *Zero) -> bool {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.StructLit(_, xs) => {
+                for x in self.items(xs) {
+                    if self.nonzero_value(x, z) {
+                        return false;
+                    }
+                }
+                true
+            }
+            ExprKind.Variant(eid, vi, xs) => {
+                if !wide_zero(self.p.tys.enums[eid].variants[vi].value) {
+                    return false;
+                }
+                for x in self.items(xs) {
+                    if self.nonzero_value(x, z) {
+                        return false;
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn nonzero_value(var self, x: i64, z: *Zero) -> bool {
+        match self.p.hir.exprs[x].kind {
+            ExprKind.Int(n) => n != 0,
+            ExprKind.Bool(b) => b,
+            ExprKind.Float(b) => b != 0,
+            ExprKind.Str(s) => self.p.hir.strs[s].len > 0,
+            ExprKind.Alloc(_) | ExprKind.BoxNew(_) => true,
+            ExprKind.Retype(y) => self.nonzero_value(y, z),
+            ExprKind.Cast(y) => self.nonzero_value(y, z),
+            ExprKind.Unsize(y) => self.nonzero_value(y, z),
+            ExprKind.Variant(eid, vi, _) => {
+                let t = self.p.hir.exprs[x].ty;
+                if self.tag(t) == Tg.Enum {
+                    return !wide_zero(self.p.tys.enums[eid].variants[vi].value);
+                }
+                self.never_zero(t, z)
+            }
+            _ => {
+                let t = self.p.hir.exprs[x].ty;
+                self.never_zero(t, z)
+            }
+        }
+    }
+
+    fn never_zero(var self, t: i64, z: *Zero) -> bool {
+        if let Some(m) = z.memo.get(&t) {
+            return *m;
+        }
+        for s in z.stack.iter() {
+            if *s == t {
+                return false;
+            }
+        }
+        z.stack.push(t);
+        let n = self.p.tys.nodes[t];
+        var r = false;
+        if n.tag == Tg.Enum {
+            r = true;
+            for v in self.p.tys.enums[n.a].variants.iter() {
+                if wide_zero(v.value) {
+                    r = false;
+                }
+            }
+        } else if self.p.tys.has_drop(t) {
+            var mine: [dyn]i64 = [];
+            for e in z.lits.iter() {
+                if self.p.hir.exprs[*e].ty == t {
+                    mine.push(*e);
+                }
+            }
+            r = mine.len > 0;
+            for e in mine.iter() {
+                if r && self.literal_may_be_zero(*e, z) {
+                    r = false;
+                }
+            }
+        } else if n.tag == Tg.Struct && !self.p.tys.structs[n.a].union {
+            for f in self.p.tys.sfields(n.a) {
+                if !r && self.never_zero(f, z) {
+                    r = true;
+                }
+            }
+        } else if n.tag == Tg.Tagged {
+            r = true;
+            let nv = self.p.tys.enums[n.a].variants.len;
+            for vi in 0..nv {
+                if r {
+                    let v0 = wide_zero(self.p.tys.enums[n.a].variants[vi].value);
+                    if v0 {
+                        var any = false;
+                        for f in self.p.tys.vfields(n.a, vi) {
+                            if !any && self.never_zero(f, z) {
+                                any = true;
+                            }
+                        }
+                        if !any {
+                            r = false;
+                        }
+                    }
+                }
+            }
+        } else if n.tag == Tg.Array {
+            r = n.b > 0 && self.never_zero(n.a, z);
+        }
+        z.stack.pop();
+        z.memo.insert(t, r);
+        r
+    }
+
+    /// drops.rs `all_zero_warnings`.
+    fn all_zero_warnings(var self) {
+        var any = false;
+        for im in self.p.tys.traits.impls.iter() {
+            if im.trait_ == types.DROP {
+                any = true;
+            }
+        }
+        if !any {
+            return;
+        }
+        var z = Zero { lits: [], memo: collections.HashMap.new(), stack: [] };
+        for fid in 0..self.p.funcs.len {
+            if self.p.funcs[fid].tparams.len > 0 || self.p.funcs[fid].bodiless() || (fid < self.p.reached.len && !self.p.reached[fid]) {
+                continue;
+            }
+            var order: [dyn]i64 = [];
+            self.p.hir.pre_block(self.p.funcs[fid].body, &order);
+            for e in order {
+                if e < 0 {
+                    continue;
+                }
+                let is_lit = match self.p.hir.exprs[e].kind {
+                    ExprKind.StructLit(_, _) | ExprKind.Variant(_, _, _) => true,
+                    _ => false,
+                };
+                let t = self.p.hir.exprs[e].ty;
+                if is_lit && self.p.tys.has_drop(t) && !self.allowed_zero(t) {
+                    z.lits.push(e);
+                }
+            }
+        }
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        let lits = z.lits.clone();
+        for e in lits.iter() {
+            let e = *e;
+            z.stack = [];
+            let span = self.p.hir.exprs[e].span;
+            if self.literal_may_be_zero(e, &z) && seen.insert(span.lo as i64) {
+                let t = self.p.hir.exprs[e].ty;
+                let shown = self.tname(t);
+                var at: Option<Span> = None;
+                if let Some(k) = self.p.tys.user_impl_of(t, types.DROP) {
+                    if self.p.tys.traits.impls[k].trait_ == types.DROP {
+                        at = Some(self.p.tys.traits.impls[k].span);
+                    }
+                }
+                let when = self.zero_when(e);
+                let note = format("`", shown, "` has a `Drop`, which then wouldn't run", when);
+                let help = format("give `", shown, "` a field that is non-zero in every value you make (`live: bool`, `true` in each literal), or, for an enum, put a variant that is never live first; if an all-zero `", shown, "` is meant to be \"not live\", say so with `#[allow(all_zero_drop)]` on the type");
+                self.push(Diag.new_warning(span, format("this `", shown, "` can be all zero while it is live, and a `drop` never runs on an all-zero value")).note(at, note).help(help));
+            }
+        }
+    }
+}
+
+/// What `run` gives back: the program, whether hook D is reached, the
+/// diagnostics it pushed, a later step's feature met (else empty).
+pub struct MonoOut {
+    prog: Program,
+    reached: bool,
+    diags: Diags,
+    pending: String,
+    pend_fns: [dyn]i64,
+}
+
+/// check.rs from hook C to hook D, without SH4b's and SH5's parts.
+pub fn run(p: Program, test: bool) -> MonoOut {
+    var m = Mono.new(p);
+    m.instantiate();
+    if !m.diags.has_errors() {
+        m.parts_too_large();
+    }
+    if m.diags.has_errors() {
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) };
+    }
+    m.p.reached = m.reached(test);
+    if m.lost_types() {
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) };
+    }
+    m.unique_symbols();
+    m.all_zero_warnings();
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) }
+}

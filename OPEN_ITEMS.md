@@ -3203,7 +3203,8 @@ Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't c
     the 16 methods, `map` among them). An owner is moved out of an `Option` field with the built-in
     `take(&self.f)`, which leaves `None`; a field's vector is then updated by take, push and put
     back (klk's `rule_hits` in types.kl, since SH2a2-fix). (The same family as items 10 and 30;
-    corrected by the SH2a2 built review's MINOR 5.)
+    corrected by the SH2a2 built review's MINOR 5.) SH3c met its kin: no `as_mut` either, so
+    klk/mono.kl's `set_sym` replaces a function's `Option<FnSym>` whole.
 33. **A slice has no `clone`** (`to_vec`): a `[]T` seen through a view is copied into a `[dyn]T`
     element by element, by a loop or `xs.iter().map(|x| *x).collect()` (`where_pred`'s
     `shared_ps` in traits.kl).

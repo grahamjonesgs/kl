@@ -1,0 +1,62 @@
+// SH3c probe: an associated constant of a generic `impl` whose value names
+// the `impl`'s parameter (`T.N`, `size_of(T)`), read through instances at
+// several type arguments (mono's `assoc_value` copies the value with the
+// `impl`'s substitution); a derived C-like enum ordered in generic code
+// (`normalize` makes `<` a plain comparison); `f64` sums and products.
+
+trait Count {
+    let N: i64;
+}
+
+impl Count for i64 {
+    let N: i64 = 8;
+}
+
+impl Count for u8 {
+    let N: i64 = 1;
+}
+
+struct W<T> {
+    x: T,
+}
+
+impl<T: Count> Count for W<T> {
+    let N: i64 = T.N * 2 + size_of(T);
+}
+
+fn n<T: Count>() -> i64 {
+    T.N
+}
+
+#[derive(PartialEq, PartialOrd, Clone, Copy)]
+enum Level {
+    Low,
+    Mid,
+    High,
+}
+
+fn biggest<T: PartialOrd + Copy>(a: T, b: T, c: T) -> T {
+    var m = a;
+    if b > m {
+        m = b;
+    }
+    if c > m {
+        m = c;
+    }
+    m
+}
+
+fn main() {
+    print(n.<i64>(), " ", n.<W<u8>>(), " ", n.<W<W<i64>>>(), "\n");
+    let l = biggest(Level.Mid, Level.High, Level.Low);
+    print(l == Level.High, " ", biggest(3, 9, 4), " ", biggest(2.5, -1.0, 0.5), "\n");
+    var v: [dyn]f64 = [];
+    v.push(1.5);
+    v.push(-2.0);
+    let s: f64 = v.iter().map(|x| *x).sum();
+    let p: f64 = v.iter().map(|x| *x).product();
+    var e: [dyn]f64 = [];
+    let s0: f64 = e.iter().map(|x| *x).sum();
+    let p0: f64 = e.iter().map(|x| *x).product();
+    print(s, " ", p, " ", s0, " ", p0, "\n");
+}
