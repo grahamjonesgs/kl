@@ -1056,7 +1056,11 @@ blocks.
   (`<T as Tr>.f`); `into_by_rule`; the expansion edges (`call_edges`, `trait_edges`); and NIT 1's
   `same_param_of` and `generic_head`.
 - **Kl limits:** OPEN_ITEMS §1h item 45 (the `Option` match above).
-- GATE_C2A
+- **The oracle at SH2c2-4** (`--coverage-exit`, all forms): 58,005 comparisons, all equal; hir
+  780,965 functions the same, 0 differ, **0 pending wrongly**; pending SH4b 1,423, c 19,489,
+  d 89,915 (at 9a6392d: 755,950 the same, c 46,697, d 87,723: 25,000 more functions are compared,
+  mostly the prelude's, and a few hundred of the programs' own move from c to d); item
+  diagnostics compared 3,052; message sites: none missing.
 
 ## 20. SH3a0 as built (2026-12-09)
 
