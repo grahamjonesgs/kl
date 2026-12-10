@@ -1000,7 +1000,11 @@ The review (~/.cache/kl-sh2c1-review/review.md): BLOCKER 0, MAJOR 2, MINOR 3, NI
 - **NIT 2:** `path_call`'s unread `generic` is gone.
 - **Survivors:** E is killed (above); G is MINOR 2's blind spot, for `BUILT = 'c'`; I (the first
   reason stands) decides nothing in the corpus (the review's check 1), left as it is.
-- GATE_FIX
+- **The oracle at SH2c1-fix-1** (`--coverage-exit`, all forms): 57,991 comparisons, all equal;
+  hir 755,700 functions the same, 0 differ, **0 pending wrongly**; pending SH4b 1,422, c 46,681,
+  d 87,711 (at SH2c-2: 754,802 functions, c 46,659, d 87,649; the corpus grew by the review's 7
+  probes and the 2 edge files); item diagnostics compared 2,962 (2,880); message sites: none
+  missing.
 
 ## 20. SH3a0 as built (2026-12-09)
 
