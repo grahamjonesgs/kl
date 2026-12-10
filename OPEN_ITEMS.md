@@ -3638,6 +3638,12 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - **after the merge** (main's klc): klk builds, 21 tests, fmt clean; sigs and hir (no mutants) 6,746 inputs equal, 410,812 functions the same, 0 pending wrongly; `stages.py lower --every 5 --seeds 1,2` 685 compared, 0 differ;
   - **decided by Claude, for Graham** (§14): pending globals gated by line tags, sites and declaration source; a function may pend the step of a pending global it uses; "associated constant isn't a constant here" → c; atomic calls → SH4b only on `shared` receivers; Pend.Const left as b2 (fails loudly); coverage speed and frame sizes deferred to SH4's speed work.
 
+- **SH3b merged 2026-12-10** (main merged sh3b-fix 6487339: SH3b 3a368c1 and its fix; SELF_HOSTING_PLAN §24): klk's drops pass, hook B → C — klk/hoist.kl (hoist.rs), klk/holders.kl (own.rs's holder_info and StaticStrs), klk/drops.kl (borrow.rs's Builder drop half, drops.rs's analyse/decide/apply/number_exits, AD35), `klk stage drops --from-dump B`, the gate `stages.py drops` (C compared whole, pending functions' plans too, only their holder fields masked; sh5-f8/sh5-r9/sh5-own checked per function against B):
+  - **the built review and fix check** (~/.cache/kl-sh3b-review/review.md): round 1 0 BLOCKER, 0 MAJOR, 3 MINOR (pending plans not compared, sh5-own per program; thin coverage of five behaviours; records), 3 NIT; fix check: nothing open, verdict mergeable; 16 of 18 review mutants fail (2 equivalent), plus `ownall`; the tempwb rule shown unreachable (instrumented klk, 7,284 jobs);
+  - **the gate**: full run 5,242 programs reach B, 0 differ, all 481 pending functions' plans equal klc's; klk's own source byte-identical at C, nothing pending (so nothing in klk is F8 or R9);
+  - **after the merge** (with SH2b2, main's klc): klk builds, 21 tests, fmt clean; `stages.py drops --every 5 --seeds 1,2` 868 ok, 0 differ; `lower --every 5` 690 compared, 0 differ; hir (no mutants) 6,746 inputs equal, 0 pending wrongly;
+  - **decided by Claude, for Graham** (§24): the pending reason `sh5-own` (functions using an Own admission's call regions, which the dump omits; 179 of 349,883 builder runs).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
