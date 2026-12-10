@@ -1680,7 +1680,7 @@ fn holds_shared(g: *Names, t: i64, shared_ps: []const i64) -> bool {
     false
 }
 
-fn module_of_head(g: *const Names, h: Head) -> Option<i64> {
+pub fn module_of_head(g: *const Names, h: Head) -> Option<i64> {
     match h {
         Head.Struct(s) => if s < g.struct_spans.len { Some(g.mods.at(g.struct_spans[s].lo as i64)) } else { None },
         Head.Enum(e) => if e < g.enum_spans.len { Some(g.mods.at(g.enum_spans[e].lo as i64)) } else { None },

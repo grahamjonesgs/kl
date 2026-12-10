@@ -60,6 +60,11 @@ fn listed(words: []const str, s: str) -> bool {
 }
 
 /// A name of J's region set.
+/// `iter_method`: one of J's 21 `Iterator` methods.
+pub fn iter_method(m: str) -> bool {
+    listed(ITER_METHODS[..], m)
+}
+
 fn scan_name(s: str) -> bool {
     listed(ITER_METHODS[..], s) || listed(ADAPTER_TYPES[..], s) || listed(SLICE_METHODS[..], s)
 }

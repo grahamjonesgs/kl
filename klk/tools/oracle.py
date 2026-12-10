@@ -373,6 +373,11 @@ def merge_sites():
 SIGS_FILES = ('src/names.rs', 'src/names/regions.rs', 'src/attrs.rs', 'src/names/traits.rs')
 
 
+# The functions of SIGS_FILES that run only in the checker (hook A's `pass`
+# items), their sites reached in the hir form.
+HOOK_A_FNS = {('src/names/traits.rs', 'missing_methods'), ('src/names/traits.rs', 'impl_rules'), ('src/names/traits.rs', 'impl_method_wheres')}
+
+
 def sigs_sites():
     """The diagnostic sites of the files the sigs form ports (the SH2a1
     built review's MINOR 1): each `Diag::error(`, `Diag::warning(` or
@@ -522,13 +527,25 @@ def main():
                 test += var[5:].split()
             elif var:
                 e[var] = '1'
-            r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e)
+            # (klc's runs get 10 minutes: a deep review probe under load
+            # took more than one, and the digests' full dump then went
+            # unread, reported as "klc's tags are unknown". A timeout is
+            # reported as a timeout.)
+            r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e, timeout=600)
             r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack)
+            if r2[0] == 'timeout':
+                # (Once more, with 10 minutes: the SH2b1 follow-ups' full
+                # run timed klk out on m12000.kl, which it checks in 0.02 s
+                # alone, while klc's 10-minute deep probes ran beside it.
+                # A second timeout is reported as a timeout.)
+                r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack, timeout=600)
             # (R2's tags of a built-in function klk leaves pending: from a
             # full dump, learnt once per digest.)
             if r1[0] in (0, 1) and r2[0] in (0, 1) and hirform.digests_needed(r1[1], r2[1]):
-                full = run([a.klc, 'dump-hir'] + test + [f], e)
-                if full[0] != 'timeout':
+                full = run([a.klc, 'dump-hir'] + test + [f], e, timeout=600)
+                if full[0] == 'timeout':
+                    r1 = ('timeout',) + tuple(r1[1:])
+                else:
                     hirform.learn_digests(full[1])
             return j, r1, r2
         if form == 'sigs':
@@ -709,9 +726,13 @@ def main():
         sblob = b'\n'.join(sorted(sigs_emitted)).decode(errors='replace')
         # (A site is listed by its message, or by its function, `FILE fn
         # NAME`, for a function `--sigs` never runs.)
+        # (names/traits.rs's check-side passes run after collection, not
+        # `--sigs`: their sites are reached in the hook-A form, an item
+        # whose diagnostics are equal; SH2b2.)
+        hsites = hir_stats.get('sites', set())
         for f in SIGS_FILES:
             mine = [(ln, k if f'{f} fn {fn}' not in listed else f'{f} fn {fn}') for g, ln, k, tc, fn in ss if g == f]
-            hit = {ln for g, ln, k, tc, fn in ss if g == f and ((f, ln) in sigs_lines if not tc else k in sblob)}
+            hit = {ln for g, ln, k, tc, fn in ss if g == f and (((f, ln) in sigs_lines if not tc else k in sblob) or ((f, fn) in HOOK_A_FNS and f'{f}:{ln}' in hsites))}
             miss = [(ln, k) for ln, k in mine if ln not in hit and k not in listed]
             missing += [(f, k) for _, k in miss]
             rep.append(f'{f} message sites: {len(mine)}, reached {len(hit)}, listed unreachable {sum(1 for ln, k in mine if ln not in hit and k in listed)}, missing {len(miss)}')

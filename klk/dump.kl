@@ -30,6 +30,61 @@ pub fn hex16(out: *String, v: u64) {
     }
 }
 
+/// `String::from_utf8_lossy`: each maximal invalid sequence one U+FFFD;
+/// and whether `b` was valid UTF-8.
+pub fn lossy(b: str) -> (String, bool) {
+    var out: String = [];
+    var valid = true;
+    var i = 0;
+    while i < b.len {
+        let c = b[i];
+        if c < 0x80 {
+            diag.push_byte(&out, c);
+            i += 1;
+            continue;
+        }
+        var n = 0;
+        var lo: u8 = 0x80;
+        var hi: u8 = 0xbf;
+        if c >= 0xc2 && c <= 0xdf {
+            n = 2;
+        } else if c >= 0xe0 && c <= 0xef {
+            n = 3;
+            if c == 0xe0 {
+                lo = 0xa0;
+            } else if c == 0xed {
+                hi = 0x9f;
+            }
+        } else if c >= 0xf0 && c <= 0xf4 {
+            n = 4;
+            if c == 0xf0 {
+                lo = 0x90;
+            } else if c == 0xf4 {
+                hi = 0x8f;
+            }
+        }
+        var k = 1;
+        if n > 0 {
+            while k < n && i + k < b.len {
+                let d = b[i + k];
+                let ok = if k == 1 { d >= lo && d <= hi } else { d >= 0x80 && d <= 0xbf };
+                if !ok {
+                    break;
+                }
+                k += 1;
+            }
+        }
+        if n > 0 && k == n {
+            append(&out, b[i..i + n]);
+        } else {
+            valid = false;
+            append(&out, "�");
+        }
+        i += k;
+    }
+    (out, valid)
+}
+
 /// Rust's `{:?}` of a `str`: quoted, with `\"`, `\\`, `\n`, `\r`, `\t`, `\0`, and
 /// `\u{..}` for the other control characters and for the non-ASCII ones Rust
 /// doesn't print as they are (debugesc.kl). Bytes that aren't UTF-8 are
