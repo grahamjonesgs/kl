@@ -3461,6 +3461,13 @@ regression test. Programs a fix newly refuses are the ones it is meant to (liste
   - **a klk bug the stricter gate found**: print helpers keyed by type, not print.rs's `print_key` (fixed);
   - **open:** MINOR A and the chain bound (SH3d2's first commit); klc's nesting guard missing `match` bodies and postfix chains is in KF2.
 
+- **SH2b1 merged 2026-12-10** (main merged sh2b1-fix 927ed79: c02b862, main 1bdd93a merged in, the fixes; SELF_HOSTING_PLAN §13): klk's checker core and calls, the oracle's `hir` form (klk's hook-A HIR for every function it checks, compared whole with klc's), pending per construct across b2, c, d and SH4b with each pending function's step checked against klc's tags:
+  - **the built review and fix check** (~/.cache/kl-sh2b1-review/review.md): round 1 0 BLOCKER, 2 MAJOR (sites of b1's own refusals tagged as later steps; a plain enum's associated function pended c), 6 MINOR, 4 NIT; fix check: all fixed, 19 of 20 mutants fail (Q, a `[dyn]str` refusal pended c, fails only on a probe: an edge file is SH2b2's), verdict approve;
+  - **the gate at 927ed79** (reviewer's run, all forms, --coverage-exit): 57,724 comparisons; hir 417,557 functions compared, 0 differ, 467,141 of 467,499 pending with their own step's tag; klk's own source 614 functions checked, 1,634 pending, 0 on source tags alone;
+  - **after the merge, with main's klc** (sigs and hir, no mutants): sigs 6,703 inputs equal; hir 6,696 of 6,703 equal, 330,368 functions compared, 0 differ — the 7 are klc timing out under load on the SH3d1 review's deep probes (~/.cache/kl-sh3d1-review/probes, m/nm 5,000–8,000), the transient the fix check saw; `stages.py lower --every 5 --seeds 1,2` 678 compared, 0 differ; round trip `--every 10` 1,470 equal;
+  - **decided by Claude, for Graham:** "has no method" stays c (klc builds it from trait information); R6's frame budget relaxed to "512 levels on 8 MB", which leans on KF2 for flat chains;
+  - **open:** the edge file for mutant Q; cm8000 ast (klk's stack) a KNOWN entry; the deep probes need a longer klc timeout in the hir form; SH2b2 resumes on sh2 (~/.cache/kl-sh2-tmp/sh2b2-notes.md).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
