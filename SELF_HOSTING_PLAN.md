@@ -908,6 +908,58 @@ approve after MAJOR 1.
   ones killing mutant B), with MINOR 2's two-module program (`mod_sh2b2_mf`); frame sizes and
   coverage speed recorded above; `Pend.Const` left fail-closed.
 
+## 15. SH2c1 as built (2026-12-10)
+
+SH2c split in two (decided by Claude, for Graham to review): **SH2c1** is generic.rs's calls and
+traits.rs's method calls, with what they need; **SH2c2** is the rest of traits and generics in
+bodies (listed below). Built on sh2 after merging main c6675fa (fa3f6a1): SH2c-1 440b1fe,
+SH2c-2 d3e39b7, all in check.kl's last two `impl Ck` blocks.
+
+- **SH2c-1, generic calls (check/generic.rs):** `unify`, `infer` (ranks 0–2, the expected type
+  first, `BoxNew` first), `settle` ("can't infer ... for ..."), `targs_ok`, `check_bounds` and
+  `arg_bounds` with their messages and notes (the bound's span, `bound_fix_help`, `why_text`),
+  `type_args`, `typed_assoc` (`T.<A>.f`, `Self.f`); wired into name calls, generic function
+  values, associated calls (and "`T` isn't generic, so it takes no type arguments") and method
+  calls on generic instances (`template_owner`).
+- **SH2c-2, trait method calls (check/traits.rs):** `candidates` (three passes), `has_trait`,
+  `traits_visible`, `trait_method_call` with J's function-argument check, `trait_call_on` and
+  `trait_receiver`; the dispatch order in `path_call` as klc's (Formatter, built-in receivers
+  unless the method is the built-in type's own, ranges, `f64` after `FloatOp`); Formatter calls
+  (`write`/`write_debug`, the self-recursion warning); generic struct literals (`Self { .. }` in a
+  generic `impl` too), generic variants (written `.<A>` or `Self.`, or inferred) and patterns of
+  generic structs and enums (`instance_of`).
+- **`pending` keeps the earliest step** of those given, not the first given: klc's refusal can
+  come after a later step's construct klk met first (`Cell { v: f() }`: c's type-argument
+  admission after d's closure call).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - pending **c**: two or more trait candidates; a call through an `Fn`-family bound (the
+    `fn_trait_named` message is SH2c2's); `any`/`all`/`find`/... with `var self`; a generic
+    trait's method; a view struct's own `impl`; a generic type with views (`lt2u::mark`,
+    `literal_formable`); a type argument holding a view (`storable_arg`); an `Fn`-bounded or
+    binding-bounded generic in `infer`; a bound on a conversion, iterator or E trait, or a function
+    with its own `where` (the message's later forms); `Trait.m(...)` (`trait_path_call`);
+    `f.<A>(...)`;
+  - pending **d**: a closure argument in `infer`; E's `collect`/`partition`/`unzip`, except c when
+    a view is among the types (plainargs.rs's admission meets them first);
+  - tags.py: a function whose signature has an `Fn`-family bound gets a d tag (`FN_BOUND_SIG`):
+    klc's refusal of what follows a call through it leaves `{error}`;
+  - a generic function as a value checks the signature's pending step first (a `box dyn` return
+    pends SH4b, as a call does).
+- **Left for SH2c2:** user_ops.rs (operator traits), convert.rs (`into`, `from`, `into_by_rule`),
+  associated constants, qualified paths (`<T as Tr>.f`), `trait_path_call` and
+  `type_trait_call`, generic traits (`trait_hint`), the ambiguous-call and missing-bound
+  (`require`) messages, `j_temp`, R1's c admissions (plainargs, callonly, viewparams), view
+  structs' `impl`s (`vs_self`), a function's own `where` (`push_local_bounds`), `self_type_expr`,
+  and the expansion edges (`call_edges`, `trait_edges`).
+- **Pending left** (tracing build over tests/run and tests/fail, sites of klk's own pendings): 33,491
+  after SH2c-1, 10,947 after SH2c-2: d 9,816 (call_value's closure calls 6,650), SH4b 373, c 758
+  (the largest: `storable_arg` type arguments 143, `infer`'s bound cases 160, a view struct's
+  `impl` 68, `f.<A>(...)` 63).
+- **Kl limits:** none new (§1h items 20 and 29 met again: locals named `used` and `tl`).
+- **The oracle at SH2c-2** (`--coverage-exit`, all forms): 57,951 comparisons, all equal; hir
+  754,802 functions the same, 0 differ, **0 pending wrongly**, pending SH4b 1,422, c 46,659,
+  d 87,649 (c was 319,062 at SH2b2); message sites: none missing.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
