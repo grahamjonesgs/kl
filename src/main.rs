@@ -153,24 +153,112 @@ fn usage_error(msg: &str) -> ExitCode {
 /// klc's own stack: the parser, the checker and the constant evaluator
 /// recurse (a chain of constants each using the next one is evaluated
 /// depth first), so the 8 MB of a main thread would be too little for a
-/// long chain. Sized (KF2) for the tallest expression the parser takes
-/// (parser::MAX_HEIGHT, with MAX_NESTING levels in it): 16,384 chained
-/// method calls need 119 MB in a release build and 1.3 GB in a debug
-/// build, whose frames are about 11 times larger. Address space only:
-/// what a program doesn't reach isn't used.
-const STACK: usize = if cfg!(debug_assertions) { 2048 << 20 } else { 256 << 20 };
+/// long chain. Sized (KF2) for the longest chain the parser takes with it
+/// (parser::MAX_HEIGHT), with MAX_NESTING levels around and in it: 16,384
+/// chained method calls need 119 MB in a release build and 1.3 GB in a
+/// debug build, whose frames are about 11 times larger. Address space
+/// only: what a program doesn't reach isn't used. Less under an address
+/// space limit (`stack_wanted`), and the parser's limit with it.
+pub const STACK: usize = if cfg!(debug_assertions) { 2048 << 20 } else { 256 << 20 };
 
-/// The stack if STACK can't be had (an address space limit, `ulimit -v`):
-/// main's before KF2.
-const STACK_SMALL: usize = 64 << 20;
+/// The least stack klc's thread is given.
+const STACK_MIN: usize = if cfg!(debug_assertions) { 96 << 20 } else { 16 << 20 };
 
-fn main() -> ExitCode {
-    for size in [STACK, STACK_SMALL] {
-        if let Ok(t) = std::thread::Builder::new().stack_size(size).spawn(klc_main) {
-            return t.join().unwrap_or_else(|_| ExitCode::from(101));
+/// What a stack holds besides a chain, with room to spare: MAX_NESTING
+/// levels of the costliest nesting (KF2's measurements: 505 nested calls
+/// need 7 MB in release; `match`es in arm blocks 69 MB in debug). The rest
+/// is for a chain's links, in proportion (`height_for`): 16,384 of them,
+/// under the costliest nesting, need 122 MB of STACK's rest in release
+/// (7.4 KB a link) and 1.35 GB in debug (80 KB).
+const STACK_RESERVE: usize = if cfg!(debug_assertions) { 80 << 20 } else { 8 << 20 };
+
+/// The parser's least height limit (`height_for`): a stack too small for
+/// even this much is no stack klc gets but the main thread's.
+const HEIGHT_MIN: u32 = 64;
+
+unsafe extern "C" {
+    fn getrlimit(resource: i32, rlim: *mut [std::ffi::c_ulong; 2]) -> i32;
+}
+
+/// The address space limit (`ulimit -v`, RLIMIT_AS), if one is set.
+fn address_limit() -> Option<usize> {
+    // RLIMIT_AS is 9 on Linux, on x86_64 and in the generic numbering
+    // (klausscpu-linux's musl).
+    let mut r: [std::ffi::c_ulong; 2] = [0; 2];
+    if unsafe { getrlimit(9, &mut r) } != 0 || r[0] == std::ffi::c_ulong::MAX {
+        return None;
+    }
+    Some(usize::try_from(r[0]).unwrap_or(usize::MAX))
+}
+
+/// The stack klc asks for: STACK, or under an address space limit a
+/// quarter of what is left beyond THREAD_COST, so that the heap keeps the
+/// rest (KF2's review, MINOR 2: STACK out of 280 MB left hello world too
+/// little heap, and a debug build's 2 GB out of 4 GB half the heap), but
+/// at least STACK_MIN while HEAP_MIN is left. None, to stay on the main
+/// thread, if not even that.
+fn stack_wanted() -> Option<usize> {
+    let Some(l) = address_limit() else {
+        return Some(STACK);
+    };
+    let s = (l.saturating_sub(THREAD_COST) / 4).min(STACK);
+    if s >= STACK_MIN {
+        Some(s)
+    } else if l >= THREAD_COST + STACK_MIN + HEAP_MIN {
+        Some(STACK_MIN)
+    } else {
+        None
+    }
+}
+
+/// What a thread of its own costs klc's address space besides its stack:
+/// the C library's heap for the thread (glibc reserves 64 MB). A 16 MB
+/// thread under a limit of 58 MB left hello world too little heap.
+const THREAD_COST: usize = 64 << 20;
+
+/// The least heap klc keeps when it takes STACK_MIN.
+const HEAP_MIN: usize = 64 << 20;
+
+/// The parser's limit on a chain's height for a stack of `size` bytes:
+/// parser::MAX_HEIGHT with STACK, in proportion beyond STACK_RESERVE with
+/// less, at least HEIGHT_MIN (KF2's review, MINOR 2: with less stack a long
+/// chain is refused, not a crash). In release: 3,699 with 64 MB, 528 with
+/// STACK_MIN.
+pub fn height_for(size: usize) -> u32 {
+    let per = (STACK - STACK_RESERVE) as u64;
+    let have = size.saturating_sub(STACK_RESERVE) as u64;
+    ((parser::MAX_HEIGHT as u64 * have / per) as u32).clamp(HEIGHT_MIN, parser::MAX_HEIGHT)
+}
+
+/// Runs `f` on a thread with klc's stack (`stack_wanted`), or, if that
+/// thread can't be had (the mapping refused: the board without swap), on
+/// one with half of it, and so on down to STACK_MIN; the parser's limit
+/// follows the stack the thread has. On this thread, with a main thread's
+/// 8 MB, if none can be had or the address space limit is too small for
+/// one.
+pub fn on_klc_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + Clone + 'static) -> std::thread::Result<T> {
+    if let Some(mut size) = stack_wanted() {
+        loop {
+            let g = f.clone();
+            let spawned = std::thread::Builder::new().stack_size(size).spawn(move || {
+                parser::set_height(height_for(size));
+                g()
+            });
+            if let Ok(t) = spawned {
+                return t.join();
+            }
+            if size <= STACK_MIN {
+                break;
+            }
+            size = (size / 2).max(STACK_MIN);
         }
     }
-    klc_main()
+    parser::set_height(height_for(8 << 20));
+    Ok(f())
+}
+
+fn main() -> ExitCode {
+    on_klc_stack(klc_main).unwrap_or_else(|_| ExitCode::from(101))
 }
 
 fn klc_main() -> ExitCode {

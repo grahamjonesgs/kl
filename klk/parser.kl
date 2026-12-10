@@ -28,10 +28,11 @@ use text;
 /// may nest (klc's MAX_NESTING).
 let MAX_NESTING: i64 = 512;
 
-/// How tall an expression may be (klc's MAX_HEIGHT, KF2): its chains'
-/// links (binary operators, casts, and a call, method call, field, index,
-/// `?` or type arguments after an operand), each one level, on top of the
-/// levels nested in them.
+/// How long an expression's chains may be (klc's MAX_HEIGHT, KF2, with
+/// klc's full stack): a chain's links (binary operators, casts, and a call,
+/// method call, field, index, `?` or type arguments after an operand) each
+/// count one, and so do the levels nested in its operands below its last
+/// link. (klc's limit is less with less stack; klk's is this one.)
 let MAX_HEIGHT: i64 = 16384;
 
 /// A receiver as parsed: its parameter (a `Param` id; None when there is
@@ -306,7 +307,7 @@ impl Parser {
         if n > MAX_HEIGHT {
             if !self.too_long {
                 self.too_long = true;
-                self.push(Diag.error(at, format("this expression is too long: more than ", MAX_HEIGHT, " levels of operators, calls, fields, indexes and casts, with what is nested in them")).help(format("split it up with `let`s")));
+                self.push(Diag.error(at, format("this expression is too long: more than ", MAX_HEIGHT, " levels of operators, calls, fields, indexes and casts, with what is nested in them")).help(format("split it up with `let`s (the limit depends on the stack klc has: ", MAX_HEIGHT, " with its full stack, less under an address space limit)")));
             }
             return Err(());
         }

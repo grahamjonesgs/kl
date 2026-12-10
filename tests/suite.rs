@@ -2046,7 +2046,8 @@ fn fmt_cli(out_dir: &Path) -> Result<(), String> {
 /// compile error, never a stack overflow, for klc build and klc fmt (and
 /// the language server: tests/lsp); 500 levels still compile and run. So
 /// is a chain taller than parser::MAX_HEIGHT (16,384: KF2), and a chain of
-/// 16,384 compiles and runs.
+/// 16,384 compiles and runs; under an address space limit, it compiles or
+/// is refused, never a crash.
 fn deep_nesting(out_dir: &Path) -> Result<(), String> {
     let dir = out_dir.join("deep-nesting");
     std::fs::create_dir_all(&dir).unwrap();
@@ -2116,6 +2117,27 @@ fn deep_nesting(out_dir: &Path) -> Result<(), String> {
         let o = Command::new(KLC).args(["run"]).arg(&f).output().expect("klc runs");
         if !o.status.success() || o.stdout != want.as_bytes() {
             problems.push(format!("16,384 levels of {what}: status {:?}, stdout {}\n{}", o.status.code(), show(&o.stdout), show(&o.stderr)));
+        }
+    }
+    // Under an address space limit (`ulimit -v`) klc takes less stack, and
+    // the parser's limit follows it (KF2's review, MINOR 2: with 256 MB of
+    // stack out of 280-300 MB, hello world aborted, and on the 64 MB
+    // fallback a chain of 12,000 overflowed): hello world builds, and the
+    // chain of 16,384 `+`s compiles or is refused as too long, never a
+    // crash.
+    let hello = dir.join("ulimit_hello.kl");
+    std::fs::write(&hello, "fn main() {\n    print(\"hello\\n\");\n}\n").unwrap();
+    for lim in ["250000", "300000", "1000000"] {
+        let klc = |f: &Path| Command::new("sh").args(["-c", "ulimit -v $0 && exec \"$@\"", lim, KLC, "build", "--emit-ll", "-o", "-"]).arg(f).output().expect("sh runs");
+        let o = klc(&hello);
+        if !o.status.success() {
+            problems.push(format!("hello world under ulimit -v {lim}: status {:?}\n{}", o.status.code(), show(&o.stderr)));
+        }
+        let o = klc(&dir.join("tall_binary_operators.kl"));
+        let err = String::from_utf8_lossy(&o.stderr);
+        let refused = o.status.code() == Some(1) && err.contains("this expression is too long: more than ") && err.matches("too long").count() == 1;
+        if !o.status.success() && !refused {
+            problems.push(format!("16,384 `+`s under ulimit -v {lim}: status {:?}\n{}", o.status.code(), &err[..err.len().min(2000)]));
         }
     }
     let ok = dir.join("deep_ok.kl");

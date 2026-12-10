@@ -140,15 +140,29 @@ impl ImplCtx {
 /// build, whose frames are larger, room to spare (it survives 1000).
 pub const MAX_NESTING: u32 = 512;
 
-/// How tall an expression may be (KF2): its chains' links (binary
-/// operators, casts, and a call, method call, field, index, `?` or type
-/// arguments after an operand), each one level, on top of the levels
-/// nested in them (`nested`, at most MAX_NESTING). A chain doesn't nest,
-/// so MAX_NESTING doesn't bound it, but every pass after the parser
-/// recurses down it, and 12,000 `+`s or method calls overflowed klc's
-/// stack (a SIGABRT). 16,384 is far beyond real code, and klc's stack
-/// (main.rs) is sized for it, with the nesting under it, in both builds.
+/// How long an expression's chains may be (KF2), with klc's full stack
+/// (main.rs): a chain's links (binary operators, casts, and a call, method
+/// call, field, index, `?` or type arguments after an operand) each count
+/// one, and so do the levels nested in its operands (`nested`) below its
+/// last link; up to MAX_NESTING levels may be nested above that. A chain
+/// doesn't nest, so MAX_NESTING doesn't bound it, but every pass after the
+/// parser recurses down it, and 12,000 `+`s or method calls overflowed
+/// klc's stack (a SIGABRT). 16,384 is far beyond real code. With less
+/// stack (an address space limit, `ulimit -v`), the limit is less
+/// (`set_height`), so that a long chain is refused, not a crash.
 pub const MAX_HEIGHT: u32 = 16384;
+
+thread_local! {
+    /// This thread's limit on a chain's height: MAX_HEIGHT unless klc's
+    /// stack is smaller (`set_height`).
+    static HEIGHT: std::cell::Cell<u32> = const { std::cell::Cell::new(MAX_HEIGHT) };
+}
+
+/// The height limit for this thread's parses (main.rs, from the stack it
+/// has; at most MAX_HEIGHT).
+pub fn set_height(h: u32) {
+    HEIGHT.with(|c| c.set(h.min(MAX_HEIGHT)));
+}
 
 /// `parse`, and each token's role (fmt.rs).
 pub fn parse_with_roles(tokens: Vec<Token>, diags: &mut Diags) -> (Module, Vec<Role>) {
@@ -289,16 +303,17 @@ impl Parser<'_> {
     /// One more link of a chain of height `h` (KF2), whose new part (an
     /// operand, the arguments, an index), parsed since the last link, is
     /// `self.height` tall; `at` is its operator. Fails, with an error, past
-    /// MAX_HEIGHT.
+    /// this thread's limit (`set_height`, MAX_HEIGHT at most).
     fn chain_link(&mut self, h: u32, at: Span) -> PResult<u32> {
         let h = h.max(self.height) + 1;
         self.height = 0;
-        if h > MAX_HEIGHT {
+        let max = HEIGHT.with(|c| c.get());
+        if h > max {
             if !self.too_long {
                 self.too_long = true;
                 self.diags.push(
-                    crate::diag::Diag::error(at, format!("this expression is too long: more than {MAX_HEIGHT} levels of operators, calls, fields, indexes and casts, with what is nested in them"))
-                        .help("split it up with `let`s"),
+                    crate::diag::Diag::error(at, format!("this expression is too long: more than {max} levels of operators, calls, fields, indexes and casts, with what is nested in them"))
+                        .help(format!("split it up with `let`s (the limit depends on the stack klc has: {MAX_HEIGHT} with its full stack, less under an address space limit)")),
                 );
             }
             return Err(());

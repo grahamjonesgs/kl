@@ -287,7 +287,7 @@ fn unused_libraries_lower_nothing() {
 fn too_deep_chain_reported_once() {
     // (On klc's own stack, as the compiler runs: a debug build's frames
     // are big.)
-    std::thread::Builder::new().stack_size(crate::STACK).spawn(too_deep_chain_on_klc_stack).unwrap().join().unwrap();
+    crate::on_klc_stack(too_deep_chain_on_klc_stack).unwrap();
 }
 
 fn too_deep_chain_on_klc_stack() {
