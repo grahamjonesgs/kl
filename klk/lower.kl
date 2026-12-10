@@ -1,20 +1,15 @@
-//! Lowering to LLVM IR text (self-hosting SH3d1): klc's src/lower.rs and
-//! lower/float.rs, the core. `lower` takes a program as klc's lowering
-//! gets it (hook D: after mono and `unique_symbols`) and writes klc's IR
-//! for it, byte for byte, but for what later steps bring:
-//! - d2's: the bodies of the comparison, copying, drop and printing
-//!   helpers (their calls are made here, by the names and numbers klc
-//!   gives them), C calls (`extern fn`s, `export fn`s' wrappers, cabi's
-//!   classifier);
-//! - SH4b's: trait objects (`dyn`, and the vtables' shims), registers,
-//!   atomics, `wait`, `critical`, intrinsics, handlers.
+//! Lowering to LLVM IR text (self-hosting SH3d): klc's src/lower.rs,
+//! lower/float.rs, lower/print.rs, lower/traits.rs' helpers and cabi.rs's
+//! classifier. `lower` takes a program as klc's lowering gets it (hook D:
+//! after mono and `unique_symbols`) and writes klc's IR for it, byte for
+//! byte, but for what SH4b brings: trait objects (`dyn`, the vtables'
+//! shims), registers, atomics, `wait`, `critical`, intrinsics, handlers.
 //! A function that needs one of these is left out, named on stderr as
-//! `pending F<id> REASON` (REASON: `d2-ffi`, `sh4b-dyn`, `sh4b-reg`, ...,
-//! the tags stages.py's `fn_tags` finds in klc's dump); the module's other
-//! parts likewise: `pending decl F<id> d2-ffi` (a C declaration), `pending
-//! wrapper F<id> d2-ffi` (an export's wrapper), `pending main
-//! sh4b-handler` (the `@main` of a program with handlers), `pending shim
-//! SYM sh4b-dyn` (a vtable slot's shim).
+//! `pending F<id> REASON` (REASON: `sh4b-dyn`, `sh4b-reg`, ..., the tags
+//! stages.py's `fn_tags` finds in klc's dump); the module's other parts
+//! likewise: `pending main sh4b-handler` (the `@main` of a program with
+//! handlers), `pending shim SYM sh4b-dyn` (a vtable slot's shim), `pending
+//! helper SYM sh4b-dyn` (a helper that prints or drops a trait object).
 //!
 //! Conventions of the generated code are lower.rs's (its module doc):
 //! allocas in the entry block, scalars as SSA values, aggregates by
@@ -756,6 +751,13 @@ struct Lw {
     eq_fns: collections.StrMap<String>,
     clone_fns: collections.StrMap<String>,
     print_fns: collections.StrMap<String>,
+    /// The helpers registered, their bodies still to make (SH3d2).
+    eq_todo: [dyn]HTodo,
+    clone_todo: [dyn]HTodo,
+    drop_todo: [dyn]HTodo,
+    print_todo: [dyn]HTodo,
+    /// Why the helper being made is left out (SH4b's), or empty.
+    hpend: String,
     sinks: [dyn]i64,
     helpers: String,
     decls: [dyn]String,
@@ -1091,7 +1093,7 @@ impl Lw {
         name
     }
 
-    // ---- the helpers' names (their bodies are d2's) -----------------------------
+    // ---- the helpers' names (their bodies: helper_bodies) ----------------------------
 
     /// The key of `eq_fns`: the kind and the type, `const` erased.
     fn helper_key(var self, kind: i64, t: i64) -> String {
@@ -1110,6 +1112,7 @@ impl Lw {
         let what = if kind == HK_ORD { "ord" } else { "eq" };
         let name = format("@kl.", what, ".", self.eq_fns.len());
         self.eq_fns.insert(key[..], name.clone());
+        self.eq_todo.push(HTodo { kind: kind, t: t, name: name.clone() });
         name
     }
 
@@ -1121,6 +1124,7 @@ impl Lw {
         }
         let name = format("@kl.cmp.", self.eq_fns.len());
         self.eq_fns.insert(key[..], name.clone());
+        self.eq_todo.push(HTodo { kind: if total { HK_CMP_TOTAL } else { HK_CMP }, t: t, name: name.clone() });
         name
     }
 
@@ -1132,6 +1136,7 @@ impl Lw {
         }
         let name = format("@kl.drop.", self.eq_fns.len());
         self.eq_fns.insert(key[..], name.clone());
+        self.drop_todo.push(HTodo { kind: HK_DROP, t: t, name: name.clone() });
         name
     }
 
@@ -1143,6 +1148,7 @@ impl Lw {
         }
         let name = format("@kl.clone.", self.clone_fns.len());
         self.clone_fns.insert(key[..], name.clone());
+        self.clone_todo.push(HTodo { kind: 0, t: t, name: name.clone() });
         name
     }
 }
@@ -1315,6 +1321,11 @@ pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
         eq_fns: collections.StrMap.new(),
         clone_fns: collections.StrMap.new(),
         print_fns: collections.StrMap.new(),
+        eq_todo: [],
+        clone_todo: [],
+        drop_todo: [],
+        print_todo: [],
+        hpend: [],
         sinks: [],
         helpers: [],
         decls: [],
@@ -1425,6 +1436,8 @@ impl Lw {
         var funcs: String = [];
         var declared = collections.StrSet.new();
         var declared_list: [dyn]String = [];
+        // The C wrappers of `export fn`s (milestone F).
+        var exports: String = [];
         for id in 0..self.p.funcs.len {
             if !self.p.reached[id] {
                 continue;
@@ -1433,16 +1446,19 @@ impl Lw {
             match abi {
                 FnAbi.Intrinsic => continue,
                 FnAbi.Extern(_) => {
-                    // C's declaration (cabi's classification): d2's.
+                    // C's declaration (cabi's classification), once.
                     let sym = format(names.c_symbol(self.p.funcs[id].name[..]));
                     if !declared.contains(sym[..]) {
                         declared.insert(sym[..]);
                         declared_list.push(sym);
-                        self.say_pending(format("decl F", id)[..], "d2-ffi");
+                        self.c_declare(id, &funcs);
                     }
                     continue;
                 }
-                FnAbi.Export(_) => self.say_pending(format("wrapper F", id)[..], "d2-ffi"),
+                FnAbi.Export(_) => {
+                    let w = self.export_wrapper(id);
+                    append(&exports, w);
+                }
                 _ => {}
             }
             var handler = false;
@@ -1464,6 +1480,7 @@ impl Lw {
             }
             self.f = fl_new(-1);
         }
+        self.helper_bodies();
         self.say_shims();
         var out: String = [];
         let mp = self.src.files[0].path.clone();
@@ -1578,7 +1595,7 @@ impl Lw {
         if self.p.handlers.len > 0 {
             // every_dispatcher's tables and trampolines: SH4b's.
         }
-        append(&out, self.helpers);
+        append(&out, exports, self.helpers);
         if self.p.c_library {
             append(&out, LIB_INIT, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
             return out;
@@ -2842,15 +2859,20 @@ impl Lw {
         match e.kind {
             ExprKind.Call(f, _, args, _) => {
                 if self.p.funcs[f].is_extern() {
-                    self.pending("d2-ffi");
-                    return Val.None;
-                }
-                if self.p.funcs[f].is_intrinsic() {
+                    let _ = self.c_call(f, args, e.ty);
+                    // C's word that it never returns isn't checked: one
+                    // that does stops here, not in whatever follows.
+                    if !self.f.terminated {
+                        self.need_decl(TRAP_DECL);
+                        self.emit("call void @llvm.trap()");
+                    }
+                } else if self.p.funcs[f].is_intrinsic() {
                     self.pending("sh4b-intrinsic");
                     return Val.None;
+                } else {
+                    let name = format("@", func_sym(&self.p.funcs[f]));
+                    let _ = self.call(false, name[..], args, e.ty, e.span);
                 }
-                let name = format("@", func_sym(&self.p.funcs[f]));
-                let _ = self.call(false, name[..], args, e.ty, e.span);
             }
             ExprKind.CallIndirect(f, args) => {
                 let fp = self.expr(f).s();
@@ -3136,8 +3158,7 @@ impl Lw {
         let e = self.x(id);
         let ExprKind.Call(f, _, args, _) = e.kind else { return Val.None };
         if self.p.funcs[f].is_extern() {
-            self.pending("d2-ffi");
-            return Val.None;
+            return self.c_call(f, args, e.ty);
         }
         if self.p.funcs[f].is_intrinsic() {
             self.pending("sh4b-intrinsic");
@@ -4970,7 +4991,7 @@ impl Lw {
         }
     }
 
-    // ---- printing (print.rs's FnLower part; the helpers' bodies are d2's) ---------
+    // ---- printing (print.rs's FnLower part; the helpers' bodies are further on) ----
 
     fn need_put(var self) {
         for i in 0..6 {
@@ -5140,18 +5161,18 @@ impl Lw {
         }
     }
 
-    /// print.rs's `print_fn`: `@kl.print.N` for kind `top` (1) or a value
-    /// (0) of `t`; the body is d2's.
-    fn print_fn(var self, top: bool, t: i64) -> String {
+    /// print.rs's `print_fn`: `@kl.print.N` of `kind` (`PK_*`) and `t`.
+    fn print_fn(var self, kind: i64, t: i64) -> String {
         self.need_put();
         var key: String = [];
-        append(&key, if top { "T" } else { "V" }, ":");
+        append(&key, if kind == PK_TOP { "T" } else if kind == PK_SEQ { "S" } else { "V" }, ":");
         self.print_key_to(&key, t);
         if let Some(n) = self.print_fns.get(key[..]) {
             return n.clone();
         }
         let name = format("@kl.print.", self.print_fns.len());
         self.print_fns.insert(key[..], name.clone());
+        self.print_todo.push(HTodo { kind: kind, t: t, name: name.clone() });
         name
     }
 
@@ -5201,7 +5222,7 @@ impl Lw {
             return;
         }
         let top = !quoted && (self.top_sensitive(at) || self.top_display(at));
-        let f = self.print_fn(top, at);
+        let f = self.print_fn(if top { PK_TOP } else { PK_VAL }, at);
         self.line();
         append(&self.f.body, "call void ", f, "(ptr ", addr, ", ptr ", sink, ")\n");
     }
@@ -6809,4 +6830,2387 @@ test fn lower_names_and_constants() {
     assert_eq(enum_ty_name("Option<i64>"), "%\"enum.Option<i64>\"");
     assert_eq(enum_ty_name("E.x_1"), "%enum.E.x_1");
     assert_eq(replace_name("%v1 %v12 %v1.x", "%v1", "%t9"), "%t9 %v12 %v1.x");
+}
+
+// ---- the helpers' bodies (SH3d2): lower.rs's comparison and copying functions, traits.rs ----
+
+/// A helper registered, its body still to make (lower.rs's `eq_todo`,
+/// `clone_todo`, `drop_todo`, `print_todo`): `kind` is an `HK_*` (or a
+/// `PK_*` for printing), `t` its type.
+struct HTodo {
+    kind: i64,
+    t: i64,
+    name: String,
+}
+
+/// print.rs's `PrintKind`: `Val`, `Top`, `Seq`.
+let PK_VAL: i64 = 0;
+let PK_TOP: i64 = 1;
+let PK_SEQ: i64 = 2;
+
+impl Gen {
+    /// A label `what.N` (its number from the value counter, as lower.rs's).
+    fn label(var self, what: str) -> String {
+        self.tmp += 1;
+        format(what, ".", self.tmp)
+    }
+
+    fn emit(var self, s: str) {
+        append(&self.body, "  ", s, "\n");
+    }
+
+    fn start(var self, l: str) {
+        append(&self.body, l, ":\n");
+    }
+}
+
+impl Lw {
+    /// The helpers the functions use, and those they use (lower.rs's
+    /// drain of the todo lists after the functions; each list is a stack).
+    fn helper_bodies(var self) {
+        while self.eq_todo.len > 0 {
+            let h = self.eq_todo.pop().unwrap();
+            self.eq_helper(h.kind, h.t, h.name[..]);
+        }
+        while self.clone_todo.len > 0 {
+            let h = self.clone_todo.pop().unwrap();
+            self.clone_helper(h.t, h.name[..]);
+        }
+        loop {
+            if self.print_todo.len > 0 {
+                let h = self.print_todo.pop().unwrap();
+                self.print_helper(h.kind, h.t, h.name[..]);
+            } else if self.drop_todo.len > 0 {
+                let h = self.drop_todo.pop().unwrap();
+                self.drop_helper(h.t, h.name[..]);
+            } else if self.eq_todo.len > 0 {
+                let h = self.eq_todo.pop().unwrap();
+                self.eq_helper(h.kind, h.t, h.name[..]);
+            } else if self.clone_todo.len > 0 {
+                let h = self.clone_todo.pop().unwrap();
+                self.clone_helper(h.t, h.name[..]);
+            } else {
+                // (lower.rs's `vt_todo`, the vtables: SH4b's.)
+                break;
+            }
+        }
+    }
+
+    /// A helper's text into the module, or, when making it needed what
+    /// is SH4b's (`hpend`), its name on stderr: `pending helper SYM WHY`.
+    fn add_helper(var self, name: str, body: String) {
+        if self.hpend.len > 0 {
+            let why = take(&self.hpend);
+            self.say_pending(format("helper ", name)[..], why[..]);
+            return;
+        }
+        append(&self.helpers, body);
+    }
+
+    /// `eq_helper`: the comparison function `name` of `kind` and `t`.
+    fn eq_helper(var self, kind: i64, t: i64, name: str) {
+        if kind == HK_ORD {
+            self.ord_helper(t, name);
+            return;
+        }
+        if kind == HK_CMP || kind == HK_CMP_TOTAL {
+            self.cmp_helper(t, kind == HK_CMP_TOTAL, name);
+            return;
+        }
+        var g = Gen.new();
+        var out: String = [];
+        if kind == HK_REC {
+            append(&out, "define internal i1 ", name, "(ptr %a, ptr %b) #0 {\nentry:\n");
+            match self.p.tys.ty(t) {
+                Type.Struct(id) => self.eq_struct(&g, t, id),
+                Type.Tagged(id) => self.eq_tagged(&g, t, id),
+                _ => {}
+            }
+        } else {
+            append(&out, "define internal i1 ", name, "(ptr %a, i64 %na, ptr %b, i64 %nb) #0 {\nentry:\n");
+            self.eq_seq(&g, t);
+        }
+        g.start("no");
+        g.emit("ret i1 false");
+        append(&out, g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// A struct's fields in order, stopping at the first that differs.
+    fn eq_struct(var self, g: *Gen, t: i64, id: i64) {
+        let st = self.llty(t);
+        let ft = field_tys(&self.p.tys.structs[id]);
+        // A packed struct's fields may be misaligned (milestone H): each
+        // is compared through aligned copies, made first.
+        let packed = self.p.tys.structs[id].packed.is_some();
+        var at: [dyn]IdStr = [];
+        if packed {
+            for i in 0..ft.len {
+                let fi = self.field_idx_of(t, i);
+                let pa = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr %a, i32 0, i32 ", fi, "\n");
+                let pb = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr %b, i32 0, i32 ", fi, "\n");
+                let c = self.aligned_copy(g, id, ft[i], pa[..]);
+                let d = self.aligned_copy(g, id, ft[i], pb[..]);
+                at.push(IdStr { a: c, b: d });
+            }
+        }
+        for i in 0..ft.len {
+            // A bitfield (milestone Q2): its values.
+            if self.has_bit_access(t, i) {
+                let acc = self.bit_access(t, i, false);
+                let a = self.gen_bit_read(g, &acc, "%a");
+                let b = self.gen_bit_read(g, &acc, "%b");
+                let ll = self.llty(ft[i]);
+                let c = g.v();
+                append(&g.body, "icmp eq ", ll, " ", a, ", ", b, "\n");
+                let next = g.label("field");
+                append(&g.body, "  br i1 ", c, ", label %", next, ", label %no\n");
+                g.start(next[..]);
+                continue;
+            }
+            var pa: String = [];
+            var pb: String = [];
+            if packed {
+                pa = at[i].a.clone();
+                pb = at[i].b.clone();
+            } else {
+                let fi = self.field_idx_of(t, i);
+                pa = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr %a, i32 0, i32 ", fi, "\n");
+                pb = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr %b, i32 0, i32 ", fi, "\n");
+            }
+            let c = self.gen_cmp(g, ft[i], pa[..], pb[..]);
+            let next = g.label("field");
+            append(&g.body, "  br i1 ", c, ", label %", next, ", label %no\n");
+            g.start(next[..]);
+        }
+        g.emit("ret i1 true");
+    }
+
+    /// The variants of enum `id` with values (`all`: every variant), as
+    /// their indexes.
+    fn variants_with(var self, id: i64, all: bool, owning: bool) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        let nv = self.p.tys.enums[id].variants.len;
+        for v in 0..nv {
+            let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+            if all {
+                out.push(v);
+                continue;
+            }
+            if owning {
+                var any = false;
+                for i in 0..fs.len {
+                    if self.p.tys.owns(fs[i]) {
+                        any = true;
+                    }
+                }
+                if any {
+                    out.push(v);
+                }
+            } else if fs.len > 0 {
+                out.push(v);
+            }
+        }
+        out
+    }
+
+    /// `switch iB TAG, label %DEFAULT [ iB V, label %variant.K ... ]` of
+    /// the variants `vs`.
+    fn gen_switch(var self, g: *Gen, id: i64, tag: str, dflt: str, vs: []const i64) {
+        let bits = self.p.tys.enums[id].tag.bits();
+        append(&g.body, "  switch i", bits, " ", tag, ", label %", dflt, " [ ");
+        for k in 0..vs.len {
+            if k > 0 {
+                append(&g.body, " ");
+            }
+            append(&g.body, "i", bits, " ", const_int(bits, self.p.tys.enums[id].variants[vs[k]].value.lo), ", label %variant.", k);
+        }
+        append(&g.body, " ]\n");
+    }
+
+    /// The same variant, and its values equal; a tag that is no variant's
+    /// (zeroed memory) has no values: equal.
+    fn eq_tagged(var self, g: *Gen, t: i64, id: i64) {
+        let ell = self.llty(t);
+        let bits = self.p.tys.enums[id].tag.bits();
+        let tpa = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i32 0, i32 0\n");
+        let ta = g.v();
+        append(&g.body, "load i", bits, ", ptr ", tpa, "\n");
+        let tpb = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i32 0, i32 0\n");
+        let tb = g.v();
+        append(&g.body, "load i", bits, ", ptr ", tpb, "\n");
+        let same = g.v();
+        append(&g.body, "icmp eq i", bits, " ", ta, ", ", tb, "\n");
+        append(&g.body, "  br i1 ", same, ", label %tag.same, label %no\n");
+        g.start("tag.same");
+        let pi = self.payload_idx(id);
+        let pa = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i32 0, i32 ", pi, "\n");
+        let pb = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i32 0, i32 ", pi, "\n");
+        let vs = self.variants_with(id, false, false);
+        self.gen_switch(g, id, ta[..], "yes", vs[..]);
+        for k in 0..vs.len {
+            g.start(format("variant.", k)[..]);
+            let fields = self.p.tys.elems(self.p.tys.enums[id].variants[vs[k]].fields);
+            let vty = self.payload_ty_of(fields[..]);
+            for i in 0..fields.len {
+                let fi = self.payload_field_idx(fields[..], i);
+                let fa = g.v();
+                append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pa, ", i32 0, i32 ", fi, "\n");
+                let fb = g.v();
+                append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pb, ", i32 0, i32 ", fi, "\n");
+                let c = self.gen_cmp(g, fields[i], fa[..], fb[..]);
+                let next = g.label("value");
+                append(&g.body, "  br i1 ", c, ", label %", next, ", label %no\n");
+                g.start(next[..]);
+            }
+            g.emit("br label %yes");
+        }
+        g.start("yes");
+        g.emit("ret i1 true");
+    }
+
+    /// `getelementptr` and `ptrtoint` of an `ll`'s size in a helper.
+    fn gen_size_ll(var self, g: *Gen, ll: str) -> String {
+        let end = g.v();
+        append(&g.body, "getelementptr ", ll, ", ptr null, i64 1\n");
+        let size = g.v();
+        append(&g.body, "ptrtoint ptr ", end, " to i64\n");
+        size
+    }
+
+    /// Equal lengths, then the elements: one memcmp when their bytes are
+    /// all there is, else one by one.
+    fn eq_seq(var self, g: *Gen, e: i64) {
+        let ell = self.llty(e);
+        let same = g.v();
+        append(&g.body, "icmp eq i64 %na, %nb\n");
+        append(&g.body, "  br i1 ", same, ", label %len.same, label %no\n");
+        g.start("len.same");
+        let empty = g.v();
+        append(&g.body, "icmp eq i64 %na, 0\n");
+        if self.p.tys.compares_f64(e) || self.has_user_eq(e) {
+            append(&g.body, "  br i1 ", empty, ", label %yes, label %elems\n");
+        } else {
+            let alias = g.v();
+            append(&g.body, "icmp eq ptr %a, %b\n");
+            let trivial = g.v();
+            append(&g.body, "or i1 ", empty, ", ", alias, "\n");
+            append(&g.body, "  br i1 ", trivial, ", label %yes, label %elems\n");
+        }
+        g.start("elems");
+        if self.memcmp_size(e) >= 0 {
+            let size = self.gen_size_ll(g, ell[..]);
+            let n = g.v();
+            append(&g.body, "mul i64 %na, ", size, "\n");
+            let r = g.v();
+            append(&g.body, "call i32 @memcmp(ptr %a, ptr %b, i64 ", n, ")\n");
+            let eq = g.v();
+            append(&g.body, "icmp eq i32 ", r, ", 0\n");
+            append(&g.body, "  ret i1 ", eq, "\n");
+        } else {
+            g.emit("br label %loop");
+            g.start("loop");
+            g.emit("%i = phi i64 [ 0, %elems ], [ %i.next, %next ]");
+            let pa = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i64 %i\n");
+            let pb = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i64 %i\n");
+            let c = self.gen_cmp(g, e, pa[..], pb[..]);
+            append(&g.body, "  br i1 ", c, ", label %next, label %no\n");
+            g.start("next");
+            g.emit("%i.next = add i64 %i, 1");
+            let done = g.v();
+            append(&g.body, "icmp eq i64 %i.next, %na\n");
+            append(&g.body, "  br i1 ", done, ", label %yes, label %loop\n");
+        }
+        g.start("yes");
+        g.emit("ret i1 true");
+    }
+
+    /// `ord_helper`: sequences of integers of type `e`, the first element
+    /// that differs deciding (bytes unsigned, as memcmp), else the shorter
+    /// is the smaller.
+    fn ord_helper(var self, e: i64, name: str) {
+        var g = Gen.new();
+        var out: String = [];
+        append(&out, "define internal i32 ", name, "(ptr %a, i64 %na, ptr %b, i64 %nb) #0 {\nentry:\n");
+        let ell = self.llty(e);
+        var signed = false;
+        var bytes = false;
+        if let Some(it) = self.int_ty(e) {
+            signed = it.signed();
+            bytes = it.bits() == 8 && !signed;
+        }
+        let shorter = g.v();
+        append(&g.body, "icmp ult i64 %na, %nb\n");
+        append(&g.body, "  %n = select i1 ", shorter, ", i64 %na, i64 %nb\n");
+        let none = g.v();
+        append(&g.body, "icmp eq i64 %n, 0\n");
+        append(&g.body, "  br i1 ", none, ", label %len, label %elems\n");
+        g.start("elems");
+        if bytes {
+            let r = g.v();
+            append(&g.body, "call i32 @memcmp(ptr %a, ptr %b, i64 %n)\n");
+            let same = g.v();
+            append(&g.body, "icmp eq i32 ", r, ", 0\n");
+            append(&g.body, "  br i1 ", same, ", label %len, label %diff\n");
+            g.start("diff");
+            let neg = g.v();
+            append(&g.body, "icmp slt i32 ", r, ", 0\n");
+            let v = g.v();
+            append(&g.body, "select i1 ", neg, ", i32 -1, i32 1\n");
+            append(&g.body, "  ret i32 ", v, "\n");
+        } else {
+            g.emit("br label %loop");
+            g.start("loop");
+            g.emit("%i = phi i64 [ 0, %elems ], [ %i.next, %next ]");
+            let pa = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i64 %i\n");
+            let pb = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i64 %i\n");
+            append(&g.body, "  %x = load ", ell, ", ptr ", pa, "\n");
+            append(&g.body, "  %y = load ", ell, ", ptr ", pb, "\n");
+            let same = g.v();
+            append(&g.body, "icmp eq ", ell, " %x, %y\n");
+            append(&g.body, "  br i1 ", same, ", label %next, label %diff\n");
+            g.start("diff");
+            let less = g.v();
+            append(&g.body, "icmp ", if signed { "slt" } else { "ult" }, " ", ell, " %x, %y\n");
+            let v = g.v();
+            append(&g.body, "select i1 ", less, ", i32 -1, i32 1\n");
+            append(&g.body, "  ret i32 ", v, "\n");
+            g.start("next");
+            g.emit("%i.next = add i64 %i, 1");
+            let done = g.v();
+            append(&g.body, "icmp eq i64 %i.next, %n\n");
+            append(&g.body, "  br i1 ", done, ", label %len, label %loop\n");
+        }
+        g.start("len");
+        let lt = g.v();
+        append(&g.body, "icmp ult i64 %na, %nb\n");
+        let gt = g.v();
+        append(&g.body, "icmp ugt i64 %na, %nb\n");
+        let one = g.v();
+        append(&g.body, "select i1 ", gt, ", i32 1, i32 0\n");
+        let v = g.v();
+        append(&g.body, "select i1 ", lt, ", i32 -1, i32 ", one, "\n");
+        append(&g.body, "  ret i32 ", v, "\n");
+        append(&out, g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// traits.rs's `cmp_helper`: a derived order on `t`, a struct's
+    /// fields in order (the first pair not equal deciding), a tagged
+    /// enum's variants by discriminant, then the payload's values.
+    fn cmp_helper(var self, t: i64, total: bool, name: str) {
+        var g = Gen.new();
+        var out: String = [];
+        append(&out, "define internal i32 ", name, "(ptr %a, ptr %b) #0 {\nentry:\n");
+        match self.p.tys.ty(t) {
+            Type.Struct(id) => {
+                let st = self.llty(t);
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for i in 0..ft.len {
+                    let fi = self.field_idx_of(t, i);
+                    let pa = g.v();
+                    append(&g.body, "getelementptr inbounds ", st, ", ptr %a, i32 0, i32 ", fi, "\n");
+                    let pb = g.v();
+                    append(&g.body, "getelementptr inbounds ", st, ", ptr %b, i32 0, i32 ", fi, "\n");
+                    let c = self.gen_order(&g, ft[i], pa[..], pb[..], total);
+                    self.gen_decided(&g, c[..], "field");
+                }
+                g.emit("ret i32 0");
+            }
+            Type.Tagged(id) => {
+                let ell = self.llty(t);
+                let bits = self.p.tys.enums[id].tag.bits();
+                let signed = self.p.tys.enums[id].tag.signed();
+                let tpa = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i32 0, i32 0\n");
+                let ta = g.v();
+                append(&g.body, "load i", bits, ", ptr ", tpa, "\n");
+                let tpb = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i32 0, i32 0\n");
+                let tb = g.v();
+                append(&g.body, "load i", bits, ", ptr ", tpb, "\n");
+                let lt = g.v();
+                append(&g.body, "icmp ", if signed { "slt" } else { "ult" }, " i", bits, " ", ta, ", ", tb, "\n");
+                let gt = g.v();
+                append(&g.body, "icmp ", if signed { "sgt" } else { "ugt" }, " i", bits, " ", ta, ", ", tb, "\n");
+                let one = g.v();
+                append(&g.body, "select i1 ", gt, ", i32 1, i32 0\n");
+                let c = g.v();
+                append(&g.body, "select i1 ", lt, ", i32 -1, i32 ", one, "\n");
+                let same = g.v();
+                append(&g.body, "icmp eq i32 ", c, ", 0\n");
+                append(&g.body, "  br i1 ", same, ", label %tag.same, label %tag.diff\n");
+                g.start("tag.diff");
+                append(&g.body, "  ret i32 ", c, "\n");
+                g.start("tag.same");
+                let pi = self.payload_idx(id);
+                let pa = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr %a, i32 0, i32 ", pi, "\n");
+                let pb = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr %b, i32 0, i32 ", pi, "\n");
+                let vs = self.variants_with(id, false, false);
+                self.gen_switch(&g, id, ta[..], "equal", vs[..]);
+                for k in 0..vs.len {
+                    g.start(format("variant.", k)[..]);
+                    let fields = self.p.tys.elems(self.p.tys.enums[id].variants[vs[k]].fields);
+                    let vty = self.payload_ty_of(fields[..]);
+                    for i in 0..fields.len {
+                        let fi = self.payload_field_idx(fields[..], i);
+                        let fa = g.v();
+                        append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pa, ", i32 0, i32 ", fi, "\n");
+                        let fb = g.v();
+                        append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pb, ", i32 0, i32 ", fi, "\n");
+                        let c2 = self.gen_order(&g, fields[i], fa[..], fb[..], total);
+                        self.gen_decided(&g, c2[..], "value");
+                    }
+                    g.emit("br label %equal");
+                }
+                g.start("equal");
+                g.emit("ret i32 0");
+            }
+            _ => {}
+        }
+        append(&out, g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// An order `c` that isn't 0 returned; else on, at label `what.N`.
+    fn gen_decided(var self, g: *Gen, c: str, what: str) {
+        let same = g.v();
+        append(&g.body, "icmp eq i32 ", c, ", 0\n");
+        let next = g.label(what);
+        let diff = g.label("diff");
+        append(&g.body, "  br i1 ", same, ", label %", next, ", label %", diff, "\n");
+        g.start(diff[..]);
+        append(&g.body, "  ret i32 ", c, "\n");
+        g.start(next[..]);
+    }
+
+    /// `aligned_copies` of one pointer: unchanged, or for a field of a
+    /// packed struct that may be misaligned, an aligned copy.
+    fn aligned_copy(var self, g: *Gen, sid: i64, ft: i64, p: str) -> String {
+        let sa = self.p.tys.size_align(ft);
+        let size = lo(sa.size);
+        let align = sa.align;
+        match self.p.tys.structs[sid].packed {
+            None => return format(p),
+            Some(n) => if align <= n {
+                return format(p);
+            },
+        }
+        let ll = self.llty(ft);
+        let t = g.v();
+        append(&g.body, "alloca ", ll, "\n");
+        append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", t, ", ptr ", p, ", i64 ", size, ", i1 false)\n");
+        t
+    }
+
+    /// cdata.rs's `bit_read` in a helper: a bitfield's value at `base`.
+    fn gen_bit_read(var self, g: *Gen, a: *const BitAccess, base: str) -> String {
+        var p = format(base);
+        if a.byte != 0 {
+            p = g.v();
+            append(&g.body, "getelementptr inbounds i8, ptr ", base, ", i64 ", a.byte, "\n");
+        }
+        let k = a.bytes * 8;
+        let x = g.v();
+        append(&g.body, "load i", k, ", ptr ", p, ", align ", a.align, "\n");
+        let fi = self.int_ty(a.ft);
+        let signed = match fi {
+            Some(it) => it.signed(),
+            None => false,
+        };
+        var r = x;
+        if signed {
+            let up = k - a.shift - a.width;
+            if up > 0 {
+                let l = g.v();
+                append(&g.body, "shl i", k, " ", r, ", ", up, "\n");
+                r = l;
+            }
+            if k > a.width {
+                let l = g.v();
+                append(&g.body, "ashr i", k, " ", r, ", ", k - a.width, "\n");
+                r = l;
+            }
+        } else {
+            if a.shift > 0 {
+                let l = g.v();
+                append(&g.body, "lshr i", k, " ", r, ", ", a.shift, "\n");
+                r = l;
+            }
+            if a.width < k {
+                let l = g.v();
+                append(&g.body, "and i", k, " ", r, ", ", const_int(k, mask(a.width)), "\n");
+                r = l;
+            }
+        }
+        let to = match fi {
+            Some(it) => it.bits(),
+            None => 1,
+        };
+        if to < k {
+            let l = g.v();
+            append(&g.body, "trunc i", k, " ", r, " to i", to, "\n");
+            return l;
+        }
+        if to > k {
+            let l = g.v();
+            append(&g.body, if signed { "sext" } else { "zext" }, " i", k, " ", r, " to i", to, "\n");
+            return l;
+        }
+        r
+    }
+}
+
+// ---- copying and dropping helpers (lower.rs's clone_helper, traits.rs's drop_helper) ----
+
+/// traits.rs's `Step`: a struct's field (`b` -1) or variant `a`'s value
+/// `b`.
+struct Step {
+    a: i64,
+    b: i64,
+}
+
+impl Lw {
+    /// `heap_alloc`: `n` elements of type `e`, each `size` bytes, zeroed.
+    fn gen_heap_alloc(var self, g: *Gen, e: i64, n: str, size: str) -> String {
+        let a = self.p.tys.size_align(e).align;
+        let r = g.v();
+        if a <= 8 {
+            append(&g.body, "call ptr @kl_alloc(i64 ", n, ", i64 ", size, ", ptr %loc)\n");
+            return r;
+        }
+        self.need_decl(ALLOC_ALIGNED_DECL);
+        append(&g.body, "call ptr @kl_alloc_aligned(i64 ", n, ", i64 ", size, ", i64 ", a, ", ptr %loc)\n");
+        r
+    }
+
+    /// `clone_helper`: the copying function `name` of `t`, which makes a
+    /// bitwise copy at `%p` a deep one.
+    fn clone_helper(var self, t: i64, name: str) {
+        var g = Gen.new();
+        var out: String = [];
+        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0 {\nentry:\n");
+        // The program's own `clone` (milestone W): it makes the copy from
+        // the bitwise one at `%p`, which then holds the result.
+        if let Some(f) = self.user_fn(types.CLONE, "clone", t) {
+            let ll = self.llty(t);
+            if self.p.tys.is_aggregate(t) {
+                append(&g.body, "  %r = alloca ", ll, "\n");
+                append(&g.body, "  call void ", f, "(ptr %r, ptr %p)\n");
+                let size = self.gen_size_ll(&g, ll[..]);
+                append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr %p, ptr %r, i64 ", size, ", i1 false)\n");
+            } else {
+                let v = g.v();
+                append(&g.body, "call ", ll, " ", f, "(ptr %p)\n");
+                append(&g.body, "  store ", ll, " ", v, ", ptr %p\n");
+            }
+            append(&out, g.body, "  ret void\n}\n\n");
+            self.add_helper(name, out);
+            return;
+        }
+        match self.p.tys.ty(t) {
+            Type.Ptr(e, _) => {
+                let ell = self.llty(e);
+                let src = g.v();
+                append(&g.body, "load ptr, ptr %p\n");
+                // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+                let isnul = g.v();
+                append(&g.body, "icmp eq ptr ", src, ", null\n");
+                append(&g.body, "  br i1 ", isnul, ", label %done, label %copy\n");
+                g.start("copy");
+                let size = self.gen_size_ll(&g, ell[..]);
+                let q = self.gen_heap_alloc(&g, e, "1", size[..]);
+                append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", q, ", ptr ", src, ", i64 ", size, ", i1 false)\n");
+                if self.p.tys.owns(e) {
+                    let f = self.clone_fn(e);
+                    append(&g.body, "  call void ", f, "(ptr ", q, ", ptr %loc)\n");
+                }
+                append(&g.body, "  store ptr ", q, ", ptr %p\n");
+                g.emit("br label %done");
+            }
+            Type.Slice(_, _) | Type.Dyn(_) | Type.String => self.clone_seq(&g, t),
+            Type.Array(e, n) => {
+                let ell = self.llty(e);
+                let f = self.clone_fn(e);
+                g.emit("br label %loop");
+                g.start("loop");
+                g.emit("%i = phi i64 [ 0, %entry ], [ %i.next, %loop ]");
+                let ep = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr %p, i64 %i\n");
+                append(&g.body, "  call void ", f, "(ptr ", ep, ", ptr %loc)\n");
+                g.emit("%i.next = add i64 %i, 1");
+                let end = g.v();
+                append(&g.body, "icmp eq i64 %i.next, ", n, "\n");
+                append(&g.body, "  br i1 ", end, ", label %done, label %loop\n");
+            }
+            Type.Struct(id) => {
+                let st = self.llty(t);
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for i in 0..ft.len {
+                    if !self.p.tys.owns(ft[i]) {
+                        continue;
+                    }
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", st, ", ptr %p, i32 0, i32 ", fi, "\n");
+                    let f = self.clone_fn(ft[i]);
+                    append(&g.body, "  call void ", f, "(ptr ", fp, ", ptr %loc)\n");
+                }
+                g.emit("br label %done");
+            }
+            Type.Tagged(id) => self.parts_each(&g, t, id, false, "done"),
+            _ => g.emit("br label %done"),
+        }
+        g.start("done");
+        g.emit("ret void");
+        append(&out, g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// A slice's, `[dyn]`'s or String's elements copied to a new block.
+    fn clone_seq(var self, g: *Gen, t: i64) {
+        let grow = self.p.tys.is_growable(t);
+        let hty = if grow { DYN_TY } else { "{ ptr, i64 }" };
+        let e = self.p.tys.elem(t).unwrap();
+        let ell = self.llty(e);
+        let dp = g.v();
+        append(&g.body, "getelementptr inbounds ", hty, ", ptr %p, i32 0, i32 0\n");
+        let src = g.v();
+        append(&g.body, "load ptr, ptr ", dp, "\n");
+        let lp = g.v();
+        append(&g.body, "getelementptr inbounds ", hty, ", ptr %p, i32 0, i32 1\n");
+        let n = g.v();
+        append(&g.body, "load i64, ptr ", lp, "\n");
+        // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+        let isnul = g.v();
+        append(&g.body, "icmp eq ptr ", src, ", null\n");
+        append(&g.body, "  br i1 ", isnul, ", label %done, label %copy\n");
+        g.start("copy");
+        let size = self.gen_size_ll(g, ell[..]);
+        let bytes = g.v();
+        append(&g.body, "mul i64 ", n, ", ", size, "\n");
+        let q = self.gen_heap_alloc(g, e, n[..], size[..]);
+        append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", q, ", ptr ", src, ", i64 ", bytes, ", i1 false)\n");
+        append(&g.body, "  store ptr ", q, ", ptr ", dp, "\n");
+        if grow {
+            let cp = g.v();
+            append(&g.body, "getelementptr inbounds ", hty, ", ptr %p, i32 0, i32 2\n");
+            append(&g.body, "  store i64 ", n, ", ptr ", cp, "\n");
+        }
+        if self.p.tys.owns(e) {
+            let f = self.clone_fn(e);
+            let empty = g.v();
+            append(&g.body, "icmp eq i64 ", n, ", 0\n");
+            append(&g.body, "  br i1 ", empty, ", label %done, label %loop\n");
+            g.start("loop");
+            g.emit("%i = phi i64 [ 0, %copy ], [ %i.next, %loop ]");
+            let ep = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr ", q, ", i64 %i\n");
+            append(&g.body, "  call void ", f, "(ptr ", ep, ", ptr %loc)\n");
+            g.emit("%i.next = add i64 %i, 1");
+            let end = g.v();
+            append(&g.body, "icmp eq i64 %i.next, ", n, "\n");
+            append(&g.body, "  br i1 ", end, ", label %done, label %loop\n");
+        } else {
+            g.emit("br label %done");
+        }
+    }
+
+    /// A tagged enum's owning values, each by its clone (`drop`: drop)
+    /// helper, after a switch on its tag (to `after` at the end of each).
+    fn parts_each(var self, g: *Gen, t: i64, id: i64, drop: bool, after: str) {
+        let ell = self.llty(t);
+        let bits = self.p.tys.enums[id].tag.bits();
+        let tp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %p, i32 0, i32 0\n");
+        let tag = g.v();
+        append(&g.body, "load i", bits, ", ptr ", tp, "\n");
+        let pi = self.payload_idx(id);
+        let pp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %p, i32 0, i32 ", pi, "\n");
+        let vs = self.variants_with(id, false, true);
+        self.gen_switch(g, id, tag[..], after, vs[..]);
+        for k in 0..vs.len {
+            g.start(format("variant.", k)[..]);
+            let fields = self.p.tys.elems(self.p.tys.enums[id].variants[vs[k]].fields);
+            let vty = self.payload_ty_of(fields[..]);
+            for i in 0..fields.len {
+                if !self.p.tys.owns(fields[i]) {
+                    continue;
+                }
+                let fi = self.payload_field_idx(fields[..], i);
+                let fp = g.v();
+                append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pp, ", i32 0, i32 ", fi, "\n");
+                let f = if drop { self.drop_fn(fields[i]) } else { self.clone_fn(fields[i]) };
+                append(&g.body, "  call void ", f, "(ptr ", fp, ", ptr %loc)\n");
+            }
+            append(&g.body, "  br label %", after, "\n");
+        }
+    }
+
+    /// `drop_helper`: the drop function `name` of `t`: its `Drop`'s
+    /// `drop` first, unless its bytes are all zero; then each part, depth
+    /// first, in declaration order; a String's, `[dyn]`'s or box's memory
+    /// freed.
+    fn drop_helper(var self, t: i64, name: str) {
+        let user = self.user_fn(types.DROP, "drop", t);
+        // A list (milestone A, AD37): dropped in a loop.
+        let sp = self.self_part(t);
+        if sp.len > 0 {
+            self.list_drop_helper(t, name, sp[..], user);
+            return;
+        }
+        var g = Gen.new();
+        if let Some(f) = user {
+            let z = self.gen_zero(&g, t, "%p", false);
+            append(&g.body, "  br i1 ", z, ", label %parts, label %user\n");
+            g.start("user");
+            append(&g.body, "  call void ", f, "(ptr %p)\n");
+            g.emit("br label %parts");
+            g.start("parts");
+        }
+        match self.p.tys.ty(t) {
+            Type.String => {
+                let dp = g.v();
+                append(&g.body, "getelementptr inbounds ", DYN_TY, ", ptr %p, i32 0, i32 0\n");
+                let data = g.v();
+                append(&g.body, "load ptr, ptr ", dp, "\n");
+                append(&g.body, "  call void @kl_free(ptr ", data, ")\n");
+            }
+            Type.Dyn(e) => self.drop_seq(&g, t, e),
+            Type.Slice(e, v) => {
+                if v == View.Own {
+                    self.drop_seq(&g, t, e);
+                }
+            }
+            Type.DynPtr(_, v) => {
+                if v == View.Own {
+                    self.dyn_drop(&g);
+                }
+            }
+            Type.Ptr(e, v) => {
+                if v == View.Own {
+                    let q = g.v();
+                    append(&g.body, "load ptr, ptr %p\n");
+                    // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+                    let isnul = g.v();
+                    append(&g.body, "icmp eq ptr ", q, ", null\n");
+                    append(&g.body, "  br i1 ", isnul, ", label %done, label %some\n");
+                    g.start("some");
+                    if self.p.tys.owns(e) {
+                        let f = self.drop_fn(e);
+                        append(&g.body, "  call void ", f, "(ptr ", q, ", ptr %loc)\n");
+                    }
+                    append(&g.body, "  call void @kl_free(ptr ", q, ")\n");
+                    g.emit("br label %done");
+                    g.start("done");
+                }
+            }
+            Type.Array(e, n) => {
+                if self.p.tys.owns(e) {
+                    let ell = self.llty(e);
+                    let f = self.drop_fn(e);
+                    for i in 0..n as i64 {
+                        let ep = g.v();
+                        append(&g.body, "getelementptr inbounds ", ell, ", ptr %p, i64 ", i, "\n");
+                        append(&g.body, "  call void ", f, "(ptr ", ep, ", ptr %loc)\n");
+                    }
+                }
+            }
+            Type.Struct(id) => {
+                let st = self.llty(t);
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for i in 0..ft.len {
+                    if !self.p.tys.owns(ft[i]) {
+                        continue;
+                    }
+                    let fi = self.field_idx_of(t, i);
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", st, ", ptr %p, i32 0, i32 ", fi, "\n");
+                    let f = self.drop_fn(ft[i]);
+                    append(&g.body, "  call void ", f, "(ptr ", fp, ", ptr %loc)\n");
+                }
+            }
+            Type.Tagged(id) => {
+                self.parts_each(&g, t, id, true, "vdone");
+                g.start("vdone");
+            }
+            _ => {}
+        }
+        g.emit("ret void");
+        var out: String = [];
+        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0 {\nentry:\n", g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// A `[dyn]`'s or owned slice's elements dropped, then its block freed.
+    fn drop_seq(var self, g: *Gen, t: i64, e: i64) {
+        let hty = if self.p.tys.is_growable(t) { DYN_TY } else { "{ ptr, i64 }" };
+        let dp = g.v();
+        append(&g.body, "getelementptr inbounds ", hty, ", ptr %p, i32 0, i32 0\n");
+        let data = g.v();
+        append(&g.body, "load ptr, ptr ", dp, "\n");
+        if self.p.tys.owns(e) {
+            let ell = self.llty(e);
+            let lp = g.v();
+            append(&g.body, "getelementptr inbounds ", hty, ", ptr %p, i32 0, i32 1\n");
+            let n = g.v();
+            append(&g.body, "load i64, ptr ", lp, "\n");
+            let f = self.drop_fn(e);
+            g.emit("br label %pre.loop");
+            g.start("pre.loop");
+            let empty = g.v();
+            append(&g.body, "icmp eq i64 ", n, ", 0\n");
+            append(&g.body, "  br i1 ", empty, ", label %free, label %loop\n");
+            g.start("loop");
+            g.emit("%i = phi i64 [ 0, %pre.loop ], [ %i.next, %loop ]");
+            let ep = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr ", data, ", i64 %i\n");
+            append(&g.body, "  call void ", f, "(ptr ", ep, ", ptr %loc)\n");
+            g.emit("%i.next = add i64 %i, 1");
+            let end = g.v();
+            append(&g.body, "icmp eq i64 %i.next, ", n, "\n");
+            append(&g.body, "  br i1 ", end, ", label %free, label %loop\n");
+            g.start("free");
+        }
+        append(&g.body, "  call void @kl_free(ptr ", data, ")\n");
+    }
+
+    /// dyn_.rs's `dyn_drop`: a `box dyn Tr` through its vtable's drop.
+    fn dyn_drop(var self, g: *Gen) {
+        let vp = g.v();
+        append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %p, i32 0, i32 1\n");
+        let vt = g.v();
+        append(&g.body, "load ptr, ptr ", vp, "\n");
+        // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+        let isnul = g.v();
+        append(&g.body, "icmp eq ptr ", vt, ", null\n");
+        append(&g.body, "  br i1 ", isnul, ", label %done, label %some\n");
+        g.start("some");
+        let dp = g.v();
+        append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %p, i32 0, i32 0\n");
+        let data = g.v();
+        append(&g.body, "load ptr, ptr ", dp, "\n");
+        let f = g.v();
+        append(&g.body, "load ptr, ptr ", vt, "\n");
+        let nodrop = g.v();
+        append(&g.body, "icmp eq ptr ", f, ", null\n");
+        append(&g.body, "  br i1 ", nodrop, ", label %free, label %drop\n");
+        g.start("drop");
+        append(&g.body, "  call void ", f, "(ptr ", data, ", ptr %loc)\n");
+        g.emit("br label %free");
+        g.start("free");
+        append(&g.body, "  call void @kl_free(ptr ", data, ")\n");
+        g.emit("br label %done");
+        g.start("done");
+    }
+
+    // ---- lists (milestone A, AD37): dropped in a loop ----------------------------
+
+    /// `self_part`: the way from a `t` to its one box of a `t` (empty:
+    /// none, or a tree, or the order would change).
+    fn self_part(var self, t: i64) -> [dyn]Step {
+        var none: [dyn]Step = [];
+        match self.p.tys.ty(t) {
+            Type.Tagged(_) => {}
+            Type.Struct(id) => if self.p.tys.structs[id].union {
+                return none;
+            },
+            _ => return none,
+        }
+        var found: [dyn][dyn]Step = [];
+        var at: [dyn]Step = [];
+        if !self.list_ways(t, t, &at, &found) || found.len != 1 {
+            return none;
+        }
+        found.pop().unwrap()
+    }
+
+    /// The parts of a struct or enum `x`, by group (a struct: one; an
+    /// enum: one per variant), as (step, type).
+    fn part_groups(var self, x: i64) -> [dyn][dyn]Step {
+        var out: [dyn][dyn]Step = [];
+        match self.p.tys.ty(x) {
+            Type.Struct(id) => {
+                var g: [dyn]Step = [];
+                for i in 0..self.p.tys.structs[id].fields.len {
+                    g.push(Step { a: -1, b: i });
+                }
+                out.push(g);
+            }
+            Type.Tagged(id) => {
+                for v in 0..self.p.tys.enums[id].variants.len {
+                    var g: [dyn]Step = [];
+                    let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+                    for k in 0..fs.len {
+                        g.push(Step { a: v, b: k });
+                    }
+                    out.push(g);
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// The type of part `s` of `x`.
+    fn step_ty(var self, x: i64, s: Step) -> i64 {
+        match self.p.tys.ty(x) {
+            Type.Struct(id) => self.p.tys.structs[id].fields[s.b].ty,
+            Type.Tagged(id) => self.p.tys.elems(self.p.tys.enums[id].variants[s.a].fields)[s.b],
+            _ => types.UNIT,
+        }
+    }
+
+    /// `list_ways`.
+    fn list_ways(var self, x: i64, t: i64, at: *[dyn]Step, found: *[dyn][dyn]Step) -> bool {
+        if at.len > 8 {
+            return false;
+        }
+        match self.p.tys.ty(x) {
+            Type.Struct(id) => if self.p.tys.structs[id].union {
+                return true;
+            },
+            Type.Tagged(_) => {}
+            _ => return true,
+        }
+        let groups = self.part_groups(x);
+        for gi in 0..groups.len {
+            let group = &groups[gi];
+            var last = -1;
+            for j in 0..group.len {
+                let sty = self.step_ty(x, group[j]);
+                if self.p.tys.owns(sty) {
+                    last = j;
+                }
+            }
+            for j in 0..group.len {
+                let ft = self.step_ty(x, group[j]);
+                var seen: [dyn]i64 = [];
+                if !self.p.tys.owns(ft) || !self.type_reaches(ft, t, &seen) {
+                    continue;
+                }
+                if j != last {
+                    return false;
+                }
+                at.push(group[j]);
+                var ok = false;
+                match self.p.tys.ty(ft) {
+                    Type.Ptr(e, v) => {
+                        if v == View.Own && e == t {
+                            found.push(at.clone());
+                            ok = true;
+                        }
+                    }
+                    Type.Struct(_) | Type.Tagged(_) => ok = self.list_ways(ft, t, at, found),
+                    _ => {}
+                }
+                at.pop();
+                if !ok {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// `type_reaches`: does a value of type `x` own a `t`?
+    fn type_reaches(var self, x: i64, t: i64, seen: *[dyn]i64) -> bool {
+        if x == t {
+            return true;
+        }
+        for i in 0..seen.len {
+            if seen[i] == x {
+                return false;
+            }
+        }
+        seen.push(x);
+        match self.p.tys.ty(x) {
+            Type.Struct(id) => {
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for i in 0..ft.len {
+                    if self.type_reaches(ft[i], t, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                for v in 0..self.p.tys.enums[id].variants.len {
+                    let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+                    for i in 0..fs.len {
+                        if self.type_reaches(fs[i], t, seen) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            // (Arms apart: a `|` pattern can't bind names, OPEN_ITEMS §1h 24.)
+            Type.Array(e, _) => self.type_reaches(e, t, seen),
+            Type.Dyn(e) => self.type_reaches(e, t, seen),
+            Type.Slice(e, v) => v == View.Own && self.type_reaches(e, t, seen),
+            Type.Ptr(e, v) => v == View.Own && self.type_reaches(e, t, seen),
+            _ => false,
+        }
+    }
+
+    /// `list_drop_helper`: the value's `Drop` and other parts, then each
+    /// next node's, freeing each node after, in a loop.
+    fn list_drop_helper(var self, t: i64, name: str, sp: []const Step, user: Option<String>) {
+        var g = Gen.new();
+        g.emit("%cur = alloca ptr");
+        g.emit("%nx = alloca ptr");
+        self.list_node(&g, t, sp, user.clone(), "%p");
+        g.emit("br label %list");
+        g.start("list");
+        g.emit("%q = load ptr, ptr %cur");
+        g.emit("%isnull = icmp eq ptr %q, null");
+        g.emit("br i1 %isnull, label %done, label %node");
+        g.start("node");
+        self.list_node(&g, t, sp, user.clone(), "%q");
+        g.emit("call void @kl_free(ptr %q)");
+        g.emit("br label %list");
+        g.start("done");
+        g.emit("ret void");
+        var out: String = [];
+        append(&out, "define internal void ", name, "(ptr %p, ptr %loc) #0 {\nentry:\n", g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// `user_drop_at`: a value's `Drop` at `p` unless it is all zero.
+    fn user_drop_at(var self, g: *Gen, t: i64, f: str, p: str) {
+        let z = self.gen_zero(g, t, p, false);
+        let u = g.label("user");
+        let parts = g.label("parts");
+        append(&g.body, "  br i1 ", z, ", label %", parts, ", label %", u, "\n");
+        g.start(u[..]);
+        append(&g.body, "  call void ", f, "(ptr ", p, ")\n");
+        append(&g.body, "  br label %", parts, "\n");
+        g.start(parts[..]);
+    }
+
+    /// `list_node`: one node at `p`; the next node's address in `%cur`.
+    fn list_node(var self, g: *Gen, t: i64, sp: []const Step, user: Option<String>, p: str) {
+        if let Some(f) = user {
+            self.user_drop_at(g, t, f[..], p);
+        }
+        g.emit("store ptr null, ptr %nx");
+        self.list_step(g, t, sp, p, true);
+        let n = g.v();
+        append(&g.body, "load ptr, ptr %nx\n");
+        append(&g.body, "  store ptr ", n, ", ptr %cur\n");
+    }
+
+    /// `list_step`'s `on`: the value at `fp` (of type `ft`) on the way.
+    fn list_on(var self, g: *Gen, sp: []const Step, ft: i64, fp: str) {
+        if sp.len == 1 {
+            let q = g.v();
+            append(&g.body, "load ptr, ptr ", fp, "\n");
+            append(&g.body, "  store ptr ", q, ", ptr %nx\n");
+            return;
+        }
+        if let Some(f) = self.user_fn(types.DROP, "drop", ft) {
+            self.user_drop_at(g, ft, f[..], fp);
+        }
+        self.list_step(g, ft, sp[1..], fp, false);
+    }
+
+    /// `list_step`: the parts of the `t` at `p` before the way on dropped,
+    /// then the way on (`list_on`).
+    fn list_step(var self, g: *Gen, t: i64, sp: []const Step, p: str, top: bool) {
+        let ell = self.llty(t);
+        let s = sp[0];
+        match self.p.tys.ty(t) {
+            Type.Struct(id) => {
+                if s.a >= 0 {
+                    return;
+                }
+                let i = s.b;
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for j in 0..ft.len {
+                    if j == i || !self.p.tys.owns(ft[j]) {
+                        continue;
+                    }
+                    let fi = self.field_idx_of(t, j);
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 ", fi, "\n");
+                    let f = self.drop_fn(ft[j]);
+                    append(&g.body, "  call void ", f, "(ptr ", fp, ", ptr %loc)\n");
+                }
+                let fi = self.field_idx_of(t, i);
+                let fp = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 ", fi, "\n");
+                self.list_on(g, sp, ft[i], fp[..]);
+            }
+            Type.Tagged(id) => {
+                if s.a < 0 {
+                    return;
+                }
+                self.list_tagged(g, t, id, sp, p, top);
+            }
+            _ => {}
+        }
+    }
+
+    /// `list_step` through a tagged enum.
+    fn list_tagged(var self, g: *Gen, t: i64, id: i64, sp: []const Step, p: str, top: bool) {
+        let ell = self.llty(t);
+        let v = sp[0].a;
+        let k = sp[0].b;
+        let bits = self.p.tys.enums[id].tag.bits();
+        let nv = self.p.tys.enums[id].variants.len;
+        let tp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 0\n");
+        let tag = g.v();
+        append(&g.body, "load i", bits, ", ptr ", tp, "\n");
+        let pi = self.payload_idx(id);
+        // An `Option` (a generic enum with one variant holding one value)
+        // on the way: a test of its tag.
+        var with: [dyn]i64 = [];
+        for x in 0..nv {
+            if self.p.tys.elems(self.p.tys.enums[id].variants[x].fields).len > 0 {
+                with.push(x);
+            }
+        }
+        let vf = self.p.tys.elems(self.p.tys.enums[id].variants[v].fields);
+        if !top && self.p.tys.enums[id].generic.is_some() && with.len == 1 && with[0] == v && vf.len == 1 {
+            let c = const_int(bits, self.p.tys.enums[id].variants[v].value.lo);
+            let some = g.label("some");
+            let done = g.label("next");
+            let is = g.v();
+            append(&g.body, "icmp eq i", bits, " ", tag, ", ", c, "\n");
+            append(&g.body, "  br i1 ", is, ", label %", some, ", label %", done, "\n");
+            g.start(some[..]);
+            let pp = g.v();
+            append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 ", pi, "\n");
+            let vty = self.payload_ty_of(vf[..]);
+            let fq = self.payload_field_idx(vf[..], k);
+            let bp = g.v();
+            append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pp, ", i32 0, i32 ", fq, "\n");
+            self.list_on(g, sp, vf[k], bp[..]);
+            append(&g.body, "  br label %", done, "\n");
+            g.start(done[..]);
+            return;
+        }
+        let pp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 ", pi, "\n");
+        let done = g.label("vdone");
+        var labels: [dyn]String = [];
+        for _x in 0..nv {
+            labels.push(g.label("variant"));
+        }
+        append(&g.body, "  switch i", bits, " ", tag, ", label %", done, " [ ");
+        for x in 0..nv {
+            if x > 0 {
+                append(&g.body, " ");
+            }
+            append(&g.body, "i", bits, " ", const_int(bits, self.p.tys.enums[id].variants[x].value.lo), ", label %", labels[x]);
+        }
+        append(&g.body, " ]\n");
+        for i in 0..nv {
+            g.start(labels[i][..]);
+            let fields = self.p.tys.elems(self.p.tys.enums[id].variants[i].fields);
+            let vty = self.payload_ty_of(fields[..]);
+            for j in 0..fields.len {
+                let fi = self.payload_field_idx(fields[..], j);
+                if i == v && j == k {
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pp, ", i32 0, i32 ", fi, "\n");
+                    self.list_on(g, sp, fields[j], fp[..]);
+                } else if self.p.tys.owns(fields[j]) {
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pp, ", i32 0, i32 ", fi, "\n");
+                    let f = self.drop_fn(fields[j]);
+                    append(&g.body, "  call void ", f, "(ptr ", fp, ", ptr %loc)\n");
+                }
+            }
+            append(&g.body, "  br label %", done, "\n");
+        }
+        g.start(done[..]);
+    }
+
+    // ---- traits.rs's `gen_zero` -------------------------------------------------
+
+    /// An i1: are the values of type `t` at `p` all zero bytes, padding
+    /// aside?
+    fn gen_zero(var self, g: *Gen, t: i64, p: str, under: bool) -> String {
+        let al = if under { ", align 1" } else { "" };
+        match self.p.tys.ty(t) {
+            Type.Int(_) | Type.Bool | Type.Enum(_) => {
+                let ll = self.llty(t);
+                let v = g.v();
+                append(&g.body, "load ", ll, ", ptr ", p, al, "\n");
+                let r = g.v();
+                append(&g.body, "icmp eq ", ll, " ", v, ", 0\n");
+                return r;
+            }
+            Type.F64 => {
+                let v = g.v();
+                append(&g.body, "load i64, ptr ", p, al, "\n");
+                let r = g.v();
+                append(&g.body, "icmp eq i64 ", v, ", 0\n");
+                return r;
+            }
+            Type.Ptr(_, _) | Type.Fn(_, _) => {
+                let v = g.v();
+                append(&g.body, "load ptr, ptr ", p, al, "\n");
+                let r = g.v();
+                append(&g.body, "icmp eq ptr ", v, ", null\n");
+                return r;
+            }
+            Type.Struct(id) => {
+                if !self.p.tys.structs[id].union {
+                    return self.zero_struct(g, t, id, p, under);
+                }
+            }
+            Type.Tagged(id) => return self.zero_tagged(g, t, id, p, under),
+            Type.Array(e, n) => {
+                let inner = innermost(&self.p.tys, e);
+                match self.p.tys.ty(inner) {
+                    Type.Struct(_) | Type.Tagged(_) => return self.zero_array(g, e, n as i64, p, under),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        self.zero_bytes(g, t, p)
+    }
+
+    fn zero_struct(var self, g: *Gen, t: i64, id: i64, p: str, under: bool) -> String {
+        let st = self.llty(t);
+        let ft = field_tys(&self.p.tys.structs[id]);
+        let packed = self.p.tys.structs[id].packed.is_some();
+        var acc = format("true");
+        for i in 0..ft.len {
+            var z: String = [];
+            if self.has_bit_access(t, i) {
+                let a = self.bit_access(t, i, under);
+                let v = self.gen_bit_read(g, &a, p);
+                let ll = self.llty(ft[i]);
+                z = g.v();
+                append(&g.body, "icmp eq ", ll, " ", v, ", 0\n");
+            } else {
+                let fi = self.field_idx_of(t, i);
+                let fp = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr ", p, ", i32 0, i32 ", fi, "\n");
+                z = self.gen_zero(g, ft[i], fp[..], under || packed);
+            }
+            let a2 = g.v();
+            append(&g.body, "and i1 ", acc, ", ", z, "\n");
+            acc = a2;
+        }
+        acc
+    }
+
+    fn zero_tagged(var self, g: *Gen, t: i64, id: i64, p: str, under: bool) -> String {
+        let al = if under { ", align 1" } else { "" };
+        let ell = self.llty(t);
+        let bits = self.p.tys.enums[id].tag.bits();
+        let tp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 0\n");
+        let tag = g.v();
+        append(&g.body, "load i", bits, ", ptr ", tp, al, "\n");
+        var acc = g.v();
+        append(&g.body, "icmp eq i", bits, " ", tag, ", 0\n");
+        var v0 = -1;
+        for v in 0..self.p.tys.enums[id].variants.len {
+            let w = self.p.tys.enums[id].variants[v].value;
+            if w.lo == 0 && w.hi == 0 {
+                v0 = v;
+                break;
+            }
+        }
+        if v0 >= 0 {
+            let fs = self.p.tys.elems(self.p.tys.enums[id].variants[v0].fields);
+            if fs.len > 0 {
+                let pi = self.payload_idx(id);
+                let pp = g.v();
+                append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i32 0, i32 ", pi, "\n");
+                let vty = self.payload_ty_of(fs[..]);
+                for i in 0..fs.len {
+                    let fi = self.payload_field_idx(fs[..], i);
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pp, ", i32 0, i32 ", fi, "\n");
+                    let z = self.gen_zero(g, fs[i], fp[..], under);
+                    let a2 = g.v();
+                    append(&g.body, "and i1 ", acc, ", ", z, "\n");
+                    acc = a2;
+                }
+            }
+        }
+        acc
+    }
+
+    /// An array of structs or enums, element by element.
+    fn zero_array(var self, g: *Gen, e: i64, n: i64, p: str, under: bool) -> String {
+        let ell = self.llty(e);
+        let from = g.label("zeros.from");
+        let head = g.label("zeros.head");
+        let body = g.label("zeros.body");
+        let latch = g.label("zeros.latch");
+        let done = g.label("zeros.done");
+        append(&g.body, "  br label %", from, "\n");
+        g.start(from[..]);
+        append(&g.body, "  br label %", head, "\n");
+        g.start(head[..]);
+        let i = g.v();
+        append(&g.body, "phi i64 [ 0, %", from, " ], [ %", latch, ".next, %", latch, " ]\n");
+        let acc = g.v();
+        append(&g.body, "phi i1 [ true, %", from, " ], [ %", latch, ".acc, %", latch, " ]\n");
+        let fin = g.v();
+        append(&g.body, "icmp eq i64 ", i, ", ", n, "\n");
+        append(&g.body, "  br i1 ", fin, ", label %", done, ", label %", body, "\n");
+        g.start(body[..]);
+        let ep = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr ", p, ", i64 ", i, "\n");
+        let z = self.gen_zero(g, e, ep[..], under);
+        append(&g.body, "  br label %", latch, "\n");
+        g.start(latch[..]);
+        append(&g.body, "  %", latch, ".acc = and i1 ", acc, ", ", z, "\n");
+        append(&g.body, "  %", latch, ".next = add i64 ", i, ", 1\n");
+        append(&g.body, "  br label %", head, "\n");
+        g.start(done[..]);
+        acc
+    }
+
+    /// Byte by byte (headers, arrays): an OR of every byte.
+    fn zero_bytes(var self, g: *Gen, t: i64, p: str) -> String {
+        let ll = self.llty(t);
+        let size = self.gen_size_ll(g, ll[..]);
+        let head = g.label("zero.head");
+        let body = g.label("zero.body");
+        let done = g.label("zero.done");
+        let from = g.label("zero.from");
+        append(&g.body, "  br label %", from, "\n");
+        g.start(from[..]);
+        append(&g.body, "  br label %", head, "\n");
+        g.start(head[..]);
+        let i = g.v();
+        append(&g.body, "phi i64 [ 0, %", from, " ], [ %", body, ".next, %", body, " ]\n");
+        let acc = g.v();
+        append(&g.body, "phi i8 [ 0, %", from, " ], [ %", body, ".acc, %", body, " ]\n");
+        let fin = g.v();
+        append(&g.body, "icmp eq i64 ", i, ", ", size, "\n");
+        append(&g.body, "  br i1 ", fin, ", label %", done, ", label %", body, "\n");
+        g.start(body[..]);
+        let bp = g.v();
+        append(&g.body, "getelementptr inbounds i8, ptr ", p, ", i64 ", i, "\n");
+        let byte = g.v();
+        append(&g.body, "load i8, ptr ", bp, "\n");
+        append(&g.body, "  %", body, ".acc = or i8 ", acc, ", ", byte, "\n");
+        append(&g.body, "  %", body, ".next = add i64 ", i, ", 1\n");
+        append(&g.body, "  br label %", head, "\n");
+        g.start(done[..]);
+        let r = g.v();
+        append(&g.body, "icmp eq i8 ", acc, ", 0\n");
+        r
+    }
+}
+
+/// The element type under every array dimension of `t`.
+fn innermost(tys: *Tys, t: i64) -> i64 {
+    match tys.ty(t) {
+        Type.Array(e, _) => innermost(tys, e),
+        _ => t,
+    }
+}
+
+// ---- printing helpers (print.rs's Module part) ---------------------------------------
+
+/// print.rs's `short`: a struct's or enum's name without its module.
+fn short_name(name: str) -> str {
+    var i = name.len - 1;
+    while i >= 0 {
+        if name[i] == '.' {
+            return name[i + 1..];
+        }
+        i -= 1;
+    }
+    name
+}
+
+impl Lw {
+    /// `put_lit`: the constant text `s` to the sink `%k`.
+    fn put_lit(var self, g: *Gen, s: str) {
+        let p = self.bytes(s);
+        append(&g.body, "  call void @kl_put_str(ptr %k, ptr ", p, ", i64 ", s.len, ")\n");
+    }
+
+    /// `fmt_call`'s three lines: a call of the program's own `fmt`.
+    fn gen_fmt_call(var self, g: *Gen, f: str, p: str) {
+        for i in 0..2 {
+            self.need_decl(FMT_DECLS[i]);
+        }
+        g.emit("call void @kl_fmt_enter()");
+        append(&g.body, "  call void ", f, "(ptr ", p, ", ptr %k)\n");
+        g.emit("call void @kl_fmt_leave()");
+    }
+
+    /// `gen_enum_name`: C-like enum `id`'s variant name by `tag`, in a
+    /// helper (a chain of selects).
+    fn gen_enum_name(var self, g: *Gen, id: i64, tag: str) -> IdStr {
+        let bits = self.p.tys.enums[id].tag.bits();
+        let en = self.p.tys.enums[id].name.clone();
+        let invalid = format("<invalid ", diag.shown_key(en[..]), ">");
+        var p = self.bytes(invalid[..]);
+        var l = format(invalid.len);
+        let nv = self.p.tys.enums[id].variants.len;
+        for v in 0..nv {
+            let name = self.p.tys.enums[id].variants[v].name.clone();
+            let value = self.p.tys.enums[id].variants[v].value.lo;
+            let c = g.v();
+            append(&g.body, "icmp eq i", bits, " ", tag, ", ", const_int(bits, value), "\n");
+            let np = self.bytes(name[..]);
+            let p2 = g.v();
+            append(&g.body, "select i1 ", c, ", ptr ", np, ", ptr ", p, "\n");
+            p = p2;
+            let l2 = g.v();
+            append(&g.body, "select i1 ", c, ", i64 ", name.len, ", i64 ", l, "\n");
+            l = l2;
+        }
+        IdStr { a: p, b: l }
+    }
+
+    /// The data pointer and length of the str, slice or `[dyn]` of type
+    /// `t` at `p`, in a helper.
+    fn gen_data_len(var self, g: *Gen, t: i64, p: str) -> IdStr {
+        let hty = if self.p.tys.is_growable(t) { DYN_TY } else { "{ ptr, i64 }" };
+        gen_hdr(g, hty, p)
+    }
+
+    /// `gen_put`: the value of type `t` at `pv` to the sink, as inside
+    /// another value.
+    fn gen_put(var self, g: *Gen, t: i64, pv: str) {
+        // The program's own `Debug` (milestone W): its `fmt` writes it.
+        if let Some(f) = self.user_fn(types.DEBUG, "fmt", t) {
+            self.gen_fmt_call(g, f[..], pv);
+            return;
+        }
+        match self.p.tys.ty(t) {
+            Type.Unit => self.put_lit(g, "()"),
+            Type.Never | Type.Error => {}
+            // A trait object (milestone Y): `print_dyn`, SH4b's.
+            Type.DynPtr(_, _) => self.print_dyn(),
+            Type.Int(i) => {
+                let x = g.v();
+                append(&g.body, "load i", i.bits(), ", ptr ", pv, "\n");
+                var y = x.clone();
+                if i.bits() < 64 {
+                    y = g.v();
+                    append(&g.body, if i.signed() { "sext" } else { "zext" }, " i", i.bits(), " ", x, " to i64\n");
+                }
+                append(&g.body, "  call void @kl_put_", if i.signed() { "i64" } else { "u64" }, "(ptr %k, i64 ", y, ")\n");
+            }
+            Type.Bool => {
+                let x = g.v();
+                append(&g.body, "load i1, ptr ", pv, "\n");
+                let y = g.v();
+                append(&g.body, "zext i1 ", x, " to i64\n");
+                append(&g.body, "  call void @kl_put_bool(ptr %k, i64 ", y, ")\n");
+            }
+            Type.F64 => {
+                self.need_put();
+                self.need_decl(PUT_F64_DECL);
+                let x = g.v();
+                append(&g.body, "load i64, ptr ", pv, "\n");
+                append(&g.body, "  call void @kl_put_f64(ptr %k, i64 ", x, ", i64 1)\n");
+            }
+            Type.Enum(id) => {
+                let bits = self.p.tys.enums[id].tag.bits();
+                let tag = g.v();
+                append(&g.body, "load i", bits, ", ptr ", pv, "\n");
+                let x = self.gen_enum_name(g, id, tag[..]);
+                append(&g.body, "  call void @kl_put_str(ptr %k, ptr ", x.a, ", i64 ", x.b, ")\n");
+            }
+            Type.Str | Type.String => {
+                let h = self.gen_data_len(g, t, pv);
+                append(&g.body, "  call void @kl_put_quoted(ptr %k, ptr ", h.a, ", i64 ", h.b, ")\n");
+            }
+            Type.Ptr(target, v) => self.put_ptr(g, t, target, v, pv),
+            Type.Slice(e, v) => {
+                if v == View.Raw {
+                    self.put_raw_slice(g, pv);
+                } else {
+                    self.put_seq_of(g, t, e, pv);
+                }
+            }
+            Type.Fn(_, _) => {
+                let shown = format("<", self.p.tys.type_name(t, Form.Shown), ">");
+                let p = g.v();
+                append(&g.body, "load ptr, ptr ", pv, "\n");
+                let isnull = g.v();
+                append(&g.body, "icmp eq ptr ", p, ", null\n");
+                let np = self.bytes("null");
+                let sp = self.bytes(shown[..]);
+                let s = g.v();
+                append(&g.body, "select i1 ", isnull, ", ptr ", np, ", ptr ", sp, "\n");
+                let l = g.v();
+                append(&g.body, "select i1 ", isnull, ", i64 4, i64 ", shown.len, "\n");
+                append(&g.body, "  call void @kl_put_str(ptr %k, ptr ", s, ", i64 ", l, ")\n");
+            }
+            Type.Array(e, n) => {
+                let f = self.print_fn(PK_SEQ, e);
+                append(&g.body, "  call void ", f, "(ptr ", pv, ", i64 ", n, ", ptr %k)\n");
+            }
+            Type.Dyn(e) => self.put_seq_of(g, t, e, pv),
+            Type.Struct(_) | Type.Tagged(_) => {
+                let fi0 = self.os_error(t);
+                if fi0 >= 0 {
+                    // Inside a value: `os.Error("No such file or directory")`.
+                    self.need_put();
+                    self.need_decl(ERRNO_DECL);
+                    let st = self.llty(t);
+                    let fi = self.field_idx_of(t, fi0);
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", st, ", ptr ", pv, ", i32 0, i32 ", fi, "\n");
+                    let code = g.v();
+                    append(&g.body, "load i64, ptr ", fp, "\n");
+                    append(&g.body, "  call void @kl_put_errno(ptr %k, i64 ", code, ", i64 1)\n");
+                } else {
+                    let f = self.print_fn(PK_VAL, t);
+                    append(&g.body, "  call void ", f, "(ptr ", pv, ", ptr %k)\n");
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A raw pointer as its address; a view or box as what it points to
+    /// (`null` when null).
+    fn put_ptr(var self, g: *Gen, t: i64, target: i64, v: View, pv: str) {
+        let p = g.v();
+        append(&g.body, "load ptr, ptr ", pv, "\n");
+        if v == View.Raw {
+            let a = g.v();
+            append(&g.body, "ptrtoint ptr ", p, " to i64\n");
+            append(&g.body, "  call void @kl_put_hex(ptr %k, i64 ", a, ")\n");
+            return;
+        }
+        let isnull = g.v();
+        append(&g.body, "icmp eq ptr ", p, ", null\n");
+        // (`null` is a keyword, OPEN_ITEMS §1h 40.)
+        let isnul = g.label("ptr.null");
+        let some = g.label("ptr.some");
+        let done = g.label("ptr.done");
+        append(&g.body, "  br i1 ", isnull, ", label %", isnul, ", label %", some, "\n");
+        g.start(isnul[..]);
+        self.put_lit(g, "null");
+        append(&g.body, "  br label %", done, "\n");
+        g.start(some[..]);
+        self.gen_put(g, target, p[..]);
+        append(&g.body, "  br label %", done, "\n");
+        g.start(done[..]);
+    }
+
+    /// A raw slice: `0x1f00 (len 3)`.
+    fn put_raw_slice(var self, g: *Gen, pv: str) {
+        let h = gen_hdr(g, "{ ptr, i64 }", pv);
+        let a = g.v();
+        append(&g.body, "ptrtoint ptr ", h.a, " to i64\n");
+        append(&g.body, "  call void @kl_put_hex(ptr %k, i64 ", a, ")\n");
+        self.put_lit(g, " (len ");
+        append(&g.body, "  call void @kl_put_i64(ptr %k, i64 ", h.b, ")\n");
+        self.put_lit(g, ")");
+    }
+
+    /// A slice's or `[dyn]`'s elements by the sequence helper.
+    fn put_seq_of(var self, g: *Gen, t: i64, e: i64, pv: str) {
+        let h = self.gen_data_len(g, t, pv);
+        let f = self.print_fn(PK_SEQ, e);
+        append(&g.body, "  call void ", f, "(ptr ", h.a, ", i64 ", h.b, ", ptr %k)\n");
+    }
+
+    /// `print_dyn`: a trait object printed through its vtable's slot
+    /// (`dyn_fmt_slot`, `slot_filled`): SH4b's.
+    fn print_dyn(var self) {
+        self.hpend = format("sh4b-dyn");
+    }
+
+    /// `print_helper`: the printing function `name` of `kind` and `t`.
+    fn print_helper(var self, kind: i64, t: i64, name: str) {
+        var g = Gen.new();
+        var out: String = [];
+        if kind == PK_SEQ {
+            append(&out, "define internal void ", name, "(ptr %d, i64 %n, ptr %k) #0 {\nentry:\n");
+            g.emit("%i = alloca i64");
+            self.print_seq(&g, t);
+        } else {
+            append(&out, "define internal void ", name, "(ptr %v, ptr %k) #0 {\nentry:\n");
+            if kind == PK_TOP {
+                self.print_top(&g, t);
+            } else {
+                match self.p.tys.ty(t) {
+                    Type.Struct(id) => self.print_struct(&g, t, id),
+                    Type.Tagged(id) => self.print_tagged(&g, t, id),
+                    _ => self.gen_put(&g, t, "%v"),
+                }
+            }
+        }
+        g.emit("ret void");
+        append(&out, g.body, "}\n\n");
+        self.add_helper(name, out);
+    }
+
+    /// A struct: a tuple `(1, "a")`, a range `0..10`, a union `U { .. }`,
+    /// else `Point { x: 1, y: 2 }`.
+    fn print_struct(var self, g: *Gen, t: i64, id: i64) {
+        let st = self.llty(t);
+        let ft = field_tys(&self.p.tys.structs[id]);
+        if self.p.tys.structs[id].tuple {
+            for i in 0..ft.len {
+                self.put_lit(g, if i == 0 { "(" } else { ", " });
+                let fi = self.field_idx_of(t, i);
+                let fp = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr %v, i32 0, i32 ", fi, "\n");
+                self.gen_put(g, ft[i], fp[..]);
+            }
+            self.put_lit(g, if ft.len == 1 { ",)" } else { ")" });
+            return;
+        }
+        if let Some(r) = self.p.tys.structs[id].generic {
+            for i in 0..2 {
+                if i == 1 {
+                    self.put_lit(g, if r.b.inclusive() { "..=" } else { ".." });
+                }
+                let fi = self.field_idx_of(t, i);
+                let fp = g.v();
+                append(&g.body, "getelementptr inbounds ", st, ", ptr %v, i32 0, i32 ", fi, "\n");
+                self.gen_put(g, r.t, fp[..]);
+            }
+            return;
+        }
+        if self.p.tys.structs[id].union {
+            let sname = format(short_name(self.p.tys.structs[id].name[..]));
+            self.put_lit(g, format(sname, " { .. }")[..]);
+            return;
+        }
+        // An instance prints as its template (milestone U, D16).
+        var tid = id;
+        if let Some(io) = self.p.tys.structs[id].inst {
+            tid = io.tm;
+        }
+        let sname = format(short_name(self.p.tys.structs[tid].name[..]));
+        if ft.len == 0 {
+            self.put_lit(g, format(sname, " {}")[..]);
+        }
+        for i in 0..ft.len {
+            let fname = self.p.tys.structs[id].fields[i].name.clone();
+            let pre = if i == 0 { format(sname, " { ", fname, ": ") } else { format(", ", fname, ": ") };
+            self.put_lit(g, pre[..]);
+            // A bitfield (milestone Q2): its value, in a temporary.
+            if self.has_bit_access(t, i) {
+                let acc = self.bit_access(t, i, false);
+                let x = self.gen_bit_read(g, &acc, "%v");
+                let ll = self.llty(ft[i]);
+                let tmp = g.v();
+                append(&g.body, "alloca ", ll, "\n");
+                append(&g.body, "  store ", ll, " ", x, ", ptr ", tmp, "\n");
+                self.gen_put(g, ft[i], tmp[..]);
+                continue;
+            }
+            let fi = self.field_idx_of(t, i);
+            let fp = g.v();
+            append(&g.body, "getelementptr inbounds ", st, ", ptr %v, i32 0, i32 ", fi, "\n");
+            let fp2 = self.aligned_copy(g, id, ft[i], fp[..]);
+            self.gen_put(g, ft[i], fp2[..]);
+        }
+        if ft.len > 0 {
+            self.put_lit(g, " }");
+        }
+    }
+
+    /// A tagged enum: `Shape.Circle(3)`, `Shape.Empty` (`Some(3)`, `None`
+    /// bare), `<invalid E>` for a tag that is no variant's.
+    fn print_tagged(var self, g: *Gen, t: i64, id: i64) {
+        let ell = self.llty(t);
+        let builtin = self.p.tys.enums[id].generic.is_some();
+        var tid = id;
+        if let Some(io) = self.p.tys.enums[id].inst {
+            tid = io.tm;
+        }
+        let ename = format(short_name(self.p.tys.enums[tid].name[..]));
+        let invalid = format("<invalid ", diag.shown_key(self.p.tys.enums[id].name[..]), ">");
+        let bits = self.p.tys.enums[id].tag.bits();
+        let tp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %v, i32 0, i32 0\n");
+        let tag = g.v();
+        append(&g.body, "load i", bits, ", ptr ", tp, "\n");
+        let pi = self.payload_idx(id);
+        let pp = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %v, i32 0, i32 ", pi, "\n");
+        let vs = self.variants_with(id, true, false);
+        self.gen_switch(g, id, tag[..], "invalid", vs[..]);
+        for k in 0..vs.len {
+            g.start(format("variant.", k)[..]);
+            let vname = self.p.tys.enums[id].variants[k].name.clone();
+            let shown = if builtin { vname } else { format(ename, ".", vname) };
+            let fields = self.p.tys.elems(self.p.tys.enums[id].variants[k].fields);
+            if fields.len == 0 {
+                self.put_lit(g, shown[..]);
+            } else {
+                let vty = self.payload_ty_of(fields[..]);
+                for i in 0..fields.len {
+                    let pre = if i == 0 { format(shown, "(") } else { format(", ") };
+                    self.put_lit(g, pre[..]);
+                    let fi = self.payload_field_idx(fields[..], i);
+                    let fp = g.v();
+                    append(&g.body, "getelementptr inbounds ", vty, ", ptr ", pp, ", i32 0, i32 ", fi, "\n");
+                    self.gen_put(g, fields[i], fp[..]);
+                }
+                self.put_lit(g, ")");
+            }
+            g.emit("br label %done");
+        }
+        g.start("invalid");
+        self.put_lit(g, invalid[..]);
+        g.emit("br label %done");
+        g.start("done");
+    }
+
+    /// A pointer at the top of a `print`: its target's `Display`, a str
+    /// or String unquoted, or the next pointer's top helper.
+    fn print_top(var self, g: *Gen, t: i64) {
+        let Type.Ptr(target, _) = self.p.tys.ty(t) else {
+            // A trait object at the top (milestone Y): SH4b's.
+            self.print_dyn();
+            return;
+        };
+        let p = g.v();
+        append(&g.body, "load ptr, ptr %v\n");
+        let isnull = g.v();
+        append(&g.body, "icmp eq ptr ", p, ", null\n");
+        append(&g.body, "  br i1 ", isnull, ", label %null, label %some\n");
+        g.start("null");
+        self.put_lit(g, "null");
+        g.emit("br label %done");
+        g.start("some");
+        // (`gen_size`: values made, as print.rs's, even unchecked.)
+        let ll = self.llty(target);
+        self.gen_size_ll(g, ll[..]);
+        if let Some(f) = self.user_fn(types.DISPLAY, "fmt", target) {
+            self.gen_fmt_call(g, f[..], p[..]);
+        } else {
+            match self.p.tys.ty(target) {
+                Type.Str | Type.String => {
+                    let h = self.gen_data_len(g, target, p[..]);
+                    append(&g.body, "  call void @kl_put_str(ptr %k, ptr ", h.a, ", i64 ", h.b, ")\n");
+                }
+                _ => {
+                    let f = self.print_fn(PK_TOP, target);
+                    append(&g.body, "  call void ", f, "(ptr ", p, ", ptr %k)\n");
+                }
+            }
+        }
+        g.emit("br label %done");
+        g.start("done");
+    }
+
+    /// `[a, b, c]` of `%n` elements at `%d`.
+    fn print_seq(var self, g: *Gen, e: i64) {
+        let ell = self.llty(e);
+        let empty = g.v();
+        append(&g.body, "icmp eq i64 %n, 0\n");
+        append(&g.body, "  br i1 ", empty, ", label %none, label %elems\n");
+        g.start("none");
+        self.put_lit(g, "[]");
+        g.emit("ret void");
+        g.start("elems");
+        self.put_lit(g, "[");
+        self.gen_put(g, e, "%d");
+        g.emit("store i64 1, ptr %i");
+        g.emit("br label %loop");
+        g.start("loop");
+        let i = g.v();
+        append(&g.body, "load i64, ptr %i\n");
+        let more = g.v();
+        append(&g.body, "icmp ult i64 ", i, ", %n\n");
+        append(&g.body, "  br i1 ", more, ", label %next, label %end\n");
+        g.start("next");
+        self.put_lit(g, ", ");
+        let ep = g.v();
+        append(&g.body, "getelementptr inbounds ", ell, ", ptr %d, i64 ", i, "\n");
+        self.gen_put(g, e, ep[..]);
+        let i2 = g.v();
+        append(&g.body, "add i64 ", i, ", 1\n");
+        append(&g.body, "  store i64 ", i2, ", ptr %i\n");
+        g.emit("br label %loop");
+        g.start("end");
+        self.put_lit(g, "]");
+    }
+}
+
+// ---- C interop (SH3d2): cabi.rs's classification, lower.rs's C declarations, calls and export wrappers ----
+
+/// One part of a struct passed in registers: its LLVM type, at this offset.
+struct CPart {
+    ll: String,
+    off: i64,
+}
+
+/// cabi.rs's `Pass` and `Ret` in one: `kind` a `CK_*`; a scalar's `ll`
+/// and `attr`; a direct struct's `parts`; an indirect one's byval
+/// alignment (`align`, 0 for KlaussCPU's plain pointer).
+struct CPass {
+    kind: i64,
+    ll: String,
+    attr: String,
+    parts: [dyn]CPart,
+    align: i64,
+}
+
+let CK_VOID: i64 = 0;
+let CK_SCALAR: i64 = 1;
+let CK_DIRECT: i64 = 2;
+let CK_INDIRECT: i64 = 3;
+let CK_SRET: i64 = 4;
+
+/// cabi.rs's `Sig`.
+struct CSig {
+    params: [dyn]CPass,
+    ret: CPass,
+}
+
+/// `c_decl_parts`: the result and the parameters, as clang writes them.
+struct CDecl {
+    ret: String,
+    params: [dyn]String,
+}
+
+/// A scalar of `leaves`: its offset, and whether it is an f64.
+struct Leaf {
+    off: i64,
+    f: bool,
+}
+
+fn cpass(kind: i64) -> CPass {
+    CPass { kind: kind, ll: [], attr: [], parts: [], align: 0 }
+}
+
+/// lower.rs's `direct_ty`: the part's type, or a literal struct of the two.
+fn direct_ty(parts: []const CPart) -> String {
+    if parts.len == 1 {
+        return parts[0].ll.clone();
+    }
+    var out = format("{ ");
+    for i in 0..parts.len {
+        if i > 0 {
+            append(&out, ", ");
+        }
+        append(&out, parts[i].ll);
+    }
+    append(&out, " }");
+    out
+}
+
+/// The length of `s` without `suffix` at its end (lower.rs's
+/// `trim_end_matches`).
+fn trim_suffix(s: str, suffix: str) -> i64 {
+    if text.ends_with(s, suffix) {
+        return s.len - suffix.len;
+    }
+    s.len
+}
+
+/// `xs` joined by ", ".
+fn comma_join(xs: []const String) -> String {
+    var out: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&out, ", ");
+        }
+        append(&out, xs[i]);
+    }
+    out
+}
+
+impl Lw {
+    fn x86(self) -> bool {
+        self.target[..] == "x86_64-linux"
+    }
+
+    /// cabi.rs's `scalar_ll`.
+    fn c_scalar_ll(self, t: i64) -> String {
+        match self.p.tys.ty(t) {
+            Type.Int(i) => format("i", i.bits()),
+            Type.F64 => format("double"),
+            Type.Bool => format("i1"),
+            Type.Enum(id) => format("i", self.p.tys.enums[id].tag.bits()),
+            _ => format("ptr"),
+        }
+    }
+
+    /// cabi.rs's `ext`: a scalar's extension attribute.
+    fn c_ext(self, t: i64) -> String {
+        var bits = 0;
+        var signed = false;
+        match self.p.tys.ty(t) {
+            Type.Bool => return format("zeroext"),
+            Type.Int(i) => {
+                bits = i.bits();
+                signed = i.signed();
+            }
+            Type.Enum(id) => {
+                bits = self.p.tys.enums[id].tag.bits();
+                signed = self.p.tys.enums[id].tag.signed();
+            }
+            _ => return [],
+        }
+        if bits == 64 || (bits == 32 && self.x86()) {
+            return [];
+        }
+        if bits == 32 || signed {
+            return format("signext");
+        }
+        format("zeroext")
+    }
+
+    /// cabi.rs's `vararg_ext`.
+    fn c_vararg_ext(self, t: i64) -> str<'static> {
+        match self.p.tys.ty(t) {
+            Type.Int(i) => if i.bits() == 32 && !self.x86() {
+                return "signext";
+            },
+            _ => {}
+        }
+        ""
+    }
+
+    /// cabi.rs's `direct_parts`: a struct of `size` bytes (at most 16) in
+    /// registers.
+    fn direct_parts(self, size: i64, sse0: bool, sse1: bool) -> [dyn]CPart {
+        var v: [dyn]CPart = [];
+        if self.x86() {
+            let first = if size < 8 { size } else { 8 };
+            v.push(CPart { ll: if sse0 { format("double") } else { format("i", first * 8) }, off: 0 });
+            if size > 8 {
+                v.push(CPart { ll: if sse1 { format("double") } else { format("i", (size - 8) * 8) }, off: 8 });
+            }
+            return v;
+        }
+        if size <= 8 {
+            v.push(CPart { ll: format("i", size * 8), off: 0 });
+        } else {
+            // Kl has no 16-byte-aligned type, so never clang's i128.
+            v.push(CPart { ll: format("[2 x i64]"), off: 0 });
+        }
+        v
+    }
+
+    /// cabi.rs's `leaves`: the scalars of a value of type `t` at `offset`.
+    fn leaves(var self, t: i64, offset: i64, out: *[dyn]Leaf) {
+        match self.p.tys.ty(t) {
+            Type.Struct(id) => {
+                let offs = self.p.tys.field_offsets(id);
+                let ft = field_tys(&self.p.tys.structs[id]);
+                for i in 0..ft.len {
+                    self.leaves(ft[i], offset + lo(offs[i]), out);
+                }
+            }
+            Type.Array(e, n) => {
+                let size = lo(self.p.tys.size_align(e).size);
+                for i in 0..n as i64 {
+                    self.leaves(e, offset + i * size, out);
+                }
+            }
+            _ => out.push(Leaf { off: offset, f: t == types.F64 }),
+        }
+    }
+
+    /// The direct parts of struct `t` (`size` bytes).
+    fn c_direct_of(var self, t: i64, size: i64) -> [dyn]CPart {
+        var sse0 = false;
+        var sse1 = false;
+        if self.x86() {
+            var ls: [dyn]Leaf = [];
+            self.leaves(t, 0, &ls);
+            sse0 = sse_class(ls[..], 0);
+            sse1 = sse_class(ls[..], 1);
+        }
+        self.direct_parts(size, sse0, sse1)
+    }
+
+    /// cabi.rs's `classify`, of function `fid`'s signature (lower.rs's
+    /// `c_sig`).
+    fn c_sig(var self, fid: i64) -> CSig {
+        let x86 = self.x86();
+        let rt = self.p.funcs[fid].ret;
+        var ret = cpass(CK_VOID);
+        match self.p.tys.ty(rt) {
+            Type.Unit | Type.Never => {}
+            Type.Struct(_) => {
+                let size = lo(self.p.tys.size_align(rt).size);
+                if size <= 16 {
+                    ret = cpass(CK_DIRECT);
+                    ret.parts = self.c_direct_of(rt, size);
+                } else {
+                    ret = cpass(CK_SRET);
+                }
+            }
+            _ => {
+                ret = cpass(CK_SCALAR);
+                ret.ll = self.c_scalar_ll(rt);
+                ret.attr = self.c_ext(rt);
+            }
+        }
+        // x86_64: the integer and SSE (`xmm`) registers left for arguments.
+        var free = if ret.kind == CK_SRET { 5 } else { 6 };
+        var free_sse = 8;
+        var out: [dyn]CPass = [];
+        let np = self.p.funcs[fid].params.len;
+        for k in 0..np {
+            let local = self.p.funcs[fid].params[k];
+            let p = self.p.funcs[fid].locals[local].ty;
+            match self.p.tys.ty(p) {
+                Type.Struct(_) => {
+                    let sa = self.p.tys.size_align(p);
+                    let size = lo(sa.size);
+                    let align = sa.align;
+                    let a8 = if align > 8 { align } else { 8 };
+                    if size > 16 {
+                        var c = cpass(CK_INDIRECT);
+                        c.align = if x86 { a8 } else { 0 };
+                        out.push(c);
+                    } else {
+                        let parts = self.c_direct_of(p, size);
+                        var need_sse = 0;
+                        for j in 0..parts.len {
+                            if parts[j].ll[..] == "double" {
+                                need_sse += 1;
+                            }
+                        }
+                        let need = parts.len - need_sse;
+                        if x86 && (need > free || need_sse > free_sse) {
+                            // Not all of it fits in the registers left: all
+                            // of it goes on the stack.
+                            var c = cpass(CK_INDIRECT);
+                            c.align = a8;
+                            out.push(c);
+                        } else {
+                            free = if need > free { 0 } else { free - need };
+                            free_sse = if need_sse > free_sse { 0 } else { free_sse - need_sse };
+                            var c = cpass(CK_DIRECT);
+                            c.parts = parts;
+                            out.push(c);
+                        }
+                    }
+                }
+                Type.F64 => {
+                    if free_sse > 0 {
+                        free_sse -= 1;
+                    }
+                    var c = cpass(CK_SCALAR);
+                    c.ll = self.c_scalar_ll(p);
+                    c.attr = self.c_ext(p);
+                    out.push(c);
+                }
+                _ => {
+                    if free > 0 {
+                        free -= 1;
+                    }
+                    var c = cpass(CK_SCALAR);
+                    c.ll = self.c_scalar_ll(p);
+                    c.attr = self.c_ext(p);
+                    out.push(c);
+                }
+            }
+        }
+        CSig { params: out, ret: ret }
+    }
+
+    /// lower.rs's `c_decl_parts`.
+    fn c_decl_parts(var self, fid: i64, sig: *const CSig) -> CDecl {
+        var params: [dyn]String = [];
+        var ret: String = [];
+        let k = sig.ret.kind;
+        if k == CK_VOID {
+            ret = format("void");
+        } else if k == CK_SCALAR {
+            ret = if sig.ret.attr.len == 0 { sig.ret.ll.clone() } else { format(sig.ret.attr, " ", sig.ret.ll) };
+        } else if k == CK_DIRECT {
+            ret = direct_ty(sig.ret.parts[..]);
+        } else {
+            let rt = self.p.funcs[fid].ret;
+            let align = self.p.tys.size_align(rt).align;
+            let ll = self.llty(rt);
+            params.push(format("ptr sret(", ll, ") align ", align));
+            ret = format("void");
+        }
+        for i in 0..sig.params.len {
+            let pk = sig.params[i].kind;
+            if pk == CK_SCALAR {
+                let ps = &sig.params[i];
+                params.push(if ps.attr.len == 0 { ps.ll.clone() } else { format(ps.ll, " ", ps.attr) });
+            } else if pk == CK_DIRECT {
+                for j in 0..sig.params[i].parts.len {
+                    params.push(sig.params[i].parts[j].ll.clone());
+                }
+            } else if sig.params[i].align > 0 {
+                let local = self.p.funcs[fid].params[i];
+                let ll = self.llty(self.p.funcs[fid].locals[local].ty);
+                params.push(format("ptr byval(", ll, ") align ", sig.params[i].align));
+            } else {
+                params.push(format("ptr"));
+            }
+        }
+        CDecl { ret: ret, params: params }
+    }
+
+    /// The declaration of C function `fid` (`extern fn`), into `funcs`.
+    fn c_declare(var self, fid: i64, funcs: *String) {
+        let sig = self.c_sig(fid);
+        var d = self.c_decl_parts(fid, &sig);
+        if self.p.funcs[fid].variadic {
+            d.params.push(format("..."));
+        }
+        let sym = format(names.c_symbol(self.p.funcs[fid].name[..]));
+        append(funcs, "declare ", d.ret, " @", sym, "(", comma_join(d.params[..]), ") #0\n\n");
+    }
+
+    /// lower.rs's `export_wrapper`: the C function that an `export fn` is
+    /// to C, calling the Kl function.
+    fn export_wrapper(var self, fid: i64) -> String {
+        let sig = self.c_sig(fid);
+        let dp = self.c_decl_parts(fid, &sig);
+        let sym = format(names.c_symbol(self.p.funcs[fid].name[..]));
+        var g = Gen.new();
+        var header: [dyn]String = [];
+        var kl_args: [dyn]String = [];
+        var di = 0;
+        // The Kl function's hidden result pointer.
+        let rt = self.p.funcs[fid].ret;
+        var kl_ret: String = [];
+        if self.p.tys.is_aggregate(rt) {
+            if sig.ret.kind == CK_SRET {
+                header.push(format(dp.params[di], " %sret"));
+                di += 1;
+                kl_ret = format("%sret");
+            } else {
+                kl_ret = g.v();
+                append(&g.body, "alloca [2 x i64], align 8\n");
+            }
+        }
+        for k in 0..sig.params.len {
+            let local = self.p.funcs[fid].params[k];
+            let ty = self.p.funcs[fid].locals[local].ty;
+            let pk = sig.params[k].kind;
+            if pk == CK_SCALAR {
+                let n = format("%p", k);
+                header.push(format(dp.params[di], " ", n));
+                di += 1;
+                let ll = self.llty(ty);
+                kl_args.push(format(ll, " ", n));
+            } else if pk == CK_DIRECT {
+                // The parts into memory: the Kl function takes the struct
+                // by address (its own copy).
+                let tmp = g.v();
+                append(&g.body, "alloca [2 x i64], align 8\n");
+                for j in 0..sig.params[k].parts.len {
+                    let n = format("%p", k, ".", j);
+                    header.push(format(dp.params[di], " ", n));
+                    di += 1;
+                    let at = g.v();
+                    append(&g.body, "getelementptr i8, ptr ", tmp, ", i64 ", sig.params[k].parts[j].off, "\n");
+                    append(&g.body, "  store ", sig.params[k].parts[j].ll, " ", n, ", ptr ", at, "\n");
+                }
+                kl_args.push(format("ptr ", tmp));
+            } else {
+                // The callee's own copy (x86_64 byval), or one the caller
+                // made for it (KlaussCPU).
+                let n = format("%p", k);
+                header.push(format(dp.params[di], " ", n));
+                di += 1;
+                kl_args.push(format("ptr ", n));
+            }
+        }
+        let callee = format("@", func_sym(&self.p.funcs[fid]));
+        var ops: [dyn]String = [];
+        if kl_ret.len > 0 {
+            ops.push(format("ptr ", kl_ret));
+        }
+        for i in 0..kl_args.len {
+            ops.push(kl_args[i].clone());
+        }
+        let opl = comma_join(ops[..]);
+        let rk = sig.ret.kind;
+        if rk == CK_SCALAR {
+            let r = g.v();
+            append(&g.body, "call ", sig.ret.ll, " ", callee, "(", opl, ")\n");
+            append(&g.body, "  ret ", sig.ret.ll, " ", r, "\n");
+        } else if rk == CK_DIRECT {
+            append(&g.body, "  call void ", callee, "(", opl, ")\n");
+            let v = gen_load_direct(&g, sig.ret.parts[..], kl_ret[..]);
+            append(&g.body, "  ret ", dp.ret, " ", v, "\n");
+        } else {
+            append(&g.body, "  call void ", callee, "(", opl, ")\n");
+            g.emit("ret void");
+        }
+        var out: String = [];
+        append(&out, "define ", dp.ret, " @", sym, "(", comma_join(header[..]), ") #0 {\nentry:\n", g.body, "}\n\n");
+        out
+    }
+
+    /// lower.rs's `c_call`: a call of C function `fid` (`extern fn`) with
+    /// C's calling convention.
+    fn c_call(var self, fid: i64, args: List, ret: i64) -> Val {
+        let sig = self.c_sig(fid);
+        let dp = self.c_decl_parts(fid, &sig);
+        let variadic = self.p.funcs[fid].variadic;
+        // A variadic function's type, for the call (milestone Q2): `i32
+        // (ptr, ...)`, the named parameters' LLVM types without attributes.
+        var fn_ty: String = [];
+        if variadic {
+            var ts: [dyn]String = [];
+            for i in 0..dp.params.len {
+                let p = dp.params[i][..];
+                if text.starts_with(p, "ptr ") {
+                    ts.push(format("ptr"));
+                } else {
+                    let n1 = trim_suffix(p, " signext");
+                    let n2 = trim_suffix(p[..n1], " zeroext");
+                    ts.push(format(p[..n2]));
+                }
+            }
+            ts.push(format("..."));
+            fn_ty = format(dp.ret, " (", comma_join(ts[..]), ")");
+        }
+        var di = 0;
+        var ops: [dyn]String = [];
+        var result: String = [];
+        if sig.ret.kind == CK_SRET {
+            result = self.alloca(ret, "ret");
+            ops.push(format(dp.params[di], " ", result));
+            di += 1;
+        }
+        let xs = self.p.hir.items(args);
+        let named = if xs.len < sig.params.len { xs.len } else { sig.params.len };
+        for k in 0..named {
+            let v = self.expr(xs[k]);
+            let at = self.ety(xs[k]);
+            let pk = sig.params[k].kind;
+            if pk == CK_SCALAR {
+                let s = v.s();
+                ops.push(format(dp.params[di], " ", s));
+                di += 1;
+            } else if pk == CK_DIRECT {
+                // The struct's bytes, read back as the parts.
+                let tmp = self.alloca_ll("[2 x i64]", "carg");
+                self.store(at, v, tmp[..]);
+                for j in 0..sig.params[k].parts.len {
+                    let a = self.vline();
+                    append(&self.f.body, "getelementptr i8, ptr ", tmp, ", i64 ", sig.params[k].parts[j].off, "\n");
+                    let x = self.vline();
+                    append(&self.f.body, "load ", sig.params[k].parts[j].ll, ", ptr ", a, "\n");
+                    ops.push(format(dp.params[di], " ", x));
+                    di += 1;
+                }
+            } else {
+                // A copy: C may change it (KlaussCPU), or copies it again
+                // (x86_64's byval).
+                let tmp = self.alloca(at, "carg");
+                self.store(at, v, tmp[..]);
+                ops.push(format(dp.params[di], " ", tmp));
+                di += 1;
+            }
+        }
+        // The values after a variadic function's named parameters, each a
+        // C scalar of its (promoted) type, as clang passes them.
+        for k in named..xs.len {
+            let v = self.expr(xs[k]).s();
+            let at = self.ety(xs[k]);
+            let ll = self.c_scalar_ll(at);
+            let ext = self.c_vararg_ext(at);
+            ops.push(if ext.len == 0 { format(ll, " ", v) } else { format(ll, " ", ext, " ", v) });
+        }
+        if self.f.terminated {
+            return Val.None; // an argument never completed
+        }
+        let sym = format(names.c_symbol(self.p.funcs[fid].name[..]));
+        let opl = comma_join(ops[..]);
+        let callee = if variadic { format(fn_ty, " @", sym) } else { format(dp.ret, " @", sym) };
+        let void_callee = if variadic { format(fn_ty, " @", sym) } else { format("void @", sym) };
+        let rk = sig.ret.kind;
+        if rk == CK_VOID || rk == CK_SRET {
+            self.line();
+            append(&self.f.body, "call ", void_callee, "(", opl, ")\n");
+            if rk == CK_VOID {
+                return Val.None;
+            }
+            return Val.M(result);
+        }
+        if rk == CK_SCALAR {
+            let r = self.vline();
+            append(&self.f.body, "call ", callee, "(", opl, ")\n");
+            return Val.S(r);
+        }
+        let r = self.vline();
+        append(&self.f.body, "call ", callee, "(", opl, ")\n");
+        let tmp = self.alloca_ll("[2 x i64]", "cret");
+        let parts = &sig.ret.parts;
+        if parts.len == 1 {
+            self.line();
+            append(&self.f.body, "store ", parts[0].ll, " ", r, ", ptr ", tmp, "\n");
+        } else {
+            for j in 0..parts.len {
+                let x = self.vline();
+                append(&self.f.body, "extractvalue ", dp.ret, " ", r, ", ", j, "\n");
+                let a = self.vline();
+                append(&self.f.body, "getelementptr i8, ptr ", tmp, ", i64 ", parts[j].off, "\n");
+                self.line();
+                append(&self.f.body, "store ", parts[j].ll, " ", x, ", ptr ", a, "\n");
+            }
+        }
+        Val.M(tmp)
+    }
+}
+
+/// cabi.rs's `sse_eightbytes`, eightbyte `k`: is every scalar in it an
+/// f64 (and is there one)?
+fn sse_class(ls: []const Leaf, k: i64) -> bool {
+    var any = false;
+    for i in 0..ls.len {
+        if ls[i].off / 8 == k {
+            if !ls[i].f {
+                return false;
+            }
+            any = true;
+        }
+    }
+    any
+}
+
+/// lower.rs's `load_direct`: a struct's parts from memory at `tmp` into one
+/// value.
+fn gen_load_direct(g: *Gen, parts: []const CPart, tmp: str) -> String {
+    if parts.len == 1 {
+        let r = g.v();
+        append(&g.body, "load ", parts[0].ll, ", ptr ", tmp, "\n");
+        return r;
+    }
+    let ty = direct_ty(parts);
+    var v = format("poison");
+    for j in 0..parts.len {
+        let at = g.v();
+        append(&g.body, "getelementptr i8, ptr ", tmp, ", i64 ", parts[j].off, "\n");
+        let x = g.v();
+        append(&g.body, "load ", parts[j].ll, ", ptr ", at, "\n");
+        let w = g.v();
+        append(&g.body, "insertvalue ", ty, " ", v, ", ", parts[j].ll, " ", x, ", ", j, "\n");
+        v = w;
+    }
+    v
 }
