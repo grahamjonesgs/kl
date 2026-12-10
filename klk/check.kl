@@ -4898,6 +4898,12 @@ impl Ck {
     /// `Dev.reg`): what a later step does, or a number's constant here.
     /// None: an ordinary value.
     fn type_base(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+        // `E.<A>.V`, `Self.V` of a generic enum.
+        if !self.name_is_plain(base) {
+            if let Some(ve) = self.variant_enum(base, field) {
+                return Some(self.variant(ve, field, false, ast.List { start: 0, len: 0 }, base, expected, span));
+            }
+        }
         let n = match self.ast_kind(base) {
             ast.ExprKind.Name(n) => n,
             ast.ExprKind.TypeArgs(_, _) => {
@@ -9161,11 +9167,6 @@ impl Ck {
             return self.float_method(b, bspan, m, args, span);
         }
         if let Some(o) = owner_of(&self.g.tys, bt) {
-            let generic = if names.owner_is_enum(o) {
-                self.g.tys.enums[names.owner_id(o)].inst.is_some()
-            } else {
-                self.g.tys.structs[names.owner_id(o)].inst.is_some()
-            };
             // (An instance's methods are its template's.)
             let mk = hir.IdPair { a: self.template_owner(o), b: m.name };
             if let Some(fp) = self.g.methods.get(&mk) {
@@ -9323,6 +9324,9 @@ impl Ck {
 
     fn path_pend(var self, base: i64, m: ast.Ident) -> Option<String> {
         if self.typed_assoc(base, m).is_some() {
+            return None;
+        }
+        if self.variant_enum(base, m).is_some() {
             return None;
         }
         match self.ast_kind(base) {
@@ -13893,14 +13897,40 @@ impl Ck {
     /// or its "no variant" message; None: another step's (a function, a
     /// constant, a trait's: c's) or not an enum.
     fn variant_enum(var self, base: i64, field: ast.Ident) -> Option<i64> {
-        let ast.ExprKind.Name(n) = self.ast_kind(base) else { return None };
-        if self.lookup(n).is_some() {
-            return None;
+        // (`E.<A>.V` and a generic `impl`'s `Self.V`: klc's `enum_name`,
+        // the generic enum's; the SH2c1 built review's MINOR 1. `.<A>` on
+        // an enum that isn't generic stays c's.)
+        var plain = false;
+        if let ast.ExprKind.Name(n0) = self.ast_kind(base) {
+            plain = self.text(n0) != "Self";
         }
-        let nsv = format(self.text(n));
-        let k = self.g.key_sym(nsv[..], self.ast_span(base));
-        let Some(ep) = self.g.enum_ids.get(&k) else { return None };
-        let eid = *ep;
+        var eid = 0;
+        if plain {
+            let ast.ExprKind.Name(n) = self.ast_kind(base) else { return None };
+            if self.lookup(n).is_some() {
+                return None;
+            }
+            let nsv = format(self.text(n));
+            let k = self.g.key_sym(nsv[..], self.ast_span(base));
+            let Some(ep) = self.g.enum_ids.get(&k) else { return None };
+            eid = *ep;
+        } else {
+            let Some((is_enum, id)) = self.lookup_type_name(base) else { return None };
+            if !is_enum || self.g.tys.enums[id].params.len == 0 {
+                return None;
+            }
+            eid = id;
+            var named = false;
+            let fname0 = format(self.text(field.name));
+            for v in self.g.tys.enums[eid].variants.iter() {
+                if v.name == fname0 {
+                    named = true;
+                }
+            }
+            if !named {
+                return None;
+            }
+        }
         let o = eid * 2 + 1;
         let mk = hir.IdPair { a: o, b: field.name };
         if self.g.methods.get(&mk).is_some() {
@@ -14598,7 +14628,7 @@ impl Ck {
             }
         }
         if missing.len > 0 {
-            if str_has(what, "$") {
+            if contains(what, "$") {
                 // (J's library's names as written, `shown_j`: d's.)
                 self.pending("d");
                 return None;
@@ -14658,7 +14688,9 @@ impl Ck {
         }
         var ok = true;
         for i in 0..gens.len {
-            ok = ok && self.arg_bounds_in(gens[i], targs[i], name[..], subs[..], span);
+            // (Every parameter's, as klc's `&=`: the SH2c1 built review's
+            // MAJOR 2.)
+            ok = self.arg_bounds_in(gens[i], targs[i], name[..], subs[..], span) && ok;
         }
         if !ok {
             return false;
@@ -14741,7 +14773,7 @@ impl Ck {
                 types.Why.ImplBound(_, _, _) => true,
                 _ => false,
             };
-            if ib || self.bound_text_later(*b) {
+            if ib || self.bound_text_later(*b, t) {
                 self.pending("c");
                 return false;
             }
@@ -14780,15 +14812,42 @@ impl Ck {
 
     /// Is a bound error's text one SH2c1 doesn't port: a hidden prelude
     /// trait's note, a method's own `where` note, an `impl`'s bounds?
-    fn bound_text_later(var self, b: i64) -> bool {
+    fn bound_text_later(var self, b: i64, t: i64) -> bool {
         let l = self.g.tys.traits.lang;
-        if is_some_eq(l.from, b) || is_some_eq(l.into, b) || is_some_eq(l.try_from, b) || is_some_eq(l.try_into, b) || is_some_eq(l.iterator, b) || is_some_eq(l.from_iterator, b) || is_some_eq(l.double_ended, b) {
+        if l.from == Some(b) || l.into == Some(b) || l.try_from == Some(b) || l.try_into == Some(b) || l.iterator == Some(b) || l.from_iterator == Some(b) || l.double_ended == Some(b) {
             return true;
         }
-        // (`own_where_note`: a method's own `where`, which klk pends c.)
+        // (`own_where_note`'s note: `t` is the type of a method's own
+        // `where`, SH2c2's. The SH2c1 built review's MAJOR 1: keyed on any
+        // function's own `where` before, true in every program.)
+        self.own_where_ty(t)
+    }
+
+    /// klc's `own_where_note_ty` condition: `t`, a method's own copies of
+    /// shared parameters mapped back to those, is the type of some
+    /// function's own `where` (`own_wheres`: its local bounds' parameters
+    /// and its local assumptions' types).
+    fn own_where_ty(var self, t: i64) -> bool {
+        var ps: [dyn]i64 = [];
+        self.g.tys.params_in(t, &ps);
+        var back: [dyn]Sub = [];
+        for p in ps.iter() {
+            if let Some(o) = self.g.tys.params[*p].copy_of {
+                let ot = self.g.tys.mk(Type.Param(o));
+                back.push(Sub { p: *p, t: ot });
+            }
+        }
+        let u = if back.len == 0 { t } else { self.g.tys.subst(t, back[..]) };
         for f in self.g.funcs.iter() {
-            if f.local_bounds.len > 0 {
-                return true;
+            for x in f.local_bounds.iter() {
+                if x.ty == u {
+                    return true;
+                }
+            }
+            for x in f.local_assumptions.iter() {
+                if x.ty == u {
+                    return true;
+                }
             }
         }
         false
@@ -14975,6 +15034,14 @@ impl Ck {
             return Some(o);
         }
         None
+    }
+
+    /// Is `e` a name other than `Self`?
+    fn name_is_plain(self, e: i64) -> bool {
+        match self.ast_kind(e) {
+            ast.ExprKind.Name(n) => self.text(n) != "Self",
+            _ => false,
+        }
     }
 
     /// `instance_of`: the id of `t` when it is an instance of (or is) the
@@ -15182,25 +15249,6 @@ fn builtin_code(b: types.Builtin) -> i64 {
     }
 }
 
-fn is_some_eq(o: Option<i64>, x: i64) -> bool {
-    match o {
-        Some(v) => v == x,
-        None => false,
-    }
-}
-
-fn str_has(s: str, sub: str) -> bool {
-    if sub.len > s.len {
-        return false;
-    }
-    for i in 0..s.len - sub.len + 1 {
-        if s[i..i + sub.len] == sub {
-            return true;
-        }
-    }
-    false
-}
-
 /// Do two parameters belong to one list (`ParamOf` equal)?
 fn same_param_of(a: types.ParamOf, b: types.ParamOf) -> bool {
     match a {
@@ -15295,7 +15343,7 @@ impl Ck {
                 }
                 continue;
             }
-            if is_some_eq(l.from, t) || is_some_eq(l.into, t) || is_some_eq(l.try_from, t) || is_some_eq(l.try_into, t) || is_some_eq(l.iterator, t) || is_some_eq(l.from_iterator, t) || is_some_eq(l.double_ended, t) {
+            if l.from == Some(t) || l.into == Some(t) || l.try_from == Some(t) || l.try_into == Some(t) || l.iterator == Some(t) || l.from_iterator == Some(t) || l.double_ended == Some(t) {
                 let k = diag.shown_key(self.g.tys.traits.defs[t].name[..]);
                 if !self.g.hides_prelude(m, k[..]) {
                     out.push(t);
@@ -15348,7 +15396,7 @@ impl Ck {
             return false;
         }
         let l = self.g.tys.traits.lang;
-        if is_some_eq(l.into, t) || is_some_eq(l.try_into, t) || is_some_eq(l.from, t) {
+        if l.into == Some(t) || l.try_into == Some(t) || l.from == Some(t) {
             return true;
         }
         if is_param {
@@ -15400,10 +15448,10 @@ impl Ck {
     /// Is `m` one of J's or E's methods of trait `t` (found last)?
     fn j_method(self, t: i64, m: str) -> bool {
         let l = self.g.tys.traits.lang;
-        if is_some_eq(l.iterator, t) && (jlib.iter_method(m) || m == "collect" || m == "partition" || m == "unzip") {
+        if l.iterator == Some(t) && (jlib.iter_method(m) || m == "collect" || m == "partition" || m == "unzip") {
             return true;
         }
-        is_some_eq(l.double_ended, t) && (m == "next_back" || m == "rev" || m == "nth_back" || m == "rfind" || m == "rfold")
+        l.double_ended == Some(t) && (m == "next_back" || m == "rev" || m == "nth_back" || m == "rfind" || m == "rfold")
     }
 
     /// `receiver_levels`: the types a receiver of type `t` may be the
@@ -15467,7 +15515,7 @@ impl Ck {
             // program has a trait of its own with that method, the
             // missing-bound error; else that the argument isn't a function.
             let t = cands[0].a;
-            if is_some_eq(self.g.tys.traits.lang.iterator, t) {
+            if self.g.tys.traits.lang.iterator == Some(t) {
                 let fa = if mname == "fold" || mname == "scan" { 1 } else if jlib.iter_method(mname[..]) { 0 } else { -1 };
                 if fa >= 0 && fa < args.len && self.not_a_function(self.ids_at(args, fa)) {
                     var own_trait = false;
@@ -15563,7 +15611,7 @@ impl Ck {
             // (`fn_trait_named`'s message: SH2c2's.)
             return self.pend_args("c", args, span);
         }
-        if is_some_eq(l.iterator, t) && (tmname == "collect" || tmname == "partition" || tmname == "unzip") {
+        if l.iterator == Some(t) && (tmname == "collect" || tmname == "partition" || tmname == "unzip") {
             // (E's `collect` and its kin: collect.rs, SH2d's; a view among
             // its types meets plainargs.rs's admission first, R1's c.
             // Decided by Claude, for Graham to review.)
@@ -15575,7 +15623,7 @@ impl Ck {
             }
             return self.pend_args(if views { "c" } else { "d" }, args, span);
         }
-        let var_self = (is_some_eq(l.iterator, t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (is_some_eq(l.double_ended, t) && (tmname == "nth_back" || tmname == "rfind"));
+        let var_self = (l.iterator == Some(t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (l.double_ended == Some(t) && (tmname == "nth_back" || tmname == "rfind"));
         if var_self {
             // (`j_temp`: a temporary for J's `var self` methods: SH2c2's.)
             return self.pend_args("c", args, span);

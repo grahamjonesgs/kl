@@ -336,7 +336,18 @@ CLOSURE = re.compile(rb'(?:[(,=:\[{]|\breturn|\bmove|\bbox)\s*\|')
 B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
 B2_BODY = re.compile(rb'(?m)\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
                      rb'|(?:[=,:\[({;]|^)\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b|(?<=[\w)\]])\?|\bfor\b[^{\n]*\.\.')
-FN_BOUND_SIG = re.compile(rb'\bFn(?:Mut|Once)?\s*\(')
+FN_BOUND_GEN = re.compile(rb'\b(\w+)\s*:\s*(?:\w+\s*\+\s*)*Fn(?:Mut|Once)?\s*\(')
+
+
+def fn_bound_called(sig, body):
+    """Does `body` call a parameter whose type `sig` bounds by `Fn`,
+    `FnMut` or `FnOnce` (`f: F` with `F: Fn(..)`, or `f: impl Fn(..)`)?"""
+    gens = set(FN_BOUND_GEN.findall(sig))
+    ps = set()
+    for p, ty in re.findall(rb'[(,]\s*(?:var\s+)?(\w+)\s*:\s*(impl\s+Fn|\w+)', sig):
+        if ty.startswith(b'impl') or ty in gens:
+            ps.add(p)
+    return any(re.search(rb'(?<![\w.])' + re.escape(p) + rb'\s*(?:\(|\.\s*call\s*\()', body) for p in ps)
 # `wait`, `critical` (SH4b's).
 SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 
@@ -574,11 +585,13 @@ def source_tags(text):
             out[k] = out.get(k, set()) | {'d'}
         if D_METHOD_CALL.search(src[brace:c]) or (comb_rx and comb_rx.search(src[brace:c])):
             out[k] = out.get(k, set()) | {'d'}
-        # (A function with an `Fn`-family bound calls or passes on a function
-        # value through it: closures.rs's, d's, where klc's refusal of
-        # what follows leaves `{error}`. Decided by Claude, for Graham to
-        # review; SH2c1's run: closures_result's `cell`.)
-        if FN_BOUND_SIG.search(src[b:brace]):
+        # (A function that calls a parameter through its `Fn`-family bound,
+        # closures.rs's, d's, where klc's HIR is `{error}`: klc's refusal of
+        # what holds the call leaves no closure tag. Decided by Claude, for
+        # Graham to review; its one user is tests/fail/closures_result.kl's
+        # `cell`. The SH2c1 built review's MINOR 3 narrowed it from any
+        # signature with an `Fn` bound.)
+        if '{error}' in t and fn_bound_called(src[b:brace], src[brace:c]):
             out[k] = out.get(k, set()) | {'d'}
         # (An `impl`'s methods: `impl#N` is the `impl`'s offset, and its
         # header is part of their signatures.)

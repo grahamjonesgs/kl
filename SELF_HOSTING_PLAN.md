@@ -929,8 +929,9 @@ SH2c-2 d3e39b7, all in check.kl's last two `impl Ck` blocks.
   generic `impl` too), generic variants (written `.<A>` or `Self.`, or inferred) and patterns of
   generic structs and enums (`instance_of`).
 - **`pending` keeps the earliest step** of those given, not the first given: klc's refusal can
-  come after a later step's construct klk met first (`Cell { v: f() }`: c's type-argument
-  admission after d's closure call).
+  come after a later step's construct klk met first. (The built review: it decides no verdict in
+  the corpus yet; `Cell { v: f() }`, named here first, pends d under either rule, since the
+  literal's `infer` sees `{error}` and stops; that case needs tags.py's `Fn`-call d tag.)
 - **Decisions for Graham** (decided by Claude, for Graham to review):
   - pending **c**: two or more trait candidates; a call through an `Fn`-family bound (the
     `fn_trait_named` message is SH2c2's); `any`/`all`/`find`/... with `var self`; a generic
@@ -959,6 +960,47 @@ SH2c-2 d3e39b7, all in check.kl's last two `impl Ck` blocks.
 - **The oracle at SH2c-2** (`--coverage-exit`, all forms): 57,951 comparisons, all equal; hir
   754,802 functions the same, 0 differ, **0 pending wrongly**, pending SH4b 1,422, c 46,659,
   d 87,649 (c was 319,062 at SH2b2); message sites: none missing.
+
+### SH2c1-fix (the built review, 2026-12-10)
+
+The review (~/.cache/kl-sh2c1-review/review.md): BLOCKER 0, MAJOR 2, MINOR 3, NIT 2; 21 mutants,
+17 killed, 3 survivors (E, G, I), 1 equivalent; verdict approve after MAJORs 1 and 2. Built on
+`sh2c1-fix` from 5c4923d.
+
+- **MAJOR 1:** `bound_text_later` pended c whenever any function of the program had its own
+  `where`, and the prelude's `Iterator::max`/`min` have one: every unmet bound at a call pended,
+  and the ported bound messages were never compared (mutant E survived). It is now klc's
+  condition (`own_where_ty`, `own_where_note_ty`'s): `t`, a method's copies of shared parameters
+  mapped back, is the type of some function's local bound or local assumption. Mutant E (the
+  message's text changed) now fails on tests/fail/generics_bounds.kl and bound_note_span.kl.
+- **MAJOR 2:** `check_bounds` stopped at the first parameter with an unmet bound; it checks every
+  one now (`ok = self.arg_bounds_in(..) && ok`, klc's `&=`): the probe's `Cell::get` gets klc's two
+  errors. Edge file `sh2c1_bounds_each.kl` (edge.py `SH2C1_REVIEW`).
+- **MINOR 1:** a generic enum's variants written `E.<A>.V` or through a generic `impl`'s `Self.V`
+  reach `variant` (`variant_enum` takes klc's `enum_name` forms for a generic enum; `path_pend`
+  and `type_base` try it first). Edge file `sh2c1_variants_written.kl`, with a type-argument
+  count error; `.<A>` on an enum that isn't generic stays c's.
+- **MINOR 2** (recorded): the gate can't see c over-pending while `BUILT = 'b2'`: any pending c
+  passes where klc's HIR has a generic call. The review's tracing count of the decisive new
+  sites (own functions, tests/run, tests/fail, every review probe): c 1,025 (`storable_arg`
+  type arguments 362, an `Fn`-bounded parameter in `infer` 334 — `learn_fn_bound`, generic.rs's,
+  the largest deferral in SH2c1's own file — binding bounds 93, a view struct's own `impl` 77,
+  `Trait.m(...)` 36, a generic trait's method 27, a parameter's missing bound 23, a generic type
+  with views 18, E's collect with a view 11, `ImplBound` 7, ...), d 553 (a closure argument 546).
+  **SH2c2's built review sets `BUILT = 'c'` first**, so the c pends become failures (decided by
+  Claude, for Graham to review). Mutant G (a dropped receiver level, hidden by an old c pend)
+  is this blind spot.
+- **MINOR 3:** tags.py's `Fn` d tag is narrowed to a function whose klc HIR holds `{error}` and
+  whose body calls a parameter bounded by `Fn`/`FnMut`/`FnOnce` (`fn_bound_called`); its one user
+  is tests/fail/closures_result.kl's `cell`.
+- **NIT 1:** `str_has` is check.kl's own `contains` (lib/text.kl's can't be imported: check.kl
+  has a `contains` and locals named `text`, §1h items 20 and 29); `is_some_eq(o, x)` is `o == Some(x)`.
+  Kept, for SH2c2: `same_param_of` (a derived `PartialEq` on `types.ParamOf` and `Span` would
+  replace it) and `generic_head`'s packed `i64` (klc's `Option<(i64, i64)>`).
+- **NIT 2:** `path_call`'s unread `generic` is gone.
+- **Survivors:** E is killed (above); G is MINOR 2's blind spot, for `BUILT = 'c'`; I (the first
+  reason stands) decides nothing in the corpus (the review's check 1), left as it is.
+- GATE_FIX
 
 ## 20. SH3a0 as built (2026-12-09)
 
