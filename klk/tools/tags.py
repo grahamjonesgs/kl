@@ -336,6 +336,7 @@ CLOSURE = re.compile(rb'(?:[(,=:\[{]|\breturn|\bmove|\bbox)\s*\|')
 B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
 B2_BODY = re.compile(rb'(?m)\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
                      rb'|(?:[=,:\[({;]|^)\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b|(?<=[\w)\]])\?|\bfor\b[^{\n]*\.\.')
+FN_BOUND_SIG = re.compile(rb'\bFn(?:Mut|Once)?\s*\(')
 # `wait`, `critical` (SH4b's).
 SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
 
@@ -572,6 +573,12 @@ def source_tags(text):
         if CLOSURE.search(src[brace:c]):
             out[k] = out.get(k, set()) | {'d'}
         if D_METHOD_CALL.search(src[brace:c]) or (comb_rx and comb_rx.search(src[brace:c])):
+            out[k] = out.get(k, set()) | {'d'}
+        # (A function with an `Fn`-family bound calls or passes on a function
+        # value through it: closures.rs's, d's, where klc's refusal of
+        # what follows leaves `{error}`. Decided by Claude, for Graham to
+        # review; SH2c1's run: closures_result's `cell`.)
+        if FN_BOUND_SIG.search(src[b:brace]):
             out[k] = out.get(k, set()) | {'d'}
         # (An `impl`'s methods: `impl#N` is the `impl`'s offset, and its
         # header is part of their signatures.)
