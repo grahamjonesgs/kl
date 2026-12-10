@@ -245,9 +245,9 @@ def no_bodies(src):
 
 FN_RULES = [
     ('SH4b', re.compile(r'dyn |erased |\((?:Unsize|DynCall|RegRead|RegWrite|RegCompound|RegWait|Atomic|IrqDisable|IrqRestore|WaitShared|WaitPoll) |abi Intrinsic')),
-    ('d', re.compile(r'\{closure |"it\$"|::collect |::sort|\.sort')),
-    ('c', re.compile(r'\(AssocConst |\(Call :\S+ @\S+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :\S+ @\S+ \S+ <[^>]')),
-    ('b2', re.compile(r'\(Match |\(Variant |T\[(?:Option|Result)<|f64|\(Float|\(ForRange |Range(?:Inclusive)?<|S\[\(|\(Global |variadic true')),
+    ('d', re.compile(r'\{closure[ #]|\$prelude\.Fn(?:Mut|Once)?::call(?:_mut|_once)? |\$iter\.\w+_of |\$iter\.Bytes::of |"it\$"|::collect |::sort|\.sort')),
+    ('c', re.compile(r' tparams \[(?!\])|\bS\[(?!Range(?:Inclusive)?<)[^\]\[<(]*<|\(AssocConst |\(Call :.*? @\d+-\d+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :.*? @\d+-\d+ \S+ <[^>]| Formatter\(')),
+    ('b2', re.compile(r'\{:\(\) @0-0\} \((?:Panic|Print) :! |\(Block :\S+ @\S+ \{:\S+ @0-0 \[expr \(\S+ :! |"(?:lo|hi|step)\$" |\((?:Panic|Print) :! @\S+ (?:Panic\(\d+\) )?\(Str :str @\S+ "assertion failed|\(Match |\(Variant |T\[(?:Option|Result)<|f64|\(Float|\(ForRange |Range(?:Inclusive)?<|S\[\(|\(Global |variadic true')),
 ]
 
 
@@ -279,6 +279,9 @@ def fn_blocks(text):
 def fn_tags(text, trait_names):
     blocks = fn_blocks(text)
     handlers = {k for k, t in blocks if t == 'handler'}
+    # A call of a C variadic function (`variadic_args`, varargs.rs: b2's).
+    variadic = [k[1:-1] for k, t in blocks if t != 'handler' and ' variadic true ' in t.split('\n', 1)[0]]
+    vcall = re.compile(r'\(Call :.*? @\d+-\d+ (?:' + '|'.join(re.escape(v) for v in variadic) + r') <') if variadic else None
     res = []
     for k, t in blocks:
         if t == 'handler':
@@ -286,18 +289,356 @@ def fn_tags(text, trait_names):
         if ' digest ' in t.split('\n', 1)[0]:
             continue
         tags = set()
-        if k in handlers:
+        if k in handlers or re.match(r'^"(every(\.\d+)?|irq\..*)"$', k):
             tags.add('SH4b')
         if '{closure#' in k:
             tags.add('d')
         for step, rx in FN_RULES:
             if rx.search(t):
                 tags.add(step)
+        if vcall and vcall.search(t):
+            tags.add('b2')
         for m in re.finditer(r'\(Call :\S+ @\S+ (\S+?)::', t):
             if m.group(1) in trait_names:
                 tags.add('c')
         res.append((k, tags))
     return res
+
+
+# (Decided by Claude, for Graham to review.) A non-literal array length
+# (`[N]i64`, `[0; N]`, `[LIMITS.len]i64`) is folded in klc's HIR, so the
+# program's source says where one is: in a function's signature (klk's
+# signature is pending `const`, and so is every call of it) or its body
+# (a constant the checker folds, b2's).
+NAME_LEN_SIG = re.compile(rb'\[(?!\s*(?:\d\w*|dyn)?\s*\])')
+NAME_LEN_BODY = re.compile(rb'(?<![\w\])])\[\s*(?!dyn\s*\])[A-Za-z_][\w.]*\s*\](?=[A-Za-z_\[*(])|;\s*[A-Za-z_][\w.]*\s*\]')
+
+
+# A trait object in a signature klc refused (its types `{error}`): klk's
+# signature is pending SH4b (the sigs form gates that), and so its body.
+DYN_SIG = re.compile(rb'(?<![\w\[])dyn\s+[A-Za-z_(]')
+
+
+# `Self` outside an impl's own name (c's: generic and trait `Self`), and
+# closures (d's).
+# (`extend`'s and `extend_from_slice`'s library helpers: their type
+# arguments' refusals come from names.rs (U's rule), with no site tag; the
+# SH2b1 built review's MINOR 3.)
+C_BODY = re.compile(rb'\bSelf\b|\.\s*extend(?:_from_slice)?\s*\(')
+CLOSURE = re.compile(rb'(?:[(,=:\[{]|\breturn|\bmove|\bbox)\s*\|')
+
+
+# Option and Result, tuples (b2's): in a signature, or written in a body.
+B2_SIG = re.compile(rb'\b(?:Option|Result)\s*<|(?:->|:)\s*\([^)]*,')
+B2_BODY = re.compile(rb'(?m)\b(?:Some|None|Ok|Err)\b|\bassert(?:_eq|_ne)?\s*\(|\.(?:is_some|is_none|is_ok|is_err|unwrap\w*|expect|ok_or)\s*\('
+                     rb'|(?:[=,:\[({;]|^)\s*\((?:[^()]|\([^()]*\))*,|\w\.\d+\b|(?<=[\w)\]])\?|\bfor\b[^{\n]*\.\.')
+# `wait`, `critical` (SH4b's).
+SH4B_BODY = re.compile(rb'\bwait\s+(?:until|change)\b|\bcritical\s*\{')
+
+
+# The iterator and closure methods klk leaves to d (check.kl's D_METHODS):
+# a refused call of one leaves only `{error}` in klc's HIR.
+D_METHOD_CALL = re.compile(rb'\.(?:into_iter|iter|iter_mut|bytes|copied|cloned|sort\w*|retain|unzip|fetch_update|rev|next_back)\s*\(')
+
+
+def source_tags(text):
+    """The program's functions' tags from their source, for what klc's
+    HIR shows only as `{error}` when refused: b2 for a non-literal array
+    length in their signature or body (and their callers), `Option`,
+    `Result`, a tuple, a variant or a top-level variable; SH4b for a `dyn`
+    in their signature, `impl` or body; d for a D_METHODS call or a
+    closure; c for `Self`, a trait's method, an inherent constant or a
+    type with a user index. (Decided by Claude, for
+    Graham to review.)"""
+    m = re.match(r'file (\S+)\n', text)
+    if not m:
+        return {}
+    try:
+        src = open(os.path.join(REPO, m.group(1)), 'rb').read()
+    except OSError:
+        return {}
+    blocks = [(k, t) for k, t in fn_blocks(text) if t != 'handler']
+    # A program of several files (`DIR/main.kl`): its modules are beside it.
+    d = os.path.dirname(os.path.join(REPO, m.group(1)))
+    others = []
+    if os.path.basename(m.group(1)) == 'main.kl':
+        for x in sorted(os.listdir(d)):
+            if x.endswith('.kl') and x != 'main.kl':
+                try:
+                    others.append(open(os.path.join(d, x), 'rb').read())
+                except OSError:
+                    pass
+    main_src = src
+    src = b'\n'.join([src] + others)
+    # The program's enums (their variants, `E.V`) and top-level variables.
+    names = re.findall(rb'^(?:pub\s+)?(?:extern\s+)?(?:shared\s+)?(?:let|var|enum)\s+([A-Za-z_]\w*)', src, re.M)
+    b2_alts = [rb'(?<![\w.])(?:' + b'|'.join(re.escape(n) for n in names) + rb')\b'] if names else []
+    # A library enum's variants (`cpu.Sr.CYCLE`, klc's `table enum`), b2's:
+    # klc's HIR hides one under a call it refuses (`intrinsic_ok`, b1's,
+    # checks the arguments' values).
+    for en, vs in re.findall(r'^table enum \d+ EnumDef \{ name: "(?:[\w$]+\.)+(\w+)", .*?variants: \[(.*)$', text, re.M):
+        vn = re.findall(r'VariantDef \{ name: "(\w+)"', vs)
+        if vn:
+            b2_alts.append(rb'\b' + re.escape(en.encode()) + rb'\s*\.\s*(?:' + b'|'.join(re.escape(v.encode()) for v in vn) + rb')\b')
+    b2_names = re.compile(b'|'.join(b2_alts)) if b2_alts else None
+    # c's: the methods of traits (`x.m()` found through a trait), the
+    # inherent constants (`T.N`, globals `T::N`), the program's types
+    # with a user index (`impl Index`).
+    # (Not a name the program's own types have as an inherent function,
+    # `Shape::area`: such a call is b1's, the SH2b1 built review's MAJOR 2.)
+    inherent = {k.rsplit('::', 1)[1][:-1] for k, _ in blocks if re.fullmatch(r'"[A-Za-z_]\w*::\w+"', k)}
+    alts = [rb'\.\s*' + re.escape(m.encode()) + rb'\s*\(' for m in set(re.findall(r'^  method "(\w+)" ', text, re.M)) - inherent]
+    alts += [rb'\b' + re.escape(a.encode()) + rb'\s*\.\s*' + re.escape(b.encode()) + rb'\b'
+             for a, b in re.findall(r'^global \d+ "(?:[\w$]+\.)*(\w+)::(\w+)"', text, re.M)]
+    alts += [rb'\b' + re.escape(t) + rb'\b' for t in re.findall(rb'^impl(?:\s*<[^>]*>)?\s+(?:[\w.]*\.)?(?:Index|IndexMut)\b[^\n]*?\bfor\s+(\w+)', src, re.M)]
+    # Generic structs' literals (`W { .. }`) and generic functions' calls.
+    alts += [rb'(?<![\w.])' + re.escape(n) + rb'\s*(?:\.\s*<[^{;]*)?\{' for n in re.findall(rb'^(?:pub\s+)?struct\s+(\w+)\s*<', src, re.M)]
+    gen_fns = {k[1:-1] for k, t in blocks if re.search(r' tparams \[(?!\])', t.split('\n', 1)[0]) and re.fullmatch(r'"\w+"', k)}
+    alts += [rb'(?<![\w.])' + re.escape(n.encode()) + rb'\s*(?:\.\s*<|\()' for n in gen_fns]
+    # The operators of the ops traits the program implements.
+    for tr in set(re.findall(rb'^impl\b[^\n{]*?\b(?:ops\.)?(Add|Sub|Mul|Div|Rem|BitAnd|BitOr|BitXor|Shl|Shr|Neg|Not)(?:Assign)?\b', src, re.M)):
+        sym = {b'Add': b'+', b'Sub': b'-', b'Mul': b'*', b'Div': b'/', b'Rem': b'%', b'BitAnd': b'&', b'BitOr': b'|', b'BitXor': b'^',
+               b'Shl': b'<<', b'Shr': b'>>', b'Neg': b'-', b'Not': b'!'}[tr]
+        alts.append(re.escape(sym))
+    # `==` and `!=` with a user `PartialEq`, the order with a user
+    # `PartialOrd`/`Ord` (W's user_ops: c's).
+    if re.search(rb'^impl\b[^\n{]*?\bPartialEq\b', src, re.M):
+        alts.append(rb'==|!=')
+    if re.search(rb'^impl\b[^\n{]*?\b(?:PartialOrd|Ord)\b', src, re.M):
+        alts.append(rb' (?:<=|>=|<|>) ')
+    c_names = re.compile(b'|'.join(alts)) if alts else None
+    # A struct's field of a `dyn` type: the struct is pending SH4b in klk
+    # (klc's `{error}` when the trait is unknown), and so is a use of it.
+    dyn_fields = set()
+    for body in re.findall(rb'^(?:pub\s+)?struct\s+\w+[^{;\n]*\{([^}]*)\}', src, re.M):
+        dyn_fields |= set(re.findall(rb'(\w+)\s*:\s*[^,;]*?(?<![\w\[])dyn\s', body))
+    dyn_field_rx = re.compile(rb'\.\s*(?:' + b'|'.join(re.escape(f) for f in sorted(dyn_fields)) + rb')\b') if dyn_fields else None
+    sig_fns = set()
+    dyn_fns = set()
+    bodies = {}
+    out = {}
+    for k, t in blocks:
+        h = re.search(r' span (\d+)-(\d+) end (\d+)-(\d+) ', t.split('\n', 1)[0])
+        if not h:
+            continue
+        a, b, c = int(h.group(1)), int(h.group(2)), int(h.group(4))
+        name = k[1:-1].rsplit('.', 1)[-1].rsplit('::', 1)[-1]
+        src = main_src
+        shift = 0
+        if c > len(src) or src[a:b].decode(errors='replace') != name:
+            # Another module's function: its file is beside the program's,
+            # and the function's text is found by its name and length.
+            found = None
+            for text_ in others:
+                for fm in re.finditer(rb'\bfn\s+(' + re.escape(name.encode()) + rb')\b', text_):
+                    p_ = fm.start(1)
+                    if text_[p_ + (c - a) - 1:p_ + (c - a)] == b'}':
+                        found = (text_, p_)
+                        break
+                if found:
+                    break
+            if not found:
+                continue
+            src, shift = found[0], found[1] - a
+            a, b, c = a + shift, b + shift, c + shift
+        brace = src.find(b'{', b, c)
+        if brace < 0:
+            continue
+        if NAME_LEN_SIG.search(src[b:brace]):
+            sig_fns.add(k[1:-1])
+            out[k] = {'b2'}
+        elif NAME_LEN_BODY.search(src[brace:c]):
+            out[k] = {'b2'}
+        if B2_SIG.search(src[b:brace]) or B2_BODY.search(src[brace:c]) or (b2_names and b2_names.search(src[brace:c])):
+            out[k] = out.get(k, set()) | {'b2'}
+        if C_BODY.search(src[brace:c]) or (c_names and c_names.search(src[a:c])):
+            out[k] = out.get(k, set()) | {'c'}
+        if CLOSURE.search(src[brace:c]):
+            out[k] = out.get(k, set()) | {'d'}
+        if D_METHOD_CALL.search(src[brace:c]):
+            out[k] = out.get(k, set()) | {'d'}
+        # (An `impl`'s methods: `impl#N` is the `impl`'s offset, and its
+        # header is part of their signatures.)
+        im = re.match(r'"impl#(\d+)::', k)
+        ih = b''
+        if im and 0 <= int(im.group(1)) + shift < len(src):
+            o = int(im.group(1)) + shift
+            e = src.find(b'{', o)
+            ih = src[o:e] if e > 0 else b''
+        if DYN_SIG.search(src[b:brace]):
+            dyn_fns.add(k[1:-1])
+        if DYN_SIG.search(src[b:c]) or DYN_SIG.search(ih) or SH4B_BODY.search(src[brace:c]) or (dyn_field_rx and dyn_field_rx.search(src[brace:c])):
+            out[k] = out.get(k, set()) | {'SH4b'}
+        bodies[k] = src[brace:c]
+    # A call of a function whose signature is pending SH4b is pending too.
+    plain = [f for f in dyn_fns if re.fullmatch(r'\w+', f)]
+    if plain:
+        rx = re.compile(rb'(?<![\w.])(?:' + b'|'.join(re.escape(f.encode()) for f in plain) + rb')\s*\(')
+        for k, body in bodies.items():
+            if rx.search(body):
+                out[k] = out.get(k, set()) | {'SH4b'}
+    if sig_fns:
+        call = re.compile(r'\((?:Call|FuncRef) :.*? @\d+-\d+ (' + '|'.join(re.escape(f) for f in sig_fns) + r') <')
+        for k, t in blocks:
+            if call.search(t):
+                out[k] = out.get(k, set()) | {'b2'}
+    return out
+
+
+# ---- the functions' diagnostics' sites (SH2b1) ---------------------------------------
+
+# (Decided by Claude, for Graham to review.) A refused use of a later
+# step's feature leaves no trace in the HIR (an error expression), so a
+# function is also tagged by where klc made the diagnostics pushed while it
+# was checked (`items`, `sites`): a later step's file, or one of check.rs's
+# functions that a later step ports.
+SITE_FILES = {
+    'src/check/coverage.rs': 'b2', 'src/check/option.rs': 'b2', 'src/check/float.rs': 'b2',
+    'src/check/ranges.rs': 'b2', 'src/check/range_values.rs': 'b2', 'src/check/tuples.rs': 'b2',
+    'src/check/assert.rs': 'b2', 'src/check/varargs.rs': 'b2', 'src/check/c_globals.rs': 'b2',
+    'src/check/generic.rs': 'c', 'src/check/traits.rs': 'c', 'src/check/user_ops.rs': 'c',
+    'src/check/convert.rs': 'c', 'src/check/plainargs.rs': 'c', 'src/check/callonly.rs': 'c',
+    'src/check/viewparams.rs': 'c',
+    'src/check/closures.rs': 'd', 'src/check/combinators.rs': 'd', 'src/check/iter_for.rs': 'd',
+    'src/check/collect.rs': 'd', 'src/check/sorts.rs': 'd',
+    'src/check/dyn_.rs': 'SH4b', 'src/names/dyntrait.rs': 'SH4b',
+}
+# (The SH2b1 built review's MAJOR 1.) Files SH2b1 ported in part: b1's
+# functions' sites are b1's (no tag); the rest, by function, a later
+# step's. dyn_methods.rs is milestone E's `[dyn]T` methods: b1 up to the
+# library helpers' calls (from `fid.expect`), c's after. cdata.rs: b1's
+# `union_access`, `bit_fits` and `bitfield_no_view`; `union_compare`
+# (`==` on a union) b2's.
+PART_FILES = {
+    'src/check/dyn_methods.rs': ('let fid = fid.expect("a helper");', 'c'),
+}
+PART_FNS = {
+    'src/check/cdata.rs': {'union_compare': 'b2', 'holds_union': 'b2'},
+}
+_part_lines = {}
+
+
+def _file_lines(f):
+    if f not in _part_lines:
+        try:
+            _part_lines[f] = open(os.path.join(REPO, f)).read().split('\n')
+        except OSError:
+            _part_lines[f] = []
+    return _part_lines[f]
+
+
+def _fn_at(f, line):
+    name = None
+    for n, l in enumerate(_file_lines(f), 1):
+        if n > line:
+            break
+        m = re.match(r'^\s*(?:pub(?:\(\w+\))? )?fn ([a-z_0-9]+)', l)
+        if m:
+            name = m.group(1)
+    return name
+
+
+# A refusal's operand type in klc's message is built in (`i64`, `str`,
+# `[]u8`, `*T`, ...): b1's own refusal, not a user type's operators (c's).
+BUILTIN_SHOWN = re.compile(r'^(?:[iu](?:8|16|32|64|128)|isize|usize|bool|str|f64|String|Formatter|\(|\[|\*|!|\{error\})')
+# check.rs's functions a later step ports (the rest are b1's).
+CHECK_FNS = {
+    'b2': ['pattern', 'struct_pattern', 'range_pattern', 'bind_name', 'match_expr', 'let_else', 'variant', 'find_variant',
+           'bare_variant', 'enum_name', 'const_global', 'const_value_ok', 'const_deps_first', 'global',
+           'int_const', 'array_len', 'length_ok', 'len_in_range', 'fold_const', 'c_global', 'tuple', 'range',
+           'if_let', 'while_let', 'try_expr'],
+    'c': ['assoc_call', 'method_value', 'trait_call', 'type_args_value', 'qualified_value', 'trait_compound',
+          'implicit_call_ok', 'targs_ok'],
+    'd': ['closure', 'for_loop_iter'],
+    'SH4b': ['wait_change', 'atomic', 'atomic_orders', 'ordering_const', 'reg_write', 'reg_read', 'reg_path',
+             'find_reg', 'check_linux', 'trigger', 'write_value', 'warn_consuming', 'critical',
+             'handler_body', 'misaligned', 'misaligned_no_view', 'shared_root', 'dyn_block', 'dyn_closure_hint'],
+}
+_check_map = None
+
+
+_check_lines = None
+
+
+def check_line(line):
+    """src/check.rs's line `line` (from 1)."""
+    global _check_lines
+    if _check_lines is None:
+        _check_lines = open(os.path.join(REPO, 'src/check.rs')).read().split('\n')
+    return _check_lines[line - 1] if 0 < line <= len(_check_lines) else ''
+
+
+def check_fn_at(line):
+    """The check.rs function holding `line` (by `fn NAME` starts)."""
+    global _check_map
+    if _check_map is None:
+        _check_map = []
+        for n, l in enumerate(open(os.path.join(REPO, 'src/check.rs')), 1):
+            m = re.match(r'^\s*(?:pub(?:\(crate\))? )?fn ([a-z_0-9]+)', l)
+            if m:
+                _check_map.append((n, m.group(1)))
+    name = None
+    for n, f in _check_map:
+        if n > line:
+            break
+        name = f
+    return name
+
+
+def site_step(site, msg=''):
+    """A diagnostic's step from where klc made it (`site`) and its message
+    (`msg`)."""
+    f, _, ln = site.rpartition(':')
+    if f in SITE_FILES:
+        return SITE_FILES[f]
+    if f in PART_FILES and ln.isdigit():
+        mark, step = PART_FILES[f]
+        lines = _file_lines(f)
+        at = next((n for n, l in enumerate(lines, 1) if mark in l), None)
+        return step if at is not None and int(ln) > at else None
+    if f in PART_FNS and ln.isdigit():
+        return PART_FNS[f].get(_fn_at(f, int(ln)))
+    if f == 'src/check.rs' and ln.isdigit():
+        # A device register's refusals in b1's functions (`recv_not_place`'s
+        # "register" case): the register paths are SH4b's. So are views
+        # of `shared` and misaligned (packed) places.
+        ln_text = check_line(int(ln))
+        if 'a device register' in ln_text or 'misaligned_no_view(' in ln_text or 'shared_no_view(' in ln_text:
+            return 'SH4b'
+        # An operator refused on a type of the program's (or a type
+        # parameter): its message comes with user_ops.rs's helps (c's). On
+        # a built-in type it is b1's own refusal.
+        m = re.search(r"operator `[^`]*` can't be applied to (.*)$|^cannot \w+ a value of type (.*)$", msg)
+        if m:
+            t = m.group(1) or m.group(2)
+            return None if BUILTIN_SHOWN.match(t) else 'c'
+        # "has no method": reached when no trait's method was found either,
+        # and method lookup through traits is c's. ("has no field" is
+        # b1's.)
+        if 'has no method' in msg or re.search(r'has no function `\w+` here', msg):
+            return 'c'
+        fn = check_fn_at(int(ln))
+        for step, names in CHECK_FNS.items():
+            if fn in names:
+                return step
+    return None
+
+
+def fn_site_tags(text):
+    """Each function item's tags from its diagnostics' sites: {KEY: tags}."""
+    sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', text, re.M)}
+    k = text.find('\ndiagnostics\n')
+    e = text.find('\nrendered\n', k) if k >= 0 else -1
+    msgs = re.findall(r'^diag \S+ \S+ \w+ (.*)$', text[k:e] if k >= 0 else '', re.M)
+    out = {}
+    for lab, a, b in re.findall(r'^item fn (.*) (\d+) (\d+)$', text, re.M):
+        t = set()
+        for n in range(int(a), int(b)):
+            s = site_step(sites.get(n, ''), msgs[n] if n < len(msgs) else '')
+            if s:
+                t.add(s)
+        out[lab] = t
+    return out
 
 
 # ---- the run ------------------------------------------------------------------------

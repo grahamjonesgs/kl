@@ -348,6 +348,20 @@ REVIEW4 = {
 }
 FILES.update(REVIEW4)
 
+# The SH2b1 built review: MINOR 2, b1's constructs each alone in a file
+# (an int-to-bool cast, a loop variable's read-only report, `[]T as str`),
+# so a mutant of one fails the gate; MAJOR 2, a non-generic enum's own
+# function (`E.f()`, `E.f` as a value) next to a struct's.
+SH2B1 = {
+    'b1_cast_bool.kl': 'fn f(n: i64) -> bool {\n    n as bool\n}\nfn main() {\n    print(f(3), f(0), "\\n");\n}\n',
+    'b1_loop_var_write.kl': 'fn main() {\n    let a = [1, 2, 3];\n    for x in a {\n        x = 2;\n        x += 1;\n    }\n}\n',
+    'b1_slice_as_str.kl': 'fn main() {\n    let a: [2]i64 = [1, 2];\n    let s = a[..] as str;\n    let b: [2]u8 = [104, 105];\n    let t = b[..] as str;\n}\n',
+    'b1_enum_assoc.kl': ('enum Mode {\n    Fast,\n    Slow,\n}\nimpl Mode {\n    fn default_speed() -> i64 {\n        3\n    }\n}\n'
+                         'struct P {\n    x: i64,\n}\nimpl P {\n    fn zero() -> i64 {\n        0\n    }\n}\n'
+                         'fn main() {\n    let a = Mode.default_speed();\n    let b = P.zero();\n    let f = Mode.default_speed;\n    print(a + b + f(), "\\n");\n}\n'),
+}
+FILES.update(SH2B1)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
@@ -389,4 +403,19 @@ def write_all(dest):
 # The harness reports them apart, and fails if one stops differing (the
 # record would be stale).
 KNOWN = {
+    # (KF1 cleared huge*.kl and nest_pattern_25000.kl.) Three inputs
+    # deeper than klc's 512-level guard reaches (expression depth has no
+    # guard; a block-like match arm body and a postfix chain aren't
+    # counted): klc's parser takes them, klk's doesn't on its 64 MB stack
+    # (§1h item 21's family); and klc's checker itself aborts on them, "thread
+    # has overflowed its stack": a klc crash, for a klc fix stream (KF2),
+    # not klk's (the SH2b1 built review's MINOR 3 and MINOR 6; OPEN_ITEMS).
+    # deep30000.kl is an SH3a1 review probe, cm12000.kl and m12000.kl the
+    # SH3d1 review's.
+    ('ast', 'deep30000.kl'): "klk's stack: 64 MB doesn't take 30,000 left-nested `+` (deep10000.kl is equal), klc's parser does (§1h item 21's family)",
+    ('hir', 'deep30000.kl'): "a klc crash (KF2): klc's checker aborts (-6, its stack overflowed) on 30,000 left-nested `+`; klk segfaults (-11) too",
+    ('ast', 'cm12000.kl'): "klk's stack: 64 MB doesn't take a 12,000-long method chain, klc's parser does (§1h item 21's family)",
+    ('hir', 'cm12000.kl'): "a klc crash (KF2): klc's checker aborts (-6, its stack overflowed) on a 12,000-long method chain",
+    ('ast', 'm12000.kl'): "klk's stack: 64 MB doesn't take 12,000 nested `match`es, klc's parser does (§1h item 21's family)",
+    ('hir', 'm12000.kl'): "a klc crash (KF2): klc's checker aborts (-6, its stack overflowed) on 12,000 nested `match`es",
 }

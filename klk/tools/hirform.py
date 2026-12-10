@@ -1,0 +1,251 @@
+"""The oracle's `hir` form (SH2b1 on): hook A of `klc dump-hir --digest-builtin`
+against klk's, function by function.
+
+- Each function klk checks (not `pending`) must print klc's block exactly
+  (a built-in module's as the same digest).
+- A function klk leaves pending must be one whose klc tags (tags.py
+  `fn_tags`; a built-in module's from a full dump, by its digest) hold a
+  feature of that step or a later one (R2), and the step must be a later
+  one than the step being built (`BUILT`).
+- The diagnostics pushed while a function was checked (`items`, R3) are
+  compared for each function klk checks, in order, every field.
+- Globals, handlers, associated constants, the item passes and the tables
+  are b2's, SH4b's and SH2d's: not compared yet.
+"""
+import re
+import threading
+
+import tags
+
+# The step being built: klk may leave pending only later steps' reasons.
+BUILT = 'b1'
+QS = r'"(?:[^"\\]|\\.)*"'
+FN = re.compile(r'^fn (\d+) (' + QS + r')(.*)$')
+
+_digest_tags = {}
+_digest_base = {}
+_lock = threading.Lock()
+
+
+def parse(text):
+    """{id: (key, text, pending step or None)}, the diagnostics (one entry
+    per `diag` with its notes and helps), the items [(label, from, to)]."""
+    if isinstance(text, bytes):
+        text = text.decode(errors='replace')
+    lines = text.split('\n')
+    fns = {}
+    diags = []
+    items = []
+    part = 0
+    cur = None
+    for l in lines:
+        if part == 0:
+            if l == 'hook A':
+                part = 1
+            continue
+        if part == 1 or part == 5:
+            if l == 'diagnostics':
+                part = 2
+                cur = None
+                continue
+            if l == 'hook B' or part == 5:
+                # (Hook B is SH3's: what checking adds after hook A.)
+                part = 5
+                continue
+            m = FN.match(l)
+            if m:
+                rest = m.group(3)
+                pend = rest[len(' pending '):] if rest.startswith(' pending ') else None
+                cur = [m.group(2), [l], pend]
+                fns[int(m.group(1))] = cur
+            elif l.startswith('  ') and cur is not None:
+                cur[1].append(l)
+            else:
+                cur = None
+            continue
+        if part == 2:
+            if l == 'rendered':
+                part = 3
+                continue
+            if l.startswith('diag '):
+                diags.append([l])
+            elif l.startswith('  ') and diags:
+                diags[-1].append(l)
+            continue
+        if part == 3:
+            if l == 'items':
+                part = 4
+            continue
+        if part == 4:
+            if l.startswith('item '):
+                parts = l.split(' ')
+                items.append((' '.join(parts[1:-2]), int(parts[-2]), int(parts[-1])))
+            elif l == 'sites':
+                break
+    return {k: (v[0], '\n'.join(v[1]), v[2]) for k, v in fns.items()}, diags, items
+
+
+def fnv(b):
+    h = 0xcbf29ce484222325
+    for x in b:
+        h ^= x
+        h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def learn_digests(full_text):
+    """A full (no digest) klc dump: each function's digest -> its tags."""
+    if isinstance(full_text, bytes):
+        full_text = full_text.decode(errors='replace')
+    traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full_text, re.M))
+    tg = all_tags(full_text)
+    tb = all_tags(full_text, source=False)
+    for k, t in tags.fn_blocks(full_text):
+        if t == 'handler':
+            continue
+        d = f'{fnv((t + chr(10)).encode()):016x}'
+        with _lock:
+            _digest_tags[d] = tg.get(k, set())
+            _digest_base[d] = tb.get(k, set())
+
+
+def all_tags(text, source=True):
+    """Each function's tags (`fn_tags`, and its diagnostics' sites; and,
+    with `source`, its source's: `tags.source_tags`)."""
+    traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', text, re.M))
+    tg = dict(tags.fn_tags(text, {x[1:-1] for x in traits}))
+    for q, t in (tags.source_tags(text).items() if source else []):
+        if q in tg:
+            tg[q] = tg[q] | t
+    for key, t in tags.fn_site_tags(text).items():
+        q = '"' + key.replace('\\', '\\\\').replace('"', '\\"') + '"'
+        if q in tg:
+            tg[q] = tg[q] | t
+    return tg
+
+
+def digests_needed(klc_out, klk_out):
+    """The digests of klc's built-in functions klk leaves pending whose tags
+    aren't known yet."""
+    c, _, _ = parse(klc_out)
+    k, _, _ = parse(klk_out)
+    out = []
+    for i, (key, text, pend) in k.items():
+        if pend is None or i not in c:
+            continue
+        m = re.search(r' digest ([0-9a-f]{16})$', c[i][1].split('\n', 1)[0])
+        if m and m.group(1) not in _digest_tags:
+            out.append(m.group(1))
+    return out
+
+
+def compare(klc_out, klk_out, stats=None):
+    """The differences, as lines (empty: the same)."""
+    c, d1, it1 = parse(klc_out)
+    k, d2, it2 = parse(klk_out)
+    out = []
+    # (Decided by Claude, for Graham to review.) Closure bodies come after
+    # every function, numbered as klc checks them; one whose closure klc
+    # refuses isn't made. Until d, klk lists each closure of the source
+    # `pending d`, so closures are matched by name, and a klk closure
+    # pending d that klc didn't make is left out.
+    ck = {x[0]: i for i, x in c.items() if '{closure#' in x[0]}
+    kk = {x[0]: i for i, x in k.items() if '{closure#' in x[0]}
+    if ck or kk:
+        k2 = {i: x for i, x in k.items() if '{closure#' not in x[0]}
+        for name, j in kk.items():
+            if name in ck:
+                k2[ck[name]] = k[j]
+            elif k[j][2] != 'd':
+                k2[j if j not in c else max(list(c) + list(k)) + 1 + j] = k[j]
+        k = k2
+    full = klc_out.decode(errors='replace') if isinstance(klc_out, bytes) else klc_out
+    traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full, re.M))
+    tg = all_tags(full)
+    tb = all_tags(full, source=False)
+    checked = set()
+    st = stats if stats is not None else {}
+    for i in sorted(set(c) | set(k)):
+        x, y = c.get(i), k.get(i)
+        if x is None or y is None:
+            out.append(f'fn {i}:\n    klc: {x and x[1][:300]}\n    klk: {y and y[1][:300]}')
+            continue
+        if x[0] != y[0]:
+            out.append(f'fn {i}: klc names it {x[0]}, klk {y[0]}')
+            continue
+        head = x[1].split('\n', 1)[0]
+        dm = re.search(r' digest ([0-9a-f]{16})$', head)
+        if y[2] is not None:
+            why = y[2]
+            t = _digest_tags.get(dm.group(1)) if dm else tg.get(x[0])
+            st['pend'] = st.get('pend', 0) + 1
+            st['pend ' + why] = st.get('pend ' + why, 0) + 1
+            n0 = len(out)
+            if why not in tags.STEPS or tags.STEPS.index(why) <= tags.STEPS.index(BUILT):
+                out.append(f'fn {i} {x[0]}: pending {why}, not a later step than {BUILT}')
+            elif t is None:
+                out.append(f'fn {i} {x[0]}: pending {why}, and klc\'s tags are unknown')
+            elif not any(s in tags.later_or_equal(why) for s in t):
+                out.append(f'fn {i} {x[0]}: pending {why}, but its tags are {sorted(t) or "none"}')
+            else:
+                # (A measurement: a pending function that only its source's
+                # tags allow, `source_tags`' loosening.)
+                b = _digest_base.get(dm.group(1)) if dm else tb.get(x[0])
+                # (The SH2b1 built review's MINOR 5: how many carry their
+                # own step's tag among klc's HIR or site tags, not only a
+                # later one, so a drift towards loose passes shows.)
+                if why in (b or set()):
+                    st['exact'] = st.get('exact', 0) + 1
+                if not any(s in tags.later_or_equal(why) for s in (b or set())):
+                    st['src only'] = st.get('src only', 0) + 1
+                    st['src only ' + why] = st.get('src only ' + why, 0) + 1
+            if len(out) > n0:
+                st['bad pend'] = st.get('bad pend', 0) + 1
+            continue
+        st['fn'] = st.get('fn', 0) + 1
+        if dm:
+            st['digest'] = st.get('digest', 0) + 1
+        if x[1] != y[1]:
+            xl, yl = x[1].split('\n'), y[1].split('\n')
+            for n in range(max(len(xl), len(yl))):
+                a = xl[n] if n < len(xl) else None
+                b = yl[n] if n < len(yl) else None
+                if a != b:
+                    out.append(f'fn {i} {x[0]}, line {n}:\n    klc: {a and a[:500]}\n    klk: {b and b[:500]}')
+                    break
+            st['fn differ'] = st.get('fn differ', 0) + 1
+            continue
+        st['fn same'] = st.get('fn same', 0) + 1
+        checked.add(x[0])
+    # R3: each checked function's diagnostics (and their klc sites, for the
+    # coverage report: a site is reached when klk checked its function).
+    sites = {int(a): b for a, b in re.findall(r'^site (\d+) (\S+)$', full, re.M)}
+    reached = st.setdefault('sites', set()) if stats is not None else set()
+    i1 = {lab: (a, b) for lab, a, b in it1}
+    i2 = {lab: (a, b) for lab, a, b in it2}
+    # (The SH2b1 built review's NIT 4: R3 compares a function item's
+    # diagnostics only. klk's diagnostics outside every item are counted,
+    # so a misattributed one shows.)
+    inside = set()
+    for a_, b_ in i2.values():
+        inside.update(range(a_, b_))
+    st['diag outside'] = st.get('diag outside', 0) + sum(1 for n in range(len(d2)) if n not in inside)
+    for key in sorted(checked):
+        lab = 'fn ' + key[1:-1].replace('\\"', '"').replace('\\\\', '\\')
+        r1, r2 = i1.get(lab), i2.get(lab)
+        xs = d1[r1[0]:r1[1]] if r1 else []
+        ys = d2[r2[0]:r2[1]] if r2 else []
+        if r1 and xs == ys:
+            for n in range(r1[0], r1[1]):
+                if n in sites:
+                    reached.add(sites[n])
+        st['diag'] = st.get('diag', 0) + len(xs)
+        if xs != ys:
+            st['diag differ'] = st.get('diag differ', 0) + 1
+            for n in range(max(len(xs), len(ys))):
+                a = xs[n] if n < len(xs) else None
+                b = ys[n] if n < len(ys) else None
+                if a != b:
+                    out.append(f'diagnostics of {lab} (#{n}):\n    klc: {a and chr(10).join(a)[:500]}\n    klk: {b and chr(10).join(b)[:500]}')
+                    break
+    return out

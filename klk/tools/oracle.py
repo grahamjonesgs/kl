@@ -183,6 +183,41 @@ def edge_files(dest):
     return edge.write_all(dest)
 
 
+TARGET_NAMES = {'x86': None, 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
+
+
+def prog_flags(f):
+    """(The SH2b1 built review's MINOR 1.) A program's own checker
+    options, from its `// flags:` line (`--target T`, `--lib`, `--mmio M`),
+    and the other targets its `// targets:` line names: [ARGS, ...], the
+    first the run at the program's own (or klc's default) target."""
+    try:
+        text = open(f, 'rb').read().decode('utf-8', 'replace')
+    except OSError:
+        return [[]]
+    base = []
+    m = re.search(r'^// flags: (.*)$', text, re.M)
+    if m:
+        w = m.group(1).split()
+        i = 0
+        while i < len(w):
+            if w[i] in ('--target', '--mmio') and i + 1 < len(w):
+                base += w[i:i + 2]
+                i += 2
+                continue
+            if w[i] == '--lib':
+                base.append('--lib')
+            i += 1
+    out = [base]
+    m = re.search(r'^// targets: (.*)$', text, re.M)
+    if m and '--target' not in base:
+        for t in m.group(1).split():
+            tt = TARGET_NAMES.get(t)
+            if tt:
+                out.append(base + ['--target', tt])
+    return out
+
+
 def program_files(guide):
     """The programs cmp.py builds: .kl files, and main.kl of directories."""
     out = []
@@ -396,7 +431,7 @@ def main():
     ap.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     ap.add_argument('--klk', required=True)
     ap.add_argument('--lib', default=os.path.join(REPO, 'lib'))
-    ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs')
+    ap.add_argument('--forms', default='tokens,ast,modules,merged,sigs,hir')
     ap.add_argument('--out', default=os.path.expanduser('~/.cache/kl-sh2-tmp/oracle'))
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
@@ -421,12 +456,15 @@ def main():
     edges = [rel(p) for p in edge_files(os.path.join(out, 'edge'))]
     import edge
     import sigs
+    import hirform
+    import tags
     known = {(form, name): why for (form, name), why in edge.KNOWN.items()}
     pool = [f for f in repo_files() if f.startswith(('tests/', 'lib/', 'examples/'))]
     sample = sorted(rng.sample(pool, min(a.mutants, len(pool)))) + guide[:a.mutants]
     muts = [rel(p) for p in mutants(a.klc, sample, os.path.join(out, 'mut'), a.per_file, rng)] if a.mutants else []
     progs = program_files(guide)
     slice_ = sorted(set([p for p in progs if p.endswith('/main.kl')] + rng.sample(progs, min(100, len(progs)))))
+    progs_set = set(progs)
 
     jobs = []
     for f in files + edges + muts:
@@ -450,10 +488,20 @@ def main():
         # mutant; a slice of the programs under KLC_NO_I_LIBS=1 and
         # KLC_NO_J_LIBS=1.
         for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
-            jobs.append(('sigs', f, None))
+            for k, args in enumerate(prog_flags(f) if f in progs_set else [[]]):
+                jobs.append(('sigs', f, ('ARGS:' + ' '.join(args)) if args else None))
         for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
             for f in slice_:
                 jobs.append(('sigs', f, var))
+    if 'hir' in forms:
+        # (SH2b1 on: hook A, function by function; the same inputs as
+        # `sigs`.)
+        for f in progs + probes + [e for e in edges if not e.endswith('/m.kl')] + muts[::8]:
+            for k, args in enumerate(prog_flags(f) if f in progs_set else [[]]):
+                jobs.append(('hir', f, ('ARGS:' + ' '.join(args)) if args else None))
+        for var in ('KLC_NO_I_LIBS', 'KLC_NO_J_LIBS'):
+            for f in slice_:
+                jobs.append(('hir', f, var))
     if a.only:
         jobs = [j for j in jobs if re.search(a.only, j[1])]
     import hashlib
@@ -464,6 +512,25 @@ def main():
 
     def one(j):
         form, f, var = j
+        if form == 'hir':
+            test = ['--test'] if '/klctest/' in f else []
+            first = open(f, 'rb').readline()
+            if first.startswith(b'// sigs-flags: '):
+                test += first[15:].decode().split()
+            e = dict(env)
+            if var and var.startswith('ARGS:'):
+                test += var[5:].split()
+            elif var:
+                e[var] = '1'
+            r1 = run([a.klc, 'dump-hir', '--digest-builtin'] + test + [f], e)
+            r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack)
+            # (R2's tags of a built-in function klk leaves pending: from a
+            # full dump, learnt once per digest.)
+            if r1[0] in (0, 1) and r2[0] in (0, 1) and hirform.digests_needed(r1[1], r2[1]):
+                full = run([a.klc, 'dump-hir'] + test + [f], e)
+                if full[0] != 'timeout':
+                    hirform.learn_digests(full[1])
+            return j, r1, r2
         if form == 'sigs':
             test = ['--test'] if '/klctest/' in f else []
             # (An edge file's own flags: `// sigs-flags: --target T`.)
@@ -471,10 +538,13 @@ def main():
             if first.startswith(b'// sigs-flags: '):
                 test += first[15:].decode().split()
             e = dict(env)
-            if var:
+            if var and var.startswith('ARGS:'):
+                test += var[5:].split()
+            elif var:
                 e[var] = '1'
-            r1 = run([a.klc, 'dump-hir', '--sigs'] + test + [f], e)
-            r2 = run([a.klk, 'dump-hir', '--sigs'] + test + [f], e, a.stack)
+            # (`--layouts`: klc's own layouts, gated since sh3's SH3a0.)
+            r1 = run([a.klc, 'dump-hir', '--sigs', '--layouts'] + test + [f], e)
+            r2 = run([a.klk, 'dump-hir', '--sigs', '--layouts'] + test + [f], e, a.stack)
             # (R2's tags: the pending items' reasons, from klc's dumps.)
             # (The merged tree: the pending items' extents, for the
             # diagnostics' excusal.)
@@ -503,6 +573,7 @@ def main():
     sigs_lines = set()
     sigs_emitted = set()
     sigs_stats = {}
+    hir_stats = {}
     diffs = []
     known_seen = {}
     times = {}
@@ -529,6 +600,8 @@ def main():
             return True
         if form == 'sigs':
             return r1[0] != r2[0] or bool(sigs.compare(r1[1], r2[1], merged(r1))) or len(r1) > 4 and bool(r1[4])
+        if form == 'hir':
+            return r1[0] != r2[0] or bool(hirform.compare(r1[1], r2[1]))
         return (r1[0], r1[1]) != (r2[0], r2[1])
 
     stopped = False
@@ -546,6 +619,8 @@ def main():
                         sigs_lines.add((m.group(1).decode(), int(m.group(2))))
                 for m in msgre.finditer(r1[1]):
                     sigs_emitted.add(re.sub(rb'\\(.)', lambda x: {b'n': b'\n', b'r': b'\r'}.get(x.group(1), x.group(1)), m.group(1)))
+            if form == 'hir' and r1[0] != 'timeout' and r2[0] != 'timeout':
+                hirform.compare(r1[1], r2[1], hir_stats)
             if form == 'sigs' and r1[0] == 0 and r2[0] == 0:
                 for k_, v_ in sigs.stats(r1[1], r2[1], merged(r1)).items():
                     sigs_stats[k_] = sigs_stats.get(k_, 0) + v_
@@ -569,11 +644,28 @@ def main():
         rep.append(f'{form}: {cnt} inputs, {cnt - nd} equal, {nd} differ; klc {t1:.1f} s, klk {t2:.1f} s')
     if 'sigs' in times:
         st = sigs_stats
-        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
+        rep.append(f"sigs items: {st['fn']} functions compared, {st['fn_pend']} pending ({st['fn_pend_own']} of the programs' own {st['fn_own']}); {st['ty']} declared types compared, {st['ty_pend']} pending; {st.get('layout', 0)} layouts compared; {st['diag']} diagnostics compared in {st['diag_progs']} of {st['progs']} inputs, {st['excused']} of klc's excused (in a pending item, or the held-back \"no `main`\", {st['no_main_held']}) in {st['excused_progs']} inputs")
+    if 'hir' in times:
+        st = hir_stats
+        rep.append(f"hir items: {st.get('fn', 0)} functions compared ({st.get('digest', 0)} built-in digests), {st.get('pend', 0)} pending (" + ', '.join(f"{k[5:]} {v}" for k, v in sorted(st.items()) if k.startswith('pend ')) + f"); {st.get('fn same', 0)} the same, {st.get('fn differ', 0)} differ, {st.get('bad pend', 0)} pending wrongly, {st.get('exact', 0)} pending with their own step's tag (klc's HIR or site tags); {st.get('diag', 0)} diagnostics compared, {st.get('diag differ', 0)} functions' differ, {st.get('diag outside', 0)} of klk's outside every function item (not compared)")
+        rep.append(f"hir pending by source tags alone (not gated): {st.get('src only', 0)} (" + ', '.join(f"{k[9:]} {v}" for k, v in sorted(st.items()) if k.startswith('src only ')) + ")")
+    if 'hir' in times:
+        # (A measurement, not gated: check.rs's message sites outside the
+        # functions tags.CHECK_FNS gives a later step, and how many klk
+        # reached in a function it checked, its diagnostics equal.)
+        lines = open(os.path.join(REPO, 'src/check.rs')).read().split('\n')
+        later = {n for ns in tags.CHECK_FNS.values() for n in ns}
+        b1 = [i + 1 for i, l in enumerate(lines) if re.search(r'Diag::(?:error|warning)\(|diags\.error\(|self\.error\(', l)
+              and tags.check_fn_at(i + 1) not in later]
+        got = {int(x.split(':')[1]) for x in hir_stats.get('sites', set()) if x.startswith('src/check.rs:')}
+        rep.append(f"hir sites: {len(hir_stats.get('sites', set()))} klc sites reached in checked functions; check.rs: {len(b1)} sites outside later steps' functions, {sum(1 for n in b1 if n in got)} reached")
     for j, r1, r2 in diffs[:a.max_show]:
         form, f, var = j
-        rep.append(f'DIFF {form} {f}' + (f' ({var}=1)' if var else '') + f': status klc {r1[0]} klk {r2[0]}')
-        if form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
+        rep.append(f'DIFF {form} {f}' + ((f' ({var[5:]})' if var.startswith('ARGS:') else f' ({var}=1)') if var else '') + f': status klc {r1[0]} klk {r2[0]}')
+        if form == 'hir' and r1[0] == r2[0] and r1[0] != 'timeout':
+            ds = hirform.compare(r1[1], r2[1])
+            rep.append('  ' + '\n  '.join(d[:900] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
+        elif form == 'sigs' and r1[0] == r2[0] and r1[0] != 'timeout':
             ds = sigs.compare(r1[1], r2[1], merged(r1)) + (r1[4] if len(r1) > 4 else [])
             rep.append('  ' + '\n  '.join(d[:600] for d in ds[:3]) + (f'\n  ... {len(ds) - 3} more' if len(ds) > 3 else ''))
         else:

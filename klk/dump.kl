@@ -1036,7 +1036,7 @@ fn block(o: *String, c: Ctx, i: i64) {
     append(o, " }");
 }
 
-fn binop_name(op: BinOp) -> str {
+pub fn binop_name(op: BinOp) -> str {
     match op {
         BinOp.Add => "Add",
         BinOp.Sub => "Sub",

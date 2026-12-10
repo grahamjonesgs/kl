@@ -422,16 +422,20 @@ pub enum BindMode {
 
 // ---- registers --------------------------------------------------------------------
 
-/// `RegAccess`: `field` is `(hi, lo)` when `has_field`.
+/// `RegAccess`: `field` is `(lo, width)`, the field's lowest bit and
+/// width, when `has_field` (klc's order).
 pub struct RegAccess {
     reg: i64,
     has_field: bool,
-    hi: i64,
     lo: i64,
+    width: i64,
     ty: i64,
 }
 
-/// `RegWait`: `old` an expression id; `within` (time, ms, block id).
+/// `RegWait`: `old` an expression id; klc's `within: Option<(Expr, u64,
+/// Block)>` as `within` (the timeout, an expression id), `within_ms`
+/// (klc's `scale`: the timeout's unit in ms, 1 or 1000, not a time) and
+/// `within_block` (a block id).
 pub struct RegWait {
     acc: RegAccess,
     old: Option<i64>,

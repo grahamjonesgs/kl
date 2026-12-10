@@ -1,0 +1,537 @@
+//! check/closures.rs's walk of a body's uses of the variables declared
+//! before it (`uses_in`), and `writes_through` (`for x in &v`'s lend, VB30,
+//! VB44). SH2b1 takes it for `for`; SH2d's captures use it too.
+
+use types.{Type, View, Tys, FnKind};
+use types;
+use diag;
+use hir.{Hir, ExprKind, Stmt, Pat, BindMode};
+use hir;
+use ast.{List};
+
+/// How a body uses a variable.
+pub enum Use {
+    Read,
+    /// The variable itself is written (assigned, borrowed writably).
+    Write,
+    /// Something it views is written through it.
+    WriteThrough,
+    /// It is used by value and owns memory: moved.
+    Move,
+}
+
+/// The context of an expression in the walk.
+enum Ctx {
+    Value,
+    Read,
+    Write,
+    Through,
+}
+
+pub struct UseAt {
+    local: i64,
+    how: Use,
+    span: diag.Span,
+}
+
+/// The walk's state: the first local declared inside, the locals' types,
+/// the uses found.
+pub struct Walk {
+    start: i64,
+    lt: [dyn]i64,
+    out: [dyn]UseAt,
+}
+
+/// `uses_in`: each use, in `b`, of a local declared before `start`
+/// (`lt`: the locals' types).
+pub fn uses_in(h: *const Hir, tys: *Tys, b: i64, start: i64, lt: [dyn]i64) -> [dyn]UseAt {
+    var w = Walk { start: start, lt: lt, out: [] };
+    w.block(h, tys, b, Ctx.Value);
+    take(&w.out)
+}
+
+/// `writes_through`: does the body `b` of `for x in &v` write through
+/// `x` (any use of it but a read)?
+pub fn writes_through(h: *const Hir, tys: *Tys, b: i64, x: i64, lt: [dyn]i64) -> bool {
+    let us = uses_in(h, tys, b, x + 1, lt);
+    for u in us.iter() {
+        if u.local == x {
+            match u.how {
+                Use.Read => {}
+                _ => return true,
+            }
+        }
+    }
+    false
+}
+
+fn writable(tys: *const Tys, t: i64) -> bool {
+    match tys.ty(t) {
+        Type.Ptr(_, View.Mut) => true,
+        Type.Slice(_, View.Mut) => true,
+        Type.DynPtr(_, View.Mut) => true,
+        _ => false,
+    }
+}
+
+/// A view's own context: a write through it is a `Through`.
+fn through(c: Ctx) -> Ctx {
+    match c {
+        Ctx.Write => Ctx.Through,
+        Ctx.Through => Ctx.Through,
+        _ => Ctx.Read,
+    }
+}
+
+fn is_value(c: Ctx) -> bool {
+    match c {
+        Ctx.Value => true,
+        _ => false,
+    }
+}
+
+impl Walk {
+    fn block(var self, h: *const Hir, tys: *Tys, b: i64, c: Ctx) {
+        let bl = &h.blocks[b];
+        for i in 0..bl.stmts.len {
+            self.stmt(h, tys, h.ids[bl.stmts.start + i]);
+        }
+        if let Some(t) = bl.tail {
+            self.expr(h, tys, t, c);
+        }
+    }
+
+    fn stmt(var self, h: *const Hir, tys: *Tys, s: i64) {
+        match h.stmts[s] {
+            Stmt.Let(_, x) => self.expr(h, tys, x, Ctx.Value),
+            Stmt.Expr(x) => self.expr(h, tys, x, Ctx.Value),
+            Stmt.Assign(p, x, _) => {
+                self.expr(h, tys, p, Ctx.Write);
+                self.expr(h, tys, x, Ctx.Value);
+            }
+            Stmt.CompoundAssign(_, p, x) => {
+                self.expr(h, tys, p, Ctx.Write);
+                self.expr(h, tys, x, Ctx.Value);
+            }
+            Stmt.Defer(d) => self.stmt(h, tys, d),
+        }
+    }
+
+    /// The context of a value given on: a writable view is written
+    /// through by what takes it.
+    fn given(self, h: *const Hir, tys: *const Tys, x: i64) -> Ctx {
+        if writable(tys, h.exprs[x].ty) { Ctx.Through } else { Ctx.Value }
+    }
+
+    /// A closure type of kind `Fn`.
+    fn fn_closure(self, tys: *Tys, t: i64) -> bool {
+        match tys.closure_sig(t) {
+            Some(s) => match s.kind {
+                FnKind.Fn => true,
+                _ => false,
+            },
+            None => false,
+        }
+    }
+
+    /// A type parameter whose strongest `Fn`-family bound is `FnMut` or
+    /// `FnOnce`.
+    fn writing_param(self, tys: *const Tys, t: i64) -> bool {
+        let Type.Param(p) = tys.ty(t) else { return false };
+        if p >= tys.params.len {
+            return false;
+        }
+        var any = false;
+        for i in tys.params[p].insts.iter() {
+            match tys.traits.lang.fn_kind(tys.inst_trait(*i)) {
+                Some(FnKind.Fn) => return false,
+                Some(_) => any = true,
+                None => {}
+            }
+        }
+        any
+    }
+
+    fn list(var self, h: *const Hir, tys: *Tys, xs: List, c: Ctx) {
+        for i in 0..xs.len {
+            self.expr(h, tys, h.ids[xs.start + i], c);
+        }
+    }
+
+    fn list_given(var self, h: *const Hir, tys: *Tys, xs: List) {
+        for i in 0..xs.len {
+            let x = h.ids[xs.start + i];
+            let c = self.given(h, tys, x);
+            self.expr(h, tys, x, c);
+        }
+    }
+
+    /// A local's use in context `c`.
+    fn local(var self, tys: *Tys, id: i64, t: i64, c: Ctx, span: diag.Span) {
+        if id >= self.start {
+            return;
+        }
+        let u = match c {
+            Ctx.Value => {
+                if tys.owns(self.lt[id]) {
+                    Use.Move
+                } else if self.fn_closure(tys, t) {
+                    Use.Read
+                } else if self.writing_param(tys, t) || tys.view_writes(t) {
+                    Use.WriteThrough
+                } else {
+                    Use.Read
+                }
+            }
+            Ctx.Read => Use.Read,
+            Ctx.Write => Use.Write,
+            Ctx.Through => Use.WriteThrough,
+        };
+        self.out.push(UseAt { local: id, how: u, span: span });
+    }
+
+    /// A part's context (a field, an element) from its whole's `c`.
+    fn part(self, tys: *Tys, t: i64, c: Ctx) -> Ctx {
+        if !is_value(c) {
+            return c;
+        }
+        if tys.owns(t) {
+            return Ctx.Value;
+        }
+        Ctx.Read
+    }
+
+    fn expr(var self, h: *const Hir, tys: *Tys, e: i64, c: Ctx) {
+        let ex = &h.exprs[e];
+        let ty = ex.ty;
+        match ex.kind {
+            ExprKind.Local(id) => self.local(tys, id, ty, c, ex.span),
+            ExprKind.Field(b, _) => {
+                var bc = c;
+                if is_value(c) {
+                    if tys.owns(ty) {
+                        bc = Ctx.Value;
+                    } else if self.fn_closure(tys, ty) {
+                        bc = Ctx.Read;
+                    } else if self.writing_param(tys, ty) || tys.view_writes(ty) {
+                        bc = Ctx.Through;
+                    } else {
+                        bc = Ctx.Read;
+                    }
+                }
+                self.expr(h, tys, b, bc);
+            }
+            ExprKind.Index(b, i) => self.index(h, tys, ty, b, i, c),
+            ExprKind.Deref(x) => {
+                let bc = match tys.ty(h.exprs[x].ty) {
+                    Type.Ptr(_, View.Own) => match c {
+                        Ctx.Value => if tys.owns(ty) { Ctx.Value } else { Ctx.Read },
+                        Ctx.Write => Ctx.Write,
+                        Ctx.Through => Ctx.Write,
+                        Ctx.Read => Ctx.Read,
+                    },
+                    _ => through(c),
+                };
+                self.expr(h, tys, x, bc);
+            }
+            ExprKind.AddrOf(x) => self.expr(h, tys, x, if writable(tys, ty) { Ctx.Write } else { Ctx.Read }),
+            ExprKind.Retype(x) => self.expr(h, tys, x, if writable(tys, ty) { Ctx.Write } else { Ctx.Read }),
+            ExprKind.Unsize(x) => self.expr(h, tys, x, c),
+            ExprKind.BoxNew(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Slice(b, lo, hi, _) => self.slice(h, tys, ty, b, lo, hi),
+            ExprKind.Len(x) => self.expr(h, tys, x, Ctx.Read),
+            ExprKind.Cap(x) => self.expr(h, tys, x, Ctx.Read),
+            ExprKind.Clone(x) => self.expr(h, tys, x, Ctx.Read),
+            ExprKind.Panic(x) => self.expr(h, tys, x, Ctx.Read),
+            ExprKind.WaitShared(x) => self.expr(h, tys, x, Ctx.Read),
+            ExprKind.WaitPoll(x) => self.expr(h, tys, x, Ctx.Read),
+            ExprKind.Equal(_, a, b) => self.two(h, tys, a, b, Ctx.Read),
+            ExprKind.Order(_, a, b) => self.two(h, tys, a, b, Ctx.Read),
+            ExprKind.Cmp(_, a, b) => self.two(h, tys, a, b, Ctx.Read),
+            ExprKind.Print(xs, _) => self.list(h, tys, xs, Ctx.Read),
+            ExprKind.Take(x) => {
+                let g = self.given(h, tys, x);
+                self.expr(h, tys, x, g);
+            }
+            ExprKind.IrqRestore(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Free(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Drop(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Forget(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Unary(_, x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Cast(x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.ArrayRepeat(x, _) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.RegWrite(_, x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.RegCompound(_, _, x) => self.expr(h, tys, x, Ctx.Value),
+            ExprKind.Temp(x, _) => self.expr(h, tys, x, c),
+            ExprKind.MoveOut(x) => self.expr(h, tys, x, c),
+            ExprKind.Alloc(n) => {
+                if let Some(x) = n {
+                    self.expr(h, tys, x, Ctx.Value);
+                }
+            }
+            ExprKind.Swap(a, b) => {
+                let ga = self.given(h, tys, a);
+                self.expr(h, tys, a, ga);
+                let gb = self.given(h, tys, b);
+                self.expr(h, tys, b, gb);
+            }
+            ExprKind.Binary(_, a, b) => self.two(h, tys, a, b, Ctx.Value),
+            ExprKind.Reserve(p, n) => {
+                let g = self.given(h, tys, p);
+                self.expr(h, tys, p, g);
+                self.expr(h, tys, n, Ctx.Value);
+            }
+            ExprKind.Append(p, xs) => self.append(h, tys, p, xs),
+            ExprKind.Atomic(_, p, xs, _) => {
+                let g = self.given(h, tys, p);
+                self.expr(h, tys, p, g);
+                self.list(h, tys, xs, Ctx.Value);
+            }
+            ExprKind.StructLit(_, xs) => self.struct_lit(h, tys, ty, xs),
+            ExprKind.Call(_, _, xs, _) => self.call(h, tys, xs),
+            ExprKind.DynCall(_, _, xs, _) => self.list_given(h, tys, xs),
+            ExprKind.ArrayLit(xs) => self.list(h, tys, xs, Ctx.Value),
+            ExprKind.Variant(_, _, xs) => self.list(h, tys, xs, Ctx.Value),
+            ExprKind.FloatOp(_, xs) => self.list(h, tys, xs, Ctx.Value),
+            ExprKind.CallIndirect(f, xs) => {
+                self.expr(h, tys, f, Ctx.Read);
+                self.list(h, tys, xs, Ctx.Value);
+            }
+            ExprKind.RegWait(w) => self.reg_wait(h, tys, w),
+            ExprKind.If(cond, t, els) => {
+                self.expr(h, tys, cond, Ctx.Value);
+                self.block(h, tys, t, c);
+                if let Some(x) = els {
+                    self.expr(h, tys, x, c);
+                }
+            }
+            ExprKind.While(cond, b) => {
+                self.expr(h, tys, cond, Ctx.Value);
+                self.block(h, tys, b, Ctx.Value);
+            }
+            ExprKind.Loop(b) => self.block(h, tys, b, Ctx.Value),
+            ExprKind.Block(b) => self.block(h, tys, b, c),
+            ExprKind.ForRange(_, lo, hi, _, b) => {
+                self.two(h, tys, lo, hi, Ctx.Value);
+                self.block(h, tys, b, Ctx.Value);
+            }
+            ExprKind.ForEach(_, s, b) => {
+                self.expr(h, tys, s, Ctx.Read);
+                self.block(h, tys, b, Ctx.Value);
+            }
+            ExprKind.ForEachRef(_, s, b, w) => {
+                self.expr(h, tys, s, if w { Ctx.Through } else { Ctx.Read });
+                self.block(h, tys, b, Ctx.Value);
+            }
+            ExprKind.Match(s, arms) => self.match_(h, tys, s, arms, c),
+            ExprKind.Return(x, _) => {
+                if let Some(v) = x {
+                    self.expr(h, tys, v, Ctx.Value);
+                }
+            }
+            ExprKind.Break(_, x, _) => {
+                if let Some(v) = x {
+                    self.expr(h, tys, v, Ctx.Value);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn two(var self, h: *const Hir, tys: *Tys, a: i64, b: i64, c: Ctx) {
+        self.expr(h, tys, a, c);
+        self.expr(h, tys, b, c);
+    }
+
+    fn index(var self, h: *const Hir, tys: *Tys, ty: i64, b: i64, i: i64, c: Ctx) {
+        let bc = match tys.ty(h.exprs[b].ty) {
+            Type.Array(_, _) => self.part(tys, ty, c),
+            Type.Dyn(_) => self.part(tys, ty, c),
+            Type.String => self.part(tys, ty, c),
+            Type.Ptr(_, View.Own) => match c {
+                Ctx.Write => Ctx.Write,
+                Ctx.Through => Ctx.Write,
+                _ => Ctx.Read,
+            },
+            Type.Slice(_, View.Own) => match c {
+                Ctx.Write => Ctx.Write,
+                Ctx.Through => Ctx.Write,
+                _ => Ctx.Read,
+            },
+            _ => through(c),
+        };
+        self.expr(h, tys, b, bc);
+        self.expr(h, tys, i, Ctx.Value);
+    }
+
+    fn slice(var self, h: *const Hir, tys: *Tys, ty: i64, b: i64, lo: Option<i64>, hi: Option<i64>) {
+        let w = match tys.ty(ty) {
+            Type.Slice(_, View.Mut) => true,
+            _ => false,
+        };
+        let own = match tys.ty(h.exprs[b].ty) {
+            Type.Array(_, _) => true,
+            Type.Dyn(_) => true,
+            Type.String => true,
+            Type.Ptr(_, View.Own) => true,
+            Type.Slice(_, View.Own) => true,
+            _ => false,
+        };
+        let bc = if w {
+            if own { Ctx.Write } else { Ctx.Through }
+        } else {
+            Ctx.Read
+        };
+        self.expr(h, tys, b, bc);
+        if let Some(x) = lo {
+            self.expr(h, tys, x, Ctx.Value);
+        }
+        if let Some(x) = hi {
+            self.expr(h, tys, x, Ctx.Value);
+        }
+    }
+
+    fn append(var self, h: *const Hir, tys: *Tys, p: i64, xs: List) {
+        let g = self.given(h, tys, p);
+        self.expr(h, tys, p, g);
+        let to_string = match tys.ty(h.exprs[p].ty) {
+            Type.Ptr(t, _) => match tys.ty(t) {
+                Type.String => true,
+                _ => false,
+            },
+            _ => false,
+        };
+        self.list(h, tys, xs, if to_string { Ctx.Read } else { Ctx.Value });
+    }
+
+    /// A closure inside: a writable view it captures is written through
+    /// only if it writes (its kind).
+    fn struct_lit(var self, h: *const Hir, tys: *Tys, ty: i64, xs: List) {
+        let Some(sig) = tys.closure_sig(ty) else {
+            self.list(h, tys, xs, Ctx.Value);
+            return;
+        };
+        let is_fn = match sig.kind {
+            FnKind.Fn => true,
+            _ => false,
+        };
+        for i in 0..xs.len {
+            let x = h.ids[xs.start + i];
+            let c = if tys.view_writes(h.exprs[x].ty) {
+                if is_fn { Ctx.Read } else { Ctx.Through }
+            } else {
+                Ctx.Value
+            };
+            self.expr(h, tys, x, c);
+        }
+    }
+
+    /// A call: a view closure that writes, called by copy, writes through
+    /// the copy; otherwise each argument is given on.
+    fn call(var self, h: *const Hir, tys: *Tys, xs: List) {
+        if xs.len > 0 {
+            let r = h.ids[xs.start];
+            let rt = h.exprs[r].ty;
+            let writes = match tys.closure_sig(rt) {
+                Some(s) => match s.kind {
+                    FnKind.Fn => false,
+                    _ => true,
+                },
+                None => false,
+            };
+            if writes && tys.view_like(rt) {
+                self.expr(h, tys, r, Ctx.Through);
+                for i in 1..xs.len {
+                    self.expr(h, tys, h.ids[xs.start + i], Ctx.Value);
+                }
+                return;
+            }
+        }
+        self.list_given(h, tys, xs);
+    }
+
+    fn reg_wait(var self, h: *const Hir, tys: *Tys, w: i64) {
+        let rw = &h.waits[w];
+        let old = rw.old;
+        let within = rw.within;
+        let wb = rw.within_block;
+        if let Some(x) = old {
+            self.expr(h, tys, x, Ctx.Value);
+        }
+        if let Some(t) = within {
+            self.expr(h, tys, t, Ctx.Value);
+            self.block(h, tys, wb, Ctx.Value);
+        }
+    }
+
+    fn match_(var self, h: *const Hir, tys: *Tys, s: i64, arms: List, c: Ctx) {
+        // The scrutinee: moved if an arm binds an owning part by value (or
+        // takes it), written if one binds a writable view of a part, else
+        // read.
+        var sc = Ctx.Read;
+        for i in 0..arms.len {
+            let a = &h.arms[h.ids[arms.start + i]];
+            for j in 0..a.pats.len {
+                self.pat_ctx(h, tys, h.ids[a.pats.start + j], &sc);
+            }
+        }
+        self.expr(h, tys, s, sc);
+        for i in 0..arms.len {
+            let a = &h.arms[h.ids[arms.start + i]];
+            let guard = a.guard;
+            let body = a.body;
+            if let Some(g) = guard {
+                self.expr(h, tys, g, Ctx.Value);
+            }
+            self.expr(h, tys, body, c);
+        }
+    }
+
+    fn bind_ctx(self, tys: *Tys, id: i64, m: BindMode, c: *Ctx) {
+        let t = self.lt[id];
+        let is_v = is_value(*c);
+        match m {
+            BindMode.Value => {
+                if tys.owns(t) {
+                    *c = Ctx.Value;
+                } else if tys.view_writes(t) && !is_v {
+                    *c = Ctx.Through;
+                }
+            }
+            BindMode.Take => *c = Ctx.Value,
+            BindMode.Address | BindMode.View => {
+                if writable_pv(tys, t) && !is_v {
+                    *c = Ctx.Write;
+                }
+            }
+        }
+    }
+
+    fn pat_ctx(self, h: *const Hir, tys: *Tys, p: i64, c: *Ctx) {
+        match h.pats[p] {
+            Pat.Bind(id, m) => self.bind_ctx(tys, id, m, c),
+            Pat.At(id, m, q) => {
+                self.bind_ctx(tys, id, m, c);
+                self.pat_ctx(h, tys, q, c);
+            }
+            Pat.Variant(_, ps) => self.pats_ctx(h, tys, ps, c),
+            Pat.Struct(ps) => self.pats_ctx(h, tys, ps, c),
+            Pat.Or(ps) => self.pats_ctx(h, tys, ps, c),
+            _ => {}
+        }
+    }
+
+    fn pats_ctx(self, h: *const Hir, tys: *Tys, ps: List, c: *Ctx) {
+        for i in 0..ps.len {
+            self.pat_ctx(h, tys, h.ids[ps.start + i], c);
+        }
+    }
+}
+
+fn writable_pv(tys: *const Tys, t: i64) -> bool {
+    match tys.ty(t) {
+        Type.Ptr(_, View.Mut) => true,
+        Type.Slice(_, View.Mut) => true,
+        _ => false,
+    }
+}

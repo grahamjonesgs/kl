@@ -772,10 +772,10 @@ pub let I64: i64 = 12;
 pub let U8: i64 = 13;
 
 /// The keys' kinds (`Tg.Key`'s `a`).
-let K_SINST: i64 = 1;
-let K_EINST: i64 = 2;
-let K_ENUM: i64 = 3;
-let K_RANGE: i64 = 4;
+pub let K_SINST: i64 = 1;
+pub let K_EINST: i64 = 2;
+pub let K_ENUM: i64 = 3;
+pub let K_RANGE: i64 = 4;
 let K_HEAD: i64 = 5;
 let K_LAYOUT: i64 = 6;
 let K_PROJ: i64 = 7;

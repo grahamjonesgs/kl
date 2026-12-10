@@ -12,11 +12,14 @@ use diag;
 use ast.{FnAbi, Recv};
 use types.{Tys, Type, View, IntTy, ParamOf, Pend, Builtin};
 use types;
+use wide.{Wide};
 use hir.{MainErr, FnRegions};
 use hir;
 use device.{DeviceDef, RegDef, Side};
 use names.{Names, owner_is_enum, owner_id};
 use collect.{Collected};
+use check;
+use ast;
 use dump;
 
 fn sp(o: *String, s: Span) {
@@ -120,7 +123,9 @@ impl Canon {
             return format(base, "<", self.tys_list(t, i.args), ">");
         }
         if let Some(c) = t.structs[id].closure {
-            return format("{closure ", t.closures[c].shown, "}");
+            // By its body's key, `main.{closure#0}`, as dump_hir.rs:240 does
+            // (`shown`, `{closure@main.kl:12:15}`, is the messages').
+            return format("{closure ", t.closures[c].key, "}");
         }
         if t.structs[id].tuple {
             var fs: [dyn]i64 = [];
@@ -162,6 +167,17 @@ impl Canon {
     pub fn tys_list(self, t: *const Tys, l: i64) -> String {
         let xs = t.elems(l);
         self.tys(t, xs[..])
+    }
+
+    /// An enum's type by id: `E[...]`, or `T[...]` when tagged.
+    pub fn enum_type(self, t: *const Tys, id: i64) -> String {
+        if id < 0 || id >= t.enums.len {
+            return format("{error}");
+        }
+        if t.enums[id].tagged {
+            return format("T[", self.enum_name(t, id), "]");
+        }
+        format("E[", self.enum_name(t, id), "]")
     }
 
     pub fn ty(self, t: *const Tys, x: i64) -> String {
@@ -477,7 +493,7 @@ fn sorted_lines(o: *String, xs: *[dyn]String) {
 }
 
 /// `sigs`: the collected table, as dump_hir.rs's `sigs` prints it.
-pub fn sigs(o: *String, c: *Collected) {
+pub fn sigs(o: *String, c: *Collected, layouts: bool) {
     var g = &c.g;
     var fns: [dyn]String = [];
     for f in g.funcs.iter() {
@@ -540,7 +556,7 @@ pub fn sigs(o: *String, c: *Collected) {
         }
         append(o, "] allow_zero ", t.structs[id].allow_zero, " closure ");
         match t.structs[id].closure {
-            Some(k) => append(o, t.closures[k].shown),
+            Some(k) => append(o, t.closures[k].key),
             None => append(o, "-"),
         }
         append(o, " views ", t.structs[id].views, " span ");
@@ -957,6 +973,9 @@ pub fn sigs(o: *String, c: *Collected) {
     append(o, " promoted ");
     strs(o, mpr[..]);
     append(o, "\n");
+    if layouts && g.layouts_ready {
+        layout_lines(o, &cn, t);
+    }
     // (klk's own: where each module's text begins, so that the oracle can
     // tell a library's diagnostics.)
     for m in g.mods.list.iter() {
@@ -1284,4 +1303,762 @@ fn traits_text(o: *String, cn: *const Canon, t: *const Tys) {
     append(o, ", unzip_of: ");
     opt_debug(o, lg.unzip_of, "");
     append(o, " }\n");
+}
+
+// ---- hook A (SH2b1): the functions as checking made them ----------------------
+
+/// dump_hir.rs's `Pr`: the typed tree as S-expressions.
+struct Pr {
+    o: String,
+}
+
+fn print_to(o: *String, to: hir.PrintTo) {
+    match to {
+        hir.PrintTo.Out => append(o, "Out"),
+        hir.PrintTo.Err => append(o, "Err"),
+        hir.PrintTo.Format => append(o, "Format"),
+        hir.PrintTo.Panic(n) => append(o, "Panic(", n, ")"),
+        hir.PrintTo.Formatter(b) => append(o, "Formatter(", b, ")"),
+    }
+}
+
+fn bind_mode(o: *String, m: hir.BindMode) {
+    match m {
+        hir.BindMode.Value => append(o, "Value"),
+        hir.BindMode.Address => append(o, "Address"),
+        hir.BindMode.View => append(o, "View"),
+        hir.BindMode.Take => append(o, "Take"),
+    }
+}
+
+fn kind_name(k: hir.ExprKind) -> str {
+    match k {
+        hir.ExprKind.Int(_) => "Int",
+        hir.ExprKind.Float(_) => "Float",
+        hir.ExprKind.Bool(_) => "Bool",
+        hir.ExprKind.Str(_) => "Str",
+        hir.ExprKind.Local(_) => "Local",
+        hir.ExprKind.Global(_) => "Global",
+        hir.ExprKind.IrqDisable => "IrqDisable",
+        hir.ExprKind.IrqRestore(_) => "IrqRestore",
+        hir.ExprKind.WaitShared(_) => "WaitShared",
+        hir.ExprKind.WaitPoll(_) => "WaitPoll",
+        hir.ExprKind.Null => "Null",
+        hir.ExprKind.AddrOf(_) => "AddrOf",
+        hir.ExprKind.Deref(_) => "Deref",
+        hir.ExprKind.Alloc(_) => "Alloc",
+        hir.ExprKind.Free(_) => "Free",
+        hir.ExprKind.Drop(_) => "Drop",
+        hir.ExprKind.Forget(_) => "Forget",
+        hir.ExprKind.Temp(_, _) => "Temp",
+        hir.ExprKind.MoveOut(_) => "MoveOut",
+        hir.ExprKind.Cmp(_, _, _) => "Cmp",
+        hir.ExprKind.Take(_) => "Take",
+        hir.ExprKind.Swap(_, _) => "Swap",
+        hir.ExprKind.Atomic(_, _, _, _) => "Atomic",
+        hir.ExprKind.Clone(_) => "Clone",
+        hir.ExprKind.Retype(_) => "Retype",
+        hir.ExprKind.Append(_, _) => "Append",
+        hir.ExprKind.Reserve(_, _) => "Reserve",
+        hir.ExprKind.Panic(_) => "Panic",
+        hir.ExprKind.EmptyGrowable => "EmptyGrowable",
+        hir.ExprKind.StructLit(_, _) => "StructLit",
+        hir.ExprKind.ArrayLit(_) => "ArrayLit",
+        hir.ExprKind.ArrayRepeat(_, _) => "ArrayRepeat",
+        hir.ExprKind.Unary(_, _) => "Unary",
+        hir.ExprKind.Binary(_, _, _) => "Binary",
+        hir.ExprKind.Cast(_) => "Cast",
+        hir.ExprKind.LayoutOf(_, _, _) => "LayoutOf",
+        hir.ExprKind.AssocConst(_, _, _) => "AssocConst",
+        hir.ExprKind.Call(_, _, _, _) => "Call",
+        hir.ExprKind.FuncRef(_, _) => "FuncRef",
+        hir.ExprKind.CallIndirect(_, _) => "CallIndirect",
+        hir.ExprKind.Variant(_, _, _) => "Variant",
+        hir.ExprKind.Print(_, _) => "Print",
+        hir.ExprKind.RegRead(_) => "RegRead",
+        hir.ExprKind.RegWrite(_, _) => "RegWrite",
+        hir.ExprKind.RegCompound(_, _, _) => "RegCompound",
+        hir.ExprKind.RegWait(_) => "RegWait",
+        hir.ExprKind.Field(_, _) => "Field",
+        hir.ExprKind.Index(_, _) => "Index",
+        hir.ExprKind.Slice(_, _, _, _) => "Slice",
+        hir.ExprKind.Len(_) => "Len",
+        hir.ExprKind.Cap(_) => "Cap",
+        hir.ExprKind.If(_, _, _) => "If",
+        hir.ExprKind.While(_, _) => "While",
+        hir.ExprKind.Loop(_) => "Loop",
+        hir.ExprKind.ForRange(_, _, _, _, _) => "ForRange",
+        hir.ExprKind.ForEach(_, _, _) => "ForEach",
+        hir.ExprKind.ForEachRef(_, _, _, _) => "ForEachRef",
+        hir.ExprKind.Block(_) => "Block",
+        hir.ExprKind.Match(_, _) => "Match",
+        hir.ExprKind.Return(_, _) => "Return",
+        hir.ExprKind.Break(_, _, _) => "Break",
+        hir.ExprKind.Continue(_, _) => "Continue",
+        hir.ExprKind.Equal(_, _, _) => "Equal",
+        hir.ExprKind.FloatOp(_, _) => "FloatOp",
+        hir.ExprKind.BoxNew(_) => "BoxNew",
+        hir.ExprKind.Unsize(_) => "Unsize",
+        hir.ExprKind.DynCall(_, _, _, _) => "DynCall",
+        hir.ExprKind.Order(_, _, _) => "Order",
+    }
+}
+
+fn unop_name(op: ast.UnOp) -> str {
+    match op {
+        ast.UnOp.Neg => "Neg",
+        ast.UnOp.Not => "Not",
+    }
+}
+
+fn layout_name(op: ast.LayoutOp) -> str {
+    match op {
+        ast.LayoutOp.SizeOf => "SizeOf",
+        ast.LayoutOp.AlignOf => "AlignOf",
+        ast.LayoutOp.OffsetOf => "OffsetOf",
+    }
+}
+
+/// The printing context: the canonical names, the types, the HIR.
+struct PrCtx<'a> {
+    cn: *const Canon,
+    t: *const Tys,
+    h: *const hir.Hir,
+}
+
+fn pr_sub(o: *String, c: PrCtx, x: i64) {
+    append(o, " ");
+    pr_expr(o, c, x);
+}
+
+fn pr_list(o: *String, c: PrCtx, l: ast.List) {
+    for i in 0..l.len {
+        pr_sub(o, c, c.h.ids[l.start + i]);
+    }
+}
+
+fn pr_opt(o: *String, c: PrCtx, x: Option<i64>) {
+    match x {
+        Some(e) => pr_sub(o, c, e),
+        None => append(o, " -"),
+    }
+}
+
+/// `Pr::expr`: `(Kind :TYPE @LO-HI payload...)`. A dispatcher only (the
+/// frame rule): each payload is printed by `pr_payload`.
+fn pr_expr(o: *String, c: PrCtx, e: i64) {
+    let x = c.h.exprs[e];
+    append(o, "(", kind_name(x.kind), " :", c.cn.ty(c.t, x.ty), " @");
+    sp(o, x.span);
+    pr_payload(o, c, x.kind);
+    append(o, ")");
+}
+
+fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
+    match k {
+        hir.ExprKind.Int(v) => append(o, " ", v),
+        hir.ExprKind.Float(v) => append(o, " ", v),
+        hir.ExprKind.Bool(b) => append(o, " ", b),
+        hir.ExprKind.Str(s) => {
+            append(o, " ");
+            let b = c.h.strs[s][..];
+            let (text, valid) = lossy(b);
+            dump.dstr(o, text[..]);
+            if !valid {
+                append(o, " bytes");
+                u8s_debug(o, b);
+            }
+        }
+        hir.ExprKind.Local(l) => append(o, " L", l),
+        hir.ExprKind.Global(g) => append(o, " G", g),
+        hir.ExprKind.IrqDisable => {}
+        hir.ExprKind.Null => {}
+        hir.ExprKind.EmptyGrowable => {}
+        hir.ExprKind.IrqRestore(x) => pr_sub(o, c, x),
+        hir.ExprKind.WaitShared(x) => pr_sub(o, c, x),
+        hir.ExprKind.WaitPoll(x) => pr_sub(o, c, x),
+        hir.ExprKind.AddrOf(x) => pr_sub(o, c, x),
+        hir.ExprKind.Deref(x) => pr_sub(o, c, x),
+        hir.ExprKind.Free(x) => pr_sub(o, c, x),
+        hir.ExprKind.Drop(x) => pr_sub(o, c, x),
+        hir.ExprKind.Forget(x) => pr_sub(o, c, x),
+        hir.ExprKind.MoveOut(x) => pr_sub(o, c, x),
+        hir.ExprKind.Take(x) => pr_sub(o, c, x),
+        hir.ExprKind.Clone(x) => pr_sub(o, c, x),
+        hir.ExprKind.Retype(x) => pr_sub(o, c, x),
+        hir.ExprKind.Panic(x) => pr_sub(o, c, x),
+        hir.ExprKind.Cast(x) => pr_sub(o, c, x),
+        hir.ExprKind.Len(x) => pr_sub(o, c, x),
+        hir.ExprKind.Cap(x) => pr_sub(o, c, x),
+        hir.ExprKind.BoxNew(x) => pr_sub(o, c, x),
+        hir.ExprKind.Unsize(x) => pr_sub(o, c, x),
+        hir.ExprKind.Alloc(n) => pr_opt(o, c, n),
+        hir.ExprKind.Temp(x, _) => {
+            // (Drop plans: written after hook B; never at A.)
+            pr_sub(o, c, x);
+            append(o, " ?");
+        }
+        hir.ExprKind.Cmp(total, a, b) => {
+            append(o, " ", total);
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.Swap(a, b) => {
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.Reserve(a, b) => {
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.Index(a, b) => {
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.Atomic(_, p, xs, _) => {
+            // (SH4b's: never printed at b1.)
+            append(o, " ?");
+            pr_sub(o, c, p);
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.Append(p, xs) => {
+            pr_sub(o, c, p);
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.StructLit(ks, xs) => {
+            for i in 0..xs.len {
+                append(o, " .", c.h.ids[ks.start + i]);
+                pr_sub(o, c, c.h.ids[xs.start + i]);
+            }
+        }
+        hir.ExprKind.ArrayLit(xs) => pr_list(o, c, xs),
+        hir.ExprKind.ArrayRepeat(x, n) => {
+            append(o, " x", n);
+            pr_sub(o, c, x);
+        }
+        hir.ExprKind.Unary(op, x) => {
+            append(o, " ", unop_name(op));
+            pr_sub(o, c, x);
+        }
+        hir.ExprKind.Binary(op, a, b) => {
+            append(o, " ", dump.binop_name(op));
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.Order(op, a, b) => {
+            append(o, " ", dump.binop_name(op));
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.Equal(eq, a, b) => {
+            append(o, " ", eq);
+            pr_sub(o, c, a);
+            pr_sub(o, c, b);
+        }
+        hir.ExprKind.LayoutOf(op, t, f) => {
+            append(o, " ", layout_name(op), " ", c.cn.ty(c.t, t), " ");
+            if f < 0 {
+                append(o, "None");
+            } else {
+                append(o, "Some(", f, ")");
+            }
+        }
+        hir.ExprKind.AssocConst(tr, ts, k) => append(o, " ", c.cn.trait_name(c.t, tr), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), "> ", k),
+        hir.ExprKind.Call(f, ts, xs, id) => {
+            append(o, " ", c.cn.fname(f), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), "> ");
+            // (klc's convention: c0 is none.)
+            if id > 0 {
+                append(o, "id");
+            } else {
+                append(o, "noid");
+            }
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.FuncRef(f, ts) => append(o, " ", c.cn.fname(f), " <", c.cn.tys(c.t, c.t.elems(ts)[..]), ">"),
+        hir.ExprKind.CallIndirect(f, xs) => {
+            pr_sub(o, c, f);
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.Variant(eid, k, xs) => {
+            append(o, " ", c.cn.enum_type(c.t, eid), " ", k);
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.Print(xs, to) => {
+            append(o, " ");
+            print_to(o, to);
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.RegRead(_) => append(o, " ?"),
+        hir.ExprKind.RegWrite(_, x) => {
+            append(o, " ?");
+            pr_sub(o, c, x);
+        }
+        hir.ExprKind.RegCompound(_, _, x) => {
+            append(o, " ?");
+            pr_sub(o, c, x);
+        }
+        hir.ExprKind.RegWait(_) => append(o, " ?"),
+        hir.ExprKind.Field(x, k) => {
+            append(o, " .", k);
+            pr_sub(o, c, x);
+        }
+        hir.ExprKind.Slice(x, lo, hi, incl) => {
+            append(o, " ", incl);
+            pr_sub(o, c, x);
+            pr_opt(o, c, lo);
+            pr_opt(o, c, hi);
+        }
+        hir.ExprKind.If(cond, then, els) => {
+            pr_sub(o, c, cond);
+            append(o, " ");
+            pr_block(o, c, then);
+            pr_opt(o, c, els);
+        }
+        hir.ExprKind.While(cond, b) => {
+            pr_sub(o, c, cond);
+            append(o, " ");
+            pr_block(o, c, b);
+        }
+        hir.ExprKind.Loop(b) => {
+            append(o, " ");
+            pr_block(o, c, b);
+        }
+        hir.ExprKind.Block(b) => {
+            append(o, " ");
+            pr_block(o, c, b);
+        }
+        hir.ExprKind.ForRange(l, lo, hi, incl, b) => {
+            append(o, " L", l, " ", incl);
+            pr_sub(o, c, lo);
+            pr_sub(o, c, hi);
+            append(o, " ");
+            pr_block(o, c, b);
+        }
+        hir.ExprKind.ForEach(l, x, b) => {
+            append(o, " L", l);
+            pr_sub(o, c, x);
+            append(o, " ");
+            pr_block(o, c, b);
+        }
+        hir.ExprKind.ForEachRef(l, x, b, w) => {
+            append(o, " L", l, " ", w);
+            pr_sub(o, c, x);
+            append(o, " ");
+            pr_block(o, c, b);
+        }
+        hir.ExprKind.Match(x, arms) => {
+            pr_sub(o, c, x);
+            for i in 0..arms.len {
+                append(o, " ");
+                pr_arm(o, c, c.h.ids[arms.start + i]);
+            }
+        }
+        hir.ExprKind.Return(x, exit) => {
+            append(o, " x", exit);
+            pr_opt(o, c, x);
+        }
+        hir.ExprKind.Break(k, x, exit) => {
+            append(o, " ", k, " x", exit);
+            pr_opt(o, c, x);
+        }
+        hir.ExprKind.Continue(k, exit) => append(o, " ", k, " x", exit),
+        hir.ExprKind.FloatOp(_, xs) => {
+            append(o, " ?");
+            pr_list(o, c, xs);
+        }
+        hir.ExprKind.DynCall(_, _, xs, _) => {
+            append(o, " ?");
+            pr_list(o, c, xs);
+        }
+    }
+}
+
+fn pr_block(o: *String, c: PrCtx, b: i64) {
+    let bl = &c.h.blocks[b];
+    append(o, "{:", c.cn.ty(c.t, bl.ty), " @");
+    sp(o, bl.end);
+    for i in 0..bl.stmts.len {
+        append(o, " ");
+        pr_stmt(o, c, c.h.ids[bl.stmts.start + i]);
+    }
+    if let Some(t) = bl.tail {
+        append(o, " tail ");
+        pr_expr(o, c, t);
+    }
+    append(o, "}");
+}
+
+fn pr_stmt(o: *String, c: PrCtx, s: i64) {
+    match c.h.stmts[s] {
+        hir.Stmt.Let(l, x) => {
+            append(o, "[let L", l, " ");
+            pr_expr(o, c, x);
+        }
+        hir.Stmt.Assign(p, x, plan) => {
+            // (`plan`: the drop pass's, after hook B: `None` at A.)
+            append(o, "[assign ");
+            if plan == hir.PLAN_NONE {
+                append(o, "None ");
+            } else {
+                append(o, "? ");
+            }
+            pr_expr(o, c, p);
+            pr_sub(o, c, x);
+        }
+        hir.Stmt.CompoundAssign(op, p, x) => {
+            append(o, "[assign", dump.binop_name(op), " ");
+            pr_expr(o, c, p);
+            pr_sub(o, c, x);
+        }
+        hir.Stmt.Defer(d) => {
+            append(o, "[defer ");
+            pr_stmt(o, c, d);
+        }
+        hir.Stmt.Expr(x) => {
+            append(o, "[expr ");
+            pr_expr(o, c, x);
+        }
+    }
+    append(o, "]");
+}
+
+fn pr_arm(o: *String, c: PrCtx, a: i64) {
+    let arm = &c.h.arms[a];
+    append(o, "<arm");
+    for i in 0..arm.pats.len {
+        append(o, " ");
+        pr_pat(o, c, c.h.ids[arm.pats.start + i]);
+    }
+    match arm.guard {
+        Some(g) => {
+            append(o, " if ");
+            pr_expr(o, c, g);
+        }
+        None => append(o, " -"),
+    }
+    append(o, " => ");
+    pr_expr(o, c, arm.body);
+    append(o, ">");
+}
+
+fn pr_pats(o: *String, c: PrCtx, l: ast.List) {
+    for i in 0..l.len {
+        append(o, " ");
+        pr_pat(o, c, c.h.ids[l.start + i]);
+    }
+}
+
+fn pr_pat(o: *String, c: PrCtx, p: i64) {
+    match c.h.pats[p] {
+        hir.Pat.Wild => append(o, "(Wild)"),
+        hir.Pat.Bind(l, m) => {
+            append(o, "(Bind L", l, " ");
+            bind_mode(o, m);
+            append(o, ")");
+        }
+        hir.Pat.Int(v) => append(o, "(Int ", v, ")"),
+        hir.Pat.Bool(b) => append(o, "(Bool ", b, ")"),
+        hir.Pat.Variant(k, ps) => {
+            append(o, "(Variant ", k);
+            pr_pats(o, c, ps);
+            append(o, ")");
+        }
+        hir.Pat.Struct(ps) => {
+            append(o, "(Struct");
+            pr_pats(o, c, ps);
+            append(o, ")");
+        }
+        hir.Pat.Str(s) => {
+            append(o, "(Str ");
+            u8s_debug(o, c.h.strs[s][..]);
+            append(o, ")");
+        }
+        hir.Pat.Or(ps) => {
+            append(o, "(Or");
+            pr_pats(o, c, ps);
+            append(o, ")");
+        }
+        hir.Pat.Range(lo, hi) => append(o, "(Range ", lo, " ", hi, ")"),
+        hir.Pat.At(l, m, q) => {
+            append(o, "(At L", l, " ");
+            bind_mode(o, m);
+            append(o, " ");
+            pr_pat(o, c, q);
+            append(o, ")");
+        }
+    }
+}
+
+/// `{:?}` of a `Vec<u8>`.
+/// `String::from_utf8_lossy`: each maximal invalid sequence one U+FFFD;
+/// and whether `b` was valid UTF-8.
+fn lossy(b: str) -> (String, bool) {
+    var out: String = [];
+    var valid = true;
+    var i = 0;
+    while i < b.len {
+        let c = b[i];
+        if c < 0x80 {
+            diag.push_byte(&out, c);
+            i += 1;
+            continue;
+        }
+        var n = 0;
+        var lo: u8 = 0x80;
+        var hi: u8 = 0xbf;
+        if c >= 0xc2 && c <= 0xdf {
+            n = 2;
+        } else if c >= 0xe0 && c <= 0xef {
+            n = 3;
+            if c == 0xe0 {
+                lo = 0xa0;
+            } else if c == 0xed {
+                hi = 0x9f;
+            }
+        } else if c >= 0xf0 && c <= 0xf4 {
+            n = 4;
+            if c == 0xf0 {
+                lo = 0x90;
+            } else if c == 0xf4 {
+                hi = 0x8f;
+            }
+        }
+        var k = 1;
+        if n > 0 {
+            while k < n && i + k < b.len {
+                let d = b[i + k];
+                let ok = if k == 1 { d >= lo && d <= hi } else { d >= 0x80 && d <= 0xbf };
+                if !ok {
+                    break;
+                }
+                k += 1;
+            }
+        }
+        if n > 0 && k == n {
+            append(&out, b[i..i + n]);
+        } else {
+            valid = false;
+            append(&out, "�");
+        }
+        i += k;
+    }
+    (out, valid)
+}
+
+fn u8s_debug(o: *String, b: str) {
+    append(o, "[");
+    for i in 0..b.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, b[i]);
+    }
+    append(o, "]");
+}
+
+/// `Pr::func`: the header, the regions, the locals, the body by statement.
+fn pr_func(o: *String, c: PrCtx, regions: []const FnRegions, id: i64, f: *const hir.Func) {
+    append(o, "fn ", id, " ");
+    dump.dstr(o, f.name[..]);
+    append(o, " params ");
+    i64s(o, f.params[..]);
+    append(o, " ret ", c.cn.ty(c.t, f.ret), " span ");
+    sp(o, f.span);
+    append(o, " end ");
+    sp(o, f.end);
+    append(o, " abi ");
+    abi_debug(o, f.abi);
+    append(o, " variadic ", f.variadic, " tparams [");
+    for i in 0..f.tparams.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, c.cn.param(c.t, f.tparams[i]));
+    }
+    append(o, "] impl_tparams ", f.impl_tparams, " trait_decl ");
+    match f.trait_decl {
+        Some(t) => append(o, c.cn.fname(t)),
+        None => append(o, "-"),
+    }
+    append(o, "\n");
+    if let Some(r) = f.regions {
+        append(o, "  regions ");
+        regions_text(o, &regions[r]);
+        append(o, "\n");
+    }
+    for k in 0..f.locals.len {
+        let l = &f.locals[k];
+        append(o, "  local L", k, " ");
+        dump.dstr(o, l.name[..]);
+        append(o, " ", c.cn.ty(c.t, l.ty), " @");
+        sp(o, l.span);
+        append(o, " ", l.param, "\n");
+    }
+    let b = &c.h.blocks[f.body];
+    append(o, "  body :", c.cn.ty(c.t, b.ty), " @");
+    sp(o, b.end);
+    append(o, "\n");
+    for i in 0..b.stmts.len {
+        append(o, "  ");
+        pr_stmt(o, c, c.h.ids[b.stmts.start + i]);
+        append(o, "\n");
+    }
+    if let Some(t) = b.tail {
+        append(o, "  tail ");
+        pr_expr(o, c, t);
+        append(o, "\n");
+    }
+}
+
+/// Hook A: each function (a built-in module's as its digest with
+/// `--digest-builtin`; one klk leaves for a later step as `pending STEP`).
+pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
+    let g = &ck.g;
+    var fns: [dyn]String = [];
+    for f in g.funcs.iter() {
+        fns.push(f.key.clone());
+    }
+    for d in ck.funcs.iter() {
+        while fns.len <= d.id {
+            fns.push(format("#", fns.len));
+        }
+        if let Some(f) = d.func {
+            fns[d.id] = f.name.clone();
+        } else if d.name.len > 0 {
+            fns[d.id] = d.name.clone();
+        }
+    }
+    let cn = Canon { fns: fns };
+    let c = PrCtx { cn: &cn, t: &g.tys, h: &ck.hir };
+    var order: [dyn]i64 = [];
+    for i in 0..ck.funcs.len {
+        order.push(i);
+    }
+    // (By id, as klc sorts.)
+    var i = 1;
+    while i < order.len {
+        var j = i;
+        while j > 0 && ck.funcs[order[j - 1]].id > ck.funcs[order[j]].id {
+            let t = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = t;
+            j -= 1;
+        }
+        i += 1;
+    }
+    append(o, "hook A\n");
+    for k in order.iter() {
+        let d = &ck.funcs[*k];
+        match d.func {
+            Some(f) => {
+                var t: String = [];
+                pr_func(&t, c, ck.regions[..], d.id, f);
+                let m = g.mods.at(f.span.lo as i64);
+                let builtin = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin && f.span.lo != 0;
+                if digest && builtin {
+                    append(o, "fn ", d.id, " ");
+                    dump.dstr(o, f.name[..]);
+                    append(o, " digest ");
+                    dump.hex16(o, dump.fnv(t[..]));
+                    append(o, "\n");
+                } else {
+                    append(o, t);
+                }
+            }
+            None => {
+                append(o, "fn ", d.id, " ");
+                dump.dstr(o, cn.fname(d.id)[..]);
+                append(o, " pending ", d.pend, "\n");
+            }
+        }
+    }
+}
+
+/// `items`: the diagnostics pushed while each item was checked.
+pub fn items(o: *String, ck: *check.Ck) {
+    append(o, "items\n");
+    for it in ck.items.iter() {
+        append(o, "item ", it.label, " ", it.from, " ", it.to, "\n");
+    }
+}
+
+fn wides(o: *String, ws: []const Wide) {
+    append(o, "[");
+    for i in 0..ws.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        ws[i].udec(o);
+    }
+    append(o, "]");
+}
+
+/// klc's `--layouts` lines (SH3a0): each struct's and enum's size,
+/// alignment and offsets (a C-laid struct's bits, a tagged enum's payload
+/// and variants), in id order; a template's `generic`.
+pub fn layout_lines(o: *String, cn: *const Canon, t: *Tys) {
+    for id in 0..t.structs.len {
+        var generic = false;
+        for i in 0..t.structs[id].fields.len {
+            let ft = t.structs[id].fields[i].ty;
+            if t.has_param(ft) {
+                generic = true;
+            }
+        }
+        let name = cn.struct_name(t, id);
+        if generic {
+            append(o, "layout ", name, " generic\n");
+            continue;
+        }
+        let st = t.struct_ty(id);
+        let l = t.size_align(st);
+        append(o, "layout ", name, " size ");
+        l.size.udec(o);
+        append(o, " align ", l.align, " offsets ");
+        let offs = t.field_offsets(id);
+        wides(o, offs[..]);
+        if t.structs[id].c_laid() {
+            append(o, " bits ");
+            let c = t.c_layout(id);
+            wides(o, c.offs[..]);
+        }
+        append(o, "\n");
+    }
+    for id in 0..t.enums.len {
+        let name = cn.enum_name(t, id);
+        var generic = false;
+        for v in 0..t.enums[id].variants.len {
+            for f in t.vfields(id, v) {
+                if t.has_param(f) {
+                    generic = true;
+                }
+            }
+        }
+        if generic {
+            append(o, "layout ", name, " generic\n");
+            continue;
+        }
+        let et = t.enum_ty(id);
+        let l = t.size_align(et);
+        append(o, "layout ", name, " size ");
+        l.size.udec(o);
+        append(o, " align ", l.align);
+        if !t.enums[id].tagged {
+            append(o, "\n");
+            continue;
+        }
+        let p = t.payload_layout(id);
+        append(o, " payload ");
+        p.size.udec(o);
+        append(o, " ", p.align, " variants [");
+        for v in 0..t.enums[id].variants.len {
+            if v > 0 {
+                append(o, " ");
+            }
+            let fs = t.vfields(id, v);
+            let ro = t.record_offsets(fs[..]);
+            wides(o, ro[..]);
+        }
+        append(o, "]\n");
+    }
 }

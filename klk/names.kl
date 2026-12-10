@@ -228,6 +228,8 @@ pub struct Names {
     f8: bool,
     f8_sig: bool,
     lib_callee: bool,
+    /// `call_id`'s count: the last call id given (0: none yet; klc's
+    /// `CallId(0)` is none).
     call_ids: i64,
     /// Items left pending, in order.
     pending: [dyn]Pending,
@@ -1768,7 +1770,7 @@ impl Names {
     }
 
     /// `array_len` at collection: a literal length, else pending (`const`).
-    fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
+    pub fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
         let x = self.tree.exprs[e];
         var v: Option<Wide> = None;
         match x.kind {
@@ -1869,7 +1871,7 @@ impl Names {
 
     /// `expr_names_type`: does a length expression name one of `names`
     /// as a type (`size_of(T)`)?
-    fn expr_names_type(self, e: i64, names: []const String) -> bool {
+    pub fn expr_names_type(self, e: i64, names: []const String) -> bool {
         match self.tree.exprs[e].kind {
             ast.ExprKind.Layout(_, t, _) => self.ty_names(t, names),
             ast.ExprKind.Unary(_, x) => self.expr_names_type(x, names),

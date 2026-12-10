@@ -28,9 +28,10 @@ use device;
 use names;
 use regions;
 use collect;
+use check;
 use dumphir;
 
-let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir --sigs [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
+let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -43,6 +44,8 @@ fn usage() -> ! {
 /// `extern` can't take, from `KLK_RUNTIME` (else `DIR/../runtime/klrt.c`).
 fn dump_hir(args: []const str) {
     var sigs = false;
+    var layouts = false;
+    var digest = false;
     var test = false;
     var c_library = false;
     var target = "klausscpu-linux";
@@ -54,6 +57,10 @@ fn dump_hir(args: []const str) {
         let a = args[i];
         if a == "--sigs" {
             sigs = true;
+        } else if a == "--layouts" {
+            layouts = true;
+        } else if a == "--digest-builtin" {
+            digest = true;
         } else if a == "--test" {
             test = true;
         } else if a == "--lib" {
@@ -78,7 +85,7 @@ fn dump_hir(args: []const str) {
         }
         i += 1;
     }
-    if !sigs || (target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none") {
+    if (sigs && digest) || (target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none") {
         usage();
     }
     let Some(path) = file else { usage() };
@@ -122,9 +129,19 @@ fn dump_hir(args: []const str) {
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], &diags);
-    append(&out, "sigs\n");
-    dumphir.sigs(&out, &c);
-    dump.diagnostics(&out, &diags, &src);
+    if sigs {
+        append(&out, "sigs\n");
+        dumphir.sigs(&out, &c, layouts);
+        dump.diagnostics(&out, &diags, &src);
+        print(out);
+        return;
+    }
+    // (SH2b1: the checker to hook A.)
+    var ck = check.check(c, take(&diags), take(&src));
+    dumphir.hook_a(&out, &ck, digest);
+    let ds = take(&ck.diags);
+    dump.diagnostics(&out, &ds, &ck.src);
+    dumphir.items(&out, &ck);
     print(out);
 }
 

@@ -44,13 +44,6 @@ use dumphir;
 use paths;
 use jlib;
 
-// types.kl's keys of its interning tables (its `K_SINST`, `K_EINST`,
-// `K_ENUM` and `K_RANGE`, private there: SH3a1 asks for them `pub`).
-let K_SINST: i64 = 1;
-let K_EINST: i64 = 2;
-let K_ENUM: i64 = 3;
-let K_RANGE: i64 = 4;
-
 // ---- the dump ---------------------------------------------------------------------
 
 /// A `file` line: a source file of the program.
@@ -659,7 +652,7 @@ impl Rd {
             self.p.hir.strs.push([]);
         }
         for _ in 0..first.n[C_WAIT] {
-            self.p.hir.waits.push(RegWait { acc: RegAccess { reg: 0, has_field: false, hi: 0, lo: 0, ty: types.ERROR }, old: None, within: None, within_ms: 0, within_block: 0 });
+            self.p.hir.waits.push(RegWait { acc: RegAccess { reg: 0, has_field: false, lo: 0, width: 0, ty: types.ERROR }, old: None, within: None, within_ms: 0, within_block: 0 });
         }
         for _ in 0..first.n[C_DPLAN] {
             self.p.hir.drop_plans.push(DropPlans.new());
@@ -720,9 +713,9 @@ impl Rd {
         } else if kind == 'h' {
             let _ = self.head_unit(&c);
         } else if kind == 's' {
-            let _ = self.inst_key_unit(&c, "S", K_SINST);
+            let _ = self.inst_key_unit(&c, "S", types.K_SINST);
         } else if kind == 'e' {
-            let _ = self.inst_key_unit(&c, "E", K_EINST);
+            let _ = self.inst_key_unit(&c, "E", types.K_EINST);
         } else if kind == 'r' {
             let _ = self.range_unit(&c);
         } else if kind == 'g' {
@@ -1292,13 +1285,13 @@ impl Rd {
     fn reg(var self, c: *Cur) -> RegAccess {
         let r = c.id("reg");
         c.need(" ");
-        var a = RegAccess { reg: r, has_field: false, hi: 0, lo: 0, ty: types.ERROR };
+        var a = RegAccess { reg: r, has_field: false, lo: 0, width: 0, ty: types.ERROR };
         if !c.eat("None") {
             c.need("Some((");
             a.has_field = true;
-            a.hi = c.int();
-            c.need(", ");
             a.lo = c.int();
+            c.need(", ");
+            a.width = c.int();
             c.need("))");
         }
         c.need(" ");
@@ -2856,12 +2849,12 @@ impl Rd {
         k
     }
 
-    /// `S3<TYS>` / `E3<TYS>`: an instance's key (`what` `K_SINST` or `K_EINST`).
+    /// `S3<TYS>` / `E3<TYS>`: an instance's key (`what` `K_SINST` or `K_EINST`, types.kl's).
     fn inst_key_unit(var self, c: *Cur, x: str, what: i64) -> i64 {
         let st = c.i;
         let ik = self.inst_key(c, x);
         let k = self.p.tys.key(what, ik.a, ik.b);
-        self.unit_rec(if what == K_SINST { "s" } else { "e" }, c, st);
+        self.unit_rec(if what == types.K_SINST { "s" } else { "e" }, c, st);
         k
     }
 
@@ -2872,7 +2865,7 @@ impl Rd {
         c.need("<");
         let t = self.ty(c);
         c.need(">");
-        let k = self.p.tys.key(K_RANGE, b as i64, t);
+        let k = self.p.tys.key(types.K_RANGE, b as i64, t);
         self.unit_rec("r", c, st);
         k
     }
@@ -2884,7 +2877,7 @@ impl Rd {
         c.need("<");
         let a = self.ty_list(c, '>');
         c.need(">");
-        let k = self.p.tys.key(K_ENUM, b as i64, a);
+        let k = self.p.tys.key(types.K_ENUM, b as i64, a);
         self.unit_rec("g", c, st);
         k
     }
@@ -2936,7 +2929,7 @@ impl Rd {
         c.need(" insts [");
         if !c.eat("]") {
             loop {
-                let k = self.inst_key_unit(c, "S", K_SINST);
+                let k = self.inst_key_unit(c, "S", types.K_SINST);
                 c.need(" ");
                 let id = c.id("S");
                 self.p.tys.s_insts.insert(k, id);
@@ -2951,7 +2944,7 @@ impl Rd {
             loop {
                 let id = c.id("S");
                 c.need(" ");
-                let k = self.inst_key_unit(c, "S", K_SINST);
+                let k = self.inst_key_unit(c, "S", types.K_SINST);
                 self.p.tys.s_reserved.insert(id, k);
                 if c.eat("]") {
                     break;
@@ -2998,7 +2991,7 @@ impl Rd {
         c.need(" insts [");
         if !c.eat("]") {
             loop {
-                let k = self.inst_key_unit(c, "E", K_EINST);
+                let k = self.inst_key_unit(c, "E", types.K_EINST);
                 c.need(" ");
                 let id = c.id("E");
                 self.p.tys.e_insts.insert(k, id);
@@ -3013,7 +3006,7 @@ impl Rd {
             loop {
                 let id = c.id("E");
                 c.need(" ");
-                let k = self.inst_key_unit(c, "E", K_EINST);
+                let k = self.inst_key_unit(c, "E", types.K_EINST);
                 self.p.tys.e_reserved.insert(id, k);
                 if c.eat("]") {
                     break;
@@ -4537,7 +4530,7 @@ impl Pw {
     fn reg(self, o: *String, a: RegAccess) {
         append(o, "reg", a.reg, " ");
         if a.has_field {
-            append(o, "Some((", a.hi, ", ", a.lo, "))");
+            append(o, "Some((", a.lo, ", ", a.width, "))");
         } else {
             append(o, "None");
         }
@@ -5588,7 +5581,7 @@ fn wmarks(o: *String, t: *const Tys) {
     var rg: [dyn]IdPair = [];
     for k in t.tuples.keys() {
         let id = *t.tuples.get(&k).unwrap();
-        if t.nodes[k].tag == Tg.Key && t.nodes[k].a == K_RANGE {
+        if t.nodes[k].tag == Tg.Key && t.nodes[k].a == types.K_RANGE {
             rg.push(IdPair { a: id, b: k });
         } else {
             tu.push(IdPair { a: id, b: k });
