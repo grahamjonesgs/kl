@@ -36,11 +36,14 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         R3's rules (`check_ir`, below) and the pending lines klk prints on
         stderr: `pending F<id> R` (a function left out), `pending main R`
         (the `@main` of a program with handlers), `pending shim @SYM R` (a
-        vtable slot's shim), `pending helper @kl.what.N R` (a helper whose
-        body needs a trait object's vtable: printing or dropping a `box dyn
-        Tr`). R must be one of the function's tags in klc's D dump
+        vtable slot's shim), `pending helper @kl.print.N R` (a helper that
+        prints a trait object through its vtable; dropping one, `dyn_drop`,
+        is lowered). R must be one of the function's tags in klc's D dump
         (`fn_tags`), main's program have handlers, a shim's or a helper's
-        have vtables and R be `sh4b-dyn`. (`pending decl` and `pending
+        have vtables and R be `sh4b-dyn`; a helper's number must map to one
+        of klc's whose body reads a vtable slot (field 1 of a `{ ptr, ptr }`
+        and a call through a pointer) or calls a helper so accepted, or, if
+        unmapped, be used by nothing klk writes (it then excuses nothing). (`pending decl` and `pending
         wrapper`, C interop, were SH3d1's; since SH3d2 they are errors.)
         Every function klc defines but klk doesn't must be what a pending
         line names: a pending function's symbol (from the dump:
@@ -730,6 +733,10 @@ DEF_SYM = re.compile(r'^define [^@]*(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$
 DECL_SYM = re.compile(r'^declare [^@]*(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*))\(')
 GLOB_SYM = re.compile(r'^(@(?:"(?:[^"\\]|\\.)*"|[-a-zA-Z$._][-a-zA-Z$._0-9]*)) =')
 NUM_TOK = re.compile(r'@kl\.(?!sink\b)([a-z_]+)\.(\d+)\b')
+# A vtable slot read: a trait object's field 1, and a call through a
+# pointer (a pending helper's klc counterpart).
+VSLOT = re.compile(r'getelementptr inbounds \{ ptr, ptr \}, ptr %[-\w.]+, i32 0, i32 1\n')
+ICALL = re.compile(r'call [^@\n]*%[-\w.]+\(')
 
 
 def subseq(xs, ys):
@@ -775,10 +782,12 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     mb = [mask(resb(x)) for x in FB]
     for x in collections.Counter(mb) - collections.Counter(ma):
         errs.append(f'function not in klc\'s IR: {x[:300]}')
-    # (Where something is pending, the helpers' order isn't compared: the
-    # helpers are made from a stack of the registrations, and a pending
-    # function's registrations, which klk doesn't make, change it.)
-    if npend > 0:
+    # (Where a function or a helper is pending, the helpers' order isn't
+    # compared: the helpers are made from a stack of the registrations, and
+    # a pending function's or helper's registrations, which klk doesn't
+    # make, change it. Shims and `main` register what klc does, the SH3d2
+    # review's NIT 2.)
+    if any(k in ('F', 'helper') for k, _, _ in pending or []):
         hb = [bool(HELPER_DEF.match(x)) for x in mb]
         if not subseq([x for x, h in zip(mb, hb) if not h], [x for x, h in zip(ma, helper_a) if not h]):
             errs.append('functions not in klc\'s order')
@@ -915,9 +924,11 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         elif kind == 'shim':
             explained.add(what)
         elif kind == 'helper':
+            # (By the map only: a number klk's IR never maps stands for
+            # none of klc's helpers, the SH3d2 review's MINOR 1.)
             m = NUM_TOK.fullmatch(what)
-            if m:
-                ka, na = fwd.get((m.group(1), m.group(2)), (m.group(1), m.group(2)))
+            if m and (m.group(1), m.group(2)) in fwd:
+                ka, na = fwd[(m.group(1), m.group(2))]
                 explained.add(f'@kl.{ka}.{na}')
     for f, h in zip(FA, helper_a):
         sm = DEF_SYM.match(f).group(1)
@@ -935,6 +946,44 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         if 'handler-dispatch' in explained and re.match(r'^@(kl_irq_body_\d+|kl_every_body)(\.\d+)?$', sm):
             continue
         errs.append(f'klc defines {sm}, klk neither does nor names it pending')
+    # A pending helper (SH4b's `print_dyn`, the SH3d2 review's MINOR 1): a
+    # `@kl.print.N` klk's IR maps to one of klc's whose body reads a vtable
+    # slot (field 1 of a `{ ptr, ptr }`, then a call through a pointer
+    # loaded), or calls a helper so accepted. One whose number klk's IR
+    # doesn't map is accepted only if nothing klk writes uses it (a use
+    # would map it): it then stands for none of klc's helpers and excuses
+    # nothing (`explained` goes by the map), as a print helper only another
+    # pending one registered.
+    klc_body = {}
+    for f in FA:
+        m = DEF_SYM.match(f)
+        if m:
+            klc_body[m.group(1)] = f
+    dyn_why, cand, dyn_unmapped = {}, {}, set()
+    for kind, what, why in pending:
+        if kind != 'helper':
+            continue
+        m = NUM_TOK.fullmatch(what)
+        if not m:
+            continue
+        if m.group(1) != 'print':
+            dyn_why[what] = 'only a print helper may be pending (a drop helper is SH3d2\'s)'
+        elif (m.group(1), m.group(2)) not in fwd:
+            if what in used:
+                dyn_why[what] = 'klk uses it, but its number maps to none of klc\'s helpers'
+            else:
+                dyn_unmapped.add(what)
+        else:
+            ka, na = fwd[(m.group(1), m.group(2))]
+            cand[what] = klc_body.get(f'@kl.{ka}.{na}', '')
+    dyn_ok = set(w for w, b in cand.items() if VSLOT.search(b) and ICALL.search(b))
+    while True:
+        klc_ok = set('@kl.%s.%s' % fwd[NUM_TOK.fullmatch(w).groups()] for w in dyn_ok)
+        more = set(w for w, b in cand.items() if w not in dyn_ok and any(x in klc_ok for x in ('@kl.%s.%s' % t for t in NUM_TOK.findall(b))))
+        if not more:
+            break
+        dyn_ok |= more
+    dyn_ok |= dyn_unmapped
     # The pending lines themselves.
     for kind, what, why in pending:
         if kind == 'F':
@@ -945,6 +994,8 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
         elif kind == 'helper':
             if not info['vtables'] or why != 'sh4b-dyn' or not NUM_TOK.fullmatch(what):
                 errs.append(f'pending helper {what} {why}: the program has vtables: {info["vtables"]}')
+            elif what not in dyn_ok:
+                errs.append(f'pending helper {what} {why}: {dyn_why.get(what, "not a print helper that reads a vtable slot")}')
         elif kind == 'main':
             if not info['handlers'] or why != 'sh4b-handler':
                 errs.append(f'pending main {why}: handlers {sorted(info["handlers"])}')

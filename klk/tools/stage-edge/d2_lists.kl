@@ -1,0 +1,105 @@
+// SH3d2 review probe: list drops (lower/traits.rs `list_drop_helper`)
+// where the node type has its own Drop, where two or more owning parts
+// come before the way on, through an enum's payload, through Option and
+// through a struct field with its own Drop.
+#[allow(all_zero_drop)]
+struct Loud {
+    id: i64,
+}
+
+impl Drop for Loud {
+    fn drop(var self) {
+        print("loud ", self.id, "\n");
+    }
+}
+
+// The node has its own Drop, the way on last.
+#[allow(all_zero_drop)]
+struct Node {
+    id: i64,
+    next: Option<box Node>,
+}
+
+impl Drop for Node {
+    fn drop(var self) {
+        print("node ", self.id, "\n");
+    }
+}
+
+// Two owners before the way on.
+struct Two {
+    a: String,
+    b: Loud,
+    c: [dyn]i64,
+    next: Option<box Two>,
+}
+
+// An enum's payload: owners before the box.
+enum Cell {
+    Nil,
+    Cons(String, Loud, box Cell),
+}
+
+// Through a field struct with its own Drop.
+#[allow(all_zero_drop)]
+struct Link {
+    tag: i64,
+    to: Option<box Chain>,
+}
+
+impl Drop for Link {
+    fn drop(var self) {
+        print("link ", self.tag, "\n");
+    }
+}
+
+struct Chain {
+    name: String,
+    link: Link,
+}
+
+fn nodes(n: i64) -> Node {
+    var x = Node { id: 0, next: None };
+    for i in 1..n {
+        let b = box x;
+        x = Node { id: i, next: Some(b) };
+    }
+    x
+}
+
+fn twos(n: i64) -> Two {
+    var x = Two { a: format("a0"), b: Loud { id: 100 }, c: [], next: None };
+    for i in 1..n {
+        let b = box x;
+        x = Two { a: format("a", i), b: Loud { id: 100 + i }, c: [], next: Some(b) };
+    }
+    x
+}
+
+fn cells(n: i64) -> Cell {
+    var x = Cell.Nil;
+    for i in 0..n {
+        let b = box x;
+        x = Cell.Cons(format("c", i), Loud { id: 200 + i }, b);
+    }
+    x
+}
+
+fn chain(n: i64) -> Chain {
+    var x = Chain { name: format("n0"), link: Link { tag: 300, to: None } };
+    for i in 1..n {
+        let b = box x;
+        x = Chain { name: format("n", i), link: Link { tag: 300 + i, to: Some(b) } };
+    }
+    x
+}
+
+fn main() {
+    let a = nodes(3);
+    let b = twos(3);
+    let c = cells(3);
+    let d = chain(3);
+    print(a.id, " ", b.a, " ", d.name, "\n");
+    let Cell.Cons(s, _, _) = c else { return; };
+    print(s, "\n");
+}

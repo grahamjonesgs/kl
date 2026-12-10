@@ -1,0 +1,155 @@
+// SH3d2 review probe: the helpers' bodies (eq, ord, cmp, clone, drop,
+// list drop, print) for nested generic types, enums with owning payloads,
+// [dyn]T of owners, recursive types through box, zero-sized types, a
+// packed struct, f64 fields and a program's own Drop and Clone. klk's IR
+// must be klc's byte for byte.
+use cmp;
+
+#[allow(all_zero_drop)]
+struct Noisy {
+    id: i64,
+}
+
+impl Drop for Noisy {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+#[derive(PartialOrd, Ord)]
+struct Z {}
+
+#[derive(PartialOrd, Ord)]
+struct Pair<A, B> { a: A, b: B }
+
+struct Bag<T> {
+    items: [dyn]T,
+    name: String,
+    spare: Option<box T>,
+}
+
+enum Ev<T> {
+    Nothing,
+    One(T, String),
+    Many([dyn]T),
+    Deep(box Ev<T>),
+}
+
+struct List {
+    v: i64,
+    next: Option<box List>,
+}
+
+enum Tree {
+    Leaf(i64),
+    Node(box Tree, box Tree),
+}
+
+struct Chain {
+    n: Noisy,
+    next: Option<box Chain>,
+}
+
+#[repr(packed)]
+struct Pk {
+    t: u8,
+    v: i64,
+    x: f64,
+}
+
+#[derive(PartialOrd)]
+struct Fl {
+    x: f64,
+    k: i32,
+    z: Z,
+}
+
+struct Own {
+    s: String,
+    v: [dyn][dyn]i64,
+    o: [dyn]Option<box i64>,
+}
+
+fn list(n: i64) -> List {
+    var l = List { v: 0, next: None };
+    for i in 1..n {
+        let b = box l;
+        l = List { v: i, next: Some(b) };
+    }
+    l
+}
+
+fn tree(d: i64) -> Tree {
+    if d == 0 {
+        return Tree.Leaf(1);
+    }
+    Tree.Node(box tree(d - 1), box tree(d - 1))
+}
+
+fn chain(n: i64) -> Chain {
+    var c = Chain { n: Noisy { id: 0 }, next: None };
+    for i in 1..n {
+        let b = box c;
+        c = Chain { n: Noisy { id: i }, next: Some(b) };
+    }
+    c
+}
+
+fn main() {
+    // Nested generic types: eq, ord, cmp, clone, print.
+    let p = Pair { a: Pair { a: 1, b: format("x") }, b: Some(2.5) };
+    let q = clone(p);
+    print(p == q, " ", p, "\n");
+    let r = Pair { a: [1, 2, 3], b: Pair { a: true, b: -1 } };
+    let s2 = Pair { a: [1, 2, 4], b: Pair { a: false, b: 7 } };
+    print(r < s2, " ", r.cmp(&s2), " ", r == s2, "\n");
+
+    // [dyn]T of owners, and a generic struct holding them.
+    var items: [dyn]String = [];
+    append(&items, format("a"), format("bc"));
+    let bag = Bag { items: items, name: format("n"), spare: Some(box format("s")) };
+    let bag2 = clone(bag);
+    print(bag == bag2, " ", bag2, "\n");
+
+    // Enums with owning payloads, recursion through box.
+    var many: [dyn]Pair<i64, String> = [];
+    append(&many, Pair { a: 1, b: format("one") });
+    let e1: Ev<Pair<i64, String>> = Ev.Deep(box Ev.Many(many));
+    let e2 = clone(e1);
+    let e3: Ev<Pair<i64, String>> = Ev.One(Pair { a: 2, b: format("t") }, format("u"));
+    print(e1 == e2, " ", e1 == e3, " ", e2, " ", e3, " ", e3 == Ev.Nothing, "\n");
+
+    // Lists (a loop) and trees (recursion), and a Drop in each node.
+    let l = list(5);
+    let l2 = clone(l);
+    print(l == l2, " ", l2, "\n");
+    let t = tree(3);
+    let t2 = clone(t);
+    print(t == t2, "\n");
+    let c = chain(4);
+    print(c.n.id, "\n");
+
+    // Zero-sized types.
+    var zs: [dyn]Z = [];
+    append(&zs, Z {}, Z {});
+    let zz = clone(zs);
+    print(zs == zz, " ", zz, " ", Pair { a: Z {}, b: Z {} } == Pair { a: Z {}, b: Z {} }, "\n");
+
+    // Packed, f64 (NaN, -0.0, big), owners of owners.
+    let pk = Pk { t: 1, v: 2, x: -0.0 };
+    let pk2 = Pk { t: 1, v: 2, x: 0.0 };
+    print(pk == pk2, " ", pk, "\n");
+    let nan = 0.0 / 0.0;
+    let f1 = Fl { x: nan, k: 1, z: Z {} };
+    let f2 = Fl { x: 1e300, k: 2, z: Z {} };
+    print(f1 == f1, " ", f1 < f2, " ", f1.partial_cmp(&f2), " ", f1, " ", f2, " ", [0.1, 1.5e-7, 123456789.0], "\n");
+    var vv: [dyn][dyn]i64 = [];
+    var inner: [dyn]i64 = [];
+    append(&inner, 1, 2);
+    append(&vv, inner);
+    var os: [dyn]Option<box i64> = [];
+    append(&os, Some(box 3), None);
+    let own = Own { s: format("o"), v: vv, o: os };
+    let own2 = clone(own);
+    print(own == own2, " ", own2, "\n");
+}

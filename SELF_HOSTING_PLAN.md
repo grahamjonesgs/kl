@@ -1273,6 +1273,42 @@ Branch `sh3`, on SH3d1-follow (main 22c80ac). klk only; klc untouched.
 - **Kl limits met:** nothing new.
   - `text` and `os` can't name a local where those modules are used (§1h 29);
   - `null` is a keyword (§1h 40).
-  - A function may not return a view when it has two view parameters. That is a rule, not a
-    limit; `trim_suffix` returns a length.
+  - A function with two view parameters returns a view only with its lifetime named (Rust's
+    elision rule, and Rust's answer): `trim_suffix<'a>(s: str<'a>, suffix: str) -> str<'a>`
+    (the SH3d2 review's MINOR 3; it first returned a length).
 - **Next:** SH3b (drops) is unblocked.
+
+### SH3d2-fix (the built review, 2026-12-10)
+
+The review (~/.cache/kl-sh3d2-review/review.md): 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT, no wrong IR.
+Branch `sh3d2-fix` from 14ff4b1, merged into `sh3`.
+
+- **MINOR 1, the gate trusted `pending helper` lines** (stages.py `check_ir`). A pending helper is
+  now accepted only when:
+  - it is a `@kl.print.N`. A drop helper is SH3d2's, so `pending helper @kl.drop.N` fails;
+  - klk's IR maps its number to one of klc's helpers whose body reads a vtable slot (field 1 of
+    a `{ ptr, ptr }`, then a call through a loaded pointer), or calls a helper accepted so.
+  - An unmapped number is accepted only if nothing klk writes uses it. Any use would map it. Such
+    a line excuses nothing, because `explained` goes by the map only (no fallback to the same
+    number). This case is honest: in stage-edge's d2_dyn_mix, `@kl.print.2` is registered only
+    by what is pending. Failing every unmapped number, as the review suggested, would have failed
+    it.
+- **MINOR 2:** the review's six probes are in klk/tools/stage-edge/ (`d2_abi_mix`, `d2_varargs`,
+  `d2_helpers`, `d2_helpers2`, `d2_lists`, `d2_dyn_mix`). The review's mutants, run on the
+  gate's own inputs (the probes and tests/run/dyn_print_nested.kl, x86_64-linux), all fail:
+  - listuser (1 program), listrev (1), enumext (2), clonebox (1);
+  - hpend, through the new rule, on the 59 tests/run and examples programs with `box dyn` or
+    `*dyn` (15).
+  - The base is clean.
+- **MINOR 3:** `trim_suffix<'a>(s: str<'a>, suffix: str) -> str<'a>`: Rust's answer to the
+  elision rule, as lower.rs's `trim_end_matches`. §23's note is corrected.
+- **NIT 1:** lower.kl's module doc and stages.py's docstring say only a print helper is pending
+  (`dyn_drop` is lowered).
+- **NIT 2:** the helpers' order is relaxed only when a `pending F` or `pending helper` line
+  exists. With only shims or `main` pending, it is compared.
+- **Checks:** `stages.py lower` on the whole corpus, the guide's programs and stage-edge/,
+  unscrambled and with seeds 1 and 2:
+  - 6,067 programs × targets; **compared 4,202, differ 0, byte-identical 3,675**;
+  - klc build failed 1 (lib_baremetal, as before); refused 3 of 3;
+  - pending 934 functions, and other lines: helper 15, main 126, shim 143. The new probes add 6
+    functions and 3 helper lines.

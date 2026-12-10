@@ -1,0 +1,63 @@
+// SH3d2 review probe: a program with trait objects (SH4b-pending) that
+// also uses ordinary helpers: klk's pending lines must name only what is
+// SH4b's, and the helpers it makes must still be klc's.
+trait Shape: Debug {
+    fn area(self) -> i64;
+}
+
+#[derive(Debug)]
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+}
+
+#[allow(all_zero_drop)]
+struct Loud {
+    id: i64,
+}
+
+impl Drop for Loud {
+    fn drop(var self) {
+        print("bye ", self.id, "\n");
+    }
+}
+
+#[derive(Debug)]
+struct Holder {
+    name: String,
+    shape: box dyn Shape,
+}
+
+struct Plain {
+    words: [dyn]String,
+    loud: Loud,
+    n: Option<box i64>,
+}
+
+fn plain(k: i64) -> Plain {
+    var w: [dyn]String = [];
+    append(&w, format("w", k));
+    Plain { words: w, loud: Loud { id: k }, n: Some(box k) }
+}
+
+fn make() -> Holder {
+    Holder { name: format("h"), shape: box Sq { s: 2 } }
+}
+
+fn main() {
+    let p = plain(1);
+    let q = clone(p.words);
+    print(p.words == q, " ", q, " ", p.n, "\n");
+    let h = make();
+    print(h, " ", h.shape.area(), "\n");
+    var hs: [dyn]Holder = [];
+    append(&hs, make());
+    print(hs.len, "\n");
+    let p2 = plain(2);
+    print(p2.loud.id, "\n");
+}
