@@ -1,0 +1,84 @@
+// SH3b review: exits inside other exits' values and inside an
+// assignment's target and value (`number_exits` numbers them in mono's
+// post-order: an assignment's target before its value), each with its
+// drops.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+fn d(id: i64) -> D {
+    D { id: id }
+}
+
+fn nested_return(k: i64) -> i64 {
+    let a = d(1);
+    return if k == 0 {
+        return a.id + 100;
+    } else {
+        let b = d(2);
+        if k == 1 {
+            return b.id;
+        }
+        k
+    };
+}
+
+fn nested_break(k: i64) -> i64 {
+    var i = 0;
+    let r = loop {
+        let a = d(10 + i);
+        i += 1;
+        if i > 5 {
+            return -1;
+        }
+        break loop {
+            let b = d(20 + i);
+            if i == k {
+                break b.id;
+            }
+            if i < k {
+                break 0;
+            }
+            return a.id;
+        };
+    };
+    r
+}
+
+fn assign_exits(k: i64) -> i64 {
+    var xs: [dyn]D = [];
+    xs.push(d(30));
+    xs.push(d(31));
+    var i = 0;
+    while i < 3 {
+        let keep = d(40 + i);
+        i += 1;
+        xs[if i == k {
+            continue;
+        } else {
+            0
+        }] = if i == 2 {
+            if k == 9 {
+                return keep.id;
+            }
+            d(50 + i)
+        } else {
+            d(60 + i)
+        };
+    }
+    xs[0].id + xs[1].id
+}
+
+fn main() {
+    print(nested_return(0), " ", nested_return(1), " ", nested_return(2), "\n");
+    print(nested_break(1), " ", nested_break(3), " ", nested_break(0), "\n");
+    print(assign_exits(1), " ", assign_exits(9), " ", assign_exits(0), "\n");
+}

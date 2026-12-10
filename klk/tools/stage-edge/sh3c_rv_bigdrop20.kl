@@ -1,0 +1,33 @@
+// SH3c review (MAJOR 1): a growing `Drop` whose body is 20 statements: klc's
+// budget, with the automatic drops' edges in `may_grow`, stops it at once.
+
+struct W<T> { x: [dyn]T }
+struct V<T> { x: [dyn]T }
+impl<T> Drop for W<T> {
+    fn drop(var self) {
+        let z0: i64 = 0 + 2 * 3 - 0 * 4;
+        let z1: i64 = 1 + 2 * 3 - 1 * 4;
+        let z2: i64 = 2 + 2 * 3 - 2 * 4;
+        let z3: i64 = 3 + 2 * 3 - 3 * 4;
+        let z4: i64 = 4 + 2 * 3 - 4 * 4;
+        let z5: i64 = 5 + 2 * 3 - 5 * 4;
+        let z6: i64 = 6 + 2 * 3 - 6 * 4;
+        let z7: i64 = 7 + 2 * 3 - 7 * 4;
+        let z8: i64 = 8 + 2 * 3 - 8 * 4;
+        let z9: i64 = 9 + 2 * 3 - 9 * 4;
+        let z10: i64 = 10 + 2 * 3 - 10 * 4;
+        let z11: i64 = 11 + 2 * 3 - 11 * 4;
+        let z12: i64 = 12 + 2 * 3 - 12 * 4;
+        let z13: i64 = 13 + 2 * 3 - 13 * 4;
+        let z14: i64 = 14 + 2 * 3 - 14 * 4;
+        let z15: i64 = 15 + 2 * 3 - 15 * 4;
+        let z16: i64 = 16 + 2 * 3 - 16 * 4;
+        let z17: i64 = 17 + 2 * 3 - 17 * 4;
+        let z18: i64 = 18 + 2 * 3 - 18 * 4;
+        let z19: i64 = 19 + 2 * 3 - 19 * 4;
+        let a: W<W<T>> = W { x: [] };
+        let b: V<W<T>> = V { x: [] };
+    }
+}
+impl<T> Drop for V<T> { fn drop(var self) { let a: W<V<T>> = W { x: [] }; let b: V<V<T>> = V { x: [] }; } }
+fn main() { let w: W<i64> = W { x: [] }; print(1, "\n"); }

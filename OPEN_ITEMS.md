@@ -3133,6 +3133,8 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     out with `take`; klk/lexer.kl `Lexer`, klk/parser.kl `parse`).
 17. **No `[dyn]` literal with elements** (`vec![..]`): `var v: [dyn]i64 = [3, 1, 0]` is refused.
     Workarounds: `append(&v, a, b, c)`, or a fixed array and `v.extend_from_slice(a[..])`.
+    (SH3b met it again for a `[dyn]fn` field: klk/drops.kl's `Outlined` table is a `[38]fn` and a
+    `[14]fn` instead, whose length the dispatch knows anyway.)
 18. **No `include_str`**: klk reads klc's library texts at run time from a directory (`--lib`,
     `KLK_LIB`, else `lib`; klk/main.kl). SH4 (klk builds itself and its programs) needs one of
     `include_str` or a pinned library path (SELF_HOSTING_PLAN §4 SH4).
@@ -3201,7 +3203,8 @@ Found at SH2a2 (klk's trait step, 2026-12-09); none blocked it, and klc wasn't c
     the 16 methods, `map` among them). An owner is moved out of an `Option` field with the built-in
     `take(&self.f)`, which leaves `None`; a field's vector is then updated by take, push and put
     back (klk's `rule_hits` in types.kl, since SH2a2-fix). (The same family as items 10 and 30;
-    corrected by the SH2a2 built review's MINOR 5.)
+    corrected by the SH2a2 built review's MINOR 5.) SH3c met its kin: no `as_mut` either, so
+    klk/mono.kl's `set_sym` replaces a function's `Option<FnSym>` whole.
 33. **A slice has no `clone`** (`to_vec`): a `[]T` seen through a view is copied into a `[dyn]T`
     element by element, by a loop or `xs.iter().map(|x| *x).collect()` (`where_pred`'s
     `shared_ps` in traits.kl).
@@ -3239,6 +3242,9 @@ klc wasn't changed:
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
     (`types` and `wide` as locals are item 29's.)
+44. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
+    answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
+    `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:
@@ -3626,6 +3632,23 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - **SH3d1's follow-ups** (the SH3d1 fix check's MINOR A, KF2's limits): every klc global klk doesn't write is used only by what klk lacks; stage-edge at klc's limits (match510, nmatch509, nmatch_blocks509, chain16384 and deep16384 on a 64 MB stack, and three refusal cases); the chain bound recorded in §22;
   - **the built review and fix check** (~/.cache/kl-sh3d2-review/review.md): round 1 0 BLOCKER, 0 MAJOR, 3 MINOR (the gate trusted `pending helper` lines; three behaviours no corpus program exercised; a §23 note), 2 NIT, no wrong IR; C interop byte-identical on the reviewer's ABI probes on all three targets and `--lib`; fix check: nothing open, verdict mergeable;
   - **the gate at 5e1a481**: full `stages.py lower` (corpus, guide, stage-edge; unscrambled and seeds 1, 2) 4,202 compared, 0 differ, 3,675 byte-identical (the rest have SH4b work pending); klk lowering its own dump byte-identical on x86_64-linux and klausscpu-linux (0.32 s, 137 MB); review mutants all fail on the gate's own inputs; a `--checked --leak-check` klk: 0 leaks, the same IR.
+
+- **SH2b2 merged 2026-12-10** (main merged sh2b2-fix 67d1f8b: 33be1e2 = SH2b1-follow-1/2 and SH2b2-1..9, then SH2b2-fix-1; SELF_HOSTING_PLAN §14): klk's checker for patterns, `match`/`if let`/`while let`/let-else, exhaustiveness (cover.kl, coverage.rs's port with witnesses and the step limit), tuples, labelled blocks, ranges, Try, Option/Result, variants, f64, consts and globals with dependency order, non-literal array lengths, unions, `as E`/from_int, C varargs, for patterns, range loops, intrinsics' constants, and the check-side passes missing_methods, impl_method_wheres, impl_rules; the oracle's hirform BUILT = 'b2' (any b2 pend fails):
+  - **the built review** (~/.cache/kl-sh2b2-review/review.md): 0 BLOCKER, 1 MAJOR (tags.py's c rule for `Call`/`FuncRef` ran past the call, so mutant Q, every `?` pended c, passed in 631 of 653), 3 MINOR, 3 NIT; verdict approve after MAJOR 1; the fix is the reviewer's strict pattern, checked by the supervisor (Q now fails widely, gate green);
+  - **the gate at 67d1f8b** (builder's full run, --coverage-exit): 57,915 comparisons, every form equal but KNOWN cm8000/cm12000 ast; hir 517,510 functions the same, 0 differ, 0 pending wrongly, pending SH4b 1,523, c 319,812, d 50,859, none b2;
+  - **after the merge** (main's klc): klk builds, 21 tests, fmt clean; sigs and hir (no mutants) 6,746 inputs equal, 410,812 functions the same, 0 pending wrongly; `stages.py lower --every 5 --seeds 1,2` 685 compared, 0 differ;
+  - **decided by Claude, for Graham** (§14): pending globals gated by line tags, sites and declaration source; a function may pend the step of a pending global it uses; "associated constant isn't a constant here" → c; atomic calls → SH4b only on `shared` receivers; Pend.Const left as b2 (fails loudly); coverage speed and frame sizes deferred to SH4's speed work.
+
+- **SH3b merged 2026-12-10** (main merged sh3b-fix 6487339: SH3b 3a368c1 and its fix; SELF_HOSTING_PLAN §24): klk's drops pass, hook B → C — klk/hoist.kl (hoist.rs), klk/holders.kl (own.rs's holder_info and StaticStrs), klk/drops.kl (borrow.rs's Builder drop half, drops.rs's analyse/decide/apply/number_exits, AD35), `klk stage drops --from-dump B`, the gate `stages.py drops` (C compared whole, pending functions' plans too, only their holder fields masked; sh5-f8/sh5-r9/sh5-own checked per function against B):
+  - **the built review and fix check** (~/.cache/kl-sh3b-review/review.md): round 1 0 BLOCKER, 0 MAJOR, 3 MINOR (pending plans not compared, sh5-own per program; thin coverage of five behaviours; records), 3 NIT; fix check: nothing open, verdict mergeable; 16 of 18 review mutants fail (2 equivalent), plus `ownall`; the tempwb rule shown unreachable (instrumented klk, 7,284 jobs);
+  - **the gate**: full run 5,242 programs reach B, 0 differ, all 481 pending functions' plans equal klc's; klk's own source byte-identical at C, nothing pending (so nothing in klk is F8 or R9);
+  - **after the merge** (with SH2b2, main's klc): klk builds, 21 tests, fmt clean; `stages.py drops --every 5 --seeds 1,2` 868 ok, 0 differ; `lower --every 5` 690 compared, 0 differ; hir (no mutants) 6,746 inputs equal, 0 pending wrongly;
+  - **decided by Claude, for Graham** (§24): the pending reason `sh5-own` (functions using an Own admission's call regions, which the dump omits; 179 of 349,883 builder runs).
+
+- **SH3c merged 2026-12-10** (main fast-forwarded to sh3c-fix 660120b: SH3c 984f142, main d7a5bd8 merged in, the fixes; SELF_HOSTING_PLAN §25): klk's monomorphisation, hook C → D (klk/mono.kl; `klk stage mono --from-dump C`; the gate `stages.py mono`), with KF1's parts_too_large mirrored and `const_panic` ported:
+  - **a klc change (hidden dump only):** the raw dumps at B, C and D get a `static_edges [(from, to, growing), ...]` line (src/dump_hir.rs, one call in src/check.rs; recorded only while a raw dump is made), so klk computes klc's `may_grow` with the automatic drops' edges (auto_drop_edges, may_grow_of, Tarjan's components in klc's numbering); the first build's pending reason `sh3e-auto-edges` and its instance cap are gone (the review's MAJOR 1: it ran out of memory on a large Drop body); cmp.py against d7a5bd8: 2,655 programs, 14,640 builds, 0 newly refused, 0 IR, 0 diagnostics; release suites passed; debug suite 406 unit and 9,867 suite checks passed (host only); hirio's round trip 7,488 dumps equal;
+  - **the built review and fix check** (~/.cache/kl-sh3c-review/review.md): round 1 0 BLOCKER, 1 MAJOR, 2 MINOR, 3 NIT; fix check: open MINOR F1 (in dyn programs, `dyn_made` starts from every pending function, so it excuses too much: mutant pendhelper2 passes; klk's output is right) and NIT F1, both for the next SH3 round; verdict mergeable;
+  - **the gate at 660120b**: full mono run 6,124 program×targets, 4,383 reach C, differ 0 (three seeds); gtraits_drop_recursion 0.6 s and klc's budget error (was 5.2 s, 1 GB); drops and lower samples differ 0; klk on itself byte-identical at D; checked klk leak-free.
 
 ## 2. Open: the language
 

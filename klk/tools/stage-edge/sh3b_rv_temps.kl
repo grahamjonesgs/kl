@@ -1,0 +1,77 @@
+// SH3b review: temporaries' scopes: method receivers, values lent out of
+// `if`/`match`/blocks (hoisted), a `match` on a temporary whose arms take
+// some parts and leave the rest, and owners moved out and consumed later.
+
+#[allow(all_zero_drop)]
+struct D {
+    id: i64,
+}
+
+impl Drop for D {
+    fn drop(var self) {
+        print("drop ", self.id, "\n");
+    }
+}
+
+impl D {
+    fn get(self) -> i64 {
+        self.id
+    }
+    fn name(self) -> String {
+        format("d", self.id)
+    }
+}
+
+fn eat(x: D) {
+    print("ate ", x.id, "\n");
+}
+
+struct Two {
+    a: D,
+    b: D,
+}
+
+enum M {
+    Both(D, D),
+    Left(D),
+    Nothing,
+}
+
+fn mk(k: i64) -> M {
+    if k == 0 {
+        M.Both(D { id: 1 }, D { id: 2 })
+    } else if k == 1 {
+        M.Left(D { id: 3 })
+    } else {
+        M.Nothing
+    }
+}
+
+fn two(k: i64) -> Two {
+    Two { a: D { id: 50 + k }, b: D { id: 60 + k } }
+}
+
+fn label(c: bool, n: i64) -> String {
+    if c { format("yes", n) } else { format("no") }
+}
+
+fn main() {
+    print(D { id: 7 }.get(), " ", D { id: 8 }.name(), "\n");
+    for k in 0..3 {
+        match mk(k) {
+            M.Both(x, _) => eat(x),
+            M.Left(_) => print("left\n"),
+            M.Nothing => print("nothing\n"),
+        }
+    }
+    let n = two(1).b.id + two(2).a.get();
+    print(n, "\n");
+    eat(two(3).a);
+    let s = if n > 0 { label(true, n) } else { label(false, 0) };
+    print(s, " ", if n > 100 { label(true, 1) } else { label(false, 2) }, "\n");
+    print(label(n > 0, 3) == label(true, 3), "\n");
+    let t = two(4);
+    let u = t.a;
+    eat(if n > 0 { u } else { D { id: 99 } });
+    print("end\n");
+}

@@ -1391,3 +1391,320 @@ Branch `sh3d2-fix` from 14ff4b1, merged into `sh3`.
   - klc build failed 1 (lib_baremetal, as before); refused 3 of 3;
   - pending 934 functions, and other lines: helper 15, main 126, shim 143. The new probes add 6
     functions and 3 helper lines.
+
+## 24. SH3b as built (2026-12-10)
+
+Branch `sh3`, on SH3d2-fix. klk only; klc untouched.
+
+- **What it covers:** klc's work from hook B to hook C (check.rs):
+  - `hoist_lends`;
+  - `number_exits`;
+  - the keys of `fill_call_regions`;
+  - each function's graph, analysis and decisions;
+  - `apply`.
+- **Files:** klk/hoist.kl (591 lines), klk/holders.kl (745) and klk/drops.kl (5,227) at 3a368c1.
+  That is 6,563 lines against the design's ≈ 5,250. (After SH3b-fix: 591, 743 and 5,244, 6,578.)
+- **`klk stage drops --from-dump B`** prints the dump at C. On stderr it prints each function's
+  builder inputs (B's `inputs` line), and `pending F<id> R` for each function left to a later
+  step.
+- **klk/drops.kl:**
+  - borrow.rs's `Builder`, its drop half:
+    - paths;
+    - frames (blocks, temporaries, `defer`, match arms and their rests);
+    - places, moves and consumes;
+    - every arm of `expr`, statements, `match`, the loops, calls with their parameters' view
+      rules, and returns, breaks and continues through the frames;
+    - the view events are left out. View variables are tokens (R2), so each arm that tests one
+      is the arm klc takes. Diagnostics are left out too: a refused program never reaches C.
+  - drops.rs: `analyse` (the state `mv`/`nh`/`made`, the worklist in reverse post-order, `dead`,
+    `plan`, `split`, and the AD35 assertion), `decide`, `apply` and `number_exits`.
+  - `active_fn` is ported whole, including `any_obj` and `boxed_views`, which the dump carries.
+- **klk/holders.kl:** own.rs's `holder_info`/`StaticStrs` (`with_mode`, `str_binds`,
+  `holder_stores`, `raw_of`, `why`, `why_holder`, `fixpoint`, `info`). Each `why` is a bool, since
+  its text reaches nothing. The recheck mode, `r9_root` and `through_f8` are not ported: those
+  functions are pending(SH5).
+- **Pending (SH5):**
+  - an F8 function (`sh5-f8`);
+  - a function with R9 parameters (`sh5-r9`);
+  - a function that calls, or is an instance of, an `Own` admission's key (`sh5-own`). The
+    regions `fill_call_regions` computes are SH5's records, which the dump leaves out. klk sets
+    only the dump's `inst_regions` count.
+  - **`sh5-own` is a pending reason beyond Revision 1's R1** (which names only F8 and R9).
+    *Decided by Claude, for Graham to review.* The reason: the regions come from
+    `lt2u::inst_regions` (LT2u, in SH5's list), which SH3a0 left out of the dump by name, and
+    own.rs's holders read `call_sources` through them for an `Own` call (holders.kl 581). The gap is
+    real: on tests/fail/lt2_s07, klk's StaticStrs answer is `active false dynamic []` where klc's is
+    `active true dynamic [0] ...`. The count: 179 of 349,883 builder runs on the corpus. Every
+    such function where C is reached has klc's plans anyway (the gate now compares them).
+  - A program with errors at B: klk prints "hook C not reached", as klc does.
+- **The stack:** the arms of `expr_kind` (14) and `rest_kind` (38) are their own functions,
+  called through a table (`Outlined`). Inlined, their frames summed to ≈ 3.8 KB per level, and
+  stage-edge's chain6000 and deep6000 overflowed klk's 8 MB. The table is one call, not one per
+  arm, because each call's result is a slot of the frame.
+- **stages.py `drops`:**
+  - For each program and target whose hook B is reached, klk's dump is compared with klc's at C:
+    whole, unscrambled and with seeds 1 and 2 (the same bytes each time).
+  - klk's `inputs` lines are compared with B's. The holders' fields are masked only for a
+    function pending SH5.
+  - Each pending reason is checked per function against B: `f8_fn`, the R9 list, and for
+    `sh5-own` B's `admitted` line (the function calls an `own` call id's callee and type arguments,
+    or an `own_values` function value, or is an instance of one; stages.py `own_users`).
+  - Where something is pending, the dump is compared section by section: everything but the
+    functions, then each function, the pending ones too (SH3b-fix). Only a pending function's
+    holder fields in its inputs line are excused.
+  - Where klc stops between B and C on errors of own.rs or borrow.rs (SH5's), only klk's run is
+    checked, plus its inputs lines when the builder ran. The gate asserts klc's C dump there says
+    "hook C not reached" with errors.
+- **Checks:**
+  - `stages.py drops` on the whole corpus, the guide's programs and stage-edge/:
+    - 6,073 programs × targets. **5,230 reach B, differ 0.**
+    - 4,015 dumps are byte-identical with nothing pending. 317 are equal section by section
+      with something pending.
+    - 54 have errors at B and are equal (C not reached). In 844, klc stops on own.rs or
+      borrow.rs errors.
+    - **349,292 builder-inputs lines are equal.** 591 have their holder fields masked. Most are
+      trivial: 9,403 have the gate on, 255 `active true`, and only 75 a non-empty holder answer, so
+      the holders port is checked on about 130 non-trivial functions (with the review probes).
+    - Pending: sh5-f8 248, sh5-own 179, sh5-r9 164.
+  - **klk on itself** (klk/main.kl): **byte-identical**, nothing pending. That covers 2,805
+    functions, 11.9 MB of dump, in 0.30 s and 56 MB. So nothing of klk's own source is F8 or R9
+    (Revision 1, R1).
+  - **Checked klk** (`--checked --leak-check`):
+    - on its own dump: equal, 0 allocations outstanding, 2.6 s, 471 MB;
+    - through the gate on 1 in 11 of the corpus: differ 0 and no leak.
+  - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean.
+- **Mutants** (~/.cache/kl-sh3-tmp/b/mutate.py), each run on 1 in 5 of the corpus:
+  - caught on the corpus alone:
+    - `nh` joined as a union (711);
+    - exits numbered from 0 (711);
+    - frames run first to last (855);
+    - `has_drop` not in `dead` (20);
+    - a scope temporary's `temp` flag (9);
+    - no hoisting (5);
+    - a box's plan made whole (3);
+    - no `split` (2).
+  - caught only with three new stage-edge probes:
+    - mergekeep (differing plans not made whole), by sh3b_defer_merge;
+    - nobound (no `Ev::Bound`), by sh3b_bound_empty;
+    - loopstatic (`why`'s `loop`), by sh3b_loop_str_holder.
+  - nomade is caught by the AD35 assertion, now ported.
+  - **Survivor: tempwb.** It drops the rule that a write-back through a temporary's consume
+    leaves the plan none. I found no program that reaches it: the shapes I tried are ones klc
+    refuses (a use after a move).
+- **Kl limits met:**
+  - A struct with a view field must be marked `<'a>` (holders' `Ss`). That is a rule.
+  - `&` of a struct literal needs a `var` first. Also a rule.
+  - `str` has no `starts_with` method; `text.starts_with` does it (OPEN_ITEMS §1h 44).
+  - A `[dyn]fn` field takes no array literal, so `Outlined` uses `[38]fn` and `[14]fn` (§1h 17,
+    no `[dyn]` literal with elements).
+  - No `noinline` (§1h 38). The table above is the answer, as lower.kl's.
+- **Next:** SH3c (mono) is unblocked.
+
+### SH3b's built review and its fixes (SH3b-fix, 2026-12-10)
+
+The review (~/.cache/kl-sh3b-review/review.md): 0 BLOCKER, 0 MAJOR, 3 MINOR, 3 NIT; mergeable after the
+fixes. Fixed on branch `sh3b-fix` from 3a368c1:
+
+- **MINOR 1 (the gate excused what it could check):** stages.py `drops` now compares every pending
+  function's section too (only its inputs line's holder fields stay masked), and checks `sh5-own`
+  per function against B's `admitted` line (`own_users`), not per program.
+- **MINOR 2 (thin behaviours):** the review's four probes are in stage-edge/
+  (sh3b_rv_take, sh3b_rv_frames, sh3b_rv_temps, sh3b_rv_exits).
+- **MINOR 3 (records):** `sh5-own` recorded above as a decision for Graham; OPEN_ITEMS §1h item 44
+  (`starts_with`, answered by lib/text.kl) and a note on item 17 (the `[dyn]fn` table).
+- **NIT 1:** `bind`'s view branch writes only for a `*mut` binding (borrow.rs 6861), not `[]mut`.
+- **NIT 2:** the line counts above; `HolderInfo.pending` removed (never set); the gate asserts that
+  klc's C, where it stops, says "hook C not reached" with errors.
+- **NIT 3:** the inputs lines' triviality said above.
+- **Checks:** `stages.py drops` on the corpus, the guide and stage-edge/: 6,085 programs × targets,
+  **5,242 reach B, differ 0**; 4,027 byte-identical, 317 equal by sections with something pending,
+  **481 pending functions' plans equal klc's**; 349,943 inputs lines equal, 591 masked; pending
+  sh5-f8 248, sh5-own 179, sh5-r9 164, each checked per function. klk on itself byte-identical,
+  nothing pending (0.35 s, 57 MB). `klc test klk/main.kl` 21 passed; `klc fmt --check klk` clean.
+- **The review's mutants on stage-edge/ alone** (~/.cache/kl-sh3-tmp/bfix/mutate.py), unscrambled, 22 programs × target: the five
+  the review found thin are now caught by the gate's own inputs: selfscope 1, outerfirst 1,
+  exitspre 1, notake 1, breakdepth 3 (with deferlast 2). The others: nomove, stmttemp, norest and
+  noletconsume 22 each, armpart 4, nomoveout, noborroww, joinmv and noarmempty 3 each. Not caught
+  here: letfirst and hoistret (equivalent, the review's check 4) and hoistprint (caught by 6 corpus
+  programs in the review).
+
+## 25. SH3c as built (2026-12-10)
+
+Branch `sh3`, on SH3b (3a368c1) with sh3b-fix merged. klk only; klc untouched.
+
+- **What it covers:** klc's work from hook C to hook D (check.rs after `auto_drop_edges`):
+  - mono.rs `instantiate`: roots, then the globals' initialisers, then the FIFO of instances;
+    `calls_in` in post-order (R6): associated constants, trait calls, instances, helper `impl`s;
+  - `instance_made` whole: the recursion budget (depth 128, 400,000 cost units, 8 per instance,
+    the persistent map), the nesting depth (32) and name length (1,024), too-large locals and
+    values, the "in the instance" notes and `chain`/`chain_from`;
+  - copy, `subst_expr` and `normalize` (`Equal`/`Order` to plain comparisons, `LayoutOf` folded
+    with its errors);
+  - the names: `inst_name`, `instance_symbol`, closure and trait-method names;
+  - mono_traits.rs: `resolve_method`, `resolve_trait_call` (Fn traits, `into`/`try_into`, the
+    `impl_holds` klc-bug error), `builtin_op`, `fn_call`, `builtin_fn`, `need`, `helper_impls`,
+    `drop_impls`, `lang_op` (sums from -0.0, products from 1.0), the ranges' `next`/`next_back`/
+    `nth`, `try_from_int`;
+  - `assoc_value` with its cycle and no-value errors;
+  - drops.rs `dropped_types`, `reached`, the "can't work out a type" check, `unique_symbols`,
+    KF1's `parts_too_large` (every laid-out type ≤ 1 TiB after mono) and `all_zero_warnings`.
+- **Files:** klk/mono.kl (3,284 lines, against the design's ≈ 2,300 for mono.kl and monotraits.kl
+  together). klk/main.kl's `stage mono`; dump.kl's `escaped` made public.
+- **`klk stage mono --from-dump C`** prints the dump at D. On stderr it prints the diagnostics
+  pushed after C (`diag LO HI error|warning msg`, with their notes and helps), then
+  `pending F<id> R` for each function left with a later step's node, and `pending program R`.
+- **The copier is iterative** (an explicit work stack), because stage-edge's chain16384 and
+  deep16384 are 16,384 deep.
+- **Pending:**
+  - `sh4b-dyn`: an `Unsize`, a `DynCall`, a method through a `dyn` receiver (`dyn_forward`, its
+    node left as a placeholder), a `dyn` closure call, a `dyn` value printed (`call_slot`). The
+    function is named; the gate compares the rest by key (R5).
+  - `sh3e-auto-edges`, **a pending reason the design doesn't name** (*retired by SH3c-fix*, below:
+    its cap was unsafe). As built: `may_grow` gains the automatic drops' cycles after hook C (traits.rs
+    `auto_drop_edges`, check.rs `expansion_auto`), from static edges the dump doesn't carry. In a
+    program with a `Drop` of its own, klk stops making instances past C's count + 200,000 and pends.
+    That is where klc's budget would stop a growing `Drop` (tests/fail/gtraits_drop_recursion ran
+    klk out of memory without it). The gate accepts it only where klc's D has a budget error. The
+    fix is SH3e's: port `auto_drop_edges`, or carry the edges in the dump.
+- **Left out:**
+  - SH4b: `dyn_nodes`, `dyn_forward`, vtables, `call_slot`, `name_dyn_enums`, the handler checks;
+  - SH5: `lt2u_admitted`, the backstop, `unaccounted`, `check_instances`, `recursive_views`,
+    `mixed_in`, the reach records, the view-adapter `collect` refusal;
+  - debug only: `recheck`;
+  - `const_panic` in `assoc_value` (SH2b2's constant folding). The gate counts its "the constant …
+    divides by zero / index out of bounds" as a later step's refusal until SH2b2 merges.
+  - `may_grow`'s recomputation with the automatic drops' edges (above). In 9 programs C's and D's
+    `may_grow` differ, and the gate masks that line there.
+- **KF2-1's `view_targets` memo:** mono doesn't reach `view_targets` (its view questions are SH5's
+  `unaccounted` and SH4b's `dyn_nodes`). klk's mono on KF2-1's adapter-chain program: equal, 0.02 s.
+- **stages.py `mono`:**
+  - For each program and target whose hook C is reached, klk's dump is compared with klc's at D:
+    whole, unscrambled and with seeds 1 and 2 (the same bytes each time).
+  - klk's diagnostics must equal klc's from C's count to D's, or to the end where D isn't reached.
+  - Where klc stops on a later step's error, klk's diagnostics must be a prefix of klc's mono ones.
+    The ones klc only checks after every instance is made (sizes, lost types, zero warnings) are
+    left out there.
+  - Where klc's D has `own_instances` (SH5's `check_instances`), the gate masks LT2u's records:
+    `own_instances`, `admitted`, `last_call_id`, and the call ids in those instances.
+  - With `pending program sh4b-dyn`, klc must have a `dyn` feature at C or D. Functions are
+    compared by key (template and type arguments, `F<id>` past C's count written as keys). Every
+    key klk makes must be one of klc's, and every function not pending must be equal.
+- **Checks:**
+  - `stages.py mono` on the whole corpus, the guide's programs and stage-edge/:
+    - 6,091 programs × targets. **4,350 reach C, differ 0.**
+    - 4,012 dumps are byte-identical at D. 21 are equal at "hook D not reached".
+    - 51 have equal diagnostics.
+    - 99 have LT2u's records masked.
+    - 79 are refused by a later step, with klk's diagnostics a prefix of klc's.
+    - Pending sh4b-dyn 245. In those programs, **23,071 functions are equal by key** and 440 are
+      pending. Pending sh3e-auto-edges 1.
+  - **klk on itself** (klk/main.kl, 2,989 functions at C and 3,578 at D): **byte-identical** at D,
+    0.30 s, 60 MB.
+  - **Checked klk** (`--checked --leak-check`):
+    - on its own dump: identical, 0 of 1,733,508 allocations outstanding, 1.2 s, 317 MB;
+    - through the gate on 1 in 11: differ 0, 326 leak checks clean.
+  - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean.
+- **Mutants** (~/.cache/kl-sh3-tmp/c/mutate.py), 26 of them, each on 1 in 5 of the corpus:
+  - caught there:
+    - instances in LIFO order (68);
+    - no automatic drops' `impl`s (23);
+    - no helper `impl`s (22);
+    - a derived `impl` counted as the program's (13);
+    - `try_from`'s low bound (8);
+    - `..=` as `..` (7);
+    - `into` not by rule (6);
+    - no zero warnings (6);
+    - no `normalize` of `==` (4);
+    - no `unique_symbols` (2);
+    - a trait method's linkage name (2);
+    - `Clone` of a `Copy` type not by copy (2);
+    - an empty sum from 0 (2);
+    - `LayoutOf` folded as 0, no globals' calls, no budget, no `parts_too_large`, no nesting
+      depth, a receiver taken as pure (1 each).
+  - caught only by two new stage-edge probes:
+    - assocmap (an associated constant's value not substituted) and orderint (a derived C-like
+      enum's `<` left a call), by sh3c_assoc_generic;
+    - shown (a trait method instance's shown name) and nolocalsize (a too-large local of an
+      instance), by sh3c_large_local.
+  - **Survivors:**
+    - notests is equivalent: a test's runner calls it, so `reached` keeps it anyway.
+    - nolost (the "can't work out a type" check, a klc-bug guard) is reached by no program
+      klc accepts.
+- **Kl limits met:** none new. These are already §1h items:
+  - `for` over owners (10);
+  - no `[dyn]` literal with elements (17);
+  - `[]` as an argument (28);
+  - a module's name as a local (29);
+  - or-patterns that bind (34);
+  - no `Option` method to change it in place (32; noted there: no `as_mut` either).
+- **Follow-ups:**
+  - `const_panic` once SH2b2 merges;
+  - the automatic drops' edges at SH3e;
+  - SH4b's `dyn` nodes, which the R5 comparison then retires.
+- **Next:** SH3e (build.kl), which needs SH2's end.
+
+### SH3c's built review and its fixes (SH3c-fix, 2026-12-10)
+
+The review (~/.cache/kl-sh3c-review/review.md): 0 BLOCKER, 1 MAJOR, 2 MINOR, 3 NIT; mergeable once MAJOR 1
+is fixed. The fixes are on branch `sh3c-fix`, from 984f142 with main d7a5bd8 merged in (SH2b2, SH3b).
+
+- **MAJOR 1 (the sh3e cap counted instances, not cost: klk ran out of memory where klc stops at
+  once).** I took the proper fix, so `sh3e-auto-edges` is retired:
+  - **klc** (hidden, ≈ 20 lines): the raw dumps carry check.rs's static edges. The new line is
+    `static_edges [(from, to, growing), ...]` after `may_grow`, at B, C and D.
+    - src/dump_hir.rs `static_edges` records them; check.rs calls it once, after `static_edges` is
+      made.
+    - cmp.py against main d7a5bd8: 2,655 programs, 14,640 builds, **all identical**: 0 newly
+      refused, 0 IR differences, 0 diagnostics differences. Run output differs in 2, the usual
+      noise: tests/checked/paths.kl's addresses, and tests/lsp/escape_fixes.kl, which builds for
+      running with neither.
+    - The suite's raw-dump job also checks the new line.
+  - **hir.kl/hirio.kl:** `Program.static_edges` (`GrowEdge`) is read and printed. The round trip
+    on 1 in 2 of the corpus: 7,488 dumps equal, three seeds.
+  - **mono.kl** (≈ 305 lines) ports klc's code and runs it in `run` before the instances, as
+    check.rs does:
+    - traits.rs `auto_drop_edges`, `parts_edges` and `trait_edges_of` for `Drop`;
+    - generic.rs `params_of`, `may_grow_of` and `components` (Tarjan's algorithm without
+      recursion, klc's numbering).
+  - **Cost now:**
+    - tests/fail/gtraits_drop_recursion: klk stops with klc's budget error in 0.33 s and 145 MB
+      (it was 5.2 s and 1.07 GB with a 320 MB dump).
+    - the review's 100-statement `Drop`: 0.04 s (it ran out of memory).
+    - Both bigdrop programs (20 and 100 statements) are in stage-edge. The gate's `may_grow`
+      mask is gone: all 9 programs whose `may_grow` changes after C are now byte-identical.
+- **MINOR 1 (the R5 branch checked only klk's keys):** in `sh4b-dyn` programs the gate now also
+  checks:
+  - every key only klc has is reachable in klc's D from a vtable slot or a pending function,
+    through calls, function values and the helper `impl`s of the types their bodies name
+    (`dyn_made`). There are 114 such keys, all made through `dyn`.
+  - every pending function equals klc's (348) or klc's body has a `dyn` node (92).
+  - `reached` and the `impl-fn` table, by key (instance ids and instance structs/enums written as
+    keys): equal in all 237 programs that reach D, but for what is made through `dyn`.
+- **MINOR 2:** the review's eight probes are in stage-edge: sh3c_rv_order, depth128, depth129,
+  nest32, nest33, large, large_value, offset.
+- **`const_panic` (asked for with SH2b2 merged):**
+  - mono.kl has check.kl's `fold_const` over the program, with klc's `ConstEnv` for
+    `hir::Program` (`cconst`: a `let` constant's value, refused if mutable or extern).
+  - Its helpers (`norm`, `const_int`, `f64_to_int`, `fold_f64`) are made `pub` in check.kl.
+  - `const_panic` (own.rs's walk order) and `assoc_value`'s error are ported with its notes
+    ("for `T`, this is `T.A`, which is 0", "its value for `T`", "worked out through ...").
+  - ≈ 330 lines with the copied fold (≈ 250).
+  - The gate counts these messages as SH3c's now. There is a new probe, sh3c_const_panic
+    (division and remainder by 0, a chain).
+- **NIT 1:** a later refusal's diagnostics must equal klc's mono ones (not a prefix).
+- **NIT 2:** the seeds' stderr is compared with the leak line's counts dropped.
+- **NIT 3:** the counts above are fixed (2,989 functions at C at 984f142).
+- **Checks** (sh3c-fix with main merged):
+  - `stages.py mono` on the corpus, the guide and stage-edge: 6,124 programs × targets.
+    **4,383 reach C, differ 0** over three seeds:
+    - D equal 4,024; equal "not reached" 44; diagnostics equal 77;
+    - LT2u masked 102; refused later 78;
+    - sh4b-dyn 245: 23,419 functions equal by key, tables equal in 237.
+  - Samples, three seeds:
+    - drops on 1 in 5: 874 reach B, differ 0;
+    - lower on 1 in 5: 693 compared, 610 byte-identical, differ 0.
+  - klk on itself (3,207 functions at C, 3,816 at D after SH2b2): byte-identical, 0.33 s, 68 MB.
+  - Checked klk:
+    - on its own dump: identical, 0 of 1,955,161 allocations outstanding, 1.1 s, 381 MB;
+    - through the gate on 1 in 11 with seeds: differ 0, 327 leak checks clean.
+  - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean. klc's release suites: 406 unit tests and 15,868 suite checks passed.

@@ -1306,7 +1306,7 @@ fn dump_hir_cli() -> Result<(), String> {
     let r = r.to_str().unwrap();
     for (at, wants) in [
         ("B", &["raw B\ntarget x86_64-linux mmio mock test false lib false\nfile 0 base 0 ", "\nhook B\n", "\nfn 0 \"id\" params [0] ret P", "\ninputs F1 gate false active false ", " lt2x_now false ", "\nrendered\nphases B 0 C 0 D 0\ndiagnostics 0 errors 0\n"][..]),
-        ("C", &["\nhook C\nat-hook diagnostics 0\n", "  body :() @98-99 drops [0:(L0 temp false (end W exits []))]\n"][..]),
+        ("C", &["\nhook C\nat-hook diagnostics 0\n", "  body :() @98-99 drops [0:(L0 temp false (end W exits []))]\n", "\nstatic_edges ["][..]),
         ("D", &["\nhook D\n", "\n  inst F0 <i64> sym \"\\\"kl::id<i64>\\\"\" \"id<i64>\" param_drops []\n", "\nreached "][..]),
     ] {
         let o = klc(&["dump-hir", "--raw", "--at", at, "--target", "x86_64-linux", r]);

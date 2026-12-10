@@ -34,7 +34,7 @@ use diag;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
 use types.{Tys, Type, Tg, View, IntTy, Builtin, BuiltinStruct, StructDef, EnumDef, ParamDef, ParamOf, Field, Pad, VariantDef, InstOf, RangeOf, GenericOf, ClosureDef, Capture, CaptureMode, FnKind, Proj, TraitDef, TraitMethod, AssocType, AssocConst, ConstValue, Dispatch, Head, ImplDef, TyInst, Impls, LangTraits, Lay};
 use types;
-use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, FnInst, FnSym, PlanTag, DropPlans, ExitPlan, ScopeDrop, StmtDrop, AtomicOp, AtomicOrder, AtomicOrders, FloatOp, PrintTo, BindMode, RegAccess, RegWait, Global, Handler, HandlerKind, Test, ImplFnKey, DropHidden, OwnWhere, ProjStop, LostAt, IdPair, SrcText, ClosureAdmit, Vtable, SlotFn, FnRegions, Split, RetSplit, TOut, PLAN_NONE, PLAN_WHOLE, PLAN_NIL};
+use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, FnInst, FnSym, PlanTag, DropPlans, ExitPlan, ScopeDrop, StmtDrop, AtomicOp, AtomicOrder, AtomicOrders, FloatOp, PrintTo, BindMode, RegAccess, RegWait, Global, Handler, HandlerKind, Test, ImplFnKey, DropHidden, OwnWhere, ProjStop, LostAt, GrowEdge, IdPair, SrcText, ClosureAdmit, Vtable, SlotFn, FnRegions, Split, RetSplit, TOut, PLAN_NONE, PLAN_WHOLE, PLAN_NIL};
 use hir;
 use device.{RegDef, FieldDef, Side};
 use wide.{Wide};
@@ -3598,6 +3598,24 @@ impl Rd {
         } else if w == "may_grow" {
             c.need("may_grow ");
             self.p.may_grow = opt_ints(c);
+        } else if w == "static_edges" {
+            c.need("static_edges [");
+            if !c.eat("]") {
+                loop {
+                    c.need("(");
+                    let a = c.int();
+                    c.need(", ");
+                    let b = c.int();
+                    c.need(", ");
+                    let g = c.bool();
+                    c.need(")");
+                    self.p.static_edges.push(GrowEdge { from: a, to: b, growing: g });
+                    if c.eat("]") {
+                        break;
+                    }
+                    c.need(", ");
+                }
+            }
         } else if w == "own_wheres" {
             c.need("own_wheres ");
             let strs = str_list(c);
@@ -5909,6 +5927,15 @@ fn wprog_rest(o: *String, d: *const Dump) {
             append(o, ", ");
         }
         wopt_int(o, p.may_grow[i]);
+    }
+    append(o, "]\n");
+    append(o, "static_edges [");
+    for i in 0..p.static_edges.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let e = &p.static_edges[i];
+        append(o, "(", e.from, ", ", e.to, ", ", e.growing, ")");
     }
     append(o, "]\n");
     for x in p.own_wheres.iter() {

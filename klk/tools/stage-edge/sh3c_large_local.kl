@@ -1,0 +1,37 @@
+// SH3c probe (refused): a generic function's local whose type is too
+// large only in an instance (mono's `instance_made` checks each local's
+// layout after substitution), and a too-large value made in an instance's
+// body (`subst_expr`'s check), each reported once with its instance; the
+// instance of a trait's method is shown by its trait name (`W<..>.holds`).
+
+fn holds<T>() -> bool {
+    let a: Option<[1048576]T> = None;
+    a.is_none()
+}
+
+fn makes<T>() -> i64 {
+    let n = size_of([65536]T);
+    n
+}
+
+trait Holds {
+    fn holds(self) -> bool;
+}
+
+struct W<T> {
+    v: [dyn]T,
+}
+
+impl<T> Holds for W<T> {
+    fn holds(self) -> bool {
+        let a: Option<[1048576]T> = None;
+        a.is_none() && self.v.len == 0
+    }
+}
+
+fn main() {
+    let w: W<[1048576]i64> = W { v: [] };
+    print(w.holds(), "\n");
+    print(holds.<i64>(), " ", holds.<[1048576]i64>(), "\n");
+    print(makes.<i64>(), " ", makes.<[1048576][1048576]i64>(), "\n");
+}

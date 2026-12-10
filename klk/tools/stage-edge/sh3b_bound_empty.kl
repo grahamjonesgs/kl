@@ -1,0 +1,16 @@
+// SH3b probe: a `match` binding a payload the analysis knows is empty
+// (`o = None` before it): the bound local holds nothing (`Ev::Bound`), so
+// it has no drop at its arm's end.
+fn g(n: i64) -> i64 {
+    var o: Option<String> = Some(format("a"));
+    print(n, "\n");
+    o = None;
+    match o {
+        Some(v) => v.len as i64,
+        None => 0,
+    }
+}
+
+fn main() {
+    print(g(3), "\n");
+}

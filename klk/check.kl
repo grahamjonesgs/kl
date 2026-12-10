@@ -9756,7 +9756,7 @@ impl Ck {
 
 /// `norm`: `v` (a bit pattern) as the canonical pattern of integer type
 /// `t`: sign- or zero-extended from its width.
-fn norm(v: u64, t: IntTy) -> u64 {
+pub fn norm(v: u64, t: IntTy) -> u64 {
     let shift = 64 - t.bits();
     if shift == 0 {
         return v;
@@ -9765,7 +9765,7 @@ fn norm(v: u64, t: IntTy) -> u64 {
 }
 
 /// `int_of` in `fold_const`: an integer or a bool constant's bits.
-fn const_int(k: hir.ExprKind) -> Option<u64> {
+pub fn const_int(k: hir.ExprKind) -> Option<u64> {
     match k {
         hir.ExprKind.Int(v) => Some(v),
         hir.ExprKind.Bool(b) => Some(if b { 1 } else { 0 }),
@@ -9775,7 +9775,7 @@ fn const_int(k: hir.ExprKind) -> Option<u64> {
 
 /// `f64_to_int`: `x as T` for an integer type T (Rust's `as`: toward zero,
 /// saturating, NaN to 0), the bit pattern for T.
-fn f64_to_int(x: f64, t: IntTy) -> u64 {
+pub fn f64_to_int(x: f64, t: IntTy) -> u64 {
     match t {
         IntTy.I8 => x as i8 as i64 as u64,
         IntTy.I16 => x as i16 as i64 as u64,
@@ -9790,7 +9790,7 @@ fn f64_to_int(x: f64, t: IntTy) -> u64 {
 
 /// `fold_f64`: `a op b` on two f64 constants (IEEE, `%` is C's fmod), a
 /// NaN result as `f64.NAN`; None for an operator f64 hasn't.
-fn fold_f64(op: ast.BinOp, a: f64, b: f64) -> Option<hir.ExprKind> {
+pub fn fold_f64(op: ast.BinOp, a: f64, b: f64) -> Option<hir.ExprKind> {
     let v = match op {
         ast.BinOp.Add => a + b,
         ast.BinOp.Sub => a - b,

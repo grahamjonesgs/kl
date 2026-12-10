@@ -1,0 +1,19 @@
+// SH3b probe: a str holder local given a str a `loop`'s `break` gives:
+// own.rs's StaticStrs judges it not static (`why`'s `Loop`), and the
+// holder dynamic (the B dump's builder inputs).
+fn pick(n: i64) -> i64 {
+    var h: [dyn]str = [];
+    var i = 0;
+    let s = loop {
+        i += 1;
+        if i > n {
+            break "done";
+        }
+    };
+    h.push(s);
+    h.len as i64
+}
+
+fn main() {
+    print(pick(2), "\n");
+}

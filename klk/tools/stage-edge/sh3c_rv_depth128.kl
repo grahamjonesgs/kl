@@ -1,0 +1,794 @@
+// SH3c review probe: recursion through an associated type, 128 instances of
+// `walk` deep (the recursion budget's depth: 128 calls of a function in
+// recursion whose types change).
+
+trait Next {
+    type N: Next;
+    let K: i64;
+}
+
+struct S0 {}
+struct S1 {}
+struct S2 {}
+struct S3 {}
+struct S4 {}
+struct S5 {}
+struct S6 {}
+struct S7 {}
+struct S8 {}
+struct S9 {}
+struct S10 {}
+struct S11 {}
+struct S12 {}
+struct S13 {}
+struct S14 {}
+struct S15 {}
+struct S16 {}
+struct S17 {}
+struct S18 {}
+struct S19 {}
+struct S20 {}
+struct S21 {}
+struct S22 {}
+struct S23 {}
+struct S24 {}
+struct S25 {}
+struct S26 {}
+struct S27 {}
+struct S28 {}
+struct S29 {}
+struct S30 {}
+struct S31 {}
+struct S32 {}
+struct S33 {}
+struct S34 {}
+struct S35 {}
+struct S36 {}
+struct S37 {}
+struct S38 {}
+struct S39 {}
+struct S40 {}
+struct S41 {}
+struct S42 {}
+struct S43 {}
+struct S44 {}
+struct S45 {}
+struct S46 {}
+struct S47 {}
+struct S48 {}
+struct S49 {}
+struct S50 {}
+struct S51 {}
+struct S52 {}
+struct S53 {}
+struct S54 {}
+struct S55 {}
+struct S56 {}
+struct S57 {}
+struct S58 {}
+struct S59 {}
+struct S60 {}
+struct S61 {}
+struct S62 {}
+struct S63 {}
+struct S64 {}
+struct S65 {}
+struct S66 {}
+struct S67 {}
+struct S68 {}
+struct S69 {}
+struct S70 {}
+struct S71 {}
+struct S72 {}
+struct S73 {}
+struct S74 {}
+struct S75 {}
+struct S76 {}
+struct S77 {}
+struct S78 {}
+struct S79 {}
+struct S80 {}
+struct S81 {}
+struct S82 {}
+struct S83 {}
+struct S84 {}
+struct S85 {}
+struct S86 {}
+struct S87 {}
+struct S88 {}
+struct S89 {}
+struct S90 {}
+struct S91 {}
+struct S92 {}
+struct S93 {}
+struct S94 {}
+struct S95 {}
+struct S96 {}
+struct S97 {}
+struct S98 {}
+struct S99 {}
+struct S100 {}
+struct S101 {}
+struct S102 {}
+struct S103 {}
+struct S104 {}
+struct S105 {}
+struct S106 {}
+struct S107 {}
+struct S108 {}
+struct S109 {}
+struct S110 {}
+struct S111 {}
+struct S112 {}
+struct S113 {}
+struct S114 {}
+struct S115 {}
+struct S116 {}
+struct S117 {}
+struct S118 {}
+struct S119 {}
+struct S120 {}
+struct S121 {}
+struct S122 {}
+struct S123 {}
+struct S124 {}
+struct S125 {}
+struct S126 {}
+struct S127 {}
+struct S128 {}
+
+impl Next for S0 {
+    type N = S1;
+    let K: i64 = 0;
+}
+
+impl Next for S1 {
+    type N = S2;
+    let K: i64 = 1;
+}
+
+impl Next for S2 {
+    type N = S3;
+    let K: i64 = 2;
+}
+
+impl Next for S3 {
+    type N = S4;
+    let K: i64 = 3;
+}
+
+impl Next for S4 {
+    type N = S5;
+    let K: i64 = 4;
+}
+
+impl Next for S5 {
+    type N = S6;
+    let K: i64 = 5;
+}
+
+impl Next for S6 {
+    type N = S7;
+    let K: i64 = 6;
+}
+
+impl Next for S7 {
+    type N = S8;
+    let K: i64 = 7;
+}
+
+impl Next for S8 {
+    type N = S9;
+    let K: i64 = 8;
+}
+
+impl Next for S9 {
+    type N = S10;
+    let K: i64 = 9;
+}
+
+impl Next for S10 {
+    type N = S11;
+    let K: i64 = 10;
+}
+
+impl Next for S11 {
+    type N = S12;
+    let K: i64 = 11;
+}
+
+impl Next for S12 {
+    type N = S13;
+    let K: i64 = 12;
+}
+
+impl Next for S13 {
+    type N = S14;
+    let K: i64 = 13;
+}
+
+impl Next for S14 {
+    type N = S15;
+    let K: i64 = 14;
+}
+
+impl Next for S15 {
+    type N = S16;
+    let K: i64 = 15;
+}
+
+impl Next for S16 {
+    type N = S17;
+    let K: i64 = 16;
+}
+
+impl Next for S17 {
+    type N = S18;
+    let K: i64 = 17;
+}
+
+impl Next for S18 {
+    type N = S19;
+    let K: i64 = 18;
+}
+
+impl Next for S19 {
+    type N = S20;
+    let K: i64 = 19;
+}
+
+impl Next for S20 {
+    type N = S21;
+    let K: i64 = 20;
+}
+
+impl Next for S21 {
+    type N = S22;
+    let K: i64 = 21;
+}
+
+impl Next for S22 {
+    type N = S23;
+    let K: i64 = 22;
+}
+
+impl Next for S23 {
+    type N = S24;
+    let K: i64 = 23;
+}
+
+impl Next for S24 {
+    type N = S25;
+    let K: i64 = 24;
+}
+
+impl Next for S25 {
+    type N = S26;
+    let K: i64 = 25;
+}
+
+impl Next for S26 {
+    type N = S27;
+    let K: i64 = 26;
+}
+
+impl Next for S27 {
+    type N = S28;
+    let K: i64 = 27;
+}
+
+impl Next for S28 {
+    type N = S29;
+    let K: i64 = 28;
+}
+
+impl Next for S29 {
+    type N = S30;
+    let K: i64 = 29;
+}
+
+impl Next for S30 {
+    type N = S31;
+    let K: i64 = 30;
+}
+
+impl Next for S31 {
+    type N = S32;
+    let K: i64 = 31;
+}
+
+impl Next for S32 {
+    type N = S33;
+    let K: i64 = 32;
+}
+
+impl Next for S33 {
+    type N = S34;
+    let K: i64 = 33;
+}
+
+impl Next for S34 {
+    type N = S35;
+    let K: i64 = 34;
+}
+
+impl Next for S35 {
+    type N = S36;
+    let K: i64 = 35;
+}
+
+impl Next for S36 {
+    type N = S37;
+    let K: i64 = 36;
+}
+
+impl Next for S37 {
+    type N = S38;
+    let K: i64 = 37;
+}
+
+impl Next for S38 {
+    type N = S39;
+    let K: i64 = 38;
+}
+
+impl Next for S39 {
+    type N = S40;
+    let K: i64 = 39;
+}
+
+impl Next for S40 {
+    type N = S41;
+    let K: i64 = 40;
+}
+
+impl Next for S41 {
+    type N = S42;
+    let K: i64 = 41;
+}
+
+impl Next for S42 {
+    type N = S43;
+    let K: i64 = 42;
+}
+
+impl Next for S43 {
+    type N = S44;
+    let K: i64 = 43;
+}
+
+impl Next for S44 {
+    type N = S45;
+    let K: i64 = 44;
+}
+
+impl Next for S45 {
+    type N = S46;
+    let K: i64 = 45;
+}
+
+impl Next for S46 {
+    type N = S47;
+    let K: i64 = 46;
+}
+
+impl Next for S47 {
+    type N = S48;
+    let K: i64 = 47;
+}
+
+impl Next for S48 {
+    type N = S49;
+    let K: i64 = 48;
+}
+
+impl Next for S49 {
+    type N = S50;
+    let K: i64 = 49;
+}
+
+impl Next for S50 {
+    type N = S51;
+    let K: i64 = 50;
+}
+
+impl Next for S51 {
+    type N = S52;
+    let K: i64 = 51;
+}
+
+impl Next for S52 {
+    type N = S53;
+    let K: i64 = 52;
+}
+
+impl Next for S53 {
+    type N = S54;
+    let K: i64 = 53;
+}
+
+impl Next for S54 {
+    type N = S55;
+    let K: i64 = 54;
+}
+
+impl Next for S55 {
+    type N = S56;
+    let K: i64 = 55;
+}
+
+impl Next for S56 {
+    type N = S57;
+    let K: i64 = 56;
+}
+
+impl Next for S57 {
+    type N = S58;
+    let K: i64 = 57;
+}
+
+impl Next for S58 {
+    type N = S59;
+    let K: i64 = 58;
+}
+
+impl Next for S59 {
+    type N = S60;
+    let K: i64 = 59;
+}
+
+impl Next for S60 {
+    type N = S61;
+    let K: i64 = 60;
+}
+
+impl Next for S61 {
+    type N = S62;
+    let K: i64 = 61;
+}
+
+impl Next for S62 {
+    type N = S63;
+    let K: i64 = 62;
+}
+
+impl Next for S63 {
+    type N = S64;
+    let K: i64 = 63;
+}
+
+impl Next for S64 {
+    type N = S65;
+    let K: i64 = 64;
+}
+
+impl Next for S65 {
+    type N = S66;
+    let K: i64 = 65;
+}
+
+impl Next for S66 {
+    type N = S67;
+    let K: i64 = 66;
+}
+
+impl Next for S67 {
+    type N = S68;
+    let K: i64 = 67;
+}
+
+impl Next for S68 {
+    type N = S69;
+    let K: i64 = 68;
+}
+
+impl Next for S69 {
+    type N = S70;
+    let K: i64 = 69;
+}
+
+impl Next for S70 {
+    type N = S71;
+    let K: i64 = 70;
+}
+
+impl Next for S71 {
+    type N = S72;
+    let K: i64 = 71;
+}
+
+impl Next for S72 {
+    type N = S73;
+    let K: i64 = 72;
+}
+
+impl Next for S73 {
+    type N = S74;
+    let K: i64 = 73;
+}
+
+impl Next for S74 {
+    type N = S75;
+    let K: i64 = 74;
+}
+
+impl Next for S75 {
+    type N = S76;
+    let K: i64 = 75;
+}
+
+impl Next for S76 {
+    type N = S77;
+    let K: i64 = 76;
+}
+
+impl Next for S77 {
+    type N = S78;
+    let K: i64 = 77;
+}
+
+impl Next for S78 {
+    type N = S79;
+    let K: i64 = 78;
+}
+
+impl Next for S79 {
+    type N = S80;
+    let K: i64 = 79;
+}
+
+impl Next for S80 {
+    type N = S81;
+    let K: i64 = 80;
+}
+
+impl Next for S81 {
+    type N = S82;
+    let K: i64 = 81;
+}
+
+impl Next for S82 {
+    type N = S83;
+    let K: i64 = 82;
+}
+
+impl Next for S83 {
+    type N = S84;
+    let K: i64 = 83;
+}
+
+impl Next for S84 {
+    type N = S85;
+    let K: i64 = 84;
+}
+
+impl Next for S85 {
+    type N = S86;
+    let K: i64 = 85;
+}
+
+impl Next for S86 {
+    type N = S87;
+    let K: i64 = 86;
+}
+
+impl Next for S87 {
+    type N = S88;
+    let K: i64 = 87;
+}
+
+impl Next for S88 {
+    type N = S89;
+    let K: i64 = 88;
+}
+
+impl Next for S89 {
+    type N = S90;
+    let K: i64 = 89;
+}
+
+impl Next for S90 {
+    type N = S91;
+    let K: i64 = 90;
+}
+
+impl Next for S91 {
+    type N = S92;
+    let K: i64 = 91;
+}
+
+impl Next for S92 {
+    type N = S93;
+    let K: i64 = 92;
+}
+
+impl Next for S93 {
+    type N = S94;
+    let K: i64 = 93;
+}
+
+impl Next for S94 {
+    type N = S95;
+    let K: i64 = 94;
+}
+
+impl Next for S95 {
+    type N = S96;
+    let K: i64 = 95;
+}
+
+impl Next for S96 {
+    type N = S97;
+    let K: i64 = 96;
+}
+
+impl Next for S97 {
+    type N = S98;
+    let K: i64 = 97;
+}
+
+impl Next for S98 {
+    type N = S99;
+    let K: i64 = 98;
+}
+
+impl Next for S99 {
+    type N = S100;
+    let K: i64 = 99;
+}
+
+impl Next for S100 {
+    type N = S101;
+    let K: i64 = 100;
+}
+
+impl Next for S101 {
+    type N = S102;
+    let K: i64 = 101;
+}
+
+impl Next for S102 {
+    type N = S103;
+    let K: i64 = 102;
+}
+
+impl Next for S103 {
+    type N = S104;
+    let K: i64 = 103;
+}
+
+impl Next for S104 {
+    type N = S105;
+    let K: i64 = 104;
+}
+
+impl Next for S105 {
+    type N = S106;
+    let K: i64 = 105;
+}
+
+impl Next for S106 {
+    type N = S107;
+    let K: i64 = 106;
+}
+
+impl Next for S107 {
+    type N = S108;
+    let K: i64 = 107;
+}
+
+impl Next for S108 {
+    type N = S109;
+    let K: i64 = 108;
+}
+
+impl Next for S109 {
+    type N = S110;
+    let K: i64 = 109;
+}
+
+impl Next for S110 {
+    type N = S111;
+    let K: i64 = 110;
+}
+
+impl Next for S111 {
+    type N = S112;
+    let K: i64 = 111;
+}
+
+impl Next for S112 {
+    type N = S113;
+    let K: i64 = 112;
+}
+
+impl Next for S113 {
+    type N = S114;
+    let K: i64 = 113;
+}
+
+impl Next for S114 {
+    type N = S115;
+    let K: i64 = 114;
+}
+
+impl Next for S115 {
+    type N = S116;
+    let K: i64 = 115;
+}
+
+impl Next for S116 {
+    type N = S117;
+    let K: i64 = 116;
+}
+
+impl Next for S117 {
+    type N = S118;
+    let K: i64 = 117;
+}
+
+impl Next for S118 {
+    type N = S119;
+    let K: i64 = 118;
+}
+
+impl Next for S119 {
+    type N = S120;
+    let K: i64 = 119;
+}
+
+impl Next for S120 {
+    type N = S121;
+    let K: i64 = 120;
+}
+
+impl Next for S121 {
+    type N = S122;
+    let K: i64 = 121;
+}
+
+impl Next for S122 {
+    type N = S123;
+    let K: i64 = 122;
+}
+
+impl Next for S123 {
+    type N = S124;
+    let K: i64 = 123;
+}
+
+impl Next for S124 {
+    type N = S125;
+    let K: i64 = 124;
+}
+
+impl Next for S125 {
+    type N = S126;
+    let K: i64 = 125;
+}
+
+impl Next for S126 {
+    type N = S127;
+    let K: i64 = 126;
+}
+
+impl Next for S127 {
+    type N = S128;
+    let K: i64 = 127;
+}
+
+impl Next for S128 {
+    type N = S128;
+    let K: i64 = -1;
+}
+
+fn walk<T: Next>(d: i64) -> i64 {
+    if T.K < 0 || d > 1000 {
+        return d;
+    }
+    walk.<T.N>(d + 1)
+}
+
+fn main() {
+    print(walk.<S0>(0), "\n");
+}

@@ -1,0 +1,18 @@
+// SH3c review probe: a type argument nested 32 levels deep, written out
+// (mono's `instance_made` refuses one nested more than 32 deep), with
+// `offset_of` and `size_of` folded in the instance.
+
+struct W<T> {
+    a: u8,
+    t: T,
+}
+
+fn deep<T>(x: T) -> i64 {
+    let w = W { a: 1 as u8, t: x };
+    size_of(W<T>) + offset_of(W<T>, t) + w.a as i64
+}
+
+fn main() {
+    let x: W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<W<i64>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: W { a: 0 as u8, t: 5 } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } };
+    print(deep(x), "\n");
+}

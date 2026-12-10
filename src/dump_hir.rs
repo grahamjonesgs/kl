@@ -105,6 +105,8 @@ thread_local! {
     static INPUTS: RefCell<std::collections::BTreeMap<usize, Vec<String>>> = const { RefCell::new(std::collections::BTreeMap::new()) };
     /// The raw dump's hook was reached.
     static RAW_DONE: Cell<bool> = const { Cell::new(false) };
+    /// `static_edges`: (from, to, growing) of each static edge, in order.
+    static EDGES: RefCell<Vec<(usize, usize, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `names::collect` is done (check.rs, as `check` starts).
@@ -1588,6 +1590,17 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
     AT_B.with(|b| b.set(Some(ndiags)));
 }
 
+/// The expansive-cycle test's static edges (check.rs `static_edges`, the
+/// graph `may_grow` was computed from), kept for the raw dumps (hidden,
+/// self-hosting SH3c-fix): mono's `may_grow` is recomputed after hook C
+/// with the automatic drops' edges (`expansion_auto`), so klk needs them.
+pub fn static_edges(edges: &[crate::names::Edge]) {
+    if !active() || RAW.with(Cell::get).is_none() {
+        return;
+    }
+    EDGES.with(|x| *x.borrow_mut() = edges.iter().map(|e| (e.from, e.to, e.growing)).collect());
+}
+
 /// Hook C (check.rs, after `drops::apply`): the program with its drops'
 /// plans, raw.
 pub fn hook_c(prog: &hir::Program, ndiags: usize) {
@@ -1754,6 +1767,9 @@ fn raw_program(prog: &hir::Program, at: char, ndiags: usize) {
         let _ = writeln!(o, "text {base} len {} fnv {:016x}", text.len(), fnv(text.as_bytes()));
     }
     let _ = writeln!(o, "may_grow {may_grow:?}");
+    EDGES.with(|x| {
+        let _ = writeln!(o, "static_edges {:?}", x.borrow());
+    });
     let ow: Vec<String> = own_wheres.iter().map(|(t, s)| format!("{} {s:?}", c.ty(t))).collect();
     let _ = writeln!(o, "own_wheres {ow:?}");
     let ps: Vec<String> = proj_stops.iter().map(|(p, n, h)| format!("P{p} {n:?} {h:?}")).collect();
