@@ -1,0 +1,105 @@
+// SH3d2 review probe: C calls and export wrappers with mixed int/f64
+// structs of 1 to 32 bytes, nested structs, arrays in structs, C-like
+// enums, registers running out (integer and SSE), sret results, and
+// variadic calls with narrow and f64 arguments. klk's IR must be klc's
+// byte for byte on x86_64-linux and klausscpu-linux.
+use c;
+
+enum Lv: u8 { Lo, Hi }
+enum Sv: i16 { Neg = -1, Pos = 1 }
+
+struct B1 { a: u8 }
+struct B3 { a: u8, b: u8, c: u8 }
+struct B5 { a: [5]u8 }
+struct B13 { a: [13]u8 }
+struct F1 { x: f64 }
+struct FI8 { x: f64, a: i8 }
+struct I8F { a: i8, x: f64 }
+struct IIF { a: i32, b: i32, x: f64 }
+struct FII { x: f64, a: i32, b: i32 }
+struct FA2 { v: [2]f64 }
+struct FA3 { v: [3]f64 }
+struct FA4 { v: [4]f64 }
+struct Inner { x: f64 }
+struct Nest { inner: Inner, k: i32 }
+struct Nest2 { p: Nest }
+struct BF { b: bool, x: f64 }
+struct EV { e: Lv, s: Sv, w: u32 }
+struct IA { v: [3]i32, w: i32 }
+struct Big { a: i64, x: f64, b: u16 }
+
+extern fn take_b1(s: B1, t: B3, u: B5) -> B13;
+extern fn take_f(s: F1, t: FI8, u: I8F) -> IIF;
+extern fn take_fii(s: FII, t: FA2) -> FA3;
+extern fn take_fa4(s: FA4, n: Nest) -> Nest2;
+extern fn take_bf(s: BF, e: EV, l: Lv, v: Sv) -> EV;
+extern fn take_ia(s: IA, b: Big, k: i8) -> Big;
+extern fn many_f(a: f64, b: f64, c3: f64, d: f64, e: f64, f: f64, g: f64, h: f64, s: FA2, t: F1, n: i64) -> f64;
+extern fn many_i(a: i64, b: i64, c3: i64, d: i64, e: i64, s: IIF, t: FII, u: B3) -> FA3;
+extern fn sret_many(a: i64, b: i64, c3: i64, d: i64, e: i64, s: B13, x: f64) -> FA4;
+extern fn narrow(a: i8, b: u8, c3: i16, d: u16, e: i32, f: u32, g: bool, h: Lv, i: Sv) -> i16;
+extern fn ret_bool(x: u64) -> bool;
+extern fn ret_u8(x: u64) -> u8;
+extern fn ret_lv(x: u64) -> Lv;
+extern fn vsum(n: i32, ...) -> f64;
+extern fn vfmt(buf: *raw u8, fmt: *const u8, ...) -> i32;
+extern fn die(code: i32) -> !;
+
+export fn kl_mix(a: i8, s: FI8, b: u16, t: FA3, x: f64, d: bool, n: Nest) -> I8F {
+    I8F { a: a + s.a + n.k as i8, x: s.x + t.v[2] + x + n.inner.x + b as f64 + if d { 1.0 } else { 0.0 } }
+}
+export fn kl_big(s: FA4, b: Big) -> Big { Big { a: b.a, x: s.v[3], b: b.b } }
+export fn kl_ev(e: EV, l: Lv) -> EV { EV { e: l, s: e.s, w: e.w } }
+export fn kl_b13(s: B13, k: u8) -> B13 { var t = s; t.a[0] = k; t }
+export fn kl_fii(a: i64, b: i64, c3: i64, d: i64, e: i64, f: i64, s: FII, t: IIF) -> FII { FII { x: t.x, a: s.a, b: s.b } }
+export fn kl_f8(a: f64, b: f64, c3: f64, d: f64, e: f64, f: f64, g: f64, h: f64, s: FA2, k: i8) -> F1 { F1 { x: s.v[0] + a + h + k as f64 } }
+export fn kl_bool(b: bool, k: i16) -> bool { !b && k > 0 }
+export fn kl_never_used(x: Sv) -> Sv { x }
+
+fn check(code: i32) -> i64 {
+    if code > 100 {
+        unsafe { die(code); }
+    }
+    code as i64
+}
+
+fn pick(k: i64) -> i64 {
+    match k {
+        0 => 1,
+        1 => unsafe { die(7) },
+        _ => k,
+    }
+}
+
+fn main() {
+    var buf: [64]u8 = [0; 64];
+    let p = &buf[0] as *raw u8;
+    unsafe {
+        let r = take_b1(B1 { a: 1 }, B3 { a: 1, b: 2, c: 3 }, B5 { a: [1, 2, 3, 4, 5] });
+        print(r.a[12], "\n");
+        let q = take_f(F1 { x: 1.5 }, FI8 { x: 2.5, a: -3 }, I8F { a: 4, x: 0.25 });
+        print(q.a, " ", q.x, "\n");
+        let w = take_fii(FII { x: 1.0, a: 2, b: 3 }, FA2 { v: [4.0, 5.0] });
+        print(w.v[0], "\n");
+        let z = take_fa4(FA4 { v: [1.0, 2.0, 3.0, 4.0] }, Nest { inner: Inner { x: 9.0 }, k: 7 });
+        print(z.p.k, "\n");
+        let e = take_bf(BF { b: true, x: 3.0 }, EV { e: Lv.Hi, s: Sv.Neg, w: 9 }, Lv.Lo, Sv.Pos);
+        print(e.w, "\n");
+        let g = take_ia(IA { v: [1, 2, 3], w: 4 }, Big { a: 1, x: 2.0, b: 3 }, -1);
+        print(g.b, "\n");
+        print(many_f(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, FA2 { v: [9.0, 10.0] }, F1 { x: 11.0 }, 12), "\n");
+        print(many_i(1, 2, 3, 4, 5, IIF { a: 1, b: 2, x: 3.0 }, FII { x: 4.0, a: 5, b: 6 }, B3 { a: 7, b: 8, c: 9 }).v[1], "\n");
+        print(sret_many(1, 2, 3, 4, 5, B13 { a: [0; 13] }, 6.5).v[3], "\n");
+        let n8: i64 = 300;
+        print(narrow(n8 as i8, n8 as u8, n8 as i16, n8 as u16, n8 as i32, n8 as u32, n8 > 1, Lv.Hi, Sv.Neg), "\n");
+        print(ret_bool(3), " ", ret_u8(4), " ", ret_lv(1) == Lv.Hi, "\n");
+        let a8: i8 = -5;
+        let b8: u8 = 250;
+        let h16: i16 = -300;
+        let w16: u16 = 65000;
+        let u32v: u32 = 4000000000;
+        print(vsum(9, a8, b8, h16, w16, true, u32v, 2.5, 7, p), "\n");
+        print(vfmt(p, c.ptr("%d %f %u %s\n\0"), a8, 1.25, w16, p), "\n");
+    }
+    print(check(5), " ", pick(0), " ", pick(3), "\n");
+}

@@ -22,7 +22,7 @@ use check;
 use ast;
 use dump;
 
-fn sp(o: *String, s: Span) {
+pub fn sp(o: *String, s: Span) {
     append(o, s.lo, "-", s.hi);
 }
 
@@ -39,7 +39,7 @@ fn int_debug(i: IntTy) -> str {
     }
 }
 
-fn view_name(v: View) -> str {
+pub fn view_name(v: View) -> str {
     match v {
         View.Mut => "mut",
         View.Const => "const",
@@ -1331,7 +1331,7 @@ fn bind_mode(o: *String, m: hir.BindMode) {
     }
 }
 
-fn kind_name(k: hir.ExprKind) -> str {
+pub fn kind_name(k: hir.ExprKind) -> str {
     match k {
         hir.ExprKind.Int(_) => "Int",
         hir.ExprKind.Float(_) => "Float",

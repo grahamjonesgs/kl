@@ -1149,3 +1149,170 @@ found), fixed on 2d83b92:
   intrinsic 32, critical 31). klk on itself: 0 differences (`stages.py ir --dump --err`), 2,202
   functions, 24 pending (d2-ffi), 0.37 s, 111 MB.
   `klc test klk/main.kl` 21 passed; `klc fmt --check klk` clean.
+
+### SH3d1-follow (2026-12-10)
+
+On main 22c80ac (SH3d1, SH2b1 and KF2 merged), commit 35f838d:
+
+- **The globals' completeness (MINOR A):** `check_ir` now requires that every global klc writes
+  and klk doesn't is used only by functions or globals klk also leaves out. A global that nothing
+  uses (a root) must be written, unless `@llvm.used` while `main` or a handler is pending. The
+  review's `@llvm.global_ctors` mutant (klk drops `--lib`'s constructor list) fails the gate:
+  all 8 `--lib` programs differ ("klc's global @llvm.global_ctors is a root ... and klk doesn't
+  write it").
+- **stage-edge at KF2's limits:** klc now refuses a bare `=> match` nested past 510, so
+  match6000.kl and nmatch6000.kl are gone. Their replacements:
+  - match510.kl, nmatch509.kl and nmatch_blocks509.kl, at the limit. The last uses `=> { match`,
+    which klc accepts as deep as its other guards allow.
+  - chain16384.kl and deep16384.kl, KF2's method-chain height limit.
+  - chain6000.kl and deep6000.kl, kept as checks on the default 8 MB stack.
+
+  `stages.py lower` writes three programs just past the limit (`edge_refused`: match511,
+  nmatch510, nmatch_blocks510). klc must refuse each with "nested too deeply", or the run fails.
+- **klk's stack (recorded, not reduced):** on 8 MB, klk lowers a method chain of about 7,500
+  and a `+` chain of about 6,000 (1,072 and 1,296 bytes a level). Fitting 16,384 levels in 8 MB
+  would need about 500 bytes a level. klk's front end needs the same (§1h 21; the oracle runs klk
+  with 64 MB). A `// stack: MB` line in a stage-edge program raises RLIMIT_STACK for its klk run
+  (`klk_limit`); the 16,384 programs use 64.
+- **SH3a1 NIT 2:** `Admitted.lt2x_now` is in hir.kl, and hirio's `wadmitted` calls it.
+  **NIT 4 (partly):** hirio uses dumphir's `view_name`, `kind_name` and `sp` (now `pub`). Sharing
+  `lossy` waits for SH2, which is moving it to dump.kl.
+- **Checks:**
+  - `stages.py lower`, on the whole corpus, the guide and stage-edge, unscrambled and with seeds 1
+    and 2:
+    - 6,049 programs × targets; compared 4,184, **differ 0**; 1,026 byte-identical;
+    - helper numbers: klc's own in 4,157, mapped one to one in 27;
+    - refused 3 of 3; klc build failed 1 (lib_baremetal, as before);
+    - pending as before (2,563).
+  - stage-edge alone: 9 compared, 8 byte-identical, 0 differ; round trip 27
+    equal.
+  - hirio's round trip: 18,138 dumps equal.
+
+## 23. SH3d2 as built (2026-12-10)
+
+Branch `sh3`, on SH3d1-follow (main 22c80ac). klk only; klc untouched.
+
+- **klk/lower.kl** (9,216 lines, was 6,812): what SH3d1 left to SH3d2.
+  - **The helpers' bodies**, made after the functions in lower.rs's order: the eq list, then
+    the clone list, then print, drop, eq and clone again until all are empty. Each list is a
+    stack, as klc's `pop`. Registering a helper (`eq_fn`, `cmp_fn`, `drop_fn`, `clone_fn`,
+    `print_fn`) now also pushes it onto its list.
+    - **Comparison:** `eq_helper` covers structs (a packed struct's fields through aligned
+      copies, bitfields by value), tagged enums and sequences (one `memcmp` when the bytes are
+      all there is). Also `ord_helper`, and traits.rs's `cmp_helper`, partial and total.
+    - **Copying:** `clone_helper` covers the program's own `Clone`, boxes, slices, `[dyn]`,
+      String, arrays, structs and tagged enums. It allocates with `heap_alloc`, aligned beyond
+      8.
+    - **Dropping:** `drop_helper` runs the program's own `Drop`, guarded by `gen_zero`, then
+      drops each type's parts. Lists are dropped in a loop (`self_part`, `list_ways`,
+      `type_reaches`, `list_drop_helper`, `list_step`). `dyn_drop` (a `box dyn Tr`, through
+      its vtable) is here too, because it needs nothing of SH4b's.
+  - **print.rs's helpers** cover values, pointers at the top of a `print` (the program's own
+    `Display`) and sequences. Inside them: tuples, ranges, unions, structs (bitfields; packed
+    fields copied), tagged enums, C-like enums' names, `os.Error` by its errno, function
+    values, raw pointers and raw slices. `print_fn` takes print.rs's kind, and a sequence's key
+    is `S:`.
+  - **C interop:**
+    - cabi.rs's `classify`:
+      - x86_64 System V: eightbytes of class SSE or INTEGER, and the registers left;
+      - KlaussCPU: `iN`, `[2 x i64]`, or a pointer to a copy;
+      - extension attributes, and `vararg_ext`.
+    - `extern fn` declarations, with `...` when variadic.
+    - `c_call`:
+      - `sret`;
+      - direct parts through a `[2 x i64]` temporary;
+      - byval and indirect copies;
+      - a variadic function's promoted arguments;
+      - a `-> !` C function followed by `llvm.trap` and `unreachable`.
+    - The `export fn` wrappers, written after the functions and before the helpers. (`--lib`'s
+      constructor was already SH3d1's.)
+  - Gen gained `label`, `emit` and `start`, as klc's.
+  - **Pending:** `d2-ffi` is gone. Only one helper body needs SH4b: printing a trait object
+    (print.rs's `print_dyn`). A helper that does is left out and named `pending helper
+    @kl.what.N sh4b-dyn`; the helpers it registers are still made.
+- **stages.py:**
+  - Byte identity is now required whenever nothing is pending, helper bodies or not.
+  - `pending decl` and `pending wrapper` are errors; `pending helper SYM sh4b-dyn` is new (the
+    program must have vtables).
+  - A helper of klc's that klk lacks must be named pending, or used only by what klk also lacks
+    (a pending function's helpers, which klk never registers). Referential completeness no
+    longer excuses helpers.
+  - Where something is pending, the helpers' order isn't compared. The order comes from a stack
+    of registrations, and a pending function's registrations change it. The other functions'
+    order still is.
+  - `fn_tags` has no `d2-ffi`. The summary also counts the pending lines that aren't functions'.
+- **Checks:**
+  - `stages.py lower` on the whole corpus, the guide's programs and stage-edge/, unscrambled and
+    with seeds 1 and 2:
+    - 6,049 programs × targets; **compared 4,184, differ 0**;
+    - **3,660 byte-identical**, up from 1,026. Identity is now required wherever nothing is
+      pending; the other 524 each have something of SH4b's pending.
+    - helper numbers: klc's own in 4,156, mapped one to one in 28;
+    - 0 klk failures, 0 seed differences; 22 test programs klk only; past klc's nesting limit,
+      refused 3 of 3; klc build failed 1 (lib_baremetal, as before).
+  - Pending:
+    - functions: 928, all SH4b's (dyn 433, reg 186, handler 140, wait 59, atomic 45,
+      intrinsic 34, critical 31). The 1,639 `d2-ffi` functions are lowered now; a few of them
+      showed SH4b work further in (wait +2, intrinsic +2).
+    - other lines: helper 12, main 126, shim 143.
+  - The first full run found two differences, both fixed:
+    - a `-> !` C call must end its block with `unreachable` after the trap;
+    - the helpers' order where something is pending (now not compared, above).
+  - klk on itself (klk/main.kl, x86_64 and klausscpu-linux): **byte-identical**, nothing pending.
+    3,111 functions; 11.6 MB of dump to 38.7 MB of IR in 0.32 s, 136 MB.
+  - `klc test klk/main.kl` 21 passed; `klc fmt --check klk` clean.
+- **Mutants:** ten of SH3d2's, in ~/.cache/kl-sh3-tmp/d1/mut/mutate.py, run on the 375 helper
+  and C programs (every file whose path has ffi_, print_, equality, clone, drop, list, extern,
+  c_library, cmp, order, sort or varargs). All ten fail the gate (programs that differ in brackets):
+  - eqseq, `memcmp`'s result inverted (18);
+  - ordsign, signed and unsigned swapped (3);
+  - dropfree, a `[dyn]`'s block not freed (72);
+  - clonecap, the capacity not set (12);
+  - printbool, a bool sign-extended (8);
+  - cext, x86_64's `i32` extended (16);
+  - sse, no SSE eightbyte (2);
+  - varext, variadic arguments not extended (4);
+  - wrapoff, a wrapper's second part at offset 0 (5);
+  - drain, clone helpers before eq helpers (6).
+- **Kl limits met:** nothing new.
+  - `text` and `os` can't name a local where those modules are used (§1h 29);
+  - `null` is a keyword (§1h 40).
+  - A function with two view parameters returns a view only with its lifetime named (Rust's
+    elision rule, and Rust's answer): `trim_suffix<'a>(s: str<'a>, suffix: str) -> str<'a>`
+    (the SH3d2 review's MINOR 3; it first returned a length).
+- **Next:** SH3b (drops) is unblocked.
+
+### SH3d2-fix (the built review, 2026-12-10)
+
+The review (~/.cache/kl-sh3d2-review/review.md): 0 BLOCKER, 0 MAJOR, 3 MINOR, 2 NIT, no wrong IR.
+Branch `sh3d2-fix` from 14ff4b1, merged into `sh3`.
+
+- **MINOR 1, the gate trusted `pending helper` lines** (stages.py `check_ir`). A pending helper is
+  now accepted only when:
+  - it is a `@kl.print.N`. A drop helper is SH3d2's, so `pending helper @kl.drop.N` fails;
+  - klk's IR maps its number to one of klc's helpers whose body reads a vtable slot (field 1 of
+    a `{ ptr, ptr }`, then a call through a loaded pointer), or calls a helper accepted so.
+  - An unmapped number is accepted only if nothing klk writes uses it. Any use would map it. Such
+    a line excuses nothing, because `explained` goes by the map only (no fallback to the same
+    number). This case is honest: in stage-edge's d2_dyn_mix, `@kl.print.2` is registered only
+    by what is pending. Failing every unmapped number, as the review suggested, would have failed
+    it.
+- **MINOR 2:** the review's six probes are in klk/tools/stage-edge/ (`d2_abi_mix`, `d2_varargs`,
+  `d2_helpers`, `d2_helpers2`, `d2_lists`, `d2_dyn_mix`). The review's mutants, run on the
+  gate's own inputs (the probes and tests/run/dyn_print_nested.kl, x86_64-linux), all fail:
+  - listuser (1 program), listrev (1), enumext (2), clonebox (1);
+  - hpend, through the new rule, on the 59 tests/run and examples programs with `box dyn` or
+    `*dyn` (15).
+  - The base is clean.
+- **MINOR 3:** `trim_suffix<'a>(s: str<'a>, suffix: str) -> str<'a>`: Rust's answer to the
+  elision rule, as lower.rs's `trim_end_matches`. §23's note is corrected.
+- **NIT 1:** lower.kl's module doc and stages.py's docstring say only a print helper is pending
+  (`dyn_drop` is lowered).
+- **NIT 2:** the helpers' order is relaxed only when a `pending F` or `pending helper` line
+  exists. With only shims or `main` pending, it is compared.
+- **Checks:** `stages.py lower` on the whole corpus, the guide's programs and stage-edge/,
+  unscrambled and with seeds 1 and 2:
+  - 6,067 programs × targets; **compared 4,202, differ 0, byte-identical 3,675**;
+  - klc build failed 1 (lib_baremetal, as before); refused 3 of 3;
+  - pending 934 functions, and other lines: helper 15, main 126, shim 143. The new probes add 6
+    functions and 3 helper lines.

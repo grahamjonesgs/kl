@@ -1,0 +1,97 @@
+// SH3d2 review probe: helpers over less common shapes: bitfields in
+// payloads and sequences, f64 arrays and Option<f64> (no memcmp), padded
+// structs in [dyn], the program's own PartialEq, Clone, Debug and Drop
+// inside generic containers, tuples, ranges, unions, raw pointers and
+// function values inside printed values, sequences of strings ordered.
+use cmp;
+
+struct Bits { on: bool bits 1, k: i8 bits 3, n: u32 bits 20, tail: u16 }
+
+#[repr(packed)]
+struct Pk { t: u8, b: Bits, w: i64 }
+
+union U { i: i64, f: f64 }
+
+struct Pad { a: u8, b: i64, c: bool }
+
+struct Loose { v: i64 }
+
+impl PartialEq for Loose {
+    fn eq(self, other: *const Loose) -> bool {
+        self.v / 10 == other.v / 10
+    }
+}
+
+struct Tagged { name: String }
+
+impl Clone for Tagged {
+    fn clone(self) -> Tagged {
+        var s = format("copy of ");
+        append(&s, self.name[..]);
+        Tagged { name: s }
+    }
+}
+
+struct Shown { v: i64 }
+
+impl Debug for Shown {
+    fn fmt(self, f: *Formatter) {
+        f.write("<", self.v, ">");
+    }
+}
+
+#[allow(all_zero_drop)]
+struct Loud { id: i64 }
+
+impl Drop for Loud {
+    fn drop(var self) {
+        print("bye ", self.id, "\n");
+    }
+}
+
+enum Ev { A(Bits), B(Pad, Loose), C([3]f64), D(Option<f64>) }
+
+enum Hold<T> { Some1(T), Two(T, T), Not }
+
+fn twice(x: i64) -> i64 { x * 2 }
+
+fn main() {
+    let b1 = Bits { on: true, k: -2, n: 77, tail: 9 };
+    let b2 = Bits { on: true, k: -2, n: 77, tail: 9 };
+    var bs: [dyn]Bits = [];
+    append(&bs, b1, b2);
+    var bs2: [dyn]Bits = [];
+    append(&bs2, b2, b1);
+    print(bs == bs2, " ", bs, "\n");
+    let pk = Pk { t: 1, b: b1, w: -5 };
+    print(pk == Pk { t: 1, b: b2, w: -5 }, " ", pk, "\n");
+    let e1 = Ev.C([0.0, -0.0, 1.5]);
+    let e2 = Ev.C([-0.0, 0.0, 1.5]);
+    let nan = 0.0 / 0.0;
+    print(e1 == e2, " ", Ev.D(Some(nan)) == Ev.D(Some(nan)), " ", Ev.B(Pad { a: 1, b: 2, c: true }, Loose { v: 13 }) == Ev.B(Pad { a: 1, b: 2, c: true }, Loose { v: 17 }), " ", e1, "\n");
+    var pads: [dyn]Pad = [];
+    append(&pads, Pad { a: 1, b: 2, c: false });
+    print(pads == pads, " ", [Loose { v: 1 }, Loose { v: 5 }] == [Loose { v: 2 }, Loose { v: 9 }], "\n");
+    var ts: [dyn]Hold<Tagged> = [];
+    append(&ts, Hold.Some1(Tagged { name: format("a") }), Hold.Two(Tagged { name: format("b") }, Tagged { name: format("c") }), Hold.Not);
+    let ts2 = clone(ts);
+    var shown: [dyn]Hold<Shown> = [];
+    append(&shown, Hold.Two(Shown { v: 1 }, Shown { v: 2 }));
+    print(shown, " ", (1, "x", 2.5), " ", 0..3, " ", Some((true, -1)), "\n");
+    var loud: [dyn]Hold<Loud> = [];
+    append(&loud, Hold.Two(Loud { id: 1 }, Loud { id: 2 }), Hold.Some1(Loud { id: 3 }));
+    let u = U { f: 2.0 };
+    let rp = &u as *raw U;
+    let f: fn(i64) -> i64 = twice;
+    print((rp == rp, f(2)), "\n");
+    var ws: [dyn]String = [];
+    append(&ws, format("b"), format("a"));
+    var ws2: [dyn]String = [];
+    append(&ws2, format("b"), format("b"));
+    let ia = [1, 2, 3];
+    let ib = [1, 2, 4];
+    print(ws[0] < ws2[1], " ", ws[1].cmp(&ws2[0]), " ", ia[..] < ib[..], " ", ia < ib, "\n");
+    let empty: [0]Loose = [];
+    print(empty == empty, " ", empty, "\n");
+    print(ts2.len, "\n");
+}
