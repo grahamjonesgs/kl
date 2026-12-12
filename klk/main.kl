@@ -151,7 +151,7 @@ fn dump_hir(args: []const str) {
 fn main() {
     let args = os.args();
     if args.len >= 2 && args[1] == "build" {
-        pipeline.build(args[..]);
+        pipeline.build_cmd(args[..]);
         return;
     }
     if args.len >= 2 && args[1] == "stage" {

@@ -34,6 +34,7 @@ use hir;
 use names;
 use collect;
 use check;
+use build;
 
 /// A refusal's reasons, counted, in the order first met.
 struct Why {
@@ -436,7 +437,7 @@ fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags:
 }
 
 /// `klk build ... --emit-ll FILE`.
-pub fn build(args: []const str) {
+pub fn build_cmd(args: []const str) {
     var target = "klausscpu-linux";
     var mmio: Option<str> = None;
     var file: Option<str> = None;
@@ -445,11 +446,35 @@ pub fn build(args: []const str) {
     var keep_going = false;
     var dump_at = "";
     var lib: Option<str> = os.getenv("KLK_LIB");
+    var opt = -1;
+    var leak_check = false;
+    var c_lib = false;
+    var c_files: [dyn]String = [];
+    var libs: [dyn]String = [];
     var i = 2;
     while i < args.len {
         let a = args[i];
         if a == "--emit-ll" {
             emit_ll = true;
+        } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
+            opt = (a[2] - '0') as i64;
+        } else if a == "--leak-check" {
+            leak_check = true;
+        } else if a == "--lib" {
+            c_lib = true;
+        } else if a == "--checked" || a == "-g" {
+            // (Debug information and the checked lowering: SH3f, after SH4.)
+            os.eprint(format("klk build: ", a, " isn't built yet (SH3f, after SH4)\n"));
+            os.exit(2);
+        } else if a == "-l" {
+            i += 1;
+            if i >= args.len || args[i].len == 0 || args[i][0] == '-' {
+                os.eprint("klk build: -l needs a library name (`-l m` links libm)\n");
+                os.exit(2);
+            }
+            libs.push(format(args[i]));
+        } else if a.len > 2 && a[0..2] == "-l" {
+            libs.push(format(a[2..]));
         } else if a == "--keep-going" {
             keep_going = true;
         } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" {
@@ -468,24 +493,36 @@ pub fn build(args: []const str) {
             } else {
                 dump_at = args[i];
             }
-        } else if a.len > 0 && a[0] == '-' {
+        } else if a.len > 0 && a[0] == '-' && a != "-" {
             os.eprint(format("klk build: unknown option `", a, "`\n", USAGE));
             os.exit(2);
+        } else if a.len > 2 && a[a.len - 2..] == ".c" {
+            c_files.push(format(a));
         } else {
+            if file.is_some() {
+                os.eprint("klk build: more than one Kl file (a program's modules are found through `use`; C files end in `.c`)\n");
+                os.exit(2);
+            }
             file = Some(a);
         }
         i += 1;
+    }
+    if opt < 0 {
+        opt = 2;
+    }
+    if mmio.is_some() && target == "klausscpu-none" {
+        os.eprint("klk build: --mmio is for hosted targets; bare metal accesses registers directly\n");
+        os.exit(2);
+    }
+    if c_lib && target == "klausscpu-none" {
+        os.eprint(format(build.LIB_BAREMETAL, "\n"));
+        os.exit(1);
     }
     if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
         usage();
     }
     if dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D" {
         usage();
-    }
-    if !emit_ll && dump_at == "" {
-        // (driver.rs's clang and lld steps are SH3e's build.kl.)
-        os.eprint("klk build: only --emit-ll (or --dump-at) so far: the clang and lld steps are SH3e's\n");
-        os.exit(2);
     }
     let Some(path) = file else { usage() };
     let m = match mmio {
@@ -516,7 +553,7 @@ pub fn build(args: []const str) {
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
@@ -615,6 +652,7 @@ pub fn build(args: []const str) {
     }
     // The lowering (SH3d).
     let before = lower.PENDED;
+    let process_ = r.prog.process;
     let ir = lower.lower(r.prog, csrc, target, false);
     if lower.PENDED > before {
         why.add("lower", "sh4b");
@@ -624,7 +662,47 @@ pub fn build(args: []const str) {
         why.say();
         os.exit(3);
     }
-    write_out(out_path, ir);
+    if emit_ll {
+        let o = match out_path {
+            Some(x) => format(x),
+            None => with_ext(path, ".ll"),
+        };
+        write_out(Some(o[..]), ir);
+        return;
+    }
+    // driver.rs's build steps (build.kl).
+    let o = match out_path {
+        Some(x) => format(x),
+        None => if c_lib { lib_name(path) } else { with_ext(path, "") },
+    };
+    let bo = build.Opts { input: format(path), output: o, target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
+    if let Err(e) = build.link(&bo, ir[..], klrt[..], process_, "") {
+        os.eprint(format(e, "\n"));
+        os.exit(1);
+    }
+}
+
+/// `p` with its extension (after the last `.` of its file name) replaced
+/// by `ext` (Rust's `with_extension`).
+fn with_ext(p: str, ext: str) -> String {
+    var i = p.len;
+    while i > 0 && p[i - 1] != '/' && p[i - 1] != '.' {
+        i -= 1;
+    }
+    if i > 1 && p[i - 1] == '.' && p[i - 2] != '/' {
+        return format(p[0..i - 1], ext);
+    }
+    format(p, ext)
+}
+
+/// `--lib`'s default output: `libNAME.a` beside `NAME.kl`.
+fn lib_name(p: str) -> String {
+    var i = p.len;
+    while i > 0 && p[i - 1] != '/' {
+        i -= 1;
+    }
+    let stem = with_ext(p[i..], "");
+    format(p[0..i], "lib", stem, ".a")
 }
 
 /// A refusal (exit 3), unless `--keep-going` (a report of how far klk

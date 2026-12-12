@@ -750,6 +750,8 @@ def build(a):
                 return k, 'known', BUILD_KNOWN[os.path.relpath(p, REPO)]
             return k, 'klk failed', q.stderr[-400:]
         if q.stdout == r.stdout:
+            if a.exe:
+                return k, *exe(p, o, k)
             return k, 'identical', None
         if a.keep:
             b = os.path.join(tmp, f'{k}_' + os.path.basename(p))
@@ -757,6 +759,38 @@ def build(a):
             open(b + '.klk.ll', 'wb').write(q.stdout)
         errs, _ = check_ir(r.stdout.decode(errors='replace'), q.stdout.decode(errors='replace'))
         return k, 'differ', errs[:6]
+
+    def exe(p, o, k):
+        """Both compilers' executables (`klc build` and `klk build` with the
+        program's `// c:` files and `// flags:` --leak-check), byte for
+        byte."""
+        txt = open(p, errors='replace').read()
+        extra = [m.group(1).strip() for m in re.finditer(r'^// c:(.*)$', txt, re.M)]
+        fl = [f for m in re.finditer(r'^// flags:(.*)$', txt, re.M) for f in m.group(1).split()]
+        if '--checked' in fl:
+            return 'identical (IR; --checked not built)', None
+        extra += [f for f in fl if f == '--leak-check']
+        cwd = os.path.dirname(p)
+        x1, x2 = os.path.join(tmp, f'{k}.klc'), os.path.join(tmp, f'{k}.klk')
+        r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
+        q = subprocess.run([a.klk, 'build', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
+                           cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
+        if r.returncode != 0:
+            # (A program whose IR links nothing it calls: clang fails for
+            # both, as it does for tests/lsp's escape_fixes.)
+            if q.returncode != 0:
+                return 'identical (IR; both builds fail)', None
+            return 'identical (IR; klc build failed)', r.stderr[-300:]
+        try:
+            if q.returncode != 0:
+                return 'exe: klk failed', q.stderr[-400:]
+            if open(x1, 'rb').read() == open(x2, 'rb').read():
+                return 'identical', None
+            return 'exe: differ', None
+        finally:
+            for x in (x1, x2):
+                if os.path.exists(x) and not a.keep:
+                    os.unlink(x)
 
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
     superset = collections.Counter()
@@ -767,16 +801,21 @@ def build(a):
                 first[f'{x[0][0]} {x[0][1]}'] += 1
                 for st, rs, n in x:
                     reasons[f'{st} {rs}'] += 1
-            elif what in ('klk failed', 'differ', 'klk timed out'):
+            elif what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)'):
                 bad.append((jobs[k], what, x))
             elif what == 'known':
                 print('  known:', os.path.relpath(jobs[k][0], REPO), x)
             elif what.startswith('klc refuses, klk builds'):
                 superset[os.path.dirname(os.path.relpath(jobs[k][0], REPO))] += 1
-    print(f'{len(jobs)} programs x targets: byte-identical {tally["identical"]}, differ {tally["differ"]}, '
+    ident = tally["identical"] + tally["exe: differ"] + tally["exe: klk failed"] + tally["identical (IR; klc build failed)"] + tally["identical (IR; --checked not built)"] + tally["identical (IR; both builds fail)"]
+    print(f'{len(jobs)} programs x targets: byte-identical IR {ident}, differ {tally["differ"]}, '
           f'klk refused {tally["refused"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
           f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds (checks not ported)"]}; '
           f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
+    if a.exe:
+        print(f'  executables (--exe): byte-identical {tally["identical"]}, differ {tally["exe: differ"]}, klk failed '
+              f'{tally["exe: klk failed"]}, klc failed {tally["identical (IR; klc build failed)"]}, both fail {tally["identical (IR; both builds fail)"]}; IR only (--checked) '
+              f'{tally["identical (IR; --checked not built)"]}')
     print('  refused, first reason: ' + ', '.join(f'{k} {v}' for k, v in first.most_common()))
     print('  refused, every reason (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
     print('  klc refuses, klk builds, by directory: ' + ', '.join(f'{k} {v}' for k, v in superset.most_common()))
@@ -1827,6 +1866,7 @@ def main():
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
     s = sub.add_parser('build')
+    s.add_argument('--exe', action='store_true', help="also the executables, byte for byte, where the IR is identical")
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
     s.add_argument('--every', type=int, default=1)
