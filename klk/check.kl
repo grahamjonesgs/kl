@@ -5403,9 +5403,7 @@ impl Ck {
                     return self.err(span);
                 }
                 if call {
-                    // (`method_names`: the struct's methods, its traits' too: c's.)
-                    self.pending("c");
-                    return self.err(span);
+                    return self.no_method(bt, field, span);
                 }
                 var fl: String = [];
                 var cands: [dyn]String = [];
@@ -5422,8 +5420,7 @@ impl Ck {
             }
             Type.Enum(_) | Type.Tagged(_) => {
                 if call {
-                    self.pending("c");
-                    return self.err(span);
+                    return self.no_method(bt, field, span);
                 }
                 self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
                 self.err(span)
@@ -5437,8 +5434,7 @@ impl Ck {
                     return self.mk(hir.ExprKind.Cap(b), types.I64, span);
                 }
                 if call {
-                    self.pending("c");
-                    return self.err(span);
+                    return self.no_method(bt, field, span);
                 }
                 self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
                 self.err(span)
@@ -5460,8 +5456,7 @@ impl Ck {
             }
             _ => {
                 if call {
-                    self.pending("c");
-                    return self.err(span);
+                    return self.no_method(bt, field, span);
                 }
                 self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
                 self.err(span)
@@ -18057,8 +18052,7 @@ impl Ck {
         if k < 0 {
             return None;
         }
-        let Some(gp) = self.g.tys.generic_parts(st) else { return None };
-        let ta = self.g.tys.elems(gp.args);
+        let ta = self.g.tys.head_args(st);
         if k < ta.len { Some(ta[k]) } else { None }
     }
 
@@ -18811,6 +18805,143 @@ impl Ck {
                     );
                     break;
                 }
+            }
+        }
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: `x.m(...)` with no method `m` (check.rs's `field_access`) ----
+
+    /// `iterator_method_note`: Kl's `Iterator`'s methods, for an iterator
+    /// without the method called.
+    fn iterator_method_note(var self, t: i64, name: str, at: Span) -> Option<String> {
+        let Some(it) = self.g.tys.traits.lang.iterator else { return None };
+        if !self.g.tys.is_iterator(t) {
+            return None;
+        }
+        let tn = diag.shown_key(self.g.tys.traits.defs[it].name[..]);
+        if self.g.hides_prelude(self.g.mods.at(at.lo as i64), tn[..]) {
+            return None;
+        }
+        if let Some(n) = not_in_j(name) {
+            return Some(format("`", name, "`: ", n));
+        }
+        var ms: [dyn]String = [];
+        for m in self.g.tys.traits.defs[it].methods.iter() {
+            ms.push(m.name.clone());
+        }
+        var extra: [dyn]str = [];
+        for m in jlib.ITER_METHODS {
+            extra.push(m);
+        }
+        extra.push("collect");
+        extra.push("partition");
+        for m in extra.iter() {
+            var seen = false;
+            for x in ms.iter() {
+                if x[..] == *m {
+                    seen = true;
+                }
+            }
+            if !seen {
+                ms.push(format(*m));
+            }
+        }
+        Some(format("Kl's `Iterator` has: ", names.join(ms[..], ", ")))
+    }
+
+    /// `x.m(...)` where `x`'s type (`bt`, dereferenced) has no method `m`:
+    /// field_access's messages for a struct, an enum and the other types.
+    fn no_method(var self, bt: i64, field: ast.Ident, span: Span) -> i64 {
+        let fname = format(self.text(field.name));
+        match self.g.tys.ty(bt) {
+            Type.Struct(id) => {
+                if self.own_where_ty(bt) {
+                    // (`own_where_note`'s note: later.)
+                    self.pending("c");
+                    return self.err(span);
+                }
+                let o = id * 2;
+                var fl: String = [];
+                for f in self.g.tys.structs[id].fields.iter() {
+                    if fl.len > 0 {
+                        append(&fl, ", ");
+                    }
+                    append(&fl, f.name);
+                }
+                let methods = self.method_names(o, true, None);
+                let dn = hir.shown_msg(self.g.tys.structs[id].name[..]);
+                var note = format("its fields are: ", fl);
+                if methods.len > 0 {
+                    note = format("its methods are: ", names.join(methods[..], ", "), "; ", note);
+                }
+                var d = Diag.error(field.span, format("struct `", dn, "` has no method `", fname, "`")).note(None, note);
+                if let Some(n) = self.iterator_method_note(bt, fname[..], field.span) {
+                    d = d.note(None, n);
+                }
+                let seen = self.method_names(o, true, Some(field.span));
+                self.diags.push(attrs.did_you_mean(d, fname[..], seen[..]));
+                self.err(span)
+            }
+            Type.Enum(id) => {
+                let o = names.owner_enum(id);
+                let en = self.g.tys.enums[id].name.clone();
+                var d = Diag.error(field.span, format("enum `", en, "` has no method `", fname, "`"));
+                let methods = self.method_names(o, true, None);
+                if methods.len > 0 {
+                    d = d.note(None, format("its methods are: ", names.join(methods[..], ", ")));
+                }
+                if let Some(n) = self.iterator_method_note(bt, fname[..], field.span) {
+                    d = d.note(None, n);
+                }
+                let seen = self.method_names(o, true, Some(field.span));
+                self.diags.push(attrs.did_you_mean(d, fname[..], seen[..]));
+                self.err(span)
+            },
+            Type.Tagged(id) => {
+                let o = names.owner_enum(id);
+                let en = self.g.tys.enums[id].name.clone();
+                var d = Diag.error(field.span, format("enum `", en, "` has no method `", fname, "`"));
+                let methods = self.method_names(o, true, None);
+                if methods.len > 0 {
+                    d = d.note(None, format("its methods are: ", names.join(methods[..], ", ")));
+                }
+                if let Some(n) = self.iterator_method_note(bt, fname[..], field.span) {
+                    d = d.note(None, n);
+                }
+                let seen = self.method_names(o, true, Some(field.span));
+                self.diags.push(attrs.did_you_mean(d, fname[..], seen[..]));
+                self.err(span)
+            },
+            _ => {
+                let shown = self.show(bt);
+                let msg = format("type ", shown, " has no method `", fname, "`");
+                // A trait seen here has a method of that name: a built-in
+                // type has the methods of the traits it implements.
+                let tv = self.traits_visible(field.span);
+                var tr = -1;
+                for t in tv.iter() {
+                    if tr < 0 && self.trait_has_method(*t, fname[..]) {
+                        tr = *t;
+                    }
+                }
+                let view = match self.g.tys.ty(bt) {
+                    Type.Str => true,
+                    Type.Slice(_, _) => true,
+                    _ => false,
+                };
+                let note = if tr >= 0 && view {
+                    format("a trait's method can't be called on ", types.a_code(shown[..]), ", a view: its `self` would be a view of a view")
+                } else if tr >= 0 {
+                    format("`", fname, "` is a method of the trait `", self.g.trait_name(tr), "`, which ", types.a_code(shown[..]), " doesn't implement")
+                } else if fname == "into_iter" {
+                    format("`into_iter()` is a `[dyn]T`'s or a `box []T`'s (it moves the elements out); ", types.a_code(shown[..]), " has none: loop over it with `for`")
+                } else {
+                    format("methods are declared on structs and enums (in `impl Type { ... }`) and by traits; a built-in type has only the few Kl gives it (the guide's chapter 21)")
+                };
+                self.diags.push(Diag.error(field.span, msg).note(None, note));
+                self.err(span)
             }
         }
     }
