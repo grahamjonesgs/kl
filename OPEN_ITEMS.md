@@ -3240,6 +3240,9 @@ klc wasn't changed:
     Workaround: call the method through a function value (a struct field of `fn` type), which LLVM
     can't see through: klk/lower.kl's `Outlined` (`self.o`) for the recursions of long method
     chains and of `match`es nested in arm bodies, with a `match`'s state on the heap (`Fl.ms`).
+    What keeps the method out of line is that its address is taken (it then has a use besides its
+    one call), so a direct call does as well while the `fn` value exists (SH2c2a-fix-1 measured it:
+    check.kl's `CkOutlined`, whose entries removed grow `call`, `expr`, `infer`, `field`, `unary`).
 39. **`v.extend(view)` is refused** for a `[dyn]T` and a view's elements ("a type parameter stands
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
@@ -3247,6 +3250,12 @@ klc wasn't changed:
 44. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
     answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
     `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
+45. **`&opt` can't be a match's scrutinee** (SH2c2a, 2026-12-11; corrected by the SH2c2a built
+    review's MINOR 5): `if let Some(h) = &opt` is refused ("can't match on a value of type
+    *Option<...>"), where Rust's match ergonomics bind `h` as a reference. Matching through a view
+    works and moves nothing: `let p = &opt; if let Some(h) = *p { ... }` (in a loop too), or a
+    parameter `hp: *const Option<T>` read as `*hp` (check.kl's `hint_literal`, `hint_fill`). Only a
+    spelling cost, not a gap; SH2c2a's `HintIn` workaround is gone (SH2c2a-fix-1).
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:
@@ -3263,13 +3272,13 @@ none blocked it, and klc wasn't changed:
     refused: the temporary is viewed past its statement); Rust keeps such a temporary alive to the
     statement's end. klk binds it to a local first. (A method taking `var self` that `self`'s
     other methods call, such as klk's `key_sym`, makes its callers `var self`: item 35's.)
-45. **`Command` sets no environment variable, has no time limit and makes no process group**
+47. **`Command` sets no environment variable, has no time limit and makes no process group**
     (lib/process.kl: `new`, `arg`, `args`, `status`, `output`), and **a `String` has no `push`**
     of a byte (diag.kl's `push_byte`). `klk test` (SH3e2, SELF_HOSTING_PLAN §27 E9) runs each test
     through coreutils `env KLC_TEST=K timeout -s KILL T`, so it differs from klc's runner in edge
     cases (a test that exits 124 itself; a passing test's background child is waited for). An
     `env` and a `spawn`/`wait`/`kill` with a process group in `process` would remove the wrappers.
-46. **A function can't return a `[dyn]str` of views of its argument** (`fn lines(s: str) ->
+48. **A function can't return a `[dyn]str` of views of its argument** (`fn lines(s: str) ->
     [dyn]str` is refused: "`[dyn]str` (`'static`) holds strs that aren't static"); Rust's
     `Vec<&'a str>`. klk/testrun.kl copies the lines into `[dyn]String`.
 
@@ -3383,6 +3392,14 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   0.01 s (its types are interned ids, compared in O(1); klk/types.kl's `view_writes` has the same
   shape, so it takes the memo with klc's). Probe ~/.cache/kl-sh2-tmp/probes/klc_slow_w2_24.kl. Not fixed; for Graham (a KF3,
   perhaps). The oracle's edge file vt_nested_w18.kl stays at 18 levels.
+- **A generic `unsafe fn` given type arguments as a value gets klc's catch-all message** (the SH2c2a
+  built review's NIT 1): `u.<i64>` of `unsafe fn u<T>(..)` makes check/generic.rs's
+  `type_args_value` return an error expression with the comment "called, not a value (reported
+  there)", but nothing reports it, so the function ends with "klc can't work out a type here, in
+  `take_value`: an associated type nested deeper than klc follows them". The non-generic `let f =
+  v;` gets the right one ("`v` is an `unsafe fn`: it can only be called ..."). The fix is klc's: report
+  it there as `assoc_value` does. klk copies klc (probe ~/.cache/kl-sh2c2a-review/probes/
+  sh2c2a_unsafe_value.kl, equal). Not fixed; for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 
@@ -3676,7 +3693,7 @@ decision of 2026-12-09 (as KF1), each with a regression test.
 - **SH3e2 merged 2026-12-12** (main merged sh3e2-fix dd3d0e3 at 8ff86a5, then stage-edge sh3e2_opt_lm_joined; SELF_HOSTING_PLAN §27): `klk build` makes executables, `--lib` archives and C headers (build.kl, cheader.kl) for x86_64-linux, klausscpu-linux and klausscpu-none, byte-identical to klc's; associated constants' values checked and bridged; SH4's library pin (klk/libpin.kl, klk/tools/libpin.py, `--pinned`; Graham 12-12: pin now, include_str later); `test_wrapper` and `klk test` (E9: coreutils env/timeout); hook B texts and a partial B gate (`stages.py build --bparts`); the F8 address-of flag (sh3e1-fix ec0afe3: a second fail-open closed); `Ck.exempt_calls`; klc unchanged:
   - **the built review and fix check** (~/.cache/kl-sh3e2-review/review.md): 0 BLOCKER, 0 MAJOR, 4 MINOR (E9's timeout reading only with uutils' timeout; three of klc's usage errors missing, `--mmio X` built a mock executable; the gates didn't exercise build options; the sh5-admitted scan skipped associated constants' values), 8 NIT; no wrong IR or executable; fix check mergeable (all four fixed; the `-lNAME` residual's probe added to stage-edge);
   - **the gates**: full sweeps at 6ece423: oracle 58,125 comparisons, 3 differ (SH2c2a review probes, main's); build --exe 2,132 IR and 2,033 executables identical, 0 differ; test gate 34 the same; at the head: 1-in-8 630 jobs 201 IR / 194 exe identical, 0 differ, 0 B parts differ; fix check: stage-edge 67/61, 1-in-13 158/151, test gate 40 the same, all 0 differ; the merged klk/ tree = dd3d0e3's plus one probe; BUILD_FLOOR loosened by 30 until the next full run;
-  - **decided by Claude, for Graham** (§27): E5–E9 (build options; `--checked`/`-g` refused until SH3f; the pin's form and the gates' check that it's current; klk test through coreutils `env`/`timeout`, §1h item 45); E7's correction: SH4's fixed-point script checks klc's embedded library digests against libpin.kl first.
+  - **decided by Claude, for Graham** (§27): E5–E9 (build options; `--checked`/`-g` refused until SH3f; the pin's form and the gates' check that it's current; klk test through coreutils `env`/`timeout`, §1h item 47); E7's correction: SH4's fixed-point script checks klc's embedded library digests against libpin.kl first.
 
 ## 2. Open: the language
 

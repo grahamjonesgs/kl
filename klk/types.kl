@@ -6384,3 +6384,283 @@ impl Tys {
         if ok { Some(n.a) } else { None }
     }
 }
+
+impl Tys {
+    // ---- SH2c2b: lt2u.rs's `formable` (G2a on a literal's instance) ----
+
+    /// lt2u.rs's `literal_formable`: for a marked instance, the reason its
+    /// fields can't be formed with a plain view, if any.
+    pub fn literal_formable(var self, t: i64) -> Option<String> {
+        let marked = match self.ty(t) {
+            Type.Struct(id) => self.s_lt2u.contains(&id),
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.enum_id(t).unwrap();
+                self.e_lt2u.contains(&id)
+            }
+            _ => false,
+        };
+        if !marked {
+            return None;
+        }
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        self.formable_in(t, &seen)
+    }
+
+    fn formable_in(var self, t: i64, seen: *collections.HashSet<i64>) -> Option<String> {
+        if !seen.insert(t) {
+            return None;
+        }
+        if let Some(x) = self.holds_unmarked_instance(t) {
+            return Some(format("`", self.type_name(x, Form.Shown), "` is a generic type of yours holding a plain view, which a later step takes (plan §38.37, LT2u-b)"));
+        }
+        self.formable_one(t, seen)
+    }
+
+    /// `formable_one`'s pointer kinds: 1 a view, 2 raw, 3 an owner (or an
+    /// array, a `[dyn]`), 0 none; and the element.
+    fn fm_parts(self, t: i64) -> (i64, i64) {
+        match self.ty(t) {
+            Type.Ptr(e, v) => (fm_kind(v), e),
+            Type.Slice(e, v) => (fm_kind(v), e),
+            Type.Array(e, _) => (3, e),
+            Type.Dyn(e) => (3, e),
+            _ => (0, 0),
+        }
+    }
+
+    fn formable_one(var self, t: i64, seen: *collections.HashSet<i64>) -> Option<String> {
+        let (pk, e) = self.fm_parts(t);
+        if pk == 1 {
+            if e != STR && self.view_like(e) && !self.held_target(e) && !self.view_instance(e) {
+                return Some(format("what a pointer points to can't be a view (", self.type_name(e, Form.Shown), ")"));
+            }
+            return self.formable_in(e, seen);
+        }
+        if pk == 2 {
+            if e == STR || self.view_like(e) || self.holds_held(e) {
+                return Some(format("a raw pointer can't point to what holds a view (", self.type_name(e, Form.Shown), ")"));
+            }
+            return None;
+        }
+        if pk == 3 {
+            if e != STR && self.view_like(e) && !self.lts_elem(e) {
+                return Some(format("an owner's elements can't be views klc doesn't follow (", self.type_name(e, Form.Shown), ")"));
+            }
+            return self.formable_in(e, seen);
+        }
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.has_struct(id) {
+                    return None;
+                }
+                let walk = self.structs[id].tuple || (self.structs[id].inst.is_some() && self.struct_views(id) && !self.structs[id].views);
+                if !walk {
+                    return None;
+                }
+                for f in self.sfields(id) {
+                    if let Some(r) = self.formable_in(f, seen) {
+                        return Some(r);
+                    }
+                }
+                None
+            }
+            Type.Tagged(id) => {
+                if !self.has_enum(id) {
+                    return None;
+                }
+                if self.enums[id].inst.is_some() && self.enum_views(id) && !self.enums[id].views {
+                    for f in self.all_vfields(id) {
+                        if let Some(r) = self.formable_in(f, seen) {
+                            return Some(r);
+                        }
+                    }
+                    return None;
+                }
+                let Some(args) = self.generic_args(id) else { return None };
+                for a in args {
+                    if let Some(r) = self.formable_in(a, seen) {
+                        return Some(r);
+                    }
+                }
+                None
+            }
+            Type.Fn(ps, r) => {
+                var any = self.holds_view_fn(r);
+                for x in self.elems(ps) {
+                    any = any || self.holds_view_fn(x);
+                }
+                if any {
+                    return Some(format("a function type in a template given a plain view can't take or return a view (", self.type_name(t, Form.Shown), ")"));
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// lt2u.rs's `holds_view`: a view at any depth, a function type's too.
+    fn holds_view_fn(var self, t: i64) -> bool {
+        match self.ty(t) {
+            Type.Str => true,
+            Type.Fn(ps, r) => {
+                for x in self.elems(ps) {
+                    if self.holds_view_fn(x) {
+                        return true;
+                    }
+                }
+                self.holds_view_fn(r)
+            }
+            _ => self.view_like(t),
+        }
+    }
+
+    /// lt2u.rs's `holds_unmarked_instance`: an instance of a generic type
+    /// of the program's given a plain view and not marked, at any depth.
+    pub fn holds_unmarked_instance(var self, t: i64) -> Option<i64> {
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.has_struct(id) {
+                    return None;
+                }
+                if self.structs[id].tuple {
+                    for f in self.sfields(id) {
+                        if let Some(x) = self.holds_unmarked_instance(f) {
+                            return Some(x);
+                        }
+                    }
+                    return None;
+                }
+                if self.structs[id].closure.is_some() {
+                    return None;
+                }
+                let Some(i) = self.structs[id].inst else { return None };
+                if self.has_struct(i.tm) && self.structs[i.tm].closure.is_some() {
+                    return None;
+                }
+                let lib = self.has_struct(i.tm) && lib_def(self.structs[i.tm].name[..]);
+                let args = self.elems(i.args);
+                if !lib && !self.struct_views(id) {
+                    for a in args.iter() {
+                        if self.is_pva(*a) {
+                            return Some(t);
+                        }
+                    }
+                }
+                for a in args {
+                    if let Some(x) = self.holds_unmarked_instance(a) {
+                        return Some(x);
+                    }
+                }
+                None
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.enum_id(t).unwrap();
+                if !self.has_enum(id) {
+                    return None;
+                }
+                if let Some(args) = self.generic_args(id) {
+                    for a in args {
+                        if let Some(x) = self.holds_unmarked_instance(a) {
+                            return Some(x);
+                        }
+                    }
+                    return None;
+                }
+                let Some(i) = self.enums[id].inst else { return None };
+                let lib = self.has_enum(i.tm) && lib_def(self.enums[i.tm].name[..]);
+                let args = self.elems(i.args);
+                if !lib && !self.enum_views(id) {
+                    for a in args.iter() {
+                        if self.is_pva(*a) {
+                            return Some(t);
+                        }
+                    }
+                }
+                for a in args {
+                    if let Some(x) = self.holds_unmarked_instance(a) {
+                        return Some(x);
+                    }
+                }
+                None
+            }
+            _ => {
+                let (pk, e) = self.fm_parts(t);
+                if pk != 0 { self.holds_unmarked_instance(e) } else { None }
+            }
+        }
+    }
+}
+
+fn fm_kind(v: View) -> i64 {
+    match v {
+        View.Mut | View.Const => 1,
+        View.Raw => 2,
+        View.Own => 3,
+    }
+}
+
+impl Tys {
+    /// lt2u.rs's `writable_dest`: does `t` hold a writable view (a
+    /// destination a call may store through), each type walked once?
+    pub fn writable_dest(var self, t: i64) -> bool {
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        self.wd_go(t, &seen)
+    }
+
+    fn wd_go(var self, t: i64, seen: *collections.HashSet<i64>) -> bool {
+        if !seen.insert(t) {
+            return false;
+        }
+        match self.ty(t) {
+            Type.Ptr(_, View.Mut) => return true,
+            Type.Slice(_, View.Mut) => return true,
+            Type.DynPtr(_, View.Mut) => return true,
+            _ => {}
+        }
+        let (pk, e) = self.fm_parts(t);
+        if pk == 1 || pk == 3 {
+            // (A `Const` or `Own` pointer or slice, an array, a `[dyn]`; a
+            // raw one isn't followed.)
+            return self.wd_go(e, seen);
+        }
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.has_struct(id) {
+                    return false;
+                }
+                for f in self.sfields(id) {
+                    if self.wd_go(f, seen) {
+                        return true;
+                    }
+                }
+                if let Some(i) = self.structs[id].inst {
+                    for a in self.elems(i.args) {
+                        if self.wd_go(a, seen) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                if !self.has_enum(id) {
+                    return false;
+                }
+                if let Some(args) = self.generic_args(id) {
+                    for a in args {
+                        if self.wd_go(a, seen) {
+                            return true;
+                        }
+                    }
+                }
+                for f in self.all_vfields(id) {
+                    if self.wd_go(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+}

@@ -1,0 +1,58 @@
+// A module whose pub interface shows private types and traits.
+struct Hidden { v: i64 }
+
+enum Mode { On, Off }
+
+enum Payload { One(Hidden), Two(i64) }
+
+trait Secret {
+    fn s(self) -> i64;
+}
+
+trait Inner {
+    fn i(self) -> i64;
+}
+
+pub trait Outer: Inner + Secret {}
+
+pub struct Shown { h: Hidden, m: [dyn]Mode }
+
+pub struct Gen<T> { t: T }
+
+pub struct GenM { g: Gen<Mode>, o: Option<(i64, Payload)> }
+
+pub enum Out { A(Option<Hidden>), B(Gen<Mode>), C(i64) }
+
+pub let G: Option<Hidden> = None;
+
+pub fn n() -> i64 { 1 }
+
+pub fn takes(h: *const Hidden, f: fn(Mode) -> i64) -> i64 { 0 }
+
+pub fn gives() -> (i64, Mode) { (0, Mode.On) }
+
+pub fn bound<T: Secret + Inner, U: Inner>(x: T, y: U) -> i64 { 0 }
+
+pub fn boxed(b: box Hidden) {}
+
+pub fn two(p: (Hidden, Mode)) {}
+
+fn private_fn(h: Hidden) {}
+
+pub struct Api { v: i64 }
+
+impl Api {
+    let SECRET: i64 = 3;
+    pub let OPEN: i64 = 4;
+}
+
+impl Api {
+    pub fn get(self) -> Hidden { Hidden { v: self.v } }
+    pub fn make(h: Hidden) -> Api { Api { v: h.v } }
+    pub fn gen<T: Secret>(self, t: T) -> i64 { 0 }
+    fn quiet(self) -> Hidden { Hidden { v: 0 } }
+}
+
+impl Hidden {
+    pub fn show(self) -> Mode { Mode.On }
+}

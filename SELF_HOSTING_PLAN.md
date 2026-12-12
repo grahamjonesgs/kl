@@ -1020,6 +1020,224 @@ The review (~/.cache/kl-sh2c1-review/review.md): BLOCKER 0, MAJOR 2, MINOR 3, NI
   probes and the 2 edge files); item diagnostics compared 2,962 (2,880); message sites: none
   missing.
 
+## 16. SH2c2a as built (2026-12-11)
+
+SH2c2 split again (decided by Claude, for Graham to review): **SH2c2a** is the call and path forms of
+traits and generics; **SH2c2b** is the rest of c, chiefly R1's admissions of views as type
+arguments, which are most of what still pends c and about 5,000 lines of klc (check/plainargs.rs,
+callonly.rs, viewparams.rs, lt2u.rs). `BUILT = 'c'` waits for SH2c2b. Built on sh2 from 9a6392d:
+SH2c2-1 87f6ad4, SH2c2-2 31f218c, SH2c2-3 b977f0a, SH2c2-4 (frames), in check.kl's last `impl Ck`
+blocks.
+
+- **SH2c2-1:** type arguments written: `f.<A>(...)`, `x.m.<A>(...)` (a method's own, a trait
+  method's own) and `f.<A>` as a value (`call_with_type_args`, `type_args_value`, with their
+  messages); `infer` learns from a function value given for an `Fn`-bounded parameter
+  (`learn_fn_bound`, `param_fn`, `fn_output_pattern`) and from its bounds' bindings
+  (`I: It<Item = T>` with `I` known gives `T`).
+- **SH2c2-2:** a view struct's own `impl`'s method (`vs_self`; `resolved_fn`); `Trait.m(...)`
+  (`trait_path_call`: its "no method", `Fn.call`, `Drop.drop` and "can't infer `Self`" messages);
+  `T.m(...)`, `Self.m(...)` (a type parameter's or a built-in type's `Self`), `i64.m(...)`,
+  `bool`/`String`/`f64` (`self_type_expr`, `type_trait_call`, and "... has no function `m`
+  here"). *(Review MINOR 3: a trait function of a struct or enum named by its type,
+  `Square.unit()` or `Self.m()` in a struct's `impl`, still pended at `path_pend`; SH2c2b-9 sends
+  the non-generic ones to `type_trait_call`, §17.)*
+- **SH2c2-3:** generic traits' candidates (`trait_hint_for`, `lazy_hint` for `Trait.m(...)`): an
+  integer literal for an open trait parameter, the one candidate that fits, and the two "can't
+  tell which `impl ...` this is" messages; `resolved_fn` of built-in and generic traits; the
+  "can't infer what `x.into()` converts to" message.
+- **SH2c2-4, frames:** SH2c2-3's gate failed on the SH3d1 review's cm12000.kl (a 12,000-long
+  method chain; klk segfaulted on 64 MB): LLVM inlined `call_with_type_args` and the type paths
+  into `call` and `type_args_value` into `expr`, and each level of a chain holds both frames
+  (5.6 KB at SH2c2-3; 4.4 KB at 9a6392d). They are called through function values now
+  (`CkOutlined`, lower.kl's `Outlined`: Kl has no `noinline`, §1h 38), and `path_call` is split
+  at its receiver: the head evaluates it, the rest (`path_call_on`) is called through `o`. A level
+  is `call` 1,608 B + `expr` 2,792 B; cm12000 passes on 56 MB. *(Corrected by the built review:
+  `expr` 2,792 B and `infer` 3,224 B made 15,000-term `+` and 12,000-link `as` chains overflow 64
+  MB, which klc and 9a6392d take (MAJOR 1; the "left for SH4" decision is overturned). Fixed in
+  SH2c2a-fix-1: `expr` 184 B, `infer` 1,416 B, chains of 16,384 pass, §17. The review's MINOR 1
+  found CkOutlined did nothing, but its mutants kept the initialiser; what keeps a method out of
+  line is that its address is taken, and removing the entries does grow `call`, `expr_rest`,
+  `field` and `unary` (measured in fix-1), so CkOutlined stays.)*
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - the split above, with `BUILT = 'c'` at SH2c2b's end;
+  - a generic trait's `Trait.<A>.m(...)` (`trait_path_call_with`), the `ambiguous` message (two
+    candidates) and a trait object as `Trait.m`'s first argument (SH4b) still pend;
+  - ~~`infer`'s hint is unpacked into a struct with a `has` flag (`HintIn`)~~: rejected by the
+    review (MINOR 5): `*p` of a view of the `Option` matches without moving; HintIn removed in
+    SH2c2a-fix-1.
+- **Left for SH2c2b** (the tracing build's decisive c sites over tests/run and tests/fail, 438 in
+  all, from 752 at SH2c1): R1's admissions, `storable_arg` type arguments in `targs_ok` (164);
+  a function's own `where` (`push_local_bounds`, `local_param_copies`, `hir::retype`: 36); a
+  struct's constants and generic or trait functions as values (`inherent_const`, `assoc_const`,
+  `method_value`, `trait_path_value`, `type_trait_value`: 30 + 8); lib/slice.kl's generic helpers
+  on `dyn` elements (34); user_ops.rs (operators, `Index`, `==` with a user `PartialEq`, compound
+  assignment: 20 + 19 + 6 + ...); a generic or trait function of a struct called bare
+  (`bare_generic_trait`: 21; *review MINOR 3: really "a trait function of a struct or enum named
+  by its type, `Square.unit()`, `Self.m()` in a struct's `impl`: `assoc_self`"*); a type parameter's missing bound and an `impl`'s unmet bound at a
+  method call (12); `method_names` in a field's message (10); `j_temp` (6); qualified paths
+  (`<T as Tr>.f`); `into_by_rule`; the expansion edges (`call_edges`, `trait_edges`); and NIT 1's
+  `same_param_of` and `generic_head`.
+- **Kl limits:** OPEN_ITEMS §1h item 45 (`&opt` as a match's scrutinee; corrected by the review).
+- **The oracle at SH2c2-4** (`--coverage-exit`, all forms): 58,005 comparisons, all equal; hir
+  780,965 functions the same, 0 differ, **0 pending wrongly**; pending SH4b 1,423, c 19,489,
+  d 89,915 (at 9a6392d: 755,950 the same, c 46,697, d 87,723: 25,000 more functions are compared,
+  mostly the prelude's, and a few hundred of the programs' own move from c to d); item
+  diagnostics compared 3,052; message sites: none missing.
+
+## 17. SH2c2b as built (2026-12-12)
+
+Built on sh2 after SH2c2a (a921d7e's gate was SH2c2b-12's), with the SH2c2a review's fixes
+(~/.cache/kl-sh2c2a-review/review.md: 0 BLOCKER, 1 MAJOR, 6 MINOR, 3 NIT) folded in as SH2c2a-fix-N,
+and main e5502f2 merged (467388b). All in check.kl's last `impl Ck` blocks, klc untouched.
+
+- **SH2c2b-1 to -8:** R1's admissions as the gate's inputs reach them: a plain view admitted into a
+  program's template (plainargs.rs `admit_own`, the admission context through `infer` to
+  `targs_ok`), a generic struct literal or variant given a plain view (`form_live`, LT2u's mark,
+  `literal_formable`), a function value of a template given one (`admit_value`, `writable_dest`);
+  inherent constants (`Type.NAME`); operators, indexing and `op=` on the program's types
+  (user_ops.rs: `op_call`, `implicit_call_ok`, `op_error`, `op_help`, `rhs_hint`, `literal_lhs`,
+  `trait_index`, `trait_compound`); a function's own `where` (`push_local_bounds`,
+  `local_param_copies`, `hir::retype`).
+- **SH2c2b-9 to -13:** a trait's function of a type that isn't generic (`Square.unit()`, the
+  review's MINOR 3); trait_unary, inherent_const and unary's error out of `expr`'s frame; `==`
+  with a user `PartialEq`; a type parameter's missing bound and an `impl`'s unmet bound at a method
+  call (`require`, `impl_param_arg`); `into_by_rule`; a `[dyn]`'s pop, truncate, clear, extend,
+  extend_from_slice, insert, remove and swap_remove through lib/slice.kl's helpers.
+- **SH2c2b-14:** check.rs's `private_in_public` pass (the SH3 gate's finding 1): a pub item showing
+  a private type, a private trait as a pub function's bound or a pub trait's supertrait. *The oracle
+  doesn't compare item passes' diagnostics yet* ("outside every function item", §10's SH2a0-fix MINOR 1):
+  the port was checked by hand: over tests/fail's 35 module programs, the pass's diagnostics are
+  klc's (klk prints the pass's empty item where klc stopped earlier, or for errors that pend).
+- **SH2c2b-15 to -17:** `x.m(...)` with no method `m` (`method_names`, `iterator_method_note`);
+  trait functions and constants as values through a type parameter or associated types
+  (`trait_path_value`, `type_trait_value`, `trait_fn_value`, `assoc_const`, `type_path_expr`);
+  `j_temp`.
+- **SH2c2b-18 to -25:** `Trait.<A>.m(...)` (`trait_path_call_with`) and `I.Item.f(...)`;
+  `arg_bounds_in`'s message (`inst_unmet`); `?`'s `From` conversion (`F.from(e)` checked as the call
+  it stands for); comparison errors' derive help and `impl_bound_text`; qualified paths
+  (`<T as Trait>.NAME`, `<T as Trait<A>>.f(...)`); `ambiguous`; `S.NAME` of a type that isn't
+  generic through a trait (`owner_value`) and `method_value`'s "has no function" error;
+  `Conv.<i16>.conv(...)` (a trait's function of a generic type's written instance).
+- **SH2c2b-26, -27:** `Tree.<i64>.clone` as a value; `check_bounds`' `where` messages
+  (`where_unmet`, `why_inst_text`); `==` and `<` on a type parameter without the bound
+  (`missing_bound` through `require`) and `==` with an `impl`'s bounds unmet (`eq_error`,
+  outlined).
+- **The review's fixes:** SH2c2a-fix-1 (MAJOR 1, MINOR 1: frames: `expr` 2,792 → 184 B, `infer`
+  3,224 → 1,416 B through `expr_rest`, `hint_literal`, `bind_rounds`, `hint_fill` in `CkOutlined`;
+  HintIn removed; the review's chain inputs and stage-edge's chain16384, the SH3 gate's finding 2,
+  pass on 64 MB; edge.py's `chain_{add,as,call}_16384.kl` with KNOWN entries for the AST printer's
+  forms), fix-2 (MINORs 2, 4, 5, 6, NITs 2, 3; NIT 1 is OPEN_ITEMS' KF item), fix-3 (§16 corrected).
+  SH2c2b-22 outlines `binary`'s error too (`binary` 2,600 → 1,064 B), -27 `equality`'s. Frames at
+  the end: `expr` 184, `expr_rest` 2,712, `call` 1,656, `infer` 1,416, `field` 2,248, `binary`
+  1,096, `equality` 2,120, `cast` 2,824 B; bc/as 16,000, cm/gc 16,000 and chain16384 pass on 64 MB.
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - `BUILT` stays `'b2'`: c still pends (314 functions at g4, below), so SH2c2b ends at a green
+    split, not at `BUILT = 'c'`; what is left is listed below as SH2c2c;
+  - tags.py: klc's inline iterator literals (`(StructLit :S[$iter.IntoIter<...`, `Iter`,
+    `IterMut`) are d's, as the `into_iter()` they stand for is (SH2c2b-9);
+  - the expansion edges (`call_edges`, `trait_edges`) aren't made: nothing the oracle compares
+    reads them before lowering (SH4); `F.from(e)`'s and qualified calls' edges likewise;
+  - `index_calls`' records are left with SH5's; V-a's and J's own pends are kept as d's;
+  - `CkOutlined` is kept, with the measurements of fix-1 (§16's correction);
+  - `private_in_public` is ported though the oracle can't compare it yet;
+  - the review's two-parameter probe went into edge.py's `SH2C2A_REVIEW` (its 15 probes), not a
+    new tests/ program.
+- **Left (SH2c2c)**, from the tracing build after SH2c2b-25 over the gate's 20,720 inputs (339
+  functions pending c; the decisive site of each; SH2c2b-26 and -27 then took a `where` unmet at a
+  call (22 + 1), `Tree.<i64>.clone` (19 in part), `==` and `<` on a type parameter without the
+  bound or with an `impl`'s unmet (11 + 5)):
+  - R1's admissions in `targs_ok`: a library callee's set for a plain view type argument
+    (`admit_param`, sorts.rs: 93), callonly.rs's and viewparams.rs's (closure-held views, view
+    parameters: 52 + 6), a view struct's `Self` holding a plain view (7);
+  - a generic type's trait function named by its type or `Self` when its bound is unmet or its
+    arguments don't fit (`trait_fn_unmet`, `bare_generic_self_ok`, `assoc_args_error`,
+    `bare_generic_trait_call`/`_value`; `Self.clone` in `impl<T> S<T>`: 21 + 20 + 18 + 3);
+  - a qualified path with fields or a method after the constant (`qualified_split`'s expression:
+    14);
+  - E's `collect` and its kin given views (13; collect.rs is SH2d's);
+  - `inst_unmet`'s rarer forms (an `Fn` bound's text with a closure's kind, a projection's
+    binding, an `impl`'s bound, `own_where_note`: 8 + 4 + 2);
+  - `bound_fix` (3), a generic struct's own constant or generic function as a value (3), a range of
+    a type parameter (2), and single sites (`formatter_operand`, `require` of `Debug`, a generic
+    `impl`'s `Self.V`, `printable`);
+  - the expansion edges (`call_edges`, `trait_edges`), not compared before SH4.
+- **The oracle** (`--coverage-exit`, all forms, under the lock):
+  - g3 at a921d7e (SH2c2b-12): 801,366 functions the same, 0 differ, 0 pending wrongly; pending
+    SH4b 1,440, c 544, d 90,081;
+  - g4 at 92b4819 (SH2c2b-18, after the review's fixes): 58,213 comparisons, all equal but the
+    KNOWN AST-printer entries (cm8000, cm12000 and the three chain_*_16384 files' ast, modules and
+    merged forms; their hir forms are equal); hir 804,223 functions the same, 0 differ, **0 pending
+    wrongly**; pending SH4b 1,446, c 314, d 90,267; 3,643 diagnostics compared; message sites none
+    missing;
+  - g5 at f2aff0c (SH2c2b-27, the code's head) was queued under the lock at 16:57 behind four
+    other sweeps; its result is ~/.cache/kl-sh2-tmp/sh2c2b/g5/full.log (DONE holds the exit code).
+    SH2c2b-19 to -27 were checked meanwhile by targeted runs: one.py on every gate input whose
+    function pended at the sites each step took (0 bad), the quick runs over tests/run, tests/fail
+    and every review's probes (no crash, no difference), and the chain inputs on 64 MB.
+
+### SH2c2b's built review and its fixes (SH2c2b-fix, 2026-12-12)
+
+The review (~/.cache/kl-sh2c2b-review/review.md): 0 BLOCKER, 1 MAJOR, 3 MINOR, 2 NIT; approve after
+MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b alone.
+- **MAJOR 1 (the gate couldn't fail when ported work turned into a c pend; the review's mutants S,
+  every user operator pending c, and T, every missing-bound message pending c, passed): the
+  pending ratchet.** oracle.py reads klk/tools/pend_baseline.txt: each program's own function
+  pending c by (input, target, function), and each input's count of its own functions pending d,
+  as digests. A function newly pending c, or an input with more pending d, fails the gate
+  (`NEW PENDING c`, `MORE PENDING d` in the report). `--pend-only` runs klk alone over the hir
+  form's inputs (a minute or two); `--write-pend-baseline HEAD` rewrites the file. The baseline is
+  e93a029's klk. A step that ports lowers it and says so in its as-built section; a new test that
+  pends rewrites it in the same commit. (Decided by Claude, for Graham to review:) the inputs
+  judged are the repo's, the edge files, the guide's blocks and the unit inputs, at each of a
+  program's targets; the machine's review probes, the mutants and the KLC_NO_* slice are left
+  out, since they change without the repo changing (the mutants and the slice are resampled
+  whenever a file is added). d is counted per input, because about 66,000 functions pend d. Mutants S
+  and T, re-run with `--pend-only`, now fail: S has 170 functions newly pending c (outside the edge
+  probes: tests/hw/fixed_cycles 20, gtraits_irq 18, tests/run/fixed_basic 10, examples/fixed_vs_f64
+  10, the guide's operators chapter 10, ...), and T has 15 (tests/fail/generics_bounds `eq`, `lt`;
+  closures_lib_args `gen`; the guide's `count`, `twice`). S with `pending("d")` in place of c fails
+  on d: 45 inputs pend more d. The baseline at e93a029 (with this fix's edge files and test) has
+  86 functions pending c and 11,387 pending d over 3,458 inputs.
+- **MINOR 1 (§17's Left list missed forms):** added here, for SH2c2c:
+  - implicit calls (an operator, `[]`, `?`'s `From`) give `targs_ok` no admission context
+    (klc's `admit_live`): a plain view as their type argument pends c (a comment at
+    `implicit_call_ok` says so);
+  - `clone(x)` and `assert_eq(a, b)` on a type parameter without the bound (`clone_call`,
+    `assert_call`: klc's `missing_bound`, two lines over the ported `require`);
+  - a trait constant through a built-in type's name (`i64.ZERO`, `type_base`);
+  - a generic literal given a writable view (`W { t: &x }` with `var x`): klc gives U's refusal
+    through `type_arg_ok`; klk's literal branch requires `ro_pva` first and pends c;
+  - §16's NIT 1 leftovers, `same_param_of` and `generic_head`, are still there.
+- **MINOR 2 (four mutants died only on the review's probes):** its eight probes are edge.py's
+  `SH2C2B_REVIEW` (mutants E, I, P), and its module probe is tests/fail/sh2c2b_pip (klc's 21
+  diagnostics: private_in_public's forms and another module's private constant, mutant M).
+- **MINOR 3:** *the oracle doesn't compare item passes' diagnostics* (`pass private_in_public` and
+  the other names/traits.rs passes' items, "outside every function item"): they are checked by hand
+  (the review: all 87 module programs of tests/run and tests/fail and its probe, klc's exactly).
+  tests/fail/sh2c2b_pip holds klc's side of the review's case (mutant L, a dropped `break`, changes
+  its count). A comparison in hirform is left for later.
+- **NITs, noted (not changed):** NIT 1: `Compound { kind, v }` stands for klc's three-variant enum,
+  struct-or-enum ids are packed into one `i64` (`id * 2 + 1`) in `owner_value`, `assoc_trait_call`
+  and `named_types`, and `private_in_public` tests `*b >= 9` for "not a prelude trait": Kl has enums
+  with payloads and tuples, so these are habits, not Kl limits; NIT 2: `named_types` recurses into
+  an untagged generic `Enum`'s arguments where klc pushes the enum. Every generic enum the review
+  tried is `Tagged`, so it is probably unreachable.
+- **Observations, for SH3/SH5:** the admission marks klk makes (`lt2u_mark`) aren't seen by the
+  oracle (mutant O survives); the expansion edges aren't made, so SH3e1's "klc refuses, klk builds"
+  list (expansion errors) may grow as more programs reach `klk build`.
+- **The fix check's MINOR and g5's difference (SH2c2b-fix-3):** the baseline's keys are
+  readable (`c INPUT|TARGET|"NAME"`, `d INPUT|TARGET d=N`), and `--write-pend-baseline` lists
+  the lines it adds and removes, so a rewrite shows in the diff and the log (45 KB). g5's one hir
+  difference dates from f97f1bc: a guide mutant whose `let total = prices.into_iter()...`, a global
+  with `prices` unknown, pended d where klc's tag is c. klk's `D_METHODS` pend now skips a
+  receiver already refused (`{error}`), as klc goes on after the error: that input, its reduced
+  form and the same call in a function are equal to klc. The baseline was rewritten at this
+  klk: c 86, d 11,387, unchanged.
+- **The gate:** targeted: the oracle on the new inputs (edge/sh2c2b_*, tests/fail/sh2c2b_pip),
+  all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
+  at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
+  itself still queued): ~/.cache/kl-sh2-tmp/sh2c2bfix/g1/full.log (DONE holds the exit code).
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
@@ -2177,5 +2395,5 @@ IR or executables. Branch `sh3e2-fix` from 28f9687.
   - the full B, C and D gates (once nothing pends);
   - `klk run`;
   - `include_str` in place of the pin;
-  - the process library's `env`/`spawn` (§1h item 45);
+  - the process library's `env`/`spawn` (§1h item 47, renumbered from 45 at the SH2c2b merge);
   - the board run of klk build (the board's clang, the bare-metal kit).
