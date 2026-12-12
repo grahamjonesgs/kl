@@ -1814,6 +1814,69 @@ def ir(a):
     return 1 if errs else 0
 
 
+def test(a):
+    """`klk test` against `klc test` (SH3e2): each program with a `test fn`
+    (the corpus and lib/), on x86_64-linux and, where its `// targets:`
+    allow, klausscpu-none on the emulator: the same lines and exit status
+    where klk builds; where klk refuses (exit 3), its reasons are counted.
+    Both run with `--timeout` (short, so that spinning tests end fast)."""
+    if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
+        sys.exit(2)
+    files = [os.path.abspath(f) for f in a.files]
+    if not files:
+        for d in DIRS + ['tests/libtests', 'lib']:
+            for root, _, names in os.walk(os.path.join(REPO, d)):
+                if d == 'lib' and root != os.path.join(REPO, 'lib'):
+                    continue
+                for n in sorted(names):
+                    q = os.path.join(root, n)
+                    if n.endswith('.kl') and re.search(r'^\s*(pub )?test fn', open(q, errors='replace').read(), re.M):
+                        files.append(q)
+        files = sorted(set(files))
+    jobs = []
+    for p in files:
+        txt = open(p, errors='replace').read()
+        m = re.search(r'^// targets:(.*)$', txt, re.M)
+        tg = m.group(1).split() if m else ['x86', 'linux', 'baremetal']
+        fl = [f for mm in re.finditer(r'^// flags:(.*)$', txt, re.M) for f in mm.group(1).split() if f == '--leak-check']
+        extra = [mm.group(1).strip() for mm in re.finditer(r'^// c:(.*)$', txt, re.M)]
+        if 'x86' in tg:
+            jobs.append((p, ['--target', 'x86_64-linux'] + fl + extra))
+        if 'baremetal' in tg and not a.no_bare:
+            jobs.append((p, ['--target', 'klausscpu-none'] + fl + extra))
+
+    def one(job):
+        p, o = job
+        cwd, f = os.path.dirname(p), os.path.basename(p)
+        t = ['--timeout', str(a.timeout)]
+        r = subprocess.run([a.klc, 'test', f] + o + t, cwd=cwd, capture_output=True, timeout=900, preexec_fn=limit)
+        q = subprocess.run([a.klk, 'test', '--pinned', '--libdir', os.path.join(REPO, 'lib'), f] + o + t, cwd=cwd, capture_output=True, timeout=900,
+                           preexec_fn=build_limit(p))
+        if q.returncode == 3:
+            return 'klk refused', q.stderr.decode(errors='replace')
+        if r.returncode == q.returncode and r.stdout == q.stdout:
+            return 'same', None
+        return 'differ', (f'klc {r.returncode}:\n' + r.stdout.decode(errors='replace')[-1500:] + r.stderr.decode(errors='replace')[-500:]
+                          + f'\nklk {q.returncode}:\n' + q.stdout.decode(errors='replace')[-1500:] + q.stderr.decode(errors='replace')[-500:])
+
+    tally, reasons, bad = collections.Counter(), collections.Counter(), []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for job, (what, info) in zip(jobs, ex.map(one, jobs)):
+            tally[what] += 1
+            if what == 'klk refused':
+                for l in info.splitlines():
+                    mm = re.match(r'klk build: pending (\S+ \S+)', l)
+                    if mm:
+                        reasons[mm.group(1)] += 1
+            elif what == 'differ':
+                bad.append((job, info))
+    print(f'{len(jobs)} test programs x targets: the same {tally["same"]}, differ {tally["differ"]}, klk refused {tally["klk refused"]}')
+    print('  refused, reasons (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
+    for (p, o), info in bad[:a.max_show]:
+        print(f'   {os.path.relpath(p, REPO)} {" ".join(o)}\n' + '\n'.join('       ' + l for l in info.splitlines()))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -1879,6 +1942,14 @@ def main():
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('test')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--timeout', type=float, default=2)
+    s.add_argument('--no-bare', action='store_true')
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -1898,7 +1969,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test}[a.cmd](a))
 
 
 if __name__ == '__main__':

@@ -1,0 +1,427 @@
+//! testrun.rs (SH3e2): `klk test FILE.kl` runs each `test fn` of the test
+//! program in a process of its own (Linux) or an emulator run of its own
+//! (bare metal, klausscc --emulate), with a time limit, and prints klc
+//! test's lines:
+//!
+//! ```text
+//! ok    parse_negative
+//! FAIL  parse_big (t.kl:12:5: assertion failed: left == right)
+//!         left: Some(3)
+//!        right: None
+//! 1 passed, 1 failed
+//! ```
+//!
+//! Kl's process library sets no environment variable and has no time limit
+//! or process group, so each test runs as `env KLC_TEST=K timeout -s KILL T
+//! PROGRAM` (coreutils): `timeout` kills the test's process group when its
+//! time runs out; a background process a test leaves running is waited for
+//! (klc kills it).
+use os;
+use process;
+use text;
+
+/// A test of the test program (driver.rs `TestInfo`).
+pub struct TestInfo {
+    /// `name`, or `module.name`.
+    name: String,
+    /// Where it is declared: `FILE:LINE:COL` of its name.
+    loc: String,
+    /// Its index in the test program (the runtime's `kl_test_index`).
+    index: i64,
+}
+
+/// `klc test`'s options besides the build's.
+pub struct TestOpts {
+    filter: Option<String>,
+    exact: bool,
+    /// Seconds a test may run, as given (`10` by default).
+    timeout: String,
+    args: [dyn]String,
+    leaks: bool,
+    bare: bool,
+    /// The input's path, as given.
+    input: String,
+    libdir: String,
+}
+
+/// The line the test program writes when a test returned (runtime/klrt.c
+/// `kl_test_passed`).
+let PASSED: str = "\x01klc test: passed\n";
+
+/// How the runtime's panic starts in the test program.
+let PANIC: str = "\x01panic at ";
+
+/// How one test ended: passed (`loc` empty), or where, the message's lines
+/// and what the test printed.
+struct Outcome {
+    pass: bool,
+    loc: String,
+    msg: [dyn]String,
+    output: String,
+}
+
+fn pass() -> Outcome {
+    Outcome { pass: true, loc: [], msg: [], output: [] }
+}
+
+fn fail(t: *const TestInfo, msg: String, output: String) -> Outcome {
+    var m: [dyn]String = [];
+    m.push(msg);
+    Outcome { pass: false, loc: t.loc.clone(), msg: m, output: output }
+}
+
+/// Runs the tests of the test program `exe` (built in `dir`); the exit
+/// status: 0 only if every test that ran passed.
+pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i64 {
+    var chosen: [dyn]i64 = [];
+    for i in 0..tests.len {
+        let ok = match o.filter {
+            None => true,
+            Some(f) => if o.exact { tests[i].name == f } else { has(tests[i].name[..], f[..]) },
+        };
+        if ok {
+            chosen.push(i);
+        }
+    }
+    if tests.len == 0 {
+        print("no tests: ", o.input, " has no `test fn`\n");
+    } else if chosen.len == 0 {
+        let how = if o.exact { "is" } else { "contains" };
+        var f: String = [];
+        if let Some(x) = o.filter {
+            f = format(x);
+        }
+        print("no test matches: no test's name ", how, " `", f, "` (of ", tests.len, ")\n");
+        print("0 passed, 0 failed\n");
+        return 1;
+    }
+    var passed = 0;
+    var failed = 0;
+    for i in chosen.iter() {
+        let t = &tests[*i];
+        let r = if o.bare { run_emulated(o, exe, t, dir) } else { run_native(o, exe, t) };
+        if r.pass {
+            passed += 1;
+            print("ok    ", t.name, "\n");
+        } else {
+            failed += 1;
+            let first = if r.msg.len > 0 { r.msg[0].clone() } else { [] };
+            print("FAIL  ", t.name, " (", r.loc, ": ", first, ")\n");
+            for k in 1..r.msg.len {
+                print("      ", r.msg[k], "\n");
+            }
+            if trim(r.output[..]).len > 0 {
+                print("      --- output\n");
+                let ls = lines(r.output[..]);
+                for l in ls.iter() {
+                    print("      ", l, "\n");
+                }
+            }
+        }
+    }
+    print(passed, " passed, ", failed, " failed\n");
+    if failed == 0 { 0 } else { 1 }
+}
+
+fn has(s: str, w: str) -> bool {
+    find(s, w, 0).is_some()
+}
+
+/// The first `w` in `s` at or after `from`.
+fn find(s: str, w: str, from: i64) -> Option<i64> {
+    if w.len == 0 {
+        return Some(from);
+    }
+    var i = from;
+    while i + w.len <= s.len {
+        if s[i] == w[0] && s[i..i + w.len] == w {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The last `w` in `s`.
+fn rfind(s: str, w: str) -> Option<i64> {
+    var i = s.len - w.len;
+    while i >= 0 {
+        if s[i..i + w.len] == w {
+            return Some(i);
+        }
+        i -= 1;
+    }
+    None
+}
+
+fn starts(s: str, w: str) -> bool {
+    s.len >= w.len && s[0..w.len] == w
+}
+
+/// Rust's `trim`, of the ASCII white space.
+fn trim(s: str) -> str {
+    var a = 0;
+    var b = s.len;
+    while a < b && white(s[a]) {
+        a += 1;
+    }
+    while b > a && white(s[b - 1]) {
+        b -= 1;
+    }
+    s[a..b]
+}
+
+fn white(c: u8) -> bool {
+    c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 0x0c
+}
+
+/// Rust's `lines`: split at `\n`, without a last empty line, each without
+/// a final `\r`.
+fn lines(s: str) -> [dyn]String {
+    var v: [dyn]String = [];
+    var a = 0;
+    var i = 0;
+    while i < s.len {
+        if s[i] == '\n' {
+            var e = i;
+            if e > a && s[e - 1] == '\r' {
+                e -= 1;
+            }
+            v.push(format(s[a..e]));
+            a = i + 1;
+        }
+        i += 1;
+    }
+    if a < s.len {
+        var e = s.len;
+        if e > a && s[e - 1] == '\r' {
+            e -= 1;
+        }
+        v.push(format(s[a..e]));
+    }
+    v
+}
+
+/// `s` with every `w` replaced by `by`.
+fn replace(s: str, w: str, by: str) -> String {
+    var out: String = [];
+    var i = 0;
+    loop {
+        match find(s, w, i) {
+            Some(j) => {
+                append(&out, s[i..j], by);
+                i = j + w.len;
+            }
+            None => {
+                append(&out, s[i..]);
+                return out;
+            }
+        }
+    }
+}
+
+/// The marker lines out of what is shown.
+fn shown(s: str) -> String {
+    let a = replace(s, PASSED, "");
+    replace(a[..], "\x01", "")
+}
+
+fn digits(b: str, from: i64) -> Option<i64> {
+    var j = from;
+    while j < b.len && b[j] >= '0' && b[j] <= '9' {
+        j += 1;
+    }
+    if j > from { Some(j) } else { None }
+}
+
+/// The runtime's panic in `text` (`\x01panic at FILE:LINE:COL: MESSAGE`):
+/// its location, its message's lines, and the text before it (with a
+/// checked build's leak report).
+fn find_panic(t: str) -> Option<Outcome> {
+    let Some(at) = rfind(t, PANIC) else { return None };
+    let rest = t[at + PANIC.len..];
+    var i = 0;
+    while i < rest.len && rest[i] != '\n' {
+        if rest[i] == ':' {
+            if let Some(j) = digits(rest, i + 1) {
+                if j < rest.len && rest[j] == ':' {
+                    if let Some(k) = digits(rest, j + 1) {
+                        if starts(rest[k..], ": ") {
+                            var body = rest[k + 2..];
+                            while body.len > 0 && body[body.len - 1] == '\n' {
+                                body = body[0..body.len - 1];
+                            }
+                            var msg: [dyn]String = [];
+                            var before = format(t[0..at]);
+                            let ls = lines(body);
+                            for l in ls.iter() {
+                                if starts(l[..], "leak check:") {
+                                    append(&before, l, "\n");
+                                } else {
+                                    msg.push(l.clone());
+                                }
+                            }
+                            return Some(Outcome { pass: false, loc: format(rest[0..k]), msg: msg, output: before });
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The leak report's line that says something leaked.
+fn leaked(t: str) -> Option<String> {
+    let ls = lines(t);
+    for l in ls.iter() {
+        if starts(l[..], "leak check: ") {
+            let r = l[12..];
+            if !starts(r, "0 allocations outstanding") {
+                return Some(format("leak check: ", r));
+            }
+        }
+    }
+    None
+}
+
+/// How a test that didn't panic ended.
+fn judge(t: *const TestInfo, passed: bool, why_not: String, tx: str, leaks: bool, output: String) -> Outcome {
+    if !passed {
+        return fail(t, why_not, output);
+    }
+    if leaks {
+        if let Some(l) = leaked(tx) {
+            return fail(t, l, output);
+        }
+    }
+    pass()
+}
+
+/// Is `s` a time limit `--timeout` takes (a positive, finite number of
+/// seconds)?
+pub fn seconds(s: str) -> bool {
+    match text.parse_float(s) {
+        Ok(t) => t > 0.0 && t < 1.0e300,
+        Err(_) => false,
+    }
+}
+
+/// Seconds as the summary shows them: `10 s`, `0.5 s`.
+fn secs(s: str) -> String {
+    match text.parse_float(s) {
+        Ok(f) => {
+            let whole = f as i64;
+            if whole as f64 == f { format(whole, " s") } else { format(f, " s") }
+        }
+        Err(_) => format(s, " s"),
+    }
+}
+
+/// A test in a process of its own: the test program with KLC_TEST set.
+fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
+    var cmd = process.Command.new("env").arg(format("KLC_TEST=", t.index)[..]).arg("timeout").arg("-s").arg("KILL").arg(o.timeout[..]).arg(exe);
+    for a in o.args.iter() {
+        cmd = cmd.arg(a[..]);
+    }
+    let r = match cmd.output() {
+        Ok(r) => r,
+        Err(e) => return fail(t, format("can't run env: ", e.message()), []),
+    };
+    let out = r.stdout;
+    let err = r.stderr;
+    if let Some(124) = r.status.code() {
+        if !has(err[..], PASSED) {
+            return fail(t, format("timed out after ", secs(o.timeout[..])), shown(format(out, err)[..]));
+        }
+    }
+    if let Some(pn) = find_panic(err[..]) {
+        return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(format(out, pn.output)[..]) };
+    }
+    let got = has(err[..], PASSED);
+    let passed = got && r.status.success();
+    let why_not = match r.status.code() {
+        Some(c) => if got { format("exit status ", c) } else { format("the test exited before finishing (status ", c, ")") },
+        None => format("killed by signal ", r.status.signal().unwrap_or(0)),
+    };
+    let output = shown(format(out, err)[..]);
+    judge(t, passed, why_not, err[..], o.leaks, output)
+}
+
+/// The klausscc emulator: `KLC_KLAUSSCC`, else the checkout next to klk's
+/// repository's (on the PC), else `klausscc` on PATH.
+fn klausscc(o: *const TestOpts) -> String {
+    if let Some(p) = os.getenv("KLC_KLAUSSCC") {
+        return format(p);
+    }
+    let l = match process.canonicalize(o.libdir[..]) {
+        Ok(p) => p,
+        Err(_) => o.libdir.clone(),
+    };
+    var i = l.len;
+    while i > 0 && l[i - 1] != '/' {
+        i -= 1;
+    }
+    if i > 1 {
+        let s = format(l[0..i - 1], "/../klausscc/target/release/klausscc");
+        if process.is_file(s[..]) {
+            return s;
+        }
+    }
+    format("klausscc")
+}
+
+/// A test in an emulator run of its own: klausscc types its index on the
+/// UART.
+fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> Outcome {
+    let typed = format(dir, "/test", t.index, ".uart-in");
+    if let Err(e) = os.write_file(typed[..], format(t.index, "\r")[..]) {
+        return fail(t, format("klk: can't write ", typed, ": ", e.message()), []);
+    }
+    let em = klausscc(o);
+    let cmd = process.Command.new("timeout").arg("-s").arg("KILL").arg(o.timeout[..]).arg(em[..]).arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(typed[..]).arg("--max-instructions").arg("100000000000000");
+    let res = cmd.output();
+    let _ = os.remove(typed[..]);
+    let r = match res {
+        Ok(r) => r,
+        Err(e) => return fail(t, format("can't run timeout: ", e.message()), []),
+    };
+    if let Some(127) = r.status.code() {
+        return fail(t, format("can't run ", em, " (bare metal runs on the klausscc emulator: set KLC_KLAUSSCC or put it on PATH)"), []);
+    }
+    let out = r.stdout;
+    let err = r.stderr;
+    let head = "--- Captured UART output ---\n";
+    var uart: String = [];
+    if let Some(a) = find(out[..], head, 0) {
+        let rest = out[a + head.len..];
+        let u = match rfind(rest, "--- end UART ---") {
+            Some(b) => rest[0..b],
+            None => rest,
+        };
+        uart = replace(u, "\r\n", "\n");
+    }
+    if let Some(124) = r.status.code() {
+        return fail(t, format("timed out after ", secs(o.timeout[..])), shown(uart[..]));
+    }
+    if let Some(pn) = find_panic(uart[..]) {
+        return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(pn.output[..]) };
+    }
+    let halted = has(out[..], "stop = Halt");
+    var stop: Option<String> = None;
+    let ls = lines(out[..]);
+    for l in ls.iter() {
+        if let Some(k) = find(l[..], "stop = ", 0) {
+            var s = l[k + 7..];
+            if s.len >= 4 && s[s.len - 4..] == " ---" {
+                s = s[0..s.len - 4];
+            }
+            stop = Some(format(s));
+            break;
+        }
+    }
+    let Some(st) = stop else { return fail(t, format("the emulator failed"), format(uart, out, err)) };
+    let why_not = if halted { format("the test exited before finishing (the program halted)") } else { format("the emulator stopped: ", st) };
+    judge(t, halted && has(uart[..], PASSED), why_not, uart[..], o.leaks, shown(uart[..]))
+}
