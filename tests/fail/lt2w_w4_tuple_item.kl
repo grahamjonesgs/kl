@@ -1,7 +1,13 @@
 // W4's text for a tuple item (`zip`'s, `enumerate`'s) names the tuple's
 // writable part, `(*p).1`, not `(**p).len`, which doesn't type-check for a
 // tuple (KF3, LT2w-a-f NIT 1). What the help suggests is accepted: `let a =
-// *(*p).1;` for a `Copy` target, `(*(*p).0).len` otherwise.
+// *(*p).1;` for a `Copy` target, `(*(*p).0).len` for one with a length, a
+// field otherwise (KF3's review, MINOR 2: a struct has no `.len`).
+struct S {
+    name: String,
+    n: i64,
+}
+
 fn main() {
     var v: [dyn]i64 = [];
     v.push(1);
@@ -22,11 +28,23 @@ fn main() {
         a > 0
     }).count();
     let b = u.iter_mut().zip(w.iter()).filter(|p| (*(*p).0).len == 0).count();
-    print(n, m, a, b, "\n");
+    var x: [dyn]S = [];
+    x.push(S { name: format("a"), n: 1 });
+    let c = x.iter_mut().enumerate().filter(|p| {
+        (*(*p).1).n = 5;
+        true
+    }).count();
+    let e = x.iter_mut().enumerate().filter(|p| {
+        let a = (*(*p).1).n;
+        a > 0
+    }).count();
+    print(n, m, a, b, c, e, "\n");
 }
 
-// error: lt2w_w4_tuple_item.kl:9:9: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
+// error: lt2w_w4_tuple_item.kl:15:9: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
 // error: the tuple `*p` holds the writable view `(*p).1`, which may be read through in place (a field, `.len`, a comparison, or the `Copy` value it views, whole), not written through, sliced writably, nor copied out itself (plan §38.38, W4)
 // error: read what you need in place (`let a = *(*p).1;`), or write through the items in a `for` loop
-// error: lt2w_w4_tuple_item.kl:17:9: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
+// error: lt2w_w4_tuple_item.kl:23:9: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
 // error: read what you need in place (`(*(*p).0).len`), or write through the items in a `for` loop
+// error: lt2w_w4_tuple_item.kl:34:9: error: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
+// error: read what you need in place (`let a = (*(*p).1).n;`), or write through the items in a `for` loop
