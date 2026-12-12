@@ -2351,6 +2351,35 @@ fn main_wrapper(g: &Globals, main: &hir::Func, main_id: usize, how: hir::MainErr
 
 /// A `test fn` called, or used as a value (milestone P).
 #[track_caller]
+/// The error for function `sig`, named `n`, used as a value at `span`
+/// when it can only be called: an `unsafe fn`, an intrinsic or a C
+/// function. (Also for one given its type arguments, `u.<i64>`, KF3.)
+pub(crate) fn only_called(sig: &crate::names::FnSig, n: &str, span: Span) -> Option<Diag> {
+    if sig.unsafe_ {
+        return Some(
+            Diag::error(span, format!("`{n}` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
+                .note(Some(sig.span), "it is declared here")
+                .note(None, "a call of a function value needs no `unsafe`, so it would call `{n}` unchecked".replace("{n}", n))
+                .help(format!("wrap the call in a Kl function that ensures what `{n}` needs, and use that")),
+        );
+    }
+    if sig.abi == ast::FnAbi::Intrinsic {
+        return Some(
+            Diag::error(span, format!("`{n}` is an intrinsic: klc makes each call's code, so it can only be called, not used as a function value"))
+                .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
+        );
+    }
+    if sig.is_extern() {
+        return Some(
+            Diag::error(span, format!("`{n}` is a C function (`extern fn`): it can only be called, not used as a function value"))
+                .note(Some(sig.span), "it is declared here")
+                .note(None, "a Kl function value is called with Kl's calling convention, which C functions don't follow")
+                .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
+        );
+    }
+    None
+}
+
 fn test_called(name: &str, span: Span, decl: Span) -> Diag {
     Diag::error(span, format!("`{name}` is a `test fn`: only `klc test` runs it"))
         .note(Some(decl), "it is declared here")
@@ -4691,32 +4720,9 @@ impl FnChecker<'_> {
                             self.diags.push(test_called(n, span, sig.span));
                             return err_expr(span);
                         }
-                        if sig.unsafe_ {
+                        if let Some(d) = only_called(sig, n, span) {
                             crate::ide::use_(span, crate::ide::Def::Func(id));
-                            self.diags.push(
-                                Diag::error(span, format!("`{n}` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
-                                    .note(Some(sig.span), "it is declared here")
-                                    .note(None, "a call of a function value needs no `unsafe`, so it would call `{n}` unchecked".replace("{n}", n))
-                                    .help(format!("wrap the call in a Kl function that ensures what `{n}` needs, and use that")),
-                            );
-                            return err_expr(span);
-                        }
-                        if sig.abi == ast::FnAbi::Intrinsic {
-                            crate::ide::use_(span, crate::ide::Def::Func(id));
-                            self.diags.push(
-                                Diag::error(span, format!("`{n}` is an intrinsic: klc makes each call's code, so it can only be called, not used as a function value"))
-                                    .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
-                            );
-                            return err_expr(span);
-                        }
-                        if sig.is_extern() {
-                            crate::ide::use_(span, crate::ide::Def::Func(id));
-                            self.diags.push(
-                                Diag::error(span, format!("`{n}` is a C function (`extern fn`): it can only be called, not used as a function value"))
-                                    .note(Some(sig.span), "it is declared here")
-                                    .note(None, "a Kl function value is called with Kl's calling convention, which C functions don't follow")
-                                    .help(format!("wrap it in a Kl function that calls `{n}`, and use that")),
-                            );
+                            self.diags.push(d);
                             return err_expr(span);
                         }
                         if !sig.generics.is_empty() {

@@ -3000,9 +3000,9 @@ elements (W2).
   - **follow-ups, LT2w-a-f** (all fail closed):
     - MINOR 1, a cost to list or lift: both sides of a writable `zip` item can't go to one call (`for p in v.iter_mut().zip(w.iter()) { g(p.0, p.1); }`, "this call gets two views of `v[..]`"); R5 gives each tuple part every argument's loans. rustc accepts it. Probes c14, c21, c25–c29, s03b, s11c;
     - MINOR 2, a cost to list: a setter on a view-struct `iter_mut()` item (`r.set(u[..])`) makes later reads of `rs` fail, while `r.s = u[..]` is accepted. Probes s07b, s07e, s07h, s07j;
-    - MINOR 3: a program's template calling `xs.iter_mut().map(..)` at trait-object elements gets a "klc bug: ... isn't in LT2's audited set" text; it should be "not yet", with the cost listed. Probes w03, w28;
+    - MINOR 3: a program's template calling `xs.iter_mut().map(..)` at trait-object elements gets a "klc bug: ... isn't in LT2's audited set" text; it should be "not yet", with the cost listed. Probes w03, w28. **Fixed in KF3** (KF3-3);
     - MINOR 4: this record replaces the stale paragraph; plan §38.38.16 should record the final full checks;
-    - NIT 1: W4's text for tuple items suggests `(**p).len`, which doesn't type-check for a tuple;
+    - NIT 1: W4's text for tuple items suggests `(**p).len`, which doesn't type-check for a tuple. **Fixed in KF3** (KF3-4);
     - NIT 2: iter_for.rs's note and guide chapter 12's row omit read-only view elements (`[dyn]*const i64`) and generic view structs, which stay refused.
   - **LT2w-b (A6)** stays refused with main's texts. Its design, LT2w-b0 (LD681–LD692), is drafted and goes to one design review next.
 - **VBH: V-b1's lend hole, a fix of a main hole** (branch vbhole from main cf95ba5; plan §38.40, LD750–LD755):
@@ -3383,7 +3383,7 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   review's MINOR 6, the SH3d1 review's MINOR 3). The oracle's KNOWN keeps only cm12000.kl's and
   cm8000.kl's ast form: klk's `dump-ast` printer recurses once per call of a method chain and
   overflows its 64 MB stack; klk parses and checks them (the hir form is equal).
-- **klc's check is exponential in a generic instance nested in a signature** (found at SH2b1's
+- *(Fixed in KF3, branch kf3: "Fixed during self-hosting (KF3)" below.)* **klc's check is exponential in a generic instance nested in a signature** (found at SH2b1's
   follow-ups, porting KF2-1's memo): `struct W<T> { a: T, b: T }` and `fn f(x: W<W<...<*const
   i64>...>>)` nested n deep: `klc dump-hir --sigs` takes 0.01 s, but the full check (hook A) 0.04 s
   at n = 16, 0.14 s at 18, 0.56 s at 20 and 11.2 s at 24 (x2 per level; release klc 22c80ac).
@@ -3694,6 +3694,135 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - **the built review and fix check** (~/.cache/kl-sh3e2-review/review.md): 0 BLOCKER, 0 MAJOR, 4 MINOR (E9's timeout reading only with uutils' timeout; three of klc's usage errors missing, `--mmio X` built a mock executable; the gates didn't exercise build options; the sh5-admitted scan skipped associated constants' values), 8 NIT; no wrong IR or executable; fix check mergeable (all four fixed; the `-lNAME` residual's probe added to stage-edge);
   - **the gates**: full sweeps at 6ece423: oracle 58,125 comparisons, 3 differ (SH2c2a review probes, main's); build --exe 2,132 IR and 2,033 executables identical, 0 differ; test gate 34 the same; at the head: 1-in-8 630 jobs 201 IR / 194 exe identical, 0 differ, 0 B parts differ; fix check: stage-edge 67/61, 1-in-13 158/151, test gate 40 the same, all 0 differ; the merged klk/ tree = dd3d0e3's plus one probe; BUILD_FLOOR loosened by 30 until the next full run;
   - **decided by Claude, for Graham** (§27): E5–E9 (build options; `--checked`/`-g` refused until SH3f; the pin's form and the gates' check that it's current; klk test through coreutils `env`/`timeout`, §1h item 47); E7's correction: SH4's fixed-point script checks klc's embedded library digests against libpin.kl first.
+
+### Fixed during self-hosting (KF3)
+
+klc bugs found by the self-hosting work, fixed on branch `kf3` (from main e5502f2) under Graham's
+decision of 2026-12-09, each with a regression test.
+
+- **KF3-1: a generic instance nested in a signature doubled the check per level** (§1h above; SH2b1's
+  follow-ups): `struct W<T> { a: T, b: T }`, `fn f(x: W<W<...<*const i64>...>>)`: 24 levels 11.2 s,
+  three fields 8 s at 16. Each walk visits an instance's fields, which hold the same argument; KF2-1's
+  memo didn't apply, as LT2u marks such instances view structs (G4), so the outer ones are on
+  `view_targets`' stack. Fixed, the same answers:
+  - types.rs `view_writes` keeps each exact answer (true, or false with no cycle cut below its own
+    stack depth) for the rest of the outermost call; the outermost answer is reachability, unchanged;
+  - types.rs `view_targets` also keeps an answer whose walk met no cut, with the view structs it
+    entered (numbered, a bitset), reused wherever none of them is on the stack (the walk then goes
+    exactly as before); the cut test is a bit, not a comparison per stack entry;
+  - the same doubling in a use after a move's note: types.rs `owns_heap`, `drop_part` and
+    `iterator_part` walk each type that holds none once (W 26 deep of `String` 1.7 s, x2 per level);
+  - lt2u.rs `mark` asks whether an instance is marked before walking its arguments' views;
+  - (KF3-1b) the memos skip a type whose answer asks nothing further (not a struct, an enum or an
+    owner), so the bookkeeping costs nothing: klk builds in 0.4% fewer instructions than with main's
+    klc (KF3-1 alone cost 1.6% more).
+
+  24 levels 0.01 s; a tuple field (`WT<T> { a: (T, T) }`) 30 deep 0.06 s, 300 deep of a zero-sized
+  leaf 11 s on an idle machine (cubic: each outermost call walks its type once; the parser's 512 levels bound it); the
+  other shapes (W, three fields, an enum, by value, in an `Option`, a local, a return) 300 deep
+  under 0.5 s. Suite job "types: generic instances
+  nested deep in signatures compile quickly" (built and run: 0.13 s release, 0.8 s debug, limit 20 s;
+  main times out), with three uses after moves 30 deep. **klk:** klk/types.kl `view_writes` has the
+  same shape (2^depth through a view instance's fields) and needs the `view_writes` memo when its
+  callers (uses.kl's closures, pending d) are reached; its `view_targets` needs the entered-set rule
+  once klk ports LT2u's G4 marks (until then no view struct is on its stack on these types, and
+  KF2-1's memo holds); `owns_heap`/`drop_part`/`iterator_part` the same `none` set where ported.
+  klk's dump-hir of the probes takes 0.01 s today (W 22, W3 16, a closure capture 20: pending d).
+- **KF3-2: a generic `unsafe fn` given its type arguments as a value got klc's catch-all** (the
+  SH2c2a review's NIT 1): `let f = u.<i64>;` of `unsafe fn u<T>` gave "klc can't work out a type
+  here ... an associated type nested deeper than klc follows them" (or, beside other errors, nothing):
+  `type_args_value` returned an error with "reported there", which nothing reported. It now gives
+  the `unsafe fn` message (check.rs `only_called`, shared with the plain `let f = v;`), at the
+  `u.<i64>` expression. tests/fail/unsafe_fn_generic_value.kl. **klk** (klk/check.kl
+  `type_args_value`, branch sh2): in the `self.g.funcs[id].unsafe_ || self.g.funcs[id].is_extern()`
+  branch, push the message the value path pushes (the `unsafe fn` one, else the `extern fn` one,
+  with `n2` = the name as written in `inner`, at `span`) before `return self.err(span)`; factoring
+  the value path's three messages into one function as klc's `only_called` does keeps them equal.
+- **KF3-3: "klc bug" reached a program through its own template** (LT2w-a-f MINOR 3, probes w03,
+  w28): `fn cnt<T>(xs: []T) -> i64 { xs.iter_mut().map(|x| 1).count() }` given `[dyn]box dyn Show`
+  (or a struct holding a `box dyn`). The template's check admits `IterMut<T>` (`w_elem_ok` of a
+  parameter); at the instance mono's backstop fails W1 (LD671), and LD658 took that for a klc bug.
+  mono.rs `backstop` now gives, when the chain that made the instance passes through an instance of
+  a program's template, "not yet: `...` (klc's library) would get a writable view (`Self = ...`) from
+  a template of yours" with W1's note (LD671's for a trait object), "a template's own `iter_mut()` is
+  judged for each type it is given", and the help "loop over `iter_mut()` with `for` in the template,
+  or write it for the concrete type" (accepted, w29); a read-only one gets LT2u's LD617 text. Still
+  refused, as on main; the cost is LD671's (amended: `iter_mut()` over trait objects through an
+  adapter), here inside a program's template too. "klc bug" stays for a chain through klc's code
+  only. tests/fail/lt2w_template_itermut_dyn.kl, lt2w_template_itermut_dyn_struct.kl,
+  tests/run/lt2w_template_itermut_dyn_for.kl. klk: not ported yet (no change).
+- **KF3-4: W4's text for a tuple item** (LT2w-a-f NIT 1): the note named "the writable view `*p`"
+  and the help `(**p).len`, `(**p)[0]`, which don't type-check for `zip`'s or `enumerate`'s tuple.
+  The note now names the part ("the tuple `*p` holds the writable view `(*p).1`, ...") and the help a
+  read that is accepted (`let a = *(*p).1;` for a `Copy` target, `(*(*p).0).len` otherwise); the
+  head is main's (tests/fail/lt2w_s22 pins it). tests/fail/lt2w_w4_tuple_item.kl. klk: not ported.
+- **Checks** (kf3 767b8d8 against main e5502f2, klc-main-c6675fa; klc ~/.cache/kl-kf3-tmp/klc-kf3-767b8d8):
+  - **cmp**: 3,084 programs, 18,426 builds. On main's tree 0 newly refused, 0 IR differences;
+    diagnostics differ only in tests/fail/lt2w_s22_r9_destructure.kl (KF3-4: W4's note and help for
+    its `enumerate` item; the head it pins is main's). The rest are KF3's tests and the probes: the
+    unsafe-fn value (KF3-2: sh2c2a_unsafe_value, a second probe), w03/w28 (KF3-3), two tuple items
+    (KF3-4). The 30 nesting probes (14-24 levels, every shape above) and klc_slow_w2_24 are identical.
+    Run output: the usual 11 (paths.kl's addresses, escape_fixes and 9 C-linking guide programs).
+  - **suites**: release 406 unit and 15,884 suite tests passed; debug 15,883 passed and two timing
+    tests failed under the machine's load (`lsp::tests::did_you_mean_is_linear`, 23 s of a 20 s
+    limit; `every_fast_tick.kl -O2 -g`), both passing when rerun (6.8 s; 8/8); ir.sums gains 3 lines.
+  - **kits** (built, no board): board.sh 2,136 programs plain and --checked, bare-metal 12 plain and
+    --checked, board-native.sh: all exit 0.
+  - **oracle**: a run on KF3's tests, lt2w_s22, the nesting and `lt2w_fr1_w*` inputs (no mutants):
+    158 comparisons, every form equal; klk builds, 21 tests, fmt clean. The full `--coverage-exit`
+    run (58,224 comparisons, 14,254 mutants) exits 1: every form equal except hir, 8,588 of 8,598
+    equal, 0 functions differ, and 10 "pending c/d/SH4b, but its tags are ..." gaps. These are
+    SH2c2's review probes (sh2c2a_targs, _tpath, _typath, sh2c2b_ops: SH2c2 isn't on main) and 6
+    mutants of `let`/global initializers. None is KF3's: on all of them klc's dump is main's
+    (c6675fa), with each site mapped to its check.rs function. The line numbers move with KF3-2's
+    `only_called`, but every site stays in the same function. klk, tags.py and hirform.py are
+    main's. Left for the SH2 stream (tags for an erroneous global's initializer; SH2c2's probes).
+- **KF3's review** (~/.cache/kl-kf3-review/review.md: 0 BLOCKER, 1 MAJOR, 3 MINOR, 3 NIT; the memos
+  sound, the oracle's 10 gaps main's), fixed on branch `kf3-fix`:
+  - **MAJOR 1 and MINOR 1 (KF3-fix-1):** `view_targets` still doubled per level when a cut fell
+    inside the walk: `W<W<...<List>...>>` with `struct List<'a> { s: str, next: Option<box List> }`
+    (`-> str`, 22 levels 8 s), `W<'a, T> { a: T, b: T, l: [0]List }` over a zero-sized leaf (22
+    levels 11.9 s), and a cycle of view structs that each hold the next twice (`S1 { a: S2, b: S2
+    }` ... `S18 { p: *const i64, next: Option<box S1> }`, 1.45 s on main, 2.15 s on KF3, x2 per
+    struct). `view_targets` now keeps each answer with the view structs its walk entered and those
+    it cut below its depth, reused wherever none of the first and all of the second are on the
+    stack. `view_writes`, asked within its walk only to be OR'ed, keeps a per-call `seen` set
+    instead of KF3-1's memo (reachability, as `holds_writable`). All of these take 0.02 s at 22, and
+    the cycle at 20. The suite job gains W over `List`, `WL` over `[0]*const i64` and a cycle of 30,
+    on which KF3's klc times out. **klk:** `view_writes` takes the `seen` set; `view_targets`, once
+    G4 is ported, takes the entered and cut sets.
+  - **MINOR 2 (KF3-fix-2):** KF3-4's help suggested `(*(*p).1).len` for a part viewing a struct,
+    which has no `len`. `.len` is now suggested only for `str`, `String`, `[dyn]T` and arrays. A
+    struct gets a field, a `Copy` one first (`let a = (*(*p).1).n;`), and anything else gets no
+    example. Covered by tests/fail/lt2w_w4_tuple_item.kl's struct case.
+  - **MINOR 3 (main's, open, for a later KF):** a type's generic function as a value with type
+    arguments, `S.mk.<i64>` for `impl S { fn mk<T>(x: T) -> T }`, is refused with two contradictory
+    errors: "type arguments `.<...>` follow a generic function, a generic type or a method", then
+    "can't infer `T` for `S.mk` ... give them: `.<TYPE>`". Rust takes `S::mk::<i64>`.
+    `type_args_value` (generic.rs) resolves only a plain name (`A::Name`), not a type's function.
+    Probes ~/.cache/kl-kf3-review/probes/k2_unsafe_generic_method.kl and the review's text.
+  - **NITs, recorded:**
+    1. For `v.iter_mut().zip(w.iter_mut())` with `*(*p).1 = 5`, KF3-4 names the first writable part
+       (`(*p).0`), not the one written. Naming the part at the span would be better.
+    2. `WT<T> { a: (T, T) }` over a zero-sized leaf is cubic: 41 s at 500 levels (load 5), 15 s
+       at 300 (load 10), 8.7 s at 300 idle. It is bounded by the parser's 512 levels.
+    3. For a type's or module's generic `unsafe fn`, KF3-2's help names the function as a value
+       (`S.mk`, `m.u`) that the program can't write; cosmetic.
+  - **Checks** (kf3-fix e12def8, klc ~/.cache/kl-kf3-tmp/klc-kf3fix-e12def8). cmp against
+    klc-main-c6675fa covered 3,106 programs and 18,624 builds, the review's probes and slow cases
+    included: 0 newly refused, 0 IR differences. The diagnostics differ only in KF3's targets: the
+    earlier list plus the review's k2_unsafe_generic_infer, k3_* and k4_* probes. The k1 probes,
+    g4_20 and ch_18 are identical, and lt2w_s22 is unchanged from KF3. Against KF3's klc, 107
+    nesting, cmpx and review inputs are identical. The release suite passed: 406 unit tests and
+    15,884 suite tests (ir.sums unchanged).
+- **Surveyed, not fixed** (§1h and §2, for "klc bug" texts, crashes and exponential time): nothing
+  else small. Left, as KF2 listed them: mono's 1,024-character type-argument limit counts closures'
+  names, which hold the file's (the same program compiles or not by its file's name: a fix changes
+  the limit's meaning, so for Graham); the quadratic field chains through views, `str` comparison
+  chains and wide lists; whole-line diagnostics. §2's tuple-of-aliasing-views hole needs Graham's
+  ruling (it refuses programs main accepts).
+
+- **KF3 merged 2026-12-12** (main merged kf3-fix 5ec000c: KF3-1..4, KF3-1b and the review's fixes c8f6107, e12def8; ~/.cache/kl-kf3-review/review.md: round 1 0 BLOCKER, 1 MAJOR (view_targets still exponential with a self-recursive view leaf), 3 MINOR, 3 NIT; fix check mergeable (the two-set reuse rule sound, `seen` exact; the slow cases 8–12 s → 0.02 s; cmp sample 1,171 files 0 newly refused, 0 IR). Builder's cmp against klc-main-c6675fa: 3,106 programs, 18,624 builds, 0 newly refused, 0 IR differences, diagnostics only the fixes' texts; release suite 406 unit + 15,884 suite tests. **klk must mirror KF3-2** (klk/check.kl `type_args_value`'s unsafe/extern message, the SH2 stream): until then the oracle differs on tests/fail/unsafe_fn_generic_value.kl and probe sh2c2a_unsafe_value(2). klc copy: ~/.cache/kl-batch-tmp/klc-main-4051083. **Delta board** (5ec000c against e5502f2; kits rebuilt at 5ec000c): Linux 2/2 plain and 2/2 checked, native 7/7 (delta + smoke).
 
 ## 2. Open: the language
 

@@ -1476,7 +1476,13 @@ impl FnChecker<'_> {
             let what = format!("`{}`", crate::names::shown_msg(&self.g.funcs[id].key));
             let Some(ts) = self.type_args(tys, &gens, &what, span) else { return err_expr(span) };
             if self.g.funcs[id].is_extern() || self.g.funcs[id].unsafe_ {
-                // As a non-generic one: called, not a value (reported there).
+                // As a non-generic one: called, not a value (KF3: this was
+                // "reported there", but nothing reported it, and the
+                // function ended with klc's catch-all "can't work out a
+                // type here").
+                if let Some(d) = super::only_called(&self.g.funcs[id], n, span) {
+                    self.diags.push(d);
+                }
                 return err_expr(span);
             }
             crate::ide::inst(inner.span, &gens, &ts);
