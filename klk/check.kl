@@ -15445,6 +15445,14 @@ impl Ck {
         if self.g.methods.get(&mk).is_some() {
             return Some(o);
         }
+        // `Conv.<i16>.conv(...)`: a trait's function of a generic type's
+        // instance, its arguments all written (`assoc_trait_call`).
+        if let ast.ExprKind.TypeArgs(_, tys) = self.ast_kind(base) {
+            let np = if is_enum { self.g.tys.enums[id].params.len } else { self.g.tys.structs[id].params.len };
+            if np > 0 && tys.len == np && self.variant_enum(base, m).is_none() {
+                return Some(o);
+            }
+        }
         None
     }
 
@@ -18120,6 +18128,31 @@ impl Ck {
             if let Some(x) = self.type_trait_call(st, name, args, expected, span) {
                 return x;
             }
+            // (`method_value` reports it.)
+            self.no_function(o, name);
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        // `Conv.<i16>.conv(...)`: the instance written (`assoc_self`'s
+        // `Assoc.Type`). (`trait_fn_unmet`, wrong arguments: c's.)
+        if let ast.ExprKind.TypeArgs(_, tys) = self.ast_kind(base) {
+            if np > 0 && tys.len == np {
+                var ts: [dyn]i64 = [];
+                var bad = false;
+                for i in 0..tys.len {
+                    let x = self.resolve_type(self.ids_at(tys, i));
+                    bad = bad || self.g.tys.contains_error(x);
+                    ts.push(x);
+                }
+                if !bad {
+                    let al = self.g.tys.list(ts[..]);
+                    let inst = if is_struct { self.g.tys.struct_instance(id, al) } else { self.g.tys.enum_instance(id, al) };
+                    let st = if is_struct { self.g.tys.struct_ty(inst) } else { self.g.tys.enum_ty(inst) };
+                    if let Some(x) = self.type_trait_call(st, name, args, expected, span) {
+                        return x;
+                    }
+                }
+            }
         }
         self.pend_args("c", args, span)
     }
@@ -19863,6 +19896,13 @@ impl Ck {
         if !is_struct {
             return None;
         }
+        self.no_function(o, field);
+        Some(self.err(span))
+    }
+
+    /// `method_value`'s error: the struct or enum `o` has no function
+    /// named `field`.
+    fn no_function(var self, o: i64, field: ast.Ident) {
         let tn = self.g.owner_name(o);
         let fname = format(self.text(field.name));
         var fns = self.method_names(o, false, None);
@@ -19882,6 +19922,5 @@ impl Ck {
             seen.push(m.clone());
         }
         self.diags.push(attrs.did_you_mean(d, fname[..], seen[..]));
-        Some(self.err(span))
     }
 }
