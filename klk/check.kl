@@ -208,6 +208,11 @@ pub struct Ck {
     /// `form_live`: the parameters of the program's generic struct or enum
     /// whose literal `infer` checks (a list of `Tys`), G1's type site.
     form_live: Option<i64>,
+    /// `fn_value_of`: the generic function whose value `settle` judges
+    /// (`admit_value`, LT2u's G6).
+    fn_value_of: Option<i64>,
+    /// `admit_value`'s answer, when it gave one.
+    last_admit: bool,
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
@@ -626,6 +631,8 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         admit_next: None,
         admit_live: None,
         form_live: None,
+        fn_value_of: None,
+        last_admit: false,
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on },
         take_arg: false,
         union_store: false,
@@ -15015,6 +15022,12 @@ impl Ck {
                             return false;
                         }
                         admitted = self.admit_own(fid, t, gens, targs, span, &own_done);
+                    } else if self.fn_value_of.is_some() && self.admit_value(self.fn_value_of.unwrap(), t, gens, targs, span).is_some() {
+                        // A function value of a program's template (G6).
+                        if !self.last_admit {
+                            ok = false;
+                        }
+                        continue;
                     } else if self.form_here(gens) && self.g.tys.ro_pva(t) {
                         // A program's generic struct literal or enum
                         // variant (G1's type site; its instance is marked).
@@ -15668,9 +15681,12 @@ impl Ck {
         if let Some(e) = expected {
             self.unify(fty, e, gens[..], &map);
         }
-        // (`fn_value_targs`: no closure-held view for a function value;
-        // `admit_value`, LT2u's G6: R1's c, `targs_ok` pends them.)
-        let Some(targs) = self.settle(gens[..], map, what[..], span) else { return self.err(span) };
+        // (`fn_value_targs`: no closure-held view for a function value, c's;
+        // `admit_value`, LT2u's G6.)
+        self.fn_value_of = Some(id);
+        let st = self.settle(gens[..], map, what[..], span);
+        self.fn_value_of = None;
+        let Some(targs) = st else { return self.err(span) };
         if !self.check_bounds(id, targs[..], span) {
             return self.err(span);
         }
@@ -17635,4 +17651,47 @@ impl Ck {
 /// A library's name (`$iter.Iter`): `starts_with('$')`.
 fn lib_name(n: str) -> bool {
     n.len > 0 && n[0] == 36
+}
+
+impl Ck {
+    /// `admit_value` (plainargs.rs, LT2u G6): a function value of a
+    /// program's template given a read-only plain view; its instance's
+    /// types marked; refused when the template has a writable destination.
+    /// None: not such a value. The answer is also in `last_admit`.
+    fn admit_value(var self, fid: i64, t: i64, gens: []const i64, targs: []const i64, span: Span) -> Option<bool> {
+        if !self.g.tys.is_pva(t) || self.g.tys.pva_writable(t) || self.g.tys.closure_held(t) {
+            return None;
+        }
+        if self.lib_fn(fid) || self.g.funcs[fid].generics.len == 0 || targs.len != gens.len {
+            return None;
+        }
+        let full = hir.shown(self.g.funcs[fid].key[..]);
+        var cut = 0;
+        for k in 0..full.len {
+            if full[k] == 46 || full[k] == 58 {
+                cut = k + 1;
+            }
+        }
+        let name = format(full[cut..]);
+        let params = copy_i64s(self.g.funcs[fid].params[..]);
+        for k in 0..params.len {
+            if self.g.tys.writable_dest(params[k]) {
+                let pn = if k < self.g.funcs[fid].param_names.len { self.g.funcs[fid].param_names[k].clone() } else { format("") };
+                self.diags.push(
+                    Diag.error(span, format("`", name, "` can't be a function value given a plain view: it may store through `", pn, "`, which a function type can't say; call it directly"))
+                    .note(None, format("a call of a template given a plain view stores by its signature (plan §38.37, G5); an indirect call routes no store (F6)")),
+                );
+                self.last_admit = false;
+                return Some(false);
+            }
+        }
+        for pt in params.iter() {
+            let st = self.subst_all(*pt, gens, targs);
+            self.g.tys.lt2u_mark(st);
+        }
+        let rt = self.subst_all(self.g.funcs[fid].ret, gens, targs);
+        self.g.tys.lt2u_mark(rt);
+        self.last_admit = true;
+        Some(true)
+    }
 }

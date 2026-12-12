@@ -6598,3 +6598,69 @@ fn fm_kind(v: View) -> i64 {
         View.Own => 3,
     }
 }
+
+impl Tys {
+    /// lt2u.rs's `writable_dest`: does `t` hold a writable view (a
+    /// destination a call may store through), each type walked once?
+    pub fn writable_dest(var self, t: i64) -> bool {
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        self.wd_go(t, &seen)
+    }
+
+    fn wd_go(var self, t: i64, seen: *collections.HashSet<i64>) -> bool {
+        if !seen.insert(t) {
+            return false;
+        }
+        match self.ty(t) {
+            Type.Ptr(_, View.Mut) => return true,
+            Type.Slice(_, View.Mut) => return true,
+            Type.DynPtr(_, View.Mut) => return true,
+            _ => {}
+        }
+        let (pk, e) = self.fm_parts(t);
+        if pk == 1 || pk == 3 {
+            // (A `Const` or `Own` pointer or slice, an array, a `[dyn]`; a
+            // raw one isn't followed.)
+            return self.wd_go(e, seen);
+        }
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.has_struct(id) {
+                    return false;
+                }
+                for f in self.sfields(id) {
+                    if self.wd_go(f, seen) {
+                        return true;
+                    }
+                }
+                if let Some(i) = self.structs[id].inst {
+                    for a in self.elems(i.args) {
+                        if self.wd_go(a, seen) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                if !self.has_enum(id) {
+                    return false;
+                }
+                if let Some(args) = self.generic_args(id) {
+                    for a in args {
+                        if self.wd_go(a, seen) {
+                            return true;
+                        }
+                    }
+                }
+                for f in self.all_vfields(id) {
+                    if self.wd_go(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+}
