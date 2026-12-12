@@ -4686,12 +4686,6 @@ impl Ck {
         if scalar && !user {
             return self.mk(hir.ExprKind.Binary(op, a, b), types.BOOL, span);
         }
-        if user || self.user_type(at) {
-            // (A user `PartialEq`, or a struct's: W's, c's.)
-            if self.g.tys.user_impl_of(at, types.PARTIAL_EQ).is_some() {
-                self.pending("c");
-            }
-        }
         self.mk(hir.ExprKind.Equal(op == ast.BinOp.Ne, a, b), types.BOOL, span)
     }
 }
