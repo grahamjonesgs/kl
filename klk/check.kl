@@ -166,6 +166,10 @@ pub struct Ck {
     /// The closures' bodies' keys, in the order klc makes them.
     closure_keys: [dyn]String,
     n_handlers: i64,
+    /// Interrupt handlers `interrupt_source` refuses (not bare metal, or
+    /// no such source): its diagnostic isn't ported (SH4b; `klk build`
+    /// refuses them).
+    unported_irq: i64,
     /// The calls' ids (`g.call_id`).
     /// In `take` and `swap`'s arguments: no raw-view warning (M1-b).
     no_raw_view_warning: bool,
@@ -576,6 +580,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         src: src,
         closure_keys: [],
         n_handlers: 0,
+        unported_irq: 0,
         no_raw_view_warning: false,
         take_arg: false,
         union_store: false,
@@ -4607,6 +4612,7 @@ impl Ck {
                     let Some(name) = irq else {
                         // (`interrupt_source` refused it: the body is still
                         // checked, as `irq`, and its closures named so.)
+                        self.unported_irq += 1;
                         var n = 0;
                         self.closures_in_block(d.body, format("irq"), &n);
                         continue;

@@ -1,0 +1,725 @@
+//! `klk build` (SH3's pipeline join, SELF_HOSTING_PLAN §26): klk's own
+//! passes end to end on a source file: the front end and the checker (SH1,
+//! SH2), the program at hook B made from the checker's result (`bridge`),
+//! then the drops (SH3b), mono (SH3c) and the lowering (SH3d), to LLVM IR.
+//!
+//! What klk doesn't do yet is refused, never guessed: a function the
+//! checker left pending (its step: `c`, `d`, `SH4b`), a part of check.rs
+//! between hooks A and B that isn't ported (below), and anything a later
+//! stage leaves pending (`sh5-*`, `sh4b-*`). A refusal prints
+//! `klk build: pending STAGE REASON (N)` lines on stderr and exits 3, and
+//! no IR is written. klc's checks between hooks A and B that only refuse
+//! programs (SH5's view rules, `contexts`, `linux_library_uses`,
+//! `recursive_views`) are not run: klk build accepts a superset of what klc
+//! accepts until SH2d and SH5, and its IR is compared with klc's only where
+//! klc accepts. Not so `Program.admitted` (plainargs.rs's admissions, which
+//! the drops and the holders read): klk's checker doesn't record it, so a
+//! checked call that klc would admit is refused (`bridge sh5-admitted`).
+use os;
+use collections;
+use diag.{Diags, Source};
+use diag;
+use symtab.{Syms};
+use paths;
+use hirio;
+use lower;
+use drops;
+use mono;
+use dump;
+use ast;
+use modules;
+use merge;
+use types;
+use hir.{Program, Func, DropHidden, SrcText, GrowEdge, TOutlive};
+use types.{Tys};
+use hir;
+use names;
+use collect;
+use check;
+
+/// A refusal's reasons, counted, in the order first met.
+struct Why {
+    stage: [dyn]String,
+    reason: [dyn]String,
+    n: [dyn]i64,
+}
+
+impl Why {
+    fn new() -> Why {
+        Why { stage: [], reason: [], n: [] }
+    }
+
+    fn add(var self, stage: str, reason: str) {
+        for k in 0..self.reason.len {
+            if self.stage[k] == stage && self.reason[k] == reason {
+                self.n[k] += 1;
+                return;
+            }
+        }
+        self.stage.push(format(stage));
+        self.reason.push(format(reason));
+        self.n.push(1);
+    }
+
+    fn any(self) -> bool {
+        self.n.len > 0
+    }
+
+    fn say(self) {
+        var e: String = [];
+        for k in 0..self.n.len {
+            append(&e, "klk build: pending ", self.stage[k], " ", self.reason[k], " (", self.n[k], ")\n");
+        }
+        os.eprint(e);
+    }
+}
+
+let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] --emit-ll [--dump-at B|C|D] [--keep-going] [-o OUT] FILE\n";
+
+fn usage() -> ! {
+    os.eprint(USAGE);
+    os.exit(2)
+}
+
+/// The program at hook B from the checker's result (check.rs between
+/// hooks A and B, its bookkeeping): the functions by id, the globals,
+/// `main`, `lazy`, `drop_hidden`, the texts, the expansion test's edges
+/// and `may_grow`, and the records the front end keeps. What isn't ported
+/// goes to `why`.
+fn bridge(ck: check.Ck, why: *Why) -> Bridged {
+    var c = ck;
+    var g = take(&c.g);
+    // (A function the checker left pending is a bodiless stand-in, and the
+    // program is refused if mono reaches it or an instance of it, below.)
+    if c.n_handlers > 0 {
+        why.add("check", "SH4b");
+    }
+    for k in 0..c.gpend.len {
+        if c.gpend[k].len > 0 {
+            why.add("check", format("global-", c.gpend[k])[..]);
+        }
+    }
+    // (check.rs's parts between hooks A and B that make or change the
+    // program, not ported yet.)
+    if g.tys.traits.values.len > 0 {
+        why.add("bridge", "assoc-values");
+    }
+    if c.opts.c_library {
+        why.add("bridge", "c-library");
+    }
+    if g.f8 {
+        // (f8walk.rs's records, read by the drops: SH5.)
+        why.add("bridge", "sh5-f8");
+    }
+    // The expansive-cycle test (generic.rs `expansion`): its error is
+    // klc's refusal, not ported (SH2d); its `may_grow` is mono's.
+    let ne = g.expansion_edges.len;
+    for i in 0..ne {
+        let grows = g.expansion_edges[i].growing && !g.expansion_edges[i].undecided;
+        let from = g.expansion_edges[i].from;
+        let to = g.expansion_edges[i].to;
+        if grows && reaches(g.expansion_edges[..], to, from) {
+            why.add("bridge", "expansion-error");
+            break;
+        }
+    }
+    var p = Program.new(take(&g.tys), take(&c.hir));
+    for e in g.expansion_edges.iter() {
+        p.static_edges.push(GrowEdge { from: e.from, to: e.to, growing: e.growing });
+    }
+    // The functions, by id (klc sorts them so that `Call(id)` indexes).
+    var by: [dyn]Option<Func> = [];
+    var pend: [dyn]String = [];
+    var pnames: [dyn]String = [];
+    for d in c.funcs.iter() {
+        while by.len <= d.id {
+            by.push(None);
+            pend.push([]);
+            pnames.push([]);
+        }
+        // (A trait object in a signature or a local's type is an error type
+        // in klk's checker (SH4b's): pending, as the trait stubs are.)
+        var bad = false;
+        if let Some(f) = d.func {
+            if has_error(&p.tys, f) {
+                bad = true;
+            } else {
+                by[d.id] = Some(f.clone());
+            }
+        }
+        if bad {
+            pend[d.id] = format("SH4b");
+            pnames[d.id] = d.name.clone();
+        } else if d.func.is_none() {
+            pend[d.id] = d.pend.clone();
+            pnames[d.id] = d.name.clone();
+        }
+    }
+    let nf = g.funcs.len;
+    var missing = by.len < nf;
+    var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), pend_ids: [], pend_why: [] };
+    for k in 0..by.len {
+        match by[k] {
+            Some(f) => p.funcs.push(f.clone()),
+            None => {
+                if pend[k].len == 0 {
+                    missing = true;
+                }
+                // (Only a built-in library's generic function stands in:
+                // klc builds the libraries, so one has no errors to
+                // report, and one mono doesn't reach changes no IR. A
+                // non-generic one can: the instances its body makes are
+                // concrete, and the lowering defines every concrete type
+                // (tests/run/fixed_print_ties' `Option<fixed.Fixed>`).
+                // One of the program's own is refused here.)
+                let lib = k < nf && g.funcs[k].generics.len > 0 && {
+                    let m = g.mods.at(g.funcs[k].span.lo as i64);
+                    m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin
+                };
+                if !lib {
+                    why.add("check", pend[k][..]);
+                }
+                out.pend_ids.push(k);
+                out.pend_why.push(pend[k].clone());
+                let f = stand_in(&g, &p, k, pnames[k].clone());
+                p.funcs.push(f);
+            }
+        }
+    }
+    if missing {
+        why.add("bridge", "unchecked-function");
+    }
+    // klc's admissions (plainargs.rs; `Program.admitted`, which the drops
+    // and the holders read: SH5's records) aren't recorded by klk's
+    // checker. It pends every call that would make one (`targs_ok`: R1's
+    // c), so none is in a checked body today; fail closed if one is
+    // (SH3e1's built review, MAJOR 1).
+    var admits = 0;
+    for k in 0..by.len {
+        if by[k].is_some() && admitting(&p, p.funcs[k].body, true) {
+            admits += 1;
+        }
+    }
+    for k in 0..c.globals_out.len {
+        if let Some(gl) = c.globals_out[k] {
+            if admitting(&p, gl.init, false) {
+                admits += 1;
+            }
+        }
+    }
+    for i in 0..admits {
+        why.add("bridge", "sh5-admitted");
+    }
+    if c.unported_irq > 0 {
+        // (check.rs's `interrupt_source`, the machine's: SH4b.)
+        why.add("check", "SH4b");
+    }
+    for k in 0..c.globals_out.len {
+        match c.globals_out[k] {
+            Some(gl) => p.globals.push(gl.clone()),
+            None => {
+                if c.gpend[k].len == 0 {
+                    why.add("bridge", "unchecked-global");
+                }
+            }
+        }
+    }
+    p.main = match g.main {
+        Some(m) => m,
+        None => 0,
+    };
+    // `fn main() -> Result<(), E>`: the C entry runs `main$`.
+    if let Some(m) = g.main {
+        if let Some(how) = g.main_err {
+            if m < p.funcs.len {
+                let w = main_wrapper(&g, &p, m, how);
+                p.funcs.push(w);
+                p.main = p.funcs.len - 1;
+            }
+        }
+    }
+    // The tests (`klk build` builds no tests: listed, as klc does; one
+    // returning a `Result` needs `test_wrapper`, not ported).
+    for t in 0..nf {
+        if !g.funcs[t].test {
+            continue;
+        }
+        if t >= p.funcs.len || p.funcs[t].ret != types.UNIT {
+            why.add("bridge", "test-wrapper");
+            continue;
+        }
+        let m = g.mods.at(g.funcs[t].span.lo as i64);
+        let library = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin;
+        p.tests.push(hir.Test { func: t, run: t, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
+    }
+    p.os = g.os_module().is_some();
+    p.process = g.process_module().is_some();
+    p.c_library = c.opts.c_library;
+    // `lazy`: a built-in library's function with an `f64` in its
+    // signature.
+    for id in 0..p.funcs.len {
+        var on = false;
+        if id < nf {
+            let m = g.mods.at(g.funcs[id].span.lo as i64);
+            if m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin {
+                let f = p.funcs[id].clone();
+                for l in f.params.iter() {
+                    on = on || p.tys.has_f64(f.locals[*l].ty);
+                }
+                on = on || p.tys.has_f64(f.ret);
+            }
+        }
+        p.lazy.push(on);
+    }
+    for m in 0..g.mods.list.len {
+        p.drop_hidden.push(DropHidden { base: g.mods.list[m].base, hidden: g.hides_prelude(m, "drop") });
+    }
+    for f in c.src.files.iter() {
+        p.texts.push(SrcText { base: f.base, text: f.text.clone() });
+    }
+    for id in 0..g.funcs.len {
+        if g.funcs[id].t_outlives.len > 0 {
+            var ts: [dyn]TOutlive = [];
+            for t in g.funcs[id].t_outlives.iter() {
+                ts.push(t.clone());
+            }
+            p.t_outlives.insert(id, ts);
+        }
+    }
+    p.last_call_id = g.call_ids;
+    p.struct_spans = take(&g.struct_spans);
+    p.enum_spans = take(&g.enum_spans);
+    p.f8 = g.f8;
+    p.regions = take(&c.regions);
+    if !missing {
+        p = mono.static_may_grow(p);
+    }
+    out.prog = p;
+    out
+}
+
+/// Does the block (or expression) `x` hold a call or function value whose
+/// type arguments klc admits (plainargs.rs: a plain view or `()`, R1)?
+fn admitting(p: *Program, x: i64, block: bool) -> bool {
+    var order: [dyn]i64 = [];
+    if block {
+        p.hir.pre_block(x, &order);
+    } else {
+        p.hir.pre_expr(x, &order);
+    }
+    for e in order {
+        if e < 0 {
+            continue;
+        }
+        var ts = types.NIL;
+        match p.hir.exprs[e].kind {
+            hir.ExprKind.Call(_, t, _, _) => ts = t,
+            hir.ExprKind.FuncRef(_, t) => ts = t,
+            _ => continue,
+        }
+        let tl = p.tys.elems(ts);
+        for t in tl.iter() {
+            if p.tys.storable_arg(*t) != 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The program at hook B, and the functions in it the checker left
+/// pending (bodiless stand-ins), with their steps.
+struct Bridged {
+    prog: Program,
+    pend_ids: [dyn]i64,
+    pend_why: [dyn]String,
+}
+
+/// A bodiless stand-in for function `k`, which the checker left pending:
+/// its signature (as the trait's required methods' stubs), an empty body,
+/// `Intrinsic`. (A closure's body or a handler, not in `Names`: no
+/// parameters.)
+fn stand_in(g: *names.Names, p: *Program, k: i64, name: String) -> Func {
+    let body = p.hir.block(ast.List { start: 0, len: 0 }, None, types.UNIT);
+    var locals: [dyn]hir.Local = [];
+    var params: [dyn]i64 = [];
+    if k >= g.funcs.len {
+        return Func { name: name, params: params, ret: types.UNIT, locals: locals, body: body, span: diag.Span.new(0, 0), end: diag.Span.new(0, 0), abi: ast.FnAbi.Intrinsic, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None };
+    }
+    let s = &g.funcs[k];
+    for i in 0..s.params.len {
+        let n = if i < s.param_names.len { s.param_names[i].clone() } else { format("_", i) };
+        locals.push(hir.Local { name: n, ty: s.params[i], span: s.span, param: true });
+        params.push(i);
+    }
+    var tparams: [dyn]i64 = [];
+    for t in s.generics.iter() {
+        tparams.push(*t);
+    }
+    var trait_decl: Option<i64> = None;
+    if let Some(tf) = s.trait_fn {
+        if let names.TraitFn.Impl(i, mi) = tf {
+            if i >= 0 && i < p.tys.traits.impls.len {
+                let t = p.tys.traits.impls[i].trait_;
+                if t >= 0 && mi >= 0 && mi < p.tys.traits.defs[t].methods.len {
+                    trait_decl = Some(p.tys.traits.defs[t].methods[mi].func);
+                }
+            }
+        }
+    }
+    Func { name: s.key.clone(), params: params, ret: s.ret, locals: locals, body: body, span: s.span, end: s.span, abi: ast.FnAbi.Intrinsic, variadic: s.variadic, tparams: tparams, impl_tparams: s.impl_generics, inst: None, sym: None, trait_decl: trait_decl, param_drops: [], regions: s.regions }
+}
+
+/// check.rs `main_wrapper` (milestone S): `main$`, which the C entry runs
+/// for `fn main() -> Result<(), E>`:
+/// `match main() { Ok(()) => 0, Err(e) => { os.eprint("error: ", TEXT, "\n"); free(e); 1 } }`,
+/// TEXT `e.message()` for an `os.Error`, else `e`; `free(e)` for an owner.
+fn main_wrapper(g: *names.Names, p: *Program, main_id: i64, how: hir.MainErr) -> Func {
+    let span = p.funcs[main_id].span;
+    let rty = p.funcs[main_id].ret;
+    let eid = p.tys.enum_id(rty).unwrap();
+    let ety = p.tys.vfields(eid, 1)[0];
+    var locals: [dyn]hir.Local = [];
+    locals.push(hir.Local { name: format("error$"), ty: ety, span: span, param: false });
+    let i32t = p.tys.int(types.IntTy.I32);
+    var text = p.hir.expr(hir.ExprKind.Local(0), ety, span);
+    var errno = false;
+    if let hir.MainErr.Errno = how {
+        errno = true;
+    }
+    if errno {
+        let types.Type.Struct(sid) = p.tys.ty(ety) else { panic("klk build: os.Error is a struct") };
+        let msg = g.sy.find("message").unwrap();
+        let key = hir.IdPair { a: names.owner_struct(sid), b: msg };
+        let mid = *g.methods.get(&key).unwrap();
+        let pt = p.tys.ptr(ety, types.View.Const);
+        let recv = p.hir.expr(hir.ExprKind.AddrOf(text), pt, span);
+        let args: [1]i64 = [recv];
+        let al = p.hir.list(args[..]);
+        text = p.hir.expr(hir.ExprKind.Call(mid, types.NIL, al, 0), types.STR, span);
+    }
+    let s1 = p.hir.str("error: ");
+    let s2 = p.hir.str("\n");
+    let a1 = p.hir.expr(hir.ExprKind.Str(s1), types.STR, span);
+    let a3 = p.hir.expr(hir.ExprKind.Str(s2), types.STR, span);
+    let pv: [3]i64 = [a1, text, a3];
+    let pl = p.hir.list(pv[..]);
+    let print = p.hir.expr(hir.ExprKind.Print(pl, hir.PrintTo.Err), types.UNIT, span);
+    var stmts: [dyn]i64 = [];
+    stmts.push(p.hir.stmt(hir.Stmt.Expr(print)));
+    if !errno && p.tys.is_owner(ety) {
+        let l = p.hir.expr(hir.ExprKind.Local(0), ety, span);
+        let fr = p.hir.expr(hir.ExprKind.Free(l), types.UNIT, span);
+        stmts.push(p.hir.stmt(hir.Stmt.Expr(fr)));
+    }
+    let one = p.hir.expr(hir.ExprKind.Int(1), i32t, span);
+    let sl = p.hir.list(stmts[..]);
+    let eb = p.hir.block(sl, Some(one), i32t);
+    let err_body = p.hir.expr(hir.ExprKind.Block(eb), i32t, span);
+    let zero = p.hir.expr(hir.ExprKind.Int(0), i32t, span);
+    let wild = p.hir.pat(hir.Pat.Wild);
+    let w1: [1]i64 = [wild];
+    let wl = p.hir.list(w1[..]);
+    let ok_p = p.hir.pat(hir.Pat.Variant(0, wl));
+    let bind = p.hir.pat(hir.Pat.Bind(0, hir.BindMode.Value));
+    let b1: [1]i64 = [bind];
+    let bl = p.hir.list(b1[..]);
+    let err_p = p.hir.pat(hir.Pat.Variant(1, bl));
+    let op: [1]i64 = [ok_p];
+    let ol = p.hir.list(op[..]);
+    let ep: [1]i64 = [err_p];
+    let el = p.hir.list(ep[..]);
+    let arm0 = p.hir.arm(ol, None, zero);
+    let arm1 = p.hir.arm(el, None, err_body);
+    let am: [2]i64 = [arm0, arm1];
+    let arms = p.hir.list(am[..]);
+    let none: [dyn]i64 = [];
+    let nl = p.hir.list(none[..]);
+    let call = p.hir.expr(hir.ExprKind.Call(main_id, types.NIL, nl, 0), rty, span);
+    let m = p.hir.expr(hir.ExprKind.Match(call, arms), i32t, span);
+    let el2 = p.hir.list(none[..]);
+    let body = p.hir.block(el2, Some(m), i32t);
+    Func { name: format("main$"), params: [], ret: i32t, locals: locals, body: body, span: span, end: p.funcs[main_id].end, abi: ast.FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None }
+}
+
+/// Does `f`'s signature or a local's type hold an error type?
+fn has_error(t: *Tys, f: *const Func) -> bool {
+    if t.contains_error(f.ret) {
+        return true;
+    }
+    for l in f.locals.iter() {
+        if t.contains_error(l.ty) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Does `a` reach `b` over the decided edges?
+fn reaches(edges: []const names.Edge, a: i64, b: i64) -> bool {
+    var seen: collections.HashSet<i64> = collections.HashSet.new();
+    var stack: [dyn]i64 = [];
+    stack.push(a);
+    seen.insert(a);
+    while stack.len > 0 {
+        let x = stack.pop().unwrap();
+        if x == b {
+            return true;
+        }
+        for e in edges.iter() {
+            if !e.undecided && e.from == x && !seen.contains(&e.to) {
+                seen.insert(e.to);
+                stack.push(e.to);
+            }
+        }
+    }
+    false
+}
+
+/// The raw dump of `p` at hook `at` (hirio's format, as klc's
+/// `dump-hir --raw` prints it, without klc's tail: the drops' builder
+/// inputs and the diagnostics).
+fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64) -> String {
+    var files: [dyn]hirio.FileRec = [];
+    for f in src.files.iter() {
+        files.push(hirio.FileRec { base: f.base, len: f.text.len, fnv: dump.fnv(f.text[..]), path: f.path.clone() });
+    }
+    let pc = p.tys.proj_seen;
+    var d = hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: false, lib: false, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() };
+    var out: String = [];
+    hirio.write(&out, &d);
+    out
+}
+
+/// `klk build ... --emit-ll FILE`.
+pub fn build(args: []const str) {
+    var target = "klausscpu-linux";
+    var mmio: Option<str> = None;
+    var file: Option<str> = None;
+    var out_path: Option<str> = None;
+    var emit_ll = false;
+    var keep_going = false;
+    var dump_at = "";
+    var lib: Option<str> = os.getenv("KLK_LIB");
+    var i = 2;
+    while i < args.len {
+        let a = args[i];
+        if a == "--emit-ll" {
+            emit_ll = true;
+        } else if a == "--keep-going" {
+            keep_going = true;
+        } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" {
+            i += 1;
+            if i >= args.len {
+                usage();
+            }
+            if a == "--target" {
+                target = args[i];
+            } else if a == "--mmio" {
+                mmio = Some(args[i]);
+            } else if a == "--libdir" {
+                lib = Some(args[i]);
+            } else if a == "-o" {
+                out_path = Some(args[i]);
+            } else {
+                dump_at = args[i];
+            }
+        } else if a.len > 0 && a[0] == '-' {
+            os.eprint(format("klk build: unknown option `", a, "`\n", USAGE));
+            os.exit(2);
+        } else {
+            file = Some(a);
+        }
+        i += 1;
+    }
+    if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
+        usage();
+    }
+    if dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D" {
+        usage();
+    }
+    if !emit_ll && dump_at == "" {
+        // (driver.rs's clang and lld steps are SH3e's build.kl.)
+        os.eprint("klk build: only --emit-ll (or --dump-at) so far: the clang and lld steps are SH3e's\n");
+        os.exit(2);
+    }
+    let Some(path) = file else { usage() };
+    let m = match mmio {
+        Some(x) => x,
+        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
+    };
+    let text = match paths.read_to_string(path) {
+        Ok(t) => t,
+        Err(why) => {
+            os.eprint(format("error: klk: can't read ", path, ": ", why, "\n"));
+            os.exit(1);
+        }
+    };
+    let libdir = format(lib.unwrap_or("lib"));
+    let rt_path = match os.getenv("KLK_RUNTIME") {
+        Some(r) => format(r),
+        None => format(libdir, "/../runtime/klrt.c"),
+    };
+    let klrt = match paths.read_to_string(rt_path[..]) {
+        Ok(t) => t,
+        Err(why) => {
+            os.eprint(format("klk: can't read the runtime ", rt_path, ": ", why, "\n"));
+            os.exit(2);
+        }
+    };
+    // The front end and the checker (as `klk dump-hir`).
+    var src = Source.new();
+    src.add(format(path), text);
+    var diags = Diags.new();
+    var sy = Syms.new();
+    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    if let Err(why) = modules.check_lib(&env) {
+        os.eprint(format(why, "\n"));
+        os.exit(2);
+    }
+    var tree = ast.Ast.new();
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+    let l = modules.load_files(env, &src, &diags, &sy, &tree);
+    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: false, c_library: false };
+    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
+    var ck = check.check(c, take(&diags), take(&src));
+    var why = Why.new();
+    // (Pending functions' diagnostics were taken out; what is left is the
+    // checked part's.)
+    let ds = take(&ck.diags);
+    let csrc = take(&ck.src);
+    if ds.has_errors() {
+        os.eprint(ds.render_all(&csrc));
+        os.exit(1);
+    }
+    let n_diags = ds.list.len;
+    let b = bridge(ck, &why);
+    var p = b.prog;
+    stop(&why, keep_going);
+    if dump_at == "B" {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        write_out(out_path, raw(p, &csrc, "B", target, m, n_diags));
+        return;
+    }
+    // The drops (SH3b): hoist, exits, plans, apply.
+    var nreg = 0;
+    drops.QUIET = true;
+    p = drops.run(p, &nreg);
+    let dw = take(&drops.PEND_WHY);
+    for w in dw.iter() {
+        why.add("drops", w[..]);
+    }
+    stop(&why, keep_going);
+    if dump_at == "C" {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        write_out(out_path, raw(p, &csrc, "C", target, m, n_diags));
+        return;
+    }
+    // Mono (SH3c).
+    mono.BUILD_CAP = 20000;
+    let r = mono.run(p, false);
+    if r.pending.len > 0 {
+        why.add("mono", r.pending[..]);
+    }
+    if r.diags.list.len > 0 && !why.any() {
+        os.eprint(r.diags.render_all(&csrc));
+    }
+    if r.diags.has_errors() || !r.reached {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        if keep_going {
+            os.eprint(r.diags.render_all(&csrc));
+        }
+        os.exit(1);
+    }
+    // A function the checker left pending, reached (or an instance of
+    // one): refused.
+    var pset: collections.HashMap<i64, String> = collections.HashMap.new();
+    for k in 0..b.pend_ids.len {
+        pset.insert(b.pend_ids[k], b.pend_why[k].clone());
+    }
+    let q = &r.prog;
+    for id in 0..q.funcs.len {
+        if !(id < q.reached.len && q.reached[id]) {
+            continue;
+        }
+        var t = id;
+        if let Some(fi) = q.funcs[id].inst {
+            t = fi.tm;
+        }
+        if let Some(w) = pset.get(&t) {
+            why.add(if keep_going { "reached" } else { "check" }, w[..]);
+        }
+    }
+    stop(&why, keep_going);
+    if dump_at == "D" {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        write_out(out_path, raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len));
+        return;
+    }
+    // The lowering (SH3d).
+    let before = lower.PENDED;
+    let ir = lower.lower(r.prog, csrc, target, false);
+    if lower.PENDED > before {
+        why.add("lower", "sh4b");
+    }
+    if why.any() {
+        // (`--keep-going` ends here too: a report, no IR.)
+        why.say();
+        os.exit(3);
+    }
+    write_out(out_path, ir);
+}
+
+/// A refusal (exit 3), unless `--keep-going` (a report of how far klk
+/// gets: every stage runs, a pending function a bodiless stand-in, and
+/// the refusal comes at the end, with every stage's reasons).
+fn stop(why: *const Why, keep_going: bool) {
+    if why.any() && !keep_going {
+        why.say();
+        os.exit(3);
+    }
+}
+
+fn write_out(path: Option<str>, s: String) {
+    match path {
+        Some(x) if x != "-" => {
+            if let Err(e) = os.write_file(x, s[..]) {
+                os.eprint(format("klk build: can't write ", x, ": ", e, "\n"));
+                os.exit(1);
+            }
+        }
+        _ => print(s),
+    }
+}
+
+test fn admitting_finds_plain_view_type_arguments() {
+    var p = Program.new(Tys.new(), hir.Hir.new());
+    let none: [dyn]i64 = [];
+    let al = p.hir.list(none[..]);
+    let sv: [1]i64 = [types.STR];
+    let ts = p.tys.list(sv[..]);
+    let call = p.hir.expr(hir.ExprKind.Call(0, ts, al, 0), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(admitting(&p, call, false));
+    let i = p.tys.int(types.IntTy.I64);
+    let iv: [1]i64 = [i];
+    let ti = p.tys.list(iv[..]);
+    let plain = p.hir.expr(hir.ExprKind.FuncRef(0, ti), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(!admitting(&p, plain, false));
+    let uv: [1]i64 = [types.UNIT];
+    let tu = p.tys.list(uv[..]);
+    let unit = p.hir.expr(hir.ExprKind.FuncRef(0, tu), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(admitting(&p, unit, false));
+}
