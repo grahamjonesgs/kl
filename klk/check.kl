@@ -10055,26 +10055,8 @@ impl Ck {
             }
             return self.mk(hir.ExprKind.Reserve(recv, n), types.UNIT, span);
         }
-        if m == "insert" || m == "remove" || m == "swap_remove" {
-            // `indexed_dyn_method`: the arguments first; an error in one is
-            // the call's.
-            let a = self.ids_at(args, 0);
-            let d = Dest { kind: DestKind.Arg, a: format(shown, ".", m), b: format("index"), ty: 0 };
-            let i = self.expr_into(a, types.I64, d);
-            var bad = self.g.tys.contains_error(self.ty_of(i));
-            if m == "insert" {
-                let v = self.expr_as(self.ids_at(args, 1), elem);
-                bad = bad || self.g.tys.contains_error(self.ty_of(v));
-            }
-            if bad {
-                return self.err(span);
-            }
-            // (The helpers' calls: c's.)
-            self.pending("c");
-            return self.err(span);
-        }
-        // (lib/slice.kl's generic helpers: c's.)
-        self.pend_args("c", args, span)
+        // lib/slice.kl's generic helpers (dyn_methods.rs).
+        self.dyn_helper(m[..], name, recv, elem, shown[..], args, span)
     }
 }
 
@@ -18177,6 +18159,193 @@ impl Ck {
             }
         }
         out
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: a `[dyn]`'s methods through lib/slice.kl (dyn_methods.rs) ----
+
+    /// `targs_ok_at`: library function `fid`'s type arguments, judged as at
+    /// a call of it.
+    fn targs_ok_lib(var self, fid: i64, gens: []const i64, targs: []const i64, span: Span) -> bool {
+        self.admit_live = Some(fid);
+        let ok = self.targs_ok(gens, targs, span);
+        self.admit_live = None;
+        ok
+    }
+
+    /// The call of helper `fid` with `targs` and `vals`.
+    fn helper_call(var self, fid: i64, gens: []const i64, targs: []const i64, vals: []const i64, span: Span) -> i64 {
+        let ret = self.subst_all(self.g.funcs[fid].ret, gens, targs);
+        let tl = self.g.tys.list(targs);
+        let vl = self.hir.list(vals);
+        let cid = self.call_id();
+        self.mk(hir.ExprKind.Call(fid, tl, vl, cid), ret, span)
+    }
+
+    /// `dyn_method`'s helpers: `pop`, `truncate`, `clear`, `extend`,
+    /// `extend_from_slice`, `insert`, `remove` and `swap_remove` of a
+    /// `[dyn]` (`recv`: a writable view of it).
+    fn dyn_helper(var self, m: str, name: ast.Ident, recv: i64, elem: i64, shown: str, args: ast.List, span: Span) -> i64 {
+        let h = if m == "truncate" || m == "clear" { "truncate" } else if m == "insert" { "rotate_in" } else { m };
+        let k = self.g.intern(format("$slice.", h)[..]);
+        let fid = *self.g.func_ids.get(&k).unwrap();
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        if m == "pop" {
+            if !self.targs_ok_lib(fid, gens[..], [elem][..], span) {
+                return self.err(span);
+            }
+            return self.helper_call(fid, gens[..], [elem][..], [recv][..], span);
+        }
+        if m == "truncate" || m == "clear" {
+            var n = 0;
+            if m == "clear" {
+                n = self.mk(hir.ExprKind.Int(0), types.I64, span);
+            } else {
+                let d = Dest { kind: DestKind.Arg, a: format(shown, ".truncate"), b: format("len"), ty: 0 };
+                n = self.expr_into(self.ids_at(args, 0), types.I64, d);
+                if self.g.tys.contains_error(self.ty_of(n)) {
+                    return self.err(span);
+                }
+            }
+            if !self.targs_ok_lib(fid, gens[..], [elem][..], span) {
+                return self.err(span);
+            }
+            return self.helper_call(fid, gens[..], [elem][..], [recv, n][..], span);
+        }
+        if m == "extend" {
+            let a0 = self.ids_at(args, 0);
+            let it = self.expr(a0, None);
+            let itt = self.ty_of(it);
+            if self.g.tys.contains_error(itt) || self.g.tys.is_flexible(itt) {
+                return self.err(span);
+            }
+            // A `[dyn]T` or `box []T` itself: its `into_iter()`.
+            let owner = match self.g.tys.ty(itt) {
+                Type.Dyn(_) => true,
+                Type.Slice(_, View.Own) => true,
+                _ => false,
+            };
+            if owner {
+                let a0s = self.ast_span(a0);
+                let text = self.text_or(a0s, "xs");
+                let ts = self.show(itt);
+                self.diags.push(
+                    Diag.error(a0s, format("`extend` takes an iterator, and this is ", types.a_code(ts[..])))
+                    .help(format("give its elements with `", text, ".into_iter()`, or clones of a slice's with `extend_from_slice`")),
+                );
+                return self.err(span);
+            }
+            if !self.targs_ok_lib(fid, gens[..], [elem, itt][..], span) || !self.check_bounds(fid, [elem, itt][..], self.ast_span(a0)) {
+                return self.err(span);
+            }
+            return self.helper_call(fid, gens[..], [elem, itt][..], [recv, it][..], span);
+        }
+        if m == "extend_from_slice" {
+            let want = self.g.tys.mk(Type.Slice(elem, View.Const));
+            let d = Dest { kind: DestKind.Arg, a: format(shown, ".extend_from_slice"), b: format("other"), ty: 0 };
+            let xs = self.expr_into(self.ids_at(args, 0), want, d);
+            if self.g.tys.contains_error(self.ty_of(xs)) {
+                return self.err(span);
+            }
+            if !self.targs_ok_lib(fid, gens[..], [elem][..], span) {
+                return self.err(span);
+            }
+            let os = self.g.os_module().is_some();
+            if self.g.tys.satisfies(elem, types.CLONE, os).is_err() {
+                let es = self.show(elem);
+                self.diags.push(
+                    Diag.error(name.span, format("`extend_from_slice` appends clones, and `", es, "` isn't `Clone`"))
+                    .help(format("move the elements in instead: `v.extend(w.into_iter())`")),
+                );
+                return self.err(span);
+            }
+            return self.helper_call(fid, gens[..], [elem][..], [recv, xs][..], span);
+        }
+        self.indexed_dyn_method(m, fid, gens[..], name, recv, elem, shown, args, span)
+    }
+
+    /// `indexed_dyn_method`: `insert`, `remove`, `swap_remove`: `{ let p =
+    /// &v; let i = INDEX; (let x = VALUE;) let n = p.len; if !(0 <= i && i
+    /// <(=) n) { panic(..) } ... }`, the index checked after the arguments.
+    fn indexed_dyn_method(var self, m: str, fid: i64, gens: []const i64, name: ast.Ident, recv: i64, elem: i64, shown: str, args: ast.List, span: Span) -> i64 {
+        let pt = self.ty_of(recv);
+        let dt = self.g.tys.mk(Type.Dyn(elem));
+        let d = Dest { kind: DestKind.Arg, a: format(shown, ".", m), b: format("index"), ty: 0 };
+        let i = self.expr_into(self.ids_at(args, 0), types.I64, d);
+        var x = -1;
+        if m == "insert" {
+            x = self.expr_as(self.ids_at(args, 1), elem);
+        }
+        if self.g.tys.contains_error(self.ty_of(i)) || (x >= 0 && self.g.tys.contains_error(self.ty_of(x))) {
+            return self.err(span);
+        }
+        let ok = if m == "insert" { self.targs_ok_lib(fid, gens, [elem][..], span) } else { true };
+        if !ok {
+            return self.err(span);
+        }
+        let pl = self.declare_hidden("vec$", pt, false, span);
+        let il = self.declare_hidden("index$", types.I64, false, span);
+        let nl = self.declare_hidden("len$", types.I64, false, span);
+        var stmts: [dyn]i64 = [];
+        stmts.push(self.hir.stmt(hir.Stmt.Let(pl, recv)));
+        stmts.push(self.hir.stmt(hir.Stmt.Let(il, i)));
+        var xl = -1;
+        if x >= 0 {
+            xl = self.declare_hidden("insert.value$", elem, false, self.ast_span(self.ids_at(args, 1)));
+            stmts.push(self.hir.stmt(hir.Stmt.Let(xl, x)));
+        }
+        let p1 = self.mk(hir.ExprKind.Local(pl), pt, span);
+        let d1 = self.mk(hir.ExprKind.Deref(p1), dt, span);
+        let len = self.mk(hir.ExprKind.Len(d1), types.I64, span);
+        stmts.push(self.hir.stmt(hir.Stmt.Let(nl, len)));
+        let below = if m == "insert" { ast.BinOp.Le } else { ast.BinOp.Lt };
+        let zero = self.mk(hir.ExprKind.Int(0), types.I64, span);
+        let i1 = self.mk(hir.ExprKind.Local(il), types.I64, span);
+        let lo = self.mk(hir.ExprKind.Binary(ast.BinOp.Le, zero, i1), types.BOOL, span);
+        let i2 = self.mk(hir.ExprKind.Local(il), types.I64, span);
+        let n1 = self.mk(hir.ExprKind.Local(nl), types.I64, span);
+        let hi = self.mk(hir.ExprKind.Binary(below, i2, n1), types.BOOL, span);
+        let inside = self.mk(hir.ExprKind.Binary(ast.BinOp.LogAnd, lo, hi), types.BOOL, span);
+        let what = if m == "insert" { "insertion index" } else if m == "remove" { "removal index" } else { "swap_remove index" };
+        let rel = if m == "insert" { "<=" } else { "<" };
+        let s1 = format(what, " (is ");
+        let m1 = self.mk(hir.ExprKind.Str(self.hir.str(s1[..])), types.STR, name.span);
+        let i3 = self.mk(hir.ExprKind.Local(il), types.I64, span);
+        let s2 = format(") should be ", rel, " len (is ");
+        let m2 = self.mk(hir.ExprKind.Str(self.hir.str(s2[..])), types.STR, name.span);
+        let n2 = self.mk(hir.ExprKind.Local(nl), types.I64, span);
+        let m3 = self.mk(hir.ExprKind.Str(self.hir.str(")")), types.STR, name.span);
+        let parts = self.hir.list([m1, i3, m2, n2, m3][..]);
+        let panic = self.mk(hir.ExprKind.Print(parts, hir.PrintTo.Panic(0)), types.NEVER, name.span);
+        let ps = self.hir.stmt(hir.Stmt.Expr(panic));
+        let tl = self.hir.list([ps][..]);
+        let then = self.hir.block(tl, None, types.NEVER);
+        let outside = self.mk(hir.ExprKind.Unary(ast.UnOp.Not, inside), types.BOOL, span);
+        let iff = self.mk(hir.ExprKind.If(outside, then, None), types.UNIT, span);
+        stmts.push(self.hir.stmt(hir.Stmt.Expr(iff)));
+        var tail = 0;
+        if xl >= 0 {
+            let p2 = self.mk(hir.ExprKind.Local(pl), pt, span);
+            let xv = self.mk(hir.ExprKind.Local(xl), elem, span);
+            let al = self.hir.list([xv][..]);
+            let app = self.mk(hir.ExprKind.Append(p2, al), types.UNIT, span);
+            stmts.push(self.hir.stmt(hir.Stmt.Expr(app)));
+            let p3 = self.mk(hir.ExprKind.Local(pl), pt, span);
+            let d3 = self.mk(hir.ExprKind.Deref(p3), dt, span);
+            let st = self.g.tys.mk(Type.Slice(elem, View.Mut));
+            let sl = self.mk(hir.ExprKind.Slice(d3, None, None, false), st, span);
+            let i4 = self.mk(hir.ExprKind.Local(il), types.I64, span);
+            tail = self.helper_call(fid, gens, [elem][..], [sl, i4][..], span);
+        } else {
+            let p4 = self.mk(hir.ExprKind.Local(pl), pt, span);
+            let i5 = self.mk(hir.ExprKind.Local(il), types.I64, span);
+            tail = self.helper_call(fid, gens, [elem][..], [p4, i5][..], span);
+        }
+        let ty = self.ty_of(tail);
+        let sl2 = self.hir.list(stmts[..]);
+        let blk = self.hir.block(sl2, Some(tail), ty);
+        self.mk(hir.ExprKind.Block(blk), ty, span)
     }
 }
 
