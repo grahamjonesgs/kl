@@ -1221,6 +1221,14 @@ MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b a
 - **Observations, for SH3/SH5:** the admission marks klk makes (`lt2u_mark`) aren't seen by the
   oracle (mutant O survives); the expansion edges aren't made, so SH3e1's "klc refuses, klk builds"
   list (expansion errors) may grow as more programs reach `klk build`.
+- **The fix check's MINOR and g5's difference (SH2c2b-fix-3):** the baseline's keys are
+  readable (`c INPUT|TARGET|"NAME"`, `d INPUT|TARGET d=N`), and `--write-pend-baseline` lists
+  the lines it adds and removes, so a rewrite shows in the diff and the log (45 KB). g5's one hir
+  difference dates from f97f1bc: a guide mutant whose `let total = prices.into_iter()...`, a global
+  with `prices` unknown, pended d where klc's tag is c. klk's `D_METHODS` pend now skips a
+  receiver already refused (`{error}`), as klc goes on after the error: that input, its reduced
+  form and the same call in a function are equal to klc. The baseline was rewritten at this
+  klk: c 86, d 11,387, unchanged.
 - **The gate:** targeted: the oracle on the new inputs (edge/sh2c2b_*, tests/fail/sh2c2b_pip),
   all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
   at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
@@ -1332,9 +1340,10 @@ types.kl, pipeline.kl), klc untouched.
   The hir form's tags gate these moves. The baseline was rewritten at 55f7b83: c 52, d 11,393. The
   review's probes (edge/sh2c2b_*, tests/fail/sh2c2b_pip) are equal at 55f7b83 in all forms; 2 of
   their functions still pend c.
-  Lowered at each step since: c 34, d 11,393 at 05178ea.
+  Lowered at each step since: c 34, d 11,393 at 05178ea. After merging SH2c2b-fix-3 (readable
+  keys, the `{error}`-receiver fix), it was rewritten at the merge with the same counts.
 - **The oracle:** the full gate was queued under the lock at 17:52 behind other sweeps; its klk was
-  replaced with each step's while it waited, and is 05178ea's (SH2c2c-10, HEAD file):
+  replaced with each step's while it waited, and is the SH2c2b-fix-3 merge's (HEAD file):
   ~/.cache/kl-sh2-tmp/sh2c2c/g1/full.log (DONE holds the exit code).
 
 ## 20. SH3a0 as built (2026-12-09)

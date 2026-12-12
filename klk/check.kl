@@ -9494,7 +9494,10 @@ impl Ck {
                     return self.dyn_method(d, elem, bspan, m, args, span);
                 }
             }
-            if str_in(D_METHODS[..], mname[..]) {
+            // (Not on a receiver already refused, `{error}`: klc reports
+            // the error and goes on; g5's guide mutant, a global's
+            // `prices.into_iter()` with `prices` unknown.)
+            if str_in(D_METHODS[..], mname[..]) && dt != types.ERROR {
                 return self.pend_args("d", args, span);
             }
         }
