@@ -767,6 +767,10 @@ def build(a):
                 return k, 'known', BUILD_KNOWN[os.path.relpath(p, REPO)]
             return k, 'klk failed', q.stderr[-400:]
         if q.stdout == r.stdout:
+            if a.bparts:
+                d = bparts(p, o, cwd)
+                if d:
+                    return k, 'B parts differ', d
             if a.exe:
                 return k, *exe(p, o, k)
             return k, 'identical', None
@@ -776,6 +780,25 @@ def build(a):
             open(b + '.klk.ll', 'wb').write(q.stdout)
         errs, _ = check_ir(r.stdout.decode(errors='replace'), q.stdout.decode(errors='replace'))
         return k, 'differ', errs[:6]
+
+    def bparts(p, o, cwd):
+        """E4's partial B gate (SH3e1's built review): the parts of hook B's
+        dump that the bridge makes and that pending library functions don't
+        shift (`main`, `lazy`, `drop_hidden`, the texts, `f8`, `t_outlives`,
+        the type spans, `admitted`, the tests): the lines klc's and klk's
+        dumps hold that start with these words. (`last_call_id`, `may_grow`
+        and `static_edges` wait for SH2d and for nothing to pend.)"""
+        r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', 'B', os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
+        q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '-o', '-'] + o + [os.path.basename(p)],
+                           cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
+        if r.returncode != 0 or q.returncode != 0:
+            return [f'B dump: klc {r.returncode}, klk {q.returncode}', q.stderr.decode(errors='replace')[-300:]]
+        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test')
+        pick = lambda t: [l for l in t.decode(errors='replace').split('\n') if l.split(' ', 1)[0] in words]
+        x, y = pick(r.stdout), pick(q.stdout)
+        if x == y:
+            return None
+        return [f'B parts: klc {len(x)} lines, klk {len(y)}'] + [f'klc: {u[:200]}  klk: {v[:200]}' for u, v in zip(x, y) if u != v][:4]
 
     def exe(p, o, k):
         """Both compilers' executables (`klc build` and `klk build` with the
@@ -829,15 +852,15 @@ def build(a):
                 first[f'{x[0][0]} {x[0][1]}'] += 1
                 for st, rs, n in x:
                     reasons[f'{st} {rs}'] += 1
-            elif what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)'):
+            elif what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)', 'B parts differ'):
                 bad.append((jobs[k], what, x))
             elif what == 'known':
                 print('  known:', os.path.relpath(jobs[k][0], REPO), x)
             elif what.startswith('klc refuses, klk builds'):
                 superset[os.path.dirname(os.path.relpath(jobs[k][0], REPO))] += 1
-    ident = tally["identical"] + tally["exe: differ"] + tally["exe: klk failed"] + tally["identical (IR; klc build failed)"] + tally["identical (IR; --checked not built)"] + tally["identical (IR; both builds fail)"]
+    ident = tally["identical"] + tally["exe: differ"] + tally["exe: klk failed"] + tally["identical (IR; klc build failed)"] + tally["identical (IR; --checked not built)"] + tally["identical (IR; both builds fail)"] + tally["B parts differ"]
     print(f'{len(jobs)} programs x targets: byte-identical IR {ident}, differ {tally["differ"]}, '
-          f'klk refused {tally["refused"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
+          f'B parts differ {tally["B parts differ"]}, klk refused {tally["refused"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
           f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds (checks not ported)"]}; '
           f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
     if a.exe:
@@ -1974,6 +1997,7 @@ def main():
     s.add_argument('files', nargs='*')
     s = sub.add_parser('build')
     s.add_argument('--exe', action='store_true', help="also the executables, byte for byte, where the IR is identical")
+    s.add_argument('--bparts', action='store_true', help="also hook B's bridge-made parts (E4's partial B gate), where the IR is identical")
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
     s.add_argument('--every', type=int, default=1)

@@ -30,7 +30,7 @@ use ast;
 use modules;
 use merge;
 use types;
-use hir.{Program, Func, DropHidden, SrcText, GrowEdge, TOutlive};
+use hir.{Program, Func, DropHidden, GrowEdge, TOutlive};
 use types.{Tys};
 use hir;
 use names;
@@ -283,9 +283,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     for m in 0..g.mods.list.len {
         p.drop_hidden.push(DropHidden { base: g.mods.list[m].base, hidden: g.hides_prelude(m, "drop") });
-    }
-    for f in c.src.files.iter() {
-        p.texts.push(SrcText { base: f.base, text: f.text.clone() });
     }
     for id in 0..g.funcs.len {
         if g.funcs[id].t_outlives.len > 0 {
@@ -763,6 +760,11 @@ fn run_cmd(args: []const str, test: bool) {
     let n_diags = ds.list.len;
     let b = bridge(ck, &why);
     var p = b.prog;
+    // The source texts (check.rs's `texts`; the checker's `Source`, taken
+    // above: SH3e1's built review, NIT 2).
+    for f in csrc.files.iter() {
+        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+    }
     // `--lib`'s header (cheader.rs), from the checked program.
     var header: String = [];
     if c_lib {
