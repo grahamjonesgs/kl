@@ -716,6 +716,10 @@ def build(a):
     `pending STAGE REASON` lines are counted; klk must not fail (exit 1)
     where klc builds. `--test` and `--lib` programs are not klk build's
     (no `--test`, no C header yet)."""
+    # klk build runs --pinned (SH4's library pin): klk/libpin.kl must be
+    # the library's.
+    if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
+        sys.exit(2)
     jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
@@ -734,7 +738,7 @@ def build(a):
         except subprocess.TimeoutExpired:
             return k, 'klc timed out', None
         try:
-            q = subprocess.run([a.klk, 'build', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
+            q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
                                + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
         except subprocess.TimeoutExpired:
             return k, 'klk timed out', None
@@ -773,7 +777,7 @@ def build(a):
         cwd = os.path.dirname(p)
         x1, x2 = os.path.join(tmp, f'{k}.klc'), os.path.join(tmp, f'{k}.klk')
         r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
-        q = subprocess.run([a.klk, 'build', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
+        q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
                            cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
         if r.returncode != 0:
             # (A program whose IR links nothing it calls: clang fails for

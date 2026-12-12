@@ -21,6 +21,7 @@ use paths.{Read};
 use symtab.{Syms};
 use os;
 use process;
+use libpin;
 
 /// klc's built-in libraries, in its order (driver.rs's LIBRARIES).
 let LIBRARY_NAMES: [19]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "iter", "fixed", "ops", "num", "cmp"];
@@ -163,6 +164,38 @@ pub fn check_lib(env: *const Env) -> Result<(), String> {
     }
     check_one(env, "prelude")?;
     check_one(env, "slice")
+}
+
+/// SH4's library pin (OPEN_ITEMS §1h item 18; klk/libpin.kl): every library
+/// file klk reads, and the runtime's text `klrt`, are the ones klk was
+/// built with (their FNV-1a digests and sizes), so that the fixed point's
+/// stage 2 and stage 3 read the same library. (klc embeds its library;
+/// Kl has no `include_str` yet.)
+pub fn check_pin(env: *const Env, klrt: str) -> Result<(), String> {
+    for i in 0..libpin.FILES.len {
+        let p = paths.join(env.lib[..], libpin.FILES[i]);
+        let t = match os.read_file(p[..]) {
+            Ok(t) => t,
+            Err(e) => return Err(format("klk: can't read klc's library ", p, ": ", paths.os_error(e))),
+        };
+        if t.len != libpin.SIZES[i] || fnv(t[..]) != libpin.DIGESTS[i] {
+            return Err(format("klk: ", p, " isn't the library file this klk was built with (--pinned: klk/libpin.kl pins each one)\n  = help: give the library klk was built from with --libdir, or rebuild klk after klk/tools/libpin.py"));
+        }
+    }
+    if klrt.len != libpin.KLRT_SIZE || fnv(klrt) != libpin.KLRT_DIGEST {
+        return Err(format("klk: the runtime's klrt.c isn't the one this klk was built with (--pinned: klk/libpin.kl pins it)\n  = help: give the library klk was built from with --libdir (its ../runtime/klrt.c), or KLK_RUNTIME"));
+    }
+    Ok(())
+}
+
+/// FNV-1a, 64 bits (dump.kl's, which uses this module).
+fn fnv(bytes: str) -> u64 {
+    var h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h = h ^ b as u64;
+        h = h * 0x0000_0100_0000_01b3;
+    }
+    h
 }
 
 fn check_one(env: *const Env, name: str) -> Result<(), String> {

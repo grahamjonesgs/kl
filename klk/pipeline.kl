@@ -73,7 +73,7 @@ impl Why {
     }
 }
 
-let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] --emit-ll [--dump-at B|C|D] [--keep-going] [-o OUT] FILE\n";
+let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -453,6 +453,7 @@ pub fn build_cmd(args: []const str) {
     var opt = -1;
     var leak_check = false;
     var c_lib = false;
+    var pinned = os.getenv("KLK_PINNED").is_some();
     var c_files: [dyn]String = [];
     var libs: [dyn]String = [];
     var i = 2;
@@ -464,6 +465,8 @@ pub fn build_cmd(args: []const str) {
             opt = (a[2] - '0') as i64;
         } else if a == "--leak-check" {
             leak_check = true;
+        } else if a == "--pinned" {
+            pinned = true;
         } else if a == "--lib" {
             c_lib = true;
         } else if a == "--checked" || a == "-g" {
@@ -558,6 +561,12 @@ pub fn build_cmd(args: []const str) {
     var diags = Diags.new();
     var sy = Syms.new();
     let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    if pinned {
+        if let Err(why) = modules.check_pin(&env, klrt[..]) {
+            os.eprint(format(why, "\n"));
+            os.exit(2);
+        }
+    }
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
