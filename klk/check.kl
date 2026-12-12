@@ -7777,9 +7777,8 @@ impl Ck {
             return self.err(span);
         }
         // Its values are printed inside a message (ops.rs).
-        if self.g.tys.printable_inside(at).is_err() {
-            // (`missing_bound`: generic.rs, c's.)
-            self.pending("c");
+        if let Err(w) = self.g.tys.printable_inside(at) {
+            self.missing_bound(w, format("`", name, "`")[..], at, span);
             return self.err(span);
         }
         if at == types.NEVER || bt == types.NEVER {
@@ -10928,8 +10927,19 @@ impl Ck {
                     .help(format("implement `Clone` for `", base, "`, or lend the value (a view, `*T`) instead of copying it")));
                 return self.err(span);
             }
-            Err(types.Why.Bound(_, _)) | Err(types.Why.BoundInst(_, _)) | Err(types.Why.ImplBound(_, _, _)) => {
-                // (`missing_bound`, `impl_bound_text`: c's.)
+            Err(types.Why.Bound(q, b)) => {
+                self.missing_bound(types.Why.Bound(q, b), "`clone`", t, aspan);
+                return self.err(span);
+            }
+            // An `impl`'s bounds unmet (milestone W).
+            Err(types.Why.ImplBound(i, q, b)) => {
+                let shown = self.show(t);
+                let note = self.impl_bound_text(i, q, b, t);
+                self.diags.push(Diag.error(aspan, format("`clone` can't copy ", types.a_code(shown[..]), ": it isn't `Clone`")).note(None, note));
+                return self.err(span);
+            }
+            Err(types.Why.BoundInst(_, _)) => {
+                // (klc's `clone` doesn't refuse it: not seen; c's.)
                 self.pending("c");
                 return self.err(span);
             }
@@ -20759,6 +20769,17 @@ impl Ck {
 }
 
 impl Ck {
+    /// klc's `missing_bound`: `op` (its text) needs a bound type `t` lacks.
+    fn missing_bound(var self, w: types.Why, op: str, t: i64, span: Span) {
+        let shown = self.show(t);
+        let what = if starts_with(op, "`==`") || starts_with(op, "`!=`") || starts_with(op, "`<") || starts_with(op, "`>") || starts_with(op, "`assert") {
+            format(op, " on two values of type `", shown, "`")
+        } else {
+            format(op, " of ", types.a_type(format("`", shown, "`")[..]))
+        };
+        self.require(w, what[..], span);
+    }
+
     /// `equality`'s error: `==` on a type parameter without `PartialEq`
     /// (`missing_bound`), or an `impl`'s bounds unmet; `ord`, `binary`'s:
     /// `<` without `PartialOrd`.
