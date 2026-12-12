@@ -6863,6 +6863,217 @@ fn word_byte(c: u8) -> bool {
 }
 
 impl Ck {
+    // ---- SH2d: `into_iter`, `iter`, `iter_mut`, `bytes` (iter_for.rs) ----
+
+    /// `into_iter_call` and `views_method`'s `iter`, `iter_mut` and
+    /// `bytes`; None: not one of these (pends, the rest being d's).
+    fn seq_method(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> Option<i64> {
+        let m = format(self.text(name.name));
+        let bt = self.ty_of(b);
+        if m == "into_iter" {
+            return self.into_iter_call(b, bt, bspan, name, args, span);
+        }
+        if !(m == "iter" || m == "iter_mut" || m == "bytes") || self.g.tys.contains_error(bt) || self.g.tys.is_flexible(bt) {
+            return None;
+        }
+        let iter_of = self.lib_fn("$iter.iter_of")?;
+        if args.len > 0 {
+            let d = Diag.error(span, format("`", m, "` takes no arguments, but ", args.len, " ", was_were(args.len), " given"));
+            return Some(self.seq_fail(d, args, span));
+        }
+        // What a view of the receiver reaches (`v.iter()` on a `*[dyn]T`).
+        var ct = bt;
+        while true {
+            match self.g.tys.ty(ct) {
+                Type.Ptr(x, View.Mut) => ct = x,
+                Type.Ptr(x, View.Const) => ct = x,
+                _ => break,
+            }
+        }
+        if m == "bytes" {
+            if ct != types.STR && ct != types.STRING {
+                return None;
+            }
+            let fid = self.lib_fn("$iter.Bytes::of")?;
+            let recv = self.deref_all(b, bspan);
+            let arg = self.fit(recv, types.STR, bspan, Dest { kind: DestKind.Arg, a: format("bytes"), b: format("self"), ty: 0 });
+            if self.g.tys.contains_error(self.ty_of(arg)) {
+                return Some(self.err(span));
+            }
+            let ret = self.g.funcs[fid].ret;
+            let l = self.hir.list([arg][..]);
+            let cid = self.call_id();
+            return Some(self.mk(hir.ExprKind.Call(fid, types.NIL, l, cid), ret, span));
+        }
+        if m != "iter" && m != "iter_mut" {
+            return None;
+        }
+        var ro_slice = false;
+        let elem = match self.g.tys.ty(ct) {
+            Type.Dyn(e) => e,
+            Type.Array(e, _) => e,
+            Type.Slice(e, View.Raw) => return None,
+            Type.Slice(e, vk) => {
+                ro_slice = match vk {
+                    View.Const => true,
+                    _ => false,
+                };
+                e
+            }
+            _ => return None,
+        };
+        let writable = m == "iter_mut";
+        let fid = if writable { self.lib_fn("$iter.iter_mut_of")? } else { iter_of };
+        let is_pva = self.g.tys.is_pva(elem);
+        if writable && ro_slice {
+            let shown = self.show(bt);
+            let d = Diag.error(bspan, format("`iter_mut` needs a writable sequence, and this is a read-only slice (", shown, ")"))
+                .help(format("use `iter()`, or take a writable view where it comes from"));
+            return Some(self.seq_fail(d, args, span));
+        }
+        if writable && is_pva && !self.g.tys.w2_elem(elem) {
+            let shown = self.show(elem);
+            let d = Diag.error(name.span, format("not yet: `iter_mut()` over elements that hold views (`", shown, "`)"))
+                .note(None, format("`iter_mut()` takes view structs' elements, not `str`s or elements holding writable views or trait objects: a writable view of such an element would let a write replace what other views see (plan §38.38, W2; a later step)"))
+                .help(format("loop over the indexes: `for i in 0..v.len { ... v[i] ... }`"));
+            return Some(self.seq_fail(d, args, span));
+        }
+        if is_pva && !(elem == types.STR || self.g.tys.held_target(elem)) {
+            let shown = self.show(elem);
+            let d = Diag.error(name.span, format("`iter()` would view each element, and an element `", shown, "` holds views: a view of it is a view of a view"))
+                .note(None, format("klc follows views of views only where they are a view struct's or an owner's of view structs (plan §38.29, LD241)"))
+                .help(format("loop over the indexes (`for i in 0..v.len`), or keep the elements in a view struct"));
+            return Some(self.seq_fail(d, args, span));
+        }
+        let want = self.g.tys.mk(Type.Slice(elem, if writable { View.Mut } else { View.Const }));
+        let recv = self.deref_all(b, bspan);
+        let rt = self.ty_of(recv);
+        let is_array = match self.g.tys.ty(rt) {
+            Type.Array(_, _) => true,
+            _ => false,
+        };
+        var arg = 0;
+        if is_array {
+            if writable {
+                let ok = match self.place_access(recv).kind {
+                    AccessKind.Write => true,
+                    _ => false,
+                };
+                if !ok {
+                    let shown = self.show(rt);
+                    let d = Diag.error(bspan, format("`iter_mut` needs a writable array, and this one (", shown, ") is read-only"))
+                        .help(format("declare it with `var`"));
+                    return Some(self.seq_fail(d, args, span));
+                }
+            }
+            arg = self.mk(hir.ExprKind.Slice(recv, None, None, false), want, bspan);
+        } else {
+            arg = self.fit(recv, want, bspan, Dest { kind: DestKind.Arg, a: m.clone(), b: format("self"), ty: 0 });
+        }
+        if self.g.tys.contains_error(self.ty_of(arg)) {
+            return Some(self.err(span));
+        }
+        let gens = self.g.funcs[fid].generics.clone();
+        var targs: [dyn]i64 = [];
+        targs.push(elem);
+        if !self.targs_ok(gens[..], targs[..], span) {
+            return Some(self.err(span));
+        }
+        let ret = self.subst_all(self.g.funcs[fid].ret, gens[..], targs[..]);
+        let l = self.hir.list([arg][..]);
+        let tl = self.g.tys.list(targs[..]);
+        let cid = self.call_id();
+        Some(self.mk(hir.ExprKind.Call(fid, tl, l, cid), ret, span))
+    }
+
+    /// `into_iter_call`: `v.into_iter()` on a `[dyn]T` or a `box []T`.
+    fn into_iter_call(var self, b: i64, bt: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> Option<i64> {
+        var tmpl: Option<i64> = None;
+        var elem = 0;
+        match self.g.tys.ty(bt) {
+            Type.Dyn(e) => {
+                tmpl = self.g.tys.traits.lang.into_iter;
+                elem = e;
+            }
+            Type.Slice(e, View.Own) => {
+                tmpl = self.g.tys.traits.lang.box_iter;
+                elem = e;
+            }
+            Type.Ptr(inner, vk) => {
+                let view = match vk {
+                    View.Mut => true,
+                    View.Const => true,
+                    _ => false,
+                };
+                let seq = match self.g.tys.ty(inner) {
+                    Type.Dyn(_) => true,
+                    Type.Slice(_, View.Own) => true,
+                    _ => false,
+                };
+                if !(view && seq) {
+                    return None;
+                }
+                let shown = self.show(inner);
+                let d = Diag.error(name.span, format("`into_iter` takes ", types.a_code(shown[..]), " itself, and this is a view of one"))
+                    .note(None, format("it moves the elements out, so it consumes what holds them: a view can't give them away"))
+                    .help(format("loop over the view's elements by index (`for i in 0..v.len`), or move the owner itself: `v.into_iter()` on the variable"));
+                return Some(self.seq_fail(d, args, span));
+            }
+            _ => return None,
+        }
+        let t = tmpl?;
+        if self.g.tys.lts_elem(elem) {
+            let shown = self.show(elem);
+            let v = self.text_or(bspan, "v");
+            let d = Diag.error(name.span, format("`into_iter` can't give out elements that hold views (", types.a_code(shown[..]), ")"))
+                .note(None, format("klc follows the views an owner holds only where the owner is, not through the library's iterator"))
+                .help(format("loop over views of the elements: `for x in &", v, "`"));
+            return Some(self.seq_fail(d, args, span));
+        }
+        if args.len > 0 {
+            let d = Diag.error(span, format("`into_iter` takes no arguments, but ", args.len, " ", was_were(args.len), " given"));
+            return Some(self.seq_fail(d, args, span));
+        }
+        let al = self.g.tys.list([elem][..]);
+        let id = self.g.tys.struct_instance(t, al);
+        let zero = self.mk(hir.ExprKind.Int(0), types.I64, span);
+        let il = self.hir.list([0, 1][..]);
+        let vl = self.hir.list([b, zero][..]);
+        let st = self.g.tys.mk(Type.Struct(id));
+        Some(self.mk(hir.ExprKind.StructLit(il, vl), st, span))
+    }
+
+    /// The error of a sequence method: reported, its arguments checked.
+    fn seq_fail(var self, d: Diag, args: ast.List, span: Span) -> i64 {
+        self.diags.push(d);
+        self.exprs_none(args);
+        self.err(span)
+    }
+
+    /// Each view around `x` read through (`*` until a value).
+    fn deref_all(var self, x: i64, bspan: Span) -> i64 {
+        var r = x;
+        while true {
+            match self.g.tys.ty(self.ty_of(r)) {
+                Type.Ptr(t, View.Mut) => r = self.mk(hir.ExprKind.Deref(r), t, bspan),
+                Type.Ptr(t, View.Const) => r = self.mk(hir.ExprKind.Deref(r), t, bspan),
+                _ => break,
+            }
+        }
+        r
+    }
+
+    /// A library function by key (None: its region isn't loaded).
+    fn lib_fn(var self, key: str) -> Option<i64> {
+        let k = self.g.intern(key);
+        match self.g.func_ids.get(&k) {
+            Some(f) => Some(*f),
+            None => None,
+        }
+    }
+}
+
+impl Ck {
     /// A trait object written in a signature (SH4b's).
     fn sig_has_dyn(self, f: FnDecl) -> bool {
         for i in 0..f.params.len {
@@ -11281,6 +11492,11 @@ impl Ck {
                 }
             }
             if str_in(D_METHODS[..], mname[..]) {
+                // `into_iter`, `iter`, `iter_mut`, `bytes` (SH2d,
+                // iter_for.rs); the rest are d's.
+                if let Some(x) = self.seq_method(b, bspan, m, args, span) {
+                    return x;
+                }
                 return self.pend_args("d", args, span);
             }
         }
