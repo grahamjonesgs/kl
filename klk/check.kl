@@ -217,6 +217,8 @@ pub struct Ck {
     /// `trait_fn_as_value`: a trait's method taken as a value (`settle`'s
     /// help).
     trait_fn_as_value: bool,
+    /// `j_temp`: J's `var self` methods take a temporary receiver.
+    j_temp: bool,
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
@@ -656,6 +658,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         fn_value_of: None,
         last_admit: false,
         trait_fn_as_value: false,
+        j_temp: false,
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill },
         take_arg: false,
         union_store: false,
@@ -9893,7 +9896,7 @@ impl Ck {
                     hir.ExprKind.RegRead(_) => true,
                     _ => false,
                 };
-                if mutr {
+                if mutr && !(self.j_temp && !is_reg) {
                     if is_reg {
                         self.pending("SH4b");
                         return (-1, -1, self.err(rspan));
@@ -16031,11 +16034,6 @@ impl Ck {
             return self.pend_args(if views { "c" } else { "d" }, args, span);
         }
         let var_self = (l.iterator == Some(t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (l.double_ended == Some(t) && (tmname == "nth_back" || tmname == "rfind"));
-        if var_self {
-            // (`j_temp`: a temporary for J's `var self` methods: SH2c2's.)
-            return self.pend_args("c", args, span);
-        }
-
         if t == types.DROP {
             var d = Diag.error(name.span, format("`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns"))
                 .note(None, format("calling the cleanup alone would leave the value usable, and the next `drop` would run it again"));
@@ -16133,7 +16131,10 @@ impl Ck {
             vs = self.resolved_fn(t, mi, st) != fid;
         }
         let want = self.subst_known(params[0], gens[..], known[..]);
+        // (A temporary for J's `var self` methods: `j_temp`.)
+        self.j_temp = var_self;
         let (temp, init, recv) = self.trait_receiver(b, bspan, kind, want, level, shown[..]);
+        self.j_temp = false;
         let what = format("the method `", shown, "`");
         if vs && gens.len > 0 {
             self.vs_self = Some(gens[0]);
