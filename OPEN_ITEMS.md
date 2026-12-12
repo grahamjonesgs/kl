@@ -3655,6 +3655,8 @@ decision of 2026-12-09 (as KF1), each with a regression test.
   - **the gate at 9a6392d** (= main's tree; klc-main-c6675fa, --coverage-exit, all forms): 58,005 comparisons, every form equal but KNOWN cm8000/cm12000 ast; hir 755,950 functions the same, 0 differ, 0 pending wrongly, pending SH4b 1,422, c 46,697 (319,812 at SH2b2), d 87,723; no message site missing; klk 78,291 lines, 21 tests, fmt clean;
   - **decided by Claude, for Graham** (§15): the split; `pending` keeps the earliest step given; the c and d pends listed in §15; the tags.py d tag for a call through an `Fn`-family bound (only with `{error}` in klc's HIR and the bound parameter called); a generic function used as a value checks its signature's pending step first.
 
+- **Graham's approvals, 2026-12-12:** "Approve all and go with your suggestions." Approved: every decision marked "decided by Claude, for Graham to review" in SELF_HOSTING_PLAN up to and including §16 (SH2c2a): the step splits (SH2c1/c2a/c2b), R7 (`[dyn]T`'s built-in methods stay in SH2), `sh5-own`, the oracle's pending and gating rules (§11–§16: source tags, globals, earliest step, the `Fn`-bound d tag), R6's relaxed frame budget with frame sizes left to SH4; KF2's nesting limit (16,384, scaled to the stack under a limit) and stack sizing; the language batch's LD500–LD755 (§38.35–§38.40, LD681–LD692 still deferred), including VBH's newly refused t04, p37, p41. **SH4's library question (§1h item 18):** klk's library path is pinned for the fixed point now; `include_str` later.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
