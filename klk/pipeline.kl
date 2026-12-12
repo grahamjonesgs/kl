@@ -12,7 +12,9 @@
 //! programs (SH5's view rules, `contexts`, `linux_library_uses`,
 //! `recursive_views`) are not run: klk build accepts a superset of what klc
 //! accepts until SH2d and SH5, and its IR is compared with klc's only where
-//! klc accepts.
+//! klc accepts. Not so `Program.admitted` (plainargs.rs's admissions, which
+//! the drops and the holders read): klk's checker doesn't record it, so a
+//! checked call that klc would admit is refused (`bridge sh5-admitted`).
 use os;
 use collections;
 use diag.{Diags, Source};
@@ -187,6 +189,31 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     if missing {
         why.add("bridge", "unchecked-function");
     }
+    // klc's admissions (plainargs.rs; `Program.admitted`, which the drops
+    // and the holders read: SH5's records) aren't recorded by klk's
+    // checker. It pends every call that would make one (`targs_ok`: R1's
+    // c), so none is in a checked body today; fail closed if one is
+    // (SH3e1's built review, MAJOR 1).
+    var admits = 0;
+    for k in 0..by.len {
+        if by[k].is_some() && admitting(&p, p.funcs[k].body, true) {
+            admits += 1;
+        }
+    }
+    for k in 0..c.globals_out.len {
+        if let Some(gl) = c.globals_out[k] {
+            if admitting(&p, gl.init, false) {
+                admits += 1;
+            }
+        }
+    }
+    for i in 0..admits {
+        why.add("bridge", "sh5-admitted");
+    }
+    if c.unported_irq > 0 {
+        // (check.rs's `interrupt_source`, the machine's: SH4b.)
+        why.add("check", "SH4b");
+    }
     for k in 0..c.globals_out.len {
         match c.globals_out[k] {
             Some(gl) => p.globals.push(gl.clone()),
@@ -269,6 +296,35 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     out.prog = p;
     out
+}
+
+/// Does the block (or expression) `x` hold a call or function value whose
+/// type arguments klc admits (plainargs.rs: a plain view or `()`, R1)?
+fn admitting(p: *Program, x: i64, block: bool) -> bool {
+    var order: [dyn]i64 = [];
+    if block {
+        p.hir.pre_block(x, &order);
+    } else {
+        p.hir.pre_expr(x, &order);
+    }
+    for e in order {
+        if e < 0 {
+            continue;
+        }
+        var ts = types.NIL;
+        match p.hir.exprs[e].kind {
+            hir.ExprKind.Call(_, t, _, _) => ts = t,
+            hir.ExprKind.FuncRef(_, t) => ts = t,
+            _ => continue,
+        }
+        let tl = p.tys.elems(ts);
+        for t in tl.iter() {
+            if p.tys.storable_arg(*t) != 0 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The program at hook B, and the functions in it the checker left
@@ -647,4 +703,23 @@ fn write_out(path: Option<str>, s: String) {
         }
         _ => print(s),
     }
+}
+
+test fn admitting_finds_plain_view_type_arguments() {
+    var p = Program.new(Tys.new(), hir.Hir.new());
+    let none: [dyn]i64 = [];
+    let al = p.hir.list(none[..]);
+    let sv: [1]i64 = [types.STR];
+    let ts = p.tys.list(sv[..]);
+    let call = p.hir.expr(hir.ExprKind.Call(0, ts, al, 0), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(admitting(&p, call, false));
+    let i = p.tys.int(types.IntTy.I64);
+    let iv: [1]i64 = [i];
+    let ti = p.tys.list(iv[..]);
+    let plain = p.hir.expr(hir.ExprKind.FuncRef(0, ti), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(!admitting(&p, plain, false));
+    let uv: [1]i64 = [types.UNIT];
+    let tu = p.tys.list(uv[..]);
+    let unit = p.hir.expr(hir.ExprKind.FuncRef(0, tu), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(admitting(&p, unit, false));
 }

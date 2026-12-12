@@ -1,0 +1,16 @@
+// SH3e1 review: a global whose value klk's checker leaves pending (a
+// generic function value, c), unused, and nothing else pending: klk build must
+// refuse it on the global alone (`check global-c`), not drop the global.
+fn big<T: Ord>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+
+let G: fn(u8, u8) -> u8 = big.<u8>;
+var N: i64 = 5;
+
+fn main() {
+    N += 1;
+    print(N, "\n");
+}
+
+// out: 6
