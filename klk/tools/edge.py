@@ -423,6 +423,24 @@ SH2C1_REVIEW = {
 }
 FILES.update(SH2C1_REVIEW)
 
+
+def chain(kind, n):
+    """A chain `n` links long (the parser's height limit is 16,384): `a + a
+    + ...`, `a as i64 as i64 ...`, `s.f().f()...` (the SH2c2a built review's
+    MAJOR 1: the checker's frames on 64 MB)."""
+    if kind == 'add':
+        return 'fn main() {\n    let a: i64 = 1;\n    let x = ' + ' + '.join(['a'] * n) + ';\n    print(x);\n}\n'
+    if kind == 'as':
+        return 'fn main() {\n    let a: i64 = 1;\n    let x = a' + ' as i64' * (n - 1) + ';\n    print(x);\n}\n'
+    if kind == 'call':
+        return ('struct S {\n    v: i64,\n}\n\nimpl S {\n    fn f(self) -> S {\n        S { v: self.v + 1 }\n    }\n}\n\n'
+                'fn main() {\n    let s = S { v: 0 };\n    let x = s' + '.f()' * (n - 1) + ';\n    print(x.v);\n}\n')
+    raise ValueError(kind)
+
+
+for _k in ('add', 'as', 'call'):
+    FILES[f'chain_{_k}_16384.kl'] = chain(_k, 16384)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
@@ -474,4 +492,12 @@ KNOWN = {
     # where klc's prints them (§1h item 21's family).
     ('ast', 'cm12000.kl'): "klk's AST printer: 64 MB doesn't take a 12,000-long method chain (klk parses and checks it: the hir form is equal), klc's does",
     ('ast', 'cm8000.kl'): "klk's AST printer: 64 MB doesn't take an 8,000-long method chain (klk parses and checks it: the hir form is equal), klc's does",
+    # The SH2c2a built review's MAJOR 1 (SH2c2a-fix-1): chains at the
+    # parser's height limit, which klk's checker takes on 64 MB (the hir
+    # form is equal); klk's printers of the AST forms recurse per link, as
+    # for cm12000.kl.
 }
+for _k, _what in (('add', "16,384-term `+` chain"), ('as', "16,384-long `as` chain"), ('call', "16,384-long method chain")):
+    for _form in ('ast', 'modules', 'merged'):
+        KNOWN[(_form, f'chain_{_k}_16384.kl')] = (f"klk's AST printer: 64 MB doesn't take a {_what} (klk parses and checks it: "
+                                                  "the hir form is equal), klc's does")

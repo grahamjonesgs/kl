@@ -216,11 +216,17 @@ pub struct Ck {
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
-/// into `call` or `expr` (each is called once), making the frame every
-/// level of a method chain holds their size too: called through these
-/// values, which it can't see through (Kl has no `noinline`, OPEN_ITEMS
-/// §1h 38; lower.kl's `Outlined`). SH2c2a: the SH3d1 review's
-/// cm12000.kl, a 12,000-long method chain on 64 MB.
+/// into `call`, `expr` or `infer` (each is called once), making the frame
+/// every level of a chain holds their size too (Kl has no `noinline`,
+/// OPEN_ITEMS §1h 38; lower.kl's `Outlined`). What keeps them out is that
+/// their address is taken here: a function with another use than its one
+/// call isn't inlined there, so the calls may as well go through these
+/// values. (The SH2c2a review's MINOR 1 mutants made the calls direct but
+/// kept this initialiser, so they measured nothing; with the entries gone,
+/// SH2c2a-fix-1 measured `call` 1,592 -> 2,232 B without the first three,
+/// `expr_rest` 2,664 -> 3,688 B, `field` 1,912 -> 2,248 B and `unary` 312
+/// -> 504 B without the next four, and with none of them `expr` 184 ->
+/// 1,720 B and `infer` 1,416 -> 2,584 B: as16000.kl then overflows.)
 pub struct CkOutlined {
     with_targs: fn(*Ck, i64, ast.List, Span, ast.List, Option<i64>, Span) -> i64,
     targs_value: fn(*Ck, i64, ast.List, Option<i64>, Span) -> i64,
@@ -231,6 +237,10 @@ pub struct CkOutlined {
     unary_trait: fn(*Ck, ast.UnOp, i64, Span) -> Option<i64>,
     inh_const: fn(*Ck, i64, ast.Ident, Span) -> Option<i64>,
     unary_error: fn(*Ck, ast.UnOp, str, i64, Span),
+    expr_rest: fn(*Ck, i64, Option<i64>) -> i64,
+    hint_literal: fn(*Ck, *const Option<TraitHint>, i64, i64, []const i64, *[dyn]Option<i64>) -> Option<Span>,
+    bind_rounds: fn(*Ck, []const i64, *[dyn]Option<i64>),
+    hint_fill: fn(*Ck, *const Option<TraitHint>, Option<Span>, []const i64, *[dyn]Option<i64>, ast.List, Span) -> bool,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -638,7 +648,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         form_live: None,
         fn_value_of: None,
         last_admit: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -2488,6 +2498,25 @@ impl Ck {
     }
 
     pub fn expr_inner(var self, e: i64, expected: Option<i64>) -> i64 {
+        // The kinds a long chain recurses through (`a + b + ...`, `x as T
+        // as U ...`, `x.f().g()...`) go straight to their own functions;
+        // the rest through `o.expr_rest`, kept out of line, so its spills
+        // stay out of this recursive frame (the SH2c2a review's MAJOR 1:
+        // `expr` 2,792 B made 15,000-term chains overflow 64 MB; now 184 B).
+        match self.ast_kind(e) {
+            ast.ExprKind.Binary(op, l, r) => return self.binary(op, l, r, expected, self.ast_span(e)),
+            ast.ExprKind.Cast(x, te) => return self.cast(x, te, self.ast_span(e)),
+            ast.ExprKind.Call(callee, args) => return self.call(callee, args, expected, self.ast_span(e)),
+            ast.ExprKind.Field(base, field) => return self.field(base, field, expected, self.ast_span(e)),
+            ast.ExprKind.Index(base, idx) => return self.index(base, idx, self.ast_span(e)),
+            _ => {}
+        };
+        let f = self.o.expr_rest;
+        f(self, e, expected)
+    }
+
+    /// `expr_inner`'s other kinds.
+    pub fn expr_rest(var self, e: i64, expected: Option<i64>) -> i64 {
         let span = self.ast_span(e);
         let kind = self.ast_kind(e);
         match kind {
@@ -14600,8 +14629,7 @@ impl Ck {
     fn infer(var self, gens: []const i64, params: []const i64, ret: i64, args: ast.List, known: [dyn]Option<i64>, expected: Option<i64>, what: str, own: i64, span: Span) -> Option<([dyn]i64, [dyn]i64)> {
         var map = known;
         // A generic trait's candidates: this call's only.
-        // (Unpacked: a match on the `Option` would move it.)
-        var hint = unpack_hint(take(&self.trait_hint));
+        var hint: Option<TraitHint> = take(&self.trait_hint);
         // (This call's admission context: no call nested in its arguments
         // sees it; `settle` does.)
         let admit = self.admit_next;
@@ -14646,10 +14674,10 @@ impl Ck {
                 }
                 // `Self` known from the expected type: the trait's
                 // candidates.
-                if !hint.has && map.len > 0 {
+                if hint.is_none() && map.len > 0 {
                     if let Some(t) = lazy {
                         if let Some(st) = map[0] {
-                            hint = unpack_hint(self.trait_hint_for(t, st));
+                            hint = self.trait_hint_for(t, st);
                         }
                     }
                 }
@@ -14679,28 +14707,10 @@ impl Ck {
                 // An integer literal for a trait's parameter still open: the
                 // one integer type among the candidates', else `i32` if one
                 // is, as Rust.
-                if hint.has {
-                    let h = &hint;
-                    if let Type.Param(p) = self.g.tys.ty(params[*i]) {
-                        let j = index_of(h.params[..], p);
-                        let gi = index_of(gens, p);
-                        if j >= 0 && gi >= 0 && map[gi].is_none() && self.literal_value(a).is_some() {
-                            var ints: [dyn]i64 = [];
-                            for c in h.cands.iter() {
-                                let cl = self.g.tys.elems(*c);
-                                if j < cl.len && self.g.tys.is_int(cl[j]) && index_of(ints[..], cl[j]) < 0 {
-                                    ints.push(cl[j]);
-                                }
-                            }
-                            let i32t = self.g.tys.int(IntTy.I32);
-                            if ints.len == 1 {
-                                map[gi] = Some(ints[0]);
-                            } else if index_of(ints[..], i32t) >= 0 {
-                                map[gi] = Some(i32t);
-                            } else if ints.len > 1 {
-                                lit_ambiguous = Some(self.ast_span(a));
-                            }
-                        }
+                if hint.is_some() {
+                    let f = self.o.hint_literal;
+                    if let Some(at) = f(self, &hint, params[*i], a, gens, &map) {
+                        lit_ambiguous = Some(at);
                     }
                 }
                 let x = if self.unknown_in(params[*i], gens, map[..]) {
@@ -14732,55 +14742,9 @@ impl Ck {
         // The bindings of the callee's bounds whose owner is known give
         // their parameters: `I: It<Item = T>` with `I = Count` gives
         // `T = Count.Item`.
-        var changed = true;
-        var rounds = 0;
-        while changed && rounds < 8 && count_none(map[..]) > 0 {
-            changed = false;
-            rounds += 1;
-            for gi in 0..gens.len {
-                let Some(owner) = map[gi] else { continue };
-                let insts = copy_i64s(self.g.tys.params[gens[gi]].insts[..]);
-                for inst in insts.iter() {
-                    let bl = self.g.tys.elems(self.g.tys.inst_bindings(*inst));
-                    if bl.len == 0 {
-                        continue;
-                    }
-                    var known_s: [dyn]Sub = [];
-                    for qi in 0..gens.len {
-                        if let Some(a) = map[qi] {
-                            known_s.push(Sub { p: gens[qi], t: a });
-                        }
-                    }
-                    let si = self.g.tys.subst_inst(*inst, known_s[..]);
-                    let bare = self.g.tys.bare_of(si);
-                    var open_arg = false;
-                    let bargs = self.g.tys.elems(self.g.tys.inst_args(bare));
-                    for a in bargs.iter() {
-                        if self.unknown_in(*a, gens, map[..]) {
-                            open_arg = true;
-                        }
-                    }
-                    if open_arg {
-                        continue;
-                    }
-                    for nd in bl.iter() {
-                        let an = self.g.tys.nodes[*nd].a;
-                        let pat = self.g.tys.nodes[*nd].b;
-                        if !self.unknown_in(pat, gens, map[..]) {
-                            continue;
-                        }
-                        if let Some(got) = self.g.tys.project(owner, bare, an) {
-                            if !self.g.tys.contains_error(got) {
-                                let before = count_none(map[..]);
-                                self.unify(pat, got, gens, &map);
-                                if count_none(map[..]) < before {
-                                    changed = true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if count_none(map[..]) > 0 {
+            let f = self.o.bind_rounds;
+            f(self, gens, &map);
         }
         var open = false;
         for m in map.iter() {
@@ -14809,98 +14773,10 @@ impl Ck {
         }
         // The trait's arguments still open: the one candidate that fits
         // what is known fills them; several, or none, can't be told apart.
-        if hint.has {
-            let h = &hint;
-            if let Some(at) = lit_ambiguous {
-                let lit = match self.text_of(at) {
-                    Some(t) => format(t),
-                    None => format(""),
-                };
-                let float_lit = !starts_with(lit[..], "0x") && (contains(lit[..], ".") || contains(lit[..], "e") || contains(lit[..], "E"));
-                var pick: [dyn]i64 = [];
-                for c in h.cands.iter() {
-                    let cl = self.g.tys.elems(*c);
-                    var numeric = true;
-                    for t in cl.iter() {
-                        let ok = if float_lit { *t == types.F64 } else { self.g.tys.is_int(*t) };
-                        if !ok {
-                            numeric = false;
-                        }
-                    }
-                    if numeric {
-                        pick.push(*c);
-                    }
-                }
-                if pick.len < 2 {
-                    pick = copy_i64s(h.cands[..]);
-                }
-                var list: [dyn]String = [];
-                for c in pick.iter() {
-                    list.push(format("`", self.show_list(*c), "`"));
-                }
-                let which = if list.len == 2 { "either" } else { "any of them" };
-                self.diags.push(
-                    Diag.error(span, format("can't tell which ", h.what, " this is: `", h.self_shown, "` has it for ", names.join(list[..], " and "), ", and the literal `", lit, "` could be ", which))
-                    .help(format("give the value a type (`let x: i16 = ...;`), or write the trait's arguments: `Trait.<A>.f(x)`")),
-                );
+        if hint.is_some() {
+            let f = self.o.hint_fill;
+            if !f(self, &hint, lit_ambiguous, gens, &map, args, span) {
                 return None;
-            }
-            var open_any = false;
-            for p in h.params.iter() {
-                let gi = index_of(gens, *p);
-                if gi >= 0 && map[gi].is_none() {
-                    open_any = true;
-                }
-            }
-            if open_any {
-                var fits: [dyn]i64 = [];
-                for c in h.cands.iter() {
-                    let cl = self.g.tys.elems(*c);
-                    var fit = true;
-                    for j in 0..h.params.len {
-                        let gi = index_of(gens, h.params[j]);
-                        if gi < 0 {
-                            continue;
-                        }
-                        if let Some(k) = map[gi] {
-                            if j >= cl.len || cl[j] != k {
-                                fit = false;
-                            }
-                        }
-                    }
-                    if fit {
-                        fits.push(*c);
-                    }
-                }
-                if fits.len == 1 {
-                    let cl = self.g.tys.elems(fits[0]);
-                    for j in 0..h.params.len {
-                        let gi = index_of(gens, h.params[j]);
-                        if gi >= 0 && map[gi].is_none() && j < cl.len {
-                            map[gi] = Some(cl[j]);
-                        }
-                    }
-                } else if fits.len > 1 {
-                    var list: [dyn]String = [];
-                    for c in fits.iter() {
-                        list.push(format("`", self.show_list(*c), "`"));
-                    }
-                    var open_args: [dyn]String = [];
-                    for i in 0..args.len {
-                        let a = self.ids_at(args, i);
-                        if self.context_rank(a) == 0 {
-                            if let Some(t) = self.text_of(self.ast_span(a)) {
-                                open_args.push(format("`", t, "`"));
-                            }
-                        }
-                    }
-                    let doesnt = if open_args.len == 0 { format("nothing here decides") } else { format(names.join(open_args[..], " and "), "'s type doesn't decide") };
-                    self.diags.push(
-                        Diag.error(span, format("can't tell which ", h.what, " this is: `", h.self_shown, "` has it for ", names.join(list[..], " and "), ", and ", doesnt))
-                        .help(format("give the argument a type, or write the trait's arguments: `Trait.<A>.f(x)`")),
-                    );
-                    return None;
-                }
             }
         }
         self.admit_live = admit;
@@ -17041,24 +16917,6 @@ fn index_of(xs: []const i64, x: i64) -> i64 {
     -1
 }
 
-/// `unpack_hint`: a hint as a `TraitHint` with `has` telling whether there
-/// is one.
-fn unpack_hint(h: Option<TraitHint>) -> HintIn {
-    match h {
-        Some(x) => HintIn { has: true, params: x.params, cands: x.cands, what: x.what, self_shown: x.self_shown },
-        None => HintIn { has: false, params: [], cands: [], what: [], self_shown: [] },
-    }
-}
-
-/// An `infer`'s trait hint (`TraitHint`, `has` false for none).
-struct HintIn {
-    has: bool,
-    params: [dyn]i64,
-    cands: [dyn]i64,
-    what: String,
-    self_shown: String,
-}
-
 impl Ck {
     // ---- SH2c2b: constants of a type (check/traits.rs) ----
 
@@ -18319,5 +18177,195 @@ impl Ck {
             }
         }
         out
+    }
+}
+
+impl Ck {
+    // ---- `infer`'s generic-trait hint and binding rounds, called through
+    // `o` so their locals stay out of `infer`'s frame (the SH2c2a review's
+    // MAJOR 1: 3,224 B, now 1,416 B) ----
+
+    /// An integer literal for a trait's parameter still open: the one
+    /// integer type among the candidates', else `i32` if one is, as Rust;
+    /// the literal's span when two or more remain.
+    fn hint_literal(var self, hp: *const Option<TraitHint>, param: i64, a: i64, gens: []const i64, map: *[dyn]Option<i64>) -> Option<Span> {
+        let Some(h) = *hp else { return None };
+        if let Type.Param(p) = self.g.tys.ty(param) {
+            let j = index_of(h.params[..], p);
+            let gi = index_of(gens, p);
+            if j >= 0 && gi >= 0 && map[gi].is_none() && self.literal_value(a).is_some() {
+                var ints: [dyn]i64 = [];
+                for c in h.cands.iter() {
+                    let cl = self.g.tys.elems(*c);
+                    if j < cl.len && self.g.tys.is_int(cl[j]) && index_of(ints[..], cl[j]) < 0 {
+                        ints.push(cl[j]);
+                    }
+                }
+                let i32t = self.g.tys.int(IntTy.I32);
+                if ints.len == 1 {
+                    map[gi] = Some(ints[0]);
+                } else if index_of(ints[..], i32t) >= 0 {
+                    map[gi] = Some(i32t);
+                } else if ints.len > 1 {
+                    return Some(self.ast_span(a));
+                }
+            }
+        }
+        None
+    }
+
+    /// The bindings of the callee's bounds whose owner is known give
+    /// their parameters: `I: It<Item = T>` with `I = Count` gives
+    /// `T = Count.Item`.
+    fn bind_rounds(var self, gens: []const i64, map: *[dyn]Option<i64>) {
+        var changed = true;
+        var rounds = 0;
+        while changed && rounds < 8 && count_none(map[..]) > 0 {
+            changed = false;
+            rounds += 1;
+            for gi in 0..gens.len {
+                let Some(owner) = map[gi] else { continue };
+                let insts = copy_i64s(self.g.tys.params[gens[gi]].insts[..]);
+                for inst in insts.iter() {
+                    let bl = self.g.tys.elems(self.g.tys.inst_bindings(*inst));
+                    if bl.len == 0 {
+                        continue;
+                    }
+                    var known_s: [dyn]Sub = [];
+                    for qi in 0..gens.len {
+                        if let Some(a) = map[qi] {
+                            known_s.push(Sub { p: gens[qi], t: a });
+                        }
+                    }
+                    let si = self.g.tys.subst_inst(*inst, known_s[..]);
+                    let bare = self.g.tys.bare_of(si);
+                    var open_arg = false;
+                    let bargs = self.g.tys.elems(self.g.tys.inst_args(bare));
+                    for a in bargs.iter() {
+                        if self.unknown_in(*a, gens, map[..]) {
+                            open_arg = true;
+                        }
+                    }
+                    if open_arg {
+                        continue;
+                    }
+                    for nd in bl.iter() {
+                        let an = self.g.tys.nodes[*nd].a;
+                        let pat = self.g.tys.nodes[*nd].b;
+                        if !self.unknown_in(pat, gens, map[..]) {
+                            continue;
+                        }
+                        if let Some(got) = self.g.tys.project(owner, bare, an) {
+                            if !self.g.tys.contains_error(got) {
+                                let before = count_none(map[..]);
+                                self.unify(pat, got, gens, map);
+                                if count_none(map[..]) < before {
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The trait's arguments still open: the one candidate that fits what
+    /// is known fills them; several, or none, can't be told apart. False
+    /// after an error.
+    fn hint_fill(var self, hp: *const Option<TraitHint>, lit_ambiguous: Option<Span>, gens: []const i64, map: *[dyn]Option<i64>, args: ast.List, span: Span) -> bool {
+        let Some(h) = *hp else { return true };
+        if let Some(at) = lit_ambiguous {
+            let lit = match self.text_of(at) {
+                Some(t) => format(t),
+                None => format(""),
+            };
+            let float_lit = !starts_with(lit[..], "0x") && (contains(lit[..], ".") || contains(lit[..], "e") || contains(lit[..], "E"));
+            var pick: [dyn]i64 = [];
+            for c in h.cands.iter() {
+                let cl = self.g.tys.elems(*c);
+                var numeric = true;
+                for t in cl.iter() {
+                    let ok = if float_lit { *t == types.F64 } else { self.g.tys.is_int(*t) };
+                    if !ok {
+                        numeric = false;
+                    }
+                }
+                if numeric {
+                    pick.push(*c);
+                }
+            }
+            if pick.len < 2 {
+                pick = copy_i64s(h.cands[..]);
+            }
+            var list: [dyn]String = [];
+            for c in pick.iter() {
+                list.push(format("`", self.show_list(*c), "`"));
+            }
+            let which = if list.len == 2 { "either" } else { "any of them" };
+            self.diags.push(
+                Diag.error(span, format("can't tell which ", h.what, " this is: `", h.self_shown, "` has it for ", names.join(list[..], " and "), ", and the literal `", lit, "` could be ", which))
+                .help(format("give the value a type (`let x: i16 = ...;`), or write the trait's arguments: `Trait.<A>.f(x)`")),
+            );
+            return false;
+        }
+        var open_any = false;
+        for p in h.params.iter() {
+            let gi = index_of(gens, *p);
+            if gi >= 0 && map[gi].is_none() {
+                open_any = true;
+            }
+        }
+        if open_any {
+            var fits: [dyn]i64 = [];
+            for c in h.cands.iter() {
+                let cl = self.g.tys.elems(*c);
+                var fit = true;
+                for j in 0..h.params.len {
+                    let gi = index_of(gens, h.params[j]);
+                    if gi < 0 {
+                        continue;
+                    }
+                    if let Some(k) = map[gi] {
+                        if j >= cl.len || cl[j] != k {
+                            fit = false;
+                        }
+                    }
+                }
+                if fit {
+                    fits.push(*c);
+                }
+            }
+            if fits.len == 1 {
+                let cl = self.g.tys.elems(fits[0]);
+                for j in 0..h.params.len {
+                    let gi = index_of(gens, h.params[j]);
+                    if gi >= 0 && map[gi].is_none() && j < cl.len {
+                        map[gi] = Some(cl[j]);
+                    }
+                }
+            } else if fits.len > 1 {
+                var list: [dyn]String = [];
+                for c in fits.iter() {
+                    list.push(format("`", self.show_list(*c), "`"));
+                }
+                var open_args: [dyn]String = [];
+                for i in 0..args.len {
+                    let a = self.ids_at(args, i);
+                    if self.context_rank(a) == 0 {
+                        if let Some(t) = self.text_of(self.ast_span(a)) {
+                            open_args.push(format("`", t, "`"));
+                        }
+                    }
+                }
+                let doesnt = if open_args.len == 0 { format("nothing here decides") } else { format(names.join(open_args[..], " and "), "'s type doesn't decide") };
+                self.diags.push(
+                    Diag.error(span, format("can't tell which ", h.what, " this is: `", h.self_shown, "` has it for ", names.join(list[..], " and "), ", and ", doesnt))
+                    .help(format("give the argument a type, or write the trait's arguments: `Trait.<A>.f(x)`")),
+                );
+                return false;
+            }
+        }
+        true
     }
 }
