@@ -285,6 +285,8 @@ pub struct CkOutlined {
     on_value: fn(*Ck, i64, i64, i64, Span, ast.Ident, ast.List, Option<i64>, Span) -> i64,
     /// (SH2d: a closure, `closure_expr`.)
     closure: fn(*Ck, i64, Option<i64>, Span) -> i64,
+    /// (SH2d2: a combinator's receiver's type, `combinator_hint`.)
+    recv_hint: fn(*Ck, i64, ast.Ident, Option<i64>) -> Option<i64>,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -689,7 +691,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         vs_self: None,
         trait_hint: None,
         lazy_hint: None,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, closure: Ck.closure_expr },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, closure: Ck.closure_expr, recv_hint: Ck.combinator_hint },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -7223,6 +7225,797 @@ impl Ck {
 }
 
 impl Ck {
+    // ---- SH2d2: `Option`'s and `Result`'s combinators (check/combinators.rs) ----
+
+    /// `combinator_receiver_hint`: the type expected of the receiver
+    /// `base` of `.m(..)`, written `Some(..)` or `None`, where the
+    /// combinator's result gives it (`receiver_from_expected`).
+    fn combinator_hint(var self, base: i64, m: ast.Ident, expected: Option<i64>) -> Option<i64> {
+        let want = expected?;
+        let mn = format(self.text(m.name));
+        if !(mn == "filter" || mn == "or_else" || mn == "unwrap_or_else" || mn == "ok_or" || mn == "ok_or_else") {
+            return None;
+        }
+        var lit = false;
+        match self.ast_kind(base) {
+            ast.ExprKind.Call(c, a) => {
+                if a.len == 1 {
+                    if let ast.ExprKind.Name(n) = self.ast_kind(c) {
+                        lit = self.text(n) == "Some" && self.not_shadowed(n);
+                    }
+                }
+            }
+            ast.ExprKind.Name(n) => lit = self.text(n) == "None" && self.not_shadowed(n),
+            _ => {}
+        }
+        if !lit {
+            return None;
+        }
+        let it = self.g.tys.traits.lang.iterator;
+        for i in 0..self.g.tys.traits.defs.len {
+            if Some(i) == it {
+                continue;
+            }
+            for x in self.g.tys.traits.defs[i].methods.iter() {
+                if x.name == mn {
+                    return None;
+                }
+            }
+        }
+        var arg = -1;
+        if mn == "filter" || mn == "or_else" {
+            if let Some((wb, id)) = self.builtin_of(want) {
+                if wb == types.Builtin.Option {
+                    arg = self.variant_field(id, 1);
+                }
+            }
+        } else if mn == "unwrap_or_else" {
+            if !self.g.tys.is_flexible(want) && !self.g.tys.contains_error(want) && want != types.UNIT {
+                arg = want;
+            }
+        } else if let Some((wb, id)) = self.builtin_of(want) {
+            if wb == types.Builtin.Result {
+                arg = self.variant_field(id, 0);
+            }
+        }
+        if arg < 0 || self.g.tys.is_flexible(arg) || self.g.tys.contains_error(arg) || arg == types.UNIT {
+            return None;
+        }
+        if self.g.tys.owns(arg) && self.g.tys.view_like(arg) {
+            return None;
+        }
+        let l = self.g.tys.list([arg][..]);
+        Some(self.g.generic(types.Builtin.Option, l, m.span, &self.diags))
+    }
+
+    /// A name not hidden by a local or a top-level variable.
+    fn not_shadowed(self, n: i64) -> bool {
+        self.lookup(n).is_none() && self.g.global_ids.get(&n).is_none()
+    }
+
+    /// option.rs `builtin_method`'s combinator branch: `builtin_value`,
+    /// then `combinator`.
+    fn combinator_call(var self, r: i64, rspan: Span, base: i64, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let (b, eid) = self.builtin_receiver(self.ty_of(r)).unwrap();
+        let et = self.g.tys.mk(Type.Tagged(eid));
+        let tname = self.show(et);
+        let m = format(self.text(name.name));
+        var lit = false;
+        if let ast.ExprKind.Call(c, _) = self.ast_kind(base) {
+            if let ast.ExprKind.Name(n) = self.ast_kind(c) {
+                let nt = self.text(n);
+                lit = (nt == "Some" || nt == "Ok" || nt == "Err") && self.lookup(n).is_none();
+            }
+        }
+        let Some(recv) = self.deref_receiver(r, rspan) else {
+            self.exprs_none(args);
+            return self.err(span);
+        };
+        if !self.movable(recv) && self.g.tys.owns(et) {
+            let place = match self.kind_of(recv) {
+                hir.ExprKind.Deref(_) => "reached through a view",
+                _ => "reached through a view, an index or a global",
+            };
+            let bn = if b == types.Builtin.Option { "Option" } else { "Result" };
+            self.diags.push(Diag.error(name.span, format("`", m, "` takes ", tname, ", which owns memory and is ", place))
+                .note(None, format("`", m, "` takes its receiver by value (`self: Self`), so it moves the `", bn, "`"))
+                .help(format("take it out first, `take(&...).", m, "(...)`, which leaves `None` behind; or `match` it to look at the value")));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        self.combinator(b, eid, recv, lit, name, args, expected, span)
+    }
+
+    /// `combinator`: `recv.m(args)` desugared into a block of hidden
+    /// locals and a `match` that calls the function where it is needed.
+    fn combinator(var self, b: types.Builtin, eid: i64, recv: i64, lit: bool, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let none: [dyn]i64 = [];
+        let m = format(self.text(name.name));
+        let rty = self.g.tys.mk(Type.Tagged(eid));
+        let tname = self.show(rty);
+        let is_opt = b == types.Builtin.Option;
+        let t = if is_opt { self.variant_field(eid, 1) } else { self.variant_field(eid, 0) };
+        let e: Option<i64> = if is_opt { None } else { Some(self.variant_field(eid, 1)) };
+        let et = match e {
+            Some(x) => x,
+            None => types.ERROR,
+        };
+        var exp: Option<i64> = None;
+        if let Some(x) = expected {
+            if !self.g.tys.is_flexible(x) && !self.g.tys.contains_error(x) {
+                exp = Some(x);
+            }
+        }
+        // What each argument is: a value (`want`), or a function given `ps`.
+        var specs: [dyn]CSpec = [];
+        let tp = self.g.tys.mk(Type.Ptr(t, View.Const));
+        if m == "map" || m == "and_then" {
+            specs.push(cfunc1(t, None));
+        } else if m == "map_or" {
+            specs.push(CSpec { func: false, ps: [], ret: None, want: exp });
+            specs.push(cfunc1(t, None));
+        } else if m == "map_or_else" {
+            if is_opt {
+                specs.push(CSpec { func: true, ps: [], ret: None, want: None });
+            } else {
+                specs.push(cfunc1(et, None));
+            }
+            specs.push(cfunc1(t, None));
+        } else if is_opt && m == "or_else" {
+            specs.push(CSpec { func: true, ps: [], ret: Some(rty), want: None });
+        } else if is_opt && m == "unwrap_or_else" {
+            specs.push(CSpec { func: true, ps: [], ret: Some(t), want: None });
+        } else if is_opt && (m == "ok_or" || m == "ok_or_else") {
+            var err: Option<i64> = None;
+            if let Some(x) = exp {
+                if let Some((xb, id)) = self.builtin_of(x) {
+                    if xb == types.Builtin.Result {
+                        err = Some(self.variant_field(id, 1));
+                    }
+                }
+            }
+            if m == "ok_or" {
+                specs.push(CSpec { func: false, ps: [], ret: None, want: err });
+            } else {
+                specs.push(CSpec { func: true, ps: [], ret: err, want: None });
+            }
+        } else if is_opt && m == "filter" {
+            specs.push(cfunc1(if t == types.UNIT { types.UNIT } else { tp }, Some(types.BOOL)));
+        } else if (is_opt && (m == "is_some_and" || m == "is_none_or")) || m == "is_ok_and" {
+            specs.push(cfunc1(t, Some(types.BOOL)));
+        } else if m == "is_err_and" {
+            specs.push(cfunc1(et, Some(types.BOOL)));
+        } else if m == "map_err" || m == "or_else" {
+            specs.push(cfunc1(et, None));
+        } else if m == "unwrap_or_else" {
+            specs.push(cfunc1(et, Some(t)));
+        }
+        if args.len != specs.len {
+            let what = if specs.len == 0 {
+                "no arguments"
+            } else if m == "map_or" {
+                "two arguments, the default value and a function"
+            } else if m == "map_or_else" {
+                "two arguments, the function for the default and a function"
+            } else if m == "ok_or" {
+                "one argument, the error value"
+            } else {
+                "one argument, a function"
+            };
+            let dg = Diag.error(span, format("`", m, "` takes ", what, ", but ", args.len, " ", was_were(args.len), " given"));
+            self.diags.push(dg);
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        // The receiver, then each argument, into hidden locals.
+        let o = self.declare_hidden("self$", rty, false, span);
+        var stmts: [dyn]i64 = [];
+        stmts.push(self.hir.stmt(hir.Stmt.Let(o, recv)));
+        var u: Option<i64> = None;
+        let fn_first = m == "map_or" && exp.is_none() && self.needs_context_generic(self.ids_at(args, 0));
+        var order: [dyn]i64 = [];
+        if fn_first {
+            order.push(1);
+            order.push(0);
+        } else {
+            for k in 0..args.len {
+                order.push(k);
+            }
+        }
+        var checked: [dyn]i64 = [];
+        for _ in 0..args.len {
+            checked.push(-1);
+        }
+        for k in order.iter() {
+            let a0 = self.ids_at(args, *k);
+            var x = 0;
+            if !specs[*k].func {
+                let want = if fn_first { u } else { specs[*k].want };
+                x = self.expr(a0, want);
+            } else {
+                // A `()` value is given to no parameter: `|_|` or `|()|`
+                // there is a closure of no parameters.
+                let full = specs[*k].ps.len;
+                var ps: [dyn]i64 = [];
+                for p in specs[*k].ps.iter() {
+                    if *p != types.UNIT {
+                        ps.push(*p);
+                    }
+                }
+                var a = a0;
+                if let ast.ExprKind.Closure(c) = self.ast_kind(a0) {
+                    let cl = self.g.tree.closures[c];
+                    if cl.params.len == full && ps.len < full && self.unit_params(cl.params) {
+                        let nc = self.g.tree.closures.len;
+                        self.g.tree.closures.push(ast.Closure { move_: cl.move_, params: ast.List { start: 0, len: 0 }, ret: cl.ret, body: cl.body, head: cl.head });
+                        a = self.g.tree.exprs.len;
+                        self.g.tree.exprs.push(ast.Expr { kind: ast.ExprKind.Closure(nc), span: self.ast_span(a0) });
+                    }
+                }
+                let rewritten = a != a0;
+                if let ast.ExprKind.Closure(_) = self.ast_kind(a) {
+                    let r = match specs[*k].ret {
+                        Some(x) => Some(x),
+                        None => u,
+                    };
+                    self.f.closure_hint = Some(ClosureHint { params: ps.clone(), ret: r, who: format("`", tname, ".", m, "`") });
+                }
+                x = self.expr(a, None);
+                self.f.closure_hint = None;
+                let xt = self.ty_of(x);
+                if self.g.tys.contains_error(xt) {
+                    return self.comb_rest(args, if rewritten { args.len } else { *k }, span);
+                }
+                let Some(have) = self.fn_params_of(xt) else {
+                    let shown = self.show(xt);
+                    self.diags.push(Diag.error(self.ast_span(a), format("`", m, "` takes a function here, and this is ", types.a_code(shown[..])))
+                        .help(format("give a closure: `", closure_shape(ps.len), "`")));
+                    return self.comb_rest(args, if rewritten { args.len } else { *k }, span);
+                };
+                if !same_i64s(have[..], ps[..]) {
+                    var sh: [dyn]String = [];
+                    for p in ps.iter() {
+                        sh.push(self.show(*p));
+                    }
+                    var got: [dyn]String = [];
+                    for p in have.iter() {
+                        got.push(self.show(*p));
+                    }
+                    let dg = Diag.error(self.ast_span(a), format("`", tname, ".", m, "` calls its function with (", names.join(sh[..], ", "), "), and this one takes (", names.join(got[..], ", "), ")"));
+                    self.diags.push(dg);
+                    return self.comb_rest(args, if rewritten { args.len } else { *k }, span);
+                }
+            }
+            let xt = self.ty_of(x);
+            if self.g.tys.contains_error(xt) {
+                return self.comb_rest(args, *k, span);
+            }
+            if m == "map_or" && u.is_none() {
+                u = if fn_first { self.fn_result_of(xt) } else { Some(xt) };
+            }
+            if m == "map_or_else" && u.is_none() {
+                u = self.fn_result_of(xt);
+            }
+            checked[*k] = x;
+        }
+        var vids: [dyn]i64 = [];
+        for k in 0..args.len {
+            let x = checked[k];
+            let ty = self.ty_of(x);
+            let aspan = self.ast_span(self.ids_at(args, k));
+            let id = self.declare_hidden(format(m, "$", k)[..], ty, true, aspan);
+            stmts.push(self.hir.stmt(hir.Stmt.Let(id, x)));
+            vids.push(id);
+        }
+        let (good, bad) = if is_opt { (1, 0) } else { (0, 1) };
+        let xl = self.declare_hidden("value$", t, false, span);
+        let xid = if t != types.UNIT { xl } else { -1 };
+        var eid_l = -1;
+        if !is_opt && et != types.UNIT {
+            eid_l = self.declare_hidden("error$", et, false, span);
+        }
+        let v0 = if vids.len > 0 { vids[0] } else { -1 };
+        let cx = Comb { args: args, vids: vids, t: t, et: et, has_e: !is_opt, xl: xid, el: eid_l, good: good, bad: bad, span: span };
+        var arms: [dyn]i64 = [];
+        var ty = types.ERROR;
+        if m == "map" {
+            let xv = self.comb_x(&cx);
+            let r = self.comb_call(&cx, 0, [xv][..]);
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            if rt == types.NEVER {
+                let bn = if is_opt { "Option" } else { "Result" };
+                let dg = Diag.error(self.comb_span(&cx, 0), format("`map`'s function never returns, and `", bn, "` can't hold `!`")).help(format("call it directly: its value never comes"));
+                self.diags.push(dg);
+                return self.err(span);
+            }
+            var targs: [dyn]i64 = [];
+            targs.push(rt);
+            if !is_opt {
+                targs.push(et);
+            }
+            let some = self.comb_variant(b, targs[..], good, [r][..], span);
+            let evs = self.comb_ev(&cx);
+            let none = self.comb_variant(b, targs[..], bad, evs[..], span);
+            ty = self.ty_of(some);
+            arms.push(self.comb_arm(self.comb_pat(good, xid), some));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), none));
+        } else if m == "and_then" {
+            let xv = self.comb_x(&cx);
+            let r = self.comb_call(&cx, 0, [xv][..]);
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            var rid = -1;
+            if let Some((rb, id)) = self.builtin_of(rt) {
+                if is_opt && rb == types.Builtin.Option {
+                    rid = id;
+                }
+                if !is_opt && rb == types.Builtin.Result && self.variant_field(id, 1) == et {
+                    rid = id;
+                }
+            }
+            if rid < 0 {
+                let want = if is_opt { format("an `Option`") } else { format("a `Result` whose error is ", self.show(et)) };
+                var d = Diag.error(self.comb_span(&cx, 0), format("`", tname, ".and_then`'s function must return ", want, ", and this one returns ", self.show(rt)));
+                var bare = false;
+                if let ast.ExprKind.Closure(c) = self.ast_kind(self.ids_at(args, 0)) {
+                    bare = self.g.tree.closures[c].ret.is_none();
+                }
+                if rt == types.UNIT && bare {
+                    let shown = match exp {
+                        Some(x) => self.show(x),
+                        None => if is_opt { format("Option<...>") } else { format("Result<...>") },
+                    };
+                    d = d.help(format("if it never returns (`panic(...)`), write its result type: `|x| -> ", shown, " { ... }`"));
+                } else {
+                    d = d.help(format("`map` takes a function that returns the new value itself"));
+                }
+                self.diags.push(d);
+                return self.err(span);
+            }
+            let nty = self.g.tys.mk(Type.Tagged(rid));
+            let evs = self.comb_ev(&cx);
+            let el = self.hir.list(evs[..]);
+            let other = self.mk(hir.ExprKind.Variant(rid, bad, el), nty, span);
+            arms.push(self.comb_arm(self.comb_pat(good, xid), r));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), other));
+            ty = nty;
+        } else if m == "map_or" {
+            let xv = self.comb_x(&cx);
+            let r = self.comb_call(&cx, 1, [xv][..]);
+            let uty = self.f.locals[v0].ty;
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            if rt != uty && rt != types.NEVER {
+                self.mismatch(self.comb_span(&cx, 1), uty, rt);
+                return self.err(span);
+            }
+            let dflt = self.mk(hir.ExprKind.Local(v0), uty, span);
+            arms.push(self.comb_arm(self.comb_pat(good, xid), r));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), dflt));
+            ty = uty;
+        } else if m == "map_or_else" {
+            let xv = self.comb_x(&cx);
+            let r = self.comb_call(&cx, 1, [xv][..]);
+            let evs = self.comb_ev(&cx);
+            let dcall = self.comb_call(&cx, 0, evs[..]);
+            let rt = self.ty_of(r);
+            let dt = self.ty_of(dcall);
+            if self.g.tys.contains_error(rt) || self.g.tys.contains_error(dt) {
+                return self.err(span);
+            }
+            let uty = if dt == types.NEVER { rt } else { dt };
+            if rt != uty && rt != types.NEVER {
+                self.mismatch(self.comb_span(&cx, 1), uty, rt);
+                return self.err(span);
+            }
+            arms.push(self.comb_arm(self.comb_pat(good, xid), r));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), dcall));
+            ty = uty;
+        } else if is_opt && m == "or_else" {
+            let r = self.comb_call(&cx, 0, none[..]);
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            if rt != rty && rt != types.NEVER {
+                self.mismatch(self.comb_span(&cx, 0), rty, rt);
+                return self.err(span);
+            }
+            let xv = self.comb_x(&cx);
+            let xvl = self.hir.list([xv][..]);
+            let same = self.mk(hir.ExprKind.Variant(eid, 1, xvl), rty, span);
+            arms.push(self.comb_arm(self.comb_pat(1, xid), same));
+            arms.push(self.comb_arm(self.comb_none_pat(), r));
+            ty = rty;
+        } else if m == "or_else" {
+            let evs = self.comb_ev(&cx);
+            let r = self.comb_call(&cx, 0, evs[..]);
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            var rid = -1;
+            if let Some((rb, id)) = self.builtin_of(rt) {
+                if rb == types.Builtin.Result && self.variant_field(id, 0) == t {
+                    rid = id;
+                }
+            }
+            if rid < 0 {
+                let dg = Diag.error(self.comb_span(&cx, 0), format("`", tname, ".or_else`'s function must return a `Result` whose value is ", self.show(t), ", and this one returns ", self.show(rt)));
+                self.diags.push(dg);
+                return self.err(span);
+            }
+            let nty = self.g.tys.mk(Type.Tagged(rid));
+            let xv = self.comb_x(&cx);
+            let xvl = self.hir.list([xv][..]);
+            let same = self.mk(hir.ExprKind.Variant(rid, 0, xvl), nty, span);
+            arms.push(self.comb_arm(self.comb_pat(0, xid), same));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), r));
+            ty = nty;
+        } else if m == "unwrap_or_else" {
+            let evs = self.comb_ev(&cx);
+            let r = self.comb_call(&cx, 0, evs[..]);
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            if rt != t && rt != types.NEVER {
+                self.mismatch(self.comb_span(&cx, 0), t, rt);
+                return self.err(span);
+            }
+            let xv = self.comb_x(&cx);
+            arms.push(self.comb_arm(self.comb_pat(good, xid), xv));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), r));
+            ty = t;
+        } else if m == "ok_or" || m == "ok_or_else" {
+            let ev2 = if m == "ok_or" {
+                let lt = self.f.locals[v0].ty;
+                self.mk(hir.ExprKind.Local(v0), lt, span)
+            } else {
+                self.comb_call(&cx, 0, none[..])
+            };
+            let e2 = self.ty_of(ev2);
+            if self.g.tys.contains_error(e2) {
+                return self.err(span);
+            }
+            if e2 == types.NEVER {
+                let dg = Diag.error(self.comb_span(&cx, 0), format("`", m, "`'s error never comes: a `Result` can't hold `!`")).help(format("`unwrap_or_else` gives the value or runs the function"));
+                self.diags.push(dg);
+                return self.err(span);
+            }
+            let xv = self.comb_x(&cx);
+            let okv = self.comb_variant(types.Builtin.Result, [t, e2][..], 0, [xv][..], span);
+            let errv = self.comb_variant(types.Builtin.Result, [t, e2][..], 1, [ev2][..], span);
+            ty = self.ty_of(okv);
+            arms.push(self.comb_arm(self.comb_pat(1, xid), okv));
+            arms.push(self.comb_arm(self.comb_none_pat(), errv));
+        } else if m == "filter" {
+            let view = if t == types.UNIT { self.comb_unit(span) } else {
+                let xv = self.comb_x(&cx);
+                self.mk(hir.ExprKind.AddrOf(xv), tp, span)
+            };
+            let test = self.comb_call(&cx, 0, [view][..]);
+            if self.g.tys.contains_error(self.ty_of(test)) {
+                return self.err(span);
+            }
+            let xv = self.comb_x(&cx);
+            let xvl = self.hir.list([xv][..]);
+            let some = self.mk(hir.ExprKind.Variant(eid, 1, xvl), rty, span);
+            let nl = self.hir.list(none[..]);
+            let nonev = self.mk(hir.ExprKind.Variant(eid, 0, nl), rty, span);
+            let e1 = self.hir.list(none[..]);
+            let sb = self.hir.block(e1, Some(some), rty);
+            let e2 = self.hir.list(none[..]);
+            let nb = self.hir.block(e2, Some(nonev), rty);
+            let nbx = self.mk(hir.ExprKind.Block(nb), rty, span);
+            let pick = self.mk(hir.ExprKind.If(test, sb, Some(nbx)), rty, span);
+            let nl2 = self.hir.list(none[..]);
+            let none2 = self.mk(hir.ExprKind.Variant(eid, 0, nl2), rty, span);
+            arms.push(self.comb_arm(self.comb_pat(1, xid), pick));
+            arms.push(self.comb_arm(self.comb_none_pat(), none2));
+            ty = rty;
+        } else if m == "is_some_and" || m == "is_none_or" || m == "is_ok_and" {
+            let xv = self.comb_x(&cx);
+            let r = self.comb_call(&cx, 0, [xv][..]);
+            if self.g.tys.contains_error(self.ty_of(r)) {
+                return self.err(span);
+            }
+            let other = self.mk(hir.ExprKind.Bool(m == "is_none_or"), types.BOOL, span);
+            arms.push(self.comb_arm(self.comb_pat(good, xid), r));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), other));
+            ty = types.BOOL;
+        } else if m == "is_err_and" {
+            let evs = self.comb_ev(&cx);
+            let r = self.comb_call(&cx, 0, evs[..]);
+            if self.g.tys.contains_error(self.ty_of(r)) {
+                return self.err(span);
+            }
+            let f = self.mk(hir.ExprKind.Bool(false), types.BOOL, span);
+            arms.push(self.comb_arm(self.comb_pat(0, xid), f));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), r));
+            ty = types.BOOL;
+        } else if m == "map_err" {
+            let evs = self.comb_ev(&cx);
+            let r = self.comb_call(&cx, 0, evs[..]);
+            let rt = self.ty_of(r);
+            if self.g.tys.contains_error(rt) {
+                return self.err(span);
+            }
+            if rt == types.NEVER {
+                self.error(self.comb_span(&cx, 0), format("`map_err`'s function never returns: a `Result` can't hold `!`"));
+                return self.err(span);
+            }
+            let xv = self.comb_x(&cx);
+            let okv = self.comb_variant(types.Builtin.Result, [t, rt][..], 0, [xv][..], span);
+            let errv = self.comb_variant(types.Builtin.Result, [t, rt][..], 1, [r][..], span);
+            ty = self.ty_of(okv);
+            arms.push(self.comb_arm(self.comb_pat(0, xid), okv));
+            arms.push(self.comb_arm(self.comb_bad_pat(&cx), errv));
+        } else {
+            // `ok`, `err`.
+            let kt = if m == "ok" { t } else { et };
+            let evk = self.comb_ev(&cx);
+            let kept = if m == "ok" { self.comb_x(&cx) } else { evk[0] };
+            let some = self.comb_variant(types.Builtin.Option, [kt][..], 1, [kept][..], span);
+            let none = self.comb_variant(types.Builtin.Option, [kt][..], 0, none[..], span);
+            ty = self.ty_of(some);
+            if m == "ok" {
+                arms.push(self.comb_arm(self.comb_pat(0, xid), some));
+                arms.push(self.comb_arm(self.comb_bad_pat(&cx), none));
+            } else {
+                arms.push(self.comb_arm(self.comb_bad_pat(&cx), some));
+                arms.push(self.comb_arm(self.comb_pat(0, xid), none));
+            }
+        }
+        if self.g.tys.contains_error(ty) {
+            return self.err(span);
+        }
+        // `let v: Option<u8> = Some(1).map(|x| x + 1);`: the receiver was
+        // checked first, an `Option<i64>`.
+        if let Some(want) = exp {
+            if lit && want != ty {
+                if let Some((wb, wid)) = self.builtin_of(want) {
+                    if let Some((tb, _)) = self.builtin_of(ty) {
+                        let wt = if wb == types.Builtin.Option { self.variant_field(wid, 1) } else { self.variant_field(wid, 0) };
+                        if wb == tb && self.g.tys.is_int(t) && self.g.tys.is_int(wt) && t != wt {
+                            let rs = self.show(rty);
+                            let ts = self.show(t);
+                            let ws = self.show(wt);
+                            let shown_recv = diag.replace(rs[..], ts[..], ws[..]);
+                            let wsh = self.show(want);
+                            let tsh = self.show(ty);
+                            self.diags.push(Diag.error(span, format("mismatched types: expected ", wsh, ", found ", tsh))
+                                .note(None, format("the receiver is checked first, and its literal is ", types.a_code(ts[..]), "; the function's result follows it"))
+                                .help(format("give the receiver its type first: `let o: ", shown_recv, " = ...;`, then `o.", m, "(...)`")));
+                            return self.err(span);
+                        }
+                    }
+                }
+            }
+        }
+        let recv_local = self.mk(hir.ExprKind.Local(o), rty, span);
+        let al = self.hir.list(arms[..]);
+        let mx = self.mk(hir.ExprKind.Match(recv_local, al), ty, span);
+        let sl = self.hir.list(stmts[..]);
+        let blk = self.hir.block(sl, Some(mx), ty);
+        let out = self.mk(hir.ExprKind.Block(blk), ty, span);
+        if self.operands_diverge(out) {
+            self.hir.exprs[out].ty = types.NEVER;
+        }
+        out
+    }
+
+    /// Are a closure's parameters all `_` (untyped) or `()`?
+    fn unit_params(self, ps: ast.List) -> bool {
+        for i in 0..ps.len {
+            let cp = self.g.tree.closure_params[self.ids_at(ps, i)];
+            let k = self.g.tree.pats[cp.pat].kind;
+            let ok = match k {
+                ast.PatKind.Wild => cp.ty.is_none(),
+                ast.PatKind.Unit => true,
+                _ => false,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `check_all_rest`: the arguments after the `k`th checked; an error.
+    fn comb_rest(var self, args: ast.List, k: i64, span: Span) -> i64 {
+        for i in k + 1..args.len {
+            self.expr(self.ids_at(args, i), None);
+        }
+        self.err(span)
+    }
+
+    fn comb_span(self, cx: *const Comb, k: i64) -> Span {
+        self.ast_span(self.ids_at(cx.args, k))
+    }
+
+    /// The value bound (or `()`, the empty block).
+    fn comb_x(var self, cx: *const Comb) -> i64 {
+        if cx.xl < 0 {
+            return self.comb_unit(cx.span);
+        }
+        self.mk(hir.ExprKind.Local(cx.xl), cx.t, cx.span)
+    }
+
+    /// `Result`'s error bound, as the one value it gives (none for an
+    /// `Option`).
+    fn comb_ev(var self, cx: *const Comb) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        if cx.has_e {
+            if cx.el < 0 {
+                out.push(self.comb_unit(cx.span));
+            } else {
+                out.push(self.mk(hir.ExprKind.Local(cx.el), cx.et, cx.span));
+            }
+        }
+        out
+    }
+
+    fn comb_unit(var self, span: Span) -> i64 {
+        let none: [dyn]i64 = [];
+        let e0 = self.hir.list(none[..]);
+        let b = self.hir.block(e0, None, types.UNIT);
+        self.mk(hir.ExprKind.Block(b), types.UNIT, span)
+    }
+
+    /// A call of argument `k` (its hidden local) with `xs` (`()` values
+    /// left out).
+    fn comb_call(var self, cx: *const Comb, k: i64, xs: []const i64) -> i64 {
+        var ys: [dyn]i64 = [];
+        for x in xs.iter() {
+            if self.ty_of(*x) != types.UNIT {
+                ys.push(*x);
+            }
+        }
+        let id = cx.vids[k];
+        let at = self.comb_span(cx, k);
+        let lt = self.f.locals[id].ty;
+        let f = self.mk(hir.ExprKind.Local(id), lt, at);
+        self.call_fn_hir(f, at, ys, cx.span)
+    }
+
+    fn comb_pat(var self, vi: i64, id: i64) -> i64 {
+        let p = if id < 0 { self.wild_pat() } else { self.hir.pat(hir.Pat.Bind(id, hir.BindMode.Value)) };
+        let l = self.hir.list([p][..]);
+        self.hir.pat(hir.Pat.Variant(vi, l))
+    }
+
+    fn comb_none_pat(var self) -> i64 {
+        let none: [dyn]i64 = [];
+        let l = self.hir.list(none[..]);
+        self.hir.pat(hir.Pat.Variant(0, l))
+    }
+
+    fn comb_bad_pat(var self, cx: *const Comb) -> i64 {
+        if cx.has_e {
+            return self.comb_pat(cx.bad, cx.el);
+        }
+        self.comb_none_pat()
+    }
+
+    fn comb_arm(var self, p: i64, body: i64) -> i64 {
+        let l = self.hir.list([p][..]);
+        self.hir.arm(l, None, body)
+    }
+
+    fn comb_variant(var self, b: types.Builtin, targs: []const i64, vi: i64, fields: []const i64, span: Span) -> i64 {
+        let l = self.g.tys.list(targs);
+        let ty = self.g.generic(b, l, span, &self.diags);
+        match self.g.tys.ty(ty) {
+            Type.Tagged(id) => {
+                let fl = self.hir.list(fields);
+                self.mk(hir.ExprKind.Variant(id, vi, fl), ty, span)
+            }
+            _ => self.err(span),
+        }
+    }
+
+    /// `fn_params_of`: the parameter types of a value that can be called.
+    fn fn_params_of(var self, t: i64) -> Option<[dyn]i64> {
+        if let Some(cs) = self.g.tys.closure_sig(t) {
+            return Some(self.g.tys.elems(cs.params));
+        }
+        match self.g.tys.ty(t) {
+            Type.Fn(ps, _) => Some(self.g.tys.elems(ps)),
+            Type.Param(p) => {
+                let (_, a) = self.param_fn(p)?;
+                self.g.tys.fn_args(a)
+            }
+            Type.Ptr(g, View.Mut) => if self.callable(t) { self.fn_params_of(g) } else { None },
+            Type.Ptr(g, View.Const) => if self.callable(t) { self.fn_params_of(g) } else { None },
+            _ => None,
+        }
+    }
+
+    /// `fn_result_of`: the result type of a closure or function value.
+    fn fn_result_of(var self, t: i64) -> Option<i64> {
+        if let Some(cs) = self.g.tys.closure_sig(t) {
+            return Some(cs.ret);
+        }
+        match self.g.tys.ty(t) {
+            Type.Fn(_, r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// `call_fn_hir`: the call `f(xs)` of a hidden local that can be
+    /// called.
+    fn call_fn_hir(var self, f: i64, fspan: Span, xs: [dyn]i64, span: Span) -> i64 {
+        if let Type.Fn(_, r) = self.g.tys.ty(self.ty_of(f)) {
+            let l = self.hir.list(xs[..]);
+            return self.mk(hir.ExprKind.CallIndirect(f, l), r, span);
+        }
+        self.call_callable(f, fspan, "", CallArgs.Hir(xs), span)
+    }
+}
+
+/// A combinator's argument: a value (`want`) or a function given `ps`.
+pub struct CSpec {
+    func: bool,
+    ps: [dyn]i64,
+    ret: Option<i64>,
+    want: Option<i64>,
+}
+
+fn cfunc1(p: i64, ret: Option<i64>) -> CSpec {
+    var ps: [dyn]i64 = [];
+    ps.push(p);
+    CSpec { func: true, ps: ps, ret: ret, want: None }
+}
+
+/// What `combinator`'s arms are built from: the arguments, their hidden
+/// locals, the value's and the error's types and locals (-1: none, or
+/// `()`), the variants' indexes.
+pub struct Comb {
+    args: ast.List,
+    vids: [dyn]i64,
+    t: i64,
+    et: i64,
+    has_e: bool,
+    xl: i64,
+    el: i64,
+    good: i64,
+    bad: i64,
+    span: Span,
+}
+
+/// `closure_shape`: `|x| ...` with `n` parameters.
+fn closure_shape(n: i64) -> String {
+    let all: [3]str = ["x", "y", "z"];
+    var ns: [dyn]String = [];
+    for i in 0..n {
+        if i < 3 {
+            ns.push(format(all[i]));
+        }
+    }
+    format("|", names.join(ns[..], ", "), "| ...")
+}
+
+fn same_i64s(a: []const i64, b: []const i64) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+impl Ck {
     /// A trait object written in a signature (SH4b's).
     fn sig_has_dyn(self, f: FnDecl) -> bool {
         for i in 0..f.params.len {
@@ -11535,7 +12328,11 @@ impl Ck {
             return x;
         }
         let bspan = self.ast_span(base);
-        let b = self.expr(base, None);
+        // (A combinator's receiver written `Some(..)` or `None` takes its
+        // type from the call's, SH2d2.)
+        let rh = self.o.recv_hint;
+        let hint = rh(self, base, m, expected);
+        let b = self.expr(base, hint);
         // (The rest, outlined: a method chain's recursion holds only this
         // head's frame, `o`.)
         let on = self.o.on_value;
@@ -11579,6 +12376,10 @@ impl Ck {
                 if let Some(x) = self.trait_method_call(b, bspan, m, args, None, expected, span) {
                     return x;
                 }
+            }
+            if !str_in(builtin_methods(bk)[..], mname[..]) && is_combinator(bk, mname[..]) {
+                // (Milestone J's combinators, SH2d2.)
+                return self.combinator_call(b, bspan, base, m, args, expected, span);
             }
             return self.builtin_method(b, bspan, m, args, span);
         }
