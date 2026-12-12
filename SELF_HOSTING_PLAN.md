@@ -961,7 +961,11 @@ SH2c-2 d3e39b7, all in check.kl's last two `impl Ck` blocks.
   `own_values`, `w_calls`, `closures`, `str_collect`; `boxed_views` is SH4b's), since it computes the
   answers. The bridge then copies it, and `bridge sh5-admitted` refuses only an admitting call
   missing from the record. Without it, every program with an admission (klk's own 14 among them) is
-  refused by klk build.
+  refused by klk build. klc also **exempts** some plain-view calls without a record (generic.rs's `exempt`: a view
+  struct's own `impl`, `vs_self`; callonly.rs's call-only and result-only parameters; `str` elements
+  into lib/slice.kl, `slice_str`). SH2c2's checker puts their call ids in `Ck.exempt_calls` (SH3e2-8),
+  which the scan skips. Without that, tests lt2_w27, lt2x_a15 and lt2x_a28 are over-refused (fail
+  safe; the SH2 builder's note).
 - **Pending left** (tracing build over tests/run and tests/fail, sites of klk's own pendings): 33,491
   after SH2c-1, 10,947 after SH2c-2: d 9,816 (call_value's closure calls 6,650), SH4b 373, c 758
   (the largest: `storable_arg` type arguments 143, `infer`'s bound cases 160, a view struct's
@@ -2076,6 +2080,16 @@ build steps, the associated constants, the pin, then `klk test` and `--lib`.
   `t_outlives`, the type spans, `admitted` and the tests. `last_call_id`, `may_grow` and
   `static_edges` wait for SH2d and for nothing to pend. Results: 0 differ in 1 job in 25 (62
   identical), and 0 differ on the `main$`/`test$` programs (13).
+- **SH3e2-7, the F8 flag** (also on sh3e1-fix as ec0afe3, merged here). The partial B gate found five
+  jobs where klc's `f8` is true and klk's false: klc sets it while checking `&p` of an F8 form
+  (check.rs `f8_addr_of`), and klk's checker didn't, so `bridge sh5-f8` didn't fire. Their IR was
+  byte-identical anyway. It was a fail-open of MAJOR 1's kind, and the checker now sets it.
+- **SH3e2-8, the exemptions.** klc exempts some plain-view calls from admission without a record (see
+  the SH2c2 note in §15).
+  - `bridge sh5-admitted`'s scan now skips the calls whose ids are in `Ck.exempt_calls`.
+  - Today's checker pends all of these, so the set is empty. The checker that takes them (SH2c2)
+    fills it at the same places.
+  - The pipeline's unit test covers an exempt call.
 - **The full sweeps** (under the oracle lock, klk at 6ece423, 2026-12-12):
   - **oracle** (all forms, 14,233 mutants): 58,125 comparisons, 3 differ. All 3 are probes of the
     SH2c2a review (~/.cache/kl-sh2c2a-review/probes/sh2c2a_targs, _tpath, _typath: "pending c, but
