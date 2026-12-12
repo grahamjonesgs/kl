@@ -692,6 +692,18 @@ BUILD_KNOWN = {
 }
 
 
+# The last accepted full run's floor (`stages.py build --guide DIR`, the
+# whole corpus, every job): fewer byte-identical or more refused fails the
+# gate, so that a change that makes klk refuse more can't pass (SH3e1's
+# built review, MINOR 2). Raise `identical` and lower `refused` with each
+# accepted full run; a rise in refusals needs its reason written here.
+BUILD_FLOOR = {
+    # §26's full run (2,119 / 2,099), and SH3e1-fix's stage-edge probes
+    # (sh3e1_*: 5 programs, at most 15 jobs refused).
+    'identical': 2119,
+    'refused': 2099 + 15,
+}
+
 def build_limit(p):
     """klk build's limits: the `// stack: MB` line's stack, and at least
     64 MB, klc's checking thread's (the oracle's `--stack`): klk's checker
@@ -842,12 +854,20 @@ def build(a):
                 print('      ', str(e)[:300])
         else:
             print('      ', str(x)[:300])
+    floor_bad = False
+    if not a.files and a.every == 1 and a.guide:
+        if ident < BUILD_FLOOR['identical'] or tally['refused'] > BUILD_FLOOR['refused']:
+            floor_bad = True
+            print(f'  BELOW THE FLOOR: byte-identical {ident} (at least {BUILD_FLOOR["identical"]}), '
+                  f'refused {tally["refused"]} (at most {BUILD_FLOOR["refused"]}): BUILD_FLOOR')
+        else:
+            print(f'  floor: byte-identical {ident} >= {BUILD_FLOOR["identical"]}, refused {tally["refused"]} <= {BUILD_FLOOR["refused"]}')
     if not a.keep:
         try:
             os.rmdir(tmp)
         except OSError:
             pass
-    return 1 if bad else 0
+    return 1 if bad or floor_bad else 0
 
 
 def f8r9(a):
@@ -1240,8 +1260,16 @@ def dyn_made(text, n_f, pending_keys):
         return re.sub(r'^  inst F\d+ ', '  inst ', b, flags=re.M)
     impl_fns = [(ty, int(f)) for ty, f in re.findall(r'^impl-fn R\d+ \d+ (.*) F(\d+)$', text, re.M)]
     roots = set()
+    # (A slot's function is a root only if mono made it (a shim, or an
+    # instance made for the vtable). One of the program's own concrete
+    # functions is excused itself (only the vtable reaches it), but not
+    # what it names: mono makes those instances (the helper impls of its
+    # types) whether or not the vtable is made (SH3e1's built review,
+    # MINOR 1).)
+    own_slots = set()
     for m in re.finditer(r'^vtable .* slots \[(.*?)\]', text, re.M):
-        roots |= {int(x) for x in re.findall(r'\((\d+)', m.group(1))}
+        for x in re.findall(r'\((\d+)', m.group(1)):
+            (roots if int(x) >= n_f else own_slots).add(int(x))
     # (A pending function's own `dyn` nodes, not the whole function.)
     work = []
     for k in pending_keys:
@@ -1273,7 +1301,7 @@ def dyn_made(text, n_f, pending_keys):
         b = body(x)
         todo += [int(y) for y in re.findall(r'\bF(\d+)\b', b)]
         texts.append(b)
-    return {key_of[x] for x in seen}
+    return {key_of[x] for x in seen | own_slots if x in key_of}
 
 
 def mono(a):

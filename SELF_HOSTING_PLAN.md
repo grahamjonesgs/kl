@@ -159,7 +159,11 @@ estimates in lines of Kl, tests not counted.
   klc and klk count patterns in `nested` (512); the 8 MB stack on the board
   is still to be measured with the deepest 512-level inputs.
 - **Exit:** the fixed point on the PC and on the board; klk's build time
-  measured against klc's.
+  measured against klc's; and **`klk build klk/main.kl`'s IR byte-identical
+  to `klc build --emit-ll klk/main.kl`** on x86_64-linux and klausscpu-linux
+  (a difference stage 2 and stage 3 share is invisible to the fixed point
+  alone; SH3e1's built review, MINOR 5). klk/main.kl is in `stages.py
+  build`'s corpus at both targets, refused until then.
 
 ### SH4b: `dyn` and the machine, after the fixed point
 - What SH2 and SH3 deferred (Graham, 2026-12-09): trait objects (check/dyn_.rs,
@@ -952,6 +956,12 @@ SH2c-2 d3e39b7, all in check.kl's last two `impl Ck` blocks.
   (`require`) messages, `j_temp`, R1's c admissions (plainargs, callonly, viewparams), view
   structs' `impl`s (`vs_self`), a function's own `where` (`push_local_bounds`), `self_type_expr`,
   and the expansion edges (`call_edges`, `trait_edges`).
+- **SH2c2's exit includes `admitted`** (SH3e1's built review, MAJOR 1; §26's SH3e1-fix): when R1's c
+  admissions stop pending, the checker records `Program.admitted` as klc does (`calls`, `own`,
+  `own_values`, `w_calls`, `closures`, `str_collect`; `boxed_views` is SH4b's), since it computes the
+  answers. The bridge then copies it, and `bridge sh5-admitted` refuses only an admitting call
+  missing from the record. Without it, every program with an admission (klk's own 14 among them) is
+  refused by klk build.
 - **Pending left** (tracing build over tests/run and tests/fail, sites of klk's own pendings): 33,491
   after SH2c-1, 10,947 after SH2c-2: d 9,816 (call_value's closure calls 6,650), SH4b 373, c 758
   (the largest: `storable_arg` type arguments 143, `infer`'s bound cases 160, a view struct's
@@ -1905,6 +1915,70 @@ check's MINOR F1 and NIT F1 were fixed (§25, 1d0cf7c). klk only; klc untouched.
 - **Left for SH3e:** build.kl (clang/lld, runtime defines, temp dir, `-lm`, bare metal), cheader
   (`--lib`), `test_wrapper` and `klk test`, assoc values in the bridge once the checker checks them,
   and the B/C/D dump gate.
+
+### SH3e1-fix (the built review, 2026-12-12)
+
+The built review (~/.cache/kl-sh3e1-review/review.md): 0 BLOCKER, 1 MAJOR, 5 MINOR, 6 NIT, no wrong IR;
+mergeable once MAJOR 1 is fixed and MINOR 3's probes are added. Branch `sh3e1-fix` from 5ebcca4.
+
+- **MAJOR 1, `admitted`, fixed fail-closed.** klk's checker records no `Program.admitted` (plainargs.rs's
+  admissions, which the drops and the holders read). It pends every call that would make one (`targs_ok`,
+  R1's c), so the bridge's empty record was safe only by that side effect. The bridge now scans every
+  checked body and global initialiser for a call or function value whose type arguments klc admits (a
+  plain view or `()`, `storable_arg`) and refuses each as **`bridge sh5-admitted`**. It refuses nothing
+  today (sample and stage-edge unchanged) and has a unit test (pipeline.kl).
+  - **Decision (decided by Claude, for Graham to review): the checker records `admitted`, at SH2c2,
+    rather than waiting for SH5.** The checker computes the answers, so the records move out of SH5's
+    list and klk can build itself at SH4. That is now part of SH2c2's exit (above). Until then, every
+    program with an admission is refused, klk's own source among them (14 admitted calls).
+  - **What the bridge fills, and what it doesn't:** it fills `main`, `main$`, the tests, `lazy`,
+    `drop_hidden`, the texts, `t_outlives`, `last_call_id`, the spans, `f8`, the regions,
+    `static_edges` and `may_grow`. It does not fill `admitted` (refused, as above); the message-only
+    fields `own_wheres`, `proj_stops`, `lost_at` and `index_calls`; or the SH5 records `lt_leaves`,
+    `f8_forms`/`f8_written`/`f8_fns`/`f8_locals` (refused as `sh5-f8`) and `own_instances`.
+  - The pipeline.kl header's claim that the unported A→B parts "only refuse" was wrong for `admitted`.
+- **MINOR 1, fixed.** `dyn_made` (stages.py) takes a vtable slot's function as a root only if mono made
+  it (a shim, or an instance made for the vtable). One of the program's own concrete functions is
+  excused itself, because only the vtable reaches it, but what it names is not excused. The review's
+  mutant slothelper now fails on sh3e1_dynhelper_slot. The correct klk passes it,
+  sh3e1_dynhelper_both, sh3e1_dynhelper_slot_nodyn and sh3c_fx_dynhelper. The mono gate on 113 dyn
+  programs of tests/run plus stage-edge: ok 113.
+- **MINOR 2, fixed for full runs.** `BUILD_FLOOR` in stages.py holds the last accepted full run's floor:
+  2,119 identical and 2,099 refused, plus the new probes. A full run (`--guide`, every job) with fewer
+  identical or more refused fails. A sample can't be held to it.
+- **MINOR 3, fixed.** The review's probes sh3e1_main_owner_err (`main$` frees an owner error) and
+  sh3e1_global_pending (a global pending alone) are in stage-edge, with sh3e1_dynhelper_slot, _both
+  and _slot_nodyn.
+- **MINOR 4, fixed.** An `interrupt` handler that `interrupt_source` refuses (not bare metal, or an
+  unknown source) is counted by the checker (`unported_irq`), and klk build refuses it as `check
+  SH4b`. tests/fail/irq_linux is now refused by both. **E2 gains the machine diagnostics:** klc's
+  checks of the machine (interrupt_source and the like) are SH4b's, and where klk's checker doesn't
+  make them it must pend.
+- **MINOR 5, fixed in the plan.** SH4's exit now includes `klk build klk/main.kl` IR == klc's. klk/main.kl
+  is already in the build gate's corpus at x86_64-linux and klausscpu-linux (refused, counted).
+- **E1's reason, corrected (NIT 3).** "The instances a generic body makes are generic" isn't true in
+  general: a generic body can name `Option<i32>`. It holds for today's 8 stand-ins (sum, product, max,
+  min, sum_of and the like). A new stand-in whose body names a concrete type the lowering defines
+  would show in every program's IR, because every program loads the library, so the build gate would
+  catch it at once.
+- **NITs recorded for SH3e2.**
+  - NIT 1: klk build doesn't print the checker's warnings. Done in SH3e2-4.
+  - NIT 2: `--dump-at` prints no `text` lines. E4's B gate needs them.
+  - NIT 3: `c_library` is dead. SH3e2-5 makes `--lib` live.
+  - NIT 4: `sh5-f8` costs 24 programs (72 jobs) that are byte-identical without it. That is the cost of
+    failing closed until SH5.
+  - NIT 5: checked klk fails on three inputs that plain klk takes: lt2u_fr3_g10_option300_string and
+    match_too_complex run out of memory at 4 GB, and deep16384 overflows the 64 MB stack. For SH4's
+    checked builds.
+  - NIT 6: the stages talk through globals (`drops.QUIET`/`PEND_WHY`/`PENDED`, `lower.PENDED`,
+    `mono.BUILD_CAP`/`MADE`). They could return their pending reasons instead; this is for SH4's
+    clean-up, and it isn't a Kl cost.
+- **Gates (sh3e1-fix):**
+  - `stages.py build`: stage-edge, the review's probes and irq_linux gave 23 identical, 0 differ, 0
+    failed (1 known). A 1-in-10 sample gave 168 identical, 0 differ, 0 failed, and no `sh5-admitted`
+    refusal.
+  - `stages.py mono`: as for MINOR 1.
+  - klk's unit tests: 22 passed.
 
 ## 27. SH3e2 as built: executables, tests, libraries, the pin (2026-12-12)
 
