@@ -1515,9 +1515,9 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             pr_sub(o, c, a);
             pr_sub(o, c, b);
         }
-        hir.ExprKind.Atomic(_, p, xs, _) => {
-            // (SH4b's: never printed at b1.)
-            append(o, " ?");
+        hir.ExprKind.Atomic(op, p, xs, ord) => {
+            // (`fetch_update`'s, SH2d2; the rest SH4b's.)
+            append(o, " ", atomic_op_debug(op), " [", atomic_order_debug(ord.ok), ", ", atomic_order_debug(ord.fail), "]");
             pr_sub(o, c, p);
             pr_list(o, c, xs);
         }
@@ -2054,5 +2054,34 @@ pub fn layout_lines(o: *String, cn: *const Canon, t: *Tys) {
             wides(o, ro[..]);
         }
         append(o, "]\n");
+    }
+}
+
+/// `AtomicOp`'s `{:?}`.
+fn atomic_op_debug(op: hir.AtomicOp) -> str {
+    match op {
+        hir.AtomicOp.Load => "Load",
+        hir.AtomicOp.Store => "Store",
+        hir.AtomicOp.Swap => "Swap",
+        hir.AtomicOp.CompareExchange => "CompareExchange",
+        hir.AtomicOp.FetchAdd => "FetchAdd",
+        hir.AtomicOp.FetchSub => "FetchSub",
+        hir.AtomicOp.FetchAnd => "FetchAnd",
+        hir.AtomicOp.FetchOr => "FetchOr",
+        hir.AtomicOp.FetchXor => "FetchXor",
+        hir.AtomicOp.FetchMax => "FetchMax",
+        hir.AtomicOp.FetchMin => "FetchMin",
+        hir.AtomicOp.FetchNand => "FetchNand",
+    }
+}
+
+/// `AtomicOrder`'s `{:?}`.
+fn atomic_order_debug(o: hir.AtomicOrder) -> str {
+    match o {
+        hir.AtomicOrder.Relaxed => "Relaxed",
+        hir.AtomicOrder.Release => "Release",
+        hir.AtomicOrder.Acquire => "Acquire",
+        hir.AtomicOrder.AcqRel => "AcqRel",
+        hir.AtomicOrder.SeqCst => "SeqCst",
     }
 }
