@@ -15988,9 +15988,9 @@ impl Ck {
         let tname = self.g.trait_name(t);
         let shown = format(tname, ".", tmname);
         let l = self.g.tys.traits.lang;
-        if l.fn_kind(t).is_some() {
-            // (`fn_trait_named`'s message: SH2c2's.)
-            return self.pend_args("c", args, span);
+        if self.fn_trait_named(t, name) {
+            self.exprs_none(args);
+            return self.err(span);
         }
         if l.iterator == Some(t) && (tmname == "collect" || tmname == "partition" || tmname == "unzip") {
             // (E's `collect` and its kin: collect.rs, SH2d's; a view among
@@ -16400,7 +16400,10 @@ impl Ck {
                         return x;
                     }
                     if self.pended() {
-                        return self.pend_args("c", args, span);
+                        // (Pended already: that step's, SH2c2a review's
+                        // MINOR 2.)
+                        self.exprs_none(args);
+                        return self.err(span);
                     }
                     let mn = format(self.text(name.name));
                     let shown = self.show(bt);
@@ -16607,7 +16610,9 @@ impl Ck {
             return Some(x);
         }
         if self.pended() {
-            return Some(self.pend_args("c", args, span));
+            // (Pended already: that step's, SH2c2a review's MINOR 2.)
+            self.exprs_none(args);
+            return Some(self.err(span));
         }
         let shown = self.show(st);
         let mn = format(self.text(m.name));
@@ -16645,7 +16650,10 @@ impl Ck {
     }
 
     /// `dyn_path_call`'s question: is `args`' first a local holding a trait
-    /// object (`Shape.area(d)`, through its vtable: SH4b's)?
+    /// object (`Shape.area(d)`, through its vtable: SH4b's)? Looser than
+    /// klc's `dyn_receiver` (it takes a box of a `box dyn` too, and doesn't
+    /// ask whether the object has the trait): it can only pend SH4b where
+    /// klc would check, which the gate allows (the SH2c2a review's NIT 2).
     fn dyn_first_arg(self, args: ast.List) -> bool {
         if args.len == 0 {
             return false;
@@ -18449,6 +18457,9 @@ impl Ck {
                 Some(t) => format(t),
                 None => format(""),
             };
+            // (As klc's; the float case can't be reached while
+            // `lit_ambiguous` is set only for an integer literal: the SH2c2a
+            // review's NIT 3.)
             let float_lit = !starts_with(lit[..], "0x") && (contains(lit[..], ".") || contains(lit[..], "e") || contains(lit[..], "E"));
             var pick: [dyn]i64 = [];
             for c in h.cands.iter() {

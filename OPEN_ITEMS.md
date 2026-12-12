@@ -3238,6 +3238,9 @@ klc wasn't changed:
     Workaround: call the method through a function value (a struct field of `fn` type), which LLVM
     can't see through: klk/lower.kl's `Outlined` (`self.o`) for the recursions of long method
     chains and of `match`es nested in arm bodies, with a `match`'s state on the heap (`Fl.ms`).
+    What keeps the method out of line is that its address is taken (it then has a use besides its
+    one call), so a direct call does as well while the `fn` value exists (SH2c2a-fix-1 measured it:
+    check.kl's `CkOutlined`, whose entries removed grow `call`, `expr`, `infer`, `field`, `unary`).
 39. **`v.extend(view)` is refused** for a `[dyn]T` and a view's elements ("a type parameter stands
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.
@@ -3245,11 +3248,12 @@ klc wasn't changed:
 44. **`str` has no `starts_with` (or `ends_with`) method**, as Rust's has (SH3b, 2026-12-10). The
     answer is already in the library: lib/text.kl's free functions `text.starts_with(s, p)` and
     `text.ends_with(s, p)`, which klk/drops.kl uses. Not a gap, only Rust's spelling missing.
-45. **An `Option` of an owning struct can't be matched through a view** (SH2c2a, 2026-12-11):
-    `if let Some(h) = &opt` is refused ("can't match on a value of type *Option<...>"), and
-    `if let Some(h) = opt` moves `opt` (in a loop, "may have been moved"). Rust's match
-    ergonomics bind `h` as a reference. klk unpacks such a hint into a struct with a `has` flag
-    (check.kl `HintIn`).
+45. **`&opt` can't be a match's scrutinee** (SH2c2a, 2026-12-11; corrected by the SH2c2a built
+    review's MINOR 5): `if let Some(h) = &opt` is refused ("can't match on a value of type
+    *Option<...>"), where Rust's match ergonomics bind `h` as a reference. Matching through a view
+    works and moves nothing: `let p = &opt; if let Some(h) = *p { ... }` (in a loop too), or a
+    parameter `hp: *const Option<T>` read as `*hp` (check.kl's `hint_literal`, `hint_fill`). Only a
+    spelling cost, not a gap; SH2c2a's `HintIn` workaround is gone (SH2c2a-fix-1).
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:
@@ -3377,6 +3381,14 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   0.01 s (its types are interned ids, compared in O(1); klk/types.kl's `view_writes` has the same
   shape, so it takes the memo with klc's). Probe ~/.cache/kl-sh2-tmp/probes/klc_slow_w2_24.kl. Not fixed; for Graham (a KF3,
   perhaps). The oracle's edge file vt_nested_w18.kl stays at 18 levels.
+- **A generic `unsafe fn` given type arguments as a value gets klc's catch-all message** (the SH2c2a
+  built review's NIT 1): `u.<i64>` of `unsafe fn u<T>(..)` makes check/generic.rs's
+  `type_args_value` return an error expression with the comment "called, not a value (reported
+  there)", but nothing reports it, so the function ends with "klc can't work out a type here, in
+  `take_value`: an associated type nested deeper than klc follows them". The non-generic `let f =
+  v;` gets the right one ("`v` is an `unsafe fn`: it can only be called ..."). The fix is klc's: report
+  it there as `assoc_value` does. klk copies klc (probe ~/.cache/kl-sh2c2a-review/probes/
+  sh2c2a_unsafe_value.kl, equal). Not fixed; for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 
