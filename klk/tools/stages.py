@@ -720,7 +720,8 @@ def build(a):
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    # (Files given: each as the corpus takes it, its targets and flags.)
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
@@ -729,7 +730,7 @@ def build(a):
 
     def one(k):
         p, o = jobs[k]
-        if '--test' in o or '--lib' in o:
+        if '--test' in o:
             return k, 'not klk build\'s (--test, --lib)', None
         cwd = os.path.dirname(p)
         try:
@@ -776,6 +777,12 @@ def build(a):
         extra += [f for f in fl if f == '--leak-check']
         cwd = os.path.dirname(p)
         x1, x2 = os.path.join(tmp, f'{k}.klc'), os.path.join(tmp, f'{k}.klk')
+        lib = '--lib' in o
+        if lib:
+            # `--lib`: the archive and its header, NAME.h beside libNAME.a.
+            for d in (x1, x2):
+                os.makedirs(d, exist_ok=True)
+            x1, x2 = os.path.join(x1, 'libt.a'), os.path.join(x2, 'libt.a')
         r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
                            cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
@@ -789,12 +796,17 @@ def build(a):
             if q.returncode != 0:
                 return 'exe: klk failed', q.stderr[-400:]
             if open(x1, 'rb').read() == open(x2, 'rb').read():
+                if lib and open(x1[:-6] + 't.h', 'rb').read() != open(x2[:-6] + 't.h', 'rb').read():
+                    return 'exe: differ', 'the headers differ'
                 return 'identical', None
             return 'exe: differ', None
         finally:
-            for x in (x1, x2):
+            for x in (x1, x2) + ((x1[:-6] + 't.h', x2[:-6] + 't.h') if lib else ()):
                 if os.path.exists(x) and not a.keep:
                     os.unlink(x)
+            if lib and not a.keep:
+                for x in (x1, x2):
+                    os.rmdir(os.path.dirname(x))
 
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
     superset = collections.Counter()

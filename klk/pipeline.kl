@@ -36,6 +36,7 @@ use collect;
 use check;
 use build;
 use testrun;
+use cheader;
 use process;
 
 /// A refusal's reasons, counted, in the order first met.
@@ -107,9 +108,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         if c.assoc_pend[k].len > 0 {
             why.add("check", format("assoc-", c.assoc_pend[k])[..]);
         }
-    }
-    if c.opts.c_library {
-        why.add("bridge", "c-library");
     }
     if g.f8 {
         // (f8walk.rs's records, read by the drops: SH5.)
@@ -692,7 +690,7 @@ fn run_cmd(args: []const str, test: bool) {
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: false };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     var why = Why.new();
@@ -709,6 +707,11 @@ fn run_cmd(args: []const str, test: bool) {
     let n_diags = ds.list.len;
     let b = bridge(ck, &why);
     var p = b.prog;
+    // `--lib`'s header (cheader.rs), from the checked program.
+    var header: String = [];
+    if c_lib {
+        header = cheader.header(&p, csrc.files[0].path[..]);
+    }
     stop(&why, keep_going);
     if dump_at == "B" {
         if why.any() {
@@ -849,7 +852,7 @@ fn run_cmd(args: []const str, test: bool) {
         None => if c_lib { lib_name(path) } else { with_ext(path, "") },
     };
     let bo = build.Opts { input: format(path), output: o, target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
-    if let Err(e) = build.link(&bo, ir[..], klrt[..], process_, "") {
+    if let Err(e) = build.link(&bo, ir[..], klrt[..], process_, header[..]) {
         os.eprint(format(e, "\n"));
         os.exit(1);
     }

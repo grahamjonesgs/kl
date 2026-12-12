@@ -1,0 +1,232 @@
+//! cheader.rs (SH3e2): the C header of a library for C (`klk build --lib`,
+//! milestone Q2): the prototypes of its `export fn`s, in the C types
+//! cabi.rs says they cross as, and the definitions of the structs they use.
+use ast;
+use cabi;
+use diag;
+use hir.{Program};
+use names;
+use types.{Tys, Type, View, IntTy};
+
+/// C's keywords, and C++'s: a Kl name that is one gets a `_` after it.
+let C_KEYWORDS: [94]str = [
+    "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline",
+    "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void",
+    "volatile", "while", "bool", "true", "false", "alignas", "alignof", "nullptr", "static_assert", "thread_local", "typeof",
+    "and", "and_eq", "asm", "bitand", "bitor", "catch", "char8_t", "char16_t", "char32_t", "class", "co_await", "co_return", "co_yield", "compl",
+    "concept", "const_cast", "consteval", "constexpr", "constinit", "decltype", "delete", "dynamic_cast", "explicit", "export", "friend", "mutable",
+    "namespace", "new", "noexcept", "not", "not_eq", "operator", "or", "or_eq", "private", "protected", "public", "reinterpret_cast", "requires",
+    "static_cast", "template", "this", "throw", "try", "typeid", "typename", "using", "virtual", "wchar_t", "xor", "xor_eq",
+];
+
+fn c_name(n: str) -> String {
+    var s: String = [];
+    for c in n {
+        diag.push_byte(&s, if c == '.' { '_' } else { c });
+    }
+    for k in C_KEYWORDS {
+        if s == k {
+            diag.push_byte(&s, '_');
+            return s;
+        }
+    }
+    s
+}
+
+fn join(konst: bool, base: str, decl: str) -> String {
+    var b: String = [];
+    if konst {
+        append(&b, "const ");
+    }
+    append(&b, base);
+    if decl.len > 0 {
+        append(&b, " ", decl);
+    }
+    b
+}
+
+fn int_name(i: IntTy) -> String {
+    format(if i.signed() { "" } else { "u" }, "int", i.bits(), "_t")
+}
+
+fn trim_end(s: str) -> str {
+    var n = s.len;
+    while n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\n') {
+        n -= 1;
+    }
+    s[0..n]
+}
+
+struct Gen {
+    /// The structs defined so far, in order.
+    done: [dyn]i64,
+    out: String,
+}
+
+impl Gen {
+    fn decl(var self, t0: *Tys, t: i64, decl: str) -> String {
+        self.decl_q(t0, t, decl, false)
+    }
+
+    /// `decl`, with `konst` when the object declared is itself read-only.
+    fn decl_q(var self, tys: *Tys, t: i64, decl: str, konst: bool) -> String {
+        match tys.ty(t) {
+            Type.Int(i) => join(konst, int_name(i)[..], decl),
+            Type.Bool => join(konst, "bool", decl),
+            Type.F64 => join(konst, "double", decl),
+            Type.Enum(id) => {
+                let tag = tys.enums[id].tag;
+                join(konst, format(int_name(tag), " /* ", tys.enums[id].name, " */")[..], decl)
+            }
+            Type.Unit | Type.Never => join(konst, "void", decl),
+            Type.Struct(id) => {
+                self.define(tys, id);
+                let word = if tys.structs[id].union { "union" } else { "struct" };
+                join(konst, format(word, " ", c_name(tys.structs[id].name[..]))[..], decl)
+            }
+            Type.Array(e, n) => self.decl_q(tys, e, format(decl, "[", n, "]")[..], konst),
+            Type.Ptr(e, view) => {
+                let star0 = if konst { format("*const ", decl) } else { format("*", decl) };
+                let star = format(trim_end(star0[..]));
+                var raw = false;
+                if let View.Raw = view {
+                    raw = true;
+                }
+                let opaque = raw && cabi.problem(tys, e, cabi.Pos.Memory).is_some();
+                if opaque || e == types.UNIT {
+                    return format(trim_end(format("void ", star)[..]));
+                }
+                var arr = false;
+                if let Type.Array(_, _) = tys.ty(e) {
+                    arr = true;
+                }
+                let inner = if arr { format("(", star, ")") } else { star };
+                var pc = false;
+                if let View.Const = view {
+                    pc = true;
+                }
+                if let Type.Int(IntTy.U8) = tys.ty(e) {
+                    return format(if pc { "const char" } else { "char" }, " ", inner);
+                }
+                self.decl_q(tys, e, inner[..], pc)
+            }
+            _ => join(konst, "void", decl),
+        }
+    }
+
+    /// The definition of struct `id`, after those of the structs it holds.
+    fn define(var self, tys: *Tys, id: i64) {
+        for d in self.done.iter() {
+            if *d == id {
+                return;
+            }
+        }
+        self.done.push(id);
+        let name = c_name(tys.structs[id].name[..]);
+        let nf = tys.structs[id].fields.len;
+        let packed = tys.structs[id].packed;
+        let align = tys.structs[id].align;
+        let union = tys.structs[id].union;
+        var lines: String = [];
+        for k in 0..nf {
+            for pi in 0..tys.structs[id].pads.len {
+                let pd = tys.structs[id].pads[pi];
+                if pd.at == k {
+                    let d = self.decl(tys, pd.ty, "");
+                    append(&lines, "\t", d, " : ", pd.w, ";\n");
+                }
+            }
+            let fty = tys.structs[id].fields[k].ty;
+            let fname = c_name(tys.structs[id].fields[k].name[..]);
+            let d = self.decl(tys, fty, fname[..]);
+            match tys.structs[id].bit_width(k) {
+                Some(w) => append(&lines, "\t", d, " : ", w, ";\n"),
+                None => append(&lines, "\t", d, ";\n"),
+            }
+        }
+        for pi in 0..tys.structs[id].pads.len {
+            let pd = tys.structs[id].pads[pi];
+            if pd.at >= nf {
+                let d = self.decl(tys, pd.ty, "");
+                append(&lines, "\t", d, " : ", pd.w, ";\n");
+            }
+        }
+        var text: String = [];
+        var pk = 0;
+        if let Some(n) = packed {
+            pk = n;
+        }
+        if pk > 1 {
+            if pk > 16 {
+                append(&text, "/* #[repr(packed(", pk, "))]: the same layout as pack(16) */\n");
+            }
+            append(&text, "#pragma pack(push, ", if pk < 16 { pk } else { 16 }, ")\n");
+        }
+        append(&text, if union { "union" } else { "struct" }, " ", name, " {\n", lines, "}");
+        if pk == 1 {
+            append(&text, " __attribute__((packed))");
+        }
+        if let Some(a) = align {
+            append(&text, " __attribute__((aligned(", a, ")))");
+        }
+        append(&text, ";\n");
+        if pk > 1 {
+            append(&text, "#pragma pack(pop)\n");
+        }
+        append(&text, "\n");
+        append(&self.out, text);
+    }
+}
+
+/// The header of the library made from the program at `path`.
+pub fn header(p: *Program, path: str) -> String {
+    var i = path.len;
+    while i > 0 && path[i - 1] != '/' {
+        i -= 1;
+    }
+    let file = path[i..];
+    // Rust's `file_stem`: before the last `.`, unless it starts the name.
+    var stem = file;
+    var j = file.len;
+    while j > 0 && file[j - 1] != '.' {
+        j -= 1;
+    }
+    if j > 1 {
+        stem = file[0..j - 1];
+    }
+    var guard: String = [];
+    append(&guard, "KL_");
+    for c in stem {
+        var u = c;
+        if u >= 'a' && u <= 'z' {
+            u = u - 32;
+        }
+        let ok = (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9');
+        diag.push_byte(&guard, if ok { u } else { '_' });
+    }
+    append(&guard, "_H");
+    var g = Gen { done: [], out: [] };
+    var protos: String = [];
+    var never = false;
+    for f in p.funcs.iter() {
+        let ast.FnAbi.Export(_) = f.abi else { continue };
+        never = never || f.ret == types.NEVER;
+        var ps: String = [];
+        for k in 0..f.params.len {
+            let l = f.params[k];
+            if k > 0 {
+                append(&ps, ", ");
+            }
+            let d = g.decl(&p.tys, f.locals[l].ty, c_name(f.locals[l].name[..])[..]);
+            append(&ps, d);
+        }
+        if f.params.len == 0 {
+            append(&ps, "void");
+        }
+        let head = format(names.c_symbol(f.name[..]), "(", ps, ")");
+        let d = g.decl(&p.tys, f.ret, head[..]);
+        append(&protos, if f.ret == types.NEVER { "KL_NORETURN " } else { "" }, d, ";\n");
+    }
+    let noreturn = if never { "#ifndef KL_NORETURN\n#ifdef __cplusplus\n#define KL_NORETURN [[noreturn]]\n#else\n#define KL_NORETURN _Noreturn\n#endif\n#endif\n\n" } else { "" };
+    format("/* ", file, "'s `export fn`s, for the C program linking its library (made by klc build --lib). */\n#ifndef ", guard, "\n#define ", guard, "\n\n#include <stdbool.h>\n#include <stdint.h>\n\n", noreturn, "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n", g.out, protos, "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n")
+}
