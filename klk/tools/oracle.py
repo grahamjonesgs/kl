@@ -82,23 +82,21 @@ def own_pends(klk_out):
     return out
 
 
-def pend_digest(text, n):
-    import hashlib
-    return hashlib.sha256(text.encode()).hexdigest()[:n]
-
-
 def pend_record(key, klk_out, cset, dcount):
-    """Adds one input's own c pends to `cset` and its d count to `dcount`."""
+    """Adds one input's own c pends to `cset` and its d count to `dcount`
+    (readable keys: `INPUT|TARGET|"NAME"`, `#N` on a repeated name; the
+    SH2c2b fix check's MINOR, so a rewrite shows in the diff)."""
     seen = {}
     d = 0
     for name, why in own_pends(klk_out):
         if why == 'c':
             seen[name] = seen.get(name, 0) + 1
-            cset[pend_digest(f'{key}|{name}#{seen[name]}', 16)] = f'{key} {name}'
+            k = f'{key}|{name}' + (f'#{seen[name]}' if seen[name] > 1 else '')
+            cset[k] = k
         elif why == 'd':
             d += 1
     if d:
-        dcount[pend_digest(key, 12)] = (d, key)
+        dcount[key] = (d, key)
 
 
 def read_pend_baseline(path):
@@ -106,28 +104,38 @@ def read_pend_baseline(path):
     if not os.path.exists(path):
         return None
     for line in open(path):
-        w = line.split()
-        if not w or w[0].startswith('#'):
+        line = line.rstrip('\n')
+        if not line or line.startswith('#'):
             continue
-        if w[0] == 'c':
-            c.add(w[1])
-        elif w[0] == 'd':
-            d[w[1]] = int(w[2])
+        if line.startswith('c '):
+            c.add(line[2:])
+        elif line.startswith('d ') and ' d=' in line:
+            k, _, n = line[2:].rpartition(' d=')
+            d[k] = int(n)
     return c, d
 
 
+def pend_lines(cset, dcount):
+    return [f'c {k}' for k in sorted(cset)] + [f'd {k} d={dcount[k][0]}' for k in sorted(dcount)]
+
+
 def write_pend_baseline(path, cset, dcount, head):
+    """Writes the baseline; returns the lines it adds and removes."""
+    old = []
+    if os.path.exists(path):
+        old = [l.rstrip('\n') for l in open(path) if l.strip() and not l.startswith('#')]
+    new = pend_lines(cset, dcount)
     with open(path, 'w') as fh:
         fh.write('# The pending ratchet\'s baseline (klk/tools/oracle.py, the SH2c2b built\n')
-        fh.write('# review\'s MAJOR 1): `c DIGEST`, a program\'s own function pending c, by\n')
-        fh.write('# sha256("INPUT|TARGET ARGS|\\"NAME\\"#N")[:16]; `d DIGEST N`, an input\'s count of its own\n')
-        fh.write('# functions pending d, by sha256("INPUT|TARGET ARGS")[:12]. INPUT is the repo path,\n')
-        fh.write('# or @/edge/NAME (@/guide, @/unit) for the files the oracle writes.\n')
+        fh.write('# review\'s MAJOR 1): `c INPUT|TARGET|"NAME"`, a program\'s own function pending c\n')
+        fh.write('# (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input\'s count of its own\n')
+        fh.write('# functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for\n')
+        fh.write('# the files the oracle writes; TARGET the program\'s target options (empty: its own).\n')
         fh.write(f'# Written by `oracle.py --pend-only --write-pend-baseline` ({head}).\n')
-        for k in sorted(cset):
-            fh.write(f'c {k}\n')
-        for k in sorted(dcount):
-            fh.write(f'd {k} {dcount[k][0]}\n')
+        for l in new:
+            fh.write(l + '\n')
+    so, sn = set(old), set(new)
+    return [l for l in new if l not in so], [l for l in old if l not in sn]
 
 
 # ---- the corpus ----------------------------------------------------------------
@@ -781,8 +789,12 @@ def main():
         dsum = sum(v[0] for v in pend_d.values())
         rep.append(f'pending ratchet: {pend_skip[0]} inputs judged ({pend_skip[1]} not: klk failed or timed out); own functions pending c {len(pend_c)}, pending d {dsum}')
         if a.write_pend_baseline:
-            write_pend_baseline(a.pend_baseline, pend_c, pend_d, a.write_pend_baseline)
-            rep.append(f'  baseline written: {a.pend_baseline}')
+            added, removed = write_pend_baseline(a.pend_baseline, pend_c, pend_d, a.write_pend_baseline)
+            rep.append(f'  baseline written: {a.pend_baseline}: {len(added)} lines added, {len(removed)} removed')
+            for l in removed:
+                rep.append(f'  - {l}')
+            for l in added:
+                rep.append(f'  + {l}')
         elif base is None:
             rep.append(f'  NO BASELINE {a.pend_baseline}')
             pend_bad = True

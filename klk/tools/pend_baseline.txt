@@ -1,1052 +1,1052 @@
 # The pending ratchet's baseline (klk/tools/oracle.py, the SH2c2b built
-# review's MAJOR 1): `c DIGEST`, a program's own function pending c, by
-# sha256("INPUT|TARGET ARGS|\"NAME\"#N")[:16]; `d DIGEST N`, an input's count of its own
-# functions pending d, by sha256("INPUT|TARGET ARGS")[:12]. INPUT is the repo path,
-# or @/edge/NAME (@/guide, @/unit) for the files the oracle writes.
-# Written by `oracle.py --pend-only --write-pend-baseline` (e93a029).
-c 020e84a29eb61058
-c 0419e11b34913883
-c 0429a1028ded6d91
-c 0c14d965fabdbd70
-c 0c6f11d7190a3c56
-c 0dc1ed59f548d013
-c 10666172b1b6886d
-c 132bcb617bf4bd59
-c 17b6107d2a92c690
-c 19af049ef665c3d4
-c 19c1b7f2c817be2f
-c 1d23873ff26dc7d0
-c 1d57b00580fd8b77
-c 2192a46d607dd57a
-c 2250bb354dafd9e8
-c 24e6b9f560b2ce49
-c 30a5e6b6ed3acd77
-c 31cb0e4538257c4b
-c 344834da90189a75
-c 351f94c27de80ac6
-c 35bad925900aa6cd
-c 35eecdf27ab65dbe
-c 389a35db5eca6802
-c 39400cd97b63f7dd
-c 398d0f5f357f894c
-c 410d2d68f9cf238a
-c 4504df3d9f1f6412
-c 4727cb97d988a1a3
-c 4b244ef1fc526462
-c 4c48a39caccd9120
-c 533327c3d92e0fc3
-c 565f2f14f6c55868
-c 574ad2a846ce8be2
-c 5af62795e2e20a8c
-c 5cb0d7166713a07d
-c 6b9c2d987517a74b
-c 7209b4bae94f4f4f
-c 72665b528841f667
-c 748824fb6b714ea9
-c 756e0bc8fd14c88e
-c 76f0cc25adf206cf
-c 801833f6b4b1d600
-c 820c95b95efce183
-c 822944999a900baa
-c 839b0f05d98ad64d
-c 861a8b2980b66b18
-c 8648967c8e4d5456
-c 894e996946e4da50
-c 8bc8595ed1f5bdce
-c 8e6df3721860b3c6
-c 8e7b791aa23f7952
-c 92092163d61d7e19
-c 92b16c2872dab658
-c 97d460cb60fe9d69
-c 98e9e783c1c55191
-c 9e04b6cd1a22e3ea
-c a1d52f118f10c8af
-c a27ec976c1570ef9
-c a3b13d44a7305a29
-c a4bd6a9720c6987d
-c a7718492638c8b24
-c a8f90ce7ddc597f6
-c aa3b5880c3a39e0f
-c ae6f2162d1d61b2d
-c afca0e6d46023339
-c b4519ea6f3b2d355
-c bcdcad56586487ae
-c c1a4a653d5c5f505
-c c3230cfad13e679b
-c c3b0807e4705778c
-c d7b27a37532b294b
-c d7c6c79efd871330
-c d9c399fc2b7ef4cd
-c db1e458f82a71bc4
-c e3b16f385fc185f8
-c eb4cecd596a70749
-c edba62d9cb813d71
-c f0ba4719bd6107e5
-c f273e8bca8549e79
-c f34ecb7aaa2a6663
-c f5562fb041d8be18
-c f57dbbb8ea1da5b9
-c f917aef8c6edb2fe
-c f95f04eb7018834d
-c fef6125f0643f1c7
-c ffad462d6f357e47
-d 003cb05536be 4
-d 004b2eb03430 1
-d 005660a7ae4b 12
-d 00ac45502d5f 12
-d 00edc9792244 16
-d 00f26da1716e 9
-d 00fb70fa1d06 15
-d 01409d87a03d 4
-d 0153c547c1a4 2
-d 0179cdfc5c45 11
-d 01a4df5f7bf0 22
-d 0219ae790e3c 3
-d 022652e2af49 15
-d 0283a6d4093c 12
-d 02d8d7304ad2 1
-d 033067bb1e44 17
-d 039518abb6eb 12
-d 045878b68c6a 3
-d 04c29b7341db 9
-d 04c59ca19f13 9
-d 050d87f2ac94 16
-d 05c7b8da83d4 15
-d 06a00ee0c7f1 9
-d 07b0795c018d 9
-d 07bc5cf08138 20
-d 07f881c3df44 9
-d 08182862c492 17
-d 08ba71bdd5db 17
-d 08dc37bbf4cb 1
-d 096fac7fe0ae 19
-d 0a7da3a150e3 4
-d 0aa88724588c 2
-d 0b0b79f2c40e 6
-d 0b377a699c8e 54
-d 0ba07a200cab 5
-d 0be085bc0fa2 16
-d 0c1a760d0395 17
-d 0c54cba3efc6 9
-d 0c57588ace95 1
-d 0cbbef3afcc1 2
-d 0cfc468cab85 19
-d 0d7438a3ecc6 18
-d 0e00e9fbc8b7 17
-d 0e78c653fa28 16
-d 0e85013332d0 9
-d 0e9c87c0d704 11
-d 0eb375711c66 2
-d 0eeed2659708 15
-d 0f9600c6e992 3
-d 0fe1991bd107 15
-d 100339585ae4 9
-d 10304a49e3e7 14
-d 103899abfb12 24
-d 104c831fb02f 5
-d 107e04380601 17
-d 1106337855fb 24
-d 112906b8f4c4 17
-d 112b4a9b21c6 15
-d 112e967c0760 3
-d 116b1fe69198 27
-d 11bbb6d18571 2
-d 11c26ef6f1c2 15
-d 11ca7567209d 16
-d 11e3c5b83d8e 17
-d 12534bd15a70 14
-d 12681f0118de 16
-d 12afdf419b16 17
-d 12b892026e79 19
-d 1308c9d0494d 16
-d 13653475d6c3 16
-d 137be5df6bff 3
-d 139ccf4ca411 16
-d 1408744d700c 16
-d 14aa382033a6 2
-d 14db5f21e966 11
-d 15104d3586a5 4
-d 15a33d8fc07b 5
-d 16347b6beb9d 2
-d 1646fa72a15f 2
-d 16eff048454c 9
-d 170886f05684 11
-d 171a11393c0d 9
-d 1751a6cce710 8
-d 182fa3b8fe6b 16
-d 183494072399 2
-d 18c2fc3f42ab 2
-d 18e11e0a46f5 11
-d 18f46e704004 17
-d 18fce502194d 9
-d 193d2fd4b0ce 5
-d 19bee8270701 15
-d 19e199a01017 16
-d 19e6076b1e76 19
-d 19ff2f5e8ca7 9
-d 1a6a64b76036 17
-d 1a7d1cc30095 16
-d 1a7f86f77864 9
-d 1b0c35cb5cd9 2
-d 1b7e72a19f07 5
-d 1bd1d09680f3 3
-d 1c34b80477a6 9
-d 1c87f8476caf 15
-d 1c96df5e764c 9
-d 1cc202b5782b 31
-d 1ce344fa7e04 17
-d 1d2c626b74c9 9
-d 1d8a8af35292 11
-d 1e01a1070b67 16
-d 1e1a719b3081 15
-d 1e3fe2b4f128 2
-d 1e86d5788ffe 2
-d 1ed163348be8 9
-d 1f6e5ddaa37f 16
-d 1fa64142cfa0 17
-d 203527712d51 12
-d 203c0e4ff8c5 9
-d 20693e2a7ea9 15
-d 206a2e6e7db8 15
-d 208857b96c47 11
-d 208a98f388f6 3
-d 20a3fc090f75 17
-d 21be82ee0138 2
-d 21c02da0c3d9 15
-d 21e57d69811f 9
-d 2214ea0c8e5f 4
-d 221dfb41c73a 13
-d 2265846aebfa 13
-d 2276f81703ed 10
-d 22aeae88d4c5 16
-d 2324e22c2bc1 15
-d 23479f94a7bb 5
-d 23aeee259aa5 15
-d 240fab2afb4d 15
-d 241775452b53 17
-d 24860a11a027 9
-d 2493abd1dd00 11
-d 249bfd280baa 2
-d 251977f21ae9 15
-d 2583c1dbc70b 16
-d 25a4597098d8 9
-d 25a79955425a 7
-d 25b8b6e4a659 13
-d 26942af089fd 1
-d 26ca51ff6f9a 3
-d 26efe9343ab5 3
-d 2704e5f35ae5 21
-d 272fb9578969 2
-d 275afeeb4819 17
-d 277c4eddf2ec 16
-d 27b26475a8e6 2
-d 28c640773b07 2
-d 28eb6a7a2d7b 10
-d 29139d82f032 5
-d 2957663cb967 16
-d 2a4dbf7fd09c 9
-d 2abbb3f6da5d 2
-d 2acfa5baa139 12
-d 2b036bcd1c6d 17
-d 2bc411ba8092 9
-d 2c04ebccc1c1 2
-d 2c3b823ebc86 17
-d 2c68575c1445 17
-d 2ca5ad5ba5a3 12
-d 2d01b0d41d9b 9
-d 2d09e121e1f1 16
-d 2d5a774ad702 14
-d 2d627afcc0d7 16
-d 2d961e1d00d4 12
-d 2dd0bc3676cf 16
-d 2e30e48cb6fe 12
-d 2f2f6ee7f908 16
-d 2f354de940e1 17
-d 2f887c1fc565 15
-d 2f975e800dfa 24
-d 2fa734bee344 16
-d 2ff839acd776 2
-d 300cc0672f6f 22
-d 30532ea007e6 2
-d 30c69345f281 2
-d 30ea5780b02c 3
-d 310de3c82642 16
-d 3127b8ab4859 16
-d 314783712368 17
-d 314eed2ea16c 2
-d 3175648c44b4 2
-d 317962561d0a 3
-d 317b27bce63a 9
-d 318342110cf5 9
-d 31c0e005298b 17
-d 32040603d98a 2
-d 329482114c6f 17
-d 32b6be59c3e7 12
-d 331cce9324af 15
-d 334339438dce 17
-d 335b9bcb816f 15
-d 337d066c9a32 11
-d 33ad63fb9ecc 16
-d 33e733820f9f 16
-d 34269a631c9f 2
-d 34aa34e3f503 2
-d 34b6567b2db3 12
-d 34c17791b226 17
-d 34d7869cb166 9
-d 34e77ea3a7d6 17
-d 35697403a3e3 16
-d 35b9f3338735 2
-d 35ded35c25d9 2
-d 35e33d6c48b1 17
-d 365bd7a9e00c 16
-d 366d5f4a85c1 9
-d 3696dae089e0 17
-d 3847fcdd4934 17
-d 38a7d6b2bf51 17
-d 38af80237d5c 17
-d 38b65377847c 1
-d 38e38d6c4431 9
-d 38f189d23ec9 12
-d 38f6c02faa7d 15
-d 39207facf485 4
-d 3958d5a0fdc5 16
-d 398b69a85787 3
-d 39c355e3f052 13
-d 3a266c04dc75 11
-d 3a393ed66639 13
-d 3a862536da24 11
-d 3ac822214d4e 4
-d 3add9880a8c4 12
-d 3af4c365d615 16
-d 3b020a8cd610 16
-d 3b9d1a6d63db 17
-d 3bf2e40679da 16
-d 3c18bb7bcab2 10
-d 3c2400353e90 17
-d 3c254df2fa61 2
-d 3c32dc38481e 2
-d 3c38f5b602ea 2
-d 3cd11f9dc570 3
-d 3cd71685fe9c 12
-d 3d3396121afd 30
-d 3d9c00df8cab 14
-d 3e739a1cce6a 12
-d 3e88e22fff3c 16
-d 3edd4f7d5404 17
-d 3f25d8f22231 2
-d 3f37772adff0 17
-d 3f39a35994b3 16
-d 3f5f17f1a345 17
-d 3f94931c0e51 16
-d 40248f01550d 19
-d 409103e4c9bb 2
-d 410cbb7652c7 13
-d 4125cbd100c5 17
-d 41c91c393d6f 16
-d 41dd25263618 9
-d 4230fdc2f8ed 12
-d 424ab5babd1b 2
-d 4279798838f9 12
-d 42948bdf5e55 16
-d 431844e3b214 17
-d 431bd0c83679 10
-d 43446eeb6e4d 17
-d 436c73d45240 2
-d 44038ad5b39b 25
-d 442e0aba91b9 12
-d 444135c8f19c 17
-d 44dde6437478 18
-d 45409e6e6f49 9
-d 455fa0ba0c4b 2
-d 45bfb1c570c2 16
-d 4628ef64c582 18
-d 46832c68d9d1 3
-d 46aac6a3235c 9
-d 46ac7c871896 11
-d 4721ae5dd2b4 17
-d 4762b959ed24 1
-d 47997aa7fd7c 3
-d 479ff5ab6bac 12
-d 47a4eee3c875 13
-d 47ac8b99804c 17
-d 47d41da5c02c 2
-d 482e8e997a3c 3
-d 484871990dd0 17
-d 48971429a74b 3
-d 489bbf215ded 12
-d 48dac48e0ddc 15
-d 48e1d067a362 17
-d 48ff02ed44f0 9
-d 492a886e6b8b 3
-d 49649f6cbaa1 16
-d 49789f4ef079 11
-d 498545f76742 30
-d 4a0087a3fe1e 11
-d 4a1d0c9a1779 9
-d 4b413aa9ac3f 9
-d 4b4f3d2c407a 17
-d 4bb797cb9758 10
-d 4bc09243473d 16
-d 4c35f4e95c77 11
-d 4c57ab9ef4e4 2
-d 4c7557e4a776 16
-d 4c7739d9c962 16
-d 4c8f4ad85730 18
-d 4cb3fc67bcb2 12
-d 4cff39ce38b2 16
-d 4d43293984c8 12
-d 4d6578b49b89 17
-d 4d9a44a10b9c 17
-d 4e357fef1faa 2
-d 4e963dbf2be0 2
-d 4f65e583f45c 15
-d 4f793b25db04 111
-d 4f7d8c02794e 15
-d 4fbbf1ada390 9
-d 4fc29ede42ef 9
-d 4fc74336a8d9 17
-d 502aa3cd622b 10
-d 510dc12dd738 13
-d 52690ba82082 17
-d 52a3125e4375 14
-d 52d2c3017788 17
-d 52f50f31fa27 15
-d 5324545a2b4d 26
-d 53321e04eb76 13
-d 53396524a569 15
-d 539f749f3097 3
-d 53b9d6852526 11
-d 53f7285efdf8 16
-d 540379cdbb5a 17
-d 541cd4d7fc9f 15
-d 54466c08bf5b 15
-d 547ed713f5e8 7
-d 548b4baffe6b 3
-d 54bb4e89116b 11
-d 54dbe411a65b 24
-d 55c12df51fda 10
-d 55c63f0e4fc8 15
-d 5622d83e2031 19
-d 56338dbb3ef4 11
-d 56b412e6cac8 16
-d 56d67c840845 11
-d 570f6272cc49 15
-d 576e5a683f0d 15
-d 57927ddac908 11
-d 5885ecc804c5 9
-d 592b94bdf406 16
-d 5971f57da738 15
-d 598dc789776d 2
-d 59dfc8ea4b9e 2
-d 5aca5ac9bcd4 15
-d 5af2d57d9fc1 2
-d 5b69b8f28e74 16
-d 5ba9f20cbeca 9
-d 5c29ebdba5d1 17
-d 5cf72cc02c1c 2
-d 5d2c27a5e39c 8
-d 5d6759f2cbc8 22
-d 5d8ca4003c77 17
-d 5de65943b35a 17
-d 5e1f491f5da3 16
-d 5e2bc1b2c2d0 3
-d 5e3a84ea179c 9
-d 5efee0c4b916 9
-d 5f01288498ab 2
-d 5f5a6261b264 9
-d 5f6250bbe25a 17
-d 5f8d345f6873 2
-d 5fb6fbb99a06 23
-d 6036595fd1d9 16
-d 603712890a50 2
-d 60e18c0ea5c9 2
-d 60e932019319 9
-d 6111124a7df9 18
-d 616c539bd9d1 11
-d 61a8e57a9eea 16
-d 61caa7dc4980 3
-d 6212f3e0da24 4
-d 62966a264d07 16
-d 629a94bc9af0 17
-d 62b334f8c88e 16
-d 6300c3d1804c 17
-d 631c2c30affa 15
-d 6321ffc10175 2
-d 63eec3e66056 9
-d 640526754a1e 2
-d 6495cbac7900 15
-d 64cb006dd775 9
-d 650a84566632 15
-d 65309d7e1720 2
-d 6603407ca89f 17
-d 6606dee8be25 9
-d 6635f320d4f4 16
-d 663e86a12ec5 12
-d 665c7367f99d 2
-d 6663c0b3d5a8 12
-d 667b37c8ee5d 17
-d 66841b0912c6 9
-d 66f9f4561a76 12
-d 6709297faa45 9
-d 679cfb4e1a51 9
-d 67da3f989f2a 15
-d 67e5d78baca3 18
-d 684a5ebb14dc 11
-d 687982564d0a 15
-d 6888f0fe8cc9 15
-d 68d984648764 15
-d 69319633de6a 2
-d 696cf57e74cc 22
-d 69818f3c097b 32
-d 699bd0adb5f0 16
-d 6a1c02796887 17
-d 6a785e551061 6
-d 6aa7d7aa65b4 17
-d 6ab0a74fdd37 12
-d 6abdd26537ee 15
-d 6ad275962d97 2
-d 6b46270fede4 2
-d 6bac5112299b 15
-d 6bf8451fac93 17
-d 6c08ccda77ff 2
-d 6cb9d83f9db8 12
-d 6d2af5168f05 3
-d 6de746871a50 15
-d 6e07fd09197f 5
-d 6e5eb6412a2d 4
-d 6e6b75a71daf 2
-d 6e81de641873 9
-d 6f3a6cf17ccb 17
-d 6f4e03451840 19
-d 6ff3fd96b030 20
-d 702bf60cebbc 3
-d 70aa819edfe3 12
-d 70f5a474620d 9
-d 71cad6d9a50a 18
-d 723e0066e9cd 9
-d 724bf1495f50 16
-d 72bd1c3589ec 2
-d 733b6fc88ac9 5
-d 7353db6a593c 9
-d 737252f5f4af 15
-d 73ff85741097 20
-d 740aef1d9df1 3
-d 7453ed8aa574 2
-d 745dee7049a4 9
-d 746842d3ea5e 16
-d 74717d69bad0 16
-d 74adc95e8480 3
-d 754ec4db9328 11
-d 755a0cfac8f7 3
-d 759390595257 16
-d 759b4711f86f 17
-d 75c2d60e3e6a 1
-d 76a1abb94dc3 18
-d 76a9b93e5a44 15
-d 77e2dd8249db 9
-d 77ec8189f88a 16
-d 7817a8893d6d 9
-d 787dcc13f0b9 2
-d 78d64ed71c4e 16
-d 7938f768db51 15
-d 79abfc5f3f9b 1
-d 79bcf91aeca3 16
-d 7a01455a3ba0 3
-d 7a13999ce04a 2
-d 7a4fea71dcd1 16
-d 7aca5ab224d5 4
-d 7ad0cb7591e6 11
-d 7ad6aa5bb57a 13
-d 7af4249ab3f2 15
-d 7b52afbe0028 3
-d 7b7602f229a6 12
-d 7bad3917f209 16
-d 7cc0f21e7ec9 16
-d 7ce8f2562a0c 18
-d 7d2adb65f333 6
-d 7d51c896e8d4 18
-d 7d6936816b8f 12
-d 7d9cf1bd7082 1
-d 7e0bd255adb4 20
-d 7e0e9d455e5d 2
-d 7e353e6f5637 12
-d 7e3c1029b93d 16
-d 7e57c3ae0548 15
-d 7ec4bd0275af 9
-d 7f1d562971c9 2
-d 7faf32640059 15
-d 7fd43c46fa2d 19
-d 7fd533ac789d 15
-d 80a0eb791d27 20
-d 80b22f816550 15
-d 8159265bb9ac 2
-d 818357bdd3d2 16
-d 818dcd54d40d 10
-d 8202bf5b02c3 16
-d 822795490426 18
-d 8253e4d273e1 11
-d 8262682f7180 18
-d 829085c4ac9f 2
-d 82ae3008b447 16
-d 82db0041cfa6 15
-d 831533a33fb6 67
-d 83c115558a6d 3
-d 83c85bfda6c5 5
-d 8419d12a8e44 2
-d 845a6040d38e 9
-d 8479ccb604ba 2
-d 84dd4acf5a25 2
-d 851c72b39f6e 3
-d 8590da926e8c 15
-d 85acc9fe4257 7
-d 85c5a541482d 9
-d 86bdb153c760 20
-d 86cd9b22640a 15
-d 8705459c5ef2 16
-d 8730f3ee1b30 18
-d 87b99f3244b8 3
-d 87d0af714037 16
-d 881b76d00356 17
-d 885d5e796b98 3
-d 8885b5cdbdaa 16
-d 88d377424b0d 6
-d 88e839cd7549 12
-d 891c72db3919 9
-d 8960a15938f8 6
-d 896239340ad9 17
-d 8963e53910f6 2
-d 898c6d8a376d 17
-d 8a4c83f35597 3
-d 8ae6589f5139 9
-d 8b289d7c3efe 3
-d 8b874aba6775 6
-d 8bb178b32df5 14
-d 8bdbc9171436 15
-d 8c33291dcfe0 11
-d 8c990e816396 9
-d 8c9dd517eccb 20
-d 8ce17bea51e0 16
-d 8d1e57057c3a 14
-d 8d83bfc8a5f1 17
-d 8d987f5cf6d4 17
-d 8da58def0426 15
-d 8deba0c00cd9 9
-d 8df979571da5 16
-d 8e44e8a8e377 16
-d 8e5221edf44f 2
-d 8ed5481b9ed3 1
-d 8ee7689ad957 3
-d 8f3d85b45a53 3
-d 8f95a0dc3dba 3
-d 8fb0151dc44e 1
-d 8fd6973b91b8 3
-d 9034f841af74 16
-d 909ed8d222cf 9
-d 90ab808da0c0 15
-d 91072aeec4d2 19
-d 914851af7522 15
-d 919cd6263896 15
-d 9207abbb5c0b 16
-d 922d7c6a6963 48
-d 925d5362ed91 31
-d 926b1ff449d2 17
-d 926d98c5f13b 9
-d 92ea137d8e0b 3
-d 9329de870ef6 17
-d 943790d28096 16
-d 9471314d28d5 2
-d 9472b959e4b3 9
-d 94cec14a90e9 16
-d 956190f9c180 12
-d 95995f5d1cfd 11
-d 95d192688674 28
-d 95e4ed58059a 2
-d 9602f622246e 14
-d 968ec3f91820 12
-d 96abec5212c2 10
-d 9726fa4e8168 15
-d 9736f8141ddf 17
-d 9746d507ab24 14
-d 97b223033284 15
-d 97bff03cd11e 9
-d 97d1a2be9177 15
-d 985b7eec565f 15
-d 9874dfcb6ec3 9
-d 99ca313c622b 2
-d 99ed64b7696a 19
-d 9a226702c7b1 6
-d 9a2ca620e18d 16
-d 9a489acfbd24 15
-d 9a50e14c9e1f 17
-d 9a9c380ca5c7 9
-d 9aadbf70ca79 1
-d 9b33065fc56a 15
-d 9b347f8db7d2 33
-d 9b7916b388a3 15
-d 9bde8c1723b1 4
-d 9be7a0f70dc2 3
-d 9befcaf2d9b8 1
-d 9c8bb6d49103 18
-d 9d54008e19c2 12
-d 9d555dae7b20 22
-d 9d6fea610cd3 2
-d 9da8aeb0f11d 16
-d 9e4d421e1c2d 9
-d 9e8680334fa3 16
-d 9f087a238d09 17
-d 9f3e99b591f6 3
-d 9f885b93e4cb 12
-d 9feaa264e1aa 17
-d a068e2afdb55 3
-d a08e4b966cdf 12
-d a0ee38173661 1
-d a156cb1da027 4
-d a17543961d3d 9
-d a20419e67d97 15
-d a23196e4d05e 17
-d a26f9aaf7cfd 4
-d a2b2996d9121 9
-d a2e3dcb43e5c 2
-d a385a6fd9198 20
-d a3e6b97c2132 15
-d a410af292f3a 16
-d a412d3b76e03 19
-d a4f25e762fec 2
-d a54f8fb571fc 15
-d a564dadf6a0f 16
-d a592f793063c 11
-d a5d02fdc71ff 23
-d a5dda49c8aba 2
-d a627c7183840 11
-d a64ac071ef7b 16
-d a67d1432f5c3 2
-d a739b3ba3b5b 16
-d a75065891575 17
-d a7918b2d73bf 17
-d a79ca7285cfa 17
-d a8c349c9926a 17
-d a8c61852e464 17
-d a97386824f9c 17
-d aa1747507fee 4
-d aa786f6d52c8 15
-d aa7a33b422c3 17
-d aab8a8dcce1a 12
-d ab7cdc640788 2
-d ab8b01145d60 13
-d abb74a75e413 15
-d abcca84e4ff8 2
-d abd6530830a2 2
-d acea73538e73 11
-d ad5e899be17b 12
-d ad971c635c23 17
-d ada3de82b62d 24
-d adc44547abeb 9
-d add06953843c 17
-d add2b9022a05 2
-d ae8f96b8586d 17
-d af0d07222104 14
-d afb565db9c32 9
-d afe769d89f97 9
-d afefc4760547 12
-d b00a2ee407d7 2
-d b012b2ed14c5 16
-d b023498aec0d 17
-d b033326b3768 13
-d b05dfa7a35b5 15
-d b0841003869f 15
-d b0f0c07c5212 16
-d b138c039a5f7 12
-d b1c78f4e62f7 15
-d b1d5f962c3d2 16
-d b1f91f2bf8b7 7
-d b278e2ad8b07 16
-d b31f50d7fa38 16
-d b38e474d4d15 9
-d b3aadb86fc0b 4
-d b3f7d9fcc316 16
-d b435fdf2b9ff 4
-d b52f9f7c9a76 17
-d b536dae29d5f 17
-d b57c99c5ef0b 17
-d b58944dc1eef 17
-d b5e84ef28ee9 2
-d b6334efce928 16
-d b63c6d777055 20
-d b646fd1cac49 17
-d b66266507718 9
-d b6809c97ed18 9
-d b6bf04118ba8 12
-d b6c2677af59c 15
-d b6d085e60e91 16
-d b735b3cb0a90 16
-d b744c50655d7 12
-d b74f25bf9128 9
-d b75833e4bfec 7
-d b78ea836e366 16
-d b7b0eafc3e95 14
-d b81b612d19c6 17
-d b868f26829cf 2
-d b89b95d83eaa 16
-d b9037f7fe281 17
-d b994bf4ddfc1 17
-d b9db2dc73c8c 9
-d ba8b6970c19e 10
-d ba8bfc8068dc 9
-d baddecc2867e 9
-d bb3dff086a91 16
-d bb736cbadd7e 11
-d bba77eb83a48 17
-d bbc223f31817 17
-d bc26659c2ec2 19
-d bc3d5233714b 16
-d bc53b41b3f1d 34
-d bca3e8ee326e 21
-d bd1f0b442c86 11
-d bd46b5f6ea19 17
-d bda23cc1b4db 17
-d be5429db1f17 9
-d be59b99c8087 9
-d be735bd69801 12
-d beb3e7f80c92 16
-d bf063a735946 15
-d bf1da16379be 6
-d bf3c65a46e4a 19
-d bf5a9ec438ce 19
-d c0d41dada9da 17
-d c106e3cf30cf 19
-d c14d2306d61e 3
-d c19e10af83cc 15
-d c263a71523a6 15
-d c297073aec7d 8
-d c33b7e88449d 5
-d c356dcdf8c43 16
-d c37c46667cd8 16
-d c39898f841a4 60
-d c4013fdf4d0e 18
-d c4062c89d265 15
-d c40ab55ba99a 20
-d c442432fa107 3
-d c489e2a34d5c 6
-d c4f9d08f431f 14
-d c5a74958e912 9
-d c6e77cefa985 15
-d c6f6914fe415 3
-d c70acaa4f403 1
-d c795b1ea8ea2 17
-d c7f9d21c01bc 1
-d c820ec1704f3 2
-d c82fd33627d7 18
-d c853b5d408a8 16
-d c8636316e033 11
-d c88e1c68ab29 15
-d c91d47bdd1dc 15
-d c922ce4b9e5e 9
-d c933bfacbced 11
-d c94fc21ed6ae 13
-d c99575c098eb 17
-d c9b4ed91ccd2 16
-d ca1c1f6e7e84 6
-d ca760e4e642b 15
-d caaea04349f9 2
-d cabaee4f985e 16
-d caed26b5834c 9
-d cb396d37a409 17
-d cb8e2445c781 12
-d cbc1642fdbe2 11
-d cbef7d79f5da 11
-d cc1b1f789751 7
-d cc3c4fa9b63a 17
-d ccf71829d074 15
-d cd0b63aa55dc 18
-d cd26cbd1962e 13
-d cd4b9aabc622 16
-d cda8ca493ef6 16
-d cdb0180c4c14 9
-d ce06e196d5f8 16
-d ce25c15a5978 12
-d ce48753dc323 9
-d ce5c2ceeb5aa 12
-d ce81e241862d 7
-d ceb5728c9180 16
-d cf2e18aa982b 15
-d cf30afbb174c 16
-d cf483cfa91cf 1
-d d09c3b985b23 11
-d d0c46704fcdc 15
-d d0cf698c97cf 16
-d d11044e1dd46 2
-d d1537e8ca061 15
-d d16f59def7e4 11
-d d1e57a468c53 18
-d d208d876dc64 12
-d d224daf9b5b6 11
-d d267c17cf9ec 11
-d d29eb96bd92e 2
-d d2ad92b50fd1 9
-d d2aedaf86dcc 16
-d d3cb417bb097 9
-d d3db9f11c053 11
-d d460c8de639e 16
-d d4a11557b5b9 2
-d d501a4c1a17e 9
-d d508798abeac 2
-d d5168329b1b4 17
-d d5925ce48bcb 1
-d d5c0edeed5fd 2
-d d5d88930eee2 6
-d d5ea0d6c8162 9
-d d63bbe727fac 16
-d d6e71811d30a 12
-d d7136efffd7d 16
-d d72e9827bfab 19
-d d790bbbe8e10 19
-d d7a4fe926a4c 9
-d d7c5d8859739 17
-d d7e003fce4d7 2
-d d851523aca02 2
-d d863a9dd8ab5 9
-d d86b1e5caf21 9
-d d86f64c38009 13
-d d8a7731e49d0 15
-d d908eee87637 11
-d d92b99ca3644 1
-d d9534d8a7c87 17
-d d9b03323e342 2
-d d9dda554d425 16
-d d9fb094141e0 16
-d da4d94e09f8f 4
-d da50076c5902 2
-d da5041ec4112 4
-d daaada09c51c 2
-d dacd56d65843 2
-d dadd6fb173d4 3
-d db21d634c27f 9
-d db34ef00f6fb 9
-d db6bd3e91009 9
-d dc2f0628e5ab 16
-d dc62341a7b40 2
-d dcda48a6c233 17
-d dce2079d3044 9
-d dd59053700ff 17
-d dd8308cabb0a 2
-d dda3c71baed2 15
-d ddc566a2b78c 4
-d dde5da7dd6dc 11
-d df1afefa678e 17
-d e025feb274ce 13
-d e02bec770414 17
-d e0569ba28008 17
-d e1601b1c1f71 12
-d e18d7702e8ba 16
-d e1db0ec65c9b 18
-d e24eb6782093 1
-d e26fd49d85a1 3
-d e2750c002021 3
-d e28a71c253f0 6
-d e32154ade327 11
-d e33aa6825204 1
-d e3532e76aa2a 16
-d e35c4e229f1c 4
-d e428f15c15c0 26
-d e42adf7ac4ad 9
-d e47c4a72f5ca 17
-d e4b2aca2ed2b 14
-d e4b8e9fd75da 9
-d e4c504059eee 11
-d e4fd5bead36d 1
-d e4ff7b2156dc 9
-d e50e1b767ce2 2
-d e53b38b71abb 12
-d e56675123723 16
-d e5699d47a91a 2
-d e600eb707bd2 16
-d e633821dc8e4 4
-d e67e270ab753 17
-d e6aadb28a8d6 11
-d e6d85ed8d6a8 18
-d e72afdd64e8b 9
-d e756eea72867 12
-d e75bad12f33d 17
-d e7901467e012 12
-d e7e38d1cfbdb 9
-d e819575a278c 17
-d e81d6638fa3e 17
-d e86aebf3ce8b 4
-d e8718daffeba 17
-d e88db0dc2956 17
-d e8924cde5218 16
-d e8f4b76c4b74 16
-d e9071957ba7e 9
-d e96b7b4c3be6 3
-d e97bbdc749b3 17
-d e982e2e62696 2
-d e9a27030dc2a 11
-d ea6e002e30b6 12
-d ea981a3587de 9
-d eaaeae720304 4
-d eadd03e81a2d 2
-d eae5f3832b40 11
-d eb3290b2d753 13
-d eb95b9499c6b 29
-d ec29e2574624 31
-d ec71f24197df 9
-d ec99c2c7accc 2
-d ed247fe4b4a5 2
-d ee11d1160e0b 19
-d ee1df5b6916a 21
-d ee3f96b9ab9e 16
-d ef2ac9ce00f0 9
-d ef2c0eceb0c1 16
-d ef2fc054e6b4 10
-d ef51b49cc9c2 12
-d efdec838bb65 12
-d f00d0d5c492c 13
-d f05544d03ee1 11
-d f0938aacee4c 5
-d f0e8b4aa8385 2
-d f1835d714364 11
-d f204aae1a90b 17
-d f297b41d0c97 17
-d f30842a917d7 16
-d f32bb1890cd0 17
-d f36118c9d4e4 16
-d f38b14822077 11
-d f3fc0e3fb541 3
-d f460a2093602 17
-d f4a0d2f8a300 15
-d f4b6b5504cea 17
-d f4bf6ba03d74 15
-d f53a8eaa343c 16
-d f587996ca433 2
-d f5f215016dbe 17
-d f63bc08a5769 9
-d f64d67d3988d 29
-d f6af7d8f80d5 16
-d f6c6b66fec22 3
-d f72232f37e2a 17
-d f7721dc546bc 3
-d f7beb9ab19a2 15
-d f7d61f01652b 3
-d f80cabad7181 13
-d f80d50081238 3
-d f893b0e14bef 1
-d f8b1d24ff080 16
-d f8e700dde48d 23
-d f900bcd81974 9
-d f9425b54dad1 12
-d f97577584be0 3
-d f99459a366b1 10
-d f9c3960a1272 2
-d fa128226688d 17
-d fa59e723b3e8 19
-d faae867c69f5 9
-d fb193b25baa6 15
-d fb1a39f876ef 16
-d fb6deb35f4c5 9
-d fc24fcc9bc90 17
-d fc25b302dc4c 11
-d fc4aa8cec2f5 10
-d fc970f3de454 11
-d fd33385ac423 15
-d fd508ac21a71 11
-d fe0bfa438baf 17
+# review's MAJOR 1): `c INPUT|TARGET|"NAME"`, a program's own function pending c
+# (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input's count of its own
+# functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
+# the files the oracle writes; TARGET the program's target options (empty: its own).
+# Written by `oracle.py --pend-only --write-pend-baseline` (sh2c2b-fix: e93a029 with the {error}-receiver fix).
+c @/edge/sh2c1_ownwhere_proj.kl||"W::n"
+c @/edge/sh2c2a_infer.kl||"bad_apply_arg"
+c @/edge/sh2c2a_infer.kl||"bad_compose_mismatch"
+c @/edge/sh2c2a_selfpath.kl||"impl#625::unit"
+c @/edge/sh2c2a_typath.kl||"i64_max"
+c @/edge/sh2c2b_admit.kl||"literal_writable"
+c @/edge/sh2c2b_libview.kl||"lib_max_strs"
+c @/edge/sh2c2b_libview.kl||"lib_max_views"
+c @/edge/sh2c2b_misc.kl||"dyn_str"
+c @/edge/sh2c2b_paths.kl||"q_const"
+c @/edge/sh2c2b_paths.kl||"trait_const_type"
+c @/edge/sh2c2b_where.kl||"impl_unmet_nested"
+c @/guide/06-ownership-and-borrowing_397.kl||"main"
+c @/guide/11-traits_528.kl||"main"
+c tests/fail/closures_recursion.kl||"deeper"
+c tests/fail/closures_result.kl||"main"
+c tests/fail/fixes_review_self_bound.kl||"S::dup"
+c tests/fail/fixes_review_self_bound.kl||"S::same"
+c tests/fail/fixes_review_self_bound.kl||"main"
+c tests/fail/fixes_review_trait_fns.kl||"main"
+c tests/fail/generics_bounds.kl||"dup"
+c tests/fail/generics_bounds.kl||"same"
+c tests/fail/generics_bounds.kl||"show"
+c tests/fail/generics_infer.kl||"main"
+c tests/fail/generics_messages.kl||"each"
+c tests/fail/generics_messages.kl||"eq_r"
+c tests/fail/generics_t_rules.kl||"each"
+c tests/fail/generics_t_rules.kl||"rng"
+c tests/fail/gtraits_calls.kl||"pass_on"
+c tests/fail/gtraits_iter_fail.kl||"count_to"
+c tests/fail/gtraits_iter_hidden/main.kl||"main"
+c tests/fail/gtraits_where_own.kl||"Tr::lt"
+c tests/fail/gtraits_where_own.kl||"Tr::sib"
+c tests/fail/gtraits_where_own.kl||"W::sib"
+c tests/fail/gtraits_where_own_assume.kl||"W::sib"
+c tests/fail/gtraits_where_own_assume.kl||"W::sib2"
+c tests/fail/gtraits_where_stricter_more.kl||"V::sib"
+c tests/fail/hashmap_str_key.kl||"main"
+c tests/fail/hashmap_view_key.kl||"main"
+c tests/fail/lt2_f_v07_generic_fn_iter_param.kl||"put"
+c tests/fail/lt2_s19_for_over_instance_static.kl||"main"
+c tests/fail/lt2_s28_partition_strs.kl||"main"
+c tests/fail/lt2_s30_pretyped_pred.kl||"main"
+c tests/fail/lt2_s31_collect_option_strs.kl||"main"
+c tests/fail/lt2_s32_collect_option_strs_global.kl||"stash"
+c tests/fail/lt2_s35_ord_max_outlives_text.kl||"main"
+c tests/fail/lt2u_a01b_set_next_in_for.kl||"main"
+c tests/fail/lt2u_b03_core03_collect_partition_strs.kl||"main"
+c tests/fail/lt2u_b1_t19b_trait_generic_impl.kl||"main"
+c tests/fail/lt2u_c15_into_iter_view_structs.kl||"count"
+c tests/fail/lt2w_s01_pusher_last.kl||"main"
+c tests/fail/lt2x_c12_partition.kl||"main"
+c tests/fail/lt2x_s19_collect_free.kl||"main"
+c tests/fail/lt2x_s20_collect_to_global.kl||"main"
+c tests/fail/lt2x_s21_collect_elem_global.kl||"main"
+c tests/fail/lt2x_v01_temp_holder_elem_ptr.kl||"main"
+c tests/fail/lt3b_m1_own_iter_dyn.kl||"main"
+c tests/fail/lt3b_m9_other_param.kl||"main"
+c tests/fail/lts_fu_uaf_clear_inner.kl||"main"
+c tests/fail/lts_insert_elem_free.kl||"main"
+c tests/fail/op_views.kl||"convert"
+c tests/fail/op_views.kl||"main"
+c tests/fail/traits_bare_fn_value.kl||"main"
+c tests/fail/traits_review_b_formatter.kl||"impl#1126::fmt"
+c tests/fail/traits_review_b_formatter.kl||"impl#573::fmt"
+c tests/fail/traits_review_b_formatter.kl||"impl#812::fmt"
+c tests/fail/traits_unseen/main.kl||"main"
+c tests/lsp/fixes_x/main.kl||"main"
+c tests/run/closures_forward.kl||"through"
+c tests/run/dyn_str.kl||"main"
+c tests/run/dyn_str_insert_fail.kl||"main"
+c tests/run/fixes_review_trait_fns.kl||"main"
+c tests/run/generics_enums.kl||"Tree::insert"
+c tests/run/gtraits_basic.kl||"main"
+c tests/run/gtraits_builtin_fn_values.kl||"main"
+c tests/run/lt2_c03_collect_strs.kl||"main"
+c tests/run/lt2_w23_sum_own_iter.kl||"main"
+c tests/run/lt2_w27_ne_ord_max_viewstruct.kl||"main"
+c tests/run/lt2x_a11_collect_words.kl||"main"
+c tests/run/lt2x_a15_insert_truncate_clear.kl||"main"
+c tests/run/lt2x_a28_str_read_out_and_kept.kl||"main"
+c tests/run/lts_insert_elem_none.kl||"main"
+c tests/run/traits_bare_fn_value.kl||"in_generic"
+c tests/run/traits_bare_fn_value.kl||"main"
+c tests/run/traits_names/main.kl||"main"
+c tests/run/traits_review_b_calls.kl||"main"
+d @/edge/b1_dynstr_alone.kl| d=15
+d @/edge/mod_sh2b2_mf/main.kl| d=2
+d @/edge/mod_sh2b2_mf/other.kl| d=1
+d @/edge/rv2_looprev.kl| d=15
+d @/edge/rv2_reach_closure_param.kl| d=3
+d @/edge/rv4_g1_dyn_global_init.kl| d=2
+d @/edge/sh2b2_f64_opt.kl| d=1
+d @/edge/sh2b2_srctag.kl| d=9
+d @/edge/sh2c2a_infer.kl| d=4
+d @/edge/sh2c2b_admit.kl| d=3
+d @/edge/sh2c2b_misc.kl| d=15
+d @/edge/sig_answers_iteration.kl| d=15
+d @/guide/03-control-flow_369.kl| d=15
+d @/guide/03-control-flow_419.kl| d=17
+d @/guide/05-structs-arrays-slices-strings_229.kl| d=14
+d @/guide/05-structs-arrays-slices-strings_284.kl| d=17
+d @/guide/05-structs-arrays-slices-strings_342.kl| d=15
+d @/guide/06-ownership-and-borrowing_1541_fail.kl| d=2
+d @/guide/06-ownership-and-borrowing_1561.kl| d=4
+d @/guide/06-ownership-and-borrowing_1602.kl| d=3
+d @/guide/06-ownership-and-borrowing_308_fail.kl| d=17
+d @/guide/06-ownership-and-borrowing_327.kl| d=17
+d @/guide/06-ownership-and-borrowing_347_fail.kl| d=15
+d @/guide/06-ownership-and-borrowing_397.kl| d=15
+d @/guide/06-ownership-and-borrowing_552.kl| d=9
+d @/guide/06-ownership-and-borrowing_784.kl| d=1
+d @/guide/07-function-values-enums-match_127.kl| d=4
+d @/guide/07-function-values-enums-match_167.kl| d=3
+d @/guide/07-function-values-enums-match_222.kl| d=4
+d @/guide/07-function-values-enums-match_520.kl| d=9
+d @/guide/07-function-values-enums-match_83.kl| d=7
+d @/guide/09-option-and-result_154.kl| d=15
+d @/guide/09-option-and-result_199.kl| d=1
+d @/guide/09-option-and-result_20.kl| d=9
+d @/guide/10-generics_18.kl| d=9
+d @/guide/10-generics_358.kl| d=9
+d @/guide/10-generics_437.kl| d=15
+d @/guide/10-generics_514.kl| d=6
+d @/guide/10-generics_580.kl| d=13
+d @/guide/10-generics_614_fail.kl| d=11
+d @/guide/11-traits_1282.kl| d=2
+d @/guide/12-operators-and-conversions_1022.kl| d=20
+d @/guide/12-operators-and-conversions_1048_fail.kl| d=16
+d @/guide/12-operators-and-conversions_1068_fail.kl| d=16
+d @/guide/12-operators-and-conversions_1088.kl| d=19
+d @/guide/12-operators-and-conversions_1125.kl| d=16
+d @/guide/12-operators-and-conversions_1147.kl| d=18
+d @/guide/12-operators-and-conversions_1189.kl| d=20
+d @/guide/12-operators-and-conversions_1217_fail.kl| d=16
+d @/guide/12-operators-and-conversions_1238.kl| d=19
+d @/guide/12-operators-and-conversions_1294_fail.kl| d=16
+d @/guide/12-operators-and-conversions_1326.kl| d=18
+d @/guide/12-operators-and-conversions_1431.kl| d=24
+d @/guide/12-operators-and-conversions_1493.kl| d=13
+d @/guide/12-operators-and-conversions_454.kl| d=3
+d @/guide/12-operators-and-conversions_503.kl| d=1
+d @/guide/12-operators-and-conversions_624.kl| d=10
+d @/guide/12-operators-and-conversions_673.kl| d=20
+d @/guide/12-operators-and-conversions_744.kl| d=14
+d @/guide/12-operators-and-conversions_770_fail.kl| d=11
+d @/guide/12-operators-and-conversions_810.kl| d=2
+d @/guide/12-operators-and-conversions_855.kl| d=1
+d @/guide/12-operators-and-conversions_881.kl| d=1
+d @/guide/12-operators-and-conversions_911.kl| d=1
+d @/guide/12-operators-and-conversions_958.kl| d=2
+d @/guide/13-modules_329.kl| d=9
+d @/guide/13-modules_372.kl| d=9
+d @/guide/14-programs-on-linux_388.kl| d=15
+d @/guide/14-programs-on-linux_447.kl| d=9
+d @/guide/15-testing_225.kl| d=9
+d @/guide/17-talking-to-the-hardware_12.kl| d=9
+d @/guide/17-talking-to-the-hardware_12.kl|--target klausscpu-linux d=9
+d @/guide/17-talking-to-the-hardware_12.kl|--target klausscpu-none d=9
+d @/guide/17-talking-to-the-hardware_184.kl| d=9
+d @/guide/17-talking-to-the-hardware_184.kl|--target klausscpu-linux d=9
+d @/guide/17-talking-to-the-hardware_184.kl|--target klausscpu-none d=9
+d @/guide/19-interrupts-and-time_18.kl| d=9
+d @/guide/19-interrupts-and-time_18.kl|--target klausscpu-linux d=9
+d @/guide/19-interrupts-and-time_18.kl|--target klausscpu-none d=9
+d @/guide/19-interrupts-and-time_339_fail.kl| d=16
+d @/guide/19-interrupts-and-time_370.kl| d=18
+d @/guide/19-interrupts-and-time_415.kl| d=17
+d @/guide/19-interrupts-and-time_523.kl| d=2
+d @/guide/19-interrupts-and-time_523.kl|--target klausscpu-linux d=2
+d @/guide/19-interrupts-and-time_523.kl|--target klausscpu-none d=2
+d @/guide/20-a-worked-project_124.kl| d=9
+d @/guide/20-a-worked-project_124.kl|--target klausscpu-linux d=9
+d @/guide/20-a-worked-project_124.kl|--target klausscpu-none d=9
+d @/guide/20-a-worked-project_58.kl| d=9
+d @/guide/20-a-worked-project_58.kl|--target klausscpu-linux d=9
+d @/guide/20-a-worked-project_58.kl|--target klausscpu-none d=9
+d @/guide/21-reference_10.kl| d=9
+d @/guide/21-reference_1293.kl| d=19
+d examples/atomic_ticks.kl| d=9
+d examples/atomic_ticks.kl|--target klausscpu-none d=9
+d examples/dyn_switches.kl| d=4
+d examples/dyn_switches.kl|--target klausscpu-linux d=4
+d examples/every_counter.kl| d=9
+d examples/fixed_vs_f64.kl| d=3
+d examples/irq_blink.kl| d=9
+d examples/irq_blink.kl|--target klausscpu-none d=9
+d examples/reaction.kl| d=9
+d examples/seg7_counter.kl| d=9
+d tests/debug/closures/main.kl| d=4
+d tests/debug/closures_generic/main.kl| d=2
+d tests/debug/closures_lib/main.kl| d=12
+d tests/debug/collect/main.kl| d=16
+d tests/debug/dyn/main.kl| d=11
+d tests/debug/gtraits/main.kl| d=3
+d tests/debug/iter/main.kl| d=1
+d tests/doc/sample/main.kl| d=9
+d tests/fail/at_pattern_errors.kl| d=9
+d tests/fail/closures_body.kl| d=4
+d tests/fail/closures_body_loans.kl| d=7
+d tests/fail/closures_body_str.kl| d=9
+d tests/fail/closures_calls.kl| d=6
+d tests/fail/closures_calls_once.kl| d=4
+d tests/fail/closures_capture.kl| d=11
+d tests/fail/closures_capture_aliases.kl| d=48
+d tests/fail/closures_capture_cost.kl| d=17
+d tests/fail/closures_capture_repros.kl| d=32
+d tests/fail/closures_coerce.kl| d=11
+d tests/fail/closures_helps.kl| d=7
+d tests/fail/closures_infer.kl| d=19
+d tests/fail/closures_kinds_writes.kl| d=31
+d tests/fail/closures_lib.kl| d=23
+d tests/fail/closures_lib_args.kl| d=10
+d tests/fail/closures_loans.kl| d=10
+d tests/fail/closures_option.kl| d=24
+d tests/fail/closures_params.kl| d=6
+d tests/fail/closures_recursion.kl| d=4
+d tests/fail/closures_result.kl| d=15
+d tests/fail/closures_sort.kl| d=18
+d tests/fail/closures_sort_global.kl| d=11
+d tests/fail/closures_syntax.kl| d=2
+d tests/fail/closures_values.kl| d=5
+d tests/fail/closures_views.kl| d=7
+d tests/fail/collect_fail.kl| d=24
+d tests/fail/collect_hidden_fail.kl| d=16
+d tests/fail/collect_impls_fail.kl| d=20
+d tests/fail/collect_impls_mono_fail.kl| d=17
+d tests/fail/collect_mono_fail.kl| d=17
+d tests/fail/collect_routes_fail.kl| d=17
+d tests/fail/collect_routes_fn_fail.kl| d=17
+d tests/fail/collect_routes_where_fail.kl| d=17
+d tests/fail/dyn_callonly.kl| d=11
+d tests/fail/dyn_clone_fail.kl| d=15
+d tests/fail/dyn_closures.kl| d=6
+d tests/fail/dyn_closures_calls.kl| d=3
+d tests/fail/dyn_closures_once.kl| d=2
+d tests/fail/dyn_generic.kl| d=13
+d tests/fail/dyn_generic_keep.kl| d=11
+d tests/fail/dyn_handlers_collect_fail.kl| d=16
+d tests/fail/dyn_handlers_fail.kl| d=18
+d tests/fail/dyn_handlers_mono_fail.kl| d=15
+d tests/fail/dyn_methods_fail.kl| d=16
+d tests/fail/dyn_methods_views_fail.kl| d=17
+d tests/fail/dyn_notes.kl| d=2
+d tests/fail/dyn_two_phase_fail.kl| d=15
+d tests/fail/gtraits_iter_copy.kl| d=1
+d tests/fail/gtraits_iter_fail.kl| d=17
+d tests/fail/gtraits_iter_hidden/main.kl| d=1
+d tests/fail/gtraits_iter_names.kl| d=1
+d tests/fail/gtraits_iter_review_tools.kl| d=16
+d tests/fail/hashmap_get_mut_then_remove.kl| d=19
+d tests/fail/hashmap_get_mut_twice.kl| d=7
+d tests/fail/hashmap_get_then_drop.kl| d=19
+d tests/fail/hashmap_get_then_insert.kl| d=19
+d tests/fail/hashmap_keys_then_remove.kl| d=19
+d tests/fail/hashmap_str_key.kl| d=19
+d tests/fail/hashmap_values_mut_then_insert.kl| d=19
+d tests/fail/hashmap_view_key.kl| d=19
+d tests/fail/lifetimes_two_s11_closure.kl| d=2
+d tests/fail/lifetimes_two_s29_m5_closure_field.kl| d=2
+d tests/fail/lifetimes_xpart_c03_trait_impl.kl| d=1
+d tests/fail/lifetimes_xpart_c05_closure.kl| d=2
+d tests/fail/lifetimes_xpart_c13_owner_whole_store.kl| d=15
+d tests/fail/lifetimes_xpart_r_closure_local_peek.kl| d=2
+d tests/fail/lifetimes_xpart_r_closure_store.kl| d=2
+d tests/fail/lifetimes_xpart_s09_closure.kl| d=2
+d tests/fail/lt1p_b01_closure_capture_read.kl| d=2
+d tests/fail/lt1p_c03_closure_setter.kl| d=2
+d tests/fail/lt1p_fv_m08_split_param_clear.kl| d=15
+d tests/fail/lt1p_s08_linked_closure.kl| d=2
+d tests/fail/lt1p_s15_push_then_free.kl| d=9
+d tests/fail/lt1pc_br_p03_reborrow_closure.kl| d=2
+d tests/fail/lt2_c01_peek_view_of_view.kl| d=16
+d tests/fail/lt2_c09_max_refs.kl| d=16
+d tests/fail/lt2_c11_static_item_binding.kl| d=2
+d tests/fail/lt2_c13_copied_viewstruct_drop_owner.kl| d=16
+d tests/fail/lt2_c15_extend_copied.kl| d=16
+d tests/fail/lt2_c17_chain_into_iter_strs.kl| d=16
+d tests/fail/lt2_c18_iter_mut_viewstructs.kl| d=16
+d tests/fail/lt2_f_b01_user_impl_for_iter.kl| d=16
+d tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl| d=16
+d tests/fail/lt2_f_b03_user_impl_iter_outparam.kl| d=16
+d tests/fail/lt2_f_b05_user_impl_iter_store_self.kl| d=16
+d tests/fail/lt2_f_cp1.kl| d=16
+d tests/fail/lt2_f_dyn_coerce.kl| d=16
+d tests/fail/lt2_f_h01_override_provided_zip.kl| d=16
+d tests/fail/lt2_f_im1.kl| d=16
+d tests/fail/lt2_f_im2.kl| d=16
+d tests/fail/lt2_f_lv1.kl| d=16
+d tests/fail/lt2_f_o01_dyn_coerce.kl| d=16
+d tests/fail/lt2_f_orphan4.kl| d=16
+d tests/fail/lt2_f_orphan5.kl| d=16
+d tests/fail/lt2_f_orphan9.kl| d=16
+d tests/fail/lt2_f_r6a.kl| d=16
+d tests/fail/lt2_f_v01_default_method.kl| d=16
+d tests/fail/lt2_f_v02_blanket_iter_rest.kl| d=16
+d tests/fail/lt2_f_v04_blanket_iterator.kl| d=16
+d tests/fail/lt2_f_v05_dyn_prog_trait.kl| d=16
+d tests/fail/lt2_f_v06_fn_value.kl| d=16
+d tests/fail/lt2_f_v07_generic_fn_iter_param.kl| d=16
+d tests/fail/lt2_f_v09_ufcs_type_path.kl| d=16
+d tests/fail/lt2_f_v10_bytes_prog_impl.kl| d=16
+d tests/fail/lt2_f_v11_itermut_prog_impl.kl| d=16
+d tests/fail/lt2_f_v12_drop_impl_iter.kl| d=16
+d tests/fail/lt2_f_v13_recv_through_ptr.kl| d=16
+d tests/fail/lt2_f_v14_str_iter_ownrs.kl| d=16
+d tests/fail/lt2_s03_collect_then_push.kl| d=16
+d tests/fail/lt2_s06_box_dyn_fn_capture.kl| d=2
+d tests/fail/lt2_s13_iter_then_push.kl| d=16
+d tests/fail/lt2_s14_item_outlives_source.kl| d=16
+d tests/fail/lt2_s14b_item_outlives_source.kl| d=16
+d tests/fail/lt2_s15_child_not_copy.kl| d=16
+d tests/fail/lt2_s16_peekable_next_child.kl| d=16
+d tests/fail/lt2_s17_closure_param_stored.kl| d=11
+d tests/fail/lt2_s18_static_binding.kl| d=1
+d tests/fail/lt2_s26_any_push_capture.kl| d=17
+d tests/fail/lt2_s27_r9_copy.kl| d=11
+d tests/fail/lt2_s28_partition_strs.kl| d=16
+d tests/fail/lt2_s30_pretyped_pred.kl| d=10
+d tests/fail/lt2_s31_collect_option_strs.kl| d=15
+d tests/fail/lt2_s32_collect_option_strs_global.kl| d=15
+d tests/fail/lt2_s33_r9_reborrow.kl| d=11
+d tests/fail/lt2_s34_copied_viewstruct.kl| d=16
+d tests/fail/lt2u_a01b_set_next_in_for.kl| d=1
+d tests/fail/lt2u_a05_closure_returns_view.kl| d=2
+d tests/fail/lt2u_b02_core02_projection_storage.kl| d=10
+d tests/fail/lt2u_b03_core03_collect_partition_strs.kl| d=16
+d tests/fail/lt2u_b11_core11_r9_laundered.kl| d=11
+d tests/fail/lt2u_c02_closure_captures_t.kl| d=2
+d tests/fail/lt2u_c02_sort_refs.kl| d=11
+d tests/fail/lt2u_c04_map_to_view.kl| d=2
+d tests/fail/lt2u_c04_pva_with_view_closure.kl| d=3
+d tests/fail/lt2u_c08_fn_value_of_put.kl| d=9
+d tests/fail/lt2u_c14_pop_view_struct.kl| d=15
+d tests/fail/lt2u_c17_forward_closure_to_filter.kl| d=11
+d tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl| d=3
+d tests/fail/lt2u_e_s04_put_writable.kl| d=9
+d tests/fail/lt2u_m_a05_return_itermut.kl| d=16
+d tests/fail/lt2u_m_b01_count_static.kl| d=16
+d tests/fail/lt2u_m_b05_viewstruct_static.kl| d=16
+d tests/fail/lt2u_m_b07_store_short_into_long.kl| d=16
+d tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl| d=17
+d tests/fail/lt2u_r9h_g1_template_string.kl| d=17
+d tests/fail/lt2u_r9h_g3_template_str.kl| d=17
+d tests/fail/lt2u_s04_put_then_dies.kl| d=9
+d tests/fail/lt2u_s05_noput_by_signature.kl| d=9
+d tests/fail/lt2u_v01_r9_in_instance.kl| d=11
+d tests/fail/lt2u_v03_r9_concrete_closure.kl| d=11
+d tests/fail/lt2u_v05_r9_fn_value.kl| d=9
+d tests/fail/lt2w_c01_two_items_held.kl| d=16
+d tests/fail/lt2w_c02_collect_mut.kl| d=16
+d tests/fail/lt2w_c03_partition_mut.kl| d=17
+d tests/fail/lt2w_c04_rev.kl| d=16
+d tests/fail/lt2w_c05_max.kl| d=16
+d tests/fail/lt2w_c07_prog_template_itermut.kl| d=16
+d tests/fail/lt2w_c08_prog_template_adapter.kl| d=17
+d tests/fail/lt2w_c09_prog_iter_disjoint.kl| d=11
+d tests/fail/lt2w_c10_strs_iter_mut.kl| d=16
+d tests/fail/lt2w_c11_vs_writable_elems.kl| d=16
+d tests/fail/lt2w_c12_find_then_next.kl| d=17
+d tests/fail/lt2w_c13_map_returns_item.kl| d=17
+d tests/fail/lt2w_c14_apply_dyn_fnmut.kl| d=3
+d tests/fail/lt2w_c15_prog_struct_itermut.kl| d=17
+d tests/fail/lt2w_c16_max_by_cmp_deref.kl| d=18
+d tests/fail/lt2w_c17_itermut_ro_view_elems.kl| d=16
+d tests/fail/lt2w_c20_peek.kl| d=16
+d tests/fail/lt2w_c21_prog_sum_impl.kl| d=18
+d tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl| d=17
+d tests/fail/lt2w_fr1_g07_deep_ro_filters.kl| d=34
+d tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl| d=16
+d tests/fail/lt2w_fr1_w03b.kl| d=17
+d tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl| d=17
+d tests/fail/lt2w_fr1_w14_filter_nested_free.kl| d=17
+d tests/fail/lt2w_fr1_w29_r9_retype_arg.kl| d=17
+d tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl| d=17
+d tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl| d=17
+d tests/fail/lt2w_fr2_n02_help_copy_dyn.kl| d=17
+d tests/fail/lt2w_fr2_n08_deep_struct.kl| d=16
+d tests/fail/lt2w_r9h_m_enum_r9.kl| d=17
+d tests/fail/lt2w_r9h_o_maxbykey.kl| d=17
+d tests/fail/lt2w_r9h_r_capture_assign.kl| d=17
+d tests/fail/lt2w_r9h_s_skipwhile_field.kl| d=17
+d tests/fail/lt2w_s01_pusher_last.kl| d=10
+d tests/fail/lt2w_s02_adapter_live_push.kl| d=17
+d tests/fail/lt2w_s03_loop_push.kl| d=16
+d tests/fail/lt2w_s04_zip_same.kl| d=16
+d tests/fail/lt2w_s05_r9_write.kl| d=17
+d tests/fail/lt2w_s06_r9_copy_out.kl| d=17
+d tests/fail/lt2w_s07_last_then_free.kl| d=16
+d tests/fail/lt2w_s08_maxkey_then_push.kl| d=17
+d tests/fail/lt2w_s09_capture_v.kl| d=17
+d tests/fail/lt2w_s10_return_local.kl| d=16
+d tests/fail/lt2w_s11_twice_alias.kl| d=11
+d tests/fail/lt2w_s12_zip_mut_ro.kl| d=16
+d tests/fail/lt2w_s13_two_results.kl| d=17
+d tests/fail/lt2w_s14_vs_store_short.kl| d=16
+d tests/fail/lt2w_s15_sum_mut.kl| d=16
+d tests/fail/lt2w_s16_copied_mut.kl| d=16
+d tests/fail/lt2w_s17_strs_short.kl| d=16
+d tests/fail/lt2w_s18_w2_foreach_store.kl| d=17
+d tests/fail/lt2w_s19_w2_held_read_free.kl| d=17
+d tests/fail/lt2w_s20_w2_item_str_global.kl| d=17
+d tests/fail/lt2w_s21_keep_item_capture.kl| d=17
+d tests/fail/lt2w_s22_r9_destructure.kl| d=18
+d tests/fail/lt2w_s23_boxed_pusher.kl| d=11
+d tests/fail/lt2w_s24_peeked_store.kl| d=17
+d tests/fail/lt2x_c09_closure_capture.kl| d=2
+d tests/fail/lt2x_c12_partition.kl| d=16
+d tests/fail/lt2x_c14_sort_hidden.kl| d=10
+d tests/fail/lt2x_c16_box_owner_of_views.kl| d=9
+d tests/fail/lt2x_c18_iter_hidden.kl| d=16
+d tests/fail/lt2x_c19_pop.kl| d=15
+d tests/fail/lt2x_r02_closure_local_holder.kl| d=2
+d tests/fail/lt2x_r02b_closure_store_into_capture.kl| d=2
+d tests/fail/lt2x_r02c_closure_store_ok.kl| d=2
+d tests/fail/lt2x_s10_closure_escape.kl| d=2
+d tests/fail/lt2x_s18_fnmut_write_between.kl| d=2
+d tests/fail/lt2x_s19_collect_free.kl| d=15
+d tests/fail/lt2x_s20_collect_to_global.kl| d=15
+d tests/fail/lt2x_s21_collect_elem_global.kl| d=15
+d tests/fail/lt2x_s26_read_while_fnmut.kl| d=2
+d tests/fail/lt2x_s27_two_fnmut_boxes.kl| d=3
+d tests/fail/lt2x_v01_temp_holder_elem_ptr.kl| d=15
+d tests/fail/lt2x_v03_closure_returns_local_holder.kl| d=2
+d tests/fail/lt3b_m1_coerce_bytes_map.kl| d=18
+d tests/fail/lt3b_m1_coerce_copied.kl| d=16
+d tests/fail/lt3b_m1_own_iter_dyn.kl| d=11
+d tests/fail/lt3b_m3_after_merge.kl| d=16
+d tests/fail/lt3b_m3_iter_mut_part.kl| d=16
+d tests/fail/lt3b_m5_closure_global.kl| d=2
+d tests/fail/lt3b_m9_collect_into_part.kl| d=16
+d tests/fail/lt3b_m9_other_param.kl| d=16
+d tests/fail/lt3b_m9_store_bytes.kl| d=17
+d tests/fail/lt3b_m9_store_item_field.kl| d=16
+d tests/fail/lt3b_m9_store_iter.kl| d=17
+d tests/fail/lt3b_m9_store_peeked.kl| d=16
+d tests/fail/lt3b_swap_iter_attack.kl| d=16
+d tests/fail/lts_append_via_copy_free.kl| d=9
+d tests/fail/lts_closure_move_free.kl| d=11
+d tests/fail/lts_closure_move_none.kl| d=11
+d tests/fail/lts_elem_view_push_free.kl| d=9
+d tests/fail/lts_elem_view_push_none.kl| d=9
+d tests/fail/lts_for_ref_free.kl| d=9
+d tests/fail/lts_fu5_slice_binding_deref.kl| d=15
+d tests/fail/lts_fu5_slice_binding_elem.kl| d=15
+d tests/fail/lts_fu5_slice_binding_letelse.kl| d=15
+d tests/fail/lts_fu7_array_copy_let.kl| d=15
+d tests/fail/lts_fu7_array_part.kl| d=15
+d tests/fail/lts_fu7_array_plain_owner.kl| d=15
+d tests/fail/lts_fu7_box_elem.kl| d=15
+d tests/fail/lts_fu7_box_field.kl| d=15
+d tests/fail/lts_fu7_box_plain_owner.kl| d=15
+d tests/fail/lts_fu9_arr_vs_copy.kl| d=15
+d tests/fail/lts_fu9_arr_vs_deref.kl| d=15
+d tests/fail/lts_fu9_owning_part_uaf.kl| d=15
+d tests/fail/lts_fu_ro_binding_then_clear.kl| d=15
+d tests/fail/lts_fu_ro_guard_args.kl| d=15
+d tests/fail/lts_fu_ro_iflet_write.kl| d=15
+d tests/fail/lts_fu_ro_returned_binding.kl| d=15
+d tests/fail/lts_fu_uaf_clear_inner.kl| d=15
+d tests/fail/lts_fu_uaf_closure.kl| d=2
+d tests/fail/lts_fu_uaf_direct_write.kl| d=15
+d tests/fail/lts_fu_uaf_grow_via_holder.kl| d=9
+d tests/fail/lts_insert_elem_free.kl| d=15
+d tests/fail/lts_into_iter_free.kl| d=9
+d tests/fail/lts_into_iter_none.kl| d=9
+d tests/fail/lts_invariant30.kl| d=11
+d tests/fail/lts_pass_ref_held_free.kl| d=9
+d tests/fail/lts_push_param_free.kl| d=9
+d tests/fail/lts_push_param_none.kl| d=9
+d tests/fail/lts_push_static_param_free.kl| d=9
+d tests/fail/lts_remove_elem_free.kl| d=15
+d tests/fail/lts_remove_elem_none.kl| d=15
+d tests/fail/lts_ret_dyn_free.kl| d=9
+d tests/fail/lts_rev_as1_elem_field_store.kl| d=9
+d tests/fail/lts_rev_g1_generic_impl_alias.kl| d=9
+d tests/fail/lts_rev_q5_swap_elem_sibling.kl| d=9
+d tests/fail/lts_rule5_static.kl| d=9
+d tests/fail/lts_s05_dyn_vec_dangle.kl| d=9
+d tests/fail/lts_s14_dropck.kl| d=9
+d tests/fail/lts_slice_pass_free.kl| d=9
+d tests/fail/lts_swap_locals_free.kl| d=9
+d tests/fail/lts_swap_params_free.kl| d=9
+d tests/fail/lts_swap_params_none.kl| d=9
+d tests/fail/lts_take_owner_free.kl| d=9
+d tests/fail/lts_template_id_free.kl| d=9
+d tests/fail/lts_two_inputs_free.kl| d=9
+d tests/fail/lts_two_inputs_none.kl| d=9
+d tests/fail/op_views.kl| d=3
+d tests/fail/option_methods.kl| d=10
+d tests/fail/quick_errors.kl| d=15
+d tests/fail/r9h_array_elem.kl| d=17
+d tests/fail/r9h_array_item.kl| d=17
+d tests/fail/r9h_array_lit.kl| d=17
+d tests/fail/r9h_assign_capture.kl| d=17
+d tests/fail/r9h_box_item.kl| d=17
+d tests/fail/r9h_byval_arg.kl| d=17
+d tests/fail/r9h_drop_twice.kl| d=17
+d tests/fail/r9h_dyn_elem.kl| d=17
+d tests/fail/r9h_enumerate.kl| d=17
+d tests/fail/r9h_field_string.kl| d=17
+d tests/fail/r9h_forget.kl| d=17
+d tests/fail/r9h_generic_i64.kl| d=17
+d tests/fail/r9h_generic_string.kl| d=17
+d tests/fail/r9h_if_value.kl| d=17
+d tests/fail/r9h_inspect.kl| d=17
+d tests/fail/r9h_iterator_item.kl| d=17
+d tests/fail/r9h_key_string.kl| d=17
+d tests/fail/r9h_max_by.kl| d=17
+d tests/fail/r9h_max_by_key.kl| d=17
+d tests/fail/r9h_min_by.kl| d=17
+d tests/fail/r9h_min_by_key_dyn.kl| d=17
+d tests/fail/r9h_n03_dyn_double_free.kl| d=17
+d tests/fail/r9h_n06_string_find.kl| d=17
+d tests/fail/r9h_option_item.kl| d=17
+d tests/fail/r9h_partition.kl| d=17
+d tests/fail/r9h_push_capture.kl| d=17
+d tests/fail/r9h_return_key.kl| d=17
+d tests/fail/r9h_rfind.kl| d=17
+d tests/fail/r9h_skip_while.kl| d=17
+d tests/fail/r9h_some.kl| d=17
+d tests/fail/r9h_stmt.kl| d=17
+d tests/fail/r9h_struct_item.kl| d=17
+d tests/fail/r9h_struct_lit.kl| d=17
+d tests/fail/r9h_take_while.kl| d=17
+d tests/fail/r9h_tuple.kl| d=17
+d tests/fail/r9h_tuple_part.kl| d=17
+d tests/fail/r9h_va_writing.kl| d=18
+d tests/fail/r9h_viewstruct_field.kl| d=17
+d tests/fail/r9h_zip.kl| d=17
+d tests/fail/range_value_errors.kl| d=15
+d tests/fail/rev_fail.kl| d=21
+d tests/fail/rev_hidden_fail.kl| d=15
+d tests/fail/review_holes.kl| d=9
+d tests/fail/traits_messages.kl| d=1
+d tests/fail/traits_views.kl| d=9
+d tests/fail/tuplehole_literal.kl| d=5
+d tests/fail/tuplehole_review.kl| d=1
+d tests/fail/unzip_fail.kl| d=18
+d tests/fail/vareview_core_b34a.kl| d=2
+d tests/fail/vareview_core_b34b.kl| d=11
+d tests/fail/vareview_core_cc1.kl| d=18
+d tests/fail/vareview_core_df2.kl| d=10
+d tests/fail/vareview_core_en8.kl| d=11
+d tests/fail/vareview_core_gov1.kl| d=2
+d tests/fail/vareview_core_gov2.kl| d=5
+d tests/fail/vareview_core_gov3.kl| d=2
+d tests/fail/vareview_core_gx1.kl| d=2
+d tests/fail/vareview_core_gx2.kl| d=2
+d tests/fail/vareview_core_gx3.kl| d=2
+d tests/fail/vareview_core_gx4.kl| d=3
+d tests/fail/vareview_core_mx.kl| d=5
+d tests/fail/vareview_core_op35.kl| d=4
+d tests/fail/vareview_core_op35b.kl| d=4
+d tests/fail/vareview_core_op35c.kl| d=2
+d tests/fail/vareview_core_pf1.kl| d=2
+d tests/fail/vareview_core_pf2.kl| d=2
+d tests/fail/vareview_core_pf3.kl| d=2
+d tests/fail/vareview_core_pf4.kl| d=2
+d tests/fail/vareview_core_tk1.kl| d=11
+d tests/fail/vareview_core_tk2.kl| d=2
+d tests/fail/vareview_core_tk3.kl| d=11
+d tests/fail/vareview_core_tk4.kl| d=2
+d tests/fail/vareview_core_tk5.kl| d=2
+d tests/fail/vareview_core_tk6.kl| d=3
+d tests/fail/vareview_core_va31a.kl| d=12
+d tests/fail/vareview_core_va31b.kl| d=13
+d tests/fail/vareview_core_va31c.kl| d=13
+d tests/fail/vareview_core_va31d.kl| d=3
+d tests/fail/vareview_core_va31e.kl| d=11
+d tests/fail/vareview_core_va32a.kl| d=12
+d tests/fail/vareview_core_va32b.kl| d=11
+d tests/fail/vareview_core_va32c.kl| d=11
+d tests/fail/vareview_core_va32e.kl| d=12
+d tests/fail/vareview_core_va34a.kl| d=3
+d tests/fail/vareview_core_va34d.kl| d=11
+d tests/fail/vareview_core_va34e.kl| d=2
+d tests/fail/vareview_core_va34f.kl| d=2
+d tests/fail/vareview_core_va34g.kl| d=11
+d tests/fail/vareview_core_va34h.kl| d=11
+d tests/fail/vareview_core_va34i.kl| d=2
+d tests/fail/vareview_esc_a01.kl| d=14
+d tests/fail/vareview_esc_a02.kl| d=12
+d tests/fail/vareview_esc_a03.kl| d=12
+d tests/fail/vareview_esc_a04.kl| d=14
+d tests/fail/vareview_esc_a05.kl| d=14
+d tests/fail/vareview_esc_a06.kl| d=13
+d tests/fail/vareview_esc_a07.kl| d=13
+d tests/fail/vareview_esc_a08.kl| d=12
+d tests/fail/vareview_esc_a09.kl| d=4
+d tests/fail/vareview_esc_d01.kl| d=2
+d tests/fail/vareview_esc_d02.kl| d=3
+d tests/fail/vareview_esc_d04.kl| d=2
+d tests/fail/vareview_esc_e01.kl| d=12
+d tests/fail/vareview_esc_e02.kl| d=12
+d tests/fail/vareview_esc_e03.kl| d=12
+d tests/fail/vareview_esc_e04.kl| d=4
+d tests/fail/vareview_esc_e05.kl| d=4
+d tests/fail/vareview_esc_e06.kl| d=3
+d tests/fail/vareview_esc_e08.kl| d=3
+d tests/fail/vareview_esc_e09.kl| d=3
+d tests/fail/vareview_esc_e10.kl| d=3
+d tests/fail/vareview_esc_e11.kl| d=3
+d tests/fail/vareview_esc_e13.kl| d=3
+d tests/fail/vareview_esc_e16.kl| d=3
+d tests/fail/vareview_esc_e17.kl| d=12
+d tests/fail/vareview_esc_e18.kl| d=12
+d tests/fail/vareview_esc_e19.kl| d=12
+d tests/fail/vareview_esc_k01.kl| d=2
+d tests/fail/vareview_esc_k02.kl| d=2
+d tests/fail/vareview_esc_k03.kl| d=2
+d tests/fail/vareview_esc_k04.kl| d=5
+d tests/fail/vareview_esc_k05.kl| d=4
+d tests/fail/vareview_esc_k07.kl| d=2
+d tests/fail/vareview_esc_k08.kl| d=2
+d tests/fail/vareview_esc_k09.kl| d=2
+d tests/fail/vareview_esc_k10.kl| d=2
+d tests/fail/vareview_esc_k11.kl| d=2
+d tests/fail/vareview_esc_k12.kl| d=2
+d tests/fail/vareview_esc_k13.kl| d=2
+d tests/fail/vareview_esc_k14.kl| d=3
+d tests/fail/vareview_esc_m01.kl| d=12
+d tests/fail/vareview_esc_m02.kl| d=3
+d tests/fail/vareview_esc_m03.kl| d=3
+d tests/fail/vareview_esc_m04.kl| d=4
+d tests/fail/vareview_esc_m06.kl| d=3
+d tests/fail/vareview_esc_m07.kl| d=3
+d tests/fail/vareview_esc_m11.kl| d=12
+d tests/fail/vareview_esc_m12.kl| d=12
+d tests/fail/vareview_esc_t01.kl| d=3
+d tests/fail/vareview_esc_t04.kl| d=11
+d tests/fail/vareview_esc_t05.kl| d=2
+d tests/fail/vareview_tools_g6b.kl| d=3
+d tests/fail/vareview_tools_m1.kl| d=11
+d tests/fail/vareview_tools_m2.kl| d=3
+d tests/fail/vareview_tools_m3.kl| d=5
+d tests/fail/vareview_tools_m4.kl| d=11
+d tests/fail/vareview_tools_m5.kl| d=11
+d tests/fail/vareview_tools_m6.kl| d=12
+d tests/fail/vareview_tools_m7.kl| d=2
+d tests/fail/vareview_tools_m8.kl| d=3
+d tests/fail/vareview_tools_w1.kl| d=14
+d tests/fail/vareview_tools_w2.kl| d=2
+d tests/fail/viewadapters_apart.kl| d=2
+d tests/fail/viewadapters_bytype.kl| d=12
+d tests/fail/viewadapters_captured.kl| d=12
+d tests/fail/viewadapters_impls.kl| d=15
+d tests/fail/viewadapters_keeps.kl| d=18
+d tests/fail/viewadapters_loans.kl| d=24
+d tests/fail/viewadapters_mixed.kl| d=15
+d tests/fail/viewadapters_mixed_inst.kl| d=6
+d tests/fail/viewadapters_results.kl| d=3
+d tests/fail/viewadapters_writes.kl| d=7
+d tests/fail/viewparams_impls_fail.kl| d=11
+d tests/fail/viewparams_why_fail.kl| d=12
+d tests/fail/viewstructs_closures_fnmut.kl| d=3
+d tests/fail/viewstructs_closures_q59.kl| d=3
+d tests/fail/viewstructs_const_q68.kl| d=3
+d tests/fail/viewstructs_cost_q97.kl| d=9
+d tests/fail/viewstructs_fix_closure_copy.kl| d=2
+d tests/fail/viewstructs_fix_whole_ra3.kl| d=11
+d tests/fail/viewstructs_heldof_closure.kl| d=2
+d tests/fail/viewstructs_heldof_q63.kl| d=2
+d tests/fail/viewstructs_writes_q36.kl| d=15
+d tests/fail/viewstructs_writes_q52.kl| d=15
+d tests/fail/yn_box_closure_help.kl| d=4
+d tests/hw/closures_cycles.kl| d=15
+d tests/hw/closures_cycles.kl|--target klausscpu-none d=15
+d tests/hw/closures_irq.kl| d=5
+d tests/hw/closures_irq.kl|--target klausscpu-none d=5
+d tests/hw/closures_irq_lib.kl| d=16
+d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=16
+d tests/hw/dyn_switches.kl| d=4
+d tests/hw/fixed_cycles.kl| d=3
+d tests/hw/fixed_cycles.kl|--target klausscpu-none d=3
+d tests/hw/gtraits_irq.kl| d=3
+d tests/hw/gtraits_irq.kl|--target klausscpu-none d=3
+d tests/hw/viewadapters_every.kl| d=13
+d tests/hw/viewadapters_every.kl|--target klausscpu-none d=13
+d tests/hw/whole_registers.kl| d=9
+d tests/klctest/failing.kl| d=9
+d tests/lsp/closures/main.kl| d=5
+d tests/lsp/closures_lib/main.kl| d=15
+d tests/lsp/collect/main.kl| d=18
+d tests/lsp/viewadapters/main.kl| d=14
+d tests/run/at_patterns.kl| d=9
+d tests/run/autodrop_generic.kl| d=15
+d tests/run/autodrop_iflet.kl| d=9
+d tests/run/chain_fuse.kl| d=16
+d tests/run/closures_atomic.kl| d=8
+d tests/run/closures_basic.kl| d=30
+d tests/run/closures_body_views.kl| d=10
+d tests/run/closures_call_once_drop.kl| d=12
+d tests/run/closures_call_owner.kl| d=31
+d tests/run/closures_call_state.kl| d=25
+d tests/run/closures_capture.kl| d=21
+d tests/run/closures_capture_apart.kl| d=6
+d tests/run/closures_capture_workarounds.kl| d=17
+d tests/run/closures_drop.kl| d=17
+d tests/run/closures_every.kl| d=5
+d tests/run/closures_fn.kl| d=13
+d tests/run/closures_forward.kl| d=16
+d tests/run/closures_forward_capture.kl| d=22
+d tests/run/closures_generic.kl| d=18
+d tests/run/closures_generic_body.kl| d=9
+d tests/run/closures_infer.kl| d=28
+d tests/run/closures_iter.kl| d=60
+d tests/run/closures_iter_fuse.kl| d=12
+d tests/run/closures_kinds.kl| d=10
+d tests/run/closures_kinds_reads.kl| d=31
+d tests/run/closures_lib_rewrites.kl| d=27
+d tests/run/closures_many.kl| d=111
+d tests/run/closures_modules/main.kl| d=9
+d tests/run/closures_move_through.kl| d=6
+d tests/run/closures_names/main.kl| d=12
+d tests/run/closures_nested_template.kl| d=8
+d tests/run/closures_option.kl| d=54
+d tests/run/closures_option_infer.kl| d=6
+d tests/run/closures_option_unit.kl| d=20
+d tests/run/closures_result.kl| d=16
+d tests/run/closures_shadow_lib.kl| d=13
+d tests/run/closures_shadow_methods.kl| d=9
+d tests/run/closures_sort.kl| d=24
+d tests/run/closures_views.kl| d=12
+d tests/run/collect_basic.kl| d=29
+d tests/run/collect_option_result.kl| d=33
+d tests/run/collect_views.kl| d=23
+d tests/run/dyn_basic.kl| d=15
+d tests/run/dyn_callonly.kl| d=7
+d tests/run/dyn_closures.kl| d=20
+d tests/run/dyn_handler.kl| d=18
+d tests/run/dyn_iter.kl| d=16
+d tests/run/dyn_many.kl| d=9
+d tests/run/dyn_many_enum.kl| d=9
+d tests/run/dyn_methods.kl| d=18
+d tests/run/dyn_panic_insert.kl| d=15
+d tests/run/dyn_panic_negative.kl| d=15
+d tests/run/dyn_panic_remove.kl| d=15
+d tests/run/dyn_panic_swap_remove.kl| d=15
+d tests/run/dyn_shadow.kl| d=9
+d tests/run/dyn_sort.kl| d=9
+d tests/run/dyn_str.kl| d=15
+d tests/run/dyn_str_insert_fail.kl| d=15
+d tests/run/dyn_two_phase.kl| d=15
+d tests/run/e_names.kl| d=15
+d tests/run/e_names_hide.kl| d=15
+d tests/run/enums.kl| d=9
+d tests/run/fixed_basic.kl| d=3
+d tests/run/fixed_print_ties.kl| d=3
+d tests/run/generics_basic.kl| d=9
+d tests/run/generics_enums.kl| d=15
+d tests/run/generics_owners.kl| d=15
+d tests/run/gtraits_compose_iter.kl| d=2
+d tests/run/gtraits_iter.kl| d=14
+d tests/run/gtraits_iter_copy.kl| d=1
+d tests/run/gtraits_iter_shadow/main.kl| d=2
+d tests/run/gtraits_iter_sum.kl| d=5
+d tests/run/gtraits_iter_symbols/main.kl| d=1
+d tests/run/gtraits_iter_symbols_own/main.kl| d=5
+d tests/run/gtraits_iter_types/main.kl| d=1
+d tests/run/gtraits_range_nth.kl| d=1
+d tests/run/gtraits_where_assoc.kl| d=1
+d tests/run/hash_order_deterministic.kl| d=19
+d tests/run/hashmap_basic.kl| d=22
+d tests/run/hashmap_string_keys.kl| d=19
+d tests/run/hashset_basic.kl| d=19
+d tests/run/labeled_blocks.kl| d=9
+d tests/run/loop_values.kl| d=9
+d tests/run/lt1p_w13_push_through_view.kl| d=9
+d tests/run/lt1p_w14_elem_store_through_view.kl| d=9
+d tests/run/lt2_c02_iter_mut_through_map.kl| d=17
+d tests/run/lt2_c03_collect_strs.kl| d=15
+d tests/run/lt2_c14_user_sum.kl| d=17
+d tests/run/lt2_c16_collect_static_strs.kl| d=17
+d tests/run/lt2_f_v08_copied_prog_impl.kl| d=16
+d tests/run/lt2_g03_closure_held_map.kl| d=11
+d tests/run/lt2_g04_own_iter_method.kl| d=15
+d tests/run/lt2_g05_own_trait_iter_on_dyn.kl| d=15
+d tests/run/lt2_g06_own_copied.kl| d=15
+d tests/run/lt2_g09_any_ref_closure.kl| d=12
+d tests/run/lt2_w01_iter_map_sum.kl| d=17
+d tests/run/lt2_w02_iter_sum_refs.kl| d=16
+d tests/run/lt2_w03_for_iter.kl| d=16
+d tests/run/lt2_w04_copied_filter_count.kl| d=17
+d tests/run/lt2_w05_filter_view_items.kl| d=17
+d tests/run/lt2_w06_enumerate.kl| d=16
+d tests/run/lt2_w07_zip_dot.kl| d=17
+d tests/run/lt2_w08_collect_views.kl| d=17
+d tests/run/lt2_w09_bytes_count.kl| d=17
+d tests/run/lt2_w12_count_generic.kl| d=17
+d tests/run/lt2_w14_owner_of_views_id.kl| d=9
+d tests/run/lt2_w15_two_items_coexist.kl| d=16
+d tests/run/lt2_w16_rev_take_skip_chain.kl| d=16
+d tests/run/lt2_w17_position_any_fold.kl| d=19
+d tests/run/lt2_w19_iter_mut_concrete.kl| d=16
+d tests/run/lt2_w20_copied_static_strs.kl| d=16
+d tests/run/lt2_w22_words_count.kl| d=11
+d tests/run/lt2_w24_iter_view_structs.kl| d=17
+d tests/run/lt2_w25_copied_max.kl| d=16
+d tests/run/lt2_w26_template_iter_capture.kl| d=17
+d tests/run/lt2_w28_r3_closure_capture.kl| d=11
+d tests/run/lt2u_a07_first_item_cost.kl| d=16
+d tests/run/lt2u_w08_put_view_struct.kl| d=9
+d tests/run/lt2u_w14_written_iter_str.kl| d=17
+d tests/run/lt2w_a01_map_count.kl| d=17
+d tests/run/lt2w_a02_enumerate_for.kl| d=16
+d tests/run/lt2w_a03_for_each_capture.kl| d=17
+d tests/run/lt2w_a04_filter_for.kl| d=17
+d tests/run/lt2w_a05_skip_take.kl| d=16
+d tests/run/lt2w_a06_zip_iter.kl| d=16
+d tests/run/lt2w_a07_chain_two.kl| d=16
+d tests/run/lt2w_a08_last_write.kl| d=16
+d tests/run/lt2w_a09_max_by_key.kl| d=17
+d tests/run/lt2w_a10_position_writes.kl| d=17
+d tests/run/lt2w_a11_find_write.kl| d=17
+d tests/run/lt2w_a12_step_by.kl| d=17
+d tests/run/lt2w_a13_any_all.kl| d=18
+d tests/run/lt2w_a14_fold.kl| d=17
+d tests/run/lt2w_a15_count.kl| d=16
+d tests/run/lt2w_a16_nth.kl| d=16
+d tests/run/lt2w_a17_slice_param.kl| d=17
+d tests/run/lt2w_a18_nested_push.kl| d=17
+d tests/run/lt2w_a19_strings_assign.kl| d=17
+d tests/run/lt2w_a20_peekable_for.kl| d=16
+d tests/run/lt2w_a21_while_adapters.kl| d=22
+d tests/run/lt2w_a22_scan.kl| d=17
+d tests/run/lt2w_a24_viewstruct_for.kl| d=16
+d tests/run/lt2w_a25_viewstruct_enum_static.kl| d=16
+d tests/run/lt2w_a26_array_map.kl| d=17
+d tests/run/lt2w_a27_zip_two_mut.kl| d=16
+d tests/run/lt2w_a28_template_itermut.kl| d=17
+d tests/run/lt2w_a29_collect_sum_unzip_values.kl| d=19
+d tests/run/lt2w_a30_min_by_max_by_m04.kl| d=18
+d tests/run/lt2w_c18_zip_read_other.kl| d=16
+d tests/run/lt2w_fr1_c09_zip_write_while_w_view.kl| d=16
+d tests/run/lt2w_fr1_c10_zip_write_while_w_view_in.kl| d=16
+d tests/run/lt2w_fr1_c12_w2_write_item_t_view_live.kl| d=16
+d tests/run/lt2w_fr1_c13_w2_concrete_for_t_view_live.kl| d=16
+d tests/run/lt2w_fr1_g01_generic_collect_T.kl| d=19
+d tests/run/lt2w_fr1_g02_generic_partition_T.kl| d=19
+d tests/run/lt2w_fr1_g03_generic_collect_simple.kl| d=16
+d tests/run/lt2w_fr1_g04_generic_box_T.kl| d=17
+d tests/run/lt2w_fr1_itermut_T_values.kl| d=17
+d tests/run/lt2w_g01_for_iter_mut.kl| d=16
+d tests/run/lt2w_g02_while_next.kl| d=16
+d tests/run/lt2w_g03_iter_map_sum.kl| d=17
+d tests/run/lt2w_g04_slice_param_loop.kl| d=16
+d tests/run/lt2w_g06_closure_held_map.kl| d=17
+d tests/run/lt2w_gov_chain_collect_T.kl| d=16
+d tests/run/lt2w_gov_collect_map.kl| d=17
+d tests/run/lt2w_gov_collect_opt.kl| d=16
+d tests/run/lt2w_gov_enumerate_T.kl| d=16
+d tests/run/lt2w_gov_filter_count_T.kl| d=17
+d tests/run/lt2w_gov_fold_vec_T.kl| d=17
+d tests/run/lt2w_gov_max_by_key_T.kl| d=19
+d tests/run/lt2w_gov_partition_T.kl| d=17
+d tests/run/lt2w_gov_skip_take_T.kl| d=16
+d tests/run/lt2w_gov_unzip_T.kl| d=17
+d tests/run/lt2w_gov_zip_T.kl| d=16
+d tests/run/lt2w_r9h_writable_reads.kl| d=20
+d tests/run/lt2x_a01_body_fnmut_inferred.kl| d=2
+d tests/run/lt2x_a02_body_fnmut_underscore.kl| d=2
+d tests/run/lt2x_a11_collect_words.kl| d=15
+d tests/run/lt2x_a12_collect_static_strs.kl| d=17
+d tests/run/lt2x_a15_insert_truncate_clear.kl| d=15
+d tests/run/lt2x_a23_fnmut_to_param.kl| d=2
+d tests/run/lt2x_a24_lend_mut_dyn.kl| d=2
+d tests/run/lt2x_a28_str_read_out_and_kept.kl| d=15
+d tests/run/lt2x_fr1_b02_fnonce_plus_a.kl| d=2
+d tests/run/lt2x_fr1_z08_boxed_fnonce_moved_call.kl| d=2
+d tests/run/lt2x_g08_closure_box_move.kl| d=2
+d tests/run/lt2x_gv02_closure_static_store.kl| d=2
+d tests/run/lt3b_g02_into_iter_strs.kl| d=16
+d tests/run/lt3b_m2_adapter_help.kl| d=17
+d tests/run/lt3b_swap_bytes_parts.kl| d=16
+d tests/run/lt3b_swap_iter_parts.kl| d=16
+d tests/run/lt3b_two_lts_iter_mut_part.kl| d=16
+d tests/run/lts_append_via_copy_none.kl| d=9
+d tests/run/lts_for_ref_none.kl| d=9
+d tests/run/lts_fu7_closure_capture_read.kl| d=2
+d tests/run/lts_fu7_closure_in_loop.kl| d=2
+d tests/run/lts_fu_for_held_enum.kl| d=2
+d tests/run/lts_insert_elem_none.kl| d=15
+d tests/run/lts_pass_ref_held_none.kl| d=9
+d tests/run/lts_push_static_param_none.kl| d=9
+d tests/run/lts_r4_dy3_dyn_map_noescape.kl| d=11
+d tests/run/lts_ret_dyn_none.kl| d=9
+d tests/run/lts_slice_pass_none.kl| d=9
+d tests/run/lts_swap_locals_none.kl| d=9
+d tests/run/lts_take_owner_none.kl| d=9
+d tests/run/lts_template_id_none.kl| d=9
+d tests/run/lts_w09_dyn_of_view_structs.kl| d=9
+d tests/run/main_result_string.kl| d=9
+d tests/run/methods_owners.kl| d=15
+d tests/run/op_values.kl| d=6
+d tests/run/option_unwrap_none.kl| d=9
+d tests/run/os_file_empty.kl| d=9
+d tests/run/os_file_empty.kl|--target klausscpu-linux d=9
+d tests/run/os_files.kl| d=15
+d tests/run/os_files.kl|--target klausscpu-linux d=15
+d tests/run/os_path_nul.kl| d=15
+d tests/run/os_path_nul.kl|--target klausscpu-linux d=15
+d tests/run/os_permission.kl| d=15
+d tests/run/os_permission.kl|--target klausscpu-linux d=15
+d tests/run/os_stdin_empty.kl| d=9
+d tests/run/os_stdin_empty.kl|--target klausscpu-linux d=9
+d tests/run/os_tempfile.kl| d=15
+d tests/run/os_tempfile.kl|--target klausscpu-linux d=15
+d tests/run/os_tempfile_relative_tmpdir.kl| d=15
+d tests/run/os_tempfile_relative_tmpdir.kl|--target klausscpu-linux d=15
+d tests/run/ownfix_ok_iter_items.kl| d=1
+d tests/run/partition_unzip.kl| d=22
+d tests/run/r9h_reads_ok.kl| d=29
+d tests/run/range_values.kl| d=15
+d tests/run/recursion.kl| d=9
+d tests/run/rev_adapters.kl| d=26
+d tests/run/rev_ranges.kl| d=21
+d tests/run/rev_user.kl| d=20
+d tests/run/strmap_wordcount.kl| d=6
+d tests/run/tagged_unions.kl| d=9
+d tests/run/text_helpers.kl| d=9
+d tests/run/traits_drop.kl| d=15
+d tests/run/traits_views.kl| d=9
+d tests/run/tree.kl| d=15
+d tests/run/tuplehole_ok.kl| d=3
+d tests/run/tuplehole_parts_ok.kl| d=6
+d tests/run/tuplehole_verify2_ok.kl| d=1
+d tests/run/unions_bitfields.kl| d=9
+d tests/run/vareview_core_b34c.kl| d=12
+d tests/run/vareview_core_b34d.kl| d=3
+d tests/run/vareview_core_blk2.kl| d=2
+d tests/run/vareview_core_cc2.kl| d=17
+d tests/run/vareview_core_df1.kl| d=12
+d tests/run/vareview_core_df3.kl| d=12
+d tests/run/vareview_core_df4.kl| d=12
+d tests/run/vareview_core_df5.kl| d=12
+d tests/run/vareview_core_df6.kl| d=12
+d tests/run/vareview_core_df7.kl| d=12
+d tests/run/vareview_core_en1.kl| d=12
+d tests/run/vareview_core_en10.kl| d=12
+d tests/run/vareview_core_en11.kl| d=2
+d tests/run/vareview_core_en12.kl| d=2
+d tests/run/vareview_core_en13.kl| d=3
+d tests/run/vareview_core_en14.kl| d=2
+d tests/run/vareview_core_en15.kl| d=2
+d tests/run/vareview_core_en16.kl| d=13
+d tests/run/vareview_core_en2.kl| d=12
+d tests/run/vareview_core_en3.kl| d=12
+d tests/run/vareview_core_en4.kl| d=12
+d tests/run/vareview_core_en5.kl| d=12
+d tests/run/vareview_core_en6.kl| d=2
+d tests/run/vareview_core_en7.kl| d=2
+d tests/run/vareview_core_en9.kl| d=12
+d tests/run/vareview_core_ex1.kl| d=17
+d tests/run/vareview_core_fa1.kl| d=12
+d tests/run/vareview_core_fa2.kl| d=12
+d tests/run/vareview_core_fa2m.kl| d=12
+d tests/run/vareview_core_fa3.kl| d=12
+d tests/run/vareview_core_fa4.kl| d=12
+d tests/run/vareview_core_fa5.kl| d=12
+d tests/run/vareview_core_fa6.kl| d=12
+d tests/run/vareview_core_fr1.kl| d=4
+d tests/run/vareview_core_gov4.kl| d=6
+d tests/run/vareview_core_lh1.kl| d=3
+d tests/run/vareview_core_own1.kl| d=20
+d tests/run/vareview_core_own2.kl| d=20
+d tests/run/vareview_core_own3.kl| d=18
+d tests/run/vareview_core_pan1.kl| d=11
+d tests/run/vareview_core_pan2.kl| d=11
+d tests/run/vareview_core_pan3.kl| d=2
+d tests/run/vareview_core_pan4.kl| d=11
+d tests/run/vareview_core_pan5.kl| d=11
+d tests/run/vareview_core_pan6.kl| d=11
+d tests/run/vareview_core_pan7.kl| d=11
+d tests/run/vareview_core_pm1.kl| d=12
+d tests/run/vareview_core_rcv.kl| d=13
+d tests/run/vareview_core_tmp1.kl| d=13
+d tests/run/vareview_core_tmp1_1.kl| d=13
+d tests/run/vareview_core_tmp1_2.kl| d=13
+d tests/run/vareview_core_tmp1_3.kl| d=13
+d tests/run/vareview_core_va32d.kl| d=11
+d tests/run/vareview_core_va34b.kl| d=11
+d tests/run/vareview_core_va34c.kl| d=3
+d tests/run/vareview_esc_d03.kl| d=2
+d tests/run/vareview_esc_e07.kl| d=3
+d tests/run/vareview_esc_e12.kl| d=3
+d tests/run/vareview_esc_e14.kl| d=3
+d tests/run/vareview_esc_e15.kl| d=3
+d tests/run/vareview_esc_e20.kl| d=12
+d tests/run/vareview_esc_k06.kl| d=2
+d tests/run/vareview_esc_m05.kl| d=3
+d tests/run/vareview_esc_m08.kl| d=4
+d tests/run/vareview_esc_m09.kl| d=4
+d tests/run/vareview_esc_m10.kl| d=13
+d tests/run/vareview_esc_t02.kl| d=2
+d tests/run/vareview_esc_t03.kl| d=2
+d tests/run/vareview_esc_t06.kl| d=2
+d tests/run/vareview_esc_t07.kl| d=2
+d tests/run/vareview_esc_t08.kl| d=2
+d tests/run/vareview_esc_t09.kl| d=2
+d tests/run/vareview_esc_t10.kl| d=2
+d tests/run/vareview_esc_t11.kl| d=2
+d tests/run/vareview_tools_a1_fnbounds.kl| d=15
+d tests/run/vareview_tools_a2_both.kl| d=16
+d tests/run/vareview_tools_a3_userstructs.kl| d=8
+d tests/run/vareview_tools_a4_opimpls.kl| d=2
+d tests/run/vareview_tools_a5_nest.kl| d=12
+d tests/run/vareview_tools_a5_nest_alone.kl| d=12
+d tests/run/vareview_tools_a6_nest_plus.kl| d=22
+d tests/run/vareview_tools_d1.kl| d=14
+d tests/run/vareview_tools_g6.kl| d=11
+d tests/run/vareview_tools_h1.kl| d=14
+d tests/run/vareview_tools_va34.kl| d=2
+d tests/run/vareview_tools_va34b.kl| d=2
+d tests/run/vaverify_u1a.kl| d=12
+d tests/run/vaverify_u1b.kl| d=12
+d tests/run/vaverify_u2a.kl| d=12
+d tests/run/vaverify_u2b.kl| d=12
+d tests/run/vaverify_u2g.kl| d=12
+d tests/run/vaverify_u3a.kl| d=12
+d tests/run/vaverify_u3c.kl| d=12
+d tests/run/vaverify_u4.kl| d=14
+d tests/run/vaverify_w3.kl| d=2
+d tests/run/viewadapters_basic.kl| d=17
+d tests/run/viewadapters_bytype.kl| d=3
+d tests/run/viewadapters_derive.kl| d=3
+d tests/run/viewadapters_for.kl| d=13
+d tests/run/viewadapters_impls.kl| d=10
+d tests/run/viewadapters_jb_rows.kl| d=23
+d tests/run/viewadapters_jkind.kl| d=17
+d tests/run/viewadapters_library.kl| d=67
+d tests/run/viewadapters_modules/main.kl| d=14
+d tests/run/viewadapters_nested.kl| d=30
+d tests/run/viewadapters_op_template.kl| d=4
+d tests/run/viewadapters_owning.kl| d=17
+d tests/run/viewadapters_results.kl| d=14
+d tests/run/viewadapters_state.kl| d=15
+d tests/run/viewadapters_user.kl| d=26
+d tests/run/viewadapters_writes.kl| d=11
+d tests/run/viewstructs_closures_q17.kl| d=11
+d tests/run/viewstructs_fix_token_items.kl| d=2
+d tests/run/viewstructs_items.kl| d=10
+d tests/run/viewstructs_owning_byvalue.kl| d=2
+d tests/run/viewstructs_parser_q84.kl| d=9
+d tests/run/viewstructs_u4b_ini_q98.kl| d=9
+d tests/run/viewstructs_writes_whole.kl| d=15

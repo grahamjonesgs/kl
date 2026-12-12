@@ -1211,6 +1211,14 @@ MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b a
 - **Observations, for SH3/SH5:** the admission marks klk makes (`lt2u_mark`) aren't seen by the
   oracle (mutant O survives); the expansion edges aren't made, so SH3e1's "klc refuses, klk builds"
   list (expansion errors) may grow as more programs reach `klk build`.
+- **The fix check's MINOR and g5's difference (SH2c2b-fix-3):** the baseline's keys are
+  readable (`c INPUT|TARGET|"NAME"`, `d INPUT|TARGET d=N`), and `--write-pend-baseline` lists
+  the lines it adds and removes, so a rewrite shows in the diff and the log (45 KB). g5's one hir
+  difference dates from f97f1bc: a guide mutant whose `let total = prices.into_iter()...`, a global
+  with `prices` unknown, pended d where klc's tag is c. klk's `D_METHODS` pend now skips a
+  receiver already refused (`{error}`), as klc goes on after the error: that input, its reduced
+  form and the same call in a function are equal to klc. The baseline was rewritten at this
+  klk: c 86, d 11,387, unchanged.
 - **The gate:** targeted: the oracle on the new inputs (edge/sh2c2b_*, tests/fail/sh2c2b_pip),
   all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
   at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
