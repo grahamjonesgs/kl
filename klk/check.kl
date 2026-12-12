@@ -214,6 +214,9 @@ pub struct Ck {
     fn_value_of: Option<i64>,
     /// `admit_value`'s answer, when it gave one.
     last_admit: bool,
+    /// `trait_fn_as_value`: a trait's method taken as a value (`settle`'s
+    /// help).
+    trait_fn_as_value: bool,
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
@@ -652,6 +655,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         form_live: None,
         fn_value_of: None,
         last_admit: false,
+        trait_fn_as_value: false,
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill },
         take_arg: false,
         union_store: false,
@@ -5051,6 +5055,17 @@ impl Ck {
                 return Some(self.variant(ve, field, false, ast.List { start: 0, len: 0 }, base, expected, span));
             }
         }
+        // `I.Item.ZERO`, `I.Item.m`: through associated types.
+        if let ast.ExprKind.Field(_, _) = self.ast_kind(base) {
+            if let Some(st) = self.type_path_expr(base) {
+                if let Some(x) = self.assoc_const(st, field, span) {
+                    return Some(x);
+                }
+                if let Some(x) = self.type_trait_value(st, field, expected, span) {
+                    return Some(x);
+                }
+            }
+        }
         let n = match self.ast_kind(base) {
             ast.ExprKind.Name(n) => n,
             ast.ExprKind.TypeArgs(_, _) => {
@@ -5107,6 +5122,14 @@ impl Ck {
             self.pending("c");
             return Some(self.err(span));
         }
+        // `Trait.m` as a value; `T.ZERO`, `T.m` of a type parameter (or
+        // `Self` that is one): a trait's constant, a trait's function.
+        if let Some(t) = self.trait_name_expr(base) {
+            return Some(self.trait_path_value(t, field, expected, span));
+        }
+        if let Some(r) = self.param_path_value(base, field, expected, span) {
+            return r;
+        }
         if ns == "Self" || self.g.trait_ids.get(&k).is_some() {
             self.pending("c");
             return Some(self.err(span));
@@ -5117,8 +5140,8 @@ impl Ck {
         }
         for p in self.f.tparams.iter() {
             if self.g.tys.params[*p].name == ns {
-                self.pending("c");
-                return Some(self.err(span));
+                // (Neither: `T` read as a value, as klc goes on.)
+                return None;
             }
         }
         let num = IntTy.from_name(ns);
@@ -14845,7 +14868,11 @@ impl Ck {
                 ts.push(format("TYPE"));
             }
             let list = names.join(missing[..], ", ");
-            let help = format("give them: `.<", names.join(ts[..], ", "), ">` after the name (", what, " takes `<", names.join(all[..], ", "), ">`), or give the result a type (`let x: ... = ...`)");
+            let help = if self.trait_fn_as_value {
+                format("give the value a function type that says them (`let f: fn(...) -> ... = ...`); if it can't, as for a type only a bound's binding names, call the method in a function of your own and take that function as the value")
+            } else {
+                format("give them: `.<", names.join(ts[..], ", "), ">` after the name (", what, " takes `<", names.join(all[..], ", "), ">`), or give the result a type (`let x: ... = ...`)")
+            };
             self.diags.push(Diag.error(span, format("can't infer ", list, " for ", what, ": nothing here says which type ", if missing.len == 1 { "it stands" } else { "they stand" }, " for"))
                 .note(None, format("type arguments are inferred from the arguments, then from the type the context expects"))
                 .help(help));
@@ -18943,6 +18970,222 @@ impl Ck {
                 self.diags.push(Diag.error(field.span, msg).note(None, note));
                 self.err(span)
             }
+        }
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: trait functions as values, trait constants (traits.rs) ----
+
+    /// `generic_fn_value_known`: `generic_fn_value` with some type
+    /// arguments known (`known`, one per parameter).
+    fn generic_fn_value_known(var self, id: i64, known: [dyn]Option<i64>, expected: Option<i64>, span: Span) -> i64 {
+        let gens = copy_i64s(self.g.funcs[id].generics[..]);
+        let ps = self.g.tys.list(self.g.funcs[id].params[..]);
+        let fty = self.g.tys.mk(Type.Fn(ps, self.g.funcs[id].ret));
+        let what = format("`", hir.shown_msg(self.g.funcs[id].key[..]), "`");
+        var map = known;
+        if let Some(e) = expected {
+            self.unify(fty, e, gens[..], &map);
+        }
+        self.fn_value_of = Some(id);
+        let st = self.settle(gens[..], map, what[..], span);
+        self.fn_value_of = None;
+        let Some(targs) = st else { return self.err(span) };
+        if !self.check_bounds(id, targs[..], span) {
+            return self.err(span);
+        }
+        let ty = self.subst_all(fty, gens[..], targs[..]);
+        let tl = self.g.tys.list(targs[..]);
+        self.mk(hir.ExprKind.FuncRef(id, tl), ty, span)
+    }
+
+    /// `trait_fn_value`: trait `t`'s method `mi` as a value, `Self` = `st`
+    /// when known.
+    fn trait_fn_value(var self, t: i64, mi: i64, st: Option<i64>, name: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
+        if self.fn_trait_named(t, name) {
+            return self.err(span);
+        }
+        if t == types.DROP {
+            self.diags.push(Diag.error(span, format("`drop` takes a value of any type: call it, `drop(x)`")).note(None, format("`Drop`'s `drop` isn't a function value")));
+            return self.err(span);
+        }
+        let fid = self.g.tys.traits.defs[t].methods[mi].func;
+        let n = self.g.funcs[fid].generics.len;
+        var known: [dyn]Option<i64> = [];
+        for _ in 0..n {
+            known.push(None);
+        }
+        if n > 0 {
+            known[0] = st;
+        }
+        // (The expansion edges, `trait_edges`: later.)
+        self.trait_fn_as_value = true;
+        let v = self.generic_fn_value_known(fid, known, expected, span);
+        self.trait_fn_as_value = false;
+        v
+    }
+
+    /// `trait_path_value`: `Trait.m` as a value.
+    fn trait_path_value(var self, t: i64, name: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
+        let Some(mi) = self.trait_method_named(t, name) else { return self.err(span) };
+        self.trait_fn_value(t, mi, None, name, expected, span)
+    }
+
+    /// `type_trait_value`: `Type.m` (not called) through a trait, if one
+    /// the file sees gives `m` to `st` (a type parameter: its bounds').
+    fn type_trait_value(var self, st: i64, name: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+        let tl = match self.g.tys.ty(st) {
+            Type.Param(p) => copy_i64s(self.g.tys.params[p].bounds[..]),
+            _ => self.traits_visible(name.span),
+        };
+        let mn = format(self.text(name.name));
+        let cands = self.candidates(st, mn[..], tl[..]);
+        if cands.len == 0 {
+            return None;
+        }
+        if cands.len > 1 {
+            // (`ambiguous`: later.)
+            self.pending("c");
+            return Some(self.err(span));
+        }
+        Some(self.trait_fn_value(cands[0].a, cands[0].b, Some(st), name, expected, span))
+    }
+
+    /// `const_cands`: the trait instances giving `st` a constant `name`,
+    /// each with the constant's index (`out_k`).
+    fn const_cands(var self, st: i64, name: str, at: Span, out_k: *[dyn]i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        match self.g.tys.ty(st) {
+            Type.Param(p) => {
+                let insts = copy_i64s(self.g.tys.params[p].insts[..]);
+                for i in insts.iter() {
+                    let tr = self.g.tys.inst_trait(*i);
+                    let k = self.const_index(tr, name);
+                    if k >= 0 {
+                        let bare = self.g.tys.bare_of(*i);
+                        if !i64_in(out[..], bare) {
+                            out.push(bare);
+                            out_k.push(k);
+                        }
+                    }
+                }
+            }
+            _ => {
+                let visible = self.traits_visible(at);
+                let Some(h) = self.g.tys.head_of(st) else { return out };
+                for t in visible.iter() {
+                    let k = self.const_index(*t, name);
+                    if k < 0 {
+                        continue;
+                    }
+                    let impls = self.g.tys.impls_of(*t, h);
+                    for i in impls.iter() {
+                        let map = self.g.tys.impl_map(*i, st);
+                        let ta = self.g.tys.traits.impls[*i].trait_args;
+                        let args = self.g.tys.subst_list(ta, map[..]);
+                        let nb: [dyn]i64 = [];
+                        let none = self.g.tys.list(nb[..]);
+                        let inst = self.g.tys.inst(*t, args, none);
+                        if !i64_in(out[..], inst) {
+                            out.push(inst);
+                            out_k.push(k);
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The index of trait `t`'s constant `name`, or -1.
+    fn const_index(self, t: i64, name: str) -> i64 {
+        let n = self.g.tys.traits.defs[t].consts.len;
+        for k in 0..n {
+            if self.g.tys.traits.defs[t].consts[k].name[..] == name {
+                return k;
+            }
+        }
+        -1
+    }
+
+    /// `assoc_const`: `T.NAME` where `T`'s bounds (or `impl`s) give it
+    /// the constant `NAME`: `AssocConst`. None if none gives it one.
+    fn assoc_const(var self, st: i64, field: ast.Ident, span: Span) -> Option<i64> {
+        let fname = format(self.text(field.name));
+        var ks: [dyn]i64 = [];
+        let cands = self.const_cands(st, fname[..], field.span, &ks);
+        if cands.len == 0 {
+            return None;
+        }
+        if cands.len > 1 {
+            let shown = self.show(st);
+            var whose: [dyn]String = [];
+            var forms: [dyn]String = [];
+            for c in cands.iter() {
+                let n = self.g.inst_text(*c, st);
+                whose.push(format("`", n, "`'s"));
+                forms.push(format("`<", shown, " as ", n, ">.", fname, "`"));
+            }
+            self.diags.push(Diag.error(field.span, format("`", shown, ".", fname, "` could be ", names.join(whose[..], " or "), ": say which")).help(format("write ", names.join(forms[..], " or "))));
+            return Some(self.err(span));
+        }
+        Some(self.assoc_const_of(st, cands[0], ks[0], span))
+    }
+
+    /// `assoc_const_of`: the constant `k` of trait instance `inst` for
+    /// `Self` = `st`.
+    fn assoc_const_of(var self, st: i64, inst: i64, k: i64, span: Span) -> i64 {
+        let tr = self.g.tys.inst_trait(inst);
+        let cty = self.g.tys.traits.defs[tr].consts[k].ty;
+        let map = self.g.tys.trait_map(inst, st);
+        let ty = self.g.tys.subst(cty, map[..]);
+        var targs: [dyn]i64 = [];
+        targs.push(st);
+        let al = self.g.tys.elems(self.g.tys.inst_args(inst));
+        for a in al.iter() {
+            targs.push(*a);
+        }
+        let tl = self.g.tys.list(targs[..]);
+        self.mk(hir.ExprKind.AssocConst(tr, tl, k), ty, span)
+    }
+
+    /// `T.NAME`, `T.m` with `T` a type parameter (or `Self` standing for
+    /// one): a trait's constant, else a trait's function as a value. None
+    /// when `base` isn't such a name or neither is found (klc goes on to
+    /// read `T` as a value).
+    fn param_path_value(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<Option<i64>> {
+        let Some(st) = self.self_type_expr(base) else { return None };
+        let Type.Param(_) = self.g.tys.ty(st) else { return None };
+        if let Some(x) = self.assoc_const(st, field, span) {
+            return Some(Some(x));
+        }
+        if let Some(x) = self.type_trait_value(st, field, expected, span) {
+            return Some(Some(x));
+        }
+        None
+    }
+}
+
+impl Ck {
+    /// `type_path_expr`: the type an expression names through associated
+    /// types (`T`, `Self`, `I.Item`, `I.Item.Output`); None when it names
+    /// none (quietly). (A struct's or enum's name, `const_owner_type`: not
+    /// yet.)
+    fn type_path_expr(var self, e: i64) -> Option<i64> {
+        match self.ast_kind(e) {
+            ast.ExprKind.Name(_) => self.self_type_expr(e),
+            ast.ExprKind.Field(b, n) => {
+                let Some(t) = self.type_path_expr(b) else { return None };
+                var quiet = Diags.new();
+                let ns = format(self.text(n.name));
+                let r = self.g.project_named(t, ns[..], n.span, &quiet);
+                if quiet.has_errors() || self.g.tys.contains_error(r) {
+                    return None;
+                }
+                Some(r)
+            }
+            _ => None,
         }
     }
 }
