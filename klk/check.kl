@@ -3798,6 +3798,10 @@ impl Ck {
             return self.err(span);
         }
         if self.is_f8_addr(p) {
+            // (check.rs `f8_addr_of`: the program has F8 forms, whose
+            // records (f8walk.rs) klk build refuses as SH5's, `sh5-f8`; the
+            // SH3e2 partial B gate.)
+            self.g.f8 = true;
             let a = self.place_access(p);
             let view = match a.kind {
                 AccessKind.Write => View.Mut,
