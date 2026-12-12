@@ -15921,8 +15921,9 @@ impl Ck {
                 continue;
             }
             if cands.len > 1 {
-                // (`ambiguous`: SH2c2's.)
-                return Some(self.pend_args("c", args, span));
+                self.ambiguous(cands[..], st, name, Some(bspan), span);
+                self.exprs_none(args);
+                return Some(self.err(span));
             }
             // One of J's methods given something that can't be a function
             // where it takes one (`it.map(2)`): on a type parameter whose
@@ -16876,8 +16877,9 @@ impl Ck {
             return None;
         }
         if cands.len > 1 {
-            // (`ambiguous`'s message: SH2c2b's.)
-            return Some(self.pend_args("c", args, span));
+            self.ambiguous(cands[..], st, name, None, span);
+            self.exprs_none(args);
+            return Some(self.err(span));
         }
         let t = cands[0].a;
         let mi = cands[0].b;
@@ -19123,8 +19125,7 @@ impl Ck {
             return None;
         }
         if cands.len > 1 {
-            // (`ambiguous`: later.)
-            self.pending("c");
+            self.ambiguous(cands[..], st, name, None, span);
             return Some(self.err(span));
         }
         Some(self.trait_fn_value(cands[0].a, cands[0].b, Some(st), name, expected, span))
@@ -19749,4 +19750,88 @@ impl Ck {
         let cid = self.call_id();
         self.mk(hir.ExprKind.Call(fid, tl, l, cid), rt, span)
     }
+}
+
+impl Ck {
+    // ---- SH2c2b: `ambiguous` (traits.rs) ----
+
+    /// A method two or more traits give type `st` (`cands`: trait and
+    /// method): the error, with the qualified forms (the receiver `recv`
+    /// as written).
+    fn ambiguous(var self, cands: []const hir.IdPair, st: i64, name: ast.Ident, recv: Option<Span>, span: Span) {
+        var tn: [dyn]String = [];
+        var quoted: [dyn]String = [];
+        for c in cands.iter() {
+            let n = self.g.trait_name(c.a);
+            quoted.push(format("`", n, "`"));
+            tn.push(n);
+        }
+        let shown = self.show(st);
+        let mn = format(self.text(name.name));
+        var d = Diag.error(name.span, format("`", mn, "` is a method of both ", names.join(quoted[..], " and "), " for ", types.a_code(shown[..]), ": say which"));
+        let recv_text = match recv {
+            Some(r) => self.text_of(r),
+            None => None,
+        };
+        let args_text = self.text_of(Span { lo: name.span.hi, hi: span.hi });
+        let parens = match args_text {
+            Some(a) => a.len >= 2 && a[0] == '(' && a[a.len - 1] == ')',
+            None => false,
+        };
+        var forms: [dyn]String = [];
+        if recv_text.is_some() && parens {
+            let r = recv_text.unwrap();
+            let a = args_text.unwrap();
+            let inner = trim_both(a[1..a.len - 1]);
+            for k in 0..cands.len {
+                let t = cands[k].a;
+                let f = self.g.tys.traits.defs[t].methods[cands[k].b].func;
+                let sp = self.g.tys.traits.defs[t].self_param;
+                var by_value = false;
+                if self.g.funcs[f].params.len > 0 {
+                    if let Type.Param(q) = self.g.tys.ty(self.g.funcs[f].params[0]) {
+                        by_value = q == sp;
+                    }
+                }
+                let rr = if by_value { format(r) } else { format("&", r) };
+                let text = if inner.len == 0 { format(tn[k], ".", mn, "(", rr, ")") } else { format(tn[k], ".", mn, "(", rr, ", ", inner, ")") };
+                forms.push(format("`", text, "`"));
+            }
+        } else if recv_text.is_none() && args_text.is_some() && (args_text.unwrap().len == 0 || parens) {
+            let a = args_text.unwrap();
+            let lo = span.lo;
+            let hi = if name.span.lo > 0 { name.span.lo - 1 } else { 0 };
+            var ty_text = format(shown);
+            if let Some(x) = self.text_of(Span { lo: lo, hi: hi }) {
+                var bad = x.len == 0;
+                for i in 0..x.len {
+                    if x[i] == '(' || x[i] == '{' || x[i] == ';' {
+                        bad = true;
+                    }
+                }
+                if !bad {
+                    ty_text = format(x);
+                }
+            }
+            for n in tn.iter() {
+                forms.push(format("`<", ty_text, " as ", n, ">.", mn, a, "`"));
+            }
+        } else {
+            for n in tn.iter() {
+                forms.push(format("`", n, ".", mn, "(...)`"));
+            }
+        }
+        d = d.help(format("write ", names.join(forms[..], " or ")));
+        self.diags.push(d);
+    }
+}
+
+/// `str.trim`: without the whitespace at either end.
+fn trim_both(s: str) -> str {
+    let t = trim_start(s);
+    var n = t.len;
+    while n > 0 && (t[n - 1] == ' ' || t[n - 1] == '\t' || t[n - 1] == '\n' || t[n - 1] == '\r') {
+        n -= 1;
+    }
+    t[..n]
 }
