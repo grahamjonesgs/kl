@@ -1,0 +1,41 @@
+// SH3e1 review: sh3e1_dynhelper_slot without the trait object: the same
+// instances, needed by `Sq.area` called directly (no dyn excuse applies).
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct W<T> {
+    t: T,
+}
+
+impl<T: Display> Display for W<T> {
+    fn fmt(self, f: *Formatter) {
+        f.write("W(", self.t, ")");
+    }
+}
+
+impl<T: PartialEq> PartialEq for W<T> {
+    fn eq(self, o: *const W<T>) -> bool {
+        self.t == o.t
+    }
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        let u = W { t: self.s };
+        print("[", u, " ", u == u, "]");
+        self.s * self.s
+    }
+}
+
+fn main() {
+    let d = Sq { s: 3 };
+    print(d.area(), "\n");
+}
+
+// out: [W(3) true]9

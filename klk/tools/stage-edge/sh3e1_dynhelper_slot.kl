@@ -1,0 +1,43 @@
+// SH3e1 review (dyn_made, the SH3c fix check's F1): `W<i64>`'s `Display`
+// and `PartialEq` are needed only by `Sq.area`, an ordinary method that
+// mono walks as it walks any concrete function; it is also a vtable's
+// slot. klk must make them: only the vtable and its shims are SH4b's.
+
+trait Shape {
+    fn area(self) -> i64;
+}
+
+struct W<T> {
+    t: T,
+}
+
+impl<T: Display> Display for W<T> {
+    fn fmt(self, f: *Formatter) {
+        f.write("W(", self.t, ")");
+    }
+}
+
+impl<T: PartialEq> PartialEq for W<T> {
+    fn eq(self, o: *const W<T>) -> bool {
+        self.t == o.t
+    }
+}
+
+struct Sq {
+    s: i64,
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        let u = W { t: self.s };
+        print("[", u, " ", u == u, "]");
+        self.s * self.s
+    }
+}
+
+fn main() {
+    let d: box dyn Shape = box Sq { s: 3 };
+    print(d.area(), "\n");
+}
+
+// out: [W(3) true]9
