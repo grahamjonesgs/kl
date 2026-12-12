@@ -29,6 +29,7 @@ use dump;
 use traits;
 use jlib;
 use cabi;
+use process;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -4261,12 +4262,11 @@ impl Ck {
 
     fn unary(var self, op: ast.UnOp, x: i64, expected: Option<i64>, span: Span) -> i64 {
         let v = self.expr(x, expected);
-        let ty = self.ty_of(v);
-        if self.user_type(ty) {
-            // (`trait_unary`: user_ops.rs, c's.)
-            self.pending("c");
-            return self.err(span);
+        // `-a`, `!a` on a type of the program's (user_ops.rs).
+        if let Some(call) = self.trait_unary(op, v, span) {
+            return call;
         }
+        let ty = self.ty_of(v);
         if self.g.tys.is_flexible(ty) {
             return self.mk(hir.ExprKind.Unary(op, v), ty, span);
         }
@@ -4288,7 +4288,13 @@ impl Ck {
                 ast.UnOp.Neg => "negate",
                 ast.UnOp.Not => "apply `!` to",
             };
-            self.error(span, format("cannot ", what, " a value of type ", self.show(ty)));
+            let d = Diag.error(span, format("cannot ", what, " a value of type ", self.show(ty)));
+            let (tn, sy) = match op {
+                ast.UnOp.Neg => ("Neg", "-"),
+                ast.UnOp.Not => ("Not", "!"),
+            };
+            let d2 = self.op_help(d, tn, sy, ty);
+            self.diags.push(d2);
             return self.err(span);
         }
         self.mk(hir.ExprKind.Unary(op, v), ty, span)
@@ -4325,14 +4331,13 @@ impl Ck {
                     None => None,
                 };
                 let a = self.expr(l, h);
-                if self.user_type(self.ty_of(a)) {
-                    self.pending("c");
-                    return self.err(span);
+                // A shift of a type of the program's (user_ops.rs).
+                if let Some(call) = self.trait_binary_first(op, a, r, span) {
+                    return call;
                 }
                 let b = self.expr(r, None);
-                if self.user_type(self.ty_of(b)) {
-                    self.pending("c");
-                    return self.err(span);
+                if let Some(call) = self.trait_binary_second(op, a, b, span) {
+                    return call;
                 }
                 self.require_int(a, self.ast_span(l), format("the left operand of `", sym, "`")[..]);
                 self.require_int(b, self.ast_span(r), "a shift amount");
@@ -4352,27 +4357,39 @@ impl Ck {
         };
         var a = 0;
         var b = 0;
+        // An operand of the program's types takes the `ops` trait's path
+        // (user_ops.rs), only where the code below would report an error.
         if self.literal_like(l) && !self.literal_like(r) {
             b = self.expr(r, hint);
-            if !cmp && self.user_type(self.ty_of(b)) {
-                self.pending("c");
-                return self.err(span);
+            // `2 * f`: the literal from the integer heads with an `impl`
+            // for `f`'s type.
+            let lt = if cmp { None } else { self.trait_binary_literal_first(op, b) };
+            if let Some(t) = lt {
+                a = self.expr(l, Some(t));
+            } else {
+                a = self.operand_like(l, b, hint);
             }
-            a = self.operand_like(l, b, hint);
+            if !cmp {
+                if let Some(call) = self.trait_binary_second(op, a, b, span) {
+                    return call;
+                }
+            }
         } else {
             a = self.expr(l, hint);
-            if !cmp && self.user_type(self.ty_of(a)) {
-                self.pending("c");
-                return self.err(span);
+            if !cmp {
+                if let Some(call) = self.trait_binary_first(op, a, r, span) {
+                    return call;
+                }
             }
             b = self.operand_like(r, a, hint);
+            if !cmp {
+                if let Some(call) = self.trait_binary_second(op, a, b, span) {
+                    return call;
+                }
+            }
         }
         let at = self.ty_of(a);
         let bt = self.ty_of(b);
-        if !cmp && self.user_type(bt) {
-            self.pending("c");
-            return self.err(span);
-        }
         if self.g.tys.holds_formatter(at) || self.g.tys.holds_formatter(bt) {
             self.pending("c");
             return self.err(span);
@@ -4421,13 +4438,31 @@ impl Ck {
                 }
             }
         }
-        if !ok && self.user_type(t) {
-            // (The `ops` and derive helps: user_ops.rs, c's.)
-            self.pending("c");
+        // An operator on a type parameter: U's missing-bound error, with
+        // the bound's help (user_ops.rs).
+        if !ok && !cmp && self.param_op(t, op) {
+            self.op_error(op, t, None, span);
             return self.err(span);
+        }
+        if !ok && self.user_type(t) {
+            // (A comparison's derive help, an `impl`'s unmet bound's note:
+            // c's.)
+            let ib = match self.g.tys.orderable(t) {
+                Err(types.Why.ImplBound(_, _, _)) => true,
+                _ => false,
+            };
+            if cmp || ib {
+                self.pending("c");
+                return self.err(span);
+            }
         }
         if !ok && !self.g.tys.is_flexible(t) {
             var d = Diag.error(span, format("operator `", sym, "` can't be applied to ", self.show(t)));
+            if !cmp {
+                if let Some(k) = op_index(op) {
+                    d = self.op_help(d, OP_NAMES[k], sym, t);
+                }
+            }
             if !self.g.tys.is_int(t) && cmp {
                 d = d.note(None, format(ORDER_NOTE));
             } else if t == types.F64 {
@@ -16956,4 +16991,390 @@ impl Ck {
         }
         Some(self.global_ref(k, span))
     }
+}
+
+/// The `ops` trait's index of a binary operator (user_ops.rs `op_index`).
+fn op_index(op: ast.BinOp) -> Option<i64> {
+    let k = op as i64;
+    if k <= 9 { Some(k) } else { None }
+}
+
+/// The traits' names as the messages write them.
+let OP_NAMES: [10]str = ["Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr"];
+
+impl Ck {
+    // ---- SH2c2b: operators on the program's types (check/user_ops.rs) ----
+
+    /// `op_trait`: the `ops` trait of binary operator `op` (or its
+    /// `...Assign`), when klc's library is loaded.
+    fn op_trait(self, op: ast.BinOp, assign: bool) -> Option<i64> {
+        let Some(k) = op_index(op) else { return None };
+        if assign { self.g.tys.traits.lang.assign[k] } else { self.g.tys.traits.lang.binary[k] }
+    }
+
+    /// Is `t` a type parameter and `op` an operator with an `ops` trait?
+    fn param_op(self, t: i64, op: ast.BinOp) -> bool {
+        let p = match self.g.tys.ty(t) {
+            Type.Param(_) => true,
+            _ => false,
+        };
+        p && self.op_trait(op, false).is_some()
+    }
+
+    /// `rhs_hint`: the `Rhs` hint for the second operand of trait `t` on a
+    /// first of type `a`: the one candidate's `Rhs`; for an integer
+    /// literal, Rust's choice among the candidates' integer types.
+    fn rhs_hint(var self, t: i64, a: i64, r: i64) -> Option<i64> {
+        let Some(h) = self.trait_hint_for(t, a) else { return None };
+        var rhs: [dyn]i64 = [];
+        for c in h.cands.iter() {
+            let el = self.g.tys.elems(*c);
+            if el.len > 0 {
+                rhs.push(el[0]);
+            }
+        }
+        if rhs.len == 1 {
+            return Some(rhs[0]);
+        }
+        if self.literal_value(r).is_some() {
+            var ints: [dyn]i64 = [];
+            var i32_in = false;
+            for x in rhs.iter() {
+                if self.g.tys.is_int(*x) {
+                    ints.push(*x);
+                    if *x == types.INT0 + 2 {
+                        i32_in = true;
+                    }
+                }
+            }
+            if ints.len == 1 {
+                return Some(ints[0]);
+            }
+            if i32_in {
+                return Some(types.INT0 + 2);
+            }
+        }
+        None
+    }
+
+    /// `literal_lhs`: the type an integer literal first operand takes
+    /// before a trait operand second (`2 * f`): Rust's choice among the
+    /// integer heads with an `impl` of trait `t` whose `Rhs` is `b`.
+    fn literal_lhs(var self, t: i64, b: i64) -> Option<i64> {
+        var ints: [dyn]i64 = [];
+        var i32_in = false;
+        for it in IntTy.all() {
+            let is = self.g.tys.impls_of(t, types.Head.Int(it));
+            for i in is.iter() {
+                let ta = self.g.tys.elems(self.g.tys.traits.impls[*i].trait_args);
+                if ta.len > 0 && ta[0] == b {
+                    let x = self.g.tys.int(it);
+                    ints.push(x);
+                    if x == types.INT0 + 2 {
+                        i32_in = true;
+                    }
+                }
+            }
+        }
+        if ints.len == 1 {
+            return Some(ints[0]);
+        }
+        if i32_in {
+            return Some(types.INT0 + 2);
+        }
+        None
+    }
+
+    /// `op_call`: the call of trait `t`'s method `mi` (an operator's, written
+    /// `sym`) with `Self` = `st` and the type arguments `targs` after it,
+    /// the values `vals`. None when `st` hasn't the instance (the caller
+    /// reports it); an error expression after an error reported here.
+    fn op_call(var self, t: i64, mi: i64, st: i64, targs: []const i64, vals: []const i64, sym: str, span: Span) -> Option<i64> {
+        let fid = self.g.tys.traits.defs[t].methods[mi].func;
+        var all: [dyn]i64 = [];
+        all.push(st);
+        for x in targs {
+            all.push(x);
+        }
+        let np = self.g.tys.traits.defs[t].params.len;
+        let os = self.g.os_module().is_some();
+        let al = self.g.tys.list(all[1..1 + np]);
+        let inst = self.g.tys.inst(t, al, types.NIL);
+        if self.g.tys.satisfies_inst(st, inst, os).is_err() {
+            return None;
+        }
+        // Its type arguments, as the method call's.
+        let Some(cid) = self.implicit_call_ok(fid, all[..], sym, span) else { return Some(self.err(span)) };
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let params = copy_i64s(self.g.funcs[fid].params[..]);
+        let ty = self.subst_all(self.g.funcs[fid].ret, gens[..], all[..]);
+        var out: [dyn]i64 = [];
+        for i in 0..vals.len {
+            let want = self.subst_all(params[i], gens[..], all[..]);
+            let sp = self.span_of(vals[i]);
+            out.push(self.fit(vals[i], want, sp, dest(DestKind.Other)));
+        }
+        let vl = self.hir.list(out[..]);
+        let tl = self.g.tys.list(all[..]);
+        Some(self.mk(hir.ExprKind.Call(fid, tl, vl, cid), ty, span))
+    }
+
+    /// `implicit_call_ok`: an implicit trait call's type arguments for
+    /// function `fid`, checked as the method call it stands for checks them,
+    /// each error with a note naming the call and a help for an operand.
+    /// The call's id, or None after an error.
+    fn implicit_call_ok(var self, fid: i64, targs: []const i64, sym: str, span: Span) -> Option<i64> {
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        var ok = true;
+        let cid = self.call_id();
+        let shown = diag.shown_key(hir.shown_msg(self.g.funcs[fid].key[..])[..]);
+        for i in 0..gens.len {
+            if i >= targs.len {
+                break;
+            }
+            let at = self.diags.list.len;
+            let pn = self.g.tys.params[gens[i]].name.clone();
+            let note = format("`", sym, "` here is the call `", shown, "`, whose `", pn, "` is this type: an implicit call is checked as the method call it stands for");
+            ok = self.targs_ok(gens[i..i + 1], targs[i..i + 1], span) && ok;
+            if self.diags.list.len > at {
+                let help = format("hold an owner, not a view, in it (a `move` closure, a value): the method call `", shown, "` refuses it too, until views in structs (milestone V)");
+                for k in at..self.diags.list.len {
+                    self.diags.list[k].notes.push(diag.Note { span: None, msg: note.clone() });
+                    self.diags.list[k].helps = [];
+                    self.diags.list[k].helps.push(help.clone());
+                }
+            }
+        }
+        if ok { Some(cid) } else { None }
+    }
+
+    /// `trait_binary_first`: `a op r` through the `ops` traits, where `a`
+    /// (checked) is a trait operand with some implementation of the
+    /// operator's trait: `r` checked with the candidates' `Rhs` as its hint,
+    /// then the call or the error. None: main's path.
+    fn trait_binary_first(var self, op: ast.BinOp, a: i64, r: i64, span: Span) -> Option<i64> {
+        let Some(t) = self.op_trait(op, false) else { return None };
+        let at = self.ty_of(a);
+        if !self.user_type(at) || !self.has_trait(at, t, false) {
+            return None;
+        }
+        let hint = self.rhs_hint(t, at, r);
+        let b = self.expr(r, hint);
+        let bt = self.ty_of(b);
+        if self.g.tys.contains_error(at) || self.g.tys.contains_error(bt) {
+            return Some(self.err(span));
+        }
+        match self.op_call(t, 0, at, [bt][..], [a, b][..], ast.binop_symbol(op), span) {
+            Some(x) => Some(x),
+            None => {
+                self.op_error(op, at, Some(bt), span);
+                Some(self.err(span))
+            }
+        }
+    }
+
+    /// `trait_binary_second`: `a op b` where `a` is one of klc's types and
+    /// `b` a trait operand (`impl ops.Mul<Fixed> for i32`): the call if
+    /// `a`'s type has the operator for `b`'s. None: main's path.
+    fn trait_binary_second(var self, op: ast.BinOp, a: i64, b: i64, span: Span) -> Option<i64> {
+        let Some(t) = self.op_trait(op, false) else { return None };
+        let at = self.ty_of(a);
+        let bt = self.ty_of(b);
+        if !self.user_type(bt) || self.user_type(at) || self.g.tys.contains_error(at) {
+            return None;
+        }
+        let os = self.g.os_module().is_some();
+        let bl = self.g.tys.list([bt][..]);
+        let inst = self.g.tys.inst(t, bl, types.NIL);
+        if self.g.tys.satisfies_inst(at, inst, os).is_err() {
+            return None;
+        }
+        match self.op_call(t, 0, at, [bt][..], [a, b][..], ast.binop_symbol(op), span) {
+            Some(x) => Some(x),
+            None => Some(self.err(span)),
+        }
+    }
+
+    /// `trait_binary_literal_first`: the type of an integer literal first
+    /// operand before a trait operand `b`.
+    fn trait_binary_literal_first(var self, op: ast.BinOp, b: i64) -> Option<i64> {
+        let Some(t) = self.op_trait(op, false) else { return None };
+        let bt = self.ty_of(b);
+        if !self.user_type(bt) {
+            return None;
+        }
+        self.literal_lhs(t, bt)
+    }
+
+    /// `trait_unary`: `-a` or `!a` on a trait operand: `Neg.neg(a)`,
+    /// `Not.not(a)`. None: main's path.
+    fn trait_unary(var self, op: ast.UnOp, v: i64, span: Span) -> Option<i64> {
+        let lt = match op {
+            ast.UnOp.Neg => self.g.tys.traits.lang.neg,
+            ast.UnOp.Not => self.g.tys.traits.lang.not,
+        };
+        let Some(t) = lt else { return None };
+        let vt = self.ty_of(v);
+        if !self.user_type(vt) || !self.has_trait(vt, t, false) {
+            return None;
+        }
+        let (sym, what) = match op {
+            ast.UnOp.Neg => ("-", "negate"),
+            ast.UnOp.Not => ("!", "apply `!` to"),
+        };
+        let none: [dyn]i64 = [];
+        match self.op_call(t, 0, vt, none[..], [v][..], sym, span) {
+            Some(x) => Some(x),
+            None => {
+                let vs = self.show(vt);
+                self.diags.push(Diag.error(span, format("cannot ", what, " a value of type ", vs)));
+                Some(self.err(span))
+            }
+        }
+    }
+
+    /// `ops_hidden`: does a module of the program's own named `ops` hide
+    /// klc's library `ops` (modules.rs `local_shadow`)?
+    fn ops_hidden(self) -> bool {
+        let n = self.g.mods.list.len;
+        for i in 1..n {
+            if self.g.mods.list[i].name[..] == "ops" && !self.g.mods.list[i].builtin {
+                return true;
+            }
+        }
+        for i in 0..n {
+            if let Some(d) = self.g.mods.list[i].disk {
+                var cut = 0;
+                for k in 0..d.len {
+                    if d[k] == 47 {
+                        cut = k + 1;
+                    }
+                }
+                let f = format(d[..cut], "ops.kl");
+                if process.is_file(f[..]) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// The operator error's help where klc's `ops` is hidden.
+    fn ops_hidden_help(self, tn: str) -> String {
+        let key = format("ops.", tn);
+        let has = match self.g.sy.find(key[..]) {
+            Some(k) => self.g.mods.items.contains_key(&k),
+            None => false,
+        };
+        let own = if has { format(" (`ops.", tn, "` names the program's)") } else { format("") };
+        format("the operator needs klc's `ops.", tn, "`, which this program's own module `ops` hides", own, ": rename the program's `ops.kl` to implement klc's")
+    }
+
+    /// `op_error`: the error for an operator its operands' types don't
+    /// have: main's text, with the help naming the trait; for a type
+    /// parameter, the missing bound.
+    fn op_error(var self, op: ast.BinOp, a: i64, b: Option<i64>, span: Span) {
+        let k = match op_index(op) {
+            Some(k) => k,
+            None => 0,
+        };
+        let tn = OP_NAMES[k];
+        let sym = ast.binop_symbol(op);
+        let shown = self.show(a);
+        let other = match b {
+            Some(x) => if x != a { Some(x) } else { None },
+            None => None,
+        };
+        let msg = match other {
+            Some(x) => format("mismatched types for `", sym, "`: ", shown, " and ", self.show(x)),
+            None => format("operator `", sym, "` can't be applied to ", shown),
+        };
+        var d = Diag.error(span, msg);
+        if self.ops_hidden() {
+            if self.user_type(a) {
+                d = d.help(self.ops_hidden_help(tn));
+            }
+            self.diags.push(d);
+            return;
+        }
+        match self.g.tys.ty(a) {
+            Type.Param(p) => {
+                let rhs = match other {
+                    Some(x) => format(self.show(x), ", "),
+                    None => format(""),
+                };
+                let bound = format("ops.", tn, "<", rhs, "Output = ", shown, ">");
+                let pn = self.g.tys.params[p].name.clone();
+                let proj = match self.g.tys.params[p].of {
+                    types.ParamOf.Projection(_) => true,
+                    _ => false,
+                };
+                if !proj {
+                    d = d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)"));
+                } else {
+                    d = d.help(format("add `where ", pn, ": ", bound, "` (with `use ops;`)"));
+                }
+            }
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
+                let base = before_lt(shown[..]);
+                let rhs = match other {
+                    Some(x) => {
+                        let xs = self.show(x);
+                        format(" for ", types.a_code(xs[..]), " on the right (`ops.", tn, "<", xs, ">`)")
+                    }
+                    None => format(""),
+                };
+                d = d.help(format("to apply `", sym, "` to ", types.a_code(shown[..]), ", implement `ops.", tn, "` for `", base, "`", rhs));
+            }
+            _ => {}
+        }
+        self.diags.push(d);
+    }
+
+    /// `op_help`: the help naming the `ops` trait for an operator main's
+    /// code refuses on a struct, enum or type parameter of the program.
+    fn op_help(var self, d: Diag, tn: str, sym: str, t: i64) -> Diag {
+        if self.g.tys.traits.lang.neg.is_none() {
+            return d;
+        }
+        let shown = self.show(t);
+        if self.ops_hidden() {
+            if self.user_type(t) {
+                return d.help(self.ops_hidden_help(tn));
+            }
+            return d;
+        }
+        match self.g.tys.ty(t) {
+            Type.Param(p) => {
+                let proj = match self.g.tys.params[p].of {
+                    types.ParamOf.Projection(_) => true,
+                    _ => false,
+                };
+                if proj {
+                    return d;
+                }
+                let bound = format("ops.", tn, "<Output = ", shown, ">");
+                let pn = self.g.tys.params[p].name.clone();
+                d.help(format("add the bound: `", pn, ": ", bound, "` (with `use ops;`)"))
+            }
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) => {
+                if self.g.tys.is_tuple(t) || self.g.tys.range_of(t).is_some() || self.builtin_receiver(t).is_some() {
+                    return d;
+                }
+                let base = before_lt(shown[..]);
+                d.help(format("to apply `", sym, "` to ", types.a_code(shown[..]), ", implement `ops.", tn, "` for `", base, "`"))
+            }
+            _ => d,
+        }
+    }
+}
+
+/// `s` up to its first `<` (a generic type's name).
+fn before_lt(s: str) -> String {
+    for k in 0..s.len {
+        if s[k] == 60 {
+            return format(s[..k]);
+        }
+    }
+    format(s)
 }
