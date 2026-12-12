@@ -247,6 +247,8 @@ pub struct CkOutlined {
     hint_literal: fn(*Ck, *const Option<TraitHint>, i64, i64, []const i64, *[dyn]Option<i64>) -> Option<Span>,
     bind_rounds: fn(*Ck, []const i64, *[dyn]Option<i64>),
     hint_fill: fn(*Ck, *const Option<TraitHint>, Option<Span>, []const i64, *[dyn]Option<i64>, ast.List, Span) -> bool,
+    qualified: fn(*Ck, i64, bool, ast.List, Option<i64>, Span) -> i64,
+    binary_error: fn(*Ck, ast.BinOp, str, i64, bool, Span),
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -659,7 +661,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -2536,8 +2538,8 @@ impl Ck {
                 return f(self, inner, tys, expected, span);
             }
             ast.ExprKind.Qualified(_, _, _) => {
-                self.pending("c");
-                return self.err(span);
+                let f = self.o.qualified;
+                return f(self, e, false, ast.List { start: 0, len: 0 }, expected, span);
             }
             ast.ExprKind.Closure(_) => {
                 self.pending("d");
@@ -4519,30 +4521,37 @@ impl Ck {
             return self.err(span);
         }
         if !ok && !self.g.tys.is_flexible(t) {
-            var d = Diag.error(span, format("operator `", sym, "` can't be applied to ", self.show(t)));
-            if !cmp {
-                if let Some(k) = op_index(op) {
-                    d = self.op_help(d, OP_NAMES[k], sym, t);
-                }
-            }
-            if let Err(types.Why.ImplBound(i, q, qb)) = self.g.tys.orderable(t) {
-                d = d.note(None, self.impl_bound_text(i, q, qb, t));
-            }
-            // A struct or enum of the program's: it may derive an order.
-            if cmp && self.g.tys.user_impl_of(t, types.PARTIAL_ORD).is_none() && self.derivable_at(t) {
-                let ts = self.show(t);
-                d = d.help(format("to order ", ts, ", derive it: `#[derive(PartialOrd)]`"));
-            }
-            if !self.g.tys.is_int(t) && cmp {
-                d = d.note(None, format(ORDER_NOTE));
-            } else if t == types.F64 {
-                d = d.note(None, format("an f64's bits are `x.to_bits()` (a u64), and `f64.from_bits(b)` makes one"));
-            }
-            self.diags.push(d);
+            // (Outlined: `o`, the binary chain's frame.)
+            let f = self.o.binary_error;
+            f(self, op, sym, t, cmp, span);
             return self.err(span);
         }
         let ty = if cmp { types.BOOL } else { t };
         self.mk(hir.ExprKind.Binary(op, a, b), ty, span)
+    }
+
+    /// `binary`'s error: the operator can't be applied to `t`.
+    fn binary_error(var self, op: ast.BinOp, sym: str, t: i64, cmp: bool, span: Span) {
+        var d = Diag.error(span, format("operator `", sym, "` can't be applied to ", self.show(t)));
+        if !cmp {
+            if let Some(k) = op_index(op) {
+                d = self.op_help(d, OP_NAMES[k], sym, t);
+            }
+        }
+        if let Err(types.Why.ImplBound(i, q, qb)) = self.g.tys.orderable(t) {
+            d = d.note(None, self.impl_bound_text(i, q, qb, t));
+        }
+        // A struct or enum of the program's: it may derive an order.
+        if cmp && self.g.tys.user_impl_of(t, types.PARTIAL_ORD).is_none() && self.derivable_at(t) {
+            let ts = self.show(t);
+            d = d.help(format("to order ", ts, ", derive it: `#[derive(PartialOrd)]`"));
+        }
+        if !self.g.tys.is_int(t) && cmp {
+            d = d.note(None, format(ORDER_NOTE));
+        } else if t == types.F64 {
+            d = d.note(None, format("an f64's bits are `x.to_bits()` (a u64), and `f64.from_bits(b)` makes one"));
+        }
+        self.diags.push(d);
     }
 
     fn ordered_seq(self, t: i64) -> bool {
@@ -8661,7 +8670,10 @@ impl Ck {
                 let f = self.o.with_targs;
                 f(self, inner, tys, self.ast_span(callee), args, expected, span)
             }
-            ast.ExprKind.Qualified(_, _, _) => self.pend_args("c", args, span),
+            ast.ExprKind.Qualified(_, _, _) => {
+                let f = self.o.qualified;
+                f(self, callee, true, args, expected, span)
+            }
             ast.ExprKind.Name(n) => self.name_call(callee, n, args, expected, span),
             _ => {
                 let f = self.expr(callee, None);
@@ -19473,5 +19485,268 @@ impl Ck {
         };
         let m = self.g.mods.at(sp.lo as i64);
         !declared && !(m < self.g.mods.list.len && self.g.mods.list[m].builtin)
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: qualified paths, `<T as Trait>.f` (traits.rs) ----
+
+    /// The checker's scope for `names`' resolution.
+    fn ck_scope(var self) -> names.Scope {
+        let pl = self.g.tys.list(self.f.tparams[..]);
+        let st = match self.f.self_ty {
+            Some(t) => t,
+            None => -1,
+        };
+        names.Scope { params: pl, self_ty: st, behind_ptr: false }
+    }
+
+    /// The `i`th name of a qualified path.
+    fn q_name(self, ns: ast.List, i: i64) -> ast.Ident {
+        self.g.tree.idents[self.g.tree.ids[ns.start + i]]
+    }
+
+    /// `<T as Trait>...` (the expression `e`) as a value or, `is_call`,
+    /// called with `args` (outlined: `o`).
+    fn qualified_expr(var self, e: i64, is_call: bool, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let ast.ExprKind.Qualified(t, b, ns) = self.ast_kind(e) else { return self.err(span) };
+        let br = self.g.tree.bounds[b];
+        // `<P as Bounded>.MIN.x`, `<P as Bounded>.MIN.f(...)`: fields or a
+        // method after the constant (an expression made of them: later).
+        if self.qualified_split(t, br, ns) {
+            if is_call {
+                return self.pend_args("c", args, span);
+            }
+            self.pending("c");
+            return self.err(span);
+        }
+        if is_call {
+            return self.qualified_call(t, br, ns, args, expected, span);
+        }
+        self.qualified_value(t, br, ns, expected, span)
+    }
+
+    /// `qualified_split`'s question: are there names after the constant
+    /// (or function) the associated types reach? Quietly.
+    fn qualified_split(var self, t: i64, b: ast.BoundRef, ns: ast.List) -> bool {
+        if ns.len < 2 {
+            return false;
+        }
+        let sc = self.ck_scope();
+        var quiet = Diags.new();
+        let saved = self.g.tys.pend;
+        self.g.tys.pend = types.Pend.No;
+        let ty = self.g.resolve_in(t, sc, &quiet);
+        var k = 0;
+        if !self.g.tys.contains_error(ty) {
+            if let Some(r) = self.g.resolve_bound(b, ty, sc, &quiet) {
+                let n0 = self.q_name(ns, 0);
+                let f0 = format(self.text(n0.name));
+                if let Some(da) = self.g.tys.assoc_named(r.inst, f0[..], ty) {
+                    var cur = match self.g.tys.project(ty, da.a, da.b) {
+                        Some(y) => y,
+                        None => types.ERROR,
+                    };
+                    k = 1;
+                    while k < ns.len - 1 {
+                        var q = Diags.new();
+                        let nk = self.q_name(ns, k);
+                        let nks = format(self.text(nk.name));
+                        let next = self.g.project_named(cur, nks[..], nk.span, &q);
+                        if q.has_errors() {
+                            break;
+                        }
+                        cur = next;
+                        k += 1;
+                    }
+                }
+            } else {
+                self.g.tys.pend = saved;
+                return false;
+            }
+        } else {
+            self.g.tys.pend = saved;
+            return false;
+        }
+        self.g.tys.pend = saved;
+        k + 1 < ns.len
+    }
+
+    /// `qualified_parts`: the type, the trait instance (checked: the type
+    /// has it), and the type the names before the last reach.
+    fn qualified_parts(var self, t: i64, b: ast.BoundRef, ns: ast.List, span: Span) -> Option<(i64, i64, i64)> {
+        let ty = self.resolve_type(t);
+        if self.g.tys.contains_error(ty) {
+            return None;
+        }
+        let sc = self.ck_scope();
+        let saved = self.g.tys.pend;
+        self.g.tys.pend = types.Pend.No;
+        let rr = self.g.resolve_bound(b, ty, sc, &self.diags);
+        let p = self.g.tys.pend;
+        self.g.tys.pend = saved;
+        match p {
+            types.Pend.Dyn => self.pending("SH4b"),
+            types.Pend.Const => self.pending("b2"),
+            _ => {}
+        }
+        let Some(r) = rr else { return None };
+        let inst = r.inst;
+        let tr = self.g.tys.inst_trait(inst);
+        let os = self.g.os_module().is_some();
+        if let Err(w) = self.g.tys.satisfies_inst(ty, inst, os) {
+            let shown = self.show(ty);
+            let it = self.g.inst_text(inst, ty);
+            var d = Diag.error(span, format("`", shown, "` isn't `", it, "`"));
+            let text = self.why_text(w, ty, tr);
+            if text.len > 0 {
+                d = d.note(None, text);
+            }
+            self.diags.push(d);
+            return None;
+        }
+        if ns.len == 1 {
+            return Some((ty, inst, ty));
+        }
+        let first = self.q_name(ns, 0);
+        let fname = format(self.text(first.name));
+        let Some(da) = self.g.tys.assoc_named(inst, fname[..], ty) else {
+            self.diags.push(Diag.error(first.span, format("trait `", self.g.trait_name(tr), "` has no associated type `", fname, "`")));
+            return None;
+        };
+        var cur = match self.g.tys.project(ty, da.a, da.b) {
+            Some(y) => y,
+            None => types.ERROR,
+        };
+        for k in 1..ns.len - 1 {
+            if self.g.tys.contains_error(cur) {
+                return None;
+            }
+            let n = self.q_name(ns, k);
+            let nn = format(self.text(n.name));
+            cur = self.g.project_named(cur, nn[..], n.span, &self.diags);
+        }
+        if self.g.tys.contains_error(cur) {
+            return None;
+        }
+        Some((ty, inst, cur))
+    }
+
+    /// `qualified_value`: `<T as Trait>.NAME`, an associated constant or
+    /// function of the trait for `T`; with more names, a constant of the
+    /// type they reach.
+    fn qualified_value(var self, t: i64, b: ast.BoundRef, ns: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let Some((ty, inst, cur)) = self.qualified_parts(t, b, ns, span) else { return self.err(span) };
+        let last = self.q_name(ns, ns.len - 1);
+        let ln = format(self.text(last.name));
+        if ns.len > 1 {
+            if let Some(x) = self.assoc_const(cur, last, span) {
+                return x;
+            }
+            let cs = self.show(cur);
+            self.diags.push(Diag.error(last.span, format("`", cs, "` has no associated constant `", ln, "` here")));
+            return self.err(span);
+        }
+        let tr = self.g.tys.inst_trait(inst);
+        let nc = self.g.tys.traits.defs[tr].consts.len;
+        for k in 0..nc {
+            if self.g.tys.traits.defs[tr].consts[k].name[..] == ln[..] {
+                return self.assoc_const_of(ty, inst, k, span);
+            }
+        }
+        var mi = -1;
+        let nm = self.g.tys.traits.defs[tr].methods.len;
+        for k in 0..nm {
+            if mi < 0 && self.g.tys.traits.defs[tr].methods[k].name[..] == ln[..] {
+                mi = k;
+            }
+        }
+        if mi < 0 {
+            let tn = self.g.trait_name(tr);
+            self.diags.push(Diag.error(last.span, format("trait `", tn, "` has no constant or function `", ln, "`")));
+            return self.err(span);
+        }
+        let fid = self.g.tys.traits.defs[tr].methods[mi].func;
+        let n = self.g.funcs[fid].generics.len;
+        var known: [dyn]Option<i64> = [];
+        for _ in 0..n {
+            known.push(None);
+        }
+        known[0] = Some(ty);
+        let al = self.g.tys.elems(self.g.tys.inst_args(inst));
+        for i in 0..al.len {
+            known[1 + i] = Some(al[i]);
+        }
+        // (Its `trait_edges`: later, as elsewhere.)
+        self.generic_fn_value_known(fid, known, expected, span)
+    }
+
+    /// `qualified_call`: `<T as Trait<A>>.f(args)`, the trait's function
+    /// for `T`, its arguments known.
+    fn qualified_call(var self, t: i64, b: ast.BoundRef, ns: ast.List, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let Some((ty, inst, cur)) = self.qualified_parts(t, b, ns, span) else {
+            self.exprs_none(args);
+            return self.err(span);
+        };
+        let last = self.q_name(ns, ns.len - 1);
+        let ln = format(self.text(last.name));
+        if ns.len > 1 {
+            if let Some(x) = self.type_trait_call(cur, last, args, expected, span) {
+                return x;
+            }
+            let cs = self.show(cur);
+            self.diags.push(Diag.error(last.span, format("`", cs, "` has no function `", ln, "` here")));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let tr = self.g.tys.inst_trait(inst);
+        if self.fn_trait_named(tr, last) {
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        var mi = -1;
+        let nm = self.g.tys.traits.defs[tr].methods.len;
+        for k in 0..nm {
+            if mi < 0 && self.g.tys.traits.defs[tr].methods[k].name[..] == ln[..] {
+                mi = k;
+            }
+        }
+        if mi < 0 {
+            let tn = self.g.trait_name(tr);
+            self.diags.push(Diag.error(last.span, format("trait `", tn, "` has no function `", ln, "`")));
+            self.exprs_none(args);
+            return self.err(span);
+        }
+        let fid = self.g.tys.traits.defs[tr].methods[mi].func;
+        let sp = self.sig_pend(fid);
+        if sp != types.Pend.No {
+            return self.pend_args(pend_step(sp), args, span);
+        }
+        let params = copy_i64s(self.g.funcs[fid].params[..]);
+        let ret = self.g.funcs[fid].ret;
+        var pnames: [dyn]String = [];
+        for pn in self.g.funcs[fid].param_names.iter() {
+            pnames.push(pn.clone());
+        }
+        let n = self.g.funcs[fid].generics.len;
+        var known: [dyn]Option<i64> = [];
+        for _ in 0..n {
+            known.push(None);
+        }
+        known[0] = Some(ty);
+        let al = self.g.tys.elems(self.g.tys.inst_args(inst));
+        for i in 0..al.len {
+            known[1 + i] = Some(al[i]);
+        }
+        let shown = format("<", self.show(ty), " as ", self.g.inst_text(inst, ty), ">.", ln);
+        let what = format("`", shown, "`");
+        let Some((targs, vals)) = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let rt = self.subst_all(ret, gens[..], targs[..]);
+        // (Its `call_edges` and `trait_edges`: later, as elsewhere.)
+        let tl = self.g.tys.list(targs[..]);
+        let l = self.hir.list(vals[..]);
+        let cid = self.call_id();
+        self.mk(hir.ExprKind.Call(fid, tl, l, cid), rt, span)
     }
 }
