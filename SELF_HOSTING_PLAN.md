@@ -1171,6 +1171,91 @@ and main e5502f2 merged (467388b). All in check.kl's last `impl Ck` blocks, klc 
     function pended at the sites each step took (0 bad), the quick runs over tests/run, tests/fail
     and every review's probes (no crash, no difference), and the chain inputs on 64 MB.
 
+## 18. SH2c2c as built (2026-12-12)
+
+Built on `sh2c2c` from e93a029 with main 40f01cb merged (021bc5c: klk/pipeline.kl, `klk build`,
+§26's `bridge sh5-admitted`). All in klk (check.kl's last `impl Ck` blocks, names.kl, traits.kl,
+types.kl, pipeline.kl), klc untouched.
+
+- **SH2c2c-1, `admitted` recorded** (SH2c2's exit, SH3e1's built review MAJOR 1): the checker
+  keeps klc's call ids: `generic_args_own` gives the call's id before `infer` (`admit_cid`, carried
+  with `admit_next` to `settle` and `targs_ok`), `last_call`/`take_call` as klc's (assoc_call's
+  generic call, method calls, generic function calls, trait calls, `trait_path_call_with`,
+  `type_trait_call`, `helper_call`, `qualified_call`), `targs_ok_lib` as `targs_ok_at`. `admit_own`
+  records `own`, `admit_value` `own_values` (the function and the type list: lists are hash-consed,
+  so ids compare by value). The bridge copies `Ck.admitted` into the program; pipeline.kl's
+  `admitting` skips a call in `own`/`calls` and a function value in `own_values`.
+- **SH5's "would record" flag** (the SH5 design's Revision 1 check, change 2): `Names.would_oblige`
+  is set where klc pushes a callonly.rs or viewparams.rs obligation, klk pushing none (SH5b's):
+  - `pending_arg` (J: a callable view for an `Fn`-bounded parameter, `()` for one only an `FnOnce`
+    bound's result names; `in_fn_output`, `callable_view`), which also covers `view_pending_j`;
+  - `view_pending` (V-a: a closure-held view, not for a function value nor a projection);
+  - `rule_use`/`rule_obligation` (E's `FromIterator` rules met by a bound): `Names.rule_uses` on
+    the hits of `listen_begin`/`listen_end` around `arg_bounds_in`, `check_bounds`' projection and
+    `where` bounds (not in `collect_option`/`collect_result`: `rule_template`) and traits.kl's
+    associated type bound;
+  - `collect_obligation`: `collect` with views still pends (c, and d: collect.rs is SH2d's); its
+    port sets the flag there (a note at the site).
+
+  `klk build` refuses a program with the flag as **`bridge sh5-obligations`** (pipeline.kl, beside
+  `sh5-f8`). `klk check` doesn't pend on it here: tags.py has no SH5b step, so the oracle would count
+  every such function as pending wrongly; its use in `klk check` is SH5's. With J's and V-a's
+  obligations accepted, `targs_ok` follows klc's order (E's rules' functions, J, V-a, `slice_str`,
+  the admissions, U's refusal).
+- **SH2c2c-2, R1's admissions:**
+  - `admit_param` for klc's library callees: the audited set (plainargs.rs `SET`, as `lt2_set`'s
+    "identity|params" rows) and `identity` (`lt2_identity`: a library `impl`'s function as "TRAIT
+    for HEAD::m" through its `trait_fn`), `admit_ctx`'s identities (the resolved `impl` function
+    when it overrides and is the set's), R6 (`lt2_drop_code`: a type parameter runs none), the
+    record in `admitted.calls`; R3′ on an admitted call's result (`admitted_result_ok`:
+    `hidden_owner`, `str_collect` for a `[dyn]str`), outlined as `admitted_after`;
+  - `slice_str` (JD36, LT-S rule 8) for `truncate`/`rotate_in`; `lib_callee` around U's refusal for
+    a library callee (LT3b's help);
+  - an implicit call's (`implicit_call_ok`): `admit_live` with all its type arguments (`admit_all`,
+    `Self` first) and its id;
+  - a view struct's `Self` (VB15): `admit_vs_self`, `admit_impl_args`' admission of the resolved
+    `impl` function's parameters as `Self` binds them (`impl_over_params`), a program's `impl`
+    through `admit_own`.
+- **SH2c2c-2, the rest:** `trait_fn_unmet` and `bare_generic_self_ok` with `generic_trait_cands`
+  (`S.<T>.eq(...)`, `S.<Q>.clone`, `Self.clone` in `impl<T> S<T>`; the value forms outlined as
+  `unmet_value`); a qualified path with fields after the constant (`<P as Bounded>.MIN.x`:
+  `qualified_split` gives the constant's index, the fields are klc's synthetic field accesses with
+  its spans); `S.<A>.m(...)` where `S` names no type, trait or function (a missing module's
+  mutants: the value's error); an `impl`'s unmet bound in `arg_bounds` and `inst_unmet` (klk's
+  `why_text` already gives `impl_bound_text`).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - LT2w's W tier stays c's: a writable plain view at a library callee, and W2's `iter_mut`
+    identities, pend (W1/W3's texts, `w_ok`, `writable_in_owner`, `nesting` not ported); so do R9's
+    positions at an admitted call (`r9_args`: klk's `infer` pends a closure argument as d's anyway);
+  - `exempt` (klc's debug-only record) isn't kept; R3′ isn't applied to an implicit call's result
+    (the set's operators give `bool`, `Ordering`, `Option<Ordering>`);
+  - a plain view with no admission context (no call: not a function value or a literal) still
+    pends c, as before;
+  - **for the SH3 builder:** pipeline.kl's `admitting` refuses calls klc exempts without a record
+    (`exempt` is klc's debug-only set): `vs_self`'s (VB15; tests/run/lt2_w27_ne_ord_max_viewstruct.kl,
+    `Self.cmp` in a view struct's own `impl`: klc's `admitted` is `calls [2, 3]`, its `max` and
+    `clamp`) and `slice_str`'s (JD36, LT-S rule 8: `truncate`/`rotate_in` at `str`,
+    tests/run/lt2x_a15_insert_truncate_clear.kl and lt2x_a28_str_read_out_and_kept.kl, which pended
+    c before SH2c2c-2); J's and V-a's are `sh5-obligations` anyway. The scan needs those exemptions,
+    or the checker a record of them (a decision for the SH3 builder: klk's `admitted` matches klc's).
+- **Left** (the tracing build at 55f7b83 over the gate's 20,720 inputs: 86 functions pending c,
+  from 314 at g4 and 298 after SH2c2c-1): LT2w's W tier at a library callee (16); `collect` and
+  its kin given views (13, collect.rs: SH2d's); `inst_unmet`'s closure kind, projection binding
+  and own `where` note (9), `arg_bounds`' lang traits and own `where` (4), other own-`where` notes
+  (2 + 2); `S.<A>.f` forms left in `type_base` (7 + 3 + 1); `bound_fix` (3 + 2); a qualified
+  path's method after the constant; a range of a type parameter (2); singles. `BUILT` stays
+  `'b2'`.
+- **Checks** (each step): one.py on every gate input whose function pended at the sites the step
+  took (finally all 107 inputs pending c at SH2c2c-1's tally: 0 bad; the one pre-existing mismatch,
+  tests_fail_op_views_kl_i6_t98's `add_assign` pending d against tags b2/c, is in g1's mutants, not
+  in g4's); the quick runs over tests/run, tests/fail and every review's probes (no crash, no
+  difference); the chain inputs on 64 MB; `klc test klk/main.kl` 22 passed; `stages.py build` over
+  tests/run's lt2*, j*, va*, e_*, vb* (292: 34 byte-identical, 0 differ, 0 failed). Frames: `expr`
+  184, `expr_rest` 2,712, `call` 1,736, `infer` 1,416, `targs_ok` 1,224, `generic_args_own` 744,
+  `field` 2,360 B (`admitted_after`, `unmet_value` outlined).
+- **The oracle:** the full gate at 55f7b83 is queued under the lock behind other sweeps:
+  ~/.cache/kl-sh2-tmp/sh2c2c/g1/full.log (DONE holds the exit code).
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
