@@ -3137,7 +3137,9 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     `[14]fn` instead, whose length the dispatch knows anyway.)
 18. **No `include_str`**: klk reads klc's library texts at run time from a directory (`--lib`,
     `KLK_LIB`, else `lib`; klk/main.kl). SH4 (klk builds itself and its programs) needs one of
-    `include_str` or a pinned library path (SELF_HOSTING_PLAN §4 SH4).
+    `include_str` or a pinned library path (SELF_HOSTING_PLAN §4 SH4). **Pinned at SH3e2**
+    (Graham 12-12: the pin now, `include_str` later): klk/libpin.kl holds the digest of each library
+    file and of klrt.c, and `klk build --pinned` reads no others (SELF_HOSTING_PLAN §27, E7, E8).
 19. **No 128-bit integers**: klc's `u128`/`i128` literal values are a two-word `Wide` (klk/wide.kl);
     harmless, as the parser does no 128-bit arithmetic beyond negation.
 20. **A module's name can't name a local, a parameter or a function** of a file that uses it (`use
@@ -3261,6 +3263,15 @@ none blocked it, and klc wasn't changed:
     refused: the temporary is viewed past its statement); Rust keeps such a temporary alive to the
     statement's end. klk binds it to a local first. (A method taking `var self` that `self`'s
     other methods call, such as klk's `key_sym`, makes its callers `var self`: item 35's.)
+45. **`Command` sets no environment variable, has no time limit and makes no process group**
+    (lib/process.kl: `new`, `arg`, `args`, `status`, `output`), and **a `String` has no `push`**
+    of a byte (diag.kl's `push_byte`). `klk test` (SH3e2, SELF_HOSTING_PLAN §27 E9) runs each test
+    through coreutils `env KLC_TEST=K timeout -s KILL T`, so it differs from klc's runner in edge
+    cases (a test that exits 124 itself; a passing test's background child is waited for). An
+    `env` and a `spawn`/`wait`/`kill` with a process group in `process` would remove the wrappers.
+46. **A function can't return a `[dyn]str` of views of its argument** (`fn lines(s: str) ->
+    [dyn]str` is refused: "`[dyn]str` (`'static`) holds strs that aren't static"); Rust's
+    `Vec<&'a str>`. klk/testrun.kl copies the lines into `[dyn]String`.
 
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables

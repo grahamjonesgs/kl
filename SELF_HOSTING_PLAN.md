@@ -1905,3 +1905,90 @@ check's MINOR F1 and NIT F1 were fixed (§25, 1d0cf7c). klk only; klc untouched.
 - **Left for SH3e:** build.kl (clang/lld, runtime defines, temp dir, `-lm`, bare metal), cheader
   (`--lib`), `test_wrapper` and `klk test`, assoc values in the bridge once the checker checks them,
   and the B/C/D dump gate.
+
+## 27. SH3e2 as built: executables, tests, libraries, the pin (2026-12-12)
+
+Branch `sh3e2`, from `sh3` 5ebcca4 (SH3e-1), after main e5502f2 was merged (OPEN_ITEMS only). klk
+only; klc untouched. The commits are SH3e2-1 to SH3e2-5. They are ordered by what SH4 needs: the
+build steps, the associated constants, the pin, then `klk test` and `--lib`.
+
+- **SH3e2-1, build.kl** (driver.rs's build steps). `klk build` without `--emit-ll` makes the
+  executable, as `klc build` does, for x86_64-linux, klausscpu-linux and klausscpu-none:
+  - It writes the temporary directory (mkdtemp), prog.ll and klrt.c.
+  - `clang_for`: `KLC_CLANG`/`clang` on the host, `KLC_KLAUSSCPU_CLANG`/klausscpu-runtime's
+    `klausscpu-clang` for klausscpu-linux.
+  - Hosted builds: the runtime defines, the program's C files (`c{k}-{stem}.o`), `-l`, `-lm` for f64,
+    and `-static` on klausscpu-linux.
+  - Bare metal: klausscpu-runtime's glue at -O2, `atomic.c` when needed, picolibc, ld.lld with
+    klausscpu.ld, and compiler-rt's builtins (required with f64).
+  - The error messages are klc's, with `klk:` for `klc:`.
+  - klk build takes klc build's options: `-O0..3`, `--leak-check`, `-l`, C files and `--lib`, and the
+    default output names. `--checked` and `-g` are refused (SH3f).
+  - **Decision (decided by Claude, for Graham to review), E5:** klk finds its surroundings from its
+    library directory, because Kl can't ask for its own path.
+    - The host comes from `/proc/sys/kernel/arch` (else `uname -m`).
+    - klc's `CARGO_MANIFEST_DIR` is the library directory's parent.
+    - klausscpu-runtime and klausscpu-llvm are found next to that parent unless the environment
+      variables name them. The environment variables are klc's.
+  - **E6:** Kl's `Command` has no working directory, so the bare-metal glue is compiled one file at a
+    time with explicit `-o` paths in the temporary directory; klc runs one clang in that directory.
+    The objects and the ELF are byte-identical to klc's (the gate).
+- **SH3e2-2, the associated constants' values.** The checker checks each `Traits.values` entry as
+  check.rs's loop does: `expr_into` the constant's type with its trait's or impl's parameters and
+  `Self`, then traits.rs `const_value_ok`, `const_panic`, and the "would own memory" error. A
+  pending one is refused as `check assoc-STEP`. The bridge sets `assoc_values`, which removes the
+  `bridge assoc-values` refusal. The targeted oracle (hir) on the 29 inputs declaring associated
+  constants: 29 equal.
+- **SH3e2-3, SH4's library pin** (OPEN_ITEMS §1h item 18; Graham 12-12: the pin now, `include_str`
+  later).
+  - klk/libpin.kl is made by klk/tools/libpin.py. It holds the FNV-1a digest and size of each
+    library file klk reads (modules.kl's 19 library names, the prelude and lib/slice.kl) and of
+    runtime/klrt.c.
+  - `klk build --pinned` (or `KLK_PINNED=1`) checks every one before loading. On any difference it
+    refuses (exit 2), naming the file.
+  - SH4 runs stage 2 and stage 3 with `--pinned`. Both are built from the same klk source, so they
+    hold the same pin, and each accepts only the library stage 1 compiled them against. The two can't
+    read different library files without one of them refusing.
+  - The gates run klk `--pinned` after `libpin.py --check`, so a library change on main without a
+    new pin fails the gate at once.
+  - **Decision (decided by Claude, for Graham to review), E7: the pin is of the contents, not a
+    path.** A path baked in at build time can't be stable between the PC and the board, and the
+    contents are what the fixed point needs. `--libdir` still says where the files are, and the pin
+    says which files they must be. Without `--pinned`, klk reads whatever library it is given, for
+    development.
+  - **E8:** whoever changes lib/ or runtime/klrt.c reruns libpin.py. The same applies on main after
+    a merge that touches them. It is a lock file, and the gate's check enforces it. `include_str`
+    removes the need.
+- **SH3e2-4, test_wrapper and `klk test`.**
+  - The bridge builds check.rs's `test_wrapper` (`test$NAME` for a test returning a `Result`), so
+    the `bridge test-wrapper` refusal is gone.
+  - `klk test FILE [--target T] [--filter F] [--exact] [--timeout S] [--leak-check] [-- ARGS]` builds
+    the test program (the checker's, mono's and the lowering's test mode) in a temporary directory.
+    It runs each test as testrun.rs does: natively with `KLC_TEST=K`, bare metal on klausscc with the
+    index typed on the UART. It prints klc test's lines and exit status. `--doc` is SH3f's.
+  - klk build now prints the checker's warnings, as klc does.
+  - **Decision (decided by Claude, for Graham to review), E9:** Kl's process library can't set an
+    environment variable, limit time or make a process group. So a native test runs as
+    `env KLC_TEST=K timeout -s KILL T PROGRAM` and a bare-metal one as `timeout -s KILL T klausscc …`
+    (coreutils; busybox's timeout on the board takes the same options).
+    - A timeout is exit 124 without the passed marker.
+    - A test that is killed by a signal is reported with that signal, because timeout passes it on.
+    - Differences from klc, all edge cases:
+      - A test that itself exits 124 without passing reads as a timeout.
+      - A background process a passing test leaves running is waited for (klc kills its group).
+      - Output bytes that aren't UTF-8 are shown as they are (klc shows U+FFFD).
+    - An `env`/`spawn` in lib/process.kl would remove the wrappers (OPEN_ITEMS §1h, below).
+- **SH3e2-5, `--lib`.** klk/cheader.kl ports cheader.rs: the prototypes, the structs they use, C's
+  and C++'s keywords, packing, alignment, bitfields and `KL_NORETURN`. The checker runs in
+  c_library mode, and the `bridge c-library` refusal is gone. build.kl makes libNAME.a with llvm-ar
+  (`KLC_AR`, llvm_bin's, else `ar`) and writes NAME.h beside it; an existing header that klc or klk
+  didn't write is never replaced. `--lib` for bare metal is refused, with klc's message.
+- **The gates:**
+  - `stages.py build --exe`: where the IR is identical, both compilers' executables (or, with
+    `--lib`, the archive and the header) are compared byte for byte. The program's `// c:` files and
+    `--leak-check` are included; `--checked` programs are compared at the IR only.
+  - `stages.py build`: `--lib` programs are gated now. Files given on the command line are taken as
+    the corpus takes them.
+  - `stages.py test`: `klk test` against `klc test` (lines and exit status) on every program with a
+    `test fn` (the corpus, tests/libtests and lib/), on x86_64-linux and klausscpu-none, with a
+    short `--timeout`.
