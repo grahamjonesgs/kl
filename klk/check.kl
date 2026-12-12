@@ -15989,8 +15989,13 @@ impl Ck {
                 for t in self.g.tys.params[p].bounds.iter() {
                     tl.push(*t);
                 }
-                // (`into_by_rule`: `x.into()` by a `From<T>` bound, a
-                // generic trait's: SH2c2's.)
+                // (`x.into()` by a `From<T>` bound: `into_by_rule`.)
+                let ir = self.into_by_rule(st);
+                for t in ir.iter() {
+                    if !i64_in(tl[..], *t) {
+                        tl.push(*t);
+                    }
+                }
             } else {
                 tl = copy_i64s(visible[..]);
             }
@@ -16044,31 +16049,57 @@ impl Ck {
             }
             return Some(self.trait_call_on(cands[0].a, cands[0].b, st, lv.a, b, bspan, name, args, own, expected, span));
         }
-        // (An `impl`'s bounds unmet, a type parameter's missing bound, a
-        // trait not seen here: SH2c2's messages. Else the caller's.)
+        // A trait seen here whose `impl` for the type has bounds that its
+        // type arguments lack: U's "an `impl`'s bounds at a method call".
+        let os = self.g.os_module().is_some();
         for lv in levels.iter() {
             let st = lv.b;
+            if let Type.Param(_) = self.g.tys.ty(st) {
+                continue;
+            }
             for t in visible.iter() {
-                var has = false;
-                for m in self.g.tys.traits.defs[*t].methods.iter() {
-                    if m.name == mname {
-                        has = true;
-                    }
-                }
-                if !has {
+                if !self.trait_has_method(*t, mname[..]) {
                     continue;
                 }
-                if let Type.Param(_) = self.g.tys.ty(st) {
-                    if *t != types.DROP {
-                        return Some(self.pend_args("c", args, span));
-                    }
-                    continue;
-                }
-                let os = self.g.os_module().is_some();
-                if let Err(types.Why.ImplBound(_, _, _)) = self.g.tys.satisfies(st, *t, os) {
-                    return Some(self.pend_args("c", args, span));
+                let Err(types.Why.ImplBound(i, q, _)) = self.g.tys.satisfies(st, *t, os) else { continue };
+                let Some(arg) = self.impl_param_arg(i, q, st) else { continue };
+                let who = format(self.show(st), ".", mname);
+                self.arg_bounds(q, arg, who[..], span);
+                self.exprs_none(args);
+                return Some(self.err(span));
+            }
+        }
+        // A type parameter whose bounds lack the trait that has `m`: U's
+        // missing-bound error, with the fix adding it.
+        for lv in levels.iter() {
+            let st = lv.b;
+            let Type.Param(p) = self.g.tys.ty(st) else { continue };
+            var found = -1;
+            for t in visible.iter() {
+                if found < 0 && *t != types.DROP && self.trait_has_method(*t, mname[..]) {
+                    found = *t;
                 }
             }
+            if found < 0 {
+                continue;
+            }
+            let t = found;
+            // (A generic trait's bound with its arguments: `T: Into<U>`, the
+            // type wanted; unknown ones as `_`.)
+            let l = self.g.tys.traits.lang;
+            var w = types.Why.Bound(p, t);
+            if self.g.tys.traits.defs[t].params.len > 0 && (l.into == Some(t) || l.try_into == Some(t)) {
+                if let Some(e) = expected {
+                    if !self.g.tys.is_flexible(e) && !self.g.tys.contains_error(e) {
+                        let el = self.g.tys.list([e][..]);
+                        w = types.Why.BoundInst(p, self.g.tys.inst(t, el, types.NIL));
+                    }
+                }
+            }
+            let what = format("the method `", mname, "`");
+            self.require(w, what[..], name.span);
+            self.exprs_none(args);
+            return Some(self.err(span));
         }
         if let Type.Param(_) = self.g.tys.ty(bt) {
             return None;
@@ -18145,5 +18176,148 @@ impl Ck {
         };
         let d2 = self.op_help(d, tn, sy, ty);
         self.diags.push(d2);
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: U's missing-bound error (generic.rs `require`) ----
+
+    /// Has trait `t` a method named `m`?
+    fn trait_has_method(self, t: i64, m: str) -> bool {
+        for x in self.g.tys.traits.defs[t].methods.iter() {
+            if x.name[..] == m {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `names::head_args` at `impl` `i`'s parameter `q`: the type argument
+    /// of `st` (an instance of the `impl`'s type) in `q`'s place.
+    fn impl_param_arg(var self, i: i64, q: i64, st: i64) -> Option<i64> {
+        let ps = self.g.tys.traits.impls[i].params.clone();
+        var k = -1;
+        for j in 0..ps.len {
+            if k < 0 && ps[j] == q {
+                k = j;
+            }
+        }
+        if k < 0 {
+            return None;
+        }
+        let Some(gp) = self.g.tys.generic_parts(st) else { return None };
+        let ta = self.g.tys.elems(gp.args);
+        if k < ta.len { Some(ta[k]) } else { None }
+    }
+
+    /// `require`: an operation (`what`) on a value of a type parameter that
+    /// lacks the bound it needs (`w`), reported at `span` with the help.
+    fn require(var self, w: types.Why, what: str, span: Span) {
+        var p = -1;
+        var needed: String = [];
+        var help: String = [];
+        match w {
+            types.Why.Bound(q, b) => {
+                p = q;
+                let np = self.g.tys.traits.defs[b].params.len;
+                if np > 0 {
+                    var blanks: [dyn]String = [];
+                    for _ in 0..np {
+                        blanks.push(format("_"));
+                    }
+                    needed = format(self.g.trait_name(b), "<", names.join(blanks[..], ", "), ">");
+                    help = format("add the bound `", self.g.tys.params[q].name, ": ", needed, "`, with its arguments");
+                } else {
+                    needed = self.g.trait_name(b);
+                    help = self.bound_fix_help(q, b);
+                }
+            }
+            types.Why.BoundInst(q, bi) => {
+                p = q;
+                let pt = self.g.tys.mk(Type.Param(q));
+                needed = self.g.inst_text(bi, pt);
+                let proj = match self.g.tys.params[q].of {
+                    types.ParamOf.Projection(_) => true,
+                    _ => false,
+                };
+                help = if proj { format("add `where ", self.g.tys.params[q].name, ": ", needed, "`") } else { format("add the bound: `", self.g.tys.params[q].name, ": ", needed, "`") };
+            }
+            types.Why.Closure(c) => {
+                let verb = if starts_with(what, "`==`") || starts_with(what, "`!=`") || starts_with(what, "`assert") { "compared" } else { "printed" };
+                let cs = self.show(c);
+                var d = Diag.error(span, format(what, ": a closure can't be ", verb));
+                if !contains(what, cs[..]) {
+                    d = d.note(None, format("it holds the closure `", cs, "`"));
+                }
+                self.diags.push(d);
+                return;
+            }
+            _ => return,
+        }
+        let pt = self.g.tys.mk(Type.Param(p));
+        if self.own_where_ty(pt) {
+            // (`own_where_note`'s note: later.)
+            self.pending("c");
+            return;
+        }
+        let n = self.g.tys.params[p].name.clone();
+        let has = if self.g.tys.params[p].written.len == 0 { format("with no bounds") } else { format("with the bounds `", names.join(self.written_text(p)[..], " + "), "`") };
+        let d = Diag.error(span, format(what, " needs `", n, ": ", needed, "`"))
+            .note(Some(self.g.tys.params[p].span), format("`", n, "` is declared here, ", has))
+            .note(None, format("a generic function may do with ", types.a_code(n[..]), " only what its bounds allow, so that every type its callers give works"))
+            .help(help);
+        self.diags.push(d);
+    }
+}
+
+impl Ck {
+    /// `into_by_rule`: `Into` (`TryInto`) for type `st` when some bound or
+    /// assumption says `U: From<st>` (`TryFrom<st>`): Rust's blanket rule.
+    fn into_by_rule(var self, st: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        let l = self.g.tys.traits.lang;
+        var pairs: [dyn]Option<i64> = [];
+        pairs.push(l.from);
+        pairs.push(l.into);
+        pairs.push(l.try_from);
+        pairs.push(l.try_into);
+        var k = 0;
+        while k + 1 < pairs.len {
+            let (Some(from), Some(into)) = (pairs[k], pairs[k + 1]) else {
+                k += 2;
+                continue;
+            };
+            k += 2;
+            var found = false;
+            let np = self.g.tys.params.len;
+            for q in 0..np {
+                if found {
+                    break;
+                }
+                let insts = copy_i64s(self.g.tys.params[q].insts[..]);
+                for i in insts.iter() {
+                    if self.g.tys.inst_trait(*i) == from {
+                        let al = self.g.tys.elems(self.g.tys.inst_args(*i));
+                        if al.len > 0 && al[0] == st {
+                            found = true;
+                        }
+                    }
+                }
+            }
+            let na = self.g.tys.traits.assumptions.len;
+            for j in 0..na {
+                let a = self.g.tys.traits.assumptions[j];
+                if !found && self.g.tys.inst_trait(a.inst) == from {
+                    let al = self.g.tys.elems(self.g.tys.inst_args(a.inst));
+                    if al.len > 0 && al[0] == st {
+                        found = true;
+                    }
+                }
+            }
+            if found {
+                out.push(into);
+            }
+        }
+        out
     }
 }
