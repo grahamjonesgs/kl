@@ -15135,10 +15135,9 @@ impl Ck {
         let os = self.g.os_module().is_some();
         for i in insts.iter() {
             let si = self.g.tys.subst_inst(*i, subs[..]);
-            if self.g.tys.satisfies_inst(t, si, os).is_err() {
-                self.pending("c");
-                return false;
-            }
+            let Err(w) = self.g.tys.satisfies_inst(t, si, os) else { continue };
+            self.inst_unmet(p, t, who, *i, si, w, span);
+            return false;
         }
         true
     }
@@ -19245,5 +19244,149 @@ impl Ck {
             }
             _ => None,
         }
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: `arg_bounds_in`'s message (generic.rs) ----
+
+    /// `bound_fix_inst`'s help: add the bound `bi` (an instance) to
+    /// parameter `p`.
+    fn bound_fix_inst_help(var self, p: i64, bi: i64) -> String {
+        let pt = self.g.tys.mk(Type.Param(p));
+        let text = self.g.inst_text(bi, pt);
+        let pn = self.g.tys.params[p].name.clone();
+        match self.g.tys.params[p].of {
+            types.ParamOf.Projection(_) => format("add `where ", pn, ": ", text, "`"),
+            _ => format("add the bound: `", pn, ": ", text, "`"),
+        }
+    }
+
+    /// `hidden_prelude_note`: a conversion trait, `Iterator` or E's trait
+    /// that a name of this module hides.
+    fn hidden_prelude_note(var self, t: i64, at: Span) -> Option<String> {
+        let l = self.g.tys.traits.lang;
+        let one = Some(t);
+        if !(l.from == one || l.into == one || l.try_from == one || l.try_into == one || l.iterator == one || l.from_iterator == one || l.double_ended == one) {
+            return None;
+        }
+        let name = diag.shown_key(self.g.tys.traits.defs[t].name[..]);
+        let m = self.g.mods.at(at.lo as i64);
+        if self.g.hides_prelude(m, name[..]) {
+            return Some(format("`", name, "` here is the prelude's: a name of this module's own hides it, so it can't be named in this module"));
+        }
+        None
+    }
+
+    /// `arg_bounds_in`'s error: type argument `t` of parameter `p` lacks
+    /// its written bound `i` (`inst`, with the call's arguments), `w` why.
+    fn inst_unmet(var self, p: i64, t: i64, who: str, i: i64, inst: i64, w: types.Why, span: Span) {
+        let tr = self.g.tys.inst_trait(inst);
+        let l = self.g.tys.traits.lang;
+        let pn = self.g.tys.params[p].name.clone();
+        let shown = self.show(t);
+        let closure_kind = l.fn_kind(tr).is_some();
+        let wp = &w;
+        var pb = false;
+        if let types.Why.Binding(_, got, _) = *wp {
+            if let Type.Param(q) = self.g.tys.ty(got) {
+                pb = self.g.tys.params[q].proj.is_some();
+            }
+        }
+        let ib = match w {
+            types.Why.ImplBound(_, _, _) => true,
+            _ => false,
+        };
+        if closure_kind || pb || ib || self.own_where_ty(t) {
+            // (An `Fn` bound's text and a closure's kind, a projection's
+            // binding, an `impl`'s bound, an own `where`'s note: later.)
+            self.pending("c");
+            return;
+        }
+        let it = self.g.inst_text(inst, t);
+        var d = match *wp {
+            types.Why.Binding(n, got, want) => {
+                let nb: [dyn]i64 = [];
+                let none = self.g.tys.list(nb[..]);
+                let bare = self.g.tys.inst(tr, self.g.tys.inst_args(inst), none);
+                let bt = self.g.inst_text(bare, t);
+                let gs = self.show(got);
+                let ws = self.show(want);
+                Diag.error(span, format("`<", shown, " as ", bt, ">.", n, "` is `", gs, "`, but `", who, "` needs `", n, " = ", ws, "`"))
+            }
+            _ => Diag.error(span, format("`", shown, "` isn't `", it, "`, which `", who, "` needs of `", pn, "`")),
+        };
+        // `x.into()` to a type that doesn't convert from `x`'s.
+        if l.into == Some(tr) || l.try_into == Some(tr) {
+            let al = self.g.tys.elems(self.g.tys.inst_args(inst));
+            if al.len > 0 {
+                let tt = self.show(al[0]);
+                let (m, f) = if l.into == Some(tr) { ("into", "from") } else { ("try_into", "try_from") };
+                var d2 = Diag.error(span, format("`", tt, "` doesn't convert from ", types.a_code(shown[..]), ": `", m, "()` is `", tt, ".", f, "(x)`"));
+                let lit = match self.text_of(span) {
+                    Some(x) => {
+                        var k = 0;
+                        while k < x.len && (x[k] == ' ' || x[k] == '\t' || x[k] == '\n') {
+                            k += 1;
+                        }
+                        k < x.len && x[k] >= '0' && x[k] <= '9'
+                    }
+                    None => false,
+                };
+                if lit {
+                    d2 = d2.help(format("an integer literal before `.", m, "()` is an `i64`: write `", tt, ".", f, "(...)`, where the literal takes the type `", tt, "` converts from"));
+                } else {
+                    d2 = d2.help(format("implement `From<", shown, "> for ", tt, "`, or convert to a type `", tt, "` converts from first"));
+                }
+                self.diags.push(d2);
+                return;
+            }
+        }
+        let bat = self.bound_at(p, self.g.tys.inst_trait(i));
+        // A generic trait the type has for other arguments: which.
+        if let types.Why.NoImpl = w {
+            if self.g.tys.traits.defs[tr].params.len > 0 {
+                if let Some(h) = self.trait_hint_for(tr, t) {
+                    if h.cands.len > 0 {
+                        let tn = self.g.trait_name(tr);
+                        var has: [dyn]String = [];
+                        for c in h.cands.iter() {
+                            has.push(format("`", tn, "<", self.show_list(*c), ">`"));
+                        }
+                        self.diags.push(d.note(Some(bat), format("the bound is here")).note(None, format("`", shown, "` has ", names.join(has[..], " and "))));
+                        return;
+                    }
+                }
+            }
+        }
+        d = d.note(Some(bat), format("the bound is here"));
+        if let Some(n) = self.hidden_prelude_note(tr, span) {
+            d = d.note(None, n);
+        }
+        d = match w {
+            types.Why.Bound(q, qb) => {
+                let h = self.bound_fix_help(q, qb);
+                d.help(h)
+            }
+            types.Why.BoundInst(q, bi) => {
+                let h = self.bound_fix_inst_help(q, bi);
+                d.help(h)
+            }
+            types.Why.Binding(_, _, _) => d,
+            _ => {
+                let text = match w {
+                    types.Why.NoImpl => {
+                        if self.g.tys.traits.defs[tr].params.len > 0 || l.is_lang(tr) {
+                            format(types.a_code(shown[..]), " has no `", it, "`")
+                        } else {
+                            self.why_text(w, t, tr)
+                        }
+                    }
+                    _ => self.why_text(w, t, tr),
+                };
+                if text.len == 0 { d } else { d.note(None, text) }
+            }
+        };
+        self.diags.push(d);
     }
 }
