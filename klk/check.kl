@@ -4944,6 +4944,10 @@ impl Ck {
     /// `Dev.reg`): what a later step does, or a number's constant here.
     /// None: an ordinary value.
     fn type_base(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+        // `Fixed.ONE`: an inherent constant.
+        if let Some(x) = self.inherent_const(base, field, span) {
+            return Some(x);
+        }
         // `E.<A>.V`, `Self.V` of a generic enum.
         if !self.name_is_plain(base) {
             if let Some(ve) = self.variant_enum(base, field) {
@@ -16923,4 +16927,33 @@ struct HintIn {
     cands: [dyn]i64,
     what: String,
     self_shown: String,
+}
+
+impl Ck {
+    // ---- SH2c2b: constants of a type (check/traits.rs) ----
+
+    /// `inherent_const`: `Type.NAME` naming an inherent constant of the
+    /// struct or enum `Type`, as its key (`Type::NAME`) names it; None
+    /// when it isn't one.
+    fn inherent_const(var self, base: i64, field: ast.Ident, span: Span) -> Option<i64> {
+        let Some((is_enum, tid)) = self.lookup_type_name(base) else { return None };
+        let tkey = if is_enum { self.g.tys.enums[tid].name.clone() } else { self.g.tys.structs[tid].name.clone() };
+        let fname = format(self.text(field.name));
+        let key = format(tkey, "::", fname);
+        let Some(c) = self.g.sy.find(key[..]) else { return None };
+        let Some(kp) = self.g.global_ids.get(&c) else { return None };
+        let k = *kp;
+        // Another module's private constant.
+        let gspan = self.g.globals[k].span;
+        let public = match self.g.m.items[self.g.globals[k].decl] {
+            Item.Global(v) => v.public,
+            _ => true,
+        };
+        if !public && self.g.mods.at(gspan.lo as i64) != self.g.mods.at(span.lo as i64) {
+            let tn = diag.shown_key(tkey[..]);
+            self.diags.push(Diag.error(field.span, format("the constant `", tn, ".", fname, "` is private to its module")).note(Some(gspan), format("it is declared here, without `pub`")));
+            return Some(self.err(span));
+        }
+        Some(self.global_ref(k, span))
+    }
 }
