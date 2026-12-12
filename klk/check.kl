@@ -199,6 +199,11 @@ pub struct Ck {
     trait_hint: Option<TraitHint>,
     lazy_hint: Option<i64>,
     o: CkOutlined,
+    /// The callee whose call `infer` checks next (`admit_next`), and the
+    /// one whose type arguments `targs_ok` judges (`admit_live`): a plain
+    /// view admitted there (plainargs.rs, SH2c2b).
+    admit_next: Option<i64>,
+    admit_live: Option<i64>,
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
@@ -611,6 +616,8 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         vs_self: None,
         trait_hint: None,
         lazy_hint: None,
+        admit_next: None,
+        admit_live: None,
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on },
         take_arg: false,
         union_store: false,
@@ -14479,7 +14486,10 @@ impl Ck {
             self.args_into(params, args, what, Some(decl), span, fname, pnames);
             return None;
         }
-        let Some((targs, xs)) = self.infer(gens[..], params, ret, args, known, expected, what, own, span) else { return None };
+        self.admit_next = Some(fid);
+        let r = self.infer(gens[..], params, ret, args, known, expected, what, own, span);
+        self.admit_next = None;
+        let Some((targs, xs)) = r else { return None };
         if !self.check_bounds(fid, targs[..], span) {
             return None;
         }
@@ -14502,6 +14512,10 @@ impl Ck {
         // A generic trait's candidates: this call's only.
         // (Unpacked: a match on the `Option` would move it.)
         var hint = unpack_hint(take(&self.trait_hint));
+        // (This call's admission context: no call nested in its arguments
+        // sees it; `settle` does.)
+        let admit = self.admit_next;
+        self.admit_next = None;
         let lazy = self.lazy_hint;
         self.lazy_hint = None;
         var lit_ambiguous: Option<Span> = None;
@@ -14799,7 +14813,10 @@ impl Ck {
                 }
             }
         }
-        let Some(targs) = self.settle_own(gens, map, what, own, span) else { return None };
+        self.admit_live = admit;
+        let st = self.settle_own(gens, map, what, own, span);
+        self.admit_live = None;
+        let Some(targs) = st else { return None };
         var out: [dyn]i64 = [];
         for x in xs.iter() {
             out.push(x.unwrap());
@@ -14906,6 +14923,11 @@ impl Ck {
     /// (plainargs.rs, callonly.rs, viewparams.rs: R1's c) pends c.
     fn targs_ok(var self, gens: []const i64, targs: []const i64, span: Span) -> bool {
         var ok = true;
+        // The call these type arguments are given at, if it may admit a
+        // plain view.
+        let live = self.admit_live;
+        self.admit_live = None;
+        var own_done = false;
         for i in 0..gens.len {
             let t = targs[i];
             // (A view struct's own `impl`'s method: its `Self`, whose
@@ -14924,12 +14946,124 @@ impl Ck {
                 continue;
             }
             if self.g.tys.storable_arg(t) != 0 {
-                self.pending("c");
-                return false;
+                // (J's and V-a's: `()` for a result, a view closure or a
+                // callable view for an `Fn`-bounded parameter, a
+                // closure-held view (callonly.rs, viewparams.rs); a
+                // library callee's set (`admit_param`, sorts.rs); a
+                // function value (`admit_value`) and a generic literal
+                // (`form_live`): SH2c2b's later parts.)
+                let j = t == types.UNIT || self.g.tys.closure_held(t) || self.param_has_fn(gens[i]);
+                var admitted: Option<bool> = None;
+                if !j {
+                    if let Some(fid) = live {
+                        if self.lib_fn(fid) {
+                            self.pending("c");
+                            return false;
+                        }
+                        admitted = self.admit_own(fid, t, gens, targs, span, &own_done);
+                    } else {
+                        self.pending("c");
+                        return false;
+                    }
+                } else {
+                    self.pending("c");
+                    return false;
+                }
+                if let Some(r) = admitted {
+                    ok = r && ok;
+                    continue;
+                }
             }
             ok = self.g.type_arg_ok(t, span, &self.diags) && ok;
         }
         ok
+    }
+
+    /// Is function `fid` klc's library's (a built-in module's)?
+    fn lib_fn(self, fid: i64) -> bool {
+        let m = self.g.mods.at(self.g.funcs[fid].span.lo as i64);
+        m < self.g.mods.list.len && self.g.mods.list[m].builtin
+    }
+
+    /// `admit_own` (plainargs.rs, milestone LT2u G1): a plain view argument
+    /// `t` of a call of the program's generic function `fid`, where U would
+    /// refuse it. None: not such a call (U's refusal follows). Some(true):
+    /// admitted (`done`: once per call). Some(false): refused here.
+    fn admit_own(var self, fid: i64, t: i64, gens: []const i64, targs: []const i64, span: Span, done: *bool) -> Option<bool> {
+        if !self.g.tys.is_pva(t) || self.g.funcs[fid].generics.len == 0 {
+            return None;
+        }
+        // (A writable view: R1's text, LT2w's step; a pointer to a closure
+        // or a trait object keeps J's and U's.)
+        if self.g.tys.pva_writable(t) {
+            let closureish = match self.g.tys.ty(t) {
+                Type.Ptr(e, _) => self.g.tys.is_closure(e) || self.g.tys.closure_held(e),
+                Type.DynPtr(_, _) => true,
+                _ => self.g.tys.closure_held(t),
+            };
+            // (Only where U refuses it too: the text changes, not the
+            // verdict. U's notes and helps past its first note kept.)
+            var u = Diags.new();
+            if closureish || self.g.type_arg_ok(t, span, &u) {
+                return None;
+            }
+            let shown = self.show(t);
+            var e = Diag.error(span, format("`", shown, "` holds a writable view: it can't be a type argument yet")).note(None, format("a program's templates take read-only plain views (plan §38.37); a writable one through generic code is a later step (LT2w, LT2u-e)"));
+            var kept = -1;
+            for k in 0..u.list.len {
+                if kept < 0 && !u.list[k].warning {
+                    kept = k;
+                }
+            }
+            if kept >= 0 && u.list[kept].helps.len > 0 {
+                for k in 1..u.list[kept].notes.len {
+                    e.notes.push(u.list[kept].notes[k].clone());
+                }
+                e.helps = [];
+                for h in u.list[kept].helps.iter() {
+                    e.helps.push(h.clone());
+                }
+            } else {
+                e = e.help(format("give it a read-only view (`*const`, `[]const`), or write the function for the concrete type"));
+            }
+            self.diags.push(e);
+            return Some(false);
+        }
+        if *done {
+            return Some(true);
+        }
+        let full = hir.shown(self.g.funcs[fid].key[..]);
+        var cut = 0;
+        for k in 0..full.len {
+            if full[k] == 46 || full[k] == 58 {
+                cut = k + 1;
+            }
+        }
+        let name = format(full[cut..]);
+        let shown = self.show(t);
+        // (LD619: a plain view beside a closure that holds views.)
+        for a in targs {
+            if self.g.tys.closure_held(a) {
+                let cs = self.show(a);
+                self.diags.push(
+                    Diag.error(span, format("not yet: `", name, "` given a plain view (`", shown, "`) beside a closure that holds views (`", cs, "`)"))
+                    .note(None, format("a program's template takes a plain view, or a closure holding views, but not both in one call yet (plan §38.37, LD619)"))
+                    .help(format("give the closure owned values, or write the function for the concrete type")),
+                );
+                return Some(false);
+            }
+        }
+        // (G4: a generic type of the program it takes or gives, marked.)
+        let params = copy_i64s(self.g.funcs[fid].params[..]);
+        let ret = self.g.funcs[fid].ret;
+        for pt in params.iter() {
+            let st = self.subst_all(*pt, gens, targs);
+            self.g.tys.lt2u_mark(st);
+        }
+        let rt = self.subst_all(ret, gens, targs);
+        self.g.tys.lt2u_mark(rt);
+        *done = true;
+        Some(true)
     }
 
     /// `check_bounds`: have the type arguments the bounds `fid`'s
