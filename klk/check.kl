@@ -13457,6 +13457,7 @@ impl Ck {
                 .help(format(help)));
             return self.err(span);
         }
+        var convert = -1;
         if sb == types.Builtin.Result {
             let se = self.variant_field(sid, 1);
             let re = self.variant_field(rid, 1);
@@ -13471,10 +13472,11 @@ impl Ck {
                     found = self.g.tys.satisfies_inst(re, inst, os).is_ok();
                 }
                 if found {
-                    // (`F.from(e)`: the implicit call's checks and edges, c's.)
-                    self.pending("c");
-                    return self.err(span);
+                    // `F.from(e)`, made below. (Its edges: later.)
+                    let f = self.g.tys.traits.lang.from.unwrap();
+                    convert = self.g.tys.traits.defs[f].methods[0].func;
                 }
+                if !found {
                 let msg = format("`?` can't return this error: it is ", self.show(se), ", but ", what, " returns ", self.show(ret), ", whose error is ", self.show(re));
                 let header = format("From<", self.show(se), "> for ", self.show(re));
                 let generic = self.g.tys.has_param(se) || self.g.tys.has_param(re);
@@ -13497,6 +13499,7 @@ impl Ck {
                 self.diags.push(Diag.error(span, msg).note(None, note)
                     .help(format("match the error and return an `Err` of ", res, ": `let v = match x { Ok(v) => v, Err(e) => return Err(...) };`", conv)));
                 return self.err(span);
+                }
             }
         }
         let (bind_view, _, _) = self.scrutinee(s, self.ast_span(x));
@@ -13519,7 +13522,17 @@ impl Ck {
         } else {
             let et = self.variant_field(sid, 1);
             let e = self.declare_hidden("error$", et, false, span);
-            back.push(self.mk(hir.ExprKind.Local(e), et, span));
+            let ev = self.mk(hir.ExprKind.Local(e), et, span);
+            if convert >= 0 {
+                // `F.from(e)`, checked as the call it stands for.
+                let re = self.variant_field(rid, 1);
+                let Some(cid) = self.implicit_call_ok(convert, [re, et][..], "?", span) else { return self.err(span) };
+                let tl = self.g.tys.list([re, et][..]);
+                let vl = self.hir.list([ev][..]);
+                back.push(self.mk(hir.ExprKind.Call(convert, tl, vl, cid), re, span));
+            } else {
+                back.push(ev);
+            }
             let bp = self.hir.pat(hir.Pat.Bind(e, hir.BindMode.Value));
             let bpl = self.hir.list([bp][..]);
             bad_pat = self.hir.pat(hir.Pat.Variant(bad, bpl));
