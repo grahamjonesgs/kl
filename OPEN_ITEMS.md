@@ -3250,6 +3250,14 @@ klc wasn't changed:
     `if let Some(h) = opt` moves `opt` (in a loop, "may have been moved"). Rust's match
     ergonomics bind `h` as a reference. klk unpacks such a hint into a struct with a `has` flag
     (check.kl `HintIn`).
+46. **A struct's methods can only be defined in its own module** (SH2d, 2026-12-12): `impl a.S`
+    in module `b` is refused ("methods of `a.S` can only be defined in module `a`"). Rust allows
+    `impl` blocks in any module of the crate. klc's checker is split across 29 files of
+    `impl FnChecker` blocks; klk's can't be, so SH2d's closures, iterator loops, sorts and
+    sequence methods (about 2,500 lines) went into check.kl, now about 19,300 lines. Free functions
+    taking `*Ck` would work, but every `self.` would become a parameter. Also met: an array
+    literal isn't a `[dyn]T` (`let v: [dyn]i64 = [x];` is refused, "expected [dyn]i64, found
+    [1]i64"), so klk pushes instead.
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:

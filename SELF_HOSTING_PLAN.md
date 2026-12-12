@@ -1062,6 +1062,61 @@ blocks.
   mostly the prelude's, and a few hundred of the programs' own move from c to d); item
   diagnostics compared 3,052; message sites: none missing.
 
+## 17. SH2d1 as built (2026-12-12)
+
+SH2d split (decided by Claude, for Graham to review): **SH2d1** is closures.rs with `renumber`,
+iter_for.rs and sorts.rs; **SH2d2** is the rest of d: combinators.rs (`Option`'s and `Result`'s
+combinators, `fetch_update`), collect.rs (`collect`, `partition`, `unzip`, `not_double_ended` for
+`rev` and `next_back`), `copied` and `cloned`, IB17's note, `shown_j`, the design's rows 6 and 8
+(not `contexts`) and tables in id order. Built on `sh2d` from sh2 f97f1bc: SH2d-1 f6eb657,
+SH2d-2 814a0be, SH2d-3 825b412, SH2d-4 79d0cf0, in check.kl's own `impl Ck` blocks (a struct's
+methods can't be defined in another module: OPEN_ITEMS §1h item 46).
+
+- **SH2d-1, closures:** the closure made (`closure_expr`: parameter hints and types, the
+  parameter-count and view-return messages, the result probe), its body, captures and their modes,
+  its kind, the mixed view/owner and view-state messages, the >64-byte warning; result inference
+  through `return`, `?`, `Ok`/`Some`/`None` (`ret_infer`, `Partial`); calls of closures and of
+  `Fn`-bounded values (`callable`, `call_callable`, `call_closure`, `call_trait`); closure
+  arguments in `infer` (rank 3, typed from their parameter's bound once its `Args` are known);
+  `loop_target`'s closure messages; a closure parameter's refutable pattern; "this closure is
+  never called"; the closure arms of `printable`, comparison, formatting, field access and
+  `two_closures`; `renumber` (ids `CLOSURE_BASE + k` while checking, then functions + handlers +
+  k, rewritten across the expression arena and the closure table).
+- **SH2d-2:** `for x in it` over an iterator (`iterator_loop`, `for_in_span`).
+- **SH2d-3:** `into_iter` on a `[dyn]T` or `box []T`; `iter`, `iter_mut` and `bytes`
+  (`views_method`, with R1's d gates: `is_pva`, `w2_elem`, `held_target`).
+- **SH2d-4:** the sorts and `retain` (`slice_method`).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - the split above;
+  - the closures of a function, top-level variable or handler klk leaves pending are listed
+    `pending d` by the source walk, as before; those made in a function that pends later are
+    dropped and their structs are no closures. A closure met in a variable or a handler pends d;
+  - **a closure after one listed pending is left pending d too**: klc numbers only the closures
+    it makes, and one it refuses before making isn't counted, so the ids after a listed one
+    aren't sure (a closure is always d's, so this never pends wrongly);
+  - a trait object in a closure's context (`dyn_closure_hint`, `&f` for a `*dyn Fn`, a `dyn`
+    callee) pends SH4b; a `shared` receiver of a sort pends SH4b, as `dyn_method`'s does;
+  - a sort of `str` elements or of elements holding views pends c: JD36's exemption is in
+    `targs_ok`'s storable check, plainargs' (R1's c);
+  - `Partial::Bad` holds interned symbols, so a `Partial` copies;
+  - the sequence methods sit at klk's `D_METHODS` site (after the traits' methods and
+    `dyn_method`); the names SH2d2 ports still pend d there.
+- **Frames:** LLVM inlined `closure_expr` into `expr` (5,416 B a level) and cm12000 segfaulted
+  on 64 MB; it is called through `CkOutlined` now: `expr` 2,840 B (2,792 at the base),
+  `closure_expr` 2,824 B. cm12000, cm8000 and the SH2c2a review's deep probes give what the base
+  gives (as12000, as14000, as16000, bc15000, bc16000, cm16000 and gc16000 fail on both).
+- **Targeted runs** (pending d / c / SH4b, at f97f1bc then at SH2d-4; 0 differ throughout):
+  tests/run 14,049 / 2,373 / 158 then 1,427 / 7,170 / 172; tests/fail 18,715 / 3,445 / 216 then
+  1,555 / 10,269 / 241; klk's own source 395 / 89 / 0 then 41 / 104 / 0 (2,841 functions compared
+  then 3,189). What pends c now was pending d before and gets further. What still pends d is
+  mostly closures whose function pends for c; 57 functions in tests/run and tests/fail pend d
+  themselves, for SH2d2's combinators, `collect`, `partition`, `copied`, `fetch_update` and `rev`.
+- **The oracle at SH2d-4** (`--coverage-exit`, all forms; klk/tools/oracle.py with the prebuilt
+  klk, under the machine's lock): 58,101 comparisons, all equal; hir 828,058 functions the same,
+  0 differ, **0 pending wrongly**; pending SH4b 1,541, c 57,331, d 7,324 (at SH2c2-4: SH4b 1,423,
+  c 19,489, d 89,915; at SH2d-2: SH4b 1,538, c 56,738, d 8,025); item diagnostics compared 3,301;
+  message sites: none missing. `klc test klk/main.kl` 21 passed, `klc fmt --check klk` clean.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
