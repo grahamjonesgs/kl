@@ -1117,6 +1117,52 @@ methods can't be defined in another module: OPEN_ITEMS §1h item 46).
   c 19,489, d 89,915; at SH2d-2: SH4b 1,538, c 56,738, d 8,025); item diagnostics compared 3,301;
   message sites: none missing. `klc test klk/main.kl` 21 passed, `klc fmt --check klk` clean.
 
+### 17.1 SH2d2 as built (2026-12-12)
+
+On `sh2d` after SH2d1 (81c4883), in check.kl's own `impl Ck` blocks and free functions, plus one
+arm of dumphir.kl:
+
+- **SH2d2-1, combinators.rs:** `combinator` (`map`, `and_then`, `ok_or_else`, `unwrap_or_else`,
+  `map_or`, `filter`, `is_some_and`, `zip`, ... of `Option` and `Result`: each built as klc builds
+  it, a `match` over the receiver with the function in a hidden local), `combinator_receiver_hint`
+  (a `Some(..)`/`Ok(..)`/`None` receiver typed from the call's expected type), `fn_params_of`,
+  `fn_result_of`, `call_fn_hir`, `closure_shape`.
+- **SH2d2-2, collect.rs:** `collect_untyped`, `collect_target_ok` (with `hidden_prelude_note`),
+  `collect` and `partition` as trait calls; `copied` and `cloned` (`views_method`'s last branch,
+  with plainargs' `drop_code`).
+- **SH2d2-3:** `unzip_call` (at the `D_METHODS` site and a range's), `not_double_ended` (`rev`,
+  `next_back`, `nth_back`, `rfind`, `rfold`), `fetch_update`, `shown_j` (and so `settle`'s message
+  for J's names), IB17's note. dumphir.kl prints an `Atomic`'s operation and orders as klc's
+  `{:?}` (`fetch_update`'s are the first klk builds).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - the receiver hint goes through a `CkOutlined` field (`recv_hint`), as `closure` does, so
+    `path_call`'s frame doesn't grow;
+  - a `collect`/`partition`/`unzip` whose types hold a view still pends c (plainargs' admission);
+    the others go through `trait_call_on` with `collect`'s checks before `generic_args`;
+  - at the `D_METHODS` site, after `seq_method` and `slice_method`: `unzip_call`,
+    `not_double_ended`, `fetch_update` (klc's order); a name none of them takes falls through to the
+    field's message, as in klc, instead of pending d. `nth_back`, `rfind` and `rfold` reach
+    `not_double_ended` there too;
+  - `fetch_update` on a `shared` place reads the place again at each use, so it builds a fresh
+    copy of the place's expression (`place_copy`) instead of naming one arena node twice;
+  - `shown_j` is a free function of check.kl (jlib.rs's), not of jlib.kl;
+  - **deferred to SH2d3:** the design's rows 6 and 8 (`linux_library_uses`, `operation_edges`,
+    `generic::expansion`; `main_wrapper`, `test_wrapper`, `tests`, `lazy`, `name_dyn_enums`, the
+    `Program` fields) and tables in id order: hook B's and the tables' forms, which the oracle
+    doesn't compare while hirform's BUILT is 'b2'. They don't change what hook A compares.
+- **What still pends d:** closures in a top-level variable or a handler (SH2d1's rule: the source
+  walk lists them), and closures after one listed pending.
+- **Frames:** `combinator` 8,072 B, on the expression recursion only where a combinator's
+  argument holds another combinator call (`a.map(|x| b.map(...))`: about 11 KB a level, as deep
+  nesting of closures isn't in any probe); `expr` 2,824 B as at SH2d1, `path_call_on` 3,320 B (3,192),
+  `trait_call_on` 3,464 B. cm12000 passes on 64 MB, and the SH3d1 review's 27 deep probes compare
+  equal (0 differ).
+- **Targeted runs at SH2d2-3** (0 differ throughout): tests/run 1,013 files, 104,881 functions the
+  same; tests/fail 1,437 files, 145,381 the same; examples, tests/hw, tests/klctest, tests/checked
+  and lib 95 files, 9,841 the same; klk's own source and cm12000 3,335 the same. Functions (not
+  closures) pending d in tests/run and tests/fail: 57 at SH2d1, 5 now (three programs' closures in
+  top-level variables); in klk's own source none.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
