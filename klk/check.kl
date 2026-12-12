@@ -30,6 +30,7 @@ use traits;
 use jlib;
 use cabi;
 use process;
+use merge;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -596,6 +597,9 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.g.len_hook = None;
     ck.check_globals();
     // (The item-level passes, each its own item in hook A's list.)
+    ck.enter(format("pass private_in_public"));
+    ck.private_in_public();
+    ck.exit();
     ck.enter(format("pass missing_methods"));
     ck.missing_methods();
     ck.exit();
@@ -18547,5 +18551,267 @@ impl Ck {
             }
         }
         true
+    }
+}
+
+/// One part of a module's interface, for `private_in_public`: its key, its
+/// module, its name as shown, its span and its kind's word.
+struct PubItem {
+    key: String,
+    module: i64,
+    name: String,
+    span: Span,
+    kind: str,
+}
+
+impl Ck {
+    // ---- SH2c2b: check.rs's `private_in_public` ----
+
+    /// `named_types`: the structs and enums `t` names (through pointers,
+    /// arrays, function types, ...), as (is a struct, id) pairs: `out`
+    /// holds `id * 2 + (1 if a struct)`.
+    fn named_types(self, t: i64, out: *[dyn]i64) {
+        match self.g.tys.ty(t) {
+            Type.Struct(id) => {
+                let sd = &self.g.tys.structs[id];
+                if sd.tuple || sd.generic.is_some() {
+                    // A tuple names what its elements name, a range nothing.
+                    let n = sd.fields.len;
+                    for i in 0..n {
+                        self.named_types(self.g.tys.structs[id].fields[i].ty, out);
+                    }
+                } else if let Some(io) = sd.inst {
+                    out.push(io.tm * 2 + 1);
+                    let al = self.g.tys.elems(io.args);
+                    for a in al.iter() {
+                        self.named_types(*a, out);
+                    }
+                } else {
+                    out.push(id * 2 + 1);
+                }
+            }
+            Type.Enum(id) => {
+                if let Some(io) = self.g.tys.enums[id].inst {
+                    out.push(io.tm * 2);
+                    let al = self.g.tys.elems(io.args);
+                    for a in al.iter() {
+                        self.named_types(*a, out);
+                    }
+                } else if let Some(go) = self.g.tys.enums[id].generic {
+                    // `Option<T>` names what T names.
+                    let al = self.g.tys.elems(go.args);
+                    for a in al.iter() {
+                        self.named_types(*a, out);
+                    }
+                } else {
+                    out.push(id * 2);
+                }
+            },
+            Type.Tagged(id) => {
+                if let Some(io) = self.g.tys.enums[id].inst {
+                    out.push(io.tm * 2);
+                    let al = self.g.tys.elems(io.args);
+                    for a in al.iter() {
+                        self.named_types(*a, out);
+                    }
+                } else if let Some(go) = self.g.tys.enums[id].generic {
+                    // `Option<T>` names what T names.
+                    let al = self.g.tys.elems(go.args);
+                    for a in al.iter() {
+                        self.named_types(*a, out);
+                    }
+                } else {
+                    out.push(id * 2);
+                }
+            },
+            Type.Array(e, _) => self.named_types(e, out),
+            Type.Slice(e, _) => self.named_types(e, out),
+            Type.Ptr(e, _) => self.named_types(e, out),
+            Type.Dyn(e) => self.named_types(e, out),
+            Type.Fn(ps, r) => {
+                let pl = self.g.tys.elems(ps);
+                for p in pl.iter() {
+                    self.named_types(*p, out);
+                }
+                self.named_types(r, out);
+            }
+            _ => {}
+        }
+    }
+
+    /// `private_in_public`: a module's `pub` item can't show a private type
+    /// of the module in its interface (Rust's "private type in public
+    /// interface"), nor a private trait as a `pub` function's bound or a
+    /// `pub` trait's supertrait.
+    fn private_in_public(var self) {
+        let nf = self.g.funcs.len;
+        for fi in 0..nf {
+            let public = match self.g.funcs[fi].method {
+                Some(m) => m.public,
+                None => match self.g.sy.find(self.g.funcs[fi].key[..]) {
+                    Some(k) => match self.g.mods.items.get(&k) {
+                        Some(it) => it.public,
+                        None => false,
+                    },
+                    None => false,
+                },
+            };
+            let fspan = self.g.funcs[fi].span;
+            if !public || self.g.mods.at(fspan.lo as i64) == 0 || self.g.funcs[fi].trait_fn.is_some() {
+                continue;
+            }
+            let gens = copy_i64s(self.g.funcs[fi].generics[..]);
+            for p in gens.iter() {
+                let written = copy_i64s(self.g.tys.params[*p].written[..]);
+                for b in written.iter() {
+                    if *b >= 9 && !self.g.tys.traits.defs[*b].public {
+                        let shown = hir.shown_msg(self.g.funcs[fi].key[..]);
+                        let tn = self.g.trait_name(*b);
+                        let decl = self.g.tys.params[*p].decl;
+                        let tspan = self.g.tys.traits.defs[*b].span;
+                        self.diags.push(
+                            Diag.error(decl, format("`", shown, "` is a `pub` function, but its bound `", tn, "` is a private trait"))
+                            .note(Some(tspan), format("the trait is declared here, without `pub`"))
+                            .help(format("make the trait `pub`, or the function private")),
+                        );
+                    }
+                }
+            }
+        }
+        let nt = self.g.tys.traits.defs.len;
+        for ti in 0..nt {
+            if !self.g.tys.traits.defs[ti].public || self.g.tys.traits.defs[ti].module == 0 {
+                continue;
+            }
+            let supers = copy_i64s(self.g.tys.traits.defs[ti].supers[..]);
+            for sp in supers.iter() {
+                if *sp >= 9 && !self.g.tys.traits.defs[*sp].public {
+                    let me = self.g.trait_name(ti);
+                    let sn = self.g.trait_name(*sp);
+                    let tspan = self.g.tys.traits.defs[ti].span;
+                    let sspan = self.g.tys.traits.defs[*sp].span;
+                    self.diags.push(
+                        Diag.error(tspan, format("`", me, "` is a `pub` trait, but its supertrait `", sn, "` is private"))
+                        .note(Some(sspan), format("the supertrait is declared here, without `pub`"))
+                        .help(format("make the supertrait `pub`")),
+                    );
+                }
+            }
+        }
+        var items: [dyn]PubItem = [];
+        let ni = self.g.mods.items.len();
+        for i in 0..ni {
+            let it = *self.g.mods.items.value_at(i);
+            if it.module != 0 && it.public {
+                let k = self.g.mods.items.key_at(i);
+                items.push(PubItem { key: format(self.g.sy.text(k)), module: it.module, name: format(self.g.sy.text(it.name)), span: it.span, kind: merge.kind_name(it.kind) });
+            }
+        }
+        // A pub method of a pub type is part of the module's interface too;
+        // a private type's methods aren't.
+        for fi in 0..nf {
+            let (owner, mpub, has_recv) = match self.g.funcs[fi].method {
+                Some(m) => (m.owner, m.public, m.recv.is_some()),
+                None => continue,
+            };
+            let tkey = self.g.owner_name(owner);
+            let Some(tk) = self.g.sy.find(tkey[..]) else { continue };
+            let Some(t) = self.g.mods.items.get(&tk) else { continue };
+            if mpub && t.public && t.module != 0 {
+                let kind = if has_recv { "method" } else { "function" };
+                let fspan = self.g.funcs[fi].span;
+                items.push(PubItem { key: self.g.funcs[fi].key.clone(), module: self.g.mods.at(fspan.lo as i64), name: hir.shown_msg(self.g.funcs[fi].key[..]), span: fspan, kind: kind });
+            }
+        }
+        // (Stable, by position.)
+        var order: [dyn]i64 = [];
+        for i in 0..items.len {
+            var j = order.len;
+            while j > 0 && items[order[j - 1]].span.lo > items[i].span.lo {
+                j -= 1;
+            }
+            order.insert(j, i);
+        }
+        for oi in order.iter() {
+            let it = &items[*oi];
+            var parts: [dyn]String = [];
+            var ptys: [dyn]i64 = [];
+            let kk = self.g.sy.find(it.key[..]);
+            if it.kind == "method" || it.kind == "function" {
+                let fid = match kk {
+                    Some(k) => match self.g.func_ids.get(&k) {
+                        Some(f) => Some(*f),
+                        None => None,
+                    },
+                    None => None,
+                };
+                if let Some(f) = fid {
+                    let skip = if it.kind == "method" && contains(it.key[..], "::") { 1 } else { 0 };
+                    let np = self.g.funcs[f].params.len;
+                    for pi in skip..np {
+                        parts.push(format("its parameter `", self.g.funcs[f].param_names[pi], "`"));
+                        ptys.push(self.g.funcs[f].params[pi]);
+                    }
+                    parts.push(format("its result"));
+                    ptys.push(self.g.funcs[f].ret);
+                }
+            } else if it.kind == "struct" {
+                if let Some(k) = kk {
+                    if let Some(sp) = self.g.struct_ids.get(&k) {
+                        let id = *sp;
+                        let n = self.g.tys.structs[id].fields.len;
+                        for i in 0..n {
+                            parts.push(format("its field `", self.g.tys.structs[id].fields[i].name, "`"));
+                            ptys.push(self.g.tys.structs[id].fields[i].ty);
+                        }
+                    }
+                }
+            } else if it.kind == "enum" {
+                if let Some(k) = kk {
+                    if let Some(ep) = self.g.enum_ids.get(&k) {
+                        let id = *ep;
+                        let nv = self.g.tys.enums[id].variants.len;
+                        for v in 0..nv {
+                            let fl = self.g.tys.elems(self.g.tys.enums[id].variants[v].fields);
+                            for t in fl.iter() {
+                                parts.push(format("its variant `", self.g.tys.enums[id].variants[v].name, "`"));
+                                ptys.push(*t);
+                            }
+                        }
+                    }
+                }
+            } else if let Some(k) = kk {
+                if let Some(gp) = self.g.global_ids.get(&k) {
+                    if let Some(t) = self.g.globals[*gp].ty {
+                        parts.push(format("its type"));
+                        ptys.push(t);
+                    }
+                }
+            }
+            for pi in 0..parts.len {
+                var named: [dyn]i64 = [];
+                self.named_types(ptys[pi], &named);
+                for nm in named.iter() {
+                    let is_struct = *nm % 2 == 1;
+                    let id = *nm / 2;
+                    let tkey = if is_struct { self.g.tys.structs[id].name.clone() } else { self.g.tys.enums[id].name.clone() };
+                    let kind = if is_struct { "struct" } else { "enum" };
+                    let tspan = if is_struct { self.g.struct_spans[id] } else { self.g.enum_spans[id] };
+                    let Some(tk) = self.g.sy.find(tkey[..]) else { continue };
+                    let Some(ti) = self.g.mods.items.get(&tk) else { continue };
+                    if ti.public || ti.module != it.module {
+                        continue;
+                    }
+                    let tname = format(self.g.sy.text(ti.name));
+                    self.diags.push(
+                        Diag.error(it.span, format("the pub ", it.kind, " `", it.name, "` shows the private ", kind, " `", tname, "` in ", parts[pi]))
+                        .note(Some(tspan), format("`", tname, "` is declared here, without `pub`"))
+                        .note(None, format("other modules couldn't name the type of what they get or give here"))
+                        .help(format("make `", tname, "` pub, or `", it.name, "` private")),
+                    );
+                    break;
+                }
+            }
+        }
     }
 }
