@@ -3,7 +3,7 @@
 # sha256("INPUT|TARGET ARGS|\"NAME\"#N")[:16]; `d DIGEST N`, an input's count of its own
 # functions pending d, by sha256("INPUT|TARGET ARGS")[:12]. INPUT is the repo path,
 # or @/edge/NAME (@/guide, @/unit) for the files the oracle writes.
-# Written by `oracle.py --pend-only --write-pend-baseline` (SH2c2c-7).
+# Written by `oracle.py --pend-only --write-pend-baseline` (SH2c2c-8).
 c 020e84a29eb61058
 c 0419e11b34913883
 c 0dc1ed59f548d013
@@ -21,22 +21,17 @@ c 4c48a39caccd9120
 c 533327c3d92e0fc3
 c 565f2f14f6c55868
 c 5af62795e2e20a8c
-c 5cb0d7166713a07d
 c 6b9c2d987517a74b
 c 7209b4bae94f4f4f
 c 72665b528841f667
 c 76f0cc25adf206cf
 c 820c95b95efce183
-c 839b0f05d98ad64d
 c 8bc8595ed1f5bdce
 c 8e7b791aa23f7952
 c 92092163d61d7e19
-c 92b16c2872dab658
 c 98e9e783c1c55191
 c 9e04b6cd1a22e3ea
 c a1d52f118f10c8af
-c a27ec976c1570ef9
-c a3b13d44a7305a29
 c a4bd6a9720c6987d
 c ae6f2162d1d61b2d
 c b4519ea6f3b2d355

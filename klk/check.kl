@@ -15993,6 +15993,89 @@ impl Ck {
         self.own_where_ty(t)
     }
 
+    /// types.rs's `own_where_note` (over check.rs's `own_list`, names'
+    /// `own_wheres`): the note for a type another method's own `where`
+    /// bounds.
+    fn own_where_note(var self, t: i64) -> Option<String> {
+        var ps: [dyn]i64 = [];
+        self.g.tys.params_in(t, &ps);
+        var back: [dyn]Sub = [];
+        for p in ps.iter() {
+            if let Some(o) = self.g.tys.params[*p].copy_of {
+                let ot = self.g.tys.mk(Type.Param(o));
+                back.push(Sub { p: *p, t: ot });
+            }
+        }
+        let u = if back.len == 0 { t } else { self.g.tys.subst(t, back[..]) };
+        var found: [dyn]String = [];
+        let nf = self.g.funcs.len;
+        for fi in 0..nf {
+            let key = hir.shown_msg(self.g.funcs[fi].key[..]);
+            let nb = self.g.funcs[fi].local_bounds.len;
+            for j in 0..nb {
+                let x = self.g.funcs[fi].local_bounds[j];
+                let pt = self.g.tys.mk(Type.Param(x.ty));
+                if pt == u {
+                    let text = format("`", key, "`'s `where ", self.g.tys.params[x.ty].name, ": ", self.g.inst_text(x.inst, pt), "`");
+                    if found.len == 0 || found[found.len - 1][..] != text[..] {
+                        found.push(text);
+                    }
+                }
+            }
+            let na = self.g.funcs[fi].local_assumptions.len;
+            for j in 0..na {
+                let x = self.g.funcs[fi].local_assumptions[j];
+                if x.ty == u {
+                    let text = format("`", key, "`'s `where ", self.show(x.ty), ": ", self.g.inst_text(x.inst, x.ty), "`");
+                    if found.len == 0 || found[found.len - 1][..] != text[..] {
+                        found.push(text);
+                    }
+                }
+            }
+        }
+        if found.len == 0 {
+            return None;
+        }
+        let first = if found.len == 1 {
+            format(found[0], " is that method's own")
+        } else {
+            var head: [dyn]String = [];
+            for k in 0..found.len - 1 {
+                head.push(found[k].clone());
+            }
+            format(names.join(head[..], ", "), " and ", found[found.len - 1], " are those methods' own")
+        };
+        let them = if found.len == 1 { "it" } else { "them" };
+        let shown = self.show(u);
+        var whole = format("for every method, put it on the `impl` (`impl<...> ... where ", shown, ": ...`)");
+        if let Type.Param(p) = self.g.tys.ty(u) {
+            if self.g.tys.params[p].proj.is_some() {
+                let root = match self.g.tys.params[p].of {
+                    types.ParamOf.Projection(r) => r,
+                    _ => p,
+                };
+                let in_trait = match self.g.tys.params[root].of {
+                    types.ParamOf.Trait(_) => true,
+                    _ => false,
+                };
+                if in_trait {
+                    let pn = self.g.tys.params[p].name.clone();
+                    var cut = 0;
+                    for i in 0..pn.len {
+                        if pn[i] == '.' {
+                            cut = i + 1;
+                        }
+                    }
+                    let last = pn[cut..];
+                    whole = format("for every method of the trait, bound the associated type where the trait declares it (`type ", last, ": ...;`)");
+                } else {
+                    whole = format("for every method of the `impl`, put it on the `impl` (`impl<...> ... where ", shown, ": ...`)");
+                }
+            }
+        }
+        Some(format(first, ", as in Rust (Kl before I-b let every method rely on ", them, "): write the `where` on this method too, or, ", whole))
+    }
+
     /// klc's `own_where_note_ty` condition: `t`, a method's own copies of
     /// shared parameters mapped back to those, is the type of some
     /// function's own `where` (`own_wheres`: its local bounds' parameters
@@ -19021,18 +19104,15 @@ impl Ck {
             _ => return,
         }
         let pt = self.g.tys.mk(Type.Param(p));
-        if self.own_where_ty(pt) {
-            // (`own_where_note`'s note: later.)
-            self.pending("c");
-            return;
-        }
         let n = self.g.tys.params[p].name.clone();
         let has = if self.g.tys.params[p].written.len == 0 { format("with no bounds") } else { format("with the bounds `", names.join(self.written_text(p)[..], " + "), "`") };
-        let d = Diag.error(span, format(what, " needs `", n, ": ", needed, "`"))
+        var d = Diag.error(span, format(what, " needs `", n, ": ", needed, "`"))
             .note(Some(self.g.tys.params[p].span), format("`", n, "` is declared here, ", has))
-            .note(None, format("a generic function may do with ", types.a_code(n[..]), " only what its bounds allow, so that every type its callers give works"))
-            .help(help);
-        self.diags.push(d);
+            .note(None, format("a generic function may do with ", types.a_code(n[..]), " only what its bounds allow, so that every type its callers give works"));
+        if let Some(note) = self.own_where_note(pt) {
+            d = d.note(None, note);
+        }
+        self.diags.push(d.help(help));
     }
 }
 
@@ -19792,11 +19872,6 @@ impl Ck {
         let fname = format(self.text(field.name));
         match self.g.tys.ty(bt) {
             Type.Struct(id) => {
-                if self.own_where_ty(bt) {
-                    // (`own_where_note`'s note: later.)
-                    self.pending("c");
-                    return self.err(span);
-                }
                 let o = id * 2;
                 var fl: String = [];
                 for f in self.g.tys.structs[id].fields.iter() {
@@ -19813,6 +19888,10 @@ impl Ck {
                 }
                 var d = Diag.error(field.span, format("struct `", dn, "` has no method `", fname, "`")).note(None, note);
                 if let Some(n) = self.iterator_method_note(bt, fname[..], field.span) {
+                    d = d.note(None, n);
+                }
+                // (Another method's own `where` on this type.)
+                if let Some(n) = self.own_where_note(bt) {
                     d = d.note(None, n);
                 }
                 let seen = self.method_names(o, true, Some(field.span));
@@ -20768,14 +20847,12 @@ impl Ck {
     /// A `where` assumption of the callee unmet at a call (`head`, the
     /// message): false.
     fn where_unmet(var self, head: String, t: i64, inst: i64, w: types.Why, span: Span) -> bool {
+        var d = Diag.error(span, head);
         if let Type.Param(_) = self.g.tys.ty(t) {
-            if self.own_where_ty(t) {
-                // (`own_where_note`'s note: later.)
-                self.pending("c");
-                return false;
+            if let Some(note) = self.own_where_note(t) {
+                d = d.note(None, note);
             }
         }
-        var d = Diag.error(span, head);
         let text = self.why_inst_text(w, t, inst);
         if text.len > 0 {
             d = d.note(None, text);
