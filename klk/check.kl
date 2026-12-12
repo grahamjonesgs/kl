@@ -15942,11 +15942,6 @@ impl Ck {
                 types.Why.Bound(q, qb) => Some((q, qb)),
                 _ => None,
             };
-            // (An `impl`'s unmet bound: `why_text`'s `impl_bound_text`.)
-            if self.bound_text_later(*b, t) {
-                self.pending("c");
-                return false;
-            }
             let shown = self.show(t);
             let bn = self.g.trait_name(*b);
             let t_param = match self.g.tys.ty(t) {
@@ -15961,6 +15956,14 @@ impl Ck {
                 }
             }
             d = d.note(Some(self.bound_at(p, *b)), format("the bound is here"));
+            // (Where the prelude's trait is hidden; another method's own
+            // `where` on this type.)
+            if let Some(n) = self.hidden_prelude_note(*b, span) {
+                d = d.note(None, n);
+            }
+            if let Some(n) = self.own_where_note(t) {
+                d = d.note(None, n);
+            }
             match bq {
                 Some((q, qb)) => {
                     let help = self.bound_fix_help(q, qb);
@@ -15978,19 +15981,6 @@ impl Ck {
             return false;
         }
         true
-    }
-
-    /// Is a bound error's text one SH2c1 doesn't port: a hidden prelude
-    /// trait's note, a method's own `where` note, an `impl`'s bounds?
-    fn bound_text_later(var self, b: i64, t: i64) -> bool {
-        let l = self.g.tys.traits.lang;
-        if l.from == Some(b) || l.into == Some(b) || l.try_from == Some(b) || l.try_into == Some(b) || l.iterator == Some(b) || l.from_iterator == Some(b) || l.double_ended == Some(b) {
-            return true;
-        }
-        // (`own_where_note`'s note: `t` is the type of a method's own
-        // `where`, SH2c2's. The SH2c1 built review's MAJOR 1: keyed on any
-        // function's own `where` before, true in every program.)
-        self.own_where_ty(t)
     }
 
     /// types.rs's `own_where_note` (over check.rs's `own_list`, names'
@@ -20222,11 +20212,31 @@ impl Ck {
                 pb = self.g.tys.params[q].proj.is_some();
             }
         }
-        if closure_kind || pb || self.own_where_ty(t) {
-            // (An `Fn` bound's text and a closure's kind, a projection's
-            // binding, an own `where`'s note: later. An `impl`'s unmet
-            // bound is `why_text`'s `impl_bound_text`.)
+        if closure_kind {
+            // (An `Fn` bound's text and a closure's kind: later.)
             self.pending("c");
+            return;
+        }
+        // A projection parameter isn't known to be the type (plan
+        // §28.3.5): the bound passed on needs the binding.
+        if pb {
+            let types.Why.Binding(n, got, want) = *wp else { return };
+            let Type.Param(q) = self.g.tys.ty(got) else { return };
+            let qn = self.g.tys.params[q].name.clone();
+            let ws = self.show(want);
+            var d = Diag.error(span, format("`", qn, "` isn't known to be `", ws, "`, which `", who, "` needs (`", n, " = ", ws, "`)"));
+            if let Type.Param(owner) = self.g.tys.ty(t) {
+                let proj_owner = match self.g.tys.params[owner].of {
+                    types.ParamOf.Projection(_) => true,
+                    _ => false,
+                };
+                if !proj_owner {
+                    let text = self.g.inst_text(inst, t);
+                    d = d.help(format("add `", text, "` to `", self.g.tys.params[owner].name, "`'s bound"));
+                }
+            }
+            let bat = self.bound_at(p, self.g.tys.inst_trait(i));
+            self.diags.push(d.note(Some(bat), format("the bound is here")));
             return;
         }
         let it = self.g.inst_text(inst, t);
@@ -20287,6 +20297,9 @@ impl Ck {
         }
         d = d.note(Some(bat), format("the bound is here"));
         if let Some(n) = self.hidden_prelude_note(tr, span) {
+            d = d.note(None, n);
+        }
+        if let Some(n) = self.own_where_note(t) {
             d = d.note(None, n);
         }
         d = match w {
