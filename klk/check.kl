@@ -4518,24 +4518,20 @@ impl Ck {
             self.op_error(op, t, None, span);
             return self.err(span);
         }
-        if !ok && self.user_type(t) {
-            // (A comparison's derive help, an `impl`'s unmet bound's note:
-            // c's.)
-            let ib = match self.g.tys.orderable(t) {
-                Err(types.Why.ImplBound(_, _, _)) => true,
-                _ => false,
-            };
-            if cmp || ib {
-                self.pending("c");
-                return self.err(span);
-            }
-        }
         if !ok && !self.g.tys.is_flexible(t) {
             var d = Diag.error(span, format("operator `", sym, "` can't be applied to ", self.show(t)));
             if !cmp {
                 if let Some(k) = op_index(op) {
                     d = self.op_help(d, OP_NAMES[k], sym, t);
                 }
+            }
+            if let Err(types.Why.ImplBound(i, q, qb)) = self.g.tys.orderable(t) {
+                d = d.note(None, self.impl_bound_text(i, q, qb, t));
+            }
+            // A struct or enum of the program's: it may derive an order.
+            if cmp && self.g.tys.user_impl_of(t, types.PARTIAL_ORD).is_none() && self.derivable_at(t) {
+                let ts = self.show(t);
+                d = d.help(format("to order ", ts, ", derive it: `#[derive(PartialOrd)]`"));
             }
             if !self.g.tys.is_int(t) && cmp {
                 d = d.note(None, format(ORDER_NOTE));
@@ -15407,7 +15403,7 @@ impl Ck {
             types.Why.Bound(_, _) => [],
             types.Why.NoImpl => format(types.a_code(shown[..]), " has no `impl ", self.g.trait_name(b), "`"),
             types.Why.UserEq => format(shown, " has its own `PartialEq`, so it is `Eq` only by `impl Eq for ", shown, " {}`, the program's promise"),
-            types.Why.ImplBound(_, _, _) => [],
+            types.Why.ImplBound(i, q, qb) => self.impl_bound_text(i, q, qb, t),
             types.Why.Binding(n, got, want) => format("its `", n, "` is `", self.show(got), "`, not `", self.show(want), "`"),
             types.Why.BoundInst(_, _) => [],
         }
@@ -19401,5 +19397,81 @@ impl Ck {
             }
         };
         self.diags.push(d);
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: user_ops' comparison errors (check.rs, generic.rs) ----
+
+    /// `impl_bound_text`: what `impl` `i`'s unmet bound (`q: qb`) needs
+    /// of `t`.
+    fn impl_bound_text(var self, i: i64, q: i64, qb: i64, t: i64) -> String {
+        let ps = copy_i64s(self.g.tys.traits.impls[i].params[..]);
+        let args = self.g.tys.head_args(t);
+        var arg = self.g.tys.params[q].name.clone();
+        for k in 0..ps.len {
+            if ps[k] == q && k < args.len {
+                arg = self.show(args[k]);
+            }
+        }
+        var list: [dyn]String = [];
+        for p in ps.iter() {
+            let ws = copy_i64s(self.g.tys.params[*p].written[..]);
+            let pn = self.g.tys.params[*p].name.clone();
+            if ws.len == 0 {
+                list.push(pn);
+            } else {
+                var bs: [dyn]String = [];
+                for b in ws.iter() {
+                    bs.push(self.g.trait_name(*b));
+                }
+                list.push(format(pn, ": ", names.join(bs[..], " + ")));
+            }
+        }
+        let tr = self.g.tys.traits.impls[i].trait_;
+        let it = self.g.tys.traits.impls[i].ty;
+        let head = format("impl<", names.join(list[..], ", "), "> ", self.g.trait_name(tr), " for ", self.show(it));
+        format("its `", head, "` needs `", arg, ": ", self.g.trait_name(qb), "`")
+    }
+
+    /// `derive_fix(t, ..).is_some()`: is `t` a struct or enum the program
+    /// declared, not generic nor a tuple struct, that a derive can be
+    /// added to?
+    fn derivable_at(self, t: i64) -> bool {
+        let (sp, declared) = match self.g.tys.ty(t) {
+            Type.Struct(id) => {
+                let tm = match self.g.tys.structs[id].inst {
+                    Some(x) => x.tm,
+                    None => id,
+                };
+                if tm >= self.g.struct_spans.len {
+                    return false;
+                }
+                (self.g.struct_spans[tm], self.g.tys.structs[tm].tuple || self.g.tys.structs[tm].generic.is_some())
+            }
+            Type.Enum(id) => {
+                let tm = match self.g.tys.enums[id].inst {
+                    Some(x) => x.tm,
+                    None => id,
+                };
+                if tm >= self.g.enum_spans.len {
+                    return false;
+                }
+                (self.g.enum_spans[tm], self.g.tys.enums[tm].generic.is_some())
+            },
+            Type.Tagged(id) => {
+                let tm = match self.g.tys.enums[id].inst {
+                    Some(x) => x.tm,
+                    None => id,
+                };
+                if tm >= self.g.enum_spans.len {
+                    return false;
+                }
+                (self.g.enum_spans[tm], self.g.tys.enums[tm].generic.is_some())
+            },
+            _ => return false,
+        };
+        let m = self.g.mods.at(sp.lo as i64);
+        !declared && !(m < self.g.mods.list.len && self.g.mods.list[m].builtin)
     }
 }
