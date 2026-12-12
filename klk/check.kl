@@ -7043,6 +7043,155 @@ impl Ck {
         Some(self.mk(hir.ExprKind.StructLit(il, vl), st, span))
     }
 
+    /// `slice_method` (sorts.rs): `xs.sort()`, `sort_by(f)`,
+    /// `sort_by_key(f)` (and the `sort_unstable` names) on what lends a
+    /// writable slice, `v.retain(f)` on a `[dyn]T`: a call of lib/slice.kl's
+    /// function. None: not one of these.
+    fn slice_method(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> Option<i64> {
+        let m = format(self.text(name.name));
+        let lf = if m == "sort" || m == "sort_unstable" {
+            "sort"
+        } else if m == "sort_by" || m == "sort_unstable_by" {
+            "sort_by"
+        } else if m == "sort_by_key" || m == "sort_unstable_by_key" {
+            "sort_by_key"
+        } else if m == "retain" {
+            "retain"
+        } else {
+            return None;
+        };
+        let x = self.auto_deref(b);
+        let xt = self.ty_of(x);
+        let elem = match self.g.tys.ty(xt) {
+            Type.Dyn(t) => t,
+            Type.Array(t, _) => if m == "retain" { return None } else { t },
+            Type.Slice(t, View.Raw) => return None,
+            Type.Slice(t, _) => if m == "retain" { return None } else { t },
+            _ => return None,
+        };
+        let fid = self.lib_fn(format("$slice.", lf)[..])?;
+        if self.shared_root(x) {
+            // (`shared_no_view`: SH4b's, as `dyn_method`'s.)
+            return Some(self.pend_args("SH4b", args, span));
+        }
+        // (`T = str` or elements holding views: JD36's exemption from
+        // `targs_ok`'s storable check, plainargs' (R1's c).)
+        if elem == types.STR || self.g.tys.lts_elem(elem) {
+            return Some(self.pend_args("c", args, span));
+        }
+        let place = match self.kind_of(x) {
+            hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => true,
+            _ => false,
+        };
+        let ak = if place { self.place_access(x).kind } else { AccessKind.Temp };
+        let shown = self.show(xt);
+        if lf == "sort" && !self.g.tys.contains_error(elem) && self.g.tys.orderable_total(elem).is_err() {
+            let es = self.show(elem);
+            self.diags.push(Diag.error(name.span, format("`", m, "` orders the elements by `Ord`, and `", es, "` isn't `Ord`"))
+                .help(format("give `sort_by` a comparison (`|a, b| a.key.cmp(&b.key)`), or `sort_by_key` a key that is `Ord`")));
+            self.exprs_none(args);
+            return Some(self.err(span));
+        }
+        let ro_slice = match self.g.tys.ty(xt) {
+            Type.Slice(_, View.Const) => true,
+            _ => false,
+        };
+        let mut_slice = match self.g.tys.ty(xt) {
+            Type.Slice(_, View.Mut) => true,
+            _ => false,
+        };
+        var recv = x;
+        if m == "retain" {
+            match ak {
+                AccessKind.Write => {
+                    let dt = self.g.tys.mk(Type.Dyn(elem));
+                    let pt = self.g.tys.mk(Type.Ptr(dt, View.Mut));
+                    recv = self.mk(hir.ExprKind.AddrOf(x), pt, bspan);
+                }
+                AccessKind.Read => {
+                    self.slice_read_only(x, bspan, m[..], format("read-only (", shown, ")"));
+                    self.exprs_none(args);
+                    return Some(self.err(span));
+                }
+                AccessKind.Temp => {
+                    self.diags.push(Diag.error(bspan, format("`retain` changes the `[dyn]` it is called on, and this ", shown, " is a temporary value")).help(format("put it in a `var` first")));
+                    self.exprs_none(args);
+                    return Some(self.err(span));
+                }
+            }
+        } else if ro_slice {
+            self.slice_read_only(x, bspan, m[..], format("a read-only slice (", shown, ")"));
+            self.exprs_none(args);
+            return Some(self.err(span));
+        } else if !mut_slice {
+            let read = match ak {
+                AccessKind.Read => true,
+                _ => false,
+            };
+            let temp = match ak {
+                AccessKind.Temp => true,
+                _ => false,
+            };
+            if read {
+                self.slice_read_only(x, bspan, m[..], format("read-only (", shown, ")"));
+                self.exprs_none(args);
+                return Some(self.err(span));
+            }
+            if temp && self.g.tys.is_growable(xt) {
+                self.diags.push(Diag.error(bspan, format("`", m, "` on a temporary ", shown, " would sort a value nobody sees again")).help(format("put it in a `var` first")));
+                self.exprs_none(args);
+                return Some(self.err(span));
+            }
+            let st = self.g.tys.mk(Type.Slice(elem, View.Mut));
+            recv = self.mk(hir.ExprKind.Slice(x, None, None, false), st, bspan);
+        }
+        let params = self.g.funcs[fid].params.clone();
+        let ret = self.g.funcs[fid].ret;
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        var pnames: [dyn]String = [];
+        for k in 1..self.g.funcs[fid].param_names.len {
+            pnames.push(self.g.funcs[fid].param_names[k].clone());
+        }
+        var known: [dyn]Option<i64> = [];
+        for _ in 0..gens.len {
+            known.push(None);
+        }
+        known[0] = Some(elem);
+        let what = format("`", m, "`");
+        let Some((targs, rest)) = self.generic_args(fid, params[1..], ret, args, known, expected, what[..], m[..], pnames[..], span) else { return Some(self.err(span)) };
+        let rt = self.subst_all(ret, gens[..], targs[..]);
+        var vals: [dyn]i64 = [];
+        vals.push(recv);
+        for v in rest.iter() {
+            vals.push(*v);
+        }
+        let l = self.hir.list(vals[..]);
+        let tl = self.g.tys.list(targs[..]);
+        let cid = self.call_id();
+        Some(self.mk(hir.ExprKind.Call(fid, tl, l, cid), rt, span))
+    }
+
+    /// `slice_method`'s `read_only`.
+    fn slice_read_only(var self, x: i64, bspan: Span, m: str, why: String) {
+        let what = match self.text_of(bspan) {
+            Some(t) => format(t),
+            None => format("it"),
+        };
+        var d = Diag.error(bspan, format("`", m, "` changes ", if m == "retain" { "the `[dyn]`" } else { "the elements' order" }, ", and `", what, "` is ", why));
+        let ro_slice = match self.g.tys.ty(self.ty_of(x)) {
+            Type.Slice(_, View.Const) => true,
+            _ => false,
+        };
+        if ro_slice {
+            d = d.help(format("give it a writable slice (`[]T`) where it comes from"));
+        } else if let hir.ExprKind.Local(id) = self.kind_of(x) {
+            if !self.f.locals[id].param {
+                d = d.help(format("declare `", what, "` with `var`"));
+            }
+        }
+        self.diags.push(d);
+    }
+
     /// The error of a sequence method: reported, its arguments checked.
     fn seq_fail(var self, d: Diag, args: ast.List, span: Span) -> i64 {
         self.diags.push(d);
@@ -11495,6 +11644,9 @@ impl Ck {
                 // `into_iter`, `iter`, `iter_mut`, `bytes` (SH2d,
                 // iter_for.rs); the rest are d's.
                 if let Some(x) = self.seq_method(b, bspan, m, args, span) {
+                    return x;
+                }
+                if let Some(x) = self.slice_method(b, bspan, m, args, expected, span) {
                     return x;
                 }
                 return self.pend_args("d", args, span);
