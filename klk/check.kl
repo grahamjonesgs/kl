@@ -205,6 +205,9 @@ pub struct Ck {
     /// view admitted there (plainargs.rs, SH2c2b).
     admit_next: Option<i64>,
     admit_live: Option<i64>,
+    /// `form_live`: the parameters of the program's generic struct or enum
+    /// whose literal `infer` checks (a list of `Tys`), G1's type site.
+    form_live: Option<i64>,
 }
 
 /// The methods off the expression recursion's path that LLVM would inline
@@ -622,6 +625,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         lazy_hint: None,
         admit_next: None,
         admit_live: None,
+        form_live: None,
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on },
         take_arg: false,
         union_store: false,
@@ -5484,11 +5488,6 @@ impl Ck {
         }
         var id = id0;
         if self.g.tys.structs[id0].params.len > 0 {
-            if self.g.tys.structs[id0].views {
-                // (`lt2u::mark`, `literal_formable`: R1's c, SH2c2's.)
-                self.pending("c");
-                return self.err(span);
-            }
             let tps = copy_i64s(self.g.tys.structs[id0].params[..]);
             var known: [dyn]Option<i64> = [];
             for _ in 0..tps.len {
@@ -5532,12 +5531,21 @@ impl Ck {
             let what = format("`", self.g.tys.structs[id0].name, "`");
             let st0 = self.g.tys.struct_ty(id0);
             let vl = self.g.tree.list(vals[..]);
-            let Some((targs, xs)) = self.infer(tps[..], tys[..], st0, vl, known, expected, what[..], 0, span) else { return self.err(span) };
+            let live = if lib_name(self.g.tys.structs[id0].name[..]) { None } else { Some(self.g.tys.list(tps[..])) };
+            let saved = self.form_live;
+            self.form_live = live;
+            let r = self.infer(tps[..], tys[..], st0, vl, known, expected, what[..], 0, span);
+            self.form_live = saved;
+            let Some((targs, xs)) = r else { return self.err(span) };
             for j in 0..ks.len {
                 pre[ks[j]] = xs[j];
             }
             let al = self.g.tys.list(targs[..]);
             id = self.g.tys.struct_instance(id0, al);
+            // (G4: marked if it holds a plain view; and G2a on its fields.)
+            let it = self.g.tys.struct_ty(id);
+            self.g.tys.lt2u_mark(it);
+            self.literal_formable(it, span);
         }
         let nf = self.g.tys.structs[id].fields.len;
         var seen: [dyn]bool = [];
@@ -14067,10 +14075,6 @@ impl Ck {
         // the type expected.
         let tps = copy_i64s(self.g.tys.enums[eid].params[..]);
         if tps.len > 0 && has_args == (n > 0) && (!has_args || args.len == n) {
-            if self.g.tys.enums[eid].views {
-                // (`lt2u::mark`, `literal_formable`: R1's c, SH2c2's.)
-                return self.pend_args("c", args, span);
-            }
             let what = format("`", full, "`");
             let ename = format("`", self.g.tys.enums[eid].name, "`");
             var known: [dyn]Option<i64> = [];
@@ -14104,10 +14108,18 @@ impl Ck {
                     }
                 }
             }
-            let Some((targs, xs)) = self.infer(tps[..], fields[..], ty, args, known, expected, what[..], 0, span) else { return self.err(span) };
+            let live = if lib_name(self.g.tys.enums[eid].name[..]) { None } else { Some(self.g.tys.list(tps[..])) };
+            let saved = self.form_live;
+            self.form_live = live;
+            let r = self.infer(tps[..], fields[..], ty, args, known, expected, what[..], 0, span);
+            self.form_live = saved;
+            let Some((targs, xs)) = r else { return self.err(span) };
             let al = self.g.tys.list(targs[..]);
             let inst = self.g.tys.enum_instance(eid, al);
             let ity = if self.g.tys.enums[eid].tagged { self.g.tys.mk(Type.Tagged(inst)) } else { self.g.tys.mk(Type.Enum(inst)) };
+            // (G4; and G2a on its payloads.)
+            self.g.tys.lt2u_mark(ity);
+            self.literal_formable(ity, span);
             var gvals: [dyn]i64 = [];
             for i in 0..xs.len {
                 let want = self.subst_all(fields[i], tps[..], targs[..]);
@@ -15003,6 +15015,10 @@ impl Ck {
                             return false;
                         }
                         admitted = self.admit_own(fid, t, gens, targs, span, &own_done);
+                    } else if self.form_here(gens) && self.g.tys.ro_pva(t) {
+                        // A program's generic struct literal or enum
+                        // variant (G1's type site; its instance is marked).
+                        continue;
                     } else {
                         self.pending("c");
                         return false;
@@ -17586,4 +17602,37 @@ impl Ck {
         }
         self.g.tys.list(out[..])
     }
+}
+
+impl Ck {
+    // ---- SH2c2b: G1's type sites (check.rs `form_live`) ----
+
+    /// Are `gens` the parameters of the literal `infer` checks?
+    fn form_here(var self, gens: []const i64) -> bool {
+        let Some(fl) = self.form_live else { return false };
+        let el = self.g.tys.elems(fl);
+        if el.len != gens.len {
+            return false;
+        }
+        for i in 0..el.len {
+            if el[i] != gens[i] {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// check.rs's `literal_formable`: a marked instance's fields judged as
+    /// if declared for it (G2a).
+    fn literal_formable(var self, t: i64, span: Span) {
+        if let Some(why) = self.g.tys.literal_formable(t) {
+            let shown = self.show(t);
+            self.diags.push(Diag.error(span, why).note(None, format("`", shown, "` is given a plain view here: its fields are judged as if you had declared them for it, as in an instance of a template (G2a, plan §38.37.16)")));
+        }
+    }
+}
+
+/// A library's name (`$iter.Iter`): `starts_with('$')`.
+fn lib_name(n: str) -> bool {
+    n.len > 0 && n[0] == 36
 }
