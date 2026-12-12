@@ -226,6 +226,11 @@ pub struct CkOutlined {
     targs_value: fn(*Ck, i64, ast.List, Option<i64>, Span) -> i64,
     type_path: fn(*Ck, i64, ast.Ident, ast.List, Option<i64>, Span) -> Option<i64>,
     on_value: fn(*Ck, i64, i64, i64, Span, ast.Ident, ast.List, Option<i64>, Span) -> i64,
+    /// (SH2c2b: `trait_unary` and `inherent_const`, kept out of `expr`'s
+    /// frame.)
+    unary_trait: fn(*Ck, ast.UnOp, i64, Span) -> Option<i64>,
+    inh_const: fn(*Ck, i64, ast.Ident, Span) -> Option<i64>,
+    unary_error: fn(*Ck, ast.UnOp, str, i64, Span),
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -633,7 +638,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         form_live: None,
         fn_value_of: None,
         last_admit: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -4296,7 +4301,8 @@ impl Ck {
     fn unary(var self, op: ast.UnOp, x: i64, expected: Option<i64>, span: Span) -> i64 {
         let v = self.expr(x, expected);
         // `-a`, `!a` on a type of the program's (user_ops.rs).
-        if let Some(call) = self.trait_unary(op, v, span) {
+        let tu = self.o.unary_trait;
+        if let Some(call) = tu(self, op, v, span) {
             return call;
         }
         let ty = self.ty_of(v);
@@ -4321,13 +4327,8 @@ impl Ck {
                 ast.UnOp.Neg => "negate",
                 ast.UnOp.Not => "apply `!` to",
             };
-            let d = Diag.error(span, format("cannot ", what, " a value of type ", self.show(ty)));
-            let (tn, sy) = match op {
-                ast.UnOp.Neg => ("Neg", "-"),
-                ast.UnOp.Not => ("Not", "!"),
-            };
-            let d2 = self.op_help(d, tn, sy, ty);
-            self.diags.push(d2);
+            let ue = self.o.unary_error;
+            ue(self, op, what, ty, span);
             return self.err(span);
         }
         self.mk(hir.ExprKind.Unary(op, v), ty, span)
@@ -5013,7 +5014,8 @@ impl Ck {
     /// None: an ordinary value.
     fn type_base(var self, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
         // `Fixed.ONE`: an inherent constant.
-        if let Some(x) = self.inherent_const(base, field, span) {
+        let ic = self.o.inh_const;
+        if let Some(x) = ic(self, base, field, span) {
             return Some(x);
         }
         // `E.<A>.V`, `Self.V` of a generic enum.
@@ -18135,5 +18137,19 @@ impl Ck {
             }
         }
         self.pend_args("c", args, span)
+    }
+}
+
+impl Ck {
+    /// `unary`'s error: main's text, with the help naming `ops.Neg` or
+    /// `ops.Not` (`op_help`).
+    fn unary_error(var self, op: ast.UnOp, what: str, ty: i64, span: Span) {
+        let d = Diag.error(span, format("cannot ", what, " a value of type ", self.show(ty)));
+        let (tn, sy) = match op {
+            ast.UnOp.Neg => ("Neg", "-"),
+            ast.UnOp.Not => ("Not", "!"),
+        };
+        let d2 = self.op_help(d, tn, sy, ty);
+        self.diags.push(d2);
     }
 }
