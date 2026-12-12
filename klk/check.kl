@@ -9158,7 +9158,7 @@ impl Ck {
         for i in 0..out.len {
             let xt = self.ty_of(out[i]);
             let aspan = self.ast_span(self.ids_at(args, i));
-            self.printable(xt, aspan);
+            self.printable(xt, format("`", name, "`")[..], aspan);
             if let Type.Ptr(t, _) = self.g.tys.ty(xt) {
                 if t == types.FORMATTER {
                     self.diags.push(Diag.error(aspan, format("a `Formatter` isn't printed: it is where printing goes, in a `fmt`")).help(format("write to it: `f.write(...)`")));
@@ -9169,13 +9169,13 @@ impl Ck {
         self.mk(hir.ExprKind.Print(l, to), ty, span)
     }
 
-    /// `printable_top`'s bound errors: a type parameter's (c's) or a
-    /// closure's (d's).
-    fn printable(var self, t: i64, span: Span) {
+    /// `printable_top`'s bound errors: a type parameter's (klc's
+    /// `missing_bound`, `what` its text) or a closure's (d's).
+    fn printable(var self, t: i64, what: str, span: Span) {
         match self.g.tys.printable_top(t) {
             Ok(_) => {}
-            Err(types.Why.Bound(_, _)) => self.pending("c"),
-            Err(types.Why.BoundInst(_, _)) => self.pending("c"),
+            Err(types.Why.Bound(q, b)) => self.missing_bound(types.Why.Bound(q, b), what, t, span),
+            Err(types.Why.BoundInst(q, b)) => self.missing_bound(types.Why.BoundInst(q, b), what, t, span),
             Err(types.Why.Closure(_)) => self.pending("d"),
             Err(_) => {}
         }
@@ -10989,7 +10989,7 @@ impl Ck {
                     _ => {
                         let x = self.expr(a, None);
                         let xt = self.ty_of(x);
-                        self.printable(xt, self.ast_span(a));
+                        self.printable(xt, "`append` to a String", self.ast_span(a));
                         vals.push(x);
                     }
                 },
