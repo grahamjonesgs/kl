@@ -17206,6 +17206,10 @@ impl Ck {
         var ok = true;
         let cid = self.call_id();
         let shown = diag.shown_key(hir.shown_msg(self.g.funcs[fid].key[..])[..]);
+        // (klc's sets `admit_live = (fid, cid, targs)` before `targs_ok`;
+        // klk's admissions aren't ported here yet, so a plain view as an
+        // operator's, `[]`'s or `?`'s `From` type argument pends c in
+        // `targs_ok`: SH2c2c's, the SH2c2b built review's MINOR 1.)
         for i in 0..gens.len {
             if i >= targs.len {
                 break;
