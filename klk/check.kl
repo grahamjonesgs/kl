@@ -5102,9 +5102,13 @@ impl Ck {
                 if self.g.tys.enums[eid].params.len == 0 && self.g.funcs[fid].generics.len == 0 {
                     return Some(self.method_value(fid, field, span));
                 }
+            } else if self.g.tys.enums[eid].params.len == 0 && self.text(field.name) != "from_int" {
+                if let Some(x) = self.owner_value(eid * 2 + 1, field, expected, span) {
+                    return Some(x);
+                }
             }
-            // (Other methods, constants, `from_int`, a generic enum's
-            // variants: c's.)
+            // (Other methods, `from_int`, a generic enum's variants and
+            // functions: c's.)
             self.pending("c");
             return Some(self.err(span));
         }
@@ -5125,6 +5129,8 @@ impl Ck {
                     if self.g.funcs[fid].generics.len == 0 {
                         return Some(self.method_value(fid, field, span));
                     }
+                } else if let Some(x) = self.owner_value(sid * 2, field, expected, span) {
+                    return Some(x);
                 }
             }
             self.pending("c");
@@ -19834,4 +19840,48 @@ fn trim_both(s: str) -> str {
         n -= 1;
     }
     t[..n]
+}
+
+
+impl Ck {
+    // ---- SH2c2b: `S.NAME` of a type that isn't generic, without a
+    // function of its own of that name (check.rs, `method_value`) ----
+
+    /// A trait's constant or function of the struct or enum `o` (not
+    /// generic) as a value; a struct's error when it has none. None: an
+    /// enum's (`variant`'s error), c's.
+    fn owner_value(var self, o: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+        let is_struct = o % 2 == 0;
+        let id = o / 2;
+        let st = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
+        if let Some(x) = self.assoc_const(st, field, span) {
+            return Some(x);
+        }
+        if let Some(x) = self.type_trait_value(st, field, expected, span) {
+            return Some(x);
+        }
+        if !is_struct {
+            return None;
+        }
+        let tn = self.g.owner_name(o);
+        let fname = format(self.text(field.name));
+        var fns = self.method_names(o, false, None);
+        let fr = self.method_names(o, true, None);
+        for m in fr.iter() {
+            fns.push(m.clone());
+        }
+        var d = Diag.error(field.span, format("`", tn, "` has no function `", fname, "`"));
+        if fns.len == 0 {
+            d = d.note(None, format("`", tn, "` is a type: `", tn, ".f` names one of its functions, declared in `impl ", tn, " { ... }`"));
+        } else {
+            d = d.note(None, format("its functions are: ", names.join(fns[..], ", ")));
+        }
+        var seen = self.method_names(o, false, Some(field.span));
+        let sr = self.method_names(o, true, Some(field.span));
+        for m in sr.iter() {
+            seen.push(m.clone());
+        }
+        self.diags.push(attrs.did_you_mean(d, fname[..], seen[..]));
+        Some(self.err(span))
+    }
 }
