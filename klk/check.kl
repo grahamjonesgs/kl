@@ -249,6 +249,7 @@ pub struct CkOutlined {
     hint_fill: fn(*Ck, *const Option<TraitHint>, Option<Span>, []const i64, *[dyn]Option<i64>, ast.List, Span) -> bool,
     qualified: fn(*Ck, i64, bool, ast.List, Option<i64>, Span) -> i64,
     binary_error: fn(*Ck, ast.BinOp, str, i64, bool, Span),
+    eq_error: fn(*Ck, str, i64, bool, Span),
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -661,7 +662,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -4487,8 +4488,10 @@ impl Ck {
         if cmp {
             match self.g.tys.orderable(t) {
                 Err(types.Why.Bound(_, _)) => {
-                    // (`missing_bound`: generic.rs, c's.)
-                    self.pending("c");
+                    // `<` on a type parameter needs `PartialOrd`
+                    // (`missing_bound`; outlined: `o`).
+                    let f = self.o.eq_error;
+                    f(self, sym, t, true, span);
                     return self.err(span);
                 }
                 _ => {}
@@ -4707,7 +4710,9 @@ impl Ck {
                 return self.err(span);
             }
             Err(types.Why.Bound(_, _)) | Err(types.Why.ImplBound(_, _, _)) => {
-                self.pending("c");
+                // (Outlined: `o`, a chain's frame.)
+                let f = self.o.eq_error;
+                f(self, sym, at, false, span);
                 return self.err(span);
             }
             _ => {}
@@ -19989,5 +19994,26 @@ impl Ck {
         }
         self.diags.push(d);
         false
+    }
+}
+
+impl Ck {
+    /// `equality`'s error: `==` on a type parameter without `PartialEq`
+    /// (`missing_bound`), or an `impl`'s bounds unmet; `ord`, `binary`'s:
+    /// `<` without `PartialOrd`.
+    fn eq_error(var self, sym: str, at: i64, ord: bool, span: Span) {
+        let r = if ord { self.g.tys.orderable(at) } else { self.g.tys.comparable(at) };
+        match r {
+            Err(types.Why.Bound(q, qb)) => {
+                let what = format("`", sym, "` on two values of type `", self.show(at), "`");
+                self.require(types.Why.Bound(q, qb), what[..], span);
+            }
+            Err(types.Why.ImplBound(i, q, qb)) => {
+                let note = self.impl_bound_text(i, q, qb, at);
+                let shown = self.show(at);
+                self.diags.push(Diag.error(span, format("`", sym, "` can't compare two values of type `", shown, "`: it isn't `PartialEq`")).note(None, note));
+            }
+            _ => {}
+        }
     }
 }
