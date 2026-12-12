@@ -3739,6 +3739,44 @@ decision of 2026-12-09, each with a regression test.
     (c6675fa), with each site mapped to its check.rs function. The line numbers move with KF3-2's
     `only_called`, but every site stays in the same function. klk, tags.py and hirform.py are
     main's. Left for the SH2 stream (tags for an erroneous global's initializer; SH2c2's probes).
+- **KF3's review** (~/.cache/kl-kf3-review/review.md: 0 BLOCKER, 1 MAJOR, 3 MINOR, 3 NIT; the memos
+  sound, the oracle's 10 gaps main's), fixed on branch `kf3-fix`:
+  - **MAJOR 1 and MINOR 1 (KF3-fix-1):** `view_targets` still doubled per level when a cut fell
+    inside the walk: `W<W<...<List>...>>` with `struct List<'a> { s: str, next: Option<box List> }`
+    (`-> str`, 22 levels 8 s), `W<'a, T> { a: T, b: T, l: [0]List }` over a zero-sized leaf (22
+    levels 11.9 s), and a cycle of view structs that each hold the next twice (`S1 { a: S2, b: S2
+    }` ... `S18 { p: *const i64, next: Option<box S1> }`, 1.45 s on main, 2.15 s on KF3, x2 per
+    struct). `view_targets` now keeps each answer with the view structs its walk entered and those
+    it cut below its depth, reused wherever none of the first and all of the second are on the
+    stack. `view_writes`, asked within its walk only to be OR'ed, keeps a per-call `seen` set
+    instead of KF3-1's memo (reachability, as `holds_writable`). All of these take 0.02 s at 22, and
+    the cycle at 20. The suite job gains W over `List`, `WL` over `[0]*const i64` and a cycle of 30,
+    on which KF3's klc times out. **klk:** `view_writes` takes the `seen` set; `view_targets`, once
+    G4 is ported, takes the entered and cut sets.
+  - **MINOR 2 (KF3-fix-2):** KF3-4's help suggested `(*(*p).1).len` for a part viewing a struct,
+    which has no `len`. `.len` is now suggested only for `str`, `String`, `[dyn]T` and arrays. A
+    struct gets a field, a `Copy` one first (`let a = (*(*p).1).n;`), and anything else gets no
+    example. Covered by tests/fail/lt2w_w4_tuple_item.kl's struct case.
+  - **MINOR 3 (main's, open, for a later KF):** a type's generic function as a value with type
+    arguments, `S.mk.<i64>` for `impl S { fn mk<T>(x: T) -> T }`, is refused with two contradictory
+    errors: "type arguments `.<...>` follow a generic function, a generic type or a method", then
+    "can't infer `T` for `S.mk` ... give them: `.<TYPE>`". Rust takes `S::mk::<i64>`.
+    `type_args_value` (generic.rs) resolves only a plain name (`A::Name`), not a type's function.
+    Probes ~/.cache/kl-kf3-review/probes/k2_unsafe_generic_method.kl and the review's text.
+  - **NITs, recorded:**
+    1. For `v.iter_mut().zip(w.iter_mut())` with `*(*p).1 = 5`, KF3-4 names the first writable part
+       (`(*p).0`), not the one written. Naming the part at the span would be better.
+    2. `WT<T> { a: (T, T) }` over a zero-sized leaf is cubic: 41 s at 500 levels (load 5), 15 s
+       at 300 (load 10), 8.7 s at 300 idle. It is bounded by the parser's 512 levels.
+    3. For a type's or module's generic `unsafe fn`, KF3-2's help names the function as a value
+       (`S.mk`, `m.u`) that the program can't write; cosmetic.
+  - **Checks** (kf3-fix e12def8, klc ~/.cache/kl-kf3-tmp/klc-kf3fix-e12def8). cmp against
+    klc-main-c6675fa covered 3,106 programs and 18,624 builds, the review's probes and slow cases
+    included: 0 newly refused, 0 IR differences. The diagnostics differ only in KF3's targets: the
+    earlier list plus the review's k2_unsafe_generic_infer, k3_* and k4_* probes. The k1 probes,
+    g4_20 and ch_18 are identical, and lt2w_s22 is unchanged from KF3. Against KF3's klc, 107
+    nesting, cmpx and review inputs are identical. The release suite passed: 406 unit tests and
+    15,884 suite tests (ir.sums unchanged).
 - **Surveyed, not fixed** (§1h and §2, for "klc bug" texts, crashes and exponential time): nothing
   else small. Left, as KF2 listed them: mono's 1,024-character type-argument limit counts closures'
   names, which hold the file's (the same program compiles or not by its file's name: a fix changes
