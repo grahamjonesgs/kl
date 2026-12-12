@@ -9409,7 +9409,7 @@ impl Ck {
         let mk = hir.IdPair { a: o, b: name.name };
         let fid = match self.g.methods.get(&mk) {
             Some(fp) => *fp,
-            None => return self.pend_args("c", args, span),
+            None => return self.assoc_trait_call(o, name, args, base, expected, span),
         };
         if !self.method_visible(fid, name.span) {
             self.exprs_none(args);
@@ -9514,6 +9514,11 @@ impl Ck {
                 }
                 return None;
             }
+            // (A trait's function of a type that isn't generic:
+            // `assoc_call`'s `type_trait_call`.)
+            if self.g.tys.enums[eid].params.len == 0 {
+                return None;
+            }
             return Some(format("c"));
         }
         if let Some(sp) = self.g.struct_ids.get(&k) {
@@ -9522,7 +9527,7 @@ impl Ck {
             // generic type's, are c's.
             let sid = *sp;
             let mk = hir.IdPair { a: sid * 2, b: m.name };
-            if self.g.methods.get(&mk).is_some() {
+            if self.g.methods.get(&mk).is_some() || self.g.tys.structs[sid].params.len == 0 {
                 return None;
             }
             return Some(format("c"));
@@ -18107,5 +18112,28 @@ impl Ck {
             d = d.help(format("implement `", assign, "` for `", shown, "`, or write `p = p ", sym, " v`"));
         }
         self.diags.push(d);
+    }
+}
+
+impl Ck {
+    /// `assoc_call` of a function the type hasn't: a trait's function of a
+    /// type that isn't generic (`Square.unit()`, `Fx.from(3)`, milestone
+    /// W); a generic type's (`bare_generic_trait_call`) and the error
+    /// (`method_value`'s, with `method_names`) are c's.
+    fn assoc_trait_call(var self, o: i64, name: ast.Ident, args: ast.List, base: i64, expected: Option<i64>, span: Span) -> i64 {
+        let is_struct = o % 2 == 0;
+        let id = o / 2;
+        let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
+        let written = match self.ast_kind(base) {
+            ast.ExprKind.TypeArgs(_, _) => true,
+            _ => false,
+        };
+        if np == 0 && !written {
+            let st = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
+            if let Some(x) = self.type_trait_call(st, name, args, expected, span) {
+                return x;
+            }
+        }
+        self.pend_args("c", args, span)
     }
 }
