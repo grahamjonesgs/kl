@@ -1034,34 +1034,80 @@ def mono_tables(text, n_f, n_s, n_e):
     return reached, impls
 
 
+def paren_at(t, i):
+    """The balanced `(...)` starting at `t[i]` (`t[i] == '('`), skipping
+    string literals."""
+    d, j, n = 0, i, len(t)
+    while j < n:
+        c = t[j]
+        if c == '"':
+            j += 1
+            while j < n and t[j] != '"':
+                j += 2 if t[j] == '\\' else 1
+        elif c == '(':
+            d += 1
+        elif c == ')':
+            d -= 1
+            if d == 0:
+                return t[i:j + 1]
+        j += 1
+    return t[i:]
+
+
+EXPR_TY = re.compile(r'\([A-Z]\w* :(.*?) @\d+-\d+')
+
+
 def dyn_made(text, n_f, pending_keys):
-    """The keys klc's D reaches from a vtable's slots and from the functions
-    klk left pending (their trait objects' nodes), through calls,
-    function values and the helper `impl`s of the types their bodies
-    name: what klc's SH4b parts make."""
+    """The keys klc's D makes through trait objects (SH4b's parts): from
+    each vtable's slots, the instances whose type arguments hold a trait
+    object, and the functions a pending function's `dyn` nodes (`DynCall`,
+    `Unsize` and their operands) name, through
+    calls, function values and the helper `impl`s of the types of their
+    expressions (an `impl-fn`'s type, or a type holding it, as some
+    expression's type)."""
     fns, _ = raw_sections(text)
     key_of = {fid: keyed_name(text, n_f, fid) for fid in fns}
     id_of = {v: k for k, v in key_of.items()}
-    edges = {}
-    for fid, sec in fns.items():
-        body = sec.split('\n', 1)[1] if '\n' in sec else ''
-        body = re.sub(r'^  inst F\d+ ', '  inst ', body, flags=re.M)
-        edges[fid] = {int(x) for x in re.findall(r'\bF(\d+)\b', body)}
+
+    def body(fid):
+        sec = fns[fid]
+        b = sec.split('\n', 1)[1] if '\n' in sec else ''
+        return re.sub(r'^  inst F\d+ ', '  inst ', b, flags=re.M)
     impl_fns = [(ty, int(f)) for ty, f in re.findall(r'^impl-fn R\d+ \d+ (.*) F(\d+)$', text, re.M)]
     roots = set()
     for m in re.finditer(r'^vtable .* slots \[(.*?)\]', text, re.M):
         roots |= {int(x) for x in re.findall(r'\((\d+)', m.group(1))}
-    roots |= {id_of[k] for k in pending_keys if k in id_of}
+    # (A pending function's own `dyn` nodes, not the whole function.)
+    work = []
+    for k in pending_keys:
+        if k in id_of:
+            b = body(id_of[k])
+            for m in re.finditer(r'\((DynCall|Unsize) ', b):
+                work.append(paren_at(b, m.start()))
+    for w in work:
+        roots |= {int(x) for x in re.findall(r'\bF(\d+)\b', w)}
+    # (An instance whose type arguments hold a trait object: a method of a
+    # `dyn` receiver forwarded, or a generic call given one.)
+    roots |= {fid for fid, k in key_of.items() if fid >= n_f and ' dyn ' in k}
     seen, todo = set(), list(roots)
-    while todo:
+    texts = list(work)
+    while todo or texts:
+        while texts:
+            t = texts.pop()
+            tys = EXPR_TY.findall(t)
+            for ty, f in impl_fns:
+                pat = re.compile(r'(?<![\w\]])' + re.escape(ty) + r'(?![\w<])')
+                if f not in seen and any(x == ty or pat.search(x) for x in tys):
+                    todo.append(f)
+        if not todo:
+            break
         x = todo.pop()
         if x in seen or x not in fns:
             continue
         seen.add(x)
-        todo += list(edges.get(x, ()))
-        for ty, f in impl_fns:
-            if f not in seen and re.search(r'(?<![\w\]])' + re.escape(ty) + r'(?!\w)', fns[x]):
-                todo.append(f)
+        b = body(x)
+        todo += [int(y) for y in re.findall(r'\bF(\d+)\b', b)]
+        texts.append(b)
     return {key_of[x] for x in seen}
 
 

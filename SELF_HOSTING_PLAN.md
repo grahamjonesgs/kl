@@ -1806,3 +1806,15 @@ is fixed. The fixes are on branch `sh3c-fix`, from 984f142 with main d7a5bd8 mer
     - on its own dump: identical, 0 of 1,955,161 allocations outstanding, 1.1 s, 381 MB;
     - through the gate on 1 in 11 with seeds: differ 0, 327 leak checks clean.
   - `klc test klk/main.kl`: 21 passed. `klc fmt --check klk`: clean. klc's release suites: 406 unit tests and 15,868 suite checks passed.
+- **The fix check** (~/.cache/kl-sh3c-review/review.md, "fix check"): 0 BLOCKER, 0 MAJOR, 1 MINOR,
+  1 NIT; mergeable. Both were fixed on sh3 after the merge, in the gate only:
+  - **MINOR F1:** `dyn_made` started at every pending function, which in most programs is `main`, so
+    nearly every instance was excused. Mutant pendhelper2 (no helper `impl`s once anything is
+    pending) passed. It now starts only at what klc's SH4b parts make:
+    - each vtable's slots;
+    - the functions a pending function's `dyn` nodes (`DynCall`, `Unsize` and their operands) name;
+    - instances whose type arguments hold a trait object.
+    pendhelper2 now fails on the fix check's probe, sh3c_fx_dynhelper (added to stage-edge), with
+    3 instances klk lacks. The 196 programs that name `dyn` are all equal.
+  - **NIT F1:** a helper `impl` is followed only when its type is, or is part of, the type of an
+    expression in what was reached, not when its text appears anywhere in the body.
