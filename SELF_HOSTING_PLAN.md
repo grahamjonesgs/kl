@@ -1818,3 +1818,89 @@ is fixed. The fixes are on branch `sh3c-fix`, from 984f142 with main d7a5bd8 mer
     3 instances klk lacks. The 196 programs that name `dyn` are all equal.
   - **NIT F1:** a helper `impl` is followed only when its type is, or is part of, the type of an
     expression in what was reached, not when its text appears anywhere in the body.
+
+## 26. SH3e-1 as built: `klk build`, the pipeline joined (2026-12-12)
+
+Branch `sh3`, after main 67f17d8 (SH2b2's follow-ups, SH2c1) was merged (e4f2061) and the SH3c fix
+check's MINOR F1 and NIT F1 were fixed (§25, 1d0cf7c). klk only; klc untouched.
+
+- **What it is:** `klk build [--target T] [--mmio M] [--libdir DIR] --emit-ll [-o OUT] FILE` runs klk's
+  own passes end to end: the front end and the checker (SH1, SH2, as `klk dump-hir`), a **bridge** to
+  hook B, then the drops (SH3b), mono (SH3c) and the lowering (SH3d), and writes the IR. klk/pipeline.kl
+  (≈ 620 lines); main.kl dispatches `build`. `--dump-at B|C|D` prints the raw dump at that hook instead
+  (hirio's format, without klc's tail); `--keep-going` runs every stage past what is pending and
+  reports how far the program gets (never IR). driver.rs's clang and lld steps (`build.kl`) and
+  `cheader` are still SH3e's; without `--emit-ll` klk build says so.
+- **The bridge** is check.rs's bookkeeping between hooks A and B (lines 440–515): the functions by
+  id; the globals; `main`, and **`main_wrapper`** (`main$` for `fn main() -> Result`, ported, 16 of
+  16 such programs identical); the **tests** list (a test returning a `Result` needs `test_wrapper`,
+  not ported: refused); `lazy`; `drop_hidden`; the texts; `t_outlives`; `last_call_id`; the type
+  spans; `f8`; the regions; and the expansive-cycle test's edges (`static_edges`) and `may_grow`
+  (mono.kl's `may_grow_of`, through `mono.static_may_grow`).
+- **Refusals** (exit 3, no IR, `klk build: pending STAGE REASON (N)` lines on stderr):
+  - `check c|d|SH4b`: a function of the program's own that the checker left pending (its step), or
+    a pending library function that mono reaches (an instance of one counts);
+  - `check SH4b`: a function whose signature or locals hold an error type (a trait object in klk's
+    checker), and handlers;
+  - `check global-*`: a global the checker left pending;
+  - `bridge assoc-values` (klk's checker doesn't check associated constants' values yet),
+    `bridge sh5-f8` (f8walk.rs's records feed the drops: SH5), `bridge test-wrapper`,
+    `bridge c-library`, `bridge expansion-error` (generic.rs's error, a growing cycle of decided edges);
+  - `drops sh5-*`, `mono sh4b-dyn` and the like, `lower sh4b`: a stage's pending;
+  - `mono sh2d-expansion`: more than 20,000 instances (below).
+- **Decisions (decided by Claude, for Graham to review):**
+  - **E1, a pending generic library function stands in, bodiless.** Every program loads the
+    built-in libraries, and the checker leaves 8 of their functions pending today (`Iterator::sum`/
+    `product`/`max`/`min`: c; `iter.sum_of` and three more: d), so a rule "anything pending refuses"
+    would refuse every program. Instead such a function becomes a bodiless `Intrinsic` stand-in with
+    its signature (as the trait stubs), and the program is refused if mono reaches it or an instance
+    of it. Only a built-in library's **generic** function may stand in: klc builds the libraries, so
+    they have no diagnostics to lose, and the instances a generic body makes are generic, which the
+    lowering doesn't define. A non-generic one's are concrete, and the lowering defines every concrete
+    type: the first full gate found tests/run/fixed_print_ties (fixed.kl's pending `try_from` makes
+    `Option<fixed.Fixed>`, and klc's IR has its type definition), so a pending non-generic library
+    function refuses. The B dump still differs (the generic instances the pending bodies made, and
+    the ids after them); the IR doesn't (the gate). A function of the program's own that is pending
+    refuses the program (its diagnostics are unknown).
+  - **E2, klk build accepts a superset of what klc accepts until SH2d and SH5.** klc's checks between
+    hooks A and B that only refuse (callonly/viewparams/`mixed_in`, `linux_library_uses`,
+    `recursive_views`, `contexts`), the borrow and own checks (SH5), and the expansion edges klk's
+    checker doesn't record yet (traits.rs `operation_edges`, SH2d's row 6) are not run, so klk build
+    gives IR for some programs klc refuses (measured below: tests/fail programs and the guide's
+    `fail` blocks, almost all SH5's view and move errors; two are `private_in_public`'s, an item pass
+    klk's checker doesn't run yet: tests/fail/modules_private_type, traits_private). Its IR is
+    compared only where klc builds.
+  - **E3, mono's instance cap in klk build.** Without `operation_edges`, `may_grow` can miss a
+    recursion klc's budget stops (tests/fail gtraits_budget, gtraits_recursion_branch ran klk for
+    minutes). klk build caps mono at 20,000 instances and refuses past it (`mono sh2d-expansion`);
+    klk itself makes far fewer. The cap goes when SH2d brings the edges. (`klk stage mono` has no cap.)
+  - **E4, no B-dump gate yet.** `--dump-at B` exists, but while library functions pend, every B dump
+    differs from klc's in their bodies and the ids after them. The IR gate is the oracle now; B, C and
+    D equality become the gate once nothing pends (SH3e's exit).
+- **The gate:** `klk/tools/stages.py build --klk KLK [--guide DIR]`: `klc build --emit-ll` and
+  `klk build --emit-ll` on the corpus (cmp.py's programs at their targets, the guide's); where both
+  give IR it must be byte-identical; where klk refuses, the reasons are counted; klk must not fail
+  where klc builds (one known failure listed in `BUILD_KNOWN`, below). `--test` and `--lib` programs
+  are not klk build's.
+- **Gate result** (`stages.py build`, full corpus and guide, all targets, 70631df; 6,127 programs ×
+  targets, ≈ 20 minutes under the oracle lock):
+  - **byte-identical IR: 2,119**; differ 0; klk failed 0 (1 known, below); timed out 0;
+  - klk refused 2,099. By first reason: check d 1,031, check c 459, check SH4b 415, bridge sh5-f8
+    105, check global-SH4b 42, lower sh4b 20, bridge assoc-values 18, check global-d 6, global-c 3;
+  - klc refuses: both 1,330; klk builds 519 (E2: tests/fail 422, the guide's 97);
+  - not klk build's (`--test`, `--lib`) 59.
+  - The first full run (44bbb57) had 2,276 identical, 3 differ (fixed_print_ties on three targets,
+    E1) and 2 failures (chain6000, deep6000: klk's checker on 8 MB of stack); both fixed in 70631df,
+    which refuses the programs with a pending non-generic library function (157 fewer identical).
+- **klk on itself** (klk/main.kl, 3,274 functions at hook A, x86_64-linux and klausscpu-linux alike):
+  refused at the checker: 341 functions pending d and 81 pending c. With `--keep-going`: 123 d and 34 c
+  of them (or their instances) are reached; the drops and mono leave nothing else pending; the
+  lowering pends only the 122 reached stand-ins. So klk builds itself once SH2c2 and SH2d leave
+  nothing pending, unless their bodies bring something new (dyn: SH4b); 0.9 s and 104 MB to there.
+- **Known:** stage-edge's chain16384 (`// stack: 64`): klk's checker recurses past the 64 MB stack
+  on the 16,384-long method chain (`klk dump-hir` too; with 256 MB, klk build's IR is byte-identical
+  to klc's). The oracle's corpus doesn't hold it; for SH2. (The gate gives klk build 64 MB, klc's
+  checking thread's, as the oracle does; chain6000 and deep6000 need more than 8 MB.)
+- **Left for SH3e:** build.kl (clang/lld, runtime defines, temp dir, `-lm`, bare metal), cheader
+  (`--lib`), `test_wrapper` and `klk test`, assoc values in the bridge once the checker checks them,
+  and the B/C/D dump gate.
