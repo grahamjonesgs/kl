@@ -1022,8 +1022,11 @@ blocks.
   (`I: It<Item = T>` with `I` known gives `T`).
 - **SH2c2-2:** a view struct's own `impl`'s method (`vs_self`; `resolved_fn`); `Trait.m(...)`
   (`trait_path_call`: its "no method", `Fn.call`, `Drop.drop` and "can't infer `Self`" messages);
-  `T.m(...)`, `Self.m(...)`, `i64.m(...)`, `bool`/`String`/`f64` (`self_type_expr`,
-  `type_trait_call`, and "... has no function `m` here").
+  `T.m(...)`, `Self.m(...)` (a type parameter's or a built-in type's `Self`), `i64.m(...)`,
+  `bool`/`String`/`f64` (`self_type_expr`, `type_trait_call`, and "... has no function `m`
+  here"). *(Review MINOR 3: a trait function of a struct or enum named by its type,
+  `Square.unit()` or `Self.m()` in a struct's `impl`, still pended at `path_pend`; SH2c2b-9 sends
+  the non-generic ones to `type_trait_call`, §17.)*
 - **SH2c2-3:** generic traits' candidates (`trait_hint_for`, `lazy_hint` for `Trait.m(...)`): an
   integer literal for an open trait parameter, the one candidate that fits, and the two "can't
   tell which `impl ...` this is" messages; `resolved_fn` of built-in and generic traits; the
@@ -1034,16 +1037,20 @@ blocks.
   (5.6 KB at SH2c2-3; 4.4 KB at 9a6392d). They are called through function values now
   (`CkOutlined`, lower.kl's `Outlined`: Kl has no `noinline`, §1h 38), and `path_call` is split
   at its receiver: the head evaluates it, the rest (`path_call_on`) is called through `o`. A level
-  is `call` 1,608 B + `expr` 2,792 B; cm12000 passes on 56 MB. (`expr` stayed at 2,792 B in every
-  arrangement tried, from 824 B at 9a6392d: LLVM's choices across ~250 surviving `Ck` functions;
-  left for SH4's frame work, decided by Claude, for Graham to review.)
+  is `call` 1,608 B + `expr` 2,792 B; cm12000 passes on 56 MB. *(Corrected by the built review:
+  `expr` 2,792 B and `infer` 3,224 B made 15,000-term `+` and 12,000-link `as` chains overflow 64
+  MB, which klc and 9a6392d take (MAJOR 1; the "left for SH4" decision is overturned). Fixed in
+  SH2c2a-fix-1: `expr` 184 B, `infer` 1,416 B, chains of 16,384 pass, §17. The review's MINOR 1
+  found CkOutlined did nothing, but its mutants kept the initialiser; what keeps a method out of
+  line is that its address is taken, and removing the entries does grow `call`, `expr_rest`,
+  `field` and `unary` (measured in fix-1), so CkOutlined stays.)*
 - **Decisions for Graham** (decided by Claude, for Graham to review):
   - the split above, with `BUILT = 'c'` at SH2c2b's end;
   - a generic trait's `Trait.<A>.m(...)` (`trait_path_call_with`), the `ambiguous` message (two
     candidates) and a trait object as `Trait.m`'s first argument (SH4b) still pend;
-  - `infer`'s hint is unpacked into a struct with a `has` flag (`HintIn`): matching on the
-    `Option<TraitHint>` local would move it (Kl: no `if let Some(h) = &opt`; the match
-    dereferences only values, not views of an `Option`).
+  - ~~`infer`'s hint is unpacked into a struct with a `has` flag (`HintIn`)~~: rejected by the
+    review (MINOR 5): `*p` of a view of the `Option` matches without moving; HintIn removed in
+    SH2c2a-fix-1.
 - **Left for SH2c2b** (the tracing build's decisive c sites over tests/run and tests/fail, 438 in
   all, from 752 at SH2c1): R1's admissions, `storable_arg` type arguments in `targs_ok` (164);
   a function's own `where` (`push_local_bounds`, `local_param_copies`, `hir::retype`: 36); a
@@ -1051,11 +1058,12 @@ blocks.
   `method_value`, `trait_path_value`, `type_trait_value`: 30 + 8); lib/slice.kl's generic helpers
   on `dyn` elements (34); user_ops.rs (operators, `Index`, `==` with a user `PartialEq`, compound
   assignment: 20 + 19 + 6 + ...); a generic or trait function of a struct called bare
-  (`bare_generic_trait`: 21); a type parameter's missing bound and an `impl`'s unmet bound at a
+  (`bare_generic_trait`: 21; *review MINOR 3: really "a trait function of a struct or enum named
+  by its type, `Square.unit()`, `Self.m()` in a struct's `impl`: `assoc_self`"*); a type parameter's missing bound and an `impl`'s unmet bound at a
   method call (12); `method_names` in a field's message (10); `j_temp` (6); qualified paths
   (`<T as Tr>.f`); `into_by_rule`; the expansion edges (`call_edges`, `trait_edges`); and NIT 1's
   `same_param_of` and `generic_head`.
-- **Kl limits:** OPEN_ITEMS §1h item 45 (the `Option` match above).
+- **Kl limits:** OPEN_ITEMS §1h item 45 (`&opt` as a match's scrutinee; corrected by the review).
 - **The oracle at SH2c2-4** (`--coverage-exit`, all forms): 58,005 comparisons, all equal; hir
   780,965 functions the same, 0 differ, **0 pending wrongly**; pending SH4b 1,423, c 19,489,
   d 89,915 (at 9a6392d: 755,950 the same, c 46,697, d 87,723: 25,000 more functions are compared,
