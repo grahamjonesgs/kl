@@ -685,6 +685,84 @@ def lower(a):
     return 1 if bad else 0
 
 
+def build(a):
+    """`klk build --emit-ll` (SH3's pipeline join, SELF_HOSTING_PLAN §26)
+    against `klc build --emit-ll` on each program and target: where both
+    give IR it must be byte-identical; where klk refuses (exit 3) its
+    `pending STAGE REASON` lines are counted; klk must not fail (exit 1)
+    where klc builds. `--test` and `--lib` programs are not klk build's
+    (no `--test`, no C header yet)."""
+    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    if a.guide and not a.files:
+        jobs += guide(REPO, a.guide)
+    jobs = jobs[::a.every]
+    tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-build-{os.getpid()}')
+    os.makedirs(tmp, exist_ok=True)
+
+    def one(k):
+        p, o = jobs[k]
+        if '--test' in o or '--lib' in o:
+            return k, 'not klk build\'s (--test, --lib)', None
+        cwd = os.path.dirname(p)
+        try:
+            r = subprocess.run([a.klc, 'build', os.path.basename(p), '--emit-ll', '-o', '-'] + o, cwd=cwd,
+                               capture_output=True, timeout=300, preexec_fn=limit)
+        except subprocess.TimeoutExpired:
+            return k, 'klc timed out', None
+        try:
+            q = subprocess.run([a.klk, 'build', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
+                               + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=klk_limit(p))
+        except subprocess.TimeoutExpired:
+            return k, 'klk timed out', None
+        why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', q.stderr.decode(errors='replace'), re.M)
+        if r.returncode != 0:
+            if q.returncode == 0:
+                return k, 'klc refuses, klk builds (checks not ported)', None
+            return k, 'both refuse', None
+        if q.returncode == 3 and why:
+            return k, 'refused', why
+        if q.returncode != 0:
+            return k, 'klk failed', q.stderr[-400:]
+        if q.stdout == r.stdout:
+            return k, 'identical', None
+        if a.keep:
+            b = os.path.join(tmp, f'{k}_' + os.path.basename(p))
+            open(b + '.klc.ll', 'wb').write(r.stdout)
+            open(b + '.klk.ll', 'wb').write(q.stdout)
+        errs, _ = check_ir(r.stdout.decode(errors='replace'), q.stdout.decode(errors='replace'))
+        return k, 'differ', errs[:6]
+
+    tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for k, what, x in ex.map(one, range(len(jobs))):
+            tally[what] += 1
+            if what == 'refused':
+                first[f'{x[0][0]} {x[0][1]}'] += 1
+                for st, rs, n in x:
+                    reasons[f'{st} {rs}'] += 1
+            elif what in ('klk failed', 'differ', 'klk timed out'):
+                bad.append((jobs[k], what, x))
+    print(f'{len(jobs)} programs x targets: byte-identical {tally["identical"]}, differ {tally["differ"]}, '
+          f'klk refused {tally["refused"]}, klk failed {tally["klk failed"]}, klk timed out {tally["klk timed out"]}; '
+          f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds (checks not ported)"]}; '
+          f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
+    print('  refused, first reason: ' + ', '.join(f'{k} {v}' for k, v in first.most_common()))
+    print('  refused, every reason (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
+    for (p, o), what, x in bad[:a.max_show]:
+        print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
+        if isinstance(x, list):
+            for e in x:
+                print('      ', str(e)[:300])
+        else:
+            print('      ', str(x)[:300])
+    if not a.keep:
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
+    return 1 if bad else 0
+
+
 def f8r9(a):
     tot_f, tot_r, tot_n = 0, 0, 0
     for f in a.files:
@@ -1716,6 +1794,15 @@ def main():
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('build')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--keep', metavar='DIR')
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -1735,7 +1822,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build}[a.cmd](a))
 
 
 if __name__ == '__main__':
