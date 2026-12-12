@@ -15137,6 +15137,9 @@ impl Ck {
                     // A program's generic struct literal or enum
                     // variant (G1's type site; its instance is marked).
                     continue;
+                } else if self.form_here(gens) {
+                    // (A writable view in one: U's refusal, `type_arg_ok`
+                    // below, as klc's; the SH2c2b built review's MINOR 1.)
                 } else {
                     self.pending("c");
                     return false;
