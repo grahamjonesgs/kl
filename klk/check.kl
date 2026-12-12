@@ -294,7 +294,15 @@ impl Ck {
             self.enter(format("fn ", key));
             let from = self.diags.list.len;
             self.f = new_fs(self.g.funcs[id].ret);
+            // (Its `where` on its trait's `Self.Item`: in force here only.)
+            let saved = self.g.push_local_bounds(id);
             var hf = self.func(f, id);
+            self.g.pop_local_bounds(saved);
+            // (And for every later pass: the body's own copies of those
+            // parameters.)
+            if self.g.funcs[id].local_bounds.len > 0 {
+                self.own_where_copies(&hf, id, f.name.span);
+            }
             hf.regions = self.g.funcs[id].regions;
             if self.pended() {
                 // (Its diagnostics are klc's to compare only when it is
@@ -377,11 +385,6 @@ impl Ck {
         let sp = self.sig_pend(id);
         if sp != types.Pend.No {
             self.pending(pend_step(sp));
-        }
-        if self.g.funcs[id].local_bounds.len > 0 {
-            // (`push_local_bounds`, `local_param_copies`: a function's own
-            // `where` on a shared parameter, c's.)
-            self.pending("c");
         }
         self.f.scopes.push(collections.HashMap.new());
         var params: [dyn]i64 = [];
@@ -17377,4 +17380,210 @@ fn before_lt(s: str) -> String {
         }
     }
     format(s)
+}
+
+impl Ck {
+    // ---- SH2c2b: a function's own `where` (names/traits.rs, hir.rs) ----
+
+    /// check.rs after a body with local bounds: `local_param_copies`, then
+    /// `hir::retype` with them (a type they can't give: klc's error).
+    fn own_where_copies(var self, hf: *Func, id: i64, at: Span) {
+        let map = self.local_param_copies(id);
+        if self.pended() {
+            return;
+        }
+        var xs: [dyn]i64 = [];
+        var bs: [dyn]i64 = [];
+        self.walk_body(hf.body, &xs, &bs);
+        let before = self.error_types(hf, xs[..]);
+        self.retype(hf, map[..], xs[..], bs[..]);
+        if self.error_types(hf, xs[..]) > before {
+            let n = hir.shown_msg(self.g.funcs[id].key[..]);
+            self.diags.push(Diag.error(at, format("klc bug: a type in `", n, "` can't be worked out with its own `where`")));
+        }
+    }
+
+    /// `local_param_copies`: a parameter of its own for each shared
+    /// projection function `id`'s `where` bounds, with those bounds, and
+    /// for their projections to any depth; the substitution.
+    fn local_param_copies(var self, id: i64) -> [dyn]Sub {
+        var map: [dyn]Sub = [];
+        let lb = self.g.funcs[id].local_bounds.clone();
+        let bd = self.g.bounded_defs(lb[..]);
+        for k in 0..bd.len {
+            var pd = bd[k].d.clone();
+            pd.copy_of = Some(bd[k].p);
+            let q = self.g.tys.params.len;
+            self.g.tys.params.push(pd);
+            let qt = self.g.tys.param(q);
+            map.push(Sub { p: bd[k].p, t: qt });
+        }
+        // (The shared parameters' own projections, found once by owner.)
+        let n0 = self.g.tys.params.len;
+        var k = 0;
+        while k < map.len {
+            let p = map[k].p;
+            let copy = map[k].t;
+            for r in 0..n0 {
+                if self.g.tys.params[r].copy_of.is_some() {
+                    continue;
+                }
+                let Some(pj) = self.g.tys.params[r].proj else { continue };
+                let owned = match self.g.tys.ty(pj.owner) {
+                    Type.Param(o) => o == p,
+                    _ => false,
+                };
+                if !owned {
+                    continue;
+                }
+                var seen = false;
+                for x in map.iter() {
+                    if x.p == r {
+                        seen = true;
+                    }
+                }
+                if seen {
+                    continue;
+                }
+                var pd = self.g.tys.params[r].clone();
+                pd.proj = Some(types.Proj { owner: copy, inst: pj.inst, k: pj.k });
+                pd.copy_of = Some(r);
+                let q = self.g.tys.params.len;
+                self.g.tys.params.push(pd);
+                let qt = self.g.tys.param(q);
+                map.push(Sub { p: r, t: qt });
+            }
+            k += 1;
+        }
+        // (A copy of a projection whose owner was copied too is owned by
+        // the owner's copy.)
+        for i in 0..map.len {
+            let Type.Param(c) = self.g.tys.ty(map[i].t) else { continue };
+            let Some(pj) = self.g.tys.params[c].proj else { continue };
+            let Type.Param(o) = self.g.tys.ty(pj.owner) else { continue };
+            for x in map.iter() {
+                if x.p == o {
+                    self.g.tys.params[c].proj = Some(types.Proj { owner: x.t, inst: pj.inst, k: pj.k });
+                    break;
+                }
+            }
+        }
+        map
+    }
+
+    /// The expressions and blocks of a body, as mono.rs's
+    /// `walk_block_mut` visits them (not closures' bodies, their own).
+    fn walk_body(self, b: i64, xs: *[dyn]i64, bs: *[dyn]i64) {
+        bs.push(b);
+        let sl = self.hir.blocks[b].stmts;
+        for i in 0..sl.len {
+            self.walk_stmt(self.hir.ids[sl.start + i], xs, bs);
+        }
+        if let Some(t) = self.hir.blocks[b].tail {
+            self.walk_x(t, xs, bs);
+        }
+    }
+
+    fn walk_stmt(self, s: i64, xs: *[dyn]i64, bs: *[dyn]i64) {
+        match self.hir.stmts[s] {
+            hir.Stmt.Let(_, x) => self.walk_x(x, xs, bs),
+            hir.Stmt.Expr(x) => self.walk_x(x, xs, bs),
+            hir.Stmt.Assign(p, x, _) => {
+                self.walk_x(p, xs, bs);
+                self.walk_x(x, xs, bs);
+            },
+            hir.Stmt.CompoundAssign(_, p, x) => {
+                self.walk_x(p, xs, bs);
+                self.walk_x(x, xs, bs);
+            },
+            hir.Stmt.Defer(d) => self.walk_stmt(d, xs, bs),
+        }
+    }
+
+    fn walk_x(self, e: i64, xs: *[dyn]i64, bs: *[dyn]i64) {
+        var kids: [dyn]i64 = [];
+        var isb: [dyn]bool = [];
+        self.hir.children(e, &kids, &isb);
+        for i in 0..kids.len {
+            if isb[i] {
+                self.walk_body(kids[i], xs, bs);
+            } else {
+                self.walk_x(kids[i], xs, bs);
+            }
+        }
+        xs.push(e);
+    }
+
+    /// `hir::error_types`: how many locals and expressions have a type
+    /// holding the error type.
+    fn error_types(self, hf: *const Func, xs: []const i64) -> i64 {
+        var n = 0;
+        for l in hf.locals.iter() {
+            if self.g.tys.contains_error(l.ty) {
+                n += 1;
+            }
+        }
+        for x in xs {
+            if self.g.tys.contains_error(self.hir.exprs[x].ty) {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// `hir::retype`: the parameters `map` substituted in every type of
+    /// the function: its locals, its result, each expression's and
+    /// block's type, calls' type arguments, variants' enums.
+    fn retype(var self, hf: *Func, map: []const Sub, xs: []const i64, bs: []const i64) {
+        if map.len == 0 {
+            return;
+        }
+        for i in 0..hf.locals.len {
+            hf.locals[i].ty = self.g.tys.subst(hf.locals[i].ty, map);
+        }
+        hf.ret = self.g.tys.subst(hf.ret, map);
+        for b in bs {
+            let bt = self.hir.blocks[b].ty;
+            self.hir.blocks[b].ty = self.g.tys.subst(bt, map);
+        }
+        for x in xs {
+            let et = self.hir.exprs[x].ty;
+            self.hir.exprs[x].ty = self.g.tys.subst(et, map);
+            match self.hir.exprs[x].kind {
+                hir.ExprKind.Call(f, ts, vs, c) => {
+                    let t2 = self.subst_list(ts, map);
+                    self.hir.exprs[x].kind = hir.ExprKind.Call(f, t2, vs, c);
+                }
+                hir.ExprKind.FuncRef(f, ts) => {
+                    let t2 = self.subst_list(ts, map);
+                    self.hir.exprs[x].kind = hir.ExprKind.FuncRef(f, t2);
+                }
+                hir.ExprKind.AssocConst(a, ts, c) => {
+                    let t2 = self.subst_list(ts, map);
+                    self.hir.exprs[x].kind = hir.ExprKind.AssocConst(a, t2, c);
+                }
+                hir.ExprKind.LayoutOf(o, t, c) => {
+                    let t2 = self.g.tys.subst(t, map);
+                    self.hir.exprs[x].kind = hir.ExprKind.LayoutOf(o, t2, c);
+                }
+                hir.ExprKind.Variant(eid, v, vs) => {
+                    let et2 = self.g.tys.enum_ty(eid);
+                    let st = self.g.tys.subst(et2, map);
+                    if let Some(id2) = self.g.tys.enum_id(st) {
+                        self.hir.exprs[x].kind = hir.ExprKind.Variant(id2, v, vs);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn subst_list(var self, l: i64, map: []const Sub) -> i64 {
+        let el = self.g.tys.elems(l);
+        var out: [dyn]i64 = [];
+        for t in el.iter() {
+            out.push(self.g.tys.subst(*t, map));
+        }
+        self.g.tys.list(out[..])
+    }
 }
