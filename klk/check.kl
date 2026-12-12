@@ -2227,8 +2227,11 @@ impl Ck {
             ast.ExprKind.Field(_, _) => true,
             _ => false,
         };
-        let p = self.expr(place, None);
+        let p0 = self.expr(place, None);
         self.union_store = false;
+        // A place reached through a user index is written through
+        // `index_mut`.
+        let p = self.writable_place(p0);
         let pt = self.ty_of(p);
         if op.is_some() && self.user_type(pt) && self.has_op_trait(pt, op.unwrap()) {
             // `p op= v` on a type of the program's (user_ops.rs).
@@ -3354,10 +3357,12 @@ impl Ck {
         }
         b = self.auto_deref(b);
         let bt = self.ty_of(b);
-        if self.g.tys.elem(bt).is_none() && self.user_type(bt) && self.has_index(bt) {
-            // (`Index.index`: user_ops.rs, c's.)
-            self.pending("c");
-            return self.err(span);
+        if self.g.tys.elem(bt).is_none() && self.user_type(bt) {
+            // `a[i]` on a type of the program's: `*Index.index(&a, i)`
+            // (user_ops.rs).
+            if let Some(x) = self.trait_index(b, bspan, idx, span) {
+                return x;
+            }
         }
         let i = self.expr(idx, None);
         self.require_int(i, self.ast_span(idx), "an index");
@@ -3822,7 +3827,16 @@ impl Ck {
             },
             None => None,
         };
-        let p = self.expr(x, hint);
+        let p0 = self.expr(x, hint);
+        // `&g[i].f` where a `*T` is expected: written through `index_mut`.
+        let want_mut = match expected {
+            Some(t) => match self.g.tys.ty(t) {
+                Type.Ptr(_, View.Mut) => true,
+                _ => false,
+            },
+            None => false,
+        };
+        let p = if want_mut { self.writable_place(p0) } else { p0 };
         let xspan = self.ast_span(x);
         let pt = self.ty_of(p);
         if pt == types.NEVER {
@@ -9705,7 +9719,12 @@ impl Ck {
     /// needs a place: then the hidden local (-1: none) and its value come
     /// first.
     fn receiver(var self, r0: i64, rspan: Span, kind: Recv, want: i64, shown: str) -> (i64, i64, i64) {
-        // (`writable_place`: a user index's `index_mut`, c's.)
+        // A `var self` receiver reached through a user index is written
+        // through `index_mut`.
+        let r0 = match kind {
+            Recv.Mut => self.writable_place(r0),
+            _ => r0,
+        };
         let rt0 = self.ty_of(r0);
         if self.g.tys.is_flexible(rt0) || self.g.tys.contains_error(want) {
             return (-1, -1, r0);
@@ -10597,8 +10616,11 @@ impl Ck {
             self.take_arg = false;
             ps.push(x);
         }
+        // (`take(&g[i])`: written through `index_mut`.)
+        for i in 0..ps.len {
+            ps[i] = self.writable_addr(ps[i]);
+        }
         self.no_raw_view_warning = saved;
-        // (`writable_addr`: a user index's `index_mut`, c's.)
         var target: Option<i64> = None;
         for i in 0..ps.len {
             let p = ps[i];
@@ -10775,8 +10797,9 @@ impl Ck {
     fn append_call(var self, args: ast.List, span: Span) -> i64 {
         let a0 = self.ids_at(args, 0);
         let a0span = self.ast_span(a0);
-        let p = self.expr(a0, None);
-        // (`writable_addr`: c's.)
+        let p0 = self.expr(a0, None);
+        // (`append(&c[i].d, x)`: written through `index_mut`.)
+        let p = self.writable_addr(p0);
         var read_only = false;
         let pt = self.ty_of(p);
         var target: Option<i64> = None;
@@ -17693,5 +17716,247 @@ impl Ck {
         self.g.tys.lt2u_mark(rt);
         self.last_admit = true;
         Some(true)
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: indexing the program's types (user_ops.rs) ----
+
+    /// `trait_index`: `a[i]` where `b` (checked, auto-dereferenced) is a
+    /// trait operand with an `ops.Index`: `*Index.index(&a, i)`. None:
+    /// main's path.
+    fn trait_index(var self, b: i64, bspan: Span, idx: i64, span: Span) -> Option<i64> {
+        let Some(t) = self.g.tys.traits.lang.index else { return None };
+        let bt = self.ty_of(b);
+        if !self.user_type(bt) || !self.has_trait(bt, t, false) {
+            return None;
+        }
+        let hint = self.rhs_hint(t, bt, idx);
+        let i = self.expr(idx, hint);
+        let it = self.ty_of(i);
+        if self.g.tys.contains_error(it) || self.g.tys.contains_error(bt) {
+            return Some(self.err(span));
+        }
+        let os = self.g.os_module().is_some();
+        let il = self.g.tys.list([it][..]);
+        let inst = self.g.tys.inst(t, il, types.NIL);
+        if self.g.tys.satisfies_inst(bt, inst, os).is_err() {
+            let bs = self.show(bt);
+            let is = self.show(it);
+            self.diags.push(
+                Diag.error(span, format(types.a_code(bs[..]), " can't be indexed by ", types.a_code(is[..])))
+                .help(format("implement `ops.Index<", is, ">` for it")),
+            );
+            return Some(self.err(span));
+        }
+        let fid = self.g.tys.traits.defs[t].methods[0].func;
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let want = self.subst_all(self.g.funcs[fid].params[0], gens[..], [bt, it][..]);
+        let (temp, init, recv) = self.receiver(b, bspan, Recv.Ref, want, "ops.Index.index");
+        let Some(call0) = self.op_call(t, 0, bt, [it][..], [recv, i][..], "[]", span) else { return Some(self.err(span)) };
+        var call = call0;
+        if temp >= 0 {
+            let ty = self.ty_of(call0);
+            let stm = self.hir.stmt(hir.Stmt.Let(temp, init));
+            let sl = self.hir.list([stm][..]);
+            let blk = self.hir.block(sl, Some(call0), ty);
+            call = self.mk(hir.ExprKind.Block(blk), ty, span);
+        }
+        let Type.Ptr(out, _) = self.g.tys.ty(self.ty_of(call)) else { return Some(self.err(span)) };
+        Some(self.mk(hir.ExprKind.Deref(call), out, span))
+    }
+
+    /// `Index.index`'s and `IndexMut.index_mut`'s functions.
+    fn ix_fns(self) -> Option<(i64, i64)> {
+        let Some(ix) = self.g.tys.traits.lang.index else { return None };
+        let Some(ixm) = self.g.tys.traits.lang.index_mut else { return None };
+        Some((self.g.tys.traits.defs[ix].methods[0].func, self.g.tys.traits.defs[ixm].methods[0].func))
+    }
+
+    /// `writable_place`'s `is_ix`: 1 a call of `ix_fn`, 2 a block whose
+    /// tail is one, 0 neither.
+    fn is_ix(self, x: i64, ix_fn: i64) -> i64 {
+        match self.hir.exprs[x].kind {
+            hir.ExprKind.Call(f, _, _, _) => if f == ix_fn { 1 } else { 0 },
+            hir.ExprKind.Block(b) => match self.hir.blocks[b].tail {
+                Some(t) => match self.hir.exprs[t].kind {
+                    hir.ExprKind.Call(f, _, _, _) => if f == ix_fn { 2 } else { 0 },
+                    _ => 0,
+                },
+                None => 0,
+            },
+            _ => 0,
+        }
+    }
+
+    /// `writable_place`'s `find`: the `ops.Index` call place `e` is rooted
+    /// at, through fields, elements and owners; -1 if none.
+    fn find_ix(self, e: i64, ix_fn: i64) -> i64 {
+        match self.hir.exprs[e].kind {
+            hir.ExprKind.Deref(x) => {
+                let k = self.is_ix(x, ix_fn);
+                if k == 1 {
+                    return x;
+                }
+                if k == 2 {
+                    let hir.ExprKind.Block(b) = self.hir.exprs[x].kind else { return -1 };
+                    return self.hir.blocks[b].tail.unwrap();
+                }
+                match self.g.tys.ty(self.hir.exprs[x].ty) {
+                    Type.Ptr(_, View.Own) => self.find_ix(x, ix_fn),
+                    _ => -1,
+                }
+            }
+            hir.ExprKind.Field(x, _) => self.find_ix(x, ix_fn),
+            hir.ExprKind.Index(x, _) => self.find_ix(x, ix_fn),
+            _ => -1,
+        }
+    }
+
+    /// `writable_place`: a place about to be written; an `ops.Index` call
+    /// it is rooted at becomes `ops.IndexMut`'s `index_mut` of a writable
+    /// view of its base. Reported when the type has no `IndexMut` or the
+    /// base can't be written.
+    fn writable_place(var self, p: i64) -> i64 {
+        if self.g.tys.contains_error(self.ty_of(p)) {
+            self.index_note_written(self.span_of(p).lo);
+        }
+        let Some((ix_fn, ixm_fn)) = self.ix_fns() else { return p };
+        let ixm = self.g.tys.traits.lang.index_mut.unwrap();
+        let call = self.find_ix(p, ix_fn);
+        if call < 0 {
+            return p;
+        }
+        let hir.ExprKind.Call(_, tl, al, cid) = self.hir.exprs[call].kind else { return p };
+        let targs = self.g.tys.elems(tl);
+        let st = targs[0];
+        let it = targs[1];
+        let span = self.span_of(call);
+        let os = self.g.os_module().is_some();
+        let il = self.g.tys.list([it][..]);
+        let inst = self.g.tys.inst(ixm, il, types.NIL);
+        if self.g.tys.satisfies_inst(st, inst, os).is_err() {
+            // (An `impl ops.IndexMut` for the type that was refused:
+            // reported there.)
+            if self.diags.has_errors() {
+                if let Some(h) = self.g.tys.head_of(st) {
+                    if self.g.tys.impls_of(ixm, h).len > 0 {
+                        return self.err(self.span_of(p));
+                    }
+                }
+            }
+            let shown = self.show(st);
+            let is = self.show(it);
+            self.diags.push(Diag.error(span, format(types.a_code(shown[..]), " can't be written through `[]`: it implements `ops.Index`, not `ops.IndexMut`")).help(format("implement `ops.IndexMut<", is, ">` for it")));
+            return self.err(self.span_of(p));
+        }
+        var args: [dyn]i64 = [];
+        for k in 0..al.len {
+            args.push(self.hir.ids[al.start + k]);
+        }
+        let recv = args[0];
+        var new_recv = -1;
+        if let hir.ExprKind.AddrOf(base0) = self.hir.exprs[recv].kind {
+            // A base itself reached through a user index: written too.
+            var base = base0;
+            if self.find_ix(base, ix_fn) >= 0 {
+                base = self.writable_place(base);
+                if self.g.tys.contains_error(self.ty_of(base)) {
+                    return self.err(self.span_of(p));
+                }
+            }
+            let acc = self.place_access(base);
+            match acc.kind {
+                AccessKind.Write | AccessKind.Temp => {
+                    let pt = self.g.tys.mk(Type.Ptr(st, View.Mut));
+                    new_recv = self.mk(hir.ExprKind.AddrOf(base), pt, self.span_of(recv));
+                }
+                AccessKind.Read => {
+                    self.report_read_only(&acc.ro, base, span, "write through `[]` into");
+                }
+            }
+        } else {
+            let mutv = match self.g.tys.ty(self.ty_of(recv)) {
+                Type.Ptr(_, View.Mut) => true,
+                _ => false,
+            };
+            if mutv {
+                new_recv = recv;
+            } else {
+                self.diags.push(Diag.error(span, format("this can't be written through `[]`: what it indexes is read-only here")));
+            }
+        }
+        if new_recv < 0 {
+            return self.err(self.span_of(p));
+        }
+        args[0] = new_recv;
+        let nl = self.hir.list(args[..]);
+        self.hir.exprs[call].kind = hir.ExprKind.Call(ixm_fn, tl, nl, cid);
+        if let Type.Ptr(e, _) = self.g.tys.ty(self.hir.exprs[call].ty) {
+            self.hir.exprs[call].ty = self.g.tys.mk(Type.Ptr(e, View.Mut));
+        }
+        p
+    }
+
+    /// `writable_addr`: `&place` where the place is reached through a user
+    /// index: the writable view, through `index_mut`.
+    fn writable_addr(var self, p: i64) -> i64 {
+        let hir.ExprKind.AddrOf(x) = self.hir.exprs[p].kind else { return p };
+        if self.g.tys.contains_error(self.ty_of(x)) {
+            self.index_note_written(self.span_of(x).lo);
+        }
+        let Some((ix_fn, _)) = self.ix_fns() else { return p };
+        var xs: [dyn]i64 = [];
+        var bs: [dyn]i64 = [];
+        self.walk_x(x, &xs, &bs);
+        var via = false;
+        for e in xs.iter() {
+            if let hir.ExprKind.Call(f, _, _, _) = self.hir.exprs[*e].kind {
+                if f == ix_fn {
+                    via = true;
+                }
+            }
+        }
+        if !via {
+            return p;
+        }
+        let x2 = self.writable_place(x);
+        let t = self.g.tys.mk(Type.Ptr(self.ty_of(x2), View.Mut));
+        self.mk(hir.ExprKind.AddrOf(x2), t, self.span_of(p))
+    }
+
+    /// `index_note_written`: a place written through `[]` at `lo`: the
+    /// note of a type argument refused at its `index` call names
+    /// `index_mut`.
+    fn index_note_written(var self, lo: u32) {
+        let Some((ix_fn, ixm_fn)) = self.ix_fns() else { return };
+        let ixn = format("`", diag.shown_key(hir.shown_msg(self.g.funcs[ix_fn].key[..])[..]), "`");
+        let ixmn = format("`", diag.shown_key(hir.shown_msg(self.g.funcs[ixm_fn].key[..])[..]), "`");
+        let old = format("`[]` here is the call ", ixn, ",");
+        let new = format("`[]` here is the call ", ixmn, " (the place is written),");
+        for k in 0..self.diags.list.len {
+            if self.diags.list[k].span.lo != lo {
+                continue;
+            }
+            var any = false;
+            for n in self.diags.list[k].notes.iter() {
+                if starts_with(n.msg[..], old[..]) {
+                    any = true;
+                }
+            }
+            if !any {
+                continue;
+            }
+            for j in 0..self.diags.list[k].notes.len {
+                let m = self.diags.list[k].notes[j].msg.clone();
+                if starts_with(m[..], old[..]) {
+                    self.diags.list[k].notes[j].msg = format(new, m[old.len..]);
+                }
+            }
+            for j in 0..self.diags.list[k].helps.len {
+                let h = self.diags.list[k].helps[j].clone();
+                self.diags.list[k].helps[j] = diag.replace(h[..], ixn[..], ixmn[..]);
+            }
+        }
     }
 }
