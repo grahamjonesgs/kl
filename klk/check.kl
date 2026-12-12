@@ -5231,10 +5231,29 @@ impl Ck {
         if self.g.global_ids.get(&k).is_some() || self.g.func_ids.get(&k).is_some() {
             return None;
         }
+        let fname = format(self.text(field.name));
+        // `i64.ZERO`, `f64.ONE` (not the number type's own item, which
+        // comes first): a trait's constant or function (klc's
+        // `number_has`, then `assoc_const` and `type_trait_value`).
+        let nt = match num {
+            Some(t) => self.g.tys.int(t),
+            None => types.F64,
+        };
+        let own = match num {
+            Some(_) => fname == "MIN" || fname == "MAX" || fname == "BITS",
+            None => f64_const_bits(fname[..]).is_some() || f64_int_const(fname[..]).is_some() || fname == "from_bits" || hir.FloatOp.method(fname[..]).is_some(),
+        };
+        if !own {
+            if let Some(x) = self.assoc_const(nt, field, span) {
+                return Some(x);
+            }
+            if let Some(x) = self.type_trait_value(nt, field, expected, span) {
+                return Some(x);
+            }
+        }
         let Some(t) = num else {
             return Some(self.f64_const(field, span));
         };
-        let fname = format(self.text(field.name));
         let ty = self.g.tys.int(t);
         if fname == "MIN" {
             let v = ovf.range_lo(t);
@@ -5243,11 +5262,6 @@ impl Ck {
         if fname == "MAX" {
             let v = ovf.range_hi(t);
             return Some(self.mk(hir.ExprKind.Int(v.lo), ty, span));
-        }
-        // (Not `MIN` or `MAX`: a trait's constant may be it, c's.)
-        if self.trait_named_const(fname[..]) {
-            self.pending("c");
-            return Some(self.err(span));
         }
         var cands: [dyn]String = [];
         cands.push(format("MIN"));
