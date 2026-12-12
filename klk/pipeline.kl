@@ -163,15 +163,16 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
                 if pend[k].len == 0 {
                     missing = true;
                 }
-                // (Only a built-in library's function stands in: klc
-                // builds the libraries, so one has no errors to report,
-                // and one mono doesn't reach changes no IR. One of the
-                // program's own is refused here.)
-                let lib = if k < nf {
+                // (Only a built-in library's generic function stands in:
+                // klc builds the libraries, so one has no errors to
+                // report, and one mono doesn't reach changes no IR. A
+                // non-generic one can: the instances its body makes are
+                // concrete, and the lowering defines every concrete type
+                // (tests/run/fixed_print_ties' `Option<fixed.Fixed>`).
+                // One of the program's own is refused here.)
+                let lib = k < nf && g.funcs[k].generics.len > 0 && {
                     let m = g.mods.at(g.funcs[k].span.lo as i64);
                     m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin
-                } else {
-                    pnames[k].len > 0 && pnames[k][0] == '$'
                 };
                 if !lib {
                     why.add("check", pend[k][..]);

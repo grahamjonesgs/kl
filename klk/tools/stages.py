@@ -692,6 +692,23 @@ BUILD_KNOWN = {
 }
 
 
+def build_limit(p):
+    """klk build's limits: the `// stack: MB` line's stack, and at least
+    64 MB, klc's checking thread's (the oracle's `--stack`): klk's checker
+    needs more than the 8 MB the stages run on for stage-edge's chain6000
+    and deep6000."""
+    try:
+        m = re.search(r'^// stack: (\d+)$', open(p, errors='replace').read(4096), re.M)
+    except OSError:
+        m = None
+    mb = max(64, int(m.group(1)) if m else 0)
+
+    def f():
+        limit()
+        resource.setrlimit(resource.RLIMIT_STACK, (mb << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
+    return f
+
+
 def build(a):
     """`klk build --emit-ll` (SH3's pipeline join, SELF_HOSTING_PLAN §26)
     against `klc build --emit-ll` on each program and target: where both
@@ -718,7 +735,7 @@ def build(a):
             return k, 'klc timed out', None
         try:
             q = subprocess.run([a.klk, 'build', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
-                               + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=klk_limit(p))
+                               + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
         except subprocess.TimeoutExpired:
             return k, 'klk timed out', None
         why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', q.stderr.decode(errors='replace'), re.M)
@@ -742,6 +759,7 @@ def build(a):
         return k, 'differ', errs[:6]
 
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
+    superset = collections.Counter()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for k, what, x in ex.map(one, range(len(jobs))):
             tally[what] += 1
@@ -753,12 +771,15 @@ def build(a):
                 bad.append((jobs[k], what, x))
             elif what == 'known':
                 print('  known:', os.path.relpath(jobs[k][0], REPO), x)
+            elif what.startswith('klc refuses, klk builds'):
+                superset[os.path.dirname(os.path.relpath(jobs[k][0], REPO))] += 1
     print(f'{len(jobs)} programs x targets: byte-identical {tally["identical"]}, differ {tally["differ"]}, '
           f'klk refused {tally["refused"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
           f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds (checks not ported)"]}; '
           f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
     print('  refused, first reason: ' + ', '.join(f'{k} {v}' for k, v in first.most_common()))
     print('  refused, every reason (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
+    print('  klc refuses, klk builds, by directory: ' + ', '.join(f'{k} {v}' for k, v in superset.most_common()))
     for (p, o), what, x in bad[:a.max_show]:
         print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
         if isinstance(x, list):
