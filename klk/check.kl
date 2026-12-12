@@ -2233,14 +2233,19 @@ impl Ck {
         // `index_mut`.
         let p = self.writable_place(p0);
         let pt = self.ty_of(p);
-        if op.is_some() && self.user_type(pt) && self.has_op_trait(pt, op.unwrap()) {
-            // `p op= v` on a type of the program's (user_ops.rs).
-            self.pending("c");
-            return (hir.Stmt.Expr(self.err(span)), false);
+        // `p op= v` on a type of the program's (user_ops.rs).
+        var checked_v = -1;
+        if let Some(o) = op {
+            let r = self.trait_compound(o, p, self.ast_span(place), value, span);
+            if r.kind == 2 {
+                let d = self.ty_of(r.v) == types.NEVER;
+                return (hir.Stmt.Expr(r.v), d);
+            }
+            checked_v = r.v;
         }
         let place_ok = self.check_assignable(p, self.ast_span(place));
         let st = if !place_ok {
-            let v = self.expr(value, None);
+            let v = if checked_v >= 0 { checked_v } else { self.expr(value, None) };
             hir.Stmt.Assign(p, v, hir.PLAN_NONE)
         } else {
             match op {
@@ -2259,7 +2264,7 @@ impl Ck {
                     hir.Stmt.Assign(p, v, hir.PLAN_NONE)
                 }
                 Some(o) => {
-                    let v = self.compound_operand(o, pt, value, span);
+                    let v = if checked_v >= 0 { checked_v } else { self.compound_operand(o, pt, value, span) };
                     hir.Stmt.CompoundAssign(o, p, v)
                 }
             }
@@ -17958,5 +17963,149 @@ impl Ck {
                 self.diags.list[k].helps[j] = diag.replace(h[..], ixn[..], ixmn[..]);
             }
         }
+    }
+}
+
+/// `trait_compound`'s answer: `kind` 0 main's code (the value not
+/// checked), 1 main's code with the value `v` checked, 2 the trait's call
+/// (or an error) `v`.
+struct Compound {
+    kind: i64,
+    v: i64,
+}
+
+impl Ck {
+    // ---- SH2c2b: `p op= v` (user_ops.rs) ----
+
+    /// `trait_compound`: `p op= v` through the `...Assign` traits, when the
+    /// place's type is a trait operand with some implementation, or one of
+    /// klc's number types whose `...Assign` takes `v`'s trait operand type.
+    fn trait_compound(var self, op: ast.BinOp, p: i64, pspan: Span, value: i64, span: Span) -> Compound {
+        let main = Compound { kind: 0, v: -1 };
+        let Some(t) = self.op_trait(op, true) else { return main };
+        let pt = self.ty_of(p);
+        if self.g.tys.is_flexible(pt) || self.g.tys.contains_error(pt) {
+            return main;
+        }
+        let os = self.g.os_module().is_some();
+        var v = -1;
+        if self.user_type(pt) {
+            if !self.has_trait(pt, t, false) {
+                // A type with `ops.Add` but no `ops.AddAssign`: no fallback
+                // to `p = p + v` (Rust's rule).
+                if let Some(a) = self.op_trait(op, false) {
+                    if self.has_trait(pt, a, false) {
+                        let hint = self.rhs_hint(a, pt, value);
+                        let v2 = self.expr(value, hint);
+                        self.compound_without_assign(op, pt, self.ty_of(v2), span);
+                        return Compound { kind: 2, v: self.err(span) };
+                    }
+                }
+                return main;
+            }
+            let hint = self.rhs_hint(t, pt, value);
+            v = self.expr(value, hint);
+        } else {
+            let main_ok = match op {
+                ast.BinOp.Shl | ast.BinOp.Shr => self.g.tys.is_int(pt),
+                ast.BinOp.And | ast.BinOp.Or | ast.BinOp.Xor => self.g.tys.is_int(pt) || pt == types.BOOL,
+                _ => self.g.tys.is_int(pt) || pt == types.F64,
+            };
+            if !main_ok {
+                return main;
+            }
+            let shift = match op {
+                ast.BinOp.Shl | ast.BinOp.Shr => true,
+                _ => false,
+            };
+            v = if shift { self.expr(value, None) } else { self.expr(value, Some(pt)) };
+            let vt = self.ty_of(v);
+            var takes = false;
+            if self.user_type(vt) {
+                let vl = self.g.tys.list([vt][..]);
+                let inst = self.g.tys.inst(t, vl, types.NIL);
+                takes = self.g.tys.satisfies_inst(pt, inst, os).is_ok();
+            }
+            if !takes {
+                // Main's checks of the value, as `compound_operand` does.
+                if shift {
+                    self.require_int(v, self.ast_span(value), "shift amount");
+                    return Compound { kind: 1, v: v };
+                }
+                let fv = self.fit(v, pt, self.ast_span(value), dest(DestKind.Other));
+                return Compound { kind: 1, v: fv };
+            }
+        }
+        let vt = self.ty_of(v);
+        if self.g.tys.contains_error(vt) {
+            return Compound { kind: 2, v: self.err(span) };
+        }
+        let vl = self.g.tys.list([vt][..]);
+        let inst = self.g.tys.inst(t, vl, types.NIL);
+        let k = op_index(op).unwrap();
+        let sym = ast.binop_symbol(op);
+        if self.g.tys.satisfies_inst(pt, inst, os).is_err() {
+            let ps = self.show(pt);
+            let vs = self.show(vt);
+            self.diags.push(
+                Diag.error(span, format("`", sym, "=` needs `", ps, ": ops.", OP_NAMES[k], "Assign<", vs, ">`"))
+                .help(format("implement `ops.", OP_NAMES[k], "Assign<", vs, ">` for `", ps, "`")),
+            );
+            return Compound { kind: 2, v: self.err(span) };
+        }
+        // The receiver: a writable view of the place (`var self`).
+        let place = self.writable_place(p);
+        let fid = self.g.tys.traits.defs[t].methods[0].func;
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let want = self.subst_all(self.g.funcs[fid].params[0], gens[..], [pt, vt][..]);
+        let shown = format("ops.", OP_NAMES[k], "Assign.", self.g.tys.traits.defs[t].methods[0].name);
+        let (temp, init, recv) = self.receiver(place, pspan, Recv.Mut, want, shown[..]);
+        let s2 = format(sym, "=");
+        let Some(call) = self.op_call(t, 0, pt, [vt][..], [recv, v][..], s2[..], span) else { return Compound { kind: 2, v: self.err(span) } };
+        if temp < 0 {
+            return Compound { kind: 2, v: call };
+        }
+        let stm = self.hir.stmt(hir.Stmt.Let(temp, init));
+        let sl = self.hir.list([stm][..]);
+        let blk = self.hir.block(sl, Some(call), types.UNIT);
+        Compound { kind: 2, v: self.mk(hir.ExprKind.Block(blk), types.UNIT, span) }
+    }
+
+    /// `compound_without_assign`: `+=` on a type with `ops.Add` but no
+    /// `ops.AddAssign`: the error, with the `impl` to write.
+    fn compound_without_assign(var self, op: ast.BinOp, pt: i64, rhs: i64, span: Span) {
+        let k = op_index(op).unwrap();
+        let tn = OP_NAMES[k];
+        let sym = ast.binop_symbol(op);
+        let shown = self.show(pt);
+        let rhs_shown = self.show(rhs);
+        let same = rhs == pt || self.g.tys.contains_error(rhs);
+        let assign = if same { format("ops.", tn, "Assign") } else { format("ops.", tn, "Assign<", rhs_shown, ">") };
+        let rhs_ty = if same { pt } else { rhs };
+        var d = Diag.error(span, format("`", sym, "=` needs `", shown, ": ", assign, "`")).note(None, format("`", shown, "` has `ops.", tn, "`, but `a ", sym, "= b` is `ops.", tn, "Assign`'s method, never `a = a ", sym, " b` (Rust's rule)"));
+        let copy = self.g.tys.copies(pt).is_ok();
+        var out_self = false;
+        if let Some(a) = self.op_trait(op, false) {
+            let rl = self.g.tys.list([rhs_ty][..]);
+            let inst = self.g.tys.inst(a, rl, types.NIL);
+            out_self = self.g.tys.project(pt, inst, 0) == Some(pt);
+        }
+        let instance = match self.g.tys.ty(pt) {
+            Type.Struct(id) => self.g.tys.has_struct(id) && self.g.tys.structs[id].inst.is_some(),
+            Type.Enum(_) | Type.Tagged(_) => {
+                let id = self.g.tys.enum_id(pt).unwrap();
+                self.g.tys.has_enum(id) && self.g.tys.enums[id].inst.is_some()
+            }
+            _ => false,
+        };
+        if instance {
+            let base = before_lt(shown[..]);
+            d = d.help(format("implement `", assign, "` for `", base, "` (`impl<...> ", assign, " for ", base, "<...>`, for every instance, with the bounds its method needs), or write `p = p ", sym, " v`"));
+        } else if copy && out_self {
+            d = d.help(format("implement it: `impl ", assign, " for ", shown, "`"));
+        } else {
+            d = d.help(format("implement `", assign, "` for `", shown, "`, or write `p = p ", sym, " v`"));
+        }
+        self.diags.push(d);
     }
 }
