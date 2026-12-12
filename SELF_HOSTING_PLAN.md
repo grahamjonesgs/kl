@@ -1070,6 +1070,97 @@ blocks.
   mostly the prelude's, and a few hundred of the programs' own move from c to d); item
   diagnostics compared 3,052; message sites: none missing.
 
+## 17. SH2c2b as built (2026-12-12)
+
+Built on sh2 after SH2c2a (a921d7e's gate was SH2c2b-12's), with the SH2c2a review's fixes
+(~/.cache/kl-sh2c2a-review/review.md: 0 BLOCKER, 1 MAJOR, 6 MINOR, 3 NIT) folded in as SH2c2a-fix-N,
+and main e5502f2 merged (467388b). All in check.kl's last `impl Ck` blocks, klc untouched.
+
+- **SH2c2b-1 to -8:** R1's admissions as the gate's inputs reach them: a plain view admitted into a
+  program's template (plainargs.rs `admit_own`, the admission context through `infer` to
+  `targs_ok`), a generic struct literal or variant given a plain view (`form_live`, LT2u's mark,
+  `literal_formable`), a function value of a template given one (`admit_value`, `writable_dest`);
+  inherent constants (`Type.NAME`); operators, indexing and `op=` on the program's types
+  (user_ops.rs: `op_call`, `implicit_call_ok`, `op_error`, `op_help`, `rhs_hint`, `literal_lhs`,
+  `trait_index`, `trait_compound`); a function's own `where` (`push_local_bounds`,
+  `local_param_copies`, `hir::retype`).
+- **SH2c2b-9 to -13:** a trait's function of a type that isn't generic (`Square.unit()`, the
+  review's MINOR 3); trait_unary, inherent_const and unary's error out of `expr`'s frame; `==`
+  with a user `PartialEq`; a type parameter's missing bound and an `impl`'s unmet bound at a method
+  call (`require`, `impl_param_arg`); `into_by_rule`; a `[dyn]`'s pop, truncate, clear, extend,
+  extend_from_slice, insert, remove and swap_remove through lib/slice.kl's helpers.
+- **SH2c2b-14:** check.rs's `private_in_public` pass (the SH3 gate's finding 1): a pub item showing
+  a private type, a private trait as a pub function's bound or a pub trait's supertrait. *The oracle
+  doesn't compare item passes' diagnostics yet* ("outside every function item", §10's SH2a0-fix MINOR 1):
+  the port was checked by hand: over tests/fail's 35 module programs, the pass's diagnostics are
+  klc's (klk prints the pass's empty item where klc stopped earlier, or for errors that pend).
+- **SH2c2b-15 to -17:** `x.m(...)` with no method `m` (`method_names`, `iterator_method_note`);
+  trait functions and constants as values through a type parameter or associated types
+  (`trait_path_value`, `type_trait_value`, `trait_fn_value`, `assoc_const`, `type_path_expr`);
+  `j_temp`.
+- **SH2c2b-18 to -25:** `Trait.<A>.m(...)` (`trait_path_call_with`) and `I.Item.f(...)`;
+  `arg_bounds_in`'s message (`inst_unmet`); `?`'s `From` conversion (`F.from(e)` checked as the call
+  it stands for); comparison errors' derive help and `impl_bound_text`; qualified paths
+  (`<T as Trait>.NAME`, `<T as Trait<A>>.f(...)`); `ambiguous`; `S.NAME` of a type that isn't
+  generic through a trait (`owner_value`) and `method_value`'s "has no function" error;
+  `Conv.<i16>.conv(...)` (a trait's function of a generic type's written instance).
+- **SH2c2b-26, -27:** `Tree.<i64>.clone` as a value; `check_bounds`' `where` messages
+  (`where_unmet`, `why_inst_text`); `==` and `<` on a type parameter without the bound
+  (`missing_bound` through `require`) and `==` with an `impl`'s bounds unmet (`eq_error`,
+  outlined).
+- **The review's fixes:** SH2c2a-fix-1 (MAJOR 1, MINOR 1: frames: `expr` 2,792 → 184 B, `infer`
+  3,224 → 1,416 B through `expr_rest`, `hint_literal`, `bind_rounds`, `hint_fill` in `CkOutlined`;
+  HintIn removed; the review's chain inputs and stage-edge's chain16384, the SH3 gate's finding 2,
+  pass on 64 MB; edge.py's `chain_{add,as,call}_16384.kl` with KNOWN entries for the AST printer's
+  forms), fix-2 (MINORs 2, 4, 5, 6, NITs 2, 3; NIT 1 is OPEN_ITEMS' KF item), fix-3 (§16 corrected).
+  SH2c2b-22 outlines `binary`'s error too (`binary` 2,600 → 1,064 B), -27 `equality`'s. Frames at
+  the end: `expr` 184, `expr_rest` 2,712, `call` 1,656, `infer` 1,416, `field` 2,248, `binary`
+  1,096, `equality` 2,120, `cast` 2,824 B; bc/as 16,000, cm/gc 16,000 and chain16384 pass on 64 MB.
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - `BUILT` stays `'b2'`: c still pends (314 functions at g4, below), so SH2c2b ends at a green
+    split, not at `BUILT = 'c'`; what is left is listed below as SH2c2c;
+  - tags.py: klc's inline iterator literals (`(StructLit :S[$iter.IntoIter<...`, `Iter`,
+    `IterMut`) are d's, as the `into_iter()` they stand for is (SH2c2b-9);
+  - the expansion edges (`call_edges`, `trait_edges`) aren't made: nothing the oracle compares
+    reads them before lowering (SH4); `F.from(e)`'s and qualified calls' edges likewise;
+  - `index_calls`' records are left with SH5's; V-a's and J's own pends are kept as d's;
+  - `CkOutlined` is kept, with the measurements of fix-1 (§16's correction);
+  - `private_in_public` is ported though the oracle can't compare it yet;
+  - the review's two-parameter probe went into edge.py's `SH2C2A_REVIEW` (its 15 probes), not a
+    new tests/ program.
+- **Left (SH2c2c)**, from the tracing build after SH2c2b-25 over the gate's 20,720 inputs (339
+  functions pending c; the decisive site of each; SH2c2b-26 and -27 then took a `where` unmet at a
+  call (22 + 1), `Tree.<i64>.clone` (19 in part), `==` and `<` on a type parameter without the
+  bound or with an `impl`'s unmet (11 + 5)):
+  - R1's admissions in `targs_ok`: a library callee's set for a plain view type argument
+    (`admit_param`, sorts.rs: 93), callonly.rs's and viewparams.rs's (closure-held views, view
+    parameters: 52 + 6), a view struct's `Self` holding a plain view (7);
+  - a generic type's trait function named by its type or `Self` when its bound is unmet or its
+    arguments don't fit (`trait_fn_unmet`, `bare_generic_self_ok`, `assoc_args_error`,
+    `bare_generic_trait_call`/`_value`; `Self.clone` in `impl<T> S<T>`: 21 + 20 + 18 + 3);
+  - a qualified path with fields or a method after the constant (`qualified_split`'s expression:
+    14);
+  - E's `collect` and its kin given views (13; collect.rs is SH2d's);
+  - `inst_unmet`'s rarer forms (an `Fn` bound's text with a closure's kind, a projection's
+    binding, an `impl`'s bound, `own_where_note`: 8 + 4 + 2);
+  - `bound_fix` (3), a generic struct's own constant or generic function as a value (3), a range of
+    a type parameter (2), and single sites (`formatter_operand`, `require` of `Debug`, a generic
+    `impl`'s `Self.V`, `printable`);
+  - the expansion edges (`call_edges`, `trait_edges`), not compared before SH4.
+- **The oracle** (`--coverage-exit`, all forms, under the lock):
+  - g3 at a921d7e (SH2c2b-12): 801,366 functions the same, 0 differ, 0 pending wrongly; pending
+    SH4b 1,440, c 544, d 90,081;
+  - g4 at 92b4819 (SH2c2b-18, after the review's fixes): 58,213 comparisons, all equal but the
+    KNOWN AST-printer entries (cm8000, cm12000 and the three chain_*_16384 files' ast, modules and
+    merged forms; their hir forms are equal); hir 804,223 functions the same, 0 differ, **0 pending
+    wrongly**; pending SH4b 1,446, c 314, d 90,267; 3,643 diagnostics compared; message sites none
+    missing;
+  - g5 at f2aff0c (SH2c2b-27, the code's head) was queued under the lock at 16:57 behind four
+    other sweeps; its result is ~/.cache/kl-sh2-tmp/sh2c2b/g5/full.log (DONE holds the exit code).
+    SH2c2b-19 to -27 were checked meanwhile by targeted runs: one.py on every gate input whose
+    function pended at the sites each step took (0 bad), the quick runs over tests/run, tests/fail
+    and every review's probes (no crash, no difference), and the chain inputs on 64 MB.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
