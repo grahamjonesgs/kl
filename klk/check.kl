@@ -8231,11 +8231,11 @@ impl Ck {
                 _ => format("the pattern"),
             },
         };
+        // A type parameter without `Copy` may own memory (milestone U).
         let bound = self.g.tys.copies(elem);
-        if let Err(types.Why.Bound(_, _)) = bound {
-            // (`bound_fix`: generic.rs, c's.)
-            self.pending("c");
-            return;
+        var bq: Option<(i64, i64)> = None;
+        if let Err(types.Why.Bound(q, qb)) = bound {
+            bq = Some((q, qb));
         }
         let read_only = match self.g.tys.ty(self.ty_of(s)) {
             Type.Slice(_, View.Const) => true,
@@ -8247,10 +8247,14 @@ impl Ck {
         } else {
             "go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out"
         };
-        let each = types.a_type(t[..]);
-        let why = match self.g.tys.moves_for_drop(elem) {
-            Some(w) => w,
-            None => format("owns memory"),
+        let each = if bq.is_none() { types.a_type(t[..]) } else { types.a_code(t[..]) };
+        let why = if bq.is_some() {
+            format("may own memory")
+        } else {
+            match self.g.tys.moves_for_drop(elem) {
+                Some(w) => w,
+                None => format("owns memory"),
+            }
         };
         var d = Diag.error(pt.span, format("`for` can't give ", what, " the elements by value: each is ", each, ", which ", why)).note(None, format(how));
         let owner = match self.g.tys.ty(self.ty_of(s)) {
@@ -8260,6 +8264,9 @@ impl Ck {
         };
         if owner && self.g.tys.traits.lang.iterator.is_some() && self.movable_owner(s) {
             d = d.help(format("or consume the array, which gives the elements by value: `.into_iter()`"));
+        }
+        if let Some((q, qb)) = bq {
+            d = d.note(None, format("`", self.g.tys.params[q].name, "` isn't `Copy`, so it may own memory")).help(self.bound_fix_help(q, qb));
         }
         self.diags.push(d);
     }
