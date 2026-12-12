@@ -6859,6 +6859,16 @@ impl Ck {
     }
 }
 
+/// `s` without white space at either end.
+fn trim_both(s: str) -> str {
+    let a = trim_start(s);
+    var n = a.len;
+    while n > 0 && (a[n - 1] == ' ' || a[n - 1] == '\t' || a[n - 1] == '\n' || a[n - 1] == '\r') {
+        n -= 1;
+    }
+    a[..n]
+}
+
 /// A byte of a word: a letter, a digit or `_`.
 fn word_byte(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
@@ -6875,7 +6885,7 @@ impl Ck {
         if m == "into_iter" {
             return self.into_iter_call(b, bt, bspan, name, args, span);
         }
-        if !(m == "iter" || m == "iter_mut" || m == "bytes") || self.g.tys.contains_error(bt) || self.g.tys.is_flexible(bt) {
+        if !(m == "iter" || m == "iter_mut" || m == "bytes" || m == "copied" || m == "cloned") || self.g.tys.contains_error(bt) || self.g.tys.is_flexible(bt) {
             return None;
         }
         let iter_of = self.lib_fn("$iter.iter_of")?;
@@ -6891,6 +6901,9 @@ impl Ck {
                 Type.Ptr(x, View.Const) => ct = x,
                 _ => break,
             }
+        }
+        if m == "copied" || m == "cloned" {
+            return self.copied_call(b, bt, name, m[..], span);
         }
         if m == "bytes" {
             if ct != types.STR && ct != types.STRING {
@@ -7212,6 +7225,126 @@ impl Ck {
             }
         }
         r
+    }
+
+    /// `views_method`'s `copied()`/`cloned()` (LD234): an iterator of
+    /// `*const T`, `Copied { iter: it }` / `Cloned`. None: not one.
+    fn copied_call(var self, b: i64, bt: i64, name: ast.Ident, m: str, span: Span) -> Option<i64> {
+        let it = self.g.tys.traits.lang.iterator?;
+        if !self.has_trait(bt, it, true) {
+            return None;
+        }
+        let item = match self.item_of(bt) {
+            Some(x) => x,
+            None => types.ERROR,
+        };
+        let Type.Ptr(t, View.Const) = self.g.tys.ty(item) else { return None };
+        let copied = m == "copied";
+        let tmpl = self.lib_struct(if copied { "$iter.Copied" } else { "$iter.Cloned" })?;
+        let os = self.g.os_module().is_some();
+        let ok = if copied { self.g.tys.copies(t).is_ok() } else { self.g.tys.clonable(t, os).is_ok() };
+        if !ok {
+            let shown = self.show(t);
+            let bn = if copied { "Copy" } else { "Clone" };
+            let d = Diag.error(name.span, format("`", m, "` needs items whose values are `", bn, "`, and `", shown, "` isn't"))
+                .help(format(if copied { "use `cloned()` for a `Clone` type" } else { "copy what you need out of each item in a `map`" }));
+            self.diags.push(d);
+            return Some(self.err(span));
+        }
+        // The iterator and the values: each a plain view admitted (R1, R6).
+        for x in [bt, t].iter() {
+            if self.g.tys.is_pva(*x) {
+                let writable = self.g.tys.pva_writable(*x);
+                if writable || self.drop_code(*x) {
+                    let shown = self.show(*x);
+                    let msg = if writable { format("`", shown, "` holds a writable view: it can't be a type argument yet") } else { format("`", shown, "` holds a view and runs drop code: it can't go through an adapter yet") };
+                    let d = Diag.error(name.span, msg).note(None, format("klc's iterators and adapters take read-only views without drop code only (plan §38.29, R1, R6)"));
+                    self.diags.push(d);
+                    return Some(self.err(span));
+                }
+            }
+        }
+        let al = self.g.tys.list([bt, t][..]);
+        let id = self.g.tys.struct_instance(tmpl, al);
+        let st = self.g.tys.mk(Type.Struct(id));
+        let il = self.hir.list([0][..]);
+        let vl = self.hir.list([b][..]);
+        Some(self.mk(hir.ExprKind.StructLit(il, vl), st, span))
+    }
+
+    /// plainargs.rs `drop_code`: does a value of `t` run drop code?
+    fn drop_code(var self, t: i64) -> bool {
+        if self.g.tys.traits.impls.len == 0 {
+            return false;
+        }
+        var seen: [dyn]i64 = [];
+        self.drop_code_in(t, &seen)
+    }
+
+    fn drop_code_in(var self, t: i64, seen: *[dyn]i64) -> bool {
+        if i64_in(seen[..], t) {
+            return false;
+        }
+        match self.g.tys.ty(t) {
+            Type.Struct(id) => {
+                if self.g.tys.has_drop(t) {
+                    return true;
+                }
+                seen.push(t);
+                let n = self.g.tys.structs[id].fields.len;
+                for i in 0..n {
+                    let f = self.g.tys.structs[id].fields[i].ty;
+                    if self.drop_code_in(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Enum(_) => self.g.tys.has_drop(t),
+            Type.Tagged(id) => {
+                if self.g.tys.has_drop(t) {
+                    return true;
+                }
+                seen.push(t);
+                let nv = self.g.tys.enums[id].variants.len;
+                for v in 0..nv {
+                    let fs = self.g.tys.elems(self.g.tys.enums[id].variants[v].fields);
+                    for f in fs.iter() {
+                        if self.drop_code_in(*f, seen) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.DynPtr(_, View.Own) => true,
+            Type.Array(e, _) => {
+                seen.push(t);
+                self.drop_code_in(e, seen)
+            }
+            Type.Dyn(e) => {
+                seen.push(t);
+                self.drop_code_in(e, seen)
+            }
+            Type.Ptr(e, View.Own) => {
+                seen.push(t);
+                self.drop_code_in(e, seen)
+            }
+            Type.Slice(e, View.Own) => {
+                seen.push(t);
+                self.drop_code_in(e, seen)
+            }
+            _ => false,
+        }
+    }
+
+    /// A library struct by key (None: its region isn't loaded).
+    fn lib_struct(var self, key: str) -> Option<i64> {
+        let k = self.g.intern(key);
+        match self.g.struct_ids.get(&k) {
+            Some(f) => Some(*f),
+            None => None,
+        }
     }
 
     /// A library function by key (None: its region isn't loaded).
@@ -8013,6 +8146,186 @@ fn same_i64s(a: []const i64, b: []const i64) -> bool {
         }
     }
     true
+}
+
+impl Ck {
+    // ---- SH2d2: `collect`, `unzip`, `rev`/`next_back` (check/collect.rs) ----
+
+    /// `collect_untyped` and `collect_target_ok`: false (reported) when
+    /// nothing says what `collect` builds or it can't be built.
+    fn collect_ok(var self, st: i64, own: Option<i64>, expected: Option<i64>, flex_exp: bool, bspan: Span, name: ast.Ident, span: Span) -> bool {
+        if own.is_none() && flex_exp {
+            self.collect_untyped(st, span);
+            return false;
+        }
+        var target = own;
+        if target.is_none() {
+            if let Some(e) = expected {
+                if !self.g.tys.is_flexible(e) && !self.g.tys.contains_error(e) {
+                    target = Some(e);
+                }
+            }
+        }
+        match target {
+            Some(b) => self.collect_target_ok(st, b, bspan, span),
+            None => true,
+        }
+    }
+
+    /// An iterator's `Item` (None: not known).
+    fn item_of(var self, st: i64) -> Option<i64> {
+        let it = self.g.tys.traits.lang.iterator?;
+        let bi = self.g.tys.bare_inst(it);
+        self.g.tys.project(st, bi, 0)
+    }
+
+    fn collect_untyped(var self, st: i64, span: Span) {
+        var want = format("[dyn]T");
+        if let Some(i) = self.item_of(st) {
+            if !self.g.tys.contains_error(i) && !self.g.tys.is_flexible(i) {
+                want = format("[dyn]", self.show(i));
+            }
+        }
+        let d = Diag.error(span, format("can't tell what `collect` builds here: nothing says which collection"))
+            .note(None, format("`collect` builds the type expected of it (`[dyn]T`, `String`, `Option<..>`, a type of yours), and Kl doesn't guess one"))
+            .help(format("give the result a type (`let v: ", want, " = ...`) or write `.collect.<", want, ">()`"));
+        self.diags.push(d);
+    }
+
+    /// A built-in `Option`'s or `Result`'s kind and type arguments.
+    fn builtin_args(var self, t: i64) -> Option<(types.Builtin, [dyn]i64)> {
+        let (b, id) = self.builtin_of(t)?;
+        var a: [dyn]i64 = [];
+        if b == types.Builtin.Option {
+            a.push(self.variant_field(id, 1));
+        } else {
+            a.push(self.variant_field(id, 0));
+            a.push(self.variant_field(id, 1));
+        }
+        Some((b, a))
+    }
+
+    fn collect_target_ok(var self, st: i64, b: i64, bspan: Span, span: Span) -> bool {
+        let l = self.g.tys.traits.lang;
+        let Some(fi) = l.from_iterator else { return true };
+        if l.iterator.is_none() || self.g.tys.has_param(b) {
+            return true;
+        }
+        let Some(item) = self.item_of(st) else { return true };
+        if self.g.tys.contains_error(item) || self.g.tys.is_flexible(item) || self.g.tys.has_param(item) {
+            return true;
+        }
+        let al = self.g.tys.list([item][..]);
+        let inst = self.g.tys.inst(fi, al, types.NIL);
+        let os = self.g.os_module().is_some();
+        if self.g.tys.satisfies_inst(b, inst, os).is_ok() {
+            return true;
+        }
+        let bs = self.show(b);
+        let is = self.show(item);
+        var d = Diag.error(span, format("`", bs, "` isn't `FromIterator<", is, ">`, so `collect` can't build it from these values"))
+            .note(None, format("the iterator gives ", types.a_code(is[..])));
+        // A range written with literal ends gives `i64`s.
+        var literal_range = false;
+        if let Some(t0) = self.text_of(bspan) {
+            let t = trim_both(t0);
+            var depth = 0;
+            var closes = true;
+            for i in 0..t.len {
+                if t[i] == '(' {
+                    depth += 1;
+                } else if t[i] == ')' {
+                    depth -= 1;
+                }
+                if !(depth > 0 || i == t.len - 1) {
+                    closes = false;
+                }
+            }
+            literal_range = t.len > 1 && t[0] == '(' && closes && contains(t, "..") && ((t[1] >= '0' && t[1] <= '9') || t[1] == '-');
+        }
+        let hidden = self.hidden_prelude_note(fi, span);
+        match self.g.tys.ty(b) {
+            Type.Dyn(e) => {
+                let es = self.show(e);
+                if self.g.tys.is_int(item) && self.g.tys.is_int(e) && literal_range {
+                    d = d.help(format("the range's values are `i64`: give its start the type, `(0 as ", es, ")..`, or convert them, `.map(|x| x as ", es, ")`"));
+                } else {
+                    d = d.help(format("collect into a `[dyn]", is, "`, or make the values `", es, "`s first with `.map(..)`"));
+                }
+            }
+            Type.Slice(_, View.Own) => {
+                d = d.note(None, format("a `box []T` isn't collected into in Kl (Rust's `Box<[T]>` is)")).help(format("collect into a `[dyn]", is, "`"));
+            }
+            _ => {
+                if b == types.STRING {
+                    d = d.note(None, format("a `String` is collected from `String`s")).help(format("make them `String`s first: `.map(|x| format(x))`"));
+                } else {
+                    let bi = self.builtin_args(b);
+                    let ii = self.builtin_args(item);
+                    var done = false;
+                    if let Some((bb, ba)) = bi {
+                        if let Some((ib, ia)) = ii {
+                            if bb == types.Builtin.Result && ib == types.Builtin.Result && ba[1] != ia[1] {
+                                let be = self.show(ba[1]);
+                                let ie = self.show(ia[1]);
+                                let ok = self.show(ba[0]);
+                                d = d.note(None, format("the values' errors are `", ie, "`, and a `Result` collected keeps the first as it is, so its error type is `", ie, "`, not `", be, "`"))
+                                    .help(format("collect into `Result<", ok, ", ", ie, ">` (`.collect.<Result<", ok, ", ", ie, ">>()`), then convert its error"));
+                                done = true;
+                            }
+                        }
+                        if !done && ba[0] == types.UNIT {
+                            d = d.note(None, format("`()` isn't a collection in Kl: it can't be a type argument of the rule")).help(format("run it in a `for` loop, with `?` on each value"));
+                            done = true;
+                        }
+                        if !done {
+                            if let Some((ib, _)) = ii {
+                                if ib == bb {
+                                    done = true;
+                                }
+                            }
+                        }
+                        if !done {
+                            if bb == types.Builtin.Option {
+                                d = d.note(None, format("an `Option` is collected from `Option`s: `Some` of the values, or `None` at the first `None`"));
+                            } else {
+                                d = d.note(None, format("a `Result` is collected from `Result`s: `Ok` of the values, or the first `Err`"));
+                            }
+                            done = true;
+                        }
+                    }
+                    if !done {
+                        if hidden.is_some() {
+                            d = d.help(format("collect into a `[dyn]", is, "`"));
+                        } else {
+                            d = d.help(format("implement `FromIterator<", is, "> for ", bs, "`, or collect into a `[dyn]", is, "`"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(n) = hidden {
+            d = d.note(None, n);
+        }
+        self.diags.push(d);
+        false
+    }
+
+    /// `hidden_prelude_note`: a prelude trait (a conversion, `Iterator`,
+    /// E's) hidden by a name of this module's own.
+    fn hidden_prelude_note(var self, t: i64, at: Span) -> Option<String> {
+        let l = self.g.tys.traits.lang;
+        let ok = Some(t) == l.from || Some(t) == l.into || Some(t) == l.try_from || Some(t) == l.try_into || Some(t) == l.iterator || Some(t) == l.from_iterator || Some(t) == l.double_ended;
+        if !ok {
+            return None;
+        }
+        let name = diag.shown_key(self.g.tys.traits.defs[t].name[..]);
+        let m = self.g.mods.at(at.lo as i64);
+        if self.g.hides_prelude(m, name[..]) {
+            return Some(format("`", name, "` here is the prelude's: a name of this module's own hides it, so it can't be named in this module"));
+        }
+        None
+    }
 }
 
 impl Ck {
@@ -19183,7 +19496,10 @@ impl Ck {
                     views = true;
                 }
             }
-            return self.pend_args(if views { "c" } else { "d" }, args, span);
+            if views {
+                return self.pend_args("c", args, span);
+            }
+            // (Else as any trait method, with `collect`'s checks: SH2d2.)
         }
         let var_self = (l.iterator == Some(t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (l.double_ended == Some(t) && (tmname == "nth_back" || tmname == "rfind"));
         if var_self {
@@ -19280,6 +19596,14 @@ impl Ck {
             );
             self.exprs_none(args);
             return self.err(span);
+        }
+        // `it.collect()`: what it builds said, and can be built (SH2d2,
+        // collect.rs).
+        if l.iterator == Some(t) && tmname == "collect" {
+            if !self.collect_ok(st, known[k], expected, flex_exp, bspan, name, span) {
+                self.exprs_none(args);
+                return self.err(span);
+            }
         }
         // A view struct's own `impl`'s method: `Self` is the `impl`'s
         // concrete head, which no template stores.
