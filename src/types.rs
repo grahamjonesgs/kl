@@ -575,10 +575,13 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     // walks its fields, which hold the same argument, so an adapter chain
     // (`Filter<Filter<...>, F>`) was walked 2^depth times. An answer found
     // with no view struct on the stack is the type's own, the same wherever
-    // none is on it. KF3: so is one whose walk met no cut, wherever no view
-    // struct it entered is on the stack: a walk goes as its first one went
-    // until it meets a view struct on the stack, and that one met none (it
-    // met no cut) and enters only those. A generic instance holding a view
+    // none is on it. KF3: so is any other, wherever no view struct its walk
+    // entered is on the stack and every one it cut below its own depth is:
+    // a walk goes as its first one went until it meets a view struct on the
+    // stack, and those it meets are the ones it cut there, which are, and
+    // the ones it entered, which aren't. (KF3's review, MAJOR 1 and MINOR
+    // 1: a `List` that holds itself, under `W<W<...<List>...>>`, and a
+    // cycle of view structs that each hold the next twice.) A generic instance holding a view
     // is a view struct (LT2u's G4), so `W<T> { a: T, b: T }` nested,
     // `W<W<...>>`, was walked 2^depth times with the outer ones on the
     // stack. Dropped when the outermost call returns, as `d` may grow
@@ -589,26 +592,29 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
         let mut m = m.borrow_mut();
         let m = &mut *m;
         let id = if vs { m.ids.get(t).copied() } else { None };
-        if id.is_some_and(|i| m.on.has(i)) {
+        if let Some(i) = id.filter(|&i| m.on.has(i)) {
             // (The cut: the walk that asked met one.)
             if let Some(top) = m.frames.last_mut() {
-                top.1 = true;
+                top.cut.set(i);
             }
             return Some(Vec::new());
         }
-        let (out, entered) = m.memo.get(t)?;
+        let (out, kept) = m.memo.get(t)?;
         let pure = m.stack.is_empty();
-        if !match entered {
-            Some(e) => pure || !e.meets(&m.on),
+        if !match kept {
+            Some((e, c)) => !e.meets(&m.on) && c.within(&m.on),
             None => pure,
         } {
             return None;
         }
         // (What the kept walk met, for the walk that asked.)
         if let Some(top) = m.frames.last_mut() {
-            match entered {
-                Some(e) => top.0.or(e),
-                None => top.1 = true,
+            match kept {
+                Some((e, c)) => {
+                    top.entered.or(e);
+                    top.cut.or(c);
+                }
+                None => top.pure_hit = true,
             }
         }
         Some(out.clone())
@@ -625,7 +631,7 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
         fn drop(&mut self) {
             VT.with(|m| {
                 if let Ok(mut m) = m.try_borrow_mut() {
-                    if m.frames.pop().is_some_and(|f| f.2)
+                    if m.frames.pop().is_some_and(|f| f.vs)
                         && let Some(i) = m.stack.pop()
                     {
                         m.on.clear(i);
@@ -652,7 +658,7 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
             m.on.set(i);
             entered.set(i);
         }
-        m.frames.push((entered, false, vs));
+        m.frames.push(Frame { entered, cut: Bits::default(), pure_hit: false, vs });
         pure
     });
     let open = Open;
@@ -661,15 +667,18 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
         let mut m = m.borrow_mut();
         // (This call's frame, which `Open` pops; what its walk met goes to
         // the walk that asked, if any.)
+        // (Kept with what it entered and what it cut below its depth: those
+        // of its cuts it didn't enter itself.)
         let n = m.frames.len();
-        let (entered, cut) = (std::mem::take(&mut m.frames[n - 1].0), m.frames[n - 1].1);
-        let entered = (!cut).then_some(entered);
+        let f = &mut m.frames[n - 1];
+        let (entered, mut cut, pure_hit) = (std::mem::take(&mut f.entered), std::mem::take(&mut f.cut), f.pure_hit);
         if n > 1 {
             let top = &mut m.frames[n - 2];
-            match &entered {
-                Some(e) => top.0.or(e),
-                None => top.1 = true,
-            }
+            top.entered.or(&entered);
+            top.cut.or(&cut);
+            top.pure_hit |= pure_hit;
+            cut.remove(&entered);
+            let entered = (!pure_hit).then_some((entered, cut));
             if entered.is_some() || pure {
                 m.memo.insert(t.clone(), (out.clone(), entered));
             }
@@ -685,16 +694,25 @@ fn leaf_walk(t: &Type) -> bool {
     !matches!(t, Type::Struct(_) | Type::Tagged(_)) && owner_elem(t).is_none()
 }
 
+/// A call of `view_targets` open (KF3): the view structs its walk entered,
+/// those it cut (met on the stack), whether it used an answer kept only for
+/// an empty stack, and whether it is a view struct's.
+struct Frame {
+    entered: Bits,
+    cut: Bits,
+    pure_hit: bool,
+    vs: bool,
+}
+
 /// `view_targets`' walk during its outermost call (KF2, KF3): a frame for
-/// each call open (the view structs its walk entered, whether it met a cut,
-/// whether it is a view struct's); the answers kept, each with the view
-/// structs its walk entered (it met no cut), or None (found with no view
+/// each call open; the answers kept, each with the view structs its walk
+/// entered and those it cut below its depth, or None (found with no view
 /// struct on the stack, where only it holds); the view structs met,
 /// numbered; the stack of view structs open, and its set.
 #[derive(Default)]
 struct ViewTargets {
-    frames: Vec<(Bits, bool, bool)>,
-    memo: HashMap<Type, (Vec<Type>, Option<Bits>)>,
+    frames: Vec<Frame>,
+    memo: HashMap<Type, (Vec<Type>, Option<(Bits, Bits)>)>,
     ids: HashMap<Type, u32>,
     stack: Vec<u32>,
     on: Bits,
@@ -725,6 +743,18 @@ impl Bits {
 
     fn meets(&self, o: &Bits) -> bool {
         self.0.iter().zip(&o.0).any(|(a, b)| a & b != 0)
+    }
+
+    /// Is each of these in `o`?
+    fn within(&self, o: &Bits) -> bool {
+        self.0.iter().enumerate().all(|(i, a)| a & !o.0.get(i).copied().unwrap_or(0) == 0)
+    }
+
+    /// Takes out those in `o`.
+    fn remove(&mut self, o: &Bits) {
+        for (a, b) in self.0.iter_mut().zip(&o.0) {
+            *a &= !b;
+        }
     }
 
     fn or(&mut self, o: &Bits) {
@@ -1322,99 +1352,59 @@ pub fn view_writes(t: &Type, d: &Defs) -> bool {
     // inner one writes where the outer one does. A cycle cut, exact, not a
     // limit, BLOCKER 3's audit.)
     //
-    // (Each exact answer is kept for the rest of the outermost call, KF3: a
-    // generic instance's fields hold the same argument, `W<T> { a: T, b: T
-    // }`, so `W<W<...>>` was walked 2^depth times. LT2u marks such
-    // instances view structs (G4), so `view_targets`' rule, answers kept
-    // only with an empty stack, wouldn't take them. The outermost call's
-    // answer is reachability: is a writable view reachable from `t` by the
-    // walk's edges? The cut is on the path only, so a path to one, if there
-    // is any, is found. An answer is exact (`t`'s own reachability, the
-    // same wherever it is asked) when it is `true` (a path was found) or
-    // when no cut in its walk met a type below it on the stack: the walk
-    // then never met the types above it, so it is the walk an outermost
-    // call on `t` makes. A kept answer is exact, so it is never less than
-    // the walk it replaces would answer, nor more than reachability: the
-    // outermost answer is unchanged. Dropped when the outermost call
+    // (Each type is walked once in the outermost call, KF3: a generic
+    // instance's fields hold the same argument, `W<T> { a: T, b: T }`, so
+    // `W<W<...>>` was walked 2^depth times, and so was a cycle of view
+    // structs that each hold the next twice. The outermost answer is
+    // reachability: is a writable view reachable from `t` by the walk's
+    // edges? The cut is on the path only, so a path to one, if there is any,
+    // is found. `view_writes` is asked within its walk only to be OR'ed
+    // (`view_writes_in`), so a type met again answers `false`: on the path
+    // it is the cut, and done it answered `false`, as a `true` ends the
+    // walk. As `holds_writable`'s `seen`. Dropped when the outermost call
     // returns, as `d` may grow between calls.)
-    // (As `view_targets`: a type that asks nothing further is answered here.)
     if leaf_walk(t) {
         return view_writes_in(t, d);
     }
-    if let Some(out) = VW.with(|w| {
-        let w = w.borrow();
-        if w.open == 0 { None } else { w.memo.get(t).copied() }
+    if VW.with(|w| {
+        let mut w = w.borrow_mut();
+        if w.open == 0 {
+            w.seen.clear();
+        }
+        !w.seen.insert(t.clone())
     }) {
-        return out;
-    }
-    let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
-    let cut = vs
-        && VW.with(|w| {
-            let mut w = w.borrow_mut();
-            let Some(i) = w.stack.iter().position(|x| x == t) else { return false };
-            w.low = w.low.min(i);
-            true
-        });
-    if cut {
         return false;
     }
     /// Closes the call when it returns or unwinds (the language server
-    /// catches panics and keeps its thread, as `view_targets`' `Open`):
-    /// pops its view struct, and clears the walk when the outermost call
-    /// is over.
-    struct Open(bool);
+    /// catches panics and keeps its thread, as `view_targets`' `Open`),
+    /// ending the walk when the outermost call is over.
+    struct Open;
     impl Drop for Open {
         fn drop(&mut self) {
             VW.with(|w| {
                 if let Ok(mut w) = w.try_borrow_mut() {
-                    if self.0 {
-                        w.stack.pop();
-                    }
                     w.open = w.open.saturating_sub(1);
                     if w.open == 0 {
-                        w.memo.clear();
-                        w.low = usize::MAX;
+                        w.seen.clear();
                     }
                 }
             });
         }
     }
-    let (depth, low_above) = VW.with(|w| {
-        let mut w = w.borrow_mut();
-        w.open += 1;
-        let depth = w.stack.len();
-        if vs {
-            w.stack.push(t.clone());
-        }
-        (depth, std::mem::replace(&mut w.low, usize::MAX))
-    });
-    let open = Open(vs);
-    let out = view_writes_in(t, d);
-    VW.with(|w| {
-        let mut w = w.borrow_mut();
-        let low = w.low;
-        // (Not for the outermost call, whose answer goes with it.)
-        if w.open > 1 && (out || low >= depth) {
-            w.memo.insert(t.clone(), out);
-        }
-        w.low = low.min(low_above);
-    });
-    drop(open);
-    out
+    VW.with(|w| w.borrow_mut().open += 1);
+    let _open = Open;
+    view_writes_in(t, d)
 }
 
-/// `view_writes`' walk (KF3): the view structs on its path, the lowest
-/// stack index a cut met since the current call began, the calls open, and
-/// the exact answers kept for the outermost call.
+/// `view_writes`' walk (KF3): the types it met in the outermost call, and
+/// the calls open.
 struct ViewWrites {
-    stack: Vec<Type>,
-    low: usize,
+    seen: HashSet<Type>,
     open: u32,
-    memo: HashMap<Type, bool>,
 }
 
 thread_local! {
-    static VW: RefCell<ViewWrites> = RefCell::new(ViewWrites { stack: Vec::new(), low: usize::MAX, open: 0, memo: HashMap::new() });
+    static VW: RefCell<ViewWrites> = RefCell::new(ViewWrites { seen: HashSet::new(), open: 0 });
 }
 
 fn view_writes_in(t: &Type, d: &Defs) -> bool {

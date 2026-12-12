@@ -2252,14 +2252,17 @@ fn adapter_chains(out_dir: &Path) -> Result<(), String> {
 /// (types.rs `view_writes`, and `view_targets` with LT2u's view-struct
 /// instances on its stack): 24 levels took 11 s, 30 levels hours. Two,
 /// three and tuple-held fields, an `Option` field, an enum, by value, by
-/// view and in an `Option`, and 200 levels of a zero-sized leaf, compile
-/// in well under a second (debug a few seconds; the limit leaves headroom
+/// view and in an `Option`, 200 levels of a zero-sized leaf, W over a
+/// view struct that holds itself and a cycle of 30 view structs that each
+/// hold the next twice (KF3's review), compile in well under a second (debug a few seconds; the limit leaves headroom
 /// for a loaded machine) and run.
 fn nested_instances(out_dir: &Path) -> Result<(), String> {
     let nest = |w: &str, leaf: &str, n: usize| format!("{}{leaf}{}", format!("{w}<").repeat(n), ">".repeat(n));
     let src = format!(
         "struct W<T> {{ a: T, b: T }}\nstruct W3<T> {{ a: T, b: T, c: T }}\nstruct WT<T> {{ a: (T, T) }}\nstruct WO<T> {{ a: T, b: Option<T> }}\nenum E<T> {{ A(T), B(T) }}\n\
          fn w(x: {w30}) -> {w30} {{ let y = x; y }}\nfn w3(x: *const {w3}) -> i64 {{ 3 }}\nfn wt(x: Option<{wt}>) -> i64 {{ 4 }}\nfn wo(x: {wo}) -> i64 {{ 5 }}\nfn e(x: {e}) -> i64 {{ 6 }}\nfn z(x: {z}) -> i64 {{ 7 }}\n\
+         struct List<'a> {{ s: str, next: Option<box List> }}\nstruct WL<'a, T> {{ a: T, b: T, l: [0]List }}\n{chain}\n\
+         fn g(x: {g}) -> str {{ \"g\" }}\nfn h(x: {h}) -> str {{ \"h\" }}\nfn c(x: S1) -> i64 {{ 8 }}\n\
          fn main() {{ print(1, \"\\n\"); }}\n",
         w30 = nest("W", "*const i64", 30),
         w3 = nest("W3", "str", 20),
@@ -2267,6 +2270,11 @@ fn nested_instances(out_dir: &Path) -> Result<(), String> {
         wo = nest("WO", "str", 28),
         e = nest("E", "str", 40),
         z = nest("W", "[0]*const i64", 200),
+        // (KF3's review, MAJOR 1: over a view struct that holds itself; and
+        // MINOR 1, a cycle of view structs that each hold the next twice.)
+        g = nest("W", "List", 30),
+        h = nest("WL", "[0]*const i64", 30),
+        chain = (1..30).map(|i| format!("struct S{i}<'a> {{ a: S{0}, b: S{0} }}\n", i + 1)).collect::<String>() + "struct S30<'a> { p: *const i64, next: Option<box S1> }",
     );
     let f = out_dir.join("nested_instances.kl");
     std::fs::write(&f, src).map_err(|e| e.to_string())?;
