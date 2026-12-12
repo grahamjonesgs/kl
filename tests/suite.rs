@@ -2246,6 +2246,77 @@ fn adapter_chains(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Generic instances holding views nested deep in signatures (KF3, OPEN_ITEMS
+/// §1h, found at SH2b1's follow-ups): `struct W<T> { a: T, b: T }` and
+/// `fn f(x: W<W<...<*const i64>...>>)` doubled klc's check per level
+/// (types.rs `view_writes`, and `view_targets` with LT2u's view-struct
+/// instances on its stack): 24 levels took 11 s, 30 levels hours. Two,
+/// three and tuple-held fields, an `Option` field, an enum, by value, by
+/// view and in an `Option`, 200 levels of a zero-sized leaf, W over a
+/// view struct that holds itself and a cycle of 30 view structs that each
+/// hold the next twice (KF3's review), compile in well under a second (debug a few seconds; the limit leaves headroom
+/// for a loaded machine) and run.
+fn nested_instances(out_dir: &Path) -> Result<(), String> {
+    let nest = |w: &str, leaf: &str, n: usize| format!("{}{leaf}{}", format!("{w}<").repeat(n), ">".repeat(n));
+    let src = format!(
+        "struct W<T> {{ a: T, b: T }}\nstruct W3<T> {{ a: T, b: T, c: T }}\nstruct WT<T> {{ a: (T, T) }}\nstruct WO<T> {{ a: T, b: Option<T> }}\nenum E<T> {{ A(T), B(T) }}\n\
+         fn w(x: {w30}) -> {w30} {{ let y = x; y }}\nfn w3(x: *const {w3}) -> i64 {{ 3 }}\nfn wt(x: Option<{wt}>) -> i64 {{ 4 }}\nfn wo(x: {wo}) -> i64 {{ 5 }}\nfn e(x: {e}) -> i64 {{ 6 }}\nfn z(x: {z}) -> i64 {{ 7 }}\n\
+         struct List<'a> {{ s: str, next: Option<box List> }}\nstruct WL<'a, T> {{ a: T, b: T, l: [0]List }}\n{chain}\n\
+         fn g(x: {g}) -> str {{ \"g\" }}\nfn h(x: {h}) -> str {{ \"h\" }}\nfn c(x: S1) -> i64 {{ 8 }}\n\
+         fn main() {{ print(1, \"\\n\"); }}\n",
+        w30 = nest("W", "*const i64", 30),
+        w3 = nest("W3", "str", 20),
+        wt = nest("WT", "*const i64", 30),
+        wo = nest("WO", "str", 28),
+        e = nest("E", "str", 40),
+        z = nest("W", "[0]*const i64", 200),
+        // (KF3's review, MAJOR 1: over a view struct that holds itself; and
+        // MINOR 1, a cycle of view structs that each hold the next twice.)
+        g = nest("W", "List", 30),
+        h = nest("WL", "[0]*const i64", 30),
+        chain = (1..30).map(|i| format!("struct S{i}<'a> {{ a: S{0}, b: S{0} }}\n", i + 1)).collect::<String>() + "struct S30<'a> { p: *const i64, next: Option<box S1> }",
+    );
+    let f = out_dir.join("nested_instances.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let exe = out_dir.join("nested_instances");
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "-o", exe.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    if !o.status.success() {
+        return Err(format!("klc refused it:\n{}", show(&o.stderr)));
+    }
+    let t = start.elapsed();
+    if t > std::time::Duration::from_secs(20) {
+        return Err(format!("it took {t:?}"));
+    }
+    let o = output_within(&mut Command::new(&exe), FAIL_TIMEOUT)?;
+    if show(&o.stdout) != "1\n" {
+        return Err(format!("it printed {:?}", show(&o.stdout)));
+    }
+    let _ = std::fs::remove_file(&exe);
+    // (A use after a move of one, whose message asks what it owns, has a
+    // `Drop` or is an iterator: `owns_heap`, `drop_part`, `iterator_part`.)
+    let src = format!(
+        "struct W<T> {{ a: T, b: T }}\nstruct D {{ n: i64 }}\nimpl Drop for D {{ fn drop(var self) {{ }} }}\nstruct It {{ n: i64 }}\n\
+         impl Iterator for It {{ type Item = i64; fn next(var self) -> Option<i64> {{ None }} }}\n\
+         fn s(x: {s}) {{ let a = x; let b = x; }}\nfn d(x: {d}) {{ let a = x; let b = x; }}\nfn i(x: {i}) {{ let a = x; let b = x; }}\nfn main() {{ }}\n",
+        s = nest("W", "String", 30),
+        d = nest("W", "D", 30),
+        i = nest("W", "It", 30),
+    );
+    let f = out_dir.join("nested_instances_moved.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let start = std::time::Instant::now();
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "x86_64-linux", "--emit-ll", "-o", "/dev/null"]), FAIL_TIMEOUT)?;
+    let t = start.elapsed();
+    if o.status.success() || show(&o.stderr).matches("is moved here after it was moved").count() != 3 {
+        return Err(format!("expected three use-after-move errors:\n{}", show(&o.stderr)));
+    }
+    if t > std::time::Duration::from_secs(20) {
+        return Err(format!("the moved ones took {t:?}"));
+    }
+    Ok(())
+}
+
 /// Tuples of 128 and 256 views (milestone TH, the fourth verification's
 /// MAJOR 1): a function reading each element of its tuple parameter, in a
 /// loop too, and a literal of them, flat and as a balanced tree, compile in
@@ -2544,6 +2615,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "types: deep iterator adapter chains compile quickly".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("types: deep iterator adapter chains compile quickly".into(), Box::new(move || adapter_chains(&d))));
+    }
+    if filter.as_ref().is_none_or(|f| "types: generic instances nested deep in signatures compile quickly".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("types: generic instances nested deep in signatures compile quickly".into(), Box::new(move || nested_instances(&d))));
     }
     if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
         let d = out_dir.clone();

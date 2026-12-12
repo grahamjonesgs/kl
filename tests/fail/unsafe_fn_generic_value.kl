@@ -1,0 +1,25 @@
+// A generic `unsafe fn` given its type arguments as a value (`u.<i64>`) is
+// refused as a non-generic one is: it can only be called (KF3, the SH2c2a
+// review's NIT 1; main gave klc's catch-all "can't work out a type here"
+// when it was the function's only error, and nothing otherwise).
+
+/// Returns `x`.
+unsafe fn u<T>(x: T) -> T {
+    x
+}
+
+fn take_value() -> i64 {
+    let f = u.<i64>;
+    3
+}
+
+fn main() {
+    let g: fn(i64) -> i64 = u.<i64>;
+    print(unsafe { u.<i64>(3) }, take_value(), "\n");
+}
+
+// error: unsafe_fn_generic_value.kl:12:13: error: `u` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
+// error: unsafe_fn_generic_value.kl:7:11: note: it is declared here
+// error: a call of a function value needs no `unsafe`, so it would call `u` unchecked
+// error: wrap the call in a Kl function that ensures what `u` needs, and use that
+// error: unsafe_fn_generic_value.kl:17:29: error: `u` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value
