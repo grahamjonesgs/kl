@@ -200,13 +200,13 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     // (SH3e1's built review, MAJOR 1).
     var admits = 0;
     for k in 0..by.len {
-        if by[k].is_some() && admitting(&p, p.funcs[k].body, true) {
+        if by[k].is_some() && admitting(&p, p.funcs[k].body, true, &c.exempt_calls) {
             admits += 1;
         }
     }
     for k in 0..c.globals_out.len {
         if let Some(gl) = c.globals_out[k] {
-            if admitting(&p, gl.init, false) {
+            if admitting(&p, gl.init, false, &c.exempt_calls) {
                 admits += 1;
             }
         }
@@ -308,7 +308,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
 
 /// Does the block (or expression) `x` hold a call or function value whose
 /// type arguments klc admits (plainargs.rs: a plain view or `()`, R1)?
-fn admitting(p: *Program, x: i64, block: bool) -> bool {
+fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSet<i64>) -> bool {
     var order: [dyn]i64 = [];
     if block {
         p.hir.pre_block(x, &order);
@@ -321,7 +321,13 @@ fn admitting(p: *Program, x: i64, block: bool) -> bool {
         }
         var ts = types.NIL;
         match p.hir.exprs[e].kind {
-            hir.ExprKind.Call(_, t, _, _) => ts = t,
+            hir.ExprKind.Call(_, t, _, cid) => {
+                // (klc exempts it without a record: the checker says so.)
+                if exempt.contains(&cid) {
+                    continue;
+                }
+                ts = t;
+            }
             hir.ExprKind.FuncRef(_, t) => ts = t,
             _ => continue,
         }
@@ -963,19 +969,26 @@ fn write_out(path: Option<str>, s: String) {
 
 test fn admitting_finds_plain_view_type_arguments() {
     var p = Program.new(Tys.new(), hir.Hir.new());
+    var none_ex: collections.HashSet<i64> = collections.HashSet.new();
     let none: [dyn]i64 = [];
     let al = p.hir.list(none[..]);
     let sv: [1]i64 = [types.STR];
     let ts = p.tys.list(sv[..]);
     let call = p.hir.expr(hir.ExprKind.Call(0, ts, al, 0), types.UNIT, diag.Span { lo: 0, hi: 0 });
-    assert(admitting(&p, call, false));
+    assert(admitting(&p, call, false, &none_ex));
     let i = p.tys.int(types.IntTy.I64);
     let iv: [1]i64 = [i];
     let ti = p.tys.list(iv[..]);
     let plain = p.hir.expr(hir.ExprKind.FuncRef(0, ti), types.UNIT, diag.Span { lo: 0, hi: 0 });
-    assert(!admitting(&p, plain, false));
+    assert(!admitting(&p, plain, false, &none_ex));
     let uv: [1]i64 = [types.UNIT];
     let tu = p.tys.list(uv[..]);
     let unit = p.hir.expr(hir.ExprKind.FuncRef(0, tu), types.UNIT, diag.Span { lo: 0, hi: 0 });
-    assert(admitting(&p, unit, false));
+    assert(admitting(&p, unit, false, &none_ex));
+    // A call the checker exempts (its call id) isn't an admission.
+    let al2 = p.hir.list(none[..]);
+    let ex = p.hir.expr(hir.ExprKind.Call(0, ts, al2, 7), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(admitting(&p, ex, false, &none_ex));
+    none_ex.insert(7);
+    assert(!admitting(&p, ex, false, &none_ex));
 }

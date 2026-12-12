@@ -170,6 +170,14 @@ pub struct Ck {
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
     /// refuses them).
     unported_irq: i64,
+    /// The calls (their call ids) whose plain-view type arguments klc
+    /// exempts without an admission record (generic.rs's `exempt`: a view
+    /// struct's own `impl` (`vs_self`), a call-only or result-only
+    /// parameter (callonly.rs), `str` elements into lib/slice.kl
+    /// (`slice_str`)). klk build's `bridge sh5-admitted` scan skips them.
+    /// Empty while the checker pends those calls (R1's c); the checker that
+    /// takes them fills it (SH2c2).
+    exempt_calls: collections.HashSet<i64>,
     /// The calls' ids (`g.call_id`).
     /// In `take` and `swap`'s arguments: no raw-view warning (M1-b).
     no_raw_view_warning: bool,
@@ -586,6 +594,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         closure_keys: [],
         n_handlers: 0,
         unported_irq: 0,
+        exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
         take_arg: false,
         union_store: false,
