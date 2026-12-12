@@ -2066,3 +2066,43 @@ build steps, the associated constants, the pin, then `klk test` and `--lib`.
   - `stages.py test`: `klk test` against `klc test` (lines and exit status) on every program with a
     `test fn` (the corpus, tests/libtests and lib/), on x86_64-linux and klausscpu-none, with a
     short `--timeout`.
+- **sh3e1-fix merged** (6ece423; §26's SH3e1-fix): `bridge sh5-admitted`, the slot roots of `dyn_made`,
+  `BUILD_FLOOR` (which counts IR-identical jobs, so that `--exe` doesn't lower it), the stage-edge
+  probes, and the unported interrupt handlers.
+- **SH3e2-6: the texts and E4's partial B gate.** The bridge read the source texts from the checker's
+  `Source` after the pipeline had taken it, so hook B had no `text` lines (the built review's NIT 2).
+  They now come from the taken `Source`. `stages.py build --bparts` compares the bridge-made parts of
+  hook B with klc's where the IR is identical: `main`, `lazy`, `drop_hidden`, the texts, `f8`,
+  `t_outlives`, the type spans, `admitted` and the tests. `last_call_id`, `may_grow` and
+  `static_edges` wait for SH2d and for nothing to pend. Results: 0 differ in 1 job in 25 (62
+  identical), and 0 differ on the `main$`/`test$` programs (13).
+- **The full sweeps** (under the oracle lock, klk at 6ece423, 2026-12-12):
+  - **oracle** (all forms, 14,233 mutants): 58,125 comparisons, 3 differ. All 3 are probes of the
+    SH2c2a review (~/.cache/kl-sh2c2a-review/probes/sh2c2a_targs, _tpath, _typath: "pending c, but
+    its tags are none"). The sh3 checker gives them before SH3e2 too (the same 3 with sh3e1-fix's
+    klk), so they are main's SH2c2a-fix's, not this branch's.
+  - **`stages.py build --exe`** (corpus and guide, all targets, 6,145 jobs):
+    - **byte-identical IR 2,132**, differ 0, klk failed 0 (known 1, chain16384);
+    - **executables, archives and headers byte-identical 2,033**, differ 0; 33 that neither compiler
+      links (escape_fixes and the guide's C examples without their C); 66 `--checked` jobs compared at
+      the IR only;
+    - klk refused 2,111. By first reason: check d 1,031, c 477, SH4b 415, bridge sh5-f8 105, global-SH4b
+      42, lower sh4b 20, check assoc-c 9, global-d 6, global-c 6. `bridge assoc-values`,
+      `test-wrapper` and `c-library` are gone, and no `sh5-admitted` is refused;
+    - klc refuses: both 1,338; klk builds 515 (E2);
+    - not klk build's: 48 (`--test` programs, which are `stages.py test`'s now);
+    - floor: met (2,132 ≥ 2,119; 2,111 ≤ 2,114), and `BUILD_FLOOR` was raised to these numbers.
+  - **`stages.py test`**: 46 test programs × targets, 34 the same, 0 differ, 12 refused (check d 6, c
+    4, SH4b 4).
+  - klk's unit tests: 22 passed. `klc fmt --check klk`: clean.
+- **klk on itself** (`klk build --pinned klk/main.kl --keep-going`): refused at the checker, d 353 and
+  c 82 (more code than at §26). Reached: d 133, c 35, lower sh4b 1. 0.8 s and 107 MB. `klk test
+  klk/main.kl` is refused the same way. SH4 waits for SH2c2 (with `admitted`, §26's SH3e1-fix) and
+  SH2d.
+- **Left for SH3f and SH4:**
+  - `--checked`, `-g` and `klk test --doc`;
+  - the full B, C and D gates (once nothing pends);
+  - `klk run`;
+  - `include_str` in place of the pin;
+  - the process library's `env`/`spawn` (§1h item 45);
+  - the board run of klk build (the board's clang, the bare-metal kit).

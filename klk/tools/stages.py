@@ -698,10 +698,9 @@ BUILD_KNOWN = {
 # built review, MINOR 2). Raise `identical` and lower `refused` with each
 # accepted full run; a rise in refusals needs its reason written here.
 BUILD_FLOOR = {
-    # §26's full run (2,119 / 2,099), and SH3e1-fix's stage-edge probes
-    # (sh3e1_*: 5 programs, at most 15 jobs refused).
-    'identical': 2119,
-    'refused': 2099 + 15,
+    # SH3e2's full run (6ece423's klk, 2026-12-12: 6,145 jobs; §27).
+    'identical': 2132,
+    'refused': 2111,
 }
 
 def build_limit(p):
