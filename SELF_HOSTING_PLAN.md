@@ -1277,6 +1277,17 @@ types.kl, pipeline.kl), klc untouched.
   its spans); `S.<A>.m(...)` where `S` names no type, trait or function (a missing module's
   mutants: the value's error); an `impl`'s unmet bound in `arg_bounds` and `inst_unmet` (klk's
   `why_text` already gives `impl_bound_text`).
+- **SH2c2c-4 to -10** (after the SH2c2b-fix merge; each step lowers the pending baseline):
+  klc's `missing_bound` for `clone`, `assert_eq`/`assert_ne`, `print`/`format` and `append` to a
+  String on a type parameter (through `require`/`printable_top`), and `clone`'s "it isn't `Clone`"
+  with an `impl`'s unmet bound (-4, -5); a number type's trait constant or function
+  (`i64.ZERO`, `f64.zero`: `number_has`, then `assoc_const` and `type_trait_value`, -6); a generic
+  literal given a writable view meets U's refusal through `type_arg_ok`, as klc's (-7); types.rs's
+  `own_where_note` over names' `own_wheres` in `require`, `where_unmet`, `arg_bounds` (with
+  `hidden_prelude_note`; `bound_text_later` removed), `inst_unmet` and a struct's missing method
+  (-8, -9); `inst_unmet`'s projection binding ("`I.Item` isn't known to be ...", -9); `for`'s
+  by-value message on a type parameter without `Copy` ("may own memory", `bound_fix`'s help, -10).
+  The SH2c2b review's MINOR 1 items are done but `same_param_of`/`generic_head` (kept).
 - **Decisions for Graham** (decided by Claude, for Graham to review):
   - LT2w's W tier stays c's: a writable plain view at a library callee, and W2's `iter_mut`
     identities, pend (W1/W3's texts, `w_ok`, `writable_in_owner`, `nesting` not ported); so do R9's
@@ -1292,13 +1303,15 @@ types.kl, pipeline.kl), klc untouched.
     tests/run/lt2x_a15_insert_truncate_clear.kl and lt2x_a28_str_read_out_and_kept.kl, which pended
     c before SH2c2c-2); J's and V-a's are `sh5-obligations` anyway. The scan needs those exemptions,
     or the checker a record of them (a decision for the SH3 builder: klk's `admitted` matches klc's).
-- **Left** (the tracing build at 55f7b83 over the gate's 20,720 inputs: 86 functions pending c,
-  from 314 at g4 and 298 after SH2c2c-1): LT2w's W tier at a library callee (16); `collect` and
-  its kin given views (13, collect.rs: SH2d's); `inst_unmet`'s closure kind, projection binding
-  and own `where` note (9), `arg_bounds`' lang traits and own `where` (4), other own-`where` notes
-  (2 + 2); `S.<A>.f` forms left in `type_base` (7 + 3 + 1); `bound_fix` (3 + 2); a qualified
-  path's method after the constant; a range of a type parameter (2); singles. `BUILT` stays
-  `'b2'`.
+- **Left** (the tracing build at 05178ea, SH2c2c-10, over the gate's 20,720 inputs: 65 functions
+  pending c, from 314 at g4, 298 after SH2c2c-1 and 86 after -2): LT2w's W tier at a library
+  callee (16); `collect` and its kin given views (13, collect.rs: SH2d's); `inst_unmet`'s `Fn`
+  bound text with a closure's kind (8); the generic types' forms left in `type_base` and
+  `path_pend` (`S.<A>.f` with the type's own generic functions, a generic enum's variants and
+  `from_int`, `Self.f` of a trait: 7 + 3 + 1 + 1, 4 + 1); a qualified path's method after the
+  constant and `assoc_trait_call`'s (2); R9's positions at an admitted call (2); a range of a type
+  parameter (2); singles (`require` of a parameter's `Debug` in a built-in method, a generic
+  `impl`'s `Self.V` pattern, the `Formatter` sites). `BUILT` stays `'b2'`.
 - **Checks** (each step): one.py on every gate input whose function pended at the sites the step
   took (finally all 107 inputs pending c at SH2c2c-1's tally: 0 bad; the one pre-existing mismatch,
   tests_fail_op_views_kl_i6_t98's `add_assign` pending d against tags b2/c, is in g1's mutants, not
@@ -1306,7 +1319,11 @@ types.kl, pipeline.kl), klc untouched.
   difference); the chain inputs on 64 MB; `klc test klk/main.kl` 22 passed; `stages.py build` over
   tests/run's lt2*, j*, va*, e_*, vb* (292: 34 byte-identical, 0 differ, 0 failed). Frames: `expr`
   184, `expr_rest` 2,712, `call` 1,736, `infer` 1,416, `targs_ok` 1,224, `generic_args_own` 744,
-  `field` 2,360 B (`admitted_after`, `unmet_value` outlined).
+  `field` 2,360 B (`admitted_after`, `unmet_value` outlined). SH2c2c-4 to -10, each: one.py on the
+  gate inputs that pended at the sites taken (0 bad) and on small probes of the messages (equal);
+  the quick runs (no crash, no difference); the ratchet (0 new); the chain inputs on 64 MB; at -10
+  `klc test klk/main.kl` 22 passed. Frames at -10: `field` 2,536 B (-6's number-type path), the
+  rest as above but `targs_ok` 1,272 B.
 - **The pending ratchet** (SH2c2b-fix, merged into sh2c2c): against e93a029's baseline, SH2c2c's
   klk has 0 functions newly pending c, and 34 fewer (86 → 52 over the judged inputs). Six inputs have
   one more function pending d, each moved from c to d (J's and V-a's pends in klc's order:
@@ -1315,7 +1332,9 @@ types.kl, pipeline.kl), klc untouched.
   The hir form's tags gate these moves. The baseline was rewritten at 55f7b83: c 52, d 11,393. The
   review's probes (edge/sh2c2b_*, tests/fail/sh2c2b_pip) are equal at 55f7b83 in all forms; 2 of
   their functions still pend c.
-- **The oracle:** the full gate at 55f7b83 is queued under the lock behind other sweeps:
+  Lowered at each step since: c 34, d 11,393 at 05178ea.
+- **The oracle:** the full gate was queued under the lock at 17:52 behind other sweeps; its klk was
+  replaced with each step's while it waited, and is 05178ea's (SH2c2c-10, HEAD file):
   ~/.cache/kl-sh2-tmp/sh2c2c/g1/full.log (DONE holds the exit code).
 
 ## 20. SH3a0 as built (2026-12-09)
