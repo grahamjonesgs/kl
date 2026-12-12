@@ -1171,6 +1171,60 @@ and main e5502f2 merged (467388b). All in check.kl's last `impl Ck` blocks, klc 
     function pended at the sites each step took (0 bad), the quick runs over tests/run, tests/fail
     and every review's probes (no crash, no difference), and the chain inputs on 64 MB.
 
+### SH2c2b's built review and its fixes (SH2c2b-fix, 2026-12-12)
+
+The review (~/.cache/kl-sh2c2b-review/review.md): 0 BLOCKER, 1 MAJOR, 3 MINOR, 2 NIT; approve after
+MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b alone.
+- **MAJOR 1 (the gate couldn't fail when ported work turned into a c pend; the review's mutants S,
+  every user operator pending c, and T, every missing-bound message pending c, passed): the
+  pending ratchet.** oracle.py reads klk/tools/pend_baseline.txt: each program's own function
+  pending c by (input, target, function), and each input's count of its own functions pending d,
+  as digests. A function newly pending c, or an input with more pending d, fails the gate
+  (`NEW PENDING c`, `MORE PENDING d` in the report). `--pend-only` runs klk alone over the hir
+  form's inputs (a minute or two); `--write-pend-baseline HEAD` rewrites the file. The baseline is
+  e93a029's klk. A step that ports lowers it and says so in its as-built section; a new test that
+  pends rewrites it in the same commit. (Decided by Claude, for Graham to review:) the inputs
+  judged are the repo's, the edge files, the guide's blocks and the unit inputs, at each of a
+  program's targets; the machine's review probes, the mutants and the KLC_NO_* slice are left
+  out, since they change without the repo changing (the mutants and the slice are resampled
+  whenever a file is added). d is counted per input, because about 66,000 functions pend d. Mutants S
+  and T, re-run with `--pend-only`, now fail: S has 170 functions newly pending c (outside the edge
+  probes: tests/hw/fixed_cycles 20, gtraits_irq 18, tests/run/fixed_basic 10, examples/fixed_vs_f64
+  10, the guide's operators chapter 10, ...), and T has 15 (tests/fail/generics_bounds `eq`, `lt`;
+  closures_lib_args `gen`; the guide's `count`, `twice`). S with `pending("d")` in place of c fails
+  on d: 45 inputs pend more d. The baseline at e93a029 (with this fix's edge files and test) has
+  86 functions pending c and 11,387 pending d over 3,458 inputs.
+- **MINOR 1 (§17's Left list missed forms):** added here, for SH2c2c:
+  - implicit calls (an operator, `[]`, `?`'s `From`) give `targs_ok` no admission context
+    (klc's `admit_live`): a plain view as their type argument pends c (a comment at
+    `implicit_call_ok` says so);
+  - `clone(x)` and `assert_eq(a, b)` on a type parameter without the bound (`clone_call`,
+    `assert_call`: klc's `missing_bound`, two lines over the ported `require`);
+  - a trait constant through a built-in type's name (`i64.ZERO`, `type_base`);
+  - a generic literal given a writable view (`W { t: &x }` with `var x`): klc gives U's refusal
+    through `type_arg_ok`; klk's literal branch requires `ro_pva` first and pends c;
+  - §16's NIT 1 leftovers, `same_param_of` and `generic_head`, are still there.
+- **MINOR 2 (four mutants died only on the review's probes):** its eight probes are edge.py's
+  `SH2C2B_REVIEW` (mutants E, I, P), and its module probe is tests/fail/sh2c2b_pip (klc's 21
+  diagnostics: private_in_public's forms and another module's private constant, mutant M).
+- **MINOR 3:** *the oracle doesn't compare item passes' diagnostics* (`pass private_in_public` and
+  the other names/traits.rs passes' items, "outside every function item"): they are checked by hand
+  (the review: all 87 module programs of tests/run and tests/fail and its probe, klc's exactly).
+  tests/fail/sh2c2b_pip holds klc's side of the review's case (mutant L, a dropped `break`, changes
+  its count). A comparison in hirform is left for later.
+- **NITs, noted (not changed):** NIT 1: `Compound { kind, v }` stands for klc's three-variant enum,
+  struct-or-enum ids are packed into one `i64` (`id * 2 + 1`) in `owner_value`, `assoc_trait_call`
+  and `named_types`, and `private_in_public` tests `*b >= 9` for "not a prelude trait": Kl has enums
+  with payloads and tuples, so these are habits, not Kl limits; NIT 2: `named_types` recurses into
+  an untagged generic `Enum`'s arguments where klc pushes the enum. Every generic enum the review
+  tried is `Tagged`, so it is probably unreachable.
+- **Observations, for SH3/SH5:** the admission marks klk makes (`lt2u_mark`) aren't seen by the
+  oracle (mutant O survives); the expansion edges aren't made, so SH3e1's "klc refuses, klk builds"
+  list (expansion errors) may grow as more programs reach `klk build`.
+- **The gate:** targeted: the oracle on the new inputs (edge/sh2c2b_*, tests/fail/sh2c2b_pip),
+  all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
+  at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
+  itself still queued): ~/.cache/kl-sh2-tmp/sh2c2bfix/g1/full.log (DONE holds the exit code).
 ## 18. SH2c2c as built (2026-12-12)
 
 Built on `sh2c2c` from e93a029 with main 40f01cb merged (021bc5c: klk/pipeline.kl, `klk build`,
@@ -1253,6 +1307,14 @@ types.kl, pipeline.kl), klc untouched.
   tests/run's lt2*, j*, va*, e_*, vb* (292: 34 byte-identical, 0 differ, 0 failed). Frames: `expr`
   184, `expr_rest` 2,712, `call` 1,736, `infer` 1,416, `targs_ok` 1,224, `generic_args_own` 744,
   `field` 2,360 B (`admitted_after`, `unmet_value` outlined).
+- **The pending ratchet** (SH2c2b-fix, merged into sh2c2c): against e93a029's baseline, SH2c2c's
+  klk has 0 functions newly pending c, and 34 fewer (86 → 52 over the judged inputs). Six inputs have
+  one more function pending d, each moved from c to d (J's and V-a's pends in klc's order:
+  closures_recursion `deeper`; the `main` of lt2_s19_for_over_instance_static, lt3b_m1_own_iter_dyn,
+  lt3b_m9_other_param, op_views (its `convert` is checked now) and tests/run/lt2_w23_sum_own_iter).
+  The hir form's tags gate these moves. The baseline was rewritten at 55f7b83: c 52, d 11,393. The
+  review's probes (edge/sh2c2b_*, tests/fail/sh2c2b_pip) are equal at 55f7b83 in all forms; 2 of
+  their functions still pend c.
 - **The oracle:** the full gate at 55f7b83 is queued under the lock behind other sweeps:
   ~/.cache/kl-sh2-tmp/sh2c2c/g1/full.log (DONE holds the exit code).
 

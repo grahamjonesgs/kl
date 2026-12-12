@@ -21,7 +21,10 @@ compares their output and exit status byte for byte:
   in src/modules.rs that no run reached (klc's `--sites`, SH2).
 
 Exit 0 iff no input differs (and, with --coverage-exit, every site is reached
-or listed).
+or listed), and the pending ratchet holds (klk/tools/pend_baseline.txt: no
+function of a program's own newly pending c, no input with more of its own
+functions pending d than at the baseline; `--pend-only` runs klk alone for it,
+`--write-pend-baseline` rewrites the baseline).
 """
 import argparse, concurrent.futures as cf, glob, os, random, re, resource, subprocess, sys, time
 
@@ -49,6 +52,82 @@ def run(cmd, env, stack_mb=0, timeout=60):
 def rel(p):
     a = os.path.abspath(p)
     return os.path.relpath(a, REPO) if a.startswith(REPO + os.sep) else a
+
+
+# ---- the pending ratchet ----------------------------------------------------
+#
+# (The SH2c2b built review's MAJOR 1.) While `hirform.BUILT` is below a step,
+# a function klk leaves pending that step passes the gate, so ported work
+# turning into a pend went unseen (the review's mutants S and T: every user
+# operator, every missing-bound message pending c). The ratchet: klk's own
+# functions pending c, by (input, function), and each input's count of its
+# own functions pending d, against the baseline; a new c member or a higher d
+# count fails the gate. A step that ports lowers the baseline
+# (`--write-pend-baseline`) and says so.
+# (Decided by Claude, for Graham to review.) The inputs judged are the repo's
+# (tests/, lib/, examples/), the edge files, the guide's blocks and the unit
+# inputs, at each of a program's targets: the machine's review probes, the
+# mutants (resampled whenever a file is added) and the KLC_NO_* slice (also
+# resampled) are left out, so the baseline changes only with the repo. d is
+# counted per input, not per function: 66,000 functions pend d.
+
+def own_pends(klk_out):
+    """[(name, step)]: the programs' own functions (not the library's
+    `$`-named ones) klk leaves pending, in hook A."""
+    import hirform
+    out = []
+    for i, (key, text, pend) in sorted(hirform.parse(klk_out)[0].items()):
+        if pend is not None and not key.startswith('"$'):
+            out.append((key, pend))
+    return out
+
+
+def pend_digest(text, n):
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()[:n]
+
+
+def pend_record(key, klk_out, cset, dcount):
+    """Adds one input's own c pends to `cset` and its d count to `dcount`."""
+    seen = {}
+    d = 0
+    for name, why in own_pends(klk_out):
+        if why == 'c':
+            seen[name] = seen.get(name, 0) + 1
+            cset[pend_digest(f'{key}|{name}#{seen[name]}', 16)] = f'{key} {name}'
+        elif why == 'd':
+            d += 1
+    if d:
+        dcount[pend_digest(key, 12)] = (d, key)
+
+
+def read_pend_baseline(path):
+    c, d = set(), {}
+    if not os.path.exists(path):
+        return None
+    for line in open(path):
+        w = line.split()
+        if not w or w[0].startswith('#'):
+            continue
+        if w[0] == 'c':
+            c.add(w[1])
+        elif w[0] == 'd':
+            d[w[1]] = int(w[2])
+    return c, d
+
+
+def write_pend_baseline(path, cset, dcount, head):
+    with open(path, 'w') as fh:
+        fh.write('# The pending ratchet\'s baseline (klk/tools/oracle.py, the SH2c2b built\n')
+        fh.write('# review\'s MAJOR 1): `c DIGEST`, a program\'s own function pending c, by\n')
+        fh.write('# sha256("INPUT|TARGET ARGS|\\"NAME\\"#N")[:16]; `d DIGEST N`, an input\'s count of its own\n')
+        fh.write('# functions pending d, by sha256("INPUT|TARGET ARGS")[:12]. INPUT is the repo path,\n')
+        fh.write('# or @/edge/NAME (@/guide, @/unit) for the files the oracle writes.\n')
+        fh.write(f'# Written by `oracle.py --pend-only --write-pend-baseline` ({head}).\n')
+        for k in sorted(cset):
+            fh.write(f'c {k}\n')
+        for k in sorted(dcount):
+            fh.write(f'd {k} {dcount[k][0]}\n')
 
 
 # ---- the corpus ----------------------------------------------------------------
@@ -446,7 +525,13 @@ def main():
     ap.add_argument('--coverage-exit', action='store_true')
     ap.add_argument('--max-show', type=int, default=40)
     ap.add_argument('--stop-after', type=int, default=0, help='stop after this many differences (0: never)')
+    ap.add_argument('--pend-baseline', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pend_baseline.txt'))
+    ap.add_argument('--pend-only', action='store_true', help='the hir form, klk alone: the pending ratchet only')
+    ap.add_argument('--write-pend-baseline', metavar='HEAD', help='write --pend-baseline from this run (HEAD: what klk was built from)')
     a = ap.parse_args()
+    if a.pend_only:
+        a.forms = 'hir'
+        a.mutants = 0
     out = a.out
     os.makedirs(out, exist_ok=True)
     rng = random.Random(SEED)
@@ -517,6 +602,18 @@ def main():
 
     def one(j):
         form, f, var = j
+        if form == 'hir' and a.pend_only:
+            test = ['--test'] if '/klctest/' in f else []
+            first = open(f, 'rb').readline()
+            if first.startswith(b'// sigs-flags: '):
+                test += first[15:].decode().split()
+            e = dict(env)
+            if var and var.startswith('ARGS:'):
+                test += var[5:].split()
+            elif var:
+                e[var] = '1'
+            r2 = run([a.klk, 'dump-hir', '--digest-builtin'] + test + [f], e, a.stack, timeout=600)
+            return j, (0, b'', b'', 0.0), r2
         if form == 'hir':
             test = ['--test'] if '/klctest/' in f else []
             first = open(f, 'rb').readline()
@@ -622,9 +719,31 @@ def main():
         return (r1[0], r1[1]) != (r2[0], r2[1])
 
     stopped = False
+    probes_set, muts_set = set(probes), set(muts)
+    pend_c, pend_d, pend_skip = {}, {}, [0, 0]
+
+    def pend_key(f, var):
+        if f in probes_set or f in muts_set or (var and not var.startswith('ARGS:')):
+            return None
+        ab = os.path.abspath(f)
+        k = '@/' + os.path.relpath(ab, os.path.abspath(out)) if ab.startswith(os.path.abspath(out) + os.sep) else f
+        return k + '|' + (var[5:] if var else '')
+
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for n, (j, r1, r2) in enumerate(ex.map(one, jobs)):
             form = j[0]
+            if form == 'hir':
+                pk = pend_key(j[1], j[2])
+                if pk is not None:
+                    if r2[0] in (0, 1):
+                        pend_record(pk, r2[1], pend_c, pend_d)
+                        pend_skip[0] += 1
+                    else:
+                        pend_skip[1] += 1
+                if a.pend_only:
+                    if (n + 1) % 2000 == 0:
+                        print(f'  {n + 1}/{len(jobs)}', flush=True)
+                    continue
             t = times.setdefault(form, [0, 0.0, 0.0])
             t[0] += 1
             t[1] += r1[3]
@@ -656,6 +775,31 @@ def main():
                 print(f'  {n + 1}/{len(jobs)}, {len(diffs)} differ', flush=True)
 
     rep = []
+    pend_bad = False
+    if 'hir' in forms:
+        base = read_pend_baseline(a.pend_baseline)
+        dsum = sum(v[0] for v in pend_d.values())
+        rep.append(f'pending ratchet: {pend_skip[0]} inputs judged ({pend_skip[1]} not: klk failed or timed out); own functions pending c {len(pend_c)}, pending d {dsum}')
+        if a.write_pend_baseline:
+            write_pend_baseline(a.pend_baseline, pend_c, pend_d, a.write_pend_baseline)
+            rep.append(f'  baseline written: {a.pend_baseline}')
+        elif base is None:
+            rep.append(f'  NO BASELINE {a.pend_baseline}')
+            pend_bad = True
+        else:
+            bc, bd = base
+            new_c = sorted(v for k, v in pend_c.items() if k not in bc)
+            up_d = sorted((v[1], bd.get(k, 0), v[0]) for k, v in pend_d.items() if v[0] > bd.get(k, 0))
+            gone = len(bc - set(pend_c))
+            rep.append(f'  against the baseline (c {len(bc)}, d {sum(bd.values())}): {len(new_c)} newly pending c, {gone} no longer; {len(up_d)} inputs with more pending d')
+            for v in new_c[:a.max_show]:
+                rep.append(f'  NEW PENDING c: {v}')
+            for k_, b_, n_ in up_d[:a.max_show]:
+                rep.append(f'  MORE PENDING d: {k_}: {b_} -> {n_}')
+            pend_bad = bool(new_c or up_d)
+    if a.pend_only:
+        print('\n'.join(rep))
+        sys.exit(1 if pend_bad else 0)
     for form, (cnt, t1, t2) in times.items():
         nd = sum(1 for d in diffs if d[0][0] == form)
         rep.append(f'{form}: {cnt} inputs, {cnt - nd} equal, {nd} differ; klc {t1:.1f} s, klk {t2:.1f} s')
@@ -744,7 +888,7 @@ def main():
         for j, r1, r2 in diffs:
             fh.write(f'{j[0]} {j[1]} {j[2] or ""}\n')
     print(text)
-    ok = not diffs and not stale and (not a.coverage_exit or not missing)
+    ok = not diffs and not stale and not pend_bad and (not a.coverage_exit or not missing)
     sys.exit(0 if ok else 1)
 
 

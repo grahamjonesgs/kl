@@ -1,0 +1,93 @@
+// SH2c2b review: private_in_public's forms (a module's pub items showing a
+// private type or trait), and another module's private constant.
+use vault;
+
+fn secret() -> i64 {
+    vault.Api.SECRET
+}
+
+fn open() -> i64 {
+    vault.Api.OPEN
+}
+
+fn main() {
+    print(vault.n(), open(), "\n");
+}
+
+// error: main.kl:6:15: error: the constant `vault.Api.SECRET` is private to its module
+// error: vault.kl:45:9: note: it is declared here, without `pub`
+// error: vault.kl:16:11: error: `vault.Outer` is a `pub` trait, but its supertrait `vault.Inner` is private
+// error: vault.kl:12:7: note: the supertrait is declared here, without `pub`
+// error: = help: make the supertrait `pub`
+// error: vault.kl:16:11: error: `vault.Outer` is a `pub` trait, but its supertrait `vault.Secret` is private
+// error: vault.kl:8:7: note: the supertrait is declared here, without `pub`
+// error: = help: make the supertrait `pub`
+// error: vault.kl:18:12: error: the pub struct `Shown` shows the private struct `Hidden` in its field `h`
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `Shown` private
+// error: vault.kl:18:12: error: the pub struct `Shown` shows the private enum `Mode` in its field `m`
+// error: vault.kl:4:6: note: `Mode` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Mode` pub, or `Shown` private
+// error: vault.kl:22:12: error: the pub struct `GenM` shows the private enum `Mode` in its field `g`
+// error: vault.kl:4:6: note: `Mode` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Mode` pub, or `GenM` private
+// error: vault.kl:22:12: error: the pub struct `GenM` shows the private enum `Payload` in its field `o`
+// error: vault.kl:6:6: note: `Payload` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Payload` pub, or `GenM` private
+// error: vault.kl:24:10: error: the pub enum `Out` shows the private struct `Hidden` in its variant `A`
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `Out` private
+// error: vault.kl:24:10: error: the pub enum `Out` shows the private enum `Mode` in its variant `B`
+// error: vault.kl:4:6: note: `Mode` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Mode` pub, or `Out` private
+// error: vault.kl:26:9: error: the pub constant `G` shows the private struct `Hidden` in its type
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `G` private
+// error: vault.kl:30:8: error: the pub function `takes` shows the private struct `Hidden` in its parameter `h`
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `takes` private
+// error: vault.kl:30:8: error: the pub function `takes` shows the private enum `Mode` in its parameter `f`
+// error: vault.kl:4:6: note: `Mode` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Mode` pub, or `takes` private
+// error: vault.kl:32:8: error: the pub function `gives` shows the private enum `Mode` in its result
+// error: vault.kl:4:6: note: `Mode` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Mode` pub, or `gives` private
+// error: vault.kl:34:14: error: `vault.bound` is a `pub` function, but its bound `vault.Secret` is a private trait
+// error: vault.kl:8:7: note: the trait is declared here, without `pub`
+// error: = help: make the trait `pub`, or the function private
+// error: vault.kl:34:14: error: `vault.bound` is a `pub` function, but its bound `vault.Inner` is a private trait
+// error: vault.kl:12:7: note: the trait is declared here, without `pub`
+// error: = help: make the trait `pub`, or the function private
+// error: vault.kl:34:33: error: `vault.bound` is a `pub` function, but its bound `vault.Inner` is a private trait
+// error: vault.kl:12:7: note: the trait is declared here, without `pub`
+// error: = help: make the trait `pub`, or the function private
+// error: vault.kl:36:8: error: the pub function `boxed` shows the private struct `Hidden` in its parameter `b`
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `boxed` private
+// error: vault.kl:38:8: error: the pub function `two` shows the private struct `Hidden` in its parameter `p`
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `two` private
+// error: vault.kl:50:12: error: the pub method `vault.Api.get` shows the private struct `Hidden` in its result
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `vault.Api.get` private
+// error: vault.kl:51:12: error: the pub function `vault.Api.make` shows the private struct `Hidden` in its parameter `h`
+// error: vault.kl:2:8: note: `Hidden` is declared here, without `pub`
+// error: = note: other modules couldn't name the type of what they get or give here
+// error: = help: make `Hidden` pub, or `vault.Api.make` private
+// error: vault.kl:52:16: error: `vault.Api.gen` is a `pub` function, but its bound `vault.Secret` is a private trait
+// error: vault.kl:8:7: note: the trait is declared here, without `pub`
+// error: = help: make the trait `pub`, or the function private
+// error: 21 errors found
