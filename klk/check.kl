@@ -9516,15 +9516,25 @@ impl Ck {
             return None;
         }
         match self.ast_kind(base) {
-            ast.ExprKind.TypeArgs(_, _) => return Some(format("c")),
+            ast.ExprKind.TypeArgs(tb, _) => {
+                // (`Trait.<A>.m(...)`: `trait_path_call_with`, type_path's.)
+                if self.trait_name_expr(tb).is_some() {
+                    return None;
+                }
+                return Some(format("c"));
+            }
             ast.ExprKind.Field(b, _) => {
-                // (`I.Item.f(...)`: through an associated type, c's.)
+                // (`I.Item.f(...)`: through an associated type, type_path's;
+                // a name it doesn't reach, c's.)
                 let ast.ExprKind.Name(n) = self.ast_kind(b) else { return None };
                 if self.lookup(n).is_some() {
                     return None;
                 }
                 let ns = format(self.text(n));
                 if ns == "Self" || self.param_named(ns[..]) {
+                    if self.type_path_expr(base).is_some() {
+                        return None;
+                    }
                     return Some(format("c"));
                 }
                 return None;
@@ -16632,6 +16642,31 @@ impl Ck {
         if let Some(t) = self.trait_name_expr(base) {
             return Some(self.trait_path_call(t, m, args, expected, span));
         }
+        // `From.<u16>.from(x)`: the trait's arguments written.
+        if let ast.ExprKind.TypeArgs(tb, tys) = self.ast_kind(base) {
+            if let Some(t) = self.trait_name_expr(tb) {
+                var ts: [dyn]i64 = [];
+                var bad = false;
+                for i in 0..tys.len {
+                    let x = self.resolve_type(self.ids_at(tys, i));
+                    bad = bad || self.g.tys.contains_error(x);
+                    ts.push(x);
+                }
+                if bad {
+                    self.exprs_none(args);
+                    return Some(self.err(span));
+                }
+                return Some(self.trait_path_call_with(t, Some(ts), m, args, expected, span));
+            }
+        }
+        // `I.Item.from(x)`: through associated types.
+        if let ast.ExprKind.Field(_, _) = self.ast_kind(base) {
+            if let Some(st) = self.type_path_expr(base) {
+                if let Some(x) = self.type_trait_call(st, m, args, expected, span) {
+                    return Some(x);
+                }
+            }
+        }
         let Some(st) = self.self_type_expr(base) else { return None };
         if let Some(x) = self.type_trait_call(st, m, args, expected, span) {
             return Some(x);
@@ -16707,6 +16742,12 @@ impl Ck {
     /// associated function, `Self` inferred from the arguments or the type
     /// expected.
     fn trait_path_call(var self, t: i64, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        self.trait_path_call_with(t, None, name, args, expected, span)
+    }
+
+    /// `trait_path_call_with`: `Trait.m(...)`, or `Trait.<A>.m(...)` with
+    /// the trait's arguments written (`written`).
+    fn trait_path_call_with(var self, t: i64, written: Option<[dyn]i64>, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
         let tname = self.g.trait_name(t);
         let Some(mi) = self.trait_method_named(t, name) else {
             self.exprs_none(args);
@@ -16741,6 +16782,22 @@ impl Ck {
         var known: [dyn]Option<i64> = [];
         for _ in 0..n {
             known.push(None);
+        }
+        if let Some(ts) = written {
+            let np = self.g.tys.traits.defs[t].params.len;
+            if ts.len != np {
+                let d = if np == 0 {
+                    Diag.error(span, format("`", tname, "` takes no type arguments")).help(format("write `", tname, ".", mn, "(...)`"))
+                } else {
+                    Diag.error(span, format("`", tname, "` takes ", np, " type argument", if np == 1 { "" } else { "s" }, ", but ", ts.len, " ", was_were(ts.len), " given")).note(None, format("all of them are given, or none (then they are inferred)"))
+                };
+                self.diags.push(d);
+                self.exprs_none(args);
+                return self.err(span);
+            }
+            for i in 0..ts.len {
+                known[1 + i] = Some(ts[i]);
+            }
         }
         // `Self` from nothing: the result's type must say it.
         let selfp = self.g.tys.traits.defs[t].self_param;
