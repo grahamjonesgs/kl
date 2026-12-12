@@ -1,0 +1,39 @@
+// A program's template whose own `iter_mut()` goes through an adapter, given
+// elements holding a trait object (KF3, LT2w-a-f MINOR 3, the final
+// verification's probe w28): refused by LD671 at the instance, with a "not
+// yet" text, not "klc bug".
+trait Show {
+    fn show(self) -> i64;
+}
+
+struct A {
+    n: i64,
+}
+
+impl Show for A {
+    fn show(self) -> i64 {
+        self.n
+    }
+}
+
+struct H {
+    b: box dyn Show,
+}
+
+fn bump<T>(xs: []T) -> i64 {
+    var n = 0;
+    xs.iter_mut().for_each(|x| {
+        n += 1;
+    });
+    n
+}
+
+fn main() {
+    var w: [dyn]H = [];
+    w.push(H { b: box A { n: 2 } });
+    print(bump(w[..]), "\n");
+}
+
+// error: lt2w_template_itermut_dyn_struct.kl:34:11: error: not yet: `Iterator<iter.IterMut<H>>.for_each<{closure@lt2w_template_itermut_dyn_struct.kl:25:28}<H>>` (klc's library) would get a writable view (`Self = iter.IterMut<H>`) from a template of yours
+// error: what a trait object holds can't be judged from its type
+// error: loop over `iter_mut()` with `for` in the template, or write it for the concrete type
