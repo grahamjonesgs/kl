@@ -1827,7 +1827,8 @@ check's MINOR F1 and NIT F1 were fixed (§25, 1d0cf7c). klk only; klc untouched.
 - **What it is:** `klk build [--target T] [--mmio M] [--libdir DIR] --emit-ll [-o OUT] FILE` runs klk's
   own passes end to end: the front end and the checker (SH1, SH2, as `klk dump-hir`), a **bridge** to
   hook B, then the drops (SH3b), mono (SH3c) and the lowering (SH3d), and writes the IR. klk/pipeline.kl
-  (≈ 620 lines); main.kl dispatches `build`. `--dump-at B|C|D` prints the raw dump at that hook instead
+  (660 lines); main.kl dispatches `build`; drops.kl and lower.kl count their pending (`PENDED`), mono.kl has
+  `static_may_grow` and the cap (E3). `--dump-at B|C|D` prints the raw dump at that hook instead
   (hirio's format, without klc's tail); `--keep-going` runs every stage past what is pending and
   reports how far the program gets (never IR). driver.rs's clang and lld steps (`build.kl`) and
   `cheader` are still SH3e's; without `--emit-ll` klk build says so.
