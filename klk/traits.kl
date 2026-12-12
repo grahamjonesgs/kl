@@ -1973,7 +1973,12 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                         }
                         let saved = g.tys.listen_begin();
                         let r = g.tys.satisfies_inst(v, b, os);
-                        let _ = g.tys.listen_end(saved);
+                        let hits = g.tys.listen_end(saved);
+                        // (A value meeting its bound by one of E's rules:
+                        // V-a's obligation, `rule_use`: SH5's flag.)
+                        if r.is_ok() {
+                            g.rule_uses(hits[..]);
+                        }
                         if r.is_err() {
                             let tname = g.trait_name(tid);
                             let it = g.inst_text(b, v);

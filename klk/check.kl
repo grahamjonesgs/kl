@@ -210,6 +210,20 @@ pub struct Ck {
     /// view admitted there (plainargs.rs, SH2c2b).
     admit_next: Option<i64>,
     admit_live: Option<i64>,
+    /// The id of the call `admit_next`/`admit_live` names (klc's
+    /// `admit_next`'s and `admit_live`'s `CallId`), given before its
+    /// arguments are checked, as klc gives it.
+    admit_cid: i64,
+    /// The id `generic_args` gave its call last (klc's `last_call`), for
+    /// the `H::Call` built next (`take_call`).
+    last_call: i64,
+    /// What the checker admitted (klc's `Program.admitted`, plainargs.rs):
+    /// the calls with an `Own` admission and the function values of a
+    /// program's templates given a plain view (SH2c2c-1).
+    admitted: hir.Admitted,
+    /// klc's `rule_template`: checking `collect_option`/`collect_result`,
+    /// whose rule uses record nothing (ED25).
+    rule_template: bool,
     /// `form_live`: the parameters of the program's generic struct or enum
     /// whose literal `infer` checks (a list of `Tys`), G1's type site.
     form_live: Option<i64>,
@@ -413,6 +427,7 @@ impl Ck {
 
     /// `FnChecker::func`.
     fn func(var self, f: FnDecl, id: i64) -> Func {
+        self.rule_template = self.g.tys.traits.lang.collect_option == Some(id) || self.g.tys.traits.lang.collect_result == Some(id);
         self.f.tparams = copy_i64s(self.g.funcs[id].generics[..]);
         self.f.self_ty = self.g.impl_self(id);
         if self.sig_has_dyn(f) {
@@ -662,6 +677,9 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         lazy_hint: None,
         admit_next: None,
         admit_live: None,
+        admit_cid: 0,
+        last_call: 0,
+        admitted: hir.Admitted.new(), rule_template: false,
         form_live: None,
         fn_value_of: None,
         last_admit: false,
@@ -8652,6 +8670,14 @@ impl Ck {
         self.g.call_ids
     }
 
+    /// `take_call`: the id `generic_args` gave the call built now, or a
+    /// new one.
+    fn take_call(var self) -> i64 {
+        let c = self.last_call;
+        self.last_call = 0;
+        if c != 0 { c } else { self.call_id() }
+    }
+
     /// Each argument checked without a context (after an error).
     fn exprs_none(var self, args: ast.List) {
         for i in 0..args.len {
@@ -9530,7 +9556,7 @@ impl Ck {
             let ty = self.subst_all(ret, gens[..], targs[..]);
             let tl = self.g.tys.list(targs[..]);
             let gl = self.hir.list(gvals[..]);
-            let gcid = self.call_id();
+            let gcid = self.take_call();
             return self.mk(hir.ExprKind.Call(fid, tl, gl, gcid), ty, span);
         }
         if let ast.ExprKind.TypeArgs(_, _) = self.ast_kind(base) {
@@ -9794,7 +9820,7 @@ impl Ck {
             vals.push(*x);
         }
         let l = self.hir.list(vals[..]);
-        let cid = self.call_id();
+        let cid = self.take_call();
         let tl = self.g.tys.list(targs[..]);
         let call = self.mk(hir.ExprKind.Call(fid, tl, l, cid), ret, span);
         if temp < 0 {
@@ -14672,9 +14698,14 @@ impl Ck {
             self.args_into(params, args, what, Some(decl), span, fname, pnames);
             return None;
         }
+        // (Its id, given now, as klc's: an admission at this call is
+        // recorded by it.)
+        let cid = self.call_id();
         self.admit_next = Some(fid);
+        self.admit_cid = cid;
         let r = self.infer(gens[..], params, ret, args, known, expected, what, own, span);
         self.admit_next = None;
+        self.last_call = cid;
         let Some((targs, xs)) = r else { return None };
         if !self.check_bounds(fid, targs[..], span) {
             return None;
@@ -14700,6 +14731,7 @@ impl Ck {
         // (This call's admission context: no call nested in its arguments
         // sees it; `settle` does.)
         let admit = self.admit_next;
+        let admit_c = self.admit_cid;
         self.admit_next = None;
         let lazy = self.lazy_hint;
         self.lazy_hint = None;
@@ -14847,6 +14879,7 @@ impl Ck {
             }
         }
         self.admit_live = admit;
+        self.admit_cid = admit_c;
         let st = self.settle_own(gens, map, what, own, span);
         self.admit_live = None;
         let Some(targs) = st else { return None };
@@ -14963,6 +14996,7 @@ impl Ck {
         // The call these type arguments are given at, if it may admit a
         // plain view.
         let live = self.admit_live;
+        let live_cid = self.admit_cid;
         self.admit_live = None;
         var own_done = false;
         for i in 0..gens.len {
@@ -14983,35 +15017,42 @@ impl Ck {
                 continue;
             }
             if self.g.tys.storable_arg(t) != 0 {
-                // (J's and V-a's: `()` for a result, a view closure or a
-                // callable view for an `Fn`-bounded parameter, a
-                // closure-held view (callonly.rs, viewparams.rs); a
-                // library callee's set (`admit_param`, sorts.rs); a
-                // function value (`admit_value`) and a generic literal
-                // (`form_live`): SH2c2b's later parts.)
-                let j = t == types.UNIT || self.g.tys.closure_held(t) || self.param_has_fn(gens[i]);
+                // (klc's order: E's rules' functions, J's and V-a's
+                // pending obligations, then the admissions: a library
+                // callee's set (`admit_param`, sorts.rs: still pending), a
+                // program's template (`admit_own`), a function value
+                // (`admit_value`), a generic literal (`form_live`).)
+                // (Milestone E's rules' functions: plan §35.3.4, ED25.)
+                if self.rule_template && self.g.tys.closure_held(t) {
+                    continue;
+                }
+                // A view closure for an `Fn`-bounded parameter, `()` for a
+                // result (J, callonly.rs), and V-a's too should it not be
+                // call-only; a closure-held view (V-a, viewparams.rs):
+                // accepted pending the verdicts, the obligation SH5b's
+                // (`would_oblige`).
+                if self.pending_arg(gens[i], t) || self.view_pending(gens[i], t) {
+                    continue;
+                }
                 var admitted: Option<bool> = None;
-                if !j {
-                    if let Some(fid) = live {
-                        if self.lib_fn(fid) {
-                            self.pending("c");
-                            return false;
-                        }
-                        admitted = self.admit_own(fid, t, gens, targs, span, &own_done);
-                    } else if self.fn_value_of.is_some() && self.admit_value(self.fn_value_of.unwrap(), t, gens, targs, span).is_some() {
-                        // A function value of a program's template (G6).
-                        if !self.last_admit {
-                            ok = false;
-                        }
-                        continue;
-                    } else if self.form_here(gens) && self.g.tys.ro_pva(t) {
-                        // A program's generic struct literal or enum
-                        // variant (G1's type site; its instance is marked).
-                        continue;
-                    } else {
+                if let Some(fid) = live {
+                    // (A plain view for klc's library: `admit_param`,
+                    // sorts.rs; anything else meets U's refusal there.)
+                    if self.lib_fn(fid) && self.g.tys.is_pva(t) {
                         self.pending("c");
                         return false;
                     }
+                    admitted = self.admit_own(fid, live_cid, t, gens, targs, span, &own_done);
+                } else if self.fn_value_of.is_some() && self.admit_value(self.fn_value_of.unwrap(), t, gens, targs, span).is_some() {
+                    // A function value of a program's template (G6).
+                    if !self.last_admit {
+                        ok = false;
+                    }
+                    continue;
+                } else if self.form_here(gens) && self.g.tys.ro_pva(t) {
+                    // A program's generic struct literal or enum
+                    // variant (G1's type site; its instance is marked).
+                    continue;
                 } else {
                     self.pending("c");
                     return false;
@@ -15026,6 +15067,93 @@ impl Ck {
         ok
     }
 
+    /// callonly.rs `pending_arg` (milestone J): may `t` for the callee's
+    /// parameter `p` be accepted pending J's verdicts: a callable view for
+    /// an `Fn`-bounded parameter, or `()` for one only an `FnOnce` bound's
+    /// result names? klc records the obligation (and V-a's, VA1, for a
+    /// closure-held one); klk sets SH5's flag (`would_oblige`).
+    fn pending_arg(var self, p: i64, t: i64) -> bool {
+        let types.ParamOf.Func(f) = self.g.tys.params[p].of else { return false };
+        let fn_bound = self.param_has_fn(p);
+        let unit = t == types.UNIT && self.in_fn_output(f, p);
+        let view = !unit && self.g.tys.view_like(t) && fn_bound && self.callable_view(t);
+        if !(view || unit && !fn_bound) {
+            return false;
+        }
+        self.g.would_oblige = true;
+        true
+    }
+
+    /// callonly.rs `in_fn_output`: does an `FnOnce` bound's binding of one
+    /// of `f`'s parameters name `p`?
+    fn in_fn_output(var self, f: i64, p: i64) -> bool {
+        let Some(once) = self.g.tys.traits.lang.fn_once else { return false };
+        let gs = copy_i64s(self.g.funcs[f].generics[..]);
+        for q in gs.iter() {
+            let insts = copy_i64s(self.g.tys.params[*q].insts[..]);
+            for i in insts.iter() {
+                if self.g.tys.inst_trait(*i) != once {
+                    continue;
+                }
+                let bl = self.g.tys.elems(self.g.tys.inst_bindings(*i));
+                for nd in bl.iter() {
+                    var ps: [dyn]i64 = [];
+                    let b = self.g.tys.nodes[*nd].b;
+                    self.g.tys.params_in(b, &ps);
+                    if i64_in(ps[..], p) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// callonly.rs `callable_view`: a view closure, a view of a closure or
+    /// of a type parameter, or a view trait object of an `Fn` trait.
+    fn callable_view(var self, t: i64) -> bool {
+        match self.g.tys.ty(t) {
+            Type.Ptr(x, View.Mut) => {
+                if self.g.tys.is_closure(x) {
+                    return true;
+                }
+                match self.g.tys.ty(x) {
+                    Type.Param(_) => true,
+                    _ => false,
+                }
+            },
+            Type.Ptr(x, View.Const) => {
+                if self.g.tys.is_closure(x) {
+                    return true;
+                }
+                match self.g.tys.ty(x) {
+                    Type.Param(_) => true,
+                    _ => false,
+                }
+            },
+            Type.DynPtr(dt, View.Mut) => self.g.tys.dyn_fn_kind(dt).is_some(),
+            Type.DynPtr(dt, View.Const) => self.g.tys.dyn_fn_kind(dt).is_some(),
+            _ => self.g.tys.is_closure(t),
+        }
+    }
+
+    /// viewparams.rs `view_pending` (milestone V-a): a closure-held view,
+    /// not for a function value nor a projection, accepted pending V-a's
+    /// verdicts; klk sets SH5's flag.
+    fn view_pending(var self, p: i64, t: i64) -> bool {
+        if self.fn_value_of.is_some() {
+            return false;
+        }
+        if let types.ParamOf.Projection(_) = self.g.tys.params[p].of {
+            return false;
+        }
+        if !self.g.tys.closure_held(t) {
+            return false;
+        }
+        self.g.would_oblige = true;
+        true
+    }
+
     /// Is function `fid` klc's library's (a built-in module's)?
     fn lib_fn(self, fid: i64) -> bool {
         let m = self.g.mods.at(self.g.funcs[fid].span.lo as i64);
@@ -15036,7 +15164,7 @@ impl Ck {
     /// `t` of a call of the program's generic function `fid`, where U would
     /// refuse it. None: not such a call (U's refusal follows). Some(true):
     /// admitted (`done`: once per call). Some(false): refused here.
-    fn admit_own(var self, fid: i64, t: i64, gens: []const i64, targs: []const i64, span: Span, done: *bool) -> Option<bool> {
+    fn admit_own(var self, fid: i64, cid: i64, t: i64, gens: []const i64, targs: []const i64, span: Span, done: *bool) -> Option<bool> {
         if !self.g.tys.is_pva(t) || self.g.funcs[fid].generics.len == 0 {
             return None;
         }
@@ -15109,6 +15237,7 @@ impl Ck {
         }
         let rt = self.subst_all(ret, gens, targs);
         self.g.tys.lt2u_mark(rt);
+        self.admitted.own.insert(cid);
         *done = true;
         Some(true)
     }
@@ -15147,7 +15276,13 @@ impl Ck {
             let wi = copy_i64s(self.g.tys.params[q].written_insts[..]);
             for inst in wi.iter() {
                 let si = self.g.tys.subst_inst(*inst, subs[..]);
-                let Err(w) = self.g.tys.satisfies_inst(qt, si, os) else { continue };
+                let saved = self.g.tys.listen_begin();
+                let r = self.g.tys.satisfies_inst(qt, si, os);
+                let hits = self.g.tys.listen_end(saved);
+                if r.is_ok() && !self.rule_template {
+                    self.g.rule_uses(hits[..]);
+                }
+                let Err(w) = r else { continue };
                 let qn = self.g.tys.params[q].name.clone();
                 let head = format("`", qn, "` is `", self.show(qt), "` here, which isn't `", self.g.inst_text(si, qt), "`, which `", name, "` needs (its `where`)");
                 return self.where_unmet(head, qt, si, w, span);
@@ -15159,7 +15294,13 @@ impl Ck {
             let w = self.g.funcs[fid].wheres[k];
             let ty = self.g.tys.subst(w.ty, subs[..]);
             let si = self.g.tys.subst_inst(w.inst, subs[..]);
-            let Err(why) = self.g.tys.satisfies_inst(ty, si, os) else { continue };
+            let saved = self.g.tys.listen_begin();
+            let r = self.g.tys.satisfies_inst(ty, si, os);
+            let hits = self.g.tys.listen_end(saved);
+            if r.is_ok() && !self.rule_template {
+                self.g.rule_uses(hits[..]);
+            }
+            let Err(why) = r else { continue };
             let head = format("`", self.show(ty), "` isn't `", self.g.inst_text(si, ty), "`, which `", name, "` needs (its `where`)");
             return self.where_unmet(head, ty, si, why, span);
         }
@@ -15183,7 +15324,15 @@ impl Ck {
         let os = self.g.os_module().is_some();
         for i in insts.iter() {
             let si = self.g.tys.subst_inst(*i, subs[..]);
-            let Err(w) = self.g.tys.satisfies_inst(t, si, os) else { continue };
+            // (A use of E's `FromIterator` rules records V-a's obligation:
+            // SH5's flag, `rule_uses`.)
+            let saved = self.g.tys.listen_begin();
+            let r = self.g.tys.satisfies_inst(t, si, os);
+            let hits = self.g.tys.listen_end(saved);
+            if r.is_ok() && !self.rule_template {
+                self.g.rule_uses(hits[..]);
+            }
+            let Err(w) = r else { continue };
             self.inst_unmet(p, t, who, *i, si, w, span);
             return false;
         }
@@ -15635,7 +15784,7 @@ impl Ck {
         let ty = self.subst_all(ret, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
-        let cid = self.call_id();
+        let cid = self.take_call();
         self.mk(hir.ExprKind.Call(id, tl, l, cid), ty, span)
     }
 
@@ -16090,7 +16239,8 @@ impl Ck {
         if l.iterator == Some(t) && (tmname == "collect" || tmname == "partition" || tmname == "unzip") {
             // (E's `collect` and its kin: collect.rs, SH2d's; a view among
             // its types meets plainargs.rs's admission first, R1's c.
-            // Decided by Claude, for Graham to review.)
+            // Decided by Claude, for Graham to review. Its port sets SH5's
+            // `would_oblige` where klc's `collect_obligation` records.)
             var views = self.g.tys.storable_arg(st) != 0;
             if let Some(e) = expected {
                 if self.g.tys.storable_arg(e) != 0 {
@@ -16218,7 +16368,7 @@ impl Ck {
         }
         let vl = self.hir.list(vals[..]);
         let tl = self.g.tys.list(targs[..]);
-        let cid = self.call_id();
+        let cid = self.take_call();
         let call = self.mk(hir.ExprKind.Call(fid, tl, vl, cid), rty, span);
         if temp < 0 {
             return call;
@@ -16889,7 +17039,7 @@ impl Ck {
         let ty = self.subst_all(ret, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
-        let cid = self.call_id();
+        let cid = self.take_call();
         self.mk(hir.ExprKind.Call(fid, tl, l, cid), ty, span)
     }
 
@@ -16952,7 +17102,7 @@ impl Ck {
         let ty = self.subst_all(ret, gens[..], targs[..]);
         let tl2 = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
-        let cid = self.call_id();
+        let cid = self.take_call();
         Some(self.mk(hir.ExprKind.Call(fid, tl2, l, cid), ty, span))
     }
 }
@@ -17740,6 +17890,8 @@ impl Ck {
         }
         let rt = self.subst_all(self.g.funcs[fid].ret, gens, targs);
         self.g.tys.lt2u_mark(rt);
+        let tl = self.g.tys.list(targs);
+        self.admitted.own_values.insert(hir.IdPair { a: fid, b: tl });
         self.last_admit = true;
         Some(true)
     }
@@ -18341,9 +18493,12 @@ impl Ck {
     /// `targs_ok_at`: library function `fid`'s type arguments, judged as at
     /// a call of it.
     fn targs_ok_lib(var self, fid: i64, gens: []const i64, targs: []const i64, span: Span) -> bool {
+        let cid = self.call_id();
         self.admit_live = Some(fid);
+        self.admit_cid = cid;
         let ok = self.targs_ok(gens, targs, span);
         self.admit_live = None;
+        self.last_call = cid;
         ok
     }
 
@@ -18352,7 +18507,7 @@ impl Ck {
         let ret = self.subst_all(self.g.funcs[fid].ret, gens, targs);
         let tl = self.g.tys.list(targs);
         let vl = self.hir.list(vals);
-        let cid = self.call_id();
+        let cid = self.take_call();
         self.mk(hir.ExprKind.Call(fid, tl, vl, cid), ret, span)
     }
 
@@ -19807,7 +19962,7 @@ impl Ck {
         // (Its `call_edges` and `trait_edges`: later, as elsewhere.)
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
-        let cid = self.call_id();
+        let cid = self.take_call();
         self.mk(hir.ExprKind.Call(fid, tl, l, cid), rt, span)
     }
 }
