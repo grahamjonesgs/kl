@@ -706,6 +706,35 @@ BUILD_FLOOR = {
     'refused': 2111 + 30,
 }
 
+def pin_refuses(klk):
+    """`klk build --pinned` refuses a library file and a klrt.c with one
+    byte changed (exit 2), and takes the unchanged copy (SH3e2's review,
+    MINOR 3)."""
+    import shutil, tempfile
+    d = tempfile.mkdtemp(prefix='stages-pin-')
+    try:
+        shutil.copytree(os.path.join(REPO, 'lib'), os.path.join(d, 'lib'))
+        os.makedirs(os.path.join(d, 'runtime'))
+        shutil.copy(os.path.join(REPO, 'runtime/klrt.c'), os.path.join(d, 'runtime/klrt.c'))
+        prog = os.path.join(d, 'p.kl')
+        open(prog, 'w').write('fn main() {\n    print(1, "\\n");\n}\n')
+
+        def rc():
+            return subprocess.run([klk, 'build', '--pinned', '--libdir', os.path.join(d, 'lib'), '--emit-ll', '-o', '/dev/null', prog],
+                                  capture_output=True, timeout=300, preexec_fn=limit).returncode
+        ok = rc() == 0
+        for f in ('lib/iter.kl', 'lib/slice.kl', 'runtime/klrt.c'):
+            q = os.path.join(d, f)
+            orig = open(q, 'rb').read()
+            open(q, 'ab').write(b' ')
+            ok = rc() == 2 and ok
+            open(q, 'wb').write(orig)
+        print(f'pin: {"refuses a changed library file and klrt.c" if ok else "NOT REFUSED (or the unchanged copy refused)"}')
+        return ok
+    finally:
+        shutil.rmtree(d)
+
+
 def build_limit(p):
     """klk build's limits: the `// stack: MB` line's stack, and at least
     64 MB, klc's checking thread's (the oracle's `--stack`): klk's checker
@@ -733,6 +762,8 @@ def build(a):
     # klk build runs --pinned (SH4's library pin): klk/libpin.kl must be
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
+        sys.exit(2)
+    if not pin_refuses(a.klk):
         sys.exit(2)
     # (Files given: each as the corpus takes it, its targets and flags.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
@@ -811,7 +842,14 @@ def build(a):
         fl = [f for m in re.finditer(r'^// flags:(.*)$', txt, re.M) for f in m.group(1).split()]
         if '--checked' in fl:
             return 'identical (IR; --checked not built)', None
-        extra += [f for f in fl if f == '--leak-check']
+        # (`--leak-check`, `-O0`..`-O3` and `-lNAME`/`-l NAME`: SH3e2's
+        # review, MINOR 3.)
+        it = iter(fl)
+        for f in it:
+            if f == '--leak-check' or re.fullmatch(r'-O[0-3]', f) or (f.startswith('-l') and len(f) > 2):
+                extra.append(f)
+            elif f == '-l':
+                extra += [f, next(it, '')]
         cwd = os.path.dirname(p)
         x1, x2 = os.path.join(tmp, f'{k}.klc'), os.path.join(tmp, f'{k}.klk')
         lib = '--lib' in o
@@ -820,16 +858,16 @@ def build(a):
             for d in (x1, x2):
                 os.makedirs(d, exist_ok=True)
             x1, x2 = os.path.join(x1, 'libt.a'), os.path.join(x2, 'libt.a')
-        r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
-        q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
-                           cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
-        if r.returncode != 0:
-            # (A program whose IR links nothing it calls: clang fails for
-            # both, as it does for tests/lsp's escape_fixes.)
-            if q.returncode != 0:
-                return 'identical (IR; both builds fail)', None
-            return 'identical (IR; klc build failed)', r.stderr[-300:]
         try:
+            r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
+            q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
+                               cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
+            if r.returncode != 0:
+                # (A program whose IR links nothing it calls: clang fails
+                # for both, as it does for tests/lsp's escape_fixes.)
+                if q.returncode != 0:
+                    return 'identical (IR; both builds fail)', None
+                return 'identical (IR; klc build failed)', r.stderr[-300:]
             if q.returncode != 0:
                 return 'exe: klk failed', q.stderr[-400:]
             if open(x1, 'rb').read() == open(x2, 'rb').read():
@@ -843,7 +881,8 @@ def build(a):
                     os.unlink(x)
             if lib and not a.keep:
                 for x in (x1, x2):
-                    os.rmdir(os.path.dirname(x))
+                    if os.path.isdir(os.path.dirname(x)):
+                        os.rmdir(os.path.dirname(x))
 
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
     superset = collections.Counter()

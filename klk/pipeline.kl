@@ -211,6 +211,15 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
             }
         }
     }
+    // (And the associated constants' values: klc records admissions there
+    // too, `own_values`; SH3e2's review, MINOR 4.)
+    for k in 0..c.assoc_out.len {
+        if let Some(x) = c.assoc_out[k] {
+            if admitting(&p, x, false, &c.exempt_calls) {
+                admits += 1;
+            }
+        }
+    }
     for i in 0..admits {
         why.add("bridge", "sh5-admitted");
     }
@@ -652,6 +661,10 @@ fn run_cmd(args: []const str, test: bool) {
                 target = args[i];
                 target_given = true;
             } else if a == "--mmio" {
+                if args[i] != "linux" && args[i] != "mock" {
+                    os.eprint(format("klk: unknown --mmio `", args[i], "` (linux or mock)\n", USAGE));
+                    os.exit(2);
+                }
                 mmio = Some(args[i]);
             } else if a == "--libdir" {
                 lib = Some(args[i]);
@@ -690,9 +703,18 @@ fn run_cmd(args: []const str, test: bool) {
             os.eprint("klk test: `test` takes no --lib\n");
             os.exit(2);
         }
+        // (klc's usage errors, in its order: SH3e2's review, MINOR 2.)
+        if target == "klausscpu-none" && prog_args.len > 0 {
+            os.eprint(format("klk: a bare-metal test has no arguments (the `--` ARGS are for Linux)\n", USAGE));
+            os.exit(2);
+        }
+        if exact && filter.is_none() {
+            os.eprint(format("klk: --exact goes with --filter NAME: it runs the test named NAME\n", USAGE));
+            os.exit(2);
+        }
     }
     if mmio.is_some() && target == "klausscpu-none" {
-        os.eprint("klk build: --mmio is for hosted targets; bare metal accesses registers directly\n");
+        os.eprint(format(cmd, ": --mmio is for hosted targets; bare metal accesses registers directly\n"));
         os.exit(2);
     }
     if c_lib && target == "klausscpu-none" {

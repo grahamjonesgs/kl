@@ -12,10 +12,10 @@
 //! ```
 //!
 //! Kl's process library sets no environment variable and has no time limit
-//! or process group, so each test runs as `env KLC_TEST=K timeout -s KILL T
-//! PROGRAM` (coreutils): `timeout` kills the test's process group when its
-//! time runs out; a background process a test leaves running is waited for
-//! (klc kills it).
+//! or process group, so each test runs as `env KLC_TEST=K timeout -k 1 T
+//! PROGRAM` (coreutils, uutils or busybox): `timeout` ends the test when its
+//! time runs out (124, or the test dies of TERM or KILL: `timed_out`); a
+//! background process a test leaves running is waited for (klc kills it).
 use os;
 use process;
 use text;
@@ -319,9 +319,23 @@ fn secs(s: str) -> String {
     }
 }
 
+/// Did `timeout -k 1 T` end it? GNU coreutils and uutils exit 124 (TERM
+/// first); busybox's (the board's) execs the program, which then dies of
+/// TERM, or of KILL a second later. (A test that dies of TERM or KILL
+/// itself reads as a timeout too.)
+fn timed_out(s: process.ExitStatus) -> bool {
+    match s.code() {
+        Some(c) => c == 124,
+        None => match s.signal() {
+            Some(n) => n == 15 || n == 9,
+            None => false,
+        },
+    }
+}
+
 /// A test in a process of its own: the test program with KLC_TEST set.
 fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
-    var cmd = process.Command.new("env").arg(format("KLC_TEST=", t.index)[..]).arg("timeout").arg("-s").arg("KILL").arg(o.timeout[..]).arg(exe);
+    var cmd = process.Command.new("env").arg(format("KLC_TEST=", t.index)[..]).arg("timeout").arg("-k").arg("1").arg(o.timeout[..]).arg(exe);
     for a in o.args.iter() {
         cmd = cmd.arg(a[..]);
     }
@@ -331,10 +345,8 @@ fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
     };
     let out = r.stdout;
     let err = r.stderr;
-    if let Some(124) = r.status.code() {
-        if !has(err[..], PASSED) {
-            return fail(t, format("timed out after ", secs(o.timeout[..])), shown(format(out, err)[..]));
-        }
+    if timed_out(r.status) && !has(err[..], PASSED) {
+        return fail(t, format("timed out after ", secs(o.timeout[..])), shown(format(out, err)[..]));
     }
     if let Some(pn) = find_panic(err[..]) {
         return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(format(out, pn.output)[..]) };
@@ -380,7 +392,7 @@ fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> O
         return fail(t, format("klk: can't write ", typed, ": ", e.message()), []);
     }
     let em = klausscc(o);
-    let cmd = process.Command.new("timeout").arg("-s").arg("KILL").arg(o.timeout[..]).arg(em[..]).arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(typed[..]).arg("--max-instructions").arg("100000000000000");
+    let cmd = process.Command.new("timeout").arg("-k").arg("1").arg(o.timeout[..]).arg(em[..]).arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(typed[..]).arg("--max-instructions").arg("100000000000000");
     let res = cmd.output();
     let _ = os.remove(typed[..]);
     let r = match res {
@@ -402,7 +414,7 @@ fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> O
         };
         uart = replace(u, "\r\n", "\n");
     }
-    if let Some(124) = r.status.code() {
+    if timed_out(r.status) {
         return fail(t, format("timed out after ", secs(o.timeout[..])), shown(uart[..]));
     }
     if let Some(pn) = find_panic(uart[..]) {

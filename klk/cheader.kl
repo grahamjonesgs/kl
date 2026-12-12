@@ -196,13 +196,35 @@ pub fn header(p: *Program, path: str) -> String {
     }
     var guard: String = [];
     append(&guard, "KL_");
-    for c in stem {
-        var u = c;
-        if u >= 'a' && u <= 'z' {
-            u = u - 32;
+    // (Rust's `to_uppercase`, then one `_` per character that isn't ASCII
+    // alphanumeric: a UTF-8 sequence is one character; `ß` is `SS`.)
+    var k = 0;
+    while k < stem.len {
+        let c = stem[k];
+        if c < 0x80 {
+            var u = c;
+            if u >= 'a' && u <= 'z' {
+                u = u - 32;
+            }
+            let ok = (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9');
+            diag.push_byte(&guard, if ok { u } else { '_' });
+            k += 1;
+            continue;
         }
-        let ok = (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9');
-        diag.push_byte(&guard, if ok { u } else { '_' });
+        var n = 1;
+        if c >= 0xf0 {
+            n = 4;
+        } else if c >= 0xe0 {
+            n = 3;
+        } else if c >= 0xc0 {
+            n = 2;
+        }
+        if c == 0xc3 && k + 1 < stem.len && stem[k + 1] == 0x9f {
+            append(&guard, "SS");
+        } else {
+            diag.push_byte(&guard, '_');
+        }
+        k += n;
     }
     append(&guard, "_H");
     var g = Gen { done: [], out: [] };

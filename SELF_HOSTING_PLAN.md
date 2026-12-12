@@ -2056,6 +2056,11 @@ build steps, the associated constants, the pin, then `klk test` and `--lib`.
       - A background process a passing test leaves running is waited for (klc kills its group).
       - Output bytes that aren't UTF-8 are shown as they are (klc shows U+FFFD).
     - An `env`/`spawn` in lib/process.kl would remove the wrappers (OPEN_ITEMS §1h, below).
+    - **Corrected at sh3e2-fix** (the review's MINOR 1): the PC's /usr/bin/timeout is uutils. GNU
+      coreutils with `-s KILL` kills its own group, so the status is signal 9; busybox (the board's)
+      execs the program, so its status is the signal too. Tests now run under `timeout -k 1 T` (TERM
+      first, then KILL). Exit 124, or death by TERM or KILL, without the passed marker reads as "timed
+      out after N s". Checked with GNU's timeout: klc's line.
 - **SH3e2-5, `--lib`.** klk/cheader.kl ports cheader.rs: the prototypes, the structs they use, C's
   and C++'s keywords, packing, alignment, bitfields and `KL_NORETURN`. The checker runs in
   c_library mode, and the `bridge c-library` refusal is gone. build.kl makes libNAME.a with llvm-ar
@@ -2112,6 +2117,51 @@ build steps, the associated constants, the pin, then `klk test` and `--lib`.
   - **`stages.py test`**: 46 test programs × targets, 34 the same, 0 differ, 12 refused (check d 6, c
     4, SH4b 4).
   - klk's unit tests: 22 passed. `klc fmt --check klk`: clean.
+### sh3e2-fix (the built review, 2026-12-12)
+
+The review (~/.cache/kl-sh3e2-review/review.md): 0 BLOCKER, 0 MAJOR, 4 MINOR, 8 NIT, mergeable, no wrong
+IR or executables. Branch `sh3e2-fix` from 28f9687.
+
+- **MINOR 4, fixed.** `bridge sh5-admitted` also scans the associated constants' values: klc records
+  `own_values` there. The probe sh3e2_assoc_fnref_view is in stage-edge; it is refused today as `check
+  assoc-c`.
+- **MINOR 2, fixed.** klc's usage errors, with klc's text (`klk:`) and exit 2: an unknown `--mmio`
+  value (it built as mock); `klk test --exact` without `--filter`; a bare-metal test given `-- ARGS`.
+- **MINOR 1, fixed.** `timeout -k 1` and the `timed_out` rule; E9's text is corrected (above).
+- **MINOR 3, fixed.**
+  - `stages.py build --exe` passes `-O0`..`-O3` and `-l` from `// flags:`.
+  - The build gate first checks that `--pinned` refuses a copy of lib/ with one byte added to
+    iter.kl, to slice.kl and to klrt.c, and takes the unchanged copy (`pin_refuses`).
+  - The review's probes are in stage-edge: sh3e2_cfiles (two same-named C files, `-O1 -lm -l m`),
+    sh3e2_opt_l (`-O0 -l m`), sh3e2_lib_mix, sh3e2_lib_generic, sh3e2_lib_é,
+    sh3e2_assoc_fnref_view, and sh3e2_test_outcomes, _bare and _stdin.
+  - **Uncovered until reads of associated constants stop pending (SH2c2):** SH3e2-2's bridging of
+    `assoc_values` reaches no IR. Every corpus job with associated-constant values is refused.
+- **NIT 1, fixed.** The `--lib` header guard walks UTF-8: one `_` per character that isn't ASCII
+  alphanumeric, and `ß` becomes `SS`. Rust's other multi-letter uppercasings (ligatures) aren't done.
+- **NIT 8, fixed.** stages.py's `exe()` no longer leaves klk's executable behind when klc's build
+  fails.
+- **Recorded:**
+  - NIT 2: `--bparts` doesn't compare the `value` and `regions` lines; both are gated through the IR.
+  - NIT 3: `BUILD_FLOOR` stays loosened by 30. The oracle lock's queue was over an hour long again;
+    tighten it at the next full run.
+  - NIT 4: `klk test` and every refusal end in `os.exit`, so a checked klk reports outstanding
+    allocations there. For SH4's checked runs, gate `klk build`'s normal path.
+  - NIT 5, E5's details: `KLC_HOST` isn't honoured. On the board, the clang-on-PATH test is `is_file`,
+    where klc's is `is_executable`. `KLC_NO_I_LIBS`/`KLC_NO_J_LIBS` change what a `--pinned` klk reads.
+  - NIT 6, E7 corrected: the pin is the tree's lib/, and stage 1 (klc) compiled klk against **klc's
+    embedded** library, which may be older. SH4's fixedpoint script should first compare `klc dump-ast
+    --modules --digest-builtin`'s `text FNV SIZE` lines with libpin.kl.
+  - NIT 7: klc's own bug, `klc test --timeout 1e300` panics. klk refuses that value.
+- **Gates (sh3e2-fix):**
+  - the new probes: IR identical 19 and executables 19 (with the cfiles probe), 0 differ;
+  - `stages.py test` on the test probes: 10 of 10 the same;
+  - 1 job in 8 with `--exe --bparts`: IR identical 201, executables identical 194, 0 differ, 0 B parts
+    differ;
+  - the pin check refuses;
+  - unit tests: 22 passed.
+  - No full sweep was run, because of the lock's queue.
+
 - **The last targeted gate** (head, after SH3e2-8; no full run before the budget's end):
   - `stages.py build --exe --bparts`, 1 job in 4 (1,254): IR identical 399, differ 0, B parts differ 0,
     executables identical 385, differ 0;
