@@ -6673,6 +6673,196 @@ fn kind_of_rank(r: i64) -> types.FnKind {
 }
 
 impl Ck {
+    // ---- SH2d: `for x in it` over an iterator (check/iter_for.rs) ----
+
+    /// `iterator_loop`: the loop of `for PAT in s` over an iterator
+    /// (`iterates`): `{ var it$ = s; loop { match Iterator.next(&it$) {
+    /// Some(PAT) => BODY, None => break } } }`.
+    fn iterator_loop(var self, label: Option<ast.Ident>, pat: i64, s: i64, sspan: Span, body: i64, span: Span) -> i64 {
+        let it = self.g.tys.traits.lang.iterator.unwrap();
+        var mi = 0;
+        for k in 0..self.g.tys.traits.defs[it].methods.len {
+            if self.g.tys.traits.defs[it].methods[k].name == "next" {
+                mi = k;
+            }
+        }
+        let sty = self.ty_of(s);
+        var level = 0;
+        var st = sty;
+        var ro = false;
+        match self.g.tys.ty(sty) {
+            Type.Ptr(inner, vk) => {
+                ro = match vk {
+                    View.Const => true,
+                    _ => false,
+                };
+                let boxed = match vk {
+                    View.Mut => true,
+                    View.Const => true,
+                    _ => false,
+                };
+                level = 1;
+                st = inner;
+                if boxed {
+                    if let Type.Ptr(x, View.Own) = self.g.tys.ty(inner) {
+                        level = 2;
+                        st = x;
+                    }
+                }
+            }
+            _ => {}
+        }
+        let pt = self.g.tree.pats[pat];
+        // A read-only view: `next` advances the iterator in place.
+        if ro {
+            let shown = self.show(st);
+            let what = match self.text_of(sspan) {
+                Some(x) => format(x),
+                None => format("it"),
+            };
+            let ac = types.a_code(shown[..]);
+            var d = Diag.error(sspan, format("`for` over `", what, "`, a read-only view of ", ac, ": `next` advances the iterator, which needs a writable view"));
+            var local = false;
+            if let hir.ExprKind.AddrOf(x) = self.hir.exprs[s].kind {
+                if let hir.ExprKind.Local(_) = self.hir.exprs[x].kind {
+                    local = true;
+                }
+            }
+            if local {
+                var k = 0;
+                while k < what.len && what[k] == '&' {
+                    k += 1;
+                }
+                let name = format(what[k..]);
+                d = d.help(format("declare `", name, "` with `var`, or loop over `", name, "` itself, which moves it into the loop"));
+            } else {
+                d = d.help(format("take a writable view (`*", shown, "`) where it comes from, or the iterator itself"));
+            }
+            self.diags.push(d);
+            self.f.scopes.push(collections.HashMap.new());
+            self.push_loop(label, "for", None);
+            match pt.kind {
+                ast.PatKind.Bind(n) => {
+                    let vid = self.declare(n.name, types.ERROR, false, n.span);
+                    self.f.local_info[vid].kind = LocalKind.Loop;
+                    self.unit_block(body);
+                }
+                _ => {
+                    self.for_pattern_body(pat, types.ERROR, body);
+                }
+            }
+            self.f.loops.pop();
+            self.f.scopes.pop();
+            return self.err(span);
+        }
+        // The iterator (or the view, or the box), moved into a hidden local
+        // of the loop's block.
+        let id = self.declare_hidden("it$", sty, true, sspan);
+        var stmts: [dyn]i64 = [];
+        stmts.push(self.hir.stmt(hir.Stmt.Let(id, s)));
+        // `next`'s call, named at the `for`'s `in`.
+        let at = self.for_in_span(pt.span, sspan);
+        let name = ast.Ident { name: self.g.sy.intern("next"), span: at };
+        self.push_loop(label, "for", None);
+        let recv = self.mk(hir.ExprKind.Local(id), sty, sspan);
+        let call = self.trait_call_on(it, mi, st, level, recv, sspan, name, ast.List { start: 0, len: 0 }, None, None, sspan);
+        let cty = self.ty_of(call);
+        var item = types.ERROR;
+        if let Some((b, eid)) = self.builtin_of(cty) {
+            if b == types.Builtin.Option {
+                item = self.variant_field(eid, 1);
+            }
+        }
+        let (some_i, none_i) = match self.g.tys.ty(cty) {
+            Type.Tagged(rid) => (self.variant_named(rid, "Some", 1), self.variant_named(rid, "None", 0)),
+            _ => (1, 0),
+        };
+        self.f.scopes.push(collections.HashMap.new());
+        var vid = 0;
+        var body_blk = 0;
+        match pt.kind {
+            ast.PatKind.Bind(n) => {
+                vid = self.declare(n.name, item, false, n.span);
+                self.f.local_info[vid].kind = LocalKind.Loop;
+                body_blk = self.unit_block(body);
+            }
+            ast.PatKind.Wild => {
+                vid = self.declare(self.g.sy.intern("_"), item, false, pt.span);
+                self.f.local_info[vid].kind = LocalKind.Loop;
+                body_blk = self.unit_block(body);
+            }
+            _ => {
+                let (v, b) = self.for_pattern_body(pat, item, body);
+                vid = v;
+                body_blk = b;
+            }
+        }
+        self.f.scopes.pop();
+        self.f.loops.pop();
+        let none: [dyn]i64 = [];
+        if self.g.tys.contains_error(cty) {
+            stmts.push(self.hir.stmt(hir.Stmt.Expr(call)));
+            let bl = self.hir.list(stmts[..]);
+            let b = self.hir.block(bl, None, types.UNIT);
+            return self.mk(hir.ExprKind.Block(b), types.UNIT, span);
+        }
+        let bty = self.hir.blocks[body_blk].ty;
+        let bspan = self.g.tree.blocks[body].span;
+        let bp = self.hir.pat(hir.Pat.Bind(vid, hir.BindMode.Value));
+        let bpl = self.hir.list([bp][..]);
+        let sp = self.hir.pat(hir.Pat.Variant(some_i, bpl));
+        let spl = self.hir.list([sp][..]);
+        let sbody = self.mk(hir.ExprKind.Block(body_blk), bty, bspan);
+        let a1 = self.hir.arm(spl, None, sbody);
+        let nl = self.hir.list(none[..]);
+        let np = self.hir.pat(hir.Pat.Variant(none_i, nl));
+        let npl = self.hir.list([np][..]);
+        let brk = self.mk(hir.ExprKind.Break(0, None, 0), types.NEVER, span);
+        let a2 = self.hir.arm(npl, None, brk);
+        let al = self.hir.list([a1, a2][..]);
+        let m = self.mk(hir.ExprKind.Match(call, al), types.UNIT, span);
+        let el = self.hir.list(none[..]);
+        let lb = self.hir.block(el, Some(m), types.UNIT);
+        let lp = self.mk(hir.ExprKind.Loop(lb), types.UNIT, span);
+        stmts.push(self.hir.stmt(hir.Stmt.Expr(lp)));
+        let bl = self.hir.list(stmts[..]);
+        let b = self.hir.block(bl, None, types.UNIT);
+        self.mk(hir.ExprKind.Block(b), types.UNIT, span)
+    }
+
+    /// The index of an enum's variant `n` (`or` if it has none).
+    fn variant_named(self, eid: i64, n: str, or: i64) -> i64 {
+        let vs = &self.g.tys.enums[eid].variants;
+        for k in 0..vs.len {
+            if vs[k].name == n {
+                return k;
+            }
+        }
+        or
+    }
+
+    /// `for_in_span`: the `in` between a `for`'s pattern and its sequence
+    /// (the sequence's start if it can't be found).
+    fn for_in_span(self, pat: Span, seq: Span) -> Span {
+        let gap = Span { lo: pat.hi, hi: seq.lo };
+        if let Some(b) = self.text_of(gap) {
+            for i in 0..b.len {
+                if i + 2 <= b.len && b[i] == 'i' && b[i + 1] == 'n' && (i == 0 || !word_byte(b[i - 1])) && (i + 2 == b.len || !word_byte(b[i + 2])) {
+                    let lo = pat.hi + i as u32;
+                    return Span { lo: lo, hi: lo + 2 };
+                }
+            }
+        }
+        Span { lo: seq.lo, hi: seq.lo }
+    }
+}
+
+/// A byte of a word: a letter, a digit or `_`.
+fn word_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+impl Ck {
     /// A trait object written in a signature (SH4b's).
     fn sig_has_dyn(self, f: FnDecl) -> bool {
         for i in 0..f.params.len {
@@ -7907,9 +8097,8 @@ impl Ck {
             self.raw_needs_unsafe(sspan, "loop over a raw slice");
         }
         if self.g.tys.elem(st).is_none() && self.iterates(st) {
-            // (`iterator_loop`: iter_for.rs, d's.)
-            self.pending("d");
-            return self.err(span);
+            // (`iterator_loop`: iter_for.rs, SH2d.)
+            return self.iterator_loop(label, pat, s, sspan, body, span);
         }
         if let Type.Ptr(t, vk) = self.g.tys.ty(st) {
             let seq_view = match vk {
