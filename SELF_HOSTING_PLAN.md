@@ -2106,9 +2106,18 @@ build steps, the associated constants, the pin, then `klk test` and `--lib`.
     - klc refuses: both 1,338; klk builds 515 (E2);
     - not klk build's: 48 (`--test` programs, which are `stages.py test`'s now);
     - floor: met (2,132 ≥ 2,119; 2,111 ≤ 2,114), and `BUILD_FLOOR` was raised to these numbers.
+      SH3e2-7 later moved about 25 jobs from identical to refused (`sh5-f8`). No full run measured it
+      before the budget's end: the queue on the oracle lock was over an hour long. So the floor
+      allows 30 either way, to be tightened at the next full run.
   - **`stages.py test`**: 46 test programs × targets, 34 the same, 0 differ, 12 refused (check d 6, c
     4, SH4b 4).
   - klk's unit tests: 22 passed. `klc fmt --check klk`: clean.
+- **The last targeted gate** (head, after SH3e2-8; no full run before the budget's end):
+  - `stages.py build --exe --bparts`, 1 job in 4 (1,254): IR identical 399, differ 0, B parts differ 0,
+    executables identical 385, differ 0;
+  - stage-edge and the SH3e1 review's probes: IR identical 59, executables 53, 0 differ;
+  - `stages.py test`: 34 the same, 0 differ;
+  - unit tests: 22 passed.
 - **klk on itself** (`klk build --pinned klk/main.kl --keep-going`): refused at the checker, d 353 and
   c 82 (more code than at §26). Reached: d 133, c 35, lower sh4b 1. 0.8 s and 107 MB. `klk test
   klk/main.kl` is refused the same way. SH4 waits for SH2c2 (with `admitted`, §26's SH3e1-fix) and

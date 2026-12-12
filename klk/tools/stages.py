@@ -698,9 +698,12 @@ BUILD_KNOWN = {
 # built review, MINOR 2). Raise `identical` and lower `refused` with each
 # accepted full run; a rise in refusals needs its reason written here.
 BUILD_FLOOR = {
-    # SH3e2's full run (6ece423's klk, 2026-12-12: 6,145 jobs; §27).
-    'identical': 2132,
-    'refused': 2111,
+    # SH3e2's full run (6ece423's klk, 2026-12-12: 6,145 jobs; §27):
+    # 2,132 and 2,111. SH3e2-7 (the F8 flag) then moved about 25 jobs from
+    # identical to refused (5 in the 1-in-5 sample with the guide), not yet
+    # measured by a full run: re-measure and tighten at the next one.
+    'identical': 2132 - 30,
+    'refused': 2111 + 30,
 }
 
 def build_limit(p):
