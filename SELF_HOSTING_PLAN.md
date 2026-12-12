@@ -1211,7 +1211,10 @@ MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b a
 - **Observations, for SH3/SH5:** the admission marks klk makes (`lt2u_mark`) aren't seen by the
   oracle (mutant O survives); the expansion edges aren't made, so SH3e1's "klc refuses, klk builds"
   list (expansion errors) may grow as more programs reach `klk build`.
-- **The gate:** GATE_FIX.
+- **The gate:** targeted: the oracle on the new inputs (edge/sh2c2b_*, tests/fail/sh2c2b_pip),
+  all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
+  at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
+  itself still queued): ~/.cache/kl-sh2-tmp/sh2c2bfix/g1/full.log (DONE holds the exit code).
 
 ## 20. SH3a0 as built (2026-12-09)
 
