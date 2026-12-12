@@ -961,7 +961,11 @@ SH2c-2 d3e39b7, all in check.kl's last two `impl Ck` blocks.
   `own_values`, `w_calls`, `closures`, `str_collect`; `boxed_views` is SH4b's), since it computes the
   answers. The bridge then copies it, and `bridge sh5-admitted` refuses only an admitting call
   missing from the record. Without it, every program with an admission (klk's own 14 among them) is
-  refused by klk build.
+  refused by klk build. klc also **exempts** some plain-view calls without a record (generic.rs's `exempt`: a view
+  struct's own `impl`, `vs_self`; callonly.rs's call-only and result-only parameters; `str` elements
+  into lib/slice.kl, `slice_str`). SH2c2's checker puts their call ids in `Ck.exempt_calls` (SH3e2-8),
+  which the scan skips. Without that, tests lt2_w27, lt2x_a15 and lt2x_a28 are over-refused (fail
+  safe; the SH2 builder's note).
 - **Pending left** (tracing build over tests/run and tests/fail, sites of klk's own pendings): 33,491
   after SH2c-1, 10,947 after SH2c-2: d 9,816 (call_value's closure calls 6,650), SH4b 373, c 758
   (the largest: `storable_arg` type arguments 143, `infer`'s bound cases 160, a view struct's
@@ -1979,3 +1983,199 @@ mergeable once MAJOR 1 is fixed and MINOR 3's probes are added. Branch `sh3e1-fi
     refusal.
   - `stages.py mono`: as for MINOR 1.
   - klk's unit tests: 22 passed.
+
+## 27. SH3e2 as built: executables, tests, libraries, the pin (2026-12-12)
+
+Branch `sh3e2`, from `sh3` 5ebcca4 (SH3e-1), after main e5502f2 was merged (OPEN_ITEMS only). klk
+only; klc untouched. The commits are SH3e2-1 to SH3e2-5. They are ordered by what SH4 needs: the
+build steps, the associated constants, the pin, then `klk test` and `--lib`.
+
+- **SH3e2-1, build.kl** (driver.rs's build steps). `klk build` without `--emit-ll` makes the
+  executable, as `klc build` does, for x86_64-linux, klausscpu-linux and klausscpu-none:
+  - It writes the temporary directory (mkdtemp), prog.ll and klrt.c.
+  - `clang_for`: `KLC_CLANG`/`clang` on the host, `KLC_KLAUSSCPU_CLANG`/klausscpu-runtime's
+    `klausscpu-clang` for klausscpu-linux.
+  - Hosted builds: the runtime defines, the program's C files (`c{k}-{stem}.o`), `-l`, `-lm` for f64,
+    and `-static` on klausscpu-linux.
+  - Bare metal: klausscpu-runtime's glue at -O2, `atomic.c` when needed, picolibc, ld.lld with
+    klausscpu.ld, and compiler-rt's builtins (required with f64).
+  - The error messages are klc's, with `klk:` for `klc:`.
+  - klk build takes klc build's options: `-O0..3`, `--leak-check`, `-l`, C files and `--lib`, and the
+    default output names. `--checked` and `-g` are refused (SH3f).
+  - **Decision (decided by Claude, for Graham to review), E5:** klk finds its surroundings from its
+    library directory, because Kl can't ask for its own path.
+    - The host comes from `/proc/sys/kernel/arch` (else `uname -m`).
+    - klc's `CARGO_MANIFEST_DIR` is the library directory's parent.
+    - klausscpu-runtime and klausscpu-llvm are found next to that parent unless the environment
+      variables name them. The environment variables are klc's.
+  - **E6:** Kl's `Command` has no working directory, so the bare-metal glue is compiled one file at a
+    time with explicit `-o` paths in the temporary directory; klc runs one clang in that directory.
+    The objects and the ELF are byte-identical to klc's (the gate).
+- **SH3e2-2, the associated constants' values.** The checker checks each `Traits.values` entry as
+  check.rs's loop does: `expr_into` the constant's type with its trait's or impl's parameters and
+  `Self`, then traits.rs `const_value_ok`, `const_panic`, and the "would own memory" error. A
+  pending one is refused as `check assoc-STEP`. The bridge sets `assoc_values`, which removes the
+  `bridge assoc-values` refusal. The targeted oracle (hir) on the 29 inputs declaring associated
+  constants: 29 equal.
+- **SH3e2-3, SH4's library pin** (OPEN_ITEMS §1h item 18; Graham 12-12: the pin now, `include_str`
+  later).
+  - klk/libpin.kl is made by klk/tools/libpin.py. It holds the FNV-1a digest and size of each
+    library file klk reads (modules.kl's 19 library names, the prelude and lib/slice.kl) and of
+    runtime/klrt.c.
+  - `klk build --pinned` (or `KLK_PINNED=1`) checks every one before loading. On any difference it
+    refuses (exit 2), naming the file.
+  - SH4 runs stage 2 and stage 3 with `--pinned`. Both are built from the same klk source, so they
+    hold the same pin, and each accepts only the library stage 1 compiled them against. The two can't
+    read different library files without one of them refusing.
+  - The gates run klk `--pinned` after `libpin.py --check`, so a library change on main without a
+    new pin fails the gate at once.
+  - **Decision (decided by Claude, for Graham to review), E7: the pin is of the contents, not a
+    path.** A path baked in at build time can't be stable between the PC and the board, and the
+    contents are what the fixed point needs. `--libdir` still says where the files are, and the pin
+    says which files they must be. Without `--pinned`, klk reads whatever library it is given, for
+    development.
+  - **E8:** whoever changes lib/ or runtime/klrt.c reruns libpin.py. The same applies on main after
+    a merge that touches them. It is a lock file, and the gate's check enforces it. `include_str`
+    removes the need.
+- **SH3e2-4, test_wrapper and `klk test`.**
+  - The bridge builds check.rs's `test_wrapper` (`test$NAME` for a test returning a `Result`), so
+    the `bridge test-wrapper` refusal is gone.
+  - `klk test FILE [--target T] [--filter F] [--exact] [--timeout S] [--leak-check] [-- ARGS]` builds
+    the test program (the checker's, mono's and the lowering's test mode) in a temporary directory.
+    It runs each test as testrun.rs does: natively with `KLC_TEST=K`, bare metal on klausscc with the
+    index typed on the UART. It prints klc test's lines and exit status. `--doc` is SH3f's.
+  - klk build now prints the checker's warnings, as klc does.
+  - **Decision (decided by Claude, for Graham to review), E9:** Kl's process library can't set an
+    environment variable, limit time or make a process group. So a native test runs as
+    `env KLC_TEST=K timeout -s KILL T PROGRAM` and a bare-metal one as `timeout -s KILL T klausscc …`
+    (coreutils; busybox's timeout on the board takes the same options).
+    - A timeout is exit 124 without the passed marker.
+    - A test that is killed by a signal is reported with that signal, because timeout passes it on.
+    - Differences from klc, all edge cases:
+      - A test that itself exits 124 without passing reads as a timeout.
+      - A background process a passing test leaves running is waited for (klc kills its group).
+      - Output bytes that aren't UTF-8 are shown as they are (klc shows U+FFFD).
+    - An `env`/`spawn` in lib/process.kl would remove the wrappers (OPEN_ITEMS §1h, below).
+    - **Corrected at sh3e2-fix** (the review's MINOR 1): the PC's /usr/bin/timeout is uutils. GNU
+      coreutils with `-s KILL` kills its own group, so the status is signal 9; busybox (the board's)
+      execs the program, so its status is the signal too. Tests now run under `timeout -k 1 T` (TERM
+      first, then KILL). Exit 124, or death by TERM or KILL, without the passed marker reads as "timed
+      out after N s". Checked with GNU's timeout: klc's line.
+- **SH3e2-5, `--lib`.** klk/cheader.kl ports cheader.rs: the prototypes, the structs they use, C's
+  and C++'s keywords, packing, alignment, bitfields and `KL_NORETURN`. The checker runs in
+  c_library mode, and the `bridge c-library` refusal is gone. build.kl makes libNAME.a with llvm-ar
+  (`KLC_AR`, llvm_bin's, else `ar`) and writes NAME.h beside it; an existing header that klc or klk
+  didn't write is never replaced. `--lib` for bare metal is refused, with klc's message.
+- **The gates:**
+  - `stages.py build --exe`: where the IR is identical, both compilers' executables (or, with
+    `--lib`, the archive and the header) are compared byte for byte. The program's `// c:` files and
+    `--leak-check` are included; `--checked` programs are compared at the IR only.
+  - `stages.py build`: `--lib` programs are gated now. Files given on the command line are taken as
+    the corpus takes them.
+  - `stages.py test`: `klk test` against `klc test` (lines and exit status) on every program with a
+    `test fn` (the corpus, tests/libtests and lib/), on x86_64-linux and klausscpu-none, with a
+    short `--timeout`.
+- **sh3e1-fix merged** (6ece423; §26's SH3e1-fix): `bridge sh5-admitted`, the slot roots of `dyn_made`,
+  `BUILD_FLOOR` (which counts IR-identical jobs, so that `--exe` doesn't lower it), the stage-edge
+  probes, and the unported interrupt handlers.
+- **SH3e2-6: the texts and E4's partial B gate.** The bridge read the source texts from the checker's
+  `Source` after the pipeline had taken it, so hook B had no `text` lines (the built review's NIT 2).
+  They now come from the taken `Source`. `stages.py build --bparts` compares the bridge-made parts of
+  hook B with klc's where the IR is identical: `main`, `lazy`, `drop_hidden`, the texts, `f8`,
+  `t_outlives`, the type spans, `admitted` and the tests. `last_call_id`, `may_grow` and
+  `static_edges` wait for SH2d and for nothing to pend. Results: 0 differ in 1 job in 25 (62
+  identical), and 0 differ on the `main$`/`test$` programs (13).
+- **SH3e2-7, the F8 flag** (also on sh3e1-fix as ec0afe3, merged here). The partial B gate found five
+  jobs where klc's `f8` is true and klk's false: klc sets it while checking `&p` of an F8 form
+  (check.rs `f8_addr_of`), and klk's checker didn't, so `bridge sh5-f8` didn't fire. Their IR was
+  byte-identical anyway. It was a fail-open of MAJOR 1's kind, and the checker now sets it.
+- **SH3e2-8, the exemptions.** klc exempts some plain-view calls from admission without a record (see
+  the SH2c2 note in §15).
+  - `bridge sh5-admitted`'s scan now skips the calls whose ids are in `Ck.exempt_calls`.
+  - Today's checker pends all of these, so the set is empty. The checker that takes them (SH2c2)
+    fills it at the same places.
+  - The pipeline's unit test covers an exempt call.
+- **The full sweeps** (under the oracle lock, klk at 6ece423, 2026-12-12):
+  - **oracle** (all forms, 14,233 mutants): 58,125 comparisons, 3 differ. All 3 are probes of the
+    SH2c2a review (~/.cache/kl-sh2c2a-review/probes/sh2c2a_targs, _tpath, _typath: "pending c, but
+    its tags are none"). The sh3 checker gives them before SH3e2 too (the same 3 with sh3e1-fix's
+    klk), so they are main's SH2c2a-fix's, not this branch's.
+  - **`stages.py build --exe`** (corpus and guide, all targets, 6,145 jobs):
+    - **byte-identical IR 2,132**, differ 0, klk failed 0 (known 1, chain16384);
+    - **executables, archives and headers byte-identical 2,033**, differ 0; 33 that neither compiler
+      links (escape_fixes and the guide's C examples without their C); 66 `--checked` jobs compared at
+      the IR only;
+    - klk refused 2,111. By first reason: check d 1,031, c 477, SH4b 415, bridge sh5-f8 105, global-SH4b
+      42, lower sh4b 20, check assoc-c 9, global-d 6, global-c 6. `bridge assoc-values`,
+      `test-wrapper` and `c-library` are gone, and no `sh5-admitted` is refused;
+    - klc refuses: both 1,338; klk builds 515 (E2);
+    - not klk build's: 48 (`--test` programs, which are `stages.py test`'s now);
+    - floor: met (2,132 ≥ 2,119; 2,111 ≤ 2,114), and `BUILD_FLOOR` was raised to these numbers.
+      SH3e2-7 later moved about 25 jobs from identical to refused (`sh5-f8`). No full run measured it
+      before the budget's end: the queue on the oracle lock was over an hour long. So the floor
+      allows 30 either way, to be tightened at the next full run.
+  - **`stages.py test`**: 46 test programs × targets, 34 the same, 0 differ, 12 refused (check d 6, c
+    4, SH4b 4).
+  - klk's unit tests: 22 passed. `klc fmt --check klk`: clean.
+### sh3e2-fix (the built review, 2026-12-12)
+
+The review (~/.cache/kl-sh3e2-review/review.md): 0 BLOCKER, 0 MAJOR, 4 MINOR, 8 NIT, mergeable, no wrong
+IR or executables. Branch `sh3e2-fix` from 28f9687.
+
+- **MINOR 4, fixed.** `bridge sh5-admitted` also scans the associated constants' values: klc records
+  `own_values` there. The probe sh3e2_assoc_fnref_view is in stage-edge; it is refused today as `check
+  assoc-c`.
+- **MINOR 2, fixed.** klc's usage errors, with klc's text (`klk:`) and exit 2: an unknown `--mmio`
+  value (it built as mock); `klk test --exact` without `--filter`; a bare-metal test given `-- ARGS`.
+- **MINOR 1, fixed.** `timeout -k 1` and the `timed_out` rule; E9's text is corrected (above).
+- **MINOR 3, fixed.**
+  - `stages.py build --exe` passes `-O0`..`-O3` and `-l` from `// flags:`.
+  - The build gate first checks that `--pinned` refuses a copy of lib/ with one byte added to
+    iter.kl, to slice.kl and to klrt.c, and takes the unchanged copy (`pin_refuses`).
+  - The review's probes are in stage-edge: sh3e2_cfiles (two same-named C files, `-O1 -lm -l m`),
+    sh3e2_opt_l (`-O0 -l m`), sh3e2_lib_mix, sh3e2_lib_generic, sh3e2_lib_é,
+    sh3e2_assoc_fnref_view, and sh3e2_test_outcomes, _bare and _stdin.
+  - **Uncovered until reads of associated constants stop pending (SH2c2):** SH3e2-2's bridging of
+    `assoc_values` reaches no IR. Every corpus job with associated-constant values is refused.
+- **NIT 1, fixed.** The `--lib` header guard walks UTF-8: one `_` per character that isn't ASCII
+  alphanumeric, and `ß` becomes `SS`. Rust's other multi-letter uppercasings (ligatures) aren't done.
+- **NIT 8, fixed.** stages.py's `exe()` no longer leaves klk's executable behind when klc's build
+  fails.
+- **Recorded:**
+  - NIT 2: `--bparts` doesn't compare the `value` and `regions` lines; both are gated through the IR.
+  - NIT 3: `BUILD_FLOOR` stays loosened by 30. The oracle lock's queue was over an hour long again;
+    tighten it at the next full run.
+  - NIT 4: `klk test` and every refusal end in `os.exit`, so a checked klk reports outstanding
+    allocations there. For SH4's checked runs, gate `klk build`'s normal path.
+  - NIT 5, E5's details: `KLC_HOST` isn't honoured. On the board, the clang-on-PATH test is `is_file`,
+    where klc's is `is_executable`. `KLC_NO_I_LIBS`/`KLC_NO_J_LIBS` change what a `--pinned` klk reads.
+  - NIT 6, E7 corrected: the pin is the tree's lib/, and stage 1 (klc) compiled klk against **klc's
+    embedded** library, which may be older. SH4's fixedpoint script should first compare `klc dump-ast
+    --modules --digest-builtin`'s `text FNV SIZE` lines with libpin.kl.
+  - NIT 7: klc's own bug, `klc test --timeout 1e300` panics. klk refuses that value.
+- **Gates (sh3e2-fix):**
+  - the new probes: IR identical 19 and executables 19 (with the cfiles probe), 0 differ;
+  - `stages.py test` on the test probes: 10 of 10 the same;
+  - 1 job in 8 with `--exe --bparts`: IR identical 201, executables identical 194, 0 differ, 0 B parts
+    differ;
+  - the pin check refuses;
+  - unit tests: 22 passed.
+  - No full sweep was run, because of the lock's queue.
+
+- **The last targeted gate** (head, after SH3e2-8; no full run before the budget's end):
+  - `stages.py build --exe --bparts`, 1 job in 4 (1,254): IR identical 399, differ 0, B parts differ 0,
+    executables identical 385, differ 0;
+  - stage-edge and the SH3e1 review's probes: IR identical 59, executables 53, 0 differ;
+  - `stages.py test`: 34 the same, 0 differ;
+  - unit tests: 22 passed.
+- **klk on itself** (`klk build --pinned klk/main.kl --keep-going`): refused at the checker, d 353 and
+  c 82 (more code than at §26). Reached: d 133, c 35, lower sh4b 1. 0.8 s and 107 MB. `klk test
+  klk/main.kl` is refused the same way. SH4 waits for SH2c2 (with `admitted`, §26's SH3e1-fix) and
+  SH2d.
+- **Left for SH3f and SH4:**
+  - `--checked`, `-g` and `klk test --doc`;
+  - the full B, C and D gates (once nothing pends);
+  - `klk run`;
+  - `include_str` in place of the pin;
+  - the process library's `env`/`spawn` (§1h item 45);
+  - the board run of klk build (the board's clang, the bare-metal kit).

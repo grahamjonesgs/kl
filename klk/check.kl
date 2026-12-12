@@ -170,6 +170,14 @@ pub struct Ck {
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
     /// refuses them).
     unported_irq: i64,
+    /// The calls (their call ids) whose plain-view type arguments klc
+    /// exempts without an admission record (generic.rs's `exempt`: a view
+    /// struct's own `impl` (`vs_self`), a call-only or result-only
+    /// parameter (callonly.rs), `str` elements into lib/slice.kl
+    /// (`slice_str`)). klk build's `bridge sh5-admitted` scan skips them.
+    /// Empty while the checker pends those calls (R1's c); the checker that
+    /// takes them fills it (SH2c2).
+    exempt_calls: collections.HashSet<i64>,
     /// The calls' ids (`g.call_id`).
     /// In `take` and `swap`'s arguments: no raw-view warning (M1-b).
     no_raw_view_warning: bool,
@@ -194,6 +202,10 @@ pub struct Ck {
     consts: [dyn]i64,
     const_stack: [dyn]i64,
     const_pre: [dyn]i64,
+    /// The associated constants' values (`Traits.values` order), and the
+    /// later step each waits for (empty: none) (SH3e2, `klk build`).
+    assoc_out: [dyn]Option<i64>,
+    assoc_pend: [dyn]String,
 }
 
 impl Ck {
@@ -549,6 +561,7 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.global_closures();
     ck.functions();
     ck.handlers();
+    ck.assoc_values();
     ck.closure_bodies();
     ck
 }
@@ -581,6 +594,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         closure_keys: [],
         n_handlers: 0,
         unported_irq: 0,
+        exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
         take_arg: false,
         union_store: false,
@@ -592,6 +606,8 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         consts: [],
         const_stack: [],
         const_pre: [],
+        assoc_out: [],
+        assoc_pend: [],
     };
     var pre = take(&PRE);
     if let Some(p) = pre.pop() {
@@ -3798,6 +3814,10 @@ impl Ck {
             return self.err(span);
         }
         if self.is_f8_addr(p) {
+            // (check.rs `f8_addr_of`: the program has F8 forms, whose
+            // records (f8walk.rs) klk build refuses as SH5's, `sh5-f8`; the
+            // SH3e2 partial B gate.)
+            self.g.f8 = true;
             let a = self.place_access(p);
             let view = match a.kind {
                 AccessKind.Write => View.Mut,
@@ -4632,6 +4652,127 @@ impl Ck {
             self.closures_in_block(body, name.clone(), &n);
             self.funcs.push(Done { id: id, func: None, pend: format("SH4b"), name: name });
         }
+    }
+
+    /// check.rs's associated constants' values (milestone I, plan §28.2;
+    /// SH3e2 for `klk build`): each checked once, in its trait or `impl`,
+    /// a constant expression; one that would panic is refused, as a
+    /// top-level `let`'s is; one that depends on the instance is worked
+    /// out by mono.
+    fn assoc_values(var self) {
+        let n = self.g.tys.traits.values.len;
+        for k in 0..n {
+            let cv = self.g.tys.traits.values[k].clone();
+            let e = self.g.const_exprs[k];
+            let before = self.error_count();
+            let from = self.diags.list.len;
+            self.enter(format("assoc ", cv.name));
+            self.f = new_fs(types.UNIT);
+            self.f.tparams = copy_i64s(cv.params[..]);
+            self.f.self_ty = cv.self_ty;
+            self.f.in_global = true;
+            self.f.scopes.push(collections.HashMap.new());
+            let x = self.expr_into(e, cv.ty, dest_var(cv.name[..]));
+            if self.pended() {
+                while self.diags.list.len > from {
+                    self.diags.list.pop();
+                }
+                self.exit();
+                self.assoc_out.push(None);
+                self.assoc_pend.push(take(&self.f.pend));
+                continue;
+            }
+            var ok = self.const_value_ok(x, cv.name[..]);
+            if ok {
+                if let Some(pn) = self.assoc_panic(x) {
+                    let (at, why) = pn;
+                    self.diags.push(Diag.error(at, format("`", cv.name, "` must be a constant", why)).note(None, format("an associated constant's value is worked out when the program is compiled, as a top-level `let`'s is")));
+                    ok = false;
+                }
+            }
+            if self.g.tys.owns(cv.ty) && !self.g.tys.contains_error(cv.ty) {
+                let shown = self.show(cv.ty);
+                self.diags.push(Diag.error(cv.span, format("the constant `", cv.name, "` would own memory: ", types.a_type(shown[..]))).note(None, format("a constant is copied wherever it is used, so it holds plain data")));
+            }
+            self.exit();
+            let after = self.error_count();
+            self.assoc_out.push(if ok && after == before { Some(x) } else { None });
+            self.assoc_pend.push([]);
+        }
+        self.f = new_fs(types.UNIT);
+    }
+
+    /// traits.rs `const_value_ok`: the first part of `x` (in own.rs's walk
+    /// order) that isn't a constant, reported.
+    fn const_value_ok(var self, x: i64, name: str) -> bool {
+        var order: [dyn]i64 = [];
+        self.hir.pre_expr(x, &order);
+        for e in order {
+            if e < 0 {
+                continue;
+            }
+            var why: Option<String> = None;
+            match self.hir.exprs[e].kind {
+                hir.ExprKind.Int(_) | hir.ExprKind.Float(_) | hir.ExprKind.Bool(_) | hir.ExprKind.Str(_) | hir.ExprKind.Null | hir.ExprKind.EmptyGrowable | hir.ExprKind.AssocConst(_, _, _) | hir.ExprKind.LayoutOf(_, _, _) => {}
+                hir.ExprKind.Unary(_, _) | hir.ExprKind.Binary(_, _, _) | hir.ExprKind.Cast(_) | hir.ExprKind.StructLit(_, _) | hir.ExprKind.ArrayLit(_) | hir.ExprKind.ArrayRepeat(_, _) | hir.ExprKind.Variant(_, _, _) | hir.ExprKind.Field(_, _) => {}
+                hir.ExprKind.Global(k) => {
+                    if self.g.globals[k].mutable {
+                        why = Some(format("`", self.g.globals[k].name, "` is a `var`"));
+                    }
+                }
+                hir.ExprKind.Call(f, ts, _, _) => {
+                    why = Some(match self.g.tys.trait_method_of(f) {
+                        Some(tm) => {
+                            let tl = self.g.tys.elems(ts);
+                            let first = if tl.len > 0 { format("`", self.show(tl[0]), "`") } else { format("a type") };
+                            format("a constant can't call ", first, "'s `", self.g.trait_name(tm.a), "`: write its value")
+                        }
+                        None => {
+                            let key = if f >= 0 && f < self.g.funcs.len { self.g.funcs[f].key.clone() } else { [] };
+                            format("a constant can't call `", hir.shown_msg(key[..]), "`: write its value")
+                        }
+                    });
+                }
+                hir.ExprKind.FuncRef(_, _) => {}
+                _ => why = Some(format("this isn't a constant expression")),
+            }
+            if let Some(w) = why {
+                let sp = self.hir.exprs[e].span;
+                self.diags.push(Diag.error(sp, format("`", name, "` must be a constant: ", w)).note(None, format("an associated constant's value is a constant expression, as a top-level `let`'s: literals, constants, arithmetic on klc's numbers, and struct, tuple and array literals of them")));
+                return false;
+            }
+        }
+        true
+    }
+
+    /// check.rs `const_panic`: the first part of `x` (own.rs's walk order)
+    /// that would panic when worked out (a division by zero, an index out
+    /// of bounds), with `fold_const`'s reason.
+    fn assoc_panic(var self, x: i64) -> Option<(Span, String)> {
+        var order: [dyn]i64 = [];
+        self.hir.pre_expr(x, &order);
+        for e in order {
+            if e < 0 {
+                continue;
+            }
+            match self.hir.exprs[e].kind {
+                hir.ExprKind.Binary(op, _, _) => {
+                    match op {
+                        ast.BinOp.Div | ast.BinOp.Rem => {}
+                        _ => continue,
+                    }
+                }
+                hir.ExprKind.Index(_, _) => {}
+                _ => continue,
+            }
+            if let Err(f) = self.fold_const(e) {
+                let (at, why) = f;
+                if contains(why[..], "divides by zero") || contains(why[..], "index out of bounds") {
+                    return Some((at, why));
+                }
+            }
+        }
+        None
     }
 
     fn irq_name(self, d: ast.InterruptDecl) -> Option<String> {

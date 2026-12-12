@@ -30,12 +30,16 @@ use ast;
 use modules;
 use merge;
 use types;
-use hir.{Program, Func, DropHidden, SrcText, GrowEdge, TOutlive};
+use hir.{Program, Func, DropHidden, GrowEdge, TOutlive};
 use types.{Tys};
 use hir;
 use names;
 use collect;
 use check;
+use build;
+use testrun;
+use cheader;
+use process;
 
 /// A refusal's reasons, counted, in the order first met.
 struct Why {
@@ -74,7 +78,7 @@ impl Why {
     }
 }
 
-let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] --emit-ll [--dump-at B|C|D] [--keep-going] [-o OUT] FILE\n";
+let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -101,11 +105,11 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     // (check.rs's parts between hooks A and B that make or change the
     // program, not ported yet.)
-    if g.tys.traits.values.len > 0 {
-        why.add("bridge", "assoc-values");
-    }
-    if c.opts.c_library {
-        why.add("bridge", "c-library");
+    // The associated constants' values (the checker's, SH3e2).
+    for k in 0..c.assoc_pend.len {
+        if c.assoc_pend[k].len > 0 {
+            why.add("check", format("assoc-", c.assoc_pend[k])[..]);
+        }
     }
     if g.f8 {
         // (f8walk.rs's records, read by the drops: SH5.)
@@ -196,13 +200,22 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     // (SH3e1's built review, MAJOR 1).
     var admits = 0;
     for k in 0..by.len {
-        if by[k].is_some() && admitting(&p, p.funcs[k].body, true) {
+        if by[k].is_some() && admitting(&p, p.funcs[k].body, true, &c.exempt_calls) {
             admits += 1;
         }
     }
     for k in 0..c.globals_out.len {
         if let Some(gl) = c.globals_out[k] {
-            if admitting(&p, gl.init, false) {
+            if admitting(&p, gl.init, false, &c.exempt_calls) {
+                admits += 1;
+            }
+        }
+    }
+    // (And the associated constants' values: klc records admissions there
+    // too, `own_values`; SH3e2's review, MINOR 4.)
+    for k in 0..c.assoc_out.len {
+        if let Some(x) = c.assoc_out[k] {
+            if admitting(&p, x, false, &c.exempt_calls) {
                 admits += 1;
             }
         }
@@ -238,19 +251,25 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
             }
         }
     }
-    // The tests (`klk build` builds no tests: listed, as klc does; one
-    // returning a `Result` needs `test_wrapper`, not ported).
+    // The tests (milestone P); one returning a `Result` runs through a
+    // wrapper that panics on an `Err`.
     for t in 0..nf {
         if !g.funcs[t].test {
             continue;
         }
-        if t >= p.funcs.len || p.funcs[t].ret != types.UNIT {
-            why.add("bridge", "test-wrapper");
+        if t >= p.funcs.len {
+            why.add("bridge", "test-missing");
             continue;
+        }
+        var run = t;
+        if p.funcs[t].ret != types.UNIT {
+            let w = test_wrapper(&p, t);
+            p.funcs.push(w);
+            run = p.funcs.len - 1;
         }
         let m = g.mods.at(g.funcs[t].span.lo as i64);
         let library = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin;
-        p.tests.push(hir.Test { func: t, run: t, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
+        p.tests.push(hir.Test { func: t, run: run, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
     }
     p.os = g.os_module().is_some();
     p.process = g.process_module().is_some();
@@ -274,9 +293,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     for m in 0..g.mods.list.len {
         p.drop_hidden.push(DropHidden { base: g.mods.list[m].base, hidden: g.hides_prelude(m, "drop") });
     }
-    for f in c.src.files.iter() {
-        p.texts.push(SrcText { base: f.base, text: f.text.clone() });
-    }
     for id in 0..g.funcs.len {
         if g.funcs[id].t_outlives.len > 0 {
             var ts: [dyn]TOutlive = [];
@@ -291,6 +307,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     p.enum_spans = take(&g.enum_spans);
     p.f8 = g.f8;
     p.regions = take(&c.regions);
+    p.assoc_values = take(&c.assoc_out);
     if !missing {
         p = mono.static_may_grow(p);
     }
@@ -300,7 +317,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
 
 /// Does the block (or expression) `x` hold a call or function value whose
 /// type arguments klc admits (plainargs.rs: a plain view or `()`, R1)?
-fn admitting(p: *Program, x: i64, block: bool) -> bool {
+fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSet<i64>) -> bool {
     var order: [dyn]i64 = [];
     if block {
         p.hir.pre_block(x, &order);
@@ -313,7 +330,13 @@ fn admitting(p: *Program, x: i64, block: bool) -> bool {
         }
         var ts = types.NIL;
         match p.hir.exprs[e].kind {
-            hir.ExprKind.Call(_, t, _, _) => ts = t,
+            hir.ExprKind.Call(_, t, _, cid) => {
+                // (klc exempts it without a record: the checker says so.)
+                if exempt.contains(&cid) {
+                    continue;
+                }
+                ts = t;
+            }
             hir.ExprKind.FuncRef(_, t) => ts = t,
             _ => continue,
         }
@@ -442,6 +465,54 @@ fn main_wrapper(g: *names.Names, p: *Program, main_id: i64, how: hir.MainErr) ->
     Func { name: format("main$"), params: [], ret: i32t, locals: locals, body: body, span: span, end: p.funcs[main_id].end, abi: ast.FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None }
 }
 
+/// check.rs `test_wrapper` (milestone P): `test$NAME`, which `klc test`
+/// runs for `test fn NAME() -> Result<(), E>`: `match NAME() { Ok(_) =>
+/// {}, Err(e) => PANIC }`, the panic at the test: "the test returned
+/// Err(e)", e as inside a value.
+fn test_wrapper(p: *Program, id: i64) -> Func {
+    let span = p.funcs[id].span;
+    let rty = p.funcs[id].ret;
+    let eid = p.tys.enum_id(rty).unwrap();
+    let ety = p.tys.vfields(eid, 1)[0];
+    var locals: [dyn]hir.Local = [];
+    locals.push(hir.Local { name: format("error$"), ty: ety, span: span, param: false });
+    let s1 = p.hir.str("the test returned Err(");
+    let s2 = p.hir.str(")");
+    let a1 = p.hir.expr(hir.ExprKind.Str(s1), types.STR, span);
+    let a2 = p.hir.expr(hir.ExprKind.Local(0), ety, span);
+    let a3 = p.hir.expr(hir.ExprKind.Str(s2), types.STR, span);
+    let pv: [3]i64 = [a1, a2, a3];
+    let pl = p.hir.list(pv[..]);
+    let fail = p.hir.expr(hir.ExprKind.Print(pl, hir.PrintTo.Panic(0b010)), types.NEVER, span);
+    let none: [dyn]i64 = [];
+    let nl0 = p.hir.list(none[..]);
+    let ob = p.hir.block(nl0, None, types.UNIT);
+    let ok_body = p.hir.expr(hir.ExprKind.Block(ob), types.UNIT, span);
+    let wild = p.hir.pat(hir.Pat.Wild);
+    let w1: [1]i64 = [wild];
+    let wl = p.hir.list(w1[..]);
+    let ok_p = p.hir.pat(hir.Pat.Variant(0, wl));
+    let bind = p.hir.pat(hir.Pat.Bind(0, hir.BindMode.Value));
+    let b1: [1]i64 = [bind];
+    let bl = p.hir.list(b1[..]);
+    let err_p = p.hir.pat(hir.Pat.Variant(1, bl));
+    let op: [1]i64 = [ok_p];
+    let ol = p.hir.list(op[..]);
+    let ep: [1]i64 = [err_p];
+    let el = p.hir.list(ep[..]);
+    let arm0 = p.hir.arm(ol, None, ok_body);
+    let arm1 = p.hir.arm(el, None, fail);
+    let am: [2]i64 = [arm0, arm1];
+    let arms = p.hir.list(am[..]);
+    let nl = p.hir.list(none[..]);
+    let call = p.hir.expr(hir.ExprKind.Call(id, types.NIL, nl, 0), rty, span);
+    let m = p.hir.expr(hir.ExprKind.Match(call, arms), types.UNIT, span);
+    let st: [1]i64 = [p.hir.stmt(hir.Stmt.Expr(m))];
+    let sl = p.hir.list(st[..]);
+    let body = p.hir.block(sl, None, types.UNIT);
+    Func { name: format("test$", p.funcs[id].name), params: [], ret: types.UNIT, locals: locals, body: body, span: span, end: p.funcs[id].end, abi: ast.FnAbi.Kl, variadic: false, tparams: [], impl_tparams: 0, inst: None, sym: None, trait_decl: None, param_drops: [], regions: None }
+}
+
 /// Does `f`'s signature or a local's type hold an error type?
 fn has_error(t: *Tys, f: *const Func) -> bool {
     if t.contains_error(f.ret) {
@@ -479,21 +550,38 @@ fn reaches(edges: []const names.Edge, a: i64, b: i64) -> bool {
 /// The raw dump of `p` at hook `at` (hirio's format, as klc's
 /// `dump-hir --raw` prints it, without klc's tail: the drops' builder
 /// inputs and the diagnostics).
-fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64) -> String {
+fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64, test: bool) -> String {
     var files: [dyn]hirio.FileRec = [];
     for f in src.files.iter() {
         files.push(hirio.FileRec { base: f.base, len: f.text.len, fnv: dump.fnv(f.text[..]), path: f.path.clone() });
     }
     let pc = p.tys.proj_seen;
-    var d = hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: false, lib: false, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() };
+    var d = hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: false, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() };
     var out: String = [];
     hirio.write(&out, &d);
     out
 }
 
 /// `klk build ... --emit-ll FILE`.
-pub fn build(args: []const str) {
-    var target = "klausscpu-linux";
+pub fn build_cmd(args: []const str) {
+    run_cmd(args, false);
+}
+
+/// `klk test FILE.kl` (testrun.rs): the test program built, and each test
+/// run (testrun.kl).
+pub fn test_cmd(args: []const str) {
+    run_cmd(args, true);
+}
+
+fn run_cmd(args: []const str, test: bool) {
+    let host = build.host();
+    let cmd = if test { "klk test" } else { "klk build" };
+    var target = if test { host[..] } else { "klausscpu-linux" };
+    var target_given = false;
+    var filter: Option<String> = None;
+    var exact = false;
+    var timeout: String = format("10");
+    var prog_args: [dyn]String = [];
     var mmio: Option<str> = None;
     var file: Option<str> = None;
     var out_path: Option<str> = None;
@@ -501,11 +589,67 @@ pub fn build(args: []const str) {
     var keep_going = false;
     var dump_at = "";
     var lib: Option<str> = os.getenv("KLK_LIB");
+    var opt = -1;
+    var leak_check = false;
+    var c_lib = false;
+    var pinned = os.getenv("KLK_PINNED").is_some();
+    var c_files: [dyn]String = [];
+    var libs: [dyn]String = [];
     var i = 2;
     while i < args.len {
         let a = args[i];
-        if a == "--emit-ll" {
+        if test && a == "--" {
+            for k in i + 1..args.len {
+                prog_args.push(format(args[k]));
+            }
+            break;
+        } else if test && a == "--exact" {
+            exact = true;
+        } else if test && a == "--doc" {
+            os.eprint("klk test: --doc isn't built yet (SH3f, after SH4)\n");
+            os.exit(2);
+        } else if test && (a == "--filter" || a == "--timeout") {
+            i += 1;
+            if i >= args.len {
+                if a == "--filter" {
+                    os.eprint("klk test: --filter needs the text a test's name contains\n");
+                } else {
+                    os.eprint("klk test: --timeout needs a number of seconds (`--timeout 30`)\n");
+                }
+                os.exit(2);
+            }
+            if a == "--filter" {
+                filter = Some(format(args[i]));
+            } else {
+                if !testrun.seconds(args[i]) {
+                    os.eprint("klk test: --timeout needs a number of seconds (`--timeout 30`)\n");
+                    os.exit(2);
+                }
+                timeout = format(args[i]);
+            }
+        } else if a == "--emit-ll" {
             emit_ll = true;
+        } else if a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3" {
+            opt = (a[2] - '0') as i64;
+        } else if a == "--leak-check" {
+            leak_check = true;
+        } else if a == "--pinned" {
+            pinned = true;
+        } else if a == "--lib" {
+            c_lib = true;
+        } else if a == "--checked" || a == "-g" {
+            // (Debug information and the checked lowering: SH3f, after SH4.)
+            os.eprint(format("klk build: ", a, " isn't built yet (SH3f, after SH4)\n"));
+            os.exit(2);
+        } else if a == "-l" {
+            i += 1;
+            if i >= args.len || args[i].len == 0 || args[i][0] == '-' {
+                os.eprint("klk build: -l needs a library name (`-l m` links libm)\n");
+                os.exit(2);
+            }
+            libs.push(format(args[i]));
+        } else if a.len > 2 && a[0..2] == "-l" {
+            libs.push(format(a[2..]));
         } else if a == "--keep-going" {
             keep_going = true;
         } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" {
@@ -515,7 +659,12 @@ pub fn build(args: []const str) {
             }
             if a == "--target" {
                 target = args[i];
+                target_given = true;
             } else if a == "--mmio" {
+                if args[i] != "linux" && args[i] != "mock" {
+                    os.eprint(format("klk: unknown --mmio `", args[i], "` (linux or mock)\n", USAGE));
+                    os.exit(2);
+                }
                 mmio = Some(args[i]);
             } else if a == "--libdir" {
                 lib = Some(args[i]);
@@ -524,24 +673,59 @@ pub fn build(args: []const str) {
             } else {
                 dump_at = args[i];
             }
-        } else if a.len > 0 && a[0] == '-' {
-            os.eprint(format("klk build: unknown option `", a, "`\n", USAGE));
+        } else if a.len > 0 && a[0] == '-' && a != "-" {
+            os.eprint(format(cmd, ": unknown option `", a, "`\n", USAGE));
             os.exit(2);
+        } else if a.len > 2 && a[a.len - 2..] == ".c" {
+            c_files.push(format(a));
         } else {
+            if file.is_some() {
+                os.eprint("klk build: more than one Kl file (a program's modules are found through `use`; C files end in `.c`)\n");
+                os.exit(2);
+            }
             file = Some(a);
         }
         i += 1;
+    }
+    if opt < 0 {
+        opt = 2;
+    }
+    if test {
+        if target_given && target != host && target != "klausscpu-none" {
+            os.eprint(format("klk test: `test` runs the tests, so it builds for this machine (", host, ") or for bare metal on the emulator (klausscpu-none); for ", target, ", run `klk test` there\n"));
+            os.exit(2);
+        }
+        if emit_ll || out_path.is_some() {
+            os.eprint("klk test: `test` takes no -o or --emit-ll\n");
+            os.exit(2);
+        }
+        if c_lib {
+            os.eprint("klk test: `test` takes no --lib\n");
+            os.exit(2);
+        }
+        // (klc's usage errors, in its order: SH3e2's review, MINOR 2.)
+        if target == "klausscpu-none" && prog_args.len > 0 {
+            os.eprint(format("klk: a bare-metal test has no arguments (the `--` ARGS are for Linux)\n", USAGE));
+            os.exit(2);
+        }
+        if exact && filter.is_none() {
+            os.eprint(format("klk: --exact goes with --filter NAME: it runs the test named NAME\n", USAGE));
+            os.exit(2);
+        }
+    }
+    if mmio.is_some() && target == "klausscpu-none" {
+        os.eprint(format(cmd, ": --mmio is for hosted targets; bare metal accesses registers directly\n"));
+        os.exit(2);
+    }
+    if c_lib && target == "klausscpu-none" {
+        os.eprint(format(build.LIB_BAREMETAL, "\n"));
+        os.exit(1);
     }
     if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
         usage();
     }
     if dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D" {
         usage();
-    }
-    if !emit_ll && dump_at == "" {
-        // (driver.rs's clang and lld steps are SH3e's build.kl.)
-        os.eprint("klk build: only --emit-ll (or --dump-at) so far: the clang and lld steps are SH3e's\n");
-        os.exit(2);
     }
     let Some(path) = file else { usage() };
     let m = match mmio {
@@ -572,7 +756,13 @@ pub fn build(args: []const str) {
     src.add(format(path), text);
     var diags = Diags.new();
     var sy = Syms.new();
-    let env = modules.Env { lib: libdir, no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    if pinned {
+        if let Err(why) = modules.check_pin(&env, klrt[..]) {
+            os.eprint(format(why, "\n"));
+            os.exit(2);
+        }
+    }
     if let Err(why) = modules.check_lib(&env) {
         os.eprint(format(why, "\n"));
         os.exit(2);
@@ -581,7 +771,7 @@ pub fn build(args: []const str) {
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: false, c_library: false };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     var why = Why.new();
@@ -593,16 +783,28 @@ pub fn build(args: []const str) {
         os.eprint(ds.render_all(&csrc));
         os.exit(1);
     }
+    // (klc prints the warnings once it has built the program.)
+    let warnings = ds.render_all(&csrc);
     let n_diags = ds.list.len;
     let b = bridge(ck, &why);
     var p = b.prog;
+    // The source texts (check.rs's `texts`; the checker's `Source`, taken
+    // above: SH3e1's built review, NIT 2).
+    for f in csrc.files.iter() {
+        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+    }
+    // `--lib`'s header (cheader.rs), from the checked program.
+    var header: String = [];
+    if c_lib {
+        header = cheader.header(&p, csrc.files[0].path[..]);
+    }
     stop(&why, keep_going);
     if dump_at == "B" {
         if why.any() {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(p, &csrc, "B", target, m, n_diags));
+        write_out(out_path, raw(p, &csrc, "B", target, m, n_diags, test));
         return;
     }
     // The drops (SH3b): hoist, exits, plans, apply.
@@ -619,12 +821,12 @@ pub fn build(args: []const str) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(p, &csrc, "C", target, m, n_diags));
+        write_out(out_path, raw(p, &csrc, "C", target, m, n_diags, test));
         return;
     }
     // Mono (SH3c).
     mono.BUILD_CAP = 20000;
-    let r = mono.run(p, false);
+    let r = mono.run(p, test);
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);
     }
@@ -666,12 +868,33 @@ pub fn build(args: []const str) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len));
+        write_out(out_path, raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test));
         return;
     }
     // The lowering (SH3d).
     let before = lower.PENDED;
-    let ir = lower.lower(r.prog, csrc, target, false);
+    let process_ = r.prog.process;
+    // The tests klc test runs (driver.rs `compile_text_for`): numbered
+    // among all, the built-in libraries' left out.
+    var tests: [dyn]testrun.TestInfo = [];
+    for k in 0..r.prog.tests.len {
+        let t = &r.prog.tests[k];
+        if t.library {
+            continue;
+        }
+        let lc = csrc.locate(t.span.lo);
+        tests.push(testrun.TestInfo { name: t.name.clone(), loc: format(csrc.files[lc.file].path, ":", lc.line, ":", lc.col), index: k });
+    }
+    let topts = testrun.TestOpts { filter: filter, exact: exact, timeout: timeout, args: prog_args, leaks: leak_check, bare: target == "klausscpu-none", input: format(path), libdir: libdir.clone() };
+    if test && tests.len == 0 {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        os.eprint(warnings);
+        os.exit(testrun.run(&topts, tests[..], "", ""));
+    }
+    let ir = lower.lower(r.prog, csrc, target, test);
     if lower.PENDED > before {
         why.add("lower", "sh4b");
     }
@@ -680,7 +903,68 @@ pub fn build(args: []const str) {
         why.say();
         os.exit(3);
     }
-    write_out(out_path, ir);
+    if emit_ll {
+        let o = match out_path {
+            Some(x) => format(x),
+            None => with_ext(path, ".ll"),
+        };
+        write_out(Some(o[..]), ir);
+        return;
+    }
+    os.eprint(warnings);
+    if test {
+        let dir = match process.temp_dir("klk-") {
+            Ok(d) => d,
+            Err(e) => {
+                os.eprint(format("klk: can't create a temporary directory: ", e.message(), "\n"));
+                os.exit(1);
+            }
+        };
+        let exe = format(dir, if topts.bare { "/tests.elf" } else { "/tests" });
+        let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
+        if let Err(e) = build.link(&bo, ir[..], klrt[..], process_, "") {
+            let _ = process.remove_dir(dir[..]);
+            os.eprint(format(e, "\n"));
+            os.exit(1);
+        }
+        let code = testrun.run(&topts, tests[..], exe[..], dir[..]);
+        let _ = os.remove(exe[..]);
+        let _ = process.remove_dir(dir[..]);
+        os.exit(code);
+    }
+    // driver.rs's build steps (build.kl).
+    let o = match out_path {
+        Some(x) => format(x),
+        None => if c_lib { lib_name(path) } else { with_ext(path, "") },
+    };
+    let bo = build.Opts { input: format(path), output: o, target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
+    if let Err(e) = build.link(&bo, ir[..], klrt[..], process_, header[..]) {
+        os.eprint(format(e, "\n"));
+        os.exit(1);
+    }
+}
+
+/// `p` with its extension (after the last `.` of its file name) replaced
+/// by `ext` (Rust's `with_extension`).
+fn with_ext(p: str, ext: str) -> String {
+    var i = p.len;
+    while i > 0 && p[i - 1] != '/' && p[i - 1] != '.' {
+        i -= 1;
+    }
+    if i > 1 && p[i - 1] == '.' && p[i - 2] != '/' {
+        return format(p[0..i - 1], ext);
+    }
+    format(p, ext)
+}
+
+/// `--lib`'s default output: `libNAME.a` beside `NAME.kl`.
+fn lib_name(p: str) -> String {
+    var i = p.len;
+    while i > 0 && p[i - 1] != '/' {
+        i -= 1;
+    }
+    let stem = with_ext(p[i..], "");
+    format(p[0..i], "lib", stem, ".a")
 }
 
 /// A refusal (exit 3), unless `--keep-going` (a report of how far klk
@@ -707,19 +991,26 @@ fn write_out(path: Option<str>, s: String) {
 
 test fn admitting_finds_plain_view_type_arguments() {
     var p = Program.new(Tys.new(), hir.Hir.new());
+    var none_ex: collections.HashSet<i64> = collections.HashSet.new();
     let none: [dyn]i64 = [];
     let al = p.hir.list(none[..]);
     let sv: [1]i64 = [types.STR];
     let ts = p.tys.list(sv[..]);
     let call = p.hir.expr(hir.ExprKind.Call(0, ts, al, 0), types.UNIT, diag.Span { lo: 0, hi: 0 });
-    assert(admitting(&p, call, false));
+    assert(admitting(&p, call, false, &none_ex));
     let i = p.tys.int(types.IntTy.I64);
     let iv: [1]i64 = [i];
     let ti = p.tys.list(iv[..]);
     let plain = p.hir.expr(hir.ExprKind.FuncRef(0, ti), types.UNIT, diag.Span { lo: 0, hi: 0 });
-    assert(!admitting(&p, plain, false));
+    assert(!admitting(&p, plain, false, &none_ex));
     let uv: [1]i64 = [types.UNIT];
     let tu = p.tys.list(uv[..]);
     let unit = p.hir.expr(hir.ExprKind.FuncRef(0, tu), types.UNIT, diag.Span { lo: 0, hi: 0 });
-    assert(admitting(&p, unit, false));
+    assert(admitting(&p, unit, false, &none_ex));
+    // A call the checker exempts (its call id) isn't an admission.
+    let al2 = p.hir.list(none[..]);
+    let ex = p.hir.expr(hir.ExprKind.Call(0, ts, al2, 7), types.UNIT, diag.Span { lo: 0, hi: 0 });
+    assert(admitting(&p, ex, false, &none_ex));
+    none_ex.insert(7);
+    assert(!admitting(&p, ex, false, &none_ex));
 }

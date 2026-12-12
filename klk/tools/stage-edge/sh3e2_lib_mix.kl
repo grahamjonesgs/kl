@@ -1,0 +1,79 @@
+// flags: --lib
+// targets: x86 linux
+// SH3e2 review: --lib's header for a mix of C types: a C-like enum, a
+// union, nested structs and arrays, C/C++ keywords as names, pointers to
+// pointers, a `!` export and a `*raw` to a type C can't read.
+enum Color { Red, Green, Blue }
+
+struct Inner {
+    class: i32,
+    new: [3]u16,
+}
+
+struct Outer {
+    inner: Inner,
+    grid: [2][2]i8,
+    flag: bool,
+    ratio: f64,
+}
+
+union Bits {
+    word: u32,
+    bytes: [4]u8,
+}
+
+struct Opaque {
+    items: [dyn]i64,
+}
+
+export fn color_code(c: Color) -> u8 {
+    match c {
+        Color.Red => 1,
+        Color.Green => 2,
+        Color.Blue => 3,
+    }
+}
+
+export fn outer_sum(o: *const Outer) -> i64 {
+    var s = o.inner.class as i64;
+    for k in 0..3 {
+        s += o.inner.new[k] as i64;
+    }
+    s + o.grid[1][1] as i64
+}
+
+export fn bits_low(b: *const Bits) -> u8 {
+    unsafe { b.bytes[0] }
+}
+
+export fn set_inner(o: *Outer, delete: i32) {
+    o.inner.class = delete;
+}
+
+export fn opaque_len(p: *raw Opaque) -> i64 {
+    if p == null { 0 } else { 1 }
+}
+
+export fn names(argv: *const *raw u8, this: *[4]*raw u8) -> i32 {
+    if argv == null || this == null { 0 } else { 1 }
+}
+
+export fn give_up(code: i32) -> ! {
+    panic(format("gave up with ", code));
+}
+
+#[repr(packed)]
+struct Tight {
+    a: u8,
+    b: u32,
+}
+
+#[repr(packed(4))]
+struct Four {
+    a: u8,
+    b: u64,
+}
+
+export fn tight_b(t: *const Tight, f: *const Four) -> u64 {
+    t.b as u64 + f.b
+}
