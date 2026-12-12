@@ -563,6 +563,12 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     // one views is what the outer one does, so it adds nothing. A cycle
     // cut, exact, not a limit: the outer call collects every target the
     // inner one would, BLOCKER 3's audit.)
+    // (A type whose answer asks nothing further (a view, a `str`, a
+    // scalar): answered here, with no memo and no frame, KF3. Only a struct,
+    // an enum and an owner walk on.)
+    if leaf_walk(t) {
+        return view_targets_in(t, d);
+    }
     let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
     // (Each type's answer is kept for the rest of the outermost call, KF2:
     // an instance's arm asks `view_like` of each type argument and then
@@ -625,7 +631,11 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
                         m.on.clear(i);
                     }
                     if m.frames.is_empty() {
-                        *m = ViewTargets::default();
+                        // (Cleared, keeping their room for the next call.)
+                        m.memo.clear();
+                        m.ids.clear();
+                        m.stack.clear();
+                        m.on.0.clear();
                     }
                 }
             });
@@ -667,6 +677,12 @@ pub fn view_targets(t: &Type, d: &Defs) -> Vec<Type> {
     });
     drop(open);
     out
+}
+
+/// Does `view_targets`' or `view_writes`' answer for `t` ask nothing
+/// further (KF3): not a struct, an enum or an owner (`owner_elem`)?
+fn leaf_walk(t: &Type) -> bool {
+    !matches!(t, Type::Struct(_) | Type::Tagged(_)) && owner_elem(t).is_none()
 }
 
 /// `view_targets`' walk during its outermost call (KF2, KF3): a frame for
@@ -1321,7 +1337,14 @@ pub fn view_writes(t: &Type, d: &Defs) -> bool {
     // the walk it replaces would answer, nor more than reachability: the
     // outermost answer is unchanged. Dropped when the outermost call
     // returns, as `d` may grow between calls.)
-    if let Some(out) = VW.with(|w| w.borrow().memo.get(t).copied()) {
+    // (As `view_targets`: a type that asks nothing further is answered here.)
+    if leaf_walk(t) {
+        return view_writes_in(t, d);
+    }
+    if let Some(out) = VW.with(|w| {
+        let w = w.borrow();
+        if w.open == 0 { None } else { w.memo.get(t).copied() }
+    }) {
         return out;
     }
     let vs = matches!(t, Type::Struct(_) | Type::Tagged(_)) && view_struct(t, d);
@@ -1370,7 +1393,8 @@ pub fn view_writes(t: &Type, d: &Defs) -> bool {
     VW.with(|w| {
         let mut w = w.borrow_mut();
         let low = w.low;
-        if out || low >= depth {
+        // (Not for the outermost call, whose answer goes with it.)
+        if w.open > 1 && (out || low >= depth) {
             w.memo.insert(t.clone(), out);
         }
         w.low = low.min(low_above);
