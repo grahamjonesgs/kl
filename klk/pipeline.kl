@@ -100,8 +100,11 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     // (check.rs's parts between hooks A and B that make or change the
     // program, not ported yet.)
-    if g.tys.traits.values.len > 0 {
-        why.add("bridge", "assoc-values");
+    // The associated constants' values (the checker's, SH3e2).
+    for k in 0..c.assoc_pend.len {
+        if c.assoc_pend[k].len > 0 {
+            why.add("check", format("assoc-", c.assoc_pend[k])[..]);
+        }
     }
     if c.opts.c_library {
         why.add("bridge", "c-library");
@@ -265,6 +268,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     p.enum_spans = take(&g.enum_spans);
     p.f8 = g.f8;
     p.regions = take(&c.regions);
+    p.assoc_values = take(&c.assoc_out);
     if !missing {
         p = mono.static_may_grow(p);
     }
