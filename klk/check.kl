@@ -5077,6 +5077,18 @@ impl Ck {
         let n = match self.ast_kind(base) {
             ast.ExprKind.Name(n) => n,
             ast.ExprKind.TypeArgs(_, _) => {
+                // `Tree.<i64>.clone`: a trait's function or constant of
+                // the instance written (`owner_value`); the type's own
+                // generic functions, an unmet bound: c's.
+                if let Some((is_enum, id)) = self.lookup_type_name(base) {
+                    let o = if is_enum { id * 2 + 1 } else { id * 2 };
+                    let mk = hir.IdPair { a: o, b: field.name };
+                    if self.g.methods.get(&mk).is_none() {
+                        if let Some(x) = self.owner_value(o, base, field, expected, span) {
+                            return Some(x);
+                        }
+                    }
+                }
                 self.pending("c");
                 return Some(self.err(span));
             }
@@ -5103,7 +5115,7 @@ impl Ck {
                     return Some(self.method_value(fid, field, span));
                 }
             } else if self.g.tys.enums[eid].params.len == 0 && self.text(field.name) != "from_int" {
-                if let Some(x) = self.owner_value(eid * 2 + 1, field, expected, span) {
+                if let Some(x) = self.owner_value(eid * 2 + 1, base, field, expected, span) {
                     return Some(x);
                 }
             }
@@ -5129,7 +5141,7 @@ impl Ck {
                     if self.g.funcs[fid].generics.len == 0 {
                         return Some(self.method_value(fid, field, span));
                     }
-                } else if let Some(x) = self.owner_value(sid * 2, field, expected, span) {
+                } else if let Some(x) = self.owner_value(sid * 2, base, field, expected, span) {
                     return Some(x);
                 }
             }
@@ -15124,11 +15136,10 @@ impl Ck {
             let wi = copy_i64s(self.g.tys.params[q].written_insts[..]);
             for inst in wi.iter() {
                 let si = self.g.tys.subst_inst(*inst, subs[..]);
-                if self.g.tys.satisfies_inst(qt, si, os).is_err() {
-                    // (Its message: SH2c2's.)
-                    self.pending("c");
-                    return false;
-                }
+                let Err(w) = self.g.tys.satisfies_inst(qt, si, os) else { continue };
+                let qn = self.g.tys.params[q].name.clone();
+                let head = format("`", qn, "` is `", self.show(qt), "` here, which isn't `", self.g.inst_text(si, qt), "`, which `", name, "` needs (its `where`)");
+                return self.where_unmet(head, qt, si, w, span);
             }
         }
         // Its `where` assumptions on other types.
@@ -15137,10 +15148,9 @@ impl Ck {
             let w = self.g.funcs[fid].wheres[k];
             let ty = self.g.tys.subst(w.ty, subs[..]);
             let si = self.g.tys.subst_inst(w.inst, subs[..]);
-            if self.g.tys.satisfies_inst(ty, si, os).is_err() {
-                self.pending("c");
-                return false;
-            }
+            let Err(why) = self.g.tys.satisfies_inst(ty, si, os) else { continue };
+            let head = format("`", self.show(ty), "` isn't `", self.g.inst_text(si, ty), "`, which `", name, "` needs (its `where`)");
+            return self.where_unmet(head, ty, si, why, span);
         }
         true
     }
@@ -19883,17 +19893,40 @@ impl Ck {
     /// A trait's constant or function of the struct or enum `o` (not
     /// generic) as a value; a struct's error when it has none. None: an
     /// enum's (`variant`'s error), c's.
-    fn owner_value(var self, o: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+    fn owner_value(var self, o: i64, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
         let is_struct = o % 2 == 0;
         let id = o / 2;
-        let st = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
+        var st = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
+        // `Tree.<i64>.clone`: the instance written (`assoc_self`).
+        let ast_k = self.ast_kind(base);
+        let written = match ast_k {
+            ast.ExprKind.TypeArgs(_, _) => true,
+            _ => false,
+        };
+        if let ast.ExprKind.TypeArgs(_, tys) = ast_k {
+            let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
+            if np == 0 || tys.len != np {
+                return None;
+            }
+            var ts: [dyn]i64 = [];
+            for i in 0..tys.len {
+                let x = self.resolve_type(self.ids_at(tys, i));
+                if self.g.tys.contains_error(x) {
+                    return None;
+                }
+                ts.push(x);
+            }
+            let al = self.g.tys.list(ts[..]);
+            let inst = if is_struct { self.g.tys.struct_instance(id, al) } else { self.g.tys.enum_instance(id, al) };
+            st = if is_struct { self.g.tys.struct_ty(inst) } else { self.g.tys.enum_ty(inst) };
+        }
         if let Some(x) = self.assoc_const(st, field, span) {
             return Some(x);
         }
         if let Some(x) = self.type_trait_value(st, field, expected, span) {
             return Some(x);
         }
-        if !is_struct {
+        if !is_struct || written {
             return None;
         }
         self.no_function(o, field);
@@ -19922,5 +19955,39 @@ impl Ck {
             seen.push(m.clone());
         }
         self.diags.push(attrs.did_you_mean(d, fname[..], seen[..]));
+    }
+}
+
+impl Ck {
+    // ---- SH2c2b: `check_bounds`' `where` messages (generic.rs) ----
+
+    /// `why_inst_text`: why `t` lacks the trait instance `inst`.
+    fn why_inst_text(var self, w: types.Why, t: i64, inst: i64) -> String {
+        let tr = self.g.tys.inst_trait(inst);
+        if let types.Why.NoImpl = w {
+            if self.g.tys.traits.defs[tr].params.len > 0 || self.g.tys.traits.lang.is_lang(tr) {
+                return format(types.a_code(self.show(t)[..]), " has no `", self.g.inst_text(inst, t), "`");
+            }
+        }
+        self.why_text(w, t, tr)
+    }
+
+    /// A `where` assumption of the callee unmet at a call (`head`, the
+    /// message): false.
+    fn where_unmet(var self, head: String, t: i64, inst: i64, w: types.Why, span: Span) -> bool {
+        if let Type.Param(_) = self.g.tys.ty(t) {
+            if self.own_where_ty(t) {
+                // (`own_where_note`'s note: later.)
+                self.pending("c");
+                return false;
+            }
+        }
+        var d = Diag.error(span, head);
+        let text = self.why_inst_text(w, t, inst);
+        if text.len > 0 {
+            d = d.note(None, text);
+        }
+        self.diags.push(d);
+        false
     }
 }
