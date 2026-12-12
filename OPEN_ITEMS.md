@@ -3732,7 +3732,13 @@ decision of 2026-12-09, each with a regression test.
     --checked, board-native.sh: all exit 0.
   - **oracle**: a run on KF3's tests, lt2w_s22, the nesting and `lt2w_fr1_w*` inputs (no mutants):
     158 comparisons, every form equal; klk builds, 21 tests, fmt clean. The full `--coverage-exit`
-    run waits for ~/.cache/kl-oracle-full.lock (queued behind five other runs).
+    run (58,224 comparisons, 14,254 mutants) exits 1: every form equal except hir, 8,588 of 8,598
+    equal, 0 functions differ, and 10 "pending c/d/SH4b, but its tags are ..." gaps. These are
+    SH2c2's review probes (sh2c2a_targs, _tpath, _typath, sh2c2b_ops: SH2c2 isn't on main) and 6
+    mutants of `let`/global initializers. None is KF3's: on all of them klc's dump is main's
+    (c6675fa), with each site mapped to its check.rs function. The line numbers move with KF3-2's
+    `only_called`, but every site stays in the same function. klk, tags.py and hirform.py are
+    main's. Left for the SH2 stream (tags for an erroneous global's initializer; SH2c2's probes).
 - **Surveyed, not fixed** (§1h and §2, for "klc bug" texts, crashes and exponential time): nothing
   else small. Left, as KF2 listed them: mono's 1,024-character type-argument limit counts closures'
   names, which hold the file's (the same program compiles or not by its file's name: a fix changes
