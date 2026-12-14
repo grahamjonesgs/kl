@@ -4124,3 +4124,33 @@ targets. `fixedpoint.sh --quick --dumps`: holds (s2 103/104 MiB, dumps B/C/D 102
 `build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ, B parts 0.
 `fail`: 4,468 jobs, 0 wrong, 0 new. `lower --every 16`: 221 compared, 221 identical. keepgoing
 (`--klc`): 7 runs, 0 wrong. spilltest.sh: 0 failed. `klc test klk/main.kl`: 25 passed.
+
+**The second fix check (d1028a0 approved; no new blocker or major):**
+- **MINOR 3 (it was there before SH4-4): a failed write to standard output exited 0** (`-o -` and
+  `--dump-at`; klc exits 101). `print` goes through stdio and ignores errors, which matters
+  because SH4-5's board digests come from `-o - | sha256sum`.
+
+  **Fixed:** every stdout write that is klk's output now goes through `spill.to_stdout`/`out`,
+  which flushes stdio (`fflush(NULL)`) and then calls `write(2)` on fd 1, checked. That covers:
+  - the IR (`Ir.write_to`/`copy_spill`);
+  - the streamed dumps (`hirio.write_to`);
+  - `dump-ast`, `dump-hir` and `stage` output;
+  - the test report (testrun.kl);
+  - the stdout "can't read" errors that mirror klc's.
+
+  A failed write, or EPIPE when SIGPIPE is ignored, is exit 1 with "can't write standard output:
+  …". With the default SIGPIPE disposition the signal ends klk (exit 141 in a shell). spilltest.sh
+  gained 5 cases, all non-zero as expected:
+  - `-o - > /dev/full` (exit 1, "No space left on device");
+  - `--dump-at D > /dev/full` (exit 1);
+  - `-o - | true` (141);
+  - the same with SIGPIPE ignored, for `-o -` and for `--dump-at D` (exit 1, "Broken pipe").
+
+  `dump-hir`, `dump-ast` and `klk test` to /dev/full also exit 1 (checked by hand).
+- **NIT 4, recorded, not fixed:** `--keep-going` when mono hits its instance cap exits 70 (klk's
+  internal error) instead of 3, and writes no IR. It should report the cap as a pending reason and
+  exit 3, as the other stages' pends do.
+- **Gate (2125a91, klc-kf4):** spilltest.sh 18 checks, 0 failed; `fixedpoint.sh --quick --dumps`
+  holds (comparison 1, dumps B/C/D identical); `stages.py build --every 16`: IR 206 identical,
+  0 differ, B parts 0; `test`: 52 the same; keepgoing (`--klc`): 7 runs, 0 wrong; `klc test
+  klk/main.kl`: 25 passed.
