@@ -1,0 +1,36 @@
+// SH3e2 review: an associated constant whose value is a generic function
+// value given a plain view (`str`): klc admits it (plainargs.rs) where it
+// checks the value; the bridge's `sh5-admitted` scan reads function
+// bodies and globals' initialisers.
+fn keep<T>(x: T) -> T {
+    x
+}
+
+fn count<T>(x: T) -> i64 {
+    keep(x);
+    1
+}
+
+trait Picker {
+    let PICK: fn(str) -> str;
+    let COUNT: fn(str) -> i64;
+    let SIZE: i64;
+}
+
+struct Left {}
+
+impl Picker for Left {
+    let PICK: fn(str) -> str = keep.<str>;
+    let COUNT: fn(str) -> i64 = count.<str>;
+    let SIZE: i64 = 2;
+}
+
+fn use_it<P: Picker>(a: str) -> i64 {
+    let f = P.COUNT;
+    f(a) + P.SIZE
+}
+
+fn main() {
+    let n = use_it.<Left>("left");
+    print(n, "\n");
+}

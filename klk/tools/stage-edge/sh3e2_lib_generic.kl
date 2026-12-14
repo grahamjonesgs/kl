@@ -1,0 +1,24 @@
+// SH3e2 review: --lib with a generic struct's instance in an export fn's
+// signature (klc's header is made from the program after mono; klk's from
+// the bridged one).
+struct Pair<T> {
+    a: T,
+    b: T,
+}
+
+struct Holder {
+    p: Pair<i32>,
+    n: u8,
+}
+
+export fn pair_sum(p: *const Pair<i32>) -> i32 {
+    p.a + p.b
+}
+
+export fn holder_n(h: *const Holder) -> u8 {
+    h.n + (h.p.a as u8)
+}
+
+export fn make_wide(x: i64) -> Pair<i64> {
+    Pair { a: x, b: x * 2 }
+}

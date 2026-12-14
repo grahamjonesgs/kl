@@ -1,0 +1,33 @@
+// A program's template looping over its own `iter_mut()` with `for`, given
+// trait-object elements, is accepted (the final verification of LT2w-a's
+// w29; KF3's tests/fail/lt2w_template_itermut_dyn.kl is the adapter form).
+trait Show {
+    fn show(self) -> i64;
+}
+
+struct A {
+    n: i64,
+}
+
+impl Show for A {
+    fn show(self) -> i64 {
+        self.n
+    }
+}
+
+fn bump<T>(xs: []T) -> i64 {
+    var n = 0;
+    for x in xs.iter_mut() {
+        n += 1;
+    }
+    n
+}
+
+fn main() {
+    var v: [dyn]box dyn Show = [];
+    v.push(box A { n: 1 });
+    v.push(box A { n: 2 });
+    print(bump(v[..]), " ", v[1].show(), "\n");
+}
+
+// out: 2 2

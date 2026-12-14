@@ -1,0 +1,23 @@
+// SH3e2: test_wrapper (a test returning a Result), klk test against klc test.
+use os;
+enum E { Bad, Worse(i64) }
+fn half(x: i64) -> Result<i64, E> {
+    if x % 2 == 0 { Ok(x / 2) } else { Err(E.Worse(x)) }
+}
+test fn good() -> Result<(), E> {
+    let h = half(4)?;
+    assert_eq(h, 2);
+    Ok(())
+}
+test fn bad() -> Result<(), E> {
+    let _ = half(3)?;
+    Ok(())
+}
+test fn oserr() -> Result<(), os.Error> {
+    let _ = os.read_file("/nonexistent/x")?;
+    Ok(())
+}
+test fn strerr() -> Result<(), String> {
+    Err(format("nope ", 3))
+}
+fn main() {}

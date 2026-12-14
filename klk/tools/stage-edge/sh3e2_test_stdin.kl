@@ -1,0 +1,12 @@
+// SH3e2 review: a test that reads standard input (klc test gives each
+// test /dev/null; klk test's tests inherit klk's).
+use os;
+
+test fn reads_nothing() {
+    var line: String = [];
+    let got = os.read_line(&line);
+    print("got a line: ", got, "\n");
+    assert(!got);
+}
+
+fn main() {}

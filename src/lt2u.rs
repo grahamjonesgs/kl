@@ -534,7 +534,7 @@ pub fn mark(t: &Type, d: &Defs) {
                 }
             } else if let Some((tm, args)) = s.inst.clone() {
                 let prog_tm = d.structs.get(tm).is_some_and(|x| !lib_def(&x.name) && x.closure.is_none());
-                if prog_tm && s.closure.is_none() && args.iter().any(pva) && !d.structs.is_views(*id) {
+                if prog_tm && s.closure.is_none() && !d.structs.is_views(*id) && args.iter().any(pva) {
                     d.structs.mark_views(*id);
                     // (What it holds by value is formed with it: its fields'
                     // instances marked too, B2 of the built review. Once per
@@ -556,7 +556,7 @@ pub fn mark(t: &Type, d: &Defs) {
                 }
             } else if let Some((tm, args)) = e.inst.clone() {
                 let prog_tm = d.enums.get(tm).is_some_and(|x| !lib_def(&x.name));
-                if prog_tm && args.iter().any(pva) && !d.enums.is_views(*id) {
+                if prog_tm && !d.enums.is_views(*id) && args.iter().any(pva) {
                     d.enums.mark_views(*id);
                     // (Its payloads' instances too, B2.)
                     for v in e.variants.clone() {
