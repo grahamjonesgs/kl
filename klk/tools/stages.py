@@ -2169,7 +2169,8 @@ def fixedpoint_selftest(a):
     --dumps` must fail: one extra IR line (comparison 1), one changed
     `marks` line at the dumps (not held out), and a klk that exits 3 at
     `--dump-at` (a failing stage); a non-empty `--out` is refused (exit
-    2); and the real klk holds, leaving its `--out` empty."""
+    2); and the real klk holds, given or built by klc (stage 1), leaving its
+    `--out` empty."""
     import shutil, tempfile
     fp = os.path.join(REPO, 'klk/tools/fixedpoint.sh')
     d = tempfile.mkdtemp(prefix='fixedpoint-selftest-', dir=os.path.expanduser('~/.cache'))
@@ -2190,22 +2191,25 @@ def fixedpoint_selftest(a):
         os.makedirs(full)
         open(os.path.join(full, 'old'), 'w').write('x')
         cases = [
-            ('the real klk holds', a.klk, ['--quick', '--dumps'], 0, ['fixedpoint: holds', 's2-x86_64-linux.ll: identical', 's2-klausscpu-linux.ll: identical',
-                                                                       "dump B (held out: static_edges, klc's tail): identical"]),
+            ('the real klk holds', a.klk, ['--quick', '--dumps'], 0, ['fixedpoint: holds', "library: klc's is the tree's", 's2-x86_64-linux.ll: identical',
+                                                                       's2-klausscpu-linux.ll: identical', "dump B (held out: static_edges, klc's tail): identical"]),
             ('an extra IR line fails comparison 1', os.path.join(d, 'irklk'), ['--quick'], 1, ['fixedpoint: FAILS', 's2-x86_64-linux.ll: DIFFER', 's2-klausscpu-linux.ll: DIFFER']),
             ('a changed marks line fails the dumps', os.path.join(d, 'marksklk'), ['--quick', '--dumps'], 1,
              ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: static_edges, klc's tail): DIFFER"]),
             ('a klk failing at --dump-at fails', os.path.join(d, 'badklk'), ['--quick', '--dumps'], 1, ['fixedpoint: FAILS', 'dump-klk-B', 'exit 3']),
             ('a non-empty --out is refused', a.klk, ['--quick'], 2, ['isn\'t empty']),
+            # (Stage 1 built here, klc's klk1: the path every gate without
+            # --klk takes.)
+            ('klc\'s klk1 holds', None, ['--quick'], 0, ['fixedpoint: holds', "library: klc's is the tree's", 'stage 1: klk1 (klc\'s)']),
         ]
 
         def one(k):
             name, klk, args, want, lines = cases[k]
             out = full if k == 4 else os.path.join(d, f'out{k}')
-            r = subprocess.run(['bash', fp, '--klc', a.klc, '--klk', klk, '--out', out] + args, capture_output=True, timeout=3600)
+            r = subprocess.run(['bash', fp, '--klc', a.klc] + (['--klk', klk] if klk else []) + ['--out', out] + args, capture_output=True, timeout=3600)
             txt = r.stdout.decode(errors='replace') + r.stderr.decode(errors='replace')
             ok = r.returncode == want and all(l in txt for l in lines)
-            if k == 0 and os.listdir(out):
+            if want == 0 and os.listdir(out):
                 ok = False
                 txt += f'\n(--out not emptied: {sorted(os.listdir(out))[:5]})'
             return name, ok, r.returncode, txt

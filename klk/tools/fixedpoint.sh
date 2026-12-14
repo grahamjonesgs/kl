@@ -143,17 +143,6 @@ ir_by() {
     done
 }
 
-echo "stage 0: klc's IR"
-for t in $TARGETS; do
-    run "klc-$t" "$KLC" build --emit-ll --target "$t" klk/main.kl -o "$OUT/klc-$t.ll" || { echo "fixedpoint: FAILS (klc fails on klk/main.kl)"; exit 1; }
-done
-
-if [ -z "$KLK1" ]; then
-    echo "stage 1: klk1 (klc's)"
-    run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: FAILS (klc can't build klk)"; exit 1; }
-    library
-fi
-
 # library: (NIT 6) klc's embedded library is the tree's, as klk1 reads it.
 library() {
     if ! "$KLC" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klc.txt" 2>&1 \
@@ -168,7 +157,18 @@ library() {
 if [ -n "$KLK1" ]; then
     cp "$KLK1" "$OUT/klk1"
     echo "klk1 given: $KLK1"
-    library
+    library || { echo "fixedpoint: FAILS (the library check didn't run)"; exit 1; }
+fi
+
+echo "stage 0: klc's IR"
+for t in $TARGETS; do
+    run "klc-$t" "$KLC" build --emit-ll --target "$t" klk/main.kl -o "$OUT/klc-$t.ll" || { echo "fixedpoint: FAILS (klc fails on klk/main.kl)"; exit 1; }
+done
+
+if [ -z "$KLK1" ]; then
+    echo "stage 1: klk1 (klc's)"
+    run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: FAILS (klc can't build klk)"; exit 1; }
+    library || { echo "fixedpoint: FAILS (the library check didn't run)"; exit 1; }
 fi
 
 echo "stage 2: klk1 on klk"

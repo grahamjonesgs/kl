@@ -3389,15 +3389,33 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
     klk/main.kl` at both targets (66,476,024 and 66,476,357 bytes).
   `--trust` waives the checks that only refuse (§1.3 of the SH4 design); `sh5-admitted` and
   `sh5-f8` stay (the drops and holders read `admitted` and the f8 records). No path reaches the
-  bridge without `--trust` (`klk build` and `klk test` exit 2 first). The next built review checks
-  the "never affects IR" claim. Rejected: porting callonly.rs and viewparams.rs now (~2,500 lines of
+  bridge without `--trust` (`klk build` and `klk test` exit 2 first), so for builds the refusal
+  is in effect removed; the `trust` parameter stays, commented, so that a future path without
+  `--trust` (SH5's checked builds) refuses by default (the built review's NIT 1). The review
+  confirmed it independently: of the corpus's 1,227 jobs the bridge refused for obligations, the
+  870 newly built klc-accepted ones give byte-identical IR (and B parts; full B and C dumps
+  identical on 293 of 293 files). Rejected: porting callonly.rs and viewparams.rs now (~2,500 lines of
   Rust, SH5's), and rewriting klk's six sites (the library's own obligation would remain).
-  `stages.py keepgoing` takes klk/main.kl's exit 0 with its IR (4 runs, 0 wrong).
+  `stages.py keepgoing` takes klk/main.kl's exit 0 with its IR, and only klk/main.kl's (NIT 3).
 - **SH4-2: klk/tools/fixedpoint.sh** (7013fce and after): stages 0–3 and comparisons 1–3 (§1.2);
-  `--quick` (comparison 1: the standing gate of every later klk step, Revision 1 MINOR 2), `--klk
+  `--quick` (comparison 1; the standing gate of every later klk step is `--quick --dumps`, per
+  Revision 1 MINOR 2 and the built review's MINOR 3), `--klk
   K` (stage 1 given); `--checked`, `--O0`, `--test`, `--dumps` (`--all`); the library check
   (NIT 6: `dump-ast --modules --digest-builtin klk/main.kl` by klc and by klk1); time and peak RSS
-  per stage.
+  per stage. After the built review (MINOR 1, 2; NITs 2, 4): every stage's exit status counts
+  (a failing stage fails the run, its stderr's last lines shown); `--out` must be new or empty, so
+  no earlier run's file is ever compared, and `--test` uses klk2 only if this run built it; the
+  checked variant fails without its leak line; `libpin.py --check` runs first; the outputs
+  (~350 MB for `--quick`, over 1 GB for `--all`) are deleted at the end unless `--keep`, and the
+  default `--out` is under ~/.cache, not the tmpfs /tmp. The library check stays after stage 1
+  (before stage 2; first of all with `--klk`): only a klk reads lib/, and klk1 is the first.
+  `stages.py fixedpoint-selftest` checks the script: with klk wrapped to add an IR line, to
+  change a `marks` line in the dumps, or to exit 3 at `--dump-at`, `--quick [--dumps]` must fail;
+  a non-empty `--out` is refused; the real klk holds, given (`--klk`) or built by klc in stage 1,
+  and leaves `--out` empty. By construction the review's surviving script mutants 11–13 each fail
+  a case (not run as mutants). The stage-1 case was added after the first `--all` gate on the
+  rework printed `library: command not found` and held: the check was defined after its stage-1
+  call, and its status went unchecked; both fixed (6 cases, 0 wrong).
 - **The dumps (NIT 5): two real divergences found and fixed, two held out.** fp1's `--dumps`
   (klk1's `--dump-at B|C|D` of klk/main.kl against klc's `dump-hir --raw --at`) differed from
   line 1,942 on:
@@ -3407,8 +3425,11 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
     use interned them (klk: `j_lazy` 23, `promoted` 15; klc: 53 and 1). Unseen until SH2d, while
     those bodies pended. It reaches the IR in general (lowering's type order, `order_key`, and its
     lazy types, `j_lazy`), but not klk/main.kl's: all 30 enums whose marks differed hold a type
-    parameter (`Option<A>`, `Option<I.Item>`, `Result<A, E>`, …), which lowering skips. A program
-    whose J-region body makes a concrete instance first would have differed. Fix: `functions` sets
+    parameter (`Option<A>`, `Option<I.Item>`, `Result<A, E>`, …), which lowering skips. Other
+    programs' IR did differ: the built review's probe
+    (~/.cache/kl-sh40-review/probes/sh40r_jctx_position_only.kl, `position` the only maker of
+    `Option<i64>`) differs at both targets with j_ctx off, as do 45 corpus jobs of its 35-file list
+    (the jctx-off mutant); `sh5-obligations` had hidden them. Fix: `functions` sets
     `g.tys.j_ctx` from `in_j_region` around `self.func` (closures are checked inside it).
   - **`own_wheres` (fixed):** the bridge never filled `Program.own_wheres` (names' `own_wheres`,
     check.rs's `own_list`; klc: `Iterator.max`'s and `min`'s `where Self.Item: Ord`). Only
@@ -3420,8 +3441,28 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
     expansive-cycle refusal and `may_grow`, which is equal on klk/main.kl.
   - **klc's dump tail (held out, representation):** borrow.rs's builder `inputs` lines at B (SH5's)
     and the `diagnostics`/`rendered`/`phases` trailer, which klk's `--dump-at` doesn't print.
-  `--dumps` is now byte for byte on everything else (a hard gate, decided by Claude, for Graham to
-  review), and prints the held-out `static_edges` counts.
+  `--dumps` is now byte for byte on everything else on klk/main.kl (a hard gate, decided by
+  Claude, for Graham to review), and prints the held-out `static_edges` counts.
+- **Corpus-wide, more records differ (the built review's MINOR 4).** On the other 745 x86 files
+  klk builds, the cut differs in 27 (none in the IR: every such program's IR is identical):
+
+  | record | files | read in klc by | owner |
+  |---|---|---|---|
+  | `may_grow` | 10 (gtraits_adapter_chain*, compose*, recursion_*, sh3c_rv_depth128/129) | mono's recursion budget | SH2d3 (the checker's expansion edges, as `static_edges`) |
+  | `index_calls` | 7 | borrow.rs:6488 (two-phase index calls) | SH2d/SH5 |
+  | `proj_stops` | 6 | check.rs:641's error note | the checker's (a refusal's text) |
+  | `lost_at` | 2 | check.rs:635's error span | the checker's (a refusal's span) |
+  | `target … lib` | 6 (`--lib` programs) | the dump header | klk's `--dump-at` printed `lib false`: fixed (3be957d; the six now the same) |
+
+  `may_grow` is equal on klk/main.kl only. `stages.py dumps` (new) is the corpus sample of
+  `--dumps`, informational: it counts the differing records by their first word against
+  `DUMP_KNOWN` (the four above, with owners) and names any NEW one, so the next j_ctx-class
+  divergence is found on the corpus, not by luck. It also leaves out programs klc refuses by the
+  hook (`at-hook diagnostics` above 0, outside `--trust`'s contract): its first sample had one,
+  tests/fail/lt2w_fr1_w29_r9_retype_arg.kl, whose error is check.rs's `r9_walk` (a refusal, not
+  ported; klk then pends `sh5-r9`). On 32918de (`--every 2`, B): 1,335 programs, the same 894,
+  differ 20 (`may_grow` 12, `proj_stops` 9, `index_calls` 6, `lost_at` 1; none NEW), klc refuses
+  by the hook 9, not both dumped 412; the six `--lib` programs the same.
 - **Why `stages.py build --bparts` didn't catch them:** its word list (`main`, `lazy`,
   `drop_hidden`, the texts, `f8`, `t_outlives`, `type_spans`, `admitted`, `tests`) held neither
   `marks` nor `own_wheres`, and the corpus's J-region enums are as klk/main.kl's, generic, so its
@@ -3464,7 +3505,19 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
   identical at both targets, 0 outstanding (13,889,133 and 13,889,181 allocated, all freed; the
   checked klk peaks at 3.47 GB); -O0 identical; test identical; dumps B, C, D identical with
   `static_edges` (klc 3,534, klk 233) and klc's tail held out. klk's `--dump-at` peaks at 117 MB.
-- **For SH4-4/S3:** klk's peak RSS on its own source is 215–216 MB at x86_64-linux with
-  `--emit-ll` (klc's 435 MB), against the PC target of ≤ 115 MB and option A's 130 MB trigger
-  (Revision 1, MAJOR 2): the target is missed by ~1.9×. SH4-4 measures the timeline (where the
-  peak is: the 66 MB IR text is part of it) before choosing between A and B.
+- **The rework's gate (on this commit's tree; klc-main-4051083):** `fixedpoint.sh --all` holds
+  (library check passed; comparisons 1–3, checked with 0 outstanding, -O0, test and dumps all
+  identical; klk1 38.9 s, s2 215/216 MB, klk3 50.9 s; its ~/.cache output directory removed at
+  the end); `stages.py fixedpoint-selftest` 6 cases, 0 wrong; `stages.py keepgoing` 4 runs,
+  0 wrong; `klc test klk/main.kl` 25 passed. check.kl is unchanged since 0f91446.
+- **For SH4-4/S3 (the built review's MINOR 5): the approved S3 trigger has fired.** klk's peak
+  RSS on its own source is 215–222 MB with `--emit-ll` (klc's 435 MB), against the PC target of
+  ≤ 115 MB and Revision 1's "(A) … if the PC proxy exceeds 130 MB" (MAJOR 2): missed by ~1.9×.
+  The split (the review's measurement) inverts MAJOR 2's premise that the peak is the front end:
+  `--dump-at B|C|D` peaks at 117–120 MB, so the front end and mono stay near 120 MB, and lowering
+  with the IR built as one ~66 MB `String` (`lower.lower` → `write_out`, its last doubling copy
+  ~64 → ~128 MB live at once) adds ~100 MB. On the board (121 MB RAM, 256 MB swap) stage 3 at
+  ~220 MB means ≥ 100 MB in swap. The review recommends streaming the IR function by function
+  first (likely to ~120 MB), then measuring. **Not decided here: S3 goes back to Graham at SH4-4,
+  before SH4-5.** (The checked klk's 3.47 GB is the PC variant's only, within fixedpoint.sh's
+  8 GB `ulimit -v`.)
