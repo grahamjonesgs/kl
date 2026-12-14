@@ -228,7 +228,7 @@ test fn machine_trampoline_lines() {
     let t = trampoline(3);
     assert(text_has(t[..], "module asm \"kl_irq_entry_3:\"\n"));
     assert(text_has(t[..], "module asm \"\tpop r15\"\nmodule asm \"\tpop r14\"\n"));
-    assert(text_has(t[..], "module asm \"\\t.size kl_irq_entry_3, .-kl_irq_entry_3\"\n"));
+    assert(text_has(t[..], "module asm \"\t.size kl_irq_entry_3, .-kl_irq_entry_3\"\n"));
 }
 
 fn text_has(s: str, sub: str) -> bool {
