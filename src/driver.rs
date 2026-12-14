@@ -424,6 +424,13 @@ pub fn build_program(opts: &BuildOptions) -> Result<Vec<TestInfo>, String> {
         // Static, as when K1 started: the executable runs on any of the
         // board's images (the board's clang links static ones too).
         cmd.arg("-static");
+        // A section per function (KF4): a short call (R_KLAUSSCPU_CALL18)
+        // reaches ±512 KiB, and lld reaches further through a thunk it
+        // can place only between input sections, never inside one, so a
+        // module's one .text over ~1 MiB (klk's is 5 MB) failed to link
+        // ("InputSection too large for range extension thunk"). The IR is
+        // the same; bare metal has had the flag from the start.
+        cmd.arg("-ffunction-sections");
     }
     for l in &opts.libs {
         cmd.arg(format!("-l{l}"));

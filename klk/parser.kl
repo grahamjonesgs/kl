@@ -16,7 +16,7 @@
 //! tokens' roles (only `klc fmt` reads them; the one rule that looks at one,
 //! `qualified`, parses the same either way) and the fixes of diagnostics
 //! (only the language server shows them).
-use ast.{Ack, Arm, Ast, AttrArg, Attr, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
+use ast.{Ack, Arm, Ast, AttrArg, Attr, AssocTypeDecl, Binding, BinOp, Block, BoundRef, Closure, ClosureParam, ConstDecl, DeviceDecl, EnumDecl, EveryDecl, ExprKind, FieldDecl, FieldInit, FieldPat, FnAbi, FnDecl, ForExpr, ForIter, GenericParam, GlobalDecl, Ident, ImplDecl, ImplHeader, InterruptDecl, IrqDecl, Item, LayoutOp, LifetimeParam, List, MethodDecl, Mode, Module, NumSpan, Param, PatKind, RangeOp, Recv, RecvAt, RegDecl, RegFieldDecl, RegMode, SpanPair, Stmt, StructDecl, SymSpan, TOutlives, TraitDecl, TraitParam, TraitPart, TypeKind, UnOp, Use, VariantDecl, ViewKw, WaitChange, WherePred, Within, put};
 use diag.{Diag, Diags, Span};
 use lexer.{Tok, Token};
 use symtab;
@@ -4112,7 +4112,7 @@ impl Parser {
                 let first = self.cond_expr()?;
                 let iter = self.range_chain(first);
                 let body = self.block()?;
-                kind = ExprKind.For(label, var_, iter, body);
+                kind = ExprKind.For(put(&self.tree.fors, ForExpr { label: label, pat: var_, iter: iter, body: body }));
             }
             Tok.LBrace => {
                 match label {

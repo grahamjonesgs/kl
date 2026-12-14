@@ -107,8 +107,9 @@ thread_local! {
     static INPUTS: RefCell<std::collections::BTreeMap<usize, Vec<String>>> = const { RefCell::new(std::collections::BTreeMap::new()) };
     /// The raw dump's hook was reached.
     static RAW_DONE: Cell<bool> = const { Cell::new(false) };
-    /// `static_edges`: (from, to, growing) of each static edge, in order.
-    static EDGES: RefCell<Vec<(usize, usize, bool)>> = const { RefCell::new(Vec::new()) };
+    /// `static_edges`: (from, to, growing, undecided) of each static edge,
+    /// in order (`undecided` since SH2d3's built review, MINOR 3).
+    static EDGES: RefCell<Vec<(usize, usize, bool, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `names::collect` is done (check.rs, as `check` starts).
@@ -1603,7 +1604,7 @@ pub fn static_edges(edges: &[crate::names::Edge]) {
     if !active() || RAW.with(Cell::get).is_none() {
         return;
     }
-    EDGES.with(|x| *x.borrow_mut() = edges.iter().map(|e| (e.from, e.to, e.growing)).collect());
+    EDGES.with(|x| *x.borrow_mut() = edges.iter().map(|e| (e.from, e.to, e.growing, e.undecided)).collect());
 }
 
 /// Hook C (check.rs, after `drops::apply`): the program with its drops'

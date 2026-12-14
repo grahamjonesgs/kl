@@ -1,0 +1,15 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/a06): `?` through a generic
+// `From` impl, accepted. Its `try_expr` edges show only in hook B's `static_edges`
+// (mutant M08), so the corpus pins them for `stages.py dumps`.
+use num;
+struct E<T> { t: T }
+impl<T> From<num.TryFromIntError> for E<T> { fn from(e: num.TryFromIntError) -> E<T> { E { t: mk() } } }
+fn mk<T>() -> T { mk() }
+fn go<T>(x: i64, n: i64) -> Result<u8, E<T>> {
+    let r: Result<u8, num.TryFromIntError> = x.try_into();
+    let v = r?;
+    if n > 0 { go.<T>(x, n - 1) } else { Ok(v) }
+}
+fn main() { print(go.<i64>(1, 2).is_ok(), "\n"); }
+
+// out: true
