@@ -29,6 +29,7 @@
 use collections;
 use hash;
 use os;
+use spill;
 use diag.{Span};
 use diag;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
@@ -6136,7 +6137,12 @@ fn flush(o: *String, all: bool, f: Option<*const os.File>, stdout: bool, err: *S
             if !stdout {
                 return;
             }
-            print(o[..]);
+            // (Checked: the SH4-4 fix check's MINOR 3.)
+            if err.len == 0 {
+                if let Err(e) = spill.to_stdout(o[..]) {
+                    *err = format(e.message());
+                }
+            }
         }
     }
     *o = [];
@@ -6151,6 +6157,9 @@ pub fn write_to(d: *Dump, path: str) -> Result<(), String> {
     if path == "-" {
         write_in(&o, d, None, true, &err);
         flush(&o, true, None, true, &err);
+        if err.len > 0 {
+            return Err(format("can't write standard output: ", err));
+        }
         return Ok(());
     }
     let f = match os.create(path) {

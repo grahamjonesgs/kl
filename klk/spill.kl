@@ -23,6 +23,7 @@ extern fn unlink(path: *const u8) -> i32;
 extern fn getpid() -> i32;
 extern fn mkostemps(tmpl: *u8, suffix_len: i32, flags: i32) -> i32;
 extern fn __errno_location() -> *raw i32;
+extern fn fflush(stream: *raw u8) -> i32;
 
 /// O_CLOEXEC (x86-64 and klausscpu-linux's asm-generic numbering): the
 /// programs klk runs (clang, the tests) don't inherit the descriptor.
@@ -129,6 +130,50 @@ fn parent(p: str) -> String {
     format(p[..k - 1])
 }
 
+/// Writes all of `bytes` to descriptor `fd`: how many, or the error.
+fn write_all(fd: i32, bytes: []const u8) -> Result<i64, os.Error> {
+    var done: i64 = 0;
+    while done < bytes.len {
+        let n = unsafe { write(fd, &bytes[done], (bytes.len - done) as u64) };
+        if n < 0 {
+            let e = last_error();
+            if e.errno == EINTR {
+                continue;
+            }
+            return Err(e);
+        }
+        if n == 0 {
+            return Err(os.Error { errno: EIO });
+        }
+        done += n;
+    }
+    Ok(done)
+}
+
+/// Writes all of `bytes` to standard output, checked (the SH4-4 fix
+/// check's MINOR 3: `print` ignores a failed write, so `-o - > /dev/full`
+/// exited 0). What `print` buffered goes first (`fflush(NULL)`). A closed
+/// pipe is EPIPE here when SIGPIPE is ignored (else the signal ends klk).
+pub fn to_stdout(bytes: []const u8) -> Result<(), os.Error> {
+    let _ = unsafe { fflush(null) };
+    write_all(1, bytes)?;
+    Ok(())
+}
+
+/// `to_stdout`, or klk stops: exit 1, saying why. For klk's output on
+/// standard output (the IR, the dumps, the test report).
+pub fn out(bytes: []const u8) {
+    if let Err(e) = to_stdout(bytes) {
+        os.eprint(format("klk: can't write standard output: ", e.message(), "\n"));
+        os.exit(1);
+    }
+}
+
+/// `out` of a String.
+pub fn say(s: String) {
+    out(s[..]);
+}
+
 impl File {
     /// Is it a spill file (not `none`)?
     pub fn is_open(self) -> bool {
@@ -150,22 +195,8 @@ impl File {
         if !self.open {
             return Err(os.Error { errno: EIO });
         }
-        var done: i64 = 0;
-        while done < bytes.len {
-            let n = unsafe { write(self.fd, &bytes[done], (bytes.len - done) as u64) };
-            if n < 0 {
-                let e = last_error();
-                if e.errno == EINTR {
-                    continue;
-                }
-                return Err(e);
-            }
-            if n == 0 {
-                return Err(os.Error { errno: EIO });
-            }
-            done += n;
-            self.size += n;
-        }
+        let n = write_all(self.fd, bytes)?;
+        self.size += n;
         Ok(())
     }
 

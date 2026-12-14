@@ -8,7 +8,8 @@
 #   2. a user's file named like the old spill (OUT.klk-funcs) is neither overwritten nor removed;
 #   3. two builds at once to the same -o both succeed and leave one whole module (x3);
 #   4. nothing is left behind after SIGPIPE (-o - | head) or SIGKILL;
-#   5. a --spill-dir that can't be used is a clear error.
+#   5. a --spill-dir that can't be used is a clear error;
+#   6. standard output that can't be written (/dev/full, a closed pipe) is a non-zero exit.
 # Every output is compared with one reference build. Exit 0 if all hold.
 set -u
 klk="" src=klk/main.kl target=x86_64-linux keep=0
@@ -102,6 +103,20 @@ fi
 # 5. A --spill-dir that can't be used.
 kb --spill-dir "$d/none" -o "$d/n.ll" 2> "$d/n.err"; rc=$?
 [ $rc = 1 ] && grep -q -- "--spill-dir $d/none" "$d/n.err" && [ ! -e "$d/n.ll" ] && ok "missing --spill-dir: exit 1, $(head -1 "$d/n.err")" || bad "missing --spill-dir: exit $rc, $(head -1 "$d/n.err")"
+
+# 6. Standard output that can't be written fails (the fix check's MINOR 3: it exited 0).
+#    A full device, and a closed pipe with SIGPIPE ignored (EPIPE) and not (the signal).
+kd() { "$klk" build --trust --dump-at D --target "$target" --libdir "$root/lib" "$src" "$@"; }
+kb -o - > /dev/full 2> "$d/f1.err"; rc=$?
+[ $rc != 0 ] && grep -q "standard output" "$d/f1.err" && ok "-o - > /dev/full: exit $rc, $(head -1 "$d/f1.err")" || bad "-o - > /dev/full: exit $rc, $(head -1 "$d/f1.err")"
+kd > /dev/full 2> "$d/f2.err"; rc=$?
+[ $rc != 0 ] && grep -q "standard output" "$d/f2.err" && ok "--dump-at D > /dev/full: exit $rc" || bad "--dump-at D > /dev/full: exit $rc, $(head -1 "$d/f2.err")"
+kb -o - 2> /dev/null | true; rc=${PIPESTATUS[0]}
+[ $rc != 0 ] && ok "-o - | true: exit $rc" || bad "-o - | true: exit $rc"
+(trap '' PIPE; kb -o - 2> "$d/f3.err" | true; exit ${PIPESTATUS[0]}); rc=$?
+[ $rc = 1 ] && grep -q "standard output" "$d/f3.err" && ok "-o - | true, SIGPIPE ignored: exit $rc, $(head -1 "$d/f3.err")" || bad "-o - | true, SIGPIPE ignored: exit $rc, $(head -1 "$d/f3.err")"
+(trap '' PIPE; kd 2> "$d/f4.err" | true; exit ${PIPESTATUS[0]}); rc=$?
+[ $rc = 1 ] && grep -q "standard output" "$d/f4.err" && ok "--dump-at D | true, SIGPIPE ignored: exit $rc" || bad "--dump-at D | true, SIGPIPE ignored: exit $rc, $(head -1 "$d/f4.err")"
 
 clean "$d" || bad "a spill left in $d"
 cd "$root"
