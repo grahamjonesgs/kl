@@ -6113,6 +6113,64 @@ fn wadmitted(o: *String, p: *const Program) {
 
 /// Writes `d` as klc's raw dump.
 pub fn write(o: *String, d: *Dump) {
+    var err: String = [];
+    write_in(o, d, None, false, &err);
+}
+
+/// What `o` holds sent on and emptied, once it is past a MiB (`all`: at
+/// all): to `f`, or with `stdout` printed; neither: kept. `err`: the first
+/// error.
+fn flush(o: *String, all: bool, f: Option<*const os.File>, stdout: bool, err: *String) {
+    if o.len == 0 || (!all && o.len < 1 << 20) {
+        return;
+    }
+    match f {
+        Some(h) => {
+            if err.len == 0 {
+                if let Err(e) = h.write(o[..]) {
+                    *err = format(e.message());
+                }
+            }
+        }
+        None => {
+            if !stdout {
+                return;
+            }
+            print(o[..]);
+        }
+    }
+    *o = [];
+}
+
+/// The dump `write` makes, written to `path` ("-": standard output) as it
+/// is made rather than held whole (klk/main.kl's hook-D dump is ~20 MB,
+/// and a growing String's copy held the peak: SH4-4).
+pub fn write_to(d: *Dump, path: str) -> Result<(), String> {
+    var o: String = [];
+    var err: String = [];
+    if path == "-" {
+        write_in(&o, d, None, true, &err);
+        flush(&o, true, None, true, &err);
+        return Ok(());
+    }
+    let f = match os.create(path) {
+        Ok(f) => f,
+        Err(e) => return Err(format("can't write ", path, ": ", e.message())),
+    };
+    write_in(&o, d, Some(&f), false, &err);
+    flush(&o, true, Some(&f), false, &err);
+    if let Err(e) = f.close() {
+        if err.len == 0 {
+            err = format(e.message());
+        }
+    }
+    if err.len > 0 {
+        return Err(format("can't write ", path, ": ", err));
+    }
+    Ok(())
+}
+
+fn write_in(o: *String, d: *Dump, f: Option<*const os.File>, stdout: bool, err: *String) {
     append(o, "raw ", d.at, "\ntarget ", d.target, " mmio ", d.mmio, " test ", d.test, " lib ", d.lib, "\n");
     for k in 0..d.files.len {
         let f = &d.files[k];
@@ -6144,6 +6202,7 @@ pub fn write(o: *String, d: *Dump) {
         append(o, lay);
         for id in 0..p.funcs.len {
             wfunc(o, p, id);
+            flush(o, false, f, stdout, err);
         }
         wprog_rest(o, d);
     }

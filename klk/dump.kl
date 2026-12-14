@@ -1476,13 +1476,14 @@ fn expr(o: *String, c: Ctx, i: i64) {
             block(o, c, b);
             append(o, ")");
         }
-        ExprKind.For(l, p, it, b) => {
+        ExprKind.For(fi) => {
+            let f = c.a.fors[fi];
             append(o, "For(");
-            opt_ident(o, c, l);
+            opt_ident(o, c, f.label);
             append(o, ", ");
-            pat(o, c, p);
+            pat(o, c, f.pat);
             append(o, ", ");
-            match it {
+            match f.iter {
                 ForIter.Range(lo, hi, inc, ops) => {
                     append(o, "Range(");
                     expr(o, c, lo);
@@ -1495,7 +1496,7 @@ fn expr(o: *String, c: Ctx, i: i64) {
                 ForIter.Each(a) => e1(o, c, "Each", a),
             }
             append(o, ", ");
-            block(o, c, b);
+            block(o, c, f.body);
             append(o, ")");
         }
         ExprKind.Block(b) => b1(o, c, "Block", b),

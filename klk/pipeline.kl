@@ -636,19 +636,31 @@ fn reaches(edges: []const names.Edge, a: i64, b: i64) -> bool {
     false
 }
 
+/// `--dump-at`'s dump written to `-o` (standard output without one) as
+/// it is made, not held whole (SH4-4: hook D's ~20 MB String, copied as it
+/// grew, held klk/main.kl's peak).
+fn dump_out(d: hirio.Dump, out_path: Option<str>) {
+    var d2 = d;
+    let o = match out_path {
+        Some(x) => x,
+        None => "-",
+    };
+    if let Err(e) = hirio.write_to(&d2, o) {
+        os.eprint(format("klk build: ", e, "\n"));
+        os.exit(1);
+    }
+}
+
 /// The raw dump of `p` at hook `at` (hirio's format, as klc's
 /// `dump-hir --raw` prints it, without klc's tail: the drops' builder
 /// inputs and the diagnostics).
-fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64, test: bool, lib: bool) -> String {
+fn raw_dump(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64, test: bool, lib: bool) -> hirio.Dump {
     var files: [dyn]hirio.FileRec = [];
     for f in src.files.iter() {
         files.push(hirio.FileRec { base: f.base, len: f.text.len, fnv: dump.fnv(f.text[..]), path: f.path.clone() });
     }
     let pc = p.tys.proj_seen;
-    var d = hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: lib, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() };
-    var out: String = [];
-    hirio.write(&out, &d);
-    out
+    hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: lib, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() }
 }
 
 /// Without `--trust`, `klk build` and `klk test` refuse (exit 2) with this
@@ -894,12 +906,6 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     phase("collect");
     var ck = check.check(c, take(&diags), take(&src));
     phase("check");
-    // (SH4-4, the SH4 design's S3: nothing after the checker reads the
-    // AST, ~41 MB of klk/main.kl's 111 MB peak, which the bridge's own
-    // records would otherwise have stacked on. Indexing is bounds-checked,
-    // so a later reader would panic, not read freed memory.)
-    drop(take(&ck.g.tree));
-    phase("ast");
     var why = Why.new();
     // A library's register Linux refuses, where the program calls it
     // (SH4b5).
@@ -930,6 +936,13 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     for ho in ck.handlers_out.iter() {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
     }
+    // (SH4-4, the SH4 design's S3: nothing from here on reads the AST,
+    // ~41 MiB of klk/main.kl's peak, which the bridge's own records would
+    // otherwise have stacked on; the handlers' rules above do (contexts.kl
+    // `ast_marks`, H1). Indexing is bounds-checked, so a later reader would
+    // panic, not read freed memory.)
+    drop(take(&ck.g.tree));
+    phase("ast");
     let b = bridge(ck, &why, trust);
     var p = b.prog;
     phase("bridge");
@@ -949,7 +962,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(p, &csrc, "B", target, m, n_diags, test, c_lib));
+        dump_out(raw_dump(p, &csrc, "B", target, m, n_diags, test, c_lib), out_path);
         return;
     }
     // The drops (SH3b): hoist, exits, plans, apply.
@@ -967,7 +980,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(p, &csrc, "C", target, m, n_diags, test, c_lib));
+        dump_out(raw_dump(p, &csrc, "C", target, m, n_diags, test, c_lib), out_path);
         return;
     }
     // Mono (SH3c).
@@ -1036,7 +1049,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib));
+        dump_out(raw_dump(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib), out_path);
         return;
     }
     // The lowering (SH3d).
@@ -1213,18 +1226,6 @@ fn stop(why: *const Why, keep_going: bool) {
     if why.any() && !keep_going {
         why.say();
         os.exit(3);
-    }
-}
-
-fn write_out(path: Option<str>, s: String) {
-    match path {
-        Some(x) if x != "-" => {
-            if let Err(e) = os.write_file(x, s[..]) {
-                os.eprint(format("klk build: can't write ", x, ": ", e, "\n"));
-                os.exit(1);
-            }
-        }
-        _ => print(s),
     }
 }
 

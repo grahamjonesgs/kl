@@ -1194,9 +1194,10 @@ impl Merger {
             ExprKind.Critical(b) => self.block(b),
             ExprKind.Unsafe(b) => self.block(b),
             ExprKind.LabeledBlock(_, b) => self.block(b),
-            ExprKind.For(_, p, it, b) => {
-                self.pat(p);
-                match it {
+            ExprKind.For(fi) => {
+                let f = self.tree.fors[fi];
+                self.pat(f.pat);
+                match f.iter {
                     ForIter.Range(lo, hi, _, ops) => {
                         self.expr(lo);
                         self.expr(hi);
@@ -1209,7 +1210,7 @@ impl Merger {
                     }
                     ForIter.Each(a) => self.expr(a),
                 }
-                self.block(b);
+                self.block(f.body);
             }
             ExprKind.Match(a, arms, _) => {
                 self.expr(a);
