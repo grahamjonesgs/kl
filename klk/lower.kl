@@ -733,6 +733,7 @@ struct Outlined {
     reg_emit: fn(*Lw, i64, Val) -> Val,
     /// A call through a vtable (SH4b2).
     dyn_call: fn(*Lw, i64, List, i64, Span) -> Val,
+    unsize: fn(*Lw, i64, i64, Val) -> Val,
 }
 
 /// match_scrut's answer: the scrutinee's value, and the match state it
@@ -1361,6 +1362,7 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
             reg_wait: Lw.reg_wait,
             reg_emit: Lw.reg_emit,
             dyn_call: Lw.dyn_call,
+            unsize: Lw.unsize,
         },
         p: p,
         src: src,
@@ -3069,7 +3071,11 @@ impl Lw {
     fn ex_unsize(var self, id: i64) -> Val {
         let e = self.x(id);
         match e.kind {
-            ExprKind.Unsize(x) => self.unsize(x, e.ty),
+            ExprKind.Unsize(x) => {
+                let p = self.expr(x);
+                let f = self.o.unsize;
+                f(self, x, e.ty, p)
+            }
             ExprKind.DynCall(_, slot, args, _) => {
                 let f = self.o.dyn_call;
                 f(self, slot, args, e.ty, e.span)
@@ -3078,14 +3084,15 @@ impl Lw {
         }
     }
 
-    /// A trait object from a thin pointer: `{ data, @vtable }`.
-    fn unsize(var self, x: i64, ty: i64) -> Val {
-        let p = self.expr(x).s();
+    /// A trait object from a thin pointer (`pv`, `x`'s value): `{ data,
+    /// @vtable }`.
+    fn unsize(var self, x: i64, ty: i64, pv: Val) -> Val {
         if self.f.terminated {
             return Val.None;
         }
         let Type.DynPtr(dt, _) = self.p.tys.ty(ty) else { return Val.None };
         let Type.Ptr(s, _) = self.p.tys.ty(self.ety(x)) else { return Val.None };
+        let p = pv.s();
         let vt = self.vtable_ref(s, dt);
         let tmp = self.alloca(ty, "dyn");
         let dp = self.vline();
