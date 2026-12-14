@@ -26,3 +26,6 @@ fn dead(v: *[dyn]S) {
 fn main() {
     print(1);
 }
+
+// (H1 refuses it: its pending count has H1's one.)
+// klk-stderr: klk build: pending check d (4)

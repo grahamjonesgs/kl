@@ -30,3 +30,6 @@ fn dead(m: *HashMap<i64, i64>) {
 fn main() {
     print(1);
 }
+
+// (H1 refuses it: its pending count has H1's one.)
+// klk-stderr: klk build: pending check d (3)
