@@ -177,9 +177,22 @@ def probe_jobs(n_every=1):
     return out
 
 
-def repo_key(path, opts):
+# A repo job's identity (SH5a0's built review, BLOCKER 1): its path relative
+# to the checkout (`tests/run/x.kl`), or `guide/NAME` for a program the
+# guide's chapters give (extracted afresh, stages.py `guide`), so that a
+# cache serves every checkout of the same files.
+GUIDE = 'guide/'
+
+
+def rel_of(path):
+    if path.startswith(REPO + os.sep):
+        return os.path.relpath(path, REPO)
+    return GUIDE + os.path.basename(path)
+
+
+def repo_key(path, opts, rel=None):
     h = hashlib.sha256()
-    h.update((os.path.relpath(path, REPO) + '\0' + ' '.join(opts) + '\0').encode())
+    h.update(((rel or rel_of(path)) + '\0' + ' '.join(opts) + '\0').encode())
     d = os.path.dirname(path)
     if os.path.basename(path) == 'main.kl' and d != os.path.join(REPO, 'klk'):
         files = sorted(os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs if f.endswith('.kl'))
@@ -193,6 +206,8 @@ def repo_key(path, opts):
 
 
 def repo_jobs(n_every=1, guide_dir=None):
+    """The repo's jobs (stages.py's corpus, and the guide's programs
+    extracted into `guide_dir`), as (key, path, opts)."""
     jobs = stages.corpus(REPO)
     if guide_dir:
         jobs += stages.guide(REPO, guide_dir)
@@ -230,10 +245,17 @@ def cache_dir(a):
     return a.cache if getattr(a, 'cache', None) else latest_cache()
 
 
+# A cache is complete when it holds every probe job and every repo job of
+# the checkout it was made from (`complete`, written by `cache`); the forms
+# refuse any other (SH5a0's built review, BLOCKER 1: a partial or `--every`
+# cache must not become the default, nor be judged from).
+COMPLETE = 'complete'
+
+
 def latest_cache():
-    ds = sorted((os.path.getmtime(os.path.join(CORPUS, d)), d) for d in os.listdir(CORPUS) if d.startswith('klc-') and os.path.exists(os.path.join(CORPUS, d, 'index.tsv')))
+    ds = sorted((os.path.getmtime(os.path.join(CORPUS, d)), d) for d in os.listdir(CORPUS) if d.startswith('klc-') and os.path.exists(os.path.join(CORPUS, d, COMPLETE)))
     if not ds:
-        sys.exit('sh5.py: no cache in ~/.cache/kl-sh5-corpus (sh5.py cache --klc K)')
+        sys.exit('sh5.py: no complete cache in ~/.cache/kl-sh5-corpus (sh5.py cache --klc K)')
     return os.path.join(CORPUS, ds[-1][1])
 
 
@@ -243,7 +265,7 @@ def dump_path(cdir, key, at):
 
 def cache_one(klc, cdir, job, twice):
     key, path, opts = job
-    rec = {'key': key, 'path': path, 'opts': ' '.join(opts)}
+    rec = {'key': key, 'path': ident(key, path), 'opts': ' '.join(opts)}
     tB = None
     out = {}
     for at in 'BCD':
@@ -277,6 +299,12 @@ def cache_one(klc, cdir, job, twice):
     return rec
 
 
+def ident(key, path):
+    """What the index stores for a job's path: a repo job's identity
+    (`rel_of`), a probe's path under the corpus (`probes/D/NAME`)."""
+    return rel_of(path) if key.startswith('r-') else os.path.relpath(path, CORPUS)
+
+
 FIELDS = ['key', 'path', 'opts', 'dumps', 'phases', 'errors', 'secs', 'times', 'sizeB', 'zB', 'sizeC', 'zC', 'sizeD', 'zD', 'fail']
 
 
@@ -300,9 +328,12 @@ def cache(a):
     if not os.path.exists(klc):
         shutil.copyfile(a.klc, klc)
         os.chmod(klc, 0o755)
+    guide = a.guide or os.path.join(CORPUS, 'tmp', f'guide-{os.getpid()}')
+    if not a.guide:
+        shutil.rmtree(guide, ignore_errors=True)
     jobs = []
     if a.only in (None, 'repo'):
-        jobs += repo_jobs(a.every, a.guide)
+        jobs += repo_jobs(a.every, guide)
     if a.only in (None, 'probes'):
         jobs += probe_jobs(a.every)
     idx = os.path.join(cdir, 'index.tsv')
@@ -323,8 +354,76 @@ def cache(a):
                 f.flush()
                 print(f'  {n + 1} done, {time.time() - t0:.0f} s', flush=True)
     print(f'cache: {len(todo)} run in {time.time() - t0:.0f} s, {fails} failed')
+    # Complete: every job of this checkout's corpus is in the index (run, or
+    # klc failed on it).
+    mark_complete(cdir, guide)
+    if not a.guide:
+        shutil.rmtree(guide, ignore_errors=True)
     summary(cdir)
     return 1 if fails else 0
+
+
+def mark_complete(cdir, guide):
+    """`complete` written, or removed, by whether the index holds every
+    probe job and every repo job of this checkout (a repo job by its
+    identity and options: one changed since is dumped fresh by the forms)."""
+    ix = read_index(cdir)
+    ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
+    lack = [k for k, p, o in probe_jobs(1) if k not in ix]
+    lack += [rel_of(p) for k, p, o in repo_jobs(1, guide) if (rel_of(p), ' '.join(o)) not in ids]
+    mark = os.path.join(cdir, COMPLETE)
+    if lack:
+        print(f'cache: {len(lack)} jobs of the corpus not in it (e.g. {lack[:3]}): not complete')
+        if os.path.exists(mark):
+            os.remove(mark)
+    else:
+        open(mark, 'w').write(f'{len(ix)} jobs\n')
+        print(f'cache: complete ({len(ix)} jobs)')
+
+
+def reindex(a):
+    """A cache made before SH5a0's review fixes: its index's paths made
+    identities (`ident`), the guide's jobs rekeyed (their key named the
+    path relative to the checkout), and `complete` checked."""
+    cdir = a.cache
+    ix = read_index(cdir)
+    old = os.path.abspath(a.old_repo)
+    gdir = os.path.join(CORPUS, 'guide')
+    rows = []
+    moved = 0
+    for k, r in ix.items():
+        p = r['path']
+        if k.startswith('p-'):
+            if os.path.isabs(p):
+                r['path'] = os.path.relpath(p, CORPUS)
+        elif os.path.isabs(p):
+            if p.startswith(old + os.sep):
+                r['path'] = os.path.relpath(p, old)
+            elif p.startswith(gdir + os.sep):
+                rel = GUIDE + os.path.basename(p)
+                nk = repo_key(p, r['opts'].split(), rel)
+                for at in 'BCD':
+                    src = dump_path(cdir, k, at)
+                    if os.path.exists(src):
+                        os.makedirs(os.path.dirname(dump_path(cdir, nk, at)), exist_ok=True)
+                        os.replace(src, dump_path(cdir, nk, at))
+                r['key'] = nk
+                r['path'] = rel
+                moved += 1
+            else:
+                sys.exit(f'reindex: {p} is in neither {old} nor {gdir}')
+        rows.append(r)
+    tmp = os.path.join(cdir, 'index.tsv.new')
+    with open(tmp, 'w') as f:
+        f.write('#' + '\t'.join(FIELDS) + '\n')
+        for r in rows:
+            f.write('\t'.join(str(r.get(x, '')) for x in FIELDS) + '\n')
+    os.replace(tmp, os.path.join(cdir, 'index.tsv'))
+    print(f'reindex: {len(rows)} rows, {moved} guide jobs rekeyed')
+    guide = os.path.join(CORPUS, 'tmp', f'guide-{os.getpid()}')
+    shutil.rmtree(guide, ignore_errors=True)
+    mark_complete(cdir, guide)
+    shutil.rmtree(guide, ignore_errors=True)
 
 
 def summary(cdir):
@@ -370,6 +469,7 @@ class Sh5:
         self.sites = {}
         self.diags = []       # (lo, hi, kind, msg, [extra lines])
         self.pending = []
+        self.pending_front = []
         self.has = False
         self.reached = None
         i = 0
@@ -401,6 +501,8 @@ class Sh5:
                 self.passes.append((lab, int(fr), None if to == '-' else int(to)))
             elif w == 'pending':
                 self.pending.append(ln)
+            elif w in ('pending-item', 'pending-pass'):
+                self.pending_front.append(ln)
             elif w == 'cfg':
                 m = re.match(r'cfg #(\d+) F(\d+) at (\S+) .*?( same)?$', ln)
                 k, f = int(m.group(1)), int(m.group(2))
@@ -655,19 +757,80 @@ def klk_run(cmd, cwd, timeout=600):
         return 'timeout', '', '', time.time() - t0
 
 
-def form_jobs(a, ix):
-    out = []
-    reps = sorted((k, r) for k, r in ix.items() if k.startswith('r-'))
-    probes = sorted((k, r) for k, r in ix.items() if k.startswith('p-'))
-    for i, (k, r) in enumerate(reps):
+EXEMPT = os.path.join(REPO, 'klk/tools/sh5-exempt.txt')
+
+
+def read_exempt():
+    """klk/tools/sh5-exempt.txt: the jobs klc fails on (exit 101 and the
+    like), each `ID<TAB>why` (ID: a probe's key, or a repo job's identity
+    and options); a form skips them, counted, and a full run fails on one
+    no longer failing."""
+    out = {}
+    if os.path.exists(EXEMPT):
+        for ln in open(EXEMPT):
+            if ln.strip() and not ln.startswith('#'):
+                jid, why = ln.rstrip('\n').split('\t', 1)
+                out[jid] = why
+    return out
+
+
+def form_jobs(a, ix, tmp, t):
+    """The jobs a form judges (SH5a0's built review, BLOCKER 1): this
+    checkout's corpus, every job accounted for. A probe must be in the
+    cache and match its digest; a repo job is taken from the cache when
+    its files are those the cache was made from, else dumped fresh at B
+    with the cache's klc (changed since, as klk/main.kl at every klk
+    change, or new). A job klc failed on is a failure unless exempt.
+    Every count is printed; any job not judged fails the run."""
+    exp = []
+    for i, (k, p, o) in enumerate(repo_jobs(1, os.path.join(tmp, 'guide'))):
         if i % a.every == 0:
-            out.append(r)
-    for i, (k, r) in enumerate(probes):
+            exp.append((k, p, o))
+    for i, (k, p, o) in enumerate(probe_jobs(1)):
         if i % (a.every * a.probes) == 0:
-            out.append(r)
-    # (A repo program changed since the cache was made is stale: its key,
-    # its files' digest, differs; klk would read other texts.)
-    return [r for r in out if not r.get('fail') and os.path.exists(r['path']) and (r['key'].startswith('p-') or repo_key(r['path'], r['opts'].split()) == r['key'])]
+            exp.append((k, p, o))
+    ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
+    jobs = []
+    for k, p, o in exp:
+        opts = ' '.join(o)
+        jid = k if k.startswith('p-') else f'{rel_of(p)} {opts}'
+        job = {'key': k, 'path': p, 'opts': opts, 'id': jid}
+        r = ix.get(k)
+        if r is not None and r.get('fail'):
+            job['klc_fail'] = r['fail']
+        elif k.startswith('p-'):
+            if r is None:
+                t.failed(f'{p}: the probe is not in the cache')
+                continue
+            if not os.path.exists(p) or sha16(open(p, 'rb').read()) != k[2:]:
+                t.failed(f'{p}: the probe differs from its digest')
+                continue
+            job['src'] = 'cache'
+        elif r is not None:
+            job['src'] = 'cache'
+        else:
+            job['src'] = 'fresh'
+            job['why'] = 'changed since the cache' if (rel_of(p), opts) in ids else 'not in the cache'
+        jobs.append(job)
+    t.add('jobs expected (this checkout\'s corpus)', len(exp))
+    if a.every == 1 and a.probes == 1:
+        t.add('cache entries not in the corpus (ignored)', len(set(ix) - {e[0] for e in exp}))
+    return jobs
+
+
+def job_raw(cdir, job):
+    """A job's B dump: the cache's, or made now with the cache's klc. None
+    when klc fails (the reason in `job['klc_fail']`)."""
+    if job.get('klc_fail'):
+        return None
+    if job['src'] == 'cache':
+        return zstd_read(dump_path(cdir, job['key'], 'B'))
+    rc, so, se, t = run_dump(os.path.join(cdir, 'klc'), job['path'], job['opts'].split(), 'B')
+    bad = [ln for ln in se.decode('utf-8', 'replace').split('\n') if ln]
+    if rc not in (0, 1) or bad:
+        job['klc_fail'] = f'B exit {rc} {bad[:3]}'
+        return None
+    return so
 
 
 def tags_of(sec, fmap, table):
@@ -769,12 +932,11 @@ def pending_ok(t, g, where):
     return True
 
 
-def own_one(a, cdir, r, fmap, table, tmp):
+def own_one(a, raw, r, fmap, table, tmp):
     """The own form on one job: klk's `stage own` on klc's B dump, each
     function's runs, fn-diags and own-diags against klc's."""
     key, path = r['key'], r['path']
     res = {'key': key, 'path': path, 'opts': r['opts'], 'fns': {}, 'fail': [], 'unsound': []}
-    raw = zstd_read(dump_path(cdir, key, 'B'))
     sec = Sh5(raw)
     if not sec.reached:
         res['skip'] = 'B not reached'
@@ -804,6 +966,11 @@ def own_one(a, cdir, r, fmap, table, tmp):
     for f in sorted(klc_fns):
         if f in pend:
             g = pend[f]
+            # (The ratchet first: a group whose step is built may not pend;
+            # SH5a0's built review, MAJOR 1.)
+            if not pending_ok(Proxy(res), g, f'{path} F{f}'):
+                res['fns'][f] = 'pending ' + g + ' (step built)'
+                continue
             if g not in tags.get(f, set()):
                 res['fail'].append(f'F{f} pending {g}, not among its tags {sorted(tags.get(f, set()))}')
             res['fns'][f] = 'pending ' + g
@@ -816,25 +983,54 @@ def own_one(a, cdir, r, fmap, table, tmp):
             res['fns'][f] = 'unjudged'
     for f in pend:
         if f not in klc_fns:
+            pending_ok(Proxy(res), pend[f], f'{path} F{f}')
             res['fns'].setdefault(f, 'pending-extra')
     return res
 
 
 def run_form(a, name, one):
+    """The jobs (`form_jobs`) through `one`, each result yielded with the
+    tally; a job klc fails on is counted here (exempt) or failed."""
     cdir = cache_dir(a)
+    if not os.path.exists(os.path.join(cdir, COMPLETE)):
+        sys.exit(f'sh5.py {name}: {cdir} is not a complete cache (sh5.py cache; reindex)')
     ix = read_index(cdir)
-    jobs = form_jobs(a, ix)
     fmap = fn_map(os.path.join(a.klc_src or REPO, 'src'))
     table = read_sites()
     tmp = os.path.join(CORPUS, 'tmp', f'{name}-{os.getpid()}')
+    shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp, exist_ok=True)
-    t = Tally(f'{name} form: {len(jobs)} jobs, cache {os.path.basename(cdir)}, klk {a.klk}')
+    t = Tally('')
+    jobs = form_jobs(a, ix, tmp, t)
+    t.name = f'{name} form: {len(jobs)} jobs, cache {os.path.basename(cdir)}, klk {a.klk}, checkout {REPO}'
+    exempt = read_exempt()
+    seen = set()
     t0 = time.time()
+
+    def go(job):
+        raw = job_raw(cdir, job)
+        if raw is None:
+            return {'klc_fail': job['klc_fail'], 'id': job['id'], 'path': job['path'], 'opts': job['opts']}
+        res = one(a, raw, job, fmap, table, tmp)
+        res['src'] = job['src'] if job['src'] == 'cache' else 'fresh (' + job['why'] + ')'
+        return res
+
     with cf.ThreadPoolExecutor(a.jobs) as ex:
-        for n, res in enumerate(ex.map(lambda r: one(a, cdir, r, fmap, table, tmp), jobs)):
-            yield t, res
+        for n, res in enumerate(ex.map(go, jobs)):
+            if 'klc_fail' in res:
+                if res['id'] in exempt:
+                    seen.add(res['id'])
+                    t.add('jobs klc fails on (exempt: sh5-exempt.txt)')
+                else:
+                    t.failed(f'{res["path"]} {res["opts"]}: klc fails ({res["klc_fail"][:160]}), not in sh5-exempt.txt')
+            else:
+                t.add('jobs judged, B dump ' + ('from the cache' if res['src'] == 'cache' else res['src']))
+                yield t, res
             if n % 2000 == 1999:
                 print(f'  {n + 1} jobs, {time.time() - t0:.0f} s', flush=True)
+    if a.every == 1 and a.probes == 1:
+        for jid in sorted(set(exempt) - seen):
+            t.failed(f'sh5-exempt.txt: {jid} no longer fails (remove it)')
     shutil.rmtree(tmp, ignore_errors=True)
     t.add('seconds', int(time.time() - t0))
 
@@ -855,11 +1051,11 @@ def own_form(a):
     return t.report()
 
 
-def views_one(a, cdir, r, fmap, table, tmp):
+def views_one(a, raw, r, fmap, table, tmp):
     key, path = r['key'], r['path']
     opts = r['opts'].split()
     res = {'key': key, 'path': path, 'opts': r['opts'], 'c': collections.Counter(), 'fail': []}
-    sec = Sh5(zstd_read(dump_path(cdir, key, 'B')))
+    sec = Sh5(raw)
     if '--test' in opts:
         res['skip'] = '--test (klk build has none)'
         return res
@@ -883,9 +1079,17 @@ def views_one(a, cdir, r, fmap, table, tmp):
         res['fail'].append('klk printed no sh5 section')
         return res
     c = res['c']
-    c['sh5-a count ' + ('equal' if mine.at_a == sec.at_a else 'differ')] += 1
-    if mine.at_a != sec.at_a:
-        res['notes'] = [f'sh5-a count: klc {sec.at_a}, klk {mine.at_a}: {path} {r["opts"]}']
+    items, passes = front_pends(mine.pending_front)
+    fronts = bool(items or passes)
+    # (A difference is a failure, unless klk's front end left something
+    # pending that holds it: SH5a0's built review, MINOR 2.)
+    if mine.at_a == sec.at_a:
+        c['sh5-a count equal'] += 1
+    elif items:
+        c['sh5-a count differs (klk pends items)'] += 1
+        res.setdefault('notes', []).append(f'sh5-a count: klc {sec.at_a}, klk {mine.at_a}, klk pends {sorted({w for _, _, w in items})}: {path} {r["opts"]}')
+    else:
+        res['fail'].append(f'the count at A: klc {sec.at_a}, klk {mine.at_a}')
     pend = {}
     for ln in mine.pending:
         w = ln.split(' ')
@@ -894,18 +1098,42 @@ def views_one(a, cdir, r, fmap, table, tmp):
         else:
             pend[w[1]] = w[2][4:]
     for k, g in pend.items():
+        want = VIEW_PENDS.get(k)
+        if want is None:
+            res['fail'].append(f'klk pends {k}, which klk\'s section at B doesn\'t have')
+        elif g != want and g != 'a1':
+            res['fail'].append(f'klk pends {k} on {g}, which is {want}\'s')
         pending_ok(Proxy(res), g, f'{path}: {k}')
         c[f'pending {k} {g}'] += 1
-    # The A -> B passes klk runs: the diagnostics' count in each range.
+    # The A -> B passes: each klc range klk's too (its count of
+    # diagnostics), or pending.
     mr = {lab: (fr, to) for lab, fr, to in mine.passes}
     for lab, fr, to in sec.passes:
-        if lab in mr:
-            n1 = (to - fr) if to is not None else None
-            n2 = mr[lab][1] - mr[lab][0]
-            c[f'pass {lab} ' + ('equal' if n1 == n2 else 'differ')] += 1
-            if n1 != n2:
-                res.setdefault('notes', []).append(f'pass {lab}: klc {n1}, klk {n2}: {path} {r["opts"]}')
+        if lab not in VIEW_PASSES:
+            continue
+        if lab not in mr:
+            if 'pass ' + lab not in pend:
+                res['fail'].append(f'klc\'s pass {lab}: klk neither runs nor pends it')
+            continue
+        n1 = (to - fr) if to is not None else None
+        n2 = mr[lab][1] - mr[lab][0]
+        if n1 == n2:
+            c[f'pass {lab} equal'] += 1
+        elif lab in passes or (lab == 'expansion' and items):
+            c[f'pass {lab} differs (klk pends)'] += 1
+            res.setdefault('notes', []).append(f'pass {lab}: klc {n1}, klk {n2}, klk pends: {path} {r["opts"]}')
+        else:
+            res['fail'].append(f'pass {lab}: klc {n1} diagnostics, klk {n2}')
+    if fronts:
+        c['programs where klk\'s front end pends'] += 1
     return res
+
+
+# klc's passes between hooks A and B (the views form), and what klk's
+# section may pend at B, with the group (§2.4) each is.
+VIEW_PASSES = ['callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'recursive_views', 'contexts', 'r9_walk', 'f8walk']
+VIEW_PENDS = {'records-a': 'j', 'verdicts': 'j', 'view_verdicts': 'va', 'lt_leaves': 'a1', 't_outlives': 'a1'}
+VIEW_PENDS.update({'pass ' + p: PASSES[p] for p in VIEW_PASSES if PASSES[p] not in ('sh2d',)})
 
 
 def views_form(a):
@@ -930,17 +1158,34 @@ def views_form(a):
 KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'contexts'}
 
 
-def skip_test(sec, which):
-    """R3: where klk's skip test holds, klc's records for the pass are empty
-    and its range has no diagnostics. The problems found."""
+def skip_test(sec, raw, which):
+    """R3: where klk's skip test holds, klc's records for the pass are empty,
+    its range has no diagnostics, and klc's own data for the predicate
+    agrees (SH5a0's built review, MINOR 3: the `f8` line for f8walk, every
+    builder's `inputs .. gate` for lt2x, the call-only, result-only and
+    view verdicts for callonly). The problems found."""
+    if isinstance(raw, bytes):
+        raw = raw.decode('utf-8', 'replace')
     bad = []
     ranges = {'callonly': ['callonly', 'impls_keep', 'viewparams', 'obligations'], 'r9_walk': ['r9_walk'], 'f8walk': ['f8walk'], 'lt2x': []}[which]
     for k in range(len(sec.diags)):
         if sec.pass_of(k) in ranges:
             bad.append(f'diagnostic {k} in {sec.pass_of(k)}')
-    if which == 'callonly' and sec.recs_a:
-        bad.append(f'{len(sec.recs_a)} obligations at A')
+    if which == 'callonly':
+        if sec.recs_a:
+            bad.append(f'{len(sec.recs_a)} obligations at A')
+        for k in ('verdicts call_only', 'verdicts result_only'):
+            if ' ok)' in sec.recs_b.get(k, ''):
+                bad.append(f'{k}: {sec.recs_b[k][:60]}')
+        vv = sec.recs_b.get('view_verdicts')
+        if vv is not None and vv != 'view_verdicts none':
+            bad.append(vv[:60])
+    if which == 'f8walk' and re.search(r'^f8 true ', raw, re.M):
+        bad.append('klc: f8 true')
     if which == 'lt2x':
+        m = re.search(r'^inputs F\d+ gate true.*$', raw, re.M)
+        if m:
+            bad.append(m.group(0)[:60])
         for body in sec.cfg_text.values():
             for ln in body:
                 if ln.startswith('ev Confine ') or (ln.startswith('ev Borrow ') and ln.endswith('clamp true')):
@@ -949,11 +1194,67 @@ def skip_test(sec, which):
     return bad
 
 
-def verdict_one(a, cdir, r, fmap, table, tmp):
+def sources(raw, path):
+    """The program's files from the dump's `file K base B len L "NAME"`
+    lines: (base, text) each (a library's from this checkout's lib/)."""
+    out = []
+    for m in re.finditer(r'^file \d+ base (\d+) len (\d+) fnv \S+ "(.*)"$', raw, re.M):
+        name = m.group(3)
+        p = os.path.join(REPO, name) if name.startswith('lib/') else os.path.join(os.path.dirname(path), name)
+        try:
+            text = open(p, 'rb').read().decode('utf-8', 'replace')
+        except OSError:
+            text = None
+        out.append((int(m.group(1)), int(m.group(2)), text))
+    return out
+
+
+ITEM_HEAD = re.compile(r'(?:\bfn|\bvar|\blet|\bconst)\s+$')
+TOP = re.compile(r'^(?!\s)(?:pub\s+|unsafe\s+|extern\s+(?:"[^"]*"\s+)?|export\s+)*(?:fn|var|let|shared|every|interrupt|struct|enum|impl|trait|use|device)\b|^\s+(?:pub\s+)?(?:unsafe\s+)?fn\s', re.M)
+
+
+def item_ok(srcs, lo, hi):
+    """Is `lo..hi` one item of the program (klk's `pending-item`): in one
+    file, starting at an item's name (after `fn`, `var`, `let`) or at
+    `every`/`interrupt`, and holding no other item's start? (Else klk could
+    claim any span pending.)"""
+    for base, n, text in srcs:
+        if base <= lo and hi <= base + n:
+            if text is None:
+                return False
+            a, b = lo - base, hi - base
+            line0 = text.rfind('\n', 0, a) + 1
+            before = text[line0:a]
+            if not (ITEM_HEAD.search(before) or (before.strip() == '' and re.match(r'(every|interrupt)\b', text[a:]))):
+                return False
+            nl = text.find('\n', a)
+            rest = text[nl + 1:b] if 0 <= nl < b else ''
+            return not TOP.search(rest)
+    return False
+
+
+def front_pends(lines):
+    """klk's `pending-item LO HI STEP` and `pending-pass PASS STEP` lines."""
+    items, passes = [], {}
+    for ln in lines:
+        w = ln.split(' ')
+        if w[0] == 'pending-item' and len(w) == 4:
+            items.append((int(w[1]), int(w[2]), w[3]))
+        elif w[0] == 'pending-pass' and len(w) == 3:
+            passes[w[1]] = w[2]
+    return items, passes
+
+
+def ktext(d):
+    """A diagnostic's whole text, its message and the lines under it, as a
+    digest (KNOWN's fourth column, SH5a0's built review, MINOR 4)."""
+    return hashlib.sha256((d[3] + '\n' + '\n'.join(d[4])).encode()).hexdigest()[:12]
+
+
+def verdict_one(a, raw, r, fmap, table, tmp):
     key, path = r['key'], r['path']
     opts = r['opts'].split()
     res = {'key': key, 'path': path, 'opts': r['opts'], 'c': collections.Counter(), 'fail': [], 'unsound': []}
-    raw = zstd_read(dump_path(cdir, key, 'B'))
     sec = Sh5(raw)
     where = f'{path} {r["opts"]}'
     res['known'] = []
@@ -963,6 +1264,8 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
         res['c']['program unreadable ' + ('(both refuse)' if rc == 1 else 'UNSOUND' if rc == 0 else f'(klk exit {rc})')] += 1
         if rc == 0:
             res['unsound'].append(f'{where}: klk accepts a file klc can\'t read')
+        elif rc != 1:
+            res['fail'].append(f'klk check exit {rc} on a file klc can\'t read')
         return res
     check_ranges(Proxy(res), sec, where)
     check_sites(Proxy(res), sec, fmap, table, where)
@@ -977,26 +1280,43 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
         return res
     lines = so.split('\n')
     skips = {}
-    pend = []
     keys = {}
     for ln in lines:
         w = ln.split(' ')
         if w[0] == 'skip':
             skips[w[1]] = w[2]
-        elif w[0] == 'pending':
-            pend.append(ln)
         elif w[0] == 'key':
             keys[int(w[1])] = w[2]
+    items, passes = front_pends(lines)
+    srcs = None
+    for lo, hi, why in items:
+        srcs = srcs if srcs is not None else sources(raw.decode('utf-8', 'replace'), path)
+        if not item_ok(srcs, lo, hi):
+            res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program')
+    for p, why in passes.items():
+        if p in KLK_CHECK_PASSES:
+            if p not in ('linux', 'contexts'):
+                res['fail'].append(f'klk pends its own pass {p} ({why}): only linux and contexts skip pending items')
+        elif p not in PASSES:
+            res['fail'].append(f'klk pends an unknown pass {p}')
+        elif why == 'not-run':
+            if PASSES[p] not in ('sh3', 'debug'):
+                res['fail'].append(f'klk pends SH5 pass {p} as not-run')
+        elif not why.startswith('sh5-'):
+            res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
+        else:
+            pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
     for which, v in skips.items():
         if v == 'true':
-            bad = skip_test(sec, which)
+            bad = skip_test(sec, raw, which)
             c[f'skip {which} holds'] += 1
             if bad:
                 res['fail'].append(f'skip test {which} holds, but klc: {bad[:3]}')
         else:
             c[f'skip {which} {v}'] += 1
     mine = Sh5('sh5\nend-sh5\n' + so[so.find('\ndiagnostics\n') + 1:] if '\ndiagnostics\n' in so else '')
-    # R1: match by (pass, function, span, kind), in order.
+    # R1: match by (pass, function, span, kind), in order (the function is
+    # `-` on both sides until SH5a2: MINOR 4, decision 18).
     theirs = collections.defaultdict(list)
     for k, d in enumerate(sec.diags):
         theirs[(sec.pass_of(k), '-', d[0], d[1], d[2])].append(d[:5] + (sec.sites.get(k),))
@@ -1005,38 +1325,52 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
         ours[(keys.get(k, '?'), '-', d[0], d[1], d[2])].append(d)
     for kk in set(theirs) | set(ours):
         t1, t2 = theirs.get(kk, []), ours.get(kk, [])
+        dk = ' '.join(str(x) for x in (kk[0],) + kk[2:])
         for i in range(max(len(t1), len(t2))):
             if i < len(t1) and i < len(t2):
                 cls = 'equal' if t1[i][3:5] == t2[i][3:5] else 'text-differ'
                 c['diag ' + cls] += 1
                 if cls != 'equal':
-                    res['known'].append((key, cls, ' '.join(str(x) for x in (kk[0],) + kk[2:]), where))
-            elif i < len(t2):
+                    res['known'].append((key, cls, dk, ktext(t2[i]), where))
+                continue
+            if i < len(t2):
                 c['diag extra'] += 1
-                res['known'].append((key, 'extra', ' '.join(str(x) for x in (kk[0],) + kk[2:]), where))
-            else:
-                p = kk[0]
-                if p not in KLK_CHECK_PASSES:
-                    g = PASSES.get(p, p)
-                    if g == 'site':
-                        site = t1[i][5]
-                        g = table.get((site_fn(fmap, site), head(t1[i][3])), 'no-site') if site else 'no-site'
-                    c[f'diag pending {g}'] += 1
-                elif pend:
-                    # (A klc diagnostic of a pass klk has, missing in klk:
-                    # not unsound while klk pends, but a klk divergence;
-                    # each is listed, SH5a0's as-built §.)
-                    c['diag missing in klk (klk pends)'] += 1
-                    res.setdefault('missing', []).append(f'{where}: {kk[0]} {kk[2]} {kk[3]} {kk[4]} {t1[i][3][:90]!r}')
-                elif rc == 1 and kk[4] == 'error' and p == 'contexts':
-                    # (klk stops before contexts on its own errors, as klc
-                    # does, R1's stops.)
-                    c['diag masked'] += 1
-                elif kk[4] == 'error':
-                    res['unsound'].append(f'{where}: klc error {kk} {t1[i][3][:80]!r} missing')
+                res['known'].append((key, 'extra', dk, ktext(t2[i]), where))
+                continue
+            # A klc diagnostic klk has no match for: pending only where klk
+            # says so, for this diagnostic (SH5a0's built review, MAJOR 2).
+            p, lo, hi, kind = kk[0], kk[2], kk[3], kk[4]
+            msg = t1[i][3][:90]
+            if p in KLK_CHECK_PASSES:
+                inside = [w for ilo, ihi, w in items if ilo <= lo and hi <= ihi]
+                if inside:
+                    c[f'diag pending (in a pending item: {inside[0]})'] += 1
+                elif p in passes:
+                    c[f'diag pending (pass {p} pends: {passes[p]})'] += 1
+                elif kind == 'error':
+                    res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk neither reports nor pends it')
                     c['diag UNSOUND'] += 1
                 else:
+                    res['fail'].append(f'klc warning {p} {lo} {hi} {msg!r} missing in klk')
                     c['diag missing-warning'] += 1
+                continue
+            g = PASSES.get(p, p)
+            if g == 'site':
+                site = t1[i][5]
+                g = table.get((site_fn(fmap, site), head(t1[i][3])), 'no-site') if site else 'no-site'
+            kp = passes.get(p)
+            if kp is None:
+                if kind == 'error':
+                    res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk doesn\'t pend pass {p}')
+                    c['diag UNSOUND'] += 1
+                else:
+                    res['fail'].append(f'klc warning {p} {lo} {hi} {msg!r}: klk doesn\'t pend pass {p}')
+            elif kp == 'not-run':
+                c[f'diag pending {g} (klk check stops at B)'] += 1
+            elif kp[4:] == 'a1' or kp[4:] == g:
+                c[f'diag pending {g}' + ('' if kp[4:] == g else ' (klk: a1)')] += 1
+            else:
+                res['fail'].append(f'klc {p} {lo} {hi} {msg!r} is {g}\'s, but klk pends pass {p} on {kp[4:]}')
     if rc == 0:
         c['program ' + ('UNSOUND' if klc_refuses else 'equal-accept')] += 1
         if klc_refuses:
@@ -1061,7 +1395,6 @@ class Proxy:
 def verdict_form(a):
     t = None
     seen = []
-    missing = []
     for t, res in run_form(a, 'verdict', verdict_one):
         where = f'{res["path"]} {res["opts"]}'
         t.add('programs')
@@ -1069,13 +1402,46 @@ def verdict_form(a):
             t.failed(f'{where}: {f}')
         t.unsound += res['unsound']
         for k, v in res['c'].items():
-            t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k) else None)
+            t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k or 'pending (' in k) else None)
         seen += res.get('known', [])
-        missing += res.get('missing', [])
-    check_known(t, seen, full=(a.every == 1 and a.probes == 1))
-    for m in sorted(missing):
-        t.note(f'missing in klk: {m}')
+    full = a.every == 1 and a.probes == 1
+    check_known(t, seen, full)
+    floors(t, a, full)
     return t.report()
+
+
+FLOORS = os.path.join(REPO, 'klk/tools/sh5-floors.txt')
+# R3's floors (SH5a0's built review, MAJOR 2): over the whole corpus, the
+# programs both refuse and those both accept may not fall, and the klc
+# diagnostics klk's front end leaves pending (inside a pending item, or in
+# a pass that skips one) may not rise.
+FLOOR_KEYS = {'program refuse (klc refuses)': 'min', 'program equal-accept': 'min', 'diag pending (front end)': 'max'}
+
+
+def floors(t, a, full):
+    front = sum(v for k, v in t.c.items() if k.startswith('diag pending (in a pending item') or k.startswith('diag pending (pass '))
+    t.c['diag pending (front end)'] = front
+    if not full:
+        return
+    got = {k: t.c.get(k, 0) for k in FLOOR_KEYS}
+    if a.write_floors:
+        with open(FLOORS, 'w') as f:
+            f.write('# SH5\'s floors (R3; sh5.py verdict --write-floors on a full run): COUNT<TAB>min|max<TAB>N\n')
+            for k, how in FLOOR_KEYS.items():
+                f.write(f'{k}\t{how}\t{got[k]}\n')
+        return
+    if not os.path.exists(FLOORS):
+        t.failed('sh5-floors.txt: none (sh5.py verdict --write-floors)')
+        return
+    for ln in open(FLOORS):
+        if ln.startswith('#') or not ln.strip():
+            continue
+        k, how, n = ln.rstrip('\n').split('\t')
+        n = int(n)
+        if how == 'min' and got.get(k, 0) < n:
+            t.failed(f'floor: {k} {got.get(k, 0)}, below {n} (sh5-floors.txt)')
+        if how == 'max' and got.get(k, 0) > n:
+            t.failed(f'floor: {k} {got.get(k, 0)}, above {n} (sh5-floors.txt)')
 
 
 KNOWN = os.path.join(REPO, 'klk/tools/sh5-known.txt')
@@ -1083,24 +1449,25 @@ KNOWN = os.path.join(REPO, 'klk/tools/sh5-known.txt')
 
 def check_known(t, seen, full):
     """R1: each text-differ and extra must be listed in KNOWN
-    (klk/tools/sh5-known.txt: JOB-KEY, CLASS, PASS LO HI KIND, why), and
-    KNOWN may hold only those two classes; an entry not seen fails a full
-    run."""
+    (klk/tools/sh5-known.txt: JOB-KEY, CLASS, PASS LO HI KIND, the digest
+    of klk's text (`ktext`, so a listed difference excuses only that text:
+    SH5a0's built review, MINOR 4), why), and KNOWN may hold only those
+    two classes; an entry not seen fails a full run."""
     known = set()
     if os.path.exists(KNOWN):
         for ln in open(KNOWN):
             if ln.startswith('#') or not ln.strip():
                 continue
             v = ln.rstrip('\n').split('\t')
-            if len(v) < 3 or v[1] not in ('text-differ', 'extra'):
-                t.failed(f'sh5-known.txt: an entry of class {v[1] if len(v) > 1 else "?"!r} (only text-differ and extra may be listed): {ln.strip()}')
+            if len(v) < 5 or v[1] not in ('text-differ', 'extra'):
+                t.failed(f'sh5-known.txt: an entry of class {v[1] if len(v) > 1 else "?"!r} (five columns; only text-differ and extra may be listed): {ln.strip()}')
                 continue
-            known.add(tuple(v[:3]))
+            known.add(tuple(v[:4]))
     got = set()
-    for key, cls, dk, where in seen:
-        got.add((key, cls, dk))
-        if (key, cls, dk) not in known:
-            t.failed(f'{where}: {cls} {dk} not in sh5-known.txt')
+    for key, cls, dk, kt, where in seen:
+        got.add((key, cls, dk, kt))
+        if (key, cls, dk, kt) not in known:
+            t.failed(f'{where}: {cls} {dk} (klk text {kt}) not in sh5-known.txt')
     if full:
         for k in sorted(known - got):
             t.failed(f'sh5-known.txt: {k} no longer seen (remove it)')
@@ -1145,24 +1512,41 @@ def nosh5(a):
     return 1 if bad else 0
 
 
+def selftest():
+    """`Sh5.pass_of` on nested, empty and open ranges, `item_ok` on spans
+    (SH5a0's built review, NIT 4)."""
+    sec = Sh5('sh5\nsh5-a diagnostics 2\npass outer 2 6\npass empty 3 3\npass inner 3 5\npass late 5 -\nend-sh5\n')
+    got = [sec.pass_of(k) for k in range(8)]
+    want = ['check', 'check', 'outer', 'inner', 'inner', 'late', 'late', 'late']
+    t = 'var G: i64 = 0;\nfn f() {\n    let x = 1;\n}\nevery 1 ms {\n    G = 3;\n}\n'
+    srcs = [(0, len(t), t)]
+    items = [item_ok(srcs, 4, 14), item_ok(srcs, t.index('f()'), t.index('}\nevery') + 1), item_ok(srcs, t.index('every'), len(t) - 1), item_ok(srcs, 0, len(t)), item_ok(srcs, 4, t.index('every') + 3), item_ok(srcs, t.index('x ='), t.index('x =') + 5)]
+    # (The last: a local `let` passes, as an item indented in a fragment
+    # must; such a span excuses only that statement.)
+    ok = got == want and items == [True, True, True, False, False, True]
+    print('selftest', 'ok' if ok else f'FAILED: pass_of {got}, item_ok {items}')
+    return 0 if ok else 1
+
+
 # ---- the command ----------------------------------------------------------------------
 
 def form_args(s):
-    s.add_argument('--klk', required=True)
-    s.add_argument('--cache')
+    s.add_argument('--klk', required=True, help='the klk binary judged')
+    s.add_argument('--cache', help='a complete cache (default: the newest complete one)')
     s.add_argument('--klc-src', help='the klc source tree whose lines the cache\'s sites are (default: this repo)')
-    s.add_argument('--every', type=int, default=1)
+    s.add_argument('--every', type=int, default=1, help='1 job in N (a sample; the exemptions\' and KNOWN\'s "no longer seen" and the floors need 1)')
     s.add_argument('--probes', type=int, default=1, help='1 probe in N more')
     s.add_argument('--jobs', type=int, default=8)
 
 
 def add_parsers(sub):
-    s = sub.add_parser('own')
+    s = sub.add_parser('own', help='klk stage own on klc\'s B dumps: each function pending on a group among its tags (R2), not built (the ratchet)')
     form_args(s)
-    s = sub.add_parser('views')
+    s = sub.add_parser('views', help='klk build --dump-at B --sh5 against klc\'s section: the count at A, the A-B passes, the records')
     form_args(s)
-    s = sub.add_parser('verdict')
+    s = sub.add_parser('verdict', help='klk check --diag-keys against klc\'s diagnostics (R1), skip tests (R3), the floors')
     form_args(s)
+    s.add_argument('--write-floors', action='store_true', help='write klk/tools/sh5-floors.txt from this full run')
 
 
 def main():
@@ -1179,6 +1563,10 @@ def main():
     s.add_argument('--twice', action='store_true')
     s = sub.add_parser('summary')
     s.add_argument('--cache')
+    s = sub.add_parser('reindex', help='a cache made before the identities: its index rewritten, the guide\'s jobs rekeyed, `complete` checked')
+    s.add_argument('--cache', required=True)
+    s.add_argument('--old-repo', required=True, help='the checkout the cache was made from')
+    sub.add_parser('selftest', help='pass_of and item_ok on made-up cases (NIT 4)')
     s = sub.add_parser('nosh5')
     s.add_argument('--old', required=True)
     s.add_argument('--new', required=True)
@@ -1195,6 +1583,10 @@ def main():
         return snapshot(a)
     if a.cmd == 'summary':
         return summary(cache_dir(a))
+    if a.cmd == 'reindex':
+        return reindex(a)
+    if a.cmd == 'selftest':
+        return selftest()
     return {'cache': cache, 'nosh5': nosh5, 'sites': sites, 'own': own_form, 'views': views_form, 'verdict': verdict_form}[a.cmd](a)
 
 
