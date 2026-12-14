@@ -4116,3 +4116,11 @@ became §37, after main's §34 (SH4b3) and §35. The conflicts were pipeline.kl 
   equal: tokens 7,977, ast 22,227 (the `for` arena: dump-ast unchanged), modules and merged 5,652,
   sigs and hir 8,778; 0 differ. hir: 919,986 functions the same, 0 differ, 0 pending wrongly,
   138 pending (d). Ratchet: own c 0, own d 59. Message sites: 0 missing.
+
+**After main a79a8d0 (SH4b6, KF4; this section renumbered §37; klc-kf4; no conflict in klk's code,
+check.kl untouched, so no oracle owed):** peak `--emit-ll` x86_64 105,140–106,096 KiB, klausscpu
+105,892–106,164; `--dump-at D` 106,036 / 106,556 (≤ 104.1 MiB); klk/main.kl's IR is klc's at both
+targets. `fixedpoint.sh --quick --dumps`: holds (s2 103/104 MiB, dumps B/C/D 102 MiB, identical).
+`build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ, B parts 0.
+`fail`: 4,468 jobs, 0 wrong, 0 new. `lower --every 16`: 221 compared, 221 identical. keepgoing
+(`--klc`): 7 runs, 0 wrong. spilltest.sh: 0 failed. `klc test klk/main.kl`: 25 passed.
