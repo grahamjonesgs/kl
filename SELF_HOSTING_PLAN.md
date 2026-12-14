@@ -1477,6 +1477,19 @@ hook B in all 175 programs where both reach it; 17 mutants, 10 killed, the rest 
     on the builder's runs and this review; fail closed keeps a lost record safe.
   - **MINOR 5 (`shown_j`):** SH2d2, with its `$` paths. The deferral is honest only because every
     `$` name reaches `admitted_result_ok` from a d-tagged function today.
+- **Main 474d7fe merged** (SH4b1+2; 6271376, no conflicts; check.kl untouched by it). Gates on the
+  merged head (klc-main-4051083):
+  - the full oracle, `--coverage-exit` under the lock (g4, ~/.cache/kl-sh2-tmp/sh2c2c/g4/full.log):
+    58,706 comparisons; tokens 7,887, ast 22,167, modules 5,628, merged 5,628, sigs 8,698 inputs,
+    all equal (edge.KNOWN's printer entries as recorded); hir 8,698 inputs, 8,697 equal, 1 differs,
+    the t89 mutant (main's); hir items 816,407 the same, 0 differ, **0 pending wrongly**, pending
+    SH4b 1,511, c 0, d 92,716; 4,236 diagnostics compared, 0 differ; message sites none missing;
+    ratchet c 0, d 11,471, 0 new;
+  - a 1-in-16 `stages.py build --exe --bparts` sample: 317 programs × targets, IR 111 identical,
+    executables 108 identical, 0 differ, B parts 0 differ, klk failed 0; "klc refuses, klk builds"
+    23 (NIT 3's);
+  - `stages.py keepgoing`: 4 runs, 0 wrong (klk/main.kl: check d 460, reached d 223, lower sh4b 1);
+  - `klc test klk/main.kl`: 23 passed.
 
 ## 20. SH3a0 as built (2026-12-09)
 
