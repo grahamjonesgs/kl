@@ -15895,7 +15895,7 @@ impl Ck {
 
     /// plainargs.rs `admitted_result_ok` (R3′, LD240): an admitted call's
     /// result may hide no view in an owner; a `[dyn]str` is a str holder
-    /// (LT2x, X10). (W3 and W1's depth: at a writable admission, pending.)
+    /// (LT2x, X10); at a writable admission, W1's depth and W3 (LT2w).
     fn admitted_result_ok(var self, cid: i64, ret: i64, what: str, span: Span) -> bool {
         if !self.admitted.call(cid) {
             return true;
@@ -17969,8 +17969,6 @@ impl Ck {
         self.err(span)
     }
 
-    /// `type_args_value`: `e.<A>` as a value, a generic function given its
-    /// type arguments (`max.<i64>`).
     /// check.rs's `only_called` (KF3-2): the error for function `id`,
     /// named `n`, used as a value at `span` when it can only be called.
     fn only_called(var self, id: i64, n: str, span: Span) -> Option<Diag> {
@@ -17998,6 +17996,8 @@ impl Ck {
         None
     }
 
+    /// `type_args_value`: `e.<A>` as a value, a generic function given its
+    /// type arguments (`max.<i64>`).
     fn type_args_value(var self, inner: i64, tys: ast.List, expected: Option<i64>, span: Span) -> i64 {
         if let Some(id) = self.func_named(inner) {
             if !self.g.funcs[id].test {

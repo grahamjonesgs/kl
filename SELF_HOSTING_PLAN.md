@@ -1428,6 +1428,56 @@ types.kl, pipeline.kl), klc untouched.
   functions, 374 pending; message sites none missing. Ratchet: own functions pending c 0, d
   11,471 over 3,463 inputs, 0 new.
 
+### SH2c2c's built review (2026-12-14)
+
+~/.cache/kl-sh2c2c-review/review.md: BLOCKER 0, MAJOR 0, MINOR 5, NIT 3; **approve for merge**
+(its gate: hir 8,682 of 8,683 equal, the t89 mutant main's; 0 pending wrongly; `admitted` equal at
+hook B in all 175 programs where both reach it; 17 mutants, 10 killed, the rest named below).
+
+- **NITs 1 and 2** fixed at SH2c2c-23: `admitted_result_ok`'s doc comment (W1's depth and W3 are
+  ported) and `type_args_value`'s doc comment back above its function (KF3-2 had put
+  `only_called` between them).
+- **NIT 3:** `klk build` accepts a superset of what klc accepts until SH2d and SH5, now visibly:
+  4 programs that d1669b5's klk refused (`bridge sh5-admitted`) build where klc refuses later, at
+  its borrow and instance checks: lt2_s35_ord_max_outlives_text, r08b_max_user_iter,
+  r11b_global_fn_value_ret and v2n_iter_adapter_user (stages.py "klc refuses, klk builds (checks
+  not ported)").
+- **For SH2d (its builder applies these; decided by Claude, for Graham to review):**
+  - **MINOR 1:** a call of an `Fn`-bounded value with the wrong argument count
+    (`s.f(1, 2)`, `<T as Tr<F>>.C.f(1, 2)`) pends d in `call_value` where klc's error is a c site
+    (check.rs 7569): "pending wrongly" at `BUILT = 'c'`, outside the corpus. SH2d's
+    `call_callable` fixes it; the review's two files (~/.cache/kl-sh2c2c-review/for-sh2d/
+    sh2c2c_fn_field_count.kl, sh2c2c_qconst_callable.kl) go to SH2d's probes, not sh2c2c's.
+  - **MINOR 3:** the mutants no input kills at this step, C (W3's owner through a generic
+    argument or a tuple), E (`collect_would_oblige`), J (`str_collect`), K (R9's
+    `closure_structs`) and M (the `$` pend), are reached first by SH2d's paths; SH2d's built review
+    reruns them (the review's scripts/mkmut.py) with the inputs the review names (a `partition` of
+    an `IterMut`, `collect` of a closure-held view, `split(' ').collect()` and an R9 closure struct
+    compared at hook B). I is equivalent in practice; N is MINOR 2's.
+  - **MINOR 4:** pipeline.kl's `admitting` still refuses calls klc accepts without a record
+    (`pending_arg`'s `()`, closure calls' view arguments, the sort's `slice_str`): record those
+    exemptions in `exempt_calls` where the checker makes them, or narrow the scan to plainargs.rs's
+    call forms.
+  - **The merge (review §7):** 10 conflict hunks in check.kl (`CkOutlined` and its literal twice)
+    and 2 in pend_baseline.txt (regenerate it). `CkOutlined` keeps both sides' fields; `printable`
+    and `f.write` keep sh2c2c's `missing_bound` and take SH2d's `closure_bound`; `clone_call`
+    keeps sh2c2c's `ImplBound`/`BoundInst` arms and SH2d's `Closure(_) => {}`; `call_value` takes
+    SH2d's `callable`/`call_callable` with `q_callee`'s span and name; `collect` keeps
+    `views_collect` and takes SH2d's `collect_ok`; the IB17 note either. In `slice_method` drop the
+    `pend_args("c")` for `elem == STR || lts_elem(elem)` and set `slice_str` around
+    `generic_args` for `elem == STR` only (sorts.rs 106), passing the call's id as `targs_ok_at`
+    expects so it reaches `exempt_calls`; then sh2d1_numbering and for-sh2d/sh2c2c_sort_str.kl
+    are equal. And SH2d1's mutants A and C: move sh2d1_caps's `pair_copy` and sh2d1_viewkind's case
+    into tests/run and tests/fail so the corpus carries them.
+- **Scheduled (decided by Claude, for Graham to review):**
+  - **MINOR 2 (no gate form compares `admitted`):** SH5a0, as part of stages.py's views form
+    (the records at hook B; the SH5 design's §2.2), with a baseline of `bridge sh5-admitted`
+    refusals that fails on a new one; inputs: the 175 programs both reach B with, plus the
+    review's probes sh2c2c_admitted.kl and sh2c2c_wadm.kl. Until then `admitted`'s equality rests
+    on the builder's runs and this review; fail closed keeps a lost record safe.
+  - **MINOR 5 (`shown_j`):** SH2d2, with its `$` paths. The deferral is honest only because every
+    `$` name reaches `admitted_result_ok` from a d-tagged function today.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
