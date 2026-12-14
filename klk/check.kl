@@ -471,7 +471,14 @@ impl Ck {
             let n_closures = self.closure_funcs.len;
             // (Its `where` on its trait's `Self.Item`: in force here only.)
             let saved = self.g.push_local_bounds(id);
+            // (Milestone J's library regions: what they make is theirs,
+            // `Enums.j_ctx`, as check.rs's loop sets it; the enums' `j_lazy`
+            // and `promoted` marks follow, which the IR's type order and its
+            // lazy types read. Unseen while J's library bodies pended: SH4-2's
+            // B dump of klk/main.kl.)
+            self.g.tys.j_ctx = self.g.in_j_region(f.name.span);
             var hf = self.func(f, id);
+            self.g.tys.j_ctx = false;
             self.g.pop_local_bounds(saved);
             // (And for every later pass: the body's own copies of those
             // parameters.)

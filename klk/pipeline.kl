@@ -142,7 +142,27 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
             break;
         }
     }
+    // Every method's own `where` bounds, for borrow.rs's notes (names'
+    // `own_wheres`, check.rs's `own_list`): read before `tys` moves. (SH4-2:
+    // the B dump of klk/main.kl; SH5's borrow check reads it.)
+    var own_wheres: [dyn]hir.OwnWhere = [];
+    for fi in 0..g.funcs.len {
+        let key = hir.shown_msg(g.funcs[fi].key[..]);
+        for j in 0..g.funcs[fi].local_bounds.len {
+            let x = g.funcs[fi].local_bounds[j];
+            let pt = g.tys.mk(types.Type.Param(x.ty));
+            let it = g.inst_text(x.inst, pt);
+            own_wheres.push(hir.OwnWhere { ty: pt, note: format("`", key, "`'s `where ", g.tys.params[x.ty].name, ": ", it, "`") });
+        }
+        for j in 0..g.funcs[fi].local_assumptions.len {
+            let x = g.funcs[fi].local_assumptions[j];
+            let sh = g.tys.show(x.ty);
+            let it = g.inst_text(x.inst, x.ty);
+            own_wheres.push(hir.OwnWhere { ty: x.ty, note: format("`", key, "`'s `where ", sh, ": ", it, "`") });
+        }
+    }
     var p = Program.new(take(&g.tys), take(&c.hir));
+    p.own_wheres = own_wheres;
     // What the checker admitted (plainargs.rs's records: `Own` calls and
     // function values; SH2c2c-1).
     p.admitted = c.admitted;

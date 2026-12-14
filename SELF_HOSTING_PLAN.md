@@ -3397,10 +3397,36 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
   `--quick` (comparison 1: the standing gate of every later klk step, Revision 1 MINOR 2), `--klk
   K` (stage 1 given); `--checked`, `--O0`, `--test`, `--dumps` (`--all`); the library check
   (NIT 6: `dump-ast --modules --digest-builtin klk/main.kl` by klc and by klk1); time and peak RSS
-  per stage. `--dumps` (NIT 5) is informational: klk1's `--dump-at B|C|D` of klk/main.kl differs
-  from klc's raw dumps only in hook B's records SH2d3 owes (`lazy`'s `j_lazy`/`promoted` marks,
-  `own_wheres`, `static_edges`' order) and the raw dump's trailer (`inputs`, `rendered`, `phases`,
-  `diagnostics`): B 3,720 lines, C the same, D 10.
+  per stage.
+- **The dumps (NIT 5): two real divergences found and fixed, two held out.** fp1's `--dumps`
+  (klk1's `--dump-at B|C|D` of klk/main.kl against klc's `dump-hir --raw --at`) differed from
+  line 1,942 on:
+  - **`marks`' `j_lazy`/`promoted` (fixed):** klk's checker never set `Enums.j_ctx` while checking
+    a function in milestone J's library regions (check.rs's loop sets it around `c.func`), so the
+    `Option`/`Result` instances J's library bodies make first were marked promoted when a later
+    use interned them (klk: `j_lazy` 23, `promoted` 15; klc: 53 and 1). Unseen until SH2d, while
+    those bodies pended. It reaches the IR in general (lowering's type order, `order_key`, and its
+    lazy types, `j_lazy`), but not klk/main.kl's: all 30 enums whose marks differed hold a type
+    parameter (`Option<A>`, `Option<I.Item>`, `Result<A, E>`, …), which lowering skips. A program
+    whose J-region body makes a concrete instance first would have differed. Fix: `functions` sets
+    `g.tys.j_ctx` from `in_j_region` around `self.func` (closures are checked inside it).
+  - **`own_wheres` (fixed):** the bridge never filled `Program.own_wheres` (names' `own_wheres`,
+    check.rs's `own_list`; klc: `Iterator.max`'s and `min`'s `where Self.Item: Ord`). Only
+    borrow.rs's notes read it (SH5's), so no IR. Fix: the bridge builds it from the functions'
+    local bounds and assumptions before `tys` moves.
+  - **`static_edges` (held out, SH2d3's):** klk has names' expansion edges only (233), klc also the
+    checker's call, trait and operation edges (3,534: generic.rs `call_edges`, traits.rs
+    `trait_edges` and the operation edges, the design's row 6 `generic::expansion`). They feed the
+    expansive-cycle refusal and `may_grow`, which is equal on klk/main.kl.
+  - **klc's dump tail (held out, representation):** borrow.rs's builder `inputs` lines at B (SH5's)
+    and the `diagnostics`/`rendered`/`phases` trailer, which klk's `--dump-at` doesn't print.
+  `--dumps` is now byte for byte on everything else (a hard gate, decided by Claude, for Graham to
+  review), and prints the held-out `static_edges` counts.
+- **Why `stages.py build --bparts` didn't catch them:** its word list (`main`, `lazy`,
+  `drop_hidden`, the texts, `f8`, `t_outlives`, `type_spans`, `admitted`, `tests`) held neither
+  `marks` nor `own_wheres`, and the corpus's J-region enums are as klk/main.kl's, generic, so its
+  byte-identical IR held. Both words are added (stages.py); the 1-in-16 sample with them:
+  run at the next gate (fp3 and the sample were in flight at this commit).
 - **The fixed point holds on the PC** (`fixedpoint.sh --all`, klc-main-4051083, from 8efed1f's
   tree):
 

@@ -855,7 +855,8 @@ def build(a):
         """E4's partial B gate (SH3e1's built review): the parts of hook B's
         dump that the bridge makes and that pending library functions don't
         shift (`main`, `lazy`, `drop_hidden`, the texts, `f8`, `t_outlives`,
-        the type spans, `admitted`, the tests): the lines klc's and klk's
+        the type spans, `admitted`, the tests, `marks`, `own_wheres`): the
+        lines klc's and klk's
         dumps hold that start with these words. (`last_call_id`, `may_grow`
         and `static_edges` wait for SH2d and for nothing to pend.)"""
         r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', 'B', os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
@@ -863,7 +864,11 @@ def build(a):
                            cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         if r.returncode != 0 or q.returncode != 0:
             return [f'B dump: klc {r.returncode}, klk {q.returncode}', q.stderr.decode(errors='replace')[-300:]]
-        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test')
+        # (`marks`, the enums' `j_lazy`/`promoted` and LT2u's view marks, and
+        # `own_wheres`: SH4-2, where fixedpoint.sh's dumps found klk's
+        # checker without check.rs's `j_ctx` and the bridge without names'
+        # `own_wheres`.)
+        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test', 'marks', 'own_wheres')
         pick = lambda t: [l for l in t.decode(errors='replace').split('\n') if l.split(' ', 1)[0] in words]
         x, y = pick(r.stdout), pick(q.stdout)
         if x == y:
