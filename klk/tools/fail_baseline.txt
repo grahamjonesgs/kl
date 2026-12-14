@@ -129,9 +129,9 @@ builds tests/fail/hashmap_keys_then_remove.kl|--target x86_64-linux  # cannot le
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-none  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target x86_64-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
-builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-linux  # klc can't tell what this `L` holds here: copy the struct into a local first
-builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-none  # klc can't tell what this `L` holds here: copy the struct into a local first
-builds tests/fail/held_unknown_no_loan.kl|--target x86_64-linux  # klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-linux  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-none  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target x86_64-linux  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
 builds tests/fail/hide_cycle.kl|--target klausscpu-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target klausscpu-none  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target x86_64-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
@@ -861,9 +861,9 @@ builds tests/fail/lt3b_m3_struct_parts.kl|--target x86_64-linux  # [SH5: a check
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target klausscpu-linux  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target klausscpu-none  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target x86_64-linux  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
-builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
-builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
-builds tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # [SH5: a check not ported] this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # [SH5: a check not ported] this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # [SH5: a check not ported] this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target klausscpu-linux  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target klausscpu-none  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target x86_64-linux  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds

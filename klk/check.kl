@@ -113,6 +113,9 @@ pub struct Fs {
     closure_base: String,
     closure_hint: Option<ClosureHint>,
     closure_param: bool,
+    /// Checking an array length (`array_len_ck`): its own checker, whose
+    /// closures klc makes under the empty key (`.{closure#0}`).
+    in_len: bool,
     /// The errors before the statement being checked (`stmt_errs`).
     stmt_errs: i64,
     /// `warn_consuming`'s warnings given (SH4b4).
@@ -203,6 +206,7 @@ pub fn new_fs(ret: i64) -> Fs {
         closure_base: [],
         closure_hint: None,
         closure_param: false,
+        in_len: false,
         stmt_errs: 0,
         warned_at: [],
     }
@@ -254,6 +258,12 @@ pub struct Ck {
     /// The closures' structs a first pass made and threw away
     /// (`closure_dead`).
     closure_dead: [dyn]i64,
+    /// The source walk skips array lengths (d1fix, for main's
+    /// `global_closures` and handlers' walks). Not set since sh5a0-fix: a
+    /// top-level variable's and a handler's closures are checked, and a
+    /// pending one's, its lengths' included, are dropped and listed as a
+    /// pending function's are (`pend_closures`).
+    walk_no_lens: bool,
     n_handlers: i64,
     /// Interrupt handlers `interrupt_source` refuses (not bare metal, or
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
@@ -838,6 +848,9 @@ struct Pre {
     globals_out: [dyn]Option<hir.Global>,
     gpend: [dyn]String,
     consts: [dyn]i64,
+    /// The closures an array length made (d1fix: klc's `array_len` adds
+    /// their bodies to `Globals.closure_funcs`).
+    closure_funcs: [dyn]Done,
 }
 
 /// (At most one: `len_hook` leaves it, the next `new_ck` takes it.)
@@ -858,6 +871,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         src: src,
         closure_funcs: [],
         closure_dead: [],
+        walk_no_lens: false,
         n_handlers: 0,
         exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
@@ -908,6 +922,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         ck.globals_out = p.globals_out;
         ck.gpend = p.gpend;
         ck.consts = p.consts;
+        ck.closure_funcs = p.closure_funcs;
     }
     ck
 }
@@ -924,7 +939,7 @@ pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
     *g = take(&ck.g);
     *diags = take(&ck.diags);
     var pre: [dyn]Pre = [];
-    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts) });
+    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts), closure_funcs: take(&ck.closure_funcs) });
     PRE = pre;
     r
 }
@@ -5318,7 +5333,13 @@ impl Ck {
             let s = self.ids_at(bl.stmts, i);
             let st = self.g.tree.stmts[s];
             match st {
-                ast.Stmt.Let(_, _, _, init) => self.closures_in(init, parent.clone(), n),
+                ast.Stmt.Let(_, _, te, init) => {
+                    // (The written type first, as klc resolves it.)
+                    if let Some(t) = te {
+                        self.closures_in_type(t);
+                    }
+                    self.closures_in(init, parent.clone(), n);
+                }
                 ast.Stmt.Assign(_, p, v, _) => {
                     self.closures_in(p, parent.clone(), n);
                     self.closures_in(v, parent.clone(), n);
@@ -5341,7 +5362,12 @@ impl Ck {
 
     fn closures_in_stmt(var self, s: i64, parent: String, n: *i64) {
         match self.g.tree.stmts[s] {
-            ast.Stmt.Let(_, _, _, init) => self.closures_in(init, parent, n),
+            ast.Stmt.Let(_, _, te, init) => {
+                if let Some(t) = te {
+                    self.closures_in_type(t);
+                }
+                self.closures_in(init, parent, n);
+            }
             ast.Stmt.Assign(_, p, v, _) => {
                 self.closures_in(p, parent.clone(), n);
                 self.closures_in(v, parent, n);
@@ -5355,6 +5381,55 @@ impl Ck {
                     self.closures_in_block(x, parent, n);
                 }
             }
+        }
+    }
+
+    /// An array length's closures: klc's `array_len` checks the length
+    /// with a `FnChecker` of its own, so they are keyed `.{closure#N}`,
+    /// numbered from 0 for each length, not under the function. (A literal
+    /// has none; a length klc refuses before checking it, naming a local
+    /// or a type parameter, makes none, which this walk doesn't see: the
+    /// ids after a listed closure are unsure, `closure_bodies`.)
+    fn closures_in_len(var self, e: i64) {
+        if self.walk_no_lens {
+            return;
+        }
+        var m = 0;
+        self.closures_in(e, format(""), &m);
+    }
+
+    /// The array lengths' closures in a written type, in the order klc
+    /// resolves it (a length before its element type).
+    fn closures_in_type(var self, t: i64) {
+        match self.g.tree.types[t].kind {
+            ast.TypeKind.Array(len, e) => {
+                self.closures_in_len(len);
+                self.closures_in_type(e);
+            }
+            ast.TypeKind.Slice(e, _) => self.closures_in_type(e),
+            ast.TypeKind.Ptr(e, _) => self.closures_in_type(e),
+            ast.TypeKind.Box(e) => self.closures_in_type(e),
+            ast.TypeKind.Dyn(e) => self.closures_in_type(e),
+            ast.TypeKind.Fn(ps, r) => {
+                for i in 0..ps.len {
+                    self.closures_in_type(self.ids_at(ps, i));
+                }
+                if let Some(x) = r {
+                    self.closures_in_type(x);
+                }
+            }
+            ast.TypeKind.Qualified(e, _, _) => self.closures_in_type(e),
+            ast.TypeKind.Generic(_, args) => {
+                for i in 0..args.len {
+                    self.closures_in_type(self.ids_at(args, i));
+                }
+            }
+            ast.TypeKind.Tuple(es) => {
+                for i in 0..es.len {
+                    self.closures_in_type(self.ids_at(es, i));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -5379,12 +5454,20 @@ impl Ck {
                 self.closure_funcs.push(Done { id: id, func: None, pend: format("d"), name: key.clone() });
                 let body = self.g.tree.closures[c].body;
                 var m = 0;
+                // (A pending closure's body wasn't checked: its lengths'
+                // closures weren't made either.)
+                let no_lens = self.walk_no_lens;
+                self.walk_no_lens = false;
                 self.closures_in(body, key, &m);
+                self.walk_no_lens = no_lens;
             }
             ast.ExprKind.AddrOf(x) => self.closures_in(x, parent, n),
             ast.ExprKind.Deref(x) => self.closures_in(x, parent, n),
             ast.ExprKind.BoxNew(x) => self.closures_in(x, parent, n),
-            ast.ExprKind.Alloc(_, x) => self.closures_in_opt(x, parent, n),
+            ast.ExprKind.Alloc(t, x) => {
+                self.closures_in_type(t);
+                self.closures_in_opt(x, parent, n);
+            }
             ast.ExprKind.StructLit(_, fs) => {
                 for i in 0..fs.len {
                     let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
@@ -5393,16 +5476,20 @@ impl Ck {
             }
             ast.ExprKind.ArrayLit(xs) => self.closures_in_list(xs, parent, n),
             ast.ExprKind.ArrayRepeat(x, c) => {
-                // (And the count: the SH2d1 review's NIT 4.)
-                self.closures_in(x, parent.clone(), n);
-                self.closures_in(c, parent, n);
+                // (And the count, first, an array length: the SH2d1
+                // review's NIT 4; `closures_in_len`.)
+                self.closures_in_len(c);
+                self.closures_in(x, parent, n);
             }
             ast.ExprKind.Unary(_, x) => self.closures_in(x, parent, n),
             ast.ExprKind.Binary(_, l, r) => {
                 self.closures_in(l, parent.clone(), n);
                 self.closures_in(r, parent, n);
             }
-            ast.ExprKind.Cast(x, _) => self.closures_in(x, parent, n),
+            ast.ExprKind.Cast(x, t) => {
+                self.closures_in_type(t);
+                self.closures_in(x, parent, n);
+            }
             ast.ExprKind.Call(f, args) => {
                 self.closures_in(f, parent.clone(), n);
                 self.closures_in_list(args, parent, n);
@@ -5653,9 +5740,10 @@ impl Ck {
 
     /// A closure expression (closures.rs `closure`).
     fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
-        if self.f.closure_base.len == 0 {
+        if self.f.closure_base.len == 0 && !self.f.in_len {
             // (Not reached: every item that holds expressions names its
-            // closures. Kept as a pend, not a crash.)
+            // closures, and an array length's is made under `in_len`, as
+            // klc's `array_len` makes it: `.{closure#N}`. Kept as a pend.)
             self.pending("d");
             return self.err(span);
         }
@@ -11478,6 +11566,7 @@ impl Ck {
         let saved = take(&self.f);
         self.f = new_fs(types.UNIT);
         self.f.in_global = true;
+        self.f.in_len = true;
         self.f.scopes.push(collections.HashMap.new());
         let x = self.expr(e, None);
         let poisoned = self.f.poisoned;
