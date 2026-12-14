@@ -4812,34 +4812,64 @@ events, and the drops' plans don't read it. So a program with an F8 form or posi
 no function of it is in `f8_fns`; in the corpus every such program has one (`drops sh5-f8` 129, as
 `bridge sh5-f8` was): the change moves the refusal, and `f8_fns` is checked equal to klc's.
 
-### 42.3 Gates
+### 42.3 Main 132c2a1 merged (KF5, SH5b-1, KF6)
 
-klc ~/.cache/kl-sh5f1-tmp/klc-sh5f1 (this branch's, = sh5a0's klc with main's KF4 and SH2d3 edges);
-klk built by main's klc (klc-sh2d3-56a5acc).
+Main's SH5b-1 runs J's and V-a's checks (`checked_parts`) after the checker inline in `run_cmd`;
+sh5a0 had moved that code into `front()`. Merged: `front()` runs `checked_parts` right after hook A,
+before `linux` (check.rs's order), only for `klk build`/`klk test` (`parts`); `klk check` still pends
+them (`pending-pass callonly sh5-j` and the rest; their place in `klk check` and in the views form's
+ranges is SH5b's). The marks are six (hook A, after the checked parts, then linux, expansion,
+recursive_views, contexts), so `pass linux` starts after J's and V-a's diagnostics as klc's does; `klk
+check --diag-keys` prints the five it printed. `would_oblige` is gone on main: `--diag-keys`' `skip
+callonly` reads `obligations`/`view_obligations` instead. The bridge's `sh5-f8` (kept by main) stays
+removed (§42.2). (Decided by Claude, for Graham to review.)
 
-- **views form** (`stages.py views`, extended here: the views form now also compares klk's B dump's
-  `f8 ...` and `f8_fn` lines and the `admitted` line's `closures`/`closure_structs` with klc's, a failure
-  where they differ): on the shared cache klc-sh5a1-47eeffa, 43,128 jobs expected, all judged (43,072
-  programs, 48 `--test`, 3 unread, 1 bare-metal `--lib`, 1 exempt, 3 listed twice); records `f8`,
-  `f8_fn` and `closures` equal 38,552 (every program both reach B), 0 differ; 163 where klc refuses
-  before B in a pass klk doesn't run yet; 4,357 where klk refuses before B (its pends). Passes:
-  `recursive_views` equal 43,072, `r9_walk` and `f8walk` equal 38,552 each, pending (lt2, lt1p) 4,357.
-  0 failures. (The same on klc-1e83198-r2 with the first klk.)
-- **build** (`stages.py build --every 1 --guide`): 6,214 jobs; byte-identical IR 4,057 (was 4,012), 0
-  differ; refused 243 (was 288: `sh5-r9` 45 gone, `sh5-f8` 129 now the drops');
-  BUILD_FLOOR raised to 4,057 / 243. *klc refuses, klk builds*: 780 (was 776), **decided by Claude, for
-  Graham to review**: +5 are programs `sh5-r9` refused only incidentally, whose klc errors are loans'
-  (borrow.rs: lt2w_c12, lt2w_s08, lt2w_s13, lt2w_s19) or own.rs's str-store check (lt2_s17), checks
-  `--trust` waives as it does for the other 775; −1 is recursive_views' refusal
-  (lt2u_fr1_vs_generic_recursive). A program klc refuses for an R9H move still pends.
-- **fail** (`stages.py fail`): 4,558 jobs, 0 wrong; against the old baseline 21 new, 189 no longer
-  seen. The 189: programs that pended `bridge sh5-f8` or `drops sh5-r9` and that klk now refuses as klc
-  does (f8walk's and R9's walk's errors). The 21: the 5 programs above (15 jobs, `builds`) and two
-  (6 jobs, `stderr`: lt1p_s24, lt1pc_br_l03) where klk renders f8walk's error but not own.rs's second.
-  Baseline rewritten (2,546 entries), decided by Claude, for Graham to review.
-- **verdict form**: 43,124 programs, exit 0, no UNSOUND; `klk check` refuses 4,321 programs klc refuses
-  (sh5a0's run: 4,309 of 43,116; recursive_views').
+### 42.4 Gates
+
+klc ~/.cache/kl-sh5f1-tmp/klc-sh5f1b (this branch's after the merge: sh5a0's klc with main's KF4,
+SH2d3, KF5 and KF6); klk (klk13) built by it.
+
+- **views form** (`stages.py views`, extended here: it also compares klk's B dump's `f8 ...` and `f8_fn`
+  lines and the `admitted` line's `closures`/`closure_structs` with klc's, a failure where they
+  differ): on the shared cache klc-sh5a1-47eeffa, 43,133 jobs expected, all judged (43,076 programs,
+  48 `--test`, 3 unread, 1 bare-metal `--lib`, 1 exempt, 3 listed twice, 1 below); records `f8`,
+  `f8_fn` and `closures` equal 38,552 (every program both reach B), 0 differ; 4,524 where klk refuses
+  before B (its pends; 4,357 before the merge, when 163 more were klc refusing before B in J's and
+  V-a's passes, which klk now runs). Passes: `recursive_views`, `linux`, `expansion` equal 43,076;
+  `r9_walk` and `f8walk` equal 38,552 each, pending (lt2, lt1p) 4,524. One harness failure, not this
+  step's: the cache's klc (47eeffa, before KF5) panics in loans.rs on KF5's new test
+  tests/fail/held_unknown_no_loan.kl (KF5's fix); the cache needs the job (or an exemption).
+  Before the merge (klk11, klc-sh5f1): 0 failures, on this cache and on klc-1e83198-r2.
+- **build** (`stages.py build --every 1 --guide`): 6,219 jobs; byte-identical IR 4,057, 0 differ, B
+  parts 0 differ, klk failed 0; refused 243 (first reasons: drops sh5-f8 129, drops sh5-own 96,
+  check sh5b-skipped 18). Before this step: 4,012 identical, 288 refused (sh5-r9 45 among them):
+  the 45 are byte-identical; `sh5-f8` 129 now the drops' (was the bridge's). BUILD_FLOOR raised to
+  4,057 / 243. *klc refuses, klk builds*: 746 after the merge (780 before it, 776 at this step's
+  base), **decided by Claude, for Graham to review**: this step's +5 are programs `sh5-r9` refused
+  only incidentally, whose klc errors are loans' (borrow.rs: lt2w_c12, lt2w_s08, lt2w_s13, lt2w_s19)
+  or own.rs's str-store check (lt2_s17), checks `--trust` waives as for the others; −1 is
+  recursive_views' refusal (lt2u_fr1_vs_generic_recursive). A program klc refuses for an R9H move
+  still pends.
+- **fail** (`stages.py fail`): 4,573 jobs, 0 wrong; against main's baseline (2,570) 24 new, 189 no
+  longer seen. The 189: programs that pended `bridge sh5-f8` or `drops sh5-r9` and that klk now
+  refuses as klc does (f8walk's and R9's walk's errors). The 24: the 5 programs above (15 jobs,
+  `builds`), two (6 jobs, `stderr`: lt1p_s24, lt1pc_br_l03) where klk renders f8walk's error but not
+  own.rs's second, and main's KF5 test held_unknown_no_loan (3 jobs, `builds`: loans.rs's, not in
+  main's baseline). Baseline rewritten (2,405 entries), decided by Claude, for Graham to review.
+- **verdict form** (`--klc-src`: the cache's klc's sources, 47eeffa's `src/`; with this tree's,
+  KF5's moved loans.rs lines map 4,037 cached sites to the wrong functions): 43,128 programs, no
+  UNSOUND; `klk check` refuses 4,322 programs klc refuses (4,309 in sh5a0's run of 43,116:
+  recursive_views'); diag equal 8,939, text-differ 4 (sh5a0's). The one harness failure is the
+  views form's (held_unknown_no_loan, the cache's klc).
 - `fixedpoint.sh --quick --dumps`: holds (B, C, D identical). keepgoing: 7 runs, 0 wrong.
   `klc test klk/main.kl`: 25 passed.
-- **frames.py**: the recursive checking path 29,768 B, as before (the records are off it, §42.1).
-- **Full oracle** (check.kl changed: the records): see below.
+- **frames.py**: the recursive checking path 29,768 B, as before (the records are off it, §42.1);
+  J's and V-a's walks as main's.
+- **Full oracle** `--coverage-exit` under the lock: 59,657 comparisons; tokens, ast, modules,
+  merged, sigs equal (but the 11 recorded AST-printer entries); hir 933,471 functions, 0 pending
+  wrongly, the ratchet holds (c 0, d 59), every message site covered; **2 differ, not this
+  step's**: the SH5b-1 review's probes ~/.cache/kl-sh5b1-review/probes/d1_arraylen.kl and
+  d1_generic_arraylen.kl (written after main's §39 oracle), a closure in an array length's
+  constant expression that klc makes a function of and klk doesn't. main's klk (SH5b-1's) dumps
+  the same HIR as this step's on them, and klc's dumps differ only in sh5a0's site lines, so main
+  has the difference too. Exit 1 for them only.

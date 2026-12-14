@@ -129,6 +129,9 @@ builds tests/fail/hashmap_keys_then_remove.kl|--target x86_64-linux  # cannot le
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-none  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target x86_64-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-linux  # klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-none  # klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target x86_64-linux  # klc can't tell what this `L` holds here: copy the struct into a local first
 builds tests/fail/hide_cycle.kl|--target klausscpu-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target klausscpu-none  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target x86_64-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
@@ -585,6 +588,9 @@ builds tests/fail/lt2_s15_child_not_copy.kl|--target x86_64-linux  # cannot assi
 builds tests/fail/lt2_s16_peekable_next_child.kl|--target klausscpu-linux  # cannot assign to `p[..]` while a read-only view of `p[..]` is in use
 builds tests/fail/lt2_s16_peekable_next_child.kl|--target klausscpu-none  # cannot assign to `p[..]` while a read-only view of `p[..]` is in use
 builds tests/fail/lt2_s16_peekable_next_child.kl|--target x86_64-linux  # cannot assign to `p[..]` while a read-only view of `p[..]` is in use
+builds tests/fail/lt2_s17_closure_param_stored.kl|--target klausscpu-linux  # can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as lon
+builds tests/fail/lt2_s17_closure_param_stored.kl|--target klausscpu-none  # can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as lon
+builds tests/fail/lt2_s17_closure_param_stored.kl|--target x86_64-linux  # can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as lon
 builds tests/fail/lt2_s19_for_over_instance_static.kl|--target klausscpu-linux  # `t` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2_s19_for_over_instance_static.kl|--target klausscpu-none  # `t` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2_s19_for_over_instance_static.kl|--target x86_64-linux  # `t` is dropped here, at the end of its block, while a view of it is in use
@@ -597,9 +603,6 @@ builds tests/fail/lt2_s35_ord_max_outlives_text.kl|--target x86_64-linux  # [SH5
 builds tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
-builds tests/fail/lt2u_fr1_vs_generic_recursive.kl|--target klausscpu-linux  # [SH5: a check not ported] not yet: `L<i64>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recursive generic type
-builds tests/fail/lt2u_fr1_vs_generic_recursive.kl|--target klausscpu-none  # [SH5: a check not ported] not yet: `L<i64>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recursive generic type
-builds tests/fail/lt2u_fr1_vs_generic_recursive.kl|--target x86_64-linux  # [SH5: a check not ported] not yet: `L<i64>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recursive generic type
 builds tests/fail/lt2u_r1_v2g_eq_unchecked.kl|--target klausscpu-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
 builds tests/fail/lt2u_r1_v2g_eq_unchecked.kl|--target klausscpu-none  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
 builds tests/fail/lt2u_r1_v2g_eq_unchecked.kl|--target x86_64-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
@@ -615,6 +618,9 @@ builds tests/fail/lt2u_r1_v2q_format_unchecked.kl|--target x86_64-linux  # [SH5:
 builds tests/fail/lt2w_c01_two_items_held.kl|--target klausscpu-linux  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
 builds tests/fail/lt2w_c01_two_items_held.kl|--target klausscpu-none  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
 builds tests/fail/lt2w_c01_two_items_held.kl|--target x86_64-linux  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+builds tests/fail/lt2w_c12_find_then_next.kl|--target klausscpu-linux  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+builds tests/fail/lt2w_c12_find_then_next.kl|--target klausscpu-none  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+builds tests/fail/lt2w_c12_find_then_next.kl|--target x86_64-linux  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
 builds tests/fail/lt2w_c14_apply_dyn_fnmut.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2w_c14_apply_dyn_fnmut.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2w_c14_apply_dyn_fnmut.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
@@ -636,18 +642,27 @@ builds tests/fail/lt2w_s04_zip_same.kl|--target x86_64-linux  # this call gets t
 builds tests/fail/lt2w_s07_last_then_free.kl|--target klausscpu-linux  # cannot assign to `v` while a view of `v[..]` is in use
 builds tests/fail/lt2w_s07_last_then_free.kl|--target klausscpu-none  # cannot assign to `v` while a view of `v[..]` is in use
 builds tests/fail/lt2w_s07_last_then_free.kl|--target x86_64-linux  # cannot assign to `v` while a view of `v[..]` is in use
+builds tests/fail/lt2w_s08_maxkey_then_push.kl|--target klausscpu-linux  # cannot append to `v` while a view of `v[..]` is in use
+builds tests/fail/lt2w_s08_maxkey_then_push.kl|--target klausscpu-none  # cannot append to `v` while a view of `v[..]` is in use
+builds tests/fail/lt2w_s08_maxkey_then_push.kl|--target x86_64-linux  # cannot append to `v` while a view of `v[..]` is in use
 builds tests/fail/lt2w_s09_capture_v.kl|--target klausscpu-linux  # this call gets two views of `v`, and may write through one of them
 builds tests/fail/lt2w_s09_capture_v.kl|--target klausscpu-none  # this call gets two views of `v`, and may write through one of them
 builds tests/fail/lt2w_s09_capture_v.kl|--target x86_64-linux  # this call gets two views of `v`, and may write through one of them
 builds tests/fail/lt2w_s12_zip_mut_ro.kl|--target klausscpu-linux  # this call gets two views of `v[..]`, and may write through one of them
 builds tests/fail/lt2w_s12_zip_mut_ro.kl|--target klausscpu-none  # this call gets two views of `v[..]`, and may write through one of them
 builds tests/fail/lt2w_s12_zip_mut_ro.kl|--target x86_64-linux  # this call gets two views of `v[..]`, and may write through one of them
+builds tests/fail/lt2w_s13_two_results.kl|--target klausscpu-linux  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+builds tests/fail/lt2w_s13_two_results.kl|--target klausscpu-none  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
+builds tests/fail/lt2w_s13_two_results.kl|--target x86_64-linux  # cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
 builds tests/fail/lt2w_s14_vs_store_short.kl|--target klausscpu-linux  # `u` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2w_s14_vs_store_short.kl|--target klausscpu-none  # `u` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2w_s14_vs_store_short.kl|--target x86_64-linux  # `u` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2w_s18_w2_foreach_store.kl|--target klausscpu-linux  # can't store this view in `r.s`: through `r`, a `Rest` may only take views of what it holds
 builds tests/fail/lt2w_s18_w2_foreach_store.kl|--target klausscpu-none  # can't store this view in `r.s`: through `r`, a `Rest` may only take views of what it holds
 builds tests/fail/lt2w_s18_w2_foreach_store.kl|--target x86_64-linux  # can't store this view in `r.s`: through `r`, a `Rest` may only take views of what it holds
+builds tests/fail/lt2w_s19_w2_held_read_free.kl|--target klausscpu-linux  # cannot assign to `t` while a read-only view of `t[..]` is in use
+builds tests/fail/lt2w_s19_w2_held_read_free.kl|--target klausscpu-none  # cannot assign to `t` while a read-only view of `t[..]` is in use
+builds tests/fail/lt2w_s19_w2_held_read_free.kl|--target x86_64-linux  # cannot assign to `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2w_s20_w2_item_str_global.kl|--target klausscpu-linux  # can't store this str in the top-level variable `G`: it views the text `r` holds, which may not live as long
 builds tests/fail/lt2w_s20_w2_item_str_global.kl|--target klausscpu-none  # can't store this str in the top-level variable `G`: it views the text `r` holds, which may not live as long
 builds tests/fail/lt2w_s20_w2_item_str_global.kl|--target x86_64-linux  # can't store this str in the top-level variable `G`: it views the text `r` holds, which may not live as long
@@ -1916,30 +1931,6 @@ builds tests/fail/viewstructs_writes_swap2.kl|--target x86_64-linux  # [SH5: a c
 builds tests/fail/yn_moved_dyn.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `*w` is borrowed here, but `w` was moved
 builds tests/fail/yn_moved_dyn.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `*w` is borrowed here, but `w` was moved
 builds tests/fail/yn_moved_dyn.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `*w` is borrowed here, but `w` was moved
-pends tests/fail/lt1p_b01_closure_capture_read.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1), check d (2); klc: `q` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1p_b01_closure_capture_read.kl|--target klausscpu-none  # pending bridge sh5-f8 (1), check d (2); klc: `q` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1p_b01_closure_capture_read.kl|--target x86_64-linux  # pending bridge sh5-f8 (1), check d (2); klc: `q` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1p_b02_fn_value_static_param.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b02_fn_value_static_param.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b02_fn_value_static_param.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b03_dyn_static_param.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1), check SH4b (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b03_dyn_static_param.kl|--target klausscpu-none  # pending bridge sh5-f8 (1), check SH4b (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b03_dyn_static_param.kl|--target x86_64-linux  # pending bridge sh5-f8 (1), check SH4b (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b04_tuple_param.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b04_tuple_param.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b04_tuple_param.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b05_view_struct_field.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b05_view_struct_field.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b05_view_struct_field.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b06_option_param.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b06_option_param.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b06_option_param.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b08_dyn_static_result.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1), check SH4b (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b08_dyn_static_result.kl|--target klausscpu-none  # pending bridge sh5-f8 (1), check SH4b (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_b08_dyn_static_result.kl|--target x86_64-linux  # pending bridge sh5-f8 (1), check SH4b (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_c11_bump_static_elem.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `bump` may store text through it (LD
-pends tests/fail/lt1p_c11_bump_static_elem.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `bump` may store text through it (LD
-pends tests/fail/lt1p_c11_bump_static_elem.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `bump` may store text through it (LD
 pends tests/fail/lt1p_s09_ptr_str_dangle.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s09_ptr_str_dangle.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s09_ptr_str_dangle.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
@@ -1949,45 +1940,15 @@ pends tests/fail/lt1p_s10_ptr_str_to_global.kl|--target x86_64-linux  # pending 
 pends tests/fail/lt1p_s11_read_through_ptr_to_global.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: can't store this str in the top-level variable `G`: it views text read through a view of a variable (an F8 view), which 
 pends tests/fail/lt1p_s11_read_through_ptr_to_global.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: can't store this str in the top-level variable `G`: it views text read through a view of a variable (an F8 view), which 
 pends tests/fail/lt1p_s11_read_through_ptr_to_global.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: can't store this str in the top-level variable `G`: it views text read through a view of a variable (an F8 view), which 
-pends tests/fail/lt1p_s12_static_param_given_ptr.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_s12_static_param_given_ptr.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_s12_static_param_given_ptr.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt1p_s14_swap_then_free.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `b` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s14_swap_then_free.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `b` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s14_swap_then_free.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `b` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s19_vb7_then_free.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `u` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s19_vb7_then_free.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `u` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1p_s19_vb7_then_free.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `u` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt1p_s24_raw_setter.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_s24_raw_setter.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_s24_raw_setter.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1p_v01_swap_into_static_elem.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text i
-pends tests/fail/lt1p_v01_swap_into_static_elem.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text i
-pends tests/fail/lt1p_v01_swap_into_static_elem.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text i
-pends tests/fail/lt1p_v02_swap_into_static_field.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text i
-pends tests/fail/lt1p_v02_swap_into_static_field.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text i
-pends tests/fail/lt1p_v02_swap_into_static_field.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `swap` would put a variable's text i
-pends tests/fail/lt1p_v03_flow_into_static_elem.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `put` may store text through it (LD5
-pends tests/fail/lt1p_v03_flow_into_static_elem.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `put` may store text through it (LD5
-pends tests/fail/lt1p_v03_flow_into_static_elem.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): `put` may store text through it (LD5
-pends tests/fail/lt1p_v05_mixed_local_call.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1p_v05_mixed_local_call.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1p_v05_mixed_local_call.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1p_v06_storage_view_as_result.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): the result's lifetime is named, so c
-pends tests/fail/lt1p_v06_storage_view_as_result.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): the result's lifetime is named, so c
-pends tests/fail/lt1p_v06_storage_view_as_result.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): the result's lifetime is named, so c
-pends tests/fail/lt1p_v07_mixed_local_store.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1p_v07_mixed_local_store.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1p_v07_mixed_local_store.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1p_v08_mixed_join_swap.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view o
-pends tests/fail/lt1p_v08_mixed_join_swap.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view o
-pends tests/fail/lt1p_v08_mixed_join_swap.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view o
 pends tests/fail/lt1pc_br_a04_swap_const_ptr_locals2.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `v2` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_a04_swap_const_ptr_locals2.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `v2` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_a04_swap_const_ptr_locals2.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `v2` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt1pc_br_c08_static_param_reads_f8_after_reborrow.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_c08_static_param_reads_f8_after_reborrow.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_c08_static_param_reads_f8_after_reborrow.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt1pc_br_h08_swap_then_free.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_h08_swap_then_free.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_h08_swap_then_free.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
@@ -2000,72 +1961,21 @@ pends tests/fail/lt1pc_br_h08e_swap_option_locals.kl|--target x86_64-linux  # pe
 pends tests/fail/lt1pc_br_h08g_swap_tuple_field.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_h08g_swap_tuple_field.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_h08g_swap_tuple_field.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt1pc_br_l01_ld723_written_type.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `p`'s type is written, `*str`: in a body that is a view of static text, and this is a view of a variable's text or views
-pends tests/fail/lt1pc_br_l01_ld723_written_type.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `p`'s type is written, `*str`: in a body that is a view of static text, and this is a view of a variable's text or views
-pends tests/fail/lt1pc_br_l01_ld723_written_type.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `p`'s type is written, `*str`: in a body that is a view of static text, and this is a view of a variable's text or views
-pends tests/fail/lt1pc_br_l03_ld724_break.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_l03_ld724_break.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_l03_ld724_break.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt1pc_br_n02_t6_two_holders.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_n02_t6_two_holders.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_n02_t6_two_holders.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt1pc_br_p01_reborrow_to_static.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `r` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1pc_br_p01_reborrow_to_static.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `r` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1pc_br_p01_reborrow_to_static.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `r` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1pc_br_p02_reborrow_direct.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_p02_reborrow_direct.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_p02_reborrow_direct.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_p03_reborrow_closure.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1), check d (2); klc: `r` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1pc_br_p03_reborrow_closure.kl|--target klausscpu-none  # pending bridge sh5-f8 (1), check d (2); klc: `r` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1pc_br_p03_reborrow_closure.kl|--target x86_64-linux  # pending bridge sh5-f8 (1), check d (2); klc: `r` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p:
-pends tests/fail/lt1pc_br_p04_reborrow_option.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_p04_reborrow_option.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_br_p04_reborrow_option.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt1pc_br_r08_f8_result_free.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_r08_f8_result_free.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_br_r08_f8_result_free.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt1pc_c10_fnvalue_global_init.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_c10_fnvalue_global_init.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_c10_fnvalue_global_init.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_c10_fnvalue_return.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `bump` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_c10_fnvalue_return.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `bump` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_c10_fnvalue_return.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `bump` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_c7_b1_block_reborrow.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_c7_b1_block_reborrow.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_c7_b1_block_reborrow.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt1pc_c7_b1_read_reborrow_global.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: can't store this str in the top-level variable `G`: it views text read through a view of a variable (an F8 view), which 
 pends tests/fail/lt1pc_c7_b1_read_reborrow_global.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: can't store this str in the top-level variable `G`: it views text read through a view of a variable (an F8 view), which 
 pends tests/fail/lt1pc_c7_b1_read_reborrow_global.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: can't store this str in the top-level variable `G`: it views text read through a view of a variable (an F8 view), which 
-pends tests/fail/lt1pc_c7_b1_reborrow_copy_local.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `r2` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p
-pends tests/fail/lt1pc_c7_b1_reborrow_copy_local.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `r2` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p
-pends tests/fail/lt1pc_c7_b1_reborrow_copy_local.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `r2` is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p
-pends tests/fail/lt1pc_c7_b1_reborrow_join.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view o
-pends tests/fail/lt1pc_c7_b1_reborrow_join.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view o
-pends tests/fail/lt1pc_c7_b1_reborrow_join.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): another arm of this join is a view o
-pends tests/fail/lt1pc_c7_b1_reborrow_twice.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_c7_b1_reborrow_twice.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt1pc_c7_b1_reborrow_twice.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt1pc_c7_b2_swap_then_free_y.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_c7_b2_swap_then_free_y.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_c7_b2_swap_then_free_y.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_c7_b2_swap_tuple_whole.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_c7_b2_swap_tuple_whole.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt1pc_c7_b2_swap_tuple_whole.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `t` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt1pc_c8_written_assign.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1pc_c8_written_assign.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1pc_c8_written_assign.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): it is given to a variable that holds
-pends tests/fail/lt1pc_fr1_f02_fnvalue_passed_to_other_fn.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f02_fnvalue_passed_to_other_fn.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f02_fnvalue_passed_to_other_fn.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f06_fnvalue_ro_in_f8_fn.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f06_fnvalue_ro_in_f8_fn.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f06_fnvalue_ro_in_f8_fn.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f09_fnvalue_in_struct.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f09_fnvalue_in_struct.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f09_fnvalue_in_struct.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f10_fnvalue_global.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f10_fnvalue_global.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
-pends tests/fail/lt1pc_fr1_f10_fnvalue_global.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `srcp` can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8),
 pends tests/fail/lt2_c04_one_no_free.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
 pends tests/fail/lt2_c04_one_no_free.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
 pends tests/fail/lt2_c04_one_no_free.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
@@ -2096,9 +2006,6 @@ pends tests/fail/lt2_s07_str_result_stored_static.kl|--target x86_64-linux  # pe
 pends tests/fail/lt2_s10_store_effect.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
 pends tests/fail/lt2_s10_store_effect.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
 pends tests/fail/lt2_s10_store_effect.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
-pends tests/fail/lt2_s17_closure_param_stored.kl|--target klausscpu-linux  # pending check d (4); klc: can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as lon
-pends tests/fail/lt2_s17_closure_param_stored.kl|--target klausscpu-none  # pending check d (4); klc: can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as lon
-pends tests/fail/lt2_s17_closure_param_stored.kl|--target x86_64-linux  # pending check d (4); klc: can't store this str in a [dyn]str array: it views what `w` views (an item of klc's iterator), which may not live as lon
 pends tests/fail/lt2_s20_drop_glue.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: cannot move `s` while a read-only view of `s[..]` is in use
 pends tests/fail/lt2_s20_drop_glue.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: cannot move `s` while a read-only view of `s[..]` is in use
 pends tests/fail/lt2_s20_drop_glue.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: cannot move `s` while a read-only view of `s[..]` is in use
@@ -2120,12 +2027,6 @@ pends tests/fail/lt2_s24_static_bound.kl|--target x86_64-linux  # pending drops 
 pends tests/fail/lt2_s25_raw_sink.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: a raw pointer can't point to what holds a view (Rec)
 pends tests/fail/lt2_s25_raw_sink.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: a raw pointer can't point to what holds a view (Rec)
 pends tests/fail/lt2_s25_raw_sink.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: a raw pointer can't point to what holds a view (Rec)
-pends tests/fail/lt2_s27_r9_copy.kl|--target klausscpu-linux  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2_s27_r9_copy.kl|--target klausscpu-none  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2_s27_r9_copy.kl|--target x86_64-linux  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2_s33_r9_reborrow.kl|--target klausscpu-linux  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2_s33_r9_reborrow.kl|--target klausscpu-none  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2_s33_r9_reborrow.kl|--target x86_64-linux  # pending check d (4); klc: a view of a view can only be read here: write `*w`
 pends tests/fail/lt2u_a01_set_call_in_instance.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: cannot move `t` while a read-only view of `t[..]` is in use
 pends tests/fail/lt2u_a01_set_call_in_instance.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: cannot move `t` while a read-only view of `t[..]` is in use
 pends tests/fail/lt2u_a01_set_call_in_instance.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: cannot move `t` while a read-only view of `t[..]` is in use
@@ -2183,9 +2084,6 @@ pends tests/fail/lt2u_b09_core09_fn_value_instance.kl|--target x86_64-linux  # p
 pends tests/fail/lt2u_b10_core10_instance_in_owner.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: an owner's elements can't be views klc doesn't follow (Wrap<str>)
 pends tests/fail/lt2u_b10_core10_instance_in_owner.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: an owner's elements can't be views klc doesn't follow (Wrap<str>)
 pends tests/fail/lt2u_b10_core10_instance_in_owner.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: an owner's elements can't be views klc doesn't follow (Wrap<str>)
-pends tests/fail/lt2u_b11_core11_r9_laundered.kl|--target klausscpu-linux  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2u_b11_core11_r9_laundered.kl|--target klausscpu-none  # pending check d (4); klc: a view of a view can only be read here: write `*w`
-pends tests/fail/lt2u_b11_core11_r9_laundered.kl|--target x86_64-linux  # pending check d (4); klc: a view of a view can only be read here: write `*w`
 pends tests/fail/lt2u_b1_alive_f11_option_dest.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds
 pends tests/fail/lt2u_b1_alive_f11_option_dest.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds
 pends tests/fail/lt2u_b1_alive_f11_option_dest.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds
@@ -2255,27 +2153,12 @@ pends tests/fail/lt2u_c17_forward_closure_to_filter.kl|--target x86_64-linux  # 
 pends tests/fail/lt2u_c18_peek_sound.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
 pends tests/fail/lt2u_c18_peek_sound.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
 pends tests/fail/lt2u_c18_peek_sound.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-pends tests/fail/lt2u_f8_view_to_template.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8_view_to_template.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8_view_to_template.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8a04_f8_view_to_generic_ptr.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8a04_f8_view_to_generic_ptr.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8a04_f8_view_to_generic_ptr.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt2u_f8a09_template_with_f8_position_dead.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt2u_f8a09_template_with_f8_position_dead.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt2u_f8a09_template_with_f8_position_dead.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt2u_f8a17_tuple_f8_in_template.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8a17_tuple_f8_in_template.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
-pends tests/fail/lt2u_f8a17_tuple_f8_in_template.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: this view is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetim
 pends tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt2u_fr1_t02_list_view_struct.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: not yet: `List<D>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-pends tests/fail/lt2u_fr1_t02_list_view_struct.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: not yet: `List<D>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-pends tests/fail/lt2u_fr1_t02_list_view_struct.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: not yet: `List<D>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-pends tests/fail/lt2u_fr1_t09_list_str.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-pends tests/fail/lt2u_fr1_t09_list_str.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-pends tests/fail/lt2u_fr1_t09_list_str.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
 pends tests/fail/lt2u_fr1_t13_template_only.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
 pends tests/fail/lt2u_fr1_t13_template_only.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
 pends tests/fail/lt2u_fr1_t13_template_only.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
@@ -2363,33 +2246,6 @@ pends tests/fail/lt2u_w07_t_outlives_a.kl|--target x86_64-linux  # pending drops
 pends tests/fail/lt2u_w09_store_back_copy.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: can't store this view in `self.s`: through `self`, a `Rest` may only take views of what it holds
 pends tests/fail/lt2u_w09_store_back_copy.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: can't store this view in `self.s`: through `self`, a `Rest` may only take views of what it holds
 pends tests/fail/lt2u_w09_store_back_copy.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: can't store this view in `self.s`: through `self`, a `Rest` may only take views of what it holds
-pends tests/fail/lt2w_c12_find_then_next.kl|--target klausscpu-linux  # pending check d (6); klc: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-pends tests/fail/lt2w_c12_find_then_next.kl|--target klausscpu-none  # pending check d (6); klc: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-pends tests/fail/lt2w_c12_find_then_next.kl|--target x86_64-linux  # pending check d (6); klc: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-pends tests/fail/lt2w_c16_max_by_cmp_deref.kl|--target klausscpu-linux  # pending check d (7); klc: a view of a view can only be read here: write `*x`
-pends tests/fail/lt2w_c16_max_by_cmp_deref.kl|--target klausscpu-none  # pending check d (7); klc: a view of a view can only be read here: write `*x`
-pends tests/fail/lt2w_c16_max_by_cmp_deref.kl|--target x86_64-linux  # pending check d (7); klc: a view of a view can only be read here: write `*x`
-pends tests/fail/lt2w_fr1_g07_deep_ro_filters.kl|--target klausscpu-linux  # pending check d (23); klc: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<i
-pends tests/fail/lt2w_fr1_g07_deep_ro_filters.kl|--target klausscpu-none  # pending check d (23); klc: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<i
-pends tests/fail/lt2w_fr1_g07_deep_ro_filters.kl|--target x86_64-linux  # pending check d (23); klc: this call would make an instance of `Iterator.filter` with a type argument nested too deeply (`iter.Filter<iter.Filter<i
-pends tests/fail/lt2w_fr1_w03b.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w03b.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w03b.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w14_filter_nested_free.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `a` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w14_filter_nested_free.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `a` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w14_filter_nested_free.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `a` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w29_r9_retype_arg.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w29_r9_retype_arg.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w29_r9_retype_arg.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `r` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `r` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `r` views an item of klc's iterator that is a writable view
 pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
 pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
 pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
@@ -2405,27 +2261,6 @@ pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target x86_64-linux  # pending c
 pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
 pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
 pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
-pends tests/fail/lt2w_s05_r9_write.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s05_r9_write.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s05_r9_write.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s06_r9_copy_out.kl|--target klausscpu-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s06_r9_copy_out.kl|--target klausscpu-none  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s06_r9_copy_out.kl|--target x86_64-linux  # pending check d (6); klc: a view of a writable view can only be read here: `x` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s08_maxkey_then_push.kl|--target klausscpu-linux  # pending check d (6); klc: cannot append to `v` while a view of `v[..]` is in use
-pends tests/fail/lt2w_s08_maxkey_then_push.kl|--target klausscpu-none  # pending check d (6); klc: cannot append to `v` while a view of `v[..]` is in use
-pends tests/fail/lt2w_s08_maxkey_then_push.kl|--target x86_64-linux  # pending check d (6); klc: cannot append to `v` while a view of `v[..]` is in use
-pends tests/fail/lt2w_s13_two_results.kl|--target klausscpu-linux  # pending check d (6); klc: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-pends tests/fail/lt2w_s13_two_results.kl|--target klausscpu-none  # pending check d (6); klc: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-pends tests/fail/lt2w_s13_two_results.kl|--target x86_64-linux  # pending check d (6); klc: cannot lend a writable view of `v[..]` to this call while a view of `v[..]` is in use
-pends tests/fail/lt2w_s19_w2_held_read_free.kl|--target klausscpu-linux  # pending check d (6); klc: cannot assign to `t` while a read-only view of `t[..]` is in use
-pends tests/fail/lt2w_s19_w2_held_read_free.kl|--target klausscpu-none  # pending check d (6); klc: cannot assign to `t` while a read-only view of `t[..]` is in use
-pends tests/fail/lt2w_s19_w2_held_read_free.kl|--target x86_64-linux  # pending check d (6); klc: cannot assign to `t` while a read-only view of `t[..]` is in use
-pends tests/fail/lt2w_s22_r9_destructure.kl|--target klausscpu-linux  # pending check d (7); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s22_r9_destructure.kl|--target klausscpu-none  # pending check d (7); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_s22_r9_destructure.kl|--target x86_64-linux  # pending check d (7); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_w4_tuple_item.kl|--target klausscpu-linux  # pending check d (11); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_w4_tuple_item.kl|--target klausscpu-none  # pending check d (11); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
-pends tests/fail/lt2w_w4_tuple_item.kl|--target x86_64-linux  # pending check d (11); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
 pends tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 pends tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 pends tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
@@ -2561,18 +2396,18 @@ pends tests/fail/viewstructs_take_q79.kl|--target x86_64-linux  # pending bridge
 pends tests/fail/viewstructs_take_q80.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `drop` of a `Lexer` does nothing: it owns no memory and has no `Drop`
 pends tests/fail/viewstructs_take_q80.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `drop` of a `Lexer` does nothing: it owns no memory and has no `Drop`
 pends tests/fail/viewstructs_take_q80.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `drop` of a `Lexer` does nothing: it owns no memory and has no `Drop`
-stderr@5221900f23cd tests/fail/lt2u_fr1_t11_tree_dyn.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recurs
-stderr@5221900f23cd tests/fail/lt2u_fr1_t11_tree_dyn.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recurs
-stderr@5221900f23cd tests/fail/lt2u_fr1_t11_tree_dyn.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recurs
+stderr@1d07c565abce tests/fail/lt1pc_br_l03_ld724_break.kl|--target klausscpu-linux  # klk lacks 1 of klc's: error: can't store this str in what the pointer points to: it views a String's bytes, which may not live as lo
+stderr@1d07c565abce tests/fail/lt1pc_br_l03_ld724_break.kl|--target klausscpu-none  # klk lacks 1 of klc's: error: can't store this str in what the pointer points to: it views a String's bytes, which may not live as lo
+stderr@1d07c565abce tests/fail/lt1pc_br_l03_ld724_break.kl|--target x86_64-linux  # klk lacks 1 of klc's: error: can't store this str in what the pointer points to: it views a String's bytes, which may not live as lo
+stderr@567bb40921c0 tests/fail/lt1p_s24_raw_setter.kl|--target klausscpu-linux  # klk lacks 1 of klc's: error: can't store this str in what the pointer points to: it views `t`, a parameter's text, which may not liv
+stderr@567bb40921c0 tests/fail/lt1p_s24_raw_setter.kl|--target klausscpu-none  # klk lacks 1 of klc's: error: can't store this str in what the pointer points to: it views `t`, a parameter's text, which may not liv
+stderr@567bb40921c0 tests/fail/lt1p_s24_raw_setter.kl|--target x86_64-linux  # klk lacks 1 of klc's: error: can't store this str in what the pointer points to: it views `t`, a parameter's text, which may not liv
 stderr@87122cd85ad3 klk/tools/fail-probes/hw_warn.kl|--target klausscpu-none  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
 stderr@87122cd85ad3 klk/tools/fail-probes/hw_warn.kl|--target x86_64-linux  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
 stderr@e42ec47158a0 klk/tools/fail-probes/c08_lib_export_wait.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
 stderr@e42ec47158a0 tests/fail/lib_baremetal.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
 stderr@e42ec47158a0 tests/fail/lib_every.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
 stderr@e42ec47158a0 tests/fail/lib_main.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
-stderr@f272aeb1359e tests/fail/lt2u_fr1_t12_enum_cons.kl|--target klausscpu-linux  # [SH5: lt2u.rs; SH4b3 checks it now] klk lacks 1 of klc's: error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive
-stderr@f272aeb1359e tests/fail/lt2u_fr1_t12_enum_cons.kl|--target klausscpu-none  # [SH5: lt2u.rs; SH4b3 checks it now] klk lacks 1 of klc's: error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive
-stderr@f272aeb1359e tests/fail/lt2u_fr1_t12_enum_cons.kl|--target x86_64-linux  # [SH5: lt2u.rs; SH4b3 checks it now] klk lacks 1 of klc's: error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive
 stderr@fcf5a7ca7809 tests/fail/generics_size.kl|--target klausscpu-linux  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `free` frees the box, not the `Big<T>` in it
 stderr@fcf5a7ca7809 tests/fail/generics_size.kl|--target klausscpu-none  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `free` frees the box, not the `Big<T>` in it
 stderr@fcf5a7ca7809 tests/fail/generics_size.kl|--target x86_64-linux  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `free` frees the box, not the `Big<T>` in it
