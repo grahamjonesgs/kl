@@ -30,7 +30,7 @@ use diag.{Span, Source};
 use diag;
 use ast;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
-use types.{Tys, Type, View, IntTy, StructDef, EnumDef, Lay, Form};
+use types.{Tys, Type, View, IntTy, StructDef, EnumDef, Lay, Form, Dispatch};
 use types;
 use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, PlanTag, DropPlans, ScopeDrop, StmtDrop, PrintTo, BindMode, Global, HandlerKind, IdPair, PLAN_NONE, PLAN_WHOLE, PLAN_NIL, AtomicOp};
 use hir;
@@ -39,6 +39,7 @@ use names;
 use cmp;
 use cabi;
 use machine;
+use dynobj;
 
 // ---- constants ------------------------------------------------------------------
 
@@ -730,6 +731,8 @@ struct Outlined {
     atomic_emit: fn(*Lw, i64, String, [dyn]String) -> Val,
     reg_wait: fn(*Lw, i64, i64, Span) -> Val,
     reg_emit: fn(*Lw, i64, Val) -> Val,
+    /// A call through a vtable (SH4b2).
+    dyn_call: fn(*Lw, i64, List, i64, Span) -> Val,
 }
 
 /// match_scrut's answer: the scrutinee's value, and the match state it
@@ -793,6 +796,12 @@ struct Lw {
     print_todo: [dyn]HTodo,
     /// Why the helper being made is left out (SH4b's), or empty.
     hpend: String,
+    /// The vtables used (`vt_used`, by id) and those whose constants are
+    /// still to make; the shims made; klc's own errors found (`bugs`).
+    vt_used: [dyn]bool,
+    vt_todo: [dyn]i64,
+    shims_done: collections.StrSet,
+    bugs: [dyn]String,
     sinks: [dyn]i64,
     helpers: String,
     decls: [dyn]String,
@@ -1351,6 +1360,7 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
             atomic_emit: Lw.atomic_emit,
             reg_wait: Lw.reg_wait,
             reg_emit: Lw.reg_emit,
+            dyn_call: Lw.dyn_call,
         },
         p: p,
         src: src,
@@ -1370,6 +1380,10 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
         drop_todo: [],
         print_todo: [],
         hpend: [],
+        vt_used: [],
+        vt_todo: [],
+        shims_done: collections.StrSet.new(),
+        bugs: [],
         sinks: [],
         helpers: [],
         decls: [],
@@ -1387,56 +1401,26 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
         lw.memcmp_sizes.push(-2);
     }
     lw.type_names();
-    lw.module()
+    let out = lw.module();
+    if lw.bugs.len > 0 {
+        // (klc's `finished`: its own errors, deduplicated where adjacent.)
+        var last: String = [];
+        for i in 0..lw.bugs.len {
+            if i > 0 && lw.bugs[i] == last {
+                continue;
+            }
+            os.eprint(format("error: internal error in klk: ", lw.bugs[i], " (please report this)\n"));
+            last = lw.bugs[i].clone();
+        }
+        os.exit(70);
+    }
+    out
 }
 
 impl Lw {
     fn say_pending(self, what: str, why: str) {
         os.eprint(format("pending ", what, " ", why, "\n"));
         PENDED += 1;
-    }
-
-    /// The shims behind the vtables' slots (lower/dyn_.rs `shim`), SH4b's:
-    /// named `pending shim SYM sh4b-dyn`, each vtable's every slot that has
-    /// one (klc makes those of the vtables a call reaches, all in functions
-    /// left out as sh4b-dyn: a superset).
-    fn say_shims(self) {
-        var done = collections.StrSet.new();
-        for vi in 0..self.p.vtables.len {
-            for k in 0..self.p.vtables[vi].slots.len {
-                let Some(sf) = self.p.vtables[vi].slots[k] else { continue };
-                var target = -1;
-                var tag = "";
-                match sf {
-                    hir.SlotFn.ByValue(f) => target = f,
-                    hir.SlotFn.CopyThen(f) => {
-                        target = f;
-                        tag = ".copy";
-                    }
-                    hir.SlotFn.NoRecv(f, once) => {
-                        target = f;
-                        tag = if once { ".once" } else { ".norecv" };
-                    }
-                    hir.SlotFn.OnceRef(f) => {
-                        target = f;
-                        tag = ".once";
-                    }
-                    hir.SlotFn.Direct(_) => continue,
-                    _ => {}
-                }
-                var name: String = [];
-                if target >= 0 {
-                    let b = func_sym(&self.p.funcs[target]);
-                    append(&name, "@\"", trim_quotes(b[..]), ".{dyn}", tag, "\"");
-                } else {
-                    append(&name, "@\"", trim_quotes(self.p.vtables[vi].sym[..]), ".{dyn}.", k, "\"");
-                }
-                if !done.contains(name[..]) {
-                    done.insert(name[..]);
-                    self.say_pending(format("shim ", name)[..], "sh4b-dyn");
-                }
-            }
-        }
     }
 
     fn module(var self) -> String {
@@ -1516,7 +1500,6 @@ impl Lw {
             self.f = fl_new(-1);
         }
         self.helper_bodies();
-        self.say_shims();
         var out: String = [];
         let mp = self.src.files[0].path.clone();
         append(&out, "; generated by klc from ", mp, "\nsource_filename = \"");
@@ -3040,12 +3023,6 @@ impl Lw {
         Val.S(p)
     }
 
-    fn ex_unsize(var self, id: i64) -> Val {
-        let e = self.x(id);
-        self.pending("sh4b-dyn");
-        Val.None
-    }
-
     fn ex_int(var self, id: i64) -> Val {
         let e = self.x(id);
         let ExprKind.Int(v) = e.kind else { return Val.None };
@@ -3085,6 +3062,431 @@ impl Lw {
         let addr = global_addr(&self.p.globals[g]);
         let vol = self.p.globals[g].shared || (self.f.c_volatile && self.p.globals[g].extern_);
         self.load_v(e.ty, addr, vol)
+    }
+
+    // ---- trait objects (SH4b2: lower/dyn_.rs) ----------------------------------------
+
+    fn ex_unsize(var self, id: i64) -> Val {
+        let e = self.x(id);
+        match e.kind {
+            ExprKind.Unsize(x) => self.unsize(x, e.ty),
+            ExprKind.DynCall(_, slot, args, _) => {
+                let f = self.o.dyn_call;
+                f(self, slot, args, e.ty, e.span)
+            }
+            _ => Val.None,
+        }
+    }
+
+    /// A trait object from a thin pointer: `{ data, @vtable }`.
+    fn unsize(var self, x: i64, ty: i64) -> Val {
+        let p = self.expr(x).s();
+        if self.f.terminated {
+            return Val.None;
+        }
+        let Type.DynPtr(dt, _) = self.p.tys.ty(ty) else { return Val.None };
+        let Type.Ptr(s, _) = self.p.tys.ty(self.ety(x)) else { return Val.None };
+        let vt = self.vtable_ref(s, dt);
+        let tmp = self.alloca(ty, "dyn");
+        let dp = self.vline();
+        append(&self.f.body, "getelementptr inbounds { ptr, ptr }, ptr ", tmp, ", i32 0, i32 0\n");
+        self.line();
+        append(&self.f.body, "store ptr ", p, ", ptr ", dp, "\n");
+        let vp = self.vline();
+        append(&self.f.body, "getelementptr inbounds { ptr, ptr }, ptr ", tmp, ", i32 0, i32 1\n");
+        self.line();
+        append(&self.f.body, "store ptr ", vt, ", ptr ", vp, "\n");
+        Val.M(tmp)
+    }
+
+    /// A call through a trait object's vtable: the receiver's two words, a
+    /// panic for a null one, the slot loaded and called with the data's
+    /// address as the receiver.
+    fn dyn_call(var self, slot: i64, args: List, ret: i64, span: Span) -> Val {
+        let xs = self.p.hir.items(args);
+        let Type.DynPtr(dt, _) = self.p.tys.ty(self.ety(xs[0])) else { return Val.None };
+        self.slot_filled(dt, slot);
+        let r = self.expr(xs[0]).m();
+        var ops: String = [];
+        let agg = self.is_aggregate(ret);
+        var result: String = [];
+        if agg {
+            result = self.alloca(ret, "ret");
+            append(&ops, "ptr ", result);
+        }
+        let dp = self.vline();
+        append(&self.f.body, "getelementptr inbounds { ptr, ptr }, ptr ", r, ", i32 0, i32 0\n");
+        let data = self.vline();
+        append(&self.f.body, "load ptr, ptr ", dp, "\n");
+        let vp = self.vline();
+        append(&self.f.body, "getelementptr inbounds { ptr, ptr }, ptr ", r, ", i32 0, i32 1\n");
+        let vt = self.vline();
+        append(&self.f.body, "load ptr, ptr ", vp, "\n");
+        if ops.len > 0 {
+            append(&ops, ", ");
+        }
+        append(&ops, "ptr ", data);
+        for i in 1..xs.len {
+            let v = self.expr(xs[i]);
+            let at = self.ety(xs[i]);
+            if self.is_aggregate(at) {
+                let tmp = self.alloca(at, "arg");
+                self.store(at, v, tmp[..]);
+                append(&ops, ", ptr ", tmp);
+            } else {
+                let ll = self.llty(at);
+                append(&ops, ", ", ll, " ", v.s());
+            }
+        }
+        if self.f.terminated {
+            return Val.None;
+        }
+        self.null_check(vt[..], span);
+        let fp = self.vline();
+        append(&self.f.body, "getelementptr inbounds ptr, ptr ", vt, ", i64 ", 3 + slot, "\n");
+        let f = self.vline();
+        append(&self.f.body, "load ptr, ptr ", fp, "\n");
+        if agg {
+            self.line();
+            append(&self.f.body, "call void ", f, "(", ops, ")\n");
+            return Val.M(result);
+        }
+        if ret == types.UNIT || ret == types.NEVER {
+            self.line();
+            append(&self.f.body, "call void ", f, "(", ops, ")\n");
+            if ret == types.NEVER {
+                self.unreachable();
+            }
+            return Val.None;
+        }
+        let ll = self.llty(ret);
+        let v = self.vline();
+        append(&self.f.body, "call ", ll, " ", f, "(", ops, ")\n");
+        Val.S(v)
+    }
+
+    /// The vtable of concrete type `s` for dyn type `dt`: its global's
+    /// name, emitted (with its shims) once used.
+    fn vtable_ref(var self, s: i64, dt: i64) -> String {
+        var id = -1;
+        for i in 0..self.p.vtables.len {
+            if self.p.vtables[i].concrete == s && self.p.vtables[i].dt == dt {
+                id = i;
+                break;
+            }
+        }
+        if id < 0 {
+            let sn = self.p.tys.type_name(s, Form.Shown);
+            os.eprint(format("klk: lower: no vtable for ", sn, "\n"));
+            os.exit(70);
+        }
+        let name = format("@", self.p.vtables[id].sym);
+        while self.vt_used.len < self.p.vtables.len {
+            self.vt_used.push(false);
+        }
+        if !self.vt_used[id] {
+            self.vt_used[id] = true;
+            self.vt_todo.push(id);
+        }
+        name
+    }
+
+    /// Every vtable of dyn type `dt` has slot `slot` filled (a view-like
+    /// type's by-value slots aside): an empty one is klc's error.
+    fn slot_filled(var self, dt: i64, slot: i64) {
+        let ss = dynobj.slots(&self.p.tys, dt);
+        var value = false;
+        if slot < ss.len {
+            if let Dispatch.Value = ss[slot].kind {
+                value = true;
+            }
+        }
+        for i in 0..self.p.vtables.len {
+            if self.p.vtables[i].dt != dt {
+                continue;
+            }
+            let c = self.p.vtables[i].concrete;
+            let exempt = value && self.p.tys.view_like(c) && c != types.STR && !self.p.vtables[i].boxed;
+            var empty = slot >= self.p.vtables[i].slots.len;
+            if !empty {
+                empty = self.p.vtables[i].slots[slot].is_none();
+            }
+            if empty && !exempt {
+                let cn = self.p.tys.type_name(c, Form.Shown);
+                self.bugs.push(format("slot ", slot, " of `", self.p.vtables[i].sym2, "` is empty for `", cn, "`"));
+            }
+        }
+    }
+
+    /// The constant of vtable `id`: drop, size, align, then a pointer per
+    /// slot (null where no call reaches it).
+    fn vtable_def(var self, id: i64) {
+        let vt = self.p.vtables[id].clone();
+        let s = vt.concrete;
+        let lay = self.p.tys.size_align(s);
+        let drop = if self.p.tys.owns(s) { self.drop_fn(s) } else { format("null") };
+        var tys: String = [];
+        var words: String = [];
+        append(&tys, "ptr, i64, i64");
+        append(&words, "ptr ", drop, ", i64 ", lo(lay.size), ", i64 ", lay.align);
+        for k in 0..vt.slots.len {
+            var f: String = [];
+            match vt.slots[k] {
+                None => f = format("null"),
+                Some(sf) => match sf {
+                    hir.SlotFn.Direct(g) => f = format("@", func_sym(&self.p.funcs[g])),
+                    _ => f = self.shim(id, k, sf),
+                },
+            }
+            append(&tys, ", ptr");
+            append(&words, ", ptr ", f);
+        }
+        append(&self.globals, "@", vt.sym, " = internal constant { ", tys, " } { ", words, " }, align 8\n");
+    }
+
+    /// The shim in slot `k` of vtable `vid`, generated: its name, `.{dyn}`
+    /// after its target's (or the vtable's, `.{dyn}.K`).
+    fn shim(var self, vid: i64, k: i64, sf: hir.SlotFn) -> String {
+        let vt = self.p.vtables[vid].clone();
+        let s = vt.concrete;
+        let ss = dynobj.slots(&self.p.tys, vt.dt);
+        let slot = ss[k];
+        var target = -1;
+        var tag = "";
+        match sf {
+            hir.SlotFn.ByValue(f) => target = f,
+            hir.SlotFn.CopyThen(f) => {
+                target = f;
+                tag = ".copy";
+            }
+            hir.SlotFn.NoRecv(f, once) => {
+                target = f;
+                tag = if once { ".once" } else { ".norecv" };
+            }
+            hir.SlotFn.OnceRef(f) => {
+                target = f;
+                tag = ".once";
+            }
+            _ => {}
+        }
+        var base: String = [];
+        if target >= 0 {
+            base = func_sym(&self.p.funcs[target]);
+        }
+        let name = if target >= 0 { format("@\"", trim_quotes(base[..]), ".{dyn}", tag, "\"") } else { format("@\"", trim_quotes(vt.sym[..]), ".{dyn}.", k, "\"") };
+        if self.shims_done.contains(name[..]) {
+            return name;
+        }
+        self.shims_done.insert(name[..]);
+        // The parameters after the receiver, and the result, as the
+        // method's at the dyn type; an `Fn` trait's arguments spread.
+        let sig = self.p.funcs[slot.decl].clone();
+        let map = dynobj.slot_map(&self.p.tys, vt.dt, slot.inst);
+        let st = self.p.tys.inst_trait(slot.inst);
+        let is_fn = self.p.tys.traits.lang.fn_kind(st).is_some();
+        var rest: [dyn]i64 = [];
+        var ret = types.UNIT;
+        if is_fn {
+            let a0 = self.p.tys.elems(self.p.tys.inst_args(slot.inst));
+            if a0.len > 0 {
+                if let Some(xs) = self.p.tys.fn_args(a0[0]) {
+                    rest = xs;
+                }
+            }
+            let once = self.p.tys.traits.lang.fn_once.unwrap();
+            let oi = self.p.tys.inst(once, self.p.tys.inst_args(slot.inst), types.NIL);
+            if let Some(b) = self.p.tys.dyn_binding(vt.dt, oi, 0) {
+                ret = b;
+            }
+        } else {
+            for i in 1..sig.params.len {
+                let pt = sig.locals[sig.params[i]].ty;
+                rest.push(self.p.tys.subst(pt, map[..]));
+            }
+            ret = self.p.tys.subst(sig.ret, map[..]);
+        }
+        let lay = self.p.tys.size_align(s);
+        let ssize = lo(lay.size);
+        let salign = if lay.align < 1 { 1 } else { lay.align };
+        let span = if target >= 0 { self.p.funcs[target].span } else { Span { lo: 0, hi: 0 } };
+        let loc = self.loc(span);
+        var g = Gen.new();
+        var params: String = [];
+        var ops: String = [];
+        let ret_agg = self.is_aggregate(ret);
+        if ret_agg {
+            append(&params, "ptr %ret, ");
+            append(&ops, "ptr %ret");
+        }
+        append(&params, "ptr %data");
+        var rest_ops: String = [];
+        for i in 0..rest.len {
+            if self.is_aggregate(rest[i]) {
+                append(&params, ", ptr %a", i);
+                append(&rest_ops, ", ptr %a", i);
+            } else {
+                let ll = self.llty(rest[i]);
+                append(&params, ", ", ll, " %a", i);
+                append(&rest_ops, ", ", ll, " %a", i);
+            }
+        }
+        let sl = self.llty(s);
+        let s_agg = self.is_aggregate(s);
+        let ret_ll = if ret_agg || ret == types.UNIT || ret == types.NEVER { format("void") } else { self.llty(ret) };
+        var callee: String = [];
+        var call_ops: String = [];
+        var after: String = [];
+        var copy_needed = false;
+        var free_data = false;
+        match sf {
+            hir.SlotFn.ByValue(_) => {
+                copy_needed = true;
+                free_data = true;
+            }
+            hir.SlotFn.CopyThen(_) => copy_needed = true,
+            hir.SlotFn.OnceRef(_) => {
+                copy_needed = true;
+                free_data = true;
+            }
+            _ => {}
+        }
+        match sf {
+            hir.SlotFn.ByValue(_) | hir.SlotFn.CopyThen(_) | hir.SlotFn.OnceRef(_) => {
+                let v = g.v();
+                append(&g.body, "alloca ", sl, ", align ", salign, "\n");
+                append(&g.body, "  call void @llvm.memcpy.p0.p0.i64(ptr ", v, ", ptr %data, i64 ", ssize, ", i1 false)\n");
+                if free_data {
+                    g.emit("call void @kl_free(ptr %data)");
+                }
+                callee = format("@", base);
+                match sf {
+                    hir.SlotFn.OnceRef(_) => {
+                        append(&call_ops, "ptr ", v);
+                        if self.p.tys.owns(s) {
+                            let df = self.drop_fn(s);
+                            append(&after, "call void ", df, "(ptr ", v, ", ptr ", loc, ")");
+                        }
+                    }
+                    _ => {
+                        if s_agg {
+                            append(&call_ops, "ptr ", v);
+                        } else {
+                            let x = g.v();
+                            append(&g.body, "load ", sl, ", ptr ", v, "\n");
+                            append(&call_ops, sl, " ", x);
+                        }
+                    }
+                }
+            }
+            hir.SlotFn.NoRecv(_, once) => {
+                if once {
+                    g.emit("call void @kl_free(ptr %data)");
+                }
+                callee = format("@", base);
+            }
+            hir.SlotFn.FnPtr | hir.SlotFn.FnPtrOnce => {
+                let f = g.v();
+                append(&g.body, "load ptr, ptr %data\n");
+                if let hir.SlotFn.FnPtrOnce = sf {
+                    g.emit("call void @kl_free(ptr %data)");
+                }
+                let isnull = g.v();
+                append(&g.body, "icmp eq ptr ", f, ", null\n");
+                append(&g.body, "  br i1 ", isnull, ", label %null, label %ok\n");
+                g.start("null");
+                append(&g.body, "  call void @kl_panic_call_null(ptr ", loc, ")\n");
+                g.emit("unreachable");
+                g.start("ok");
+                callee = f;
+            }
+            hir.SlotFn.Forward(_) | hir.SlotFn.ForwardOnce(_) => {
+                // (No `|` binding, OPEN_ITEMS §1h 24.)
+                let j = match sf {
+                    hir.SlotFn.Forward(x) => x,
+                    hir.SlotFn.ForwardOnce(x) => x,
+                    _ => 0,
+                };
+                let ip = g.v();
+                append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %data, i32 0, i32 0\n");
+                let idata = g.v();
+                append(&g.body, "load ptr, ptr ", ip, "\n");
+                let vp = g.v();
+                append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr %data, i32 0, i32 1\n");
+                let ivt = g.v();
+                append(&g.body, "load ptr, ptr ", vp, "\n");
+                if let hir.SlotFn.ForwardOnce(_) = sf {
+                    g.emit("call void @kl_free(ptr %data)");
+                }
+                let isnull = g.v();
+                append(&g.body, "icmp eq ptr ", ivt, ", null\n");
+                append(&g.body, "  br i1 ", isnull, ", label %null, label %ok\n");
+                g.start("null");
+                append(&g.body, "  call void @kl_panic_null(ptr ", loc, ")\n");
+                g.emit("unreachable");
+                g.start("ok");
+                let fp = g.v();
+                append(&g.body, "getelementptr inbounds ptr, ptr ", ivt, ", i64 ", 3 + j, "\n");
+                let f = g.v();
+                append(&g.body, "load ptr, ptr ", fp, "\n");
+                callee = f;
+                append(&call_ops, "ptr ", idata);
+            }
+            hir.SlotFn.Direct(_) => {}
+        }
+        // The operands: the sret, the callee's own, then the rest.
+        var all: String = [];
+        append(&all, ops);
+        if call_ops.len > 0 {
+            if all.len > 0 {
+                append(&all, ", ");
+            }
+            append(&all, call_ops);
+        }
+        if rest_ops.len > 0 {
+            if all.len > 0 {
+                append(&all, rest_ops);
+            } else {
+                append(&all, rest_ops[2..]);
+            }
+        }
+        if ret_ll == "void" {
+            append(&g.body, "  call void ", callee, "(", all, ")\n");
+            if after.len > 0 {
+                g.emit(after[..]);
+            }
+            g.emit("ret void");
+        } else {
+            let r = g.v();
+            append(&g.body, "call ", ret_ll, " ", callee, "(", all, ")\n");
+            if after.len > 0 {
+                g.emit(after[..]);
+            }
+            append(&g.body, "  ret ", ret_ll, " ", r, "\n");
+        }
+        append(&self.helpers, "define internal ", ret_ll, " ", name, "(", params, ") #0 {\nentry:\n", g.body, "}\n\n");
+        name
+    }
+
+    /// The slot of dyn type `dt`'s vtables that prints its value:
+    /// `Debug.fmt` inside another value; at the top `Display.fmt`, else
+    /// `Debug.fmt`; -1 for none.
+    fn dyn_fmt_slot(var self, dt: i64, inside: bool) -> i64 {
+        let ss = dynobj.slots(&self.p.tys, dt);
+        var dbg = -1;
+        var disp = -1;
+        for i in 0..ss.len {
+            let t = self.p.tys.inst_trait(ss[i].inst);
+            if t == types.DEBUG && dbg < 0 {
+                dbg = i;
+            }
+            if t == types.DISPLAY && disp < 0 {
+                disp = i;
+            }
+        }
+        if inside || disp < 0 {
+            return dbg;
+        }
+        disp
     }
 
     // ---- the machine (SH4b1): `critical`, `wait`, registers, atomics, intrinsics ----
@@ -7629,8 +8031,10 @@ impl Lw {
             } else if self.clone_todo.len > 0 {
                 let h = self.clone_todo.pop().unwrap();
                 self.clone_helper(h.t, h.name[..]);
+            } else if self.vt_todo.len > 0 {
+                let id = self.vt_todo.pop().unwrap();
+                self.vtable_def(id);
             } else {
-                // (lower.rs's `vt_todo`, the vtables: SH4b's.)
                 break;
             }
         }
@@ -9044,8 +9448,8 @@ impl Lw {
         match self.p.tys.ty(t) {
             Type.Unit => self.put_lit(g, "()"),
             Type.Never | Type.Error => {}
-            // A trait object (milestone Y): `print_dyn`, SH4b's.
-            Type.DynPtr(_, _) => self.print_dyn(),
+            // A trait object (milestone Y): `print_dyn`.
+            Type.DynPtr(_, _) => self.print_dyn(g, t, pv, true),
             Type.Int(i) => {
                 let x = g.v();
                 append(&g.body, "load i", i.bits(), ", ptr ", pv, "\n");
@@ -9176,9 +9580,45 @@ impl Lw {
     }
 
     /// `print_dyn`: a trait object printed through its vtable's slot
-    /// (`dyn_fmt_slot`, `slot_filled`): SH4b's.
-    fn print_dyn(var self) {
-        self.hpend = format("sh4b-dyn");
+    /// (`dyn_fmt_slot`, `slot_filled`), `null` for a null one, its type's
+    /// name where it has no printing slot.
+    fn print_dyn(var self, g: *Gen, t: i64, pv: str, inside: bool) {
+        let Type.DynPtr(dt, _) = self.p.tys.ty(t) else { return };
+        let vp = g.v();
+        append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr ", pv, ", i32 0, i32 1\n");
+        let vt = g.v();
+        append(&g.body, "load ptr, ptr ", vp, "\n");
+        let isnull = g.v();
+        append(&g.body, "icmp eq ptr ", vt, ", null\n");
+        let n = g.tmp;
+        g.tmp += 1;
+        let lnull = format("dyn.null.", n);
+        let lsome = format("dyn.some.", n);
+        let ldone = format("dyn.done.", n);
+        append(&g.body, "  br i1 ", isnull, ", label %", lnull, ", label %", lsome, "\n");
+        g.start(lnull[..]);
+        self.put_lit(g, "null");
+        append(&g.body, "  br label %", ldone, "\n");
+        g.start(lsome[..]);
+        let slot = self.dyn_fmt_slot(dt, inside);
+        if slot >= 0 {
+            self.slot_filled(dt, slot);
+            let dp = g.v();
+            append(&g.body, "getelementptr inbounds { ptr, ptr }, ptr ", pv, ", i32 0, i32 0\n");
+            let data = g.v();
+            append(&g.body, "load ptr, ptr ", dp, "\n");
+            let fp = g.v();
+            append(&g.body, "getelementptr inbounds ptr, ptr ", vt, ", i64 ", 3 + slot, "\n");
+            let f = g.v();
+            append(&g.body, "load ptr, ptr ", fp, "\n");
+            self.gen_fmt_call(g, f[..], data[..]);
+        } else {
+            let et = self.p.tys.node(types.Tg.Erased, dt, 0, 0);
+            let shown = format("<", self.p.tys.type_name(et, Form.Shown), ">");
+            self.put_lit(g, shown[..]);
+        }
+        append(&g.body, "  br label %", ldone, "\n");
+        g.start(ldone[..]);
     }
 
     /// `print_helper`: the printing function `name` of `kind` and `t`.
@@ -9326,8 +9766,8 @@ impl Lw {
     /// or String unquoted, or the next pointer's top helper.
     fn print_top(var self, g: *Gen, t: i64) {
         let Type.Ptr(target, _) = self.p.tys.ty(t) else {
-            // A trait object at the top (milestone Y): SH4b's.
-            self.print_dyn();
+            // A trait object at the top (milestone Y): its `Display`.
+            self.print_dyn(g, t, "%v", false);
             return;
         };
         let p = g.v();
