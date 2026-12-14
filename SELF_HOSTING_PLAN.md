@@ -1301,13 +1301,11 @@ types.kl, pipeline.kl), klc untouched.
   by-value message on a type parameter without `Copy` ("may own memory", `bound_fix`'s help, -10).
   The SH2c2b review's MINOR 1 items are done but `same_param_of`/`generic_head` (kept).
 - **Decisions for Graham** (decided by Claude, for Graham to review):
-  - LT2w's W tier stays c's: a writable plain view at a library callee, and W2's `iter_mut`
-    identities, pend (W1/W3's texts, `w_ok`, `writable_in_owner`, `nesting` not ported); so do R9's
-    positions at an admitted call (`r9_args`: klk's `infer` pends a closure argument as d's anyway);
+  - (superseded by SH2c2c-16 and -17, below: LT2w's W tier and R9's positions were left pending
+    c here at first);
   - `exempt` (klc's debug-only record) isn't kept; R3′ isn't applied to an implicit call's result
     (the set's operators give `bool`, `Ordering`, `Option<Ordering>`);
-  - a plain view with no admission context (no call: not a function value or a literal) still
-    pends c, as before;
+  - (superseded by SH2c2c-17: a plain view with no admission context meets U's refusal, as klc's);
   - **for the SH3 builder:** pipeline.kl's `admitting` refuses calls klc exempts without a record
     (`exempt` is klc's debug-only set): `vs_self`'s (VB15; tests/run/lt2_w27_ne_ord_max_viewstruct.kl,
     `Self.cmp` in a view struct's own `impl`: klc's `admitted` is `calls [2, 3]`, its `max` and
@@ -1323,7 +1321,8 @@ types.kl, pipeline.kl), klc untouched.
   `from_int`, `Self.f` of a trait: 7 + 3 + 1 + 1, 4 + 1); a qualified path's method after the
   constant and `assoc_trait_call`'s (2); R9's positions at an admitted call (2); a range of a type
   parameter (2); singles (`require` of a parameter's `Debug` in a built-in method, a generic
-  `impl`'s `Self.V` pattern, the `Formatter` sites). `BUILT` stays `'b2'`.
+  `impl`'s `Self.V` pattern, the `Formatter` sites). `BUILT` stayed `'b2'`; all of these are
+  taken by SH2c2c-13 to -17 (below), and `BUILT` is `'c'` at SH2c2c-18.
 - **Checks** (each step): one.py on every gate input whose function pended at the sites the step
   took (finally all 107 inputs pending c at SH2c2c-1's tally: 0 bad; the one pre-existing mismatch,
   tests_fail_op_views_kl_i6_t98's `add_assign` pending d against tags b2/c, is in g1's mutants, not
@@ -1349,6 +1348,62 @@ types.kl, pipeline.kl), klc untouched.
 - **The oracle:** the full gate was queued under the lock at 17:52 behind other sweeps; its klk was
   replaced with each step's while it waited, and is the SH2c2b-fix-3 merge's (HEAD file):
   ~/.cache/kl-sh2-tmp/sh2c2c/g1/full.log (DONE holds the exit code).
+
+### SH2c2c, the rest (2026-12-14)
+
+- **Main d1669b5 merged** (8f588eb: SH2c2a+b, SH3e1/e2, KF3). The oracle's klc is from now on
+  main 4051083's (~/.cache/kl-batch-tmp/klc-main-4051083). pipeline.kl's `admitting` skips the
+  recorded admissions and `Ck.exempt_calls` (VB15's `Self`, J's pending argument, JD36's `str`,
+  filled by the checker at SH2c2c-13), as SH3e2-8 asked.
+- **SH2c2c-12, KF3-2 mirrored:** `type_args_value` gives check.rs's `only_called` error for a
+  generic `unsafe` or `extern` function given its type arguments as a value.
+- **SH2c2c-13 to -17, the last c pends** (the tracing build's 77 sites over the gate's inputs, each
+  checked with one.py on every input that pended there: 0 bad):
+  - -13: `Ck.exempt_calls`; a `Result`'s `Debug` requirement (`require`); `Self.V` in a generic
+    enum's `impl`; `formatter_value` and `formatter_operand`'s messages;
+  - -14: check.rs's `Field` arms on a type's name (`type_name_field`, `method_value`,
+    `assoc_self`, `has_trait_fn`, `assoc_args_error`, `bare_generic_trait_value`); `for` over a
+    range of a type parameter; an unseen trait's method; `Self.X` of a type that isn't generic;
+  - -15: `call`'s enum and struct arms (`lookup_type_name`; `path_pend` is gone);
+    `assoc_call`'s trait part (`assoc_trait_call`, `bare_generic_trait_call`); `arg_bounds_in`'s
+    `Fn` bound text and a closure of a weaker kind;
+  - -16: LT2w's W tier at a library callee (`admit_checked`: W1, W1's depth, W3, `w_ok` with
+    plainargs.rs's `W_SET`, `w_source`, `w_item`; `admitted.w_calls` recorded) and R9's
+    positions at an admitted call (`r9_args`; `admitted.closure_structs` recorded);
+  - -17: `collect`/`partition`/`unzip` given views go the trait method's way (R1's admission,
+    R3′, SH5's `would_oblige` through `collect_would_oblige`); collect.rs's refusals there
+    (`collect_untyped`, `collect_target_ok`'s "can't build") pend d: SH2d ports collect.rs
+    (decided by Claude, for Graham to review: the merge with SH2d takes SH2d's `collect_ok` and
+    keeps the views path); the W tier on an admitted call's result (`admitted_result_ok`: W1's
+    depth, W3 with `writable_in_owner` giving the owner); a qualified constant's method
+    (`<T as Tr>.C.f(...)`: klc's synthetic callee and its span, `Ck.q_callee`); `Self { }`
+    outside a generic `impl`, `clone`'s `BoundInst` (klc doesn't refuse it), `f.write`'s missing
+    bound, U's refusal for a plain view with no admission context: as klc's. Where klc's text
+    names a library function by `shown_j` (a `$` name), klk pends d (SH2d2's `shown_j`).
+- **SH2c2c-18:** hirform's `BUILT = 'c'`; the pending baseline rewritten at 594d37d: **c 0**,
+  d 11,471 over 3,463 judged inputs (11,393 before: the KF3 inputs' and the moved c's).
+  Over all the gate's 21,412 inputs the tracing count of the programs' own functions pending c is 0.
+- **Checks at -17:** the quick runs over tests/run, tests/fail and every review's probes (no
+  crash, no difference); the ratchet; the chain inputs on 64 MB (all 0); frames `expr` 136,
+  `expr_rest` 2,712, `call` 904, `infer` 1,416, `field` 2,408, `targs_ok` 1,128 B; at -18
+  `klc test klk/main.kl` 22 passed (`klc fmt --check klk` flags check.kl, as it does at the merge
+  8f588eb: not this step's).
+- **SH2d1's mutants A and C at `BUILT = 'c'`** (§17 on `sh2d`, the SH2d1 review's MAJOR 1): run
+  on a scratch merge of `sh2c2c` 594d37d and `sh2d` 43d88b5 (9 conflicts in check.kl, resolved:
+  both `CkOutlined` sets, SH2d's `closure_bound` at the `Closure` arms, its `callable`/
+  `call_callable` with SH2c2c's `q_callee` span, its `collect_ok` with SH2c2c's views path), the
+  mutants as the review's mkmut3.py, the quick hir runs:
+  - tests/run (9,152 functions) and tests/fail (6,916): **neither mutant differs** from the
+    unmutated merge; with closures that hold views now admitted, tests/ still has no closure that
+    tells them apart (nothing in tests/ captures a 9–16-byte `let`, or writes through a capture
+    whose kind a bound then checks);
+  - the edge files (edge.py's `SH2D1_REVIEW`, the review's probes): **both fail**: A on
+    sh2d1_caps `pair_copy` (2 functions differ), and **C now on sh2d1_viewkind** (`need_fn` given a
+    view closure that writes through its capture: compared at `BUILT = 'c'`, pending c before);
+  - the merge has one function pending c, `pends` in edge sh2d1_numbering: SH2d's `$slice.sort`
+    of `str` elements (JD36's exemption, `lts_elem`) pends c in its `sort` path, which at
+    `BUILT = 'c'` fails "not a later step". **For SH2d's merge:** port it (or pend it d) before
+    merging after SH2c2c.
 
 ## 20. SH3a0 as built (2026-12-09)
 
