@@ -4,6 +4,7 @@
 # functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
 # the files the oracle writes; TARGET the program's target options (empty: its own).
 # Written by `oracle.py --pend-only --write-pend-baseline` (sh2c2c 594d37d).
+# SH4b5 (da83321): 7 inputs' handlers went from pending SH4b to pending d (checked now, a closure or generic trait call in the body): their d counts raised by 1.
 d @/edge/b1_dynstr_alone.kl| d=15
 d @/edge/mod_sh2b2_mf/main.kl| d=2
 d @/edge/mod_sh2b2_mf/other.kl| d=1
@@ -591,16 +592,16 @@ d tests/fail/yn_box_closure_help.kl| d=4
 d tests/hw/closures_cycles.kl| d=15
 d tests/hw/closures_cycles.kl|--target klausscpu-none d=15
 d tests/hw/closures_irq.kl| d=5
-d tests/hw/closures_irq.kl|--target klausscpu-none d=5
+d tests/hw/closures_irq.kl|--target klausscpu-none d=6
 d tests/hw/closures_irq_lib.kl| d=16
-d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=16
+d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=17
 d tests/hw/dyn_switches.kl| d=4
 d tests/hw/fixed_cycles.kl| d=3
 d tests/hw/fixed_cycles.kl|--target klausscpu-none d=3
 d tests/hw/gtraits_irq.kl| d=3
-d tests/hw/gtraits_irq.kl|--target klausscpu-none d=3
+d tests/hw/gtraits_irq.kl|--target klausscpu-none d=4
 d tests/hw/viewadapters_every.kl| d=13
-d tests/hw/viewadapters_every.kl|--target klausscpu-none d=13
+d tests/hw/viewadapters_every.kl|--target klausscpu-none d=14
 d tests/hw/whole_registers.kl| d=9
 d tests/klctest/failing.kl| d=9
 d tests/lsp/closures/main.kl| d=5
@@ -611,7 +612,7 @@ d tests/run/at_patterns.kl| d=9
 d tests/run/autodrop_generic.kl| d=15
 d tests/run/autodrop_iflet.kl| d=9
 d tests/run/chain_fuse.kl| d=16
-d tests/run/closures_atomic.kl| d=8
+d tests/run/closures_atomic.kl| d=9
 d tests/run/closures_basic.kl| d=30
 d tests/run/closures_body_views.kl| d=10
 d tests/run/closures_call_once_drop.kl| d=12
@@ -621,7 +622,7 @@ d tests/run/closures_capture.kl| d=21
 d tests/run/closures_capture_apart.kl| d=6
 d tests/run/closures_capture_workarounds.kl| d=17
 d tests/run/closures_drop.kl| d=17
-d tests/run/closures_every.kl| d=5
+d tests/run/closures_every.kl| d=6
 d tests/run/closures_fn.kl| d=13
 d tests/run/closures_forward.kl| d=16
 d tests/run/closures_forward_capture.kl| d=22
@@ -675,6 +676,7 @@ d tests/run/generics_basic.kl| d=9
 d tests/run/generics_enums.kl| d=15
 d tests/run/generics_owners.kl| d=15
 d tests/run/gtraits_compose_iter.kl| d=2
+d tests/run/gtraits_every/main.kl| d=1
 d tests/run/gtraits_iter.kl| d=14
 d tests/run/gtraits_iter_copy.kl| d=1
 d tests/run/gtraits_iter_shadow/main.kl| d=2

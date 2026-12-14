@@ -37,10 +37,12 @@ use hir;
 use names;
 use collect;
 use check;
+use contexts;
 use build;
 use testrun;
 use cheader;
 use process;
+use stacklimit;
 
 /// A refusal's reasons, counted, in the order first met.
 struct Why {
@@ -79,7 +81,7 @@ impl Why {
     }
 }
 
-let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
+let USAGE: str = "usage: klk build --trust [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -96,9 +98,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     var g = take(&c.g);
     // (A function the checker left pending is a bodiless stand-in, and the
     // program is refused if mono reaches it or an instance of it, below.)
-    if c.n_handlers > 0 {
-        why.add("check", "SH4b");
-    }
     for k in 0..c.gpend.len {
         if c.gpend[k].len > 0 {
             why.add("check", format("global-", c.gpend[k])[..]);
@@ -236,10 +235,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     for i in 0..admits {
         why.add("bridge", "sh5-admitted");
     }
-    if c.unported_irq > 0 {
-        // (check.rs's `interrupt_source`, the machine's: SH4b.)
-        why.add("check", "SH4b");
-    }
     for k in 0..c.globals_out.len {
         match c.globals_out[k] {
             Some(gl) => p.globals.push(gl.clone()),
@@ -283,6 +278,11 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         let m = g.mods.at(g.funcs[t].span.lo as i64);
         let library = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin;
         p.tests.push(hir.Test { func: t, run: run, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
+    }
+    // The devices' registers (SH4b4) and the handlers (SH4b5).
+    p.regs = take(&g.regs);
+    for h in c.handlers_out.iter() {
+        p.handlers.push(h.h.clone());
     }
     p.os = g.os_module().is_some();
     p.process = g.process_module().is_some();
@@ -586,18 +586,32 @@ fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags:
     out
 }
 
+/// Without `--trust`, `klk build` and `klk test` refuse (exit 2) with this
+/// line (SELF_HOSTING_PLAN §30, SH4's S4): klk checks types but not
+/// ownership, borrowing or lifetimes (SH5), so it can't tell a program is
+/// safe, and E2 builds more than klc accepts. `--trust` says the program
+/// is one klc accepts; nothing else changes. A flag only, every form of
+/// `build` (`--emit-ll`, `--keep-going`, `--dump-at`, `--lib`, an
+/// executable) and `test`; no environment variable (a silent, global
+/// bypass). `dump-*` and `stage` are tools, not builds, and take none.
+pub fn untrusted(cmd: str) -> String {
+    format(cmd, ": klk doesn't check ownership, borrowing or lifetimes yet (SH5), so it can't tell a program is safe: build with --trust only programs klc accepts\n")
+}
+
 /// `klk build ... --emit-ll FILE`.
-pub fn build_cmd(args: []const str) {
-    run_cmd(args, false);
+pub fn build_cmd(args: []const str, stack0: u64) {
+    run_cmd(args, false, stack0);
 }
 
 /// `klk test FILE.kl` (testrun.rs): the test program built, and each test
 /// run (testrun.kl).
-pub fn test_cmd(args: []const str) {
-    run_cmd(args, true);
+pub fn test_cmd(args: []const str, stack0: u64) {
+    run_cmd(args, true, stack0);
 }
 
-fn run_cmd(args: []const str, test: bool) {
+/// `stack0`: the soft stack limit klk started with (stacklimit.kl), given
+/// back before clang and the tests run.
+fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let host = build.host();
     let cmd = if test { "klk test" } else { "klk build" };
     var target = if test { host[..] } else { "klausscpu-linux" };
@@ -617,6 +631,7 @@ fn run_cmd(args: []const str, test: bool) {
     var leak_check = false;
     var c_lib = false;
     var pinned = os.getenv("KLK_PINNED").is_some();
+    var trust = false;
     var c_files: [dyn]String = [];
     var libs: [dyn]String = [];
     var i = 2;
@@ -659,6 +674,8 @@ fn run_cmd(args: []const str, test: bool) {
             leak_check = true;
         } else if a == "--pinned" {
             pinned = true;
+        } else if a == "--trust" {
+            trust = true;
         } else if a == "--lib" {
             c_lib = true;
         } else if a == "--checked" || a == "-g" {
@@ -752,6 +769,10 @@ fn run_cmd(args: []const str, test: bool) {
         usage();
     }
     let Some(path) = file else { usage() };
+    if !trust {
+        os.eprint(untrusted(cmd));
+        os.exit(2);
+    }
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
@@ -799,6 +820,20 @@ fn run_cmd(args: []const str, test: bool) {
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     var why = Why.new();
+    // A library's register Linux refuses, where the program calls it
+    // (SH4b5).
+    let lw = contexts.linux_library_uses(&ck);
+    if lw.len > 0 {
+        why.add("check", lw[..]);
+    }
+    // The rules for handlers' code (SH4b5; klc runs them when checking
+    // found no error).
+    if !ck.diags.has_errors() {
+        let cw = contexts.contexts(&ck);
+        if cw.len > 0 {
+            why.add("check", cw[..]);
+        }
+    }
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
     let ds = take(&ck.diags);
@@ -810,6 +845,12 @@ fn run_cmd(args: []const str, test: bool) {
     // (klc prints the warnings once it has built the program.)
     let warnings = ds.render_all(&csrc);
     let n_diags = ds.list.len;
+    // The handlers' places and names, for the rules after
+    // monomorphization (check.rs's `handler_info`).
+    var hinfo: [dyn]contexts.HInfo = [];
+    for ho in ck.handlers_out.iter() {
+        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
+    }
     let b = bridge(ck, &why);
     var p = b.prog;
     // The source texts (check.rs's `texts`; the checker's `Source`, taken
@@ -850,7 +891,7 @@ fn run_cmd(args: []const str, test: bool) {
     }
     // Mono (SH3c).
     mono.BUILD_CAP = 20000;
-    let r = mono.run(p, test);
+    var r = mono.run(p, test);
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);
     }
@@ -865,6 +906,24 @@ fn run_cmd(args: []const str, test: bool) {
         if keep_going {
             os.eprint(r.diags.render_all(&csrc));
         }
+        os.exit(1);
+    }
+    // The handlers' rules after monomorphization (SH4b5).
+    var hd = Diags.new();
+    contexts.handler_checks(&r.prog, hinfo[..], &hd);
+    if hd.has_errors() {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        var all = Diags.new();
+        for d in ds.list.iter() {
+            all.push(d.clone());
+        }
+        for d in hd.list.iter() {
+            all.push(d.clone());
+        }
+        os.eprint(all.render_all(&csrc));
         os.exit(1);
     }
     // A function the checker left pending, reached (or an instance of
@@ -947,6 +1006,9 @@ fn run_cmd(args: []const str, test: bool) {
         return;
     }
     os.eprint(warnings);
+    // (The compiling is done: clang and the tests get the stack limit klk
+    // was given, as klc's children do, not klk's own 128 MB.)
+    stacklimit.restore(stack0);
     if test {
         let dir = match process.temp_dir("klk-") {
             Ok(d) => d,
@@ -1048,4 +1110,19 @@ test fn admitting_finds_plain_view_type_arguments() {
     assert(admitting(&p, ex, false, &none_ex));
     none_ex.insert(7);
     assert(!admitting(&p, ex, false, &none_ex));
+}
+
+test fn untrusted_names_the_command_and_the_flag() {
+    let b = untrusted("klk build");
+    assert(b[..10] == "klk build:");
+    let t = untrusted("klk test");
+    assert(t[..9] == "klk test:");
+    assert(t[t.len - 1] == '\n');
+    var has = false;
+    for k in 0..b.len - 7 {
+        if b[k..k + 7] == "--trust" {
+            has = true;
+        }
+    }
+    assert(has);
 }

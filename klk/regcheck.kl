@@ -1,0 +1,361 @@
+//! check.rs's free functions of the machine (SH4b4; check.rs's "device
+//! registers" section): `consuming_reads` and `most_per_reg` for
+//! `warn_consuming`, and `interrupt_only`, `has_view` and `reads_c_global`
+//! for `wait until`. The checker's methods are check.kl's (its machine
+//! `impl Ck` block).
+use diag.{Span};
+use ast;
+use hir.{Hir, ExprKind, AtomicOp};
+use hir;
+use types.{Tys, Type};
+use types;
+use device.{RegDef};
+use names.{Names};
+
+/// A read of a consuming register (`(RegId, Span)`).
+pub struct RegSpan {
+    reg: i64,
+    span: Span,
+}
+
+/// `consuming_reads`: the consuming-register reads that one evaluation of
+/// `e` can make, with their spans. Where control goes one of several ways
+/// (`if` branches, `match` arms), each register counts with the way that
+/// reads it most. A nested block counts with its value (its tail); its
+/// statements, and loop bodies, are counted on their own.
+pub fn consuming_reads(h: *const Hir, regs: []const RegDef, e: i64, out: *[dyn]RegSpan) {
+    let x = h.exprs[e];
+    match x.kind {
+        ExprKind.RegRead(a) => {
+            if regs[a.reg].consuming {
+                out.push(RegSpan { reg: a.reg, span: x.span });
+            }
+        }
+        ExprKind.RegWrite(_, v) => consuming_reads(h, regs, v, out),
+        ExprKind.RegCompound(_, _, v) => consuming_reads(h, regs, v, out),
+        ExprKind.Unary(_, y) => consuming_reads(h, regs, y, out),
+        ExprKind.Cast(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Field(y, _) => consuming_reads(h, regs, y, out),
+        ExprKind.Len(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Cap(y) => consuming_reads(h, regs, y, out),
+        ExprKind.ArrayRepeat(y, _) => consuming_reads(h, regs, y, out),
+        ExprKind.AddrOf(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Deref(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Free(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Drop(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Forget(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Temp(y, _) => consuming_reads(h, regs, y, out),
+        ExprKind.MoveOut(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Retype(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Take(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Clone(y) => consuming_reads(h, regs, y, out),
+        ExprKind.BoxNew(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Unsize(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Panic(y) => consuming_reads(h, regs, y, out),
+        ExprKind.Swap(a, b) => {
+            consuming_reads(h, regs, a, out);
+            consuming_reads(h, regs, b, out);
+        }
+        ExprKind.Atomic(_, p, args, _) => {
+            consuming_reads(h, regs, p, out);
+            list(h, regs, args, out);
+        }
+        ExprKind.Alloc(n) => {
+            if let Some(y) = n {
+                consuming_reads(h, regs, y, out);
+            }
+        }
+        ExprKind.Append(p, args) => {
+            consuming_reads(h, regs, p, out);
+            list(h, regs, args, out);
+        }
+        ExprKind.Reserve(p, n) => {
+            consuming_reads(h, regs, p, out);
+            consuming_reads(h, regs, n, out);
+        }
+        ExprKind.Binary(_, l, r) => {
+            consuming_reads(h, regs, l, out);
+            consuming_reads(h, regs, r, out);
+        }
+        ExprKind.Index(l, r) => {
+            consuming_reads(h, regs, l, out);
+            consuming_reads(h, regs, r, out);
+        }
+        ExprKind.Call(_, _, args, _) => list(h, regs, args, out),
+        ExprKind.DynCall(_, _, args, _) => list(h, regs, args, out),
+        ExprKind.Print(args, _) => list(h, regs, args, out),
+        ExprKind.ArrayLit(args) => list(h, regs, args, out),
+        ExprKind.Variant(_, _, args) => list(h, regs, args, out),
+        ExprKind.FloatOp(_, args) => list(h, regs, args, out),
+        ExprKind.CallIndirect(f, args) => {
+            consuming_reads(h, regs, f, out);
+            list(h, regs, args, out);
+        }
+        ExprKind.StructLit(_, xs) => list(h, regs, xs, out),
+        ExprKind.Slice(b, lo, hi, _) => {
+            consuming_reads(h, regs, b, out);
+            if let Some(y) = lo {
+                consuming_reads(h, regs, y, out);
+            }
+            if let Some(y) = hi {
+                consuming_reads(h, regs, y, out);
+            }
+        }
+        ExprKind.Block(b) => {
+            if let Some(t) = h.blocks[b].tail {
+                consuming_reads(h, regs, t, out);
+            }
+        }
+        ExprKind.If(c, then, els) => {
+            consuming_reads(h, regs, c, out);
+            var ways: [dyn][dyn]RegSpan = [];
+            var a: [dyn]RegSpan = [];
+            if let Some(t) = h.blocks[then].tail {
+                consuming_reads(h, regs, t, &a);
+            }
+            ways.push(a);
+            var b: [dyn]RegSpan = [];
+            if let Some(y) = els {
+                consuming_reads(h, regs, y, &b);
+            }
+            ways.push(b);
+            most_per_reg(&ways, out);
+        }
+        ExprKind.While(c, _) => consuming_reads(h, regs, c, out),
+        ExprKind.ForRange(_, lo, hi, _, _) => {
+            consuming_reads(h, regs, lo, out);
+            consuming_reads(h, regs, hi, out);
+        }
+        ExprKind.ForEach(_, seq, _) => consuming_reads(h, regs, seq, out),
+        ExprKind.ForEachRef(_, seq, _, _) => consuming_reads(h, regs, seq, out),
+        ExprKind.Match(y, arms) => {
+            consuming_reads(h, regs, y, out);
+            // Arm k runs after the guards of the arms before it.
+            var guards: [dyn]RegSpan = [];
+            var ways: [dyn][dyn]RegSpan = [];
+            for a in h.items(arms) {
+                if let Some(gd) = h.arms[a].guard {
+                    consuming_reads(h, regs, gd, &guards);
+                }
+                var w: [dyn]RegSpan = [];
+                for r in guards.iter() {
+                    w.push(*r);
+                }
+                consuming_reads(h, regs, h.arms[a].body, &w);
+                ways.push(w);
+            }
+            most_per_reg(&ways, out);
+        }
+        ExprKind.Return(v, _) => {
+            if let Some(y) = v {
+                consuming_reads(h, regs, y, out);
+            }
+        }
+        ExprKind.Break(_, v, _) => {
+            if let Some(y) = v {
+                consuming_reads(h, regs, y, out);
+            }
+        }
+        ExprKind.Equal(_, l, r) => {
+            consuming_reads(h, regs, l, out);
+            consuming_reads(h, regs, r, out);
+        }
+        ExprKind.Order(_, l, r) => {
+            consuming_reads(h, regs, l, out);
+            consuming_reads(h, regs, r, out);
+        }
+        ExprKind.Cmp(_, l, r) => {
+            consuming_reads(h, regs, l, out);
+            consuming_reads(h, regs, r, out);
+        }
+        ExprKind.RegWait(w) => {
+            // The `else` block runs or not: an alternative to nothing.
+            let rw = &h.waits[w];
+            if let Some(o) = rw.old {
+                consuming_reads(h, regs, o, out);
+            }
+            if let Some(t) = rw.within {
+                consuming_reads(h, regs, t, out);
+                if let Some(y) = h.blocks[rw.within_block].tail {
+                    consuming_reads(h, regs, y, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn list(h: *const Hir, regs: []const RegDef, l: ast.List, out: *[dyn]RegSpan) {
+    for x in h.items(l) {
+        consuming_reads(h, regs, x, out);
+    }
+}
+
+/// `most_per_reg`: the reads of alternative ways, for each register those
+/// of the way that reads it most often (the last of equals, as Rust's
+/// `max_by_key`), the registers in order.
+pub fn most_per_reg(ways: *const [dyn][dyn]RegSpan, out: *[dyn]RegSpan) {
+    var regs: [dyn]i64 = [];
+    for w in ways.iter() {
+        for r in w.iter() {
+            regs.push(r.reg);
+        }
+    }
+    regs.sort();
+    var last = -1;
+    for r in regs.iter() {
+        if *r == last {
+            continue;
+        }
+        last = *r;
+        var best = 0;
+        var most = -1;
+        for k in 0..ways.len {
+            var n = 0;
+            for x in ways[k].iter() {
+                if x.reg == *r {
+                    n += 1;
+                }
+            }
+            if n >= most {
+                most = n;
+                best = k;
+            }
+        }
+        for x in ways[best].iter() {
+            if x.reg == *r {
+                out.push(*x);
+            }
+        }
+    }
+}
+
+/// `interrupt_only`: can only an interrupt handler change the value of
+/// `e`? It reads locals, variables and constants, without register reads,
+/// calls or pointers. Sets `shared` when it reads a shared variable.
+pub fn interrupt_only(h: *const Hir, g: *const Names, e: i64, shared: *bool) -> bool {
+    let x = h.exprs[e];
+    match x.kind {
+        ExprKind.Int(_) => true,
+        ExprKind.Float(_) => true,
+        ExprKind.Bool(_) => true,
+        ExprKind.Local(_) => true,
+        ExprKind.Variant(_, _, vals) => vals.len == 0,
+        ExprKind.Global(id) => {
+            if g.globals[id].shared {
+                *shared = true;
+            }
+            true
+        }
+        ExprKind.Unary(_, y) => interrupt_only(h, g, y, shared),
+        ExprKind.Cast(y) => interrupt_only(h, g, y, shared),
+        ExprKind.Field(y, _) => interrupt_only(h, g, y, shared),
+        ExprKind.Len(y) => interrupt_only(h, g, y, shared),
+        ExprKind.ArrayRepeat(y, _) => interrupt_only(h, g, y, shared),
+        ExprKind.Binary(_, l, r) => interrupt_only(h, g, l, shared) && interrupt_only(h, g, r, shared),
+        // `==` on values in variables (no pointers behind them) and
+        // literals.
+        ExprKind.Equal(_, l, r) => compares(h, g, l, r, shared),
+        ExprKind.Order(_, l, r) => compares(h, g, l, r, shared),
+        ExprKind.Cmp(_, l, r) => compares(h, g, l, r, shared),
+        ExprKind.ArrayLit(xs) => all(h, g, xs, shared),
+        ExprKind.FloatOp(_, xs) => all(h, g, xs, shared),
+        ExprKind.StructLit(_, xs) => all(h, g, xs, shared),
+        ExprKind.Str(_) => true,
+        ExprKind.Index(b, i) => {
+            let arr = match g.tys.ty(h.exprs[b].ty) {
+                Type.Array(_, _) => true,
+                _ => false,
+            };
+            arr && interrupt_only(h, g, b, shared) && interrupt_only(h, g, i, shared)
+        }
+        // `X.load()` of a `shared` variable (milestone H).
+        ExprKind.Atomic(op, p, _, _) => match h.exprs[p].kind {
+            ExprKind.AddrOf(y) => op == AtomicOp.Load && interrupt_only(h, g, y, shared),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn compares(h: *const Hir, g: *const Names, l: i64, r: i64, shared: *bool) -> bool {
+    !has_view(&g.tys, h.exprs[l].ty) && !has_view(&g.tys, h.exprs[r].ty) && interrupt_only(h, g, l, shared) && interrupt_only(h, g, r, shared)
+}
+
+fn all(h: *const Hir, g: *const Names, xs: ast.List, shared: *bool) -> bool {
+    for x in h.items(xs) {
+        if !interrupt_only(h, g, x, shared) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `has_view`: does a value of type `t` lead elsewhere in memory (a
+/// pointer, slice, string or `[dyn]`), so that comparing it reads memory
+/// other than its own?
+pub fn has_view(t: *const Tys, x: i64) -> bool {
+    match t.ty(x) {
+        Type.Array(e, _) => has_view(t, e),
+        Type.Struct(id) => {
+            for f in t.structs[id].fields.iter() {
+                if has_view(t, f.ty) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Tagged(id) => {
+            for v in t.enums[id].variants.iter() {
+                let fs = t.elems(v.fields);
+                for f in fs.iter() {
+                    if has_view(t, *f) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        Type.Int(_) => false,
+        Type.Bool => false,
+        Type.Enum(_) => false,
+        Type.Fn(_, _) => false,
+        _ => true,
+    }
+}
+
+/// `reads_c_global`: does `e` read a C global (`extern var`/`extern let`)
+/// itself, outside the functions it calls?
+pub fn reads_c_global(h: *const Hir, g: *const Names, e: i64) -> bool {
+    var all: [dyn]i64 = [];
+    h.post_expr(e, &all);
+    for x in all.iter() {
+        if let ExprKind.Global(id) = h.exprs[*x].kind {
+            if g.globals[id].extern_ {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+test fn most_per_reg_takes_the_last_of_equals_and_the_most() {
+    let at = |lo: u32| Span { lo: lo, hi: lo + 1 };
+    var ways: [dyn][dyn]RegSpan = [];
+    // Register 1: once in each way (equal: Rust's `max_by_key` takes the
+    // last); register 0: twice in the first way.
+    var a: [dyn]RegSpan = [];
+    a.push(RegSpan { reg: 1, span: at(1) });
+    a.push(RegSpan { reg: 0, span: at(2) });
+    a.push(RegSpan { reg: 0, span: at(3) });
+    ways.push(a);
+    var b: [dyn]RegSpan = [];
+    b.push(RegSpan { reg: 1, span: at(4) });
+    ways.push(b);
+    var out: [dyn]RegSpan = [];
+    most_per_reg(&ways, &out);
+    assert(out.len == 3);
+    assert(out[0].reg == 0 && out[0].span.lo == 2);
+    assert(out[1].reg == 0 && out[1].span.lo == 3);
+    assert(out[2].reg == 1 && out[2].span.lo == 4);
+}

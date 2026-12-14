@@ -12,8 +12,11 @@ against klk's, function by function.
 - Each top-level variable klk checks must print klc's `global` line, and
   its item's diagnostics are compared (SH2b2); one klk leaves pending is
   gated by its line's tags, as a function is.
-- Handlers, associated constants, the item passes and the tables are
-  SH4b's and SH2d's: not compared yet.
+- Hook A's `handler` lines are compared, every one (SH4b5), and each
+  handler's item diagnostics (`handler ...`, `pass c_library handlers`)
+  unless klk's item says its body is pending (`... pending`).
+- Associated constants, the other item passes and the tables are SH2d's:
+  not compared yet.
 """
 import re
 import threading
@@ -95,6 +98,17 @@ GL = re.compile(r'^global (\d+) (.*)$')
 # The item-level passes klk makes (their diagnostics compared as items).
 PASSES = ['pass missing_methods', 'pass impl_method_wheres', 'pass impl_rules']
 GL_C = re.compile(r'\bT\[(?!(?:Option|Result)<)[^\]\[<(]*<')
+
+
+def handlers_of(text):
+    """Hook A's `handler ...` lines, in order (SH4b5)."""
+    if isinstance(text, bytes):
+        text = text.decode(errors='replace')
+    a = text.find('\nhook A\n')
+    if a < 0:
+        return []
+    e = text.find('\ndiagnostics\n', a)
+    return [l for l in text[a + 8:e if e >= 0 else len(text)].split('\n') if l.startswith('handler ')]
 
 
 def globals_of(text):
@@ -332,6 +346,23 @@ def compare(klc_out, klk_out, stats=None):
             labels += ['let ' + name, 'global ' + name, 'extern ' + name]
     # (names/traits.rs's check-side passes, SH2b2: compared as items.)
     labels += [p_ for p_ in PASSES if p_ in i1 or p_ in i2]
+    # The handlers (SH4b5): klc's lines, every one, and their items'
+    # diagnostics, but for a body klk left pending.
+    h1, h2 = handlers_of(full), handlers_of(klk_out)
+    st['handler'] = st.get('handler', 0) + len(h1)
+    for n in range(max(len(h1), len(h2))):
+        a = h1[n] if n < len(h1) else None
+        b = h2[n] if n < len(h2) else None
+        if a != b:
+            st['handler differ'] = st.get('handler differ', 0) + 1
+            out.append(f'handler {n}:\n    klc: {a and a[:300]}\n    klk: {b and b[:300]}')
+            break
+    for lab in sorted(set(i1) | set(i2)):
+        if lab.startswith('handler ') and not lab.endswith(' pending') or lab == 'pass c_library handlers':
+            if lab + ' pending' in i2:
+                st['handler pend'] = st.get('handler pend', 0) + 1
+            else:
+                labels.append(lab)
     for lab in [('fn ' + key[1:-1].replace('\\"', '"').replace('\\\\', '\\')) for key in sorted(checked)] + labels:
         r1, r2 = i1.get(lab), i2.get(lab)
         xs = d1[r1[0]:r1[1]] if r1 else []

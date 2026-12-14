@@ -3066,3 +3066,302 @@ stage-edge; check.kl unchanged (no hir oracle run).
   `ex_never`'s or the `FuncRef`'s check it still passes, since those paths only leave an undefined
   symbol in IR that is never written (the review's paths 3 and 4). The probe's lower and mono jobs:
   3 byte-identical, mono ok 3, D equal 3; `stages.py keepgoing` 4 runs, 0 wrong.
+
+## 30. SH4-1 and SH4-3 as built: `--trust` and klk's stack (2026-12-14)
+
+Branch `sh4` (worktree kl-sh4), from sh4b 99e7568, while SH4b1/2 are reviewed. klk and the tools
+only; klc untouched. The design is ~/.cache/kl-sh4-tmp/sh4-design.md §1.3, §1.5, §1.9 and Revision 1
+(MAJOR 1, MINOR 5, NIT 3).
+
+**SH4-1, `--trust`** (S4; Revision 1 MINOR 5):
+- Without `--trust`, every form of `klk build` (`--emit-ll`, `--keep-going`, `--dump-at`, `--lib`,
+  an executable, bare metal) and `klk test` exits 2 with one line and writes nothing:
+  `klk build: klk doesn't check ownership, borrowing or lifetimes yet (SH5), so it can't tell a
+  program is safe: build with --trust only programs klc accepts` (`klk test: ...` for test).
+  With `--trust` nothing else changes. There is no environment variable. `dump-*` and `stage` take
+  none. The refusal comes after the usage checks, so a usage error keeps klc's message and order.
+  A `--trust` after `klk test`'s `--` is the program's argument, not klk's.
+- pipeline.kl: `untrusted` and the flag in `run_cmd` (and USAGE); a unit test.
+- stages.py `build` and `test` pass `--trust`. Before a run, `trust_refuses` checks that each of 8
+  forms refuses without it (each also with `KLK_TRUST=1` in the environment), with exactly the
+  line, nothing on stdout and no file written, and that `dump-hir` runs without it.
+  No other script runs `klk build` or `klk test` yet (fixedpoint.sh is SH4-2's).
+
+**SH4-3, the stack** (S1 as revised: in-process, no re-exec, no child):
+- klk/stacklimit.kl (new): `raise` at the start of `main` sets the soft RLIMIT_STACK to
+  min(hard, 128 MB), never lower, and returns the soft limit klk started with. `restore` gives it
+  back once the compiling is done, before clang and the tests run, so that a test sees the stack it
+  would under `klc test` (whose children get the shell's limit). Without `restore` a test ran on
+  128 MB; stages.py `test` now checks this first (`stack_given_back`: a test asserting an 8 MB soft
+  limit passes under `klk test`). Two `extern fn`s (getrlimit, setrlimit) and C's two-word
+  `struct rlimit`; RLIMIT_STACK is 3 on x86-64 and klausscpu-linux (musl), whose IR declares both.
+- `execv` of /proc/self/exe in place stays the documented fallback (stacklimit.kl's doc), for the
+  board's table (SH4-5) if in-process growth fails there. Not built.
+- stages.py: `build_limit` is gone, and so is `klk_limit` (the `// stack: MB` line for the stage
+  runs from dumps): klk runs on the shell's 8 MB everywhere. stage-edge's chain16384 and
+  deep16384 lose their `// stack: 64` lines (their comments say why; their line count is kept).
+  `BUILD_KNOWN` is empty: chain16384 builds, byte-identical.
+- The oracle (oracle.py) still sets `--stack 64` as both the soft and the hard limit, so there klk
+  stays at 64 MB and edge.py's KNOWN AST-printer entries (cm8000, cm12000, chain_*_16384 on 64 MB)
+  stand. Changing it is a full-oracle change, left for SH4-6 (below).
+- klk/tools/stackmin.sh (new; NIT 3): bisection of the least stack (soft and hard, `ulimit -s`, so
+  klk's raise stops there) on which `klk build --trust --keep-going --emit-ll` doesn't die of a
+  signal, plus one run at the default (soft 8 MB, hard unlimited), which must pass. Each run in its
+  own session (`setsid -w`), `ulimit -c 0`, coredump_filter 0. `--gen DIR` writes the table's
+  nesting inputs (byte-identical to the design's ~/.cache/kl-sh4-tmp/deep/), for the board run.
+- **The PC stack table** (x86-64, klk-s2 = this branch's klk, `stackmin.sh`, to 64 KB; the design's
+  §1.5 column is main's klk of 2026-12-12, which had bigger checker frames):
+
+  | input | least stack (KB) | §1.5 | at the default (8 MB soft, hard unlimited) |
+  |---|---|---|---|
+  | klk/main.kl (keep-going; ends at exit 70, below) | 319 | 191 | passes |
+  | call505 | 3,455 | 4,670 | passes |
+  | binop505 / paren505 / block505 | 2,047 / 1,855 / 1,791 | 575–2,111 (the 505s) | pass |
+  | ifexpr505 / match505 / type505 | 2,175 / 2,303 / 2,175 | | pass |
+  | unary505 / not505 / elseif505 | 1,855 / 1,855 / 2,047 | | pass |
+  | chain 1,000 / 2,000 / 4,000 | 2,111 / 4,031 / 7,806 | 4,542 / 9,021 / 17,851 | pass |
+  | `+` 1,000 / 2,000 / 4,000 | 1,535 / 2,943 / 5,630 | 2,687 / 5,246 / 10,365 | pass |
+  | stage-edge match510 / nmatch509 / nmatch_blocks509 | 2,303 / 2,303 / 3,903 | 1,215–2,175 | pass |
+  | stage-edge chain6000 / deep6000 | 11,645 / 8,317 | 26,745 / 15,484 | pass |
+  | stage-edge chain16384 / deep16384 | 31,416 / 22,458 | 72,814 / 42,101 | **pass** |
+
+  Every input passes at the default limit: S1's gate. The worst input klc accepts, chain16384, needs
+  31 MB, a 4.1× margin under 128 MB. A chain costs ~1.9 KB a link and a `+` term ~1.4 KB, so the
+  parser's height limit (16,384) is reached long before 128 MB. The 512-bounded inputs need at most
+  3.9 MB, so they fit even a plain 8 MB stack. On klausscpu, frames are x86's ±10% (§1.5); the
+  board's table is SH4-5's.
+- **klk on klk/main.kl with `--keep-going` exits 70** (`klk: lower: an aggregate used as a scalar`).
+  This is SH4b1's, not this step's, and it was sent to the SH4b1/2 review. The bridge marks a
+  pending function's stand-in `Intrinsic`, and SH4b1's lowering now takes a call to one
+  (`collect.collect`, pending `check d`) for one of lib/cpu.kl's intrinsics. Only `--keep-going`
+  lowers with stand-ins. On main's klk the same run ends at exit 3 (`lower sh4b (1)`). The table's
+  319 KB is the stack up to that point.
+- **Not done (optional at SH4-3):** klk's MAX_HEIGHT doesn't follow the stack it got. With a hard
+  limit under what an input needs, klk dies with a bare SIGSEGV instead of klc's "too long"
+  message. At 128 MB nothing klc accepts gets there (above).
+- **Frames:** frames.py on klk-s2 against SH4-1's klk: the same in every function. The checking
+  path is unchanged.
+- **Gates** (klc-main-4051083; klk built at the shell's 8 MB soft limit, which the gates now run
+  klk on):
+  - `klc test klk/main.kl`: 24 passed (23 and SH4-1's).
+  - stages.py `build --exe --bparts --every 16`: 316 jobs, 108 IR identical and 105 executables
+    identical, 0 differ, 0 B parts differ, klk failed 0 (SH4b2's sample: the same). The `--trust`
+    check passes. The same at SH4-1's commit.
+  - `build --exe --bparts` on all of stage-edge: 81 IR identical, 75 executables identical, 0
+    differ, klk failed 0, known 0 (chain16384 and deep16384 identical as IR and executables at
+    8 MB).
+  - stage-edge `lower` 40/40 identical, 650 functions, 0 pending; `mono` ok 48, 0 differ;
+    `drops` ok 48, 0 differ (no `// stack:` limit any more).
+  - stages.py `test`: the trust and stack checks pass; 52 jobs, the same 40, 0 differ, refused 12
+    (SH4b2's: the same).
+  - `klc fmt --check`: the changed files are clean. (klk/check.kl isn't, as on sh4b before this.)
+- **Decided by Claude, for Graham to review:**
+  - **T1:** the `--trust` refusal comes after the usage checks, so a usage error keeps klc's
+    message and exit; a `--trust` after `test --` is the program's.
+  - **T2:** klk gives back the soft limit it started with before clang and the tests run.
+    Otherwise a test runs on 128 MB under `klk test` and on 8 MB under `klc test`. stages.py
+    checks it.
+  - **T3:** `klk_limit` (the `// stack:` line for the stage runs) goes with `build_limit`, and so do
+    the two `// stack: 64` lines. The oracle's `--stack 64` stays for now (it sets the hard limit
+    too, so klk stays at 64 MB there). At SH4-6, set its default to 0 and retire edge.py's
+    64 MB KNOWN entries after a full oracle run.
+  - **T4:** MAX_HEIGHT stays fixed (the optional part not built; the reason is above).
+  - **T5:** stackmin.sh carries the table's input generator (`--gen`), so the board run (SH4-5)
+    makes the same inputs.
+
+## 31. SH4b4 as built: the machine in bodies (2026-12-14)
+
+Branch `sh4b4` (worktree kl-sh4), from sh4 c666bd4. klk only; klc untouched. The design is
+~/.cache/kl-sh4-tmp/sh4-design.md §2.1 (the machine's rows for check.rs's registers and sites),
+§2.3, §2.4 row SH4b4 and Revision 1.
+
+- **check.kl, the machine's own `impl Ck` block** (at the end of the file; check.rs's "device
+  registers" section, option.rs's `wait_option`, cdata.rs's `bitfield_no_view`):
+  - registers: `device_name`, `find_reg`, `reg_path` (`RegPath.No/Bad/Reg(r, field)`),
+    `check_linux`, `access`, `reg_name`, `reg_read`, `reg_write`, `discarded_value`,
+    `write_value`, `trigger`; the register receiver's message (`no_temp_receiver`'s
+    "register"); `Dev` used as a value;
+  - `wait change` (`wait_change`, `wait_option`), `wait until` (`WaitShared`, `WaitPoll`, or
+    `while !c {}`), `critical` (`{ let on = IrqDisable; defer IrqRestore(on); { body } }`, with its
+    warning in a handler);
+  - `atomic`, `ordering_const`, `atomic_orders`;
+  - `shared_no_view`, `misaligned_no_view` (with `shared_var`/`misaligned_at`, which give the
+    variable and the names; the old bool `shared_root`, `misaligned` and the pending
+    `shared_or_packed` are gone), `bitfield_no_view`;
+  - `warn_consuming`, after each statement and on each block's tail (skipped when no register of
+    the program is `consuming`), with `Fs.warned_at`, truncated where a loop or labeled block is
+    checked again (as klc truncates it).
+- **klk/regcheck.kl** (new): check.rs's free functions `consuming_reads`, `most_per_reg` (the last
+  of equal ways, as Rust's `max_by_key`; a unit test), `interrupt_only`, `has_view`,
+  `reads_c_global`.
+- **The sites:** `stmt_inner`'s `wait until`, `assign`'s register write, `expr_rest`'s `wait
+  change` and `critical`, `name`'s device, `type_base`'s and `field`'s register read, `slice`
+  (both messages, and the slice goes on, as klc's), `addr_of`, `path_call`'s `.trigger()`,
+  `path_call_on`'s atomics, `receiver_place` (`shared`/packed receivers and the register's
+  message), `dyn_method`'s `shared` receiver. `operands_diverge` gains `RegWait`.
+- **Through `MachOutlined`** (`Ck.mo`, its own table beside `CkOutlined`, so that SH2c2c's edits
+  of `CkOutlined`'s one-line initializer don't meet these): every entry called from a frame on the
+  recursive path. `Dev.reg.trigger()`, `Dev.reg.field.trigger()` and `Dev.reg.field.m(...)` go
+  through `device_call` when a device's name is at the root of the receiver (`device_base`).
+- **`linux_library_uses` is SH4b5's:** `check_linux` records a library's use of a register Linux
+  refuses in `Ck.linux_lib`, as klc records `g.linux_lib`; until SH4b5 the bridge refuses such a
+  program (`check SH4b`).
+- **The bridge** passes the devices' registers to the `Program` (`p.regs`); without them SH4b1's
+  lowering indexed an empty table (32 of tests/hw's 62 jobs panicked in lower.kl).
+- **dumphir.kl** prints `Atomic` (`OP [ORDER, ORDER]`) and the register nodes (`regN
+  Some((lo, width)) TY`, `RegWait`'s `within MS {block}`) as klc's `dump-hir` does; its `?` is gone.
+- **Pending:** every SH4b4 `pending("SH4b")` site is gone. The 24 left in check.kl are `dyn`'s
+  (SH4b3); the bridge's `n_handlers`, `unported_irq` and `linux_lib` refusals are SH4b5's.
+- **Frames** (frames.py, klk-912e099 against c666bd4's klk): on the checking path `addr_of` 5,272 →
+  5,080 and `expr` 184 → 160 B; `call` 1,656 → 1,672, `block` 184 → 200, `name` 5,544 → 5,560,
+  `field` 2,248 → 2,280, `path_call_on` 2,888 → 2,920 and `stmt_inner` 1,784 → 1,976 → 1,816 B
+  (the arrow: before §1h item 49's remedy). The rest of the path is unchanged. The growth is the
+  outlined calls themselves (`block`'s is the statement's `warn_consuming`, measured without it at
+  184 B). The stack it costs, by stackmin.sh against §30's table: chain16384 31,416 → 31,160 KB,
+  deep16384 22,458 → 21,946 KB, call505 3,455 and block505 1,791 KB unchanged: no input needs more.
+- **Gates** (klc-main-4051083):
+  - The hir and sigs oracle on tests/hw, examples and the 95 other machine-using files (tests/run,
+    tests/fail, tools, tests/shim/doc/debug, the libraries; 317 inputs with their probes and
+    mutants): 0 differ in both, 0 pending wrongly; SH4b 160 pending, all `dyn`'s.
+  - The full oracle under the lock (klk-912e099): tokens, ast, modules, merged and sigs 0 differ;
+    hir 8,688 of 8,698 equal, 816,566 functions the same, 0 differ. The 10 inputs that differ, the
+    5 functions pending wrongly and the ratchet's 4 inputs with more pending d (KF3's
+    lt2w_template_itermut_dyn*, lt2w_w4_tuple_item: in no baseline yet) are the same with
+    c666bd4's klk, input by input: KF3-2's `unsafe fn` as a value (SH2c2c mirrors it), and the
+    sh2c2c and sh2d2 reviews' probes on this machine. None is SH4b4's.
+  - tests/hw `stages.py build --exe`: 62 jobs, IR and executables byte-identical 36 (4 before), 0
+    differ, klk failed 0; refused 26: check SH4b 22 (each a handler or `dyn`: SH4b5's and SH4b3's),
+    check d 4. With examples and the machine-using tests/run programs, 218 jobs: 103 identical, 0
+    differ, klc refuses and klk builds 0; refused 109 (check SH4b 98: 75 with a handler or `dyn`,
+    the other 4 the `linux_lib` refusal at klausscpu-linux, which klc refuses too).
+  - stage-edge `build --exe`: 81 IR and 75 executables identical, 0 differ, as §30 (and as
+    c666bd4's klk, including its 3 "klc refuses, klk builds", which are older).
+  - `klc test klk/main.kl`: 25 passed (`most_per_reg`'s test added). `klc fmt --check`: the
+    changed files are clean (check.kl's one old block, as before).
+- **Decided by Claude, for Graham to review:**
+  - **M1:** the machine's entries have their own table, `MachOutlined` (`Ck.mo`), beside
+    `CkOutlined`, so that the concurrent SH2c2c's edits of `CkOutlined` merge without conflict.
+  - **M2:** until SH4b5's `linux_library_uses`, a klausscpu-linux program with a library use of a
+    register Linux refuses is refused whole (`check SH4b`), even when it never calls that function.
+  - **M3:** entries on the recursive path return a plain `i64` (-1: not this case; `-1 - x`:
+    diverges), not an `Option` or a tuple (§1h item 49).
+  - **M4:** `Dev.reg.field.trigger()` and `Dev.reg.field.m()` go through `device_call` (a device's
+    name at the root of a receiver, two fields deep), so the field's value isn't read first.
+  - **M5:** frames.py's "no growth" is met as the stack table measures it, not per function: six
+    path functions grow by 16 to 32 B, `addr_of` and `expr` shrink, and no input needs more stack.
+
+### SH4b4-gap (b2b9479)
+
+912e099 built tests/fail/wait_no_handler.kl, which klc refuses: `contexts` says a `wait until` on a
+`shared` variable never ends in a program with no handler, and `contexts` was SH4b5's. b2b9479
+refused any `WaitShared` until SH4b5 (a run of the tests/fail programs with handlers, `wait until`
+or `critical` found it; §31's gates had built only the programs klc accepts). SH4b5a replaced it.
+
+## 32. SH4b5 as built: handlers and the program's rules (2026-12-14)
+
+- **The handlers** (check.kl, `handler_items` in its own `impl Ck` block after the machine's):
+  check.rs's handler part of `check`, message for message: a library for C's refusal
+  (`pass c_library handlers`), `interrupt_source`, `every_period` (`EVERY_MAX_MS` 42,949), two
+  handlers for one source, the names (`irq.Dev.name`, `every`, `every.N`) and `handler_body`
+  (`Fs.handler` set, so SH4b4's handler rules apply). A body whose source is wrong is still
+  checked, as klc does. The handlers go to `Program.handlers` (the bridge's refusals of handlers
+  go). A handler whose body is pending is a pending function, as before, and its item's label
+  gets ` pending` (its diagnostics were taken out).
+- **Hook A** prints klc's `handler` lines; hirform.py compares them all, and each handler's item
+  diagnostics (`handler interrupt D.s`, `handler every N u`, `pass c_library handlers`) unless klk's
+  is pending. oracle.py's hir line counts them.
+- **contexts.kl** (new): check.rs's `Facts` (the walk: calls, calls inside `critical`, the
+  program's `impl`s an operation may run, `user_fns`, a trait method's `impl`, heap uses, globals
+  read and written, waits on shared variables, INT_MASK writes) and `contexts` (waits that can
+  never end, INT_MASK in a handler, the heap in a handler with the chain into klc's library,
+  globals a handler and the main program share without `shared`). The pipeline runs it after the
+  checker when the checker found no error, as klc does, and its errors are printed with the
+  checker's. After mono.rs: `handler_drops`, `handler_auto_drops` (drops.rs's `emitted`, and the
+  `Drop`s automatic drops run) and `handler_lang_calls`, then printed as klc prints them.
+- **`linux_library_uses`** (SH4b5c, after the merge below): not ported at first (H3); see §32.1.
+- **Gates** (klc-main-4051083, klk da83321):
+  - hir and sigs oracle on every file with a handler, `wait until`, `critical` or a `device`
+    (731 inputs with probes and mutants): 0 differ, 0 pending wrongly, 173 handlers compared, 0
+    differ; SH4b 36 pending, all `dyn`'s.
+  - The full oracle under the lock (da83321's klk): tokens, ast, modules, merged and sigs 0
+    differ; hir 816,796 functions the same, 0 differ, 253 handlers compared, 0 differ; SH4b
+    pending 818 (1,062 at SH4b4). The 10 inputs that differ and the 5 functions pending wrongly
+    are §31's, main's (none SH4b5's). The ratchet: 7 inputs' handlers went from pending SH4b to
+    pending d (a closure or a generic trait call in the body: checked now, so pending with the
+    body's own step), and their counts in pend_baseline.txt are raised by 1 each, with a note;
+    KF3's lt2w files (§31) are left for main.
+  - tests/hw `build --exe`: 62 jobs, IR and executables identical 52 (36 at SH4b4), 0 differ,
+    refused 10 (d 8, SH4b 2: `dyn`). §31's 230-job set (machine programs, the tests/fail ones
+    among them, and examples): identical 131 (73 at SH4b4, same set), 0 differ, klc refuses and
+    klk builds 0 (1 at 912e099: the gap above); refused SH4b 3, `dyn`. tests/run, examples and
+    tests/hw: every SH4b refusal left is a file with `dyn` (§32.1 has the corrected count).
+  - The handler programs of tests/fail (`every`, `interrupt`, `wait until`, `critical`): klk's
+    stderr and exit equal klc's, byte for byte, in 28; the other 7 have `dyn` and are refused.
+    (Corrected in §32.1: my script passed a `// targets:` name such as `baremetal` to both
+    compilers as it was, so a few of the 28 were the same usage error.)
+  - Every tests/fail file (1,518), klk's exit against c666bd4's: none that klc refuses is built
+    now (3 more build, all at x86_64-linux, where klc builds them too).
+  - A 1-in-4 sample of the corpus (`stages.py build --every 4`, 1,262 jobs): 0 differ, 0 klk
+    failed.
+  - Frames (frames.py against SH4b4's): no function on the checking path changes; `check`
+    24,200 → 26,056 B and `run_cmd` 84,664 → 92,776 B (each entered once). Stack (stackmin.sh):
+    unchanged from §31. `klc test klk/main.kl`: 25 passed.
+- **Decided by Claude, for Graham to review:**
+  - **H1:** a pending function the rules would need to see refuses the program (fail closed):
+    with handlers, any function the program or a handler reaches; with `wait until` written in
+    the program's own files, any reached; with `critical` written as well, any pending function
+    of the program's. (klc's `contexts` sees every body; klk's pending ones have none.)
+  - **H2:** `contexts`'s and the after-mono rules' errors print with the checker's warnings, as
+    one list, as klc does; mono's own warnings print where klk printed them before.
+  - **H3:** `linux_library_uses` waited for SH2c2c (its six recording sites are in `name` and the
+    call paths); ported in SH4b5c (§32.1).
+  - **H4:** the walks are free functions over `(*const Hir, *Tys, *const Cx, *Facts)`, not a
+    struct of views (no struct in klk holds a writable view yet).
+
+### 32.1 The merge of main b415c6d, and SH4b5c (2026-12-14)
+
+- **The merge** (8e59019; sh4b-fix and SH2c2c): check.kl's `CkOutlined` is SH2c2c's, with
+  `mo`, `linux_lib`, `handlers_out` and `linux_calls` beside it; `path_call` loses `path_pend`
+  (SH2c2c-15) and keeps SH4b4's `device_base`/`device_call`; the machine and handler blocks come
+  before SH2c2c's `lt2_set`. pend_baseline.txt is main's (sh2c2c 594d37d, which has KF3's lt2w
+  files), with SH4b5's 7 handler inputs raised by 1. sh4b-fix's `stages.py keepgoing` called
+  `build_limit` (gone with SH4-3) and `klk build` without `--trust` (SH4-1): fixed (7ce7bc2).
+- **SH4b5c** (d391f6d): check.kl records `linux_calls` where check.rs does (a function as a value
+  in `name` and `method_value`; `assoc_call`, `method_call`, `named_call`, `generic_fn_call`), by
+  one method, `linux_call`, under Linux's MMIO only; contexts.kl's `linux_library_uses` runs
+  before `contexts`, as klc's, and the bridge's linux_lib refusal (§31's M2) goes. tests/fail's
+  hw_linux_whitelist, random_linux and uart_linux at klausscpu-linux: klc's stderr and exit, byte
+  for byte. Every program that uses `uart`, `random`, `board`, `timer`, `vga`, `sd` or `eth`
+  (tests/run, tests/hw, examples, tests/fail; 84) at klausscpu-linux: klk's stderr and exit equal
+  klc's, and its IR where klc builds, but for 6 refused for `d`.
+- **Decided by Claude, for Graham to review:**
+  - **H5:** (fail closed, as H1) a pending function of the program's, or of a library module
+    that uses a register Linux refuses, refuses a program with a `linux_lib` record: its calls
+    aren't recorded, so the taint can't be followed through it.
+- **Corrections to §32's gates:** the scans of §32 passed `// targets:` names (`x86`,
+  `baremetal`) to the compilers unmapped. Redone with stages.py's mapping on the merged head:
+  the handler programs of tests/fail, every target: 23 the same as klc's, byte for byte, and 7
+  refused, all `dyn`; every SH4b refusal in tests/run, examples, tests/hw and tests/doc (68
+  jobs) is a file with `dyn`.
+- **Gates of the merged head** (7ce7bc2's klk = d391f6d's; klc-main-4051083):
+  - The full oracle at BUILT='c', `--coverage-exit`, under the lock: tokens, ast, modules,
+    merged, sigs 0 differ; hir 8,697 of 8,698 inputs equal, 817,086 functions the same, 0 differ,
+    0 pending wrongly, 253 handlers compared, 0 differ; nothing not reached. The one input that
+    differs is the known t89 mutant (tests_fail_lts_dyn_param_free_kl_i0_t89: a `dyn` global,
+    SH4b3's), which alone makes the exit 1. The ratchet: c 0, d 11,478 against the baseline's
+    11,478: 0 newly pending, 0 inputs with more.
+  - `stages.py keepgoing`: 4 runs, 0 wrong.
+  - tests/hw `build --exe`: 52 of 62 identical (IR and executables), 0 differ, refused d 8,
+    SH4b 2 (`dyn`). The 230-job machine set: 131 identical (128 executables, 3 IR only), 0
+    differ, klc refuses and klk builds 0; refused SH4b 3 (`dyn`).
+  - Every tests/fail program (1,532 jobs, every target): klk builds 434 that klc refuses, each of
+    them built by main b415c6d's klk too (SH5's checks); against main's klk, the only programs
+    klk builds now and main's didn't are hw_linux_whitelist, random_linux and uart_linux at
+    x86_64-linux, which klc builds too.
+  - A 1-in-16 `build --exe --bparts` sample (317 jobs): 125 IR identical, 121 executables, 0
+    differ, 0 B parts differ, 0 klk failed; klc refuses and klk builds 23, all tests/fail (SH5's,
+    as above).
+  - `klc test klk/main.kl`: 25 passed. Frames against the bare merge (8e59019): `name`,
+    `method_call`, `named_call` and `generic_fn_call` +16 B each (the `linux_call`), nothing else
+    on the checking path. stackmin: chain16384 18,619 KB, deep16384 22,714 KB, call505 3,199 KB,
+    block505 1,791 KB, the same as the bare merge's (the change from §31's numbers is main's).

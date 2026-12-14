@@ -1,0 +1,1710 @@
+//! check.rs's rules for code that runs in an interrupt or `every` handler
+//! (SH4b5; check.rs's "handlers and the main program" section): `Facts`,
+//! what a function does that matters for handlers, and `contexts`, the
+//! rules over the program's functions, run after the checker. And, after
+//! monomorphization, a conservative stand-in for `handler_drops`,
+//! `handler_auto_drops` and `handler_lang_calls` (`handler_post`).
+use diag.{Span, Diag, Diags};
+use diag;
+use ast.{FnAbi};
+use ast;
+use hir.{Hir, ExprKind, Stmt};
+use hir;
+use types.{Tys, Type, View};
+use types;
+use device.{RegDef};
+use names.{Names, TraitFn};
+use check;
+use collections;
+use dynobj;
+use device;
+use wide;
+use names;
+
+/// `INT_MASK`'s address (target.rs's).
+let INT_MASK: u64 = 0xF00F_0000;
+
+/// A top-level variable's read or write.
+pub struct GUse {
+    id: i64,
+    span: Span,
+}
+
+/// A use of the heap: the operation (shown) and where.
+pub struct HeapUse {
+    op: String,
+    span: Span,
+}
+
+/// check.rs's `Facts`: the functions a function may call (directly, or as
+/// a value), its uses of the heap, its reads and writes of top-level
+/// variables, its waits on `shared` variables and writes of INT_MASK.
+pub struct Facts {
+    calls: [dyn]i64,
+    /// Calls (and function values) inside `critical`.
+    crit_calls: [dyn]i64,
+    waits: [dyn]Span,
+    mask_writes: [dyn]Span,
+    crit: i64,
+    heap: [dyn]HeapUse,
+    reads: [dyn]GUse,
+    writes: [dyn]GUse,
+    /// Has it a drop the drop half planned (a block's, an arm's, an
+    /// assignment's old value)? (`handler_post`'s.)
+    drops: bool,
+}
+
+fn new_facts() -> Facts {
+    Facts { calls: [], crit_calls: [], waits: [], mask_writes: [], crit: 0, heap: [], reads: [], writes: [], drops: false }
+}
+
+/// A vtable's slot functions (-1 for none), by its dyn type.
+pub struct VtFns {
+    dt: i64,
+    slots: [dyn]i64,
+}
+
+/// What the walk reads besides the tree: which registers are INT_MASK, the
+/// functions each top-level variable's initial value names, the vtables
+/// (after monomorphization; none before).
+pub struct Cx {
+    mask: [dyn]bool,
+    refs: [dyn][dyn]i64,
+    vt: [dyn]VtFns,
+}
+
+fn heap(x: *Facts, op: str, span: Span) {
+    x.heap.push(HeapUse { op: format(op), span: span });
+}
+
+fn call(x: *Facts, f: i64) {
+    x.calls.push(f);
+    if x.crit > 0 {
+        x.crit_calls.push(f);
+    }
+}
+
+fn ids(h: *const Hir, l: ast.List) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for i in 0..l.len {
+        out.push(h.ids[l.start + i]);
+    }
+    out
+}
+
+fn is_array(t: *Tys, ty: i64) -> bool {
+    match t.ty(ty) {
+        Type.Array(_, _) => true,
+        _ => false,
+    }
+}
+
+/// `global_root`: the top-level variable whose storage a place is part
+/// of (`g`, `g.f`, `g[i]` of an array), or -1.
+pub fn global_root(h: *const Hir, t: *Tys, p: i64) -> i64 {
+    match h.exprs[p].kind {
+        ExprKind.Global(id) => id,
+        ExprKind.Field(b, _) => global_root(h, t, b),
+        ExprKind.Index(b, _) => {
+            if is_array(t, h.exprs[b].ty) {
+                global_root(h, t, b)
+            } else {
+                -1
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// `func_refs`: the functions named as values in a constant.
+pub fn func_refs(h: *const Hir, e: i64, out: *[dyn]i64) {
+    match h.exprs[e].kind {
+        ExprKind.FuncRef(f, _) => out.push(f),
+        ExprKind.ArrayLit(xs) => {
+            for x in ids(h, xs) {
+                func_refs(h, x, out);
+            }
+        }
+        ExprKind.ArrayRepeat(x, _) => func_refs(h, x, out),
+        ExprKind.StructLit(_, vs) => {
+            for x in ids(h, vs) {
+                func_refs(h, x, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `dyn_targets`: the functions a call through a trait object of type `ty`
+/// may run in slot `slot`.
+fn dyn_targets(c: *const Cx, t: *Tys, ty: i64, slot: i64, out: *[dyn]i64) {
+    let Type.DynPtr(dt, _) = t.ty(ty) else { return };
+    for v in c.vt.iter() {
+        if v.dt == dt && slot >= 0 && slot < v.slots.len && v.slots[slot] >= 0 {
+            out.push(v.slots[slot]);
+        }
+    }
+}
+
+/// `print_targets`: the `Display` and `Debug` slots of every trait object
+/// inside a printed value of type `ty`.
+fn print_targets(c: *const Cx, t: *Tys, ty: i64, out: *[dyn]i64) {
+    if c.vt.len == 0 {
+        return;
+    }
+    var seen: [dyn]i64 = [];
+    print_go(c, t, ty, &seen, out);
+}
+
+fn print_go(c: *const Cx, t: *Tys, ty: i64, seen: *[dyn]i64, out: *[dyn]i64) {
+    for s in seen.iter() {
+        if *s == ty {
+            return;
+        }
+    }
+    seen.push(ty);
+    match t.ty(ty) {
+        Type.DynPtr(dt, _) => {
+            let sl = dynobj.slots(t, dt);
+            for k in 0..sl.len {
+                let tr = t.inst_trait(sl[k].inst);
+                if tr == types.DISPLAY || tr == types.DEBUG {
+                    dyn_targets(c, t, ty, k, out);
+                }
+            }
+        }
+        Type.Struct(id) => {
+            let n = t.structs[id].fields.len;
+            for i in 0..n {
+                let f = t.structs[id].fields[i].ty;
+                print_go(c, t, f, seen, out);
+            }
+        }
+        Type.Tagged(id) => {
+            let n = t.enums[id].variants.len;
+            for i in 0..n {
+                let fs = t.elems(t.enums[id].variants[i].fields);
+                for f in fs.iter() {
+                    print_go(c, t, *f, seen, out);
+                }
+            }
+        }
+        Type.Array(e, _) => print_go(c, t, e, seen, out),
+        Type.Dyn(e) => print_go(c, t, e, seen, out),
+        Type.Slice(e, _) => print_go(c, t, e, seen, out),
+        Type.Ptr(e, _) => print_go(c, t, e, seen, out),
+        _ => {}
+    }
+}
+
+/// types.rs's `user_fns`: the functions of the program's `impl`s of the
+/// traits `trs` an operation on a value of type `ty` may run (its parts'
+/// too; for a type parameter, every `impl`'s).
+pub fn user_fns(t: *Tys, trs: []const i64, ty: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    var any = false;
+    for im in t.traits.impls.iter() {
+        if !im.derived && !im.library && has(trs, im.trait_) {
+            any = true;
+        }
+    }
+    if !any {
+        return out;
+    }
+    var seen: [dyn]i64 = [];
+    user_go(t, trs, ty, &seen, &out);
+    out
+}
+
+fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+fn user_add(t: *Tys, i: i64, out: *[dyn]i64) {
+    let n = t.traits.impls[i].methods.len;
+    for k in 0..n {
+        let m = t.traits.impls[i].methods[k];
+        if m >= 0 {
+            out.push(m);
+        }
+    }
+    let tr = t.traits.impls[i].trait_;
+    if tr >= 0 && tr < t.traits.defs.len {
+        let nm = t.traits.defs[tr].methods.len;
+        for k in 0..nm {
+            if t.traits.defs[tr].methods[k].provided {
+                out.push(t.traits.defs[tr].methods[k].func);
+            }
+        }
+    }
+}
+
+fn user_go(t: *Tys, trs: []const i64, ty: i64, seen: *[dyn]i64, out: *[dyn]i64) {
+    for s in seen.iter() {
+        if *s == ty {
+            return;
+        }
+    }
+    seen.push(ty);
+    match t.ty(ty) {
+        Type.Param(_) => {
+            for i in 0..t.traits.impls.len {
+                if !t.traits.impls[i].derived && !t.traits.impls[i].library && has(trs, t.traits.impls[i].trait_) {
+                    user_add(t, i, out);
+                }
+            }
+        }
+        Type.Struct(id) => {
+            user_head(t, trs, ty, out);
+            let n = t.structs[id].fields.len;
+            for i in 0..n {
+                let f = t.structs[id].fields[i].ty;
+                user_go(t, trs, f, seen, out);
+            }
+        }
+        Type.Enum(_) => user_head(t, trs, ty, out),
+        Type.Tagged(id) => {
+            user_head(t, trs, ty, out);
+            let n = t.enums[id].variants.len;
+            for i in 0..n {
+                let fs = t.elems(t.enums[id].variants[i].fields);
+                for f in fs.iter() {
+                    user_go(t, trs, *f, seen, out);
+                }
+            }
+        }
+        Type.Array(e, _) => user_go(t, trs, e, seen, out),
+        Type.Dyn(e) => user_go(t, trs, e, seen, out),
+        Type.Slice(e, v) => {
+            match v {
+                View.Mut | View.Const | View.Own => user_go(t, trs, e, seen, out),
+                View.Raw => {}
+            }
+        }
+        Type.Ptr(e, v) => {
+            match v {
+                View.Mut | View.Const | View.Own => user_go(t, trs, e, seen, out),
+                View.Raw => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn user_head(t: *Tys, trs: []const i64, ty: i64, out: *[dyn]i64) {
+    for tr in trs {
+        if let Some(i) = t.user_impl_of(ty, tr) {
+            if !t.traits.impls[i].derived {
+                user_add(t, i, out);
+            }
+        }
+    }
+}
+
+fn user_op(t: *Tys, x: *Facts, trs: []const i64, ty: i64) {
+    for g in user_fns(t, trs, ty) {
+        call(x, g);
+    }
+}
+
+/// `Facts::trait_call`: a call of a trait's method, of the `impl`'s
+/// function `Self`'s type reaches, or for a type parameter every `impl`'s.
+fn trait_call(t: *Tys, x: *Facts, f: i64, targs: i64) {
+    let Some(p) = t.trait_method_of(f) else { return };
+    let tr = p.a;
+    let mi = p.b;
+    let ta = t.elems(targs);
+    if ta.len == 0 {
+        return;
+    }
+    let st = ta[0];
+    if tr == types.CLONE && !t.has_param(st) && !t.owns(st) {
+        return;
+    }
+    let lang = t.traits.lang.is_lang(tr);
+    if lang {
+        for a in ta.iter() {
+            if t.has_param(*a) {
+                return;
+            }
+        }
+    }
+    let np = t.traits.defs[tr].params.len;
+    var fns: [dyn]i64 = [];
+    if t.has_param(st) {
+        for im in t.traits.impls.iter() {
+            if im.trait_ == tr && mi < im.methods.len && im.methods[mi] >= 0 {
+                fns.push(im.methods[mi]);
+            }
+        }
+    } else if np > 0 || lang {
+        var args: [dyn]i64 = [];
+        if 1 + np <= ta.len {
+            for k in 1..1 + np {
+                args.push(ta[k]);
+            }
+        }
+        let want = t.list(args[..]);
+        if let Some(h) = t.head_of(st) {
+            for i in t.impls_of(tr, h) {
+                if t.traits.impls[i].trait_ != tr {
+                    continue;
+                }
+                let map = t.impl_map(i, st);
+                let it = t.traits.impls[i].trait_args;
+                let got = t.subst_list(it, map[..]);
+                if got == want {
+                    if mi < t.traits.impls[i].methods.len && t.traits.impls[i].methods[mi] >= 0 {
+                        fns.push(t.traits.impls[i].methods[mi]);
+                    }
+                    break;
+                }
+            }
+        }
+    } else if let Some(i) = t.impl_for(tr, st) {
+        if mi < t.traits.impls[i].methods.len && t.traits.impls[i].methods[mi] >= 0 {
+            fns.push(t.traits.impls[i].methods[mi]);
+        }
+    }
+    for g in fns.iter() {
+        call(x, *g);
+    }
+}
+
+/// `Facts::place`: a place that is written; what its index expressions
+/// read is read.
+fn place(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, p: i64) {
+    match h.exprs[p].kind {
+        ExprKind.Global(id) => x.writes.push(GUse { id: id, span: h.exprs[p].span }),
+        ExprKind.Field(b, _) => {
+            if global_root(h, t, b) >= 0 {
+                place(h, t, c, x, b);
+            } else {
+                expr(h, t, c, x, p);
+            }
+        }
+        ExprKind.Index(b, i) => {
+            if global_root(h, t, b) >= 0 {
+                place(h, t, c, x, b);
+                expr(h, t, c, x, i);
+            } else {
+                expr(h, t, c, x, p);
+            }
+        }
+        _ => expr(h, t, c, x, p),
+    }
+}
+
+/// `Facts::block`: `critical` (as the checker desugars it) counted.
+pub fn block(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, b: i64) {
+    let bl = &h.blocks[b];
+    var crit = false;
+    if bl.stmts.len > 0 {
+        if let Stmt.Let(_, v) = h.stmts[h.ids[bl.stmts.start]] {
+            if let ExprKind.IrqDisable = h.exprs[v].kind {
+                crit = true;
+            }
+        }
+    }
+    if crit {
+        x.crit += 1;
+    }
+    if bl.drops.len > 0 {
+        x.drops = true;
+    }
+    for i in 0..bl.stmts.len {
+        stmt(h, t, c, x, h.ids[bl.stmts.start + i]);
+    }
+    if let Some(e) = bl.tail {
+        expr(h, t, c, x, e);
+    }
+    if crit {
+        x.crit -= 1;
+    }
+}
+
+fn stmt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, s: i64) {
+    match h.stmts[s] {
+        Stmt.Let(_, e) => expr(h, t, c, x, e),
+        Stmt.Expr(e) => expr(h, t, c, x, e),
+        Stmt.Assign(p, v, plan) => {
+            if plan != hir.PLAN_NONE {
+                x.drops = true;
+            }
+            expr(h, t, c, x, v);
+            place(h, t, c, x, p);
+        }
+        Stmt.CompoundAssign(_, p, v) => {
+            expr(h, t, c, x, v);
+            place(h, t, c, x, p);
+            let r = global_root(h, t, p);
+            if r >= 0 {
+                x.reads.push(GUse { id: r, span: h.exprs[p].span });
+            }
+        }
+        Stmt.Defer(inner) => stmt(h, t, c, x, inner),
+    }
+}
+
+fn exprs(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, l: ast.List) {
+    for i in 0..l.len {
+        expr(h, t, c, x, h.ids[l.start + i]);
+    }
+}
+
+fn opt(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: Option<i64>) {
+    if let Some(v) = e {
+        expr(h, t, c, x, v);
+    }
+}
+
+/// `Facts::expr`.
+pub fn expr(h: *const Hir, t: *Tys, c: *const Cx, x: *Facts, e: i64) {
+    let span = h.exprs[e].span;
+    match h.exprs[e].kind {
+        ExprKind.Global(id) => {
+            x.reads.push(GUse { id: id, span: span });
+            if id < c.refs.len {
+                for f in c.refs[id].iter() {
+                    call(x, *f);
+                }
+            }
+        }
+        ExprKind.Call(f, targs, args, _) => {
+            call(x, f);
+            trait_call(t, x, f, targs);
+            exprs(h, t, c, x, args);
+        }
+        ExprKind.FuncRef(f, targs) => {
+            call(x, f);
+            trait_call(t, x, f, targs);
+        }
+        ExprKind.Equal(_, a, b) => {
+            user_op(t, x, [types.PARTIAL_EQ][..], h.exprs[a].ty);
+            expr(h, t, c, x, a);
+            expr(h, t, c, x, b);
+        }
+        ExprKind.Order(_, a, b) => {
+            user_op(t, x, [types.PARTIAL_ORD][..], h.exprs[a].ty);
+            expr(h, t, c, x, a);
+            expr(h, t, c, x, b);
+        }
+        ExprKind.Cmp(total, a, b) => {
+            let tr = if total { types.ORD } else { types.PARTIAL_ORD };
+            user_op(t, x, [tr][..], h.exprs[a].ty);
+            expr(h, t, c, x, a);
+            expr(h, t, c, x, b);
+        }
+        ExprKind.WaitShared(v) => {
+            x.waits.push(span);
+            expr(h, t, c, x, v);
+        }
+        ExprKind.WaitPoll(v) => expr(h, t, c, x, v),
+        ExprKind.RegWrite(acc, v) => {
+            if acc.reg >= 0 && acc.reg < c.mask.len && c.mask[acc.reg] {
+                x.mask_writes.push(span);
+            }
+            expr(h, t, c, x, v);
+        }
+        ExprKind.RegCompound(_, acc, v) => {
+            if acc.reg >= 0 && acc.reg < c.mask.len && c.mask[acc.reg] {
+                x.mask_writes.push(span);
+            }
+            expr(h, t, c, x, v);
+        }
+        ExprKind.Alloc(n) => {
+            heap(x, "`alloc`", span);
+            opt(h, t, c, x, n);
+        }
+        ExprKind.BoxNew(v) => {
+            heap(x, "`box`", span);
+            expr(h, t, c, x, v);
+        }
+        ExprKind.Unsize(v) => expr(h, t, c, x, v),
+        ExprKind.DynCall(_, slot, args, _) => {
+            if args.len > 0 {
+                var fs: [dyn]i64 = [];
+                dyn_targets(c, t, h.exprs[h.ids[args.start]].ty, slot, &fs);
+                for f in fs.iter() {
+                    call(x, *f);
+                }
+            }
+            exprs(h, t, c, x, args);
+        }
+        ExprKind.Free(v) => {
+            heap(x, "`free`", span);
+            expr(h, t, c, x, v);
+        }
+        ExprKind.Forget(v) => expr(h, t, c, x, v),
+        ExprKind.Temp(v, _) => expr(h, t, c, x, v),
+        ExprKind.MoveOut(v) => expr(h, t, c, x, v),
+        ExprKind.Drop(v) => {
+            let ty = h.exprs[v].ty;
+            if t.owns_heap(ty) && !t.has_param(ty) {
+                heap(x, "`drop`", span);
+            }
+            user_op(t, x, [types.DROP][..], ty);
+            expr(h, t, c, x, v);
+        }
+        ExprKind.Reserve(p, n) => {
+            heap(x, "`reserve`", span);
+            expr(h, t, c, x, p);
+            expr(h, t, c, x, n);
+        }
+        ExprKind.Append(p, args) => {
+            heap(x, "`append`", span);
+            expr(h, t, c, x, p);
+            for a in ids(h, args) {
+                user_op(t, x, [types.DEBUG, types.DISPLAY][..], h.exprs[a].ty);
+                expr(h, t, c, x, a);
+            }
+        }
+        ExprKind.AddrOf(p) => place(h, t, c, x, p),
+        ExprKind.Slice(b, lo, hi, _) => {
+            if global_root(h, t, b) >= 0 && is_array(t, h.exprs[b].ty) {
+                place(h, t, c, x, b);
+            } else {
+                expr(h, t, c, x, b);
+            }
+            opt(h, t, c, x, lo);
+            opt(h, t, c, x, hi);
+        }
+        ExprKind.Int(_) | ExprKind.Float(_) | ExprKind.Bool(_) | ExprKind.Str(_) | ExprKind.Local(_) | ExprKind.Null | ExprKind.EmptyGrowable | ExprKind.IrqDisable => {}
+        ExprKind.Continue(_, _) | ExprKind.LayoutOf(_, _, _) | ExprKind.AssocConst(_, _, _) | ExprKind.RegRead(_) => {}
+        ExprKind.Break(_, v, _) => opt(h, t, c, x, v),
+        ExprKind.Deref(v) => expr(h, t, c, x, v),
+        ExprKind.Panic(v) => expr(h, t, c, x, v),
+        ExprKind.ArrayRepeat(v, _) => expr(h, t, c, x, v),
+        ExprKind.Unary(_, v) => expr(h, t, c, x, v),
+        ExprKind.Cast(v) => expr(h, t, c, x, v),
+        ExprKind.Field(v, _) => expr(h, t, c, x, v),
+        ExprKind.Len(v) => expr(h, t, c, x, v),
+        ExprKind.Cap(v) => expr(h, t, c, x, v),
+        ExprKind.Retype(v) => expr(h, t, c, x, v),
+        ExprKind.Take(v) => expr(h, t, c, x, v),
+        ExprKind.IrqRestore(v) => expr(h, t, c, x, v),
+        ExprKind.Swap(a, b) => {
+            expr(h, t, c, x, a);
+            expr(h, t, c, x, b);
+        }
+        ExprKind.Atomic(_, p, args, _) => {
+            expr(h, t, c, x, p);
+            exprs(h, t, c, x, args);
+        }
+        ExprKind.Clone(v) => {
+            heap(x, "`clone`", span);
+            user_op(t, x, [types.CLONE][..], h.exprs[v].ty);
+            expr(h, t, c, x, v);
+        }
+        ExprKind.StructLit(_, vs) => exprs(h, t, c, x, vs),
+        ExprKind.Print(xs, to) => {
+            if let hir.PrintTo.Format = to {
+                heap(x, "`format`", span);
+            }
+            for a in ids(h, xs) {
+                let ty = h.exprs[a].ty;
+                user_op(t, x, [types.DEBUG, types.DISPLAY][..], ty);
+                var fs: [dyn]i64 = [];
+                print_targets(c, t, ty, &fs);
+                for f in fs.iter() {
+                    call(x, *f);
+                }
+                expr(h, t, c, x, a);
+            }
+        }
+        ExprKind.ArrayLit(xs) => exprs(h, t, c, x, xs),
+        ExprKind.Variant(_, _, xs) => exprs(h, t, c, x, xs),
+        ExprKind.FloatOp(_, xs) => exprs(h, t, c, x, xs),
+        ExprKind.Binary(_, l, r) => {
+            expr(h, t, c, x, l);
+            expr(h, t, c, x, r);
+        }
+        ExprKind.Index(l, r) => {
+            expr(h, t, c, x, l);
+            expr(h, t, c, x, r);
+        }
+        ExprKind.CallIndirect(f, args) => {
+            expr(h, t, c, x, f);
+            exprs(h, t, c, x, args);
+        }
+        ExprKind.If(cond, b, els) => {
+            expr(h, t, c, x, cond);
+            block(h, t, c, x, b);
+            opt(h, t, c, x, els);
+        }
+        ExprKind.While(cond, b) => {
+            expr(h, t, c, x, cond);
+            block(h, t, c, x, b);
+        }
+        ExprKind.Loop(b) => block(h, t, c, x, b),
+        ExprKind.Block(b) => block(h, t, c, x, b),
+        ExprKind.ForRange(_, lo, hi, _, b) => {
+            expr(h, t, c, x, lo);
+            expr(h, t, c, x, hi);
+            block(h, t, c, x, b);
+        }
+        ExprKind.ForEach(_, seq, b) => {
+            expr(h, t, c, x, seq);
+            block(h, t, c, x, b);
+        }
+        ExprKind.ForEachRef(_, seq, b, _) => {
+            expr(h, t, c, x, seq);
+            block(h, t, c, x, b);
+        }
+        ExprKind.Match(v, arms) => {
+            expr(h, t, c, x, v);
+            for a in ids(h, arms) {
+                if h.arms[a].drops.len > 0 {
+                    x.drops = true;
+                }
+                opt(h, t, c, x, h.arms[a].guard);
+                expr(h, t, c, x, h.arms[a].body);
+            }
+        }
+        ExprKind.Return(v, _) => opt(h, t, c, x, v),
+        ExprKind.RegWait(w) => {
+            opt(h, t, c, x, h.waits[w].old);
+            if let Some(tm) = h.waits[w].within {
+                expr(h, t, c, x, tm);
+                block(h, t, c, x, h.waits[w].within_block);
+            }
+        }
+    }
+}
+
+/// `reachable`: the functions reachable from `root` (itself included).
+pub fn reachable(facts: []const Facts, root: i64) -> [dyn]bool {
+    var seen: [dyn]bool = [];
+    for _ in 0..facts.len {
+        seen.push(false);
+    }
+    var todo: [dyn]i64 = [];
+    todo.push(root);
+    while todo.len > 0 {
+        let f = todo[todo.len - 1];
+        todo.truncate(todo.len - 1);
+        if f < 0 || f >= seen.len || seen[f] {
+            continue;
+        }
+        seen[f] = true;
+        for k in facts[f].calls.iter() {
+            todo.push(*k);
+        }
+    }
+    seen
+}
+
+fn cx_of(regs: []const RegDef, refs: [dyn][dyn]i64, vt: [dyn]VtFns) -> Cx {
+    var mask: [dyn]bool = [];
+    for i in 0..regs.len {
+        mask.push(regs[i].addr == INT_MASK);
+    }
+    Cx { mask: mask, refs: refs, vt: vt }
+}
+
+/// `jlib::shown_j` of `modules::shown_key`.
+fn shown_j(s: str) -> String {
+    var out = diag.shown_key(s);
+    out = diag.replace(out[..], "slice.rotate_in", "insert");
+    out = diag.replace(out[..], "iter.unzip_of", "unzip");
+    out
+}
+
+/// Does a file of the program's own (not klc's library) hold `word`?
+/// (Where a pending function's body, unseen, could have it.)
+fn written_in_program(ck: *const check.Ck, word: str) -> bool {
+    for f in ck.src.files.iter() {
+        let m = ck.g.mods.at(f.base as i64);
+        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
+        if !lib && diag.contains(f.text[..], word) {
+            return true;
+        }
+    }
+    false
+}
+
+/// check.rs's `contexts` on the checked program (run, as klc does, when
+/// the checker found no error and the program has a root: `main`, a test,
+/// or a library for C's `export fn`s). Its diagnostics go to `ck.diags`.
+/// Returns why it can't decide (a pending function its rules would need
+/// to see: the step), else empty.
+pub fn contexts(ck: *check.Ck) -> String {
+    let nf = ck.g.funcs.len;
+    // Every function's body by id (-1: pending, its reason in `pend`).
+    var body: [dyn]i64 = [];
+    var pend: [dyn]String = [];
+    var fname0: [dyn]String = [];
+    var fspan: [dyn]Span = [];
+    var extern_: [dyn]bool = [];
+    var export: [dyn]bool = [];
+    for d in ck.funcs.iter() {
+        while body.len <= d.id {
+            body.push(-1);
+            pend.push(format("d"));
+            fname0.push([]);
+            fspan.push(Span { lo: 0, hi: 0 });
+            extern_.push(false);
+            export.push(false);
+        }
+        match d.func {
+            Some(f) => {
+                body[d.id] = f.body;
+                pend[d.id] = [];
+                fname0[d.id] = f.name.clone();
+                fspan[d.id] = f.span;
+                extern_[d.id] = f.is_extern();
+                export[d.id] = match f.abi {
+                    FnAbi.Export(_) => true,
+                    _ => false,
+                };
+            }
+            None => {
+                pend[d.id] = d.pend.clone();
+                if d.id < nf {
+                    fspan[d.id] = ck.g.funcs[d.id].span;
+                    extern_[d.id] = match ck.g.funcs[d.id].abi {
+                        FnAbi.Extern(_) => true,
+                        _ => false,
+                    };
+                    export[d.id] = match ck.g.funcs[d.id].abi {
+                        FnAbi.Export(_) => true,
+                        _ => false,
+                    };
+                }
+            }
+        }
+    }
+    let n = body.len;
+    // The roots: `main`, the tests, a library for C's exports.
+    var roots: [dyn]i64 = [];
+    if let Some(m) = ck.g.main {
+        roots.push(m);
+    }
+    for f in 0..nf {
+        if ck.g.funcs[f].test {
+            roots.push(f);
+        }
+    }
+    if ck.opts.c_library {
+        for f in 0..nf {
+            if let FnAbi.Export(_) = ck.g.funcs[f].abi {
+                roots.push(f);
+            }
+        }
+    }
+    if roots.len == 0 {
+        return [];
+    }
+    // (A top-level variable left pending: the bridge refuses the program.)
+    for gl in ck.globals_out.iter() {
+        if gl.is_none() {
+            return [];
+        }
+    }
+    let h = take(&ck.hir);
+    var refs: [dyn][dyn]i64 = [];
+    for gl in ck.globals_out.iter() {
+        var v: [dyn]i64 = [];
+        if let Some(g) = *gl {
+            func_refs(&h, g.init, &v);
+        }
+        refs.push(v);
+    }
+    let c = cx_of(ck.g.regs[..], refs, []);
+    var facts: [dyn]Facts = [];
+    for f in 0..n {
+        var x = new_facts();
+        if body[f] >= 0 {
+            block(&h, &ck.g.tys, &c, &x, body[f]);
+        }
+        facts.push(x);
+    }
+    ck.hir = h;
+    var exports: [dyn]i64 = [];
+    for f in 0..n {
+        if export[f] {
+            exports.push(f);
+        }
+    }
+    for f in 0..n {
+        var ext = false;
+        for k in facts[f].calls.iter() {
+            if *k >= 0 && *k < n && extern_[*k] {
+                ext = true;
+            }
+        }
+        if ext {
+            for e in exports.iter() {
+                facts[f].calls.push(*e);
+            }
+        }
+        var cext = false;
+        for k in facts[f].crit_calls.iter() {
+            if *k >= 0 && *k < n && extern_[*k] {
+                cext = true;
+            }
+        }
+        if cext {
+            for e in exports.iter() {
+                facts[f].crit_calls.push(*e);
+            }
+        }
+    }
+    var in_main: [dyn]bool = [];
+    for _ in 0..n {
+        in_main.push(false);
+    }
+    for r in roots.iter() {
+        let seen = reachable(facts[..], *r);
+        for f in 0..n {
+            in_main[f] = in_main[f] || seen[f];
+        }
+    }
+    let hs = ck.handlers_out.len;
+    var in_hs: [dyn][dyn]bool = [];
+    for k in 0..hs {
+        in_hs.push(reachable(facts[..], ck.handlers_out[k].h.func));
+    }
+    // A pending function the rules would need to see: refused (fail
+    // closed). With handlers, any the program or a handler reaches; with
+    // a `wait until` written, any reached (its waits), or any at all with
+    // `critical` written too (its calls inside `critical`).
+    let waits = written_in_program(ck, "wait until");
+    let crits = waits && written_in_program(ck, "critical");
+    for f in 0..n {
+        if body[f] >= 0 {
+            continue;
+        }
+        var used = in_main[f];
+        for k in 0..hs {
+            used = used || in_hs[k][f];
+        }
+        let m = ck.g.mods.at(fspan[f].lo as i64);
+        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
+        if (used && (hs > 0 || waits)) || (crits && !lib) {
+            return pend[f].clone();
+        }
+    }
+    var fnames: [dyn]String = [];
+    for f in 0..n {
+        fnames.push(fname_of(ck, f, fname0[f][..]));
+    }
+    var waits_reported: [dyn]u32 = [];
+    if hs == 0 {
+        for f in 0..n {
+            if in_main[f] {
+                deadlock(ck, facts[..], &waits_reported, f, "the program has no interrupt handler or `every` to change it", None, fnames[f][..], has(exports[..], f));
+            }
+        }
+    }
+    for k in 0..hs {
+        let hf = ck.handlers_out[k].h.func;
+        let hspan = ck.handlers_out[k].span;
+        let what = ck.handlers_out[k].what.clone();
+        let why = format("it is called from ", what, ", which runs with interrupts off");
+        for f in 0..n {
+            if in_hs[k][f] && f != hf {
+                deadlock(ck, facts[..], &waits_reported, f, why[..], Some(hspan), fnames[f][..], has(exports[..], f));
+            }
+        }
+        for f in 0..n {
+            if in_hs[k][f] {
+                for sp in facts[f].mask_writes.iter() {
+                    ck.diags.push(Diag.error(*sp, format(what, " (or code it calls) can't change INT_MASK"))
+                        .note(None, format("`iret` restores the mask the interrupt found, so the write would be undone"))
+                        .note(None, format("mask the source from the main program, or turn the interrupt off at its device")));
+                }
+            }
+        }
+    }
+    for f in 0..n {
+        let cc = copy_ids(facts[f].crit_calls[..]);
+        for callee in cc.iter() {
+            let r = reachable(facts[..], *callee);
+            for k in 0..n {
+                if r[k] {
+                    deadlock(ck, facts[..], &waits_reported, k, "it is called inside `critical`, where interrupts are off", None, fnames[k][..], has(exports[..], k));
+                }
+            }
+        }
+    }
+    var reported: [dyn]u32 = [];
+    for k in 0..hs {
+        let hf = ck.handlers_out[k].h.func;
+        let hspan = ck.handlers_out[k].span;
+        let what = ck.handlers_out[k].what.clone();
+        let why = match ck.handlers_out[k].h.kind {
+            hir.HandlerKind.Every(_) => "under Linux it runs in a signal handler, where malloc isn't safe; on bare metal it interrupts the program, which may be inside malloc",
+            hir.HandlerKind.Interrupt(_) => "it may interrupt the program inside malloc",
+        };
+        // (Who first calls each function from the handler.)
+        var parent: [dyn]i64 = [];
+        var seen: [dyn]bool = [];
+        for _ in 0..n {
+            parent.push(-1);
+            seen.push(false);
+        }
+        var todo: [dyn]i64 = [];
+        todo.push(hf);
+        seen[hf] = true;
+        var qi = 0;
+        while qi < todo.len {
+            let cf = todo[qi];
+            qi += 1;
+            for kk in facts[cf].calls.iter() {
+                let q = *kk;
+                if q >= 0 && q < n && !seen[q] {
+                    seen[q] = true;
+                    parent[q] = cf;
+                    todo.push(q);
+                }
+            }
+        }
+        var lib_told: [dyn]i64 = [];
+        for f in 0..n {
+            if !in_hs[k][f] {
+                continue;
+            }
+            for hu in facts[f].heap.iter() {
+                if has_u32(reported[..], hu.span.lo) {
+                    continue;
+                }
+                reported.push(hu.span.lo);
+                let m = ck.g.mods.at(fspan[f].lo as i64);
+                let in_lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
+                if f != hf && in_lib && parent[f] >= 0 {
+                    if has(lib_told[..], f) {
+                        continue;
+                    }
+                    lib_told.push(f);
+                    var d = Diag.error(hspan, format(what, " reaches ", hu.op, " (the heap) in `", shown_j(fnames[f][..]), "`, klc's library")).note(Some(hu.span), format("it is here"));
+                    var kq = f;
+                    while parent[kq] >= 0 {
+                        let cq = parent[kq];
+                        let by = if cq == hf { what.clone() } else { format("`", shown_j(fnames[cq][..]), "`") };
+                        d = d.note(None, format("`", shown_j(fnames[kq][..]), "` is called from ", by));
+                        kq = cq;
+                    }
+                    ck.diags.push(d.note(None, format("the heap isn't safe there: ", why)));
+                    continue;
+                }
+                var d = Diag.error(hu.span, format(hu.op, " can't be used in an interrupt or `every` handler, or in code it calls")).note(None, format("the heap isn't safe there: ", why));
+                if f != hf {
+                    d = d.note(Some(hspan), format("`", fnames[f], "` is called from ", what, via_c(has(exports[..], f))));
+                }
+                ck.diags.push(d);
+            }
+        }
+        for gk in 0..ck.globals_out.len {
+            let Some(glr) = ck.globals_out[gk] else { continue };
+            if !glr.mutable || glr.shared || glr.extern_ {
+                continue;
+            }
+            let gname = glr.name.clone();
+            let hr = first(facts[..], in_hs[k][..], gk, false);
+            let hw = first(facts[..], in_hs[k][..], gk, true);
+            let mr = first(facts[..], in_main[..], gk, false);
+            let mw = first(facts[..], in_main[..], gk, true);
+            let h_any = if hr.is_some() { hr } else { hw };
+            let m_any = if mr.is_some() { mr } else { mw };
+            var at = Span { lo: 0, hi: 0 };
+            var other = Span { lo: 0, hi: 0 };
+            var how = "";
+            if h_any.is_some() && mw.is_some() {
+                at = match hw {
+                    Some(s) => s,
+                    None => h_any.unwrap(),
+                };
+                other = mw.unwrap();
+                how = "written";
+            } else if hw.is_some() && m_any.is_some() && mw.is_none() {
+                at = hw.unwrap();
+                other = m_any.unwrap();
+                how = "used";
+            } else {
+                continue;
+            }
+            let name = written(ck, gname[..], at.lo as i64);
+            let dot = diag.find_from(gname[..], ".", 0);
+            let decl = if dot >= 0 { format(gname[dot + 1..]) } else { gname.clone() };
+            let gspan = ck.g.globals[gk].span;
+            let d = Diag.error(at, format("`", name, "` is used by ", what, " and ", how, " by the main program, so it must be `shared`"))
+                .note(Some(other), format("the main program's ", if how == "written" { "write" } else { "use" }))
+                .note(Some(gspan), format("declare it `shared var ", decl, "`, so that every access reads or writes memory"));
+            ck.diags.push(d);
+        }
+    }
+    []
+}
+
+fn copy_ids(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs {
+        out.push(x);
+    }
+    out
+}
+
+fn has_u32(xs: []const u32, x: u32) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+fn via_c(export: bool) -> str {
+    if export { " (perhaps through C, which may call any `export fn` while it runs)" } else { "" }
+}
+
+/// The first access (a write if `write`) to global `k` among the
+/// functions `reach` marks (the least `lo`; the first of equals).
+fn first(facts: []const Facts, reach: []const bool, k: i64, write: bool) -> Option<Span> {
+    var best: Option<Span> = None;
+    for f in 0..reach.len {
+        if !reach[f] {
+            continue;
+        }
+        let m = if write { facts[f].writes.len } else { facts[f].reads.len };
+        for i in 0..m {
+            let u = if write { facts[f].writes[i] } else { facts[f].reads[i] };
+            if u.id != k {
+                continue;
+            }
+            let better = match best {
+                Some(b) => u.span.lo < b.lo,
+                None => true,
+            };
+            if better {
+                best = Some(u.span);
+            }
+        }
+    }
+    best
+}
+
+/// `deadlock`: each `wait until` on shared variables in `f`, once.
+fn deadlock(ck: *check.Ck, facts: []const Facts, done: *[dyn]u32, f: i64, why: str, at: Option<Span>, fname: str, export: bool) {
+    for sp in facts[f].waits.iter() {
+        if has_u32(done[..], sp.lo) {
+            continue;
+        }
+        done.push(sp.lo);
+        var d = Diag.error(*sp, format("this `wait until` can never end: it waits for a `shared` variable, but ", why))
+            .note(None, format("only an interrupt handler (or `every`) can change the variable, and none can run there"));
+        if let Some(a) = at {
+            d = d.note(Some(a), format("`", fname, "` is called here", via_c(export)));
+        }
+        ck.diags.push(d);
+    }
+}
+
+/// `contexts`'s `fname`: a trait `impl`'s method by the name users see
+/// (`Square.area`), others by their function's name.
+fn fname_of(ck: *check.Ck, f: i64, name: str) -> String {
+    if f < ck.g.funcs.len {
+        if let Some(tf) = ck.g.funcs[f].trait_fn {
+            match tf {
+                TraitFn.Impl(i, mi) => {
+                    if i >= 0 && i < ck.g.tys.traits.impls.len && ck.g.tys.traits.impls[i].trait_ >= 0 {
+                        let tr = ck.g.tys.traits.impls[i].trait_;
+                        let m = if mi >= 0 && mi < ck.g.tys.traits.defs[tr].methods.len { ck.g.tys.traits.defs[tr].methods[mi].name.clone() } else { format("?") };
+                        let ty = ck.g.tys.traits.impls[i].ty;
+                        let shown = ck.g.tys.show(ty);
+                        return format(shown, ".", m);
+                    }
+                    let key = ck.g.funcs[f].key.clone();
+                    let j = last_colons(key[..]);
+                    return if j >= 0 { format(key[j + 2..]) } else { key };
+                }
+                TraitFn.Decl(_, _) => {
+                    let s = hir.shown(ck.g.funcs[f].key[..]);
+                    return diag.shown_key(s[..]);
+                }
+            }
+        }
+    }
+    format(name)
+}
+
+fn last_colons(s: str) -> i64 {
+    var at = -1;
+    var i = 0;
+    while i + 1 < s.len {
+        if s[i] == ':' && s[i + 1] == ':' {
+            at = i;
+        }
+        i += 1;
+    }
+    at
+}
+
+/// modules.rs's `written`: a top-level item's key as code at `pos` writes
+/// it (its name in its own module, or where a `use` brings it in).
+fn written(ck: *const check.Ck, key: str, pos: i64) -> String {
+    let m = ck.g.mods.at(pos);
+    let Some(id) = ck.g.sy.find(key) else { return format(key) };
+    let Some(it) = ck.g.mods.items.get(&id) else { return format(key) };
+    let name = it.name;
+    var mine = it.module == m;
+    if !mine && m >= 0 && m < ck.g.mods.imports.len {
+        if let Some(im) = ck.g.mods.imports[m].get(&name) {
+            mine = im.key == id;
+        }
+    }
+    if mine {
+        return format(ck.g.sy.text(name));
+    }
+    format(key)
+}
+
+/// A handler's place and name for messages (check.rs's `handler_info`),
+/// by its index in `Program.handlers`.
+pub struct HInfo {
+    span: Span,
+    what: String,
+}
+
+fn post_cx(p: *hir.Program, h: *const Hir) -> Cx {
+    var vt: [dyn]VtFns = [];
+    for v in p.vtables.iter() {
+        var sl: [dyn]i64 = [];
+        for s in v.slots.iter() {
+            let f = match *s {
+                Some(hir.SlotFn.Direct(f)) => f,
+                Some(hir.SlotFn.ByValue(f)) => f,
+                Some(hir.SlotFn.CopyThen(f)) => f,
+                Some(hir.SlotFn.NoRecv(f, _)) => f,
+                Some(hir.SlotFn.OnceRef(f)) => f,
+                _ => -1,
+            };
+            sl.push(f);
+        }
+        vt.push(VtFns { dt: v.dt, slots: sl });
+    }
+    var refs: [dyn][dyn]i64 = [];
+    for gl in p.globals.iter() {
+        var v: [dyn]i64 = [];
+        func_refs(h, gl.init, &v);
+        refs.push(v);
+    }
+    cx_of(p.regs[..], refs, vt)
+}
+
+/// `own::walk_block`'s expressions, in its order (each before its
+/// children).
+fn walk_block(h: *const Hir, b: i64, out: *[dyn]i64) {
+    let bl = &h.blocks[b];
+    for i in 0..bl.stmts.len {
+        walk_stmt(h, h.ids[bl.stmts.start + i], out);
+    }
+    if let Some(t) = bl.tail {
+        walk_expr(h, t, out);
+    }
+}
+
+fn walk_stmt(h: *const Hir, s: i64, out: *[dyn]i64) {
+    match h.stmts[s] {
+        Stmt.Let(_, x) => walk_expr(h, x, out),
+        Stmt.Expr(x) => walk_expr(h, x, out),
+        Stmt.Assign(p, x, _) => {
+            walk_expr(h, x, out);
+            walk_expr(h, p, out);
+        }
+        Stmt.CompoundAssign(_, p, x) => {
+            walk_expr(h, x, out);
+            walk_expr(h, p, out);
+        }
+        Stmt.Defer(inner) => walk_stmt(h, inner, out),
+    }
+}
+
+fn walk_expr(h: *const Hir, e: i64, out: *[dyn]i64) {
+    out.push(e);
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if blk[i] {
+            walk_block(h, kids[i], out);
+        } else {
+            walk_expr(h, kids[i], out);
+        }
+    }
+}
+
+/// The functions a handler's walk goes on to from expression `e`: a call
+/// or function value, a call through a trait object, a print's vtable
+/// slots.
+fn callees(h: *const Hir, t: *Tys, c: *const Cx, e: i64, out: *[dyn]i64) {
+    match h.exprs[e].kind {
+        ExprKind.Call(g, _, _, _) => out.push(g),
+        ExprKind.FuncRef(g, _) => out.push(g),
+        ExprKind.DynCall(_, slot, args, _) => {
+            if args.len > 0 {
+                dyn_targets(c, t, h.exprs[h.ids[args.start]].ty, slot, out);
+            }
+        }
+        ExprKind.Print(xs, _) => {
+            for x in ids(h, xs) {
+                print_targets(c, t, h.exprs[x].ty, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A drop the drop half emitted (drops.rs's `emitted`): the type, where,
+/// and what it is, for a message.
+pub struct Emitted {
+    ty: i64,
+    span: Span,
+    desc: String,
+}
+
+fn emit_local(f: *const hir.Func, id: i64, at: str, out: *[dyn]Emitted) {
+    let l = &f.locals[id];
+    let name = if diag.starts_with(l.name[..], "self$") {
+        format("a method's temporary receiver")
+    } else if l.name == "lent$" {
+        format("a temporary an `if`, `match` or block lends its value from")
+    } else {
+        format("`", l.name, "`")
+    };
+    out.push(Emitted { ty: l.ty, span: l.span, desc: format(name, " ", at) });
+}
+
+fn emit_block(h: *const Hir, f: *const hir.Func, b: i64, out: *[dyn]Emitted) {
+    let bl = &h.blocks[b];
+    for sd in bl.drops.iter() {
+        let at = if sd.drop.temp { "at the end of its statement" } else { "at the end of its block" };
+        emit_local(f, sd.drop.local, at, out);
+    }
+    for i in 0..bl.stmts.len {
+        var s = h.ids[bl.stmts.start + i];
+        while let Stmt.Defer(inner) = h.stmts[s] {
+            s = inner;
+        }
+        if let Stmt.Assign(p, _, plan) = h.stmts[s] {
+            if plan != hir.PLAN_NONE {
+                out.push(Emitted { ty: h.exprs[p].ty, span: h.exprs[p].span, desc: format("the old value here, which this assignment replaces") });
+            }
+        }
+    }
+}
+
+/// drops.rs's `emitted`: every drop the drop half emitted in `f`.
+pub fn emitted(h: *const Hir, f: *const hir.Func) -> [dyn]Emitted {
+    var out: [dyn]Emitted = [];
+    for sd in f.param_drops.iter() {
+        emit_local(f, sd.local, "when the function returns", &out);
+    }
+    emit_block(h, f, f.body, &out);
+    var xs: [dyn]i64 = [];
+    walk_block(h, f.body, &xs);
+    for e in xs.iter() {
+        match h.exprs[*e].kind {
+            ExprKind.Block(b) => emit_block(h, f, b, &out),
+            ExprKind.Loop(b) => emit_block(h, f, b, &out),
+            ExprKind.While(_, b) => emit_block(h, f, b, &out),
+            ExprKind.ForRange(_, _, _, _, b) => emit_block(h, f, b, &out),
+            ExprKind.ForEach(_, _, b) => emit_block(h, f, b, &out),
+            ExprKind.ForEachRef(_, _, b, _) => emit_block(h, f, b, &out),
+            ExprKind.If(_, b, _) => emit_block(h, f, b, &out),
+            ExprKind.RegWait(w) => {
+                if h.waits[w].within.is_some() {
+                    emit_block(h, f, h.waits[w].within_block, &out);
+                }
+            }
+            ExprKind.Match(sx, arms) => {
+                for a in ids(h, arms) {
+                    for sd in h.arms[a].drops.iter() {
+                        emit_local(f, sd.local, "at the end of its `match` arm", &out);
+                    }
+                    if h.arms[a].rest != hir.PLAN_NONE {
+                        out.push(Emitted { ty: h.exprs[sx].ty, span: h.exprs[h.arms[a].body].span, desc: format("what this arm leaves of the value it matched, at the arm's end") });
+                    }
+                }
+            }
+            ExprKind.Temp(x, _) => out.push(Emitted { ty: h.exprs[x].ty, span: h.exprs[x].span, desc: format("this temporary at the end of its statement") }),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn new_seen(n: i64) -> [dyn]bool {
+    var seen: [dyn]bool = [];
+    for _ in 0..n {
+        seen.push(false);
+    }
+    seen
+}
+
+/// check.rs's `handler_drops`: `drop` in a handler's instances frees
+/// memory where the instance's type owns it.
+fn handler_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
+    for k in 0..p.handlers.len {
+        let n = p.funcs.len;
+        var seen = new_seen(n);
+        var todo: [dyn]i64 = [];
+        todo.push(p.handlers[k].func);
+        var reported = false;
+        while todo.len > 0 {
+            let f = todo[todo.len - 1];
+            todo.truncate(todo.len - 1);
+            if f < 0 || f >= n || seen[f] {
+                continue;
+            }
+            seen[f] = true;
+            let generic = p.funcs[f].inst.is_some();
+            var xs: [dyn]i64 = [];
+            walk_block(h, p.funcs[f].body, &xs);
+            for e in xs.iter() {
+                callees(h, &p.tys, c, *e, &todo);
+                if let ExprKind.Drop(x) = h.exprs[*e].kind {
+                    let ty = h.exprs[x].ty;
+                    if generic && !reported && p.tys.owns_heap(ty) {
+                        reported = true;
+                        let shown = p.tys.type_name(ty, types.Form.Shown);
+                        let fs = p.fn_shown(f);
+                        out.push(Diag.error(info[k].span, format(info[k].what, " drops ", types.a_code(shown[..]), " here, through generic code, and that frees memory"))
+                            .note(Some(h.exprs[*e].span), format("`drop` of ", types.a_code(shown[..]), " is in `", fs, "`"))
+                            .note(None, format("the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc")));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A function the walk reaches, and the drop that runs it (`by`: its
+/// description and where; none for a call).
+struct ByAt {
+    f: i64,
+    by: bool,
+    desc: String,
+    span: Span,
+}
+
+/// check.rs's `handler_auto_drops`: an automatic drop in code a handler
+/// runs that frees memory, and the heap use of the `Drop`s they run.
+fn handler_auto_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
+    var mi = -1;
+    if types.DROP < p.tys.traits.defs.len {
+        let nm = p.tys.traits.defs[types.DROP].methods.len;
+        for j in 0..nm {
+            if mi < 0 && p.tys.traits.defs[types.DROP].methods[j].name == "drop" {
+                mi = j;
+            }
+        }
+    }
+    for k in 0..p.handlers.len {
+        let root = p.handlers[k].func;
+        let what = info[k].what.clone();
+        let hspan = info[k].span;
+        let n = p.funcs.len;
+        var seen = new_seen(n);
+        var todo: [dyn]ByAt = [];
+        todo.push(ByAt { f: root, by: false, desc: [], span: Span { lo: 0, hi: 0 } });
+        var reported = false;
+        while todo.len > 0 {
+            let it = todo.pop().unwrap();
+            let f = it.f;
+            if f < 0 || f >= n || seen[f] {
+                continue;
+            }
+            seen[f] = true;
+            var xs: [dyn]i64 = [];
+            walk_block(h, p.funcs[f].body, &xs);
+            for e in xs.iter() {
+                var cs: [dyn]i64 = [];
+                callees(h, &p.tys, c, *e, &cs);
+                for g in cs.iter() {
+                    todo.push(ByAt { f: *g, by: it.by, desc: it.desc.clone(), span: it.span });
+                }
+            }
+            let em = emitted(h, &p.funcs[f]);
+            for d in em.iter() {
+                if !reported && p.tys.owns_heap(d.ty) {
+                    reported = true;
+                    let shown = p.tys.type_name(d.ty, types.Form.Shown);
+                    var dg = Diag.error(d.span, format(what, " drops ", d.desc, " (", types.a_code(shown[..]), "), and that frees memory"));
+                    if f != root {
+                        let fs = p.fn_shown(f);
+                        dg = dg.note(Some(hspan), format("`", fs, "` is called from ", what));
+                    }
+                    out.push(dg.note(None, format("the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc"))
+                        .help(format("give the value up with `forget(...)`, or keep it out of the handler (a `shared` variable the main program empties)")));
+                }
+                // The `Drop`s it runs: their code runs in the handler.
+                if mi < 0 {
+                    continue;
+                }
+                var parts: [dyn]i64 = [];
+                parts.push(d.ty);
+                var done: [dyn]i64 = [];
+                while parts.len > 0 {
+                    let t = parts.pop().unwrap();
+                    if has(done[..], t) {
+                        continue;
+                    }
+                    done.push(t);
+                    let key = hir.ImplFnKey { tr: types.DROP, m: mi, ty: t };
+                    if let Some(g) = p.impl_fns.get(&key) {
+                        todo.push(ByAt { f: *g, by: true, desc: d.desc.clone(), span: d.span });
+                    }
+                    match p.tys.ty(t) {
+                        Type.Struct(id) => {
+                            let nf = p.tys.structs[id].fields.len;
+                            for i in 0..nf {
+                                parts.push(p.tys.structs[id].fields[i].ty);
+                            }
+                        }
+                        Type.Tagged(id) => {
+                            let nv = p.tys.enums[id].variants.len;
+                            for i in 0..nv {
+                                let vf = p.tys.elems(p.tys.enums[id].variants[i].fields);
+                                for x in vf.iter() {
+                                    parts.push(*x);
+                                }
+                            }
+                        }
+                        Type.Array(e, _) => parts.push(e),
+                        Type.Dyn(e) => parts.push(e),
+                        Type.Slice(e, View.Own) => parts.push(e),
+                        Type.Ptr(e, View.Own) => parts.push(e),
+                        _ => {}
+                    }
+                }
+            }
+            // A `Drop` reached through an automatic drop only: its heap use.
+            if it.by && !reported {
+                for e in xs.iter() {
+                    let op = match h.exprs[*e].kind {
+                        ExprKind.Append(_, _) => "`append`",
+                        ExprKind.Reserve(_, _) => "`reserve`",
+                        ExprKind.Print(_, hir.PrintTo.Format) => "`format`",
+                        ExprKind.Alloc(_) => "`alloc`",
+                        ExprKind.BoxNew(_) => "`box`",
+                        ExprKind.Free(_) => "`free`",
+                        ExprKind.Clone(x) => if p.tys.owns_heap(h.exprs[x].ty) { "`clone`" } else { "" },
+                        ExprKind.Drop(x) => if p.tys.owns_heap(h.exprs[x].ty) { "`drop`" } else { "" },
+                        _ => "",
+                    };
+                    if op.len > 0 && !reported {
+                        reported = true;
+                        let fs = p.fn_shown(f);
+                        out.push(Diag.error(h.exprs[*e].span, format(op, " can't be used in an interrupt or `every` handler, or in code it calls"))
+                            .note(Some(it.span), format("`", fs, "` runs here, dropping ", it.desc, ", in ", what))
+                            .note(None, format("the heap isn't safe there: it may interrupt the program inside malloc")));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// check.rs's `handler_lang_calls`: heap use (but `drop`) or a wait in
+/// any function a handler reaches after monomorphization (calls of I's
+/// traits on type parameters, which `contexts` skipped).
+fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
+    for k in 0..p.handlers.len {
+        let root = p.handlers[k].func;
+        let n = p.funcs.len;
+        var from: [dyn]i64 = [];
+        for _ in 0..n {
+            from.push(-1);
+        }
+        var seen = new_seen(n);
+        var todo: [dyn]i64 = [];
+        todo.push(root);
+        seen[root] = true;
+        var qi = 0;
+        while qi < todo.len {
+            let f = todo[qi];
+            qi += 1;
+            var x = new_facts();
+            block(h, &p.tys, c, &x, p.funcs[f].body);
+            var desc: String = [];
+            var sp = Span { lo: 0, hi: 0 };
+            for hu in x.heap.iter() {
+                if desc.len == 0 && hu.op != "`drop`" {
+                    desc = format(hu.op, " (the heap)");
+                    sp = hu.span;
+                }
+            }
+            if desc.len == 0 && x.waits.len > 0 {
+                desc = format("a wait");
+                sp = x.waits[0];
+            }
+            if desc.len > 0 {
+                let fs = p.fn_shown(f);
+                var dg = Diag.error(info[k].span, format(info[k].what, " reaches ", desc, " in `", fs, "`, through a trait's operation")).note(Some(sp), format("it is here"));
+                var kq = f;
+                var m = 0;
+                while from[kq] >= 0 {
+                    let cq = from[kq];
+                    let a = p.fn_shown(kq);
+                    let b = p.fn_shown(cq);
+                    dg = dg.note(None, format("`", a, "` is called from `", b, "`"));
+                    kq = cq;
+                    m += 1;
+                    if m > 8 {
+                        break;
+                    }
+                }
+                out.push(dg.note(None, format("the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc")));
+                break;
+            }
+            for g in x.calls.iter() {
+                let q = *g;
+                if q >= 0 && q < n && !seen[q] {
+                    seen[q] = true;
+                    from[q] = f;
+                    todo.push(q);
+                }
+            }
+        }
+    }
+}
+
+/// check.rs's handlers' rules after monomorphization: `handler_drops`,
+/// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`.
+/// Their diagnostics go to `out`.
+pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
+    if p.handlers.len == 0 {
+        return;
+    }
+    let h = take(&p.hir);
+    let c = post_cx(p, &h);
+    handler_drops(p, &h, &c, info, out);
+    handler_auto_drops(p, &h, &c, info, out);
+    if !out.has_errors() {
+        handler_lang_calls(p, &h, &c, info, out);
+    }
+    p.hir = h;
+}
+
+/// check.rs's `linux_library_uses`: under Linux, a function of klc's
+/// libraries that uses a register Linux doesn't allow (directly, or
+/// through the library's other functions) is an error where the
+/// program's code calls it. Its diagnostics go to `ck.diags`. Returns why
+/// it can't decide (a pending function whose calls it would need: the
+/// step), else empty.
+pub fn linux_library_uses(ck: *check.Ck) -> String {
+    if ck.linux_lib.len == 0 {
+        return [];
+    }
+    let nf = ck.g.funcs.len;
+    // (A pending function's calls aren't recorded: one of the program's,
+    // or of a library module that uses such a register, refuses.)
+    var direct_mods: [dyn]i64 = [];
+    for u in ck.linux_lib.iter() {
+        if u.func < nf {
+            direct_mods.push(ck.g.mods.at(ck.g.funcs[u.func].span.lo as i64));
+        }
+    }
+    for d in ck.funcs.iter() {
+        if d.func.is_some() {
+            continue;
+        }
+        if d.id >= nf {
+            return d.pend.clone();
+        }
+        let m = ck.g.mods.at(ck.g.funcs[d.id].span.lo as i64);
+        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
+        if !lib || has(direct_mods[..], m) {
+            return d.pend.clone();
+        }
+    }
+    // Each tainted function: the register and where it is used.
+    var tf: [dyn]i64 = [];
+    var tr: [dyn]i64 = [];
+    var ts: [dyn]Span = [];
+    for u in ck.linux_lib.iter() {
+        if !has(tf[..], u.func) {
+            tf.push(u.func);
+            tr.push(u.reg);
+            ts.push(u.span);
+        }
+    }
+    var more = true;
+    while more {
+        more = false;
+        for k in 0..ck.linux_calls.len {
+            let lc = ck.linux_calls[k];
+            let Some(c) = lc.caller else { continue };
+            let t = index_of(tf[..], lc.callee);
+            if t >= 0 && in_library(ck, lc.span) && !has(tf[..], c) {
+                tf.push(c);
+                tr.push(tr[t]);
+                ts.push(ts[t]);
+                more = true;
+            }
+        }
+    }
+    var allowed: [dyn]String = [];
+    for i in 0..ck.g.regs.len {
+        if ck.g.regs[i].linux {
+            allowed.push(ck.g.regs[i].full_name.clone());
+        }
+    }
+    // The program's calls of tainted functions, by place (stable).
+    var sites: [dyn]i64 = [];
+    for k in 0..ck.linux_calls.len {
+        let lc = ck.linux_calls[k];
+        if has(tf[..], lc.callee) && !in_library(ck, lc.span) {
+            var j = sites.len;
+            sites.push(k);
+            while j > 0 && ck.linux_calls[sites[j - 1]].span.lo > lc.span.lo {
+                sites[j] = sites[j - 1];
+                j -= 1;
+            }
+            sites[j] = k;
+        }
+    }
+    var reported: [dyn]i64 = [];
+    for k in sites.iter() {
+        let lc = ck.linux_calls[*k];
+        if has(reported[..], lc.callee) {
+            continue;
+        }
+        reported.push(lc.callee);
+        let t = index_of(tf[..], lc.callee);
+        let r = tr[t];
+        let at = ts[t];
+        let name = hir.shown(ck.g.funcs[lc.callee].key[..]);
+        let dot = diag.find_from(name[..], ".", 0);
+        let lib = if dot >= 0 { format(name[..dot]) } else { name.clone() };
+        let full = ck.g.regs[r].full_name.clone();
+        let hex = device.hex_upper(wide.Wide.of(ck.g.regs[r].addr));
+        var d = Diag.error(lc.span, format("`", name, "` is for bare metal only: it uses `", full, "` (0x", hex, "), which Linux doesn't allow a program"))
+            .note(Some(at), format("module `", lib, "` uses `", full, "` here"));
+        if reported.len == 1 {
+            d = d.note(None, format("a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: ", names.join(allowed[..], ", ")));
+        }
+        ck.diags.push(d.help(format("build for bare metal (`--target klausscpu-none`)")));
+    }
+    []
+}
+
+fn index_of(xs: []const i64, x: i64) -> i64 {
+    for i in 0..xs.len {
+        if xs[i] == x {
+            return i;
+        }
+    }
+    -1
+}
+
+fn in_library(ck: *const check.Ck, sp: Span) -> bool {
+    let m = ck.g.mods.at(sp.lo as i64);
+    m != 0 && m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin
+}
