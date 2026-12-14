@@ -71,11 +71,14 @@ KEY=${BOARD_SSH_KEY:-$HOME/.ssh/klausscpu_board_ed25519}
 SSH=(ssh -i "$KEY" -o UserKnownHostsFile="$HOME/.cache/klausscpu-board-known_hosts" -o StrictHostKeyChecking=yes
      -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "root@$IP")
 L1=/run/user/$(id -u)/klausscpu-board.lock L2=$HOME/.cache/klausscpu-board.lock
+# (BOARD_LOCK_WAIT: how long to wait for each lock, default 3 hours:
+# other sessions' board runs can be long.)
+WAIT=${BOARD_LOCK_WAIT:-10800}
 
-# board CMD: CMD on the board, under both locks (waits up to 30 minutes
-# for them), its output to the log and stdout.
+# board CMD: CMD on the board, under both locks (waits up to WAIT seconds
+# for each), its output to the log and stdout.
 board() {
-    flock -w 1800 "$L1" flock -w 1800 "$L2" "${SSH[@]}" "$1" 2>&1 | tee -a "$LOG"
+    flock -w "$WAIT" "$L1" flock -w "$WAIT" "$L2" "${SSH[@]}" "$1" 2>&1 | tee -a "$LOG"
     return "${PIPESTATUS[0]}"
 }
 
@@ -110,9 +113,9 @@ echo "pack: $(du -sh "$P" | cut -f1); digests:" | tee -a "$LOG"
 sed 's/^/  /' "$P/digests.txt" | tee -a "$LOG"
 
 # 3. To the board.
-tar -C "$P" -czf - . | flock -w 1800 "$L1" flock -w 1800 "$L2" "${SSH[@]}" "rm -rf $D && mkdir -p $D && tar -xzf - -C $D && sync" || { echo "board-run.sh: copying the pack failed" >&2; exit 1; }
+tar -C "$P" -czf - . | flock -w "$WAIT" "$L1" flock -w "$WAIT" "$L2" "${SSH[@]}" "rm -rf $D && mkdir -p $D && tar -xzf - -C $D && sync" || { echo "board-run.sh: copying the pack failed" >&2; exit 1; }
 cleanup() {
-    flock -w 1800 "$L1" flock -w 1800 "$L2" "${SSH[@]}" "cat $D/progress.log 2>/dev/null; rm -rf $D; sync" > "$OUT/progress.log" 2>&1
+    flock -w "$WAIT" "$L1" flock -w "$WAIT" "$L2" "${SSH[@]}" "cat $D/progress.log 2>/dev/null; rm -rf $D; sync" > "$OUT/progress.log" 2>&1
 }
 trap cleanup EXIT
 
@@ -124,7 +127,7 @@ for t in $TARGETS; do
         *": identical "*) ;;
         *)
             bad=1
-            if flock -w 1800 "$L1" flock -w 1800 "$L2" "${SSH[@]}" "cat $D/s3-$t.ll" > "$OUT/s3-$t.ll" 2>/dev/null && [ -s "$OUT/s3-$t.ll" ]; then
+            if flock -w "$WAIT" "$L1" flock -w "$WAIT" "$L2" "${SSH[@]}" "cat $D/s3-$t.ll" > "$OUT/s3-$t.ll" 2>/dev/null && [ -s "$OUT/s3-$t.ll" ]; then
                 diff "$OUT/s2-$t.ll" "$OUT/s3-$t.ll" | head -20 | tee -a "$LOG"
             fi
             ;;
