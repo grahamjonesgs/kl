@@ -16,6 +16,8 @@ use lower;
 use drops;
 use cfg;
 use graph;
+use cfgdump;
+use ownstage;
 use mono;
 use lexer;
 use dump;
@@ -444,7 +446,26 @@ fn stage(args: []const str) {
     } else if s != "lower" {
         usage_raw();
     }
-    let d = from_dump(args, 3, "stage");
+    // (`stage own`'s own options: `--given classes,runs` and `--only cfg`,
+    // taken out before the dump's.)
+    var given = "";
+    var only = "";
+    var rest: [dyn]str = [];
+    var ai = 0;
+    while ai < args.len {
+        if s == "own" && (args[ai] == "--given" || args[ai] == "--only") && ai + 1 < args.len {
+            if args[ai] == "--given" {
+                given = args[ai + 1];
+            } else {
+                only = args[ai + 1];
+            }
+            ai += 2;
+        } else {
+            rest.push(args[ai]);
+            ai += 1;
+        }
+    }
+    let d = from_dump(rest[..], 3, "stage");
     if d.at != want {
         os.eprint(format("klk stage ", s, ": the dump is klc's at ", d.at, ", the stage reads the one at ", want, "\n"));
         os.exit(2);
@@ -458,6 +479,14 @@ fn stage(args: []const str) {
         let mm = d2.mmio.clone();
         let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test, []);
         spill.say(ir);
+        return;
+    }
+    if s == "own" && only == "cfg" {
+        if given != "classes,runs" {
+            os.eprint("klk stage own: `--only cfg` needs `--given classes,runs` (until SH5c and SH5d)\n");
+            os.exit(2);
+        }
+        spill.say(ownstage.cfg_runs(d));
         return;
     }
     if s == "own" {

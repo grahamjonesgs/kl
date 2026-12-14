@@ -557,6 +557,9 @@ pub struct Bd {
     place_vars: [dyn]i64,
     /// Why the function is pending (SH5's tags), empty when it isn't.
     pending: String,
+    /// The callees whose class the graph read (`classes`; the own form's
+    /// replay of `held_classes`' runs).
+    class_read: collections.HashSet<i64>,
 }
 
 pub fn no_span() -> Span {
@@ -651,6 +654,7 @@ impl Bd {
             held_pairs: [],
             place_vars: [],
             pending: format(""),
+            class_read: collections.HashSet.new(),
         };
         b.o = outlined();
         b
@@ -736,6 +740,7 @@ impl Bd {
         self.held_pairs = [];
         self.place_vars = [];
         self.pending = format("");
+        self.class_read = collections.HashSet.new();
     }
 
     // ---- the pools ----
@@ -6956,7 +6961,7 @@ impl Bd {
         self.r5_mark = false;
         // (LT1p-c11, LD739: an F8 view from a function without an F8 result
         // views static storage.)
-        if r >= 0 && self.p.f8 && self.held_of.get(&r).is_none() && self.p.tys.f8_ptr(ret) && (callee < 0 || !self.f8_result(callee)) {
+        if r >= 0 && self.p.tys.f8 && self.held_of.get(&r).is_none() && self.p.tys.f8_ptr(ret) && (callee < 0 || !self.f8_result(callee)) {
             let h = self.static_var();
             self.held_of.insert(r, h);
         }
@@ -7375,6 +7380,9 @@ impl Bd {
             return r;
         }
         // A split result (LT1b-2, R3, LD257).
+        if callee >= 0 {
+            self.class_read.insert(callee);
+        }
         let has_class = callee >= 0 && self.classes.get(&callee).is_some();
         let one_held = from.len == 1 && self.held_lend_of(hl_v[..], hl_h[..], from[0]) >= 0;
         let class_case = has_class && one_held;
@@ -9228,3 +9236,283 @@ pub struct RawBase {
     params: [dyn]i64,
     roots: collections.HashMap<i64, [dyn]i64>,
 }
+
+impl Bd {
+    /// `active_fn`: is the function active (milestone LT2x, T1-T4)?
+    fn active_fn(var self, f: i64) -> bool {
+        if self.hinfo.dynamic.len > 0 || self.hinfo.dyn_exprs.len() > 0 {
+            return true;
+        }
+        if !self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) {
+            return false;
+        }
+        if self.any_obj(f) {
+            return true;
+        }
+        var order: [dyn]i64 = [];
+        self.p.hir.pre_block(self.p.funcs[f].body, &order);
+        for k in order.iter() {
+            let k = *k;
+            if k < 0 {
+                continue;
+            }
+            match self.kind(k) {
+                ExprKind.Unsize(x) => {
+                    let sp = self.p.hir.exprs[x].span;
+                    let key = IdPair { a: sp.lo as i64, b: sp.hi as i64 };
+                    if self.p.admitted.boxed_views.contains(&key) {
+                        return true;
+                    }
+                }
+                ExprKind.Call(g, _, _, _) => {
+                    if g < self.p.funcs.len && self.any_obj(g) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
+    fn any_obj(self, f: i64) -> bool {
+        match self.p.regions_of(f) {
+            Some(r) => r.any_obj(),
+            None => false,
+        }
+    }
+
+    /// The B dump's per-function line (`dump_hir::builder_inputs`), klk's
+    /// answer, on stderr for the harness.
+    fn inputs_line(var self, f: i64, gate: bool) {
+        var o = format("inputs F", f, " gate ", gate, " active ", self.active, " dynamic [");
+        for i in 0..self.hinfo.dynamic.len {
+            if i > 0 {
+                append(&o, ", ");
+            }
+            append(&o, self.hinfo.dynamic[i]);
+        }
+        append(&o, "] dyn_exprs ");
+        holders.pairs(&o, self.hinfo.dyn_exprs.as_slice());
+        append(&o, " nonstatic ");
+        holders.pairs(&o, self.hinfo.nonstatic.as_slice());
+        append(&o, " r9 [");
+        for i in 0..self.r9.len {
+            if i > 0 {
+                append(&o, ", ");
+            }
+            append(&o, self.r9[i]);
+        }
+        append(&o, "] f8_fn ", self.p.f8_fn(f), "\n");
+        if !GQUIET {
+            os.eprint(o);
+        }
+    }
+
+    /// `Builder::build`: the graph of function `f` (with `Defs::f8` on
+    /// exactly when `f` is an F8 function, `with_f8`).
+    pub fn build(var self, f: i64) {
+        let old = self.p.f8_enter(f);
+        self.build_in(f);
+        self.p.f8_leave(old);
+    }
+
+    fn build_in(var self, f: i64) {
+        self.reset(f);
+        self.any_vs = false;
+        for i in 0..self.p.tys.structs.len {
+            if self.p.tys.struct_views(i) {
+                self.any_vs = true;
+            }
+        }
+        for i in 0..self.p.tys.enums.len {
+            if self.p.tys.enum_views(i) {
+                self.any_vs = true;
+            }
+        }
+        var gate = self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) || self.p.admitted.str_collect;
+        for l in self.p.funcs[f].locals.iter() {
+            if self.p.tys.str_holder(l.ty) {
+                gate = true;
+            }
+        }
+        if gate {
+            self.hinfo = holders.holder_info(&self.p, f);
+            self.active = self.active_fn(f);
+        }
+        if self.p.admitted.closures.len() > 0 {
+            self.r9 = self.p.admitted.r9(f);
+        }
+        self.inputs_line(f, gate);
+        let entry = self.new_block();
+        self.exit = self.new_block();
+        self.cur = entry;
+        let nl = self.p.funcs[f].locals.len;
+        for id in 0..nl {
+            let t = self.lty(id);
+            if self.p.tys.view_like(t) || (self.active && self.p.tys.holder_type(t)) {
+                self.local_var[id] = self.vars.len;
+                self.vars.push(id);
+            }
+        }
+        for id in 0..nl {
+            let t = self.lty(id);
+            if self.local_var[id] >= 0 && self.p.tys.viewed_struct(t).is_some() {
+                let h = self.temp();
+                let pl = self.temp();
+                self.local_vs[id] = IdPair { a: h, b: pl };
+            }
+        }
+        let params = self.p.funcs[f].params.clone();
+        for k in 0..params.len {
+            let q = params[k];
+            let qt = self.lty(q);
+            let v = self.local_var[q];
+            var obj = false;
+            if let Some(r) = self.p.regions_of(f) {
+                if k < r.obj.len && r.obj[k].is_some() {
+                    obj = true;
+                }
+            }
+            if v >= 0 && self.holder_local(q) && !obj {
+                self.emit(Ev.Clear(v));
+                continue;
+            }
+            if v >= 0 {
+                self.emit(Ev.Param(v, q));
+                if contains(self.r9[..], q) {
+                    let h = self.temp();
+                    self.emit(Ev.ParamHeld(h, q, -1));
+                    self.r9_held.insert(q, h);
+                }
+                let f8_static = self.p.tys.f8 && self.p.tys.f8_ptr(qt) && !holders.param_f8(&self.p, f, k);
+                let lvs = self.local_vs[q];
+                if lvs.a >= 0 {
+                    let h = lvs.a;
+                    let pl = lvs.b;
+                    if f8_static {
+                        self.copy1(pl, v);
+                        self.emit(Ev.Clear(h));
+                    } else {
+                        self.copy1(pl, v);
+                        self.emit(Ev.ParamHeld(h, q, -1));
+                        self.copy2(v, v, h);
+                    }
+                }
+            }
+            match self.ty(qt) {
+                Type.Struct(cid) => {
+                    if self.p.tys.closure_of(cid).is_some() && self.p.tys.view_like(qt) {
+                        let nf = self.p.tys.structs[cid].fields.len;
+                        for j in 0..nf {
+                            let ft = self.p.tys.structs[cid].fields[j].ty;
+                            if self.p.tys.view_like(ft) {
+                                let cv = self.vars.len;
+                                self.vars.push(-1);
+                                self.capture_vars.insert(IdPair { a: q, b: j }, cv);
+                                self.emit(Ev.ParamPart(cv, q, j));
+                                if self.p.tys.viewed_struct(ft).is_some() {
+                                    let h = self.temp();
+                                    let pl = self.temp();
+                                    self.copy1(pl, cv);
+                                    self.emit(Ev.ParamHeld(h, q, j));
+                                    self.copy2(cv, cv, h);
+                                    self.capture_held.insert(IdPair { a: q, b: j }, IdPair { a: h, b: pl });
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Loans by type (V-a, plan §32.5, VA26).
+        if self.p.funcs[f].inst.is_none() {
+            var any = false;
+            for l in self.p.funcs[f].locals.iter() {
+                if self.p.tys.holds_view_instance(l.ty) {
+                    any = true;
+                }
+            }
+            var made: [dyn]i64 = [];
+            var order: [dyn]i64 = [];
+            self.p.hir.pre_block(self.p.funcs[f].body, &order);
+            for x in order.iter() {
+                let x = *x;
+                if x < 0 {
+                    continue;
+                }
+                let xt = self.ety(x);
+                if self.p.tys.holds_view_instance(xt) {
+                    any = true;
+                }
+                match self.kind(x) {
+                    ExprKind.StructLit(_, _) => match self.ty(xt) {
+                        Type.Struct(cid) => {
+                            if self.p.tys.is_closure(xt) && self.p.tys.view_like(xt) {
+                                let tm = match self.p.tys.structs[cid].inst {
+                                    Some(i) => i.tm,
+                                    None => cid,
+                                };
+                                if !contains(made[..], tm) {
+                                    made.push(tm);
+                                }
+                            }
+                        }
+                        _ => {}
+                    },
+                    _ => {}
+                }
+            }
+            if any {
+                for c in made.iter() {
+                    let c = *c;
+                    let v = self.vars.len;
+                    self.vars.push(-1);
+                    self.tv.insert(c, v);
+                }
+            }
+        }
+        self.push_frame(FK_PARAMS);
+        for q in params.iter() {
+            let q = *q;
+            if self.owner_local(q) {
+                self.frames[0].items.push(item(IT_LOCAL, q));
+            }
+        }
+        self.tail_ok = self.ret_ok();
+        let body = self.p.funcs[f].body;
+        let v = self.block_of(body, false, true);
+        let fret = self.p.funcs[f].ret;
+        if v >= 0 && self.view_like(fret) && (!self.holder(fret) || self.ret_ok()) {
+            let span = match self.p.hir.blocks[body].tail {
+                Some(t) => self.espan(t),
+                None => no_span(),
+            };
+            self.emit(Ev.Ret(v, span));
+        }
+        self.frames = [];
+        let exit = self.exit;
+        self.goto(exit);
+        if self.any_flow {
+            self.held_pairs = self.compute_held_pairs();
+            var pv: [dyn]i64 = [];
+            let n = self.place_of.len();
+            for i in 0..n {
+                sorted_insert(&pv, *self.place_of.value_at(i));
+            }
+            for x in self.local_vs.iter() {
+                if x.a >= 0 {
+                    sorted_insert(&pv, x.b);
+                }
+            }
+            self.place_vars = pv;
+        }
+        while self.bases.len < self.vars.len {
+            self.bases.push(-1);
+        }
+    }
+}
+
+/// No builder inputs lines (`klk build`).
+pub var GQUIET: bool = false;

@@ -1069,7 +1069,7 @@ pub fn number_exits(p: *Program) {
 /// call with an `Own` admission, and each function value admitted so. The
 /// regions themselves are SH5's (left out of the dump: its count only);
 /// the functions whose builder could read them are named pending.
-fn own_keys(p: *Program) -> [dyn]IdPair {
+pub fn own_keys(p: *Program) -> [dyn]IdPair {
     var keys: [dyn]IdPair = [];
     if p.admitted.own.len() == 0 && p.admitted.own_values.len() == 0 {
         return keys;
@@ -1116,7 +1116,7 @@ fn own_keys(p: *Program) -> [dyn]IdPair {
 
 /// Does function `f` use one of the keys: a call or function value of
 /// one, or is it an instance of one?
-fn uses_keys(p: *Program, f: i64, keys: []const IdPair) -> bool {
+pub fn uses_keys(p: *Program, f: i64, keys: []const IdPair) -> bool {
     match p.funcs[f].inst {
         Some(i) => {
             for k in keys.iter() {

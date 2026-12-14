@@ -2,14 +2,15 @@
 //! str holders of a function may hold strs that aren't static
 //! (`StaticStrs`, its fixpoint), for borrow.rs's `active` and its builder.
 //! Only the judgements, not the messages: each `why` is a bool here (its
-//! text never reaches the builder). Not ported: the R9 parameters' and the
-//! F8 views' reads (`r9_root`, `through_f8`): a function with either is
-//! left to SH5 by the builder, and so is the debug recheck (`recheck`).
+//! text never reaches the builder). The R9 parameters' and the F8 views'
+//! reads (`r9_root`, `through_f8`, f8walk.rs's `f8_value`) since SH5a1. Not
+//! ported: the debug recheck (`recheck`).
 
 use collections;
 use types.{Type, View, CaptureMode, Sub};
 use types;
 use hir.{Program, ExprKind, Stmt, Pat, IdPair};
+use hir;
 
 /// `own::HolderInfo`: the dynamic str holder locals, and the expressions
 /// (by span) judged dynamic or non-static.
@@ -73,6 +74,12 @@ struct Ss<'a> {
     /// The function's walk (`own::walk_block`): expressions, and
     /// statements as `-1 - s`.
     order: [dyn]i64,
+    /// The R9 parameters (`admitted.r9`).
+    r9: [dyn]i64,
+    /// The F8 locals (`f8_locals` of the template), and whether the
+    /// function is an F8 one.
+    f8l: [dyn]i64,
+    f8on: bool,
 }
 
 /// `own::holder_info` (not the recheck mode).
@@ -80,7 +87,17 @@ pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
     var h = HolderInfo.new();
     var order: [dyn]i64 = [];
     p.hir.pre_block(p.funcs[f].body, &order);
-    var me = Ss { p: p, f: f, dynamic: [], raws: [], whole: [], order: order };
+    let r9 = p.admitted.r9(f);
+    let t = match p.funcs[f].inst {
+        Some(i) => i.tm,
+        None => f,
+    };
+    var f8l: [dyn]i64 = [];
+    if let Some(ls) = p.f8_locals.get(&t) {
+        f8l = ls.clone();
+    }
+    let f8on = p.f8_fn(f);
+    var me = Ss { p: p, f: f, dynamic: [], raws: [], whole: [], order: order, r9: r9, f8l: f8l, f8on: f8on };
     if !me.has_holders() {
         return h;
     }
@@ -496,6 +513,14 @@ impl<'a> Ss<'a> {
 
     /// `why`: may the str value `e` view what isn't static?
     fn why(var self, e: i64) -> bool {
+        // A str read through an R9 parameter (LT2, LD232), or through an F8
+        // view (LT1+, F9): never static.
+        if self.r9.len > 0 && self.r9_root(e) >= 0 {
+            return true;
+        }
+        if self.through_f8(e) {
+            return true;
+        }
         let t = self.ety(e);
         if self.p.tys.is_flexible(t) {
             return false;
@@ -740,4 +765,184 @@ fn part_kind(ft: i64, through: bool) -> i64 {
         return B_DYN;
     }
     B_STATIC
+}
+
+// ---- R9 parameters and F8 views (SH5a1) ----
+
+fn has_i(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+impl<'a> Ss<'a> {
+    /// `plainargs::r9_root`: the R9 parameter a place expression reads
+    /// through (-1).
+    fn r9_root(self, e: i64) -> i64 {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Deref(x) => match self.p.hir.exprs[x].kind {
+                ExprKind.Local(id) => {
+                    if has_i(self.r9[..], id) {
+                        return id;
+                    }
+                    -1
+                }
+                _ => self.r9_root(x),
+            },
+            ExprKind.Field(b, _) => self.r9_root(b),
+            ExprKind.Index(b, _) => self.r9_root(b),
+            ExprKind.Temp(x, _) => self.r9_root(x),
+            ExprKind.MoveOut(x) => self.r9_root(x),
+            _ => -1,
+        }
+    }
+
+    /// own.rs's `through_f8`: a place read through an F8 view.
+    fn through_f8(var self, e: i64) -> bool {
+        if !self.f8on {
+            return false;
+        }
+        let s = self.strip(e);
+        match self.p.hir.exprs[s].kind {
+            ExprKind.Deref(q) => self.is_f8(q),
+            ExprKind.Field(b, _) => self.through_f8(b),
+            ExprKind.Index(b, _) => self.through_f8(b),
+            _ => false,
+        }
+    }
+
+    /// f8walk.rs's `is_f8` (through `f8_value`).
+    fn is_f8(var self, e: i64) -> bool {
+        let t = self.ety(e);
+        if !self.f8on || !self.p.tys.f8_ptr(t) {
+            return false;
+        }
+        match self.p.tys.ty(t) {
+            Type.Never => return false,
+            _ => {}
+        }
+        !self.storage(e)
+    }
+
+    /// f8walk.rs's `storage`: a view of static storage (LD542, LD722).
+    fn storage(var self, e: i64) -> bool {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Temp(x, _) => self.storage(x),
+            ExprKind.Block(b) => match self.p.hir.blocks[b].tail {
+                Some(t) => self.storage(t),
+                None => true,
+            },
+            ExprKind.If(_, t, els) => {
+                let a = match self.p.hir.blocks[t].tail {
+                    Some(x) => self.storage(x),
+                    None => true,
+                };
+                let b = match els {
+                    Some(x) => self.storage(x),
+                    None => true,
+                };
+                a && b
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.p.hir.items(arms) {
+                    if !self.storage(self.p.hir.arms[a].body) {
+                        return false;
+                    }
+                }
+                true
+            }
+            ExprKind.Local(id) => !has_i(self.f8l[..], id),
+            ExprKind.Call(g, _, _, _) => !ret_f8(self.p, g),
+            ExprKind.AddrOf(q) => {
+                let key = self.span_of(e);
+                !self.p.f8_forms.contains(&key) && self.storage_place(q)
+            }
+            ExprKind.DynCall(_, _, _, _) => true,
+            ExprKind.Global(_) => true,
+            ExprKind.Null => true,
+            ExprKind.Field(_, _) => true,
+            ExprKind.Index(_, _) => true,
+            ExprKind.CallIndirect(_, _) => true,
+            ExprKind.Loop(_) => true,
+            ExprKind.Retype(_) => true,
+            _ => false,
+        }
+    }
+
+    fn storage_place(var self, q: i64) -> bool {
+        let s = self.strip(q);
+        match self.p.hir.exprs[s].kind {
+            ExprKind.Global(_) => true,
+            ExprKind.Index(_, _) => true,
+            ExprKind.Deref(x) => {
+                let xt = self.ety(x);
+                self.p.tys.f8_ptr(xt) && self.storage(x)
+            }
+            ExprKind.Field(b, _) => {
+                let bt = self.ety(b);
+                (!self.p.tys.tuple_like(bt) && !self.p.tys.view_struct(bt)) || self.storage_place(b)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// f8walk.rs's `ret_f8(..).is_some()`: does `g` return an F8 view?
+pub fn ret_f8(p: *Program, g: i64) -> bool {
+    if !p.tys.f8_ptr(p.funcs[g].ret) {
+        return false;
+    }
+    let t = match p.funcs[g].inst {
+        Some(i) => i.tm,
+        None => g,
+    };
+    let r = match p.funcs[t].regions {
+        Some(r) => r,
+        None => return false,
+    };
+    let n = p.regions[r].ret_f8.len;
+    for i in 0..n {
+        let l = p.regions[r].ret_f8[i];
+        if !p.regions[r].outlives(l, hir.STATIC) {
+            return true;
+        }
+    }
+    false
+}
+
+/// f8walk.rs's `param_f8(..).is_some()`: is parameter `k` of `g` at an F8
+/// position?
+pub fn param_f8(p: *Program, g: i64, k: i64) -> bool {
+    if k >= p.funcs[g].params.len {
+        return false;
+    }
+    let q = p.funcs[g].params[k];
+    if !p.tys.f8_ptr(p.funcs[g].locals[q].ty) {
+        return false;
+    }
+    let t = match p.funcs[g].inst {
+        Some(i) => i.tm,
+        None => g,
+    };
+    let r = match p.funcs[t].regions {
+        Some(r) => r,
+        None => return false,
+    };
+    if k >= p.regions[r].held.len {
+        return false;
+    }
+    let n = p.regions[r].held[k].len;
+    if n == 0 {
+        return false;
+    }
+    for i in 0..n {
+        let l = p.regions[r].held[k][i];
+        if !p.regions[r].outlives(l, hir.STATIC) {
+            return true;
+        }
+    }
+    false
 }

@@ -4121,7 +4121,7 @@ pub fn read(text: str, seed: Option<u64>) -> Dump {
 
 // ---- the printer: types (raw `Canon`) ----------------------------------------------
 
-fn wty(o: *String, t: *const Tys, x: i64) {
+pub fn wty(o: *String, t: *const Tys, x: i64) {
     match t.ty(x) {
         Type.Int(i) => append(o, i.name()),
         Type.F64 => append(o, "f64"),
@@ -4306,7 +4306,7 @@ fn sorted_set(s: *const collections.HashSet<i64>) -> [dyn]i64 {
 
 // ---- the printer: drop plans --------------------------------------------------------
 
-fn wplan(o: *String, h: *const Hir, p: i64) {
+pub fn wplan(o: *String, h: *const Hir, p: i64) {
     let n = h.plans[p];
     match n.tag {
         PlanTag.None => append(o, "-"),
