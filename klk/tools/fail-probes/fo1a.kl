@@ -1,0 +1,21 @@
+shared var FLAG: bool = false;
+
+fn g() {
+    wait
+        until FLAG;
+}
+
+fn dead() -> i64 {
+    let w: [dyn]i64 = (0..4).map(|x| x + 1).collect();
+    critical {
+        g();
+    }
+    w.len
+}
+
+fn main() {
+    print(1);
+}
+
+// (H1 refused it while `dead` pended d, its pending count having H1's one.
+// Since SH2d nothing here pends: klk gives klc's error, the fail gate's `same`.)

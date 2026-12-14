@@ -1,0 +1,38 @@
+// Atomics in shapes the checker treats apart: on an element of a shared
+// array (an index), through a raw pointer in `unsafe`, an
+// ordering from another module's constant, a `compare_exchange` whose
+// `Result` is matched, and atomics in an `every` handler and in
+// `critical`.
+use atomic;
+use atomic.{Ordering};
+
+shared var slots: [4]u32 = [0, 0, 0, 0];
+shared var flag: bool = false;
+
+every 1 ms {
+    slots[2].fetch_add(1, Ordering.Relaxed);
+    flag.store(true, Ordering.Release);
+}
+
+fn raw_add(p: *raw u32) {
+    unsafe {
+        p.fetch_add(1);
+    }
+}
+
+fn main() {
+    critical {
+        slots[0].store(5, Ordering.SeqCst);
+    }
+    match slots[1].compare_exchange(0, 9, Ordering.AcqRel, Ordering.Relaxed) {
+        Ok(v) => print("ok ", v, "\n"),
+        Err(v) => print("was ", v, "\n"),
+    }
+    let k = 3;
+    let x = slots[k].load(Ordering.Acquire);
+    var cell: u32 = 0;
+    raw_add(&cell as *raw u32);
+    print(x, flag.load(), "\n");
+}
+
+// targets: baremetal x86

@@ -1,0 +1,23 @@
+// A handler that calls an `extern fn`: C may call any `export fn` while it
+// runs, so an export's heap use is reported at the handler (klc's
+// contexts, "perhaps through C").
+use board;
+
+extern fn c_tick();
+
+export fn kl_cb() -> i64 {
+    let s = format("x", 1);
+    s.len
+}
+
+every 10 ms {
+    unsafe {
+        c_tick();
+    }
+}
+
+fn main() {
+    print(kl_cb(), "\n");
+}
+
+// targets: baremetal

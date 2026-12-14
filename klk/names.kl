@@ -1,8 +1,7 @@
 //! names.rs: the program's names and signatures (`collect`), and written
 //! types resolved (`resolve_in`); names/traits.rs's `Globals` methods
-//! (the steps themselves are traits.kl's). Trait objects' parts
-//! (names/dyntrait.rs) are SH4b's: where one would run, the item is
-//! pending.
+//! (the steps themselves are traits.kl's), and names/dyntrait.rs's trait
+//! objects' types (SH4b3: `resolve_dyn`, `check_dyn`, `dyn_later`).
 
 use collections;
 use diag.{Diag, Diags, Span, starts_with, contains, find_from, suggest};
@@ -15,7 +14,9 @@ use merge;
 use types.{Tys, Type, View, IntTy, Builtin, BuiltinStruct, ParamOf, ParamDef, StructDef, EnumDef, VariantDef, Pend, Form, Head, TraitDef, ImplDef, TraitMethod, TyInst, Sub, Why};
 use cdata;
 use types;
+use dynobj;
 use hir.{IdPair, MainErr, TOutlive};
+use hir;
 use device.{DeviceDef, RegDef, FieldEnum};
 use device;
 use attrs.{GlobalAttrs};
@@ -259,6 +260,15 @@ pub struct Names {
     lt_taken: [dyn]String,
     pending_mixed: [dyn]PendMixed,
     expansion_edges: [dyn]Edge,
+    /// `dyn_pending`: the dyn types written before the traits' headers
+    /// were known, whose object-safety check waits (`dyn_later`).
+    dyn_pending: [dyn]DynPend,
+}
+
+/// A dyn type and where it was written (`dyn_pending`'s).
+pub struct DynPend {
+    dt: i64,
+    span: Span,
 }
 
 /// `bare`: a key without its module (`m.f` is `f`).
@@ -480,6 +490,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         lt_taken: [],
         pending_mixed: [],
         expansion_edges: [],
+        dyn_pending: [],
     }
 }
 
@@ -2399,8 +2410,8 @@ impl Names {
         t
     }
 
-    /// `resolve_in`: a written type, in scope `sc`. Trait objects are
-    /// SH4b's (pending); a non-literal array length is pending `const`.
+    /// `resolve_in`: a written type, in scope `sc`. A non-literal array
+    /// length is pending `const`.
     pub fn resolve_in(var self, te_id: i64, sc: Scope, diags: *Diags) -> i64 {
         let te = self.tree.types[te_id];
         let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
@@ -2511,9 +2522,8 @@ impl Names {
                         diags.push(dyn_pointer_kind(te.span));
                         return types.ERROR;
                     }
-                    self.tys.pending(Pend.Dyn);
-                    self.pend_ctx(Pend.Dyn);
-                    return types.ERROR;
+                    let ast.TypeKind.Object(b) = self.tree.types[elem].kind else { return types.ERROR };
+                    return self.dyn_type(b, te.span, sc, diags, view_kw(k));
                 }
                 let top_f8 = self.f8_sig;
                 self.f8_sig = false;
@@ -2541,10 +2551,8 @@ impl Names {
             ast.TypeKind.Box(inner) => {
                 let ik = self.tree.types[inner].kind;
                 match ik {
-                    ast.TypeKind.Object(_) => {
-                        self.tys.pending(Pend.Dyn);
-                        self.pend_ctx(Pend.Dyn);
-                        return types.ERROR;
+                    ast.TypeKind.Object(b) => {
+                        return self.dyn_type(b, te.span, sc, diags, View.Own);
                     }
                     ast.TypeKind.Slice(elem, ast.ViewKw.Plain) => {
                         let e = self.resolve_in(elem, sci, diags);
@@ -2670,6 +2678,378 @@ impl Names {
                 }
                 return t;
             }
+        }
+    }
+
+    // ---- trait objects' types (names/dyntrait.rs, SH4b3) ------------------
+
+    /// `resolve_dyn`: the dyn type (a `DynTrait`) `dyn B` names, written
+    /// at `span` behind a pointer, or None after an error (reported).
+    /// `resolve_in`'s trait object types: a `*dyn` (`v`) or a `box dyn`
+    /// (`Own`), or the error type.
+    fn dyn_type(var self, b: i64, span: Span, sc: Scope, diags: *Diags, v: View) -> i64 {
+        match self.resolve_dyn(b, span, sc, diags) {
+            Some(dt) => self.tys.node(types.Tg.DynPtr, dt, v as i64, 0),
+            None => types.ERROR,
+        }
+    }
+
+    pub fn resolve_dyn(var self, bi: i64, span: Span, sc: Scope, diags: *Diags) -> Option<i64> {
+        let b = self.tree.bounds[bi];
+        let Some(tid) = self.trait_ref(b.name, "trait", diags) else { return None };
+        let tname = self.trait_name(tid);
+        // `dyn Fn(A) -> R` before klc's traits are known by identity (a
+        // struct's field, resolved before them): J's sugar resolved here.
+        if b.paren.is_some() && self.tys.traits.lang.fn_once.is_none() {
+            let once = self.early_trait("$prelude.FnOnce");
+            let fk = Some(tid) == once || Some(tid) == self.early_trait("$prelude.FnMut") || Some(tid) == self.early_trait("$prelude.Fn");
+            if fk && once.is_some() {
+                return self.early_fn_dyn(tid, b, span, sc, once.unwrap(), diags);
+            }
+        }
+        // Rule 3 (Rust's E0393): a parameter whose default names `Self`,
+        // left out.
+        let np = self.tys.traits.defs[tid].params.len;
+        if b.paren.is_none() && b.args.len < np {
+            for k in b.args.len..np {
+                let def = if k < self.tys.traits.defs[tid].defaults.len { self.tys.traits.defs[tid].defaults[k] } else { None };
+                if let Some(dv) = def {
+                    let me = self.tys.param(self.tys.traits.defs[tid].self_param);
+                    if dynobj.mentions(&self.tys, dv, me) {
+                        let pn = self.tys.params[self.tys.traits.defs[tid].params[k]].name.clone();
+                        diags.push(Diag.error(b.span, format("`", tname, "` can't be a `dyn` type here: write the argument `", pn, "`: its default is `Self`, which a `dyn` type can't name")).help(format("write it: `dyn ", tname, "<TYPE>`")));
+                        return None;
+                    }
+                }
+            }
+        }
+        // Before the traits' headers are known (a struct's field), a
+        // binding of a supertrait's associated type is found through W's
+        // supertraits (a supertrait without arguments).
+        var own: [dyn]i64 = [];
+        var rest: [dyn]i64 = [];
+        for k in 0..b.bindings.len {
+            let bid = self.tree.ids[b.bindings.start + k];
+            let n = format(self.text(self.tree.bindings[bid].name.name));
+            if self.has_assoc(tid, n[..]) {
+                own.push(bid);
+            } else {
+                rest.push(bid);
+            }
+        }
+        var res: Resolved = Resolved { inst: 0, extra: [] };
+        if !self.headers_ready && b.paren.is_none() && rest.len > 0 {
+            let ol = self.tree.list(own[..]);
+            let mine = ast.BoundRef { name: b.name, paren: b.paren, args: b.args, bindings: ol, span: b.span };
+            let Some(r) = self.resolve_bound(mine, types.ERROR, sc, diags) else { return None };
+            res = r;
+            for bid in rest {
+                let bn = self.tree.bindings[bid];
+                let n = format(self.text(bn.name.name));
+                var st: Option<i64> = None;
+                for x in dynobj.all_traits(&self.tys, tid) {
+                    if st.is_none() && x >= 0 && x < self.tys.traits.defs.len && self.has_assoc(x, n[..]) && self.tys.traits.defs[x].params.len == 0 {
+                        st = Some(x);
+                    }
+                }
+                let Some(s) = st else {
+                    diags.push(Diag.error(bn.name.span, format("`", tname, "` has no associated type `", n, "`")));
+                    return None;
+                };
+                var a = 0;
+                while self.tys.traits.defs[s].assoc[a].name != n {
+                    a += 1;
+                }
+                let t = self.resolve_in(bn.ty, Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false }, diags);
+                if self.tys.contains_error(t) || !self.type_arg_ok(t, self.tree.types[bn.ty].span, diags) {
+                    return None;
+                }
+                var found = false;
+                for x in 0..res.extra.len {
+                    if !found && self.tys.inst_trait(res.extra[x]) == s {
+                        var ps = self.tys.binds_of(res.extra[x]);
+                        ps.push(types.Pair { a: a, b: t });
+                        let bl = self.tys.binds_list(ps[..]);
+                        res.extra[x] = self.tys.inst(s, self.tys.inst_args(res.extra[x]), bl);
+                        found = true;
+                    }
+                }
+                if !found {
+                    let pr: [1]types.Pair = [types.Pair { a: a, b: t }];
+                    let bl = self.tys.binds_list(pr[..]);
+                    res.extra.push(self.tys.inst(s, types.NIL, bl));
+                }
+            }
+        } else {
+            let Some(r) = self.resolve_bound(b, types.ERROR, sc, diags) else { return None };
+            res = r;
+        }
+        // The supertraits' instances, each's bindings sorted, sorted by
+        // trait (then by their arguments' type ids: klc's by their text).
+        var supers: [dyn]i64 = [];
+        for x in res.extra.iter() {
+            let ps = self.tys.binds_of(*x);
+            let bl = self.tys.bindings_of(ps[..]);
+            supers.push(self.tys.inst(self.tys.inst_trait(*x), self.tys.inst_args(*x), bl));
+        }
+        var i = 1;
+        while i < supers.len {
+            var j = i;
+            while j > 0 && self.super_after(supers[j - 1], supers[j]) {
+                let x = supers[j - 1];
+                supers[j - 1] = supers[j];
+                supers[j] = x;
+                j -= 1;
+            }
+            i += 1;
+        }
+        let sl = self.tys.list(supers[..]);
+        let dt = self.tys.dyn_trait(res.inst, sl);
+        if self.headers_ready {
+            if !self.check_dyn(dt, span, diags) {
+                return None;
+            }
+        } else {
+            self.dyn_pending.push(DynPend { dt: dt, span: span });
+        }
+        Some(dt)
+    }
+
+    fn super_after(self, x: i64, y: i64) -> bool {
+        let (a, b) = (self.tys.inst_trait(x), self.tys.inst_trait(y));
+        a > b || (a == b && self.tys.inst_args(x) > self.tys.inst_args(y))
+    }
+
+    fn has_assoc(self, t: i64, n: str) -> bool {
+        if t < 0 || t >= self.tys.traits.defs.len {
+            return false;
+        }
+        for a in self.tys.traits.defs[t].assoc.iter() {
+            if a.name == n {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// One of klc's traits by its key, before `lang_traits`.
+    fn early_trait(self, k: str) -> Option<i64> {
+        let Some(s) = self.sy.find(k) else { return None };
+        match self.trait_ids.get(&s) {
+            Some(t) => Some(*t),
+            None => None,
+        }
+    }
+
+    /// `early_fn_dyn`: `dyn Fn(A, B) -> R` written before klc's traits are
+    /// known by identity: J's `resolve_fn_bound`, with them looked up.
+    fn early_fn_dyn(var self, tid: i64, b: ast.BoundRef, span: Span, sc: Scope, once: i64, diags: *Diags) -> Option<i64> {
+        let sci = Scope { params: sc.params, self_ty: sc.self_ty, behind_ptr: false };
+        if b.args.len == 0 {
+            return None;
+        }
+        let a = self.tree.ids[b.args.start];
+        var elems: [dyn]i64 = [];
+        match self.tree.types[a].kind {
+            ast.TypeKind.Tuple(ts) => {
+                for k in 0..ts.len {
+                    elems.push(self.tree.ids[ts.start + k]);
+                }
+            }
+            ast.TypeKind.Unit => {}
+            _ => elems.push(a),
+        }
+        var ps: [dyn]i64 = [];
+        for te in elems {
+            let t = self.resolve_in(te, sci, diags);
+            if self.tys.contains_error(t) {
+                return None;
+            }
+            if t == types.UNIT || t == types.NEVER {
+                diags.error(self.tree.types[te].span, format("a closure's parameter can't be of type ", self.tys.show(t)));
+                return None;
+            }
+            ps.push(t);
+        }
+        let args = self.tys.fn_args_type(ps[..]);
+        if b.bindings.len == 0 {
+            return None;
+        }
+        let rte = self.tree.bindings[self.tree.ids[b.bindings.start]].ty;
+        let r = self.resolve_in(rte, sci, diags);
+        if self.tys.contains_error(r) {
+            return None;
+        }
+        if r == types.NEVER || self.tys.view_like(r) {
+            diags.error(self.tree.types[rte].span, format("a closure's result can't be ", self.tys.show(r)));
+            return None;
+        }
+        let one: [1]i64 = [args];
+        let al = self.tys.list(one[..]);
+        let pr: [1]types.Pair = [types.Pair { a: 0, b: r }];
+        let ob = self.tys.bindings_of(pr[..]);
+        let out = self.tys.inst(once, al, ob);
+        let dt = if tid == once {
+            self.tys.dyn_trait(out, types.NIL)
+        } else {
+            let inst = self.tys.inst(tid, al, types.NIL);
+            let os: [1]i64 = [out];
+            let sl = self.tys.list(os[..]);
+            self.tys.dyn_trait(inst, sl)
+        };
+        self.dyn_pending.push(DynPend { dt: dt, span: span });
+        Some(dt)
+    }
+
+    /// `check_dyn`: the object-safety rules at a dyn type (§36.5.1,
+    /// §36.5.5): false after an error (reported).
+    pub fn check_dyn(var self, dt: i64, span: Span, diags: *Diags) -> bool {
+        let t = self.tys.inst_trait(self.tys.nodes[dt].a);
+        let tname = self.trait_name(t);
+        if let Some(r) = dynobj.trait_refusal(&self.tys, t) {
+            var x = Diag.error(span, format("`", tname, "` can't be a `dyn` type: ", r.why));
+            if let Some(at) = r.at {
+                x = x.note(Some(at), format("declared here"));
+            }
+            diags.push(x);
+            return false;
+        }
+        let missing = dynobj.unbound(&self.tys, dt);
+        if missing.len > 0 {
+            let st = missing[0].tr;
+            let whose = if st == t { format("") } else { format(self.trait_name(st), "'s ") };
+            var all: [dyn]String = [];
+            for m in missing.iter() {
+                all.push(format(m.name, " = T"));
+            }
+            diags.push(Diag.error(span, format("`", tname, "` needs ", whose, "`", missing[0].name, "` here: `dyn ", tname, "<", join(all[..], ", "), ">`")).note(None, format("a trait object's methods must have the same signature for every type behind it, so it says what each associated type is")));
+            return false;
+        }
+        true
+    }
+
+    /// `dyn_traits_in`: the traits of the dyn types type `t` holds (at any
+    /// depth), in klc's order (its recursion's preorder). (Iterative: no
+    /// cap, as klc has none, and no frame per level.)
+    fn dyn_traits_in(var self, t0: i64, out: *[dyn]i64) {
+        var stack: [dyn]i64 = [];
+        stack.push(t0);
+        while stack.len > 0 {
+            let t = stack.pop().unwrap();
+            var kids: [dyn]i64 = [];
+            if let Some(dt) = self.tys.dyn_of(t) {
+                let tr = self.tys.inst_trait(self.tys.nodes[dt].a);
+                if !hir.has(out[..], tr) {
+                    out.push(tr);
+                }
+                kids = self.tys.dyn_types(dt);
+            } else {
+                match self.tys.ty(t) {
+                    Type.Array(e, _) => kids.push(e),
+                    Type.Slice(e, _) => kids.push(e),
+                    Type.Ptr(e, _) => kids.push(e),
+                    Type.Dyn(e) => kids.push(e),
+                    Type.Fn(ps, r) => {
+                        kids = self.tys.elems(ps);
+                        kids.push(r);
+                    }
+                    Type.Struct(id) if self.tys.is_tuple_struct(id) => {
+                        let n = self.tys.structs[id].fields.len;
+                        for k in 0..n {
+                            kids.push(self.tys.structs[id].fields[k].ty);
+                        }
+                    }
+                    Type.Tagged(id) => {
+                        if let Some(gp) = self.tys.generic_parts(t) {
+                            kids = self.tys.elems(gp.args);
+                        } else if let Some(xs) = self.tys.generic_args(id) {
+                            kids = xs;
+                        }
+                    }
+                    _ => {
+                        if let Some(gp) = self.tys.generic_parts(t) {
+                            kids = self.tys.elems(gp.args);
+                        }
+                    }
+                }
+            }
+            var k = kids.len;
+            while k > 0 {
+                k -= 1;
+                stack.push(kids[k]);
+            }
+        }
+    }
+
+    /// `dyn_later`: after the traits' headers are resolved, the cycle
+    /// through supertraits' arguments (YD37), then the object-safety rules
+    /// at the dyn types written before.
+    pub fn dyn_later(var self, diags: *Diags) {
+        let n = self.tys.traits.defs.len;
+        var edges: [dyn][dyn]i64 = [];
+        for a in 0..n {
+            var out: [dyn]i64 = [];
+            let sis = self.tys.traits.defs[a].super_insts.clone();
+            for s in sis {
+                for x in self.tys.elems(self.tys.inst_args(s)) {
+                    self.dyn_traits_in(x, &out);
+                }
+                for p in self.tys.elems(self.tys.inst_bindings(s)) {
+                    self.dyn_traits_in(self.tys.nodes[p].b, &out);
+                }
+            }
+            edges.push(out);
+        }
+        var cyclic: [dyn]i64 = [];
+        for a in 0..n {
+            if edges[a].len == 0 {
+                continue;
+            }
+            for b in edges[a].clone() {
+                var stack: [dyn]i64 = [];
+                stack.push(b);
+                var seen: [dyn]i64 = [];
+                var found = false;
+                while stack.len > 0 {
+                    let x = stack.pop().unwrap();
+                    if x == a {
+                        found = true;
+                        break;
+                    }
+                    if hir.has(seen[..], x) {
+                        continue;
+                    }
+                    seen.push(x);
+                    for y in dynobj.all_traits(&self.tys, x) {
+                        stack.push(y);
+                    }
+                    if x >= 0 && x < edges.len {
+                        for y in edges[x].iter() {
+                            stack.push(*y);
+                        }
+                    }
+                }
+                if found {
+                    let an = self.trait_name(a);
+                    let bn = self.trait_name(b);
+                    let msg = if b == a {
+                        format("`", an, "` names its own trait object in its supertraits' arguments: its object-safety table needs its supertraits, which need the table (a cycle)")
+                    } else {
+                        format("`", an, "` needs `", bn, "`'s object-safety table, which needs `", an, "`'s: a cycle through their supertraits' arguments")
+                    };
+                    diags.push(Diag.error(self.tys.traits.defs[a].span, msg).note(None, format("a trait object of a trait is checked against the trait's supertraits, so they can't name it (Rust's E0391)")));
+                    cyclic.push(a);
+                    break;
+                }
+            }
+        }
+        self.headers_ready = true;
+        let pend = take(&self.dyn_pending);
+        for p in pend {
+            if hir.has(cyclic[..], self.tys.inst_trait(self.tys.nodes[p.dt].a)) {
+                continue;
+            }
+            self.check_dyn(p.dt, p.span, diags);
         }
     }
 

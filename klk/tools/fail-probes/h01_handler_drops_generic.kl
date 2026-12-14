@@ -1,0 +1,39 @@
+// `drop` of a type parameter in generic code a handler calls: an
+// instance whose type owns memory frees it (klc's handler_drops); the
+// `i64` instance doesn't. Also a match arm's drop and an assignment's old
+// value in a function the handler calls.
+shared var n: i64 = 0;
+
+fn gone<T>(x: T) {
+    drop(x);
+}
+
+fn arms(o: Option<String>) -> i64 {
+    match o {
+        Some(s) => s.len,
+        None => 0,
+    }
+}
+
+var slot: String = [];
+
+fn replace_it(s: String) {
+    slot = s;
+}
+
+every 3 ms {
+    gone(5);
+    gone(format("x"));
+    n += 1;
+}
+
+every 4 ms {
+    n += arms(None);
+}
+
+fn main() {
+    replace_it(format("y"));
+    print(n, "\n");
+}
+
+// targets: baremetal x86

@@ -1,0 +1,23 @@
+// (The SH4b4/5 built review's probe c06: its `ctxcrit` mutant, crit calls
+// only from reached functions, failed open here.)
+// `critical` in a function nothing calls, around a call of a function that
+// waits on a shared variable: klc reports it (it checks every function's
+// `critical` calls, not only reached ones).
+shared var ready: bool = false;
+
+fn wait_ready() {
+    wait until ready;
+}
+
+fn unused() {
+    critical {
+        wait_ready();
+    }
+}
+
+fn main() {
+    print(1, "\n");
+}
+
+// error: crit_dead.kl:9:5: error: this `wait until` can never end: it waits for a `shared` variable, but it is called inside `critical`, where interrupts are off
+// error: 1 error found

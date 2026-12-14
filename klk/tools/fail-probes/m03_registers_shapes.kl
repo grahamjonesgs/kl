@@ -1,0 +1,36 @@
+// Registers in each shape klc checks: whole and field reads and writes,
+// compound writes of a register and of a field, an enum field, a write of
+// a read-only register, a read of a write-only one, `&` of a register, a
+// register as a method receiver, a trigger, a register written with a
+// value too wide, and a device used as a value.
+use board;
+
+enum Mode: u8 { Idle = 0, Run = 1, Stop = 2, Fault = 3 }
+
+device Dev at 0xF009_0000 {
+    reg st : RW u8 @ 0x00 { mode: bits 1..0 as Mode, ready: bit 7 }
+    reg go : W @ 0x08 trigger;
+    reg ro : R u16 @ 0x10;
+    reg wo : W u16 @ 0x18;
+}
+
+fn main() {
+    Board.leds = 0x0F;
+    Board.leds += 1;
+    Board.leds |= Board.switches;
+    Rgb.led1.r = 3;
+    Rgb.led1.g += 2;
+    Rgb.led2 = Rgb.led1;
+    Dev.st.mode = Mode.Run;
+    let m = Dev.st.mode;
+    let rdy = Dev.st.ready;
+    Dev.go.trigger();
+    Dev.ro = 5;
+    let w = Dev.wo;
+    let p = &Board.leds;
+    let q = Dev;
+    Rgb.led1.r = 300;
+    print(m as u8, rdy, w, "\n");
+}
+
+// targets: baremetal

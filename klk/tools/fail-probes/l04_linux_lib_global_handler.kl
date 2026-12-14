@@ -1,0 +1,21 @@
+// Bare-metal library functions named in a top-level `let` (a function
+// value with no function around it) and called in an `every` handler
+// under Linux: both are the program's call sites.
+use uart;
+
+let SEND: fn(u8) = uart.putc;
+
+shared var n: u32 = 0;
+
+every 10 ms {
+    n += 1;
+    uart.write_byte(65);
+}
+
+fn main() {
+    let f = SEND;
+    f(66);
+    print(n, "\n");
+}
+
+// targets: linux baremetal

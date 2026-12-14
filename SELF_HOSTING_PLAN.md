@@ -3315,7 +3315,9 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     the program's own files, any reached; with `critical` written as well, any pending function
     of the program's. (klc's `contexts` sees every body; klk's pending ones have none.)
   - **H2:** `contexts`'s and the after-mono rules' errors print with the checker's warnings, as
-    one list, as klc does; mono's own warnings print where klk printed them before.
+    one list, as klc does; mono's own warnings print where klk printed them before. (Corrected
+    by sh4b4-fix, §32.2: klc's list also holds mono's diagnostics and borrow.rs's escape
+    warnings; klk now joins mono's, and the escape warnings are SH5's.)
   - **H3:** `linux_library_uses` waited for SH2c2c (its six recording sites are in `name` and the
     call paths); ported in SH4b5c (§32.1).
   - **H4:** the walks are free functions over `(*const Hir, *Tys, *const Cx, *Facts)`, not a
@@ -3368,6 +3370,125 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     `method_call`, `named_call` and `generic_fn_call` +16 B each (the `linux_call`), nothing else
     on the checking path. stackmin: chain16384 18,619 KB, deep16384 22,714 KB, call505 3,199 KB,
     block505 1,791 KB, the same as the bare merge's (the change from §31's numbers is main's).
+
+### 32.2 sh4b4-fix: the SH4b4/5 built review (2026-12-14)
+
+The review (an Opus pass over b415c6d..d026cf1) approved the code: nothing fails open, and every
+message and HIR is klc's. It found 0 BLOCKER, 1 MAJOR, 4 MINOR and 3 NIT.
+
+- **MAJOR 1, a standing refusal gate: `stages.py fail`.**
+  - **The jobs:** every tests/fail file at its own targets (its `// targets:` line, else all
+    three; a `// flags: --target T` line, that one), not x86 alone as `build` sweeps them, and
+    the review's probes, now in klk/tools/fail-probes. klc and klk each run `build --emit-ll`.
+  - **The rules:** klk's exit must be klc's. Where both exit 0 or 1, its stderr must be klc's
+    byte for byte, warnings included. Exit 3 is allowed only with a `klk build: pending` line.
+    A `// klk-stderr: TEXT` line in a file names text klk must print, for a fail-closed rule
+    whose exit can't show that it fired.
+  - **The ratchet:** klk/tools/fail_baseline.txt lists today's differences, each with its reason:
+    - `builds`: klc refuses, klk builds;
+    - `stderr@D`: other bytes, where D is a digest of klk's stderr (the first 12 hex digits of
+      its SHA-256), so a stderr that changes while the exits stay the same is a new entry;
+    - `pends`: klk exits 3 where klc exits 0 or 1;
+    - `exit:C/K`: any other pair.
+
+    A job of a kind not listed for it fails the gate. Entries no longer seen fail a full sweep,
+    with a message to remove them; a sweep of FILEs only reports them. `--write-baseline`
+    rewrites the file and keeps the reasons it had.
+  - **Today:** 4,465 jobs in about 20 s:
+    - 1,217 the same;
+    - 1,289 `builds` (SH5's checks; 3 are mono's, SH2d's);
+    - 132 `stderr`:
+      - 81 where klk leaves a function pending and drops its errors (exit 1 on the rest);
+      - 27 for lt2u.rs's view rules (SH5);
+      - 9 for mono's limits (SH2d);
+      - 5 for borrow.rs's warnings (SH5, MINOR 5);
+      - 6 where klk's note on associated-type depth (gtraits_where_deep_*) has older words than
+        klc's;
+      - 4 for klk's own name in the `--lib` at bare metal message;
+    - 1,824 `pends`;
+    - 3 `exit:1/101`: gtraits_budget_cost, where klk runs out of memory under the gate's 4 GB.
+      Given 12 GB it pends mono `sh2d-expansion`, so it is SH2d's.
+
+    None is in SH4b4/5's area. The review counted 129 of 1,225 on other jobs: tests/fail at
+    every target, and both-exit-1 pairs only.
+  - **Found by the gate:** `klk build --emit-ll` printed no warnings (klc prints them before it
+    writes the IR). Fixed, with MINOR 5.
+  - **The probes:** the review's 32, but c06 and l03 are now in tests/fail. They are joined by
+    fo1a, fo1b, fo3, fo4, fo5 and hw_warn from its scratch, and fo6 (new: a library generic
+    reached inside `critical`; klc builds it, klk pends). m02 had `box 4u32`, a syntax error,
+    so klc stopped before any atomic was checked. It is now `box (4 as u32)`, and klc gives its
+    11 errors.
+  - **Mutants**, the review's specs applied to this branch. The gate kills:
+    - `ctxoff` (`contexts` off, the review's 19): 49 new, 6 wrong;
+    - `ctxused` 7 new, `ctxcrit` 3, `hdrops` 9, `hautoby` 3, `hlang` 5, `linuxname` 4, and
+      `consume` 1 (m12's warnings);
+    - `h1open` (H1 never refuses): 15 wrong (the fo files' pinned counts), 3 new.
+
+    It doesn't kill two:
+    - `intonly` differs only in IR, and `stages.py build` now catches it on
+      tests/run/wait_until_views;
+    - `linuxfv` is equivalent today, as the review found.
+- **MINOR 2, H1 is now structural.**
+  - `waits` means: a checked function's facts have a wait on a `shared` variable, or a pending
+    function's body (an AST `wait until` statement inside its block's span) has a `wait until`.
+    It no longer comes from the text.
+  - Where the program waits, a pending function is refused when either:
+    - the calls made inside any `critical` reach it (a dead function's `critical` counts, as in
+      klc's rule; the checked functions' calls are complete, so a pending function is a leaf
+      and is itself refused); or
+    - its own body has a `critical`.
+  - No library is exempt. The reached rule (with handlers, or with waits) is unchanged.
+  - Results: fo1a (`wait` and `until` on two lines) is now refused by H1, as fo1b is. fo3, fo4
+    and fo5 were refused by H1 before too: a pending function of the program's own, with
+    `critical` written. Each fo file's `// klk-stderr:` line pins H1's count, which is one
+    more than with H1 off (the `h1open` mutant).
+  - **The coupling with the bridge:** the bridge refuses every pending function except the four
+    `$iter` generics. So today H1 changes only which refusal comes first. It must hold before
+    the bridge tolerates more (SH5's later steps).
+- **MINOR 3, H5 is now transitive.** Tainted modules are the modules of every tainted function
+  (after the fixpoint over the library's recorded calls), closed over library imports: a module
+  that imports a tainted one is tainted too. A tainted trait method taints every library module
+  (any generic could reach it through a bound). A pending function refuses in a tainted module,
+  or in the program's own. With the pinned library this changes nothing: only uart and random
+  use registers Linux refuses, no library module imports them, and neither has a trait impl.
+- **MINOR 4:** tests/run/consuming_shapes (m12) and wait_until_views (m13), with their IR in
+  tests/ir.sums, and tests/fail/crit_dead (c06) and linux_lib_methods (l03, at
+  klausscpu-linux). The `intonly` mutant now differs on wait_until_views in `stages.py build`.
+- **MINOR 5:** klk's diagnostics are now one list, sorted by place as klc's: the checker's,
+  then mono's (warnings and errors), then the after-mono rules'. Before, mono's printed first and
+  apart, and on mono's errors the checker's warnings were lost. borrow.rs's escape warnings
+  ("`buf` is dropped here, freeing the memory a raw pointer was made from") stay SH5's: they
+  are borrow.rs's, over the drop half's escapes, and they are in the ratchet. H2's wording is
+  corrected (§32).
+- **NITs.** 6: stackmin.sh says "no core files" and why bash may still print "(core dumped)".
+  7: a comment at `run_cmd` (`build.host()` may run `uname` with the raised limit).
+  8: environmental (the installed klausscc lacks `--uart-in`), and left.
+- **Seen, not changed:** klk/check.kl isn't `klc fmt`-clean (the `?` error message near line
+  13,614), on main 3123591 as here. check.kl was left alone.
+- **Decided by Claude, for Graham to review:**
+  - **F1:** the ratchet holds `pends` and `exit:C/K` as well as `builds` and `stderr`. A job
+    that newly pends fails the gate too, until the baseline is rewritten.
+  - **F2:** entries no longer seen were at first only reported. After the fix check they fail a
+    full sweep (a partial run still only reports them), and `stderr` entries carry klk's
+    stderr's digest (the fix check's two gaps).
+  - **F3:** the probes live in the repo (klk/tools/fail-probes), not in ~/.cache as the
+    oracle's do, so the gate is the same on every machine. The fo files and m02 are adapted
+    there.
+  - **F4:** H1's rule and H5's import closure, as above.
+- **Gates** (klk of fc051c6; klc-main-4051083):
+  - `stages.py fail`: 4,465 jobs, 0 wrong, 0 new against the 3,248 entries (exit 0).
+  - The targeted oracle (hir and sigs) on the machine inputs, the review's 795 and the four new
+    tests: 1,024 inputs, 0 differ. 87,930 functions the same and 0 differ; 215 handlers
+    compared, 0 inputs differ. The pending ratchet holds: 0 newly pending c, 0 inputs with
+    more d. check.kl is unchanged, so the full oracle wasn't run.
+  - `stages.py keepgoing`: 4 runs, 0 wrong.
+  - The 1-in-16 `build --exe --bparts` sample (317 jobs):
+    - IR: 124 identical, 0 differ; 0 B parts differ; 0 klk failed.
+    - Executables: 118 identical, 0 differ; both builds fail on 2, where the IR is identical.
+    - Refused: 94 by klk; of those klc refuses, 72 by both, and 24 klk builds (all tests/fail,
+      SH5's).
+  - `klc test klk/main.kl`: 25 passed.
+  - `stages.py build` on the four new tests: 3 identical, 2 refused by both.
 
 ## 33. SH4-0 and SH4-2 as built: klk/main.kl through, and the fixed point (2026-12-14)
 
@@ -3524,6 +3645,198 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
   first (likely to ~120 MB), then measuring. **Not decided here: S3 goes back to Graham at SH4-4,
   before SH4-5.** (The checked klk's 3.47 GB is the PC variant's only, within fixedpoint.sh's
   8 GB `ulimit -v`.)
+
+## 34. SH4b3 as built: `dyn` in names and the checker (2026-12-14)
+
+Branch `sh4b3` from main b415c6d. klk only; klc untouched. The design is
+~/.cache/kl-sh4-tmp/sh4-design.md Part 2 (§2.1's trait-object table, §2.3, §2.4 row SH4b3, Revision 1
+MINOR 3 and the Revision 1 check's NIT (b)).
+
+- **klk/dynobj.kl** gets only what types.kl lacked (MINOR 3's list): `refused_prelude`, `all_traits`,
+  `trait_refusal` (with `Refusal` and `trait_shown`), `mentions`, `unbound` (`Unbound`),
+  `methods_named` (`Named`) and `not_dispatchable`; `has_slot` is public. types.kl's `dyn_closed`,
+  `dyn_binding`, `dyn_has_trait` and `dyn_fn_kind`, and the plainargs `DynPtr` arms (SH2c2b's), were
+  already there and are used as they are.
+- **names.kl** (names/dyntrait.rs): `resolve_dyn` resolves a `*dyn`/`box dyn` type in type
+  resolution (the `Ptr(Object)` and `Box(Object)` arms make `Type.DynPtr`), with `super_after`,
+  `has_assoc`, `early_trait`, `early_fn_dyn` (the `Fn*` sugar) and `check_dyn`; the checks that
+  need every header (object safety, unbound associated types) are queued in `dyn_pending` and run by
+  `dyn_later`, which collect.kl calls where it set `headers_ready`. `Pend.Dyn` is gone from types.kl,
+  dumphir.kl and check.kl, and with it the checker's `sig_has_dyn`/`type_has_dyn` refusal.
+- **check.kl** (check/dyn_.rs and the dyn sites): one `impl Ck` block of its own, before `owner_of`,
+  reached through a fn-pointer table `DynOutlined` (`Ck.dy`, beside `CkOutlined`), with the position
+  state `DynPos` (`Ck.dpos`: `outer_pos`, `let_static`, `dyn_cast`). The table's entries take no
+  `Dest` or `Diag` by value and answer in an `i64` (-1 for none), and the tests that decide whether
+  anything converts are inside them, so the callers on the recursive path hold no new temporaries:
+  `fit_dyn` (the rest of `fit` where a trait object is wanted), `to_dyn_at` and `block_branch`
+  (`if_expr`, `match_expr`, `array_lit`; given the AST id, not the span), `dyn_mismatch`, `deref_dyn`,
+  `no_fields` (inside `field_access`'s fallback arm), `cast_dyn`, `method_call` (`path_call_on`),
+  `path_call` (`trait_path_call_with`), `name_dyn` (`name_call`'s not-a-function path, both the local
+  and the global), `value_dyn` (`call_value`'s error arm), `free_dyn`, `clone_dyn`, `unify_dyn` and
+  `expr_into` (LT2x's position saved around `expr`). The rest is direct: `iterates` (iter_for.rs's
+  `*dyn`/`box dyn Iterator`), `view_of_ty`'s `box dyn` arm, `box_new`'s view rules, `extend_temps`'
+  `Unsize` arm, the body's tail. The dyn view rules (`box_holds_view`, `copied_views`,
+  `viewed_names`, `boxed_view_ok`) are ported up to their answers and type effects; their region
+  records (`obj`, `obj_ret`) stay SH5's, as MINOR 3 says. closures.rs's two errors (an `FnOnce` trait
+  object, or a read-only `Fn*` one, called through a view) are `call_dyn_fn`'s; any other call of a
+  `dyn Fn*` pends d, as a closure call does.
+- **MINOR 3's added sites:** gtraits.rs's dyn parts (the `Iterator`/`FnOnce` bindings through a
+  trait object, `dyn_fn_kind`) and ops.rs's `box dyn` `Clone` arm were in types.kl already; of
+  iter_for.rs's 4, `iterates`' `DynPtr` arm is ported, the `iter_mut` note on trait objects was
+  there already, and the read-only `*dyn Iterator` error and the `next` slot's call are inside
+  `iterator_loop`, which pends d as before.
+- **The pending sites:** every `pending("SH4b")` left in check.kl is the machine's (devices,
+  `shared`/packed places, `atomic`, `wait_until`, `critical`, register reads, handlers); none is dyn.
+  pipeline.kl's stand-in reason for a function whose signature or locals hold an error type is now
+  `check error-type` (fail closed), not `check SH4b`.
+- **Frames** (frames.py, base b415c6d → sh4b3): the recursive path's are equal or smaller: `binary`
+  1,176 → 1,144, `call` 904 → 808, `field_access` 3,720 → 3,672, the rest unchanged; `fit` 248 → 200,
+  `mismatch` 936 → 920, `deref` 296 → 280, `cast` 2,824 → 2,776 (off the PATH list). `pipeline.run_cmd`
+  85,928 → 86,264 and `bridge` 70,888 → 71,096 (not recursive). deep.sh's chains: all 0, as base.
+  In names.kl, `Names.resolve_in` (recursive over written types) grew 4,024 → 4,184 B; after the
+  review, 4,072 (its trait object arms call `dyn_type`); at 4 KB a level that is ~2,000 levels on
+  8 MB, and every nest_*_512 input passes.
+- **Kl limits met** (all known): no `|` binding, `for x in arr` doesn't move, `use m.{X};`, a local
+  can't be named like a module, borrow conflicts (fields copied out first), `match` on a pointer
+  needs `*`.
+- **Gates** (klc-main-4051083; klk built from 395881f):
+  - **The full oracle** under the lock, `--coverage-exit`: 58,706 comparisons, every form equal
+    (tokens 7,887, ast 22,167, modules and merged 5,628, sigs and hir 8,698), 0 differ. hir items:
+    817,182 functions the same, **0 differ, 0 pending wrongly**; pending SH4b 702, d 92,750; 4,360
+    diagnostics compared, 0 differ. sigs: 6,424 diagnostics compared, 0 excused. Message sites: 0
+    missing in every gated file. Its exit (1) was the ratchet alone: 10 inputs with more pending d,
+    each a function pending SH4b on b415c6d and d now (its body calls a closure or a `dyn Fn*`,
+    klc's tag d; checked one by one against b415c6d's klk). The baseline is rewritten from 395881f
+    (`--pend-only --write-pend-baseline`, under the lock).
+  - **The dyn share of SH4b is 0:** on the 195 programs of tests/run and tests/fail that name `dyn`,
+    18,025 functions the same and 0 differ; the 5 still pending SH4b are handlers' `every`
+    functions (dyn_every, dyn_handlers*: the machine's). Every `pending("SH4b")` left is a machine
+    site (above). tests/fail's dyn error texts: sigs 64 diagnostics and hir 56 compared on those
+    programs, all equal. names/dyntrait.rs's 7 message sites: 4 reached by the corpus, and the other
+    3 (`has no associated type`, a closure's parameter and result) equal on 7 probes
+    (~/.cache/kl-sh4-tmp/sh4b3/probes).
+  - **`admitted` at hook B** (`klk build --dump-at B` against `klc dump-hir --raw --at B`): of the
+    73 `dyn` programs in tests/run, 48 reach B and all 48 `admitted` lines are equal; 23 are refused
+    (check d 14, bridge sh5-f8 7, sh5-obligations 1, a handler's SH4b 1) and 2 are module files (no
+    `main`). Of tests/fail's `dyn` programs that klk now builds, 43 of 43 equal.
+  - `stages.py build --exe --bparts --every 16`: 317 programs × targets, IR byte-identical 125
+    (was 111), executables 122 (was 108), 0 differ, B parts 0 differ, klk failed 0; refused, first
+    reason: check d 71, check SH4b 16 (was 28 + 3 `global-SH4b`), bridge sh5-f8 5, drops sh5-own 3,
+    sh5-obligations 1.
+  - `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`: 23 passed.
+  - **klc refuses, klk builds:** 26 in the sample (was 23). Over all of tests/fail's `dyn` programs,
+    43 now build in klk that klc refuses; every one is refused by a check klk hasn't ported (borrow.rs,
+    lt2u.rs's views in boxes, f8walk.rs's provided methods: SH5's), not by the checker. Before
+    SH4b3 they were refused as `check SH4b`. **One class isn't SH5's** (the review's MINOR 1): an
+    expansive cycle through a dyn coercion (a generic function coercing `W<T>` to a trait object
+    whose `impl` calls back with `W<T>`, never called): klc refuses it ("`Tr` gives `T` the type
+    `W<T>` on a path that comes back to it"), base klk pended it SH4b, and klk now builds it, because
+    klk makes no `trait_edges` (§17). Called, it is refused at mono ("nested too deeply"), so nothing
+    unsound is built. Its owner is SH2d3's edges (the step that ports `trait_edges`); the direct-call
+    form of the class built before SH4b3 too.
+- **Decided by Claude, for Graham to review:**
+  - **`Dest.ty` carries the position** the dyn view rules need (`boxed_view_ok`): for `Var`,
+    LT2x's `VarAt` (`VAR_GLOBAL` 0, `VAR_NEW_LOCAL` 1, `var_local(id)` 2 + id); for `Arg`, the
+    callee and the argument's index (`arg_callee(f, k)` = 1 + f·65,536 + k, 0 for none). klc's
+    `Dest` carries these as enums; klk's `Dest` had one spare `i64`.
+  - **The supers' order:** `resolve_dyn` sorts a trait object's supertraits by (trait id, the args'
+    node id); klc sorts by the `Debug` text of the args. The order can't be observed today (the
+    review's NIT 3: a second instance of one trait can't be bound, and the mutant reversing it
+    survives every form); if a later step makes one bindable, it must be checked again.
+  - **The stand-in reason `check error-type`** (pipeline.kl) replaces `check SH4b` for a function
+    whose signature or locals hold an error type: it still refuses (fail closed), and no longer
+    names a step that is done.
+  - **A call of a `dyn Fn*`** pends d (closures.rs's `call_callable`), except closures.rs's two
+    errors, which are given. Ten functions move from SH4b to d (above). *(Superseded by the merge of
+    SH2d, below: these calls are checked now.)*
+  - **`trait_edges`** of a trait object (the expansive-cycle test's edges) stay later, as everywhere
+    in klk's checker; `move_fix_of` (the `move` quick fix) is not ported (klk has no fixes).
+  - **dyntrait.rs and dynobj.rs are not added to the oracle's `SIGS_FILES`** (the coverage gate):
+    3 of dyntrait.rs's 7 sites need probes the corpus lacks. sigs.py's `PORTED` has both, so their
+    diagnostics are compared.
+  - The design's MINOR 2 gate (`fixedpoint.sh --quick`) isn't on main yet (branch `sh4`), so it
+    wasn't run.
+
+### sh4b3 after main 3123591 (SH2d), and the built review's fixes (2026-12-14)
+
+Main 3123591 (SH2d: closures, iterators, combinators) merged into sh4b3 (e0a7b0d), then the review's
+(~/.cache/kl-sh4b3-review/review.md: approve after MAJOR 1) fixes (9208f62).
+
+- **The merge:** `CkOutlined` keeps SH2d's `closure` field; `DynOutlined` and `DynPos` stay apart.
+  `mismatch` runs `two_closures`, then `dyn_mismatch` (klc's order). `name_call` and `call_value` are
+  main's: `callable` covers the trait objects of `Fn` traits, so `name_dyn`, `value_dyn`,
+  `callable_dyn` and `call_dyn_fn` are gone. With closures ported, the dyn parts that pended d or
+  SH4b are ported and compared now:
+  - `call_callable_with`'s trait object arms (`call_dyn`, outlined: a `box dyn F` as `F`, through a
+    view its `call`/`call_mut` slot, the two errors; a view of a `box dyn F` calls the box);
+  - `dyn_closure_hint`: a closure where a `box dyn Fn..` is expected (`closure_dyn`, from
+    `expr_rest`), and under `box` (`box_value`; no outer hint reaches inside a `box`, as klc);
+  - `addr_of`'s view-closure exception (YD33: `&c` where a `*dyn` is expected);
+  - iter_for.rs's `*dyn Iterator` loop (`next_dyn`, the `next` slot) and its read-only error;
+  - `boxed_view_ok` against the closure frames (an assigned local is a closure's own; a closure's
+    result is `'static`), and a closure body's `outer_pos` is false.
+  - `range_method` goes through `DynOutlined` (not dyn's: after the merge LLVM inlined it into
+    `path_call_on`, 3,400 → 4,248 B).
+- **The review's fixes:**
+  - **MAJOR 1:** `Names.dyn_traits_in` is iterative (a worklist in klc's preorder) and has no depth
+    cap, as klc's. for-later/sh4b3_cycle_deep_arg.kl (a trait object 70 deep in a supertrait's
+    argument) is refused with klc's message; it is an edge file now.
+  - **MINOR 1, NITs 1 and 3:** in the text above (the expansive-cycle class, `resolve_in`'s frame,
+    the supertrait order).
+  - **NIT 2:** `Dest.ty`'s doc comment gives the position encodings.
+  - **NIT 4:** sh4b3_match_late_dyn, sh4b3_late_check, sh4b3_path_other and sh4b3_holders_enc are
+    edge files (klk/tools/edge.py `SH4B3_REVIEW`), with the deep cycle.
+- **Frames** (frames.py, main 3123591 → 9208f62): the recursive path's are equal or smaller
+  (`binary` 1,176 → 1,144, `addr_of` 5,288 → 5,256, `field_access` 4,488 → 4,456, `match_expr`
+  1,320 → 1,288); off it `call_callable` 1,704 → 1,608, `box_new` and `call_value` equal,
+  `path_call_on`, `trait_path_call_with` and `unify` +16 B. deep.sh's chains: all 0, as main.
+- **Gates** (klc-main-4051083; klk from 9208f62):
+  - **The full oracle** under the lock, `--coverage-exit`: exit 0. 59,073 comparisons, every form
+    equal (tokens 7,973, ast 22,246, modules and merged 5,651, sigs and hir 8,776), 0 differ. hir:
+    918,462 functions the same, **0 differ, 0 pending wrongly**; pending SH4b 766 (machine sites),
+    d 124; 5,499 diagnostics compared, 0 differ. sigs: 6,336 diagnostics, 0 excused. Message sites:
+    0 missing. **Ratchet:** 0 newly pending c, 0 inputs with more pending d (own d 67 against main's
+    baseline 149), so the baseline is main's, unchanged: the SH4b → d moves of 480aa8f are checked
+    functions now.
+  - On the 195 dyn programs and the review's 19 probes: 21,567 functions the same; the 5 pending
+    SH4b are the handlers' `every` functions; no d.
+  - **`admitted` at hook B:** 57 of tests/run's 73 dyn programs reach B (was 48), all 57 equal;
+    14 refused (bridge sh5-f8 7, sh5-obligations 6, a handler's SH4b 1), 2 module files. tests/fail's
+    43 that klk builds: 43 equal.
+  - `stages.py build --exe --bparts --every 16`: IR byte-identical 138, executables 134, 0 differ,
+    B parts 0 differ, klk failed 0; refused first: sh5-obligations 57, check SH4b 13, sh5-f8 7,
+    sh5-own 5, global-d 1. (Main's klk on the same sample: IR 123, executables 119, check SH4b 23 +
+    global-SH4b 5; "both fail" 1 in both.) "klc refuses, klk builds" 30 (main 25).
+  - `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`: 23 passed.
+
+## 35. integ-sh4: SH4b3 with SH4b4/5 and SH4-0/2 (2026-12-14)
+
+Branch `integ-sh4` from 25c70a9 (main 3123591 merged into sh4-0 01b2b33, with sh4b4 d026cf1), then
+sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for Graham to review:
+- **check.kl:** `Ck` keeps all three outlined tables (`o`, `mo: MachOutlined`, `dy: DynOutlined`)
+  and `dpos`; named_call keeps SH4b5's `linux_call` and passes SH4b3's `arg_callee(fid, 0)`. The
+  recursive path's frames did not grow (frames.py against 25c70a9's klk: binary 1176 → 1144,
+  addr_of 5080 → 5064, field_access 4488 → 4456, match_expr 1320 → 1288, stmt 584 → 568, the rest
+  equal).
+- **stages.py keepgoing:** `stage-edge/sh4b_kg_standin.kl` pends nothing once SH4b3 checks its
+  `dyn` caller (its `collect`s are SH2d's). A stand-in probe that builds with nothing pending now
+  passes only if its IR is klc's, byte for byte (`--klc`); one that builds with anything pending
+  stays wrong.
+- **fail-probes fo1a, fo1b, fo3, fo4, fo5:** their `// klk-stderr: … pending check d (N)` lines
+  were stale since SH2d (nothing pends; klk prints klc's error, `same`). They are removed.
+- **fail_baseline.txt** rewritten (3248 → 2765 entries). Against the same run with 25c70a9's klk,
+  SH4b3 changes 324 jobs (108 files): 55 files `pends` → `builds` (tagged `[SH5: a check not
+  ported; SH4b3 checks it now]`), 4 `pends` → other stderr (dyn_callonly, dyn_generic,
+  dyn_generic_keep: SH5b's callonly.rs obligations, so mono's "klc bug: a `box` holds a view";
+  lt2u_fr1_t12_enum_cons: lt2u.rs's), 42 `pends` → the same as klc and 7 `stderr` → the same.
+  The rest of the rewrite (pends gone) is SH2d's.
+- **Gates** (klk from 0077b4e; klk's source is unchanged after it; klc-main-4051083): full oracle
+  `--coverage-exit`, exit 0: 59,064 comparisons, 0 differ; hir 919,986 functions the same, 0 pending
+  wrongly, 138 pending (d); the pend baseline rewritten: 0 lines added, 45 removed (SH4b3's dyn d
+  pends). `stages.py fail`: 4468 jobs, 0 new, 0 no longer seen, 0 wrong. `fixedpoint.sh --quick
+  --dumps` and `--all` hold (comparisons 1–3, --checked with 0 allocations outstanding, -O0, test,
+  dumps B/C/D). `build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ,
+  B parts 0 differ. keepgoing: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
 
 ## 36. SH2d3 as built: the expansion test and hook B's records (2026-12-14)
 

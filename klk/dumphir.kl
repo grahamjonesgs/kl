@@ -480,7 +480,6 @@ pub fn reg_debug(t: *const Tys, o: *String, r: *const RegDef) {
 fn pend_name(p: Pend) -> str {
     match p {
         Pend.No => "-",
-        Pend.Dyn => "SH4b",
         Pend.Const => "const",
     }
 }
@@ -1713,8 +1712,13 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             }
             pr_list(o, c, xs);
         }
-        hir.ExprKind.DynCall(_, _, xs, _) => {
-            append(o, " ?");
+        hir.ExprKind.DynCall(f, slot, xs, id) => {
+            append(o, " ", c.cn.fname(f), " ", slot, " ");
+            if id > 0 {
+                append(o, "id");
+            } else {
+                append(o, "noid");
+            }
             pr_list(o, c, xs);
         }
     }

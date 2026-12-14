@@ -1,0 +1,29 @@
+// A dead function calls `extend` inside `critical`. klc's `contexts`
+// walks `extend`'s body: its `append` of a `T` may print it, so every
+// `Display` of the program's may run inside `critical`, where `P`'s
+// `wait until` never ends. klc refuses; klk must too.
+shared var FLAG: bool = false;
+
+struct P {
+    x: i64,
+}
+
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        wait until FLAG;
+        f.write("P", self.x);
+    }
+}
+
+fn dead(v: *[dyn]i64) {
+    critical {
+        v.extend(0..3);
+    }
+}
+
+fn main() {
+    print(1);
+}
+
+// (H1 refused it while `dead` pended d, its pending count having H1's one.
+// Since SH2d nothing here pends: klk gives klc's error, the fail gate's `same`.)

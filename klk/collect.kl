@@ -731,9 +731,9 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     g.tys.traits.lang = traits.lang_traits(&g);
     traits.bound_instances(&g, diags);
     traits.clear_ctx(&g);
-    // (`dyntrait::dyn_later`: the dyn types' object-safety check is SH4b's;
-    // the headers are known from here on.)
-    g.headers_ready = true;
+    // The dyn types written so far, now that the traits' headers are
+    // known (`dyntrait::dyn_later`; it sets `headers_ready`).
+    g.dyn_later(diags);
     let dl = DeclLts.new(&g);
     regions.check_items(&g, &dl, diags);
     for k in dl.leaves.keys() {
