@@ -883,7 +883,10 @@ pub struct Dest {
     /// the field.
     a: String,
     b: String,
-    /// `Elem`: the array's type.
+    /// `Elem`: the array's type. `Var`: the position (LT2x's `VarAt`):
+    /// `VAR_GLOBAL` 0, `VAR_NEW_LOCAL` 1, `var_local(id)` 2 + id. `Arg`: the
+    /// callee, `arg_callee(f, k)` 1 + f * 65536 + k, 0 for none (SH4b3,
+    /// `boxed_view_ok`).
     ty: i64,
 }
 

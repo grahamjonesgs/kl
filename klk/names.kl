@@ -2523,10 +2523,7 @@ impl Names {
                         return types.ERROR;
                     }
                     let ast.TypeKind.Object(b) = self.tree.types[elem].kind else { return types.ERROR };
-                    return match self.resolve_dyn(b, te.span, sc, diags) {
-                        Some(dt) => self.tys.mk(Type.DynPtr(dt, view_kw(k))),
-                        None => types.ERROR,
-                    };
+                    return self.dyn_type(b, te.span, sc, diags, view_kw(k));
                 }
                 let top_f8 = self.f8_sig;
                 self.f8_sig = false;
@@ -2555,10 +2552,7 @@ impl Names {
                 let ik = self.tree.types[inner].kind;
                 match ik {
                     ast.TypeKind.Object(b) => {
-                        return match self.resolve_dyn(b, te.span, sc, diags) {
-                            Some(dt) => self.tys.mk(Type.DynPtr(dt, View.Own)),
-                            None => types.ERROR,
-                        };
+                        return self.dyn_type(b, te.span, sc, diags, View.Own);
                     }
                     ast.TypeKind.Slice(elem, ast.ViewKw.Plain) => {
                         let e = self.resolve_in(elem, sci, diags);
@@ -2691,6 +2685,15 @@ impl Names {
 
     /// `resolve_dyn`: the dyn type (a `DynTrait`) `dyn B` names, written
     /// at `span` behind a pointer, or None after an error (reported).
+    /// `resolve_in`'s trait object types: a `*dyn` (`v`) or a `box dyn`
+    /// (`Own`), or the error type.
+    fn dyn_type(var self, b: i64, span: Span, sc: Scope, diags: *Diags, v: View) -> i64 {
+        match self.resolve_dyn(b, span, sc, diags) {
+            Some(dt) => self.tys.node(types.Tg.DynPtr, dt, v as i64, 0),
+            None => types.ERROR,
+        }
+    }
+
     pub fn resolve_dyn(var self, bi: i64, span: Span, sc: Scope, diags: *Diags) -> Option<i64> {
         let b = self.tree.bounds[bi];
         let Some(tid) = self.trait_ref(b.name, "trait", diags) else { return None };
@@ -2926,56 +2929,54 @@ impl Names {
     }
 
     /// `dyn_traits_in`: the traits of the dyn types type `t` holds (at any
-    /// depth).
-    fn dyn_traits_in(var self, t: i64, out: *[dyn]i64, depth: i64) {
-        if depth > 64 {
-            return;
-        }
-        if let Some(dt) = self.tys.dyn_of(t) {
-            let tr = self.tys.inst_trait(self.tys.nodes[dt].a);
-            if !hir.has(out[..], tr) {
-                out.push(tr);
-            }
-            for x in self.tys.dyn_types(dt) {
-                self.dyn_traits_in(x, out, depth + 1);
-            }
-            return;
-        }
-        match self.tys.ty(t) {
-            Type.Array(e, _) => self.dyn_traits_in(e, out, depth + 1),
-            Type.Slice(e, _) => self.dyn_traits_in(e, out, depth + 1),
-            Type.Ptr(e, _) => self.dyn_traits_in(e, out, depth + 1),
-            Type.Dyn(e) => self.dyn_traits_in(e, out, depth + 1),
-            Type.Fn(ps, r) => {
-                for p in self.tys.elems(ps) {
-                    self.dyn_traits_in(p, out, depth + 1);
+    /// depth), in klc's order (its recursion's preorder). (Iterative: no
+    /// cap, as klc has none, and no frame per level.)
+    fn dyn_traits_in(var self, t0: i64, out: *[dyn]i64) {
+        var stack: [dyn]i64 = [];
+        stack.push(t0);
+        while stack.len > 0 {
+            let t = stack.pop().unwrap();
+            var kids: [dyn]i64 = [];
+            if let Some(dt) = self.tys.dyn_of(t) {
+                let tr = self.tys.inst_trait(self.tys.nodes[dt].a);
+                if !hir.has(out[..], tr) {
+                    out.push(tr);
                 }
-                self.dyn_traits_in(r, out, depth + 1);
-            }
-            Type.Struct(id) if self.tys.is_tuple_struct(id) => {
-                let n = self.tys.structs[id].fields.len;
-                for k in 0..n {
-                    let ft = self.tys.structs[id].fields[k].ty;
-                    self.dyn_traits_in(ft, out, depth + 1);
-                }
-            }
-            Type.Tagged(id) => {
-                if let Some(gp) = self.tys.generic_parts(t) {
-                    for a in self.tys.elems(gp.args) {
-                        self.dyn_traits_in(a, out, depth + 1);
+                kids = self.tys.dyn_types(dt);
+            } else {
+                match self.tys.ty(t) {
+                    Type.Array(e, _) => kids.push(e),
+                    Type.Slice(e, _) => kids.push(e),
+                    Type.Ptr(e, _) => kids.push(e),
+                    Type.Dyn(e) => kids.push(e),
+                    Type.Fn(ps, r) => {
+                        kids = self.tys.elems(ps);
+                        kids.push(r);
                     }
-                } else if let Some(xs) = self.tys.generic_args(id) {
-                    for a in xs {
-                        self.dyn_traits_in(a, out, depth + 1);
+                    Type.Struct(id) if self.tys.is_tuple_struct(id) => {
+                        let n = self.tys.structs[id].fields.len;
+                        for k in 0..n {
+                            kids.push(self.tys.structs[id].fields[k].ty);
+                        }
                     }
-                }
-            }
-            _ => {
-                if let Some(gp) = self.tys.generic_parts(t) {
-                    for a in self.tys.elems(gp.args) {
-                        self.dyn_traits_in(a, out, depth + 1);
+                    Type.Tagged(id) => {
+                        if let Some(gp) = self.tys.generic_parts(t) {
+                            kids = self.tys.elems(gp.args);
+                        } else if let Some(xs) = self.tys.generic_args(id) {
+                            kids = xs;
+                        }
+                    }
+                    _ => {
+                        if let Some(gp) = self.tys.generic_parts(t) {
+                            kids = self.tys.elems(gp.args);
+                        }
                     }
                 }
+            }
+            var k = kids.len;
+            while k > 0 {
+                k -= 1;
+                stack.push(kids[k]);
             }
         }
     }
@@ -2991,10 +2992,10 @@ impl Names {
             let sis = self.tys.traits.defs[a].super_insts.clone();
             for s in sis {
                 for x in self.tys.elems(self.tys.inst_args(s)) {
-                    self.dyn_traits_in(x, &out, 0);
+                    self.dyn_traits_in(x, &out);
                 }
                 for p in self.tys.elems(self.tys.inst_bindings(s)) {
-                    self.dyn_traits_in(self.tys.nodes[p].b, &out, 0);
+                    self.dyn_traits_in(self.tys.nodes[p].b, &out);
                 }
             }
             edges.push(out);
