@@ -5001,7 +5001,8 @@ impl Bd {
             let ty = self.bty(e, fl_ro(fl));
             return self.borrow(p, ty, self.espan(e), reserved);
         }
-        NONE
+        // (klc's arm value `None`: expr_kind's common end, not a return.)
+        FALL
     }
 }
 
@@ -6621,7 +6622,8 @@ impl Bd {
             }
         }
         self.emit(Ev.Use(v, span));
-        NONE
+        // (klc's arm value `None`: expr_kind's common end, not a return.)
+        FALL
     }
 }
 
@@ -6642,7 +6644,7 @@ fn ek_atomic(b: *Bd, e: i64, fl: i64) -> i64 {
                 b.write(b.vp(v), span, WK_SWAP);
             }
             b.emit(Ev.Use(v, span));
-            NONE
+            FALL
         }
         ExprKind.Swap(x, y) => {
             let span = b.espan(e);
