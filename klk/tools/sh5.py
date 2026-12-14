@@ -1003,6 +1003,11 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
     if rc != 0:
         res['fail'].append(f'klk stage own --only cfg exit {rc}: {se.strip()[-300:]}')
         return res
+    ir = [ln for ln in so.split('\n') if ln.startswith('inst-regions ')]
+    if ir == sec.inst_regions:
+        res['runs']['inst-regions equal'] += len(ir)
+    else:
+        res['fail'].append(f'inst-regions differ: klc {sec.inst_regions[:2]}, klk {ir[:2]}')
     mine = klk_cfg_runs(so)
     if len(mine) != len(sec.cfgs):
         res['fail'].append(f'klk printed {len(mine)} graphs, klc built {len(sec.cfgs)}')

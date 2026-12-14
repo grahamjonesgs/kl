@@ -15,7 +15,8 @@
 //! end-cfg
 //! ```
 //!
-//! or `cfg F<id> at LABEL pending WHY` for a run klk can't build yet.
+//! or `cfg F<id> at LABEL pending WHY` for a run klk can't build yet;
+//! before them, `fill_call_regions`' `inst-regions F<g> [TARGS] REGIONS`.
 //!
 //! `held_classes`' own runs (`at classes`) are built with the classes as
 //! they were then: a candidate not yet run has its first class
@@ -34,6 +35,8 @@ use drops;
 use graph.{Bd, ClassRec, HC_PLACE, HC_CHILD, HC_COPY};
 use graph;
 use cfgdump;
+use instreg;
+use dumphir;
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -236,16 +239,33 @@ fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String) {
 /// The runs, built and printed (stdout), from klc's dump at B.
 pub fn cfg_runs(d: hirio.Dump) -> String {
     var dd = d;
+    hirio.sh5_records(&dd);
     var runs: [dyn]Run = [];
     var cls: [dyn]String = [];
     runs_of(dd.tail[..], &runs, &cls);
     var q = take(&dd.prog);
     hoist.hoist_lends(&q);
     drops.number_exits(&q);
+    // `fill_call_regions` (lt2u.rs), each instance's regions printed as
+    // klc's section prints them.
+    var out: String = [];
     let keys = drops.own_keys(&q);
+    instreg.fill_call_regions(&q);
+    for k in keys.iter() {
+        append(&out, "inst-regions F", k.a, " [");
+        let ts = q.tys.elems(k.b);
+        for i in 0..ts.len {
+            if i > 0 {
+                append(&out, ", ");
+            }
+            hirio.wty(&out, &q.tys, ts[i]);
+        }
+        append(&out, "] ");
+        dumphir.regions_text(&out, q.inst_regions.get(k).unwrap());
+        append(&out, "\n");
+    }
     graph.GQUIET = true;
     var bd = Bd.new(q);
-    var out: String = [];
     var finals: [dyn]collections.HashMap<i64, ClassRec> = [];
     for c in cls.iter() {
         finals.push(read_classes((*c)[..]));
@@ -253,11 +273,6 @@ pub fn cfg_runs(d: hirio.Dump) -> String {
     for r in 0..runs.len {
         let f = runs[r].f;
         append(&out, "cfg F", f, " at ", runs[r].at);
-        if keys.len > 0 && drops.uses_keys(&bd.p, f, keys[..]) {
-            // (fill_call_regions' instances: not ported yet.)
-            append(&out, " pending own-regions\n");
-            continue;
-        }
         var uncertain: collections.HashSet<i64> = collections.HashSet.new();
         let seg = runs[r].seg;
         if runs[r].at == "classes" {

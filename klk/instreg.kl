@@ -1,0 +1,460 @@
+//! lt2u.rs's `fill_call_regions` and `inst_regions` (milestone LT2u, plan
+//! §38.37.2 G3, LD603, LD604; SH5a1): the regions of each instance a call
+//! or a function value with an `Own` admission names, before the graphs
+//! are built (borrow.rs's `call_regions` reads them).
+
+use collections;
+use types.{Type, View, Sub};
+use hir.{Program, ExprKind, IdPair, FnRegions, TOut, STATIC, RET_NOT_VIEW, RET_LABELS, RET_E6};
+use hir;
+use drops;
+
+/// `fill_call_regions`: `Program.inst_regions` for every call with an
+/// `Own` admission. Gives the number of instances filled.
+pub fn fill_call_regions(p: *Program) -> i64 {
+    let keys = drops.own_keys(p);
+    for k in keys.iter() {
+        let targs = p.tys.elems(k.b);
+        let r = inst_regions(p, k.a, targs[..]);
+        p.inst_regions.insert(*k, r);
+    }
+    keys.len
+}
+
+fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+fn pos(xs: []const i64, x: i64) -> i64 {
+    for i in 0..xs.len {
+        if xs[i] == x {
+            return i;
+        }
+    }
+    -1
+}
+
+/// `params_in_of`: the type parameters `t` mentions (a projection's
+/// owner's too), lt2u.rs's walk (not types.rs's `params_in`).
+fn params_in(p: *Program, t: i64, out: *[dyn]i64) {
+    match p.tys.ty(t) {
+        Type.Param(q) => {
+            if !has(out[..], q) {
+                out.push(q);
+            }
+            if let Some(pr) = p.tys.params[q].proj {
+                params_in(p, pr.owner, out);
+            }
+        }
+        Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => {
+            let e = p.tys.inner(t).unwrap();
+            params_in(p, e, out);
+        }
+        Type.Fn(ps, r) => {
+            for x in p.tys.elems(ps) {
+                params_in(p, x, out);
+            }
+            params_in(p, r, out);
+        }
+        Type.DynPtr(_, _) | Type.Erased(_) => {
+            let dt = p.tys.dyn_of(t).unwrap();
+            for x in p.tys.dyn_types(dt) {
+                params_in(p, x, out);
+            }
+        }
+        Type.Struct(id) => {
+            if id < p.tys.structs.len {
+                if p.tys.structs[id].tuple {
+                    let fs = p.tys.sfields(id);
+                    for f in fs.iter() {
+                        params_in(p, *f, out);
+                    }
+                } else if let Some(i) = p.tys.structs[id].inst {
+                    for a in p.tys.elems(i.args) {
+                        params_in(p, a, out);
+                    }
+                } else if let Some(g) = p.tys.structs[id].generic {
+                    params_in(p, g.t, out);
+                } else {
+                    let ps = p.tys.structs[id].params.clone();
+                    for q in ps {
+                        if !has(out[..], q) {
+                            out.push(q);
+                        }
+                    }
+                }
+            }
+        }
+        Type.Enum(_) | Type.Tagged(_) => {
+            let id = p.tys.enum_id(t).unwrap();
+            if id < p.tys.enums.len {
+                if let Some(g) = p.tys.enums[id].generic {
+                    for a in p.tys.elems(g.args) {
+                        params_in(p, a, out);
+                    }
+                }
+                if let Some(i) = p.tys.enums[id].inst {
+                    for a in p.tys.elems(i.args) {
+                        params_in(p, a, out);
+                    }
+                }
+                let ps = p.tys.enums[id].params.clone();
+                for q in ps {
+                    if !has(out[..], q) {
+                        out.push(q);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn find(par: *[dyn]i64, i: i64) -> i64 {
+    var i = i;
+    while par[i] != i {
+        par[i] = par[par[i]];
+        i = par[i];
+    }
+    i
+}
+
+/// `classes_of`: each type parameter's class (by index in `tps`):
+/// parameters linked by a bound share one, a projection is its owner's.
+fn classes(p: *Program, tps: []const i64) -> [dyn]i64 {
+    let n = tps.len;
+    var par: [dyn]i64 = [];
+    for i in 0..n {
+        par.push(i);
+    }
+    for i in 0..n {
+        let q = tps[i];
+        var ms: [dyn]i64 = [];
+        let insts = p.tys.params[q].insts.clone();
+        for inst in insts {
+            for t in p.tys.elems(p.tys.inst_args(inst)) {
+                params_in(p, t, &ms);
+            }
+            for b in p.tys.elems(p.tys.inst_bindings(inst)) {
+                let t = p.tys.nodes[b].b;
+                params_in(p, t, &ms);
+            }
+        }
+        if let Some(pr) = p.tys.params[q].proj {
+            params_in(p, pr.owner, &ms);
+            for t in p.tys.elems(p.tys.inst_args(pr.inst)) {
+                params_in(p, t, &ms);
+            }
+        }
+        for m in ms.iter() {
+            let j = pos(tps, *m);
+            if j >= 0 {
+                let a = find(&par, i);
+                let b = find(&par, j);
+                par[a] = b;
+            }
+        }
+    }
+    var out: [dyn]i64 = [];
+    for i in 0..n {
+        out.push(find(&par, i));
+    }
+    out
+}
+
+/// `Ctx`: by value (`Own`, 0) or inside a view's target (`Held`, 1).
+let CTX_OWN: i64 = 0;
+let CTX_HELD: i64 = 1;
+
+/// One occurrence: the root parameter, its context, and whether it is a
+/// bare `str` argument at an E3′ storage position.
+struct Occ {
+    q: i64,
+    ctx: i64,
+    e3: bool,
+}
+
+/// The substitution of the instance: template parameters and arguments.
+struct Inst {
+    tps: [dyn]i64,
+    targs: [dyn]i64,
+}
+
+/// `sub`: a template parameter's argument, or a projection's substituted
+/// type when it is concrete (-1: none).
+fn sub(p: *Program, s: *const Inst, q: i64) -> i64 {
+    let i = pos(s.tps[..], q);
+    if i >= 0 {
+        if i < s.targs.len {
+            return s.targs[i];
+        }
+        return -1;
+    }
+    var map: [dyn]Sub = [];
+    var k = 0;
+    while k < s.tps.len && k < s.targs.len {
+        map.push(Sub { p: s.tps[k], t: s.targs[k] });
+        k += 1;
+    }
+    let pt = p.tys.param(q);
+    let t = p.tys.subst(pt, map[..]);
+    if p.tys.has_param(t) {
+        return -1;
+    }
+    t
+}
+
+fn occurrences(p: *Program, s: *const Inst, t: i64, ctx: i64, whole: bool, out: *[dyn]Occ) {
+    match p.tys.ty(t) {
+        Type.Param(q) => {
+            var roots: [dyn]i64 = [];
+            params_in(p, t, &roots);
+            for r in roots.iter() {
+                var e3 = false;
+                if whole {
+                    let a = sub(p, s, q);
+                    if a >= 0 {
+                        e3 = match p.tys.ty(a) {
+                            Type.Str => true,
+                            _ => false,
+                        };
+                    }
+                }
+                out.push(Occ { q: *r, ctx: ctx, e3: e3 });
+            }
+        }
+        Type.Ptr(e, View.Mut | View.Const) => occurrences(p, s, e, CTX_HELD, true, out),
+        Type.Slice(e, View.Mut | View.Const) => occurrences(p, s, e, CTX_HELD, true, out),
+        Type.Ptr(e, View.Own) => occurrences(p, s, e, ctx, true, out),
+        Type.Slice(e, View.Own) => occurrences(p, s, e, ctx, true, out),
+        Type.Array(e, _) => occurrences(p, s, e, ctx, true, out),
+        Type.Dyn(e) => occurrences(p, s, e, ctx, true, out),
+        Type.Ptr(e, View.Raw) => occurrences(p, s, e, ctx, false, out),
+        Type.Slice(e, View.Raw) => occurrences(p, s, e, ctx, false, out),
+        Type.Struct(id) => {
+            if id < p.tys.structs.len {
+                if p.tys.structs[id].tuple {
+                    var fs: [dyn]i64 = [];
+                    for f in p.tys.structs[id].fields.iter() {
+                        fs.push(f.ty);
+                    }
+                    for f in fs.iter() {
+                        occurrences(p, s, *f, ctx, false, out);
+                    }
+                } else if let Some(i) = p.tys.structs[id].inst {
+                    for a in p.tys.elems(i.args) {
+                        occurrences(p, s, a, ctx, false, out);
+                    }
+                }
+            }
+        }
+        Type.Enum(_) | Type.Tagged(_) => {
+            let id = p.tys.enum_id(t).unwrap();
+            if id < p.tys.enums.len {
+                if let Some(g) = p.tys.enums[id].generic {
+                    for a in p.tys.elems(g.args) {
+                        occurrences(p, s, a, ctx, false, out);
+                    }
+                }
+                if let Some(i) = p.tys.enums[id].inst {
+                    for a in p.tys.elems(i.args) {
+                        occurrences(p, s, a, ctx, false, out);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `inst_regions`: template `g`'s regions for `targs`: the template's,
+/// plus a label per class of type parameters whose argument is a plain
+/// view, on each parameter and result position the class reaches (own by
+/// value, held inside a top-level view's target), but a bare `str` at an
+/// E3′ position; `T: 'a` as `'T: 'a`. Routed by them.
+pub fn inst_regions(p: *Program, g: i64, targs: []const i64) -> FnRegions {
+    let tps = p.funcs[g].tparams.clone();
+    let np = p.funcs[g].params.len;
+    var r = match p.funcs[g].regions {
+        Some(ri) => p.regions[ri].clone(),
+        None => {
+            var names: [dyn]String = [];
+            names.push(format("static"));
+            var own: [dyn][dyn]i64 = [];
+            var held: [dyn][dyn]i64 = [];
+            var split: [dyn]Option<hir.Split> = [];
+            var obj: [dyn]Option<i64> = [];
+            for _ in 0..np {
+                own.push([]);
+                held.push([]);
+                split.push(None);
+                obj.push(None);
+            }
+            var out: [dyn][dyn]bool = [];
+            var row: [dyn]bool = [];
+            row.push(true);
+            out.push(row);
+            FnRegions { trait_fn: false, by_regions: true, names: names, own: own, held: held, ret_kind: RET_NOT_VIEW, ret_labels: [], ret_pending: -1, out: out, split: split, ret_split: None, t_out: [], obj: obj, obj_ret: None, ret_f8: [] }
+        }
+    };
+    while r.own.len < np {
+        r.own.push([]);
+    }
+    while r.held.len < np {
+        r.held.push([]);
+    }
+    while r.split.len < np {
+        r.split.push(None);
+    }
+    // (klc's `resize` also cuts: a template's regions have one entry per
+    // parameter, so it never does.)
+    let cls = classes(p, tps[..]);
+    var label: [dyn]i64 = [];
+    for _ in 0..tps.len {
+        label.push(-1);
+    }
+    for i in 0..tps.len {
+        if i >= targs.len || !p.tys.is_pva(targs[i]) {
+            continue;
+        }
+        let c = cls[i];
+        if label[c] < 0 {
+            r.names.push(p.tys.params[tps[c]].name.clone());
+            label[c] = r.names.len - 1;
+        }
+    }
+    var s = Inst { tps: tps.clone(), targs: [] };
+    for a in targs {
+        s.targs.push(a);
+    }
+    for k in 0..np {
+        let pt = p.funcs[g].locals[p.funcs[g].params[k]].ty;
+        var occ: [dyn]Occ = [];
+        occurrences(p, &s, pt, CTX_OWN, false, &occ);
+        let top_view = match p.tys.ty(pt) {
+            Type.Ptr(_, View.Mut | View.Const) => true,
+            Type.Slice(_, View.Mut | View.Const) => true,
+            _ => false,
+        };
+        for o in occ.iter() {
+            let l = class_label(&s, cls[..], label[..], o.q);
+            if l < 0 || o.e3 {
+                continue;
+            }
+            if o.ctx == CTX_OWN || !top_view {
+                if !has(r.own[k][..], l) {
+                    r.own[k].push(l);
+                }
+            } else if !has(r.held[k][..], l) {
+                r.held[k].push(l);
+            }
+        }
+    }
+    var ret_cls: [dyn]i64 = [];
+    var occ: [dyn]Occ = [];
+    let rt = p.funcs[g].ret;
+    occurrences(p, &s, rt, CTX_OWN, false, &occ);
+    for o in occ.iter() {
+        let l = class_label(&s, cls[..], label[..], o.q);
+        if l >= 0 && !o.e3 && !has(ret_cls[..], l) {
+            ret_cls.push(l);
+        }
+    }
+    if ret_cls.len > 0 {
+        if r.ret_kind == RET_NOT_VIEW {
+            r.ret_kind = RET_LABELS;
+            r.ret_labels = ret_cls;
+        } else if r.ret_kind == RET_LABELS {
+            for x in ret_cls.iter() {
+                if !has(r.ret_labels[..], *x) {
+                    r.ret_labels.push(*x);
+                }
+            }
+        } else {
+            // (E6′ beside a class: the candidate's labels and the class's.)
+            let k = r.ret_pending;
+            var l: [dyn]i64 = [];
+            for x in r.own[k].iter() {
+                l.push(*x);
+            }
+            for x in r.held[k].iter() {
+                l.push(*x);
+            }
+            for x in ret_cls.iter() {
+                if !has(l[..], *x) {
+                    l.push(*x);
+                }
+            }
+            r.ret_kind = RET_LABELS;
+            r.ret_labels = l;
+            r.ret_pending = -1;
+        }
+    }
+    // The outlives relation, grown: each new label reflexive, `'static`
+    // outlives it; `T: 'a` as `'T: 'a`.
+    let n = r.names.len;
+    var out: [dyn][dyn]bool = [];
+    for a in 0..n {
+        var row: [dyn]bool = [];
+        for b in 0..n {
+            row.push(a < r.out.len && b < r.out[a].len && r.out[a][b]);
+        }
+        out.push(row);
+    }
+    for a in 0..n {
+        out[a][a] = true;
+    }
+    for b in 0..n {
+        out[STATIC][b] = true;
+    }
+    if let Some(ts) = p.t_outlives.get(&g) {
+        let ts = ts.clone();
+        for t in ts.iter() {
+            let l = class_label(&s, cls[..], label[..], t.param);
+            if l < 0 {
+                continue;
+            }
+            var target = -1;
+            if t.lt[..] == "static" {
+                target = STATIC;
+            } else {
+                for i in 0..n {
+                    if target < 0 && r.names[i][..] == t.lt[..] {
+                        target = i;
+                    }
+                }
+            }
+            if target >= 0 {
+                out[l][target] = true;
+                r.t_out.push(TOut { a: l, b: target });
+            }
+        }
+    }
+    for k in 0..n {
+        for i in 0..n {
+            if out[i][k] {
+                for j in 0..n {
+                    if out[k][j] {
+                        out[i][j] = true;
+                    }
+                }
+            }
+        }
+    }
+    r.out = out;
+    r.by_regions = true;
+    r
+}
+
+fn class_label(s: *const Inst, cls: []const i64, label: []const i64, q: i64) -> i64 {
+    let i = pos(s.tps[..], q);
+    if i < 0 {
+        return -1;
+    }
+    label[cls[i]]
+}
