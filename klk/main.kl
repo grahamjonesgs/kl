@@ -14,6 +14,7 @@ use paths;
 use hirio;
 use lower;
 use drops;
+use cfg;
 use mono;
 use lexer;
 use dump;

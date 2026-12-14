@@ -26,6 +26,7 @@ use paths;
 use hirio;
 use lower;
 use drops;
+use cfg;
 use mono;
 use dump;
 use ast;
@@ -1288,7 +1289,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     }
     // The drops (SH3b): hoist, exits, plans, apply.
     var nreg = 0;
-    drops.QUIET = true;
+    cfg.QUIET = true;
     p = drops.run(p, &nreg);
     phase("drops");
     let dw = take(&drops.PEND_WHY);
