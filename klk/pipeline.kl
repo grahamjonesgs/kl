@@ -118,7 +118,7 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
         // (f8walk.rs's records, read by the drops: SH5.)
         why.add("bridge", "sh5-f8");
     }
-    if g.would_oblige && !trust {
+    if (g.obligations.len > 0 || g.view_obligations.len > 0) && !trust {
         // (A callonly or viewparams obligation klc would record, which
         // SH5b's checks read: the SH5 design's Revision 1 check.) Under
         // `--trust` it isn't a refusal (SH4-0; decided by Claude, for

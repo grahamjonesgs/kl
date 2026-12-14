@@ -339,6 +339,13 @@ pub struct Ck {
     /// `fn_value_of`: the generic function whose value `settle` judges
     /// (`admit_value`, LT2u's G6).
     fn_value_of: Option<i64>,
+    /// An implicit trait call's type arguments (all of them, with its
+    /// function's parameters) and the note V-a's obligation carries (fix
+    /// OP: klc's `implicit_targs`, `implicit_note`).
+    implicit_on: bool,
+    implicit_gens: [dyn]i64,
+    implicit_targs: [dyn]i64,
+    implicit_note: Option<String>,
     /// klc's synthetic callee of `<T as Tr>.C.f(...)` (`qualified_split`):
     /// its span and last name, for `path_call_on` and `call_value`.
     q_callee: Option<QCallee>,
@@ -837,6 +844,10 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         admitted: hir.Admitted.new(), rule_template: false, admit_all: None, slice_str: None,
         form_live: None,
         fn_value_of: None,
+        implicit_on: false,
+        implicit_gens: [],
+        implicit_targs: [],
+        implicit_note: None,
         q_callee: None,
         last_admit: false,
         trait_fn_as_value: false,
@@ -5784,6 +5795,7 @@ impl Ck {
         let n_structs = self.g.tys.structs.len;
         let n_locals = self.f.locals.len;
         let n_bodies = self.closure_funcs.len;
+        let n_obligations = self.g.obligations.len;
         let count0 = self.f.closure_count;
         let nf = self.f.closures.len;
         let count1 = if nf > 0 { self.f.closures[nf - 1].count } else { 0 };
@@ -5826,6 +5838,9 @@ impl Ck {
         for k in n_structs..self.g.tys.structs.len {
             self.closure_dead.push(k);
         }
+        // (And its calls' obligations: the second pass makes them again,
+        // with its closures; the core review's N2. V-a's stay, as klc's.)
+        self.g.obligations.truncate(n_obligations);
         self.f.locals.truncate(n_locals);
         self.f.local_info.truncate(n_locals);
         while self.closure_funcs.len > n_bodies {
@@ -20254,21 +20269,21 @@ impl Ck {
                 // A view closure for an `Fn`-bounded parameter, `()` for a
                 // result (J, callonly.rs), and V-a's too should it not be
                 // call-only; a closure-held view (V-a, viewparams.rs):
-                // accepted pending the verdicts, the obligation SH5b's
-                // (`would_oblige`).
-                if self.pending_arg(gens[i], t) {
+                // accepted pending the verdicts, each recorded as an
+                // obligation, checked between hooks A and B (SH5b).
+                if self.pending_arg(gens[i], t, span) {
+                    self.view_pending_j(gens[i], t, gens, targs, span);
                     self.exempt(live, live_cid, t);
                     // (`()` for a result, or a view closure: klc's `exempt`
                     // records neither (not a plain view), but neither is an
-                    // admission, J's obligation is (`would_oblige`, `bridge
-                    // sh5-obligations`); `klk build`'s admission scan skips
-                    // the call. The SH2c2c review's MINOR 4.)
+                    // admission, J's obligation is; `klk build`'s admission
+                    // scan skips the call. The SH2c2c review's MINOR 4.)
                     if live.is_some() {
                         self.exempt_calls.insert(live_cid);
                     }
                     continue;
                 }
-                if self.view_pending(gens[i], t) {
+                if self.view_pending(gens[i], t, gens, targs, span) {
                     continue;
                 }
                 var admitted: Option<bool> = None;
@@ -20325,9 +20340,9 @@ impl Ck {
     /// callonly.rs `pending_arg` (milestone J): may `t` for the callee's
     /// parameter `p` be accepted pending J's verdicts: a callable view for
     /// an `Fn`-bounded parameter, or `()` for one only an `FnOnce` bound's
-    /// result names? klc records the obligation (and V-a's, VA1, for a
-    /// closure-held one); klk sets SH5's flag (`would_oblige`).
-    fn pending_arg(var self, p: i64, t: i64) -> bool {
+    /// result names? Records J's obligation (V-a's, VA1, for a
+    /// closure-held one: `view_pending_j`).
+    fn pending_arg(var self, p: i64, t: i64, span: Span) -> bool {
         let types.ParamOf.Func(f) = self.g.tys.params[p].of else { return false };
         let fn_bound = self.param_has_fn(p);
         let unit = t == types.UNIT && self.in_fn_output(f, p);
@@ -20335,7 +20350,7 @@ impl Ck {
         if !(view || unit && !fn_bound) {
             return false;
         }
-        self.g.would_oblige = true;
+        self.g.obligations.push(names.Obligation { func: f, param: p, arg: t, span: span, unit: unit });
         true
     }
 
@@ -20394,8 +20409,9 @@ impl Ck {
 
     /// viewparams.rs `view_pending` (milestone V-a): a closure-held view,
     /// not for a function value nor a projection, accepted pending V-a's
-    /// verdicts; klk sets SH5's flag.
-    fn view_pending(var self, p: i64, t: i64) -> bool {
+    /// verdicts: its obligation recorded (an implicit call's with all the
+    /// call's type arguments and its note).
+    fn view_pending(var self, p: i64, t: i64, gens: []const i64, targs: []const i64, span: Span) -> bool {
         if self.fn_value_of.is_some() {
             return false;
         }
@@ -20405,8 +20421,29 @@ impl Ck {
         if !self.g.tys.closure_held(t) {
             return false;
         }
-        self.g.would_oblige = true;
+        var gs: [dyn]i64 = [];
+        var ts: [dyn]i64 = [];
+        if self.implicit_on {
+            gs = copy_i64s(self.implicit_gens[..]);
+            ts = copy_i64s(self.implicit_targs[..]);
+        } else {
+            gs = copy_i64s(gens);
+            ts = copy_i64s(targs);
+        }
+        let note = self.implicit_note.clone();
+        self.g.view_obligations.push(names.ViewObligation { param: p, arg: t, span: span, gens: gs, targs: ts, j: false, implicit: note, rule: None });
         true
+    }
+
+    /// viewparams.rs `view_pending_j`: J's obligation just recorded for
+    /// `p`: V-a's too, if `t` is closure-held, met if `p` isn't call-only
+    /// but admits views (VA1).
+    fn view_pending_j(var self, p: i64, t: i64, gens: []const i64, targs: []const i64, span: Span) {
+        if self.fn_value_of.is_some() || !self.g.tys.closure_held(t) {
+            return;
+        }
+        let note = self.implicit_note.clone();
+        self.g.view_obligations.push(names.ViewObligation { param: p, arg: t, span: span, gens: copy_i64s(gens), targs: copy_i64s(targs), j: true, implicit: note, rule: None });
     }
 
     /// plainargs.rs `admit_param` (milestone LT2): the plain view `t` for
@@ -21490,7 +21527,7 @@ impl Ck {
                 let r = self.g.tys.satisfies_inst(qt, si, os);
                 let hits = self.g.tys.listen_end(saved);
                 if r.is_ok() && !self.rule_template {
-                    self.g.rule_uses(hits[..]);
+                    self.g.rule_uses(hits[..], span);
                 }
                 let Err(w) = r else { continue };
                 let qn = self.g.tys.params[q].name.clone();
@@ -21508,7 +21545,7 @@ impl Ck {
             let r = self.g.tys.satisfies_inst(ty, si, os);
             let hits = self.g.tys.listen_end(saved);
             if r.is_ok() && !self.rule_template {
-                self.g.rule_uses(hits[..]);
+                self.g.rule_uses(hits[..], span);
             }
             let Err(why) = r else { continue };
             let head = format("`", self.show(ty), "` isn't `", self.g.inst_text(si, ty), "`, which `", name, "` needs (its `where`)");
@@ -21540,7 +21577,7 @@ impl Ck {
             let r = self.g.tys.satisfies_inst(t, si, os);
             let hits = self.g.tys.listen_end(saved);
             if r.is_ok() && !self.rule_template {
-                self.g.rule_uses(hits[..]);
+                self.g.rule_uses(hits[..], span);
             }
             let Err(w) = r else { continue };
             self.inst_unmet(p, t, who, *i, si, w, subs, span);
@@ -22530,20 +22567,11 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
-        var views_collect = false;
-        if l.iterator == Some(t) && (tmname == "collect" || tmname == "partition" || tmname == "unzip") {
-            // (E's `collect` and its kin: collect.rs, SH2d's. With a view
-            // among its types, as any trait method: plainargs.rs's
-            // admission and R3′ (c's), `collect`'s own checks below, SH5's
-            // flag after. Decided by Claude, for Graham to review.)
-            var views = self.g.tys.storable_arg(st) != 0;
-            if let Some(e) = expected {
-                if self.g.tys.storable_arg(e) != 0 {
-                    views = true;
-                }
-            }
-            views_collect = views && tmname == "collect";
-        }
+        // (E's `collect` and its kin: collect.rs, SH2d's. With a view
+        // among its types, as any trait method: plainargs.rs's admission
+        // and R3′ (c's), `collect`'s own checks below, V-a's obligation
+        // after (traits.rs: every `collect`, SH5b).)
+        let is_collect = l.iterator == Some(t) && tmname == "collect";
         let var_self = (l.iterator == Some(t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (l.double_ended == Some(t) && (tmname == "nth_back" || tmname == "rfind"));
         if t == types.DROP {
             var d = Diag.error(name.span, format("`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns"))
@@ -22636,8 +22664,7 @@ impl Ck {
             return self.err(span);
         }
         // `it.collect()`: what it builds said, and can be built (SH2d2,
-        // collect.rs; views or not: `views_collect` is for SH5's flag
-        // below).
+        // collect.rs; views or not).
         if l.iterator == Some(t) && tmname == "collect" {
             if !self.collect_ok(st, known[k], expected, flex_exp, bspan, name, span) {
                 self.exprs_none(args);
@@ -22665,10 +22692,15 @@ impl Ck {
         self.trait_hint = None;
         let Some((targs, rest)) = r else { return self.err(span) };
         let rty = self.subst_all(ret, gens[..], targs[..]);
-        // viewparams.rs `collect_obligation`: klc records V-a's obligation
-        // for a closure-held receiver; klk sets SH5's flag.
-        if views_collect && targs.len > 1 {
-            self.collect_would_oblige(targs[0], targs[1]);
+        // viewparams.rs `collect_obligation`: V-a's obligation for a
+        // closure-held receiver (traits.rs 560).
+        if is_collect && targs.len > 1 {
+            var item: Option<i64> = None;
+            if let Some(it) = self.g.tys.traits.lang.iterator {
+                let bi = self.g.tys.bare_inst(it);
+                item = self.g.tys.project(targs[0], bi, 0);
+            }
+            self.collect_obligation(targs[0], targs[1], item, span);
         }
         var vals: [dyn]i64 = [];
         vals.push(recv);
@@ -22688,26 +22720,16 @@ impl Ck {
         self.mk(hir.ExprKind.Block(blk), rty, span)
     }
 
-    /// viewparams.rs `collect_obligation`: would klc record V-a's
-    /// obligation for `collect` from `recv` into `b`? Sets SH5's flag.
-    fn collect_would_oblige(var self, recv: i64, b: i64) {
+    /// viewparams.rs `collect_obligation` (milestone E, ED25): `it.collect()`
+    /// into `b`, `it` of type `recv`, judged as its body there,
+    /// `B.from_iter(it)`, when `it` is a view instance: V-a's obligation.
+    fn collect_obligation(var self, recv: i64, b: i64, item: Option<i64>, span: Span) {
         if self.rule_template || !self.g.tys.closure_held(recv) {
             return;
         }
         var v = b;
-        var more = true;
-        while more {
-            more = false;
-            if let Type.Tagged(id) = self.g.tys.ty(v) {
-                if self.g.tys.enums[id].generic.is_some() {
-                    if let Some(ga) = self.g.tys.generic_args(id) {
-                        if ga.len > 0 {
-                            v = ga[0];
-                            more = true;
-                        }
-                    }
-                }
-            }
+        while let Some(x) = self.g.tys.rule_v(v) {
+            v = x;
         }
         match self.g.tys.ty(v) {
             Type.Dyn(_) | Type.String => return,
@@ -22718,10 +22740,17 @@ impl Ck {
             return;
         }
         let f = self.g.tys.traits.defs[t].methods[0].func;
-        if self.g.funcs[f].generics.len == 0 {
+        let gens = copy_i64s(self.g.funcs[f].generics[..]);
+        if gens.len == 0 {
             return;
         }
-        self.g.would_oblige = true;
+        var targs: [dyn]i64 = [];
+        targs.push(b);
+        if let Some(x) = item {
+            targs.push(x);
+        }
+        let i = gens[gens.len - 1];
+        self.g.view_obligations.push(names.ViewObligation { param: i, arg: recv, span: span, gens: gens, targs: targs, j: false, implicit: None, rule: None });
     }
 
     /// `resolved_fn` of a trait that isn't generic or built in: the
@@ -23756,6 +23785,9 @@ impl Ck {
         var ok = true;
         let cid = self.call_id();
         let shown = diag.shown_key(hir.shown_msg(self.g.funcs[fid].key[..])[..]);
+        self.implicit_on = true;
+        self.implicit_gens = gens.clone();
+        self.implicit_targs = copy_i64s(targs);
         for i in 0..gens.len {
             if i >= targs.len {
                 break;
@@ -23768,7 +23800,10 @@ impl Ck {
             self.admit_live = Some(fid);
             self.admit_cid = cid;
             self.admit_all = Some(self.g.tys.list(targs));
+            // (V-a's obligation, if one is made, carries the note.)
+            self.implicit_note = Some(note.clone());
             ok = self.targs_ok(gens[i..i + 1], targs[i..i + 1], span) && ok;
+            self.implicit_note = None;
             self.admit_live = None;
             self.admit_all = None;
             if self.diags.list.len > at {
@@ -23780,6 +23815,9 @@ impl Ck {
                 }
             }
         }
+        self.implicit_on = false;
+        self.implicit_gens = [];
+        self.implicit_targs = [];
         if ok { Some(cid) } else { None }
     }
 
