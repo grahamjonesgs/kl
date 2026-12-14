@@ -3936,6 +3936,11 @@ test.
   - **suite** (release, through the cargo slot): 406 unit and 15,898 suite tests passed, among them
     the new job (on the board's toolchain; skipped without it or with `KL_SKIP_KLAUSSCPU`).
 
+- **SH4-4 merged 2026-12-14: klk's memory** (main fast-forwarded to sh4-4 e5e7d67; SELF_HOSTING_PLAN §37): klk's peak on klk/main.kl 216 → ~104 MiB at both targets (klc 436 MB), IR byte-identical, the same speed. The peak had been the IR held twice, not the front end (Revision 1's premise no longer held once SH2's bodies were checked). The IR is streamed through an unlinked spill file (klk/spill.kl: `--spill-dir`, else beside a regular `-o`, else `$TMPDIR`, else the current directory; `mkostemps`, unlinked at once, read back with `pread`); the AST is freed after the handler rules, before the bridge; `ExprKind.For`'s data is its own array (expressions 104 → 64 bytes); the B/C/D dumps stream; every write to standard output is checked (a failed or broken-pipe write exits non-zero):
+  - **the review and two fix checks** (~/.cache/kl-sh44-review/review.md): 0 BLOCKER, 1 MAJOR (the board's `-o -` spill landed in tmpfs /tmp, RAM: `--spill-dir`), 2 MINOR (a fixed spill name: concurrent builds corrupted the output; a killed klk left its spill), 2 NIT, all fixed; second check: no reader of the freed AST (2,758 files × every mode), no `for` aliasing; MINOR 3 (a failed write to stdout exited 0: on the board a short write into `| sha256sum` would only show as a wrong hash) fixed; NIT 4 recorded (`--keep-going` with mono's cap exits 70, not 3; fails closed);
+  - **the gates**: full oracle exit 0 (919,986 functions the same); `fixedpoint.sh --all` holds (s2/s3 102–104 MiB); bparts 1-in-16 206/201 identical; `fail` 0 new; lower 221 identical; keepgoing 0 wrong; spilltest.sh 18 checks; with KF4's klc after the merge;
+  - **decided by Claude, for Graham** (§37): option A's next lever (dropping each body's AST) can't free anything in klk's flat AST, so the `for` split instead; NIT 3 (write-then-rename) not done, klc has the same race.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
