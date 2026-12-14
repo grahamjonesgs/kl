@@ -3928,6 +3928,12 @@ test.
     of 139 differ, `.text` 192–224 bytes longer, everything after it
     moved. So every board executable changes: a full Linux board run (plain and checked kits) is
     owed, scheduled with SH4-5.
+  - **the full Linux board run** (2026-12-14, after the merge, main a79a8d0; kits from tests/board.sh
+    at a79a8d0, its debug klc, whose executables match klc-kf4's byte for byte on a sample): plain
+    2,140/2,140 and checked 2,140/2,140 passed, 0 failed (4 programs `// board: manual`, built and
+    not run: ex-display_demo, ex-dyn_switches, ex-reaction, ex-switch_watch). The last full run
+    (vbhole 5adf7d4) was 2,098/2,100 with 2 manual. Native and bare metal not run: KF4's flag is
+    Linux only, and their kits are unchanged.
   - **klk for the board**: `klc build --target klausscpu-linux klk/main.kl` links (6.2 MB, 1,448
     thunks); klk1 (built by KF4's klc from kf4's tree) builds the same executable byte for byte.
   - **klk** (stages.py build --exe, whole corpus, KF4's klc and klk1): byte-identical IR 3,016,
