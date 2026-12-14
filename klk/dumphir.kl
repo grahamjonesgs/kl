@@ -1454,6 +1454,38 @@ fn pr_expr(o: *String, c: PrCtx, e: i64) {
     append(o, ")");
 }
 
+/// klc's `AtomicOp` and `AtomicOrder` as `{:?}` prints them (SH4b4).
+let ATOMIC_OPS: [12]str = ["Load", "Store", "Swap", "CompareExchange", "FetchAdd", "FetchSub", "FetchAnd", "FetchOr", "FetchXor", "FetchMax", "FetchMin", "FetchNand"];
+let ORDERS: [5]str = ["Relaxed", "Release", "Acquire", "AcqRel", "SeqCst"];
+
+/// `Pr::reg`: ` regN FIELD TYPE`, the field `Some((lo, width))` or `None`.
+fn pr_reg(o: *String, c: PrCtx, a: hir.RegAccess) {
+    append(o, " reg", a.reg, " ");
+    if a.has_field {
+        append(o, "Some((", a.lo, ", ", a.width, "))");
+    } else {
+        append(o, "None");
+    }
+    append(o, " ", c.cn.ty(c.t, a.ty));
+}
+
+/// `RegWait`: the register, the old value or `-`, and `within SCALE T
+/// BLOCK` or `-`.
+fn pr_reg_wait(o: *String, c: PrCtx, w: i64) {
+    let rw = &c.h.waits[w];
+    pr_reg(o, c, rw.acc);
+    pr_opt(o, c, rw.old);
+    match rw.within {
+        Some(t) => {
+            append(o, " within ", rw.within_ms);
+            pr_sub(o, c, t);
+            append(o, " ");
+            pr_block(o, c, rw.within_block);
+        }
+        None => append(o, " -"),
+    }
+}
+
 fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
     match k {
         hir.ExprKind.Int(v) => append(o, " ", v),
@@ -1515,9 +1547,8 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             pr_sub(o, c, a);
             pr_sub(o, c, b);
         }
-        hir.ExprKind.Atomic(_, p, xs, _) => {
-            // (SH4b's: never printed at b1.)
-            append(o, " ?");
+        hir.ExprKind.Atomic(op, p, xs, ord) => {
+            append(o, " ", ATOMIC_OPS[op as i64], " [", ORDERS[ord.ok as i64], ", ", ORDERS[ord.fail as i64], "]");
             pr_sub(o, c, p);
             pr_list(o, c, xs);
         }
@@ -1588,16 +1619,17 @@ fn pr_payload(o: *String, c: PrCtx, k: hir.ExprKind) {
             print_to(o, to);
             pr_list(o, c, xs);
         }
-        hir.ExprKind.RegRead(_) => append(o, " ?"),
-        hir.ExprKind.RegWrite(_, x) => {
-            append(o, " ?");
+        hir.ExprKind.RegRead(a) => pr_reg(o, c, a),
+        hir.ExprKind.RegWrite(a, x) => {
+            pr_reg(o, c, a);
             pr_sub(o, c, x);
         }
-        hir.ExprKind.RegCompound(_, _, x) => {
-            append(o, " ?");
+        hir.ExprKind.RegCompound(op, a, x) => {
+            append(o, " ", dump.binop_name(op));
+            pr_reg(o, c, a);
             pr_sub(o, c, x);
         }
-        hir.ExprKind.RegWait(_) => append(o, " ?"),
+        hir.ExprKind.RegWait(w) => pr_reg_wait(o, c, w),
         hir.ExprKind.Field(x, k) => {
             append(o, " .", k);
             pr_sub(o, c, x);

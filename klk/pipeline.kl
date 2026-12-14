@@ -99,6 +99,11 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     if c.n_handlers > 0 {
         why.add("check", "SH4b");
     }
+    // (A register Linux refuses, used in one of klc's libraries: refused
+    // if the program calls the function, `linux_library_uses`, SH4b5's.)
+    if c.linux_lib.len > 0 {
+        why.add("check", "SH4b");
+    }
     for k in 0..c.gpend.len {
         if c.gpend[k].len > 0 {
             why.add("check", format("global-", c.gpend[k])[..]);
@@ -272,6 +277,8 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         let library = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin;
         p.tests.push(hir.Test { func: t, run: run, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
     }
+    // The devices' registers (SH4b4).
+    p.regs = take(&g.regs);
     p.os = g.os_module().is_some();
     p.process = g.process_module().is_some();
     p.c_library = c.opts.c_library;
