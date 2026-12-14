@@ -4886,3 +4886,14 @@ pending 25 → 0, refused by both 4,317, views all equal, ratchet checked.
   listed by source as a pending function's are. So `walk_no_lens` is never set here.
 - lt3b_m5_closure_global.kl's three "builds" entries in the fail baseline carry main's
   `[SH5: a check not ported]` tag.
+
+Gates after the merge (head fc5beb6; the later commits change the plan only). klk was built from the
+head; klc is klc-sh5a1-6000692's, unchanged.
+
+| gate | result |
+|---|---|
+| `stages.py verdict` over the whole corpus, from a `git archive` copy | 43,130 jobs judged; UNSOUND 0; 9,207 equal, 1 text-differ (z50, KNOWN); front-end pending 0; refused by both 4,484, all listed and seen; exit 0 |
+| `sh5bkeep` on the merged head | exit 4 |
+| `fixedpoint.sh --quick --dumps` | holds |
+| `stages.py fail` | 4,615 jobs, wrong 0; 0 new, 0 no longer seen |
+| `oracle.sh --coverage-exit` (under the lock) | 59,933 comparisons, 0 differ (hir 8,979 equal, d1's probes included); every message site reached or listed; pend ratchet 0 new; exit 0 |
