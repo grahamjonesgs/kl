@@ -523,8 +523,7 @@ impl Ck {
         self.f.func_id = Some(id);
         // (LT2x, X2: a branch of the body's value is coerced for its
         // result.)
-        let rd = dest(DestKind.Return);
-        self.dpos.outer_pos = self.boxed_view_ok(&rd);
+        self.dpos.outer_pos = self.boxed_view_ok(DestKind.Return, 0);
         if f.unsafe_.is_some() {
             self.f.unsafe_depth = 1;
         }
@@ -553,8 +552,7 @@ impl Ck {
             let bt0 = self.hir.blocks[body].ty;
             if self.is_dyn_ptr(ret) && bt0 != ret && !self.g.tys.is_flexible(bt0) {
                 let bsp = self.g.tree.blocks[f.body].span;
-                let dbf = self.dy.dyn_block;
-                dbf(self, body, ret, bsp, dest(DestKind.Return));
+                self.dyn_block(body, ret, bsp, dest(DestKind.Return));
             }
             let bt = self.hir.blocks[body].ty;
             if !self.compatible(bt, ret) {
@@ -863,7 +861,7 @@ impl Ck {
         }
         if let Type.DynPtr(_, _) = self.g.tys.ty(want) {
             let f = self.dy.dyn_mismatch;
-            d = f(self, d, span, want, found);
+            f(self, &d, span, want, found);
         }
         self.diags.push(d);
     }
@@ -872,11 +870,18 @@ impl Ck {
         self.expr_into(e, want, dest(DestKind.Other))
     }
 
+    /// (Outlined: its callers on the recursive path would otherwise hold
+    /// `d` across `expr`, for the position below.)
     pub fn expr_into(var self, e: i64, want: i64, d: Dest) -> i64 {
+        let f = self.dy.expr_into;
+        f(self, e, want, d)
+    }
+
+    fn expr_into_at(var self, e: i64, want: i64, d: Dest) -> i64 {
         // (LT2x, X2: an `if`'s or `match`'s branches coerced inside `e`
         // take this destination's position.)
         let saved = self.dpos.outer_pos;
-        self.dpos.outer_pos = self.boxed_view_ok(&d);
+        self.dpos.outer_pos = self.boxed_view_ok(d.kind, d.ty);
         let x = self.expr(e, Some(want));
         self.dpos.outer_pos = saved;
         let sp = self.ast_span(e);
@@ -885,10 +890,7 @@ impl Ck {
 
     /// Is `t` a trait object type (`Type::DynPtr`)?
     pub fn is_dyn_ptr(self, t: i64) -> bool {
-        match self.g.tys.ty(t) {
-            Type.DynPtr(_, _) => true,
-            _ => false,
-        }
+        self.g.tys.nodes[t].tag == types.Tg.DynPtr
     }
 
     /// `fit`: the checked value `x` (written at `span`) given the type
@@ -899,11 +901,9 @@ impl Ck {
             return self.lend(x, want, d);
         }
         // A trait object where one is expected (milestone Y, plan §36.4).
-        if self.is_dyn_ptr(want) && xt != want && !self.g.tys.is_flexible(xt) && !self.coerces(xt, want) {
-            let f = self.dy.to_dyn;
-            if let Some(v) = f(self, x, want, span, d.clone()) {
-                return v;
-            }
+        if self.is_dyn_ptr(want) {
+            let f = self.dy.fit_dyn;
+            return f(self, x, want, span, d);
         }
         if !self.compatible(xt, want) {
             self.mismatch_value(span, want, x, d);
@@ -3419,10 +3419,9 @@ impl Ck {
             let want = if self.g.tys.is_flexible(xt) { None } else { Some(xt) };
             let t = self.block(then, want);
             if let Some(w) = want {
-                let tt1 = self.hir.blocks[t].ty;
-                if self.is_dyn_ptr(w) && tt1 != w && !self.g.tys.is_flexible(tt1) {
-                    let f = self.dy.dyn_block;
-                    f(self, t, w, tb.span, dest(DestKind.Branch));
+                if self.is_dyn_ptr(w) {
+                    let f = self.dy.block_branch;
+                    f(self, t, w, then);
                 }
             }
             let tt = self.hir.blocks[t].ty;
@@ -3440,10 +3439,9 @@ impl Ck {
                 self.lend_block(t, w, dest(DestKind.Other));
             }
             // A trait object expected (milestone Y): each branch converts.
-            let tt = self.hir.blocks[t].ty;
-            if self.is_dyn_ptr(w) && tt != w && !self.g.tys.is_flexible(tt) {
-                let f = self.dy.dyn_block;
-                f(self, t, w, tb.span, dest(DestKind.Branch));
+            if self.is_dyn_ptr(w) {
+                let f = self.dy.block_branch;
+                f(self, t, w, then);
             }
         }
         let Some(ee) = els else {
@@ -3463,11 +3461,9 @@ impl Ck {
         var x = self.expr(ee, want);
         // A trait object on one side (milestone Y, YD41): the other
         // converts to it.
-        if self.is_dyn_ptr(tt0) && self.ty_of(x) != tt0 && !self.g.tys.is_flexible(self.ty_of(x)) && !self.coerces(self.ty_of(x), tt0) {
-            let f = self.dy.to_dyn;
-            if let Some(v) = f(self, x, tt0, self.ast_span(ee), dest(DestKind.Branch)) {
-                x = v;
-            }
+        if self.is_dyn_ptr(tt0) {
+            let f = self.dy.to_dyn_at;
+            x = f(self, x, tt0, ee, true);
         }
         if lendable(&self.g.tys, self.ty_of(x), self.hir.blocks[t].ty) {
             let w = self.hir.blocks[t].ty;
@@ -4343,11 +4339,9 @@ impl Ck {
                     done = true;
                 } else if !self.g.tys.is_flexible(t) {
                     x = self.expr(el, Some(t));
-                    if self.is_dyn_ptr(t) && self.ty_of(x) != t && !self.g.tys.is_flexible(self.ty_of(x)) && !self.coerces(self.ty_of(x), t) {
-                        let f = self.dy.to_dyn;
-                        if let Some(v) = f(self, x, t, self.ast_span(el), dest(DestKind.Other)) {
-                            x = v;
-                        }
+                    if self.is_dyn_ptr(t) {
+                        let f = self.dy.to_dyn_at;
+                        x = f(self, x, t, el, false);
                     }
                     let xt = self.ty_of(x);
                     match self.join(xt, t) {
@@ -5257,15 +5251,36 @@ impl Ck {
 /// recursive path reaches: through this table, so that `fit`, `mismatch`,
 /// `if_expr`, `match_expr`, `field_access`, `deref` and `cast` keep their
 /// frames (SH4b's design §2.3).
+///
+/// (Each answers in an `i64`, -1 for none, and takes no `Dest` or `Diag`
+/// by value: the callers' frames hold no new temporaries.)
 pub struct DynOutlined {
-    to_dyn: fn(*Ck, i64, i64, Span, Dest) -> Option<i64>,
-    dyn_block: fn(*Ck, i64, i64, Span, Dest),
-    dyn_mismatch: fn(*Ck, Diag, Span, i64, i64) -> Diag,
+    /// `fit` where a trait object is wanted: `to_dyn`, else `fit`'s
+    /// rest.
+    fit_dyn: fn(*Ck, i64, i64, Span, Dest) -> i64,
+    /// A branch's or an element's `to_dyn` (`Dest::Branch` when `branch`,
+    /// else `Dest::Other`) at the AST expression `at` (-1: at `x`'s span):
+    /// the converted value, or `x` itself.
+    to_dyn_at: fn(*Ck, i64, i64, i64, bool) -> i64,
+    /// A branch's `dyn_block` (`Dest::Branch`), the AST block `at`'s.
+    block_branch: fn(*Ck, i64, i64, i64),
+    dyn_mismatch: fn(*Ck, *Diag, Span, i64, i64),
     deref_dyn: fn(*Ck, i64, Span, Span) -> i64,
-    no_fields: fn(*Ck, i64, ast.Ident, Span) -> i64,
+    no_fields: fn(*Ck, i64, Span, Span) -> i64,
     cast_dyn: fn(*Ck, i64, i64, i64, Span) -> i64,
-    method_call: fn(*Ck, i64, Span, ast.Ident, ast.List, Span) -> Option<i64>,
-    path_call: fn(*Ck, i64, Option<[dyn]i64>, i64, ast.Ident, ast.List, Span) -> Option<i64>,
+    /// `dyn_method_call`: the call, or -1.
+    method_call: fn(*Ck, i64, Span, ast.Ident, ast.List, Span) -> i64,
+    /// `dyn_path_call`: the call, or -1.
+    path_call: fn(*Ck, i64, *const Option<[dyn]i64>, i64, ast.Ident, ast.List, Span) -> i64,
+    /// A call of a variable (`name`, a symbol, at `cspan`) or of a value
+    /// that is a trait object of an `Fn` trait.
+    name_dyn: fn(*Ck, i64, i64, i64, ast.List, Span, Span) -> i64,
+    value_dyn: fn(*Ck, i64, i64, ast.List, Span) -> i64,
+    free_dyn: fn(*Ck, i64, Span) -> bool,
+    /// `expr_into`, with LT2x's position (`outer_pos`).
+    expr_into: fn(*Ck, i64, i64, Dest) -> i64,
+    clone_dyn: fn(*Ck, i64, Span) -> bool,
+    unify_dyn: fn(*Ck, i64, i64, []const i64, *[dyn]Option<i64>),
 }
 
 /// LT2x's positions (X1, X2) for `boxed_view_ok`: the whole's
@@ -5279,7 +5294,7 @@ pub struct DynPos {
 }
 
 pub fn dyn_outlined() -> DynOutlined {
-    DynOutlined { to_dyn: Ck.to_dyn, dyn_block: Ck.dyn_block, dyn_mismatch: Ck.dyn_mismatch, deref_dyn: Ck.deref_dyn, no_fields: Ck.dyn_no_fields, cast_dyn: Ck.cast_dyn, method_call: Ck.dyn_method_call, path_call: Ck.dyn_path_call }
+    DynOutlined { fit_dyn: Ck.fit_dyn, to_dyn_at: Ck.to_dyn_at, block_branch: Ck.block_branch, dyn_mismatch: Ck.dyn_mismatch_in, deref_dyn: Ck.deref_dyn, no_fields: Ck.dyn_no_fields, cast_dyn: Ck.cast_dyn, method_call: Ck.method_dyn, path_call: Ck.path_dyn, name_dyn: Ck.name_dyn, value_dyn: Ck.value_dyn, free_dyn: Ck.dyn_free, expr_into: Ck.expr_into_at, clone_dyn: Ck.dyn_clone, unify_dyn: Ck.unify_dyn }
 }
 
 /// `Dest.ty` for a `Var` (LT2x's `VarAt`): a global's, or unknown (0); a
@@ -5407,6 +5422,109 @@ impl Ck {
         out
     }
 
+    // ---- DynOutlined's entries ----
+
+    fn fit_dyn(var self, x: i64, want: i64, span: Span, d: Dest) -> i64 {
+        let xt = self.ty_of(x);
+        if xt != want && !self.g.tys.is_flexible(xt) && !self.coerces(xt, want) {
+            if let Some(v) = self.to_dyn(x, want, span, d.clone()) {
+                return v;
+            }
+        }
+        if !self.compatible(xt, want) {
+            self.mismatch_value(span, want, x, d);
+        } else if xt != want && self.g.tys.is_view(xt) && self.g.tys.is_view(want) {
+            self.hir.exprs[x].ty = want;
+        }
+        x
+    }
+
+    fn to_dyn_at(var self, x: i64, want: i64, at: i64, branch: bool) -> i64 {
+        let xt = self.ty_of(x);
+        if xt == want || self.g.tys.is_flexible(xt) || self.coerces(xt, want) {
+            return x;
+        }
+        let span = if at >= 0 { self.ast_span(at) } else { self.span_of(x) };
+        let d = if branch { dest(DestKind.Branch) } else { dest(DestKind.Other) };
+        match self.to_dyn(x, want, span, d) {
+            Some(v) => v,
+            None => x,
+        }
+    }
+
+    fn block_branch(var self, b: i64, want: i64, at: i64) {
+        let bt = self.hir.blocks[b].ty;
+        if bt == want || self.g.tys.is_flexible(bt) {
+            return;
+        }
+        let span = self.g.tree.blocks[at].span;
+        self.dyn_block(b, want, span, dest(DestKind.Branch));
+    }
+
+    fn dyn_mismatch_in(var self, d: *Diag, span: Span, want: i64, found: i64) {
+        let x = take(d);
+        *d = self.dyn_mismatch(x, span, want, found);
+    }
+
+    fn method_dyn(var self, b: i64, bspan: Span, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        match self.dyn_method_call(b, bspan, name, args, span) {
+            Some(x) => x,
+            None => -1,
+        }
+    }
+
+    fn path_dyn(var self, t: i64, targs: *const Option<[dyn]i64>, mi: i64, name: ast.Ident, args: ast.List, span: Span) -> i64 {
+        let ta = match *targs {
+            Some(ts) => Some(copy_i64s(ts[..])),
+            None => None,
+        };
+        match self.dyn_path_call(t, ta, mi, name, args, span) {
+            Some(x) => x,
+            None => -1,
+        }
+    }
+
+    /// A variable `n` of type `ty` called: a trait object of an `Fn`
+    /// trait (milestone Y, plan §36.8.3), else not a function.
+    fn name_dyn(var self, callee: i64, n: i64, ty: i64, args: ast.List, cspan: Span, span: Span) -> i64 {
+        if self.callable_dyn(ty) {
+            let f = self.expr(callee, None);
+            let nm = format(self.text(n));
+            return self.call_dyn_fn(f, cspan, Some(nm), args, span);
+        }
+        let msg = format("`", self.text(n), "` is a variable of type ", self.show(ty), ", not a function");
+        self.error(cspan, msg);
+        self.exprs_none(args);
+        self.err(span)
+    }
+
+    fn value_dyn(var self, f: i64, callee: i64, args: ast.List, span: Span) -> i64 {
+        let nm = match self.ast_kind(callee) {
+            ast.ExprKind.Name(n) => Some(format(self.text(n))),
+            ast.ExprKind.Field(_, n) => Some(format(self.text(n.name))),
+            _ => None,
+        };
+        self.call_dyn_fn(f, self.ast_span(callee), nm, args, span)
+    }
+
+    /// `unify`'s arm for two dyn types of one trait (plan §36.12): through
+    /// their arguments and bindings (`feed(d, 5)` with `d: *dyn
+    /// Sink<i16>` gives `T = i16`).
+    fn unify_dyn(var self, pattern: i64, actual: i64, gens: []const i64, map: *[dyn]Option<i64>) {
+        let Type.DynPtr(a, v) = self.g.tys.ty(pattern) else { return };
+        let Type.DynPtr(b, w) = self.g.tys.ty(actual) else { return };
+        let vok = v == w || (v == View.Const && w != View.Own) || (w == View.Own && v != View.Own);
+        if vok && self.g.tys.inst_trait(self.g.tys.nodes[a].a) == self.g.tys.inst_trait(self.g.tys.nodes[b].a) {
+            let xs = self.g.tys.dyn_types(a);
+            let ys = self.g.tys.dyn_types(b);
+            if xs.len == ys.len {
+                for k in 0..xs.len {
+                    self.unify(xs[k], ys[k], gens, map);
+                }
+            }
+        }
+    }
+
     /// `to_dyn`: the unsizing coercion of `x` to the trait object type
     /// `want` (plan §36.4), at an expected-type site or by `as`: the
     /// converted value (or an error, reported); None when `x` isn't a
@@ -5525,7 +5643,7 @@ impl Ck {
         // (LT2x, X2, LD582: a view struct or enum, or a view closure, boxed
         // into a `box dyn` at a non-`'static` position: recorded by its
         // operand's span.)
-        let holder_ok = view_like && wv == View.Own && ((self.g.tys.view_struct(s) && !self.g.tys.has_param(s)) || (self.g.tys.is_closure(s) && !self.g.tys.view_instance(s))) && self.boxed_view_ok(&d);
+        let holder_ok = view_like && wv == View.Own && ((self.g.tys.view_struct(s) && !self.g.tys.has_param(s)) || (self.g.tys.is_closure(s) && !self.g.tys.view_instance(s))) && self.boxed_view_ok(d.kind, d.ty);
         if holder_ok {
             let xs = self.span_of(x);
             self.admitted.boxed_views.insert(hir.IdPair { a: xs.lo as i64, b: xs.hi as i64 });
@@ -5628,18 +5746,20 @@ impl Ck {
     /// `boxed_view_ok`: is the coercion's destination a non-`'static`
     /// position (LT2x, X1, X2, LD577, LD579)? A body's local, a cast, a
     /// result or parameter written `+ 'a`.
-    fn boxed_view_ok(self, d: *const Dest) -> bool {
+    /// (The destination's kind and `ty`: a `Dest` isn't taken by
+    /// address in `expr_into`, which is inlined on the recursive path.)
+    fn boxed_view_ok(self, kind: DestKind, dty: i64) -> bool {
         if self.dpos.dyn_cast {
             return true;
         }
-        match d.kind {
+        match kind {
             DestKind.Var => {
-                if d.ty == VAR_NEW_LOCAL {
+                if dty == VAR_NEW_LOCAL {
                     return !self.dpos.let_static;
                 }
                 // (An assigned local: a closure's own, not a capture; klk
                 // checks no closure body, d's.)
-                d.ty >= 2
+                dty >= 2
             }
             DestKind.Return => match self.f.func_id {
                 Some(f) => match self.fn_regions(f) {
@@ -5649,11 +5769,11 @@ impl Ck {
                 None => false,
             },
             DestKind.Arg => {
-                if d.ty <= 0 {
+                if dty <= 0 {
                     return false;
                 }
-                let f = (d.ty - 1) / 65536;
-                let k = (d.ty - 1) % 65536;
+                let f = (dty - 1) / 65536;
+                let k = (dty - 1) % 65536;
                 match self.fn_regions(f) {
                     Some(r) => k < self.regions[r].obj.len && self.regions[r].obj[k].is_some(),
                     None => false,
@@ -5826,9 +5946,9 @@ impl Ck {
 
     /// `b.f` of a trait object (plan §36.7.3): no fields
     /// (`field_access`'s arm).
-    fn dyn_no_fields(var self, t: i64, field: ast.Ident, span: Span) -> i64 {
+    fn dyn_no_fields(var self, t: i64, fspan: Span, span: Span) -> i64 {
         let shown = self.show(t);
-        self.error(field.span, format("a `", shown, "` has no fields: the type behind it isn't known here; call its methods"));
+        self.error(fspan, format("a `", shown, "` has no fields: the type behind it isn't known here; call its methods"));
         self.err(span)
     }
 
@@ -6564,11 +6684,6 @@ impl Ck {
             }
             Type.Never => b,
             Type.Error => self.err(span),
-            // A trait object (milestone Y, plan §36.7.3): no fields.
-            Type.DynPtr(_, _) if !call => {
-                let f = self.dy.no_fields;
-                f(self, bt, field, span)
-            }
             Type.F64 if !call => {
                 let fname2 = format(self.text(field.name));
                 if hir.FloatOp.method(fname2[..]).is_some() {
@@ -6581,6 +6696,11 @@ impl Ck {
             _ => {
                 if call {
                     return self.no_method(bt, field, span);
+                }
+                // A trait object (milestone Y, plan §36.7.3): no fields.
+                if self.is_dyn_ptr(bt) {
+                    let f = self.dy.no_fields;
+                    return f(self, bt, field.span, span);
                 }
                 self.error(field.span, format("type ", self.show(bt), " has no field `", fname, "`"));
                 self.err(span)
@@ -9796,21 +9916,15 @@ impl Ck {
                 // (`call_callable`: closures.rs, d's.)
                 return self.pend_args("d", args, span);
             }
-            // A trait object of an `Fn` trait (milestone Y, plan §36.8.3).
-            if self.callable_dyn(ty) {
-                let f = self.expr(callee, None);
-                let nm = format(self.text(n));
-                return self.call_dyn_fn(f, cspan, Some(nm), args, span);
-            }
             let is_fn = match self.g.tys.ty(ty) {
                 Type.Fn(_, _) => true,
                 _ => false,
             };
             if !is_fn && !self.g.tys.is_flexible(ty) {
-                let msg = format("`", self.text(n), "` is a variable of type ", self.show(ty), ", not a function");
-                self.error(cspan, msg);
-                self.exprs_none(args);
-                return self.err(span);
+                // (A trait object of an `Fn` trait, else the error:
+                // outlined.)
+                let f = self.dy.name_dyn;
+                return f(self, callee, n, ty, args, cspan, span);
             }
             let f = self.expr(callee, None);
             return self.call_value(f, callee, args, span);
@@ -9842,21 +9956,13 @@ impl Ck {
                 // (`call_callable`: closures.rs, d's.)
                 return self.pend_args("d", args, span);
             }
-            // A trait object of an `Fn` trait (milestone Y, plan §36.8.3).
-            if self.callable_dyn(ty) {
-                let f = self.expr(callee, None);
-                let nm = format(self.text(n));
-                return self.call_dyn_fn(f, cspan, Some(nm), args, span);
-            }
             let is_fn = match self.g.tys.ty(ty) {
                 Type.Fn(_, _) => true,
                 _ => false,
             };
             if !is_fn && !self.g.tys.is_flexible(ty) {
-                let msg = format("`", ns, "` is a variable of type ", self.show(ty), ", not a function");
-                self.error(cspan, msg);
-                self.exprs_none(args);
-                return self.err(span);
+                let f = self.dy.name_dyn;
+                return f(self, callee, n, ty, args, cspan, span);
             }
             let f = self.expr(callee, None);
             return self.call_value(f, callee, args, span);
@@ -10327,15 +10433,7 @@ impl Ck {
             Some(q) => q.span,
             None => self.ast_span(callee),
         };
-        // A trait object of an `Fn` trait (milestone Y, plan §36.8.3).
-        if self.callable_dyn(ft) {
-            let nm = match self.ast_kind(callee) {
-                ast.ExprKind.Name(n) => Some(format(self.text(n))),
-                ast.ExprKind.Field(_, n) => Some(format(self.text(n.name))),
-                _ => None,
-            };
-            return self.call_dyn_fn(f, self.ast_span(callee), nm, args, span);
-        }
+
         match self.g.tys.ty(ft) {
             Type.Fn(ps, r) => {
                 let params = self.g.tys.elems(ps);
@@ -10358,6 +10456,12 @@ impl Ck {
                 self.mk(hir.ExprKind.CallIndirect(f, l), ft, span)
             }
             _ => {
+                // A trait object of an `Fn` trait (milestone Y, plan
+                // §36.8.3).
+                if self.callable_dyn(ft) {
+                    let vf = self.dy.value_dyn;
+                    return vf(self, f, callee, args, span);
+                }
                 let msg = format("cannot call a value of type ", self.show(ft), " (not a function)");
                 var d = Diag.error(cspan, msg);
                 var fname: Option<ast.Ident> = match qc {
@@ -10480,7 +10584,8 @@ impl Ck {
         // A method of a trait object's trait (milestone Y, plan §36.8.1).
         if self.dyn_receiver(bt).is_some() {
             let f = self.dy.method_call;
-            if let Some(x) = f(self, b, bspan, m, args, span) {
+            let x = f(self, b, bspan, m, args, span);
+            if x >= 0 {
                 return x;
             }
         }
@@ -11564,7 +11669,8 @@ impl Ck {
         let aspan = self.ast_span(a);
         let x = self.expr(a, None);
         let t = self.ty_of(x);
-        if self.dyn_free(x, aspan) {
+        let df = self.dy.free_dyn;
+        if df(self, x, aspan) {
             return self.err(span);
         }
         if self.g.tys.is_raw(t) && !self.raw_needs_unsafe(aspan, "free a raw pointer") {
@@ -11840,7 +11946,8 @@ impl Ck {
         let aspan = self.ast_span(a);
         let x = self.expr(a, None);
         let t = self.ty_of(x);
-        if self.dyn_clone(x, aspan) {
+        let dc = self.dy.clone_dyn;
+        if dc(self, x, aspan) {
             return self.err(span);
         }
         let os = self.g.os_module().is_some();
@@ -12062,7 +12169,8 @@ impl Ck {
     fn view_of_ty(var self, t: i64, v: View) -> i64 {
         match self.g.tys.ty(t) {
             Type.Ptr(e, View.Own) => self.g.tys.ptr(e, v),
-            Type.DynPtr(dt, View.Own) => self.g.tys.mk(Type.DynPtr(dt, v)),
+            // A `box dyn` lends a `*dyn` (milestone Y).
+            Type.DynPtr(dt, View.Own) => self.g.tys.node(types.Tg.DynPtr, dt, v as i64, 0),
             Type.Slice(e, View.Own) => self.g.tys.slice(e, v),
             Type.Dyn(e) => self.g.tys.slice(e, v),
             Type.String => types.STR,
@@ -13480,11 +13588,9 @@ impl Ck {
                 }
                 // A trait object expected, or given by an earlier arm
                 // (milestone Y, YD41): the arm converts.
-                if self.is_dyn_ptr(w) && self.ty_of(body) != w && !self.g.tys.is_flexible(self.ty_of(body)) && !self.coerces(self.ty_of(body), w) {
-                    let f = self.dy.to_dyn;
-                    if let Some(v) = f(self, body, w, self.ast_span(arm.body), dest(DestKind.Branch)) {
-                        body = v;
-                    }
+                if self.is_dyn_ptr(w) {
+                    let f = self.dy.to_dyn_at;
+                    body = f(self, body, w, arm.body, true);
                 }
             }
             self.f.scopes.pop();
@@ -13524,15 +13630,10 @@ impl Ck {
         }
         if let Some(t) = ty {
             if self.is_dyn_ptr(t) {
+                let f = self.dy.to_dyn_at;
                 for a in out.iter() {
                     let b = self.hir.arms[*a].body;
-                    let bt = self.ty_of(b);
-                    if bt != t && bt != types.NEVER && !self.g.tys.is_flexible(bt) && !self.coerces(bt, t) {
-                        let f = self.dy.to_dyn;
-                        if let Some(v) = f(self, b, t, self.span_of(b), dest(DestKind.Branch)) {
-                            self.hir.arms[*a].body = v;
-                        }
-                    }
+                    self.hir.arms[*a].body = f(self, b, t, -1, true);
                 }
             }
             if self.g.tys.is_view(t) {
@@ -15438,18 +15539,10 @@ impl Ck {
             }
             // Two dyn types of one trait (milestone Y, plan §36.12): through
             // their arguments and bindings.
-            Type.DynPtr(a, v) => {
-                if let Type.DynPtr(b, w) = at {
-                    let vok = v == w || (v == View.Const && w != View.Own) || (w == View.Own && v != View.Own);
-                    if vok && self.g.tys.inst_trait(self.g.tys.nodes[a].a) == self.g.tys.inst_trait(self.g.tys.nodes[b].a) {
-                        let xs = self.g.tys.dyn_types(a);
-                        let ys = self.g.tys.dyn_types(b);
-                        if xs.len == ys.len {
-                            for k in 0..xs.len {
-                                self.unify(xs[k], ys[k], gens, map);
-                            }
-                        }
-                    }
+            Type.DynPtr(_, _) => {
+                if let Type.DynPtr(_, _) = at {
+                    let f = self.dy.unify_dyn;
+                    f(self, pattern, actual, gens, map);
                     return;
                 }
             }
@@ -19223,7 +19316,8 @@ impl Ck {
         // call through its vtable.
         if self.dyn_first_arg(args) {
             let f = self.dy.path_call;
-            if let Some(x) = f(self, t, written.clone(), mi, name, args, span) {
+            let x = f(self, t, &written, mi, name, args, span);
+            if x >= 0 {
                 return x;
             }
         }
