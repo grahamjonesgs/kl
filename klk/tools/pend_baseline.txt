@@ -3,41 +3,7 @@
 # (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input's count of its own
 # functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
 # the files the oracle writes; TARGET the program's target options (empty: its own).
-# Written by `oracle.py --pend-only --write-pend-baseline` (sh2c2c: SH2c2c-11 with SH2c2b-fix-3).
-c @/edge/sh2c2a_infer.kl||"bad_apply_arg"
-c @/edge/sh2c2a_infer.kl||"bad_compose_mismatch"
-c @/edge/sh2c2a_selfpath.kl||"impl#625::unit"
-c tests/fail/closures_result.kl||"main"
-c tests/fail/fixes_review_trait_fns.kl||"main"
-c tests/fail/generics_messages.kl||"eq_r"
-c tests/fail/generics_t_rules.kl||"rng"
-c tests/fail/gtraits_iter_fail.kl||"count_to"
-c tests/fail/gtraits_iter_hidden/main.kl||"main"
-c tests/fail/lt2_s28_partition_strs.kl||"main"
-c tests/fail/lt2_s30_pretyped_pred.kl||"main"
-c tests/fail/lt2_s31_collect_option_strs.kl||"main"
-c tests/fail/lt2_s32_collect_option_strs_global.kl||"stash"
-c tests/fail/lt2u_b03_core03_collect_partition_strs.kl||"main"
-c tests/fail/lt2w_s01_pusher_last.kl||"main"
-c tests/fail/lt2x_c12_partition.kl||"main"
-c tests/fail/lt2x_s19_collect_free.kl||"main"
-c tests/fail/lt2x_s20_collect_to_global.kl||"main"
-c tests/fail/lt2x_s21_collect_elem_global.kl||"main"
-c tests/fail/lt2x_v01_temp_holder_elem_ptr.kl||"main"
-c tests/fail/traits_bare_fn_value.kl||"main"
-c tests/fail/traits_review_b_formatter.kl||"impl#1126::fmt"
-c tests/fail/traits_review_b_formatter.kl||"impl#573::fmt"
-c tests/fail/traits_review_b_formatter.kl||"impl#812::fmt"
-c tests/fail/traits_unseen/main.kl||"main"
-c tests/lsp/fixes_x/main.kl||"main"
-c tests/run/fixes_review_trait_fns.kl||"main"
-c tests/run/generics_enums.kl||"Tree::insert"
-c tests/run/lt2_c03_collect_strs.kl||"main"
-c tests/run/lt2x_a11_collect_words.kl||"main"
-c tests/run/traits_bare_fn_value.kl||"in_generic"
-c tests/run/traits_bare_fn_value.kl||"main"
-c tests/run/traits_names/main.kl||"main"
-c tests/run/traits_review_b_calls.kl||"main"
+# Written by `oracle.py --pend-only --write-pend-baseline` (sh2c2c 594d37d).
 d @/edge/b1_dynstr_alone.kl| d=15
 d @/edge/mod_sh2b2_mf/main.kl| d=2
 d @/edge/mod_sh2b2_mf/other.kl| d=1
@@ -169,7 +135,7 @@ d tests/fail/closures_loans.kl| d=10
 d tests/fail/closures_option.kl| d=24
 d tests/fail/closures_params.kl| d=6
 d tests/fail/closures_recursion.kl| d=5
-d tests/fail/closures_result.kl| d=15
+d tests/fail/closures_result.kl| d=16
 d tests/fail/closures_sort.kl| d=18
 d tests/fail/closures_sort_global.kl| d=11
 d tests/fail/closures_syntax.kl| d=2
@@ -270,8 +236,8 @@ d tests/fail/lt2_s18_static_binding.kl| d=1
 d tests/fail/lt2_s19_for_over_instance_static.kl| d=1
 d tests/fail/lt2_s26_any_push_capture.kl| d=17
 d tests/fail/lt2_s27_r9_copy.kl| d=11
-d tests/fail/lt2_s28_partition_strs.kl| d=16
-d tests/fail/lt2_s30_pretyped_pred.kl| d=10
+d tests/fail/lt2_s28_partition_strs.kl| d=17
+d tests/fail/lt2_s30_pretyped_pred.kl| d=11
 d tests/fail/lt2_s31_collect_option_strs.kl| d=15
 d tests/fail/lt2_s32_collect_option_strs_global.kl| d=15
 d tests/fail/lt2_s33_r9_reborrow.kl| d=11
@@ -279,7 +245,7 @@ d tests/fail/lt2_s34_copied_viewstruct.kl| d=16
 d tests/fail/lt2u_a01b_set_next_in_for.kl| d=1
 d tests/fail/lt2u_a05_closure_returns_view.kl| d=2
 d tests/fail/lt2u_b02_core02_projection_storage.kl| d=10
-d tests/fail/lt2u_b03_core03_collect_partition_strs.kl| d=16
+d tests/fail/lt2u_b03_core03_collect_partition_strs.kl| d=17
 d tests/fail/lt2u_b11_core11_r9_laundered.kl| d=11
 d tests/fail/lt2u_c02_closure_captures_t.kl| d=2
 d tests/fail/lt2u_c02_sort_refs.kl| d=11
@@ -335,7 +301,7 @@ d tests/fail/lt2w_r9h_m_enum_r9.kl| d=17
 d tests/fail/lt2w_r9h_o_maxbykey.kl| d=17
 d tests/fail/lt2w_r9h_r_capture_assign.kl| d=17
 d tests/fail/lt2w_r9h_s_skipwhile_field.kl| d=17
-d tests/fail/lt2w_s01_pusher_last.kl| d=10
+d tests/fail/lt2w_s01_pusher_last.kl| d=11
 d tests/fail/lt2w_s02_adapter_live_push.kl| d=17
 d tests/fail/lt2w_s03_loop_push.kl| d=16
 d tests/fail/lt2w_s04_zip_same.kl| d=16
@@ -359,8 +325,11 @@ d tests/fail/lt2w_s21_keep_item_capture.kl| d=17
 d tests/fail/lt2w_s22_r9_destructure.kl| d=18
 d tests/fail/lt2w_s23_boxed_pusher.kl| d=11
 d tests/fail/lt2w_s24_peeked_store.kl| d=17
+d tests/fail/lt2w_template_itermut_dyn.kl| d=17
+d tests/fail/lt2w_template_itermut_dyn_struct.kl| d=17
+d tests/fail/lt2w_w4_tuple_item.kl| d=22
 d tests/fail/lt2x_c09_closure_capture.kl| d=2
-d tests/fail/lt2x_c12_partition.kl| d=16
+d tests/fail/lt2x_c12_partition.kl| d=17
 d tests/fail/lt2x_c14_sort_hidden.kl| d=10
 d tests/fail/lt2x_c16_box_owner_of_views.kl| d=9
 d tests/fail/lt2x_c18_iter_hidden.kl| d=16
@@ -814,6 +783,7 @@ d tests/run/lt2w_gov_skip_take_T.kl| d=16
 d tests/run/lt2w_gov_unzip_T.kl| d=17
 d tests/run/lt2w_gov_zip_T.kl| d=16
 d tests/run/lt2w_r9h_writable_reads.kl| d=20
+d tests/run/lt2w_template_itermut_dyn_for.kl| d=16
 d tests/run/lt2x_a01_body_fnmut_inferred.kl| d=2
 d tests/run/lt2x_a02_body_fnmut_underscore.kl| d=2
 d tests/run/lt2x_a11_collect_words.kl| d=15

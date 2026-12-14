@@ -21,7 +21,7 @@ import threading
 import tags
 
 # The step being built: klk may leave pending only later steps' reasons.
-BUILT = 'b2'
+BUILT = 'c'
 QS = r'"(?:[^"\\]|\\.)*"'
 FN = re.compile(r'^fn (\d+) (' + QS + r')(.*)$')
 
