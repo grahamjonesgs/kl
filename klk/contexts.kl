@@ -1161,15 +1161,14 @@ fn written(ck: *const check.Ck, key: str, pos: i64) -> String {
     format(key)
 }
 
-/// A conservative stand-in for check.rs's `handler_drops`,
-/// `handler_auto_drops` and `handler_lang_calls` (after
-/// monomorphization): true (the program is refused, SH4b) when a handler
-/// reaches an instance of generic code or a planned drop, where those
-/// rules could find something; their own port is later work.
-pub fn handler_post(p: *hir.Program) -> bool {
-    if p.handlers.len == 0 {
-        return false;
-    }
+/// A handler's place and name for messages (check.rs's `handler_info`),
+/// by its index in `Program.handlers`.
+pub struct HInfo {
+    span: Span,
+    what: String,
+}
+
+fn post_cx(p: *hir.Program, h: *const Hir) -> Cx {
     var vt: [dyn]VtFns = [];
     for v in p.vtables.iter() {
         var sl: [dyn]i64 = [];
@@ -1186,45 +1185,406 @@ pub fn handler_post(p: *hir.Program) -> bool {
         }
         vt.push(VtFns { dt: v.dt, slots: sl });
     }
-    let h = take(&p.hir);
     var refs: [dyn][dyn]i64 = [];
     for gl in p.globals.iter() {
         var v: [dyn]i64 = [];
-        func_refs(&h, gl.init, &v);
+        func_refs(h, gl.init, &v);
         refs.push(v);
     }
-    let c = cx_of(p.regs[..], refs, vt);
-    let n = p.funcs.len;
-    var refuse = false;
-    for k in 0..p.handlers.len {
-        var seen: [dyn]bool = [];
-        for _ in 0..n {
-            seen.push(false);
+    cx_of(p.regs[..], refs, vt)
+}
+
+/// `own::walk_block`'s expressions, in its order (each before its
+/// children).
+fn walk_block(h: *const Hir, b: i64, out: *[dyn]i64) {
+    let bl = &h.blocks[b];
+    for i in 0..bl.stmts.len {
+        walk_stmt(h, h.ids[bl.stmts.start + i], out);
+    }
+    if let Some(t) = bl.tail {
+        walk_expr(h, t, out);
+    }
+}
+
+fn walk_stmt(h: *const Hir, s: i64, out: *[dyn]i64) {
+    match h.stmts[s] {
+        Stmt.Let(_, x) => walk_expr(h, x, out),
+        Stmt.Expr(x) => walk_expr(h, x, out),
+        Stmt.Assign(p, x, _) => {
+            walk_expr(h, x, out);
+            walk_expr(h, p, out);
         }
+        Stmt.CompoundAssign(_, p, x) => {
+            walk_expr(h, x, out);
+            walk_expr(h, p, out);
+        }
+        Stmt.Defer(inner) => walk_stmt(h, inner, out),
+    }
+}
+
+fn walk_expr(h: *const Hir, e: i64, out: *[dyn]i64) {
+    out.push(e);
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if blk[i] {
+            walk_block(h, kids[i], out);
+        } else {
+            walk_expr(h, kids[i], out);
+        }
+    }
+}
+
+/// The functions a handler's walk goes on to from expression `e`: a call
+/// or function value, a call through a trait object, a print's vtable
+/// slots.
+fn callees(h: *const Hir, t: *Tys, c: *const Cx, e: i64, out: *[dyn]i64) {
+    match h.exprs[e].kind {
+        ExprKind.Call(g, _, _, _) => out.push(g),
+        ExprKind.FuncRef(g, _) => out.push(g),
+        ExprKind.DynCall(_, slot, args, _) => {
+            if args.len > 0 {
+                dyn_targets(c, t, h.exprs[h.ids[args.start]].ty, slot, out);
+            }
+        }
+        ExprKind.Print(xs, _) => {
+            for x in ids(h, xs) {
+                print_targets(c, t, h.exprs[x].ty, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A drop the drop half emitted (drops.rs's `emitted`): the type, where,
+/// and what it is, for a message.
+pub struct Emitted {
+    ty: i64,
+    span: Span,
+    desc: String,
+}
+
+fn emit_local(f: *const hir.Func, id: i64, at: str, out: *[dyn]Emitted) {
+    let l = &f.locals[id];
+    let name = if diag.starts_with(l.name[..], "self$") {
+        format("a method's temporary receiver")
+    } else if l.name == "lent$" {
+        format("a temporary an `if`, `match` or block lends its value from")
+    } else {
+        format("`", l.name, "`")
+    };
+    out.push(Emitted { ty: l.ty, span: l.span, desc: format(name, " ", at) });
+}
+
+fn emit_block(h: *const Hir, f: *const hir.Func, b: i64, out: *[dyn]Emitted) {
+    let bl = &h.blocks[b];
+    for sd in bl.drops.iter() {
+        let at = if sd.drop.temp { "at the end of its statement" } else { "at the end of its block" };
+        emit_local(f, sd.drop.local, at, out);
+    }
+    for i in 0..bl.stmts.len {
+        var s = h.ids[bl.stmts.start + i];
+        while let Stmt.Defer(inner) = h.stmts[s] {
+            s = inner;
+        }
+        if let Stmt.Assign(p, _, plan) = h.stmts[s] {
+            if plan != hir.PLAN_NONE {
+                out.push(Emitted { ty: h.exprs[p].ty, span: h.exprs[p].span, desc: format("the old value here, which this assignment replaces") });
+            }
+        }
+    }
+}
+
+/// drops.rs's `emitted`: every drop the drop half emitted in `f`.
+pub fn emitted(h: *const Hir, f: *const hir.Func) -> [dyn]Emitted {
+    var out: [dyn]Emitted = [];
+    for sd in f.param_drops.iter() {
+        emit_local(f, sd.local, "when the function returns", &out);
+    }
+    emit_block(h, f, f.body, &out);
+    var xs: [dyn]i64 = [];
+    walk_block(h, f.body, &xs);
+    for e in xs.iter() {
+        match h.exprs[*e].kind {
+            ExprKind.Block(b) => emit_block(h, f, b, &out),
+            ExprKind.Loop(b) => emit_block(h, f, b, &out),
+            ExprKind.While(_, b) => emit_block(h, f, b, &out),
+            ExprKind.ForRange(_, _, _, _, b) => emit_block(h, f, b, &out),
+            ExprKind.ForEach(_, _, b) => emit_block(h, f, b, &out),
+            ExprKind.ForEachRef(_, _, b, _) => emit_block(h, f, b, &out),
+            ExprKind.If(_, b, _) => emit_block(h, f, b, &out),
+            ExprKind.RegWait(w) => {
+                if h.waits[w].within.is_some() {
+                    emit_block(h, f, h.waits[w].within_block, &out);
+                }
+            }
+            ExprKind.Match(sx, arms) => {
+                for a in ids(h, arms) {
+                    for sd in h.arms[a].drops.iter() {
+                        emit_local(f, sd.local, "at the end of its `match` arm", &out);
+                    }
+                    if h.arms[a].rest != hir.PLAN_NONE {
+                        out.push(Emitted { ty: h.exprs[sx].ty, span: h.exprs[h.arms[a].body].span, desc: format("what this arm leaves of the value it matched, at the arm's end") });
+                    }
+                }
+            }
+            ExprKind.Temp(x, _) => out.push(Emitted { ty: h.exprs[x].ty, span: h.exprs[x].span, desc: format("this temporary at the end of its statement") }),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn new_seen(n: i64) -> [dyn]bool {
+    var seen: [dyn]bool = [];
+    for _ in 0..n {
+        seen.push(false);
+    }
+    seen
+}
+
+/// check.rs's `handler_drops`: `drop` in a handler's instances frees
+/// memory where the instance's type owns it.
+fn handler_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
+    for k in 0..p.handlers.len {
+        let n = p.funcs.len;
+        var seen = new_seen(n);
         var todo: [dyn]i64 = [];
         todo.push(p.handlers[k].func);
-        while todo.len > 0 && !refuse {
+        var reported = false;
+        while todo.len > 0 {
             let f = todo[todo.len - 1];
             todo.truncate(todo.len - 1);
             if f < 0 || f >= n || seen[f] {
                 continue;
             }
             seen[f] = true;
-            if p.funcs[f].inst.is_some() || p.funcs[f].param_drops.len > 0 {
-                refuse = true;
-                break;
-            }
-            var x = new_facts();
-            block(&h, &p.tys, &c, &x, p.funcs[f].body);
-            if x.drops {
-                refuse = true;
-                break;
-            }
-            for g in x.calls.iter() {
-                todo.push(*g);
+            let generic = p.funcs[f].inst.is_some();
+            var xs: [dyn]i64 = [];
+            walk_block(h, p.funcs[f].body, &xs);
+            for e in xs.iter() {
+                callees(h, &p.tys, c, *e, &todo);
+                if let ExprKind.Drop(x) = h.exprs[*e].kind {
+                    let ty = h.exprs[x].ty;
+                    if generic && !reported && p.tys.owns_heap(ty) {
+                        reported = true;
+                        let shown = p.tys.type_name(ty, types.Form.Shown);
+                        let fs = p.fn_shown(f);
+                        out.push(Diag.error(info[k].span, format(info[k].what, " drops ", types.a_code(shown[..]), " here, through generic code, and that frees memory"))
+                            .note(Some(h.exprs[*e].span), format("`drop` of ", types.a_code(shown[..]), " is in `", fs, "`"))
+                            .note(None, format("the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc")));
+                    }
+                }
             }
         }
     }
+}
+
+/// A function the walk reaches, and the drop that runs it (`by`: its
+/// description and where; none for a call).
+struct ByAt {
+    f: i64,
+    by: bool,
+    desc: String,
+    span: Span,
+}
+
+/// check.rs's `handler_auto_drops`: an automatic drop in code a handler
+/// runs that frees memory, and the heap use of the `Drop`s they run.
+fn handler_auto_drops(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
+    var mi = -1;
+    if types.DROP < p.tys.traits.defs.len {
+        let nm = p.tys.traits.defs[types.DROP].methods.len;
+        for j in 0..nm {
+            if mi < 0 && p.tys.traits.defs[types.DROP].methods[j].name == "drop" {
+                mi = j;
+            }
+        }
+    }
+    for k in 0..p.handlers.len {
+        let root = p.handlers[k].func;
+        let what = info[k].what.clone();
+        let hspan = info[k].span;
+        let n = p.funcs.len;
+        var seen = new_seen(n);
+        var todo: [dyn]ByAt = [];
+        todo.push(ByAt { f: root, by: false, desc: [], span: Span { lo: 0, hi: 0 } });
+        var reported = false;
+        while todo.len > 0 {
+            let it = todo.pop().unwrap();
+            let f = it.f;
+            if f < 0 || f >= n || seen[f] {
+                continue;
+            }
+            seen[f] = true;
+            var xs: [dyn]i64 = [];
+            walk_block(h, p.funcs[f].body, &xs);
+            for e in xs.iter() {
+                var cs: [dyn]i64 = [];
+                callees(h, &p.tys, c, *e, &cs);
+                for g in cs.iter() {
+                    todo.push(ByAt { f: *g, by: it.by, desc: it.desc.clone(), span: it.span });
+                }
+            }
+            let em = emitted(h, &p.funcs[f]);
+            for d in em.iter() {
+                if !reported && p.tys.owns_heap(d.ty) {
+                    reported = true;
+                    let shown = p.tys.type_name(d.ty, types.Form.Shown);
+                    var dg = Diag.error(d.span, format(what, " drops ", d.desc, " (", types.a_code(shown[..]), "), and that frees memory"));
+                    if f != root {
+                        let fs = p.fn_shown(f);
+                        dg = dg.note(Some(hspan), format("`", fs, "` is called from ", what));
+                    }
+                    out.push(dg.note(None, format("the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc"))
+                        .help(format("give the value up with `forget(...)`, or keep it out of the handler (a `shared` variable the main program empties)")));
+                }
+                // The `Drop`s it runs: their code runs in the handler.
+                if mi < 0 {
+                    continue;
+                }
+                var parts: [dyn]i64 = [];
+                parts.push(d.ty);
+                var done: [dyn]i64 = [];
+                while parts.len > 0 {
+                    let t = parts.pop().unwrap();
+                    if has(done[..], t) {
+                        continue;
+                    }
+                    done.push(t);
+                    let key = hir.ImplFnKey { tr: types.DROP, m: mi, ty: t };
+                    if let Some(g) = p.impl_fns.get(&key) {
+                        todo.push(ByAt { f: *g, by: true, desc: d.desc.clone(), span: d.span });
+                    }
+                    match p.tys.ty(t) {
+                        Type.Struct(id) => {
+                            let nf = p.tys.structs[id].fields.len;
+                            for i in 0..nf {
+                                parts.push(p.tys.structs[id].fields[i].ty);
+                            }
+                        }
+                        Type.Tagged(id) => {
+                            let nv = p.tys.enums[id].variants.len;
+                            for i in 0..nv {
+                                let vf = p.tys.elems(p.tys.enums[id].variants[i].fields);
+                                for x in vf.iter() {
+                                    parts.push(*x);
+                                }
+                            }
+                        }
+                        Type.Array(e, _) => parts.push(e),
+                        Type.Dyn(e) => parts.push(e),
+                        Type.Slice(e, View.Own) => parts.push(e),
+                        Type.Ptr(e, View.Own) => parts.push(e),
+                        _ => {}
+                    }
+                }
+            }
+            // A `Drop` reached through an automatic drop only: its heap use.
+            if it.by && !reported {
+                for e in xs.iter() {
+                    let op = match h.exprs[*e].kind {
+                        ExprKind.Append(_, _) => "`append`",
+                        ExprKind.Reserve(_, _) => "`reserve`",
+                        ExprKind.Print(_, hir.PrintTo.Format) => "`format`",
+                        ExprKind.Alloc(_) => "`alloc`",
+                        ExprKind.BoxNew(_) => "`box`",
+                        ExprKind.Free(_) => "`free`",
+                        ExprKind.Clone(x) => if p.tys.owns_heap(h.exprs[x].ty) { "`clone`" } else { "" },
+                        ExprKind.Drop(x) => if p.tys.owns_heap(h.exprs[x].ty) { "`drop`" } else { "" },
+                        _ => "",
+                    };
+                    if op.len > 0 && !reported {
+                        reported = true;
+                        let fs = p.fn_shown(f);
+                        out.push(Diag.error(h.exprs[*e].span, format(op, " can't be used in an interrupt or `every` handler, or in code it calls"))
+                            .note(Some(it.span), format("`", fs, "` runs here, dropping ", it.desc, ", in ", what))
+                            .note(None, format("the heap isn't safe there: it may interrupt the program inside malloc")));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// check.rs's `handler_lang_calls`: heap use (but `drop`) or a wait in
+/// any function a handler reaches after monomorphization (calls of I's
+/// traits on type parameters, which `contexts` skipped).
+fn handler_lang_calls(p: *hir.Program, h: *const Hir, c: *const Cx, info: []const HInfo, out: *Diags) {
+    for k in 0..p.handlers.len {
+        let root = p.handlers[k].func;
+        let n = p.funcs.len;
+        var from: [dyn]i64 = [];
+        for _ in 0..n {
+            from.push(-1);
+        }
+        var seen = new_seen(n);
+        var todo: [dyn]i64 = [];
+        todo.push(root);
+        seen[root] = true;
+        var qi = 0;
+        while qi < todo.len {
+            let f = todo[qi];
+            qi += 1;
+            var x = new_facts();
+            block(h, &p.tys, c, &x, p.funcs[f].body);
+            var desc: String = [];
+            var sp = Span { lo: 0, hi: 0 };
+            for hu in x.heap.iter() {
+                if desc.len == 0 && hu.op != "`drop`" {
+                    desc = format(hu.op, " (the heap)");
+                    sp = hu.span;
+                }
+            }
+            if desc.len == 0 && x.waits.len > 0 {
+                desc = format("a wait");
+                sp = x.waits[0];
+            }
+            if desc.len > 0 {
+                let fs = p.fn_shown(f);
+                var dg = Diag.error(info[k].span, format(info[k].what, " reaches ", desc, " in `", fs, "`, through a trait's operation")).note(Some(sp), format("it is here"));
+                var kq = f;
+                var m = 0;
+                while from[kq] >= 0 {
+                    let cq = from[kq];
+                    let a = p.fn_shown(kq);
+                    let b = p.fn_shown(cq);
+                    dg = dg.note(None, format("`", a, "` is called from `", b, "`"));
+                    kq = cq;
+                    m += 1;
+                    if m > 8 {
+                        break;
+                    }
+                }
+                out.push(dg.note(None, format("the heap isn't safe in an interrupt or `every` handler: it may interrupt the program inside malloc")));
+                break;
+            }
+            for g in x.calls.iter() {
+                let q = *g;
+                if q >= 0 && q < n && !seen[q] {
+                    seen[q] = true;
+                    from[q] = f;
+                    todo.push(q);
+                }
+            }
+        }
+    }
+}
+
+/// check.rs's handlers' rules after monomorphization: `handler_drops`,
+/// `handler_auto_drops`, then (if they found nothing) `handler_lang_calls`.
+/// Their diagnostics go to `out`.
+pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
+    if p.handlers.len == 0 {
+        return;
+    }
+    let h = take(&p.hir);
+    let c = post_cx(p, &h);
+    handler_drops(p, &h, &c, info, out);
+    handler_auto_drops(p, &h, &c, info, out);
+    if !out.has_errors() {
+        handler_lang_calls(p, &h, &c, info, out);
+    }
     p.hir = h;
-    refuse
 }

@@ -820,6 +820,12 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // (klc prints the warnings once it has built the program.)
     let warnings = ds.render_all(&csrc);
     let n_diags = ds.list.len;
+    // The handlers' places and names, for the rules after
+    // monomorphization (check.rs's `handler_info`).
+    var hinfo: [dyn]contexts.HInfo = [];
+    for ho in ck.handlers_out.iter() {
+        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
+    }
     let b = bridge(ck, &why);
     var p = b.prog;
     // The source texts (check.rs's `texts`; the checker's `Source`, taken
@@ -877,10 +883,23 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         }
         os.exit(1);
     }
-    // The handlers' rules after monomorphization (SH4b5: a conservative
-    // stand-in, `contexts.handler_post`).
-    if contexts.handler_post(&r.prog) {
-        why.add("check", "SH4b");
+    // The handlers' rules after monomorphization (SH4b5).
+    var hd = Diags.new();
+    contexts.handler_checks(&r.prog, hinfo[..], &hd);
+    if hd.has_errors() {
+        if why.any() {
+            why.say();
+            os.exit(3);
+        }
+        var all = Diags.new();
+        for d in ds.list.iter() {
+            all.push(d.clone());
+        }
+        for d in hd.list.iter() {
+            all.push(d.clone());
+        }
+        os.eprint(all.render_all(&csrc));
+        os.exit(1);
     }
     // A function the checker left pending, reached (or an instance of
     // one): refused.
