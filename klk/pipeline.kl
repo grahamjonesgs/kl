@@ -38,6 +38,7 @@ use names;
 use collect;
 use check;
 use contexts;
+use expand;
 use build;
 use testrun;
 use cheader;
@@ -136,18 +137,6 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
         // are ported.)
         why.add("bridge", "sh5-obligations");
     }
-    // The expansive-cycle test (generic.rs `expansion`): its error is
-    // klc's refusal, not ported (SH2d); its `may_grow` is mono's.
-    let ne = g.expansion_edges.len;
-    for i in 0..ne {
-        let grows = g.expansion_edges[i].growing && !g.expansion_edges[i].undecided;
-        let from = g.expansion_edges[i].from;
-        let to = g.expansion_edges[i].to;
-        if grows && reaches(g.expansion_edges[..], to, from) {
-            why.add("bridge", "expansion-error");
-            break;
-        }
-    }
     // Every method's own `where` bounds, for borrow.rs's notes (names'
     // `own_wheres`, check.rs's `own_list`): read before `tys` moves. (SH4-2:
     // the B dump of klk/main.kl; SH5's borrow check reads it.)
@@ -172,6 +161,15 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
     // What the checker admitted (plainargs.rs's records: `Own` calls and
     // function values; SH2c2c-1).
     p.admitted = c.admitted;
+    // The deep projections' texts (names/traits.rs `proj_stop_texts`)
+    // and the functions' lost values (check.rs's `lost_at`): mono's error
+    // note and span (SH2d3).
+    p.proj_stops = proj_stop_texts(g.proj_stops[..], &p.tys);
+    p.lost_at = c.lost_at;
+    // The user `Index` calls (user_ops.rs's `g.index_calls`; SH2d3).
+    for ic in c.index_calls.iter() {
+        p.index_calls.insert(*ic);
+    }
     for e in g.expansion_edges.iter() {
         p.static_edges.push(GrowEdge { from: e.from, to: e.to, growing: e.growing });
     }
@@ -351,6 +349,7 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
             p.t_outlives.insert(id, ts);
         }
     }
+    name_dyn_enums(&p);
     // R9's closures (check.rs, after `name_dyn_enums`): by their bodies,
     // now numbered; each one's parameters at R9's indexes. The drops read
     // them (`Admitted.r9`). (SH4-2: `stages.py build --bparts` on
@@ -614,25 +613,104 @@ fn has_error(t: *Tys, f: *const Func) -> bool {
     false
 }
 
-/// Does `a` reach `b` over the decided edges?
-fn reaches(edges: []const names.Edge, a: i64, b: i64) -> bool {
-    var seen: collections.HashSet<i64> = collections.HashSet.new();
-    var stack: [dyn]i64 = [];
-    stack.push(a);
-    seen.insert(a);
-    while stack.len > 0 {
-        let x = stack.pop().unwrap();
-        if x == b {
-            return true;
-        }
-        for e in edges.iter() {
-            if !e.undecided && e.from == x && !seen.contains(&e.to) {
-                seen.insert(e.to);
-                stack.push(e.to);
-            }
+/// check.rs `name_dyn_enums` at hook B: the `Option`s, `Result`s and
+/// tuples of trait objects, named while the traits weren't known, named
+/// again with the traits' table (mono.kl names those it makes; SH2d3).
+fn name_dyn_enums(p: *Program) {
+    for id in 0..p.tys.enums.len {
+        if p.tys.enums[id].generic.is_some() && diag.contains(p.tys.enums[id].name[..], "dyn ?") {
+            let t = p.tys.tagged(id);
+            p.tys.enums[id].name = p.tys.type_name(t, types.Form.Shown);
         }
     }
-    false
+    for id in 0..p.tys.structs.len {
+        if p.tys.structs[id].tuple && diag.contains(p.tys.structs[id].name[..], "dyn ?") {
+            let t = p.tys.struct_ty(id);
+            p.tys.structs[id].name = p.tys.type_name(t, types.Form.Shown);
+        }
+    }
+}
+
+/// names/traits.rs `proj_stop_texts`: per root parameter whose
+/// associated types names stopped following (`stops`), the first stop's
+/// note and help (mono's error on a deep projection), over the program's
+/// types.
+fn proj_stop_texts(stops: []const names.ProjStop, tys: *Tys) -> [dyn]hir.ProjStop {
+    var out: [dyn]hir.ProjStop = [];
+    for st in stops.iter() {
+        let root = st.root;
+        let p = st.last;
+        let limit = st.limit;
+        var dup = false;
+        for o in out.iter() {
+            if o.root == root {
+                dup = true;
+            }
+        }
+        if dup {
+            continue;
+        }
+        // The chain's first level, and the stop's associated types that
+        // lead further.
+        var q = p;
+        var tn: String = [];
+        var an: String = [];
+        var first = false;
+        for _ in 0..64 {
+            let Some(pr) = tys.params[q].proj else { break };
+            let t = tys.inst_trait(pr.inst);
+            tn = tys.trait_name(t);
+            an = format("?");
+            if t >= 0 && t < tys.traits.defs.len && pr.k >= 0 && pr.k < tys.traits.defs[t].assoc.len {
+                an = tys.traits.defs[t].assoc[pr.k].name.clone();
+            }
+            first = true;
+            match tys.ty(pr.owner) {
+                types.Type.Param(o) => q = o,
+                _ => break,
+            }
+        }
+        if !first {
+            continue;
+        }
+        let rn = tys.params[root].name.clone();
+        var leading: [dyn]String = [];
+        for k in 0..tys.params[p].insts.len {
+            let i = tys.params[p].insts[k];
+            let t = tys.inst_trait(i);
+            if t < 0 || t >= tys.traits.defs.len {
+                continue;
+            }
+            for a in 0..tys.traits.defs[t].assoc.len {
+                var leads = false;
+                for b in tys.traits.defs[t].assoc[a].bounds.iter() {
+                    let bt = tys.inst_trait(*b);
+                    if bt >= 0 && bt < tys.traits.defs.len && tys.traits.defs[bt].assoc.len > 0 {
+                        leads = true;
+                    }
+                }
+                if tys.binding(i, a).is_none() && leads {
+                    leading.push(format("`", tys.traits.defs[t].assoc[a].name, "`"));
+                }
+            }
+        }
+        var note: String = [];
+        if limit == 4 {
+            var joined: String = [];
+            for j in 0..leading.len {
+                if j > 0 {
+                    append(&joined, " and ");
+                }
+                append(&joined, leading[j]);
+            }
+            note = format("klc follows `", rn, "`'s associated types 4 levels deep where more than one of them leads further (", joined, "), and ", names.MAX_PROJ_DEPTH + 1, " levels deep otherwise");
+        } else {
+            note = format("klc follows `", rn, "`'s associated types ", limit, " levels deep (`", rn, ".", an, ".", an, "...`)");
+        }
+        let help = format("bind a level to a type (`", rn, ": ", tn, "<", an, " = ...>`), or pass a value a few levels down to a generic function of its own, so that fewer levels are followed from one type parameter");
+        out.push(hir.ProjStop { root: root, note: note, help: help });
+    }
+    out
 }
 
 /// The raw dump of `p` at hook `at` (hirio's format, as klc's
@@ -890,6 +968,17 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     if lw.len > 0 {
         why.add("check", lw[..]);
     }
+    // Polymorphic recursion and expanding types (milestone U, D11), also
+    // through the operations that run the program's `impl`s (check.rs's
+    // `operation_edges` and `expansion`, SH2d3).
+    var bodies: [dyn]i64 = [];
+    for d in ck.funcs.iter() {
+        if let Some(f) = d.func {
+            bodies.push(f.body);
+        }
+    }
+    expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
+    expand.expansion(&ck.g, &ck.diags);
     // The rules for handlers' code (SH4b5; klc runs them when checking
     // found no error).
     if !ck.diags.has_errors() {
@@ -953,8 +1042,11 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         write_out(out_path, raw(p, &csrc, "C", target, m, n_diags, test, c_lib));
         return;
     }
-    // Mono (SH3c).
-    mono.BUILD_CAP = 20000;
+    // Mono (SH3c). (E3's cap, SH2d3: with the checker's edges, `may_grow`
+    // and the budget are klc's, so a build has no cap; under
+    // `--keep-going` past a refusal, a pending function's edges are
+    // partial, so mono stops at 20,000 instances.)
+    mono.BUILD_CAP = if why.any() { 20000 } else { 0 };
     var r = mono.run(p, test);
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);

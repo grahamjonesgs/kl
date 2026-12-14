@@ -31,10 +31,9 @@
 #              klk/main.kl` prints (klk1 with --quick)
 #   --dumps    klk1's `--dump-at B|C|D` of klk/main.kl against klc's
 #              `dump-hir --raw --at B|C|D` (E4: where comparison 1 would
-#              differ), x86_64-linux: byte for byte but for two held-out,
-#              owned differences (`static_edges`, SH2d3's; klc's dump tail:
-#              borrow.rs's builder inputs, SH5's, and the diagnostics
-#              trailer klk's --dump-at doesn't print)
+#              differ), x86_64-linux: byte for byte but for klc's dump
+#              tail, held out (borrow.rs's builder inputs, SH5's, and the
+#              diagnostics trailer klk's --dump-at doesn't print)
 # First `klk/tools/libpin.py --check` (design §1.4: klk/libpin.kl is the
 # library's). Then `--klc` must embed the tree's library (the design
 # review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
@@ -236,22 +235,15 @@ if [ $DUMPS = 1 ]; then
     for at in B C D; do
         run "dump-klc-$at" "$KLC" dump-hir --raw --at "$at" --target x86_64-linux klk/main.kl || FAIL=1
         run "dump-klk-$at" "$OUT/klk1" build --trust --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt" || FAIL=1
-        # (Every line but two owned differences, held out: `static_edges`,
-        # the checker's call, trait and operation edges of the expansion
-        # test, SH2d3's (klk has names' only; `may_grow` is equal on
-        # klk/main.kl, not on every program: plan §33); and
-        # klc's tail after the program, borrow.rs's builder `inputs` at B
-        # (SH5's) and the diagnostics/`phases` trailer, which klk's
-        # `--dump-at` doesn't print. The held-out lines are counted.)
-        local_cut() { sed '/^diagnostics$/,$d' "$1" | grep -v '^static_edges \|^inputs F'; }
+        # (Every line but klc's tail after the program, held out:
+        # borrow.rs's builder `inputs` at B (SH5's) and the
+        # diagnostics/`phases` trailer, which klk's `--dump-at` doesn't
+        # print. `static_edges`, the expansion test's edges, is compared
+        # since SH2d3.)
+        local_cut() { sed '/^diagnostics$/,$d' "$1" | grep -v '^inputs F'; }
         local_cut "$OUT/dump-klc-$at.out" > "$OUT/dump-klc-$at.cut"
         local_cut "$OUT/dump-klk-$at.txt" > "$OUT/dump-klk-$at.cut"
-        same "dump $at (held out: static_edges, klc's tail)" "$OUT/dump-klk-$at.cut" "$OUT/dump-klc-$at.cut"
-        if cmp -s <(grep '^static_edges ' "$OUT/dump-klc-$at.out") <(grep '^static_edges ' "$OUT/dump-klk-$at.txt"); then
-            echo "    static_edges: identical"
-        else
-            echo "    static_edges: differ, held out (SH2d3: klc $(grep '^static_edges ' "$OUT/dump-klc-$at.out" | grep -o '(' | wc -l) edges, klk $(grep '^static_edges ' "$OUT/dump-klk-$at.txt" | grep -o '(' | wc -l))"
-        fi
+        same "dump $at (held out: klc's tail)" "$OUT/dump-klk-$at.cut" "$OUT/dump-klc-$at.cut"
     done
 fi
 

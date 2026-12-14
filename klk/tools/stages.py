@@ -2092,7 +2092,6 @@ def keepgoing(a):
 # reaches the IR (every such program's IR is identical); each is a
 # budget, borrow or diagnostic record.
 DUMP_KNOWN = {
-    'may_grow': "SH2d3 (the checker's expansion edges; mono's budget)",
     'index_calls': "SH2d/SH5 (borrow.rs's two-phase index calls)",
     'proj_stops': "the checker's (check.rs's error note on a deep projection)",
     'lost_at': "the checker's (check.rs's error span of a lost value)",
@@ -2100,12 +2099,12 @@ DUMP_KNOWN = {
 
 
 def dump_cut(t, klc):
-    """fixedpoint.sh's cut: klc's tail (from `diagnostics`), `static_edges`
-    (SH2d3's) and borrow.rs's `inputs F` lines held out."""
+    """fixedpoint.sh's cut: klc's tail (from `diagnostics`) and borrow.rs's
+    `inputs F` lines held out."""
     ls = t.split('\n')
     if klc and 'diagnostics' in ls:
         ls = ls[:ls.index('diagnostics')]
-    return [l for l in ls if l and not l.startswith('static_edges ') and not l.startswith('inputs F')]
+    return [l for l in ls if l and not l.startswith('inputs F')]
 
 
 def dumps(a):
@@ -2192,10 +2191,10 @@ def fixedpoint_selftest(a):
         open(os.path.join(full, 'old'), 'w').write('x')
         cases = [
             ('the real klk holds', a.klk, ['--quick', '--dumps'], 0, ['fixedpoint: holds', "library: klc's is the tree's", 's2-x86_64-linux.ll: identical',
-                                                                       's2-klausscpu-linux.ll: identical', "dump B (held out: static_edges, klc's tail): identical"]),
+                                                                       's2-klausscpu-linux.ll: identical', "dump B (held out: klc's tail): identical"]),
             ('an extra IR line fails comparison 1', os.path.join(d, 'irklk'), ['--quick'], 1, ['fixedpoint: FAILS', 's2-x86_64-linux.ll: DIFFER', 's2-klausscpu-linux.ll: DIFFER']),
             ('a changed marks line fails the dumps', os.path.join(d, 'marksklk'), ['--quick', '--dumps'], 1,
-             ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: static_edges, klc's tail): DIFFER"]),
+             ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: klc's tail): DIFFER"]),
             ('a klk failing at --dump-at fails', os.path.join(d, 'badklk'), ['--quick', '--dumps'], 1, ['fixedpoint: FAILS', 'dump-klk-B', 'exit 3']),
             ('a non-empty --out is refused', a.klk, ['--quick'], 2, ['isn\'t empty']),
             # (Stage 1 built here, klc's klk1: the path every gate without

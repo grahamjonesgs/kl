@@ -46,7 +46,8 @@ let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
 let MAX_RECURSION_DEPTH: i64 = 128;
 let MAX_RECURSIVE_COST: i64 = 400000;
-/// `klk build`'s cap on the instances made (0: none), and the count.
+/// `klk build --keep-going`'s cap on the instances made past a refusal
+/// (0: none), and the count.
 pub var BUILD_CAP: i64 = 0;
 var MADE: i64 = 0;
 let INSTANCE_COST: i64 = 8;
@@ -1172,15 +1173,15 @@ impl Mono {
             }
             self.cost += size;
         }
-        // (`klk build`: klk's checker doesn't give all of klc's expansion
-        // edges yet (SH2d's `operation_edges`), so `may_grow`, and with it
-        // the budget, can miss a recursion klc stops: past BUILD_CAP
-        // instances, a later step's.)
+        // (`klk build --keep-going` past a refusal: a pending function's
+        // expansion edges are partial, so `may_grow`, and with it the
+        // budget, can miss a recursion klc stops: past BUILD_CAP
+        // instances, refused.)
         if BUILD_CAP > 0 {
             MADE += 1;
             if MADE > BUILD_CAP {
                 if self.pending.len == 0 {
-                    self.pending = format("sh2d-expansion");
+                    self.pending = format("cap-partial-edges");
                 }
                 self.stopped = true;
                 return None;
