@@ -144,7 +144,7 @@ if [ -n "$STACK" ]; then
     done
     # (A row: input, PC, 1.15x, then default, 1.15x and 0.85x as
     # ok:EXIT:TIME or DIED:EXIT:TIME; the last may die.)
-    if awk 'NR > 1 && ($4 ~ /^DIED/ || $5 ~ /^DIED/ || NF < 6) { bad = 1 } END { exit !bad }' "$OUT/board-stack.txt"; then
+    if awk 'NR > 1 && $1 ~ /\.kl$/ && ($4 ~ /^DIED/ || $5 ~ /^DIED/ || NF < 6) { bad = 1 } NR > 1 && $1 !~ /\.kl$/ { bad = 1 } END { exit !bad }' "$OUT/board-stack.txt"; then
         bad=1
     fi
 fi

@@ -96,7 +96,7 @@ stack() {
         row=
         for l in default "$hi" "$lo"; do
             a=$(date +%s)
-            one "$l" "$f"
+            one "$l" "$f" 2>/dev/null
             r=$?
             b=$(date +%s)
             if [ "$r" -ge 124 ]; then row="$row $(printf '%16s' "DIED:$r:$((b - a))s")"; else row="$row $(printf '%16s' "ok:$r:$((b - a))s")"; fi
