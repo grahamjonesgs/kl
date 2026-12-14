@@ -330,6 +330,8 @@ d77fe2362ce62e6b klausscpu-none tests/run/const_lengths.kl
 1627404012d1e630 x86_64-linux tests/run/const_views.kl
 40293c5598cd1216 klausscpu-linux tests/run/const_views.kl
 13aae21abca00b42 klausscpu-none tests/run/const_views.kl
+d6dc17c7f29dca2a x86_64-linux tests/run/consuming_shapes.kl
+d68144f8b958cf3f klausscpu-none tests/run/consuming_shapes.kl
 056950db45a1f240 x86_64-linux tests/run/contextual_words.kl
 4860a415462ef6d6 klausscpu-linux tests/run/contextual_words.kl
 81c10c44d71209a2 klausscpu-none tests/run/contextual_words.kl
@@ -3078,6 +3080,9 @@ d61867814b2b694e klausscpu-none tests/run/viewstructs_writes_q40.kl
 7fc2c70b27da985d x86_64-linux tests/run/viewstructs_writes_whole.kl
 b463df670c686937 klausscpu-linux tests/run/viewstructs_writes_whole.kl
 6c0adbe80e8b8121 klausscpu-none tests/run/viewstructs_writes_whole.kl
+04a5eab75b7b5a6a x86_64-linux tests/run/wait_until_views.kl
+23a36fdf1edb6a4c klausscpu-linux tests/run/wait_until_views.kl
+3e5f113bffd6be9d klausscpu-none tests/run/wait_until_views.kl
 ab96b3191dd10b5c x86_64-linux tests/run/word_count.kl
 14bc006e3c1ca712 klausscpu-linux tests/run/word_count.kl
 3bc17802fb4c5b8e klausscpu-none tests/run/word_count.kl

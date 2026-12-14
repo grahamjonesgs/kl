@@ -1,0 +1,40 @@
+// A consuming register read twice in one statement, in shapes klc's
+// `consuming_reads` walks: a call's arguments, a method call's, a struct
+// literal, an array literal, a tuple, a compound write's value, a cast
+// and an index; and twice in a `match` guard and arm. Each is a warning;
+// reads in two statements aren't.
+use board;
+
+struct P {
+    a: u8,
+    b: u8,
+}
+
+impl P {
+    fn sum(self, x: u8, y: u8) -> u16 {
+        self.a as u16 + self.b as u16 + x as u16 + y as u16
+    }
+}
+
+fn pair(x: u8, y: u8) -> u16 {
+    (x as u16) << 8 | y as u16
+}
+
+fn main() {
+    let a = pair(Uart.rx_data, Uart.rx_data);
+    let p = P { a: Uart.rx_data, b: Uart.rx_data };
+    let s = p.sum(Uart.rx_data, Uart.rx_data);
+    let arr = [Uart.rx_data, Uart.rx_data];
+    let t = (Uart.rx_data, Uart.rx_data);
+    Board.leds += Uart.rx_data as u16 + Uart.rx_data as u16;
+    let k = arr[(Uart.rx_data & 1) as i64] + Uart.rx_data;
+    let m = match Uart.rx_data {
+        x if Uart.rx_data == x => Uart.rx_data,
+        _ => 0,
+    };
+    let one = Uart.rx_data;
+    let two = Uart.rx_data;
+    print(a, s, t.0, k, m, one, two, "\n");
+}
+
+// targets: x86

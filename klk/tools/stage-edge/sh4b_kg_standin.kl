@@ -5,7 +5,8 @@
 // in the checker until SH4b3), each reached from a caller of its own.
 // `klk build --keep-going` pends them where they are reached (exit 3),
 // never lowers them as intrinsics (exit 70: "an aggregate used as a
-// scalar"). A valid program: klc builds it.
+// scalar"). A valid program: klc builds it. (Since SH2d and SH4b3 nothing
+// in it pends: klk builds it, and keepgoing requires klc's IR.)
 
 struct Pair {
     a: i64,

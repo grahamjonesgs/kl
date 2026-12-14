@@ -1,0 +1,17 @@
+// A test is a root of the main program (klc's contexts): its wait on a
+// shared variable, with no handler in the program, can never end.
+shared var ready: bool = false;
+
+fn hold() {
+    wait until ready;
+}
+
+test fn waits() {
+    hold();
+}
+
+fn main() {
+    print(1, "\n");
+}
+
+// targets: x86

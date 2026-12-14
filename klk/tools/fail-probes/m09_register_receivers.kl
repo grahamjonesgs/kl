@@ -1,0 +1,41 @@
+// Registers and shared variables as method receivers and in views, all
+// refused: a trait method called on a register and on a register read (a
+// register has no methods: klc's "no field" message), a slice and a view
+// of a shared array, and `&` of a register field.
+use board;
+
+trait Bump {
+    fn bumped(self) -> u16;
+}
+
+impl Bump for u16 {
+    fn bumped(self) -> u16 {
+        *self + 1
+    }
+}
+
+struct W {
+    v: u16,
+}
+
+impl W {
+    fn grow(var self) {
+        self.v += 1;
+    }
+}
+
+shared var arr: [4]u16 = [0, 0, 0, 0];
+
+fn main() {
+    let a = Board.leds.bumped();
+    let b = Board.switches.bumped();
+    var w = W { v: Board.leds };
+    w.grow();
+    let s = arr[1..3];
+    let p = &arr[0];
+    let f = &Board.switches.sw0;
+    let q = &Rgb.led1.r;
+    print(a, b, w.v, "\n");
+}
+
+// targets: baremetal

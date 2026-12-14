@@ -1,0 +1,44 @@
+// A handler that loops over a program's iterator: its `next` (an I trait
+// call on a type parameter in klc's library, followed per instance after
+// monomorphization) allocates. klc's handler_lang_calls reports it.
+shared var total: i64 = 0;
+
+struct Cnt {
+    k: i64,
+}
+
+impl Iterator for Cnt {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.k > 3 {
+            return None;
+        }
+        self.k += 1;
+        let t = format("k", self.k);
+        let n = t.len;
+        forget(t);
+        Some(n)
+    }
+}
+
+fn sum_all<I: Iterator<Item = i64>>(it: I) -> i64 {
+    var s = 0;
+    var i = it;
+    loop {
+        match i.next() {
+            Some(x) => s += x,
+            None => break,
+        }
+    }
+    s
+}
+
+every 5 ms {
+    total += sum_all(Cnt { k: 0 });
+}
+
+fn main() {
+    print(total, "\n");
+}
+
+// targets: baremetal x86

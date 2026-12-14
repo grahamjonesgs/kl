@@ -1,0 +1,40 @@
+// Atomics of each width and order, valid ones: every operation on u8,
+// u16, u32, u64, i32 and bool `shared` variables and through pointers,
+// with no ordering, one, and compare_exchange's two.
+use atomic;
+use atomic.{Ordering};
+
+shared var a8: u8 = 0;
+shared var a16: u16 = 0;
+shared var a32: u32 = 0;
+shared var a64: u64 = 0;
+shared var s32: i32 = 0;
+shared var flag: bool = false;
+var cell: u64 = 0;
+
+fn through(p: *u64) -> u64 {
+    p.fetch_add(2, Ordering.Relaxed);
+    p.fetch_sub(1, Ordering.Release);
+    p.load(Ordering.Acquire)
+}
+
+fn main() {
+    a8.fetch_add(1);
+    a8.fetch_or(0x10, Ordering.AcqRel);
+    a16.fetch_xor(3, Ordering.SeqCst);
+    a16.store(9, Ordering.Release);
+    let x = a32.swap(7, Ordering.AcqRel);
+    let r = a32.compare_exchange(7, 8, Ordering.AcqRel, Ordering.Acquire);
+    let r2 = a64.compare_exchange(0, 5, Ordering.Relaxed, Ordering.SeqCst);
+    let m = s32.fetch_min(-3, Ordering.Relaxed);
+    let mx = s32.fetch_max(4);
+    let n = a8.fetch_nand(0xF0, Ordering.Relaxed);
+    flag.store(true, Ordering.Release);
+    let f = flag.fetch_and(false, Ordering.AcqRel);
+    let g = flag.compare_exchange(false, true);
+    let t = through(&cell);
+    atomic.fence(Ordering.SeqCst);
+    atomic.compiler_fence(Ordering.Acquire);
+    print(a8.load(), " ", a16.load(Ordering.Relaxed), " ", x, " ", r.is_ok(), " ", r2.is_ok(), " ", m, " ", mx, " ", n, "\n");
+    print(f, " ", g.is_ok(), " ", t, " ", a64.load(), " ", s32.load(Ordering.SeqCst), "\n");
+}

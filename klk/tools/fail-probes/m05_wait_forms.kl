@@ -1,0 +1,38 @@
+// `wait until` in each form: on a shared variable (`WaitShared`), on a
+// register (`WaitPoll`), on an expression with a call or a pointer (a
+// plain loop), on a shared array's element, on `.load()`, a comparison of
+// a shared array, and `wait change` with `from`, `within` and
+// an `else` value; an every handler changes the shared ones.
+use board;
+use atomic;
+
+shared var ticks: u32 = 0;
+shared var slots: [4]u32 = [0, 0, 0, 0];
+shared var pair: [2]u32 = [0, 0];
+
+fn more() -> bool {
+    ticks > 3
+}
+
+every 1 ms {
+    ticks += 1;
+    slots[1] = ticks;
+    pair[0] = ticks;
+}
+
+fn main() {
+    let target: u32 = 2;
+    wait until ticks >= target;
+    wait until slots[1] != 0;
+    wait until ticks.load() > 1;
+    wait until pair == [5, 0];
+    wait until Board.switches.sw0;
+    wait until more();
+    var loc: u32 = 4;
+    let p = &loc;
+    wait until *p > 4;
+    let v = wait change Board.switches from 0 within 10 ms else { 7 };
+    print(v, "\n");
+}
+
+// targets: baremetal

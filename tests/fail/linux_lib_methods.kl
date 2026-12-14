@@ -1,0 +1,18 @@
+// (The SH4b4/5 built review's probe l03: its `linuxname` mutant, no
+// linux_call for a function value, failed open here.)
+// `random`'s methods: `Rng.next` is portable, `random.from_hardware` uses
+// the hardware generator through `hardware`; a method value of it.
+use random;
+
+fn main() {
+    var r = random.Rng.seed(5);
+    let a = r.next();
+    let h = random.from_hardware;
+    var r2 = h();
+    print(a > 0, r2.below(10) < 10, "\n");
+}
+
+// flags: --target klausscpu-linux
+// error: linux_lib_methods.kl:10:13: error: `random.from_hardware` is for bare metal only: it uses `Trng.ctrl` (0xF00C0000), which Linux doesn't allow a program
+// error: lib/random.kl:92:9: note: module `random` uses `Trng.ctrl` here
+// error: 1 error found

@@ -92,6 +92,28 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         `impl-fn` table are compared by key too). Where klc stops on a
         later step's error, klk's diagnostics must equal klc's mono ones.
         LT2u's records (SH5's `check_instances`) are masked.
+    stages.py fail --klk K [--klc K] [--jobs N] [--baseline F] [--write-baseline] [FILE...]
+        The refusal gate (the SH4b4/5 built review's MAJOR 1): tests/fail,
+        each file at its own targets (its `// targets:` line, default all
+        three; a `// flags: --target T` line that one), and the review
+        probes in klk/tools/fail-probes, `klc build --emit-ll` against
+        `klk build --trust --emit-ll`. klk's exit must equal klc's; where
+        both exit 0 or 1, klk's stderr must be klc's byte for byte (the
+        messages and warnings, in klc's order); exit 3 only with a
+        `klk build: pending` line. The differences known today are the
+        ratchet's (klk/tools/fail_baseline.txt, each with its reason):
+        `builds` (klc refuses, klk builds: a check not ported, SH5's),
+        `stderr@D` (both exit alike, other bytes; D klk's stderr's digest,
+        so a changed stderr is new), `pends` (klk exit 3 where
+        klc exits 0 or 1) and `exit:C/K` (any other pair: klc builds and
+        klk exits 1, klk exits 2, 70 or 101); a job of a kind the file
+        doesn't list for it fails the gate, and so does a timeout or an
+        exit 3 without a pending line. Entries no longer seen fail a full
+        sweep (remove them) and are only reported with FILEs
+        (--write-baseline rewrites the file, keeping the reasons of the
+        entries kept; a new entry's reason is klc's first error).
+        A `// klk-stderr: TEXT` line in a file: klk's stderr must hold TEXT
+        (a fail-closed rule's pending count, where the exit can't tell).
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -114,7 +136,7 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         compared (`-g` is SH3f's).
         --identity: byte identity only.
 """
-import argparse, collections, concurrent.futures as cf, glob, os, re, resource, subprocess, sys
+import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
@@ -2076,7 +2098,20 @@ def keepgoing(a):
         # review, NIT 3.)
         if rel == 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
             ok = True
-        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + ('' if ok else '  WRONG'))
+        # (Nothing pending in the stand-in probe either, since SH4b3 checks
+        # its `dyn` caller (the integration of SH4b3 with SH4b4/5): no
+        # stand-ins, so it builds; its IR must then be klc's, byte for
+        # byte. A probe that built with anything pending stays wrong.)
+        note = ''
+        if rel != 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
+            try:
+                r = subprocess.run([a.klc, 'build', '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
+                                   cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=limit)
+                ok = r.returncode == 0 and r.stdout == q.stdout and 'internal error' not in err
+                note = ', IR klc\'s' if ok else ', IR not klc\'s'
+            except (OSError, subprocess.TimeoutExpired) as e:
+                note = f', klc failed ({e})'
+        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + note + ('' if ok else '  WRONG'))
         if not ok:
             bad += 1
             for ln in err.split('\n'):
@@ -2227,6 +2262,189 @@ def fixedpoint_selftest(a):
         shutil.rmtree(d)
 
 
+# ---- the refusal gate (`fail`) ------------------------------------------------
+
+FAIL_PROBES = 'klk/tools/fail-probes'
+FAIL_BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fail_baseline.txt')
+
+
+def fail_jobs(files):
+    """tests/fail and the review probes (or FILEs), each at its own
+    targets: unlike `corpus`, which builds tests/fail at x86 only."""
+    if files:
+        return [j for f in files for j in jobs_of(os.path.abspath(f), 'own')]
+    out = []
+    for d in ('tests/fail', FAIL_PROBES):
+        root = os.path.join(REPO, d)
+        for e in sorted(os.listdir(root)):
+            q = os.path.join(root, e)
+            if os.path.isdir(q):
+                if os.path.exists(os.path.join(q, 'main.kl')):
+                    out += jobs_of(os.path.join(q, 'main.kl'), 'own')
+            elif e.endswith('.kl'):
+                out += jobs_of(q, 'own')
+    return out
+
+
+def fail_key(p, o):
+    return os.path.relpath(p, REPO) + '|' + ' '.join(o)
+
+
+def read_fail_baseline(path):
+    """{key: (kind, reason)} from `KIND KEY  # REASON` lines."""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    for ln in open(path):
+        ln = ln.rstrip('\n')
+        if not ln or ln.startswith('#'):
+            continue
+        body, _, why = ln.partition('  # ')
+        kind, _, key = body.partition(' ')
+        out[key] = (kind, why)
+    return out
+
+
+def first_error(err):
+    for ln in err.split('\n'):
+        m = re.match(r'^\S+:\d+:\d+: (error|warning): (.*)$', ln)
+        if m:
+            return m.group(2)[:120]
+    return err.strip().split('\n')[0][:120] if err.strip() else ''
+
+
+def fail(a):
+    if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
+        sys.exit(2)
+    if not pin_refuses(a.klk) or not trust_refuses(a.klk):
+        sys.exit(2)
+    jobs = fail_jobs(a.files)
+
+    def one(j):
+        p, o = j
+        cwd = os.path.dirname(p)
+        try:
+            r = subprocess.run([a.klc, 'build', os.path.basename(p), '--emit-ll', '-o', '/dev/null'] + o, cwd=cwd,
+                               capture_output=True, timeout=300, preexec_fn=limit)
+        except subprocess.TimeoutExpired:
+            return j, 'bad', 'klc timed out', ''
+        try:
+            q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '/dev/null'] + o
+                               + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
+        except subprocess.TimeoutExpired:
+            return j, 'bad', 'klk timed out', ''
+        ce, ke = r.stderr.decode(errors='replace'), q.stderr.decode(errors='replace')
+        c, k = r.returncode, q.returncode
+        # (`// klk-stderr: TEXT`: what klk must print, a fail-closed
+        # rule's pending count, say, where its exit alone can't tell.)
+        for want in re.findall(r'^// klk-stderr: (.*)$', open(p, errors='replace').read(), re.M):
+            if want not in ke:
+                return j, 'bad', f'klk\'s stderr has no "{want}"', ke
+        if k == 3:
+            if not re.search(r'^klk build: pending \S+ \S+ \(\d+\)$', ke, re.M):
+                return j, 'bad', 'klk exit 3 without a pending line', ke
+            if c in (0, 1):
+                pl = ', '.join(f'{a} {b} ({n})' for a, b, n in re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', ke, re.M))
+                return j, 'pends', f'klc {c}', f'pending {pl}' + (f'; klc: {first_error(ce)}' if c else '; klc builds')
+            return j, f'exit:{c}/3', '', first_error(ce)
+        if c == 1 and k == 0:
+            return j, 'builds', '', first_error(ce)
+        if c != k or c not in (0, 1):
+            return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)
+        if r.stderr != q.stderr:
+            diff = [ln for ln in difflib_lines(ce, ke)][:12]
+            # (klk's stderr's digest: an entry whose stderr changes, its
+            # exits the same, is new.)
+            return j, 'stderr@' + hashlib.sha256(q.stderr).hexdigest()[:12], '\n'.join(diff), stderr_why(ce, ke)
+        return j, 'same', '', ''
+
+    base = read_fail_baseline(a.baseline)
+    tally = collections.Counter()
+    seen = {}
+    bad = []
+    new = []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for (p, o), kind, info, why in ex.map(one, jobs):
+            key = fail_key(p, o)
+            tally[kind.split('@')[0]] += 1
+            if kind == 'bad':
+                bad.append((key, info))
+            elif kind != 'same':
+                seen[key] = (kind, why)
+                if base.get(key, ('',))[0] != kind:
+                    new.append((key, kind, info, why))
+    keys = set(fail_key(*j) for j in jobs)
+    gone = sorted(k for k, (kind, _) in base.items() if seen.get(k, ('',))[0] != kind and k in keys)
+    other = sum(v for kk, v in tally.items() if kk.startswith('exit:'))
+    print(f'{len(jobs)} jobs (tests/fail and {FAIL_PROBES}, each at its targets): the same {tally["same"]}; '
+          f'klc refuses and klk builds {tally["builds"]}, stderr differs {tally["stderr"]}, klk pends {tally["pends"]}, other exits {other}; wrong {len(bad)}')
+    print(f'  against the baseline ({len(base)} entries): {len(new)} new, {len(gone)} no longer seen')
+    for key, info in bad[:a.max_show]:
+        print(f'   WRONG {key}: ' + info.split('\n')[0][:200])
+        for ln in info.split('\n')[1:8]:
+            print('       ' + ln[:200])
+    for key, kind, info, why in new[:a.max_show]:
+        print(f'   NEW {kind} {key}  # {why}')
+        for ln in info.split('\n')[:12] if kind.startswith('stderr') else []:
+            print('       ' + ln[:200])
+    for key in gone[:a.max_show]:
+        print(f'   no longer {base[key][0]}: {key}')
+    # (A full sweep fails on them, so the file never lists what is fixed;
+    # a sweep of FILEs only reports them.)
+    stale = bool(gone) and not a.files and not a.write_baseline
+    if stale:
+        print(f'  {len(gone)} entries are no longer seen: remove them (`stages.py fail --write-baseline`, then check the diff)')
+    if a.write_baseline:
+        keep = {k: (kind, base[k][1] if k in base and base[k][0].split('@')[0] == kind.split('@')[0] and base[k][1] else why) for k, (kind, why) in seen.items()}
+        with open(a.baseline, 'w') as fh:
+            fh.write(FAIL_BASELINE_HEAD)
+            for k in sorted(keep, key=lambda k: (keep[k][0], k)):
+                fh.write(f'{keep[k][0]} {k}  # {keep[k][1]}\n')
+        print(f'  baseline written: {a.baseline}: {len(keep)} entries')
+        return 1 if bad else 0
+    return 1 if bad or new or stale else 0
+
+
+def stderr_why(ce, ke):
+    """A short reason for two stderrs that differ: the diagnostics klc
+    has and klk lacks (or the other way), else the first line that
+    differs."""
+    head = re.compile(r'^\S+:\d+:\d+: (error|warning): ')
+    a = [ln for ln in ce.split('\n') if head.match(ln)]
+    b = [ln for ln in ke.split('\n') if head.match(ln)]
+    lack = [ln for ln in a if ln not in b]
+    more = [ln for ln in b if ln not in a]
+    if lack and not more:
+        return f'klk lacks {len(lack)} of klc\'s: ' + head.sub(r'\1: ', lack[0])[:110]
+    if more and not lack:
+        return f'klk has {len(more)} more: ' + head.sub(r'\1: ', more[0])[:110]
+    if lack:
+        return f'klk lacks {len(lack)}, has {len(more)} others: ' + head.sub(r'\1: ', lack[0])[:100]
+    if a != b:
+        return 'the same diagnostics in another order'
+    for x, y in zip(ce.split('\n'), ke.split('\n')):
+        if x != y:
+            return 'a line differs: ' + x.strip()[:110]
+    return 'the lengths differ'
+
+
+def difflib_lines(x, y):
+    import difflib
+    return [ln.rstrip('\n') for ln in difflib.unified_diff(x.splitlines(), y.splitlines(), 'klc', 'klk', n=0, lineterm='')][2:]
+
+
+FAIL_BASELINE_HEAD = """\
+# The refusal gate's ratchet (klk/tools/stages.py fail; the SH4b4/5 built
+# review's MAJOR 1): `KIND PATH|OPTIONS  # REASON`, the jobs where klk
+# differs from klc today. KIND: `builds` (klc refuses, klk builds),
+# `stderr@D` (both exit alike, other bytes; D the first 12 hex digits of
+# the SHA-256 of klk's stderr), `pends` (klk exit 3, klc 0 or 1),
+# `exit:C/K` (any other pair of exits). A job of a kind not listed here for
+# it fails the gate, and so, in a full sweep, does an entry not seen. Rewritten by
+# `stages.py fail --write-baseline` (the reasons of kept entries kept).
+"""
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -2303,6 +2521,7 @@ def main():
     s.add_argument('files', nargs='*')
     s = sub.add_parser('keepgoing')
     s.add_argument('--klk', required=True)
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s = sub.add_parser('dumps')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
@@ -2314,6 +2533,14 @@ def main():
     s = sub.add_parser('fixedpoint-selftest')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
+    s = sub.add_parser('fail')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--baseline', default=FAIL_BASELINE)
+    s.add_argument('--write-baseline', action='store_true')
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('files', nargs='*')
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -2334,7 +2561,7 @@ def main():
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
     sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing,
-              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest}[a.cmd](a))
+              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail}[a.cmd](a))
 
 
 if __name__ == '__main__':

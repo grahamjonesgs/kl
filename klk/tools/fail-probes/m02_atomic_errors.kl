@@ -1,0 +1,31 @@
+// Atomic operations klc refuses, each once: a local, an unshared global,
+// a read-only pointer, a box, a bool's arithmetic, too many values, a
+// failure ordering that writes, an ordering that isn't one, both orders
+// wrong at once (both messages), and a fence with an ordering from a
+// variable.
+use atomic;
+use atomic.{Ordering};
+
+shared var n: u32 = 0;
+var plain: u32 = 0;
+shared var b: bool = false;
+
+fn ro(p: *const u32) -> u32 {
+    p.fetch_add(1)
+}
+
+fn main() {
+    var loc: u32 = 0;
+    loc.fetch_add(1);
+    plain.store(3);
+    let bx = box (4 as u32);
+    bx.fetch_add(1);
+    b.fetch_add(true);
+    n.fetch_add(1, 2, 3);
+    let c = n.compare_exchange(1, 2, Ordering.Relaxed, Ordering.AcqRel);
+    let d = n.load(5);
+    let e = n.compare_exchange(1, 2, 7, Ordering.Release);
+    let o = Ordering.Acquire;
+    atomic.fence(o);
+    print(ro(&n), loc, d, "\n");
+}

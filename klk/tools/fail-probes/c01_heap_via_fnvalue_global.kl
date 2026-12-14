@@ -1,0 +1,42 @@
+// The heap in a handler, reached through a function value held in a
+// top-level `let` (contexts: a global's initial value names functions,
+// and reading it may call them) and through a trait method on a concrete
+// type. klc refuses both.
+use board;
+
+trait Grow {
+    fn grow(self) -> i64;
+}
+
+struct V {
+    n: i64,
+}
+
+impl Grow for V {
+    fn grow(self) -> i64 {
+        let s = format("v", self.n);
+        s.len
+    }
+}
+
+fn make() -> i64 {
+    let b = box 5;
+    *b
+}
+
+let HOOK: fn() -> i64 = make;
+
+shared var hits: i64 = 0;
+
+every 10 ms {
+    let f = HOOK;
+    hits += f();
+    let v = V { n: 3 };
+    hits += v.grow();
+}
+
+fn main() {
+    print(hits, "\n");
+}
+
+// targets: baremetal

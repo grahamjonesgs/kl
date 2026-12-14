@@ -1,0 +1,25 @@
+// A drops warning (a raw pointer outlives its owner's drop) beside a
+// handler's automatic drop that frees memory: klc prints both in one
+// list, sorted by place.
+shared var n: u32 = 0;
+var SAVED: String = [];
+
+fn keep_ptr(p: *raw u8) -> u8 {
+    unsafe { *p }
+}
+
+fn helper() {
+    let s = take(&SAVED);
+}
+
+every 2 ms {
+    helper();
+    n += 1;
+}
+
+fn main() {
+    let buf = format("q6");
+    print(keep_ptr(&buf[0] as *raw u8), "\n");
+}
+
+// targets: x86 baremetal

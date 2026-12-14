@@ -1,0 +1,26 @@
+// Several valid `every` handlers with different periods and units, the
+// shared counters they change, and the main program waiting for them.
+use board;
+
+shared var fast: u32 = 0;
+shared var slow: u32 = 0;
+shared var sec: u32 = 0;
+
+every 1 ms {
+    fast += 1;
+}
+
+every 250 ms {
+    slow += 1;
+}
+
+every 2 s {
+    sec += 1;
+}
+
+fn main() {
+    wait until fast > 3;
+    print(fast > 3, " ", slow, " ", sec, "\n");
+}
+
+// targets: baremetal x86 linux

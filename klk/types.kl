@@ -727,8 +727,6 @@ pub struct Traits {
 /// What a query of a later step's code left undone (SH2's "pending").
 pub enum Pend {
     No,
-    /// Trait objects (SH4b): dyn_.rs, dyn_methods.rs, names/dyntrait.rs.
-    Dyn,
     /// A value names asks the checker for (SH2b2): a non-literal length.
     Const,
 }
@@ -737,7 +735,6 @@ impl Pend {
     pub fn name(self: Self) -> str {
         match self {
             Pend.No => "-",
-            Pend.Dyn => "SH4b",
             Pend.Const => "const",
         }
     }

@@ -1,0 +1,31 @@
+// (sh4b4-fix, MINOR 2.) A dead function sums a program's iterator inside
+// `critical`: `sum` of i64 is lib/iter.kl's `sum_of`, a library generic
+// klk leaves pending (one of the four the bridge tolerates), and it calls
+// the iterator's `next`, which waits. klc builds it (its rule doesn't
+// follow i64's `Sum` into `sum_of`'s call through a bound); klk pends:
+// `sum_of` is reached.
+shared var FLAG: bool = false;
+
+struct Waits {
+    n: i64,
+}
+
+impl Iterator for Waits {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        wait until FLAG;
+        self.n -= 1;
+        if self.n < 0 { None } else { Some(self.n) }
+    }
+}
+
+fn dead() -> i64 {
+    critical {
+        let w = Waits { n: 3 };
+        w.sum()
+    }
+}
+
+fn main() {
+    print(1, "\n");
+}

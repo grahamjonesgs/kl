@@ -1,0 +1,31 @@
+// A dead function calls `retain` inside `critical`. `retain` drops the
+// elements it doesn't keep, so `S`'s `drop` may run inside `critical`,
+// where its `wait until` never ends: klc's `contexts` refuses it.
+shared var FLAG: bool = false;
+
+struct S {
+    x: i64,
+}
+
+impl Drop for S {
+    fn drop(var self) {
+        wait until FLAG;
+    }
+}
+
+fn keep(s: *const S) -> bool {
+    s.x > 0
+}
+
+fn dead(v: *[dyn]S) {
+    critical {
+        v.retain(keep);
+    }
+}
+
+fn main() {
+    print(1);
+}
+
+// (H1 refused it while `dead` pended d, its pending count having H1's one.
+// Since SH2d nothing here pends: klk gives klc's error, the fail gate's `same`.)

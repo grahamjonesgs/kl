@@ -12,8 +12,11 @@
 #
 # Each bisection run sets the soft and the hard limit (`ulimit -s N`), so
 # klk's own raise, to min(hard, 128 MB), stops at N. klk runs in its own
-# session (setsid) with no core dumps (`ulimit -c 0`, coredump_filter 0:
-# the SH4 design review's NIT 3). STACKMIN_TARGET (x86_64-linux) and
+# session (setsid) with no core files (`ulimit -c 0`, coredump_filter 0:
+# the SH4 design review's NIT 3). Where core_pattern is a pipe (apport),
+# the kernel still runs it whatever RLIMIT_CORE says, so bash may print
+# "(core dumped)" when klk dies, but the handler is given `-c 0` and no
+# file is written (the SH4b4/5 built review's NIT 6). STACKMIN_TARGET (x86_64-linux) and
 # STACKMIN_ARGS add to klk's command line.
 set -u
 if [ "${1:-}" = --gen ]; then

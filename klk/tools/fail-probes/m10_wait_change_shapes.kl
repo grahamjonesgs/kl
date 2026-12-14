@@ -1,0 +1,32 @@
+// `wait change` in more shapes: on a field with `from` given by a local of
+// the field's type, an `else` that diverges with `return`, a timeout from
+// an expression, the result used in arithmetic, nested in an `if`, with
+// an Option-typed `else`, and in a handler (refused: it can't wait there).
+use board;
+
+fn first_change(limit: i64) -> u16 {
+    let base = Board.switches;
+    let v = wait change Board.switches from base within limit * 2 ms else { return 0 };
+    v + 1
+}
+
+fn maybe() -> Option<bool> {
+    let up = wait change Board.switches.sw2 from false within 1 s else { false };
+    if up { Some(up) } else { None }
+}
+
+every 10 ms {
+    let x = wait change Board.switches within 1 ms else { 0 };
+    Board.leds = x;
+}
+
+fn main() {
+    let n = first_change(5);
+    if n > 0 {
+        let w = wait change Board.switches;
+        print(w, "\n");
+    }
+    print(n, maybe().is_some(), "\n");
+}
+
+// targets: baremetal linux x86
