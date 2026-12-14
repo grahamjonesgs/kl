@@ -39,6 +39,7 @@ use names;
 use collect;
 use check;
 use contexts;
+use callonly;
 use build;
 use testrun;
 use cheader;
@@ -908,6 +909,13 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var ck = check.check(c, take(&diags), take(&src));
     phase("check");
     var why = Why.new();
+    {
+        let vd = callonly.analyse(&ck.g, &ck.hir, ck.funcs[..]);
+        callonly.impls_keep(&ck.g, &vd, &ck.diags);
+        let none_r: [dyn]callonly.SpanParam = [];
+        let none_j: [dyn]callonly.JWhy = [];
+        callonly.check_obligations(&ck.g, &ck.hir, ck.funcs[..], &vd, none_r[..], none_j[..], &ck.diags);
+    }
     // A library's register Linux refuses, where the program calls it
     // (SH4b5).
     let lw = contexts.linux_library_uses(&ck);
