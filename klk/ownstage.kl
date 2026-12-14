@@ -41,6 +41,10 @@ use moves;
 use loans;
 use holders;
 use diag.{Diag};
+use diag;
+use types;
+use text;
+use hir.{ExprKind};
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -376,11 +380,16 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
 /// the moves, the drops' analysis, the loans, the escape and overwrite
 /// warnings, into `out`; the group the run pends on, "" if none.
 pub fn check_one(bd: *Bd, out: *[dyn]Diag) -> String {
+    let fd = drops.analyse(bd);
+    check_with(bd, &fd, out)
+}
+
+/// `check_one` with the drops' analysis `fd` of the function's graph.
+pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String {
     for e in bd.errors.iter() {
         out.push(e.clone());
     }
     moves.moves_run(bd, out);
-    let fd = drops.analyse(bd);
     var live: [dyn]i64 = [];
     for pt in fd.points.iter() {
         if pt.plan != hir.PLAN_NONE {
@@ -396,7 +405,370 @@ pub fn check_one(bd: *Bd, out: *[dyn]Diag) -> String {
     if lv.pend.len > 0 {
         return lv.pend.clone();
     }
-    moves.escape_warnings(bd, &fd, out);
+    moves.escape_warnings(bd, fd, out);
     moves.overwrites(bd, out);
     format("")
+}
+
+// ---- SH5a2: check.rs's own, borrow (pass 1) and hidden_names ----------------
+
+/// A function left pending by own.rs's run or the borrow check (`why`:
+/// `sh5-GROUP`).
+pub struct FnPend {
+    f: i64,
+    why: String,
+}
+
+/// What `run_checked` found: each pass's diagnostics in klc's order, the
+/// functions it left pending, and a pass pended whole (`sh5-GROUP`, or
+/// empty): klc's later step decides it.
+pub struct Checked {
+    own: [dyn]Diag,
+    borrow: [dyn]Diag,
+    gates: [dyn]Diag,
+    pends: [dyn]FnPend,
+    own_pend: String,
+    borrow_pend: String,
+    gates_pend: String,
+}
+
+impl Checked {
+    pub fn new() -> Checked {
+        Checked { own: [], borrow: [], gates: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format("") }
+    }
+
+    pub fn has_errors(self) -> bool {
+        for d in self.own.iter() {
+            if !d.warning {
+                return true;
+            }
+        }
+        for d in self.borrow.iter() {
+            if !d.warning {
+                return true;
+            }
+        }
+        for d in self.gates.iter() {
+            if !d.warning {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn has_ev(bd: *const Bd, flow: bool) -> bool {
+    for bl in bd.blocks.iter() {
+        for ev in bl.evs.iter() {
+            match *ev {
+                graph.Ev.HeldWrite(_) => if !flow {
+                    return true;
+                },
+                graph.Ev.Flow(_) => if flow {
+                    return true;
+                },
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// check.rs between hooks B and C (drops.rs's `run` with the checks, SH5a2):
+/// the lends hoisted, the exits numbered, the `Own` calls' regions filled,
+/// own.rs's run on each function with a body, then (`borrow`: no error
+/// before it) borrow.rs's pass 1 on each (`check_with`'s, its dedup) and
+/// `held_value_gates`; the drops' plans applied when `apply` and no error.
+/// `whole` (`sh5-GROUP`): records the graph reads aren't known yet (an F8
+/// view, R9's closures, a skipped part), so no pass runs and each pends on
+/// it. A function klk can't check yet pends on its group (`pends`). With
+/// `trust` (`klk build --trust`) the borrow check runs where own.rs's run
+/// left a function pending; else (`klk check`) whether klc's runs at all
+/// isn't known then, and it pends whole.
+///
+/// The xpart and flowing sets (LT1x's pass 2, LT1+'s flow passes and their
+/// gates) are empty for the functions checked: a store across parts is
+/// found only at a `HeldWrite`, a flow at a `Flow`, which pend (vb, lt1p).
+/// Where a pending function has one, those passes may run in klc: the
+/// borrow check and `held_value_gates` pend whole on lt1x (lt1p).
+pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow: bool, trust: bool, apply: bool) -> Program {
+    var q = p;
+    hoist.hoist_lends(&q);
+    drops.number_exits(&q);
+    *regions = *regions + instreg.fill_call_regions(&q);
+    var run_b = borrow && whole.len == 0;
+    if whole.len > 0 {
+        c.own_pend = format(whole);
+        if borrow {
+            c.borrow_pend = format(whole);
+            c.gates_pend = format(whole);
+        }
+    } else {
+        for k in 0..q.funcs.len {
+            if q.funcs[k].bodiless() {
+                continue;
+            }
+            var ds: [dyn]Diag = [];
+            let g = holders.own_run(&q, k, &ds);
+            if g.len > 0 {
+                c.pends.push(FnPend { f: k, why: format("sh5-", g) });
+                if !trust && run_b {
+                    run_b = false;
+                    c.borrow_pend = format("sh5-", g);
+                    c.gates_pend = format("sh5-", g);
+                }
+                continue;
+            }
+            for d in ds.iter() {
+                c.own.push(d.clone());
+            }
+        }
+        if c.has_errors() {
+            run_b = false;
+        }
+    }
+    var bd = Bd.new(q);
+    var all: [dyn]drops.FnDrops = [];
+    var per: [dyn]Diag = [];
+    var later = format("");
+    let nf = bd.p.funcs.len;
+    for f in 0..nf {
+        if bd.p.funcs[f].bodiless() {
+            continue;
+        }
+        bd.build(f);
+        if bd.pending.len > 0 {
+            if !graph.GQUIET {
+                os.eprint(format("pending F", f, " ", bd.pending, "\n"));
+            }
+            drops.PENDED += 1;
+            let w = bd.pending.clone();
+            drops.PEND_WHY.push(w);
+        }
+        let fd = drops.analyse(&bd);
+        if run_b {
+            var ds: [dyn]Diag = [];
+            var g = format("");
+            if bd.pending.len > 0 {
+                g = bd.pending.clone();
+            } else if bd.class_read.len() > 0 {
+                // (`held_classes`' classes: `classify`, SH5c's.)
+                g = format("vb");
+            } else {
+                g = check_with(&bd, &fd, &ds);
+            }
+            if g.len > 0 {
+                let why = if text.starts_with(g[..], "sh5-") { g.clone() } else { format("sh5-", g) };
+                c.pends.push(FnPend { f: f, why: why });
+                if later.len == 0 && has_ev(&bd, false) {
+                    later = format("sh5-lt1x");
+                } else if later.len == 0 && has_ev(&bd, true) {
+                    later = format("sh5-lt1p");
+                }
+            } else {
+                for d in ds.iter() {
+                    per.push(d.clone());
+                }
+            }
+        }
+        all.push(fd);
+    }
+    if run_b {
+        // A deferred statement is in the graph once for each way out of
+        // its block: each problem once.
+        var seen: collections.HashSet<String> = collections.HashSet.new();
+        for d in per.iter() {
+            let key = format(d.span.lo, " ", d.msg);
+            if !seen.contains(&key) {
+                seen.insert(key);
+                c.borrow.push(d.clone());
+            }
+        }
+        if later.len > 0 {
+            c.borrow_pend = later.clone();
+            c.gates_pend = later.clone();
+        }
+        held_value_gates(&bd.p, &c.gates);
+    }
+    if apply && !c.has_errors() {
+        for fd in all.iter() {
+            drops.apply(&bd, fd);
+        }
+    }
+    take(&bd.p)
+}
+
+/// borrow.rs `held_value_gates` (milestone LT1x's fix round 1, LT2x's
+/// LD561): a function value in a global's or constant's value can't have a
+/// `box dyn ... + 'a` or a `'static` parameter in its signature. (Its xpart
+/// and flowing parts: none, `run_checked`.)
+fn held_value_gates(p: *Program, out: *[dyn]Diag) {
+    var order: [dyn]i64 = [];
+    for g in p.globals.iter() {
+        if !g.extern_ && g.init >= 0 {
+            p.hir.pre_expr(g.init, &order);
+        }
+    }
+    for v in p.assoc_values.iter() {
+        if let Some(x) = *v {
+            p.hir.pre_expr(x, &order);
+        }
+    }
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        let span = p.hir.exprs[e].span;
+        match p.hir.exprs[e].kind {
+            ExprKind.FuncRef(g, _) => {
+                let name = if p.closure_shown(g).is_some() { format("this closure") } else { format("`", p.msg_name(g), "`") };
+                var obj = false;
+                var stat = false;
+                if let Some(r) = p.regions_of(g) {
+                    obj = r.any_obj();
+                    stat = r.any_static();
+                }
+                if obj {
+                    out.push(Diag.error(span, format(name, " has a `box dyn` written `+ 'a` in its signature, which a function type can't say: it can't be a global's or a constant's value")));
+                }
+                if stat {
+                    var d = Diag.error(span, format(name, " has a `'static` parameter, which a function type can't say: it can't be a global's or a constant's value"));
+                    d.notes.push(diag.Note { span: None, msg: format("a function value's type (`fn(str)`) has no lifetimes, so a call through it couldn't check that the argument lives as long as the program") });
+                    out.push(d);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// check.rs `HIDDEN_O`: the hidden locals of Option and Result (milestone
+/// O), and what the messages call them.
+let HIDDEN_N: [11]str = ["failed$", "left$", "right$", "value$", "error$", "let-else$", "timeout$", "wait$", "let$tmp", "lent$", "insert.value$"];
+let HIDDEN_W: [11]str = [
+    "the value `unwrap` or `expect` panics with",
+    "`assert_eq`'s left value",
+    "`assert_eq`'s right value",
+    "the value taken out of the `Option` or `Result`",
+    "the error `?` returns",
+    "the value the let-else matches",
+    "the `wait change`'s timeout flag",
+    "the `wait change`'s new value",
+    "the temporary the `let`'s view keeps alive",
+    "the temporary an `if`, `match` or block lends its value from",
+    "the value `insert` puts in",
+];
+
+fn trim_dots(s: str) -> str {
+    var i = 0;
+    while i < s.len && s[i] == '.' {
+        i += 1;
+    }
+    s[i..]
+}
+
+fn hidden(t: str) -> bool {
+    if text.contains(t, "`self$") {
+        return true;
+    }
+    for k in 0..11 {
+        let n = format("`", HIDDEN_N[k]);
+        if text.contains(t, n[..]) {
+            return true;
+        }
+    }
+    false
+}
+
+fn hidden_fix(s: str) -> String {
+    var out: String = [];
+    var rest = s;
+    while true {
+        let Some(i) = text.find(rest, "`self$") else {
+            break
+        };
+        let after = rest[i + 6..];
+        let d = text.find_char(after, '$');
+        let q = text.find_char(after, '`');
+        if d.is_none() || q.is_none() {
+            break;
+        }
+        let d = d.unwrap();
+        let q = q.unwrap();
+        if d > q {
+            append(&out, rest[..i + 6]);
+            rest = after;
+            continue;
+        }
+        append(&out, rest[..i]);
+        let method = after[..d];
+        let path = after[d + 1..q];
+        if path.len == 0 {
+            append(&out, "the temporary receiver of `", method, "`");
+        } else {
+            append(&out, "`", trim_dots(path), "` of the temporary receiver of `", method, "`");
+        }
+        rest = after[q + 1..];
+        if text.starts_with(rest, ", a local variable") {
+            append(&out, ", a local the call keeps it in");
+            rest = rest[18..];
+        }
+    }
+    append(&out, rest);
+    for k in 0..11 {
+        let quoted = format("`", HIDDEN_N[k], "`");
+        while true {
+            let Some(i) = text.find(out[..], quoted[..]) else {
+                break
+            };
+            let n = format(out[..i], HIDDEN_W[k], out[i + quoted.len..]);
+            out = n;
+        }
+        let start = format("`", HIDDEN_N[k]);
+        while true {
+            let Some(i) = text.find(out[..], start[..]) else {
+                break
+            };
+            let Some(q) = text.find_char(out[i + 1..], '`') else {
+                break
+            };
+            let path = format(trim_dots(out[i + start.len..i + 1 + q]));
+            let n = format(out[..i], "`", path, "` of ", HIDDEN_W[k], out[i + 2 + q..]);
+            out = n;
+        }
+    }
+    out
+}
+
+/// check.rs `hidden_names`: a method call's temporary receiver is the
+/// hidden local `self$T.f$` (milestone R), Option's and Result's hidden
+/// locals are milestone O's: the messages that name one say what it is.
+pub fn hidden_names(ds: *[dyn]Diag) {
+    for i in 0..ds.len {
+        var any = hidden(ds[i].msg[..]);
+        for n in ds[i].notes.iter() {
+            if hidden(n.msg[..]) {
+                any = true;
+            }
+        }
+        for h in ds[i].helps.iter() {
+            if hidden((*h)[..]) {
+                any = true;
+            }
+        }
+        if !any {
+            continue;
+        }
+        let m = hidden_fix(ds[i].msg[..]);
+        ds[i].msg = m;
+        for j in 0..ds[i].notes.len {
+            let m = hidden_fix(ds[i].notes[j].msg[..]);
+            ds[i].notes[j].msg = m;
+        }
+        for j in 0..ds[i].helps.len {
+            let m = hidden_fix(ds[i].helps[j][..]);
+            ds[i].helps[j] = m;
+        }
+    }
 }

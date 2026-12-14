@@ -79,10 +79,12 @@ X86 = ['--target', 'x86_64-linux']
 PASSES = {
     'callonly': 'j', 'impls_keep': 'j', 'obligations': 'j', 'viewparams': 'va',
     # (`mixed_in` and `recursive_views`, V-a's and LT2u's rules, are ported
-    # at SH5a2: the Revision 1 check's change 1, R3's move.)
-    'mixed': 'base', 'mixed_inst': 'base',
+    # at SH5a2: the Revision 1 check's change 1, R3's move; their runs on
+    # mono's instances wait for SH5h's mono form, lt2u, since `klk check`
+    # stops at B: SH5a2's deviation, plan §44.)
+    'mixed': 'base', 'mixed_inst': 'lt2u',
     'linux': 'sh2d', 'expansion': 'sh2d', 'contexts': 'sh2d',
-    'recursive_views': 'base', 'recursive_views_inst': 'base',
+    'recursive_views': 'base', 'recursive_views_inst': 'lt2u',
     'debug': 'debug',
     'r9_walk': 'lt2', 'f8walk': 'lt1p',
     'own': 'site', 'borrow': 'site', 'held_value_gates': 'site', 'view_items': 'vb', 'hidden_names': 'base',
@@ -99,7 +101,7 @@ GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'j': 'SH5b', 'th': 'SH5b', 'va': 'SH5b
 STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5g', 'SH5h']
 # The steps built (the ratchet, §2.4: at a step's exit, a pending of its
 # group or an earlier one fails).
-BUILT = 'SH5a1'
+BUILT = 'SH5a2'
 
 # Event kinds and their groups (§2.4's tags).
 EV_TAGS = {'ElemAssign': 'th', 'Apart': 'th', 'Elems': 'th', 'Captures': 'va', 'ParamHeld': 'vb', 'Part': 'vb', 'Made': 'vb',
@@ -490,10 +492,16 @@ class Sh5:
         self.reached = None
         i = 0
         n = len(lines)
+        self.regions_fns = set()
+        self.lt2x_now = False
         while i < n and lines[i] != 'sh5':
             ln = lines[i]
             if ln.startswith('hook ') and ln.endswith(' not reached'):
                 self.reached = False
+            elif ln.startswith('admitted ') and ' lt2x_now true' in ln:
+                self.lt2x_now = True
+            elif ln.startswith('  regions ') and i > 0 and lines[i - 1].startswith('fn '):
+                self.regions_fns.add(int(lines[i - 1].split(' ', 2)[1]))
             i += 1
         if i < n:
             self.has = True
@@ -872,6 +880,16 @@ def tags_of(sec, fmap, table):
                     tags[f].add(EV_TAGS[kind])
                 if kind == 'Borrow' and ln.endswith('clamp true'):
                     tags[f].add('lt2w')
+    # (A function with regions, a signature's lifetimes, LT1's: SH5a2's
+    # borrow check pends a return from one, `returned`'s regions.)
+    for f in sec.regions_fns:
+        if f in tags:
+            tags[f].add('lt1')
+    # (LT2x's gate, `lt2x_now`: own.rs's run reads `active_basic`, LT2x's
+    # walk, in each function; SH5a2's own pends lt2x where it could matter.)
+    if sec.lt2x_now:
+        for f in tags:
+            tags[f].add('lt2x')
     for ln in sec.final:
         m = re.match(r'final xpart \[(.*?)\] flowing \[(.*)\]', ln)
         if m:
@@ -1043,13 +1061,84 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
     return res
 
 
+def klk_own_diags(text):
+    """klk's `stage own --given classes,runs`: own-diags per function (F ->
+    lines, or ('pending', G)) and its runs ([F, label, why pending or None,
+    fn-diags lines or None])."""
+    lines = text.split('\n')
+    own, runs = {}, []
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        m = re.match(r'own-diags F(\d+) (pending (\S+)|\d+)$', ln)
+        if m:
+            if m.group(3):
+                own[int(m.group(1))] = ('pending', m.group(3))
+                i += 1
+                continue
+            j = i + 1
+            while j < len(lines) and lines[j].startswith('  '):
+                j += 1
+            own[int(m.group(1))] = lines[i:j]
+            i = j
+            continue
+        m = re.match(r'cfg F(\d+) at (\S+)( pending (.*))?$', ln)
+        if m:
+            runs.append([int(m.group(1)), m.group(2), m.group(4), None])
+        elif ln.startswith('fn-diags F') and runs:
+            j = i + 1
+            while j < len(lines) and lines[j].startswith('  '):
+                j += 1
+            runs[-1][3] = lines[i:j]
+            i = j
+            continue
+        i += 1
+    return own, runs
+
+
+def klc_diag_blocks(raw):
+    """klc's own-diags (F -> lines) and its runs' fn-diags (in run order),
+    their `site` lines left out."""
+    lines = raw.split('\n')
+    own, runs = {}, []
+    i, on = 0, False
+    while i < len(lines):
+        ln = lines[i]
+        if ln == 'sh5':
+            on = True
+        elif ln == 'end-sh5':
+            break
+        elif on and ln.startswith('cfg #'):
+            m = re.match(r'cfg #\d+ F(\d+) at (\S+)', ln)
+            runs.append([int(m.group(1)), m.group(2), None])
+        elif on and (ln.startswith('fn-diags F') or ln.startswith('own-diags F')):
+            j = i + 1
+            body = [ln]
+            while j < len(lines) and lines[j].startswith('  '):
+                if not SITE_LINE.match(lines[j]):
+                    body.append(lines[j])
+                j += 1
+            if ln.startswith('own-diags'):
+                own[int(ln.split(' ')[1][1:])] = body
+            elif runs:
+                runs[-1][2] = body
+            i = j
+            continue
+        i += 1
+    return own, runs
+
+
 def own_one(a, raw, r, fmap, table, tmp):
-    """The own form on one job: klk's `stage own` on klc's B dump, each
-    function's runs, fn-diags and own-diags against klc's."""
+    """The own form on one job (SH5a2): klk's `stage own --given
+    classes,runs` on klc's B dump, each function's own-diags and each run's
+    fn-diags against klc's, line for line (`site` lines left out). A
+    function or run klk pends: its group's step not built (the ratchet) and
+    among the function's tags; klc's errors where klk neither pends nor
+    gives them: UNSOUND."""
     if getattr(a, 'only', None) == 'cfg':
         return own_cfg_one(a, raw, r, fmap, table, tmp)
     key, path = r['key'], r['path']
-    res = {'key': key, 'path': path, 'opts': r['opts'], 'fns': {}, 'fail': [], 'unsound': []}
+    res = {'key': key, 'path': path, 'opts': r['opts'], 'fns': {}, 'fail': [], 'unsound': [], 'runs': collections.Counter()}
     sec = Sh5(raw)
     if not sec.reached:
         res['skip'] = 'B not reached'
@@ -1058,46 +1147,58 @@ def own_one(a, raw, r, fmap, table, tmp):
     dp = os.path.join(tmp, key + '.B')
     with open(dp, 'wb') as f:
         f.write(raw)
-    rc, so, se, t = klk_run([a.klk, 'stage', 'own', '--from-dump', dp, '--src-dir', os.path.dirname(path), '--libdir', os.path.join(REPO, 'lib')], os.path.dirname(path))
+    rc, so, se, t = klk_run([a.klk, 'stage', 'own', '--given', 'classes,runs', '--from-dump', dp, '--src-dir', os.path.dirname(path), '--libdir', os.path.join(REPO, 'lib')], os.path.dirname(path))
     os.remove(dp)
     res['rc'] = rc
     res['secs'] = t
-    if rc not in (0, 3):
+    if rc != 0:
         res['fail'].append(f'klk stage own exit {rc}: {se.strip()[-300:]}')
         return res
-    pend = {}
-    for ln in se.split('\n'):
-        m = re.match(r'pending F(\d+) sh5-(\S+)$', ln)
-        if m:
-            pend[int(m.group(1))] = m.group(2)
-    klc_fns = set(sec.cfg_fn.values()) | {f for f, _ in sec.fn_diags} | {f for f, _ in sec.own_diags}
-    errs = collections.Counter()
-    for lst in (sec.fn_diags, sec.own_diags):
-        for f, ds in lst:
-            if any(d[2] == 'error' for d in ds):
-                errs[f] += 1
-    for f in sorted(klc_fns):
-        if f in pend:
-            g = pend[f]
-            # (The ratchet first: a group whose step is built may not pend;
-            # SH5a0's built review, MAJOR 1.)
-            if not pending_ok(Proxy(res), g, f'{path} F{f}'):
-                res['fns'][f] = 'pending ' + g + ' (step built)'
-                continue
-            if g not in tags.get(f, set()):
-                res['fail'].append(f'F{f} pending {g}, not among its tags {sorted(tags.get(f, set()))}')
-            res['fns'][f] = 'pending ' + g
+    text = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
+    k_own, k_runs = klk_own_diags(so)
+    c_own, c_runs = klc_diag_blocks(text)
+
+    def errs(lines):
+        return any(re.match(r'  diag \d+ \d+ error ', x) for x in lines or [])
+
+    def pend(f, g, what):
+        g = CFG_PENDS.get(g, g)
+        if g.startswith('sh5-'):
+            g = g[4:]
+        if pending_ok(Proxy(res), g, f'{path} F{f} {what}') and g not in tags.get(f, set()):
+            res['fail'].append(f'F{f} {what} pending {g}, not among its tags {sorted(tags.get(f, set()))}')
+        return g
+
+    for f in sorted(set(c_own) | set(k_own)):
+        x, y = c_own.get(f), k_own.get(f)
+        if isinstance(y, tuple):
+            res['runs']['own-diags pending ' + pend(f, y[1], 'own-diags')] += 1
+        elif x == y:
+            res['runs']['own-diags equal'] += 1
         else:
-            # (Nothing compares yet: a function klk doesn't pend is judged
-            # from SH5a1 on; klk printing nothing for it with klc's errors
-            # there is UNSOUND.)
-            if errs[f]:
-                res['unsound'].append(f'{path} F{f}: klc errs, klk neither pends nor reports')
-            res['fns'][f] = 'unjudged'
-    for f in pend:
-        if f not in klc_fns:
-            pending_ok(Proxy(res), pend[f], f'{path} F{f}')
-            res['fns'].setdefault(f, 'pending-extra')
+            res['runs']['own-diags differ'] += 1
+            if errs(x) and not errs(y):
+                res['unsound'].append(f'{path} F{f}: own-diags klc {(x or [None])[:2]}, klk {(y or [None])[:2]}')
+            elif len(res['fail']) < 3:
+                res['fail'].append(f'F{f} own-diags differ:\n      klc ' + '\n          '.join(x or ['(none)']) + '\n      klk ' + '\n          '.join(y or ['(none)']))
+    if len(c_runs) != len(k_runs):
+        res['fail'].append(f'klk ran {len(k_runs)} graphs, klc {len(c_runs)}')
+        return res
+    for n, ((f, lab, x), (g, lab2, why, y)) in enumerate(zip(c_runs, k_runs)):
+        if (f, lab) != (g, lab2):
+            res['fail'].append(f'run {n}: klc F{f} at {lab}, klk F{g} at {lab2}')
+            return res
+        if why is not None:
+            res['runs']['fn-diags pending ' + pend(f, why, f'at {lab}')] += 1
+            continue
+        if x == y:
+            res['runs']['fn-diags equal'] += 1
+            continue
+        res['runs']['fn-diags differ'] += 1
+        if errs(x) and not errs(y):
+            res['unsound'].append(f'{path} F{f} at {lab} (run {n}): klc errs, klk doesn\'t: {x[:2]}')
+        elif len(res['fail']) < 3:
+            res['fail'].append(f'F{f} at {lab} (run {n}) fn-diags differ:\n      klc ' + '\n          '.join(x or ['(none)']) + '\n      klk ' + '\n          '.join(y or ['(none)']))
     return res
 
 
@@ -1162,7 +1263,7 @@ def own_form(a):
         for f, c in res['fns'].items():
             t.add('functions ' + c)
         for c, n in res.get('runs', {}).items():
-            t.add('graphs ' + c, n)
+            t.add(('' if c.startswith('own-diags') or c.startswith('fn-diags') else 'graphs ') + c, n, ex=where if 'differ' in c else None)
     return t.report()
 
 
@@ -1282,7 +1383,15 @@ def views_form(a):
 
 
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
-KLK_CHECK_PASSES = {'check', 'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'contexts'}
+KLK_CHECK_PASSES = {'check', 'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'contexts',
+                    'own', 'borrow', 'held_value_gates', 'hidden_names'}
+# check.rs's passes between hooks B and C that `klk check` runs since
+# SH5a2 (ownstage.kl `run_checked`). A function klk can't check yet is a
+# `pending-item` on its group; a pass may pend whole on a group (its
+# graphs' records aren't klk's yet, or a pending function may make klc's
+# later passes run: `run_checked`'s doc), or on `front` where klk's front
+# end left something pending (its callers' graphs call a stand-in).
+SH5A2_PASSES = {'own', 'borrow', 'held_value_gates', 'hidden_names'}
 # check.rs's parts between hooks A and B that klk runs since SH5b-1
 # (pipeline.kl `checked_parts`), except where a function pends: then klk
 # pends them (`pending check sh5b-skipped`).
@@ -1428,6 +1537,9 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         srcs = srcs if srcs is not None else sources(raw.decode('utf-8', 'replace'), path)
         if not item_ok(srcs, lo, hi):
             res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program')
+        if why.startswith('sh5-'):
+            # (SH5a2: a function own.rs's run or the borrow check pends.)
+            pending_ok(Proxy(res), why[4:], f'{path}: item {lo} {hi}')
     for p, why in passes.items():
         if why == '?':
             res['fail'].append(f'klk pends pass {p} twice')
@@ -1435,6 +1547,14 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             if p in SH5B_PASSES:
                 if 'pending check sh5b-skipped ' not in so:
                     res['fail'].append(f'klk pends pass {p} ({why}), which it runs where no function pends')
+                else:
+                    pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
+            elif p in SH5A2_PASSES:
+                if why == 'front':
+                    if not items and 'pending check ' not in so:
+                        res['fail'].append(f'klk pends pass {p} on its front end, which left nothing pending')
+                elif not why.startswith('sh5-'):
+                    res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
                 else:
                     pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
             elif p not in ('linux', 'contexts'):

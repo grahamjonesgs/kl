@@ -950,7 +950,7 @@ fn sort_by_key(idx: *[dyn]i64, keys: []const i64) {
 }
 
 /// `apply`: one function's drops written into the tree.
-fn apply(dx: *Bd, fd: *const FnDrops) {
+pub fn apply(dx: *Bd, fd: *const FnDrops) {
     let d = decide(fd);
     let f = fd.f;
     let params = dx.p.funcs[f].params.clone();
