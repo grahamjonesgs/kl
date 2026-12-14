@@ -790,6 +790,9 @@ def read_exempt():
     return out
 
 
+CACHE_OF = ['']
+
+
 def form_jobs(a, ix, tmp, t):
     """The jobs a form judges (SH5a0's built review, BLOCKER 1): this
     checkout's corpus, every job accounted for. A probe must be in the
@@ -809,6 +812,7 @@ def form_jobs(a, ix, tmp, t):
         if i % (a.every * a.probes) == 0:
             exp.append((k, p, o))
     ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
+    newer = getattr(a, 'klc', None) and sha16(open(a.klc, 'rb').read()) != sha16(open(os.path.join(CACHE_OF[0], 'klc'), 'rb').read())
     jobs = []
     once = set()
     for k, p, o in exp:
@@ -822,7 +826,13 @@ def form_jobs(a, ix, tmp, t):
         jid = k if k.startswith('p-') else f'{rel_of(p)} {opts}'
         job = {'key': k, 'path': p, 'opts': opts, 'id': jid}
         r = ix.get(k)
-        if r is not None and r.get('fail'):
+        if r is not None and r.get('fail') and newer:
+            # (A job the cache's klc failed on, dumped again with the
+            # checkout's: a klc fix since the cache needs no new cache.)
+            job['src'] = 'fresh'
+            job['why'] = 'the cache\'s klc failed; dumped with --klc'
+            job['klc'] = a.klc
+        elif r is not None and r.get('fail'):
             job['klc_fail'] = r['fail']
         elif k.startswith('p-'):
             if r is None:
@@ -871,7 +881,7 @@ def job_raw(cdir, job):
         return None
     if job['src'] == 'cache':
         return zstd_read(dump_path(cdir, job['key'], 'B'))
-    rc, so, se, t = run_dump(os.path.join(cdir, 'klc'), job['path'], job['opts'].split(), 'B')
+    rc, so, se, t = run_dump(job.get('klc') or os.path.join(cdir, 'klc'), job['path'], job['opts'].split(), 'B')
     bad = [ln for ln in se.decode('utf-8', 'replace').split('\n') if ln]
     if rc not in (0, 1) or bad:
         job['klc_fail'] = f'B exit {rc} {bad[:3]}'
@@ -1042,6 +1052,7 @@ def run_form(a, name, one):
     if not os.path.exists(os.path.join(cdir, COMPLETE)):
         sys.exit(f'sh5.py {name}: {cdir} is not a complete cache (sh5.py cache; reindex)')
     ix = read_index(cdir)
+    CACHE_OF[:] = [cdir]
     fmap = fn_map(os.path.join(a.klc_src or REPO, 'src'))
     table = read_sites()
     tmp = os.path.join(CORPUS, 'tmp', f'{name}-{os.getpid()}')
@@ -1764,6 +1775,7 @@ def selftest():
 def form_args(s):
     s.add_argument('--klk', required=True, help='the klk binary judged')
     s.add_argument('--cache', help='a complete cache (default: the newest complete one)')
+    s.add_argument('--klc', help='the checkout\'s klc (with --sh5), where it differs from the cache\'s: the jobs the cache\'s klc failed on are dumped again with it')
     s.add_argument('--klc-src', help='the klc source tree whose lines the cache\'s sites are (default: this repo)')
     s.add_argument('--every', type=int, default=1, help='1 job in N (a sample; the exemptions\' and KNOWN\'s "no longer seen" and the floors need 1)')
     s.add_argument('--probes', type=int, default=1, help='1 probe in N more')
