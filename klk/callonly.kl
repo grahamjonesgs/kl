@@ -21,7 +21,7 @@
 
 use diag.{Span, Diag, Diags, Note};
 use diag;
-use hir.{Hir, ExprKind, Stmt, IdPair};
+use hir.{Hir, ExprKind, Stmt, IdPair, Reason, Verdicts};
 use hir;
 use ast;
 use types.{Type, View, CaptureMode};
@@ -30,70 +30,6 @@ use names.{Names, TraitFn};
 use names;
 use check;
 use collections;
-
-/// Why a parameter isn't call-only (or result-only): where, and what.
-pub struct Reason {
-    span: Span,
-    what: String,
-}
-
-impl Clone for Reason {
-    fn clone(self) -> Reason {
-        Reason { span: self.span, what: self.what.clone() }
-    }
-}
-
-/// The verdicts: (function, parameter) → None when it is call-only
-/// (result-only), else the first reason it isn't.
-pub struct Verdicts {
-    call_only: collections.HashMap<IdPair, Option<Reason>>,
-    result_only: collections.HashMap<IdPair, Option<Reason>>,
-}
-
-impl Verdicts {
-    pub fn new() -> Verdicts {
-        Verdicts { call_only: collections.HashMap.new(), result_only: collections.HashMap.new() }
-    }
-
-    pub fn is_call_only(self, f: i64, p: i64) -> bool {
-        let k = IdPair { a: f, b: p };
-        match self.call_only.get(&k) {
-            Some(v) => v.is_none(),
-            None => false,
-        }
-    }
-
-    pub fn is_result_only(self, f: i64, p: i64) -> bool {
-        let k = IdPair { a: f, b: p };
-        match self.result_only.get(&k) {
-            Some(v) => v.is_none(),
-            None => false,
-        }
-    }
-
-    /// The reason `(f, p)` isn't call-only, if it was judged and isn't.
-    pub fn call_why(self, f: i64, p: i64) -> Option<Reason> {
-        let k = IdPair { a: f, b: p };
-        match self.call_only.get(&k) {
-            Some(v) => match *v {
-                Some(r) => Some(r.clone()),
-                None => None,
-            },
-            None => None,
-        }
-    }
-
-    pub fn result_why(self, f: i64, p: i64) -> Option<Reason> {
-        let k = IdPair { a: f, b: p };
-        match self.result_only.get(&k) {
-            Some(v) => match *v {
-                Some(r) => Some(r.clone()),
-                None => None,
-            },
-            None => None,
-        }
-    }
-}
 
 /// How a type mentions the parameter being judged (klc's `M`): not at
 /// all; as one of the values the rule allows (`F`, `*F`, `*const F`, a
@@ -1159,7 +1095,7 @@ pub fn check_obligations(g: *Names, h: *const Hir, fs: []const check.Done, v: *c
             if let Some(r) = jw {
                 d = d.note(Some(r.span), format("`", m, "` can't hold one here: ", r.what));
             }
-            d = closure_helps(g, h, fs, o.arg, d);
+            d = closure_helps(g, h, fs, o.arg, d, false);
             // (In a method: what it needs from `self`, copied first;
             // §30.6.6's table.)
             if captures_self(g, o.arg) {
@@ -1187,7 +1123,7 @@ pub fn check_obligations(g: *Names, h: *const Hir, fs: []const check.Done, v: *c
                 d = d.note(Some(r.span), format("`", who, "` can't hold one here: ", r.what));
             }
         }
-        d = closure_helps(g, h, fs, o.arg, d);
+        d = closure_helps(g, h, fs, o.arg, d, false);
         diags.push(d);
     }
 }
@@ -1220,7 +1156,7 @@ fn field_ty(g: *const Names, id: i64, name: str) -> Option<i64> {
 /// The helps for a view closure where a value closure is needed (plan
 /// §30.5.5, JD31: `move` only when it writes no `var` it views). (klc's
 /// quick fixes aren't kept: diag.kl.)
-pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, d0: Diag) -> Diag {
+pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, d0: Diag, all_written: bool) -> Diag {
     var d = d0;
     let t = match g.tys.ty(t0) {
         Type.Ptr(x, _) => x,
@@ -1296,7 +1232,7 @@ pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, 
         var copies: [dyn]String = [];
         for k in views.iter() {
             let x = g.tys.closures[ci].captures[*k].clone();
-            if !x.of_var || written_after(g, h, fs, x.decl, clo) {
+            if !x.of_var || all_written || written_after(g, h, fs, x.decl, clo) {
                 continue;
             }
             let Some(ft) = field_ty(g, id, x.name[..]) else { continue };
