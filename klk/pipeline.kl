@@ -128,6 +128,12 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
         // them: klk/main.kl's is byte-identical at both targets. `--trust`
         // waives the checks that only refuse (design §1.3); `sh5-admitted`
         // and `sh5-f8` stay: the drops and holders read those records.
+        // (`trust` is always true here today: `klk build` and `klk test`
+        // exit 2 without `--trust` before the bridge, so this refusal is
+        // in effect removed for builds; SH4-0's built review, NIT 1. The
+        // parameter stays so that a path without `--trust`, SH5's checked
+        // builds, refuses by default until callonly.rs and viewparams.rs
+        // are ported.)
         why.add("bridge", "sh5-obligations");
     }
     // The expansive-cycle test (generic.rs `expansion`): its error is
@@ -632,13 +638,13 @@ fn reaches(edges: []const names.Edge, a: i64, b: i64) -> bool {
 /// The raw dump of `p` at hook `at` (hirio's format, as klc's
 /// `dump-hir --raw` prints it, without klc's tail: the drops' builder
 /// inputs and the diagnostics).
-fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64, test: bool) -> String {
+fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags: i64, test: bool, lib: bool) -> String {
     var files: [dyn]hirio.FileRec = [];
     for f in src.files.iter() {
         files.push(hirio.FileRec { base: f.base, len: f.text.len, fnv: dump.fnv(f.text[..]), path: f.path.clone() });
     }
     let pc = p.tys.proj_seen;
-    var d = hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: false, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() };
+    var d = hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: lib, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() };
     var out: String = [];
     hirio.write(&out, &d);
     out
@@ -927,7 +933,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(p, &csrc, "B", target, m, n_diags, test));
+        write_out(out_path, raw(p, &csrc, "B", target, m, n_diags, test, c_lib));
         return;
     }
     // The drops (SH3b): hoist, exits, plans, apply.
@@ -944,7 +950,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(p, &csrc, "C", target, m, n_diags, test));
+        write_out(out_path, raw(p, &csrc, "C", target, m, n_diags, test, c_lib));
         return;
     }
     // Mono (SH3c).
@@ -1009,7 +1015,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        write_out(out_path, raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test));
+        write_out(out_path, raw(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib));
         return;
     }
     // The lowering (SH3d).
