@@ -3018,9 +3018,7 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
   checker when the checker found no error, as klc does, and its errors are printed with the
   checker's. After mono.rs: `handler_drops`, `handler_auto_drops` (drops.rs's `emitted`, and the
   `Drop`s automatic drops run) and `handler_lang_calls`, then printed as klc prints them.
-- **Not ported:** `linux_library_uses` and the `linux_calls` it reads (recorded at six call sites
-  in check.rs's hot paths). §31's M2 stands: a klausscpu-linux program whose library uses a
-  register Linux refuses is refused (`check SH4b`).
+- **`linux_library_uses`** (SH4b5c, after the merge below): not ported at first (H3); see §32.1.
 - **Gates** (klc-main-4051083, klk da83321):
   - hir and sigs oracle on every file with a handler, `wait until`, `critical` or a `device`
     (731 inputs with probes and mutants): 0 differ, 0 pending wrongly, 173 handlers compared, 0
@@ -3036,9 +3034,11 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     refused 10 (d 8, SH4b 2: `dyn`). §31's 230-job set (machine programs, the tests/fail ones
     among them, and examples): identical 131 (73 at SH4b4, same set), 0 differ, klc refuses and
     klk builds 0 (1 at 912e099: the gap above); refused SH4b 3, `dyn`. tests/run, examples and
-    tests/hw: every SH4b refusal left (65 jobs) is a file with `dyn`.
+    tests/hw: every SH4b refusal left is a file with `dyn` (§32.1 has the corrected count).
   - The handler programs of tests/fail (`every`, `interrupt`, `wait until`, `critical`): klk's
     stderr and exit equal klc's, byte for byte, in 28; the other 7 have `dyn` and are refused.
+    (Corrected in §32.1: my script passed a `// targets:` name such as `baremetal` to both
+    compilers as it was, so a few of the 28 were the same usage error.)
   - Every tests/fail file (1,518), klk's exit against c666bd4's: none that klc refuses is built
     now (3 more build, all at x86_64-linux, where klc builds them too).
   - A 1-in-4 sample of the corpus (`stages.py build --every 4`, 1,262 jobs): 0 differ, 0 klk
@@ -3053,7 +3053,55 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     of the program's. (klc's `contexts` sees every body; klk's pending ones have none.)
   - **H2:** `contexts`'s and the after-mono rules' errors print with the checker's warnings, as
     one list, as klc does; mono's own warnings print where klk printed them before.
-  - **H3:** `linux_library_uses` waits (above): its six recording sites are in `name` and the
-    call paths, which SH2c2c is changing; M2 refuses what it would check.
+  - **H3:** `linux_library_uses` waited for SH2c2c (its six recording sites are in `name` and the
+    call paths); ported in SH4b5c (§32.1).
   - **H4:** the walks are free functions over `(*const Hir, *Tys, *const Cx, *Facts)`, not a
     struct of views (no struct in klk holds a writable view yet).
+
+### 32.1 The merge of main b415c6d, and SH4b5c (2026-12-14)
+
+- **The merge** (8e59019; sh4b-fix and SH2c2c): check.kl's `CkOutlined` is SH2c2c's, with
+  `mo`, `linux_lib`, `handlers_out` and `linux_calls` beside it; `path_call` loses `path_pend`
+  (SH2c2c-15) and keeps SH4b4's `device_base`/`device_call`; the machine and handler blocks come
+  before SH2c2c's `lt2_set`. pend_baseline.txt is main's (sh2c2c 594d37d, which has KF3's lt2w
+  files), with SH4b5's 7 handler inputs raised by 1. sh4b-fix's `stages.py keepgoing` called
+  `build_limit` (gone with SH4-3) and `klk build` without `--trust` (SH4-1): fixed (7ce7bc2).
+- **SH4b5c** (d391f6d): check.kl records `linux_calls` where check.rs does (a function as a value
+  in `name` and `method_value`; `assoc_call`, `method_call`, `named_call`, `generic_fn_call`), by
+  one method, `linux_call`, under Linux's MMIO only; contexts.kl's `linux_library_uses` runs
+  before `contexts`, as klc's, and the bridge's linux_lib refusal (§31's M2) goes. tests/fail's
+  hw_linux_whitelist, random_linux and uart_linux at klausscpu-linux: klc's stderr and exit, byte
+  for byte. Every program that uses `uart`, `random`, `board`, `timer`, `vga`, `sd` or `eth`
+  (tests/run, tests/hw, examples, tests/fail; 84) at klausscpu-linux: klk's stderr and exit equal
+  klc's, and its IR where klc builds, but for 6 refused for `d`.
+- **Decided by Claude, for Graham to review:**
+  - **H5:** (fail closed, as H1) a pending function of the program's, or of a library module
+    that uses a register Linux refuses, refuses a program with a `linux_lib` record: its calls
+    aren't recorded, so the taint can't be followed through it.
+- **Corrections to §32's gates:** the scans of §32 passed `// targets:` names (`x86`,
+  `baremetal`) to the compilers unmapped. Redone with stages.py's mapping on the merged head:
+  the handler programs of tests/fail, every target: 23 the same as klc's, byte for byte, and 7
+  refused, all `dyn`; every SH4b refusal in tests/run, examples, tests/hw and tests/doc (68
+  jobs) is a file with `dyn`.
+- **Gates of the merged head** (7ce7bc2's klk = d391f6d's; klc-main-4051083):
+  - The full oracle at BUILT='c', `--coverage-exit`, under the lock: tokens, ast, modules,
+    merged, sigs 0 differ; hir 8,697 of 8,698 inputs equal, 817,086 functions the same, 0 differ,
+    0 pending wrongly, 253 handlers compared, 0 differ; nothing not reached. The one input that
+    differs is the known t89 mutant (tests_fail_lts_dyn_param_free_kl_i0_t89: a `dyn` global,
+    SH4b3's), which alone makes the exit 1. The ratchet: c 0, d 11,478 against the baseline's
+    11,478: 0 newly pending, 0 inputs with more.
+  - `stages.py keepgoing`: 4 runs, 0 wrong.
+  - tests/hw `build --exe`: 52 of 62 identical (IR and executables), 0 differ, refused d 8,
+    SH4b 2 (`dyn`). The 230-job machine set: 131 identical (128 executables, 3 IR only), 0
+    differ, klc refuses and klk builds 0; refused SH4b 3 (`dyn`).
+  - Every tests/fail program (1,532 jobs, every target): klk builds 434 that klc refuses, each of
+    them built by main b415c6d's klk too (SH5's checks); against main's klk, the only programs
+    klk builds now and main's didn't are hw_linux_whitelist, random_linux and uart_linux at
+    x86_64-linux, which klc builds too.
+  - A 1-in-16 `build --exe --bparts` sample (317 jobs): 125 IR identical, 121 executables, 0
+    differ, 0 B parts differ, 0 klk failed; klc refuses and klk builds 23, all tests/fail (SH5's,
+    as above).
+  - `klc test klk/main.kl`: 25 passed. Frames against the bare merge (8e59019): `name`,
+    `method_call`, `named_call` and `generic_fn_call` +16 B each (the `linux_call`), nothing else
+    on the checking path. stackmin: chain16384 18,619 KB, deep16384 22,714 KB, call505 3,199 KB,
+    block505 1,791 KB, the same as the bare merge's (the change from §31's numbers is main's).
