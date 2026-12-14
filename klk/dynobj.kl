@@ -1,9 +1,187 @@
-//! dynobj.rs's parts that monomorphization and the lowering read (SH4b2):
-//! a dyn type's vtable slots and a slot method's substitution. The
-//! checker's (`refused_prelude`, `trait_refusal`, `unbound`,
-//! `methods_named`, ...) are SH4b3's; `closed`, `binding` and `has_trait`
-//! are types.kl's `dyn_closed`, `dyn_binding` and `dyn_has_trait`.
-use types.{Tys, Dispatch, Sub, Tg};
+//! dynobj.rs (milestone Y, plan §36): what a dyn type is made of, at the
+//! level of types. The vtable slots and a slot method's substitution
+//! (SH4b2, read by monomorphization and the lowering); which traits may
+//! be `dyn` and the methods a call through one may mean (SH4b3, read by
+//! names and the checker). `closed`, `binding` and `has_trait` are
+//! types.kl's `dyn_closed`, `dyn_binding` and `dyn_has_trait`.
+use types.{Tys, Dispatch, Sub, Tg, Type};
+use types;
+use diag.{Span};
+use diag;
+use hir;
+
+/// `refused_prelude`: the prelude's traits that can't be `dyn` (§36.5.1
+/// rule 2), and the reason in words.
+pub fn refused_prelude(tys: *Tys, t: i64) -> Option<str> {
+    if t == types.COPY {
+        return Some("a copy needs the type's size, which a trait object doesn't know");
+    }
+    if t == types.CLONE {
+        return Some("`clone` returns `Self`, which a trait object can't give");
+    }
+    if t == types.PARTIAL_EQ || t == types.EQ {
+        return Some("its `eq` takes another `Self` to compare with, and the type behind a `dyn` isn't known");
+    }
+    if t == types.PARTIAL_ORD || t == types.ORD {
+        return Some("its methods take another `Self` to compare with, and the type behind a `dyn` isn't known");
+    }
+    if t == types.DROP {
+        return Some("`drop` can't be called, so a `dyn Drop` could do nothing");
+    }
+    let l = &tys.traits.lang;
+    let o = Some(t);
+    if l.from == o || l.into == o || l.try_from == o || l.try_into == o {
+        return Some("its conversions name `Self`, which a trait object can't");
+    }
+    None
+}
+
+/// `all_traits`: trait `t`, then its supertraits, transitively (each
+/// once).
+pub fn all_traits(tys: *Tys, t: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    out.push(t);
+    var i = 0;
+    while i < out.len {
+        let x = out[i];
+        i += 1;
+        let supers = if x >= 0 && x < 9 { types.implies(x) } else if x >= 0 && x < tys.traits.defs.len { tys.traits.defs[x].supers.clone() } else { [] };
+        for s in supers {
+            if !hir.has(out[..], s) {
+                out.push(s);
+            }
+        }
+    }
+    out
+}
+
+/// `trait_refusal`'s answer: the reason, and the declaration to point a
+/// note at.
+pub struct Refusal {
+    why: String,
+    at: Option<Span>,
+}
+
+/// `trait_refusal`: why trait `t` can't be `dyn` at all (§36.5.1 rules 1
+/// and 2).
+pub fn trait_refusal(tys: *Tys, t: i64) -> Option<Refusal> {
+    for x in all_traits(tys, t) {
+        if x < 0 || x >= tys.traits.defs.len {
+            continue;
+        }
+        if tys.traits.defs[x].consts.len > 0 {
+            let cn = tys.traits.defs[x].consts[0].name.clone();
+            let cs = tys.traits.defs[x].consts[0].span;
+            let whose = if x == t { format("it has") } else { format("its supertrait `", trait_shown(tys, x), "` has") };
+            return Some(Refusal { why: format(whose, " the constant `", cn, "`, which a trait object can't provide (it has no receiver to find the type by)"), at: Some(cs) });
+        }
+        if let Some(why) = refused_prelude(tys, x) {
+            let whose = if x == t { format("") } else { format("its supertrait `", trait_shown(tys, x), "` can't: ") };
+            return Some(Refusal { why: format(whose, why), at: None });
+        }
+        let me = tys.param(tys.traits.defs[x].self_param);
+        let sis = tys.traits.defs[x].super_insts.clone();
+        for s in sis {
+            var named = false;
+            for a in tys.elems(tys.inst_args(s)) {
+                named = named || mentions(tys, a, me);
+            }
+            for b in tys.elems(tys.inst_bindings(s)) {
+                named = named || mentions(tys, tys.nodes[b].b, me);
+            }
+            if named {
+                let whose = if x == t { "its" } else { "a supertrait's" };
+                return Some(Refusal { why: format(whose, " supertrait `", trait_shown(tys, tys.inst_trait(s)), "` names `Self`, which a trait object can't"), at: Some(tys.traits.defs[x].span) });
+            }
+        }
+    }
+    None
+}
+
+/// `Traits::name`.
+fn trait_shown(tys: *const Tys, t: i64) -> String {
+    if t >= 0 && t < tys.traits.defs.len {
+        return diag.shown_key(tys.traits.defs[t].name[..]);
+    }
+    format(types.prelude_name(t))
+}
+
+/// `mentions`: does type `t` mention `me` (a parameter) anywhere?
+pub fn mentions(tys: *Tys, t: i64, me: i64) -> bool {
+    let Type.Param(p) = tys.ty(me) else { return false };
+    var ps: [dyn]i64 = [];
+    tys.params_in(t, &ps);
+    hir.has(ps[..], p)
+}
+
+/// An associated type a dyn type leaves unbound: the trait declaring it
+/// and its name.
+pub struct Unbound {
+    tr: i64,
+    name: String,
+}
+
+/// `unbound`: the associated types dyn type `dt` leaves unbound (§36.5.1
+/// rule 4).
+pub fn unbound(tys: *Tys, dt: i64) -> [dyn]Unbound {
+    var out: [dyn]Unbound = [];
+    for i in tys.dyn_closed(dt) {
+        let t = tys.inst_trait(i);
+        if t < 0 || t >= tys.traits.defs.len {
+            continue;
+        }
+        let n = tys.traits.defs[t].assoc.len;
+        for k in 0..n {
+            var bound = false;
+            for p in tys.elems(tys.inst_bindings(i)) {
+                bound = bound || tys.nodes[p].a == k;
+            }
+            if !bound {
+                out.push(Unbound { tr: t, name: tys.traits.defs[t].assoc[k].name.clone() });
+            }
+        }
+    }
+    out
+}
+
+/// A method a call through a dyn type may mean: the trait instance and
+/// the method's index.
+pub struct Named {
+    inst: i64,
+    mi: i64,
+}
+
+/// `methods_named`: the methods named `name` that a call through dyn type
+/// `dt` may mean, in `dyn_closed`'s order.
+pub fn methods_named(tys: *Tys, dt: i64, name: str) -> [dyn]Named {
+    var out: [dyn]Named = [];
+    for i in tys.dyn_closed(dt) {
+        let t = tys.inst_trait(i);
+        if t < 0 || t >= tys.traits.defs.len {
+            continue;
+        }
+        let n = tys.traits.defs[t].methods.len;
+        for mi in 0..n {
+            if tys.traits.defs[t].methods[mi].name == name {
+                out.push(Named { inst: i, mi: mi });
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// `not_dispatchable`: why a method can't be called through a trait
+/// object, in words (§36.5.5).
+pub fn not_dispatchable(k: Dispatch) -> str {
+    match k {
+        Dispatch.NoRecv => "it has no receiver, so there is no value to find its type by",
+        Dispatch.Generic => "it is generic, so it has no single function to put in the table",
+        Dispatch.Where => "it has a `where` of its own, which the type behind a `dyn` can't be checked against",
+        Dispatch.SelfIn => "it names `Self` outside its receiver, and the type behind a `dyn` isn't known",
+        _ => "it has no slot",
+    }
+}
 
 /// A vtable slot (dynobj.rs's `Slot`): the trait instance, the method's
 /// index in its trait, its declaration (a function id) and how it takes
@@ -15,7 +193,7 @@ pub struct Slot {
     kind: Dispatch,
 }
 
-fn has_slot(k: Dispatch) -> bool {
+pub fn has_slot(k: Dispatch) -> bool {
     match k {
         Dispatch.Ref | Dispatch.Mut | Dispatch.Value => true,
         _ => false,

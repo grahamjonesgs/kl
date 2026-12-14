@@ -377,7 +377,7 @@ def extents(merged, labels):
 # The klc files klk ports (SH2a1, SH2a2): a diagnostic made in one of them
 # is klk's to make, so a note in a pending item doesn't excuse it (the
 # SH2a1 fix check's MINOR 5).
-PORTED = ('src/names.rs', 'src/names/regions.rs', 'src/names/traits.rs', 'src/attrs.rs', 'src/cdata.rs', 'src/device.rs', 'src/types.rs', 'src/cabi.rs', 'src/gtraits.rs', 'src/check/ops.rs')
+PORTED = ('src/names.rs', 'src/names/regions.rs', 'src/names/traits.rs', 'src/names/dyntrait.rs', 'src/dynobj.rs', 'src/attrs.rs', 'src/cdata.rs', 'src/device.rs', 'src/types.rs', 'src/cabi.rs', 'src/gtraits.rs', 'src/check/ops.rs')
 
 
 def sites_of(klc_out):
