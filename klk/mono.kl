@@ -13,12 +13,13 @@
 //!
 //! Trait objects (mono_dyn.rs: `dyn_nodes`, the vtables and their slots;
 //! `dyn_forward`, a closure call through a `dyn`, `name_dyn_enums`) are
-//! SH4b2's, at the end of this file. (`pending program R` stays for a
-//! later step's feature; nothing uses it since SH4b2.) Left to later
+//! SH4b2's, at the end of this file. (`pending program R` is left for
+//! `sh2d-expansion`, `klk build`'s instance cap, below; SH4b6 took out
+//! the per-function `pend`, unused since SH4b2.) Left to later
 //! steps: LT2u's admitted instances, their regions and their
 //! checks, `backstop`, `unaccounted`, `recursive_views`, `mixed_in` on the
-//! instances, the view-adapter `collect` refusal (SH5); the handlers'
-//! checks (SH4b).
+//! instances, the view-adapter `collect` refusal (SH5). (The handlers'
+//! checks after mono are contexts.kl's, SH4b5.)
 //!
 //! klc takes a body out of its function while it walks it; klk's bodies
 //! are in the arenas, so a walk replaces a node by writing its id. An
@@ -85,11 +86,8 @@ struct Mono {
     stopped: bool,
     too_deep: collections.HashSet<i64>,
     pnodes: [dyn]PNode,
-    /// A later step's feature met (`sh4b-dyn`), else empty; the
-    /// functions it was met in (their bodies are left as klc's aren't).
+    /// A later step's refusal (`sh2d-expansion`), else empty.
     pending: String,
-    pend_fns: [dyn]i64,
-    pend_seen: collections.HashSet<i64>,
     /// The function (or `-1 - g`) being walked.
     cur: i64,
     /// The copy's work: (what, id) pairs and the new ids made.
@@ -184,23 +182,12 @@ impl Mono {
             too_deep: collections.HashSet.new(),
             pnodes: [],
             pending: [],
-            pend_fns: [],
-            pend_seen: collections.HashSet.new(),
             cur: -1,
             work: [],
             made: [],
             errs: [],
             dyn_index: collections.HashMap.new(),
             dyn_called: [],
-        }
-    }
-
-    fn pend(var self, why: str) {
-        if self.pending.len == 0 {
-            self.pending = format(why);
-        }
-        if self.cur >= 0 && self.pend_seen.insert(self.cur) {
-            self.pend_fns.push(self.cur);
         }
     }
 
@@ -3724,7 +3711,6 @@ pub struct MonoOut {
     reached: bool,
     diags: Diags,
     pending: String,
-    pend_fns: [dyn]i64,
 }
 
 /// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
@@ -3751,15 +3737,15 @@ pub fn run(p: Program, test: bool) -> MonoOut {
         m.parts_too_large();
     }
     if m.diags.has_errors() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending) };
     }
     m.p.reached = m.reached(test);
     if m.lost_types() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending) };
     }
     m.unique_symbols();
     m.all_zero_warnings();
-    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), pend_fns: take(&m.pend_fns) }
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending) }
 }
 
 impl Mono {

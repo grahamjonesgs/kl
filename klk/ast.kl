@@ -484,8 +484,9 @@ pub enum ExprKind {
     If(i64, i64, Option<i64>),
     While(Option<Ident>, i64, i64),
     Loop(Option<Ident>, i64),
-    /// The label, a pattern, the sequence, a block.
-    For(Option<Ident>, i64, ForIter, i64),
+    /// A `ForExpr` id (its own arena: the largest variant inline made
+    /// every `Expr` 104 bytes, 64 without it; SH4-4's memory).
+    For(i64),
     Block(i64),
     LabeledBlock(Ident, i64),
     Tuple(List),
@@ -587,6 +588,15 @@ pub enum ForIter {
     Each(i64),
 }
 
+/// A `for` loop (`ExprKind.For`): the label, a pattern, the sequence, a
+/// block.
+pub struct ForExpr {
+    label: Option<Ident>,
+    pat: i64,
+    iter: ForIter,
+    body: i64,
+}
+
 pub enum RangeOp {
     Rev(Span),
     StepBy(i64, Span),
@@ -636,6 +646,7 @@ pub struct Ast {
     waits: [dyn]WaitChange,
     arms: [dyn]Arm,
     range_ops: [dyn]RangeOp,
+    fors: [dyn]ForExpr,
 }
 
 /// Adds `x` to arena `v`, giving its id.
@@ -683,6 +694,7 @@ impl Ast {
             waits: [],
             arms: [],
             range_ops: [],
+            fors: [],
         }
     }
 
@@ -1003,9 +1015,10 @@ impl Ast {
                 ExprKind.While(l, c2, self.clone_block(b))
             }
             ExprKind.Loop(l, b) => ExprKind.Loop(l, self.clone_block(b)),
-            ExprKind.For(l, p, it, b) => {
-                let p2 = self.clone_pat(p);
-                let it2 = match it {
+            ExprKind.For(fi) => {
+                let f = self.fors[fi];
+                let p2 = self.clone_pat(f.pat);
+                let it2 = match f.iter {
                     ForIter.Range(lo, hi, inc, ops) => {
                         let lo2 = self.clone_expr(lo);
                         let hi2 = self.clone_expr(hi);
@@ -1021,7 +1034,8 @@ impl Ast {
                     }
                     ForIter.Each(a) => ForIter.Each(self.clone_expr(a)),
                 };
-                ExprKind.For(l, p2, it2, self.clone_block(b))
+                let b2 = self.clone_block(f.body);
+                ExprKind.For(put(&self.fors, ForExpr { label: f.label, pat: p2, iter: it2, body: b2 }))
             }
             ExprKind.Block(b) => ExprKind.Block(self.clone_block(b)),
             ExprKind.LabeledBlock(l, b) => ExprKind.LabeledBlock(l, self.clone_block(b)),

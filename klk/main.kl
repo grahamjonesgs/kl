@@ -7,6 +7,7 @@
 //! prints it back (hirio.kl), and `klk stage ... --from-dump X` will run an
 //! SH3 stage on one.
 use os;
+use spill;
 use diag.{Diags, Source};
 use symtab.{Syms};
 use paths;
@@ -100,7 +101,7 @@ fn dump_hir(args: []const str) {
     let text = match paths.read_to_string(path) {
         Ok(t) => t,
         Err(why) => {
-            print("error: klc: can't read ", path, ": ", why, "\n");
+            spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
             os.exit(1);
         }
     };
@@ -137,7 +138,7 @@ fn dump_hir(args: []const str) {
         append(&out, "sigs\n");
         dumphir.sigs(&out, &c, layouts);
         dump.diagnostics(&out, &diags, &src);
-        print(out);
+        spill.say(out);
         return;
     }
     // (SH2b1: the checker to hook A.)
@@ -146,7 +147,7 @@ fn dump_hir(args: []const str) {
     let ds = take(&ck.diags);
     dump.diagnostics(&out, &ds, &ck.src);
     dumphir.items(&out, &ck);
-    print(out);
+    spill.say(out);
 }
 
 fn main() {
@@ -221,7 +222,7 @@ fn main() {
     let text = match paths.read_to_string(path) {
         Ok(t) => t,
         Err(why) => {
-            print("error: klc: can't read ", path, ": ", why, "\n");
+            spill.say(format("error: klc: can't read ", path, ": ", why, "\n"));
             os.exit(1);
         }
     };
@@ -259,7 +260,7 @@ fn main() {
         }
     }
     dump.diagnostics(&out, &diags, &src);
-    print(out);
+    spill.say(out);
 }
 
 // ---- klc's raw dumps (SH3a1) ------------------------------------------------------
@@ -334,7 +335,7 @@ fn dump_raw(args: []const str) {
     var d = from_dump(args, 2, "dump-hir");
     var out: String = [];
     hirio.write(&out, &d);
-    print(out);
+    spill.say(out);
     if os.getenv("KLK_HIRIO_DIGEST").is_some() {
         var g: String = [];
         hirio.digest(&g, &d);
@@ -445,7 +446,7 @@ fn stage(args: []const str) {
         var d2 = d;
         let mm = d2.mmio.clone();
         let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test, []);
-        print(ir);
+        spill.say(ir);
         return;
     }
     if s == "drops" {
@@ -464,7 +465,7 @@ fn stage(args: []const str) {
         stage_c(&d2);
         var out: String = [];
         hirio.write(&out, &d2);
-        print(out);
+        spill.say(out);
         return;
     }
     if s == "mono" {
@@ -500,9 +501,6 @@ fn stage(args: []const str) {
                 append(&e, "\n");
             }
         }
-        for f in r.pend_fns.iter() {
-            append(&e, "pending F", *f, " ", r.pending, "\n");
-        }
         if r.pending.len > 0 {
             append(&e, "pending program ", r.pending, "\n");
         }
@@ -514,7 +512,7 @@ fn stage(args: []const str) {
         os.eprint(e);
         var out: String = [];
         hirio.write(&out, &d2);
-        print(out);
+        spill.say(out);
         return;
     }
     os.eprint(format("klk stage ", s, ": not built yet (", step, ")\n"));
