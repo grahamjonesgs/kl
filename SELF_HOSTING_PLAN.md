@@ -1404,6 +1404,21 @@ types.kl, pipeline.kl), klc untouched.
     of `str` elements (JD36's exemption, `lts_elem`) pends c in its `sort` path, which at
     `BUILT = 'c'` fails "not a later step". **For SH2d's merge:** port it (or pend it d) before
     merging after SH2c2c.
+- **The gate at -19** (g2, ~/.cache/kl-sh2-tmp/sh2c2c/g2/full.log; klc main 4051083's;
+  `--coverage-exit`, all forms, 14,280 mutants): 58,602 comparisons; tokens, ast, modules, merged
+  and sigs equal but edge.KNOWN's printer entries; ratchet c 0, d 11,471, 0 new; hir 8,672 inputs,
+  **4 differ**: three are the SH2d2 review's probes, written on this machine during the run's
+  queue (~/.cache/kl-sh2d2-review/probes: `collect`/`partition` with a wrong argument count and
+  IB17's note pending d against tags c, as main's klk does; `nth_back` on an iterator that isn't
+  `DoubleEndedIterator`, where klk gave the struct's "no method" since SH2c2c's lang candidates
+  reach it); the fourth is the mutant tests_fail_lts_dyn_param_free_kl_i0_t89 (a global pending
+  SH4b against no tags), main's, recorded in §17 on `sh2d`.
+- **SH2c2c-20** (the three probes): IB17's note and help in `call_value` (check.rs's, no
+  `shown_j`); `nth_back`/`rfind`/`rfold` on an iterator pend d (collect.rs's `not_double_ended`,
+  SH2d2's; `rev`/`next_back` were in `D_METHODS` already); `collect`/`partition`/`unzip` without
+  views and with a wrong argument count go the trait method's way (klc checks the count first).
+  All the SH2d2 review's probes are then equal; the quick runs, the ratchet (0 new) and the chain
+  inputs as at -17. **For SH2d's merge:** these three sites are SH2d2's too; take SH2d's.
 
 ## 20. SH3a0 as built (2026-12-09)
 
