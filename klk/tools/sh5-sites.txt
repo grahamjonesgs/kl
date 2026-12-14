@@ -2,8 +2,8 @@
 # (`...` made `_`, numbers N, 8 words); the occurrences in the corpus. Made by `sh5.py sites`: a new line's
 # group is the heuristic's (the pass, else the comments near the site and its function's), marked
 # `new` until a step's built review checks it. A klc site of an SH5 pass in no line fails the harness.
-vb	borrow.rs:bind	cannot move _ out of _: _ has	4	new
-vb	borrow.rs:bind	cannot move _ out of the value matched:	2	new
+a1	borrow.rs:bind	cannot move _ out of _: _ has	4
+a1	borrow.rs:bind	cannot move _ out of the value matched:	2
 base	borrow.rs:check_use	_ is assigned to here, but _ may	4	new
 base	borrow.rs:check_use	_ is assigned to here, but _ was	10	new
 base	borrow.rs:check_use	_ is borrowed here after it was freed	1	new
@@ -25,6 +25,13 @@ base	borrow.rs:check_use	_ is used here, but _ was moved	45	new
 base	borrow.rs:check_use	_ is used here, but it may have	16	new
 base	borrow.rs:check_use	cannot free _ here: a deferred statement uses	1	new
 base	borrow.rs:check_use	cannot move _ here: a deferred statement uses	12	new
+a1	borrow.rs:confine_at	_ may hold views, and a view of	0
+a1	borrow.rs:confine_at	_ may hold views, and it is given	0
+a1	borrow.rs:confine_at	_ may hold views, and it is moved	0
+a1	borrow.rs:confine_at	_ may hold views, and it is returned,	0
+a1	borrow.rs:confine_at	_ may hold views, and it is stored	0
+a1	borrow.rs:confine_at	_ may hold views, and it is used	0
+a1	borrow.rs:confine_at	this _ may hold views, and it is	0
 lt2x	borrow.rs:confine_diag	_ may hold views, and a view of	65	new
 lt2x	borrow.rs:confine_diag	_ may hold views, and it is given	44	new
 lt2x	borrow.rs:confine_diag	_ may hold views, and it is moved	9	new
@@ -34,73 +41,73 @@ lt2u	borrow.rs:confine_diag	_ may hold views, and it is used	75	new
 lt2x	borrow.rs:confine_diag	this _ may hold views, and it is	5	new
 base	borrow.rs:escape_warnings	_ is dropped here, freeing the memory a	1157	new
 base	borrow.rs:escape_warnings	_ is dropped here, running its _, and	41	new
-vb	borrow.rs:expr_kind	_ can't repeat this _: each copy would	4	new
-lt2x	borrow.rs:expr_kind	_ frees the box, not the _ in	15	new
-lt2x	borrow.rs:expr_kind	_ has a _ parameter, which a function	8	new
-lt2x	borrow.rs:expr_kind	_ has a _ written _ in its	2	new
+a1	borrow.rs:expr_kind	_ can't repeat this _: each copy would	4
+a1	borrow.rs:expr_kind	_ frees the box, not the _ in	15
+a1	borrow.rs:expr_kind	_ has a _ parameter, which a function	8
+a1	borrow.rs:expr_kind	_ has a _ written _ in its	2
 lt1p	borrow.rs:flowing_value	_ can't be a function value: it stores	15	new
 lt1p	borrow.rs:flowing_value	_ can't be a global's or a constant's	1	new
 lt2x	borrow.rs:held_value_gates	_ can't be a global's or a constant's	35	new
 lt2x	borrow.rs:held_value_gates	_ has a _ parameter, which a function	7	new
 lt2x	borrow.rs:held_value_gates	this closure can't be a global's or a	2	new
-lt2x	borrow.rs:match_expr	can't copy a part of _ out of	28	new
-base	borrow.rs:mov_from	cannot free _, a part of _: _	1	new
-base	borrow.rs:mov_from	cannot free this [dyn]iN in _: it is	3	new
-base	borrow.rs:mov_from	cannot free this [dyn]iN in an element of	1	new
-base	borrow.rs:mov_from	cannot free this box B in _: it	3	new
-base	borrow.rs:mov_from	cannot move _ in a _ guard	5	new
-base	borrow.rs:mov_from	cannot move _ out of _: _ has	22	new
-base	borrow.rs:mov_from	cannot move a part of _ in a	1	new
-base	borrow.rs:mov_from	cannot move the field _ out of this	2	new
-base	borrow.rs:mov_from	cannot move this A out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this Bag out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this Cnt out of _: it	3	new
-base	borrow.rs:mov_from	cannot move this D out of the top-level	1	new
-base	borrow.rs:mov_from	cannot move this F out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this Fib out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this I out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this I.Item out of _: it	2	new
-base	borrow.rs:mov_from	cannot move this Option<String> out of an element	1	new
-base	borrow.rs:mov_from	cannot move this Option<String> out of the top-level	1	new
-base	borrow.rs:mov_from	cannot move this Option<W> out of an element	1	new
-base	borrow.rs:mov_from	cannot move this S out of an element	1	new
-base	borrow.rs:mov_from	cannot move this String out of _: it	29	new
-base	borrow.rs:mov_from	cannot move this String out of an element	8	new
-base	borrow.rs:mov_from	cannot move this String out of the top-level	2	new
-base	borrow.rs:mov_from	cannot move this String out of this place:	1	new
-base	borrow.rs:mov_from	cannot move this T out of _: it	10	new
-base	borrow.rs:mov_from	cannot move this Up out of this place:	1	new
-base	borrow.rs:mov_from	cannot move this Word out of an element	1	new
-base	borrow.rs:mov_from	cannot move this [N]String out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this [N]box iN out of _:	1	new
-base	borrow.rs:mov_from	cannot move this [dyn]iN out of _: it	3	new
-base	borrow.rs:mov_from	cannot move this [dyn]iN out of the top-level	1	new
-base	borrow.rs:mov_from	cannot move this box B out of _:	1	new
-base	borrow.rs:mov_from	cannot move this box Node out of _:	2	new
-base	borrow.rs:mov_from	cannot move this box dyn FnOnce() -> iN	1	new
-base	borrow.rs:mov_from	cannot move this box dyn Shape out of	1	new
-base	borrow.rs:mov_from	cannot move this iter.Bytes out of _: it	1	new
-base	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@mvN.kl:N:N}, iN> out of	2	new
-base	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pN.kl:N:N}, iN> out of	1	new
-base	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pNb.kl:N:N}, iN> out of	1	new
-base	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pNd.kl:N:N}, iN> out of	1	new
-base	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pNe.kl:N:N}, iN> out of	1	new
-vb	borrow.rs:place_value	can't copy _ out of a read-only view:	83	new
-lt1p	borrow.rs:r9_move	cannot move this Cnt out of _: it	4	new
-lt1p	borrow.rs:r9_move	cannot move this D out of _: it	4	new
-lt1p	borrow.rs:r9_move	cannot move this E out of _: it	2	new
-lt1p	borrow.rs:r9_move	cannot move this Option<String> out of _: it	4	new
-lt1p	borrow.rs:r9_move	cannot move this Option<box B> out of _:	2	new
-lt1p	borrow.rs:r9_move	cannot move this P out of _: it	4	new
-lt1p	borrow.rs:r9_move	cannot move this Rest out of _: it	2	new
-lt1p	borrow.rs:r9_move	cannot move this String out of _: it	151	new
-lt1p	borrow.rs:r9_move	cannot move this T out of _: it	17	new
-lt1p	borrow.rs:r9_move	cannot move this [N]String out of _: it	4	new
-lt1p	borrow.rs:r9_move	cannot move this [dyn]iN out of _: it	16	new
-lt1p	borrow.rs:r9_move	cannot move this [dyn]str out of _: it	2	new
-lt1p	borrow.rs:r9_move	cannot move this box B out of _:	6	new
-base	borrow.rs:raw_of_temp	this temporary is dropped at the end of	29	new
-lt1p	borrow.rs:swap_views	_ through _, a view of a view-holding	11	new
+a1	borrow.rs:match_expr	can't copy a part of _ out of	28
+a1	borrow.rs:mov_from	cannot free _, a part of _: _	1
+a1	borrow.rs:mov_from	cannot free this [dyn]iN in _: it is	3
+a1	borrow.rs:mov_from	cannot free this [dyn]iN in an element of	1
+a1	borrow.rs:mov_from	cannot free this box B in _: it	3
+a1	borrow.rs:mov_from	cannot move _ in a _ guard	5
+a1	borrow.rs:mov_from	cannot move _ out of _: _ has	22
+a1	borrow.rs:mov_from	cannot move a part of _ in a	1
+a1	borrow.rs:mov_from	cannot move the field _ out of this	2
+a1	borrow.rs:mov_from	cannot move this A out of _: it	1
+a1	borrow.rs:mov_from	cannot move this Bag out of _: it	1
+a1	borrow.rs:mov_from	cannot move this Cnt out of _: it	3
+a1	borrow.rs:mov_from	cannot move this D out of the top-level	1
+a1	borrow.rs:mov_from	cannot move this F out of _: it	1
+a1	borrow.rs:mov_from	cannot move this Fib out of _: it	1
+a1	borrow.rs:mov_from	cannot move this I out of _: it	1
+a1	borrow.rs:mov_from	cannot move this I.Item out of _: it	2
+a1	borrow.rs:mov_from	cannot move this Option<String> out of an element	1
+a1	borrow.rs:mov_from	cannot move this Option<String> out of the top-level	1
+a1	borrow.rs:mov_from	cannot move this Option<W> out of an element	1
+a1	borrow.rs:mov_from	cannot move this S out of an element	1
+a1	borrow.rs:mov_from	cannot move this String out of _: it	29
+a1	borrow.rs:mov_from	cannot move this String out of an element	8
+a1	borrow.rs:mov_from	cannot move this String out of the top-level	2
+a1	borrow.rs:mov_from	cannot move this String out of this place:	1
+a1	borrow.rs:mov_from	cannot move this T out of _: it	10
+a1	borrow.rs:mov_from	cannot move this Up out of this place:	1
+a1	borrow.rs:mov_from	cannot move this Word out of an element	1
+a1	borrow.rs:mov_from	cannot move this [N]String out of _: it	1
+a1	borrow.rs:mov_from	cannot move this [N]box iN out of _:	1
+a1	borrow.rs:mov_from	cannot move this [dyn]iN out of _: it	3
+a1	borrow.rs:mov_from	cannot move this [dyn]iN out of the top-level	1
+a1	borrow.rs:mov_from	cannot move this box B out of _:	1
+a1	borrow.rs:mov_from	cannot move this box Node out of _:	2
+a1	borrow.rs:mov_from	cannot move this box dyn FnOnce() -> iN	1
+a1	borrow.rs:mov_from	cannot move this box dyn Shape out of	1
+a1	borrow.rs:mov_from	cannot move this iter.Bytes out of _: it	1
+a1	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@mvN.kl:N:N}, iN> out of	2
+a1	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pN.kl:N:N}, iN> out of	1
+a1	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pNb.kl:N:N}, iN> out of	1
+a1	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pNd.kl:N:N}, iN> out of	1
+a1	borrow.rs:mov_from	cannot move this iter.Map<iter.IntoIter<iN>, {closure@pNe.kl:N:N}, iN> out of	1
+a1	borrow.rs:place_value	can't copy _ out of a read-only view:	83
+a1	borrow.rs:r9_move	cannot move this Cnt out of _: it	4
+a1	borrow.rs:r9_move	cannot move this D out of _: it	4
+a1	borrow.rs:r9_move	cannot move this E out of _: it	2
+a1	borrow.rs:r9_move	cannot move this Option<String> out of _: it	4
+a1	borrow.rs:r9_move	cannot move this Option<box B> out of _:	2
+a1	borrow.rs:r9_move	cannot move this P out of _: it	4
+a1	borrow.rs:r9_move	cannot move this Rest out of _: it	2
+a1	borrow.rs:r9_move	cannot move this String out of _: it	151
+a1	borrow.rs:r9_move	cannot move this T out of _: it	17
+a1	borrow.rs:r9_move	cannot move this [N]String out of _: it	4
+a1	borrow.rs:r9_move	cannot move this [dyn]iN out of _: it	16
+a1	borrow.rs:r9_move	cannot move this [dyn]str out of _: it	2
+a1	borrow.rs:r9_move	cannot move this box B out of _:	6
+a1	borrow.rs:raw_of_temp	this temporary is dropped at the end of	29
+a1	borrow.rs:swap_views	_ through _, a view of a view-holding	11
 vb	borrow.rs:view_items	_'s _ is a view, but _ returns	7	new
 lt1x	borrow.rs:xpart_gates	_ can't be a function value: it calls	2	new
 lt1x	borrow.rs:xpart_gates	_ can't be a function value: it stores	6	new

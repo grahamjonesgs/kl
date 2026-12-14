@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """klk's stack frames (the SH2b1 built review's MINOR 4): each function's
 `sub $N, %rsp` from `objdump -d` of an x86-64 klk, largest first, and those
-on the recursive checking path (`Ck.expr` and what it recurses through).
+on the recursive checking path (`Ck.expr` and what it recurses through),
+J's and V-a's walks, and the graph's path (graph.kl's builder).
 
 usage: frames.py KLK [--top N]"""
 import argparse
@@ -24,6 +25,21 @@ PATH = ['Ck.expr', 'Ck.expr_kind', 'Ck.binary', 'Ck.unary', 'Ck.call', 'Ck.path_
 # it isn't inlined).
 WALKS = ['callonly::w_expr', 'callonly::w_special', 'callonly::w_call',
          'viewparams::w_expr', 'viewparams::w_special', 'viewparams::w_call']
+
+# borrow.rs's builder (graph.kl, SH5a1; its built review's MINOR 3): an
+# expression's recursion passes through `Bd.expr`, the arm `expr_kind`'s
+# table dispatches to (`ek_*`, one per kind: `ek_calls` for a call), and per
+# kind `Bd.call_shared` (a call's arguments), `Bd.place_value`,
+# `Bd.match_expr` (with `bind`), `Bd.mov_from`, `Bd.block_of` and `Bd.stmt`.
+# (`call_shared_rest` runs after the arguments' graphs, off the path.)
+# Measured (the review: `klk stage drops`' least stack on 500 nested
+# levels, klc's nesting guard is 512): a nested call `g(g(...))` costs
+# 2.9-3.0 KB a level more than main 132c2a1's klk (cfg.kl's builder):
+# 2,046-2,078 KB at 500 levels against 575 KB; a nested `match` 1.3 KB
+# more (767 against 447 KB at 250), a nested tuple 0.6 KB, a nested `if`
+# or block ~0. Nothing is near a limit (2.9 KB x 512 = 1.5 MB).
+GRAPH = ['Bd.expr', 'Bd.expr_kind', 'ek_', 'Bd.call_shared', 'Bd.place_value', 'Bd.match_expr', 'Bd.bind',
+         'Bd.mov_from', 'Bd.block_of', 'Bd.stmt']
 
 
 def frames(klk):
@@ -59,6 +75,12 @@ def main():
     for p in WALKS:
         for f, v in sorted(seen.items()):
             if f.endswith('.' + p):
+                print(f'  {v:7} {f}')
+    print("the graph's recursive path (graph.kl):")
+    for p in GRAPH:
+        for f, v in sorted(seen.items()):
+            # (`ek_` is a prefix: each kind's arm.)
+            if f.endswith('graph::' + p) or (p.endswith('_') and '.graph::' + p in f):
                 print(f'  {v:7} {f}')
 
 

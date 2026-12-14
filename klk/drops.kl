@@ -4,9 +4,11 @@
 //! merged), `apply` (written into the tree), and `number_exits`. `run` is
 //! check.rs from hook B to hook C: `hoist_lends`, `number_exits`,
 //! `fill_call_regions`' keys, the graphs, `apply`. Left to SH5 and named
-//! on stderr (`pending F<id> R`): an F8 function (`sh5-f8`), one with R9
-//! parameters (`sh5-r9`), and one that reads an `Own` call's regions
-//! (`sh5-own`), whose records the dump leaves out.
+//! on stderr (`pending F<id> R`): a function whose graph carries an error
+//! of the builder's (`sh5-graph-error`): klc refuses the program, and
+//! reports the error among the moves' and the loans' (borrow.rs
+//! `check_one_in`), which are SH5a2's (the SH5a1 built review's MAJOR 1).
+//! (Until SH5a1: `sh5-f8`, `sh5-r9` and `sh5-own`, gone.)
 
 use collections;
 use diag.{Span};
@@ -1078,6 +1080,17 @@ pub var PENDED: i64 = 0;
 /// Their reasons.
 pub var PEND_WHY: [dyn]String = [];
 
+/// Does the graph just built carry an error (`Cfg.errors`, not a
+/// warning)?
+fn graph_refuses(bd: *const Bd) -> bool {
+    for d in bd.errors.iter() {
+        if !d.warning {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn run(p: Program, regions: *i64) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
@@ -1093,6 +1106,14 @@ pub fn run(p: Program, regions: *i64) -> Program {
             continue;
         }
         bd.build(f);
+        // (A builder's error: klc's `check_one_in` reports the graph's
+        // errors, then the moves' and the loans' (SH5a2's), deduplicated
+        // by `check_with`, and refuses; klk can't give that list yet, so
+        // it refuses the program by pending it: never builds it. A
+        // warning alone (`raw_of_temp`, `free`'s) refuses nothing.)
+        if bd.pending.len == 0 && graph_refuses(&bd) {
+            bd.pending = format("sh5-graph-error");
+        }
         if bd.pending.len > 0 {
             if !graph.GQUIET {
                 os.eprint(format("pending F", f, " ", bd.pending, "\n"));

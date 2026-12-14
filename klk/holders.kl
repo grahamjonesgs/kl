@@ -107,6 +107,28 @@ pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
     h
 }
 
+/// `plainargs::r9_root`: the R9 parameter (of `r9`) a place expression
+/// reads through (-1). One function, as klc's: own.rs's `why` (here) and
+/// borrow.rs's builder (graph.kl) share it (the SH5a1 built review's NIT 1).
+pub fn r9_root(p: *const Program, r9: []const i64, e: i64) -> i64 {
+    match p.hir.exprs[e].kind {
+        ExprKind.Deref(x) => match p.hir.exprs[x].kind {
+            ExprKind.Local(id) => {
+                if has_i(r9, id) {
+                    return id;
+                }
+                -1
+            }
+            _ => r9_root(p, r9, x),
+        },
+        ExprKind.Field(b, _) => r9_root(p, r9, b),
+        ExprKind.Index(b, _) => r9_root(p, r9, b),
+        ExprKind.Temp(x, _) => r9_root(p, r9, x),
+        ExprKind.MoveOut(x) => r9_root(p, r9, x),
+        _ => -1,
+    }
+}
+
 impl<'a> Ss<'a> {
     fn lty(self, id: i64) -> i64 {
         self.p.funcs[self.f].locals[id].ty
@@ -515,7 +537,7 @@ impl<'a> Ss<'a> {
     fn why(var self, e: i64) -> bool {
         // A str read through an R9 parameter (LT2, LD232), or through an F8
         // view (LT1+, F9): never static.
-        if self.r9.len > 0 && self.r9_root(e) >= 0 {
+        if self.r9.len > 0 && r9_root(self.p, self.r9[..], e) >= 0 {
             return true;
         }
         if self.through_f8(e) {
@@ -779,27 +801,6 @@ fn has_i(xs: []const i64, x: i64) -> bool {
 }
 
 impl<'a> Ss<'a> {
-    /// `plainargs::r9_root`: the R9 parameter a place expression reads
-    /// through (-1).
-    fn r9_root(self, e: i64) -> i64 {
-        match self.p.hir.exprs[e].kind {
-            ExprKind.Deref(x) => match self.p.hir.exprs[x].kind {
-                ExprKind.Local(id) => {
-                    if has_i(self.r9[..], id) {
-                        return id;
-                    }
-                    -1
-                }
-                _ => self.r9_root(x),
-            },
-            ExprKind.Field(b, _) => self.r9_root(b),
-            ExprKind.Index(b, _) => self.r9_root(b),
-            ExprKind.Temp(x, _) => self.r9_root(x),
-            ExprKind.MoveOut(x) => self.r9_root(x),
-            _ => -1,
-        }
-    }
-
     /// own.rs's `through_f8`: a place read through an F8 view.
     fn through_f8(var self, e: i64) -> bool {
         if !self.f8on {

@@ -642,6 +642,19 @@ def site_fn(fmap, site):
     return os.path.basename(f) + ':' + name
 
 
+def site_key(fmap, site, msg):
+    """A diagnostic's key in the site table: (klc's function, the message's
+    head). borrow.rs's `confine_diag` makes the builder's error
+    (`confine_at`, LT2x's dynamic holder: "it holds strs that aren't
+    static", group a1) and the loans' (`it holds` a loan's text, loans.rs);
+    the builder's is keyed by `confine_at` (the SH5a1 built review's MAJOR
+    1: the builder's sites are a1)."""
+    fn = site_fn(fmap, site)
+    if fn == 'borrow.rs:confine_diag' and msg.endswith(": it holds strs that aren't static"):
+        fn = 'borrow.rs:confine_at'
+    return fn, head(msg)
+
+
 def head(msg):
     """A message's head: its text with each `...` (a name, a type) made `_`
     and each number N, the first 8 words."""
@@ -746,7 +759,7 @@ def sites(a):
     with cf.ProcessPoolExecutor(a.jobs) as ex:
         for out in ex.map(sites_of_job, [(cdir, k, src_root) for k in keys], chunksize=64):
             for p, site, msg in out:
-                hk = (site_fn(fmap, site), head(msg))
+                hk = site_key(fmap, site, msg)
                 seen[hk] += 1
                 if hk not in table and hk not in new:
                     new[hk] = heuristic(src_root, site, PASSES[p])
@@ -884,7 +897,7 @@ def tags_of(sec, fmap, table):
             tags[f] |= {'a1', 'base'}
             for d in ds:
                 if d[5]:
-                    g = table.get((site_fn(fmap, d[5]), head(d[3])))
+                    g = table.get(site_key(fmap, d[5], d[3]))
                     if g:
                         tags[f].add(g)
     return tags
@@ -941,7 +954,7 @@ def check_sites(t, sec, fmap, table, where):
         if p in SH5_PASSES:
             if site is None:
                 t.failed(f'{where}: diagnostic {k} has no site')
-            elif (site_fn(fmap, site), head(msg)) not in table:
+            elif site_key(fmap, site, msg) not in table:
                 t.failed(f'{where}: site {site_fn(fmap, site)} {head(msg)!r} in no group (sh5-sites.txt)')
 
 
@@ -1499,7 +1512,7 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             g = PASSES.get(p, p)
             if g == 'site':
                 site = t1[i][5]
-                g = table.get((site_fn(fmap, site), head(t1[i][3])), 'no-site') if site else 'no-site'
+                g = table.get(site_key(fmap, site, t1[i][3]), 'no-site') if site else 'no-site'
             kp = passes.get(p)
             if kp is None:
                 if kind == 'error':

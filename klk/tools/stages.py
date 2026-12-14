@@ -56,7 +56,9 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         Until SH5a1 R was `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9
         parameters) or `sh5-own` (an `Own` admission's regions); SH5a1
         built all three (graph.kl, holders.kl, instreg.kl), and any of them
-        now fails the form. With a pending function the dump
+        now fails the form. Since SH5a1's review fixes R may be
+        `sh5-graph-error` (the function's graph has a builder's error: klk
+        build refuses), only where klc stops before C. With a pending function the dump
         is compared by sections: everything but the functions, and each
         function, the pending ones too (only their inputs lines' holder
         fields are masked). Where klc stops between B and C on errors of its
@@ -1169,6 +1171,14 @@ def drops(a):
                 for fid, why in pend.items():
                     ri = ref_in.get(fid)
                     ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and fid in own))
+                    if why == 'sh5-graph-error':
+                        # (The SH5a1 built review's MAJOR 1: klk's graph
+                        # has a builder's error, so klc's must too, and klc
+                        # stops before hook C.)
+                        ok = rcc != 0
+                        if not ok:
+                            errs.append(f'F{fid} pending sh5-graph-error, but klc reaches C (its graph has no error)')
+                            continue
                     if not ok:
                         errs.append(f'F{fid} pending {why}, not what B says')
                     facts['pending ' + why] += 1
