@@ -4154,3 +4154,68 @@ targets. `fixedpoint.sh --quick --dumps`: holds (s2 103/104 MiB, dumps B/C/D 102
   holds (comparison 1, dumps B/C/D identical); `stages.py build --every 16`: IR 206 identical,
   0 differ, B parts 0; `test`: 52 the same; keepgoing (`--klc`): 7 runs, 0 wrong; `klc test
   klk/main.kl`: 25 passed.
+
+## 38. SH4-5 as built: the fixed point on the board (2026-12-14)
+
+Branch `sh4-5` from main 4dd627d, with main a79a8d0 (KF4), 23b90b0 (SH4-4) and d9feff5 merged in.
+This is the SH4 design's §1.7 and the SH4-5 row. **klk built by klk for klausscpu-linux runs on the
+board's Linux and builds klk/main.kl to the PC's IR, byte for byte, at both targets.**
+
+- **Tools.** Decided by Claude, for Graham to review: the design put packing in fixedpoint.sh
+  `--board-pack`; it is in board-run.sh instead.
+  - **klk/tools/board-run.sh (bash, PC side).**
+    - KLK1 writes the stage-2 IR at both targets, and its sha256 are the expected digests. Unless
+      `--klk-kc` is given, KLK1 also builds klk-kc.
+    - It packs klk-kc, klk/*.kl, lib/, runtime/klrt.c, the digests and the stack inputs (`stackmin.sh
+      --gen` and stage-edge's match510, nmatch509, nmatch_blocks509, chain6000, deep6000) with the
+      PC's table, about 11 MB.
+    - It copies the pack to /data/klk-run and runs stage 3 at each target, one ssh session per
+      target, then the stack table, four inputs a session.
+    - At the end it fetches the board's progress.log and removes /data/klk-run.
+    - Every session holds both board locks (`flock -w`, BOARD_LOCK_WAIT, default 3 hours; 30
+      minutes was too short while another session's kits ran). `--spill` passes klk-kc
+      `--spill-dir` on /data. Nothing else on the board is written.
+  - **klk/tools/board-stage3.sh (POSIX sh, busybox, board side).**
+    - `stage3 T` runs under `ulimit -S -s 8192` and GNU time `-v`. It prints one line: the digest
+      against the PC's, the wall time, the peak RSS, and swap in use (starting, and the peak sampled
+      every 2 s; the board's /proc/vmstat has no `pswpin`).
+    - `stack FILE...` runs each input at the default, at 1.15 × the PC's least stack (soft and hard)
+      and at 0.85 ×, with `ulimit -c 0`.
+    - The board has no `timeout`, so a sh watchdog stands in for it. Its first version left an
+      orphaned `sleep` holding the session's stdout, and each stack session then lasted until that
+      sleep ended. That is fixed, and the lingering sleeps were removed from the board.
+- **Stage 2 on the PC** (`klc-kf4`, KF4's `-ffunction-sections`; no wrapper needed since KF4): klk1
+  built klk-kc for klausscpu-linux, and it is byte-identical to klc's klk-kc (6,360,964 bytes).
+- **Stage 3 on the board** (klk-kc from main 23b90b0 + this branch, `--spill-dir` on /data, the
+  board's Linux 7.3.3 at 100 MHz, 121 MiB of RAM, 256 MiB of swap on the SD card):
+
+  | target | digest (= the PC's s2) | board wall | board peak RSS | swap in use, start → peak | PC (klk1) |
+  |---|---|---|---|---|---|
+  | klausscpu-linux | b521731b…74ee, **identical** | 10 min 41 s | 84.7 MiB | 12.3 → 51.0 MiB | 1.45 s, 103 MiB |
+  | x86_64-linux | 5c28090d…c321, **identical** | 10 min 42 s | 84.7 MiB | 12.4 → 56.2 MiB | 2.42 s, 103 MiB |
+
+  Both are within the design's targets: under 30 minutes, and peak RSS ≤ 100 MB. The PC was loaded
+  (load ~20). An earlier run, before SH4-4 (main 4dd627d's klk, no spill dir), was also identical
+  at klausscpu-linux: 10 min 05 s and 89.9 MiB peak RSS (capped by RAM), with ~127 MiB more swap.
+  So SH4-4 cut swap, not time.
+- **The stack table on the board** (klk-kc, the same klk as the PC's klk1; least = stackmin.sh's
+  on the PC, KB):
+
+  | input | PC least | board: default (8 MB soft) | at 1.15 × | at 0.85 × |
+  |---|---|---|---|---|
+  | binop505 / block505 / call505 | 1,919 / 1,727 / 3,391 | pass (1–2 s) | pass | dies (SIGSEGV) |
+  | elseif505 / ifexpr505 / match505 | 2,239 / 2,367 / 2,303 | pass (3–4 s) | pass | dies |
+  | not505 / paren505 / unary505 / type505 | 1,791 / 1,727 / 1,791 / 2,239 | pass (2 s; type505 126 s) | pass | dies |
+  | match510 / nmatch509 / nmatch_blocks509 | 2,303 / 2,303 / 3,839 | pass (5–10 s) | pass | dies |
+  | chain 1,000 / 2,000 / 4,000 / 6,000 | 1,599 / 2,943 / 5,758 / 8,445 | pass (5–19 s) | pass | dies |
+  | `+` 1,000 / 2,000 / 4,000 | 1,599 / 2,943 / 5,630 | pass (2–22 s) | pass | dies |
+  | deep6000 | 8,254 | pass (71 s) | pass | dies (after 64 s) |
+
+  Every input passes at the default and at 1.15 ×, and dies at 0.85 ×. So the board's least stack
+  is within ±15% of the PC's for every input, as §1.5's frame comparison predicted (±10%).
+  chain6000 and deep6000 need more than 8 MB and pass at the default only through S1's re-exec
+  (klk raises its own soft limit). The 16,384 inputs were not run on the board; the PC's table
+  covers them.
+- **Not run:** `klk-kc test` on the board (optional in §1.7; it needs the board's clang), and
+  linking stage 3 on the board (S2: the PC links).
+- Logs (PC): ~/.cache/kl-sh45-tmp/run4 (stage 3), run5 (the stack table), run1 (before SH4-4).
