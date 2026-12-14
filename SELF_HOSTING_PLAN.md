@@ -4393,6 +4393,10 @@ check.kl, and mono's two readers of the verdicts. The loans' TH part of SH5b is 
   - `stages.py build --every 16 --bparts --exe`: 208 IR identical, 0 differ, B parts 0 differ,
     205 executables identical. `stages.py keepgoing --klc`: 7 runs, 0 wrong. `klc test
     klk/main.kl`: 25 passed.
-  - Full oracle `--coverage-exit` under the lock and `stages.py build --every 1`: running at
-    hand-back (logs ~/.cache/kl-sh5b1-tmp/oracle.log, buildall.log); the views form waits for
-    SH5a0.
+  - `stages.py build --every 1` (no false refusal by the mixed rule): 5,082 programs × targets,
+    3,247 IR identical, 0 differ, B parts 0 differ, klk failed 0; klk refused 276 (first reasons
+    sh5-f8 126, sh5-own 90, sh5-r9 42, check d 9, global-d 9: none of this step's); klc refuses
+    and klk builds 637, all in tests/fail (the borrow check's).
+  - Full oracle `--coverage-exit` under the lock: running at hand-back (log
+    ~/.cache/kl-sh5b1-tmp/oracle.log; 12,000 of 59,363 comparisons, 0 differ); the views form
+    waits for SH5a0.
