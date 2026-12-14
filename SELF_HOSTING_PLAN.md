@@ -4876,3 +4876,116 @@ the linux rule, as klc orders them.
 | cmp.py: the branch's klc against main's klc-main-132c2a1 | 18,129 builds identical, IR 0, diagnostics 0 (11 known run differences: temporary names) |
 | full oracle (under the lock) | 59,837 comparisons: every form equal except `hir` 2 differ, both SH5b-1 review probes (`d1_arraylen.kl`, `d1_generic_arraylen.kl`: an array length's closures), which main's klk at 132c2a1 also differs on (D1, being fixed on `d1fix`); pending ratchet holds |
 | frames.py | a nested call costs `call_shared` 2.5 KB (it was 9.5 KB, before `call_shared_rest` was split out) |
+
+### 43.6 SH5a1's built review and its fixes (2026-12-15)
+
+The built review (~/.cache/kl-sh5a1-review/review.md; probes, mutants and scripts beside it): 0
+BLOCKER, 1 MAJOR, 3 MINOR, 3 NIT. The graph itself was found faithful (every graph equal, the printer
+whole, decisions 1–4 sound, the drops byte-identical); the builder's errors never reached `klk build`.
+
+- **MAJOR 1: the builder's errors were ported, then thrown away.** Nothing read `Bd.errors` outside
+  cfgdump.kl, so `klk build --trust` built 99 tests/fail programs (297 jobs) whose klc refusal is a
+  builder error, 47 of them newly since SH5a1 (46 at `r9_move`, borrow.rs:3870, one at `mov_from`,
+  3923; main's klk pended them `sh5-r9`). §43.5's "447 build under `--trust`; klc refuses on SH5's
+  checks" was true of 102 of those 149 programs only.
+  - **What klc does.** `check_one_in` puts the graph's errors first in the function's list, then
+    runs the moves, the drops, the loans, `escape_warnings` and `overwrites` on the same graph; pass 2
+    and the flow pass replace a function's list; `check_with` joins the lists and drops repeats by
+    (span start, message); `held_value_gates`, `view_items` and `hidden_names` follow; and borrow.rs
+    runs only where own.rs found no error. klc's stderr for such a program needs the moves and the
+    loans, SH5a2's.
+  - **So klk refuses by pending (the brief's minimum), not with klc's diagnostics.** `drops.run`
+    pends a function whose graph carries an error (not a warning): `pending F<id>
+    sh5-graph-error` (stage drops), `klk build: pending drops sh5-graph-error (N)`, exit 3. Nothing
+    with a builder error is built. A builder warning alone (`raw_of_temp`, `free`'s `drop_warning`)
+    refuses nothing; klk build doesn't print it yet (a `stderr@` entry, as before). SH5a2 turns the
+    pend into klc's list (exit 1, klc's stderr).
+  - `drops.run` builds without classes, xpart or flowing (Hunt 4); klc's list is from each
+    function's last run. Where they could differ: the drops form (below) fails a
+    `sh5-graph-error` pend in any program klc takes past C, and passes on the whole corpus; and on
+    tests/fail the pends are the review's 99 programs plus one, `lt2u_s12_for_view_array.kl`,
+    where klc refuses in own.rs (so its builder never runs) and klk's graph has an error: a pend
+    of a refused program.
+  - **The drops form** (stages.py `drops`) accepts `sh5-graph-error` only where klc stops before
+    hook C; where klc reaches C it fails ("klk's graph has an error klc's hasn't").
+  - **The site table.** The builder's sites are group `a1` (64 lines: `bind`, `expr_kind`,
+    `match_expr`, `mov_from`, `place_value`, `r9_move`, `raw_of_temp`, `swap_views`, the two
+    warnings included; `build` and `stmt_inner`'s internal errors never occur). borrow.rs's
+    `confine_diag` (line 150) makes both the builder's error (`confine_at`, LT2x's dynamic
+    holder, "...: it holds strs that aren't static") and the loans' (loans.rs 3014, "...: it
+    holds" a loan), so a site line can't tell them apart: sh5.py's `site_key` keys the builder's by
+    `borrow.rs:confine_at` (7 lines, the `confine_diag` heads, count 0 until a `sh5.py sites` run
+    under the oracle lock recounts the table; the lock was held by a full oracle during this
+    round). The verdict form counts them `diag pending a1 (klk: base)`: `klk check` still pends
+    `borrow` on `base` (§43.4).
+  - **`KLK_BUILD_PASSES` is not on this branch** (sh5f1's: the fail form calls a klk build of a
+    program klc refuses in a pass klk build runs WRONG). **For the merge with sh5f1:** that list is
+    per pass, and the builder's errors share pass `borrow` with the moves' and the loans', so
+    `borrow` can't go in it. Add a site rule beside it: a klc error in pass `borrow` whose
+    `site_key` group is `a1` makes a klk build of the job WRONG (sh5.py `ported_refusals`). Until
+    then the ratchet catches it: such a job is `pends` in the baseline, and a build is a new entry.
+  - **The baseline:** 300 jobs `builds` → `pends` (the 100 programs above, every one `pending drops
+    sh5-graph-error`), and 3 `pends` for the new test (MINOR 1): 2,561 entries.
+  - **The mutants that delete a builder refusal** (the review's M09, the match guard's move error,
+    and M14, LT2x's dynamic confine), rebuilt on the fixes: `stages.py fail` now fails on both
+    (§43.7).
+- **MINOR 1: mutant survivors.** The review's probe p02 is tests/fail/sh5a1_r9_index_holder.kl
+  (klc's error as its `// error:` line). Unmutated klk's graphs equal klc's on it (140 graphs, the
+  cfg form), and klk build pends it (`sh5-graph-error`): `r9_root` descends through an index as
+  klc's does (plainargs.rs 685), so M07's stop at an index is the mutant's, not the code's; nothing
+  to fix but NIT 1. Recorded:
+  - **M17** (`raw_of_temp`: an index operand not warned) survives: no reachable program found
+    (the warning's 29 corpus cases never go through an index; `make()[0] as []raw u8` gets none
+    from klc). A warning, not a refusal; a probe for whoever finds the form.
+  - **M13** (instreg's `classes`: bound bindings ignored) is caught only by the full cfg form (6
+    probe jobs); a 1-in-10 sample misses it, so a step touching instreg.kl runs the cfg form whole.
+  - **M06** (holders' `through_f8` stops at a field) is equivalent: an F8 pointee reached through a
+    field is a tuple, and own.rs's `why` already calls any tuple's field non-static (probes p03, p04
+    give identical graphs).
+- **MINOR 2: SH5a2 reads only the `Cfg`.** klc hands the later passes a `Cfg` (19 fields: `blocks`,
+  `errors`, `sites`, `loop_sites`, `elem_sites`, `match_sites`, `call_sites`, `r5_sites`, `bases`,
+  `temps`, `move_sites`, `rests`, `temp_locals`, `per_loan`, `lit_names`, `local_var`,
+  `held_pairs`, `place_vars`, `any_flow`), all printed by sh5.rs's `cfg` and so by cfgdump.kl.
+  klk's `Bd` has ~60 more builder-internal fields (`held_of`, `place_of`, `tv`, `local_vs`,
+  `capture_vars`, `capture_held`, `view_roots`, `temp_vars`, `vars`, `lit_fields`, ...) whose final
+  values no gate compares. **SH5a2's passes (the moves, the loans, `escape_warnings`,
+  `overwrites`) must read only the fields cfgdump prints**, or extend cfgdump (and the cfg form)
+  first. drops.kl reads only printed fields (`blocks`, `paths`, `temps`, `move_sites`,
+  `temp_locals`, `rests`).
+- **MINOR 3: frames.py** lists the graph's recursive path (`GRAPH`: `Bd.expr`, the `ek_*` arms,
+  `Bd.call_shared`, `Bd.place_value`, `Bd.match_expr`, `Bd.bind` (inlined), `Bd.mov_from`,
+  `Bd.block_of`, `Bd.stmt`). Measured by the review (`klk stage drops`' least stack, 500 nested
+  levels; klc's nesting guard is 512): a nested call `g(g(...))` costs 2.9–3.0 KB a level more than
+  main 132c2a1's klk (2,046–2,078 KB against 575 KB at 500 levels; decision 5's 2.5 KB was
+  `call_shared` alone), a nested `match` 1.3 KB (767 against 447 KB at 250), a nested tuple 0.6
+  KB, `if` and blocks ~0. stage-edge's chain/deep 6000 and 16384 need the stack main's klk needs
+  (8 MB fails both, 16 MB passes the 6000s, 32 MB chain16384); stage drops: chain6000 6.6 → 6.9
+  MB, deep6000 4.6 → 5.1, chain16384 17.8 → 18.3, deep16384 12.5 → 13.5. Nothing is near a limit
+  (2.9 KB × 512 ≈ 1.5 MB).
+- **NIT 1:** one `r9_root`, holders.kl's `pub fn r9_root(p, r9, e)`, shared by own.rs's `why`
+  (holders.kl) and the builder (graph.kl), as klc's plainargs.rs has one.
+- **NIT 2:** `Diag.fixes` are neither ported nor compared: sh5.rs's `diag_lines` drops them
+  (`fixes: _`), and graph.kl's `drop_warning` lacks borrow.rs's two fixes (8060). diag.kl leaves
+  fixes to SH6 (the language server).
+- **NIT 3:** decision 1 over-pends a little (`class_read` is set for every call reaching the
+  class lookup, a candidate or not; only an uncertain candidate's read pends). Left: sound.
+
+### 43.7 Gates of the fixes (klk built by the branch's klc, target/release/klc)
+
+| gate | result |
+|---|---|
+| `stages.py fail` | 4,576 jobs: the same 2,015, `builds` 2,060, `stderr` 21, `pends` 480, other 0; wrong 0. Against the old baseline: 303 new (`pends`: 300 + the new test's 3), 300 `builds` no longer seen; rewritten (2,561 entries), then 0 new, 0 no longer seen |
+| the M09 and M14 mutants (rebuilt on the fixes, scratch worktrees removed) | `fail` exit 1 on both: M09 9 new `builds` (nested_guard, review2_gd3, review_holes, each at 3 targets); M14 51 new `builds` (17 programs, sh5a1_r9_index_holder.kl among them) |
+| `own --only cfg --every 10` (cache klc-sh5a1-6000692) | 4,314 jobs: 252,675 graphs equal, 0 differ; 57 `inst-regions` equal; 1 pending `interim-classes`; exit 0. sh5a1_r9_index_holder.kl alone: 140 graphs equal |
+| `drops` (the repo corpus) | 5,088 jobs: ok 4,472, differ 0, B not reached 616; 104 functions `pending sh5-graph-error`, every one where klc stops before C |
+| `verdict --every 10` | 4,314 jobs: UNSOUND 0, exit 0; refuse (klc refuses) 416; diag equal 826; 58 `diag pending a1 (klk: base)` |
+| `build --exe --bparts --every 16` | 318 jobs: 212 byte-identical IR, 0 differ, B parts differ 0; executables 209 identical; refused 8 (bridge sh5-f8 7, sh5b-skipped 1); klc refuses and klk builds 45 (tests/fail) |
+| `keepgoing` | 7 runs, 0 wrong |
+| `fixedpoint.sh --quick --dumps` | holds; B, C and D dumps identical |
+| `klc test klk/main.kl` | 25 passed |
+| the suite's `fail/sh5a1_r9_index_holder.kl` | passed |
+| frames.py (the graph's path) | `Bd.expr` 440, `ek_calls` 712, `Bd.call_shared` 2,552, `Bd.place_value` 1,464, `Bd.match_expr` 2,008, `Bd.mov_from` 2,728, `Bd.block_of` 168, `Bd.stmt` 312 |
+
+Not run this round: the full cfg form and the full oracle (the oracle lock was held by another
+agent's full oracle), and `sh5.py sites` (it reads the whole cache, so it runs under the same lock;
+its only change would be the confine lines' counts).
