@@ -33,11 +33,20 @@ swap_used() {
 }
 
 # limited CMD...: CMD with a watchdog that kills it after LIMIT seconds;
-# its exit status (137 when killed).
+# its exit status (137 when killed). The watchdog's own `sleep` is killed
+# with it and holds none of the session's output: an orphaned `sleep`
+# holding stdout kept the ssh session open until it ended (the first board
+# runs: each chunk of the stack table took ~15 minutes, not ~4).
 limited() {
     "$@" &
     p=$!
-    (sleep "$LIMIT"; kill -9 "$p" 2>/dev/null) &
+    (
+        exec >/dev/null 2>&1 </dev/null
+        sleep "$LIMIT" &
+        s=$!
+        trap 'kill "$s"; exit 0' TERM
+        wait "$s" && kill -9 "$p"
+    ) &
     w=$!
     wait "$p"
     r=$?
