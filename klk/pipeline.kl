@@ -778,7 +778,7 @@ fn runtime_text(libdir: str) -> String {
 /// (`expansion`), the handlers' rules (`contexts`). `marks`: the
 /// diagnostics' count after the checker and after each of the three
 /// (klk check's keys, SH5a0); what pends goes to `why`.
-fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[4]i64) -> check.Ck {
+fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[4]i64, pp: *[dyn]String) -> check.Ck {
     let text = match paths.read_to_string(path) {
         Ok(t) => t,
         Err(why) => {
@@ -822,6 +822,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     let lw = contexts.linux_library_uses(&ck);
     if lw.len > 0 {
         why.add("check", lw[..]);
+        pp.push(format("linux ", lw));
     }
     marks[1] = ck.diags.list.len;
     // Polymorphic recursion and expanding types (milestone U, D11), also
@@ -842,6 +843,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
         let cw = contexts.contexts(&ck);
         if cw.len > 0 {
             why.add("check", cw[..]);
+            pp.push(format("contexts ", cw));
         }
     }
     marks[3] = ck.diags.list.len;
@@ -879,6 +881,10 @@ pub fn check_cmd(args: []const str) {
             test = true;
         } else if a == "--diag-keys" {
             keys = true;
+        } else if a == "--help" || a == "-h" {
+            // (SH5a0's built review, NIT 1.)
+            print(CHECK_USAGE);
+            os.exit(2);
         } else if a == "--target" || a == "--mmio" || a == "--libdir" {
             i += 1;
             if i >= args.len {
@@ -931,7 +937,8 @@ pub fn check_cmd(args: []const str) {
     };
     var why = Why.new();
     var marks: [4]i64 = [0, 0, 0, 0];
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks);
+    var pp: [dyn]String = [];
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp);
     // What the checker left pending (as the bridge counts it).
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
@@ -973,6 +980,8 @@ pub fn check_cmd(args: []const str) {
         for k in 0..why.n.len {
             append(&out, "pending ", why.stage[k], " ", why.reason[k], " ", why.n[k], "\n");
         }
+        append(&out, front_pends(&ck, pp[..]));
+        append(&out, SH5_PASS_PENDS);
         append(&out, "marks ", marks[0], " ", marks[1], " ", marks[2], " ", marks[3], "\n");
     }
     let ds = take(&ck.diags);
@@ -998,7 +1007,7 @@ pub fn check_cmd(args: []const str) {
     os.exit(3);
 }
 
-let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n";
+let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  the front end and klk's checks to hook B; exit 1: refused, 3: not judged (klk doesn't check ownership, borrowing or lifetimes yet: SH5), 2: usage\n";
 
 /// viewparams.rs's `closures_written`: a closure type, or a type parameter
 /// bounded by an `Fn` trait, outside klc's built-in modules (R3's skip
@@ -1037,15 +1046,37 @@ fn in_builtin(g: *const names.Names, sp: diag.Span) -> bool {
 /// (`linux`, `expansion`, `contexts`);
 /// the rest pends, each on its group (SH5's design §2.4; `a1` the graph's
 /// records, `base` SH5a2's).
-fn views_section(marks: *const [4]i64) -> String {
+fn views_section(marks: *const [4]i64, front: str) -> String {
     var o: String = [];
-    append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n");
+    append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
     append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\npending lt_leaves sh5-a1\npending t_outlives sh5-a1\n");
     append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed sh5-base\n");
     append(&o, "pass linux ", marks[0], " ", marks[1], "\npass expansion ", marks[1], " ", marks[2], "\npending pass recursive_views sh5-base\npass contexts ", marks[2], " ", marks[3], "\n");
     append(&o, "pending pass r9_walk sh5-lt2\npending pass f8walk sh5-lt1p\nend-sh5\n");
     o
 }
+
+/// What klk's front end left pending, for the forms (SH5a0's built review,
+/// MAJOR 2): each pending item's extent and step (`pending-item LO HI
+/// STEP`: klc's diagnostics inside it are pending, not missing), and each
+/// pass klk ran only in part (`pending-pass PASS STEP`: `linux` and
+/// `contexts`, which skip what a pending item holds).
+fn front_pends(ck: *const check.Ck, pp: []const String) -> String {
+    var o: String = [];
+    for x in ck.pend_at.iter() {
+        append(&o, "pending-item ", x.lo, " ", x.hi, " ", x.why, "\n");
+    }
+    for x in pp.iter() {
+        append(&o, "pending-pass ", x, "\n");
+    }
+    o
+}
+
+/// klc's passes after hook A that `klk check` doesn't run, each pending
+/// on its SH5 group (`sh5-a1` where the pass is one of the graph's: every
+/// function waits for the graph until SH5a1), or `not-run` outside SH5
+/// (mono and after: `klk check` stops at hook B; `debug`: a debug klc's).
+let SH5_PASS_PENDS: str = "pending-pass callonly sh5-j\npending-pass impls_keep sh5-j\npending-pass viewparams sh5-va\npending-pass obligations sh5-j\npending-pass mixed sh5-base\npending-pass recursive_views sh5-base\npending-pass r9_walk sh5-lt2\npending-pass f8walk sh5-lt1p\npending-pass own sh5-a1\npending-pass borrow sh5-a1\npending-pass held_value_gates sh5-a1\npending-pass view_items sh5-a1\npending-pass hidden_names sh5-a1\npending-pass backstop sh5-lt2\npending-pass unaccounted sh5-lt2\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-base\npending-pass recursive_views_inst sh5-base\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
 
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str, stack0: u64) {
@@ -1237,11 +1268,12 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     };
     var why = Why.new();
     var marks: [4]i64 = [0, 0, 0, 0];
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks);
+    var pp: [dyn]String = [];
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp);
     let libdir = format(lib.unwrap_or("lib"));
     let klrt = runtime_text(libdir[..]);
     if sh5 {
-        print(views_section(&marks));
+        print(views_section(&marks, front_pends(&ck, pp[..])[..]));
     }
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)

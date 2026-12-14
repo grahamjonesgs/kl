@@ -225,6 +225,15 @@ pub struct ItemRange {
     to: i64,
 }
 
+/// A checked item left pending: its source extent and the step it waits
+/// for (`klk check --diag-keys`' `pending-item` lines: SH5a0's built
+/// review, MAJOR 2: klc's diagnostics inside it are pending, not missing).
+pub struct PendAt {
+    lo: u32,
+    hi: u32,
+    why: String,
+}
+
 pub struct Ck {
     g: Names,
     diags: Diags,
@@ -286,6 +295,8 @@ pub struct Ck {
     /// later step each waits for (empty: none) (SH3e2, `klk build`).
     assoc_out: [dyn]Option<i64>,
     assoc_pend: [dyn]String,
+    /// The items left pending, by extent (`PendAt`).
+    pend_at: [dyn]PendAt,
     /// `vs_self`: a view struct's own `impl`'s method being called, its
     /// `Self` parameter.
     vs_self: Option<i64>,
@@ -443,6 +454,11 @@ impl Ck {
         self.f.pend.len > 0
     }
 
+    /// An item left pending, from `lo` to `hi`, waiting for `why`.
+    fn pend_item(var self, lo: u32, hi: u32, why: str) {
+        self.pend_at.push(PendAt { lo: lo, hi: hi, why: format(why) });
+    }
+
     pub fn error(var self, span: Span, msg: String) {
         self.diags.push(Diag.error(span, msg));
     }
@@ -498,6 +514,7 @@ impl Ck {
                 }
                 self.exit();
                 let why = take(&self.f.pend);
+                self.pend_item(f.name.span.lo, self.g.tree.blocks[f.body].span.hi, why[..]);
                 self.funcs.push(Done { id: id, func: None, pend: why, name: [] });
                 // (Its closures' bodies are functions too, pending with it:
                 // those made are dropped, and the source's listed.)
@@ -873,6 +890,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         const_pre: [],
         assoc_out: [],
         assoc_pend: [],
+        pend_at: [],
     };
     var pre = take(&PRE);
     if let Some(p) = pre.pop() {
@@ -5082,7 +5100,9 @@ impl Ck {
                 }
                 self.exit();
                 self.assoc_out.push(None);
-                self.assoc_pend.push(take(&self.f.pend));
+                let why = take(&self.f.pend);
+                self.pend_item(cv.span.lo, self.ast_span(e).hi, why[..]);
+                self.assoc_pend.push(why);
                 continue;
             }
             var ok = self.const_value_ok(x, cv.name[..]);
@@ -11609,6 +11629,8 @@ impl Ck {
                 while self.diags.list.len > from {
                     self.diags.list.pop();
                 }
+                let why = self.gpend[id].clone();
+                self.pend_item(v.name.span.lo, self.ast_span(v.init).hi, why[..]);
             }
             self.exit();
         }
@@ -28327,6 +28349,8 @@ impl Ck {
                                 self.diags.list.pop();
                             }
                             self.item_pending(it);
+                            let why = self.f.pend.clone();
+                            self.pend_item(d.span.lo, self.g.tree.blocks[d.body].span.hi, why[..]);
                         }
                         var n = 0;
                         self.closures_in_block(d.body, format("irq"), &n);
@@ -28406,6 +28430,7 @@ impl Ck {
                 self.item_pending(it);
                 self.exit();
                 let why = take(&self.f.pend);
+                self.pend_item(span.lo, self.g.tree.blocks[body].span.hi, why[..]);
                 self.funcs.push(Done { id: id, func: None, pend: why, name: name });
             } else {
                 self.exit();
