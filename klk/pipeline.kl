@@ -36,6 +36,7 @@ use hir;
 use names;
 use collect;
 use check;
+use contexts;
 use build;
 use testrun;
 use cheader;
@@ -96,21 +97,10 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     var g = take(&c.g);
     // (A function the checker left pending is a bodiless stand-in, and the
     // program is refused if mono reaches it or an instance of it, below.)
-    if c.n_handlers > 0 {
-        why.add("check", "SH4b");
-    }
     // (A register Linux refuses, used in one of klc's libraries: refused
     // if the program calls the function, `linux_library_uses`, SH4b5's.)
     if c.linux_lib.len > 0 {
         why.add("check", "SH4b");
-    }
-    // (A `wait until` on `shared` variables: `contexts` may refuse it,
-    // never ending where no handler can run; SH4b5's.)
-    for x in c.hir.exprs.iter() {
-        if let hir.ExprKind.WaitShared(_) = x.kind {
-            why.add("check", "SH4b");
-            break;
-        }
     }
     for k in 0..c.gpend.len {
         if c.gpend[k].len > 0 {
@@ -237,10 +227,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     for i in 0..admits {
         why.add("bridge", "sh5-admitted");
     }
-    if c.unported_irq > 0 {
-        // (check.rs's `interrupt_source`, the machine's: SH4b.)
-        why.add("check", "SH4b");
-    }
     for k in 0..c.globals_out.len {
         match c.globals_out[k] {
             Some(gl) => p.globals.push(gl.clone()),
@@ -285,8 +271,11 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         let library = m >= 0 && m < g.mods.list.len && g.mods.list[m].builtin;
         p.tests.push(hir.Test { func: t, run: run, name: hir.shown_msg(g.funcs[t].key[..]), span: g.funcs[t].span, library: library });
     }
-    // The devices' registers (SH4b4).
+    // The devices' registers (SH4b4) and the handlers (SH4b5).
     p.regs = take(&g.regs);
+    for h in c.handlers_out.iter() {
+        p.handlers.push(h.h.clone());
+    }
     p.os = g.os_module().is_some();
     p.process = g.process_module().is_some();
     p.c_library = c.opts.c_library;
@@ -812,6 +801,14 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     var why = Why.new();
+    // The rules for handlers' code (SH4b5; klc runs them when checking
+    // found no error).
+    if !ck.diags.has_errors() {
+        let cw = contexts.contexts(&ck);
+        if cw.len > 0 {
+            why.add("check", cw[..]);
+        }
+    }
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
     let ds = take(&ck.diags);
@@ -863,7 +860,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     }
     // Mono (SH3c).
     mono.BUILD_CAP = 20000;
-    let r = mono.run(p, test);
+    var r = mono.run(p, test);
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);
     }
@@ -879,6 +876,11 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             os.eprint(r.diags.render_all(&csrc));
         }
         os.exit(1);
+    }
+    // The handlers' rules after monomorphization (SH4b5: a conservative
+    // stand-in, `contexts.handler_post`).
+    if contexts.handler_post(&r.prog) {
+        why.add("check", "SH4b");
     }
     // A function the checker left pending, reached (or an instance of
     // one): refused.

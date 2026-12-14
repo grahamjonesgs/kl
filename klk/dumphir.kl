@@ -1998,6 +1998,29 @@ pub fn hook_a(o: *String, ck: *check.Ck, digest: bool) {
             None => append(o, "global ", k, " none\n"),
         }
     }
+    // The handlers (SH4b5).
+    for ho in ck.handlers_out.iter() {
+        let h = &ho.h;
+        append(o, "handler ");
+        match h.kind {
+            hir.HandlerKind.Interrupt(n) => {
+                append(o, "interrupt ");
+                dump.dstr(o, n[..]);
+            }
+            hir.HandlerKind.Every(ms) => append(o, "every ", ms),
+        }
+        append(o, " source ", h.source, " ack ");
+        if h.has_ack {
+            append(o, "Some((", h.ack_reg, ", ", h.ack_value, "))");
+        } else {
+            append(o, "None");
+        }
+        append(o, " func ", cn.fname(h.func), " @");
+        sp(o, ho.span);
+        append(o, " ");
+        dump.dstr(o, ho.what[..]);
+        append(o, "\n");
+    }
 }
 
 /// `items`: the diagnostics pushed while each item was checked.

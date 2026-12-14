@@ -176,7 +176,6 @@ pub struct Ck {
     /// Interrupt handlers `interrupt_source` refuses (not bare metal, or
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
     /// refuses them).
-    unported_irq: i64,
     /// The calls (their call ids) whose plain-view type arguments klc
     /// exempts without an admission record (generic.rs's `exempt`: a view
     /// struct's own `impl` (`vs_self`), a call-only or result-only
@@ -224,6 +223,10 @@ pub struct Ck {
     o: CkOutlined,
     /// The machine's outlined entries (SH4b4).
     mo: MachOutlined,
+    /// The handlers `handler_items` collected (SH4b5).
+    handlers_out: [dyn]HandlerOut,
+    /// `g.linux_calls` (SH4b5).
+    linux_calls: [dyn]LinuxCall,
     /// check_linux's uses of a register Linux refuses in klc's libraries:
     /// (function, register, span), for `linux_library_uses` (SH4b5).
     linux_lib: [dyn]LinuxLibUse,
@@ -678,7 +681,6 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         src: src,
         closure_keys: [],
         n_handlers: 0,
-        unported_irq: 0,
         exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
         vs_self: None,
@@ -694,6 +696,8 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error },
         mo: mach_outlined(),
         linux_lib: [],
+        handlers_out: [],
+        linux_calls: [],
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -4739,49 +4743,10 @@ impl Ck {
 impl Ck {
     // ---- handlers and closures' bodies (SH4b's and d's: pending) ----
 
-    /// The handlers' bodies: functions after the named ones.
+    /// The handlers' bodies: functions after the named ones (SH4b5;
+    /// check.rs's `check`, its handlers' part).
     fn handlers(var self) {
-        if self.opts.c_library {
-            // (klc refuses them: SH4b's.)
-        }
-        var everies = 0;
-        for it in self.g.m.items.iter() {
-            if let Item.Every(_) = *it {
-                everies += 1;
-            }
-        }
-        var n_every = 0;
-        for k in 0..self.g.m.items.len {
-            let name = match self.g.m.items[k] {
-                Item.Every(_) => {
-                    n_every += 1;
-                    if everies == 1 { format("every") } else { format("every.", n_every) }
-                }
-                Item.Interrupt(d) => {
-                    let irq = if self.opts.baremetal { self.irq_name(d) } else { None };
-                    let Some(name) = irq else {
-                        // (`interrupt_source` refused it: the body is still
-                        // checked, as `irq`, and its closures named so.)
-                        self.unported_irq += 1;
-                        var n = 0;
-                        self.closures_in_block(d.body, format("irq"), &n);
-                        continue;
-                    };
-                    format("irq.", name)
-                }
-                _ => continue,
-            };
-            let id = self.g.funcs.len + self.n_handlers;
-            self.n_handlers += 1;
-            let body = match self.g.m.items[k] {
-                Item.Every(e) => e.body,
-                Item.Interrupt(d) => d.body,
-                _ => continue,
-            };
-            var n = 0;
-            self.closures_in_block(body, name.clone(), &n);
-            self.funcs.push(Done { id: id, func: None, pend: format("SH4b"), name: name });
-        }
+        self.handler_items();
     }
 
     /// check.rs's associated constants' values (milestone I, plan §28.2;
@@ -4900,17 +4865,6 @@ impl Ck {
                 if contains(why[..], "divides by zero") || contains(why[..], "index out of bounds") {
                     return Some((at, why));
                 }
-            }
-        }
-        None
-    }
-
-    fn irq_name(self, d: ast.InterruptDecl) -> Option<String> {
-        let Some(dp) = self.g.device_ids.get(&d.device.name) else { return None };
-        let src = self.text(d.source.name);
-        for q in self.g.devices[*dp].irqs.iter() {
-            if q.name == src {
-                return Some(q.full_name.clone());
             }
         }
         None
@@ -21312,5 +21266,271 @@ impl Ck {
             return None;
         }
         Some(hir.AtomicOrders { ok: f, fail: s })
+    }
+}
+
+// ---- handlers (SH4b5; check.rs's `check`, `interrupt_source`, `every_period`, `handler_body`) ----
+
+/// check.rs's `EVERY_MAX_MS`: `u32::MAX / 100_000`.
+pub let EVERY_MAX_MS: u64 = 42949;
+
+/// A handler as `check` collects it: the handler, where it is, and its
+/// name for messages (`the interrupt handler `Timer.tick``).
+pub struct HandlerOut {
+    h: hir.Handler,
+    span: Span,
+    what: String,
+}
+
+/// A call (or a function named as a value) of `callee` in `caller` (None:
+/// outside a function), for `linux_library_uses` (`g.linux_calls`).
+pub struct LinuxCall {
+    caller: Option<i64>,
+    callee: i64,
+    span: Span,
+}
+
+impl Ck {
+    /// `check`'s handlers: each body becomes a function after the named
+    /// ones.
+    fn handler_items(var self) {
+        // A library for C (milestone Q2) has no handlers.
+        if self.opts.c_library {
+            self.enter(format("pass c_library handlers"));
+            for it in self.g.m.items.iter() {
+                let (span, what) = match *it {
+                    Item.Every(e) => (e.span, "an `every` handler"),
+                    Item.Interrupt(d) => (d.span, "an interrupt handler"),
+                    _ => continue,
+                };
+                self.diags.push(Diag.error(span, format("a library for C (`klc build --lib`) can't have ", what))
+                    .note(None, format("handlers are started by a Kl program's `main`; in a library the C program owns the process's timer, signals and interrupts"))
+                    .help(format("build it as a program (with `fn main`), or have the C program call an `export fn` when it is time")));
+            }
+            self.exit();
+        }
+        var everies = 0;
+        for it in self.g.m.items.iter() {
+            if let Item.Every(_) = *it {
+                everies += 1;
+            }
+        }
+        for k in 0..self.g.m.items.len {
+            var body = 0;
+            var span = Span { lo: 0, hi: 0 };
+            var what: String = [];
+            var kind = hir.HandlerKind.Every(0);
+            var source = 0;
+            var has_ack = false;
+            var ack_reg = 0;
+            var ack_value: u64 = 0;
+            let it = self.items.len;
+            match self.g.m.items[k] {
+                Item.Interrupt(d) => {
+                    let dn = format(self.text(d.device.name));
+                    let sn = format(self.text(d.source.name));
+                    self.enter(format("handler interrupt ", dn, ".", sn));
+                    let Some(q) = self.interrupt_source(d) else {
+                        // Still check the body for its own errors.
+                        let w = format("the interrupt handler `", dn, ".", sn, "`");
+                        let from = self.diags.list.len;
+                        self.handler_body(d.body, "irq", d.span, w);
+                        if self.pended() {
+                            while self.diags.list.len > from {
+                                self.diags.list.pop();
+                            }
+                            self.item_pending(it);
+                        }
+                        var n = 0;
+                        self.closures_in_block(d.body, format("irq"), &n);
+                        self.exit();
+                        continue;
+                    };
+                    what = format("the interrupt handler `", q.full_name, "`");
+                    body = d.body;
+                    span = d.span;
+                    kind = hir.HandlerKind.Interrupt(q.full_name.clone());
+                    source = q.source;
+                    has_ack = q.has_ack;
+                    ack_reg = q.ack_reg;
+                    ack_value = q.ack_value;
+                }
+                Item.Every(e) => {
+                    var pv: String = [];
+                    e.period.v.udec(&pv);
+                    let un = format(self.text(e.unit.name));
+                    self.enter(format("handler every ", pv, " ", un));
+                    let ms = self.every_period(e);
+                    what = if everies > 1 { format("the `every ", pv, " ", un, "` handler") } else { format("the `every` handler") };
+                    body = e.body;
+                    span = e.span;
+                    kind = hir.HandlerKind.Every(ms);
+                }
+                _ => continue,
+            }
+            let is_every = match kind {
+                hir.HandlerKind.Every(_) => true,
+                _ => false,
+            };
+            // Several `every` handlers share the timer (milestone Q).
+            for prev in self.handlers_out.iter() {
+                let prev_every = match prev.h.kind {
+                    hir.HandlerKind.Every(_) => true,
+                    _ => false,
+                };
+                if prev.h.source != source || (prev_every && is_every) {
+                    continue;
+                }
+                let d = if prev_every || is_every {
+                    Diag.error(span, format("`every` and an interrupt handler for source 0 can't both be used: `every` runs from the timer interrupt (source 0)"))
+                        .note(Some(prev.span), format("the other one is here"))
+                } else {
+                    Diag.error(span, format("interrupt source ", source, " already has a handler")).note(Some(prev.span), format("the first handler is here"))
+                };
+                self.diags.push(d);
+                break;
+            }
+            let name = match kind.clone() {
+                hir.HandlerKind.Interrupt(n) => format("irq.", n),
+                hir.HandlerKind.Every(_) => {
+                    if everies == 1 {
+                        format("every")
+                    } else {
+                        var n = 1;
+                        for h in self.handlers_out.iter() {
+                            if let hir.HandlerKind.Every(_) = h.h.kind {
+                                n += 1;
+                            }
+                        }
+                        format("every.", n)
+                    }
+                }
+            };
+            let from = self.diags.list.len;
+            let f = self.handler_body(body, name[..], span, what.clone());
+            let id = self.g.funcs.len + self.n_handlers;
+            self.n_handlers += 1;
+            var n = 0;
+            self.closures_in_block(body, name.clone(), &n);
+            if self.pended() {
+                while self.diags.list.len > from {
+                    self.diags.list.pop();
+                }
+                self.item_pending(it);
+                self.exit();
+                let why = take(&self.f.pend);
+                self.funcs.push(Done { id: id, func: None, pend: why, name: name });
+            } else {
+                self.exit();
+                self.funcs.push(Done { id: id, func: Some(f), pend: [], name: name });
+            }
+            let h = hir.Handler { kind: kind, source: source, has_ack: has_ack, ack_reg: ack_reg, ack_value: ack_value, func: id };
+            self.handlers_out.push(HandlerOut { h: h, span: span, what: what });
+        }
+    }
+
+    /// A handler's item whose body is pending: its diagnostics were
+    /// taken out, so its label says so (hirform.py skips it).
+    fn item_pending(var self, it: i64) {
+        let l = format(self.items[it].label, " pending");
+        self.items[it].label = l;
+    }
+
+    /// `interrupt_source`: the source `interrupt Dev.name` names; None
+    /// after an error (reported).
+    fn interrupt_source(var self, d: ast.InterruptDecl) -> Option<device.IrqDef> {
+        if !self.opts.baremetal {
+            self.diags.push(Diag.error(d.span, format("`interrupt` handlers are for bare metal only (`--target klausscpu-none`)"))
+                .note(None, format("under Linux the kernel owns every interrupt source a program could use: the timer, Ethernet/SD and VGA vsync (and the blitter's can't be given to user space)"))
+                .note(None, format("for periodic work use `every N ms { ... }`: it runs from a timer signal under Linux and from the timer interrupt on bare metal")));
+            return None;
+        }
+        let Some(dp) = self.g.device_ids.get(&d.device.name) else {
+            if !self.g.is_broken(d.device.name) {
+                self.error(d.device.span, format("unknown device `", self.text(d.device.name), "`"));
+            }
+            return None;
+        };
+        let dev = *dp;
+        let sn = format(self.text(d.source.name));
+        for q in self.g.devices[dev].irqs.iter() {
+            if q.name == sn {
+                return Some(q.clone());
+            }
+        }
+        var qs: [dyn]String = [];
+        for q in self.g.devices[dev].irqs.iter() {
+            qs.push(format("`", q.full_name, "` (source ", q.source, ")"));
+        }
+        let dname = self.g.devices[dev].name.clone();
+        let note = if qs.len == 0 {
+            format("`", dname, "` declares no interrupts (`interrupt NAME = N;` in its `device` block)")
+        } else {
+            format("its interrupts are: ", names.join(qs[..], ", "))
+        };
+        self.diags.push(Diag.error(d.source.span, format("device `", dname, "` has no interrupt `", sn, "`")).note(None, note));
+        None
+    }
+
+    /// `every_period`: the period in milliseconds (1 after an error,
+    /// reported).
+    fn every_period(var self, e: ast.EveryDecl) -> u64 {
+        let n = e.period.v;
+        let secs = self.text(e.unit.name) == "s";
+        var ms: u64 = 0;
+        var big = n.hi != 0;
+        if !big {
+            if secs {
+                if n.lo > EVERY_MAX_MS {
+                    big = true;
+                } else {
+                    ms = n.lo * 1000;
+                }
+            } else {
+                ms = n.lo;
+            }
+        }
+        if big || ms == 0 || ms > EVERY_MAX_MS {
+            self.diags.push(Diag.error(e.period.span.to(e.unit.span), format("an `every` period must be 1 ms to ", EVERY_MAX_MS, " ms"))
+                .note(None, format("on bare metal the period is TIMER_PERIOD, a 32-bit count of 100 MHz cycles")));
+            return 1;
+        }
+        ms
+    }
+
+    /// `handler_body`: a function without parameters returning nothing.
+    fn handler_body(var self, body: i64, name: str, span: Span, what: String) -> Func {
+        self.f = new_fs(types.UNIT);
+        self.f.handler = Some(what);
+        self.f.scopes.push(collections.HashMap.new());
+        let b = self.block(body, Some(types.UNIT));
+        let bt = self.hir.blocks[b].ty;
+        if bt != types.UNIT && bt != types.NEVER && bt != types.ERROR {
+            let ab = self.g.tree.blocks[body];
+            let at = match ab.tail {
+                Some(t) => self.ast_span(t),
+                None => ab.span,
+            };
+            self.error(at, format("a handler's body can't produce a value (found ", self.show(bt), "); add `;`"));
+        }
+        self.f.scopes.pop();
+        Func {
+            name: format(name),
+            params: [],
+            ret: types.UNIT,
+            locals: take(&self.f.locals),
+            body: b,
+            span: span,
+            end: self.block_end(body),
+            abi: FnAbi.Kl,
+            variadic: false,
+            tparams: [],
+            impl_tparams: 0,
+            inst: None,
+            sym: None,
+            trait_decl: None,
+            param_drops: [],
+            regions: None,
+        }
     }
 }
