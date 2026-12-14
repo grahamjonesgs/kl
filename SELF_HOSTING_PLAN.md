@@ -4401,3 +4401,34 @@ check.kl, and mono's two readers of the verdicts. The loans' TH part of SH5b is 
     every form equal but the 11 recorded AST-printer entries; hir 926,625 functions the same, 0
     differ, 0 pending wrongly (173 pending d); sigs 917,414 functions, 0 pending; the ratchet holds
     (c 0, d 59); every message site covered. The views form waits for SH5a0.
+- **KF6 and the review's fixes (head f417f12; klk built with klc-kf6, ~/.cache/kl-sh5b1-tmp/klc-kf6
+  from 01eef7e; klk-m2 is built from 5838458, whose klk sources equal f417f12's: only
+  SELF_HOSTING_PLAN differs):**
+  - **KF6** (OPEN_ITEMS "Fixed during self-hosting (KF6)"): klc's viewparams.rs `Model::new` visits
+    the inherent `impl`s in first-seen order (Decision 3's order, now klk's and klc's).
+  - **klc's release suite** (KF6's klc): 406 unit and 15,929 suite tests passed, 0 failed.
+  - **cmp.py** (klc-sh2d3-56a5acc against klc-kf6): 3,057 programs, 18,126 builds, 18,125 identical;
+    the one difference is the new tests/fail/viewparams_inherent_order.kl (main's klc names any of
+    its three `impl`s; KF6's the first). IR 0 differ, 0 newly refused; run output the usual 11
+    (paths.kl, escape_fixes and 9 C-linking guide programs). No other program's diagnostic changed.
+  - **`stages.py fail`** (full): 4,570 jobs, the same 2,000, wrong 0; against the baseline (2,570)
+    0 new, 0 gone.
+  - **`stages.py build --every 16 --bparts --exe`** (klc-kf6, klk-m2): 318 programs × targets,
+    byte-identical IR 206, differ 0, B parts differ 0, klk failed 0, timed out 0; klk refused 16
+    (bridge sh5-f8 7, drops sh5-own 6, check sh5b-skipped 2, global-d 2, d 2, drops sh5-r9 1; some
+    programs count under more than one); klc refuses and klk builds 37 (all tests/fail); executables
+    identical 203, differ 0, klk failed 0, klc failed 0.
+  - **`fixedpoint.sh --quick --dumps`** (klc-kf6): holds; s2 identical at both targets, dumps B, C
+    and D identical.
+  - **`stages.py keepgoing`**: 7 runs, 0 wrong. **`klc test klk/main.kl`**: 25 passed.
+  - **frames.py** (klk-m2): J's and V-a's walks tracked: callonly `w_expr` 216 and `w_special` 856,
+    viewparams `w_expr` 232 and `w_special` 1,160; check.kl's `try_expr` 4,088, `qualified_expr`
+    1,768, `assoc_call` 1,624.
+  - **stack** (stackmin, 8 MB soft limit): gchain6000 10,877 KB, gchain16384 29,368 KB, chain6000
+    8,445 KB, all pass; unchanged from the review's.
+  - **The review's NITs 1 and 2** (the fork's; recorded, no code change, both equivalent to klc):
+    NIT 1: `stmt_lo` isn't recorded (Decision 2); it only feeds `closure_helps`' `.fix(...)`, and
+    diag.rs `render()` never prints fixes. NIT 2: names.kl `rule_uses` `return`s from the whole hit
+    loop where klc's per-hit `rule_use` returns for that hit (the conditions don't depend on the
+    hit); check.kl `targs_ok` tests `slice_str` before the records (an SH2 order), and a `str` is
+    never closure-held.
