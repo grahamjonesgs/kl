@@ -249,7 +249,7 @@ pub fn cfg_runs(d: hirio.Dump) -> String {
     // `fill_call_regions` (lt2u.rs), each instance's regions printed as
     // klc's section prints them.
     var out: String = [];
-    let keys = drops.own_keys(&q);
+    let keys = instreg.own_keys(&q);
     instreg.fill_call_regions(&q);
     for k in keys.iter() {
         append(&out, "inst-regions F", k.a, " [");

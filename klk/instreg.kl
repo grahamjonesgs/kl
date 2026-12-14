@@ -7,12 +7,11 @@ use collections;
 use types.{Type, View, Sub};
 use hir.{Program, ExprKind, IdPair, FnRegions, TOut, STATIC, RET_NOT_VIEW, RET_LABELS, RET_E6};
 use hir;
-use drops;
 
 /// `fill_call_regions`: `Program.inst_regions` for every call with an
 /// `Own` admission. Gives the number of instances filled.
 pub fn fill_call_regions(p: *Program) -> i64 {
-    let keys = drops.own_keys(p);
+    let keys = own_keys(p);
     for k in keys.iter() {
         let targs = p.tys.elems(k.b);
         let r = inst_regions(p, k.a, targs[..]);
@@ -457,4 +456,51 @@ fn class_label(s: *const Inst, cls: []const i64, label: []const i64, q: i64) -> 
         return -1;
     }
     label[cls[i]]
+}
+
+/// `fill_call_regions`' keys, in its order: each callee and type arguments
+/// of a call with an `Own` admission, and each function value admitted so.
+pub fn own_keys(p: *Program) -> [dyn]IdPair {
+    var keys: [dyn]IdPair = [];
+    if p.admitted.own.len() == 0 && p.admitted.own_values.len() == 0 {
+        return keys;
+    }
+    for f in 0..p.funcs.len {
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[f].body, &order);
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            var k = IdPair { a: -1, b: -1 };
+            match p.hir.exprs[e].kind {
+                ExprKind.Call(g, targs, _, c) => {
+                    if p.admitted.own_call(c) {
+                        k = IdPair { a: g, b: targs };
+                    }
+                }
+                ExprKind.FuncRef(g, targs) => {
+                    let q = IdPair { a: g, b: targs };
+                    if p.admitted.own_values.contains(&q) {
+                        k = q;
+                    }
+                }
+                _ => {}
+            }
+            if k.a < 0 {
+                continue;
+            }
+            var seen = false;
+            for x in keys.iter() {
+                if x.a == k.a && x.b == k.b {
+                    seen = true;
+                }
+            }
+            if !seen {
+                keys.push(k);
+            }
+        }
+    }
+    keys
 }

@@ -52,11 +52,11 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         compared whole, unscrambled and with each seed (default 1,2: the
         same bytes each time). klk prints on stderr each function's builder
         inputs (B's `inputs` lines: R1's judgements, which must equal klc's)
-        and `pending F<id> R` for a function it leaves to a later step: R
-        `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9 parameters) or
-        `sh5-own` (it calls or is an instance with an `Own` admission's
-        regions, `lt2u::fill_call_regions`: checked per function against
-        B's `admitted` line, `own_users`). With a pending function the dump
+        and `pending F<id> R` for a function it leaves to a later step.
+        Until SH5a1 R was `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9
+        parameters) or `sh5-own` (an `Own` admission's regions); SH5a1
+        built all three (graph.kl, holders.kl, instreg.kl), and any of them
+        now fails the form. With a pending function the dump
         is compared by sections: everything but the functions, and each
         function, the pending ones too (only their inputs lines' holder
         fields are masked). Where klc stops between B and C on errors of its
@@ -1133,6 +1133,10 @@ def drops(a):
                 m = DROPS_PENDING.match(ln)
                 if m:
                     pend[int(m.group(1))] = m.group(2)
+                    if m.group(2) in ('sh5-f8', 'sh5-r9', 'sh5-own'):
+                        # (SH5a1 built the graph whole: R9's and F8's
+                        # holders and `fill_call_regions`; the ratchet.)
+                        errs.append(f'F{m.group(1)} pending {m.group(2)}, which SH5a1 built')
                     continue
                 m = INPUTS.match(ln)
                 if m:

@@ -1207,6 +1207,18 @@ def views_one(a, raw, r, fmap, table, tmp):
             res['fail'].append(f'klk pends {k} on {g}, which is {want}\'s')
         pending_ok(Proxy(res), g, f'{path}: {k}')
         c[f'pending {k} {g}'] += 1
+    # The graph's records at B (SH5a1): klk's line equal to klc's, unless
+    # klk pends it or klc didn't reach B.
+    for k in ('lt_leaves', 't_outlives'):
+        if k in pend:
+            continue
+        mk, kc = mine.recs_b.get(k), sec.recs_b.get(k)
+        if kc is None:
+            c[f'record {k}: klc has none (B not reached)'] += 1
+        elif mk == kc:
+            c[f'record {k} equal'] += 1
+        else:
+            res['fail'].append(f'record {k}: klc {kc[:120]!r}, klk {(mk or "none")[:120]!r}')
     # The A -> B passes: each klc range klk's too (its count of
     # diagnostics), or pending.
     mr = {lab: (fr, to) for lab, fr, to in mine.passes}

@@ -27,6 +27,7 @@ use hirio;
 use lower;
 use drops;
 use cfg;
+use graph;
 use mono;
 use dump;
 use ast;
@@ -161,6 +162,9 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
     }
     var p = Program.new(take(&g.tys), take(&c.hir));
     p.own_wheres = own_wheres;
+    // The two-lifetime declarations' leaves (names.rs, check.rs's
+    // `lt_leaves`): the split values' (borrow.rs `split_ty`; SH5a1).
+    p.lt_leaves = take(&g.lt_leaves);
     // What the checker admitted (plainargs.rs's records: `Own` calls and
     // function values; SH2c2c-1).
     p.admitted = c.admitted;
@@ -1039,6 +1043,79 @@ fn in_builtin(g: *const names.Names, sp: diag.Span) -> bool {
     m < g.mods.list.len && g.mods.list[m].builtin
 }
 
+/// The records at B the graph reads (klc's section, sh5.rs `at_b`):
+/// `lt_leaves [(S3 [([0], 0), ([1, 2], 1)]) ...]` by declaration, structs
+/// first, and `t_outlives [(F3 [(P4 "a") ...]) ...]` by function (SH5a1).
+fn graph_records(g: *const names.Names) -> String {
+    var o: String = [];
+    var ks: [dyn]i64 = [];
+    for k in g.lt_leaves.keys() {
+        ks.push(k);
+    }
+    // (klc's `DeclKey` order: the structs by id, then the enums.)
+    var i = 1;
+    while i < ks.len {
+        var j = i;
+        while j > 0 && leaf_key_after(ks[j - 1], ks[j]) {
+            let t = ks[j];
+            ks[j] = ks[j - 1];
+            ks[j - 1] = t;
+            j -= 1;
+        }
+        i += 1;
+    }
+    append(&o, "lt_leaves [");
+    for n in 0..ks.len {
+        let k = ks[n];
+        if n > 0 {
+            append(&o, " ");
+        }
+        append(&o, "(", if k % 2 == 1 { "E" } else { "S" }, k / 2, " [");
+        let ls = g.lt_leaves.get(&k).unwrap();
+        for m in 0..ls.len {
+            if m > 0 {
+                append(&o, ", ");
+            }
+            append(&o, "([");
+            for q in 0..ls[m].path.len {
+                if q > 0 {
+                    append(&o, ", ");
+                }
+                append(&o, ls[m].path[q]);
+            }
+            append(&o, "], ", ls[m].j, ")");
+        }
+        append(&o, "])");
+    }
+    append(&o, "]\nt_outlives [");
+    var first = true;
+    for id in 0..g.funcs.len {
+        if g.funcs[id].t_outlives.len == 0 {
+            continue;
+        }
+        if !first {
+            append(&o, " ");
+        }
+        first = false;
+        append(&o, "(F", id, " [");
+        for m in 0..g.funcs[id].t_outlives.len {
+            if m > 0 {
+                append(&o, " ");
+            }
+            append(&o, "(P", g.funcs[id].t_outlives[m].param, " ");
+            dump.dstr(&o, g.funcs[id].t_outlives[m].lt[..]);
+            append(&o, ")");
+        }
+        append(&o, "])");
+    }
+    append(&o, "]\n");
+    o
+}
+
+fn leaf_key_after(a: i64, b: i64) -> bool {
+    a % 2 > b % 2 || (a % 2 == b % 2 && a / 2 > b / 2)
+}
+
 /// `klk build --dump-at X --sh5` (hidden; SH5a0, the views form, SH5's
 /// design §2.2): klk's `sh5` section, before the dump (klc's is inside its
 /// raw dump; hirio reads klk's from SH5a1). klk has the diagnostics' count
@@ -1046,10 +1123,10 @@ fn in_builtin(g: *const names.Names, sp: diag.Span) -> bool {
 /// (`linux`, `expansion`, `contexts`);
 /// the rest pends, each on its group (SH5's design §2.4; `a1` the graph's
 /// records, `base` SH5a2's).
-fn views_section(marks: *const [4]i64, front: str) -> String {
+fn views_section(marks: *const [4]i64, front: str, recs: str) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
-    append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\npending lt_leaves sh5-a1\npending t_outlives sh5-a1\n");
+    append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\n", recs);
     append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed sh5-base\n");
     append(&o, "pass linux ", marks[0], " ", marks[1], "\npass expansion ", marks[1], " ", marks[2], "\npending pass recursive_views sh5-base\npass contexts ", marks[2], " ", marks[3], "\n");
     append(&o, "pending pass r9_walk sh5-lt2\npending pass f8walk sh5-lt1p\nend-sh5\n");
@@ -1273,7 +1350,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let libdir = format(lib.unwrap_or("lib"));
     let klrt = runtime_text(libdir[..]);
     if sh5 {
-        print(views_section(&marks, front_pends(&ck, pp[..])[..]));
+        print(views_section(&marks, front_pends(&ck, pp[..])[..], graph_records(&ck.g)[..]));
     }
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
@@ -1321,7 +1398,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     }
     // The drops (SH3b): hoist, exits, plans, apply.
     var nreg = 0;
-    cfg.QUIET = true;
+    graph.GQUIET = true;
     p = drops.run(p, &nreg);
     phase("drops");
     let dw = take(&drops.PEND_WHY);

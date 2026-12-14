@@ -18,8 +18,9 @@ use hir;
 use hoist;
 use os;
 use text;
-use cfg;
-use cfg.{Bd, Ev, Paths, Place, MoveSite, Rest, TempRec, MS_BIND, MS_EXPR, MS_TEMP, O_ASSIGN, O_LOCAL, O_TEMP, P_DEREF, P_INDEX, P_UNION, R_LOCAL, R_TEMP, p_field, p_payload};
+use graph;
+use graph.{Bd, Ev, Paths, Place, MoveSite, Rest, TempRec, MS_BIND, MS_EXPR, MS_TEMP, O_ASSIGN, O_LOCAL, O_TEMP, P_DEREF, P_INDEX, P_UNION, R_LOCAL, R_TEMP, BF_WRITE, p_field, p_payload};
+use instreg;
 
 // ---- drops.rs: the analysis (plan §27.4) ----
 
@@ -507,7 +508,7 @@ fn clear_under(dx: *Bd, st: *State, p: i64) {
 
 fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
     match ev {
-        Ev.Move(p, id) => {
+        Ev.Move(Place.Path(p), _, _, id, _) => {
             if dx.paths.tracked(p) {
                 st.set_mv(p, id);
                 sorted_insert(&st.nh, p);
@@ -519,7 +520,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 sorted_insert(&st.nh, p);
             }
         }
-        Ev.Init(p) => {
+        Ev.Init(Place.Path(p)) => {
             if dx.paths.tracked(p) {
                 clear_under(dx, st, p);
                 var prefixes: [dyn]i64 = [];
@@ -552,7 +553,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 }
             }
         }
-        Ev.BorrowW(p) => {
+        Ev.Borrow(_, _, Place.Path(p), _, _, fl) if fl & BF_WRITE != 0 => {
             if dx.paths.tracked(p) {
                 var nh: [dyn]i64 = [];
                 for q in st.nh.iter() {
@@ -564,7 +565,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 st.nh = nh;
             }
         }
-        Ev.Drop(id, ok, oid, path, exit) => {
+        Ev.Drop(id, ok, oid, path, exit, _) => {
             if record {
                 var plan = PLAN_WHOLE;
                 var wb: [dyn]i64 = [];
@@ -615,6 +616,8 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 }
             }
         }
+        // (`Escape`'s warnings are SH5a2's, with the loans.)
+        _ => {}
     }
 }
 
@@ -1065,96 +1068,6 @@ pub fn number_exits(p: *Program) {
     }
 }
 
-/// `lt2u::fill_call_regions`' keys: each callee and type arguments of a
-/// call with an `Own` admission, and each function value admitted so. The
-/// regions themselves are SH5's (left out of the dump: its count only);
-/// the functions whose builder could read them are named pending.
-pub fn own_keys(p: *Program) -> [dyn]IdPair {
-    var keys: [dyn]IdPair = [];
-    if p.admitted.own.len() == 0 && p.admitted.own_values.len() == 0 {
-        return keys;
-    }
-    for f in 0..p.funcs.len {
-        var order: [dyn]i64 = [];
-        p.hir.pre_block(p.funcs[f].body, &order);
-        for e in order.iter() {
-            let e = *e;
-            if e < 0 {
-                continue;
-            }
-            var k = IdPair { a: -1, b: -1 };
-            match p.hir.exprs[e].kind {
-                ExprKind.Call(g, targs, _, c) => {
-                    if p.admitted.own_call(c) {
-                        k = IdPair { a: g, b: targs };
-                    }
-                }
-                ExprKind.FuncRef(g, targs) => {
-                    let q = IdPair { a: g, b: targs };
-                    if p.admitted.own_values.contains(&q) {
-                        k = q;
-                    }
-                }
-                _ => {}
-            }
-            if k.a < 0 {
-                continue;
-            }
-            var seen = false;
-            for x in keys.iter() {
-                if x.a == k.a && x.b == k.b {
-                    seen = true;
-                }
-            }
-            if !seen {
-                keys.push(k);
-            }
-        }
-    }
-    keys
-}
-
-/// Does function `f` use one of the keys: a call or function value of
-/// one, or is it an instance of one?
-pub fn uses_keys(p: *Program, f: i64, keys: []const IdPair) -> bool {
-    match p.funcs[f].inst {
-        Some(i) => {
-            for k in keys.iter() {
-                if k.a == i.tm && k.b == i.args {
-                    return true;
-                }
-            }
-        }
-        None => {}
-    }
-    var order: [dyn]i64 = [];
-    p.hir.pre_block(p.funcs[f].body, &order);
-    for e in order.iter() {
-        let e = *e;
-        if e < 0 {
-            continue;
-        }
-        match p.hir.exprs[e].kind {
-            ExprKind.Call(g, targs, _, _) => {
-                for k in keys.iter() {
-                    if k.a == g && k.b == targs {
-                        return true;
-                    }
-                }
-            }
-            ExprKind.FuncRef(g, targs) => {
-                for k in keys.iter() {
-                    if k.a == g && k.b == targs {
-                        return true;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
 /// Hook B to hook C (klc check.rs): `hoist_lends`, `number_exits`,
 /// `fill_call_regions`' keys, each function's graph and analysis, then the
 /// drops written into the tree. Each function left to a later step is
@@ -1169,8 +1082,9 @@ pub fn run(p: Program, regions: *i64) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
     number_exits(&q);
-    let keys = own_keys(&q);
-    *regions = *regions + keys.len;
+    // (lt2u.rs `fill_call_regions`: the regions of each call with an `Own`
+    // admission, SH5a1.)
+    *regions = *regions + instreg.fill_call_regions(&q);
     var bd = Bd.new(q);
     var all: [dyn]FnDrops = [];
     let nf = bd.p.funcs.len;
@@ -1179,11 +1093,8 @@ pub fn run(p: Program, regions: *i64) -> Program {
             continue;
         }
         bd.build(f);
-        if bd.pending.len == 0 && keys.len > 0 && uses_keys(&bd.p, f, keys[..]) {
-            bd.pending = format("sh5-own");
-        }
         if bd.pending.len > 0 {
-            if !cfg.QUIET {
+            if !graph.GQUIET {
                 os.eprint(format("pending F", f, " ", bd.pending, "\n"));
             }
             PENDED += 1;

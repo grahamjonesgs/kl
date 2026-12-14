@@ -738,6 +738,7 @@ pub fn collect(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptions
     regions.check_items(&g, &dl, diags);
     for k in dl.leaves.keys() {
         g.lt_two.insert(k);
+        g.lt_leaves.insert(k, hir.copy_leaves(dl.leaves.get(&k).unwrap()[..]));
     }
     var later: [dyn]LaterOne = [];
     signatures(&g, &rs, &dl, &later, diags);
