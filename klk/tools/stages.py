@@ -1875,7 +1875,10 @@ def test(a):
     return 1 if bad else 0
 
 
-KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()]
+# (sh4b6_kg_standin_d.kl: the stand-ins again, pending d, since
+# sh4b_kg_standin.kl pends nothing after SH4b3; SH4b6.)
+KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()] \
+    + [('klk/tools/stage-edge/sh4b6_kg_standin_d.kl', t) for t in TMAP.values()]
 
 
 def keepgoing(a):
