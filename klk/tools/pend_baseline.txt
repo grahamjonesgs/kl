@@ -3,7 +3,7 @@
 # (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input's count of its own
 # functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
 # the files the oracle writes; TARGET the program's target options (empty: its own).
-# Written by `oracle.py --pend-only --write-pend-baseline` (df3d6e8).
+# Written by `oracle.py --pend-only --write-pend-baseline` (25c70a9).
 d @/edge/mod_sh2b2_mf/main.kl| d=2
 d @/edge/mod_sh2b2_mf/other.kl| d=1
 d @/edge/rv4_g1_dyn_global_init.kl| d=2
@@ -40,14 +40,14 @@ d tests/fail/lt3b_m5_closure_global.kl| d=2
 d tests/fail/vareview_esc_e02.kl| d=1
 d tests/fail/yn_box_closure_help.kl| d=2
 d tests/hw/closures_irq.kl| d=3
-d tests/hw/closures_irq.kl|--target klausscpu-none d=3
+d tests/hw/closures_irq.kl|--target klausscpu-none d=4
 d tests/hw/closures_irq_lib.kl| d=7
-d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=7
+d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=8
 d tests/hw/dyn_switches.kl| d=3
 d tests/hw/viewadapters_every.kl| d=3
-d tests/hw/viewadapters_every.kl|--target klausscpu-none d=3
-d tests/run/closures_atomic.kl| d=5
-d tests/run/closures_every.kl| d=3
+d tests/hw/viewadapters_every.kl|--target klausscpu-none d=4
+d tests/run/closures_atomic.kl| d=2
+d tests/run/closures_every.kl| d=4
 d tests/run/closures_fn.kl| d=10
 d tests/run/closures_names/main.kl| d=7
 d tests/run/dyn_basic.kl| d=4
