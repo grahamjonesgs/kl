@@ -6993,6 +6993,14 @@ impl Bd {
     }
 
     fn call_shared_inner(var self, params: []const i64, ret: i64, args: []const i64, name: str, span: Span, sources: []const i64, shared: []const i64, callee: i64) -> i64 {
+        let ca = self.call_args_of(params, args, name, sources, shared, callee);
+        self.call_shared_rest(params, ret, args, name, span, callee, ca)
+    }
+
+    /// `call_shared_inner`'s arguments, each evaluated (the recursive part:
+    /// nested calls go through this frame, kept small; the rest is
+    /// `call_shared_rest`).
+    fn call_args_of(var self, params: []const i64, args: []const i64, name: str, sources: []const i64, shared: []const i64, callee: i64) -> CallArgs {
         let r5 = self.r5_next;
         self.r5_next = false;
         let own_targs = self.own_targs;
@@ -7123,6 +7131,26 @@ impl Bd {
             let a = *a;
             self.consume(a);
         }
+        CallArgs { r5: r5, own_targs: own_targs, creg: creg, clamp: clamp, views: views, from: from, held_from: held_from, aw_v: aw_v, aw_w: aw_w, hl_v: hl_v, hl_h: hl_h, av_i: av_i, av_v: av_v }
+    }
+
+    /// `call_shared_inner` after its arguments: not on the recursive path
+    /// (nested calls keep only `call_args_of`'s frame and the driver's).
+    fn call_shared_rest(var self, params: []const i64, ret: i64, args: []const i64, name: str, span: Span, callee: i64, ca: CallArgs) -> i64 {
+        var ca = ca;
+        let r5 = ca.r5;
+        let own_targs = ca.own_targs;
+        var creg = take(&ca.creg);
+        let clamp = ca.clamp;
+        var views = take(&ca.views);
+        var from = take(&ca.from);
+        var held_from = take(&ca.held_from);
+        var aw_v = take(&ca.aw_v);
+        var aw_w = take(&ca.aw_w);
+        var hl_v = take(&ca.hl_v);
+        var hl_h = take(&ca.hl_h);
+        var av_i = take(&ca.av_i);
+        var av_v = take(&ca.av_v);
         // Milestone LT1b-2 (R3): the split arguments.
         var lt_r: Option<hir.FnRegions> = None;
         if let Some(rg) = creg.clone() {
@@ -9513,3 +9541,20 @@ impl Bd {
 
 /// No builder inputs lines (`klk build`).
 pub var GQUIET: bool = false;
+
+/// What `call_args_of` hands `call_shared_rest`.
+struct CallArgs {
+    r5: bool,
+    own_targs: i64,
+    creg: Option<hir.FnRegions>,
+    clamp: bool,
+    views: [dyn]i64,
+    from: [dyn]i64,
+    held_from: [dyn]i64,
+    aw_v: [dyn]i64,
+    aw_w: [dyn]bool,
+    hl_v: [dyn]i64,
+    hl_h: [dyn]i64,
+    av_i: [dyn]i64,
+    av_v: [dyn]i64,
+}
