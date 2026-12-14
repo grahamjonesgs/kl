@@ -39,6 +39,7 @@ use instreg;
 use dumphir;
 use moves;
 use loans;
+use holders;
 use diag.{Diag};
 
 /// One `cfg` line of klc's section.
@@ -268,6 +269,24 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
         append(&out, "] ");
         dumphir.regions_text(&out, q.inst_regions.get(k).unwrap());
         append(&out, "\n");
+    }
+    if diags {
+        // own.rs's run on each function with a body (own::check).
+        for k in 0..q.funcs.len {
+            if q.funcs[k].bodiless() {
+                continue;
+            }
+            var ds: [dyn]Diag = [];
+            let g = holders.own_run(&q, k, &ds);
+            if g.len > 0 {
+                append(&out, "own-diags F", k, " pending ", g, "\n");
+                continue;
+            }
+            append(&out, "own-diags F", k, " ", ds.len, "\n");
+            for x in ds.iter() {
+                cfgdump.diag_lines(&out, x, "  ");
+            }
+        }
     }
     graph.GQUIET = true;
     var bd = Bd.new(q);

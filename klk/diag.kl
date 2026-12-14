@@ -256,19 +256,7 @@ impl Diags {
     }
 
     pub fn push(var self, d: Diag) {
-        // The prelude's items as users see them (milestone W): `$cmp.x` is
-        // `cmp.x`, `$prelude.X` is `X`.
-        var d = d;
-        if has_dollar(&d) {
-            d.msg = fix_shown(d.msg);
-            for i in 0..d.notes.len {
-                d.notes[i].msg = fix_shown(take(&d.notes[i].msg));
-            }
-            for i in 0..d.helps.len {
-                d.helps[i] = fix_shown(take(&d.helps[i]));
-            }
-        }
-        self.list.push(d);
+        self.list.push(shown_diag(d));
     }
 
     pub fn error(var self, span: Span, msg: String) {
@@ -311,6 +299,22 @@ impl Diags {
         }
         out
     }
+}
+
+/// A diagnostic as `Diags.push` keeps it: the prelude's items as users see
+/// them (milestone W): `$cmp.x` is `cmp.x`, `$prelude.X` is `X`.
+pub fn shown_diag(d: Diag) -> Diag {
+    var d = d;
+    if has_dollar(&d) {
+        d.msg = fix_shown(d.msg);
+        for i in 0..d.notes.len {
+            d.notes[i].msg = fix_shown(take(&d.notes[i].msg));
+        }
+        for i in 0..d.helps.len {
+            d.helps[i] = fix_shown(take(&d.helps[i]));
+        }
+    }
+    d
 }
 
 fn has_dollar(d: *const Diag) -> bool {
