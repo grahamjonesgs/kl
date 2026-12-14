@@ -1,0 +1,28 @@
+// (The SH4b4/5 built review's probe m13: its `intonly` mutant, an
+// indexed view taken as a variable, passed every other gate.)
+// `wait until` on conditions that read through a view: an element of a
+// slice, of a `[dyn]` and of a fixed array, beside a `shared` flag. Only
+// the fixed array's element counts as a variable an interrupt changes
+// (a shared wait); the slice's and `[dyn]`'s are reads through memory,
+// so those waits are plain polling loops (klc's `interrupt_only`).
+shared var flag: bool = false;
+shared var count: u32 = 0;
+
+every 1 ms {
+    flag = true;
+    count += 1;
+}
+
+fn main() {
+    var buf: [4]u32 = [1, 2, 3, 4];
+    let s = buf[..];
+    var d: [dyn]u32 = [];
+    d.push(7);
+    wait until s[0] == 1 && flag;
+    wait until d[0] == 7 && count > 2;
+    wait until buf[1] == 2 && count > 3;
+    print(count > 3, "\n");
+}
+
+// targets: x86 linux
+// out: true
