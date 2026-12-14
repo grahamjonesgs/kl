@@ -2443,6 +2443,21 @@ klc's D dumps alone (the checker still refuses these programs as `check SH4b`).
     leaves except `reg_wait`, whose `else` block recurses.
 - **Left as they were (later steps'):** `dumphir.kl`'s `?` for `Atomic` and the bridge's
   `unported_irq` (SH4b4/5); `pending … sh4b-dyn`, `shim` and `helper` (SH4b2).
+- **Gates** (klc-main-4051083):
+  - `stages.py lower`, targeted runs on SH4b1's binary, 0 differ in each:
+    - tests/hw: 34 compared, 32 byte-identical;
+    - the 104 machine-using programs of tests/run and examples: 96 of 101;
+    - stage-edge: 35 of 40.
+    The rest pended only as sh4b-dyn.
+  - The full run (corpus and guide) was made after SH4b2, on its binary, so it covers both steps
+    (§29). The reg, wait, atomic, critical, intrinsic and handler pendings and `pending main` are 0
+    there.
+  - `stages.py build --exe` at tests/hw: 58 of 62 are still refused by the checker (check SH4b 55,
+    check d 3). The 4 that build are identical as IR and as executables, so the machine's bare-metal
+    output is gated by the lower gate's byte identity.
+  - In a 1-in-16 build sample, the 2 programs that `lower sh4b` refused at main now build
+    byte-identical (IR 106 → 108, executables 105). 0 differ, and "klc refuses, klk builds" stays at 22.
+  - `klc test klk/main.kl`: 23 passed.
 
 ## 29. SH4b2 as built: `dyn` in mono and lowering (2026-12-14)
 
@@ -2475,3 +2490,20 @@ it gates on klc's C and D dumps alone; the checker still refuses `dyn` programs 
 - **Frames:** the checker's are unchanged. In the lowering, `ex_unsize` is 160 B, and `unsize` (728)
   and `dyn_call` (1,816) are reached through `Outlined`. `dyn_call` recurses through its arguments,
   so a chain of `dyn` calls nested in arguments holds 1,816 B per level. Mono's walk is iterative.
+- **stages.py mono:** mono_dyn.rs's `a \`box\` can't keep` (no note) is mono's own message now
+  (`mono_msg`). lt2u.rs's message of the same words, which notes where an admitted instance is made,
+  stays a later step's (SH5). The full run found 4 differences in tests/fail's lt2 box probes before
+  this; the targeted rerun of the 7 box probes shows 0 differ.
+- **Gates** (klc-main-4051083, the full runs under the lock, corpus and guide, unscrambled and
+  seeds 1,2):
+  - `stages.py lower`: 6,183 programs × targets, 4,283 compared, **4,283 byte-identical, 0 differ,
+    0 pending of any kind**, 163,269 functions lowered. (§23 had 928 functions, 126 mains, 143 shims
+    and 12 helpers pending.) The 1 klc build failure is tests/fail/lib_baremetal.kl, which klc
+    refuses (`--lib` at bare metal).
+  - `stages.py mono`: 6,180 programs × targets, ok 4,426, D equal 4,306. The 4 differences were the
+    box probes above, now 0. No `pending program sh4b-dyn` is left; there were 245 jobs.
+  - Targeted runs: all 77 `dyn` programs of tests/run, tests/hw and examples, lower 76/76 identical
+    and mono 76 ok; stage-edge and tests/hw, mono 82 ok and lower 74/74 identical.
+  - A 1-in-16 `build --exe --bparts` sample: 108 IR identical and 105 executables identical, 0
+    differ. The checker still refuses `dyn` programs (SH4b3).
+  - `klc test klk/main.kl`: 23 passed.

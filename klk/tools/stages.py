@@ -1195,6 +1195,17 @@ MONO_PENDING_FN = re.compile(r'^pending F(\d+) (\S+)$')
 DYN_FEATURE = re.compile(rb'\((Unsize|DynCall) |^vtable |:\S*dyn |DynPtr', re.M)
 
 
+def mono_msg(x):
+    """Is diagnostic entry `x` one mono pushes (SH3c's, and since SH4b2
+    mono_dyn.rs `no_view_boxed`'s `a `box` can't keep`, which has no note;
+    lt2u.rs's of the same words, an admitted instance's, notes where the
+    instance is made: SH5's)?"""
+    msg = entry_msg(x)[1]
+    if SH3C_MSG.search(msg):
+        return True
+    return msg.startswith("a `box` can't keep") and 'is made here' not in x
+
+
 def diag_entries(lines):
     """`diag` lines with their `  note`/`  help` lines, one string each."""
     out = []
@@ -1441,7 +1452,7 @@ def mono(a):
             allk = dump_diags(dt)
             m = re.search(r'^at-hook diagnostics (\d+)$', dt, re.M) if rd == 0 else None
             ref = allk[n_c:int(m.group(1))] if m else allk[n_c:]
-            later = [x for x in ref if entry_msg(x)[0] == 'error' and not SH3C_MSG.search(entry_msg(x)[1])]
+            later = [x for x in ref if entry_msg(x)[0] == 'error' and not mono_msg(x)]
             if later:
                 # (A later step's refusal: klk's own messages are the
                 # SH3c ones klc pushed before it, and nothing more is
