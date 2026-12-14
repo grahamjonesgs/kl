@@ -500,9 +500,6 @@ fn stage(args: []const str) {
                 append(&e, "\n");
             }
         }
-        for f in r.pend_fns.iter() {
-            append(&e, "pending F", *f, " ", r.pending, "\n");
-        }
         if r.pending.len > 0 {
             append(&e, "pending program ", r.pending, "\n");
         }

@@ -4,9 +4,10 @@
 //! then the drops (SH3b), mono (SH3c) and the lowering (SH3d), to LLVM IR.
 //!
 //! What klk doesn't do yet is refused, never guessed: a function the
-//! checker left pending (its step: `c`, `d`, `SH4b`), a part of check.rs
+//! checker left pending (its step: `b2`, `d`), a part of check.rs
 //! between hooks A and B that isn't ported (below), and anything a later
-//! stage leaves pending (`sh5-*`, `sh4b-*`). A refusal prints
+//! stage leaves pending (`sh5-*`, mono's `sh2d-expansion`, the lowering's
+//! `stand-in`). Nothing is SH4b's since SH4b6. A refusal prints
 //! `klk build: pending STAGE REASON (N)` lines on stderr and exits 3, and
 //! no IR is written. klc's checks between hooks A and B that only refuse
 //! programs (SH5's view rules, `contexts`, `linux_library_uses`,
@@ -1057,7 +1058,8 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     }
     let ir = lower.lower(r.prog, csrc, target, m, test, stand_ins);
     if lower.PENDED > before {
-        why.add("lower", "sh4b");
+        // (Only the stand-ins pend in the lowering since SH4b2: SH4b6.)
+        why.add("lower", "stand-in");
     }
     if why.any() {
         // (`--keep-going` ends here too: a report, no IR.)

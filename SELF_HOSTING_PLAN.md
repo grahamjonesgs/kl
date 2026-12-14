@@ -3834,3 +3834,59 @@ sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for 
   --dumps` and `--all` hold (comparisons 1–3, --checked with 0 allocations outstanding, -O0, test,
   dumps B/C/D). `build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ,
   B parts 0 differ. keepgoing: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
+
+## 36. SH4b6 as built: the join (2026-12-14)
+
+Branch `sh4b6` from main 4dd627d. The design's last row (sh4-design.md §2.2, §2.4): pipeline's SH4b
+refusals go, `--bparts` gets the machine's and the trait objects' words, a full `build --exe`, and
+BUILD_FLOOR raised. Decided by Claude, for Graham to review:
+- **What was left of SH4b's refusals, and which way each went.** Nothing in klk pended SH4b any
+  more (SH4b3 and sh4b4-fix took the last of the checker's; the integ-sh4 oracle: hir pending d
+  138, SH4b 0). So:
+  - *removed (dead):* lower.kl's `hpend` and `pending helper` (no setter since SH4b2); mono.kl's
+    per-function `pend` (`sh4b-dyn`), `pend_fns` and `pend_seen` (no caller since SH4b2), and
+    main.kl's `pending F<id>` lines for `stage mono`;
+  - *kept, generic, relabelled:* the lowering's refusal is now `lower stand-in` (was `lower
+    sh4b`): only `klk build`'s stand-ins (functions the checker left pending d or b2, reached)
+    pend there, and that path must stay. `pending program` in mono stays for `sh2d-expansion`
+    (klk build's instance cap). The bridge's `check STEP` and `check global-STEP` stay for d and
+    b2. check.kl's `step_rank` still lists "SH4b" (a rank, with no emitter); it was left so that
+    check.kl, and with it the full oracle, is untouched;
+  - *fail-closed asserts:* stages.py's `lower` and `mono` gates (from klc's dumps) now fail on
+    any `pending` line. The IR must be klc's byte for byte, with no pending rules. Mono's by-key
+    comparison for `sh4b-dyn` (`keyed`, `keyed_name`, `canon_ids`, `mono_tables`, `paren_at`,
+    `dyn_made`, `DYN_FEATURE`) is removed. The pending-line rules stay only in `stages.py ir
+    --dump --err`, an offline tool.
+- **`--bparts`** now also compares hook B's `reg`, `handler` and `vtable` lines (the coordinator's
+  "regs, handlers, vtables"; those are the dump's words). At B, `vtable` lines are empty on both
+  sides, because klc makes the tables in mono. They are compared at D by `stages.py mono`, and in
+  the IR by `build`. The word is there so that a B vtable could never go unseen.
+- **keepgoing:** stage-edge/sh4b_kg_standin.kl pends nothing since SH4b3, so keepgoing no longer
+  exercised a stand-in. A new probe, stage-edge/sh4b6_kg_standin_d.kl, has the same shapes: named
+  like intrinsics, an aggregate, never returning, a value, a vtable slot. Each calls `K`, a
+  top-level variable whose value is a closure, which klk's checker leaves pending d
+  (`closure_expr`). It gives exit 3 with `check global-d (1), check d (5), reached d (4), lower
+  stand-in (1)` on all three targets.
+- **The t89 family** (the oracle mutants where klk pended a global SH4b at a dyn-signature call:
+  tests_fail_lts_dyn_param_free_kl_i0_t89, tests_fail_lt2u_b08_core08_box_dyn_of_owner_kl_6_d93,
+  tests_run_dyn_coerce_kl_11_s204) are equal since SH4b3, with nothing pending. The mutant sample
+  no longer draws them, so d93 and s204 were regenerated from their names. t89 is an insertion
+  that needs the old sample's random state, so it is written by its shape: a top-level `let k =
+  shw(&s);` with `s` unknown, `shw` taking `*const dyn Show`. All three are edge files now
+  (edge.py `SH4B6_T89`), equal at the hir form (277 functions the same).
+- **Gates** (klk from 194b74c; klk's source is unchanged after it; klc-main-4051083):
+  - `stages.py build --exe --bparts --guide`, every job: 6,208 jobs, IR byte-identical 4,009,
+    **differ 0, B parts differ 0** (with the new words), klk failed 0. Executables: 3,903
+    identical, 0 differ, both fail 37, IR only (--checked) 69. Refused 285, first reason:
+    sh5-f8 129, sh5-own 96, sh5-r9 45, check d 9, check global-d 6. **check SH4b, global-SH4b,
+    lower sh4b and mono sh4b-dyn: 0.** "klc refuses, klk builds" 787 (SH5's).
+    BUILD_FLOOR: 2,102 / 2,141 → 4,009 identical, 285 + 3 refused (the new keepgoing probe's
+    three jobs, added after the run read its corpus).
+  - `stages.py lower --guide`: 4,311 compared, all byte-identical, 0 differ, 164,619 functions
+    lowered, **0 pending**. 1 klc build failure (tests/fail/lib_baremetal.kl, refused as it should
+    be, as before).
+  - `stages.py mono --guide`: ok 4,458, 0 differ, no pending (D equal 4,334).
+  - `stages.py fail`: 4,468 jobs, 0 new, 0 no longer seen, 0 wrong.
+  - `fixedpoint.sh --quick --dumps`: holds. keepgoing: 7 runs, 0 wrong. `klc test klk/main.kl`:
+    25 passed.
+  - No full oracle: check.kl is unchanged.
