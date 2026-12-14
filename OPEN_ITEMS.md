@@ -3445,7 +3445,16 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   index is 0", in `Loans::run`'s LT1+ T6 rewrite (`self.loans[l]` for a found error's loan;
   `check_one_in` → `Loans::run`). The VB built review's verify2 saw this probe refused ("klc can't
   tell what this `L` holds"), so the panic came later. Probe
-  ~/.cache/kl-sh5-corpus/probes/4a0704bab1337737/r5.kl. Not fixed; for a KF stream.
+  ~/.cache/kl-sh5-corpus/probes/4a0704bab1337737/r5.kl. **Fixed by KF5** (main 132c2a1; below).
+- **klc's "give them" help names `Self` among a trait method's type arguments after a nested
+  method call** (found by SH5a0's verdict form; sh5a0-fix): traits.rs sets `method_own` for the
+  call's `generic_args` and clears it after, but the arguments are checked inside, so a method
+  call in an argument (`(0..3).map(|x| (0..x).rev().collect())`) clears it for the outer call:
+  generic.rs `settle` then lists `<Self, B, F>` and three `TYPE`s for `Iterator.map`, where the
+  call takes `.<B, F>` (as it says without the nested call). Fix: save and restore `method_own`
+  around the nested call (a stack). klk keeps the right text; klk/tools/sh5-known.txt lists the
+  difference. Probe ~/.cache/kl-sh5-corpus/probes/f1ff5bc792254d0b/z50.kl. Not fixed; for a KF
+  stream.
 
 ### Fixed during self-hosting (KF1)
 
@@ -4023,6 +4032,13 @@ verdict is the same, only the text of a note changed.
   - **the review** (~/.cache/kl-sh5b1-review/review.md): approve, 0 BLOCKER, 1 MAJOR (3 of 20 mutants accepted programs klc refuses and passed every gate: the reviewer's p43–p45 are now tests/fail/viewparams_*), 2 MINOR (klc's HashMap order: KF6; the deepest recursion on a 6,000-long method chain 8.4 → 10.9 MB, fine at the default), 5 NIT; the port one for one with klc's, 67 of 70 probes byte-identical (3 expected pends);
   - **the gates**: full oracle exit 0 (926,625 functions the same, 0 pending wrongly); `stages.py build --every 1`: 3,247 IR identical, 0 differ, **0 false refusals**; `fail` 4,570 jobs, 0 wrong; fixedpoint `--quick --dumps` holds; bparts 206/203; keepgoing 0 wrong; klc's release suite (KF6) 406 + 15,929;
   - **decided by Claude, for Graham** (§39): skip these passes when any function pends (the program exits 3); `stmt_lo` not recorded; `owner_impls` in first-seen order (klc too since KF6); `closure_helps`' `all_written` flag; the size (3,950 lines, past the ~2,500 report point).
+
+- **d1fix merged 2026-12-15: closures in array lengths** (main fast-forwarded to d1fix b0efc34): klc's `array_len` checks each length with a fresh FnChecker, so a closure inside an array length becomes a function `.{closure#0}`; klk pended any closure with an empty key, never made it, and every later function id shifted (found by the SH5b-1 review's probes d1_arraylen/d1_generic_arraylen, the only full-oracle differences on main). check.kl now makes an array length's closures (`in_len`, `array_len_ck`), carries signature-length closures from names through `Pre`, and keys a pending function's array-length closures as klc does. hirform.py pairs same-named closures in id order (**decided by Claude, for Graham**). 10 `d1fix_*` edge files. Gates: full oracle `--coverage-exit` exit 0 (59,913 comparisons, 0 differ; hir 940,288 functions the same; ratchet c 0, d 71); `fail` 0 wrong; fixedpoint `--quick --dumps` holds; keepgoing 0 wrong; frames unchanged.
+
+- **SH5a0 merged 2026-12-15: the SH5 harness** (main merged sh5a0-fix 02b13e0; SELF_HOSTING_PLAN §41): klc's hidden `--sh5` section of the raw dumps (no IR or diagnostics change: cmp 18,105 builds 0 differ; klc's suite); klk/tools/sh5.py's `own`, `views` and `verdict` forms over a 36,914-probe corpus plus the repo (43,130 jobs; shared cache ~/.cache/kl-sh5-corpus/, newest complete picked); `klk check` (never exits 0 until SH5h); KNOWN, the R3 floors and **klk/tools/sh5-ratchet.txt** (every refused-by-both job and every excused front-end diagnostic listed, checked on every run, samples included; job counts per directory); `pending-item`/`pending-pass` lines checked against real items and klc's tags; the klk misses it found (closures in top-level `var`s and handlers; contexts through handler closures; two message texts):
+  - **the built review and two fix checks** (~/.cache/kl-sh5a0-review/review.md): 1 BLOCKER (the forms dropped jobs silently from any other checkout: all 6,205 repo jobs vanished, exit 0), 2 MAJOR (the own form had no ratchet; any pending line excused every missing error), 6 MINOR, 4 NIT; first fix check: 3 new MINORs (klk could pend its way out of refusing on samples; a short checkout passed; `item_ok` too loose; unbacked pass pends); second: G1 (`sh5b-skipped` excused unlisted errors). All fixed; every mutant of the three rounds caught (accept, drop, pendown2/3, dropctx/2, sh5bkeep/2, ownsilent, BUILT moves, short checkout, cut corpus);
+  - **the gates**: the verdict form over the whole corpus from a `git archive` copy: 43,130 judged, **UNSOUND 0**, 9,207 equal, refused by both 4,484 (all listed), front-end pending 0; full oracle exit 0 (59,933 comparisons, 0 differ); `fail` 0 wrong; fixedpoint `--quick --dumps` holds;
+  - **decided by Claude, for Graham** (§41: decisions 1–18): see DECISIONS_FOR_GRAHAM.md.
 
 ## 2. Open: the language
 

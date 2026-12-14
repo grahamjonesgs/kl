@@ -1,0 +1,9 @@
+// handler: closure that waits / uses a fn value
+shared var ticks: u32 = 0;
+fn alloc_it() -> i64 { format("x").len }
+every 1 ms {
+    let f: fn() -> i64 = alloc_it;
+    let c = || f();
+    ticks += c() as u32;
+}
+fn main() { while ticks < 2 {} print("ok\n"); }

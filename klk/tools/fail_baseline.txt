@@ -108,9 +108,9 @@ builds tests/fail/hashmap_keys_then_remove.kl|--target x86_64-linux  # cannot le
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-none  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target x86_64-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
-builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-linux  # klc can't tell what this `L` holds here: copy the struct into a local first
-builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-none  # klc can't tell what this `L` holds here: copy the struct into a local first
-builds tests/fail/held_unknown_no_loan.kl|--target x86_64-linux  # klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-linux  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-none  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target x86_64-linux  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
 builds tests/fail/hide_cycle.kl|--target klausscpu-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target klausscpu-none  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target x86_64-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
@@ -1086,6 +1086,9 @@ builds tests/fail/lt3b_m3_struct_parts.kl|--target x86_64-linux  # [SH5: a check
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target klausscpu-linux  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target klausscpu-none  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target x86_64-linux  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
+builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target klausscpu-linux  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target klausscpu-none  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target x86_64-linux  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
@@ -2255,33 +2258,33 @@ pends tests/fail/lt2u_f8a17_tuple_f8_in_template.kl|--target x86_64-linux  # pen
 pends tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
 pends tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `s` is dropped here, at the end of its block, while a view of it is in use
-pends tests/fail/lt2u_r9h_g1_template_string.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2u_r9h_g1_template_string.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2u_r9h_g1_template_string.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2u_r9h_g3_template_str.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2u_r9h_g3_template_str.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2u_r9h_g3_template_str.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2u_s12_for_view_array.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: can't store this str in an array's element: it views a String's bytes, which may not live as long
-pends tests/fail/lt2u_s12_for_view_array.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: can't store this str in an array's element: it views a String's bytes, which may not live as long
-pends tests/fail/lt2u_s12_for_view_array.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: can't store this str in an array's element: it views a String's bytes, which may not live as long
-pends tests/fail/lt2u_w03_generic_method.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `self.a`: it is reached through `self`, a view
-pends tests/fail/lt2u_w03_generic_method.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this T out of `self.a`: it is reached through `self`, a view
-pends tests/fail/lt2u_w03_generic_method.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `self.a`: it is reached through `self`, a view
-pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_m_enum_r9.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
-pends tests/fail/lt2w_r9h_m_enum_r9.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
-pends tests/fail/lt2w_r9h_m_enum_r9.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
-pends tests/fail/lt2w_r9h_o_maxbykey.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_o_maxbykey.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_o_maxbykey.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
-pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
+pends tests/fail/lt2u_r9h_g1_template_string.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2u_r9h_g1_template_string.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2u_r9h_g1_template_string.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2u_r9h_g3_template_str.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2u_r9h_g3_template_str.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2u_r9h_g3_template_str.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2u_s12_for_view_array.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: can't store this str in an array's element: it views a String's bytes, which may not live as long
+pends tests/fail/lt2u_s12_for_view_array.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: can't store this str in an array's element: it views a String's bytes, which may not live as long
+pends tests/fail/lt2u_s12_for_view_array.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: can't store this str in an array's element: it views a String's bytes, which may not live as long
+pends tests/fail/lt2u_w03_generic_method.kl|--target klausscpu-linux  # pending drops sh5-own (1); klc: cannot move this T out of `self.a`: it is reached through `self`, a view
+pends tests/fail/lt2u_w03_generic_method.kl|--target klausscpu-none  # pending drops sh5-own (1); klc: cannot move this T out of `self.a`: it is reached through `self`, a view
+pends tests/fail/lt2u_w03_generic_method.kl|--target x86_64-linux  # pending drops sh5-own (1); klc: cannot move this T out of `self.a`: it is reached through `self`, a view
+pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_fr2_n02_help_copy_dyn.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_m_enum_r9.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
+pends tests/fail/lt2w_r9h_m_enum_r9.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
+pends tests/fail/lt2w_r9h_m_enum_r9.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
+pends tests/fail/lt2w_r9h_o_maxbykey.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_o_maxbykey.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_o_maxbykey.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_r_capture_assign.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
+pends tests/fail/lt2w_r9h_s_skipwhile_field.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
 pends tests/fail/lt2x_c03_for_ref.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs L
 pends tests/fail/lt2x_c03_for_ref.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs L
 pends tests/fail/lt2x_c03_for_ref.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs L
@@ -2330,9 +2333,6 @@ pends tests/fail/lt2x_v1_id_dynstr.kl|--target x86_64-linux  # pending drops sh5
 pends tests/fail/lt2x_v3_bodyview_global.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs L
 pends tests/fail/lt2x_v3_bodyview_global.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs L
 pends tests/fail/lt2x_v3_bodyview_global.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: `ws` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs L
-pends tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
-pends tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
-pends tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 pends tests/fail/lts_fix2_f26_vs_elem.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: can't copy `*a[..]` out of a read-only view: it holds a writable view
 pends tests/fail/lts_fix2_f26_vs_elem.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: can't copy `*a[..]` out of a read-only view: it holds a writable view
 pends tests/fail/lts_fix2_f26_vs_elem.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: can't copy `*a[..]` out of a read-only view: it holds a writable view
@@ -2396,123 +2396,123 @@ pends tests/fail/nested_guard.kl|--target x86_64-linux  # pending drops sh5-grap
 pends tests/fail/option_moves.kl|--target klausscpu-linux  # pending drops sh5-graph-error (3); klc: `o.Some.0` is moved here after it was moved
 pends tests/fail/option_moves.kl|--target klausscpu-none  # pending drops sh5-graph-error (3); klc: `o.Some.0` is moved here after it was moved
 pends tests/fail/option_moves.kl|--target x86_64-linux  # pending drops sh5-graph-error (3); klc: `o.Some.0` is moved here after it was moved
-pends tests/fail/r9h_array_elem.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
-pends tests/fail/r9h_array_elem.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
-pends tests/fail/r9h_array_elem.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
-pends tests/fail/r9h_array_item.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this [2]String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_array_item.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this [2]String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_array_item.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this [2]String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_array_lit.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_array_lit.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_array_lit.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_assign_capture.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_assign_capture.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_assign_capture.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_box_item.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this box B out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_box_item.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this box B out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_box_item.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this box B out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_byval_arg.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_byval_arg.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_byval_arg.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_drop_twice.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this D out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_drop_twice.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this D out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_drop_twice.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this D out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_dyn_elem.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
-pends tests/fail/r9h_dyn_elem.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
-pends tests/fail/r9h_dyn_elem.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
-pends tests/fail/r9h_enumerate.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
-pends tests/fail/r9h_enumerate.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
-pends tests/fail/r9h_enumerate.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
-pends tests/fail/r9h_field_string.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
-pends tests/fail/r9h_field_string.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
-pends tests/fail/r9h_field_string.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
-pends tests/fail/r9h_forget.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_forget.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_forget.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_generic_i64.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_generic_i64.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_generic_i64.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_generic_string.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_generic_string.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_generic_string.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this T out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_if_value.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_if_value.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_if_value.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_inspect.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_inspect.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_inspect.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_iterator_item.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this Cnt out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_iterator_item.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this Cnt out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_iterator_item.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this Cnt out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_key_string.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_key_string.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_key_string.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_max_by.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**a`: it is reached through `a`, a view
-pends tests/fail/r9h_max_by.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**a`: it is reached through `a`, a view
-pends tests/fail/r9h_max_by.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**a`: it is reached through `a`, a view
-pends tests/fail/r9h_max_by_key.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_max_by_key.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_max_by_key.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_min_by.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**b`: it is reached through `b`, a view
-pends tests/fail/r9h_min_by.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**b`: it is reached through `b`, a view
-pends tests/fail/r9h_min_by.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**b`: it is reached through `b`, a view
-pends tests/fail/r9h_min_by_key_dyn.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_min_by_key_dyn.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_min_by_key_dyn.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_n03_dyn_double_free.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_n03_dyn_double_free.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_n03_dyn_double_free.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_n06_string_find.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_n06_string_find.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_n06_string_find.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_option_item.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this Option<String> out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_option_item.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this Option<String> out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_option_item.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this Option<String> out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_partition.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_partition.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_partition.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_push_capture.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_push_capture.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_push_capture.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_return_key.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_return_key.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_return_key.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_rfind.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_rfind.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_rfind.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_skip_while.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_skip_while.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_skip_while.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_some.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_some.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_some.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_stmt.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_stmt.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_stmt.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_struct_item.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this P out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_struct_item.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this P out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_struct_item.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this P out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_struct_lit.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_struct_lit.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_struct_lit.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_take_while.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_take_while.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_take_while.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_tuple.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_tuple.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_tuple.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_tuple_part.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).0`: it is reached through `x`, a view
-pends tests/fail/r9h_tuple_part.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).0`: it is reached through `x`, a view
-pends tests/fail/r9h_tuple_part.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**x).0`: it is reached through `x`, a view
-pends tests/fail/r9h_va_writing.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_va_writing.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_va_writing.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
-pends tests/fail/r9h_viewstruct_field.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**r).name`: it is reached through `r`, a view
-pends tests/fail/r9h_viewstruct_field.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**r).name`: it is reached through `r`, a view
-pends tests/fail/r9h_viewstruct_field.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `(**r).name`: it is reached through `r`, a view
-pends tests/fail/r9h_zip.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).0`: it is reached through `p`, a view
-pends tests/fail/r9h_zip.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).0`: it is reached through `p`, a view
-pends tests/fail/r9h_zip.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move this String out of `*(*p).0`: it is reached through `p`, a view
+pends tests/fail/r9h_array_elem.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
+pends tests/fail/r9h_array_elem.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
+pends tests/fail/r9h_array_elem.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
+pends tests/fail/r9h_array_item.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this [2]String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_array_item.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this [2]String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_array_item.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this [2]String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_array_lit.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_array_lit.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_array_lit.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_assign_capture.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_assign_capture.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_assign_capture.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_box_item.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this box B out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_box_item.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this box B out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_box_item.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this box B out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_byval_arg.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_byval_arg.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_byval_arg.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_drop_twice.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this D out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_drop_twice.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this D out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_drop_twice.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this D out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_dyn_elem.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
+pends tests/fail/r9h_dyn_elem.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
+pends tests/fail/r9h_dyn_elem.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**x)[..]`: it is reached through `x`, a view
+pends tests/fail/r9h_enumerate.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
+pends tests/fail/r9h_enumerate.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
+pends tests/fail/r9h_enumerate.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `*(*p).1`: it is reached through `p`, a view
+pends tests/fail/r9h_field_string.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
+pends tests/fail/r9h_field_string.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
+pends tests/fail/r9h_field_string.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**x).name`: it is reached through `x`, a view
+pends tests/fail/r9h_forget.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_forget.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_forget.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_generic_i64.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_generic_i64.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_generic_i64.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_generic_string.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_generic_string.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_generic_string.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this T out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_if_value.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_if_value.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_if_value.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_inspect.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_inspect.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_inspect.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_iterator_item.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this Cnt out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_iterator_item.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this Cnt out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_iterator_item.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this Cnt out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_key_string.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_key_string.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_key_string.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_max_by.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**a`: it is reached through `a`, a view
+pends tests/fail/r9h_max_by.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**a`: it is reached through `a`, a view
+pends tests/fail/r9h_max_by.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**a`: it is reached through `a`, a view
+pends tests/fail/r9h_max_by_key.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_max_by_key.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_max_by_key.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_min_by.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**b`: it is reached through `b`, a view
+pends tests/fail/r9h_min_by.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**b`: it is reached through `b`, a view
+pends tests/fail/r9h_min_by.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**b`: it is reached through `b`, a view
+pends tests/fail/r9h_min_by_key_dyn.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_min_by_key_dyn.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_min_by_key_dyn.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_n03_dyn_double_free.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_n03_dyn_double_free.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_n03_dyn_double_free.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_n06_string_find.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_n06_string_find.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_n06_string_find.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_option_item.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this Option<String> out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_option_item.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this Option<String> out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_option_item.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this Option<String> out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_partition.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_partition.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_partition.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_push_capture.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_push_capture.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_push_capture.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_return_key.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_return_key.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_return_key.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_rfind.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_rfind.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_rfind.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_skip_while.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_skip_while.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_skip_while.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_some.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_some.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_some.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_stmt.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_stmt.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_stmt.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_struct_item.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this P out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_struct_item.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this P out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_struct_item.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this P out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_struct_lit.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_struct_lit.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_struct_lit.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_take_while.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_take_while.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_take_while.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_tuple.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_tuple.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_tuple.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_tuple_part.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**x).0`: it is reached through `x`, a view
+pends tests/fail/r9h_tuple_part.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**x).0`: it is reached through `x`, a view
+pends tests/fail/r9h_tuple_part.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**x).0`: it is reached through `x`, a view
+pends tests/fail/r9h_va_writing.kl|--target klausscpu-linux  # pending check d (7); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_va_writing.kl|--target klausscpu-none  # pending check d (7); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_va_writing.kl|--target x86_64-linux  # pending check d (7); klc: cannot move this [dyn]i64 out of `**x`: it is reached through `x`, a view
+pends tests/fail/r9h_viewstruct_field.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `(**r).name`: it is reached through `r`, a view
+pends tests/fail/r9h_viewstruct_field.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `(**r).name`: it is reached through `r`, a view
+pends tests/fail/r9h_viewstruct_field.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `(**r).name`: it is reached through `r`, a view
+pends tests/fail/r9h_zip.kl|--target klausscpu-linux  # pending check d (6); klc: cannot move this String out of `*(*p).0`: it is reached through `p`, a view
+pends tests/fail/r9h_zip.kl|--target klausscpu-none  # pending check d (6); klc: cannot move this String out of `*(*p).0`: it is reached through `p`, a view
+pends tests/fail/r9h_zip.kl|--target x86_64-linux  # pending check d (6); klc: cannot move this String out of `*(*p).0`: it is reached through `p`, a view
 pends tests/fail/review2_gd3.kl|--target klausscpu-linux  # pending drops sh5-graph-error (1); klc: cannot move `x` in a `match` guard
 pends tests/fail/review2_gd3.kl|--target klausscpu-none  # pending drops sh5-graph-error (1); klc: cannot move `x` in a `match` guard
 pends tests/fail/review2_gd3.kl|--target x86_64-linux  # pending drops sh5-graph-error (1); klc: cannot move `x` in a `match` guard

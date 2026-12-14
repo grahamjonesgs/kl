@@ -1,0 +1,12 @@
+var G: [dyn]i64 = [];
+var T: i64 = 0;
+every 1 ms {
+    G.retain(|x| *x > 0);
+    G[0] = 3;
+    T += 1;
+}
+fn main() {
+    append(&G, 1, 2);
+    while T < 3 { append(&G, 5); }
+    print(G.len, "\n");
+}

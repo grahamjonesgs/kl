@@ -1,0 +1,4 @@
+fn once<R, F: FnOnce() -> R>(f: F) -> R { f() }
+let X: i64 = (|| 3)();
+let Y: i64 = once(|| 4);
+fn main() { print(X, Y, "\n"); }

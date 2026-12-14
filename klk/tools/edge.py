@@ -552,6 +552,27 @@ SH4B6_T89 = {
 }
 FILES.update(SH4B6_T89)
 
+# d1fix: closures in array lengths. klc's `array_len` checks a length with
+# a FnChecker of its own, so its closures are functions keyed
+# `.{closure#0}`; klk pended them, and its functions' ids after them
+# differed. The SH5b-1 review's probes d1_arraylen.kl and
+# d1_generic_arraylen.kl (Decision 1), a checked function's lengths, and a
+# pending function's (the source walk); signatures', top-level variables',
+# handlers', a generic function's and a local-reading length's.
+D1FIX = {
+    'd1fix_arraylen.kl': '// Decision 1: an unreached method whose array length pends (a closure in\n// a constant expression) and a V-a error in main.\nstruct Holder<F> {\n    f: F,\n}\n\nfn keep<F: FnMut(i64)>(f: F) -> Holder<F> {\n    let b = alloc(F);\n    free(b);\n    Holder { f: f }\n}\n\nstruct S {\n    a: i64,\n}\n\nimpl S {\n    fn unused(self) -> i64 {\n        let a: [3]i64 = [1, 2, 3];\n        var n = 0;\n        for x in a.iter() {\n            n += *x;\n        }\n        let z: [(|| 3)()]i64 = [0, 0, 0];\n        n\n    }\n}\n\nfn main() {\n    var total = 0;\n    var c = |x: i64| total += x;\n    let h = keep(c);\n    print(total, "\\n");\n}\n',
+    'd1fix_generic_arraylen.kl': '// Decision 1: an uninstantiated generic function whose array length pends\n// (a closure in a constant expression) and a V-a error in main.\nstruct Holder<F> {\n    f: F,\n}\n\nfn keep<F: FnMut(i64)>(f: F) -> Holder<F> {\n    let b = alloc(F);\n    free(b);\n    Holder { f: f }\n}\n\nfn unused<T>(t: T) -> i64 {\n    let z: [(|| 3)()]i64 = [0, 0, 0];\n    z[0]\n}\n\nfn main() {\n    var total = 0;\n    var c = |x: i64| total += x;\n    let h = keep(c);\n    print(total, "\\n");\n}\n',
+    'd1fix_len_ok.kl': '// d1fix: closures in array lengths in a checked function (klc makes each\n// one\'s body, `.{closure#0}`, then refuses the length), and the function\'s\n// own closures numbered after them.\nfn g() -> i64 {\n    let a: [(|| 2)()]i64 = [0, 0];\n    let b = [1; (|| 3)()];\n    let c = [1, 2] as [(|| (|| 2)())()]i64;\n    let d = |y: i64| y * 2;\n    d(a.len + b.len + c.len)\n}\n\nfn main() {\n    let e = |y: i64| y + 1;\n    print(g(), e(1), "\\n");\n}\n',
+    'd1fix_pend_len.kl': '// d1fix: a function that pends d (it calls `K`, a top-level variable\n// whose value is a closure) with closures in array lengths: a `let`\'s\n// type, a cast\'s, a repeat count, and its own closures after them.\nvar K: fn(i64) -> i64 = |x: i64| x + 1;\n\nfn f() -> i64 {\n    let a: [(|| 2)()]i64 = [0, 0];\n    let b = [K(1); (|| 3)()];\n    let c = |y: i64| y * 2;\n    c(a.len + b.len)\n}\n\nfn main() {\n    let d = |y: i64| y + 1;\n    print(f(), d(1), "\\n");\n}\n',
+    'd1fix_sig2.kl': '// d1fix: closures in signatures\' array lengths (the names step\'s, len_hook:\n// klc makes them before any body\'s).\nstruct W { a: i64 }\nimpl W { fn m(self, b: [(|| 3)()]u8) -> i64 { let c = |y: i64| y; c(1) } }\nfn f(a: [(|| 2)()]i64, b: [(|| (|| 1)())()]i64) -> [(|| 2)()]i64 { a }\nfn main() { let d = |y: i64| y; print(d(1), "\\n"); }\n',
+    'd1fix_glob.kl': '// d1fix: closures in top-level variables\' array lengths (a written type,\n// a repeat count).\nlet G: [(|| 2)()]i64 = [1, 2];\nvar H = [0; (|| 2)()];\nfn main() { let d = |y: i64| y; print(d(1), G[0], H[0], "\\n"); }\n',
+    'd1fix_generic.kl': '// d1fix: closures in array lengths in a generic function (a repeat count,\n// `alloc`\'s type) and in a tuple type in a method.\nfn f<T>(t: T) -> i64 { let z = [t; (|| 2)()]; let w = alloc([(|| 3)()]i64); 0 }\nstruct P { x: i64 }\nimpl P { fn m(self) -> i64 { let q: (i64, [(|| 4)()]i64) = (1, [0; 4]); q.0 } }\nfn main() { let d = |y: i64| y; print(d(1), f(1), "\\n"); }\n',
+    'd1fix_local.kl': '// d1fix: a closure in a `let` type\'s length that reads a local: klc\'s\n// `array_len` doesn\'t see it (`{error}`), but makes the closure.\nfn main() { let n = 2; let z: [(|| n)()]i64 = [0, 0]; let d = |y: i64| y; print(d(1), "\\n"); }\n',
+    'd1fix_glob2.kl': '// d1fix: a top-level variable\'s length closure beside pending ones: its\n// value closures\' (and a length in one\'s body) are listed by the source.\nvar K: fn(i64) -> i64 = |x: i64| x + 1;\nvar H = [K(0); (|| 2)()];\nvar J: fn(i64) -> i64 = |x: i64| { let a = [0; (|| 1)()]; x };\nfn main() { let d = |y: i64| y; print(d(1), K(1), J(1), "\\n"); }\n',
+    'd1fix_handler.kl': '// d1fix: closures in `every` handlers\' array lengths (made: the handlers\'\n// source walk lists only their value closures).\nshared var ticks: u32 = 0;\nfn apply<F: Fn(u32) -> u32>(f: F, x: u32) -> u32 { f(x) }\nevery 1 ms {\n    let a: [(|| 2)()]u32 = [0, 0];\n    ticks = apply(|t| t + 1, ticks) + a[0];\n}\nevery 2 ms {\n    let b = [0u32; (|| 2)()];\n    ticks = ticks + b[1];\n}\nfn main() { let d = |y: i64| y; print(d(1), "\\n"); }\n',
+}
+FILES.update(D1FIX)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
