@@ -249,6 +249,10 @@ pub struct Ck {
     /// The closures' structs a first pass made and threw away
     /// (`closure_dead`).
     closure_dead: [dyn]i64,
+    /// The source walk skips array lengths (`global_closures` and the
+    /// handlers': a top-level variable's or a handler's were made, and
+    /// stay, but not those in its closures' bodies, which pend; d1fix).
+    walk_no_lens: bool,
     n_handlers: i64,
     /// Interrupt handlers `interrupt_source` refuses (not bare metal, or
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
@@ -826,6 +830,9 @@ struct Pre {
     globals_out: [dyn]Option<hir.Global>,
     gpend: [dyn]String,
     consts: [dyn]i64,
+    /// The closures an array length made (d1fix: klc's `array_len` adds
+    /// their bodies to `Globals.closure_funcs`).
+    closure_funcs: [dyn]Done,
 }
 
 /// (At most one: `len_hook` leaves it, the next `new_ck` takes it.)
@@ -846,6 +853,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         src: src,
         closure_funcs: [],
         closure_dead: [],
+        walk_no_lens: false,
         n_handlers: 0,
         exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
@@ -895,6 +903,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         ck.globals_out = p.globals_out;
         ck.gpend = p.gpend;
         ck.consts = p.consts;
+        ck.closure_funcs = p.closure_funcs;
     }
     ck
 }
@@ -911,7 +920,7 @@ pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
     *g = take(&ck.g);
     *diags = take(&ck.diags);
     var pre: [dyn]Pre = [];
-    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts) });
+    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts), closure_funcs: take(&ck.closure_funcs) });
     PRE = pre;
     r
 }
@@ -5199,7 +5208,9 @@ impl Ck {
             let Item.Global(v) = self.g.m.items[k] else { continue };
             let key = format(self.g.sy.text(v.name.name));
             var n = 0;
+            self.walk_no_lens = true;
             self.closures_in(v.init, key, &n);
+            self.walk_no_lens = false;
         }
     }
 
@@ -5363,6 +5374,9 @@ impl Ck {
     /// or a type parameter, makes none, which this walk doesn't see: the
     /// ids after a listed closure are unsure, `closure_bodies`.)
     fn closures_in_len(var self, e: i64) {
+        if self.walk_no_lens {
+            return;
+        }
         var m = 0;
         self.closures_in(e, format(""), &m);
     }
@@ -5423,7 +5437,12 @@ impl Ck {
                 self.closure_funcs.push(Done { id: id, func: None, pend: format("d"), name: key.clone() });
                 let body = self.g.tree.closures[c].body;
                 var m = 0;
+                // (A pending closure's body wasn't checked: its lengths'
+                // closures weren't made either.)
+                let no_lens = self.walk_no_lens;
+                self.walk_no_lens = false;
                 self.closures_in(body, key, &m);
+                self.walk_no_lens = no_lens;
             }
             ast.ExprKind.AddrOf(x) => self.closures_in(x, parent, n),
             ast.ExprKind.Deref(x) => self.closures_in(x, parent, n),
@@ -28438,7 +28457,10 @@ impl Ck {
                             self.item_pending(it);
                         }
                         var n = 0;
+                        // (Its lengths' closures were made: d1fix.)
+                        self.walk_no_lens = true;
                         self.closures_in_block(d.body, format("irq"), &n);
+                        self.walk_no_lens = false;
                         self.exit();
                         continue;
                     };
@@ -28507,7 +28529,10 @@ impl Ck {
             let id = self.g.funcs.len + self.n_handlers;
             self.n_handlers += 1;
             var n = 0;
+            // (Its lengths' closures were made: d1fix.)
+            self.walk_no_lens = true;
             self.closures_in_block(body, name.clone(), &n);
+            self.walk_no_lens = false;
             if self.pended() {
                 while self.diags.list.len > from {
                     self.diags.list.pop();
