@@ -46,7 +46,8 @@ stages.py's `own`, `views` and `verdict` subcommands are this file's.
 The files: klk/tools/sh5-corpus.lst (the probes' digests), sh5-sites.txt
 (klc's sites and their groups), sh5-known.txt (R1's accepted text-differ
 and extra), sh5-exempt.txt (the jobs klc fails on), sh5-floors.txt (R3's
-floors). The dump's diagnostics are compared without klc's fixes (the
+floors), sh5-ratchet.txt (the jobs both refuse, the diagnostics klk's
+front end leaves pending, the corpus's job counts: checked on every run). The dump's diagnostics are compared without klc's fixes (the
 `fixes` of a diagnostic, its quick fixes for the language server, aren't
 dumped: SH5a0's built review, NIT 2).
 """
@@ -798,10 +799,13 @@ def form_jobs(a, ix, tmp, t):
     change, or new). A job klc failed on is a failure unless exempt.
     Every count is printed; any job not judged fails the run."""
     exp = []
+    allj = collections.Counter()
     for i, (k, p, o) in enumerate(repo_jobs(1, os.path.join(tmp, 'guide'))):
+        allj[rel_of(p).split('/')[0]] += 1
         if i % a.every == 0:
             exp.append((k, p, o))
     for i, (k, p, o) in enumerate(probe_jobs(1)):
+        allj['probes'] += 1
         if i % (a.every * a.probes) == 0:
             exp.append((k, p, o))
     ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
@@ -835,9 +839,29 @@ def form_jobs(a, ix, tmp, t):
             job['why'] = 'changed since the cache' if (rel_of(p), opts) in ids else 'not in the cache'
         jobs.append(job)
     t.add('jobs expected (this checkout\'s corpus)', len(exp))
+    jobs_shortfall(t, allj, getattr(a, 'write_floors', False))
     if a.every == 1 and a.probes == 1:
         t.add('cache entries not in the corpus (ignored)', len(set(ix) - {e[0] for e in exp}))
     return jobs
+
+
+def jobs_shortfall(t, allj, writing):
+    """The whole corpus's jobs, by group, against sh5-ratchet.txt's: a
+    shortfall fails every form, samples too (a checkout short of tests/,
+    a truncated sh5-corpus.lst: SH5a0's fix check)."""
+    t.groups = dict(allj)
+    if writing:
+        return
+    rat = read_ratchet()
+    if rat is None or not rat['jobs']:
+        t.failed('sh5-ratchet.txt: no job counts (sh5.py verdict --write-floors)')
+        return
+    for g, n in sorted(rat['jobs'].items()):
+        if allj.get(g, 0) < n:
+            t.failed(f'the corpus is short: {g} has {allj.get(g, 0)} jobs, sh5-ratchet.txt {n}')
+    more = sum(allj.values()) - sum(rat['jobs'].values())
+    if more > 0:
+        t.add('jobs more than sh5-ratchet.txt lists (new tests)', more)
 
 
 def job_raw(cdir, job):
@@ -897,6 +921,7 @@ class Tally:
         self.unsound = []
         self.examples = collections.defaultdict(list)
         self.notes = []
+        self.groups = {}
 
     def note(self, msg):
         self.notes.append(msg)
@@ -1105,9 +1130,10 @@ def views_one(a, raw, r, fmap, table, tmp):
     fronts = bool(items or passes)
     # (A difference is a failure, unless klk's front end left something
     # pending that holds it: SH5a0's built review, MINOR 2.)
+    listed = r['id'] in FRONT_JOBS()
     if mine.at_a == sec.at_a:
         c['sh5-a count equal'] += 1
-    elif items:
+    elif items and listed:
         c['sh5-a count differs (klk pends items)'] += 1
         res.setdefault('notes', []).append(f'sh5-a count: klc {sec.at_a}, klk {mine.at_a}, klk pends {sorted({w for _, _, w in items})}: {path} {r["opts"]}')
     else:
@@ -1141,7 +1167,7 @@ def views_one(a, raw, r, fmap, table, tmp):
         n2 = mr[lab][1] - mr[lab][0]
         if n1 == n2:
             c[f'pass {lab} equal'] += 1
-        elif lab in passes or (lab == 'expansion' and items):
+        elif listed and (lab in passes or (lab == 'expansion' and items)):
             c[f'pass {lab} differs (klk pends)'] += 1
             res.setdefault('notes', []).append(f'pass {lab}: klc {n1}, klk {n2}, klk pends: {path} {r["opts"]}')
         else:
@@ -1156,6 +1182,18 @@ def views_one(a, raw, r, fmap, table, tmp):
 VIEW_PASSES = ['callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'recursive_views', 'contexts', 'r9_walk', 'f8walk']
 VIEW_PENDS = {'records-a': 'j', 'verdicts': 'j', 'view_verdicts': 'va', 'lt_leaves': 'a1', 't_outlives': 'a1'}
 VIEW_PENDS.update({'pass ' + p: PASSES[p] for p in VIEW_PASSES if PASSES[p] not in ('sh2d',)})
+
+
+_front_jobs = []
+
+
+def FRONT_JOBS():
+    """The jobs sh5-ratchet.txt lists front-end pends for: only there may
+    klk's pends explain a difference in the views form (F3)."""
+    if not _front_jobs:
+        rat = read_ratchet()
+        _front_jobs.append({e[0] for e in rat['front']} if rat else set())
+    return _front_jobs[0]
 
 
 def views_form(a):
@@ -1232,15 +1270,80 @@ def sources(raw, path):
     return out
 
 
-ITEM_HEAD = re.compile(r'(?:\bfn|\bvar|\blet|\bconst)\s+$')
-TOP = re.compile(r'^(?!\s)(?:pub\s+|unsafe\s+|extern\s+(?:"[^"]*"\s+)?|export\s+)*(?:fn|var|let|shared|every|interrupt|struct|enum|impl|trait|use|device)\b|^\s+(?:pub\s+)?(?:unsafe\s+)?fn\s', re.M)
+# The steps klk's checker pends an item on (check.kl's `pending`: b2's
+# constant evaluation, SH2d's closures); a `pending-item` or a front-end
+# `pending-pass` with any other is a failure (SH5a0's fix check, F1, F2).
+KLK_STEPS = {'b2', 'd'}
+FN_HEAD = re.compile(r'^\s*(?:pub\s+)?(?:unsafe\s+)?(?:extern\s+(?:"[^"]*"\s+)?)?(?:export\s+)?(?:test\s+)?fn\s+$')
+GLOBAL_HEAD = re.compile(r'^\s*(?:pub\s+)?(?:var|let)\s+$')
+CONST_HEAD = re.compile(r'^\s*(?:pub\s+)?const\s+$')
+CHAR = re.compile(rb"'(?:\\.[^']*|[^\\'])'")
 
 
-def item_ok(srcs, lo, hi):
-    """Is `lo..hi` one item of the program (klk's `pending-item`): in one
-    file, starting at an item's name (after `fn`, `var`, `let`) or at
-    `every`/`interrupt`, and holding no other item's start? (Else klk could
-    claim any span pending.)"""
+def skip_lex(text, i):
+    """Past a string, char literal or comment at `i` (bytes), else None."""
+    c = text[i:i + 1]
+    if text.startswith(b'//', i):
+        e = text.find(b'\n', i)
+        return len(text) if e < 0 else e
+    if text.startswith(b'/*', i):
+        d, k = 0, i
+        while k < len(text):
+            if text.startswith(b'/*', k):
+                d, k = d + 1, k + 2
+            elif text.startswith(b'*/', k):
+                d, k = d - 1, k + 2
+                if d == 0:
+                    return k
+            else:
+                k += 1
+        return len(text)
+    if c == b'"':
+        k = i + 1
+        while k < len(text) and text[k:k + 1] != b'"':
+            k += 2 if text[k:k + 1] == b'\\' else 1
+        return k + 1
+    if c == b"'":
+        m = CHAR.match(text, i)
+        return m.end() if m else None
+    return None
+
+
+def scan(text, a, b):
+    """Brackets from `a` to `b`: (depth at b, never negative, the first
+    `{` at depth 0 and its match's end, a `;` at depth 0)."""
+    d, k, ok, semi, body, body_end = 0, a, True, False, None, None
+    while k < b:
+        e = skip_lex(text, k)
+        if e is not None:
+            k = e
+            continue
+        c = text[k:k + 1]
+        if c in (b'(', b'[', b'{'):
+            if c == b'{' and d == 0 and body is None:
+                body = k
+            d += 1
+        elif c in (b')', b']', b'}'):
+            d -= 1
+            if d < 0:
+                ok = False
+            if c == b'}' and d == 0 and body is not None and body_end is None:
+                body_end = k + 1
+        elif c == b';' and d == 0:
+            semi = True
+        k += 1
+    return d, ok, semi, body_end
+
+
+def item_ok(srcs, lo, hi, step='d'):
+    """Is `lo..hi` exactly one item of the program (klk's `pending-item`),
+    pending on one of klk's steps? In one file, and one of: a function
+    from its name (after `fn`) to its body's `}`; a top-level `var` or
+    `let` (outside every brace), or a `const`, from its name to its value's end, before the `;`;
+    an `every` or `interrupt` handler from its keyword to its body's `}`.
+    (Else klk could pend any span: SH5a0's fix check, F1.)"""
+    if step not in KLK_STEPS:
+        return False
     for base, n, text in srcs:
         if base <= lo and hi <= base + n:
             if text is None:
@@ -1248,13 +1351,20 @@ def item_ok(srcs, lo, hi):
             if isinstance(text, str):
                 text = text.encode()
             a, b = lo - base, hi - base
+            if not a < b <= len(text):
+                return False
             line0 = text.rfind(b'\n', 0, a) + 1
             before = text[line0:a].decode('utf-8', 'replace')
-            if not (ITEM_HEAD.search(before) or (before.strip() == '' and re.match(rb'(every|interrupt)\b', text[a:]))):
-                return False
-            nl = text.find(b'\n', a)
-            rest = text[nl + 1:b].decode('utf-8', 'replace') if 0 <= nl < b else ''
-            return not TOP.search(rest)
+            d, ok, semi, body_end = scan(text, a, b)
+            if FN_HEAD.match(before) or (before.strip() == '' and re.match(rb'(every|interrupt)\b', text[a:])):
+                # (The first `{` is the body's: no braces in a signature.)
+                return ok and d == 0 and body_end == b
+            if GLOBAL_HEAD.match(before) or CONST_HEAD.match(before):
+                # (A `var` or `let` at the top level: outside every brace,
+                # so never a statement; indented in a fragment.)
+                top = GLOBAL_HEAD.match(before) is None or scan(text, 0, a)[0] == 0
+                return top and ok and d == 0 and not semi and text[b:].lstrip(b' \t\r\n').startswith(b';')
+            return False
     return False
 
 
@@ -1284,6 +1394,8 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     sec = Sh5(raw)
     where = f'{path} {r["opts"]}'
     res['known'] = []
+    res['front'] = []
+    res['id'] = r['id']
     if raw.startswith(b"error: klc: can't read"):
         # (Not UTF-8: klc refuses to read it; so must klk.)
         rc, so, se, t = klk_run([a.klk, 'check', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + opts + [os.path.basename(path)], os.path.dirname(path))
@@ -1315,16 +1427,25 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             keys[int(w[1])] = w[2]
     items, passes = front_pends(lines)
     srcs = None
+    good = []
     for lo, hi, why in items:
         srcs = srcs if srcs is not None else sources(raw.decode('utf-8', 'replace'), path)
-        if not item_ok(srcs, lo, hi):
-            res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program')
-    for p, why in passes.items():
+        if item_ok(srcs, lo, hi, why):
+            good.append((lo, hi, why))
+        else:
+            res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program pending on a klk step')
+    items = good
+    for p, why in list(passes.items()):
         if why == '?':
             res['fail'].append(f'klk pends pass {p} twice')
         elif p in KLK_CHECK_PASSES:
             if p not in ('linux', 'contexts'):
                 res['fail'].append(f'klk pends its own pass {p} ({why}): only linux and contexts skip pending items')
+            elif not any(w == why for _, _, w in items):
+                # (linux and contexts pend when they meet a pending
+                # function: one must be there, on the same step. F2.)
+                res['fail'].append(f'klk pends pass {p} on {why!r} with no pending item on that step')
+                del passes[p]
         elif p not in PASSES:
             res['fail'].append(f'klk pends an unknown pass {p}')
         elif why == 'not-run':
@@ -1371,10 +1492,11 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             msg = t1[i][3][:90]
             if p in KLK_CHECK_PASSES:
                 inside = [w for ilo, ihi, w in items if ilo <= lo and hi <= ihi]
-                if inside:
-                    c[f'diag pending (in a pending item: {inside[0]})'] += 1
-                elif p in passes:
-                    c[f'diag pending (pass {p} pends: {passes[p]})'] += 1
+                step = inside[0] if inside else passes.get(p)
+                if step is not None:
+                    # (Each excuse is listed: SH5a0's fix check, F3.)
+                    c[f'diag pending (in a pending item: {step})' if inside else f'diag pending (pass {p} pends: {step})'] += 1
+                    res['front'].append((r['id'], f'{p} {lo} {hi} {kind}', step))
                 elif kind == 'error':
                     res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk neither reports nor pends it')
                     c['diag UNSOUND'] += 1
@@ -1407,6 +1529,7 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         c['program ' + ('refuse (klc refuses)' if klc_refuses else 'over-refuse')] += 1
     else:
         c['program not-judged' + (' (klc refuses)' if klc_refuses else ' (klc accepts)')] += 1
+    res['refused'] = rc == 1 and klc_refuses
     return res
 
 
@@ -1423,7 +1546,13 @@ class Proxy:
 def verdict_form(a):
     t = None
     seen = []
+    rat = read_ratchet()
+    run = {'refused': set(), 'front': set(), 'ids': set()}
     for t, res in run_form(a, 'verdict', verdict_one):
+        run['ids'].add(res['id'])
+        if res.get('refused'):
+            run['refused'].add(res['id'])
+        run['front'].update(res.get('front', []))
         where = f'{res["path"]} {res["opts"]}'
         t.add('programs')
         for f in res['fail']:
@@ -1435,7 +1564,68 @@ def verdict_form(a):
     full = a.every == 1 and a.probes == 1
     check_known(t, seen, full)
     floors(t, a, full)
+    ratchet(t, a, full, rat, run)
     return t.report()
+
+
+RATCHET = os.path.join(REPO, 'klk/tools/sh5-ratchet.txt')
+
+
+def read_ratchet():
+    """klk/tools/sh5-ratchet.txt (SH5a0's fix check, F3 and the short
+    checkout): `refused JOB` (a job both refuse), `front JOB PASS LO HI
+    KIND STEP` (a klc diagnostic klk's front end leaves pending), `jobs
+    GROUP N` (the corpus's jobs by top directory, or `probes`)."""
+    rat = {'refused': set(), 'front': set(), 'jobs': {}}
+    if not os.path.exists(RATCHET):
+        return None
+    for ln in open(RATCHET):
+        if ln.startswith('#') or not ln.strip():
+            continue
+        w = ln.rstrip('\n').split('\t')
+        if w[0] == 'refused':
+            rat['refused'].add(w[1])
+        elif w[0] == 'front':
+            rat['front'].add((w[1], w[2], w[3]))
+        elif w[0] == 'jobs':
+            rat['jobs'][w[1]] = int(w[2])
+    return rat
+
+
+def ratchet(t, a, full, rat, run):
+    """Every run, samples too: a job both refused must still be refused by
+    both (klk keeping klc's error; never a new pend), a job newly refused
+    by both must be listed, and each diagnostic klk's front end leaves
+    pending must be listed. A full run also fails on a listed entry no
+    longer seen (so the list shrinks as klk's pends go)."""
+    if a.write_floors:
+        if not full:
+            sys.exit('--write-floors needs a full run')
+        with open(RATCHET, 'w') as f:
+            f.write('# SH5\'s ratchet (sh5.py verdict --write-floors on a full run; SH5a0\'s fix check, F3):\n'
+                    '# refused JOB: klc and klk refuse it; front JOB PASS-LO-HI-KIND STEP: a klc diagnostic klk\'s\n'
+                    '# front end leaves pending; jobs GROUP N: the corpus\'s jobs (a shortfall fails every form).\n')
+            for g, n in sorted(t.groups.items()):
+                f.write(f'jobs\t{g}\t{n}\n')
+            for e in sorted(run['front']):
+                f.write('front\t' + '\t'.join(e) + '\n')
+            for j in sorted(run['refused']):
+                f.write(f'refused\t{j}\n')
+        return
+    if rat is None:
+        t.failed('sh5-ratchet.txt: none (sh5.py verdict --write-floors)')
+        return
+    for j in sorted((rat['refused'] & run['ids']) - run['refused']):
+        t.failed(f'ratchet: {j} was refused by both and no longer is (only klk giving klc\'s error keeps it)')
+    for j in sorted(run['refused'] - rat['refused']):
+        t.failed(f'ratchet: {j} is now refused by both: list it (sh5.py verdict --write-floors)')
+    for e in sorted(run['front'] - rat['front']):
+        t.failed(f'ratchet: {e[0]}: klc {e[1]} pending in klk\'s front end ({e[2]}), not in sh5-ratchet.txt')
+    t.add('ratchet: refused by both, listed and seen', len(rat['refused'] & run['refused']))
+    t.add('ratchet: front-end pending, listed and seen', len(rat['front'] & run['front']))
+    if full:
+        for e in sorted(rat['front'] - run['front']):
+            t.failed(f'ratchet: {e[0]}: front-end pending {e[1]} no longer seen (sh5.py verdict --write-floors)')
 
 
 FLOORS = os.path.join(REPO, 'klk/tools/sh5-floors.txt')
@@ -1546,13 +1736,26 @@ def selftest():
     sec = Sh5('sh5\nsh5-a diagnostics 2\npass outer 2 6\npass empty 3 3\npass inner 3 5\npass late 5 -\nend-sh5\n')
     got = [sec.pass_of(k) for k in range(8)]
     want = ['check', 'check', 'outer', 'inner', 'inner', 'late', 'late', 'late']
-    t = 'var G: i64 = 0;\nfn f() {\n    let x = 1;\n}\nevery 1 ms {\n    G = 3;\n}\n'
+    t = 'var G: i64 = 0;\nfn f() {\n    let x = 1;\n    g();\n}\nevery 1 ms {\n    G = "}{";\n}\nfn a() { 1 } fn b() { 2 }\nvar H: i64 = 0;\ntest fn t1() {}\nlet K: fn() = || { f(); };\n'
     srcs = [(0, len(t), t)]
-    items = [item_ok(srcs, 4, 14), item_ok(srcs, t.index('f()'), t.index('}\nevery') + 1), item_ok(srcs, t.index('every'), len(t) - 1), item_ok(srcs, 0, len(t)), item_ok(srcs, 4, t.index('every') + 3), item_ok(srcs, t.index('x ='), t.index('x =') + 5)]
-    # (The last: a local `let` passes, as an item indented in a fragment
-    # must; such a span excuses only that statement.)
-    ok = got == want and items == [True, True, True, False, False, True]
-    print('selftest', 'ok' if ok else f'FAILED: pass_of {got}, item_ok {items}')
+    x = t.index('x =')
+    cases = [
+        ((4, 14, 'd'), True),                                       # a var to its value's end
+        ((t.index('f()'), t.index('}\nevery') + 1, 'd'), True),     # a fn to its body's end
+        ((t.index('every'), t.index('}\nfn a') + 1, 'd'), True),    # a handler (a string with braces)
+        ((t.index('K:'), t.index('; };') + 3, 'b2'), True),         # a let whose value has braces
+        ((4, 14, 'zz'), False),                                     # not a klk step
+        ((0, len(t), 'd'), False),
+        ((4, t.index('every') + 3, 'd'), False),
+        ((x, x + 5, 'd'), False),                                   # a statement-level let
+        ((x, t.index('}\nevery') + 1, 'd'), False),                 # ... to its function's end (F1)
+        ((t.index('a()'), t.index('2 }') + 3, 'd'), False),         # two fns on one line (F1)
+        ((t.index('H:'), t.index('t1() {}') + 7, 'd'), False),      # a var over a test fn (F1)
+        ((t.index('f()'), t.index('}\nevery'), 'd'), False),        # a fn short of its end
+    ]
+    items = [item_ok(srcs, *c) for c, _ in cases]
+    ok = got == want and items == [w for _, w in cases]
+    print('selftest', 'ok' if ok else f'FAILED: pass_of {got}, item_ok {items}, want {[w for _, w in cases]}')
     return 0 if ok else 1
 
 

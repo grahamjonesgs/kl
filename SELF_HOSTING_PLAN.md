@@ -4488,10 +4488,12 @@ change klk and the harness only) and klk built from the head.
   - `contexts` doesn't follow a call through a closure or a `fn` value made in an `every` handler
     (h1, h2, h4, h5, h6 of kl-e-review/design and kl-closures-review: `format` reached through
     `let c = || f(); c()`, and h1's "must be `shared`").
-  For a klk fix before SH5a2 (the SH2 and SH4b5 areas), with these probes as its tests.
+  For a klk fix before SH5a2 (the SH2 and SH4b5 areas), with these probes as its tests. **Fixed
+  by sh5a0-fix (§41.7).**
 - *klk text differences* (sh5-known.txt): ph2.kl's `for` over a non-`FnOnce` `Map` (klk: "cannot
   iterate over ..."), hx2.kl's closure named `make.{closure#0}` (klc: `{closure@hx2.kl:2:31}`),
-  z50.kl's type-argument help (`<B, F>` where klc says `<Self, B, F>`).
+  z50.kl's type-argument help (`<B, F>` where klc says `<Self, B, F>`). ph2's and hx2's are fixed
+  by sh5a0-fix; z50's is klc's quirk (§41.7).
 
 ### 41.5 Decisions (each decided by Claude, for Graham to review)
 
@@ -4646,7 +4648,7 @@ klk's SH2d closure pends) goes to sh5a0-fix. The rest is fixed on this branch:
 16. **A pending item is checked against the program's text, not klk's AST.** It must lie in one
     file, start at an item's name (after `fn`, `var`, `let`, `const`) or at `every`/`interrupt`,
     and contain no other item's start. A statement-level `let` also passes, so such a span can
-    excuse only that statement.
+    excuse only that statement. (*Superseded by §41.7, F1:* the span must be exactly one item.)
 17. **The function in R1's keys** (MINOR 4) is deferred to SH5a2, where instances first share
     spans. Both sides still print `-`.
 18. **§2.3's unit-test literals** (about 65 programs in lt*_tests.rs and the other unit-test
