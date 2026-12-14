@@ -30,10 +30,25 @@ stages.py's `own`, `views` and `verdict` subcommands are this file's.
         (klc's function and the message's head, NIT 4) of a diagnostic in
         an SH5 pass, with its group (§2.4); existing lines are kept, new
         ones get the heuristic's group, marked `new`.
+    sh5.py reindex --cache DIR --old-repo PATH
+        A cache made before SH5a0's review fixes made checkout-free (its
+        repo jobs' paths become identities, `rel_of`), and `complete`
+        checked.
+    sh5.py selftest
+        `pass_of` and `item_ok` on made-up cases.
     sh5.py own|views|verdict --klk K [--cache DIR] [--every N] [--probes N] [--jobs N]
         The forms (§2.2, R1-R3): see `own_form`, `views_form`,
-        `verdict_form`. Each prints its classes' counts; exit 1 on a
-        harness failure or an UNSOUND, 4 on UNSOUND (its own code, §2.5).
+        `verdict_form`. Each judges this checkout's whole corpus
+        (`form_jobs`: every job from the cache or dumped fresh, none
+        dropped), prints its classes' counts, and exits 1 on a harness
+        failure, 4 on UNSOUND (its own code, §2.5).
+
+The files: klk/tools/sh5-corpus.lst (the probes' digests), sh5-sites.txt
+(klc's sites and their groups), sh5-known.txt (R1's accepted text-differ
+and extra), sh5-exempt.txt (the jobs klc fails on), sh5-floors.txt (R3's
+floors). The dump's diagnostics are compared without klc's fixes (the
+`fixes` of a diagnostic, its quick fixes for the language server, aren't
+dumped: SH5a0's built review, NIT 2).
 """
 
 import argparse
@@ -791,7 +806,14 @@ def form_jobs(a, ix, tmp, t):
             exp.append((k, p, o))
     ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
     jobs = []
+    once = set()
     for k, p, o in exp:
+        # (stages.py's corpus lists tests/doc/sample/main.kl twice, its
+        # directory and the directory's program: judged once.)
+        if k in once:
+            t.add('jobs listed twice in the corpus (judged once)')
+            continue
+        once.add(k)
         opts = ' '.join(o)
         jid = k if k.startswith('p-') else f'{rel_of(p)} {opts}'
         job = {'key': k, 'path': p, 'opts': opts, 'id': jid}
