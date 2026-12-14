@@ -4876,3 +4876,170 @@ the linux rule, as klc orders them.
 | cmp.py: the branch's klc against main's klc-main-132c2a1 | 18,129 builds identical, IR 0, diagnostics 0 (11 known run differences: temporary names) |
 | full oracle (under the lock) | 59,837 comparisons: every form equal except `hir` 2 differ, both SH5b-1 review probes (`d1_arraylen.kl`, `d1_generic_arraylen.kl`: an array length's closures), which main's klk at 132c2a1 also differs on (D1, being fixed on `d1fix`); pending ratchet holds |
 | frames.py | a nested call costs `call_shared` 2.5 KB (it was 9.5 KB, before `call_shared_rest` was split out) |
+
+## 44. SH5a2 as built: D, A and LH (2026-12-15)
+
+SH5's third step (SH5's design §4's SH5a2 row, Revision 1): the base rules of the ownership and
+borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
+
+### 44.1 klk
+
+- **klk/moves.kl** (1,265 lines): borrow.rs's `Moves` — the may/must sets (`may`'s first hit in
+  `Path`'s order, `path_cmp`), the fixpoint in reverse post-order, every use's message with its
+  notes and helps (a type parameter's bound and `own_where` notes); `overwrites`;
+  `escape_warnings`; `path_text`/`path_ty`.
+- **klk/loans.kl** (1,997 lines): loans.rs's base. It ports `State` and its join, liveness and the
+  fixpoint. It ports `step_inner`'s base arms: Borrow (with LH's reservations and held loans), Copy,
+  Clear, Param, Activate, Read, Write/LendHeld, Move, Call, Drop, Ret, Args (`apart`), Apart
+  (`apart_swap`), and HeldUnknown (`NO_LOAN`, priority 4). It also ports `conflicts`, `conflict_at`,
+  `report`, `drop_report`, `next_use`, `across_call` and `returned` (without regions). `run`
+  mirrors KF5: an error about no loan carries `NO_LOAN`, and `hides` and the T6 cycle compare loans
+  only when both are real.
+  - A graph pends on its first later group (`pend_group`), in this order:
+    - th: ElemAssign, Elems;
+    - va: Captures;
+    - vb: ParamHeld, Part, Made, Records, HeldWrite, Valid;
+    - lt1: ParamPart, Static, a Param of a split type, or a Ret in a function with regions;
+    - lt1x: Merge;
+    - lt1p: Flow;
+    - lt2x: Confine;
+    - lt2w: a clamped Borrow.
+  - It also pends vb where `struct_part_note` would note.
+- **klk/holders.kl**: own.rs's `run` (`own_run`), with all of its texts: `why` and its call,
+  result and holder texts, `stores_in`, `place_name`, `mark_target`. The view literals' walk under
+  `active_basic` (LT2x's) pends lt2x, but only where it could matter: a raw-made str in a view
+  literal, with `lt2x_now` and no dynamic holder.
+- **klk/drops.kl**: the escapes (`Escape` events), for `escape_warnings`; `apply` is public.
+- **klk/diag.kl**: `shown_diag`, `Diags.push`'s `$` fix, also used for own's diagnostics.
+- **klk/ownstage.kl**:
+  - `klk stage own --given classes,runs` (no `--only`) prints klc's `own-diags` per function and
+    each run's `fn-diags`, given klc's classes and runs.
+  - `check_with` is borrow.rs's `check_one_in` after the builder.
+  - `run_checked` is check.rs between hooks B and C, in this order: hoist, exits,
+    `fill_call_regions`, own.rs's run, the borrow check's pass 1 (`check_with` on each function,
+    then the dedup by start and message), `held_value_gates` (its `+ 'a` and `'static` parts),
+    and the drops applied. `hidden_names` is check.rs's.
+- **klk check** runs `run_checked` on a program that the passes before B didn't refuse. Its
+  diagnostics carry their passes (`own`, `borrow`, `held_value_gates`), and their texts are
+  `hidden_names`' texts.
+  - A function klk can't check yet is a `pending-item` on its group. The item is the function's (a
+    closure's is the function it is in).
+  - If the loans pend, the function's builder errors and moves diagnostics are kept: they come first
+    in klc's list and don't read the loans (the SH5a1 built review's MAJOR).
+  - If the graph isn't klc's, nothing of the function is kept. That is the case for a function
+    that reads a held result's class (`class_read`, vb: `held_classes` is SH5c's `classify`).
+  - A pass pends whole in these cases:
+    - All three passes, on `front`, where the front end left something pending: a caller's graph
+      would call a stand-in, and klc may stop on an error inside it.
+    - All three passes, on lt1p, where the program has an F8 view, because its records are SH5f1's
+      walk.
+    - The borrow check and `held_value_gates`, on lt2, where the program has R9's closure structs:
+      R9's walk, which klk pends, may refuse, and klc then skips the borrow check. The graph
+      itself is klk's for R9 (SH5a1).
+    - The borrow check and `held_value_gates`, on own.rs's pend group, where own.rs's run left a
+      function pending: whether klc runs the borrow check isn't known then.
+    - The borrow check and `held_value_gates`, on lt1x or lt1p, where a pending function has a
+      `HeldWrite` or a `Flow`: klc's pass 2, flow passes and gates may run then.
+  - Otherwise the xpart and flowing sets are empty: a store across parts is found only at a
+    `HeldWrite`, and a flow only at a `Flow`, and both pend.
+- **klk build --trust** runs `run_checked` too, with the R9 case run, since `--trust` says klc's
+  walk accepted. Any error it finds refuses the program (exit 1, rendered as klc renders it). This
+  includes a pending function's builder and moves errors, the SH5a1 review's 297 jobs among them.
+  Its warnings (escape, overwrite) join klc's list before mono's. What klk leaves pending is
+  trusted, so it is built.
+  - On klk/main.kl, 1,402 functions pend: vb 1,384 (almost all `class_read`), lt1 11 and th 7.
+    The check costs little: the build's time is within noise and its peak memory is unchanged
+    (119 MiB, as before).
+- **graph.kl** names the `Cfg`, the fields cfgdump prints. moves.kl, loans.kl and ownstage.kl read
+  only those, the inputs and the build's status (the SH5a1 review's MINOR 2). loans.kl's
+  `var_local` is sized from `local_var` now, not from the builder's `vars`.
+
+### 44.2 The harness
+
+- **The own form** (`stages.py own`, sh5.py `own_one`) runs `klk stage own --given classes,runs` on
+  klc's B dump. It compares, line for line with klc's `site` lines left out:
+  - each function's `own-diags`;
+  - each run's `fn-diags`;
+  - for a run pending at the loans, klk's `pre-diags` (the builder's errors and the moves');
+  - for a run whose graph reads a held class, `nocls-diags`: that graph built without the classes,
+    as klk build and klk check build it.
+
+  The last two must be the start of klc's list. The rest of klc's list must be from the loans,
+  `escape_warnings` or `overwrites`: a site outside borrow.rs's `Builder` and `Moves` impls and
+  `drop_warning`, read from klc's source (`late_site`). A pending function or run must name a
+  group whose step isn't built (the ratchet), and the group must be among the function's tags.
+  Two tags are new:
+  - lt1 for a function with regions;
+  - lt2x for every function where `admitted ... lt2x_now true` (own.rs reads `active_basic` then).
+
+  klc's error where klk neither gives nor pends it is UNSOUND.
+- **The verdict form.**
+  - `own`, `borrow`, `held_value_gates` and `hidden_names` are klk check's passes
+    (`KLK_CHECK_PASSES`).
+  - A pass pend on them must name an unbuilt group, or `front` where klk's front end left
+    something pending.
+  - A `pending-item` on `sh5-G` passes the ratchet.
+  - A `mixed` skipped with a pending function pends on `front` (its group, base, is built).
+- `BUILT = 'SH5a2'`.
+- `mixed_inst` and `recursive_views_inst` are lt2u's (decision 2).
+- sh5-sites.txt: own.rs:run's 8 heads are base (decision 1).
+- `SH5_FAILS=FILE` writes every harness failure.
+- **fail_baseline.txt**: 593 `builds` entries are gone, because klk refuses them now. 51 `stderr`
+  entries are new: klk refuses but gives fewer diagnostics, the rest being in functions it pends.
+  The first 21 were checked by hand; for each, the missing diagnostics are in a `pending-item`.
+  All 1,767 `builds` entries left are `klk check` exit 3 with an SH5 pend (checked by a script,
+  ~/.cache/kl-sh5a2-tmp/buildscheck.py).
+
+### 44.3 Decisions (Claude's, for Graham to review)
+
+1. **own.rs:run's eight message heads are base, not lt2x** (sh5-sites.txt). They come from
+   `stores_in` (own.rs 502–568), from `run`'s walk of assignments (443–455) and from `place_name`
+   (570ff), with no LT2x condition:
+   - the field of a struct literal that isn't a view (519);
+   - array literals and repeats (525, 528);
+   - an enum variant that isn't a view (537);
+   - LT1's `'static` parameter (555, LD31, ported here);
+   - a `[dyn]str` append (561);
+   - fields, elements, globals and pointees.
+
+   Only `run`'s view-literal walk (459–474), under a dynamic holder or `active_basic`, is LT2x's.
+   It shares two heads ("the field _", "a value of"), so it is split by condition: klk runs the
+   dynamic-holder case and pends lt2x where `active_basic` could matter. X4's `local_stores` only
+   removes errors.
+2. **R3's move of `mixed_inst` and `recursive_views_inst` to SH5a2 is undone.** They are mono's
+   (mono.rs 183, 230), and `klk check` stops at B, so they pend on lt2u, SH5h's mono form. They are
+   not marked `not-run`, which the harness keeps for sh3 and debug passes. The checker's
+   `recursive_views` is sh5f1's (recviews.kl). Until the merge it pends base, so the ratchet fails
+   on it in the verdict and views forms: 43,130 failures in each, every one that pend, and nothing
+   else.
+3. **A held result's class.** `held_classes` is SH5c's `classify`, so klk builds graphs without
+   classes. A function whose graph reads one (`class_read`) pends vb. Its builder's errors and its
+   moves' diagnostics are reported all the same: on the whole corpus, built without classes, they
+   are klc's list's start (`nocls-diags`), and the rest are loans'.
+4. **`--trust` with SH5a2.** klk build refuses on what it finds and builds what it pends. Since
+   klc accepted, the walks klk pends found nothing, and the borrow check runs where klk check pends
+   it whole (R9's walk, own.rs's pend).
+5. **Whole-pass pends name the cause's group, not each diagnostic's site group.** Their cause is
+   a later step's mechanism (pass 2, the flow passes, R9's walk), not the diagnostic.
+6. **`held_value_gates`' `+ 'a` and `'static` parts are ported.** They read only signatures. The
+   xpart and flowing parts pend with the borrow check.
+7. **For SH5f1's merge**, `KLK_BUILD_PASSES` gains `own`, `borrow` and `held_value_gates` (SH5a2).
+   §43.6's rule makes a build WRONG for a klc error whose site group is ported, unless `klk check`
+   pends it. That exception is a pending item, or a pass pended whole, as the verdict form checks.
+
+### 44.4 Gates (head 129a2c2 and the harness after it; klk built by klc-sh2d3-56a5acc, klc of the branch)
+
+| gate | result |
+|---|---|
+| §4's exit: `own` (cache klc-sh5a1-6000692, 43,130 jobs, every job judged) | own-diags 2,514,046 equal, 0 differ (6 pend lt2x); fn-diags 2,078,445 equal, 0 differ; pending: vb 338,184, th 95,831, lt1 14,137, va 366, lt1p 142, lt2x 30, lt1x 6; pre-diags 401,633 equal; nocls-diags 124,720 equal; UNSOUND 0; tags hold |
+| `verdict` | UNSOUND 0; diagnostics equal 12,432 (9,179 at SH5a1), text-differ 4 (KNOWN); refuse (klc refuses) 6,103 (4,476); the ratchet's failures are the checker's `recursive_views` pending base (43,126 jobs, decision 2) and the floor `diag pending (front end)` 31 > 25 (the front end's `d` items, 30, and `contexts`, 1: none of SH5a2's) |
+| `views` | the passes and records equal as at SH5a1; the ratchet's failures: `recursive_views` pending base (43,078), nothing else |
+| `drops` (byte-identical) | 4,471 ok, 0 differ |
+| `build --exe --bparts --every 16` | 212 byte-identical IR, 0 differ, B parts differ 0; executables 209 byte-identical, 0 differ |
+| `test` | 52 programs, 0 differ |
+| `keepgoing` | 7 runs, 0 wrong |
+| `fail` | wrong 0; the baseline 2,558 → 2,011 entries: 593 `builds` gone (klk refuses), 51 `stderr` added and 5 gone (klk refuses with fewer of klc's diagnostics, the rest pending; none with more); each of the 1,767 `builds` left is `klk check` exit 3 with an SH5 pend |
+| `fixedpoint.sh --quick --dumps`, `fixedpoint-selftest` | holds (s2 == klc at both targets; dumps B, C, D identical); 6 cases, 0 wrong |
+| `klc test klk/main.kl` | 25 passed |
+| klk/main.kl, `build --trust --emit-ll` | 120 MiB peak at both targets, as before SH5a2 (klk without the checks: 119 MiB); the time within noise |
+| frames.py | the checker's path unchanged; SH5a2's passes walk graphs and lists, not expressions recursively |

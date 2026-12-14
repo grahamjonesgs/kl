@@ -1622,8 +1622,8 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     for lo, hi, why in items:
         srcs = srcs if srcs is not None else sources(raw.decode('utf-8', 'replace'), path)
         # (SH5a2's items are functions: klc's own extent of one, name to
-        # body's end, from its dump.)
-        if not ((lo, hi) in sec.fn_items if why.startswith('sh5-') else item_ok(srcs, lo, hi)):
+        # body's end, from its dump where klc reached B.)
+        if not ((why.startswith('sh5-') and (lo, hi) in sec.fn_items) or item_ok(srcs, lo, hi)):
             res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program')
         if why.startswith('sh5-'):
             # (SH5a2: a function own.rs's run or the borrow check pends.)
