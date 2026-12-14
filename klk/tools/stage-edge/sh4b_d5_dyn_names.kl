@@ -1,0 +1,33 @@
+// SH4b1+2 review probe: types named again after the traits' table
+// (`name_dyn_enums`): an `Option` of an `Option` of a trait object, a
+// `Result` holding a tuple of one, a tuple holding an `Option` of one and
+// a nested tuple; printed (their names show in the IR's type names).
+trait Tr: Debug {
+    fn v(self) -> i64;
+}
+
+#[derive(Debug)]
+struct A {
+    x: i64,
+}
+
+impl Tr for A {
+    fn v(self) -> i64 {
+        self.x
+    }
+}
+
+fn mk(x: i64) -> box dyn Tr {
+    box A { x: x }
+}
+
+fn main() {
+    let oo: Option<Option<box dyn Tr>> = Some(Some(mk(1)));
+    let r: Result<(box dyn Tr, i64), Option<box dyn Tr>> = Ok((mk(2), 3));
+    let t: (Option<box dyn Tr>, (box dyn Tr, bool)) = (None, (mk(4), true));
+    let e: Result<i64, Option<Option<box dyn Tr>>> = Err(None);
+    print(oo, " ", r, " ", t, " ", e, "\n");
+    if let Some(Some(b)) = oo {
+        print(b.v(), "\n");
+    }
+}

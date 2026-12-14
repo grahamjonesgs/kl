@@ -235,6 +235,12 @@ pub struct Names {
     proj_stops: [dyn]ProjStop,
     f8: bool,
     f8_sig: bool,
+    /// SH5's "would record" flag (the SH5 design's Revision 1 check): set
+    /// where klc pushes a callonly or viewparams obligation (`obligations`,
+    /// `view_obligations`: `pending_arg`, `view_pending`, `view_pending_j`,
+    /// `collect_obligation`, `rule_use`). klk doesn't push them (SH5b's);
+    /// `klk build` refuses a program with it set (`bridge sh5-obligations`).
+    would_oblige: bool,
     lib_callee: bool,
     /// `call_id`'s count: the last call id given (0: none yet; klc's
     /// `CallId(0)` is none).
@@ -462,6 +468,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         where_spans: [],
         proj_stops: [],
         f8: false,
+        would_oblige: false,
         f8_sig: false,
         lib_callee: false,
         call_ids: 0,
@@ -5006,5 +5013,42 @@ impl Names {
             self.tys.params[s.saved[k].p] = s.saved[k].d.clone();
         }
         self.tys.traits.assumptions.truncate(s.n);
+    }
+}
+
+impl Names {
+    /// `rule_use`'s test (viewparams.rs): would one of milestone E's
+    /// `FromIterator` rules' hits `hs` (`(V, A)`) record a view
+    /// obligation? Sets `would_oblige` if so.
+    pub fn rule_uses(var self, hs: []const types.Pair) {
+        for h in hs.iter() {
+            var v = h.a;
+            var more = true;
+            while more {
+                more = false;
+                if let Type.Tagged(id) = self.tys.ty(v) {
+                    if let Some(gp) = self.tys.enums[id].generic {
+                        let al = self.tys.elems(gp.args);
+                        if al.len > 0 {
+                            v = al[0];
+                            more = true;
+                        }
+                    }
+                }
+            }
+            match self.tys.ty(v) {
+                Type.Dyn(_) | Type.String => continue,
+                _ => {}
+            }
+            let Some(t) = self.tys.traits.lang.from_iterator else { return };
+            if self.tys.traits.defs[t].methods.len == 0 {
+                return;
+            }
+            let f = self.tys.traits.defs[t].methods[0].func;
+            if f < 0 || f >= self.funcs.len || self.funcs[f].generics.len == 0 {
+                return;
+            }
+            self.would_oblige = true;
+        }
     }
 }

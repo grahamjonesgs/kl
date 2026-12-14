@@ -115,8 +115,6 @@ fn const_f64(bits: u64) -> String {
     o
 }
 
-/// An integer constant of `bits` bits whose pattern (in 64 bits) is `v`,
-/// sign-extended from its width (`i8 -1`).
 /// A cache intrinsic's operation number for `kl_cpu_cache`, or -1.
 fn cache_op(n: str) -> i64 {
     let ops = ["dcache_flush", "dcache_invalidate", "icache_invalidate", "dcache_clean_range", "dcache_invalidate_range", "icache_invalidate_range"];
@@ -128,6 +126,8 @@ fn cache_op(n: str) -> i64 {
     -1
 }
 
+/// An integer constant of `bits` bits whose pattern (in 64 bits) is `v`,
+/// sign-extended from its width (`i8 -1`).
 fn const_int(bits: i64, v: u64) -> String {
     var o: String = [];
     const_int_to(&o, bits, v);
@@ -812,6 +812,10 @@ struct Lw {
     /// The functions left out, with why.
     pend: [dyn]IdPair,
     pend_why: [dyn]str,
+    /// The bridge's stand-ins (pipeline.kl `stand_in`, by function id): a
+    /// function the checker left pending, bodiless and `Intrinsic` but no
+    /// intrinsic (the SH4b1+2 review's MAJOR 1). Empty from a dump.
+    stand_in: [dyn]bool,
 }
 
 impl Lw {
@@ -1338,7 +1342,7 @@ pub var PENDED: i64 = 0;
 
 /// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
-pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> String {
+pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool) -> String {
     var lw = Lw {
         o: Outlined {
             st_assign: Lw.st_assign,
@@ -1393,6 +1397,7 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
         f: fl_new(-1),
         pend: [],
         pend_why: [],
+        stand_in: stand_in,
     };
     lw.ll = ll_new(&lw.p.tys);
     for _ in 0..lw.p.tys.structs.len {
@@ -1416,6 +1421,12 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
 }
 
 impl Lw {
+    /// Is function `f` one of the bridge's stand-ins (or an instance of
+    /// one)?
+    fn is_stand_in(self, f: i64) -> bool {
+        f >= 0 && f < self.stand_in.len && self.stand_in[f]
+    }
+
     fn say_pending(self, what: str, why: str) {
         os.eprint(format("pending ", what, " ", why, "\n"));
         PENDED += 1;
@@ -1467,6 +1478,12 @@ impl Lw {
         var exports: String = [];
         for id in 0..self.p.funcs.len {
             if !self.p.reached[id] {
+                continue;
+            }
+            if self.is_stand_in(id) {
+                // (Reached: called, a value or a vtable's slot. Its callers
+                // pend too, before any intrinsic's routing.)
+                self.say_pending(format("F", id)[..], "reached");
                 continue;
             }
             let abi = self.p.funcs[id].abi;
@@ -1683,7 +1700,14 @@ impl Lw {
             ExprKind.Bool(b) => format(b),
             ExprKind.Null => if self.is_aggregate(e.ty) { format("zeroinitializer") } else { format("null") },
             ExprKind.EmptyGrowable => format("zeroinitializer"),
-            ExprKind.FuncRef(f, _) => format("@", func_sym(&self.p.funcs[f])),
+            ExprKind.FuncRef(f, _) => {
+                if self.is_stand_in(f) {
+                    // (A stand-in as a constant's value: pending.)
+                    self.say_pending(format("F", f, " as a value")[..], "reached");
+                    return format("null");
+                }
+                format("@", func_sym(&self.p.funcs[f]))
+            }
             ExprKind.Cast(x) => format("inttoptr (i64 ", self.const_val(x), " to ptr)"),
             ExprKind.Str(s) => {
                 let b = self.p.hir.strs[s].clone();
@@ -2895,6 +2919,10 @@ impl Lw {
         let e = self.x(id);
         match e.kind {
             ExprKind.Call(f, _, args, _) => {
+                if self.is_stand_in(f) {
+                    self.pending("reached");
+                    return Val.None;
+                }
                 if self.p.funcs[f].is_extern() {
                     let _ = self.c_call(f, args, e.ty);
                     // C's word that it never returns isn't checked: one
@@ -2967,7 +2995,13 @@ impl Lw {
             ExprKind.FloatOp(op, args) => self.float_op(op, args, e.span),
             ExprKind.Cast(_) => self.ex_cast(id),
             ExprKind.Call(_, _, _, _) => self.ex_call(id),
-            ExprKind.FuncRef(f, _) => Val.S(format("@", func_sym(&self.p.funcs[f]))),
+            ExprKind.FuncRef(f, _) => {
+                if self.is_stand_in(f) {
+                    self.pending("reached");
+                    return Val.None;
+                }
+                Val.S(format("@", func_sym(&self.p.funcs[f])))
+            }
             ExprKind.CallIndirect(_, _) => self.ex_call_indirect(id),
             ExprKind.Variant(en, vi, vals) => self.variant(en, vi, vals, e.ty),
             ExprKind.Match(scrut, arms) => self.match_expr(scrut, arms, e.ty, e.span),
@@ -3236,10 +3270,26 @@ impl Lw {
             var f: String = [];
             match vt.slots[k] {
                 None => f = format("null"),
-                Some(sf) => match sf {
-                    hir.SlotFn.Direct(g) => f = format("@", func_sym(&self.p.funcs[g])),
-                    _ => f = self.shim(id, k, sf),
-                },
+                Some(sf) => {
+                    let target = match sf {
+                        hir.SlotFn.Direct(g) => g,
+                        hir.SlotFn.ByValue(g) => g,
+                        hir.SlotFn.CopyThen(g) => g,
+                        hir.SlotFn.OnceRef(g) => g,
+                        hir.SlotFn.NoRecv(g, _) => g,
+                        _ => -1,
+                    };
+                    if self.is_stand_in(target) {
+                        // (A stand-in's slot: pending, no shim of it.)
+                        self.say_pending(format("vtable ", vt.sym, " slot ", k)[..], "reached");
+                        f = format("null");
+                    } else {
+                        match sf {
+                            hir.SlotFn.Direct(g) => f = format("@", func_sym(&self.p.funcs[g])),
+                            _ => f = self.shim(id, k, sf),
+                        }
+                    }
+                }
             }
             append(&tys, ", ptr");
             append(&words, ", ptr ", f);
@@ -4300,6 +4350,10 @@ impl Lw {
     fn ex_call(var self, id: i64) -> Val {
         let e = self.x(id);
         let ExprKind.Call(f, _, args, _) = e.kind else { return Val.None };
+        if self.is_stand_in(f) {
+            self.pending("reached");
+            return Val.None;
+        }
         if self.p.funcs[f].is_extern() {
             return self.c_call(f, args, e.ty);
         }

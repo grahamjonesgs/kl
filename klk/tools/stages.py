@@ -536,7 +536,8 @@ def lowershare(a):
 
 
 def lower(a):
-    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
@@ -1416,7 +1417,8 @@ def dyn_made(text, n_f, pending_keys):
 
 
 def mono(a):
-    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
@@ -2035,6 +2037,41 @@ def test(a):
     return 1 if bad else 0
 
 
+KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()]
+
+
+def keepgoing(a):
+    """`klk build --keep-going --emit-ll` where the checker leaves functions
+    pending (the SH4b1+2 review's MAJOR 1): klk/main.kl, and a program
+    whose pending callees are named like cpu intrinsics (`wait`, `delay`),
+    take an aggregate, never return and are taken as a value. Each must
+    exit 3 with its pending counts and a `lower` count (the stand-ins
+    pend where they are reached), write no IR, and never fail inside
+    klk (70)."""
+    bad = 0
+    for rel, t in KEEPGOING:
+        p = os.path.join(REPO, rel)
+        try:
+            q = subprocess.run([a.klk, 'build', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
+                               cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=build_limit(p))
+        except subprocess.TimeoutExpired:
+            print(f'{rel} {t}: klk timed out')
+            bad += 1
+            continue
+        err = q.stderr.decode(errors='replace')
+        why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', err, re.M)
+        stages = sorted(set(w[0] for w in why))
+        ok = q.returncode == 3 and 'lower' in stages and not q.stdout.strip() and 'internal error' not in err and 'klk: lower' not in err
+        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + ('' if ok else '  WRONG'))
+        if not ok:
+            bad += 1
+            for ln in err.split('\n'):
+                if ln and not ln.startswith('pending '):
+                    print('    ' + ln[:300])
+    print(f'keep-going: {len(KEEPGOING)} runs, {bad} wrong')
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -2109,6 +2146,8 @@ def main():
     s.add_argument('--no-bare', action='store_true')
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('keepgoing')
+    s.add_argument('--klk', required=True)
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -2128,7 +2167,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing}[a.cmd](a))
 
 
 if __name__ == '__main__':
