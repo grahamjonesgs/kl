@@ -3986,3 +3986,77 @@ memory. All five findings are fixed; the spill moved into a module of its own, k
   denied". An unwritable `$TMPDIR` falls back to the current directory. An unwritable current
   directory with `$TMPDIR` unset and `-o -` is a clear exit 1 pointing to `--spill-dir`. (Before,
   that case used /tmp. Now nothing goes to /tmp unasked.)
+
+### After main 4dd627d: the peak again, and two more levers (2026-12-14)
+
+The fix check approved 313c86c. Main 4dd627d (SH4b3, sh4b4-fix) was then merged in. This section
+became §36, after main's §34 (SH4b3) and §35. The conflicts were pipeline.kl (main prints
+`warnings` before `--emit-ll`'s IR, kept) and the plan.
+
+- **The freed AST had a reader.** SH4b3's H1 (contexts.kl `ast_marks`, the handlers' rules) reads
+  the AST after checking. The merged klk panicked at contexts.kl:745 (index out of bounds): the
+  bounds-checked arenas caught it, as §36 said they would. The drop now comes after the handlers'
+  rules, just before the bridge.
+- **Over the ceiling after the merge.** `/usr/bin/time`, KiB, x86_64 / klausscpu:
+  - `--emit-ll`: 119,196 / 119,628 (116.4 / 116.8 MiB);
+  - `--dump-at D`: 118,608 / 119,532.
+
+  The fix check had already measured 116,008 for klausscpu's `--dump-at D` before the merge. The
+  peak is the end of checking: the whole AST, the HIR and the checker's records, with SH4b3 adding
+  ~5 MiB to checking.
+- **"Each function's AST body dropped once checked" can't be done as written.**
+  - The AST is flat arenas of plain records (`ast.Expr`, `Stmt`, …), shared by every function, and
+    they own no heap memory. A body is a range of ids inside the same lists, so there is nothing to
+    free per function.
+  - It would need per-function arenas in the parser and everything that indexes them. `madvise` of a
+    checked body's pages would turn a stale read into silent zeros instead of a panic.
+- **The lever taken instead: the AST's largest arena made smaller.**
+  - At the end of checking `ast.exprs` is 351,412 × 104 B = 36.5 MB of the AST's ~44 MB (`hir.exprs`
+    is 344,113 × 80 B).
+  - `ExprKind.For`'s inline payload (label, pattern, `ForIter`, body: 88 B) made every `Expr` 104 B.
+    It now has an arena of its own (`Ast.fors`, `ExprKind.For(i64)`: a `ForExpr` id), so `Expr` is
+    64 B: −14 MB.
+  - 8 sites changed: the parser, `Ast.clone_expr`, dump.kl, merge.kl, and check.kl ×3. `for_loop`
+    takes the id and reads the fields itself, so `Ck.expr`'s frame is unchanged.
+  - frames.py: the checking path's 12 frames are byte-for-byte the same as the merged klk's.
+- **Then `--dump-at` was the peak (~116 MiB at D).** The ~20 MB dump String was copied as it grew.
+  `hirio.write_to` now writes the dump to `-o` (or standard output) as it is made, flushing each MiB
+  between functions; `--dump-at B/C/D` all use it (pipeline.kl `dump_out`).
+  - The bytes are the same: 123 dumps (B/C/D of 40 programs and klk/main.kl) are identical to the
+    in-memory writer's.
+  - fixedpoint.sh's dumps are identical to klc's.
+
+| (PC, `/usr/bin/time` %M, KiB) | merged, drop moved | after |
+|---|---|---|
+| `--emit-ll` x86_64-linux | 119,196 | 105,920–106,124 (103.4–103.6 MiB) |
+| `--emit-ll` klausscpu-linux | 119,628 | 105,604–105,940 (103.1–103.5 MiB) |
+| `--dump-at B / C / D`, x86_64-linux | – / – / 118,608 | 105,952 / 106,052 / 105,968 |
+| `--dump-at B / C / D`, klausscpu-linux | – / – / 119,532 | 105,276 / 105,644 / 105,616 |
+
+  Phases (`KLK_PHASES`, MiB): parse 64 → 48, collect 70 → 55, check 119 → 103 (still the peak).
+  Freeing the AST after the handlers' rules now gives back 28 MiB. The margin under 115 MiB is
+  ~11.5 MiB at both targets.
+- **NIT 3 (the fix check): not done, recorded.** Two runs writing *different* modules to one `-o`
+  at once can still interleave; klc's single truncating write has the same race. A temporary file
+  in the output's directory renamed into place isn't cheap:
+  - `mkostemps`'s mode 0600 must become 0666 & ~umask;
+  - a rename replaces a symlink, or breaks a hard link, where klc writes through it;
+  - devices need the old path;
+  - a killed klk would leave the temporary beside the output. The unlink trick can't apply there,
+    and O_TMPFILE with `linkat` is Linux-only, with per-arch flags.
+
+  Same-module concurrency, the reviewer's case, is whole (spilltest.sh).
+
+**Gate (2b86a7f's tree; klk 2b86a7f; klc-main-4051083):**
+- `fixedpoint.sh --all`: holds. s2 102/104 MiB at x86_64/klausscpu, s3 the same; comparisons 1–3,
+  checked (0 allocations outstanding), -O0, test and dumps B/C/D (101–102 MiB) all identical.
+  `stages.py fixedpoint-selftest`: 6 cases, 0 wrong.
+- `stages.py build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ;
+  B parts 0 differ; refused 13, failed 0.
+- `stages.py fail`: 4,468 jobs, wrong 0; against the baseline (2,765), 0 new, 0 no longer seen.
+- `stages.py test`: 52 the same, 0 differ. `keepgoing --klc`: 4 runs, 0 wrong (the stand-in
+  probe's IR is klc's). `klc test klk/main.kl`: 25 passed. spilltest.sh: 13 checks, 0 failed.
+- **The full oracle** under the lock, `--coverage-exit`: exit 0. 59,064 comparisons, every form
+  equal: tokens 7,977, ast 22,227 (the `for` arena: dump-ast unchanged), modules and merged 5,652,
+  sigs and hir 8,778; 0 differ. hir: 919,986 functions the same, 0 differ, 0 pending wrongly,
+  138 pending (d). Ratchet: own c 0, own d 59. Message sites: 0 missing.
