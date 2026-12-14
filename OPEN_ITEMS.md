@@ -3952,6 +3952,34 @@ test.
   - **the gates**: klc's release suite; full oracle exit 0 (926,625 functions the same, 0 differ); strict dumps B 1,967 / C 1,151 / D 1,091 the same (+2 known, mono's); `fail` 4,558 jobs, 0 wrong; fixedpoint `--quick --dumps` holds; bparts 208/205; keepgoing 0 wrong; klk's peak 104–105 MiB;
   - **decided by Claude, for Graham** (§38): edges by free functions behind thin wrappers; a pending function keeps the edges it recorded (a subset of klc's: klk can only report a cycle klc also reports); E3's cap kept only under `--keep-going` (`cap-partial-edges`); two hook-D differences (mono's, also on main) listed. **Main's klc is now ~/.cache/kl-sh2d3fix-tmp/klc-sh2d3-56a5acc** (KF4 + the hidden flag): dump gates need it.
 
+### Fixed during self-hosting (KF5)
+
+A klc bug found by the self-hosting work (the SH5a0 review's probe
+~/.cache/kl-vb-built-review/verify2/p/r/r5.kl, bisected by the reviewer to the LT1+ merge 43646eb),
+fixed on branch `kf5` (from main 72d4d4e) under Graham's rule, with a regression test. Not
+unsound (klc exited 101 and built nothing), but SH5 ports this code.
+
+- **KF5: klc panicked in `Loans::run` (src/loans.rs 679) on a view struct read through a global's
+  raw pointer.** `(**G).src`, `G: *raw *const L`, has no held loans, so loans.rs refuses the use
+  (`HeldUnknown`: "klc can't tell what this `L` holds here"). An error carries the loan it is
+  about; this one, and the store and flow refusals that find no loan of their own (`held_write`'s
+  two and `flow`'s: `unwrap_or(0)`), carried loan 0. In a function with no loan at all, LT1+'s T6
+  rewrite (where an error's loan went by a flow) indexed the empty `loans`: index out of bounds,
+  exit 101; 951e844 and earlier printed the refusal. A sibling, found by the probes and older than
+  LT1+: two such errors in one function (`(**G).src` read twice, or written then read) compared
+  their loans' places in `hides`' `mutual` (`site_span`, line 3663): the same panic at 951e844 too.
+  With loans, loan 0 was a real, unrelated loan, which `hides` and T6 could mix in. **The fix:**
+  `NO_LOAN` (`LoanId::MAX`), the loan of an error about none; `hides` compares loans (`same`,
+  `mutual`, `calls`, `dropped`) only when they are real, and T6 returns such an error as it is.
+  r5.kl's refusal is 951e844's byte for byte, at the same place; the two-error programs print both
+  refusals. tests/fail/held_unknown_no_loan.kl (r5.kl's `one` and the twin `two`; main's klc
+  panics on it).
+- **Checks** (kf5 against main 72d4d4e, klc-sh2d3-56a5acc; klc ~/.cache/kl-kf5-tmp/klc-kf5, built
+  from c513344): the probes (r5.kl and five variations, ~/.cache/kl-kf5-tmp/p): main's klc panics
+  on four (679 twice, 3663 twice), KF5's refuses all four, 951e844's on two of them; the other two
+  are the same with all three. The release suite, cmp.py over main's tree (only the new test may
+  change) and `fixedpoint.sh --quick --dumps` with KF5's klc: running at hand-back.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
