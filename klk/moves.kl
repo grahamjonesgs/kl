@@ -1,0 +1,1265 @@
+//! SH5a2: borrow.rs's `Moves` (a use of a moved path), `overwrites` (the
+//! overwrite warnings), `escape_warnings` (a drop of what a raw pointer
+//! was made from), and the path texts the loans' messages use
+//! (`path_text`, `path_ty`), on the graph graph.kl builds.
+
+use collections;
+use diag.{Span, Diag};
+use types.{Type, View, CaptureMode};
+use types;
+use hir.{Program, ExprKind, Stmt};
+use hir;
+use text;
+use graph.{Bd, Ev, Paths, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP};
+use graph;
+use drops;
+
+// ---- paths ----------------------------------------------------------------------
+
+/// A projection's place in borrow.rs's `Proj` order: `Field(k)` < `Index` <
+/// `Deref` < `Payload(v, k)` < `Union`.
+fn proj_key(x: i64) -> i64 {
+    let r = x % 8;
+    if r == 0 {
+        return x / 8;
+    }
+    if r == 3 {
+        return 3 * 1099511627776 + x / 8;
+    }
+    r * 1099511627776
+}
+
+/// `Path`'s `Ord` (the root, then the projections): -1, 0 or 1.
+pub fn path_cmp(ps: *const Paths, a: i64, b: i64) -> i64 {
+    if a == b {
+        return 0;
+    }
+    let x = &ps.recs[a];
+    let y = &ps.recs[b];
+    if x.rk != y.rk {
+        return if x.rk < y.rk { -1 } else { 1 };
+    }
+    if x.rid != y.rid {
+        return if x.rid < y.rid { -1 } else { 1 };
+    }
+    var i = 0;
+    while i < x.proj.len && i < y.proj.len {
+        let kx = proj_key(x.proj[i]);
+        let ky = proj_key(y.proj[i]);
+        if kx != ky {
+            return if kx < ky { -1 } else { 1 };
+        }
+        i += 1;
+    }
+    if x.proj.len == y.proj.len {
+        return 0;
+    }
+    if x.proj.len < y.proj.len { -1 } else { 1 }
+}
+
+/// `param_target`: what a view parameter of type `t` (an `Option` or
+/// `Result` of views) points to, when it holds one kind.
+fn param_target(b: *Bd, t: i64) -> i64 {
+    let ts = b.p.tys.view_targets(t);
+    if ts.len == 1 {
+        return ts[0];
+    }
+    types.ERROR
+}
+
+fn elem_or_error(b: *Bd, t: i64) -> i64 {
+    match b.p.tys.elem(t) {
+        Some(e) => e,
+        None => types.ERROR,
+    }
+}
+
+/// borrow.rs's `path_ty`: the type of the place a path names.
+pub fn path_ty(b: *Bd, p: i64) -> i64 {
+    let rk = b.paths.recs[p].rk;
+    let id = b.paths.recs[p].rid;
+    var t = types.ERROR;
+    if rk == R_LOCAL {
+        t = b.lty(id);
+    } else if rk == R_GLOBAL {
+        t = b.p.globals[id].ty;
+    } else if rk == R_PARAM {
+        let lt = b.lty(id);
+        t = match b.ty(lt) {
+            Type.Ptr(x, _) => x,
+            Type.Tagged(_) => param_target(b, lt),
+            _ => elem_or_error(b, lt),
+        };
+    }
+    let proj = b.paths.recs[p].proj.clone();
+    for pr in proj.iter() {
+        let pr = *pr;
+        t = drops.step_ty(b, t, pr);
+    }
+    t
+}
+
+/// borrow.rs's `held_text`: `Root::Held(id, k)`'s text (milestone V-b).
+fn held_text(b: *Bd, id: i64, k: i64, proj: []const i64) -> String {
+    let f = b.f;
+    let lt = b.lty(id);
+    let name0 = b.p.funcs[f].locals[id].name.clone();
+    if proj.len == 0 {
+        match b.p.split_ty(lt) {
+            Some(sp) => {
+                var parts: [dyn]String = [];
+                for lf in sp.leaves.iter() {
+                    if lf.j != k || lf.path.len == 0 {
+                        continue;
+                    }
+                    var n: Option<String> = None;
+                    let x = lf.path[0];
+                    match b.ty(sp.ty) {
+                        Type.Struct(sid) => {
+                            if x < b.p.tys.structs[sid].fields.len {
+                                n = Some(b.p.tys.structs[sid].fields[x].name.clone());
+                            }
+                        }
+                        Type.Tagged(eid) => {
+                            if x & hir.VARIANT != 0 {
+                                let vi = x & !hir.VARIANT;
+                                if vi < b.p.tys.enums[eid].variants.len {
+                                    let j = if lf.path.len > 1 { lf.path[1] } else { 0 };
+                                    n = Some(format(b.p.tys.enums[eid].variants[vi].name, ".", j));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    if let Some(s) = n {
+                        var dup = false;
+                        for q in parts.iter() {
+                            if (*q)[..] == s[..] {
+                                dup = true;
+                            }
+                        }
+                        if !dup {
+                            parts.push(s);
+                        }
+                    }
+                }
+                return parts_text(name0[..], parts[..]);
+            }
+            None => {}
+        }
+    }
+    var name = name0.clone();
+    var t: i64 = lt;
+    var have = true;
+    if proj.len > 0 && proj[0] % 8 == 0 {
+        let fk = proj[0] / 8;
+        match b.ty(lt) {
+            Type.Struct(cid) => match b.p.tys.closure_of(cid) {
+                Some(co) => {
+                    if fk < b.p.tys.closures[co.tm].captures.len {
+                        name = b.p.tys.closures[co.tm].captures[fk].name.clone();
+                    }
+                    if fk < b.p.tys.structs[cid].fields.len {
+                        t = b.p.tys.structs[cid].fields[fk].ty;
+                    } else {
+                        have = false;
+                    }
+                }
+                None => have = false,
+            },
+            _ => have = false,
+        }
+    }
+    if !have {
+        return name;
+    }
+    let st = match b.p.tys.viewed_struct(t) {
+        Some(s) => s,
+        None => return name,
+    };
+    var fields: [dyn]String = [];
+    match b.ty(st) {
+        Type.Struct(sid) => {
+            let nf = b.p.tys.structs[sid].fields.len;
+            for j in 0..nf {
+                let ft = b.p.tys.structs[sid].fields[j].ty;
+                if b.p.tys.view_like(ft) {
+                    fields.push(b.p.tys.structs[sid].fields[j].name.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+    parts_text(name[..], fields[..])
+}
+
+fn parts_text(name: str, parts: []const String) -> String {
+    if parts.len == 1 {
+        return format(name, ".", parts[0]);
+    }
+    if parts.len == 0 {
+        return format("*", name);
+    }
+    var s = format(name, ".{");
+    for i in 0..parts.len {
+        if i > 0 {
+            append(&s, ", ");
+        }
+        append(&s, parts[i]);
+    }
+    append(&s, "}");
+    s
+}
+
+/// borrow.rs's `path_text`: a path as source (`p.next`, `*p`, `xs`).
+pub fn path_text(b: *Bd, p: i64) -> String {
+    let f = b.f;
+    let rk = b.paths.recs[p].rk;
+    let id = b.paths.recs[p].rid;
+    let proj = b.paths.recs[p].proj.clone();
+    var s: String = [];
+    var ty = types.ERROR;
+    if rk == R_LOCAL {
+        s = b.p.funcs[f].locals[id].name.clone();
+        ty = b.lty(id);
+    } else if rk == R_GLOBAL {
+        s = b.p.globals[id].name.clone();
+        ty = b.p.globals[id].ty;
+    } else if rk == R_PARAM {
+        let lt = b.lty(id);
+        let nm = b.p.funcs[f].locals[id].name.clone();
+        match b.ty(lt) {
+            Type.Ptr(t, _) => {
+                s = if proj.len == 0 { format("*", nm) } else { nm };
+                ty = t;
+            }
+            Type.Tagged(_) => {
+                s = format("*", nm);
+                ty = param_target(b, lt);
+            }
+            Type.Struct(cid) => {
+                if let Some(co) = b.p.tys.closure_of(cid) {
+                    match b.closure_param_text(cid) {
+                        Some(ct) => {
+                            s = ct.text;
+                            ty = ct.ty;
+                        }
+                        None => {
+                            s = format("what ", b.p.tys.closures[co.tm].shown, "'s views point to");
+                            ty = elem_or_error(b, lt);
+                        }
+                    }
+                } else {
+                    s = format(nm, "[..]");
+                    ty = elem_or_error(b, lt);
+                }
+            }
+            _ => {
+                s = format(nm, "[..]");
+                ty = elem_or_error(b, lt);
+            }
+        }
+    } else if rk == R_TEMP {
+        s = format("a temporary");
+    } else if rk == R_HELD {
+        return held_text(b, id / 256, id % 256, proj[..]);
+    }
+    var i = 0;
+    // A closure's capture, in its body (milestone J): the variable's name.
+    if rk == R_LOCAL || rk == R_PARAM {
+        let lt = b.lty(id);
+        let cl = match b.ty(lt) {
+            Type.Ptr(t, _) => t,
+            _ => lt,
+        };
+        match b.ty(cl) {
+            Type.Struct(cid) => match b.p.tys.closure_of(cid) {
+                Some(co) => {
+                    let j = if proj.len > 0 && proj[0] == P_DEREF { 1 } else { 0 };
+                    if j < proj.len && proj[j] % 8 == 0 {
+                        let k = proj[j] / 8;
+                        if k < b.p.tys.closures[co.tm].captures.len {
+                            let ft = if k < b.p.tys.structs[cid].fields.len { b.p.tys.structs[cid].fields[k].ty } else { types.ERROR };
+                            s = b.p.tys.closures[co.tm].captures[k].name.clone();
+                            i = j + 1;
+                            ty = ft;
+                            match b.p.tys.closures[co.tm].captures[k].mode {
+                                CaptureMode.View(_) => {
+                                    ty = drops.step_ty(b, ty, P_DEREF);
+                                    if i < proj.len && proj[i] == P_DEREF {
+                                        i += 1;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+                None => {}
+            },
+            _ => {}
+        }
+    }
+    while i < proj.len {
+        let pr = proj[i];
+        if pr == P_UNION {
+        } else if pr == P_INDEX {
+            append(&s, "[..]");
+        } else if pr == P_DEREF {
+            let ptr = match b.ty(ty) {
+                Type.Ptr(_, _) => true,
+                Type.DynPtr(_, _) => true,
+                _ => false,
+            };
+            if !ptr {
+                append(&s, "[..]");
+            } else if !(i + 1 < proj.len && proj[i + 1] % 8 == 0) {
+                s = format("*", s);
+            }
+        } else if pr % 8 == 0 {
+            match b.ty(ty) {
+                Type.Struct(sid) => {
+                    let k = pr / 8;
+                    if k < b.p.tys.structs[sid].fields.len {
+                        append(&s, ".", b.p.tys.structs[sid].fields[k].name);
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            let vk = pr / 8;
+            let v = vk / 65536;
+            let k = vk % 65536;
+            match b.ty(ty) {
+                Type.Tagged(eid) => {
+                    if v < b.p.tys.enums[eid].variants.len {
+                        append(&s, ".", b.p.tys.enums[eid].variants[v].name, ".", k);
+                    }
+                }
+                _ => {}
+            }
+        }
+        ty = drops.step_ty(b, ty, pr);
+        i += 1;
+    }
+    s
+}
+
+// ---- sorted lists -----------------------------------------------------------------
+
+pub fn s_has(xs: []const i64, x: i64) -> bool {
+    var lo = 0;
+    var hi = xs.len;
+    while lo < hi {
+        let m = (lo + hi) / 2;
+        if xs[m] == x {
+            return true;
+        }
+        if xs[m] < x {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    false
+}
+
+pub fn s_insert(xs: *[dyn]i64, x: i64) -> bool {
+    var lo = 0;
+    var hi = xs.len;
+    while lo < hi {
+        let m = (lo + hi) / 2;
+        if xs[m] == x {
+            return false;
+        }
+        if xs[m] < x {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    xs.insert(lo, x);
+    true
+}
+
+pub fn s_remove(xs: *[dyn]i64, x: i64) -> bool {
+    var lo = 0;
+    var hi = xs.len;
+    while lo < hi {
+        let m = (lo + hi) / 2;
+        if xs[m] == x {
+            xs.remove(m);
+            return true;
+        }
+        if xs[m] < x {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    false
+}
+
+pub fn s_same(a: []const i64, b: []const i64) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+/// `a ∪ b`, both sorted.
+pub fn s_union(a: []const i64, b: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    var i = 0;
+    var j = 0;
+    while i < a.len || j < b.len {
+        if j >= b.len || (i < a.len && a[i] < b[j]) {
+            out.push(a[i]);
+            i += 1;
+        } else if i >= a.len || b[j] < a[i] {
+            out.push(b[j]);
+            j += 1;
+        } else {
+            out.push(a[i]);
+            i += 1;
+            j += 1;
+        }
+    }
+    out
+}
+
+// ---- moves ------------------------------------------------------------------------
+
+struct MvE {
+    p: i64,
+    ids: [dyn]i64,
+}
+
+/// `MoveState`: each (maybe) moved path with its moves, by path id; the
+/// paths moved on every way here.
+struct MState {
+    may: [dyn]MvE,
+    must: [dyn]i64,
+}
+
+impl MState {
+    fn new() -> MState {
+        MState { may: [], must: [] }
+    }
+
+    fn copy(self) -> MState {
+        var may: [dyn]MvE = [];
+        for m in self.may.iter() {
+            may.push(MvE { p: m.p, ids: m.ids.clone() });
+        }
+        MState { may: may, must: self.must.clone() }
+    }
+
+    fn same(self, o: *const MState) -> bool {
+        if self.may.len != o.may.len || !s_same(self.must[..], o.must[..]) {
+            return false;
+        }
+        for i in 0..self.may.len {
+            if self.may[i].p != o.may[i].p || !s_same(self.may[i].ids[..], o.may[i].ids[..]) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn join(var self, o: *const MState) {
+        for m in o.may.iter() {
+            var i = 0;
+            while i < self.may.len && self.may[i].p < m.p {
+                i += 1;
+            }
+            if i < self.may.len && self.may[i].p == m.p {
+                self.may[i].ids = s_union(self.may[i].ids[..], m.ids[..]);
+            } else {
+                self.may.insert(i, MvE { p: m.p, ids: m.ids.clone() });
+            }
+        }
+        var must: [dyn]i64 = [];
+        for p in self.must.iter() {
+            let p = *p;
+            if s_has(o.must[..], p) {
+                must.push(p);
+            }
+        }
+        self.must = must;
+    }
+
+    fn set(var self, p: i64, id: i64) {
+        var i = 0;
+        while i < self.may.len && self.may[i].p < p {
+            i += 1;
+        }
+        var ids: [dyn]i64 = [];
+        ids.push(id);
+        if i < self.may.len && self.may[i].p == p {
+            self.may[i].ids = ids;
+        } else {
+            self.may.insert(i, MvE { p: p, ids: ids });
+        }
+        s_insert(&self.must, p);
+    }
+}
+
+/// A move's span and whether it is a `free`.
+struct MInfo {
+    span: Span,
+    free: bool,
+}
+
+/// How a place is used (`Use`).
+let U_DEEP: i64 = 0;
+let U_SHALLOW: i64 = 1;
+let U_FREE: i64 = 2;
+let U_WRITE: i64 = 3;
+
+struct Moves {
+    info: collections.HashMap<i64, MInfo>,
+    /// The loops' spans (`in_one_loop`).
+    loops: [dyn]Span,
+}
+
+fn is_local_path(b: *Bd, pl: Place) -> i64 {
+    match pl {
+        Place.Path(p) => {
+            if b.paths.recs[p].rk == R_LOCAL {
+                p
+            } else {
+                -1
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// `Moves::run`: the uses of moved paths, into `out`.
+pub fn moves_run(b: *Bd, out: *[dyn]Diag) {
+    var mv = Moves { info: collections.HashMap.new(), loops: [] };
+    for bl in b.blocks.iter() {
+        for ev in bl.evs.iter() {
+            match *ev {
+                Ev.Move(_, span, free, id, _) => {
+                    mv.info.insert(id, MInfo { span: span, free: free });
+                }
+                _ => {}
+            }
+        }
+    }
+    var order_e: [dyn]i64 = [];
+    b.p.hir.pre_block(b.p.funcs[b.f].body, &order_e);
+    for e in order_e.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        let lp = match b.p.hir.exprs[e].kind {
+            ExprKind.While(_, _) => true,
+            ExprKind.Loop(_) => true,
+            ExprKind.ForRange(_, _, _, _, _) => true,
+            ExprKind.ForEach(_, _, _) => true,
+            ExprKind.ForEachRef(_, _, _, _) => true,
+            _ => false,
+        };
+        if lp {
+            mv.loops.push(b.p.hir.exprs[e].span);
+        }
+    }
+    let n = b.blocks.len;
+    var has: [dyn]bool = [];
+    var states: [dyn]MState = [];
+    for _ in 0..n {
+        has.push(false);
+        states.push(MState.new());
+    }
+    has[0] = true;
+    let order = drops.rpo(b);
+    var by_order: [dyn]i64 = [];
+    var queued: [dyn]bool = [];
+    for _ in 0..n {
+        by_order.push(0);
+        queued.push(false);
+    }
+    for k in 0..n {
+        by_order[order[k]] = k;
+    }
+    queued[order[0]] = true;
+    var low = order[0];
+    var none: [dyn]Diag = [];
+    while true {
+        while low < n && !queued[low] {
+            low += 1;
+        }
+        if low >= n {
+            break;
+        }
+        queued[low] = false;
+        let k = by_order[low];
+        var st = states[k].copy();
+        let nev = b.blocks[k].evs.len;
+        for i in 0..nev {
+            let ev = b.blocks[k].evs[i];
+            mv.step(b, &st, ev, false, &none);
+        }
+        let ns = b.blocks[k].succ.len;
+        for j in 0..ns {
+            let s = b.blocks[k].succ[j];
+            var changed = false;
+            if !has[s] {
+                states[s] = st.copy();
+                has[s] = true;
+                changed = true;
+            } else {
+                let before = states[s].copy();
+                states[s].join(&st);
+                changed = !states[s].same(&before);
+            }
+            if changed {
+                queued[order[s]] = true;
+                if order[s] < low {
+                    low = order[s];
+                }
+            }
+        }
+    }
+    for k in 0..n {
+        if !has[k] {
+            continue;
+        }
+        var st = states[k].copy();
+        let nev = b.blocks[k].evs.len;
+        for i in 0..nev {
+            let ev = b.blocks[k].evs[i];
+            mv.step(b, &st, ev, true, out);
+        }
+    }
+}
+
+impl Moves {
+    fn step(self, b: *Bd, st: *MState, ev: Ev, check: bool, out: *[dyn]Diag) {
+        match ev {
+            Ev.Move(pl, span, free, id, dfr) => {
+                let p = is_local_path(b, pl);
+                if check && p >= 0 {
+                    self.check_use(b, st, p, if free { U_FREE } else { U_DEEP }, "moved", span, dfr, out);
+                }
+                if p >= 0 {
+                    st.set(p, id);
+                }
+            }
+            Ev.Init(Place.Path(p)) => {
+                var may: [dyn]MvE = [];
+                for m in st.may.iter() {
+                    if !b.paths.prefix_of(p, m.p) {
+                        may.push(MvE { p: m.p, ids: m.ids.clone() });
+                    }
+                }
+                st.may = may;
+                var must: [dyn]i64 = [];
+                for q in st.must.iter() {
+                    let q = *q;
+                    if !b.paths.prefix_of(p, q) {
+                        must.push(q);
+                    }
+                }
+                st.must = must;
+            }
+            Ev.Read(pl, span, deep, dfr) => {
+                let p = is_local_path(b, pl);
+                if check && p >= 0 {
+                    self.check_use(b, st, p, if deep { U_DEEP } else { U_SHALLOW }, "used", span, dfr, out);
+                }
+            }
+            Ev.Write(pl, span, what, dfr) => {
+                if what >= WK_DROP {
+                    return;
+                }
+                let p = is_local_path(b, pl);
+                if check && p >= 0 {
+                    let w = what == WK_ASSIGN || what == WK_REBIND || what == WK_GUARDEND || what == WK_REMAKE;
+                    self.check_use(b, st, p, if w { U_WRITE } else { U_DEEP }, "changed", span, dfr, out);
+                }
+            }
+            Ev.Borrow(_, _, pl, span, dfr, _) => {
+                let p = is_local_path(b, pl);
+                if check && p >= 0 {
+                    self.check_use(b, st, p, U_DEEP, "borrowed", span, dfr, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn in_one_loop(self, x: Span, y: Span) -> bool {
+        let lo = if x.lo < y.lo { x.lo } else { y.lo };
+        let hi = if x.hi > y.hi { x.hi } else { y.hi };
+        for s in self.loops.iter() {
+            if s.lo <= lo && s.hi >= hi {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `check_use`: a use of `p` that touches a moved path.
+    fn check_use(self, b: *Bd, st: *const MState, p: i64, u: i64, deep_verb: str, span: Span, dfr: Option<Span>, out: *[dyn]Diag) {
+        // (The first hit in `Path` order, as the BTreeMap's `find`.)
+        var hit = -1;
+        for k in 0..st.may.len {
+            let q = st.may[k].p;
+            let ok = if u == U_DEEP {
+                b.paths.prefix_of(q, p) || b.paths.prefix_of(p, q)
+            } else if u == U_SHALLOW || u == U_FREE {
+                b.paths.prefix_of(q, p)
+            } else {
+                b.paths.prefix_of(q, p) && b.paths.recs[q].proj.len < b.paths.recs[p].proj.len
+            };
+            if ok && (hit < 0 || path_cmp(&b.paths, q, st.may[hit].p) < 0) {
+                hit = k;
+            }
+        }
+        if hit < 0 {
+            return;
+        }
+        let q = st.may[hit].p;
+        let ids = st.may[hit].ids.clone();
+        let must = s_has(st.must[..], q);
+        var freed = true;
+        for id in ids.iter() {
+            let id = *id;
+            match self.info.get(&id) {
+                Some(x) => {
+                    if !x.free {
+                        freed = false;
+                    }
+                }
+                None => freed = false,
+            }
+        }
+        let gone = if freed { "freed" } else { "moved" };
+        let pn = path_text(b, p);
+        let qn = path_text(b, q);
+        let verb = if u == U_DEEP { deep_verb } else if u == U_SHALLOW { "used" } else if u == U_FREE { "freed" } else { "assigned to" };
+        // A deferred statement's use, after a move: point at the move.
+        if let Some(dspan) = dfr {
+            var inside = false;
+            for id in ids.iter() {
+                let id = *id;
+                if let Some(x) = self.info.get(&id) {
+                    if x.span.lo >= dspan.lo && x.span.hi <= dspan.hi {
+                        inside = true;
+                    }
+                }
+            }
+            if !inside {
+                for id in ids.iter() {
+                    let id = *id;
+                    let x = match self.info.get(&id) {
+                        Some(x) => *x,
+                        None => continue,
+                    };
+                    let what = if x.free { "free" } else { "move" };
+                    out.push(Diag.error(x.span, format("cannot ", what, " `", qn, "` here: a deferred statement uses it when the block ends"))
+                        .note(Some(dspan), format("the deferred statement"))
+                        .note(None, format("remove the `defer` and give `", qn, "` back where it should be, or move its value out with `take(&", qn, ")`, which leaves the empty value (null, `[]`) for the deferred statement")));
+                }
+                return;
+            }
+        }
+        let same = q == p;
+        let msg = if u == U_FREE && freed && must && same {
+            format("`", pn, "` is freed twice")
+        } else if same && must {
+            format("`", pn, "` is ", verb, " here after it was ", gone)
+        } else if same {
+            format("`", pn, "` is ", verb, " here, but it may have been ", gone)
+        } else if b.paths.prefix_of(q, p) && must {
+            format("`", pn, "` is ", verb, " here, but `", qn, "` was ", gone)
+        } else if b.paths.prefix_of(q, p) {
+            format("`", pn, "` is ", verb, " here, but `", qn, "` may have been ", gone)
+        } else if must {
+            format("`", pn, "` is ", verb, " here, but `", qn, "` was moved out of it")
+        } else {
+            format("`", pn, "` is ", verb, " here, but `", qn, "` may have been moved out of it")
+        };
+        var d = Diag.error(span, msg);
+        // The sites, sorted by start, deduplicated, the first three.
+        var sites: [dyn]MInfo = [];
+        for id in ids.iter() {
+            let id = *id;
+            if let Some(x) = self.info.get(&id) {
+                sites.push(*x);
+            }
+        }
+        // (A stable sort by `lo`, then `dedup` of equal neighbours.)
+        var k = 1;
+        while k < sites.len {
+            var j = k;
+            while j > 0 && sites[j - 1].span.lo > sites[j].span.lo {
+                let t = sites[j - 1];
+                sites[j - 1] = sites[j];
+                sites[j] = t;
+                j -= 1;
+            }
+            k += 1;
+        }
+        var ded: [dyn]MInfo = [];
+        for s in sites.iter() {
+            let s = *s;
+            let n = ded.len;
+            if n > 0 && ded[n - 1].span.lo == s.span.lo && ded[n - 1].span.hi == s.span.hi && ded[n - 1].free == s.free {
+                continue;
+            }
+            ded.push(s);
+        }
+        var c = 0;
+        for s in ded.iter() {
+            let s = *s;
+            if c == 3 {
+                break;
+            }
+            c += 1;
+            let how = if s.free { "freed" } else { "moved" };
+            let when = if s.span.lo >= span.lo {
+                if self.in_one_loop(s.span, span) { ", on an earlier pass through the loop" } else { ", before this use is evaluated" }
+            } else {
+                ""
+            };
+            d = d.note(Some(s.span), format("`", qn, "` is ", how, " here", when));
+        }
+        let ty = path_ty(b, q);
+        let t = b.p.tys.show(ty);
+        // A type parameter without `Copy` (milestone U).
+        if !freed {
+            match b.p.tys.copies(ty) {
+                Err(types.Why.Bound(pp, bd)) => {
+                    let n = b.p.tys.params[pp].name.clone();
+                    let bn = b.p.tys.trait_name(bd);
+                    var d2 = d.note(Some(b.p.tys.params[pp].span), format("`", n, "` isn't `Copy`, so ", types.a_code(n[..]), " may own memory (a String, a `[dyn]` array), and using it moves it"));
+                    if let Some(note) = own_where_note(b, ty) {
+                        d2 = d2.note(None, note);
+                    }
+                    var clone_b = false;
+                    for x in b.p.tys.params[pp].bounds.iter() {
+                        if *x == types.CLONE {
+                            clone_b = true;
+                        }
+                    }
+                    let _ = bn;
+                    let h = if clone_b {
+                        format("require `", n, ": Copy`, or copy it with `clone(", qn, ")`")
+                    } else {
+                        format("require `", n, ": Copy`, or copy it with `clone(", qn, ")` (with `", n, ": Clone`)")
+                    };
+                    out.push(d2.help(h));
+                    return;
+                }
+                _ => {}
+            }
+        }
+        let help = if freed {
+            format("after `free`, `", qn, "` has no value: give it a new one (`", qn, " = ...`) before using it again")
+        } else if b.p.os && t[..] == "os.File" {
+            format("`", qn, "` is an os.File, which owns an open file: `let`, assignment, passing it by value and returning it move it, and `close` takes it. To use it without moving it, lend it (a function whose parameter is a `*os.File` borrows it), or give it a new value before using it again")
+        } else {
+            let mfd = b.p.tys.moves_for_drop(ty);
+            let dpart = b.p.tys.drop_part(ty);
+            if mfd.is_some() && dpart.is_none() {
+                let why = mfd.unwrap();
+                if b.p.tys.is_iterator(ty) {
+                    format("`", qn, "` is ", types.a_type(t[..]), ", which ", why, ": `let`, assignment, `for`, passing it by value and returning it move it. To go on using it, loop over a view of it (`for x in &", qn, "`, which advances it in place) or call `next`; `clone(", qn, ")` copies it")
+                } else {
+                    format("`", qn, "` is ", types.a_type(t[..]), ", which ", why, ": `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it), copy it with `clone(", qn, ")`, or give it a new value before using it again")
+                }
+            } else if dpart.is_some() || b.p.tys.drop_uncloned(ty).is_some() {
+                let why = match b.p.tys.moves_for_drop(ty) {
+                    Some(w) => w,
+                    None => format("owns memory"),
+                };
+                let copy = if b.p.tys.drop_uncloned(ty).is_none() && !holds_box_dyn(b, ty) { format(", copy it with `clone(", qn, ")`") } else { format("") };
+                format("`", qn, "` is ", types.a_type(t[..]), ", which ", why, ": `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it)", copy, ", or give it a new value before using it again")
+            } else {
+                let copy = if !holds_box_dyn(b, ty) { format(", copy it with `clone(", qn, ")`") } else { format("") };
+                format("`", qn, "` is ", types.a_type(t[..]), ", which owns memory: `let`, assignment, passing it by value and returning it move it. To use it without moving it, lend it (a function whose parameter is a view, `*T` or `[]T`, borrows it)", copy, ", or give it a new value before using it again")
+            }
+        };
+        out.push(d.note(None, help));
+    }
+}
+
+/// `holds_box_dyn`: does a value of type `t` own a `box dyn`?
+fn holds_box_dyn(b: *Bd, t: i64) -> bool {
+    var seen: [dyn]i64 = [];
+    box_dyn_in(b, t, &seen)
+}
+
+fn box_dyn_in(b: *Bd, t: i64, seen: *[dyn]i64) -> bool {
+    for x in seen.iter() {
+        if *x == t {
+            return false;
+        }
+    }
+    seen.push(t);
+    match b.ty(t) {
+        Type.DynPtr(_, View.Own) => true,
+        Type.Struct(id) => {
+            let nf = b.p.tys.structs[id].fields.len;
+            for k in 0..nf {
+                let ft = b.p.tys.structs[id].fields[k].ty;
+                if box_dyn_in(b, ft, seen) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Tagged(id) => {
+            let nv = b.p.tys.enums[id].variants.len;
+            for v in 0..nv {
+                let fs = b.p.tys.elems(b.p.tys.enums[id].variants[v].fields);
+                for ft in fs.iter() {
+                    if box_dyn_in(b, *ft, seen) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        Type.Array(e, _) => box_dyn_in(b, e, seen),
+        Type.Dyn(e) => box_dyn_in(b, e, seen),
+        Type.Slice(e, View.Own) => box_dyn_in(b, e, seen),
+        Type.Ptr(e, View.Own) => box_dyn_in(b, e, seen),
+        _ => false,
+    }
+}
+
+/// types.rs's `own_where_note` (milestone I-b): another method's own
+/// `where` on the type.
+fn own_where_note(b: *Bd, ty0: i64) -> Option<String> {
+    // (A method's own copies of shared parameters stand for those.)
+    var ps: [dyn]i64 = [];
+    b.p.tys.params_in(ty0, &ps);
+    var back: [dyn]types.Sub = [];
+    for p in ps.iter() {
+        let p = *p;
+        if p < b.p.tys.params.len {
+            if let Some(o) = b.p.tys.params[p].copy_of {
+                back.push(types.Sub { p: p, t: b.p.tys.param(o) });
+            }
+        }
+    }
+    let ty = if back.len == 0 { ty0 } else { b.p.tys.subst(ty0, back[..]) };
+    var found: [dyn]String = [];
+    for w in b.p.own_wheres.iter() {
+        if w.ty == ty {
+            let n = found.len;
+            if n > 0 && found[n - 1][..] == w.note[..] {
+                continue;
+            }
+            found.push(w.note.clone());
+        }
+    }
+    if found.len == 0 {
+        return None;
+    }
+    var first: String = [];
+    var them = "it";
+    if found.len == 1 {
+        first = format(found[0], " is that method's own");
+    } else {
+        var s: String = [];
+        for i in 0..found.len - 1 {
+            if i > 0 {
+                append(&s, ", ");
+            }
+            append(&s, found[i]);
+        }
+        first = format(s, " and ", found[found.len - 1], " are those methods' own");
+        them = "them";
+    }
+    let shown = b.p.tys.show(ty);
+    var whole = format("for every method, put it on the `impl` (`impl<...> ... where ", shown, ": ...`)");
+    match b.ty(ty) {
+        Type.Param(p) => {
+            if p < b.p.tys.params.len && b.p.tys.params[p].proj.is_some() {
+                let root = match b.p.tys.params[p].of {
+                    types.ParamOf.Projection(r) => r,
+                    _ => p,
+                };
+                var in_trait = false;
+                if root < b.p.tys.params.len {
+                    match b.p.tys.params[root].of {
+                        types.ParamOf.Trait(_) => in_trait = true,
+                        _ => {}
+                    }
+                }
+                if in_trait {
+                    let nm = b.p.tys.params[p].name.clone();
+                    var last = nm[..];
+                    var i = nm.len - 1;
+                    while i >= 0 {
+                        if nm[i] == 46 {
+                            last = nm[i + 1..];
+                            break;
+                        }
+                        i -= 1;
+                    }
+                    whole = format("for every method of the trait, bound the associated type where the trait declares it (`type ", last, ": ...;`)");
+                } else {
+                    whole = format("for every method of the `impl`, put it on the `impl` (`impl<...> ... where ", shown, ": ...`)");
+                }
+            }
+        }
+        _ => {}
+    }
+    Some(own_where_tail(first[..], them, whole[..]))
+}
+
+/// The end of `own_where_note`'s text (types.rs, after `whole`).
+fn own_where_tail(first: str, them: str, whole: str) -> String {
+    format(first, ", as in Rust (Kl before I-b let every method rely on ", them, "): write the `where` on this method too, or, ", whole)
+}
+
+// ---- overwrites -------------------------------------------------------------------
+
+/// Does key `k` have the token `root` (split at non-alphanumerics)?
+fn key_has_token(k: str, root: str) -> bool {
+    var i = 0;
+    let n = k.len;
+    while i <= n {
+        var j = i;
+        while j < n && is_alnum(k[j]) {
+            j += 1;
+        }
+        if k[i..j] == root {
+            return true;
+        }
+        i = j + 1;
+    }
+    false
+}
+
+fn is_alnum(c: u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn ov_step(b: *Bd, st: *[dyn]String, ev: Ev, check: bool, out: *[dyn]Diag) {
+    match ev {
+        Ev.Emptied(k) => {
+            let key = b.strs[k].clone();
+            str_insert(st, key);
+        }
+        Ev.Write(pl, _, what, _) => {
+            if what >= WK_DROP {
+                return;
+            }
+            match pl {
+                Place.Path(p) => {
+                    if b.paths.recs[p].rk == R_LOCAL {
+                        let root = format("l", b.paths.recs[p].rid);
+                        var keep: [dyn]String = [];
+                        for k in st.iter() {
+                            if !key_has_token((*k)[..], root[..]) {
+                                keep.push((*k).clone());
+                            }
+                        }
+                        *st = keep;
+                        return;
+                    }
+                }
+                _ => {}
+            }
+            *st = [];
+        }
+        Ev.Call(_, _) => *st = [],
+        Ev.Move(Place.Path(p), _, _, _, _) => {
+            if b.paths.recs[p].rk == R_LOCAL && b.paths.recs[p].proj.len == 1 && b.paths.recs[p].proj[0] == P_DEREF {
+                str_insert(st, format("*l", b.paths.recs[p].rid));
+            }
+        }
+        Ev.Overwrite(k) => {
+            if check {
+                let key = b.ows[k].key;
+                var emptied = false;
+                if key >= 0 {
+                    emptied = str_has(st[..], b.strs[key][..]);
+                }
+                if !emptied {
+                    out.push(b.ows[k].warn.clone());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn str_cmp(a: str, b: str) -> i64 {
+    var i = 0;
+    while i < a.len && i < b.len {
+        if a[i] != b[i] {
+            return if a[i] < b[i] { -1 } else { 1 };
+        }
+        i += 1;
+    }
+    if a.len == b.len {
+        return 0;
+    }
+    if a.len < b.len { -1 } else { 1 }
+}
+
+fn str_insert(st: *[dyn]String, k: String) {
+    var i = 0;
+    while i < st.len && str_cmp(st[i][..], k[..]) < 0 {
+        i += 1;
+    }
+    if i < st.len && str_cmp(st[i][..], k[..]) == 0 {
+        return;
+    }
+    st.insert(i, k);
+}
+
+fn str_has(st: []const String, k: str) -> bool {
+    for x in st.iter() {
+        if (*x)[..] == k {
+            return true;
+        }
+    }
+    false
+}
+
+/// borrow.rs's `overwrites`: the overwrite warnings, except at a place
+/// `take` emptied on every path to it.
+pub fn overwrites(b: *Bd, out: *[dyn]Diag) {
+    var any = false;
+    for bl in b.blocks.iter() {
+        for ev in bl.evs.iter() {
+            match *ev {
+                Ev.Overwrite(_) => any = true,
+                _ => {}
+            }
+        }
+    }
+    if !any {
+        return;
+    }
+    let n = b.blocks.len;
+    var has: [dyn]bool = [];
+    var states: [dyn][dyn]String = [];
+    for _ in 0..n {
+        has.push(false);
+        states.push([]);
+    }
+    has[0] = true;
+    let order = drops.rpo(b);
+    var by_order: [dyn]i64 = [];
+    var queued: [dyn]bool = [];
+    for _ in 0..n {
+        by_order.push(0);
+        queued.push(false);
+    }
+    for k in 0..n {
+        by_order[order[k]] = k;
+    }
+    queued[order[0]] = true;
+    var low = order[0];
+    var none: [dyn]Diag = [];
+    while true {
+        while low < n && !queued[low] {
+            low += 1;
+        }
+        if low >= n {
+            break;
+        }
+        queued[low] = false;
+        let k = by_order[low];
+        var st = states[k].clone();
+        let nev = b.blocks[k].evs.len;
+        for i in 0..nev {
+            let ev = b.blocks[k].evs[i];
+            ov_step(b, &st, ev, false, &none);
+        }
+        let ns = b.blocks[k].succ.len;
+        for j in 0..ns {
+            let s = b.blocks[k].succ[j];
+            var changed = false;
+            if !has[s] {
+                states[s] = st.clone();
+                has[s] = true;
+                changed = true;
+            } else {
+                var keep: [dyn]String = [];
+                for x in states[s].iter() {
+                    if str_has(st[..], (*x)[..]) {
+                        keep.push((*x).clone());
+                    }
+                }
+                changed = keep.len != states[s].len;
+                states[s] = keep;
+            }
+            if changed {
+                queued[order[s]] = true;
+                if order[s] < low {
+                    low = order[s];
+                }
+            }
+        }
+    }
+    for k in 0..n {
+        if !has[k] {
+            continue;
+        }
+        var st = states[k].clone();
+        let nev = b.blocks[k].evs.len;
+        for i in 0..nev {
+            let ev = b.blocks[k].evs[i];
+            ov_step(b, &st, ev, true, out);
+        }
+    }
+}
+
+// ---- escape warnings --------------------------------------------------------------
+
+/// borrow.rs's `escape_warnings` (milestone A, plan §27.6): an automatic
+/// drop of a local a raw pointer was made from (its fixes aren't dumped).
+pub fn escape_warnings(b: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) {
+    var done: [dyn]IdLo = [];
+    for x in fd.escapes.iter() {
+        var seen = false;
+        for d in done.iter() {
+            if d.l == x.l && d.lo == x.at.lo as i64 {
+                seen = true;
+            }
+        }
+        if seen {
+            continue;
+        }
+        done.push(IdLo { l: x.l, lo: x.at.lo as i64 });
+        let name = b.p.funcs[b.f].locals[x.l].name.clone();
+        let lt = b.lty(x.l);
+        var d = if b.p.tys.owns_heap(lt) {
+            Diag.new_warning(x.at, format("`", name, "` is dropped here, freeing the memory a raw pointer was made from"))
+                .note(Some(x.made), format("the raw pointer is made here"))
+                .help(format("if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(", name, ")`; if nothing does, say so with `drop(", name, ")` before this point"))
+        } else {
+            Diag.new_warning(x.at, format("`", name, "` is dropped here, running its `Drop`, and a raw pointer was made from it"))
+                .note(Some(x.made), format("the raw pointer is made here"))
+                .help(format("if anything still uses that pointer after this and needs `", name, "` not dropped, keep its `Drop` from running with `forget(", name, ")`; if nothing does, say so with `drop(", name, ")` before this point"))
+        };
+        if let Some(a) = x.after {
+            d = d.note(Some(a), format("after this deferred statement, which runs first"));
+        }
+        out.push(d);
+    }
+}
+
+struct IdLo {
+    l: i64,
+    lo: i64,
+}

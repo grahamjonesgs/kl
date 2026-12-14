@@ -37,6 +37,9 @@ use graph;
 use cfgdump;
 use instreg;
 use dumphir;
+use moves;
+use loans;
+use diag.{Diag};
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -236,8 +239,10 @@ fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String) {
     }
 }
 
-/// The runs, built and printed (stdout), from klc's dump at B.
-pub fn cfg_runs(d: hirio.Dump) -> String {
+/// The runs, built and printed (stdout), from klc's dump at B; with
+/// `diags` (SH5a2), each run's diagnostics (`fn-diags`) in place of its
+/// graph.
+pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
     var dd = d;
     hirio.sh5_records(&dd);
     var runs: [dyn]Run = [];
@@ -328,9 +333,51 @@ pub fn cfg_runs(d: hirio.Dump) -> String {
             append(&out, " pending ", bd.pending, "\n");
             continue;
         }
+        if diags {
+            var ds: [dyn]Diag = [];
+            let g = check_one(&bd, &ds);
+            if g.len > 0 {
+                append(&out, " pending ", g, "\n");
+                continue;
+            }
+            append(&out, "\nfn-diags F", f, " ", ds.len, "\n");
+            for x in ds.iter() {
+                cfgdump.diag_lines(&out, x, "  ");
+            }
+            continue;
+        }
         append(&out, "\n");
         cfgdump.cfg_text(&bd, &out);
         append(&out, "end-cfg\n");
     }
     out
+}
+
+/// borrow.rs's `check_one_in` after the builder: the builder's errors,
+/// the moves, the drops' analysis, the loans, the escape and overwrite
+/// warnings, into `out`; the group the run pends on, "" if none.
+pub fn check_one(bd: *Bd, out: *[dyn]Diag) -> String {
+    for e in bd.errors.iter() {
+        out.push(e.clone());
+    }
+    moves.moves_run(bd, out);
+    let fd = drops.analyse(bd);
+    var live: [dyn]i64 = [];
+    for pt in fd.points.iter() {
+        if pt.plan != hir.PLAN_NONE {
+            moves.s_insert(&live, pt.id);
+        }
+    }
+    let g = loans.pend_group(bd);
+    if g.len > 0 {
+        return g;
+    }
+    var lv = loans.Loans.new(bd, live[..]);
+    lv.run(bd, out);
+    if lv.pend.len > 0 {
+        return lv.pend.clone();
+    }
+    moves.escape_warnings(bd, &fd, out);
+    moves.overwrites(bd, out);
+    format("")
 }

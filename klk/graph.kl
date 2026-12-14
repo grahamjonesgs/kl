@@ -2858,7 +2858,7 @@ impl Bd {
 
     /// `closure_param_text`: what a view closure's one view points to, as
     /// source, and that place's type.
-    fn closure_param_text(var self, cid: i64) -> Option<ClosureText> {
+    pub fn closure_param_text(var self, cid: i64) -> Option<ClosureText> {
         let c = match self.p.tys.closure_of(cid) {
             Some(c) => c.tm,
             None => return None,
