@@ -54,24 +54,6 @@ builds tests/fail/closures_loans.kl|--target x86_64-linux  # cannot use `n` whil
 builds tests/fail/closures_sort_global.kl|--target klausscpu-linux  # a view of `LOG`, a top-level variable that owns memory, is in use across this call to `slice.sort`
 builds tests/fail/closures_sort_global.kl|--target klausscpu-none  # a view of `LOG`, a top-level variable that owns memory, is in use across this call to `slice.sort`
 builds tests/fail/closures_sort_global.kl|--target x86_64-linux  # a view of `LOG`, a top-level variable that owns memory, is in use across this call to `slice.sort`
-builds tests/fail/collect_impls_fail.kl|--target klausscpu-linux  # `Bag` can't be collected here: a `from_iter` it uses keeps its iterator, and this iterator (`iter.Map<Range<i64>, {closu
-builds tests/fail/collect_impls_fail.kl|--target klausscpu-none  # `Bag` can't be collected here: a `from_iter` it uses keeps its iterator, and this iterator (`iter.Map<Range<i64>, {closu
-builds tests/fail/collect_impls_fail.kl|--target x86_64-linux  # `Bag` can't be collected here: a `from_iter` it uses keeps its iterator, and this iterator (`iter.Map<Range<i64>, {closu
-builds tests/fail/collect_impls_mono_fail.kl|--target klausscpu-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_impls_mono_fail.kl|--target klausscpu-none  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_impls_mono_fail.kl|--target x86_64-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_mono_fail.kl|--target klausscpu-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_mono_fail.kl|--target klausscpu-none  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_mono_fail.kl|--target x86_64-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_fail.kl|--target klausscpu-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_fail.kl|--target klausscpu-none  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_fail.kl|--target x86_64-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_fn_fail.kl|--target klausscpu-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_fn_fail.kl|--target klausscpu-none  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_fn_fail.kl|--target x86_64-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_where_fail.kl|--target klausscpu-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_where_fail.kl|--target klausscpu-none  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
-builds tests/fail/collect_routes_where_fail.kl|--target x86_64-linux  # `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an `Option` gives i
 builds tests/fail/dyn_closures_once.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `once` is moved here after it was moved
 builds tests/fail/dyn_closures_once.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `once` is moved here after it was moved
 builds tests/fail/dyn_closures_once.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `once` is moved here after it was moved
@@ -1439,21 +1421,6 @@ builds tests/fail/vareview_core_b34a.kl|--target x86_64-linux  # `z` is dropped 
 builds tests/fail/vareview_core_b34b.kl|--target klausscpu-linux  # `m` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vareview_core_b34b.kl|--target klausscpu-none  # `m` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vareview_core_b34b.kl|--target x86_64-linux  # `m` is dropped here, at the end of its block, while a view of it is in use
-builds tests/fail/vareview_core_cc1.kl|--target klausscpu-linux  # a closure can't both be an owner and hold a view: `{closure@vareview_core_cc1.kl:11:25}`
-builds tests/fail/vareview_core_cc1.kl|--target klausscpu-none  # a closure can't both be an owner and hold a view: `{closure@vareview_core_cc1.kl:11:25}`
-builds tests/fail/vareview_core_cc1.kl|--target x86_64-linux  # a closure can't both be an owner and hold a view: `{closure@vareview_core_cc1.kl:11:25}`
-builds tests/fail/vareview_core_gx2.kl|--target klausscpu-linux  # `Button` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_core_gx2.kl|--target klausscpu-none  # `Button` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_core_gx2.kl|--target x86_64-linux  # `Button` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_core_gx3.kl|--target klausscpu-linux  # `Rep` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_core_gx3.kl|--target klausscpu-none  # `Rep` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_core_gx3.kl|--target x86_64-linux  # `Rep` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_core_op35.kl|--target klausscpu-linux  # `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-builds tests/fail/vareview_core_op35.kl|--target klausscpu-none  # `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-builds tests/fail/vareview_core_op35.kl|--target x86_64-linux  # `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-builds tests/fail/vareview_core_op35b.kl|--target klausscpu-linux  # `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-builds tests/fail/vareview_core_op35b.kl|--target klausscpu-none  # `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-builds tests/fail/vareview_core_op35b.kl|--target x86_64-linux  # `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
 builds tests/fail/vareview_core_pf1.kl|--target klausscpu-linux  # `xs` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vareview_core_pf1.kl|--target klausscpu-none  # `xs` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vareview_core_pf1.kl|--target x86_64-linux  # `xs` is dropped here, at the end of its block, while a view of it is in use
@@ -1529,12 +1496,6 @@ builds tests/fail/vareview_esc_a08.kl|--target x86_64-linux  # this call gets tw
 builds tests/fail/vareview_esc_a09.kl|--target klausscpu-linux  # this call gets two views of `lim`, and may write through one of them
 builds tests/fail/vareview_esc_a09.kl|--target klausscpu-none  # this call gets two views of `lim`, and may write through one of them
 builds tests/fail/vareview_esc_a09.kl|--target x86_64-linux  # this call gets two views of `lim`, and may write through one of them
-builds tests/fail/vareview_esc_d01.kl|--target klausscpu-linux  # `D` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_d01.kl|--target klausscpu-none  # `D` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_d01.kl|--target x86_64-linux  # `D` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_d04.kl|--target klausscpu-linux  # `D` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_d04.kl|--target klausscpu-none  # `D` keeps its `F`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_d04.kl|--target x86_64-linux  # `D` keeps its `F`, so the closure given for it can't hold a view
 builds tests/fail/vareview_esc_e04.kl|--target klausscpu-linux  # cannot assign to `k` while a read-only view of `k` is in use
 builds tests/fail/vareview_esc_e04.kl|--target klausscpu-none  # cannot assign to `k` while a read-only view of `k` is in use
 builds tests/fail/vareview_esc_e04.kl|--target x86_64-linux  # cannot assign to `k` while a read-only view of `k` is in use
@@ -1565,39 +1526,6 @@ builds tests/fail/vareview_esc_e18.kl|--target x86_64-linux  # cannot assign to 
 builds tests/fail/vareview_esc_e19.kl|--target klausscpu-linux  # cannot assign to `k` while a read-only view of `k` is in use
 builds tests/fail/vareview_esc_e19.kl|--target klausscpu-none  # cannot assign to `k` while a read-only view of `k` is in use
 builds tests/fail/vareview_esc_e19.kl|--target x86_64-linux  # cannot assign to `k` while a read-only view of `k` is in use
-builds tests/fail/vareview_esc_k03.kl|--target klausscpu-linux  # `h` keeps its `T`, so the value given for it can't hold a view
-builds tests/fail/vareview_esc_k03.kl|--target klausscpu-none  # `h` keeps its `T`, so the value given for it can't hold a view
-builds tests/fail/vareview_esc_k03.kl|--target x86_64-linux  # `h` keeps its `T`, so the value given for it can't hold a view
-builds tests/fail/vareview_esc_k04.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k04.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k04.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k05.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k05.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k05.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k07.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k07.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k07.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k09.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k09.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k09.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k10.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k10.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k10.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k11.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k11.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k11.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k12.kl|--target klausscpu-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k12.kl|--target klausscpu-none  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_k12.kl|--target x86_64-linux  # `h` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_esc_m01.kl|--target klausscpu-linux  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@vareview_esc_m01.kl:8:
-builds tests/fail/vareview_esc_m01.kl|--target klausscpu-none  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@vareview_esc_m01.kl:8:
-builds tests/fail/vareview_esc_m01.kl|--target x86_64-linux  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@vareview_esc_m01.kl:8:
-builds tests/fail/vareview_esc_m02.kl|--target klausscpu-linux  # a tuple can't both be an owner and hold a view: `([dyn]i64, {closure@vareview_esc_m02.kl:8:42})`
-builds tests/fail/vareview_esc_m02.kl|--target klausscpu-none  # a tuple can't both be an owner and hold a view: `([dyn]i64, {closure@vareview_esc_m02.kl:8:42})`
-builds tests/fail/vareview_esc_m02.kl|--target x86_64-linux  # a tuple can't both be an owner and hold a view: `([dyn]i64, {closure@vareview_esc_m02.kl:8:42})`
-builds tests/fail/vareview_esc_m06.kl|--target klausscpu-linux  # an `Option` can't both be an owner and hold a view: `Option<P<[dyn]i64, {closure@vareview_esc_m06.kl:9:45}>>`
-builds tests/fail/vareview_esc_m06.kl|--target klausscpu-none  # an `Option` can't both be an owner and hold a view: `Option<P<[dyn]i64, {closure@vareview_esc_m06.kl:9:45}>>`
-builds tests/fail/vareview_esc_m06.kl|--target x86_64-linux  # an `Option` can't both be an owner and hold a view: `Option<P<[dyn]i64, {closure@vareview_esc_m06.kl:9:45}>>`
 builds tests/fail/vareview_esc_t01.kl|--target klausscpu-linux  # this call gets two views of `n`, and may write through one of them
 builds tests/fail/vareview_esc_t01.kl|--target klausscpu-none  # this call gets two views of `n`, and may write through one of them
 builds tests/fail/vareview_esc_t01.kl|--target x86_64-linux  # this call gets two views of `n`, and may write through one of them
@@ -1613,18 +1541,12 @@ builds tests/fail/vareview_tools_m2.kl|--target x86_64-linux  # cannot take a wr
 builds tests/fail/vareview_tools_m3.kl|--target klausscpu-linux  # cannot take a writable view of `n` while a read-only view of `n` is in use
 builds tests/fail/vareview_tools_m3.kl|--target klausscpu-none  # cannot take a writable view of `n` while a read-only view of `n` is in use
 builds tests/fail/vareview_tools_m3.kl|--target x86_64-linux  # cannot take a writable view of `n` while a read-only view of `n` is in use
-builds tests/fail/vareview_tools_m5.kl|--target klausscpu-linux  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<Range<i64>, {closure@vareview_tools_m5.kl:6:29}, i6
-builds tests/fail/vareview_tools_m5.kl|--target klausscpu-none  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<Range<i64>, {closure@vareview_tools_m5.kl:6:29}, i6
-builds tests/fail/vareview_tools_m5.kl|--target x86_64-linux  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<Range<i64>, {closure@vareview_tools_m5.kl:6:29}, i6
 builds tests/fail/vareview_tools_m7.kl|--target klausscpu-linux  # this tuple holds two views of `n`, and one of them is writable
 builds tests/fail/vareview_tools_m7.kl|--target klausscpu-none  # this tuple holds two views of `n`, and one of them is writable
 builds tests/fail/vareview_tools_m7.kl|--target x86_64-linux  # this tuple holds two views of `n`, and one of them is writable
 builds tests/fail/vareview_tools_m8.kl|--target klausscpu-linux  # cannot take a writable view of `n` while a view of `n` is in use
 builds tests/fail/vareview_tools_m8.kl|--target klausscpu-none  # cannot take a writable view of `n` while a view of `n` is in use
 builds tests/fail/vareview_tools_m8.kl|--target x86_64-linux  # cannot take a writable view of `n` while a view of `n` is in use
-builds tests/fail/vareview_tools_w2.kl|--target klausscpu-linux  # `arr` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_tools_w2.kl|--target klausscpu-none  # `arr` keeps its `T`, so the closure given for it can't hold a view
-builds tests/fail/vareview_tools_w2.kl|--target x86_64-linux  # `arr` keeps its `T`, so the closure given for it can't hold a view
 builds tests/fail/vbh_assign.kl|--target klausscpu-linux  # [SH5: a check not ported] cannot append to `v` while a view of `v[..]` is in use
 builds tests/fail/vbh_assign.kl|--target klausscpu-none  # [SH5: a check not ported] cannot append to `v` while a view of `v[..]` is in use
 builds tests/fail/vbh_assign.kl|--target x86_64-linux  # [SH5: a check not ported] cannot append to `v` while a view of `v[..]` is in use
@@ -1715,33 +1637,15 @@ builds tests/fail/viewadapters_apart.kl|--target x86_64-linux  # this `Pair` hol
 builds tests/fail/viewadapters_bytype.kl|--target klausscpu-linux  # cannot assign to `n` while a read-only view of `n` is in use
 builds tests/fail/viewadapters_bytype.kl|--target klausscpu-none  # cannot assign to `n` while a read-only view of `n` is in use
 builds tests/fail/viewadapters_bytype.kl|--target x86_64-linux  # cannot assign to `n` while a read-only view of `n` is in use
-builds tests/fail/viewadapters_impls.kl|--target klausscpu-linux  # `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
-builds tests/fail/viewadapters_impls.kl|--target klausscpu-none  # `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
-builds tests/fail/viewadapters_impls.kl|--target x86_64-linux  # `map` keeps its closure (in an `iter.Map`), so the closure can't hold a view
-builds tests/fail/viewadapters_keeps.kl|--target klausscpu-linux  # `keep` keeps its `T`, so the iterator given for it can't hold a view
-builds tests/fail/viewadapters_keeps.kl|--target klausscpu-none  # `keep` keeps its `T`, so the iterator given for it can't hold a view
-builds tests/fail/viewadapters_keeps.kl|--target x86_64-linux  # `keep` keeps its `T`, so the iterator given for it can't hold a view
 builds tests/fail/viewadapters_loans.kl|--target klausscpu-linux  # cannot assign to `lim` while a read-only view of `lim` is in use
 builds tests/fail/viewadapters_loans.kl|--target klausscpu-none  # cannot assign to `lim` while a read-only view of `lim` is in use
 builds tests/fail/viewadapters_loans.kl|--target x86_64-linux  # cannot assign to `lim` while a read-only view of `lim` is in use
-builds tests/fail/viewadapters_mixed.kl|--target klausscpu-linux  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@viewadapters_mixed.kl:
-builds tests/fail/viewadapters_mixed.kl|--target klausscpu-none  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@viewadapters_mixed.kl:
-builds tests/fail/viewadapters_mixed.kl|--target x86_64-linux  # an `Option` can't both be an owner and hold a view: `Option<iter.Map<iter.IntoIter<i64>, {closure@viewadapters_mixed.kl:
-builds tests/fail/viewadapters_mixed_inst.kl|--target klausscpu-linux  # a closure can't both be an owner and hold a view: `{closure@viewadapters_mixed_inst.kl:18:13}`
-builds tests/fail/viewadapters_mixed_inst.kl|--target klausscpu-none  # a closure can't both be an owner and hold a view: `{closure@viewadapters_mixed_inst.kl:18:13}`
-builds tests/fail/viewadapters_mixed_inst.kl|--target x86_64-linux  # a closure can't both be an owner and hold a view: `{closure@viewadapters_mixed_inst.kl:18:13}`
 builds tests/fail/viewadapters_results.kl|--target klausscpu-linux  # `total` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/viewadapters_results.kl|--target klausscpu-none  # `total` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/viewadapters_results.kl|--target x86_64-linux  # `total` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/viewadapters_writes.kl|--target klausscpu-linux  # cannot free `v` while a read-only view of `v` is in use
 builds tests/fail/viewadapters_writes.kl|--target klausscpu-none  # cannot free `v` while a read-only view of `v` is in use
 builds tests/fail/viewadapters_writes.kl|--target x86_64-linux  # cannot free `v` while a read-only view of `v` is in use
-builds tests/fail/viewparams_impls_fail.kl|--target klausscpu-linux  # `Eat.eat` keeps its `I`, so the iterator given for it can't hold a view
-builds tests/fail/viewparams_impls_fail.kl|--target klausscpu-none  # `Eat.eat` keeps its `I`, so the iterator given for it can't hold a view
-builds tests/fail/viewparams_impls_fail.kl|--target x86_64-linux  # `Eat.eat` keeps its `I`, so the iterator given for it can't hold a view
-builds tests/fail/viewparams_why_fail.kl|--target klausscpu-linux  # `Build.build` keeps its `I`, so the iterator given for it can't hold a view
-builds tests/fail/viewparams_why_fail.kl|--target klausscpu-none  # `Build.build` keeps its `I`, so the iterator given for it can't hold a view
-builds tests/fail/viewparams_why_fail.kl|--target x86_64-linux  # `Build.build` keeps its `I`, so the iterator given for it can't hold a view
 builds tests/fail/views.kl|--target klausscpu-linux  # [SH5: a check not ported] cannot append to `xs` while a view of `xs[..]` is in use
 builds tests/fail/views.kl|--target klausscpu-none  # [SH5: a check not ported] cannot append to `xs` while a view of `xs[..]` is in use
 builds tests/fail/views.kl|--target x86_64-linux  # [SH5: a check not ported] cannot append to `xs` while a view of `xs[..]` is in use
@@ -2657,63 +2561,15 @@ pends tests/fail/viewstructs_take_q79.kl|--target x86_64-linux  # pending bridge
 pends tests/fail/viewstructs_take_q80.kl|--target klausscpu-linux  # pending bridge sh5-f8 (1); klc: `drop` of a `Lexer` does nothing: it owns no memory and has no `Drop`
 pends tests/fail/viewstructs_take_q80.kl|--target klausscpu-none  # pending bridge sh5-f8 (1); klc: `drop` of a `Lexer` does nothing: it owns no memory and has no `Drop`
 pends tests/fail/viewstructs_take_q80.kl|--target x86_64-linux  # pending bridge sh5-f8 (1); klc: `drop` of a `Lexer` does nothing: it owns no memory and has no `Drop`
-stderr@315caf0ae468 tests/fail/vareview_esc_k01.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `h` keeps its `T`, so the closure given for it can't hold a view
-stderr@315caf0ae468 tests/fail/vareview_esc_k01.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `h` keeps its `T`, so the closure given for it can't hold a view
-stderr@315caf0ae468 tests/fail/vareview_esc_k01.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `h` keeps its `T`, so the closure given for it can't hold a view
-stderr@3a0763621dd2 tests/fail/closures_views.kl|--target klausscpu-linux  # klk lacks 9 of klc's: error: `each` here doesn't only call its `F` (`h` is a `Holder<F>`, which holds `F` in another type), but `Vis
-stderr@3a0763621dd2 tests/fail/closures_views.kl|--target klausscpu-none  # klk lacks 9 of klc's: error: `each` here doesn't only call its `F` (`h` is a `Holder<F>`, which holds `F` in another type), but `Vis
-stderr@3a0763621dd2 tests/fail/closures_views.kl|--target x86_64-linux  # klk lacks 9 of klc's: error: `each` here doesn't only call its `F` (`h` is a `Holder<F>`, which holds `F` in another type), but `Vis
-stderr@458b9bc169fc tests/fail/vareview_esc_d02.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `D` keeps its `F`, so the closure given for it can't hold a view
-stderr@458b9bc169fc tests/fail/vareview_esc_d02.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `D` keeps its `F`, so the closure given for it can't hold a view
-stderr@458b9bc169fc tests/fail/vareview_esc_d02.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `D` keeps its `F`, so the closure given for it can't hold a view
 stderr@5221900f23cd tests/fail/lt2u_fr1_t11_tree_dyn.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recurs
 stderr@5221900f23cd tests/fail/lt2u_fr1_t11_tree_dyn.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recurs
 stderr@5221900f23cd tests/fail/lt2u_fr1_t11_tree_dyn.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: not yet: `Tree<str>` holds itself (in `kids`) and holds views: klc doesn't follow the views of a recurs
-stderr@67a74c974e57 tests/fail/dyn_generic_keep.kl|--target klausscpu-linux  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 1, has 2 others: error: `boxit` keeps its `I`, so the iterator given for it can't hold a view
-stderr@67a74c974e57 tests/fail/dyn_generic_keep.kl|--target klausscpu-none  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 1, has 2 others: error: `boxit` keeps its `I`, so the iterator given for it can't hold a view
-stderr@67a74c974e57 tests/fail/dyn_generic_keep.kl|--target x86_64-linux  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 1, has 2 others: error: `boxit` keeps its `I`, so the iterator given for it can't hold a view
-stderr@6e1721d80de3 tests/fail/dyn_generic.kl|--target klausscpu-linux  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 2 of klc's: error: `wrap` keeps its `F`, so the closure given for it can't hold a view
-stderr@6e1721d80de3 tests/fail/dyn_generic.kl|--target klausscpu-none  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 2 of klc's: error: `wrap` keeps its `F`, so the closure given for it can't hold a view
-stderr@6e1721d80de3 tests/fail/dyn_generic.kl|--target x86_64-linux  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 2 of klc's: error: `wrap` keeps its `F`, so the closure given for it can't hold a view
-stderr@6ef582e033a5 tests/fail/vareview_core_op35c.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-stderr@6ef582e033a5 tests/fail/vareview_core_op35c.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-stderr@6ef582e033a5 tests/fail/vareview_core_op35c.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `ops.AddAssign` keeps its `Self`, so the value given for it can't hold a view
-stderr@76dd583533fd tests/fail/vareview_core_gx4.kl|--target klausscpu-linux  # klk lacks 1 of klc's: error: `grab` keeps its `X`, so the closure given for it can't hold a view
-stderr@76dd583533fd tests/fail/vareview_core_gx4.kl|--target klausscpu-none  # klk lacks 1 of klc's: error: `grab` keeps its `X`, so the closure given for it can't hold a view
-stderr@76dd583533fd tests/fail/vareview_core_gx4.kl|--target x86_64-linux  # klk lacks 1 of klc's: error: `grab` keeps its `X`, so the closure given for it can't hold a view
 stderr@87122cd85ad3 klk/tools/fail-probes/hw_warn.kl|--target klausscpu-none  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
 stderr@87122cd85ad3 klk/tools/fail-probes/hw_warn.kl|--target x86_64-linux  # [SH5: borrow.rs's warning (the review's MINOR 5)] klk lacks 1 of klc's: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
-stderr@9fa7c2c1a8d7 tests/fail/vareview_esc_k13.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `h` keeps its `T`, so the closure given for it can't hold a view
-stderr@9fa7c2c1a8d7 tests/fail/vareview_esc_k13.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `h` keeps its `T`, so the closure given for it can't hold a view
-stderr@9fa7c2c1a8d7 tests/fail/vareview_esc_k13.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 1 of klc's: error: `h` keeps its `T`, so the closure given for it can't hold a view
-stderr@aca140d7b8e6 tests/fail/closures_capture.kl|--target klausscpu-linux  # klk lacks 1 of klc's: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-stderr@aca140d7b8e6 tests/fail/closures_capture.kl|--target klausscpu-none  # klk lacks 1 of klc's: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-stderr@aca140d7b8e6 tests/fail/closures_capture.kl|--target x86_64-linux  # klk lacks 1 of klc's: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-stderr@c0b4325617da tests/fail/dyn_callonly.kl|--target klausscpu-linux  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 1 of klc's: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-stderr@c0b4325617da tests/fail/dyn_callonly.kl|--target klausscpu-none  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 1 of klc's: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-stderr@c0b4325617da tests/fail/dyn_callonly.kl|--target x86_64-linux  # [SH5b: callonly.rs's obligations, so mono's own refusal; SH4b3 checks it now] klk lacks 1 of klc's: error: `keep` keeps its `F`, so the closure given for it can't hold a view
-stderr@c31bc71cde35 tests/fail/closures_lib.kl|--target klausscpu-linux  # klk lacks 2 of klc's: error: `()` holds nothing, so it can't be a type argument
-stderr@c31bc71cde35 tests/fail/closures_lib.kl|--target klausscpu-none  # klk lacks 2 of klc's: error: `()` holds nothing, so it can't be a type argument
-stderr@c31bc71cde35 tests/fail/closures_lib.kl|--target x86_64-linux  # klk lacks 2 of klc's: error: `()` holds nothing, so it can't be a type argument
-stderr@ccdcb646cf50 tests/fail/vareview_tools_w1.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 3 of klc's: error: `D` keeps its `F`, so the closure given for it can't hold a view
-stderr@ccdcb646cf50 tests/fail/vareview_tools_w1.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 3 of klc's: error: `D` keeps its `F`, so the closure given for it can't hold a view
-stderr@ccdcb646cf50 tests/fail/vareview_tools_w1.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 3 of klc's: error: `D` keeps its `F`, so the closure given for it can't hold a view
-stderr@cedf1c52c487 tests/fail/op_views.kl|--target klausscpu-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 5 of klc's: error: `ops.Add` keeps its `Self`, so the value given for it can't hold a view
-stderr@cedf1c52c487 tests/fail/op_views.kl|--target klausscpu-none  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 5 of klc's: error: `ops.Add` keeps its `Self`, so the value given for it can't hold a view
-stderr@cedf1c52c487 tests/fail/op_views.kl|--target x86_64-linux  # [SH5: lt2u.rs's view rules, or a pending function's] klk lacks 5 of klc's: error: `ops.Add` keeps its `Self`, so the value given for it can't hold a view
-stderr@cf3622a41644 tests/fail/collect_fail.kl|--target klausscpu-linux  # [a function klk leaves pending: its errors left out, klk exits 1 on the rest] klk lacks 13 of klc's: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an
-stderr@cf3622a41644 tests/fail/collect_fail.kl|--target klausscpu-none  # [a function klk leaves pending: its errors left out, klk exits 1 on the rest] klk lacks 13 of klc's: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an
-stderr@cf3622a41644 tests/fail/collect_fail.kl|--target x86_64-linux  # [a function klk leaves pending: its errors left out, klk exits 1 on the rest] klk lacks 13 of klc's: error: `Option<Bag>` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into an
 stderr@e42ec47158a0 klk/tools/fail-probes/c08_lib_export_wait.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
 stderr@e42ec47158a0 tests/fail/lib_baremetal.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
 stderr@e42ec47158a0 tests/fail/lib_every.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
 stderr@e42ec47158a0 tests/fail/lib_main.kl|--target klausscpu-none --lib  # [klk's own name: "klk:" and "give klk the C files" for klc's] a line differs: klc: a library for C (--lib) is for x86_64-linux and klausscpu-linux, not bare metal (klausscpu-none)
-stderr@e656659a1d31 tests/fail/closures_helps.kl|--target klausscpu-linux  # klk lacks 5 of klc's: error: `keep` keeps its `G`, so the closure given for it can't hold a view
-stderr@e656659a1d31 tests/fail/closures_helps.kl|--target klausscpu-none  # klk lacks 5 of klc's: error: `keep` keeps its `G`, so the closure given for it can't hold a view
-stderr@e656659a1d31 tests/fail/closures_helps.kl|--target x86_64-linux  # klk lacks 5 of klc's: error: `keep` keeps its `G`, so the closure given for it can't hold a view
-stderr@ea74250f0318 tests/fail/closures_result.kl|--target klausscpu-linux  # [a function klk leaves pending: its errors left out, klk exits 1 on the rest] klk lacks 5 of klc's: error: `()` holds nothing, so it can't be a type argument
-stderr@ea74250f0318 tests/fail/closures_result.kl|--target klausscpu-none  # [a function klk leaves pending: its errors left out, klk exits 1 on the rest] klk lacks 5 of klc's: error: `()` holds nothing, so it can't be a type argument
-stderr@ea74250f0318 tests/fail/closures_result.kl|--target x86_64-linux  # [a function klk leaves pending: its errors left out, klk exits 1 on the rest] klk lacks 5 of klc's: error: `()` holds nothing, so it can't be a type argument
 stderr@f272aeb1359e tests/fail/lt2u_fr1_t12_enum_cons.kl|--target klausscpu-linux  # [SH5: lt2u.rs; SH4b3 checks it now] klk lacks 1 of klc's: error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive
 stderr@f272aeb1359e tests/fail/lt2u_fr1_t12_enum_cons.kl|--target klausscpu-none  # [SH5: lt2u.rs; SH4b3 checks it now] klk lacks 1 of klc's: error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive
 stderr@f272aeb1359e tests/fail/lt2u_fr1_t12_enum_cons.kl|--target x86_64-linux  # [SH5: lt2u.rs; SH4b3 checks it now] klk lacks 1 of klc's: error: not yet: `L<str>` holds itself (in `Cons`) and holds views: klc doesn't follow the views of a recursive

@@ -1715,6 +1715,29 @@ impl Tys {
         Some(ClosureSig { kind: kind, params: pl, ret: self.subst(ret, map[..]) })
     }
 
+    /// viewparams.rs `rule_parts`'s `V`: of an `Option<V>` or a
+    /// `Result<V, E>` (milestone E's `FromIterator` rules).
+    pub fn rule_v(self, t: i64) -> Option<i64> {
+        let Type.Tagged(id) = self.ty(t) else { return None };
+        let Some(gp) = self.enums[id].generic else { return None };
+        let al = self.elems(gp.args);
+        if al.len == 0 {
+            return None;
+        }
+        Some(al[0])
+    }
+
+    /// `rule_parts`' `E`: of a `Result<V, E>` (None for an `Option`).
+    pub fn rule_e(self, t: i64) -> Option<i64> {
+        let Type.Tagged(id) = self.ty(t) else { return None };
+        let Some(gp) = self.enums[id].generic else { return None };
+        let al = self.elems(gp.args);
+        match gp.b {
+            Builtin.Result => if al.len > 1 { Some(al[1]) } else { None },
+            Builtin.Option => None,
+        }
+    }
+
     pub fn is_closure(var self, t: i64) -> bool {
         match self.ty(t) {
             Type.Struct(id) => self.closure_of(id).is_some(),

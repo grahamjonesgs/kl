@@ -1648,6 +1648,103 @@ pub struct GrowEdge {
     undecided: bool,
 }
 
+// ---- the checker's verdicts (callonly.kl, viewparams.kl; SH5b) ----------------
+
+/// Why a parameter isn't call-only (or result-only): where, and what.
+pub struct Reason {
+    span: Span,
+    what: String,
+}
+
+impl Clone for Reason {
+    fn clone(self) -> Reason {
+        Reason { span: self.span, what: self.what.clone() }
+    }
+}
+
+/// The verdicts: (function, parameter) → None when it is call-only
+/// (result-only), else the first reason it isn't.
+pub struct Verdicts {
+    call_only: collections.HashMap<IdPair, Option<Reason>>,
+    result_only: collections.HashMap<IdPair, Option<Reason>>,
+}
+
+impl Verdicts {
+    pub fn new() -> Verdicts {
+        Verdicts { call_only: collections.HashMap.new(), result_only: collections.HashMap.new() }
+    }
+
+    pub fn is_call_only(self, f: i64, p: i64) -> bool {
+        let k = IdPair { a: f, b: p };
+        match self.call_only.get(&k) {
+            Some(v) => v.is_none(),
+            None => false,
+        }
+    }
+
+    pub fn is_result_only(self, f: i64, p: i64) -> bool {
+        let k = IdPair { a: f, b: p };
+        match self.result_only.get(&k) {
+            Some(v) => v.is_none(),
+            None => false,
+        }
+    }
+
+    /// The reason `(f, p)` isn't call-only, if it was judged and isn't.
+    pub fn call_why(self, f: i64, p: i64) -> Option<Reason> {
+        let k = IdPair { a: f, b: p };
+        match self.call_only.get(&k) {
+            Some(v) => match *v {
+                Some(r) => Some(r.clone()),
+                None => None,
+            },
+            None => None,
+        }
+    }
+
+    pub fn result_why(self, f: i64, p: i64) -> Option<Reason> {
+        let k = IdPair { a: f, b: p };
+        match self.result_only.get(&k) {
+            Some(v) => match *v {
+                Some(r) => Some(r.clone()),
+                None => None,
+            },
+            None => None,
+        }
+    }
+}
+
+/// The verdicts: parameter → None when it admits views, else the first
+/// reason it doesn't.
+pub struct ViewVerdicts {
+    admits: collections.HashMap<i64, Option<Reason>>,
+}
+
+impl ViewVerdicts {
+    pub fn new() -> ViewVerdicts {
+        ViewVerdicts { admits: collections.HashMap.new() }
+    }
+
+    /// Judged, and admits.
+    pub fn ok(self, p: i64) -> bool {
+        match self.admits.get(&p) {
+            Some(v) => v.is_none(),
+            None => false,
+        }
+    }
+
+    /// Judged, and doesn't: why.
+    pub fn why(self, p: i64) -> Option<Reason> {
+        match self.admits.get(&p) {
+            Some(v) => match *v {
+                Some(r) => Some(r.clone()),
+                None => None,
+            },
+            None => None,
+        }
+    }
+}
+
 pub struct Program {
     tys: Tys,
     hir: Hir,
@@ -1697,6 +1794,13 @@ pub struct Program {
     lt_leaves: collections.HashMap<i64, [dyn]Leaf>,
     /// The devices' registers (hir.rs's `Program.regs`; SH4b's).
     regs: [dyn]RegDef,
+    /// J's call-only and result-only verdicts (callonly.kl; SH5b).
+    verdicts: Verdicts,
+    /// V-a's, when worked out (viewparams.kl; SH5b).
+    view_verdicts: Option<ViewVerdicts>,
+    /// Is `texts[i]` one of klc's library's files (mono_traits.rs
+    /// `in_library`; SH5b)?
+    texts_lib: [dyn]bool,
 }
 
 pub fn gcd(a: u64, b: u64) -> u64 {
@@ -1747,6 +1851,9 @@ impl Program {
             inst_regions: collections.HashMap.new(),
             lt_leaves: collections.HashMap.new(),
             regs: [],
+            verdicts: Verdicts.new(),
+            view_verdicts: None,
+            texts_lib: [],
         }
     }
 

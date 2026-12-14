@@ -1,0 +1,1344 @@
+//! klc's src/check/callonly.rs (milestone J, plan §30.5.5, §30.5.9; SH5b):
+//! call-only and result-only type parameters, worked out from the templates
+//! after every body is checked, by a walk over every mention of the
+//! parameter (in a type, written or inferred) and a fixpoint over the calls
+//! between functions; then the calls that gave a view closure (or a view of
+//! one) to an `Fn`-bounded parameter, or `()` to a result parameter, are
+//! checked against it (`check_obligations`).
+//!
+//! A parameter `F` with an `Fn`-family bound is *call-only* when it is the
+//! whole type of parameters (or `*F`, `*const F`) and nowhere else in the
+//! signature (rule 1), and in the body every value of a type mentioning `F`
+//! is `F`, `*F`, `*const F` or a closure capturing one, only called, bound
+//! to a local, given to another call-only parameter, captured, or left to
+//! be dropped (rule 2). A parameter `R` is *result-only* when its values
+//! are only results. A trait's method decides for every `impl` of it, which
+//! must keep it (rule 3, `impls_keep`).
+//!
+//! klk's shape (the SH5 design §3): the checker's records are read in
+//! place (`Names`, the HIR's arenas, the checked functions); the verdicts
+//! are keyed by `(function, parameter)`.
+
+use diag.{Span, Diag, Diags, Note};
+use diag;
+use hir.{Hir, ExprKind, Stmt, IdPair, Reason, Verdicts};
+use hir;
+use ast;
+use types.{Type, View, CaptureMode};
+use types;
+use names.{Names, TraitFn};
+use names;
+use check;
+use collections;
+
+/// How a type mentions the parameter being judged (klc's `M`): not at
+/// all; as one of the values the rule allows (`F`, `*F`, `*const F`, a
+/// closure holding one by value; `R`, `Option<R>`, `Result<R, E>`);
+/// only inside closures that hold a view of it (call-only), or only in a
+/// closure's result (result-only); anywhere else.
+let M_NO: i64 = 0;
+let M_VAL: i64 = 1;
+let M_FREE: i64 = 2;
+let M_BAD: i64 = 3;
+
+/// The checked functions by id: each one's index in the checker's list,
+/// -1 for none (a pending one, or no body: klc's `funcs` map).
+pub struct Bodies {
+    at: [dyn]i64,
+}
+
+pub fn bodies(fs: []const check.Done) -> Bodies {
+    var at: [dyn]i64 = [];
+    for k in 0..fs.len {
+        let id = fs[k].id;
+        while at.len <= id {
+            at.push(-1);
+        }
+        if fs[k].func.is_some() {
+            at[id] = k;
+        }
+    }
+    Bodies { at: at }
+}
+
+impl Bodies {
+    pub fn of(self, f: i64) -> i64 {
+        if f < 0 || f >= self.at.len {
+            return -1;
+        }
+        self.at[f]
+    }
+}
+
+/// Does `s` contain `needle`?
+pub fn contains(s: str, needle: str) -> bool {
+    let n = needle.len;
+    if n == 0 {
+        return true;
+    }
+    var i = 0;
+    while i + n <= s.len {
+        if s[i..i + n] == needle {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs.iter() {
+        if *y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// The parameter judged (klc's `Ctx`, less what is passed beside it).
+struct Cx {
+    p: i64,
+    pname: String,
+    result: bool,
+}
+
+/// The closure's fields', parameters' and result's types.
+struct CParts {
+    fields: [dyn]i64,
+    ps: [dyn]i64,
+    r: i64,
+}
+
+fn mentions(g: *Names, p: i64, t: i64) -> bool {
+    var ps: [dyn]i64 = [];
+    g.tys.params_in(t, &ps);
+    has(ps[..], p)
+}
+
+fn closure_parts(g: *Names, t: i64) -> Option<CParts> {
+    let Some(sig) = g.tys.closure_sig(t) else { return None };
+    let Type.Struct(id) = g.tys.ty(t) else { return None };
+    var fields: [dyn]i64 = [];
+    for f in g.tys.structs[id].fields.iter() {
+        fields.push(f.ty);
+    }
+    Some(CParts { fields: fields, ps: g.tys.elems(sig.params), r: sig.ret })
+}
+
+/// The types `t` is made of (as `params_of` goes through them).
+pub fn parts(g: *Names, t: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    match g.tys.ty(t) {
+        Type.Array(e, _) => out.push(e),
+        Type.Slice(e, _) => out.push(e),
+        Type.Ptr(e, _) => out.push(e),
+        Type.Dyn(e) => out.push(e),
+        Type.Fn(ps, r) => {
+            out = g.tys.elems(ps);
+            out.push(r);
+        }
+        Type.Struct(id) => {
+            if g.tys.structs[id].tuple || g.tys.structs[id].generic.is_some() {
+                for f in g.tys.structs[id].fields.iter() {
+                    out.push(f.ty);
+                }
+            } else if let Some(gp) = g.tys.generic_parts(t) {
+                out = g.tys.elems(gp.args);
+            }
+        }
+        Type.Tagged(id) => {
+            if let Some(ge) = g.tys.enums[id].generic {
+                out = g.tys.elems(ge.args);
+            } else if let Some(gp) = g.tys.generic_parts(t) {
+                out = g.tys.elems(gp.args);
+            }
+        }
+        _ => {
+            if let Some(gp) = g.tys.generic_parts(t) {
+                out = g.tys.elems(gp.args);
+            }
+        }
+    }
+    out
+}
+
+fn class(g: *Names, c: *const Cx, t: i64) -> i64 {
+    if !mentions(g, c.p, t) {
+        return M_NO;
+    }
+    if c.result { class_r(g, c.p, t) } else { class_f(g, c.p, t) }
+}
+
+fn is_view_of(g: *Names, t: i64) -> Option<i64> {
+    match g.tys.ty(t) {
+        Type.Ptr(x, View.Mut) => Some(x),
+        Type.Ptr(x, View.Const) => Some(x),
+        _ => None,
+    }
+}
+
+fn class_f(g: *Names, p: i64, t: i64) -> i64 {
+    let f = g.tys.mk(Type.Param(p));
+    if t == f {
+        return M_VAL;
+    }
+    if let Some(x) = is_view_of(g, t) {
+        if x == f {
+            return M_VAL;
+        }
+        // A view of a closure holding `f` by value (rule 2(d): it is
+        // called, and an `Fn`/`FnMut` call takes `&h`; the core review's
+        // M3) is as `*F` is.
+        if closure_parts(g, x).is_some() && class_f(g, p, x) == M_VAL {
+            return M_VAL;
+        }
+    }
+    if let Some(cp) = closure_parts(g, t) {
+        for x in cp.ps.iter() {
+            if mentions(g, p, *x) {
+                return M_BAD;
+            }
+        }
+        if mentions(g, p, cp.r) {
+            return M_BAD;
+        }
+        var by_value = false;
+        for x in cp.fields.iter() {
+            if !mentions(g, p, *x) {
+                continue;
+            }
+            let k = class_f(g, p, *x);
+            let ptr = match g.tys.ty(*x) {
+                Type.Ptr(_, _) => true,
+                _ => false,
+            };
+            if ptr && (k == M_VAL || k == M_FREE) {
+                // A view of `f` (or of a closure holding one).
+            } else if k == M_VAL {
+                by_value = true;
+            } else if k != M_FREE {
+                return M_BAD;
+            }
+        }
+        return if by_value { M_VAL } else { M_FREE };
+    }
+    // Inside another type: only through closures that view it.
+    let ps = parts(g, t);
+    var free = ps.len > 0;
+    for x in ps.iter() {
+        if free && mentions(g, p, *x) && class_f(g, p, *x) != M_FREE {
+            free = false;
+        }
+    }
+    let shut = match g.tys.ty(t) {
+        Type.Ptr(_, View.Own) | Type.Dyn(_) | Type.Array(_, _) => true,
+        _ => false,
+    };
+    if free && !shut { M_FREE } else { M_BAD }
+}
+
+fn class_r(g: *Names, p: i64, t: i64) -> i64 {
+    let r = g.tys.mk(Type.Param(p));
+    if t == r {
+        return M_VAL;
+    }
+    if let Type.Tagged(id) = g.tys.ty(t) {
+        if let Some(ge) = g.tys.enums[id].generic {
+            var all = true;
+            let els1 = g.tys.elems(ge.args);
+            for a in els1.iter() {
+                if *a != r && mentions(g, p, *a) {
+                    all = false;
+                }
+            }
+            if all {
+                return M_VAL;
+            }
+        }
+    }
+    if let Some(cp) = closure_parts(g, t) {
+        for x in cp.fields.iter() {
+            if mentions(g, p, *x) {
+                return M_BAD;
+            }
+        }
+        for x in cp.ps.iter() {
+            if mentions(g, p, *x) {
+                return M_BAD;
+            }
+        }
+        if class_r(g, p, cp.r) == M_BAD {
+            return M_BAD;
+        }
+        return M_FREE;
+    }
+    M_BAD
+}
+
+/// Is `f` a call of an `Fn` trait's method (the template's call)?
+fn fn_trait_call(g: *const Names, f: i64) -> bool {
+    if f < 0 || f >= g.funcs.len {
+        return false;
+    }
+    match g.funcs[f].trait_fn {
+        Some(TraitFn.Decl(t, _)) => g.tys.traits.lang.fn_kind(t).is_some(),
+        _ => false,
+    }
+}
+
+/// A closure's body function.
+fn closure_body(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i64) -> bool {
+    if f < g.funcs.len {
+        return false;
+    }
+    let k = bx.of(f);
+    if k < 0 {
+        return false;
+    }
+    match fs[k].func {
+        Some(x) => contains(x.name[..], "{closure#"),
+        None => false,
+    }
+}
+
+pub fn callee_name(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i64) -> String {
+    if f >= 0 && f < g.funcs.len {
+        return hir.shown_msg(g.funcs[f].key[..]);
+    }
+    let k = bx.of(f);
+    if k < 0 {
+        return [];
+    }
+    match fs[k].func {
+        Some(x) => x.name.clone(),
+        None => [],
+    }
+}
+
+/// The parameter types of function `f` (its receiver first).
+pub fn param_types(g: *const Names, fs: []const check.Done, bx: *const Bodies, f: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    let k = bx.of(f);
+    if k >= 0 {
+        match fs[k].func {
+            Some(x) => {
+                for l in x.params.iter() {
+                    out.push(x.locals[*l].ty);
+                }
+                return out;
+            }
+            None => {}
+        }
+    }
+    if f >= 0 && f < g.funcs.len {
+        out = g.funcs[f].params.clone();
+    }
+    out
+}
+
+/// The walk over one body (a function's, or a closure's in it) for one
+/// parameter: the first mention the rule doesn't allow.
+struct Walk {
+    /// The closure body's receiver (always allowed in its own body).
+    recv: Option<i64>,
+    bad: Option<Reason>,
+    /// `w_special`, called through the walk (outlined: on the recursive
+    /// path, frames.py).
+    special: fn(*Names, *const Hir, []const check.Done, *const Env, *const Cx, *Walk, i64, bool) -> bool,
+}
+
+/// What the walk reads beside the parameter judged.
+struct Env {
+    bx: Bodies,
+    v: Verdicts,
+}
+
+fn fail(w: *Walk, span: Span, what: String) {
+    if w.bad.is_none() {
+        w.bad = Some(Reason { span: span, what: what });
+    }
+}
+
+fn w_block(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, w: *Walk, b: i64, tail_ok: bool) {
+    let sl = h.blocks[b].stmts;
+    for i in 0..sl.len {
+        w_stmt(g, h, fs, en, c, w, h.ids[sl.start + i]);
+    }
+    if let Some(t) = h.blocks[b].tail {
+        w_expr(g, h, fs, en, c, w, t, tail_ok);
+    }
+}
+
+fn w_stmt(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, w: *Walk, s: i64) {
+    match h.stmts[s] {
+        Stmt.Let(_, x) => w_expr(g, h, fs, en, c, w, x, true),
+        // Discarded: a result may be (result-only); a call-only value
+        // isn't dropped early by hand.
+        Stmt.Expr(x) => w_expr(g, h, fs, en, c, w, x, c.result),
+        Stmt.Assign(p, x, _) => {
+            w_expr(g, h, fs, en, c, w, p, false);
+            w_expr(g, h, fs, en, c, w, x, false);
+        }
+        Stmt.CompoundAssign(_, p, x) => {
+            w_expr(g, h, fs, en, c, w, p, false);
+            w_expr(g, h, fs, en, c, w, x, false);
+        }
+        Stmt.Defer(inner) => w_stmt(g, h, fs, en, c, w, inner),
+    }
+}
+
+/// What the rule calls a value used where it can't be.
+fn misuse(g: *Names, c: *const Cx, t: i64) -> String {
+    let ts = g.tys.show(t);
+    if c.result {
+        format("a value of type `", ts, "` (holding an `", c.pname, "`) used other than as a result")
+    } else {
+        format("a value of type `", ts, "` used other than by a call, a `let`, a call-only parameter or a closure")
+    }
+}
+
+fn any_mentions(g: *Names, p: i64, l: i64) -> bool {
+    let els2 = g.tys.elems(l);
+    for t in els2.iter() {
+        if mentions(g, p, *t) {
+            return true;
+        }
+    }
+    false
+}
+
+fn w_expr(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, w: *Walk, e: i64, ok: bool) {
+    if w.bad.is_some() {
+        return;
+    }
+    // The closure body's own receiver.
+    if let Some(r) = w.recv {
+        match h.exprs[e].kind {
+            ExprKind.Local(id) => {
+                if id == r {
+                    return;
+                }
+            }
+            ExprKind.Deref(x) => {
+                if let ExprKind.Local(id) = h.exprs[x].kind {
+                    if id == r {
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let et = h.exprs[e].ty;
+    let span = h.exprs[e].span;
+    let k = class(g, c, et);
+    if k == M_BAD {
+        let how = if c.result { "other than as a result" } else { "in another type" };
+        fail(w, span, format("`", g.tys.show(et), "` holds `", c.pname, "` ", how));
+        return;
+    }
+    if k == M_VAL && !ok {
+        fail(w, span, misuse(g, c, et));
+        return;
+    }
+    let sp = w.special;
+    if sp(g, h, fs, en, c, w, e, ok) {
+        return;
+    }
+    w_children(g, h, fs, en, c, w, e);
+}
+
+/// `expr`'s arms but the last (every child, nothing allowed): true if one
+/// took `e`. (Outlined from `w_expr`, which is on the recursive path.)
+fn w_special(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, w: *Walk, e: i64, ok: bool) -> bool {
+    let res = c.result;
+    let span = h.exprs[e].span;
+    let et = h.exprs[e].ty;
+    match h.exprs[e].kind {
+        ExprKind.LayoutOf(_, t, _) => {
+            if !mentions(g, c.p, t) {
+                return false;
+            }
+            fail(w, span, format("`size_of`/`align_of` of a type holding `", c.pname, "`"));
+        }
+        ExprKind.AssocConst(_, ts, _) => {
+            if !any_mentions(g, c.p, ts) {
+                return false;
+            }
+            fail(w, span, format("a function value or constant of `", c.pname, "`"));
+        }
+        ExprKind.FuncRef(_, ts) => {
+            if !any_mentions(g, c.p, ts) {
+                return false;
+            }
+            fail(w, span, format("a function value or constant of `", c.pname, "`"));
+        }
+        ExprKind.Call(f, ts, args, _) => w_call(g, h, fs, en, c, w, f, ts, args, span),
+        // Milestone Y (plan §36.4.3): `box e` or a trait object made of a
+        // value of a type naming the parameter keeps it.
+        ExprKind.BoxNew(x) => {
+            if !mentions(g, c.p, h.exprs[x].ty) {
+                return false;
+            }
+            fail(w, span, format("a `box` or a trait object of a value of `", c.pname, "`"));
+        }
+        ExprKind.Unsize(x) => {
+            if !mentions(g, c.p, h.exprs[x].ty) {
+                return false;
+            }
+            fail(w, span, format("a `box` or a trait object of a value of `", c.pname, "`"));
+        }
+        ExprKind.StructLit(_, xs) => {
+            let closure = g.tys.is_closure(et);
+            for i in 0..xs.len {
+                w_expr(g, h, fs, en, c, w, h.ids[xs.start + i], closure);
+            }
+        }
+        ExprKind.AddrOf(x) => {
+            let v = class(g, c, et) == M_VAL;
+            w_expr(g, h, fs, en, c, w, x, ok && v && !res);
+        }
+        ExprKind.Deref(x) => w_expr(g, h, fs, en, c, w, x, ok),
+        ExprKind.Temp(x, _) => w_expr(g, h, fs, en, c, w, x, ok),
+        ExprKind.MoveOut(x) => w_expr(g, h, fs, en, c, w, x, ok),
+        ExprKind.Variant(_, _, xs) => {
+            for i in 0..xs.len {
+                w_expr(g, h, fs, en, c, w, h.ids[xs.start + i], ok && res);
+            }
+        }
+        ExprKind.Block(b) => w_block(g, h, fs, en, c, w, b, ok && res),
+        ExprKind.If(cond, t, els) => {
+            w_expr(g, h, fs, en, c, w, cond, false);
+            w_block(g, h, fs, en, c, w, t, ok && res);
+            if let Some(x) = els {
+                w_expr(g, h, fs, en, c, w, x, ok && res);
+            }
+        }
+        ExprKind.Match(s, arms) => {
+            w_expr(g, h, fs, en, c, w, s, res);
+            for i in 0..arms.len {
+                let a = h.ids[arms.start + i];
+                if let Some(gd) = h.arms[a].guard {
+                    w_expr(g, h, fs, en, c, w, gd, false);
+                }
+                w_expr(g, h, fs, en, c, w, h.arms[a].body, ok && res);
+            }
+        }
+        ExprKind.Return(x, _) => {
+            if let Some(y) = x {
+                w_expr(g, h, fs, en, c, w, y, res);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Every child, where nothing is allowed: the expressions, then the
+/// blocks.
+fn w_children(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, w: *Walk, e: i64) {
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if !blk[i] {
+            w_expr(g, h, fs, en, c, w, kids[i], false);
+        }
+    }
+    for i in 0..kids.len {
+        if blk[i] {
+            w_block(g, h, fs, en, c, w, kids[i], false);
+        }
+    }
+}
+
+fn param_or_view(g: *Names, t: i64) -> Option<i64> {
+    match g.tys.ty(t) {
+        Type.Param(q) => Some(q),
+        Type.Ptr(x, View.Mut) => match g.tys.ty(x) {
+            Type.Param(q) => Some(q),
+            _ => None,
+        },
+        Type.Ptr(x, View.Const) => match g.tys.ty(x) {
+            Type.Param(q) => Some(q),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn w_call(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, w: *Walk, f: i64, tl: i64, al: ast.List, span: Span) {
+    let n = c.pname.clone();
+    let ts = g.tys.elems(tl);
+    var args: [dyn]i64 = [];
+    for i in 0..al.len {
+        args.push(h.ids[al.start + i]);
+    }
+    // The `Fn` traits' call: the receiver may be `f`.
+    if fn_trait_call(g, f) {
+        if ts.len > 1 && mentions(g, c.p, ts[1]) {
+            fail(w, span, format("a call whose arguments hold `", n, "`"));
+            return;
+        }
+        for i in 0..args.len {
+            w_expr(g, h, fs, en, c, w, args[i], i == 0 && !c.result);
+        }
+        return;
+    }
+    // A closure's body called: the closure is its receiver.
+    if closure_body(g, fs, &en.bx, f) {
+        for i in 0..args.len {
+            w_expr(g, h, fs, en, c, w, args[i], i == 0 && !c.result);
+        }
+        return;
+    }
+    var gens: [dyn]i64 = [];
+    if f >= 0 && f < g.funcs.len {
+        gens = g.funcs[f].generics.clone();
+    }
+    let pts = param_types(g, fs, &en.bx, f);
+    let name = callee_name(g, fs, &en.bx, f);
+    // The type arguments: each holding the parameter must be the callee's
+    // call-only (result-only) parameter's.
+    let pt = g.tys.mk(Type.Param(c.p));
+    for i in 0..gens.len {
+        if i >= ts.len {
+            break;
+        }
+        let q = gens[i];
+        let k = class(g, c, ts[i]);
+        if k == M_NO || k == M_FREE {
+            continue;
+        }
+        if c.result {
+            if !(ts[i] == pt && en.v.is_result_only(f, q)) {
+                fail(w, span, format("gives `", n, "` to `", name, "`, which does more with its `", g.tys.params[q].name, "` than return it"));
+                return;
+            }
+            continue;
+        }
+        if k == M_VAL && en.v.is_call_only(f, q) {
+            continue;
+        }
+        fail(w, span, format("gives `", n, "` to `", name, "`, which keeps its `", g.tys.params[q].name, "`"));
+        return;
+    }
+    for i in 0..args.len {
+        let a = args[i];
+        // The argument may hold `f` if its parameter is `G`, `*G` or
+        // `*const G` of a call-only `G`.
+        var allowed = false;
+        if !c.result && i < pts.len {
+            if let Some(q) = param_or_view(g, pts[i]) {
+                allowed = has(gens[..], q) && en.v.is_call_only(f, q);
+            }
+        }
+        let at = h.exprs[a].ty;
+        if !allowed && class(g, c, at) == M_VAL {
+            let t = g.tys.show(at);
+            let msg = if c.result { format("gives a value of type `", t, "` to `", name, "`") } else { format("gives `", t, "` to `", name, "`, which keeps it") };
+            fail(w, h.exprs[a].span, msg);
+            return;
+        }
+        w_expr(g, h, fs, en, c, w, a, allowed);
+    }
+}
+
+/// The closure bodies under each function (nested ones too), by the
+/// function they are in: `out[f]`, sorted.
+pub fn closures_by_root(g: *const Names, bx: *const Bodies) -> collections.HashMap<i64, [dyn]i64> {
+    var enc: collections.HashMap<i64, i64> = collections.HashMap.new();
+    var order: [dyn]i64 = [];
+    for s in g.tys.structs.iter() {
+        let Some(ci) = s.closure else { continue };
+        let Some(e) = g.tys.closures[ci].enc else { continue };
+        let body = g.tys.closures[ci].body;
+        if bx.of(body) < 0 {
+            continue;
+        }
+        if !enc.contains_key(&body) {
+            order.push(body);
+        }
+        enc.insert(body, e);
+    }
+    var out: collections.HashMap<i64, [dyn]i64> = collections.HashMap.new();
+    for b in order.iter() {
+        var r = *b;
+        var n = 0;
+        while let Some(e) = enc.get(&r) {
+            r = *e;
+            n += 1;
+            if n > 1000 {
+                break;
+            }
+        }
+        if let Some(v) = out.get_mut(&r) {
+            v.push(*b);
+        } else {
+            var v: [dyn]i64 = [];
+            v.push(*b);
+            out.insert(r, v);
+        }
+    }
+    var ks: [dyn]i64 = [];
+    for k in out.keys().iter() {
+        ks.push(*k);
+    }
+    for k in ks.iter() {
+        if let Some(v) = out.get_mut(k) {
+            sort_i64s(v);
+        }
+    }
+    out
+}
+
+pub fn sort_i64s(v: *[dyn]i64) {
+    // (Insertion sort: the lists are short.)
+    for i in 1..v.len {
+        var j = i;
+        while j > 0 && v[j - 1] > v[j] {
+            let t = v[j];
+            v[j] = v[j - 1];
+            v[j - 1] = t;
+            j -= 1;
+        }
+    }
+}
+
+/// Rule 1 (the signature) for the parameter judged of function `f`.
+fn rule1(g: *Names, fs: []const check.Done, en: *const Env, c: *const Cx, f: i64) -> Option<Reason> {
+    let span = g.tys.params[c.p].span;
+    let n = c.pname.clone();
+    let pts = param_types(g, fs, &en.bx, f);
+    let ret = g.funcs[f].ret;
+    if c.result {
+        for t in pts.iter() {
+            if mentions(g, c.p, *t) {
+                return Some(Reason { span: span, what: format("a parameter's type holds `", n, "`") });
+            }
+        }
+        if class(g, c, ret) == M_BAD {
+            return Some(Reason { span: span, what: format("the result `", g.tys.show(ret), "` holds `", n, "` in another type") });
+        }
+    } else {
+        var any_whole = false;
+        for t in pts.iter() {
+            if class_f(g, c.p, *t) == M_VAL && !g.tys.is_closure(*t) {
+                any_whole = true;
+            }
+        }
+        if !any_whole {
+            return Some(Reason { span: span, what: format("no parameter is an `", n, "` or a view of one") });
+        }
+        for t in pts.iter() {
+            let whole = class_f(g, c.p, *t) == M_VAL && !g.tys.is_closure(*t);
+            if mentions(g, c.p, *t) && !whole {
+                return Some(Reason { span: span, what: format("the parameter type `", g.tys.show(*t), "` holds `", n, "`") });
+            }
+        }
+        if mentions(g, c.p, ret) {
+            return Some(Reason { span: span, what: format("the result `", g.tys.show(ret), "` holds `", n, "`") });
+        }
+    }
+    // Other bounds' arguments (an `Fn` bound's result may be `R`).
+    let once = g.tys.traits.lang.fn_once;
+    let gens = g.funcs[f].generics.clone();
+    for q in gens.iter() {
+        let insts = g.tys.params[*q].insts.clone();
+        for i in insts.iter() {
+            let qt = g.tys.mk(Type.Param(*q));
+            if any_mentions(g, c.p, g.tys.inst_args(*i)) {
+                return Some(Reason { span: span, what: format("the bound `", g.inst_text(*i, qt), "` of `", g.tys.params[*q].name, "` holds `", n, "`") });
+            }
+            let tr = g.tys.inst_trait(*i);
+            let els3 = g.tys.elems(g.tys.inst_bindings(*i));
+            for nd in els3.iter() {
+                let kk = g.tys.nodes[*nd].a;
+                let b = g.tys.nodes[*nd].b;
+                let fn_output = once == Some(tr) && kk == 0;
+                if mentions(g, c.p, b) && !(c.result && fn_output && class_r(g, c.p, b) == M_VAL) {
+                    return Some(Reason { span: span, what: format("the bound `", g.inst_text(*i, qt), "` of `", g.tys.params[*q].name, "` holds `", n, "`") });
+                }
+            }
+        }
+    }
+    let nw = g.funcs[f].wheres.len;
+    for k in 0..nw {
+        let wb = g.funcs[f].wheres[k];
+        if mentions(g, c.p, wb.ty) || any_mentions(g, c.p, g.tys.inst_args(wb.inst)) {
+            return Some(Reason { span: span, what: format("a `where` clause holds `", n, "`") });
+        }
+    }
+    None
+}
+
+/// Rule 2 (the body, and the bodies of the closures in it).
+fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *const Cx, f: i64, inner: []const i64) -> Option<Reason> {
+    var all: [dyn]i64 = [];
+    all.push(f);
+    for b in inner.iter() {
+        all.push(*b);
+    }
+    for b in all.iter() {
+        let k = en.bx.of(*b);
+        if k < 0 {
+            continue;
+        }
+        let Some(func) = fs[k].func else { continue };
+        var recv: Option<i64> = None;
+        if *b != f && func.params.len > 0 && func.locals[func.params[0]].name[..] == "self" {
+            recv = Some(func.params[0]);
+        }
+        for i in 0..func.locals.len {
+            if recv == Some(i) || (*b == f && has(func.params[..], i)) {
+                continue;
+            }
+            let lt = func.locals[i].ty;
+            if class(g, c, lt) == M_BAD {
+                let how = if c.result { "other than as a result" } else { "in another type" };
+                return Some(Reason { span: func.locals[i].span, what: format("`", func.locals[i].name, "` is ", types.a_code(g.tys.show(lt)[..]), ", which holds `", c.pname, "` ", how) });
+            }
+        }
+        var w = Walk { recv: recv, bad: None, special: w_special };
+        let res = c.result && (*b == f || class_r(g, c.p, func.ret) == M_VAL);
+        w_block(g, h, fs, en, c, &w, func.body, res);
+        if w.bad.is_some() {
+            return w.bad;
+        }
+    }
+    None
+}
+
+/// Does an `Fn` bound's result of one of function `f`'s parameters name
+/// parameter `p`?
+pub fn in_fn_output(g: *Names, f: i64, p: i64) -> bool {
+    let Some(once) = g.tys.traits.lang.fn_once else { return false };
+    let gens = g.funcs[f].generics.clone();
+    for q in gens.iter() {
+        let insts = g.tys.params[*q].insts.clone();
+        for i in insts.iter() {
+            if g.tys.inst_trait(*i) != once {
+                continue;
+            }
+            let els4 = g.tys.elems(g.tys.inst_bindings(*i));
+            for nd in els4.iter() {
+                if mentions(g, p, g.tys.nodes[*nd].b) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn of_func(g: *const Names, p: i64, f: i64) -> bool {
+    match g.tys.params[p].of {
+        types.ParamOf.Func(x) => x == f,
+        _ => false,
+    }
+}
+
+/// The parameters of `f` of its own, in order.
+pub fn own_params(g: *const Names, f: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for p in g.funcs[f].generics.iter() {
+        if of_func(g, *p, f) {
+            out.push(*p);
+        }
+    }
+    out
+}
+
+struct Cand {
+    f: i64,
+    p: i64,
+    result: bool,
+}
+
+/// The verdicts for every function's own parameters (the fixpoint).
+pub fn analyse(g: *Names, h: *const Hir, fs: []const check.Done) -> Verdicts {
+    var en = Env { bx: bodies(fs), v: Verdicts.new() };
+    var cands: [dyn]Cand = [];
+    for f in 0..g.funcs.len {
+        let gens = g.funcs[f].generics.clone();
+        for p in gens.iter() {
+            if !of_func(g, *p, f) {
+                continue;
+            }
+            var fn_bound = false;
+            for i in g.tys.params[*p].insts.iter() {
+                if g.tys.traits.lang.fn_kind(g.tys.inst_trait(*i)).is_some() {
+                    fn_bound = true;
+                }
+            }
+            // (A result parameter only where an `Fn` bound's result names
+            // it: only then may `()` be given for it, `pending_arg`.)
+            if fn_bound || in_fn_output(g, f, *p) {
+                cands.push(Cand { f: f, p: *p, result: !fn_bound });
+            }
+        }
+    }
+    if cands.len == 0 {
+        return take(&en.v);
+    }
+    let inner = closures_by_root(g, &en.bx);
+    // Every candidate starts call-only (result-only); one whose body breaks
+    // the rule (given the others' verdicts so far) is removed.
+    for cd in cands.iter() {
+        let k = IdPair { a: cd.f, b: cd.p };
+        if cd.result {
+            en.v.result_only.insert(k, None);
+        } else {
+            en.v.call_only.insert(k, None);
+        }
+    }
+    let none: [dyn]i64 = [];
+    loop {
+        var changed = false;
+        for cd in cands.iter() {
+            let now = if cd.result { en.v.is_result_only(cd.f, cd.p) } else { en.v.is_call_only(cd.f, cd.p) };
+            if !now {
+                continue;
+            }
+            let c = Cx { p: cd.p, pname: g.tys.params[cd.p].name.clone(), result: cd.result };
+            var r = rule1(g, fs, &en, &c, cd.f);
+            if r.is_none() {
+                r = match inner.get(&cd.f) {
+                    Some(v) => rule2(g, h, fs, &en, &c, cd.f, v[..]),
+                    None => rule2(g, h, fs, &en, &c, cd.f, none[..]),
+                };
+            }
+            if let Some(why) = r {
+                let k = IdPair { a: cd.f, b: cd.p };
+                if cd.result {
+                    en.v.result_only.insert(k, Some(why));
+                } else {
+                    en.v.call_only.insert(k, Some(why));
+                }
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    take(&en.v)
+}
+
+/// Rule 3: an `impl`'s method keeps what its trait's declaration promises
+/// (plan §30.5.5, §30.5.9; rustc's E0276 for a stricter `impl`).
+pub fn impls_keep(g: *Names, v: *const Verdicts, diags: *Diags) {
+    for f in 0..g.funcs.len {
+        let Some(TraitFn.Impl(idx, mi)) = g.funcs[f].trait_fn else { continue };
+        let t = g.tys.traits.impls[idx].trait_;
+        if t < 0 || mi < 0 {
+            continue;
+        }
+        if mi >= g.tys.traits.defs[t].methods.len {
+            continue;
+        }
+        let decl = g.tys.traits.defs[t].methods[mi].func;
+        let mname = g.tys.traits.defs[t].methods[mi].name.clone();
+        let dp = own_params(g, decl);
+        let ip = own_params(g, f);
+        for i in 0..dp.len {
+            if i >= ip.len {
+                break;
+            }
+            let a = dp[i];
+            let b = ip[i];
+            let tm = format(g.trait_name(t), ".", mname);
+            if v.is_call_only(decl, a) {
+                if let Some(r) = v.call_why(f, b) {
+                    let pn = g.tys.params[b].name.clone();
+                    diags.push(
+                        Diag.error(r.span, format("`", mname, "` here doesn't only call its `", pn, "` (", r.what, "), but `", tm, "` may be given a closure that holds views"))
+                        .note(Some(g.tys.params[a].span), format("`", tm, "` only calls its `", g.tys.params[a].name, "`"))
+                        .help(format("only call it, bind it to a local, or pass it on to a function that only calls it")),
+                    );
+                }
+            }
+            if v.is_result_only(decl, a) {
+                if let Some(r) = v.result_why(f, b) {
+                    let pn = g.tys.params[b].name.clone();
+                    diags.push(
+                        Diag.error(r.span, format("`", mname, "` here does more with its `", pn, "` than return it (", r.what, "), but `", tm, "` may be given `()` for it"))
+                        .note(Some(g.tys.params[a].span), format("`", tm, "` only passes its `", g.tys.params[a].name, "` on as a result")),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A call's place and the parameter it gave an argument for (klc's
+/// `(Span, ParamId)`).
+pub struct SpanParam {
+    span: Span,
+    p: i64,
+}
+
+/// Why V-a's rule can't rescue J's obligation at `at` (viewparams.rs).
+pub struct JWhy {
+    at: SpanParam,
+    why: Reason,
+}
+
+pub fn same_span(a: Span, b: Span) -> bool {
+    a.lo == b.lo && a.hi == b.hi
+}
+
+fn sp_in(xs: []const SpanParam, span: Span, p: i64) -> bool {
+    for x in xs.iter() {
+        if x.p == p && same_span(x.span, span) {
+            return true;
+        }
+    }
+    false
+}
+
+/// jlib.rs `adapter_fn`: one of J's lazy adapters (`Iterator.map`, ...):
+/// its method's name and its struct's, else None.
+pub fn adapter_fn(g: *const Names, f: i64) -> Option<(String, String)> {
+    if f < 0 || f >= g.funcs.len {
+        return None;
+    }
+    let Some(TraitFn.Decl(t, mi)) = g.funcs[f].trait_fn else { return None };
+    if g.tys.traits.lang.iterator != Some(t) {
+        return None;
+    }
+    if mi < 0 || mi >= g.tys.traits.defs[t].methods.len {
+        return None;
+    }
+    let m = g.tys.traits.defs[t].methods[mi].name[..];
+    let st = if m == "map" {
+        "Map"
+    } else if m == "filter" {
+        "Filter"
+    } else if m == "filter_map" {
+        "FilterMap"
+    } else if m == "take_while" {
+        "TakeWhile"
+    } else if m == "skip_while" {
+        "SkipWhile"
+    } else if m == "map_while" {
+        "MapWhile"
+    } else if m == "inspect" {
+        "Inspect"
+    } else if m == "flat_map" {
+        "FlatMap"
+    } else if m == "scan" {
+        "Scan"
+    } else {
+        return None;
+    };
+    Some((format(m), format(st)))
+}
+
+/// The calls accepted pending the verdicts, checked (milestone J).
+pub fn check_obligations(g: *Names, h: *const Hir, fs: []const check.Done, v: *const Verdicts, rescued: []const SpanParam, j_why: []const JWhy, diags: *Diags) {
+    let obs = take(&g.obligations);
+    var seen: [dyn]SpanParam = [];
+    for o in obs.iter() {
+        if sp_in(seen[..], o.span, o.param) {
+            continue;
+        }
+        seen.push(SpanParam { span: o.span, p: o.param });
+        let who = hir.shown_msg(g.funcs[o.func].key[..]);
+        let pn = g.tys.params[o.param].name.clone();
+        if o.unit {
+            if v.is_result_only(o.func, o.param) {
+                continue;
+            }
+            let why = v.result_why(o.func, o.param);
+            // (U's message, and why this parameter isn't result-only.)
+            var d = Diag.error(o.span, format("`()` holds nothing, so it can't be a type argument")).note(None, format("a generic item may store, pass and box its type parameters, which `()` can't be"));
+            if let Some(r) = why {
+                d = d.note(Some(r.span), format("`", who, "`'s `", pn, "` may be `()` only if it is only passed on as a result, and it isn't: ", r.what));
+            }
+            // (One of J's lazy adapters given a closure that returns
+            // nothing: what to call instead, plan §30.6.2.)
+            if let Some((m, _)) = adapter_fn(g, o.func) {
+                // (Its items, not the closure's result, which may be an
+                // `Option<()>`: the J-b core review's NIT 6.)
+                d = d.note(None, format("`", m, "`'s items would be `()` values"));
+                let help = if m[..] == "filter_map" || m[..] == "map_while" {
+                    "to keep or count the values a test accepts, `filter` with a `bool` (`.filter(|x| ...).count()`)"
+                } else {
+                    "to run the closure on each item, call `for_each` with it; to look at each item as it passes, `inspect`"
+                };
+                diags.push(d.help(format(help)));
+                continue;
+            }
+            diags.push(d.help(format("`Option<()>` and `Result<(), E>` accept it")));
+            continue;
+        }
+        if v.is_call_only(o.func, o.param) {
+            continue;
+        }
+        // A closure-held view for a parameter that admits views (milestone
+        // V-a, VA1).
+        if sp_in(rescued, o.span, o.param) {
+            continue;
+        }
+        let why = v.call_why(o.func, o.param);
+        let shown = g.tys.show(o.arg);
+        var jw: Option<Reason> = None;
+        for x in j_why.iter() {
+            if x.at.p == o.param && same_span(x.at.span, o.span) {
+                jw = Some(x.why.clone());
+                break;
+            }
+        }
+        // One of J's lazy adapters (plan §30.6.6): what it keeps the closure
+        // in, and the consumers, which take it.
+        if let Some((m, t)) = adapter_fn(g, o.func) {
+            var d = Diag.error(o.span, format("`", m, "` keeps its closure (in an `iter.", t, "`), so the closure can't hold a view"))
+                .note(None, format("the closure (`", shown, "`) holds a view, so it can be given only to a function that only calls it; a lazy adapter keeps it until the values are asked for"));
+            // Why it can't hold one even as a view adapter (milestone V-a).
+            if let Some(r) = jw {
+                d = d.note(Some(r.span), format("`", m, "` can't hold one here: ", r.what));
+            }
+            d = closure_helps(g, h, fs, o.arg, d, false);
+            // (In a method: what it needs from `self`, copied first;
+            // §30.6.6's table.)
+            if captures_self(g, o.arg) {
+                d = d.help(format("copy what the closure needs from `self` into a `let` first (`let k = self.k;`), so that it copies that instead"));
+            }
+            d = d.help(format("`for_each`, `fold`, `any`, `all`, `find` and the other consumers only call their closure, and take one that holds views (the guide's chapter 12 has a table of rewrites)"));
+            diags.push(d);
+            continue;
+        }
+        var d = Diag.error(o.span, format("`", who, "` keeps its `", pn, "`, so the closure given for it can't hold a view"))
+            .note(None, format("the closure (`", shown, "`) holds a view, so it can be given only to a function that only calls it"));
+        if let Some(r) = why {
+            d = d.note(Some(r.span), format("`", who, "` keeps it: ", r.what));
+        }
+        // Why it can't hold one through V-a either (milestone V-a), where
+        // that is another reason.
+        if let Some(r) = jw {
+            var told = false;
+            for n in d.notes.iter() {
+                if ends_with(n.msg[..], r.what[..]) {
+                    told = true;
+                }
+            }
+            if !told {
+                d = d.note(Some(r.span), format("`", who, "` can't hold one here: ", r.what));
+            }
+        }
+        d = closure_helps(g, h, fs, o.arg, d, false);
+        diags.push(d);
+    }
+}
+
+pub fn ends_with(s: str, t: str) -> bool {
+    s.len >= t.len && s[s.len - t.len..] == t
+}
+
+/// Does the closure type `t` hold `self` (a view, in a method)?
+fn captures_self(g: *Names, t: i64) -> bool {
+    let Type.Struct(id) = g.tys.ty(t) else { return false };
+    let Some(io) = g.tys.closure_of(id) else { return false };
+    for x in g.tys.closures[io.tm].captures.iter() {
+        if x.name[..] == "self" {
+            return true;
+        }
+    }
+    false
+}
+
+fn field_ty(g: *const Names, id: i64, name: str) -> Option<i64> {
+    for f in g.tys.structs[id].fields.iter() {
+        if f.name[..] == name {
+            return Some(f.ty);
+        }
+    }
+    None
+}
+
+/// The helps for a view closure where a value closure is needed (plan
+/// §30.5.5, JD31: `move` only when it writes no `var` it views). (klc's
+/// quick fixes aren't kept: diag.kl.)
+pub fn closure_helps(g: *Names, h: *const Hir, fs: []const check.Done, t0: i64, d0: Diag, all_written: bool) -> Diag {
+    var d = d0;
+    let t = match g.tys.ty(t0) {
+        Type.Ptr(x, _) => x,
+        _ => t0,
+    };
+    let Type.Struct(id) = g.tys.ty(t) else { return d };
+    let Some(io) = g.tys.closure_of(id) else { return d };
+    let ci = io.tm;
+    let nc = g.tys.closures[ci].captures.len;
+    var views: [dyn]i64 = [];
+    var writes = false;
+    for k in 0..nc {
+        match g.tys.closures[ci].captures[k].mode {
+            CaptureMode.View(vw) => {
+                views.push(k);
+                if let View.Mut = vw {
+                    writes = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    for k in 0..nc {
+        let x = g.tys.closures[ci].captures[k].clone();
+        let note = match x.mode {
+            CaptureMode.View(View.Mut) => format("the closure holds a writable view of `", x.name, "`: it changes `", x.name, "`"),
+            CaptureMode.View(_) => format("the closure holds a read-only view of `", x.name, "`: it reads `", x.name, "`"),
+            CaptureMode.Copy => {
+                let ft = field_ty(g, id, x.name[..]);
+                let viewy = match ft {
+                    Some(ty) => g.tys.view_like(ty),
+                    None => false,
+                };
+                if !viewy {
+                    continue;
+                }
+                format("the closure holds a copy of `", x.name, "`, which is a view")
+            }
+            _ => continue,
+        };
+        d = d.note(Some(x.used), note);
+    }
+    if writes {
+        d = d.help(format("a function that only calls its closure may change what it views: `for_each`, `fold`, or a `for` loop"))
+            .note(None, format("`move` would give the closure its own copy of what it changes, and the variable would stay as it is"));
+    } else if views.len > 0 {
+        // `move` (with its fix) where it leaves no view: every view the
+        // closure holds is one of a variable (JD31: none written).
+        var view_copies = false;
+        for k in 0..nc {
+            if let CaptureMode.Copy = g.tys.closures[ci].captures[k].mode {
+                let nm = g.tys.closures[ci].captures[k].name.clone();
+                if let Some(ty) = field_ty(g, id, nm[..]) {
+                    if g.tys.view_like(ty) {
+                        view_copies = true;
+                    }
+                }
+            }
+        }
+        var names_: [dyn]String = [];
+        for k in views.iter() {
+            names_.push(format("`", g.tys.closures[ci].captures[*k].name, "`"));
+        }
+        if !g.tys.closures[ci].move_ && !view_copies {
+            d = d.help(format("write `move` to copy (or move) ", join(names_[..], ", "), " into the closure"));
+        }
+        // A `let` copy of each viewed `var` the closure would then copy (a
+        // `Copy` one of at most 16 bytes, the capture rule's: the tools
+        // review's MINOR 4), before the statement. (Not when the `var` is
+        // written after the closure: the `let` would shadow it there, the
+        // verification's MINOR 2.)
+        let clo = g.tys.closures[ci].span.lo;
+        var copies: [dyn]String = [];
+        for k in views.iter() {
+            let x = g.tys.closures[ci].captures[*k].clone();
+            if !x.of_var || all_written || written_after(g, h, fs, x.decl, clo) {
+                continue;
+            }
+            let Some(ft) = field_ty(g, id, x.name[..]) else { continue };
+            let Type.Ptr(inner, _) = g.tys.ty(ft) else { continue };
+            if g.tys.copies(inner).is_err() || g.tys.has_param(inner) {
+                continue;
+            }
+            let sz = g.tys.size_align(inner).size;
+            if sz.hi != 0 || sz.lo > 16 {
+                continue;
+            }
+            copies.push(x.name.clone());
+        }
+        if copies.len > 0 {
+            var lets: [dyn]String = [];
+            for n in copies.iter() {
+                lets.push(format("let ", n, " = ", n, ";"));
+            }
+            d = d.help(format("or copy it into a `let` first: `", join(lets[..], " "), "`"));
+        }
+    } else {
+        d = d.help(format("pass what the closure needs as a parameter, or use a function that only calls its closure (`for_each`, `fold`) or a `for` loop"));
+    }
+    d
+}
+
+pub fn join(xs: []const String, sep: str) -> String {
+    var out: String = [];
+    for i in 0..xs.len {
+        if i > 0 {
+            append(&out, sep);
+        }
+        append(&out, xs[i][..]);
+    }
+    out
+}
+
+fn root_local(h: *const Hir, e: i64) -> Option<i64> {
+    var x = e;
+    loop {
+        match h.exprs[x].kind {
+            ExprKind.Local(id) => return Some(id),
+            ExprKind.Field(b, _) => x = b,
+            ExprKind.Index(b, _) => x = b,
+            _ => return None,
+        }
+    }
+}
+
+/// Is the local declared at `decl` written (assigned, or lent writably:
+/// `n += 1`, `&n`, `append(&n, ..)`) after position `after`, in the
+/// function that declares it?
+fn written_after(g: *Names, h: *const Hir, fs: []const check.Done, decl: Span, after: u32) -> bool {
+    for d in fs.iter() {
+        let Some(f) = d.func else { continue };
+        var id = -1;
+        for i in 0..f.locals.len {
+            if same_span(f.locals[i].span, decl) {
+                id = i;
+                break;
+            }
+        }
+        if id < 0 {
+            continue;
+        }
+        var order: [dyn]i64 = [];
+        h.pre_block(f.body, &order);
+        for x in order.iter() {
+            if *x >= 0 {
+                let e = *x;
+                if h.exprs[e].span.lo <= after {
+                    continue;
+                }
+                let inner = match h.exprs[e].kind {
+                    ExprKind.AddrOf(y) => Some(y),
+                    ExprKind.Slice(y, _, _, _) => Some(y),
+                    _ => None,
+                };
+                let Some(y) = inner else { continue };
+                // A writable `&` or a writable slice (`n[..]`, the second
+                // verification's NIT 1) of the `var`.
+                let wv = match g.tys.ty(h.exprs[e].ty) {
+                    Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) => true,
+                    _ => false,
+                };
+                if wv && root_local(h, y) == Some(id) {
+                    return true;
+                }
+            } else {
+                let s = -1 - *x;
+                let p = match h.stmts[s] {
+                    Stmt.Assign(p, _, _) => Some(p),
+                    Stmt.CompoundAssign(_, p, _) => Some(p),
+                    _ => None,
+                };
+                if let Some(pp) = p {
+                    if h.exprs[pp].span.lo > after && root_local(h, pp) == Some(id) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}

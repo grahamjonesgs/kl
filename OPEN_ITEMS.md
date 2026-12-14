@@ -3988,6 +3988,29 @@ unsound (klc exited 101 and built nothing), but SH5 ports this code.
   - **fixedpoint.sh `--quick --dumps`** with KF5's klc: holds (s2 identical at both targets, dumps
     B, C and D identical).
 
+### Fixed during self-hosting (KF6)
+
+A klc bug found by the SH5b-1 review (its MINOR 1, ~/.cache/kl-sh5b1-review/probes/d3_two_inherent.kl),
+fixed on branch `sh5b1` (with SH5b-1) under Graham's rule, with a regression test. Not unsound: the
+verdict is the same, only the text of a note changed.
+
+- **KF6: the V-a note "keeps it: an `impl` for it: ..." varied between runs.** viewparams.rs
+  `Model::new` kept the inherent `impl`s (by their parameters) in a std `HashMap` and pushed them
+  to `owner_impls` in its `RandomState` order, so when an owner has several inherent `impl`s that
+  each keep a parameter, the note named any of them: 3 different notes in 12 runs on
+  d3_two_inherent.kl. **The fix:** a `Vec` records the keys in first-seen order (over the
+  functions) and `owner_impls` is filled from it; the fixpoint doesn't depend on the order, so no
+  verdict changes. klk's port (SH5b-1's Decision 3) already used this order.
+  tests/fail/viewparams_inherent_order.kl: three inherent `impl`s of `W<T>`, each keeping its
+  parameter (`box`, `size_of`, `[dyn]`); the diagnostic names the first.
+- **Checks** (KF6's klc ~/.cache/kl-sh5b1-tmp/klc-kf6, from 01eef7e, against main's
+  klc-sh2d3-56a5acc):
+  - **suite** (release, through the cargo slot): 406 unit and 15,929 suite tests passed, 0 failed.
+  - **cmp.py**: 3,057 programs, 18,126 builds, 18,125 identical; the one difference is the new test's
+    diagnostic; IR 0 differ; 0 newly refused; run output the usual 11.
+  - **klk** (SELF_HOSTING_PLAN §39): `stages.py fail` 0 new, 0 wrong; `build --every 16 --bparts
+    --exe` 0 differ; `fixedpoint.sh --quick --dumps` with KF6's klc holds; keepgoing 0 wrong.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
