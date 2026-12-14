@@ -3425,8 +3425,23 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
 - **Why `stages.py build --bparts` didn't catch them:** its word list (`main`, `lazy`,
   `drop_hidden`, the texts, `f8`, `t_outlives`, `type_spans`, `admitted`, `tests`) held neither
   `marks` nor `own_wheres`, and the corpus's J-region enums are as klk/main.kl's, generic, so its
-  byte-identical IR held. Both words are added (stages.py); the 1-in-16 sample with them:
-  run at the next gate (fp3 and the sample were in flight at this commit).
+  byte-identical IR held. Both words are added (stages.py). The 1-in-16 sample with them
+  (`--exe --bparts --every 16`, 317 programs × targets) then found a third divergence, which the
+  old words could see but `sh5-obligations` had hidden (every program loading lib/slice.kl's
+  sorts refused at the bridge before SH4-0):
+  - **R9's closures (fixed, a3c7c3c):** klk's bridge left `Admitted.closure_structs` as the
+    checker recorded them; check.rs turns them, once bodies are numbered, into `closures` (each
+    closure body's R9 parameter locals), which the drops read (`Admitted.r9`). Seen on
+    tests/run/r9h_reads_ok.kl (`closures []` against klc's 12). So the drops never saw R9's
+    parameters and built the 12 closure bodies instead of pending `sh5-r9` (SH2d's marker for
+    borrow.rs's R9 checks, which only refuse): the IR was identical, but by luck of a program
+    klc accepts, not by the pending rule. klk/main.kl has no R9 closures. Fix: the bridge does
+    check.rs's step before `last_call_id`; r9h_reads_ok.kl now pends `drops sh5-r9 (12)`, as the
+    corpus's other R9 programs do.
+  The sample on a3c7c3c: byte-identical IR 190, differ 0, B parts differ 0, klk refused 31
+  (r9h_reads_ok.kl's `drops sh5-r9` the new one), failed 0; executables identical 185, differ 0;
+  of klc's refusals klk now also refuses 55 (was 51) and builds 38 (was 42), the R9 closures now
+  reaching the drops (54 of tests/fail's 57 `*r9*` programs pend `sh5-r9` at x86_64-linux).
 - **The fixed point holds on the PC** (`fixedpoint.sh --all`, klc-main-4051083, from 8efed1f's
   tree):
 
@@ -3443,6 +3458,12 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
   both targets, no check failure, 0 allocations outstanding (13,857,246 and 13,857,294 allocated,
   all freed). The -O0 stage 1: IR identical at both targets. `klk2 test --trust klk/main.kl` prints
   what `klc test klk/main.kl` prints.
+- **fp4, on a3c7c3c (the fixes above): `fixedpoint: holds`, every gate hard, `--dumps` too.**
+  Stage 0 3.07 / 4.47 s, 435 MB; klk1 61.5 s, 562 MB; s2 1.27 / 1.81 s, 215 / 217 MB; klk2 39.1 s,
+  561 MB; s3 1.68 / 1.25 s, 215 / 217 MB; klk3 37.8 s. Comparisons 1–3 identical; checked: IR
+  identical at both targets, 0 outstanding (13,889,133 and 13,889,181 allocated, all freed; the
+  checked klk peaks at 3.47 GB); -O0 identical; test identical; dumps B, C, D identical with
+  `static_edges` (klc 3,534, klk 233) and klc's tail held out. klk's `--dump-at` peaks at 117 MB.
 - **For SH4-4/S3:** klk's peak RSS on its own source is 215–216 MB at x86_64-linux with
   `--emit-ll` (klc's 435 MB), against the PC target of ≤ 115 MB and option A's 130 MB trigger
   (Revision 1, MAJOR 2): the target is missed by ~1.9×. SH4-4 measures the timeline (where the
