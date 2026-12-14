@@ -812,7 +812,11 @@ def form_jobs(a, ix, tmp, t):
         if i % (a.every * a.probes) == 0:
             exp.append((k, p, o))
     ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
-    newer = getattr(a, 'klc', None) and sha16(open(a.klc, 'rb').read()) != sha16(open(os.path.join(CACHE_OF[0], 'klc'), 'rb').read())
+    newer = False
+    if getattr(a, 'klc', None):
+        ks, cs = sha16(open(a.klc, 'rb').read()), sha16(open(os.path.join(CACHE_OF[0], 'klc'), 'rb').read())
+        newer = ks != cs
+        t.note(f'--klc {os.path.abspath(a.klc)} (sha256 {ks}): ' + (f'differs from the cache\'s klc ({cs}); the jobs the cache\'s klc failed on are dumped with it' if newer else 'the cache\'s klc'))
     jobs = []
     once = set()
     for k, p, o in exp:
@@ -832,6 +836,7 @@ def form_jobs(a, ix, tmp, t):
             job['src'] = 'fresh'
             job['why'] = 'the cache\'s klc failed; dumped with --klc'
             job['klc'] = a.klc
+            t.note(f'dumped with --klc (the cache\'s klc failed): {jid}')
         elif r is not None and r.get('fail'):
             job['klc_fail'] = r['fail']
         elif k.startswith('p-'):
@@ -1457,6 +1462,11 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             if 'pending check sh5b-skipped ' not in so:
                 res['fail'].append(f'klk pends pass {p} ({why}), which it runs where no function pends')
                 del passes[p]
+            elif not items:
+                # (klk skips them only where a function pends, which is
+                # always a pending item: SH5a0's second fix check, G1.)
+                res['fail'].append(f'klk pends pass {p} ({why}) as sh5b-skipped with no pending item')
+                del passes[p]
             elif not why.startswith('sh5-'):
                 res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
                 del passes[p]
@@ -1543,6 +1553,10 @@ def verdict_one(a, raw, r, fmap, table, tmp):
                 c[f'diag pending {g} (klk check stops at B)'] += 1
             elif kp[4:] == 'a1' or kp[4:] == g:
                 c[f'diag pending {g}' + ('' if kp[4:] == g else ' (klk: a1)')] += 1
+                if p in SH5B_PASSES:
+                    # (klk's own passes, skipped: listed in the ratchet as
+                    # front-end pends are, G1.)
+                    res['front'].append((r['id'], f'{p} {lo} {hi} {kind}', kp))
             else:
                 res['fail'].append(f'klc {p} {lo} {hi} {msg!r} is {g}\'s, but klk pends pass {p} on {kp[4:]}')
     if rc == 0:
