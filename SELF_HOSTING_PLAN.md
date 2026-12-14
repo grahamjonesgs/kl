@@ -4652,3 +4652,50 @@ klk's SH2d closure pends) goes to sh5a0-fix. The rest is fixed on this branch:
 18. **§2.3's unit-test literals** (about 65 programs in lt*_tests.rs and the other unit-test
     files) are deferred to SH5a2, the first step that judges ownership. A probe's modules beside
     it are not in its digest (82 probes); that is deferred too (MINOR 5).
+
+## 43. SH5a1 as built: the graph (2026-12-14)
+
+SH5's second step (SH5's design ~/.cache/kl-sh5-tmp/sh5-design.md §4's SH5a1 row and Revision 1):
+borrow.rs's `Builder` whole in klk, and what it reads. Branch `sh5a1` from sh5a0 7fb0b63, with main
+merged (72d4d4e, 33aa2b9) and SH5a0's review fixes (150d349; its §37.6 is §41.6 here). klc is
+unchanged.
+
+### 43.1 klk
+
+- **klk/graph.kl** (≈ 9,500 lines): borrow.rs's `Builder` — view variables, all 38 event kinds, the
+  `Cfg`'s fields, the builder's errors and helpers (`roots_of`, `held_path*`, `views_in`,
+  `leaf_paths`, `sibling_paths`, `raw_sources_of`, the calls, `match` and its bindings, places).
+  Events with many fields are rows of side tables (`hws`, `flows`, `eas`, `ows`, `dropx`), lists are
+  `VL`s of one pool, strings indices into `strs`. Expressions dispatch through a table of functions
+  (`expr_kind` → `o.ek[ek_index(kind)]`, `FALL` for borrow.rs's common end), which keeps the
+  recursive path's frames small. `Bd.build(f)` sets `Defs::f8` around the build as `with_f8` does.
+- **klk/holders.kl**: own.rs's `through_f8` and `r9_root` (and `ret_f8`, `param_f8`), so `why`
+  judges reads through R9 parameters and F8 views.
+- **klk/instreg.kl**: lt2u.rs's `fill_call_regions` and `inst_regions` (its own `params_in_of`,
+  `classes_of`, `occurrences`), and `own_keys` (moved from drops.kl).
+- **klk/cfgdump.kl**: sh5.rs's `cfg` printer (blocks, every event's line, the `Cfg`'s fields);
+  expressions and arms numbered by the body's pre-order walk; diagnostics without `site` lines.
+- **klk/ownstage.kl**: `klk stage own --given classes,runs --only cfg --from-dump B` replays klc's
+  graphs: `fill_call_regions` (its `inst-regions` lines printed), then each `cfg` line of klc's
+  section built with that line's xpart and flowing sets and klc's classes, its body printed.
+- **hirio.kl** `sh5_records`: the section's `lt_leaves` and `t_outlives` records into the program
+  (the own stage); `wty` and `wplan` are public.
+- **The bridge's `lt_leaves`**: names.kl keeps `DeclLts`' leaves (`Names.lt_leaves`), and the
+  bridge moves them into `Program.lt_leaves`. `klk build --dump-at B --sh5` prints `lt_leaves` and
+  `t_outlives` in klc's format; they no longer pend.
+- **drops.kl** reads graph.kl's graph (`Move`/`Init` of a path, a writable `Borrow`, `Drop`,
+  `Consume`, `Empty`, `Bound`; `Escape`'s warnings are SH5a2's), and `run` calls
+  `fill_call_regions`. Its `sh5-f8`, `sh5-r9` and `sh5-own` pends are gone. **cfg.kl (4,069 lines),
+  the drop half's builder, is retired.**
+
+### 43.2 The harness
+
+- `stages.py own --only cfg` (sh5.py `own_cfg_one`): klk's replay against klc's section. Every
+  graph klc built between B and C is compared line for line (`site` lines dropped; a `same` graph
+  is the one it repeats), and `inst-regions` is compared whole. A pending run must name a group
+  (`CFG_PENDS`), pass the ratchet and be among the function's tags.
+- The views form compares klk's `lt_leaves` and `t_outlives` with klc's where klc reached B.
+- The drops form fails on an `sh5-f8`/`sh5-r9`/`sh5-own` pend (the ratchet).
+- **A new cache, klc-sh5a1-47eeffa** (klc of 47eeffa, main merged). SH2d3 added a field to
+  `static_edges`, so klk's hirio on main can't read klc-1e83198's dumps (every job failed with
+  "expected `, `"). It is now the shared cache.

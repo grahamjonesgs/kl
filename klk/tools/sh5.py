@@ -955,6 +955,11 @@ def pending_ok(t, g, where):
     return True
 
 
+# The reasons `stage own --only cfg` may pend a run for, by group (§2.4):
+# a `held_classes` run that reads a class the dump doesn't give (its value
+# between two runs) waits for `classify` (SH5c).
+CFG_PENDS = {'interim-classes': 'vb'}
+
 SITE_LINE = re.compile(r'^\s+site \S+$')
 
 
@@ -993,6 +998,7 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
     if not sec.reached:
         res['skip'] = 'B not reached'
         return res
+    tags = tags_of(sec, fmap, table)
     dp = os.path.join(tmp, key + '.B')
     with open(dp, 'wb') as f:
         f.write(raw)
@@ -1017,6 +1023,13 @@ def own_cfg_one(a, raw, r, fmap, table, tmp):
             res['fail'].append(f'graph {n}: klc F{f} at {lab}, klk F{g} at {lab2}')
             return res
         if body is None:
+            # (A run klk can't build yet: its group's step, not built (the
+            # ratchet), and among the function's tags.)
+            g = CFG_PENDS.get(why)
+            if g is None:
+                res['fail'].append(f'F{f} at {lab}: klk pends {why!r}, no group')
+            elif pending_ok(Proxy(res), g, f'{path} F{f} at {lab}') and g not in tags.get(f, set()):
+                res['fail'].append(f'F{f} at {lab} pending {why} ({g}), not among its tags {sorted(tags.get(f, set()))}')
             res['runs']['pending ' + why] += 1
             continue
         want = [x for x in sec.cfg_text[k] if not SITE_LINE.match(x)]
