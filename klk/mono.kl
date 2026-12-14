@@ -3813,6 +3813,11 @@ pub fn run(p: Program, test: bool) -> MonoOut {
     }
     let first = m.p.funcs.len;
     m.instantiate();
+    // SH5e: klc runs the mixed rule after LT2u's `recursive_views`,
+    // `backstop`, `unaccounted` and `check_instances`, only if they report
+    // nothing (mono.rs 175-222); here it runs before them, as they aren't
+    // ported: where one of them would refuse, klk prints the mixed rule's
+    // error instead (the SH5b-1 built review's NIT 4).
     m.mixed_in_instances(first);
     m.name_dyn_enums();
     if !m.diags.has_errors() {

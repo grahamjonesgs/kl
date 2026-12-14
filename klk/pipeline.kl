@@ -103,6 +103,8 @@ fn usage() -> ! {
 struct CheckedParts {
     vd: hir.Verdicts,
     vv: Option<hir.ViewVerdicts>,
+    /// Not run: a function pends.
+    skipped: bool,
 }
 
 /// check.rs's parts between hooks A and B that refuse (SH5b): J's
@@ -110,15 +112,17 @@ struct CheckedParts {
 /// (callonly.kl), V-a's parameters that admit views and the closure-held
 /// views given for them (viewparams.kl), and the mixed rule on the
 /// concrete code's types. Not with a pending function (decided by Claude,
-/// for Graham to review): the program is refused anyway (exit 3), and a
-/// missing body could make a verdict klc doesn't.
+/// for Graham to review): a missing body could make a verdict klc doesn't,
+/// and the program is refused (exit 3) by `sh5b-skipped` itself, not only
+/// by the pend's own reason (the SH5b-1 built review's NIT 3).
 fn checked_parts(ck: *check.Ck) -> CheckedParts {
-    var out = CheckedParts { vd: hir.Verdicts.new(), vv: None };
+    var out = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
     for d in ck.funcs.iter() {
         if d.func.is_none() {
             return out;
         }
     }
+    out.skipped = false;
     out.vd = callonly.analyse(&ck.g, &ck.hir, ck.funcs[..]);
     callonly.impls_keep(&ck.g, &out.vd, &ck.diags);
     var co = viewparams.check_views(&ck.g, &ck.hir, ck.funcs[..], &out.vd, &ck.diags);
@@ -1009,6 +1013,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     phase("check");
     var why = Why.new();
     let ckd = checked_parts(&ck);
+    if ckd.skipped {
+        why.add("check", "sh5b-skipped");
+    }
     // A library's register Linux refuses, where the program calls it
     // (SH4b5).
     let lw = contexts.linux_library_uses(&ck);
@@ -1057,7 +1064,10 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     drop(take(&ck.g.tree));
     phase("ast");
     // Which source texts are klc's library's (mono_traits.rs
-    // `in_library`, for `at_program_call`).
+    // `in_library`, for `at_program_call`). klc compares a text with its
+    // embedded library files; the modules' `builtin` flag agrees for every
+    // library file, and it only moves a span (the SH5b-1 built review's
+    // NIT 5).
     var texts_lib: [dyn]bool = [];
     for f in csrc.files.iter() {
         let mi = ck.g.mods.at(f.base);

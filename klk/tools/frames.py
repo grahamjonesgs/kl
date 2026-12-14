@@ -18,6 +18,13 @@ PATH = ['Ck.expr', 'Ck.expr_kind', 'Ck.binary', 'Ck.unary', 'Ck.call', 'Ck.path_
         'Ck.field_access', 'Ck.index', 'Ck.block', 'Ck.if_expr', 'Ck.match_expr', 'Ck.stmt',
         'Ck.qualified_expr', 'Ck.assoc_call', 'Ck.try_expr']
 
+# J's and V-a's walks over a checked body (callonly.kl, viewparams.kl;
+# SH5b-1's built review, MINOR 2): one `w_expr` and one `w_special` frame
+# per level of a call, `if` or `match` (`w_call` per level of a call, when
+# it isn't inlined).
+WALKS = ['callonly::w_expr', 'callonly::w_special', 'callonly::w_call',
+         'viewparams::w_expr', 'viewparams::w_special', 'viewparams::w_call']
+
 
 def frames(klk):
     out = subprocess.run(['objdump', '-d', '--no-show-raw-insn', klk], capture_output=True, text=True, check=True).stdout
@@ -47,6 +54,11 @@ def main():
     for p in PATH:
         for f, v in sorted(seen.items()):
             if f.endswith('check::' + p):
+                print(f'  {v:7} {f}')
+    print("J's and V-a's walks:")
+    for p in WALKS:
+        for f, v in sorted(seen.items()):
+            if f.endswith('.' + p):
                 print(f'  {v:7} {f}')
 
 

@@ -953,8 +953,8 @@ pub fn impls_keep(g: *Names, v: *const Verdicts, diags: *Diags) {
                     let pn = g.tys.params[b].name.clone();
                     diags.push(
                         Diag.error(r.span, format("`", mname, "` here doesn't only call its `", pn, "` (", r.what, "), but `", tm, "` may be given a closure that holds views"))
-                            .note(Some(g.tys.params[a].span), format("`", tm, "` only calls its `", g.tys.params[a].name, "`"))
-                            .help(format("only call it, bind it to a local, or pass it on to a function that only calls it")),
+                        .note(Some(g.tys.params[a].span), format("`", tm, "` only calls its `", g.tys.params[a].name, "`"))
+                        .help(format("only call it, bind it to a local, or pass it on to a function that only calls it")),
                     );
                 }
             }
@@ -963,7 +963,7 @@ pub fn impls_keep(g: *Names, v: *const Verdicts, diags: *Diags) {
                     let pn = g.tys.params[b].name.clone();
                     diags.push(
                         Diag.error(r.span, format("`", mname, "` here does more with its `", pn, "` than return it (", r.what, "), but `", tm, "` may be given `()` for it"))
-                            .note(Some(g.tys.params[a].span), format("`", tm, "` only passes its `", g.tys.params[a].name, "` on as a result")),
+                        .note(Some(g.tys.params[a].span), format("`", tm, "` only passes its `", g.tys.params[a].name, "` on as a result")),
                     );
                 }
             }
