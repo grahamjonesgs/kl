@@ -1491,6 +1491,266 @@ hook B in all 175 programs where both reach it; 17 mutants, 10 killed, the rest 
   - `stages.py keepgoing`: 4 runs, 0 wrong (klk/main.kl: check d 460, reached d 223, lower sh4b 1);
   - `klc test klk/main.kl`: 23 passed.
 
+## 19. SH2d1 as built (2026-12-12)
+
+SH2d split (decided by Claude, for Graham to review): **SH2d1** is closures.rs with `renumber`,
+iter_for.rs and sorts.rs; **SH2d2** is the rest of d: combinators.rs (`Option`'s and `Result`'s
+combinators, `fetch_update`), collect.rs (`collect`, `partition`, `unzip`, `not_double_ended` for
+`rev` and `next_back`), `copied` and `cloned`, IB17's note, `shown_j`, the design's rows 6 and 8
+(not `contexts`) and tables in id order. Built on `sh2d` from sh2 f97f1bc: SH2d-1 f6eb657,
+SH2d-2 814a0be, SH2d-3 825b412, SH2d-4 79d0cf0, in check.kl's own `impl Ck` blocks (a struct's
+methods can't be defined in another module: OPEN_ITEMS §1h item 46).
+
+- **SH2d-1, closures:** the closure made (`closure_expr`: parameter hints and types, the
+  parameter-count and view-return messages, the result probe), its body, captures and their modes,
+  its kind, the mixed view/owner and view-state messages, the >64-byte warning; result inference
+  through `return`, `?`, `Ok`/`Some`/`None` (`ret_infer`, `Partial`); calls of closures and of
+  `Fn`-bounded values (`callable`, `call_callable`, `call_closure`, `call_trait`); closure
+  arguments in `infer` (rank 3, typed from their parameter's bound once its `Args` are known);
+  `loop_target`'s closure messages; a closure parameter's refutable pattern; "this closure is
+  never called"; the closure arms of `printable`, comparison, formatting, field access and
+  `two_closures`; `renumber` (ids `CLOSURE_BASE + k` while checking, then functions + handlers +
+  k, rewritten across the expression arena and the closure table).
+- **SH2d-2:** `for x in it` over an iterator (`iterator_loop`, `for_in_span`).
+- **SH2d-3:** `into_iter` on a `[dyn]T` or `box []T`; `iter`, `iter_mut` and `bytes`
+  (`views_method`, with R1's d gates: `is_pva`, `w2_elem`, `held_target`).
+- **SH2d-4:** the sorts and `retain` (`slice_method`).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - the split above;
+  - the closures of a function, top-level variable or handler klk leaves pending are listed
+    `pending d` by the source walk, as before; those made in a function that pends later are
+    dropped and their structs are no closures. A closure met in a variable or a handler pends d;
+  - **a closure after one listed pending is left pending d too**: klc numbers only the closures
+    it makes, and one it refuses before making isn't counted, so the ids after a listed one
+    aren't sure (a closure is always d's, so this never pends wrongly);
+  - a trait object in a closure's context (`dyn_closure_hint`, `&f` for a `*dyn Fn`, a `dyn`
+    callee) pends SH4b; a `shared` receiver of a sort pends SH4b, as `dyn_method`'s does;
+  - a sort of `str` elements or of elements holding views pends c: JD36's exemption is in
+    `targs_ok`'s storable check, plainargs' (R1's c);
+  - `Partial::Bad` holds interned symbols, so a `Partial` copies;
+  - the sequence methods sit at klk's `D_METHODS` site (after the traits' methods and
+    `dyn_method`); the names SH2d2 ports still pend d there.
+- **Frames:** `expr` 2,840 B (2,792 at the base), `closure_expr` 2,824 B. (At an intermediate
+  build `closure_expr` was inlined into `expr`, 5,416 B a level, and cm12000 segfaulted on 64 MB;
+  it is called through `CkOutlined`. At 81c4883 a direct call gives the same frames, the review's
+  MINOR 3, but at SH2d1-fix-2 a direct call was inlined again: see below.) cm12000, cm8000 and the SH2c2a review's deep probes give what the base
+  gives (as12000, as14000, as16000, bc15000, bc16000, cm16000 and gc16000 fail on both).
+- **Targeted runs** (pending d / c / SH4b, at f97f1bc then at SH2d-4; 0 differ throughout):
+  tests/run 14,049 / 2,373 / 158 then 1,427 / 7,170 / 172; tests/fail 18,715 / 3,445 / 216 then
+  1,555 / 10,269 / 241; klk's own source 395 / 89 / 0 then 41 / 104 / 0 (2,841 functions compared
+  then 3,189). What pends c now was pending d before and gets further. What still pends d is
+  mostly closures whose function pends for c; 57 functions in tests/run and tests/fail pend d
+  themselves, for SH2d2's combinators, `collect`, `partition`, `copied`, `fetch_update` and `rev`.
+- **The oracle at SH2d-4** (`--coverage-exit`, all forms; klk/tools/oracle.py with the prebuilt
+  klk, under the machine's lock): 58,101 comparisons, all equal; hir 828,058 functions the same,
+  0 differ, **0 pending wrongly**; pending SH4b 1,541, c 57,331, d 7,324 (at SH2c2-4: SH4b 1,423,
+  c 19,489, d 89,915; at SH2d-2: SH4b 1,538, c 56,738, d 8,025); item diagnostics compared 3,301;
+  message sites: none missing. `klc test klk/main.kl` 21 passed, `klc fmt --check klk` clean.
+- **The SH2d1 built review** (~/.cache/kl-sh2d1-review/review.md: 0 BLOCKER, 1 MAJOR, 3 MINOR,
+  4 NIT; approve after MAJOR 1), folded in as SH2d1-fix-1..3:
+  - **MAJOR 1, stated (decided by Claude, for Graham to review):** a closure that holds a view
+    isn't a storable type argument, so every generic call given one pends c in `targs_ok`
+    (plainargs' R1 admission, SH2c2b's): klk makes the closure (captures, modes, kind, body)
+    and then the function pends. Over tests/run, tests/fail and every review probe that is **556
+    of the programs' own functions and 2,413 library ones** (the review's trace, `c@CLOSURE`):
+    SH2d1's capture and kind code for the commonest closures (`v.iter().map(|x| x + s.len)`,
+    `apply(|x| ...)` with a `var` captured, `sort_by` with a captured `String`) is compared only
+    where the closure is called in place, until SH2c2b admits closures. Its mutants A
+    (m/A_small8: a 9–16-byte `let` captured by view) and C (m/C_kind_assigns: a write through a
+    capture no longer `FnMut`) passed everything but the review's probes. **SH2c2c's built review
+    reruns mutants A and C (~/.cache/kl-sh2d1-review/m/A_small8, m/C_kind_assigns) with hirform's
+    BUILT = 'c'.**
+  - **MINOR 2 / MAJOR 1:** the review's eleven probes are edge files (edge.py's `SH2D1_REVIEW`),
+    so the gate keeps sh2d1_caps's `pair_copy` (mutant A), sh2d1_iter_fail (H), sh2d1_ret_known
+    (J), sh2d1_viewkind and the rest.
+  - **MINOR 1 (decided by Claude, for Graham to review):** hirform compares a program's own
+    closure (matched by name, no digest) without the id in its header line, the only place the
+    id shows, and klk's numbering rule leaves pending d only the built-in closures after an
+    unsure id (their digest covers the id). The review counted 901 closure bodies excused by the
+    rule: 54 of the programs' own, now compared, and 849 library ones (847 of them
+    `$slice.sort.{closure#0}`), still pending d.
+  - **MINOR 3, measured again and kept (decided by Claude, for Graham to review):** at SH2d2-3
+    a direct call gave the same frames as the field (`expr` 2,824 B, `closure_expr` 2,824 B) and
+    the same results on cm8000, cm12000, cm14000, chain6000, deep6000, m8000, nm8000, as11500,
+    bc14000 and the review's call_max, block_max and fnmut_max (as12000, bc15000 and cm16000 fail
+    both ways, as at the base). But with SH2d1-fix-2's other changes (the numbering rule, NIT 4's
+    walk) LLVM inlined the direct call again: `expr` 5,496 B a level and cm12000 segfaulted on
+    64 MB. Whether it inlines changes from build to build, so `CkOutlined.closure` stays, as a
+    guard; its comment says why. SH2d2's `recv_hint` field is gone (`combinator_hint`, 216 B,
+    is called directly, outside the recursion).
+  - **NIT 1:** a klc bug (a closure's "can't infer" lost after an earlier function's error),
+    recorded in OPEN_ITEMS' klc fix list. **NIT 2:** §1h item 46 corrected (an extension trait or
+    free functions in another module meet Kl's ban on module cycles). **NIT 3:** the result
+    probe's HIR is kept in klk's arenas: a closure with a `return` and no result type is checked
+    twice, exponential in nesting in klc and klk alike, and klk's arenas reach 2.6x klc's memory
+    at 18–19 levels (1.1 GB against 0.44 GB at 18); only pathological input, not truncated.
+    **NIT 4:** the source walk visits a `for` range's `step_by(k)` and an array repeat's count.
+
+### 19.1 SH2d2 as built (2026-12-12)
+
+On `sh2d` after SH2d1 (81c4883), in check.kl's own `impl Ck` blocks and free functions, plus one
+arm of dumphir.kl:
+
+- **SH2d2-1, combinators.rs:** `combinator` (`map`, `and_then`, `ok_or_else`, `unwrap_or_else`,
+  `map_or`, `filter`, `is_some_and`, `zip`, ... of `Option` and `Result`: each built as klc builds
+  it, a `match` over the receiver with the function in a hidden local), `combinator_receiver_hint`
+  (a `Some(..)`/`Ok(..)`/`None` receiver typed from the call's expected type), `fn_params_of`,
+  `fn_result_of`, `call_fn_hir`, `closure_shape`.
+- **SH2d2-2, collect.rs:** `collect_untyped`, `collect_target_ok` (with `hidden_prelude_note`),
+  `collect` and `partition` as trait calls; `copied` and `cloned` (`views_method`'s last branch,
+  with plainargs' `drop_code`).
+- **SH2d2-3:** `unzip_call` (at the `D_METHODS` site and a range's), `not_double_ended` (`rev`,
+  `next_back`, `nth_back`, `rfind`, `rfold`), `fetch_update`, `shown_j` (and so `settle`'s message
+  for J's names), IB17's note. dumphir.kl prints an `Atomic`'s operation and orders as klc's
+  `{:?}` (`fetch_update`'s are the first klk builds).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - a `collect`/`partition`/`unzip` whose types hold a view still pends c (plainargs' admission);
+    the others go through `trait_call_on` with `collect`'s checks before `generic_args`;
+  - at the `D_METHODS` site, after `seq_method` and `slice_method`: `unzip_call`,
+    `not_double_ended`, `fetch_update` (klc's order); a name none of them takes falls through to the
+    field's message, as in klc, instead of pending d. `nth_back`, `rfind` and `rfold` reach
+    `not_double_ended` there too;
+  - `fetch_update` on a `shared` place reads the place again at each use, so it builds a fresh
+    copy of the place's expression (`place_copy`) instead of naming one arena node twice;
+  - `shown_j` is a free function of check.kl (jlib.rs's), not of jlib.kl;
+  - **deferred to SH2d3:** the design's rows 6 and 8 (`linux_library_uses`, `operation_edges`,
+    `generic::expansion`; `main_wrapper`, `test_wrapper`, `tests`, `lazy`, `name_dyn_enums`, the
+    `Program` fields) and tables in id order: hook B's and the tables' forms, which the oracle
+    doesn't compare while hirform's BUILT is 'b2'. They don't change what hook A compares.
+- **What still pends d:** closures in a top-level variable or a handler (SH2d1's rule: the source
+  walk lists them), and closures after one listed pending.
+- **Frames** (corrected after the SH2d2 review's NIT 1; klk at 43d88b5, after the merge):
+  `combinator` 8,072 B, on the expression recursion only where a combinator's argument holds
+  another combinator call (`a.map(|x| b.map(...))`; the review's `and_then`/`map_or` nested up to
+  200 closures deep are equal on 8 MB); `expr` 160 B (main's 184 B; `closure_expr`, 2,824 B, is
+  kept out of it by `CkOutlined.closure`), `path_call_on` 3,320 B (main's 2,888), `trait_call_on`
+  3,208 B, `combinator_hint` 216 B (called directly). cm12000 passes on 64 MB, and the SH3d1
+  review's 27 deep probes compare equal (0 differ).
+- **Targeted runs at SH2d2-3** (0 differ throughout): tests/run 1,013 files, 104,881 functions the
+  same; tests/fail 1,437 files, 145,381 the same; examples, tests/hw, tests/klctest, tests/checked
+  and lib 95 files, 9,841 the same; klk's own source and cm12000 3,335 the same. Functions (not
+  closures) pending d in tests/run and tests/fail: 57 at SH2d1, 5 now (three programs' closures in
+  top-level variables); in klk's own source none.
+
+### 19.2 The merge of main d1669b5 and the gate (2026-12-14)
+
+- **Merge** ce3ee6e (main d1669b5: SH2c2a+b, SH3e1/e2, KF3; klc ~/.cache/kl-batch-tmp/
+  klc-main-4051083). Conflicts: `CkOutlined`'s fields and Ck's initialiser (both sides'), the
+  function setup (`closure_base` and the local bounds), the `D_METHODS` site (SH2d's methods, not
+  on an `{error}` receiver, main's rule), edge.py's review tables, OPEN_ITEMS §1h 45/46 and the
+  klc-bug list; SH2d's sections are §19 here (main's §17 is SH2c2b's; the coordinator renumbers).
+  Main's `lib_fn(fid)`, `hidden_prelude_note` and `trim_both` kept; SH2d's `lib_fn(key)` is
+  `lib_fn_key`, its copies of the other two dropped. Main's check.kl isn't `klc fmt`-clean under
+  klc-main-4051083 (a `?`-message block near `From<..>`, 45 lines); left as it is.
+- **Pending ratchet** (b649751, `oracle.py --pend-only --write-pend-baseline`): own functions
+  pending d 11,387 -> 1,146, pending c 86 -> 673 (587 new c members, 0 gone): functions that
+  pended d at a closure, an iterator method or a combinator now get as far as c's admissions
+  (most of them a closure or iterator holding a view as a type argument: MAJOR 1's set). Of the
+  inputs with more pending d than the old baseline, two are SH2d1's new edge files and three
+  KF3's new tests (lt2w_template_itermut_dyn, _dyn_struct, lt2w_w4_tuple_item), which main's
+  klk pends more of (2, 2 and 7 against 1, 1 and 6).
+- **Frames** (main's klk -> sh2d): `expr` 184 -> 160 B, `expr_rest` 2,712 -> 2,760, `infer`
+  1,416 -> 1,880, `call` 1,656 -> 1,768, `path_call_on` 2,888 -> 3,320, `field_access` 3,720 ->
+  4,488. cm8000, cm12000, the SH3d1 review's 27 probes and the chain_*_16384 edge files pass.
+- **The full gate** (`--coverage-exit`, all forms, under the machine's lock, klk from b649751):
+  58,632 comparisons; tokens, ast, modules, merged and sigs all equal (only edge.KNOWN's
+  printer entries differ, as recorded); hir 8,674 inputs, 8,669 equal, **5 differ**; hir items
+  893,966 functions the same, **0 differ, 0 pending wrongly**, pending SH4b 1,599, c 4,694, d
+  6,675 (at SH2d-4, before the merge: SH4b 1,541, c 57,331, d 7,324); 4,522 diagnostics compared;
+  message sites none missing; ratchet 0 new c, 0 more d; `klc test klk/main.kl` 22 passed. The five: four are KF3-2's message
+  (tests/fail/unsafe_fn_generic_value.kl, the probes sh2c2a_unsafe_value (twice) and
+  k2_unsafe_generic_infer), which klk doesn't mirror yet (SH2c2c's, OPEN_ITEMS' KF3 entry); one is
+  a mutant (tests_fail_lts_dyn_param_free_kl_i0_t89: a parse error leaves `let k = shw(&s);` a
+  top-level variable, `s` unknown; klc's global is `{error}`, klk pends it SH4b at the call of a
+  function whose signature holds `*const dyn`, before its arguments), which main's klk gives too:
+  the mutant sample changed with the new edge files.
+- **Unobserved at b2: SH2d2's own view paths** (the SH2d2 built review's MINOR 1). `copied_call`
+  builds `$iter.Copied`/`Cloned<I>` around a receiver whose items are `*const T`, so every success
+  pends c at `targs_ok`'s storable check, and `trait_call_on` pends c on every `collect`,
+  `partition` and `unzip` whose types hold a view (each `v.iter()` form): with BUILT = 'b2' those
+  pends pass. In the review's probes that is 8 own functions of sh2d2_rev_copied (every
+  `copied`/`cloned` success, `cloned_not_clone`, `rev_enumerate`, `rev_ok_slice`) and 4 of
+  sh2d2_collect (`c_slice`, `c_filter`, `c_generic`, `u_generic`); in the ratchet's inputs, the
+  587 new c keys. The review's "copen" build (c's view admissions accepted, ~/.cache/
+  kl-sh2d2-review/m/copen, scripts/mkmut.py `copen`) compares 542 of the 587 equal to klc, 14
+  differ only by c's own refusals (tests/fail), 23 pend at another c site and 8 SH4b; mutants M08
+  (`copied` checks `Clone`) and M12 (the drop-code refusal off) change no compared function at b2
+  (M08 is stopped by the ratchet only through lt2_f_cp1; M12 passes the whole gate). Fail-closed,
+  a coverage gap. The review's ten probes are now edge files (edge.py `SH2D2_REVIEW`, its MINOR
+  2) and the ratchet's baseline holds their pends (14 lines added, 0 removed: c 673 -> 686, d
+  1,146 -> 1,147), so M08's and M12's new c pends (`copied_not_copy`, `via_own`) now fail the
+  ratchet. **Handed on:** the SH2c2c+SH2d merge gate (BUILT = 'c') reruns M08 and M12
+  (~/.cache/kl-sh2d2-review/m/) with SH2d1's mutants A and C, and compares these paths.
+- **Left (SH2d3, decided by Claude, for Graham to review):** the design's rows 6 and 8
+  (`linux_library_uses`, `operation_edges`, `generic::expansion`; `lazy`, `name_dyn_enums`, the
+  `Program` fields at hook B; `main_wrapper` and `test_wrapper` are SH3e's bridge's already) and
+  tables in id order: hirform compares neither hook B nor the tables yet. Closures in top-level
+  variables and handlers still pend d. SH2's exit (the design's SH2d row: hook A, hook B and the
+  tables equal, diagnostics by R3/R4, the whole-list rule) isn't met until SH2d3, which is owed
+  before SH5 (whose refusals the whole-list rule judges), not before SH4 (the SH2d2 review's
+  check 7).
+
+### 19.3 The merge of main b415c6d (SH2c2c) and the gate at BUILT = 'c' (2026-12-14)
+
+- **Merge** a6594ac (main b415c6d: SH2c2c, SH4b1+2), as the SH2c2c review's section 7 resolves
+  it: `CkOutlined` keeps both sides' fields (`closure` stays: the cm12000 guard of §19.1);
+  `printable` and `f.write` keep main's `missing_bound` and SH2d's `closure_bound`; `clone_call`
+  keeps main's `ImplBound`/`BoundInst` arms; `call_value` takes `call_callable` with `q_callee`'s
+  span and name (`<T as Tr<F>>.C.f(...)`); `collect` keeps `views_collect` (SH5's flag,
+  `collect_would_oblige`) beside `collect_ok`, and main's `collect_builds` and its duplicate
+  `nth_back`/`rfind`/`rfold` pend go (SH2d2's `not_double_ended` has them).
+- **The review's section 7 and MINORs (decided by Claude, for Graham to review):**
+  - `slice_method`: no c pend for `str` or view-holding elements; `slice_str` around
+    `generic_args` for `elem == str` only (sorts.rs 106; not `lts_elem`, unlike `truncate`), and
+    the call keeps `generic_args`' id (`take_call`, not a new `call_id`), so the exemption
+    reaches `exempt_calls` (MINOR 4). The same id slip in `seq_method`'s `iter`/`iter_mut` and
+    `unzip_call`: both now take klc's `targs_ok_at` form (`targs_ok_lib`, `take_call`), and
+    `unzip` checks R3′ on its result (`admitted_result_ok`, collect.rs 57).
+  - MINOR 4 (`admitting` refusing calls klc accepts without a record): `exempt_calls` also names
+    `pending_arg`'s calls (a `()` result, a view closure: J's obligations, never an admission)
+    and the closure calls klc builds without `targs_ok` (`call_closure`,
+    `call_closure_through`, `trait_call_with`); pipeline.kl's scan skips closure-held type
+    arguments (plainargs.rs admits a plain view only, `is_pva`; a closure-held one is V-a's
+    obligation, which `bridge sh5-obligations` refuses). The review's `str` sort, j1, it1 and
+    adm1 now refuse `sh5-obligations` only (the library's closures: `sort_by_key`'s, and
+    `collect_option`'s and `collect_result`'s `map_while`), not `sh5-admitted`. A sort of an
+    `[dyn]i64` refused `check d (3)` at main; it now refuses `sh5-obligations (1)`.
+  - MINOR 5: `admitted_result_ok` shows J's names with `shown_j` (jlib.rs); its three `$` pends
+    are gone.
+  - MINOR 1: the review's three for-sh2d files are edge files (edge.py `SH2C2C_FOR_SH2D`):
+    equal.
+  - MINOR 3, SH2d1's mutants A and C: tests/run/closures_capture_pair.kl (a 16-byte capture is a
+    copy) and tests/fail/closures_view_kind.kl (a view closure that writes is `FnMut`).
+- **driver.rs's `move_notes`** (29328ea): the gate's mutant
+  tests_run_closures_shadow_bool_kl_i7_b11 lost klc's note "`move` is an ordinary name in this
+  file" (main's klk too): klk's `check` now adds it last, as klc's driver does.
+- **`stages.py keepgoing`:** klk/main.kl has no pending function now (only `bridge
+  sh5-obligations`), so no stand-in and no `lower` count; the rule owes one only where `check`
+  or `reached` pends.
+- **Mutants at BUILT = 'c'** (rebuilt on the merged tree, ~/.cache/kl-sh2d-tmp/muts/mk.py): A
+  (copy limit 8) dies on closures_capture_pair, sh2d1_caps and sh2d2_comb_ok; C (`assigns` for
+  `writes`) on closures_view_kind and sh2d1_viewkind; M08 (`copied` checks `Clone`) on
+  lt2_f_cp1 and sh2d2_rev_copied; M12 (the drop-code refusal off) on sh2d2_copied_drop. All four
+  die in the hir form, not only in the ratchet.
+- **The gate** (klc-main-4051083, BUILT = 'c'):
+  - first full run (a6594ac, full11): 58,823 comparisons; tokens, ast, modules, merged, sigs all
+    equal (edge.KNOWN's printer entries as recorded); hir 8,716 inputs, 8,713 equal, 3 differ,
+    all mutants and all main's too (main's klk g4 gives the same): two globals pend SH4b at a
+    dyn-signature call (the t89 family: tests_fail_lt2u_b08_core08_box_dyn_of_owner_kl_6_d93,
+    tests_run_dyn_coerce_kl_11_s204) and the `move` note (fixed at 29328ea); hir items 911,278
+    the same, 0 differ, **0 pending wrongly**, pending SH4b 1,681, d 382; ratchet 0 new c, 0
+    inputs with more d (own functions pending d 149 against main's baseline 11,471);
+  - at 29328ea (`move_notes` only): its mutant and the 56 other inputs that name `move` or hold
+    the note are equal (quick.py); the full rerun under the lock, which also rewrites the
+    ratchet's baseline (still main's: c 0, d 11,471), was not run (the lock queue); owed before
+    or with the merge;
+  - `stages.py build --exe --bparts --every 16` (a6594ac): 317 programs × targets, IR
+    byte-identical 123 (main's 111), differ 0, B parts differ 0, klk failed 0; executables 119
+    identical (main's 108), 0 differ; refused first by `bridge sh5-obligations` 57, `check SH4b`
+    23, `bridge sh5-f8` 7, `drops sh5-own` 5, `check global-SH4b` 5, `check global-d` 1; "klc
+    refuses, klk builds" 25, all tests/fail (§18's NIT 3, main's 23);
+  - `stages.py keepgoing`: 4 runs, 0 wrong; `klc test klk/main.kl`: 23 passed.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)

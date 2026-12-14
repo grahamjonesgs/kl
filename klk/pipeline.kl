@@ -204,10 +204,13 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     }
     // klc's admissions (plainargs.rs; `Program.admitted`, which the drops
     // and the holders read): klk's checker records those it makes (an
-    // `Own` call, a template's function value: SH2c2c-1) and pends every
-    // other call that would make one (`targs_ok`: R1's c). A checked call
-    // or function value with a plain view or `()` type argument that isn't
-    // recorded still refuses: fail closed (SH3e1's built review, MAJOR 1).
+    // `Own` call, a template's function value: SH2c2c-1; the library's
+    // admissions, SH2c2c) and names the calls klc exempts or builds
+    // without `targs_ok` (`exempt_calls`). A checked call or function
+    // value with a plain view or `()` type argument that is neither still
+    // refuses: fail closed (SH3e1's built review, MAJOR 1). (A closure-held
+    // view is an obligation, never an admission: SH2d, the SH2c2c review's
+    // MINOR 4.)
     var admits = 0;
     for k in 0..by.len {
         if by[k].is_some() && admitting(&p, p.funcs[k].body, true, &c.exempt_calls) {
@@ -359,7 +362,11 @@ fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSe
         }
         let tl = p.tys.elems(ts);
         for t in tl.iter() {
-            if p.tys.storable_arg(*t) != 0 {
+            // (A closure-held view is never an admission: plainargs.rs's
+            // `admit_param`, `admit_own` and `admit_value` take a plain
+            // view only, `is_pva`; it is V-a's or J's obligation, which
+            // `bridge sh5-obligations` refuses. The SH2c2c review's MINOR 4.)
+            if p.tys.storable_arg(*t) != 0 && !p.tys.closure_held(*t) {
                 return true;
             }
         }

@@ -1,0 +1,18 @@
+// A closure that writes through a captured view is `FnMut`: refused for
+// an `Fn` bound (SH2d1's review, mutant C: the kind from assignments
+// through a view).
+
+fn need_fn<F: Fn()>(f: F) {
+    f();
+}
+
+fn main() {
+    var cell = 1;
+    let p = &cell;
+    need_fn(|| {
+        *p = 2;
+    });
+}
+
+// error: closures_view_kind.kl:12:5: error: `{closure@closures_view_kind.kl:12:13}` is `FnMut`, but `need_fn` needs `Fn()` of `F`
+// error: closures_view_kind.kl:13:10: note: it is `FnMut` because it changes `p` here

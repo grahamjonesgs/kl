@@ -30,6 +30,9 @@ _digest_base = {}
 _lock = threading.Lock()
 
 
+CLOSURE_ID = re.compile(r'^fn \d+ ')
+
+
 def parse(text):
     """{id: (key, text, pending step or None)}, the diagnostics (one entry
     per `diag` with its notes and helps), the items [(label, from, to)]."""
@@ -247,8 +250,18 @@ def compare(klc_out, klk_out, stats=None):
         st['fn'] = st.get('fn', 0) + 1
         if dm:
             st['digest'] = st.get('digest', 0) + 1
-        if x[1] != y[1]:
-            xl, yl = x[1].split('\n'), y[1].split('\n')
+        xt, yt = x[1], y[1]
+        if '{closure#' in x[0] and not dm:
+            # (A program's own closure, matched by name: its id, in the
+            # header alone, isn't compared, so a closure klc refused
+            # before making it doesn't shift the rest. The SH2d1 built
+            # review's MINOR 1; decided by Claude, for Graham to review.
+            # A built-in one's digest covers its id: klk leaves those
+            # after an unsure id pending d.)
+            xt = CLOSURE_ID.sub('fn _ ', xt, count=1)
+            yt = CLOSURE_ID.sub('fn _ ', yt, count=1)
+        if xt != yt:
+            xl, yl = xt.split('\n'), yt.split('\n')
             for n in range(max(len(xl), len(yl))):
                 a = xl[n] if n < len(xl) else None
                 b = yl[n] if n < len(yl) else None

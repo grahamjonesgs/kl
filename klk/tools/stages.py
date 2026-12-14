@@ -2023,7 +2023,9 @@ def keepgoing(a):
     take an aggregate, never return and are taken as a value. Each must
     exit 3 with its pending counts and a `lower` count (the stand-ins
     pend where they are reached), write no IR, and never fail inside
-    klk (70)."""
+    klk (70). (A program the checker leaves nothing pending in, klk/main.kl
+    since SH2d, has no stand-ins: no `lower` count is owed; it still
+    exits 3 at the bridge, SH5's obligations.)"""
     bad = 0
     for rel, t in KEEPGOING:
         p = os.path.join(REPO, rel)
@@ -2037,7 +2039,8 @@ def keepgoing(a):
         err = q.stderr.decode(errors='replace')
         why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', err, re.M)
         stages = sorted(set(w[0] for w in why))
-        ok = q.returncode == 3 and 'lower' in stages and not q.stdout.strip() and 'internal error' not in err and 'klk: lower' not in err
+        stand_ins = 'check' in stages or 'reached' in stages
+        ok = q.returncode == 3 and ('lower' in stages or not stand_ins) and not q.stdout.strip() and 'internal error' not in err and 'klk: lower' not in err
         print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + ('' if ok else '  WRONG'))
         if not ok:
             bad += 1

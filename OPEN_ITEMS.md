@@ -3260,6 +3260,18 @@ klc wasn't changed:
     works and moves nothing: `let p = &opt; if let Some(h) = *p { ... }` (in a loop too), or a
     parameter `hp: *const Option<T>` read as `*hp` (check.kl's `hint_literal`, `hint_fill`). Only a
     spelling cost, not a gap; SH2c2a's `HintIn` workaround is gone (SH2c2a-fix-1).
+46. **A struct's methods can only be defined in its own module** (SH2d, 2026-12-12): `impl a.S`
+    in module `b` is refused ("methods of `a.S` can only be defined in module `a`"). Rust allows
+    `impl` blocks in any module of the crate. klc's checker is split across 29 files of
+    `impl FnChecker` blocks; klk's can't be, so SH2d's closures, iterator loops, sorts and
+    sequence methods (about 2,500 lines) went into check.kl, now about 19,300 lines. Neither free
+    functions taking `*Ck` nor an extension trait (`impl b.Ext for a.S`, which klc accepts) in
+    another module would help: check.kl's dispatch would have to `use` that module, which `use`s
+    check.kl, and Kl refuses a cycle of modules ("`use a;` makes a cycle of modules"). Only
+    function values set up outside check.kl (as `CkOutlined`'s) would reach code in another
+    module (the SH2d1 review's NIT 2). Also met: an array
+    literal isn't a `[dyn]T` (`let v: [dyn]i64 = [x];` is refused, "expected [dyn]i64, found
+    [1]i64"), so klk pushes instead.
 
 Found at SH2b2 (klk's patterns, constants and globals, 2026-12-10; the built review's MINOR 3);
 none blocked it, and klc wasn't changed:
@@ -3404,6 +3416,14 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   v;` gets the right one ("`v` is an `unsafe fn`: it can only be called ..."). The fix is klc's: report
   it there as `assoc_value` does. klk copies klc (probe ~/.cache/kl-sh2c2a-review/probes/
   sh2c2a_unsafe_value.kl, equal). Not fixed; for a KF stream.
+- **A closure's "can't infer the type of `x`" is lost after an earlier function's error** (the
+  SH2d1 built review's NIT 1): closures.rs `closure` leaves a parameter's type `{error}` without
+  a message when there is "an error in the statement already", testing the program's diagnostic
+  count against `stmt_errs`, but `stmt_errs` is reset to 0 per function, not set to the count at
+  the function's start; in a function's tail (`fn tail() -> i64 { (|x| x)(1) }`) the message is
+  given alone but not when an earlier function has an error. The program is refused either way.
+  klk copies it (equal); probe ~/.cache/kl-sh2d1-review/probes/sh2d1_tail_quirk.kl. Fix:
+  `stmt_errs` set to the count at the function's start. Not fixed; for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 
@@ -3843,6 +3863,11 @@ decision of 2026-12-09, each with a regression test.
   - **the built review** (~/.cache/kl-sh2c2c-review/review.md): 0 BLOCKER, 0 MAJOR, 5 MINOR, 3 NIT; approve. Pending honesty: the 23 functions moved c → d all land at existing d sites; `admitted` at hook B 175/175 programs equal to klc, no admission klc lacks; 13 probes equal; 10 of 17 mutants killed, the survivors behind d paths (SH2d's) or fail-closed. MINORs 1, 3, 4 and the merge preview (§7) go to SH2d's merge; MINOR 2 (compare `admitted` as a gate form) to SH5a0; MINOR 5 (`shown_j`) to SH2d2;
   - **the gates** (5c86de0, klc-main-4051083): full oracle 58,706 comparisons, all forms equal but edge.KNOWN's printer entries and the t89 mutant (main's, left to SH4b); hir 816,407 functions the same, 0 differ, 0 pending wrongly; pending SH4b 1,511, **c 0**, d 92,716; 4,236 diagnostics 0 differ; ratchet c 0, d 11,471; `build --exe --bparts --every 16` 111 IR and 108 executables identical, klk failed 0; keepgoing 0 wrong; klk on itself: check d 460, reached d 223;
   - **decided by Claude, for Graham** (§18): collect.rs's verdicts on views pend d (SH2d's); t89 left to SH4b; the MINOR schedules above.
+
+- **SH2d merged 2026-12-14** (main fast-forwarded to sh2d 7839424: SH2d1, SH2d2, SH2d1-fix-1..3, the merges of main d1669b5 and b415c6d with the SH2c2c review's §7 and MINORs 1, 3, 4, 5, `move_notes`, the pend baseline; SELF_HOSTING_PLAN §19–§19.3): klk's checker for closures (captures, modes, kinds, result inference, calls through Fn bounds), iterator for-loops, into_iter/iter/iter_mut/bytes, sorts and retain, the Option/Result combinators, collect/partition/unzip, rev/next_back, copied/cloned, fetch_update. **klk/main.kl now pends nothing in the checker** (only `bridge sh5-obligations`, which SH4-0 takes up):
+  - **the built reviews and fix checks**: SH2d1 (~/.cache/kl-sh2d1-review/review.md: 1 MAJOR, hidden closures, fixed by comparing own closures and narrowing the numbering rule); SH2d2 + SH2d1's fix check (~/.cache/kl-sh2d2-review/review.md): 0 BLOCKER, 0 MAJOR, 2 MINOR, 2 NIT, approve; the merge's changes gated by the mutants the reviews left (A, C, M08, M12 all now die in the hir form at BUILT='c');
+  - **the gates** (7839424's tree, klc-main-4051083, BUILT='c'): full oracle 58,931 comparisons, every form equal but edge.KNOWN's printer entries and 2 mutants of the t89 family (SH4b globals, main's); hir 913,753 functions the same, 0 differ, 0 pending wrongly; pending SH4b 1,744, d 382 (was 92,716 on main); ratchet rewritten (962 lines removed); `build --exe --bparts --every 16` 123 IR and 119 executables identical, klk failed 0; keepgoing 0 wrong;
+  - **decided by Claude, for Graham** (§17, §19): the SH2d split; SH2d3 (design rows 6 and 8, tables in id order) owed before SH5; collect/partition/unzip with views via the trait-method path; the D_METHODS fall-through; fetch_update's place_copy; `shown_j` used by `admitted_result_ok`; `admitting` skips closure-held type arguments (klc admits plain views only), so library-closure programs refuse `sh5-obligations` instead of `sh5-admitted`.
 
 ## 2. Open: the language
 
