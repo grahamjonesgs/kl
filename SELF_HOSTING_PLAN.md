@@ -4872,4 +4872,5 @@ SH2d3, KF5 and KF6); klk (klk13) built by it.
   d1_generic_arraylen.kl (written after main's §39 oracle), a closure in an array length's
   constant expression that klc makes a function of and klk doesn't. main's klk (SH5b-1's) dumps
   the same HIR as this step's on them, and klc's dumps differ only in sh5a0's site lines, so main
-  has the difference too. Exit 1 for them only.
+  has the difference too. Exit 1 for them only. (Fixed on branch `d1fix`, from main aa68137: klk
+  now makes an array length's closures as klc does.)
