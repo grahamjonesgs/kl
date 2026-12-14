@@ -603,7 +603,9 @@ pub fn test_cmd(args: []const str, stack0: u64) {
 }
 
 /// `stack0`: the soft stack limit klk started with (stacklimit.kl), given
-/// back before clang and the tests run.
+/// back before clang and the tests run. (`build.host()` may run `uname`
+/// with klk's raised limit, where /proc/sys/kernel/arch can't be read: a
+/// child that only prints a word; the SH4b4/5 built review's NIT 7.)
 fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let host = build.host();
     let cmd = if test { "klk test" } else { "klk build" };
@@ -835,8 +837,6 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         os.eprint(ds.render_all(&csrc));
         os.exit(1);
     }
-    // (klc prints the warnings once it has built the program.)
-    let warnings = ds.render_all(&csrc);
     let n_diags = ds.list.len;
     // The handlers' places and names, for the rules after
     // monomorphization (check.rs's `handler_info`).
@@ -888,37 +888,40 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);
     }
-    if r.diags.list.len > 0 && !why.any() {
-        os.eprint(r.diags.render_all(&csrc));
+    // klc's diagnostics are one list, every phase's, rendered once in
+    // the order of their places (driver.rs `compile_text_for`): the
+    // checker's, mono's and the after-mono rules'. (borrow.rs's escape
+    // warnings are SH5's: the sh4b4-fix's MINOR 5.)
+    var all = Diags.new();
+    for d in ds.list.iter() {
+        all.push(d.clone());
+    }
+    for d in r.diags.list.iter() {
+        all.push(d.clone());
     }
     if r.diags.has_errors() || !r.reached {
         if why.any() {
             why.say();
             os.exit(3);
         }
-        if keep_going {
-            os.eprint(r.diags.render_all(&csrc));
-        }
+        os.eprint(all.render_all(&csrc));
         os.exit(1);
     }
     // The handlers' rules after monomorphization (SH4b5).
     var hd = Diags.new();
     contexts.handler_checks(&r.prog, hinfo[..], &hd);
+    for d in hd.list.iter() {
+        all.push(d.clone());
+    }
     if hd.has_errors() {
         if why.any() {
             why.say();
             os.exit(3);
         }
-        var all = Diags.new();
-        for d in ds.list.iter() {
-            all.push(d.clone());
-        }
-        for d in hd.list.iter() {
-            all.push(d.clone());
-        }
         os.eprint(all.render_all(&csrc));
         os.exit(1);
     }
+    let warnings = all.render_all(&csrc);
     // A function the checker left pending, reached (or an instance of
     // one): refused.
     var pset: collections.HashMap<i64, String> = collections.HashMap.new();
@@ -990,7 +993,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         why.say();
         os.exit(3);
     }
+    // (klc prints the warnings once it has the IR, `--emit-ll` too.)
     if emit_ll {
+        os.eprint(warnings);
         let o = match out_path {
             Some(x) => format(x),
             None => with_ext(path, ".ll"),

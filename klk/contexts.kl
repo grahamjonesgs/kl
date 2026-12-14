@@ -715,13 +715,44 @@ fn shown_j(s: str) -> String {
     out
 }
 
-/// Does a file of the program's own (not klc's library) hold `word`?
-/// (Where a pending function's body, unseen, could have it.)
-fn written_in_program(ck: *const check.Ck, word: str) -> bool {
-    for f in ck.src.files.iter() {
-        let m = ck.g.mods.at(f.base as i64);
-        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
-        if !lib && diag.contains(f.text[..], word) {
+/// Where the program's `wait until` statements and `critical` blocks are
+/// (the AST's arenas: every one parsed, the libraries' too), and each
+/// function's body's place in the text, by id (`Span { lo: 0, hi: 0 }`:
+/// none known). A function left pending has no HIR, so H1 (the sh4b4-fix's
+/// MINOR 2) asks the AST what its body holds.
+fn ast_marks(ck: *const check.Ck, n: i64, waits: *[dyn]Span, crits: *[dyn]Span, bodies: *[dyn]Span) {
+    for st in ck.g.tree.stmts.iter() {
+        if let ast.Stmt.WaitUntil(_, sp) = *st {
+            waits.push(sp);
+        }
+    }
+    for e in ck.g.tree.exprs.iter() {
+        if let ast.ExprKind.Critical(_) = e.kind {
+            crits.push(e.span);
+        }
+    }
+    for _ in 0..n {
+        bodies.push(Span { lo: 0, hi: 0 });
+    }
+    let nf = ck.g.funcs.len;
+    for k in 0..ck.g.m.items.len {
+        let ast.Item.Fn(f) = ck.g.m.items[k] else { continue };
+        let Some(idp) = ck.g.func_ids.get(&f.name.name) else { continue };
+        let id = *idp;
+        if id < 0 || id >= nf || id >= n || ck.g.funcs[id].span != f.name.span {
+            continue;
+        }
+        bodies[id] = ck.g.tree.blocks[f.body].span;
+    }
+}
+
+/// Is any of `at` inside `sp`?
+fn any_within(at: []const Span, sp: Span) -> bool {
+    if sp.hi <= sp.lo {
+        return false;
+    }
+    for a in at.iter() {
+        if a.lo >= sp.lo && a.lo < sp.hi {
             return true;
         }
     }
@@ -871,11 +902,47 @@ pub fn contexts(ck: *check.Ck) -> String {
         in_hs.push(reachable(facts[..], ck.handlers_out[k].h.func));
     }
     // A pending function the rules would need to see: refused (fail
-    // closed). With handlers, any the program or a handler reaches; with
-    // a `wait until` written, any reached (its waits), or any at all with
-    // `critical` written too (its calls inside `critical`).
-    let waits = written_in_program(ck, "wait until");
-    let crits = waits && written_in_program(ck, "critical");
+    // closed; H1, made structural by the sh4b4-fix's MINOR 2). `waits`:
+    // has the program a `wait until` the rules could find, a checked
+    // function's on a `shared` variable or any in a pending function's
+    // body (the AST's)? Then (a) a pending function the program or a
+    // handler reaches is refused (it may wait, or call what does), and so
+    // is any with handlers; and (b) one that may run inside `critical`,
+    // a checked function's (dead ones' too, as klc's rule) or its own: one
+    // the calls made inside `critical` reach (the checked functions' calls
+    // are complete, trait and `dyn` calls to every implementation; a
+    // pending one is a leaf, so it is refused itself), or one whose body
+    // has a `critical`. No library is exempt (the bridge tolerates the
+    // four `$iter` generics only, so (b) refuses a program with a `wait
+    // until` that sums inside `critical`: fail closed).
+    var wait_at: [dyn]Span = [];
+    var crit_at: [dyn]Span = [];
+    var bodies: [dyn]Span = [];
+    ast_marks(ck, n, &wait_at, &crit_at, &bodies);
+    var waits = false;
+    for f in 0..n {
+        if body[f] >= 0 {
+            waits = waits || facts[f].waits.len > 0;
+        } else {
+            waits = waits || any_within(wait_at[..], bodies[f]);
+        }
+    }
+    var in_crit: [dyn]bool = [];
+    for _ in 0..n {
+        in_crit.push(false);
+    }
+    if waits {
+        for f in 0..n {
+            for k in facts[f].crit_calls.iter() {
+                if *k >= 0 && *k < n && !in_crit[*k] {
+                    let seen = reachable(facts[..], *k);
+                    for g in 0..n {
+                        in_crit[g] = in_crit[g] || seen[g];
+                    }
+                }
+            }
+        }
+    }
     for f in 0..n {
         if body[f] >= 0 {
             continue;
@@ -884,9 +951,8 @@ pub fn contexts(ck: *check.Ck) -> String {
         for k in 0..hs {
             used = used || in_hs[k][f];
         }
-        let m = ck.g.mods.at(fspan[f].lo as i64);
-        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
-        if (used && (hs > 0 || waits)) || (crits && !lib) {
+        let crit = waits && (in_crit[f] || any_within(crit_at[..], bodies[f]));
+        if (used && (hs > 0 || waits)) || crit {
             return pend[f].clone();
         }
     }
@@ -1603,27 +1669,6 @@ pub fn linux_library_uses(ck: *check.Ck) -> String {
         return [];
     }
     let nf = ck.g.funcs.len;
-    // (A pending function's calls aren't recorded: one of the program's,
-    // or of a library module that uses such a register, refuses.)
-    var direct_mods: [dyn]i64 = [];
-    for u in ck.linux_lib.iter() {
-        if u.func < nf {
-            direct_mods.push(ck.g.mods.at(ck.g.funcs[u.func].span.lo as i64));
-        }
-    }
-    for d in ck.funcs.iter() {
-        if d.func.is_some() {
-            continue;
-        }
-        if d.id >= nf {
-            return d.pend.clone();
-        }
-        let m = ck.g.mods.at(ck.g.funcs[d.id].span.lo as i64);
-        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
-        if !lib || has(direct_mods[..], m) {
-            return d.pend.clone();
-        }
-    }
     // Each tainted function: the register and where it is used.
     var tf: [dyn]i64 = [];
     var tr: [dyn]i64 = [];
@@ -1648,6 +1693,57 @@ pub fn linux_library_uses(ck: *check.Ck) -> String {
                 ts.push(ts[t]);
                 more = true;
             }
+        }
+    }
+    // A pending function's calls aren't recorded (H5, made transitive by
+    // the sh4b4-fix's MINOR 3): one of the program's refuses, and one of
+    // a library module that may call a tainted function: the tainted
+    // functions' modules, and every library module that imports one of
+    // those (to a fixpoint). A tainted trait method could be reached from
+    // any generic (a call through a bound): then every library module is.
+    var tmods: [dyn]i64 = [];
+    var every = false;
+    for f in tf.iter() {
+        if *f < 0 || *f >= nf {
+            every = true;
+            continue;
+        }
+        let m = ck.g.mods.at(ck.g.funcs[*f].span.lo as i64);
+        if !has(tmods[..], m) {
+            tmods.push(m);
+        }
+        if let Some(TraitFn.Impl(_, _)) = ck.g.funcs[*f].trait_fn {
+            every = true;
+        }
+    }
+    more = true;
+    while more {
+        more = false;
+        for m in 0..ck.g.mods.list.len {
+            if has(tmods[..], m) {
+                continue;
+            }
+            for u in ck.g.mods.list[m].uses.iter() {
+                if let Some(dm) = u.dep {
+                    if has(tmods[..], dm) && !has(tmods[..], m) {
+                        tmods.push(m);
+                        more = true;
+                    }
+                }
+            }
+        }
+    }
+    for d in ck.funcs.iter() {
+        if d.func.is_some() {
+            continue;
+        }
+        if d.id >= nf {
+            return d.pend.clone();
+        }
+        let m = ck.g.mods.at(ck.g.funcs[d.id].span.lo as i64);
+        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
+        if !lib || every || has(tmods[..], m) {
+            return d.pend.clone();
         }
     }
     var allowed: [dyn]String = [];
