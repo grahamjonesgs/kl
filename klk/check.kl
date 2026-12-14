@@ -13422,6 +13422,11 @@ impl Ck {
             // (Not on a receiver already refused, `{error}`: klc reports
             // the error and goes on; g5's guide mutant, a global's
             // `prices.into_iter()` with `prices` unknown.)
+            // (klc's order is `into_iter`, the sorts, `dyn_method`,
+            // `unzip`, `views_method`, `not_double_ended`, `fetch_update`;
+            // `dyn_method` runs first here, which is the same only while
+            // DYN_METHODS and D_METHODS share no name: a name added to
+            // both must move it. The SH2d2 review's NIT 2.)
             if str_in(D_METHODS[..], mname[..]) && dt != types.ERROR {
                 // `into_iter`, `iter`, `iter_mut`, `bytes` (SH2d,
                 // iter_for.rs); the rest, SH2d2's.

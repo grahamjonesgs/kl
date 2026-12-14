@@ -3,7 +3,7 @@
 # (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input's count of its own
 # functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
 # the files the oracle writes; TARGET the program's target options (empty: its own).
-# Written by `oracle.py --pend-only --write-pend-baseline` (sh2d: e7a7004 (SH2d1 + SH2d2 + SH2d1-fix, merged with main d1669b5)).
+# Written by `oracle.py --pend-only --write-pend-baseline` (sh2d: the SH2d2 review's probes as edge files (after 43d88b5)).
 c @/edge/sh2c1_ownwhere_proj.kl||"W::n"
 c @/edge/sh2c2a_infer.kl||"bad_apply_arg"
 c @/edge/sh2c2a_infer.kl||"bad_compose_mismatch"
@@ -18,6 +18,19 @@ c @/edge/sh2c2b_paths.kl||"trait_const_type"
 c @/edge/sh2c2b_where.kl||"impl_unmet_nested"
 c @/edge/sh2d1_numbering.kl||"pends"
 c @/edge/sh2d1_viewkind.kl||"main"
+c @/edge/sh2d2_collect.kl||"c_filter"
+c @/edge/sh2d2_collect.kl||"c_generic"
+c @/edge/sh2d2_collect.kl||"c_slice"
+c @/edge/sh2d2_collect.kl||"u_generic"
+c @/edge/sh2d2_copied_drop.kl||"via_iter"
+c @/edge/sh2d2_rev_copied.kl||"cloned_derive"
+c @/edge/sh2d2_rev_copied.kl||"cloned_not_clone"
+c @/edge/sh2d2_rev_copied.kl||"cloned_ok"
+c @/edge/sh2d2_rev_copied.kl||"cloned_strings"
+c @/edge/sh2d2_rev_copied.kl||"copied_ok"
+c @/edge/sh2d2_rev_copied.kl||"copied_strs"
+c @/edge/sh2d2_rev_copied.kl||"rev_enumerate"
+c @/edge/sh2d2_rev_copied.kl||"rev_ok_slice"
 c @/guide/05-structs-arrays-slices-strings_229.kl||"main"
 c @/guide/06-ownership-and-borrowing_1602.kl||"main"
 c @/guide/06-ownership-and-borrowing_308_fail.kl||"main"
@@ -682,6 +695,7 @@ d @/edge/mod_sh2b2_mf/other.kl| d=1
 d @/edge/rv4_g1_dyn_global_init.kl| d=2
 d @/edge/sh2d1_numbering.kl| d=1
 d @/edge/sh2d1_viewkind.kl| d=1
+d @/edge/sh2d2_collect.kl| d=1
 d @/guide/05-structs-arrays-slices-strings_229.kl| d=4
 d @/guide/06-ownership-and-borrowing_1602.kl| d=1
 d @/guide/06-ownership-and-borrowing_308_fail.kl| d=1

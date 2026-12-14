@@ -1366,12 +1366,13 @@ arm of dumphir.kl:
     doesn't compare while hirform's BUILT is 'b2'. They don't change what hook A compares.
 - **What still pends d:** closures in a top-level variable or a handler (SH2d1's rule: the source
   walk lists them), and closures after one listed pending.
-- **Frames:** `combinator` 8,072 B, on the expression recursion only where a combinator's
-  argument holds another combinator call (`a.map(|x| b.map(...))`: about 11 KB a level, as deep
-  nesting of closures isn't in any probe); `expr` 2,824 B as at SH2d1, `path_call_on` 3,320 B (3,192; `combinator_hint` called
-  directly, 184 B),
-  `trait_call_on` 3,464 B. cm12000 passes on 64 MB, and the SH3d1 review's 27 deep probes compare
-  equal (0 differ).
+- **Frames** (corrected after the SH2d2 review's NIT 1; klk at 43d88b5, after the merge):
+  `combinator` 8,072 B, on the expression recursion only where a combinator's argument holds
+  another combinator call (`a.map(|x| b.map(...))`; the review's `and_then`/`map_or` nested up to
+  200 closures deep are equal on 8 MB); `expr` 160 B (main's 184 B; `closure_expr`, 2,824 B, is
+  kept out of it by `CkOutlined.closure`), `path_call_on` 3,320 B (main's 2,888), `trait_call_on`
+  3,208 B, `combinator_hint` 216 B (called directly). cm12000 passes on 64 MB, and the SH3d1
+  review's 27 deep probes compare equal (0 differ).
 - **Targeted runs at SH2d2-3** (0 differ throughout): tests/run 1,013 files, 104,881 functions the
   same; tests/fail 1,437 files, 145,381 the same; examples, tests/hw, tests/klctest, tests/checked
   and lib 95 files, 9,841 the same; klk's own source and cm12000 3,335 the same. Functions (not
@@ -1410,11 +1411,31 @@ arm of dumphir.kl:
   top-level variable, `s` unknown; klc's global is `{error}`, klk pends it SH4b at the call of a
   function whose signature holds `*const dyn`, before its arguments), which main's klk gives too:
   the mutant sample changed with the new edge files.
+- **Unobserved at b2: SH2d2's own view paths** (the SH2d2 built review's MINOR 1). `copied_call`
+  builds `$iter.Copied`/`Cloned<I>` around a receiver whose items are `*const T`, so every success
+  pends c at `targs_ok`'s storable check, and `trait_call_on` pends c on every `collect`,
+  `partition` and `unzip` whose types hold a view (each `v.iter()` form): with BUILT = 'b2' those
+  pends pass. In the review's probes that is 8 own functions of sh2d2_rev_copied (every
+  `copied`/`cloned` success, `cloned_not_clone`, `rev_enumerate`, `rev_ok_slice`) and 4 of
+  sh2d2_collect (`c_slice`, `c_filter`, `c_generic`, `u_generic`); in the ratchet's inputs, the
+  587 new c keys. The review's "copen" build (c's view admissions accepted, ~/.cache/
+  kl-sh2d2-review/m/copen, scripts/mkmut.py `copen`) compares 542 of the 587 equal to klc, 14
+  differ only by c's own refusals (tests/fail), 23 pend at another c site and 8 SH4b; mutants M08
+  (`copied` checks `Clone`) and M12 (the drop-code refusal off) change no compared function at b2
+  (M08 is stopped by the ratchet only through lt2_f_cp1; M12 passes the whole gate). Fail-closed,
+  a coverage gap. The review's ten probes are now edge files (edge.py `SH2D2_REVIEW`, its MINOR
+  2) and the ratchet's baseline holds their pends (14 lines added, 0 removed: c 673 -> 686, d
+  1,146 -> 1,147), so M08's and M12's new c pends (`copied_not_copy`, `via_own`) now fail the
+  ratchet. **Handed on:** the SH2c2c+SH2d merge gate (BUILT = 'c') reruns M08 and M12
+  (~/.cache/kl-sh2d2-review/m/) with SH2d1's mutants A and C, and compares these paths.
 - **Left (SH2d3, decided by Claude, for Graham to review):** the design's rows 6 and 8
   (`linux_library_uses`, `operation_edges`, `generic::expansion`; `lazy`, `name_dyn_enums`, the
   `Program` fields at hook B; `main_wrapper` and `test_wrapper` are SH3e's bridge's already) and
   tables in id order: hirform compares neither hook B nor the tables yet. Closures in top-level
-  variables and handlers still pend d.
+  variables and handlers still pend d. SH2's exit (the design's SH2d row: hook A, hook B and the
+  tables equal, diagnostics by R3/R4, the whole-list rule) isn't met until SH2d3, which is owed
+  before SH5 (whose refusals the whole-list rule judges), not before SH4 (the SH2d2 review's
+  check 7).
 
 ## 20. SH3a0 as built (2026-12-09)
 
