@@ -718,8 +718,11 @@ BUILD_FLOOR = {
     # sh5-own 96, sh5-r9 45, check d 9, check global-d 6). Plus the 3 jobs
     # of stage-edge/sh4b6_kg_standin_d.kl, added after that run's corpus
     # was read: a keepgoing probe that pends d by design (refused, 3).
-    'identical': 4009,
-    'refused': 285 + 3,
+    # SH5f1's full run (2026-12-14: 6,214 jobs; §42): the 45 jobs `sh5-r9`
+    # refused are byte-identical; `sh5-f8` moved from the bridge to the
+    # drops (129): 4,057 byte-identical, 243 refused.
+    'identical': 4057,
+    'refused': 243,
 }
 
 def pin_refuses(klk):

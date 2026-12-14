@@ -4707,4 +4707,32 @@ no function of it is in `f8_fns`; in the corpus every such program has one (`dro
 
 ### 42.3 Gates
 
-(results below)
+klc ~/.cache/kl-sh5f1-tmp/klc-sh5f1 (this branch's, = sh5a0's klc with main's KF4 and SH2d3 edges);
+klk built by main's klc (klc-sh2d3-56a5acc).
+
+- **views form** (`stages.py views`, extended here: the views form now also compares klk's B dump's
+  `f8 ...` and `f8_fn` lines and the `admitted` line's `closures`/`closure_structs` with klc's, a failure
+  where they differ): on the shared cache klc-sh5a1-47eeffa, 43,128 jobs expected, all judged (43,072
+  programs, 48 `--test`, 3 unread, 1 bare-metal `--lib`, 1 exempt, 3 listed twice); records `f8`,
+  `f8_fn` and `closures` equal 38,552 (every program both reach B), 0 differ; 163 where klc refuses
+  before B in a pass klk doesn't run yet; 4,357 where klk refuses before B (its pends). Passes:
+  `recursive_views` equal 43,072, `r9_walk` and `f8walk` equal 38,552 each, pending (lt2, lt1p) 4,357.
+  0 failures. (The same on klc-1e83198-r2 with the first klk.)
+- **build** (`stages.py build --every 1 --guide`): 6,214 jobs; byte-identical IR 4,057 (was 4,012), 0
+  differ; refused 243 (was 288: `sh5-r9` 45 gone, `sh5-f8` 129 now the drops');
+  BUILD_FLOOR raised to 4,057 / 243. *klc refuses, klk builds*: 780 (was 776), **decided by Claude, for
+  Graham to review**: +5 are programs `sh5-r9` refused only incidentally, whose klc errors are loans'
+  (borrow.rs: lt2w_c12, lt2w_s08, lt2w_s13, lt2w_s19) or own.rs's str-store check (lt2_s17), checks
+  `--trust` waives as it does for the other 775; −1 is recursive_views' refusal
+  (lt2u_fr1_vs_generic_recursive). A program klc refuses for an R9H move still pends.
+- **fail** (`stages.py fail`): 4,558 jobs, 0 wrong; against the old baseline 21 new, 189 no longer
+  seen. The 189: programs that pended `bridge sh5-f8` or `drops sh5-r9` and that klk now refuses as klc
+  does (f8walk's and R9's walk's errors). The 21: the 5 programs above (15 jobs, `builds`) and two
+  (6 jobs, `stderr`: lt1p_s24, lt1pc_br_l03) where klk renders f8walk's error but not own.rs's second.
+  Baseline rewritten (2,546 entries), decided by Claude, for Graham to review.
+- **verdict form**: 43,124 programs, exit 0, no UNSOUND; `klk check` refuses 4,321 programs klc refuses
+  (sh5a0's run: 4,309 of 43,116; recursive_views').
+- `fixedpoint.sh --quick --dumps`: holds (B, C, D identical). keepgoing: 7 runs, 0 wrong.
+  `klc test klk/main.kl`: 25 passed.
+- **frames.py**: the recursive checking path 29,768 B, as before (the records are off it, §42.1).
+- **Full oracle** (check.kl changed: the records): see below.
