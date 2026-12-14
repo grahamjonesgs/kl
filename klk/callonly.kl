@@ -342,6 +342,9 @@ struct Walk {
     /// The closure body's receiver (always allowed in its own body).
     recv: Option<i64>,
     bad: Option<Reason>,
+    /// `w_special`, called through the walk (outlined: on the recursive
+    /// path, frames.py).
+    special: fn(*Names, *const Hir, []const check.Done, *const Env, *const Cx, *Walk, i64, bool) -> bool,
 }
 
 /// What the walk reads beside the parameter judged.
@@ -438,7 +441,8 @@ fn w_expr(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *
         fail(w, span, misuse(g, c, et));
         return;
     }
-    if w_special(g, h, fs, en, c, w, e, ok) {
+    let sp = w.special;
+    if sp(g, h, fs, en, c, w, e, ok) {
         return;
     }
     w_children(g, h, fs, en, c, w, e);
@@ -795,7 +799,7 @@ fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, en: *const Env, c: *c
                 return Some(Reason { span: func.locals[i].span, what: format("`", func.locals[i].name, "` is ", types.a_code(g.tys.show(lt)[..]), ", which holds `", c.pname, "` ", how) });
             }
         }
-        var w = Walk { recv: recv, bad: None };
+        var w = Walk { recv: recv, bad: None, special: w_special };
         let res = c.result && (*b == f || class_r(g, c.p, func.ret) == M_VAL);
         w_block(g, h, fs, en, c, &w, func.body, res);
         if w.bad.is_some() {

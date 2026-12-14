@@ -1,0 +1,13 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p20_drop_explicit_param.kl): an explicit `drop` of a parameter's type (`operation_edges`).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct W<T> { x: [dyn]T }
+impl<T> Drop for W<T> {
+    fn drop(var self) {
+        go.<W<T>>();
+    }
+}
+fn go<U>() {
+    let a: W<U> = W { x: [] };
+    drop(a);
+}
+fn main() { print(1, "\n"); }

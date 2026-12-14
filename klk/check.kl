@@ -34,6 +34,7 @@ use jlib;
 use cabi;
 use process;
 use merge;
+use expand;
 
 /// What declared a local (for messages).
 pub enum LocalKind {
@@ -303,6 +304,13 @@ pub struct Ck {
     /// check_linux's uses of a register Linux refuses in klc's libraries:
     /// (function, register, span), for `linux_library_uses` (SH4b5).
     linux_lib: [dyn]LinuxLibUse,
+    /// `g.index_calls`: each user `Index` call's span (lo, hi), for
+    /// hook B's `index_calls` (borrow.rs's two-phase calls; SH2d3).
+    index_calls: [dyn]hir.IdPair,
+    /// check.rs's `lost_at`: per named function checked, the first
+    /// expression of an error type (the function's span, its span), for
+    /// mono's error (SH2d3).
+    lost_at: [dyn]hir.LostAt,
     /// The trait-object parts the recursive path reaches (SH4b3), and
     /// LT2x's positions for them.
     dy: DynOutlined,
@@ -517,6 +525,9 @@ impl Ck {
                         }
                     }
                 }
+            }
+            if let Some(at) = self.f.lost_at {
+                self.lost_at.push(hir.LostAt { func: hf.span, at: at });
             }
             self.funcs.push(Done { id: id, func: Some(hf), pend: [], name: [] });
         }
@@ -855,6 +866,8 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value, r9_args: Ck.r9_args, closure: Ck.closure_expr },
         mo: mach_outlined(),
         linux_lib: [],
+        index_calls: [],
+        lost_at: [],
         handlers_out: [],
         linux_calls: [],
         dy: dyn_outlined(),
@@ -7485,6 +7498,7 @@ impl Ck {
         }
         let cid = self.take_call();
         let ret = self.subst_all(self.g.funcs[fid].ret, gens[..], targs[..]);
+        self.call_edges(fid, targs[..], span);
         let l = self.hir.list([arg][..]);
         let tl = self.g.tys.list(targs[..]);
         Some(self.mk(hir.ExprKind.Call(fid, tl, l, cid), ret, span))
@@ -7669,6 +7683,7 @@ impl Ck {
         self.slice_str = saved;
         let Some((targs, rest)) = r else { return Some(self.err(span)) };
         let rt = self.subst_all(ret, gens[..], targs[..]);
+        self.call_edges(fid, targs[..], span);
         var vals: [dyn]i64 = [];
         vals.push(recv);
         for v in rest.iter() {
@@ -8864,6 +8879,7 @@ impl Ck {
         if !self.admitted_result_ok(cid, ret, "`unzip`", span) {
             return Some(self.err(span));
         }
+        self.call_edges(fid, targs[..], span);
         let tl = self.g.tys.list(targs[..]);
         let xl = self.hir.list([b][..]);
         Some(self.mk(hir.ExprKind.Call(fid, tl, xl, cid), ret, span))
@@ -9537,8 +9553,9 @@ impl Ck {
                 return self.err(span);
             }
         }
-        // (The expansive-cycle test's edges, `trait_edges` of each slotted
-        // method of `S`: later, as elsewhere.)
+        // The expansive-cycle test's edges (KL_LANGUAGE_PLAN §36.9): the coercion may
+        // instantiate each slotted method of `S`, as calls of them would.
+        self.unsize_edges(dt, s, span);
         let xt = self.ty_of(x);
         let Type.Ptr(_, xv) = self.g.tys.ty(xt) else { return self.err(span) };
         if xv == View.Own && wv == View.Own {
@@ -14727,6 +14744,7 @@ impl Ck {
                 return self.err(span);
             };
             let Some((targs, gvals)) = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
+            self.call_edges(fid, targs[..], span);
             let gens = copy_i64s(self.g.funcs[fid].generics[..]);
             let ty = self.subst_all(ret, gens[..], targs[..]);
             let tl = self.g.tys.list(targs[..]);
@@ -14880,6 +14898,7 @@ impl Ck {
             recv = r0;
             let Some((ta, rest)) = self.generic_args(fid, params[1..], ret0, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
             ret = self.subst_all(ret0, gens[..], ta[..]);
+            self.call_edges(fid, ta[..], span);
             targs = ta;
             xs = rest;
         }
@@ -18705,7 +18724,7 @@ impl Ck {
                     found = self.g.tys.satisfies_inst(re, inst, os).is_ok();
                 }
                 if found {
-                    // `F.from(e)`, made below. (Its edges: later.)
+                    // `F.from(e)`, made below.
                     let f = self.g.tys.traits.lang.from.unwrap();
                     convert = self.g.tys.traits.defs[f].methods[0].func;
                 }
@@ -18760,6 +18779,10 @@ impl Ck {
                 // `F.from(e)`, checked as the call it stands for.
                 let re = self.variant_field(rid, 1);
                 let Some(cid) = self.implicit_call_ok(convert, [re, et][..], "?", span) else { return self.err(span) };
+                self.call_edges(convert, [re, et][..], span);
+                if let Some(f) = self.g.tys.traits.lang.from {
+                    self.trait_edges(f, Some(0), re, span);
+                }
                 let tl = self.g.tys.list([re, et][..]);
                 let vl = self.hir.list([ev][..]);
                 back.push(self.mk(hir.ExprKind.Call(convert, tl, vl, cid), re, span));
@@ -22071,6 +22094,7 @@ impl Ck {
         if self.opts.linux_mmio {
             self.linux_call(id, name_span);
         }
+        self.call_edges(id, targs[..], span);
         let gens = copy_i64s(self.g.funcs[id].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
@@ -22111,6 +22135,7 @@ impl Ck {
         if !self.check_bounds(id, targs[..], span) {
             return self.err(span);
         }
+        self.call_edges(id, targs[..], span);
         let ty = self.subst_all(fty, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
         self.mk(hir.ExprKind.FuncRef(id, tl), ty, span)
@@ -22692,6 +22717,8 @@ impl Ck {
         self.trait_hint = None;
         let Some((targs, rest)) = r else { return self.err(span) };
         let rty = self.subst_all(ret, gens[..], targs[..]);
+        self.call_edges(fid, targs[..], span);
+        self.trait_edges(t, Some(mi), targs[0], span);
         // viewparams.rs `collect_obligation`: V-a's obligation for a
         // closure-held receiver (traits.rs 560).
         if is_collect && targs.len > 1 {
@@ -23460,6 +23487,8 @@ impl Ck {
         let Some((targs, vals)) = r else { return self.err(span) };
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
+        self.call_edges(fid, targs[..], span);
+        self.trait_edges(t, Some(mi), targs[0], span);
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -23523,6 +23552,8 @@ impl Ck {
         let Some((targs, vals)) = r else { return Some(self.err(span)) };
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
+        self.call_edges(fid, targs[..], span);
+        self.trait_edges(t, Some(mi), targs[0], span);
         let tl2 = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -23771,6 +23802,8 @@ impl Ck {
             let sp = self.span_of(vals[i]);
             out.push(self.fit(vals[i], want, sp, dest(DestKind.Other)));
         }
+        self.call_edges(fid, all[..], span);
+        self.trait_edges(t, Some(mi), st, span);
         let vl = self.hir.list(out[..]);
         let tl = self.g.tys.list(all[..]);
         Some(self.mk(hir.ExprKind.Call(fid, tl, vl, cid), ty, span))
@@ -24371,6 +24404,7 @@ impl Ck {
         let want = self.subst_all(self.g.funcs[fid].params[0], gens[..], [bt, it][..]);
         let (temp, init, recv) = self.receiver(b, bspan, Recv.Ref, want, "ops.Index.index");
         let Some(call0) = self.op_call(t, 0, bt, [it][..], [recv, i][..], "[]", span) else { return Some(self.err(span)) };
+        self.index_calls.push(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
         var call = call0;
         if temp >= 0 {
             let ty = self.ty_of(call0);
@@ -24803,6 +24837,8 @@ impl Ck {
         }
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
+        self.call_edges(fid, targs[..], span);
+        self.trait_edges(t, Some(mi), targs[0], span);
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -24981,6 +25017,7 @@ impl Ck {
     /// The call of helper `fid` with `targs` and `vals`.
     fn helper_call(var self, fid: i64, gens: []const i64, targs: []const i64, vals: []const i64, span: Span) -> i64 {
         let ret = self.subst_all(self.g.funcs[fid].ret, gens, targs);
+        self.call_edges(fid, targs, span);
         let tl = self.g.tys.list(targs);
         let vl = self.hir.list(vals);
         let cid = self.take_call();
@@ -25777,6 +25814,7 @@ impl Ck {
         if !self.check_bounds(id, targs[..], span) {
             return self.err(span);
         }
+        self.call_edges(id, targs[..], span);
         let ty = self.subst_all(fty, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
         self.mk(hir.ExprKind.FuncRef(id, tl), ty, span)
@@ -25801,10 +25839,10 @@ impl Ck {
         if n > 0 {
             known[0] = st;
         }
-        // (The expansion edges, `trait_edges`: later.)
         self.trait_fn_as_value = true;
         let v = self.generic_fn_value_known(fid, known, expected, span);
         self.trait_fn_as_value = false;
+        self.value_trait_edges(v, t, mi, span);
         v
     }
 
@@ -26490,8 +26528,9 @@ impl Ck {
         for i in 0..al.len {
             known[1 + i] = Some(al[i]);
         }
-        // (Its `trait_edges`: later, as elsewhere.)
-        self.generic_fn_value_known(fid, known, expected, span)
+        let v = self.generic_fn_value_known(fid, known, expected, span);
+        self.value_trait_edges(v, tr, mi, span);
+        v
     }
 
     /// `qualified_call`: `<T as Trait<A>>.f(args)`, the trait's function
@@ -26556,7 +26595,8 @@ impl Ck {
         let Some((targs, vals)) = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
         let gens = copy_i64s(self.g.funcs[fid].generics[..]);
         let rt = self.subst_all(ret, gens[..], targs[..]);
-        // (Its `call_edges` and `trait_edges`: later, as elsewhere.)
+        self.call_edges(fid, targs[..], span);
+        self.trait_edges(tr, Some(mi), targs[0], span);
         let tl = self.g.tys.list(targs[..]);
         let l = self.hir.list(vals[..]);
         let cid = self.take_call();
@@ -28783,4 +28823,44 @@ fn lt2_w_params(id: str) -> Option<String> {
         }
     }
     None
+}
+
+// ---- the expansive-cycle test's edges (SH2d3; check/generic.rs `call_edges`, check/traits.rs `trait_edges`) ----
+
+impl Ck {
+    /// generic.rs `call_edges`: a call at `span` gives the parameters of
+    /// function `id` the types `targs` (expand.kl).
+    fn call_edges(var self, id: i64, targs: []const i64, span: Span) {
+        expand.call_edges(&self.g, id, targs, span);
+    }
+
+    /// traits.rs `trait_edges`: a call of trait `t`'s method `mi` on
+    /// `Self` = `st` (expand.kl).
+    fn trait_edges(var self, t: i64, mi: Option<i64>, st: i64, span: Span) {
+        expand.trait_edges(&self.g, t, mi, st, span);
+    }
+
+    /// dyn_.rs `unsize`'s edges: a coercion of `S` (`s`, holding a type
+    /// parameter) to trait object `dt` gives each slotted method's trait
+    /// call edges, on `Self` = `S` (SH2d3; the SH4b3 review's MINOR 1).
+    fn unsize_edges(var self, dt: i64, s: i64, span: Span) {
+        if !self.g.tys.has_param(s) {
+            return;
+        }
+        for sl in dynobj.slots(&self.g.tys, dt) {
+            let t = self.g.tys.inst_trait(sl.inst);
+            self.trait_edges(t, Some(sl.mi), s, span);
+        }
+    }
+
+    /// A trait method `t`'s `mi` taken as a value, `v` (a `FuncRef` when
+    /// it checked): the trait call's edges, on its `Self`.
+    fn value_trait_edges(var self, v: i64, t: i64, mi: i64, span: Span) {
+        if let hir.ExprKind.FuncRef(_, ts) = self.hir.exprs[v].kind {
+            let xs = self.g.tys.elems(ts);
+            if xs.len > 0 {
+                self.trait_edges(t, Some(mi), xs[0], span);
+            }
+        }
+    }
 }

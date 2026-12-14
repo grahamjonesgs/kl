@@ -1,0 +1,17 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p03c_op_addassign.kl): a user compound assignment's trait edges (`op_call`, M02).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use ops;
+
+#[derive(Copy)]
+struct W<T> { t: T, n: i64 }
+
+impl<T: Copy> ops.AddAssign for W<T> {
+    fn add_assign(var self, o: W<T>) {
+        if self.n > 0 {
+            var a = W { t: *self, n: self.n - 1 };
+            a += a;
+        }
+    }
+}
+
+fn main() { var w = W { t: 1, n: 2 }; w += w; print(1, "\n"); }

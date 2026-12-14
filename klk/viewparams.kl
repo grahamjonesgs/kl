@@ -467,7 +467,7 @@ fn rule2(g: *Names, h: *const Hir, fs: []const check.Done, m: *const Model, f: i
                 return Some(Reason { span: l.span, what: format("`", l.name, "` is ", types.a_code(g.tys.show(l.ty)[..]), ", which holds `", pname(g, p), "` in another type") });
             }
         }
-        var w = Walk { p: p, bad: None };
+        var w = Walk { p: p, bad: None, special: w_special };
         w_block(g, h, fs, m, &w, func.body, true);
         if w.bad.is_some() {
             return w.bad;
@@ -1483,6 +1483,9 @@ fn owner_text(g: *Names, m: *const Model, q: i64) -> String {
 struct Walk {
     p: i64,
     bad: Option<Reason>,
+    /// `w_special`, called through the walk (outlined: on the recursive
+    /// path, frames.py).
+    special: fn(*Names, *const Hir, []const check.Done, *const Model, *Walk, i64, bool) -> bool,
 }
 
 fn fail(w: *Walk, span: Span, what: String) {
@@ -1533,7 +1536,8 @@ fn w_expr(g: *Names, h: *const Hir, fs: []const check.Done, m: *const Model, w: 
         fail(w, h.exprs[e].span, format("a value of type `", g.tys.show(et), "` used other than by a `let`, a call that only moves it, a literal, a closure, a view or a return"));
         return;
     }
-    if w_special(g, h, fs, m, w, e, ok) {
+    let sp = w.special;
+    if sp(g, h, fs, m, w, e, ok) {
         return;
     }
     w_children(g, h, fs, m, w, e);

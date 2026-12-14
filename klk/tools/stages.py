@@ -866,10 +866,11 @@ def build(a):
         """E4's partial B gate (SH3e1's built review): the parts of hook B's
         dump that the bridge makes and that pending library functions don't
         shift (`main`, `lazy`, `drop_hidden`, the texts, `f8`, `t_outlives`,
-        the type spans, `admitted`, the tests, `marks`, `own_wheres`): the
-        lines klc's and klk's
-        dumps hold that start with these words. (`last_call_id`, `may_grow`
-        and `static_edges` wait for SH2d and for nothing to pend.)"""
+        the type spans, `admitted`, the tests, `marks`, `own_wheres`; since
+        SH2d3 the expansion test's `static_edges` and `may_grow`,
+        `index_calls`, `proj_stops` and `lost_at`): the lines klc's and
+        klk's dumps hold that start with these words. (`last_call_id` waits
+        for nothing to pend.)"""
         r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', 'B', os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
         q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '-o', '-'] + o + [os.path.basename(p)],
                            cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
@@ -879,11 +880,12 @@ def build(a):
         # `own_wheres`: SH4-2, where fixedpoint.sh's dumps found klk's
         # checker without check.rs's `j_ctx` and the bridge without names'
         # `own_wheres`.)
-        # (`reg`, `handler` and `vtable`: the devices' registers, the
+        # (The expansion edges, `may_grow` and the three checker records:
+        # SH2d3. `reg`, `handler` and `vtable`: the devices' registers, the
         # handlers and the trait objects' tables, SH4b6, once nothing of
         # SH4b's pends.)
         words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test', 'marks', 'own_wheres',
-                 'reg', 'handler', 'vtable')
+                 'static_edges', 'may_grow', 'index_calls', 'proj_stops', 'lost_at', 'reg', 'handler', 'vtable')
         pick = lambda t: [l for l in t.decode(errors='replace').split('\n') if l.split(' ', 1)[0] in words]
         x, y = pick(r.stdout), pick(q.stdout)
         if x == y:
@@ -1941,21 +1943,27 @@ def keepgoing(a):
 # `dump-hir --raw --at`, by its line's first word, with its owner. None
 # reaches the IR (every such program's IR is identical); each is a
 # budget, borrow or diagnostic record.
-DUMP_KNOWN = {
-    'may_grow': "SH2d3 (the checker's expansion edges; mono's budget)",
-    'index_calls': "SH2d/SH5 (borrow.rs's two-phase index calls)",
-    'proj_stops': "the checker's (check.rs's error note on a deep projection)",
-    'lost_at': "the checker's (check.rs's error span of a lost value)",
+# (Empty since SH2d3: `may_grow`, `index_calls`, `proj_stops` and
+# `lost_at` are the bridge's now.)
+DUMP_KNOWN = {}
+
+# Known differences of one program at one hook, by record (the line's
+# first word), with the owner: mono's call ids and own instances, which
+# main's klk shares (plan §38). A program's other records stay gated.
+MONO_IDS = "mono's call id for a user iterator's `next` in a `for`: main's klk too (plan §38)"
+DUMP_KNOWN_AT = {
+    ('D', 'tests/run/lt2_c14_user_sum.kl'): {k: MONO_IDS for k in ('', 'admitted', 'last_call_id', 'own_instances')},
+    ('D', 'klk/tools/stage-edge/sh3e2_assoc_fnref_view.kl'): {'own_instances': "mono's own instances: main's klk too (plan §38)"},
 }
 
 
 def dump_cut(t, klc):
-    """fixedpoint.sh's cut: klc's tail (from `diagnostics`), `static_edges`
-    (SH2d3's) and borrow.rs's `inputs F` lines held out."""
+    """fixedpoint.sh's cut: klc's tail (from `diagnostics`) and borrow.rs's
+    `inputs F` lines held out."""
     ls = t.split('\n')
     if klc and 'diagnostics' in ls:
         ls = ls[:ls.index('diagnostics')]
-    return [l for l in ls if l and not l.startswith('static_edges ') and not l.startswith('inputs F')]
+    return [l for l in ls if l and not l.startswith('inputs F')]
 
 
 def dumps(a):
@@ -1963,9 +1971,11 @@ def dumps(a):
     MINOR 4): klk's `build --dump-at AT` against klc's `dump-hir --raw --at
     AT` at x86_64-linux, with fixedpoint's cut, on each program both dump
     and klc reports no error by the hook.
-    Informational: the differing records are counted by their first word,
-    against DUMP_KNOWN; a record not there is NEW (a divergence to classify
-    and own, as SH4-2 did j_ctx's). Exit 0."""
+    The differing records are counted by their first word, against
+    DUMP_KNOWN (every program) and DUMP_KNOWN_AT (one program at one hook);
+    a record in neither is NEW (a divergence to classify and own, as SH4-2
+    did j_ctx's). Exit 1 on a NEW record or a timeout, else 0 (SH2d3's
+    built review, MINOR 2: it exited 0 on a difference)."""
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     jobs = [(p, o) for p, o in jobs if 'x86_64-linux' in o and '--test' not in o]
     seen, js = set(), []
@@ -1996,21 +2006,28 @@ def dumps(a):
         xs, ys = collections.Counter(x), collections.Counter(y)
         return 'differ', sorted(set(l.split(' ', 1)[0] for l in list((xs - ys).elements()) + list((ys - xs).elements())))
 
-    tally, kinds, new = collections.Counter(), collections.Counter(), []
+    tally, kinds, new, known_hit = collections.Counter(), collections.Counter(), [], []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for (p, o), (what, ks) in zip(js, ex.map(one, js)):
             tally[what] += 1
+            rel = os.path.relpath(p, REPO)
             for k in ks or []:
                 kinds[k] += 1
-                if k not in DUMP_KNOWN:
-                    new.append((os.path.relpath(p, REPO), k))
+                if k in DUMP_KNOWN_AT.get((a.at, rel), {}):
+                    known_hit.append((rel, k))
+                elif k not in DUMP_KNOWN:
+                    new.append((rel, k))
     print(f'{len(js)} programs at x86_64-linux, dumps at {a.at}: the same {tally["same"]}, differ {tally["differ"]}, '
           f'klc refuses by the hook {tally["klc refuses"]}, not both dumped {tally["not both"]}, timed out {tally["timed out"]}')
     for k, v in kinds.most_common():
-        print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'NEW: classify and own it (plan §33)'))
+        print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'see below'))
+    for rel, k in known_hit:
+        print(f'  known at {rel}: {k!r}: {DUMP_KNOWN_AT[(a.at, rel)][k]}')
     for p, k in new[:a.max_show]:
         print(f'   NEW {k}: {p}')
-    return 0
+    bad = len(new) + tally['timed out']
+    print(f'dumps at {a.at}: ' + (f'FAIL ({len(new)} new records, {tally["timed out"]} timed out)' if bad else 'pass'))
+    return 1 if bad else 0
 
 
 def fixedpoint_selftest(a):
@@ -2042,10 +2059,10 @@ def fixedpoint_selftest(a):
         open(os.path.join(full, 'old'), 'w').write('x')
         cases = [
             ('the real klk holds', a.klk, ['--quick', '--dumps'], 0, ['fixedpoint: holds', "library: klc's is the tree's", 's2-x86_64-linux.ll: identical',
-                                                                       's2-klausscpu-linux.ll: identical', "dump B (held out: static_edges, klc's tail): identical"]),
+                                                                       's2-klausscpu-linux.ll: identical', "dump B (held out: klc's tail): identical"]),
             ('an extra IR line fails comparison 1', os.path.join(d, 'irklk'), ['--quick'], 1, ['fixedpoint: FAILS', 's2-x86_64-linux.ll: DIFFER', 's2-klausscpu-linux.ll: DIFFER']),
             ('a changed marks line fails the dumps', os.path.join(d, 'marksklk'), ['--quick', '--dumps'], 1,
-             ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: static_edges, klc's tail): DIFFER"]),
+             ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: klc's tail): DIFFER"]),
             ('a klk failing at --dump-at fails', os.path.join(d, 'badklk'), ['--quick', '--dumps'], 1, ['fixedpoint: FAILS', 'dump-klk-B', 'exit 3']),
             ('a non-empty --out is refused', a.klk, ['--quick'], 2, ['isn\'t empty']),
             # (Stage 1 built here, klc's klk1: the path every gate without

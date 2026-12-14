@@ -1,0 +1,11 @@
+// SH2d3's built review, MINOR 1 (the reviewer's flood/f_index.kl): a user `Index` in a growing recursion (`op_call`, M02).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use ops;
+#[derive(Copy)]
+struct W<T> { x: T, n: i64 }
+#[derive(Copy)]
+struct V<T> { x: T, n: i64 }
+impl<T: Copy> ops.Index<i64> for W<T> { type Output = i64; fn index(self, i: i64) -> *const i64 { if i > 0 { let _ = go(W { x: *self, n: 0 }, i - 1) + go(V { x: *self, n: 0 }, i - 1); } &self.n } }
+impl<T: Copy> ops.Index<i64> for V<T> { type Output = i64; fn index(self, i: i64) -> *const i64 { if i > 0 { let _ = go(W { x: *self, n: 0 }, i - 1) + go(V { x: *self, n: 0 }, i - 1); } &self.n } }
+fn go<G: ops.Index<i64, Output = i64>>(g: G, n: i64) -> i64 { g[n] }
+fn main() { print(go(W { x: 1, n: 3 }, 3), "\n"); }

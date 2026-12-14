@@ -1643,6 +1643,9 @@ pub struct GrowEdge {
     from: i64,
     to: i64,
     growing: bool,
+    /// Left out of the expansive-cycle test (names.rs `Edge.undecided`):
+    /// in the raw dumps since SH2d3's built review, MINOR 3.
+    undecided: bool,
 }
 
 // ---- the checker's verdicts (callonly.kl, viewparams.kl; SH5b) ----------------

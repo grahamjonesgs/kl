@@ -1,0 +1,24 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p01_into.kl): `into`'s edges as `from` (expand.kl `call_edges`, M03).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct Big<X> { x: X }
+struct Box2<X> { x: X }
+
+impl<X> From<Big<X>> for Box2<X> {
+    fn from(b: Big<X>) -> Box2<X> {
+        let n = grow.<Big<X>>(0);
+        Box2 { x: b.x }
+    }
+}
+
+fn grow<T>(n: i64) -> i64 {
+    if n > 0 {
+        let v: Big<T> = Big { x: mk() };
+        let b: Box2<T> = v.into();
+        let _ = b;
+    }
+    0
+}
+
+fn mk<T>() -> T { mk() }
+
+fn main() { print(grow.<i64>(0), "\n"); }
