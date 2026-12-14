@@ -1,0 +1,17 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p27_drop_parts.kl): `parts_edges` into a `Drop` type's fields (M12).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct W<T> { v: V<T>, live: bool }
+impl<T> Drop for W<T> {
+    fn drop(var self) { }
+}
+struct V<T> { x: [dyn]T, live: bool }
+impl<T> Drop for V<T> {
+    fn drop(var self) {
+        if self.live {
+            let a: W<W<T>> = mk();
+            drop(a);
+        }
+    }
+}
+fn main() { let v: V<i64> = V { x: [], live: true }; drop(v); print(1, "\n"); }
+fn mk<T>() -> T { mk() }

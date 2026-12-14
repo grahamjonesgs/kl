@@ -1947,6 +1947,11 @@ def keepgoing(a):
 # `lost_at` are the bridge's now.)
 DUMP_KNOWN = {}
 
+# Known differences of one program at one hook, by record (the line's
+# first word), with the owner: mono's call ids and own instances, which
+# main's klk shares (plan §38). A program's other records stay gated.
+DUMP_KNOWN_AT = {}
+
 
 def dump_cut(t, klc):
     """fixedpoint.sh's cut: klc's tail (from `diagnostics`) and borrow.rs's
@@ -1962,9 +1967,11 @@ def dumps(a):
     MINOR 4): klk's `build --dump-at AT` against klc's `dump-hir --raw --at
     AT` at x86_64-linux, with fixedpoint's cut, on each program both dump
     and klc reports no error by the hook.
-    Informational: the differing records are counted by their first word,
-    against DUMP_KNOWN; a record not there is NEW (a divergence to classify
-    and own, as SH4-2 did j_ctx's). Exit 0."""
+    The differing records are counted by their first word, against
+    DUMP_KNOWN (every program) and DUMP_KNOWN_AT (one program at one hook);
+    a record in neither is NEW (a divergence to classify and own, as SH4-2
+    did j_ctx's). Exit 1 on a NEW record or a timeout, else 0 (SH2d3's
+    built review, MINOR 2: it exited 0 on a difference)."""
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     jobs = [(p, o) for p, o in jobs if 'x86_64-linux' in o and '--test' not in o]
     seen, js = set(), []
@@ -1999,17 +2006,24 @@ def dumps(a):
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for (p, o), (what, ks) in zip(js, ex.map(one, js)):
             tally[what] += 1
+            rel = os.path.relpath(p, REPO)
             for k in ks or []:
                 kinds[k] += 1
-                if k not in DUMP_KNOWN:
-                    new.append((os.path.relpath(p, REPO), k))
+                if k not in DUMP_KNOWN and k not in DUMP_KNOWN_AT.get((a.at, rel), {}):
+                    new.append((rel, k))
     print(f'{len(js)} programs at x86_64-linux, dumps at {a.at}: the same {tally["same"]}, differ {tally["differ"]}, '
           f'klc refuses by the hook {tally["klc refuses"]}, not both dumped {tally["not both"]}, timed out {tally["timed out"]}')
     for k, v in kinds.most_common():
-        print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'NEW: classify and own it (plan §33)'))
+        print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'see below'))
+    for (at, rel), ks in DUMP_KNOWN_AT.items():
+        if at == a.at:
+            for k, why in ks.items():
+                print(f'  known at {rel}: {k}: {why}')
     for p, k in new[:a.max_show]:
         print(f'   NEW {k}: {p}')
-    return 0
+    bad = len(new) + tally['timed out']
+    print(f'dumps at {a.at}: ' + (f'FAIL ({len(new)} new records, {tally["timed out"]} timed out)' if bad else 'pass'))
+    return 1 if bad else 0
 
 
 def fixedpoint_selftest(a):

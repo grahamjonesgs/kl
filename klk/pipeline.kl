@@ -173,7 +173,7 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
         p.index_calls.insert(*ic);
     }
     for e in g.expansion_edges.iter() {
-        p.static_edges.push(GrowEdge { from: e.from, to: e.to, growing: e.growing });
+        p.static_edges.push(GrowEdge { from: e.from, to: e.to, growing: e.growing, undecided: e.undecided });
     }
     // The functions, by id (klc sorts them so that `Call(id)` indexes).
     var by: [dyn]Option<Func> = [];

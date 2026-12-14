@@ -3796,11 +3796,11 @@ impl Mono {
     fn drop_edges_of(var self, st: i64, edges: *[dyn]GrowEdge) {
         let sp = self.p.tys.traits.defs[types.DROP].self_param;
         if let Type.Param(u) = self.p.tys.ty(st) {
-            edges.push(GrowEdge { from: u, to: sp, growing: false });
+            edges.push(GrowEdge { from: u, to: sp, growing: false, undecided: false });
             for im in self.p.tys.traits.impls.iter() {
                 if im.trait_ == types.DROP {
                     for q in im.params.iter() {
-                        edges.push(GrowEdge { from: u, to: *q, growing: false });
+                        edges.push(GrowEdge { from: u, to: *q, growing: false, undecided: false });
                     }
                 }
             }
@@ -3820,7 +3820,7 @@ impl Mono {
                 self.params_of(a, &ps);
                 for p in ps.iter() {
                     let pt = self.p.tys.param(*p);
-                    edges.push(GrowEdge { from: *p, to: qs[k], growing: a != pt });
+                    edges.push(GrowEdge { from: *p, to: qs[k], growing: a != pt, undecided: false });
                 }
                 k += 1;
             }
@@ -3830,7 +3830,7 @@ impl Mono {
         self.params_of(st, &ps);
         for p in ps.iter() {
             let pt = self.p.tys.param(*p);
-            edges.push(GrowEdge { from: *p, to: sp, growing: st != pt });
+            edges.push(GrowEdge { from: *p, to: sp, growing: st != pt, undecided: false });
         }
     }
 
