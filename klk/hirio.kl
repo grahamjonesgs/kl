@@ -3609,8 +3609,10 @@ impl Rd {
                     let b = c.int();
                     c.need(", ");
                     let g = c.bool();
+                    c.need(", ");
+                    let u = c.bool();
                     c.need(")");
-                    self.p.static_edges.push(GrowEdge { from: a, to: b, growing: g });
+                    self.p.static_edges.push(GrowEdge { from: a, to: b, growing: g, undecided: u });
                     if c.eat("]") {
                         break;
                     }
@@ -5936,7 +5938,7 @@ fn wprog_rest(o: *String, d: *const Dump) {
             append(o, ", ");
         }
         let e = &p.static_edges[i];
-        append(o, "(", e.from, ", ", e.to, ", ", e.growing, ")");
+        append(o, "(", e.from, ", ", e.to, ", ", e.growing, ", ", e.undecided, ")");
     }
     append(o, "]\n");
     for x in p.own_wheres.iter() {

@@ -1,0 +1,18 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p06_qualified_value.kl): `qualified_value`'s trait edges (M07).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+trait G {
+    fn g(self, n: i64) -> i64;
+}
+
+struct W<T> { t: T }
+
+impl<T: G + Copy> G for W<T> {
+    fn g(self, n: i64) -> i64 {
+        let f = <W<W<T>> as G>.g;
+        if n > 0 { f(W { t: *self }, n - 1) } else { 0 }
+    }
+}
+
+impl G for i64 { fn g(self, n: i64) -> i64 { n } }
+
+fn main() { print(W { t: 1 }.g(2), "\n"); }

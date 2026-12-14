@@ -1,0 +1,23 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p02_try.kl): `?`'s edges (`try_expr`).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct Big<X> { x: X }
+
+impl<X> From<X> for Big<X> {
+    fn from(x: X) -> Big<X> {
+        let r: Result<i64, Big<Big<X>>> = grow.<Big<X>>(0);
+        Big { x: x }
+    }
+}
+
+fn grow<T>(n: i64) -> Result<i64, Big<T>> {
+    if n > 0 {
+        let r: Result<i64, T> = Err(mk());
+        let v = r?;
+        return Ok(v);
+    }
+    Ok(0)
+}
+
+fn mk<T>() -> T { mk() }
+
+fn main() { let _ = grow.<i64>(0); print(1, "\n"); }

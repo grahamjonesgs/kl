@@ -1,0 +1,11 @@
+// SH2d3's built review, MINOR 1 (the reviewer's flood/f_addassign.kl): a user compound assignment in a growing recursion (`op_call`, M02).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use ops;
+#[derive(Copy)]
+struct W<T> { x: T, n: i64 }
+#[derive(Copy)]
+struct V<T> { x: T, n: i64 }
+impl<T: Copy> ops.AddAssign<i64> for W<T> { fn add_assign(var self, i: i64) { if i > 0 { go(W { x: *self, n: 0 }, i - 1); go(V { x: *self, n: 0 }, i - 1); } } }
+impl<T: Copy> ops.AddAssign<i64> for V<T> { fn add_assign(var self, i: i64) { if i > 0 { go(W { x: *self, n: 0 }, i - 1); go(V { x: *self, n: 0 }, i - 1); } } }
+fn go<G: ops.AddAssign<i64>>(g: G, n: i64) { var h = g; h += n; }
+fn main() { go(W { x: 1, n: 3 }, 3); }

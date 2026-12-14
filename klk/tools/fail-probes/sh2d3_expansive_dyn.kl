@@ -1,0 +1,30 @@
+// The SH4b3 review's MINOR 1 (SH2d3): an expansive cycle through a dyn
+// coercion, never called. `grow` coerces `W<W<T>>` to `box dyn Tr`, whose
+// `impl` for `W<T>` calls `grow` again: klc refuses it (dyn_.rs's
+// `trait_edges` of each slotted method), and so must klk's checker.
+trait Tr {
+    fn m(self, n: i64) -> i64;
+}
+struct W<T> {
+    x: T,
+}
+impl Tr for i64 {
+    fn m(self, n: i64) -> i64 {
+        n
+    }
+}
+impl<T: Tr + Copy> Tr for W<T> {
+    fn m(self, n: i64) -> i64 {
+        grow(self.x, n)
+    }
+}
+fn grow<T: Tr + Copy>(x: T, n: i64) -> i64 {
+    if n == 0 {
+        return x.m(0);
+    }
+    let b: box dyn Tr = box W { x: W { x: x } };
+    b.m(n - 1)
+}
+fn main() {
+    print(1, "\n");
+}

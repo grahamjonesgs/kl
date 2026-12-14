@@ -1,0 +1,488 @@
+//! The expansive-cycle test (milestone U, D11) and its edges, SH2d3:
+//! check/generic.rs `params_of`, `call_edges` and `expansion`;
+//! check/traits.rs `trait_edges`, `trait_edges_of`, `operation_edges` and
+//! `parts_edges`. Names records the edges of the generic types it
+//! resolves (names.kl); the checker those of its calls (`call_edges`,
+//! `trait_edges`, called from check.kl's sites as klc's are); after hook A
+//! `operation_edges` adds the operations' and `expansion` reports the
+//! growing cycles. The edges are hook B's `static_edges`, from which
+//! mono's `may_grow` is computed (mono.kl `static_may_grow`).
+//! (Free functions over `Names`: check.kl calls them, and Kl's modules
+//! can't be a cycle.)
+use diag.{Span, Diag, Diags};
+use names.{Names, Edge};
+use types.{Tys, Type, View};
+use types;
+use hir.{Hir, ExprKind, Stmt, PrintTo};
+use hir;
+use ast.{BinOp};
+
+/// generic.rs `params_of`: the type parameters `t` holds, in order, each
+/// once.
+pub fn params_of(tys: *Tys, t: i64, out: *[dyn]i64) {
+    match tys.ty(t) {
+        Type.Param(p) => {
+            for q in out.iter() {
+                if *q == p {
+                    return;
+                }
+            }
+            out.push(p);
+        }
+        Type.Array(_, _) | Type.Slice(_, _) | Type.Ptr(_, _) | Type.Dyn(_) => {
+            let e = tys.inner(t).unwrap();
+            params_of(tys, e, out);
+        }
+        Type.Fn(ps, r) => {
+            for x in tys.elems(ps) {
+                params_of(tys, x, out);
+            }
+            params_of(tys, r, out);
+        }
+        Type.Struct(id) if tys.structs[id].tuple || tys.structs[id].generic.is_some() => {
+            for f in tys.sfields(id) {
+                params_of(tys, f, out);
+            }
+        }
+        Type.Tagged(id) if tys.enums[id].generic.is_some() => {
+            let g = tys.enums[id].generic.unwrap();
+            for a in tys.elems(g.args) {
+                params_of(tys, a, out);
+            }
+        }
+        _ => {
+            if let Some(g) = tys.generic_parts(t) {
+                for a in tys.elems(g.args) {
+                    params_of(tys, a, out);
+                }
+            }
+        }
+    }
+}
+
+/// generic.rs `call_edges`: a call at `span` gives the parameters of
+/// function `id` the types `targs`. (`x.into()` is `U.from(x)` by rule:
+/// that call's edges too.)
+pub fn call_edges(g: *Names, id: i64, targs: []const i64, span: Span) {
+    for k in 0..2 {
+        let into_ = if k == 0 { g.tys.traits.lang.into } else { g.tys.traits.lang.try_into };
+        let from_ = if k == 0 { g.tys.traits.lang.from } else { g.tys.traits.lang.try_from };
+        let Some(into) = into_ else { continue };
+        let Some(from) = from_ else { continue };
+        let first = if g.tys.traits.defs[into].methods.len > 0 { g.tys.traits.defs[into].methods[0].func } else { -1 };
+        if first == id && targs.len >= 2 {
+            let st = targs[0];
+            let target = targs[1];
+            let ffid = g.tys.traits.defs[from].methods[0].func;
+            var two: [dyn]i64 = [];
+            two.push(target);
+            two.push(st);
+            call_edges(g, ffid, two[..], span);
+            trait_edges(g, from, Some(0), target, span);
+        }
+    }
+    if id < 0 || id >= g.funcs.len {
+        return;
+    }
+    var gens: [dyn]i64 = [];
+    for q in g.funcs[id].generics.iter() {
+        gens.push(*q);
+    }
+    let what = hir.shown_msg(g.funcs[id].key[..]);
+    var k = 0;
+    while k < gens.len && k < targs.len {
+        let a = targs[k];
+        var ps: [dyn]i64 = [];
+        params_of(&g.tys, a, &ps);
+        for p in ps.iter() {
+            let pt = g.tys.param(*p);
+            g.expansion_edges.push(Edge { from: *p, to: gens[k], growing: a != pt, span: span, what: what.clone(), arg: a, undecided: false, auto: false });
+        }
+        k += 1;
+    }
+}
+
+/// traits.rs `FnChecker::trait_edges`: a call of trait `t`'s method `mi`
+/// on `Self` = `st`.
+pub fn trait_edges(g: *Names, t: i64, mi: Option<i64>, st: i64, span: Span) {
+    let what = g.trait_name(t);
+    var edges: [dyn]Edge = [];
+    trait_edges_of(&g.tys, t, mi, st, span, what[..], &edges);
+    for e in edges.iter() {
+        g.expansion_edges.push(e.clone());
+    }
+}
+
+fn edge(from: i64, to: i64, growing: bool, span: Span, what: str, arg: i64, undecided: bool) -> Edge {
+    Edge { from: from, to: to, growing: growing, span: span, what: format(what), arg: arg, undecided: undecided, auto: false }
+}
+
+/// traits.rs `trait_edges_of`: with `Self` of a known head, the `impl`'s
+/// parameters get the head's arguments (growing where an argument isn't a
+/// bare parameter), and a provided body's `Self` the parameters `st`
+/// holds where no `impl` writes the method; on a bare parameter `U`,
+/// edges from `U` to the provided bodies' `Self` and (undecided, for a
+/// method) to every `impl`'s parameters.
+pub fn trait_edges_of(tys: *Tys, t: i64, mi: Option<i64>, st: i64, span: Span, what: str, edges: *[dyn]Edge) {
+    let provided = match mi {
+        None => true,
+        Some(m) => m >= 0 && m < tys.traits.defs[t].methods.len && tys.traits.defs[t].methods[m].provided,
+    };
+    let sp = tys.traits.defs[t].self_param;
+    if let Type.Param(u) = tys.ty(st) {
+        if provided {
+            edges.push(edge(u, sp, false, span, what, st, false));
+        }
+        for i in 0..tys.traits.impls.len {
+            if tys.traits.impls[i].trait_ != t {
+                continue;
+            }
+            for k in 0..tys.traits.impls[i].params.len {
+                let q = tys.traits.impls[i].params[k];
+                edges.push(edge(u, q, false, span, what, st, mi.is_some()));
+            }
+        }
+        return;
+    }
+    var impls: [dyn]i64 = [];
+    if let Some(h) = tys.head_of(st) {
+        impls = tys.impls_of(t, h);
+    }
+    var writes = false;
+    for i in impls.iter() {
+        if let Some(m) = mi {
+            if m >= 0 && m < tys.traits.impls[*i].methods.len && tys.traits.impls[*i].methods[m] >= 0 {
+                writes = true;
+            }
+        }
+        let qs = copy(tys.traits.impls[*i].params[..]);
+        let args = tys.head_args(st);
+        var k = 0;
+        while k < qs.len && k < args.len {
+            let a = args[k];
+            var ps: [dyn]i64 = [];
+            params_of(tys, a, &ps);
+            for p in ps.iter() {
+                let pt = tys.param(*p);
+                edges.push(edge(*p, qs[k], a != pt, span, what, a, false));
+            }
+            k += 1;
+        }
+    }
+    if provided && !writes {
+        var ps: [dyn]i64 = [];
+        params_of(tys, st, &ps);
+        for p in ps.iter() {
+            let pt = tys.param(*p);
+            edges.push(edge(*p, sp, st != pt, span, what, st, false));
+        }
+    }
+}
+
+fn copy(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs.iter() {
+        out.push(*x);
+    }
+    out
+}
+
+/// traits.rs `parts_edges`: the edges of operation `t` (said `w`) on a
+/// value of type `ty`, at the parts its helper visits: a part with the
+/// program's `impl` (a `Drop`'s parts too) and a bare parameter.
+fn parts_edges(tys: *Tys, t: i64, w: str, ty: i64, span: Span, edges: *[dyn]Edge) {
+    if !tys.has_param(ty) {
+        return;
+    }
+    var todo: [dyn]i64 = [];
+    todo.push(ty);
+    var seen: [dyn]i64 = [];
+    while todo.len > 0 {
+        let x = todo.pop().unwrap();
+        var met = false;
+        for y in seen.iter() {
+            if *y == x {
+                met = true;
+            }
+        }
+        if met || !tys.has_param(x) {
+            continue;
+        }
+        seen.push(x);
+        var user = false;
+        if let Some(i) = tys.user_impl_of(x, t) {
+            user = !tys.traits.impls[i].derived;
+        }
+        match tys.ty(x) {
+            Type.Param(_) => {
+                trait_edges_of(tys, t, None, x, span, w, edges);
+                continue;
+            }
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) if user => {
+                trait_edges_of(tys, t, None, x, span, w, edges);
+                if t != types.DROP {
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        match tys.ty(x) {
+            Type.Struct(id) => {
+                for f in tys.sfields(id) {
+                    todo.push(f);
+                }
+            }
+            Type.Tagged(id) => {
+                for f in tys.all_vfields(id) {
+                    todo.push(f);
+                }
+            }
+            Type.Array(_, _) | Type.Dyn(_) | Type.Slice(_, _) | Type.Ptr(_, _) => todo.push(tys.inner(x).unwrap()),
+            _ => {}
+        }
+    }
+}
+
+/// own.rs `walk_block`'s order: each statement's expressions (an
+/// assignment's value before its place), then the tail; an expression
+/// before its children.
+fn walk_block(h: *const Hir, b: i64, out: *[dyn]i64) {
+    let bl = &h.blocks[b];
+    for i in 0..bl.stmts.len {
+        walk_stmt(h, h.ids[bl.stmts.start + i], out);
+    }
+    if let Some(t) = bl.tail {
+        walk_expr(h, t, out);
+    }
+}
+
+fn walk_stmt(h: *const Hir, s: i64, out: *[dyn]i64) {
+    match h.stmts[s] {
+        Stmt.Let(_, x) => walk_expr(h, x, out),
+        Stmt.Expr(x) => walk_expr(h, x, out),
+        Stmt.Assign(p, x, _) => {
+            walk_expr(h, x, out);
+            walk_expr(h, p, out);
+        }
+        Stmt.CompoundAssign(_, p, x) => {
+            walk_expr(h, x, out);
+            walk_expr(h, p, out);
+        }
+        Stmt.Defer(inner) => walk_stmt(h, inner, out),
+    }
+}
+
+fn walk_expr(h: *const Hir, e: i64, out: *[dyn]i64) {
+    out.push(e);
+    var kids: [dyn]i64 = [];
+    var blk: [dyn]bool = [];
+    h.children(e, &kids, &blk);
+    for i in 0..kids.len {
+        if blk[i] {
+            walk_block(h, kids[i], out);
+        } else {
+            walk_expr(h, kids[i], out);
+        }
+    }
+}
+
+/// traits.rs `operation_edges`: `==`, `<`, `cmp`, `clone`, `drop`,
+/// printing and `append` on a value of a type holding a type parameter
+/// make instances as trait calls do, so they get a trait call's edges at
+/// each part their helper visits, for a trait the program implements
+/// itself. `bodies`: each checked function's body, in klc's `funcs` order
+/// (the functions as checked, the handlers, the closures).
+pub fn operation_edges(g: *Names, h: *const Hir, bodies: []const i64) {
+    var written: [dyn]bool = [];
+    for _ in 0..9 {
+        written.push(false);
+    }
+    for im in g.tys.traits.impls.iter() {
+        if im.trait_ >= 0 && im.trait_ < 9 && !im.derived && !im.library {
+            written[im.trait_] = true;
+        }
+    }
+    var edges: [dyn]Edge = [];
+    for b in bodies.iter() {
+        var xs: [dyn]i64 = [];
+        walk_block(h, *b, &xs);
+        for e in xs.iter() {
+            let span = h.exprs[*e].span;
+            var ops: [dyn]Op = [];
+            match h.exprs[*e].kind {
+                ExprKind.Equal(ne, a, _) => ops.push(mk_op(types.PARTIAL_EQ, if ne { "!=" } else { "==" }, h.exprs[a].ty)),
+                ExprKind.Order(op, a, _) => {
+                    let w = match op {
+                        BinOp.Lt => "<",
+                        BinOp.Le => "<=",
+                        BinOp.Gt => ">",
+                        _ => ">=",
+                    };
+                    ops.push(mk_op(types.PARTIAL_ORD, w, h.exprs[a].ty));
+                }
+                ExprKind.Cmp(total, a, _) => {
+                    ops.push(mk_op(types.PARTIAL_ORD, if total { "cmp" } else { "partial_cmp" }, h.exprs[a].ty));
+                    if total {
+                        ops.push(mk_op(types.ORD, "cmp", h.exprs[a].ty));
+                    }
+                }
+                ExprKind.Clone(x) => ops.push(mk_op(types.CLONE, "clone", h.exprs[x].ty)),
+                ExprKind.Drop(x) => ops.push(mk_op(types.DROP, "drop", h.exprs[x].ty)),
+                ExprKind.Print(xs, to) => {
+                    let (skip, w) = match to {
+                        PrintTo.Formatter(_) => (1, "write"),
+                        PrintTo.Format => (0, "format"),
+                        PrintTo.Err => (0, "os.eprint"),
+                        PrintTo.Panic(_) => (0, "panic"),
+                        _ => (0, "print"),
+                    };
+                    for i in skip..xs.len {
+                        let x = h.ids[xs.start + i];
+                        ops.push(mk_op(types.DEBUG, w, h.exprs[x].ty));
+                        ops.push(mk_op(types.DISPLAY, w, h.exprs[x].ty));
+                    }
+                }
+                ExprKind.Append(p, xs) => {
+                    var to_string = false;
+                    if let Type.Ptr(t, _) = g.tys.ty(h.exprs[p].ty) {
+                        to_string = t == types.STRING;
+                    }
+                    if to_string {
+                        for i in 0..xs.len {
+                            let x = h.ids[xs.start + i];
+                            ops.push(mk_op(types.DEBUG, "append", h.exprs[x].ty));
+                            ops.push(mk_op(types.DISPLAY, "append", h.exprs[x].ty));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for o in ops.iter() {
+                if written[o.t] {
+                    parts_edges(&g.tys, o.t, o.w[..], o.ty, span, &edges);
+                }
+            }
+        }
+    }
+    for e in edges.iter() {
+        g.expansion_edges.push(e.clone());
+    }
+}
+
+struct Op {
+    t: i64,
+    w: String,
+    ty: i64,
+}
+
+fn mk_op(t: i64, w: str, ty: i64) -> Op {
+    Op { t: t, w: format(w), ty: ty }
+}
+
+/// generic.rs `expansion`: each growing edge (decided) on a cycle of the
+/// decided edges is an error, once per place.
+pub fn expansion(g: *Names, diags: *Diags) {
+    let n = g.expansion_edges.len;
+    // (The decided edges by where they start: klc's `from`.)
+    var from: [dyn][dyn]i64 = [];
+    for _ in 0..g.tys.params.len {
+        from.push([]);
+    }
+    for i in 0..n {
+        let f = g.expansion_edges[i].from;
+        if !g.expansion_edges[i].undecided && f >= 0 && f < from.len {
+            from[f].push(g.expansion_edges[i].to);
+        }
+    }
+    var reported: [dyn]Span = [];
+    var seen: [dyn]Seen = [];
+    for i in 0..n {
+        let e = g.expansion_edges[i].clone();
+        if !e.growing || e.undecided {
+            continue;
+        }
+        var met = false;
+        for s in reported.iter() {
+            if s.lo == e.span.lo && s.hi == e.span.hi {
+                met = true;
+            }
+        }
+        if !met && e.auto {
+            for s in seen.iter() {
+                if s.from == e.from && s.to == e.to && s.arg == e.arg {
+                    met = true;
+                }
+            }
+        }
+        if met || !reaches(from[..], e.to, e.from) {
+            continue;
+        }
+        reported.push(e.span);
+        seen.push(Seen { from: e.from, to: e.to, arg: e.arg });
+        let q = g.tys.params[e.to].name.clone();
+        let arg = g.tys.show(e.arg);
+        var d = Diag.error(e.span, format("`", e.what, "` gives `", q, "` the type `", arg, "` on a path that comes back to it: each instance would need a bigger one, without end"))
+            .note(None, format("generic code is compiled once per list of type arguments (monomorphization), so the type arguments around a cycle of calls must stay the same"))
+            .help(format("keep the type arguments the same around the cycle, or make the part that changes a value"));
+        // (A closure passed on by view each time round: the `f: *F` form.)
+        if let Type.Ptr(x, v) = g.tys.ty(e.arg) {
+            let by_view = match v {
+                View.Mut => true,
+                View.Const => true,
+                _ => false,
+            };
+            if by_view {
+                if let Type.Param(p) = g.tys.ty(x) {
+                    var fnb = false;
+                    for k in 0..g.tys.params[p].insts.len {
+                        let it = g.tys.params[p].insts[k];
+                        if g.tys.traits.lang.fn_kind(g.tys.inst_trait(it)).is_some() {
+                            fnb = true;
+                        }
+                    }
+                    if fnb {
+                        let pn = g.tys.params[p].name.clone();
+                        d = d.help(format("take the closure by view in the recursive function, `f: *", pn, "`, and pass `f` itself on: a helper called once with `&f` starts it"));
+                    }
+                }
+            }
+        }
+        diags.push(d);
+    }
+}
+
+struct Seen {
+    from: i64,
+    to: i64,
+    arg: i64,
+}
+
+/// Is `b` reachable from `a` over the decided edges (`from`: each
+/// parameter's edges' ends)?
+fn reaches(from: []const [dyn]i64, a: i64, b: i64) -> bool {
+    var stack: [dyn]i64 = [];
+    stack.push(a);
+    var seen: [dyn]bool = [];
+    for _ in 0..from.len {
+        seen.push(false);
+    }
+    if a >= 0 && a < seen.len {
+        seen[a] = true;
+    }
+    while stack.len > 0 {
+        let x = stack.pop().unwrap();
+        if x == b {
+            return true;
+        }
+        if x < 0 || x >= from.len {
+            continue;
+        }
+        for t in from[x].iter() {
+            if *t >= 0 && *t < seen.len && !seen[*t] {
+                seen[*t] = true;
+                stack.push(*t);
+            }
+        }
+    }
+    false
+}

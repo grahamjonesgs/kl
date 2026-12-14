@@ -1,0 +1,29 @@
+// SH2d3's built review, MINOR 1 (the reviewer's flood/f_unzip.kl): `unzip_call`'s call edges (M13): one depth error, as klc.
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct W<T> { x: T, n: i64 }
+struct V<T> { x: T, n: i64 }
+impl<T: Copy> Iterator for W<T> {
+    type Item = (i64, i64);
+    fn next(var self) -> Option<(i64, i64)> {
+        if self.n > 0 {
+            
+            let (p, q): ([dyn]i64, [dyn]i64) = W { x: C { x: self.x }, n: self.n - 1 }.unzip();
+            let (p, q): ([dyn]i64, [dyn]i64) = V { x: C { x: self.x }, n: self.n - 1 }.unzip();
+        }
+        None
+    }
+}
+impl<T: Copy> Iterator for V<T> {
+    type Item = (i64, i64);
+    fn next(var self) -> Option<(i64, i64)> {
+        if self.n > 0 {
+            
+            let (p, q): ([dyn]i64, [dyn]i64) = W { x: C { x: self.x }, n: self.n - 1 }.unzip();
+            let (p, q): ([dyn]i64, [dyn]i64) = V { x: C { x: self.x }, n: self.n - 1 }.unzip();
+        }
+        None
+    }
+}
+#[derive(Copy)]
+struct C<T> { x: T }
+fn main() { let (p, q): ([dyn]i64, [dyn]i64) = W { x: 1, n: 3 }.unzip(); print(p.len, "\n"); }
