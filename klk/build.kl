@@ -313,7 +313,9 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
     cmd = cmd.arg("-o").arg(o.output[..]);
     cmd = args_of(cmd, runtime_defines(o, process_)[..]);
     if o.target == "klausscpu-linux" {
-        cmd = cmd.arg("-static");
+        // (KF4: a section per function, so that lld can place the thunks
+        // of short calls, ±512 KiB, between them; driver.rs.)
+        cmd = cmd.arg("-static").arg("-ffunction-sections");
     }
     var has_m = false;
     for l in o.libs.iter() {

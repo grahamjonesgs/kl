@@ -33,25 +33,11 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
     stages.py lower --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
         SH3d's oracle: for each program and target whose hook D is reached,
         `klk stage lower --from-dump D` against `klc build --emit-ll`, by
-        R3's rules (`check_ir`, below) and the pending lines klk prints on
-        stderr: `pending F<id> R` (a function left out), `pending main R`
-        (the `@main` of a program with handlers), `pending shim @SYM R` (a
-        vtable slot's shim), `pending helper @kl.print.N R` (a helper that
-        prints a trait object through its vtable; dropping one, `dyn_drop`,
-        is lowered). R must be one of the function's tags in klc's D dump
-        (`fn_tags`), main's program have handlers, a shim's or a helper's
-        have vtables and R be `sh4b-dyn`; a helper's number must map to one
-        of klc's whose body reads a vtable slot (field 1 of a `{ ptr, ptr }`
-        and a call through a pointer) or calls a helper so accepted, or, if
-        unmapped, be used by nothing klk writes (it then excuses nothing). (`pending decl` and `pending
-        wrapper`, C interop, were SH3d1's; since SH3d2 they are errors.)
-        Every function klc defines but klk doesn't must be what a pending
-        line names: a pending function's symbol (from the dump:
-        `func_symbol`, or an instance's `sym`; a pending handler's also its
-        body's, `@kl_irq_body_N[.K]` or `@kl_every_body[.K]`, which klk's
-        trampolines, `@llvm.used` and `@main` may use, SH4b1), `@main`, a
-        shim, a pending helper (klk's number mapped to klc's); or a helper
-        that only what klk also lacks uses (a pending function's). Unscrambled and with each seed (default
+        R3's rules (`check_ir`, below), byte for byte: since SH4b6 any
+        `pending` line klk prints on stderr fails (nothing pends in the
+        lowering since SH4b2; only `klk build`'s stand-ins do, and a dump
+        has none). (The pending lines' rules, SH3d1's to SH4b2's, are
+        `ir --dump D --err E`'s still.) Unscrambled and with each seed (default
         1,2), the IR must be the same. A test program's (`--test`) IR is
         klc's `klc test` caught by a stand-in clang (KLC_CLANG), on
         x86_64-linux; elsewhere (bare metal, klausscpu-linux) or without a
@@ -83,13 +69,9 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         post-mono checks) against klc's raw dump at D, whole, unscrambled
         and with each seed (the same bytes each time). klk prints on stderr
         the diagnostics pushed after C (`diag ...` lines), which must equal
-        klc's from C's count to D's; `pending F<id> R` and `pending program
-        R` for a later step's node (R `sh4b-dyn`: klc must have a `dyn`
-        feature; functions are then compared by key, template and type
-        arguments, R5: every klk key must be klc's, every klc key klk
-        lacks must be made through a trait object, a pending function may
-        differ only where klc's body has a `dyn` node, and `reached` and the
-        `impl-fn` table are compared by key too). Where klc stops on a
+        klc's from C's count to D's. Since SH4b6 a `pending F<id> R` or
+        `pending program R` line fails (SH4b2's `sh4b-dyn`, compared by key,
+        was the last; nothing pends in mono since). Where klc stops on a
         later step's error, klk's diagnostics must equal klc's mono ones.
         LT2u's records (SH5's `check_instances`) are masked.
     stages.py fail --klk K [--klc K] [--jobs N] [--baseline F] [--write-baseline] [FILE...]
@@ -648,7 +630,13 @@ def lower(a):
                 pl = pending_lines(q.stderr.decode(errors='replace'))
                 errs = ['a pending line klk printed isn\'t one of the forms'] if None in pl else []
                 pl = [x for x in pl if x is not None]
-                errs2, facts = check_ir(ref, q.stdout.decode(errors='replace'), pl, info, tags)
+                # (Nothing pends in the lowering from klc's dump since
+                # SH4b2, and SH4b6 asserts it: a pending line fails, and
+                # the IR must be klc's byte for byte. Only `klk build`'s
+                # stand-ins pend there, and a dump has none.)
+                if pl:
+                    errs.append(f'klk pended {len(pl)} (first: {pl[0]}): nothing pends in the lowering since SH4b6')
+                errs2, facts = check_ir(ref, q.stdout.decode(errors='replace'), [], info, tags)
                 errs += errs2
                 pend = collections.Counter(why for kind, what, why in pl if kind == 'F')
                 facts['other'] = collections.Counter(kind for kind, what, why in pl if kind != 'F')
@@ -718,12 +706,13 @@ BUILD_KNOWN = {}
 # built review, MINOR 2). Raise `identical` and lower `refused` with each
 # accepted full run; a rise in refusals needs its reason written here.
 BUILD_FLOOR = {
-    # SH3e2's full run (6ece423's klk, 2026-12-12: 6,145 jobs; §27):
-    # 2,132 and 2,111. SH3e2-7 (the F8 flag) then moved about 25 jobs from
-    # identical to refused (5 in the 1-in-5 sample with the guide), not yet
-    # measured by a full run: re-measure and tighten at the next one.
-    'identical': 2132 - 30,
-    'refused': 2111 + 30,
+    # SH4b6's full run (194b74c's klk, 2026-12-14: 6,208 jobs, every SH4b
+    # refusal gone; §36): 4,009 byte-identical, 285 refused (sh5-f8 129,
+    # sh5-own 96, sh5-r9 45, check d 9, check global-d 6). Plus the 3 jobs
+    # of stage-edge/sh4b6_kg_standin_d.kl, added after that run's corpus
+    # was read: a keepgoing probe that pends d by design (refused, 3).
+    'identical': 4009,
+    'refused': 285 + 3,
 }
 
 def pin_refuses(klk):
@@ -890,7 +879,11 @@ def build(a):
         # `own_wheres`: SH4-2, where fixedpoint.sh's dumps found klk's
         # checker without check.rs's `j_ctx` and the bridge without names'
         # `own_wheres`.)
-        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test', 'marks', 'own_wheres')
+        # (`reg`, `handler` and `vtable`: the devices' registers, the
+        # handlers and the trait objects' tables, SH4b6, once nothing of
+        # SH4b's pends.)
+        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test', 'marks', 'own_wheres',
+                 'reg', 'handler', 'vtable')
         pick = lambda t: [l for l in t.decode(errors='replace').split('\n') if l.split(' ', 1)[0] in words]
         x, y = pick(r.stdout), pick(q.stdout)
         if x == y:
@@ -1242,7 +1235,6 @@ def drops(a):
 SH3C_MSG = re.compile(r'would make an instance of|would make too many instances|is too large|out of range for|is defined through itself|has no value|^klc bug|can\'t work out a type|can be all zero while it is live|^the constant .* (divides by zero|index out of bounds)')
 MONO_PENDING = re.compile(r'^pending program (\S+)$')
 MONO_PENDING_FN = re.compile(r'^pending F(\d+) (\S+)$')
-DYN_FEATURE = re.compile(rb'\((Unsize|DynCall) |^vtable |:\S*dyn |DynPtr', re.M)
 
 
 def mono_msg(x):
@@ -1303,146 +1295,6 @@ def mask_sh5(text, ids):
     return '\n'.join(out)
 
 
-def keyed(text, n_before):
-    """R5's comparison by key: each function's section keyed by its id below
-    `n_before` (hook C's) or by its instance line (template and type
-    arguments), every `F<id>` at or past `n_before` written as its key."""
-    fns, _ = raw_sections(text)
-    key = {}
-    for fid, sec in fns.items():
-        if fid < n_before:
-            continue
-        m = re.search(r'^  inst (F\d+ <.*?>) sym ', sec, re.M)
-        key[fid] = '{' + (m.group(1) if m else f'?{fid}') + '}'
-
-    def sub(t):
-        return re.sub(r'\bF(\d+)\b', lambda m: key.get(int(m.group(1)), m.group(0)) if int(m.group(1)) >= n_before else m.group(0), t)
-    out = {}
-    for fid, sec in fns.items():
-        k = f'F{fid}' if fid < n_before else key[fid]
-        body = re.sub(r'^fn \d+ ', 'fn # ', sec)
-        out[k] = sub(body)
-    return out
-
-
-def keyed_name(text, n_before, fid):
-    """`keyed`'s key of function `fid`."""
-    if fid < n_before:
-        return f'F{fid}'
-    m = re.search(r'^fn ' + str(fid) + r' .*\n(?:  .*\n)*?  inst (F\d+ <.*?>) sym ', text, re.M)
-    return '{' + (m.group(1) if m else f'?{fid}') + '}'
-
-
-DYN_NODE = re.compile(r'\((Unsize|DynCall) |DynPtr|:\S*dyn ')
-
-
-def canon_ids(text, n_f, n_s, n_e, keys, names):
-    """`text` with the ids made after hook C (functions past `n_f`,
-    structs past `n_s`, enums past `n_e`) written as their keys: a
-    function's template and arguments, a struct's or enum's name."""
-    text = re.sub(r'\bF(\d+)\b', lambda m: keys.get(int(m.group(1)), m.group(0)) if int(m.group(1)) >= n_f else m.group(0), text)
-    text = re.sub(r'\bS(\d+)\b', lambda m: names.get(('S', int(m.group(1))), m.group(0)) if int(m.group(1)) >= n_s else m.group(0), text)
-    return re.sub(r'\bT(\d+)\b', lambda m: names.get(('T', int(m.group(1))), m.group(0)) if int(m.group(1)) >= n_e else m.group(0), text)
-
-
-def mono_tables(text, n_f, n_s, n_e):
-    """A D dump's `reached` set and `impl-fn` lines, by key (R5)."""
-    fns, _ = raw_sections(text)
-    keys = {fid: keyed_name(text, n_f, fid) for fid in fns if fid >= n_f}
-    names = {}
-    for m in re.finditer(r'^(struct S|enum T)(\d+) name ("(?:[^"\\]|\\.)*")', text, re.M):
-        names[(m.group(1)[-1], int(m.group(2)))] = '{' + m.group(3) + '}'
-    m = re.search(r'^reached \d+ \[(.*?)\]$', text, re.M)
-    reached = {keys.get(int(x), f'F{x}') for x in m.group(1).split(', ') if x} if m else set()
-    impls = {canon_ids(ln, n_f, n_s, n_e, keys, names) for ln in re.findall(r'^impl-fn .*$', text, re.M)}
-    return reached, impls
-
-
-def paren_at(t, i):
-    """The balanced `(...)` starting at `t[i]` (`t[i] == '('`), skipping
-    string literals."""
-    d, j, n = 0, i, len(t)
-    while j < n:
-        c = t[j]
-        if c == '"':
-            j += 1
-            while j < n and t[j] != '"':
-                j += 2 if t[j] == '\\' else 1
-        elif c == '(':
-            d += 1
-        elif c == ')':
-            d -= 1
-            if d == 0:
-                return t[i:j + 1]
-        j += 1
-    return t[i:]
-
-
-EXPR_TY = re.compile(r'\([A-Z]\w* :(.*?) @\d+-\d+')
-
-
-def dyn_made(text, n_f, pending_keys):
-    """The keys klc's D makes through trait objects (SH4b's parts): from
-    each vtable's slots, the instances whose type arguments hold a trait
-    object, and the functions a pending function's `dyn` nodes (`DynCall`,
-    `Unsize` and their operands) name, through
-    calls, function values and the helper `impl`s of the types of their
-    expressions (an `impl-fn`'s type, or a type holding it, as some
-    expression's type)."""
-    fns, _ = raw_sections(text)
-    key_of = {fid: keyed_name(text, n_f, fid) for fid in fns}
-    id_of = {v: k for k, v in key_of.items()}
-
-    def body(fid):
-        sec = fns[fid]
-        b = sec.split('\n', 1)[1] if '\n' in sec else ''
-        return re.sub(r'^  inst F\d+ ', '  inst ', b, flags=re.M)
-    impl_fns = [(ty, int(f)) for ty, f in re.findall(r'^impl-fn R\d+ \d+ (.*) F(\d+)$', text, re.M)]
-    roots = set()
-    # (A slot's function is a root only if mono made it (a shim, or an
-    # instance made for the vtable). One of the program's own concrete
-    # functions is excused itself (only the vtable reaches it), but not
-    # what it names: mono makes those instances (the helper impls of its
-    # types) whether or not the vtable is made (SH3e1's built review,
-    # MINOR 1).)
-    own_slots = set()
-    for m in re.finditer(r'^vtable .* slots \[(.*?)\]', text, re.M):
-        for x in re.findall(r'\((\d+)', m.group(1)):
-            (roots if int(x) >= n_f else own_slots).add(int(x))
-    # (A pending function's own `dyn` nodes, not the whole function.)
-    work = []
-    for k in pending_keys:
-        if k in id_of:
-            b = body(id_of[k])
-            for m in re.finditer(r'\((DynCall|Unsize) ', b):
-                work.append(paren_at(b, m.start()))
-    for w in work:
-        roots |= {int(x) for x in re.findall(r'\bF(\d+)\b', w)}
-    # (An instance whose type arguments hold a trait object: a method of a
-    # `dyn` receiver forwarded, or a generic call given one.)
-    roots |= {fid for fid, k in key_of.items() if fid >= n_f and ' dyn ' in k}
-    seen, todo = set(), list(roots)
-    texts = list(work)
-    while todo or texts:
-        while texts:
-            t = texts.pop()
-            tys = EXPR_TY.findall(t)
-            for ty, f in impl_fns:
-                pat = re.compile(r'(?<![\w\]])' + re.escape(ty) + r'(?![\w<])')
-                if f not in seen and any(x == ty or pat.search(x) for x in tys):
-                    todo.append(f)
-        if not todo:
-            break
-        x = todo.pop()
-        if x in seen or x not in fns:
-            continue
-        seen.add(x)
-        b = body(x)
-        todo += [int(y) for y in re.findall(r'\bF(\d+)\b', b)]
-        texts.append(b)
-    return {key_of[x] for x in seen | own_slots if x in key_of}
-
-
 def mono(a):
     # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
@@ -1482,7 +1334,7 @@ def mono(a):
             errouts.add(re.sub(rb'^leak check: 0 allocations outstanding .*$', b'leak check', r.stderr, flags=re.M))
             if s is not None:
                 continue
-            pend, dl, pfns = None, [], set()
+            pend, dl = None, []
             for ln in et.split('\n'):
                 if not ln:
                     continue
@@ -1490,7 +1342,7 @@ def mono(a):
                 if m:
                     pend = m.group(1)
                 elif MONO_PENDING_FN.match(ln):
-                    pfns.add(int(MONO_PENDING_FN.match(ln).group(1)))
+                    errs.append(f'{ln[:200]}: nothing pends in mono since SH4b6')
                 elif ln.startswith('leak check: 0 allocations outstanding'):
                     facts['leak check clean'] += 1
                 elif ln.startswith('diag ') or ln.startswith('  '):
@@ -1523,50 +1375,10 @@ def mono(a):
             elif ref:
                 facts['diagnostics equal (some)'] += 1
             if pend:
-                if pend != 'sh4b-dyn' or not (DYN_FEATURE.search(dd) or DYN_FEATURE.search(cd)):
-                    errs.append(f'pending program {pend}, but klc has no dyn')
+                # (Nothing pends in mono since SH4b2; SH4b6 made it fail
+                # closed. `sh2d-expansion` is `klk build`'s cap only.)
+                errs.append(f'pending program {pend}: nothing pends in mono since SH4b6')
                 facts['pending ' + pend] += 1
-                if rd != 0:
-                    if b'\nhook D not reached\n' not in r.stdout:
-                        errs.append('klc stops before D, klk reaches it')
-                    continue
-                n_before = int(re.search(r'^counts .* funcs (\d+) ', ct, re.M).group(1))
-                mt0 = r.stdout.decode(errors='replace')
-                kc, km = keyed(dt, n_before), keyed(mt0, n_before)
-                # (The functions klk left with a trait object's node undone.)
-                skip = {k2 for k2 in km if k2 in {keyed_name(mt0, n_before, x) for x in pfns}}
-                extra = sorted(set(km) - set(kc))
-                if extra:
-                    errs.append(f'instances klc lacks: {extra[:3]}')
-                # Those klk lacks: each made through a trait object (SH4b's).
-                made = dyn_made(dt, n_before, skip)
-                missing = set(kc) - set(km)
-                bad = sorted(missing - made)
-                if bad:
-                    errs.append(f'instances klk lacks, not made through dyn: {bad[:3]}')
-                facts['instances only klc makes (through dyn)'] += len(missing)
-                same = 0
-                for key in sorted(set(km) & set(kc)):
-                    if kc[key] == km[key]:
-                        same += 1
-                        if key in skip:
-                            facts['functions pending (dyn), equal anyway'] += 1
-                    elif key in skip and DYN_NODE.search(kc[key]):
-                        facts['functions pending (dyn), klc has a dyn node'] += 1
-                    else:
-                        errs.append(f'{key}{" (pending)" if key in skip else ""} differs: ' + str(first_diff(kc[key].encode(), km[key].encode())))
-                facts['functions equal by key (pending)'] += same
-                # The tables by key: `reached` and the helper `impl`s.
-                cnt = lambda t, w: int(re.search(r'^counts structs (\d+) enums (\d+) ', t, re.M).group(w))
-                ns, ne = cnt(ct, 1), cnt(ct, 2)
-                rc_, ic = mono_tables(dt, n_before, ns, ne)
-                rm, im = mono_tables(mt0, n_before, ns, ne)
-                if rm - rc_ or (rc_ - rm) - made:
-                    errs.append(f'reached by key: klk only {sorted(rm - rc_)[:3]}, klc only {sorted((rc_ - rm) - made)[:3]}')
-                bad_i = sorted(x for x in ic - im if not any(k in x for k in made))
-                if im - ic or bad_i:
-                    errs.append(f'impl-fn by key: klk only {sorted(im - ic)[:2]}, klc only {bad_i[:2]}')
-                facts['tables equal by key (pending)'] += 1
                 continue
             mt = r.stdout.decode(errors='replace')
             mo = re.search(r'^own_instances \[(.*?)\]', dt, re.M)
@@ -2064,7 +1876,10 @@ def test(a):
     return 1 if bad else 0
 
 
-KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()]
+# (sh4b6_kg_standin_d.kl: the stand-ins again, pending d, since
+# sh4b_kg_standin.kl pends nothing after SH4b3; SH4b6.)
+KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()] \
+    + [('klk/tools/stage-edge/sh4b6_kg_standin_d.kl', t) for t in TMAP.values()]
 
 
 def keepgoing(a):

@@ -4,9 +4,9 @@
 //! after mono and `unique_symbols`) and writes klc's IR for it, byte for
 //! byte: trait objects (`dyn`, the vtables and their shims, SH4b2),
 //! registers, atomics, `wait`, `critical`, intrinsics and handlers (SH4b1)
-//! too. The `pending F<id> REASON` mechanism (stages.py's `fn_tags`) and
-//! `pending helper SYM WHY` (`hpend`) stay for a later step's feature;
-//! nothing uses them since SH4b2.
+//! too. `pending F<id> reached` is left for `klk build`'s stand-ins (a
+//! function the checker left pending, reached): nothing else pends here
+//! since SH4b2, and `pending helper` went with SH4b6.
 //!
 //! Conventions of the generated code are lower.rs's (its module doc):
 //! allocas in the entry block, scalars as SSA values, aggregates by
@@ -792,8 +792,6 @@ struct Lw {
     clone_todo: [dyn]HTodo,
     drop_todo: [dyn]HTodo,
     print_todo: [dyn]HTodo,
-    /// Why the helper being made is left out (SH4b's), or empty.
-    hpend: String,
     /// The vtables used (`vt_used`, by id) and those whose constants are
     /// still to make; the shims made; klc's own errors found (`bugs`).
     vt_used: [dyn]bool,
@@ -1397,7 +1395,6 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
         clone_todo: [],
         drop_todo: [],
         print_todo: [],
-        hpend: [],
         vt_used: [],
         vt_todo: [],
         shims_done: collections.StrSet.new(),
@@ -8329,14 +8326,8 @@ impl Lw {
         }
     }
 
-    /// A helper's text into the module, or, when making it needed what
-    /// is SH4b's (`hpend`), its name on stderr: `pending helper SYM WHY`.
+    /// A helper's text into the module.
     fn add_helper(var self, name: str, body: String) {
-        if self.hpend.len > 0 {
-            let why = take(&self.hpend);
-            self.say_pending(format("helper ", name)[..], why[..]);
-            return;
-        }
         append(&self.helpers, body);
     }
 

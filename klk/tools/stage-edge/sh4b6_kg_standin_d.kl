@@ -1,0 +1,72 @@
+// SH4b6: stages.py keepgoing's stand-in probe again (sh4b_kg_standin.kl
+// pends nothing since SH4b3). The functions named like cpu intrinsics
+// (`wait`, `delay`), taking an aggregate, never returning, taken as a value,
+// and an `impl`'s method in a vtable's slot each call `K`, a top-level
+// variable whose value is a closure: klk's checker leaves them pending (d's,
+// closure_expr), so `klk build --keep-going` pends them where they are
+// reached (exit 3) and never lowers them as intrinsics. A valid program:
+// klc builds it.
+
+var K: fn(i64) -> i64 = |x: i64| x + 1;
+
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+fn wait(p: Pair) -> i64 {
+    let v: [2]i64 = [K(1), 2];
+    p.a + p.b + v.len
+}
+
+fn delay(x: i64) -> i64 {
+    let v: [2]i64 = [K(1), 2];
+    x + v.len
+}
+
+fn stop(p: Pair) -> ! {
+    let v: [2]i64 = [K(1), 2];
+    panic(format("stop ", p.a, " ", v.len))
+}
+
+trait Go {
+    fn go(self) -> i64;
+}
+
+impl Go for Pair {
+    fn go(self) -> i64 {
+        let v: [2]i64 = [K(1), 2];
+        self.a + v.len
+    }
+}
+
+// Each path in a caller of its own, which nothing else pends first.
+fn call_aggregate() -> i64 {
+    let p = Pair { a: 1, b: 2 };
+    wait(p)
+}
+
+fn call_scalar() -> i64 {
+    delay(5)
+}
+
+fn call_never(n: i64) -> i64 {
+    if n > 10 {
+        stop(Pair { a: n, b: 0 });
+    }
+    n
+}
+
+fn as_value() -> i64 {
+    let f: fn(Pair) -> i64 = wait;
+    f(Pair { a: 3, b: 4 })
+}
+
+fn through_dyn() -> i64 {
+    let d: box dyn Go = box Pair { a: 3, b: 4 };
+    d.go()
+}
+
+fn main() {
+    print(call_aggregate(), " ", call_scalar(), " ", call_never(1), " ", as_value(), " ", through_dyn(), "\n");
+}

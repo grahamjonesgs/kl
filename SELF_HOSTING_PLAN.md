@@ -3835,7 +3835,63 @@ sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for 
   dumps B/C/D). `build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ,
   B parts 0 differ. keepgoing: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
 
-## 36. SH4-4 as built: klk's memory on its own source, 216 → 110 MiB (2026-12-14)
+## 36. SH4b6 as built: the join (2026-12-14)
+
+Branch `sh4b6` from main 4dd627d. The design's last row (sh4-design.md §2.2, §2.4): pipeline's SH4b
+refusals go, `--bparts` gets the machine's and the trait objects' words, a full `build --exe`, and
+BUILD_FLOOR raised. Decided by Claude, for Graham to review:
+- **What was left of SH4b's refusals, and which way each went.** Nothing in klk pended SH4b any
+  more (SH4b3 and sh4b4-fix took the last of the checker's; the integ-sh4 oracle: hir pending d
+  138, SH4b 0). So:
+  - *removed (dead):* lower.kl's `hpend` and `pending helper` (no setter since SH4b2); mono.kl's
+    per-function `pend` (`sh4b-dyn`), `pend_fns` and `pend_seen` (no caller since SH4b2), and
+    main.kl's `pending F<id>` lines for `stage mono`;
+  - *kept, generic, relabelled:* the lowering's refusal is now `lower stand-in` (was `lower
+    sh4b`): only `klk build`'s stand-ins (functions the checker left pending d or b2, reached)
+    pend there, and that path must stay. `pending program` in mono stays for `sh2d-expansion`
+    (klk build's instance cap). The bridge's `check STEP` and `check global-STEP` stay for d and
+    b2. check.kl's `step_rank` still lists "SH4b" (a rank, with no emitter); it was left so that
+    check.kl, and with it the full oracle, is untouched;
+  - *fail-closed asserts:* stages.py's `lower` and `mono` gates (from klc's dumps) now fail on
+    any `pending` line. The IR must be klc's byte for byte, with no pending rules. Mono's by-key
+    comparison for `sh4b-dyn` (`keyed`, `keyed_name`, `canon_ids`, `mono_tables`, `paren_at`,
+    `dyn_made`, `DYN_FEATURE`) is removed. The pending-line rules stay only in `stages.py ir
+    --dump --err`, an offline tool.
+- **`--bparts`** now also compares hook B's `reg`, `handler` and `vtable` lines (the coordinator's
+  "regs, handlers, vtables"; those are the dump's words). At B, `vtable` lines are empty on both
+  sides, because klc makes the tables in mono. They are compared at D by `stages.py mono`, and in
+  the IR by `build`. The word is there so that a B vtable could never go unseen.
+- **keepgoing:** stage-edge/sh4b_kg_standin.kl pends nothing since SH4b3, so keepgoing no longer
+  exercised a stand-in. A new probe, stage-edge/sh4b6_kg_standin_d.kl, has the same shapes: named
+  like intrinsics, an aggregate, never returning, a value, a vtable slot. Each calls `K`, a
+  top-level variable whose value is a closure, which klk's checker leaves pending d
+  (`closure_expr`). It gives exit 3 with `check global-d (1), check d (5), reached d (4), lower
+  stand-in (1)` on all three targets.
+- **The t89 family** (the oracle mutants where klk pended a global SH4b at a dyn-signature call:
+  tests_fail_lts_dyn_param_free_kl_i0_t89, tests_fail_lt2u_b08_core08_box_dyn_of_owner_kl_6_d93,
+  tests_run_dyn_coerce_kl_11_s204) are equal since SH4b3, with nothing pending. The mutant sample
+  no longer draws them, so d93 and s204 were regenerated from their names. t89 is an insertion
+  that needs the old sample's random state, so it is written by its shape: a top-level `let k =
+  shw(&s);` with `s` unknown, `shw` taking `*const dyn Show`. All three are edge files now
+  (edge.py `SH4B6_T89`), equal at the hir form (277 functions the same).
+- **Gates** (klk from 194b74c; klk's source is unchanged after it; klc-main-4051083):
+  - `stages.py build --exe --bparts --guide`, every job: 6,208 jobs, IR byte-identical 4,009,
+    **differ 0, B parts differ 0** (with the new words), klk failed 0. Executables: 3,903
+    identical, 0 differ, both fail 37, IR only (--checked) 69. Refused 285, first reason:
+    sh5-f8 129, sh5-own 96, sh5-r9 45, check d 9, check global-d 6. **check SH4b, global-SH4b,
+    lower sh4b and mono sh4b-dyn: 0.** "klc refuses, klk builds" 787 (SH5's).
+    BUILD_FLOOR: 2,102 / 2,141 → 4,009 identical, 285 + 3 refused (the new keepgoing probe's
+    three jobs, added after the run read its corpus).
+  - `stages.py lower --guide`: 4,311 compared, all byte-identical, 0 differ, 164,619 functions
+    lowered, **0 pending**. 1 klc build failure (tests/fail/lib_baremetal.kl, refused as it should
+    be, as before).
+  - `stages.py mono --guide`: ok 4,458, 0 differ, no pending (D equal 4,334).
+  - `stages.py fail`: 4,468 jobs, 0 new, 0 no longer seen, 0 wrong.
+  - `fixedpoint.sh --quick --dumps`: holds. keepgoing: 7 runs, 0 wrong. `klc test klk/main.kl`:
+    25 passed.
+  - No full oracle: check.kl is unchanged.
+
+## 37. SH4-4 as built: klk's memory on its own source, 216 → 110 MiB (2026-12-14)
 
 (Memory in this section is MiB: VmRSS/VmHWM's and `/usr/bin/time`'s KiB over 1024, which is also
 what fixedpoint.sh prints as "MB"; the SH4 design's 130/115/90 thresholds are read in it. The
@@ -3919,7 +3975,7 @@ memory. All five findings are fixed; the spill moved into a module of its own, k
 
 - **MAJOR 1, the board's command spilled into RAM.** The planned stage 3 is `-o -` piped into
   `sha256sum`; `-o -` spilled to `$TMPDIR`, else /tmp, which is tmpfs on the board (the runtime's
-  linux/initramfs/rcS), and as root `-o /dev/null` made `/dev/null.klk-funcs` on devtmpfs. §36's
+  linux/initramfs/rcS), and as root `-o /dev/null` made `/dev/null.klk-funcs` on devtmpfs. §37's
   "on the board the SD card" held only for `-o FILE`. **Fixed:** the spill goes, in this order,
   1. to `--spill-dir DIR` (new; in klk's usage text; if it can't be used, klk stops, exit 1);
   2. else beside `-o FILE`, when OUT is, or will be, a regular file;
@@ -3964,7 +4020,7 @@ memory. All five findings are fixed; the spill moved into a module of its own, k
   and most lines are longer than a block:
   - klk/main.kl's IR is identical to the 1 MiB build's at both targets;
   - `stages.py build --every 16`: 190 identical, 0 differ, 0 failed.
-- **NIT 2, units.** §36 says MiB now (the note at its top). Margin re-measured, `/usr/bin/time`,
+- **NIT 2, units.** §37 says MiB now (the note at its top). Margin re-measured, `/usr/bin/time`,
   `--emit-ll -o FILE`, 2 runs each: x86_64-linux 114,792–114,848 KiB (112.1–112.2 MiB),
   klausscpu-linux 115,636–115,860 KiB (112.9–113.1 MiB). 184be92's klk on the same tree and
   machine: 114,568–114,812 and 115,540–115,780. So the change costs nothing, but the margin under
@@ -3990,12 +4046,12 @@ memory. All five findings are fixed; the spill moved into a module of its own, k
 ### After main 4dd627d: the peak again, and two more levers (2026-12-14)
 
 The fix check approved 313c86c. Main 4dd627d (SH4b3, sh4b4-fix) was then merged in. This section
-became §36, after main's §34 (SH4b3) and §35. The conflicts were pipeline.kl (main prints
+became §37, after main's §34 (SH4b3) and §35. The conflicts were pipeline.kl (main prints
 `warnings` before `--emit-ll`'s IR, kept) and the plan.
 
 - **The freed AST had a reader.** SH4b3's H1 (contexts.kl `ast_marks`, the handlers' rules) reads
   the AST after checking. The merged klk panicked at contexts.kl:745 (index out of bounds): the
-  bounds-checked arenas caught it, as §36 said they would. The drop now comes after the handlers'
+  bounds-checked arenas caught it, as §37 said they would. The drop now comes after the handlers'
   rules, just before the bridge.
 - **Over the ceiling after the merge.** `/usr/bin/time`, KiB, x86_64 / klausscpu:
   - `--emit-ll`: 119,196 / 119,628 (116.4 / 116.8 MiB);
