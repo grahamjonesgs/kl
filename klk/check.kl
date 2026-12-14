@@ -283,10 +283,10 @@ pub struct CkOutlined {
     targs_value: fn(*Ck, i64, ast.List, Option<i64>, Span) -> i64,
     type_path: fn(*Ck, i64, ast.Ident, ast.List, Option<i64>, Span) -> Option<i64>,
     on_value: fn(*Ck, i64, i64, i64, Span, ast.Ident, ast.List, Option<i64>, Span) -> i64,
-    /// (SH2d: a closure, `closure_expr`.)
+    /// (SH2d: a closure, `closure_expr`. Whether LLVM inlines a direct
+    /// call into `expr` changes from build to build: at SH2d1-fix-2 it
+    /// did, 5,496 B a level, and cm12000 segfaulted.)
     closure: fn(*Ck, i64, Option<i64>, Span) -> i64,
-    /// (SH2d2: a combinator's receiver's type, `combinator_hint`.)
-    recv_hint: fn(*Ck, i64, ast.Ident, Option<i64>) -> Option<i64>,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -691,7 +691,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         vs_self: None,
         trait_hint: None,
         lazy_hint: None,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, closure: Ck.closure_expr, recv_hint: Ck.combinator_hint },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, closure: Ck.closure_expr },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -4827,6 +4827,18 @@ impl Ck {
         }
     }
 
+    /// Is a made closure's body a built-in module's (`hook_a` prints it as
+    /// a digest)?
+    fn done_builtin(self, d: *const Done) -> bool {
+        match d.func {
+            Some(f) => {
+                let m = self.g.mods.at(f.span.lo as i64);
+                m >= 0 && m < self.g.mods.list.len && self.g.mods.list[m].builtin && f.span.lo != 0
+            }
+            None => false,
+        }
+    }
+
     /// closures.rs's `renumber`: the closures' bodies after the named
     /// functions and the handlers, in the order they were made; every call
     /// and function value of one, and each closure's `body` and `enc`,
@@ -4845,8 +4857,9 @@ impl Ck {
         // (Decided by Claude, for Graham to review.) A closure listed
         // `pending d` by the source walk (its function, global or handler
         // pends) may be one klc refuses and doesn't make, so the ids of
-        // the closures after it aren't sure: each of those is left
-        // pending d too (a closure is always d's).
+        // the closures after it aren't sure: each built-in one after it
+        // is left pending d too (its digest covers its id; a program's
+        // own closure is compared without its id: SH2d1-fix-2).
         var unsure = false;
         var k = 0;
         while let Some(d0) = rev.pop() {
@@ -4855,7 +4868,7 @@ impl Ck {
             k += 1;
             if d.func.is_none() {
                 unsure = true;
-            } else if unsure {
+            } else if unsure && self.done_builtin(&d) {
                 d.func = None;
                 d.pend = format("d");
             }
@@ -4990,7 +5003,11 @@ impl Ck {
                 }
             }
             ast.ExprKind.ArrayLit(xs) => self.closures_in_list(xs, parent, n),
-            ast.ExprKind.ArrayRepeat(x, _) => self.closures_in(x, parent, n),
+            ast.ExprKind.ArrayRepeat(x, c) => {
+                // (And the count: the SH2d1 review's NIT 4.)
+                self.closures_in(x, parent.clone(), n);
+                self.closures_in(c, parent, n);
+            }
             ast.ExprKind.Unary(_, x) => self.closures_in(x, parent, n),
             ast.ExprKind.Binary(_, l, r) => {
                 self.closures_in(l, parent.clone(), n);
@@ -5024,9 +5041,15 @@ impl Ck {
             ast.ExprKind.Loop(_, b) => self.closures_in_block(b, parent, n),
             ast.ExprKind.For(_, _, it, b) => {
                 match it {
-                    ast.ForIter.Range(lo, hi, _, _) => {
+                    ast.ForIter.Range(lo, hi, _, ops) => {
                         self.closures_in(lo, parent.clone(), n);
                         self.closures_in(hi, parent.clone(), n);
+                        // (`step_by(k)`'s `k`: the SH2d1 review's NIT 4.)
+                        for i in 0..ops.len {
+                            if let ast.RangeOp.StepBy(k, _) = self.g.tree.range_ops[self.ids_at(ops, i)] {
+                                self.closures_in(k, parent.clone(), n);
+                            }
+                        }
                     }
                     ast.ForIter.Each(x) => self.closures_in(x, parent.clone(), n),
                 }
@@ -12999,8 +13022,7 @@ impl Ck {
         let bspan = self.ast_span(base);
         // (A combinator's receiver written `Some(..)` or `None` takes its
         // type from the call's, SH2d2.)
-        let rh = self.o.recv_hint;
-        let hint = rh(self, base, m, expected);
+        let hint = self.combinator_hint(base, m, expected);
         let b = self.expr(base, hint);
         // (The rest, outlined: a method chain's recursion holds only this
         // head's frame, `o`.)
