@@ -4,6 +4,7 @@
 # functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
 # the files the oracle writes; TARGET the program's target options (empty: its own).
 # Written by `oracle.py --pend-only --write-pend-baseline` (0077b4e).
+d @/edge/d1fix_pend_len.kl| d=5
 d @/edge/mod_sh2b2_mf/main.kl| d=2
 d @/edge/mod_sh2b2_mf/other.kl| d=1
 d @/edge/rv4_g1_dyn_global_init.kl| d=2

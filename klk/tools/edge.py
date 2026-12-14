@@ -552,6 +552,20 @@ SH4B6_T89 = {
 }
 FILES.update(SH4B6_T89)
 
+# d1fix: closures in array lengths. klc's `array_len` checks a length with
+# a FnChecker of its own, so its closures are functions keyed
+# `.{closure#0}`; klk pended them, and its functions' ids after them
+# differed. The SH5b-1 review's probes d1_arraylen.kl and
+# d1_generic_arraylen.kl (Decision 1), a checked function's lengths, and a
+# pending function's (the source walk).
+D1FIX = {
+    'd1fix_arraylen.kl': '// Decision 1: an unreached method whose array length pends (a closure in\n// a constant expression) and a V-a error in main.\nstruct Holder<F> {\n    f: F,\n}\n\nfn keep<F: FnMut(i64)>(f: F) -> Holder<F> {\n    let b = alloc(F);\n    free(b);\n    Holder { f: f }\n}\n\nstruct S {\n    a: i64,\n}\n\nimpl S {\n    fn unused(self) -> i64 {\n        let a: [3]i64 = [1, 2, 3];\n        var n = 0;\n        for x in a.iter() {\n            n += *x;\n        }\n        let z: [(|| 3)()]i64 = [0, 0, 0];\n        n\n    }\n}\n\nfn main() {\n    var total = 0;\n    var c = |x: i64| total += x;\n    let h = keep(c);\n    print(total, "\\n");\n}\n',
+    'd1fix_generic_arraylen.kl': '// Decision 1: an uninstantiated generic function whose array length pends\n// (a closure in a constant expression) and a V-a error in main.\nstruct Holder<F> {\n    f: F,\n}\n\nfn keep<F: FnMut(i64)>(f: F) -> Holder<F> {\n    let b = alloc(F);\n    free(b);\n    Holder { f: f }\n}\n\nfn unused<T>(t: T) -> i64 {\n    let z: [(|| 3)()]i64 = [0, 0, 0];\n    z[0]\n}\n\nfn main() {\n    var total = 0;\n    var c = |x: i64| total += x;\n    let h = keep(c);\n    print(total, "\\n");\n}\n',
+    'd1fix_len_ok.kl': '// d1fix: closures in array lengths in a checked function (klc makes each\n// one\'s body, `.{closure#0}`, then refuses the length), and the function\'s\n// own closures numbered after them.\nfn g() -> i64 {\n    let a: [(|| 2)()]i64 = [0, 0];\n    let b = [1; (|| 3)()];\n    let c = [1, 2] as [(|| (|| 2)())()]i64;\n    let d = |y: i64| y * 2;\n    d(a.len + b.len + c.len)\n}\n\nfn main() {\n    let e = |y: i64| y + 1;\n    print(g(), e(1), "\\n");\n}\n',
+    'd1fix_pend_len.kl': '// d1fix: a function that pends d (it calls `K`, a top-level variable\n// whose value is a closure) with closures in array lengths: a `let`\'s\n// type, a cast\'s, a repeat count, and its own closures after them.\nvar K: fn(i64) -> i64 = |x: i64| x + 1;\n\nfn f() -> i64 {\n    let a: [(|| 2)()]i64 = [0, 0];\n    let b = [K(1); (|| 3)()];\n    let c = |y: i64| y * 2;\n    c(a.len + b.len)\n}\n\nfn main() {\n    let d = |y: i64| y + 1;\n    print(f(), d(1), "\\n");\n}\n',
+}
+FILES.update(D1FIX)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
