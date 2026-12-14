@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	4868
+jobs	tests	4873
 refused	guide/00-introduction_42.kl --target klausscpu-linux
 refused	guide/00-introduction_42.kl --target klausscpu-none
 refused	guide/00-introduction_42.kl --target x86_64-linux
@@ -136,6 +136,9 @@ refused	guide/10-generics_224.kl --target x86_64-linux
 refused	guide/10-generics_381.kl --target klausscpu-linux
 refused	guide/10-generics_381.kl --target klausscpu-none
 refused	guide/10-generics_381.kl --target x86_64-linux
+refused	guide/10-generics_614.kl --target klausscpu-linux
+refused	guide/10-generics_614.kl --target klausscpu-none
+refused	guide/10-generics_614.kl --target x86_64-linux
 refused	guide/10-generics_662.kl --target klausscpu-linux
 refused	guide/10-generics_662.kl --target klausscpu-none
 refused	guide/10-generics_662.kl --target x86_64-linux
@@ -281,6 +284,7 @@ refused	p-01157fd168a2cdea
 refused	p-0132eb9d367e1728
 refused	p-014d783571c89679
 refused	p-0185d0a13f9ee388
+refused	p-0188d68eb3a43664
 refused	p-01892d057843ee5e
 refused	p-01b0fcf94caf8c7f
 refused	p-01bc132a989404ac
@@ -299,6 +303,7 @@ refused	p-027093914ff21468
 refused	p-02aad50c1f32329f
 refused	p-02b4b7dafe7718f0
 refused	p-02b59621feb809f7
+refused	p-02c9b40176f1af98
 refused	p-02e939014088a54d
 refused	p-02e9604432d7fd21
 refused	p-02f2f7b2651824ed
@@ -352,6 +357,7 @@ refused	p-05cadab4170ce736
 refused	p-05e652c894c4c1a2
 refused	p-05ee6ae4948aa588
 refused	p-06178257830d33f1
+refused	p-062c892236564113
 refused	p-064ce22f2bb81fc8
 refused	p-066ac2eb026c1e9e
 refused	p-0681bde81c601259
@@ -388,6 +394,7 @@ refused	p-0880fececca8ea5d
 refused	p-08a0a8d03a944c2c
 refused	p-08bb3a2e82ad0844
 refused	p-08d3f39644bda417
+refused	p-08d4207ad1ffaa98
 refused	p-08f3fe216ee793f2
 refused	p-0905e976d2322286
 refused	p-0914192e84d6d323
@@ -400,6 +407,7 @@ refused	p-098689922f5a749a
 refused	p-098b7e8a6bd11e5f
 refused	p-099e00c9e34cb1e3
 refused	p-09adecfdd949da65
+refused	p-09b8cf22a92c5916
 refused	p-09c5fb6c26ae316d
 refused	p-09cef8e077471e5c
 refused	p-09d06778c826a4bf
@@ -411,6 +419,8 @@ refused	p-0a423041f4310d34
 refused	p-0a797c22a84f2947
 refused	p-0a9b228c9b0b6837
 refused	p-0ac6875e6822657e
+refused	p-0ae90f8bed306476
+refused	p-0b052fc5ab7cc37d
 refused	p-0b0ad8e982e2c2a8
 refused	p-0b2cf9ee494c29e7
 refused	p-0b5de95254442e07
@@ -484,6 +494,7 @@ refused	p-105cb21a9c14c26a
 refused	p-107077b07d3eda53
 refused	p-107ae5a8f8938e24
 refused	p-109b0d5e62e2be56
+refused	p-10adc99c4be1dc50
 refused	p-10c500666733bb35
 refused	p-10f0ea8d8e0e1c06
 refused	p-10f10ba043c2d914
@@ -511,9 +522,11 @@ refused	p-12a7e7ecb3ac1103
 refused	p-12c5cd7d08e5d4b0
 refused	p-12e45b3b4b052e45
 refused	p-12ece84e0eb356fd
+refused	p-1309c8e1ea35d2b6
 refused	p-132218a9c9423727
 refused	p-1329ec4213f18f28
 refused	p-1330889c18e4c041
+refused	p-13532b832c6628cc
 refused	p-13720e9794138ed0
 refused	p-138b80fe92fd6275
 refused	p-13939b30ed1723f9
@@ -548,6 +561,7 @@ refused	p-153c0ee415bfbe48
 refused	p-1552adeaa21a4ee8
 refused	p-1559ad413ce0a87a
 refused	p-1566bb1d3ccb473f
+refused	p-15bba6115c4981d4
 refused	p-15bf9ee2f44f9585
 refused	p-15fce0b2b29d19c3
 refused	p-160062eb5f64b56a
@@ -583,6 +597,7 @@ refused	p-18d57a4ecc39ee07
 refused	p-18d934ec099c85d2
 refused	p-18f69d3a33bd6aad
 refused	p-191bd31736458766
+refused	p-191dfb17a829eac4
 refused	p-19312006c9563084
 refused	p-193dd3dddfc66a7c
 refused	p-19470b3b45831cec
@@ -623,6 +638,7 @@ refused	p-1b491663d31a2cb5
 refused	p-1b4c2524e1ab560c
 refused	p-1b66fd438191788a
 refused	p-1b877eff6089cb05
+refused	p-1b949c140bc42b0b
 refused	p-1bc864ce196f2f91
 refused	p-1be5037f27afa231
 refused	p-1bf57682a96fb2f0
@@ -640,6 +656,7 @@ refused	p-1c8b03296256cc25
 refused	p-1c94f4cd7397573b
 refused	p-1ca17b58abd42b8f
 refused	p-1ca2dc8f72ba1552
+refused	p-1ca5bd115b72a2ad
 refused	p-1ca6b1017e62e3a0
 refused	p-1ca94e2d982a47b9
 refused	p-1cacb5aec0586b33
@@ -659,6 +676,7 @@ refused	p-1d9b448d3662e2cc
 refused	p-1de42ce96367cf81
 refused	p-1ded03d5815644b8
 refused	p-1e115f28e7f89858
+refused	p-1e257ea910ae02c5
 refused	p-1e3989632c81dad9
 refused	p-1e62815e44ad36d5
 refused	p-1e98e829260d44f5
@@ -673,13 +691,16 @@ refused	p-1f0bd9a5b2bba552
 refused	p-1f0d8a7b330d91c7
 refused	p-1f1f28834f3b8f55
 refused	p-1f221b94dd8899e8
+refused	p-1f639bdf26a18d9c
 refused	p-1f67c17f4f137fcf
 refused	p-1f799f4d9f895d33
 refused	p-1fce739e8604dd81
 refused	p-1fd86a966480ff31
 refused	p-204c1b17fefa3da9
+refused	p-2059eb96c98cd230
 refused	p-2081faa16b11597e
 refused	p-20a99a0835921f9e
+refused	p-20c01992feeb0462
 refused	p-20c7b3a8eabc375b
 refused	p-20cb9004e25ca356
 refused	p-20f0e5e4e7d6409e
@@ -717,6 +738,7 @@ refused	p-233c9d1679deb92a
 refused	p-234ee780f2681e48
 refused	p-236b78843cf9c043
 refused	p-23701bef4fb4f16b
+refused	p-23ab2768150ba098
 refused	p-23d8a89f2fbf9146
 refused	p-23e55f0df07781cd
 refused	p-23f6717dec8b935e
@@ -733,6 +755,7 @@ refused	p-24ca0959425ce5a7
 refused	p-24cfb003fe6077a9
 refused	p-24e95da38b4c2aa7
 refused	p-24f66b40767aa1fe
+refused	p-24f68ee15b5c1dd5
 refused	p-24fa79a1ef4014c3
 refused	p-2502e6ed3bd3fc47
 refused	p-250361a2b021d1c4
@@ -805,6 +828,7 @@ refused	p-291f3568b4b639fc
 refused	p-292cba7c58dde524
 refused	p-293c5974154d5ee7
 refused	p-293f0a6589cde5ba
+refused	p-2956982c78f8b9f1
 refused	p-295a92459438db9e
 refused	p-29608723cd11fab6
 refused	p-29690ecbe374dee4
@@ -813,9 +837,11 @@ refused	p-29954fe3d39dc2b8
 refused	p-29aad7a85818f017
 refused	p-29ad414a85c8f96e
 refused	p-29adcbb9b6bfce7c
+refused	p-29b3af62a3b00d7e
 refused	p-29ba2f81dd05c99c
 refused	p-29c5d626c193a20a
 refused	p-29cf5c5a618cfc35
+refused	p-29cfb050cae98ded
 refused	p-29ef88d725e08e5a
 refused	p-2a205e6f29b5b60f
 refused	p-2a362da00b81a4ec
@@ -921,6 +947,7 @@ refused	p-30e7c2f3eeb376c9
 refused	p-311c2d743d663276
 refused	p-312338dbeb454c52
 refused	p-3132a97174dddd9b
+refused	p-313efcff385d0d14
 refused	p-314044c00cbc7112
 refused	p-314be89bb9ca09bc
 refused	p-315259303888b8b8
@@ -946,6 +973,7 @@ refused	p-32ade110d9b3572f
 refused	p-32b46aae4a78710a
 refused	p-32c0077d2cb9749e
 refused	p-32db17ddc1075712
+refused	p-32dcedd53d2a240c
 refused	p-32e777e438b974dc
 refused	p-3305582160efb1e7
 refused	p-3307bf52be6042c9
@@ -998,8 +1026,10 @@ refused	p-36535e60c38e7622
 refused	p-3654946c15e7652e
 refused	p-3671021a08352ebe
 refused	p-36882ab3f2fe3ef2
+refused	p-36d7adcdc21668c5
 refused	p-36e8691d2ad1b206
 refused	p-36f57d6093cb993b
+refused	p-372d3d89ca0dc40b
 refused	p-3733cebc04ea8c60
 refused	p-3739c0c0398082a2
 refused	p-3746ac0c96f5c790
@@ -1009,6 +1039,7 @@ refused	p-375eb799ebee3459
 refused	p-37689301220362d2
 refused	p-376f1b9c809bd4ac
 refused	p-3772a4d58ec01832
+refused	p-3787dad595ef45a6
 refused	p-3792d68065699436
 refused	p-37acb22355eac3cd
 refused	p-37beb8751e503ce2
@@ -1039,7 +1070,10 @@ refused	p-391892c97bac56c7
 refused	p-392fd60be2775e9e
 refused	p-393526cfccb73d71
 refused	p-39358bd31594a588
+refused	p-394b895fbb6e43f1
 refused	p-3951ece8f9ee3d31
+refused	p-3961583696a47ca7
+refused	p-3961bf8ea2bcfda2
 refused	p-397889d9478f0b15
 refused	p-397d96565509e5ac
 refused	p-399e2a3ea36dface
@@ -1070,6 +1104,7 @@ refused	p-3bfcee5920636b88
 refused	p-3c00eaea79f808a9
 refused	p-3c06814fcb36906c
 refused	p-3c1374da491ab0f5
+refused	p-3c1c2ed5f59a0996
 refused	p-3c21135f93787e61
 refused	p-3c3386d0d54128c4
 refused	p-3c5ef277398d6f13
@@ -1093,6 +1128,7 @@ refused	p-3d95d40cc8609360
 refused	p-3da778f8a4084782
 refused	p-3db50aa4b70462ef
 refused	p-3dbdc3f5bfd2d4a6
+refused	p-3de4c6f3c9c4dcb4
 refused	p-3de9efe02c485e32
 refused	p-3e05220d07392657
 refused	p-3e1180cf337a74eb
@@ -1142,6 +1178,7 @@ refused	p-41e50ef769c931f2
 refused	p-41e8c2b9714e7b1a
 refused	p-41ecf76d9eb9ab69
 refused	p-41f130f5b6c4ecb0
+refused	p-41fed9d00b902e3c
 refused	p-42097d7e8740c153
 refused	p-4227c829d85787c4
 refused	p-423694f265c37f28
@@ -1174,6 +1211,7 @@ refused	p-43fc08ae88e67688
 refused	p-43fc75390eabe513
 refused	p-440b55c9a4e75d5d
 refused	p-441dc92535a6292f
+refused	p-44212e056e8926d8
 refused	p-442367f740c3c112
 refused	p-442bb06a35bf143b
 refused	p-4445a8b4fbae277d
@@ -1197,10 +1235,12 @@ refused	p-460714728087b5e2
 refused	p-46131c5df09b75bf
 refused	p-46167cb64238bc42
 refused	p-46456dc2d7153999
+refused	p-46613ceeac3638ea
 refused	p-4677afff7416cf53
 refused	p-468165c8056a28fd
 refused	p-46d0822ea795ec2b
 refused	p-46db8f9e65cc80d6
+refused	p-46dc7d973ab9e10d
 refused	p-46e2306ee010d31e
 refused	p-46e50964f375600e
 refused	p-46e948511b6c1620
@@ -1218,6 +1258,7 @@ refused	p-477c8997cbd6497f
 refused	p-4792e21732753399
 refused	p-47c3041c1c9a7152
 refused	p-47d986508020b892
+refused	p-47e05d29b444147d
 refused	p-47f9d1c18abb0770
 refused	p-481b75eef32e5d13
 refused	p-48505308f7529e22
@@ -1259,6 +1300,7 @@ refused	p-4a9317f9fa32b3fc
 refused	p-4a9d5b5f3a9b03dd
 refused	p-4a9dc52e5efd01fe
 refused	p-4ac9a11293d398e3
+refused	p-4ad3115e9e64a149
 refused	p-4adc61381074288f
 refused	p-4ae6b43b6eca50fd
 refused	p-4b20313b0cd55441
@@ -1280,6 +1322,7 @@ refused	p-4cf268bd6c9d2d5d
 refused	p-4d05be29ce8b3d3a
 refused	p-4d15cb7328b778f7
 refused	p-4d344e3fa9ee3eaf
+refused	p-4d4f6bb8bb0611b9
 refused	p-4d57c1bd2876ddc8
 refused	p-4d5f32a33b11aa07
 refused	p-4d6c02e95c9e47ad
@@ -1321,12 +1364,15 @@ refused	p-4f45f7fa685b3ba4
 refused	p-4f46be0c6dcf10f9
 refused	p-4f5689e9dd1e3f83
 refused	p-4f5a279d65083788
+refused	p-4f676b22e427c007
 refused	p-4f7664e2b255da5f
 refused	p-4f93492b97d4ef1c
+refused	p-4fadbc5d92fdd8c4
 refused	p-4fbac69bca6d3a8e
 refused	p-4fbd3fbbc5b8f347
 refused	p-4fc69f8ced02edcc
 refused	p-4fcd5cb839f708d2
+refused	p-4fd13e16158cc0cf
 refused	p-4fd843c9f07a5a01
 refused	p-4ff5f4db4dc3a30c
 refused	p-504ba45df5a8c3be
@@ -1343,6 +1389,7 @@ refused	p-50bfff69f2763c11
 refused	p-50cf267c44732e69
 refused	p-50d690e76b832b33
 refused	p-50f32e4de3173ce3
+refused	p-50f5004027da3bf2
 refused	p-50fbbc6c6976b0bf
 refused	p-5103573b4980296e
 refused	p-5105d33f8fc02841
@@ -1383,8 +1430,10 @@ refused	p-5329f305e1e858fe
 refused	p-537376741e0ce637
 refused	p-537b547da13ff89f
 refused	p-538e6949f975094b
+refused	p-538e84ecb9edef62
 refused	p-538f6212b2d18019
 refused	p-53be134ce06d2791
+refused	p-5411fe896bb79dda
 refused	p-541b9d31e97677e1
 refused	p-541c360795578641
 refused	p-5427fb126d6c45fe
@@ -1454,6 +1503,7 @@ refused	p-5913889fa494d853
 refused	p-5933475748272488
 refused	p-5954ca1b0bcf7d66
 refused	p-59650eacceb5a4e2
+refused	p-597042a37230ce3a
 refused	p-5980486517ad95d8
 refused	p-59841073e54ec19a
 refused	p-599bd255fa10ff1e
@@ -1484,6 +1534,7 @@ refused	p-5b5b23a2566f3bfd
 refused	p-5b64736b93b1b4d1
 refused	p-5b6fc86f0c7bfee9
 refused	p-5b70fb8f4d471131
+refused	p-5b74b1edb1601afb
 refused	p-5b946b5f662679d9
 refused	p-5b9b5fec3e0462f0
 refused	p-5ba5088517cd3a35
@@ -1500,6 +1551,7 @@ refused	p-5ca338e461cbde29
 refused	p-5ca91e28e2328f75
 refused	p-5cdda24619fd557d
 refused	p-5ce1605474297579
+refused	p-5ce38f55bdd4177a
 refused	p-5ce3b15fe08d26d9
 refused	p-5d22d6bf70b07c2f
 refused	p-5d2e017ba93c7c33
@@ -1510,6 +1562,7 @@ refused	p-5d408984afbb99b8
 refused	p-5d79f33f3e107a3b
 refused	p-5d88d6f2b55e4f96
 refused	p-5de906f7b69a22b7
+refused	p-5df64655d14d7b57
 refused	p-5e278a7a481484ab
 refused	p-5e3809215a278077
 refused	p-5e3ac84c85cc6ed0
@@ -1526,6 +1579,7 @@ refused	p-5edde50839a09f4a
 refused	p-5f06f18822346097
 refused	p-5f2f905838e1e574
 refused	p-5f36212d89684fc5
+refused	p-5f5d58ccb7ef6a5a
 refused	p-5f9e43dbe7c4dbc0
 refused	p-5f9e4e2c5e9b4118
 refused	p-5fa556789dfc371e
@@ -1542,17 +1596,21 @@ refused	p-60e56b8d13276862
 refused	p-610623e5dcb31a08
 refused	p-610ce91c66c5c949
 refused	p-6110a646dcf56187
+refused	p-61155a9142b8da78
 refused	p-61229c3848e643d1
 refused	p-6126a7028d553bf0
 refused	p-612cd68d611bc346
 refused	p-6138ec5a443aeb54
 refused	p-615a0e51fc75515a
+refused	p-61779a2fbb3e3eae
+refused	p-6185ed2aec420c6b
 refused	p-618e40ecf5b2f294
 refused	p-619132dda48a66d3
 refused	p-61a8ca6a1d97365b
 refused	p-61ad60ce7401f437
 refused	p-61b9dd87c4eb072c
 refused	p-61c0e15dfda1e04e
+refused	p-61daf2c25e0aab9e
 refused	p-61f00f164d78290e
 refused	p-61f680cb52508f39
 refused	p-622a5666a4b3ebcf
@@ -1563,6 +1621,7 @@ refused	p-6240c010697796f6
 refused	p-625ba74f7a608626
 refused	p-62636e794d717992
 refused	p-6267d57fdc94758b
+refused	p-62722d168f7dc696
 refused	p-628231a0a626c342
 refused	p-628aa074746e931b
 refused	p-628b80ccf11ba48a
@@ -1617,6 +1676,8 @@ refused	p-66de8a35c05632ef
 refused	p-66e0863978bee948
 refused	p-66e2978a1f8b4bc5
 refused	p-66ead20baf8da386
+refused	p-66ef0407e2cc6b60
+refused	p-66fa51e382fcff5a
 refused	p-6711445d7f6e13a1
 refused	p-6729346350cc8b48
 refused	p-67376a3612a1d35d
@@ -1670,6 +1731,7 @@ refused	p-6aad0eea98277dc4
 refused	p-6abaa9b62bfae45c
 refused	p-6abba9ec0669de96
 refused	p-6acbd79e0b19ea63
+refused	p-6acd89875db01a86
 refused	p-6ad1919477c5d333
 refused	p-6ae0836d44652a4e
 refused	p-6afe8a7d18388c51
@@ -1711,6 +1773,7 @@ refused	p-6d8714ed8bd28c07
 refused	p-6d8e2240039f5f8e
 refused	p-6d939fd56ed605ed
 refused	p-6d960369d98c1a78
+refused	p-6dafbe3067e3a9ec
 refused	p-6db86e1262dbe1e2
 refused	p-6dba76f34a8eec38
 refused	p-6de83eff67844469
@@ -1769,6 +1832,7 @@ refused	p-728960684c20daf8
 refused	p-72afd95981191780
 refused	p-72b6d94ae3b23e31
 refused	p-72b973a68b479a3b
+refused	p-72cd13dfe66a7321
 refused	p-72cdffb8bbcd39bd
 refused	p-72d048740a2d7a44
 refused	p-72e679c0167b152b
@@ -1809,6 +1873,7 @@ refused	p-7572077fe5366762
 refused	p-757876f81cc91474
 refused	p-758616805eea4d35
 refused	p-75a099bfe314c024
+refused	p-75a1531cd253684b
 refused	p-75c87c990917812d
 refused	p-75d00e64cdf92c5e
 refused	p-75d68a305ddf1975
@@ -1963,6 +2028,7 @@ refused	p-8077d270a6e454a2
 refused	p-8078cb4bbd627327
 refused	p-807e2073d00dc070
 refused	p-808677927f6e2d37
+refused	p-808ddb0cb0023eba
 refused	p-80d456c3e33d18e1
 refused	p-80f26e21f8f1df5b
 refused	p-80f4cee058e8165c
@@ -2030,12 +2096,14 @@ refused	p-86aa050f08296801
 refused	p-86c451bf5401cea0
 refused	p-86c77a3cd0c822f2
 refused	p-871c5aa0354ec6b4
+refused	p-8726878e4d8d9243
 refused	p-876941838b7d9052
 refused	p-876e9ad48d0cf6ac
 refused	p-877b79dc83422c44
 refused	p-877bb7c48357db58
 refused	p-878537dd8e8b581b
 refused	p-8789a283e46852df
+refused	p-8798ffc47b8f0490
 refused	p-87a3c943bc1db933
 refused	p-87bbcbc7e0797e5a
 refused	p-87d9f318cbb6f0c7
@@ -2044,6 +2112,7 @@ refused	p-87fb811d7b477965
 refused	p-87fbdb493a4d283a
 refused	p-8814b84a81279987
 refused	p-882df5091f04f5c5
+refused	p-8834cb19a0bdd5e9
 refused	p-8841503d6c4ef435
 refused	p-8865957a0664c530
 refused	p-888c10b1384d21ea
@@ -2101,6 +2170,7 @@ refused	p-8b7a53f1d66b2be1
 refused	p-8b9c6bf3dc43f68a
 refused	p-8ba08ba1e00f9a42
 refused	p-8bafca67b4feea96
+refused	p-8bb173e372d5924f
 refused	p-8bc84584e43bf03e
 refused	p-8bd249ec8887ea04
 refused	p-8c16eb62b82ca986
@@ -2135,12 +2205,14 @@ refused	p-8dcc37952a88c1ce
 refused	p-8dcf224d5f5c4ca3
 refused	p-8df2c9ba01944347
 refused	p-8e008853e83b04cc
+refused	p-8e1220931563348e
 refused	p-8e20b1e68ea19ce0
 refused	p-8e27b960ac7db7f3
 refused	p-8e33bbd8cddb2fb4
 refused	p-8e36242d426e5e9b
 refused	p-8e3aa4a60310c69f
 refused	p-8e65a2d113a70dda
+refused	p-8e69a338f69a56ac
 refused	p-8e6f57460cb056b3
 refused	p-8e72eaf2b8ba2d59
 refused	p-8e864c5085c0f4b6
@@ -2178,6 +2250,7 @@ refused	p-90600a3dd1e3313f
 refused	p-906563cf6b7ace41
 refused	p-9069600a18302921
 refused	p-906ee468adeeaeaa
+refused	p-908b50b2cce52974
 refused	p-908b8d56d778053c
 refused	p-909a423c77246516
 refused	p-90cc4023e539b6cf
@@ -2228,6 +2301,7 @@ refused	p-9419598cda188bb3
 refused	p-94382bc8bb5417c6
 refused	p-94437fa2c5625687
 refused	p-94633b2e897cfba2
+refused	p-94714d27f402e8ce
 refused	p-94c1f1ec6a4f5c41
 refused	p-951cb573509635cc
 refused	p-95213bfba602dd7a
@@ -2240,6 +2314,7 @@ refused	p-957fa2aad6522df4
 refused	p-957fe31f6f204e46
 refused	p-9594f4e24cad88de
 refused	p-959e77d798b26133
+refused	p-95bcb48401005101
 refused	p-9602f4dff18625c8
 refused	p-960c1947f142b194
 refused	p-961cd884fa59416c
@@ -2248,6 +2323,7 @@ refused	p-962a87cc326208f4
 refused	p-9640fd586df2c281
 refused	p-9647ca91bce9e2fe
 refused	p-964b4fa7472d54b7
+refused	p-965201cb331906b3
 refused	p-965ca26cfc76a9ee
 refused	p-9672066a1d612601
 refused	p-9678ba243b0a5b11
@@ -2289,11 +2365,13 @@ refused	p-9939a15656da3da4
 refused	p-993bbd30be3b3aba
 refused	p-99431a392e43c726
 refused	p-9950b7b8e6ed4035
+refused	p-995826a9daa71b62
 refused	p-996512f6330ade75
 refused	p-997703f58684f640
 refused	p-998ab819673e5433
 refused	p-998af44b9af853b1
 refused	p-998ebeed71c98f6d
+refused	p-999404857f42c533
 refused	p-9998719c8408b79f
 refused	p-999d8cd6f98e4795
 refused	p-99a08ead377fd414
@@ -2304,6 +2382,7 @@ refused	p-99db81e00d5e7f66
 refused	p-99e2512bd163e4c1
 refused	p-99eefafbde352887
 refused	p-99f2353f27d408dc
+refused	p-9a2133c0e67cf3d7
 refused	p-9a339a8a433d2486
 refused	p-9a4ac27e55fa69ce
 refused	p-9a54527a5f588d42
@@ -2316,6 +2395,7 @@ refused	p-9aedfeee726742ea
 refused	p-9b0f6c3808c93014
 refused	p-9b1c317ceea5cdea
 refused	p-9b24d027ad044e3b
+refused	p-9b50ba4ae8318992
 refused	p-9b52ef9ab594f832
 refused	p-9b57d25143b96af9
 refused	p-9b8e22a451c71acb
@@ -2333,6 +2413,7 @@ refused	p-9c8caa3d448b2de7
 refused	p-9cbbf994143cb40d
 refused	p-9cd8d7ee48b910d5
 refused	p-9cdb1e2fa8803e04
+refused	p-9cdbefc59d041720
 refused	p-9ce8ad2b9ff1f6d8
 refused	p-9cfc14465031fa56
 refused	p-9cfe71fb7fcce683
@@ -2346,6 +2427,7 @@ refused	p-9d6b0607ab3d7b31
 refused	p-9d6be934417ce9ba
 refused	p-9d7cad32de17420b
 refused	p-9d98dc7f77c14486
+refused	p-9db3df5b00fc593d
 refused	p-9db61b49829f416e
 refused	p-9dcfdc5dc42e599e
 refused	p-9dd25c317a184e1a
@@ -2362,6 +2444,7 @@ refused	p-9e77d6003754c3e3
 refused	p-9e9de9c99379d65e
 refused	p-9eae0ac78d23e82d
 refused	p-9ebdb7cfa24230e3
+refused	p-9ebddca915f71e5d
 refused	p-9ec160122302ba2a
 refused	p-9ed061a707153c3e
 refused	p-9ed6b677b628f0d2
@@ -2377,10 +2460,13 @@ refused	p-9f8cda3c1448213e
 refused	p-9fadf2f86f87344a
 refused	p-9fc4561217b5821e
 refused	p-9fcc5699d24c63fd
+refused	p-9ff712ec3ed1fd2f
 refused	p-a013c9ea8724f05d
+refused	p-a02aa67cc8b79e46
 refused	p-a037c8216cc09d8a
 refused	p-a04f617e7a3074ac
 refused	p-a06230e76a9eb2d4
+refused	p-a06f496b6ecf9c56
 refused	p-a0aab1ea85c4960a
 refused	p-a0aad733b79d404e
 refused	p-a0b3ae48c8d42dfb
@@ -2430,12 +2516,14 @@ refused	p-a3b2d6db0f10eacb
 refused	p-a3b5578b88915acb
 refused	p-a3c94c3c117d7aab
 refused	p-a3cafa9863bb1400
+refused	p-a3ccaae64b7ea0d4
 refused	p-a3d14e689e2aec48
 refused	p-a3e5e8c634b5d059
 refused	p-a3f98b4a3f38c001
 refused	p-a4177cb091afa27d
 refused	p-a423c2d8dfa59aad
 refused	p-a42735e6a99bdd1c
+refused	p-a43ccd80a5980ff4
 refused	p-a43e6d698d5365d5
 refused	p-a450cc565ca069e5
 refused	p-a456aef329c6155f
@@ -2443,6 +2531,7 @@ refused	p-a45fdff39abcb8f2
 refused	p-a46a338560d099c0
 refused	p-a4753239657e0e96
 refused	p-a477fd38d4d68567
+refused	p-a489f6b89d4289eb
 refused	p-a4992f4c887ec212
 refused	p-a4bc1d319e6fde66
 refused	p-a4c0c4c21596d8fb
@@ -2460,6 +2549,7 @@ refused	p-a570f61c701a6975
 refused	p-a57bc03ab2a126f6
 refused	p-a57c69e6a80d26de
 refused	p-a58af95745662082
+refused	p-a5942451c7bf936e
 refused	p-a5a76b27ea806013
 refused	p-a5ac989dedd0af63
 refused	p-a5b778d6949cf090
@@ -2467,6 +2557,7 @@ refused	p-a5bf8210d1e192f2
 refused	p-a5bfa6d16158c935
 refused	p-a5c589848c0090de
 refused	p-a5fb74a16c1e24cf
+refused	p-a60bab76805ce35e
 refused	p-a6127a08a006454f
 refused	p-a632bd5beff35ed6
 refused	p-a63d84666ae03f7d
@@ -2479,6 +2570,7 @@ refused	p-a6df4bc693a63d0a
 refused	p-a72fee363587b03a
 refused	p-a739e011f514c4ff
 refused	p-a7574d544018c8e9
+refused	p-a760bda630691d60
 refused	p-a76b63f46c6f8fc3
 refused	p-a77c57403c0e25e0
 refused	p-a785afc0f52cfc64
@@ -2494,6 +2586,7 @@ refused	p-a8be1382d1cd9d32
 refused	p-a8c1713aa5549662
 refused	p-a8c6c22e4c9b80f6
 refused	p-a8c6dcc0e42a7a9a
+refused	p-a8e1a4c2daaba7a1
 refused	p-a8e5ccac819162f8
 refused	p-a8ebd5a52b05ac44
 refused	p-a8ed97d00cf52075
@@ -2616,6 +2709,7 @@ refused	p-b0e0e8378ff0bce7
 refused	p-b0e72d7652eca0b0
 refused	p-b0e924ada7f2b2a2
 refused	p-b0f255d567385269
+refused	p-b0ffa8cb0ed60c5d
 refused	p-b1330617387d6d55
 refused	p-b13ab6735c7b35b2
 refused	p-b153cb53d269296c
@@ -2653,6 +2747,7 @@ refused	p-b3c6845fff2963fd
 refused	p-b3ec4f0ee0d22ccf
 refused	p-b3f4383c9f589986
 refused	p-b41275a870428b9f
+refused	p-b41d989f28db006b
 refused	p-b42b4920525f7ac5
 refused	p-b44f79719697f7c5
 refused	p-b4511253481c2777
@@ -2715,6 +2810,7 @@ refused	p-b87041d94a441952
 refused	p-b884031456e798cb
 refused	p-b8886a89d5e4cb54
 refused	p-b89553cc6cd9f7dc
+refused	p-b899fefed2f188ee
 refused	p-b8a802448b250e27
 refused	p-b8ab32e719d5f955
 refused	p-b8ae6e3e55160856
@@ -2737,9 +2833,12 @@ refused	p-b9ad450e244f74c4
 refused	p-b9b1f4022de6e923
 refused	p-b9c406b4fe4df499
 refused	p-ba10076178bd3eb5
+refused	p-ba10ec84f3482493
 refused	p-ba11db476fec2062
+refused	p-ba21eeb69a2439f1
 refused	p-ba666b2dfd34044b
 refused	p-ba6741dd67d4dc4b
+refused	p-ba67433a4f7be22c
 refused	p-ba6c644f9b1e9733
 refused	p-ba8d61bfbc5d1168
 refused	p-ba951d3b460a1d32
@@ -2752,6 +2851,8 @@ refused	p-badf0074f3c73af0
 refused	p-baf46ac4315314e5
 refused	p-bb32fec451633d78
 refused	p-bb36b49c04ede50a
+refused	p-bb55ec2f71c3bbce
+refused	p-bb635b92581bc945
 refused	p-bb6917558d811a1a
 refused	p-bb8478b0c0a7429d
 refused	p-bbc6da4904d2beea
@@ -2762,6 +2863,7 @@ refused	p-bc04fe5fe85c541d
 refused	p-bc0ca59853252cdb
 refused	p-bc1e164af02c90ff
 refused	p-bc2077c233c0125b
+refused	p-bc268ef6072bb253
 refused	p-bc2fb32b2f0d9e47
 refused	p-bc32a6e05208c5a9
 refused	p-bc32fc9e436b7806
@@ -2795,6 +2897,7 @@ refused	p-be235e3f7167180e
 refused	p-be39db192559bb48
 refused	p-be538f956645e5f7
 refused	p-be9f9d0d579e4feb
+refused	p-bea1869e5833c738
 refused	p-bea53a54c4bb3cce
 refused	p-bec3551ccd45ef86
 refused	p-becbff00aa3409ab
@@ -2851,6 +2954,7 @@ refused	p-c2246299c3ebe8c8
 refused	p-c236106ead94a015
 refused	p-c25817a42a8c0001
 refused	p-c26f31c231ff6855
+refused	p-c27a7edea1b25fac
 refused	p-c2b32034b1a7ede7
 refused	p-c2d91beb48b4621a
 refused	p-c2fa63ca138797f5
@@ -2864,8 +2968,10 @@ refused	p-c3b25fce236d0419
 refused	p-c3bcb0a56df85904
 refused	p-c3cba2545d860a57
 refused	p-c3d66cbd502faf49
+refused	p-c3e94e56142dae0b
 refused	p-c40228e239d84469
 refused	p-c404b05565a2f0ce
+refused	p-c414d75e1bdb3c07
 refused	p-c41bfb931500374e
 refused	p-c42a5cb0ee537733
 refused	p-c43d1211ee0f2c58
@@ -2890,6 +2996,7 @@ refused	p-c5a31133fd8bbb24
 refused	p-c5aa1182d76270e8
 refused	p-c5da55d947650c41
 refused	p-c5deeafd8aac0d4e
+refused	p-c5e3aa6cfb58ef1d
 refused	p-c5e5cfad08076eb1
 refused	p-c5ee22c099978bf5
 refused	p-c60406cd2f53452c
@@ -2954,9 +3061,11 @@ refused	p-c917ba9b7bfa8b0a
 refused	p-c917baa589f697a5
 refused	p-c91b812af20579ba
 refused	p-c921af31a80ac2bf
+refused	p-c9223e54a381b1be
 refused	p-c9341d0e03f7fd88
 refused	p-c96bf9d7f28adff9
 refused	p-c971346b1da52823
+refused	p-c979217244df2116
 refused	p-c97d56d7a972c8de
 refused	p-c99eb604388f598e
 refused	p-c9aaf436557084c4
@@ -2965,6 +3074,7 @@ refused	p-c9fd8910cb6579a6
 refused	p-ca10abd6f6932ac8
 refused	p-ca263b25dc688b28
 refused	p-ca42910ae5ad7c6a
+refused	p-ca502f9c005fc50f
 refused	p-ca514835860b62c8
 refused	p-ca57b7794440f0cb
 refused	p-ca5d6a05cffe4cf1
@@ -2986,6 +3096,7 @@ refused	p-cb48f34039085019
 refused	p-cb4c813221b850c8
 refused	p-cb55101745712334
 refused	p-cb69878e7117f0cf
+refused	p-cb793f25c8109d51
 refused	p-cb834b349b92ca7c
 refused	p-cb9c2e613ed67d15
 refused	p-cb9c479871557517
@@ -2999,6 +3110,7 @@ refused	p-cbec603a1369080e
 refused	p-cbfc478cdfc6304a
 refused	p-cc3383ea2734a6ea
 refused	p-cc34295223582621
+refused	p-cc558f96267a0cf2
 refused	p-cc61a3840a6a767d
 refused	p-cc85899a8140b7a2
 refused	p-cc93100b665a43a7
@@ -3015,6 +3127,7 @@ refused	p-ccf4b92066dfadc5
 refused	p-ccf705ca15503c82
 refused	p-cd423e17123b836b
 refused	p-cd4f814e7dee8be3
+refused	p-cd6867a68a81475a
 refused	p-cd7217aa39263b64
 refused	p-cd8fd8b92c335b3b
 refused	p-cda8a057103dc487
@@ -3043,6 +3156,7 @@ refused	p-cf4344b33092d409
 refused	p-cf465f53453fc06c
 refused	p-cf4c1b6d194b0cbf
 refused	p-cf5d3c0aab46adeb
+refused	p-cf6223c8a581f9bb
 refused	p-cf7a226ed304e113
 refused	p-cf7dc6b577627f7c
 refused	p-cf7eb2caeab439fd
@@ -3054,6 +3168,7 @@ refused	p-cfc0f960726bf028
 refused	p-cfc8a7a8ab2a7539
 refused	p-cfd0b5087ab1494c
 refused	p-cfefa0b8023bbbcc
+refused	p-cff309f5c78ee1c4
 refused	p-d01ac2bd86198eea
 refused	p-d023f9c0f8a8c7dd
 refused	p-d02a2dbd1c78b551
@@ -3066,6 +3181,7 @@ refused	p-d09b5d875e93248e
 refused	p-d09fca0b0c069123
 refused	p-d0a9f4b64fa18937
 refused	p-d0af08315ad104f6
+refused	p-d0d8d25284b2660f
 refused	p-d109670fd34e0a22
 refused	p-d12ec006f558ed8f
 refused	p-d14cf2023eaa7070
@@ -3100,6 +3216,7 @@ refused	p-d389dbab2ed5e7d9
 refused	p-d38a1dc08009a2d3
 refused	p-d3975e29383ba50e
 refused	p-d3b4baeaad7b5804
+refused	p-d3bef9f419272285
 refused	p-d3cce4854ccae291
 refused	p-d3d6f9a6cd6d4ecb
 refused	p-d3e9a98aa478e4aa
@@ -3109,6 +3226,7 @@ refused	p-d4103caefafdb7b4
 refused	p-d41e403aff3535af
 refused	p-d458d165e0acbc75
 refused	p-d470fa6006054374
+refused	p-d47919a8e50bb57c
 refused	p-d488ba39c89c3210
 refused	p-d48a1f9906ab7e35
 refused	p-d4b9dfddd112c6f5
@@ -3165,6 +3283,7 @@ refused	p-d801af1f01ab841b
 refused	p-d818ea54d3ee2abe
 refused	p-d822cd00e8595982
 refused	p-d823dc5df451feb5
+refused	p-d82d9805ef3d59d9
 refused	p-d84821f23e139989
 refused	p-d849358d4a45c5e9
 refused	p-d84f0928881b18bd
@@ -3224,6 +3343,7 @@ refused	p-db86c24afba5ce30
 refused	p-db91c4d1f06e93b8
 refused	p-dba20ac42912302e
 refused	p-dbab5788177f302c
+refused	p-dbcc428add35466a
 refused	p-dbd5a470ef117c3a
 refused	p-dbd6c9005e2948c5
 refused	p-dbe234119139228a
@@ -3319,6 +3439,7 @@ refused	p-e1bae249ba359f73
 refused	p-e1cbae39f815da6a
 refused	p-e1cd2d45bd6243d5
 refused	p-e1cdae785e6f3325
+refused	p-e1f558bfce197850
 refused	p-e21be63e29e3fab5
 refused	p-e226f075afbc1229
 refused	p-e2509949a2d78ad3
@@ -3347,6 +3468,7 @@ refused	p-e3e85506f4838cc9
 refused	p-e3f09cb85959ecc2
 refused	p-e3f8c8bb5905aa94
 refused	p-e40ebd2ca5cf4596
+refused	p-e434fbcff8b59790
 refused	p-e4386f55c7287595
 refused	p-e44737de2914a88a
 refused	p-e472a449be985616
@@ -3370,6 +3492,7 @@ refused	p-e6296df812f815fb
 refused	p-e63bbc6d5096b102
 refused	p-e6453f1f8767b928
 refused	p-e649379d8d2bc68d
+refused	p-e67efeb10c1c00d9
 refused	p-e6916e28b82e37da
 refused	p-e6ba69eaec5bbcd0
 refused	p-e6cee778b959af9f
@@ -3386,6 +3509,7 @@ refused	p-e79c39816da09cba
 refused	p-e7aa7a5b3d7efeec
 refused	p-e7af0ca96958e8d6
 refused	p-e7cdcd1c5367a4d8
+refused	p-e7e1b5c819674ecb
 refused	p-e7f2c45a39fcc20c
 refused	p-e7f7003967209bd8
 refused	p-e816a3578e4c0fda
@@ -3399,6 +3523,7 @@ refused	p-e8823e60ec82fed3
 refused	p-e883571b7d7b9e5c
 refused	p-e88be7bf8e35470a
 refused	p-e890b193560f89c5
+refused	p-e89ac6ce8dac6108
 refused	p-e8d6e1d7dca61721
 refused	p-e8da8cf5c89c62e8
 refused	p-e8e654c602f78ddf
@@ -3434,6 +3559,7 @@ refused	p-eadf42b678f06d62
 refused	p-eb1b7e2b5420ea17
 refused	p-eb20c863bf81b740
 refused	p-eb2f92aef784934b
+refused	p-eb41e4feb8e6d7e0
 refused	p-eb5db0b29f1d47ca
 refused	p-eb60f093d4b36c53
 refused	p-eb74d710bb035386
@@ -3464,12 +3590,14 @@ refused	p-ece5692b8021bb4b
 refused	p-ed043a867fff9591
 refused	p-ed164f484d0da171
 refused	p-ed1e803cd0d58df6
+refused	p-ed254c09dc9e0cd4
 refused	p-ed2a5a432e7f6e00
 refused	p-ed42735389894c36
 refused	p-ed7d79b6f40c1d18
 refused	p-ed822bd470637917
 refused	p-ed85e85ae3a716b7
 refused	p-ed88ee785a600169
+refused	p-ed905fef3427130b
 refused	p-edae8246af556257
 refused	p-edd09eef4419562c
 refused	p-ee13864efe1b56c2
@@ -3494,6 +3622,7 @@ refused	p-eef53a97cfcded3e
 refused	p-ef10aac31a6db364
 refused	p-ef1e8cc1e48c7dfe
 refused	p-ef2471b442fb43f4
+refused	p-ef252e6039a9efdd
 refused	p-ef526ad48abd194a
 refused	p-ef7b0090636a44ce
 refused	p-ef8a51ce55acbbbb
@@ -3622,11 +3751,13 @@ refused	p-f78c67ecdebb9e9e
 refused	p-f7a229726a3105ae
 refused	p-f7ae36a50e2e3c9a
 refused	p-f7b2693e9ff1f048
+refused	p-f7be850255602433
 refused	p-f7cfa02ae3eda4a2
 refused	p-f7d28c09844dc367
 refused	p-f7d3935218c36662
 refused	p-f7d7a1b7c68327d9
 refused	p-f7dc1a24d7f10f68
+refused	p-f7f017e18a1c0383
 refused	p-f7f37792c46a3ee3
 refused	p-f7f39b184c34f3cc
 refused	p-f7f4aa6a7ed824e6
@@ -3640,6 +3771,7 @@ refused	p-f869a58957b62fd0
 refused	p-f86d6340953482f8
 refused	p-f879ac324b4ae560
 refused	p-f880f16fb88c140f
+refused	p-f8c5b56430c5be41
 refused	p-f8c80bdb2d91c04a
 refused	p-f8d0c6db0c54b8d6
 refused	p-f8e82b66aac525fb
@@ -3663,6 +3795,7 @@ refused	p-f9d2665d1393bff7
 refused	p-f9e30a6c521df247
 refused	p-fa0d3e4cba3bbca6
 refused	p-fa299a2defdc55f1
+refused	p-fa410559ad35de42
 refused	p-fa6730930a685edc
 refused	p-fa698f27bef239b0
 refused	p-fa71b802299526a4
@@ -3682,7 +3815,9 @@ refused	p-fb27f8d24818a6fb
 refused	p-fb489df580e7a714
 refused	p-fb601b1d5048ac43
 refused	p-fb74b57daf14e4c3
+refused	p-fb75fe98d0ee0833
 refused	p-fb76b60d54060d96
+refused	p-fb7ab1338b58bd08
 refused	p-fb7f846ec6feb226
 refused	p-fb8ad0c64adca5a9
 refused	p-fb9c8c2d91922316
@@ -3701,6 +3836,7 @@ refused	p-fc5bad65aba3a71c
 refused	p-fc8c32d3c4b006de
 refused	p-fc90f67502ef7a8c
 refused	p-fc940e83744a09f1
+refused	p-fcb7d2348522571d
 refused	p-fcb8ec9ede050703
 refused	p-fccaca3a13105c5d
 refused	p-fcd104e794757524
@@ -3744,6 +3880,7 @@ refused	p-ff704920a7a03b81
 refused	p-ff72a8f78d8be7e5
 refused	p-ff83fc919d42ea15
 refused	p-ff854ff94c28937b
+refused	p-ff8cd5d7cc611ab8
 refused	p-ff958d71d68f405a
 refused	p-ffa22e185f5df371
 refused	p-ffb7d6103ea3af13
@@ -3789,6 +3926,7 @@ refused	tests/fail/closures_view_kind.kl --target x86_64-linux
 refused	tests/fail/closures_views.kl --target x86_64-linux
 refused	tests/fail/collect_fail.kl --target x86_64-linux
 refused	tests/fail/collect_hidden_fail.kl --target x86_64-linux
+refused	tests/fail/collect_impls_fail.kl --target x86_64-linux
 refused	tests/fail/const_errors.kl --target x86_64-linux
 refused	tests/fail/const_syntax_errors.kl --target x86_64-linux
 refused	tests/fail/control_errors.kl --target x86_64-linux
@@ -3806,6 +3944,7 @@ refused	tests/fail/dyn_closures_calls.kl --target x86_64-linux
 refused	tests/fail/dyn_closures_global.kl --target x86_64-linux
 refused	tests/fail/dyn_coerce.kl --target x86_64-linux
 refused	tests/fail/dyn_generic.kl --target x86_64-linux
+refused	tests/fail/dyn_generic_keep.kl --target x86_64-linux
 refused	tests/fail/dyn_handlers_box.kl --target x86_64-linux
 refused	tests/fail/dyn_handlers_fail.kl --target x86_64-linux
 refused	tests/fail/dyn_impls.kl --target x86_64-linux
@@ -4254,8 +4393,12 @@ refused	tests/fail/vareview_core_gov1.kl --target x86_64-linux
 refused	tests/fail/vareview_core_gov2.kl --target x86_64-linux
 refused	tests/fail/vareview_core_gov3.kl --target x86_64-linux
 refused	tests/fail/vareview_core_gx1.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gx2.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gx3.kl --target x86_64-linux
 refused	tests/fail/vareview_core_gx4.kl --target x86_64-linux
 refused	tests/fail/vareview_core_mx.kl --target x86_64-linux
+refused	tests/fail/vareview_core_op35.kl --target x86_64-linux
+refused	tests/fail/vareview_core_op35b.kl --target x86_64-linux
 refused	tests/fail/vareview_core_op35c.kl --target x86_64-linux
 refused	tests/fail/vareview_core_pf4.kl --target x86_64-linux
 refused	tests/fail/vareview_core_tk1.kl --target x86_64-linux
@@ -4267,7 +4410,9 @@ refused	tests/fail/vareview_core_tk6.kl --target x86_64-linux
 refused	tests/fail/vareview_core_va34a.kl --target x86_64-linux
 refused	tests/fail/vareview_core_va34d.kl --target x86_64-linux
 refused	tests/fail/vareview_core_va34e.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_d01.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_d02.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_d04.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_e01.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_e02.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_e03.kl --target x86_64-linux
@@ -4275,22 +4420,44 @@ refused	tests/fail/vareview_esc_e08.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_e09.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_k01.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_k02.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k03.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k04.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k05.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k07.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_k08.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k09.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k10.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k11.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k12.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_k13.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_k14.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m01.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m02.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_m03.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_m04.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m06.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_m07.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_m11.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_m12.kl --target x86_64-linux
 refused	tests/fail/vareview_esc_t05.kl --target x86_64-linux
 refused	tests/fail/vareview_tools_m1.kl --target x86_64-linux
 refused	tests/fail/vareview_tools_m4.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_m5.kl --target x86_64-linux
 refused	tests/fail/vareview_tools_m6.kl --target x86_64-linux
 refused	tests/fail/vareview_tools_w1.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_w2.kl --target x86_64-linux
 refused	tests/fail/view_storage.kl --target x86_64-linux
 refused	tests/fail/viewadapters_captured.kl --target x86_64-linux
+refused	tests/fail/viewadapters_impls.kl --target x86_64-linux
+refused	tests/fail/viewadapters_keeps.kl --target x86_64-linux
+refused	tests/fail/viewadapters_mixed.kl --target x86_64-linux
 refused	tests/fail/viewadapters_plain.kl --target x86_64-linux
+refused	tests/fail/viewparams_fix_order.kl --target x86_64-linux
+refused	tests/fail/viewparams_impls_fail.kl --target x86_64-linux
+refused	tests/fail/viewparams_inherent_order.kl --target x86_64-linux
+refused	tests/fail/viewparams_owner_impl_through_fn.kl --target x86_64-linux
+refused	tests/fail/viewparams_ptr_to_bad.kl --target x86_64-linux
+refused	tests/fail/viewparams_why_fail.kl --target x86_64-linux
 refused	tests/fail/viewstructs_closures_fnmut.kl --target x86_64-linux
 refused	tests/fail/viewstructs_closures_q59.kl --target x86_64-linux
 refused	tests/fail/viewstructs_const_q58.kl --target x86_64-linux
