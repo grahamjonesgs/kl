@@ -2397,3 +2397,49 @@ IR or executables. Branch `sh3e2-fix` from 28f9687.
   - `include_str` in place of the pin;
   - the process library's `env`/`spawn` (§1h item 47, renumbered from 45 at the SH2c2b merge);
   - the board run of klk build (the board's clang, the bare-metal kit).
+
+## 28. SH4b1 as built: the machine's lowering (2026-12-14)
+
+Branch `sh4b`, from main d1669b5. klk only; klc untouched. The design is
+~/.cache/kl-sh4-tmp/sh4-design.md Part 2 and its Revision 1 (§2.4 row SH4b1). This step gates on
+klc's D dumps alone (the checker still refuses these programs as `check SH4b`).
+
+- **klk/machine.kl** (new, ~240 lines): lower.rs's `handler_body_name`, `every_dispatcher` (both
+  forms: bare metal's `@kl_irq_body_0` counting ticks, and the hosted tables for
+  `kl_every_start_several`), `trampoline` (the `module asm` lines), the trampolines' declarations and
+  `@llvm.used` (`trampolines`), and `start_handlers`. Debug information stays SH3f's.
+- **lower.kl:**
+  - handler bodies: `function` names a handler's function by `handler_body_name`, not internal,
+    and writes a level-triggered source's acknowledge (a whole `reg_store`) before the body;
+  - `lower` writes the trampolines after the globals, the dispatcher after the functions, and
+    `start_handlers` in `@main`'s entry; `pending main` and `pending F sh4b-handler` are gone;
+  - the expression arms: `RegRead`, `RegWrite`, `RegCompound` (`ex_reg`, then `reg_emit`),
+    `RegWait` (`reg_wait`), `WaitShared` and `WaitPoll`, `IrqDisable` and `IrqRestore` (`critical`),
+    `Atomic` (`ex_atomic`, then `atomic_emit`, `atomic_cas`, `atomic_bool_nand`), intrinsic calls
+    (`intrinsic`, then `intrinsic_emit`), and `diverging`'s operands for these nodes;
+  - `mmio_load`, `mmio_store`, `reg_value`, `reg_store`, `reg_base`, `shadow_lock`/`unlock`,
+    `as_i64`, `int_bits` and `reg_name_const`, as lower.rs has them;
+  - `lower` takes the mmio mode (`klk stage lower` from the dump's header, `klk build` from
+    `--mmio` or the target's default).
+- **Decisions (decided by Claude, for Graham to review):**
+  - **B1, the mmio mode at bare metal is `direct` by target.** klc's raw dump header prints `mmio
+    mock` for `Mmio::Direct` (dump_hir.rs prints only linux or mock), so `lower` takes `direct` from
+    `--target klausscpu-none` and ignores the header there. klk build already refuses `--mmio` at bare
+    metal, as klc does.
+  - **B2, a `-> !` intrinsic is called as a function, as klc does** (`expr_inner`'s never-returning
+    call arm has no intrinsic case). lib/cpu.kl and lib/atomic.kl declare none, so this is never
+    reached.
+  - **B3, stages.py: a pending handler excuses its body's symbol.** A handler is now lowered, so it
+    pends only for another step's reason (a `dyn` in an `every` body: tests/run/dyn_every.kl). Its
+    body's symbol (`@kl_irq_body_N[.K]` or `@kl_every_body[.K]`, from the dump's `handler` lines and
+    target, `dump_info`'s `bodies`) is then excused, both where klk's trampolines, `@llvm.used` or
+    `@main` use it and where klc defines it.
+  - **B4, frames.** The checker's path (frames.py's `PATH`) is unchanged, since check.kl is
+    untouched. On the lowering's recursion, `ex_call` grew from 248 to 280 B. That is one `Val`
+    temporary for the intrinsic call made through `Outlined`; calling `intrinsic` directly cost 440 B,
+    because LLVM inlined its argument loop. The new nodes' entry frames are on the path only at those
+    nodes: `ex_wait` 552, `ex_reg` 160, `ex_atomic` 360 and `ex_irq` 264 B. Their emission is outlined:
+    `reg_emit` 888, `atomic_emit` 3,544, `intrinsic_emit` 2,200 and `reg_wait` 2,136 B, which are
+    leaves except `reg_wait`, whose `else` block recurses.
+- **Left as they were (later steps'):** `dumphir.kl`'s `?` for `Atomic` and the bridge's
+  `unported_irq` (SH4b4/5); `pending … sh4b-dyn`, `shim` and `helper` (SH4b2).
