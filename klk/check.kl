@@ -9492,10 +9492,14 @@ impl Ck {
                     if (nn == "len" || nn == "cap") && lc {
                         d = d.note(None, format("`.", nn, "` is a built-in field, written without `()`"));
                     }
-                    if let hir.ExprKind.Field(_, _) = self.kind_of(f) {
-                        if self.iterator_named(nn[..]) {
-                            // (IB17's note: iterators, d's.)
-                            self.pending("d");
+                    // A field named like one of `Iterator`'s methods on an
+                    // iterator (IB17's trap).
+                    if let hir.ExprKind.Field(fb, _) = self.kind_of(f) {
+                        let fbt = self.ty_of(fb);
+                        if self.iterator_named(nn[..]) && self.g.tys.is_iterator(fbt) {
+                            let ty = self.show(fbt);
+                            d = d.note(None, format("`", nn, "` is a field of `", ty, "`, which comes before `Iterator.", nn, "`: a struct's field is found before a trait's method"))
+                                .help(format("call the method as `Iterator.", nn, "(x)`, or rename the field"));
                         }
                     }
                 }
@@ -9676,6 +9680,15 @@ impl Ck {
             // `prices.into_iter()` with `prices` unknown.)
             if str_in(D_METHODS[..], mname[..]) && dt != types.ERROR {
                 return self.pend_args("d", args, span);
+            }
+            // collect.rs's `not_double_ended` (SH2d2's, d's) for the rest
+            // of E's `DoubleEndedIterator` methods, on an iterator.
+            if (mname == "nth_back" || mname == "rfind" || mname == "rfold") && dt != types.ERROR && !self.g.tys.is_flexible(dt) {
+                if let Some(it) = self.g.tys.traits.lang.iterator {
+                    if self.has_trait(dt, it, true) {
+                        return self.pend_args("d", args, span);
+                    }
+                }
             }
         }
         let cspan = match qc {
@@ -17449,10 +17462,12 @@ impl Ck {
                     views = true;
                 }
             }
-            if !views {
+            // (A wrong argument count: as any trait method's, klc's
+            // order: the count is checked before collect.rs.)
+            if !views && self.g.funcs[fid].params.len - 1 == args.len {
                 return self.pend_args("d", args, span);
             }
-            views_collect = tmname == "collect";
+            views_collect = views && tmname == "collect";
         }
         let var_self = (l.iterator == Some(t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (l.double_ended == Some(t) && (tmname == "nth_back" || tmname == "rfind"));
         if t == types.DROP {
