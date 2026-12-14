@@ -3521,3 +3521,74 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
   first (likely to ~120 MB), then measuring. **Not decided here: S3 goes back to Graham at SH4-4,
   before SH4-5.** (The checked klk's 3.47 GB is the PC variant's only, within fixedpoint.sh's
   8 GB `ulimit -v`.)
+
+## 34. SH4-4 as built: klk's memory on its own source, 216 → 110 MB (2026-12-14)
+
+Branch `sh4-4` (from sh4-0 01b2b33). The SH4 design's §1.6 and Revision 1 MAJOR 2 (S3): the PC proxy
+was 215–222 MB (§33), past option (A)'s 130 MB trigger, so (A) before the board run. klc unchanged;
+check.kl unchanged (no oracle owed).
+
+- **Measured first** (`KLK_PHASES=1`, new: each phase's end, the clock and VmRSS/VmHWM on stderr;
+  ~/.cache/kl-sh44-tmp/rss.sh for the timeline), `klk build --trust --pinned --emit-ll klk/main.kl`,
+  x86_64-linux (klausscpu-linux within 1–2 MB):
+
+  | phase ends | ms | RSS | peak so far |
+  |---|---|---|---|
+  | read the sources | 0 | 4 MB | 4 MB |
+  | parse (tokens, AST, sources) | 91 | 61 | 61 |
+  | merge, collect | 151 | 67 | 67 |
+  | check (the AST still held: ~41 MB) | 340 | 111 | 111 |
+  | bridge (transient +7) | 385 | 78 | 118 |
+  | drops, mono | 794 | 79 | 118 |
+  | lowering: the functions' text, `funcs` | +400 | 147 | 147 |
+  | lowering: the module, `head + funcs` copied whole | +80 | 216 | **216** |
+  | written | 1,293 | 54 | 216 |
+
+  So the peak was the IR (`funcs`, ~60 MB, then a second copy in the module's one `String`), and
+  the front end's own peak 111–118 MB, at the end of checking and in the bridge. Revision 1's
+  premise (the front end is the peak) held while 37% of the bodies pended; now the IR is.
+- **Lever 1, the IR streamed (lower.kl `lower_ir`, `Ir`; build.kl; pipeline.kl).** The functions'
+  text goes to a spill file in ~1 MB pieces (whole functions) as it is made; the lazy types' scan
+  (`Trie.scan`) reads the file back a run of whole lines at a time (a type's name holds no line end,
+  so the matches are klc's); `Ir.write_to` writes head, the file's bytes, tail. The spill sits beside
+  the output (`OUT.klk-funcs`, on the board the SD card, not a tmpfs in RAM) where a file can be
+  made there, else in a temporary directory (`-o -`, `-o /dev/null`, `klk test`), and is removed on
+  every exit klk takes (a kill or SIGPIPE leaves it, as clang's temporaries). `build.link` takes the
+  `Ir` and asks it `uses_double`/`uses_atomics` (scanned per piece) instead of searching one string.
+  `klk stage lower` keeps everything in memory (`lower`, as before). Peak 216 → 118 MB.
+- **Lever 2, the AST freed after checking** (pipeline.kl, before the handlers' rules and the
+  bridge): nothing later reads `Names.tree` (indexing is bounds-checked, so a reader would panic;
+  the corpus gates found none). It frees ~41 MB before the bridge's records stack on it. Peak
+  118 → 110 MB, now the checker's own end (HIR, types and the AST together).
+- **Not done (the target is met):** tokens and source copies after parsing (a few MB: the sources
+  are ~3 MB, held in `Source` and again in `Program.texts`), each function's AST body dropped once
+  checked (the arenas are shared lists; the reachable ~41 MB would come off the 110), narrower ids
+  and spans. Option (A)'s aim of ≤ 90 MB needs the body-dropping one; the margin to the 115 MB
+  ceiling is 5 MB at x86_64-linux and 3 MB at klausscpu-linux, so SH4b's expected ~9% would pass
+  it: the next lever, if then needed, is that one.
+
+| (PC; same machine, same load) | before (01b2b33) | after |
+|---|---|---|
+| `klk build --emit-ll` klk/main.kl, x86_64-linux | 1.25 s, 216 MB | 1.23 s, **110 MB** |
+| the same, klausscpu-linux | 1.22 s, 217 MB | 1.22 s, **112 MB** |
+| `klk build` (clang -O2 included), x86_64-linux | 34.4 s, 216 MB | 34.1 s, **111 MB** (65 MB held during clang) |
+| klk's `--dump-at B/C/D` (fixedpoint.sh) | 117 MB | 110 MB |
+| klc `build --emit-ll`, for scale | 3.0 s, 436 MB | |
+
+  Speed: unchanged within noise (the spill's write and read-back on the PC's page cache cost
+  nothing measurable); klk to IR is ~2.4× faster than klc and uses a quarter of its memory.
+- **Gate (sh4-4, this commit's tree, klc-main-4051083):**
+  - `fixedpoint.sh --all`: holds. s2 111/112 MB at x86_64/klausscpu, s3 the same; comparisons 1–3,
+    checked (0 outstanding), -O0, test, dumps all identical.
+  - `stages.py build --exe --bparts --every 16`: byte-identical IR 190, differ 0, B parts differ 0,
+    refused 31, failed 0; executables identical 185, differ 0 (as 01b2b33's sample).
+  - `stages.py lower --every 16`: 222 compared, byte-identical 222.
+  - `stages.py test`: 52 the same, differ 0 (the link path through `Ir`, spilled to a temporary
+    directory); keepgoing 4 runs, 0 wrong; `klc test klk/main.kl` 25 passed.
+  - frames.py: the checking path's frames unchanged (`Ck.expr` … `Ck.stmt`).
+  - `-o /dev/null`, `-o -` (identical to klc's IR) and an unwritable `-o` checked by hand; no
+    spill left behind.
+- **Found for SH4-5:** `klc build --target klausscpu-linux klk/main.kl` fails to link (ld.lld:
+  "InputSection too large for range extension thunk", from KlaussCPU's clang), and klk's the same.
+  §1.7's step 1 (klk cross-built for the board) needs that fixed in the klausscpu toolchain first;
+  the IR at klausscpu-linux is unaffected (comparison 1 holds).
