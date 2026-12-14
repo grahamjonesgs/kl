@@ -3827,3 +3827,10 @@ sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for 
   dyn_generic_keep: SH5b's callonly.rs obligations, so mono's "klc bug: a `box` holds a view";
   lt2u_fr1_t12_enum_cons: lt2u.rs's), 42 `pends` → the same as klc and 7 `stderr` → the same.
   The rest of the rewrite (pends gone) is SH2d's.
+- **Gates** (klk from 0077b4e; klk's source is unchanged after it; klc-main-4051083): full oracle
+  `--coverage-exit`, exit 0: 59,064 comparisons, 0 differ; hir 919,986 functions the same, 0 pending
+  wrongly, 138 pending (d); the pend baseline rewritten: 0 lines added, 45 removed (SH4b3's dyn d
+  pends). `stages.py fail`: 4468 jobs, 0 new, 0 no longer seen, 0 wrong. `fixedpoint.sh --quick
+  --dumps` and `--all` hold (comparisons 1–3, --checked with 0 allocations outstanding, -O0, test,
+  dumps B/C/D). `build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ,
+  B parts 0 differ. keepgoing: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
