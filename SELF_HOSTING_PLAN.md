@@ -4903,4 +4903,14 @@ The SH5f1 built review (~/.cache/kl-sh5f1-review/review.md): APPROVE, 0 BLOCKER,
   docs; 3 `front()`'s recursive_views pend names the first pending item's step (commented); 4 the
   runtime's text read once (`front()` hands it back); 5 the `sh5-r9` decision marked in §42.1.
 
-Gates (klk15, klc-sh5f1b): GATES
+Gates (klk15, klc-sh5f1b):
+- `stages.py fail`: 4,576 jobs, 0 wrong, 0 new, 0 no longer seen (every `builds` job's fresh dump
+  checked: none in a ported pass, none with `f8_fn`). On the review's mutants' new builds: m07 42
+  WRONG, m10 6, m13 3.
+- views form (cache klc-sh5a1-6000692): exit 0, 43,140 jobs expected; records `f8`, `f8_fn`,
+  `closures` equal 38,561; `r9_walk`, `f8walk` equal 38,561, `recursive_views` 43,085.
+- drops form, every 3rd program, seeds 1, 2: 1,698 jobs, 0 differ (pending sh5-f8 83, sh5-own 58,
+  sh5-r9 16); on the R9 programs (the review's r9files.txt, 49) and the two new tests/run files: 51
+  jobs, 0 differ.
+- `stages.py build --every 16`: 319 jobs, 206 byte-identical, 0 differ, B parts 0 differ, klk failed 0.
+- `fixedpoint.sh --quick --dumps`: holds. `klc test klk/main.kl`: 25 passed.
