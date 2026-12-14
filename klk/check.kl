@@ -755,7 +755,27 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.handlers();
     ck.assoc_values();
     ck.closure_bodies();
+    move_notes(&ck);
     ck
+}
+
+/// driver.rs `move_notes` (milestone J, plan §30.3): in a statement where
+/// `move` is an ordinary name (`Module.move_names`: the statement, the
+/// name's declaration), the first error says why `move |` isn't a closure.
+/// (klc adds it after `check`; here it is the checker's last step, before
+/// any caller reads the list. SH2d's gate, a mutant of
+/// tests/run/closures_shadow_bool.kl.)
+fn move_notes(ck: *Ck) {
+    for mv in ck.g.m.move_names.iter() {
+        let lo = mv.a.lo;
+        let hi = mv.a.hi;
+        for d in ck.diags.list.iter_mut() {
+            if !d.warning && d.span.lo >= lo && d.span.lo <= hi {
+                d.notes.push(diag.Note { span: Some(mv.b), msg: format("`move` is an ordinary name in this file, because it is declared (or brought in) here, so `move |` isn't a closure: rename it to write `move` closures") });
+                break;
+            }
+        }
+    }
 }
 
 /// What the names step's constant evaluations (`len_hook`) leave for the
