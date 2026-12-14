@@ -2443,3 +2443,35 @@ klc's D dumps alone (the checker still refuses these programs as `check SH4b`).
     leaves except `reg_wait`, whose `else` block recurses.
 - **Left as they were (later steps'):** `dumphir.kl`'s `?` for `Atomic` and the bridge's
   `unported_irq` (SH4b4/5); `pending … sh4b-dyn`, `shim` and `helper` (SH4b2).
+
+## 29. SH4b2 as built: `dyn` in mono and lowering (2026-12-14)
+
+Same branch `sh4b`, after SH4b1. klk only; klc untouched. The design is §2.4 row SH4b2. Like SH4b1,
+it gates on klc's C and D dumps alone; the checker still refuses `dyn` programs (SH4b3).
+
+- **klk/dynobj.kl** (new): dynobj.rs's `Slot`, `slots` and `slot_map`. They are the parts mono and
+  the lowering read. The rest of dynobj.rs is the checker's, SH4b3.
+- **mono.kl** (mono_dyn.rs; mono_traits.rs's `dyn_forward` and `fn_call`'s `DynPtr` arm; check.rs's
+  `name_dyn_enums`):
+  - `dyn_nodes`, which runs after `helper_impls` on each node, as klc does;
+  - `no_view_boxed` (invariant 3), with lt2u.rs `lib_template` and plainargs.rs `identity`'s library
+    test;
+  - `vtable`, `call_slot`, `fill`, `fn_slot` and `vtable_names`;
+  - `dyn_forward` and `fn_call_dyn`;
+  - the printed trait object's slot in `helper_impls`;
+  - `name_dyn_enums` after `instantiate`;
+  - `reached`'s vtable roots (`slot_funcs`);
+  - the vtables' part of `unique_symbols` (`vtable_symbols`).
+  - `pending program sh4b-dyn` is gone.
+- **lower.kl** (lower/dyn_.rs, print.rs's `print_dyn` and `dyn_fmt_slot`, the `vt_todo` drain):
+  - `unsize` and `dyn_call`, both outlined;
+  - `vtable_ref`, `vtable_def`, `shim`, `slot_filled` and `print_dyn`;
+  - klc's internal errors (`bugs`), printed with exit 70.
+  - `pending shim`, `pending helper … sh4b-dyn` and `pending F sh4b-dyn` are gone. No `pending` of
+    any kind is left in the lowering.
+- **Kl limits met:** no `|` binding (§1h 24, `Forward`/`ForwardOnce`), `null` as a name (§1h 40),
+  and a struct literal's address (`&IdPair { … }`, which must be bound first). All were known; none
+  is new.
+- **Frames:** the checker's are unchanged. In the lowering, `ex_unsize` is 160 B, and `unsize` (728)
+  and `dyn_call` (1,816) are reached through `Outlined`. `dyn_call` recurses through its arguments,
+  so a chain of `dyn` calls nested in arguments holds 1,816 B per level. Mono's walk is iterative.
