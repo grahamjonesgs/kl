@@ -1282,7 +1282,11 @@ def views_form(a):
 
 
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
-KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'contexts'}
+KLK_CHECK_PASSES = {'check', 'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'contexts'}
+# check.rs's parts between hooks A and B that klk runs since SH5b-1
+# (pipeline.kl `checked_parts`), except where a function pends: then klk
+# pends them (`pending check sh5b-skipped`).
+SH5B_PASSES = {'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed'}
 
 
 def skip_test(sec, raw, which):
@@ -1428,7 +1432,12 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         if why == '?':
             res['fail'].append(f'klk pends pass {p} twice')
         elif p in KLK_CHECK_PASSES:
-            if p not in ('linux', 'contexts'):
+            if p in SH5B_PASSES:
+                if 'pending check sh5b-skipped ' not in so:
+                    res['fail'].append(f'klk pends pass {p} ({why}), which it runs where no function pends')
+                else:
+                    pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
+            elif p not in ('linux', 'contexts'):
                 res['fail'].append(f'klk pends its own pass {p} ({why}): only linux and contexts skip pending items')
         elif p not in PASSES:
             res['fail'].append(f'klk pends an unknown pass {p}')
@@ -1500,8 +1509,10 @@ def verdict_one(a, raw, r, fmap, table, tmp):
                     res['fail'].append(f'klc warning {p} {lo} {hi} {msg!r}: klk doesn\'t pend pass {p}')
             elif kp == 'not-run':
                 c[f'diag pending {g} (klk check stops at B)'] += 1
-            elif kp[4:] == 'a1' or kp[4:] == g:
-                c[f'diag pending {g}' + ('' if kp[4:] == g else ' (klk: a1)')] += 1
+            elif kp[4:] == g or (kp[4:] == 'base' and PASSES.get(p) == 'site'):
+                # (A pass whose diagnostics' groups are their sites': klk
+                # runs none of the graph's passes until SH5a2, `base`.)
+                c[f'diag pending {g}' + ('' if kp[4:] == g else ' (klk: base)')] += 1
             else:
                 res['fail'].append(f'klc {p} {lo} {hi} {msg!r} is {g}\'s, but klk pends pass {p} on {kp[4:]}')
     if rc == 0:

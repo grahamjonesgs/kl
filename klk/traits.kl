@@ -1977,7 +1977,7 @@ fn impl_assoc(g: *Names, diags: *Diags) {
                         // (A value meeting its bound by one of E's rules:
                         // V-a's obligation, `rule_use`: SH5's flag.)
                         if r.is_ok() {
-                            g.rule_uses(hits[..]);
+                            g.rule_uses(hits[..], at_te);
                         }
                         if r.is_err() {
                             let tname = g.trait_name(tid);

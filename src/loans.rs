@@ -24,7 +24,13 @@ const MAX_PROJ: usize = 8;
 
 type LoanId = u32;
 
-/// An error, the loan it is about, and how telling it is.
+/// An error's loan when it is about none (`HeldUnknown`'s, a store or a
+/// flow with no loan of its own): not an index into `Loans.loans`, so the
+/// rules between errors that compare loans don't apply to it (KF5: it was
+/// 0, a loan of the function's or, with none, an index out of bounds).
+const NO_LOAN: LoanId = LoanId::MAX;
+
+/// An error, the loan it is about (or `NO_LOAN`), and how telling it is.
 type Found = (Diag, LoanId, u8);
 
 struct Loan {
@@ -626,16 +632,18 @@ impl<'a> Loans<'a> {
         // the most telling of them. (`j` hides `k`; `before`: `j` comes
         // first.)
         let hides = |(dj, lj, pj): &Found, (dk, lk, pk): &Found, before: bool| {
-            let same = lj == lk && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && before));
+            // (Errors about no loan aren't about the same one: KF5.)
+            let one = lj == lk && *lj != NO_LOAN;
+            let same = one && dj.span.lo <= dk.span.hi && dk.span.lo <= dj.span.hi && (pj > pk || (pj == pk && before));
             // Two views that conflict with each other (`swap(&x, &x)`).
-            let mutual = before && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
+            let mutual = before && *lj != NO_LOAN && *lk != NO_LOAN && dj.span == self.site_span(*lk) && dk.span == self.site_span(*lj);
             // One message per place: the most telling.
             let here = dj.span == dk.span && (pj > pk || (pj == pk && before));
             // A view across several calls: the first.
-            let calls = *pj == 6 && *pk == 6 && lj == lk && before;
+            let calls = *pj == 6 && *pk == 6 && one && before;
             // A drop's conflict with a loan already reported
             // (milestone A, AD15), or reported at another drop.
-            let dropped = *pk == 0 && lj == lk && (*pj != 0 || before);
+            let dropped = *pk == 0 && one && (*pj != 0 || before);
             same || mutual || here || calls || dropped
         };
         let hiders: Vec<Vec<usize>> = (0..found.len()).map(|k| (0..found.len()).filter(|&j| hides(&found[j], &found[k], j < k)).collect()).collect();
@@ -676,6 +684,10 @@ impl<'a> Loans<'a> {
         // that loan views: say what it is.)
         let flowed = std::mem::take(&mut *self.flowed.borrow_mut());
         out.extend(found.into_iter().zip(keep).filter(|(_, k)| *k).map(|((d, l, _), _)| {
+            // (An error about no loan went by no flow: KF5.)
+            if l == NO_LOAN {
+                return d;
+            }
             let ln = &self.loans[l as usize];
             if flowed.is_empty() || flowed.contains_key(&l) || !self.cfg.elem_sites.contains(&ln.site) || !self.ancestors_of(l).iter().any(|a| flowed.contains_key(a)) {
                 // (Milestone LT1+, T6: where an error's loan went by a flow.)
@@ -1169,7 +1181,7 @@ impl<'a> Loans<'a> {
                 if cfg!(debug_assertions) {
                     d = d.note(None, "(a klc bug in this debug build: every view of a view struct should have its held loans, plan §37.4.2)");
                 }
-                errs.push((d, 0, 4));
+                errs.push((d, NO_LOAN, 4));
             }
             // (Milestone LT1b-2, R1: a split by-value parameter's
             // placeholders, one per lifetime, in place of its own loan:
@@ -1507,7 +1519,7 @@ impl<'a> Loans<'a> {
         }
         let what = callee.map_or_else(|| "this call".to_string(), |c| format!("`{c}`"));
         if unknown && !f_loans.is_empty() {
-            let l = f_loans.iter().next().copied().unwrap_or(0);
+            let l = f_loans.iter().next().copied().unwrap_or(NO_LOAN);
             return Some((
                 {
                     let d = Diag::error(span, format!("{what} stores views where klc can't tell where they would be kept"))
@@ -1526,7 +1538,7 @@ impl<'a> Loans<'a> {
             return None;
         }
         if !self.plain_fn() {
-            let l = f_loans.iter().next().copied().unwrap_or(0);
+            let l = f_loans.iter().next().copied().unwrap_or(NO_LOAN);
             return Some((
                 Diag::error(span, format!("{what} stores views into what this function's parameter points to, which its callers can't see here"))
                     .note(None, "only a plain function may store into its parameters' targets (not a closure, a trait's method or an exported function): its direct callers follow the store (plan §38.35, F5)"),
@@ -1672,7 +1684,7 @@ impl<'a> Loans<'a> {
                 Some(t) => format!("`{t}`"),
                 None => "this view".to_string(),
             };
-            let l = nl.iter().next().copied().unwrap_or(0);
+            let l = nl.iter().next().copied().unwrap_or(NO_LOAN);
             return Some((
                 Diag::error(span, format!("can't store {what} in `{dest}` through `{holder}`: through a view, a `{ty}` may only take static values"))
                     .note(None, format!("the views `{dest}` holds are what whoever lent `{holder}` knows of; a view stored through `{holder}` would outlive what it views without them knowing (a setter's value must live as long as what it is stored in: name its lifetime as the owner's, `x: S<'a>`)"))
@@ -1730,7 +1742,7 @@ impl<'a> Loans<'a> {
         } else {
             format!("`{dest}` would view what isn't `{holder}`'s, but whoever lent `{holder}` only knows the loans `{holder}` carries")
         };
-        let l = nl.iter().next().copied().unwrap_or(0);
+        let l = nl.iter().next().copied().unwrap_or(NO_LOAN);
         Some((
             {
                 let d = Diag::error(span, format!("can't store {what} in `{dest}`: through `{holder}`, a `{ty}` may only take views of what it holds")).note(None, note);
