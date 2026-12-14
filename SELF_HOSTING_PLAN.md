@@ -4831,15 +4831,16 @@ SH2d3, KF5 and KF6); klk (klk13) built by it.
 
 - **views form** (`stages.py views`, extended here: it also compares klk's B dump's `f8 ...` and `f8_fn`
   lines and the `admitted` line's `closures`/`closure_structs` with klc's, a failure where they
-  differ): on the shared cache klc-sh5a1-47eeffa, 43,133 jobs expected, all judged (43,076 programs,
-  48 `--test`, 3 unread, 1 bare-metal `--lib`, 1 exempt, 3 listed twice, 1 below); records `f8`,
-  `f8_fn` and `closures` equal 38,552 (every program both reach B), 0 differ; 4,524 where klk refuses
-  before B (its pends; 4,357 before the merge, when 163 more were klc refusing before B in J's and
-  V-a's passes, which klk now runs). Passes: `recursive_views`, `linux`, `expansion` equal 43,076;
-  `r9_walk` and `f8walk` equal 38,552 each, pending (lt2, lt1p) 4,524. One harness failure, not this
-  step's: the cache's klc (47eeffa, before KF5) panics in loans.rs on KF5's new test
-  tests/fail/held_unknown_no_loan.kl (KF5's fix); the cache needs the job (or an exemption).
-  Before the merge (klk11, klc-sh5f1): 0 failures, on this cache and on klc-1e83198-r2.
+  differ), on the shared cache klc-sh5a1-6000692 (main 132c2a1 merged into sh5a1: KF5 and KF6 in;
+  r5.kl's sh5-exempt entry removed, as sh5a1 did; `--klc-src` not needed, this tree's `src/` being
+  6000692's): exit 0, 0 failures. 43,133 jobs expected, all judged (43,078 programs, 48 `--test`, 3
+  unread, 1 bare-metal `--lib`, 3 listed twice); records `f8`, `f8_fn` and `closures` equal 38,554
+  (every program both reach B), 0 differ; 4,524 where klk refuses before B (its pends; 4,357 before
+  the merge, when 163 more were klc refusing before B in J's and V-a's passes, which klk now runs).
+  Passes: `recursive_views`, `linux`, `expansion` equal 43,078; `r9_walk` and `f8walk` equal 38,554
+  each, pending (lt2, lt1p) 4,524. (On the older cache klc-sh5a1-47eeffa, before KF5: one harness
+  failure, its klc's panic on KF5's held_unknown_no_loan.kl; and before the merge, klk11 on
+  klc-sh5f1, 0 failures on that cache and on klc-1e83198-r2.)
 - **build** (`stages.py build --every 1 --guide`): 6,219 jobs; byte-identical IR 4,057, 0 differ, B
   parts 0 differ, klk failed 0; refused 243 (first reasons: drops sh5-f8 129, drops sh5-own 96,
   check sh5b-skipped 18). Before this step: 4,012 identical, 288 refused (sh5-r9 45 among them):
@@ -4856,11 +4857,10 @@ SH2d3, KF5 and KF6); klk (klk13) built by it.
   `builds`), two (6 jobs, `stderr`: lt1p_s24, lt1pc_br_l03) where klk renders f8walk's error but not
   own.rs's second, and main's KF5 test held_unknown_no_loan (3 jobs, `builds`: loans.rs's, not in
   main's baseline). Baseline rewritten (2,405 entries), decided by Claude, for Graham to review.
-- **verdict form** (`--klc-src`: the cache's klc's sources, 47eeffa's `src/`; with this tree's,
-  KF5's moved loans.rs lines map 4,037 cached sites to the wrong functions): 43,128 programs, no
-  UNSOUND; `klk check` refuses 4,322 programs klc refuses (4,309 in sh5a0's run of 43,116:
-  recursive_views'); diag equal 8,939, text-differ 4 (sh5a0's). The one harness failure is the
-  views form's (held_unknown_no_loan, the cache's klc).
+- **verdict form**, on klc-sh5a1-6000692: exit 0, no UNSOUND, no harness failure; 43,130 programs;
+  `klk check` refuses 4,322 programs klc refuses (4,309 in sh5a0's run of 43,116: recursive_views');
+  diag equal 8,939, text-differ 4 (sh5a0's). (On klc-sh5a1-47eeffa it needed `--klc-src` at 47eeffa's
+  `src/`: with this tree's, KF5's moved loans.rs lines map 4,037 cached sites to the wrong functions.)
 - `fixedpoint.sh --quick --dumps`: holds (B, C, D identical). keepgoing: 7 runs, 0 wrong.
   `klc test klk/main.kl`: 25 passed.
 - **frames.py**: the recursive checking path 29,768 B, as before (the records are off it, §42.1);
