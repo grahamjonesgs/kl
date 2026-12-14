@@ -723,6 +723,13 @@ struct Outlined {
     match_end: fn(*Lw, i64) -> Val,
     arm_enter: fn(*Lw, i64, i64),
     arm_store: fn(*Lw, i64, Val),
+    /// The machine's emission after the operands (SH4b1): `ex_call` and
+    /// `ex_atomic` are on the recursion's path.
+    intrinsic: fn(*Lw, i64, List) -> Val,
+    intrinsic_emit: fn(*Lw, i64, List, [dyn]String) -> Val,
+    atomic_emit: fn(*Lw, i64, String, [dyn]String) -> Val,
+    reg_wait: fn(*Lw, i64, i64, Span) -> Val,
+    reg_emit: fn(*Lw, i64, Val) -> Val,
 }
 
 /// match_scrut's answer: the scrutinee's value, and the match state it
@@ -1339,6 +1346,11 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> Str
             match_end: Lw.match_end,
             arm_enter: Lw.arm_enter,
             arm_store: Lw.arm_store,
+            intrinsic: Lw.intrinsic,
+            intrinsic_emit: Lw.intrinsic_emit,
+            atomic_emit: Lw.atomic_emit,
+            reg_wait: Lw.reg_wait,
+            reg_emit: Lw.reg_emit,
         },
         p: p,
         src: src,
@@ -3100,7 +3112,10 @@ impl Lw {
         match e.kind {
             ExprKind.WaitShared(c) => self.wait_shared(c),
             ExprKind.WaitPoll(c) => self.wait_poll(c),
-            ExprKind.RegWait(w) => self.reg_wait(w, e.ty, e.span),
+            ExprKind.RegWait(w) => {
+                let f = self.o.reg_wait;
+                f(self, w, e.ty, e.span)
+            }
             _ => Val.None,
         }
     }
@@ -3150,7 +3165,20 @@ impl Lw {
         Val.None
     }
 
+    /// A register read, write or `op=`: the operand, then `reg_emit`
+    /// (outlined: this is on the recursion's path).
     fn ex_reg(var self, id: i64) -> Val {
+        var v = Val.None;
+        match self.x(id).kind {
+            ExprKind.RegWrite(_, x) => v = self.expr(x),
+            ExprKind.RegCompound(_, _, x) => v = self.expr(x),
+            _ => {}
+        }
+        let f = self.o.reg_emit;
+        f(self, id, v)
+    }
+
+    fn reg_emit(var self, id: i64, x: Val) -> Val {
         let e = self.x(id);
         match e.kind {
             ExprKind.RegRead(acc) => {
@@ -3158,7 +3186,6 @@ impl Lw {
                 Val.S(self.reg_value(acc, base, false))
             }
             ExprKind.RegWrite(acc, v) => {
-                let x = self.expr(v);
                 if self.f.terminated {
                     return Val.None;
                 }
@@ -3174,11 +3201,10 @@ impl Lw {
                 Val.None
             }
             ExprKind.RegCompound(op, acc, v) => {
-                let rhs = self.expr(v);
                 if self.f.terminated {
                     return Val.None;
                 }
-                let rs = rhs.s();
+                let rs = x.s();
                 let tok = self.shadow_lock(acc.reg);
                 let base = self.reg_base(acc.reg, e.span);
                 let shadow = self.p.regs[acc.reg].shadowed;
@@ -3463,6 +3489,20 @@ impl Lw {
     /// lib/atomic.kl's fences: on KlaussCPU an instruction in inline
     /// assembly; on x86_64 the runtime's mock; SYSCALL a runtime function.
     fn intrinsic(var self, id: i64, args: List) -> Val {
+        let xs = self.p.hir.items(args);
+        var vals: [dyn]String = [];
+        for i in 0..xs.len {
+            let v = self.expr(xs[i]).s();
+            vals.push(v);
+        }
+        if self.f.terminated {
+            return Val.None;
+        }
+        let f = self.o.intrinsic_emit;
+        f(self, id, args, vals)
+    }
+
+    fn intrinsic_emit(var self, id: i64, args: List, vals: [dyn]String) -> Val {
         let key = self.p.funcs[id].name.clone();
         var dot = 0;
         var has_dot = false;
@@ -3475,14 +3515,6 @@ impl Lw {
         let name = if has_dot { format(key[dot..]) } else { key.clone() };
         let mock = self.target == "x86_64-linux";
         let xs = self.p.hir.items(args);
-        var vals: [dyn]String = [];
-        for i in 0..xs.len {
-            let v = self.expr(xs[i]).s();
-            vals.push(v);
-        }
-        if self.f.terminated {
-            return Val.None;
-        }
         // lib/atomic.kl's fences (milestone Q2), a constant ordering.
         if key == "atomic.fence" || key == "atomic.compiler_fence" {
             let ExprKind.Variant(eid, vi, _) = self.x(xs[0]).kind else { return Val.None };
@@ -3605,20 +3637,7 @@ impl Lw {
     /// after), with the orderings the program gave (seq_cst unless).
     fn ex_atomic(var self, id: i64) -> Val {
         let e = self.x(id);
-        let ExprKind.Atomic(op, p, args, ord) = e.kind else { return Val.None };
-        let Type.Ptr(t, _) = self.p.tys.ty(self.ety(p)) else { return Val.None };
-        let boolean = t == types.BOOL;
-        var ll = format("i8");
-        var al = 1;
-        var signed = false;
-        match self.p.tys.ty(t) {
-            Type.Int(it) => {
-                ll = format("i", it.bits());
-                al = it.bits() / 8;
-                signed = it.signed();
-            }
-            _ => {}
-        }
+        let ExprKind.Atomic(_, p, args, _) = e.kind else { return Val.None };
         let ptr = self.expr(p).s();
         // Through a pointer the program gave (not a `shared` variable's own
         // address): null-checked.
@@ -3634,6 +3653,27 @@ impl Lw {
         }
         if self.f.terminated {
             return Val.None;
+        }
+        let f = self.o.atomic_emit;
+        f(self, id, ptr, given)
+    }
+
+    /// `ex_atomic`'s emission, its operands' values given.
+    fn atomic_emit(var self, id: i64, ptr: String, given: [dyn]String) -> Val {
+        let e = self.x(id);
+        let ExprKind.Atomic(op, p, _, ord) = e.kind else { return Val.None };
+        let Type.Ptr(t, _) = self.p.tys.ty(self.ety(p)) else { return Val.None };
+        let boolean = t == types.BOOL;
+        var ll = format("i8");
+        var al = 1;
+        var signed = false;
+        match self.p.tys.ty(t) {
+            Type.Int(it) => {
+                ll = format("i", it.bits());
+                al = it.bits() / 8;
+                signed = it.signed();
+            }
+            _ => {}
         }
         var vals: [dyn]String = [];
         for i in 0..given.len {
@@ -3859,7 +3899,8 @@ impl Lw {
             return self.c_call(f, args, e.ty);
         }
         if self.p.funcs[f].is_intrinsic() {
-            return self.intrinsic(f, args);
+            let g = self.o.intrinsic;
+            return g(self, f, args);
         }
         let name = format("@", func_sym(&self.p.funcs[f]));
         self.call(false, name[..], args, e.ty, e.span)
