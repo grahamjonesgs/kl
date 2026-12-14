@@ -5302,29 +5302,18 @@ impl Ck {
                 }
             }
         }
+        // `E`, `E.<A>`, `S`, `S.<A>` and a generic `impl`'s `Self`:
+        // check.rs's `enum_name` and `struct_name` arms.
+        if let Some((is_enum, id)) = self.lookup_type_name(base) {
+            return Some(self.type_name_field(is_enum, id, base, field, expected, span));
+        }
         let n = match self.ast_kind(base) {
             ast.ExprKind.Name(n) => n,
             ast.ExprKind.TypeArgs(_, _) => {
-                // `Tree.<i64>.clone`: a trait's function or constant of
-                // the instance written (`owner_value`); the type's own
-                // generic functions, an unmet bound: c's.
-                if let Some((is_enum, id)) = self.lookup_type_name(base) {
-                    let o = if is_enum { id * 2 + 1 } else { id * 2 };
-                    let mk = hir.IdPair { a: o, b: field.name };
-                    if self.g.methods.get(&mk).is_none() {
-                        if let Some(x) = self.owner_value(o, base, field, expected, span) {
-                            return Some(x);
-                        }
-                        // One the type has for other type arguments
-                        // (`trait_fn_unmet`, `method_value`'s).
-                        let uv = self.o.unmet_value;
-                        if let Some(x) = uv(self, o, base, field, expected, span) {
-                            return Some(x);
-                        }
-                    }
+                if let Some(t) = self.trait_name_expr(base) {
+                    return Some(self.trait_path_value(t, field, expected, span));
                 }
-                self.pending("c");
-                return Some(self.err(span));
+                return None;
             }
             _ => return None,
         };
@@ -5335,53 +5324,6 @@ impl Ck {
         let ns = nsv[..];
         let bspan = self.ast_span(base);
         let k = self.g.key_sym(ns, bspan);
-        if let Some(ep) = self.g.enum_ids.get(&k) {
-            let eid = *ep;
-            if let Some(ve) = self.variant_enum(base, field) {
-                return Some(self.variant(ve, field, false, ast.List { start: 0, len: 0 }, base, expected, span));
-            }
-            // `E.f`, a function of an enum that isn't generic, as a value
-            // (`method_value`), as a struct's.
-            let mk = hir.IdPair { a: eid * 2 + 1, b: field.name };
-            if let Some(fp) = self.g.methods.get(&mk) {
-                let fid = *fp;
-                if self.g.tys.enums[eid].params.len == 0 && self.g.funcs[fid].generics.len == 0 {
-                    return Some(self.method_value(fid, field, span));
-                }
-            } else if self.g.tys.enums[eid].params.len == 0 && self.text(field.name) != "from_int" {
-                if let Some(x) = self.owner_value(eid * 2 + 1, base, field, expected, span) {
-                    return Some(x);
-                }
-            }
-            // (Other methods, `from_int`, a generic enum's variants and
-            // functions: c's.)
-            self.pending("c");
-            return Some(self.err(span));
-        }
-        if let Some(sp) = self.g.struct_ids.get(&k) {
-            // `S.f`, a function of a struct that isn't generic, as a value
-            // (`method_value`); its constants (`S.ONE`: `inherent_const`,
-            // a global's) and a trait's are later steps'.
-            let sid = *sp;
-            let ck = format(self.g.tys.structs[sid].name, "::", self.text(field.name));
-            let konst = match self.g.sy.find(ck[..]) {
-                Some(c) => self.g.global_ids.get(&c).is_some(),
-                None => false,
-            };
-            let mk = hir.IdPair { a: sid * 2, b: field.name };
-            if !konst && self.g.tys.structs[sid].params.len == 0 {
-                if let Some(fp) = self.g.methods.get(&mk) {
-                    let fid = *fp;
-                    if self.g.funcs[fid].generics.len == 0 {
-                        return Some(self.method_value(fid, field, span));
-                    }
-                } else if let Some(x) = self.owner_value(sid * 2, base, field, expected, span) {
-                    return Some(x);
-                }
-            }
-            self.pending("c");
-            return Some(self.err(span));
-        }
         // `Trait.m` as a value; `T.ZERO`, `T.m` of a type parameter (or
         // `Self` that is one): a trait's constant, a trait's function.
         if let Some(t) = self.trait_name_expr(base) {
@@ -5390,17 +5332,19 @@ impl Ck {
         if let Some(r) = self.param_path_value(base, field, expected, span) {
             return r;
         }
-        // `Self.f` in a generic struct's `impl`: a trait's function its
-        // instance hasn't (`method_value`'s `trait_fn_unmet`).
-        if ns == "Self" {
-            let uv = self.o.unmet_value;
-            if let Some(x) = uv(self, -1, base, field, expected, span) {
-                return Some(x);
-            }
-        }
+        // `Self.ZERO`, `Self.f` of a type that isn't generic (an `impl`
+        // for a number, a struct): a trait's constant or function; else
+        // `Self` read as a value (check.rs's `self_type_expr` arms).
         if ns == "Self" || self.g.trait_ids.get(&k).is_some() {
-            self.pending("c");
-            return Some(self.err(span));
+            if let Some(st) = self.self_type_expr(base) {
+                if let Some(x) = self.assoc_const(st, field, span) {
+                    return Some(x);
+                }
+                if let Some(x) = self.type_trait_value(st, field, expected, span) {
+                    return Some(x);
+                }
+            }
+            return None;
         }
         if self.g.device_ids.get(&k).is_some() || self.g.device_ids.get(&n).is_some() {
             self.pending("SH4b");
@@ -8377,11 +8321,16 @@ impl Ck {
         if self.g.tys.is_flexible(st) {
             return;
         }
+        // A range of a type parameter (milestone U, D10).
         if let Type.Struct(id) = self.g.tys.ty(st) {
-            if self.g.tys.structs[id].generic.is_some() && self.g.tys.range_of(st).is_none() {
-                // (A range of a type parameter: c's.)
-                self.pending("c");
-                return;
+            if let Some(r) = self.g.tys.structs[id].generic {
+                if let Type.Param(_) = self.g.tys.ty(r.t) {
+                    let shown = self.show(st);
+                    self.diags.push(Diag.error(sspan, format("`for` over a `", shown, "` needs its ends to be of an integer type, and a type parameter can't promise that"))
+                        .note(None, format("Kl has no bound for integer types: a generic body can store and pass a range of a `T`, not count through it"))
+                        .help(format("take the range's ends as `i64`s (or another integer type), or write the function for that type")));
+                    return;
+                }
             }
         }
         let msg = format("cannot iterate over ", self.show(st), " (use an array, slice, str or a range `a..b`)");
@@ -17103,15 +17052,55 @@ impl Ck {
                 all.push(t);
             }
         }
+        // A trait the file doesn't see would have it (plan §25.8).
         for lv in levels.iter() {
             let cands = self.candidates(lv.b, mname[..], all[..]);
             for c in cands.iter() {
                 if !(self.g.tys.traits.lang.is_lang(c.a) && !self.has_trait(lv.b, c.a, false)) {
-                    return Some(self.pend_args("c", args, span));
+                    self.unseen_trait_method(c.a, lv.b, name, span);
+                    self.exprs_none(args);
+                    return Some(self.err(span));
                 }
             }
         }
         None
+    }
+
+    /// traits.rs `trait_method_call`'s message for a method only trait `t`,
+    /// which the file doesn't see, gives type `st`.
+    fn unseen_trait_method(var self, t: i64, st: i64, name: ast.Ident, span: Span) {
+        let tname = self.g.trait_name(t);
+        let shown = self.show(st);
+        let mn = format(self.text(name.name));
+        var d = Diag.error(name.span, format(types.a_code(shown[..]), " has no method `", mn, "` here"));
+        let here = self.g.mods.at(name.span.lo as i64);
+        let tm = self.g.tys.traits.defs[t].module;
+        let full = self.g.mods.list[tm].name.clone();
+        var cut = 0;
+        while cut < full.len && full[cut] == '$' {
+            cut += 1;
+        }
+        let modn = format(full[cut..]);
+        var hidden = false;
+        if starts_with(full[..], "$") {
+            for i in 1..self.g.mods.list.len {
+                if self.g.mods.list[i].name[..] == modn[..] && !self.g.mods.list[i].builtin {
+                    hidden = true;
+                }
+            }
+        }
+        if hidden {
+            d = d.note(None, format("the trait `", tname, "` has it, but this program's own module `", modn, "` hides klc's library `", modn, "`, so the trait can't be named here"));
+        } else if full[..] == "$prelude" {
+            d = d.note(None, format("the prelude's `", tname, "` has it, but this module's own `", tname, "` hides the prelude's here, so its methods aren't found"))
+                .help(format("rename this module's `", tname, "`, or call `", mn, "` from a module that doesn't hide it"));
+        } else if self.g.tys.traits.defs[t].public && tm != 0 && tm != here {
+            d = d.note(None, format("the trait `", tname, "` has it, and a trait's methods are found only where the trait is seen"))
+                .help(format("add `use ", modn, ";`"));
+        } else {
+            d = d.note(Some(self.g.tys.traits.defs[t].span), format("the trait `", tname, "` has it, but it is private to its module"));
+        }
+        self.diags.push(d);
     }
 
     /// `trait_call_on`: the call of trait `t`'s method `mi` on `b`, whose
@@ -21079,6 +21068,318 @@ impl Ck {
         }
         self.no_function(o, field);
         Some(self.err(span))
+    }
+
+    /// check.rs's `Field` arms for a type's name (`E`, `E.<A>`, `S`,
+    /// `S.<A>`, a generic `impl`'s `Self`) before `.field`: its function,
+    /// a trait's constant or function, an enum's variant.
+    fn type_name_field(var self, is_enum: bool, id: i64, base: i64, field: ast.Ident, expected: Option<i64>, span: Span) -> i64 {
+        let o = if is_enum { id * 2 + 1 } else { id * 2 };
+        let mk = hir.IdPair { a: o, b: field.name };
+        let own = self.g.methods.get(&mk).is_some();
+        if is_enum {
+            if own {
+                return self.method_value_of(o, field, base, expected, span);
+            }
+            let fname = format(self.text(field.name));
+            var isvar = false;
+            for v in self.g.tys.enums[id].variants.iter() {
+                if v.name == fname {
+                    isvar = true;
+                }
+            }
+            // A trait's constant: a variant of its name wins.
+            if !isvar {
+                let (ak, st) = self.assoc_self(o, base);
+                if ak == 0 {
+                    if let Some(x) = self.assoc_const(st, field, span) {
+                        return x;
+                    }
+                }
+            }
+            if !isvar && fname != "from_int" && self.has_trait_fn(o, field) {
+                return self.method_value_of(o, field, base, expected, span);
+            }
+            return self.variant(id, field, false, ast.List { start: 0, len: 0 }, base, expected, span);
+        }
+        if !own {
+            let (ak, st) = self.assoc_self(o, base);
+            if ak == 0 {
+                if let Some(x) = self.assoc_const(st, field, span) {
+                    return x;
+                }
+            }
+        }
+        self.method_value_of(o, field, base, expected, span)
+    }
+
+    /// check.rs `method_value`: `Type.f` as a function value, `Type` the
+    /// struct or enum `o` (named `base`).
+    fn method_value_of(var self, o: i64, name: ast.Ident, base: i64, expected: Option<i64>, span: Span) -> i64 {
+        let mk = hir.IdPair { a: o, b: name.name };
+        var fid = -1;
+        if let Some(fp) = self.g.methods.get(&mk) {
+            fid = *fp;
+        }
+        // A trait's function of the type as a value (milestone W); one
+        // the type has for other type arguments, or type arguments that
+        // don't fit, said so (milestone X's review).
+        if fid < 0 {
+            let (ak, st) = self.assoc_self(o, base);
+            if ak == 0 {
+                if let Some(x) = self.type_trait_value(st, name, expected, span) {
+                    return x;
+                }
+                if self.trait_fn_unmet(o, st, name, false, span) {
+                    return self.err(span);
+                }
+            } else if ak >= 2 && self.has_trait_fn(o, name) {
+                if ak == 2 {
+                    self.assoc_args_error(o, base);
+                }
+                return self.err(span);
+            }
+            // A generic type named bare: `Self` inferred from the function
+            // type expected (milestone X).
+            if let Some(x) = self.bare_generic_trait_value(o, base, name, expected, span) {
+                return x;
+            }
+            self.no_function(o, name);
+            return self.err(span);
+        }
+        if !self.method_visible(fid, name.span) {
+            return self.err(span);
+        }
+        if self.g.funcs[fid].unsafe_ {
+            // (`method_value`'s message.)
+            return self.method_value(fid, name, span);
+        }
+        // A generic type's function (milestone U): its `impl`'s type
+        // arguments written on the type, the rest inferred.
+        if self.g.funcs[fid].generics.len > 0 {
+            let Some(known) = self.impl_args_written(fid, base) else { return self.err(span) };
+            return self.generic_fn_value_known(fid, known, expected, span);
+        }
+        if let ast.ExprKind.TypeArgs(_, _) = self.ast_kind(base) {
+            let tn = self.g.owner_name(o);
+            self.diags.push(Diag.error(self.ast_span(base), format("`", tn, "` isn't generic, so it takes no type arguments")).help(format("leave out the `.<...>`")));
+            return self.err(span);
+        }
+        self.method_value(fid, name, span)
+    }
+
+    /// traits.rs `assoc_self`: the type `Type.m` names, `Type` the struct
+    /// or enum `o`: (0, the type itself, an instance written or `Self`);
+    /// (1, _): a generic type named bare; (2, _): type arguments that
+    /// don't fit, not reported yet (`assoc_args_error`); (3, _): an error
+    /// in one, reported.
+    fn assoc_self(var self, o: i64, base: i64) -> (i64, i64) {
+        let is_struct = o % 2 == 0;
+        let id = o / 2;
+        let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
+        if np == 0 {
+            // Type arguments on a type without parameters (milestone X's
+            // review: they were ignored).
+            if let ast.ExprKind.TypeArgs(_, _) = self.ast_kind(base) {
+                return (2, 0);
+            }
+            return (0, if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) });
+        }
+        match self.ast_kind(base) {
+            ast.ExprKind.Name(n) => {
+                if self.text(n) == "Self" {
+                    return match self.f.self_ty {
+                        Some(st) => (0, st),
+                        None => (1, 0),
+                    };
+                }
+                (1, 0)
+            }
+            ast.ExprKind.TypeArgs(_, tys) => {
+                var ts: [dyn]i64 = [];
+                var bad = false;
+                for i in 0..tys.len {
+                    let x = self.resolve_type(self.ids_at(tys, i));
+                    bad = bad || self.g.tys.contains_error(x);
+                    ts.push(x);
+                }
+                if bad {
+                    return (3, 0);
+                }
+                if ts.len != np {
+                    return (2, 0);
+                }
+                let al = self.g.tys.list(ts[..]);
+                let inst = if is_struct { self.g.tys.struct_instance(id, al) } else { self.g.tys.enum_instance(id, al) };
+                (0, if is_struct { self.g.tys.struct_ty(inst) } else { self.g.tys.enum_ty(inst) })
+            }
+            _ => (1, 0),
+        }
+    }
+
+    /// traits.rs `has_trait_fn`: has a trait the file sees a function
+    /// `name` for the struct or enum `o` (a generic one: for some type
+    /// arguments)?
+    fn has_trait_fn(var self, o: i64, name: ast.Ident) -> bool {
+        let is_struct = o % 2 == 0;
+        let id = o / 2;
+        let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
+        if np > 0 {
+            return self.generic_trait_cands(o, name).len > 0;
+        }
+        let ty = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
+        let vis = self.traits_visible(name.span);
+        let mn = format(self.text(name.name));
+        self.candidates(ty, mn[..], vis[..]).len > 0
+    }
+
+    /// traits.rs `assoc_args_error`: the type arguments written on `o`'s
+    /// name (`base`) don't fit it.
+    fn assoc_args_error(var self, o: i64, base: i64) {
+        let ast.ExprKind.TypeArgs(_, tys) = self.ast_kind(base) else { return };
+        let tn = self.g.owner_name(o);
+        let is_struct = o % 2 == 0;
+        let id = o / 2;
+        let params = if is_struct { copy_i64s(self.g.tys.structs[id].params[..]) } else { copy_i64s(self.g.tys.enums[id].params[..]) };
+        let bspan = self.ast_span(base);
+        if params.len == 0 {
+            self.diags.push(Diag.error(bspan, format("`", tn, "` isn't generic, so it takes no type arguments")).help(format("leave out the `.<...>`")));
+            return;
+        }
+        var ns: [dyn]String = [];
+        for p in params.iter() {
+            ns.push(self.g.tys.params[*p].name.clone());
+        }
+        let n = params.len;
+        let msg = format("`", tn, "` takes ", n, " type argument", if n == 1 { "" } else { "s" }, " (`", names.join(ns[..], ", "), "`), but ", tys.len, " ", if tys.len == 1 { "was" } else { "were" }, " given");
+        self.diags.push(Diag.error(bspan, msg).note(None, format("all of them are given, or none (then they are inferred)")));
+    }
+
+    /// traits.rs `bare_generic_trait`: for `Type.m`, `Type` the generic
+    /// struct or enum `o` named bare (not `Self`), the one trait the file
+    /// sees giving it `m`: its id; -2 if none; -1 after an error
+    /// (reported: more than one, `Drop`'s).
+    fn bare_generic_trait(var self, o: i64, base: i64, name: ast.Ident, value: bool) -> i64 {
+        let ast.ExprKind.Name(n) = self.ast_kind(base) else { return -2 };
+        let is_struct = o % 2 == 0;
+        let id = o / 2;
+        let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
+        if np == 0 || self.text(n) == "Self" {
+            return -2;
+        }
+        let tname = self.g.owner_name(o);
+        let cands = self.generic_trait_cands(o, name);
+        let mn = format(self.text(name.name));
+        if cands.len == 0 {
+            return -2;
+        }
+        if cands.len > 1 {
+            let call = if value { "" } else { "(...)" };
+            var forms: [dyn]String = [];
+            for t in cands.iter() {
+                forms.push(format("`", self.g.trait_name(*t), ".", mn, call, "`"));
+            }
+            self.diags.push(Diag.error(name.span, format("`", mn, "` is a method of more than one trait `", tname, "` implements: say which")).help(format("write ", names.join(forms[..], " or "))));
+            return -1;
+        }
+        let t = cands[0];
+        // `Drop`'s `drop` (milestone X's review): what `Type.drop` says
+        // of every type.
+        if t == types.DROP {
+            if value {
+                self.diags.push(Diag.error(self.ast_span(base).to(name.span), format("`drop` takes a value of any type: call it, `drop(x)`")).note(None, format("`Drop`'s `drop` isn't a function value")));
+            } else {
+                self.diags.push(Diag.error(name.span, format("`Drop`'s `drop` isn't called directly: `drop(x)` runs it and then frees what `x` owns")).help(format("write `drop(x)`")));
+            }
+            return -1;
+        }
+        t
+    }
+
+    /// traits.rs `bare_generic_trait_value`: `Type.m` as a function value,
+    /// `Type` the generic struct or enum `o` named bare, `Self` inferred
+    /// from the function type expected. None if no trait has `m`.
+    fn bare_generic_trait_value(var self, o: i64, base: i64, name: ast.Ident, expected: Option<i64>, span: Span) -> Option<i64> {
+        let t = self.bare_generic_trait(o, base, name, true);
+        if t == -2 {
+            return None;
+        }
+        if t == -1 {
+            return Some(self.err(span));
+        }
+        let mn = format(self.text(name.name));
+        var mi = 0;
+        for i in 0..self.g.tys.traits.defs[t].methods.len {
+            if self.g.tys.traits.defs[t].methods[i].name == mn {
+                mi = i;
+            }
+        }
+        let tname = self.g.owner_name(o);
+        let fid = self.g.tys.traits.defs[t].methods[mi].func;
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let ps = self.g.tys.list(self.g.funcs[fid].params[..]);
+        let fty = self.g.tys.mk(Type.Fn(ps, self.g.funcs[fid].ret));
+        let shown = format(tname, ".", mn);
+        var map: [dyn]Option<i64> = [];
+        for _ in 0..gens.len {
+            map.push(None);
+        }
+        if let Some(e) = expected {
+            self.unify(fty, e, gens[..], &map);
+        }
+        // `Self` in `Type.m`'s function type (milestone X's review): a
+        // function type expected that doesn't fit it is a mismatch (shown
+        // with `Self` the generic type); without `Self` in it, only the
+        // type arguments written can say which instance it is.
+        var pin: [dyn]i64 = [];
+        self.g.tys.params_in(fty, &pin);
+        let has_self = i64_in(pin[..], gens[0]);
+        if map[0].is_none() && has_self {
+            if let Some(e) = expected {
+                if !self.g.tys.is_flexible(e) && !self.g.tys.has_param(e) {
+                    let is_struct = o % 2 == 0;
+                    let tmpl = if is_struct { self.g.tys.struct_ty(o / 2) } else { self.g.tys.enum_ty(o / 2) };
+                    let found = self.subst_all(fty, gens[0..1], [tmpl][..]);
+                    let es = self.show(e);
+                    let fs = self.show(found);
+                    let trn = self.g.trait_name(t);
+                    self.diags.push(Diag.error(span, format("mismatched types: expected ", es, ", found ", fs))
+                        .note(None, format("`", shown, "` is `", trn, "`'s method for ", types.a_code(tname[..]))));
+                    return Some(self.err(span));
+                }
+            }
+        }
+        let Some(st) = map[0] else {
+            let is_struct = o % 2 == 0;
+            let id = o / 2;
+            let params = if is_struct { copy_i64s(self.g.tys.structs[id].params[..]) } else { copy_i64s(self.g.tys.enums[id].params[..]) };
+            var tsv: [dyn]String = [];
+            var list: [dyn]String = [];
+            for p in params.iter() {
+                tsv.push(format("TYPE"));
+                list.push(format("`", self.g.tys.params[*p].name, "`"));
+            }
+            let them = if params.len == 1 { "it stands" } else { "they stand" };
+            let d = Diag.error(span, format("can't infer ", names.join(list[..], ", "), " for `", shown, "`: nothing here says which type ", them, " for"));
+            if has_self {
+                self.diags.push(d.note(None, format("a function value's type arguments are inferred from the function type the context expects"))
+                    .help(format("give them on the type, `", tname, ".<", names.join(tsv[..], ", "), ">.", mn, "`, or give the value a function type (`let f: fn(...) -> ... = ", shown, ";`)")));
+            } else {
+                let ac = types.a_code(tname[..]);
+                var cut = 0;
+                while cut < ac.len && ac[cut] != ' ' {
+                    cut += 1;
+                }
+                let rest = if cut < ac.len { format(ac[cut + 1..]) } else { format("") };
+                self.diags.push(d.note(None, format("`", mn, "`'s function type doesn't say which ", rest, " it is for"))
+                    .help(format("give them on the type, `", tname, ".<", names.join(tsv[..], ", "), ">.", mn, "`")));
+            }
+            return Some(self.err(span));
+        };
+        if self.g.tys.contains_error(st) || !self.bare_generic_self_ok(t, st, o, tname[..], shown[..], name, false, span) {
+            return Some(self.err(span));
+        }
+        Some(self.trait_fn_value(t, mi, Some(st), name, expected, span))
     }
 
     /// `method_value`'s error: the struct or enum `o` has no function
