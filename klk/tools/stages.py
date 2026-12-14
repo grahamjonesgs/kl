@@ -103,13 +103,15 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         `klk build: pending` line. The differences known today are the
         ratchet's (klk/tools/fail_baseline.txt, each with its reason):
         `builds` (klc refuses, klk builds: a check not ported, SH5's),
-        `stderr` (both exit alike, other bytes), `pends` (klk exit 3 where
+        `stderr@D` (both exit alike, other bytes; D klk's stderr's digest,
+        so a changed stderr is new), `pends` (klk exit 3 where
         klc exits 0 or 1) and `exit:C/K` (any other pair: klc builds and
         klk exits 1, klk exits 2, 70 or 101); a job of a kind the file
         doesn't list for it fails the gate, and so does a timeout or an
-        exit 3 without a pending line. Entries no longer seen are
-        reported (--write-baseline rewrites the file, keeping the reasons
-        of the entries kept; a new entry's reason is klc's first error).
+        exit 3 without a pending line. Entries no longer seen fail a full
+        sweep (remove them) and are only reported with FILEs
+        (--write-baseline rewrites the file, keeping the reasons of the
+        entries kept; a new entry's reason is klc's first error).
         A `// klk-stderr: TEXT` line in a file: klk's stderr must hold TEXT
         (a fail-closed rule's pending count, where the exit can't tell).
     stages.py f8r9 [--klc K] FILE...
@@ -134,7 +136,7 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         compared (`-g` is SH3f's).
         --identity: byte identity only.
 """
-import argparse, collections, concurrent.futures as cf, glob, os, re, resource, subprocess, sys
+import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
@@ -2183,7 +2185,9 @@ def fail(a):
             return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)
         if r.stderr != q.stderr:
             diff = [ln for ln in difflib_lines(ce, ke)][:12]
-            return j, 'stderr', '\n'.join(diff), stderr_why(ce, ke)
+            # (klk's stderr's digest: an entry whose stderr changes, its
+            # exits the same, is new.)
+            return j, 'stderr@' + hashlib.sha256(q.stderr).hexdigest()[:12], '\n'.join(diff), stderr_why(ce, ke)
         return j, 'same', '', ''
 
     base = read_fail_baseline(a.baseline)
@@ -2194,7 +2198,7 @@ def fail(a):
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for (p, o), kind, info, why in ex.map(one, jobs):
             key = fail_key(p, o)
-            tally[kind] += 1
+            tally[kind.split('@')[0]] += 1
             if kind == 'bad':
                 bad.append((key, info))
             elif kind != 'same':
@@ -2213,19 +2217,24 @@ def fail(a):
             print('       ' + ln[:200])
     for key, kind, info, why in new[:a.max_show]:
         print(f'   NEW {kind} {key}  # {why}')
-        for ln in info.split('\n')[:12] if kind == 'stderr' else []:
+        for ln in info.split('\n')[:12] if kind.startswith('stderr') else []:
             print('       ' + ln[:200])
     for key in gone[:a.max_show]:
         print(f'   no longer {base[key][0]}: {key}')
+    # (A full sweep fails on them, so the file never lists what is fixed;
+    # a sweep of FILEs only reports them.)
+    stale = bool(gone) and not a.files and not a.write_baseline
+    if stale:
+        print(f'  {len(gone)} entries are no longer seen: remove them (`stages.py fail --write-baseline`, then check the diff)')
     if a.write_baseline:
-        keep = {k: (kind, base[k][1] if k in base and base[k][0] == kind and base[k][1] else why) for k, (kind, why) in seen.items()}
+        keep = {k: (kind, base[k][1] if k in base and base[k][0].split('@')[0] == kind.split('@')[0] and base[k][1] else why) for k, (kind, why) in seen.items()}
         with open(a.baseline, 'w') as fh:
             fh.write(FAIL_BASELINE_HEAD)
             for k in sorted(keep, key=lambda k: (keep[k][0], k)):
                 fh.write(f'{keep[k][0]} {k}  # {keep[k][1]}\n')
         print(f'  baseline written: {a.baseline}: {len(keep)} entries')
         return 1 if bad else 0
-    return 1 if bad or new else 0
+    return 1 if bad or new or stale else 0
 
 
 def stderr_why(ce, ke):
@@ -2259,10 +2268,11 @@ def difflib_lines(x, y):
 FAIL_BASELINE_HEAD = """\
 # The refusal gate's ratchet (klk/tools/stages.py fail; the SH4b4/5 built
 # review's MAJOR 1): `KIND PATH|OPTIONS  # REASON`, the jobs where klk
-# differs from klc today. KIND: `builds` (klc refuses, klk builds), `stderr`
-# (both exit alike, other bytes), `pends` (klk exit 3, klc 0 or 1),
+# differs from klc today. KIND: `builds` (klc refuses, klk builds),
+# `stderr@D` (both exit alike, other bytes; D the first 12 hex digits of
+# the SHA-256 of klk's stderr), `pends` (klk exit 3, klc 0 or 1),
 # `exit:C/K` (any other pair of exits). A job of a kind not listed here for
-# it fails the gate. Rewritten by
+# it fails the gate, and so, in a full sweep, does an entry not seen. Rewritten by
 # `stages.py fail --write-baseline` (the reasons of kept entries kept).
 """
 

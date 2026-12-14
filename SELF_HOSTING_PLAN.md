@@ -3123,12 +3123,14 @@ message and HIR is klc's. It found 0 BLOCKER, 1 MAJOR, 4 MINOR and 3 NIT.
     whose exit can't show that it fired.
   - **The ratchet:** klk/tools/fail_baseline.txt lists today's differences, each with its reason:
     - `builds`: klc refuses, klk builds;
-    - `stderr`: other bytes;
+    - `stderr@D`: other bytes, where D is a digest of klk's stderr (the first 12 hex digits of
+      its SHA-256), so a stderr that changes while the exits stay the same is a new entry;
     - `pends`: klk exits 3 where klc exits 0 or 1;
     - `exit:C/K`: any other pair.
 
-    A job of a kind not listed for it fails the gate. Entries no longer seen are reported, not
-    failed. `--write-baseline` rewrites the file and keeps the reasons it had.
+    A job of a kind not listed for it fails the gate. Entries no longer seen fail a full sweep,
+    with a message to remove them; a sweep of FILEs only reports them. `--write-baseline`
+    rewrites the file and keeps the reasons it had.
   - **Today:** 4,465 jobs in about 20 s:
     - 1,217 the same;
     - 1,289 `builds` (SH5's checks; 3 are mono's, SH2d's);
@@ -3203,8 +3205,9 @@ message and HIR is klc's. It found 0 BLOCKER, 1 MAJOR, 4 MINOR and 3 NIT.
 - **Decided by Claude, for Graham to review:**
   - **F1:** the ratchet holds `pends` and `exit:C/K` as well as `builds` and `stderr`. A job
     that newly pends fails the gate too, until the baseline is rewritten.
-  - **F2:** entries no longer seen are reported, not failed (a ratchet; `--write-baseline`
-    tightens it).
+  - **F2:** entries no longer seen were at first only reported. After the fix check they fail a
+    full sweep (a partial run still only reports them), and `stderr` entries carry klk's
+    stderr's digest (the fix check's two gaps).
   - **F3:** the probes live in the repo (klk/tools/fail-probes), not in ~/.cache as the
     oracle's do, so the gate is the same on every machine. The fo files and m02 are adapted
     there.
