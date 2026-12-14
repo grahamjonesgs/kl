@@ -3,7 +3,8 @@
 # §1.2 and Revision 1): klk built by klc, then by itself, on its own source.
 #
 #   klk/tools/fixedpoint.sh [--quick] [--klc KLC] [--klk KLK1] [--out DIR]
-#                           [--checked] [--O0] [--test] [--dumps] [--all]
+#                           [--keep] [--checked] [--O0] [--test] [--dumps]
+#                           [--all]
 #
 # Stages, all from the repository root with the relative path klk/main.kl
 # (the IR's source_filename), `--target` always given, `ulimit -v 8000000`
@@ -16,10 +17,12 @@
 #   1. s2-T.ll == klc-T.ll (both T): klk is klc on its own source
 #   2. klk2 == klk1: the same IR and the same clang give the same executable
 #   3. s3-T.ll == s2-T.ll and klk3 == klk2: the fixed point proper
-# --quick: comparison 1 only (no klk2, no stage 3): the standing gate of
-# every later klk step (Revision 1, MINOR 2). --klk KLK1 takes an
-# executable built by klc for stage 1 instead of building one (a gate that
-# has built klk already).
+# --quick: comparison 1 only (no klk2, no stage 3). The standing gate of
+# every later klk step is `--quick --dumps` (Revision 1, MINOR 2; SH4-2's
+# built review, MINOR 3: a checker divergence can leave klk/main.kl's IR
+# alone and still change other programs', and only the dumps see it).
+# --klk KLK1 takes an executable built by klc for stage 1 instead of
+# building one (a gate that has built klk already).
 # Variants (--all: every one):
 #   --checked  stage 1 by `klc build --checked --leak-check`: its s2 must be
 #              klc-T.ll, with no check failure and 0 allocations outstanding
@@ -32,17 +35,30 @@
 #              owned differences (`static_edges`, SH2d3's; klc's dump tail:
 #              borrow.rs's builder inputs, SH5's, and the diagnostics
 #              trailer klk's --dump-at doesn't print)
-# Before stage 1, `--klc` must embed the tree's library (the design
+# First `klk/tools/libpin.py --check` (design §1.4: klk/libpin.kl is the
+# library's). Then `--klc` must embed the tree's library (the design
 # review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
-# and by klk (which reads lib/) must be equal; a stale klc fails here.
-# Each stage prints its time and peak RSS (/usr/bin/time). Exit 0 iff every
-# comparison asked for holds. KLC defaults to target/release/klc.
+# and by klk1 (which reads lib/) must be equal; a stale klc fails there,
+# before stage 2 (not before stage 1: only a klk reads lib/, and klk1 is
+# the first; with --klk it comes before anything else is built).
+# Each stage prints its time and peak RSS (/usr/bin/time); a stage that
+# exits non-zero fails the run, with its stderr's last lines. Exit 0 iff
+# every stage asked for ran and every comparison holds.
+# --out DIR must be new or empty (no output of an earlier run is ever
+# compared); the default is a new directory under ~/.cache (disk, not the
+# tmpfs /tmp). The outputs (~350 MB for --quick, over 1 GB for --all) are
+# deleted at the end, pass or fail, unless --keep (design §1.8).
+# Memory: `ulimit -v 8000000`; the checked klk (--checked) peaks at ~3.5 GB,
+# more than the 4 GB ad-hoc limit allows with klc beside it.
+# KLC defaults to target/release/klc. The self-test, that a perturbed klk
+# fails each gate: `stages.py fixedpoint-selftest`.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
 KLC=$REPO/target/release/klc
 KLK1=
 OUT=
+KEEP=0
 QUICK=0
 CHECKED=0
 O0=0
@@ -53,17 +69,40 @@ while [ $# -gt 0 ]; do
         --quick) QUICK=1 ;;
         --klc) KLC=$(realpath "$2"); shift ;;
         --klk) KLK1=$(realpath "$2"); shift ;;
-        --out) mkdir -p "$2"; OUT=$(realpath "$2"); shift ;;
+        --out) mkdir -p "$2" && OUT=$(realpath "$2") || exit 2; shift ;;
+        --keep) KEEP=1 ;;
         --checked) CHECKED=1 ;;
         --O0) O0=1 ;;
         --test) TEST=1 ;;
         --dumps) DUMPS=1 ;;
         --all) CHECKED=1; O0=1; TEST=1; DUMPS=1 ;;
-        *) echo "usage: fixedpoint.sh [--quick] [--klc KLC] [--klk KLK1] [--out DIR] [--checked] [--O0] [--test] [--dumps] [--all]" >&2; exit 2 ;;
+        *) echo "usage: fixedpoint.sh [--quick] [--klc KLC] [--klk KLK1] [--out DIR] [--keep] [--checked] [--O0] [--test] [--dumps] [--all]" >&2; exit 2 ;;
     esac
     shift
 done
-[ -n "$OUT" ] || OUT=$(mktemp -d "${TMPDIR:-/tmp}/fixedpoint.XXXXXX")
+MADE=0
+if [ -z "$OUT" ]; then
+    mkdir -p "$HOME/.cache" && OUT=$(mktemp -d "$HOME/.cache/fixedpoint.XXXXXX") || exit 2
+    MADE=1
+elif [ -n "$(ls -A "$OUT")" ]; then
+    echo "fixedpoint: --out $OUT isn't empty (an earlier run's outputs would be compared): give a new directory" >&2
+    exit 2
+fi
+# The outputs go at the end, pass or fail, unless --keep.
+cleanup() {
+    if [ $KEEP = 1 ]; then
+        echo "fixedpoint: outputs kept in $OUT"
+    elif [ $MADE = 1 ]; then
+        rm -rf "$OUT"
+    else
+        find "$OUT" -mindepth 1 -delete
+    fi
+}
+trap cleanup EXIT
+if ! python3 klk/tools/libpin.py --check; then
+    echo "fixedpoint: FAILS (klk/libpin.kl isn't the library's)"
+    exit 1
+fi
 ulimit -v 8000000
 ulimit -c 0
 TARGETS="x86_64-linux klausscpu-linux"
@@ -80,6 +119,9 @@ run() {
     local t m
     read -r t m < <(tail -n 1 "$OUT/$label.time")
     printf '  %-28s exit %d, %6.2f s, %4d MB\n' "$label" "$rc" "$t" $((m / 1024))
+    if [ $rc != 0 ]; then
+        tail -n 3 "$OUT/$label.err" | cut -c1-200 | sed 's/^/    /'
+    fi
     return $rc
 }
 
@@ -103,24 +145,31 @@ ir_by() {
 
 echo "stage 0: klc's IR"
 for t in $TARGETS; do
-    run "klc-$t" "$KLC" build --emit-ll --target "$t" klk/main.kl -o "$OUT/klc-$t.ll" || { echo "fixedpoint: klc fails on klk/main.kl"; exit 1; }
+    run "klc-$t" "$KLC" build --emit-ll --target "$t" klk/main.kl -o "$OUT/klc-$t.ll" || { echo "fixedpoint: FAILS (klc fails on klk/main.kl)"; exit 1; }
 done
 
-echo "stage 1: klk1 (klc's)"
+if [ -z "$KLK1" ]; then
+    echo "stage 1: klk1 (klc's)"
+    run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: FAILS (klc can't build klk)"; exit 1; }
+    library
+fi
+
+# library: (NIT 6) klc's embedded library is the tree's, as klk1 reads it.
+library() {
+    if ! "$KLC" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klc.txt" 2>&1 \
+        || ! "$OUT/klk1" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klk.txt" 2>&1 \
+        || ! cmp -s "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"; then
+        echo "fixedpoint: FAILS: $KLC doesn't embed this tree's library (dump-ast --modules --digest-builtin differs from klk's, which reads lib/, or fails): rebuild klc from the tree"
+        exit 1
+    fi
+    rm -f "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"
+    echo "  library: klc's is the tree's"
+}
 if [ -n "$KLK1" ]; then
     cp "$KLK1" "$OUT/klk1"
-    echo "  klk1: $KLK1"
-else
-    run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: klc can't build klk"; exit 1; }
+    echo "klk1 given: $KLK1"
+    library
 fi
-# (NIT 6: klc's library is the tree's.)
-"$KLC" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klc.txt" 2>&1
-"$OUT/klk1" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klk.txt" 2>&1
-if ! cmp -s "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"; then
-    echo "fixedpoint: $KLC doesn't embed this tree's library (dump-ast --modules --digest-builtin differs from klk's, which reads lib/): rebuild klc from the tree"
-    exit 1
-fi
-echo "  library: klc's is the tree's"
 
 echo "stage 2: klk1 on klk"
 ir_by s2 "$OUT/klk1"
@@ -129,8 +178,9 @@ for t in $TARGETS; do
     same "s2-$t.ll" "$OUT/s2-$t.ll" "$OUT/klc-$t.ll"
 done
 
+KLK2=
 if [ $QUICK = 0 ]; then
-    run klk2 "$OUT/klk1" build --trust --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk2" || FAIL=1
+    run klk2 "$OUT/klk1" build --trust --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk2" && KLK2=$OUT/klk2 || FAIL=1
     echo "comparison 2: klk2 == klk1"
     same klk2 "$OUT/klk2" "$OUT/klk1"
     echo "stage 3: klk2 on klk"
@@ -157,10 +207,11 @@ variant() {
             echo "  s2$name-$t: $(grep -m 1 "check failed\|panic" "$OUT/s2$name-$t.err")"
             FAIL=1
         fi
-        local leak
-        leak=$(grep -m 1 '^leak check:' "$OUT/s2$name-$t.err")
-        if [ -n "$leak" ]; then
-            echo "  s2$name-$t: $leak"
+        # (The checked klk1 must print its leak line: a missing one fails.)
+        if [ "$name" = c ]; then
+            local leak
+            leak=$(grep -m 1 '^leak check:' "$OUT/s2$name-$t.err")
+            echo "  s2$name-$t: ${leak:-no leak check line}"
             case "$leak" in
                 "leak check: 0 allocations outstanding"*) ;;
                 *) FAIL=1 ;;
@@ -172,22 +223,23 @@ variant() {
 [ $O0 = 1 ] && variant o -O0
 
 if [ $TEST = 1 ]; then
-    K=$OUT/klk2
-    [ -x "$K" ] || K=$OUT/klk1
+    # (klk2 if this run built it, else klk1.)
+    K=${KLK2:-$OUT/klk1}
     echo "variant test: $(basename "$K") test --trust klk/main.kl against klc test"
-    run test-klc "$KLC" test klk/main.kl
-    run test-klk "$K" test --trust --pinned klk/main.kl
+    run test-klc "$KLC" test klk/main.kl || FAIL=1
+    run test-klk "$K" test --trust --pinned klk/main.kl || FAIL=1
     same "test output" "$OUT/test-klk.out" "$OUT/test-klc.out"
 fi
 
 if [ $DUMPS = 1 ]; then
     echo "variant dumps: klk1 --dump-at against klc dump-hir --raw --at (x86_64-linux)"
     for at in B C D; do
-        run "dump-klc-$at" "$KLC" dump-hir --raw --at "$at" --target x86_64-linux klk/main.kl
-        run "dump-klk-$at" "$OUT/klk1" build --trust --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt"
+        run "dump-klc-$at" "$KLC" dump-hir --raw --at "$at" --target x86_64-linux klk/main.kl || FAIL=1
+        run "dump-klk-$at" "$OUT/klk1" build --trust --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt" || FAIL=1
         # (Every line but two owned differences, held out: `static_edges`,
         # the checker's call, trait and operation edges of the expansion
-        # test, SH2d3's (klk has names' only; `may_grow` is equal); and
+        # test, SH2d3's (klk has names' only; `may_grow` is equal on
+        # klk/main.kl, not on every program: plan §33); and
         # klc's tail after the program, borrow.rs's builder `inputs` at B
         # (SH5's) and the diagnostics/`phases` trailer, which klk's
         # `--dump-at` doesn't print. The held-out lines are counted.)

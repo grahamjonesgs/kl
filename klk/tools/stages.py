@@ -2071,8 +2071,10 @@ def keepgoing(a):
         stand_ins = 'check' in stages or 'reached' in stages
         ok = q.returncode == 3 and ('lower' in stages or not stand_ins) and not q.stdout.strip() and 'internal error' not in err and 'klk: lower' not in err
         # (Nothing pending at all, klk/main.kl since SH4-0: it builds, the
-        # IR on stdout; fixedpoint.sh compares it.)
-        if q.returncode == 0 and not why and q.stdout.strip():
+        # IR on stdout; fixedpoint.sh compares it. Only klk/main.kl: a
+        # stand-in program that built would be wrong; SH4-2's built
+        # review, NIT 3.)
+        if rel == 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
             ok = True
         print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + ('' if ok else '  WRONG'))
         if not ok:
@@ -2082,6 +2084,143 @@ def keepgoing(a):
                     print('    ' + ln[:300])
     print(f'keep-going: {len(KEEPGOING)} runs, {bad} wrong')
     return 1 if bad else 0
+
+
+# The corpus dump sample's known differences (SH4-2's built review, MINOR
+# 4; plan §33): a record klk's `--dump-at` prints otherwise than klc's
+# `dump-hir --raw --at`, by its line's first word, with its owner. None
+# reaches the IR (every such program's IR is identical); each is a
+# budget, borrow or diagnostic record.
+DUMP_KNOWN = {
+    'may_grow': "SH2d3 (the checker's expansion edges; mono's budget)",
+    'index_calls': "SH2d/SH5 (borrow.rs's two-phase index calls)",
+    'proj_stops': "the checker's (check.rs's error note on a deep projection)",
+    'lost_at': "the checker's (check.rs's error span of a lost value)",
+}
+
+
+def dump_cut(t, klc):
+    """fixedpoint.sh's cut: klc's tail (from `diagnostics`), `static_edges`
+    (SH2d3's) and borrow.rs's `inputs F` lines held out."""
+    ls = t.split('\n')
+    if klc and 'diagnostics' in ls:
+        ls = ls[:ls.index('diagnostics')]
+    return [l for l in ls if l and not l.startswith('static_edges ') and not l.startswith('inputs F')]
+
+
+def dumps(a):
+    """A corpus sample of fixedpoint.sh's `--dumps` (SH4-2's built review,
+    MINOR 4): klk's `build --dump-at AT` against klc's `dump-hir --raw --at
+    AT` at x86_64-linux, with fixedpoint's cut, on each program both dump
+    and klc reports no error by the hook.
+    Informational: the differing records are counted by their first word,
+    against DUMP_KNOWN; a record not there is NEW (a divergence to classify
+    and own, as SH4-2 did j_ctx's). Exit 0."""
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
+    jobs = [(p, o) for p, o in jobs if 'x86_64-linux' in o and '--test' not in o]
+    seen, js = set(), []
+    for p, o in jobs:
+        if p not in seen:
+            seen.add(p)
+            js.append((p, o))
+    js = js[::a.every]
+
+    def one(job):
+        p, o = job
+        cwd = os.path.dirname(p)
+        try:
+            r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', a.at, os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
+            q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', a.at, '-o', '-'] + o + [os.path.basename(p)],
+                               cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
+        except subprocess.TimeoutExpired:
+            return 'timed out', None
+        if r.returncode != 0 or q.returncode != 0:
+            return 'not both', None
+        # (klc's errors by the hook: a program klc refuses, outside
+        # `--trust`'s contract; klk needn't report what only refuses.)
+        if not re.search(rb'^at-hook diagnostics 0$', r.stdout, re.M):
+            return 'klc refuses', None
+        x, y = dump_cut(r.stdout.decode(errors='replace'), True), dump_cut(q.stdout.decode(errors='replace'), False)
+        if x == y:
+            return 'same', None
+        xs, ys = collections.Counter(x), collections.Counter(y)
+        return 'differ', sorted(set(l.split(' ', 1)[0] for l in list((xs - ys).elements()) + list((ys - xs).elements())))
+
+    tally, kinds, new = collections.Counter(), collections.Counter(), []
+    with cf.ThreadPoolExecutor(a.jobs) as ex:
+        for (p, o), (what, ks) in zip(js, ex.map(one, js)):
+            tally[what] += 1
+            for k in ks or []:
+                kinds[k] += 1
+                if k not in DUMP_KNOWN:
+                    new.append((os.path.relpath(p, REPO), k))
+    print(f'{len(js)} programs at x86_64-linux, dumps at {a.at}: the same {tally["same"]}, differ {tally["differ"]}, '
+          f'klc refuses by the hook {tally["klc refuses"]}, not both dumped {tally["not both"]}, timed out {tally["timed out"]}')
+    for k, v in kinds.most_common():
+        print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'NEW: classify and own it (plan §33)'))
+    for p, k in new[:a.max_show]:
+        print(f'   NEW {k}: {p}')
+    return 0
+
+
+def fixedpoint_selftest(a):
+    """fixedpoint.sh fails what it must (SH4-2's built review, MINOR 1 and
+    NIT 2): with klk perturbed (wrappers around KLK) each gate of `--quick
+    --dumps` must fail: one extra IR line (comparison 1), one changed
+    `marks` line at the dumps (not held out), and a klk that exits 3 at
+    `--dump-at` (a failing stage); a non-empty `--out` is refused (exit
+    2); and the real klk holds, leaving its `--out` empty."""
+    import shutil, tempfile
+    fp = os.path.join(REPO, 'klk/tools/fixedpoint.sh')
+    d = tempfile.mkdtemp(prefix='fixedpoint-selftest-', dir=os.path.expanduser('~/.cache'))
+    try:
+        head = '#!/bin/bash\n'
+        fakes = {
+            'irklk': head + 'out=; prev=; emit=0\nfor a in "$@"; do [ "$prev" = -o ] && out=$a; [ "$a" = --emit-ll ] && emit=1; prev=$a; done\n'
+                     f'{a.klk} "$@"; rc=$?\n[ $emit = 1 ] && [ -n "$out" ] && [ "$out" != - ] && echo "; extra" >> "$out"\nexit $rc\n',
+            'marksklk': head + 'out=; prev=; dump=0\nfor a in "$@"; do [ "$prev" = -o ] && out=$a; [ "$a" = --dump-at ] && dump=1; prev=$a; done\n'
+                        f'{a.klk} "$@"; rc=$?\n[ $dump = 1 ] && [ -n "$out" ] && [ "$out" != - ] && sed -i "0,/^marks /s/^marks /marks  /" "$out"\nexit $rc\n',
+            'badklk': head + 'for a in "$@"; do [ "$a" = --dump-at ] && { echo "klk build: pending bridge fake (1)" >&2; exit 3; }; done\n'
+                      f'exec {a.klk} "$@"\n',
+        }
+        for n, t in fakes.items():
+            open(os.path.join(d, n), 'w').write(t)
+            os.chmod(os.path.join(d, n), 0o755)
+        full = os.path.join(d, 'full')
+        os.makedirs(full)
+        open(os.path.join(full, 'old'), 'w').write('x')
+        cases = [
+            ('the real klk holds', a.klk, ['--quick', '--dumps'], 0, ['fixedpoint: holds', 's2-x86_64-linux.ll: identical', 's2-klausscpu-linux.ll: identical',
+                                                                       "dump B (held out: static_edges, klc's tail): identical"]),
+            ('an extra IR line fails comparison 1', os.path.join(d, 'irklk'), ['--quick'], 1, ['fixedpoint: FAILS', 's2-x86_64-linux.ll: DIFFER', 's2-klausscpu-linux.ll: DIFFER']),
+            ('a changed marks line fails the dumps', os.path.join(d, 'marksklk'), ['--quick', '--dumps'], 1,
+             ['fixedpoint: FAILS', 's2-x86_64-linux.ll: identical', "dump B (held out: static_edges, klc's tail): DIFFER"]),
+            ('a klk failing at --dump-at fails', os.path.join(d, 'badklk'), ['--quick', '--dumps'], 1, ['fixedpoint: FAILS', 'dump-klk-B', 'exit 3']),
+            ('a non-empty --out is refused', a.klk, ['--quick'], 2, ['isn\'t empty']),
+        ]
+
+        def one(k):
+            name, klk, args, want, lines = cases[k]
+            out = full if k == 4 else os.path.join(d, f'out{k}')
+            r = subprocess.run(['bash', fp, '--klc', a.klc, '--klk', klk, '--out', out] + args, capture_output=True, timeout=3600)
+            txt = r.stdout.decode(errors='replace') + r.stderr.decode(errors='replace')
+            ok = r.returncode == want and all(l in txt for l in lines)
+            if k == 0 and os.listdir(out):
+                ok = False
+                txt += f'\n(--out not emptied: {sorted(os.listdir(out))[:5]})'
+            return name, ok, r.returncode, txt
+
+        bad = 0
+        with cf.ThreadPoolExecutor(len(cases)) as ex:
+            for name, ok, rc, txt in ex.map(one, range(len(cases))):
+                print(f'fixedpoint self-test: {name}: {"yes" if ok else "NO"} (exit {rc})')
+                if not ok:
+                    bad += 1
+                    print('\n'.join('    ' + l for l in txt.splitlines()[-25:]))
+        print(f'fixedpoint self-test: {len(cases)} cases, {bad} wrong')
+        return 1 if bad else 0
+    finally:
+        shutil.rmtree(d)
 
 
 def main():
@@ -2160,6 +2299,17 @@ def main():
     s.add_argument('files', nargs='*')
     s = sub.add_parser('keepgoing')
     s.add_argument('--klk', required=True)
+    s = sub.add_parser('dumps')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--at', default='B', choices=['B', 'C', 'D'])
+    s.add_argument('--every', type=int, default=8)
+    s.add_argument('--jobs', type=int, default=8)
+    s.add_argument('--max-show', type=int, default=40)
+    s.add_argument('files', nargs='*')
+    s = sub.add_parser('fixedpoint-selftest')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -2179,7 +2329,8 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing,
+              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest}[a.cmd](a))
 
 
 if __name__ == '__main__':
