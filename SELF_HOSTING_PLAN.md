@@ -2690,3 +2690,71 @@ Branch `sh4b4` (worktree kl-sh4), from sh4 c666bd4. klk only; klc untouched. The
     name at the root of a receiver, two fields deep), so the field's value isn't read first.
   - **M5:** frames.py's "no growth" is met as the stack table measures it, not per function: six
     path functions grow by 16 to 32 B, `addr_of` and `expr` shrink, and no input needs more stack.
+
+### SH4b4-gap (b2b9479)
+
+912e099 built tests/fail/wait_no_handler.kl, which klc refuses: `contexts` says a `wait until` on a
+`shared` variable never ends in a program with no handler, and `contexts` was SH4b5's. b2b9479
+refused any `WaitShared` until SH4b5 (a run of the tests/fail programs with handlers, `wait until`
+or `critical` found it; §31's gates had built only the programs klc accepts). SH4b5a replaced it.
+
+## 32. SH4b5 as built: handlers and the program's rules (2026-12-14)
+
+- **The handlers** (check.kl, `handler_items` in its own `impl Ck` block after the machine's):
+  check.rs's handler part of `check`, message for message: a library for C's refusal
+  (`pass c_library handlers`), `interrupt_source`, `every_period` (`EVERY_MAX_MS` 42,949), two
+  handlers for one source, the names (`irq.Dev.name`, `every`, `every.N`) and `handler_body`
+  (`Fs.handler` set, so SH4b4's handler rules apply). A body whose source is wrong is still
+  checked, as klc does. The handlers go to `Program.handlers` (the bridge's refusals of handlers
+  go). A handler whose body is pending is a pending function, as before, and its item's label
+  gets ` pending` (its diagnostics were taken out).
+- **Hook A** prints klc's `handler` lines; hirform.py compares them all, and each handler's item
+  diagnostics (`handler interrupt D.s`, `handler every N u`, `pass c_library handlers`) unless klk's
+  is pending. oracle.py's hir line counts them.
+- **contexts.kl** (new): check.rs's `Facts` (the walk: calls, calls inside `critical`, the
+  program's `impl`s an operation may run, `user_fns`, a trait method's `impl`, heap uses, globals
+  read and written, waits on shared variables, INT_MASK writes) and `contexts` (waits that can
+  never end, INT_MASK in a handler, the heap in a handler with the chain into klc's library,
+  globals a handler and the main program share without `shared`). The pipeline runs it after the
+  checker when the checker found no error, as klc does, and its errors are printed with the
+  checker's. After mono.rs: `handler_drops`, `handler_auto_drops` (drops.rs's `emitted`, and the
+  `Drop`s automatic drops run) and `handler_lang_calls`, then printed as klc prints them.
+- **Not ported:** `linux_library_uses` and the `linux_calls` it reads (recorded at six call sites
+  in check.rs's hot paths). §31's M2 stands: a klausscpu-linux program whose library uses a
+  register Linux refuses is refused (`check SH4b`).
+- **Gates** (klc-main-4051083, klk da83321):
+  - hir and sigs oracle on every file with a handler, `wait until`, `critical` or a `device`
+    (731 inputs with probes and mutants): 0 differ, 0 pending wrongly, 173 handlers compared, 0
+    differ; SH4b 36 pending, all `dyn`'s.
+  - The full oracle under the lock (da83321's klk): tokens, ast, modules, merged and sigs 0
+    differ; hir 816,796 functions the same, 0 differ, 253 handlers compared, 0 differ; SH4b
+    pending 818 (1,062 at SH4b4). The 10 inputs that differ and the 5 functions pending wrongly
+    are §31's, main's (none SH4b5's). The ratchet: 7 inputs' handlers went from pending SH4b to
+    pending d (a closure or a generic trait call in the body: checked now, so pending with the
+    body's own step), and their counts in pend_baseline.txt are raised by 1 each, with a note;
+    KF3's lt2w files (§31) are left for main.
+  - tests/hw `build --exe`: 62 jobs, IR and executables identical 52 (36 at SH4b4), 0 differ,
+    refused 10 (d 8, SH4b 2: `dyn`). §31's 230-job set (machine programs, the tests/fail ones
+    among them, and examples): identical 131 (73 at SH4b4, same set), 0 differ, klc refuses and
+    klk builds 0 (1 at 912e099: the gap above); refused SH4b 3, `dyn`. tests/run, examples and
+    tests/hw: every SH4b refusal left (65 jobs) is a file with `dyn`.
+  - The handler programs of tests/fail (`every`, `interrupt`, `wait until`, `critical`): klk's
+    stderr and exit equal klc's, byte for byte, in 28; the other 7 have `dyn` and are refused.
+  - Every tests/fail file (1,518), klk's exit against c666bd4's: none that klc refuses is built
+    now (3 more build, all at x86_64-linux, where klc builds them too).
+  - A 1-in-4 sample of the corpus (`stages.py build --every 4`, 1,262 jobs): 0 differ, 0 klk
+    failed.
+  - Frames (frames.py against SH4b4's): no function on the checking path changes; `check`
+    24,200 → 26,056 B and `run_cmd` 84,664 → 92,776 B (each entered once). Stack (stackmin.sh):
+    unchanged from §31. `klc test klk/main.kl`: 25 passed.
+- **Decided by Claude, for Graham to review:**
+  - **H1:** a pending function the rules would need to see refuses the program (fail closed):
+    with handlers, any function the program or a handler reaches; with `wait until` written in
+    the program's own files, any reached; with `critical` written as well, any pending function
+    of the program's. (klc's `contexts` sees every body; klk's pending ones have none.)
+  - **H2:** `contexts`'s and the after-mono rules' errors print with the checker's warnings, as
+    one list, as klc does; mono's own warnings print where klk printed them before.
+  - **H3:** `linux_library_uses` waits (above): its six recording sites are in `name` and the
+    call paths, which SH2c2c is changing; M2 refuses what it would check.
+  - **H4:** the walks are free functions over `(*const Hir, *Tys, *const Cx, *Facts)`, not a
+    struct of views (no struct in klk holds a writable view yet).
