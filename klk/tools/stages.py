@@ -706,12 +706,13 @@ BUILD_KNOWN = {}
 # built review, MINOR 2). Raise `identical` and lower `refused` with each
 # accepted full run; a rise in refusals needs its reason written here.
 BUILD_FLOOR = {
-    # SH3e2's full run (6ece423's klk, 2026-12-12: 6,145 jobs; §27):
-    # 2,132 and 2,111. SH3e2-7 (the F8 flag) then moved about 25 jobs from
-    # identical to refused (5 in the 1-in-5 sample with the guide), not yet
-    # measured by a full run: re-measure and tighten at the next one.
-    'identical': 2132 - 30,
-    'refused': 2111 + 30,
+    # SH4b6's full run (194b74c's klk, 2026-12-14: 6,208 jobs, every SH4b
+    # refusal gone; §36): 4,009 byte-identical, 285 refused (sh5-f8 129,
+    # sh5-own 96, sh5-r9 45, check d 9, check global-d 6). Plus the 3 jobs
+    # of stage-edge/sh4b6_kg_standin_d.kl, added after that run's corpus
+    # was read: a keepgoing probe that pends d by design (refused, 3).
+    'identical': 4009,
+    'refused': 285 + 3,
 }
 
 def pin_refuses(klk):
