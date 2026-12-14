@@ -6,6 +6,7 @@
 #
 #   klk/tools/board-run.sh --klk1 KLK1 [--klk-kc KC] [--out DIR] [--spill]
 #                          [--stack] [--pc-stack FILE] [--limit S]
+#                          [--targets 'T...']
 #
 # On the PC, from the repository root (the paths are relative, as the IR's
 # source_filename):
@@ -26,6 +27,7 @@
 #      to DIR and diffed;
 #   5. with --stack, the stack table (board-stage3.sh stack);
 #   6. remove /data/klk-run.
+# --targets limits step 4 to these targets (default both; '' for none).
 # --spill passes klk-kc `--spill-dir` (SH4-4's) on /data. --limit S ends a
 # board run after S seconds (default 5400). DIR/board.log has every line the
 # board printed. Exit 0 iff both digests match (and, with --stack, every
@@ -39,7 +41,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
-KLK1= KC= OUT= SPILL= STACK= PCSTACK= LIMIT=5400
+KLK1= KC= OUT= SPILL= STACK= PCSTACK= LIMIT=5400 TARGETS='klausscpu-linux x86_64-linux'
 while [ $# -gt 0 ]; do
     case $1 in
         --klk1) KLK1=$(realpath "$2"); shift 2 ;;
@@ -49,7 +51,8 @@ while [ $# -gt 0 ]; do
         --stack) STACK=1; shift ;;
         --pc-stack) PCSTACK=$(realpath "$2"); shift 2 ;;
         --limit) LIMIT=$2; shift 2 ;;
-        *) echo "usage: board-run.sh --klk1 KLK1 [--klk-kc KC] [--out DIR] [--spill] [--stack] [--pc-stack FILE] [--limit S]" >&2; exit 2 ;;
+        --targets) TARGETS=$2; shift 2 ;;
+        *) echo "usage: board-run.sh --klk1 KLK1 [--klk-kc KC] [--out DIR] [--spill] [--stack] [--pc-stack FILE] [--limit S] [--targets 'T...']" >&2; exit 2 ;;
     esac
 done
 [ -n "$KLK1" ] || { echo "board-run.sh: --klk1 is needed" >&2; exit 2; }
@@ -115,7 +118,7 @@ trap cleanup EXIT
 
 # 4. Stage 3, a session per target.
 bad=0
-for t in klausscpu-linux x86_64-linux; do
+for t in $TARGETS; do
     line=$(board "uptime; KLK_LIMIT=$LIMIT ${SPILL:+KLK_SPILL=1 }sh $D/board-stage3.sh stage3 $t" | grep "^stage3 $t:")
     case $line in
         *": identical "*) ;;
@@ -130,7 +133,15 @@ done
 
 # 5. The stack table.
 if [ -n "$STACK" ]; then
-    board "KLK_LIMIT=$LIMIT sh $D/board-stage3.sh stack $INPUTS" > "$OUT/board-stack.txt"
+    # (Four inputs a session, so that the board's other users get it
+    # between them.)
+    set -- $INPUTS
+    : > "$OUT/board-stack.txt"
+    while [ $# -gt 0 ]; do
+        chunk="$1 ${2:-} ${3:-} ${4:-}"
+        shift $(($# < 4 ? $# : 4))
+        board "KLK_LIMIT=$LIMIT sh $D/board-stage3.sh stack $chunk" | { [ -s "$OUT/board-stack.txt" ] && tail -n +2 || cat; } >> "$OUT/board-stack.txt"
+    done
     # (A row: input, PC, 1.15x, then default, 1.15x and 0.85x as
     # ok:EXIT:TIME or DIED:EXIT:TIME; the last may die.)
     if awk 'NR > 1 && ($4 ~ /^DIED/ || $5 ~ /^DIED/ || NF < 6) { bad = 1 } END { exit !bad }' "$OUT/board-stack.txt"; then
