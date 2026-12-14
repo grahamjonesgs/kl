@@ -4011,6 +4011,11 @@ verdict is the same, only the text of a note changed.
   - **klk** (SELF_HOSTING_PLAN §39): `stages.py fail` 0 new, 0 wrong; `build --every 16 --bparts
     --exe` 0 differ; `fixedpoint.sh --quick --dumps` with KF6's klc holds; keepgoing 0 wrong.
 
+- **SH5b-1 merged 2026-12-14: klk's call-only and view-parameter checks** (main merged sh5b1 d5fa9e0; SELF_HOSTING_PLAN §39): klk/callonly.kl (`analyse`, `impls_keep`, `check_obligations`, `closure_helps`) and klk/viewparams.kl (the Model, rules 1'/2', the judges, the greatest fixpoint, `met`/`why`, `check_views`, `mixed_in`, `rule_instance_why`), ~3,950 lines; check.kl records J's and V-a's obligations; mono's mixed rule and `rule_instance_why`; the bridge's `sh5-obligations` refusal removed; `pending check sh5b-skipped` when any function pends. 48 tests/fail programs now get klc's errors (fail baseline 2,714 → 2,570):
+  - **the review** (~/.cache/kl-sh5b1-review/review.md): approve, 0 BLOCKER, 1 MAJOR (3 of 20 mutants accepted programs klc refuses and passed every gate: the reviewer's p43–p45 are now tests/fail/viewparams_*), 2 MINOR (klc's HashMap order: KF6; the deepest recursion on a 6,000-long method chain 8.4 → 10.9 MB, fine at the default), 5 NIT; the port one for one with klc's, 67 of 70 probes byte-identical (3 expected pends);
+  - **the gates**: full oracle exit 0 (926,625 functions the same, 0 pending wrongly); `stages.py build --every 1`: 3,247 IR identical, 0 differ, **0 false refusals**; `fail` 4,570 jobs, 0 wrong; fixedpoint `--quick --dumps` holds; bparts 206/203; keepgoing 0 wrong; klc's release suite (KF6) 406 + 15,929;
+  - **decided by Claude, for Graham** (§39): skip these passes when any function pends (the program exits 3); `stmt_lo` not recorded; `owner_impls` in first-seen order (klc too since KF6); `closure_helps`' `all_written` flag; the size (3,950 lines, past the ~2,500 report point).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
