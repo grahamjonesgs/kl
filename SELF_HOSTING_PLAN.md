@@ -1690,6 +1690,67 @@ arm of dumphir.kl:
   before SH5 (whose refusals the whole-list rule judges), not before SH4 (the SH2d2 review's
   check 7).
 
+### 19.3 The merge of main b415c6d (SH2c2c) and the gate at BUILT = 'c' (2026-12-14)
+
+- **Merge** a6594ac (main b415c6d: SH2c2c, SH4b1+2), as the SH2c2c review's section 7 resolves
+  it: `CkOutlined` keeps both sides' fields (`closure` stays: the cm12000 guard of §19.1);
+  `printable` and `f.write` keep main's `missing_bound` and SH2d's `closure_bound`; `clone_call`
+  keeps main's `ImplBound`/`BoundInst` arms; `call_value` takes `call_callable` with `q_callee`'s
+  span and name (`<T as Tr<F>>.C.f(...)`); `collect` keeps `views_collect` (SH5's flag,
+  `collect_would_oblige`) beside `collect_ok`, and main's `collect_builds` and its duplicate
+  `nth_back`/`rfind`/`rfold` pend go (SH2d2's `not_double_ended` has them).
+- **The review's section 7 and MINORs (decided by Claude, for Graham to review):**
+  - `slice_method`: no c pend for `str` or view-holding elements; `slice_str` around
+    `generic_args` for `elem == str` only (sorts.rs 106; not `lts_elem`, unlike `truncate`), and
+    the call keeps `generic_args`' id (`take_call`, not a new `call_id`), so the exemption
+    reaches `exempt_calls` (MINOR 4). The same id slip in `seq_method`'s `iter`/`iter_mut` and
+    `unzip_call`: both now take klc's `targs_ok_at` form (`targs_ok_lib`, `take_call`), and
+    `unzip` checks R3′ on its result (`admitted_result_ok`, collect.rs 57).
+  - MINOR 4 (`admitting` refusing calls klc accepts without a record): `exempt_calls` also names
+    `pending_arg`'s calls (a `()` result, a view closure: J's obligations, never an admission)
+    and the closure calls klc builds without `targs_ok` (`call_closure`,
+    `call_closure_through`, `trait_call_with`); pipeline.kl's scan skips closure-held type
+    arguments (plainargs.rs admits a plain view only, `is_pva`; a closure-held one is V-a's
+    obligation, which `bridge sh5-obligations` refuses). The review's `str` sort, j1, it1 and
+    adm1 now refuse `sh5-obligations` only (the library's closures: `sort_by_key`'s, and
+    `collect_option`'s and `collect_result`'s `map_while`), not `sh5-admitted`. A sort of an
+    `[dyn]i64` refused `check d (3)` at main; it now refuses `sh5-obligations (1)`.
+  - MINOR 5: `admitted_result_ok` shows J's names with `shown_j` (jlib.rs); its three `$` pends
+    are gone.
+  - MINOR 1: the review's three for-sh2d files are edge files (edge.py `SH2C2C_FOR_SH2D`):
+    equal.
+  - MINOR 3, SH2d1's mutants A and C: tests/run/closures_capture_pair.kl (a 16-byte capture is a
+    copy) and tests/fail/closures_view_kind.kl (a view closure that writes is `FnMut`).
+- **driver.rs's `move_notes`** (29328ea): the gate's mutant
+  tests_run_closures_shadow_bool_kl_i7_b11 lost klc's note "`move` is an ordinary name in this
+  file" (main's klk too): klk's `check` now adds it last, as klc's driver does.
+- **`stages.py keepgoing`:** klk/main.kl has no pending function now (only `bridge
+  sh5-obligations`), so no stand-in and no `lower` count; the rule owes one only where `check`
+  or `reached` pends.
+- **Mutants at BUILT = 'c'** (rebuilt on the merged tree, ~/.cache/kl-sh2d-tmp/muts/mk.py): A
+  (copy limit 8) dies on closures_capture_pair, sh2d1_caps and sh2d2_comb_ok; C (`assigns` for
+  `writes`) on closures_view_kind and sh2d1_viewkind; M08 (`copied` checks `Clone`) on
+  lt2_f_cp1 and sh2d2_rev_copied; M12 (the drop-code refusal off) on sh2d2_copied_drop. All four
+  die in the hir form, not only in the ratchet.
+- **The gate** (klc-main-4051083, BUILT = 'c'):
+  - first full run (a6594ac, full11): 58,823 comparisons; tokens, ast, modules, merged, sigs all
+    equal (edge.KNOWN's printer entries as recorded); hir 8,716 inputs, 8,713 equal, 3 differ,
+    all mutants and all main's too (main's klk g4 gives the same): two globals pend SH4b at a
+    dyn-signature call (the t89 family: tests_fail_lt2u_b08_core08_box_dyn_of_owner_kl_6_d93,
+    tests_run_dyn_coerce_kl_11_s204) and the `move` note (fixed at 29328ea); hir items 911,278
+    the same, 0 differ, **0 pending wrongly**, pending SH4b 1,681, d 382; ratchet 0 new c, 0
+    inputs with more d (own functions pending d 149 against main's baseline 11,471);
+  - at 29328ea (`move_notes` only): its mutant and the 56 other inputs that name `move` or hold
+    the note are equal (quick.py); the full rerun under the lock, which also rewrites the
+    ratchet's baseline (still main's: c 0, d 11,471), was not run (the lock queue); owed before
+    or with the merge;
+  - `stages.py build --exe --bparts --every 16` (a6594ac): 317 programs × targets, IR
+    byte-identical 123 (main's 111), differ 0, B parts differ 0, klk failed 0; executables 119
+    identical (main's 108), 0 differ; refused first by `bridge sh5-obligations` 57, `check SH4b`
+    23, `bridge sh5-f8` 7, `drops sh5-own` 5, `check global-SH4b` 5, `check global-d` 1; "klc
+    refuses, klk builds" 25, all tests/fail (§18's NIT 3, main's 23);
+  - `stages.py keepgoing`: 4 runs, 0 wrong; `klc test klk/main.kl`: 23 passed.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
