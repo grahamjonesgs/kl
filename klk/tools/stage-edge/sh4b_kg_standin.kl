@@ -1,10 +1,11 @@
 // The SH4b1+2 review's MAJOR 1 (stages.py keepgoing): functions klk's
 // checker leaves pending (a `collect`: d's) named like cpu intrinsics
 // (`wait`, `delay`), taking an aggregate, never returning, taken as a
-// value, and an `impl`'s method in a vtable's slot. `klk build
-// --keep-going` pends them where they are reached (exit 3), never lowers
-// them as intrinsics (exit 70: "an aggregate used as a scalar"). A valid
-// program: klc builds it.
+// value, and an `impl`'s method in a vtable's slot (its caller pends SH4b
+// in the checker until SH4b3), each reached from a caller of its own.
+// `klk build --keep-going` pends them where they are reached (exit 3),
+// never lowers them as intrinsics (exit 70: "an aggregate used as a
+// scalar"). A valid program: klc builds it.
 
 struct Pair {
     a: i64,
@@ -37,16 +38,33 @@ impl Go for Pair {
     }
 }
 
+// Each path in a caller of its own, which nothing else pends first.
+fn call_aggregate() -> i64 {
+    let p = Pair { a: 1, b: 2 };
+    wait(p)
+}
+
+fn call_scalar() -> i64 {
+    delay(5)
+}
+
+fn call_never(n: i64) -> i64 {
+    if n > 10 {
+        stop(Pair { a: n, b: 0 });
+    }
+    n
+}
+
+fn as_value() -> i64 {
+    let f: fn(Pair) -> i64 = wait;
+    f(Pair { a: 3, b: 4 })
+}
+
 fn through_dyn() -> i64 {
     let d: box dyn Go = box Pair { a: 3, b: 4 };
     d.go()
 }
 
 fn main() {
-    let p = Pair { a: 1, b: 2 };
-    let f: fn(Pair) -> i64 = wait;
-    print(wait(p), " ", delay(5), " ", f(p), " ", through_dyn(), "\n");
-    if p.a > 10 {
-        stop(p);
-    }
+    print(call_aggregate(), " ", call_scalar(), " ", call_never(1), " ", as_value(), " ", through_dyn(), "\n");
 }

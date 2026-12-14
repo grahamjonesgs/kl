@@ -2545,3 +2545,11 @@ stage-edge; check.kl unchanged (no hir oracle run).
     104 identical, B parts 0 differ, klk failed 0; "klc refuses, klk builds" 22 as before;
   - `stages.py keepgoing`: 4 runs, 0 wrong;
   - `klc test klk/main.kl`: 23 passed. (`klc fmt --check klk` lists check.kl, unchanged here.)
+- **The fix check's MINOR (the probe's paths pended one another):** sh4b_kg_standin's `main` took
+  `wait` as a value first, which pended `main` before its calls were lowered, so the probe passed
+  without `ex_call`'s check. Each path now has a caller of its own reached from `main`
+  (`call_aggregate`, `call_scalar`, `call_never`, `as_value`, `through_dyn`). Scratch builds: without
+  `ex_call`'s check the probe fails at all three targets (exit 70) and klk/main.kl too; without
+  `ex_never`'s or the `FuncRef`'s check it still passes, since those paths only leave an undefined
+  symbol in IR that is never written (the review's paths 3 and 4). The probe's lower and mono jobs:
+  3 byte-identical, mono ok 3, D equal 3; `stages.py keepgoing` 4 runs, 0 wrong.
