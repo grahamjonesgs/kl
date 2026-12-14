@@ -292,6 +292,7 @@ pub struct CkOutlined {
     admitted_after: fn(*Ck, i64, i64, i64, []const i64, []const i64, str, Span) -> bool,
     unmet_value: fn(*Ck, i64, i64, ast.Ident, Option<i64>, Span) -> Option<i64>,
     formatter_value: fn(*Ck, i64) -> bool,
+    r9_args: fn(*Ck, i64, []const i64, []const i64, []const i64, ast.List, []const i64) -> bool,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -711,7 +712,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value, r9_args: Ck.r9_args },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -14810,6 +14811,14 @@ impl Ck {
             let a = self.ids_at(args, i);
             out.push(self.fit(xs[i], want, self.ast_span(a), d));
         }
+        // R9 (milestone LT2, LD239): the closures an admitted call hands a
+        // view of a plain view (outlined).
+        if self.admitted.call(cid) {
+            let r9 = self.o.r9_args;
+            if !r9(self, fid, params, gens[..], targs[..], args, out[..]) {
+                return None;
+            }
+        }
         Some((targs, out))
     }
 
@@ -15115,10 +15124,6 @@ impl Ck {
             // judged as any call's (LD225, LD413): `admit_impl_args`.)
             if self.vs_self == Some(gens[i]) && self.g.tys.view_struct(t) {
                 let r = self.admit_vs_self(live, live_cid, t, span);
-                if r == 3 {
-                    self.pending("c");
-                    return false;
-                }
                 ok = r == 0 && ok;
                 self.exempt(live, live_cid, t);
                 continue;
@@ -15155,10 +15160,6 @@ impl Ck {
                             None => copy_i64s(targs),
                         };
                         let r = self.admit_param(fid, live_cid, all[..], gens[i], t, span);
-                        if r == 3 {
-                            self.pending("c");
-                            return false;
-                        }
                         if r != 0 {
                             ok = r == 1 && ok;
                             continue;
@@ -15294,7 +15295,7 @@ impl Ck {
     /// parameter `p` of klc's library function `fid`, at call `cid` (its
     /// type arguments `all`, `Self` first for a trait method). 0: not the
     /// set's (U's refusal follows); 1: admitted, recorded; 2: refused here
-    /// (R6); 3: pending (the W tier, W2's `iter_mut`, LT2w: c's).
+    /// (R6, the W tier's W1 and W3: `admit_checked`).
     fn admit_param(var self, fid: i64, cid: i64, all: []const i64, p: i64, t: i64, span: Span) -> i64 {
         if cid == 0 {
             return 0;
@@ -15333,28 +15334,396 @@ impl Ck {
         if !listed {
             return 0;
         }
-        // (A writable plain view, or W2's element at `IterMut`'s
-        // functions: LT2w's tier, still pending.)
+        let w = self.w_ok(ids[..], name[..], t);
+        // (W2's element: an `IterMut` identity among the call's, its
+        // `impl_args`' too.)
+        var w2 = false;
         for id in ids.iter() {
             if *id == "$iter.iter_mut_of" || *id == "$prelude.Iterator for $iter.IterMut::next" {
-                return 3;
+                w2 = true;
             }
         }
-        if self.g.tys.pva_writable(t) {
-            return 3;
+        if resolved >= 0 && resolved != fid && all.len > 0 && self.g.tys.generic_parts(all[0]).is_some() {
+            if let Some(rid) = self.lt2_identity(resolved) {
+                if rid == "$iter.iter_mut_of" || rid == "$prelude.Iterator for $iter.IterMut::next" {
+                    w2 = true;
+                }
+            }
+        }
+        if self.admit_checked(cid, t, span, w, w2) { 1 } else { 2 }
+    }
+
+    // ---- SH2c2c: LT2w's W tier (plainargs.rs) ----
+
+    /// plainargs.rs `admit_checked`: a listed plain view `t` at call
+    /// `cid`: the W tier's refusals (W1's depth, W3, W1) unless `w`
+    /// (`w_ok`) admits a writable one, R6's; else recorded in `calls`, and
+    /// in `w_calls` for a writable one or W2's element (`w2`). True:
+    /// admitted.
+    fn admit_checked(var self, cid: i64, t: i64, span: Span, w: bool, w2: bool) -> bool {
+        let writable = self.g.tys.pva_writable(t);
+        let drop = !writable && self.g.tys.lt2_drop_code(t);
+        if writable && !w {
+            let shown = self.show(t);
+            // (Milestone LT2w's W1 at its depth limit: its own text.)
+            if self.w_nesting(t, 20) > 17 && self.holds_itermut(t, 0) {
+                self.diags.push(
+                    Diag.error(span, format("`", shown, "` holds a writable view nested deeper than klc follows: it can't be a type argument yet"))
+                    .note(None, format("klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)"))
+                    .help(format("split the chain: collect values part way (`.map(|x| *x).collect()`), or loop in concrete code")),
+                );
+                return false;
+            }
+            // (W3, LD655: an owner of writable views, `collect`'s `B`, at a
+            // call that admitted a writable plain view: the gate.)
+            if self.admitted.w_call(cid) && self.writable_in_owner(t, 0) {
+                self.diags.push(
+                    Diag.error(span, format("not yet: klc's library would put writable views in `", shown, "`"))
+                    .note(None, format("a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence"))
+                    .help(format("write through the items in a `for` loop, or collect values (`.map(|x| *x)`)")),
+                );
+                return false;
+            }
+            // (LD659: the note names what klc's adapters take; LD671's
+            // trait objects their own.)
+            let note = if self.holds_trait_object(t, 0) {
+                "klc's adapters take writable views only from `iter_mut()`, with no trait object beside them (plan §38.38, W1, LD671): what a trait object holds can't be judged from its type"
+            } else {
+                "klc's adapters take writable views only from `iter_mut()` (plan §38.38, W1): a writable view another iterator gives could be invalidated by its own next `next`, which klc's generic code can't see"
+            };
+            self.diags.push(
+                Diag.error(span, format("`", shown, "` holds a writable view: it can't be a type argument yet"))
+                .note(None, format(note))
+                .help(format("use the view in concrete code here (`while let Some(x) = it.next()`), or copy the values out")),
+            );
+            return false;
         }
         // R6 (LD230, LD247): drop code.
-        if self.g.tys.lt2_drop_code(t) {
+        if drop {
             let shown = self.show(t);
             self.diags.push(
                 Diag.error(span, format("`", shown, "` holds a view and runs drop code: it can't go through an adapter yet"))
                 .note(None, format("a value with a `Drop` (or holding one) that holds views is followed by its drops in concrete code only (plan §38.29, R6)"))
                 .help(format("loop over it in concrete code (`while let Some(x) = it.next()`)")),
             );
-            return 2;
+            return false;
         }
         self.admitted.calls.insert(cid);
-        1
+        // (Milestone LT2w, LD675: only a writable one, `w` holding for a
+        // read-only argument too.)
+        if (w && writable) || w2 {
+            self.admitted.w_calls.insert(cid);
+        }
+        true
+    }
+
+    /// plainargs.rs `w_ok`: may the W argument `t` be admitted at
+    /// parameter `name` of one of the templates `ids` (W_SET's row, then
+    /// W1 or LD670)?
+    fn w_ok(var self, ids: []const String, name: str, t: i64) -> bool {
+        for id in ids.iter() {
+            let Some(ps) = lt2_w_params(id[..]) else { continue };
+            if !param_listed(ps, name) {
+                continue;
+            }
+            let ok = if id[..] == "$prelude.Iterator for $iter.Peekable::next" && name == "T" { self.w_item(t) } else { self.w_source(t, 0) };
+            if ok {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// plainargs.rs `lib_template`: the library template `t` is an
+    /// instance of (`$iter.Map`), and its arguments.
+    fn lib_template(self, t: i64) -> Option<(String, [dyn]i64)> {
+        let Type.Struct(id) = self.g.tys.ty(t) else { return None };
+        let Some(i) = self.g.tys.structs[id].inst else { return None };
+        let n = self.g.tys.structs[i.tm].name.clone();
+        if !starts_with(n[..], "$iter.") && !starts_with(n[..], "$prelude.") {
+            return None;
+        }
+        Some((n, self.g.tys.elems(i.args)))
+    }
+
+    /// plainargs.rs `holds_trait_object` (LD671).
+    fn holds_trait_object(var self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return true;
+        }
+        match self.g.tys.ty(t) {
+            Type.DynPtr(_, _) => true,
+            Type.Array(e, _) => self.holds_trait_object(e, depth + 1),
+            Type.Dyn(e) => self.holds_trait_object(e, depth + 1),
+            Type.Ptr(e, _) => self.holds_trait_object(e, depth + 1),
+            Type.Slice(e, _) => self.holds_trait_object(e, depth + 1),
+            Type.Struct(id) => {
+                if self.g.tys.is_closure(t) {
+                    return false;
+                }
+                for f in self.g.tys.sfields(id) {
+                    if self.holds_trait_object(f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                let fs = match self.g.tys.generic_args(id) {
+                    Some(a) => a,
+                    None => self.g.tys.all_vfields(id),
+                };
+                for f in fs.iter() {
+                    if self.holds_trait_object(*f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// plainargs.rs `w2_elem` (LD654).
+    fn w2_elem(var self, x: i64) -> bool {
+        let plain = match self.g.tys.ty(x) {
+            Type.Struct(id) => self.g.tys.structs[id].inst.is_none() && self.g.tys.structs[id].params.len == 0,
+            Type.Tagged(id) => self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none() && self.g.tys.enums[id].params.len == 0,
+            Type.Enum(id) => self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none() && self.g.tys.enums[id].params.len == 0,
+            _ => false,
+        };
+        plain && self.g.tys.view_struct(x) && !self.g.tys.pva_writable(x) && !self.holds_trait_object(x, 0)
+    }
+
+    /// plainargs.rs `w_elem_ok`.
+    fn w_elem_ok(var self, x: i64) -> bool {
+        if self.holds_trait_object(x, 0) {
+            return false;
+        }
+        if let Type.Param(_) = self.g.tys.ty(x) {
+            return true;
+        }
+        !self.g.tys.view_like(x) || self.w2_elem(x)
+    }
+
+    /// plainargs.rs `w_source` (W1, LD652, LD670, LD671).
+    fn w_source(var self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        if let Type.Struct(_) = self.g.tys.ty(t) {
+            if self.g.tys.is_closure(t) {
+                return true;
+            }
+        }
+        match self.lib_template(t) {
+            Some((n, args)) => {
+                if n == "$iter.IterMut" && args.len == 1 {
+                    return self.w_elem_ok(args[0]);
+                }
+                if n == "$iter.Peekable" && args.len == 2 {
+                    return self.w_source(args[0], depth + 1) && self.w_item(args[1]);
+                }
+                let Type.Struct(id) = self.g.tys.ty(t) else { return false };
+                for f in self.g.tys.sfields(id) {
+                    if !self.w_source(f, depth + 1) {
+                        return false;
+                    }
+                }
+                true
+            }
+            None => !self.g.tys.pva_writable(t) && !self.holds_trait_object(t, 0),
+        }
+    }
+
+    /// plainargs.rs `w_item` (LD670).
+    fn w_item(var self, t: i64) -> bool {
+        !self.holds_trait_object(t, 0) && self.w_item_go(t, 0)
+    }
+
+    fn w_item_go(var self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        match self.g.tys.ty(t) {
+            Type.Ptr(x, View.Mut) => self.w_elem_ok(x),
+            Type.Slice(x, View.Mut) => self.w_elem_ok(x),
+            Type.Struct(id) if self.g.tys.structs[id].tuple => {
+                for f in self.g.tys.sfields(id) {
+                    if !self.w_item_go(f, depth + 1) {
+                        return false;
+                    }
+                }
+                true
+            }
+            Type.Tagged(id) if self.g.tys.enums[id].generic.is_some() => {
+                let ga = self.g.tys.generic_args(id).unwrap();
+                for a in ga.iter() {
+                    if !self.w_item_go(*a, depth + 1) {
+                        return false;
+                    }
+                }
+                true
+            }
+            _ => !self.g.tys.pva_writable(t),
+        }
+    }
+
+    /// plainargs.rs `writable_in_owner` (W3, LD655): is there an owner in
+    /// `t` whose element holds a writable view?
+    fn writable_in_owner(var self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        if let Some(e) = self.g.tys.owner_elem(t) {
+            return self.writable_np(e, 0);
+        }
+        match self.g.tys.ty(t) {
+            Type.Tagged(id) => {
+                let Some(args) = self.g.tys.generic_args(id) else { return false };
+                for a in args.iter() {
+                    if self.writable_in_owner(*a, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Struct(id) => {
+                if self.g.tys.is_closure(t) || !(self.g.tys.structs[id].tuple || self.g.tys.structs[id].inst.is_some()) {
+                    return false;
+                }
+                for f in self.g.tys.sfields(id) {
+                    if self.writable_in_owner(f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// plainargs.rs `writable_np`: does `t` hold a writable view, a type
+    /// parameter counting as none? True at the depth limit.
+    fn writable_np(var self, t: i64, depth: i64) -> bool {
+        if depth > 16 {
+            return true;
+        }
+        if let Some(e) = self.g.tys.owner_elem(t) {
+            return self.writable_np(e, depth + 1);
+        }
+        match self.g.tys.ty(t) {
+            Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) => true,
+            Type.DynPtr(_, View.Mut | View.Const) => true,
+            Type.Ptr(e, View.Const) => self.g.tys.view_like(e) && self.writable_np(e, depth + 1),
+            Type.Slice(e, View.Const) => self.g.tys.view_like(e) && self.writable_np(e, depth + 1),
+            Type.Struct(id) => {
+                if self.g.tys.is_closure(t) {
+                    return false;
+                }
+                for f in self.g.tys.sfields(id) {
+                    if self.writable_np(f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                let fs = match self.g.tys.generic_args(id) {
+                    Some(a) => a,
+                    None => self.g.tys.all_vfields(id),
+                };
+                for f in fs.iter() {
+                    if self.writable_np(*f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// plainargs.rs `holds_itermut`: an `iter.IterMut` at any depth,
+    /// outside closures.
+    fn holds_itermut(var self, t: i64, depth: i64) -> bool {
+        if depth > 40 {
+            return false;
+        }
+        if let Some((n, _)) = self.lib_template(t) {
+            if n == "$iter.IterMut" {
+                return true;
+            }
+        }
+        match self.g.tys.ty(t) {
+            Type.Array(e, _) => self.holds_itermut(e, depth + 1),
+            Type.Dyn(e) => self.holds_itermut(e, depth + 1),
+            Type.Ptr(e, _) => self.holds_itermut(e, depth + 1),
+            Type.Slice(e, _) => self.holds_itermut(e, depth + 1),
+            Type.Struct(id) => {
+                if self.g.tys.is_closure(t) {
+                    return false;
+                }
+                for f in self.g.tys.sfields(id) {
+                    if self.holds_itermut(f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                let fs = match self.g.tys.generic_args(id) {
+                    Some(a) => a,
+                    None => self.g.tys.all_vfields(id),
+                };
+                for f in fs.iter() {
+                    if self.holds_itermut(*f, depth + 1) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// plainargs.rs `nesting`: how deeply `t` nests, up to `cap`.
+    fn w_nesting(var self, t: i64, cap: i64) -> i64 {
+        if cap == 0 {
+            return 0;
+        }
+        var inner = 0;
+        match self.g.tys.ty(t) {
+            Type.Array(e, _) => inner = self.w_nesting(e, cap - 1),
+            Type.Dyn(e) => inner = self.w_nesting(e, cap - 1),
+            Type.Ptr(e, _) => inner = self.w_nesting(e, cap - 1),
+            Type.Slice(e, _) => inner = self.w_nesting(e, cap - 1),
+            Type.Struct(id) => {
+                if !self.g.tys.is_closure(t) {
+                    for f in self.g.tys.sfields(id) {
+                        let n = self.w_nesting(f, cap - 1);
+                        if n > inner {
+                            inner = n;
+                        }
+                    }
+                }
+            }
+            Type.Tagged(id) => {
+                let fs = match self.g.tys.generic_args(id) {
+                    Some(a) => a,
+                    None => self.g.tys.all_vfields(id),
+                };
+                for f in fs.iter() {
+                    let n = self.w_nesting(*f, cap - 1);
+                    if n > inner {
+                        inner = n;
+                    }
+                }
+            }
+            Type.Enum(_) => {}
+            _ => return 0,
+        }
+        inner + 1
     }
 
     /// At the admitted call `cid` of `fid`: R3′ (LT2, LD240) on its whole
@@ -15366,16 +15735,87 @@ impl Ck {
         if !self.admitted_result_ok(cid, rt, what, span) {
             return false;
         }
-        if let Some(id) = self.lt2_identity(fid) {
-            let r9 = lt2_r9();
-            for k in 0..r9.len {
-                if id == r9[k] {
-                    self.pending("c");
-                    return false;
+        true
+    }
+
+    /// plainargs.rs `r9_args` (R9, LD239): at each of the set's positions
+    /// an admitted call of `fid` hands concrete code a view of an item
+    /// through, an `Fn` argument whose parameter is an R9 type must be a
+    /// closure literal written here: recorded (`closure_structs`), else
+    /// reported. `params` the call's, `args` and `vals` its arguments.
+    fn r9_args(var self, fid: i64, params: []const i64, gens: []const i64, targs: []const i64, args: ast.List, vals: []const i64) -> bool {
+        let Some(id) = self.lt2_identity(fid) else { return true };
+        let rows = lt2_r9();
+        var listed = false;
+        for k in 0..rows.len {
+            if id[..] == rows[k] {
+                listed = true;
+            }
+        }
+        if !listed {
+            return true;
+        }
+        // (Every position of the set is the first argument after `self`.)
+        let shift = self.g.funcs[fid].params.len - params.len;
+        if shift > 1 {
+            return true;
+        }
+        let i = 1 - shift;
+        if i >= args.len || i >= vals.len || i >= params.len {
+            return true;
+        }
+        let a = self.ids_at(args, i);
+        let x = vals[i];
+        // The parameter types the bound gives, at this call.
+        let Type.Param(p) = self.g.tys.ty(params[i]) else { return true };
+        let Some((_, at0)) = self.param_fn(p) else { return true };
+        let at = self.subst_all(at0, gens, targs);
+        let Some(pts) = self.g.tys.fn_args(at) else { return true };
+        var r9: [dyn]i64 = [];
+        for j in 0..pts.len {
+            if let Type.Ptr(e, View.Const) = self.g.tys.ty(pts[j]) {
+                if self.g.tys.view_like(e) && !self.g.tys.held_target(e) {
+                    r9.push(j);
                 }
             }
         }
-        true
+        if r9.len == 0 {
+            return true;
+        }
+        let literal = match self.ast_kind(a) {
+            ast.ExprKind.Closure(_) => true,
+            _ => false,
+        };
+        let xt = self.ty_of(x);
+        if literal && self.g.tys.is_closure(xt) {
+            if let Type.Struct(sid) = self.g.tys.ty(xt) {
+                self.admitted.closure_structs.push(hir.ClosureAdmit { st: sid, fields: r9 });
+                return true;
+            }
+        }
+        var m = format(id[..]);
+        var cut = 0;
+        for k in 0..id.len {
+            if k + 2 <= id.len && id[k..k + 2] == "::" {
+                cut = k + 2;
+            }
+        }
+        if cut > 0 {
+            m = format(id[cut..]);
+        }
+        let shown = self.show(pts[r9[0]]);
+        // What was given, by its name (milestone LT3b, M8, LD470).
+        let given = match self.ast_kind(a) {
+            ast.ExprKind.Closure(_) => format("this closure"),
+            ast.ExprKind.Name(n) => format("`", self.text(n), "`"),
+            _ => format("a function value"),
+        };
+        self.diags.push(
+            Diag.error(self.ast_span(a), format("not yet: give `", m, "` a closure written here, not ", given))
+            .note(None, format("`", m, "` hands its function `", shown, "`, a view of a view: only a closure written here is checked to read it in place (plan §38.29, R9)"))
+            .help(format("write the closure at the call, reading the item in place there (`|w| .. *w ..`), or `.copied()` the items first")),
+        );
+        false
     }
 
     /// plainargs.rs `identity`: function `f`'s identity for the set: its
@@ -15669,7 +16109,7 @@ impl Ck {
     /// `live`: each plain view among its arguments admitted as the
     /// resolved `impl` function's parameter (`admit_ctx`'s `impl_args`,
     /// `admit_impl_args`), else U's refusal. 0: fine; 1: refused
-    /// (reported); 3: pending (the W tier, c's).
+    /// (reported).
     fn admit_vs_self(var self, live: Option<i64>, cid: i64, t: i64, span: Span) -> i64 {
         let Some(gp) = self.g.tys.generic_parts(t) else { return 0 };
         let args = self.g.tys.elems(gp.args);
@@ -15747,24 +16187,18 @@ impl Ck {
                 self.g.lib_callee = false;
                 continue;
             }
-            // (The W tier, W2's `IterMut`: LT2w's, c's.)
-            if self.g.tys.pva_writable(a) {
-                return 3;
+            // (`admit_checked`, `w_ok` on the resolved function's row;
+            // W2's element: an `IterMut` identity among the call's.)
+            let w = self.w_ok([rid.clone()][..], name[..], a);
+            var w2 = rid == "$iter.iter_mut_of" || rid == "$prelude.Iterator for $iter.IterMut::next";
+            if let Some(f) = live {
+                if let Some(o) = self.lt2_identity(f) {
+                    if o == "$iter.iter_mut_of" || o == "$prelude.Iterator for $iter.IterMut::next" {
+                        w2 = true;
+                    }
+                }
             }
-            if rid == "$iter.iter_mut_of" || rid == "$prelude.Iterator for $iter.IterMut::next" {
-                return 3;
-            }
-            if self.g.tys.lt2_drop_code(a) {
-                let shown = self.show(a);
-                self.diags.push(
-                    Diag.error(span, format("`", shown, "` holds a view and runs drop code: it can't go through an adapter yet"))
-                    .note(None, format("a value with a `Drop` (or holding one) that holds views is followed by its drops in concrete code only (plan §38.29, R6)"))
-                    .help(format("loop over it in concrete code (`while let Some(x) = it.next()`)")),
-                );
-                ok = false;
-                continue;
-            }
-            self.admitted.calls.insert(cid);
+            ok = self.admit_checked(cid, a, span, w, w2) && ok;
         }
         if ok { 0 } else { 1 }
     }
@@ -21572,4 +22006,100 @@ fn fn_kind_rank(k: types.FnKind) -> i64 {
         types.FnKind.Mut => 1,
         types.FnKind.Fn => 2,
     }
+}
+
+/// plainargs.rs `W_SET` (LT2w): "identity|W parameters" rows.
+fn lt2_w_set() -> [78]str {
+    [
+        "$prelude.Iterator::next|Self",
+        "$prelude.Iterator::count|Self",
+        "$prelude.Iterator::last|Self",
+        "$prelude.Iterator::nth|Self",
+        "$prelude.Iterator::sum|Self",
+        "$prelude.Iterator::product|Self",
+        "$prelude.Iterator::enumerate|Self",
+        "$prelude.Iterator::zip|Self,U",
+        "$prelude.Iterator::chain|Self,U",
+        "$prelude.Iterator::take|Self",
+        "$prelude.Iterator::skip|Self",
+        "$prelude.Iterator::step_by|Self",
+        "$prelude.Iterator::peekable|Self",
+        "$prelude.Iterator::map|Self",
+        "$prelude.Iterator::filter|Self",
+        "$prelude.Iterator::filter_map|Self",
+        "$prelude.Iterator::take_while|Self",
+        "$prelude.Iterator::skip_while|Self",
+        "$prelude.Iterator::map_while|Self",
+        "$prelude.Iterator::inspect|Self",
+        "$prelude.Iterator::flat_map|Self",
+        "$prelude.Iterator::scan|Self",
+        "$prelude.Iterator::for_each|Self",
+        "$prelude.Iterator::fold|Self",
+        "$prelude.Iterator::reduce|Self",
+        "$prelude.Iterator::any|Self",
+        "$prelude.Iterator::all|Self",
+        "$prelude.Iterator::find|Self",
+        "$prelude.Iterator::find_map|Self",
+        "$prelude.Iterator::position|Self",
+        "$prelude.Iterator::max_by_key|Self",
+        "$prelude.Iterator::min_by_key|Self",
+        "$prelude.Iterator::max_by|Self",
+        "$prelude.Iterator::min_by|Self",
+        "$prelude.Iterator::collect|Self",
+        "$prelude.Iterator::partition|Self",
+        "$prelude.DoubleEndedIterator::next_back|Self",
+        "$prelude.DoubleEndedIterator::rev|Self",
+        "$prelude.DoubleEndedIterator::nth_back|Self",
+        "$prelude.DoubleEndedIterator::rfind|Self",
+        "$prelude.DoubleEndedIterator::rfold|Self",
+        "$prelude.FromIterator::from_iter|I",
+        "$prelude.FromIterator for [dyn]::from_iter|I",
+        "$prelude.FromIterator for String::from_iter|I",
+        "$iter.collect_option|I",
+        "$iter.collect_result|I",
+        "$iter.unzip_of|I",
+        "$iter.Sum::sum|I",
+        "$iter.Product::product|I",
+        "$iter.sum_of|I",
+        "$iter.product_of|I",
+        "$iter.sum_ref_of|I",
+        "$iter.product_ref_of|I",
+        "$prelude.Iterator for $iter.Enumerate::next|I",
+        "$prelude.Iterator for $iter.Zip::next|A,B",
+        "$prelude.Iterator for $iter.Chain::next|A,B",
+        "$prelude.DoubleEndedIterator for $iter.Chain::next_back|A,B",
+        "$prelude.Iterator for $iter.Take::next|I",
+        "$prelude.Iterator for $iter.Skip::next|I",
+        "$prelude.Iterator for $iter.StepBy::next|I",
+        "$prelude.Iterator for $iter.Peekable::next|I,T",
+        "$prelude.Iterator for $iter.Map::next|I",
+        "$prelude.DoubleEndedIterator for $iter.Map::next_back|I",
+        "$prelude.Iterator for $iter.Filter::next|I",
+        "$prelude.DoubleEndedIterator for $iter.Filter::next_back|I",
+        "$prelude.Iterator for $iter.FilterMap::next|I",
+        "$prelude.DoubleEndedIterator for $iter.FilterMap::next_back|I",
+        "$prelude.Iterator for $iter.TakeWhile::next|I",
+        "$prelude.Iterator for $iter.SkipWhile::next|I",
+        "$prelude.Iterator for $iter.MapWhile::next|I",
+        "$prelude.Iterator for $iter.Inspect::next|I",
+        "$prelude.DoubleEndedIterator for $iter.Inspect::next_back|I",
+        "$prelude.Iterator for $iter.FlatMap::next|I",
+        "$prelude.Iterator for $iter.Scan::next|I",
+        "$prelude.Iterator for $iter.Rev::next|I",
+        "$prelude.DoubleEndedIterator for $iter.Rev::next_back|I",
+        "$iter.iter_mut_of|",
+        "$prelude.Iterator for $iter.IterMut::next|",
+    ]
+}
+
+/// `w_admits`: the W parameters of the set's template `id`, if it has a row.
+fn lt2_w_params(id: str) -> Option<String> {
+    let rows = lt2_w_set();
+    for k in 0..rows.len {
+        let r = rows[k];
+        if r.len > id.len && r[id.len] == 124 && r[..id.len] == id {
+            return Some(format(r[id.len + 1..]));
+        }
+    }
+    None
 }
