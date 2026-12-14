@@ -291,6 +291,7 @@ pub struct CkOutlined {
     /// `generic_args_own`'s frame.)
     admitted_after: fn(*Ck, i64, i64, i64, []const i64, []const i64, str, Span) -> bool,
     unmet_value: fn(*Ck, i64, i64, ast.Ident, Option<i64>, Span) -> Option<i64>,
+    formatter_value: fn(*Ck, i64) -> bool,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -710,7 +711,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
-        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value },
+        o: CkOutlined { with_targs: Ck.call_with_type_args, targs_value: Ck.type_args_value, type_path: Ck.type_path_call, on_value: Ck.path_call_on, unary_trait: Ck.trait_unary, inh_const: Ck.inherent_const, unary_error: Ck.unary_error, expr_rest: Ck.expr_rest, hint_literal: Ck.hint_literal, bind_rounds: Ck.bind_rounds, hint_fill: Ck.hint_fill, qualified: Ck.qualified_expr, binary_error: Ck.binary_error, eq_error: Ck.eq_error, admitted_after: Ck.admitted_after, unmet_value: Ck.unmet_value, formatter_value: Ck.formatter_value },
         take_arg: false,
         union_store: false,
         adapter_spans: [],
@@ -2475,17 +2476,59 @@ impl Ck {
         if t != types.NEVER && self.operands_diverge(x) {
             self.hir.exprs[x].ty = types.NEVER;
         }
-        if self.g.tys.holds_formatter(self.ty_of(x)) {
-            // (`formatter_value`: traits.rs's, c's.)
-            let ok = match self.g.tys.ty(self.ty_of(x)) {
-                Type.Ptr(t2, View.Mut | View.Const) => t2 == types.FORMATTER,
-                _ => false,
-            };
-            if !ok {
-                self.pending("c");
+        // A `Formatter` is used only through a `*Formatter` (milestone W's
+        // review, core B-2): traits.rs's `formatter_value`, outlined.
+        let maybe = match self.hir.exprs[x].kind {
+            hir.ExprKind.Call(_, _, _, _) => true,
+            hir.ExprKind.FuncRef(_, _) => true,
+            _ => self.g.tys.holds_formatter(self.ty_of(x)),
+        };
+        if maybe {
+            let fv = self.o.formatter_value;
+            if fv(self, x) {
+                return self.err(self.span_of(x));
             }
         }
         x
+    }
+
+    /// traits.rs's `formatter_value`: `x` a `Formatter`, a value holding a
+    /// `*Formatter`, or a call or function value given one as a type
+    /// argument: reported; true if so.
+    fn formatter_value(var self, x: i64) -> bool {
+        var targ: Option<i64> = None;
+        let tl = match self.hir.exprs[x].kind {
+            hir.ExprKind.Call(_, t, _, _) => t,
+            hir.ExprKind.FuncRef(_, t) => t,
+            _ => types.NIL,
+        };
+        if tl != types.NIL {
+            let el = self.g.tys.elems(tl);
+            for t in el.iter() {
+                if targ.is_none() && self.g.tys.holds_formatter(*t) {
+                    targ = Some(*t);
+                }
+            }
+        }
+        let xt = self.ty_of(x);
+        let span = self.span_of(x);
+        var d = Diag.error(span, format(""));
+        if let Some(t) = targ {
+            d = Diag.error(span, format("a `Formatter` can't be a type argument, and here one is `", self.show(t), "`"));
+        } else if xt == types.FORMATTER {
+            d = Diag.error(span, format("a `Formatter` is no value: it exists only behind a `*Formatter`, the parameter of `fmt`"));
+        } else {
+            let ptr = match self.g.tys.ty(xt) {
+                Type.Ptr(t2, View.Mut | View.Const) => t2 == types.FORMATTER,
+                _ => false,
+            };
+            if !self.g.tys.holds_formatter(xt) || ptr {
+                return false;
+            }
+            d = Diag.error(span, format("a `*Formatter` can't be held in another value, and this is ", types.a_code(self.show(xt)[..])));
+        }
+        self.diags.push(d.note(None, format(names.FORMATTER_USE)));
+        true
     }
 
     fn never(self, x: i64) -> bool {
@@ -4522,7 +4565,9 @@ impl Ck {
         let at = self.ty_of(a);
         let bt = self.ty_of(b);
         if self.g.tys.holds_formatter(at) || self.g.tys.holds_formatter(bt) {
-            self.pending("c");
+            // (traits.rs's `formatter_operand`.)
+            let ft = if self.g.tys.holds_formatter(at) { at } else { bt };
+            self.formatter_operand_error(ft, format("`", ast.binop_symbol(op), "`")[..], span);
             return self.err(span);
         }
         if cmp && (self.ordered_seq(at) || self.ordered_seq(bt)) {
@@ -4717,7 +4762,9 @@ impl Ck {
         let at = self.ty_of(a);
         let bt = self.ty_of(b);
         if self.g.tys.holds_formatter(at) || self.g.tys.holds_formatter(bt) {
-            self.pending("c");
+            // (traits.rs's `formatter_operand`.)
+            let ft = if self.g.tys.holds_formatter(at) { at } else { bt };
+            self.formatter_operand_error(ft, format("`", ast.binop_symbol(op), "`")[..], span);
             return self.err(span);
         }
         if self.g.tys.is_flexible(at) || self.g.tys.is_flexible(bt) || self.g.tys.contains_error(at) || self.g.tys.contains_error(bt) {
@@ -9042,9 +9089,9 @@ impl Ck {
         }
         if name == "free" || name == "append" || name == "panic" || name == "take" || name == "swap" || name == "clone" {
             let x = self.memory_builtin(name, args, span);
-            if self.formatter_operand(x) {
-                // (`formatter_operand`: traits.rs, c's.)
-                self.pending("c");
+            // Not through a `*Formatter` (milestone W's review, core B-2).
+            if let Some(ft) = self.formatter_operand(x) {
+                self.formatter_operand_error(ft, format("`", name, "`")[..], span);
                 return self.err(span);
             }
             return x;
@@ -9345,7 +9392,14 @@ impl Ck {
 
     /// Does an operand of `x` (`swap`'s, `clone`'s, `free`'s, `panic`'s,
     /// `append`'s) hold a `Formatter`?
-    fn formatter_operand(var self, x: i64) -> bool {
+    /// traits.rs's `formatter_operand`'s error: `op` on a value of type
+    /// `ft`, which holds a `*Formatter`.
+    fn formatter_operand_error(var self, ft: i64, op: str, span: Span) {
+        let shown = self.show(ft);
+        self.diags.push(Diag.error(span, format(op, " can't be applied to a `", shown, "`: a `Formatter` is no value")).note(None, format(names.FORMATTER_USE)));
+    }
+
+    fn formatter_operand(var self, x: i64) -> Option<i64> {
         var ops: [dyn]i64 = [];
         match self.kind_of(x) {
             hir.ExprKind.Swap(a, b) => {
@@ -9365,10 +9419,10 @@ impl Ck {
         }
         for o in ops.iter() {
             if self.g.tys.holds_formatter(self.ty_of(*o)) {
-                return true;
+                return Some(self.ty_of(*o));
             }
         }
-        false
+        None
     }
 
     /// The prelude's `drop(x)` and `forget(x)`.
@@ -12050,17 +12104,24 @@ impl Ck {
             self.pat_mismatch(p, ty, format("`", bt.name(), ".", self.text(variant.name), "`, ", types.a_type(bt.name())));
             return self.wild_pat();
         }
+        // `Self.V` in a generic enum's `impl`: the enum's template.
+        var self_enum: Option<i64> = None;
         if ens == "Self" && self.f.self_ty.is_some() {
             let st = self.f.self_ty.unwrap();
-            if self.g.tys.generic_parts(st).is_some() {
-                // (A generic `impl`'s `Self.V`: c's.)
-                self.pending("c");
-                self.opt_patterns_as_error(fields, multi, seen);
-                return self.wild_pat();
+            if let Some(gp) = self.g.tys.generic_parts(st) {
+                if gp.is_enum {
+                    self_enum = Some(gp.tm);
+                }
             }
         }
         let k = self.g.key_sym(ens[..], enum_name.span);
-        let Some(eidp) = self.g.enum_ids.get(&k) else {
+        var found = self_enum;
+        if found.is_none() {
+            if let Some(e) = self.g.enum_ids.get(&k) {
+                found = Some(*e);
+            }
+        }
+        let Some(eid0) = found else {
             if let Some(b) = types.Builtin.from_name(ens[..]) {
                 let vs = match b {
                     types.Builtin.Option => "`Some(x)` and `None`",
@@ -12080,7 +12141,6 @@ impl Ck {
             self.opt_patterns_as_error(fields, multi, seen);
             return self.wild_pat();
         };
-        let eid0 = *eidp;
         let vi = self.find_variant(eid0, variant);
         if skip {
             self.opt_patterns_as_error(fields, multi, seen);
@@ -13956,9 +14016,11 @@ impl Ck {
         }
         if print_other {
             if let Some(ot) = other_ty {
-                if let Err(types.Why.Bound(_, _)) = self.g.tys.printable_inside(ot) {
-                    // (`require` of a parameter's `Debug`: c's.)
-                    self.pending("c");
+                // It prints the error (milestone P): a type parameter there
+                // needs `Debug` (milestone U).
+                if let Err(types.Why.Bound(q, qb)) = self.g.tys.printable_inside(ot) {
+                    let what = format("`", m, "` of ", types.a_type(format("`", tname, "`")[..]), ", which prints the ", if good == 0 { "error" } else { "value" }, " it holds when it panics,");
+                    self.require(types.Why.Bound(q, qb), what[..], name.span);
                     self.exprs_none(args);
                     return self.err(span);
                 }
@@ -15204,6 +15266,16 @@ impl Ck {
         Some(targs)
     }
 
+    /// klc's `exempt` (generic.rs `targs_ok`): a call whose plain view
+    /// one of U's exemptions took (VB15's `Self`, J's pending argument,
+    /// JD36's `str`) is exempt without an `admitted` record; the bridge
+    /// reads `exempt_calls` (SH3e2-8).
+    fn exempt(var self, live: Option<i64>, cid: i64, t: i64) {
+        if live.is_some() && self.g.tys.is_pva(t) {
+            self.exempt_calls.insert(cid);
+        }
+    }
+
     /// `targs_ok`: may the type arguments be given? A plain view or `()`
     /// (plainargs.rs, callonly.rs, viewparams.rs: R1's c) pends c.
     fn targs_ok(var self, gens: []const i64, targs: []const i64, span: Span) -> bool {
@@ -15220,6 +15292,7 @@ impl Ck {
             // `str` elements sorted (J-b, JD36), and view-holding ones
             // (LT-S rule 8): lib/slice.kl's `truncate` and `rotate_in`.
             if self.slice_str == Some(gens[i]) && (t == types.STR || self.g.tys.lts_elem(t)) {
+                self.exempt(live, live_cid, t);
                 continue;
             }
             // (A view struct's own `impl`'s method, VB15: `Self` only; the
@@ -15232,6 +15305,7 @@ impl Ck {
                     return false;
                 }
                 ok = r == 0 && ok;
+                self.exempt(live, live_cid, t);
                 continue;
             }
             if self.g.tys.storable_arg(t) != 0 {
@@ -15249,7 +15323,11 @@ impl Ck {
                 // call-only; a closure-held view (V-a, viewparams.rs):
                 // accepted pending the verdicts, the obligation SH5b's
                 // (`would_oblige`).
-                if self.pending_arg(gens[i], t) || self.view_pending(gens[i], t) {
+                if self.pending_arg(gens[i], t) {
+                    self.exempt(live, live_cid, t);
+                    continue;
+                }
+                if self.view_pending(gens[i], t) {
                     continue;
                 }
                 var admitted: Option<bool> = None;
