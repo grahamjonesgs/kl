@@ -17476,6 +17476,33 @@ impl Ck {
 
     /// `type_args_value`: `e.<A>` as a value, a generic function given its
     /// type arguments (`max.<i64>`).
+    /// check.rs's `only_called` (KF3-2): the error for function `id`,
+    /// named `n`, used as a value at `span` when it can only be called.
+    fn only_called(var self, id: i64, n: str, span: Span) -> Option<Diag> {
+        let at = self.g.funcs[id].span;
+        if self.g.funcs[id].unsafe_ {
+            return Some(Diag.error(span, format("`", n, "` is an `unsafe fn`: it can only be called, in `unsafe` code, not used as a function value"))
+                .note(Some(at), format("it is declared here"))
+                .note(None, format("a call of a function value needs no `unsafe`, so it would call `", n, "` unchecked"))
+                .help(format("wrap the call in a Kl function that ensures what `", n, "` needs, and use that")));
+        }
+        let intrinsic = match self.g.funcs[id].abi {
+            FnAbi.Intrinsic => true,
+            _ => false,
+        };
+        if intrinsic {
+            return Some(Diag.error(span, format("`", n, "` is an intrinsic: klc makes each call's code, so it can only be called, not used as a function value"))
+                .help(format("wrap it in a Kl function that calls `", n, "`, and use that")));
+        }
+        if self.g.funcs[id].is_extern() {
+            return Some(Diag.error(span, format("`", n, "` is a C function (`extern fn`): it can only be called, not used as a function value"))
+                .note(Some(at), format("it is declared here"))
+                .note(None, format("a Kl function value is called with Kl's calling convention, which C functions don't follow"))
+                .help(format("wrap it in a Kl function that calls `", n, "`, and use that")));
+        }
+        None
+    }
+
     fn type_args_value(var self, inner: i64, tys: ast.List, expected: Option<i64>, span: Span) -> i64 {
         if let Some(id) = self.func_named(inner) {
             if !self.g.funcs[id].test {
@@ -17488,7 +17515,14 @@ impl Ck {
                 let what = format("`", hir.shown_msg(self.g.funcs[id].key[..]), "`");
                 let Some(ts) = self.type_args(tys, gens[..], what[..], span) else { return self.err(span) };
                 if self.g.funcs[id].unsafe_ || self.g.funcs[id].is_extern() {
-                    // (As a non-generic one: called, not a value.)
+                    // As a non-generic one: called, not a value (klc's
+                    // `only_called`, KF3-2).
+                    if let ast.ExprKind.Name(nm) = self.ast_kind(inner) {
+                        let n = format(self.text(nm));
+                        if let Some(d) = self.only_called(id, n[..], span) {
+                            self.diags.push(d);
+                        }
+                    }
                     return self.err(span);
                 }
                 return self.generic_fn_value(id, Some(ts), expected, span);
