@@ -903,7 +903,7 @@ impl Ck {
         // A trait object where one is expected (milestone Y, plan §36.4).
         if self.is_dyn_ptr(want) {
             let f = self.dy.fit_dyn;
-            return f(self, x, want, span, d);
+            return f(self, x, want, span, &d);
         }
         if !self.compatible(xt, want) {
             self.mismatch_value(span, want, x, d);
@@ -5257,7 +5257,7 @@ impl Ck {
 pub struct DynOutlined {
     /// `fit` where a trait object is wanted: `to_dyn`, else `fit`'s
     /// rest.
-    fit_dyn: fn(*Ck, i64, i64, Span, Dest) -> i64,
+    fit_dyn: fn(*Ck, i64, i64, Span, *const Dest) -> i64,
     /// A branch's or an element's `to_dyn` (`Dest::Branch` when `branch`,
     /// else `Dest::Other`) at the AST expression `at` (-1: at `x`'s span):
     /// the converted value, or `x` itself.
@@ -5424,7 +5424,8 @@ impl Ck {
 
     // ---- DynOutlined's entries ----
 
-    fn fit_dyn(var self, x: i64, want: i64, span: Span, d: Dest) -> i64 {
+    fn fit_dyn(var self, x: i64, want: i64, span: Span, dp: *const Dest) -> i64 {
+        let d = Dest { kind: dp.kind, a: dp.a.clone(), b: dp.b.clone(), ty: dp.ty };
         let xt = self.ty_of(x);
         if xt != want && !self.g.tys.is_flexible(xt) && !self.coerces(xt, want) {
             if let Some(v) = self.to_dyn(x, want, span, d.clone()) {
