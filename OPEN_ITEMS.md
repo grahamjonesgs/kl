@@ -3290,6 +3290,15 @@ none blocked it, and klc wasn't changed:
 48. **A function can't return a `[dyn]str` of views of its argument** (`fn lines(s: str) ->
     [dyn]str` is refused: "`[dyn]str` (`'static`) holds strs that aren't static"); Rust's
     `Vec<&'a str>`. klk/testrun.kl copies the lines into `[dyn]String`.
+49. **An aggregate result through a function value costs the caller's frame** (SH4b4,
+    2026-12-14): a call through a `fn` value (CkOutlined, item 38's remedy) that returns an
+    `Option<i64>` or a tuple keeps a stack slot for the result in the caller, and LLVM's
+    allocation around it grew the caller more than the slot: `type_path_call` 1,512 → 1,784 B
+    with one `-> Option<i64>` hook at its start, `stmt_inner` 1,784 → 1,976 B with
+    `-> (hir.Stmt, bool)` and `-> Option<(hir.Stmt, bool)>` entries. klk's machine entries
+    return a plain `i64` instead: -1 for "not this case" (expression ids are never negative) and
+    `-1 - x` for "x, and it diverges" (`wait_until`), which brought both back to +0 and +32 B. Rust
+    returns such small values in registers.
 
 **Left for SH1 and SH3** (the design review's MINOR 5): `Command.current_dir` (clang's temp
 directory, driver.rs's bare-metal build), an ordered map (klc uses `BTreeMap` 28 times; the tables

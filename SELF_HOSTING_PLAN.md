@@ -2609,3 +2609,84 @@ only; klc untouched. The design is ~/.cache/kl-sh4-tmp/sh4-design.md §1.3, §1.
   - **T4:** MAX_HEIGHT stays fixed (the optional part not built; the reason is above).
   - **T5:** stackmin.sh carries the table's input generator (`--gen`), so the board run (SH4-5)
     makes the same inputs.
+
+## 31. SH4b4 as built: the machine in bodies (2026-12-14)
+
+Branch `sh4b4` (worktree kl-sh4), from sh4 c666bd4. klk only; klc untouched. The design is
+~/.cache/kl-sh4-tmp/sh4-design.md §2.1 (the machine's rows for check.rs's registers and sites),
+§2.3, §2.4 row SH4b4 and Revision 1.
+
+- **check.kl, the machine's own `impl Ck` block** (at the end of the file; check.rs's "device
+  registers" section, option.rs's `wait_option`, cdata.rs's `bitfield_no_view`):
+  - registers: `device_name`, `find_reg`, `reg_path` (`RegPath.No/Bad/Reg(r, field)`),
+    `check_linux`, `access`, `reg_name`, `reg_read`, `reg_write`, `discarded_value`,
+    `write_value`, `trigger`; the register receiver's message (`no_temp_receiver`'s
+    "register"); `Dev` used as a value;
+  - `wait change` (`wait_change`, `wait_option`), `wait until` (`WaitShared`, `WaitPoll`, or
+    `while !c {}`), `critical` (`{ let on = IrqDisable; defer IrqRestore(on); { body } }`, with its
+    warning in a handler);
+  - `atomic`, `ordering_const`, `atomic_orders`;
+  - `shared_no_view`, `misaligned_no_view` (with `shared_var`/`misaligned_at`, which give the
+    variable and the names; the old bool `shared_root`, `misaligned` and the pending
+    `shared_or_packed` are gone), `bitfield_no_view`;
+  - `warn_consuming`, after each statement and on each block's tail (skipped when no register of
+    the program is `consuming`), with `Fs.warned_at`, truncated where a loop or labeled block is
+    checked again (as klc truncates it).
+- **klk/regcheck.kl** (new): check.rs's free functions `consuming_reads`, `most_per_reg` (the last
+  of equal ways, as Rust's `max_by_key`; a unit test), `interrupt_only`, `has_view`,
+  `reads_c_global`.
+- **The sites:** `stmt_inner`'s `wait until`, `assign`'s register write, `expr_rest`'s `wait
+  change` and `critical`, `name`'s device, `type_base`'s and `field`'s register read, `slice`
+  (both messages, and the slice goes on, as klc's), `addr_of`, `path_call`'s `.trigger()`,
+  `path_call_on`'s atomics, `receiver_place` (`shared`/packed receivers and the register's
+  message), `dyn_method`'s `shared` receiver. `operands_diverge` gains `RegWait`.
+- **Through `MachOutlined`** (`Ck.mo`, its own table beside `CkOutlined`, so that SH2c2c's edits
+  of `CkOutlined`'s one-line initializer don't meet these): every entry called from a frame on the
+  recursive path. `Dev.reg.trigger()`, `Dev.reg.field.trigger()` and `Dev.reg.field.m(...)` go
+  through `device_call` when a device's name is at the root of the receiver (`device_base`).
+- **`linux_library_uses` is SH4b5's:** `check_linux` records a library's use of a register Linux
+  refuses in `Ck.linux_lib`, as klc records `g.linux_lib`; until SH4b5 the bridge refuses such a
+  program (`check SH4b`).
+- **The bridge** passes the devices' registers to the `Program` (`p.regs`); without them SH4b1's
+  lowering indexed an empty table (32 of tests/hw's 62 jobs panicked in lower.kl).
+- **dumphir.kl** prints `Atomic` (`OP [ORDER, ORDER]`) and the register nodes (`regN
+  Some((lo, width)) TY`, `RegWait`'s `within MS {block}`) as klc's `dump-hir` does; its `?` is gone.
+- **Pending:** every SH4b4 `pending("SH4b")` site is gone. The 24 left in check.kl are `dyn`'s
+  (SH4b3); the bridge's `n_handlers`, `unported_irq` and `linux_lib` refusals are SH4b5's.
+- **Frames** (frames.py, klk-912e099 against c666bd4's klk): on the checking path `addr_of` 5,272 →
+  5,080 and `expr` 184 → 160 B; `call` 1,656 → 1,672, `block` 184 → 200, `name` 5,544 → 5,560,
+  `field` 2,248 → 2,280, `path_call_on` 2,888 → 2,920 and `stmt_inner` 1,784 → 1,976 → 1,816 B
+  (the arrow: before §1h item 49's remedy). The rest of the path is unchanged. The growth is the
+  outlined calls themselves (`block`'s is the statement's `warn_consuming`, measured without it at
+  184 B). The stack it costs, by stackmin.sh against §30's table: chain16384 31,416 → 31,160 KB,
+  deep16384 22,458 → 21,946 KB, call505 3,455 and block505 1,791 KB unchanged: no input needs more.
+- **Gates** (klc-main-4051083):
+  - The hir and sigs oracle on tests/hw, examples and the 95 other machine-using files (tests/run,
+    tests/fail, tools, tests/shim/doc/debug, the libraries; 317 inputs with their probes and
+    mutants): 0 differ in both, 0 pending wrongly; SH4b 160 pending, all `dyn`'s.
+  - The full oracle under the lock (klk-912e099): tokens, ast, modules, merged and sigs 0 differ;
+    hir 8,688 of 8,698 equal, 816,566 functions the same, 0 differ. The 10 inputs that differ, the
+    5 functions pending wrongly and the ratchet's 4 inputs with more pending d (KF3's
+    lt2w_template_itermut_dyn*, lt2w_w4_tuple_item: in no baseline yet) are the same with
+    c666bd4's klk, input by input: KF3-2's `unsafe fn` as a value (SH2c2c mirrors it), and the
+    sh2c2c and sh2d2 reviews' probes on this machine. None is SH4b4's.
+  - tests/hw `stages.py build --exe`: 62 jobs, IR and executables byte-identical 36 (4 before), 0
+    differ, klk failed 0; refused 26: check SH4b 22 (each a handler or `dyn`: SH4b5's and SH4b3's),
+    check d 4. With examples and the machine-using tests/run programs, 218 jobs: 103 identical, 0
+    differ, klc refuses and klk builds 0; refused 109 (check SH4b 98: 75 with a handler or `dyn`,
+    the other 4 the `linux_lib` refusal at klausscpu-linux, which klc refuses too).
+  - stage-edge `build --exe`: 81 IR and 75 executables identical, 0 differ, as §30 (and as
+    c666bd4's klk, including its 3 "klc refuses, klk builds", which are older).
+  - `klc test klk/main.kl`: 25 passed (`most_per_reg`'s test added). `klc fmt --check`: the
+    changed files are clean (check.kl's one old block, as before).
+- **Decided by Claude, for Graham to review:**
+  - **M1:** the machine's entries have their own table, `MachOutlined` (`Ck.mo`), beside
+    `CkOutlined`, so that the concurrent SH2c2c's edits of `CkOutlined` merge without conflict.
+  - **M2:** until SH4b5's `linux_library_uses`, a klausscpu-linux program with a library use of a
+    register Linux refuses is refused whole (`check SH4b`), even when it never calls that function.
+  - **M3:** entries on the recursive path return a plain `i64` (-1: not this case; `-1 - x`:
+    diverges), not an `Option` or a tuple (§1h item 49).
+  - **M4:** `Dev.reg.field.trigger()` and `Dev.reg.field.m()` go through `device_call` (a device's
+    name at the root of a receiver, two fields deep), so the field's value isn't read first.
+  - **M5:** frames.py's "no growth" is met as the stack table measures it, not per function: six
+    path functions grow by 16 to 32 B, `addr_of` and `expr` shrink, and no input needs more stack.
