@@ -1419,6 +1419,14 @@ types.kl, pipeline.kl), klc untouched.
   views and with a wrong argument count go the trait method's way (klc checks the count first).
   All the SH2d2 review's probes are then equal; the quick runs, the ratchet (0 new) and the chain
   inputs as at -17. **For SH2d's merge:** these three sites are SH2d2's too; take SH2d's.
+- **The gate at -20** (g3, ~/.cache/kl-sh2-tmp/sh2c2c/g3/full.log, klk 7cdc1ae; the same run):
+  58,606 comparisons; tokens 7,862, ast 22,142, modules 5,628, merged 5,628, sigs 8,673 inputs,
+  all equal (edge.KNOWN's 11 printer entries as recorded); hir 8,673 inputs, 8,672 equal,
+  **1 differs**: the mutant tests_fail_lts_dyn_param_free_kl_i0_t89 (main's, above; exit status 1
+  for it alone). hir items 813,736 functions the same, **0 differ, 0 pending wrongly**; pending
+  SH4b 1,476, **c 0**, d 92,260; 4,169 diagnostics compared, 0 differ; sigs items 898,024
+  functions, 374 pending; message sites none missing. Ratchet: own functions pending c 0, d
+  11,471 over 3,463 inputs, 0 new.
 
 ## 20. SH3a0 as built (2026-12-09)
 
