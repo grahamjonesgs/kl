@@ -272,6 +272,8 @@ pub struct Ck {
     no_raw_view_warning: bool,
     /// In `take`'s argument (milestone V-b, VB50, VB55).
     take_arg: bool,
+    /// The `let` being declared has a written type (`declare`, SH5f).
+    let_written: bool,
     /// The place an assignment writes is a field: a union's is written,
     /// not read (milestone Q2).
     union_store: bool,
@@ -728,6 +730,15 @@ impl Ck {
 
     /// `declare`: a new local in the innermost scope.
     pub fn declare(var self, name: i64, ty0: i64, mutable: bool, span: Span) -> i64 {
+        // (Milestone LT1+, LD723: a `let`'s written type in a body is
+        // main's reading, a view of static text; f8walk refuses an F8 view
+        // given to it. SH5f: check.rs's `f8_written`.)
+        if self.let_written {
+            self.let_written = false;
+            if self.g.f8_ptr_in_f8(ty0) {
+                self.g.f8_written.insert(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
+            }
+        }
         let text = format(self.g.sy.text(name));
         let ty = if self.check_size(ty0, span) { ty0 } else { types.ERROR };
         if text == "self" && !self.f.in_params {
@@ -879,6 +890,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         dy: dyn_outlined(),
         dpos: DynPos { outer_pos: false, let_static: false, dyn_cast: false },
         take_arg: false,
+        let_written: false,
         union_store: false,
         adapter_spans: [],
         adapter_ops: [],
@@ -2291,6 +2303,10 @@ impl Ck {
                 value = self.expr_into(init, t, dv);
                 self.dpos.let_static = saved;
                 ty = t;
+                // (A written type: `declare` records an F8 one, LD723;
+                // SH5f. A flag, not an argument: `stmt`'s frame is on the
+                // recursive path.)
+                self.let_written = true;
             }
             None => {
                 value = self.expr(init, None);
@@ -2300,6 +2316,7 @@ impl Ck {
         let vt = self.ty_of(value);
         let d = vt == types.NEVER;
         if self.text(name.name) == "_" && !d && self.g.tys.owner_value(vt) {
+            self.let_written = false;
             let span = self.span_of(value);
             match self.kind_of(value) {
                 hir.ExprKind.Local(_) | hir.ExprKind.Global(_) | hir.ExprKind.Field(_, _) | hir.ExprKind.Index(_, _) | hir.ExprKind.Deref(_) => {
@@ -2315,12 +2332,6 @@ impl Ck {
             value = self.extend_temps(value, &ext);
         }
         let static_str = !mutable && ty == types.STR && self.static_str_value(value);
-        // (Milestone LT1+, LD723: a written type in a body is main's
-        // reading, a view of static text; f8walk refuses an F8 view given
-        // to it. SH5f.)
-        if te.is_some() && self.g.f8_ptr_in_f8(ty) {
-            self.g.f8_written.insert(hir.IdPair { a: name.span.lo as i64, b: name.span.hi as i64 });
-        }
         let id = self.declare(name.name, ty, mutable, name.span);
         self.f.local_info[id].static_str = static_str;
         if ext.len > 0 {
@@ -4240,8 +4251,8 @@ impl Ck {
         if self.is_f8_addr(p) {
             // (check.rs `f8_addr_of`: the program has F8 forms; each one's
             // span is recorded, for f8walk.kl and the holders: SH5f.)
-            self.g.f8 = true;
-            self.g.f8_forms.insert(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
+            let ff = self.mo.f8_form;
+            ff(self, span);
             let a = self.place_access(p);
             let view = match a.kind {
                 AccessKind.Write => View.Mut,
@@ -27166,6 +27177,8 @@ pub struct MachOutlined {
     device_value: fn(*Ck, i64, Span),
     warn_stmt: fn(*Ck, i64),
     warn_tail: fn(*Ck, i64),
+    /// (SH5f: the F8 records, kept out of `addr_of`'s and `stmt`'s frames.)
+    f8_form: fn(*Ck, Span),
 }
 
 pub fn mach_outlined() -> MachOutlined {
@@ -27184,7 +27197,20 @@ pub fn mach_outlined() -> MachOutlined {
         device_value: Ck.device_value,
         warn_stmt: Ck.warn_stmt,
         warn_tail: Ck.warn_tail,
+        f8_form: Ck.f8_form,
     }
+}
+
+impl Ck {
+    /// check.rs `f8_addr_of`'s records: the program has F8 forms, and this
+    /// one's span (f8walk.kl and the holders read them: SH5f).
+    fn f8_form(var self, span: Span) {
+        self.g.f8 = true;
+        self.g.f8_forms.insert(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
+    }
+
+    /// (Milestone LT1+, LD723: a written type in a body is main's reading,
+    /// a view of static text; f8walk refuses an F8 view given to it. SH5f.)
 }
 
 impl Ck {
