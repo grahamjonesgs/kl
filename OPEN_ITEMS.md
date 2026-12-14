@@ -3157,6 +3157,11 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     `pattern` klc's `nested` guard in both parser.rs and parser.kl; then 512 levels fit main's 8 MB
     and klk and klc agree up to the shared limit. SH4 needs it or a measured stack on the board
     (SELF_HOSTING_PLAN §4 SH4). (klk/parser.kl `pattern`.)
+    **SH4-3 (2026-12-14, SELF_HOSTING_PLAN §30):** klk now raises its own soft `RLIMIT_STACK` to
+    min(hard, 128 MB) at start, in-process (klk/stacklimit.kl, two `extern fn`s), and gives the old
+    limit back before clang and the tests run. That is the workaround for this item; Kl itself still can't
+    size `main`'s stack or a thread's. Past 128 MB klk still dies with a bare SIGSEGV, but nothing klc
+    accepts gets there (§30's table).
 
 Found at SH2's design (klk's checker, 2026-12-08; probes ~/.cache/kl-sh2-tmp/probes/, the review's
 ~/.cache/kl-sh2-review/probes/); none blocks, and Graham (2026-12-09) chose no language work for them now:

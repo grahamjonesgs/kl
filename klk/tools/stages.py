@@ -124,30 +124,14 @@ DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests
 
 
 def limit():
+    # (klk's stack isn't set here: klk raises its own soft limit to
+    # min(hard, 128 MB) at start, the SH4 design's S1, so the stages run
+    # it on the 8 MB a shell gives, chain16384 and deep16384 included.)
     # (The soft limit only, at most the hard one: under the machine's
     # `ulimit -v 4000000` a hard limit above it can't be set.)
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
     want = 4 << 30 if hard == resource.RLIM_INFINITY else min(4 << 30, hard)
     resource.setrlimit(resource.RLIMIT_AS, (want, hard))
-
-
-def klk_limit(p):
-    """`limit`, and for a program with a `// stack: MB` line, klk's stack
-    limit (the oracle's `--stack`): klk's main runs on the 8 MB the
-    machine gives it (OPEN_ITEMS §1h 21), and an expression klc takes
-    (16,384 links of a chain, KF2) can need more (SELF_HOSTING_PLAN §22)."""
-    try:
-        m = re.search(r'^// stack: (\d+)$', open(p, errors='replace').read(4096), re.M)
-    except OSError:
-        m = None
-    if not m:
-        return limit
-    mb = int(m.group(1))
-
-    def f():
-        limit()
-        resource.setrlimit(resource.RLIMIT_STACK, (mb << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
-    return f
 
 
 # Programs klc must refuse at the edge of a stage-edge file (a file klc
@@ -314,7 +298,7 @@ def roundtrip(a):
         for s in seeds:
             cmd = [a.klk, 'dump-hir', '--raw', '--from-dump', f, '--src-dir', os.path.dirname(p), '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
-                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
             except subprocess.TimeoutExpired:
                 return k, 'timeout', s, b'', b''
             if r.returncode != 0 or r.stdout != out:
@@ -604,7 +588,7 @@ def lower(a):
                 for s in seeds:
                     cmd = [a.klk, 'stage', 'lower', '--from-dump', f, '--src-dir', os.path.dirname(p),
                            '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
-                    q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+                    q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
                     if q.returncode != 0:
                         return k, 'klk failed', (s, q.stderr[-300:])
                     outs.add(q.stdout)
@@ -629,7 +613,7 @@ def lower(a):
             cmd = [a.klk, 'stage', 'lower', '--from-dump', f, '--src-dir', os.path.dirname(p),
                    '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
-                q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+                q = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
             except subprocess.TimeoutExpired:
                 return k, 'klk timed out', s
             if q.returncode != 0:
@@ -699,11 +683,10 @@ def lower(a):
     return 1 if bad else 0
 
 
-# klk build's known failures, with the reason (listed, not hidden).
-BUILD_KNOWN = {
-    'klk/tools/stage-edge/chain16384.kl': "klk's checker (SH2) recurses on the 16,384-long method chain past "
-                                          "the 64 MB stack (`klk dump-hir` fails the same; klc takes it)",
-}
+# klk build's known failures, with the reason (listed, not hidden). (Empty
+# since SH4-3: chain16384.kl, which needed more than 64 MB of klk's stack,
+# builds on the 128 MB klk gives itself.)
+BUILD_KNOWN = {}
 
 
 # The last accepted full run's floor (`stages.py build --guide DIR`, the
@@ -781,21 +764,28 @@ def trust_refuses(klk):
         shutil.rmtree(d)
 
 
-def build_limit(p):
-    """klk build's limits: the `// stack: MB` line's stack, and at least
-    64 MB, klc's checking thread's (the oracle's `--stack`): klk's checker
-    needs more than the 8 MB the stages run on for stage-edge's chain6000
-    and deep6000."""
+def stack_given_back(klk):
+    """klk raises its own soft stack limit to 128 MB (SH4-3, the SH4
+    design's S1) and gives the one it was given back before the tests run,
+    so a test sees what it does under `klc test`: here 8 MB."""
+    import shutil, tempfile
+    d = tempfile.mkdtemp(prefix='stages-stack-')
     try:
-        m = re.search(r'^// stack: (\d+)$', open(p, errors='replace').read(4096), re.M)
-    except OSError:
-        m = None
-    mb = max(64, int(m.group(1)) if m else 0)
+        prog = os.path.join(d, 'p.kl')
+        open(prog, 'w').write('struct Rlimit {\n    cur: u64,\n    max: u64,\n}\n\nextern fn getrlimit(res: i32, r: *Rlimit) -> i32;\n\n'
+                              'fn main() {}\n\ntest fn soft_stack_is_8_mb() {\n    var r = Rlimit { cur: 0, max: 0 };\n'
+                              '    assert(unsafe { getrlimit(3, &r) } == 0);\n    assert(r.cur == 8 << 20);\n}\n')
 
-    def f():
-        limit()
-        resource.setrlimit(resource.RLIMIT_STACK, (mb << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
-    return f
+        def f():
+            limit()
+            resource.setrlimit(resource.RLIMIT_STACK, (8 << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
+        r = subprocess.run([klk, 'test', '--trust', '--libdir', os.path.join(REPO, 'lib'), '--target', 'x86_64-linux', prog], cwd=d,
+                           capture_output=True, timeout=300, preexec_fn=f)
+        ok = r.returncode == 0
+        print(f'stack: {"the tests get the 8 MB klk was given" if ok else "NOT GIVEN BACK: " + r.stdout.decode(errors="replace")[-300:]}')
+        return ok
+    finally:
+        shutil.rmtree(d)
 
 
 def build(a):
@@ -831,7 +821,7 @@ def build(a):
             return k, 'klc timed out', None
         try:
             q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
-                               + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
+                               + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             return k, 'klk timed out', None
         why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', q.stderr.decode(errors='replace'), re.M)
@@ -869,7 +859,7 @@ def build(a):
         and `static_edges` wait for SH2d and for nothing to pend.)"""
         r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', 'B', os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
         q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '-o', '-'] + o + [os.path.basename(p)],
-                           cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
+                           cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         if r.returncode != 0 or q.returncode != 0:
             return [f'B dump: klc {r.returncode}, klk {q.returncode}', q.stderr.decode(errors='replace')[-300:]]
         words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test')
@@ -907,7 +897,7 @@ def build(a):
         try:
             r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
             q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
-                               cwd=cwd, capture_output=True, timeout=600, preexec_fn=build_limit(p))
+                               cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
             if r.returncode != 0:
                 # (A program whose IR links nothing it calls: clang fails
                 # for both, as it does for tests/lsp's escape_fixes.)
@@ -1097,7 +1087,7 @@ def drops(a):
             cmd = [a.klk, 'stage', 'drops', '--from-dump', f, '--src-dir', os.path.dirname(p),
                    '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
-                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
             except subprocess.TimeoutExpired:
                 errs.append(f'seed {s}: klk timed out')
                 break
@@ -1449,7 +1439,7 @@ def mono(a):
             cmd = [a.klk, 'stage', 'mono', '--from-dump', f, '--src-dir', os.path.dirname(p),
                    '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
-                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=klk_limit(p))
+                r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
             except subprocess.TimeoutExpired:
                 errs.append(f'seed {s}: klk timed out')
                 break
@@ -1988,7 +1978,7 @@ def test(a):
     Both run with `--timeout` (short, so that spinning tests end fast)."""
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    if not trust_refuses(a.klk):
+    if not trust_refuses(a.klk) or not stack_given_back(a.klk):
         sys.exit(2)
     files = [os.path.abspath(f) for f in a.files]
     if not files:
@@ -2019,7 +2009,7 @@ def test(a):
         t = ['--timeout', str(a.timeout)]
         r = subprocess.run([a.klc, 'test', f] + o + t, cwd=cwd, capture_output=True, timeout=900, preexec_fn=limit)
         q = subprocess.run([a.klk, 'test', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), f] + o + t, cwd=cwd, capture_output=True, timeout=900,
-                           preexec_fn=build_limit(p))
+                           preexec_fn=limit)
         if q.returncode == 3:
             return 'klk refused', q.stderr.decode(errors='replace')
         if r.returncode == q.returncode and r.stdout == q.stdout:

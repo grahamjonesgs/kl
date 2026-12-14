@@ -40,6 +40,7 @@ use build;
 use testrun;
 use cheader;
 use process;
+use stacklimit;
 
 /// A refusal's reasons, counted, in the order first met.
 struct Why {
@@ -575,17 +576,19 @@ pub fn untrusted(cmd: str) -> String {
 }
 
 /// `klk build ... --emit-ll FILE`.
-pub fn build_cmd(args: []const str) {
-    run_cmd(args, false);
+pub fn build_cmd(args: []const str, stack0: u64) {
+    run_cmd(args, false, stack0);
 }
 
 /// `klk test FILE.kl` (testrun.rs): the test program built, and each test
 /// run (testrun.kl).
-pub fn test_cmd(args: []const str) {
-    run_cmd(args, true);
+pub fn test_cmd(args: []const str, stack0: u64) {
+    run_cmd(args, true, stack0);
 }
 
-fn run_cmd(args: []const str, test: bool) {
+/// `stack0`: the soft stack limit klk started with (stacklimit.kl), given
+/// back before clang and the tests run.
+fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let host = build.host();
     let cmd = if test { "klk test" } else { "klk build" };
     var target = if test { host[..] } else { "klausscpu-linux" };
@@ -931,6 +934,9 @@ fn run_cmd(args: []const str, test: bool) {
         return;
     }
     os.eprint(warnings);
+    // (The compiling is done: clang and the tests get the stack limit klk
+    // was given, as klc's children do, not klk's own 128 MB.)
+    stacklimit.restore(stack0);
     if test {
         let dir = match process.temp_dir("klk-") {
             Ok(d) => d,

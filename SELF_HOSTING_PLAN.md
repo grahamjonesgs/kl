@@ -2507,3 +2507,105 @@ it gates on klc's C and D dumps alone; the checker still refuses `dyn` programs 
   - A 1-in-16 `build --exe --bparts` sample: 108 IR identical and 105 executables identical, 0
     differ. The checker still refuses `dyn` programs (SH4b3).
   - `klc test klk/main.kl`: 23 passed.
+
+## 30. SH4-1 and SH4-3 as built: `--trust` and klk's stack (2026-12-14)
+
+Branch `sh4` (worktree kl-sh4), from sh4b 99e7568, while SH4b1/2 are reviewed. klk and the tools
+only; klc untouched. The design is ~/.cache/kl-sh4-tmp/sh4-design.md §1.3, §1.5, §1.9 and Revision 1
+(MAJOR 1, MINOR 5, NIT 3).
+
+**SH4-1, `--trust`** (S4; Revision 1 MINOR 5):
+- Without `--trust`, every form of `klk build` (`--emit-ll`, `--keep-going`, `--dump-at`, `--lib`,
+  an executable, bare metal) and `klk test` exits 2 with one line and writes nothing:
+  `klk build: klk doesn't check ownership, borrowing or lifetimes yet (SH5), so it can't tell a
+  program is safe: build with --trust only programs klc accepts` (`klk test: ...` for test).
+  With `--trust` nothing else changes. There is no environment variable. `dump-*` and `stage` take
+  none. The refusal comes after the usage checks, so a usage error keeps klc's message and order.
+  A `--trust` after `klk test`'s `--` is the program's argument, not klk's.
+- pipeline.kl: `untrusted` and the flag in `run_cmd` (and USAGE); a unit test.
+- stages.py `build` and `test` pass `--trust`. Before a run, `trust_refuses` checks that each of 8
+  forms refuses without it (each also with `KLK_TRUST=1` in the environment), with exactly the
+  line, nothing on stdout and no file written, and that `dump-hir` runs without it.
+  No other script runs `klk build` or `klk test` yet (fixedpoint.sh is SH4-2's).
+
+**SH4-3, the stack** (S1 as revised: in-process, no re-exec, no child):
+- klk/stacklimit.kl (new): `raise` at the start of `main` sets the soft RLIMIT_STACK to
+  min(hard, 128 MB), never lower, and returns the soft limit klk started with. `restore` gives it
+  back once the compiling is done, before clang and the tests run, so that a test sees the stack it
+  would under `klc test` (whose children get the shell's limit). Without `restore` a test ran on
+  128 MB; stages.py `test` now checks this first (`stack_given_back`: a test asserting an 8 MB soft
+  limit passes under `klk test`). Two `extern fn`s (getrlimit, setrlimit) and C's two-word
+  `struct rlimit`; RLIMIT_STACK is 3 on x86-64 and klausscpu-linux (musl), whose IR declares both.
+- `execv` of /proc/self/exe in place stays the documented fallback (stacklimit.kl's doc), for the
+  board's table (SH4-5) if in-process growth fails there. Not built.
+- stages.py: `build_limit` is gone, and so is `klk_limit` (the `// stack: MB` line for the stage
+  runs from dumps): klk runs on the shell's 8 MB everywhere. stage-edge's chain16384 and
+  deep16384 lose their `// stack: 64` lines (their comments say why; their line count is kept).
+  `BUILD_KNOWN` is empty: chain16384 builds, byte-identical.
+- The oracle (oracle.py) still sets `--stack 64` as both the soft and the hard limit, so there klk
+  stays at 64 MB and edge.py's KNOWN AST-printer entries (cm8000, cm12000, chain_*_16384 on 64 MB)
+  stand. Changing it is a full-oracle change, left for SH4-6 (below).
+- klk/tools/stackmin.sh (new; NIT 3): bisection of the least stack (soft and hard, `ulimit -s`, so
+  klk's raise stops there) on which `klk build --trust --keep-going --emit-ll` doesn't die of a
+  signal, plus one run at the default (soft 8 MB, hard unlimited), which must pass. Each run in its
+  own session (`setsid -w`), `ulimit -c 0`, coredump_filter 0. `--gen DIR` writes the table's
+  nesting inputs (byte-identical to the design's ~/.cache/kl-sh4-tmp/deep/), for the board run.
+- **The PC stack table** (x86-64, klk-s2 = this branch's klk, `stackmin.sh`, to 64 KB; the design's
+  §1.5 column is main's klk of 2026-12-12, which had bigger checker frames):
+
+  | input | least stack (KB) | §1.5 | at the default (8 MB soft, hard unlimited) |
+  |---|---|---|---|
+  | klk/main.kl (keep-going; ends at exit 70, below) | 319 | 191 | passes |
+  | call505 | 3,455 | 4,670 | passes |
+  | binop505 / paren505 / block505 | 2,047 / 1,855 / 1,791 | 575–2,111 (the 505s) | pass |
+  | ifexpr505 / match505 / type505 | 2,175 / 2,303 / 2,175 | | pass |
+  | unary505 / not505 / elseif505 | 1,855 / 1,855 / 2,047 | | pass |
+  | chain 1,000 / 2,000 / 4,000 | 2,111 / 4,031 / 7,806 | 4,542 / 9,021 / 17,851 | pass |
+  | `+` 1,000 / 2,000 / 4,000 | 1,535 / 2,943 / 5,630 | 2,687 / 5,246 / 10,365 | pass |
+  | stage-edge match510 / nmatch509 / nmatch_blocks509 | 2,303 / 2,303 / 3,903 | 1,215–2,175 | pass |
+  | stage-edge chain6000 / deep6000 | 11,645 / 8,317 | 26,745 / 15,484 | pass |
+  | stage-edge chain16384 / deep16384 | 31,416 / 22,458 | 72,814 / 42,101 | **pass** |
+
+  Every input passes at the default limit: S1's gate. The worst input klc accepts, chain16384, needs
+  31 MB, a 4.1× margin under 128 MB. A chain costs ~1.9 KB a link and a `+` term ~1.4 KB, so the
+  parser's height limit (16,384) is reached long before 128 MB. The 512-bounded inputs need at most
+  3.9 MB, so they fit even a plain 8 MB stack. On klausscpu, frames are x86's ±10% (§1.5); the
+  board's table is SH4-5's.
+- **klk on klk/main.kl with `--keep-going` exits 70** (`klk: lower: an aggregate used as a scalar`).
+  This is SH4b1's, not this step's, and it was sent to the SH4b1/2 review. The bridge marks a
+  pending function's stand-in `Intrinsic`, and SH4b1's lowering now takes a call to one
+  (`collect.collect`, pending `check d`) for one of lib/cpu.kl's intrinsics. Only `--keep-going`
+  lowers with stand-ins. On main's klk the same run ends at exit 3 (`lower sh4b (1)`). The table's
+  319 KB is the stack up to that point.
+- **Not done (optional at SH4-3):** klk's MAX_HEIGHT doesn't follow the stack it got. With a hard
+  limit under what an input needs, klk dies with a bare SIGSEGV instead of klc's "too long"
+  message. At 128 MB nothing klc accepts gets there (above).
+- **Frames:** frames.py on klk-s2 against SH4-1's klk: the same in every function. The checking
+  path is unchanged.
+- **Gates** (klc-main-4051083; klk built at the shell's 8 MB soft limit, which the gates now run
+  klk on):
+  - `klc test klk/main.kl`: 24 passed (23 and SH4-1's).
+  - stages.py `build --exe --bparts --every 16`: 316 jobs, 108 IR identical and 105 executables
+    identical, 0 differ, 0 B parts differ, klk failed 0 (SH4b2's sample: the same). The `--trust`
+    check passes. The same at SH4-1's commit.
+  - `build --exe --bparts` on all of stage-edge: 81 IR identical, 75 executables identical, 0
+    differ, klk failed 0, known 0 (chain16384 and deep16384 identical as IR and executables at
+    8 MB).
+  - stage-edge `lower` 40/40 identical, 650 functions, 0 pending; `mono` ok 48, 0 differ;
+    `drops` ok 48, 0 differ (no `// stack:` limit any more).
+  - stages.py `test`: the trust and stack checks pass; 52 jobs, the same 40, 0 differ, refused 12
+    (SH4b2's: the same).
+  - `klc fmt --check`: the changed files are clean. (klk/check.kl isn't, as on sh4b before this.)
+- **Decided by Claude, for Graham to review:**
+  - **T1:** the `--trust` refusal comes after the usage checks, so a usage error keeps klc's
+    message and exit; a `--trust` after `test --` is the program's.
+  - **T2:** klk gives back the soft limit it started with before clang and the tests run.
+    Otherwise a test runs on 128 MB under `klk test` and on 8 MB under `klc test`. stages.py
+    checks it.
+  - **T3:** `klk_limit` (the `// stack:` line for the stage runs) goes with `build_limit`, and so do
+    the two `// stack: 64` lines. The oracle's `--stack 64` stays for now (it sets the hard limit
+    too, so klk stays at 64 MB there). At SH4-6, set its default to 0 and retire edge.py's
+    64 MB KNOWN entries after a full oracle run.
+  - **T4:** MAX_HEIGHT stays fixed (the optional part not built; the reason is above).
+  - **T5:** stackmin.sh carries the table's input generator (`--gen`), so the board run (SH4-5)
+    makes the same inputs.

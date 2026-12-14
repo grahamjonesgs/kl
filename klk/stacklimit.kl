@@ -1,0 +1,56 @@
+//! klk's stack (SELF_HOSTING_PLAN §30; the SH4 design's S1, Revision 1
+//! MAJOR 1). klk recurses on an expression's depth, and the longest chains
+//! klc accepts (16,384 links, KF2) need ~73 MB of klk's frames, past the
+//! 8 MB soft limit a shell gives. Linux grows the main thread's stack on
+//! each fault against the current soft limit, and exec left a gap of at
+//! least 128 MB below it (x86-64; over 1 GB on klausscpu), so raising the
+//! soft limit in this process is enough: no re-exec and no child to wait
+//! for. (Kl can't size its own stack: OPEN_ITEMS §1h 21.) If the board's
+//! table shows the growth failing in-process, the fallback is `execv` of
+//! /proc/self/exe in place (the same PID, nothing waiting).
+
+/// C's `struct rlimit` (x86-64 glibc and klausscpu's musl: two 64-bit
+/// words).
+struct Rlimit {
+    cur: u64,
+    max: u64,
+}
+
+extern fn getrlimit(res: i32, r: *Rlimit) -> i32;
+extern fn setrlimit(res: i32, r: *const Rlimit) -> i32;
+
+/// RLIMIT_STACK on x86-64 Linux and on klausscpu-linux (musl's generic
+/// numbering).
+let RLIMIT_STACK: i32 = 3;
+/// The stack klk gives itself.
+let WANT: u64 = 128 << 20;
+
+/// Raises the soft stack limit to min(hard, 128 MB), never lowering it,
+/// and returns the soft limit klk started with (0 if it can't be read:
+/// then nothing changes).
+pub fn raise() -> u64 {
+    var r = Rlimit { cur: 0, max: 0 };
+    if unsafe { getrlimit(RLIMIT_STACK, &r) } != 0 {
+        return 0;
+    }
+    let first = r.cur;
+    let want = if r.max < WANT { r.max } else { WANT };
+    if r.cur < want {
+        r.cur = want;
+        let _ = unsafe { setrlimit(RLIMIT_STACK, &r) };
+    }
+    first
+}
+
+/// Gives back the soft limit `raise` found (`first`), so that the programs
+/// klk runs (clang, the tests) get the stack klk was given, as klc's do.
+/// A stack already grown past the restored limit can't grow again, so
+/// this is called where klk's stack is shallow, inside what it has used.
+pub fn restore(first: u64) {
+    var r = Rlimit { cur: 0, max: 0 };
+    if first == 0 || unsafe { getrlimit(RLIMIT_STACK, &r) } != 0 || r.cur == first {
+        return;
+    }
+    r.cur = first;
+    let _ = unsafe { setrlimit(RLIMIT_STACK, &r) };
+}

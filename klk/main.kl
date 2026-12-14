@@ -33,6 +33,7 @@ use collect;
 use check;
 use dumphir;
 use pipeline;
+use stacklimit;
 
 let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
 
@@ -149,13 +150,15 @@ fn dump_hir(args: []const str) {
 }
 
 fn main() {
+    // (klk's stack: stacklimit.kl, the SH4 design's S1.)
+    let stack0 = stacklimit.raise();
     let args = os.args();
     if args.len >= 2 && args[1] == "build" {
-        pipeline.build_cmd(args[..]);
+        pipeline.build_cmd(args[..], stack0);
         return;
     }
     if args.len >= 2 && args[1] == "test" {
-        pipeline.test_cmd(args[..]);
+        pipeline.test_cmd(args[..], stack0);
         return;
     }
     if args.len >= 2 && args[1] == "stage" {
