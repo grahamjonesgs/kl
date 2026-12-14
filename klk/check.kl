@@ -9505,27 +9505,41 @@ impl Ck {
 
     /// `base.m(args)`.
     fn path_call(var self, callee: i64, base: i64, m: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
-        if let Some(why) = self.path_pend(base, m) {
-            return self.pend_args(why[..], args, span);
-        }
         if self.names_device(base) {
             let f = self.expr(callee, None);
             return self.call_value(f, callee, args, span);
         }
-        if let Some(o) = self.typed_assoc(base, m) {
-            return self.assoc_call(o, m, args, base, expected, span);
-        }
-        if let Some(sid) = self.struct_name(base) {
-            return self.assoc_call(sid * 2, m, args, base, expected, span);
-        }
-        if let Some(eid) = self.variant_enum(base, m) {
-            return self.variant(eid, m, true, args, base, expected, span);
-        }
-        if let Some(eid) = self.enum_name_of(base) {
-            if self.text(m.name) == "from_int" && self.g.tys.enums[eid].params.len == 0 {
-                return self.from_int_call(eid, m, args, span);
+        // `Enum.Variant(values)`, or `Enum.f(...)`, an enum's function;
+        // `Struct.f(...)`, a struct's (`E`, `E.<A>`, a generic `impl`'s
+        // `Self`: check.rs `call`'s `enum_name` and `struct_name` arms).
+        if let Some((is_enum, id)) = self.lookup_type_name(base) {
+            if !is_enum {
+                return self.assoc_call(id * 2, m, args, base, expected, span);
             }
-            return self.assoc_call(eid * 2 + 1, m, args, base, expected, span);
+            let o = id * 2 + 1;
+            let mk = hir.IdPair { a: o, b: m.name };
+            if self.g.methods.get(&mk).is_some() {
+                return self.assoc_call(o, m, args, base, expected, span);
+            }
+            // A trait's function of the enum (milestone W), `Level.unit()`;
+            // of a generic enum (milestone X and its review), as a generic
+            // struct's.
+            let mn = format(self.text(m.name));
+            var isvar = false;
+            for v in self.g.tys.enums[id].variants.iter() {
+                if v.name == mn {
+                    isvar = true;
+                }
+            }
+            let from_int = mn == "from_int" && (self.g.tys.enums[id].params.len > 0 || !self.g.tys.enums[id].tagged);
+            if !isvar && !from_int && self.has_trait_fn(o, m) {
+                return self.assoc_call(o, m, args, base, expected, span);
+            }
+            // `E.from_int(n)` of a C-like enum (milestone Q).
+            if mn == "from_int" && !isvar {
+                return self.from_int_call(id, m, args, span);
+            }
+            return self.variant(id, m, true, args, base, expected, span);
         }
         // `i64.f(...)`, `Trait.m(...)`, `T.m(...)` (outlined: `o`).
         let tp = self.o.type_path;
@@ -9678,38 +9692,7 @@ impl Ck {
         self.mk(hir.ExprKind.FuncRef(fid, types.NIL), ty, span)
     }
 
-    /// The enum `e` names (a name that isn't a local's).
-    fn enum_name_of(var self, e: i64) -> Option<i64> {
-        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
-        if self.lookup(n).is_some() {
-            return None;
-        }
-        let ns = format(self.text(n));
-        let k = self.g.key_sym(ns[..], self.ast_span(e));
-        match self.g.enum_ids.get(&k) {
-            Some(ep) => Some(*ep),
-            None => None,
-        }
-    }
-
-    /// `struct_name`: the struct `e` names (a name that isn't a local's).
-    /// (A generic `impl`'s `Self` is c's: `path_pend` has it.)
-    fn struct_name(var self, e: i64) -> Option<i64> {
-        let ast.ExprKind.Name(n) = self.ast_kind(e) else { return None };
-        if self.lookup(n).is_some() {
-            return None;
-        }
-        let ns = format(self.text(n));
-        let k = self.g.key_sym(ns[..], self.ast_span(e));
-        match self.g.struct_ids.get(&k) {
-            Some(sp) => Some(*sp),
-            None => None,
-        }
-    }
-
-    /// `assoc_call`: `T.f(args)`, the function `f` of the type `o` (one
-    /// that isn't generic, and of no trait: `path_pend` gives the rest to
-    /// c).
+    /// `assoc_call`: `T.f(args)`, the function `f` of the type `o`.
     fn assoc_call(var self, o: i64, name: ast.Ident, args: ast.List, base: i64, expected: Option<i64>, span: Span) -> i64 {
         let mk = hir.IdPair { a: o, b: name.name };
         let fid = match self.g.methods.get(&mk) {
@@ -9761,123 +9744,6 @@ impl Ck {
         let l = self.hir.list(vals[..]);
         let cid = self.call_id();
         self.mk(hir.ExprKind.Call(fid, types.NIL, l, cid), ret, span)
-    }
-
-    fn path_pend(var self, base: i64, m: ast.Ident) -> Option<String> {
-        if self.typed_assoc(base, m).is_some() {
-            return None;
-        }
-        if self.variant_enum(base, m).is_some() {
-            return None;
-        }
-        match self.ast_kind(base) {
-            ast.ExprKind.TypeArgs(tb, _) => {
-                // (`Trait.<A>.m(...)`: `trait_path_call_with`, type_path's.)
-                if self.trait_name_expr(tb).is_some() {
-                    return None;
-                }
-                // (A name of no type, trait or function: the value's
-                // error, `type_args_value`'s.)
-                if let ast.ExprKind.Name(tn) = self.ast_kind(tb) {
-                    let tns = format(self.text(tn));
-                    if tns != "Self" && !self.param_named(tns[..]) && self.lookup_type_name(tb).is_none() && self.func_named(tb).is_none() {
-                        return None;
-                    }
-                }
-                return Some(format("c"));
-            }
-            ast.ExprKind.Field(b, _) => {
-                // (`I.Item.f(...)`: through an associated type, type_path's;
-                // a name it doesn't reach, c's.)
-                let ast.ExprKind.Name(n) = self.ast_kind(b) else { return None };
-                if self.lookup(n).is_some() {
-                    return None;
-                }
-                let ns = format(self.text(n));
-                if ns == "Self" || self.param_named(ns[..]) {
-                    if self.type_path_expr(base).is_some() {
-                        return None;
-                    }
-                    return Some(format("c"));
-                }
-                return None;
-            }
-            ast.ExprKind.Name(_) => {}
-            _ => return None,
-        }
-        let ast.ExprKind.Name(n) = self.ast_kind(base) else { return None };
-        if self.lookup(n).is_some() {
-            return None;
-        }
-        let ns = format(self.text(n));
-        let bspan = self.ast_span(base);
-        let k = self.g.key_sym(ns[..], bspan);
-        let mname = format(self.text(m.name));
-        if !self.param_named(ns[..]) && self.g.trait_named(ns[..], bspan).is_some() {
-            // (`Trait.m(...)`: `trait_path_call`, path_call's.)
-            return None;
-        }
-        if let Some(ep) = self.g.enum_ids.get(&k) {
-            let eid = *ep;
-            let o = eid * 2 + 1;
-            let mk = hir.IdPair { a: o, b: m.name };
-            if self.g.methods.get(&mk).is_some() {
-                // `Enum.f(...)`: a function of an enum (`assoc_call`; a
-                // generic one's by `generic_args`, SH2c1).
-                return None;
-            }
-            if self.variant_enum(base, m).is_some() {
-                return None;
-            }
-            if mname == "from_int" && self.g.tys.enums[eid].params.len == 0 {
-                // A C-like enum's `from_int_call`; a tagged one's trait
-                // function (c's), else its refusal (`from_int_call`).
-                if self.g.tys.enums[eid].tagged && self.trait_named_const("from_int") {
-                    return Some(format("c"));
-                }
-                return None;
-            }
-            // (A trait's function of a type that isn't generic:
-            // `assoc_call`'s `type_trait_call`.)
-            if self.g.tys.enums[eid].params.len == 0 {
-                return None;
-            }
-            return Some(format("c"));
-        }
-        if let Some(sp) = self.g.struct_ids.get(&k) {
-            // `Struct.f(...)`: a function of a struct that isn't generic is
-            // b1's (`assoc_call`); a trait's function of the type, and a
-            // generic type's, are c's.
-            let sid = *sp;
-            let mk = hir.IdPair { a: sid * 2, b: m.name };
-            if self.g.methods.get(&mk).is_some() || self.g.tys.structs[sid].params.len == 0 {
-                return None;
-            }
-            return Some(format("c"));
-        }
-        if ns == "Self" && self.f.self_ty.is_some() {
-            // (`Self.m(...)`: `type_trait_call`, path_call's.)
-            return None;
-        }
-        let shadowed = self.g.global_ids.get(&k).is_some() || self.g.func_ids.get(&k).is_some();
-        if !shadowed {
-            if IntTy.from_name(ns[..]).is_some() || ns == "f64" {
-                if ns == "f64" && mname == "from_bits" {
-                    return None;
-                }
-                // (`type_trait_call`, else float.rs's `number_call`:
-                // path_call's.)
-                return None;
-            }
-        }
-        if self.param_named(ns[..]) {
-            // (`T.m(...)`: `type_trait_call`, path_call's.)
-            return None;
-        }
-        if self.g.trait_ids.get(&k).is_some() {
-            return Some(format("c"));
-        }
-        None
     }
 
     /// Is `n` a type parameter in scope?
@@ -16102,7 +15968,7 @@ impl Ck {
                 self.g.rule_uses(hits[..]);
             }
             let Err(w) = r else { continue };
-            self.inst_unmet(p, t, who, *i, si, w, span);
+            self.inst_unmet(p, t, who, *i, si, w, subs, span);
             return false;
         }
         true
@@ -16434,35 +16300,6 @@ impl Ck {
             types.Why.Binding(n, got, want) => format("its `", n, "` is `", self.show(got), "`, not `", self.show(want), "`"),
             types.Why.BoundInst(_, _) => [],
         }
-    }
-
-    /// A type's function called through its type arguments or a generic
-    /// `impl`'s `Self` (`Stack.<i64>.new()`, `Self.new()`): the type's
-    /// owner, when it has the function `m`.
-    fn typed_assoc(var self, base: i64, m: ast.Ident) -> Option<i64> {
-        let is_self = self.name_is(base, "Self");
-        let typed = match self.ast_kind(base) {
-            ast.ExprKind.TypeArgs(_, _) => true,
-            _ => false,
-        };
-        if !is_self && !typed {
-            return None;
-        }
-        let Some((is_enum, id)) = self.lookup_type_name(base) else { return None };
-        let o = if is_enum { id * 2 + 1 } else { id * 2 };
-        let mk = hir.IdPair { a: o, b: m.name };
-        if self.g.methods.get(&mk).is_some() {
-            return Some(o);
-        }
-        // `Conv.<i16>.conv(...)`: a trait's function of a generic type's
-        // instance, its arguments all written (`assoc_trait_call`).
-        if let ast.ExprKind.TypeArgs(_, tys) = self.ast_kind(base) {
-            let np = if is_enum { self.g.tys.enums[id].params.len } else { self.g.tys.structs[id].params.len };
-            if np > 0 && tys.len == np && self.variant_enum(base, m).is_none() {
-                return Some(o);
-            }
-        }
-        None
     }
 
     /// Is `e` a name other than `Self`?
@@ -19204,56 +19041,90 @@ impl Ck {
 }
 
 impl Ck {
-    /// `assoc_call` of a function the type hasn't: a trait's function of a
-    /// type that isn't generic (`Square.unit()`, `Fx.from(3)`, milestone
-    /// W); a generic type's (`bare_generic_trait_call`) and the error
-    /// (`method_value`'s, with `method_names`) are c's.
+    /// check.rs `assoc_call` of a function the type hasn't: a trait's
+    /// function of the type (`Square.unit()`, milestone W); one the type
+    /// has for other type arguments, or type arguments that don't fit,
+    /// said so (milestone X's review); a generic type named bare
+    /// (`bare_generic_trait_call`); else `method_value`'s error.
     fn assoc_trait_call(var self, o: i64, name: ast.Ident, args: ast.List, base: i64, expected: Option<i64>, span: Span) -> i64 {
-        let is_struct = o % 2 == 0;
-        let id = o / 2;
-        let np = if is_struct { self.g.tys.structs[id].params.len } else { self.g.tys.enums[id].params.len };
-        let written = match self.ast_kind(base) {
-            ast.ExprKind.TypeArgs(_, _) => true,
-            _ => false,
-        };
-        if np == 0 && !written {
-            let st = if is_struct { self.g.tys.struct_ty(id) } else { self.g.tys.enum_ty(id) };
+        let (ak, st) = self.assoc_self(o, base);
+        var refused = false;
+        if ak == 0 {
             if let Some(x) = self.type_trait_call(st, name, args, expected, span) {
                 return x;
             }
-            // (`method_value` reports it.)
-            self.no_function(o, name);
+            refused = self.trait_fn_unmet(o, st, name, true, span);
+        } else if ak >= 2 && self.has_trait_fn(o, name) {
+            if ak == 2 {
+                self.assoc_args_error(o, base);
+            }
+            refused = true;
+        }
+        if refused {
             self.exprs_none(args);
             return self.err(span);
         }
-        // `Conv.<i16>.conv(...)`: the instance written (`assoc_self`'s
-        // `Assoc.Type`). (`trait_fn_unmet`, wrong arguments: c's.)
-        if let ast.ExprKind.TypeArgs(_, tys) = self.ast_kind(base) {
-            if np > 0 && tys.len == np {
-                var ts: [dyn]i64 = [];
-                var bad = false;
-                for i in 0..tys.len {
-                    let x = self.resolve_type(self.ids_at(tys, i));
-                    bad = bad || self.g.tys.contains_error(x);
-                    ts.push(x);
-                }
-                if !bad {
-                    let al = self.g.tys.list(ts[..]);
-                    let inst = if is_struct { self.g.tys.struct_instance(id, al) } else { self.g.tys.enum_instance(id, al) };
-                    let st = if is_struct { self.g.tys.struct_ty(inst) } else { self.g.tys.enum_ty(inst) };
-                    if let Some(x) = self.type_trait_call(st, name, args, expected, span) {
-                        return x;
-                    }
-                    // One the type has for other type arguments: why
-                    // this instance hasn't (`trait_fn_unmet`).
-                    if self.trait_fn_unmet(o, st, name, true, span) {
-                        self.exprs_none(args);
-                        return self.err(span);
-                    }
-                }
+        if let Some(x) = self.bare_generic_trait_call(o, base, name, args, expected, span) {
+            return x;
+        }
+        // (`method_value` reports it.)
+        self.method_value_of(o, name, base, None, span);
+        self.exprs_none(args);
+        self.err(span)
+    }
+
+    /// traits.rs `bare_generic_trait_call`: `Type.m(args)`, `Type` the
+    /// generic struct or enum `o` named bare (`Wrap.area(&w)`): a trait's
+    /// method, `Self` inferred from the arguments. None if no trait the
+    /// file sees has `m`.
+    fn bare_generic_trait_call(var self, o: i64, base: i64, name: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> Option<i64> {
+        let t = self.bare_generic_trait(o, base, name, false);
+        if t == -2 {
+            return None;
+        }
+        if t == -1 {
+            self.exprs_none(args);
+            return Some(self.err(span));
+        }
+        let mn = format(self.text(name.name));
+        var mi = 0;
+        for i in 0..self.g.tys.traits.defs[t].methods.len {
+            if self.g.tys.traits.defs[t].methods[i].name == mn {
+                mi = i;
             }
         }
-        self.pend_args("c", args, span)
+        let fid = self.g.tys.traits.defs[t].methods[mi].func;
+        let sp = self.sig_pend(fid);
+        if sp != types.Pend.No {
+            return Some(self.pend_args(pend_step(sp), args, span));
+        }
+        let tname = self.g.owner_name(o);
+        let params = copy_i64s(self.g.funcs[fid].params[..]);
+        let ret = self.g.funcs[fid].ret;
+        var pnames: [dyn]String = [];
+        for pn in self.g.funcs[fid].param_names.iter() {
+            pnames.push(pn.clone());
+        }
+        let n = self.g.funcs[fid].generics.len;
+        let shown = format(tname, ".", mn);
+        var known: [dyn]Option<i64> = [];
+        for _ in 0..n {
+            known.push(None);
+        }
+        let what = format("`", shown, "`");
+        let Some((targs, vals)) = self.generic_args(fid, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else {
+            return Some(self.err(span));
+        };
+        let st = targs[0];
+        if !self.bare_generic_self_ok(t, st, o, tname[..], shown[..], name, true, span) {
+            return Some(self.err(span));
+        }
+        let gens = copy_i64s(self.g.funcs[fid].generics[..]);
+        let ty = self.subst_all(ret, gens[..], targs[..]);
+        let tl = self.g.tys.list(targs[..]);
+        let l = self.hir.list(vals[..]);
+        let cid = self.take_call();
+        Some(self.mk(hir.ExprKind.Call(fid, tl, l, cid), ty, span))
     }
 }
 
@@ -20449,9 +20320,63 @@ impl Ck {
         None
     }
 
+    /// `arg_bounds_in`'s error for a closure `t` of a weaker kind than
+    /// the `Fn` bound `inst` (written `i`, shown `it`) needs: reported,
+    /// true; false if it isn't such a closure.
+    fn weaker_closure(var self, p: i64, t: i64, who: str, i: i64, inst: i64, it: str, span: Span) -> bool {
+        let l = self.g.tys.traits.lang;
+        let Some(need) = l.fn_kind(self.g.tys.inst_trait(inst)) else { return false };
+        let Some(cs) = self.g.tys.closure_sig(t) else { return false };
+        if fn_kind_rank(cs.kind) >= fn_kind_rank(need) {
+            return false;
+        }
+        let al = self.g.tys.elems(self.g.tys.inst_args(inst));
+        if al.len == 0 {
+            return false;
+        }
+        let Some(fa) = self.g.tys.fn_args(al[0]) else { return false };
+        if self.g.tys.list(fa[..]) != cs.params {
+            return false;
+        }
+        let Type.Struct(sid) = self.g.tys.ty(t) else { return false };
+        let Some(co) = self.g.tys.closure_of(sid) else { return false };
+        let shown = self.show(t);
+        let pn = self.g.tys.params[p].name.clone();
+        let once = match cs.kind {
+            types.FnKind.Once => true,
+            _ => false,
+        };
+        var d = Diag.error(span, format("`", shown, "` is `", cs.kind.name(), "`, but `", who, "` needs `", it, "` of `", pn, "`"));
+        let mv = self.g.tys.closures[co.tm].move_;
+        var why: Option<types.Capture> = None;
+        for x in self.g.tys.closures[co.tm].captures.iter() {
+            if why.is_none() && (if once { x.moves } else { x.writes }) {
+                why = Some(x.clone());
+            }
+        }
+        if let Some(x) = why {
+            let text = if once {
+                format("it is `FnOnce` because it gives away `", x.name, "` here: it can be called only once")
+            } else if mv {
+                format("it is `FnMut` because it changes its own copy of `", x.name, "` here")
+            } else {
+                format("it is `FnMut` because it changes `", x.name, "` here")
+            };
+            let at0 = if once { x.move_at } else { x.write_at };
+            let at = match at0 {
+                Some(a) => a,
+                None => x.used,
+            };
+            d = d.note(Some(at), text);
+        }
+        let bat = self.bound_at(p, self.g.tys.inst_trait(i));
+        self.diags.push(d.note(Some(bat), format("the bound is here")));
+        true
+    }
+
     /// `arg_bounds_in`'s error: type argument `t` of parameter `p` lacks
     /// its written bound `i` (`inst`, with the call's arguments), `w` why.
-    fn inst_unmet(var self, p: i64, t: i64, who: str, i: i64, inst: i64, w: types.Why, span: Span) {
+    fn inst_unmet(var self, p: i64, t: i64, who: str, i: i64, inst: i64, w: types.Why, subs: []const Sub, span: Span) {
         let tr = self.g.tys.inst_trait(inst);
         let l = self.g.tys.traits.lang;
         let pn = self.g.tys.params[p].name.clone();
@@ -20464,10 +20389,26 @@ impl Ck {
                 pb = self.g.tys.params[q].proj.is_some();
             }
         }
+        // (An `Fn` bound with the result the parameter's bound gives.)
+        var it = self.g.inst_text(inst, t);
         if closure_kind {
-            // (An `Fn` bound's text and a closure's kind: later.)
-            self.pending("c");
-            return;
+            let ia = self.g.tys.inst_args(i);
+            var found: Option<i64> = None;
+            for j in self.g.tys.params[p].insts.iter() {
+                if found.is_none() && Some(self.g.tys.inst_trait(*j)) == l.fn_once && self.g.tys.inst_args(*j) == ia {
+                    found = Some(*j);
+                }
+            }
+            if let Some(j) = found {
+                let wj = self.g.tys.inst(self.g.tys.inst_trait(i), ia, self.g.tys.inst_bindings(j));
+                let sj = self.g.tys.subst_inst(wj, subs);
+                it = self.g.inst_text(sj, t);
+            }
+            // A closure of a weaker kind than the bound's (milestone J,
+            // plan §30.4.3): what makes it so.
+            if self.weaker_closure(p, t, who, i, inst, it[..], span) {
+                return;
+            }
         }
         // A projection parameter isn't known to be the type (plan
         // §28.3.5): the bound passed on needs the binding.
@@ -20491,7 +20432,6 @@ impl Ck {
             self.diags.push(d.note(Some(bat), format("the bound is here")));
             return;
         }
-        let it = self.g.inst_text(inst, t);
         var d = match *wp {
             types.Why.Binding(n, got, want) => {
                 let nb: [dyn]i64 = [];
@@ -20568,7 +20508,7 @@ impl Ck {
                 let text = match w {
                     types.Why.NoImpl => {
                         if self.g.tys.traits.defs[tr].params.len > 0 || l.is_lang(tr) {
-                            format(types.a_code(shown[..]), " has no `", it, "`")
+                            format(types.a_code(shown[..]), " has no `", self.g.inst_text(inst, t), "`")
                         } else {
                             self.why_text(w, t, tr)
                         }
@@ -21623,4 +21563,13 @@ fn param_listed(ps: String, name: str) -> bool {
         }
     }
     false
+}
+
+/// `FnKind`'s order (klc's derive): `FnOnce` < `FnMut` < `Fn`.
+fn fn_kind_rank(k: types.FnKind) -> i64 {
+    match k {
+        types.FnKind.Once => 0,
+        types.FnKind.Mut => 1,
+        types.FnKind.Fn => 2,
+    }
 }
