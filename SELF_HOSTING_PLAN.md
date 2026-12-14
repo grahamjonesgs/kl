@@ -3805,3 +3805,25 @@ Main 3123591 (SH2d: closures, iterators, combinators) merged into sh4b3 (e0a7b0d
     sh5-own 5, global-d 1. (Main's klk on the same sample: IR 123, executables 119, check SH4b 23 +
     global-SH4b 5; "both fail" 1 in both.) "klc refuses, klk builds" 30 (main 25).
   - `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`: 23 passed.
+
+## 35. integ-sh4: SH4b3 with SH4b4/5 and SH4-0/2 (2026-12-14)
+
+Branch `integ-sh4` from 25c70a9 (main 3123591 merged into sh4-0 01b2b33, with sh4b4 d026cf1), then
+sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for Graham to review:
+- **check.kl:** `Ck` keeps all three outlined tables (`o`, `mo: MachOutlined`, `dy: DynOutlined`)
+  and `dpos`; named_call keeps SH4b5's `linux_call` and passes SH4b3's `arg_callee(fid, 0)`. The
+  recursive path's frames did not grow (frames.py against 25c70a9's klk: binary 1176 → 1144,
+  addr_of 5080 → 5064, field_access 4488 → 4456, match_expr 1320 → 1288, stmt 584 → 568, the rest
+  equal).
+- **stages.py keepgoing:** `stage-edge/sh4b_kg_standin.kl` pends nothing once SH4b3 checks its
+  `dyn` caller (its `collect`s are SH2d's). A stand-in probe that builds with nothing pending now
+  passes only if its IR is klc's, byte for byte (`--klc`); one that builds with anything pending
+  stays wrong.
+- **fail-probes fo1a, fo1b, fo3, fo4, fo5:** their `// klk-stderr: … pending check d (N)` lines
+  were stale since SH2d (nothing pends; klk prints klc's error, `same`). They are removed.
+- **fail_baseline.txt** rewritten (3248 → 2765 entries). Against the same run with 25c70a9's klk,
+  SH4b3 changes 324 jobs (108 files): 55 files `pends` → `builds` (tagged `[SH5: a check not
+  ported; SH4b3 checks it now]`), 4 `pends` → other stderr (dyn_callonly, dyn_generic,
+  dyn_generic_keep: SH5b's callonly.rs obligations, so mono's "klc bug: a `box` holds a view";
+  lt2u_fr1_t12_enum_cons: lt2u.rs's), 42 `pends` → the same as klc and 7 `stderr` → the same.
+  The rest of the rewrite (pends gone) is SH2d's.
