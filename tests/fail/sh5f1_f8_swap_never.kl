@@ -1,0 +1,10 @@
+// SH5f1 built review, MINOR 2 (probe f20, mutant m06): f8walk's `swap` rule where the other
+// side is `!`-typed: the F8 view is exchanged with a view of storage (LD542).
+fn main() {
+    let t = format("dyn");
+    var x: str = t[..];
+    if t.len > 10 { swap(&x, panic("no")); }
+    print(x, "\n");
+}
+
+// error: and `swap` exchanges it with a view of storage (LD542)

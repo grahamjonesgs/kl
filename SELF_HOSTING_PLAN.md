@@ -4788,7 +4788,10 @@ the `sh5-r9` refusal, and the bridge loses `sh5-f8`.
   read a new variable), and own.rs's `why` (a str read through one is never static). The holder
   placeholder is made only where the parameter has a view variable, as klc's. The drops no longer pend
   a function for having R9 parameters; one that moves an owner out of an R9 parameter (klc's R9H error,
-  `r9_move`, which klk doesn't report) still pends `sh5-r9`.
+  `r9_move`, which klk doesn't report) still pends `sh5-r9`. **For Graham to review:** SH5's design
+  (§2.4's table) removes `sh5-r9` from `klk build` at SH5e, with R9H; this step removes it early and
+  keeps only R9H's pend (the SH5f1 built review's NIT 5: sound, the pend's condition and its one entry
+  point being klc's `r9_move`'s; the design's table should say SH5f1).
 - **recursive_views** (klk/recviews.kl; lt2u.rs `recursive_views`, `reaches`), in the front end after
   `expansion` (so `klk check` runs it too). Where the checker left an item pending, the instances its body
   would make are unknown: the pass pends with it (`pending-pass recursive_views STEP`, which the verdict
@@ -4874,3 +4877,30 @@ SH2d3, KF5 and KF6); klk (klk13) built by it.
   the same HIR as this step's on them, and klc's dumps differ only in sh5a0's site lines, so main
   has the difference too. Exit 1 for them only. (Fixed on branch `d1fix`, from main aa68137: klk
   now makes an array length's closures as klc does.)
+
+### 42.5 The built review's fixes (2026-12-15)
+
+The SH5f1 built review (~/.cache/kl-sh5f1-review/review.md): APPROVE, 0 BLOCKER, 0 MAJOR, 3 MINOR,
+5 NIT.
+
+- **MINOR 1, the UNSOUND rule** (design §2.5.3) in `stages.py fail`: where klk builds a program klc
+  refuses, the job is WRONG (never a baseline entry) when a fresh `--sh5` B dump of it by the form's
+  klc shows the refusal in a pass `klk build` runs, or a record `klk build` must pend for. Both lists
+  are in sh5.py, which each step extends: `KLK_BUILD_PASSES` (check; linux, contexts: SH4b5;
+  expansion: SH2d3; callonly, impls_keep, viewparams, obligations, mixed: SH5b-1; recursive_views,
+  r9_walk, f8walk: SH5f1) and `KLK_BUILD_PENDS` (`f8_fn` until SH5f: §42.2's guard). The second
+  list is this step's addition to the review's fix (decided by Claude, for Graham to review): the
+  review's mutant m07 (`f8_fns` only F8 positions) builds 42 jobs whose klc errors are the borrow
+  check's F8 flow, unported, so the pass rule alone doesn't see them; with `f8_fn` all 42 are WRONG.
+  Mutants m10 (r9_walk) and m13 (recursive_views): 6 and 3 WRONG. A fresh dump, not the cache's: the
+  cache may be an older klc's (KF5's case, §42.4).
+- **MINOR 2**: tests/fail/sh5f1_f8_swap_never.kl (probe f20, mutant m06), tests/run/sh5f1_f8_return.kl
+  (f23, m17), tests/run/sh5f1_r9_str_holders.kl (b5, m12: the drops form sees it, the IR is the same).
+- **MINOR 3**: the drops form is among the gates (below; the review's runs: the 14 corpus programs
+  main pended `sh5-r9` for and tests/fail's R9H ones, 92 jobs × 3 seeds, 0 differ, 43 R9H functions
+  pending `sh5-r9`; every 3rd corpus program, 1,696 jobs, 0 differ).
+- **NITs**: 1 f8walk.kl `kids`' comment (inlined into `expr`); 2 `front()`'s and `views_section`'s
+  docs; 3 `front()`'s recursive_views pend names the first pending item's step (commented); 4 the
+  runtime's text read once (`front()` hands it back); 5 the `sh5-r9` decision marked in §42.1.
+
+Gates (klk15, klc-sh5f1b): GATES

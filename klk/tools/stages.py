@@ -2160,6 +2160,7 @@ def first_error(err):
 
 
 def fail(a):
+    import sh5
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
     if not pin_refuses(a.klk) or not trust_refuses(a.klk):
@@ -2194,6 +2195,17 @@ def fail(a):
                 return j, 'pends', f'klc {c}', f'pending {pl}' + (f'; klc: {first_error(ce)}' if c else '; klc builds')
             return j, f'exit:{c}/3', '', first_error(ce)
         if c == 1 and k == 0:
+            # (Not a baseline entry where klc's refusal is in a pass klk
+            # build has ported: sh5.KLK_BUILD_PASSES; the SH5f1 built
+            # review's MINOR 1.)
+            pr = sh5.ported_refusals(a.klc, p, o)
+            if pr is None:
+                return j, 'bad', 'klk builds, and klc gives no --sh5 B dump to tell which pass refuses', first_error(ce)
+            if pr:
+                what, msg = pr[0]
+                if what in sh5.KLK_BUILD_PASSES:
+                    return j, 'bad', f'klk builds a program klc refuses in {what}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[what]}): {msg[:150]}', first_error(ce)
+                return j, 'bad', f'klk builds a program it must pend: {msg[:150]}', first_error(ce)
             return j, 'builds', '', first_error(ce)
         if c != k or c not in (0, 1):
             return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)

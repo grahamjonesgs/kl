@@ -1,0 +1,13 @@
+// SH5f1 built review, MINOR 2 (probe f23, mutant m17): an F8 view returned with `return`
+// (f8walk's `Ret` context), as by the tail.
+struct L<'a> { src: str, n: i64 }
+fn srcp<'a>(lx: *'a L<'a>, c: bool) -> *'a str<'a> { if c { return &lx.src; } &lx.src }
+fn main() {
+    let a = format("long");
+    var lx = L { src: a[..], n: 0 };
+    let q = srcp(&lx, true);
+    *q = (*q)[1..];
+    print(lx.src, "\n");
+}
+
+// out: ong

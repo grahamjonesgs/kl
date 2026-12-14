@@ -1216,6 +1216,47 @@ def views_form(a):
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
 KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'recursive_views', 'contexts'}
 
+# The passes up to hook B that `klk build` runs (pipeline.kl's `front()`,
+# `checked_parts` and the walks after the bridge), each with the step that
+# ported it: a klc refusal in one of them is one `klk build` must give too,
+# so `stages.py fail` calls a job where klk builds it WRONG, never a
+# baseline entry (SH5's design §2.5.3, the UNSOUND rule; the SH5f1 built
+# review's MINOR 1). Each step that ports a pass adds it here.
+KLK_BUILD_PASSES = {
+    'check': 'SH2',
+    'linux': 'SH4b5', 'expansion': 'SH2d3', 'contexts': 'SH4b5',
+    'callonly': 'SH5b-1', 'impls_keep': 'SH5b-1', 'viewparams': 'SH5b-1', 'obligations': 'SH5b-1', 'mixed': 'SH5b-1',
+    'recursive_views': 'SH5f1', 'r9_walk': 'SH5f1', 'f8walk': 'SH5f1',
+}
+
+
+# The B dump's records `klk build` must refuse a program for (pend) while a
+# pass that reads them isn't ported, with the step that ports it: a job
+# with one that klk builds is WRONG too. `f8_fn`: the drops pend every F8
+# function (`sh5-f8`) until SH5f ports the flow (§42.2's soundness; the
+# SH5f1 review's mutant m07 shrinks `f8_fns` and builds programs whose
+# klc errors are the borrow check's F8 flow).
+KLK_BUILD_PENDS = {'f8_fn': 'SH5f'}
+
+
+def ported_refusals(klc, path, opts):
+    """Why `klk build` must refuse the job klc refuses: klc's errors in a
+    pass `klk build` runs (KLK_BUILD_PASSES), and the records it must pend
+    for (KLK_BUILD_PENDS), from a fresh `--sh5` B dump of the job (not the
+    cache's, which may be an older klc's): [(pass or record, message)];
+    None if klc gives no dump."""
+    rc, out, _, _ = run_dump(klc, path, opts, 'B')
+    if rc not in (0, 1) or b'\nsh5\n' not in out:
+        return None
+    sec = Light(out)
+    res = [(sec.pass_of(k), d[3]) for k, d in enumerate(sec.diags) if d[2] == 'error' and sec.pass_of(k) in KLK_BUILD_PASSES]
+    recs = b_records(out)
+    for name in KLK_BUILD_PENDS:
+        v = recs.get(name, '')
+        if v and not v.endswith(' []'):
+            res.append((name, f'klc\'s `{v}`: klk build must pend it until {KLK_BUILD_PENDS[name]}'))
+    return res
+
 
 def skip_test(sec, raw, which):
     """R3: where klk's skip test holds, klc's records for the pass are empty,

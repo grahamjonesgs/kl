@@ -803,12 +803,14 @@ fn runtime_text(libdir: str) -> String {
 /// libraries checked against the pin), then check.rs's whole-program
 /// passes between hooks A and B that klk has: a library's register Linux
 /// refuses (`linux`), polymorphic recursion and expanding types
-/// (`expansion`), the handlers' rules (`contexts`), and with `parts`
-/// J's and V-a's checks first (`checked_parts`, into `ckd`; SH5b-1).
-/// `marks`: the diagnostics' count after the checker (hook A), after the
-/// checked parts, and after each of the others (klk check's keys,
-/// SH5a0); what pends goes to `why`.
-fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[6]i64, pp: *[dyn]String, parts: bool, ckd: *CheckedParts) -> check.Ck {
+/// (`expansion`), a recursive generic type holding views
+/// (`recursive_views`, SH5f1), the handlers' rules (`contexts`), and with
+/// `parts` J's and V-a's checks first (`checked_parts`, into `ckd`;
+/// SH5b-1). `marks`: the diagnostics' count after the checker (hook A),
+/// after the checked parts, and after each of the others (klk check's
+/// keys, SH5a0); what pends goes to `why`; `rt`: the runtime's text, read
+/// once (the SH5f1 built review's NIT 4).
+fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[6]i64, pp: *[dyn]String, parts: bool, ckd: *CheckedParts, rt: *String) -> check.Ck {
     let text = match paths.read_to_string(path) {
         Ok(t) => t,
         Err(why) => {
@@ -817,7 +819,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
         }
     };
     let libdir = format(lib.unwrap_or("lib"));
-    let klrt = runtime_text(libdir[..]);
+    var klrt = runtime_text(libdir[..]);
     phase("read");
     // The front end and the checker (as `klk dump-hir`).
     var src = Source.new();
@@ -843,6 +845,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     phase("merge");
     let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
+    *rt = take(&klrt);
     phase("collect");
     var ck = check.check(c, take(&diags), take(&src));
     phase("check");
@@ -881,6 +884,9 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     // pends with it.)
     recviews.recursive_views(&ck.g, &ck.diags);
     if ck.pend_at.len > 0 {
+        // (The first pending item's step: with several, not necessarily
+        // the one hiding an instance; the forms read only that it pends.
+        // The SH5f1 built review's NIT 3.)
         pp.push(format("recursive_views ", ck.pend_at[0].why));
     }
     marks[4] = ck.diags.list.len;
@@ -989,7 +995,8 @@ pub fn check_cmd(args: []const str) {
     // pend them, `pending-pass callonly sh5-j` and the rest; their place
     // in the views form is SH5b's.)
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, false, &ckd);
+    var rt: String = [];
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, false, &ckd, &rt);
     // What the checker left pending (as the bridge counts it).
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
@@ -1100,10 +1107,11 @@ struct Range2 {
 /// design §2.2): klk's `sh5` section, before the dump (klc's is inside its
 /// raw dump; hirio reads klk's from SH5a1). klk has the diagnostics' count
 /// at hook A and the ranges of the passes between A and B it runs
-/// (`linux`, `expansion`, `contexts`);
-/// the rest pends, each on its group (SH5's design §2.4; `a1` the graph's
-/// records, `base` SH5a2's); `front`: what klk's front end left pending;
-/// `f8`: f8walk's range, where klk ran it.
+/// (`linux`, `expansion`, `recursive_views`, `contexts`, and after the
+/// bridge `r9_walk` and `f8walk`: SH5f1); the rest pends, each on its
+/// group (SH5's design §2.4; `a1` the graph's records, `base` SH5a2's);
+/// `front`: what klk's front end left pending; `r9`, `f8`: r9_walk's and
+/// f8walk's ranges, where klk ran them.
 fn views_section(marks: *const [6]i64, front: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
@@ -1338,9 +1346,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var marks: [6]i64 = [0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, true, &ckd);
+    var klrt: String = [];
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, true, &ckd, &klrt);
     let libdir = format(lib.unwrap_or("lib"));
-    let klrt = runtime_text(libdir[..]);
     // (What the front end left pending, for `--sh5`'s section, before the
     // bridge takes `ck`.)
     var fp: String = [];

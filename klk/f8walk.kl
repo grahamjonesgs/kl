@@ -440,8 +440,9 @@ impl<'p> Walk<'p> {
         self.kids(e);
     }
 
-    /// `expr`'s second half: the children's contexts. (Its own frame: the
-    /// recursion's holds only `expr`'s.)
+    /// `expr`'s second half: the children's contexts. (Inlined into
+    /// `expr`, 840 B a level: a walk of the HIR's nesting depth, not on the
+    /// checker's recursive path.)
     fn kids(var self, e: i64) {
         match self.p.hir.exprs[e].kind {
             ExprKind.Deref(x) => self.expr(x, Ctx.Through),

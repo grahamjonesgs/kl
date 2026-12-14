@@ -1,0 +1,12 @@
+// SH5f1 built review, MINOR 2 (probe b5, mutant m12): strs read through an R9 parameter
+// (`**w`) into str holders, a list and an `Option`: own.rs's `why` calls them dynamic (the
+// drops form compares the builder's inputs).
+fn main() {
+    let t = format("ab cd efg");
+    var v: [dyn]str = [];
+    v.push("xy"); v.push("hello");
+    let n = v.iter().filter(|w| { var loc: [dyn]str = []; loc.push(**w); let k = loc.len; var o: Option<str> = Some(**w); k > 0 && o.is_some() }).count();
+    print(n, t, "\n");
+}
+
+// out: 2ab cd efg
