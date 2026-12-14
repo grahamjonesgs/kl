@@ -2507,3 +2507,41 @@ it gates on klc's C and D dumps alone; the checker still refuses `dyn` programs 
   - A 1-in-16 `build --exe --bparts` sample: 108 IR identical and 105 executables identical, 0
     differ. The checker still refuses `dyn` programs (SH4b3).
   - `klc test klk/main.kl`: 23 passed.
+
+### sh4b-fix: the SH4b1+2 built review (2026-12-14)
+
+The review (~/.cache/kl-sh4b12-review/review.md): BLOCKER 0, MAJOR 1, MINOR 3, NIT 1; approve after
+MAJOR 1. Branch `sh4b-fix` from 99e7568; klk/lower.kl, pipeline.kl, main.kl, tools/stages.py and
+stage-edge; check.kl unchanged (no hir oracle run).
+
+- **MAJOR 1 (stand-ins lowered as cpu intrinsics):** the reviewer's preferred fix. The pipeline gives
+  `lower.lower` the bridge's stand-ins by function id (`pend_ids`, an instance through `inst.tm`);
+  `Lw.is_stand_in` is tested before anything else where a function is reached: `ex_call` and
+  `ex_never` (before the extern and intrinsic routing) and a `FuncRef` pend the function
+  (`pending("reached")`); a constant's `FuncRef` and a vtable slot whose target is a stand-in
+  (`Direct`, `ByValue`, `CopyThen`, `NoRecv`, `OnceRef`: no shim made) say `pending ... reached`
+  and give `null`; the module loop says `pending F<id> reached` for each reached stand-in instead of
+  skipping it as `Intrinsic`. `klk stage lower` (from a dump) has none. The trait stubs (check.kl's
+  `stub`, `Intrinsic` as klc's) are not stand-ins and are untouched.
+  - **The keep-going gate, `stages.py keepgoing --klk K`:** `klk build --keep-going --emit-ll` on
+    klk/main.kl (x86_64-linux) and stage-edge/sh4b_kg_standin.kl (all three targets: pending
+    callees `wait(Pair)`, `delay(i64)`, `stop(Pair) -> !`, `wait` as a fn value, an `impl`'s method
+    in a vtable) must exit 3 with a `lower` count, write no IR and never fail inside klk. Fixed klk:
+    4 runs, 0 wrong (klk/main.kl: `check d (438), reached d (212), lower sh4b (1)`, main's counts
+    plus the lowering's). 99e7568's klk: 4 wrong, each exit 70 ("an aggregate used as a scalar").
+- **MINORs 1 and 2:** the review's probes are stage-edge files at their targets:
+  sh4b_m1_irq_many (`// targets: baremetal`), sh4b_m2_wait_atomic, sh4b_d1_slots, sh4b_d2_closures,
+  sh4b_d5_dyn_names and the module sh4b_d6_vt_collide/ (19 jobs). `stages.py lower` and `mono` given
+  files now run them at their targets (`jobs_of`, as `build`'s), not x86_64-linux alone.
+- **MINOR 3 (2.4 KB of stack per `dyn` receiver link):** answered by SH4-3's in-process stack raise
+  (branch `sh4`); not changed here.
+- **NIT 1:** `cache_op` moved above `const_int`'s doc comment.
+- **Gates** (klc-main-4051083):
+  - targeted `stages.py lower` on tests/hw, the dyn- and machine-using programs of tests/run and
+    examples, and all of stage-edge (668 files, 1,869 programs × targets): 1,839 compared,
+    **1,839 byte-identical, 0 differ, 0 pending**, 26,876 functions lowered;
+  - `stages.py mono` on the same: ok 1,863, **differ 0**, C not reached 6; D equal 1,839;
+  - a 1-in-16 `build --exe --bparts` sample: 317 programs × targets, IR 107 identical, executables
+    104 identical, B parts 0 differ, klk failed 0; "klc refuses, klk builds" 22 as before;
+  - `stages.py keepgoing`: 4 runs, 0 wrong;
+  - `klc test klk/main.kl`: 23 passed. (`klc fmt --check klk` lists check.kl, unchanged here.)
