@@ -4325,3 +4325,74 @@ was §36 before it).
     (x86_64-linux), 107,708 KiB (klausscpu-linux).
   - frames.py: the recursive path (PATH, now with `qualified_expr` 1,768, `assoc_call` 1,624 and
     `try_expr` 4,088) unchanged by the fixes.
+
+## 39. SH5b-1 as built: J's and V-a's checks (2026-12-14)
+
+Branch `sh5b1` from main d9feff5 (3cb09d2, ae86bf1, 9b220b4), main 72d4d4e (SH2d3) merged
+(6fdcc44), the refusal gate's baseline (87215dd). klk only; klc untouched. Scope: the A → B half
+of the SH5 design's SH5b row (~/.cache/kl-sh5-tmp/sh5-design.md §4, Revision 1's R4 and check
+change 1): klc's src/check/callonly.rs and src/check/viewparams.rs, the obligations recorded in
+check.kl, and mono's two readers of the verdicts. The loans' TH part of SH5b is not in it.
+
+- **The records (check.kl, names.kl, traits.kl; ≈ 150 lines, the one SH5 edit to check.kl):**
+  `Names.obligations` (callonly.rs `Obligation`) and `Names.view_obligations` (viewparams.rs
+  `ViewObligation`) replace SH2c2c's `would_oblige` flag. The pushes are klc's: `pending_arg`,
+  `view_pending` (with `implicit_targs`/`implicit_note` from `implicit_call_ok`; none for a
+  function value, `fn_value_of`, klc's `fn_value_targs`), `view_pending_j`, `rule_use` (also from
+  traits.kl, an associated type's value), `collect_obligation` on every `collect` (none in a rule
+  template, `rule_template`), and closures.rs's rollback (`closure_ret_probe` truncates
+  `obligations` only, as klc). types.kl gains `rule_v`/`rule_e` (viewparams.rs `rule_parts`).
+- **klk/callonly.kl (1,340 lines):** `analyse` (rules 1 and 2, the call-only and result-only
+  verdicts over the bodies and their closures), `impls_keep`, `check_obligations` with
+  `closure_helps` (no quick fixes: klk's `Diag` has none), `adapter_fn`, `written_after`.
+- **klk/viewparams.kl (2,180 lines):** the `Model` (`impl_fns`, `owner_impls`, J's call-only
+  pairs), the carrier classes, rules 1' and 2' (the walk), the judges (functions, `impl`s, owners,
+  traits, E's rule functions), the greatest fixpoint, `met`/`why` and their conjunctions
+  (`decl_any`, `override_params`, `self_any`, `tparam_any`, `head_impl`), `check_views` with its
+  two diagnostics, the mixed rule (`mixed_in`) and `rule_instance_why`.
+- **The verdicts on `Program`:** `Reason`, `Verdicts` and `ViewVerdicts` live in hir.kl (callonly.kl
+  and viewparams.kl import hir.kl, so `Program` can't name theirs), and `Program.verdicts` /
+  `view_verdicts` carry them to mono, as klc's `Program` does. The raw dumps leave them out, as
+  klc's do (dump_hir.rs: SH5's records).
+- **pipeline.kl `checked_parts`:** check.rs 406–428 in klc's order, right after the checker and
+  before `linux_library_uses`: `analyse`, `impls_keep`, `check_views`, `check_obligations` (with
+  V-a's rescued obligations and its reasons), then, when no error, the mixed rule on every
+  non-generic checked function. The bridge's `sh5-obligations` refusal is gone.
+- **mono.kl:** the mixed rule on the instances right after `instantiate` (mono.rs 212–222, the
+  instance's shown name in the note), and `rule_instance_why` at the lang-trait call (mono_traits.rs
+  225–236) with `at_program_call`/`in_library`; `Program.texts_lib` (filled by the pipeline from
+  the modules' `builtin`) stands for klc's comparison of a text with its embedded library files.
+- **Not ported, none of them refuses:** the language server's verdict lines (`closures_written`,
+  `verdicts`, the hover), viewparams.rs's test hook `FORCE`, the quick fixes and `stmt_lo` (fix
+  only), mono's debug `recheck`. mono.rs's `unaccounted` (786) reads the verdicts and is SH5e's.
+- **Frames:** the two walks' `w_special` is called through the walk's own field (outlined), so a
+  level of the walks costs `w_expr` (232 and 216 bytes) plus `w_special` (1,160 and 856); PATH's
+  functions are unchanged. `Program` grew (two maps, an option and a list), so the frames that hold
+  one by value did: `run_cmd` 113,944 → 118,856, `bridge` 72,344 → 74,920, `mono.run`
+  33,272 → 35,080; `resolve_trait_call` (once per call, not recursive) 1,048 → 1,560.
+- **Decisions (decided by Claude, for Graham to review):**
+  1. **No pass with a pending function:** `checked_parts` does nothing when any checked function
+     (closures included) pends. The program is refused anyway (exit 3), and a missing body could
+     make a verdict, and so an error, klc doesn't.
+  2. **`stmt_lo` isn't recorded** (it places klc's quick fix only); `ViewObligation` has no field
+     for it.
+  3. **`Model.owner_impls`' inherent `impl`s in a fixed order** (first seen over the functions);
+     klc's map order is a `HashMap`'s. Only the first reason found can depend on it.
+  4. **`closure_helps` with `all_written`:** viewparams.rs passes a predicate that is always true
+     (no `let`-copy help); klk's flag says the same.
+  5. **Size:** 3,950 lines against main (callonly.kl 1,340, viewparams.kl 2,180, the rest in
+     check.kl, names.kl, hir.kl, mono.kl, pipeline.kl), past the ~2,500 the brief set for a report;
+     the port is klc's code one for one, so it went on to the gate in one step.
+- **The gate (6fdcc44 + the baseline; klk built with klc-sh2d3-56a5acc):**
+  - `stages.py fail` (all of tests/fail and the probes): 4,558 jobs, the same 1,988, wrong 0;
+    against the baseline 0 new, 144 gone (48 programs × 3 targets: closures_*, collect_*,
+    dyn_callonly, dyn_generic*, op_views, vareview_*, viewadapters_*, viewparams_*), so the
+    baseline is rewritten, 2,714 → 2,570. What stays of these programs is the borrow check's.
+  - `fixedpoint.sh --quick --dumps`: holds; s2 identical at both targets; dumps B, C and D
+    identical. klk on klk/main.kl: 107 MB (x86_64-linux), 108 MB (klausscpu-linux).
+  - `stages.py build --every 16 --bparts --exe`: 208 IR identical, 0 differ, B parts 0 differ,
+    205 executables identical. `stages.py keepgoing --klc`: 7 runs, 0 wrong. `klc test
+    klk/main.kl`: 25 passed.
+  - Full oracle `--coverage-exit` under the lock and `stages.py build --every 1`: running at
+    hand-back (logs ~/.cache/kl-sh5b1-tmp/oracle.log, buildall.log); the views form waits for
+    SH5a0.
