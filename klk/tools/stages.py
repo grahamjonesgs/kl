@@ -1950,7 +1950,11 @@ DUMP_KNOWN = {}
 # Known differences of one program at one hook, by record (the line's
 # first word), with the owner: mono's call ids and own instances, which
 # main's klk shares (plan §38). A program's other records stay gated.
-DUMP_KNOWN_AT = {}
+MONO_IDS = "mono's call id for a user iterator's `next` in a `for`: main's klk too (plan §38)"
+DUMP_KNOWN_AT = {
+    ('D', 'tests/run/lt2_c14_user_sum.kl'): {k: MONO_IDS for k in ('', 'admitted', 'last_call_id', 'own_instances')},
+    ('D', 'klk/tools/stage-edge/sh3e2_assoc_fnref_view.kl'): {'own_instances': "mono's own instances: main's klk too (plan §38)"},
+}
 
 
 def dump_cut(t, klc):
@@ -2002,23 +2006,23 @@ def dumps(a):
         xs, ys = collections.Counter(x), collections.Counter(y)
         return 'differ', sorted(set(l.split(' ', 1)[0] for l in list((xs - ys).elements()) + list((ys - xs).elements())))
 
-    tally, kinds, new = collections.Counter(), collections.Counter(), []
+    tally, kinds, new, known_hit = collections.Counter(), collections.Counter(), [], []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for (p, o), (what, ks) in zip(js, ex.map(one, js)):
             tally[what] += 1
             rel = os.path.relpath(p, REPO)
             for k in ks or []:
                 kinds[k] += 1
-                if k not in DUMP_KNOWN and k not in DUMP_KNOWN_AT.get((a.at, rel), {}):
+                if k in DUMP_KNOWN_AT.get((a.at, rel), {}):
+                    known_hit.append((rel, k))
+                elif k not in DUMP_KNOWN:
                     new.append((rel, k))
     print(f'{len(js)} programs at x86_64-linux, dumps at {a.at}: the same {tally["same"]}, differ {tally["differ"]}, '
           f'klc refuses by the hook {tally["klc refuses"]}, not both dumped {tally["not both"]}, timed out {tally["timed out"]}')
     for k, v in kinds.most_common():
         print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'see below'))
-    for (at, rel), ks in DUMP_KNOWN_AT.items():
-        if at == a.at:
-            for k, why in ks.items():
-                print(f'  known at {rel}: {k}: {why}')
+    for rel, k in known_hit:
+        print(f'  known at {rel}: {k!r}: {DUMP_KNOWN_AT[(a.at, rel)][k]}')
     for p, k in new[:a.max_show]:
         print(f'   NEW {k}: {p}')
     bad = len(new) + tally['timed out']

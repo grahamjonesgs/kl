@@ -4217,10 +4217,14 @@ the SH4b3 review's MINOR 1.
   - `stages.py build --every 16 --bparts --exe`: 190 IR identical, 0 differ, B parts 0 differ,
     185 executables identical. `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`:
     25 passed.
-  - frames.py against main's klk: the recursive path grew only in `index` (1,240 → 1,256);
-    `op_call` 408 → 456, `trait_call_on` 3,176 → 3,192, `try_expr` 4,072 → 4,088, off the path.
+  - frames.py against main's klk: of PATH's functions only `index` grew (1,240 → 1,256);
+    `op_call` 408 → 456, `try_expr` 4,072 → 4,088 and `trait_call_on` 3,192 → 3,176 (it shrank;
+    this line first had the numbers reversed: the built review's NIT 1). `try_expr`,
+    `qualified_expr` (1,720 → 1,768) and `assoc_call` (1,608 → 1,624) are on a recursive checking
+    path too (`x???`, `A.f(A.f(...))`), which PATH left out; they are in it since the review.
 - **The gate on the merged head (37c8789; klk built from it; klc-main-4051083):**
-  - Full oracle `--coverage-exit` under the lock: exit 0. 59,064 comparisons, every form equal
+  - Full oracle `--coverage-exit` under the lock (the rest of klk unchanged; **no evidence for
+    the edges**: see the review's MINOR 3 below): exit 0. 59,064 comparisons, every form equal
     but the 11 recorded AST-printer entries. hir 919,986 functions the same, 0 differ, 0 pending
     wrongly (138 pending d). sigs 910,689 functions, 0 pending. The ratchet holds: c 0, d 59, the
     baseline's (0 new c, 0 inputs with more d). The coverage of every message site is complete.
@@ -4236,16 +4240,88 @@ the SH4b3 review's MINOR 1.
   - `stages.py build --every 16 --bparts --exe`: 206 IR identical, 0 differ, B parts (now with
     the edges and the three records) 0 differ, 201 executables identical.
   - `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
-  - frames.py against main's klk (integ-sh4's): the recursive path equal but `index`
+  - frames.py against main's klk (integ-sh4's): PATH's functions equal but `index`
     1,240 → 1,256 (its user-`Index` record).
 - **Decisions (decided by Claude, for Graham to review):**
   - the edges are recorded by free functions in a new module (expand.kl) behind thin `Ck`
     wrappers, so check.kl's existing functions gain one or two calls each;
   - a pending function's edges stay as far as it got (klc has no pending), so they are a subset
     of klc's: `expansion` can only report a cycle klc reports too; the program is refused for the
-    pend anyway;
+    pend anyway. (The built review's NIT 2: a built-in closure checked after one the walk marks
+    unsure is set pending, `func = None, pend = "d"` (check.kl, the closures' walk), though it was
+    checked: its call and trait edges stay, but its body isn't in `bodies`, so `operation_edges`
+    misses its operation edges. Harmless for the same reason: the program pends ("check d") and
+    is refused, and under `--keep-going` the 20,000 cap applies.)
   - E3's cap stays under `--keep-going` past a refusal (partial edges can hide a growing cycle
     from the budget), renamed `cap-partial-edges`;
   - tables in id order: covered by the raw dumps' byte comparison (above), no hirform change;
   - the two D differences are mono's call ids and own instances, present with main's klk: noted,
     not fixed here.
+
+### SH2d3's built review and its fixes (2026-12-14)
+
+The review (APPROVE; 0 BLOCKER, 0 MAJOR, 3 MINOR, 3 NIT) ran 17 mutants of the edge sites
+against the repo's gates. The fixes are on sh2d3, after the merge of main 23b90b0 (this section
+was §36 before it).
+
+- **MINOR 1: six edge sites had no gate** (M01 `qualified_call`, M07 `qualified_value`, M08
+  `?`'s `call_edges`, M12 `parts_edges`, M15 the once-per-span dedup survived every gate; M02,
+  M09, M10, M13 and M16 showed only in the dumps' text). A dropped site that feeds `may_grow`
+  is a fail-open: mono loops to the 600 s timeout. **Fixed:** the reviewer's 29 klc-refused
+  probes are fail-probes (klk/tools/fail-probes/sh2d3r_*.kl: p01–p27, f_*), which `stages.py
+  fail` compares at the three targets; a06 is tests/run/sh2d3_try_into_generic.kl (klc builds
+  it, `// out: true`), so dumps B pins `?`'s edges. The mutants rebuilt from this head (scratch
+  worktree, klc-sh2d3) against the repo gates: every one is killed now.
+  `stages.py fail` on the probes: M01 (f_qualified: klk timed out at 600 s, wrong 3; p05: 3
+  new), M02 (p03/p03b/p03c/p04: 12 new), M07 (f_qvalue: timed out, wrong 3), M09 (f_extend: 3
+  new), M11 (39 new), M12 (p27: 3 new), M13 (f_unzip: 3 new), M15 (p25: 3 new). The strict
+  `stages.py dumps --at B --every 1`: M02 (4 programs), M08 (sh2d3_try_into_generic: `?`'s
+  edges; no refusal changes, as the reviewer found), M09 (1), M10 (31), M11 (1,959), M13 (2) and
+  M16 (15) exit 1. (M10 and M16 change no refusal: the dumps are their gate.) The flooding
+  mutants cost the fail gate its 600 s per-job timeout; they fail it all the same.
+- **MINOR 2: `stages.py dumps` exited 0 on a difference.** **Fixed:** it exits 1 on a NEW
+  record or a timeout. DUMP_KNOWN (every program) stays empty; DUMP_KNOWN_AT holds the two
+  known D differences by program (lt2_c14_user_sum's mono call ids, sh3e2_assoc_fnref_view's
+  own instances, both main's klk's too), so the strict gate passes at B, C and D.
+- **MINOR 3: the oracle can't see the edges, and the dumps didn't carry `undecided`.** The
+  oracle's hir form holds no edges and `dump-hir` doesn't run `operation_edges`/`expansion`,
+  so the full oracle is no evidence for this step (corrected above). **Fixed:** the raw dumps'
+  `static_edges` are `(from, to, growing, undecided)` in klc's (dump_hir.rs, hidden: only
+  `dump-hir --raw` prints it; no IR or diagnostics change) and in klk's (hirio.kl writes and
+  reads it; `GrowEdge.undecided`). The edges' gate is `stages.py dumps --at B` (strict) plus
+  `stages.py fail` with the probes; the oracle covers the rest of klk. M11 (every bare-parameter
+  edge decided), which left dumps B at 0 differ, now fails it on 1,959 programs.
+- **NIT 1: frames.py's PATH** left out recursive frames that grew. **Fixed:** `qualified_expr`,
+  `assoc_call` and `try_expr` are in PATH (`A.f(A.f(...))`, `<T as Tr>.f(...)`, `x???`);
+  `qualified_call` is inlined into `qualified_expr` (no frame of its own); `op_call` runs after
+  its operands are checked, so it's not on the path. The `trait_call_on` numbers above were
+  reversed: against 4dd627d it is 3,192 → 3,176.
+- **NIT 2: a checked closure the walk marks unsure loses its operation edges.** Recorded in
+  Decision 2 (above): harmless, the program pends and is refused.
+- **NIT 3: klc's own non-termination is unchanged; klk tracks it.** The reviewer's stress
+  program (a chain of K generic functions, each making two instances of the next, closed by an
+  undecided edge: klc's documented 2^K uncounted first pass): K=17, klc 89.8 s / 880 MB, klk
+  27.3 s / 678 MB, the same error; K=19, both time out at 120 s (klc 619 MB, klk 387 MB). No
+  input was found where klk loops or runs out of memory and klc stops. Recorded for E3.
+- **The gate (the head with these fixes; klk built from it with klc-sh2d3, which is main's
+  klc-kf4 plus the hidden `undecided`):**
+  - klc: the release suite through the cargo slot: 406 unit and 15,925 suite tests passed; cmp.py (klc-kf4 against
+    klc-sh2d3, main's tree, 3,053 programs, 18,114 builds): IR differs 0, diagnostics differ 0,
+    run output differs 11, the 11 of KF4's own cmp.py run (tests/checked/paths.kl's timing,
+    tests/lsp/escape_fixes.kl and nine guide programs that call C and don't link alone).
+  - Full oracle `--coverage-exit` under the lock: exit 0. 59,363 comparisons, every form equal
+    but the 11 recorded AST-printer entries; hir 926,625 functions the same, 0 differ, 0 pending
+    wrongly (173 pending d); sigs 917,414 functions, 0 pending; the ratchet holds (c 0, d 59);
+    every message site covered.
+  - `stages.py dumps --every 1` (strict): B 1,967 the same, 0 differ (exit 0); C 1,151 the
+    same, 0 differ (exit 0); D 1,091 the same, the 2 known (exit 0).
+  - `stages.py fail`: 4,558 jobs, the same 1,844, wrong 0; against the baseline 0 new, 0 gone
+    (the 29 probes all print klc's error at every target).
+  - `fixedpoint.sh --quick --dumps`: holds; s2 identical at both targets; dumps B, C and D
+    identical (`static_edges` with `undecided`).
+  - `stages.py build --every 16 --bparts --exe`: 208 IR identical, 0 differ, B parts 0 differ,
+    205 executables identical. `stages.py keepgoing --klc`: 7 runs, 0 wrong. `klc test
+    klk/main.kl`: 25 passed. klk's peak on `build --trust --emit-ll` of klk/main.kl: 106,200 KiB
+    (x86_64-linux), 107,708 KiB (klausscpu-linux).
+  - frames.py: the recursive path (PATH, now with `qualified_expr` 1,768, `assoc_call` 1,624 and
+    `try_expr` 4,088) unchanged by the fixes.
