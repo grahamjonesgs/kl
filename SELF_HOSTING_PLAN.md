@@ -1378,6 +1378,44 @@ arm of dumphir.kl:
   closures) pending d in tests/run and tests/fail: 57 at SH2d1, 5 now (three programs' closures in
   top-level variables); in klk's own source none.
 
+### 19.2 The merge of main d1669b5 and the gate (2026-12-14)
+
+- **Merge** ce3ee6e (main d1669b5: SH2c2a+b, SH3e1/e2, KF3; klc ~/.cache/kl-batch-tmp/
+  klc-main-4051083). Conflicts: `CkOutlined`'s fields and Ck's initialiser (both sides'), the
+  function setup (`closure_base` and the local bounds), the `D_METHODS` site (SH2d's methods, not
+  on an `{error}` receiver, main's rule), edge.py's review tables, OPEN_ITEMS §1h 45/46 and the
+  klc-bug list; SH2d's sections are §19 here (main's §17 is SH2c2b's; the coordinator renumbers).
+  Main's `lib_fn(fid)`, `hidden_prelude_note` and `trim_both` kept; SH2d's `lib_fn(key)` is
+  `lib_fn_key`, its copies of the other two dropped. Main's check.kl isn't `klc fmt`-clean under
+  klc-main-4051083 (a `?`-message block near `From<..>`, 45 lines); left as it is.
+- **Pending ratchet** (b649751, `oracle.py --pend-only --write-pend-baseline`): own functions
+  pending d 11,387 -> 1,146, pending c 86 -> 673 (587 new c members, 0 gone): functions that
+  pended d at a closure, an iterator method or a combinator now get as far as c's admissions
+  (most of them a closure or iterator holding a view as a type argument: MAJOR 1's set). Of the
+  inputs with more pending d than the old baseline, two are SH2d1's new edge files and three
+  KF3's new tests (lt2w_template_itermut_dyn, _dyn_struct, lt2w_w4_tuple_item), which main's
+  klk pends more of (2, 2 and 7 against 1, 1 and 6).
+- **Frames** (main's klk -> sh2d): `expr` 184 -> 160 B, `expr_rest` 2,712 -> 2,760, `infer`
+  1,416 -> 1,880, `call` 1,656 -> 1,768, `path_call_on` 2,888 -> 3,320, `field_access` 3,720 ->
+  4,488. cm8000, cm12000, the SH3d1 review's 27 probes and the chain_*_16384 edge files pass.
+- **The full gate** (`--coverage-exit`, all forms, under the machine's lock, klk from b649751):
+  58,632 comparisons; tokens, ast, modules, merged and sigs all equal (only edge.KNOWN's
+  printer entries differ, as recorded); hir 8,674 inputs, 8,669 equal, **5 differ**; hir items
+  893,966 functions the same, **0 differ, 0 pending wrongly**, pending SH4b 1,599, c 4,694, d
+  6,675 (at SH2d-4, before the merge: SH4b 1,541, c 57,331, d 7,324); 4,522 diagnostics compared;
+  message sites none missing; ratchet 0 new c, 0 more d; `klc test klk/main.kl` 22 passed. The five: four are KF3-2's message
+  (tests/fail/unsafe_fn_generic_value.kl, the probes sh2c2a_unsafe_value (twice) and
+  k2_unsafe_generic_infer), which klk doesn't mirror yet (SH2c2c's, OPEN_ITEMS' KF3 entry); one is
+  a mutant (tests_fail_lts_dyn_param_free_kl_i0_t89: a parse error leaves `let k = shw(&s);` a
+  top-level variable, `s` unknown; klc's global is `{error}`, klk pends it SH4b at the call of a
+  function whose signature holds `*const dyn`, before its arguments), which main's klk gives too:
+  the mutant sample changed with the new edge files.
+- **Left (SH2d3, decided by Claude, for Graham to review):** the design's rows 6 and 8
+  (`linux_library_uses`, `operation_edges`, `generic::expansion`; `lazy`, `name_dyn_enums`, the
+  `Program` fields at hook B; `main_wrapper` and `test_wrapper` are SH3e's bridge's already) and
+  tables in id order: hirform compares neither hook B nor the tables yet. Closures in top-level
+  variables and handlers still pend d.
+
 ## 20. SH3a0 as built (2026-12-09)
 
 (SH3's sections are numbered from 20, SH2's from 10, so that the two streams don't collide.)
