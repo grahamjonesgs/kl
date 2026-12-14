@@ -129,6 +129,9 @@ builds tests/fail/hashmap_keys_then_remove.kl|--target x86_64-linux  # cannot le
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target klausscpu-none  # cannot lend a writable view of `m` to this call while a view of `m` is in use
 builds tests/fail/hashmap_values_mut_then_insert.kl|--target x86_64-linux  # cannot lend a writable view of `m` to this call while a view of `m` is in use
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-linux  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target klausscpu-none  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
+builds tests/fail/held_unknown_no_loan.kl|--target x86_64-linux  # [SH5: a check not ported; KF5's test] klc can't tell what this `L` holds here: copy the struct into a local first
 builds tests/fail/hide_cycle.kl|--target klausscpu-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target klausscpu-none  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
 builds tests/fail/hide_cycle.kl|--target x86_64-linux  # [SH5: a check not ported] a view of `LOG`, a top-level variable that owns memory, is in use across this call to `pick`
