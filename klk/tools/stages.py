@@ -2052,8 +2052,8 @@ def keepgoing(a):
     for rel, t in KEEPGOING:
         p = os.path.join(REPO, rel)
         try:
-            q = subprocess.run([a.klk, 'build', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
-                               cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=build_limit(p))
+            q = subprocess.run([a.klk, 'build', '--trust', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
+                               cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             print(f'{rel} {t}: klk timed out')
             bad += 1
