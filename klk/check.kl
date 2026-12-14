@@ -249,6 +249,9 @@ pub struct Ck {
     /// `fn_value_of`: the generic function whose value `settle` judges
     /// (`admit_value`, LT2u's G6).
     fn_value_of: Option<i64>,
+    /// klc's synthetic callee of `<T as Tr>.C.f(...)` (`qualified_split`):
+    /// its span and last name, for `path_call_on` and `call_value`.
+    q_callee: Option<QCallee>,
     /// `admit_value`'s answer, when it gave one.
     last_admit: bool,
     /// `trait_fn_as_value`: a trait's method taken as a value (`settle`'s
@@ -293,6 +296,12 @@ pub struct CkOutlined {
     unmet_value: fn(*Ck, i64, i64, ast.Ident, Option<i64>, Span) -> Option<i64>,
     formatter_value: fn(*Ck, i64) -> bool,
     r9_args: fn(*Ck, i64, []const i64, []const i64, []const i64, ast.List, []const i64) -> bool,
+}
+
+/// `Ck.q_callee`.
+pub struct QCallee {
+    span: Span,
+    name: ast.Ident,
 }
 
 /// `TraitHint`: a generic trait's parameters, the argument lists the
@@ -709,6 +718,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         admitted: hir.Admitted.new(), rule_template: false, admit_all: None, slice_str: None,
         form_live: None,
         fn_value_of: None,
+        q_callee: None,
         last_admit: false,
         trait_fn_as_value: false,
         j_temp: false,
@@ -5741,12 +5751,8 @@ impl Ck {
                     }
                 }
             }
-            if self_tm.is_none() && self.f.self_ty.is_some() {
-                // (A trait's or a non-generic `impl`'s `Self { ... }`:
-                // `self_type_expr`, SH2c2's.)
-                self.pending("c");
-                return self.err(span);
-            }
+            // (A trait's or a non-generic `impl`'s `Self { ... }`: klc's
+            // `struct_ids` has no `Self`, so its error below.)
         }
         var idp0: Option<i64> = self_tm;
         if idp0.is_none() {
@@ -9437,11 +9443,15 @@ impl Ck {
 
     /// A call of the function value `f` (written `callee`).
     fn call_value(var self, f: i64, callee: i64, args: ast.List, span: Span) -> i64 {
+        let qc = take(&self.q_callee);
         let ft = self.ty_of(f);
         if self.g.tys.is_closure(ft) || self.fn_bounded(ft) {
             return self.pend_args("d", args, span);
         }
-        let cspan = self.ast_span(callee);
+        let cspan = match qc {
+            Some(q) => q.span,
+            None => self.ast_span(callee),
+        };
         match self.g.tys.ty(ft) {
             Type.Fn(ps, r) => {
                 let params = self.g.tys.elems(ps);
@@ -9466,7 +9476,14 @@ impl Ck {
             _ => {
                 let msg = format("cannot call a value of type ", self.show(ft), " (not a function)");
                 var d = Diag.error(cspan, msg);
+                var fname: Option<ast.Ident> = match qc {
+                    Some(q) => Some(q.name),
+                    None => None,
+                };
                 if let ast.ExprKind.Field(_, n) = self.ast_kind(callee) {
+                    fname = Some(n);
+                }
+                if let Some(n) = fname {
                     let nn = format(self.text(n.name));
                     let lc = match self.kind_of(f) {
                         hir.ExprKind.Len(_) | hir.ExprKind.Cap(_) => true,
@@ -9558,6 +9575,7 @@ impl Ck {
     /// `path_call` past its receiver `b` (written at `bspan`): the method
     /// `m` of its type.
     fn path_call_on(var self, callee: i64, base: i64, b: i64, bspan: Span, m: ast.Ident, args: ast.List, expected: Option<i64>, span: Span) -> i64 {
+        let qc = take(&self.q_callee);
         let mname = format(self.text(m.name));
         let bt = self.ty_of(b);
         let inner = match self.g.tys.ty(bt) {
@@ -9660,8 +9678,12 @@ impl Ck {
                 return self.pend_args("d", args, span);
             }
         }
-        let cspan = self.ast_span(callee);
+        let cspan = match qc {
+            Some(q) => q.span,
+            None => self.ast_span(callee),
+        };
         let f = self.field_access(b, bspan, m, cspan, true);
+        self.q_callee = qc;
         self.call_value(f, callee, args, span)
     }
 
@@ -10973,11 +10995,9 @@ impl Ck {
                 self.diags.push(Diag.error(aspan, format("`clone` can't copy ", types.a_code(shown[..]), ": it isn't `Clone`")).note(None, note));
                 return self.err(span);
             }
-            Err(types.Why.BoundInst(_, _)) => {
-                // (klc's `clone` doesn't refuse it: not seen; c's.)
-                self.pending("c");
-                return self.err(span);
-            }
+            // (klc's `clone` doesn't refuse a generic bound's instance
+            // unmet: as klc's.)
+            Err(types.Why.BoundInst(_, _)) => {}
             Err(types.Why.Closure(_)) => {
                 self.pending("d");
                 return self.err(span);
@@ -15182,13 +15202,10 @@ impl Ck {
                     // A program's generic struct literal or enum
                     // variant (G1's type site; its instance is marked).
                     continue;
-                } else if self.form_here(gens) {
-                    // (A writable view in one: U's refusal, `type_arg_ok`
-                    // below, as klc's; the SH2c2b built review's MINOR 1.)
-                } else {
-                    self.pending("c");
-                    return false;
                 }
+                // (Else U's refusal, `type_arg_ok` below, as klc's: a
+                // writable view in a generic literal, the SH2c2b built
+                // review's MINOR 1; a plain view with no admission context.)
                 if let Some(r) = admitted {
                     ok = r && ok;
                     continue;
@@ -15376,7 +15393,7 @@ impl Ck {
             }
             // (W3, LD655: an owner of writable views, `collect`'s `B`, at a
             // call that admitted a writable plain view: the gate.)
-            if self.admitted.w_call(cid) && self.writable_in_owner(t, 0) {
+            if self.admitted.w_call(cid) && self.writable_in_owner(t, 0).is_some() {
                 self.diags.push(
                     Diag.error(span, format("not yet: klc's library would put writable views in `", shown, "`"))
                     .note(None, format("a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence"))
@@ -15569,37 +15586,38 @@ impl Ck {
         }
     }
 
-    /// plainargs.rs `writable_in_owner` (W3, LD655): is there an owner in
-    /// `t` whose element holds a writable view?
-    fn writable_in_owner(var self, t: i64, depth: i64) -> bool {
+    /// plainargs.rs `writable_in_owner` (W3, LD655): the first owner in
+    /// `t` whose element holds a writable view, through `Option`s, tuples
+    /// and the library's instances.
+    fn writable_in_owner(var self, t: i64, depth: i64) -> Option<i64> {
         if depth > 16 {
-            return false;
+            return None;
         }
         if let Some(e) = self.g.tys.owner_elem(t) {
-            return self.writable_np(e, 0);
+            return if self.writable_np(e, 0) { Some(t) } else { None };
         }
         match self.g.tys.ty(t) {
             Type.Tagged(id) => {
-                let Some(args) = self.g.tys.generic_args(id) else { return false };
+                let Some(args) = self.g.tys.generic_args(id) else { return None };
                 for a in args.iter() {
-                    if self.writable_in_owner(*a, depth + 1) {
-                        return true;
+                    if let Some(o) = self.writable_in_owner(*a, depth + 1) {
+                        return Some(o);
                     }
                 }
-                false
+                None
             }
             Type.Struct(id) => {
                 if self.g.tys.is_closure(t) || !(self.g.tys.structs[id].tuple || self.g.tys.structs[id].inst.is_some()) {
-                    return false;
+                    return None;
                 }
                 for f in self.g.tys.sfields(id) {
-                    if self.writable_in_owner(f, depth + 1) {
-                        return true;
+                    if let Some(o) = self.writable_in_owner(f, depth + 1) {
+                        return Some(o);
                     }
                 }
-                false
+                None
             }
-            _ => false,
+            _ => None,
         }
     }
 
@@ -15875,11 +15893,44 @@ impl Ck {
                 return true;
             }
         }
+        // (Milestone LT2w: W1's depth limit reached by the result, its own
+        // text; only at a writable admission.)
+        if self.admitted.w_call(cid) && self.w_nesting(ret, 20) > 17 {
+            if contains(what, "$") {
+                // (J's library's names as written, `shown_j`: SH2d2's, d's.)
+                self.pending("d");
+                return false;
+            }
+            let shown = self.show(ret);
+            self.diags.push(
+                Diag.error(span, format(what, " would give `", shown, "`, which nests a writable view deeper than klc follows: not yet"))
+                .note(None, format("klc follows a writable view through at most 16 levels of its adapters (plan §38.38, W1)"))
+                .help(format("split the chain: collect values part way (`.map(|x| *x).collect()`), or loop in concrete code")),
+            );
+            return false;
+        }
+        // (Milestone LT2w, W3, LD655: no writable view in an owner; only at
+        // a call that admitted a writable plain view, the gate.)
+        if self.admitted.w_call(cid) {
+            if let Some(o) = self.writable_in_owner(ret, 0) {
+                if contains(what, "$") {
+                    self.pending("d");
+                    return false;
+                }
+                let shown = self.show(o);
+                self.diags.push(
+                    Diag.error(span, format("not yet: ", what, " would put writable views in `", shown, "`"))
+                    .note(None, format("a writable view through klc's generic code is never kept in an owner (plan §38.38, W3): one owner would hold many writable views of one sequence"))
+                    .help(format("write through the items in a `for` loop, or collect values (`.map(|x| *x)`)")),
+                );
+                return false;
+            }
+        }
         var seen: [dyn]i64 = [];
         let Some(o) = self.hidden_owner(ret, &seen) else { return true };
         if contains(what, "$") {
-            // (J's library's names as written, `shown_j`.)
-            self.pending("c");
+            // (J's library's names as written, `shown_j`: SH2d2's, d's.)
+            self.pending("d");
             return false;
         }
         let shown = self.show(o);
@@ -17386,18 +17437,22 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
+        var views_collect = false;
         if l.iterator == Some(t) && (tmname == "collect" || tmname == "partition" || tmname == "unzip") {
-            // (E's `collect` and its kin: collect.rs, SH2d's; a view among
-            // its types meets plainargs.rs's admission first, R1's c.
-            // Decided by Claude, for Graham to review. Its port sets SH5's
-            // `would_oblige` where klc's `collect_obligation` records.)
+            // (E's `collect` and its kin: collect.rs, SH2d's. With a view
+            // among its types, as any trait method: plainargs.rs's
+            // admission and R3′ (c's), `collect`'s own checks below, SH5's
+            // flag after. Decided by Claude, for Graham to review.)
             var views = self.g.tys.storable_arg(st) != 0;
             if let Some(e) = expected {
                 if self.g.tys.storable_arg(e) != 0 {
                     views = true;
                 }
             }
-            return self.pend_args(if views { "c" } else { "d" }, args, span);
+            if !views {
+                return self.pend_args("d", args, span);
+            }
+            views_collect = tmname == "collect";
         }
         let var_self = (l.iterator == Some(t) && (tmname == "any" || tmname == "all" || tmname == "find" || tmname == "find_map" || tmname == "position")) || (l.double_ended == Some(t) && (tmname == "nth_back" || tmname == "rfind"));
         if t == types.DROP {
@@ -17490,6 +17545,27 @@ impl Ck {
             self.exprs_none(args);
             return self.err(span);
         }
+        // `it.collect()` given views: collect.rs's `collect_untyped` and
+        // `collect_target_ok` (SH2d's) where they'd refuse: their message
+        // is d's.
+        if views_collect {
+            if known[k].is_none() && flex_exp {
+                return self.pend_args("d", args, span);
+            }
+            var target = known[k];
+            if target.is_none() {
+                if let Some(e) = expected {
+                    if !self.g.tys.is_flexible(e) && !self.g.tys.contains_error(e) {
+                        target = Some(e);
+                    }
+                }
+            }
+            if let Some(bt) = target {
+                if !self.collect_builds(st, bt) {
+                    return self.pend_args("d", args, span);
+                }
+            }
+        }
         // A view struct's own `impl`'s method: `Self` is the `impl`'s
         // concrete head, which no template stores.
         var vs = false;
@@ -17511,6 +17587,11 @@ impl Ck {
         self.trait_hint = None;
         let Some((targs, rest)) = r else { return self.err(span) };
         let rty = self.subst_all(ret, gens[..], targs[..]);
+        // viewparams.rs `collect_obligation`: klc records V-a's obligation
+        // for a closure-held receiver; klk sets SH5's flag.
+        if views_collect && targs.len > 1 {
+            self.collect_would_oblige(targs[0], targs[1]);
+        }
         var vals: [dyn]i64 = [];
         vals.push(recv);
         for x in rest.iter() {
@@ -17527,6 +17608,61 @@ impl Ck {
         let sl = self.hir.list([stm][..]);
         let blk = self.hir.block(sl, Some(call), rty);
         self.mk(hir.ExprKind.Block(blk), rty, span)
+    }
+
+    /// collect.rs `collect_target_ok`'s verdict, without its message: can
+    /// `collect` build `b` from iterator `st`'s items?
+    fn collect_builds(var self, st: i64, b: i64) -> bool {
+        let l = self.g.tys.traits.lang;
+        let (Some(fi), Some(it)) = (l.from_iterator, l.iterator) else { return true };
+        if self.g.tys.has_param(b) {
+            return true;
+        }
+        let bi = self.g.tys.bare_inst(it);
+        let Some(item) = self.g.tys.project(st, bi, 0) else { return true };
+        if self.g.tys.contains_error(item) || self.g.tys.is_flexible(item) || self.g.tys.has_param(item) {
+            return true;
+        }
+        let al = self.g.tys.list([item][..]);
+        let inst = self.g.tys.inst(fi, al, types.NIL);
+        let os = self.g.os_module().is_some();
+        self.g.tys.satisfies_inst(b, inst, os).is_ok()
+    }
+
+    /// viewparams.rs `collect_obligation`: would klc record V-a's
+    /// obligation for `collect` from `recv` into `b`? Sets SH5's flag.
+    fn collect_would_oblige(var self, recv: i64, b: i64) {
+        if self.rule_template || !self.g.tys.closure_held(recv) {
+            return;
+        }
+        var v = b;
+        var more = true;
+        while more {
+            more = false;
+            if let Type.Tagged(id) = self.g.tys.ty(v) {
+                if self.g.tys.enums[id].generic.is_some() {
+                    if let Some(ga) = self.g.tys.generic_args(id) {
+                        if ga.len > 0 {
+                            v = ga[0];
+                            more = true;
+                        }
+                    }
+                }
+            }
+        }
+        match self.g.tys.ty(v) {
+            Type.Dyn(_) | Type.String => return,
+            _ => {}
+        }
+        let Some(t) = self.g.tys.traits.lang.from_iterator else { return };
+        if self.g.tys.traits.defs[t].methods.len == 0 {
+            return;
+        }
+        let f = self.g.tys.traits.defs[t].methods[0].func;
+        if self.g.funcs[f].generics.len == 0 {
+            return;
+        }
+        self.g.would_oblige = true;
     }
 
     /// `resolved_fn` of a trait that isn't generic or built in: the
@@ -17628,8 +17764,14 @@ impl Ck {
             let why = if debug { self.g.tys.printable_inside(xt) } else { self.g.tys.printable_top(xt) };
             match why {
                 Ok(_) => {}
-                Err(types.Why.Bound(_, _)) => self.pending("c"),
-                Err(types.Why.BoundInst(_, _)) => self.pending("c"),
+                Err(types.Why.Bound(q, qb)) => {
+                    let what = format("`f.", if debug { "write_debug" } else { "write" }, "`");
+                    self.missing_bound(types.Why.Bound(q, qb), what[..], xt, aspan);
+                }
+                Err(types.Why.BoundInst(q, bi)) => {
+                    let what = format("`f.", if debug { "write_debug" } else { "write" }, "`");
+                    self.missing_bound(types.Why.BoundInst(q, bi), what[..], xt, aspan);
+                }
                 Err(types.Why.Closure(_)) => self.pending("d"),
                 Err(_) => {}
             }
@@ -21056,27 +21198,32 @@ impl Ck {
         let ast.ExprKind.Qualified(t, b, ns) = self.ast_kind(e) else { return self.err(span) };
         let br = self.g.tree.bounds[b];
         // `<P as Bounded>.MIN.x`, `<P as Bounded>.MIN.f(...)`: fields or a
-        // method after the constant (an expression made of them: later).
+        // method after the constant.
         let k = self.qualified_split(t, br, ns);
         if k >= 0 {
-            if is_call {
-                // (A method after the constant: c's still.)
-                return self.pend_args("c", args, span);
-            }
             // klc's expression: `<T as Trait>.A.C` (its span from the first
-            // name to the constant's) with the rest as field accesses.
+            // name to the constant's) with the rest as field accesses; for
+            // a call, the last name the method of the value the others
+            // give (klc's `callee`, called as `x.f(...)`).
             let store = self.union_store;
             self.union_store = false;
+            let upto = if is_call { ns.len - 1 } else { ns.len };
             let n0 = self.q_name(ns, 0);
             let nk = self.q_name(ns, k);
             var bspan = Span { lo: n0.span.lo, hi: nk.span.hi };
             var x = self.qualified_value(t, br, ast.List { start: ns.start, len: k + 1 }, None, bspan);
-            for j in k + 1..ns.len {
+            for j in k + 1..upto {
                 let n = self.q_name(ns, j);
                 let fspan = Span { lo: bspan.lo, hi: n.span.hi };
                 x = self.field_access(x, bspan, n, fspan, false);
-                self.union_access(x, n, if j == ns.len - 1 { store } else { false });
+                self.union_access(x, n, if j == ns.len - 1 && !is_call { store } else { false });
                 bspan = fspan;
+            }
+            if is_call {
+                let m = self.q_name(ns, ns.len - 1);
+                self.q_callee = Some(QCallee { span: Span { lo: n0.span.lo, hi: m.span.hi }, name: m });
+                let on = self.o.on_value;
+                return on(self, e, e, x, bspan, m, args, expected, span);
             }
             return x;
         }
