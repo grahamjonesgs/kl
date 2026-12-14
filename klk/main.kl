@@ -441,7 +441,7 @@ fn stage(args: []const str) {
     if s == "lower" {
         var d2 = d;
         let mm = d2.mmio.clone();
-        let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test);
+        let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test, []);
         print(ir);
         return;
     }

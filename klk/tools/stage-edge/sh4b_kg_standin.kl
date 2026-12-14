@@ -1,0 +1,52 @@
+// The SH4b1+2 review's MAJOR 1 (stages.py keepgoing): functions klk's
+// checker leaves pending (a `collect`: d's) named like cpu intrinsics
+// (`wait`, `delay`), taking an aggregate, never returning, taken as a
+// value, and an `impl`'s method in a vtable's slot. `klk build
+// --keep-going` pends them where they are reached (exit 3), never lowers
+// them as intrinsics (exit 70: "an aggregate used as a scalar"). A valid
+// program: klc builds it.
+
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+fn wait(p: Pair) -> i64 {
+    let v: [dyn]i64 = (0..3).collect();
+    p.a + p.b + v.len
+}
+
+fn delay(x: i64) -> i64 {
+    let v: [dyn]i64 = (0..3).collect();
+    x + v.len
+}
+
+fn stop(p: Pair) -> ! {
+    let v: [dyn]i64 = (0..3).collect();
+    panic(format("stop ", p.a, " ", v.len))
+}
+
+trait Go {
+    fn go(self) -> i64;
+}
+
+impl Go for Pair {
+    fn go(self) -> i64 {
+        let v: [dyn]i64 = (0..3).collect();
+        self.a + v.len
+    }
+}
+
+fn through_dyn() -> i64 {
+    let d: box dyn Go = box Pair { a: 3, b: 4 };
+    d.go()
+}
+
+fn main() {
+    let p = Pair { a: 1, b: 2 };
+    let f: fn(Pair) -> i64 = wait;
+    print(wait(p), " ", delay(5), " ", f(p), " ", through_dyn(), "\n");
+    if p.a > 10 {
+        stop(p);
+    }
+}

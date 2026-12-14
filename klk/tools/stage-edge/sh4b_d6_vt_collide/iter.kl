@@ -1,0 +1,22 @@
+pub struct Take<I> {
+    inner: I,
+    n: i64,
+}
+
+impl<I: Iterator<Item = i64>> Iterator for Take<I> {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        if self.n <= 0 {
+            return None;
+        }
+        self.n -= 1;
+        match self.inner.next() {
+            Some(x) => Some(x * 100),
+            None => None,
+        }
+    }
+}
+
+pub fn take_n<I>(inner: I, n: i64) -> Take<I> {
+    Take { inner: inner, n: n }
+}
