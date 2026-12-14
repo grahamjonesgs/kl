@@ -8,6 +8,7 @@
 use os;
 use process;
 use paths;
+use lower;
 
 /// klc's `BuildOptions` (the fields `klk build` takes).
 pub struct Opts {
@@ -256,7 +257,9 @@ pub let LIB_BAREMETAL: str = "klk: a library for C (--lib) is for x86_64-linux a
 /// `klc build` from the IR on: the program's executable (or `--lib`'s
 /// archive and header) at `o.output`. `process_`: the program loads
 /// lib/process.kl (klrt.c's KL_PROCESS part).
-pub fn link(o: *const Opts, ir: str, klrt: str, process_: bool, header: str) -> Result<(), String> {
+/// `ir`: the module (SH4-4: its functions maybe in a spill file, which
+/// the caller removes).
+pub fn link(o: *const Opts, ir: *const lower.Ir, klrt: str, process_: bool, header: str) -> Result<(), String> {
     for c in o.c_files.iter() {
         if !process.is_file(c[..]) {
             return Err(format("klk: can't find the C file ", c));
@@ -273,26 +276,26 @@ pub fn link(o: *const Opts, ir: str, klrt: str, process_: bool, header: str) -> 
     var t = Tmp.new()?;
     let ll = t.path("prog.ll");
     let rt = t.path("klrt.c");
-    if let Err(e) = os.write_file(ll[..], ir) {
+    if let Err(e) = ir.write_to(ll[..]) {
         t.remove();
-        return Err(format("klk: ", e.message()));
+        return Err(format("klk: ", e));
     }
     if let Err(e) = os.write_file(rt[..], klrt) {
         t.remove();
         return Err(format("klk: ", e.message()));
     }
     let r = if o.target == "klausscpu-none" {
-        baremetal(o, &t, ll[..], rt[..], ir)
+        baremetal(o, &t, ll[..], rt[..], ir.uses_double(), ir.uses_atomics())
     } else if o.lib {
         library(o, &t, clang[..], ll[..], rt[..], process_, header)
     } else {
-        hosted(o, &t, clang[..], ll[..], rt[..], process_, ir)
+        hosted(o, &t, clang[..], ll[..], rt[..], process_, ir.uses_double())
     };
     t.remove();
     r
 }
 
-fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool, ir: str) -> Result<(), String> {
+fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool, double: bool) -> Result<(), String> {
     // The program's C files, each compiled on its own, at the program's
     // level, with -g too.
     var objects: [dyn]String = [];
@@ -317,7 +320,7 @@ fn hosted(o: *const Opts, t: *Tmp, clang: str, ll: str, rt: str, process_: bool,
         cmd = cmd.arg(format("-l", l)[..]);
         has_m = has_m || *l == "m";
     }
-    if contains(ir, "double") && !has_m {
+    if double && !has_m {
         cmd = cmd.arg("-lm");
     }
     run_clang(cmd, clang)
@@ -435,7 +438,7 @@ fn cflags(cmd: process.Command) -> process.Command {
 /// A bare-metal ELF, linked as klausscpu-runtime's baremetal/Makefile
 /// links its programs (driver.rs `build_baremetal`). (klc runs these
 /// commands in the temporary directory; klk names each object's path.)
-fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, ir: str) -> Result<(), String> {
+fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, double: bool, atomics: bool) -> Result<(), String> {
     let Some(rt0) = runtime_dir(o) else { return Err(format(BOARD_BAREMETAL)) };
     let rt = absolute(rt0[..]);
     let bin = absolute(llvm_bin(o)[..]);
@@ -455,7 +458,7 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, ir: str) -> Result<(),
     glue.push("syscalls.c");
     glue.push("stdio_handles.c");
     let has_atomic_c = os.exists(format(rt, "/src/atomic.c")[..]) && os.exists(format(rt, "/exc.h")[..]);
-    if contains(ir, "atomicrmw ") || contains(ir, "cmpxchg ") {
+    if atomics {
         if !has_atomic_c {
             return Err(format("klk: the program uses atomic operations, and ", rt, " lacks src/atomic.c or exc.h (an older bare-metal kit: make a new one with tools/build-board-klc.sh)"));
         }
@@ -522,7 +525,7 @@ fn baremetal(o: *const Opts, t: *Tmp, ll: str, klrt: str, ir: str) -> Result<(),
     match builtins(rt[..], clang[..]) {
         Some(a) => cmd = cmd.arg(a[..]),
         None => {
-            if contains(ir, "double") {
+            if double {
                 return Err(format("klk: the program uses f64, which needs compiler-rt's soft-float routines for KlaussCPU (libclang_rt.builtins.a), and neither ", rt, "/lib/libclang_rt.builtins.a nor `", clang, " --target=klausscpu-unknown-elf -print-libgcc-file-name` has them: build them with klausscpu-runtime's build-builtins.sh"));
             }
         }

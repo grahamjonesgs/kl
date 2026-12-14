@@ -816,6 +816,8 @@ struct Lw {
     /// function the checker left pending, bodiless and `Intrinsic` but no
     /// intrinsic (the SH4b1+2 review's MAJOR 1). Empty from a dump.
     stand_in: [dyn]bool,
+    /// The module's IR as it is made (SH4-4): the spill file's state.
+    ir: Ir,
 }
 
 impl Lw {
@@ -1343,6 +1345,18 @@ pub var PENDED: i64 = 0;
 /// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
 pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool) -> String {
+    let ir = lower_ir(p, src, target, mmio, test, stand_in, "");
+    var out: String = [];
+    append(&out, ir.head, ir.funcs, ir.tail);
+    out
+}
+
+/// The module's IR (SH4-4, the SH4 design's S3): with `spill` a path, the
+/// functions' text goes to that file in pieces of about a megabyte as it
+/// is made, instead of being held (60 of klk/main.kl's 66 MB of IR, held
+/// twice by `lower`'s whole text); `Ir.write_to` then writes the module
+/// and `Ir.remove` removes the file. With "" it is kept in `Ir.funcs`.
+pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool, spill: str) -> Ir {
     var lw = Lw {
         o: Outlined {
             st_assign: Lw.st_assign,
@@ -1398,6 +1412,7 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_
         pend: [],
         pend_why: [],
         stand_in: stand_in,
+        ir: Ir { head: [], funcs: [], tail: [], spill: format(spill), started: false, err: [], double: false, atomics: false },
     };
     lw.ll = ll_new(&lw.p.tys);
     for _ in 0..lw.p.tys.structs.len {
@@ -1405,7 +1420,13 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_
     }
     lw.type_names();
     let out = lw.module();
+    if out.err.len > 0 {
+        os.eprint(format("klk: can't write ", out.spill, ": ", out.err, "\n"));
+        out.remove();
+        os.exit(1);
+    }
     if lw.bugs.len > 0 {
+        out.remove();
         // (klc's `finished`: its own errors, deduplicated where adjacent.)
         var last: String = [];
         for i in 0..lw.bugs.len {
@@ -1420,6 +1441,202 @@ pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_
     out
 }
 
+/// The functions' text kept in memory up to this many bytes, then written
+/// to the spill file (SH4-4).
+let SPILL_PIECE: i64 = 1 << 20;
+
+/// A module's IR (SH4-4, `lower_ir`): `head`, the functions, `tail`. The
+/// functions are `funcs`, or with `spill` a path, that file's contents
+/// once `started` (`funcs` then empty). `double` and `atomics`: the spilled
+/// text names `double`, or `atomicrmw `/`cmpxchg ` (build.kl's questions
+/// of the IR). `err`: the spill file's first error.
+pub struct Ir {
+    head: String,
+    funcs: String,
+    tail: String,
+    spill: String,
+    started: bool,
+    err: String,
+    double: bool,
+    atomics: bool,
+}
+
+impl Ir {
+    /// With a spill file: `funcs` (whole functions, so no name is cut)
+    /// appended to it, and emptied; the first piece creates the file.
+    fn spill_piece(var self, funcs: *String) {
+        if self.spill.len == 0 || self.err.len > 0 || funcs.len == 0 {
+            return;
+        }
+        self.double = self.double || text.contains(funcs[..], "double");
+        self.atomics = self.atomics || atomic_text(funcs[..]);
+        var r: Result<(), os.Error> = Ok(());
+        if self.started {
+            r = append_file(self.spill[..], funcs[..]);
+        } else {
+            r = os.write_file(self.spill[..], funcs[..]);
+            self.started = true;
+        }
+        if let Err(e) = r {
+            self.err = format(e.message());
+        }
+        *funcs = [];
+    }
+
+    /// The lazy types' scan (`Trie.scan`) over the functions' text: the
+    /// kept text, or the spill file's, a run of whole lines at a time (a
+    /// type's name never holds a line end, so the matches are the same).
+    fn scan_funcs(var self, trie: *const Trie, kept: str, keep: *[dyn]bool, fresh: *[dyn]i64) {
+        if self.spill.len == 0 {
+            trie.scan(kept, keep, fresh);
+            return;
+        }
+        if self.err.len > 0 || !self.started {
+            return;
+        }
+        var f = match os.open(self.spill[..]) {
+            Ok(f) => f,
+            Err(e) => {
+                self.err = format(e.message());
+                return;
+            }
+        };
+        var blk = alloc([]u8, SPILL_PIECE);
+        var carry: String = [];
+        loop {
+            var n: i64 = 0;
+            match f.read(blk) {
+                Ok(k) => n = k as i64,
+                Err(e) => {
+                    self.err = format(e.message());
+                    break;
+                }
+            }
+            if n == 0 {
+                break;
+            }
+            var cut = n;
+            while cut > 0 && blk[cut - 1] != 10 {
+                cut -= 1;
+            }
+            append(&carry, bytes_str(blk[..cut]));
+            trie.scan(carry[..], keep, fresh);
+            carry = [];
+            append(&carry, bytes_str(blk[cut..n]));
+        }
+        trie.scan(carry[..], keep, fresh);
+        drop(blk);
+        f.close();
+    }
+
+    /// The module, to `path` ("-": standard output): the head, the
+    /// functions, the tail.
+    pub fn write_to(self, path: str) -> Result<(), String> {
+        if self.err.len > 0 {
+            return Err(format("can't write ", self.spill, ": ", self.err));
+        }
+        if path == "-" {
+            print(self.head);
+            if self.spill.len == 0 {
+                print(self.funcs);
+            } else {
+                self.copy_spill("")?;
+            }
+            print(self.tail);
+            return Ok(());
+        }
+        if let Err(e) = os.write_file(path, self.head[..]) {
+            return Err(format("can't write ", path, ": ", e.message()));
+        }
+        if self.spill.len == 0 {
+            if let Err(e) = append_file(path, self.funcs[..]) {
+                return Err(format("can't write ", path, ": ", e.message()));
+            }
+        } else {
+            self.copy_spill(path)?;
+        }
+        if let Err(e) = append_file(path, self.tail[..]) {
+            return Err(format("can't write ", path, ": ", e.message()));
+        }
+        Ok(())
+    }
+
+    /// The spill file's bytes, at the end of the file at `path` ("":
+    /// printed).
+    fn copy_spill(self, path: str) -> Result<(), String> {
+        if !self.started {
+            return Ok(());
+        }
+        var f = match os.open(self.spill[..]) {
+            Ok(f) => f,
+            Err(e) => return Err(format("can't read ", self.spill, ": ", e.message())),
+        };
+        var blk = alloc([]u8, SPILL_PIECE);
+        var bad: String = [];
+        loop {
+            var n: i64 = 0;
+            match f.read(blk) {
+                Ok(k) => n = k as i64,
+                Err(e) => {
+                    bad = format("can't read ", self.spill, ": ", e.message());
+                    break;
+                }
+            }
+            if n == 0 {
+                break;
+            }
+            if path.len == 0 {
+                print(bytes_str(blk[..n]));
+            } else if let Err(e) = append_file(path, bytes_str(blk[..n])) {
+                bad = format("can't write ", path, ": ", e.message());
+                break;
+            }
+        }
+        drop(blk);
+        f.close();
+        if bad.len > 0 {
+            return Err(bad);
+        }
+        Ok(())
+    }
+
+    /// Does the module name `double`? (build.kl: -lm, soft float.)
+    pub fn uses_double(self) -> bool {
+        self.double || text.contains(self.head[..], "double") || text.contains(self.funcs[..], "double") || text.contains(self.tail[..], "double")
+    }
+
+    /// Does it use atomic instructions? (build.kl: bare metal's atomic.c.)
+    pub fn uses_atomics(self) -> bool {
+        self.atomics || atomic_text(self.head[..]) || atomic_text(self.funcs[..]) || atomic_text(self.tail[..])
+    }
+
+    /// Removes the spill file, if there is one.
+    pub fn remove(self) {
+        if self.started {
+            let _ = os.remove(self.spill[..]);
+        }
+    }
+}
+
+/// Does IR text use an atomic instruction?
+fn atomic_text(s: str) -> bool {
+    text.contains(s, "atomicrmw ") || text.contains(s, "cmpxchg ")
+}
+
+/// Appends `bytes` to the file at `path`.
+fn append_file(path: str, bytes: str) -> Result<(), os.Error> {
+    let f = os.append_to(path)?;
+    let r = f.write(bytes);
+    f.close();
+    r
+}
+
+/// Bytes of the IR as text (klk writes only text: no NUL, never cut inside
+/// a line's encoding that matters here).
+fn bytes_str(b: []const u8) -> str {
+    unsafe { (b as []raw u8)[..b.len] as str }
+}
+
 impl Lw {
     /// Is function `f` one of the bridge's stand-ins (or an instance of
     /// one)?
@@ -1432,7 +1649,7 @@ impl Lw {
         PENDED += 1;
     }
 
-    fn module(var self) -> String {
+    fn module(var self) -> Ir {
         for r in 0..self.p.regs.len {
             if self.p.regs[r].shadowed {
                 append(&self.globals, "@kl.shadow.", self.p.regs[r].full_name, " = internal global i64 0, align 8\n");
@@ -1513,7 +1730,11 @@ impl Lw {
                 append(&funcs, self.f.allocas, self.f.body, "}\n\n");
             }
             self.f = fl_new(-1);
+            if funcs.len >= SPILL_PIECE {
+                self.ir.spill_piece(&funcs);
+            }
         }
+        self.ir.spill_piece(&funcs);
         self.helper_bodies();
         var out: String = [];
         let mp = self.src.files[0].path.clone();
@@ -1578,7 +1799,7 @@ impl Lw {
             }
         }
         var fresh: [dyn]i64 = [];
-        trie.scan(funcs[..], &keep, &fresh);
+        self.ir.scan_funcs(&trie, funcs[..], &keep, &fresh);
         trie.scan(self.helpers[..], &keep, &fresh);
         trie.scan(self.globals[..], &keep, &fresh);
         for i in 0..tdefs.len {
@@ -1625,12 +1846,17 @@ impl Lw {
         // Bare metal with handlers: the trampolines, their declarations and
         // `@llvm.used`.
         let tr = machine.trampolines(&self.p, self.baremetal);
-        append(&out, tr, funcs);
+        append(&out, tr);
+        // (The functions go here: `Ir.funcs` or the spill file.)
+        var ir = take(&self.ir);
+        ir.head = take(&out);
+        ir.funcs = funcs;
         let disp = machine.every_dispatcher(&self.p, self.baremetal);
         append(&out, disp, exports, self.helpers);
         if self.p.c_library {
             append(&out, LIB_INIT, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
-            return out;
+            ir.tail = out;
+            return ir;
         }
         let mf = self.p.main;
         let unit_main = self.p.funcs[mf].ret == types.UNIT;
@@ -1682,7 +1908,8 @@ impl Lw {
         }
         append(&out, "define signext i32 @main(", params, ") #0 {\nentry:\n", entry, "}\n\n");
         append(&out, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
-        out
+        ir.tail = out;
+        ir
     }
 
     /// `const_val`: a global's initial value (a folded constant).
