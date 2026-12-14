@@ -4652,3 +4652,59 @@ klk's SH2d closure pends) goes to sh5a0-fix. The rest is fixed on this branch:
 18. **§2.3's unit-test literals** (about 65 programs in lt*_tests.rs and the other unit-test
     files) are deferred to SH5a2, the first step that judges ownership. A probe's modules beside
     it are not in its digest (82 probes); that is deferred too (MINOR 5).
+
+## 42. SH5f1 as built: f8walk, R9's walk and reads, recursive_views, early (2026-12-14)
+
+The early, independent SH5 ports (SH5's design §4's "in parallel" note, rows 23 and 41, §2.4; Revision 1
+R3, R4). Branch `sh5f1` from sh5a0 7fb0b63, merged with main 33aa2b9 and with sh5a0's harness fixes
+150d349. klc is unchanged; klk gains three passes between hooks A and B and two records, the drops lose
+the `sh5-r9` refusal, and the bridge loses `sh5-f8`.
+
+### 42.1 What was ported
+
+- **f8walk** (klk/f8walk.kl, ≈ 600 lines; check/f8walk.rs): `param_f8`, `ret_f8`, `origin`, the walk's
+  contexts (`Ctx`), `storage`/`storage_place`, every refusal (the F8 view, the storage view, the written
+  type, LD738's function-value gate, also over globals' and constants' values), the fixpoint over each
+  function's `let`/assignment sources, and `f8_locals`/`f8_fns`. Errors sorted by span (stable) and
+  deduplicated as `dedup_by`. Run after the bridge, over the bridge's program, when `p.f8`; the walk turns
+  the types' `f8` flag on (klc's `defs` with `f8` set) and restores it.
+- **The F8 records (R4)**: klk's checker records `f8_forms` (check.rs `f8_addr_of`) and `f8_written`
+  (a `let` with a written F8 view type, LD723) in `Names`; the bridge copies them into the program. Both
+  are kept off the recursive path: the form through the machine's table of outlined methods (`mo.f8_form`),
+  the written type by a flag that `declare` reads (`let_written`; a call in `let_stmt` cost `stmt` 16 B).
+- **R9's walk** (klk/r9walk.kl, ≈ 420 lines; plainargs.rs `r9_walk`, `R9w`, `r9_pat_through`,
+  `pat_modes`, `writable_np`): each admitted closure's first refused use, with W4's texts (the tuple
+  item's writable part, `Copy` reads). Run after the bridge when `admitted.closures` isn't empty (the
+  closures were already numbered by the bridge, SH4-2).
+- **R9's reads in the drops** (drops.kl `r9_read`, holders.kl `r9_root` and `why`): borrow.rs's
+  `expr_kind` branch for a read in place through an R9 parameter (its index expressions built, a view
+  read a new variable), and own.rs's `why` (a str read through one is never static). The holder
+  placeholder is made only where the parameter has a view variable, as klc's. The drops no longer pend
+  a function for having R9 parameters; one that moves an owner out of an R9 parameter (klc's R9H error,
+  `r9_move`, which klk doesn't report) still pends `sh5-r9`.
+- **recursive_views** (klk/recviews.kl; lt2u.rs `recursive_views`, `reaches`), in the front end after
+  `expansion` (so `klk check` runs it too). Where the checker left an item pending, the instances its body
+  would make are unknown: the pass pends with it (`pending-pass recursive_views STEP`, which the verdict
+  form accepts as it does `linux`'s and `contexts`'). The front end's marks are five.
+
+`--sh5`'s section has `pass recursive_views`, `pass r9_walk` and `pass f8walk` ranges where klk ran
+them, and pends r9_walk (`sh5-lt2`) and f8walk (`sh5-lt1p`) where the bridge left the program
+incomplete (a pending function is a bodiless stand-in) or the front end refused. `klk check` stops at
+hook B's front end and still pends both (`pending-pass r9_walk sh5-lt2`, `f8walk sh5-lt1p`).
+
+### 42.2 Soundness: what still refuses F8 programs (decided by Claude, for Graham to review)
+
+The bridge's `sh5-f8` refusal is gone. A program whose F8 views need loans' `flow`/`flow_case` is still
+never built: the drops pend every function in `f8_fns` (`f8_fn`), which is every function where an F8
+view may be (`origin`: an F8 position, an F8 form, or a call or value of a function with an F8 position).
+klc's F8-specific behaviour after hook B is all inside such functions: borrow.rs runs each function's
+builder under `with_f8` (`Defs::f8` = `f8_fn`), own.rs's F9 reads `f8_locals`/`f8_fn`, and the holders'
+F8 forms are only in `origin` functions. Mono's `Defs { f8: prog.f8 }` is for `has_param` only. The
+flowing set (F3, `Ev::Flow` at callers of flowing functions) is a view event: klk's drop half has no view
+events, and the drops' plans don't read it. So a program with an F8 form or position builds only where
+no function of it is in `f8_fns`; in the corpus every such program has one (`drops sh5-f8` 129, as
+`bridge sh5-f8` was): the change moves the refusal, and `f8_fns` is checked equal to klc's.
+
+### 42.3 Gates
+
+(results below)
