@@ -1196,6 +1196,17 @@ fn fname_of(ck: *check.Ck, f: i64, name: str) -> String {
             }
         }
     }
+    // A closure's body (milestone J): the closure, as messages show it
+    // (sh5a0-fix: hx2.kl's note named the key).
+    if diag.contains(name, "{closure#") {
+        for st in ck.g.tys.structs.iter() {
+            if let Some(c) = st.closure {
+                if ck.g.tys.closures[c].body == f {
+                    return ck.g.tys.closures[c].shown.clone();
+                }
+            }
+        }
+    }
     format(name)
 }
 

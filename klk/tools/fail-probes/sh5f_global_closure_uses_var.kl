@@ -1,0 +1,9 @@
+var G: [dyn]str = [];
+var F: fn(str) = |x: str<'static>| G.push(x);
+fn main() {
+    {
+        let t = format("abc");
+        F(t[..]);
+    }
+    print(G[0], "\n");
+}

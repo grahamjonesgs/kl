@@ -780,7 +780,6 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass impl_rules"));
     ck.impl_rules();
     ck.exit();
-    ck.global_closures();
     ck.functions();
     ck.handlers();
     ck.assoc_values();
@@ -5178,14 +5177,12 @@ impl Ck {
         None
     }
 
-    /// The globals' closures (b2 checks globals, before the functions).
-    fn global_closures(var self) {
-        for k in 0..self.g.m.items.len {
-            let Item.Global(v) = self.g.m.items[k] else { continue };
-            let key = format(self.g.sy.text(v.name.name));
-            var n = 0;
-            self.closures_in(v.init, key, &n);
-        }
+    /// A pending global's closures: those made since `n` dropped, and the
+    /// source's listed pending (as a pending function's are).
+    fn pend_closures(var self, n: i64, init: i64, key: String) {
+        self.drop_closures(n);
+        var m = 0;
+        self.closures_in(init, key, &m);
     }
 
     /// Is a made closure's body a built-in module's (`hook_a` prints it as
@@ -5625,8 +5622,8 @@ impl Ck {
     /// A closure expression (closures.rs `closure`).
     fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
         if self.f.closure_base.len == 0 {
-            // (A top-level variable's or a handler's closure: those items
-            // list their closures pending, by the source.)
+            // (Not reached: every item that holds expressions names its
+            // closures. Kept as a pend, not a crash.)
             self.pending("d");
             return self.err(span);
         }
@@ -11593,9 +11590,13 @@ impl Ck {
                     self.pending(pend_step(sp));
                 }
                 let written = self.g.globals[id].ty;
+                let n_closures = self.closure_funcs.len;
                 let gl = self.global(v, id, written);
                 self.gpend[id] = take(&self.f.pend);
                 self.globals_out[id] = Some(gl);
+                if self.gpend[id].len > 0 {
+                    self.pend_closures(n_closures, v.init, key.clone());
+                }
             }
             if self.gpend[id].len > 0 {
                 // (Its diagnostics are klc's to compare only when it is
@@ -11747,8 +11748,12 @@ impl Ck {
             None => None,
         };
         self.f.in_global = true;
+        let n_closures = self.closure_funcs.len;
         let gl = self.global(v, k, written);
         let why = take(&self.f.pend);
+        if why.len > 0 {
+            self.pend_closures(n_closures, v.init, format(self.g.sy.text(v.name.name)));
+        }
         self.f = saved;
         self.const_stack.pop();
         self.consts[k] = 2;
@@ -11926,6 +11931,9 @@ impl Ck {
         let before = self.error_count();
         self.f.scopes.push(collections.HashMap.new());
         let vname = format(self.g.sy.text(v.name.name));
+        // (Its closures are `NAME.{closure#N}`, made as a function's are:
+        // sh5a0-fix; they pended before.)
+        self.f.closure_base = vname.clone();
         var init = 0;
         var ty = types.ERROR;
         match written {
@@ -13218,11 +13226,10 @@ impl Ck {
         if self.g.tys.is_flexible(inner) || self.g.tys.contains_error(inner) {
             return false;
         }
-        let os = self.g.os_module().is_some();
-        match self.g.tys.satisfies(inner, it, os) {
-            Ok(_) => true,
-            Err(_) => false,
-        }
+        // (klc's `has_trait(inner, it, true)`: an `impl` for the type's
+        // head is enough, its bounds checked by `next`'s call, as
+        // ph2.kl's `Map` with a function that doesn't fit; sh5a0-fix.)
+        self.has_trait(inner, it, true)
     }
 
     /// `cannot iterate over` a type with no elements.
@@ -28315,15 +28322,17 @@ impl Ck {
                         // Still check the body for its own errors.
                         let w = format("the interrupt handler `", dn, ".", sn, "`");
                         let from = self.diags.list.len;
+                        let n_closures = self.closure_funcs.len;
                         self.handler_body(d.body, "irq", d.span, w);
                         if self.pended() {
                             while self.diags.list.len > from {
                                 self.diags.list.pop();
                             }
                             self.item_pending(it);
+                            self.drop_closures(n_closures);
+                            var n = 0;
+                            self.closures_in_block(d.body, format("irq"), &n);
                         }
-                        var n = 0;
-                        self.closures_in_block(d.body, format("irq"), &n);
                         self.exit();
                         continue;
                     };
@@ -28388,16 +28397,20 @@ impl Ck {
                 }
             };
             let from = self.diags.list.len;
+            let n_closures = self.closure_funcs.len;
             let f = self.handler_body(body, name[..], span, what.clone());
             let id = self.g.funcs.len + self.n_handlers;
             self.n_handlers += 1;
-            var n = 0;
-            self.closures_in_block(body, name.clone(), &n);
             if self.pended() {
                 while self.diags.list.len > from {
                     self.diags.list.pop();
                 }
                 self.item_pending(it);
+                // (Its closures pend with it: those made dropped, the
+                // source's listed.)
+                self.drop_closures(n_closures);
+                var n = 0;
+                self.closures_in_block(body, name.clone(), &n);
                 self.exit();
                 let why = take(&self.f.pend);
                 self.funcs.push(Done { id: id, func: None, pend: why, name: name });
@@ -28489,6 +28502,7 @@ impl Ck {
     fn handler_body(var self, body: i64, name: str, span: Span, what: String) -> Func {
         self.f = new_fs(types.UNIT);
         self.f.handler = Some(what);
+        self.f.closure_base = format(name);
         self.f.scopes.push(collections.HashMap.new());
         let b = self.block(body, Some(types.UNIT));
         let bt = self.hir.blocks[b].ty;

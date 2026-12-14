@@ -1,0 +1,7 @@
+// nested closure allocating inside a handler closure
+shared var ticks: u32 = 0;
+every 1 ms {
+    let c = || { let d = || format("x").len; d() };
+    ticks += c() as u32;
+}
+fn main() { while ticks < 2 {} print("ok\n"); }

@@ -1,0 +1,7 @@
+// handler: capture-free closure coerced to fn; body allocates
+shared var ticks: u32 = 0;
+every 1 ms {
+    let f: fn() -> i64 = || format("x").len;
+    ticks += f() as u32;
+}
+fn main() { while ticks < 2 {} print("ok\n"); }
