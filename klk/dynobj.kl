@@ -1,0 +1,51 @@
+//! dynobj.rs's parts that monomorphization and the lowering read (SH4b2):
+//! a dyn type's vtable slots and a slot method's substitution. The
+//! checker's (`refused_prelude`, `trait_refusal`, `unbound`,
+//! `methods_named`, ...) are SH4b3's; `closed`, `binding` and `has_trait`
+//! are types.kl's `dyn_closed`, `dyn_binding` and `dyn_has_trait`.
+use types.{Tys, Dispatch, Sub, Tg};
+
+/// A vtable slot (dynobj.rs's `Slot`): the trait instance, the method's
+/// index in its trait, its declaration (a function id) and how it takes
+/// its receiver.
+pub struct Slot {
+    inst: i64,
+    mi: i64,
+    decl: i64,
+    kind: Dispatch,
+}
+
+fn has_slot(k: Dispatch) -> bool {
+    match k {
+        Dispatch.Ref | Dispatch.Mut | Dispatch.Value => true,
+        _ => false,
+    }
+}
+
+/// The slots of dyn type `dt`'s vtables, after drop, size and align: each
+/// method with a receiver of each trait instance `dyn_closed` gives, in
+/// its order.
+pub fn slots(tys: *Tys, dt: i64) -> [dyn]Slot {
+    var out: [dyn]Slot = [];
+    for i in tys.dyn_closed(dt) {
+        let t = tys.inst_trait(i);
+        if t < 0 || t >= tys.traits.defs.len {
+            continue;
+        }
+        let n = tys.traits.defs[t].methods.len;
+        for mi in 0..n {
+            let m = &tys.traits.defs[t].methods[mi];
+            if has_slot(m.dispatch) {
+                out.push(Slot { inst: i, mi: mi, decl: m.func, kind: m.dispatch });
+            }
+        }
+    }
+    out
+}
+
+/// The substitution of `inst`'s trait's `Self` (dyn type `dt`'s erased
+/// type) and parameters, for a slot method's signature at `dt`.
+pub fn slot_map(tys: *Tys, dt: i64, inst: i64) -> [dyn]Sub {
+    let me = tys.node(Tg.Erased, dt, 0, 0);
+    tys.trait_map(inst, me)
+}

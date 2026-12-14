@@ -2637,3 +2637,159 @@ IR or executables. Branch `sh3e2-fix` from 28f9687.
   - `include_str` in place of the pin;
   - the process library's `env`/`spawn` (§1h item 47, renumbered from 45 at the SH2c2b merge);
   - the board run of klk build (the board's clang, the bare-metal kit).
+
+## 28. SH4b1 as built: the machine's lowering (2026-12-14)
+
+Branch `sh4b`, from main d1669b5. klk only; klc untouched. The design is
+~/.cache/kl-sh4-tmp/sh4-design.md Part 2 and its Revision 1 (§2.4 row SH4b1). This step gates on
+klc's D dumps alone (the checker still refuses these programs as `check SH4b`).
+
+- **klk/machine.kl** (new, ~240 lines): lower.rs's `handler_body_name`, `every_dispatcher` (both
+  forms: bare metal's `@kl_irq_body_0` counting ticks, and the hosted tables for
+  `kl_every_start_several`), `trampoline` (the `module asm` lines), the trampolines' declarations and
+  `@llvm.used` (`trampolines`), and `start_handlers`. Debug information stays SH3f's.
+- **lower.kl:**
+  - handler bodies: `function` names a handler's function by `handler_body_name`, not internal,
+    and writes a level-triggered source's acknowledge (a whole `reg_store`) before the body;
+  - `lower` writes the trampolines after the globals, the dispatcher after the functions, and
+    `start_handlers` in `@main`'s entry; `pending main` and `pending F sh4b-handler` are gone;
+  - the expression arms: `RegRead`, `RegWrite`, `RegCompound` (`ex_reg`, then `reg_emit`),
+    `RegWait` (`reg_wait`), `WaitShared` and `WaitPoll`, `IrqDisable` and `IrqRestore` (`critical`),
+    `Atomic` (`ex_atomic`, then `atomic_emit`, `atomic_cas`, `atomic_bool_nand`), intrinsic calls
+    (`intrinsic`, then `intrinsic_emit`), and `diverging`'s operands for these nodes;
+  - `mmio_load`, `mmio_store`, `reg_value`, `reg_store`, `reg_base`, `shadow_lock`/`unlock`,
+    `as_i64`, `int_bits` and `reg_name_const`, as lower.rs has them;
+  - `lower` takes the mmio mode (`klk stage lower` from the dump's header, `klk build` from
+    `--mmio` or the target's default).
+- **Decisions (decided by Claude, for Graham to review):**
+  - **B1, the mmio mode at bare metal is `direct` by target.** klc's raw dump header prints `mmio
+    mock` for `Mmio::Direct` (dump_hir.rs prints only linux or mock), so `lower` takes `direct` from
+    `--target klausscpu-none` and ignores the header there. klk build already refuses `--mmio` at bare
+    metal, as klc does.
+  - **B2, a `-> !` intrinsic is called as a function, as klc does** (`expr_inner`'s never-returning
+    call arm has no intrinsic case). lib/cpu.kl and lib/atomic.kl declare none, so this is never
+    reached.
+  - **B3, stages.py: a pending handler excuses its body's symbol.** A handler is now lowered, so it
+    pends only for another step's reason (a `dyn` in an `every` body: tests/run/dyn_every.kl). Its
+    body's symbol (`@kl_irq_body_N[.K]` or `@kl_every_body[.K]`, from the dump's `handler` lines and
+    target, `dump_info`'s `bodies`) is then excused, both where klk's trampolines, `@llvm.used` or
+    `@main` use it and where klc defines it.
+  - **B4, frames.** The checker's path (frames.py's `PATH`) is unchanged, since check.kl is
+    untouched. On the lowering's recursion, `ex_call` grew from 248 to 280 B. That is one `Val`
+    temporary for the intrinsic call made through `Outlined`; calling `intrinsic` directly cost 440 B,
+    because LLVM inlined its argument loop. The new nodes' entry frames are on the path only at those
+    nodes: `ex_wait` 552, `ex_reg` 160, `ex_atomic` 360 and `ex_irq` 264 B. Their emission is outlined:
+    `reg_emit` 888, `atomic_emit` 3,544, `intrinsic_emit` 2,200 and `reg_wait` 2,136 B, which are
+    leaves except `reg_wait`, whose `else` block recurses.
+- **Left as they were (later steps'):** `dumphir.kl`'s `?` for `Atomic` and the bridge's
+  `unported_irq` (SH4b4/5); `pending … sh4b-dyn`, `shim` and `helper` (SH4b2).
+- **Gates** (klc-main-4051083):
+  - `stages.py lower`, targeted runs on SH4b1's binary, 0 differ in each:
+    - tests/hw: 34 compared, 32 byte-identical;
+    - the 104 machine-using programs of tests/run and examples: 96 of 101;
+    - stage-edge: 35 of 40.
+    The rest pended only as sh4b-dyn.
+  - The full run (corpus and guide) was made after SH4b2, on its binary, so it covers both steps
+    (§29). The reg, wait, atomic, critical, intrinsic and handler pendings and `pending main` are 0
+    there.
+  - `stages.py build --exe` at tests/hw: 58 of 62 are still refused by the checker (check SH4b 55,
+    check d 3). The 4 that build are identical as IR and as executables, so the machine's bare-metal
+    output is gated by the lower gate's byte identity.
+  - In a 1-in-16 build sample, the 2 programs that `lower sh4b` refused at main now build
+    byte-identical (IR 106 → 108, executables 105). 0 differ, and "klc refuses, klk builds" stays at 22.
+  - `klc test klk/main.kl`: 23 passed.
+
+## 29. SH4b2 as built: `dyn` in mono and lowering (2026-12-14)
+
+Same branch `sh4b`, after SH4b1. klk only; klc untouched. The design is §2.4 row SH4b2. Like SH4b1,
+it gates on klc's C and D dumps alone; the checker still refuses `dyn` programs (SH4b3).
+
+- **klk/dynobj.kl** (new): dynobj.rs's `Slot`, `slots` and `slot_map`. They are the parts mono and
+  the lowering read. The rest of dynobj.rs is the checker's, SH4b3.
+- **mono.kl** (mono_dyn.rs; mono_traits.rs's `dyn_forward` and `fn_call`'s `DynPtr` arm; check.rs's
+  `name_dyn_enums`):
+  - `dyn_nodes`, which runs after `helper_impls` on each node, as klc does;
+  - `no_view_boxed` (invariant 3), with lt2u.rs `lib_template` and plainargs.rs `identity`'s library
+    test;
+  - `vtable`, `call_slot`, `fill`, `fn_slot` and `vtable_names`;
+  - `dyn_forward` and `fn_call_dyn`;
+  - the printed trait object's slot in `helper_impls`;
+  - `name_dyn_enums` after `instantiate`;
+  - `reached`'s vtable roots (`slot_funcs`);
+  - the vtables' part of `unique_symbols` (`vtable_symbols`).
+  - `pending program sh4b-dyn` is gone.
+- **lower.kl** (lower/dyn_.rs, print.rs's `print_dyn` and `dyn_fmt_slot`, the `vt_todo` drain):
+  - `unsize` and `dyn_call`, both outlined;
+  - `vtable_ref`, `vtable_def`, `shim`, `slot_filled` and `print_dyn`;
+  - klc's internal errors (`bugs`), printed with exit 70.
+  - `pending shim`, `pending helper … sh4b-dyn` and `pending F sh4b-dyn` are gone. No `pending` of
+    any kind is left in the lowering.
+- **Kl limits met:** no `|` binding (§1h 24, `Forward`/`ForwardOnce`), `null` as a name (§1h 40),
+  and a struct literal's address (`&IdPair { … }`, which must be bound first). All were known; none
+  is new.
+- **Frames:** the checker's are unchanged. In the lowering, `ex_unsize` is 160 B, and `unsize` (728)
+  and `dyn_call` (1,816) are reached through `Outlined`. `dyn_call` recurses through its arguments,
+  so a chain of `dyn` calls nested in arguments holds 1,816 B per level. Mono's walk is iterative.
+- **stages.py mono:** mono_dyn.rs's `a \`box\` can't keep` (no note) is mono's own message now
+  (`mono_msg`). lt2u.rs's message of the same words, which notes where an admitted instance is made,
+  stays a later step's (SH5). The full run found 4 differences in tests/fail's lt2 box probes before
+  this; the targeted rerun of the 7 box probes shows 0 differ.
+- **Gates** (klc-main-4051083, the full runs under the lock, corpus and guide, unscrambled and
+  seeds 1,2):
+  - `stages.py lower`: 6,183 programs × targets, 4,283 compared, **4,283 byte-identical, 0 differ,
+    0 pending of any kind**, 163,269 functions lowered. (§23 had 928 functions, 126 mains, 143 shims
+    and 12 helpers pending.) The 1 klc build failure is tests/fail/lib_baremetal.kl, which klc
+    refuses (`--lib` at bare metal).
+  - `stages.py mono`: 6,180 programs × targets, ok 4,426, D equal 4,306. The 4 differences were the
+    box probes above, now 0. No `pending program sh4b-dyn` is left; there were 245 jobs.
+  - Targeted runs: all 77 `dyn` programs of tests/run, tests/hw and examples, lower 76/76 identical
+    and mono 76 ok; stage-edge and tests/hw, mono 82 ok and lower 74/74 identical.
+  - A 1-in-16 `build --exe --bparts` sample: 108 IR identical and 105 executables identical, 0
+    differ. The checker still refuses `dyn` programs (SH4b3).
+  - `klc test klk/main.kl`: 23 passed.
+
+### sh4b-fix: the SH4b1+2 built review (2026-12-14)
+
+The review (~/.cache/kl-sh4b12-review/review.md): BLOCKER 0, MAJOR 1, MINOR 3, NIT 1; approve after
+MAJOR 1. Branch `sh4b-fix` from 99e7568; klk/lower.kl, pipeline.kl, main.kl, tools/stages.py and
+stage-edge; check.kl unchanged (no hir oracle run).
+
+- **MAJOR 1 (stand-ins lowered as cpu intrinsics):** the reviewer's preferred fix. The pipeline gives
+  `lower.lower` the bridge's stand-ins by function id (`pend_ids`, an instance through `inst.tm`);
+  `Lw.is_stand_in` is tested before anything else where a function is reached: `ex_call` and
+  `ex_never` (before the extern and intrinsic routing) and a `FuncRef` pend the function
+  (`pending("reached")`); a constant's `FuncRef` and a vtable slot whose target is a stand-in
+  (`Direct`, `ByValue`, `CopyThen`, `NoRecv`, `OnceRef`: no shim made) say `pending ... reached`
+  and give `null`; the module loop says `pending F<id> reached` for each reached stand-in instead of
+  skipping it as `Intrinsic`. `klk stage lower` (from a dump) has none. The trait stubs (check.kl's
+  `stub`, `Intrinsic` as klc's) are not stand-ins and are untouched.
+  - **The keep-going gate, `stages.py keepgoing --klk K`:** `klk build --keep-going --emit-ll` on
+    klk/main.kl (x86_64-linux) and stage-edge/sh4b_kg_standin.kl (all three targets: pending
+    callees `wait(Pair)`, `delay(i64)`, `stop(Pair) -> !`, `wait` as a fn value, an `impl`'s method
+    in a vtable) must exit 3 with a `lower` count, write no IR and never fail inside klk. Fixed klk:
+    4 runs, 0 wrong (klk/main.kl: `check d (438), reached d (212), lower sh4b (1)`, main's counts
+    plus the lowering's). 99e7568's klk: 4 wrong, each exit 70 ("an aggregate used as a scalar").
+- **MINORs 1 and 2:** the review's probes are stage-edge files at their targets:
+  sh4b_m1_irq_many (`// targets: baremetal`), sh4b_m2_wait_atomic, sh4b_d1_slots, sh4b_d2_closures,
+  sh4b_d5_dyn_names and the module sh4b_d6_vt_collide/ (19 jobs). `stages.py lower` and `mono` given
+  files now run them at their targets (`jobs_of`, as `build`'s), not x86_64-linux alone.
+- **MINOR 3 (2.4 KB of stack per `dyn` receiver link):** answered by SH4-3's in-process stack raise
+  (branch `sh4`); not changed here.
+- **NIT 1:** `cache_op` moved above `const_int`'s doc comment.
+- **Gates** (klc-main-4051083):
+  - targeted `stages.py lower` on tests/hw, the dyn- and machine-using programs of tests/run and
+    examples, and all of stage-edge (668 files, 1,869 programs × targets): 1,839 compared,
+    **1,839 byte-identical, 0 differ, 0 pending**, 26,876 functions lowered;
+  - `stages.py mono` on the same: ok 1,863, **differ 0**, C not reached 6; D equal 1,839;
+  - a 1-in-16 `build --exe --bparts` sample: 317 programs × targets, IR 107 identical, executables
+    104 identical, B parts 0 differ, klk failed 0; "klc refuses, klk builds" 22 as before;
+  - `stages.py keepgoing`: 4 runs, 0 wrong;
+  - `klc test klk/main.kl`: 23 passed. (`klc fmt --check klk` lists check.kl, unchanged here.)
+- **The fix check's MINOR (the probe's paths pended one another):** sh4b_kg_standin's `main` took
+  `wait` as a value first, which pended `main` before its calls were lowered, so the probe passed
+  without `ex_call`'s check. Each path now has a caller of its own reached from `main`
+  (`call_aggregate`, `call_scalar`, `call_never`, `as_value`, `through_dyn`). Scratch builds: without
+  `ex_call`'s check the probe fails at all three targets (exit 70) and klk/main.kl too; without
+  `ex_never`'s or the `FuncRef`'s check it still passes, since those paths only leave an undefined
+  symbol in IR that is never written (the review's paths 3 and 4). The probe's lower and mono jobs:
+  3 byte-identical, mono ok 3, D equal 3; `stages.py keepgoing` 4 runs, 0 wrong.
