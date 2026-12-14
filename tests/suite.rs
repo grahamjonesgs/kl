@@ -2256,6 +2256,38 @@ fn adapter_chains(out_dir: &Path) -> Result<(), String> {
 /// view struct that holds itself and a cycle of 30 view structs that each
 /// hold the next twice (KF3's review), compile in well under a second (debug a few seconds; the limit leaves headroom
 /// for a loaded machine) and run.
+/// KF4 (found by SH4's klk-for-the-board link): a program whose one module
+/// holds over 1 MiB of code, with a short call (R_KLAUSSCPU_CALL18,
+/// ±512 KiB) from its middle to a function out of reach, links for
+/// klausscpu-linux. lld reaches further through a thunk it can place only
+/// between input sections, so klc compiles with -ffunction-sections; with
+/// one .text the link failed ("InputSection too large for range extension
+/// thunk"). Built at -O0 (the more code, the faster), not run.
+fn big_module_links(out_dir: &Path) -> Result<(), String> {
+    let pad = |name: &str| {
+        let body: String = (0..40000).map(|i| format!("    print(x + {i});\n")).collect();
+        format!("fn {name}(x: i64) {{\n{body}}}\n\n")
+    };
+    let src = format!(
+        "use os;\n\nfn far(x: i64) -> i64 {{\n    x + 1\n}}\n\n{}fn mid(x: i64) -> i64 {{\n    far(x)\n}}\n\n{}\
+         fn main() {{\n    let n = os.args().len as i64;\n    if n > 5 {{\n        pad1(n);\n        pad2(n);\n    }}\n    print(mid(n), \"\\n\");\n}}\n",
+        pad("pad1"),
+        pad("pad2"),
+    );
+    let f = out_dir.join("big_module.kl");
+    std::fs::write(&f, src).map_err(|e| e.to_string())?;
+    let exe = out_dir.join("big_module");
+    let o = output_within(Command::new(KLC).args(["build", f.to_str().unwrap(), "--target", "klausscpu-linux", "-O0", "-o", exe.to_str().unwrap()]), FAIL_TIMEOUT)?;
+    let elf = std::fs::read(&exe).unwrap_or_default();
+    if !o.status.success() || !elf.starts_with(b"\x7fELF") || elf.get(18..20) != Some(&[0x43, 0x4b]) {
+        return Err(format!("the klausscpu-linux build failed:\n{}", show(&o.stderr)));
+    }
+    if elf.len() < 1 << 20 {
+        return Err(format!("the executable is {} bytes: under the 1 MiB the test needs", elf.len()));
+    }
+    Ok(())
+}
+
 fn nested_instances(out_dir: &Path) -> Result<(), String> {
     let nest = |w: &str, leaf: &str, n: usize| format!("{}{leaf}{}", format!("{w}<").repeat(n), ">".repeat(n));
     let src = format!(
@@ -2619,6 +2651,10 @@ fn main() {
     if filter.as_ref().is_none_or(|f| "types: generic instances nested deep in signatures compile quickly".contains(f.as_str())) {
         let d = out_dir.clone();
         jobs.push(("types: generic instances nested deep in signatures compile quickly".into(), Box::new(move || nested_instances(&d))));
+    }
+    if board && filter.as_ref().is_none_or(|f| "klausscpu-linux: a module of over 1 MiB of code links".contains(f.as_str())) {
+        let d = out_dir.clone();
+        jobs.push(("klausscpu-linux: a module of over 1 MiB of code links".into(), Box::new(move || big_module_links(&d))));
     }
     if filter.as_ref().is_none_or(|f| "lexer: many unknown escapes and bad characters lex in linear time".contains(f.as_str())) {
         let d = out_dir.clone();
