@@ -3962,6 +3962,68 @@ test.
 
 - **SH4-5 merged 2026-12-14: the fixed point holds on the board** (main merged sh4-5 360008e; SELF_HOSTING_PLAN §40, renumbered from §38 at the merge): klk built by klk for klausscpu-linux (klk-kc, 6,360,964 bytes, byte-identical to klc's) ran on the KlaussCPU board's Linux and made klk/main.kl's IR with **the same digests as the PC's stage 2 at both targets** (klausscpu-linux b521731b…74ee, x86_64-linux 5c28090d…c321): 10 min 41 s / 10 min 42 s on the board, peak RSS 84.7 MiB, swap 12 → 51–56 MiB (the PC: 1.45–2.42 s, 103 MiB; before SH4-4: identical, 10 min 05 s, 89.9 MiB capped by RAM, ~127 MiB more swap). Within the design's targets (< 30 min, ≤ 100 MB). The stack table on the board (21 inputs): every input passes at the default and at 1.15 × the PC's least stack and dies at 0.85 ×: the board's least stack is within ±15% of the PC's. New klk/tools/board-run.sh (PC side: digests, pack, both board locks per session, `--spill-dir` on /data) and board-stage3.sh (board side: GNU time, swap samples, a watchdog). **Decided by Claude, for Graham**: packing in board-run.sh rather than fixedpoint.sh `--board-pack`; board-run.sh waits up to 3 h per lock (BOARD_LOCK_WAIT). Not done: `klk-kc test` on the board (optional, needs the board's clang), linking on the board.
 
+### Fixed during self-hosting (KF5)
+
+A klc bug found by the self-hosting work (the SH5a0 review's probe
+~/.cache/kl-vb-built-review/verify2/p/r/r5.kl, bisected by the reviewer to the LT1+ merge 43646eb),
+fixed on branch `kf5` (from main 72d4d4e) under Graham's rule, with a regression test. Not
+unsound (klc exited 101 and built nothing), but SH5 ports this code.
+
+- **KF5: klc panicked in `Loans::run` (src/loans.rs 679) on a view struct read through a global's
+  raw pointer.** `(**G).src`, `G: *raw *const L`, has no held loans, so loans.rs refuses the use
+  (`HeldUnknown`: "klc can't tell what this `L` holds here"). An error carries the loan it is
+  about; this one, and the store and flow refusals that find no loan of their own (`held_write`'s
+  two and `flow`'s: `unwrap_or(0)`), carried loan 0. In a function with no loan at all, LT1+'s T6
+  rewrite (where an error's loan went by a flow) indexed the empty `loans`: index out of bounds,
+  exit 101; 951e844 and earlier printed the refusal. A sibling, found by the probes and older than
+  LT1+: two such errors in one function (`(**G).src` read twice, or written then read) compared
+  their loans' places in `hides`' `mutual` (`site_span`, line 3663): the same panic at 951e844 too.
+  With loans, loan 0 was a real, unrelated loan, which `hides` and T6 could mix in. **The fix:**
+  `NO_LOAN` (`LoanId::MAX`), the loan of an error about none; `hides` compares loans (`same`,
+  `mutual`, `calls`, `dropped`) only when they are real, and T6 returns such an error as it is.
+  r5.kl's refusal is 951e844's byte for byte, at the same place; the two-error programs print both
+  refusals. tests/fail/held_unknown_no_loan.kl (r5.kl's `one` and the twin `two`; main's klc
+  panics on it).
+- **Checks** (kf5 against main 72d4d4e, klc-sh2d3-56a5acc; klc ~/.cache/kl-kf5-tmp/klc-kf5, built
+  from c513344): the probes (r5.kl and five variations, ~/.cache/kl-kf5-tmp/p): main's klc panics
+  on four (679 twice, 3663 twice), KF5's refuses all four, 951e844's on two of them; the other two
+  are the same with all three. The release suite, cmp.py over main's tree and
+  `fixedpoint.sh --quick --dumps` with KF5's klc:
+  - **suite** (release, through the cargo slot): 406 unit and 15,926 suite tests passed, 0 failed.
+  - **cmp.py** (klc-sh2d3-56a5acc against KF5's klc): 3,054 programs, 18,117 builds; the only
+    difference is tests/fail/held_unknown_no_loan.kl's diagnostics (101 panic → 1 refusal); IR 0
+    differ; run output the usual 11.
+  - **fixedpoint.sh `--quick --dumps`** with KF5's klc: holds (s2 identical at both targets, dumps
+    B, C and D identical).
+
+### Fixed during self-hosting (KF6)
+
+A klc bug found by the SH5b-1 review (its MINOR 1, ~/.cache/kl-sh5b1-review/probes/d3_two_inherent.kl),
+fixed on branch `sh5b1` (with SH5b-1) under Graham's rule, with a regression test. Not unsound: the
+verdict is the same, only the text of a note changed.
+
+- **KF6: the V-a note "keeps it: an `impl` for it: ..." varied between runs.** viewparams.rs
+  `Model::new` kept the inherent `impl`s (by their parameters) in a std `HashMap` and pushed them
+  to `owner_impls` in its `RandomState` order, so when an owner has several inherent `impl`s that
+  each keep a parameter, the note named any of them: 3 different notes in 12 runs on
+  d3_two_inherent.kl. **The fix:** a `Vec` records the keys in first-seen order (over the
+  functions) and `owner_impls` is filled from it; the fixpoint doesn't depend on the order, so no
+  verdict changes. klk's port (SH5b-1's Decision 3) already used this order.
+  tests/fail/viewparams_inherent_order.kl: three inherent `impl`s of `W<T>`, each keeping its
+  parameter (`box`, `size_of`, `[dyn]`); the diagnostic names the first.
+- **Checks** (KF6's klc ~/.cache/kl-sh5b1-tmp/klc-kf6, from 01eef7e, against main's
+  klc-sh2d3-56a5acc):
+  - **suite** (release, through the cargo slot): 406 unit and 15,929 suite tests passed, 0 failed.
+  - **cmp.py**: 3,057 programs, 18,126 builds, 18,125 identical; the one difference is the new test's
+    diagnostic; IR 0 differ; 0 newly refused; run output the usual 11.
+  - **klk** (SELF_HOSTING_PLAN §39): `stages.py fail` 0 new, 0 wrong; `build --every 16 --bparts
+    --exe` 0 differ; `fixedpoint.sh --quick --dumps` with KF6's klc holds; keepgoing 0 wrong.
+
+- **SH5b-1 merged 2026-12-14: klk's call-only and view-parameter checks** (main merged sh5b1 d5fa9e0; SELF_HOSTING_PLAN §39): klk/callonly.kl (`analyse`, `impls_keep`, `check_obligations`, `closure_helps`) and klk/viewparams.kl (the Model, rules 1'/2', the judges, the greatest fixpoint, `met`/`why`, `check_views`, `mixed_in`, `rule_instance_why`), ~3,950 lines; check.kl records J's and V-a's obligations; mono's mixed rule and `rule_instance_why`; the bridge's `sh5-obligations` refusal removed; `pending check sh5b-skipped` when any function pends. 48 tests/fail programs now get klc's errors (fail baseline 2,714 → 2,570):
+  - **the review** (~/.cache/kl-sh5b1-review/review.md): approve, 0 BLOCKER, 1 MAJOR (3 of 20 mutants accepted programs klc refuses and passed every gate: the reviewer's p43–p45 are now tests/fail/viewparams_*), 2 MINOR (klc's HashMap order: KF6; the deepest recursion on a 6,000-long method chain 8.4 → 10.9 MB, fine at the default), 5 NIT; the port one for one with klc's, 67 of 70 probes byte-identical (3 expected pends);
+  - **the gates**: full oracle exit 0 (926,625 functions the same, 0 pending wrongly); `stages.py build --every 1`: 3,247 IR identical, 0 differ, **0 false refusals**; `fail` 4,570 jobs, 0 wrong; fixedpoint `--quick --dumps` holds; bparts 206/203; keepgoing 0 wrong; klc's release suite (KF6) 406 + 15,929;
+  - **decided by Claude, for Graham** (§39): skip these passes when any function pends (the program exits 3); `stmt_lo` not recorded; `owner_impls` in first-seen order (klc too since KF6); `closure_helps`' `all_written` flag; the size (3,950 lines, past the ~2,500 report point).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by

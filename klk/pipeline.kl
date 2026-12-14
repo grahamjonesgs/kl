@@ -39,6 +39,8 @@ use names;
 use collect;
 use check;
 use contexts;
+use callonly;
+use viewparams;
 use expand;
 use build;
 use testrun;
@@ -100,6 +102,50 @@ fn usage() -> ! {
 /// and `may_grow`, and the records the front end keeps. What isn't ported
 /// goes to `why`. With `trust` (`--trust`: klc accepted the program), the
 /// refusal-only records aren't asked for (`sh5-obligations`, below).
+/// The verdicts check.rs's parts between hooks A and B work out.
+struct CheckedParts {
+    vd: hir.Verdicts,
+    vv: Option<hir.ViewVerdicts>,
+    /// Not run: a function pends.
+    skipped: bool,
+}
+
+/// check.rs's parts between hooks A and B that refuse (SH5b): J's
+/// call-only and result-only parameters and the calls that needed them
+/// (callonly.kl), V-a's parameters that admit views and the closure-held
+/// views given for them (viewparams.kl), and the mixed rule on the
+/// concrete code's types. Not with a pending function (decided by Claude,
+/// for Graham to review): a missing body could make a verdict klc doesn't,
+/// and the program is refused (exit 3) by `sh5b-skipped` itself, not only
+/// by the pend's own reason (the SH5b-1 built review's NIT 3).
+fn checked_parts(ck: *check.Ck) -> CheckedParts {
+    var out = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
+    for d in ck.funcs.iter() {
+        if d.func.is_none() {
+            return out;
+        }
+    }
+    out.skipped = false;
+    out.vd = callonly.analyse(&ck.g, &ck.hir, ck.funcs[..]);
+    callonly.impls_keep(&ck.g, &out.vd, &ck.diags);
+    var co = viewparams.check_views(&ck.g, &ck.hir, ck.funcs[..], &out.vd, &ck.diags);
+    callonly.check_obligations(&ck.g, &ck.hir, ck.funcs[..], &out.vd, co.rescued[..], co.j_why[..], &ck.diags);
+    out.vv = take(&co.vv);
+    // The mixed rule on the concrete code's types (milestone V-a, VA29),
+    // in every program (the built tools review's MAJOR 1).
+    if !ck.diags.has_errors() {
+        var told: [dyn]i64 = [];
+        for d in ck.funcs.iter() {
+            if let Some(f) = d.func {
+                if f.tparams.len == 0 {
+                    viewparams.mixed_in(&ck.g.tys, &ck.hir, f, &out.vd, None, &told, &ck.diags);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
     var c = ck;
     var g = take(&c.g);
@@ -120,26 +166,6 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
     }
     // (f8walk.rs's records: klk's f8walk.kl, after the bridge, SH5f. The
     // drops pend each function where an F8 view may be, `sh5-f8`.)
-    if g.would_oblige && !trust {
-        // (A callonly or viewparams obligation klc would record, which
-        // SH5b's checks read: the SH5 design's Revision 1 check.) Under
-        // `--trust` it isn't a refusal (SH4-0; decided by Claude, for
-        // Graham to review): klc reads the obligations and the call-only
-        // and view verdicts only to report errors (callonly.rs
-        // `check_obligations`; check.rs's and mono.rs's `mixed_in`, mono's
-        // debug `recheck` and `unaccounted`), never in the drops or the
-        // lowering, so a program klc accepted gets the same IR without
-        // them: klk/main.kl's is byte-identical at both targets. `--trust`
-        // waives the checks that only refuse (design §1.3); `sh5-admitted`
-        // stays: the drops and holders read those records.
-        // (`trust` is always true here today: `klk build` and `klk test`
-        // exit 2 without `--trust` before the bridge, so this refusal is
-        // in effect removed for builds; SH4-0's built review, NIT 1. The
-        // parameter stays so that a path without `--trust`, SH5's checked
-        // builds, refuses by default until callonly.rs and viewparams.rs
-        // are ported.)
-        why.add("bridge", "sh5-obligations");
-    }
     // Every method's own `where` bounds, for borrow.rs's notes (names'
     // `own_wheres`, check.rs's `own_list`): read before `tys` moves. (SH4-2:
     // the B dump of klk/main.kl; SH5's borrow check reads it.)
@@ -777,10 +803,12 @@ fn runtime_text(libdir: str) -> String {
 /// libraries checked against the pin), then check.rs's whole-program
 /// passes between hooks A and B that klk has: a library's register Linux
 /// refuses (`linux`), polymorphic recursion and expanding types
-/// (`expansion`), the handlers' rules (`contexts`). `marks`: the
-/// diagnostics' count after the checker and after each of the three
-/// (klk check's keys, SH5a0); what pends goes to `why`.
-fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[5]i64, pp: *[dyn]String) -> check.Ck {
+/// (`expansion`), the handlers' rules (`contexts`), and with `parts`
+/// J's and V-a's checks first (`checked_parts`, into `ckd`; SH5b-1).
+/// `marks`: the diagnostics' count after the checker (hook A), after the
+/// checked parts, and after each of the others (klk check's keys,
+/// SH5a0); what pends goes to `why`.
+fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[6]i64, pp: *[dyn]String, parts: bool, ckd: *CheckedParts) -> check.Ck {
     let text = match paths.read_to_string(path) {
         Ok(t) => t,
         Err(why) => {
@@ -819,6 +847,14 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     var ck = check.check(c, take(&diags), take(&src));
     phase("check");
     marks[0] = ck.diags.list.len;
+    // J's and V-a's checks (check.rs's order: before `linux`; SH5b-1).
+    if parts {
+        *ckd = checked_parts(&ck);
+        if ckd.skipped {
+            why.add("check", "sh5b-skipped");
+        }
+    }
+    marks[1] = ck.diags.list.len;
     // A library's register Linux refuses, where the program calls it
     // (SH4b5).
     let lw = contexts.linux_library_uses(&ck);
@@ -826,7 +862,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
         why.add("check", lw[..]);
         pp.push(format("linux ", lw));
     }
-    marks[1] = ck.diags.list.len;
+    marks[2] = ck.diags.list.len;
     // Polymorphic recursion and expanding types (milestone U, D11), also
     // through the operations that run the program's `impl`s (check.rs's
     // `operation_edges` and `expansion`, SH2d3).
@@ -838,7 +874,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     }
     expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
     expand.expansion(&ck.g, &ck.diags);
-    marks[2] = ck.diags.list.len;
+    marks[3] = ck.diags.list.len;
     // A recursive generic type holding views (lt2u.rs's `recursive_views`,
     // SH5f): refused. (Over the instances the checked bodies made: where
     // an item pends, those its body would make are unknown, so the pass
@@ -847,7 +883,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     if ck.pend_at.len > 0 {
         pp.push(format("recursive_views ", ck.pend_at[0].why));
     }
-    marks[3] = ck.diags.list.len;
+    marks[4] = ck.diags.list.len;
     // The rules for handlers' code (SH4b5; klc runs them when checking
     // found no error).
     if !ck.diags.has_errors() {
@@ -857,7 +893,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
             pp.push(format("contexts ", cw));
         }
     }
-    marks[4] = ck.diags.list.len;
+    marks[5] = ck.diags.list.len;
     ck
 }
 
@@ -947,9 +983,13 @@ pub fn check_cmd(args: []const str) {
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
     var why = Why.new();
-    var marks: [5]i64 = [0, 0, 0, 0, 0];
+    var marks: [6]i64 = [0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp);
+    // (J's and V-a's checks, SH5b-1, aren't in `klk check` yet: its keys
+    // pend them, `pending-pass callonly sh5-j` and the rest; their place
+    // in the views form is SH5b's.)
+    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, false, &ckd);
     // What the checker left pending (as the bridge counts it).
     for k in 0..ck.gpend.len {
         if ck.gpend[k].len > 0 {
@@ -966,7 +1006,7 @@ pub fn check_cmd(args: []const str) {
         append(&out, "klk-check\n");
         // R3's skip tests on klk's data (the others' data comes with the
         // steps that port their passes: `unknown`).
-        append(&out, "skip callonly ", !ck.g.would_oblige && !closures_written(&ck.g), "\n");
+        append(&out, "skip callonly ", ck.g.obligations.len == 0 && ck.g.view_obligations.len == 0 && !closures_written(&ck.g), "\n");
         append(&out, "skip r9_walk ", ck.admitted.closure_structs.len == 0, "\n");
         append(&out, "skip f8walk ", !ck.g.f8, "\n");
         // (LT2x's and LT2w's: the builder's gate, `lt2x_now`, `str_collect`
@@ -993,7 +1033,7 @@ pub fn check_cmd(args: []const str) {
         }
         append(&out, front_pends(&ck, pp[..]));
         append(&out, SH5_PASS_PENDS);
-        append(&out, "marks ", marks[0], " ", marks[1], " ", marks[2], " ", marks[3], " ", marks[4], "\n");
+        append(&out, "marks ", marks[0], " ", marks[2], " ", marks[3], " ", marks[4], " ", marks[5], "\n");
     }
     let ds = take(&ck.diags);
     let csrc = take(&ck.src);
@@ -1001,7 +1041,7 @@ pub fn check_cmd(args: []const str) {
     if keys {
         dump.diagnostics(&out, &ds, &csrc);
         for k in 0..ds.list.len {
-            let pass = if k < marks[0] { "check" } else if k < marks[1] { "linux" } else if k < marks[2] { "expansion" } else if k < marks[3] { "recursive_views" } else { "contexts" };
+            let pass = if k < marks[0] { "check" } else if k < marks[1] { "parts" } else if k < marks[2] { "linux" } else if k < marks[3] { "expansion" } else if k < marks[4] { "recursive_views" } else { "contexts" };
             let x = &ds.list[k];
             append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
         }
@@ -1022,7 +1062,7 @@ let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [
 
 /// viewparams.rs's `closures_written`: a closure type, or a type parameter
 /// bounded by an `Fn` trait, outside klc's built-in modules (R3's skip
-/// test of callonly.rs and viewparams.rs, with `would_oblige`).
+/// test of callonly.rs and viewparams.rs, with no obligation recorded).
 fn closures_written(g: *const names.Names) -> bool {
     for s in g.tys.structs.iter() {
         if let Some(c) = s.closure {
@@ -1064,12 +1104,12 @@ struct Range2 {
 /// the rest pends, each on its group (SH5's design §2.4; `a1` the graph's
 /// records, `base` SH5a2's); `front`: what klk's front end left pending;
 /// `f8`: f8walk's range, where klk ran it.
-fn views_section(marks: *const [5]i64, front: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
+fn views_section(marks: *const [6]i64, front: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
     append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\npending lt_leaves sh5-a1\npending t_outlives sh5-a1\n");
     append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed sh5-base\n");
-    append(&o, "pass linux ", marks[0], " ", marks[1], "\npass expansion ", marks[1], " ", marks[2], "\npass recursive_views ", marks[2], " ", marks[3], "\npass contexts ", marks[3], " ", marks[4], "\n");
+    append(&o, "pass linux ", marks[1], " ", marks[2], "\npass expansion ", marks[2], " ", marks[3], "\npass recursive_views ", marks[3], " ", marks[4], "\npass contexts ", marks[4], " ", marks[5], "\n");
     // (r9_walk and f8walk: SH5f; pending where klk didn't run them, a
     // refusal before.)
     match r9 {
@@ -1295,9 +1335,10 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
     var why = Why.new();
-    var marks: [5]i64 = [0, 0, 0, 0, 0];
+    var marks: [6]i64 = [0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
-    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp);
+    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, true, &ckd);
     let libdir = format(lib.unwrap_or("lib"));
     let klrt = runtime_text(libdir[..]);
     // (What the front end left pending, for `--sh5`'s section, before the
@@ -1330,8 +1371,20 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // panic, not read freed memory.)
     drop(take(&ck.g.tree));
     phase("ast");
+    // Which source texts are klc's library's (mono_traits.rs
+    // `in_library`, for `at_program_call`). klc compares a text with its
+    // embedded library files; the modules' `builtin` flag agrees for every
+    // library file, and it only moves a span (the SH5b-1 built review's
+    // NIT 5).
+    var texts_lib: [dyn]bool = [];
+    for f in csrc.files.iter() {
+        let mi = ck.g.mods.at(f.base);
+        texts_lib.push(mi > 0 && mi < ck.g.mods.list.len && ck.g.mods.list[mi].builtin);
+    }
     let b = bridge(ck, &why, trust);
     var p = b.prog;
+    p.verdicts = ckd.vd;
+    p.view_verdicts = ckd.vv;
     phase("bridge");
     // Milestone LT1+'s F8 views (check.rs, before hook B: f8walk.rs; SH5f):
     // each function's F8 locals, and the functions where an F8 view may be,
@@ -1362,6 +1415,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // above: SH3e1's built review, NIT 2).
     for f in csrc.files.iter() {
         p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+    }
+    for x in texts_lib.iter() {
+        p.texts_lib.push(*x);
     }
     // (f8walk's errors.)
     if ds.has_errors() {

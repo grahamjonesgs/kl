@@ -172,6 +172,42 @@ pub struct Pending {
 
 /// names.rs's `Globals`: owns the tree, the symbols and the modules while
 /// it collects.
+/// callonly.rs `Obligation` (milestone J): a call that gave an
+/// `Fn`-bounded parameter a view (a view closure, a view of a closure or of
+/// a parameter), or a result parameter `()`, accepted while checking and
+/// checked once the verdicts are known. (klc's `stmt_lo` isn't kept: it
+/// places only a quick fix, which klk doesn't keep (diag.kl); decided by
+/// Claude, for Graham to review.)
+pub struct Obligation {
+    func: i64,
+    param: i64,
+    arg: i64,
+    span: Span,
+    /// `()` for a result parameter (else a view for an `Fn` one).
+    unit: bool,
+}
+
+/// viewparams.rs `ViewObligation` (milestone V-a): a closure-held view
+/// given as a type argument, accepted while checking, checked once V-a's
+/// verdicts are known.
+pub struct ViewObligation {
+    param: i64,
+    arg: i64,
+    span: Span,
+    /// The callee's (or the type's) parameters and the type arguments
+    /// given, all of them (`Self`'s at a trait method's call).
+    gens: [dyn]i64,
+    targs: [dyn]i64,
+    /// Also J's obligation (an `Fn`-bounded parameter given a view
+    /// closure): J's check reports it unless this one is met.
+    j: bool,
+    /// An implicit trait call's note (fix OP).
+    implicit: Option<String>,
+    /// Milestone E: a use of a `FromIterator` rule, for this `Option<V>` or
+    /// `Result<V, E>`.
+    rule: Option<i64>,
+}
+
 pub struct Names {
     tree: Ast,
     sy: Syms,
@@ -241,12 +277,12 @@ pub struct Names {
     f8_forms: collections.HashSet<IdPair>,
     f8_written: collections.HashSet<IdPair>,
     f8_sig: bool,
-    /// SH5's "would record" flag (the SH5 design's Revision 1 check): set
-    /// where klc pushes a callonly or viewparams obligation (`obligations`,
-    /// `view_obligations`: `pending_arg`, `view_pending`, `view_pending_j`,
-    /// `collect_obligation`, `rule_use`). klk doesn't push them (SH5b's);
-    /// `klk build` refuses a program with it set (`bridge sh5-obligations`).
-    would_oblige: bool,
+    /// The calls accepted pending J's verdicts (callonly.rs's
+    /// `Globals.obligations`), and V-a's (viewparams.rs's
+    /// `view_obligations`): recorded while checking, checked between hooks
+    /// A and B (callonly.kl, viewparams.kl; SH5b).
+    obligations: [dyn]Obligation,
+    view_obligations: [dyn]ViewObligation,
     lib_callee: bool,
     /// `call_id`'s count: the last call id given (0: none yet; klc's
     /// `CallId(0)` is none).
@@ -485,7 +521,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         f8: false,
         f8_forms: collections.HashSet.new(),
         f8_written: collections.HashSet.new(),
-        would_oblige: false,
+        obligations: [],
+        view_obligations: [],
         f8_sig: false,
         lib_callee: false,
         call_ids: 0,
@@ -5404,24 +5441,15 @@ impl Names {
 }
 
 impl Names {
-    /// `rule_use`'s test (viewparams.rs): would one of milestone E's
-    /// `FromIterator` rules' hits `hs` (`(V, A)`) record a view
-    /// obligation? Sets `would_oblige` if so.
-    pub fn rule_uses(var self, hs: []const types.Pair) {
+    /// viewparams.rs `rule_use` (milestone E, plan §35.3.4): a use of one of
+    /// E's `FromIterator` rules for each hit `(h, a)` (`h` an `Option<V>` or
+    /// `Result<V, E>`) at `span`: V-a's obligation that `V`'s `from_iter`
+    /// take the view instance the rule's function gives it.
+    pub fn rule_uses(var self, hs: []const types.Pair, span: Span) {
         for h in hs.iter() {
             var v = h.a;
-            var more = true;
-            while more {
-                more = false;
-                if let Type.Tagged(id) = self.tys.ty(v) {
-                    if let Some(gp) = self.tys.enums[id].generic {
-                        let al = self.tys.elems(gp.args);
-                        if al.len > 0 {
-                            v = al[0];
-                            more = true;
-                        }
-                    }
-                }
+            while let Some(x) = self.tys.rule_v(v) {
+                v = x;
             }
             match self.tys.ty(v) {
                 Type.Dyn(_) | Type.String => continue,
@@ -5435,7 +5463,10 @@ impl Names {
             if f < 0 || f >= self.funcs.len || self.funcs[f].generics.len == 0 {
                 return;
             }
-            self.would_oblige = true;
+            let i = self.funcs[f].generics[self.funcs[f].generics.len - 1];
+            var targs: [dyn]i64 = [];
+            targs.push(h.b);
+            self.view_obligations.push(ViewObligation { param: i, arg: h.a, span: span, gens: [], targs: targs, j: false, implicit: None, rule: Some(h.a) });
         }
     }
 }
