@@ -47,8 +47,9 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         wrapper`, C interop, were SH3d1's; since SH3d2 they are errors.)
         Every function klc defines but klk doesn't must be what a pending
         line names: a pending function's symbol (from the dump:
-        `func_symbol`, or an instance's `sym`; a handler's also the
-        dispatcher's `@kl_irq_body_N[.K]`, `@kl_every_body[.K]`), `@main`, a
+        `func_symbol`, or an instance's `sym`; a pending handler's also its
+        body's, `@kl_irq_body_N[.K]` or `@kl_every_body[.K]`, which klk's
+        trampolines, `@llvm.used` and `@main` may use, SH4b1), `@main`, a
         shim, a pending helper (klk's number mapped to klc's); or a helper
         that only what klk also lacks uses (a pending function's). Unscrambled and with each seed (default
         1,2), the IR must be the same. A test program's (`--test`) IR is
@@ -439,9 +440,15 @@ def func_symbol(name):
 def dump_info(dump):
     """From a D dump: each function's abi, name and symbol (`@` + an
     instance's `sym`, else `func_symbol` of its name), the handlers'
-    functions, and whether the program has vtables."""
+    functions, their bodies' symbols (`handler_body_name`: SH4b1 lowers a
+    handler, which may still pend for another reason) and whether the
+    program has vtables."""
     abi, sym, name, cur, handlers, vtables = {}, {}, {}, None, set(), False
+    hlist, baremetal = [], False
     for ln in dump.split('\n'):
+        if ln.startswith('target '):
+            baremetal = ln.split()[1] == 'klausscpu-none'
+            continue
         m = re.match(r'^fn (\d+) (' + DSTR + r') .* abi (\w+)', ln)
         if m:
             cur = int(m.group(1))
@@ -457,10 +464,17 @@ def dump_info(dump):
         if not ln.startswith('  '):
             cur = None
         if ln.startswith('handler '):
-            handlers.add(int(re.search(r' func F(\d+)', ln).group(1)))
+            fid = int(re.search(r' func F(\d+)', ln).group(1))
+            handlers.add(fid)
+            hlist.append((ln.split()[1], int(re.search(r' source (\d+)', ln).group(1)), fid))
         elif ln.startswith('vtable '):
             vtables = True
-    return {'abi': abi, 'sym': sym, 'name': name, 'handlers': handlers, 'vtables': vtables}
+    every = [f for k, _, f in hlist if k == 'every']
+    bodies = {}
+    for k, src, f in hlist:
+        base = f'@kl_irq_body_{src}' if baremetal else '@kl_every_body'
+        bodies[f] = base + (f'.{every.index(f) + 1}' if f in every and len(every) > 1 else '')
+    return {'abi': abi, 'sym': sym, 'name': name, 'handlers': handlers, 'vtables': vtables, 'bodies': bodies}
 
 
 def fn_tags(dump):
@@ -1723,6 +1737,9 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     used = set('@' + n for k, n in names if k == '@')
     if info is not None:
         defined |= set(info['sym'][w] for kind, w, why in pending if kind == 'F')
+        # (A pending handler's body: the trampoline, `@llvm.used`, the
+        # dispatcher or `@main` call it.)
+        defined |= set(info['bodies'][w] for kind, w, why in pending if kind == 'F' and w in info['bodies'])
         defined |= set(w for kind, w, why in pending if kind == 'helper')
     else:
         # (No pending lines: what klc defines may be what klk left out.)
@@ -1775,6 +1792,8 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     for kind, what, why in pending:
         if kind == 'F':
             explained.add(info['sym'].get(what))
+            if what in info['bodies']:
+                explained.add(info['bodies'][what])
             if why == 'sh4b-handler':
                 explained.add('handler-dispatch')
         elif kind == 'wrapper':
