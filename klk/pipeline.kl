@@ -26,7 +26,6 @@ use paths;
 use hirio;
 use lower;
 use drops;
-use cfg;
 use graph;
 use mono;
 use dump;

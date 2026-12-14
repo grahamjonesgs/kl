@@ -1,5 +1,5 @@
 //! drops.rs (SH3b, the SH3 design §1 and Revision 1): `analyse` (the
-//! moves and the parts surely not held, over the graph cfg.kl's builder
+//! moves and the parts surely not held, over the graph graph.kl's builder
 //! made, in reverse post-order), `decide` (each owner's plans by exit,
 //! merged), `apply` (written into the tree), and `number_exits`. `run` is
 //! check.rs from hook B to hook C: `hoist_lends`, `number_exits`,

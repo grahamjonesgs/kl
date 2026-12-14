@@ -14,7 +14,6 @@ use paths;
 use hirio;
 use lower;
 use drops;
-use cfg;
 use graph;
 use cfgdump;
 use ownstage;
