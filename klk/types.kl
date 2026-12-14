@@ -3322,6 +3322,53 @@ impl Tys {
         self.drop_runs_go(t, &seen)
     }
 
+    /// plainargs.rs `drop_code` (R6, LD230, LD247): `drop_runs_code`, but a
+    /// type parameter counts as none (it never stands for a plain view).
+    pub fn lt2_drop_code(var self, t: i64) -> bool {
+        if self.traits.impls.len == 0 {
+            return false;
+        }
+        var seen: [dyn]i64 = [];
+        self.lt2_drop_go(t, &seen)
+    }
+
+    fn lt2_drop_go(var self, t: i64, seen: *[dyn]i64) -> bool {
+        for s in seen.iter() {
+            if *s == t {
+                return false;
+            }
+        }
+        match self.ty(t) {
+            Type.Struct(_) | Type.Enum(_) | Type.Tagged(_) if self.has_drop(t) => true,
+            Type.DynPtr(_, View.Own) => true,
+            Type.Param(_) => false,
+            Type.Array(_, _) | Type.Dyn(_) | Type.Ptr(_, View.Own) | Type.Slice(_, View.Own) => {
+                let e = self.inner(t).unwrap();
+                seen.push(t);
+                self.lt2_drop_go(e, seen)
+            }
+            Type.Struct(id) => {
+                seen.push(t);
+                for f in self.sfields(id) {
+                    if self.lt2_drop_go(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            Type.Tagged(id) => {
+                seen.push(t);
+                for f in self.all_vfields(id) {
+                    if self.lt2_drop_go(f, seen) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
     fn drop_runs_go(var self, t: i64, seen: *[dyn]i64) -> bool {
         for s in seen.iter() {
             if *s == t {

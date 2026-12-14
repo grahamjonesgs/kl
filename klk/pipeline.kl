@@ -13,8 +13,9 @@
 //! `recursive_views`) are not run: klk build accepts a superset of what klc
 //! accepts until SH2d and SH5, and its IR is compared with klc's only where
 //! klc accepts. Not so `Program.admitted` (plainargs.rs's admissions, which
-//! the drops and the holders read): klk's checker doesn't record it, so a
-//! checked call that klc would admit is refused (`bridge sh5-admitted`).
+//! the drops and the holders read): klk's checker records the admissions it
+//! makes (SH2c2c-1), and a checked call that would admit a plain view
+//! without a record is refused (`bridge sh5-admitted`).
 use os;
 use collections;
 use diag.{Diags, Source};
@@ -115,6 +116,11 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         // (f8walk.rs's records, read by the drops: SH5.)
         why.add("bridge", "sh5-f8");
     }
+    if g.would_oblige {
+        // (A callonly or viewparams obligation klc would record, which
+        // SH5b's checks read: the SH5 design's Revision 1 check.)
+        why.add("bridge", "sh5-obligations");
+    }
     // The expansive-cycle test (generic.rs `expansion`): its error is
     // klc's refusal, not ported (SH2d); its `may_grow` is mono's.
     let ne = g.expansion_edges.len;
@@ -128,6 +134,9 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         }
     }
     var p = Program.new(take(&g.tys), take(&c.hir));
+    // What the checker admitted (plainargs.rs's records: `Own` calls and
+    // function values; SH2c2c-1).
+    p.admitted = c.admitted;
     for e in g.expansion_edges.iter() {
         p.static_edges.push(GrowEdge { from: e.from, to: e.to, growing: e.growing });
     }
@@ -194,10 +203,14 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         why.add("bridge", "unchecked-function");
     }
     // klc's admissions (plainargs.rs; `Program.admitted`, which the drops
-    // and the holders read: SH5's records) aren't recorded by klk's
-    // checker. It pends every call that would make one (`targs_ok`: R1's
-    // c), so none is in a checked body today; fail closed if one is
-    // (SH3e1's built review, MAJOR 1).
+    // and the holders read): klk's checker records those it makes (an
+    // `Own` call, a template's function value: SH2c2c-1; the library's
+    // admissions, SH2c2c) and names the calls klc exempts or builds
+    // without `targs_ok` (`exempt_calls`). A checked call or function
+    // value with a plain view or `()` type argument that is neither still
+    // refuses: fail closed (SH3e1's built review, MAJOR 1). (A closure-held
+    // view is an obligation, never an admission: SH2d, the SH2c2c review's
+    // MINOR 4.)
     var admits = 0;
     for k in 0..by.len {
         if by[k].is_some() && admitting(&p, p.funcs[k].body, true, &c.exempt_calls) {
@@ -331,18 +344,29 @@ fn admitting(p: *Program, x: i64, block: bool, exempt: *const collections.HashSe
         var ts = types.NIL;
         match p.hir.exprs[e].kind {
             hir.ExprKind.Call(_, t, _, cid) => {
-                // (klc exempts it without a record: the checker says so.)
-                if exempt.contains(&cid) {
+                // (A recorded admission is klc's too; klc exempts the
+                // others without a record: the checker says so.)
+                if exempt.contains(&cid) || p.admitted.own_call(cid) || p.admitted.call(cid) {
                     continue;
                 }
                 ts = t;
             }
-            hir.ExprKind.FuncRef(_, t) => ts = t,
+            hir.ExprKind.FuncRef(f, t) => {
+                let key = hir.IdPair { a: f, b: t };
+                if p.admitted.own_values.contains(&key) {
+                    continue;
+                }
+                ts = t;
+            }
             _ => continue,
         }
         let tl = p.tys.elems(ts);
         for t in tl.iter() {
-            if p.tys.storable_arg(*t) != 0 {
+            // (A closure-held view is never an admission: plainargs.rs's
+            // `admit_param`, `admit_own` and `admit_value` take a plain
+            // view only, `is_pva`; it is V-a's or J's obligation, which
+            // `bridge sh5-obligations` refuses. The SH2c2c review's MINOR 4.)
+            if p.tys.storable_arg(*t) != 0 && !p.tys.closure_held(*t) {
                 return true;
             }
         }
@@ -894,7 +918,18 @@ fn run_cmd(args: []const str, test: bool) {
         os.eprint(warnings);
         os.exit(testrun.run(&topts, tests[..], "", ""));
     }
-    let ir = lower.lower(r.prog, csrc, target, test);
+    // The bridge's stand-ins, by function id (an instance through its
+    // template): the lowering pends them, never an intrinsic (the SH4b1+2
+    // review's MAJOR 1).
+    var stand_ins: [dyn]bool = [];
+    for id in 0..r.prog.funcs.len {
+        var t = id;
+        if let Some(fi) = r.prog.funcs[id].inst {
+            t = fi.tm;
+        }
+        stand_ins.push(pset.get(&t).is_some());
+    }
+    let ir = lower.lower(r.prog, csrc, target, m, test, stand_ins);
     if lower.PENDED > before {
         why.add("lower", "sh4b");
     }

@@ -11,10 +11,11 @@
 //! `auto_drop_edges`, generic.rs `may_grow_of`, from the dump's static
 //! edges), as check.rs does after hook C.
 //!
-//! Left to later steps: trait objects (`dyn_nodes`, `dyn_forward`, a
-//! closure call through a `dyn`, `name_dyn_enums`: SH4b; a program that
-//! has one is named on stderr, `pending program sh4b-dyn`, and its dump is
-//! compared by key); LT2u's admitted instances, their regions and their
+//! Trait objects (mono_dyn.rs: `dyn_nodes`, the vtables and their slots;
+//! `dyn_forward`, a closure call through a `dyn`, `name_dyn_enums`) are
+//! SH4b2's, at the end of this file. (`pending program R` stays for a
+//! later step's feature; nothing uses it since SH4b2.) Left to later
+//! steps: LT2u's admitted instances, their regions and their
 //! checks, `backstop`, `unaccounted`, `recursive_views`, `mixed_in` on the
 //! instances, the view-adapter `collect` refusal (SH5); the handlers'
 //! checks (SH4b).
@@ -27,7 +28,7 @@
 use collections;
 use diag.{Span, Diag, Diags};
 use diag;
-use types.{Type, View, Form, Sub, Pair, Tg, IntTy, FnKind};
+use types.{Type, View, Form, Sub, Pair, Tg, IntTy, FnKind, Dispatch};
 use types;
 use ast.{BinOp, UnOp, LayoutOp, List};
 use ast;
@@ -39,6 +40,7 @@ use lower;
 use text;
 use os;
 use check;
+use dynobj;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -94,6 +96,10 @@ struct Mono {
     made: [dyn]i64,
     /// `subst_expr`'s errors for the instance being made.
     errs: [dyn]Diag,
+    /// Trait objects (mono_dyn.rs `DynState`): (concrete type, dyn type)
+    /// to its vtable; the slots called per dyn type.
+    dyn_index: collections.HashMap<IdPair, i64>,
+    dyn_called: [dyn]Called,
 }
 
 fn vec_of(xs: []const i64) -> [dyn]i64 {
@@ -183,6 +189,8 @@ impl Mono {
             work: [],
             made: [],
             errs: [],
+            dyn_index: collections.HashMap.new(),
+            dyn_called: [],
         }
     }
 
@@ -1431,11 +1439,12 @@ impl Mono {
             return;
         }
         if self.tag(targs[0]) == Tg.DynPtr {
-            // (`dyn_forward`: a method with a slot, through the vtable;
-            // the node is left as nothing, its function pending.)
-            self.pend("sh4b-dyn");
-            self.p.hir.exprs[e].kind = ExprKind.Bool(false);
-            return;
+            // A method with a slot, called on a trait object: through the
+            // vtable (`dyn_forward`).
+            let dt = self.p.tys.nodes[targs[0]].a;
+            if self.dyn_forward(e, dt, t, mi, targs[..], at) {
+                return;
+            }
         }
         let l_into = self.p.tys.traits.lang.into;
         let l_try_into = self.p.tys.traits.lang.try_into;
@@ -1607,8 +1616,7 @@ impl Mono {
             return self.ex(ExprKind.CallIndirect(f, al), ty, span);
         }
         if g == Tg.DynPtr {
-            self.pend("sh4b-dyn");
-            return self.ex(ExprKind.Bool(false), ty, span);
+            return self.fn_call_dyn(k, st, recv, args, ty, span, at);
         }
         if g == Tg.Ptr {
             let inner = self.p.tys.nodes[st].a;
@@ -1851,8 +1859,18 @@ impl Mono {
             } else if g == Tg.Array || g == Tg.Dyn || g == Tg.Slice || g == Tg.Ptr {
                 todo.push(self.p.tys.nodes[x].a);
             } else if g == Tg.DynPtr && (t == types.DISPLAY || t == types.DEBUG) {
-                // (A trait object printed: its slot, `call_slot`.)
-                self.pend("sh4b-dyn");
+                // A trait object printed: its `Display` or `Debug` slot.
+                let dt = self.p.tys.nodes[x].a;
+                let ss = dynobj.slots(&self.p.tys, dt);
+                var k = -1;
+                for i in 0..ss.len {
+                    if k < 0 && self.p.tys.inst_trait(ss[i].inst) == t {
+                        k = i;
+                    }
+                }
+                if k >= 0 {
+                    self.call_slot(dt, k, at, span);
+                }
             }
         }
     }
@@ -3020,11 +3038,8 @@ impl Mono {
             _ => {}
         }
         self.helper_impls(e, at);
-        // `dyn_nodes`: a coercion's vtable, a call through one (SH4b).
-        match self.p.hir.exprs[e].kind {
-            ExprKind.Unsize(_) | ExprKind.DynCall(_, _, _, _) => self.pend("sh4b-dyn"),
-            _ => {}
-        }
+        // Trait objects: vtables and their slots.
+        self.dyn_nodes(e, at);
     }
 
     fn calls_in(var self, order: []const i64, at: i64) {
@@ -3126,6 +3141,12 @@ impl Mono {
                 }
             }
         }
+        // A vtable's filled slots' functions, with the function whose
+        // coercion makes it: referred to only from the vtable's constant.
+        var vt_of: collections.HashMap<IdPair, i64> = collections.HashMap.new();
+        for i in 0..self.p.vtables.len {
+            vt_of.insert(IdPair { a: self.p.vtables[i].concrete, b: self.p.vtables[i].dt }, i);
+        }
         loop {
             for f in found.iter() {
                 if !keep[*f] {
@@ -3140,6 +3161,18 @@ impl Mono {
             for e in order {
                 if e >= 0 {
                     self.called(e, &found);
+                    if let ExprKind.Unsize(x) = self.p.hir.exprs[e].kind {
+                        if let Type.DynPtr(dt, _) = self.p.tys.ty(self.p.hir.exprs[e].ty) {
+                            if let Type.Ptr(st, _) = self.p.tys.ty(self.p.hir.exprs[x].ty) {
+                                let vk = IdPair { a: st, b: dt };
+                                if let Some(i) = vt_of.get(&vk) {
+                                    for f in slot_funcs(&self.p.vtables[*i]) {
+                                        found.push(f);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3198,8 +3231,52 @@ impl Mono {
         false
     }
 
-    /// mono.rs `unique_symbols` (the vtables' part is SH4b's).
+    /// The vtables' symbols (mono.rs `unique_symbols`'s first part): in
+    /// the linkage form where two share one, then numbered `#N`.
+    fn vtable_symbols(var self) {
+        var by: collections.StrMap<[dyn]i64> = collections.StrMap.new();
+        for i in 0..self.p.vtables.len {
+            let s = self.p.vtables[i].sym.clone();
+            if !by.contains_key(s[..]) {
+                let e: [dyn]i64 = [];
+                by.insert(s[..], e);
+            }
+            by.get_mut(s[..]).unwrap().push(i);
+        }
+        var shared: [dyn][dyn]i64 = [];
+        let bv = by.values();
+        for k in 0..bv.len {
+            if bv[k].len > 1 {
+                shared.push(bv[k].clone());
+            }
+        }
+        // (Ascending ids in disjoint groups: klc's sort is by the first.)
+        shared.sort_by(|x, y| x[0].cmp(&y[0]));
+        for ids in shared.iter() {
+            for i in ids.iter() {
+                let st = self.p.vtables[*i].concrete;
+                let dt = self.p.vtables[*i].dt;
+                let nm = self.vtable_names(st, dt, Form.Linkage);
+                self.p.vtables[*i].sym = nm.a;
+            }
+            var n = 0;
+            var seen = collections.StrSet.new();
+            for i in ids.iter() {
+                let sy = self.p.vtables[*i].sym.clone();
+                if seen.contains(sy[..]) {
+                    n += 1;
+                    let base = if sy.len > 0 && sy[sy.len - 1] == '"' { sy[0..sy.len - 1] } else { sy[..] };
+                    self.p.vtables[*i].sym = format(base, "#", n, "\"");
+                } else {
+                    seen.insert(sy[..]);
+                }
+            }
+        }
+    }
+
+    /// mono.rs `unique_symbols`.
     fn unique_symbols(var self) {
+        self.vtable_symbols();
         var by: collections.StrMap<[dyn]i64> = collections.StrMap.new();
         for id in 0..self.p.funcs.len {
             if !(id < self.p.reached.len && self.p.reached[id]) {
@@ -3668,6 +3745,7 @@ pub fn run(p: Program, test: bool) -> MonoOut {
         m.p.may_grow = m.may_grow_of(auto[..]);
     }
     m.instantiate();
+    m.name_dyn_enums();
     if !m.diags.has_errors() {
         m.parts_too_large();
     }
@@ -3988,4 +4066,497 @@ fn components(out: [][dyn]i64) -> [dyn]i64 {
         }
     }
     comp
+}
+
+// ---- trait objects (SH4b2: mono_dyn.rs) -------------------------------------------
+
+/// The slots called through a dyn type, in the order first called.
+struct Called {
+    dt: i64,
+    ks: [dyn]i64,
+}
+
+impl Mono {
+    /// `dyn_nodes`: a coercion makes its vtable; a call through one fills
+    /// its slot; `box e` and a coercion to a `box dyn` are checked for
+    /// invariant 3.
+    fn dyn_nodes(var self, e: i64, at: i64) {
+        let x = self.p.hir.exprs[e];
+        match x.kind {
+            ExprKind.BoxNew(y) => {
+                let yt = self.p.hir.exprs[y].ty;
+                if self.p.tys.lts_elem(yt) {
+                    return;
+                }
+                let bk = IdPair { a: x.span.lo as i64, b: x.span.hi as i64 };
+                if self.p.admitted.boxed_views.contains(&bk) {
+                    return;
+                }
+                self.no_view_boxed(yt, at, x.span);
+            }
+            ExprKind.Unsize(y) => {
+                let yt = self.p.hir.exprs[y].ty;
+                let Type.DynPtr(dt, v) = self.p.tys.ty(x.ty) else {
+                    self.push(Diag.error(x.span, format("klc bug: a trait object made from something other than a pointer")));
+                    return;
+                };
+                let Type.Ptr(s, _) = self.p.tys.ty(yt) else {
+                    self.push(Diag.error(x.span, format("klc bug: a trait object made from something other than a pointer")));
+                    return;
+                };
+                let ys = self.p.hir.exprs[y].span;
+                let bk = IdPair { a: ys.lo as i64, b: ys.hi as i64 };
+                let boxed_view = v == View.Own && self.p.admitted.boxed_views.contains(&bk);
+                if v == View.Own && !boxed_view {
+                    self.no_view_boxed(s, at, x.span);
+                }
+                let id = self.vtable(s, dt, at, x.span);
+                if boxed_view && !self.p.vtables[id].boxed {
+                    self.p.vtables[id].boxed = true;
+                    let ks = self.called_of(dt);
+                    for k in ks.iter() {
+                        self.fill(id, *k, at, x.span);
+                    }
+                }
+            }
+            ExprKind.DynCall(_, slot, args, _) => {
+                let xs = self.items(args);
+                if xs.len == 0 {
+                    self.push(Diag.error(x.span, format("klc bug: a call through something other than a trait object")));
+                    return;
+                }
+                let Type.DynPtr(dt, _) = self.p.tys.ty(self.p.hir.exprs[xs[0]].ty) else {
+                    self.push(Diag.error(x.span, format("klc bug: a call through something other than a trait object")));
+                    return;
+                };
+                self.call_slot(dt, slot, at, x.span);
+            }
+            _ => {}
+        }
+    }
+
+    /// The slots called through `dt` so far.
+    fn called_of(self, dt: i64) -> [dyn]i64 {
+        for c in self.dyn_called.iter() {
+            if c.dt == dt {
+                return c.ks.clone();
+            }
+        }
+        []
+    }
+
+    /// lt2u.rs `lib_template`: is generic function `g` klc's library's
+    /// (by its key, or its `impl`'s identity, plainargs.rs `identity`)?
+    fn lib_template(self, g: i64) -> bool {
+        let n = self.p.funcs[g].name.clone();
+        if text.starts_with(n[..], "$") {
+            return true;
+        }
+        if !text.starts_with(n[..], "impl#") {
+            return false;
+        }
+        var key = n[..];
+        if let Some(i) = text.find(key, ".{closure#") {
+            key = key[0..i];
+        }
+        let rest = key[5..];
+        let Some(j) = text.find(rest, "::") else { return false };
+        let num = rest[0..j];
+        if num.len == 0 {
+            return false;
+        }
+        var k: i64 = 0;
+        for c in num {
+            if c < '0' || c > '9' {
+                return false;
+            }
+            k = k * 10 + (c - '0') as i64;
+        }
+        for im in self.p.tys.traits.impls.iter() {
+            if im.key == k && !im.derived {
+                if !im.library {
+                    return false;
+                }
+                return match im.head {
+                    types.Head.Struct(_) | types.Head.Enum(_) | types.Head.Dyn | types.Head.String => true,
+                    _ => false,
+                };
+            }
+        }
+        false
+    }
+
+    /// Invariant 3: what a box holds is never view-like (a static `str`
+    /// aside), at every instance.
+    fn no_view_boxed(var self, t: i64, at: i64, span: Span) {
+        if t == types.STR || !self.p.tys.view_like(t) {
+            return;
+        }
+        if at >= 0 {
+            if let Some(fi) = self.p.funcs[at].inst {
+                if !self.lib_template(fi.tm) {
+                    var pva = false;
+                    for a in self.p.tys.elems(fi.args) {
+                        if self.p.tys.is_pva(a) {
+                            pva = true;
+                        }
+                    }
+                    if pva {
+                        let tn = self.tname(t);
+                        self.push(Diag.error(span, format("a `box` can't keep ", types.a_code(tn[..]), ": it is or holds a view (plan §38.37, dyn_.rs's gate)")));
+                        return;
+                    }
+                }
+            }
+        }
+        let tn = self.tname(t);
+        self.push(Diag.error(span, format("klc bug: a `box` holds a view: ", tn)));
+    }
+
+    /// The vtable of concrete type `s` for dyn type `dt`: made when new,
+    /// with the slots already called through `dt` filled.
+    fn vtable(var self, s: i64, dt: i64, at: i64, span: Span) -> i64 {
+        let key = IdPair { a: s, b: dt };
+        if let Some(i) = self.dyn_index.get(&key) {
+            return *i;
+        }
+        let n = dynobj.slots(&self.p.tys, dt).len;
+        let names = self.vtable_names(s, dt, Form.Symbol);
+        let id = self.p.vtables.len;
+        var slots: [dyn]Option<hir.SlotFn> = [];
+        for _ in 0..n {
+            slots.push(None);
+        }
+        self.p.vtables.push(hir.Vtable { concrete: s, dt: dt, slots: slots, sym: names.a, sym2: names.b, boxed: false });
+        self.dyn_index.insert(key, id);
+        // The drop slot: the `Drop`s dropping an `s` runs.
+        self.drop_impls(s, span, at);
+        let ks = self.called_of(dt);
+        for k in ks.iter() {
+            self.fill(id, *k, at, span);
+        }
+        id
+    }
+
+    /// A call through dyn type `dt`'s slot `k`: filled in every vtable of
+    /// `dt` (those made later fill it when made).
+    fn call_slot(var self, dt: i64, k: i64, at: i64, span: Span) {
+        var found = false;
+        for c in 0..self.dyn_called.len {
+            if self.dyn_called[c].dt == dt {
+                found = true;
+                for x in self.dyn_called[c].ks.iter() {
+                    if *x == k {
+                        return;
+                    }
+                }
+                self.dyn_called[c].ks.push(k);
+            }
+        }
+        if !found {
+            var ks: [dyn]i64 = [];
+            ks.push(k);
+            self.dyn_called.push(Called { dt: dt, ks: ks });
+        }
+        var ids: [dyn]i64 = [];
+        for i in 0..self.p.vtables.len {
+            if self.p.vtables[i].dt == dt {
+                ids.push(i);
+            }
+        }
+        for id in ids.iter() {
+            self.fill(*id, k, at, span);
+        }
+    }
+
+    /// Fill slot `k` of vtable `id`: the method's function at `Self` = the
+    /// concrete type, as a function value of the trait's method would be.
+    fn fill(var self, id: i64, k: i64, at: i64, span: Span) {
+        if self.p.vtables[id].slots[k].is_some() {
+            return;
+        }
+        let s = self.p.vtables[id].concrete;
+        let dt = self.p.vtables[id].dt;
+        let ss = dynobj.slots(&self.p.tys, dt);
+        if k >= ss.len {
+            return;
+        }
+        let slot = ss[k];
+        var by_value = false;
+        if let Dispatch.Value = slot.kind {
+            by_value = true;
+        }
+        // A view-like type is never behind a box, and a view never calls a
+        // by-value slot: it stays null.
+        if by_value && s != types.STR && self.p.tys.view_like(s) && !self.p.vtables[id].boxed {
+            return;
+        }
+        let t = self.p.tys.inst_trait(slot.inst);
+        if self.p.tys.traits.lang.fn_kind(t).is_some() {
+            let sf = self.fn_slot(s, dt, by_value, at, span);
+            self.p.vtables[id].slots[k] = sf;
+            return;
+        }
+        var targs = vec_of([s][..]);
+        for a in self.p.tys.elems(self.p.tys.inst_args(slot.inst)) {
+            targs.push(a);
+        }
+        let r = self.resolve_method(t, slot.mi, targs[..]);
+        var f: Option<i64> = None;
+        if r.builtin {
+            let name = self.p.tys.traits.defs[t].methods[slot.mi].name.clone();
+            let tl = self.tlist(targs[..]);
+            f = Some(self.builtin_fn(slot.decl, t, name[..], tl));
+        } else if r.args.len == 0 {
+            f = Some(r.f);
+        } else {
+            let al = self.tlist(r.args[..]);
+            f = self.instance(r.f, al, at, span);
+        }
+        let Some(fi) = f else { return };
+        self.p.vtables[id].slots[k] = Some(if by_value { hir.SlotFn.ByValue(fi) } else { hir.SlotFn.Direct(fi) });
+    }
+
+    /// The function in an `Fn` trait's slot for concrete type `s` (`once`:
+    /// `call_once`, by value): a closure's body (or a shim around it), a
+    /// function value's shim, or a forward through a boxed trait object.
+    fn fn_slot(var self, s: i64, dt: i64, once: bool, at: i64, span: Span) -> Option<hir.SlotFn> {
+        if self.p.tys.closure_sig(s).is_some() {
+            if self.tag(s) != Tg.Struct {
+                return None;
+            }
+            let sid = self.p.tys.nodes[s].a;
+            let io = self.p.tys.closure_of(sid).unwrap();
+            let body = self.p.tys.closures[io.tm].body;
+            let captures = self.p.tys.closures[io.tm].captures.len > 0;
+            // `takes`: 0 no parameter, 1 a view of itself, 2 another.
+            var takes = 0;
+            if self.p.funcs[body].params.len > 0 {
+                let p0 = self.p.funcs[body].params[0];
+                let lt = self.p.funcs[body].locals[p0].ty;
+                takes = if self.tag(lt) == Tg.Ptr { 1 } else { 2 };
+            }
+            var inst = body;
+            if io.args != types.NIL {
+                match self.instance(body, io.args, at, span) {
+                    Some(i) => inst = i,
+                    None => return None,
+                }
+            }
+            // The `Drop`s dropping the closure runs (its moved captures).
+            self.drop_impls(s, span, at);
+            if !captures {
+                return Some(hir.SlotFn.NoRecv(inst, once));
+            }
+            if !once {
+                return Some(if takes == 1 { hir.SlotFn.Direct(inst) } else { hir.SlotFn.CopyThen(inst) });
+            }
+            return Some(if takes == 1 { hir.SlotFn.OnceRef(inst) } else { hir.SlotFn.ByValue(inst) });
+        }
+        let g = self.tag(s);
+        if g == Tg.Fn {
+            return Some(if once { hir.SlotFn.FnPtrOnce } else { hir.SlotFn.FnPtr });
+        }
+        if g == Tg.DynPtr && types.view_of(self.p.tys.nodes[s].b) == View.Own {
+            // The inner trait object's slot of the same method.
+            let inner = self.p.tys.nodes[s].a;
+            let islots = dynobj.slots(&self.p.tys, inner);
+            let name = if once { "call_once" } else { "call_mut" };
+            var pick = -1;
+            for i in 0..islots.len {
+                let it = self.p.tys.inst_trait(islots[i].inst);
+                if pick < 0 && self.p.tys.traits.lang.fn_kind(it).is_some() && self.p.tys.traits.defs[it].methods[islots[i].mi].name == name {
+                    pick = i;
+                }
+            }
+            if pick < 0 {
+                for i in 0..islots.len {
+                    let it = self.p.tys.inst_trait(islots[i].inst);
+                    if pick < 0 && self.p.tys.traits.lang.fn_kind(it).is_some() && self.p.tys.traits.defs[it].methods[islots[i].mi].name == "call" {
+                        pick = i;
+                    }
+                }
+            }
+            if pick < 0 {
+                return None;
+            }
+            self.call_slot(inner, pick, at, span);
+            return Some(if once { hir.SlotFn.ForwardOnce(pick) } else { hir.SlotFn.Forward(pick) });
+        }
+        let tn = self.tname(s);
+        self.push(Diag.error(span, format("klc bug: no `Fn` slot for ", tn)));
+        None
+    }
+
+    /// `vtable_names_in`: a vtable's symbol and debug name, the trait
+    /// method instances' with `{vtable}` for the method.
+    fn vtable_names(var self, s: i64, dt: i64, form: Form) -> Pair2 {
+        let own = self.p.tys.nodes[dt].a;
+        let t = self.p.tys.inst_trait(own);
+        let key = self.p.tys.traits.defs[t].name.clone();
+        var module: String = [];
+        var has_module = false;
+        var local: String = [];
+        match text.find_char(key[..], '.') {
+            Some(i) => {
+                let m = key[0..i];
+                if !(m.len > 0 && m[0] == '$') || form == Form.Linkage {
+                    module = format(m);
+                    has_module = true;
+                }
+                local = format(key[i + 1..]);
+            }
+            None => local = key.clone(),
+        }
+        var ty = self.p.tys.type_name(s, form);
+        for a in self.p.tys.elems(self.p.tys.inst_args(own)) {
+            let an = self.p.tys.type_name(a, form);
+            append(&ty, ",", an);
+        }
+        let shown = format(diag.shown_key(key[..]), "<", ty, ">.{vtable}");
+        let sym = if has_module { format("\"kl.", module, "::", local, "<", ty, ">.{vtable}\"") } else { format("\"kl::", local, "<", ty, ">.{vtable}\"") };
+        Pair2 { a: sym, b: shown }
+    }
+
+    /// The call `e` of method `mi` of trait `t` on the trait object type
+    /// `targs[0]` (dyn type `dt`), when the method has a slot: a `DynCall`.
+    fn dyn_forward(var self, e: i64, dt: i64, t: i64, mi: i64, targs: []const i64, at: i64) -> bool {
+        let np = self.p.tys.traits.defs[t].params.len;
+        if targs.len < 1 + np {
+            return false;
+        }
+        let il = self.tlist(targs[1..1 + np]);
+        let inst = self.p.tys.inst(t, il, types.NIL);
+        let ss = dynobj.slots(&self.p.tys, dt);
+        var slot = -1;
+        for i in 0..ss.len {
+            if slot < 0 && self.p.tys.same_trait(ss[i].inst, inst) && ss[i].mi == mi {
+                slot = i;
+            }
+        }
+        if slot < 0 {
+            return false;
+        }
+        let ExprKind.Call(_, _, xs, _) = self.p.hir.exprs[e].kind else { return false };
+        var args = self.items(xs);
+        let span = self.p.hir.exprs[e].span;
+        let ty = self.p.hir.exprs[e].ty;
+        let recv = args[0];
+        var obj = recv;
+        var by_value = false;
+        var want = View.Const;
+        match ss[slot].kind {
+            Dispatch.Value => by_value = true,
+            Dispatch.Mut => want = View.Mut,
+            _ => {}
+        }
+        if !by_value {
+            let Type.DynPtr(_, v) = self.p.tys.ty(targs[0]) else { return false };
+            let val = match self.p.hir.exprs[recv].kind {
+                ExprKind.AddrOf(x) => x,
+                _ => self.ex(ExprKind.Deref(recv), targs[0], span),
+            };
+            let wt = self.p.tys.node(Tg.DynPtr, dt, want as i64, 0);
+            if v == View.Own {
+                obj = self.ex(ExprKind.Retype(val), wt, span);
+            } else {
+                self.p.hir.exprs[val].ty = wt;
+                obj = val;
+            }
+        }
+        var all = vec_of([obj][..]);
+        for i in 1..args.len {
+            all.push(args[i]);
+        }
+        let al = self.list(all[..]);
+        self.p.hir.exprs[e] = Expr { kind: ExprKind.DynCall(ss[slot].decl, slot, al, 0), ty: ty, span: span };
+        self.dyn_nodes(e, at);
+        true
+    }
+
+    /// A closure call through a trait object, the arguments spread
+    /// (`fn_call`'s `DynPtr` arm).
+    fn fn_call_dyn(var self, k: FnKind, st: i64, recv: i64, args: [dyn]i64, ty: i64, span: Span, at: i64) -> i64 {
+        let dt = self.p.tys.nodes[st].a;
+        let v = types.view_of(self.p.tys.nodes[st].b);
+        var name = "call_mut";
+        var obj = recv;
+        if v == View.Own && k == FnKind.Once {
+            name = "call_once";
+        } else if v == View.Own {
+            let r = self.value_of(recv, span);
+            let fk = k == FnKind.Fn;
+            name = if fk { "call" } else { "call_mut" };
+            let wt = self.p.tys.node(Tg.DynPtr, dt, (if fk { View.Const } else { View.Mut }) as i64, 0);
+            obj = self.ex(ExprKind.Retype(r), wt, span);
+        } else {
+            if v == View.Const {
+                name = "call";
+            }
+            obj = if k == FnKind.Once { recv } else { self.value_of(recv, span) };
+        }
+        let ss = dynobj.slots(&self.p.tys, dt);
+        var slot = -1;
+        for i in 0..ss.len {
+            let it = self.p.tys.inst_trait(ss[i].inst);
+            if slot < 0 && self.p.tys.traits.lang.fn_kind(it).is_some() && self.p.tys.traits.defs[it].methods[ss[i].mi].name == name {
+                slot = i;
+            }
+        }
+        if slot < 0 {
+            let tn = self.tname(st);
+            self.push(Diag.error(span, format("klc bug: no `", name, "` slot in `", tn, "`")));
+            return self.ex(ExprKind.Bool(false), ty, span);
+        }
+        var all = vec_of([obj][..]);
+        for a in args.iter() {
+            all.push(*a);
+        }
+        let al = self.list(all[..]);
+        let call = self.ex(ExprKind.DynCall(ss[slot].decl, slot, al, 0), ty, span);
+        self.dyn_nodes(call, at);
+        call
+    }
+
+    /// check.rs `name_dyn_enums`: the `Option`s, `Result`s and tuples of
+    /// trait objects named again with the traits' table.
+    fn name_dyn_enums(var self) {
+        for id in 0..self.p.tys.enums.len {
+            if self.p.tys.enums[id].generic.is_some() && text.find(self.p.tys.enums[id].name[..], "dyn ?").is_some() {
+                let t = self.p.tys.tagged(id);
+                self.p.tys.enums[id].name = self.p.tys.type_name(t, Form.Shown);
+            }
+        }
+        for id in 0..self.p.tys.structs.len {
+            if self.p.tys.structs[id].tuple && text.find(self.p.tys.structs[id].name[..], "dyn ?").is_some() {
+                let t = self.p.tys.struct_ty(id);
+                self.p.tys.structs[id].name = self.p.tys.type_name(t, Form.Shown);
+            }
+        }
+    }
+}
+
+/// Two strings (a vtable's symbol and debug name).
+struct Pair2 {
+    a: String,
+    b: String,
+}
+
+/// mono_dyn.rs `slot_funcs`: the functions a vtable's filled slots name.
+fn slot_funcs(vt: *hir.Vtable) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for s in vt.slots.iter() {
+        match *s {
+            Some(sf) => match sf {
+                hir.SlotFn.Direct(f) => out.push(f),
+                hir.SlotFn.ByValue(f) => out.push(f),
+                hir.SlotFn.CopyThen(f) => out.push(f),
+                hir.SlotFn.NoRecv(f, _) => out.push(f),
+                hir.SlotFn.OnceRef(f) => out.push(f),
+                _ => {}
+            },
+            None => {}
+        }
+    }
+    out
 }

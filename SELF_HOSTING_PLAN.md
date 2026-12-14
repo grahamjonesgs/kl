@@ -1237,6 +1237,259 @@ MAJOR 1. The fixes are on `sh2c2b-fix` (from e93a029), so main can take SH2c2b a
   all forms: 64 comparisons equal, hir 1,107 functions the same, 0 pending wrongly; the ratchet
   at e93a029's klk: 0 new. The full gate at df9f506 is queued under the lock (behind SH2c2b's g5,
   itself still queued): ~/.cache/kl-sh2-tmp/sh2c2bfix/g1/full.log (DONE holds the exit code).
+## 18. SH2c2c as built (2026-12-12)
+
+Built on `sh2c2c` from e93a029 with main 40f01cb merged (021bc5c: klk/pipeline.kl, `klk build`,
+§26's `bridge sh5-admitted`). All in klk (check.kl's last `impl Ck` blocks, names.kl, traits.kl,
+types.kl, pipeline.kl), klc untouched.
+
+- **SH2c2c-1, `admitted` recorded** (SH2c2's exit, SH3e1's built review MAJOR 1): the checker
+  keeps klc's call ids: `generic_args_own` gives the call's id before `infer` (`admit_cid`, carried
+  with `admit_next` to `settle` and `targs_ok`), `last_call`/`take_call` as klc's (assoc_call's
+  generic call, method calls, generic function calls, trait calls, `trait_path_call_with`,
+  `type_trait_call`, `helper_call`, `qualified_call`), `targs_ok_lib` as `targs_ok_at`. `admit_own`
+  records `own`, `admit_value` `own_values` (the function and the type list: lists are hash-consed,
+  so ids compare by value). The bridge copies `Ck.admitted` into the program; pipeline.kl's
+  `admitting` skips a call in `own`/`calls` and a function value in `own_values`.
+- **SH5's "would record" flag** (the SH5 design's Revision 1 check, change 2): `Names.would_oblige`
+  is set where klc pushes a callonly.rs or viewparams.rs obligation, klk pushing none (SH5b's):
+  - `pending_arg` (J: a callable view for an `Fn`-bounded parameter, `()` for one only an `FnOnce`
+    bound's result names; `in_fn_output`, `callable_view`), which also covers `view_pending_j`;
+  - `view_pending` (V-a: a closure-held view, not for a function value nor a projection);
+  - `rule_use`/`rule_obligation` (E's `FromIterator` rules met by a bound): `Names.rule_uses` on
+    the hits of `listen_begin`/`listen_end` around `arg_bounds_in`, `check_bounds`' projection and
+    `where` bounds (not in `collect_option`/`collect_result`: `rule_template`) and traits.kl's
+    associated type bound;
+  - `collect_obligation`: `collect` with views still pends (c, and d: collect.rs is SH2d's); its
+    port sets the flag there (a note at the site).
+
+  `klk build` refuses a program with the flag as **`bridge sh5-obligations`** (pipeline.kl, beside
+  `sh5-f8`). `klk check` doesn't pend on it here: tags.py has no SH5b step, so the oracle would count
+  every such function as pending wrongly; its use in `klk check` is SH5's. With J's and V-a's
+  obligations accepted, `targs_ok` follows klc's order (E's rules' functions, J, V-a, `slice_str`,
+  the admissions, U's refusal).
+- **SH2c2c-2, R1's admissions:**
+  - `admit_param` for klc's library callees: the audited set (plainargs.rs `SET`, as `lt2_set`'s
+    "identity|params" rows) and `identity` (`lt2_identity`: a library `impl`'s function as "TRAIT
+    for HEAD::m" through its `trait_fn`), `admit_ctx`'s identities (the resolved `impl` function
+    when it overrides and is the set's), R6 (`lt2_drop_code`: a type parameter runs none), the
+    record in `admitted.calls`; R3′ on an admitted call's result (`admitted_result_ok`:
+    `hidden_owner`, `str_collect` for a `[dyn]str`), outlined as `admitted_after`;
+  - `slice_str` (JD36, LT-S rule 8) for `truncate`/`rotate_in`; `lib_callee` around U's refusal for
+    a library callee (LT3b's help);
+  - an implicit call's (`implicit_call_ok`): `admit_live` with all its type arguments (`admit_all`,
+    `Self` first) and its id;
+  - a view struct's `Self` (VB15): `admit_vs_self`, `admit_impl_args`' admission of the resolved
+    `impl` function's parameters as `Self` binds them (`impl_over_params`), a program's `impl`
+    through `admit_own`.
+- **SH2c2c-2, the rest:** `trait_fn_unmet` and `bare_generic_self_ok` with `generic_trait_cands`
+  (`S.<T>.eq(...)`, `S.<Q>.clone`, `Self.clone` in `impl<T> S<T>`; the value forms outlined as
+  `unmet_value`); a qualified path with fields after the constant (`<P as Bounded>.MIN.x`:
+  `qualified_split` gives the constant's index, the fields are klc's synthetic field accesses with
+  its spans); `S.<A>.m(...)` where `S` names no type, trait or function (a missing module's
+  mutants: the value's error); an `impl`'s unmet bound in `arg_bounds` and `inst_unmet` (klk's
+  `why_text` already gives `impl_bound_text`).
+- **SH2c2c-4 to -10** (after the SH2c2b-fix merge; each step lowers the pending baseline):
+  klc's `missing_bound` for `clone`, `assert_eq`/`assert_ne`, `print`/`format` and `append` to a
+  String on a type parameter (through `require`/`printable_top`), and `clone`'s "it isn't `Clone`"
+  with an `impl`'s unmet bound (-4, -5); a number type's trait constant or function
+  (`i64.ZERO`, `f64.zero`: `number_has`, then `assoc_const` and `type_trait_value`, -6); a generic
+  literal given a writable view meets U's refusal through `type_arg_ok`, as klc's (-7); types.rs's
+  `own_where_note` over names' `own_wheres` in `require`, `where_unmet`, `arg_bounds` (with
+  `hidden_prelude_note`; `bound_text_later` removed), `inst_unmet` and a struct's missing method
+  (-8, -9); `inst_unmet`'s projection binding ("`I.Item` isn't known to be ...", -9); `for`'s
+  by-value message on a type parameter without `Copy` ("may own memory", `bound_fix`'s help, -10).
+  The SH2c2b review's MINOR 1 items are done but `same_param_of`/`generic_head` (kept).
+- **Decisions for Graham** (decided by Claude, for Graham to review):
+  - (superseded by SH2c2c-16 and -17, below: LT2w's W tier and R9's positions were left pending
+    c here at first);
+  - `exempt` (klc's debug-only record) isn't kept; R3′ isn't applied to an implicit call's result
+    (the set's operators give `bool`, `Ordering`, `Option<Ordering>`);
+  - (superseded by SH2c2c-17: a plain view with no admission context meets U's refusal, as klc's);
+  - **for the SH3 builder:** pipeline.kl's `admitting` refuses calls klc exempts without a record
+    (`exempt` is klc's debug-only set): `vs_self`'s (VB15; tests/run/lt2_w27_ne_ord_max_viewstruct.kl,
+    `Self.cmp` in a view struct's own `impl`: klc's `admitted` is `calls [2, 3]`, its `max` and
+    `clamp`) and `slice_str`'s (JD36, LT-S rule 8: `truncate`/`rotate_in` at `str`,
+    tests/run/lt2x_a15_insert_truncate_clear.kl and lt2x_a28_str_read_out_and_kept.kl, which pended
+    c before SH2c2c-2); J's and V-a's are `sh5-obligations` anyway. The scan needs those exemptions,
+    or the checker a record of them (a decision for the SH3 builder: klk's `admitted` matches klc's).
+- **Left** (the tracing build at 05178ea, SH2c2c-10, over the gate's 20,720 inputs: 65 functions
+  pending c, from 314 at g4, 298 after SH2c2c-1 and 86 after -2): LT2w's W tier at a library
+  callee (16); `collect` and its kin given views (13, collect.rs: SH2d's); `inst_unmet`'s `Fn`
+  bound text with a closure's kind (8); the generic types' forms left in `type_base` and
+  `path_pend` (`S.<A>.f` with the type's own generic functions, a generic enum's variants and
+  `from_int`, `Self.f` of a trait: 7 + 3 + 1 + 1, 4 + 1); a qualified path's method after the
+  constant and `assoc_trait_call`'s (2); R9's positions at an admitted call (2); a range of a type
+  parameter (2); singles (`require` of a parameter's `Debug` in a built-in method, a generic
+  `impl`'s `Self.V` pattern, the `Formatter` sites). `BUILT` stayed `'b2'`; all of these are
+  taken by SH2c2c-13 to -17 (below), and `BUILT` is `'c'` at SH2c2c-18.
+- **Checks** (each step): one.py on every gate input whose function pended at the sites the step
+  took (finally all 107 inputs pending c at SH2c2c-1's tally: 0 bad; the one pre-existing mismatch,
+  tests_fail_op_views_kl_i6_t98's `add_assign` pending d against tags b2/c, is in g1's mutants, not
+  in g4's); the quick runs over tests/run, tests/fail and every review's probes (no crash, no
+  difference); the chain inputs on 64 MB; `klc test klk/main.kl` 22 passed; `stages.py build` over
+  tests/run's lt2*, j*, va*, e_*, vb* (292: 34 byte-identical, 0 differ, 0 failed). Frames: `expr`
+  184, `expr_rest` 2,712, `call` 1,736, `infer` 1,416, `targs_ok` 1,224, `generic_args_own` 744,
+  `field` 2,360 B (`admitted_after`, `unmet_value` outlined). SH2c2c-4 to -10, each: one.py on the
+  gate inputs that pended at the sites taken (0 bad) and on small probes of the messages (equal);
+  the quick runs (no crash, no difference); the ratchet (0 new); the chain inputs on 64 MB; at -10
+  `klc test klk/main.kl` 22 passed. Frames at -10: `field` 2,536 B (-6's number-type path), the
+  rest as above but `targs_ok` 1,272 B.
+- **The pending ratchet** (SH2c2b-fix, merged into sh2c2c): against e93a029's baseline, SH2c2c's
+  klk has 0 functions newly pending c, and 34 fewer (86 → 52 over the judged inputs). Six inputs have
+  one more function pending d, each moved from c to d (J's and V-a's pends in klc's order:
+  closures_recursion `deeper`; the `main` of lt2_s19_for_over_instance_static, lt3b_m1_own_iter_dyn,
+  lt3b_m9_other_param, op_views (its `convert` is checked now) and tests/run/lt2_w23_sum_own_iter).
+  The hir form's tags gate these moves. The baseline was rewritten at 55f7b83: c 52, d 11,393. The
+  review's probes (edge/sh2c2b_*, tests/fail/sh2c2b_pip) are equal at 55f7b83 in all forms; 2 of
+  their functions still pend c.
+  Lowered at each step since: c 34, d 11,393 at 05178ea. After merging SH2c2b-fix-3 (readable
+  keys, the `{error}`-receiver fix), it was rewritten at the merge with the same counts.
+- **The oracle:** the full gate was queued under the lock at 17:52 behind other sweeps; its klk was
+  replaced with each step's while it waited, and is the SH2c2b-fix-3 merge's (HEAD file):
+  ~/.cache/kl-sh2-tmp/sh2c2c/g1/full.log (DONE holds the exit code).
+
+### SH2c2c, the rest (2026-12-14)
+
+- **Main d1669b5 merged** (8f588eb: SH2c2a+b, SH3e1/e2, KF3). The oracle's klc is from now on
+  main 4051083's (~/.cache/kl-batch-tmp/klc-main-4051083). pipeline.kl's `admitting` skips the
+  recorded admissions and `Ck.exempt_calls` (VB15's `Self`, J's pending argument, JD36's `str`,
+  filled by the checker at SH2c2c-13), as SH3e2-8 asked.
+- **SH2c2c-12, KF3-2 mirrored:** `type_args_value` gives check.rs's `only_called` error for a
+  generic `unsafe` or `extern` function given its type arguments as a value.
+- **SH2c2c-13 to -17, the last c pends** (the tracing build's 77 sites over the gate's inputs, each
+  checked with one.py on every input that pended there: 0 bad):
+  - -13: `Ck.exempt_calls`; a `Result`'s `Debug` requirement (`require`); `Self.V` in a generic
+    enum's `impl`; `formatter_value` and `formatter_operand`'s messages;
+  - -14: check.rs's `Field` arms on a type's name (`type_name_field`, `method_value`,
+    `assoc_self`, `has_trait_fn`, `assoc_args_error`, `bare_generic_trait_value`); `for` over a
+    range of a type parameter; an unseen trait's method; `Self.X` of a type that isn't generic;
+  - -15: `call`'s enum and struct arms (`lookup_type_name`; `path_pend` is gone);
+    `assoc_call`'s trait part (`assoc_trait_call`, `bare_generic_trait_call`); `arg_bounds_in`'s
+    `Fn` bound text and a closure of a weaker kind;
+  - -16: LT2w's W tier at a library callee (`admit_checked`: W1, W1's depth, W3, `w_ok` with
+    plainargs.rs's `W_SET`, `w_source`, `w_item`; `admitted.w_calls` recorded) and R9's
+    positions at an admitted call (`r9_args`; `admitted.closure_structs` recorded);
+  - -17: `collect`/`partition`/`unzip` given views go the trait method's way (R1's admission,
+    R3′, SH5's `would_oblige` through `collect_would_oblige`); collect.rs's refusals there
+    (`collect_untyped`, `collect_target_ok`'s "can't build") pend d: SH2d ports collect.rs
+    (decided by Claude, for Graham to review: the merge with SH2d takes SH2d's `collect_ok` and
+    keeps the views path); the W tier on an admitted call's result (`admitted_result_ok`: W1's
+    depth, W3 with `writable_in_owner` giving the owner); a qualified constant's method
+    (`<T as Tr>.C.f(...)`: klc's synthetic callee and its span, `Ck.q_callee`); `Self { }`
+    outside a generic `impl`, `clone`'s `BoundInst` (klc doesn't refuse it), `f.write`'s missing
+    bound, U's refusal for a plain view with no admission context: as klc's. Where klc's text
+    names a library function by `shown_j` (a `$` name), klk pends d (SH2d2's `shown_j`).
+- **SH2c2c-18:** hirform's `BUILT = 'c'`; the pending baseline rewritten at 594d37d: **c 0**,
+  d 11,471 over 3,463 judged inputs (11,393 before: the KF3 inputs' and the moved c's).
+  Over all the gate's 21,412 inputs the tracing count of the programs' own functions pending c is 0.
+- **Checks at -17:** the quick runs over tests/run, tests/fail and every review's probes (no
+  crash, no difference); the ratchet; the chain inputs on 64 MB (all 0); frames `expr` 136,
+  `expr_rest` 2,712, `call` 904, `infer` 1,416, `field` 2,408, `targs_ok` 1,128 B; at -18
+  `klc test klk/main.kl` 22 passed (`klc fmt --check klk` flags check.kl, as it does at the merge
+  8f588eb: not this step's).
+- **SH2d1's mutants A and C at `BUILT = 'c'`** (§17 on `sh2d`, the SH2d1 review's MAJOR 1): run
+  on a scratch merge of `sh2c2c` 594d37d and `sh2d` 43d88b5 (9 conflicts in check.kl, resolved:
+  both `CkOutlined` sets, SH2d's `closure_bound` at the `Closure` arms, its `callable`/
+  `call_callable` with SH2c2c's `q_callee` span, its `collect_ok` with SH2c2c's views path), the
+  mutants as the review's mkmut3.py, the quick hir runs:
+  - tests/run (9,152 functions) and tests/fail (6,916): **neither mutant differs** from the
+    unmutated merge; with closures that hold views now admitted, tests/ still has no closure that
+    tells them apart (nothing in tests/ captures a 9–16-byte `let`, or writes through a capture
+    whose kind a bound then checks);
+  - the edge files (edge.py's `SH2D1_REVIEW`, the review's probes): **both fail**: A on
+    sh2d1_caps `pair_copy` (2 functions differ), and **C now on sh2d1_viewkind** (`need_fn` given a
+    view closure that writes through its capture: compared at `BUILT = 'c'`, pending c before);
+  - the merge has one function pending c, `pends` in edge sh2d1_numbering: SH2d's `$slice.sort`
+    of `str` elements (JD36's exemption, `lts_elem`) pends c in its `sort` path, which at
+    `BUILT = 'c'` fails "not a later step". **For SH2d's merge:** port it (or pend it d) before
+    merging after SH2c2c.
+- **The gate at -19** (g2, ~/.cache/kl-sh2-tmp/sh2c2c/g2/full.log; klc main 4051083's;
+  `--coverage-exit`, all forms, 14,280 mutants): 58,602 comparisons; tokens, ast, modules, merged
+  and sigs equal but edge.KNOWN's printer entries; ratchet c 0, d 11,471, 0 new; hir 8,672 inputs,
+  **4 differ**: three are the SH2d2 review's probes, written on this machine during the run's
+  queue (~/.cache/kl-sh2d2-review/probes: `collect`/`partition` with a wrong argument count and
+  IB17's note pending d against tags c, as main's klk does; `nth_back` on an iterator that isn't
+  `DoubleEndedIterator`, where klk gave the struct's "no method" since SH2c2c's lang candidates
+  reach it); the fourth is the mutant tests_fail_lts_dyn_param_free_kl_i0_t89 (a global pending
+  SH4b against no tags), main's, recorded in §17 on `sh2d`.
+- **SH2c2c-20** (the three probes): IB17's note and help in `call_value` (check.rs's, no
+  `shown_j`); `nth_back`/`rfind`/`rfold` on an iterator pend d (collect.rs's `not_double_ended`,
+  SH2d2's; `rev`/`next_back` were in `D_METHODS` already); `collect`/`partition`/`unzip` without
+  views and with a wrong argument count go the trait method's way (klc checks the count first).
+  All the SH2d2 review's probes are then equal; the quick runs, the ratchet (0 new) and the chain
+  inputs as at -17. **For SH2d's merge:** these three sites are SH2d2's too; take SH2d's.
+- **The gate at -20** (g3, ~/.cache/kl-sh2-tmp/sh2c2c/g3/full.log, klk 7cdc1ae; the same run):
+  58,606 comparisons; tokens 7,862, ast 22,142, modules 5,628, merged 5,628, sigs 8,673 inputs,
+  all equal (edge.KNOWN's 11 printer entries as recorded); hir 8,673 inputs, 8,672 equal,
+  **1 differs**: the mutant tests_fail_lts_dyn_param_free_kl_i0_t89 (main's, above; exit status 1
+  for it alone). hir items 813,736 functions the same, **0 differ, 0 pending wrongly**; pending
+  SH4b 1,476, **c 0**, d 92,260; 4,169 diagnostics compared, 0 differ; sigs items 898,024
+  functions, 374 pending; message sites none missing. Ratchet: own functions pending c 0, d
+  11,471 over 3,463 inputs, 0 new.
+
+### SH2c2c's built review (2026-12-14)
+
+~/.cache/kl-sh2c2c-review/review.md: BLOCKER 0, MAJOR 0, MINOR 5, NIT 3; **approve for merge**
+(its gate: hir 8,682 of 8,683 equal, the t89 mutant main's; 0 pending wrongly; `admitted` equal at
+hook B in all 175 programs where both reach it; 17 mutants, 10 killed, the rest named below).
+
+- **NITs 1 and 2** fixed at SH2c2c-23: `admitted_result_ok`'s doc comment (W1's depth and W3 are
+  ported) and `type_args_value`'s doc comment back above its function (KF3-2 had put
+  `only_called` between them).
+- **NIT 3:** `klk build` accepts a superset of what klc accepts until SH2d and SH5, now visibly:
+  4 programs that d1669b5's klk refused (`bridge sh5-admitted`) build where klc refuses later, at
+  its borrow and instance checks: lt2_s35_ord_max_outlives_text, r08b_max_user_iter,
+  r11b_global_fn_value_ret and v2n_iter_adapter_user (stages.py "klc refuses, klk builds (checks
+  not ported)").
+- **For SH2d (its builder applies these; decided by Claude, for Graham to review):**
+  - **MINOR 1:** a call of an `Fn`-bounded value with the wrong argument count
+    (`s.f(1, 2)`, `<T as Tr<F>>.C.f(1, 2)`) pends d in `call_value` where klc's error is a c site
+    (check.rs 7569): "pending wrongly" at `BUILT = 'c'`, outside the corpus. SH2d's
+    `call_callable` fixes it; the review's two files (~/.cache/kl-sh2c2c-review/for-sh2d/
+    sh2c2c_fn_field_count.kl, sh2c2c_qconst_callable.kl) go to SH2d's probes, not sh2c2c's.
+  - **MINOR 3:** the mutants no input kills at this step, C (W3's owner through a generic
+    argument or a tuple), E (`collect_would_oblige`), J (`str_collect`), K (R9's
+    `closure_structs`) and M (the `$` pend), are reached first by SH2d's paths; SH2d's built review
+    reruns them (the review's scripts/mkmut.py) with the inputs the review names (a `partition` of
+    an `IterMut`, `collect` of a closure-held view, `split(' ').collect()` and an R9 closure struct
+    compared at hook B). I is equivalent in practice; N is MINOR 2's.
+  - **MINOR 4:** pipeline.kl's `admitting` still refuses calls klc accepts without a record
+    (`pending_arg`'s `()`, closure calls' view arguments, the sort's `slice_str`): record those
+    exemptions in `exempt_calls` where the checker makes them, or narrow the scan to plainargs.rs's
+    call forms.
+  - **The merge (review §7):** 10 conflict hunks in check.kl (`CkOutlined` and its literal twice)
+    and 2 in pend_baseline.txt (regenerate it). `CkOutlined` keeps both sides' fields; `printable`
+    and `f.write` keep sh2c2c's `missing_bound` and take SH2d's `closure_bound`; `clone_call`
+    keeps sh2c2c's `ImplBound`/`BoundInst` arms and SH2d's `Closure(_) => {}`; `call_value` takes
+    SH2d's `callable`/`call_callable` with `q_callee`'s span and name; `collect` keeps
+    `views_collect` and takes SH2d's `collect_ok`; the IB17 note either. In `slice_method` drop the
+    `pend_args("c")` for `elem == STR || lts_elem(elem)` and set `slice_str` around
+    `generic_args` for `elem == STR` only (sorts.rs 106), passing the call's id as `targs_ok_at`
+    expects so it reaches `exempt_calls`; then sh2d1_numbering and for-sh2d/sh2c2c_sort_str.kl
+    are equal. And SH2d1's mutants A and C: move sh2d1_caps's `pair_copy` and sh2d1_viewkind's case
+    into tests/run and tests/fail so the corpus carries them.
+- **Scheduled (decided by Claude, for Graham to review):**
+  - **MINOR 2 (no gate form compares `admitted`):** SH5a0, as part of stages.py's views form
+    (the records at hook B; the SH5 design's §2.2), with a baseline of `bridge sh5-admitted`
+    refusals that fails on a new one; inputs: the 175 programs both reach B with, plus the
+    review's probes sh2c2c_admitted.kl and sh2c2c_wadm.kl. Until then `admitted`'s equality rests
+    on the builder's runs and this review; fail closed keeps a lost record safe.
+  - **MINOR 5 (`shown_j`):** SH2d2, with its `$` paths. The deferral is honest only because every
+    `$` name reaches `admitted_result_ok` from a d-tagged function today.
+- **Main 474d7fe merged** (SH4b1+2; 6271376, no conflicts; check.kl untouched by it). Gates on the
+  merged head (klc-main-4051083):
+  - the full oracle, `--coverage-exit` under the lock (g4, ~/.cache/kl-sh2-tmp/sh2c2c/g4/full.log):
+    58,706 comparisons; tokens 7,887, ast 22,167, modules 5,628, merged 5,628, sigs 8,698 inputs,
+    all equal (edge.KNOWN's printer entries as recorded); hir 8,698 inputs, 8,697 equal, 1 differs,
+    the t89 mutant (main's); hir items 816,407 the same, 0 differ, **0 pending wrongly**, pending
+    SH4b 1,511, c 0, d 92,716; 4,236 diagnostics compared, 0 differ; message sites none missing;
+    ratchet c 0, d 11,471, 0 new;
+  - a 1-in-16 `stages.py build --exe --bparts` sample: 317 programs × targets, IR 111 identical,
+    executables 108 identical, 0 differ, B parts 0 differ, klk failed 0; "klc refuses, klk builds"
+    23 (NIT 3's);
+  - `stages.py keepgoing`: 4 runs, 0 wrong (klk/main.kl: check d 460, reached d 223, lower sh4b 1);
+  - `klc test klk/main.kl`: 23 passed.
 
 ## 19. SH2d1 as built (2026-12-12)
 
@@ -2596,3 +2849,159 @@ IR or executables. Branch `sh3e2-fix` from 28f9687.
   - `include_str` in place of the pin;
   - the process library's `env`/`spawn` (§1h item 47, renumbered from 45 at the SH2c2b merge);
   - the board run of klk build (the board's clang, the bare-metal kit).
+
+## 28. SH4b1 as built: the machine's lowering (2026-12-14)
+
+Branch `sh4b`, from main d1669b5. klk only; klc untouched. The design is
+~/.cache/kl-sh4-tmp/sh4-design.md Part 2 and its Revision 1 (§2.4 row SH4b1). This step gates on
+klc's D dumps alone (the checker still refuses these programs as `check SH4b`).
+
+- **klk/machine.kl** (new, ~240 lines): lower.rs's `handler_body_name`, `every_dispatcher` (both
+  forms: bare metal's `@kl_irq_body_0` counting ticks, and the hosted tables for
+  `kl_every_start_several`), `trampoline` (the `module asm` lines), the trampolines' declarations and
+  `@llvm.used` (`trampolines`), and `start_handlers`. Debug information stays SH3f's.
+- **lower.kl:**
+  - handler bodies: `function` names a handler's function by `handler_body_name`, not internal,
+    and writes a level-triggered source's acknowledge (a whole `reg_store`) before the body;
+  - `lower` writes the trampolines after the globals, the dispatcher after the functions, and
+    `start_handlers` in `@main`'s entry; `pending main` and `pending F sh4b-handler` are gone;
+  - the expression arms: `RegRead`, `RegWrite`, `RegCompound` (`ex_reg`, then `reg_emit`),
+    `RegWait` (`reg_wait`), `WaitShared` and `WaitPoll`, `IrqDisable` and `IrqRestore` (`critical`),
+    `Atomic` (`ex_atomic`, then `atomic_emit`, `atomic_cas`, `atomic_bool_nand`), intrinsic calls
+    (`intrinsic`, then `intrinsic_emit`), and `diverging`'s operands for these nodes;
+  - `mmio_load`, `mmio_store`, `reg_value`, `reg_store`, `reg_base`, `shadow_lock`/`unlock`,
+    `as_i64`, `int_bits` and `reg_name_const`, as lower.rs has them;
+  - `lower` takes the mmio mode (`klk stage lower` from the dump's header, `klk build` from
+    `--mmio` or the target's default).
+- **Decisions (decided by Claude, for Graham to review):**
+  - **B1, the mmio mode at bare metal is `direct` by target.** klc's raw dump header prints `mmio
+    mock` for `Mmio::Direct` (dump_hir.rs prints only linux or mock), so `lower` takes `direct` from
+    `--target klausscpu-none` and ignores the header there. klk build already refuses `--mmio` at bare
+    metal, as klc does.
+  - **B2, a `-> !` intrinsic is called as a function, as klc does** (`expr_inner`'s never-returning
+    call arm has no intrinsic case). lib/cpu.kl and lib/atomic.kl declare none, so this is never
+    reached.
+  - **B3, stages.py: a pending handler excuses its body's symbol.** A handler is now lowered, so it
+    pends only for another step's reason (a `dyn` in an `every` body: tests/run/dyn_every.kl). Its
+    body's symbol (`@kl_irq_body_N[.K]` or `@kl_every_body[.K]`, from the dump's `handler` lines and
+    target, `dump_info`'s `bodies`) is then excused, both where klk's trampolines, `@llvm.used` or
+    `@main` use it and where klc defines it.
+  - **B4, frames.** The checker's path (frames.py's `PATH`) is unchanged, since check.kl is
+    untouched. On the lowering's recursion, `ex_call` grew from 248 to 280 B. That is one `Val`
+    temporary for the intrinsic call made through `Outlined`; calling `intrinsic` directly cost 440 B,
+    because LLVM inlined its argument loop. The new nodes' entry frames are on the path only at those
+    nodes: `ex_wait` 552, `ex_reg` 160, `ex_atomic` 360 and `ex_irq` 264 B. Their emission is outlined:
+    `reg_emit` 888, `atomic_emit` 3,544, `intrinsic_emit` 2,200 and `reg_wait` 2,136 B, which are
+    leaves except `reg_wait`, whose `else` block recurses.
+- **Left as they were (later steps'):** `dumphir.kl`'s `?` for `Atomic` and the bridge's
+  `unported_irq` (SH4b4/5); `pending … sh4b-dyn`, `shim` and `helper` (SH4b2).
+- **Gates** (klc-main-4051083):
+  - `stages.py lower`, targeted runs on SH4b1's binary, 0 differ in each:
+    - tests/hw: 34 compared, 32 byte-identical;
+    - the 104 machine-using programs of tests/run and examples: 96 of 101;
+    - stage-edge: 35 of 40.
+    The rest pended only as sh4b-dyn.
+  - The full run (corpus and guide) was made after SH4b2, on its binary, so it covers both steps
+    (§29). The reg, wait, atomic, critical, intrinsic and handler pendings and `pending main` are 0
+    there.
+  - `stages.py build --exe` at tests/hw: 58 of 62 are still refused by the checker (check SH4b 55,
+    check d 3). The 4 that build are identical as IR and as executables, so the machine's bare-metal
+    output is gated by the lower gate's byte identity.
+  - In a 1-in-16 build sample, the 2 programs that `lower sh4b` refused at main now build
+    byte-identical (IR 106 → 108, executables 105). 0 differ, and "klc refuses, klk builds" stays at 22.
+  - `klc test klk/main.kl`: 23 passed.
+
+## 29. SH4b2 as built: `dyn` in mono and lowering (2026-12-14)
+
+Same branch `sh4b`, after SH4b1. klk only; klc untouched. The design is §2.4 row SH4b2. Like SH4b1,
+it gates on klc's C and D dumps alone; the checker still refuses `dyn` programs (SH4b3).
+
+- **klk/dynobj.kl** (new): dynobj.rs's `Slot`, `slots` and `slot_map`. They are the parts mono and
+  the lowering read. The rest of dynobj.rs is the checker's, SH4b3.
+- **mono.kl** (mono_dyn.rs; mono_traits.rs's `dyn_forward` and `fn_call`'s `DynPtr` arm; check.rs's
+  `name_dyn_enums`):
+  - `dyn_nodes`, which runs after `helper_impls` on each node, as klc does;
+  - `no_view_boxed` (invariant 3), with lt2u.rs `lib_template` and plainargs.rs `identity`'s library
+    test;
+  - `vtable`, `call_slot`, `fill`, `fn_slot` and `vtable_names`;
+  - `dyn_forward` and `fn_call_dyn`;
+  - the printed trait object's slot in `helper_impls`;
+  - `name_dyn_enums` after `instantiate`;
+  - `reached`'s vtable roots (`slot_funcs`);
+  - the vtables' part of `unique_symbols` (`vtable_symbols`).
+  - `pending program sh4b-dyn` is gone.
+- **lower.kl** (lower/dyn_.rs, print.rs's `print_dyn` and `dyn_fmt_slot`, the `vt_todo` drain):
+  - `unsize` and `dyn_call`, both outlined;
+  - `vtable_ref`, `vtable_def`, `shim`, `slot_filled` and `print_dyn`;
+  - klc's internal errors (`bugs`), printed with exit 70.
+  - `pending shim`, `pending helper … sh4b-dyn` and `pending F sh4b-dyn` are gone. No `pending` of
+    any kind is left in the lowering.
+- **Kl limits met:** no `|` binding (§1h 24, `Forward`/`ForwardOnce`), `null` as a name (§1h 40),
+  and a struct literal's address (`&IdPair { … }`, which must be bound first). All were known; none
+  is new.
+- **Frames:** the checker's are unchanged. In the lowering, `ex_unsize` is 160 B, and `unsize` (728)
+  and `dyn_call` (1,816) are reached through `Outlined`. `dyn_call` recurses through its arguments,
+  so a chain of `dyn` calls nested in arguments holds 1,816 B per level. Mono's walk is iterative.
+- **stages.py mono:** mono_dyn.rs's `a \`box\` can't keep` (no note) is mono's own message now
+  (`mono_msg`). lt2u.rs's message of the same words, which notes where an admitted instance is made,
+  stays a later step's (SH5). The full run found 4 differences in tests/fail's lt2 box probes before
+  this; the targeted rerun of the 7 box probes shows 0 differ.
+- **Gates** (klc-main-4051083, the full runs under the lock, corpus and guide, unscrambled and
+  seeds 1,2):
+  - `stages.py lower`: 6,183 programs × targets, 4,283 compared, **4,283 byte-identical, 0 differ,
+    0 pending of any kind**, 163,269 functions lowered. (§23 had 928 functions, 126 mains, 143 shims
+    and 12 helpers pending.) The 1 klc build failure is tests/fail/lib_baremetal.kl, which klc
+    refuses (`--lib` at bare metal).
+  - `stages.py mono`: 6,180 programs × targets, ok 4,426, D equal 4,306. The 4 differences were the
+    box probes above, now 0. No `pending program sh4b-dyn` is left; there were 245 jobs.
+  - Targeted runs: all 77 `dyn` programs of tests/run, tests/hw and examples, lower 76/76 identical
+    and mono 76 ok; stage-edge and tests/hw, mono 82 ok and lower 74/74 identical.
+  - A 1-in-16 `build --exe --bparts` sample: 108 IR identical and 105 executables identical, 0
+    differ. The checker still refuses `dyn` programs (SH4b3).
+  - `klc test klk/main.kl`: 23 passed.
+
+### sh4b-fix: the SH4b1+2 built review (2026-12-14)
+
+The review (~/.cache/kl-sh4b12-review/review.md): BLOCKER 0, MAJOR 1, MINOR 3, NIT 1; approve after
+MAJOR 1. Branch `sh4b-fix` from 99e7568; klk/lower.kl, pipeline.kl, main.kl, tools/stages.py and
+stage-edge; check.kl unchanged (no hir oracle run).
+
+- **MAJOR 1 (stand-ins lowered as cpu intrinsics):** the reviewer's preferred fix. The pipeline gives
+  `lower.lower` the bridge's stand-ins by function id (`pend_ids`, an instance through `inst.tm`);
+  `Lw.is_stand_in` is tested before anything else where a function is reached: `ex_call` and
+  `ex_never` (before the extern and intrinsic routing) and a `FuncRef` pend the function
+  (`pending("reached")`); a constant's `FuncRef` and a vtable slot whose target is a stand-in
+  (`Direct`, `ByValue`, `CopyThen`, `NoRecv`, `OnceRef`: no shim made) say `pending ... reached`
+  and give `null`; the module loop says `pending F<id> reached` for each reached stand-in instead of
+  skipping it as `Intrinsic`. `klk stage lower` (from a dump) has none. The trait stubs (check.kl's
+  `stub`, `Intrinsic` as klc's) are not stand-ins and are untouched.
+  - **The keep-going gate, `stages.py keepgoing --klk K`:** `klk build --keep-going --emit-ll` on
+    klk/main.kl (x86_64-linux) and stage-edge/sh4b_kg_standin.kl (all three targets: pending
+    callees `wait(Pair)`, `delay(i64)`, `stop(Pair) -> !`, `wait` as a fn value, an `impl`'s method
+    in a vtable) must exit 3 with a `lower` count, write no IR and never fail inside klk. Fixed klk:
+    4 runs, 0 wrong (klk/main.kl: `check d (438), reached d (212), lower sh4b (1)`, main's counts
+    plus the lowering's). 99e7568's klk: 4 wrong, each exit 70 ("an aggregate used as a scalar").
+- **MINORs 1 and 2:** the review's probes are stage-edge files at their targets:
+  sh4b_m1_irq_many (`// targets: baremetal`), sh4b_m2_wait_atomic, sh4b_d1_slots, sh4b_d2_closures,
+  sh4b_d5_dyn_names and the module sh4b_d6_vt_collide/ (19 jobs). `stages.py lower` and `mono` given
+  files now run them at their targets (`jobs_of`, as `build`'s), not x86_64-linux alone.
+- **MINOR 3 (2.4 KB of stack per `dyn` receiver link):** answered by SH4-3's in-process stack raise
+  (branch `sh4`); not changed here.
+- **NIT 1:** `cache_op` moved above `const_int`'s doc comment.
+- **Gates** (klc-main-4051083):
+  - targeted `stages.py lower` on tests/hw, the dyn- and machine-using programs of tests/run and
+    examples, and all of stage-edge (668 files, 1,869 programs × targets): 1,839 compared,
+    **1,839 byte-identical, 0 differ, 0 pending**, 26,876 functions lowered;
+  - `stages.py mono` on the same: ok 1,863, **differ 0**, C not reached 6; D equal 1,839;
+  - a 1-in-16 `build --exe --bparts` sample: 317 programs × targets, IR 107 identical, executables
+    104 identical, B parts 0 differ, klk failed 0; "klc refuses, klk builds" 22 as before;
+  - `stages.py keepgoing`: 4 runs, 0 wrong;
+  - `klc test klk/main.kl`: 23 passed. (`klc fmt --check klk` lists check.kl, unchanged here.)
+- **The fix check's MINOR (the probe's paths pended one another):** sh4b_kg_standin's `main` took
+  `wait` as a value first, which pended `main` before its calls were lowered, so the probe passed
+  without `ex_call`'s check. Each path now has a caller of its own reached from `main`
+  (`call_aggregate`, `call_scalar`, `call_never`, `as_value`, `through_dyn`). Scratch builds: without
+  `ex_call`'s check the probe fails at all three targets (exit 70) and klk/main.kl too; without
+  `ex_never`'s or the `FuncRef`'s check it still passes, since those paths only leave an undefined
+  symbol in IR that is never written (the review's paths 3 and 4). The probe's lower and mono jobs:
+  3 byte-identical, mono ok 3, D equal 3; `stages.py keepgoing` 4 runs, 0 wrong.

@@ -519,6 +519,18 @@ SH2D2_REVIEW = {
 }
 FILES.update(SH2D2_REVIEW)
 
+# The SH2c2c built review's three files for SH2d (its MINOR 1 and section 7):
+# an `Fn`-bounded value's call with the wrong argument count (a field, a
+# parameter, `<T as Tr<F>>.C.f`: klc's count error is a c site, which klk
+# pended d before `call_callable`), and `sort` of `str`, of a view-holding
+# struct and of an array (sorts.rs's `slice_str`).
+SH2C2C_FOR_SH2D = {
+    'sh2c2c_fn_field_count.kl': '// SH2c2c review (for SH2d): a call of an Fn-bounded field with the wrong count; klc reports the count (check.rs, c), klk at ff796ab pends d (pending wrongly at BUILT c).\nstruct H<F> { f: F, n: i64 }\nfn h_bad<F: Fn(i64) -> i64>(s: H<F>) -> i64 {\n    s.f(1, 2)\n}\nfn h_bad2<F: Fn(i64) -> i64>(f: F) -> i64 {\n    f(1, 2)\n}\nfn main() {}\n',
+    'sh2c2c_qconst_callable.kl': "// SH2c2c review (for SH2d): `<T as Tr<F>>.C.f(...)` with an Fn-bounded field; the count error is klc's c site.\nstruct H<F> { f: F, n: i64 }\ntrait Tr<F> {\n    let C: H<F>;\n}\nfn g<F: Fn(i64) -> i64, T: Tr<F>>() -> i64 {\n    <T as Tr<F>>.C.f(1)\n}\nfn g_bad<F: Fn(i64) -> i64, T: Tr<F>>() -> i64 {\n    <T as Tr<F>>.C.f(1, 2)\n}\nfn g_mut<F: FnMut(i64) -> i64, T: Tr<F>>() -> i64 {\n    <T as Tr<F>>.C.f(1)\n}\nfn g_n<F: Fn(i64) -> i64, T: Tr<F>>() -> i64 {\n    <T as Tr<F>>.C.n(1)\n}\nfn main() {}\n",
+    'sh2c2c_sort_str.kl': '// SH2c2c review (for SH2d): sort of str (sorts.rs slice_str, str only), of a view-holding struct, of an array.\n#[derive(Clone, Copy, PartialEq, PartialOrd, Ord, Eq)]\nstruct V { s: str }\nfn sort_strs(v: *[dyn]str) { v.sort(); }\nfn sort_views(v: *[dyn]V) { v.sort(); }\nfn sort_arr() { var a = ["b", "a"]; a.sort(); }\nfn main() {\n    var v: [dyn]str = [];\n    v.push("b"); v.push("a");\n    sort_strs(&v);\n    print(v[0], "\\n");\n}\n',
+}
+FILES.update(SH2C2C_FOR_SH2D)
+
 def write_all(dest):
     os.makedirs(dest, exist_ok=True)
     out = []
