@@ -3254,8 +3254,12 @@ klc wasn't changed:
     in module `b` is refused ("methods of `a.S` can only be defined in module `a`"). Rust allows
     `impl` blocks in any module of the crate. klc's checker is split across 29 files of
     `impl FnChecker` blocks; klk's can't be, so SH2d's closures, iterator loops, sorts and
-    sequence methods (about 2,500 lines) went into check.kl, now about 19,300 lines. Free functions
-    taking `*Ck` would work, but every `self.` would become a parameter. Also met: an array
+    sequence methods (about 2,500 lines) went into check.kl, now about 19,300 lines. Neither free
+    functions taking `*Ck` nor an extension trait (`impl b.Ext for a.S`, which klc accepts) in
+    another module would help: check.kl's dispatch would have to `use` that module, which `use`s
+    check.kl, and Kl refuses a cycle of modules ("`use a;` makes a cycle of modules"). Only
+    function values set up outside check.kl (as `CkOutlined`'s) would reach code in another
+    module (the SH2d1 review's NIT 2). Also met: an array
     literal isn't a `[dyn]T` (`let v: [dyn]i64 = [x];` is refused, "expected [dyn]i64, found
     [1]i64"), so klk pushes instead.
 
@@ -3385,6 +3389,14 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   0.01 s (its types are interned ids, compared in O(1); klk/types.kl's `view_writes` has the same
   shape, so it takes the memo with klc's). Probe ~/.cache/kl-sh2-tmp/probes/klc_slow_w2_24.kl. Not fixed; for Graham (a KF3,
   perhaps). The oracle's edge file vt_nested_w18.kl stays at 18 levels.
+- **A closure's "can't infer the type of `x`" is lost after an earlier function's error** (the
+  SH2d1 built review's NIT 1): closures.rs `closure` leaves a parameter's type `{error}` without
+  a message when there is "an error in the statement already", testing the program's diagnostic
+  count against `stmt_errs`, but `stmt_errs` is reset to 0 per function, not set to the count at
+  the function's start; in a function's tail (`fn tail() -> i64 { (|x| x)(1) }`) the message is
+  given alone but not when an earlier function has an error. The program is refused either way.
+  klk copies it (equal); probe ~/.cache/kl-sh2d1-review/probes/sh2d1_tail_quirk.kl. Fix:
+  `stmt_errs` set to the count at the function's start. Not fixed; for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 

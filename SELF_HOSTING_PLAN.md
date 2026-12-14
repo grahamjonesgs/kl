@@ -1101,9 +1101,10 @@ methods can't be defined in another module: OPEN_ITEMS §1h item 46).
   - `Partial::Bad` holds interned symbols, so a `Partial` copies;
   - the sequence methods sit at klk's `D_METHODS` site (after the traits' methods and
     `dyn_method`); the names SH2d2 ports still pend d there.
-- **Frames:** LLVM inlined `closure_expr` into `expr` (5,416 B a level) and cm12000 segfaulted
-  on 64 MB; it is called through `CkOutlined` now: `expr` 2,840 B (2,792 at the base),
-  `closure_expr` 2,824 B. cm12000, cm8000 and the SH2c2a review's deep probes give what the base
+- **Frames:** `expr` 2,840 B (2,792 at the base), `closure_expr` 2,824 B. (At an intermediate
+  build `closure_expr` was inlined into `expr`, 5,416 B a level, and cm12000 segfaulted on 64 MB;
+  it is called through `CkOutlined`. At 81c4883 a direct call gives the same frames, the review's
+  MINOR 3, but at SH2d1-fix-2 a direct call was inlined again: see below.) cm12000, cm8000 and the SH2c2a review's deep probes give what the base
   gives (as12000, as14000, as16000, bc15000, bc16000, cm16000 and gc16000 fail on both).
 - **Targeted runs** (pending d / c / SH4b, at f97f1bc then at SH2d-4; 0 differ throughout):
   tests/run 14,049 / 2,373 / 158 then 1,427 / 7,170 / 172; tests/fail 18,715 / 3,445 / 216 then
@@ -1116,6 +1117,45 @@ methods can't be defined in another module: OPEN_ITEMS §1h item 46).
   0 differ, **0 pending wrongly**; pending SH4b 1,541, c 57,331, d 7,324 (at SH2c2-4: SH4b 1,423,
   c 19,489, d 89,915; at SH2d-2: SH4b 1,538, c 56,738, d 8,025); item diagnostics compared 3,301;
   message sites: none missing. `klc test klk/main.kl` 21 passed, `klc fmt --check klk` clean.
+- **The SH2d1 built review** (~/.cache/kl-sh2d1-review/review.md: 0 BLOCKER, 1 MAJOR, 3 MINOR,
+  4 NIT; approve after MAJOR 1), folded in as SH2d1-fix-1..3:
+  - **MAJOR 1, stated (decided by Claude, for Graham to review):** a closure that holds a view
+    isn't a storable type argument, so every generic call given one pends c in `targs_ok`
+    (plainargs' R1 admission, SH2c2b's): klk makes the closure (captures, modes, kind, body)
+    and then the function pends. Over tests/run, tests/fail and every review probe that is **556
+    of the programs' own functions and 2,413 library ones** (the review's trace, `c@CLOSURE`):
+    SH2d1's capture and kind code for the commonest closures (`v.iter().map(|x| x + s.len)`,
+    `apply(|x| ...)` with a `var` captured, `sort_by` with a captured `String`) is compared only
+    where the closure is called in place, until SH2c2b admits closures. Its mutants A
+    (m/A_small8: a 9–16-byte `let` captured by view) and C (m/C_kind_assigns: a write through a
+    capture no longer `FnMut`) passed everything but the review's probes. **SH2c2c's built review
+    reruns mutants A and C (~/.cache/kl-sh2d1-review/m/A_small8, m/C_kind_assigns) with hirform's
+    BUILT = 'c'.**
+  - **MINOR 2 / MAJOR 1:** the review's eleven probes are edge files (edge.py's `SH2D1_REVIEW`),
+    so the gate keeps sh2d1_caps's `pair_copy` (mutant A), sh2d1_iter_fail (H), sh2d1_ret_known
+    (J), sh2d1_viewkind and the rest.
+  - **MINOR 1 (decided by Claude, for Graham to review):** hirform compares a program's own
+    closure (matched by name, no digest) without the id in its header line, the only place the
+    id shows, and klk's numbering rule leaves pending d only the built-in closures after an
+    unsure id (their digest covers the id). The review counted 901 closure bodies excused by the
+    rule: 54 of the programs' own, now compared, and 849 library ones (847 of them
+    `$slice.sort.{closure#0}`), still pending d.
+  - **MINOR 3, measured again and kept (decided by Claude, for Graham to review):** at SH2d2-3
+    a direct call gave the same frames as the field (`expr` 2,824 B, `closure_expr` 2,824 B) and
+    the same results on cm8000, cm12000, cm14000, chain6000, deep6000, m8000, nm8000, as11500,
+    bc14000 and the review's call_max, block_max and fnmut_max (as12000, bc15000 and cm16000 fail
+    both ways, as at the base). But with SH2d1-fix-2's other changes (the numbering rule, NIT 4's
+    walk) LLVM inlined the direct call again: `expr` 5,496 B a level and cm12000 segfaulted on
+    64 MB. Whether it inlines changes from build to build, so `CkOutlined.closure` stays, as a
+    guard; its comment says why. SH2d2's `recv_hint` field is gone (`combinator_hint`, 216 B,
+    is called directly, outside the recursion).
+  - **NIT 1:** a klc bug (a closure's "can't infer" lost after an earlier function's error),
+    recorded in OPEN_ITEMS' klc fix list. **NIT 2:** §1h item 46 corrected (an extension trait or
+    free functions in another module meet Kl's ban on module cycles). **NIT 3:** the result
+    probe's HIR is kept in klk's arenas: a closure with a `return` and no result type is checked
+    twice, exponential in nesting in klc and klk alike, and klk's arenas reach 2.6x klc's memory
+    at 18–19 levels (1.1 GB against 0.44 GB at 18); only pathological input, not truncated.
+    **NIT 4:** the source walk visits a `for` range's `step_by(k)` and an array repeat's count.
 
 ### 17.1 SH2d2 as built (2026-12-12)
 
@@ -1135,8 +1175,6 @@ arm of dumphir.kl:
   for J's names), IB17's note. dumphir.kl prints an `Atomic`'s operation and orders as klc's
   `{:?}` (`fetch_update`'s are the first klk builds).
 - **Decisions for Graham** (decided by Claude, for Graham to review):
-  - the receiver hint goes through a `CkOutlined` field (`recv_hint`), as `closure` does, so
-    `path_call`'s frame doesn't grow;
   - a `collect`/`partition`/`unzip` whose types hold a view still pends c (plainargs' admission);
     the others go through `trait_call_on` with `collect`'s checks before `generic_args`;
   - at the `D_METHODS` site, after `seq_method` and `slice_method`: `unzip_call`,
@@ -1154,7 +1192,8 @@ arm of dumphir.kl:
   walk lists them), and closures after one listed pending.
 - **Frames:** `combinator` 8,072 B, on the expression recursion only where a combinator's
   argument holds another combinator call (`a.map(|x| b.map(...))`: about 11 KB a level, as deep
-  nesting of closures isn't in any probe); `expr` 2,824 B as at SH2d1, `path_call_on` 3,320 B (3,192),
+  nesting of closures isn't in any probe); `expr` 2,824 B as at SH2d1, `path_call_on` 3,320 B (3,192; `combinator_hint` called
+  directly, 184 B),
   `trait_call_on` 3,464 B. cm12000 passes on 64 MB, and the SH3d1 review's 27 deep probes compare
   equal (0 differ).
 - **Targeted runs at SH2d2-3** (0 differ throughout): tests/run 1,013 files, 104,881 functions the
