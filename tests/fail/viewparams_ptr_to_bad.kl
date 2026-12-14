@@ -1,0 +1,15 @@
+// Rule 1': `*box T` in the result is a view of a type holding `T` in
+// another type, so `f` keeps its `T` (a view of a carrier is a carrier
+// only when what it views is one). The SH5b-1 review's p43 (its mutant
+// M05 took `*X` as a carrier whenever X mentions `T`).
+fn f<T>(t: T) -> Option<*box T> {
+    None
+}
+
+fn main() {
+    var n = 0;
+    let r = f(|x: i64| n += x);
+    print(r.is_none(), "\n");
+}
+// error: viewparams_ptr_to_bad.kl:11:13: error: `f` keeps its `T`, so the closure given for it can't hold a view
+// error: viewparams_ptr_to_bad.kl:5:6: note: `f` keeps it: its result `Option<*box T>` holds `T` in another type

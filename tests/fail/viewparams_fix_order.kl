@@ -1,0 +1,24 @@
+// The fixpoint's order: the callers are declared before the callee that
+// keeps its parameter (`inner` makes a `box V`), so one sweep in parameter
+// order isn't enough. The SH5b-1 review's p45 (its mutant M17 stopped
+// after one sweep).
+fn outer<T>(t: T) -> i64 {
+    middle(t)
+}
+
+fn middle<U>(u: U) -> i64 {
+    inner(u)
+}
+
+fn inner<V>(v: V) -> i64 {
+    let b = alloc(V);
+    free(b);
+    0
+}
+
+fn main() {
+    var n = 0;
+    print(outer(|x: i64| n += x), "\n");
+}
+// error: viewparams_fix_order.kl:21:11: error: `outer` keeps its `T`, so the closure given for it can't hold a view
+// error: viewparams_fix_order.kl:6:5: note: `outer` keeps it: gives `T` to `middle`, which keeps its `U`
