@@ -8942,7 +8942,6 @@ impl Ck {
         }
         self.fetch_update(b, bspan, m, args, span)
     }
-
 }
 
 impl Ck {
