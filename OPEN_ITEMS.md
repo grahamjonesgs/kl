@@ -4016,6 +4016,8 @@ verdict is the same, only the text of a note changed.
   - **the gates**: full oracle exit 0 (926,625 functions the same, 0 pending wrongly); `stages.py build --every 1`: 3,247 IR identical, 0 differ, **0 false refusals**; `fail` 4,570 jobs, 0 wrong; fixedpoint `--quick --dumps` holds; bparts 206/203; keepgoing 0 wrong; klc's release suite (KF6) 406 + 15,929;
   - **decided by Claude, for Graham** (§39): skip these passes when any function pends (the program exits 3); `stmt_lo` not recorded; `owner_impls` in first-seen order (klc too since KF6); `closure_helps`' `all_written` flag; the size (3,950 lines, past the ~2,500 report point).
 
+- **d1fix merged 2026-12-15: closures in array lengths** (main fast-forwarded to d1fix b0efc34): klc's `array_len` checks each length with a fresh FnChecker, so a closure inside an array length becomes a function `.{closure#0}`; klk pended any closure with an empty key, never made it, and every later function id shifted (found by the SH5b-1 review's probes d1_arraylen/d1_generic_arraylen, the only full-oracle differences on main). check.kl now makes an array length's closures (`in_len`, `array_len_ck`), carries signature-length closures from names through `Pre`, and keys a pending function's array-length closures as klc does. hirform.py pairs same-named closures in id order (**decided by Claude, for Graham**). 10 `d1fix_*` edge files. Gates: full oracle `--coverage-exit` exit 0 (59,913 comparisons, 0 differ; hir 940,288 functions the same; ratchet c 0, d 71); `fail` 0 wrong; fixedpoint `--quick --dumps` holds; keepgoing 0 wrong; frames unchanged.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
