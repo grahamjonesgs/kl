@@ -1036,17 +1036,20 @@ pub fn check_cmd(args: []const str) {
     // check.rs between hooks B and C (SH5a2): own.rs's run, the borrow
     // check's pass 1, `held_value_gates` and `hidden_names`, on a program
     // the passes before them didn't refuse (klc returns before hook B on
-    // an error). Where the graph's records aren't klk's yet (an F8 view,
-    // R9's closure structs: SH5f1's walks) or the front end left a part
-    // pending (its callers' graphs would call a stand-in; klc may stop on
-    // an error in it), the passes pend whole.
+    // an error). Where the graph's records aren't klk's yet (an F8 view:
+    // SH5f1's walk) or the front end left a part pending (its callers'
+    // graphs would call a stand-in; klc may stop on an error in it), the
+    // passes pend whole.
     var whole = format("");
+    var bwhole = format("");
     if why.any() || ck.pend_at.len > 0 || ckd.skipped {
         whole = format("front");
     } else if ck.g.f8 {
         whole = format("sh5-lt1p");
     } else if ck.admitted.closure_structs.len > 0 {
-        whole = format("sh5-lt2");
+        // (R9's walk, which klk pends, may refuse: then klc's borrow check
+        // doesn't run.)
+        bwhole = format("sh5-lt2");
     }
     var ds = take(&ck.diags);
     let csrc = take(&ck.src);
@@ -1064,7 +1067,7 @@ pub fn check_cmd(args: []const str) {
         }
         graph.GQUIET = true;
         var nreg = 0;
-        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], true, false, false);
+        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], bwhole[..], true, false, false);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
         }
@@ -1232,7 +1235,7 @@ fn views_section(marks: *const [9]i64, skipped: bool, front: str, recs: str) -> 
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
     append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\n", recs);
     if skipped {
-        append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed sh5-base\n");
+        append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed front\n");
     } else {
         for k in 0..5 {
             append(&o, "pass ", SH5B_PASSES[k], " ", marks[k], " ", marks[k + 1], "\n");
@@ -1262,7 +1265,7 @@ fn front_pends(ck: *const check.Ck, pp: []const String) -> String {
 /// The passes `checked_parts` runs (SH5b-1), in klc's order, and their
 /// pends where it doesn't run (a function pends: `sh5b-skipped`).
 let SH5B_PASSES: [5]str = ["callonly", "impls_keep", "viewparams", "obligations", "mixed"];
-let SH5B_PASS_PENDS: str = "pending-pass callonly sh5-j\npending-pass impls_keep sh5-j\npending-pass viewparams sh5-va\npending-pass obligations sh5-j\npending-pass mixed sh5-base\n";
+let SH5B_PASS_PENDS: str = "pending-pass callonly sh5-j\npending-pass impls_keep sh5-j\npending-pass viewparams sh5-va\npending-pass obligations sh5-j\npending-pass mixed front\n";
 
 /// The pass a diagnostic of `klk check` is (its index `k`), as `front`'s
 /// marks split them: klc's pass names.
@@ -1519,7 +1522,6 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     }
     // (Whether the graph's records are klk's: `run_checked`'s `whole`.)
     let g8 = ck.g.f8;
-    let r9c = ck.admitted.closure_structs.len > 0;
     let b = bridge(ck, &why, trust);
     var p = b.prog;
     p.verdicts = ckd.vd;
@@ -1551,12 +1553,12 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // (SH3b): hoist, exits, plans, apply. (`--trust`: what klk can't check
     // yet, klc did; an error klk finds refuses the program, as klc does.
     // Where the graph's records aren't klk's yet, nothing is checked: an
-    // F8 view, R9's closure structs, SH5f1's.)
+    // F8 view, SH5f1's.)
     var nreg = 0;
     graph.GQUIET = true;
     var cd = ownstage.Checked.new();
-    let whole = if g8 { "sh5-lt1p" } else if r9c { "sh5-lt2" } else { "" };
-    p = ownstage.run_checked(p, &nreg, &cd, whole, !ds.has_errors(), true, true);
+    let whole = if g8 { "sh5-lt1p" } else { "" };
+    p = ownstage.run_checked(p, &nreg, &cd, whole, "", !ds.has_errors(), true, true);
     phase("drops");
     var checked = Diags.new();
     for d in cd.own.iter() {

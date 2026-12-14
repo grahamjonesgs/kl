@@ -360,12 +360,27 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
             var ds: [dyn]Diag = [];
             let g = check_one(&bd, &ds);
             if g.len > 0 {
-                append(&out, " pending ", g, "\n");
-                continue;
+                // (What comes before the loans, which klk build and klk
+                // check give: the builder's errors and the moves'.)
+                append(&out, " pending ", g, "\npre-diags F", f, " ", ds.len, "\n");
+            } else {
+                append(&out, "\nfn-diags F", f, " ", ds.len, "\n");
             }
-            append(&out, "\nfn-diags F", f, " ", ds.len, "\n");
             for x in ds.iter() {
                 cfgdump.diag_lines(&out, x, "  ");
+            }
+            if bd.class_read.len() > 0 && runs[r].at != "classes" {
+                // (The graph klk build and klk check build, without
+                // `held_classes`' classes (SH5c's): its builder's errors
+                // and moves', which they report, against klc's.)
+                bd.classes = collections.HashMap.new();
+                bd.build(f);
+                var ns: [dyn]Diag = [];
+                pre_diags(&bd, &ns);
+                append(&out, "nocls-diags F", f, " ", ns.len, "\n");
+                for x in ns.iter() {
+                    cfgdump.diag_lines(&out, x, "  ");
+                }
             }
             continue;
         }
@@ -384,7 +399,19 @@ pub fn check_one(bd: *Bd, out: *[dyn]Diag) -> String {
     check_with(bd, &fd, out)
 }
 
+/// What comes first in a function's list in klc, reading no loan: the
+/// builder's errors and the moves'.
+pub fn pre_diags(bd: *Bd, out: *[dyn]Diag) {
+    for e in bd.errors.iter() {
+        out.push(e.clone());
+    }
+    moves.moves_run(bd, out);
+}
+
 /// `check_one` with the drops' analysis `fd` of the function's graph.
+/// Where the loans pend (a group returned), `out` holds what comes before
+/// them in klc's list, which doesn't read them: the builder's errors and
+/// the moves'.
 pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String {
     for e in bd.errors.iter() {
         out.push(e.clone());
@@ -401,9 +428,13 @@ pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String 
         return g;
     }
     var lv = loans.Loans.new(bd, live[..]);
-    lv.run(bd, out);
+    var ls: [dyn]Diag = [];
+    lv.run(bd, &ls);
     if lv.pend.len > 0 {
         return lv.pend.clone();
+    }
+    for d in ls.iter() {
+        out.push(d.clone());
     }
     moves.escape_warnings(bd, fd, out);
     moves.overwrites(bd, out);
@@ -480,8 +511,10 @@ fn has_ev(bd: *const Bd, flow: bool) -> bool {
 /// before it) borrow.rs's pass 1 on each (`check_with`'s, its dedup) and
 /// `held_value_gates`; the drops' plans applied when `apply` and no error.
 /// `whole` (`sh5-GROUP`): records the graph reads aren't known yet (an F8
-/// view, R9's closures, a skipped part), so no pass runs and each pends on
-/// it. A function klk can't check yet pends on its group (`pends`). With
+/// view, a skipped part), so no pass runs and each pends on it;
+/// `borrow_whole`: whether klc runs the borrow check isn't known (a pass
+/// before it that klk pends may refuse: R9's walk), so it and
+/// `held_value_gates` pend on it. A function klk can't check yet pends on its group (`pends`). With
 /// `trust` (`klk build --trust`) the borrow check runs where own.rs's run
 /// left a function pending; else (`klk check`) whether klc's runs at all
 /// isn't known then, and it pends whole.
@@ -491,12 +524,17 @@ fn has_ev(bd: *const Bd, flow: bool) -> bool {
 /// found only at a `HeldWrite`, a flow at a `Flow`, which pend (vb, lt1p).
 /// Where a pending function has one, those passes may run in klc: the
 /// borrow check and `held_value_gates` pend whole on lt1x (lt1p).
-pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow: bool, trust: bool, apply: bool) -> Program {
+pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, trust: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
     drops.number_exits(&q);
     *regions = *regions + instreg.fill_call_regions(&q);
     var run_b = borrow && whole.len == 0;
+    if run_b && borrow_whole.len > 0 {
+        run_b = false;
+        c.borrow_pend = format(borrow_whole);
+        c.gates_pend = format(borrow_whole);
+    }
     if whole.len > 0 {
         c.own_pend = format(whole);
         if borrow {
@@ -552,10 +590,23 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow: b
             if bd.pending.len > 0 {
                 g = bd.pending.clone();
             } else if bd.class_read.len() > 0 {
-                // (`held_classes`' classes: `classify`, SH5c's.)
+                // (`held_classes`' classes: `classify`, SH5c's. Built
+                // without them, the graph's loans aren't klc's; its
+                // builder's errors and moves' are, as the own form's
+                // `nocls-diags` check.)
                 g = format("vb");
+                pre_diags(&bd, &ds);
+                for d in ds.iter() {
+                    per.push(d.clone());
+                }
             } else {
                 g = check_with(&bd, &fd, &ds);
+                // (Pending at the loans: the builder's errors and the
+                // moves' are klc's, and refuse; the SH5a1 built review's
+                // MAJOR.)
+                for d in ds.iter() {
+                    per.push(d.clone());
+                }
             }
             if g.len > 0 {
                 let why = if text.starts_with(g[..], "sh5-") { g.clone() } else { format("sh5-", g) };
@@ -564,10 +615,6 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow: b
                     later = format("sh5-lt1x");
                 } else if later.len == 0 && has_ev(&bd, true) {
                     later = format("sh5-lt1p");
-                }
-            } else {
-                for d in ds.iter() {
-                    per.push(d.clone());
                 }
             }
         }
