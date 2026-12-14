@@ -3840,8 +3840,10 @@ sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for 
 
 ## 36. SH2d3 as built: the expansion test and hook B's records (2026-12-14)
 
-Branch `sh2d3` from main 8368c7a. klk only; klc untouched. Scope: the SH2 design's rows 6 and 8,
-which SH2d deferred (§19.1, §19.3), and the `static_edges` hold-out (§33).
+Branch `sh2d3` from main 8368c7a (1525d1e, a4a1593), then main 4dd627d (integ-sh4) merged
+(37c8789) and the refusal gate's baseline (f51d65c). klk only; klc untouched. Scope: the SH2
+design's rows 6 and 8, which SH2d deferred (§19.1, §19.3), the `static_edges` hold-out (§33) and
+the SH4b3 review's MINOR 1.
 
 - **klk/expand.kl** (new; free functions over `Names`, since check.kl's `Ck` can't take methods
   from another module, §1h 46): generic.rs `params_of`, `call_edges` (with `into`/`try_into` as
@@ -3853,7 +3855,9 @@ which SH2d deferred (§19.1, §19.3), and the `static_edges` hold-out (§33).
   `generic_fn_value`, `generic_fn_value_known`, `assoc_call`, `method_call`, `trait_call_on`,
   `trait_path_call_with`, `type_trait_call`, `bare_generic_trait_call`, `trait_fn_value`,
   `qualified_value`, `qualified_call`, `op_call`, `try_expr`, `slice_method`, `unzip_call`,
-  `iter()`, the `[dyn]` helpers' `helper_call`). Two `Ck` fields: `index_calls` (user_ops.rs's
+  `iter()`, the `[dyn]` helpers' `helper_call`), and `unsize_edges` in `unsize` (dyn_.rs: each
+  slotted method's trait edges when the source type holds a parameter; after the merge, since
+  SH4b3 brought `unsize`). Two `Ck` fields: `index_calls` (user_ops.rs's
   user `Index` calls) and `lost_at` (check.rs's, per named function checked).
 - **pipeline.kl:** after `linux_library_uses`, `operation_edges` over the checked bodies in
   `ck.funcs` order and `expansion` into the diagnostics, before `contexts` (check.rs's order). The
@@ -3863,6 +3867,12 @@ which SH2d deferred (§19.1, §19.3), and the `static_edges` hold-out (§33).
 - **E3's cap (§26):** with klc's edges, `may_grow` and mono's budget are klc's, so `klk build`
   has no cap; it stays at 20,000 instances only under `--keep-going` past a refusal, where a
   pending function's edges are partial (`mono cap-partial-edges`, was `mono sh2d-expansion`).
+- **The SH4b3 review's MINOR 1** (an expansive cycle through a `dyn` coercion that klk built) is
+  fixed by `unsize_edges`: klk prints klc's error. It is klk/tools/fail-probes/sh2d3_expansive_dyn.kl,
+  the same as klc at all three targets (main's klk builds it, so `stages.py fail` would fail).
+- **The refusal gate's baseline** (`stages.py fail --write-baseline`): 51 entries gone, none added
+  (2,765 → 2,714): the 17 tests/fail expansion and budget programs (`builds`, `pends` with the cap,
+  `stderr` and gtraits_budget_cost's `exit:1/101`) now print klc's errors.
 - **Tools:** fixedpoint.sh `--dumps` compares `static_edges` (only klc's tail is held out);
   stages.py `dump_cut` no longer strips it; `DUMP_KNOWN` is empty; bparts compares
   `static_edges`, `may_grow`, `index_calls`, `proj_stops` and `lost_at` too.
@@ -3873,7 +3883,7 @@ which SH2d deferred (§19.1, §19.3), and the `static_edges` hold-out (§33).
   **Tables in id order** (decided by Claude, for Graham to review): no new hirform comparison;
   the raw B dump is the program's tables by id, and `stages.py dumps` and fixedpoint.sh compare
   it byte for byte (below).
-- **Results (klc-main-4051083):**
+- **Results before the merge (1525d1e; klc-main-4051083):**
   - `static_edges` and `may_grow` at B, every corpus program both dump at x86_64-linux: 1,850 the
     same, 0 differ (main: 466 differ in a 1-in-4 sample); klk/main.kl's 3,534 edges are klc's.
   - `stages.py dumps --every 1`: B 1,826 the same, **0 differ** (main 1,798 and 28: `proj_stops`
@@ -3889,3 +3899,33 @@ which SH2d deferred (§19.1, §19.3), and the `static_edges` hold-out (§33).
     25 passed.
   - frames.py against main's klk: the recursive path grew only in `index` (1,240 → 1,256);
     `op_call` 408 → 456, `trait_call_on` 3,176 → 3,192, `try_expr` 4,072 → 4,088, off the path.
+- **The gate on the merged head (37c8789; klk built from it; klc-main-4051083):**
+  - Full oracle `--coverage-exit` under the lock: exit 0. 59,064 comparisons, every form equal
+    but the 11 recorded AST-printer entries. hir 919,986 functions the same, 0 differ, 0 pending
+    wrongly (138 pending d). sigs 910,689 functions, 0 pending. The ratchet holds: c 0, d 59, the
+    baseline's (0 new c, 0 inputs with more d). The coverage of every message site is complete.
+  - `static_edges` and `may_grow` at B: 1,991 programs the same, 0 differ (the `dyn` programs
+    SH4b3 brought included).
+  - `stages.py dumps --every 1`: B 1,966 the same, **0 differ**, 25 klc refuses by the hook, 682
+    not both dumped. C (1 in 2): 573 the same, 0 differ. D (1 in 2): 545 the same, 1 differ,
+    klk/tools/stage-edge/sh3e2_assoc_fnref_view.kl's `own_instances`, which main's klk shares
+    (mono's, as lt2_c14_user_sum's above).
+  - `fixedpoint.sh --quick --dumps`: holds; s2 identical at both targets; dumps B, C and D
+    identical with `static_edges` compared.
+  - `stages.py fail`: 4,468 jobs, the same 1,754, wrong 0; baseline 0 new, 51 gone (above).
+  - `stages.py build --every 16 --bparts --exe`: 206 IR identical, 0 differ, B parts (now with
+    the edges and the three records) 0 differ, 201 executables identical.
+  - `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
+  - frames.py against main's klk (integ-sh4's): the recursive path equal but `index`
+    1,240 → 1,256 (its user-`Index` record).
+- **Decisions (decided by Claude, for Graham to review):**
+  - the edges are recorded by free functions in a new module (expand.kl) behind thin `Ck`
+    wrappers, so check.kl's existing functions gain one or two calls each;
+  - a pending function's edges stay as far as it got (klc has no pending), so they are a subset
+    of klc's: `expansion` can only report a cycle klc reports too; the program is refused for the
+    pend anyway;
+  - E3's cap stays under `--keep-going` past a refusal (partial edges can hide a growing cycle
+    from the budget), renamed `cap-partial-edges`;
+  - tables in id order: covered by the raw dumps' byte comparison (above), no hirform change;
+  - the two D differences are mono's call ids and own instances, present with main's klk: noted,
+    not fixed here.
