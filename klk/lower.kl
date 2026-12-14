@@ -36,6 +36,7 @@ use cmp;
 use cabi;
 use machine;
 use dynobj;
+use spill;
 
 // ---- constants ------------------------------------------------------------------
 
@@ -1345,18 +1346,19 @@ pub var PENDED: i64 = 0;
 /// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
 pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool) -> String {
-    let ir = lower_ir(p, src, target, mmio, test, stand_in, "");
+    let ir = lower_ir(p, src, target, mmio, test, stand_in, spill.none());
     var out: String = [];
     append(&out, ir.head, ir.funcs, ir.tail);
     out
 }
 
-/// The module's IR (SH4-4, the SH4 design's S3): with `spill` a path, the
-/// functions' text goes to that file in pieces of about a megabyte as it
-/// is made, instead of being held (60 of klk/main.kl's 66 MB of IR, held
-/// twice by `lower`'s whole text); `Ir.write_to` then writes the module
-/// and `Ir.remove` removes the file. With "" it is kept in `Ir.funcs`.
-pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool, spill: str) -> Ir {
+/// The module's IR (SH4-4, the SH4 design's S3): with `file` a spill file
+/// (spill.kl), the functions' text goes to it in pieces of about a MiB as
+/// it is made, instead of being held (60 of klk/main.kl's 66 MB of IR,
+/// held twice by `lower`'s whole text); `Ir.write_to` then writes the
+/// module and `Ir.remove` closes the file. With `spill.none()` it is kept
+/// in `Ir.funcs`.
+pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, stand_in: [dyn]bool, file: spill.File) -> Ir {
     var lw = Lw {
         o: Outlined {
             st_assign: Lw.st_assign,
@@ -1412,16 +1414,16 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
         pend: [],
         pend_why: [],
         stand_in: stand_in,
-        ir: Ir { head: [], funcs: [], tail: [], spill: format(spill), started: false, err: [], double: false, atomics: false },
+        ir: Ir { head: [], funcs: [], tail: [], file: file, err: [], double: false, atomics: false },
     };
     lw.ll = ll_new(&lw.p.tys);
     for _ in 0..lw.p.tys.structs.len {
         lw.memcmp_sizes.push(-2);
     }
     lw.type_names();
-    let out = lw.module();
+    var out = lw.module();
     if out.err.len > 0 {
-        os.eprint(format("klk: can't write ", out.spill, ": ", out.err, "\n"));
+        os.eprint(format("klk: can't write the spill file ", out.file.name(), ": ", out.err, "\n"));
         out.remove();
         os.exit(1);
     }
@@ -1446,16 +1448,15 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
 let SPILL_PIECE: i64 = 1 << 20;
 
 /// A module's IR (SH4-4, `lower_ir`): `head`, the functions, `tail`. The
-/// functions are `funcs`, or with `spill` a path, that file's contents
-/// once `started` (`funcs` then empty). `double` and `atomics`: the spilled
-/// text names `double`, or `atomicrmw `/`cmpxchg ` (build.kl's questions
-/// of the IR). `err`: the spill file's first error.
+/// functions are `funcs`, or with `file` a spill file, its contents
+/// (`funcs` then empty). `double` and `atomics`: the spilled text names
+/// `double`, or `atomicrmw `/`cmpxchg ` (build.kl's questions of the IR).
+/// `err`: the spill file's first error.
 pub struct Ir {
     head: String,
     funcs: String,
     tail: String,
-    spill: String,
-    started: bool,
+    file: spill.File,
     err: String,
     double: bool,
     atomics: bool,
@@ -1463,21 +1464,14 @@ pub struct Ir {
 
 impl Ir {
     /// With a spill file: `funcs` (whole functions, so no name is cut)
-    /// appended to it, and emptied; the first piece creates the file.
+    /// appended to it, and emptied.
     fn spill_piece(var self, funcs: *String) {
-        if self.spill.len == 0 || self.err.len > 0 || funcs.len == 0 {
+        if !self.file.is_open() || self.err.len > 0 || funcs.len == 0 {
             return;
         }
         self.double = self.double || text.contains(funcs[..], "double");
         self.atomics = self.atomics || atomic_text(funcs[..]);
-        var r: Result<(), os.Error> = Ok(());
-        if self.started {
-            r = append_file(self.spill[..], funcs[..]);
-        } else {
-            r = os.write_file(self.spill[..], funcs[..]);
-            self.started = true;
-        }
-        if let Err(e) = r {
+        if let Err(e) = self.file.put(funcs[..]) {
             self.err = format(e.message());
         }
         *funcs = [];
@@ -1485,28 +1479,24 @@ impl Ir {
 
     /// The lazy types' scan (`Trie.scan`) over the functions' text: the
     /// kept text, or the spill file's, a run of whole lines at a time (a
-    /// type's name never holds a line end, so the matches are the same).
+    /// type's name never holds a line end, so the matches are the same). A
+    /// line longer than a read block is carried whole into the next run
+    /// (the SH4-4 review's NIT 1), so any length scans as one text would.
     fn scan_funcs(var self, trie: *const Trie, kept: str, keep: *[dyn]bool, fresh: *[dyn]i64) {
-        if self.spill.len == 0 {
+        if !self.file.is_open() {
             trie.scan(kept, keep, fresh);
             return;
         }
-        if self.err.len > 0 || !self.started {
+        if self.err.len > 0 {
             return;
         }
-        var f = match os.open(self.spill[..]) {
-            Ok(f) => f,
-            Err(e) => {
-                self.err = format(e.message());
-                return;
-            }
-        };
         var blk = alloc([]u8, SPILL_PIECE);
         var carry: String = [];
+        var at: i64 = 0;
         loop {
             var n: i64 = 0;
-            match f.read(blk) {
-                Ok(k) => n = k as i64,
+            match self.file.read_at(blk, at) {
+                Ok(k) => n = k,
                 Err(e) => {
                     self.err = format(e.message());
                     break;
@@ -1515,9 +1505,15 @@ impl Ir {
             if n == 0 {
                 break;
             }
+            at += n;
             var cut = n;
             while cut > 0 && blk[cut - 1] != 10 {
                 cut -= 1;
+            }
+            if cut == 0 {
+                // (No line end in this block: the line goes on.)
+                append(&carry, bytes_str(blk[..n]));
+                continue;
             }
             append(&carry, bytes_str(blk[..cut]));
             trie.scan(carry[..], keep, fresh);
@@ -1526,74 +1522,92 @@ impl Ir {
         }
         trie.scan(carry[..], keep, fresh);
         drop(blk);
-        f.close();
     }
 
     /// The module, to `path` ("-": standard output): the head, the
-    /// functions, the tail.
+    /// functions, the tail. A file is written through one descriptor
+    /// opened once (truncated, not appended to), so two builds writing the
+    /// same output at once leave one whole module, as klc's one write does
+    /// (the SH4-4 review's MINOR 1).
     pub fn write_to(self, path: str) -> Result<(), String> {
         if self.err.len > 0 {
-            return Err(format("can't write ", self.spill, ": ", self.err));
+            return Err(format("can't write the spill file ", self.file.name(), ": ", self.err));
         }
         if path == "-" {
             print(self.head);
-            if self.spill.len == 0 {
+            if !self.file.is_open() {
                 print(self.funcs);
             } else {
-                self.copy_spill("")?;
+                self.copy_spill(None, "")?;
             }
             print(self.tail);
             return Ok(());
         }
-        if let Err(e) = os.write_file(path, self.head[..]) {
-            return Err(format("can't write ", path, ": ", e.message()));
+        let f = match os.create(path) {
+            Ok(f) => f,
+            Err(e) => return Err(format("can't write ", path, ": ", e.message())),
+        };
+        var r: Result<(), String> = Ok(());
+        if let Err(e) = f.write(self.head[..]) {
+            r = Err(format("can't write ", path, ": ", e.message()));
         }
-        if self.spill.len == 0 {
-            if let Err(e) = append_file(path, self.funcs[..]) {
-                return Err(format("can't write ", path, ": ", e.message()));
+        if r.is_ok() {
+            if !self.file.is_open() {
+                if let Err(e) = f.write(self.funcs[..]) {
+                    r = Err(format("can't write ", path, ": ", e.message()));
+                }
+            } else {
+                if let Err(e) = self.copy_spill(Some(&f), path) {
+                    r = Err(e);
+                }
             }
-        } else {
-            self.copy_spill(path)?;
         }
-        if let Err(e) = append_file(path, self.tail[..]) {
-            return Err(format("can't write ", path, ": ", e.message()));
+        if r.is_ok() {
+            if let Err(e) = f.write(self.tail[..]) {
+                r = Err(format("can't write ", path, ": ", e.message()));
+            }
         }
-        Ok(())
+        if let Err(e) = f.close() {
+            if r.is_ok() {
+                r = Err(format("can't write ", path, ": ", e.message()));
+            }
+        }
+        r
     }
 
-    /// The spill file's bytes, at the end of the file at `path` ("":
+    /// The spill file's bytes, written to `to`, the file at `path` (None:
     /// printed).
-    fn copy_spill(self, path: str) -> Result<(), String> {
-        if !self.started {
-            return Ok(());
-        }
-        var f = match os.open(self.spill[..]) {
-            Ok(f) => f,
-            Err(e) => return Err(format("can't read ", self.spill, ": ", e.message())),
-        };
+    fn copy_spill(self, to: Option<*const os.File>, path: str) -> Result<(), String> {
         var blk = alloc([]u8, SPILL_PIECE);
         var bad: String = [];
+        var at: i64 = 0;
         loop {
             var n: i64 = 0;
-            match f.read(blk) {
-                Ok(k) => n = k as i64,
+            match self.file.read_at(blk, at) {
+                Ok(k) => n = k,
                 Err(e) => {
-                    bad = format("can't read ", self.spill, ": ", e.message());
+                    bad = format("can't read the spill file ", self.file.name(), ": ", e.message());
                     break;
                 }
             }
             if n == 0 {
                 break;
             }
-            if path.len == 0 {
-                print(bytes_str(blk[..n]));
-            } else if let Err(e) = append_file(path, bytes_str(blk[..n])) {
-                bad = format("can't write ", path, ": ", e.message());
-                break;
+            at += n;
+            match to {
+                None => print(bytes_str(blk[..n])),
+                Some(f) => {
+                    if let Err(e) = f.write(blk[..n]) {
+                        bad = format("can't write ", path, ": ", e.message());
+                        break;
+                    }
+                }
             }
         }
         drop(blk);
-        f.close();
+        if bad.len == 0 && at != self.file.written() {
+            bad = format("the spill file ", self.file.name(), " gave back ", at, " bytes of ", self.file.written());
+        }
         if bad.len > 0 {
             return Err(bad);
         }
@@ -1610,25 +1624,16 @@ impl Ir {
         self.atomics || atomic_text(self.head[..]) || atomic_text(self.funcs[..]) || atomic_text(self.tail[..])
     }
 
-    /// Removes the spill file, if there is one.
-    pub fn remove(self) {
-        if self.started {
-            let _ = os.remove(self.spill[..]);
-        }
+    /// Closes the spill file, if there is one (it was unlinked when made:
+    /// spill.kl).
+    pub fn remove(var self) {
+        self.file.close();
     }
 }
 
 /// Does IR text use an atomic instruction?
 fn atomic_text(s: str) -> bool {
     text.contains(s, "atomicrmw ") || text.contains(s, "cmpxchg ")
-}
-
-/// Appends `bytes` to the file at `path`.
-fn append_file(path: str, bytes: str) -> Result<(), os.Error> {
-    let f = os.append_to(path)?;
-    let r = f.write(bytes);
-    f.close();
-    r
 }
 
 /// Bytes of the IR as text (klk writes only text: no NUL, never cut inside

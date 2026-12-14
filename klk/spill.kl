@@ -1,0 +1,199 @@
+//! `klk build`'s spill file (SH4-4; its review's MAJOR 1 and MINORs 1–2):
+//! where the functions' IR goes as it is made (lower.kl's `Ir`).
+//!
+//! The file is made with a name of its own (`.klk-spill-PID-XXXXXX`, the
+//! last six random, created exclusively by mkostemps, mode 0600), so two
+//! builds never share one and no user's file is overwritten or removed,
+//! and it is unlinked at once: klk keeps only the descriptor, writes at
+//! its end and reads it back with `pread`. So nothing is left behind on
+//! any exit, a kill (SIGKILL too), SIGPIPE or a timeout included: the
+//! kernel frees the space when the descriptor closes. (Only a kill between
+//! the two calls, microseconds apart, could leave the file.)
+//!
+//! Where: `choose` (klk's `--spill-dir`, the output's directory, $TMPDIR,
+//! the current directory).
+use os;
+use c;
+use process;
+
+extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
+extern fn pread(fd: i32, buf: *u8, n: u64, off: i64) -> i64;
+extern fn close(fd: i32) -> i32;
+extern fn unlink(path: *const u8) -> i32;
+extern fn getpid() -> i32;
+extern fn mkostemps(tmpl: *u8, suffix_len: i32, flags: i32) -> i32;
+extern fn __errno_location() -> *raw i32;
+
+/// O_CLOEXEC (x86-64 and klausscpu-linux's asm-generic numbering): the
+/// programs klk runs (clang, the tests) don't inherit the descriptor.
+let O_CLOEXEC: i32 = 524288;
+let EINTR: i64 = 4;
+let EIO: i64 = 5;
+
+fn last_error() -> os.Error {
+    os.Error { errno: unsafe { *__errno_location() } as i64 }
+}
+
+/// An open spill file, already unlinked: its descriptor, the name it had
+/// (for messages) and how many bytes are in it. The empty File (`none`,
+/// `take`) is no file: klk keeps the IR in memory.
+pub struct File {
+    fd: i32,
+    open: bool,
+    path: String,
+    size: i64,
+}
+
+/// No spill file.
+pub fn none() -> File {
+    File { fd: 0, open: false, path: [], size: 0 }
+}
+
+/// A new spill file in directory `dir`, unlinked once made.
+pub fn create(dir: str) -> Result<File, os.Error> {
+    var t: String = [];
+    append(&t, dir);
+    if t.len == 0 || t[t.len - 1] != '/' {
+        append(&t, "/");
+    }
+    append(&t, ".klk-spill-", unsafe { getpid() } as i64, "-XXXXXX");
+    var b = c.string(t[..]);
+    let fd = unsafe { mkostemps(&b[0], 0, O_CLOEXEC) };
+    if fd < 0 {
+        let e = last_error();
+        free(b);
+        return Err(e);
+    }
+    let path = format(c.str_in(b[..]));
+    if unsafe { unlink(c.ptr(b)) } < 0 {
+        let e = last_error();
+        free(b);
+        let _ = unsafe { close(fd) };
+        return Err(e);
+    }
+    free(b);
+    Ok(File { fd: fd, open: true, path: path, size: 0 })
+}
+
+/// The spill file for an output at `out` ("-": standard output): in
+/// `dir` if given (`--spill-dir`); else beside the output when it is (or
+/// will be) a regular file; else in $TMPDIR if set; else in the current
+/// directory. Never beside standard output, a device or a directory (the
+/// first version, as root, made /dev/null.klk-funcs, in RAM). The first
+/// place a file can be made wins, but `--spill-dir`'s failure is an error.
+/// `Err`: the message.
+pub fn choose(dir: Option<str>, out: str) -> Result<File, String> {
+    if let Some(d) = dir {
+        return match create(d) {
+            Ok(f) => Ok(f),
+            Err(e) => Err(format("klk: can't make the spill file in --spill-dir ", d, ": ", e.message())),
+        };
+    }
+    var tried: String = [];
+    if out != "-" && (process.is_file(out) || !os.exists(out)) {
+        let d = parent(out);
+        match create(d[..]) {
+            Ok(f) => return Ok(f),
+            Err(e) => append(&tried, " ", d, " (", e.message(), ")"),
+        }
+    }
+    if let Some(d) = os.getenv("TMPDIR") {
+        if d.len > 0 {
+            match create(d) {
+                Ok(f) => return Ok(f),
+                Err(e) => append(&tried, " $TMPDIR ", d, " (", e.message(), ")"),
+            }
+        }
+    }
+    match create(".") {
+        Ok(f) => Ok(f),
+        Err(e) => {
+            append(&tried, " . (", e.message(), ")");
+            Err(format("klk: can't make the spill file (the functions' IR) in any of:", tried, "; give a writable directory with --spill-dir DIR"))
+        }
+    }
+}
+
+/// The directory of path `p`: "." if it names none.
+fn parent(p: str) -> String {
+    var k = p.len;
+    while k > 0 && p[k - 1] != '/' {
+        k -= 1;
+    }
+    if k == 0 {
+        return format(".");
+    }
+    if k == 1 {
+        return format("/");
+    }
+    format(p[..k - 1])
+}
+
+impl File {
+    /// Is it a spill file (not `none`)?
+    pub fn is_open(self) -> bool {
+        self.open
+    }
+
+    /// The name it was made with.
+    pub fn name(self) -> str {
+        self.path[..]
+    }
+
+    /// How many bytes are in it.
+    pub fn written(self) -> i64 {
+        self.size
+    }
+
+    /// Appends all of `bytes`.
+    pub fn put(var self, bytes: []const u8) -> Result<(), os.Error> {
+        if !self.open {
+            return Err(os.Error { errno: EIO });
+        }
+        var done: i64 = 0;
+        while done < bytes.len {
+            let n = unsafe { write(self.fd, &bytes[done], (bytes.len - done) as u64) };
+            if n < 0 {
+                let e = last_error();
+                if e.errno == EINTR {
+                    continue;
+                }
+                return Err(e);
+            }
+            if n == 0 {
+                return Err(os.Error { errno: EIO });
+            }
+            done += n;
+            self.size += n;
+        }
+        Ok(())
+    }
+
+    /// Reads into `buf` from byte `at`: how many it read (0 at the end).
+    pub fn read_at(self, buf: []u8, at: i64) -> Result<i64, os.Error> {
+        if !self.open {
+            return Err(os.Error { errno: EIO });
+        }
+        if buf.len == 0 {
+            return Ok(0);
+        }
+        loop {
+            let n = unsafe { pread(self.fd, &buf[0], buf.len as u64, at) };
+            if n >= 0 {
+                return Ok(n);
+            }
+            let e = last_error();
+            if e.errno != EINTR {
+                return Err(e);
+            }
+        }
+    }
+
+    /// Closes it (the kernel frees its space).
+    pub fn close(var self) {
+        if self.open {
+            let _ = unsafe { close(self.fd) };
+            self.open = false;
+        }
+    }
+}

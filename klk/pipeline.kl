@@ -43,6 +43,7 @@ use testrun;
 use cheader;
 use process;
 use stacklimit;
+use spill;
 
 /// A refusal's reasons, counted, in the order first met.
 struct Why {
@@ -81,7 +82,7 @@ impl Why {
     }
 }
 
-let USAGE: str = "usage: klk build --trust [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
+let USAGE: str = "usage: klk build --trust [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] [--spill-dir DIR] FILE [C files]\n       --spill-dir DIR: where the functions' IR is spilled while building (default: beside OUT if it is a file, else $TMPDIR, else the current directory)\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -687,6 +688,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var mmio: Option<str> = None;
     var file: Option<str> = None;
     var out_path: Option<str> = None;
+    var spill_dir: Option<str> = None;
     var emit_ll = false;
     var keep_going = false;
     var dump_at = "";
@@ -757,7 +759,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             libs.push(format(a[2..]));
         } else if a == "--keep-going" {
             keep_going = true;
-        } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" {
+        } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" || a == "--spill-dir" {
             i += 1;
             if i >= args.len {
                 usage();
@@ -775,6 +777,8 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
                 lib = Some(args[i]);
             } else if a == "-o" {
                 out_path = Some(args[i]);
+            } else if a == "--spill-dir" {
+                spill_dir = Some(args[i]);
             } else {
                 dump_at = args[i];
             }
@@ -1067,9 +1071,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         stand_ins.push(pset.get(&t).is_some());
     }
     // The module's IR (SH4-4): its functions written to a spill file as
-    // they are made, never held whole: beside the output (on the board,
-    // the SD card, not a tmpfs in RAM), else in a temporary directory
-    // (standard output, the tests).
+    // they are made, never held whole (spill.kl: unlinked once made, so
+    // nothing is left on any exit; `--spill-dir`, beside the output, then
+    // $TMPDIR, then the current directory).
     let out_file = if emit_ll {
         match out_path {
             Some(x) => format(x),
@@ -1083,42 +1087,27 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             None => if c_lib { lib_name(path) } else { with_ext(path, "") },
         }
     };
-    var spill_dir: String = [];
-    var spill: String = [];
-    if out_file != "-" {
-        // (Beside the output where a file can be made there: not beside
-        // /dev/null, say.)
-        spill = format(out_file, ".klk-funcs");
-        if os.write_file(spill[..], "").is_ok() {
-            let _ = os.remove(spill[..]);
-        } else {
-            spill = [];
+    let sf = match spill.choose(spill_dir, out_file[..]) {
+        Ok(f) => f,
+        Err(e) => {
+            os.eprint(format(e, "\n"));
+            os.exit(1);
         }
-    }
-    if spill.len == 0 {
-        match process.temp_dir("klk-") {
-            Ok(d) => spill_dir = d,
-            Err(e) => {
-                os.eprint(format("klk: can't create a temporary directory: ", e.message(), "\n"));
-                os.exit(1);
-            }
-        }
-        spill = format(spill_dir, "/funcs.ll");
-    }
-    let ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, spill[..]);
+    };
+    var ir = lower.lower_ir(r.prog, csrc, target, m, test, stand_ins, sf);
     phase("lower");
     if lower.PENDED > before {
         why.add("lower", "sh4b");
     }
     if why.any() {
         // (`--keep-going` ends here too: a report, no IR.)
-        end_spill(&ir, spill_dir[..]);
+        ir.remove();
         why.say();
         os.exit(3);
     }
     if emit_ll {
         let r = ir.write_to(out_file[..]);
-        end_spill(&ir, spill_dir[..]);
+        ir.remove();
         if let Err(e) = r {
             os.eprint(format("klk build: ", e, "\n"));
             os.exit(1);
@@ -1134,7 +1123,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         let dir = match process.temp_dir("klk-") {
             Ok(d) => d,
             Err(e) => {
-                end_spill(&ir, spill_dir[..]);
+                ir.remove();
                 os.eprint(format("klk: can't create a temporary directory: ", e.message(), "\n"));
                 os.exit(1);
             }
@@ -1142,7 +1131,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         let exe = format(dir, if topts.bare { "/tests.elf" } else { "/tests" });
         let bo = build.Opts { input: format(path), output: exe.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: false, libdir: libdir.clone() };
         let lr = build.link(&bo, &ir, klrt[..], process_, "");
-        end_spill(&ir, spill_dir[..]);
+        ir.remove();
         if let Err(e) = lr {
             let _ = process.remove_dir(dir[..]);
             os.eprint(format(e, "\n"));
@@ -1156,21 +1145,12 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // driver.rs's build steps (build.kl).
     let bo = build.Opts { input: format(path), output: out_file.clone(), target: format(target), mmio: format(m), opt: opt, leak_check: leak_check, checked: false, debug: false, c_files: c_files, libs: libs, lib: c_lib, libdir: libdir.clone() };
     let lr = build.link(&bo, &ir, klrt[..], process_, header[..]);
-    end_spill(&ir, spill_dir[..]);
+    ir.remove();
     if let Err(e) = lr {
         os.eprint(format(e, "\n"));
         os.exit(1);
     }
     phase("link");
-}
-
-/// The spill file (SH4-4) removed, and its temporary directory if klk made
-/// one.
-fn end_spill(ir: *const lower.Ir, dir: str) {
-    ir.remove();
-    if dir.len > 0 {
-        let _ = process.remove_dir(dir);
-    }
 }
 
 /// `KLK_PHASES=1` (SH4-4's memory measurements): the phase just ended,
