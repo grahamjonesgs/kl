@@ -855,10 +855,11 @@ def build(a):
         """E4's partial B gate (SH3e1's built review): the parts of hook B's
         dump that the bridge makes and that pending library functions don't
         shift (`main`, `lazy`, `drop_hidden`, the texts, `f8`, `t_outlives`,
-        the type spans, `admitted`, the tests, `marks`, `own_wheres`): the
-        lines klc's and klk's
-        dumps hold that start with these words. (`last_call_id`, `may_grow`
-        and `static_edges` wait for SH2d and for nothing to pend.)"""
+        the type spans, `admitted`, the tests, `marks`, `own_wheres`; since
+        SH2d3 the expansion test's `static_edges` and `may_grow`,
+        `index_calls`, `proj_stops` and `lost_at`): the lines klc's and
+        klk's dumps hold that start with these words. (`last_call_id` waits
+        for nothing to pend.)"""
         r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', 'B', os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
         q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '-o', '-'] + o + [os.path.basename(p)],
                            cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
@@ -868,7 +869,10 @@ def build(a):
         # `own_wheres`: SH4-2, where fixedpoint.sh's dumps found klk's
         # checker without check.rs's `j_ctx` and the bridge without names'
         # `own_wheres`.)
-        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test', 'marks', 'own_wheres')
+        # (The expansion edges, `may_grow` and the three checker records:
+        # SH2d3.)
+        words = ('main', 'lazy', 'drop_hidden', 'text', 'f8', 't_outlives', 'type_spans', 'admitted', 'tests', 'test', 'marks', 'own_wheres',
+                 'static_edges', 'may_grow', 'index_calls', 'proj_stops', 'lost_at')
         pick = lambda t: [l for l in t.decode(errors='replace').split('\n') if l.split(' ', 1)[0] in words]
         x, y = pick(r.stdout), pick(q.stdout)
         if x == y:
@@ -2091,11 +2095,9 @@ def keepgoing(a):
 # `dump-hir --raw --at`, by its line's first word, with its owner. None
 # reaches the IR (every such program's IR is identical); each is a
 # budget, borrow or diagnostic record.
-DUMP_KNOWN = {
-    'index_calls': "SH2d/SH5 (borrow.rs's two-phase index calls)",
-    'proj_stops': "the checker's (check.rs's error note on a deep projection)",
-    'lost_at': "the checker's (check.rs's error span of a lost value)",
-}
+# (Empty since SH2d3: `may_grow`, `index_calls`, `proj_stops` and
+# `lost_at` are the bridge's now.)
+DUMP_KNOWN = {}
 
 
 def dump_cut(t, klc):

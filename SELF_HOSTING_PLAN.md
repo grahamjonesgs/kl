@@ -2591,9 +2591,11 @@ check's MINOR F1 and NIT F1 were fixed (§25, 1d0cf7c). klk only; klc untouched.
   - `check global-*`: a global the checker left pending;
   - `bridge assoc-values` (klk's checker doesn't check associated constants' values yet),
     `bridge sh5-f8` (f8walk.rs's records feed the drops: SH5), `bridge test-wrapper`,
-    `bridge c-library`, `bridge expansion-error` (generic.rs's error, a growing cycle of decided edges);
+    `bridge c-library`, `bridge expansion-error` (generic.rs's error, a growing cycle of decided edges;
+    gone since SH2d3, §36: the checker reports klc's error);
   - `drops sh5-*`, `mono sh4b-dyn` and the like, `lower sh4b`: a stage's pending;
-  - `mono sh2d-expansion`: more than 20,000 instances (below).
+  - `mono sh2d-expansion`: more than 20,000 instances (below; since SH2d3 `mono cap-partial-edges`,
+    under `--keep-going` past a refusal only, §36).
 - **Decisions (decided by Claude, for Graham to review):**
   - **E1, a pending generic library function stands in, bodiless.** Every program loads the
     built-in libraries, and the checker leaves 8 of their functions pending today (`Iterator::sum`/
@@ -2620,6 +2622,7 @@ check's MINOR F1 and NIT F1 were fixed (§25, 1d0cf7c). klk only; klc untouched.
     recursion klc's budget stops (tests/fail gtraits_budget, gtraits_recursion_branch ran klk for
     minutes). klk build caps mono at 20,000 instances and refuses past it (`mono sh2d-expansion`);
     klk itself makes far fewer. The cap goes when SH2d brings the edges. (`klk stage mono` has no cap.)
+    (SH2d3, §36: the edges are klc's; the cap stays only under `--keep-going` past a refusal.)
   - **E4, no B-dump gate yet.** `--dump-at B` exists, but while library functions pend, every B dump
     differs from klc's in their bodies and the ids after them. The IR gate is the oracle now; B, C and
     D equality become the gate once nothing pends (SH3e's exit).
@@ -3521,3 +3524,55 @@ moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_meth
   first (likely to ~120 MB), then measuring. **Not decided here: S3 goes back to Graham at SH4-4,
   before SH4-5.** (The checked klk's 3.47 GB is the PC variant's only, within fixedpoint.sh's
   8 GB `ulimit -v`.)
+
+## 36. SH2d3 as built: the expansion test and hook B's records (2026-12-14)
+
+Branch `sh2d3` from main 8368c7a. klk only; klc untouched. Scope: the SH2 design's rows 6 and 8,
+which SH2d deferred (§19.1, §19.3), and the `static_edges` hold-out (§33).
+
+- **klk/expand.kl** (new; free functions over `Names`, since check.kl's `Ck` can't take methods
+  from another module, §1h 46): generic.rs `params_of`, `call_edges` (with `into`/`try_into` as
+  `from`/`try_from`), `expansion` (the error, its closure-by-view help, once per place) and
+  traits.rs `trait_edges`, `trait_edges_of`, `operation_edges` (own.rs's walk order) and
+  `parts_edges`.
+- **check.kl:** `call_edges`/`trait_edges` wrappers and `value_trait_edges` in their own
+  `impl Ck` block at the end; one or two calls at each of klc's sites (`generic_fn_call`,
+  `generic_fn_value`, `generic_fn_value_known`, `assoc_call`, `method_call`, `trait_call_on`,
+  `trait_path_call_with`, `type_trait_call`, `bare_generic_trait_call`, `trait_fn_value`,
+  `qualified_value`, `qualified_call`, `op_call`, `try_expr`, `slice_method`, `unzip_call`,
+  `iter()`, the `[dyn]` helpers' `helper_call`). Two `Ck` fields: `index_calls` (user_ops.rs's
+  user `Index` calls) and `lost_at` (check.rs's, per named function checked).
+- **pipeline.kl:** after `linux_library_uses`, `operation_edges` over the checked bodies in
+  `ck.funcs` order and `expansion` into the diagnostics, before `contexts` (check.rs's order). The
+  bridge's `expansion-error` pend and its `reaches` are gone. The bridge now also fills
+  `index_calls`, `proj_stops` (names/traits.rs `proj_stop_texts`, over the program's `Tys`),
+  `lost_at`, and runs check.rs's `name_dyn_enums` at hook B (mono.kl's runs after `instantiate`).
+- **E3's cap (§26):** with klc's edges, `may_grow` and mono's budget are klc's, so `klk build`
+  has no cap; it stays at 20,000 instances only under `--keep-going` past a refusal, where a
+  pending function's edges are partial (`mono cap-partial-edges`, was `mono sh2d-expansion`).
+- **Tools:** fixedpoint.sh `--dumps` compares `static_edges` (only klc's tail is held out);
+  stages.py `dump_cut` no longer strips it; `DUMP_KNOWN` is empty; bparts compares
+  `static_edges`, `may_grow`, `index_calls`, `proj_stops` and `lost_at` too.
+- **Rows 6 and 8, item by item:** `linux_library_uses`: SH4b5c's, nothing left. `operation_edges`,
+  `generic::expansion`: here. `lazy`, `main_wrapper`, `test_wrapper`, `tests`, the handlers,
+  `contexts`: the SH3e bridge's and SH4b5's already. `name_dyn_enums` at hook B and the hook-B
+  `Program` fields (`index_calls`, `proj_stops`, `lost_at`, `static_edges`, `may_grow`): here.
+  **Tables in id order** (decided by Claude, for Graham to review): no new hirform comparison;
+  the raw B dump is the program's tables by id, and `stages.py dumps` and fixedpoint.sh compare
+  it byte for byte (below).
+- **Results (klc-main-4051083):**
+  - `static_edges` and `may_grow` at B, every corpus program both dump at x86_64-linux: 1,850 the
+    same, 0 differ (main: 466 differ in a 1-in-4 sample); klk/main.kl's 3,534 edges are klc's.
+  - `stages.py dumps --every 1`: B 1,826 the same, **0 differ** (main 1,798 and 28: `proj_stops`
+    15, `index_calls` 12, `lost_at` 4); C (1 in 2) 536 the same, 0 differ; D (1 in 2) 508 the
+    same, 1 differ: tests/run/lt2_c14_user_sum.kl's `admitted`/`own_instances`/`last_call_id`
+    (mono's call id for a user iterator's `next` in a `for`), the same with main's klk: mono's,
+    not this step's.
+  - `fixedpoint.sh --quick --dumps`: holds; dumps B, C and D identical with `static_edges`.
+  - The 14 tests/fail recursion and budget programs: klk's exit and stderr are klc's (main:
+    gtraits_budget_cost exited 101 out of memory, gtraits_budget built with a cap pend).
+  - `stages.py build --every 16 --bparts --exe`: 190 IR identical, 0 differ, B parts 0 differ,
+    185 executables identical. `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`:
+    25 passed.
+  - frames.py against main's klk: the recursive path grew only in `index` (1,240 → 1,256);
+    `op_call` 408 → 456, `trait_call_on` 3,176 → 3,192, `try_expr` 4,072 → 4,088, off the path.
