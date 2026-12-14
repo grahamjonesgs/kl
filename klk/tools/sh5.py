@@ -88,7 +88,9 @@ BUILT = 'SH5a0'
 # Event kinds and their groups (§2.4's tags).
 EV_TAGS = {'ElemAssign': 'th', 'Apart': 'th', 'Elems': 'th', 'Captures': 'va', 'ParamHeld': 'vb', 'Part': 'vb', 'Made': 'vb',
            'Records': 'vb', 'HeldWrite': 'vb', 'Valid': 'vb', 'ParamPart': 'lt1', 'Merge': 'lt1x', 'Flow': 'lt1p',
-           'Static': 'lt2x', 'Confine': 'lt2x'}
+           # (`Static` is LT1's, LD31: a view given to a `'static` position;
+           # §2.4 named it LT2x's.)
+           'Static': 'lt1', 'Confine': 'lt2x'}
 
 
 def zstd_write(path, data):
@@ -575,6 +577,43 @@ def sh5_diag_sites(sec):
     return out
 
 
+class Light:
+    """What `sites` reads of a dump: the count at A, the pass ranges, the
+    sites and the diagnostics (a scan, not `Sh5`'s whole parse)."""
+
+    def __init__(self, text):
+        self.at_a = None
+        self.passes = []
+        self.sites = {}
+        self.diags = []
+        for ln in text.decode('utf-8', 'replace').split('\n'):
+            if ln.startswith('site '):
+                _, k, st = ln.split(' ', 2)
+                self.sites[int(k)] = st
+            elif ln.startswith('pass '):
+                _, lab, fr, to = ln.split(' ')
+                self.passes.append((lab, int(fr), None if to == '-' else int(to)))
+            elif ln.startswith('sh5-a '):
+                v = ln.rsplit(' ', 1)[1]
+                self.at_a = None if v == '-' else int(v)
+            elif ln.startswith('diag '):
+                _, lo, hi, kind, msg = (ln.split(' ', 4) + [''])[:5]
+                self.diags.append((int(lo), int(hi), kind, msg))
+
+    pass_of = Sh5.pass_of
+
+
+def sites_of_job(args):
+    cdir, key, src_root = args
+    sec = Light(zstd_read(dump_path(cdir, key, 'B')))
+    out = []
+    for k, d in enumerate(sec.diags):
+        p = sec.pass_of(k)
+        if p in SH5_PASSES and sec.sites.get(k):
+            out.append((p, sec.sites[k], d[3]))
+    return out
+
+
 def sites(a):
     cdir = cache_dir(a)
     ix = read_index(cdir)
@@ -583,20 +622,14 @@ def sites(a):
     table = read_sites()
     seen = collections.Counter()
     new = {}
-    for key, r in ix.items():
-        if r.get('fail') or 'B' not in r.get('dumps', ''):
-            continue
-        if r.get('errors') == '0' and not r.get('phases', '').count(','):
-            continue
-        sec = Sh5(zstd_read(dump_path(cdir, key, 'B')))
-        for p, site, msg, kind, k in sh5_diag_sites(sec):
-            if p not in SH5_PASSES or site is None:
-                continue
-            fn = site_fn(fmap, site)
-            hk = (fn, head(msg))
-            seen[hk] += 1
-            if hk not in table and hk not in new:
-                new[hk] = heuristic(src_root, site, PASSES[p])
+    keys = [k for k, r in ix.items() if not r.get('fail') and 'B' in r.get('dumps', '')]
+    with cf.ProcessPoolExecutor(a.jobs) as ex:
+        for out in ex.map(sites_of_job, [(cdir, k, src_root) for k in keys], chunksize=64):
+            for p, site, msg in out:
+                hk = (site_fn(fmap, site), head(msg))
+                seen[hk] += 1
+                if hk not in table and hk not in new:
+                    new[hk] = heuristic(src_root, site, PASSES[p])
     with open(SITES, 'w') as f:
         f.write('# SH5\'s site table (SH5a0; SH5 design §2.4, NIT 4): GROUP, klc\'s function (file:fn), the message\'s head\n')
         f.write('# (`...` made `_`, numbers N, 8 words); the occurrences in the corpus. Made by `sh5.py sites`: a new line\'s\n')
@@ -870,7 +903,7 @@ def views_form(a):
 
 
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
-KLK_CHECK_PASSES = {'check', 'expansion', 'contexts'}
+KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'contexts'}
 
 
 def skip_test(sec, which):
@@ -886,7 +919,7 @@ def skip_test(sec, which):
     if which == 'lt2x':
         for body in sec.cfg_text.values():
             for ln in body:
-                if ln.startswith('ev Static ') or ln.startswith('ev Confine ') or (ln.startswith('ev Borrow ') and ln.endswith('clamp true')):
+                if ln.startswith('ev Confine ') or (ln.startswith('ev Borrow ') and ln.endswith('clamp true')):
                     bad.append(ln[:80])
                     break
     return bad
@@ -896,8 +929,17 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
     key, path = r['key'], r['path']
     opts = r['opts'].split()
     res = {'key': key, 'path': path, 'opts': r['opts'], 'c': collections.Counter(), 'fail': [], 'unsound': []}
-    sec = Sh5(zstd_read(dump_path(cdir, key, 'B')))
+    raw = zstd_read(dump_path(cdir, key, 'B'))
+    sec = Sh5(raw)
     where = f'{path} {r["opts"]}'
+    res['known'] = []
+    if raw.startswith(b"error: klc: can't read"):
+        # (Not UTF-8: klc refuses to read it; so must klk.)
+        rc, so, se, t = klk_run([a.klk, 'check', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + opts + [os.path.basename(path)], os.path.dirname(path))
+        res['c']['program unreadable ' + ('(both refuse)' if rc == 1 else 'UNSOUND' if rc == 0 else f'(klk exit {rc})')] += 1
+        if rc == 0:
+            res['unsound'].append(f'{where}: klk accepts a file klc can\'t read')
+        return res
     check_ranges(Proxy(res), sec, where)
     check_sites(Proxy(res), sec, fmap, table, where)
     klc_refuses = any(d[2] == 'error' for d in sec.diags)
@@ -932,7 +974,7 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
     # R1: match by (pass, function, span, kind), in order.
     theirs = collections.defaultdict(list)
     for k, d in enumerate(sec.diags):
-        theirs[(sec.pass_of(k), '-', d[0], d[1], d[2])].append(d)
+        theirs[(sec.pass_of(k), '-', d[0], d[1], d[2])].append(d[:5] + (sec.sites.get(k),))
     ours = collections.defaultdict(list)
     for k, d in enumerate(mine.diags):
         ours[(keys.get(k, '?'), '-', d[0], d[1], d[2])].append(d)
@@ -940,13 +982,21 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
         t1, t2 = theirs.get(kk, []), ours.get(kk, [])
         for i in range(max(len(t1), len(t2))):
             if i < len(t1) and i < len(t2):
-                c['diag equal' if t1[i][3:5] == t2[i][3:5] else 'diag text-differ'] += 1
+                cls = 'equal' if t1[i][3:5] == t2[i][3:5] else 'text-differ'
+                c['diag ' + cls] += 1
+                if cls != 'equal':
+                    res['known'].append((key, cls, ' '.join(str(x) for x in (kk[0],) + kk[2:]), where))
             elif i < len(t2):
                 c['diag extra'] += 1
+                res['known'].append((key, 'extra', ' '.join(str(x) for x in (kk[0],) + kk[2:]), where))
             else:
                 p = kk[0]
                 if p not in KLK_CHECK_PASSES:
-                    c[f'diag pending {PASSES.get(p, p)}'] += 1
+                    g = PASSES.get(p, p)
+                    if g == 'site':
+                        site = t1[i][5]
+                        g = table.get((site_fn(fmap, site), head(t1[i][3])), 'no-site') if site else 'no-site'
+                    c[f'diag pending {g}'] += 1
                 elif pend:
                     c['diag pending klk-pend'] += 1
                 elif rc == 1 and kk[4] == 'error' and p == 'contexts':
@@ -981,6 +1031,7 @@ class Proxy:
 
 def verdict_form(a):
     t = None
+    seen = []
     for t, res in run_form(a, 'verdict', verdict_one):
         where = f'{res["path"]} {res["opts"]}'
         t.add('programs')
@@ -989,23 +1040,37 @@ def verdict_form(a):
         t.unsound += res['unsound']
         for k, v in res['c'].items():
             t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k) else None)
-    check_known(t)
+        seen += res.get('known', [])
+    check_known(t, seen, full=(a.every == 1 and a.probes == 1))
     return t.report()
 
 
 KNOWN = os.path.join(REPO, 'klk/tools/sh5-known.txt')
 
 
-def check_known(t):
-    """KNOWN may hold only text-differ and extra (R1)."""
-    if not os.path.exists(KNOWN):
-        return
-    for ln in open(KNOWN):
-        if ln.startswith('#') or not ln.strip():
-            continue
-        cls = ln.split('\t')[1] if '\t' in ln else ''
-        if cls not in ('text-differ', 'extra'):
-            t.failed(f'sh5-known.txt: an entry of class {cls!r} (only text-differ and extra may be listed): {ln.strip()}')
+def check_known(t, seen, full):
+    """R1: each text-differ and extra must be listed in KNOWN
+    (klk/tools/sh5-known.txt: JOB-KEY, CLASS, PASS LO HI KIND, why), and
+    KNOWN may hold only those two classes; an entry not seen fails a full
+    run."""
+    known = set()
+    if os.path.exists(KNOWN):
+        for ln in open(KNOWN):
+            if ln.startswith('#') or not ln.strip():
+                continue
+            v = ln.rstrip('\n').split('\t')
+            if len(v) < 3 or v[1] not in ('text-differ', 'extra'):
+                t.failed(f'sh5-known.txt: an entry of class {v[1] if len(v) > 1 else "?"!r} (only text-differ and extra may be listed): {ln.strip()}')
+                continue
+            known.add(tuple(v[:3]))
+    got = set()
+    for key, cls, dk, where in seen:
+        got.add((key, cls, dk))
+        if (key, cls, dk) not in known:
+            t.failed(f'{where}: {cls} {dk} not in sh5-known.txt')
+    if full:
+        for k in sorted(known - got):
+            t.failed(f'sh5-known.txt: {k} no longer seen (remove it)')
 
 
 # ---- the raw dumps unchanged ----------------------------------------------------------
@@ -1090,6 +1155,7 @@ def main():
     s = sub.add_parser('sites')
     s.add_argument('--cache')
     s.add_argument('--klc-src')
+    s.add_argument('--jobs', type=int, default=8)
     add_parsers(sub)
     a = ap.parse_args()
     if a.cmd == 'snapshot':
