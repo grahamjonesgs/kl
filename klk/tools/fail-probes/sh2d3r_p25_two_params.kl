@@ -1,0 +1,9 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p25_two_params.kl): two growing edges at one place: `expansion` reports once per place (M15).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+fn f<A, B>(a: A, b: B, n: i64) {
+    if n > 0 { f((b,), Some(a), n - 1); }
+}
+fn g<A, B>(a: A, b: B, n: i64) {
+    if n > 0 { g(b, Some(a), n - 1); }
+}
+fn main() { f(1, 2, 3); g(1, 2, 3); }

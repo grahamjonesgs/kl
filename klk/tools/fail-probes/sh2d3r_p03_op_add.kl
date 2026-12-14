@@ -1,0 +1,20 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p03_op_add.kl): a user operator's trait edges (`op_call`, M02).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use ops;
+
+#[derive(Copy)]
+struct W<T> { t: T, n: i64 }
+
+impl<T: Copy> ops.Add for W<T> {
+    type Output = W<T>;
+    fn add(self: Self, o: W<T>) -> W<T> {
+        if self.n > 0 {
+            let a = W { t: self, n: self.n - 1 };
+            let b = W { t: self, n: 0 };
+            let _ = a + b;
+        }
+        self
+    }
+}
+
+fn main() { let w = W { t: 1, n: 2 }; let _ = w + w; print(1, "\n"); }

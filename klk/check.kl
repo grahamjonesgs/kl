@@ -2938,7 +2938,7 @@ impl Ck {
                 self.mk(hir.ExprKind.While(c, b), types.UNIT, span)
             }
             ast.ExprKind.Loop(label, body) => self.loop_expr(label, body, expected, span),
-            ast.ExprKind.For(label, v, iter, body) => self.for_loop(label, v, iter, body, span),
+            ast.ExprKind.For(fi) => self.for_loop(fi, span),
             ast.ExprKind.Block(b) => {
                 let blk = self.block(b, expected);
                 let ty = self.hir.blocks[blk].ty;
@@ -5417,8 +5417,9 @@ impl Ck {
                 self.closures_in_block(b, parent, n);
             }
             ast.ExprKind.Loop(_, b) => self.closures_in_block(b, parent, n),
-            ast.ExprKind.For(_, _, it, b) => {
-                match it {
+            ast.ExprKind.For(fi) => {
+                let b = self.g.tree.fors[fi].body;
+                match self.g.tree.fors[fi].iter {
                     ast.ForIter.Range(lo, hi, _, ops) => {
                         self.closures_in(lo, parent.clone(), n);
                         self.closures_in(hi, parent.clone(), n);
@@ -6136,8 +6137,9 @@ impl Ck {
             ast.ExprKind.Critical(b) => self.returns_in_block(b),
             ast.ExprKind.Unsafe(b) => self.returns_in_block(b),
             ast.ExprKind.LabeledBlock(_, b) => self.returns_in_block(b),
-            ast.ExprKind.For(_, _, it, b) => {
-                let seq = match it {
+            ast.ExprKind.For(fi) => {
+                let b = self.g.tree.fors[fi].body;
+                let seq = match self.g.tree.fors[fi].iter {
                     ast.ForIter.Range(lo, hi, _, ops) => {
                         var r = self.returns_in(lo) || self.returns_in(hi);
                         for i in 0..ops.len {
@@ -11309,7 +11311,11 @@ impl Ck {
     /// `for PAT in ITER BODY`. Ranges, patterns and iterators are later
     /// steps' (b2, b2, d); here, `for x in s` over a sequence or a view of
     /// one.
-    fn for_loop(var self, label: Option<ast.Ident>, pat: i64, iter: ast.ForIter, body: i64, span: Span) -> i64 {
+    fn for_loop(var self, fi: i64, span: Span) -> i64 {
+        let label = self.g.tree.fors[fi].label;
+        let pat = self.g.tree.fors[fi].pat;
+        let iter = self.g.tree.fors[fi].iter;
+        let body = self.g.tree.fors[fi].body;
         let pt = self.g.tree.pats[pat];
         var name: Option<ast.Ident> = None;
         // A name (or `_`), or a pattern (`for$` holds the element,

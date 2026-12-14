@@ -3838,7 +3838,327 @@ sh4b4-fix 73363a1 (af0b603) and sh4b3 97ad76b (0077b4e). Decided by Claude, for 
   dumps B/C/D). `build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ,
   B parts 0 differ. keepgoing: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
 
-## 36. SH2d3 as built: the expansion test and hook B's records (2026-12-14)
+## 36. SH4b6 as built: the join (2026-12-14)
+
+Branch `sh4b6` from main 4dd627d. The design's last row (sh4-design.md §2.2, §2.4): pipeline's SH4b
+refusals go, `--bparts` gets the machine's and the trait objects' words, a full `build --exe`, and
+BUILD_FLOOR raised. Decided by Claude, for Graham to review:
+- **What was left of SH4b's refusals, and which way each went.** Nothing in klk pended SH4b any
+  more (SH4b3 and sh4b4-fix took the last of the checker's; the integ-sh4 oracle: hir pending d
+  138, SH4b 0). So:
+  - *removed (dead):* lower.kl's `hpend` and `pending helper` (no setter since SH4b2); mono.kl's
+    per-function `pend` (`sh4b-dyn`), `pend_fns` and `pend_seen` (no caller since SH4b2), and
+    main.kl's `pending F<id>` lines for `stage mono`;
+  - *kept, generic, relabelled:* the lowering's refusal is now `lower stand-in` (was `lower
+    sh4b`): only `klk build`'s stand-ins (functions the checker left pending d or b2, reached)
+    pend there, and that path must stay. `pending program` in mono stays for `sh2d-expansion`
+    (klk build's instance cap). The bridge's `check STEP` and `check global-STEP` stay for d and
+    b2. check.kl's `step_rank` still lists "SH4b" (a rank, with no emitter); it was left so that
+    check.kl, and with it the full oracle, is untouched;
+  - *fail-closed asserts:* stages.py's `lower` and `mono` gates (from klc's dumps) now fail on
+    any `pending` line. The IR must be klc's byte for byte, with no pending rules. Mono's by-key
+    comparison for `sh4b-dyn` (`keyed`, `keyed_name`, `canon_ids`, `mono_tables`, `paren_at`,
+    `dyn_made`, `DYN_FEATURE`) is removed. The pending-line rules stay only in `stages.py ir
+    --dump --err`, an offline tool.
+- **`--bparts`** now also compares hook B's `reg`, `handler` and `vtable` lines (the coordinator's
+  "regs, handlers, vtables"; those are the dump's words). At B, `vtable` lines are empty on both
+  sides, because klc makes the tables in mono. They are compared at D by `stages.py mono`, and in
+  the IR by `build`. The word is there so that a B vtable could never go unseen.
+- **keepgoing:** stage-edge/sh4b_kg_standin.kl pends nothing since SH4b3, so keepgoing no longer
+  exercised a stand-in. A new probe, stage-edge/sh4b6_kg_standin_d.kl, has the same shapes: named
+  like intrinsics, an aggregate, never returning, a value, a vtable slot. Each calls `K`, a
+  top-level variable whose value is a closure, which klk's checker leaves pending d
+  (`closure_expr`). It gives exit 3 with `check global-d (1), check d (5), reached d (4), lower
+  stand-in (1)` on all three targets.
+- **The t89 family** (the oracle mutants where klk pended a global SH4b at a dyn-signature call:
+  tests_fail_lts_dyn_param_free_kl_i0_t89, tests_fail_lt2u_b08_core08_box_dyn_of_owner_kl_6_d93,
+  tests_run_dyn_coerce_kl_11_s204) are equal since SH4b3, with nothing pending. The mutant sample
+  no longer draws them, so d93 and s204 were regenerated from their names. t89 is an insertion
+  that needs the old sample's random state, so it is written by its shape: a top-level `let k =
+  shw(&s);` with `s` unknown, `shw` taking `*const dyn Show`. All three are edge files now
+  (edge.py `SH4B6_T89`), equal at the hir form (277 functions the same).
+- **Gates** (klk from 194b74c; klk's source is unchanged after it; klc-main-4051083):
+  - `stages.py build --exe --bparts --guide`, every job: 6,208 jobs, IR byte-identical 4,009,
+    **differ 0, B parts differ 0** (with the new words), klk failed 0. Executables: 3,903
+    identical, 0 differ, both fail 37, IR only (--checked) 69. Refused 285, first reason:
+    sh5-f8 129, sh5-own 96, sh5-r9 45, check d 9, check global-d 6. **check SH4b, global-SH4b,
+    lower sh4b and mono sh4b-dyn: 0.** "klc refuses, klk builds" 787 (SH5's).
+    BUILD_FLOOR: 2,102 / 2,141 → 4,009 identical, 285 + 3 refused (the new keepgoing probe's
+    three jobs, added after the run read its corpus).
+  - `stages.py lower --guide`: 4,311 compared, all byte-identical, 0 differ, 164,619 functions
+    lowered, **0 pending**. 1 klc build failure (tests/fail/lib_baremetal.kl, refused as it should
+    be, as before).
+  - `stages.py mono --guide`: ok 4,458, 0 differ, no pending (D equal 4,334).
+  - `stages.py fail`: 4,468 jobs, 0 new, 0 no longer seen, 0 wrong.
+  - `fixedpoint.sh --quick --dumps`: holds. keepgoing: 7 runs, 0 wrong. `klc test klk/main.kl`:
+    25 passed.
+  - No full oracle: check.kl is unchanged.
+
+## 37. SH4-4 as built: klk's memory on its own source, 216 → 110 MiB (2026-12-14)
+
+(Memory in this section is MiB: VmRSS/VmHWM's and `/usr/bin/time`'s KiB over 1024, which is also
+what fixedpoint.sh prints as "MB"; the SH4 design's 130/115/90 thresholds are read in it. The
+first version said MB: the SH4-4 review's NIT 2.)
+
+Branch `sh4-4` (from sh4-0 01b2b33). The SH4 design's §1.6 and Revision 1 MAJOR 2 (S3): the PC proxy
+was 215–222 MiB (§33), past option (A)'s 130 MiB trigger, so (A) before the board run. klc unchanged;
+check.kl unchanged (no oracle owed).
+
+- **Measured first** (`KLK_PHASES=1`, new: each phase's end, the clock and VmRSS/VmHWM on stderr;
+  ~/.cache/kl-sh44-tmp/rss.sh for the timeline), `klk build --trust --pinned --emit-ll klk/main.kl`,
+  x86_64-linux (klausscpu-linux within 1–2 MiB):
+
+  | phase ends | ms | RSS | peak so far |
+  |---|---|---|---|
+  | read the sources | 0 | 4 MiB | 4 MiB |
+  | parse (tokens, AST, sources) | 91 | 61 | 61 |
+  | merge, collect | 151 | 67 | 67 |
+  | check (the AST still held: ~41 MiB) | 340 | 111 | 111 |
+  | bridge (transient +7) | 385 | 78 | 118 |
+  | drops, mono | 794 | 79 | 118 |
+  | lowering: the functions' text, `funcs` | +400 | 147 | 147 |
+  | lowering: the module, `head + funcs` copied whole | +80 | 216 | **216** |
+  | written | 1,293 | 54 | 216 |
+
+  So the peak was the IR (`funcs`, ~60 MiB, then a second copy in the module's one `String`), and
+  the front end's own peak 111–118 MiB, at the end of checking and in the bridge. Revision 1's
+  premise (the front end is the peak) held while 37% of the bodies pended; now the IR is.
+- **Lever 1, the IR streamed (lower.kl `lower_ir`, `Ir`; build.kl; pipeline.kl).** The functions'
+  text goes to a spill file in ~1 MiB pieces (whole functions) as it is made; the lazy types' scan
+  (`Trie.scan`) reads the file back a run of whole lines at a time (a type's name holds no line end,
+  so the matches are klc's); `Ir.write_to` writes head, the file's bytes, tail. Where the spill
+  goes and how it is cleaned up were reworked after the review (below, "SH4-4's review"): an
+  unlinked file of its own name, in `--spill-dir`, else beside `-o FILE`, else `$TMPDIR`, else the
+  current directory. `build.link` takes the `Ir` and asks it `uses_double`/`uses_atomics` (scanned
+  per piece) instead of searching one string. `klk stage lower` keeps everything in memory
+  (`lower`, as before). Peak 216 → 118 MiB.
+- **Lever 2, the AST freed after checking** (pipeline.kl, before the handlers' rules and the
+  bridge): nothing later reads `Names.tree` (indexing is bounds-checked, so a reader would panic;
+  the corpus gates found none). It frees ~41 MiB before the bridge's records stack on it. Peak
+  118 → 110 MiB, now the checker's own end (HIR, types and the AST together).
+- **Not done (the target is met):** tokens and source copies after parsing (a few MiB: the sources
+  are ~3 MiB, held in `Source` and again in `Program.texts`), each function's AST body dropped once
+  checked (the arenas are shared lists; the reachable ~41 MiB would come off the 110), narrower ids
+  and spans. Option (A)'s aim of ≤ 90 MiB needs the body-dropping one; the margin to the 115 MiB
+  ceiling is 5 MiB at x86_64-linux and 3 MiB at klausscpu-linux, so SH4b's expected ~9% would pass
+  it: the next lever, if then needed, is that one.
+
+| (PC; same machine, same load) | before (01b2b33) | after |
+|---|---|---|
+| `klk build --emit-ll` klk/main.kl, x86_64-linux | 1.25 s, 216 MiB | 1.23 s, **110 MiB** |
+| the same, klausscpu-linux | 1.22 s, 217 MiB | 1.22 s, **112 MiB** |
+| `klk build` (clang -O2 included), x86_64-linux | 34.4 s, 216 MiB | 34.1 s, **111 MiB** (65 MiB held during clang) |
+| klk's `--dump-at B/C/D` (fixedpoint.sh) | 117 MiB | 110 MiB |
+| klc `build --emit-ll`, for scale | 3.0 s, 436 MiB | |
+
+  Speed: unchanged within noise (the spill's write and read-back on the PC's page cache cost
+  nothing measurable); klk to IR is ~2.4× faster than klc and uses a quarter of its memory.
+- **Gate (sh4-4, this commit's tree, klc-main-4051083):**
+  - `fixedpoint.sh --all`: holds. s2 111/112 MiB at x86_64/klausscpu, s3 the same; comparisons 1–3,
+    checked (0 outstanding), -O0, test, dumps all identical.
+  - `stages.py build --exe --bparts --every 16`: byte-identical IR 190, differ 0, B parts differ 0,
+    refused 31, failed 0; executables identical 185, differ 0 (as 01b2b33's sample).
+  - `stages.py lower --every 16`: 222 compared, byte-identical 222.
+  - `stages.py test`: 52 the same, differ 0 (the link path through `Ir`, spilled to a temporary
+    directory); keepgoing 4 runs, 0 wrong; `klc test klk/main.kl` 25 passed.
+  - frames.py: the checking path's frames unchanged (`Ck.expr` … `Ck.stmt`).
+  - `-o /dev/null`, `-o -` (identical to klc's IR) and an unwritable `-o` checked by hand; no
+    spill left behind.
+- **Found for SH4-5:** `klc build --target klausscpu-linux klk/main.kl` fails to link (ld.lld:
+  "InputSection too large for range extension thunk", from KlaussCPU's clang), and klk's the same.
+  §1.7's step 1 (klk cross-built for the board) needs that fixed in the klausscpu toolchain first;
+  the IR at klausscpu-linux is unaffected (comparison 1 holds).
+
+### SH4-4's review and its fixes (2026-12-14)
+
+The built review (~/.cache/kl-sh44-review/review.md): 0 BLOCKER, 1 MAJOR, 2 MINOR, 2 NIT; approve
+once MAJOR 1 is answered. It confirmed byte identity over the whole corpus (old klk against new:
+exit codes, stderr and IR the same in 5,023 jobs), that nothing reads the freed AST, and the
+memory. All five findings are fixed; the spill moved into a module of its own, klk/spill.kl.
+
+- **MAJOR 1, the board's command spilled into RAM.** The planned stage 3 is `-o -` piped into
+  `sha256sum`; `-o -` spilled to `$TMPDIR`, else /tmp, which is tmpfs on the board (the runtime's
+  linux/initramfs/rcS), and as root `-o /dev/null` made `/dev/null.klk-funcs` on devtmpfs. §37's
+  "on the board the SD card" held only for `-o FILE`. **Fixed:** the spill goes, in this order,
+  1. to `--spill-dir DIR` (new; in klk's usage text; if it can't be used, klk stops, exit 1);
+  2. else beside `-o FILE`, when OUT is, or will be, a regular file;
+  3. else to `$TMPDIR` if set;
+  4. else to the current directory.
+
+  It never goes beside `-o -`, a device or a directory. The first place where a file can be made
+  wins; if none can, klk stops naming each and pointing to `--spill-dir`. **SH4-5's board-run.sh
+  must pass `--spill-dir` on the SD card**, e.g. `klk build --trust --emit-ll --target
+  klausscpu-linux --spill-dir /data/klk-spill klk/main.kl -o - | sha256sum` (the directory made
+  first). Running from a directory on /data with `TMPDIR` unset would also do, but say it
+  explicitly. Still in RAM on the board: the link path (`klk build` without `--emit-ll`, `klk
+  test`) writes the whole module to `prog.ll` in build.kl's temporary directory (`$TMPDIR`, else
+  /tmp, as klc's driver) for clang. That is not stage 3's command, and a linking build there wants
+  `TMPDIR=/data/...`.
+- **MINOR 1, the spill's fixed name collided.** **Fixed:** the spill is
+  `DIR/.klk-spill-PID-XXXXXX`, made by `mkostemps` (O_EXCL, mode 0600, O_CLOEXEC; the six random
+  characters are retried on a clash, and its EEXIST after that is an error), so no file but klk's
+  own is ever written or removed. The concurrent case needed the output's write too: `write_to`
+  wrote the head and then *appended* the functions and the tail, so two runs interleaved
+  (198 MB once). Now one descriptor (`os.create`, truncating) writes head, functions and tail in
+  order, so two runs writing the same bytes at the same offsets leave one whole module, as klc's
+  one write does. New klk/tools/spilltest.sh (`--klk KLK`) reproduces the reviewer's cases: two
+  builds at once to one `-o`, 3 rounds, both exit 0 and the output is the reference's; a user's
+  `u.ll.klk-funcs` is untouched. 184be92's klk fails both (20 MB and 56 MB outputs, both runs
+  exiting 0, in 2 rounds of 3).
+- **MINOR 2, a killed klk left its spill.** **Fixed:** the spill is unlinked right after
+  `mkostemps`, and klk keeps only the descriptor: `write(2)` at its end, `pread(2)` to read it back
+  (C library `extern fn`s in spill.kl, as stacklimit.kl's). Any exit, SIGPIPE, a timeout and
+  SIGKILL included, leaves nothing, because the kernel frees the space when the descriptor closes.
+  `copy_spill` also checks that it read back as many bytes as were written. **Not covered:**
+  - a kill in the microseconds between `mkostemps` and `unlink` leaves one `.klk-spill-PID-XXXXXX`;
+  - while klk runs, the unlinked file still takes its space (in a tmpfs, RAM), which is why
+    MAJOR 1's location matters.
+
+  spilltest.sh checks `-o - | head` (SIGPIPE) and a SIGKILL while spilling: nothing is left. It
+  also checks each location in /proc/PID/fd while klk runs: `--spill-dir`, beside `-o FILE`,
+  `$TMPDIR` for `-o -` and `-o /dev/null`, and the current directory.
+- **NIT 1, lines over a read block.** **Fixed:** a block with no line end is carried whole into
+  the next run (`cut == 0`: appended, `continue`), so a line of any length scans as one text would.
+  Checked with a klk built with `SPILL_PIECE` = 64 bytes, so every function is a piece of its own
+  and most lines are longer than a block:
+  - klk/main.kl's IR is identical to the 1 MiB build's at both targets;
+  - `stages.py build --every 16`: 190 identical, 0 differ, 0 failed.
+- **NIT 2, units.** §37 says MiB now (the note at its top). Margin re-measured, `/usr/bin/time`,
+  `--emit-ll -o FILE`, 2 runs each: x86_64-linux 114,792–114,848 KiB (112.1–112.2 MiB),
+  klausscpu-linux 115,636–115,860 KiB (112.9–113.1 MiB). 184be92's klk on the same tree and
+  machine: 114,568–114,812 and 115,540–115,780. So the change costs nothing, but the margin under
+  115 MiB is ~3 MiB at x86_64 and ~2 MiB at klausscpu: thinner than the 5/3 above, which were a
+  quieter machine.
+
+**Gate (this commit's tree, klc-main-4051083):**
+- `fixedpoint.sh --all`: holds. s2 112/111 MiB at x86_64/klausscpu, s3 111/112; comparisons 1–3,
+  checked (0 outstanding), -O0, test, dumps (B/C/D 111 MiB) all identical.
+  `stages.py fixedpoint-selftest`: 6 cases, 0 wrong.
+- `stages.py build --exe --bparts --every 16`: byte-identical IR 190, differ 0, B parts differ 0,
+  refused 31, failed 0; executables identical 185, differ 0.
+- `stages.py test`: 52 the same, differ 0. `keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`:
+  25 passed.
+- klk/main.kl's IR at both targets is identical to 184be92's klk's. The klk built from this
+  commit's tree is byte-identical to the gated one.
+- klk/tools/spilltest.sh: 13 checks, 0 failed (184be92's klk: 11 of them fail).
+- By hand: `-o DIR` gives "can't write DIR: Is a directory"; `-o ro/x.ll` gives "Permission
+  denied". An unwritable `$TMPDIR` falls back to the current directory. An unwritable current
+  directory with `$TMPDIR` unset and `-o -` is a clear exit 1 pointing to `--spill-dir`. (Before,
+  that case used /tmp. Now nothing goes to /tmp unasked.)
+
+### After main 4dd627d: the peak again, and two more levers (2026-12-14)
+
+The fix check approved 313c86c. Main 4dd627d (SH4b3, sh4b4-fix) was then merged in. This section
+became §37, after main's §34 (SH4b3) and §35. The conflicts were pipeline.kl (main prints
+`warnings` before `--emit-ll`'s IR, kept) and the plan.
+
+- **The freed AST had a reader.** SH4b3's H1 (contexts.kl `ast_marks`, the handlers' rules) reads
+  the AST after checking. The merged klk panicked at contexts.kl:745 (index out of bounds): the
+  bounds-checked arenas caught it, as §37 said they would. The drop now comes after the handlers'
+  rules, just before the bridge.
+- **Over the ceiling after the merge.** `/usr/bin/time`, KiB, x86_64 / klausscpu:
+  - `--emit-ll`: 119,196 / 119,628 (116.4 / 116.8 MiB);
+  - `--dump-at D`: 118,608 / 119,532.
+
+  The fix check had already measured 116,008 for klausscpu's `--dump-at D` before the merge. The
+  peak is the end of checking: the whole AST, the HIR and the checker's records, with SH4b3 adding
+  ~5 MiB to checking.
+- **"Each function's AST body dropped once checked" can't be done as written.**
+  - The AST is flat arenas of plain records (`ast.Expr`, `Stmt`, …), shared by every function, and
+    they own no heap memory. A body is a range of ids inside the same lists, so there is nothing to
+    free per function.
+  - It would need per-function arenas in the parser and everything that indexes them. `madvise` of a
+    checked body's pages would turn a stale read into silent zeros instead of a panic.
+- **The lever taken instead: the AST's largest arena made smaller.**
+  - At the end of checking `ast.exprs` is 351,412 × 104 B = 36.5 MB of the AST's ~44 MB (`hir.exprs`
+    is 344,113 × 80 B).
+  - `ExprKind.For`'s inline payload (label, pattern, `ForIter`, body: 88 B) made every `Expr` 104 B.
+    It now has an arena of its own (`Ast.fors`, `ExprKind.For(i64)`: a `ForExpr` id), so `Expr` is
+    64 B: −14 MB.
+  - 8 sites changed: the parser, `Ast.clone_expr`, dump.kl, merge.kl, and check.kl ×3. `for_loop`
+    takes the id and reads the fields itself, so `Ck.expr`'s frame is unchanged.
+  - frames.py: the checking path's 12 frames are byte-for-byte the same as the merged klk's.
+- **Then `--dump-at` was the peak (~116 MiB at D).** The ~20 MB dump String was copied as it grew.
+  `hirio.write_to` now writes the dump to `-o` (or standard output) as it is made, flushing each MiB
+  between functions; `--dump-at B/C/D` all use it (pipeline.kl `dump_out`).
+  - The bytes are the same: 123 dumps (B/C/D of 40 programs and klk/main.kl) are identical to the
+    in-memory writer's.
+  - fixedpoint.sh's dumps are identical to klc's.
+
+| (PC, `/usr/bin/time` %M, KiB) | merged, drop moved | after |
+|---|---|---|
+| `--emit-ll` x86_64-linux | 119,196 | 105,920–106,124 (103.4–103.6 MiB) |
+| `--emit-ll` klausscpu-linux | 119,628 | 105,604–105,940 (103.1–103.5 MiB) |
+| `--dump-at B / C / D`, x86_64-linux | – / – / 118,608 | 105,952 / 106,052 / 105,968 |
+| `--dump-at B / C / D`, klausscpu-linux | – / – / 119,532 | 105,276 / 105,644 / 105,616 |
+
+  Phases (`KLK_PHASES`, MiB): parse 64 → 48, collect 70 → 55, check 119 → 103 (still the peak).
+  Freeing the AST after the handlers' rules now gives back 28 MiB. The margin under 115 MiB is
+  ~11.5 MiB at both targets.
+- **NIT 3 (the fix check): not done, recorded.** Two runs writing *different* modules to one `-o`
+  at once can still interleave; klc's single truncating write has the same race. A temporary file
+  in the output's directory renamed into place isn't cheap:
+  - `mkostemps`'s mode 0600 must become 0666 & ~umask;
+  - a rename replaces a symlink, or breaks a hard link, where klc writes through it;
+  - devices need the old path;
+  - a killed klk would leave the temporary beside the output. The unlink trick can't apply there,
+    and O_TMPFILE with `linkat` is Linux-only, with per-arch flags.
+
+  Same-module concurrency, the reviewer's case, is whole (spilltest.sh).
+
+**Gate (2b86a7f's tree; klk 2b86a7f; klc-main-4051083):**
+- `fixedpoint.sh --all`: holds. s2 102/104 MiB at x86_64/klausscpu, s3 the same; comparisons 1–3,
+  checked (0 allocations outstanding), -O0, test and dumps B/C/D (101–102 MiB) all identical.
+  `stages.py fixedpoint-selftest`: 6 cases, 0 wrong.
+- `stages.py build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ;
+  B parts 0 differ; refused 13, failed 0.
+- `stages.py fail`: 4,468 jobs, wrong 0; against the baseline (2,765), 0 new, 0 no longer seen.
+- `stages.py test`: 52 the same, 0 differ. `keepgoing --klc`: 4 runs, 0 wrong (the stand-in
+  probe's IR is klc's). `klc test klk/main.kl`: 25 passed. spilltest.sh: 13 checks, 0 failed.
+- **The full oracle** under the lock, `--coverage-exit`: exit 0. 59,064 comparisons, every form
+  equal: tokens 7,977, ast 22,227 (the `for` arena: dump-ast unchanged), modules and merged 5,652,
+  sigs and hir 8,778; 0 differ. hir: 919,986 functions the same, 0 differ, 0 pending wrongly,
+  138 pending (d). Ratchet: own c 0, own d 59. Message sites: 0 missing.
+
+**After main a79a8d0 (SH4b6, KF4; this section renumbered §37; klc-kf4; no conflict in klk's code,
+check.kl untouched, so no oracle owed):** peak `--emit-ll` x86_64 105,140–106,096 KiB, klausscpu
+105,892–106,164; `--dump-at D` 106,036 / 106,556 (≤ 104.1 MiB); klk/main.kl's IR is klc's at both
+targets. `fixedpoint.sh --quick --dumps`: holds (s2 103/104 MiB, dumps B/C/D 102 MiB, identical).
+`build --exe --bparts --every 16`: IR 206 and executables 201 identical, 0 differ, B parts 0.
+`fail`: 4,468 jobs, 0 wrong, 0 new. `lower --every 16`: 221 compared, 221 identical. keepgoing
+(`--klc`): 7 runs, 0 wrong. spilltest.sh: 0 failed. `klc test klk/main.kl`: 25 passed.
+
+**The second fix check (d1028a0 approved; no new blocker or major):**
+- **MINOR 3 (it was there before SH4-4): a failed write to standard output exited 0** (`-o -` and
+  `--dump-at`; klc exits 101). `print` goes through stdio and ignores errors, which matters
+  because SH4-5's board digests come from `-o - | sha256sum`.
+
+  **Fixed:** every stdout write that is klk's output now goes through `spill.to_stdout`/`out`,
+  which flushes stdio (`fflush(NULL)`) and then calls `write(2)` on fd 1, checked. That covers:
+  - the IR (`Ir.write_to`/`copy_spill`);
+  - the streamed dumps (`hirio.write_to`);
+  - `dump-ast`, `dump-hir` and `stage` output;
+  - the test report (testrun.kl);
+  - the stdout "can't read" errors that mirror klc's.
+
+  A failed write, or EPIPE when SIGPIPE is ignored, is exit 1 with "can't write standard output:
+  …". With the default SIGPIPE disposition the signal ends klk (exit 141 in a shell). spilltest.sh
+  gained 5 cases, all non-zero as expected:
+  - `-o - > /dev/full` (exit 1, "No space left on device");
+  - `--dump-at D > /dev/full` (exit 1);
+  - `-o - | true` (141);
+  - the same with SIGPIPE ignored, for `-o -` and for `--dump-at D` (exit 1, "Broken pipe").
+
+  `dump-hir`, `dump-ast` and `klk test` to /dev/full also exit 1 (checked by hand).
+- **NIT 4, recorded, not fixed:** `--keep-going` when mono hits its instance cap exits 70 (klk's
+  internal error) instead of 3, and writes no IR. It should report the cap as a pending reason and
+  exit 3, as the other stages' pends do.
+- **Gate (2125a91, klc-kf4):** spilltest.sh 18 checks, 0 failed; `fixedpoint.sh --quick --dumps`
+  holds (comparison 1, dumps B/C/D identical); `stages.py build --every 16`: IR 206 identical,
+  0 differ, B parts 0; `test`: 52 the same; keepgoing (`--klc`): 7 runs, 0 wrong; `klc test
+  klk/main.kl`: 25 passed.
+
+## 38. SH2d3 as built: the expansion test and hook B's records (2026-12-14)
 
 Branch `sh2d3` from main 8368c7a (1525d1e, a4a1593), then main 4dd627d (integ-sh4) merged
 (37c8789) and the refusal gate's baseline (f51d65c). klk only; klc untouched. Scope: the SH2
@@ -3897,10 +4217,14 @@ the SH4b3 review's MINOR 1.
   - `stages.py build --every 16 --bparts --exe`: 190 IR identical, 0 differ, B parts 0 differ,
     185 executables identical. `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`:
     25 passed.
-  - frames.py against main's klk: the recursive path grew only in `index` (1,240 → 1,256);
-    `op_call` 408 → 456, `trait_call_on` 3,176 → 3,192, `try_expr` 4,072 → 4,088, off the path.
+  - frames.py against main's klk: of PATH's functions only `index` grew (1,240 → 1,256);
+    `op_call` 408 → 456, `try_expr` 4,072 → 4,088 and `trait_call_on` 3,192 → 3,176 (it shrank;
+    this line first had the numbers reversed: the built review's NIT 1). `try_expr`,
+    `qualified_expr` (1,720 → 1,768) and `assoc_call` (1,608 → 1,624) are on a recursive checking
+    path too (`x???`, `A.f(A.f(...))`), which PATH left out; they are in it since the review.
 - **The gate on the merged head (37c8789; klk built from it; klc-main-4051083):**
-  - Full oracle `--coverage-exit` under the lock: exit 0. 59,064 comparisons, every form equal
+  - Full oracle `--coverage-exit` under the lock (the rest of klk unchanged; **no evidence for
+    the edges**: see the review's MINOR 3 below): exit 0. 59,064 comparisons, every form equal
     but the 11 recorded AST-printer entries. hir 919,986 functions the same, 0 differ, 0 pending
     wrongly (138 pending d). sigs 910,689 functions, 0 pending. The ratchet holds: c 0, d 59, the
     baseline's (0 new c, 0 inputs with more d). The coverage of every message site is complete.
@@ -3916,35 +4240,172 @@ the SH4b3 review's MINOR 1.
   - `stages.py build --every 16 --bparts --exe`: 206 IR identical, 0 differ, B parts (now with
     the edges and the three records) 0 differ, 201 executables identical.
   - `stages.py keepgoing`: 4 runs, 0 wrong. `klc test klk/main.kl`: 25 passed.
-  - frames.py against main's klk (integ-sh4's): the recursive path equal but `index`
+  - frames.py against main's klk (integ-sh4's): PATH's functions equal but `index`
     1,240 → 1,256 (its user-`Index` record).
 - **Decisions (decided by Claude, for Graham to review):**
   - the edges are recorded by free functions in a new module (expand.kl) behind thin `Ck`
     wrappers, so check.kl's existing functions gain one or two calls each;
   - a pending function's edges stay as far as it got (klc has no pending), so they are a subset
     of klc's: `expansion` can only report a cycle klc reports too; the program is refused for the
-    pend anyway;
+    pend anyway. (The built review's NIT 2: a built-in closure checked after one the walk marks
+    unsure is set pending, `func = None, pend = "d"` (check.kl, the closures' walk), though it was
+    checked: its call and trait edges stay, but its body isn't in `bodies`, so `operation_edges`
+    misses its operation edges. Harmless for the same reason: the program pends ("check d") and
+    is refused, and under `--keep-going` the 20,000 cap applies.)
   - E3's cap stays under `--keep-going` past a refusal (partial edges can hide a growing cycle
     from the budget), renamed `cap-partial-edges`;
   - tables in id order: covered by the raw dumps' byte comparison (above), no hirform change;
   - the two D differences are mono's call ids and own instances, present with main's klk: noted,
     not fixed here.
 
-## 37. SH5a0 as built: SH5's oracle (2026-12-14)
+### SH2d3's built review and its fixes (2026-12-14)
+
+The review (APPROVE; 0 BLOCKER, 0 MAJOR, 3 MINOR, 3 NIT) ran 17 mutants of the edge sites
+against the repo's gates. The fixes are on sh2d3, after the merge of main 23b90b0 (this section
+was §36 before it).
+
+- **MINOR 1: six edge sites had no gate** (M01 `qualified_call`, M07 `qualified_value`, M08
+  `?`'s `call_edges`, M12 `parts_edges`, M15 the once-per-span dedup survived every gate; M02,
+  M09, M10, M13 and M16 showed only in the dumps' text). A dropped site that feeds `may_grow`
+  is a fail-open: mono loops to the 600 s timeout. **Fixed:** the reviewer's 29 klc-refused
+  probes are fail-probes (klk/tools/fail-probes/sh2d3r_*.kl: p01–p27, f_*), which `stages.py
+  fail` compares at the three targets; a06 is tests/run/sh2d3_try_into_generic.kl (klc builds
+  it, `// out: true`), so dumps B pins `?`'s edges. The mutants rebuilt from this head (scratch
+  worktree, klc-sh2d3) against the repo gates: every one is killed now.
+  `stages.py fail` on the probes: M01 (f_qualified: klk timed out at 600 s, wrong 3; p05: 3
+  new), M02 (p03/p03b/p03c/p04: 12 new), M07 (f_qvalue: timed out, wrong 3), M09 (f_extend: 3
+  new), M11 (39 new), M12 (p27: 3 new), M13 (f_unzip: 3 new), M15 (p25: 3 new). The strict
+  `stages.py dumps --at B --every 1`: M02 (4 programs), M08 (sh2d3_try_into_generic: `?`'s
+  edges; no refusal changes, as the reviewer found), M09 (1), M10 (31), M11 (1,959), M13 (2) and
+  M16 (15) exit 1. (M10 and M16 change no refusal: the dumps are their gate.) The flooding
+  mutants cost the fail gate its 600 s per-job timeout; they fail it all the same.
+- **MINOR 2: `stages.py dumps` exited 0 on a difference.** **Fixed:** it exits 1 on a NEW
+  record or a timeout. DUMP_KNOWN (every program) stays empty; DUMP_KNOWN_AT holds the two
+  known D differences by program (lt2_c14_user_sum's mono call ids, sh3e2_assoc_fnref_view's
+  own instances, both main's klk's too), so the strict gate passes at B, C and D.
+- **MINOR 3: the oracle can't see the edges, and the dumps didn't carry `undecided`.** The
+  oracle's hir form holds no edges and `dump-hir` doesn't run `operation_edges`/`expansion`,
+  so the full oracle is no evidence for this step (corrected above). **Fixed:** the raw dumps'
+  `static_edges` are `(from, to, growing, undecided)` in klc's (dump_hir.rs, hidden: only
+  `dump-hir --raw` prints it; no IR or diagnostics change) and in klk's (hirio.kl writes and
+  reads it; `GrowEdge.undecided`). The edges' gate is `stages.py dumps --at B` (strict) plus
+  `stages.py fail` with the probes; the oracle covers the rest of klk. M11 (every bare-parameter
+  edge decided), which left dumps B at 0 differ, now fails it on 1,959 programs.
+- **NIT 1: frames.py's PATH** left out recursive frames that grew. **Fixed:** `qualified_expr`,
+  `assoc_call` and `try_expr` are in PATH (`A.f(A.f(...))`, `<T as Tr>.f(...)`, `x???`);
+  `qualified_call` is inlined into `qualified_expr` (no frame of its own); `op_call` runs after
+  its operands are checked, so it's not on the path. The `trait_call_on` numbers above were
+  reversed: against 4dd627d it is 3,192 → 3,176.
+- **NIT 2: a checked closure the walk marks unsure loses its operation edges.** Recorded in
+  Decision 2 (above): harmless, the program pends and is refused.
+- **NIT 3: klc's own non-termination is unchanged; klk tracks it.** The reviewer's stress
+  program (a chain of K generic functions, each making two instances of the next, closed by an
+  undecided edge: klc's documented 2^K uncounted first pass): K=17, klc 89.8 s / 880 MB, klk
+  27.3 s / 678 MB, the same error; K=19, both time out at 120 s (klc 619 MB, klk 387 MB). No
+  input was found where klk loops or runs out of memory and klc stops. Recorded for E3.
+- **The gate (the head with these fixes; klk built from it with klc-sh2d3, which is main's
+  klc-kf4 plus the hidden `undecided`):**
+  - klc: the release suite through the cargo slot: 406 unit and 15,925 suite tests passed; cmp.py (klc-kf4 against
+    klc-sh2d3, main's tree, 3,053 programs, 18,114 builds): IR differs 0, diagnostics differ 0,
+    run output differs 11, the 11 of KF4's own cmp.py run (tests/checked/paths.kl's timing,
+    tests/lsp/escape_fixes.kl and nine guide programs that call C and don't link alone).
+  - Full oracle `--coverage-exit` under the lock: exit 0. 59,363 comparisons, every form equal
+    but the 11 recorded AST-printer entries; hir 926,625 functions the same, 0 differ, 0 pending
+    wrongly (173 pending d); sigs 917,414 functions, 0 pending; the ratchet holds (c 0, d 59);
+    every message site covered.
+  - `stages.py dumps --every 1` (strict): B 1,967 the same, 0 differ (exit 0); C 1,151 the
+    same, 0 differ (exit 0); D 1,091 the same, the 2 known (exit 0).
+  - `stages.py fail`: 4,558 jobs, the same 1,844, wrong 0; against the baseline 0 new, 0 gone
+    (the 29 probes all print klc's error at every target).
+  - `fixedpoint.sh --quick --dumps`: holds; s2 identical at both targets; dumps B, C and D
+    identical (`static_edges` with `undecided`).
+  - `stages.py build --every 16 --bparts --exe`: 208 IR identical, 0 differ, B parts 0 differ,
+    205 executables identical. `stages.py keepgoing --klc`: 7 runs, 0 wrong. `klc test
+    klk/main.kl`: 25 passed. klk's peak on `build --trust --emit-ll` of klk/main.kl: 106,200 KiB
+    (x86_64-linux), 107,708 KiB (klausscpu-linux).
+  - frames.py: the recursive path (PATH, now with `qualified_expr` 1,768, `assoc_call` 1,624 and
+    `try_expr` 4,088) unchanged by the fixes.
+
+## 40. SH4-5 as built: the fixed point on the board (2026-12-14)
+
+Branch `sh4-5` from main 4dd627d, with main a79a8d0 (KF4), 23b90b0 (SH4-4) and d9feff5 merged in.
+This is the SH4 design's §1.7 and the SH4-5 row. **klk built by klk for klausscpu-linux runs on the
+board's Linux and builds klk/main.kl to the PC's IR, byte for byte, at both targets.**
+
+- **Tools.** Decided by Claude, for Graham to review: the design put packing in fixedpoint.sh
+  `--board-pack`; it is in board-run.sh instead.
+  - **klk/tools/board-run.sh (bash, PC side).**
+    - KLK1 writes the stage-2 IR at both targets, and its sha256 are the expected digests. Unless
+      `--klk-kc` is given, KLK1 also builds klk-kc.
+    - It packs klk-kc, klk/*.kl, lib/, runtime/klrt.c, the digests and the stack inputs (`stackmin.sh
+      --gen` and stage-edge's match510, nmatch509, nmatch_blocks509, chain6000, deep6000) with the
+      PC's table, about 11 MB.
+    - It copies the pack to /data/klk-run and runs stage 3 at each target, one ssh session per
+      target, then the stack table, four inputs a session.
+    - At the end it fetches the board's progress.log and removes /data/klk-run.
+    - Every session holds both board locks (`flock -w`, BOARD_LOCK_WAIT, default 3 hours; 30
+      minutes was too short while another session's kits ran). `--spill` passes klk-kc
+      `--spill-dir` on /data. Nothing else on the board is written.
+  - **klk/tools/board-stage3.sh (POSIX sh, busybox, board side).**
+    - `stage3 T` runs under `ulimit -S -s 8192` and GNU time `-v`. It prints one line: the digest
+      against the PC's, the wall time, the peak RSS, and swap in use (starting, and the peak sampled
+      every 2 s; the board's /proc/vmstat has no `pswpin`).
+    - `stack FILE...` runs each input at the default, at 1.15 × the PC's least stack (soft and hard)
+      and at 0.85 ×, with `ulimit -c 0`.
+    - The board has no `timeout`, so a sh watchdog stands in for it. Its first version left an
+      orphaned `sleep` holding the session's stdout, and each stack session then lasted until that
+      sleep ended. That is fixed, and the lingering sleeps were removed from the board.
+- **Stage 2 on the PC** (`klc-kf4`, KF4's `-ffunction-sections`; no wrapper needed since KF4): klk1
+  built klk-kc for klausscpu-linux, and it is byte-identical to klc's klk-kc (6,360,964 bytes).
+- **Stage 3 on the board** (klk-kc from main 23b90b0 + this branch, `--spill-dir` on /data, the
+  board's Linux 7.3.3 at 100 MHz, 121 MiB of RAM, 256 MiB of swap on the SD card):
+
+  | target | digest (= the PC's s2) | board wall | board peak RSS | swap in use, start → peak | PC (klk1) |
+  |---|---|---|---|---|---|
+  | klausscpu-linux | b521731b…74ee, **identical** | 10 min 41 s | 84.7 MiB | 12.3 → 51.0 MiB | 1.45 s, 103 MiB |
+  | x86_64-linux | 5c28090d…c321, **identical** | 10 min 42 s | 84.7 MiB | 12.4 → 56.2 MiB | 2.42 s, 103 MiB |
+
+  Both are within the design's targets: under 30 minutes, and peak RSS ≤ 100 MB. The PC was loaded
+  (load ~20). An earlier run, before SH4-4 (main 4dd627d's klk, no spill dir), was also identical
+  at klausscpu-linux: 10 min 05 s and 89.9 MiB peak RSS (capped by RAM), with ~127 MiB more swap.
+  So SH4-4 cut swap, not time.
+- **The stack table on the board** (klk-kc, the same klk as the PC's klk1; least = stackmin.sh's
+  on the PC, KB):
+
+  | input | PC least | board: default (8 MB soft) | at 1.15 × | at 0.85 × |
+  |---|---|---|---|---|
+  | binop505 / block505 / call505 | 1,919 / 1,727 / 3,391 | pass (1–2 s) | pass | dies (SIGSEGV) |
+  | elseif505 / ifexpr505 / match505 | 2,239 / 2,367 / 2,303 | pass (3–4 s) | pass | dies |
+  | not505 / paren505 / unary505 / type505 | 1,791 / 1,727 / 1,791 / 2,239 | pass (2 s; type505 126 s) | pass | dies |
+  | match510 / nmatch509 / nmatch_blocks509 | 2,303 / 2,303 / 3,839 | pass (5–10 s) | pass | dies |
+  | chain 1,000 / 2,000 / 4,000 / 6,000 | 1,599 / 2,943 / 5,758 / 8,445 | pass (5–19 s) | pass | dies |
+  | `+` 1,000 / 2,000 / 4,000 | 1,599 / 2,943 / 5,630 | pass (2–22 s) | pass | dies |
+  | deep6000 | 8,254 | pass (71 s) | pass | dies (after 64 s) |
+
+  Every input passes at the default and at 1.15 ×, and dies at 0.85 ×. So the board's least stack
+  is within ±15% of the PC's for every input, as §1.5's frame comparison predicted (±10%).
+  chain6000 and deep6000 need more than 8 MB and pass at the default only through S1's re-exec
+  (klk raises its own soft limit). The 16,384 inputs were not run on the board; the PC's table
+  covers them.
+- **Not run:** `klk-kc test` on the board (optional in §1.7; it needs the board's clang), and
+  linking stage 3 on the board (S2: the PC links).
+- Logs (PC): ~/.cache/kl-sh45-tmp/run4 (stage 3), run5 (the stack table), run1 (before SH4-4).
+
+## 41. SH5a0 as built: SH5's oracle (2026-12-14)
 
 SH5's first step (SH5's design ~/.cache/kl-sh5-tmp/sh5-design.md §2, §4's SH5a0 row and Revision 1;
 its review sh5-design-review.md). Branch `sh5a0` from sh2d3 3d8ac58. klc changes only in a hidden dump;
 klk gains `klk check`, `klk stage own` and `klk build --dump-at X --sh5`, none of which judges anything
 yet; the harness is klk/tools/sh5.py, whose forms are stages.py's `own`, `views` and `verdict`.
 
-### 37.1 klc: `klc dump-hir --raw --at B|C|D --sh5` (hidden)
+### 41.1 klc: `klc dump-hir --raw --at B|C|D --sh5` (hidden)
 
 src/dump_hir/sh5.rs (≈ 650 lines) and one-line hooks: check.rs (the pass ranges between hooks A and D),
 borrow.rs (`classes`, each graph, `fn-diags`, `final`, the `borrow`, `held_value_gates` and
 `view_items` ranges, the labels `classes`/`pass1`/`pass2`/`flow`), own.rs (`own-diags`), lt2u.rs
 (`fill_call_regions`' `inst-regions`) and mono.rs (`recursive_views_inst`, `backstop`, `unaccounted`,
 `check_instances`, `mixed_inst`). Without `--sh5` every hook returns at once and the dumps are
-byte-identical (§37.4). The section comes after the builder's `inputs` lines and before
+byte-identical (§41.4). The section comes after the builder's `inputs` lines and before
 `diagnostics`, in every raw dump (B, C, D) with the flag:
 
 - `sh5-a diagnostics N`; the records at A (`obligation`, `view-obligation`, as pushed) and at B
@@ -3960,7 +4421,7 @@ byte-identical (§37.4). The section comes after the builder's `inputs` lines an
 
 `KLC_SH5_TIMES` (only with `--sh5`) prints each hook's time on stderr (R6's measurement).
 
-### 37.2 klk
+### 41.2 klk
 
 - `klk check [--target T] [--mmio M] [--libdir DIR] [--pinned] [--lib] [--test] FILE`: the front end,
   the checker and the A → B passes klk has (`linux`, `expansion`, `contexts`), shared with
@@ -3978,7 +4439,7 @@ byte-identical (§37.4). The section comes after the builder's `inputs` lines an
   `linux_library_uses`, `expansion` and `contexts`; `klk build` and `klk check` share it, with the
   runtime's text read by `runtime_text`.
 
-### 37.3 The harness (klk/tools/sh5.py, stages.py `own|views|verdict`)
+### 41.3 The harness (klk/tools/sh5.py, stages.py `own|views|verdict`)
 
 - `sh5.py snapshot`: the probe corpus, ~/.cache/kl-sh5-corpus/probes/DIGEST/ (sha256, 16 hex digits),
   49,065 listed, 36,914 distinct, 82 with modules beside them (299 MB); the digest list is
@@ -3993,7 +4454,7 @@ byte-identical (§37.4). The section comes after the builder's `inputs` lines an
   --diag-keys`: R1's per-diagnostic classes, the program classes, R3's skip tests checked on
   klc's dump, the ranges and sites checked). Exit 4 on UNSOUND, 1 on a harness failure.
 
-### 37.4 Gates
+### 41.4 Gates
 
 All on the head with klc ~/.cache/kl-sh5a0-tmp/klc-sh5a0-1e83198 (the klc of 1e83198; later commits
 change klk and the harness only) and klk built from the head.
@@ -4032,7 +4493,7 @@ change klk and the harness only) and klk built from the head.
   iterate over ..."), hx2.kl's closure named `make.{closure#0}` (klc: `{closure@hx2.kl:2:31}`),
   z50.kl's type-argument help (`<B, F>` where klc says `<Self, B, F>`).
 
-### 37.5 Decisions (each decided by Claude, for Graham to review)
+### 41.5 Decisions (each decided by Claude, for Graham to review)
 
 1. **The section's shape.** `own-diags` prints the diagnostics themselves rather than a `FROM TO`
    range (the design's), because `check_instances` runs own.rs on a list of its own (lt2u.rs), whose
@@ -4096,7 +4557,7 @@ change klk and the harness only) and klk built from the head.
     them too; **a bare-metal `--lib`** is refused by `klk check` before its front end, as `klk
     build` and klc's driver refuse it.
 
-### 37.6 SH5a0's built review and its fixes
+### 41.6 SH5a0's built review and its fixes
 
 The review (~/.cache/kl-sh5a0-review/review.md): 1 BLOCKER, 2 MAJOR, 6 MINOR, 4 NIT. MINOR 1
 (klc panics on r5.kl) is KF5's, another stream. MINOR 6 (finding 2's 25 errors all sit inside
@@ -4145,7 +4606,7 @@ klk's SH2d closure pends) goes to sh5a0-fix. The rest is fixed on this branch:
 - **NITs.**
   - 1: `klk check --help`, and help on the forms' flags.
   - 2: the module doc notes that `fixes` aren't dumped.
-  - 3: as §37.4 says, `--twice` covered the repo and about 1,800 probes plus the earlier 1-in-40
+  - 3: as §41.4 says, `--twice` covered the repo and about 1,800 probes plus the earlier 1-in-40
     sample; a full `--twice` pass over the probes is still not made.
   - 4: `sh5.py selftest` (`pass_of` on nested, empty and open ranges; `item_ok`).
 

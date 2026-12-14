@@ -17,6 +17,7 @@
 //! time runs out (124, or the test dies of TERM or KILL: `timed_out`); a
 //! background process a test leaves running is waited for (klc kills it).
 use os;
+use spill;
 use process;
 use text;
 
@@ -84,15 +85,15 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
         }
     }
     if tests.len == 0 {
-        print("no tests: ", o.input, " has no `test fn`\n");
+        spill.say(format("no tests: ", o.input, " has no `test fn`\n"));
     } else if chosen.len == 0 {
         let how = if o.exact { "is" } else { "contains" };
         var f: String = [];
         if let Some(x) = o.filter {
             f = format(x);
         }
-        print("no test matches: no test's name ", how, " `", f, "` (of ", tests.len, ")\n");
-        print("0 passed, 0 failed\n");
+        spill.say(format("no test matches: no test's name ", how, " `", f, "` (of ", tests.len, ")\n"));
+        spill.say(format("0 passed, 0 failed\n"));
         return 1;
     }
     var passed = 0;
@@ -102,24 +103,24 @@ pub fn run(o: *const TestOpts, tests: []const TestInfo, exe: str, dir: str) -> i
         let r = if o.bare { run_emulated(o, exe, t, dir) } else { run_native(o, exe, t) };
         if r.pass {
             passed += 1;
-            print("ok    ", t.name, "\n");
+            spill.say(format("ok    ", t.name, "\n"));
         } else {
             failed += 1;
             let first = if r.msg.len > 0 { r.msg[0].clone() } else { [] };
-            print("FAIL  ", t.name, " (", r.loc, ": ", first, ")\n");
+            spill.say(format("FAIL  ", t.name, " (", r.loc, ": ", first, ")\n"));
             for k in 1..r.msg.len {
-                print("      ", r.msg[k], "\n");
+                spill.say(format("      ", r.msg[k], "\n"));
             }
             if trim(r.output[..]).len > 0 {
-                print("      --- output\n");
+                spill.say(format("      --- output\n"));
                 let ls = lines(r.output[..]);
                 for l in ls.iter() {
-                    print("      ", l, "\n");
+                    spill.say(format("      ", l, "\n"));
                 }
             }
         }
     }
-    print(passed, " passed, ", failed, " failed\n");
+    spill.say(format(passed, " passed, ", failed, " failed\n"));
     if failed == 0 { 0 } else { 1 }
 }
 

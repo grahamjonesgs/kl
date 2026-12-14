@@ -1,0 +1,18 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p04_index.kl): a user `Index`'s trait edges (`op_call`, M02).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use ops;
+
+struct W<T> { t: T, n: i64 }
+
+impl<T: Copy> ops.Index<i64> for W<T> {
+    type Output = i64;
+    fn index(self, i: i64) -> *const i64 {
+        if i > 0 {
+            let a = W { t: *self, n: 1 };
+            let _ = a[i - 1];
+        }
+        &self.n
+    }
+}
+
+fn main() { let w = W { t: 1, n: 2 }; print(w[1], "\n"); }
