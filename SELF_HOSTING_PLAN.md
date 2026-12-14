@@ -4858,3 +4858,31 @@ unchanged):
 
 Before main 132c2a1 (head 1ab67db, cache klc-sh5a1-47eeffa) the same forms passed: front-end
 pending 25 → 0, refused by both 4,317, views all equal, ratchet checked.
+
+**The second fix check** (review.md, "Second fix check": approve; MINOR G1 and a NIT):
+- **G1.** A klk could drop SH5b-1's errors in a program that stays refused, by printing
+  `pending check sh5b-skipped` and `pending-pass P sh5-G`. Two changes close it:
+  - SH5b-1's pass pends are now accepted only with at least one valid `pending-item`. klk skips
+    those passes only where a function pends, and that always comes with a pending item.
+  - Each diagnostic they excuse goes into the ratchet's `front` list, as front-end pends do. The
+    list is empty today.
+
+  Results on 1 job in 10, from a `git archive` copy:
+  - `sh5bkeep` (the fix check's mutant, which passed before): exit 4, 2,060 failures ("pending ...
+    as sh5b-skipped with no pending item") and UNSOUND 7.
+  - `sh5bkeep2` (the same, backed by an exact pending item): exit 1, caught by the ratchet ("not
+    in sh5-ratchet.txt").
+  - `sh5bpend`: exit 4.
+  - The unmutated klk: exit 0.
+- **NIT.** `--klc` is recorded: the report names the binary and its sha256, says whether it
+  differs from the cache's klc, and lists each job dumped with it.
+
+**Main 80b63db, d1fix** (closures in array lengths, `in_len`, `array_len_ck`):
+- `closure_expr` makes a length's closure under `in_len`, as klc's `array_len` does
+  (`.{closure#N}`).
+- main's `global_closures` and the handlers' source walks are gone here: this branch checks
+  those closures.
+- A pending top-level variable's or handler's closures, its lengths' included, are dropped and
+  listed by source as a pending function's are. So `walk_no_lens` is never set here.
+- lt3b_m5_closure_global.kl's three "builds" entries in the fail baseline carry main's
+  `[SH5: a check not ported]` tag.
