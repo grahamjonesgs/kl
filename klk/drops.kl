@@ -4068,7 +4068,9 @@ impl Bd {
             append(&o, self.r9[i]);
         }
         append(&o, "] f8_fn ", self.p.f8_fn(f), "\n");
-        os.eprint(o);
+        if !QUIET {
+            os.eprint(o);
+        }
     }
 }
 
@@ -5215,6 +5217,13 @@ fn uses_keys(p: *Program, f: i64, keys: []const IdPair) -> bool {
 /// drops written into the tree. Each function left to a later step is
 /// named on stderr (`pending F<id> REASON`), and klk's builder inputs line
 /// for each. `regions`: the count of `inst_regions` (the keys added).
+/// The functions `run` left pending, counted (`klk build` refuses then).
+pub var PENDED: i64 = 0;
+/// No builder inputs lines (`klk build`).
+pub var QUIET: bool = false;
+/// Their reasons.
+pub var PEND_WHY: [dyn]String = [];
+
 pub fn run(p: Program, regions: *i64) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
@@ -5233,7 +5242,12 @@ pub fn run(p: Program, regions: *i64) -> Program {
             bd.pending = format("sh5-own");
         }
         if bd.pending.len > 0 {
-            os.eprint(format("pending F", f, " ", bd.pending, "\n"));
+            if !QUIET {
+                os.eprint(format("pending F", f, " ", bd.pending, "\n"));
+            }
+            PENDED += 1;
+            let w = bd.pending.clone();
+            PEND_WHY.push(w);
         }
         all.push(bd.analyse());
     }

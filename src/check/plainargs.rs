@@ -720,10 +720,50 @@ pub(crate) fn r9_walk(prog: &hir::Program, diags: &mut Diags) {
                     _ => None,
                 });
                 let copy = viewed.is_some_and(|t| crate::check::ops::satisfies(&t, crate::types::TraitId::Copy, &d, false).is_ok());
-                let help = if copy { format!("read the value you need (`let a = **{name};`), or write through the items in a `for` loop") } else { format!("read a field or a `Copy` part in place (`(**{name}).len`, `(**{name})[0]`), or write through the items in a `for` loop") };
-                Diag::error(span, format!("a view of a writable view can only be read here: `{name}` views an item of klc's iterator that is a writable view"))
-                    .note(None, format!("the writable view `*{name}` may be read through in place (a field, `.len`, a comparison{}), not written through, sliced writably, nor copied out itself (plan §38.38, W4)", if copy { ", or the `Copy` value it views, whole" } else { "" }))
-                    .help(help)
+                // (A tuple item, `zip`'s or `enumerate`'s (KF3, LT2w-a-f NIT
+                // 1): `*p` is the tuple, so `(**p).len` doesn't type-check;
+                // the text names its writable part, `(*p).1`.)
+                let part = wps.iter().find(|&&p| f.locals[p].name == name).and_then(|&p| match &f.locals[p].ty {
+                    Type::Ptr(x, _) => match &**x {
+                        Type::Struct(id) if d.structs[*id].tuple => d.structs[*id].fields.iter().enumerate().find(|(_, (_, ft))| writable_np(ft, &d, 0)).map(|(k, (_, ft))| (k, ft.clone())),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                if let Some((k, ft)) = part {
+                    let copy = match &ft {
+                        Type::Ptr(t, _) => crate::check::ops::satisfies(t, crate::types::TraitId::Copy, &d, false).is_ok(),
+                        _ => false,
+                    };
+                    // (A read that type-checks for what the part views,
+                    // KF3's review MINOR 2: `.len` only where there is one,
+                    // a struct's field (a `Copy` one first) otherwise.)
+                    let is_copy = |t: &Type| crate::check::ops::satisfies(t, crate::types::TraitId::Copy, &d, false).is_ok();
+                    let read = match &ft {
+                        _ if copy => Some(format!("`let a = *(*{name}).{k};`")),
+                        Type::Ptr(t, _) => match &**t {
+                            Type::Str | Type::String | Type::Dyn(_) | Type::Array(..) => Some(format!("`(*(*{name}).{k}).len`")),
+                            Type::Struct(id) => {
+                                let fs = &d.structs[*id].fields;
+                                fs.iter().enumerate().find(|(_, (_, ft))| is_copy(ft)).or(fs.iter().enumerate().next()).map(|(j, (f, ft))| {
+                                    let f = if d.structs[*id].tuple { j.to_string() } else { f.clone() };
+                                    if is_copy(ft) { format!("`let a = (*(*{name}).{k}).{f};`") } else { format!("`(*(*{name}).{k}).{f}`") }
+                                })
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let read = read.map(|r| format!(" ({r})")).unwrap_or_default();
+                    Diag::error(span, format!("a view of a writable view can only be read here: `{name}` views an item of klc's iterator that is a writable view"))
+                        .note(None, format!("the tuple `*{name}` holds the writable view `(*{name}).{k}`, which may be read through in place (a field, `.len`, a comparison{}), not written through, sliced writably, nor copied out itself (plan §38.38, W4)", if copy { ", or the `Copy` value it views, whole" } else { "" }))
+                        .help(format!("read what you need in place{read}, or write through the items in a `for` loop"))
+                } else {
+                    let help = if copy { format!("read the value you need (`let a = **{name};`), or write through the items in a `for` loop") } else { format!("read a field or a `Copy` part in place (`(**{name}).len`, `(**{name})[0]`), or write through the items in a `for` loop") };
+                    Diag::error(span, format!("a view of a writable view can only be read here: `{name}` views an item of klc's iterator that is a writable view"))
+                        .note(None, format!("the writable view `*{name}` may be read through in place (a field, `.len`, a comparison{}), not written through, sliced writably, nor copied out itself (plan §38.38, W4)", if copy { ", or the `Copy` value it views, whole" } else { "" }))
+                        .help(help)
+                }
             } else {
                 Diag::error(span, format!("a view of a view can only be read here: write `*{name}`"))
                     .note(None, format!("`{name}` views an item of klc's iterator that is itself a view (plan §38.29, R9): it may be read in place (`*{name}`, a field, an element), not passed on, kept, or borrowed from"))

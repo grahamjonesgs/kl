@@ -1292,6 +1292,10 @@ fn cmp_key3(a: [3]i64, b: [3]i64) -> cmp.Ordering {
     cmp.Ordering.Equal
 }
 
+/// The `pending` lines the lowering printed, counted (`klk build`
+/// refuses then).
+pub var PENDED: i64 = 0;
+
 /// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
 pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
@@ -1350,6 +1354,7 @@ pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
 impl Lw {
     fn say_pending(self, what: str, why: str) {
         os.eprint(format("pending ", what, " ", why, "\n"));
+        PENDED += 1;
     }
 
     /// The shims behind the vtables' slots (lower/dyn_.rs `shim`), SH4b's:

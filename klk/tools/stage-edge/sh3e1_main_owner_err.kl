@@ -1,0 +1,23 @@
+// SH3e1 review: `fn main() -> Result<(), E>` with an owner E (`main$`
+// prints the error and frees it, check.rs `main_wrapper`'s `Value` arm).
+fn run(n: i64) -> Result<(), [dyn]i64> {
+    if n > 2 {
+        var v: [dyn]i64 = [];
+        v.push(n);
+        v.push(n * 2);
+        return Err(v);
+    }
+    Ok(())
+}
+
+fn main() -> Result<(), [dyn]i64> {
+    run(1)?;
+    print("one\n");
+    run(3)?;
+    print("unreached\n");
+    Ok(())
+}
+
+// out: one
+// stderr: error: [3, 6]
+// exit: 1

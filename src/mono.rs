@@ -700,12 +700,16 @@ impl Mono {
             // that isn't an instance, plan §38.29.3's B1.)
             let mut span = self.made_by.get(&id).map_or(prog.funcs[id].span, |(_, s)| *s);
             let mut at = id;
+            // (Made inside an instance of a program's template, KF3: the
+            // template's check admitted a borrowing iterator of its own
+            // `T` (`xs.iter_mut().map(..)`, W1's `w_elem_ok` of a
+            // parameter), which this instance's `T` fails.)
+            let mut in_template = false;
             for _ in 0..64 {
                 let Some(&(By::Func(by), s)) = self.made_by.get(&at) else { break };
                 span = s;
-                if prog.funcs[by].inst.is_none() {
-                    break;
-                }
+                let Some((bg, _)) = &prog.funcs[by].inst else { break };
+                in_template |= !crate::lt2u::lib_template(prog, *bg);
                 at = by;
             }
             let lib = crate::lt2u::lib_template(prog, *g);
@@ -723,6 +727,23 @@ impl Mono {
                 // (Reached from a program's template given a plain view,
                 // milestone LT2u: klc's templates outside LT2's set aren't
                 // checked as instances, LD617 as built.)
+                Diag::error(span, format!("not yet: `{what}` (klc's library) would get a plain view (`{qn} = {shown}`) from a template of yours"))
+                    .note(None, "klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)")
+                    .help("write it for the concrete type, or loop over the elements in concrete code")
+            } else if in_template && pa::pva_writable(a, &d) {
+                // (KF3, LT2w-a-f MINOR 3: LD658 took a library instance
+                // failing W1 after normalization for a klc bug, but a
+                // program's template reaches one: LD671's cost there.)
+                let note = if pa::holds_trait_object(a, &d) {
+                    "klc's adapters take writable views only from `iter_mut()`, with no trait object beside them (plan §38.38, W1, LD671): what a trait object holds can't be judged from its type"
+                } else {
+                    "klc's adapters take writable views only from `iter_mut()` (plan §38.38, W1): a writable view another iterator gives could be invalidated by its own next `next`, which klc's generic code can't see"
+                };
+                Diag::error(span, format!("not yet: `{what}` (klc's library) would get a writable view (`{qn} = {shown}`) from a template of yours"))
+                    .note(None, note)
+                    .note(None, "a template's own `iter_mut()` is judged for each type it is given")
+                    .help("loop over `iter_mut()` with `for` in the template, or write it for the concrete type")
+            } else if in_template {
                 Diag::error(span, format!("not yet: `{what}` (klc's library) would get a plain view (`{qn} = {shown}`) from a template of yours"))
                     .note(None, "klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)")
                     .help("write it for the concrete type, or loop over the elements in concrete code")

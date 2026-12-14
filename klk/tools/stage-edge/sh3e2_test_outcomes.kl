@@ -1,0 +1,60 @@
+// SH3e2 review: klk test against klc test on every way a test ends:
+// passes, an assertion, a panic with a multi-line message, an `Err`, an
+// exit before finishing, an exit with a status after passing output, a
+// signal, a time-out, and output before the failure.
+use os;
+
+fn spin(n: i64) -> i64 {
+    var x = n;
+    loop {
+        x = (x * 7 + 1) % 1000003;
+        if x == -1 {
+            return x;
+        }
+    }
+}
+
+test fn passes() {
+    assert_eq(2 + 2, 4);
+}
+
+test fn asserts() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    print("before the assertion\n");
+    assert_eq(v.len, 4);
+}
+
+test fn panics_long() {
+    panic(format("first line\nsecond line\nthird ", 3));
+}
+
+test fn returns_err() -> Result<(), String> {
+    Err(format("bad value ", 7))
+}
+
+test fn exits_early() {
+    os.exit(3);
+}
+
+test fn segfaults() {
+    let p: *raw i64 = null;
+    unsafe {
+        print("value ", *p, "\n");
+    }
+}
+
+test fn spins() {
+    print("spinning\n");
+    let _ = spin(5);
+}
+
+test fn passes_too() {
+    var s: String = [];
+    for k in 0..10 {
+        append(&s, k);
+    }
+    assert_eq(s.len, 10);
+}
+
+fn main() {}

@@ -1,0 +1,9 @@
+//! klk's library pin (SH3e2): made by klk/tools/libpin.py; don't edit.
+//! `klk build --pinned` (or KLK_PINNED=1) reads only these files: each
+//! library file's FNV-1a digest and size, and runtime/klrt.c's.
+
+pub let FILES: [21]str = ["board.kl", "display.kl", "uart.kl", "fmt.kl", "text.kl", "random.kl", "c.kl", "os.kl", "cpu.kl", "atomic.kl", "hash.kl", "collections.kl", "process.kl", "ascii.kl", "iter.kl", "fixed.kl", "ops.kl", "num.kl", "cmp.kl", "prelude.kl", "slice.kl"];
+pub let DIGESTS: [21]u64 = [0xce8d59fb9f6d0535, 0x5a7f86970d9c143d, 0xa662e0231dda9bb3, 0xb21c047bbf6c2ab2, 0x17e811c32598e6a4, 0xe5a3e0ea7b86fcd3, 0x719cadfd9c5f98d3, 0x8f7bf56e1afcd632, 0x416bcc2be8aa6a0a, 0xcd00c47b04f5a12f, 0x6112c85a0bf4b67f, 0xc28836697e92dfd3, 0xf5fa8383ddcf334d, 0xb05e586910f39bad, 0xe7efccf6cc071f9b, 0x4d145f402309cff8, 0xc9981496c1de12fe, 0xca17988748a10617, 0xc6c568e7c7938a08, 0xe18ef4e1c4cf0451, 0x89ed26ba4ec3a7b3];
+pub let SIZES: [21]i64 = [13175, 10275, 3306, 11652, 9500, 4834, 2852, 17314, 10634, 3289, 6829, 19894, 13071, 4571, 20927, 10257, 3793, 293, 2300, 21299, 8534];
+pub let KLRT_DIGEST: u64 = 0x6792255223b48953;
+pub let KLRT_SIZE: i64 = 102739;

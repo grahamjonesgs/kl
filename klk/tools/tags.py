@@ -247,9 +247,14 @@ def no_bodies(src):
 # part stays inside the call's own head, `(Call :TYPE @a-b name <...`, so
 # a later `<arm` or `?`'s match doesn't count; the SH2b2 built review's
 # MAJOR 1.)
+# (d's `(StructLit :S[$iter.IntoIter<...`: klc builds `xs.into_iter()`,
+# `xs.iter()` and `xs.iter_mut()` of klc's owners inline, with no `_of`
+# call; klk pends them with the other iterator methods (`D_METHODS`, the
+# source's `D_METHOD_CALL`), which a library function's source can't
+# show. SH2c2b, decided by Claude, for Graham to review.)
 FN_RULES = [
     ('SH4b', re.compile(r'dyn |erased |\((?:Unsize|DynCall|RegRead|RegWrite|RegCompound|RegWait|Atomic|IrqDisable|IrqRestore|WaitShared|WaitPoll) |abi Intrinsic')),
-    ('d', re.compile(r'\{closure[ #]|\$prelude\.Fn(?:Mut|Once)?::call(?:_mut|_once)? |\$iter\.\w+_of |\$iter\.Bytes::of |"it\$"|::collect |::sort|\.sort')),
+    ('d', re.compile(r'\{closure[ #]|\$prelude\.Fn(?:Mut|Once)?::call(?:_mut|_once)? |\$iter\.\w+_of |\$iter\.Bytes::of |"it\$"|::collect |::sort|\.sort|\(StructLit :S\[\$iter\.(?:IntoIter|Iter|IterMut)<')),
     ('c', re.compile(r' tparams \[(?!\])|\bS\[(?!Range(?:Inclusive)?<)[^\]\[<(]*<|\(AssocConst |\(Call :(?:(?! @\d+-\d+ ).)*? @\d+-\d+ \S+ <[^>]|\(Call :\S+ @\S+ "?impl#|\(FuncRef :(?:(?! @\d+-\d+ ).)*? @\d+-\d+ \S+ <[^>]| Formatter\(')),
     ('b2', re.compile(r'\{:\(\) @0-0\} \((?:Panic|Print) :! |\(Block :\S+ @\S+ \{:\S+ @0-0 \[expr \(\S+ :! |"(?:lo|hi|step)\$" |\((?:Panic|Print) :! @\S+ (?:Panic\(\d+\) )?\(Str :str @\S+ "assertion failed|\(Match |\(Variant |T\[(?:Option|Result)<|f64|\(Float|\(ForRange |Range(?:Inclusive)?<|S\[\(|\(Global |variadic true')),
 ]

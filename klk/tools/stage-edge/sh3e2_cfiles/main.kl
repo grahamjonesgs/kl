@@ -1,0 +1,16 @@
+// flags: -O1 -lm -l m
+// SH3e2 review: two C files with the same name from two directories
+// (`c0-util.o`, `c1-util.o`), given before and after the Kl file, and a
+// library named twice with -l.
+extern fn util_x(a: i64) -> i64;
+extern fn util_y(a: i64) -> i64;
+
+fn main() {
+    let a = unsafe { util_x(4) };
+    let b = unsafe { util_y(a) };
+    print("x ", a, ", y ", b, "\n");
+    let f = (b as f64).sqrt();
+    print("root ", f, "\n");
+}
+// c: x/util.c
+// c: y/util.c

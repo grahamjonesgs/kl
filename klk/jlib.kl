@@ -34,7 +34,7 @@ pub fn want_of(named: Want, off: bool) -> Want {
     Want { j: named.j || named.e || named.v, e: named.e || named.v, v: named.v }
 }
 
-let ITER_METHODS: [21]str = [
+pub let ITER_METHODS: [21]str = [
     "map", "filter", "filter_map", "take_while", "skip_while", "map_while", "inspect", "flat_map", "scan", "for_each", "fold", "reduce", "any", "all", "find", "find_map", "position", "max_by_key", "min_by_key", "max_by", "min_by",
 ];
 

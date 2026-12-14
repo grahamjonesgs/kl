@@ -1,0 +1,11 @@
+// flags: -lm
+// targets: x86 linux
+// SH3e2 fix check: -lNAME (joined) on a program without f64, so that klk's
+// automatic -lm does not stand in for it (x86: DT_NEEDED libm).
+fn main() {
+    var n = 0;
+    for k in 0..10 {
+        n += k * k;
+    }
+    print(n, "\n");
+}

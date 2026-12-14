@@ -44,6 +44,9 @@ let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
 let MAX_RECURSION_DEPTH: i64 = 128;
 let MAX_RECURSIVE_COST: i64 = 400000;
+/// `klk build`'s cap on the instances made (0: none), and the count.
+pub var BUILD_CAP: i64 = 0;
+var MADE: i64 = 0;
 let INSTANCE_COST: i64 = 8;
 
 // ---- the persistent map of the recursion budget (mono.rs `PMap`) -------------------
@@ -1160,6 +1163,20 @@ impl Mono {
                 return None;
             }
             self.cost += size;
+        }
+        // (`klk build`: klk's checker doesn't give all of klc's expansion
+        // edges yet (SH2d's `operation_edges`), so `may_grow`, and with it
+        // the budget, can miss a recursion klc stops: past BUILD_CAP
+        // instances, a later step's.)
+        if BUILD_CAP > 0 {
+            MADE += 1;
+            if MADE > BUILD_CAP {
+                if self.pending.len == 0 {
+                    self.pending = format("sh2d-expansion");
+                }
+                self.stopped = true;
+                return None;
+            }
         }
         var f = self.p.funcs[g].clone();
         var map: [dyn]Sub = [];
@@ -3630,6 +3647,15 @@ pub struct MonoOut {
     diags: Diags,
     pending: String,
     pend_fns: [dyn]i64,
+}
+
+/// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
+/// parameters in a cycle of the static edges that may grow.
+pub fn static_may_grow(p: Program) -> Program {
+    var m = Mono.new(p);
+    let none: [dyn]GrowEdge = [];
+    m.p.may_grow = m.may_grow_of(none[..]);
+    take(&m.p)
 }
 
 /// check.rs from hook C to hook D, without SH4b's and SH5's parts.
