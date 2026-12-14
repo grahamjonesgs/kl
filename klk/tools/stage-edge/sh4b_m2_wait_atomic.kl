@@ -1,0 +1,106 @@
+// SH4b1+2 review probe (all targets): `wait change` with and without
+// `from` and a timeout (signed and unsigned, ms and s, a value, a diverging
+// `else`, an `else` without a value, an enum-free bool field), register
+// field writes and compound writes on board registers (u12 fields, a u16
+// whole register), `critical` nested inside a loop with `break`, three
+// `every` handlers (hosted: the runtime's tables), atomics of every width
+// and ordering, through pointers and on shared variables, and the fences.
+use board;
+use atomic;
+use atomic.{Ordering};
+
+shared var b8: u8 = 1;
+shared var s16: i16 = -2;
+shared var w32: u32 = 3;
+shared var s64: i64 = -4;
+shared var flag: bool = false;
+shared var ticks: [3]u32 = [0; 3];
+
+every 7 ms {
+    ticks[0] += 1;
+}
+
+every 21 ms {
+    ticks[1] += 1;
+    flag.fetch_nand(true, Ordering.AcqRel);
+}
+
+every 35 ms {
+    ticks[2] += 1;
+}
+
+fn through8(p: *u8, v: u8) -> u8 {
+    p.fetch_max(v, Ordering.Release)
+}
+
+fn through16(p: *i16) -> i16 {
+    p.fetch_min(-7, Ordering.Acquire)
+}
+
+fn through_b(p: *bool) -> bool {
+    match p.compare_exchange(false, true, Ordering.AcqRel, Ordering.Relaxed) {
+        Ok(v) => v,
+        Err(v) => !v,
+    }
+}
+
+fn waits(t: i32, u: u16) -> u16 {
+    var sw = Board.switches;
+    let a = wait change Board.switches from sw within t ms else { 0xFFFF };
+    let b = wait change Board.switches.sw3 from true within u s else { false };
+    wait change Board.switches.sw0 within 1 ms else { print("no change\n"); };
+    var n: u16 = 0;
+    loop {
+        let x = wait change Board.switches within 2 ms else { break };
+        n += x;
+        if n > 100 {
+            return n;
+        }
+    }
+    if b {
+        n += 1;
+    }
+    a + n
+}
+
+fn crit(k: i64) -> i64 {
+    var acc = 0;
+    for i in 0..k {
+        let v = critical {
+            if i == 3 {
+                0
+            } else {
+                critical { ticks[0] as i64 + i }
+            }
+        };
+        if v > 1000 {
+            break;
+        }
+        acc += v;
+    }
+    acc
+}
+
+fn main() {
+    Board.leds = 0x1234;
+    Board.leds |= 0x0F;
+    Board.leds -= 1;
+    Rgb.led1.g = 9;
+    Rgb.led1.r += 1;
+    Rgb.led2.b ^= 0x3;
+    print(Board.leds, " ", Rgb.led1, " ", Rgb.led2.b, "\n");
+    print(b8.fetch_add(1, Ordering.Relaxed), " ", s16.fetch_sub(1), " ", w32.fetch_xor(5, Ordering.SeqCst), " ", s64.fetch_max(9, Ordering.AcqRel), "\n");
+    print(b8.fetch_nand(0x0F, Ordering.Acquire), " ", s16.swap(5, Ordering.Release), " ", w32.fetch_and(1, Ordering.Relaxed), " ", s64.fetch_min(-100), "\n");
+    print(flag.fetch_or(true, Ordering.Relaxed), " ", flag.fetch_and(false), " ", flag.fetch_xor(true, Ordering.Release), " ", flag.fetch_nand(false), " ", flag.load(Ordering.Acquire), "\n");
+    var x8: u8 = 3;
+    var x16: i16 = 0;
+    var xb = false;
+    print(through8(&x8, 200), " ", through16(&x16), " ", through_b(&xb), "\n");
+    print(w32.compare_exchange(1, 2, Ordering.Release, Ordering.Acquire), " ", s64.compare_exchange(-100, 1, Ordering.Relaxed, Ordering.SeqCst), "\n");
+    b8.store(9, Ordering.Release);
+    s64.store(-1);
+    atomic.fence(Ordering.AcqRel);
+    atomic.compiler_fence(Ordering.Acquire);
+    print(waits(-1, 2), " ", crit(6), "\n");
+    wait until ticks[2] >= 1;
+}

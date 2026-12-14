@@ -1,0 +1,84 @@
+// SH4b1+2 review probe: closures and function values through trait
+// objects, every slot kind: a capture-free closure (`NoRecv`, plain and
+// once), a capturing one called by view (`Direct`) and by copy
+// (`CopyThen`), an `FnOnce` with an owning capture (`OnceRef`/`ByValue`),
+// a function value (`FnPtr`, `FnPtrOnce`), a `box dyn` wrapped in another
+// (`Forward`, `ForwardOnce`); through `box dyn`, `*dyn` and `*const dyn`;
+// results that are aggregates (sret), scalars and `()`; `Option<box dyn ..>`
+// and a tuple of them (`name_dyn_enums`), printed.
+
+struct Pt {
+    x: i64,
+    y: i64,
+    z: i64,
+}
+
+fn add1(x: i64) -> i64 {
+    x + 1
+}
+
+fn mk(x: i64) -> Pt {
+    Pt { x: x, y: x * 2, z: x * 3 }
+}
+
+fn call_ref(f: *const dyn Fn(i64) -> i64, x: i64) -> i64 {
+    f(x)
+}
+
+fn call_mut(f: *dyn FnMut(i64) -> i64, x: i64) -> i64 {
+    f(x) + f(x)
+}
+
+fn call_once(f: box dyn FnOnce(i64) -> String, x: i64) -> String {
+    f(x)
+}
+
+fn call_pt(f: *const dyn Fn(i64) -> Pt) -> i64 {
+    let p = f(5);
+    p.x + p.y + p.z
+}
+
+fn wrap(f: box dyn Fn(i64) -> i64) -> box dyn FnMut(i64) -> i64 {
+    box f
+}
+
+fn wrap_once(f: box dyn FnOnce(i64) -> String) -> box dyn FnOnce(i64) -> String {
+    box f
+}
+
+fn main() {
+    let k = 10;
+    let plain: box dyn Fn(i64) -> i64 = box |x| x * 2;
+    let cap: box dyn Fn(i64) -> i64 = box move |x| x + k;
+    var count = 0;
+    {
+        var tick: box dyn FnMut(i64) -> i64 = box |x| {
+            count += x;
+            count
+        };
+        print(call_mut(tick, 3), "\n");
+    }
+    let fv: box dyn Fn(i64) -> i64 = box add1;
+    let mkv: box dyn Fn(i64) -> Pt = box mk;
+    let name = format("abc");
+    let once: box dyn FnOnce(i64) -> String = box move |x| format(name, x);
+    let once_free: box dyn FnOnce(i64) -> String = box |x| format("n", x);
+    let once_fv: box dyn FnOnce(i64) -> i64 = box add1;
+    print(call_ref(plain, 1), " ", call_ref(cap, 1), " ", call_ref(fv, 1), " ", count, "\n");
+    let mkf = mk;
+    print(call_pt(mkv), " ", call_pt(&mkf), "\n");
+    print(call_once(once, 7), " ", call_once(once_free, 8), " ", once_fv(9), "\n");
+    var w = wrap(box move |x| x - k);
+    print(w(1), " ", call_mut(w, 2), "\n");
+    let o2 = wrap_once(box |x| format("w", x));
+    print(call_once(o2, 3), "\n");
+    var unit_f: box dyn FnMut() = box || print("unit\n");
+    unit_f();
+    let opt: Option<box dyn Fn(i64) -> i64> = Some(box |x| x * x);
+    let pair: (box dyn Fn(i64) -> i64, i64) = (box |x| x + 100, 5);
+    if let Some(f) = opt {
+        print(f(4), "\n");
+    }
+    print((pair.0)(pair.1), "\n");
+    print(opt.is_some(), "\n");
+}

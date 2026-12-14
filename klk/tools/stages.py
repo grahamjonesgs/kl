@@ -47,8 +47,9 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         wrapper`, C interop, were SH3d1's; since SH3d2 they are errors.)
         Every function klc defines but klk doesn't must be what a pending
         line names: a pending function's symbol (from the dump:
-        `func_symbol`, or an instance's `sym`; a handler's also the
-        dispatcher's `@kl_irq_body_N[.K]`, `@kl_every_body[.K]`), `@main`, a
+        `func_symbol`, or an instance's `sym`; a pending handler's also its
+        body's, `@kl_irq_body_N[.K]` or `@kl_every_body[.K]`, which klk's
+        trampolines, `@llvm.used` and `@main` may use, SH4b1), `@main`, a
         shim, a pending helper (klk's number mapped to klc's); or a helper
         that only what klk also lacks uses (a pending function's). Unscrambled and with each seed (default
         1,2), the IR must be the same. A test program's (`--test`) IR is
@@ -439,9 +440,15 @@ def func_symbol(name):
 def dump_info(dump):
     """From a D dump: each function's abi, name and symbol (`@` + an
     instance's `sym`, else `func_symbol` of its name), the handlers'
-    functions, and whether the program has vtables."""
+    functions, their bodies' symbols (`handler_body_name`: SH4b1 lowers a
+    handler, which may still pend for another reason) and whether the
+    program has vtables."""
     abi, sym, name, cur, handlers, vtables = {}, {}, {}, None, set(), False
+    hlist, baremetal = [], False
     for ln in dump.split('\n'):
+        if ln.startswith('target '):
+            baremetal = ln.split()[1] == 'klausscpu-none'
+            continue
         m = re.match(r'^fn (\d+) (' + DSTR + r') .* abi (\w+)', ln)
         if m:
             cur = int(m.group(1))
@@ -457,10 +464,17 @@ def dump_info(dump):
         if not ln.startswith('  '):
             cur = None
         if ln.startswith('handler '):
-            handlers.add(int(re.search(r' func F(\d+)', ln).group(1)))
+            fid = int(re.search(r' func F(\d+)', ln).group(1))
+            handlers.add(fid)
+            hlist.append((ln.split()[1], int(re.search(r' source (\d+)', ln).group(1)), fid))
         elif ln.startswith('vtable '):
             vtables = True
-    return {'abi': abi, 'sym': sym, 'name': name, 'handlers': handlers, 'vtables': vtables}
+    every = [f for k, _, f in hlist if k == 'every']
+    bodies = {}
+    for k, src, f in hlist:
+        base = f'@kl_irq_body_{src}' if baremetal else '@kl_every_body'
+        bodies[f] = base + (f'.{every.index(f) + 1}' if f in every and len(every) > 1 else '')
+    return {'abi': abi, 'sym': sym, 'name': name, 'handlers': handlers, 'vtables': vtables, 'bodies': bodies}
 
 
 def fn_tags(dump):
@@ -538,7 +552,8 @@ def lowershare(a):
 
 
 def lower(a):
-    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
@@ -1181,6 +1196,17 @@ MONO_PENDING_FN = re.compile(r'^pending F(\d+) (\S+)$')
 DYN_FEATURE = re.compile(rb'\((Unsize|DynCall) |^vtable |:\S*dyn |DynPtr', re.M)
 
 
+def mono_msg(x):
+    """Is diagnostic entry `x` one mono pushes (SH3c's, and since SH4b2
+    mono_dyn.rs `no_view_boxed`'s `a `box` can't keep`, which has no note;
+    lt2u.rs's of the same words, an admitted instance's, notes where the
+    instance is made: SH5's)?"""
+    msg = entry_msg(x)[1]
+    if SH3C_MSG.search(msg):
+        return True
+    return msg.startswith("a `box` can't keep") and 'is made here' not in x
+
+
 def diag_entries(lines):
     """`diag` lines with their `  note`/`  help` lines, one string each."""
     out = []
@@ -1369,7 +1395,8 @@ def dyn_made(text, n_f, pending_keys):
 
 
 def mono(a):
-    jobs = [(os.path.abspath(f), ['--target', 'x86_64-linux']) for f in a.files] if a.files else corpus(REPO)
+    # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
+    jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
@@ -1427,7 +1454,7 @@ def mono(a):
             allk = dump_diags(dt)
             m = re.search(r'^at-hook diagnostics (\d+)$', dt, re.M) if rd == 0 else None
             ref = allk[n_c:int(m.group(1))] if m else allk[n_c:]
-            later = [x for x in ref if entry_msg(x)[0] == 'error' and not SH3C_MSG.search(entry_msg(x)[1])]
+            later = [x for x in ref if entry_msg(x)[0] == 'error' and not mono_msg(x)]
             if later:
                 # (A later step's refusal: klk's own messages are the
                 # SH3c ones klc pushed before it, and nothing more is
@@ -1723,6 +1750,9 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     used = set('@' + n for k, n in names if k == '@')
     if info is not None:
         defined |= set(info['sym'][w] for kind, w, why in pending if kind == 'F')
+        # (A pending handler's body: the trampoline, `@llvm.used`, the
+        # dispatcher or `@main` call it.)
+        defined |= set(info['bodies'][w] for kind, w, why in pending if kind == 'F' and w in info['bodies'])
         defined |= set(w for kind, w, why in pending if kind == 'helper')
     else:
         # (No pending lines: what klc defines may be what klk left out.)
@@ -1775,6 +1805,8 @@ def check_ir(ref, mine, pending=None, info=None, tags=None):
     for kind, what, why in pending:
         if kind == 'F':
             explained.add(info['sym'].get(what))
+            if what in info['bodies']:
+                explained.add(info['bodies'][what])
             if why == 'sh4b-handler':
                 explained.add('handler-dispatch')
         elif kind == 'wrapper':
@@ -1981,6 +2013,41 @@ def test(a):
     return 1 if bad else 0
 
 
+KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()]
+
+
+def keepgoing(a):
+    """`klk build --keep-going --emit-ll` where the checker leaves functions
+    pending (the SH4b1+2 review's MAJOR 1): klk/main.kl, and a program
+    whose pending callees are named like cpu intrinsics (`wait`, `delay`),
+    take an aggregate, never return and are taken as a value. Each must
+    exit 3 with its pending counts and a `lower` count (the stand-ins
+    pend where they are reached), write no IR, and never fail inside
+    klk (70)."""
+    bad = 0
+    for rel, t in KEEPGOING:
+        p = os.path.join(REPO, rel)
+        try:
+            q = subprocess.run([a.klk, 'build', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
+                               cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=build_limit(p))
+        except subprocess.TimeoutExpired:
+            print(f'{rel} {t}: klk timed out')
+            bad += 1
+            continue
+        err = q.stderr.decode(errors='replace')
+        why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', err, re.M)
+        stages = sorted(set(w[0] for w in why))
+        ok = q.returncode == 3 and 'lower' in stages and not q.stdout.strip() and 'internal error' not in err and 'klk: lower' not in err
+        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + ('' if ok else '  WRONG'))
+        if not ok:
+            bad += 1
+            for ln in err.split('\n'):
+                if ln and not ln.startswith('pending '):
+                    print('    ' + ln[:300])
+    print(f'keep-going: {len(KEEPGOING)} runs, {bad} wrong')
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -2055,6 +2122,8 @@ def main():
     s.add_argument('--no-bare', action='store_true')
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('files', nargs='*')
+    s = sub.add_parser('keepgoing')
+    s.add_argument('--klk', required=True)
     s = sub.add_parser('f8r9')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--opts')
@@ -2074,7 +2143,7 @@ def main():
         a.keep = os.path.abspath(a.keep)
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
-    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test}[a.cmd](a))
+    sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing}[a.cmd](a))
 
 
 if __name__ == '__main__':

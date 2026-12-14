@@ -1,0 +1,194 @@
+// SH4b1+2 review probe: vtable layout and slot order. A trait with two
+// supertraits (one generic, given at two arguments, so one concrete type
+// has two vtables), receivers of every kind (`self`, `var self`,
+// `self: Self`) interleaved with methods that have no slot (a generic
+// method, a constructor), a provided method calling slot methods
+// through the trait object, by-value slots on an owning struct, a scalar
+// (`i64`), a C-like enum and a view-free struct, and drops through the
+// vtable of types with and without a `Drop`.
+
+trait Named {
+    fn name(self) -> String;
+    fn make() -> Self;
+}
+
+trait Conv<T> {
+    fn conv(self, x: T) -> i64;
+}
+
+trait Shape: Named + Conv<i64> {
+    fn area(self) -> i64;
+    fn pick<U>(self, u: U) -> U;
+    fn bump(var self, by: i64);
+    fn take(self: Self) -> i64;
+    fn twice(self) -> i64 {
+        self.area() * 2 + self.conv(1)
+    }
+    fn label(self) -> String {
+        format(self.name(), "/", self.area())
+    }
+}
+
+struct Sq {
+    s: i64,
+    tag: String,
+}
+
+impl Drop for Sq {
+    fn drop(var self) {
+        print("drop Sq ", self.s, "\n");
+    }
+}
+
+impl Named for Sq {
+    fn name(self) -> String {
+        format("Sq", self.s)
+    }
+    fn make() -> Sq {
+        Sq { s: 0, tag: format("") }
+    }
+}
+
+impl Conv<i64> for Sq {
+    fn conv(self, x: i64) -> i64 {
+        self.s + x
+    }
+}
+
+impl Conv<bool> for Sq {
+    fn conv(self, x: bool) -> i64 {
+        if x { self.s } else { 0 }
+    }
+}
+
+impl Shape for Sq {
+    fn area(self) -> i64 {
+        self.s * self.s
+    }
+    fn pick<U>(self, u: U) -> U {
+        u
+    }
+    fn bump(var self, by: i64) {
+        self.s += by;
+    }
+    fn take(self: Self) -> i64 {
+        self.s + self.tag.len
+    }
+}
+
+enum Lvl: u8 { Lo = 1, Hi = 7 }
+
+impl Named for Lvl {
+    fn name(self) -> String {
+        format("Lvl")
+    }
+    fn make() -> Lvl {
+        Lvl.Lo
+    }
+}
+
+impl Conv<i64> for Lvl {
+    fn conv(self, x: i64) -> i64 {
+        *self as i64 + x
+    }
+}
+
+impl Conv<bool> for Lvl {
+    fn conv(self, x: bool) -> i64 {
+        if x { 1 } else { 2 }
+    }
+}
+
+impl Shape for Lvl {
+    fn area(self) -> i64 {
+        *self as i64
+    }
+    fn pick<U>(self, u: U) -> U {
+        u
+    }
+    fn bump(var self, by: i64) {
+        *self = Lvl.Hi;
+    }
+    fn take(self: Self) -> i64 {
+        self as i64 * 100
+    }
+    fn twice(self) -> i64 {
+        99
+    }
+}
+
+impl Named for i64 {
+    fn name(self) -> String {
+        format("int ", *self)
+    }
+    fn make() -> i64 {
+        0
+    }
+}
+
+impl Conv<i64> for i64 {
+    fn conv(self, x: i64) -> i64 {
+        *self - x
+    }
+}
+
+impl Conv<bool> for i64 {
+    fn conv(self, x: bool) -> i64 {
+        -1
+    }
+}
+
+impl Shape for i64 {
+    fn area(self) -> i64 {
+        *self
+    }
+    fn pick<U>(self, u: U) -> U {
+        u
+    }
+    fn bump(var self, by: i64) {
+        *self += by;
+    }
+    fn take(self: Self) -> i64 {
+        self + 1000
+    }
+}
+
+fn use_conv(c: *const dyn Conv<bool>) -> i64 {
+    c.conv(true)
+}
+
+fn all(s: *dyn Shape) -> i64 {
+    s.bump(2);
+    let n = s.name();
+    s.area() + s.twice() + s.conv(3) + n.len + s.label().len
+}
+
+fn main() {
+    var xs: [dyn]box dyn Shape = [];
+    xs.push(box Sq { s: 3, tag: format("abc") });
+    xs.push(box Lvl.Lo);
+    xs.push(box 5);
+    for i in 0..xs.len {
+        print(all(xs[i]), " ");
+    }
+    print("\n");
+    let q = Sq { s: 4, tag: format("q") };
+    print(use_conv(&q), "\n");
+    while xs.len > 0 {
+        let b = xs.pop().unwrap();
+        print(b.take(), "\n");
+    }
+    let keep: box dyn Shape = box Sq { s: 9, tag: format("kept") };
+    print(keep.label(), "\n");
+    more();
+}
+
+fn convs(a: *const dyn Conv<i64>, b: *const dyn Conv<bool>) -> i64 {
+    a.conv(2) + b.conv(true)
+}
+
+fn more() {
+    let q = Sq { s: 6, tag: format("m") };
+    let l = Lvl.Hi;
+    print(convs(&q, &q), " ", convs(&l, &q), " ", convs(&q, &l), "\n");
+}

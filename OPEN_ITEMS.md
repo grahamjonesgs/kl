@@ -3243,6 +3243,10 @@ klc wasn't changed:
     What keeps the method out of line is that its address is taken (it then has a use besides its
     one call), so a direct call does as well while the `fn` value exists (SH2c2a-fix-1 measured it:
     check.kl's `CkOutlined`, whose entries removed grow `call`, `expr`, `infer`, `field`, `unary`).
+    SH4b1 (SELF_HOSTING_PLAN §28 B4) used it again for the machine's lowering (`intrinsic`,
+    `intrinsic_emit`, `atomic_emit`, `reg_emit`, `reg_wait`). A direct call of a small `intrinsic`
+    still grew `ex_call` from 248 to 440 B, because LLVM inlined it and its argument loop came with it.
+    Through `Outlined`, `ex_call` is 280 B: the 32 B left are the `Val` temporary of the call's result.
 39. **`v.extend(view)` is refused** for a `[dyn]T` and a view's elements ("a type parameter stands
     for a type that can be stored", the LT2u rule): a loop of `push` (klk/lower.kl's `push_all`).
 40. **`null` is a keyword**, so it can't name a local (lower.rs's `let null = ...`): renamed.

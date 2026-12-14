@@ -1,0 +1,74 @@
+// SH4b1+2 review probe (bare metal): several interrupt sources declared out
+// of order (3, own 2 with a shadowed acknowledge, 1) beside two `every`
+// handlers (source 0): the trampolines, `@llvm.used`, INT_VECn stores and the
+// tick dispatcher in their orders; field and compound writes of a shadowed
+// register from handlers and main (the shadow lock); `critical` nested.
+use board;
+
+enum Mode: u8 { Idle = 0, Run = 1, Stop = 2, Fault = 3 }
+
+device Dev at 0xF009_0000 {
+    reg ctl : RW u16 @ 0x00 shadowed { lo: bits 7..0, mode: bits 11..10 as Mode, hi: bit 15 }
+    reg wide : RW u64 @ 0x08 { top: bits 62..32, low: bits 31..0, b63: bit 63 }
+    reg odd : W u12, R u32 @ 0x10;
+    interrupt own = 2 ack Dev.ctl = 0x8000;
+}
+
+shared var hits: [4]u32 = [0; 4];
+shared var fast: u32 = 0;
+shared var slow: u32 = 0;
+
+interrupt Timer.vsync {
+    hits[3] += 1;
+    Dev.ctl.lo += 3;
+}
+
+every 10 ms {
+    fast += 1;
+}
+
+interrupt Dev.own {
+    hits[2] += 1;
+    Dev.ctl.mode = Mode.Stop;
+    Dev.wide.top -= 1;
+}
+
+every 25 ms {
+    slow += 1;
+    Dev.ctl.hi ^= true;
+}
+
+interrupt Timer.blitter {
+    hits[1] += 1;
+    Dev.odd = 0xABC;
+}
+
+fn nest(n: u32) -> u32 {
+    critical {
+        let a = hits[1];
+        critical {
+            let b = hits[2] + n;
+            critical {
+                a + b + hits[3]
+            }
+        }
+    }
+}
+
+fn main() {
+    Dev.ctl = 0x0105;
+    Dev.ctl.lo = 0xFE;
+    Dev.ctl.lo *= 2;
+    Dev.ctl.mode = Mode.Run;
+    Dev.ctl.hi = true;
+    Dev.wide.top = 0x5EAD_BEEF;
+    Dev.wide.low |= 0x10;
+    Dev.wide.b63 = false;
+    Dev.wide >>= 1;
+    Dev.odd = 7;
+    print(Dev.odd, " ", Dev.wide.top, " ", Dev.ctl.mode as u8, "\n");
+    wait until fast >= 3 && slow >= 1;
+    print(nest(4), "\n");
+}
+
+// targets: baremetal

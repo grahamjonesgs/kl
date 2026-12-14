@@ -1,0 +1,64 @@
+// SH4b1+2 review probe: two vtables whose symbols collide in the symbol
+// form (`unique_symbols`' vtable part, YD46): lib/iter.kl's `Take<Range<i64>>`
+// and this program's own iter.kl's `Take<Range<i64>>`, both behind a
+// `box dyn Iterator<Item = i64>`; and a diamond of supertraits (one trait
+// reached twice: `dyn_forward`'s slot search).
+use iter;
+
+trait Base {
+    fn b(self) -> i64;
+}
+
+trait Left: Base {
+    fn l(self) -> i64;
+}
+
+trait Right: Base {
+    fn r(self) -> i64;
+}
+
+trait Both: Left + Right {
+    fn both(self) -> i64 {
+        self.b() + self.l() + self.r()
+    }
+}
+
+struct T {
+    x: i64,
+}
+
+impl Base for T {
+    fn b(self) -> i64 {
+        self.x
+    }
+}
+
+impl Left for T {
+    fn l(self) -> i64 {
+        2
+    }
+}
+
+impl Right for T {
+    fn r(self) -> i64 {
+        3
+    }
+}
+
+impl Both for T {}
+
+fn sum(it: box dyn Iterator<Item = i64>) -> i64 {
+    var s = 0;
+    for x in it {
+        s += x;
+    }
+    s
+}
+
+fn main() {
+    let a: box dyn Iterator<Item = i64> = box (0..5).take(2);
+    let b: box dyn Iterator<Item = i64> = box iter.take_n(0..5, 3);
+    print(sum(a), " ", sum(b), "\n");
+    let c: box dyn Both = box T { x: 1 };
+    print(c.b(), " ", c.both(), "\n");
+}
