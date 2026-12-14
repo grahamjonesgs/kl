@@ -4497,3 +4497,403 @@ board's Linux and builds klk/main.kl to the PC's IR, byte for byte, at both targ
 - **Not run:** `klk-kc test` on the board (optional in §1.7; it needs the board's clang), and
   linking stage 3 on the board (S2: the PC links).
 - Logs (PC): ~/.cache/kl-sh45-tmp/run4 (stage 3), run5 (the stack table), run1 (before SH4-4).
+
+## 41. SH5a0 as built: SH5's oracle (2026-12-14)
+
+SH5's first step (SH5's design ~/.cache/kl-sh5-tmp/sh5-design.md §2, §4's SH5a0 row and Revision 1;
+its review sh5-design-review.md). Branch `sh5a0` from sh2d3 3d8ac58. klc changes only in a hidden dump;
+klk gains `klk check`, `klk stage own` and `klk build --dump-at X --sh5`, none of which judges anything
+yet; the harness is klk/tools/sh5.py, whose forms are stages.py's `own`, `views` and `verdict`.
+
+### 41.1 klc: `klc dump-hir --raw --at B|C|D --sh5` (hidden)
+
+src/dump_hir/sh5.rs (≈ 650 lines) and one-line hooks: check.rs (the pass ranges between hooks A and D),
+borrow.rs (`classes`, each graph, `fn-diags`, `final`, the `borrow`, `held_value_gates` and
+`view_items` ranges, the labels `classes`/`pass1`/`pass2`/`flow`), own.rs (`own-diags`), lt2u.rs
+(`fill_call_regions`' `inst-regions`) and mono.rs (`recursive_views_inst`, `backstop`, `unaccounted`,
+`check_instances`, `mixed_inst`). Without `--sh5` every hook returns at once and the dumps are
+byte-identical (§41.4). The section comes after the builder's `inputs` lines and before
+`diagnostics`, in every raw dump (B, C, D) with the flag:
+
+- `sh5-a diagnostics N`; the records at A (`obligation`, `view-obligation`, as pushed) and at B
+  (`verdicts call_only|result_only`, `view_verdicts`, `lt_leaves`, `t_outlives`, sorted);
+- `pass LABEL FROM TO` for every pass after hook A, each when it ends (`TO` `-`: open, `late`);
+- at B the lines between hooks B and C, at C those between C and D: `classes [...]`, each graph
+  (`cfg #K F<id> at LABEL xpart [..] flowing [..]`, `b N succ [..]`, one `ev` line per event with
+  every field, the `Cfg`'s every field, `end-cfg`; a graph built again identical is one line, `... same`),
+  `fn-diags F<id> N` (check_one's list before the dedup, each diagnostic with its `site`),
+  `own-diags F<id> N`, `final xpart [..] flowing [..]`, `inst-regions F<g> [TARGS] REGIONS`;
+- at D `inst-region` (all of `inst_regions`) and `own_instances`;
+- `site I FILE:LINE` for each diagnostic of the list; `end-sh5`.
+
+`KLC_SH5_TIMES` (only with `--sh5`) prints each hook's time on stderr (R6's measurement).
+
+### 41.2 klk
+
+- `klk check [--target T] [--mmio M] [--libdir DIR] [--pinned] [--lib] [--test] FILE`: the front end,
+  the checker and the A → B passes klk has (`linux`, `expansion`, `contexts`), shared with
+  `klk build` (pipeline.kl `front`). Exit 1 when klk found an error (rendered as klc renders it), else 3,
+  "not judged". It never exits 0. `--diag-keys` (hidden) prints R3's skip tests on klk's data
+  (`callonly`: `!would_oblige && !closures_written`, viewparams.rs's predicate ported; `r9_walk`:
+  no `closure_structs`; `f8walk`: `!f8`; `lt2x`: the builder's gate is off, i.e. no boxed view,
+  no region with an object, no `str_collect`, no str-holder local, and no `w_calls`), the pending
+  reasons, the diagnostics with their keys (pass, `-`, span, kind) and the verdict.
+- `klk stage own --from-dump B`: reads klc's dump at B (hirio keeps the section in the tail) and
+  pends every function with a body on the graph, `pending F<id> sh5-a1` (exit 3).
+- `klk build --trust --dump-at X --sh5`: klk's section first on stdout: its count at A, the ranges of
+  `linux`, `expansion` and `contexts`, and every other record and pass pending on its group.
+- `KLK_CHECK_PASSES` and the marks: `front` (pipeline.kl) counts the diagnostics after the checker,
+  `linux_library_uses`, `expansion` and `contexts`; `klk build` and `klk check` share it, with the
+  runtime's text read by `runtime_text`.
+
+### 41.3 The harness (klk/tools/sh5.py, stages.py `own|views|verdict`)
+
+- `sh5.py snapshot`: the probe corpus, ~/.cache/kl-sh5-corpus/probes/DIGEST/ (sha256, 16 hex digits),
+  49,065 listed, 36,914 distinct, 82 with modules beside them (299 MB); the digest list is
+  klk/tools/sh5-corpus.lst.
+- `sh5.py cache --klc K --commit C [--twice]`: klc's side (R6), ~/.cache/kl-sh5-corpus/klc-C/:
+  B always, C and D where reached, zstd, keyed by the input's digest and options; index.tsv.
+- `sh5.py nosh5 --old K --new K`: the dumps unchanged.
+- `sh5.py sites`: klk/tools/sh5-sites.txt, the site → group table (NIT 4: klc's file and
+  function, the message's head).
+- The forms: `own` (klk's `stage own` per function: pending checked against klc's tags), `views`
+  (klk's section against klc's: count at A, ranges, records pending by group), `verdict` (`klk check
+  --diag-keys`: R1's per-diagnostic classes, the program classes, R3's skip tests checked on
+  klc's dump, the ranges and sites checked). Exit 4 on UNSOUND, 1 on a harness failure.
+
+### 41.4 Gates
+
+All on the head with klc ~/.cache/kl-sh5a0-tmp/klc-sh5a0-1e83198 (the klc of 1e83198; later commits
+change klk and the harness only) and klk built from the head.
+
+| gate | result |
+|---|---|
+| cmp.py against klc-main-4051083 | 3,052 programs, 18,105 builds: IR differs 0, diagnostics differ 0, refused by the new 0; run output differs 11, the same 11 as KF3's cmp (paths.kl's timing, escape_fixes.kl, 9 guide extracts of chapter 16 whose C isn't linked) |
+| klc's release suite | 406 unit tests and 15,913 suite cases, 0 failed (heavy load: the lsp fuzz tests took 78 min) |
+| dumps without `--sh5` (`sh5.py nosh5`, the repo and 1 probe in 20) | 6,922 jobs × B, C, D: 0 differ |
+| `--sh5` deterministic (`sh5.py cache --twice`) | the repo's 6,208 jobs, and earlier a 1-in-40 sample of the corpus (1,079 jobs), each dumped twice: byte-identical |
+| the cache (klc-1e83198) | 43,119 jobs (B only 24,959; B and C 332; B, C and D 17,827; none 1: klc panics, below), 18.34 GB raw, 2.80 GB zstd; klc's B dumps took 5,508 s in all |
+| R6's time (klk/main.kl, heavy load) | B → C with `--sh5` 2.5–3.3 s; the whole dump 4.67 s without the flag, 6.07 s with; the B dump 44 MB, 3,802 graphs |
+| `sh5.py sites` | 222 sites (base 102, lt1p 27, lt2u 26, lt2x 20, lt1 12, lt1x 8, j 7, vb 6, va 6, th 4, lt2 3, lt2w 1), all `new`; 51,357 diagnostics of SH5's passes |
+| `stages.py own` | 43,116 jobs: 38,622 programs, 2,505,041 functions pending `a1`, 4,494 not reaching B; 0 failures |
+| `stages.py views` | 43,064 programs (48 `--test` skipped, 3 unread, 1 bare-metal `--lib`): every record and SH5 pass pending on its group; `linux` and `expansion` equal everywhere; `contexts` 5 differ and the count at A 7 differ, the klk divergences below |
+| `stages.py verdict` | 43,116 jobs: UNSOUND 0; 8,890 diagnostics equal, 4 text-differ (in sh5-known.txt), 25 missing in klk while klk pends (below); pending by group: base 28,531, th 17,883, lt1 2,698, lt2x 552, sh3 489, lt1p 447, va 435, j 295, lt2u 262, vb 112, lt2 106, lt1x 30, lt2w 6; programs: refused by both 4,309, not judged 38,804 (17,824 klc accepts), unread by both 3; R3's skip tests hold in callonly 32,472, f8walk 41,777, lt2x 40,993, r9_walk 42,446 jobs, each checked on klc's dump with no failure |
+| `klc test klk/main.kl` | 25 passed |
+| `fixedpoint.sh --quick --dumps` | holds: s2 == klc on both targets; dumps B, C, D identical |
+| `stages.py fail` | 4,471 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
+
+**Found on the way** (none is SH5's; each is listed by the forms, none excused):
+
+- *klc panics* on kl-vb-built-review/verify2/p/r/r5.kl (loans.rs:679, an index into an empty
+  `loans`; main 4051083 too): OPEN_ITEMS §1h, "For a later klc fix stream".
+- *klk misses errors of its own passes* (25 diagnostics in 12 probes; klk exits 3, so not unsound
+  yet, but SH5's first judging step would accept these programs):
+  - the checker doesn't refuse a closure as a top-level `var`'s initial value ("a top-level
+    variable's initial value must be a constant": w4, gi1, r, min, ld36_7 and the two fuzz
+    crash_dyn_closures probes) nor the follow-on "`m` is a `var`, so its value isn't known when the
+    program is compiled", nor min.kl's "unknown function `once`";
+  - `contexts` doesn't follow a call through a closure or a `fn` value made in an `every` handler
+    (h1, h2, h4, h5, h6 of kl-e-review/design and kl-closures-review: `format` reached through
+    `let c = || f(); c()`, and h1's "must be `shared`").
+  For a klk fix before SH5a2 (the SH2 and SH4b5 areas), with these probes as its tests. **Fixed
+  by sh5a0-fix (§41.7).**
+- *klk text differences* (sh5-known.txt): ph2.kl's `for` over a non-`FnOnce` `Map` (klk: "cannot
+  iterate over ..."), hx2.kl's closure named `make.{closure#0}` (klc: `{closure@hx2.kl:2:31}`),
+  z50.kl's type-argument help (`<B, F>` where klc says `<Self, B, F>`). ph2's and hx2's are fixed
+  by sh5a0-fix; z50's is klc's quirk (§41.7).
+
+### 41.5 Decisions (each decided by Claude, for Graham to review)
+
+1. **The section's shape.** `own-diags` prints the diagnostics themselves rather than a `FROM TO`
+   range (the design's), because `check_instances` runs own.rs on a list of its own (lt2u.rs), whose
+   indices aren't the program's. borrow.rs keys temporaries, moves, assignments' old values and
+   arms' remainders by address. These print as the expression's or arm's number in a pre-order
+   walk of the body (`x7`, `a2`; `own::walk_block`), so the dump is deterministic and klk can make
+   the same numbers.
+2. **Pass ranges for every pass after hook A, not only SH5's.** The ranges also cover `debug` (a
+   debug klc's checks), `mono` and `late` (SH3's and SH4b's passes after hook C), so the "every
+   diagnostic in a range" rule (R1) covers the whole list; a diagnostic belongs to its innermost
+   range. `late` is open-ended (`-`), because the passes after mono return early on errors.
+   Every dump with the flag carries the records at A and B and all ranges, so that any one dump
+   keys every diagnostic; the cfg lines stay with their hook's dump (B: B → C; C: C → D).
+3. **`KLC_SH5_TIMES`.** An environment variable read only under `--sh5` prints each hook's time on
+   stderr. It is hidden, and doesn't touch IR or diagnostics; it is how R6's B → C time is
+   measured.
+4. **The probe corpus.** Probes are keyed by a 16-hex-digit sha256 and copied one per directory. The
+   82 probes that `use` a module beside them get that directory's .kl files and module
+   directories. The committed list holds the digests only (≈ 630 KB); the digest → first path
+   map stays in the corpus directory.
+5. **The cache.**
+   - C and D are dumped only where the B dump's `phases` line shows them reached.
+   - Repo jobs are keyed by their files' contents and options, so a form skips (as stale) a program
+     changed since the cache was made. klk/main.kl's key covers all of klk/*.kl, so it goes stale
+     with any klk change.
+   - The cache holds a copy of the klc that made it, and the determinism check (`--twice`) runs
+     while it is built.
+6. **`klk check` exits 1 on klk's own errors.** An error klk's checker finds is a refusal: such an
+   error can only be over-refusing, never unsound. Every other program is "not judged" (3).
+   `klk check` has the same flags as `klk build`, `--test` included, and the same default target.
+7. **Group `a1` (the graph).** It is added to §2.4's pending groups, owned by SH5a1. Every function
+   pends on it in SH5a0's own form. The group list now also names `base` (SH5a2: D, A, LH, with
+   `mixed_in` and `recursive_views` moved there by Revision 1), `j`, `cc` and `e` (SH5b).
+8. **The site table** (klk/tools/sh5-sites.txt) is made by `sh5.py sites` from the cache.
+   - **Its key** is klc's `file:function` and the message's head: backquoted text made `_`, numbers
+     `N`, the first 8 words.
+   - **The group of a new line** comes from a heuristic and is marked `new` until a step's built
+     review checks it. The heuristic uses the pass's group, else the milestone marks in the comments
+     near the site, else in its function (attrib.py's patterns, latest group first), else `base`.
+   - **Why a heuristic is enough for now:** no line is trusted yet. In SH5a0 every function pends on
+     `a1` whatever its tags, so a wrong group can't excuse anything until SH5a2.
+9. **Deferred.**
+   - The seeded ownership mutants (§2.3) go to SH5a2, the first step where klk can refuse an
+     ownership error, so mutants can tell a right refusal from a wrong one.
+   - R2's pend injection (`KLK_SH5_FORCE_PEND`) goes to the first step with pend propagation
+     (SH5c, `held_classes`). In SH5a0 nothing is judged to propagate from.
+   - R3's skip tests whose predicate needs a later step's data (`held_classes`, xpart, flows,
+     `backstop`/`unaccounted`, `check_instances`) are printed `unknown` until that step.
+10. **`klk build --dump-at X --sh5`** prints klk's section before the dump. klc's is inside its dump.
+    From SH5a1, hirio reads and places klk's.
+11. **`Static` events are LT1's.** §2.4 grouped `Static` with LT2x, but it is LT1's (LD31: a view
+    given to a `'static` position), and the LT2x skip test found it in LT2x-free programs.
+12. **R3's lt2x test is the builder's whole gate**: no boxed view, no region with an object, no
+    `str_collect`, no str-holder local and no `w_calls` (the design named `lt2x_now` only; the
+    verdict's check on klc's dumps found `Confine` and `Static` events without it).
+13. **KNOWN is gated both ways** (R1): a text-differ or extra not in klk/tools/sh5-known.txt is a
+    failure, and on a full run so is an entry no longer seen. A klc error missing in a pass klk has
+    while klk pends is counted and listed (`missing in klk`), not failed: it can't be unsound until
+    klk judges, and the fix is outside SH5.
+14. **Inputs klc can't read** (3 non-UTF-8 probes) count as "unread by both" when klk refuses
+    them too; **a bare-metal `--lib`** is refused by `klk check` before its front end, as `klk
+    build` and klc's driver refuse it.
+
+### 41.6 SH5a0's built review and its fixes
+
+The review (~/.cache/kl-sh5a0-review/review.md): 1 BLOCKER, 2 MAJOR, 6 MINOR, 4 NIT. MINOR 1
+(klc panics on r5.kl) is KF5's, another stream. MINOR 6 (finding 2's 25 errors all sit inside
+klk's SH2d closure pends) goes to sh5a0-fix. The rest is fixed on this branch:
+
+- **BLOCKER 1, the forms dropped jobs.**
+  - A repo job is now keyed by its path in the checkout (`rel_of`; the guide's programs are
+    `guide/NAME`), not by an absolute path, so one cache serves every checkout.
+  - The forms build the expected job set from the checkout itself (`form_jobs`): stages.py's
+    corpus, the guide extracted afresh, and the probes, each re-hashed against its digest.
+  - Each job is taken from the cache, or dumped fresh with the cache's klc where its files
+    changed or are new. klk/main.kl is dumped fresh at every klk change, so it is always judged.
+  - Any job not judged fails the run: a probe not cached, or a klc failure not in
+    klk/tools/sh5-exempt.txt. That file lists r5.kl; a full run fails on an entry no longer
+    failing.
+  - A cache must carry its `complete` marker, which `sh5.py cache` writes after checking every
+    expected job. `sh5.py reindex` converted klc-1e83198 into ~/.cache/kl-sh5-corpus/klc-1e83198-r2
+    (hard links; 1,132 guide jobs rekeyed).
+  - stages.py's corpus lists tests/doc/sample/main.kl twice; it is judged once.
+- **MAJOR 1, the own form had no ratchet.** `pending_ok` now comes first there too.
+- **MAJOR 2, any pending line excused a missing error.**
+  - `klk check` now prints what its front end leaves pending: each pended item's extent
+    (`pending-item LO HI STEP`), and `pending-pass linux|contexts STEP` where those passes skip a
+    pended item. It also prints each SH5 pass it doesn't run: `pending-pass P sh5-G` (P's group,
+    or `a1`), or `not-run` for `debug`, `mono` and `late`.
+  - A klc diagnostic klk doesn't match is then pending only in three cases:
+    - in klk's own passes: inside a pending item (checked to be one item of the program's
+      text: `item_ok`), or in a pass that pends;
+    - in an SH5 pass: when klk pends that pass on the diagnostic's group or on `a1`, and
+      `pending_ok` holds;
+    - after B: in passes klk check never reaches (`not-run`, `sh3` and `debug` only).
+  - Anything else is UNSOUND for an error and a failure for a warning; a pass pended twice also
+    fails.
+  - R3's floors are in klk/tools/sh5-floors.txt, written by `verdict --write-floors` on a full
+    run. Refused by both may not fall (4,309), accepted by both may not fall (0 today), and
+    front-end pending may not rise (25).
+- **MINOR 2, the views form now gates.** It fails on a count at A or an A→B range that differs,
+  unless klk's front end pends there. It also fails on a klc pass klk neither runs nor pends,
+  and on a pend klk's section doesn't have or that names another group; and it runs the ratchet.
+- **MINOR 3, the skip tests now read more of klc's dump.** They check klc's `f8` line (f8walk),
+  every builder's `inputs .. gate` (lt2x), and the call-only, result-only and view verdicts
+  (callonly).
+- **MINOR 4.** A KNOWN entry now carries the digest of klk's whole diagnostic (`ktext`), so it
+  excuses only that text.
+- **MINOR 5.** Probes are re-hashed when the forms run.
+- **NITs.**
+  - 1: `klk check --help`, and help on the forms' flags.
+  - 2: the module doc notes that `fixes` aren't dumped.
+  - 3: as §41.4 says, `--twice` covered the repo and about 1,800 probes plus the earlier 1-in-40
+    sample; a full `--twice` pass over the probes is still not made.
+  - 4: `sh5.py selftest` (`pass_of` on nested, empty and open ranges; `item_ok`).
+
+**Mutants**, each run on 1 job in 10 (4,313 jobs). The un-mutated klk passes (exit 0):
+
+| mutant | caught by | exit |
+|---|---|---|
+| verdict: klk accepts everything (`accept`) | UNSOUND 2,123 | 4 |
+| `accept` with a coarse `pending check` line (`acceptpend`) | UNSOUND 2,123 | 4 |
+| klk drops all its diagnostics (`drop`) | UNSOUND 797 | 4 |
+| `drop` with a coarse pending line (`droppend`) | UNSOUND 797 | 4 |
+| `drop` and `pending-pass linux/contexts` (`droppass`) | UNSOUND 786 (check's errors) | 4 |
+| `drop` and a `pending-item` spanning everything (`dropitem`) | 4,313 failures: not one item | 1 |
+| every diagnostic labelled `check` (`mislabel`) | UNSOUND 15 | 4 |
+| SH5 passes pended on the wrong group (`wronggroup`) | 5,378 failures | 1 |
+| own: `stage own` exits 0 silently (`ownsilent`) | UNSOUND 2,206 | 4 |
+| own: functions pend on `lt2u` (`ownlt2u`) | 250,837 failures: not among tags | 1 |
+| harness `BUILT = 'SH5a1'`, own form | 250,842 failures: a1 built | 1 |
+| harness `BUILT = 'SH5a1'`, views form | 8,616 failures | 1 |
+
+**Gates** (head of these fixes; klc ~/.cache/kl-sh5a0-tmp/klc-sh5a0-1e83198, klc unchanged):
+
+| gate | result |
+|---|---|
+| forms over the whole corpus, run from a `git archive` copy of the head (not the build checkout), cache klc-1e83198-r2 | 43,122 expected; 3 listed twice; 1 exempt (r5.kl); 43,118 judged (43,116 from the cache, klk/main.kl's 2 fresh); 2 stale cache entries ignored |
+| `stages.py own` | 38,624 programs, 2,512,639 functions pending `a1`; 0 failures, exit 0 |
+| `stages.py views` | 43,066 programs; contexts differs in 5 and the count at A in 7, all where klk's front end pends (finding 2's 12 probes); exit 0 |
+| `stages.py verdict --write-floors` | UNSOUND 0; 8,890 equal, 4 text-differ (KNOWN), 25 front-end pending (24 in a pending item, 1 in contexts' pending pass, all finding 2's); exit 0 |
+| `klc test klk/main.kl` | 25 passed |
+| `fixedpoint.sh --quick --dumps` | holds |
+| `stages.py fail` | 4,471 jobs, wrong 0; 0 new, 0 no longer seen |
+
+**Decisions** (each decided by Claude, for Graham to review):
+
+15. **Decision 13's "missing in klk" is withdrawn.** A missing klc diagnostic is now pending only
+    where klk says so for that diagnostic (MAJOR 2).
+16. **A pending item is checked against the program's text, not klk's AST.** It must lie in one
+    file, start at an item's name (after `fn`, `var`, `let`, `const`) or at `every`/`interrupt`,
+    and contain no other item's start. A statement-level `let` also passes, so such a span can
+    excuse only that statement. (*Superseded by §41.7, F1:* the span must be exactly one item.)
+17. **The function in R1's keys** (MINOR 4) is deferred to SH5a2, where instances first share
+    spans. Both sides still print `-`.
+18. **§2.3's unit-test literals** (about 65 programs in lt*_tests.rs and the other unit-test
+    files) are deferred to SH5a2, the first step that judges ownership. A probe's modules beside
+    it are not in its digest (82 probes); that is deferred too (MINOR 5).
+
+### 41.7 sh5a0-fix: klk's misses, the fix check, and main
+
+Branch `sh5a0-fix`. It is the branch SH5a0 merges from. It merges sh5a0's review fixes (150d349),
+main 33aa2b9 (SH2d3, SH4-4, SH4-5; SH5a0's section became §41 there) and main 132c2a1 (SH5b-1, KF5,
+KF6).
+
+**klk's misses (finding 2, MINOR 6).** klk pended every closure made in a top-level variable's value
+or in a handler's body (`d`), so it missed klc's refusals there: 25 diagnostics in 12 probes.
+
+- check.kl: `global` and `handler_body` now name their closures as klc does
+  (`NAME.{closure#N}`, `closure_base`) and check them as functions. A pending global or handler
+  drops the closures it made and lists the source's ones, as a pending function does.
+- contexts.kl `fname_of`: a closure's body is shown as its closure (`{closure@FILE:L:C}`, klc's
+  `fname`). This fixes hx2.kl's text.
+- check.kl `iterates` now uses klc's `has_trait(inner, it, true)`, so `next`'s call reports the
+  unmet bound. This fixes ph2.kl's text.
+- 14 fail-probes (klk/tools/fail-probes/sh5f_*).
+- sh5-known.txt keeps only z50.kl. That difference is a klc quirk where klk is right
+  (`method_own`; OPEN_ITEMS §1h).
+- tests/fail/lt3b_m5_closure_global.kl moves from "pends" to "builds" in stages.py's fail baseline.
+  Its global's closure is checked now, and klc's error there is SH5's.
+
+**The fix check of SH5a0's review fixes** (review.md, "Fix check": approve with F1–F3 and a gap):
+
+- **F1, `item_ok`, decision 16 superseded.** A `pending-item` must now be exactly one item, on one of
+  klk's steps (`b2`, `d`):
+  - a function, from its name to its body's `}`;
+  - a top-level `var` or `let` (outside every brace; indented in a fragment), or a `const`, from
+    its name to its value's end, before the `;`;
+  - a handler, from `every`/`interrupt` to its body's `}`.
+
+  Brackets are counted past strings, chars and comments. `sh5.py selftest` holds the fix check's
+  three cases (a local `let` to the function's end, two `fn`s on one line, a `var` over a
+  `test fn`) and others.
+- **F2.** `pending-pass linux|contexts STEP` excuses nothing unless its step is klk's and a valid
+  pending item has that step. Those passes pend only when they meet a pending function.
+- **F3, the ratchet (klk/tools/sh5-ratchet.txt), checked on every run, samples included.**
+  - Every job both refuse is listed. A listed job that is no longer refused by both fails; only klk
+    giving klc's error keeps a job there, never a new pend. A job newly refused by both must be
+    listed.
+  - Every klc diagnostic that klk's front end leaves pending is listed (job, pass, span, kind,
+    step). Any other fails, and on a full run so does a listed one no longer seen. Today the list
+    is empty: front-end pending is 0.
+  - The views form takes a difference as pended only for a job the ratchet lists.
+- **The short checkout.** The ratchet holds the corpus's job counts by top directory (examples,
+  guide, klk, lib, tests) and the probes. A shortfall in any group fails every form, samples
+  included; more jobs (new tests) are counted.
+- **The cache's klc failures.** The forms take `--klc K`, the checkout's klc with `--sh5`. When it
+  differs from the cache's klc, the jobs the cache's klc failed on are dumped again with it, so a
+  klc fix needs no new cache. With cache klc-sh5a1-6000692 (KF5's klc), r5.kl is judged and
+  sh5-exempt.txt is empty.
+
+**Main 132c2a1, SH5b-1.** klk check now runs check.rs's parts between hooks A and B (callonly,
+impls_keep, viewparams, obligations, mixed).
+- `front` keeps nine marks, and `pass_at` keys the diagnostics by klc's passes. The views section
+  gives those five passes' ranges.
+- Where a function pends (`sh5b-skipped`), the five passes pend on their groups (`pending-pass P
+  sh5-G`). The verdict form accepts that only with `pending check sh5b-skipped`.
+- `skip callonly` is gone.
+- own, borrow and the graph's passes still pend on `a1`, since BUILT is SH5a0 here. sh5a1 moved
+  them to `base` (its BUILT is SH5a1), so whichever branch lands second resolves that.
+- KF5's tests/fail/held_unknown_no_loan.kl is added to the fail baseline as "builds" (a loans
+  error, SH5's).
+
+**Mutants.** Each ran on 1 job in 10 (4,314 jobs) from a `git archive` copy, with cache
+klc-sh5a1-6000692. The mutants wrap klk (~/.cache/kl-sh5a0fix-tmp/fc/wrap.py, from the fix check's
+wrapper). The unmutated klk exits 0.
+
+| mutant | caught by | exit |
+|---|---|---|
+| `pendown2`: klk's errors dropped, their items pended (only spans `item_ok` takes) | the ratchet: 2 jobs no longer refused by both, 6 front-end pends not listed | 1 |
+| `pendown3`: the same with each item's exact span (what `item_ok` accepts) | the ratchet: refused by both 426 → 120 (each a failure), 533 front-end pends; UNSOUND 248 where it can't pend | 4 |
+| `dropctx`: contexts' diagnostics dropped, `pending-pass contexts zzz` | 4,321 failures (not a klk step), UNSOUND 8 | 4 |
+| `dropctx2`: the same with `pending-pass contexts d`, backed by a pending item | the ratchet: 15 front-end pends not listed | 1 |
+| a checkout without tests/ and examples/ (verdict; own) | "the corpus is short: tests 0, 4,873; examples 0, 32" | 1; 1 |
+| sh5-corpus.lst cut to 30,000 lines (views) | "the corpus is short: probes 29,998, 36,914" | 1 |
+
+**Gates** on head 1477380 and later (klk from the head; klc ~/.cache/kl-sh5-corpus/klc-sh5a1-6000692/klc,
+main 132c2a1's klc with sh5a0's hidden dump. Its sources match this branch's src/, so klc is
+unchanged):
+
+| gate | result |
+|---|---|
+| the forms over the whole corpus, from a `git archive` copy of the head, cache klc-sh5a1-6000692 | 43,133 expected, 3 listed twice, 43,130 judged (klk/main.kl's 2 fresh); no exemptions |
+| `stages.py own` | 38,632 programs, 2,513,396 functions pending `a1`; exit 0 |
+| `stages.py views` | 43,078 programs: the count at A and every pass (callonly, impls_keep, viewparams, obligations, mixed, linux, expansion, contexts) equal; exit 0 |
+| `stages.py verdict` (after `--write-floors`) | UNSOUND 0; 9,207 equal, 1 text-differ (z50, KNOWN); front-end pending 0; refused by both 4,484, all listed and seen; exit 0 |
+| `klc test klk/main.kl` | 25 passed |
+| `fixedpoint.sh --quick --dumps` | holds |
+| `stages.py fail` | 4,615 jobs, wrong 0; against the baseline 0 new, 0 no longer seen (after KF5's test was added) |
+| `stages.py keepgoing` | 7 runs, 0 wrong |
+| `oracle.sh --coverage-exit` (under the lock) | 59,657 comparisons; tokens, ast, modules, merged and sigs equal; hir 2 differ, both in another stream's review probes (~/.cache/kl-sh5b1-review/probes/d1_arraylen.kl, d1_generic_arraylen.kl: a closure in an array length, `.{closure#0}`, which klk doesn't make). The klk before this branch's changes gives the same; every message site reached or listed; pend ratchet 0 new. Exit 1 on those 2 alone |
+| frames.py | the recursive path is unchanged but for SH5b-1's own `w_expr`/`w_special` (main's) |
+
+Before main 132c2a1 (head 1ab67db, cache klc-sh5a1-47eeffa) the same forms passed: front-end
+pending 25 → 0, refused by both 4,317, views all equal, ratchet checked.
+
+**The second fix check** (review.md, "Second fix check": approve; MINOR G1 and a NIT):
+- **G1.** A klk could drop SH5b-1's errors in a program that stays refused, by printing
+  `pending check sh5b-skipped` and `pending-pass P sh5-G`. Two changes close it:
+  - SH5b-1's pass pends are now accepted only with at least one valid `pending-item`. klk skips
+    those passes only where a function pends, and that always comes with a pending item.
+  - Each diagnostic they excuse goes into the ratchet's `front` list, as front-end pends do. The
+    list is empty today.
+
+  Results on 1 job in 10, from a `git archive` copy:
+  - `sh5bkeep` (the fix check's mutant, which passed before): exit 4, 2,060 failures ("pending ...
+    as sh5b-skipped with no pending item") and UNSOUND 7.
+  - `sh5bkeep2` (the same, backed by an exact pending item): exit 1, caught by the ratchet ("not
+    in sh5-ratchet.txt").
+  - `sh5bpend`: exit 4.
+  - The unmutated klk: exit 0.
+- **NIT.** `--klc` is recorded: the report names the binary and its sha256, says whether it
+  differs from the cache's klc, and lists each job dumped with it.
+
+**Main 80b63db, d1fix** (closures in array lengths, `in_len`, `array_len_ck`):
+- `closure_expr` makes a length's closure under `in_len`, as klc's `array_len` does
+  (`.{closure#N}`).
+- main's `global_closures` and the handlers' source walks are gone here: this branch checks
+  those closures.
+- A pending top-level variable's or handler's closures, its lengths' included, are dropped and
+  listed by source as a pending function's are. So `walk_no_lens` is never set here.
+- lt3b_m5_closure_global.kl's three "builds" entries in the fail baseline carry main's
+  `[SH5: a check not ported]` tag.
+
+Gates after the merge (head fc5beb6; the later commits change the plan only). klk was built from the
+head; klc is klc-sh5a1-6000692's, unchanged.
+
+| gate | result |
+|---|---|
+| `stages.py verdict` over the whole corpus, from a `git archive` copy | 43,130 jobs judged; UNSOUND 0; 9,207 equal, 1 text-differ (z50, KNOWN); front-end pending 0; refused by both 4,484, all listed and seen; exit 0 |
+| `sh5bkeep` on the merged head | exit 4 |
+| `fixedpoint.sh --quick --dumps` | holds |
+| `stages.py fail` | 4,615 jobs, wrong 0; 0 new, 0 no longer seen |
+| `oracle.sh --coverage-exit` (under the lock) | 59,933 comparisons, 0 differ (hir 8,979 equal, d1's probes included); every message site reached or listed; pend ratchet 0 new; exit 0 |

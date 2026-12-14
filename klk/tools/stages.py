@@ -117,6 +117,13 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         byte. Comments and metadata aren't
         compared (`-g` is SH3f's).
         --identity: byte identity only.
+    stages.py own|views|verdict --klk K [--cache DIR] [--every N] [--probes N] [--jobs N]
+        SH5's forms (SH5a0; SH5's design §2.2 and Revision 1), in sh5.py:
+        klk's `stage own`, `build --dump-at B --sh5` and `check --diag-keys`
+        on the corpus and the probes against klc's cached `--sh5` dumps
+        (sh5.py cache), each diagnostic matched by R1's keys, the pending
+        checked against klc's tags, R3's skip tests checked; exit 4 on an
+        UNSOUND, 1 on a harness failure.
 """
 import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys
 
@@ -2383,7 +2390,12 @@ def main():
     s.add_argument('--identity', action='store_true')
     s.add_argument('--dump', help="klc's D dump of the program (with --err: lower's pending rules)")
     s.add_argument('--err', help="klk's stderr (its pending lines)")
+    import sh5
+    sh5.add_parsers(sub)
     a = ap.parse_args()
+    if a.cmd in ('own', 'views', 'verdict'):
+        a.klk = os.path.abspath(a.klk)
+        sys.exit({'own': sh5.own_form, 'views': sh5.views_form, 'verdict': sh5.verdict_form}[a.cmd](a))
     if getattr(a, 'klc', None):
         a.klc = os.path.abspath(a.klc)
     if getattr(a, 'klk', None):

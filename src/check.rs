@@ -403,12 +403,21 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // §30.5.9), and the calls that needed them.
     // (Hidden, self-hosting SH2: `klc dump-hir`'s hook A.)
     crate::dump_hir::hook_a(&g, &funcs, &globals, &handlers, &assoc_values, diags.list.len());
+    // (Hidden, self-hosting SH5a0: `--sh5`'s pass ranges, `n0`.)
+    let n0 = diags.list.len();
     let verdicts = callonly::analyse(&g, &funcs);
+    crate::dump_hir::sh5::pass("callonly", n0, diags.list.len());
+    let n0 = diags.list.len();
     callonly::impls_keep(&g, &verdicts, diags);
+    crate::dump_hir::sh5::pass("impls_keep", n0, diags.list.len());
     // Type parameters that admit views (milestone V-a, plan §32.4), and
     // the closure-held views given for them.
+    let n0 = diags.list.len();
     let (rescued, j_why, view_verdicts) = viewparams::check(&g, &verdicts, &funcs, diags);
+    crate::dump_hir::sh5::pass("viewparams", n0, diags.list.len());
+    let n0 = diags.list.len();
     callonly::check_obligations(&g, &verdicts, &funcs, &rescued, &j_why, diags);
+    crate::dump_hir::sh5::pass("obligations", n0, diags.list.len());
     // The language server's hover (milestone V-a, plan §32.12, VA25): in a
     // program with a closure or an `Fn` bound, as JD53's lines.
     if crate::ide::recording() && viewparams::closures_written(&g) {
@@ -417,6 +426,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     }
     // The mixed rule on the concrete code's types (milestone V-a, VA29),
     // in every program (the built tools review's MAJOR 1).
+    let n0 = diags.list.len();
     if !diags.has_errors() {
         let d = g.defs();
         let call_only = |q: crate::types::ParamId| matches!(g.params[q].of, crate::types::ParamOf::Func(ff) if verdicts.is_call_only(ff, q));
@@ -427,15 +437,20 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         }
     }
+    crate::dump_hir::sh5::pass("mixed", n0, diags.list.len());
     crate::ide::verdicts(&verdicts);
     // The instantiations the bodies made, for the language server.
     crate::ide::enums(&g);
+    let n0 = diags.list.len();
     linux_library_uses(&g, diags);
+    crate::dump_hir::sh5::pass("linux", n0, diags.list.len());
     // Polymorphic recursion and expanding types (milestone U, D11), also
     // through the operations that run the program's `impl`s (milestone W,
     // the review's m-5).
+    let n0 = diags.list.len();
     traits::operation_edges(&g, &funcs);
     let may_grow = generic::expansion(&g, diags);
+    crate::dump_hir::sh5::pass("expansion", n0, diags.list.len());
     let static_edges = g.expansion_edges.borrow().clone();
     // (Hidden, self-hosting SH3c-fix: the raw dumps carry these edges.)
     crate::dump_hir::static_edges(&static_edges);
@@ -443,7 +458,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // 1 check): refused, fail closed. (Mono looks again at the instances
     // only its bodies make.)
     let type_spans = (g.struct_spans.clone(), g.enum_spans.clone());
+    let n0 = diags.list.len();
     crate::lt2u::recursive_views(&g.defs(), &type_spans, diags);
+    crate::dump_hir::sh5::pass("recursive_views", n0, diags.list.len());
     if diags.has_errors() {
         return None;
     }
@@ -460,9 +477,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     if opts.c_library {
         roots.extend((0..g.funcs.len()).filter(|&f| matches!(g.funcs[f].abi, ast::FnAbi::Export(_))));
     }
+    let n0 = diags.list.len();
     if !roots.is_empty() {
         contexts(&funcs, &globals, &g, &roots, &handlers, diags);
     }
+    crate::dump_hir::sh5::pass("contexts", n0, diags.list.len());
     if diags.has_errors() {
         return None;
     }
@@ -516,10 +535,12 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     // Debug builds (milestone LT2, plan §38.29.14 NIT 2): every call of the
     // audited set given a plain view for a parameter it admits was
     // admitted (recorded) or taken by one of U's exemptions.
+    let n0 = diags.list.len();
     if cfg!(debug_assertions) {
         plainargs::assert_recorded(&prog, diags);
         crate::lt2u::assert_own_recorded(&prog, diags);
     }
+    crate::dump_hir::sh5::pass("debug", n0, diags.list.len());
     // R9's closures (milestone LT2, LD232): by their bodies, now numbered;
     // each one's parameters read in place only.
     for (sid, idx) in std::mem::take(&mut prog.admitted.closure_structs) {
@@ -537,11 +558,14 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         }
         prog.admitted.closures.insert(c.body, ls);
     }
+    let n0 = diags.list.len();
     if !prog.admitted.closures.is_empty() {
         plainargs::r9_walk(&prog, diags);
     }
+    crate::dump_hir::sh5::pass("r9_walk", n0, diags.list.len());
     // Milestone LT1+ (plan §38.35 F8, LD532, LD542, LD544): F8 views stay
     // on the direct-call path; each function's F8 locals for own.rs.
+    let n0 = diags.list.len();
     if prog.f8 {
         f8walk::walk(&mut prog, diags);
         // T2: the hover's line on an F8 view (a local or a parameter).
@@ -568,6 +592,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
             }
         }
     }
+    crate::dump_hir::sh5::pass("f8walk", n0, diags.list.len());
     // (Hidden, self-hosting SH2: `klc dump-hir`'s hook B.)
     crate::dump_hir::hook_b(&prog, diags.list.len());
     // Each exit numbered (milestone A), for the drops' plans.
@@ -575,7 +600,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     crate::drops::number_exits(&mut prog);
     // (Milestone LT2u, G3: the regions of each call with an `Own` admission.)
     crate::lt2u::fill_call_regions(&mut prog);
+    let n0 = diags.list.len();
     crate::own::check(&prog, diags);
+    crate::dump_hir::sh5::pass("own", n0, diags.list.len());
     let drop_plans = if diags.has_errors() {
         Vec::new()
     } else {
@@ -584,7 +611,9 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         crate::ide::held_results(&prog);
         plans
     };
+    let n0 = diags.list.len();
     hidden_names(diags);
+    crate::dump_hir::sh5::pass("hidden_names", n0, diags.list.len());
     if diags.has_errors() {
         return None;
     }
@@ -601,7 +630,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
         prog.may_grow = generic::expansion_auto(&prog, &static_edges, &auto);
     }
     // The instances of generic code (milestone U, mono.rs).
+    let n0 = diags.list.len();
     crate::mono::instantiate(&mut prog, diags);
+    crate::dump_hir::sh5::pass("mono", n0, diags.list.len());
+    // (SH3's and SH4b's passes, to hook D: to the list's end, `-`.)
+    crate::dump_hir::sh5::pass("late", diags.list.len(), usize::MAX);
     name_dyn_enums(&mut prog);
     if !diags.has_errors() {
         parts_too_large(&prog, diags);

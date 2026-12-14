@@ -72,6 +72,8 @@ use crate::target::{Mmio, Target};
 use crate::types::{Defs, DynTrait, ParamOf, TraitInst, Type, View};
 use crate::{check, driver, modules, names};
 
+pub mod sh5;
+
 const USAGE: &str = "usage: klc dump-hir [--sigs | --raw --at B|C|D] [--digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] FILE";
 
 thread_local! {
@@ -1419,6 +1421,7 @@ fn fn_names(g: &Globals, funcs: &[(usize, Func)]) -> Vec<String> {
 /// Hook A (check.rs, before `callonly::analyse`): every function, global,
 /// handler and associated constant as checking made them, and the tables.
 pub fn hook_a(g: &Globals, funcs: &[(usize, Func)], globals: &[Option<hir::Global>], handlers: &[(hir::Handler, Span, String)], assoc_values: &[Option<Expr>], ndiags: usize) {
+    sh5::at_a(g, ndiags);
     if !active() || RAW.with(Cell::get).is_some() {
         return;
     }
@@ -1481,6 +1484,8 @@ pub fn hook_b(prog: &hir::Program, ndiags: usize) {
     if !active() {
         return;
     }
+    sh5::at_b(prog);
+    sh5::phase(1);
     if let Some(at) = RAW.with(Cell::get) {
         if at == 'B' {
             raw_program(prog, at, ndiags);
@@ -1609,6 +1614,7 @@ pub fn hook_c(prog: &hir::Program, ndiags: usize) {
         return;
     }
     RECORD.with(|r| r.set(false));
+    sh5::phase(2);
     AT_C.with(|c| c.set(Some(ndiags)));
     if RAW.with(Cell::get) == Some('C') {
         raw_program(prog, 'C', ndiags);
@@ -1622,6 +1628,8 @@ pub fn hook_d(prog: &hir::Program, ndiags: usize) {
         return;
     }
     AT_D.with(|d| d.set(Some(ndiags)));
+    sh5::phase(3);
+    sh5::at_d(prog);
     if RAW.with(Cell::get) == Some('D') {
         raw_program(prog, 'D', ndiags);
     }
@@ -1836,6 +1844,8 @@ fn raw_main(path: String, text: String, at: char, target: Target, mmio: Mmio, te
             let _ = writeln!(out, "{l}");
         }
     });
+    // (Hidden, self-hosting SH5a0: `--sh5`'s section.)
+    sh5::section(&mut out, &f.diags);
     crate::dump::diagnostics(&mut out, &f.diags, &f.src);
     let show = |n: Option<usize>| n.map_or("-".to_string(), |n| n.to_string());
     let _ = writeln!(out, "phases B {} C {} D {}", show(AT_B.with(Cell::get)), show(AT_C.with(Cell::get)), show(AT_D.with(Cell::get)));
@@ -1845,6 +1855,7 @@ fn raw_main(path: String, text: String, at: char, target: Target, mmio: Mmio, te
     ON.with(|x| x.set(false));
     RAW.with(|r| r.set(None));
     RECORD.with(|r| r.set(false));
+    sh5::set(false);
     if done { ExitCode::SUCCESS } else { ExitCode::from(1) }
 }
 
@@ -1856,6 +1867,7 @@ pub fn main(args: &[String]) -> ExitCode {
     let mut mmio = None;
     let mut c_library = false;
     let mut raw = false;
+    let mut sh5 = false;
     let mut at = None;
     let mut file = None;
     let mut it = args.iter();
@@ -1863,6 +1875,8 @@ pub fn main(args: &[String]) -> ExitCode {
         match a.as_str() {
             "--sigs" => sigs_only = true,
             "--raw" => raw = true,
+            // (Hidden, self-hosting SH5a0: the `sh5` section of a raw dump.)
+            "--sh5" => sh5 = true,
             "--at" => match it.next().map(String::as_str) {
                 Some("B") => at = Some('B'),
                 Some("C") => at = Some('C'),
@@ -1901,7 +1915,7 @@ pub fn main(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if raw != at.is_some() || (raw && (sigs_only || digest)) {
+    if raw != at.is_some() || (raw && (sigs_only || digest)) || (sh5 && !raw) {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
@@ -1916,6 +1930,7 @@ pub fn main(args: &[String]) -> ExitCode {
     ON.with(|x| x.set(true));
     DIGEST.with(|x| x.set(digest));
     if let Some(at) = at {
+        sh5::set(sh5);
         return raw_main(path, text, at, target, mmio, test, c_library);
     }
     let mut out = String::new();

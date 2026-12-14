@@ -13,7 +13,10 @@ pub fn check(prog: &Program, diags: &mut Diags) {
     HOLDERS.with(|h| h.borrow_mut().clear());
     // A C function (`extern fn`) has no body to check.
     for (id, f) in prog.funcs.iter().enumerate().filter(|(_, f)| !f.bodiless()) {
+        let n0 = diags.list.len();
         StaticStrs::new(prog, f, id).run(diags);
+        // (Hidden, self-hosting SH5a0.)
+        crate::dump_hir::sh5::own_diags(id, &diags.list[n0..]);
     }
 }
 
@@ -21,7 +24,9 @@ pub fn check(prog: &Program, diags: &mut Diags) {
 /// G2c: the instances given a plain view).
 pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) {
     for &id in ids {
+        let n0 = diags.list.len();
         StaticStrs::new(prog, &prog.funcs[id], id).run(diags);
+        crate::dump_hir::sh5::own_diags(id, &diags.list[n0..]);
     }
 }
 

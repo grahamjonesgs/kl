@@ -861,6 +861,9 @@ builds tests/fail/lt3b_m3_struct_parts.kl|--target x86_64-linux  # [SH5: a check
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target klausscpu-linux  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target klausscpu-none  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
 builds tests/fail/lt3b_m4_xpart_chain12.kl|--target x86_64-linux  # [SH5: a check not ported] `w12` can't be a global's or a constant's value: it calls `w0`, which stores into one of its parameter's parts from anot
+builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # [SH5: a check not ported] this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # [SH5: a check not ported] this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # [SH5: a check not ported] this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target klausscpu-linux  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target klausscpu-none  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
 builds tests/fail/lt3b_m9_collect_into_part.kl|--target x86_64-linux  # can't store this view in `self.buf`: through `self`, a `P` may only take views of what it holds
@@ -2429,9 +2432,6 @@ pends tests/fail/lt2w_s22_r9_destructure.kl|--target x86_64-linux  # pending che
 pends tests/fail/lt2w_w4_tuple_item.kl|--target klausscpu-linux  # pending check d (11); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
 pends tests/fail/lt2w_w4_tuple_item.kl|--target klausscpu-none  # pending check d (11); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
 pends tests/fail/lt2w_w4_tuple_item.kl|--target x86_64-linux  # pending check d (11); klc: a view of a writable view can only be read here: `p` views an item of klc's iterator that is a writable view
-pends tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
-pends tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
-pends tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # pending check global-d (1), check d (2); klc: this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 pends tests/fail/lts_template_id_free.kl|--target klausscpu-linux  # pending check d (2); klc: cannot move `src` while a read-only view of `src[..]` is in use
 pends tests/fail/lts_template_id_free.kl|--target klausscpu-none  # pending check d (2); klc: cannot move `src` while a read-only view of `src[..]` is in use
 pends tests/fail/lts_template_id_free.kl|--target x86_64-linux  # pending check d (2); klc: cannot move `src` while a read-only view of `src[..]` is in use

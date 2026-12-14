@@ -162,6 +162,10 @@ fn main() {
         pipeline.test_cmd(args[..], stack0);
         return;
     }
+    if args.len >= 2 && args[1] == "check" {
+        pipeline.check_cmd(args[..]);
+        return;
+    }
     if args.len >= 2 && args[1] == "stage" {
         stage(args[..]);
         return;
@@ -265,7 +269,7 @@ fn main() {
 
 // ---- klc's raw dumps (SH3a1) ------------------------------------------------------
 
-let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n";
+let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower|own --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n";
 
 fn usage_raw() -> ! {
     os.eprint(USAGE_RAW);
@@ -409,14 +413,16 @@ fn stage_c(d: *hirio.Dump) {
     d.tail = tail;
 }
 
-/// `klk stage drops|mono|lower --from-dump X [--scramble SEED]` (SH3's
+/// `klk stage drops|mono|lower|own --from-dump X [--scramble SEED]` (SH3's
 /// stage mode, design §3): a stage run on klc's dump at its hook (B, C,
 /// D). `lower` (SH3d1) prints the module's IR on stdout and a line
 /// `pending ... REASON` on stderr for each function left to SH3d2 or SH4b;
 /// `drops` (SH3b) prints the dump at hook C made from klc's at B (each
 /// function's builder inputs and the pending ones on stderr); `mono` comes
 /// with SH3c: until then it reads its dump and says it isn't built
-/// (exit 3).
+/// (exit 3). `own` (SH5's, from SH5a0) reads klc's dump at B with its
+/// `--sh5` section and, until SH5a1, pends every function with a body
+/// (`pending F<id> sh5-a1` on stderr, exit 3).
 fn stage(args: []const str) {
     if args.len < 3 {
         usage_raw();
@@ -430,6 +436,9 @@ fn stage(args: []const str) {
     } else if s == "mono" {
         want = "C";
         step = "SH3c";
+    } else if s == "own" {
+        want = "B";
+        step = "SH5a1";
     } else if s != "lower" {
         usage_raw();
     }
@@ -448,6 +457,21 @@ fn stage(args: []const str) {
         let ir = lower.lower(take(&d2.prog), take(&d2.src), d2.target[..], mm[..], d2.test, []);
         spill.say(ir);
         return;
+    }
+    if s == "own" {
+        // SH5's own form (SH5a0, the design's §2.2): fill_call_regions,
+        // own.rs, borrow.rs and the drops on klc's dump at B, compared
+        // with its `--sh5` section. Nothing is ported yet: every function
+        // with a body pends on the graph (SH5a1), and the stage says so.
+        var e: String = [];
+        for k in 0..d.prog.funcs.len {
+            if !d.prog.funcs[k].bodiless() {
+                append(&e, "pending F", k, " sh5-a1\n");
+            }
+        }
+        append(&e, "pending program sh5-a1\n");
+        os.eprint(e);
+        os.exit(3);
     }
     if s == "drops" {
         var d2 = d;

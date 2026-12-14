@@ -178,23 +178,31 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
     // (The instances only mono's bodies made: a recursive one holding
     // views refused as the checker's are, MAJOR 2 of LT2u's fix round 1
     // check.)
+    // (Hidden, self-hosting SH5a0: `--sh5`'s pass ranges, inside `mono`.)
+    let n0 = diags.list.len();
     crate::lt2u::recursive_views(&prog.defs(), &prog.type_spans, diags);
+    crate::dump_hir::sh5::pass("recursive_views_inst", n0, diags.list.len());
     let flagged = m.admitted_instances(prog);
     let n_flagged = flagged.len();
     let (admitted, own_ids) = lt2u_admitted(prog, &m, flagged);
     let lt2u = admitted.len() > n_flagged || !prog.admitted.own.is_empty() || !prog.admitted.own_values.is_empty();
+    let n0 = diags.list.len();
     if !admitted.is_empty() && !diags.has_errors() {
         m.backstop(prog, &admitted, lt2u, diags);
     }
+    crate::dump_hir::sh5::pass("backstop", n0, diags.list.len());
     // Every other instance given a plain view must be one of the earlier
     // milestones' routes (J, V-a, J-b, LT-S, LT2's set): refused if not
     // (the backstop's default, B1).
+    let n0 = diags.list.len();
     if !diags.has_errors() {
         m.unaccounted(prog, &admitted, &own_ids, diags);
     }
+    crate::dump_hir::sh5::pass("unaccounted", n0, diags.list.len());
     // The instances of a program's templates given a plain view (milestone
     // LT2u, plan §38.37.2 G2): their regions (G3), then each checked as
     // concrete code.
+    let n0 = diags.list.len();
     if !own_ids.is_empty() && !diags.has_errors() {
         for &id in &own_ids {
             let (g, targs) = prog.funcs[id].inst.clone().unwrap();
@@ -209,7 +217,9 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
         let lt2_reached: std::collections::HashSet<FuncId> = m.reach.iter().filter(|(by, to, _)| own_ids.contains(to) && by.is_some_and(|f| prog.funcs[f].inst.as_ref().is_some_and(|(g, _)| crate::lt2u::lib_template(prog, *g)))).map(|x| x.1).collect();
         crate::lt2u::check_instances(prog, &own_ids, &lt2_reached, &|p, id, d| m.chain(p, id, d), diags);
     }
+    crate::dump_hir::sh5::pass("check_instances", n0, diags.list.len());
     // The mixed rule on the instances' types (milestone V-a, VA29).
+    let n0 = diags.list.len();
     if !diags.has_errors() {
         let d = prog.defs();
         let call_only = |q: crate::types::ParamId| matches!(prog.params[q].of, crate::types::ParamOf::Func(ff) if prog.verdicts.is_call_only(ff, q));
@@ -220,6 +230,7 @@ pub fn instantiate(prog: &mut Program, diags: &mut Diags) {
             crate::check::mixed_in(&d, f, &call_only, Some(&name), &mut told, diags);
         }
     }
+    crate::dump_hir::sh5::pass("mixed_inst", n0, diags.list.len());
     if cfg!(debug_assertions) && !diags.has_errors() {
         recheck(prog, first, &admitted, diags);
         traits::recheck_drops(prog, diags);

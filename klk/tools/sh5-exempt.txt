@@ -1,0 +1,2 @@
+# SH5 forms: the jobs klc fails on (an internal error: no dump to judge from), each ID<TAB>why; ID is a probe's key or a repo job's path and options.
+# A full run fails on an entry no longer failing. (SH5a0's built review, BLOCKER 1.)

@@ -156,15 +156,24 @@ fn confine_diag(span: Span, head: &str, what: Option<&str>) -> Diag {
 pub fn check(prog: &Program, diags: &mut Diags) -> Vec<(usize, crate::drops::FnDrops)> {
     let all: Vec<usize> = (0..prog.funcs.len()).collect();
     let classes = held_classes(prog);
+    // (Hidden, self-hosting SH5a0: `--sh5`'s records and pass ranges.)
+    crate::dump_hir::sh5::classes(&classes);
     #[cfg(debug_assertions)]
     elision_agrees(prog);
+    let n0 = diags.list.len();
     let (plans, xpart, flowing) = check_with(prog, &all, diags, &classes, &Xpart::new(), &BTreeSet::new());
+    crate::dump_hir::sh5::pass("borrow", n0, diags.list.len());
+    crate::dump_hir::sh5::final_sets(&xpart, &flowing);
     crate::own::forget_holders();
     // (The function values outside bodies, milestone LT1x's fix round 1:
     // B0, B1; milestone LT1+'s flowing functions, LD533.)
+    let n0 = diags.list.len();
     held_value_gates(prog, &xpart, &flowing, diags);
+    crate::dump_hir::sh5::pass("held_value_gates", n0, diags.list.len());
     LAST_FLOWING.with(|c| *c.borrow_mut() = Some(flowing));
+    let n0 = diags.list.len();
     view_items(prog, diags, &classes);
+    crate::dump_hir::sh5::pass("view_items", n0, diags.list.len());
     LAST_CLASSES.with(|c| *c.borrow_mut() = Some(classes));
     LAST_XPART.with(|c| *c.borrow_mut() = Some(xpart));
     plans
@@ -217,6 +226,8 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
     // The held results' classes (milestone V-b, plan §37.4.3), before any
     // function is checked: its callers' checks use them.
     let classes = held_classes(prog);
+    // (Hidden, self-hosting SH5a0.)
+    crate::dump_hir::sh5::classes(&classes);
     // (Milestone LT1x, R5, LD163: the last whole-program check's xpart
     // functions, and every instance whose template is one.)
     let last = LAST_XPART.with(|c| c.borrow().clone()).unwrap_or_default();
@@ -238,7 +249,8 @@ pub fn check_funcs(prog: &Program, ids: &[usize], diags: &mut Diags) -> Vec<(usi
             seedf.insert(i);
         }
     }
-    let out = check_with(prog, ids, diags, &classes, &seed, &seedf).0;
+    let (out, x, fl) = check_with(prog, ids, diags, &classes, &seed, &seedf);
+    crate::dump_hir::sh5::final_sets(&x, &fl);
     crate::own::forget_holders();
     out
 }
@@ -256,6 +268,8 @@ fn check_one_in(prog: &Program, id: usize, classes: &Classes, xpart: &BTreeSet<u
     let mut out: Vec<Diag> = Vec::new();
     let f = &prog.funcs[id];
     let cfg = Builder::build(prog, id, classes, xpart, flowing);
+    // (Hidden, self-hosting SH5a0.)
+    crate::dump_hir::sh5::cfg(prog, id, &cfg, xpart, flowing);
     out.extend(cfg.errors.iter().cloned());
     Moves::new(prog, f, &cfg).run(&mut out);
     // The drops (milestone A), before the loans: a drop that drops
@@ -269,6 +283,7 @@ fn check_one_in(prog: &Program, id: usize, classes: &Classes, xpart: &BTreeSet<u
     // (U's warning for `free` of a box of a `T`, milestone U, D23: the
     // only one left of D23's, AD19.)
     overwrites(&cfg, &rpo(&cfg), &mut out);
+    crate::dump_hir::sh5::fn_diags(id, &out);
     (out, fd, cross, flows)
 }
 
@@ -287,6 +302,7 @@ fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classe
     // flowing template is one already, LD522.)
     let mut flowing: BTreeSet<usize> = seedf.clone();
     let mut fresh: BTreeSet<usize> = seedf.clone();
+    crate::dump_hir::sh5::cfg_at("pass1");
     for &id in ids.iter().filter(|&&i| !prog.funcs[i].bodiless()) {
         let (ds, fd, cross, flows) = check_one(prog, id, classes, &none, &none);
         if cross {
@@ -323,6 +339,7 @@ fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classe
         gates = xpart_gates(prog, ids, &xpart);
         // Pass 2: the functions calling an xpart function, again, with the
         // merges; their diagnostics and drops' plans replace pass 1's.
+        crate::dump_hir::sh5::cfg_at("pass2");
         for (id, ds, fd) in per.iter_mut() {
             if calls.get(id).is_some_and(|cs| cs.iter().any(|g| xpart.contains_key(g))) {
                 let (ds2, fd2, cross2, flows2) = check_one(prog, *id, classes, &set, &flowing);
@@ -345,6 +362,7 @@ fn check_with(prog: &Program, ids: &[usize], diags: &mut Diags, classes: &Classe
     // calls, until no more is found to flow.
     if !fresh.is_empty() {
         let calls: BTreeMap<usize, BTreeSet<usize>> = ids.iter().filter(|&&i| !prog.funcs[i].bodiless()).map(|&i| (i, direct_callees(prog, i))).collect();
+        crate::dump_hir::sh5::cfg_at("flow");
         while !fresh.is_empty() {
             let now = std::mem::take(&mut fresh);
             for (id, ds, fd) in per.iter_mut() {
@@ -749,12 +767,14 @@ pub fn held_classes(prog: &Program) -> Classes {
     }
     let mut work: std::collections::VecDeque<usize> = order.into_iter().collect();
     let mut queued: BTreeSet<usize> = work.iter().copied().collect();
+    crate::dump_hir::sh5::cfg_at("classes");
     while let Some(i) = work.pop_front() {
         queued.remove(&i);
         let f = &prog.funcs[i];
         // (Milestone LT1+, LD720: `Defs::f8` only in an F8 function.)
         let (c, p) = prog.with_f8(i, || {
             let cfg = Builder::build(prog, i, &classes, &BTreeSet::new(), &BTreeSet::new());
+            crate::dump_hir::sh5::cfg(prog, i, &cfg, &BTreeSet::new(), &BTreeSet::new());
             // (A signature routed by its lifetimes: its source's held loan.)
             let k = prog.regions_of(f).and_then(|_| prog.sources_of(f).first().map(|&k| f.params[k]));
             crate::loans::Loans::new(prog, f, &cfg).classify(k)

@@ -1,0 +1,4 @@
+    var m: box dyn FnMut() = box || print("once\n");
+    let r = once(move || {
+        m();
+    });

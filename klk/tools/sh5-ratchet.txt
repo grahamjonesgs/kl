@@ -1,0 +1,4493 @@
+# SH5's ratchet (sh5.py verdict --write-floors on a full run; SH5a0's fix check, F3):
+# refused JOB: klc and klk refuse it; front JOB PASS-LO-HI-KIND STEP: a klc diagnostic klk's
+# front end leaves pending; jobs GROUP N: the corpus's jobs (a shortfall fails every form).
+jobs	examples	32
+jobs	guide	1132
+jobs	klk	161
+jobs	lib	21
+jobs	probes	36914
+jobs	tests	4873
+refused	guide/00-introduction_42.kl --target klausscpu-linux
+refused	guide/00-introduction_42.kl --target klausscpu-none
+refused	guide/00-introduction_42.kl --target x86_64-linux
+refused	guide/01-getting-started_168.kl --target klausscpu-linux
+refused	guide/01-getting-started_168.kl --target klausscpu-none
+refused	guide/01-getting-started_168.kl --target x86_64-linux
+refused	guide/02-values-and-types_236.kl --target klausscpu-linux
+refused	guide/02-values-and-types_236.kl --target klausscpu-none
+refused	guide/02-values-and-types_236.kl --target x86_64-linux
+refused	guide/02-values-and-types_26.kl --target klausscpu-linux
+refused	guide/02-values-and-types_26.kl --target klausscpu-none
+refused	guide/02-values-and-types_26.kl --target x86_64-linux
+refused	guide/02-values-and-types_379.kl --target klausscpu-linux
+refused	guide/02-values-and-types_379.kl --target klausscpu-none
+refused	guide/02-values-and-types_379.kl --target x86_64-linux
+refused	guide/02-values-and-types_497.kl --target klausscpu-linux
+refused	guide/02-values-and-types_497.kl --target klausscpu-none
+refused	guide/02-values-and-types_497.kl --target x86_64-linux
+refused	guide/02-values-and-types_511.kl --target klausscpu-linux
+refused	guide/02-values-and-types_511.kl --target klausscpu-none
+refused	guide/02-values-and-types_511.kl --target x86_64-linux
+refused	guide/02-values-and-types_68.kl --target klausscpu-linux
+refused	guide/02-values-and-types_68.kl --target klausscpu-none
+refused	guide/02-values-and-types_68.kl --target x86_64-linux
+refused	guide/03-control-flow_105.kl --target klausscpu-linux
+refused	guide/03-control-flow_105.kl --target klausscpu-none
+refused	guide/03-control-flow_105.kl --target x86_64-linux
+refused	guide/03-control-flow_233.kl --target klausscpu-linux
+refused	guide/03-control-flow_233.kl --target klausscpu-none
+refused	guide/03-control-flow_233.kl --target x86_64-linux
+refused	guide/03-control-flow_27.kl --target klausscpu-linux
+refused	guide/03-control-flow_27.kl --target klausscpu-none
+refused	guide/03-control-flow_27.kl --target x86_64-linux
+refused	guide/03-control-flow_484.kl --target klausscpu-linux
+refused	guide/03-control-flow_484.kl --target klausscpu-none
+refused	guide/03-control-flow_484.kl --target x86_64-linux
+refused	guide/04-functions_193.kl --target klausscpu-linux
+refused	guide/04-functions_193.kl --target klausscpu-none
+refused	guide/04-functions_193.kl --target x86_64-linux
+refused	guide/04-functions_204.kl --target klausscpu-linux
+refused	guide/04-functions_204.kl --target klausscpu-none
+refused	guide/04-functions_204.kl --target x86_64-linux
+refused	guide/04-functions_219.kl --target klausscpu-linux
+refused	guide/04-functions_219.kl --target klausscpu-none
+refused	guide/04-functions_219.kl --target x86_64-linux
+refused	guide/05-structs-arrays-slices-strings_117.kl --target klausscpu-linux
+refused	guide/05-structs-arrays-slices-strings_117.kl --target klausscpu-none
+refused	guide/05-structs-arrays-slices-strings_117.kl --target x86_64-linux
+refused	guide/05-structs-arrays-slices-strings_201.kl --target klausscpu-linux
+refused	guide/05-structs-arrays-slices-strings_201.kl --target klausscpu-none
+refused	guide/05-structs-arrays-slices-strings_201.kl --target x86_64-linux
+refused	guide/05-structs-arrays-slices-strings_426.kl --target klausscpu-linux
+refused	guide/05-structs-arrays-slices-strings_426.kl --target klausscpu-none
+refused	guide/05-structs-arrays-slices-strings_426.kl --target x86_64-linux
+refused	guide/05-structs-arrays-slices-strings_51.kl --target klausscpu-linux
+refused	guide/05-structs-arrays-slices-strings_51.kl --target klausscpu-none
+refused	guide/05-structs-arrays-slices-strings_51.kl --target x86_64-linux
+refused	guide/05-structs-arrays-slices-strings_682.kl --target klausscpu-linux
+refused	guide/05-structs-arrays-slices-strings_682.kl --target klausscpu-none
+refused	guide/05-structs-arrays-slices-strings_682.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_1032.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_1032.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_1032.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_104.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_104.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_104.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_1339.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_1339.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_1339.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2363.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2363.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2363.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2393.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2393.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2393.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2534.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2534.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2534.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2547.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2547.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2547.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2561.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2561.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2561.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2605.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2605.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2605.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_2801.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_2801.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_2801.kl --target x86_64-linux
+refused	guide/06-ownership-and-borrowing_347.kl --target klausscpu-linux
+refused	guide/06-ownership-and-borrowing_347.kl --target klausscpu-none
+refused	guide/06-ownership-and-borrowing_347.kl --target x86_64-linux
+refused	guide/07-function-values-enums-match_576.kl --target klausscpu-linux
+refused	guide/07-function-values-enums-match_576.kl --target klausscpu-none
+refused	guide/07-function-values-enums-match_576.kl --target x86_64-linux
+refused	guide/07-function-values-enums-match_592.kl --target klausscpu-linux
+refused	guide/07-function-values-enums-match_592.kl --target klausscpu-none
+refused	guide/07-function-values-enums-match_592.kl --target x86_64-linux
+refused	guide/07-function-values-enums-match_609.kl --target klausscpu-linux
+refused	guide/07-function-values-enums-match_609.kl --target klausscpu-none
+refused	guide/07-function-values-enums-match_609.kl --target x86_64-linux
+refused	guide/07-function-values-enums-match_634.kl --target klausscpu-linux
+refused	guide/07-function-values-enums-match_634.kl --target klausscpu-none
+refused	guide/07-function-values-enums-match_634.kl --target x86_64-linux
+refused	guide/08-methods_114.kl --target klausscpu-linux
+refused	guide/08-methods_114.kl --target klausscpu-none
+refused	guide/08-methods_114.kl --target x86_64-linux
+refused	guide/08-methods_358.kl --target klausscpu-linux
+refused	guide/08-methods_358.kl --target klausscpu-none
+refused	guide/08-methods_358.kl --target x86_64-linux
+refused	guide/09-option-and-result_347.kl --target klausscpu-linux
+refused	guide/09-option-and-result_347.kl --target klausscpu-none
+refused	guide/09-option-and-result_347.kl --target x86_64-linux
+refused	guide/09-option-and-result_83.kl --target klausscpu-linux
+refused	guide/09-option-and-result_83.kl --target klausscpu-none
+refused	guide/09-option-and-result_83.kl --target x86_64-linux
+refused	guide/10-generics_124.kl --target klausscpu-linux
+refused	guide/10-generics_124.kl --target klausscpu-none
+refused	guide/10-generics_124.kl --target x86_64-linux
+refused	guide/10-generics_145.kl --target klausscpu-linux
+refused	guide/10-generics_145.kl --target klausscpu-none
+refused	guide/10-generics_145.kl --target x86_64-linux
+refused	guide/10-generics_224.kl --target klausscpu-linux
+refused	guide/10-generics_224.kl --target klausscpu-none
+refused	guide/10-generics_224.kl --target x86_64-linux
+refused	guide/10-generics_381.kl --target klausscpu-linux
+refused	guide/10-generics_381.kl --target klausscpu-none
+refused	guide/10-generics_381.kl --target x86_64-linux
+refused	guide/10-generics_614.kl --target klausscpu-linux
+refused	guide/10-generics_614.kl --target klausscpu-none
+refused	guide/10-generics_614.kl --target x86_64-linux
+refused	guide/10-generics_662.kl --target klausscpu-linux
+refused	guide/10-generics_662.kl --target klausscpu-none
+refused	guide/10-generics_662.kl --target x86_64-linux
+refused	guide/10-generics_83.kl --target klausscpu-linux
+refused	guide/10-generics_83.kl --target klausscpu-none
+refused	guide/10-generics_83.kl --target x86_64-linux
+refused	guide/11-traits_181.kl --target klausscpu-linux
+refused	guide/11-traits_181.kl --target klausscpu-none
+refused	guide/11-traits_181.kl --target x86_64-linux
+refused	guide/11-traits_64.kl --target klausscpu-linux
+refused	guide/11-traits_64.kl --target klausscpu-none
+refused	guide/11-traits_64.kl --target x86_64-linux
+refused	guide/12-operators-and-conversions_1048.kl --target klausscpu-linux
+refused	guide/12-operators-and-conversions_1048.kl --target klausscpu-none
+refused	guide/12-operators-and-conversions_1048.kl --target x86_64-linux
+refused	guide/12-operators-and-conversions_1068.kl --target klausscpu-linux
+refused	guide/12-operators-and-conversions_1068.kl --target klausscpu-none
+refused	guide/12-operators-and-conversions_1068.kl --target x86_64-linux
+refused	guide/12-operators-and-conversions_1217.kl --target klausscpu-linux
+refused	guide/12-operators-and-conversions_1217.kl --target klausscpu-none
+refused	guide/12-operators-and-conversions_1217.kl --target x86_64-linux
+refused	guide/12-operators-and-conversions_1294.kl --target klausscpu-linux
+refused	guide/12-operators-and-conversions_1294.kl --target klausscpu-none
+refused	guide/12-operators-and-conversions_1294.kl --target x86_64-linux
+refused	guide/12-operators-and-conversions_198.kl --target klausscpu-linux
+refused	guide/12-operators-and-conversions_198.kl --target klausscpu-none
+refused	guide/12-operators-and-conversions_198.kl --target x86_64-linux
+refused	guide/13-modules_124.kl --target klausscpu-linux
+refused	guide/13-modules_124.kl --target klausscpu-none
+refused	guide/13-modules_124.kl --target x86_64-linux
+refused	guide/13-modules_181.kl --target klausscpu-linux
+refused	guide/13-modules_181.kl --target klausscpu-none
+refused	guide/13-modules_181.kl --target x86_64-linux
+refused	guide/13-modules_40.kl --target klausscpu-linux
+refused	guide/13-modules_40.kl --target klausscpu-none
+refused	guide/13-modules_40.kl --target x86_64-linux
+refused	guide/13-modules_456.kl --target klausscpu-linux
+refused	guide/13-modules_456.kl --target klausscpu-none
+refused	guide/13-modules_456.kl --target x86_64-linux
+refused	guide/13-modules_485.kl --target klausscpu-linux
+refused	guide/13-modules_485.kl --target klausscpu-none
+refused	guide/13-modules_485.kl --target x86_64-linux
+refused	guide/13-modules_560.kl --target klausscpu-linux
+refused	guide/13-modules_560.kl --target klausscpu-none
+refused	guide/13-modules_560.kl --target x86_64-linux
+refused	guide/13-modules_94.kl --target klausscpu-linux
+refused	guide/13-modules_94.kl --target klausscpu-none
+refused	guide/13-modules_94.kl --target x86_64-linux
+refused	guide/14-programs-on-linux_145.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_201.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_228.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_276.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_312.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_352.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_388.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_43.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_447.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_524.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_8.kl --target klausscpu-none
+refused	guide/14-programs-on-linux_90.kl --target klausscpu-none
+refused	guide/15-testing_287.kl --target klausscpu-linux
+refused	guide/15-testing_287.kl --target klausscpu-none
+refused	guide/15-testing_287.kl --target x86_64-linux
+refused	guide/16-calling-c_254.kl --target klausscpu-linux
+refused	guide/16-calling-c_254.kl --target klausscpu-none
+refused	guide/16-calling-c_254.kl --target x86_64-linux
+refused	guide/16-calling-c_411.kl --target klausscpu-linux
+refused	guide/16-calling-c_411.kl --target klausscpu-none
+refused	guide/16-calling-c_411.kl --target x86_64-linux
+refused	guide/16-calling-c_42.kl --target klausscpu-linux
+refused	guide/16-calling-c_42.kl --target klausscpu-none
+refused	guide/16-calling-c_42.kl --target x86_64-linux
+refused	guide/17-talking-to-the-hardware_290.kl --target klausscpu-linux
+refused	guide/17-talking-to-the-hardware_290.kl --target klausscpu-none
+refused	guide/17-talking-to-the-hardware_290.kl --target x86_64-linux
+refused	guide/17-talking-to-the-hardware_305.kl --target klausscpu-linux
+refused	guide/17-talking-to-the-hardware_305.kl --target klausscpu-none
+refused	guide/17-talking-to-the-hardware_305.kl --target x86_64-linux
+refused	guide/17-talking-to-the-hardware_321.kl --target klausscpu-linux
+refused	guide/17-talking-to-the-hardware_321.kl --target klausscpu-none
+refused	guide/17-talking-to-the-hardware_321.kl --target x86_64-linux
+refused	guide/17-talking-to-the-hardware_338.kl --target klausscpu-linux
+refused	guide/17-talking-to-the-hardware_338.kl --target klausscpu-none
+refused	guide/17-talking-to-the-hardware_338.kl --target x86_64-linux
+refused	guide/17-talking-to-the-hardware_425.kl --target klausscpu-linux
+refused	guide/17-talking-to-the-hardware_566.kl --target klausscpu-linux
+refused	guide/17-talking-to-the-hardware_566.kl --target klausscpu-none
+refused	guide/17-talking-to-the-hardware_566.kl --target x86_64-linux
+refused	guide/17-talking-to-the-hardware_702.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_137.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_137.kl --target klausscpu-none
+refused	guide/19-interrupts-and-time_137.kl --target x86_64-linux
+refused	guide/19-interrupts-and-time_260.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_260.kl --target klausscpu-none
+refused	guide/19-interrupts-and-time_260.kl --target x86_64-linux
+refused	guide/19-interrupts-and-time_284.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_284.kl --target klausscpu-none
+refused	guide/19-interrupts-and-time_284.kl --target x86_64-linux
+refused	guide/19-interrupts-and-time_314.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_314.kl --target klausscpu-none
+refused	guide/19-interrupts-and-time_314.kl --target x86_64-linux
+refused	guide/19-interrupts-and-time_550.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_550.kl --target klausscpu-none
+refused	guide/19-interrupts-and-time_550.kl --target x86_64-linux
+refused	guide/19-interrupts-and-time_698.kl --target klausscpu-linux
+refused	guide/19-interrupts-and-time_698.kl --target x86_64-linux
+refused	guide/19-interrupts-and-time_833.kl --target klausscpu-linux
+refused	guide/21-reference_1525.kl --target klausscpu-linux
+refused	guide/21-reference_1525.kl --target klausscpu-none
+refused	guide/21-reference_1525.kl --target x86_64-linux
+refused	klk/tools/stage-edge/sh3e2_lib_generic.kl --target klausscpu-linux
+refused	klk/tools/stage-edge/sh3e2_lib_generic.kl --target klausscpu-none
+refused	klk/tools/stage-edge/sh3e2_lib_generic.kl --target x86_64-linux
+refused	klk/tools/stage-edge/sh3e2_test_outcomes.kl --target klausscpu-none
+refused	klk/tools/stage-edge/sh3e2_test_stdin.kl --target klausscpu-none
+refused	klk/tools/stage-edge/sh3e2_test_wrapper.kl --target klausscpu-none
+refused	lib/atomic.kl --test --target x86_64-linux
+refused	lib/c.kl --test --target x86_64-linux
+refused	lib/cpu.kl --test --target x86_64-linux
+refused	lib/iter.kl --test --target x86_64-linux
+refused	lib/ops.kl --test --target x86_64-linux
+refused	lib/os.kl --test --target x86_64-linux
+refused	lib/prelude.kl --test --target x86_64-linux
+refused	p-00038dcbf94706fd
+refused	p-0006fddd34c88a28
+refused	p-000a6489a128da1d
+refused	p-000d1c2366d51e0d
+refused	p-001b11a232b9a210
+refused	p-001f302fa30c225e
+refused	p-00244781532770f2
+refused	p-0027f0696ff1b7c8
+refused	p-0031d3cfc2eb7d97
+refused	p-003c4b8c48ac7124
+refused	p-0041b72be2230da0
+refused	p-00473b21e10dfa8b
+refused	p-00bd42d0bc06c04e
+refused	p-00c0667217e40898
+refused	p-00c977185df6b8c3
+refused	p-00cd6b39ec9c6a7c
+refused	p-00cdead2dbe5ca4d
+refused	p-00fd557dbef363b2
+refused	p-01157fd168a2cdea
+refused	p-0132eb9d367e1728
+refused	p-014d783571c89679
+refused	p-0185d0a13f9ee388
+refused	p-0188d68eb3a43664
+refused	p-01892d057843ee5e
+refused	p-01b0fcf94caf8c7f
+refused	p-01bc132a989404ac
+refused	p-01ca1480e11980b0
+refused	p-01cdcb770b49e6b7
+refused	p-01f6d194416a7412
+refused	p-01f80ace319a954b
+refused	p-020a8fca8563fcb9
+refused	p-0229c43aa4739371
+refused	p-023a039bf3b7586a
+refused	p-023c82548a240545
+refused	p-023d920c6ca51757
+refused	p-02625ad8e5f48f84
+refused	p-026f76ce4880e25d
+refused	p-027093914ff21468
+refused	p-02aad50c1f32329f
+refused	p-02b4b7dafe7718f0
+refused	p-02b59621feb809f7
+refused	p-02c9b40176f1af98
+refused	p-02e939014088a54d
+refused	p-02e9604432d7fd21
+refused	p-02f2f7b2651824ed
+refused	p-02f9cf648610afb7
+refused	p-0316039fd7eb0390
+refused	p-031cf733af543e24
+refused	p-0322ecd421fb743d
+refused	p-032a98139a146235
+refused	p-032acd42a50d9601
+refused	p-03429d2b2be0780b
+refused	p-0360e91fae509fcf
+refused	p-0369c47787b7ab62
+refused	p-0376dafa8585205a
+refused	p-038945066843c1bb
+refused	p-03b9ededcfdc73ab
+refused	p-03bcf292394d3bfe
+refused	p-03c8a696e761465b
+refused	p-03d1c271b50b1cae
+refused	p-03d5f1895d21aa03
+refused	p-03ee603dc27d1e4d
+refused	p-03f2b0455ed6c7f1
+refused	p-042c5a4915ba4f26
+refused	p-0436b5d378fc375f
+refused	p-043c191be37883ee
+refused	p-043e7bbec86ee12b
+refused	p-0446899617b30f9b
+refused	p-044e9febebc10deb
+refused	p-0450fecbb7a74dc7
+refused	p-047b36d9ca27423c
+refused	p-0491a862b2cce218
+refused	p-0496c262ce1d42c9
+refused	p-04a15135245b504b
+refused	p-04a92a5d42800900
+refused	p-04ae6a6e4bc651a9
+refused	p-04bd89b9301535ea
+refused	p-04c080471fac701b
+refused	p-04d8d8f68c1a6d8e
+refused	p-04dcb91586cda32b
+refused	p-04eca8d6673507b7
+refused	p-04fb2f910c8dd8a6
+refused	p-04fe3379a2e2c669
+refused	p-0522ed75a01481eb
+refused	p-055a5c4eabc0ceaa
+refused	p-055b2fc79d5723a7
+refused	p-056be2b2567cc496
+refused	p-057dabb1102acba0
+refused	p-059533ce21b6668f
+refused	p-05964bbe5265903e
+refused	p-05b5d1b357533b22
+refused	p-05cadab4170ce736
+refused	p-05e652c894c4c1a2
+refused	p-05ee6ae4948aa588
+refused	p-06178257830d33f1
+refused	p-062c892236564113
+refused	p-064ce22f2bb81fc8
+refused	p-066ac2eb026c1e9e
+refused	p-0681bde81c601259
+refused	p-068301568ac9d450
+refused	p-0695121e27140f4f
+refused	p-06a7edeecd7f2b3f
+refused	p-06bab88ccbee6c00
+refused	p-06cf2b43847a42f3
+refused	p-06f4fc1df102762d
+refused	p-0707f195fcfe7836
+refused	p-07145846c52b5e3f
+refused	p-0719dbb07e916f67
+refused	p-07419d0dd3dc9549
+refused	p-0743f4fa2295d915
+refused	p-076f33c1bd8def12
+refused	p-0774c00d3e2ecf6b
+refused	p-07894f3e52adecb5
+refused	p-07995130f57dc0af
+refused	p-07a0352952d8a48c
+refused	p-07a3882010585c6f
+refused	p-07b1f2a28c9a406d
+refused	p-07b22f0815e108f7
+refused	p-07c175a69a41d47a
+refused	p-07d6e7de768d63b7
+refused	p-07dfba1077c4b5d3
+refused	p-07ef3e29fad7a319
+refused	p-07f958b4a84d9196
+refused	p-080dd9cd77fe074d
+refused	p-084d322b5c6f6b93
+refused	p-0853adbcb621e031
+refused	p-08599f211275382d
+refused	p-085da3bfa684d740
+refused	p-0880fececca8ea5d
+refused	p-08a0a8d03a944c2c
+refused	p-08bb3a2e82ad0844
+refused	p-08d3f39644bda417
+refused	p-08d4207ad1ffaa98
+refused	p-08f3fe216ee793f2
+refused	p-0905e976d2322286
+refused	p-0914192e84d6d323
+refused	p-092a78f567fc2f3e
+refused	p-093c6d3e637def3f
+refused	p-0947e34dab131cac
+refused	p-0957d294c1eff3c7
+refused	p-0969e7b7c85f48b2
+refused	p-098689922f5a749a
+refused	p-098b7e8a6bd11e5f
+refused	p-099e00c9e34cb1e3
+refused	p-09adecfdd949da65
+refused	p-09b8cf22a92c5916
+refused	p-09c5fb6c26ae316d
+refused	p-09cef8e077471e5c
+refused	p-09d06778c826a4bf
+refused	p-09def0d3e5f7ee16
+refused	p-0a2d230efef7bf1c
+refused	p-0a2e611c4ffe4d67
+refused	p-0a3d4a862d5d1c2b
+refused	p-0a423041f4310d34
+refused	p-0a797c22a84f2947
+refused	p-0a9b228c9b0b6837
+refused	p-0ac6875e6822657e
+refused	p-0ae90f8bed306476
+refused	p-0b052fc5ab7cc37d
+refused	p-0b0ad8e982e2c2a8
+refused	p-0b2cf9ee494c29e7
+refused	p-0b5de95254442e07
+refused	p-0b725b814efa498b
+refused	p-0b73a6d126b46e2c
+refused	p-0b7db017a812e959
+refused	p-0b7f6a95a03d6f57
+refused	p-0b99fe688c12dd25
+refused	p-0bad2484734f824e
+refused	p-0bbebae1ffeeaa92
+refused	p-0bea46ec03783d80
+refused	p-0c1c825a2af335d4
+refused	p-0c4731fd3d8c3295
+refused	p-0c4e76a5e0d7e8fb
+refused	p-0c53dc3612fb99cf
+refused	p-0c7ca0540c8dc64d
+refused	p-0c8a9911aab8c813
+refused	p-0c987d4e9249c1a0
+refused	p-0cdeee284feb9e02
+refused	p-0cec4c3a97174053
+refused	p-0d2f04256f48dfca
+refused	p-0d3a34503700add5
+refused	p-0d4ab6591021c3a8
+refused	p-0d4f81cbe412ca1b
+refused	p-0d6eeed650602039
+refused	p-0d7006b691e580a4
+refused	p-0d7ce8d0ef0122a7
+refused	p-0dc00af6d6e20b2d
+refused	p-0dc4ec68981247af
+refused	p-0de8ab78020388a5
+refused	p-0dec372cc233653d
+refused	p-0e07d6eb654d8203
+refused	p-0e147843a39aeda1
+refused	p-0e17bc28e545c86e
+refused	p-0e1cebb44d0c1fb9
+refused	p-0e2a177063216e0c
+refused	p-0e47eeeb1d66e39e
+refused	p-0e59d63f6d73555b
+refused	p-0e5ddcd8214f7c08
+refused	p-0e6c2c2074f6097f
+refused	p-0e6c2dd9f75b86ec
+refused	p-0e6c907557174db4
+refused	p-0e71b19ea77b3bf9
+refused	p-0e8815c02d143c87
+refused	p-0e9177c700746789
+refused	p-0ea0717d21767842
+refused	p-0ea263f9feee7811
+refused	p-0eb133ea768d0b1a
+refused	p-0ec10fe7c5a9013b
+refused	p-0ec8942f0b887687
+refused	p-0ef2a8bc23eec4fd
+refused	p-0f063c2c7934850b
+refused	p-0f12e9cd171a9535
+refused	p-0f17bc5e224b634a
+refused	p-0f37819fe1ea336d
+refused	p-0f5dfc3076898a2b
+refused	p-0f72071e3af6983a
+refused	p-0f808048474130a3
+refused	p-0f944a3f53d3fafa
+refused	p-0f9a07e1b357459e
+refused	p-0f9c24cf42c1c7b7
+refused	p-0f9fdb23b2c321d1
+refused	p-0fda2123cb89d244
+refused	p-0ffeb7cee5dd17d1
+refused	p-10171a990caf6bbd
+refused	p-1017f721d7e49750
+refused	p-1023dc32c9113193
+refused	p-1033c3186c17d854
+refused	p-10485ee68715e916
+refused	p-105cb21a9c14c26a
+refused	p-107077b07d3eda53
+refused	p-107ae5a8f8938e24
+refused	p-109b0d5e62e2be56
+refused	p-10adc99c4be1dc50
+refused	p-10c500666733bb35
+refused	p-10f0ea8d8e0e1c06
+refused	p-10f10ba043c2d914
+refused	p-11092e247978d3c3
+refused	p-11097dbf98de8edc
+refused	p-112484b0b62331e0
+refused	p-112dd8989fe1cd78
+refused	p-116ac9e3f95611a2
+refused	p-117864872dbc00a2
+refused	p-11a1075392560e2a
+refused	p-11b5a3090758a938
+refused	p-11c845b6abb937f9
+refused	p-11dfa690c9e59981
+refused	p-12070ef0565fbba7
+refused	p-12133975484210a3
+refused	p-1238acc5a59ae693
+refused	p-12542133d75504b4
+refused	p-1257e38714417b55
+refused	p-126d8a9a39b507c5
+refused	p-128acf9fede71f2a
+refused	p-129304c1a6f4fcd4
+refused	p-1297f49f9ffa6948
+refused	p-12a1c6d54d38280f
+refused	p-12a7e7ecb3ac1103
+refused	p-12c5cd7d08e5d4b0
+refused	p-12e45b3b4b052e45
+refused	p-12ece84e0eb356fd
+refused	p-1309c8e1ea35d2b6
+refused	p-132218a9c9423727
+refused	p-1329ec4213f18f28
+refused	p-1330889c18e4c041
+refused	p-13532b832c6628cc
+refused	p-13720e9794138ed0
+refused	p-138b80fe92fd6275
+refused	p-13939b30ed1723f9
+refused	p-13bc958ff3da2471
+refused	p-13c8806b9a3b8d0d
+refused	p-13d1eca342d64d91
+refused	p-13d7835dcbb417c6
+refused	p-13e35e19f9abd53f
+refused	p-13e378ec6e9a387e
+refused	p-13f0f89499738dca
+refused	p-140ad4a1600477d6
+refused	p-1415a73048c59328
+refused	p-1426a9f0b8bffd1f
+refused	p-145499c579f9c776
+refused	p-145cd0d6211e9c79
+refused	p-145e64540cd2ff33
+refused	p-1462f8bacd235269
+refused	p-1463f64d4e0a5f99
+refused	p-146bf93e6bcf4e9e
+refused	p-147ba5197ec88714
+refused	p-1485030b53ba9464
+refused	p-14a5a3fc0bd7f023
+refused	p-14b65460ab6a8176
+refused	p-14bd239378a54134
+refused	p-14bf340108da4960
+refused	p-14c079b19afb1f36
+refused	p-14c9b5eebecee0ad
+refused	p-14da06a232d60af5
+refused	p-14f7de1c78c5e845
+refused	p-150aa4717a245463
+refused	p-153c0ee415bfbe48
+refused	p-1552adeaa21a4ee8
+refused	p-1559ad413ce0a87a
+refused	p-1566bb1d3ccb473f
+refused	p-15bba6115c4981d4
+refused	p-15bf9ee2f44f9585
+refused	p-15fce0b2b29d19c3
+refused	p-160062eb5f64b56a
+refused	p-161a7e6c49e3a65b
+refused	p-161ae5926326483d
+refused	p-163cae90f9cf3498
+refused	p-1654319350252393
+refused	p-169b821e1fe6ea02
+refused	p-16b408c09dadfb24
+refused	p-16ea7d9ba10fb55a
+refused	p-171ecd880dd1887d
+refused	p-172aa7a27cf4d17a
+refused	p-1735b862f8d4fb52
+refused	p-174ce2eff18af34a
+refused	p-174dc3455c5fe2ba
+refused	p-1759c97afbc3a552
+refused	p-176044c2e9462648
+refused	p-176342bd234fd970
+refused	p-17739bf4aabe3544
+refused	p-178c731382b78736
+refused	p-17a88f9cd7396d80
+refused	p-17d80aa8c8e0c28b
+refused	p-17e3a8943e820e75
+refused	p-17e520a2103dde37
+refused	p-17f6904bdd1e422e
+refused	p-1829ea57b942e82b
+refused	p-184d484a137ddc4c
+refused	p-18633c2123fcf65a
+refused	p-1871cb468352d91a
+refused	p-189d04785ef14980
+refused	p-18c2d3a09c959887
+refused	p-18d57a4ecc39ee07
+refused	p-18d934ec099c85d2
+refused	p-18f69d3a33bd6aad
+refused	p-191bd31736458766
+refused	p-191dfb17a829eac4
+refused	p-19312006c9563084
+refused	p-193dd3dddfc66a7c
+refused	p-19470b3b45831cec
+refused	p-1968285ea2cf41db
+refused	p-196b063476cce79d
+refused	p-1976cfb4939b4c99
+refused	p-197c945f5b079d72
+refused	p-1986ac3d3b7badec
+refused	p-198b22622a51d9e2
+refused	p-199cb87b9f204151
+refused	p-19a31409fb01d3ca
+refused	p-19bcdd2bbefe3ca0
+refused	p-19bd91a9764aeac1
+refused	p-19c72cb4f92b5268
+refused	p-19d60651665922fd
+refused	p-19e39b37bab53067
+refused	p-1a00d494a84185ed
+refused	p-1a01f79b936ddc51
+refused	p-1a0af7433e1d45fe
+refused	p-1a2a2935f321c001
+refused	p-1a796fa983ee6a15
+refused	p-1a7a037fa0d9749f
+refused	p-1a84e07da2af056b
+refused	p-1a88487fec7f66b1
+refused	p-1aa2e0aef201a692
+refused	p-1ab3e83327cb8809
+refused	p-1ab6ce4a77096fbf
+refused	p-1aba81fdb14c0c85
+refused	p-1acf06944f78f080
+refused	p-1ad86597ac9103de
+refused	p-1ad8c6ce26cfcb00
+refused	p-1addb522077d766a
+refused	p-1af40a28ea606b05
+refused	p-1b0d04987f91245c
+refused	p-1b33aa7a08f9a7bc
+refused	p-1b3b70c2c2b5daa6
+refused	p-1b491663d31a2cb5
+refused	p-1b4c2524e1ab560c
+refused	p-1b66fd438191788a
+refused	p-1b877eff6089cb05
+refused	p-1b949c140bc42b0b
+refused	p-1bc864ce196f2f91
+refused	p-1be5037f27afa231
+refused	p-1bf57682a96fb2f0
+refused	p-1c198faabe58283c
+refused	p-1c22d250abcbd5b7
+refused	p-1c22fbd3f486b6b0
+refused	p-1c28336508314de1
+refused	p-1c498087443bb5a9
+refused	p-1c53ff7880369c54
+refused	p-1c5bd7a917e3edc2
+refused	p-1c5d8b197e034dc8
+refused	p-1c634970f80602f5
+refused	p-1c7cd3c6b14728d1
+refused	p-1c8b03296256cc25
+refused	p-1c94f4cd7397573b
+refused	p-1ca17b58abd42b8f
+refused	p-1ca2dc8f72ba1552
+refused	p-1ca5bd115b72a2ad
+refused	p-1ca6b1017e62e3a0
+refused	p-1ca94e2d982a47b9
+refused	p-1cacb5aec0586b33
+refused	p-1cc3d1b12b0bdc89
+refused	p-1cdce9a478c3a499
+refused	p-1cebfa8a808238db
+refused	p-1d039f5a8ea67bf4
+refused	p-1d1360aed27ab04b
+refused	p-1d23f8d946994464
+refused	p-1d3667a2eeb3543b
+refused	p-1d5a31c5f3db501e
+refused	p-1d78aa6c4868f579
+refused	p-1d7f81ea15dbd1df
+refused	p-1d8ee0692e8fd4f3
+refused	p-1d9b434436ecf172
+refused	p-1d9b448d3662e2cc
+refused	p-1de42ce96367cf81
+refused	p-1ded03d5815644b8
+refused	p-1e115f28e7f89858
+refused	p-1e257ea910ae02c5
+refused	p-1e3989632c81dad9
+refused	p-1e62815e44ad36d5
+refused	p-1e98e829260d44f5
+refused	p-1e99acd3487461e4
+refused	p-1eb3845d822423e9
+refused	p-1ebc55e06403ac41
+refused	p-1ed1fa0f93a65e40
+refused	p-1ee9be46cd4e76f6
+refused	p-1ef1ebdbf8a4ab9a
+refused	p-1ef9b59396a8a549
+refused	p-1f0bd9a5b2bba552
+refused	p-1f0d8a7b330d91c7
+refused	p-1f1f28834f3b8f55
+refused	p-1f221b94dd8899e8
+refused	p-1f639bdf26a18d9c
+refused	p-1f67c17f4f137fcf
+refused	p-1f799f4d9f895d33
+refused	p-1fce739e8604dd81
+refused	p-1fd86a966480ff31
+refused	p-204c1b17fefa3da9
+refused	p-2059eb96c98cd230
+refused	p-2081faa16b11597e
+refused	p-20a99a0835921f9e
+refused	p-20c01992feeb0462
+refused	p-20c7b3a8eabc375b
+refused	p-20cb9004e25ca356
+refused	p-20f0e5e4e7d6409e
+refused	p-20f4c6de6d3a0dee
+refused	p-21075aa80b6f5058
+refused	p-2114ee1a487c2410
+refused	p-21234234d0bea24c
+refused	p-21606ee8f788776d
+refused	p-216be6f27c00dbb4
+refused	p-217a3a9b12ee0d12
+refused	p-21aa10e4c46d0d06
+refused	p-2203e20a037ab6cd
+refused	p-220550c3dddceefe
+refused	p-22089bfc5b33eff7
+refused	p-2214e6914454a955
+refused	p-2217f1da196ab068
+refused	p-2219a00ba38553be
+refused	p-222ed51df1691bd0
+refused	p-22401d69a296dd8f
+refused	p-2257efea7e7f29d0
+refused	p-225c5704b9b3f1b8
+refused	p-226140d72ae30110
+refused	p-22696639599bef43
+refused	p-227741c46c2d23e3
+refused	p-22811bbd2d06f171
+refused	p-22a8e3f73fae2fa5
+refused	p-22d48b4152544040
+refused	p-22d49495e634abe6
+refused	p-22d67b1800e6bb6a
+refused	p-22faa0f8e9a26fce
+refused	p-230316304211aee7
+refused	p-231272a80b2dd99e
+refused	p-232466ef57976f5d
+refused	p-233c9d1679deb92a
+refused	p-234ee780f2681e48
+refused	p-236b78843cf9c043
+refused	p-23701bef4fb4f16b
+refused	p-23ab2768150ba098
+refused	p-23d8a89f2fbf9146
+refused	p-23e55f0df07781cd
+refused	p-23f6717dec8b935e
+refused	p-23fe7d026087421f
+refused	p-2404c00a41567867
+refused	p-24118295bb50f107
+refused	p-2413b9c994ab414d
+refused	p-242309d396f61ab2
+refused	p-24251983c638116e
+refused	p-244c181e5d18f09c
+refused	p-2468d618138cb6d7
+refused	p-24913ce8b70a383a
+refused	p-24ca0959425ce5a7
+refused	p-24cfb003fe6077a9
+refused	p-24e95da38b4c2aa7
+refused	p-24f66b40767aa1fe
+refused	p-24f68ee15b5c1dd5
+refused	p-24fa79a1ef4014c3
+refused	p-2502e6ed3bd3fc47
+refused	p-250361a2b021d1c4
+refused	p-253b2280108be718
+refused	p-2543f217f3cb9d4f
+refused	p-2549a542c00fcba9
+refused	p-255ec51307cbbea3
+refused	p-25629da46c9cc786
+refused	p-25a6331550ff2be1
+refused	p-25af95f224b21c4d
+refused	p-25b000f94fa886d7
+refused	p-25b154f252349ec1
+refused	p-25c4968db8ae513e
+refused	p-25d211525c3c0cbf
+refused	p-25df1bd23280e91a
+refused	p-25e7373d2e7b02d2
+refused	p-261c6d1063631926
+refused	p-262430f243840d9f
+refused	p-263841e276e3f11e
+refused	p-2644d04069ca4005
+refused	p-26515ba230a5fadd
+refused	p-2681dcd4c4a0fc1e
+refused	p-2685988eeebba631
+refused	p-269a63ba750eb79c
+refused	p-269c8cff94af6ec7
+refused	p-26d54f99616142e7
+refused	p-26d6447b925bb628
+refused	p-26d696a1ec17e6c0
+refused	p-26e5bd9947f54844
+refused	p-26fc4f6744b0f963
+refused	p-2701344cfdec9aea
+refused	p-271efed7bfdcd669
+refused	p-272262a224680e28
+refused	p-27240319ca420fbe
+refused	p-272b10690410d22e
+refused	p-27808c1a04b5537f
+refused	p-2795ad9eddb51da9
+refused	p-27b9184d27324814
+refused	p-27c4d6a4872d65ce
+refused	p-27d465ba9821c881
+refused	p-27e5ae5f3fac8c8c
+refused	p-27ef84e2eded0f81
+refused	p-27fc9efc2a304c08
+refused	p-28024c3dddebc2ec
+refused	p-280c2efb96475d2a
+refused	p-280e5a0618103bf6
+refused	p-2822d9fac28a28f7
+refused	p-2825f184cc110b9e
+refused	p-283b624de8867f02
+refused	p-283bc2ec7d2dedcb
+refused	p-2841bfb99719fce3
+refused	p-284f195e90c85028
+refused	p-285cb80ffb94d65f
+refused	p-28689d9594ce12d2
+refused	p-28a41de6af78c635
+refused	p-28abad838741f6cd
+refused	p-28ad3dc56143c02d
+refused	p-28adff48feb55528
+refused	p-28b4cea93e771d5d
+refused	p-28c589c1dd734c54
+refused	p-28d550420dac3b09
+refused	p-28d65ef67a37c2dc
+refused	p-28ef2830754d9a9c
+refused	p-28f4cdb06a69a9d2
+refused	p-29029d7bfbe4e8ed
+refused	p-290365a5602bff0c
+refused	p-290529fcfe036a37
+refused	p-2919115c5fdee1b6
+refused	p-291f3568b4b639fc
+refused	p-292cba7c58dde524
+refused	p-293c5974154d5ee7
+refused	p-293f0a6589cde5ba
+refused	p-2956982c78f8b9f1
+refused	p-295a92459438db9e
+refused	p-29608723cd11fab6
+refused	p-29690ecbe374dee4
+refused	p-2970415d5995cea0
+refused	p-29954fe3d39dc2b8
+refused	p-29aad7a85818f017
+refused	p-29ad414a85c8f96e
+refused	p-29adcbb9b6bfce7c
+refused	p-29b3af62a3b00d7e
+refused	p-29ba2f81dd05c99c
+refused	p-29c5d626c193a20a
+refused	p-29cf5c5a618cfc35
+refused	p-29cfb050cae98ded
+refused	p-29ef88d725e08e5a
+refused	p-2a205e6f29b5b60f
+refused	p-2a362da00b81a4ec
+refused	p-2a3664400c8bc034
+refused	p-2a37bfaf56dcde27
+refused	p-2a579f09319872ac
+refused	p-2a59173b8a52399f
+refused	p-2a5a9adeed565686
+refused	p-2a6271bf0d4667af
+refused	p-2a9d5ab63fd83c95
+refused	p-2aacc0a8267f4ea2
+refused	p-2aad2db8e1ad0373
+refused	p-2ab0efe86ad958d8
+refused	p-2abd5148cafb286c
+refused	p-2ad1f9df5f41c32c
+refused	p-2ada02cb26b9ab14
+refused	p-2afc5f561f0b48e2
+refused	p-2b0792a0ece257e9
+refused	p-2b138a377364220c
+refused	p-2b1b90c6b1cae012
+refused	p-2b319444270dde3b
+refused	p-2b373672411d7a93
+refused	p-2b440e1a5db67996
+refused	p-2b5352dd89772562
+refused	p-2b568b6bcd2bbf20
+refused	p-2b5a4101279d5e8d
+refused	p-2b9b53f062ed7021
+refused	p-2b9f405c77be2e63
+refused	p-2bb3835e55fd8dc9
+refused	p-2bbe56950b6decfb
+refused	p-2bdfcc66f20164dd
+refused	p-2be6064bcb44546c
+refused	p-2be8b5e296e36b18
+refused	p-2beef6774cf2039e
+refused	p-2c21404175e80618
+refused	p-2c27a450b50bf3ee
+refused	p-2c2a1549b3e5967d
+refused	p-2c4d358e7c6ad040
+refused	p-2c6159816bf18ab6
+refused	p-2c6c46cd878b422f
+refused	p-2c7dfa3f8df565a5
+refused	p-2c989aa988254d72
+refused	p-2cbefe40d1556766
+refused	p-2cc54f96a96fd379
+refused	p-2ccad8e5156efb55
+refused	p-2d07d70d4dfb6e87
+refused	p-2d12aecaac169e5d
+refused	p-2d12efa268ac7da3
+refused	p-2d18a84952bebe48
+refused	p-2d27a7cd6cf3b642
+refused	p-2d37095bbf7b989b
+refused	p-2d4a6936d1cf5d3b
+refused	p-2d72f713971c473d
+refused	p-2d7b20aa9981642f
+refused	p-2d913c760c388d51
+refused	p-2d91dea7e189d681
+refused	p-2db1c08292b67e60
+refused	p-2db9ab7f4d8056ac
+refused	p-2dc9cfbbeddf4682
+refused	p-2dcd0f3cc7599d63
+refused	p-2dce935cf829356b
+refused	p-2ddf27b2caa6c15d
+refused	p-2dfa36584bdde525
+refused	p-2e0275cf28965475
+refused	p-2e07203c19fe622c
+refused	p-2e1ec01394036eaa
+refused	p-2e3c26ed66c2540e
+refused	p-2e62c766d5e29bbc
+refused	p-2e68dc7ce2e221fe
+refused	p-2e760765f7b1f4e7
+refused	p-2e7d7f3fe89219d3
+refused	p-2e7df4298f57ab2e
+refused	p-2e868a09815f2dba
+refused	p-2ea40305b55a16ea
+refused	p-2ec62462783e3940
+refused	p-2edd717272700163
+refused	p-2edec3b011d4979e
+refused	p-2f080047b9ff690b
+refused	p-2f0e9da02a0e23f0
+refused	p-2f1f2469a2ecf1a5
+refused	p-2f1f31b5dea59c1a
+refused	p-2f27f5dcff098192
+refused	p-2f41641f66d5861b
+refused	p-2f6a2e5ab52caf6d
+refused	p-2f6fac57efee7976
+refused	p-2f73c5ceed74737b
+refused	p-2f83718664fd303e
+refused	p-2f9f20669622c403
+refused	p-2f9f6865710b8377
+refused	p-3015795c6e23dc13
+refused	p-3015c310945bfefd
+refused	p-303f1c5dc9c5575f
+refused	p-30406c0f40e439a7
+refused	p-307d2042bcae7ac3
+refused	p-309372adb796d536
+refused	p-30abb38e40a1059a
+refused	p-30b69ae41a827b6d
+refused	p-30ccadfa978da1e9
+refused	p-30d02945572eaf7c
+refused	p-30e0d558aad3bd0d
+refused	p-30e0e0a6edc95ee3
+refused	p-30e7c2f3eeb376c9
+refused	p-311c2d743d663276
+refused	p-312338dbeb454c52
+refused	p-3132a97174dddd9b
+refused	p-313efcff385d0d14
+refused	p-314044c00cbc7112
+refused	p-314be89bb9ca09bc
+refused	p-315259303888b8b8
+refused	p-315f30770b18f574
+refused	p-319ca6e95292dad9
+refused	p-31a3b44c79bd3fdd
+refused	p-31ae10ac20c8be2b
+refused	p-31b4439317c8e663
+refused	p-31ec055da94c9dd5
+refused	p-31f7566bd9171cde
+refused	p-321260ff0fcf1968
+refused	p-32141b2608d26ebd
+refused	p-321a06476472c88d
+refused	p-321eb1526f2a8039
+refused	p-322a4d5ce86de55f
+refused	p-3237c51c6b1c2609
+refused	p-32426b12cea343a4
+refused	p-32616f0a4697d1ab
+refused	p-3261dc8bf7b7872e
+refused	p-328356ebaca83920
+refused	p-32a48c5b0c4e565a
+refused	p-32ade110d9b3572f
+refused	p-32b46aae4a78710a
+refused	p-32c0077d2cb9749e
+refused	p-32db17ddc1075712
+refused	p-32dcedd53d2a240c
+refused	p-32e777e438b974dc
+refused	p-3305582160efb1e7
+refused	p-3307bf52be6042c9
+refused	p-3331cefda443352c
+refused	p-33600f7ec567da00
+refused	p-33642ac0a5aab0b1
+refused	p-336480120694f7c7
+refused	p-337eacc02b659272
+refused	p-339537fa235a61f9
+refused	p-33b57a0975c3e6e0
+refused	p-33b7daf5a94e371b
+refused	p-33e0b8c5e39a9721
+refused	p-33e794f724c1e392
+refused	p-33eb40239214150f
+refused	p-33f4871979c43ef3
+refused	p-33f4c65aad02ca35
+refused	p-33f60e20093e3a81
+refused	p-33faea87f84f51a7
+refused	p-340f4a841ce3df62
+refused	p-34234dd6b690d089
+refused	p-345712aba2def099
+refused	p-3460d677a7663a4f
+refused	p-3463746a2ded1a68
+refused	p-34690372dfe1e0fc
+refused	p-346e5cf1d523918b
+refused	p-34726a5873f75bf9
+refused	p-34a4662268406a93
+refused	p-34b1f57d9dbd7360
+refused	p-34b724d701f17097
+refused	p-34d45c4eb735a21d
+refused	p-35199ec33c6c13fd
+refused	p-354d18041b9e5885
+refused	p-357cd84522601f38
+refused	p-3581b7812e73c73a
+refused	p-3589d33761777798
+refused	p-359721b4cb6818e0
+refused	p-359fd0a4e2a9cb93
+refused	p-35d844c49db81a5a
+refused	p-35dc61b3da57adc2
+refused	p-35e59da300c3a2cd
+refused	p-35f7a5dd282c912d
+refused	p-360169db4af5ff02
+refused	p-3616297bd9d2a299
+refused	p-3624d42880396837
+refused	p-3629be688486c1d2
+refused	p-3637a9368f707f46
+refused	p-364013e89d69d52d
+refused	p-3652c17cf5fe1fac
+refused	p-36535e60c38e7622
+refused	p-3654946c15e7652e
+refused	p-3671021a08352ebe
+refused	p-36882ab3f2fe3ef2
+refused	p-36d7adcdc21668c5
+refused	p-36e8691d2ad1b206
+refused	p-36f57d6093cb993b
+refused	p-372d3d89ca0dc40b
+refused	p-3733cebc04ea8c60
+refused	p-3739c0c0398082a2
+refused	p-3746ac0c96f5c790
+refused	p-374f6aa2f8351a72
+refused	p-375602e8ecd4093b
+refused	p-375eb799ebee3459
+refused	p-37689301220362d2
+refused	p-376f1b9c809bd4ac
+refused	p-3772a4d58ec01832
+refused	p-3787dad595ef45a6
+refused	p-3792d68065699436
+refused	p-37acb22355eac3cd
+refused	p-37beb8751e503ce2
+refused	p-37c6a9dfbbefb651
+refused	p-37e231376ee705fc
+refused	p-37ef463e79c7d885
+refused	p-37f23e7bf0afc7fc
+refused	p-380c768c2f108af0
+refused	p-381cd30194f42013
+refused	p-381e4fa911b073c3
+refused	p-38325a07fff26367
+refused	p-383dab0818d83e92
+refused	p-38645f4d3db3bd38
+refused	p-38649eff8597cfcd
+refused	p-3878c225d4320b49
+refused	p-387dec40cb909d42
+refused	p-3885e8228142dcf4
+refused	p-3895c250832a3c6d
+refused	p-389ead571ff549ab
+refused	p-38ab549f9468d06c
+refused	p-38b5d00d59d803ac
+refused	p-38c80848ec25468d
+refused	p-38d1e4f2d61e0c65
+refused	p-38dc1eb37316a600
+refused	p-390a74947aeed6fc
+refused	p-390b2de00fc92aee
+refused	p-391892c97bac56c7
+refused	p-392fd60be2775e9e
+refused	p-393526cfccb73d71
+refused	p-39358bd31594a588
+refused	p-394b895fbb6e43f1
+refused	p-3951ece8f9ee3d31
+refused	p-3961583696a47ca7
+refused	p-3961bf8ea2bcfda2
+refused	p-397889d9478f0b15
+refused	p-397d96565509e5ac
+refused	p-399e2a3ea36dface
+refused	p-39a93c1fe2c4523f
+refused	p-39b31f7962738425
+refused	p-39c373278b183693
+refused	p-39d482e3e4c3b05a
+refused	p-3a015b557dd2b49d
+refused	p-3a09e19d8c8d41d8
+refused	p-3a6138c46574cae2
+refused	p-3a6c264ba8d447d1
+refused	p-3a6c6b980d2e40b7
+refused	p-3a78cafcc273ac9a
+refused	p-3a7af15aa9b5b1db
+refused	p-3a7ce4867a56ba97
+refused	p-3aa2ee1c18024188
+refused	p-3ac654db461ac59f
+refused	p-3b13c94ff6b74a25
+refused	p-3b3849b78ad2d44d
+refused	p-3b49b555eb3fe987
+refused	p-3b4fa029eefcd432
+refused	p-3b55acd276bab3f2
+refused	p-3b59026453b4093d
+refused	p-3b82a28ce2724a64
+refused	p-3b95b263b358348f
+refused	p-3be6647d642fe798
+refused	p-3bfcee5920636b88
+refused	p-3c00eaea79f808a9
+refused	p-3c06814fcb36906c
+refused	p-3c1374da491ab0f5
+refused	p-3c1c2ed5f59a0996
+refused	p-3c21135f93787e61
+refused	p-3c3386d0d54128c4
+refused	p-3c5ef277398d6f13
+refused	p-3c5f849e9ccad5c2
+refused	p-3c6dd1a53ccc339f
+refused	p-3caeabb397c62c3d
+refused	p-3cb21366889c6bef
+refused	p-3cbaacfeded3e310
+refused	p-3cc6208f571098c7
+refused	p-3cd992cdbcb3db27
+refused	p-3d1a0c155b756113
+refused	p-3d2e6ce917be0406
+refused	p-3d37ac3712dc6152
+refused	p-3d580cc7713a6c60
+refused	p-3d58dd58c629683a
+refused	p-3d6b237b9ad33131
+refused	p-3d7084997497ab71
+refused	p-3d7499dc401638f6
+refused	p-3d882bfb75b687c4
+refused	p-3d95d40cc8609360
+refused	p-3da778f8a4084782
+refused	p-3db50aa4b70462ef
+refused	p-3dbdc3f5bfd2d4a6
+refused	p-3de4c6f3c9c4dcb4
+refused	p-3de9efe02c485e32
+refused	p-3e05220d07392657
+refused	p-3e1180cf337a74eb
+refused	p-3e1a68b5ed2c92d0
+refused	p-3e3d1581caf7b4ee
+refused	p-3e3f854a5f8934f2
+refused	p-3e583a41210a2d78
+refused	p-3e8ab9ff9de11f56
+refused	p-3ebd3922c720e34d
+refused	p-3ebeadbffd22dbec
+refused	p-3ec5de97839431ce
+refused	p-3eff95f71301280a
+refused	p-3f2528356029f05c
+refused	p-3f25b031751b7fc1
+refused	p-3f28d613fc244d03
+refused	p-3f3f14dec7c6374b
+refused	p-3f63bada797230b9
+refused	p-3f78ae70685c4f2c
+refused	p-3f7bf6011e950b25
+refused	p-3f95b77b9c74b964
+refused	p-3f97e6a11f95141f
+refused	p-3faec44fd43b3770
+refused	p-3fb6ff0bf6bd3056
+refused	p-3fc074cd14df6493
+refused	p-3fc828955d0e39cf
+refused	p-3fd19de722022aaa
+refused	p-3fe509c5dc2a96cd
+refused	p-3fe9c2cfa6954098
+refused	p-3fee0dc57d1a2376
+refused	p-403174e6c800dfa3
+refused	p-40532b41ca3ed32e
+refused	p-4059b8cfc0fb44c1
+refused	p-4087627d7085efa0
+refused	p-408f4b430f3ca5cb
+refused	p-40a3fa2d9f72e629
+refused	p-40be0800f9bfe49a
+refused	p-40cd70cd81c624c0
+refused	p-40e2c0f070f0a24b
+refused	p-40e99af32f0b2d44
+refused	p-4103bbb4838b04ac
+refused	p-418e25c362aa66ed
+refused	p-418fe016071f9c2d
+refused	p-41938d399e79ea90
+refused	p-419f3fa29c3208dc
+refused	p-41d2bb196770a973
+refused	p-41e50ef769c931f2
+refused	p-41e8c2b9714e7b1a
+refused	p-41ecf76d9eb9ab69
+refused	p-41f130f5b6c4ecb0
+refused	p-41fed9d00b902e3c
+refused	p-42097d7e8740c153
+refused	p-4227c829d85787c4
+refused	p-423694f265c37f28
+refused	p-425076a48ca9e326
+refused	p-4264daeb71e31240
+refused	p-4293a94dc7c49a85
+refused	p-42aa1acffb42091c
+refused	p-42c14ce6806b49b8
+refused	p-42c892a3f245522a
+refused	p-42d0ef4bafa00a24
+refused	p-42f11de0d0e6b13d
+refused	p-4304efb3ff5729ab
+refused	p-4311d1bdb9fd8f23
+refused	p-4321452f4b971fca
+refused	p-432856175d127108
+refused	p-43317e1de526fee6
+refused	p-435702e5e07fc48c
+refused	p-4365fc37fb8d9381
+refused	p-43740b46e65e909a
+refused	p-438da54852000886
+refused	p-439af1447a48992e
+refused	p-43a24c1198044b5b
+refused	p-43bdd95537ea1ced
+refused	p-43beb5a3b06f3580
+refused	p-43e61204698068e7
+refused	p-43e6bd777fcabe5f
+refused	p-43ed51e99df2dde9
+refused	p-43f9356048aa1b94
+refused	p-43fc08ae88e67688
+refused	p-43fc75390eabe513
+refused	p-440b55c9a4e75d5d
+refused	p-441dc92535a6292f
+refused	p-44212e056e8926d8
+refused	p-442367f740c3c112
+refused	p-442bb06a35bf143b
+refused	p-4445a8b4fbae277d
+refused	p-445f0b97e9354081
+refused	p-447188f66d6ed5f2
+refused	p-44818c85990dfdde
+refused	p-448bec61013c2722
+refused	p-44b8989cb18713c1
+refused	p-44bbcaf5c9ff815d
+refused	p-44d0d7b4de280f99
+refused	p-44d9afb56187b844
+refused	p-45043597069dce37
+refused	p-453e75f5ad9f5cb7
+refused	p-458af68b2c5715cc
+refused	p-4597bdd7cbac95b3
+refused	p-459f26f9e9ace966
+refused	p-45a014f079b59cdf
+refused	p-45ac57cb8336968b
+refused	p-4604a544b21adf4e
+refused	p-460714728087b5e2
+refused	p-46131c5df09b75bf
+refused	p-46167cb64238bc42
+refused	p-46456dc2d7153999
+refused	p-46613ceeac3638ea
+refused	p-4677afff7416cf53
+refused	p-468165c8056a28fd
+refused	p-46d0822ea795ec2b
+refused	p-46db8f9e65cc80d6
+refused	p-46dc7d973ab9e10d
+refused	p-46e2306ee010d31e
+refused	p-46e50964f375600e
+refused	p-46e948511b6c1620
+refused	p-46e967ad8eb0fbe6
+refused	p-46ea5f0ce85c5739
+refused	p-47040e08dad2338f
+refused	p-4711eae29f538ddd
+refused	p-471555305a477738
+refused	p-4722751d11ae63ca
+refused	p-473f0be08feedf7b
+refused	p-4759c2f6f0299cfa
+refused	p-477945048d28fa33
+refused	p-4779de17d6f18de0
+refused	p-477c8997cbd6497f
+refused	p-4792e21732753399
+refused	p-47c3041c1c9a7152
+refused	p-47d986508020b892
+refused	p-47e05d29b444147d
+refused	p-47f9d1c18abb0770
+refused	p-481b75eef32e5d13
+refused	p-48505308f7529e22
+refused	p-486dd874bd5a3485
+refused	p-487db38a761ed1cd
+refused	p-48988d7a5a33b31c
+refused	p-48994c21c9f262cb
+refused	p-489ef9d44ead2d28
+refused	p-48a9dc4f3c9c592e
+refused	p-48ad84503c7c5551
+refused	p-48c9e140f672f6d1
+refused	p-48d88651b8b00c13
+refused	p-48ea725e8dbe1038
+refused	p-48ebcf9c9b215d52
+refused	p-48f1c313b1abf405
+refused	p-4901e4423536e6a6
+refused	p-4907477c48800e62
+refused	p-49285d5af83d9290
+refused	p-492ebeabcc4a4641
+refused	p-4938daedbe103c0b
+refused	p-4953094be60d9f9a
+refused	p-4959f2a004415123
+refused	p-495fb5c87bdc3378
+refused	p-4973fd0a78be1470
+refused	p-49a4df082cefdefc
+refused	p-49a93f29453d605e
+refused	p-49d86e71d0bb1894
+refused	p-49ea6713a01d6cd4
+refused	p-4a0b8c18452c8667
+refused	p-4a36cc96e5d8e16e
+refused	p-4a3f79babd2b4a85
+refused	p-4a4d7c0e3391646b
+refused	p-4a5d3625011d5611
+refused	p-4a5f1a1df29c3248
+refused	p-4a769178a20d773c
+refused	p-4a7e76035cfed906
+refused	p-4a83dc31a44988d1
+refused	p-4a9317f9fa32b3fc
+refused	p-4a9d5b5f3a9b03dd
+refused	p-4a9dc52e5efd01fe
+refused	p-4ac9a11293d398e3
+refused	p-4ad3115e9e64a149
+refused	p-4adc61381074288f
+refused	p-4ae6b43b6eca50fd
+refused	p-4b20313b0cd55441
+refused	p-4b2dec899dba6807
+refused	p-4b3ee5dd307a47b7
+refused	p-4b5815399c5eeb1c
+refused	p-4b7a8631fb706f05
+refused	p-4b875af1381b9fb7
+refused	p-4b888535a5c6e295
+refused	p-4b8ef11cf9093f92
+refused	p-4bb25666ce90af32
+refused	p-4bb6029c33ef05c7
+refused	p-4c06853ffd335391
+refused	p-4c354fad6ffb20aa
+refused	p-4c4e6720a076dab0
+refused	p-4c9036c418c7f4ea
+refused	p-4ca091db7cafde40
+refused	p-4cf268bd6c9d2d5d
+refused	p-4d05be29ce8b3d3a
+refused	p-4d15cb7328b778f7
+refused	p-4d344e3fa9ee3eaf
+refused	p-4d4f6bb8bb0611b9
+refused	p-4d57c1bd2876ddc8
+refused	p-4d5f32a33b11aa07
+refused	p-4d6c02e95c9e47ad
+refused	p-4d78fcbfdd248561
+refused	p-4d95abb144de2a4a
+refused	p-4d96375bd0c2df57
+refused	p-4da7b9aca215f362
+refused	p-4daa12ad11a47b8f
+refused	p-4db629ee2ff4e86a
+refused	p-4dbf1dd40d7ad5d9
+refused	p-4dc7c60936977340
+refused	p-4dce02eb00072719
+refused	p-4de2009dd277b4bd
+refused	p-4dfa6555e9dcfaf7
+refused	p-4dff51851c190972
+refused	p-4e0289443d66e9a0
+refused	p-4e1a4885f5da5c2d
+refused	p-4e275ca1203e3619
+refused	p-4e3518e460f746fc
+refused	p-4e35b462fcc8717c
+refused	p-4e4f187242300f2c
+refused	p-4e5ba1ae7e253c02
+refused	p-4e61b635637db7f4
+refused	p-4e66775b33d51a05
+refused	p-4e88dcce35249777
+refused	p-4e94b89115a9a51c
+refused	p-4e96f527a425c047
+refused	p-4e9e07a603959e4b
+refused	p-4ea4201af93acb57
+refused	p-4ea5c8eec73d2b80
+refused	p-4ead8b2785b25973
+refused	p-4eb9e32ca0ad93fd
+refused	p-4ee003b9b16b878f
+refused	p-4f13ebffd0434e9b
+refused	p-4f1c4078cbb27cbb
+refused	p-4f33bd3c0f382021
+refused	p-4f4509ca32a9c0dd
+refused	p-4f45f7fa685b3ba4
+refused	p-4f46be0c6dcf10f9
+refused	p-4f5689e9dd1e3f83
+refused	p-4f5a279d65083788
+refused	p-4f676b22e427c007
+refused	p-4f7664e2b255da5f
+refused	p-4f93492b97d4ef1c
+refused	p-4fadbc5d92fdd8c4
+refused	p-4fbac69bca6d3a8e
+refused	p-4fbd3fbbc5b8f347
+refused	p-4fc69f8ced02edcc
+refused	p-4fcd5cb839f708d2
+refused	p-4fd13e16158cc0cf
+refused	p-4fd843c9f07a5a01
+refused	p-4ff5f4db4dc3a30c
+refused	p-504ba45df5a8c3be
+refused	p-50531b6ab9da5919
+refused	p-505f872942526dd0
+refused	p-50624e237019c7e2
+refused	p-5065f6d10f3268e9
+refused	p-50677024cff78efd
+refused	p-506b21fdd1f6591a
+refused	p-5081d9dd59121071
+refused	p-50971be7e79b5cdb
+refused	p-50978fe3b709f28f
+refused	p-50bfff69f2763c11
+refused	p-50cf267c44732e69
+refused	p-50d690e76b832b33
+refused	p-50f32e4de3173ce3
+refused	p-50f5004027da3bf2
+refused	p-50fbbc6c6976b0bf
+refused	p-5103573b4980296e
+refused	p-5105d33f8fc02841
+refused	p-51208255d910026f
+refused	p-514dfe789ebb7a59
+refused	p-515ef32720b2e676
+refused	p-517ca7dc12b5ba82
+refused	p-51934c067af8382b
+refused	p-519772cbedeaaeaf
+refused	p-519fc96dedc40474
+refused	p-51a0a8da2528dc5a
+refused	p-51ac1d48a910fded
+refused	p-51d1d52bc3b33dd1
+refused	p-51ea3daa88040ae3
+refused	p-51f227a0cf453444
+refused	p-520978344a03bda9
+refused	p-52100490eb59b714
+refused	p-5221b0607e8c12bf
+refused	p-52261649e230ad76
+refused	p-523319fd41966b91
+refused	p-523ea48b93053dc7
+refused	p-5248355a20809b45
+refused	p-525fcb1f4c78b895
+refused	p-52637e275948a01c
+refused	p-5268a8c24b236e45
+refused	p-526e44f6d07ea787
+refused	p-526e701de042c0f8
+refused	p-527209b669a3d1a2
+refused	p-5274809fded1617d
+refused	p-528c832800a598ac
+refused	p-5295695e74114e4f
+refused	p-52a8dd50512242bd
+refused	p-52a9aebca01e7f80
+refused	p-52db3c4467dbd2d7
+refused	p-52ff847afbc8f62b
+refused	p-5322024b047d52c2
+refused	p-5329f305e1e858fe
+refused	p-537376741e0ce637
+refused	p-537b547da13ff89f
+refused	p-538e6949f975094b
+refused	p-538e84ecb9edef62
+refused	p-538f6212b2d18019
+refused	p-53be134ce06d2791
+refused	p-5411fe896bb79dda
+refused	p-541b9d31e97677e1
+refused	p-541c360795578641
+refused	p-5427fb126d6c45fe
+refused	p-542c4610c065785a
+refused	p-544b07116571b7e9
+refused	p-544c9e4858c7ebb3
+refused	p-54564795e8e4fe95
+refused	p-547624aa82ee1c07
+refused	p-54992219d30d04d5
+refused	p-54ae1bcc1b50c635
+refused	p-54b49ba92bee943c
+refused	p-54dec79dfae21de6
+refused	p-54e9019c98851da4
+refused	p-54f344ed4639f25e
+refused	p-54f67db0585849c5
+refused	p-550f2989644e9f9b
+refused	p-55284dec20b24df5
+refused	p-552ca01579eb80d2
+refused	p-553541ddcc203c39
+refused	p-5572adad9f0b6df1
+refused	p-558ab0f00a59dd7f
+refused	p-55943b49a2e40495
+refused	p-55b05a7aa0714045
+refused	p-55ba4558b73741bd
+refused	p-55d66e9004d130cc
+refused	p-55d8f9216cf42bd0
+refused	p-55f6d0ec58e41118
+refused	p-55ff89b9e080c8fd
+refused	p-5618474548066dc5
+refused	p-5619f68aafc4d9a2
+refused	p-5620de55178364f4
+refused	p-56533af1a5beea8a
+refused	p-569e9abbfad79b80
+refused	p-56ab6fd4da22db89
+refused	p-56afc3f80c6dd7cf
+refused	p-56c836939faf7fcc
+refused	p-56cc0d04769e4420
+refused	p-56d4c1c7e2e1749c
+refused	p-56effc55bb54b171
+refused	p-56fb1124b0354cc0
+refused	p-571ce7314477e155
+refused	p-571ef12663dad5de
+refused	p-572c3e689c0d9bff
+refused	p-5739087ee151174d
+refused	p-5741b8249bfc199f
+refused	p-574dd628301fe859
+refused	p-574edafcc1dab573
+refused	p-5755fe91cb1135de
+refused	p-576033e1e6f70862
+refused	p-57bc0df680a4f45b
+refused	p-57cea6960a4287b4
+refused	p-57d639f8442862fa
+refused	p-57d7ca88cab59e00
+refused	p-57e00c9ab0444f35
+refused	p-57ec37bc507850d3
+refused	p-57f7fdb818b3f8ed
+refused	p-581555a2ad96465a
+refused	p-5877a89d7af6881a
+refused	p-587958e074e0203c
+refused	p-587f057815518366
+refused	p-58908f4f98acd180
+refused	p-58a6fd222fc099eb
+refused	p-58bdb966e0705802
+refused	p-58c50568b548cf4e
+refused	p-590acdf4472df60d
+refused	p-5913889fa494d853
+refused	p-5933475748272488
+refused	p-5954ca1b0bcf7d66
+refused	p-59650eacceb5a4e2
+refused	p-597042a37230ce3a
+refused	p-5980486517ad95d8
+refused	p-59841073e54ec19a
+refused	p-599bd255fa10ff1e
+refused	p-599e5bb8f582191f
+refused	p-599ee85fa55eca41
+refused	p-59ac6574f0de4b7e
+refused	p-59bc9adb9f738207
+refused	p-59bf8ce0cdc8b020
+refused	p-59cc26ca33fb5e15
+refused	p-59d3e768aef52dc0
+refused	p-59da2067dbf6723f
+refused	p-59e7eac9ba2a92fb
+refused	p-5a3dfcece1a86a36
+refused	p-5a4269d577e1db1c
+refused	p-5a448c194583fa25
+refused	p-5a710ef13896e071
+refused	p-5abd03225d521bb3
+refused	p-5ac2d0411d4ad3fb
+refused	p-5acca61518ae2f9f
+refused	p-5ae207ccda86a785
+refused	p-5ae3144a58620761
+refused	p-5ae620b7ab11371b
+refused	p-5b1ce4f6ffcf8213
+refused	p-5b25adae2bb2b3ef
+refused	p-5b28cd3a8eddf19a
+refused	p-5b301fc91ce317ce
+refused	p-5b5b23a2566f3bfd
+refused	p-5b64736b93b1b4d1
+refused	p-5b6fc86f0c7bfee9
+refused	p-5b70fb8f4d471131
+refused	p-5b74b1edb1601afb
+refused	p-5b946b5f662679d9
+refused	p-5b9b5fec3e0462f0
+refused	p-5ba5088517cd3a35
+refused	p-5ba6007d7d8522b0
+refused	p-5bc6143019cb340a
+refused	p-5bcc9dc726a50b17
+refused	p-5be556fca3f19d6c
+refused	p-5bf2c3c27242f91d
+refused	p-5c0c85e9aa1cfb19
+refused	p-5c1724054b8bf478
+refused	p-5c1cb6981abc7f4d
+refused	p-5c605400f6aef495
+refused	p-5ca338e461cbde29
+refused	p-5ca91e28e2328f75
+refused	p-5cdda24619fd557d
+refused	p-5ce1605474297579
+refused	p-5ce38f55bdd4177a
+refused	p-5ce3b15fe08d26d9
+refused	p-5d22d6bf70b07c2f
+refused	p-5d2e017ba93c7c33
+refused	p-5d30f0a3c15a2939
+refused	p-5d324a120a67d182
+refused	p-5d372657b38dd4dd
+refused	p-5d408984afbb99b8
+refused	p-5d79f33f3e107a3b
+refused	p-5d88d6f2b55e4f96
+refused	p-5de906f7b69a22b7
+refused	p-5df64655d14d7b57
+refused	p-5e278a7a481484ab
+refused	p-5e3809215a278077
+refused	p-5e3ac84c85cc6ed0
+refused	p-5e4a38353488a14f
+refused	p-5e649af18ae05de9
+refused	p-5e69dfe0a71dfae6
+refused	p-5e7f73773ace6755
+refused	p-5e84ad68cb1f8e09
+refused	p-5ea2c4dbeded0502
+refused	p-5eabb032ad4f32fb
+refused	p-5eb7541ae8678a5e
+refused	p-5ecf94358a3e5a4c
+refused	p-5edde50839a09f4a
+refused	p-5f06f18822346097
+refused	p-5f2f905838e1e574
+refused	p-5f36212d89684fc5
+refused	p-5f5d58ccb7ef6a5a
+refused	p-5f9e43dbe7c4dbc0
+refused	p-5f9e4e2c5e9b4118
+refused	p-5fa556789dfc371e
+refused	p-5fad7f6e1e25cfb1
+refused	p-5fcf6f971ec34660
+refused	p-5fd16f9115fcea51
+refused	p-5fd61cc71db6b441
+refused	p-60260926d53faf75
+refused	p-604938bb5e9f3d50
+refused	p-6054f96b9cde766d
+refused	p-60698dff1885e1e7
+refused	p-60a42bddef03fa1f
+refused	p-60e56b8d13276862
+refused	p-610623e5dcb31a08
+refused	p-610ce91c66c5c949
+refused	p-6110a646dcf56187
+refused	p-61155a9142b8da78
+refused	p-61229c3848e643d1
+refused	p-6126a7028d553bf0
+refused	p-612cd68d611bc346
+refused	p-6138ec5a443aeb54
+refused	p-615a0e51fc75515a
+refused	p-61779a2fbb3e3eae
+refused	p-6185ed2aec420c6b
+refused	p-618e40ecf5b2f294
+refused	p-619132dda48a66d3
+refused	p-61a8ca6a1d97365b
+refused	p-61ad60ce7401f437
+refused	p-61b9dd87c4eb072c
+refused	p-61c0e15dfda1e04e
+refused	p-61daf2c25e0aab9e
+refused	p-61f00f164d78290e
+refused	p-61f680cb52508f39
+refused	p-622a5666a4b3ebcf
+refused	p-622bee00da1ca48a
+refused	p-622d8eda48ad1173
+refused	p-624026a0fe8ad984
+refused	p-6240c010697796f6
+refused	p-625ba74f7a608626
+refused	p-62636e794d717992
+refused	p-6267d57fdc94758b
+refused	p-62722d168f7dc696
+refused	p-628231a0a626c342
+refused	p-628aa074746e931b
+refused	p-628b80ccf11ba48a
+refused	p-6295e28bd9cd6dcd
+refused	p-62a3f859c503d4aa
+refused	p-62a559df9f0f4fa5
+refused	p-62aa9a1940688da5
+refused	p-62d4a434e97c60bc
+refused	p-62f724b004acb9a7
+refused	p-63060e7378f08630
+refused	p-633eac8279bf2621
+refused	p-63495ae5263ec449
+refused	p-637ad454870f6ec5
+refused	p-638d7279dec1764a
+refused	p-6394d867462ef850
+refused	p-63aaf638d143cc80
+refused	p-63e21bdb632a7121
+refused	p-63e8aa1754157cc3
+refused	p-63eaddaf88e10fcc
+refused	p-640e3bad7bce8613
+refused	p-640ffeb13521ec82
+refused	p-641f33d09b50fbb8
+refused	p-641f925d34b79c49
+refused	p-6420cb05a5df17ed
+refused	p-642604f206056cbd
+refused	p-6433e5b3974dd904
+refused	p-646bd06ea6891a17
+refused	p-64999f1a2243788d
+refused	p-64a0243d4f80aff9
+refused	p-64afff8394567c8c
+refused	p-64c37981295a9068
+refused	p-64d9b95b21f7aeb5
+refused	p-65041f125703d8f1
+refused	p-6519b2481e5a4a99
+refused	p-652c7a7bf9446ade
+refused	p-65435345edf1096e
+refused	p-65500f680a7a676b
+refused	p-6555d0f2c3c0588e
+refused	p-656767dee67513b0
+refused	p-658a879ae530ccb4
+refused	p-659297bc4af57bd8
+refused	p-65ba2df86e8a4258
+refused	p-65c84188d28de497
+refused	p-65cf57584e9353ca
+refused	p-66390af258b9b03e
+refused	p-665a28c1a0fb5fe8
+refused	p-666241011e22a012
+refused	p-66c99100183502ec
+refused	p-66cbb38046ef41ff
+refused	p-66d81a2e23fa308f
+refused	p-66de8a35c05632ef
+refused	p-66e0863978bee948
+refused	p-66e2978a1f8b4bc5
+refused	p-66ead20baf8da386
+refused	p-66ef0407e2cc6b60
+refused	p-66fa51e382fcff5a
+refused	p-6711445d7f6e13a1
+refused	p-6729346350cc8b48
+refused	p-67376a3612a1d35d
+refused	p-67460406fb34dc06
+refused	p-6763761b40a90de7
+refused	p-67705fb669092116
+refused	p-678748036280302c
+refused	p-67922b3f77535c55
+refused	p-67ccfc74ec4e559e
+refused	p-67e47d6fbd0dac0f
+refused	p-67e5f7053935f057
+refused	p-67f18ffc23649f63
+refused	p-6801bc629924461e
+refused	p-6812149c3937194c
+refused	p-682490c50da7a35e
+refused	p-6858e276bad52ba3
+refused	p-685e2814cfa0eb2b
+refused	p-686c2f0452969e2d
+refused	p-689276762da113e5
+refused	p-689aede9e00d65a8
+refused	p-68a08cf83b3b54e2
+refused	p-68e545065d310ef5
+refused	p-68fa857d72c6d2f9
+refused	p-6916ee24dda65765
+refused	p-694b3f78f34375d0
+refused	p-69811ef9901c4ab3
+refused	p-6990c016bc2af026
+refused	p-69986f61339b5b8e
+refused	p-69a07a036bd64f6b
+refused	p-69ad3b5b07c1f522
+refused	p-69af8ca3f8cdee35
+refused	p-69ba4ef4bb366c59
+refused	p-69bf485470b812d3
+refused	p-69c1ad8a2cc29670
+refused	p-69c604d1824de612
+refused	p-69cfa19cba7c1e98
+refused	p-69d3e80507c17eef
+refused	p-69e52f82e99b2425
+refused	p-69f021a63d169e06
+refused	p-69fa4b91c07115de
+refused	p-6a2b48da791d5519
+refused	p-6a2cd9f97affe23c
+refused	p-6a6a37e10fd5809f
+refused	p-6a6d0d083afc75ff
+refused	p-6a78eb27b029fd3e
+refused	p-6a79802f73942aff
+refused	p-6a85b039217b4346
+refused	p-6a98ec1b525c0a74
+refused	p-6aacba2123a48e96
+refused	p-6aad0eea98277dc4
+refused	p-6abaa9b62bfae45c
+refused	p-6abba9ec0669de96
+refused	p-6acbd79e0b19ea63
+refused	p-6acd89875db01a86
+refused	p-6ad1919477c5d333
+refused	p-6ae0836d44652a4e
+refused	p-6afe8a7d18388c51
+refused	p-6b10f8e53005ac78
+refused	p-6b12cc866e0f324c
+refused	p-6b2617e43ce3a248
+refused	p-6b5b4e4b3506b1be
+refused	p-6b7b5590c28e0108
+refused	p-6b8dc7b2be294357
+refused	p-6b91a3a09da8fc19
+refused	p-6ba632be6ffa540e
+refused	p-6ba7b8abe5bd4de3
+refused	p-6bae4399c2d02d79
+refused	p-6bc8a151476237e8
+refused	p-6bd6334c605559de
+refused	p-6bdedce6205f6e2c
+refused	p-6c3c20b339a7d281
+refused	p-6c5252274bcca9f6
+refused	p-6c704b5d1a4c1929
+refused	p-6c7fbf6df84aec76
+refused	p-6c8691f0caa09b62
+refused	p-6c9efe98e48d86b4
+refused	p-6c9f5b8bda14d814
+refused	p-6ca01f006b594ffe
+refused	p-6ca781d4362fa699
+refused	p-6cb065da63225d4a
+refused	p-6cb6fc38c758bc5a
+refused	p-6cd9329e558b20a6
+refused	p-6ce82712fc265a59
+refused	p-6ce9d9ee5e8598a3
+refused	p-6d3cb6ce46a89de6
+refused	p-6d449653044653a1
+refused	p-6d4e573d5491a867
+refused	p-6d4f9a4f17534f7b
+refused	p-6d5754ecc333957b
+refused	p-6d7192483c4e0d40
+refused	p-6d7365ee4d53fc67
+refused	p-6d8714ed8bd28c07
+refused	p-6d8e2240039f5f8e
+refused	p-6d939fd56ed605ed
+refused	p-6d960369d98c1a78
+refused	p-6dafbe3067e3a9ec
+refused	p-6db86e1262dbe1e2
+refused	p-6dba76f34a8eec38
+refused	p-6de83eff67844469
+refused	p-6dfddb2562785fdd
+refused	p-6e48eb634599b24c
+refused	p-6e6675165bde4c82
+refused	p-6e6ced3867a933d6
+refused	p-6e9c84470cf55342
+refused	p-6e9d428ecf9e2629
+refused	p-6ea05239b8820c18
+refused	p-6ebfb182a37f015d
+refused	p-6ed54e88577ed7d3
+refused	p-6eebc18de7fffe86
+refused	p-6f75bc471f294b1b
+refused	p-6f883a9279075d5c
+refused	p-6fa7d12ca728b3c8
+refused	p-6fb0f17328059079
+refused	p-6fc171c6cd379f7c
+refused	p-6fd2c4eeb1a2f687
+refused	p-6fe6e956839b9df8
+refused	p-6fef941c2c6f6e26
+refused	p-6ff3fdd039159494
+refused	p-700976bb5e2de9ef
+refused	p-702c1ef0c1539943
+refused	p-70398fa7f87f2a4b
+refused	p-70415f437b3761e9
+refused	p-7042d040b7e3768c
+refused	p-704d2f8cd21e94e3
+refused	p-70844c45dcce20d9
+refused	p-70af2efa2f10d0f9
+refused	p-70bc8bd89acd5a39
+refused	p-70ee62547ebed8a5
+refused	p-7102d0e75a34b4c2
+refused	p-71070045e2b686d1
+refused	p-712350ec71def14a
+refused	p-7138fdfab09e5f8c
+refused	p-71396910d1500868
+refused	p-7152e1268f09b972
+refused	p-71545cc93c84f51f
+refused	p-716180ddcc732a23
+refused	p-7179fb7fed2a88c6
+refused	p-717f2250e700fc2d
+refused	p-718318713693c4f1
+refused	p-71c572b937eeb539
+refused	p-71da67ac0eeba63d
+refused	p-7222c15f42cc4231
+refused	p-722700eb952fe72a
+refused	p-722d84ee5117a964
+refused	p-722da88e120ecddf
+refused	p-7235f2b4c82c1e7d
+refused	p-72514b509a89f6c7
+refused	p-725ae84ae0cdca11
+refused	p-726482b5c624e1cd
+refused	p-727a7ab717681907
+refused	p-728960684c20daf8
+refused	p-72afd95981191780
+refused	p-72b6d94ae3b23e31
+refused	p-72b973a68b479a3b
+refused	p-72cd13dfe66a7321
+refused	p-72cdffb8bbcd39bd
+refused	p-72d048740a2d7a44
+refused	p-72e679c0167b152b
+refused	p-72f7d7641bb05232
+refused	p-72f82b4e867524d1
+refused	p-7302a05604a29968
+refused	p-73204dd811812f3f
+refused	p-733726cb7b19297d
+refused	p-733c0540866260df
+refused	p-7349f77f5378abf4
+refused	p-735564d2c399a69c
+refused	p-735b860bcc17c737
+refused	p-736c7e4ab419646c
+refused	p-736d57a17c85db1b
+refused	p-7375ac05380fe272
+refused	p-73771bb41c2cb0dc
+refused	p-73b8cf5202012bc1
+refused	p-73ca2a1c633b63f0
+refused	p-73d2fe124c87cf81
+refused	p-741dac64e4cbface
+refused	p-7421834069ab5943
+refused	p-74423aeee81baf55
+refused	p-744699569bf0d138
+refused	p-744cf8207afa15d8
+refused	p-745743d920eb0a0d
+refused	p-74642ce8eb0985ba
+refused	p-746b00c76c6b2023
+refused	p-74bb2577ff2f4eec
+refused	p-74c6ae5b7392b8ea
+refused	p-74c9e496ccdcf639
+refused	p-74d45f1b3d1bc123
+refused	p-74d6f41fdb2e7616
+refused	p-74e15614f11c1350
+refused	p-74f495ef2f1450f5
+refused	p-751698cf722876ba
+refused	p-75653871b3d51559
+refused	p-7572077fe5366762
+refused	p-757876f81cc91474
+refused	p-758616805eea4d35
+refused	p-75a099bfe314c024
+refused	p-75a1531cd253684b
+refused	p-75c87c990917812d
+refused	p-75d00e64cdf92c5e
+refused	p-75d68a305ddf1975
+refused	p-75e66afcd1133796
+refused	p-75e9160056be0cc3
+refused	p-761e5deb3afc32ec
+refused	p-7624b58938bc3bbd
+refused	p-763e22207066e1b9
+refused	p-765c9a9626af286b
+refused	p-766a614e2010e284
+refused	p-76aae8f997b9f403
+refused	p-76b2d9672311da6f
+refused	p-76b546f25c2e51d7
+refused	p-76b7c508f270468c
+refused	p-76bcf182e72d1ea3
+refused	p-76c877184702d15a
+refused	p-76ca1b7f9ead581a
+refused	p-771fd9025c7487ec
+refused	p-773cf6a293c956fd
+refused	p-77571986587bfe87
+refused	p-776fb9981fd9272a
+refused	p-777fb5a64fe45464
+refused	p-778222d9fa222f70
+refused	p-778c325dc1c42b6c
+refused	p-779fa595f72032c9
+refused	p-77b64fa08692d8fe
+refused	p-77d082bd6f4f2543
+refused	p-77dd7ee7786fad30
+refused	p-77f0fd7678832d2f
+refused	p-77f1246da601a5ee
+refused	p-78142b935c8f2574
+refused	p-7814597fd9aaf444
+refused	p-781b4d8398c0043a
+refused	p-781fca7989a0c0b0
+refused	p-782b51c26ea87d83
+refused	p-7831c154cf4bb7f5
+refused	p-783e47c49ee59147
+refused	p-7842fbea98463d45
+refused	p-7863c3bc99d0c452
+refused	p-787db63ab14fdab8
+refused	p-78830fb1dc0a6b06
+refused	p-78a3a5e0b9114c8c
+refused	p-78c2b933f1abe03e
+refused	p-78f8c14d6b98588b
+refused	p-790f5f18abdda6df
+refused	p-79129dbd28473a25
+refused	p-7937d44f0bb4ab95
+refused	p-79440fa0f27e3875
+refused	p-7983d9c560131407
+refused	p-7984d8588c2faabf
+refused	p-7996baeba8ac544b
+refused	p-7999b8697e3a5716
+refused	p-799aeee6124bfc77
+refused	p-79c86aba4a4d738d
+refused	p-79f9c37e56034e79
+refused	p-7a36a3b3849dee84
+refused	p-7a3efbba88c2b4e0
+refused	p-7a5453c915822f78
+refused	p-7a886c702022a435
+refused	p-7aa3f65716837e81
+refused	p-7ab59a62c3eb7cfc
+refused	p-7ab60de156938e9b
+refused	p-7ab9fa5f1aa4d308
+refused	p-7ad956f3a2753269
+refused	p-7afbd80bad2b9fc6
+refused	p-7aff22d07ee0eb26
+refused	p-7b00d3295227078d
+refused	p-7b24d3c616dace6e
+refused	p-7b264c790af0ac8c
+refused	p-7b2cb231f2f5f625
+refused	p-7b2ecdbfbf6fe0c8
+refused	p-7b32e059275aa5fe
+refused	p-7b35656b35f427b5
+refused	p-7b395a420f426fc3
+refused	p-7b41e151da9c1e6e
+refused	p-7b6ad1df741b128e
+refused	p-7b988875849d91b7
+refused	p-7b9d1f9085b0f276
+refused	p-7bb691b2b492d430
+refused	p-7bc19f45541772aa
+refused	p-7bd56cfa872085b3
+refused	p-7bd75797fd315fc2
+refused	p-7c01f530784ae60c
+refused	p-7c066063b72f7bfa
+refused	p-7c08f0c7103ba11c
+refused	p-7c0a2ffe34b597b5
+refused	p-7c35179e9e4f9042
+refused	p-7c4783cc99c6ce5a
+refused	p-7c4c487190247a82
+refused	p-7c7112359471586f
+refused	p-7c7d6d760484507f
+refused	p-7c8480b06a505399
+refused	p-7c8675aa60031b28
+refused	p-7c897b83a65d4006
+refused	p-7c92ef8d8f2b8b03
+refused	p-7c9d753ad0a07c56
+refused	p-7ca2abfd143d02da
+refused	p-7caf38c0ec818d2e
+refused	p-7cdf1f6772470e74
+refused	p-7ce3a4924b66f428
+refused	p-7d070d0c4cd426e6
+refused	p-7d32c06a2d081d31
+refused	p-7d398ed247e2a9ae
+refused	p-7d60a201f599a551
+refused	p-7d7a1b2ffb9de55d
+refused	p-7d859a3810f6795a
+refused	p-7db479ebf2bc667d
+refused	p-7dc68e25dd28b54e
+refused	p-7dd420714ed9084d
+refused	p-7df0e590d2a6d9f2
+refused	p-7df360a75ca64146
+refused	p-7df935ec69956513
+refused	p-7dff6a77f15f2561
+refused	p-7e0174b31e9b5850
+refused	p-7e14b255c4e70ef6
+refused	p-7e3be5e75fcf99cf
+refused	p-7e448680fcb99b1a
+refused	p-7e4adf3c79d53e71
+refused	p-7e4b9cd4b0fc5798
+refused	p-7e72648d03c269f0
+refused	p-7e7d759bcb459ba9
+refused	p-7e81dc3b65e0524d
+refused	p-7ea68de24b54ec2c
+refused	p-7ea78b7b41e6e114
+refused	p-7eb1bbfae9482960
+refused	p-7ec1423d3072f4b6
+refused	p-7eda6c03f3c2173e
+refused	p-7ef964c1ce11c2fe
+refused	p-7efa738408ccbc84
+refused	p-7f169afb88f3f19b
+refused	p-7f1bd7442d37eff4
+refused	p-7f22e8e37ee9ce52
+refused	p-7f2b723db7f68c94
+refused	p-7f2f1b01e013d950
+refused	p-7f34fc0d86129dbf
+refused	p-7f5623490682bd02
+refused	p-7f58f43bf5f10782
+refused	p-7f5bcb7a6ae39777
+refused	p-7f7c3dac03bff73e
+refused	p-7f8dc63856683bea
+refused	p-7fd47a6ae7fc01c1
+refused	p-7fdc1d10f80f3365
+refused	p-7fe447f0fe34c224
+refused	p-7fe68063ed10878b
+refused	p-8000cd6792e71f27
+refused	p-8005118d41e9580c
+refused	p-80265e509411a791
+refused	p-80521aac11d1897e
+refused	p-805acfbd581974c3
+refused	p-806bb023a3641ef2
+refused	p-8077d270a6e454a2
+refused	p-8078cb4bbd627327
+refused	p-807e2073d00dc070
+refused	p-808677927f6e2d37
+refused	p-808ddb0cb0023eba
+refused	p-80d456c3e33d18e1
+refused	p-80f26e21f8f1df5b
+refused	p-80f4cee058e8165c
+refused	p-813dd6e0dff8fdc8
+refused	p-81563758e294430e
+refused	p-816035286cda26d2
+refused	p-8160d3242714f427
+refused	p-81662a5725212471
+refused	p-81826dc5a3f96814
+refused	p-818f3fe0640c6bc2
+refused	p-819c24c888530233
+refused	p-81af50ff3209944b
+refused	p-81c3eb8a3da3e462
+refused	p-81d425b88dc3dd9a
+refused	p-81dbb08583f1b433
+refused	p-81ec8efc0fded18f
+refused	p-821179b956a5e20b
+refused	p-8222b44e524020aa
+refused	p-8253e625872ab4ac
+refused	p-826758b5a115fd37
+refused	p-8299f51da6543cc0
+refused	p-82b2c12e5578f1bd
+refused	p-82c722f93ba2fe69
+refused	p-82d51df43e4cf17d
+refused	p-82fcbfb79402a300
+refused	p-830a71313b91aec9
+refused	p-832b0749baa92f3c
+refused	p-836d5e29a6895e0d
+refused	p-837b496789bde23e
+refused	p-83a3a09d28df1799
+refused	p-83cc22ceea8a732b
+refused	p-83cf96584022a059
+refused	p-83d9546a38d05d58
+refused	p-83fe7313ccc5feb3
+refused	p-840e640714c7c5f3
+refused	p-84123fb137679d08
+refused	p-84238c53957d1baa
+refused	p-8431094c4fb84d16
+refused	p-84663b40282da3a5
+refused	p-84688b4f18b63024
+refused	p-848ff684877870c3
+refused	p-84a08ea4dc16f585
+refused	p-84a49b8866b25ff4
+refused	p-84ac3cbb82537dac
+refused	p-84b21ce9c527b694
+refused	p-84b3245f7c0e1ca4
+refused	p-84c4a5fcba881c71
+refused	p-84e857f9465bf337
+refused	p-84f92e639121c4dd
+refused	p-8503ab1ad863eebf
+refused	p-851b0ffab44e22ac
+refused	p-85214a0000bacbd9
+refused	p-8535b8d19f608b31
+refused	p-853ca1f54bec5130
+refused	p-85481ea6c3314c81
+refused	p-8559076ac64ab229
+refused	p-8598e5534f8896a3
+refused	p-85a17755fa871744
+refused	p-85de3ab4abaa7369
+refused	p-864a2fbc973151c4
+refused	p-868013269617e44d
+refused	p-8690d3d08acec84c
+refused	p-86a2227d73bf9195
+refused	p-86aa050f08296801
+refused	p-86c451bf5401cea0
+refused	p-86c77a3cd0c822f2
+refused	p-871c5aa0354ec6b4
+refused	p-8726878e4d8d9243
+refused	p-876941838b7d9052
+refused	p-876e9ad48d0cf6ac
+refused	p-877b79dc83422c44
+refused	p-877bb7c48357db58
+refused	p-878537dd8e8b581b
+refused	p-8789a283e46852df
+refused	p-8798ffc47b8f0490
+refused	p-87a3c943bc1db933
+refused	p-87bbcbc7e0797e5a
+refused	p-87d9f318cbb6f0c7
+refused	p-87ef1476fa5e7103
+refused	p-87fb811d7b477965
+refused	p-87fbdb493a4d283a
+refused	p-8814b84a81279987
+refused	p-882df5091f04f5c5
+refused	p-8834cb19a0bdd5e9
+refused	p-8841503d6c4ef435
+refused	p-8865957a0664c530
+refused	p-888c10b1384d21ea
+refused	p-888c87cf33c2935d
+refused	p-888cf3332a85f19d
+refused	p-889382f760a45dd1
+refused	p-88a27b02aedc8a5d
+refused	p-88a8b0427dc73bca
+refused	p-88d2a0b531e25294
+refused	p-88fde9507542166b
+refused	p-89009be7cd83be07
+refused	p-890ab0a37a21f1b5
+refused	p-89143ab1d0477b04
+refused	p-89456187b15b1ca6
+refused	p-894e2e5b0e998937
+refused	p-89642eee21b05bff
+refused	p-896c1407d5bd1a02
+refused	p-896db94609d83129
+refused	p-8977a00f37dbc927
+refused	p-8979d63eedd2df5e
+refused	p-898ce669fc45a060
+refused	p-899cf977a8e4797e
+refused	p-89a3201f235354a2
+refused	p-89b29c5fc874940d
+refused	p-89b778da0fcab759
+refused	p-89ca896359499adf
+refused	p-89d1bc4acffb2d93
+refused	p-89dbaf75b9dddfee
+refused	p-8a0a816d718173de
+refused	p-8a1e19b2525a4e81
+refused	p-8a37598b0fde9272
+refused	p-8a3b861523ee849e
+refused	p-8a5503f254bf8a73
+refused	p-8a6171b8b0738dc7
+refused	p-8a624d44216970d2
+refused	p-8a66ec6913aad58b
+refused	p-8a7ca2dead95278c
+refused	p-8a8d0e7111a27f80
+refused	p-8a99e90c6e218168
+refused	p-8a9fdf93feedc486
+refused	p-8aa3112ea4786194
+refused	p-8aafbf8fa82e03d0
+refused	p-8ab40216ba97a9f8
+refused	p-8ac94e5ad3e44de0
+refused	p-8ad2b29fb8029b69
+refused	p-8ada8e45d94bbdbc
+refused	p-8aff57aaa984dabd
+refused	p-8b09cb756698b32f
+refused	p-8b34db7526b365da
+refused	p-8b396e1c9c08ae7a
+refused	p-8b4364d691fc088f
+refused	p-8b52e9c1ddccbdd7
+refused	p-8b6d9197dc6a8413
+refused	p-8b7a53f1d66b2be1
+refused	p-8b9c6bf3dc43f68a
+refused	p-8ba08ba1e00f9a42
+refused	p-8bafca67b4feea96
+refused	p-8bb173e372d5924f
+refused	p-8bc84584e43bf03e
+refused	p-8bd249ec8887ea04
+refused	p-8c16eb62b82ca986
+refused	p-8c1b18d9eb780086
+refused	p-8c2de54942c0fafc
+refused	p-8c30062cf93430f9
+refused	p-8c3842055d181397
+refused	p-8c41d11efa49db74
+refused	p-8c43ac7394c262dc
+refused	p-8c62bf77599d2092
+refused	p-8c75892e3aa05f0d
+refused	p-8c8385fd998ba87c
+refused	p-8c85987892bb57db
+refused	p-8c9a6c6c46acc84c
+refused	p-8cbf7f6c460ab411
+refused	p-8d068b406590b445
+refused	p-8d188cb1fbe5ad92
+refused	p-8d1bb1418d55e629
+refused	p-8d1f303db47a1fc1
+refused	p-8d24a66c6908d3b9
+refused	p-8d2510bb25207a05
+refused	p-8d29c5d57bd88e8b
+refused	p-8d3adcff49af44ca
+refused	p-8d4a5e0e4b1dc1e2
+refused	p-8d726c8680de287f
+refused	p-8d8c7fd654423983
+refused	p-8d8e52f7ccce3e38
+refused	p-8d9c43896119b818
+refused	p-8d9dbf3d6c917d43
+refused	p-8dc84dbe2896ade2
+refused	p-8dcc37952a88c1ce
+refused	p-8dcf224d5f5c4ca3
+refused	p-8df2c9ba01944347
+refused	p-8e008853e83b04cc
+refused	p-8e1220931563348e
+refused	p-8e20b1e68ea19ce0
+refused	p-8e27b960ac7db7f3
+refused	p-8e33bbd8cddb2fb4
+refused	p-8e36242d426e5e9b
+refused	p-8e3aa4a60310c69f
+refused	p-8e65a2d113a70dda
+refused	p-8e69a338f69a56ac
+refused	p-8e6f57460cb056b3
+refused	p-8e72eaf2b8ba2d59
+refused	p-8e864c5085c0f4b6
+refused	p-8e9601c9638889ef
+refused	p-8ea44b9189888851
+refused	p-8eca025079bbd9d4
+refused	p-8eccf5ec5d40ed8b
+refused	p-8edaabb90fdbd21c
+refused	p-8ee002ca1a137eb6
+refused	p-8eed6f7e135a26df
+refused	p-8eeec5dae82b8899
+refused	p-8f015a7ae3ed4066
+refused	p-8f044ef2b56173ef
+refused	p-8f1e94709fde8aa2
+refused	p-8f2713dd5f4cca7a
+refused	p-8f3ab2ca2cdb0dfb
+refused	p-8f8a9bd0ef1cf210
+refused	p-8fa35492d07efe90
+refused	p-8fa464b46f5e515f
+refused	p-8fbb8305b73f1226
+refused	p-8fc70be65247bce6
+refused	p-8fccb61aea852caa
+refused	p-8fd57c0b2b50e840
+refused	p-8fd7412586eb07a4
+refused	p-8ffe86d0bc9c40d6
+refused	p-9000a58668a5f5e4
+refused	p-9001cbf12f4e9c30
+refused	p-9013e9e5e264fd91
+refused	p-90372c4f9324b369
+refused	p-903c357ec7d59c26
+refused	p-9054f76531d13366
+refused	p-905815d7245481b2
+refused	p-90592f6df60a5980
+refused	p-90600a3dd1e3313f
+refused	p-906563cf6b7ace41
+refused	p-9069600a18302921
+refused	p-906ee468adeeaeaa
+refused	p-908b50b2cce52974
+refused	p-908b8d56d778053c
+refused	p-909a423c77246516
+refused	p-90cc4023e539b6cf
+refused	p-90d1474b44b0aabc
+refused	p-90de9f9b65fe7a51
+refused	p-90fc1ba9cbdb08de
+refused	p-90fd5ea8de987a98
+refused	p-9101b7503a65eff9
+refused	p-9130a3f8a5884841
+refused	p-913960da593dadc9
+refused	p-918771a4d9f056b6
+refused	p-9189ebf6ce6dbbbe
+refused	p-918c2d8c29aa37bd
+refused	p-91928fc687b0f6db
+refused	p-919d2c6947e957b8
+refused	p-919dc92eb2f18c03
+refused	p-91aa45a340819c07
+refused	p-91aaa3332b99f1b2
+refused	p-91c792a547c9ebca
+refused	p-91d87b9de24fa9dc
+refused	p-91e4aeaa1011ba41
+refused	p-91e52ad779d223c8
+refused	p-920a48dc03857e51
+refused	p-921cb46b9ae8b48d
+refused	p-9232137f3ccaffe0
+refused	p-92470cf55d1b6365
+refused	p-9255cbf82b37d685
+refused	p-927b529d18c0633e
+refused	p-929ed63e01963fd9
+refused	p-92f287fd64634889
+refused	p-92f4772bd4ee868c
+refused	p-92ffcbd2f4a21079
+refused	p-9305d74aff611c18
+refused	p-930e99a1285d3617
+refused	p-9318ede54ecb6658
+refused	p-933ee18549d95584
+refused	p-9344e9a59b4fc89e
+refused	p-9357ee0a40fdf7c4
+refused	p-935e11ac05635891
+refused	p-936f6147718a8211
+refused	p-937519302b7410c7
+refused	p-9383323568327adc
+refused	p-93ceef4e9a5d9bef
+refused	p-93db054d5af58251
+refused	p-93ed3b1312649fe9
+refused	p-940fb8d0c7232d62
+refused	p-9419598cda188bb3
+refused	p-94382bc8bb5417c6
+refused	p-94437fa2c5625687
+refused	p-94633b2e897cfba2
+refused	p-94714d27f402e8ce
+refused	p-94c1f1ec6a4f5c41
+refused	p-951cb573509635cc
+refused	p-95213bfba602dd7a
+refused	p-9538865d5f240293
+refused	p-9571b05cbb7381a9
+refused	p-9575e0071446e9b1
+refused	p-95768b10e10d527d
+refused	p-957f461329ab4760
+refused	p-957fa2aad6522df4
+refused	p-957fe31f6f204e46
+refused	p-9594f4e24cad88de
+refused	p-959e77d798b26133
+refused	p-95bcb48401005101
+refused	p-9602f4dff18625c8
+refused	p-960c1947f142b194
+refused	p-961cd884fa59416c
+refused	p-962312b62c3e9805
+refused	p-962a87cc326208f4
+refused	p-9640fd586df2c281
+refused	p-9647ca91bce9e2fe
+refused	p-964b4fa7472d54b7
+refused	p-965201cb331906b3
+refused	p-965ca26cfc76a9ee
+refused	p-9672066a1d612601
+refused	p-9678ba243b0a5b11
+refused	p-9689796c506117c0
+refused	p-9699c29cf9f64153
+refused	p-96a12f11581bb7a4
+refused	p-96c859ee311927d4
+refused	p-96cf0884d4a60392
+refused	p-96d1e28927cca33d
+refused	p-96e3955186b818e5
+refused	p-96feb7941f12fcb0
+refused	p-972c98ef63da4233
+refused	p-97354e20862e5677
+refused	p-974e7c04f8427315
+refused	p-9767efae965b7749
+refused	p-979e1f6cc816f487
+refused	p-97a389f139769567
+refused	p-97dcf466adf20871
+refused	p-97dd31c6f79d07ef
+refused	p-97e523993d81541d
+refused	p-97e85bc9dd9327e0
+refused	p-98341c62575c7682
+refused	p-9834f96cd5834cb9
+refused	p-985b52deaa1c2f64
+refused	p-985b8a0c36868cd3
+refused	p-9886cab7a1f347ea
+refused	p-988b94246fc578eb
+refused	p-98907c2cbc88877e
+refused	p-98b1aee8cb5575dc
+refused	p-98b1fdea5465b7c2
+refused	p-98bac1f0303d9991
+refused	p-98beb62cd9411391
+refused	p-98d4e154c487dbe0
+refused	p-98d890cd927aaf75
+refused	p-9905c1dfb6393d1e
+refused	p-992aa557a99468f9
+refused	p-9937d42dfd7fecff
+refused	p-9939a15656da3da4
+refused	p-993bbd30be3b3aba
+refused	p-99431a392e43c726
+refused	p-9950b7b8e6ed4035
+refused	p-995826a9daa71b62
+refused	p-996512f6330ade75
+refused	p-997703f58684f640
+refused	p-998ab819673e5433
+refused	p-998af44b9af853b1
+refused	p-998ebeed71c98f6d
+refused	p-999404857f42c533
+refused	p-9998719c8408b79f
+refused	p-999d8cd6f98e4795
+refused	p-99a08ead377fd414
+refused	p-99a0e21ab27444d4
+refused	p-99b01a09dd16a5a1
+refused	p-99cb6954ae9957df
+refused	p-99db81e00d5e7f66
+refused	p-99e2512bd163e4c1
+refused	p-99eefafbde352887
+refused	p-99f2353f27d408dc
+refused	p-9a2133c0e67cf3d7
+refused	p-9a339a8a433d2486
+refused	p-9a4ac27e55fa69ce
+refused	p-9a54527a5f588d42
+refused	p-9a5a7fb0c71631e9
+refused	p-9a63681b4734cdaf
+refused	p-9a67f8a5bcb1575b
+refused	p-9a8f3c120e3bcc66
+refused	p-9ac7fba9894ba955
+refused	p-9aedfeee726742ea
+refused	p-9b0f6c3808c93014
+refused	p-9b1c317ceea5cdea
+refused	p-9b24d027ad044e3b
+refused	p-9b50ba4ae8318992
+refused	p-9b52ef9ab594f832
+refused	p-9b57d25143b96af9
+refused	p-9b8e22a451c71acb
+refused	p-9bb582b6f813a2a3
+refused	p-9bbce9f5c025bd3c
+refused	p-9bc2135f6bfe4fc6
+refused	p-9bc39cafb5f131e4
+refused	p-9bdef5a880ccec65
+refused	p-9bfb58eea0853c29
+refused	p-9bfd420ada9d39eb
+refused	p-9c2cb45e82a62533
+refused	p-9c534cbe40fb2d61
+refused	p-9c82cb5bfa173b5b
+refused	p-9c8caa3d448b2de7
+refused	p-9cbbf994143cb40d
+refused	p-9cd8d7ee48b910d5
+refused	p-9cdb1e2fa8803e04
+refused	p-9cdbefc59d041720
+refused	p-9ce8ad2b9ff1f6d8
+refused	p-9cfc14465031fa56
+refused	p-9cfe71fb7fcce683
+refused	p-9d10d98967683844
+refused	p-9d18f8c6152740e7
+refused	p-9d250ad6a3360556
+refused	p-9d2af0acdbf9781b
+refused	p-9d3247743464e354
+refused	p-9d49e2eb04372e15
+refused	p-9d6b0607ab3d7b31
+refused	p-9d6be934417ce9ba
+refused	p-9d7cad32de17420b
+refused	p-9d98dc7f77c14486
+refused	p-9db3df5b00fc593d
+refused	p-9db61b49829f416e
+refused	p-9dcfdc5dc42e599e
+refused	p-9dd25c317a184e1a
+refused	p-9de024675c51d277
+refused	p-9e061eea8c8c933f
+refused	p-9e11ad5ec0f23cb3
+refused	p-9e162ae58f8db9f3
+refused	p-9e365e8d137b8fa5
+refused	p-9e3b5f6c57fc246c
+refused	p-9e66715f4e3384ce
+refused	p-9e66ee3710b78742
+refused	p-9e6b1b0b6c66958d
+refused	p-9e77d6003754c3e3
+refused	p-9e9de9c99379d65e
+refused	p-9eae0ac78d23e82d
+refused	p-9ebdb7cfa24230e3
+refused	p-9ebddca915f71e5d
+refused	p-9ec160122302ba2a
+refused	p-9ed061a707153c3e
+refused	p-9ed6b677b628f0d2
+refused	p-9ee888386ef7611d
+refused	p-9f0b344d44e728d2
+refused	p-9f1ed73da6bcf9cd
+refused	p-9f24a4d61aac78ea
+refused	p-9f3835efbd1207d9
+refused	p-9f45b88bcb970362
+refused	p-9f6461121c102f21
+refused	p-9f72be7d3a2dde1e
+refused	p-9f8cda3c1448213e
+refused	p-9fadf2f86f87344a
+refused	p-9fc4561217b5821e
+refused	p-9fcc5699d24c63fd
+refused	p-9ff712ec3ed1fd2f
+refused	p-a013c9ea8724f05d
+refused	p-a02aa67cc8b79e46
+refused	p-a037c8216cc09d8a
+refused	p-a04f617e7a3074ac
+refused	p-a06230e76a9eb2d4
+refused	p-a06f496b6ecf9c56
+refused	p-a0aab1ea85c4960a
+refused	p-a0aad733b79d404e
+refused	p-a0b3ae48c8d42dfb
+refused	p-a0df855cd3cd75bb
+refused	p-a0eee83060c96c2a
+refused	p-a0f324c63f4c8aa5
+refused	p-a0fb3c323b9baea3
+refused	p-a107adff18ee2d8e
+refused	p-a127a06477d7088d
+refused	p-a134504a2a060cd0
+refused	p-a15106c1b0786fe4
+refused	p-a1614a8c0b769f59
+refused	p-a167f6b76e9939f8
+refused	p-a16b749e7784b287
+refused	p-a172f1baf45aa97c
+refused	p-a17eb228b0949394
+refused	p-a1badbf0deb65690
+refused	p-a1be031ab03c927a
+refused	p-a1cef7e2ffbff2f3
+refused	p-a1e6f5fa5ba275d5
+refused	p-a1f1df3d18465daf
+refused	p-a20152e4d22f1e1b
+refused	p-a20995b05ba6965a
+refused	p-a20cefbfe205d6d9
+refused	p-a20fed8e0619a2a7
+refused	p-a2212e7ce03bf671
+refused	p-a22399ad7a7fd84c
+refused	p-a24abbfa2a711bdc
+refused	p-a266527842b12ea1
+refused	p-a27c8e38ee3f306d
+refused	p-a280bc2867fb5a16
+refused	p-a297898c694865d5
+refused	p-a2ad272c5b891413
+refused	p-a2b7746acc79c635
+refused	p-a2b999813b8db0fa
+refused	p-a2c2c57586a2f75b
+refused	p-a2c87384888be9a7
+refused	p-a2cf32ab640722ed
+refused	p-a3078e6217f0a923
+refused	p-a31214213e5d5374
+refused	p-a31c73f540241540
+refused	p-a341cd00e4bc8110
+refused	p-a3805aba4cbc2fd0
+refused	p-a38e53ee11d26c79
+refused	p-a391680922da2b03
+refused	p-a3b2d6db0f10eacb
+refused	p-a3b5578b88915acb
+refused	p-a3c94c3c117d7aab
+refused	p-a3cafa9863bb1400
+refused	p-a3ccaae64b7ea0d4
+refused	p-a3d14e689e2aec48
+refused	p-a3e5e8c634b5d059
+refused	p-a3f98b4a3f38c001
+refused	p-a4177cb091afa27d
+refused	p-a423c2d8dfa59aad
+refused	p-a42735e6a99bdd1c
+refused	p-a43ccd80a5980ff4
+refused	p-a43e6d698d5365d5
+refused	p-a450cc565ca069e5
+refused	p-a456aef329c6155f
+refused	p-a45fdff39abcb8f2
+refused	p-a46a338560d099c0
+refused	p-a4753239657e0e96
+refused	p-a477fd38d4d68567
+refused	p-a489f6b89d4289eb
+refused	p-a4992f4c887ec212
+refused	p-a4bc1d319e6fde66
+refused	p-a4c0c4c21596d8fb
+refused	p-a4ded816c5dc60e5
+refused	p-a4e4c572ae30ac14
+refused	p-a4eb1639fb4427d5
+refused	p-a51633ff45aae4de
+refused	p-a53553f86bac1802
+refused	p-a538abb0cddaa964
+refused	p-a53c4022870afaaa
+refused	p-a5465fb7345aef73
+refused	p-a551cbd1e07696dc
+refused	p-a56738012adf1a73
+refused	p-a570f61c701a6975
+refused	p-a57bc03ab2a126f6
+refused	p-a57c69e6a80d26de
+refused	p-a58af95745662082
+refused	p-a5942451c7bf936e
+refused	p-a5a76b27ea806013
+refused	p-a5ac989dedd0af63
+refused	p-a5b778d6949cf090
+refused	p-a5bf8210d1e192f2
+refused	p-a5bfa6d16158c935
+refused	p-a5c589848c0090de
+refused	p-a5fb74a16c1e24cf
+refused	p-a60bab76805ce35e
+refused	p-a6127a08a006454f
+refused	p-a632bd5beff35ed6
+refused	p-a63d84666ae03f7d
+refused	p-a65a35e5a79e7d2c
+refused	p-a663e56adb64a249
+refused	p-a68ac88b7507469b
+refused	p-a69c91aed6cdff66
+refused	p-a6d3e9d74003df8e
+refused	p-a6df4bc693a63d0a
+refused	p-a72fee363587b03a
+refused	p-a739e011f514c4ff
+refused	p-a7574d544018c8e9
+refused	p-a760bda630691d60
+refused	p-a76b63f46c6f8fc3
+refused	p-a77c57403c0e25e0
+refused	p-a785afc0f52cfc64
+refused	p-a7983bd30d8cbc54
+refused	p-a7b32cbdd36c3582
+refused	p-a7d444461035fabc
+refused	p-a7e7190bb7cda786
+refused	p-a7e749265f83bb56
+refused	p-a8011a6ad5a05933
+refused	p-a820767a6d9adb3d
+refused	p-a85abe6c391c00f7
+refused	p-a8be1382d1cd9d32
+refused	p-a8c1713aa5549662
+refused	p-a8c6c22e4c9b80f6
+refused	p-a8c6dcc0e42a7a9a
+refused	p-a8e1a4c2daaba7a1
+refused	p-a8e5ccac819162f8
+refused	p-a8ebd5a52b05ac44
+refused	p-a8ed97d00cf52075
+refused	p-a91de2817edf54a3
+refused	p-a93a57b4c3213f9d
+refused	p-a94ac18a12ec7b6e
+refused	p-a94f22f8e9eca762
+refused	p-a9663ef7dc1617ab
+refused	p-a9690424278887da
+refused	p-a97a61489dc05d57
+refused	p-a97fd81ba56d2a0c
+refused	p-a9a04d51c999870a
+refused	p-a9a5529f25fc207d
+refused	p-a9aa726f87907478
+refused	p-a9af5d002298b2f5
+refused	p-a9b88eb6fa5b926d
+refused	p-a9bcc56191368454
+refused	p-a9c277da06321ed8
+refused	p-a9c3e85c55c46558
+refused	p-a9eba0cad7920380
+refused	p-a9f496b9f9d75e80
+refused	p-aa00d7057824bc92
+refused	p-aa108583719aa883
+refused	p-aa2df38d89ef997c
+refused	p-aa52427df3ecf7c4
+refused	p-aa53b07372ceb0d7
+refused	p-aa65759c950345b1
+refused	p-aa9cc5d58ab7c61f
+refused	p-aaa55b4ba1fec578
+refused	p-aaa7d056d03ed9ed
+refused	p-aab0843e1bde0fab
+refused	p-aac4c519b8cf0f1e
+refused	p-aace2f034aca6c06
+refused	p-aad5544788cb7789
+refused	p-aaf293e5faa189c4
+refused	p-aaf297f7db00bf3b
+refused	p-aafb75199af624bb
+refused	p-aafc21a0d43ebe9c
+refused	p-ab23079a12843f0c
+refused	p-ab41707cdee41e79
+refused	p-ab43182d8e02bdb9
+refused	p-ab537054e26465df
+refused	p-ab6514702e1b261f
+refused	p-abb0b870a8ad36c5
+refused	p-abb0f2421f0cd9e9
+refused	p-abba68e0b5415209
+refused	p-abe09c5dff466371
+refused	p-abf01ebe81b00a86
+refused	p-ac06c4028548fc39
+refused	p-ac17ef7bfa3e9be9
+refused	p-ac1d6b088a2b4ec2
+refused	p-ac4b6aae09f0b90a
+refused	p-ac505451db2b142a
+refused	p-ac8d352d1ede1d07
+refused	p-ac93ab2f3a8b339b
+refused	p-ac9b1e4b3bbbfa2e
+refused	p-ac9b39586dfce000
+refused	p-ac9b5f5f14d58409
+refused	p-ace806fcca802128
+refused	p-ad127779a3a6b429
+refused	p-ad2006a40247c88a
+refused	p-ad3185b2569eefb5
+refused	p-ad6840c71a7622bc
+refused	p-ad75872c465b1fe2
+refused	p-ad786e4b93cf02c8
+refused	p-ad7b764c2280e9dd
+refused	p-adb7531ae3a5bda3
+refused	p-adba3340d062277c
+refused	p-adcfef3e254992f5
+refused	p-add97b2a59cd696c
+refused	p-adddfc1c570016eb
+refused	p-adf336bd7d5d1e47
+refused	p-adf40715c2f50a62
+refused	p-adffc29d78b7301a
+refused	p-ae0e65faed6a2dd9
+refused	p-ae10862f06b5618a
+refused	p-ae5652664ee1090a
+refused	p-ae6e01f45ce5eef9
+refused	p-ae73a12a8ddc8691
+refused	p-aeaca4f7a89159e2
+refused	p-aebdfec7467cd211
+refused	p-aecd75a6b34d5b70
+refused	p-aed226aa127b2c50
+refused	p-aedf50d3c466a71c
+refused	p-aee2014910417f50
+refused	p-aee62213c8c343a0
+refused	p-aefae908db23c42c
+refused	p-aefbbaa8c686bb11
+refused	p-aeff09a97dc5d286
+refused	p-af031eb38b717535
+refused	p-af059fdd6b5ecf28
+refused	p-af207c0edf13bd7c
+refused	p-af2751f87c846364
+refused	p-af31c904c5501a46
+refused	p-af44cfe4367ec54d
+refused	p-af483b5c315691eb
+refused	p-af522a72cf7ae19c
+refused	p-af52dfe863a058fd
+refused	p-af587ca772751461
+refused	p-af669af4638fdba0
+refused	p-af717f3f0233ab9f
+refused	p-af88ce7db7e7fdb7
+refused	p-afbe6a8535042483
+refused	p-afc810a8191093ca
+refused	p-afda4eab32af2b67
+refused	p-afe9ca53dda21e73
+refused	p-afff246b91773501
+refused	p-b003265ebc43c8cf
+refused	p-b00ab19046db9c46
+refused	p-b01c543286209969
+refused	p-b0668e022af4df56
+refused	p-b07c5cd0cc6b57ad
+refused	p-b07ecf228abdc4f1
+refused	p-b0858c66c25417a3
+refused	p-b08aaa04479ffbd3
+refused	p-b0b6ae375d8ec8de
+refused	p-b0b9eee08609fa77
+refused	p-b0d4982e40790aed
+refused	p-b0e0e8378ff0bce7
+refused	p-b0e72d7652eca0b0
+refused	p-b0e924ada7f2b2a2
+refused	p-b0f255d567385269
+refused	p-b0ffa8cb0ed60c5d
+refused	p-b1330617387d6d55
+refused	p-b13ab6735c7b35b2
+refused	p-b153cb53d269296c
+refused	p-b163568c29971b29
+refused	p-b166906d2de99c3a
+refused	p-b16a26a369f8e66a
+refused	p-b17e6d28adbd179e
+refused	p-b1972736e2c03bc5
+refused	p-b1ad4382fb8411ea
+refused	p-b1b2a90646a99b82
+refused	p-b1b5de78a03c00bf
+refused	p-b1de36f79d7b69e8
+refused	p-b1ecdba4a32c10a9
+refused	p-b1ee85a99d5fafe3
+refused	p-b2369df8e249d5cd
+refused	p-b239c72391ccef6d
+refused	p-b24f6f460af06167
+refused	p-b2533dfd68b161b4
+refused	p-b25ce27a75fed7f2
+refused	p-b261b9a6de4d326b
+refused	p-b26734a87db0f64f
+refused	p-b28232dfd47e3217
+refused	p-b28a42781d1bb21e
+refused	p-b28c04bfeac52bb0
+refused	p-b291cbcb93b1e30e
+refused	p-b2eab29f417540d8
+refused	p-b2eb3a19bac4f65f
+refused	p-b31303cb5505ddfe
+refused	p-b325859045e0f3f5
+refused	p-b34caeba9b442af1
+refused	p-b379d255a0d89d6c
+refused	p-b3877982d3382ead
+refused	p-b3a431ab9c44a524
+refused	p-b3c6845fff2963fd
+refused	p-b3ec4f0ee0d22ccf
+refused	p-b3f4383c9f589986
+refused	p-b41275a870428b9f
+refused	p-b41d989f28db006b
+refused	p-b42b4920525f7ac5
+refused	p-b44f79719697f7c5
+refused	p-b4511253481c2777
+refused	p-b4783986324bcf4e
+refused	p-b48fcbeec2976345
+refused	p-b49748c4f7687eb0
+refused	p-b49807130adc3fb3
+refused	p-b49bd4e9463d3904
+refused	p-b49d04b5b74461ec
+refused	p-b4ba0f7532678061
+refused	p-b4c41ea8f8c46129
+refused	p-b4ee4dd7064c7274
+refused	p-b51408c8a28d4e00
+refused	p-b515b96c7ea6c55f
+refused	p-b5229b6810682be2
+refused	p-b5311ff11fdfde12
+refused	p-b541ecdf301b8b67
+refused	p-b54bd9aa493ba256
+refused	p-b5587cb36e001c36
+refused	p-b55b754efe3e2df3
+refused	p-b564757723426209
+refused	p-b56ffd32315c5ec3
+refused	p-b575751536aaa90d
+refused	p-b57ef608a78ac552
+refused	p-b5848a3b6ec27665
+refused	p-b5ab0596b58d73c7
+refused	p-b5c54bf9bd49a954
+refused	p-b5f64e9d45d4ebd0
+refused	p-b6101dd6ea65ede1
+refused	p-b61a9b72563b7e92
+refused	p-b61cbce0e805499f
+refused	p-b61e410c1411c65f
+refused	p-b63166e70ae35924
+refused	p-b63b80ff374fe801
+refused	p-b648ab426cae7f66
+refused	p-b654a0fbcd23e5c7
+refused	p-b66542fcd915ee7d
+refused	p-b67087323eba06ed
+refused	p-b675b67c525d4d9e
+refused	p-b6781242407aef2a
+refused	p-b67c111a6e33c3e4
+refused	p-b67ee83f581ad8f5
+refused	p-b689beddfb2e51d8
+refused	p-b6a22a12d17c8a0b
+refused	p-b6b5d94292bc5f57
+refused	p-b6bc12e31a37eb42
+refused	p-b6c8a42d88413e73
+refused	p-b726b06caeb03780
+refused	p-b733c5d494873bcd
+refused	p-b73ed77d996b0068
+refused	p-b777119bce5b6ed9
+refused	p-b77911a14c97dfe4
+refused	p-b78a98fabc24b972
+refused	p-b78ba5039a0908f8
+refused	p-b7f757ca7efb391c
+refused	p-b81773162c618942
+refused	p-b8411c801e028476
+refused	p-b85797892d3ff31e
+refused	p-b87041d94a441952
+refused	p-b884031456e798cb
+refused	p-b8886a89d5e4cb54
+refused	p-b89553cc6cd9f7dc
+refused	p-b899fefed2f188ee
+refused	p-b8a802448b250e27
+refused	p-b8ab32e719d5f955
+refused	p-b8ae6e3e55160856
+refused	p-b8b37d54d30b922b
+refused	p-b8b5b8f3f0c8af52
+refused	p-b8bde813fd7b078b
+refused	p-b8cde3aff1981592
+refused	p-b8de92aef625a1b9
+refused	p-b8f4f3dfb5c7937c
+refused	p-b8f572da99058e09
+refused	p-b8f61b7b48559518
+refused	p-b8f701ccd97034bc
+refused	p-b902f10b42d00d89
+refused	p-b9044d2ae8261932
+refused	p-b91787236f171d62
+refused	p-b92bfb5ca20c4941
+refused	p-b94217d80e20be39
+refused	p-b94d2131662a15bd
+refused	p-b9ad450e244f74c4
+refused	p-b9b1f4022de6e923
+refused	p-b9c406b4fe4df499
+refused	p-ba10076178bd3eb5
+refused	p-ba10ec84f3482493
+refused	p-ba11db476fec2062
+refused	p-ba21eeb69a2439f1
+refused	p-ba666b2dfd34044b
+refused	p-ba6741dd67d4dc4b
+refused	p-ba67433a4f7be22c
+refused	p-ba6c644f9b1e9733
+refused	p-ba8d61bfbc5d1168
+refused	p-ba951d3b460a1d32
+refused	p-ba9cda68807620d5
+refused	p-baa78795282a83ab
+refused	p-baad1fb82f2cad83
+refused	p-bab6728b166e11d6
+refused	p-babf8eb9fd84c0ba
+refused	p-badf0074f3c73af0
+refused	p-baf46ac4315314e5
+refused	p-bb32fec451633d78
+refused	p-bb36b49c04ede50a
+refused	p-bb55ec2f71c3bbce
+refused	p-bb635b92581bc945
+refused	p-bb6917558d811a1a
+refused	p-bb8478b0c0a7429d
+refused	p-bbc6da4904d2beea
+refused	p-bbcbb3759a5c1ceb
+refused	p-bbd185b4b167d499
+refused	p-bbecbdde36f0f1b1
+refused	p-bc04fe5fe85c541d
+refused	p-bc0ca59853252cdb
+refused	p-bc1e164af02c90ff
+refused	p-bc2077c233c0125b
+refused	p-bc268ef6072bb253
+refused	p-bc2fb32b2f0d9e47
+refused	p-bc32a6e05208c5a9
+refused	p-bc32fc9e436b7806
+refused	p-bc6c70848cfabe58
+refused	p-bc729c2bf004b828
+refused	p-bc84bf1d490953e9
+refused	p-bc88d4c13c201142
+refused	p-bca7228bbcdf797d
+refused	p-bcaa1c39233bf19a
+refused	p-bcb1e5311dfaa4a1
+refused	p-bcd5ceb431a08e7c
+refused	p-bce0b274a38145f6
+refused	p-bd3eec3182c1f66b
+refused	p-bd47196da675f32d
+refused	p-bd4fecf65cc3b624
+refused	p-bd6058e466676f7e
+refused	p-bd62872d94cc1c15
+refused	p-bd74d266bd67caf4
+refused	p-bd97bf057e9372dc
+refused	p-bd9b758d2c2684c4
+refused	p-bda00b6db45b2787
+refused	p-bdb17c48928bc588
+refused	p-bdb92fd2933c34eb
+refused	p-bdceb540ca2e2d55
+refused	p-bdfd1b4ffe25ddf2
+refused	p-bdfe16bccd47df6c
+refused	p-be10899519d8d5ed
+refused	p-be117e1d3725beed
+refused	p-be1d77cb9f0b2e38
+refused	p-be235e3f7167180e
+refused	p-be39db192559bb48
+refused	p-be538f956645e5f7
+refused	p-be9f9d0d579e4feb
+refused	p-bea1869e5833c738
+refused	p-bea53a54c4bb3cce
+refused	p-bec3551ccd45ef86
+refused	p-becbff00aa3409ab
+refused	p-beceb60e21624317
+refused	p-bed5e4d813ab5dcc
+refused	p-bef1e240a834dff3
+refused	p-bf1eab08271bacea
+refused	p-bf2206b908bf9d22
+refused	p-bf2950a051d9b18e
+refused	p-bf4341e9d26a598c
+refused	p-bf6458f28fd392cd
+refused	p-bf761b169aa03a57
+refused	p-bf78b72800f3a33a
+refused	p-bf7a6f9de4693d82
+refused	p-bf8e44d4a5115a81
+refused	p-bf9a1c1b3157a1d5
+refused	p-bfb365809156fb1d
+refused	p-bfe4c7abeded8158
+refused	p-bfe584223394c5fa
+refused	p-bff69bf55880c4d4
+refused	p-c0188f0755cfb3be
+refused	p-c01b7930274d6211
+refused	p-c01b9a8409eaaa3b
+refused	p-c0289fd3de0a7fe5
+refused	p-c028bdb93600a3da
+refused	p-c02dd4fb32e03057
+refused	p-c047f70b3f49eb59
+refused	p-c049952a60468def
+refused	p-c04a4058a4c3b2e4
+refused	p-c08d90909bf656ad
+refused	p-c0adc0130d098339
+refused	p-c0b49b8b1a599581
+refused	p-c0d7948f31c5c82e
+refused	p-c0dfedc6f9e00673
+refused	p-c109e311bd57fdbf
+refused	p-c1157c16e25eb88a
+refused	p-c12dfb14a06afc67
+refused	p-c1371bd0c7b3efeb
+refused	p-c177ade82947cc22
+refused	p-c185b54131c4bb9e
+refused	p-c188ee235d8fd60e
+refused	p-c1b5f7a0d2afe4f6
+refused	p-c1bccfb929f73b9f
+refused	p-c1c728a6bc6c5a9f
+refused	p-c1d4a257c15777a1
+refused	p-c1e15e4e3d9c8c16
+refused	p-c1e321ab3eba49ee
+refused	p-c1ed55c013fab546
+refused	p-c1f4846c3a9a099d
+refused	p-c215cb6b91f5f9bf
+refused	p-c21aedd3ad7c91f6
+refused	p-c221c1b4b4ad31b4
+refused	p-c2246299c3ebe8c8
+refused	p-c236106ead94a015
+refused	p-c25817a42a8c0001
+refused	p-c26f31c231ff6855
+refused	p-c27a7edea1b25fac
+refused	p-c2b32034b1a7ede7
+refused	p-c2d91beb48b4621a
+refused	p-c2fa63ca138797f5
+refused	p-c3267197effae74c
+refused	p-c331f26b6a7915ad
+refused	p-c361b935431119d5
+refused	p-c37101475eae2146
+refused	p-c378fef85915628f
+refused	p-c37e3975a14d25f7
+refused	p-c3b25fce236d0419
+refused	p-c3bcb0a56df85904
+refused	p-c3cba2545d860a57
+refused	p-c3d66cbd502faf49
+refused	p-c3e94e56142dae0b
+refused	p-c40228e239d84469
+refused	p-c404b05565a2f0ce
+refused	p-c414d75e1bdb3c07
+refused	p-c41bfb931500374e
+refused	p-c42a5cb0ee537733
+refused	p-c43d1211ee0f2c58
+refused	p-c44c2ea09c0b1502
+refused	p-c45128f4291de1fd
+refused	p-c4859bd93ba2b5c1
+refused	p-c48a5ea380e3300b
+refused	p-c48fdc64d9c40097
+refused	p-c49a045931c9bdc9
+refused	p-c49e8919d50ace66
+refused	p-c4a102391b81ec8c
+refused	p-c4aafd023c43ddc6
+refused	p-c4b88aa7d854fcd2
+refused	p-c4c53ff6b8ea0953
+refused	p-c511cec060608418
+refused	p-c513cf096da02320
+refused	p-c5168bc227d5b29d
+refused	p-c53867bc9c636c2c
+refused	p-c53c25692f1ce8c2
+refused	p-c598ba2878b43f26
+refused	p-c5a31133fd8bbb24
+refused	p-c5aa1182d76270e8
+refused	p-c5da55d947650c41
+refused	p-c5deeafd8aac0d4e
+refused	p-c5e3aa6cfb58ef1d
+refused	p-c5e5cfad08076eb1
+refused	p-c5ee22c099978bf5
+refused	p-c60406cd2f53452c
+refused	p-c6048539ad2aadf9
+refused	p-c6317208cdb8e057
+refused	p-c637ddea8757bb59
+refused	p-c63e644b0d62a5a6
+refused	p-c65878b89c2be233
+refused	p-c65f3eeaa54e07bb
+refused	p-c68d41b535232ca9
+refused	p-c6abec456688e6a9
+refused	p-c6b98139bb159552
+refused	p-c6ba7a399c616bda
+refused	p-c6e77f4ab9b071b7
+refused	p-c6e94e94e2af93fd
+refused	p-c6eadcd87eb19a56
+refused	p-c7038cbf23f3fc5c
+refused	p-c73602be12ccedfd
+refused	p-c73ebfac88086354
+refused	p-c75375785f4dc71d
+refused	p-c7542b5d79605fe4
+refused	p-c75892e8be6b3e3e
+refused	p-c760405639ea09f8
+refused	p-c7635f39527c529d
+refused	p-c777431cccbf5a43
+refused	p-c78575f0a070d37b
+refused	p-c78a1a26dce28646
+refused	p-c798254fb93502f9
+refused	p-c7a5586128949ce3
+refused	p-c7bb06f3f8411011
+refused	p-c7d647aff8152da9
+refused	p-c7e29c6e62709aa8
+refused	p-c7e63f9bff3db967
+refused	p-c7e657e02a4b591e
+refused	p-c7f5a9e974829ca3
+refused	p-c82530f8d0a236c0
+refused	p-c829cf4fc849d2e5
+refused	p-c83c64988b85e8e4
+refused	p-c843894acd009556
+refused	p-c8620b988b172759
+refused	p-c86381a0bd87f9a5
+refused	p-c864359a56288c0e
+refused	p-c86c8736548a9ddf
+refused	p-c8812eb19046bd46
+refused	p-c882034d06ec27fd
+refused	p-c8945bed48ffa9dc
+refused	p-c899a97aa244b372
+refused	p-c8a645e207484872
+refused	p-c8b634012c039622
+refused	p-c8b70340d95f8da3
+refused	p-c8be738f5efcb14d
+refused	p-c8c021930f4d1372
+refused	p-c8d17e48587cd260
+refused	p-c8d29eaaa41cf507
+refused	p-c8d510fea21bc1c6
+refused	p-c8d52fc7edf8977c
+refused	p-c8d78cdb5f8d5f11
+refused	p-c8e6f07e48d1f695
+refused	p-c8f3bf3f5a0afc7e
+refused	p-c90902a470b43947
+refused	p-c917ba9b7bfa8b0a
+refused	p-c917baa589f697a5
+refused	p-c91b812af20579ba
+refused	p-c921af31a80ac2bf
+refused	p-c9223e54a381b1be
+refused	p-c9341d0e03f7fd88
+refused	p-c96bf9d7f28adff9
+refused	p-c971346b1da52823
+refused	p-c979217244df2116
+refused	p-c97d56d7a972c8de
+refused	p-c99eb604388f598e
+refused	p-c9aaf436557084c4
+refused	p-c9b10396449a015e
+refused	p-c9fd8910cb6579a6
+refused	p-ca10abd6f6932ac8
+refused	p-ca263b25dc688b28
+refused	p-ca42910ae5ad7c6a
+refused	p-ca502f9c005fc50f
+refused	p-ca514835860b62c8
+refused	p-ca57b7794440f0cb
+refused	p-ca5d6a05cffe4cf1
+refused	p-ca812d19f1de615f
+refused	p-ca875ffb8a03bb0e
+refused	p-ca9712962cd70a21
+refused	p-ca98e4681132064f
+refused	p-ca9de02b3541bdc4
+refused	p-ca9fb54250c52c51
+refused	p-caad12958fb926eb
+refused	p-cad114da95f83793
+refused	p-cad5c0efb8122c52
+refused	p-cad85ade27bcfc55
+refused	p-cae2d2c9938144e3
+refused	p-cae75dfa501e251c
+refused	p-caf6f68f7f82bed4
+refused	p-caf92ce74513f4da
+refused	p-cb48f34039085019
+refused	p-cb4c813221b850c8
+refused	p-cb55101745712334
+refused	p-cb69878e7117f0cf
+refused	p-cb793f25c8109d51
+refused	p-cb834b349b92ca7c
+refused	p-cb9c2e613ed67d15
+refused	p-cb9c479871557517
+refused	p-cb9d038af52be187
+refused	p-cba803abd92005c7
+refused	p-cbaec31c4fc0e634
+refused	p-cbcd25647be31408
+refused	p-cbcfaf465ac94628
+refused	p-cbea22a4653fa938
+refused	p-cbec603a1369080e
+refused	p-cbfc478cdfc6304a
+refused	p-cc3383ea2734a6ea
+refused	p-cc34295223582621
+refused	p-cc558f96267a0cf2
+refused	p-cc61a3840a6a767d
+refused	p-cc85899a8140b7a2
+refused	p-cc93100b665a43a7
+refused	p-cc94b12d9ca448d7
+refused	p-cca58c6b1a1c4609
+refused	p-cca5d12b3d2f5aef
+refused	p-ccacef3be2ea2b87
+refused	p-ccad032883a884e9
+refused	p-ccb35f14de8c723e
+refused	p-ccc5981675d7a522
+refused	p-ccced8eff7e9c07e
+refused	p-cce95581686b73da
+refused	p-ccf4b92066dfadc5
+refused	p-ccf705ca15503c82
+refused	p-cd423e17123b836b
+refused	p-cd4f814e7dee8be3
+refused	p-cd6867a68a81475a
+refused	p-cd7217aa39263b64
+refused	p-cd8fd8b92c335b3b
+refused	p-cda8a057103dc487
+refused	p-cdb34558b0742d97
+refused	p-cdb72fb978789de0
+refused	p-cdbc9f134df8c2ff
+refused	p-cdc03f7a595ff216
+refused	p-cdc0948cc1854155
+refused	p-cdc5954c1fe42a11
+refused	p-ce06d3e08175e14a
+refused	p-ce077b4524256364
+refused	p-ce0c52758414a5a2
+refused	p-ce0fe26f80524f2a
+refused	p-ce195fb3ea811329
+refused	p-ce20819113fed333
+refused	p-ce413d184bbaa080
+refused	p-ce9c5e6f5cf9d057
+refused	p-ce9fbfabb3a976a7
+refused	p-ceab75d170c1e8a0
+refused	p-ced42afd8a2b0ba1
+refused	p-cee00e3b9e914cb7
+refused	p-cee55857806240b0
+refused	p-cf14759f50b550bb
+refused	p-cf3ffc81d10e1869
+refused	p-cf4344b33092d409
+refused	p-cf465f53453fc06c
+refused	p-cf4c1b6d194b0cbf
+refused	p-cf5d3c0aab46adeb
+refused	p-cf6223c8a581f9bb
+refused	p-cf7a226ed304e113
+refused	p-cf7dc6b577627f7c
+refused	p-cf7eb2caeab439fd
+refused	p-cf898a3dad29f4dd
+refused	p-cf8a108d9783d349
+refused	p-cf8facff2aeab5b0
+refused	p-cfbedbfe057728b0
+refused	p-cfc0f960726bf028
+refused	p-cfc8a7a8ab2a7539
+refused	p-cfd0b5087ab1494c
+refused	p-cfefa0b8023bbbcc
+refused	p-cff309f5c78ee1c4
+refused	p-d01ac2bd86198eea
+refused	p-d023f9c0f8a8c7dd
+refused	p-d02a2dbd1c78b551
+refused	p-d02d2882259f10e7
+refused	p-d06ef4d3aa2c16a6
+refused	p-d078588e6fb33eeb
+refused	p-d08b575d52fa75bd
+refused	p-d0986b95dca79ae3
+refused	p-d09b5d875e93248e
+refused	p-d09fca0b0c069123
+refused	p-d0a9f4b64fa18937
+refused	p-d0af08315ad104f6
+refused	p-d0d8d25284b2660f
+refused	p-d109670fd34e0a22
+refused	p-d12ec006f558ed8f
+refused	p-d14cf2023eaa7070
+refused	p-d15806f6064f1ba7
+refused	p-d1678b3124b810e3
+refused	p-d172a40f6004787d
+refused	p-d176825ecd85a297
+refused	p-d18e4230fa35492d
+refused	p-d18ebbc95e1f98b8
+refused	p-d1993336d90954fd
+refused	p-d19af6ce72c5c07a
+refused	p-d1a7863be687d22d
+refused	p-d1cd38185cb17225
+refused	p-d1d43017f81d0775
+refused	p-d1db40226510fe82
+refused	p-d1e1e89bbeb64e7f
+refused	p-d2311f09bd4dc181
+refused	p-d249c94e82dd4aeb
+refused	p-d26e98cfe487e76f
+refused	p-d29f4295905ea9aa
+refused	p-d2af9a49219fb654
+refused	p-d2b47efe4af061e2
+refused	p-d2c9d4ee2b8cf295
+refused	p-d2d7958a847f7c64
+refused	p-d2f82716f0bebec8
+refused	p-d309819d72668c9e
+refused	p-d31ff3344738ed2a
+refused	p-d327e1a8ee662f9e
+refused	p-d35e546660eaceb4
+refused	p-d374f01b51d77507
+refused	p-d389dbab2ed5e7d9
+refused	p-d38a1dc08009a2d3
+refused	p-d3975e29383ba50e
+refused	p-d3b4baeaad7b5804
+refused	p-d3bef9f419272285
+refused	p-d3cce4854ccae291
+refused	p-d3d6f9a6cd6d4ecb
+refused	p-d3e9a98aa478e4aa
+refused	p-d3fdb4c6a682a6cc
+refused	p-d40a9a3cc600d3d5
+refused	p-d4103caefafdb7b4
+refused	p-d41e403aff3535af
+refused	p-d458d165e0acbc75
+refused	p-d470fa6006054374
+refused	p-d47919a8e50bb57c
+refused	p-d488ba39c89c3210
+refused	p-d48a1f9906ab7e35
+refused	p-d4b9dfddd112c6f5
+refused	p-d4bb99034949ed00
+refused	p-d4ce42fa631d48d4
+refused	p-d4cfd7fee92dd049
+refused	p-d4ff3eec51195b38
+refused	p-d505b6e34430668c
+refused	p-d511daf0859be488
+refused	p-d51fa32e69f89f9e
+refused	p-d536022522ffe774
+refused	p-d544af3896e98275
+refused	p-d54972354aca96a8
+refused	p-d56836ba2ddfb3c9
+refused	p-d58878fe0ba61104
+refused	p-d5a0622600b29896
+refused	p-d5abce9f0fcea216
+refused	p-d5aecb868c496c71
+refused	p-d5b747a9e629c519
+refused	p-d5c22d5850f5ef30
+refused	p-d5e6622994d4bdbe
+refused	p-d5e6d44c5741bc23
+refused	p-d60c36fcbdfd49d5
+refused	p-d6199818fa122bc1
+refused	p-d62c79062faec4dd
+refused	p-d62d0910095ab925
+refused	p-d63931e875613530
+refused	p-d63c315c302fb42d
+refused	p-d65c5734c7d88178
+refused	p-d66b21e46e97660b
+refused	p-d69204e61e7723d5
+refused	p-d69b0e14c81c6107
+refused	p-d69e32fab2e60a7b
+refused	p-d6a728eb1427cc2a
+refused	p-d6a7581f5578c841
+refused	p-d6b4fff90fb23858
+refused	p-d6b80bcb528e6726
+refused	p-d6bb2d7ff366cdcf
+refused	p-d6ebbdfbfd961230
+refused	p-d6fd373262383dff
+refused	p-d701d81c2b20ee87
+refused	p-d7514bbbfa4bde13
+refused	p-d75cae0968ee20bb
+refused	p-d75df5ac77c64189
+refused	p-d79d9e12a4471ebe
+refused	p-d79fcbee75ecd708
+refused	p-d7a200ef2cdbf49a
+refused	p-d7befcfa07269962
+refused	p-d7cb132a69770a85
+refused	p-d7d395427014c6f3
+refused	p-d7ecf35cc220f080
+refused	p-d7f55591bd14d495
+refused	p-d801af1f01ab841b
+refused	p-d818ea54d3ee2abe
+refused	p-d822cd00e8595982
+refused	p-d823dc5df451feb5
+refused	p-d82d9805ef3d59d9
+refused	p-d84821f23e139989
+refused	p-d849358d4a45c5e9
+refused	p-d84f0928881b18bd
+refused	p-d851986faa11de0d
+refused	p-d8a4c7061131cd49
+refused	p-d8e8baf436c86718
+refused	p-d8f3bd3ba6e76624
+refused	p-d8f9d79442e48cab
+refused	p-d8fa2effb8a2a0f3
+refused	p-d913f36d38330f29
+refused	p-d9190dbf15832e71
+refused	p-d91d8059f8b2973b
+refused	p-d930d6cf26f9af04
+refused	p-d93883b6f48cbbbd
+refused	p-d94abbb95f3bd91b
+refused	p-d96010e7dcf4ce29
+refused	p-d963f723e06c3ed9
+refused	p-d96ac8fd0bef3aad
+refused	p-d96eaf6c026fd34a
+refused	p-d96efea2d992f7ca
+refused	p-d9782a7d0aa651ea
+refused	p-d9c1053f1c9c5c89
+refused	p-d9c7b975661e832d
+refused	p-d9d95155e261602f
+refused	p-d9e42c9e4e77aecc
+refused	p-d9fe168de3ce223b
+refused	p-d9fe4b5a1b07b371
+refused	p-da04dd4e056ac14d
+refused	p-da1130181701a5fc
+refused	p-da17105dee87f688
+refused	p-da195cd0f3b8b849
+refused	p-da1f5f80b013f9bd
+refused	p-da222104250d2310
+refused	p-da23a31509cb1637
+refused	p-da3d4e37d2b66267
+refused	p-da3f8f3eb21a2e5b
+refused	p-da559dace005de2a
+refused	p-da5df00245e366a4
+refused	p-da6e63a9a128925b
+refused	p-da79f3f7e09b9429
+refused	p-da7bd2f0513b71d7
+refused	p-da9af95d9bf1957c
+refused	p-daa722d416f8c57f
+refused	p-dab8d3197ff57b7d
+refused	p-dabca55826035d9d
+refused	p-dad3ec9b41b00d63
+refused	p-daef1c5c5d581041
+refused	p-daf3a7d3bb5e675b
+refused	p-db0574d6ed6d73f9
+refused	p-db05c1867b82caf5
+refused	p-db130a47c88dac22
+refused	p-db17d8dfcb343b17
+refused	p-db18c815c4670cec
+refused	p-db64ae75a5828755
+refused	p-db79f5dbd4edeeec
+refused	p-db86c24afba5ce30
+refused	p-db91c4d1f06e93b8
+refused	p-dba20ac42912302e
+refused	p-dbab5788177f302c
+refused	p-dbcc428add35466a
+refused	p-dbd5a470ef117c3a
+refused	p-dbd6c9005e2948c5
+refused	p-dbe234119139228a
+refused	p-dbea99a6bc8e84ae
+refused	p-dbf3af829935be95
+refused	p-dbf75437788159be
+refused	p-dc15b2678120b48a
+refused	p-dc342ff4a51bc27b
+refused	p-dc3b4a96d8d49145
+refused	p-dc4055744f93cc1e
+refused	p-dc48061c4e09e491
+refused	p-dc489582c005b16e
+refused	p-dc5b7680e4e01424
+refused	p-dc7f07ec659e3977
+refused	p-dc8f70df2181e0a0
+refused	p-dc9996912fd975c6
+refused	p-dca769f11ffe8dc4
+refused	p-dcb69e6264a5d02c
+refused	p-dcc50d70eb23e261
+refused	p-dccb16914092b0ac
+refused	p-dccf97554503787e
+refused	p-dcee3b6d88ddacaf
+refused	p-dd2c319b334884bf
+refused	p-dd456e6fc8ecc02a
+refused	p-dd76d8e1248a436e
+refused	p-dd81a8aae56852a9
+refused	p-dd8a97c266125b3e
+refused	p-dd901e824ef530ef
+refused	p-ddd2165905967f5a
+refused	p-ddf5dc9b7b56b7de
+refused	p-de0f42680927b27e
+refused	p-de1688759f707ab2
+refused	p-de2067e167494b79
+refused	p-de2edfad3156611c
+refused	p-de307d40de133319
+refused	p-de4573ce04d88237
+refused	p-de7ee0b69b1b6129
+refused	p-de81d0eb8fbd723a
+refused	p-de8207d182c21a4a
+refused	p-de842193fbe28ad0
+refused	p-de8ebecc7128c6b4
+refused	p-dea3aebc6921c318
+refused	p-debd74b970e25cb0
+refused	p-dee69714fd4cf972
+refused	p-df1146cc572a56e3
+refused	p-df357654ec3a9038
+refused	p-df42e4bac5490093
+refused	p-df55da3df0b8970c
+refused	p-df5f9f42fe1153c9
+refused	p-df6c336df4d4ccc5
+refused	p-df7f60fdd4f1d444
+refused	p-df8e808d7fe43c4f
+refused	p-df9b5dcdfc98a861
+refused	p-dfa185d634215504
+refused	p-dfb4125f3d6cae12
+refused	p-dfdb40807d49ef1e
+refused	p-dfe41b1634e41be8
+refused	p-dff422146a1d1f80
+refused	p-dff744163ed45010
+refused	p-dffa4e808d231173
+refused	p-e0004879ecb998e0
+refused	p-e0106a7f28bd3a37
+refused	p-e015eade72005d3f
+refused	p-e01e6155148262a6
+refused	p-e0301eaec7f06f81
+refused	p-e031376614b7538a
+refused	p-e04566237b31769a
+refused	p-e0568fa6d16a0a4a
+refused	p-e079a9c65203bac3
+refused	p-e0bc221f04e7324d
+refused	p-e0bd3cbba8c99aaa
+refused	p-e0bf9290bc322d6f
+refused	p-e0cbfd9c3012326b
+refused	p-e0cc2d7aa69e6ad9
+refused	p-e0d0c29f8ae6cb3b
+refused	p-e0e020f7ab85991a
+refused	p-e0e5fa15efdc3c05
+refused	p-e0e63921ff96d152
+refused	p-e10717459ef8b565
+refused	p-e109725a4cdad16d
+refused	p-e10c509445a70ccb
+refused	p-e11f47c460f62412
+refused	p-e12a5188cbe08761
+refused	p-e131c97ee3d12248
+refused	p-e153335fd3b06f9b
+refused	p-e15b64fb80460483
+refused	p-e185c9936888e2f0
+refused	p-e19c4dadf3c65e46
+refused	p-e19f2ca6b680b485
+refused	p-e1a1a1463b69c43b
+refused	p-e1b93a8ea038d836
+refused	p-e1bae249ba359f73
+refused	p-e1cbae39f815da6a
+refused	p-e1cd2d45bd6243d5
+refused	p-e1cdae785e6f3325
+refused	p-e1f558bfce197850
+refused	p-e21be63e29e3fab5
+refused	p-e226f075afbc1229
+refused	p-e2509949a2d78ad3
+refused	p-e26fbef3a60f0c2d
+refused	p-e27bbc683a246c58
+refused	p-e2a718d98461b001
+refused	p-e2a81ca24f3fb7c6
+refused	p-e2c0728de33c80ad
+refused	p-e2d3f45982e0b1c3
+refused	p-e2ec98532b10b0a4
+refused	p-e32e9c5c163ee22e
+refused	p-e32f35a016a35e98
+refused	p-e33acbc90cc2fdf3
+refused	p-e34ec2bc43b022a1
+refused	p-e353938867727625
+refused	p-e3680c363b51d517
+refused	p-e37e8d28496d49f1
+refused	p-e391da2e0488db61
+refused	p-e3952b282484e2a5
+refused	p-e3a519c23d90e8eb
+refused	p-e3a6c048b03f23bf
+refused	p-e3b0c44298fc1c14
+refused	p-e3cb8b5e47daa037
+refused	p-e3dd7bd16255d77e
+refused	p-e3e85506f4838cc9
+refused	p-e3f09cb85959ecc2
+refused	p-e3f8c8bb5905aa94
+refused	p-e40ebd2ca5cf4596
+refused	p-e434fbcff8b59790
+refused	p-e4386f55c7287595
+refused	p-e44737de2914a88a
+refused	p-e472a449be985616
+refused	p-e4925e0fd4313ad9
+refused	p-e49e340dd7f4300e
+refused	p-e4e95f52ad813f5a
+refused	p-e4ef8a150a4bde62
+refused	p-e5195dd14dd524c8
+refused	p-e54667d3d3586dcc
+refused	p-e5907dcb16a62831
+refused	p-e5ad5a14751d7133
+refused	p-e5c829f56c7a2485
+refused	p-e5cf51eab133820a
+refused	p-e5ebed01643e5b17
+refused	p-e5ecffc62277ab2a
+refused	p-e60598428f0f6296
+refused	p-e61950731044ce68
+refused	p-e61a7381d508af21
+refused	p-e627e5b3599e3239
+refused	p-e6296df812f815fb
+refused	p-e63bbc6d5096b102
+refused	p-e6453f1f8767b928
+refused	p-e649379d8d2bc68d
+refused	p-e67efeb10c1c00d9
+refused	p-e6916e28b82e37da
+refused	p-e6ba69eaec5bbcd0
+refused	p-e6cee778b959af9f
+refused	p-e718b5d4bc8224b1
+refused	p-e72a6a9b43350fd3
+refused	p-e7377d5916c1149d
+refused	p-e744d05f02ab523e
+refused	p-e76921adc2dad0f4
+refused	p-e77b3f88a6a587e8
+refused	p-e77f0ae17f20b627
+refused	p-e77fbcd6a6376d41
+refused	p-e780d136d25ecb59
+refused	p-e79c39816da09cba
+refused	p-e7aa7a5b3d7efeec
+refused	p-e7af0ca96958e8d6
+refused	p-e7cdcd1c5367a4d8
+refused	p-e7e1b5c819674ecb
+refused	p-e7f2c45a39fcc20c
+refused	p-e7f7003967209bd8
+refused	p-e816a3578e4c0fda
+refused	p-e8203fb3bf6c2ad8
+refused	p-e841793429690113
+refused	p-e85126f2d6611df8
+refused	p-e854d7352102bdb2
+refused	p-e8763bd027083926
+refused	p-e87b0abb1e5c37b4
+refused	p-e8823e60ec82fed3
+refused	p-e883571b7d7b9e5c
+refused	p-e88be7bf8e35470a
+refused	p-e890b193560f89c5
+refused	p-e89ac6ce8dac6108
+refused	p-e8d6e1d7dca61721
+refused	p-e8da8cf5c89c62e8
+refused	p-e8e654c602f78ddf
+refused	p-e8f0e1d7abb01145
+refused	p-e8f3ea20f965bef4
+refused	p-e8f4ecaa1307ef85
+refused	p-e919c5d1aa57cfa0
+refused	p-e939ae5befbafc1c
+refused	p-e9461124a9b30d27
+refused	p-e9478aeb4beac7bb
+refused	p-e9480142ddd0cb90
+refused	p-e958348cb6b4e85a
+refused	p-e9636a66dcd71888
+refused	p-e97f7fb50f90180c
+refused	p-e9869ab28e502d4b
+refused	p-e99da8bbf763fc52
+refused	p-e9bf624d0a55800a
+refused	p-e9e7170401c5268c
+refused	p-e9ed52ba16baec26
+refused	p-ea21f1e450d427c1
+refused	p-ea2db6c79af9162b
+refused	p-ea3139ff52fccbad
+refused	p-ea416ba0b4547261
+refused	p-ea4627f0961e8518
+refused	p-ea7e8bbe6e486492
+refused	p-ea8617b44fa51359
+refused	p-eab187618a4212ec
+refused	p-eabc35f8766cc8d5
+refused	p-eabd6e5b7304de2e
+refused	p-eac605c0f28c7e56
+refused	p-ead061074d2bd7eb
+refused	p-eadf42b678f06d62
+refused	p-eb1b7e2b5420ea17
+refused	p-eb20c863bf81b740
+refused	p-eb2f92aef784934b
+refused	p-eb41e4feb8e6d7e0
+refused	p-eb5db0b29f1d47ca
+refused	p-eb60f093d4b36c53
+refused	p-eb74d710bb035386
+refused	p-eb84fbd89f6a9a15
+refused	p-eb9229b65acc5bb1
+refused	p-eba9faa01e8485ad
+refused	p-ebb233bcfd1a0a8d
+refused	p-ebbc4c6e245b1336
+refused	p-ebd0144793bf66c7
+refused	p-ebdf7663ea44ca35
+refused	p-ebe5f8340a0b4605
+refused	p-ec181fd27f5f3964
+refused	p-ec421918ed4ba09b
+refused	p-ec4f6ccb61b174a1
+refused	p-ec5ded0bb008a62b
+refused	p-ec5ee8a658e26663
+refused	p-ec6609489b641888
+refused	p-ec80325dc30d7a74
+refused	p-ec94120f67acb493
+refused	p-eca977e7578ac92a
+refused	p-ecab25788a676847
+refused	p-ecb18ff6a34711a7
+refused	p-ecb254807289c46d
+refused	p-ecc5ac6eeb8b1098
+refused	p-ecd95bb4e0c559b4
+refused	p-ece474f9fc00f5c7
+refused	p-ece5692b8021bb4b
+refused	p-ed043a867fff9591
+refused	p-ed164f484d0da171
+refused	p-ed1e803cd0d58df6
+refused	p-ed254c09dc9e0cd4
+refused	p-ed2a5a432e7f6e00
+refused	p-ed42735389894c36
+refused	p-ed7d79b6f40c1d18
+refused	p-ed822bd470637917
+refused	p-ed85e85ae3a716b7
+refused	p-ed88ee785a600169
+refused	p-ed905fef3427130b
+refused	p-edae8246af556257
+refused	p-edd09eef4419562c
+refused	p-ee13864efe1b56c2
+refused	p-ee32af651a677158
+refused	p-ee35acf3e4ad120c
+refused	p-ee3db1e0f5632dbb
+refused	p-ee3e1230edd7f09e
+refused	p-ee4b0a3906bbd432
+refused	p-ee6f400c58d22229
+refused	p-ee785f20705d44aa
+refused	p-ee83c394274ba1cb
+refused	p-ee896fc735b34ed3
+refused	p-ee8cbed789e72ca1
+refused	p-ee915802df2bdb88
+refused	p-eeb36ffbd8b53503
+refused	p-eeb96995b7ff8fe3
+refused	p-eebd0a9329027eb2
+refused	p-eee30b88b8293e94
+refused	p-eeede7dcaf4bc54b
+refused	p-eef4ff727b46cc47
+refused	p-eef53a97cfcded3e
+refused	p-ef10aac31a6db364
+refused	p-ef1e8cc1e48c7dfe
+refused	p-ef2471b442fb43f4
+refused	p-ef252e6039a9efdd
+refused	p-ef526ad48abd194a
+refused	p-ef7b0090636a44ce
+refused	p-ef8a51ce55acbbbb
+refused	p-ef9016db90a30aa5
+refused	p-efc6f74c1a9e08d5
+refused	p-efc75dabe6e2aaf5
+refused	p-efce0b5432452d4c
+refused	p-efd69f357b81a6b8
+refused	p-eff641f341268533
+refused	p-f01507aa927db4a7
+refused	p-f0153d213049ccbe
+refused	p-f0167501cfc03922
+refused	p-f0176195f62cb2e3
+refused	p-f03a80b37c58f0fd
+refused	p-f03d229968138e16
+refused	p-f04b4a4160384311
+refused	p-f04b6dce042c3da8
+refused	p-f04c258a47072f22
+refused	p-f056e2cf57088c22
+refused	p-f0840000e64efd01
+refused	p-f08852861799c341
+refused	p-f0a8b1d46d9096fd
+refused	p-f0dd329440498d52
+refused	p-f0f5e769e80b436d
+refused	p-f10639e3a79df2fa
+refused	p-f1069c64a95528e8
+refused	p-f1098b16f9799feb
+refused	p-f12c6939f132ea13
+refused	p-f12f99c45ac2ef0a
+refused	p-f145d45a85a01791
+refused	p-f1481f8cca5f5914
+refused	p-f1518bb66a737860
+refused	p-f1570bd2fc68bd1d
+refused	p-f19cbf80b1a39192
+refused	p-f1ad02cd831e18d3
+refused	p-f1b596d02391dec3
+refused	p-f1b76e4e1ffe08e5
+refused	p-f1bf65d0241d256e
+refused	p-f1d2d32d3a861b6a
+refused	p-f1e44b8ead46c64d
+refused	p-f1e77c17ba771695
+refused	p-f1f418bbc1433986
+refused	p-f1ff5bc792254d0b
+refused	p-f215fc105f5ccfad
+refused	p-f22fcc15f0058db6
+refused	p-f23c3d9c48d264f9
+refused	p-f24fb5b8635ff040
+refused	p-f2757faf66e20508
+refused	p-f27e5411c7498070
+refused	p-f2809c76834e8c87
+refused	p-f2938fc40fe3844c
+refused	p-f296e2948bea65fa
+refused	p-f29c1bdbf81ffa62
+refused	p-f2a61f8e929a1705
+refused	p-f2b0878106d28da8
+refused	p-f2ca724988b62193
+refused	p-f2caa1206f249709
+refused	p-f2d30cd353a95109
+refused	p-f2dbf14489f2da24
+refused	p-f30830ce1fb5019d
+refused	p-f341d7d0314dad8f
+refused	p-f35968ff0e094ee7
+refused	p-f37973ec06f8b3b2
+refused	p-f3ba2b8b8295bae3
+refused	p-f3da7fb62221df95
+refused	p-f4035359cd549103
+refused	p-f43a0c2769ce9e10
+refused	p-f43bb56ac25efdbd
+refused	p-f444ece97b30d2ce
+refused	p-f45b39e01546755e
+refused	p-f47f1ba45c0ff454
+refused	p-f48d3b38a9b2a73b
+refused	p-f49655e89ab3d8de
+refused	p-f4996c86dda8ddf0
+refused	p-f49c674d8fecaed7
+refused	p-f49cb3638f5d07f2
+refused	p-f4a9eb0c2773da35
+refused	p-f4b513a4407045dd
+refused	p-f4b9253a3ce34fec
+refused	p-f4d4a1a902300f46
+refused	p-f4d5d150e5feb6eb
+refused	p-f51013edefcd4873
+refused	p-f51ad77b132eb10f
+refused	p-f52519858791215e
+refused	p-f52f6ab5159eb20f
+refused	p-f53f104acf76b309
+refused	p-f5453433c3714361
+refused	p-f54c5df4cd14f264
+refused	p-f5579f3650db6881
+refused	p-f55df283446e94c9
+refused	p-f562f412d4e65dd3
+refused	p-f567afa607d49311
+refused	p-f5a21a2965259d7e
+refused	p-f5a88843181f5228
+refused	p-f5c10d9d38520833
+refused	p-f5c70d0ec7897928
+refused	p-f5cc0c36056fd79e
+refused	p-f5de9a75fef1b643
+refused	p-f5e387ffd11c2003
+refused	p-f5e8e4454d4f726a
+refused	p-f5ea7470e694a486
+refused	p-f601b613ec953302
+refused	p-f60b40cf99ba1d58
+refused	p-f61854bcbb46c019
+refused	p-f61a0c121321185c
+refused	p-f62fb62dae5958e9
+refused	p-f6581a5174f6c7f6
+refused	p-f668d4178050ce28
+refused	p-f66df635426f0242
+refused	p-f67ec60c68418264
+refused	p-f6817ba5c589be6f
+refused	p-f6a31a3a67719b82
+refused	p-f6a9af38ef5ea5b3
+refused	p-f6a9e7f1df6d5b78
+refused	p-f6acbc08db65298c
+refused	p-f6d07c7da6dd8600
+refused	p-f6d987cc8d78a0c4
+refused	p-f713056bac436e60
+refused	p-f714dd4b9be85f69
+refused	p-f722113b9dd14625
+refused	p-f73f8251a625de5f
+refused	p-f7451c4c948eac4d
+refused	p-f7792da175caff1a
+refused	p-f77c2b2479183441
+refused	p-f78c67ecdebb9e9e
+refused	p-f7a229726a3105ae
+refused	p-f7ae36a50e2e3c9a
+refused	p-f7b2693e9ff1f048
+refused	p-f7be850255602433
+refused	p-f7cfa02ae3eda4a2
+refused	p-f7d28c09844dc367
+refused	p-f7d3935218c36662
+refused	p-f7d7a1b7c68327d9
+refused	p-f7dc1a24d7f10f68
+refused	p-f7f017e18a1c0383
+refused	p-f7f37792c46a3ee3
+refused	p-f7f39b184c34f3cc
+refused	p-f7f4aa6a7ed824e6
+refused	p-f800b4a8e88cb35e
+refused	p-f80fd4c9351d5935
+refused	p-f817cade902da3ee
+refused	p-f823c3cdf0a595ec
+refused	p-f8335f924853bf88
+refused	p-f862a023d1d330e8
+refused	p-f869a58957b62fd0
+refused	p-f86d6340953482f8
+refused	p-f879ac324b4ae560
+refused	p-f880f16fb88c140f
+refused	p-f8c5b56430c5be41
+refused	p-f8c80bdb2d91c04a
+refused	p-f8d0c6db0c54b8d6
+refused	p-f8e82b66aac525fb
+refused	p-f8f64a23ede6ee3c
+refused	p-f91782cb629cca3b
+refused	p-f91db77afb354918
+refused	p-f92ce5088c2cd57e
+refused	p-f92e7b5f342a8661
+refused	p-f94c8a77ee44736d
+refused	p-f972a5876d7fa045
+refused	p-f97c7ccfe6b3f587
+refused	p-f99511c535d46ab6
+refused	p-f9986926b4145bd0
+refused	p-f99a91f4fbd9d707
+refused	p-f9ac746372c86e55
+refused	p-f9b00f7795770bdb
+refused	p-f9b69069c85e61ad
+refused	p-f9cc9b83b879876e
+refused	p-f9d193557acad78a
+refused	p-f9d2665d1393bff7
+refused	p-f9e30a6c521df247
+refused	p-fa0d3e4cba3bbca6
+refused	p-fa299a2defdc55f1
+refused	p-fa410559ad35de42
+refused	p-fa6730930a685edc
+refused	p-fa698f27bef239b0
+refused	p-fa71b802299526a4
+refused	p-fa7d2da502c4a4ac
+refused	p-fa951b75d6bc7db0
+refused	p-faa03e6338b76e7b
+refused	p-fab192763134b160
+refused	p-fab2ea65105c9b4d
+refused	p-fab78cb8ce1496c0
+refused	p-fabab25ee9ce3464
+refused	p-fad66e56f381867f
+refused	p-fadd9d93cfe7dc22
+refused	p-fae6bcff8646e3a1
+refused	p-fb02be47e8e64110
+refused	p-fb10dd9af34081b8
+refused	p-fb27f8d24818a6fb
+refused	p-fb489df580e7a714
+refused	p-fb601b1d5048ac43
+refused	p-fb74b57daf14e4c3
+refused	p-fb75fe98d0ee0833
+refused	p-fb76b60d54060d96
+refused	p-fb7ab1338b58bd08
+refused	p-fb7f846ec6feb226
+refused	p-fb8ad0c64adca5a9
+refused	p-fb9c8c2d91922316
+refused	p-fba1cc6164e337ce
+refused	p-fbba8f480adb88b6
+refused	p-fbcbf9b394f5ade7
+refused	p-fbf3f2f79e2e31e5
+refused	p-fbf7d7da44701e59
+refused	p-fc10e907715d1ad3
+refused	p-fc16a87173dcdf31
+refused	p-fc214665a7410054
+refused	p-fc46f5fd504267c8
+refused	p-fc4a250256a383e1
+refused	p-fc4fff6f8a9ead56
+refused	p-fc5bad65aba3a71c
+refused	p-fc8c32d3c4b006de
+refused	p-fc90f67502ef7a8c
+refused	p-fc940e83744a09f1
+refused	p-fcb7d2348522571d
+refused	p-fcb8ec9ede050703
+refused	p-fccaca3a13105c5d
+refused	p-fcd104e794757524
+refused	p-fcd9e8e0ca82d7f4
+refused	p-fcf977dd48e1c9b2
+refused	p-fd25acf89de4bf1d
+refused	p-fd27ee11fadbe4e6
+refused	p-fd477d8a8799352b
+refused	p-fd6c36f5d9067759
+refused	p-fd72a68b6b6985a6
+refused	p-fd99919ee0ae9be0
+refused	p-fd9c2226e2918024
+refused	p-fd9c59d79f4450b0
+refused	p-fdadc49aabe6d821
+refused	p-fdb4f074840c6f70
+refused	p-fdd1a54cfe648d03
+refused	p-fde9be084b6890f3
+refused	p-fdf0467a6a0d26f1
+refused	p-fdf831164ff2511f
+refused	p-fdff858109e4ecbd
+refused	p-fe166e1c57c0253e
+refused	p-fe277914829d21de
+refused	p-fe32edec23c93f9d
+refused	p-fe367f409f57e286
+refused	p-fe3f9edc0b44bdeb
+refused	p-fe53e50d7e5f7725
+refused	p-fe5fa15e999c3678
+refused	p-fe6bf19667e1cf0d
+refused	p-fe80248f3ed744b4
+refused	p-fe969e9002dd7f0a
+refused	p-fedaa78d0895909b
+refused	p-fef64feeb43dc632
+refused	p-fef93d078898d389
+refused	p-ff07afa21ce4191a
+refused	p-ff0e03513c25847f
+refused	p-ff2925957e49dedc
+refused	p-ff45793c5758ac00
+refused	p-ff50c7cbd37cb6a8
+refused	p-ff6b842b5f74bf0b
+refused	p-ff704920a7a03b81
+refused	p-ff72a8f78d8be7e5
+refused	p-ff83fc919d42ea15
+refused	p-ff854ff94c28937b
+refused	p-ff8cd5d7cc611ab8
+refused	p-ff958d71d68f405a
+refused	p-ffa22e185f5df371
+refused	p-ffb7d6103ea3af13
+refused	p-ffbb57d1679435a8
+refused	p-ffc2e63c36e32d44
+refused	p-ffecc39c49799082
+refused	p-ffef626b2b996c9b
+refused	p-fff5859c4e0cbae6
+refused	p-fffef15881a6dfcb
+refused	tests/doc/sample/shapes.kl --target klausscpu-linux
+refused	tests/doc/sample/shapes.kl --target klausscpu-none
+refused	tests/doc/sample/shapes.kl --target x86_64-linux
+refused	tests/fail/assoc_bound_default_owner.kl --target x86_64-linux
+refused	tests/fail/assoc_bound_default_self.kl --target x86_64-linux
+refused	tests/fail/at_guard_read_only.kl --target x86_64-linux
+refused	tests/fail/at_pattern_errors.kl --target x86_64-linux
+refused	tests/fail/atomic_errors.kl --target x86_64-linux
+refused	tests/fail/atomic_order_errors.kl --target x86_64-linux
+refused	tests/fail/atomic_own_ordering/main.kl --target x86_64-linux
+refused	tests/fail/autodrop_forget.kl --target x86_64-linux
+refused	tests/fail/bad_main.kl --target x86_64-linux
+refused	tests/fail/bound_note_span.kl --target x86_64-linux
+refused	tests/fail/box_errors.kl --target x86_64-linux
+refused	tests/fail/broken_item.kl --target x86_64-linux
+refused	tests/fail/bytes_str.kl --target x86_64-linux
+refused	tests/fail/closures_body.kl --target x86_64-linux
+refused	tests/fail/closures_calls.kl --target x86_64-linux
+refused	tests/fail/closures_capture.kl --target x86_64-linux
+refused	tests/fail/closures_coerce.kl --target x86_64-linux
+refused	tests/fail/closures_helps.kl --target x86_64-linux
+refused	tests/fail/closures_infer.kl --target x86_64-linux
+refused	tests/fail/closures_kinds_writes.kl --target x86_64-linux
+refused	tests/fail/closures_lib.kl --target x86_64-linux
+refused	tests/fail/closures_lib_args.kl --target x86_64-linux
+refused	tests/fail/closures_option.kl --target x86_64-linux
+refused	tests/fail/closures_params.kl --target x86_64-linux
+refused	tests/fail/closures_recursion.kl --target x86_64-linux
+refused	tests/fail/closures_result.kl --target x86_64-linux
+refused	tests/fail/closures_sort.kl --target x86_64-linux
+refused	tests/fail/closures_syntax.kl --target x86_64-linux
+refused	tests/fail/closures_values.kl --target x86_64-linux
+refused	tests/fail/closures_view_kind.kl --target x86_64-linux
+refused	tests/fail/closures_views.kl --target x86_64-linux
+refused	tests/fail/collect_fail.kl --target x86_64-linux
+refused	tests/fail/collect_hidden_fail.kl --target x86_64-linux
+refused	tests/fail/collect_impls_fail.kl --target x86_64-linux
+refused	tests/fail/const_errors.kl --target x86_64-linux
+refused	tests/fail/const_syntax_errors.kl --target x86_64-linux
+refused	tests/fail/control_errors.kl --target x86_64-linux
+refused	tests/fail/cpu_errors.kl --target x86_64-linux
+refused	tests/fail/cpu_linux.kl --target klausscpu-linux
+refused	tests/fail/cpu_syscall_baremetal.kl --target klausscpu-none
+refused	tests/fail/cpu_tlb_linux.kl --target klausscpu-linux
+refused	tests/fail/crit_dead.kl --target x86_64-linux
+refused	tests/fail/defer_errors.kl --target x86_64-linux
+refused	tests/fail/dyn_c.kl --target x86_64-linux
+refused	tests/fail/dyn_callonly.kl --target x86_64-linux
+refused	tests/fail/dyn_clone_fail.kl --target x86_64-linux
+refused	tests/fail/dyn_closures.kl --target x86_64-linux
+refused	tests/fail/dyn_closures_calls.kl --target x86_64-linux
+refused	tests/fail/dyn_closures_global.kl --target x86_64-linux
+refused	tests/fail/dyn_coerce.kl --target x86_64-linux
+refused	tests/fail/dyn_generic.kl --target x86_64-linux
+refused	tests/fail/dyn_generic_keep.kl --target x86_64-linux
+refused	tests/fail/dyn_handlers_box.kl --target x86_64-linux
+refused	tests/fail/dyn_handlers_fail.kl --target x86_64-linux
+refused	tests/fail/dyn_impls.kl --target x86_64-linux
+refused	tests/fail/dyn_methods_fail.kl --target x86_64-linux
+refused	tests/fail/dyn_notes.kl --target x86_64-linux
+refused	tests/fail/dyn_ops.kl --target x86_64-linux
+refused	tests/fail/dyn_receivers.kl --target x86_64-linux
+refused	tests/fail/dyn_safety.kl --target x86_64-linux
+refused	tests/fail/dyn_syntax.kl --target x86_64-linux
+refused	tests/fail/dyn_tuple_names.kl --target x86_64-linux
+refused	tests/fail/dyn_types.kl --target x86_64-linux
+refused	tests/fail/enum_errors.kl --target x86_64-linux
+refused	tests/fail/equality_errors.kl --target x86_64-linux
+refused	tests/fail/every_errors.kl --target x86_64-linux
+refused	tests/fail/exhaustiveness.kl --target x86_64-linux
+refused	tests/fail/ffi_builtin_in_module/main.kl --target x86_64-linux
+refused	tests/fail/ffi_builtin_names.kl --target x86_64-linux
+refused	tests/fail/ffi_calls.kl --target x86_64-linux
+refused	tests/fail/ffi_clash_in_library.kl --target x86_64-linux
+refused	tests/fail/ffi_const_result.kl --target x86_64-linux
+refused	tests/fail/ffi_dup_names/main.kl --target x86_64-linux
+refused	tests/fail/ffi_export_libc.kl --target x86_64-linux
+refused	tests/fail/ffi_globals_errors/main.kl --target x86_64-linux
+refused	tests/fail/ffi_handler_c.kl --target x86_64-linux
+refused	tests/fail/ffi_names.kl --target x86_64-linux
+refused	tests/fail/ffi_option.kl --target x86_64-linux
+refused	tests/fail/ffi_shared_via_c.kl --target x86_64-linux
+refused	tests/fail/ffi_types.kl --target x86_64-linux
+refused	tests/fail/ffi_varargs_errors.kl --target x86_64-linux
+refused	tests/fail/ffi_varargs_syntax.kl --target x86_64-linux
+refused	tests/fail/ffi_varargs_untyped.kl --target x86_64-linux
+refused	tests/fail/ffi_variadic.kl --target x86_64-linux
+refused	tests/fail/fixes_review_self_bound.kl --target x86_64-linux
+refused	tests/fail/fixes_review_trait_fns.kl --target x86_64-linux
+refused	tests/fail/float_bad_literal_fix.kl --target x86_64-linux
+refused	tests/fail/float_const_errors.kl --target x86_64-linux
+refused	tests/fail/float_errors.kl --target x86_64-linux
+refused	tests/fail/float_export_libm.kl --target x86_64-linux
+refused	tests/fail/float_extern_libm.kl --target x86_64-linux
+refused	tests/fail/float_syntax.kl --target x86_64-linux
+refused	tests/fail/fn_value_errors.kl --target x86_64-linux
+refused	tests/fail/format_handler.kl --target x86_64-linux
+refused	tests/fail/free_views.kl --target x86_64-linux
+refused	tests/fail/from_int_clash.kl --target x86_64-linux
+refused	tests/fail/function_errors.kl --target x86_64-linux
+refused	tests/fail/generics_bounds.kl --target x86_64-linux
+refused	tests/fail/generics_c_names.kl --target x86_64-linux
+refused	tests/fail/generics_decl.kl --target x86_64-linux
+refused	tests/fail/generics_infer.kl --target x86_64-linux
+refused	tests/fail/generics_messages.kl --target x86_64-linux
+refused	tests/fail/generics_private/main.kl --target x86_64-linux
+refused	tests/fail/generics_recursion.kl --target x86_64-linux
+refused	tests/fail/generics_syntax.kl --target x86_64-linux
+refused	tests/fail/generics_t_rules.kl --target x86_64-linux
+refused	tests/fail/global_errors.kl --target x86_64-linux
+refused	tests/fail/gtraits_append_read_only.kl --target x86_64-linux
+refused	tests/fail/gtraits_calls.kl --target x86_64-linux
+refused	tests/fail/gtraits_const_panic.kl --target x86_64-linux
+refused	tests/fail/gtraits_convert_fail.kl --target x86_64-linux
+refused	tests/fail/gtraits_decl.kl --target x86_64-linux
+refused	tests/fail/gtraits_drop_explicit.kl --target x86_64-linux
+refused	tests/fail/gtraits_impl_bound_self_proj.kl --target x86_64-linux
+refused	tests/fail/gtraits_index_nested.kl --target x86_64-linux
+refused	tests/fail/gtraits_into_help.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_derive.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_fail.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_hidden/main.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_into_iter_views.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_names.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_orphan.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_review_tools.kl --target x86_64-linux
+refused	tests/fail/gtraits_iter_stricter.kl --target x86_64-linux
+refused	tests/fail/gtraits_nits.kl --target x86_64-linux
+refused	tests/fail/gtraits_ops_fail.kl --target x86_64-linux
+refused	tests/fail/gtraits_own_ops/main.kl --target x86_64-linux
+refused	tests/fail/gtraits_own_ops_unused/main.kl --target x86_64-linux
+refused	tests/fail/gtraits_recursion_fewer.kl --target x86_64-linux
+refused	tests/fail/gtraits_recursion_provided.kl --target x86_64-linux
+refused	tests/fail/gtraits_syntax.kl --target x86_64-linux
+refused	tests/fail/gtraits_views.kl --target x86_64-linux
+refused	tests/fail/gtraits_where_own.kl --target x86_64-linux
+refused	tests/fail/gtraits_where_own_assume.kl --target x86_64-linux
+refused	tests/fail/gtraits_where_stricter_more.kl --target x86_64-linux
+refused	tests/fail/guard_cover.kl --target x86_64-linux
+refused	tests/fail/hashmap_str_key.kl --target x86_64-linux
+refused	tests/fail/hashmap_view_key.kl --target x86_64-linux
+refused	tests/fail/heap_errors.kl --target x86_64-linux
+refused	tests/fail/hw_access_errors.kl --target x86_64-linux
+refused	tests/fail/hw_decl_errors.kl --target x86_64-linux
+refused	tests/fail/hw_linux_whitelist.kl --target klausscpu-linux
+refused	tests/fail/hw_missing_semi.kl --target x86_64-linux
+refused	tests/fail/hw_name_errors.kl --target x86_64-linux
+refused	tests/fail/hw_no_cascade.kl --target klausscpu-linux
+refused	tests/fail/hw_rmw_errors.kl --target x86_64-linux
+refused	tests/fail/hw_syntax_errors.kl --target x86_64-linux
+refused	tests/fail/hw_trigger_errors.kl --target x86_64-linux
+refused	tests/fail/hw_value_errors.kl --target x86_64-linux
+refused	tests/fail/immutable_assign.kl --target x86_64-linux
+refused	tests/fail/index_errors.kl --target x86_64-linux
+refused	tests/fail/irq_call_errors.kl --target klausscpu-none
+refused	tests/fail/irq_globals.kl --target x86_64-linux
+refused	tests/fail/irq_heap.kl --target klausscpu-none
+refused	tests/fail/irq_linux.kl --target klausscpu-linux
+refused	tests/fail/irq_sources.kl --target klausscpu-none
+refused	tests/fail/irq_x86.kl --target x86_64-linux
+refused	tests/fail/layout_errors.kl --target x86_64-linux
+refused	tests/fail/lexer_errors.kl --target x86_64-linux
+refused	tests/fail/lexer_escape_utf8.kl --target x86_64-linux
+refused	tests/fail/lib_baremetal.kl --target klausscpu-none --lib
+refused	tests/fail/lib_every.kl --target x86_64-linux --lib
+refused	tests/fail/lib_main.kl --target x86_64-linux --lib
+refused	tests/fail/library_clash.kl --target x86_64-linux
+refused	tests/fail/lifetimes_not_yet.kl --target x86_64-linux
+refused	tests/fail/lifetimes_projection_name_it_j8.kl --target x86_64-linux
+refused	tests/fail/lifetimes_static_bound_s15.kl --target x86_64-linux
+refused	tests/fail/lifetimes_static_bound_t08.kl --target x86_64-linux
+refused	tests/fail/lifetimes_syntax.kl --target x86_64-linux
+refused	tests/fail/lifetimes_trait_box_static_tb1.kl --target x86_64-linux
+refused	tests/fail/lifetimes_trait_box_static_tb2.kl --target x86_64-linux
+refused	tests/fail/lifetimes_trait_box_static_tb4.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_count_once.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_e01_w04_elided.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_e04_ctor_two_candidates.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_e06_self_ctor.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_e07_wrong_count.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_e08_field_elided.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_storage.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_unused.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_x01_three.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_x02_decl_bound.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_x03_w21_view_of_view_struct.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_x04_impl_repeat.kl --target x86_64-linux
+refused	tests/fail/lifetimes_two_x05_assoc_iter.kl --target x86_64-linux
+refused	tests/fail/link_section.kl --target x86_64-linux
+refused	tests/fail/linux_lib_methods.kl --target klausscpu-linux
+refused	tests/fail/literal_range.kl --target x86_64-linux
+refused	tests/fail/loop_errors.kl --target x86_64-linux
+refused	tests/fail/lt1p_br_p30_take_array_of_view_struct.kl --target x86_64-linux
+refused	tests/fail/lt1p_br_p31_take_box_view_struct.kl --target x86_64-linux
+refused	tests/fail/lt1p_br_p32_take_array_of_ptr_view_struct.kl --target x86_64-linux
+refused	tests/fail/lt1p_br_p33_take_array_of_writable_view_struct.kl --target x86_64-linux
+refused	tests/fail/lt1p_br_p34_take_array_of_closure_vs.kl --target x86_64-linux
+refused	tests/fail/lt1p_c06_ptr_to_writable_view.kl --target x86_64-linux
+refused	tests/fail/lt1p_v10_nested_f8_param.kl --target x86_64-linux
+refused	tests/fail/lt1pc_br_l02_ld723_written_option.kl --target x86_64-linux
+refused	tests/fail/lt2_c01_peek_view_of_view.kl --target x86_64-linux
+refused	tests/fail/lt2_c09_max_refs.kl --target x86_64-linux
+refused	tests/fail/lt2_c11_static_item_binding.kl --target x86_64-linux
+refused	tests/fail/lt2_c12_writable_id.kl --target x86_64-linux
+refused	tests/fail/lt2_c15_extend_copied.kl --target x86_64-linux
+refused	tests/fail/lt2_c17_chain_into_iter_strs.kl --target x86_64-linux
+refused	tests/fail/lt2_c18_iter_mut_viewstructs.kl --target x86_64-linux
+refused	tests/fail/lt2_f_b01_user_impl_for_iter.kl --target x86_64-linux
+refused	tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl --target x86_64-linux
+refused	tests/fail/lt2_f_b03_user_impl_iter_outparam.kl --target x86_64-linux
+refused	tests/fail/lt2_f_b05_user_impl_iter_store_self.kl --target x86_64-linux
+refused	tests/fail/lt2_f_cp1.kl --target x86_64-linux
+refused	tests/fail/lt2_f_dyn_coerce.kl --target x86_64-linux
+refused	tests/fail/lt2_f_h01_override_provided_zip.kl --target x86_64-linux
+refused	tests/fail/lt2_f_im1.kl --target x86_64-linux
+refused	tests/fail/lt2_f_im2.kl --target x86_64-linux
+refused	tests/fail/lt2_f_lv1.kl --target x86_64-linux
+refused	tests/fail/lt2_f_o01_dyn_coerce.kl --target x86_64-linux
+refused	tests/fail/lt2_f_orphan4.kl --target x86_64-linux
+refused	tests/fail/lt2_f_orphan5.kl --target x86_64-linux
+refused	tests/fail/lt2_f_orphan9.kl --target x86_64-linux
+refused	tests/fail/lt2_f_r6a.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v01_default_method.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v02_blanket_iter_rest.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v03_blanket_prog_viewstruct.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v04_blanket_iterator.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v05_dyn_prog_trait.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v06_fn_value.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v09_ufcs_type_path.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v11_itermut_prog_impl.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v12_drop_impl_iter.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v13_recv_through_ptr.kl --target x86_64-linux
+refused	tests/fail/lt2_f_v14_str_iter_ownrs.kl --target x86_64-linux
+refused	tests/fail/lt2_s12_writable_dup.kl --target x86_64-linux
+refused	tests/fail/lt2_s14_item_outlives_source.kl --target x86_64-linux
+refused	tests/fail/lt2_s18_static_binding.kl --target x86_64-linux
+refused	tests/fail/lt2_s26_any_push_capture.kl --target x86_64-linux
+refused	tests/fail/lt2_s28_partition_strs.kl --target x86_64-linux
+refused	tests/fail/lt2_s30_pretyped_pred.kl --target x86_64-linux
+refused	tests/fail/lt2_s31_collect_option_strs.kl --target x86_64-linux
+refused	tests/fail/lt2_s32_collect_option_strs_global.kl --target x86_64-linux
+refused	tests/fail/lt2u_b03_core03_collect_partition_strs.kl --target x86_64-linux
+refused	tests/fail/lt2u_c02_sort_refs.kl --target x86_64-linux
+refused	tests/fail/lt2u_c04_map_to_view.kl --target x86_64-linux
+refused	tests/fail/lt2u_c04_pva_with_view_closure.kl --target x86_64-linux
+refused	tests/fail/lt2u_c05_bound_arg_str.kl --target x86_64-linux
+refused	tests/fail/lt2u_c08_fn_value_of_put.kl --target x86_64-linux
+refused	tests/fail/lt2u_c15_into_iter_view_structs.kl --target x86_64-linux
+refused	tests/fail/lt2u_e_s01_two_writable_results.kl --target x86_64-linux
+refused	tests/fail/lt2u_e_s02_read_while_writable.kl --target x86_64-linux
+refused	tests/fail/lt2u_e_s03_pick_both.kl --target x86_64-linux
+refused	tests/fail/lt2u_e_s04_put_writable.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_q01_dyn_field_push.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_q02_dyn_field_push_written.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_t11_tree_dyn.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_t12_enum_cons.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr2_d17c_dyn17_marked.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr2_d18c_dyn18_marked.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr2_s16_option_marked_note.kl --target x86_64-linux
+refused	tests/fail/lt2u_g06_default_targ_str.kl --target x86_64-linux
+refused	tests/fail/lt2u_g07_bound_arg_str.kl --target x86_64-linux
+refused	tests/fail/lt2u_r1_d03_drop_fnptr_keep.kl --target x86_64-linux
+refused	tests/fail/lt2u_r1_e01_eq_fnptr_keep.kl --target x86_64-linux
+refused	tests/fail/lt2u_r1_e02_print_fnptr_keep.kl --target x86_64-linux
+refused	tests/fail/lt2u_r1_k02_formlive_leak_dyn.kl --target x86_64-linux
+refused	tests/fail/lt2u_r1_k03_formlive_dyn_keep.kl --target x86_64-linux
+refused	tests/fail/lt2w_c02_collect_mut.kl --target x86_64-linux
+refused	tests/fail/lt2w_c03_partition_mut.kl --target x86_64-linux
+refused	tests/fail/lt2w_c04_rev.kl --target x86_64-linux
+refused	tests/fail/lt2w_c05_max.kl --target x86_64-linux
+refused	tests/fail/lt2w_c06_id_mut.kl --target x86_64-linux
+refused	tests/fail/lt2w_c07_prog_template_itermut.kl --target x86_64-linux
+refused	tests/fail/lt2w_c08_prog_template_adapter.kl --target x86_64-linux
+refused	tests/fail/lt2w_c09_prog_iter_disjoint.kl --target x86_64-linux
+refused	tests/fail/lt2w_c10_strs_iter_mut.kl --target x86_64-linux
+refused	tests/fail/lt2w_c11_vs_writable_elems.kl --target x86_64-linux
+refused	tests/fail/lt2w_c13_map_returns_item.kl --target x86_64-linux
+refused	tests/fail/lt2w_c15_prog_struct_itermut.kl --target x86_64-linux
+refused	tests/fail/lt2w_c17_itermut_ro_view_elems.kl --target x86_64-linux
+refused	tests/fail/lt2w_c20_peek.kl --target x86_64-linux
+refused	tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl --target x86_64-linux
+refused	tests/fail/lt2w_fr2_n08_deep_struct.kl --target x86_64-linux
+refused	tests/fail/lt2w_s01_pusher_last.kl --target x86_64-linux
+refused	tests/fail/lt2w_s10_return_local.kl --target x86_64-linux
+refused	tests/fail/lt2w_s11_twice_alias.kl --target x86_64-linux
+refused	tests/fail/lt2w_s15_sum_mut.kl --target x86_64-linux
+refused	tests/fail/lt2w_s16_copied_mut.kl --target x86_64-linux
+refused	tests/fail/lt2w_s17_strs_short.kl --target x86_64-linux
+refused	tests/fail/lt2w_s23_boxed_pusher.kl --target x86_64-linux
+refused	tests/fail/lt2x_c01_vec_of_boxes.kl --target x86_64-linux
+refused	tests/fail/lt2x_c05_dyn_str_param_lt.kl --target x86_64-linux
+refused	tests/fail/lt2x_c06_words_fn.kl --target x86_64-linux
+refused	tests/fail/lt2x_c07_underscore_param.kl --target x86_64-linux
+refused	tests/fail/lt2x_c08_marked_field.kl --target x86_64-linux
+refused	tests/fail/lt2x_c12_partition.kl --target x86_64-linux
+refused	tests/fail/lt2x_c13_trait_method_bound.kl --target x86_64-linux
+refused	tests/fail/lt2x_c15_option_result_sig.kl --target x86_64-linux
+refused	tests/fail/lt2x_c16_box_owner_of_views.kl --target x86_64-linux
+refused	tests/fail/lt2x_c19_pop.kl --target x86_64-linux
+refused	tests/fail/lt2x_fr1_g01_global_cast.kl --target x86_64-linux
+refused	tests/fail/lt2x_r02b_closure_store_into_capture.kl --target x86_64-linux
+refused	tests/fail/lt2x_r02c_closure_store_ok.kl --target x86_64-linux
+refused	tests/fail/lt2x_r03b_path_call_plus_a.kl --target x86_64-linux
+refused	tests/fail/lt2x_r07_body_plus_a.kl --target x86_64-linux
+refused	tests/fail/lt2x_r09_generic_plus_a.kl --target x86_64-linux
+refused	tests/fail/lt2x_r10_underscore_result.kl --target x86_64-linux
+refused	tests/fail/lt2x_r11_box_dyn_iterator.kl --target x86_64-linux
+refused	tests/fail/lt2x_s04_return_static_box.kl --target x86_64-linux
+refused	tests/fail/lt2x_s21_collect_elem_global.kl --target x86_64-linux
+refused	tests/fail/lt2x_s25_two_inputs_elided_static.kl --target x86_64-linux
+refused	tests/fail/lt3b_m1_coerce_bytes_map.kl --target x86_64-linux
+refused	tests/fail/lt3b_m1_coerce_copied.kl --target x86_64-linux
+refused	tests/fail/lt3b_m1_own_iter_dyn.kl --target x86_64-linux
+refused	tests/fail/lt3b_m7_name_lifetime_one.kl --target x86_64-linux
+refused	tests/fail/lt3b_m7_name_lifetime_two.kl --target x86_64-linux
+refused	tests/fail/lts_boxdyn_param_free.kl --target x86_64-linux
+refused	tests/fail/lts_boxdyn_param_none.kl --target x86_64-linux
+refused	tests/fail/lts_closure_move_free.kl --target x86_64-linux
+refused	tests/fail/lts_closure_move_none.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f13_ptr_owner_copy.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f23_callee_two_params.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f27_tuple_elem.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f28_arr.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f29_direct_push.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f31_vs_elem_direct.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f32_slice_param.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f34_one_param.kl --target x86_64-linux
+refused	tests/fail/lts_fix2_f35_box_ro.kl --target x86_64-linux
+refused	tests/fail/lts_fix_j05b.kl --target x86_64-linux
+refused	tests/fail/lts_fix_k08_for_ptr_elem_deref.kl --target x86_64-linux
+refused	tests/fail/lts_fix_k11_slice_ptr_elems.kl --target x86_64-linux
+refused	tests/fail/lts_fix_k12_slice_tuple_wv.kl --target x86_64-linux
+refused	tests/fail/lts_fix_w01_for_store_through.kl --target x86_64-linux
+refused	tests/fail/lts_fix_w02_for_store_tuple.kl --target x86_64-linux
+refused	tests/fail/lts_fu5_slice_binding_copyout.kl --target x86_64-linux
+refused	tests/fail/lts_fu5_slice_binding_deref.kl --target x86_64-linux
+refused	tests/fail/lts_fu5_slice_binding_elem.kl --target x86_64-linux
+refused	tests/fail/lts_fu5_slice_binding_letelse.kl --target x86_64-linux
+refused	tests/fail/lts_fu5_slice_binding_push.kl --target x86_64-linux
+refused	tests/fail/lts_fu7_array_copy_let.kl --target x86_64-linux
+refused	tests/fail/lts_fu7_array_part.kl --target x86_64-linux
+refused	tests/fail/lts_fu7_array_plain_owner.kl --target x86_64-linux
+refused	tests/fail/lts_fu7_box_elem.kl --target x86_64-linux
+refused	tests/fail/lts_fu7_box_field.kl --target x86_64-linux
+refused	tests/fail/lts_fu7_box_plain_owner.kl --target x86_64-linux
+refused	tests/fail/lts_fu_ro_enum_payload.kl --target x86_64-linux
+refused	tests/fail/lts_fu_ro_iflet_write.kl --target x86_64-linux
+refused	tests/fail/lts_fu_ro_let_write.kl --target x86_64-linux
+refused	tests/fail/lts_fu_ro_match_write.kl --target x86_64-linux
+refused	tests/fail/lts_fu_ro_whilelet_write.kl --target x86_64-linux
+refused	tests/fail/lts_fu_texts.kl --target x86_64-linux
+refused	tests/fail/lts_fu_uaf_ro_owner.kl --target x86_64-linux
+refused	tests/fail/lts_global_free.kl --target x86_64-linux
+refused	tests/fail/lts_global_none.kl --target x86_64-linux
+refused	tests/fail/lts_into_iter_free.kl --target x86_64-linux
+refused	tests/fail/lts_into_iter_none.kl --target x86_64-linux
+refused	tests/fail/lts_remove_elem_free.kl --target x86_64-linux
+refused	tests/fail/lts_remove_elem_none.kl --target x86_64-linux
+refused	tests/fail/lts_rev_g1_generic_impl_alias.kl --target x86_64-linux
+refused	tests/fail/lts_two_inputs_free.kl --target x86_64-linux
+refused	tests/fail/lts_two_inputs_none.kl --target x86_64-linux
+refused	tests/fail/main_result_ok_value.kl --target x86_64-linux
+refused	tests/fail/match_errors.kl --target x86_64-linux
+refused	tests/fail/match_too_complex.kl --target x86_64-linux
+refused	tests/fail/methods_calls.kl --target x86_64-linux
+refused	tests/fail/methods_decl.kl --target x86_64-linux
+refused	tests/fail/methods_private/main.kl --target x86_64-linux
+refused	tests/fail/methods_reserved.kl --target x86_64-linux
+refused	tests/fail/methods_syntax.kl --target x86_64-linux
+refused	tests/fail/methods_temporaries.kl --target x86_64-linux
+refused	tests/fail/modules_ambiguous/main.kl --target x86_64-linux
+refused	tests/fail/modules_ambiguous_old/main.kl --target x86_64-linux
+refused	tests/fail/modules_builtin_names/main.kl --target x86_64-linux
+refused	tests/fail/modules_clash/main.kl --target x86_64-linux
+refused	tests/fail/modules_cycle/main.kl --target x86_64-linux
+refused	tests/fail/modules_empty_list.kl --target x86_64-linux
+refused	tests/fail/modules_import_clash/main.kl --target x86_64-linux
+refused	tests/fail/modules_private/main.kl --target x86_64-linux
+refused	tests/fail/modules_private_type/main.kl --target x86_64-linux
+refused	tests/fail/modules_root_only/main.kl --target klausscpu-none
+refused	tests/fail/modules_same_file/main.kl --target x86_64-linux
+refused	tests/fail/modules_shared/main.kl --target x86_64-linux
+refused	tests/fail/modules_syntax.kl --target x86_64-linux
+refused	tests/fail/modules_unknown/main.kl --target x86_64-linux
+refused	tests/fail/modules_unknown_types/main.kl --target x86_64-linux
+refused	tests/fail/modules_unreadable/main.kl --target x86_64-linux
+refused	tests/fail/multiple_errors.kl --target x86_64-linux
+refused	tests/fail/nest_match_arm_deep.kl --target x86_64-linux
+refused	tests/fail/nest_pattern_deep.kl --target x86_64-linux
+refused	tests/fail/nested_alternatives.kl --target x86_64-linux
+refused	tests/fail/nested_fn.kl --target x86_64-linux
+refused	tests/fail/no_implicit_conversion.kl --target x86_64-linux
+refused	tests/fail/no_main.kl --target x86_64-linux
+refused	tests/fail/one_input.kl --target x86_64-linux
+refused	tests/fail/op_views.kl --target x86_64-linux
+refused	tests/fail/operator_errors.kl --target x86_64-linux
+refused	tests/fail/option_infer.kl --target x86_64-linux
+refused	tests/fail/option_methods.kl --target x86_64-linux
+refused	tests/fail/option_module_names/main.kl --target x86_64-linux
+refused	tests/fail/option_one_input.kl --target x86_64-linux
+refused	tests/fail/option_patterns.kl --target x86_64-linux
+refused	tests/fail/option_places.kl --target x86_64-linux
+refused	tests/fail/option_review.kl --target x86_64-linux
+refused	tests/fail/option_syntax.kl --target x86_64-linux
+refused	tests/fail/option_try.kl --target x86_64-linux
+refused	tests/fail/option_types.kl --target x86_64-linux
+refused	tests/fail/os_baremetal.kl --target klausscpu-none
+refused	tests/fail/os_file_let.kl --target x86_64-linux
+refused	tests/fail/os_misuse.kl --target x86_64-linux
+refused	tests/fail/os_runtime_names.kl --target x86_64-linux
+refused	tests/fail/owner_rules.kl --target x86_64-linux
+refused	tests/fail/packed_n_errors.kl --target x86_64-linux
+refused	tests/fail/packed_views.kl --target x86_64-linux
+refused	tests/fail/pattern_errors.kl --target x86_64-linux
+refused	tests/fail/pointer_errors.kl --target x86_64-linux
+refused	tests/fail/print_errors.kl --target x86_64-linux
+refused	tests/fail/process_baremetal.kl --target klausscpu-none
+refused	tests/fail/quick_errors.kl --target x86_64-linux
+refused	tests/fail/random_linux.kl --target klausscpu-linux
+refused	tests/fail/range_exhaustiveness.kl --target x86_64-linux
+refused	tests/fail/range_inclusive_ends.kl --target x86_64-linux
+refused	tests/fail/range_pattern_bounds.kl --target x86_64-linux
+refused	tests/fail/range_pattern_errors.kl --target x86_64-linux
+refused	tests/fail/range_value_chain.kl --target x86_64-linux
+refused	tests/fail/range_value_errors.kl --target x86_64-linux
+refused	tests/fail/range_value_open.kl --target x86_64-linux
+refused	tests/fail/range_value_shadow.kl --target x86_64-linux
+refused	tests/fail/range_value_struct.kl --target x86_64-linux
+refused	tests/fail/range_value_syntax.kl --target x86_64-linux
+refused	tests/fail/raw_eq_nested.kl --target x86_64-linux
+refused	tests/fail/raw_slices.kl --target x86_64-linux
+refused	tests/fail/readonly_dyn_errors.kl --target x86_64-linux
+refused	tests/fail/readonly_errors.kl --target x86_64-linux
+refused	tests/fail/recovery_fn_types.kl --target x86_64-linux
+refused	tests/fail/repr_args.kl --target x86_64-linux
+refused	tests/fail/rest_pattern_errors.kl --target x86_64-linux
+refused	tests/fail/rev_fail.kl --target x86_64-linux
+refused	tests/fail/rev_hidden_fail.kl --target x86_64-linux
+refused	tests/fail/review2_j2.kl --target x86_64-linux
+refused	tests/fail/review2_j3.kl --target x86_64-linux
+refused	tests/fail/review2_raw1.kl --target x86_64-linux
+refused	tests/fail/review2_raw2.kl --target x86_64-linux
+refused	tests/fail/review3_gd6.kl --target x86_64-linux
+refused	tests/fail/review_constants.kl --target x86_64-linux
+refused	tests/fail/sh2c2b_pip/main.kl --target x86_64-linux
+refused	tests/fail/shared_errors.kl --target x86_64-linux
+refused	tests/fail/size_errors.kl --target x86_64-linux
+refused	tests/fail/size_wrap.kl --target x86_64-linux
+refused	tests/fail/static_view_user.kl --target x86_64-linux
+refused	tests/fail/struct_errors.kl --target x86_64-linux
+refused	tests/fail/syntax_errors.kl --target x86_64-linux
+refused	tests/fail/test_fn_errors.kl --target x86_64-linux
+refused	tests/fail/test_roots.kl --target x86_64-linux
+refused	tests/fail/traits_bare_fn_value.kl --target x86_64-linux
+refused	tests/fail/traits_calls.kl --target x86_64-linux
+refused	tests/fail/traits_decl.kl --target x86_64-linux
+refused	tests/fail/traits_drop.kl --target x86_64-linux
+refused	tests/fail/traits_formatter.kl --target x86_64-linux
+refused	tests/fail/traits_formatter_held.kl --target x86_64-linux
+refused	tests/fail/traits_handlers.kl --target x86_64-linux
+refused	tests/fail/traits_impls.kl --target x86_64-linux
+refused	tests/fail/traits_messages.kl --target x86_64-linux
+refused	tests/fail/traits_orphan/main.kl --target x86_64-linux
+refused	tests/fail/traits_private/main.kl --target x86_64-linux
+refused	tests/fail/traits_recursion.kl --target x86_64-linux
+refused	tests/fail/traits_review_a_clone_drop.kl --target x86_64-linux
+refused	tests/fail/traits_review_a_drop_bounds.kl --target x86_64-linux
+refused	tests/fail/traits_review_a_drop_words.kl --target x86_64-linux
+refused	tests/fail/traits_review_a_handler_drop.kl --target x86_64-linux
+refused	tests/fail/traits_review_a_operator_cycle.kl --target x86_64-linux
+refused	tests/fail/traits_review_b_formatter.kl --target x86_64-linux
+refused	tests/fail/traits_review_b_impl_bound.kl --target x86_64-linux
+refused	tests/fail/traits_review_b_names_handler.kl --target x86_64-linux
+refused	tests/fail/traits_review_b_no_method.kl --target x86_64-linux
+refused	tests/fail/traits_review_d_missing_module.kl --target x86_64-linux
+refused	tests/fail/traits_review_d_reserved_bound.kl --target x86_64-linux
+refused	tests/fail/traits_review_d_trait_name.kl --target x86_64-linux
+refused	tests/fail/traits_syntax.kl --target x86_64-linux
+refused	tests/fail/traits_unseen/main.kl --target x86_64-linux
+refused	tests/fail/traits_views.kl --target x86_64-linux
+refused	tests/fail/tuple_errors.kl --target x86_64-linux
+refused	tests/fail/tuple_index_syntax.kl --target x86_64-linux
+refused	tests/fail/tuple_views.kl --target x86_64-linux
+refused	tests/fail/type_mismatch.kl --target x86_64-linux
+refused	tests/fail/uart_linux.kl --target klausscpu-linux
+refused	tests/fail/unicode_positions.kl --target x86_64-linux
+refused	tests/fail/union_decl_errors.kl --target x86_64-linux
+refused	tests/fail/union_decl_wording.kl --target x86_64-linux
+refused	tests/fail/union_errors.kl --target x86_64-linux
+refused	tests/fail/unit_errors.kl --target x86_64-linux
+refused	tests/fail/unsafe_errors.kl --target x86_64-linux
+refused	tests/fail/unsafe_fn.kl --target x86_64-linux
+refused	tests/fail/unsafe_fn_generic_value.kl --target x86_64-linux
+refused	tests/fail/unsafe_main.kl --target x86_64-linux
+refused	tests/fail/unterminated_string.kl --target x86_64-linux
+refused	tests/fail/unzip_fail.kl --target x86_64-linux
+refused	tests/fail/value_errors.kl --target x86_64-linux
+refused	tests/fail/vareview_core_df2.kl --target x86_64-linux
+refused	tests/fail/vareview_core_en8.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gov1.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gov2.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gov3.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gx1.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gx2.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gx3.kl --target x86_64-linux
+refused	tests/fail/vareview_core_gx4.kl --target x86_64-linux
+refused	tests/fail/vareview_core_mx.kl --target x86_64-linux
+refused	tests/fail/vareview_core_op35.kl --target x86_64-linux
+refused	tests/fail/vareview_core_op35b.kl --target x86_64-linux
+refused	tests/fail/vareview_core_op35c.kl --target x86_64-linux
+refused	tests/fail/vareview_core_pf4.kl --target x86_64-linux
+refused	tests/fail/vareview_core_tk1.kl --target x86_64-linux
+refused	tests/fail/vareview_core_tk2.kl --target x86_64-linux
+refused	tests/fail/vareview_core_tk3.kl --target x86_64-linux
+refused	tests/fail/vareview_core_tk4.kl --target x86_64-linux
+refused	tests/fail/vareview_core_tk5.kl --target x86_64-linux
+refused	tests/fail/vareview_core_tk6.kl --target x86_64-linux
+refused	tests/fail/vareview_core_va34a.kl --target x86_64-linux
+refused	tests/fail/vareview_core_va34d.kl --target x86_64-linux
+refused	tests/fail/vareview_core_va34e.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_d01.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_d02.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_d04.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_e01.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_e02.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_e03.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_e08.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_e09.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k01.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k02.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k03.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k04.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k05.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k07.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k08.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k09.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k10.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k11.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k12.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k13.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_k14.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m01.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m02.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m03.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m04.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m06.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m07.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m11.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_m12.kl --target x86_64-linux
+refused	tests/fail/vareview_esc_t05.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_m1.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_m4.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_m5.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_m6.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_w1.kl --target x86_64-linux
+refused	tests/fail/vareview_tools_w2.kl --target x86_64-linux
+refused	tests/fail/view_storage.kl --target x86_64-linux
+refused	tests/fail/viewadapters_captured.kl --target x86_64-linux
+refused	tests/fail/viewadapters_impls.kl --target x86_64-linux
+refused	tests/fail/viewadapters_keeps.kl --target x86_64-linux
+refused	tests/fail/viewadapters_mixed.kl --target x86_64-linux
+refused	tests/fail/viewadapters_plain.kl --target x86_64-linux
+refused	tests/fail/viewparams_fix_order.kl --target x86_64-linux
+refused	tests/fail/viewparams_impls_fail.kl --target x86_64-linux
+refused	tests/fail/viewparams_inherent_order.kl --target x86_64-linux
+refused	tests/fail/viewparams_owner_impl_through_fn.kl --target x86_64-linux
+refused	tests/fail/viewparams_ptr_to_bad.kl --target x86_64-linux
+refused	tests/fail/viewparams_why_fail.kl --target x86_64-linux
+refused	tests/fail/viewstructs_closures_fnmut.kl --target x86_64-linux
+refused	tests/fail/viewstructs_closures_q59.kl --target x86_64-linux
+refused	tests/fail/viewstructs_const_q58.kl --target x86_64-linux
+refused	tests/fail/viewstructs_const_q60.kl --target x86_64-linux
+refused	tests/fail/viewstructs_const_q67.kl --target x86_64-linux
+refused	tests/fail/viewstructs_const_q69.kl --target x86_64-linux
+refused	tests/fail/viewstructs_dyn_q54.kl --target x86_64-linux
+refused	tests/fail/viewstructs_fix_array_field.kl --target x86_64-linux
+refused	tests/fail/viewstructs_fix_raw.kl --target x86_64-linux
+refused	tests/fail/viewstructs_fix_raw_type_r1.kl --target x86_64-linux
+refused	tests/fail/viewstructs_fix_raw_type_r2.kl --target x86_64-linux
+refused	tests/fail/viewstructs_fix_raw_type_r4.kl --target x86_64-linux
+refused	tests/fail/viewstructs_fix_raw_type_r8.kl --target x86_64-linux
+refused	tests/fail/viewstructs_inputs_q27.kl --target x86_64-linux
+refused	tests/fail/viewstructs_items_r15.kl --target x86_64-linux
+refused	tests/fail/viewstructs_items_static.kl --target x86_64-linux
+refused	tests/fail/viewstructs_mark_forms.kl --target x86_64-linux
+refused	tests/fail/viewstructs_mark_q32.kl --target x86_64-linux
+refused	tests/fail/viewstructs_mark_q33.kl --target x86_64-linux
+refused	tests/fail/viewstructs_storage_q24.kl --target x86_64-linux
+refused	tests/fail/viewstructs_writes_swap.kl --target x86_64-linux
+refused	tests/fail/wait_change_errors.kl --target x86_64-linux
+refused	tests/fail/wait_change_linux.kl --target klausscpu-linux
+refused	tests/fail/wait_change_syntax.kl --target x86_64-linux
+refused	tests/fail/wait_equal_critical.kl --target x86_64-linux
+refused	tests/fail/wait_no_handler.kl --target x86_64-linux
+refused	tests/fail/yn_box_closure_help.kl --target x86_64-linux
+refused	tests/fail/yn_null_in_refused.kl --target x86_64-linux
+refused	tests/klctest/broken.kl --target klausscpu-linux --test
+refused	tests/klctest/broken.kl --target klausscpu-none --test
+refused	tests/klctest/broken.kl --target x86_64-linux --test
+refused	tests/klctest/exits.kl --target klausscpu-none --test
+refused	tests/klctest/failing.kl --target klausscpu-none --test
