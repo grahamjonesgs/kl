@@ -3445,7 +3445,7 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   index is 0", in `Loans::run`'s LT1+ T6 rewrite (`self.loans[l]` for a found error's loan;
   `check_one_in` → `Loans::run`). The VB built review's verify2 saw this probe refused ("klc can't
   tell what this `L` holds"), so the panic came later. Probe
-  ~/.cache/kl-sh5-corpus/probes/4a0704bab1337737/r5.kl. Not fixed; for a KF stream.
+  ~/.cache/kl-sh5-corpus/probes/4a0704bab1337737/r5.kl. **Fixed by KF5** (main 132c2a1; below).
 - **klc's "give them" help names `Self` among a trait method's type arguments after a nested
   method call** (found by SH5a0's verdict form; sh5a0-fix): traits.rs sets `method_own` for the
   call's `generic_args` and clears it after, but the arguments are checked inside, so a method
