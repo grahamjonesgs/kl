@@ -15,9 +15,10 @@
 //! merged), `apply` (written into the tree), and `number_exits`. `run` is
 //! check.rs from hook B to hook C: `hoist_lends`, `number_exits`,
 //! `fill_call_regions`' keys, the graphs, `apply`. Left to SH5 and named
-//! on stderr (`pending F<id> R`): an F8 function (`sh5-f8`), one with R9
-//! parameters (`sh5-r9`), and one that reads an `Own` call's regions
-//! (`sh5-own`), whose records the dump leaves out.
+//! on stderr (`pending F<id> R`): an F8 function (`sh5-f8`), and one that
+//! reads an `Own` call's regions (`sh5-own`), whose records the dump leaves
+//! out. (A function with R9 parameters, `sh5-r9` until SH5f, is built: its
+//! reads in place, `r9_read`.)
 //!
 //! The arms of `expr_kind` and `rest_kind` are their own functions, called
 //! through a table (`Outlined`): an expression's recursion holds their
@@ -1647,6 +1648,15 @@ impl Bd {
         self.read_next = false;
         let et = self.ety(e);
         let is_view = self.view_like(et);
+        // A read in place through an R9 parameter (milestone LT2, LD232):
+        // its held placeholder. (R9H's move of an owner out of it, LD740,
+        // is klc's error, `r9_move`: a program klc accepted has none.)
+        if self.r9_held.len() > 0 {
+            let q = holders.r9_root(&self.p, e, self.r9[..]);
+            if q >= 0 {
+                return self.r9_read(e, is_view);
+            }
+        }
         if self.is_place(e) {
             return self.place_value(e, rd);
         }
@@ -1660,6 +1670,31 @@ impl Bd {
             return self.fin(is_view);
         }
         self.rest_kind(e, rd, is_view)
+    }
+
+    /// `r9_read`: a read in place through an R9 parameter (`*x`, `**x`,
+    /// `(*x).0`, `x[i]`): the index expressions evaluated (the parameter's
+    /// read is a view event), and a view value read so a new variable
+    /// (klc's copy of `H_p`).
+    fn r9_read(var self, e: i64, is_view: bool) -> Option<i64> {
+        var x = e;
+        loop {
+            match self.kind(x) {
+                ExprKind.Index(b, i) => {
+                    self.expr(i, false);
+                    x = b;
+                }
+                ExprKind.Field(b, _) => x = b,
+                ExprKind.Deref(b) => x = b,
+                ExprKind.Temp(b, _) => x = b,
+                ExprKind.MoveOut(b) => x = b,
+                _ => break,
+            }
+        }
+        if !is_view {
+            return None;
+        }
+        Some(self.temp())
     }
 
     /// `expr_kind`'s arms by number (`Outlined`), -2 for `fin`, -1 for the rest.
@@ -3982,8 +4017,6 @@ impl Bd {
         }
         if self.p.f8_fn(f) {
             self.pending = format("sh5-f8");
-        } else if self.r9.len > 0 {
-            self.pending = format("sh5-r9");
         }
         self.inputs_line(f, gate);
         let entry = self.new_block();
@@ -4011,7 +4044,9 @@ impl Bd {
             let r9 = self.r9.clone();
             for r in r9.iter() {
                 let r = *r;
-                if r == q {
+                // (Its held placeholder, `H_p`: klc's with the parameter's
+                // view variable.)
+                if r == q && self.local_var[q] >= 0 {
                     let h = self.temp();
                     self.r9_held.insert(q, h);
                 }

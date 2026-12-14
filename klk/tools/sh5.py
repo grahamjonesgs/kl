@@ -177,9 +177,9 @@ def probe_jobs(n_every=1):
     return out
 
 
-def repo_key(path, opts):
+def repo_key(path, opts, name=None):
     h = hashlib.sha256()
-    h.update((os.path.relpath(path, REPO) + '\0' + ' '.join(opts) + '\0').encode())
+    h.update(((name or os.path.relpath(path, REPO)) + '\0' + ' '.join(opts) + '\0').encode())
     d = os.path.dirname(path)
     if os.path.basename(path) == 'main.kl' and d != os.path.join(REPO, 'klk'):
         files = sorted(os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs if f.endswith('.kl'))
@@ -667,7 +667,18 @@ def form_jobs(a, ix):
             out.append(r)
     # (A repo program changed since the cache was made is stale: its key,
     # its files' digest, differs; klk would read other texts.)
-    return [r for r in out if not r.get('fail') and os.path.exists(r['path']) and (r['key'].startswith('p-') or repo_key(r['path'], r['opts'].split()) == r['key'])]
+    # (The index's paths are relative: the probes' and the guide's to the
+    # corpus, the repo's to the repo; resolved here, whatever the working
+    # directory, so that no job is dropped silently. SH5f, until SH5a0's
+    # fix lands.)
+    for r in out:
+        p = r['path']
+        r['name'] = p
+        if not os.path.isabs(p):
+            r['path'] = os.path.join(CORPUS if p.split('/')[0] in ('probes', 'guide') else REPO, p)
+    keep = [r for r in out if not r.get('fail') and os.path.exists(r['path']) and (r['key'].startswith('p-') or repo_key(r['path'], r['opts'].split(), r['name']) == r['key'])]
+    print(f'  jobs: {len(keep)} of {len(out)} chosen ({len(ix)} in the index)', flush=True)
+    return keep
 
 
 def tags_of(sec, fmap, table):
@@ -867,9 +878,18 @@ def views_one(a, cdir, r, fmap, table, tmp):
         # (klc's dump has no section: it couldn't read the input.)
         res['skip'] = 'no klc section (input unread)'
         return res
-    cmd = [a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '--sh5', '-o', '/dev/null'] + opts + [os.path.basename(path)]
+    dp = os.path.join(tmp, key + '.klk.B')
+    cmd = [a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '--sh5', '-o', dp] + opts + [os.path.basename(path)]
     rc, so, se, t = klk_run(cmd, os.path.dirname(path))
     res['rc'] = rc
+    # (SH5f: the records f8walk and R9's closures make, in klk's B dump
+    # where klk reached B, against klc's: the `f8 ...` and `f8_fn` lines,
+    # and the admitted line's `closures` and `closure_structs`.)
+    mine_recs = None
+    if os.path.exists(dp):
+        with open(dp, 'rb') as f:
+            mine_recs = b_records(f.read())
+        os.remove(dp)
     if rc == 'timeout' or rc not in (0, 1, 3):
         res['fail'].append(f'klk build exit {rc}: {se.strip()[-300:]}')
         return res
@@ -883,6 +903,18 @@ def views_one(a, cdir, r, fmap, table, tmp):
         res['fail'].append('klk printed no sh5 section')
         return res
     c = res['c']
+    if mine_recs is None:
+        c['records: klk refuses before B'] += 1
+    else:
+        theirs = b_records(zstd_read(dump_path(cdir, key, 'B')))
+        if not theirs:
+            # (klc refused before B, in a pass klk doesn't run yet: SH5's.)
+            c['records: klc refuses before B (klk reaches it)'] += 1
+        for k in (sorted(set(mine_recs) | set(theirs)) if theirs else []):
+            same = mine_recs.get(k) == theirs.get(k)
+            c[f'records {k} ' + ('equal' if same else 'differ')] += 1
+            if not same:
+                res.setdefault('notes', []).append(f'records {k}: klc {theirs.get(k, "-")[:160]!r}, klk {mine_recs.get(k, "-")[:160]!r}: {path} {r["opts"]}')
     c['sh5-a count ' + ('equal' if mine.at_a == sec.at_a else 'differ')] += 1
     if mine.at_a != sec.at_a:
         res['notes'] = [f'sh5-a count: klc {sec.at_a}, klk {mine.at_a}: {path} {r["opts"]}']
@@ -906,6 +938,22 @@ def views_one(a, cdir, r, fmap, table, tmp):
             if n1 != n2:
                 res.setdefault('notes', []).append(f'pass {lab}: klc {n1}, klk {n2}: {path} {r["opts"]}')
     return res
+
+
+def b_records(raw):
+    """A B dump's SH5f records: the `f8` and `f8_fn` lines, and the
+    `admitted` line's closures (R9's)."""
+    out = {}
+    text = raw.decode('utf-8', 'replace') if isinstance(raw, bytes) else raw
+    for ln in text.split('\n'):
+        if ln.startswith('f8 ') and ' f8_locals ' in ln:
+            out['f8'] = ln
+        elif ln.startswith('f8_fn '):
+            out['f8_fn'] = ln
+        elif ln.startswith('admitted calls '):
+            m = re.search(r' (closures \[.*?\] closure_structs \[.*?\]) exempt ', ln)
+            out['closures'] = m.group(1) if m else ln
+    return out
 
 
 def views_form(a):

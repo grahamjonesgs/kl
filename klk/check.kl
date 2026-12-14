@@ -2297,6 +2297,12 @@ impl Ck {
             value = self.extend_temps(value, &ext);
         }
         let static_str = !mutable && ty == types.STR && self.static_str_value(value);
+        // (Milestone LT1+, LD723: a written type in a body is main's
+        // reading, a view of static text; f8walk refuses an F8 view given
+        // to it. SH5f.)
+        if te.is_some() && self.g.f8_ptr_in_f8(ty) {
+            self.g.f8_written.insert(hir.IdPair { a: name.span.lo as i64, b: name.span.hi as i64 });
+        }
         let id = self.declare(name.name, ty, mutable, name.span);
         self.f.local_info[id].static_str = static_str;
         if ext.len > 0 {
@@ -4214,10 +4220,10 @@ impl Ck {
             return self.err(span);
         }
         if self.is_f8_addr(p) {
-            // (check.rs `f8_addr_of`: the program has F8 forms, whose
-            // records (f8walk.rs) klk build refuses as SH5's, `sh5-f8`; the
-            // SH3e2 partial B gate.)
+            // (check.rs `f8_addr_of`: the program has F8 forms; each one's
+            // span is recorded, for f8walk.kl and the holders: SH5f.)
             self.g.f8 = true;
+            self.g.f8_forms.insert(hir.IdPair { a: span.lo as i64, b: span.hi as i64 });
             let a = self.place_access(p);
             let view = match a.kind {
                 AccessKind.Write => View.Mut,
