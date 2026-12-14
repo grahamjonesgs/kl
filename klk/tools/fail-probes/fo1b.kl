@@ -16,5 +16,5 @@ fn main() {
     print(1);
 }
 
-// (H1 refuses it: its pending count has H1's one.)
-// klk-stderr: klk build: pending check d (7)
+// (H1 refused it while `dead` pended d, its pending count having H1's one.
+// Since SH2d nothing here pends: klk gives klc's error, the fail gate's `same`.)

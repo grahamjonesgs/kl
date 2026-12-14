@@ -2098,7 +2098,20 @@ def keepgoing(a):
         # review, NIT 3.)
         if rel == 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
             ok = True
-        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + ('' if ok else '  WRONG'))
+        # (Nothing pending in the stand-in probe either, since SH4b3 checks
+        # its `dyn` caller (the integration of SH4b3 with SH4b4/5): no
+        # stand-ins, so it builds; its IR must then be klc's, byte for
+        # byte. A probe that built with anything pending stays wrong.)
+        note = ''
+        if rel != 'klk/main.kl' and q.returncode == 0 and not why and q.stdout.strip():
+            try:
+                r = subprocess.run([a.klc, 'build', '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
+                                   cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=limit)
+                ok = r.returncode == 0 and r.stdout == q.stdout and 'internal error' not in err
+                note = ', IR klc\'s' if ok else ', IR not klc\'s'
+            except (OSError, subprocess.TimeoutExpired) as e:
+                note = f', klc failed ({e})'
+        print(f'{rel} {t}: exit {q.returncode}, pending ' + ', '.join(f'{w[0]} {w[1]} ({w[2]})' for w in why) + note + ('' if ok else '  WRONG'))
         if not ok:
             bad += 1
             for ln in err.split('\n'):
@@ -2508,6 +2521,7 @@ def main():
     s.add_argument('files', nargs='*')
     s = sub.add_parser('keepgoing')
     s.add_argument('--klk', required=True)
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s = sub.add_parser('dumps')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
