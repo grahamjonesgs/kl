@@ -740,6 +740,279 @@ pub fn untrusted(cmd: str) -> String {
     format(cmd, ": klk doesn't check ownership, borrowing or lifetimes yet (SH5), so it can't tell a program is safe: build with --trust only programs klc accepts\n")
 }
 
+/// The runtime's C text (`KLK_RUNTIME`, else `LIBDIR/../runtime/klrt.c`),
+/// whose names an `extern` can't take.
+fn runtime_text(libdir: str) -> String {
+    let rt_path = match os.getenv("KLK_RUNTIME") {
+        Some(r) => format(r),
+        None => format(libdir, "/../runtime/klrt.c"),
+    };
+    match paths.read_to_string(rt_path[..]) {
+        Ok(t) => t,
+        Err(why) => {
+            os.eprint(format("klk: can't read the runtime ", rt_path, ": ", why, "\n"));
+            os.exit(2);
+        }
+    }
+}
+
+/// The front end and the checker, as `klk dump-hir` (with `pinned`, the
+/// libraries checked against the pin), then check.rs's whole-program
+/// passes between hooks A and B that klk has: a library's register Linux
+/// refuses (`linux`), polymorphic recursion and expanding types
+/// (`expansion`), the handlers' rules (`contexts`). `marks`: the
+/// diagnostics' count after the checker and after each of the first two
+/// (klk check's keys, SH5a0); what pends goes to `why`.
+fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[3]i64) -> check.Ck {
+    let text = match paths.read_to_string(path) {
+        Ok(t) => t,
+        Err(why) => {
+            os.eprint(format("error: klk: can't read ", path, ": ", why, "\n"));
+            os.exit(1);
+        }
+    };
+    let libdir = format(lib.unwrap_or("lib"));
+    let klrt = runtime_text(libdir[..]);
+    // The front end and the checker (as `klk dump-hir`).
+    var src = Source.new();
+    src.add(format(path), text);
+    var diags = Diags.new();
+    var sy = Syms.new();
+    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    if pinned {
+        if let Err(why) = modules.check_pin(&env, klrt[..]) {
+            os.eprint(format(why, "\n"));
+            os.exit(2);
+        }
+    }
+    if let Err(why) = modules.check_lib(&env) {
+        os.eprint(format(why, "\n"));
+        os.exit(2);
+    }
+    var tree = ast.Ast.new();
+    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
+    let l = modules.load_files(env, &src, &diags, &sy, &tree);
+    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
+    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
+    var ck = check.check(c, take(&diags), take(&src));
+    marks[0] = ck.diags.list.len;
+    // A library's register Linux refuses, where the program calls it
+    // (SH4b5).
+    let lw = contexts.linux_library_uses(&ck);
+    if lw.len > 0 {
+        why.add("check", lw[..]);
+    }
+    // Polymorphic recursion and expanding types (milestone U, D11), also
+    // through the operations that run the program's `impl`s (check.rs's
+    // `operation_edges` and `expansion`, SH2d3).
+    var bodies: [dyn]i64 = [];
+    for d in ck.funcs.iter() {
+        if let Some(f) = d.func {
+            bodies.push(f.body);
+        }
+    }
+    expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
+    expand.expansion(&ck.g, &ck.diags);
+    marks[1] = ck.diags.list.len;
+    // The rules for handlers' code (SH4b5; klc runs them when checking
+    // found no error).
+    if !ck.diags.has_errors() {
+        let cw = contexts.contexts(&ck);
+        if cw.len > 0 {
+            why.add("check", cw[..]);
+        }
+    }
+    marks[2] = ck.diags.list.len;
+    ck
+}
+
+/// `klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR]
+/// [--pinned] [--lib] [--test] FILE` (SH5a0; SH5's design §2.2, §2.5 and
+/// Revision 1, R1 and R3): `klk build` stopped before lowering, the
+/// program judged. Exit 1: refused, an error klk found (rendered on stderr
+/// as klc renders it). Exit 3: not judged: klk doesn't check ownership,
+/// borrowing or lifetimes yet (SH5), and it never accepts (exit 0) a
+/// program it hasn't checked (decision 6). With `--diag-keys` (hidden:
+/// stages.py's verdict form) stdout has the skip tests' answers (R3), the
+/// pending reasons, each diagnostic as klc's dumps list them with its key
+/// (R1: the pass, the function or `-`, the span, error or warning) and
+/// the verdict.
+pub fn check_cmd(args: []const str) {
+    var target = "klausscpu-linux";
+    var mmio: Option<str> = None;
+    var file: Option<str> = None;
+    var lib: Option<str> = os.getenv("KLK_LIB");
+    var pinned = os.getenv("KLK_PINNED").is_some();
+    var c_lib = false;
+    var test = false;
+    var keys = false;
+    var i = 2;
+    while i < args.len {
+        let a = args[i];
+        if a == "--pinned" {
+            pinned = true;
+        } else if a == "--lib" {
+            c_lib = true;
+        } else if a == "--test" {
+            test = true;
+        } else if a == "--diag-keys" {
+            keys = true;
+        } else if a == "--target" || a == "--mmio" || a == "--libdir" {
+            i += 1;
+            if i >= args.len {
+                os.eprint(CHECK_USAGE);
+                os.exit(2);
+            }
+            if a == "--target" {
+                target = args[i];
+            } else if a == "--mmio" {
+                if args[i] != "linux" && args[i] != "mock" {
+                    os.eprint(format("klk: unknown --mmio `", args[i], "` (linux or mock)\n", CHECK_USAGE));
+                    os.exit(2);
+                }
+                mmio = Some(args[i]);
+            } else {
+                lib = Some(args[i]);
+            }
+        } else if a.len > 0 && a[0] == '-' {
+            os.eprint(format("klk check: unknown option `", a, "`\n", CHECK_USAGE));
+            os.exit(2);
+        } else {
+            if file.is_some() {
+                os.eprint("klk check: more than one Kl file (a program's modules are found through `use`)\n");
+                os.exit(2);
+            }
+            file = Some(a);
+        }
+        i += 1;
+    }
+    if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
+        os.eprint(CHECK_USAGE);
+        os.exit(2);
+    }
+    if mmio.is_some() && target == "klausscpu-none" {
+        os.eprint("klk check: --mmio is for hosted targets; bare metal accesses registers directly\n");
+        os.exit(2);
+    }
+    let Some(path) = file else {
+        os.eprint(CHECK_USAGE);
+        os.exit(2)
+    };
+    let m = match mmio {
+        Some(x) => x,
+        None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
+    };
+    var why = Why.new();
+    var marks: [3]i64 = [0, 0, 0];
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks);
+    // What the checker left pending (as the bridge counts it).
+    for k in 0..ck.gpend.len {
+        if ck.gpend[k].len > 0 {
+            why.add("check", format("global-", ck.gpend[k])[..]);
+        }
+    }
+    for k in 0..ck.assoc_pend.len {
+        if ck.assoc_pend[k].len > 0 {
+            why.add("check", format("assoc-", ck.assoc_pend[k])[..]);
+        }
+    }
+    var out: String = [];
+    if keys {
+        append(&out, "klk-check\n");
+        // R3's skip tests on klk's data (the others' data comes with the
+        // steps that port their passes: `unknown`).
+        append(&out, "skip callonly ", !ck.g.would_oblige && !closures_written(&ck.g), "\n");
+        append(&out, "skip r9_walk ", ck.admitted.closure_structs.len == 0, "\n");
+        append(&out, "skip f8walk ", !ck.g.f8, "\n");
+        var obj = ck.admitted.boxed_views.len() > 0;
+        for d in ck.funcs.iter() {
+            if let Some(f) = d.func {
+                if let Some(r) = f.regions {
+                    if ck.regions[r].any_obj() {
+                        obj = true;
+                    }
+                }
+            }
+        }
+        append(&out, "skip lt2x ", !obj && ck.admitted.w_calls.len() == 0, "\n");
+        for k in 0..why.n.len {
+            append(&out, "pending ", why.stage[k], " ", why.reason[k], " ", why.n[k], "\n");
+        }
+        append(&out, "marks ", marks[0], " ", marks[1], " ", marks[2], "\n");
+    }
+    let ds = take(&ck.diags);
+    let csrc = take(&ck.src);
+    let refused = ds.has_errors();
+    if keys {
+        dump.diagnostics(&out, &ds, &csrc);
+        for k in 0..ds.list.len {
+            let pass = if k < marks[0] { "check" } else if k < marks[1] { "expansion" } else { "contexts" };
+            let x = &ds.list[k];
+            append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
+        }
+        append(&out, "verdict ", if refused { "refuse" } else { "not-judged" }, "\n");
+        print(out);
+    }
+    if ds.list.len > 0 {
+        os.eprint(ds.render_all(&csrc));
+    }
+    if refused {
+        os.exit(1);
+    }
+    os.eprint(format("klk check: ", path, ": not judged: klk doesn't check ownership, borrowing or lifetimes yet (SH5)\n"));
+    os.exit(3);
+}
+
+let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n";
+
+/// viewparams.rs's `closures_written`: a closure type, or a type parameter
+/// bounded by an `Fn` trait, outside klc's built-in modules (R3's skip
+/// test of callonly.rs and viewparams.rs, with `would_oblige`).
+fn closures_written(g: *const names.Names) -> bool {
+    for s in g.tys.structs.iter() {
+        if let Some(c) = s.closure {
+            if !in_builtin(g, g.tys.closures[c].span) {
+                return true;
+            }
+        }
+    }
+    for p in g.tys.params.iter() {
+        if in_builtin(g, p.span) {
+            continue;
+        }
+        for i in p.insts.iter() {
+            if g.tys.traits.lang.fn_kind(g.tys.inst_trait(*i)).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Is `sp` in one of klc's built-in modules?
+fn in_builtin(g: *const names.Names, sp: diag.Span) -> bool {
+    let m = g.mods.at(sp.lo as i64);
+    m < g.mods.list.len && g.mods.list[m].builtin
+}
+
+/// `klk build --dump-at X --sh5` (hidden; SH5a0, the views form, SH5's
+/// design §2.2): klk's `sh5` section, before the dump (klc's is inside its
+/// raw dump; hirio reads klk's from SH5a1). klk has the diagnostics' count
+/// at hook A and the ranges of the passes between A and B it runs
+/// (`linux` pends in klk rather than reports; `expansion`, `contexts`);
+/// the rest pends, each on its group (SH5's design §2.4; `a1` the graph's
+/// records, `base` SH5a2's).
+fn views_section(marks: *const [3]i64) -> String {
+    var o: String = [];
+    append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n");
+    append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\npending lt_leaves sh5-a1\npending t_outlives sh5-a1\n");
+    append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed sh5-base\n");
+    append(&o, "pass linux ", marks[0], " ", marks[0], "\npass expansion ", marks[0], " ", marks[1], "\npending pass recursive_views sh5-base\npass contexts ", marks[1], " ", marks[2], "\n");
+    append(&o, "pending pass r9_walk sh5-lt2\npending pass f8walk sh5-lt1p\nend-sh5\n");
+    o
+}
+
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str, stack0: u64) {
     run_cmd(args, false, stack0);
@@ -770,6 +1043,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var emit_ll = false;
     var keep_going = false;
     var dump_at = "";
+    var sh5 = false;
     var lib: Option<str> = os.getenv("KLK_LIB");
     var opt = -1;
     var leak_check = false;
@@ -837,6 +1111,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             libs.push(format(a[2..]));
         } else if a == "--keep-going" {
             keep_going = true;
+        } else if a == "--sh5" && !test {
+            // (Hidden, SH5a0: the views form's records, with --dump-at.)
+            sh5 = true;
         } else if a == "--target" || a == "--mmio" || a == "--libdir" || a == "-o" || a == "--dump-at" {
             i += 1;
             if i >= args.len {
@@ -909,7 +1186,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     if target != "x86_64-linux" && target != "klausscpu-linux" && target != "klausscpu-none" {
         usage();
     }
-    if dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D" {
+    if (dump_at != "" && dump_at != "B" && dump_at != "C" && dump_at != "D") || (sh5 && dump_at == "") {
         usage();
     }
     let Some(path) = file else { usage() };
@@ -921,73 +1198,13 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
-    let text = match paths.read_to_string(path) {
-        Ok(t) => t,
-        Err(why) => {
-            os.eprint(format("error: klk: can't read ", path, ": ", why, "\n"));
-            os.exit(1);
-        }
-    };
-    let libdir = format(lib.unwrap_or("lib"));
-    let rt_path = match os.getenv("KLK_RUNTIME") {
-        Some(r) => format(r),
-        None => format(libdir, "/../runtime/klrt.c"),
-    };
-    let klrt = match paths.read_to_string(rt_path[..]) {
-        Ok(t) => t,
-        Err(why) => {
-            os.eprint(format("klk: can't read the runtime ", rt_path, ": ", why, "\n"));
-            os.exit(2);
-        }
-    };
-    // The front end and the checker (as `klk dump-hir`).
-    var src = Source.new();
-    src.add(format(path), text);
-    var diags = Diags.new();
-    var sy = Syms.new();
-    let env = modules.Env { lib: libdir.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
-    if pinned {
-        if let Err(why) = modules.check_pin(&env, klrt[..]) {
-            os.eprint(format(why, "\n"));
-            os.exit(2);
-        }
-    }
-    if let Err(why) = modules.check_lib(&env) {
-        os.eprint(format(why, "\n"));
-        os.exit(2);
-    }
-    var tree = ast.Ast.new();
-    let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
-    let l = modules.load_files(env, &src, &diags, &sy, &tree);
-    let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
-    var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
-    var ck = check.check(c, take(&diags), take(&src));
     var why = Why.new();
-    // A library's register Linux refuses, where the program calls it
-    // (SH4b5).
-    let lw = contexts.linux_library_uses(&ck);
-    if lw.len > 0 {
-        why.add("check", lw[..]);
-    }
-    // Polymorphic recursion and expanding types (milestone U, D11), also
-    // through the operations that run the program's `impl`s (check.rs's
-    // `operation_edges` and `expansion`, SH2d3).
-    var bodies: [dyn]i64 = [];
-    for d in ck.funcs.iter() {
-        if let Some(f) = d.func {
-            bodies.push(f.body);
-        }
-    }
-    expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
-    expand.expansion(&ck.g, &ck.diags);
-    // The rules for handlers' code (SH4b5; klc runs them when checking
-    // found no error).
-    if !ck.diags.has_errors() {
-        let cw = contexts.contexts(&ck);
-        if cw.len > 0 {
-            why.add("check", cw[..]);
-        }
+    var marks: [3]i64 = [0, 0, 0];
+    var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks);
+    let libdir = format(lib.unwrap_or("lib"));
+    let klrt = runtime_text(libdir[..]);
+    if sh5 {
+        print(views_section(&marks));
     }
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
