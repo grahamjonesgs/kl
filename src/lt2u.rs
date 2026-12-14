@@ -486,6 +486,8 @@ pub fn fill_call_regions(prog: &mut Program) {
     }
     for (g, targs) in keys {
         let r = inst_regions(prog, g, &targs);
+        // (Hidden, self-hosting SH5a0.)
+        crate::dump_hir::sh5::inst_regions(prog, g, &targs, &r);
         prog.inst_regions.insert((g, targs), std::rc::Rc::new(r));
     }
 }
