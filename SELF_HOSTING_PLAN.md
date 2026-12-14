@@ -3312,7 +3312,9 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     the program's own files, any reached; with `critical` written as well, any pending function
     of the program's. (klc's `contexts` sees every body; klk's pending ones have none.)
   - **H2:** `contexts`'s and the after-mono rules' errors print with the checker's warnings, as
-    one list, as klc does; mono's own warnings print where klk printed them before.
+    one list, as klc does; mono's own warnings print where klk printed them before. (Corrected
+    by sh4b4-fix, §32.2: klc's list also holds mono's diagnostics and borrow.rs's escape
+    warnings; klk now joins mono's, and the escape warnings are SH5's.)
   - **H3:** `linux_library_uses` waited for SH2c2c (its six recording sites are in `name` and the
     call paths); ported in SH4b5c (§32.1).
   - **H4:** the walks are free functions over `(*const Hir, *Tys, *const Cx, *Facts)`, not a
@@ -3365,6 +3367,125 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     `method_call`, `named_call` and `generic_fn_call` +16 B each (the `linux_call`), nothing else
     on the checking path. stackmin: chain16384 18,619 KB, deep16384 22,714 KB, call505 3,199 KB,
     block505 1,791 KB, the same as the bare merge's (the change from §31's numbers is main's).
+
+### 32.2 sh4b4-fix: the SH4b4/5 built review (2026-12-14)
+
+The review (an Opus pass over b415c6d..d026cf1) approved the code: nothing fails open, and every
+message and HIR is klc's. It found 0 BLOCKER, 1 MAJOR, 4 MINOR and 3 NIT.
+
+- **MAJOR 1, a standing refusal gate: `stages.py fail`.**
+  - **The jobs:** every tests/fail file at its own targets (its `// targets:` line, else all
+    three; a `// flags: --target T` line, that one), not x86 alone as `build` sweeps them, and
+    the review's probes, now in klk/tools/fail-probes. klc and klk each run `build --emit-ll`.
+  - **The rules:** klk's exit must be klc's. Where both exit 0 or 1, its stderr must be klc's
+    byte for byte, warnings included. Exit 3 is allowed only with a `klk build: pending` line.
+    A `// klk-stderr: TEXT` line in a file names text klk must print, for a fail-closed rule
+    whose exit can't show that it fired.
+  - **The ratchet:** klk/tools/fail_baseline.txt lists today's differences, each with its reason:
+    - `builds`: klc refuses, klk builds;
+    - `stderr@D`: other bytes, where D is a digest of klk's stderr (the first 12 hex digits of
+      its SHA-256), so a stderr that changes while the exits stay the same is a new entry;
+    - `pends`: klk exits 3 where klc exits 0 or 1;
+    - `exit:C/K`: any other pair.
+
+    A job of a kind not listed for it fails the gate. Entries no longer seen fail a full sweep,
+    with a message to remove them; a sweep of FILEs only reports them. `--write-baseline`
+    rewrites the file and keeps the reasons it had.
+  - **Today:** 4,465 jobs in about 20 s:
+    - 1,217 the same;
+    - 1,289 `builds` (SH5's checks; 3 are mono's, SH2d's);
+    - 132 `stderr`:
+      - 81 where klk leaves a function pending and drops its errors (exit 1 on the rest);
+      - 27 for lt2u.rs's view rules (SH5);
+      - 9 for mono's limits (SH2d);
+      - 5 for borrow.rs's warnings (SH5, MINOR 5);
+      - 6 where klk's note on associated-type depth (gtraits_where_deep_*) has older words than
+        klc's;
+      - 4 for klk's own name in the `--lib` at bare metal message;
+    - 1,824 `pends`;
+    - 3 `exit:1/101`: gtraits_budget_cost, where klk runs out of memory under the gate's 4 GB.
+      Given 12 GB it pends mono `sh2d-expansion`, so it is SH2d's.
+
+    None is in SH4b4/5's area. The review counted 129 of 1,225 on other jobs: tests/fail at
+    every target, and both-exit-1 pairs only.
+  - **Found by the gate:** `klk build --emit-ll` printed no warnings (klc prints them before it
+    writes the IR). Fixed, with MINOR 5.
+  - **The probes:** the review's 32, but c06 and l03 are now in tests/fail. They are joined by
+    fo1a, fo1b, fo3, fo4, fo5 and hw_warn from its scratch, and fo6 (new: a library generic
+    reached inside `critical`; klc builds it, klk pends). m02 had `box 4u32`, a syntax error,
+    so klc stopped before any atomic was checked. It is now `box (4 as u32)`, and klc gives its
+    11 errors.
+  - **Mutants**, the review's specs applied to this branch. The gate kills:
+    - `ctxoff` (`contexts` off, the review's 19): 49 new, 6 wrong;
+    - `ctxused` 7 new, `ctxcrit` 3, `hdrops` 9, `hautoby` 3, `hlang` 5, `linuxname` 4, and
+      `consume` 1 (m12's warnings);
+    - `h1open` (H1 never refuses): 15 wrong (the fo files' pinned counts), 3 new.
+
+    It doesn't kill two:
+    - `intonly` differs only in IR, and `stages.py build` now catches it on
+      tests/run/wait_until_views;
+    - `linuxfv` is equivalent today, as the review found.
+- **MINOR 2, H1 is now structural.**
+  - `waits` means: a checked function's facts have a wait on a `shared` variable, or a pending
+    function's body (an AST `wait until` statement inside its block's span) has a `wait until`.
+    It no longer comes from the text.
+  - Where the program waits, a pending function is refused when either:
+    - the calls made inside any `critical` reach it (a dead function's `critical` counts, as in
+      klc's rule; the checked functions' calls are complete, so a pending function is a leaf
+      and is itself refused); or
+    - its own body has a `critical`.
+  - No library is exempt. The reached rule (with handlers, or with waits) is unchanged.
+  - Results: fo1a (`wait` and `until` on two lines) is now refused by H1, as fo1b is. fo3, fo4
+    and fo5 were refused by H1 before too: a pending function of the program's own, with
+    `critical` written. Each fo file's `// klk-stderr:` line pins H1's count, which is one
+    more than with H1 off (the `h1open` mutant).
+  - **The coupling with the bridge:** the bridge refuses every pending function except the four
+    `$iter` generics. So today H1 changes only which refusal comes first. It must hold before
+    the bridge tolerates more (SH5's later steps).
+- **MINOR 3, H5 is now transitive.** Tainted modules are the modules of every tainted function
+  (after the fixpoint over the library's recorded calls), closed over library imports: a module
+  that imports a tainted one is tainted too. A tainted trait method taints every library module
+  (any generic could reach it through a bound). A pending function refuses in a tainted module,
+  or in the program's own. With the pinned library this changes nothing: only uart and random
+  use registers Linux refuses, no library module imports them, and neither has a trait impl.
+- **MINOR 4:** tests/run/consuming_shapes (m12) and wait_until_views (m13), with their IR in
+  tests/ir.sums, and tests/fail/crit_dead (c06) and linux_lib_methods (l03, at
+  klausscpu-linux). The `intonly` mutant now differs on wait_until_views in `stages.py build`.
+- **MINOR 5:** klk's diagnostics are now one list, sorted by place as klc's: the checker's,
+  then mono's (warnings and errors), then the after-mono rules'. Before, mono's printed first and
+  apart, and on mono's errors the checker's warnings were lost. borrow.rs's escape warnings
+  ("`buf` is dropped here, freeing the memory a raw pointer was made from") stay SH5's: they
+  are borrow.rs's, over the drop half's escapes, and they are in the ratchet. H2's wording is
+  corrected (§32).
+- **NITs.** 6: stackmin.sh says "no core files" and why bash may still print "(core dumped)".
+  7: a comment at `run_cmd` (`build.host()` may run `uname` with the raised limit).
+  8: environmental (the installed klausscc lacks `--uart-in`), and left.
+- **Seen, not changed:** klk/check.kl isn't `klc fmt`-clean (the `?` error message near line
+  13,614), on main 3123591 as here. check.kl was left alone.
+- **Decided by Claude, for Graham to review:**
+  - **F1:** the ratchet holds `pends` and `exit:C/K` as well as `builds` and `stderr`. A job
+    that newly pends fails the gate too, until the baseline is rewritten.
+  - **F2:** entries no longer seen were at first only reported. After the fix check they fail a
+    full sweep (a partial run still only reports them), and `stderr` entries carry klk's
+    stderr's digest (the fix check's two gaps).
+  - **F3:** the probes live in the repo (klk/tools/fail-probes), not in ~/.cache as the
+    oracle's do, so the gate is the same on every machine. The fo files and m02 are adapted
+    there.
+  - **F4:** H1's rule and H5's import closure, as above.
+- **Gates** (klk of fc051c6; klc-main-4051083):
+  - `stages.py fail`: 4,465 jobs, 0 wrong, 0 new against the 3,248 entries (exit 0).
+  - The targeted oracle (hir and sigs) on the machine inputs, the review's 795 and the four new
+    tests: 1,024 inputs, 0 differ. 87,930 functions the same and 0 differ; 215 handlers
+    compared, 0 inputs differ. The pending ratchet holds: 0 newly pending c, 0 inputs with
+    more d. check.kl is unchanged, so the full oracle wasn't run.
+  - `stages.py keepgoing`: 4 runs, 0 wrong.
+  - The 1-in-16 `build --exe --bparts` sample (317 jobs):
+    - IR: 124 identical, 0 differ; 0 B parts differ; 0 klk failed.
+    - Executables: 118 identical, 0 differ; both builds fail on 2, where the IR is identical.
+    - Refused: 94 by klk; of those klc refuses, 72 by both, and 24 klk builds (all tests/fail,
+      SH5's).
+  - `klc test klk/main.kl`: 25 passed.
+  - `stages.py build` on the four new tests: 3 identical, 2 refused by both.
 
 ## 33. SH4-0 and SH4-2 as built: klk/main.kl through, and the fixed point (2026-12-14)
 

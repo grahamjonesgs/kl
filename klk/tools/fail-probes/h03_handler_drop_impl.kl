@@ -1,0 +1,37 @@
+// A value with a `Drop` dropped automatically in a handler: the `Drop`'s
+// code runs there, and its `format` is heap use; a value given up with
+// `forget` is fine; nested fields with a `Drop` too.
+struct Inner {
+    id: i64,
+}
+
+impl Drop for Inner {
+    fn drop(var self) {
+        let s = format("bye ", self.id);
+        print(s.len, "\n");
+    }
+}
+
+struct Outer {
+    a: Inner,
+    k: i64,
+}
+
+shared var c: u32 = 0;
+
+every 6 ms {
+    let o = Outer { a: Inner { id: 1 }, k: 2 };
+    c += 1;
+}
+
+every 7 ms {
+    let i = Inner { id: 3 };
+    forget(i);
+    c += 1;
+}
+
+fn main() {
+    print(c, "\n");
+}
+
+// targets: baremetal x86

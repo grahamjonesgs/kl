@@ -1,0 +1,44 @@
+// Handlers klc accepts: generic code on plain values, an iterator over an
+// array, `drop` of a plain instance, a `Drop` with no heap use, `shared`
+// globals, atomics and `critical` in the main program.
+use atomic;
+
+shared var hits: u32 = 0;
+shared var sum: i64 = 0;
+
+struct Quiet {
+    id: i64,
+}
+
+impl Drop for Quiet {
+    fn drop(var self) {
+        hits += 1;
+    }
+}
+
+fn twice<T: Copy>(x: T) -> [2]T {
+    [x, x]
+}
+
+fn gone<T>(x: T) {
+    drop(x);
+}
+
+every 2 ms {
+    let a = twice(3);
+    for v in a {
+        sum += v;
+    }
+    gone(7);
+    let q = Quiet { id: 1 };
+    hits.fetch_add(1);
+}
+
+fn main() {
+    critical {
+        sum += 1;
+    }
+    print(hits.load() >= 0, " ", sum >= 0, "\n");
+}
+
+// targets: baremetal x86 linux

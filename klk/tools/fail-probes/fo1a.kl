@@ -1,0 +1,21 @@
+shared var FLAG: bool = false;
+
+fn g() {
+    wait
+        until FLAG;
+}
+
+fn dead() -> i64 {
+    let w: [dyn]i64 = (0..4).map(|x| x + 1).collect();
+    critical {
+        g();
+    }
+    w.len
+}
+
+fn main() {
+    print(1);
+}
+
+// (H1 refuses it: its pending count has H1's one.)
+// klk-stderr: klk build: pending check d (7)

@@ -1,0 +1,38 @@
+// `wait until` on a shared variable that can never end, reached by each
+// path: from a handler through two calls, from inside `critical` through a
+// function value, and from `critical` nested in `critical`.
+use board;
+
+shared var flag: bool = false;
+shared var n: u32 = 0;
+
+fn inner() {
+    wait until flag;
+}
+
+fn outer() {
+    inner();
+}
+
+fn waits_n() {
+    wait until n > 2;
+}
+
+interrupt Timer.tick {
+    n += 1;
+    outer();
+}
+
+fn main() {
+    let f: fn() = waits_n;
+    critical {
+        f();
+    }
+    critical {
+        critical {
+            outer();
+        }
+    }
+}
+
+// targets: baremetal

@@ -1,0 +1,35 @@
+// INT_MASK written by a handler in each shape: a whole write, a field,
+// a compound write, and one in a function an `every` handler reaches
+// through a trait method. All refused by klc.
+use board;
+
+trait Off {
+    fn off(self);
+}
+
+struct T {
+    k: i64,
+}
+
+impl Off for T {
+    fn off(self) {
+        Timer.mask.vga = 0;
+    }
+}
+
+interrupt Timer.vsync {
+    Timer.mask = 1;
+    Timer.mask.timer = 0;
+    Timer.mask |= 2;
+}
+
+every 20 ms {
+    let t = T { k: 1 };
+    t.off();
+}
+
+fn main() {
+    Timer.mask = 0xF;
+}
+
+// targets: baremetal

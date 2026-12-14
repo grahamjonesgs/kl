@@ -1,0 +1,35 @@
+// A dead function calls `HashMap.get_or_insert_with` inside `critical`.
+// klc's `contexts` walks its body, which compares keys (`find`'s `==` on
+// `K`): every `PartialEq` of the program's may run inside `critical`, and
+// `P`'s `wait until` would never end there. klc refuses; klk must too.
+use collections.{HashMap};
+
+shared var FLAG: bool = false;
+
+struct P {
+    x: i64,
+}
+
+impl PartialEq for P {
+    fn eq(self, other: *const P) -> bool {
+        wait until FLAG;
+        self.x == other.x
+    }
+}
+
+fn zero() -> i64 {
+    0
+}
+
+fn dead(m: *HashMap<i64, i64>) {
+    critical {
+        let _ = m.get_or_insert_with(3, zero);
+    }
+}
+
+fn main() {
+    print(1);
+}
+
+// (H1 refuses it: its pending count has H1's one.)
+// klk-stderr: klk build: pending check d (3)

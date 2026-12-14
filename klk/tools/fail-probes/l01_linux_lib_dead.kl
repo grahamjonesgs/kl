@@ -1,0 +1,19 @@
+// Under Linux a call of `uart.puts` is refused even in a function nothing
+// calls, and `random.hardware` too, but `random.seed` (portable) is fine.
+use uart;
+use random;
+
+fn never() {
+    uart.puts("x");
+}
+
+fn main() {
+    var r = random.seed(3);
+    print(random.next(&r) > 0, "\n");
+}
+
+fn spare() -> u64 {
+    random.hardware()
+}
+
+// targets: linux baremetal x86

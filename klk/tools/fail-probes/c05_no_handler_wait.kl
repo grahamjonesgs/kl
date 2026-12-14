@@ -1,0 +1,26 @@
+// A program without handlers whose `wait until` on a shared variable is
+// reached from `main` only through a trait method and a test: it can
+// never end. klc refuses.
+shared var ready: bool = false;
+
+trait Go {
+    fn go(self);
+}
+
+struct G {
+    k: i64,
+}
+
+impl Go for G {
+    fn go(self) {
+        wait
+            until ready;
+    }
+}
+
+fn main() {
+    let g = G { k: 1 };
+    g.go();
+}
+
+// targets: x86 baremetal

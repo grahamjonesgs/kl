@@ -1,0 +1,10 @@
+// A program's own module calls a bare-metal library function: the call
+// is the program's (its module isn't klc's library), refused under Linux.
+use helper;
+
+fn main() {
+    helper.hello();
+    print(helper.portable(), "\n");
+}
+
+// targets: linux baremetal

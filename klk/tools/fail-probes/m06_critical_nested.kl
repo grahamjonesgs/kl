@@ -1,0 +1,37 @@
+// `critical` nested, with a value, with `return` and `break` inside, and
+// in a handler (a warning: interrupts are already off there).
+use board;
+
+shared var n: u32 = 0;
+
+fn grab() -> u32 {
+    critical {
+        if n > 10 {
+            return 0;
+        }
+        n += 1;
+    }
+    let v = critical { critical { n * 2 } };
+    v
+}
+
+every 2 ms {
+    critical {
+        n += 1;
+    }
+}
+
+fn main() {
+    var k: u32 = 0;
+    loop {
+        critical {
+            k += grab();
+            if k > 100 {
+                break;
+            }
+        }
+    }
+    print(k, "\n");
+}
+
+// targets: baremetal x86

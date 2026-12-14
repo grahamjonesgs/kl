@@ -1,0 +1,9 @@
+use uart;
+
+pub fn hello() {
+    uart.puts("hello\n");
+}
+
+pub fn portable() -> i64 {
+    7
+}

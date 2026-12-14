@@ -1,0 +1,32 @@
+// A call of a bare-metal library function in a generic function, as a
+// function value and through a trait method: each is a call site of the
+// program's.
+use uart;
+
+trait Say {
+    fn say(self);
+}
+
+struct A {
+    k: i64,
+}
+
+impl Say for A {
+    fn say(self) {
+        uart.putc('a');
+    }
+}
+
+fn twice<T: Say>(x: T) {
+    x.say();
+    uart.write_byte(10);
+}
+
+fn main() {
+    let f: fn() -> bool = uart.ready;
+    let a = A { k: 1 };
+    twice(a);
+    print(f(), "\n");
+}
+
+// targets: linux baremetal
