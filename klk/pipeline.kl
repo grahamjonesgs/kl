@@ -78,7 +78,7 @@ impl Why {
     }
 }
 
-let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
+let USAGE: str = "usage: klk build --trust [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] FILE [C files]\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -562,6 +562,18 @@ fn raw(p: Program, src: *const Source, at: str, target: str, mmio: str, n_diags:
     out
 }
 
+/// Without `--trust`, `klk build` and `klk test` refuse (exit 2) with this
+/// line (SELF_HOSTING_PLAN §30, SH4's S4): klk checks types but not
+/// ownership, borrowing or lifetimes (SH5), so it can't tell a program is
+/// safe, and E2 builds more than klc accepts. `--trust` says the program
+/// is one klc accepts; nothing else changes. A flag only, every form of
+/// `build` (`--emit-ll`, `--keep-going`, `--dump-at`, `--lib`, an
+/// executable) and `test`; no environment variable (a silent, global
+/// bypass). `dump-*` and `stage` are tools, not builds, and take none.
+pub fn untrusted(cmd: str) -> String {
+    format(cmd, ": klk doesn't check ownership, borrowing or lifetimes yet (SH5), so it can't tell a program is safe: build with --trust only programs klc accepts\n")
+}
+
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str) {
     run_cmd(args, false);
@@ -593,6 +605,7 @@ fn run_cmd(args: []const str, test: bool) {
     var leak_check = false;
     var c_lib = false;
     var pinned = os.getenv("KLK_PINNED").is_some();
+    var trust = false;
     var c_files: [dyn]String = [];
     var libs: [dyn]String = [];
     var i = 2;
@@ -635,6 +648,8 @@ fn run_cmd(args: []const str, test: bool) {
             leak_check = true;
         } else if a == "--pinned" {
             pinned = true;
+        } else if a == "--trust" {
+            trust = true;
         } else if a == "--lib" {
             c_lib = true;
         } else if a == "--checked" || a == "-g" {
@@ -728,6 +743,10 @@ fn run_cmd(args: []const str, test: bool) {
         usage();
     }
     let Some(path) = file else { usage() };
+    if !trust {
+        os.eprint(untrusted(cmd));
+        os.exit(2);
+    }
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
@@ -1013,4 +1032,19 @@ test fn admitting_finds_plain_view_type_arguments() {
     assert(admitting(&p, ex, false, &none_ex));
     none_ex.insert(7);
     assert(!admitting(&p, ex, false, &none_ex));
+}
+
+test fn untrusted_names_the_command_and_the_flag() {
+    let b = untrusted("klk build");
+    assert(b[..10] == "klk build:");
+    let t = untrusted("klk test");
+    assert(t[..9] == "klk test:");
+    assert(t[t.len - 1] == '\n');
+    var has = false;
+    for k in 0..b.len - 7 {
+        if b[k..k + 7] == "--trust" {
+            has = true;
+        }
+    }
+    assert(has);
 }
