@@ -112,7 +112,7 @@ sed 's/^/  /' "$P/digests.txt" | tee -a "$LOG"
 # 3. To the board.
 tar -C "$P" -czf - . | flock -w 1800 "$L1" flock -w 1800 "$L2" "${SSH[@]}" "rm -rf $D && mkdir -p $D && tar -xzf - -C $D && sync" || { echo "board-run.sh: copying the pack failed" >&2; exit 1; }
 cleanup() {
-    board "rm -rf $D; sync" > /dev/null
+    flock -w 1800 "$L1" flock -w 1800 "$L2" "${SSH[@]}" "cat $D/progress.log 2>/dev/null; rm -rf $D; sync" > "$OUT/progress.log" 2>&1
 }
 trap cleanup EXIT
 
@@ -136,12 +136,15 @@ if [ -n "$STACK" ]; then
     # (Four inputs a session, so that the board's other users get it
     # between them.)
     set -- $INPUTS
-    : > "$OUT/board-stack.txt"
+    : > "$OUT/board-stack.raw"
     while [ $# -gt 0 ]; do
         chunk="$1 ${2:-} ${3:-} ${4:-}"
         shift $(($# < 4 ? $# : 4))
-        board "KLK_LIMIT=$LIMIT sh $D/board-stage3.sh stack $chunk" | { [ -s "$OUT/board-stack.txt" ] && tail -n +2 || cat; } >> "$OUT/board-stack.txt"
+        board "KLK_LIMIT=$LIMIT sh $D/board-stage3.sh stack $chunk" >> "$OUT/board-stack.raw"
     done
+    # (One header, then the rows: an input's, or any other line the board
+    # printed, which fails the check below.)
+    { grep -m1 '^input ' "$OUT/board-stack.raw"; grep -v '^input ' "$OUT/board-stack.raw"; } > "$OUT/board-stack.txt"
     # (A row: input, PC, 1.15x, then default, 1.15x and 0.85x as
     # ok:EXIT:TIME or DIED:EXIT:TIME; the last may die.)
     if awk 'NR > 1 && $1 ~ /\.kl$/ && ($4 ~ /^DIED/ || $5 ~ /^DIED/ || NF < 6) { bad = 1 } NR > 1 && $1 !~ /\.kl$/ { bad = 1 } END { exit !bad }' "$OUT/board-stack.txt"; then

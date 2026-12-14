@@ -23,7 +23,7 @@
 # the board's /data, not the tmpfs /tmp). KLK_LIMIT (seconds, default
 # 3600) ends a run that takes longer (no `timeout` on the board). A
 # stage-3 IR that matches is deleted; one that differs is kept for the PC
-# to fetch.
+# to fetch. Each run is logged to progress.log first (time, input, limit).
 set -u
 cd "$(dirname "$0")" || exit 2
 LIMIT=${KLK_LIMIT:-3600}
@@ -60,6 +60,7 @@ stage3() {
     (peak=$s0; while [ ! -e "s3-$t.done" ]; do u=$(swap_used); [ "$u" -gt "$peak" ] && peak=$u && echo "$peak" > "s3-$t.swap"; sleep 2; done) &
     sampler=$!
     # shellcheck disable=SC2086
+    echo "$(date +%T) stage3 $t" >> progress.log
     limited sh -c 'ulimit -S -s 8192; exec /usr/bin/time -v ./klk-kc build --trust --pinned --libdir lib --target "$1" --emit-ll -o "s3-$1.ll" '"$sp"' klk/main.kl' x "$t" > "s3-$t.out" 2> "s3-$t.err"
     r=$?
     touch "s3-$t.done"
@@ -96,6 +97,7 @@ stack() {
         row=
         for l in default "$hi" "$lo"; do
             a=$(date +%s)
+            echo "$(date +%T) $n $l" >> progress.log
             one "$l" "$f" 2>/dev/null
             r=$?
             b=$(date +%s)
