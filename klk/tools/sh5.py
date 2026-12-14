@@ -1202,7 +1202,8 @@ def sources(raw, path):
         name = m.group(3)
         p = os.path.join(REPO, name) if name.startswith('lib/') else os.path.join(os.path.dirname(path), name)
         try:
-            text = open(p, 'rb').read().decode('utf-8', 'replace')
+            # (Bytes: spans are byte offsets.)
+            text = open(p, 'rb').read()
         except OSError:
             text = None
         out.append((int(m.group(1)), int(m.group(2)), text))
@@ -1222,26 +1223,29 @@ def item_ok(srcs, lo, hi):
         if base <= lo and hi <= base + n:
             if text is None:
                 return False
+            if isinstance(text, str):
+                text = text.encode()
             a, b = lo - base, hi - base
-            line0 = text.rfind('\n', 0, a) + 1
-            before = text[line0:a]
-            if not (ITEM_HEAD.search(before) or (before.strip() == '' and re.match(r'(every|interrupt)\b', text[a:]))):
+            line0 = text.rfind(b'\n', 0, a) + 1
+            before = text[line0:a].decode('utf-8', 'replace')
+            if not (ITEM_HEAD.search(before) or (before.strip() == '' and re.match(rb'(every|interrupt)\b', text[a:]))):
                 return False
-            nl = text.find('\n', a)
-            rest = text[nl + 1:b] if 0 <= nl < b else ''
+            nl = text.find(b'\n', a)
+            rest = text[nl + 1:b].decode('utf-8', 'replace') if 0 <= nl < b else ''
             return not TOP.search(rest)
     return False
 
 
 def front_pends(lines):
-    """klk's `pending-item LO HI STEP` and `pending-pass PASS STEP` lines."""
+    """klk's `pending-item LO HI STEP` and `pending-pass PASS STEP` lines (a
+    pass pended twice is `?`: a failure where it is read)."""
     items, passes = [], {}
     for ln in lines:
         w = ln.split(' ')
         if w[0] == 'pending-item' and len(w) == 4:
             items.append((int(w[1]), int(w[2]), w[3]))
         elif w[0] == 'pending-pass' and len(w) == 3:
-            passes[w[1]] = w[2]
+            passes[w[1]] = w[2] if w[1] not in passes else '?'
     return items, passes
 
 
@@ -1294,7 +1298,9 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         if not item_ok(srcs, lo, hi):
             res['fail'].append(f'klk pending-item {lo} {hi} {why} is not one item of the program')
     for p, why in passes.items():
-        if p in KLK_CHECK_PASSES:
+        if why == '?':
+            res['fail'].append(f'klk pends pass {p} twice')
+        elif p in KLK_CHECK_PASSES:
             if p not in ('linux', 'contexts'):
                 res['fail'].append(f'klk pends its own pass {p} ({why}): only linux and contexts skip pending items')
         elif p not in PASSES:
