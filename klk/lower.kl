@@ -2,15 +2,11 @@
 //! lower/float.rs, lower/print.rs, lower/traits.rs' helpers and cabi.rs's
 //! classifier. `lower` takes a program as klc's lowering gets it (hook D:
 //! after mono and `unique_symbols`) and writes klc's IR for it, byte for
-//! byte, but for what SH4b brings: trait objects (`dyn`, the vtables'
-//! shims), registers, atomics, `wait`, `critical`, intrinsics, handlers.
-//! A function that needs one of these is left out, named on stderr as
-//! `pending F<id> REASON` (REASON: `sh4b-dyn`, `sh4b-reg`, ..., the tags
-//! stages.py's `fn_tags` finds in klc's dump); the module's other parts
-//! likewise: `pending main sh4b-handler` (the `@main` of a program with
-//! handlers), `pending shim SYM sh4b-dyn` (a vtable slot's shim), `pending
-//! helper SYM sh4b-dyn` (a helper that prints a trait object: `print_dyn`;
-//! one that drops it, `dyn_drop`, is lowered).
+//! byte: trait objects (`dyn`, the vtables and their shims, SH4b2),
+//! registers, atomics, `wait`, `critical`, intrinsics and handlers (SH4b1)
+//! too. The `pending F<id> REASON` mechanism (stages.py's `fn_tags`) and
+//! `pending helper SYM WHY` (`hpend`) stay for a later step's feature;
+//! nothing uses them since SH4b2.
 //!
 //! Conventions of the generated code are lower.rs's (its module doc):
 //! allocas in the entry block, scalars as SSA values, aggregates by
