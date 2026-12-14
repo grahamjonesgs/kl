@@ -3365,3 +3365,59 @@ or `critical` found it; §31's gates had built only the programs klc accepts). S
     `method_call`, `named_call` and `generic_fn_call` +16 B each (the `linux_call`), nothing else
     on the checking path. stackmin: chain16384 18,619 KB, deep16384 22,714 KB, call505 3,199 KB,
     block505 1,791 KB, the same as the bare merge's (the change from §31's numbers is main's).
+
+## 33. SH4-0 and SH4-2 as built: klk/main.kl through, and the fixed point (2026-12-14)
+
+Branch `sh4-0` (from sh2d df3d6e8, with sh4b4 d026cf1 merged for `--trust`: 31badfb; the merge
+moved `slice_method` and `fetch_update` to sh4b4's `shared_var`, and `slice_method` now refuses a
+`shared` receiver with `shared_no_view`, as sorts.rs does, instead of pending SH4b).
+
+- **SH4-0: what stopped klk/main.kl.** `klk build --trust --keep-going --emit-ll klk/main.kl`, at
+  x86_64-linux and klausscpu-linux alike: nothing pending in the checker, drops, mono or lowering;
+  only `bridge sh5-obligations (1)`. Its seven sources (a debug klk at every `would_oblige`): J's
+  `pending_arg`, a view-capturing closure for an `Fn`-bounded parameter, in
+  `names.Names::collect_devices` (twice, klk's own `device.collect`), `lower.Lw::struct_const`,
+  `lower.Lw::module`, `dump.sorted`, `diag.Diags::render_all` (`sort_by`/`sort_by_key`) and the
+  library's `$slice.sort_by_key` itself (so every program that loads lib/slice.kl's sorts).
+- **The decision (decided by Claude, for Graham to review): under `--trust` the bridge doesn't
+  refuse `sh5-obligations`** (8efed1f). The evidence:
+  - klc reads the obligations and the call-only and view verdicts only to report errors:
+    callonly.rs `check_obligations`, check.rs's and mono.rs's `mixed_in`, mono's debug-only
+    `recheck` and `unaccounted` (errors); nothing in the drops, holders or lowering reads them, so a
+    program klc accepted gets the same IR without them;
+  - measured: a klk with the refusal off gives IR byte-identical to `klc build --emit-ll
+    klk/main.kl` at both targets (66,476,024 and 66,476,357 bytes).
+  `--trust` waives the checks that only refuse (§1.3 of the SH4 design); `sh5-admitted` and
+  `sh5-f8` stay (the drops and holders read `admitted` and the f8 records). No path reaches the
+  bridge without `--trust` (`klk build` and `klk test` exit 2 first). The next built review checks
+  the "never affects IR" claim. Rejected: porting callonly.rs and viewparams.rs now (~2,500 lines of
+  Rust, SH5's), and rewriting klk's six sites (the library's own obligation would remain).
+  `stages.py keepgoing` takes klk/main.kl's exit 0 with its IR (4 runs, 0 wrong).
+- **SH4-2: klk/tools/fixedpoint.sh** (7013fce and after): stages 0–3 and comparisons 1–3 (§1.2);
+  `--quick` (comparison 1: the standing gate of every later klk step, Revision 1 MINOR 2), `--klk
+  K` (stage 1 given); `--checked`, `--O0`, `--test`, `--dumps` (`--all`); the library check
+  (NIT 6: `dump-ast --modules --digest-builtin klk/main.kl` by klc and by klk1); time and peak RSS
+  per stage. `--dumps` (NIT 5) is informational: klk1's `--dump-at B|C|D` of klk/main.kl differs
+  from klc's raw dumps only in hook B's records SH2d3 owes (`lazy`'s `j_lazy`/`promoted` marks,
+  `own_wheres`, `static_edges`' order) and the raw dump's trailer (`inputs`, `rendered`, `phases`,
+  `diagnostics`): B 3,720 lines, C the same, D 10.
+- **The fixed point holds on the PC** (`fixedpoint.sh --all`, klc-main-4051083, from 8efed1f's
+  tree):
+
+  | stage | time | peak RSS |
+  |---|---|---|
+  | 0: klc's IR, x86_64 / klausscpu | 2.95 / 2.98 s | 435 MB |
+  | 1: klc builds klk1 | 43.75 s | 560 MB |
+  | 2: klk1's IR, x86_64 / klausscpu | 2.07 / 1.72 s | 216 MB |
+  | 2: klk1 builds klk2 | 47.35 s | 561 MB |
+  | 3: klk2's IR, x86_64 / klausscpu | 1.33 / 1.36 s | 215 MB |
+
+  Comparison 1 (s2 == klc's IR, both targets), 2 (klk2 == klk1) and 3 (s3 == s2 at both targets,
+  klk3 == klk2): all byte-identical. The checked stage 1 (`--checked --leak-check`): IR identical at
+  both targets, no check failure, 0 allocations outstanding (13,857,246 and 13,857,294 allocated,
+  all freed). The -O0 stage 1: IR identical at both targets. `klk2 test --trust klk/main.kl` prints
+  what `klc test klk/main.kl` prints.
+- **For SH4-4/S3:** klk's peak RSS on its own source is 215–216 MB at x86_64-linux with
+  `--emit-ll` (klc's 435 MB), against the PC target of ≤ 115 MB and option A's 130 MB trigger
+  (Revision 1, MAJOR 2): the target is missed by ~1.9×. SH4-4 measures the timeline (where the
+  peak is: the 66 MB IR text is part of it) before choosing between A and B.
