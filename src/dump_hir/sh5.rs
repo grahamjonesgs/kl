@@ -62,6 +62,16 @@ thread_local! {
     static AT_D: RefCell<String> = const { RefCell::new(String::new()) };
     /// Each graph's text printed so far, with its number.
     static SEEN: RefCell<HashMap<String, usize>> = RefCell::new(HashMap::new());
+    /// `KLC_SH5_TIMES` set: when the dump started (each hook's time goes to
+    /// stderr, for the gate's cost, SH5's design R6).
+    static START: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+}
+
+/// `KLC_SH5_TIMES`: the seconds since the dump started, at hook `h`.
+fn time(h: &str) {
+    if let Some(t) = START.with(Cell::get) {
+        eprintln!("sh5-time {h} {:.3}", t.elapsed().as_secs_f64());
+    }
 }
 
 /// `--sh5` given.
@@ -75,6 +85,7 @@ pub fn set(on: bool) {
     }
     PASSES.with(|x| x.borrow_mut().clear());
     SEEN.with(|x| x.borrow_mut().clear());
+    START.with(|x| x.set((on && std::env::var_os("KLC_SH5_TIMES").is_some()).then(std::time::Instant::now)));
 }
 
 pub fn on() -> bool {
@@ -85,6 +96,7 @@ pub fn on() -> bool {
 pub(super) fn phase(n: u8) {
     if on() {
         PHASE.with(|x| x.set(n));
+        time(["A", "B", "C", "D"][n as usize]);
     }
 }
 
@@ -150,6 +162,7 @@ pub fn at_a(g: &Globals, ndiags: usize) {
         return;
     }
     AT_A.with(|x| x.set(Some(ndiags)));
+    time("A");
     let c = Canon { d: g.defs(), fns: Vec::new(), raw: true };
     let mut o = String::new();
     for ob in g.obligations.borrow().iter() {
@@ -638,4 +651,5 @@ pub(super) fn section(out: &mut String, diags: &crate::diag::Diags) {
         let _ = writeln!(out, "site {i} {}:{}", d.site.file(), d.site.line());
     }
     out.push_str("end-sh5\n");
+    time("end");
 }
