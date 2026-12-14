@@ -1,0 +1,19 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p16b_format.kl): `format`'s operation edges (`operation_edges`, M04).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct W<T> { t: T, n: i64 }
+
+impl<T: Display> Display for W<T> {
+    fn fmt(self, f: *Formatter) {
+        if self.n > 0 {
+            let w: W<W<T>> = W { t: mk(), n: self.n - 1 };
+            let s = format(w);
+            var t: String = "";
+            append(&t, w);
+        }
+        f.write(self.t);
+    }
+}
+
+fn mk<T>() -> T { mk() }
+
+fn main() { print(W { t: 1, n: 2 }, "\n"); }

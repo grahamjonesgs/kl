@@ -1,0 +1,19 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p03b_op_neg.kl): a user unary operator's trait edges (`op_call`, M02).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use ops;
+
+#[derive(Copy)]
+struct W<T> { t: T, n: i64 }
+
+impl<T: Copy> ops.Neg for W<T> {
+    type Output = W<T>;
+    fn neg(self: Self) -> W<T> {
+        if self.n > 0 {
+            let a = W { t: self, n: self.n - 1 };
+            let _ = -a;
+        }
+        self
+    }
+}
+
+fn main() { let w = W { t: 1, n: 2 }; let _ = -w; print(1, "\n"); }

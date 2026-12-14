@@ -10,8 +10,13 @@ import subprocess
 
 # The functions an expression's recursion passes through, one frame each
 # per level (`Ck.expr` dispatches to these).
+# (`qualified_expr` (with `qualified_call`, inlined), `assoc_call` and `try_expr` since
+# SH2d3's built review, NIT 1: `A.f(A.f(...))`, `<T as Tr>.f(...)` and
+# `x???` recurse through them. `op_call` runs after its operands are
+# checked, so it isn't on the path.)
 PATH = ['Ck.expr', 'Ck.expr_kind', 'Ck.binary', 'Ck.unary', 'Ck.call', 'Ck.path_call', 'Ck.addr_of', 'Ck.name',
-        'Ck.field_access', 'Ck.index', 'Ck.block', 'Ck.if_expr', 'Ck.match_expr', 'Ck.stmt']
+        'Ck.field_access', 'Ck.index', 'Ck.block', 'Ck.if_expr', 'Ck.match_expr', 'Ck.stmt',
+        'Ck.qualified_expr', 'Ck.assoc_call', 'Ck.try_expr']
 
 
 def frames(klk):

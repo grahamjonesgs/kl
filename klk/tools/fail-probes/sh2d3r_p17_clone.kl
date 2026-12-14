@@ -1,0 +1,15 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p17_clone.kl): `clone`'s operation edges (`operation_edges`, M04).
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+struct W<T> { t: T, n: i64 }
+
+impl<T: Clone> Clone for W<T> {
+    fn clone(self) -> W<T> {
+        if self.n > 0 {
+            let w = W { t: W { t: clone(self.t), n: 0 }, n: 0 };
+            let _ = clone(w);
+        }
+        W { t: clone(self.t), n: self.n }
+    }
+}
+
+fn main() { let w = W { t: 1, n: 2 }; let c = clone(w); print(c.n, "\n"); }

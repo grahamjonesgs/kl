@@ -1,0 +1,23 @@
+// SH2d3's built review, MINOR 1 (the reviewer's probes/p13_sort.kl): `sort`'s edges (`slice_method`) and `cmp`'s operation edges.
+// klc refuses it; klk must print klc's error (stages.py fail, every target).
+use cmp;
+
+struct W<T> { t: T }
+
+impl<T: Ord + Copy> PartialEq for W<T> {
+    fn eq(self, o: *const W<T>) -> bool { true }
+}
+impl<T: Ord + Copy> PartialOrd for W<T> {
+    fn partial_cmp(self, o: *const W<T>) -> Option<cmp.Ordering> { Some(self.cmp(o)) }
+}
+impl<T: Ord + Copy> Eq for W<T> {}
+impl<T: Ord + Copy> Ord for W<T> {
+    fn cmp(self, o: *const W<T>) -> cmp.Ordering {
+        var v: [dyn]W<W<T>> = [];
+        v.push(W { t: *self });
+        v[..].sort();
+        cmp.Ordering.Equal
+    }
+}
+
+fn main() { var v: [dyn]W<i64> = []; v.push(W { t: 1 }); v[..].sort(); print(v.len, "\n"); }
