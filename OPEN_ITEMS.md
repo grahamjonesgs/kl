@@ -3977,8 +3977,14 @@ unsound (klc exited 101 and built nothing), but SH5 ports this code.
 - **Checks** (kf5 against main 72d4d4e, klc-sh2d3-56a5acc; klc ~/.cache/kl-kf5-tmp/klc-kf5, built
   from c513344): the probes (r5.kl and five variations, ~/.cache/kl-kf5-tmp/p): main's klc panics
   on four (679 twice, 3663 twice), KF5's refuses all four, 951e844's on two of them; the other two
-  are the same with all three. The release suite, cmp.py over main's tree (only the new test may
-  change) and `fixedpoint.sh --quick --dumps` with KF5's klc: running at hand-back.
+  are the same with all three. The release suite, cmp.py over main's tree and
+  `fixedpoint.sh --quick --dumps` with KF5's klc:
+  - **suite** (release, through the cargo slot): 406 unit and 15,926 suite tests passed, 0 failed.
+  - **cmp.py** (klc-sh2d3-56a5acc against KF5's klc): 3,054 programs, 18,117 builds; the only
+    difference is tests/fail/held_unknown_no_loan.kl's diagnostics (101 panic → 1 refusal); IR 0
+    differ; run output the usual 11.
+  - **fixedpoint.sh `--quick --dumps`** with KF5's klc: holds (s2 identical at both targets, dumps
+    B, C and D identical).
 
 ## 2. Open: the language
 
