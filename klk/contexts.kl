@@ -17,6 +17,9 @@ use names.{Names, TraitFn};
 use check;
 use collections;
 use dynobj;
+use device;
+use wide;
+use names;
 
 /// `INT_MASK`'s address (target.rs's).
 let INT_MASK: u64 = 0xF00F_0000;
@@ -1587,4 +1590,121 @@ pub fn handler_checks(p: *hir.Program, info: []const HInfo, out: *Diags) {
         handler_lang_calls(p, &h, &c, info, out);
     }
     p.hir = h;
+}
+
+/// check.rs's `linux_library_uses`: under Linux, a function of klc's
+/// libraries that uses a register Linux doesn't allow (directly, or
+/// through the library's other functions) is an error where the
+/// program's code calls it. Its diagnostics go to `ck.diags`. Returns why
+/// it can't decide (a pending function whose calls it would need: the
+/// step), else empty.
+pub fn linux_library_uses(ck: *check.Ck) -> String {
+    if ck.linux_lib.len == 0 {
+        return [];
+    }
+    let nf = ck.g.funcs.len;
+    // (A pending function's calls aren't recorded: one of the program's,
+    // or of a library module that uses such a register, refuses.)
+    var direct_mods: [dyn]i64 = [];
+    for u in ck.linux_lib.iter() {
+        if u.func < nf {
+            direct_mods.push(ck.g.mods.at(ck.g.funcs[u.func].span.lo as i64));
+        }
+    }
+    for d in ck.funcs.iter() {
+        if d.func.is_some() {
+            continue;
+        }
+        if d.id >= nf {
+            return d.pend.clone();
+        }
+        let m = ck.g.mods.at(ck.g.funcs[d.id].span.lo as i64);
+        let lib = m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin;
+        if !lib || has(direct_mods[..], m) {
+            return d.pend.clone();
+        }
+    }
+    // Each tainted function: the register and where it is used.
+    var tf: [dyn]i64 = [];
+    var tr: [dyn]i64 = [];
+    var ts: [dyn]Span = [];
+    for u in ck.linux_lib.iter() {
+        if !has(tf[..], u.func) {
+            tf.push(u.func);
+            tr.push(u.reg);
+            ts.push(u.span);
+        }
+    }
+    var more = true;
+    while more {
+        more = false;
+        for k in 0..ck.linux_calls.len {
+            let lc = ck.linux_calls[k];
+            let Some(c) = lc.caller else { continue };
+            let t = index_of(tf[..], lc.callee);
+            if t >= 0 && in_library(ck, lc.span) && !has(tf[..], c) {
+                tf.push(c);
+                tr.push(tr[t]);
+                ts.push(ts[t]);
+                more = true;
+            }
+        }
+    }
+    var allowed: [dyn]String = [];
+    for i in 0..ck.g.regs.len {
+        if ck.g.regs[i].linux {
+            allowed.push(ck.g.regs[i].full_name.clone());
+        }
+    }
+    // The program's calls of tainted functions, by place (stable).
+    var sites: [dyn]i64 = [];
+    for k in 0..ck.linux_calls.len {
+        let lc = ck.linux_calls[k];
+        if has(tf[..], lc.callee) && !in_library(ck, lc.span) {
+            var j = sites.len;
+            sites.push(k);
+            while j > 0 && ck.linux_calls[sites[j - 1]].span.lo > lc.span.lo {
+                sites[j] = sites[j - 1];
+                j -= 1;
+            }
+            sites[j] = k;
+        }
+    }
+    var reported: [dyn]i64 = [];
+    for k in sites.iter() {
+        let lc = ck.linux_calls[*k];
+        if has(reported[..], lc.callee) {
+            continue;
+        }
+        reported.push(lc.callee);
+        let t = index_of(tf[..], lc.callee);
+        let r = tr[t];
+        let at = ts[t];
+        let name = hir.shown(ck.g.funcs[lc.callee].key[..]);
+        let dot = diag.find_from(name[..], ".", 0);
+        let lib = if dot >= 0 { format(name[..dot]) } else { name.clone() };
+        let full = ck.g.regs[r].full_name.clone();
+        let hex = device.hex_upper(wide.Wide.of(ck.g.regs[r].addr));
+        var d = Diag.error(lc.span, format("`", name, "` is for bare metal only: it uses `", full, "` (0x", hex, "), which Linux doesn't allow a program"))
+            .note(Some(at), format("module `", lib, "` uses `", full, "` here"));
+        if reported.len == 1 {
+            d = d.note(None, format("a klausscpu-linux program may use only the registers /dev/klausscpu-mmio whitelists: ", names.join(allowed[..], ", ")));
+        }
+        ck.diags.push(d.help(format("build for bare metal (`--target klausscpu-none`)")));
+    }
+    []
+}
+
+fn index_of(xs: []const i64, x: i64) -> i64 {
+    for i in 0..xs.len {
+        if xs[i] == x {
+            return i;
+        }
+    }
+    -1
+}
+
+fn in_library(ck: *const check.Ck, sp: Span) -> bool {
+    let m = ck.g.mods.at(sp.lo as i64);
+    m != 0 && m >= 0 && m < ck.g.mods.list.len && ck.g.mods.list[m].builtin
 }

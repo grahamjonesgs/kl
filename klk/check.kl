@@ -2909,7 +2909,9 @@ impl Ck {
             if self.g.funcs[id].generics.len > 0 {
                 return self.generic_fn_value(id, None, expected, span);
             }
-            // (`linux_calls`: `check_linux`'s records, SH4b's.)
+            if self.opts.linux_mmio {
+                self.linux_call(id, span);
+            }
             let ps = self.g.tys.list(self.g.funcs[id].params[..]);
             let ty = self.g.tys.mk(Type.Fn(ps, self.g.funcs[id].ret));
             return self.mk(hir.ExprKind.FuncRef(id, types.NIL), ty, span);
@@ -9054,6 +9056,9 @@ impl Ck {
                 return self.err(span);
             }
         }
+        if self.opts.linux_mmio {
+            self.linux_call(id, name_span);
+        }
         let l = self.hir.list(vals[..]);
         let cid = self.call_id();
         self.mk(hir.ExprKind.Call(id, types.NIL, l, cid), ret, span)
@@ -9657,6 +9662,9 @@ impl Ck {
             self.pending(pend_step(sp));
             return self.err(span);
         }
+        if self.opts.linux_mmio {
+            self.linux_call(fid, name.span);
+        }
         let ps = self.g.tys.list(self.g.funcs[fid].params[..]);
         let ty = self.g.tys.mk(Type.Fn(ps, self.g.funcs[fid].ret));
         self.mk(hir.ExprKind.FuncRef(fid, types.NIL), ty, span)
@@ -9711,6 +9719,9 @@ impl Ck {
             return self.err(span);
         }
         let Some(vals) = self.args_into(params[..], args, what[..], Some(decl), span, shown[..], pnames[..]) else { return self.err(span) };
+        if self.opts.linux_mmio {
+            self.linux_call(fid, name.span);
+        }
         let l = self.hir.list(vals[..]);
         let cid = self.call_id();
         self.mk(hir.ExprKind.Call(fid, types.NIL, l, cid), ret, span)
@@ -9849,6 +9860,9 @@ impl Ck {
             ret = self.subst_all(ret0, gens[..], ta[..]);
             targs = ta;
             xs = rest;
+        }
+        if self.opts.linux_mmio {
+            self.linux_call(fid, m.span);
         }
         var vals: [dyn]i64 = [];
         vals.push(recv);
@@ -16894,6 +16908,9 @@ impl Ck {
         }
         let what = format("`", shown, "`");
         let Some((targs, vals)) = self.generic_args(id, params[..], ret, args, known, expected, what[..], shown[..], pnames[..], span) else { return self.err(span) };
+        if self.opts.linux_mmio {
+            self.linux_call(id, name_span);
+        }
         let gens = copy_i64s(self.g.funcs[id].generics[..]);
         let ty = self.subst_all(ret, gens[..], targs[..]);
         let tl = self.g.tys.list(targs[..]);
@@ -23262,6 +23279,12 @@ impl Ck {
             let h = hir.Handler { kind: kind, source: source, has_ack: has_ack, ack_reg: ack_reg, ack_value: ack_value, func: id };
             self.handlers_out.push(HandlerOut { h: h, span: span, what: what });
         }
+    }
+
+    /// `g.linux_calls`' record of a call (or function value) of `callee`
+    /// here (check.rs records them under Linux's MMIO only).
+    fn linux_call(var self, callee: i64, span: Span) {
+        self.linux_calls.push(LinuxCall { caller: self.f.func_id, callee: callee, span: span });
     }
 
     /// A handler's item whose body is pending: its diagnostics were

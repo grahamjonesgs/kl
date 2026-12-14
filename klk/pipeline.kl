@@ -98,11 +98,6 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     var g = take(&c.g);
     // (A function the checker left pending is a bodiless stand-in, and the
     // program is refused if mono reaches it or an instance of it, below.)
-    // (A register Linux refuses, used in one of klc's libraries: refused
-    // if the program calls the function, `linux_library_uses`, SH4b5's.)
-    if c.linux_lib.len > 0 {
-        why.add("check", "SH4b");
-    }
     for k in 0..c.gpend.len {
         if c.gpend[k].len > 0 {
             why.add("check", format("global-", c.gpend[k])[..]);
@@ -818,6 +813,12 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     var ck = check.check(c, take(&diags), take(&src));
     var why = Why.new();
+    // A library's register Linux refuses, where the program calls it
+    // (SH4b5).
+    let lw = contexts.linux_library_uses(&ck);
+    if lw.len > 0 {
+        why.add("check", lw[..]);
+    }
     // The rules for handlers' code (SH4b5; klc runs them when checking
     // found no error).
     if !ck.diags.has_errors() {
