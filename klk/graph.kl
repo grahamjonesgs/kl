@@ -1652,7 +1652,6 @@ impl Bd {
         }
         self.p.tys.owner_value(t) && !self.empty_value(e) && !(rd && self.aliases(e))
     }
-
 }
 
 /// The start of an `Ev::Call`'s name that is an automatic drop running a
@@ -2946,7 +2945,6 @@ impl Bd {
     }
 }
 
-
 // ---- statements ----
 
 impl Bd {
@@ -3392,7 +3390,6 @@ impl Bd {
         }
     }
 }
-
 
 /// `swap_side`'s answer: `k` 0 none, 1 a local's (`lv`; a part of it when
 /// `part`: its root type, path, name and whether in a leaf), 2 through the
@@ -3989,7 +3986,6 @@ impl Bd {
     }
 }
 
-
 // ---- places ----
 
 impl Bd {
@@ -4422,7 +4418,6 @@ fn replacen1(s: str, from: str, to: str) -> String {
     }
 }
 
-
 /// `expr_kind`'s arms' answers besides a variable: fall through to the
 /// arms' common end (`FALL`), or return none (`NONE`).
 pub let FALL: i64 = -3;
@@ -4830,7 +4825,6 @@ impl Bd {
         self.held_view(d, held, false)
     }
 }
-
 
 impl Bd {
     fn block(var self, b: i64, rd: bool) -> i64 {
@@ -5778,7 +5772,6 @@ fn ek_panic(b: *Bd, e: i64, fl: i64) -> i64 {
         _ => FALL,
     }
 }
-
 
 fn ek_structlit(b: *Bd, e: i64, fl: i64) -> i64 {
     match b.kind(e) {
