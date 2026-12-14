@@ -54,6 +54,7 @@ dumped: SH5a0's built review, NIT 2).
 import argparse
 import collections
 import concurrent.futures as cf
+import difflib
 import hashlib
 import os
 import re
@@ -954,9 +955,81 @@ def pending_ok(t, g, where):
     return True
 
 
+SITE_LINE = re.compile(r'^\s+site \S+$')
+
+
+def klk_cfg_runs(text):
+    """klk's `stage own --only cfg` output: (F, label, body lines or None,
+    why pending)."""
+    out = []
+    lines = text.split('\n')
+    i = 0
+    while i < len(lines):
+        ln = lines[i]
+        i += 1
+        if not ln.startswith('cfg '):
+            continue
+        m = re.match(r'cfg F(\d+) at (\S+)(?: pending (.*))?$', ln)
+        if m.group(3) is not None:
+            out.append((int(m.group(1)), m.group(2), None, m.group(3)))
+            continue
+        body = []
+        while i < len(lines) and lines[i] != 'end-cfg':
+            body.append(lines[i])
+            i += 1
+        i += 1
+        out.append((int(m.group(1)), m.group(2), body, None))
+    return out
+
+
+def own_cfg_one(a, raw, r, fmap, table, tmp):
+    """The own form's graphs (SH5a1, `--only cfg`): klk's `stage own --given
+    classes,runs --only cfg` on klc's B dump, every graph klc built between
+    hooks B and C against klc's, line for line (its `site` lines left out,
+    a `same` graph the one it repeats)."""
+    key, path = r['key'], r['path']
+    res = {'key': key, 'path': path, 'opts': r['opts'], 'fns': {}, 'fail': [], 'unsound': [], 'runs': collections.Counter()}
+    sec = Sh5(raw)
+    if not sec.reached:
+        res['skip'] = 'B not reached'
+        return res
+    dp = os.path.join(tmp, key + '.B')
+    with open(dp, 'wb') as f:
+        f.write(raw)
+    rc, so, se, t = klk_run([a.klk, 'stage', 'own', '--given', 'classes,runs', '--only', 'cfg', '--from-dump', dp, '--src-dir', os.path.dirname(path), '--libdir', os.path.join(REPO, 'lib')], os.path.dirname(path))
+    os.remove(dp)
+    res['rc'] = rc
+    res['secs'] = t
+    if rc != 0:
+        res['fail'].append(f'klk stage own --only cfg exit {rc}: {se.strip()[-300:]}')
+        return res
+    mine = klk_cfg_runs(so)
+    if len(mine) != len(sec.cfgs):
+        res['fail'].append(f'klk printed {len(mine)} graphs, klc built {len(sec.cfgs)}')
+        return res
+    for n, ((k, f, lab, _same, _ln), (g, lab2, body, why)) in enumerate(zip(sec.cfgs, mine)):
+        if (f, lab) != (g, lab2):
+            res['fail'].append(f'graph {n}: klc F{f} at {lab}, klk F{g} at {lab2}')
+            return res
+        if body is None:
+            res['runs']['pending ' + why] += 1
+            continue
+        want = [x for x in sec.cfg_text[k] if not SITE_LINE.match(x)]
+        if want == body:
+            res['runs']['equal'] += 1
+            continue
+        res['runs']['differ'] += 1
+        if len(res['fail']) < 3:
+            d = list(difflib.unified_diff(want, body, 'klc', 'klk', n=1, lineterm=''))[2:14]
+            res['fail'].append(f'F{f} at {lab} (graph {n}) differs:\n      ' + '\n      '.join(d))
+    return res
+
+
 def own_one(a, raw, r, fmap, table, tmp):
     """The own form on one job: klk's `stage own` on klc's B dump, each
     function's runs, fn-diags and own-diags against klc's."""
+    if getattr(a, 'only', None) == 'cfg':
+        return own_cfg_one(a, raw, r, fmap, table, tmp)
     key, path = r['key'], r['path']
     res = {'key': key, 'path': path, 'opts': r['opts'], 'fns': {}, 'fail': [], 'unsound': []}
     sec = Sh5(raw)
@@ -1070,6 +1143,8 @@ def own_form(a):
         t.unsound += [u + ' ' + res['opts'] for u in res['unsound']]
         for f, c in res['fns'].items():
             t.add('functions ' + c)
+        for c, n in res.get('runs', {}).items():
+            t.add('graphs ' + c, n)
     return t.report()
 
 
@@ -1570,6 +1645,7 @@ def form_args(s):
 def add_parsers(sub):
     s = sub.add_parser('own', help='klk stage own on klc\'s B dumps: each function pending on a group among its tags (R2), not built (the ratchet)')
     form_args(s)
+    s.add_argument('--only', choices=['cfg'], help='cfg: every graph klc built between B and C against klk\'s, given klc\'s classes and runs (SH5a1)')
     s = sub.add_parser('views', help='klk build --dump-at B --sh5 against klc\'s section: the count at A, the A-B passes, the records')
     form_args(s)
     s = sub.add_parser('verdict', help='klk check --diag-keys against klc\'s diagnostics (R1), skip tests (R3), the floors')

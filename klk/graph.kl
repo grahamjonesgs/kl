@@ -5387,7 +5387,9 @@ impl Bd {
                 self.expr(x, false);
                 self.consume(x);
             }
-            return NONE;
+            // (klc's arm gives `None`: the common end, a view's static or
+            // untracked variable.)
+            return FALL;
         }
         let str_of_slice = match self.ty(xt) {
             Type.Slice(_, View.Mut) => true,
@@ -5422,7 +5424,7 @@ impl Bd {
         if raw_view(self, et) {
             self.escape_of(x, self.espan(e));
         }
-        NONE
+        FALL
     }
 }
 
