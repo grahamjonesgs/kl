@@ -18,7 +18,8 @@
 //! on stderr (`pending F<id> R`): an F8 function (`sh5-f8`), and one that
 //! reads an `Own` call's regions (`sh5-own`), whose records the dump leaves
 //! out. (A function with R9 parameters, `sh5-r9` until SH5f, is built: its
-//! reads in place, `r9_read`.)
+//! reads in place, `r9_read`; one that moves an owner out of one, klc's
+//! R9H error, still pends `sh5-r9`.)
 //!
 //! The arms of `expr_kind` and `rest_kind` are their own functions, called
 //! through a table (`Outlined`): an expression's recursion holds their
@@ -1650,10 +1651,14 @@ impl Bd {
         let is_view = self.view_like(et);
         // A read in place through an R9 parameter (milestone LT2, LD232):
         // its held placeholder. (R9H's move of an owner out of it, LD740,
-        // is klc's error, `r9_move`: a program klc accepted has none.)
+        // is klc's error, `r9_move`, which klk doesn't report: the function
+        // pends, `sh5-r9`, so klk never builds such a program. SH5f.)
         if self.r9_held.len() > 0 {
             let q = holders.r9_root(&self.p, e, self.r9[..]);
             if q >= 0 {
+                if !rd && self.owner_type(et) && self.pending.len == 0 {
+                    self.pending = format("sh5-r9");
+                }
                 return self.r9_read(e, is_view);
             }
         }

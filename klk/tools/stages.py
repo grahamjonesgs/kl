@@ -953,8 +953,12 @@ def build(a):
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
     superset = collections.Counter()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
+        outs = open(os.environ['KL_BUILD_OUTCOMES'], 'w') if os.environ.get('KL_BUILD_OUTCOMES') else None
         for k, what, x in ex.map(one, range(len(jobs))):
             tally[what] += 1
+            if outs:
+                # (Each job's outcome, for comparing two runs: SH5f.)
+                outs.write(f'{os.path.relpath(jobs[k][0], REPO)} {" ".join(jobs[k][1])}\t{what}\n')
             if what == 'refused':
                 first[f'{x[0][0]} {x[0][1]}'] += 1
                 for st, rs, n in x:

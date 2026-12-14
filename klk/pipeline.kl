@@ -47,6 +47,8 @@ use process;
 use stacklimit;
 use spill;
 use f8walk;
+use recviews;
+use r9walk;
 
 /// A refusal's reasons, counted, in the order first met.
 struct Why {
@@ -778,7 +780,7 @@ fn runtime_text(libdir: str) -> String {
 /// (`expansion`), the handlers' rules (`contexts`). `marks`: the
 /// diagnostics' count after the checker and after each of the three
 /// (klk check's keys, SH5a0); what pends goes to `why`.
-fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[4]i64, pp: *[dyn]String) -> check.Ck {
+fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: bool, c_lib: bool, why: *Why, marks: *[5]i64, pp: *[dyn]String) -> check.Ck {
     let text = match paths.read_to_string(path) {
         Ok(t) => t,
         Err(why) => {
@@ -837,6 +839,15 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     expand.operation_edges(&ck.g, &ck.hir, bodies[..]);
     expand.expansion(&ck.g, &ck.diags);
     marks[2] = ck.diags.list.len;
+    // A recursive generic type holding views (lt2u.rs's `recursive_views`,
+    // SH5f): refused. (Over the instances the checked bodies made: where
+    // an item pends, those its body would make are unknown, so the pass
+    // pends with it.)
+    recviews.recursive_views(&ck.g, &ck.diags);
+    if ck.pend_at.len > 0 {
+        pp.push(format("recursive_views ", ck.pend_at[0].why));
+    }
+    marks[3] = ck.diags.list.len;
     // The rules for handlers' code (SH4b5; klc runs them when checking
     // found no error).
     if !ck.diags.has_errors() {
@@ -846,7 +857,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
             pp.push(format("contexts ", cw));
         }
     }
-    marks[3] = ck.diags.list.len;
+    marks[4] = ck.diags.list.len;
     ck
 }
 
@@ -936,7 +947,7 @@ pub fn check_cmd(args: []const str) {
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
     var why = Why.new();
-    var marks: [4]i64 = [0, 0, 0, 0];
+    var marks: [5]i64 = [0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
     var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp);
     // What the checker left pending (as the bridge counts it).
@@ -982,7 +993,7 @@ pub fn check_cmd(args: []const str) {
         }
         append(&out, front_pends(&ck, pp[..]));
         append(&out, SH5_PASS_PENDS);
-        append(&out, "marks ", marks[0], " ", marks[1], " ", marks[2], " ", marks[3], "\n");
+        append(&out, "marks ", marks[0], " ", marks[1], " ", marks[2], " ", marks[3], " ", marks[4], "\n");
     }
     let ds = take(&ck.diags);
     let csrc = take(&ck.src);
@@ -990,7 +1001,7 @@ pub fn check_cmd(args: []const str) {
     if keys {
         dump.diagnostics(&out, &ds, &csrc);
         for k in 0..ds.list.len {
-            let pass = if k < marks[0] { "check" } else if k < marks[1] { "linux" } else if k < marks[2] { "expansion" } else { "contexts" };
+            let pass = if k < marks[0] { "check" } else if k < marks[1] { "linux" } else if k < marks[2] { "expansion" } else if k < marks[3] { "recursive_views" } else { "contexts" };
             let x = &ds.list[k];
             append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
         }
@@ -1053,14 +1064,18 @@ struct Range2 {
 /// the rest pends, each on its group (SH5's design §2.4; `a1` the graph's
 /// records, `base` SH5a2's); `front`: what klk's front end left pending;
 /// `f8`: f8walk's range, where klk ran it.
-fn views_section(marks: *const [4]i64, front: str, f8: Option<Range2>) -> String {
+fn views_section(marks: *const [5]i64, front: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
     append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\npending lt_leaves sh5-a1\npending t_outlives sh5-a1\n");
     append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed sh5-base\n");
-    append(&o, "pass linux ", marks[0], " ", marks[1], "\npass expansion ", marks[1], " ", marks[2], "\npending pass recursive_views sh5-base\npass contexts ", marks[2], " ", marks[3], "\n");
-    append(&o, "pending pass r9_walk sh5-lt2\n");
-    // (f8walk: SH5f; pending where klk didn't run it, a refusal before.)
+    append(&o, "pass linux ", marks[0], " ", marks[1], "\npass expansion ", marks[1], " ", marks[2], "\npass recursive_views ", marks[2], " ", marks[3], "\npass contexts ", marks[3], " ", marks[4], "\n");
+    // (r9_walk and f8walk: SH5f; pending where klk didn't run them, a
+    // refusal before.)
+    match r9 {
+        Some(r) => append(&o, "pass r9_walk ", r.a, " ", r.b, "\n"),
+        None => append(&o, "pending pass r9_walk sh5-lt2\n"),
+    }
     match f8 {
         Some(r) => append(&o, "pass f8walk ", r.a, " ", r.b, "\n"),
         None => append(&o, "pending pass f8walk sh5-lt1p\n"),
@@ -1089,7 +1104,7 @@ fn front_pends(ck: *const check.Ck, pp: []const String) -> String {
 /// on its SH5 group (`sh5-a1` where the pass is one of the graph's: every
 /// function waits for the graph until SH5a1), or `not-run` outside SH5
 /// (mono and after: `klk check` stops at hook B; `debug`: a debug klc's).
-let SH5_PASS_PENDS: str = "pending-pass callonly sh5-j\npending-pass impls_keep sh5-j\npending-pass viewparams sh5-va\npending-pass obligations sh5-j\npending-pass mixed sh5-base\npending-pass recursive_views sh5-base\npending-pass r9_walk sh5-lt2\npending-pass f8walk sh5-lt1p\npending-pass own sh5-a1\npending-pass borrow sh5-a1\npending-pass held_value_gates sh5-a1\npending-pass view_items sh5-a1\npending-pass hidden_names sh5-a1\npending-pass backstop sh5-lt2\npending-pass unaccounted sh5-lt2\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-base\npending-pass recursive_views_inst sh5-base\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
+let SH5_PASS_PENDS: str = "pending-pass callonly sh5-j\npending-pass impls_keep sh5-j\npending-pass viewparams sh5-va\npending-pass obligations sh5-j\npending-pass mixed sh5-base\npending-pass r9_walk sh5-lt2\npending-pass f8walk sh5-lt1p\npending-pass own sh5-a1\npending-pass borrow sh5-a1\npending-pass held_value_gates sh5-a1\npending-pass view_items sh5-a1\npending-pass hidden_names sh5-a1\npending-pass backstop sh5-lt2\npending-pass unaccounted sh5-lt2\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-base\npending-pass recursive_views_inst sh5-base\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
 
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str, stack0: u64) {
@@ -1280,7 +1295,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
     };
     var why = Why.new();
-    var marks: [4]i64 = [0, 0, 0, 0];
+    var marks: [5]i64 = [0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
     var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp);
     let libdir = format(lib.unwrap_or("lib"));
@@ -1297,7 +1312,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let csrc = take(&ck.src);
     if ds.has_errors() {
         if sh5 {
-            print(views_section(&marks, fp[..], None));
+            print(views_section(&marks, fp[..], None, None));
         }
         os.eprint(ds.render_all(&csrc));
         os.exit(1);
@@ -1323,8 +1338,16 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // which the drops pend (`sh5-f8`). Not run over a program the bridge
     // left incomplete (a pending function is a bodiless stand-in), whose
     // records would be partial: the pass pends with it.
+    var r9_range: Option<Range2> = None;
     var f8_range: Option<Range2> = None;
     if !why.any() {
+        // R9's in-place walk (plainargs.rs `r9_walk`, over the closures the
+        // bridge numbered; SH5f).
+        let n0 = ds.list.len;
+        if p.admitted.closures.len() > 0 {
+            r9walk.r9_walk(&p, &ds);
+        }
+        r9_range = Some(Range2 { a: n0, b: ds.list.len });
         let n0 = ds.list.len;
         if p.f8 {
             f8walk.walk(&p, &ds);
@@ -1332,7 +1355,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         f8_range = Some(Range2 { a: n0, b: ds.list.len });
     }
     if sh5 {
-        print(views_section(&marks, fp[..], f8_range));
+        print(views_section(&marks, fp[..], r9_range, f8_range));
     }
     let n_diags = ds.list.len;
     // The source texts (check.rs's `texts`; the checker's `Source`, taken

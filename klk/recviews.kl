@@ -1,0 +1,176 @@
+//! lt2u.rs's `recursive_views` (SH5f, early; the SH5 design's Revision 1
+//! R3 put it at SH5a2): MAJOR 2 of LT2u's fix round 1 check. Each concrete
+//! instance of a generic struct or enum that holds views and holds itself
+//! (`List<str>` with `next: Option<box List<str>>`, `Tree<str>` with
+//! `kids: [dyn]Tree<str>`) is refused, fail closed: klc's view rules don't
+//! follow a view instance through an owner of itself. Reported at the
+//! template's declaration, once per template. A pass between hook A and B
+//! (check.rs, after `expansion`); mono's look at the instances only its
+//! bodies make is SH5h's.
+
+use diag.{Span, Diag, Diags};
+use types.{Type, View};
+use types;
+use names.{Names};
+
+/// An instance found: an enum's or a struct's, its template, its type.
+struct Found {
+    is_enum: bool,
+    tm: i64,
+    t: i64,
+}
+
+/// A field or a variant's field that may reach the type itself: its name
+/// as shown, and its type.
+struct Part {
+    via: String,
+    ty: i64,
+}
+
+fn concrete(g: *Names, args: i64) -> bool {
+    for a in g.tys.elems(args) {
+        if g.tys.has_param(a) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `reaches`: does a value of type `from` hold a value of type `target`
+/// (through fields, payloads, `Option`s and `Result`s, tuples, owners and
+/// views; not raw pointers)? (`seen` is an exact cut.)
+fn reaches(g: *Names, from: i64, target: i64) -> bool {
+    var seen: [dyn]i64 = [];
+    var work: [dyn]i64 = [];
+    work.push(from);
+    while let Some(t) = work.pop() {
+        if t == target {
+            return true;
+        }
+        var old = false;
+        for s in seen.iter() {
+            if *s == t {
+                old = true;
+            }
+        }
+        if old {
+            continue;
+        }
+        seen.push(t);
+        match g.tys.ty(t) {
+            Type.Ptr(e, k) => {
+                if k != View.Raw {
+                    work.push(e);
+                }
+            }
+            Type.Slice(e, k) => {
+                if k != View.Raw {
+                    work.push(e);
+                }
+            }
+            Type.Array(e, _) => work.push(e),
+            Type.Dyn(e) => work.push(e),
+            Type.Struct(id) => {
+                for f in g.tys.structs[id].fields.iter() {
+                    work.push(f.ty);
+                }
+            }
+            Type.Tagged(id) => enum_parts(g, id, &work),
+            Type.Enum(id) => enum_parts(g, id, &work),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// An enum's parts for `reaches`: a built-in generic one's type
+/// arguments, else its variants' fields.
+fn enum_parts(g: *Names, id: i64, work: *[dyn]i64) {
+    match g.tys.enums[id].generic {
+        Some(go) => {
+            for a in g.tys.elems(go.args) {
+                work.push(a);
+            }
+        }
+        None => {
+            for v in 0..g.tys.enums[id].variants.len {
+                for f in g.tys.vfields(id, v) {
+                    work.push(f);
+                }
+            }
+        }
+    }
+}
+
+/// An enum's variants' fields, each with its variant's name.
+fn variant_parts(g: *Names, id: i64, parts: *[dyn]Part) {
+    for v in 0..g.tys.enums[id].variants.len {
+        for f in g.tys.vfields(id, v) {
+            parts.push(Part { via: format("`", g.tys.enums[id].variants[v].name, "`"), ty: f });
+        }
+    }
+}
+
+/// `recursive_views`: the errors into `diags`.
+pub fn recursive_views(g: *Names, diags: *Diags) {
+    var found: [dyn]Found = [];
+    for id in 0..g.tys.structs.len {
+        let Some(i) = g.tys.structs[id].inst else { continue };
+        if g.tys.structs[id].tuple || g.tys.structs[id].closure.is_some() || g.tys.structs[i.tm].closure.is_some() || !concrete(g, i.args) {
+            continue;
+        }
+        let t = g.tys.mk(Type.Struct(id));
+        found.push(Found { is_enum: false, tm: i.tm, t: t });
+    }
+    for id in 0..g.tys.enums.len {
+        let Some(i) = g.tys.enums[id].inst else { continue };
+        if g.tys.enums[id].generic.is_some() || !concrete(g, i.args) {
+            continue;
+        }
+        let t = g.tys.enum_ty(id);
+        found.push(Found { is_enum: true, tm: i.tm, t: t });
+    }
+    var told: [dyn]Found = [];
+    for x in found.iter() {
+        var dup = false;
+        for y in told.iter() {
+            if y.is_enum == x.is_enum && y.tm == x.tm {
+                dup = true;
+            }
+        }
+        if dup || !(g.tys.view_struct(x.t) || g.tys.view_like(x.t)) {
+            continue;
+        }
+        var parts: [dyn]Part = [];
+        match g.tys.ty(x.t) {
+            Type.Struct(id) => {
+                for f in g.tys.structs[id].fields.iter() {
+                    parts.push(Part { via: format("`", f.name, "`"), ty: f.ty });
+                }
+            }
+            Type.Tagged(id) => variant_parts(g, id, &parts),
+            Type.Enum(id) => variant_parts(g, id, &parts),
+            _ => {}
+        }
+        var via: Option<String> = None;
+        for pt in parts.iter() {
+            if reaches(g, pt.ty, x.t) {
+                via = Some(pt.via.clone());
+                break;
+            }
+        }
+        let Some(via) = via else { continue };
+        told.push(Found { is_enum: x.is_enum, tm: x.tm, t: x.t });
+        let spans = if x.is_enum { &g.enum_spans } else { &g.struct_spans };
+        if x.tm < 0 || x.tm >= spans.len {
+            continue;
+        }
+        let span = spans[x.tm];
+        let shown = g.tys.show(x.t);
+        diags.push(
+            Diag.error(span, format("not yet: `", shown, "` holds itself (in ", via, ") and holds views: klc doesn't follow the views of a recursive generic type"))
+            .note(None, format("a list or tree of views through a generic type of yours (`List<str>`, `Tree<str>`) is a later step (plan §38.37.16's costs): its inner values' views would be ones klc can't see"))
+            .help(format("hold indexes into the text, or owners (`List<String>`), in the recursive type")),
+        );
+    }
+}

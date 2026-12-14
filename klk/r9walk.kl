@@ -1,0 +1,412 @@
+//! plainargs.rs's `r9_walk` (SH5f, early; SH5e's in the SH5 design §4):
+//! R9's in-place walk (plan §38.29.12.3, LD232, LD243). In an admitted
+//! closure's body, each R9 parameter is only read in place: `*x`, `**x`, a
+//! field or an element through it, and what those give. Any other use (the
+//! parameter as a value, an address of anything reached through it, a
+//! binding by address from it) is refused, and so (W4, LD673) is a write
+//! through, a writable slice of, or a copy out of a writable item's view.
+//! A pass between hooks A and B (check.rs, after R9's closures are
+//! numbered: the bridge's); one error per closure, its first by span.
+
+use diag.{Span, Diag, Diags};
+use types.{Type, View};
+use types;
+use hir.{Program, ExprKind, Stmt, Pat, BindMode};
+use hir;
+use holders;
+use ast;
+
+/// A use refused: where, the parameter's name, and whether it is W4's (a
+/// writable item's).
+struct Bad {
+    span: Span,
+    name: String,
+    wr: bool,
+}
+
+/// The walk's context: the closure's R9 parameters, those over a writable
+/// item (W4), its function.
+struct R9w<'p> {
+    p: *'p Program,
+    f: i64,
+    ps: [dyn]i64,
+    wps: [dyn]i64,
+    bad: [dyn]Bad,
+}
+
+/// plainargs.rs's `writable_np`: does a value of type `t` hold a writable
+/// view (not through a closure)?
+fn writable_np(p: *Program, t: i64, depth: i64) -> bool {
+    if depth > 16 {
+        return true;
+    }
+    if let Some(e) = p.tys.owner_elem(t) {
+        return writable_np(p, e, depth + 1);
+    }
+    match p.tys.ty(t) {
+        Type.Ptr(_, View.Mut) | Type.Slice(_, View.Mut) => true,
+        Type.DynPtr(_, View.Mut | View.Const) => true,
+        Type.Ptr(e, View.Const) => p.tys.view_like(e) && writable_np(p, e, depth + 1),
+        Type.Slice(e, View.Const) => p.tys.view_like(e) && writable_np(p, e, depth + 1),
+        Type.Struct(id) => {
+            if p.tys.is_closure(t) {
+                return false;
+            }
+            for f in p.tys.sfields(id) {
+                if writable_np(p, f, depth + 1) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Tagged(id) => enum_writable(p, id, depth),
+        Type.Enum(id) => enum_writable(p, id, depth),
+        _ => false,
+    }
+}
+
+fn enum_writable(p: *Program, id: i64, depth: i64) -> bool {
+    let fs = match p.tys.generic_args(id) {
+        Some(a) => a,
+        None => p.tys.all_vfields(id),
+    };
+    for f in fs.iter() {
+        if writable_np(p, *f, depth + 1) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_copy(p: *Program, t: i64) -> bool {
+    p.tys.satisfies(t, types.COPY, false).is_ok()
+}
+
+fn has(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+impl<'p> R9w<'p> {
+    fn name(var self, id: i64) -> String {
+        self.p.funcs[self.f].locals[id].name.clone()
+    }
+
+    fn push(var self, e: i64, id: i64, wr: bool) {
+        let sp = self.p.hir.exprs[e].span;
+        let n = self.name(id);
+        self.bad.push(Bad { span: sp, name: n, wr: wr });
+    }
+
+    fn block(var self, b: i64) {
+        let ss = self.p.hir.items(self.p.hir.blocks[b].stmts);
+        for s in ss.iter() {
+            self.stmt(*s);
+        }
+        if let Some(t) = self.p.hir.blocks[b].tail {
+            self.expr(t);
+        }
+    }
+
+    fn stmt(var self, s: i64) {
+        match self.p.hir.stmts[s] {
+            Stmt.Let(_, x) => self.expr(x),
+            Stmt.Expr(x) => self.expr(x),
+            Stmt.Assign(pl, x, _) => self.assign(pl, x),
+            Stmt.CompoundAssign(_, pl, x) => self.assign(pl, x),
+            Stmt.Defer(inner) => self.stmt(inner),
+        }
+    }
+
+    fn assign(var self, pl: i64, x: i64) {
+        // (W4: no write through a writable item's view.)
+        let r = holders.r9_root(self.p, pl, self.wps[..]);
+        if r >= 0 {
+            self.push(pl, r, true);
+        }
+        self.expr(pl);
+        self.expr(x);
+    }
+
+    /// A binding by address (or view) from a place through an R9
+    /// parameter.
+    fn pat_through(var self, q: i64, s: i64) {
+        let x = holders.r9_root(self.p, s, self.ps[..]);
+        if x < 0 {
+            return;
+        }
+        if self.addr_mode(q) {
+            self.push(s, x, false);
+        }
+    }
+
+    /// Does pattern `q` bind anything by address or view?
+    fn addr_mode(var self, q: i64) -> bool {
+        match self.p.hir.pats[q] {
+            Pat.Bind(_, m) => by_addr(m),
+            Pat.At(_, m, r) => by_addr(m) || self.addr_mode(r),
+            Pat.Variant(_, qs) => self.any_addr(qs),
+            Pat.Struct(qs) => self.any_addr(qs),
+            Pat.Or(qs) => self.any_addr(qs),
+            _ => false,
+        }
+    }
+
+    fn any_addr(var self, qs: ast.List) -> bool {
+        var any = false;
+        let xs = self.p.hir.items(qs);
+        for q in xs.iter() {
+            if self.addr_mode(*q) {
+                any = true;
+            }
+        }
+        any
+    }
+
+    fn expr(var self, e: i64) {
+        // A read in place: what it gives is a value; its index expressions
+        // are walked. (W4: at its outermost node, a value holding a
+        // writable view, a writable item copied out, is refused.)
+        let r = holders.r9_root(self.p, e, self.ps[..]);
+        if r >= 0 {
+            let et = self.p.hir.exprs[e].ty;
+            if has(self.wps[..], r) && writable_np(self.p, et, 0) {
+                self.push(e, r, true);
+            }
+            var x = e;
+            loop {
+                match self.p.hir.exprs[x].kind {
+                    ExprKind.Index(b, i) => {
+                        self.expr(i);
+                        x = b;
+                    }
+                    ExprKind.Field(b, _) => x = b,
+                    ExprKind.Deref(b) => x = b,
+                    ExprKind.Temp(b, _) => x = b,
+                    ExprKind.MoveOut(b) => x = b,
+                    _ => return,
+                }
+            }
+        }
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(id) => {
+                if has(self.ps[..], id) {
+                    self.push(e, id, false);
+                    return;
+                }
+            }
+            // An address of a place reached through one (`&*x`, `&**x`,
+            // `&(*x).0`), or its elements bound by address in a `for`.
+            ExprKind.AddrOf(pl) => {
+                let q = holders.r9_root(self.p, pl, self.ps[..]);
+                if q >= 0 {
+                    self.push(e, q, false);
+                    return;
+                }
+            }
+            ExprKind.ForEachRef(_, pl, _, _) => {
+                let q = holders.r9_root(self.p, pl, self.ps[..]);
+                if q >= 0 {
+                    self.push(e, q, false);
+                    return;
+                }
+            }
+            // (W4, MAJOR 2 of LT2w's built review: a writable slice of a
+            // place reached through a writable item's view; then its
+            // bounds are walked.)
+            ExprKind.Slice(b, lo, hi, _) => {
+                let et = self.p.hir.exprs[e].ty;
+                if writable_np(self.p, et, 0) {
+                    let q = holders.r9_root(self.p, b, self.wps[..]);
+                    if q >= 0 {
+                        self.push(e, q, true);
+                        if let Some(x) = lo {
+                            self.expr(x);
+                        }
+                        if let Some(x) = hi {
+                            self.expr(x);
+                        }
+                        return;
+                    }
+                }
+            }
+            ExprKind.Match(s, arms) => {
+                self.expr(s);
+                let xs = self.p.hir.items(arms);
+                for a in xs.iter() {
+                    let a = *a;
+                    let qs = self.p.hir.items(self.p.hir.arms[a].pats);
+                    for q in qs.iter() {
+                        self.pat_through(*q, s);
+                    }
+                    if let Some(g) = self.p.hir.arms[a].guard {
+                        self.expr(g);
+                    }
+                    self.expr(self.p.hir.arms[a].body);
+                }
+                return;
+            }
+            _ => {}
+        }
+        var ks: [dyn]i64 = [];
+        var blk: [dyn]bool = [];
+        self.p.hir.children(e, &ks, &blk);
+        for i in 0..ks.len {
+            if blk[i] {
+                self.block(ks[i]);
+            } else {
+                self.expr(ks[i]);
+            }
+        }
+    }
+}
+
+fn by_addr(m: BindMode) -> bool {
+    match m {
+        BindMode.Value | BindMode.Take => false,
+        _ => true,
+    }
+}
+
+/// The type a W4 parameter `*const *T` (or `*const []T`) views the item
+/// of: `T`.
+fn viewed(p: *Program, t: i64) -> Option<i64> {
+    match p.tys.ty(t) {
+        Type.Ptr(x, _) => match p.tys.ty(x) {
+            Type.Ptr(e, _) => Some(e),
+            Type.Slice(e, _) => Some(e),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A tuple item's writable part (`zip`'s, `enumerate`'s): its index and
+/// type.
+fn writable_part(p: *Program, t: i64) -> Option<(i64, i64)> {
+    let Type.Ptr(x, _) = p.tys.ty(t) else { return None };
+    let Type.Struct(id) = p.tys.ty(x) else { return None };
+    if !p.tys.structs[id].tuple {
+        return None;
+    }
+    let n = p.tys.structs[id].fields.len;
+    for k in 0..n {
+        let ft = p.tys.structs[id].fields[k].ty;
+        if writable_np(p, ft, 0) {
+            return Some((k, ft));
+        }
+    }
+    None
+}
+
+/// A read that type-checks for what part `k` (of type `ft`) views (KF3's
+/// review, MINOR 2): `.len` only where there is one, a struct's field (a
+/// `Copy` one first) otherwise.
+fn part_read(p: *Program, name: str, k: i64, ft: i64, copy: bool) -> String {
+    if copy {
+        return format(" (`let a = *(*", name, ").", k, ";`)");
+    }
+    let Type.Ptr(t, _) = p.tys.ty(ft) else { return format("") };
+    match p.tys.ty(t) {
+        Type.Str | Type.String | Type.Dyn(_) | Type.Array(_, _) => format(" (`(*(*", name, ").", k, ").len`)"),
+        Type.Struct(id) => {
+            let n = p.tys.structs[id].fields.len;
+            if n == 0 {
+                return format("");
+            }
+            var j = 0;
+            var found = false;
+            for i in 0..n {
+                if !found && is_copy(p, p.tys.structs[id].fields[i].ty) {
+                    j = i;
+                    found = true;
+                }
+            }
+            let fname = if p.tys.structs[id].tuple { format(j) } else { p.tys.structs[id].fields[j].name.clone() };
+            let jt = p.tys.structs[id].fields[j].ty;
+            if is_copy(p, jt) {
+                format(" (`let a = (*(*", name, ").", k, ").", fname, ";`)")
+            } else {
+                format(" (`(*(*", name, ").", k, ").", fname, "`)")
+            }
+        }
+        _ => format(""),
+    }
+}
+
+/// The diagnostic of a closure's first refused use.
+fn diag_of(p: *Program, f: i64, wps: []const i64, b: *const Bad) -> Diag {
+    let name = b.name.clone();
+    if !b.wr {
+        return Diag.error(b.span, format("a view of a view can only be read here: write `*", name, "`"))
+            .note(None, format("`", name, "` views an item of klc's iterator that is itself a view (plan §38.29, R9): it may be read in place (`*", name, "`, a field, an element), not passed on, kept, or borrowed from"))
+            .help(format("read what you need from `*", name, "` here (`let v = *", name, ";`), or `.copied()` the items first"));
+    }
+    var pt: Option<i64> = None;
+    for q in wps {
+        if pt.is_none() && p.funcs[f].locals[q].name == name {
+            pt = Some(p.funcs[f].locals[q].ty);
+        }
+    }
+    var copy = false;
+    var part: Option<(i64, i64)> = None;
+    if let Some(t) = pt {
+        if let Some(v) = viewed(p, t) {
+            copy = is_copy(p, v);
+        }
+        part = writable_part(p, t);
+    }
+    let msg = format("a view of a writable view can only be read here: `", name, "` views an item of klc's iterator that is a writable view");
+    if let Some((k, ft)) = part {
+        let pc = match p.tys.ty(ft) {
+            Type.Ptr(t, _) => is_copy(p, t),
+            _ => false,
+        };
+        let read = part_read(p, name[..], k, ft, pc);
+        let whole = if pc { ", or the `Copy` value it views, whole" } else { "" };
+        return Diag.error(b.span, msg)
+            .note(None, format("the tuple `*", name, "` holds the writable view `(*", name, ").", k, "`, which may be read through in place (a field, `.len`, a comparison", whole, "), not written through, sliced writably, nor copied out itself (plan §38.38, W4)"))
+            .help(format("read what you need in place", read, ", or write through the items in a `for` loop"));
+    }
+    let help = if copy { format("read the value you need (`let a = **", name, ";`), or write through the items in a `for` loop") } else { format("read a field or a `Copy` part in place (`(**", name, ").len`, `(**", name, ")[0]`), or write through the items in a `for` loop") };
+    let whole = if copy { ", or the `Copy` value it views, whole" } else { "" };
+    Diag.error(b.span, msg)
+        .note(None, format("the writable view `*", name, "` may be read through in place (a field, `.len`, a comparison", whole, "), not written through, sliced writably, nor copied out itself (plan §38.38, W4)"))
+        .help(help)
+}
+
+/// `r9_walk`: each admitted closure's first refused use, by function id.
+pub fn r9_walk(p: *Program, diags: *Diags) {
+    var ids: [dyn]i64 = [];
+    for k in p.admitted.closures.keys() {
+        ids.push(k);
+    }
+    ids.sort();
+    for fid in ids.iter() {
+        let fid = *fid;
+        let ps = p.admitted.r9(fid);
+        // (Milestone LT2w, W4, LD673: the parameters over a writable item,
+        // `*const *i64`, are read-only too.)
+        var wps: [dyn]i64 = [];
+        for q in ps.iter() {
+            let t = p.funcs[fid].locals[*q].ty;
+            if let Type.Ptr(x, View.Const) = p.tys.ty(t) {
+                if writable_np(p, x, 0) {
+                    wps.push(*q);
+                }
+            }
+        }
+        var w = R9w { p: p, f: fid, ps: ps, wps: wps.clone(), bad: [] };
+        w.block(p.funcs[fid].body);
+        if w.bad.len == 0 {
+            continue;
+        }
+        w.bad.sort_by(|a: *const Bad, b: *const Bad| a.span.lo.cmp(&b.span.lo));
+        let d = diag_of(p, fid, wps[..], &w.bad[0]);
+        diags.push(d);
+    }
+}

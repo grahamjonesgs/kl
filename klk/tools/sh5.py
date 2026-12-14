@@ -1214,7 +1214,7 @@ def views_form(a):
 
 
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
-KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'contexts'}
+KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'recursive_views', 'contexts'}
 
 
 def skip_test(sec, raw, which):
@@ -1360,8 +1360,8 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         if why == '?':
             res['fail'].append(f'klk pends pass {p} twice')
         elif p in KLK_CHECK_PASSES:
-            if p not in ('linux', 'contexts'):
-                res['fail'].append(f'klk pends its own pass {p} ({why}): only linux and contexts skip pending items')
+            if p not in ('linux', 'recursive_views', 'contexts'):
+                res['fail'].append(f'klk pends its own pass {p} ({why}): only linux, recursive_views and contexts skip pending items')
         elif p not in PASSES:
             res['fail'].append(f'klk pends an unknown pass {p}')
         elif why == 'not-run':
