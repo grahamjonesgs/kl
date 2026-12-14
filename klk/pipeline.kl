@@ -104,6 +104,14 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     if c.linux_lib.len > 0 {
         why.add("check", "SH4b");
     }
+    // (A `wait until` on `shared` variables: `contexts` may refuse it,
+    // never ending where no handler can run; SH4b5's.)
+    for x in c.hir.exprs.iter() {
+        if let hir.ExprKind.WaitShared(_) = x.kind {
+            why.add("check", "SH4b");
+            break;
+        }
+    }
     for k in 0..c.gpend.len {
         if c.gpend[k].len > 0 {
             why.add("check", format("global-", c.gpend[k])[..]);
