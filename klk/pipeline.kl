@@ -345,6 +345,34 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
             p.t_outlives.insert(id, ts);
         }
     }
+    // R9's closures (check.rs, after `name_dyn_enums`): by their bodies,
+    // now numbered; each one's parameters at R9's indexes. The drops read
+    // them (`Admitted.r9`). (SH4-2: `stages.py build --bparts` on
+    // tests/run/r9h_reads_ok.kl, once `sh5-obligations` no longer hid it.)
+    let cs = take(&p.admitted.closure_structs);
+    for ca in cs.iter() {
+        if ca.st < 0 || ca.st >= p.tys.structs.len {
+            continue;
+        }
+        let Some(ci) = p.tys.structs[ca.st].closure else { continue };
+        let body = p.tys.closures[ci].body;
+        if body < 0 || body >= p.funcs.len {
+            continue;
+        }
+        let np = p.tys.elems(p.tys.closures[ci].params).len;
+        let fps = p.funcs[body].params.clone();
+        if fps.len < np {
+            continue;
+        }
+        let off = fps.len - np;
+        var ls: [dyn]i64 = [];
+        for j in ca.fields.iter() {
+            if off + *j < fps.len {
+                ls.push(fps[off + *j]);
+            }
+        }
+        p.admitted.closures.insert(body, ls);
+    }
     p.last_call_id = g.call_ids;
     p.struct_spans = take(&g.struct_spans);
     p.enum_spans = take(&g.enum_spans);
