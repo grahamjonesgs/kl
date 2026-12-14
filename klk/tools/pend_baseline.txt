@@ -3,7 +3,7 @@
 # (`#N` on a repeated name); `d INPUT|TARGET d=N`, an input's count of its own
 # functions pending d. INPUT is the repo path, or @/edge/NAME (@/guide, @/unit) for
 # the files the oracle writes; TARGET the program's target options (empty: its own).
-# Written by `oracle.py --pend-only --write-pend-baseline` (sh2c2b-fix: e93a029 with the {error}-receiver fix).
+# Written by `oracle.py --pend-only --write-pend-baseline` (sh2d: e7a7004 (SH2d1 + SH2d2 + SH2d1-fix, merged with main d1669b5)).
 c @/edge/sh2c1_ownwhere_proj.kl||"W::n"
 c @/edge/sh2c2a_infer.kl||"bad_apply_arg"
 c @/edge/sh2c2a_infer.kl||"bad_compose_mismatch"
@@ -16,10 +16,88 @@ c @/edge/sh2c2b_misc.kl||"dyn_str"
 c @/edge/sh2c2b_paths.kl||"q_const"
 c @/edge/sh2c2b_paths.kl||"trait_const_type"
 c @/edge/sh2c2b_where.kl||"impl_unmet_nested"
+c @/edge/sh2d1_numbering.kl||"pends"
+c @/edge/sh2d1_viewkind.kl||"main"
+c @/guide/05-structs-arrays-slices-strings_229.kl||"main"
+c @/guide/06-ownership-and-borrowing_1602.kl||"main"
+c @/guide/06-ownership-and-borrowing_308_fail.kl||"main"
+c @/guide/06-ownership-and-borrowing_327.kl||"main"
 c @/guide/06-ownership-and-borrowing_397.kl||"main"
+c @/guide/07-function-values-enums-match_167.kl||"main"
+c @/guide/10-generics_514.kl||"main"
+c @/guide/10-generics_580.kl||"main"
+c @/guide/10-generics_614_fail.kl||"main"
 c @/guide/11-traits_528.kl||"main"
+c @/guide/12-operators-and-conversions_1022.kl||"main"
+c @/guide/12-operators-and-conversions_1088.kl||"main"
+c @/guide/12-operators-and-conversions_1431.kl||"main"
+c @/guide/12-operators-and-conversions_673.kl||"main"
+c @/guide/12-operators-and-conversions_744.kl||"count_long"
+c @/guide/12-operators-and-conversions_744.kl||"main"
+c @/guide/12-operators-and-conversions_770_fail.kl||"main"
+c tests/debug/closures/main.kl||"main"
+c tests/fail/closures_body_loans.kl||"grow"
+c tests/fail/closures_body_str.kl||"into_var"
+c tests/fail/closures_body_str.kl||"remember"
+c tests/fail/closures_calls.kl||"main"
+c tests/fail/closures_capture.kl||"main"
+c tests/fail/closures_capture_aliases.kl||"S::me_copy"
+c tests/fail/closures_capture_aliases.kl||"closure_call"
+c tests/fail/closures_capture_aliases.kl||"closure_grow"
+c tests/fail/closures_capture_aliases.kl||"closure_replace"
+c tests/fail/closures_capture_aliases.kl||"closure_take"
+c tests/fail/closures_capture_aliases.kl||"copy_call"
+c tests/fail/closures_capture_aliases.kl||"copy_grow"
+c tests/fail/closures_capture_aliases.kl||"copy_replace"
+c tests/fail/closures_capture_aliases.kl||"copy_take"
+c tests/fail/closures_capture_aliases.kl||"nested"
+c tests/fail/closures_capture_aliases.kl||"reads_only"
+c tests/fail/closures_capture_aliases.kl||"slice_call"
+c tests/fail/closures_capture_aliases.kl||"slice_grow"
+c tests/fail/closures_capture_aliases.kl||"slice_replace"
+c tests/fail/closures_capture_aliases.kl||"slice_take"
+c tests/fail/closures_capture_aliases.kl||"str_append"
+c tests/fail/closures_capture_aliases.kl||"str_string"
+c tests/fail/closures_capture_aliases.kl||"tuple_call"
+c tests/fail/closures_capture_aliases.kl||"tuple_grow"
+c tests/fail/closures_capture_aliases.kl||"tuple_replace"
+c tests/fail/closures_capture_aliases.kl||"tuple_take"
+c tests/fail/closures_capture_cost.kl||"Grid::j7"
+c tests/fail/closures_capture_cost.kl||"S::j1"
+c tests/fail/closures_capture_cost.kl||"S::j2"
+c tests/fail/closures_capture_cost.kl||"S::j3"
+c tests/fail/closures_capture_cost.kl||"S::j4"
+c tests/fail/closures_capture_cost.kl||"j5"
+c tests/fail/closures_capture_cost.kl||"j9"
+c tests/fail/closures_capture_repros.kl||"S10::m"
+c tests/fail/closures_capture_repros.kl||"go_a1"
+c tests/fail/closures_capture_repros.kl||"go_a11"
+c tests/fail/closures_capture_repros.kl||"go_a12"
+c tests/fail/closures_capture_repros.kl||"go_a14"
+c tests/fail/closures_capture_repros.kl||"go_a15"
+c tests/fail/closures_capture_repros.kl||"go_a4"
+c tests/fail/closures_capture_repros.kl||"go_a9"
+c tests/fail/closures_helps.kl||"main"
+c tests/fail/closures_kinds_writes.kl||"by_bound"
+c tests/fail/closures_kinds_writes.kl||"calls"
+c tests/fail/closures_kinds_writes.kl||"copies"
+c tests/fail/closures_kinds_writes.kl||"flows"
+c tests/fail/closures_kinds_writes.kl||"go"
+c tests/fail/closures_kinds_writes.kl||"tuples"
+c tests/fail/closures_kinds_writes.kl||"wraps"
+c tests/fail/closures_lib.kl||"main"
+c tests/fail/closures_lib.kl||"unit_items"
+c tests/fail/closures_loans.kl||"main"
+c tests/fail/closures_params.kl||"main"
 c tests/fail/closures_recursion.kl||"deeper"
+c tests/fail/closures_recursion.kl||"main"
+c tests/fail/closures_result.kl||"cell"
 c tests/fail/closures_result.kl||"main"
+c tests/fail/closures_views.kl||"main"
+c tests/fail/collect_fail.kl||"main"
+c tests/fail/collect_impls_fail.kl||"main"
+c tests/fail/dyn_generic_keep.kl||"main"
+c tests/fail/dyn_methods_views_fail.kl||"main"
 c tests/fail/fixes_review_self_bound.kl||"S::dup"
 c tests/fail/fixes_review_self_bound.kl||"S::same"
 c tests/fail/fixes_review_self_bound.kl||"main"
@@ -43,1010 +121,1027 @@ c tests/fail/gtraits_where_own_assume.kl||"W::sib2"
 c tests/fail/gtraits_where_stricter_more.kl||"V::sib"
 c tests/fail/hashmap_str_key.kl||"main"
 c tests/fail/hashmap_view_key.kl||"main"
+c tests/fail/lifetimes_two_s29_m5_closure_field.kl||"main"
+c tests/fail/lt2_c01_peek_view_of_view.kl||"main"
+c tests/fail/lt2_c09_max_refs.kl||"main"
+c tests/fail/lt2_c13_copied_viewstruct_drop_owner.kl||"main"
+c tests/fail/lt2_c15_extend_copied.kl||"main"
+c tests/fail/lt2_c17_chain_into_iter_strs.kl||"main"
+c tests/fail/lt2_c18_iter_mut_viewstructs.kl||"main"
+c tests/fail/lt2_f_b01_user_impl_for_iter.kl||"main"
+c tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl||"stash"
+c tests/fail/lt2_f_b03_user_impl_iter_outparam.kl||"fill"
+c tests/fail/lt2_f_h01_override_provided_zip.kl||"main"
+c tests/fail/lt2_f_orphan4.kl||"main"
+c tests/fail/lt2_f_orphan5.kl||"f"
+c tests/fail/lt2_f_orphan9.kl||"main"
+c tests/fail/lt2_f_r6a.kl||"main"
+c tests/fail/lt2_f_v01_default_method.kl||"fill"
+c tests/fail/lt2_f_v02_blanket_iter_rest.kl||"fill"
+c tests/fail/lt2_f_v04_blanket_iterator.kl||"fill"
+c tests/fail/lt2_f_v05_dyn_prog_trait.kl||"main"
+c tests/fail/lt2_f_v06_fn_value.kl||"fill"
+c tests/fail/lt2_f_v07_generic_fn_iter_param.kl||"fill"
 c tests/fail/lt2_f_v07_generic_fn_iter_param.kl||"put"
+c tests/fail/lt2_f_v09_ufcs_type_path.kl||"fill"
+c tests/fail/lt2_f_v12_drop_impl_iter.kl||"main"
+c tests/fail/lt2_f_v13_recv_through_ptr.kl||"fill"
+c tests/fail/lt2_f_v14_str_iter_ownrs.kl||"fill"
+c tests/fail/lt2_s03_collect_then_push.kl||"main"
+c tests/fail/lt2_s16_peekable_next_child.kl||"f"
+c tests/fail/lt2_s17_closure_param_stored.kl||"main"
 c tests/fail/lt2_s19_for_over_instance_static.kl||"main"
+c tests/fail/lt2_s27_r9_copy.kl||"main"
 c tests/fail/lt2_s28_partition_strs.kl||"main"
 c tests/fail/lt2_s30_pretyped_pred.kl||"main"
 c tests/fail/lt2_s31_collect_option_strs.kl||"main"
 c tests/fail/lt2_s32_collect_option_strs_global.kl||"stash"
+c tests/fail/lt2_s33_r9_reborrow.kl||"stash"
+c tests/fail/lt2_s34_copied_viewstruct.kl||"main"
 c tests/fail/lt2_s35_ord_max_outlives_text.kl||"main"
 c tests/fail/lt2u_a01b_set_next_in_for.kl||"main"
 c tests/fail/lt2u_b03_core03_collect_partition_strs.kl||"main"
+c tests/fail/lt2u_b11_core11_r9_laundered.kl||"main"
 c tests/fail/lt2u_b1_t19b_trait_generic_impl.kl||"main"
+c tests/fail/lt2u_c02_sort_refs.kl||"main"
+c tests/fail/lt2u_c04_pva_with_view_closure.kl||"main"
 c tests/fail/lt2u_c15_into_iter_view_structs.kl||"count"
+c tests/fail/lt2u_m_a05_return_itermut.kl||"first"
+c tests/fail/lt2u_m_b01_count_static.kl||"cnt"
+c tests/fail/lt2u_m_b05_viewstruct_static.kl||"cnt"
+c tests/fail/lt2u_m_b07_store_short_into_long.kl||"fill"
+c tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl||"first"
+c tests/fail/lt2u_r9h_g1_template_string.kl||"pick"
+c tests/fail/lt2u_r9h_g3_template_str.kl||"cnt"
+c tests/fail/lt2u_v01_r9_in_instance.kl||"grab"
+c tests/fail/lt2w_c01_two_items_held.kl||"main"
+c tests/fail/lt2w_c02_collect_mut.kl||"main"
+c tests/fail/lt2w_c03_partition_mut.kl||"main"
+c tests/fail/lt2w_c05_max.kl||"main"
+c tests/fail/lt2w_c08_prog_template_adapter.kl||"main"
+c tests/fail/lt2w_c09_prog_iter_disjoint.kl||"main"
+c tests/fail/lt2w_c12_find_then_next.kl||"main"
+c tests/fail/lt2w_c15_prog_struct_itermut.kl||"main"
+c tests/fail/lt2w_c16_max_by_cmp_deref.kl||"main"
+c tests/fail/lt2w_c20_peek.kl||"main"
+c tests/fail/lt2w_c21_prog_sum_impl.kl||"main"
+c tests/fail/lt2w_fr1_g07_deep_ro_filters.kl||"main"
+c tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl||"f"
+c tests/fail/lt2w_fr1_w03b.kl||"main"
+c tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl||"main"
+c tests/fail/lt2w_fr1_w14_filter_nested_free.kl||"main"
+c tests/fail/lt2w_fr1_w29_r9_retype_arg.kl||"main"
+c tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl||"main"
+c tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl||"main"
+c tests/fail/lt2w_fr2_n02_help_copy_dyn.kl||"main"
+c tests/fail/lt2w_fr2_n08_deep_struct.kl||"main"
+c tests/fail/lt2w_r9h_m_enum_r9.kl||"main"
+c tests/fail/lt2w_r9h_o_maxbykey.kl||"main"
+c tests/fail/lt2w_r9h_r_capture_assign.kl||"main"
+c tests/fail/lt2w_r9h_s_skipwhile_field.kl||"main"
 c tests/fail/lt2w_s01_pusher_last.kl||"main"
+c tests/fail/lt2w_s02_adapter_live_push.kl||"main"
+c tests/fail/lt2w_s03_loop_push.kl||"main"
+c tests/fail/lt2w_s04_zip_same.kl||"main"
+c tests/fail/lt2w_s05_r9_write.kl||"main"
+c tests/fail/lt2w_s06_r9_copy_out.kl||"main"
+c tests/fail/lt2w_s07_last_then_free.kl||"main"
+c tests/fail/lt2w_s08_maxkey_then_push.kl||"main"
+c tests/fail/lt2w_s09_capture_v.kl||"main"
+c tests/fail/lt2w_s10_return_local.kl||"first"
+c tests/fail/lt2w_s11_twice_alias.kl||"main"
+c tests/fail/lt2w_s12_zip_mut_ro.kl||"main"
+c tests/fail/lt2w_s13_two_results.kl||"main"
+c tests/fail/lt2w_s14_vs_store_short.kl||"main"
+c tests/fail/lt2w_s15_sum_mut.kl||"main"
+c tests/fail/lt2w_s18_w2_foreach_store.kl||"main"
+c tests/fail/lt2w_s19_w2_held_read_free.kl||"main"
+c tests/fail/lt2w_s20_w2_item_str_global.kl||"main"
+c tests/fail/lt2w_s21_keep_item_capture.kl||"main"
+c tests/fail/lt2w_s22_r9_destructure.kl||"main"
+c tests/fail/lt2w_s24_peeked_store.kl||"main"
+c tests/fail/lt2w_template_itermut_dyn.kl||"cnt"
+c tests/fail/lt2w_template_itermut_dyn_struct.kl||"bump"
+c tests/fail/lt2w_w4_tuple_item.kl||"main"
 c tests/fail/lt2x_c12_partition.kl||"main"
+c tests/fail/lt2x_c14_sort_hidden.kl||"main"
+c tests/fail/lt2x_c18_iter_hidden.kl||"main"
 c tests/fail/lt2x_s19_collect_free.kl||"main"
 c tests/fail/lt2x_s20_collect_to_global.kl||"main"
 c tests/fail/lt2x_s21_collect_elem_global.kl||"main"
 c tests/fail/lt2x_v01_temp_holder_elem_ptr.kl||"main"
+c tests/fail/lt3b_m1_coerce_bytes_map.kl||"main"
 c tests/fail/lt3b_m1_own_iter_dyn.kl||"main"
+c tests/fail/lt3b_m9_collect_into_part.kl||"P::fill"
 c tests/fail/lt3b_m9_other_param.kl||"main"
+c tests/fail/lt3b_m9_store_item_field.kl||"S::first"
+c tests/fail/lt3b_m9_store_peeked.kl||"P::peek"
 c tests/fail/lts_fu_uaf_clear_inner.kl||"main"
 c tests/fail/lts_insert_elem_free.kl||"main"
 c tests/fail/op_views.kl||"convert"
 c tests/fail/op_views.kl||"main"
+c tests/fail/r9h_array_elem.kl||"main"
+c tests/fail/r9h_array_item.kl||"main"
+c tests/fail/r9h_array_lit.kl||"main"
+c tests/fail/r9h_assign_capture.kl||"main"
+c tests/fail/r9h_box_item.kl||"main"
+c tests/fail/r9h_byval_arg.kl||"main"
+c tests/fail/r9h_drop_twice.kl||"main"
+c tests/fail/r9h_dyn_elem.kl||"main"
+c tests/fail/r9h_enumerate.kl||"main"
+c tests/fail/r9h_field_string.kl||"main"
+c tests/fail/r9h_forget.kl||"main"
+c tests/fail/r9h_generic_i64.kl||"has"
+c tests/fail/r9h_generic_string.kl||"has"
+c tests/fail/r9h_if_value.kl||"main"
+c tests/fail/r9h_inspect.kl||"main"
+c tests/fail/r9h_iterator_item.kl||"main"
+c tests/fail/r9h_key_string.kl||"main"
+c tests/fail/r9h_max_by.kl||"main"
+c tests/fail/r9h_max_by_key.kl||"main"
+c tests/fail/r9h_min_by.kl||"main"
+c tests/fail/r9h_min_by_key_dyn.kl||"main"
+c tests/fail/r9h_n03_dyn_double_free.kl||"main"
+c tests/fail/r9h_n06_string_find.kl||"main"
+c tests/fail/r9h_option_item.kl||"main"
+c tests/fail/r9h_partition.kl||"main"
+c tests/fail/r9h_push_capture.kl||"main"
+c tests/fail/r9h_return_key.kl||"main"
+c tests/fail/r9h_rfind.kl||"main"
+c tests/fail/r9h_skip_while.kl||"main"
+c tests/fail/r9h_some.kl||"main"
+c tests/fail/r9h_stmt.kl||"main"
+c tests/fail/r9h_struct_item.kl||"main"
+c tests/fail/r9h_struct_lit.kl||"main"
+c tests/fail/r9h_take_while.kl||"main"
+c tests/fail/r9h_tuple.kl||"main"
+c tests/fail/r9h_tuple_part.kl||"main"
+c tests/fail/r9h_va_writing.kl||"main"
+c tests/fail/r9h_viewstruct_field.kl||"main"
+c tests/fail/r9h_zip.kl||"main"
 c tests/fail/traits_bare_fn_value.kl||"main"
 c tests/fail/traits_review_b_formatter.kl||"impl#1126::fmt"
 c tests/fail/traits_review_b_formatter.kl||"impl#573::fmt"
 c tests/fail/traits_review_b_formatter.kl||"impl#812::fmt"
 c tests/fail/traits_unseen/main.kl||"main"
+c tests/fail/tuplehole_literal.kl||"a9t"
+c tests/fail/vareview_core_b34a.kl||"main"
+c tests/fail/vareview_core_b34b.kl||"main"
+c tests/fail/vareview_core_cc1.kl||"main"
+c tests/fail/vareview_core_en8.kl||"main"
+c tests/fail/vareview_core_gov1.kl||"main"
+c tests/fail/vareview_core_gov2.kl||"main"
+c tests/fail/vareview_core_gov3.kl||"main"
+c tests/fail/vareview_core_gx1.kl||"main"
+c tests/fail/vareview_core_gx2.kl||"main"
+c tests/fail/vareview_core_gx3.kl||"main"
+c tests/fail/vareview_core_gx4.kl||"main"
+c tests/fail/vareview_core_op35.kl||"main"
+c tests/fail/vareview_core_op35b.kl||"main"
+c tests/fail/vareview_core_op35c.kl||"main"
+c tests/fail/vareview_core_pf1.kl||"main"
+c tests/fail/vareview_core_pf2.kl||"main"
+c tests/fail/vareview_core_pf3.kl||"main"
+c tests/fail/vareview_core_pf4.kl||"main"
+c tests/fail/vareview_core_tk1.kl||"main"
+c tests/fail/vareview_core_tk2.kl||"main"
+c tests/fail/vareview_core_tk3.kl||"main"
+c tests/fail/vareview_core_tk5.kl||"main"
+c tests/fail/vareview_core_tk6.kl||"main"
+c tests/fail/vareview_core_va31a.kl||"main"
+c tests/fail/vareview_core_va31b.kl||"main"
+c tests/fail/vareview_core_va31c.kl||"main"
+c tests/fail/vareview_core_va31d.kl||"main"
+c tests/fail/vareview_core_va31e.kl||"main"
+c tests/fail/vareview_core_va32a.kl||"main"
+c tests/fail/vareview_core_va32b.kl||"main"
+c tests/fail/vareview_core_va32c.kl||"main"
+c tests/fail/vareview_core_va32e.kl||"main"
+c tests/fail/vareview_core_va34d.kl||"main"
+c tests/fail/vareview_core_va34g.kl||"main"
+c tests/fail/vareview_core_va34h.kl||"main"
+c tests/fail/vareview_esc_a01.kl||"main"
+c tests/fail/vareview_esc_a02.kl||"main"
+c tests/fail/vareview_esc_a03.kl||"main"
+c tests/fail/vareview_esc_a04.kl||"main"
+c tests/fail/vareview_esc_a05.kl||"main"
+c tests/fail/vareview_esc_a06.kl||"main"
+c tests/fail/vareview_esc_a07.kl||"main"
+c tests/fail/vareview_esc_a08.kl||"main"
+c tests/fail/vareview_esc_a09.kl||"main"
+c tests/fail/vareview_esc_d01.kl||"main"
+c tests/fail/vareview_esc_d02.kl||"main"
+c tests/fail/vareview_esc_d04.kl||"main"
+c tests/fail/vareview_esc_e01.kl||"mk"
+c tests/fail/vareview_esc_e02.kl||"main"
+c tests/fail/vareview_esc_e03.kl||"main"
+c tests/fail/vareview_esc_e04.kl||"main"
+c tests/fail/vareview_esc_e05.kl||"main"
+c tests/fail/vareview_esc_e06.kl||"main"
+c tests/fail/vareview_esc_e08.kl||"main"
+c tests/fail/vareview_esc_e09.kl||"main"
+c tests/fail/vareview_esc_e10.kl||"main"
+c tests/fail/vareview_esc_e11.kl||"main"
+c tests/fail/vareview_esc_e13.kl||"main"
+c tests/fail/vareview_esc_e16.kl||"main"
+c tests/fail/vareview_esc_e17.kl||"main"
+c tests/fail/vareview_esc_e18.kl||"main"
+c tests/fail/vareview_esc_e19.kl||"main"
+c tests/fail/vareview_esc_k01.kl||"main"
+c tests/fail/vareview_esc_k02.kl||"main"
+c tests/fail/vareview_esc_k03.kl||"main"
+c tests/fail/vareview_esc_k04.kl||"main"
+c tests/fail/vareview_esc_k05.kl||"main"
+c tests/fail/vareview_esc_k07.kl||"main"
+c tests/fail/vareview_esc_k08.kl||"main"
+c tests/fail/vareview_esc_k09.kl||"main"
+c tests/fail/vareview_esc_k10.kl||"main"
+c tests/fail/vareview_esc_k11.kl||"main"
+c tests/fail/vareview_esc_k12.kl||"main"
+c tests/fail/vareview_esc_k13.kl||"main"
+c tests/fail/vareview_esc_k14.kl||"main"
+c tests/fail/vareview_esc_m01.kl||"main"
+c tests/fail/vareview_esc_m02.kl||"main"
+c tests/fail/vareview_esc_m03.kl||"main"
+c tests/fail/vareview_esc_m04.kl||"main"
+c tests/fail/vareview_esc_m06.kl||"main"
+c tests/fail/vareview_esc_m07.kl||"main"
+c tests/fail/vareview_esc_m11.kl||"main"
+c tests/fail/vareview_esc_m12.kl||"main"
+c tests/fail/vareview_esc_t01.kl||"main"
+c tests/fail/vareview_esc_t04.kl||"main"
+c tests/fail/vareview_esc_t05.kl||"main"
+c tests/fail/vareview_tools_g6b.kl||"main"
+c tests/fail/vareview_tools_m1.kl||"main"
+c tests/fail/vareview_tools_m2.kl||"main"
+c tests/fail/vareview_tools_m3.kl||"main"
+c tests/fail/vareview_tools_m4.kl||"main"
+c tests/fail/vareview_tools_m5.kl||"main"
+c tests/fail/vareview_tools_m6.kl||"main"
+c tests/fail/vareview_tools_w1.kl||"main"
+c tests/fail/vareview_tools_w2.kl||"main"
+c tests/fail/viewadapters_apart.kl||"lit"
+c tests/fail/viewadapters_bytype.kl||"main"
+c tests/fail/viewadapters_captured.kl||"main"
+c tests/fail/viewadapters_impls.kl||"main"
+c tests/fail/viewadapters_keeps.kl||"main"
+c tests/fail/viewadapters_loans.kl||"p03"
+c tests/fail/viewadapters_loans.kl||"p05"
+c tests/fail/viewadapters_loans.kl||"p06"
+c tests/fail/viewadapters_loans.kl||"p12"
+c tests/fail/viewadapters_loans.kl||"p18"
+c tests/fail/viewadapters_loans.kl||"p19"
+c tests/fail/viewadapters_loans.kl||"p37"
+c tests/fail/viewadapters_mixed.kl||"main"
+c tests/fail/viewadapters_mixed_inst.kl||"g"
+c tests/fail/viewadapters_mixed_inst.kl||"main"
+c tests/fail/viewadapters_results.kl||"main"
+c tests/fail/viewadapters_writes.kl||"layers"
+c tests/fail/viewadapters_writes.kl||"v1"
+c tests/fail/viewadapters_writes.kl||"v2"
+c tests/fail/viewparams_impls_fail.kl||"main"
+c tests/fail/viewparams_why_fail.kl||"gather"
+c tests/fail/viewstructs_closures_fnmut.kl||"main"
+c tests/fail/viewstructs_closures_q59.kl||"main"
+c tests/fail/viewstructs_const_q68.kl||"main"
+c tests/fail/viewstructs_fix_whole_ra3.kl||"main"
+c tests/lsp/closures/main.kl||"main"
 c tests/lsp/fixes_x/main.kl||"main"
+c tests/lsp/viewadapters/main.kl||"main"
+c tests/run/closures_body_views.kl||"go"
+c tests/run/closures_body_views.kl||"main"
+c tests/run/closures_call_once_drop.kl||"main"
+c tests/run/closures_call_owner.kl||"main"
+c tests/run/closures_call_state.kl||"main"
+c tests/run/closures_capture_apart.kl||"reads"
+c tests/run/closures_capture_workarounds.kl||"Grid::j7"
+c tests/run/closures_capture_workarounds.kl||"S::j1"
+c tests/run/closures_capture_workarounds.kl||"S::j2"
+c tests/run/closures_capture_workarounds.kl||"S::j3"
+c tests/run/closures_capture_workarounds.kl||"S::j4"
+c tests/run/closures_capture_workarounds.kl||"j5"
+c tests/run/closures_capture_workarounds.kl||"j9"
+c tests/run/closures_forward.kl||"count_if"
+c tests/run/closures_forward.kl||"main"
 c tests/run/closures_forward.kl||"through"
+c tests/run/closures_forward_capture.kl||"count_if"
+c tests/run/closures_forward_capture.kl||"main"
+c tests/run/closures_forward_capture.kl||"main2"
+c tests/run/closures_forward_capture.kl||"walk"
+c tests/run/closures_generic.kl||"largest"
+c tests/run/closures_generic.kl||"main"
+c tests/run/closures_generic.kl||"scaled"
+c tests/run/closures_iter.kl||"consumers"
+c tests/run/closures_kinds_reads.kl||"by_bound"
+c tests/run/closures_kinds_reads.kl||"calls"
+c tests/run/closures_kinds_reads.kl||"go"
+c tests/run/closures_kinds_reads.kl||"go2"
+c tests/run/closures_kinds_reads.kl||"main"
+c tests/run/closures_kinds_reads.kl||"run"
+c tests/run/closures_lib_rewrites.kl||"row2"
+c tests/run/closures_lib_rewrites.kl||"row3"
+c tests/run/closures_lib_rewrites.kl||"row4"
+c tests/run/closures_lib_rewrites.kl||"row5"
+c tests/run/closures_modules/main.kl||"main"
+c tests/run/closures_nested_template.kl||"main"
+c tests/run/closures_result.kl||"main"
+c tests/run/closures_sort.kl||"main"
+c tests/run/closures_views.kl||"fill"
+c tests/run/closures_views.kl||"main"
+c tests/run/collect_basic.kl||"main"
+c tests/run/collect_option_result.kl||"main"
+c tests/run/collect_views.kl||"long_ones"
+c tests/run/collect_views.kl||"main"
+c tests/run/dyn_iter.kl||"main"
+c tests/run/dyn_methods.kl||"main"
 c tests/run/dyn_str.kl||"main"
 c tests/run/dyn_str_insert_fail.kl||"main"
 c tests/run/fixes_review_trait_fns.kl||"main"
 c tests/run/generics_enums.kl||"Tree::insert"
 c tests/run/gtraits_basic.kl||"main"
 c tests/run/gtraits_builtin_fn_values.kl||"main"
+c tests/run/lt2_c02_iter_mut_through_map.kl||"main"
 c tests/run/lt2_c03_collect_strs.kl||"main"
+c tests/run/lt2_c14_user_sum.kl||"main"
+c tests/run/lt2_c16_collect_static_strs.kl||"main"
+c tests/run/lt2_f_v08_copied_prog_impl.kl||"fill"
+c tests/run/lt2_g03_closure_held_map.kl||"main"
+c tests/run/lt2_g09_any_ref_closure.kl||"main"
+c tests/run/lt2_w01_iter_map_sum.kl||"main"
+c tests/run/lt2_w02_iter_sum_refs.kl||"main"
+c tests/run/lt2_w04_copied_filter_count.kl||"main"
+c tests/run/lt2_w05_filter_view_items.kl||"main"
+c tests/run/lt2_w06_enumerate.kl||"main"
+c tests/run/lt2_w07_zip_dot.kl||"main"
+c tests/run/lt2_w08_collect_views.kl||"main"
+c tests/run/lt2_w09_bytes_count.kl||"main"
+c tests/run/lt2_w16_rev_take_skip_chain.kl||"main"
+c tests/run/lt2_w17_position_any_fold.kl||"main"
+c tests/run/lt2_w20_copied_static_strs.kl||"main"
+c tests/run/lt2_w22_words_count.kl||"main"
 c tests/run/lt2_w23_sum_own_iter.kl||"main"
+c tests/run/lt2_w24_iter_view_structs.kl||"main"
+c tests/run/lt2_w25_copied_max.kl||"main"
+c tests/run/lt2_w26_template_iter_capture.kl||"count_eq"
 c tests/run/lt2_w27_ne_ord_max_viewstruct.kl||"main"
+c tests/run/lt2_w28_r3_closure_capture.kl||"main"
+c tests/run/lt2u_a07_first_item_cost.kl||"main"
+c tests/run/lt2u_w14_written_iter_str.kl||"count"
+c tests/run/lt2u_w14_written_iter_str.kl||"main"
+c tests/run/lt2w_a01_map_count.kl||"main"
+c tests/run/lt2w_a02_enumerate_for.kl||"main"
+c tests/run/lt2w_a03_for_each_capture.kl||"main"
+c tests/run/lt2w_a04_filter_for.kl||"main"
+c tests/run/lt2w_a05_skip_take.kl||"main"
+c tests/run/lt2w_a06_zip_iter.kl||"main"
+c tests/run/lt2w_a07_chain_two.kl||"main"
+c tests/run/lt2w_a08_last_write.kl||"main"
+c tests/run/lt2w_a09_max_by_key.kl||"main"
+c tests/run/lt2w_a10_position_writes.kl||"main"
+c tests/run/lt2w_a11_find_write.kl||"main"
+c tests/run/lt2w_a12_step_by.kl||"main"
+c tests/run/lt2w_a13_any_all.kl||"main"
+c tests/run/lt2w_a14_fold.kl||"main"
+c tests/run/lt2w_a15_count.kl||"main"
+c tests/run/lt2w_a16_nth.kl||"main"
+c tests/run/lt2w_a17_slice_param.kl||"bump"
+c tests/run/lt2w_a18_nested_push.kl||"main"
+c tests/run/lt2w_a19_strings_assign.kl||"main"
+c tests/run/lt2w_a20_peekable_for.kl||"main"
+c tests/run/lt2w_a21_while_adapters.kl||"main"
+c tests/run/lt2w_a22_scan.kl||"main"
+c tests/run/lt2w_a24_viewstruct_for.kl||"main"
+c tests/run/lt2w_a25_viewstruct_enum_static.kl||"main"
+c tests/run/lt2w_a26_array_map.kl||"main"
+c tests/run/lt2w_a27_zip_two_mut.kl||"main"
+c tests/run/lt2w_a28_template_itermut.kl||"fill"
+c tests/run/lt2w_a29_collect_sum_unzip_values.kl||"main"
+c tests/run/lt2w_a30_min_by_max_by_m04.kl||"main"
+c tests/run/lt2w_c18_zip_read_other.kl||"main"
+c tests/run/lt2w_fr1_c09_zip_write_while_w_view.kl||"main"
+c tests/run/lt2w_fr1_c10_zip_write_while_w_view_in.kl||"main"
+c tests/run/lt2w_fr1_c12_w2_write_item_t_view_live.kl||"main"
+c tests/run/lt2w_fr1_c13_w2_concrete_for_t_view_live.kl||"main"
+c tests/run/lt2w_fr1_g01_generic_collect_T.kl||"dup"
+c tests/run/lt2w_fr1_g01_generic_collect_T.kl||"firsts"
+c tests/run/lt2w_fr1_g01_generic_collect_T.kl||"opt"
+c tests/run/lt2w_fr1_g02_generic_partition_T.kl||"split"
+c tests/run/lt2w_fr1_g02_generic_partition_T.kl||"uz"
+c tests/run/lt2w_fr1_g03_generic_collect_simple.kl||"dup"
+c tests/run/lt2w_fr1_g04_generic_box_T.kl||"acc"
+c tests/run/lt2w_fr1_itermut_T_values.kl||"bump_all"
+c tests/run/lt2w_g03_iter_map_sum.kl||"main"
+c tests/run/lt2w_g06_closure_held_map.kl||"main"
+c tests/run/lt2w_gov_chain_collect_T.kl||"both"
+c tests/run/lt2w_gov_collect_map.kl||"twice"
+c tests/run/lt2w_gov_collect_opt.kl||"firsts"
+c tests/run/lt2w_gov_enumerate_T.kl||"idx"
+c tests/run/lt2w_gov_filter_count_T.kl||"big"
+c tests/run/lt2w_gov_fold_vec_T.kl||"gather"
+c tests/run/lt2w_gov_max_by_key_T.kl||"top"
+c tests/run/lt2w_gov_partition_T.kl||"split"
+c tests/run/lt2w_gov_skip_take_T.kl||"middle"
+c tests/run/lt2w_gov_unzip_T.kl||"halves"
+c tests/run/lt2w_gov_zip_T.kl||"pairs"
+c tests/run/lt2w_r9h_writable_reads.kl||"main"
+c tests/run/lt2w_template_itermut_dyn_for.kl||"bump"
 c tests/run/lt2x_a11_collect_words.kl||"main"
+c tests/run/lt2x_a12_collect_static_strs.kl||"main"
 c tests/run/lt2x_a15_insert_truncate_clear.kl||"main"
 c tests/run/lt2x_a28_str_read_out_and_kept.kl||"main"
 c tests/run/lts_insert_elem_none.kl||"main"
+c tests/run/lts_r4_dy3_dyn_map_noescape.kl||"main"
+c tests/run/partition_unzip.kl||"main"
+c tests/run/r9h_reads_ok.kl||"has"
+c tests/run/r9h_reads_ok.kl||"main"
+c tests/run/rev_adapters.kl||"main"
 c tests/run/traits_bare_fn_value.kl||"in_generic"
 c tests/run/traits_bare_fn_value.kl||"main"
 c tests/run/traits_names/main.kl||"main"
 c tests/run/traits_review_b_calls.kl||"main"
-d @/edge/b1_dynstr_alone.kl| d=15
+c tests/run/tuplehole_ok.kl||"apart"
+c tests/run/tuplehole_parts_ok.kl||"q05_closure_retuple"
+c tests/run/vareview_core_b34c.kl||"main"
+c tests/run/vareview_core_cc2.kl||"main"
+c tests/run/vareview_core_df1.kl||"main"
+c tests/run/vareview_core_df4.kl||"main"
+c tests/run/vareview_core_df5.kl||"main"
+c tests/run/vareview_core_df6.kl||"main"
+c tests/run/vareview_core_df7.kl||"main"
+c tests/run/vareview_core_en1.kl||"main"
+c tests/run/vareview_core_en10.kl||"main"
+c tests/run/vareview_core_en11.kl||"main"
+c tests/run/vareview_core_en12.kl||"main"
+c tests/run/vareview_core_en13.kl||"main"
+c tests/run/vareview_core_en14.kl||"main"
+c tests/run/vareview_core_en15.kl||"main"
+c tests/run/vareview_core_en16.kl||"main"
+c tests/run/vareview_core_en2.kl||"main"
+c tests/run/vareview_core_en3.kl||"main"
+c tests/run/vareview_core_en5.kl||"main"
+c tests/run/vareview_core_en9.kl||"main"
+c tests/run/vareview_core_ex1.kl||"df"
+c tests/run/vareview_core_ex1.kl||"half"
+c tests/run/vareview_core_ex1.kl||"lp"
+c tests/run/vareview_core_ex1.kl||"q"
+c tests/run/vareview_core_fa1.kl||"main"
+c tests/run/vareview_core_fa2.kl||"main"
+c tests/run/vareview_core_fa3.kl||"main"
+c tests/run/vareview_core_fa4.kl||"main"
+c tests/run/vareview_core_fa5.kl||"main"
+c tests/run/vareview_core_fa6.kl||"main"
+c tests/run/vareview_core_fr1.kl||"main"
+c tests/run/vareview_core_gov4.kl||"main"
+c tests/run/vareview_core_lh1.kl||"main"
+c tests/run/vareview_core_own2.kl||"blockval"
+c tests/run/vareview_core_own2.kl||"early"
+c tests/run/vareview_core_own2.kl||"loopbreak"
+c tests/run/vareview_core_own2.kl||"partial"
+c tests/run/vareview_core_own2.kl||"viaenum"
+c tests/run/vareview_core_own3.kl||"blockval"
+c tests/run/vareview_core_own3.kl||"early"
+c tests/run/vareview_core_own3.kl||"loopbreak"
+c tests/run/vareview_core_own3.kl||"partial"
+c tests/run/vareview_core_pan1.kl||"main"
+c tests/run/vareview_core_pan3.kl||"main"
+c tests/run/vareview_core_pan4.kl||"main"
+c tests/run/vareview_core_pan5.kl||"main"
+c tests/run/vareview_core_pan6.kl||"main"
+c tests/run/vareview_core_pan7.kl||"main"
+c tests/run/vareview_core_pm1.kl||"main"
+c tests/run/vareview_core_rcv.kl||"main"
+c tests/run/vareview_core_tmp1.kl||"main"
+c tests/run/vareview_core_tmp1_1.kl||"main"
+c tests/run/vareview_core_tmp1_2.kl||"main"
+c tests/run/vareview_core_tmp1_3.kl||"main"
+c tests/run/vareview_core_va32d.kl||"main"
+c tests/run/vareview_core_va34b.kl||"main"
+c tests/run/vareview_core_va34c.kl||"main"
+c tests/run/vareview_esc_d03.kl||"main"
+c tests/run/vareview_esc_e07.kl||"main"
+c tests/run/vareview_esc_e12.kl||"f"
+c tests/run/vareview_esc_e14.kl||"main"
+c tests/run/vareview_esc_e15.kl||"main"
+c tests/run/vareview_esc_e20.kl||"main"
+c tests/run/vareview_esc_k06.kl||"main"
+c tests/run/vareview_esc_m05.kl||"main"
+c tests/run/vareview_esc_m10.kl||"main"
+c tests/run/vareview_esc_t02.kl||"main"
+c tests/run/vareview_esc_t03.kl||"main"
+c tests/run/vareview_esc_t06.kl||"main"
+c tests/run/vareview_esc_t07.kl||"main"
+c tests/run/vareview_esc_t08.kl||"main"
+c tests/run/vareview_esc_t09.kl||"main"
+c tests/run/vareview_esc_t10.kl||"main"
+c tests/run/vareview_esc_t11.kl||"main"
+c tests/run/vareview_tools_a1_fnbounds.kl||"main"
+c tests/run/vareview_tools_a2_both.kl||"main"
+c tests/run/vareview_tools_a5_nest.kl||"main"
+c tests/run/vareview_tools_a5_nest_alone.kl||"main"
+c tests/run/vareview_tools_a6_nest_plus.kl||"main"
+c tests/run/vareview_tools_d1.kl||"main"
+c tests/run/vareview_tools_g6.kl||"main"
+c tests/run/vareview_tools_h1.kl||"main"
+c tests/run/vaverify_u1a.kl||"main"
+c tests/run/vaverify_u1b.kl||"main"
+c tests/run/vaverify_u2a.kl||"main"
+c tests/run/vaverify_u2b.kl||"main"
+c tests/run/vaverify_u2g.kl||"main"
+c tests/run/vaverify_u3a.kl||"main"
+c tests/run/vaverify_u3c.kl||"main"
+c tests/run/vaverify_u4.kl||"main"
+c tests/run/vaverify_w3.kl||"main"
+c tests/run/viewadapters_basic.kl||"main"
+c tests/run/viewadapters_bytype.kl||"main"
+c tests/run/viewadapters_derive.kl||"main"
+c tests/run/viewadapters_for.kl||"main"
+c tests/run/viewadapters_impls.kl||"main"
+c tests/run/viewadapters_jb_rows.kl||"S::go"
+c tests/run/viewadapters_jb_rows.kl||"row1"
+c tests/run/viewadapters_jb_rows.kl||"row2"
+c tests/run/viewadapters_jb_rows.kl||"row3"
+c tests/run/viewadapters_jb_rows.kl||"row4"
+c tests/run/viewadapters_jb_rows.kl||"row5"
+c tests/run/viewadapters_jb_rows.kl||"row7"
+c tests/run/viewadapters_jkind.kl||"g"
+c tests/run/viewadapters_jkind.kl||"main"
+c tests/run/viewadapters_library.kl||"main"
+c tests/run/viewadapters_modules/main.kl||"main"
+c tests/run/viewadapters_nested.kl||"main"
+c tests/run/viewadapters_op_template.kl||"main"
+c tests/run/viewadapters_owning.kl||"lens"
+c tests/run/viewadapters_owning.kl||"main"
+c tests/run/viewadapters_results.kl||"main"
+c tests/run/viewadapters_state.kl||"main"
+c tests/run/viewadapters_user.kl||"count_seen"
+c tests/run/viewadapters_user.kl||"main"
+c tests/run/viewadapters_writes.kl||"main"
+c tests/run/viewstructs_closures_q17.kl||"main"
 d @/edge/mod_sh2b2_mf/main.kl| d=2
 d @/edge/mod_sh2b2_mf/other.kl| d=1
-d @/edge/rv2_looprev.kl| d=15
-d @/edge/rv2_reach_closure_param.kl| d=3
 d @/edge/rv4_g1_dyn_global_init.kl| d=2
-d @/edge/sh2b2_f64_opt.kl| d=1
-d @/edge/sh2b2_srctag.kl| d=9
-d @/edge/sh2c2a_infer.kl| d=4
-d @/edge/sh2c2b_admit.kl| d=3
-d @/edge/sh2c2b_misc.kl| d=15
-d @/edge/sig_answers_iteration.kl| d=15
-d @/guide/03-control-flow_369.kl| d=15
-d @/guide/03-control-flow_419.kl| d=17
-d @/guide/05-structs-arrays-slices-strings_229.kl| d=14
-d @/guide/05-structs-arrays-slices-strings_284.kl| d=17
-d @/guide/05-structs-arrays-slices-strings_342.kl| d=15
-d @/guide/06-ownership-and-borrowing_1541_fail.kl| d=2
-d @/guide/06-ownership-and-borrowing_1561.kl| d=4
-d @/guide/06-ownership-and-borrowing_1602.kl| d=3
-d @/guide/06-ownership-and-borrowing_308_fail.kl| d=17
-d @/guide/06-ownership-and-borrowing_327.kl| d=17
-d @/guide/06-ownership-and-borrowing_347_fail.kl| d=15
-d @/guide/06-ownership-and-borrowing_397.kl| d=15
-d @/guide/06-ownership-and-borrowing_552.kl| d=9
-d @/guide/06-ownership-and-borrowing_784.kl| d=1
-d @/guide/07-function-values-enums-match_127.kl| d=4
-d @/guide/07-function-values-enums-match_167.kl| d=3
-d @/guide/07-function-values-enums-match_222.kl| d=4
-d @/guide/07-function-values-enums-match_520.kl| d=9
-d @/guide/07-function-values-enums-match_83.kl| d=7
-d @/guide/09-option-and-result_154.kl| d=15
-d @/guide/09-option-and-result_199.kl| d=1
-d @/guide/09-option-and-result_20.kl| d=9
-d @/guide/10-generics_18.kl| d=9
-d @/guide/10-generics_358.kl| d=9
-d @/guide/10-generics_437.kl| d=15
-d @/guide/10-generics_514.kl| d=6
-d @/guide/10-generics_580.kl| d=13
-d @/guide/10-generics_614_fail.kl| d=11
-d @/guide/11-traits_1282.kl| d=2
-d @/guide/12-operators-and-conversions_1022.kl| d=20
-d @/guide/12-operators-and-conversions_1048_fail.kl| d=16
-d @/guide/12-operators-and-conversions_1068_fail.kl| d=16
-d @/guide/12-operators-and-conversions_1088.kl| d=19
-d @/guide/12-operators-and-conversions_1125.kl| d=16
-d @/guide/12-operators-and-conversions_1147.kl| d=18
-d @/guide/12-operators-and-conversions_1189.kl| d=20
-d @/guide/12-operators-and-conversions_1217_fail.kl| d=16
-d @/guide/12-operators-and-conversions_1238.kl| d=19
-d @/guide/12-operators-and-conversions_1294_fail.kl| d=16
-d @/guide/12-operators-and-conversions_1326.kl| d=18
-d @/guide/12-operators-and-conversions_1431.kl| d=24
-d @/guide/12-operators-and-conversions_1493.kl| d=13
-d @/guide/12-operators-and-conversions_454.kl| d=3
-d @/guide/12-operators-and-conversions_503.kl| d=1
-d @/guide/12-operators-and-conversions_624.kl| d=10
-d @/guide/12-operators-and-conversions_673.kl| d=20
-d @/guide/12-operators-and-conversions_744.kl| d=14
-d @/guide/12-operators-and-conversions_770_fail.kl| d=11
-d @/guide/12-operators-and-conversions_810.kl| d=2
-d @/guide/12-operators-and-conversions_855.kl| d=1
-d @/guide/12-operators-and-conversions_881.kl| d=1
-d @/guide/12-operators-and-conversions_911.kl| d=1
-d @/guide/12-operators-and-conversions_958.kl| d=2
-d @/guide/13-modules_329.kl| d=9
-d @/guide/13-modules_372.kl| d=9
-d @/guide/14-programs-on-linux_388.kl| d=15
-d @/guide/14-programs-on-linux_447.kl| d=9
-d @/guide/15-testing_225.kl| d=9
-d @/guide/17-talking-to-the-hardware_12.kl| d=9
-d @/guide/17-talking-to-the-hardware_12.kl|--target klausscpu-linux d=9
-d @/guide/17-talking-to-the-hardware_12.kl|--target klausscpu-none d=9
-d @/guide/17-talking-to-the-hardware_184.kl| d=9
-d @/guide/17-talking-to-the-hardware_184.kl|--target klausscpu-linux d=9
-d @/guide/17-talking-to-the-hardware_184.kl|--target klausscpu-none d=9
-d @/guide/19-interrupts-and-time_18.kl| d=9
-d @/guide/19-interrupts-and-time_18.kl|--target klausscpu-linux d=9
-d @/guide/19-interrupts-and-time_18.kl|--target klausscpu-none d=9
-d @/guide/19-interrupts-and-time_339_fail.kl| d=16
-d @/guide/19-interrupts-and-time_370.kl| d=18
-d @/guide/19-interrupts-and-time_415.kl| d=17
-d @/guide/19-interrupts-and-time_523.kl| d=2
-d @/guide/19-interrupts-and-time_523.kl|--target klausscpu-linux d=2
-d @/guide/19-interrupts-and-time_523.kl|--target klausscpu-none d=2
-d @/guide/20-a-worked-project_124.kl| d=9
-d @/guide/20-a-worked-project_124.kl|--target klausscpu-linux d=9
-d @/guide/20-a-worked-project_124.kl|--target klausscpu-none d=9
-d @/guide/20-a-worked-project_58.kl| d=9
-d @/guide/20-a-worked-project_58.kl|--target klausscpu-linux d=9
-d @/guide/20-a-worked-project_58.kl|--target klausscpu-none d=9
-d @/guide/21-reference_10.kl| d=9
-d @/guide/21-reference_1293.kl| d=19
-d examples/atomic_ticks.kl| d=9
-d examples/atomic_ticks.kl|--target klausscpu-none d=9
-d examples/dyn_switches.kl| d=4
-d examples/dyn_switches.kl|--target klausscpu-linux d=4
-d examples/every_counter.kl| d=9
-d examples/fixed_vs_f64.kl| d=3
-d examples/irq_blink.kl| d=9
-d examples/irq_blink.kl|--target klausscpu-none d=9
-d examples/reaction.kl| d=9
-d examples/seg7_counter.kl| d=9
-d tests/debug/closures/main.kl| d=4
-d tests/debug/closures_generic/main.kl| d=2
-d tests/debug/closures_lib/main.kl| d=12
-d tests/debug/collect/main.kl| d=16
-d tests/debug/dyn/main.kl| d=11
-d tests/debug/gtraits/main.kl| d=3
-d tests/debug/iter/main.kl| d=1
-d tests/doc/sample/main.kl| d=9
-d tests/fail/at_pattern_errors.kl| d=9
-d tests/fail/closures_body.kl| d=4
-d tests/fail/closures_body_loans.kl| d=7
-d tests/fail/closures_body_str.kl| d=9
-d tests/fail/closures_calls.kl| d=6
-d tests/fail/closures_calls_once.kl| d=4
-d tests/fail/closures_capture.kl| d=11
-d tests/fail/closures_capture_aliases.kl| d=48
-d tests/fail/closures_capture_cost.kl| d=17
-d tests/fail/closures_capture_repros.kl| d=32
-d tests/fail/closures_coerce.kl| d=11
-d tests/fail/closures_helps.kl| d=7
-d tests/fail/closures_infer.kl| d=19
-d tests/fail/closures_kinds_writes.kl| d=31
-d tests/fail/closures_lib.kl| d=23
-d tests/fail/closures_lib_args.kl| d=10
-d tests/fail/closures_loans.kl| d=10
-d tests/fail/closures_option.kl| d=24
-d tests/fail/closures_params.kl| d=6
-d tests/fail/closures_recursion.kl| d=4
-d tests/fail/closures_result.kl| d=15
-d tests/fail/closures_sort.kl| d=18
-d tests/fail/closures_sort_global.kl| d=11
-d tests/fail/closures_syntax.kl| d=2
-d tests/fail/closures_values.kl| d=5
-d tests/fail/closures_views.kl| d=7
-d tests/fail/collect_fail.kl| d=24
-d tests/fail/collect_hidden_fail.kl| d=16
-d tests/fail/collect_impls_fail.kl| d=20
-d tests/fail/collect_impls_mono_fail.kl| d=17
-d tests/fail/collect_mono_fail.kl| d=17
-d tests/fail/collect_routes_fail.kl| d=17
-d tests/fail/collect_routes_fn_fail.kl| d=17
-d tests/fail/collect_routes_where_fail.kl| d=17
-d tests/fail/dyn_callonly.kl| d=11
-d tests/fail/dyn_clone_fail.kl| d=15
-d tests/fail/dyn_closures.kl| d=6
-d tests/fail/dyn_closures_calls.kl| d=3
-d tests/fail/dyn_closures_once.kl| d=2
-d tests/fail/dyn_generic.kl| d=13
-d tests/fail/dyn_generic_keep.kl| d=11
-d tests/fail/dyn_handlers_collect_fail.kl| d=16
-d tests/fail/dyn_handlers_fail.kl| d=18
-d tests/fail/dyn_handlers_mono_fail.kl| d=15
-d tests/fail/dyn_methods_fail.kl| d=16
-d tests/fail/dyn_methods_views_fail.kl| d=17
-d tests/fail/dyn_notes.kl| d=2
-d tests/fail/dyn_two_phase_fail.kl| d=15
-d tests/fail/gtraits_iter_copy.kl| d=1
-d tests/fail/gtraits_iter_fail.kl| d=17
-d tests/fail/gtraits_iter_hidden/main.kl| d=1
-d tests/fail/gtraits_iter_names.kl| d=1
-d tests/fail/gtraits_iter_review_tools.kl| d=16
-d tests/fail/hashmap_get_mut_then_remove.kl| d=19
-d tests/fail/hashmap_get_mut_twice.kl| d=7
-d tests/fail/hashmap_get_then_drop.kl| d=19
-d tests/fail/hashmap_get_then_insert.kl| d=19
-d tests/fail/hashmap_keys_then_remove.kl| d=19
-d tests/fail/hashmap_str_key.kl| d=19
-d tests/fail/hashmap_values_mut_then_insert.kl| d=19
-d tests/fail/hashmap_view_key.kl| d=19
-d tests/fail/lifetimes_two_s11_closure.kl| d=2
-d tests/fail/lifetimes_two_s29_m5_closure_field.kl| d=2
-d tests/fail/lifetimes_xpart_c03_trait_impl.kl| d=1
-d tests/fail/lifetimes_xpart_c05_closure.kl| d=2
-d tests/fail/lifetimes_xpart_c13_owner_whole_store.kl| d=15
-d tests/fail/lifetimes_xpart_r_closure_local_peek.kl| d=2
-d tests/fail/lifetimes_xpart_r_closure_store.kl| d=2
-d tests/fail/lifetimes_xpart_s09_closure.kl| d=2
-d tests/fail/lt1p_b01_closure_capture_read.kl| d=2
-d tests/fail/lt1p_c03_closure_setter.kl| d=2
-d tests/fail/lt1p_fv_m08_split_param_clear.kl| d=15
-d tests/fail/lt1p_s08_linked_closure.kl| d=2
-d tests/fail/lt1p_s15_push_then_free.kl| d=9
-d tests/fail/lt1pc_br_p03_reborrow_closure.kl| d=2
-d tests/fail/lt2_c01_peek_view_of_view.kl| d=16
-d tests/fail/lt2_c09_max_refs.kl| d=16
-d tests/fail/lt2_c11_static_item_binding.kl| d=2
-d tests/fail/lt2_c13_copied_viewstruct_drop_owner.kl| d=16
-d tests/fail/lt2_c15_extend_copied.kl| d=16
-d tests/fail/lt2_c17_chain_into_iter_strs.kl| d=16
-d tests/fail/lt2_c18_iter_mut_viewstructs.kl| d=16
-d tests/fail/lt2_f_b01_user_impl_for_iter.kl| d=16
-d tests/fail/lt2_f_b02_user_impl_iter_boxdyn.kl| d=16
-d tests/fail/lt2_f_b03_user_impl_iter_outparam.kl| d=16
-d tests/fail/lt2_f_b05_user_impl_iter_store_self.kl| d=16
-d tests/fail/lt2_f_cp1.kl| d=16
-d tests/fail/lt2_f_dyn_coerce.kl| d=16
-d tests/fail/lt2_f_h01_override_provided_zip.kl| d=16
-d tests/fail/lt2_f_im1.kl| d=16
-d tests/fail/lt2_f_im2.kl| d=16
-d tests/fail/lt2_f_lv1.kl| d=16
-d tests/fail/lt2_f_o01_dyn_coerce.kl| d=16
-d tests/fail/lt2_f_orphan4.kl| d=16
-d tests/fail/lt2_f_orphan5.kl| d=16
-d tests/fail/lt2_f_orphan9.kl| d=16
-d tests/fail/lt2_f_r6a.kl| d=16
-d tests/fail/lt2_f_v01_default_method.kl| d=16
-d tests/fail/lt2_f_v02_blanket_iter_rest.kl| d=16
-d tests/fail/lt2_f_v04_blanket_iterator.kl| d=16
-d tests/fail/lt2_f_v05_dyn_prog_trait.kl| d=16
-d tests/fail/lt2_f_v06_fn_value.kl| d=16
-d tests/fail/lt2_f_v07_generic_fn_iter_param.kl| d=16
-d tests/fail/lt2_f_v09_ufcs_type_path.kl| d=16
-d tests/fail/lt2_f_v10_bytes_prog_impl.kl| d=16
-d tests/fail/lt2_f_v11_itermut_prog_impl.kl| d=16
-d tests/fail/lt2_f_v12_drop_impl_iter.kl| d=16
-d tests/fail/lt2_f_v13_recv_through_ptr.kl| d=16
-d tests/fail/lt2_f_v14_str_iter_ownrs.kl| d=16
-d tests/fail/lt2_s03_collect_then_push.kl| d=16
-d tests/fail/lt2_s06_box_dyn_fn_capture.kl| d=2
-d tests/fail/lt2_s13_iter_then_push.kl| d=16
-d tests/fail/lt2_s14_item_outlives_source.kl| d=16
-d tests/fail/lt2_s14b_item_outlives_source.kl| d=16
-d tests/fail/lt2_s15_child_not_copy.kl| d=16
-d tests/fail/lt2_s16_peekable_next_child.kl| d=16
-d tests/fail/lt2_s17_closure_param_stored.kl| d=11
-d tests/fail/lt2_s18_static_binding.kl| d=1
-d tests/fail/lt2_s26_any_push_capture.kl| d=17
-d tests/fail/lt2_s27_r9_copy.kl| d=11
-d tests/fail/lt2_s28_partition_strs.kl| d=16
-d tests/fail/lt2_s30_pretyped_pred.kl| d=10
-d tests/fail/lt2_s31_collect_option_strs.kl| d=15
-d tests/fail/lt2_s32_collect_option_strs_global.kl| d=15
-d tests/fail/lt2_s33_r9_reborrow.kl| d=11
-d tests/fail/lt2_s34_copied_viewstruct.kl| d=16
-d tests/fail/lt2u_a01b_set_next_in_for.kl| d=1
-d tests/fail/lt2u_a05_closure_returns_view.kl| d=2
-d tests/fail/lt2u_b02_core02_projection_storage.kl| d=10
-d tests/fail/lt2u_b03_core03_collect_partition_strs.kl| d=16
-d tests/fail/lt2u_b11_core11_r9_laundered.kl| d=11
-d tests/fail/lt2u_c02_closure_captures_t.kl| d=2
-d tests/fail/lt2u_c02_sort_refs.kl| d=11
-d tests/fail/lt2u_c04_map_to_view.kl| d=2
-d tests/fail/lt2u_c04_pva_with_view_closure.kl| d=3
-d tests/fail/lt2u_c08_fn_value_of_put.kl| d=9
-d tests/fail/lt2u_c14_pop_view_struct.kl| d=15
-d tests/fail/lt2u_c17_forward_closure_to_filter.kl| d=11
-d tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl| d=3
-d tests/fail/lt2u_e_s04_put_writable.kl| d=9
-d tests/fail/lt2u_m_a05_return_itermut.kl| d=16
-d tests/fail/lt2u_m_b01_count_static.kl| d=16
-d tests/fail/lt2u_m_b05_viewstruct_static.kl| d=16
-d tests/fail/lt2u_m_b07_store_short_into_long.kl| d=16
-d tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl| d=17
-d tests/fail/lt2u_r9h_g1_template_string.kl| d=17
-d tests/fail/lt2u_r9h_g3_template_str.kl| d=17
-d tests/fail/lt2u_s04_put_then_dies.kl| d=9
-d tests/fail/lt2u_s05_noput_by_signature.kl| d=9
-d tests/fail/lt2u_v01_r9_in_instance.kl| d=11
-d tests/fail/lt2u_v03_r9_concrete_closure.kl| d=11
-d tests/fail/lt2u_v05_r9_fn_value.kl| d=9
-d tests/fail/lt2w_c01_two_items_held.kl| d=16
-d tests/fail/lt2w_c02_collect_mut.kl| d=16
-d tests/fail/lt2w_c03_partition_mut.kl| d=17
-d tests/fail/lt2w_c04_rev.kl| d=16
-d tests/fail/lt2w_c05_max.kl| d=16
-d tests/fail/lt2w_c07_prog_template_itermut.kl| d=16
-d tests/fail/lt2w_c08_prog_template_adapter.kl| d=17
-d tests/fail/lt2w_c09_prog_iter_disjoint.kl| d=11
-d tests/fail/lt2w_c10_strs_iter_mut.kl| d=16
-d tests/fail/lt2w_c11_vs_writable_elems.kl| d=16
-d tests/fail/lt2w_c12_find_then_next.kl| d=17
-d tests/fail/lt2w_c13_map_returns_item.kl| d=17
-d tests/fail/lt2w_c14_apply_dyn_fnmut.kl| d=3
-d tests/fail/lt2w_c15_prog_struct_itermut.kl| d=17
-d tests/fail/lt2w_c16_max_by_cmp_deref.kl| d=18
-d tests/fail/lt2w_c17_itermut_ro_view_elems.kl| d=16
-d tests/fail/lt2w_c20_peek.kl| d=16
-d tests/fail/lt2w_c21_prog_sum_impl.kl| d=18
-d tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl| d=17
-d tests/fail/lt2w_fr1_g07_deep_ro_filters.kl| d=34
-d tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl| d=16
-d tests/fail/lt2w_fr1_w03b.kl| d=17
-d tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl| d=17
-d tests/fail/lt2w_fr1_w14_filter_nested_free.kl| d=17
-d tests/fail/lt2w_fr1_w29_r9_retype_arg.kl| d=17
-d tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl| d=17
-d tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl| d=17
-d tests/fail/lt2w_fr2_n02_help_copy_dyn.kl| d=17
-d tests/fail/lt2w_fr2_n08_deep_struct.kl| d=16
-d tests/fail/lt2w_r9h_m_enum_r9.kl| d=17
-d tests/fail/lt2w_r9h_o_maxbykey.kl| d=17
-d tests/fail/lt2w_r9h_r_capture_assign.kl| d=17
-d tests/fail/lt2w_r9h_s_skipwhile_field.kl| d=17
-d tests/fail/lt2w_s01_pusher_last.kl| d=10
-d tests/fail/lt2w_s02_adapter_live_push.kl| d=17
-d tests/fail/lt2w_s03_loop_push.kl| d=16
-d tests/fail/lt2w_s04_zip_same.kl| d=16
-d tests/fail/lt2w_s05_r9_write.kl| d=17
-d tests/fail/lt2w_s06_r9_copy_out.kl| d=17
-d tests/fail/lt2w_s07_last_then_free.kl| d=16
-d tests/fail/lt2w_s08_maxkey_then_push.kl| d=17
-d tests/fail/lt2w_s09_capture_v.kl| d=17
-d tests/fail/lt2w_s10_return_local.kl| d=16
-d tests/fail/lt2w_s11_twice_alias.kl| d=11
-d tests/fail/lt2w_s12_zip_mut_ro.kl| d=16
-d tests/fail/lt2w_s13_two_results.kl| d=17
-d tests/fail/lt2w_s14_vs_store_short.kl| d=16
-d tests/fail/lt2w_s15_sum_mut.kl| d=16
-d tests/fail/lt2w_s16_copied_mut.kl| d=16
-d tests/fail/lt2w_s17_strs_short.kl| d=16
-d tests/fail/lt2w_s18_w2_foreach_store.kl| d=17
-d tests/fail/lt2w_s19_w2_held_read_free.kl| d=17
-d tests/fail/lt2w_s20_w2_item_str_global.kl| d=17
-d tests/fail/lt2w_s21_keep_item_capture.kl| d=17
-d tests/fail/lt2w_s22_r9_destructure.kl| d=18
-d tests/fail/lt2w_s23_boxed_pusher.kl| d=11
-d tests/fail/lt2w_s24_peeked_store.kl| d=17
-d tests/fail/lt2x_c09_closure_capture.kl| d=2
-d tests/fail/lt2x_c12_partition.kl| d=16
-d tests/fail/lt2x_c14_sort_hidden.kl| d=10
-d tests/fail/lt2x_c16_box_owner_of_views.kl| d=9
-d tests/fail/lt2x_c18_iter_hidden.kl| d=16
-d tests/fail/lt2x_c19_pop.kl| d=15
-d tests/fail/lt2x_r02_closure_local_holder.kl| d=2
-d tests/fail/lt2x_r02b_closure_store_into_capture.kl| d=2
-d tests/fail/lt2x_r02c_closure_store_ok.kl| d=2
-d tests/fail/lt2x_s10_closure_escape.kl| d=2
-d tests/fail/lt2x_s18_fnmut_write_between.kl| d=2
-d tests/fail/lt2x_s19_collect_free.kl| d=15
-d tests/fail/lt2x_s20_collect_to_global.kl| d=15
-d tests/fail/lt2x_s21_collect_elem_global.kl| d=15
-d tests/fail/lt2x_s26_read_while_fnmut.kl| d=2
-d tests/fail/lt2x_s27_two_fnmut_boxes.kl| d=3
-d tests/fail/lt2x_v01_temp_holder_elem_ptr.kl| d=15
-d tests/fail/lt2x_v03_closure_returns_local_holder.kl| d=2
-d tests/fail/lt3b_m1_coerce_bytes_map.kl| d=18
-d tests/fail/lt3b_m1_coerce_copied.kl| d=16
-d tests/fail/lt3b_m1_own_iter_dyn.kl| d=11
-d tests/fail/lt3b_m3_after_merge.kl| d=16
-d tests/fail/lt3b_m3_iter_mut_part.kl| d=16
+d @/edge/sh2d1_numbering.kl| d=1
+d @/edge/sh2d1_viewkind.kl| d=1
+d @/guide/05-structs-arrays-slices-strings_229.kl| d=4
+d @/guide/06-ownership-and-borrowing_1602.kl| d=1
+d @/guide/06-ownership-and-borrowing_308_fail.kl| d=1
+d @/guide/06-ownership-and-borrowing_327.kl| d=1
+d @/guide/07-function-values-enums-match_167.kl| d=1
+d @/guide/07-function-values-enums-match_222.kl| d=3
+d @/guide/10-generics_514.kl| d=3
+d @/guide/10-generics_580.kl| d=2
+d @/guide/10-generics_614_fail.kl| d=1
+d @/guide/11-traits_1282.kl| d=1
+d @/guide/12-operators-and-conversions_1022.kl| d=4
+d @/guide/12-operators-and-conversions_1088.kl| d=2
+d @/guide/12-operators-and-conversions_1431.kl| d=8
+d @/guide/12-operators-and-conversions_1493.kl| d=2
+d @/guide/12-operators-and-conversions_673.kl| d=10
+d @/guide/12-operators-and-conversions_744.kl| d=3
+d @/guide/12-operators-and-conversions_770_fail.kl| d=1
+d examples/dyn_switches.kl| d=3
+d examples/dyn_switches.kl|--target klausscpu-linux d=3
+d tests/debug/closures/main.kl| d=2
+d tests/debug/dyn/main.kl| d=1
+d tests/fail/closures_body_loans.kl| d=1
+d tests/fail/closures_body_str.kl| d=2
+d tests/fail/closures_calls.kl| d=3
+d tests/fail/closures_capture.kl| d=10
+d tests/fail/closures_capture_aliases.kl| d=26
+d tests/fail/closures_capture_cost.kl| d=8
+d tests/fail/closures_capture_repros.kl| d=9
+d tests/fail/closures_helps.kl| d=6
+d tests/fail/closures_kinds_writes.kl| d=19
+d tests/fail/closures_lib.kl| d=6
+d tests/fail/closures_loans.kl| d=8
+d tests/fail/closures_params.kl| d=4
+d tests/fail/closures_recursion.kl| d=1
+d tests/fail/closures_result.kl| d=2
+d tests/fail/closures_views.kl| d=6
+d tests/fail/collect_fail.kl| d=6
+d tests/fail/collect_impls_fail.kl| d=4
+d tests/fail/dyn_callonly.kl| d=4
+d tests/fail/dyn_closures.kl| d=4
+d tests/fail/dyn_closures_calls.kl| d=2
+d tests/fail/dyn_closures_once.kl| d=1
+d tests/fail/dyn_generic.kl| d=3
+d tests/fail/dyn_generic_keep.kl| d=1
+d tests/fail/dyn_methods_views_fail.kl| d=1
+d tests/fail/dyn_notes.kl| d=1
+d tests/fail/lifetimes_two_s29_m5_closure_field.kl| d=1
+d tests/fail/lt2_s06_box_dyn_fn_capture.kl| d=1
+d tests/fail/lt2_s17_closure_param_stored.kl| d=1
+d tests/fail/lt2_s27_r9_copy.kl| d=1
+d tests/fail/lt2_s28_partition_strs.kl| d=1
+d tests/fail/lt2_s30_pretyped_pred.kl| d=1
+d tests/fail/lt2_s33_r9_reborrow.kl| d=1
+d tests/fail/lt2u_b03_core03_collect_partition_strs.kl| d=1
+d tests/fail/lt2u_b11_core11_r9_laundered.kl| d=1
+d tests/fail/lt2u_c02_sort_refs.kl| d=1
+d tests/fail/lt2u_c04_pva_with_view_closure.kl| d=1
+d tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl| d=1
+d tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl| d=1
+d tests/fail/lt2u_r9h_g1_template_string.kl| d=1
+d tests/fail/lt2u_r9h_g3_template_str.kl| d=1
+d tests/fail/lt2u_v01_r9_in_instance.kl| d=1
+d tests/fail/lt2w_c03_partition_mut.kl| d=1
+d tests/fail/lt2w_c08_prog_template_adapter.kl| d=1
+d tests/fail/lt2w_c09_prog_iter_disjoint.kl| d=1
+d tests/fail/lt2w_c12_find_then_next.kl| d=1
+d tests/fail/lt2w_c14_apply_dyn_fnmut.kl| d=1
+d tests/fail/lt2w_c15_prog_struct_itermut.kl| d=1
+d tests/fail/lt2w_c16_max_by_cmp_deref.kl| d=2
+d tests/fail/lt2w_c21_prog_sum_impl.kl| d=1
+d tests/fail/lt2w_fr1_c20_boxdyn_elems_foreach.kl| d=1
+d tests/fail/lt2w_fr1_g07_deep_ro_filters.kl| d=18
+d tests/fail/lt2w_fr1_w03b.kl| d=1
+d tests/fail/lt2w_fr1_w12_filter_slice_copyout.kl| d=1
+d tests/fail/lt2w_fr1_w14_filter_nested_free.kl| d=1
+d tests/fail/lt2w_fr1_w29_r9_retype_arg.kl| d=1
+d tests/fail/lt2w_fr1_w30_r9_array_elem_slice.kl| d=1
+d tests/fail/lt2w_fr1_w31_r9_rest_field_slice.kl| d=1
+d tests/fail/lt2w_fr2_n02_help_copy_dyn.kl| d=1
+d tests/fail/lt2w_r9h_m_enum_r9.kl| d=1
+d tests/fail/lt2w_r9h_o_maxbykey.kl| d=1
+d tests/fail/lt2w_r9h_r_capture_assign.kl| d=1
+d tests/fail/lt2w_r9h_s_skipwhile_field.kl| d=1
+d tests/fail/lt2w_s01_pusher_last.kl| d=1
+d tests/fail/lt2w_s02_adapter_live_push.kl| d=1
+d tests/fail/lt2w_s05_r9_write.kl| d=1
+d tests/fail/lt2w_s06_r9_copy_out.kl| d=1
+d tests/fail/lt2w_s08_maxkey_then_push.kl| d=1
+d tests/fail/lt2w_s09_capture_v.kl| d=1
+d tests/fail/lt2w_s11_twice_alias.kl| d=1
+d tests/fail/lt2w_s13_two_results.kl| d=1
+d tests/fail/lt2w_s18_w2_foreach_store.kl| d=1
+d tests/fail/lt2w_s19_w2_held_read_free.kl| d=1
+d tests/fail/lt2w_s20_w2_item_str_global.kl| d=1
+d tests/fail/lt2w_s21_keep_item_capture.kl| d=1
+d tests/fail/lt2w_s22_r9_destructure.kl| d=2
+d tests/fail/lt2w_s23_boxed_pusher.kl| d=1
+d tests/fail/lt2w_s24_peeked_store.kl| d=1
+d tests/fail/lt2w_template_itermut_dyn.kl| d=1
+d tests/fail/lt2w_template_itermut_dyn_struct.kl| d=1
+d tests/fail/lt2w_w4_tuple_item.kl| d=6
+d tests/fail/lt2x_c09_closure_capture.kl| d=1
+d tests/fail/lt2x_c12_partition.kl| d=1
+d tests/fail/lt2x_r02_closure_local_holder.kl| d=1
+d tests/fail/lt2x_r02b_closure_store_into_capture.kl| d=1
+d tests/fail/lt2x_r02c_closure_store_ok.kl| d=1
+d tests/fail/lt2x_s10_closure_escape.kl| d=1
+d tests/fail/lt2x_s18_fnmut_write_between.kl| d=1
+d tests/fail/lt2x_s26_read_while_fnmut.kl| d=1
+d tests/fail/lt2x_s27_two_fnmut_boxes.kl| d=2
+d tests/fail/lt2x_v03_closure_returns_local_holder.kl| d=1
+d tests/fail/lt3b_m1_coerce_bytes_map.kl| d=2
+d tests/fail/lt3b_m1_own_iter_dyn.kl| d=2
 d tests/fail/lt3b_m5_closure_global.kl| d=2
-d tests/fail/lt3b_m9_collect_into_part.kl| d=16
-d tests/fail/lt3b_m9_other_param.kl| d=16
-d tests/fail/lt3b_m9_store_bytes.kl| d=17
-d tests/fail/lt3b_m9_store_item_field.kl| d=16
-d tests/fail/lt3b_m9_store_iter.kl| d=17
-d tests/fail/lt3b_m9_store_peeked.kl| d=16
-d tests/fail/lt3b_swap_iter_attack.kl| d=16
-d tests/fail/lts_append_via_copy_free.kl| d=9
-d tests/fail/lts_closure_move_free.kl| d=11
-d tests/fail/lts_closure_move_none.kl| d=11
-d tests/fail/lts_elem_view_push_free.kl| d=9
-d tests/fail/lts_elem_view_push_none.kl| d=9
-d tests/fail/lts_for_ref_free.kl| d=9
-d tests/fail/lts_fu5_slice_binding_deref.kl| d=15
-d tests/fail/lts_fu5_slice_binding_elem.kl| d=15
-d tests/fail/lts_fu5_slice_binding_letelse.kl| d=15
-d tests/fail/lts_fu7_array_copy_let.kl| d=15
-d tests/fail/lts_fu7_array_part.kl| d=15
-d tests/fail/lts_fu7_array_plain_owner.kl| d=15
-d tests/fail/lts_fu7_box_elem.kl| d=15
-d tests/fail/lts_fu7_box_field.kl| d=15
-d tests/fail/lts_fu7_box_plain_owner.kl| d=15
-d tests/fail/lts_fu9_arr_vs_copy.kl| d=15
-d tests/fail/lts_fu9_arr_vs_deref.kl| d=15
-d tests/fail/lts_fu9_owning_part_uaf.kl| d=15
-d tests/fail/lts_fu_ro_binding_then_clear.kl| d=15
-d tests/fail/lts_fu_ro_guard_args.kl| d=15
-d tests/fail/lts_fu_ro_iflet_write.kl| d=15
-d tests/fail/lts_fu_ro_returned_binding.kl| d=15
-d tests/fail/lts_fu_uaf_clear_inner.kl| d=15
-d tests/fail/lts_fu_uaf_closure.kl| d=2
-d tests/fail/lts_fu_uaf_direct_write.kl| d=15
-d tests/fail/lts_fu_uaf_grow_via_holder.kl| d=9
-d tests/fail/lts_insert_elem_free.kl| d=15
-d tests/fail/lts_into_iter_free.kl| d=9
-d tests/fail/lts_into_iter_none.kl| d=9
-d tests/fail/lts_invariant30.kl| d=11
-d tests/fail/lts_pass_ref_held_free.kl| d=9
-d tests/fail/lts_push_param_free.kl| d=9
-d tests/fail/lts_push_param_none.kl| d=9
-d tests/fail/lts_push_static_param_free.kl| d=9
-d tests/fail/lts_remove_elem_free.kl| d=15
-d tests/fail/lts_remove_elem_none.kl| d=15
-d tests/fail/lts_ret_dyn_free.kl| d=9
-d tests/fail/lts_rev_as1_elem_field_store.kl| d=9
-d tests/fail/lts_rev_g1_generic_impl_alias.kl| d=9
-d tests/fail/lts_rev_q5_swap_elem_sibling.kl| d=9
-d tests/fail/lts_rule5_static.kl| d=9
-d tests/fail/lts_s05_dyn_vec_dangle.kl| d=9
-d tests/fail/lts_s14_dropck.kl| d=9
-d tests/fail/lts_slice_pass_free.kl| d=9
-d tests/fail/lts_swap_locals_free.kl| d=9
-d tests/fail/lts_swap_params_free.kl| d=9
-d tests/fail/lts_swap_params_none.kl| d=9
-d tests/fail/lts_take_owner_free.kl| d=9
-d tests/fail/lts_template_id_free.kl| d=9
-d tests/fail/lts_two_inputs_free.kl| d=9
-d tests/fail/lts_two_inputs_none.kl| d=9
-d tests/fail/op_views.kl| d=3
-d tests/fail/option_methods.kl| d=10
-d tests/fail/quick_errors.kl| d=15
-d tests/fail/r9h_array_elem.kl| d=17
-d tests/fail/r9h_array_item.kl| d=17
-d tests/fail/r9h_array_lit.kl| d=17
-d tests/fail/r9h_assign_capture.kl| d=17
-d tests/fail/r9h_box_item.kl| d=17
-d tests/fail/r9h_byval_arg.kl| d=17
-d tests/fail/r9h_drop_twice.kl| d=17
-d tests/fail/r9h_dyn_elem.kl| d=17
-d tests/fail/r9h_enumerate.kl| d=17
-d tests/fail/r9h_field_string.kl| d=17
-d tests/fail/r9h_forget.kl| d=17
-d tests/fail/r9h_generic_i64.kl| d=17
-d tests/fail/r9h_generic_string.kl| d=17
-d tests/fail/r9h_if_value.kl| d=17
-d tests/fail/r9h_inspect.kl| d=17
-d tests/fail/r9h_iterator_item.kl| d=17
-d tests/fail/r9h_key_string.kl| d=17
-d tests/fail/r9h_max_by.kl| d=17
-d tests/fail/r9h_max_by_key.kl| d=17
-d tests/fail/r9h_min_by.kl| d=17
-d tests/fail/r9h_min_by_key_dyn.kl| d=17
-d tests/fail/r9h_n03_dyn_double_free.kl| d=17
-d tests/fail/r9h_n06_string_find.kl| d=17
-d tests/fail/r9h_option_item.kl| d=17
-d tests/fail/r9h_partition.kl| d=17
-d tests/fail/r9h_push_capture.kl| d=17
-d tests/fail/r9h_return_key.kl| d=17
-d tests/fail/r9h_rfind.kl| d=17
-d tests/fail/r9h_skip_while.kl| d=17
-d tests/fail/r9h_some.kl| d=17
-d tests/fail/r9h_stmt.kl| d=17
-d tests/fail/r9h_struct_item.kl| d=17
-d tests/fail/r9h_struct_lit.kl| d=17
-d tests/fail/r9h_take_while.kl| d=17
-d tests/fail/r9h_tuple.kl| d=17
-d tests/fail/r9h_tuple_part.kl| d=17
-d tests/fail/r9h_va_writing.kl| d=18
-d tests/fail/r9h_viewstruct_field.kl| d=17
-d tests/fail/r9h_zip.kl| d=17
-d tests/fail/range_value_errors.kl| d=15
-d tests/fail/rev_fail.kl| d=21
-d tests/fail/rev_hidden_fail.kl| d=15
-d tests/fail/review_holes.kl| d=9
-d tests/fail/traits_messages.kl| d=1
-d tests/fail/traits_views.kl| d=9
-d tests/fail/tuplehole_literal.kl| d=5
-d tests/fail/tuplehole_review.kl| d=1
-d tests/fail/unzip_fail.kl| d=18
-d tests/fail/vareview_core_b34a.kl| d=2
-d tests/fail/vareview_core_b34b.kl| d=11
-d tests/fail/vareview_core_cc1.kl| d=18
-d tests/fail/vareview_core_df2.kl| d=10
-d tests/fail/vareview_core_en8.kl| d=11
-d tests/fail/vareview_core_gov1.kl| d=2
-d tests/fail/vareview_core_gov2.kl| d=5
-d tests/fail/vareview_core_gov3.kl| d=2
-d tests/fail/vareview_core_gx1.kl| d=2
-d tests/fail/vareview_core_gx2.kl| d=2
-d tests/fail/vareview_core_gx3.kl| d=2
-d tests/fail/vareview_core_gx4.kl| d=3
-d tests/fail/vareview_core_mx.kl| d=5
-d tests/fail/vareview_core_op35.kl| d=4
-d tests/fail/vareview_core_op35b.kl| d=4
-d tests/fail/vareview_core_op35c.kl| d=2
-d tests/fail/vareview_core_pf1.kl| d=2
-d tests/fail/vareview_core_pf2.kl| d=2
-d tests/fail/vareview_core_pf3.kl| d=2
-d tests/fail/vareview_core_pf4.kl| d=2
-d tests/fail/vareview_core_tk1.kl| d=11
-d tests/fail/vareview_core_tk2.kl| d=2
-d tests/fail/vareview_core_tk3.kl| d=11
-d tests/fail/vareview_core_tk4.kl| d=2
-d tests/fail/vareview_core_tk5.kl| d=2
-d tests/fail/vareview_core_tk6.kl| d=3
-d tests/fail/vareview_core_va31a.kl| d=12
-d tests/fail/vareview_core_va31b.kl| d=13
-d tests/fail/vareview_core_va31c.kl| d=13
-d tests/fail/vareview_core_va31d.kl| d=3
-d tests/fail/vareview_core_va31e.kl| d=11
-d tests/fail/vareview_core_va32a.kl| d=12
-d tests/fail/vareview_core_va32b.kl| d=11
-d tests/fail/vareview_core_va32c.kl| d=11
-d tests/fail/vareview_core_va32e.kl| d=12
-d tests/fail/vareview_core_va34a.kl| d=3
-d tests/fail/vareview_core_va34d.kl| d=11
-d tests/fail/vareview_core_va34e.kl| d=2
-d tests/fail/vareview_core_va34f.kl| d=2
-d tests/fail/vareview_core_va34g.kl| d=11
-d tests/fail/vareview_core_va34h.kl| d=11
-d tests/fail/vareview_core_va34i.kl| d=2
-d tests/fail/vareview_esc_a01.kl| d=14
-d tests/fail/vareview_esc_a02.kl| d=12
-d tests/fail/vareview_esc_a03.kl| d=12
-d tests/fail/vareview_esc_a04.kl| d=14
-d tests/fail/vareview_esc_a05.kl| d=14
-d tests/fail/vareview_esc_a06.kl| d=13
-d tests/fail/vareview_esc_a07.kl| d=13
-d tests/fail/vareview_esc_a08.kl| d=12
-d tests/fail/vareview_esc_a09.kl| d=4
-d tests/fail/vareview_esc_d01.kl| d=2
-d tests/fail/vareview_esc_d02.kl| d=3
-d tests/fail/vareview_esc_d04.kl| d=2
-d tests/fail/vareview_esc_e01.kl| d=12
-d tests/fail/vareview_esc_e02.kl| d=12
-d tests/fail/vareview_esc_e03.kl| d=12
-d tests/fail/vareview_esc_e04.kl| d=4
-d tests/fail/vareview_esc_e05.kl| d=4
-d tests/fail/vareview_esc_e06.kl| d=3
-d tests/fail/vareview_esc_e08.kl| d=3
-d tests/fail/vareview_esc_e09.kl| d=3
-d tests/fail/vareview_esc_e10.kl| d=3
-d tests/fail/vareview_esc_e11.kl| d=3
-d tests/fail/vareview_esc_e13.kl| d=3
-d tests/fail/vareview_esc_e16.kl| d=3
-d tests/fail/vareview_esc_e17.kl| d=12
-d tests/fail/vareview_esc_e18.kl| d=12
-d tests/fail/vareview_esc_e19.kl| d=12
-d tests/fail/vareview_esc_k01.kl| d=2
-d tests/fail/vareview_esc_k02.kl| d=2
-d tests/fail/vareview_esc_k03.kl| d=2
-d tests/fail/vareview_esc_k04.kl| d=5
-d tests/fail/vareview_esc_k05.kl| d=4
-d tests/fail/vareview_esc_k07.kl| d=2
-d tests/fail/vareview_esc_k08.kl| d=2
-d tests/fail/vareview_esc_k09.kl| d=2
-d tests/fail/vareview_esc_k10.kl| d=2
-d tests/fail/vareview_esc_k11.kl| d=2
-d tests/fail/vareview_esc_k12.kl| d=2
-d tests/fail/vareview_esc_k13.kl| d=2
-d tests/fail/vareview_esc_k14.kl| d=3
-d tests/fail/vareview_esc_m01.kl| d=12
-d tests/fail/vareview_esc_m02.kl| d=3
-d tests/fail/vareview_esc_m03.kl| d=3
-d tests/fail/vareview_esc_m04.kl| d=4
-d tests/fail/vareview_esc_m06.kl| d=3
-d tests/fail/vareview_esc_m07.kl| d=3
-d tests/fail/vareview_esc_m11.kl| d=12
-d tests/fail/vareview_esc_m12.kl| d=12
-d tests/fail/vareview_esc_t01.kl| d=3
-d tests/fail/vareview_esc_t04.kl| d=11
-d tests/fail/vareview_esc_t05.kl| d=2
-d tests/fail/vareview_tools_g6b.kl| d=3
-d tests/fail/vareview_tools_m1.kl| d=11
-d tests/fail/vareview_tools_m2.kl| d=3
-d tests/fail/vareview_tools_m3.kl| d=5
-d tests/fail/vareview_tools_m4.kl| d=11
-d tests/fail/vareview_tools_m5.kl| d=11
-d tests/fail/vareview_tools_m6.kl| d=12
-d tests/fail/vareview_tools_m7.kl| d=2
-d tests/fail/vareview_tools_m8.kl| d=3
-d tests/fail/vareview_tools_w1.kl| d=14
-d tests/fail/vareview_tools_w2.kl| d=2
-d tests/fail/viewadapters_apart.kl| d=2
-d tests/fail/viewadapters_bytype.kl| d=12
-d tests/fail/viewadapters_captured.kl| d=12
-d tests/fail/viewadapters_impls.kl| d=15
-d tests/fail/viewadapters_keeps.kl| d=18
-d tests/fail/viewadapters_loans.kl| d=24
-d tests/fail/viewadapters_mixed.kl| d=15
-d tests/fail/viewadapters_mixed_inst.kl| d=6
-d tests/fail/viewadapters_results.kl| d=3
-d tests/fail/viewadapters_writes.kl| d=7
-d tests/fail/viewparams_impls_fail.kl| d=11
-d tests/fail/viewparams_why_fail.kl| d=12
-d tests/fail/viewstructs_closures_fnmut.kl| d=3
-d tests/fail/viewstructs_closures_q59.kl| d=3
-d tests/fail/viewstructs_const_q68.kl| d=3
-d tests/fail/viewstructs_cost_q97.kl| d=9
-d tests/fail/viewstructs_fix_closure_copy.kl| d=2
-d tests/fail/viewstructs_fix_whole_ra3.kl| d=11
-d tests/fail/viewstructs_heldof_closure.kl| d=2
-d tests/fail/viewstructs_heldof_q63.kl| d=2
-d tests/fail/viewstructs_writes_q36.kl| d=15
-d tests/fail/viewstructs_writes_q52.kl| d=15
-d tests/fail/yn_box_closure_help.kl| d=4
-d tests/hw/closures_cycles.kl| d=15
-d tests/hw/closures_cycles.kl|--target klausscpu-none d=15
-d tests/hw/closures_irq.kl| d=5
-d tests/hw/closures_irq.kl|--target klausscpu-none d=5
-d tests/hw/closures_irq_lib.kl| d=16
-d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=16
-d tests/hw/dyn_switches.kl| d=4
-d tests/hw/fixed_cycles.kl| d=3
-d tests/hw/fixed_cycles.kl|--target klausscpu-none d=3
-d tests/hw/gtraits_irq.kl| d=3
-d tests/hw/gtraits_irq.kl|--target klausscpu-none d=3
-d tests/hw/viewadapters_every.kl| d=13
-d tests/hw/viewadapters_every.kl|--target klausscpu-none d=13
-d tests/hw/whole_registers.kl| d=9
-d tests/klctest/failing.kl| d=9
-d tests/lsp/closures/main.kl| d=5
-d tests/lsp/closures_lib/main.kl| d=15
-d tests/lsp/collect/main.kl| d=18
-d tests/lsp/viewadapters/main.kl| d=14
-d tests/run/at_patterns.kl| d=9
-d tests/run/autodrop_generic.kl| d=15
-d tests/run/autodrop_iflet.kl| d=9
-d tests/run/chain_fuse.kl| d=16
-d tests/run/closures_atomic.kl| d=8
-d tests/run/closures_basic.kl| d=30
-d tests/run/closures_body_views.kl| d=10
-d tests/run/closures_call_once_drop.kl| d=12
-d tests/run/closures_call_owner.kl| d=31
-d tests/run/closures_call_state.kl| d=25
-d tests/run/closures_capture.kl| d=21
-d tests/run/closures_capture_apart.kl| d=6
-d tests/run/closures_capture_workarounds.kl| d=17
-d tests/run/closures_drop.kl| d=17
-d tests/run/closures_every.kl| d=5
-d tests/run/closures_fn.kl| d=13
-d tests/run/closures_forward.kl| d=16
-d tests/run/closures_forward_capture.kl| d=22
-d tests/run/closures_generic.kl| d=18
-d tests/run/closures_generic_body.kl| d=9
-d tests/run/closures_infer.kl| d=28
-d tests/run/closures_iter.kl| d=60
-d tests/run/closures_iter_fuse.kl| d=12
-d tests/run/closures_kinds.kl| d=10
-d tests/run/closures_kinds_reads.kl| d=31
-d tests/run/closures_lib_rewrites.kl| d=27
-d tests/run/closures_many.kl| d=111
-d tests/run/closures_modules/main.kl| d=9
-d tests/run/closures_move_through.kl| d=6
-d tests/run/closures_names/main.kl| d=12
-d tests/run/closures_nested_template.kl| d=8
-d tests/run/closures_option.kl| d=54
-d tests/run/closures_option_infer.kl| d=6
-d tests/run/closures_option_unit.kl| d=20
-d tests/run/closures_result.kl| d=16
-d tests/run/closures_shadow_lib.kl| d=13
-d tests/run/closures_shadow_methods.kl| d=9
-d tests/run/closures_sort.kl| d=24
-d tests/run/closures_views.kl| d=12
-d tests/run/collect_basic.kl| d=29
-d tests/run/collect_option_result.kl| d=33
-d tests/run/collect_views.kl| d=23
-d tests/run/dyn_basic.kl| d=15
-d tests/run/dyn_callonly.kl| d=7
-d tests/run/dyn_closures.kl| d=20
-d tests/run/dyn_handler.kl| d=18
-d tests/run/dyn_iter.kl| d=16
-d tests/run/dyn_many.kl| d=9
-d tests/run/dyn_many_enum.kl| d=9
-d tests/run/dyn_methods.kl| d=18
-d tests/run/dyn_panic_insert.kl| d=15
-d tests/run/dyn_panic_negative.kl| d=15
-d tests/run/dyn_panic_remove.kl| d=15
-d tests/run/dyn_panic_swap_remove.kl| d=15
-d tests/run/dyn_shadow.kl| d=9
-d tests/run/dyn_sort.kl| d=9
-d tests/run/dyn_str.kl| d=15
-d tests/run/dyn_str_insert_fail.kl| d=15
-d tests/run/dyn_two_phase.kl| d=15
-d tests/run/e_names.kl| d=15
-d tests/run/e_names_hide.kl| d=15
-d tests/run/enums.kl| d=9
-d tests/run/fixed_basic.kl| d=3
-d tests/run/fixed_print_ties.kl| d=3
-d tests/run/generics_basic.kl| d=9
-d tests/run/generics_enums.kl| d=15
-d tests/run/generics_owners.kl| d=15
-d tests/run/gtraits_compose_iter.kl| d=2
-d tests/run/gtraits_iter.kl| d=14
-d tests/run/gtraits_iter_copy.kl| d=1
-d tests/run/gtraits_iter_shadow/main.kl| d=2
-d tests/run/gtraits_iter_sum.kl| d=5
-d tests/run/gtraits_iter_symbols/main.kl| d=1
-d tests/run/gtraits_iter_symbols_own/main.kl| d=5
-d tests/run/gtraits_iter_types/main.kl| d=1
-d tests/run/gtraits_range_nth.kl| d=1
-d tests/run/gtraits_where_assoc.kl| d=1
-d tests/run/hash_order_deterministic.kl| d=19
-d tests/run/hashmap_basic.kl| d=22
-d tests/run/hashmap_string_keys.kl| d=19
-d tests/run/hashset_basic.kl| d=19
-d tests/run/labeled_blocks.kl| d=9
-d tests/run/loop_values.kl| d=9
-d tests/run/lt1p_w13_push_through_view.kl| d=9
-d tests/run/lt1p_w14_elem_store_through_view.kl| d=9
-d tests/run/lt2_c02_iter_mut_through_map.kl| d=17
-d tests/run/lt2_c03_collect_strs.kl| d=15
-d tests/run/lt2_c14_user_sum.kl| d=17
-d tests/run/lt2_c16_collect_static_strs.kl| d=17
-d tests/run/lt2_f_v08_copied_prog_impl.kl| d=16
-d tests/run/lt2_g03_closure_held_map.kl| d=11
-d tests/run/lt2_g04_own_iter_method.kl| d=15
-d tests/run/lt2_g05_own_trait_iter_on_dyn.kl| d=15
-d tests/run/lt2_g06_own_copied.kl| d=15
-d tests/run/lt2_g09_any_ref_closure.kl| d=12
-d tests/run/lt2_w01_iter_map_sum.kl| d=17
-d tests/run/lt2_w02_iter_sum_refs.kl| d=16
-d tests/run/lt2_w03_for_iter.kl| d=16
-d tests/run/lt2_w04_copied_filter_count.kl| d=17
-d tests/run/lt2_w05_filter_view_items.kl| d=17
-d tests/run/lt2_w06_enumerate.kl| d=16
-d tests/run/lt2_w07_zip_dot.kl| d=17
-d tests/run/lt2_w08_collect_views.kl| d=17
-d tests/run/lt2_w09_bytes_count.kl| d=17
-d tests/run/lt2_w12_count_generic.kl| d=17
-d tests/run/lt2_w14_owner_of_views_id.kl| d=9
-d tests/run/lt2_w15_two_items_coexist.kl| d=16
-d tests/run/lt2_w16_rev_take_skip_chain.kl| d=16
-d tests/run/lt2_w17_position_any_fold.kl| d=19
-d tests/run/lt2_w19_iter_mut_concrete.kl| d=16
-d tests/run/lt2_w20_copied_static_strs.kl| d=16
-d tests/run/lt2_w22_words_count.kl| d=11
-d tests/run/lt2_w24_iter_view_structs.kl| d=17
-d tests/run/lt2_w25_copied_max.kl| d=16
-d tests/run/lt2_w26_template_iter_capture.kl| d=17
-d tests/run/lt2_w28_r3_closure_capture.kl| d=11
-d tests/run/lt2u_a07_first_item_cost.kl| d=16
-d tests/run/lt2u_w08_put_view_struct.kl| d=9
-d tests/run/lt2u_w14_written_iter_str.kl| d=17
-d tests/run/lt2w_a01_map_count.kl| d=17
-d tests/run/lt2w_a02_enumerate_for.kl| d=16
-d tests/run/lt2w_a03_for_each_capture.kl| d=17
-d tests/run/lt2w_a04_filter_for.kl| d=17
-d tests/run/lt2w_a05_skip_take.kl| d=16
-d tests/run/lt2w_a06_zip_iter.kl| d=16
-d tests/run/lt2w_a07_chain_two.kl| d=16
-d tests/run/lt2w_a08_last_write.kl| d=16
-d tests/run/lt2w_a09_max_by_key.kl| d=17
-d tests/run/lt2w_a10_position_writes.kl| d=17
-d tests/run/lt2w_a11_find_write.kl| d=17
-d tests/run/lt2w_a12_step_by.kl| d=17
-d tests/run/lt2w_a13_any_all.kl| d=18
-d tests/run/lt2w_a14_fold.kl| d=17
-d tests/run/lt2w_a15_count.kl| d=16
-d tests/run/lt2w_a16_nth.kl| d=16
-d tests/run/lt2w_a17_slice_param.kl| d=17
-d tests/run/lt2w_a18_nested_push.kl| d=17
-d tests/run/lt2w_a19_strings_assign.kl| d=17
-d tests/run/lt2w_a20_peekable_for.kl| d=16
-d tests/run/lt2w_a21_while_adapters.kl| d=22
-d tests/run/lt2w_a22_scan.kl| d=17
-d tests/run/lt2w_a24_viewstruct_for.kl| d=16
-d tests/run/lt2w_a25_viewstruct_enum_static.kl| d=16
-d tests/run/lt2w_a26_array_map.kl| d=17
-d tests/run/lt2w_a27_zip_two_mut.kl| d=16
-d tests/run/lt2w_a28_template_itermut.kl| d=17
-d tests/run/lt2w_a29_collect_sum_unzip_values.kl| d=19
-d tests/run/lt2w_a30_min_by_max_by_m04.kl| d=18
-d tests/run/lt2w_c18_zip_read_other.kl| d=16
-d tests/run/lt2w_fr1_c09_zip_write_while_w_view.kl| d=16
-d tests/run/lt2w_fr1_c10_zip_write_while_w_view_in.kl| d=16
-d tests/run/lt2w_fr1_c12_w2_write_item_t_view_live.kl| d=16
-d tests/run/lt2w_fr1_c13_w2_concrete_for_t_view_live.kl| d=16
-d tests/run/lt2w_fr1_g01_generic_collect_T.kl| d=19
-d tests/run/lt2w_fr1_g02_generic_partition_T.kl| d=19
-d tests/run/lt2w_fr1_g03_generic_collect_simple.kl| d=16
-d tests/run/lt2w_fr1_g04_generic_box_T.kl| d=17
-d tests/run/lt2w_fr1_itermut_T_values.kl| d=17
-d tests/run/lt2w_g01_for_iter_mut.kl| d=16
-d tests/run/lt2w_g02_while_next.kl| d=16
-d tests/run/lt2w_g03_iter_map_sum.kl| d=17
-d tests/run/lt2w_g04_slice_param_loop.kl| d=16
-d tests/run/lt2w_g06_closure_held_map.kl| d=17
-d tests/run/lt2w_gov_chain_collect_T.kl| d=16
-d tests/run/lt2w_gov_collect_map.kl| d=17
-d tests/run/lt2w_gov_collect_opt.kl| d=16
-d tests/run/lt2w_gov_enumerate_T.kl| d=16
-d tests/run/lt2w_gov_filter_count_T.kl| d=17
-d tests/run/lt2w_gov_fold_vec_T.kl| d=17
-d tests/run/lt2w_gov_max_by_key_T.kl| d=19
-d tests/run/lt2w_gov_partition_T.kl| d=17
-d tests/run/lt2w_gov_skip_take_T.kl| d=16
-d tests/run/lt2w_gov_unzip_T.kl| d=17
-d tests/run/lt2w_gov_zip_T.kl| d=16
-d tests/run/lt2w_r9h_writable_reads.kl| d=20
-d tests/run/lt2x_a01_body_fnmut_inferred.kl| d=2
-d tests/run/lt2x_a02_body_fnmut_underscore.kl| d=2
-d tests/run/lt2x_a11_collect_words.kl| d=15
-d tests/run/lt2x_a12_collect_static_strs.kl| d=17
-d tests/run/lt2x_a15_insert_truncate_clear.kl| d=15
-d tests/run/lt2x_a23_fnmut_to_param.kl| d=2
-d tests/run/lt2x_a24_lend_mut_dyn.kl| d=2
-d tests/run/lt2x_a28_str_read_out_and_kept.kl| d=15
-d tests/run/lt2x_fr1_b02_fnonce_plus_a.kl| d=2
-d tests/run/lt2x_fr1_z08_boxed_fnonce_moved_call.kl| d=2
-d tests/run/lt2x_g08_closure_box_move.kl| d=2
-d tests/run/lt2x_gv02_closure_static_store.kl| d=2
-d tests/run/lt3b_g02_into_iter_strs.kl| d=16
-d tests/run/lt3b_m2_adapter_help.kl| d=17
-d tests/run/lt3b_swap_bytes_parts.kl| d=16
-d tests/run/lt3b_swap_iter_parts.kl| d=16
-d tests/run/lt3b_two_lts_iter_mut_part.kl| d=16
-d tests/run/lts_append_via_copy_none.kl| d=9
-d tests/run/lts_for_ref_none.kl| d=9
-d tests/run/lts_fu7_closure_capture_read.kl| d=2
-d tests/run/lts_fu7_closure_in_loop.kl| d=2
-d tests/run/lts_fu_for_held_enum.kl| d=2
-d tests/run/lts_insert_elem_none.kl| d=15
-d tests/run/lts_pass_ref_held_none.kl| d=9
-d tests/run/lts_push_static_param_none.kl| d=9
-d tests/run/lts_r4_dy3_dyn_map_noescape.kl| d=11
-d tests/run/lts_ret_dyn_none.kl| d=9
-d tests/run/lts_slice_pass_none.kl| d=9
-d tests/run/lts_swap_locals_none.kl| d=9
-d tests/run/lts_take_owner_none.kl| d=9
-d tests/run/lts_template_id_none.kl| d=9
-d tests/run/lts_w09_dyn_of_view_structs.kl| d=9
-d tests/run/main_result_string.kl| d=9
-d tests/run/methods_owners.kl| d=15
-d tests/run/op_values.kl| d=6
-d tests/run/option_unwrap_none.kl| d=9
-d tests/run/os_file_empty.kl| d=9
-d tests/run/os_file_empty.kl|--target klausscpu-linux d=9
-d tests/run/os_files.kl| d=15
-d tests/run/os_files.kl|--target klausscpu-linux d=15
-d tests/run/os_path_nul.kl| d=15
-d tests/run/os_path_nul.kl|--target klausscpu-linux d=15
-d tests/run/os_permission.kl| d=15
-d tests/run/os_permission.kl|--target klausscpu-linux d=15
-d tests/run/os_stdin_empty.kl| d=9
-d tests/run/os_stdin_empty.kl|--target klausscpu-linux d=9
-d tests/run/os_tempfile.kl| d=15
-d tests/run/os_tempfile.kl|--target klausscpu-linux d=15
-d tests/run/os_tempfile_relative_tmpdir.kl| d=15
-d tests/run/os_tempfile_relative_tmpdir.kl|--target klausscpu-linux d=15
-d tests/run/ownfix_ok_iter_items.kl| d=1
-d tests/run/partition_unzip.kl| d=22
-d tests/run/r9h_reads_ok.kl| d=29
-d tests/run/range_values.kl| d=15
-d tests/run/recursion.kl| d=9
-d tests/run/rev_adapters.kl| d=26
-d tests/run/rev_ranges.kl| d=21
-d tests/run/rev_user.kl| d=20
-d tests/run/strmap_wordcount.kl| d=6
-d tests/run/tagged_unions.kl| d=9
-d tests/run/text_helpers.kl| d=9
-d tests/run/traits_drop.kl| d=15
-d tests/run/traits_views.kl| d=9
-d tests/run/tree.kl| d=15
-d tests/run/tuplehole_ok.kl| d=3
-d tests/run/tuplehole_parts_ok.kl| d=6
-d tests/run/tuplehole_verify2_ok.kl| d=1
-d tests/run/unions_bitfields.kl| d=9
-d tests/run/vareview_core_b34c.kl| d=12
-d tests/run/vareview_core_b34d.kl| d=3
-d tests/run/vareview_core_blk2.kl| d=2
-d tests/run/vareview_core_cc2.kl| d=17
-d tests/run/vareview_core_df1.kl| d=12
-d tests/run/vareview_core_df3.kl| d=12
-d tests/run/vareview_core_df4.kl| d=12
-d tests/run/vareview_core_df5.kl| d=12
-d tests/run/vareview_core_df6.kl| d=12
-d tests/run/vareview_core_df7.kl| d=12
-d tests/run/vareview_core_en1.kl| d=12
-d tests/run/vareview_core_en10.kl| d=12
-d tests/run/vareview_core_en11.kl| d=2
-d tests/run/vareview_core_en12.kl| d=2
-d tests/run/vareview_core_en13.kl| d=3
-d tests/run/vareview_core_en14.kl| d=2
-d tests/run/vareview_core_en15.kl| d=2
-d tests/run/vareview_core_en16.kl| d=13
-d tests/run/vareview_core_en2.kl| d=12
-d tests/run/vareview_core_en3.kl| d=12
-d tests/run/vareview_core_en4.kl| d=12
-d tests/run/vareview_core_en5.kl| d=12
-d tests/run/vareview_core_en6.kl| d=2
-d tests/run/vareview_core_en7.kl| d=2
-d tests/run/vareview_core_en9.kl| d=12
-d tests/run/vareview_core_ex1.kl| d=17
-d tests/run/vareview_core_fa1.kl| d=12
-d tests/run/vareview_core_fa2.kl| d=12
-d tests/run/vareview_core_fa2m.kl| d=12
-d tests/run/vareview_core_fa3.kl| d=12
-d tests/run/vareview_core_fa4.kl| d=12
-d tests/run/vareview_core_fa5.kl| d=12
-d tests/run/vareview_core_fa6.kl| d=12
-d tests/run/vareview_core_fr1.kl| d=4
-d tests/run/vareview_core_gov4.kl| d=6
-d tests/run/vareview_core_lh1.kl| d=3
-d tests/run/vareview_core_own1.kl| d=20
-d tests/run/vareview_core_own2.kl| d=20
-d tests/run/vareview_core_own3.kl| d=18
-d tests/run/vareview_core_pan1.kl| d=11
-d tests/run/vareview_core_pan2.kl| d=11
-d tests/run/vareview_core_pan3.kl| d=2
-d tests/run/vareview_core_pan4.kl| d=11
-d tests/run/vareview_core_pan5.kl| d=11
-d tests/run/vareview_core_pan6.kl| d=11
-d tests/run/vareview_core_pan7.kl| d=11
-d tests/run/vareview_core_pm1.kl| d=12
-d tests/run/vareview_core_rcv.kl| d=13
-d tests/run/vareview_core_tmp1.kl| d=13
-d tests/run/vareview_core_tmp1_1.kl| d=13
-d tests/run/vareview_core_tmp1_2.kl| d=13
-d tests/run/vareview_core_tmp1_3.kl| d=13
-d tests/run/vareview_core_va32d.kl| d=11
-d tests/run/vareview_core_va34b.kl| d=11
-d tests/run/vareview_core_va34c.kl| d=3
-d tests/run/vareview_esc_d03.kl| d=2
-d tests/run/vareview_esc_e07.kl| d=3
-d tests/run/vareview_esc_e12.kl| d=3
-d tests/run/vareview_esc_e14.kl| d=3
-d tests/run/vareview_esc_e15.kl| d=3
-d tests/run/vareview_esc_e20.kl| d=12
-d tests/run/vareview_esc_k06.kl| d=2
-d tests/run/vareview_esc_m05.kl| d=3
-d tests/run/vareview_esc_m08.kl| d=4
-d tests/run/vareview_esc_m09.kl| d=4
-d tests/run/vareview_esc_m10.kl| d=13
-d tests/run/vareview_esc_t02.kl| d=2
-d tests/run/vareview_esc_t03.kl| d=2
-d tests/run/vareview_esc_t06.kl| d=2
-d tests/run/vareview_esc_t07.kl| d=2
-d tests/run/vareview_esc_t08.kl| d=2
-d tests/run/vareview_esc_t09.kl| d=2
-d tests/run/vareview_esc_t10.kl| d=2
-d tests/run/vareview_esc_t11.kl| d=2
-d tests/run/vareview_tools_a1_fnbounds.kl| d=15
-d tests/run/vareview_tools_a2_both.kl| d=16
-d tests/run/vareview_tools_a3_userstructs.kl| d=8
-d tests/run/vareview_tools_a4_opimpls.kl| d=2
-d tests/run/vareview_tools_a5_nest.kl| d=12
-d tests/run/vareview_tools_a5_nest_alone.kl| d=12
-d tests/run/vareview_tools_a6_nest_plus.kl| d=22
-d tests/run/vareview_tools_d1.kl| d=14
-d tests/run/vareview_tools_g6.kl| d=11
-d tests/run/vareview_tools_h1.kl| d=14
-d tests/run/vareview_tools_va34.kl| d=2
-d tests/run/vareview_tools_va34b.kl| d=2
-d tests/run/vaverify_u1a.kl| d=12
-d tests/run/vaverify_u1b.kl| d=12
-d tests/run/vaverify_u2a.kl| d=12
-d tests/run/vaverify_u2b.kl| d=12
-d tests/run/vaverify_u2g.kl| d=12
-d tests/run/vaverify_u3a.kl| d=12
-d tests/run/vaverify_u3c.kl| d=12
-d tests/run/vaverify_u4.kl| d=14
-d tests/run/vaverify_w3.kl| d=2
-d tests/run/viewadapters_basic.kl| d=17
-d tests/run/viewadapters_bytype.kl| d=3
-d tests/run/viewadapters_derive.kl| d=3
-d tests/run/viewadapters_for.kl| d=13
-d tests/run/viewadapters_impls.kl| d=10
-d tests/run/viewadapters_jb_rows.kl| d=23
-d tests/run/viewadapters_jkind.kl| d=17
-d tests/run/viewadapters_library.kl| d=67
-d tests/run/viewadapters_modules/main.kl| d=14
-d tests/run/viewadapters_nested.kl| d=30
-d tests/run/viewadapters_op_template.kl| d=4
-d tests/run/viewadapters_owning.kl| d=17
-d tests/run/viewadapters_results.kl| d=14
-d tests/run/viewadapters_state.kl| d=15
-d tests/run/viewadapters_user.kl| d=26
-d tests/run/viewadapters_writes.kl| d=11
-d tests/run/viewstructs_closures_q17.kl| d=11
-d tests/run/viewstructs_fix_token_items.kl| d=2
-d tests/run/viewstructs_items.kl| d=10
-d tests/run/viewstructs_owning_byvalue.kl| d=2
-d tests/run/viewstructs_parser_q84.kl| d=9
-d tests/run/viewstructs_u4b_ini_q98.kl| d=9
-d tests/run/viewstructs_writes_whole.kl| d=15
+d tests/fail/op_views.kl| d=1
+d tests/fail/r9h_array_elem.kl| d=1
+d tests/fail/r9h_array_item.kl| d=1
+d tests/fail/r9h_array_lit.kl| d=1
+d tests/fail/r9h_assign_capture.kl| d=1
+d tests/fail/r9h_box_item.kl| d=1
+d tests/fail/r9h_byval_arg.kl| d=1
+d tests/fail/r9h_drop_twice.kl| d=1
+d tests/fail/r9h_dyn_elem.kl| d=1
+d tests/fail/r9h_enumerate.kl| d=1
+d tests/fail/r9h_field_string.kl| d=1
+d tests/fail/r9h_forget.kl| d=1
+d tests/fail/r9h_generic_i64.kl| d=1
+d tests/fail/r9h_generic_string.kl| d=1
+d tests/fail/r9h_if_value.kl| d=1
+d tests/fail/r9h_inspect.kl| d=1
+d tests/fail/r9h_iterator_item.kl| d=1
+d tests/fail/r9h_key_string.kl| d=1
+d tests/fail/r9h_max_by.kl| d=1
+d tests/fail/r9h_max_by_key.kl| d=1
+d tests/fail/r9h_min_by.kl| d=1
+d tests/fail/r9h_min_by_key_dyn.kl| d=1
+d tests/fail/r9h_n03_dyn_double_free.kl| d=1
+d tests/fail/r9h_n06_string_find.kl| d=1
+d tests/fail/r9h_option_item.kl| d=1
+d tests/fail/r9h_partition.kl| d=1
+d tests/fail/r9h_push_capture.kl| d=1
+d tests/fail/r9h_return_key.kl| d=1
+d tests/fail/r9h_rfind.kl| d=1
+d tests/fail/r9h_skip_while.kl| d=1
+d tests/fail/r9h_some.kl| d=1
+d tests/fail/r9h_stmt.kl| d=1
+d tests/fail/r9h_struct_item.kl| d=1
+d tests/fail/r9h_struct_lit.kl| d=1
+d tests/fail/r9h_take_while.kl| d=1
+d tests/fail/r9h_tuple.kl| d=1
+d tests/fail/r9h_tuple_part.kl| d=1
+d tests/fail/r9h_va_writing.kl| d=2
+d tests/fail/r9h_viewstruct_field.kl| d=1
+d tests/fail/r9h_zip.kl| d=1
+d tests/fail/tuplehole_literal.kl| d=1
+d tests/fail/vareview_core_b34a.kl| d=1
+d tests/fail/vareview_core_b34b.kl| d=1
+d tests/fail/vareview_core_cc1.kl| d=4
+d tests/fail/vareview_core_en8.kl| d=1
+d tests/fail/vareview_core_gov1.kl| d=1
+d tests/fail/vareview_core_gov2.kl| d=1
+d tests/fail/vareview_core_gov3.kl| d=1
+d tests/fail/vareview_core_gx1.kl| d=1
+d tests/fail/vareview_core_gx2.kl| d=1
+d tests/fail/vareview_core_gx3.kl| d=1
+d tests/fail/vareview_core_gx4.kl| d=2
+d tests/fail/vareview_core_op35.kl| d=1
+d tests/fail/vareview_core_op35b.kl| d=1
+d tests/fail/vareview_core_op35c.kl| d=1
+d tests/fail/vareview_core_pf1.kl| d=1
+d tests/fail/vareview_core_pf2.kl| d=1
+d tests/fail/vareview_core_pf3.kl| d=1
+d tests/fail/vareview_core_pf4.kl| d=1
+d tests/fail/vareview_core_tk1.kl| d=1
+d tests/fail/vareview_core_tk2.kl| d=1
+d tests/fail/vareview_core_tk3.kl| d=1
+d tests/fail/vareview_core_tk5.kl| d=1
+d tests/fail/vareview_core_tk6.kl| d=1
+d tests/fail/vareview_core_va31a.kl| d=1
+d tests/fail/vareview_core_va31b.kl| d=2
+d tests/fail/vareview_core_va31c.kl| d=2
+d tests/fail/vareview_core_va31d.kl| d=1
+d tests/fail/vareview_core_va31e.kl| d=1
+d tests/fail/vareview_core_va32a.kl| d=1
+d tests/fail/vareview_core_va32b.kl| d=1
+d tests/fail/vareview_core_va32c.kl| d=1
+d tests/fail/vareview_core_va32e.kl| d=2
+d tests/fail/vareview_core_va34d.kl| d=1
+d tests/fail/vareview_core_va34g.kl| d=1
+d tests/fail/vareview_core_va34h.kl| d=1
+d tests/fail/vareview_esc_a01.kl| d=2
+d tests/fail/vareview_esc_a02.kl| d=1
+d tests/fail/vareview_esc_a03.kl| d=1
+d tests/fail/vareview_esc_a04.kl| d=2
+d tests/fail/vareview_esc_a05.kl| d=2
+d tests/fail/vareview_esc_a06.kl| d=2
+d tests/fail/vareview_esc_a07.kl| d=2
+d tests/fail/vareview_esc_a08.kl| d=1
+d tests/fail/vareview_esc_a09.kl| d=1
+d tests/fail/vareview_esc_d01.kl| d=1
+d tests/fail/vareview_esc_d02.kl| d=1
+d tests/fail/vareview_esc_d04.kl| d=1
+d tests/fail/vareview_esc_e01.kl| d=1
+d tests/fail/vareview_esc_e02.kl| d=1
+d tests/fail/vareview_esc_e03.kl| d=1
+d tests/fail/vareview_esc_e04.kl| d=2
+d tests/fail/vareview_esc_e05.kl| d=2
+d tests/fail/vareview_esc_e06.kl| d=1
+d tests/fail/vareview_esc_e08.kl| d=1
+d tests/fail/vareview_esc_e09.kl| d=1
+d tests/fail/vareview_esc_e10.kl| d=1
+d tests/fail/vareview_esc_e11.kl| d=1
+d tests/fail/vareview_esc_e13.kl| d=1
+d tests/fail/vareview_esc_e16.kl| d=1
+d tests/fail/vareview_esc_e17.kl| d=1
+d tests/fail/vareview_esc_e18.kl| d=1
+d tests/fail/vareview_esc_e19.kl| d=1
+d tests/fail/vareview_esc_k01.kl| d=1
+d tests/fail/vareview_esc_k02.kl| d=1
+d tests/fail/vareview_esc_k03.kl| d=1
+d tests/fail/vareview_esc_k04.kl| d=2
+d tests/fail/vareview_esc_k05.kl| d=1
+d tests/fail/vareview_esc_k07.kl| d=1
+d tests/fail/vareview_esc_k08.kl| d=1
+d tests/fail/vareview_esc_k09.kl| d=1
+d tests/fail/vareview_esc_k10.kl| d=1
+d tests/fail/vareview_esc_k11.kl| d=1
+d tests/fail/vareview_esc_k12.kl| d=1
+d tests/fail/vareview_esc_k13.kl| d=1
+d tests/fail/vareview_esc_k14.kl| d=1
+d tests/fail/vareview_esc_m01.kl| d=1
+d tests/fail/vareview_esc_m02.kl| d=1
+d tests/fail/vareview_esc_m03.kl| d=1
+d tests/fail/vareview_esc_m04.kl| d=2
+d tests/fail/vareview_esc_m06.kl| d=1
+d tests/fail/vareview_esc_m07.kl| d=1
+d tests/fail/vareview_esc_m11.kl| d=1
+d tests/fail/vareview_esc_m12.kl| d=1
+d tests/fail/vareview_esc_t01.kl| d=2
+d tests/fail/vareview_esc_t04.kl| d=1
+d tests/fail/vareview_esc_t05.kl| d=1
+d tests/fail/vareview_tools_g6b.kl| d=1
+d tests/fail/vareview_tools_m1.kl| d=1
+d tests/fail/vareview_tools_m2.kl| d=2
+d tests/fail/vareview_tools_m3.kl| d=4
+d tests/fail/vareview_tools_m4.kl| d=1
+d tests/fail/vareview_tools_m5.kl| d=1
+d tests/fail/vareview_tools_m6.kl| d=2
+d tests/fail/vareview_tools_w1.kl| d=4
+d tests/fail/vareview_tools_w2.kl| d=1
+d tests/fail/viewadapters_apart.kl| d=1
+d tests/fail/viewadapters_bytype.kl| d=2
+d tests/fail/viewadapters_captured.kl| d=2
+d tests/fail/viewadapters_impls.kl| d=4
+d tests/fail/viewadapters_keeps.kl| d=7
+d tests/fail/viewadapters_loans.kl| d=8
+d tests/fail/viewadapters_mixed.kl| d=4
+d tests/fail/viewadapters_mixed_inst.kl| d=2
+d tests/fail/viewadapters_results.kl| d=2
+d tests/fail/viewadapters_writes.kl| d=3
+d tests/fail/viewparams_impls_fail.kl| d=1
+d tests/fail/viewparams_why_fail.kl| d=1
+d tests/fail/viewstructs_closures_fnmut.kl| d=1
+d tests/fail/viewstructs_closures_q59.kl| d=1
+d tests/fail/viewstructs_const_q68.kl| d=1
+d tests/fail/viewstructs_fix_whole_ra3.kl| d=1
+d tests/fail/yn_box_closure_help.kl| d=2
+d tests/hw/closures_irq.kl| d=3
+d tests/hw/closures_irq.kl|--target klausscpu-none d=3
+d tests/hw/closures_irq_lib.kl| d=7
+d tests/hw/closures_irq_lib.kl|--target klausscpu-none d=7
+d tests/hw/dyn_switches.kl| d=3
+d tests/hw/viewadapters_every.kl| d=3
+d tests/hw/viewadapters_every.kl|--target klausscpu-none d=3
+d tests/lsp/closures/main.kl| d=3
+d tests/lsp/viewadapters/main.kl| d=2
+d tests/run/closures_atomic.kl| d=5
+d tests/run/closures_body_views.kl| d=6
+d tests/run/closures_call_once_drop.kl| d=4
+d tests/run/closures_call_owner.kl| d=12
+d tests/run/closures_call_state.kl| d=10
+d tests/run/closures_capture_apart.kl| d=1
+d tests/run/closures_capture_workarounds.kl| d=8
+d tests/run/closures_every.kl| d=3
+d tests/run/closures_fn.kl| d=10
+d tests/run/closures_forward.kl| d=8
+d tests/run/closures_forward_capture.kl| d=10
+d tests/run/closures_generic.kl| d=11
+d tests/run/closures_iter.kl| d=24
+d tests/run/closures_kinds_reads.kl| d=21
+d tests/run/closures_lib_rewrites.kl| d=7
+d tests/run/closures_modules/main.kl| d=4
+d tests/run/closures_names/main.kl| d=7
+d tests/run/closures_nested_template.kl| d=2
+d tests/run/closures_result.kl| d=9
+d tests/run/closures_sort.kl| d=12
+d tests/run/closures_views.kl| d=6
+d tests/run/collect_basic.kl| d=8
+d tests/run/collect_option_result.kl| d=12
+d tests/run/collect_views.kl| d=6
+d tests/run/dyn_basic.kl| d=4
+d tests/run/dyn_callonly.kl| d=3
+d tests/run/dyn_closures.kl| d=16
+d tests/run/dyn_iter.kl| d=5
+d tests/run/dyn_methods.kl| d=2
+d tests/run/lt2_c02_iter_mut_through_map.kl| d=1
+d tests/run/lt2_c16_collect_static_strs.kl| d=1
+d tests/run/lt2_g03_closure_held_map.kl| d=1
+d tests/run/lt2_g09_any_ref_closure.kl| d=2
+d tests/run/lt2_w01_iter_map_sum.kl| d=1
+d tests/run/lt2_w04_copied_filter_count.kl| d=1
+d tests/run/lt2_w05_filter_view_items.kl| d=1
+d tests/run/lt2_w07_zip_dot.kl| d=1
+d tests/run/lt2_w08_collect_views.kl| d=1
+d tests/run/lt2_w09_bytes_count.kl| d=1
+d tests/run/lt2_w17_position_any_fold.kl| d=3
+d tests/run/lt2_w22_words_count.kl| d=1
+d tests/run/lt2_w24_iter_view_structs.kl| d=1
+d tests/run/lt2_w26_template_iter_capture.kl| d=1
+d tests/run/lt2_w28_r3_closure_capture.kl| d=1
+d tests/run/lt2w_a01_map_count.kl| d=1
+d tests/run/lt2w_a03_for_each_capture.kl| d=1
+d tests/run/lt2w_a04_filter_for.kl| d=1
+d tests/run/lt2w_a09_max_by_key.kl| d=1
+d tests/run/lt2w_a10_position_writes.kl| d=1
+d tests/run/lt2w_a11_find_write.kl| d=1
+d tests/run/lt2w_a12_step_by.kl| d=1
+d tests/run/lt2w_a13_any_all.kl| d=2
+d tests/run/lt2w_a14_fold.kl| d=1
+d tests/run/lt2w_a17_slice_param.kl| d=1
+d tests/run/lt2w_a18_nested_push.kl| d=1
+d tests/run/lt2w_a19_strings_assign.kl| d=1
+d tests/run/lt2w_a21_while_adapters.kl| d=6
+d tests/run/lt2w_a22_scan.kl| d=1
+d tests/run/lt2w_a26_array_map.kl| d=1
+d tests/run/lt2w_a28_template_itermut.kl| d=1
+d tests/run/lt2w_a29_collect_sum_unzip_values.kl| d=3
+d tests/run/lt2w_a30_min_by_max_by_m04.kl| d=2
+d tests/run/lt2w_fr1_g01_generic_collect_T.kl| d=1
+d tests/run/lt2w_fr1_g02_generic_partition_T.kl| d=2
+d tests/run/lt2w_fr1_g04_generic_box_T.kl| d=1
+d tests/run/lt2w_fr1_itermut_T_values.kl| d=1
+d tests/run/lt2w_g03_iter_map_sum.kl| d=1
+d tests/run/lt2w_g06_closure_held_map.kl| d=1
+d tests/run/lt2w_gov_collect_map.kl| d=1
+d tests/run/lt2w_gov_filter_count_T.kl| d=1
+d tests/run/lt2w_gov_fold_vec_T.kl| d=1
+d tests/run/lt2w_gov_max_by_key_T.kl| d=1
+d tests/run/lt2w_gov_partition_T.kl| d=1
+d tests/run/lt2w_gov_unzip_T.kl| d=1
+d tests/run/lt2w_r9h_writable_reads.kl| d=4
+d tests/run/lt2x_a01_body_fnmut_inferred.kl| d=1
+d tests/run/lt2x_a02_body_fnmut_underscore.kl| d=1
+d tests/run/lt2x_a12_collect_static_strs.kl| d=1
+d tests/run/lt2x_a23_fnmut_to_param.kl| d=1
+d tests/run/lt2x_a24_lend_mut_dyn.kl| d=1
+d tests/run/lt2x_fr1_b02_fnonce_plus_a.kl| d=1
+d tests/run/lt2x_fr1_z08_boxed_fnonce_moved_call.kl| d=1
+d tests/run/lt2x_g08_closure_box_move.kl| d=1
+d tests/run/lt2x_gv02_closure_static_store.kl| d=1
+d tests/run/lts_r4_dy3_dyn_map_noescape.kl| d=1
+d tests/run/partition_unzip.kl| d=6
+d tests/run/r9h_reads_ok.kl| d=12
+d tests/run/rev_adapters.kl| d=10
+d tests/run/tuplehole_ok.kl| d=1
+d tests/run/tuplehole_parts_ok.kl| d=1
+d tests/run/vareview_core_b34c.kl| d=2
+d tests/run/vareview_core_cc2.kl| d=3
+d tests/run/vareview_core_df1.kl| d=1
+d tests/run/vareview_core_df4.kl| d=2
+d tests/run/vareview_core_df5.kl| d=1
+d tests/run/vareview_core_df6.kl| d=1
+d tests/run/vareview_core_df7.kl| d=1
+d tests/run/vareview_core_en1.kl| d=1
+d tests/run/vareview_core_en10.kl| d=1
+d tests/run/vareview_core_en11.kl| d=1
+d tests/run/vareview_core_en12.kl| d=1
+d tests/run/vareview_core_en13.kl| d=1
+d tests/run/vareview_core_en14.kl| d=1
+d tests/run/vareview_core_en15.kl| d=1
+d tests/run/vareview_core_en16.kl| d=2
+d tests/run/vareview_core_en2.kl| d=1
+d tests/run/vareview_core_en3.kl| d=1
+d tests/run/vareview_core_en5.kl| d=1
+d tests/run/vareview_core_en9.kl| d=1
+d tests/run/vareview_core_ex1.kl| d=4
+d tests/run/vareview_core_fa1.kl| d=1
+d tests/run/vareview_core_fa2.kl| d=1
+d tests/run/vareview_core_fa3.kl| d=1
+d tests/run/vareview_core_fa4.kl| d=1
+d tests/run/vareview_core_fa5.kl| d=1
+d tests/run/vareview_core_fa6.kl| d=1
+d tests/run/vareview_core_fr1.kl| d=2
+d tests/run/vareview_core_gov4.kl| d=1
+d tests/run/vareview_core_lh1.kl| d=1
+d tests/run/vareview_core_own2.kl| d=5
+d tests/run/vareview_core_own3.kl| d=4
+d tests/run/vareview_core_pan1.kl| d=1
+d tests/run/vareview_core_pan3.kl| d=1
+d tests/run/vareview_core_pan4.kl| d=1
+d tests/run/vareview_core_pan5.kl| d=1
+d tests/run/vareview_core_pan6.kl| d=1
+d tests/run/vareview_core_pan7.kl| d=1
+d tests/run/vareview_core_pm1.kl| d=1
+d tests/run/vareview_core_rcv.kl| d=2
+d tests/run/vareview_core_tmp1.kl| d=1
+d tests/run/vareview_core_tmp1_1.kl| d=1
+d tests/run/vareview_core_tmp1_2.kl| d=1
+d tests/run/vareview_core_tmp1_3.kl| d=1
+d tests/run/vareview_core_va32d.kl| d=1
+d tests/run/vareview_core_va34b.kl| d=1
+d tests/run/vareview_core_va34c.kl| d=2
+d tests/run/vareview_esc_d03.kl| d=1
+d tests/run/vareview_esc_e07.kl| d=1
+d tests/run/vareview_esc_e12.kl| d=1
+d tests/run/vareview_esc_e14.kl| d=1
+d tests/run/vareview_esc_e15.kl| d=1
+d tests/run/vareview_esc_e20.kl| d=1
+d tests/run/vareview_esc_k06.kl| d=1
+d tests/run/vareview_esc_m05.kl| d=1
+d tests/run/vareview_esc_m10.kl| d=2
+d tests/run/vareview_esc_t02.kl| d=1
+d tests/run/vareview_esc_t03.kl| d=1
+d tests/run/vareview_esc_t06.kl| d=1
+d tests/run/vareview_esc_t07.kl| d=1
+d tests/run/vareview_esc_t08.kl| d=1
+d tests/run/vareview_esc_t09.kl| d=1
+d tests/run/vareview_esc_t10.kl| d=1
+d tests/run/vareview_esc_t11.kl| d=1
+d tests/run/vareview_tools_a1_fnbounds.kl| d=10
+d tests/run/vareview_tools_a2_both.kl| d=7
+d tests/run/vareview_tools_a5_nest.kl| d=3
+d tests/run/vareview_tools_a5_nest_alone.kl| d=3
+d tests/run/vareview_tools_a6_nest_plus.kl| d=4
+d tests/run/vareview_tools_d1.kl| d=2
+d tests/run/vareview_tools_g6.kl| d=1
+d tests/run/vareview_tools_h1.kl| d=4
+d tests/run/vaverify_u1a.kl| d=1
+d tests/run/vaverify_u1b.kl| d=1
+d tests/run/vaverify_u2a.kl| d=1
+d tests/run/vaverify_u2b.kl| d=1
+d tests/run/vaverify_u2g.kl| d=1
+d tests/run/vaverify_u3a.kl| d=1
+d tests/run/vaverify_u3c.kl| d=1
+d tests/run/vaverify_u4.kl| d=3
+d tests/run/vaverify_w3.kl| d=1
+d tests/run/viewadapters_basic.kl| d=6
+d tests/run/viewadapters_bytype.kl| d=1
+d tests/run/viewadapters_derive.kl| d=1
+d tests/run/viewadapters_for.kl| d=3
+d tests/run/viewadapters_impls.kl| d=6
+d tests/run/viewadapters_jb_rows.kl| d=7
+d tests/run/viewadapters_jkind.kl| d=5
+d tests/run/viewadapters_library.kl| d=57
+d tests/run/viewadapters_modules/main.kl| d=2
+d tests/run/viewadapters_nested.kl| d=20
+d tests/run/viewadapters_op_template.kl| d=2
+d tests/run/viewadapters_owning.kl| d=5
+d tests/run/viewadapters_results.kl| d=3
+d tests/run/viewadapters_state.kl| d=6
+d tests/run/viewadapters_user.kl| d=13
+d tests/run/viewadapters_writes.kl| d=6
+d tests/run/viewstructs_closures_q17.kl| d=1
