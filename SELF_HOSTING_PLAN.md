@@ -4858,3 +4858,21 @@ the linux rule, as klc orders them.
   `view_items` on `vb`. `a1` would now fail the ratchet. The verdict form's wildcard for the passes
   whose groups are their sites' is `base`.
 - **The callonly skip test is gone.** klk runs callonly.
+
+### 43.5 Gates (head after the merge of 132c2a1; klk built by klc-sh2d3-56a5acc, klc of the branch)
+
+| gate | result |
+|---|---|
+| §4's exit: `own --only cfg` (cache klc-sh5a1-6000692, 43,130 jobs, every job judged) | 2,526,888 graphs equal, 0 differ; 861 `inst-regions` equal; 15 pending `interim-classes` (vb) |
+| `own` (the ratchet) | 2,513,814 functions pending `base`; passes |
+| `views` | `lt_leaves` and `t_outlives` equal on all 38,595 programs reaching B; SH5b-1's five passes equal on 43,023 (55 pend: klk's front end pends) |
+| `verdict` | UNSOUND 0; refuse (klc refuses) 4,476; diagnostics equal 9,179, text-differ 4 (KNOWN); the rest pend on their groups |
+| `drops` (byte-identical) | 4,471 ok, 0 differ, no `sh5-f8`/`sh5-r9`/`sh5-own` pend |
+| `build --exe --bparts --every 16` | 212 byte-identical IR, 0 differ, B parts differ 0; refused: bridge sh5-f8 7, sh5b-skipped 2 |
+| `keepgoing` | 7 runs, 0 wrong |
+| `fail` | wrong 0; the baseline: SH5a1's own run removed 468 pends (447 build under `--trust`; klc refuses on SH5's checks); the merge removed 144 more (main's) and added 3 |
+| `fixedpoint.sh --quick --dumps`, `fixedpoint-selftest` | holds; 6 cases, 0 wrong |
+| `klc test klk/main.kl` | 25 passed |
+| cmp.py: the branch's klc against main's klc-main-132c2a1 | 18,129 builds identical, IR 0, diagnostics 0 (11 known run differences: temporary names) |
+| full oracle (under the lock) | 59,837 comparisons: every form equal except `hir` 2 differ, both SH5b-1 review probes (`d1_arraylen.kl`, `d1_generic_arraylen.kl`: an array length's closures), which main's klk at 132c2a1 also differs on (D1, being fixed on `d1fix`); pending ratchet holds |
+| frames.py | a nested call costs `call_shared` 2.5 KB (it was 9.5 KB, before `call_shared_rest` was split out) |
