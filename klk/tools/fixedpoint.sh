@@ -1,0 +1,194 @@
+#!/bin/bash
+# fixedpoint.sh: SH4's fixed point (SELF_HOSTING_PLAN, the SH4 design's
+# §1.2 and Revision 1): klk built by klc, then by itself, on its own source.
+#
+#   klk/tools/fixedpoint.sh [--quick] [--klc KLC] [--klk KLK1] [--out DIR]
+#                           [--checked] [--O0] [--test] [--dumps] [--all]
+#
+# Stages, all from the repository root with the relative path klk/main.kl
+# (the IR's source_filename), `--target` always given, `ulimit -v 8000000`
+# and the default stack (never raised here: klk raises its own, S1):
+#   0  klc build --emit-ll --target T klk/main.kl           klc-T.ll
+#   1  klc build --target x86_64-linux klk/main.kl          klk1
+#   2  klk1 build --trust --pinned ... klk/main.kl          klk2, s2-T.ll
+#   3  klk2 the same                                        klk3, s3-T.ll
+# for T in x86_64-linux and klausscpu-linux. The comparisons, byte for byte:
+#   1. s2-T.ll == klc-T.ll (both T): klk is klc on its own source
+#   2. klk2 == klk1: the same IR and the same clang give the same executable
+#   3. s3-T.ll == s2-T.ll and klk3 == klk2: the fixed point proper
+# --quick: comparison 1 only (no klk2, no stage 3): the standing gate of
+# every later klk step (Revision 1, MINOR 2). --klk KLK1 takes an
+# executable built by klc for stage 1 instead of building one (a gate that
+# has built klk already).
+# Variants (--all: every one):
+#   --checked  stage 1 by `klc build --checked --leak-check`: its s2 must be
+#              klc-T.ll, with no check failure and 0 allocations outstanding
+#   --O0       stage 1 by `klc build -O0`: its s2 must be klc-T.ll
+#   --test     `klk2 test --trust klk/main.kl` prints what `klc test
+#              klk/main.kl` prints (klk1 with --quick)
+#   --dumps    klk1's `--dump-at B|C|D` of klk/main.kl against klc's
+#              `dump-hir --raw --at B|C|D` (E4: where comparison 1 would
+#              differ), x86_64-linux
+# Before stage 1, `--klc` must embed the tree's library (the design
+# review's NIT 6): `dump-ast --modules --digest-builtin klk/main.kl` by klc
+# and by klk (which reads lib/) must be equal; a stale klc fails here.
+# Each stage prints its time and peak RSS (/usr/bin/time). Exit 0 iff every
+# comparison asked for holds. KLC defaults to target/release/klc.
+set -u
+cd "$(dirname "$0")/../.." || exit 2
+REPO=$PWD
+KLC=$REPO/target/release/klc
+KLK1=
+OUT=
+QUICK=0
+CHECKED=0
+O0=0
+TEST=0
+DUMPS=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --quick) QUICK=1 ;;
+        --klc) KLC=$(realpath "$2"); shift ;;
+        --klk) KLK1=$(realpath "$2"); shift ;;
+        --out) mkdir -p "$2"; OUT=$(realpath "$2"); shift ;;
+        --checked) CHECKED=1 ;;
+        --O0) O0=1 ;;
+        --test) TEST=1 ;;
+        --dumps) DUMPS=1 ;;
+        --all) CHECKED=1; O0=1; TEST=1; DUMPS=1 ;;
+        *) echo "usage: fixedpoint.sh [--quick] [--klc KLC] [--klk KLK1] [--out DIR] [--checked] [--O0] [--test] [--dumps] [--all]" >&2; exit 2 ;;
+    esac
+    shift
+done
+[ -n "$OUT" ] || OUT=$(mktemp -d "${TMPDIR:-/tmp}/fixedpoint.XXXXXX")
+ulimit -v 8000000
+ulimit -c 0
+TARGETS="x86_64-linux klausscpu-linux"
+FAIL=0
+echo "fixedpoint: klc $KLC, out $OUT"
+
+# run LABEL CMD...: CMD with its time and peak RSS, stdout and stderr kept
+# in OUT/LABEL.out and .err; prints one line; returns CMD's status.
+run() {
+    local label=$1
+    shift
+    /usr/bin/time -f '%e %M' -o "$OUT/$label.time" timeout --foreground 1800 "$@" > "$OUT/$label.out" 2> "$OUT/$label.err"
+    local rc=$?
+    local t m
+    read -r t m < <(tail -n 1 "$OUT/$label.time")
+    printf '  %-28s exit %d, %6.2f s, %4d MB\n' "$label" "$rc" "$t" $((m / 1024))
+    return $rc
+}
+
+# same NAME A B: byte-equal files, or a FAIL line.
+same() {
+    if cmp -s "$2" "$3"; then
+        echo "  $1: identical"
+    else
+        echo "  $1: DIFFER ($2 $3; $(cmp "$2" "$3" 2>&1 | head -n 1))"
+        FAIL=1
+    fi
+}
+
+# ir_by LABEL KLK: KLK's IR of klk/main.kl at each target, LABEL-T.ll.
+ir_by() {
+    local t
+    for t in $TARGETS; do
+        run "$1-$t" "$2" build --trust --pinned --emit-ll --target "$t" klk/main.kl -o "$OUT/$1-$t.ll" || FAIL=1
+    done
+}
+
+echo "stage 0: klc's IR"
+for t in $TARGETS; do
+    run "klc-$t" "$KLC" build --emit-ll --target "$t" klk/main.kl -o "$OUT/klc-$t.ll" || { echo "fixedpoint: klc fails on klk/main.kl"; exit 1; }
+done
+
+echo "stage 1: klk1 (klc's)"
+if [ -n "$KLK1" ]; then
+    cp "$KLK1" "$OUT/klk1"
+    echo "  klk1: $KLK1"
+else
+    run klk1 "$KLC" build --target x86_64-linux klk/main.kl -o "$OUT/klk1" || { echo "fixedpoint: klc can't build klk"; exit 1; }
+fi
+# (NIT 6: klc's library is the tree's.)
+"$KLC" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klc.txt" 2>&1
+"$OUT/klk1" dump-ast --modules --digest-builtin klk/main.kl > "$OUT/lib-klk.txt" 2>&1
+if ! cmp -s "$OUT/lib-klc.txt" "$OUT/lib-klk.txt"; then
+    echo "fixedpoint: $KLC doesn't embed this tree's library (dump-ast --modules --digest-builtin differs from klk's, which reads lib/): rebuild klc from the tree"
+    exit 1
+fi
+echo "  library: klc's is the tree's"
+
+echo "stage 2: klk1 on klk"
+ir_by s2 "$OUT/klk1"
+echo "comparison 1: s2 == klc"
+for t in $TARGETS; do
+    same "s2-$t.ll" "$OUT/s2-$t.ll" "$OUT/klc-$t.ll"
+done
+
+if [ $QUICK = 0 ]; then
+    run klk2 "$OUT/klk1" build --trust --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk2" || FAIL=1
+    echo "comparison 2: klk2 == klk1"
+    same klk2 "$OUT/klk2" "$OUT/klk1"
+    echo "stage 3: klk2 on klk"
+    ir_by s3 "$OUT/klk2"
+    run klk3 "$OUT/klk2" build --trust --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk3" || FAIL=1
+    echo "comparison 3: s3 == s2, klk3 == klk2"
+    for t in $TARGETS; do
+        same "s3-$t.ll" "$OUT/s3-$t.ll" "$OUT/s2-$t.ll"
+    done
+    same klk3 "$OUT/klk3" "$OUT/klk2"
+fi
+
+# variant NAME FLAGS...: stage 1 by `klc build FLAGS`, its s2 against klc's.
+variant() {
+    local name=$1
+    shift
+    echo "variant $name: klc build $*"
+    run "klk1$name" "$KLC" build "$@" --target x86_64-linux klk/main.kl -o "$OUT/klk1$name" || { FAIL=1; return; }
+    ir_by "s2$name" "$OUT/klk1$name"
+    local t
+    for t in $TARGETS; do
+        same "s2$name-$t.ll" "$OUT/s2$name-$t.ll" "$OUT/klc-$t.ll"
+        if grep -q "check failed\|panic" "$OUT/s2$name-$t.err"; then
+            echo "  s2$name-$t: $(grep -m 1 "check failed\|panic" "$OUT/s2$name-$t.err")"
+            FAIL=1
+        fi
+        local leak
+        leak=$(grep -m 1 '^leak check:' "$OUT/s2$name-$t.err")
+        if [ -n "$leak" ]; then
+            echo "  s2$name-$t: $leak"
+            case "$leak" in
+                "leak check: 0 allocations outstanding"*) ;;
+                *) FAIL=1 ;;
+            esac
+        fi
+    done
+}
+[ $CHECKED = 1 ] && variant c --checked --leak-check
+[ $O0 = 1 ] && variant o -O0
+
+if [ $TEST = 1 ]; then
+    K=$OUT/klk2
+    [ -x "$K" ] || K=$OUT/klk1
+    echo "variant test: $(basename "$K") test --trust klk/main.kl against klc test"
+    run test-klc "$KLC" test klk/main.kl
+    run test-klk "$K" test --trust --pinned klk/main.kl
+    same "test output" "$OUT/test-klk.out" "$OUT/test-klc.out"
+fi
+
+if [ $DUMPS = 1 ]; then
+    echo "variant dumps: klk1 --dump-at against klc dump-hir --raw --at (x86_64-linux)"
+    for at in B C D; do
+        run "dump-klc-$at" "$KLC" dump-hir --raw --at "$at" --target x86_64-linux klk/main.kl
+        run "dump-klk-$at" "$OUT/klk1" build --trust --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt"
+        same "dump $at" "$OUT/dump-klk-$at.txt" "$OUT/dump-klc-$at.out"
+    done
+fi
+
+if [ $FAIL = 0 ]; then
+    echo "fixedpoint: holds"
+else
+    echo "fixedpoint: FAILS"
+fi
+exit $FAIL
