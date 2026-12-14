@@ -447,7 +447,9 @@ class Sh5:
             self.rendered.append(lines[i])
             i += 1
         if self.reached is None:
-            self.reached = True
+            # (No section and no `hook`: klc couldn't read the input, so
+            # it never reached a hook.)
+            self.reached = self.has
 
     def pass_of(self, k):
         """Diagnostic k's pass: before hook A `check`; else its innermost
@@ -709,6 +711,10 @@ class Tally:
         self.fail = []
         self.unsound = []
         self.examples = collections.defaultdict(list)
+        self.notes = []
+
+    def note(self, msg):
+        self.notes.append(msg)
 
     def add(self, what, n=1, ex=None):
         self.c[what] += n
@@ -728,6 +734,8 @@ class Tally:
             print(f'  {k}: {self.c[k]}')
             for e in self.examples.get(k, []):
                 print(f'      e.g. {e}')
+        for n in self.notes:
+            print('  ', n)
         if self.fail:
             print(f'harness failures: {len(self.fail)}')
             for f in self.fail[:40]:
@@ -855,6 +863,10 @@ def views_one(a, cdir, r, fmap, table, tmp):
     if '--test' in opts:
         res['skip'] = '--test (klk build has none)'
         return res
+    if not sec.has:
+        # (klc's dump has no section: it couldn't read the input.)
+        res['skip'] = 'no klc section (input unread)'
+        return res
     cmd = [a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '--sh5', '-o', '/dev/null'] + opts + [os.path.basename(path)]
     rc, so, se, t = klk_run(cmd, os.path.dirname(path))
     res['rc'] = rc
@@ -862,11 +874,18 @@ def views_one(a, cdir, r, fmap, table, tmp):
         res['fail'].append(f'klk build exit {rc}: {se.strip()[-300:]}')
         return res
     mine = Sh5(so)
+    if not mine.has and rc == 1 and '--lib' in opts and 'klausscpu-none' in opts:
+        # (klk build refuses a bare-metal --lib before its front end, where
+        # klc's driver does too, after the dumps' hooks.)
+        res['skip'] = 'refused before the front end (bare-metal --lib)'
+        return res
     if not mine.has:
         res['fail'].append('klk printed no sh5 section')
         return res
     c = res['c']
     c['sh5-a count ' + ('equal' if mine.at_a == sec.at_a else 'differ')] += 1
+    if mine.at_a != sec.at_a:
+        res['notes'] = [f'sh5-a count: klc {sec.at_a}, klk {mine.at_a}: {path} {r["opts"]}']
     pend = {}
     for ln in mine.pending:
         w = ln.split(' ')
@@ -884,6 +903,8 @@ def views_one(a, cdir, r, fmap, table, tmp):
             n1 = (to - fr) if to is not None else None
             n2 = mr[lab][1] - mr[lab][0]
             c[f'pass {lab} ' + ('equal' if n1 == n2 else 'differ')] += 1
+            if n1 != n2:
+                res.setdefault('notes', []).append(f'pass {lab}: klc {n1}, klk {n2}: {path} {r["opts"]}')
     return res
 
 
@@ -898,7 +919,10 @@ def views_form(a):
         for f in res['fail']:
             t.failed(f'{where}: {f}')
         for k, v in res['c'].items():
-            t.add(k, v, ex=where if 'differ' in k else None)
+            t.add(k, v)
+        for n in res.get('notes', []):
+            t.note(n)
+    t.notes.sort()
     return t.report()
 
 
@@ -942,7 +966,8 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
         return res
     check_ranges(Proxy(res), sec, where)
     check_sites(Proxy(res), sec, fmap, table, where)
-    klc_refuses = any(d[2] == 'error' for d in sec.diags)
+    # (klc's driver refuses a bare-metal --lib after the dumps' hooks.)
+    klc_refuses = any(d[2] == 'error' for d in sec.diags) or ('--lib' in opts and 'klausscpu-none' in opts)
     cmd = [a.klk, 'check', '--diag-keys', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + opts + [os.path.basename(path)]
     rc, so, se, t = klk_run(cmd, os.path.dirname(path))
     res['rc'] = rc
@@ -998,7 +1023,11 @@ def verdict_one(a, cdir, r, fmap, table, tmp):
                         g = table.get((site_fn(fmap, site), head(t1[i][3])), 'no-site') if site else 'no-site'
                     c[f'diag pending {g}'] += 1
                 elif pend:
-                    c['diag pending klk-pend'] += 1
+                    # (A klc diagnostic of a pass klk has, missing in klk:
+                    # not unsound while klk pends, but a klk divergence;
+                    # each is listed, SH5a0's as-built §.)
+                    c['diag missing in klk (klk pends)'] += 1
+                    res.setdefault('missing', []).append(f'{where}: {kk[0]} {kk[2]} {kk[3]} {kk[4]} {t1[i][3][:90]!r}')
                 elif rc == 1 and kk[4] == 'error' and p == 'contexts':
                     # (klk stops before contexts on its own errors, as klc
                     # does, R1's stops.)
@@ -1032,6 +1061,7 @@ class Proxy:
 def verdict_form(a):
     t = None
     seen = []
+    missing = []
     for t, res in run_form(a, 'verdict', verdict_one):
         where = f'{res["path"]} {res["opts"]}'
         t.add('programs')
@@ -1041,7 +1071,10 @@ def verdict_form(a):
         for k, v in res['c'].items():
             t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k) else None)
         seen += res.get('known', [])
+        missing += res.get('missing', [])
     check_known(t, seen, full=(a.every == 1 and a.probes == 1))
+    for m in sorted(missing):
+        t.note(f'missing in klk: {m}')
     return t.report()
 
 

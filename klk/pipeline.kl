@@ -896,6 +896,11 @@ pub fn check_cmd(args: []const str) {
         os.eprint("klk check: --mmio is for hosted targets; bare metal accesses registers directly\n");
         os.exit(2);
     }
+    if c_lib && target == "klausscpu-none" {
+        // (Refused before the front end, as `klk build` refuses it.)
+        os.eprint(format(build.LIB_BAREMETAL, "\n"));
+        os.exit(1);
+    }
     let Some(path) = file else {
         os.eprint(CHECK_USAGE);
         os.exit(2)

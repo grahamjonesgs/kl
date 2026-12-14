@@ -3438,6 +3438,14 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   given alone but not when an earlier function has an error. The program is refused either way.
   klk copies it (equal); probe ~/.cache/kl-sh2d1-review/probes/sh2d1_tail_quirk.kl. Fix:
   `stmt_errs` set to the count at the function's start. Not fixed; for a KF stream.
+- **klc panics in loans.rs on a view struct stored through a `*raw *const L`** (found by SH5a0's
+  corpus cache, 2026-12-14): kl-vb-built-review/verify2/p/r/r5.kl (`struct L<'a> { src: str, .. }`,
+  `*G = &lx` in `unsafe` with `G: *raw *const L`, then `(**G).src` read in `main`) makes klc
+  (main 4051083 and sh5a0) panic at src/loans.rs:679, "index out of bounds: the len is 0 but the
+  index is 0", in `Loans::run`'s LT1+ T6 rewrite (`self.loans[l]` for a found error's loan;
+  `check_one_in` → `Loans::run`). The VB built review's verify2 saw this probe refused ("klc can't
+  tell what this `L` holds"), so the panic came later. Probe
+  ~/.cache/kl-sh5-corpus/probes/4a0704bab1337737/r5.kl. Not fixed; for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 
