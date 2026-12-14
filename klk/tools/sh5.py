@@ -1226,7 +1226,11 @@ def views_form(a):
 
 
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
-KLK_CHECK_PASSES = {'check', 'linux', 'expansion', 'contexts'}
+KLK_CHECK_PASSES = {'check', 'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'contexts'}
+# check.rs's parts between hooks A and B that klk runs since SH5b-1
+# (pipeline.kl `checked_parts`), except where a function pends: then klk
+# pends them on their groups (`pending check sh5b-skipped`).
+SH5B_PASSES = {'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed'}
 
 
 def skip_test(sec, raw, which):
@@ -1449,6 +1453,15 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     for p, why in list(passes.items()):
         if why == '?':
             res['fail'].append(f'klk pends pass {p} twice')
+        elif p in SH5B_PASSES:
+            if 'pending check sh5b-skipped ' not in so:
+                res['fail'].append(f'klk pends pass {p} ({why}), which it runs where no function pends')
+                del passes[p]
+            elif not why.startswith('sh5-'):
+                res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
+                del passes[p]
+            else:
+                pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
         elif p in KLK_CHECK_PASSES:
             if p not in ('linux', 'contexts'):
                 res['fail'].append(f'klk pends its own pass {p} ({why}): only linux and contexts skip pending items')
@@ -1501,7 +1514,7 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             # says so, for this diagnostic (SH5a0's built review, MAJOR 2).
             p, lo, hi, kind = kk[0], kk[2], kk[3], kk[4]
             msg = t1[i][3][:90]
-            if p in KLK_CHECK_PASSES:
+            if p in KLK_CHECK_PASSES and not (p in SH5B_PASSES and p in passes):
                 inside = [w for ilo, ihi, w in items if ilo <= lo and hi <= ihi]
                 step = inside[0] if inside else passes.get(p)
                 if step is not None:

@@ -1,0 +1,36 @@
+// Three inherent `impl`s of `W<T>`, each keeping its parameter for its own
+// reason (a `box`, `size_of`, a `[dyn]`): V-a names the first in the
+// source. klc's order was a HashMap's, so the note named any of the three
+// from run to run (KF6, the SH5b-1 review's MINOR 1, its d3_two_inherent).
+struct W<T> {
+    t: T,
+}
+
+impl<T> W<T> {
+    fn a(self) -> i64 {
+        let b = alloc(T);
+        free(b);
+        0
+    }
+}
+
+impl<U> W<U> {
+    fn c(self) -> i64 {
+        size_of(U) as i64
+    }
+}
+
+impl<V> W<V> {
+    fn d(self) -> i64 {
+        var v: [dyn]V = [];
+        0
+    }
+}
+
+fn main() {
+    var n = 0;
+    let w = W { t: |x: i64| n += x };
+    print(n, "\n");
+}
+// error: viewparams_inherent_order.kl:32:13: error: `W` keeps its `T`, so the closure given for it can't hold a view
+// error: viewparams_inherent_order.kl:11:13: note: `W` keeps it: an `impl` for it: `b` is a `box T`, which holds `T` in another type

@@ -41,6 +41,7 @@ use lower;
 use text;
 use os;
 use check;
+use viewparams;
 use dynobj;
 
 let MAX_DEPTH: i64 = 32;
@@ -312,6 +313,51 @@ impl Mono {
             }
         }
         d
+    }
+
+    /// mono_traits.rs `in_library`: is `span` in one of klc's library
+    /// files?
+    fn in_library(self, span: Span) -> bool {
+        var k = self.p.texts.len - 1;
+        while k >= 0 {
+            if self.p.texts[k].base <= span.lo as i64 {
+                return k < self.p.texts_lib.len && self.p.texts_lib[k];
+            }
+            k -= 1;
+        }
+        false
+    }
+
+    /// mono_traits.rs `at_program_call`: a monomorphization error whose
+    /// primary span is in klc's library, put at the first call of the
+    /// program's that leads there (the chain's notes), the library's line
+    /// kept as a note (the E verification's NIT 1).
+    fn at_program_call(self, d: Diag) -> Diag {
+        if !self.in_library(d.span) {
+            return d;
+        }
+        var k = -1;
+        for i in 0..d.notes.len {
+            if let Some(s) = d.notes[i].span {
+                if !self.in_library(s) {
+                    k = i;
+                    break;
+                }
+            }
+        }
+        if k < 0 {
+            return d;
+        }
+        var out = d;
+        let lib = out.span;
+        out.span = out.notes[k].span.unwrap();
+        var notes: [dyn]diag.Note = [];
+        notes.push(diag.Note { span: Some(lib), msg: format("it is here, in klc's library") });
+        for x in out.notes.iter() {
+            notes.push(x.clone());
+        }
+        out.notes = notes;
+        out
     }
 
     fn chain_from(var self, at: i64, d: Diag) -> Diag {
@@ -1483,8 +1529,24 @@ impl Mono {
             };
             let args = self.items(xs);
             if self.p.tys.traits.lang.is_lang(t) {
-                // (Milestone E's refusal of a `from_iter` that keeps its
-                // iterator, `rule_instance_why`, is SH5's.)
+                // Milestone E's rules (the built review's MAJOR 1): every
+                // instance of `collect_option`/`collect_result` gives its
+                // `V`'s `from_iter` a view instance, so a `from_iter` that
+                // keeps its iterator is refused here, whatever route the
+                // checker took.
+                if self.p.tys.traits.lang.from_iterator == Some(t) {
+                    let a1 = if targs.len > 1 { Some(targs[1]) } else { None };
+                    if let Some(pr) = self.p.tys.from_iter_rule(targs[0], a1) {
+                        if let Some(why) = viewparams.rule_instance_why(&self.p, pr.a, pr.b) {
+                            let shown = self.tname(targs[0]);
+                            let how = if text.starts_with(shown[..], "Option") { "an `Option`" } else { "a `Result`" };
+                            let d0 = Diag.error(span, format("`", shown, "` can't be collected here: a `from_iter` it uses keeps its iterator, and collecting into ", how, " gives it an adapter holding a view")).note(None, why);
+                            let d1 = self.chain_from(at, d0);
+                            let d2 = self.at_program_call(d1);
+                            self.push(d2);
+                        }
+                    }
+                }
                 let n = self.lang_op(t, targs[..], args, ty, span, at);
                 self.put(e, n);
             } else {
@@ -3722,6 +3784,24 @@ pub fn static_may_grow(p: Program) -> Program {
     take(&m.p)
 }
 
+impl Mono {
+    /// The mixed rule on the instances' types (milestone V-a, VA29;
+    /// mono.rs, after `instantiate`'s other checks).
+    fn mixed_in_instances(var self, first: i64) {
+        if self.diags.has_errors() {
+            return;
+        }
+        var told: [dyn]i64 = [];
+        for id in first..self.p.funcs.len {
+            let name = match self.p.funcs[id].sym {
+                Some(s) => s.shown.clone(),
+                None => self.p.funcs[id].name.clone(),
+            };
+            viewparams.mixed_in(&self.p.tys, &self.p.hir, &self.p.funcs[id], &self.p.verdicts, Some(name), &told, &self.diags);
+        }
+    }
+}
+
 /// check.rs from hook C to hook D, without SH4b's and SH5's parts.
 pub fn run(p: Program, test: bool) -> MonoOut {
     var m = Mono.new(p);
@@ -3731,7 +3811,14 @@ pub fn run(p: Program, test: bool) -> MonoOut {
     if auto.len > 0 {
         m.p.may_grow = m.may_grow_of(auto[..]);
     }
+    let first = m.p.funcs.len;
     m.instantiate();
+    // SH5e: klc runs the mixed rule after LT2u's `recursive_views`,
+    // `backstop`, `unaccounted` and `check_instances`, only if they report
+    // nothing (mono.rs 175-222); here it runs before them, as they aren't
+    // ported: where one of them would refuse, klk prints the mixed rule's
+    // error instead (the SH5b-1 built review's NIT 4).
+    m.mixed_in_instances(first);
     m.name_dyn_enums();
     if !m.diags.has_errors() {
         m.parts_too_large();

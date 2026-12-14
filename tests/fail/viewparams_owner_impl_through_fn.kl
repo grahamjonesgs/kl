@@ -1,0 +1,30 @@
+// An owner whose trait `impl` keeps its `T`, reached through a function's
+// `S<T>`: the instance's position must admit views, and `S`'s doesn't
+// (its `impl Name` makes a `[dyn]T`), so `wrap` keeps its `T`. The SH5b-1
+// review's p44 (its mutant M08 judged an owner without its `impl`s).
+struct S<T> {
+    t: T,
+}
+
+trait Name {
+    fn name(self) -> i64;
+}
+
+impl<T> Name for S<T> {
+    fn name(self) -> i64 {
+        var v: [dyn]T = [];
+        0
+    }
+}
+
+fn wrap<T>(t: T) -> S<T> {
+    S { t: t }
+}
+
+fn main() {
+    var n = 0;
+    let s = wrap(|x: i64| n += x);
+    print(n, "\n");
+}
+// error: viewparams_owner_impl_through_fn.kl:26:13: error: `wrap` keeps its `T`, so the closure given for it can't hold a view
+// error: viewparams_owner_impl_through_fn.kl:20:9: note: `wrap` keeps it: its result `S<T>` holds `T` in another type

@@ -1,0 +1,43 @@
+// A view struct read through a global's raw pointer: klc can't tell what
+// it holds and refuses the use (`HeldUnknown`). That error is about no
+// loan; it carried loan 0, so in a function with no loan klc panicked:
+// LT1+'s T6 note looked loan 0 up (`one`, KF5, the SH5a0 review's r5.kl),
+// and two such errors compared their loans' places (`two`, before LT1+).
+struct L<'a> {
+    src: str,
+    pos: i64,
+}
+
+extern fn malloc(n: u64) -> *raw u8;
+
+var G: *raw *const L = null;
+
+fn keep() {
+    let t = format("hello world, a long enough text");
+    let lx = L { src: t[..], pos: 0 };
+    unsafe {
+        G = malloc(64) as *raw *const L;
+        *G = &lx;
+    }
+}
+
+fn one() {
+    let j = format("cccccccccccccccccccccccccccccccccccccc");
+    let s = unsafe { (**G).src };
+    print(s, j.len, "\n");
+}
+
+fn two() {
+    let a = unsafe { (**G).src };
+    let b = unsafe { (**G).src };
+    print(a, b, "\n");
+}
+
+fn main() {
+    keep();
+    one();
+    two();
+}
+// error: held_unknown_no_loan.kl:26:22: error: klc can't tell what this `L` holds here: copy the struct into a local first
+// error: held_unknown_no_loan.kl:31:22: error: klc can't tell what this `L` holds here: copy the struct into a local first
+// error: held_unknown_no_loan.kl:32:22: error: klc can't tell what this `L` holds here: copy the struct into a local first

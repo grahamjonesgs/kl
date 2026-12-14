@@ -109,7 +109,11 @@ impl<'a> Model<'a> {
         let mut impl_fns: HashMap<ParamId, Vec<usize>> = HashMap::new();
         let mut owner_impls: HashMap<(bool, usize), Vec<OwnerImpl>> = HashMap::new();
         let d = g.defs();
+        // (The inherent `impl`s by their parameters, in the order first
+        // seen, so that a reason naming one of them is the same from run to
+        // run: KF6, the SH5b-1 review's MINOR 1.)
         let mut inherent: HashMap<Vec<ParamId>, (bool, usize)> = HashMap::new();
+        let mut inherent_order: Vec<Vec<ParamId>> = Vec::new();
         for f in 0..g.funcs.len() {
             let s = &g.funcs[f];
             for &q in &s.generics[..s.impl_generics.min(s.generics.len())] {
@@ -124,10 +128,13 @@ impl<'a> Model<'a> {
                     Owner::Struct(id) => (false, d.structs[id].inst.as_ref().map_or(id, |(tm, _)| *tm)),
                     Owner::Enum(id) => (true, d.enums[id].inst.as_ref().map_or(id, |(tm, _)| *tm)),
                 };
-                inherent.insert(key, owner);
+                if inherent.insert(key.clone(), owner).is_none() {
+                    inherent_order.push(key);
+                }
             }
         }
-        for (ps, owner) in inherent {
+        for ps in inherent_order {
+            let owner = inherent[&ps];
             owner_impls.entry(owner).or_default().push(OwnerImpl { at: ps.iter().map(|p| vec![*p]).collect(), idx: None });
         }
         for (idx, im) in g.traits.impls.iter().enumerate() {
