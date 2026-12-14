@@ -150,8 +150,8 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
             pend.push([]);
             pnames.push([]);
         }
-        // (A trait object in a signature or a local's type is an error type
-        // in klk's checker (SH4b's): pending, as the trait stubs are.)
+        // (An error type in a signature or a local's type, with no error
+        // reported, is klk's fault: refused, fail closed.)
         var bad = false;
         if let Some(f) = d.func {
             if has_error(&p.tys, f) {
@@ -161,7 +161,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
             }
         }
         if bad {
-            pend[d.id] = format("SH4b");
+            pend[d.id] = format("error-type");
             pnames[d.id] = d.name.clone();
         } else if d.func.is_none() {
             pend[d.id] = d.pend.clone();
