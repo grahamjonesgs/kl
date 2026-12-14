@@ -4806,3 +4806,55 @@ unchanged.
 - **A new cache, klc-sh5a1-47eeffa** (klc of 47eeffa, main merged). SH2d3 added a field to
   `static_edges`, so klk's hirio on main can't read klc-1e83198's dumps (every job failed with
   "expected `, `"). It is now the shared cache.
+- **A second cache, klc-sh5a1-6000692**, after the merge of main 132c2a1: KF5 (loans.rs) and KF6
+  (viewparams.rs) change klc's dumps, and a form dumps a changed job with the cache's klc. KF5
+  fixes r5.kl's panic, so its `sh5-exempt.txt` entry is gone.
+
+### 43.3 Decisions (Claude's, for Graham to review)
+
+1. **The classes klk is given at a run.** klc's dump gives each segment's classes after its
+   runs, not the classes a run was built with. For a run, a candidate that has no run before it in
+   the segment has its initial class (`Copy`, ⊤); one with a run before it has its final class.
+   A candidate that runs both before and after (its class may have moved in between) is uncertain:
+   a build that reads an uncertain candidate's class pends `interim-classes` (group vb, SH5c's
+   classify, which computes the classes itself). On the corpus that is 15 runs of 2.5 million;
+   on tests/run, one (viewstructs_skip_pair.kl, F1 at `classes`).
+2. **The cfg form is its own form** (`own --only cfg`, with `--given classes,runs`). Without
+   `--only cfg`, `stage own` pends every function with a body on `base` (SH5a2: own.rs, the moves
+   and the loans), which the own form's ratchet accepts.
+3. **`Escape`'s warnings are SH5a2's.** drops.kl reads the graph's events for the drops, and
+   ignores `Escape` (klc warns from it in borrow.rs's loans, which SH5a2 ports).
+4. **Fall-through and return.** borrow.rs's `expr_kind` arms end in `None`, which falls through to
+   the common end: a view-typed value no arm made becomes static or untracked. `return None` returns
+   none. klk spells these `FALL` and `NONE`. The Retype, Take, Slice and Atomic arms fall through, as
+   klc's do. The other arms that end in `NONE` are of types that aren't views (unit, bool, integers,
+   never), for which the common end also gives none.
+5. **Frames.** Expressions dispatch through a table of functions, so `expr_kind`'s frame is small.
+   A call's arguments are evaluated in `call_args_of`, which is inlined into `call_shared`
+   (2.5 KB). The rest of a call's graph is `call_shared_rest` (7.9 KB), which is off the
+   recursive path.
+6. **Size.** graph.kl is 9,560 lines against the design's 5,400 for all of SH5a1, and
+   cfgdump/ownstage/instreg add 1,553 more. Most of the difference comes from three things:
+   - events with many fields are rows of side tables, and the printer reads them;
+   - Kl has no tuple comparison and no or-pattern bindings, so those are written out;
+   - borrow.rs's `Option`/`?` chains become explicit `match`es.
+   cfg.kl (4,069 lines) is gone, so klk grows by about 7,000 lines.
+
+### 43.4 The merge of main 132c2a1 (SH5b-1)
+
+main's SH5b-1 runs check.rs's parts between hooks A and B (pipeline.kl `checked_parts`). sh5a1
+has SH5a0's `front()`, so the merge moves `checked_parts` into `front()`, after hook A and before
+the linux rule, as klc orders them.
+
+- **Diagnostics.** `checked_parts`' diagnostics are marked by klc's passes (marks 1–5:
+  `callonly`, `impls_keep`, `viewparams`, `obligations`, `mixed`):
+  - `klk check --diag-keys` labels them with those names;
+  - `--dump-at B --sh5` prints their `pass` ranges.
+- **A pending function.** Where a function pends, `checked_parts` doesn't run (`sh5b-skipped`), and
+  the five passes pend on their groups as before. The verdict form accepts that pend only with
+  `sh5b-skipped`.
+- **The graph's passes in klk check.** The graph is built, but `klk check` runs none of its passes
+  until SH5a2. So `own`, `borrow`, `held_value_gates` and `hidden_names` pend on `base`, and
+  `view_items` on `vb`. `a1` would now fail the ratchet. The verdict form's wildcard for the passes
+  whose groups are their sites' is `base`.
+- **The callonly skip test is gone.** klk runs callonly.
