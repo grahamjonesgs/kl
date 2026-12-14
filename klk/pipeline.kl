@@ -894,7 +894,7 @@ fn run_cmd(args: []const str, test: bool) {
         os.eprint(warnings);
         os.exit(testrun.run(&topts, tests[..], "", ""));
     }
-    let ir = lower.lower(r.prog, csrc, target, test);
+    let ir = lower.lower(r.prog, csrc, target, m, test);
     if lower.PENDED > before {
         why.add("lower", "sh4b");
     }

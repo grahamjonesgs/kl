@@ -32,12 +32,13 @@ use ast;
 use ast.{BinOp, UnOp, LayoutOp, FnAbi, List};
 use types.{Tys, Type, View, IntTy, StructDef, EnumDef, Lay, Form};
 use types;
-use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, PlanTag, DropPlans, ScopeDrop, StmtDrop, PrintTo, BindMode, Global, HandlerKind, IdPair, PLAN_NONE, PLAN_WHOLE, PLAN_NIL};
+use hir.{Program, Hir, Expr, ExprKind, Stmt, Block, Arm, Pat, Local, Func, PlanTag, DropPlans, ScopeDrop, StmtDrop, PrintTo, BindMode, Global, HandlerKind, IdPair, PLAN_NONE, PLAN_WHOLE, PLAN_NIL, AtomicOp};
 use hir;
 use wide.{Wide};
 use names;
 use cmp;
 use cabi;
+use machine;
 
 // ---- constants ------------------------------------------------------------------
 
@@ -52,6 +53,16 @@ let DYN_TY: str = "{ ptr, i64, i64 }";
 let RUNTIME_DECLS: str = "\ndeclare void @kl_print_str(ptr, i64) #0\ndeclare void @kl_print_i64(i64) #0\ndeclare void @kl_print_u64(i64) #0\ndeclare void @kl_print_bool(i64) #0\ndeclare void @kl_panic(ptr, i64, ptr) #1\ndeclare void @kl_panic_bounds(i64, i64, i64, ptr) #1\ndeclare void @kl_panic_slice(i64, i64, i64, i64, ptr) #1\ndeclare void @kl_panic_null(ptr) #1\ndeclare void @kl_panic_call_null(ptr) #1\ndeclare void @kl_panic_tag(i64, i64, ptr, i64, ptr) #1\ndeclare void @kl_rt_init() #0\ndeclare void @kl_rt_exit(i64) #1\ndeclare i64 @kl_mmio_read(i64, ptr, i64, ptr) #0\ndeclare void @kl_mmio_write(i64, i64, ptr, i64, ptr) #0\ndeclare i64 @kl_mmio_wait(i64, i64, i64, i64, i64, i64, ptr, ptr, i64, ptr) #0\ndeclare ptr @kl_alloc(i64, i64, ptr) #0\ndeclare void @kl_free(ptr) #0\ndeclare void @kl_dyn_reserve(ptr, i64, i64, ptr) #0\ndeclare void @kl_string_append_parts(ptr, ptr, i64, ptr) #0\ndeclare i64 @kl_irq_disable() #0\ndeclare void @kl_irq_restore(i64) #0\ndeclare void @kl_irq_wait(i64) #0\ndeclare void @kl_every_start(i64, ptr) #0\ndeclare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)\ndeclare i32 @memcmp(ptr, ptr, i64)\n";
 
 let TRAP_DECL: str = "declare void @llvm.trap() #1";
+/// The runtime's functions behind lib/cpu.kl's intrinsics (milestone H),
+/// declared only when used.
+let CPU_MFSR_DECL: str = "declare i64 @kl_cpu_mfsr(i64, ptr, i64) #0";
+let CPU_MTSR_DECL: str = "declare void @kl_cpu_mtsr(i64, i64, ptr, i64) #0";
+let CPU_WAIT_DECL: str = "declare void @kl_cpu_wait() #0";
+let CPU_DELAY_DECL: str = "declare void @kl_cpu_delay(i64) #0";
+let CPU_DCBZ_DECL: str = "declare void @kl_cpu_dcbz(i64) #0";
+let CPU_CACHE_DECL: str = "declare void @kl_cpu_cache(i64, i64, i64) #0";
+let CPU_TLB_DECL: str = "declare void @kl_cpu_tlb(i64) #0";
+let CPU_SYSCALL_DECL: str = "declare i64 @kl_cpu_syscall(i64, i64, i64, i64, i64, i64, i64) #0";
 let ALLOC_ALIGNED_DECL: str = "declare ptr @kl_alloc_aligned(i64, i64, i64, ptr) #0";
 let DYN_RESERVE_ALIGNED_DECL: str = "declare void @kl_dyn_reserve_aligned(ptr, i64, i64, i64, ptr) #0";
 let EPRINT_DECLS: [4]str = ["declare void @kl_eprint_str(ptr, i64) #0", "declare void @kl_eprint_i64(i64) #0", "declare void @kl_eprint_u64(i64) #0", "declare void @kl_eprint_bool(i64) #0"];
@@ -109,6 +120,17 @@ fn const_f64(bits: u64) -> String {
 
 /// An integer constant of `bits` bits whose pattern (in 64 bits) is `v`,
 /// sign-extended from its width (`i8 -1`).
+/// A cache intrinsic's operation number for `kl_cpu_cache`, or -1.
+fn cache_op(n: str) -> i64 {
+    let ops = ["dcache_flush", "dcache_invalidate", "icache_invalidate", "dcache_clean_range", "dcache_invalidate_range", "icache_invalidate_range"];
+    for i in 0..6 {
+        if n == ops[i] {
+            return i;
+        }
+    }
+    -1
+}
+
 fn const_int(bits: i64, v: u64) -> String {
     var o: String = [];
     const_int_to(&o, bits, v);
@@ -654,6 +676,8 @@ struct Fl {
     c_volatile: bool,
     /// Why the function is left out (a later step's tag; empty: it isn't).
     pending: String,
+    /// The handler whose body this function is (`Program.handlers`), or -1.
+    handler: i64,
 }
 
 fn fl_new(fid: i64) -> Fl {
@@ -676,6 +700,7 @@ fn fl_new(fid: i64) -> Fl {
         taken_whole: false,
         c_volatile: false,
         pending: [],
+        handler: -1,
     }
 }
 
@@ -741,7 +766,9 @@ struct Lw {
     src: Source,
     target: String,
     baremetal: bool,
-    mmio_linux: bool,
+    /// How registers are reached (target.rs's `Mmio`): `direct` (bare
+    /// metal), `linux` or `mock`.
+    mmio: String,
     test: bool,
     strings: collections.StrMap<String>,
     globals: String,
@@ -1298,7 +1325,7 @@ pub var PENDED: i64 = 0;
 
 /// Lowers the program of klc's dump at hook D (`hirio`'s, its texts
 /// loaded) to LLVM IR: klc's text, but for what is pending (on stderr).
-pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
+pub fn lower(p: Program, src: Source, target: str, mmio: str, test: bool) -> String {
     var lw = Lw {
         o: Outlined {
             st_assign: Lw.st_assign,
@@ -1317,7 +1344,7 @@ pub fn lower(p: Program, src: Source, target: str, test: bool) -> String {
         src: src,
         target: format(target),
         baremetal: target == "klausscpu-none",
-        mmio_linux: false,
+        mmio: if target == "klausscpu-none" { format("direct") } else if mmio == "linux" { format("linux") } else { format("mock") },
         test: test,
         strings: collections.StrMap.new(),
         globals: [],
@@ -1467,16 +1494,6 @@ impl Lw {
                 }
                 _ => {}
             }
-            var handler = false;
-            for h in 0..self.p.handlers.len {
-                if self.p.handlers[h].func == id {
-                    handler = true;
-                }
-            }
-            if handler {
-                self.say_pending(format("F", id)[..], "sh4b-handler");
-                continue;
-            }
             self.function(id);
             if self.f.pending.len > 0 {
                 let why = self.f.pending.clone();
@@ -1595,21 +1612,14 @@ impl Lw {
             append(&out, "\n\n");
         }
         append(&out, self.globals, "\n");
-        // (Bare metal with handlers: the trampolines, their declarations and
-        // `@llvm.used` come here, SH4b's; `pending main` below says so.)
-        append(&out, funcs);
-        if self.p.handlers.len > 0 {
-            // every_dispatcher's tables and trampolines: SH4b's.
-        }
-        append(&out, exports, self.helpers);
+        // Bare metal with handlers: the trampolines, their declarations and
+        // `@llvm.used`.
+        let tr = machine.trampolines(&self.p, self.baremetal);
+        append(&out, tr, funcs);
+        let disp = machine.every_dispatcher(&self.p, self.baremetal);
+        append(&out, disp, exports, self.helpers);
         if self.p.c_library {
             append(&out, LIB_INIT, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
-            return out;
-        }
-        if self.p.handlers.len > 0 {
-            // start_handlers: SH4b's. `@main` is left out.
-            self.say_pending("main", "sh4b-handler");
-            append(&out, "attributes #0 = { nounwind }\nattributes #1 = { noreturn nounwind }\n");
             return out;
         }
         let mf = self.p.main;
@@ -1620,6 +1630,8 @@ impl Lw {
             append(&entry, "  %argc64 = sext i32 %argc to i64\n  call void @kl_os_init(i64 %argc64, ptr %argv)\n");
         }
         let params = if self.p.os { "i32 signext %argc, ptr %argv" } else { "" };
+        let sh = machine.start_handlers(&self.p, self.baremetal);
+        append(&entry, sh);
         if self.test {
             append(&out, "declare i64 @kl_test_index() #0\ndeclare void @kl_test_none(i64) #1\ndeclare void @kl_test_passed() #0\n\n");
             append(&entry, "  %test = call i64 @kl_test_index()\n  switch i64 %test, label %test.none [ ");
@@ -2193,7 +2205,33 @@ impl Lw {
         }
         let ret_ll = if ret_agg { format("void") } else { self.llty(f.ret) };
         var header: String = [];
-        append(&header, "define internal ", ret_ll, " @", func_sym(&f), "(", params, ") #0 {\nentry:\n");
+        for h in 0..self.p.handlers.len {
+            if self.p.handlers[h].func == fid {
+                self.f.handler = h;
+            }
+        }
+        if self.f.handler >= 0 {
+            // A handler's body: not internal, called from module asm or the
+            // runtime.
+            let name = machine.handler_body_name(&self.p, self.f.handler, self.baremetal);
+            append(&header, "define void @", name, "() #0 {\nentry:\n");
+            let h = self.p.handlers[self.f.handler].clone();
+            if h.has_ack {
+                // A level-triggered source's acknowledge, before the body: an
+                // event during the body raises the interrupt again. A whole
+                // write, which keeps a shadowed register's copy.
+                let span = match self.p.hir.blocks[f.body].tail {
+                    Some(t) => self.p.hir.exprs[t].span,
+                    None => Span { lo: 0, hi: 0 },
+                };
+                let u64t = self.p.tys.int(IntTy.U64);
+                let acc = hir.RegAccess { reg: h.ack_reg, has_field: false, lo: 0, width: 0, ty: u64t };
+                let v = const_int(64, h.ack_value);
+                self.reg_store(acc, v, None, span);
+            }
+        } else {
+            append(&header, "define internal ", ret_ll, " @", func_sym(&f), "(", params, ") #0 {\nentry:\n");
+        }
         self.f.frames.push(LFrame { items: [], temp: false });
         for i in 0..f.param_drops.len {
             self.scope_drop(f.param_drops[i], f.end);
@@ -2872,9 +2910,6 @@ impl Lw {
                         self.need_decl(TRAP_DECL);
                         self.emit("call void @llvm.trap()");
                     }
-                } else if self.p.funcs[f].is_intrinsic() {
-                    self.pending("sh4b-intrinsic");
-                    return Val.None;
                 } else {
                     let name = format("@", func_sym(&self.p.funcs[f]));
                     let _ = self.call(false, name[..], args, e.ty, e.span);
@@ -2927,12 +2962,9 @@ impl Lw {
             ExprKind.Str(_) => self.ex_str(id),
             ExprKind.Local(_) => self.ex_local(id),
             ExprKind.Global(_) => self.ex_global(id),
-            ExprKind.IrqDisable | ExprKind.IrqRestore(_) => {
-                self.pending("sh4b-critical");
-                Val.None
-            }
-            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => self.ex_wait_shared(id),
-            ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) => self.ex_reg_read(id),
+            ExprKind.IrqDisable | ExprKind.IrqRestore(_) => self.ex_irq(id),
+            ExprKind.WaitShared(_) | ExprKind.WaitPoll(_) | ExprKind.RegWait(_) => self.ex_wait(id),
+            ExprKind.RegRead(_) | ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) => self.ex_reg(id),
             ExprKind.Atomic(_, _, _, _) => self.ex_atomic(id),
             ExprKind.StructLit(_, _) => self.ex_struct_lit(id),
             ExprKind.ArrayLit(_) => self.ex_array_lit(id),
@@ -3043,23 +3075,683 @@ impl Lw {
         self.load_v(e.ty, addr, vol)
     }
 
-    fn ex_wait_shared(var self, id: i64) -> Val {
+    // ---- the machine (SH4b1): `critical`, `wait`, registers, atomics, intrinsics ----
+
+    /// `critical`'s two halves: interrupts off (the token), and back on.
+    fn ex_irq(var self, id: i64) -> Val {
         let e = self.x(id);
-        self.pending("sh4b-wait");
+        match e.kind {
+            ExprKind.IrqRestore(x) => {
+                let t = self.expr(x).s();
+                self.line();
+                append(&self.f.body, "call void @kl_irq_restore(i64 ", t, ")\n");
+                Val.None
+            }
+            _ => {
+                let r = self.vline();
+                append(&self.f.body, "call i64 @kl_irq_disable()\n");
+                Val.S(r)
+            }
+        }
+    }
+
+    fn ex_wait(var self, id: i64) -> Val {
+        let e = self.x(id);
+        match e.kind {
+            ExprKind.WaitShared(c) => self.wait_shared(c),
+            ExprKind.WaitPoll(c) => self.wait_poll(c),
+            ExprKind.RegWait(w) => self.reg_wait(w, e.ty, e.span),
+            _ => Val.None,
+        }
+    }
+
+    /// `wait until` on a `shared` variable: test with interrupts off; if
+    /// the condition is false, sleep until an interrupt is pending (it
+    /// wakes the CPU but isn't taken while they're off), then turn them on
+    /// so it is taken, and test again.
+    fn wait_shared(var self, c: i64) -> Val {
+        let head = self.new_label("wait.test");
+        let sleep = self.new_label("wait.sleep");
+        let done = self.new_label("wait.done");
+        self.start(head[..]);
+        let tok = self.vline();
+        append(&self.f.body, "call i64 @kl_irq_disable()\n");
+        self.f.c_volatile = true;
+        self.f.frames.push(LFrame { items: [], temp: true });
+        let cv = self.expr(c).s();
+        self.pop_frame();
+        self.f.c_volatile = false;
+        self.cond_br(cv[..], done[..], sleep[..]);
+        self.start(sleep[..]);
+        self.line();
+        append(&self.f.body, "call void @kl_irq_wait(i64 ", tok, ")\n");
+        self.line();
+        append(&self.f.body, "call void @kl_irq_restore(i64 ", tok, ")\n");
+        let _ = self.br(head[..]);
+        self.start(done[..]);
+        self.line();
+        append(&self.f.body, "call void @kl_irq_restore(i64 ", tok, ")\n");
         Val.None
     }
 
-    fn ex_reg_read(var self, id: i64) -> Val {
-        let e = self.x(id);
-        self.pending("sh4b-reg");
+    /// `wait until` polling (`while !cond {}`), the C globals in the
+    /// condition read volatile.
+    fn wait_poll(var self, c: i64) -> Val {
+        let head = self.new_label("wait.poll");
+        let end = self.new_label("wait.done");
+        self.start(head[..]);
+        self.f.c_volatile = true;
+        self.f.frames.push(LFrame { items: [], temp: true });
+        let cv = self.expr(c).s();
+        self.pop_frame();
+        self.f.c_volatile = false;
+        self.cond_br(cv[..], end[..], head[..]);
+        self.start(end[..]);
         Val.None
     }
 
+    fn ex_reg(var self, id: i64) -> Val {
+        let e = self.x(id);
+        match e.kind {
+            ExprKind.RegRead(acc) => {
+                let base = self.mmio_load(acc.reg, e.span);
+                Val.S(self.reg_value(acc, base, false))
+            }
+            ExprKind.RegWrite(acc, v) => {
+                let x = self.expr(v);
+                if self.f.terminated {
+                    return Val.None;
+                }
+                let xs = x.s();
+                let x64 = self.as_i64(xs, acc.ty);
+                let tok = self.shadow_lock(acc.reg);
+                var base: Option<String> = None;
+                if acc.has_field {
+                    base = Some(self.reg_base(acc.reg, e.span));
+                }
+                self.reg_store(acc, x64, base, e.span);
+                self.shadow_unlock(tok);
+                Val.None
+            }
+            ExprKind.RegCompound(op, acc, v) => {
+                let rhs = self.expr(v);
+                if self.f.terminated {
+                    return Val.None;
+                }
+                let rs = rhs.s();
+                let tok = self.shadow_lock(acc.reg);
+                let base = self.reg_base(acc.reg, e.span);
+                let shadow = self.p.regs[acc.reg].shadowed;
+                let cur = self.reg_value(acc, base.clone(), shadow);
+                let vt = self.ety(v);
+                let r = self.arith(op, acc.ty, cur, rs, vt, e.span);
+                let r64 = self.as_i64(r, acc.ty);
+                self.reg_store(acc, r64, Some(base), e.span);
+                self.shadow_unlock(tok);
+                Val.None
+            }
+            _ => Val.None,
+        }
+    }
+
+    /// A register's name as a constant: its bytes' global.
+    fn reg_name_const(var self, r: i64) -> String {
+        let name = self.p.regs[r].full_name.clone();
+        self.bytes(name[..])
+    }
+
+    /// Read the whole register: one 64-bit access.
+    fn mmio_load(var self, r: i64, span: Span) -> String {
+        let addr = const_int(64, self.p.regs[r].addr);
+        if self.mmio == "direct" {
+            let p = self.vline();
+            append(&self.f.body, "inttoptr i64 ", addr, " to ptr\n");
+            let v = self.vline();
+            append(&self.f.body, "load volatile i64, ptr ", p, ", align 8\n");
+            return v;
+        }
+        let np = self.reg_name_const(r);
+        let nl = self.p.regs[r].full_name.len;
+        let loc = self.loc(span);
+        let v = self.vline();
+        append(&self.f.body, "call i64 @kl_mmio_read(i64 ", addr, ", ptr ", np, ", i64 ", nl, ", ptr ", loc, ")\n");
+        v
+    }
+
+    /// Write the whole register: one 64-bit access.
+    fn mmio_store(var self, r: i64, v: str, span: Span) {
+        let addr = const_int(64, self.p.regs[r].addr);
+        if self.mmio == "direct" {
+            let p = self.vline();
+            append(&self.f.body, "inttoptr i64 ", addr, " to ptr\n");
+            self.line();
+            append(&self.f.body, "store volatile i64 ", v, ", ptr ", p, ", align 8\n");
+            return;
+        }
+        let np = self.reg_name_const(r);
+        let nl = self.p.regs[r].full_name.len;
+        let loc = self.loc(span);
+        self.line();
+        append(&self.f.body, "call void @kl_mmio_write(i64 ", addr, ", i64 ", v, ", ptr ", np, ", i64 ", nl, ", ptr ", loc, ")\n");
+    }
+
+    /// `wait change`: the runtime's `kl_mmio_wait(addr, mask, old, timeout,
+    /// timeout_signed, scale, &value, name, len, loc)` waits until
+    /// `(register & mask) != (old & mask)` (1, the register in `value`) or
+    /// the timeout passes (0).
+    fn reg_wait(var self, wid: i64, ty: i64, span: Span) -> Val {
+        let w = self.p.hir.waits[wid].clone();
+        let acc = w.acc;
+        let addr = const_int(64, self.p.regs[acc.reg].addr);
+        var lo = 0;
+        var width = 64;
+        if acc.has_field {
+            lo = acc.lo;
+            width = acc.width;
+        } else if let Some(s) = self.p.regs[acc.reg].read {
+            width = s.width;
+        }
+        let fmask: u64 = if width >= 64 { 0xFFFF_FFFF_FFFF_FFFF } else { (1 << width as u64) - 1 };
+        let mask = const_int(64, fmask << lo as u64);
+        var old: String = [];
+        match w.old {
+            Some(o) => {
+                let v = self.expr(o).s();
+                let v64 = self.as_i64(v, acc.ty);
+                let m = self.vline();
+                append(&self.f.body, "and i64 ", v64, ", ", const_int(64, fmask), "\n");
+                if lo > 0 {
+                    old = self.vline();
+                    append(&self.f.body, "shl i64 ", m, ", ", lo, "\n");
+                } else {
+                    old = m;
+                }
+            }
+            None => old = self.mmio_load(acc.reg, span),
+        }
+        var t = format("0");
+        var signed = 0;
+        var scale: u64 = 0;
+        if let Some(tx) = w.within {
+            let v = self.expr(tx).s();
+            let tt = self.ety(tx);
+            if let Some(it) = self.int_ty(tt) {
+                if it.signed() {
+                    signed = 1;
+                }
+            }
+            t = self.widen_i64(v, tt);
+            scale = w.within_ms;
+        }
+        let slot = self.alloca_ll("i64", "waitv");
+        let np = self.reg_name_const(acc.reg);
+        let nl = self.p.regs[acc.reg].full_name.len;
+        let loc = self.loc(span);
+        let changed = self.vline();
+        append(&self.f.body, "call i64 @kl_mmio_wait(i64 ", addr, ", i64 ", mask, ", i64 ", old, ", i64 ", t, ", i64 ", signed, ", i64 ", scale, ", ptr ", slot, ", ptr ", np, ", i64 ", nl, ", ptr ", loc, ")\n");
+        if w.within.is_none() {
+            let raw = self.vline();
+            append(&self.f.body, "load i64, ptr ", slot, "\n");
+            return Val.S(self.reg_value(acc, raw, false));
+        }
+        let has_value = !(ty == types.UNIT || ty == types.NEVER);
+        let res = if has_value { self.alloca(ty, "waitr") } else { [] };
+        let c = self.vline();
+        append(&self.f.body, "icmp ne i64 ", changed, ", 0\n");
+        let yes = self.new_label("wait.changed");
+        let no = self.new_label("wait.timeout");
+        let end = self.new_label("wait.end");
+        self.cond_br(c[..], yes[..], no[..]);
+        self.start(yes[..]);
+        if has_value {
+            let raw = self.vline();
+            append(&self.f.body, "load i64, ptr ", slot, "\n");
+            let v = self.reg_value(acc, raw, false);
+            self.store(ty, Val.S(v), res[..]);
+        }
+        let _ = self.br(end[..]);
+        self.start(no[..]);
+        let v = self.block(w.within_block);
+        if has_value && !self.f.terminated {
+            self.store(ty, v, res[..]);
+        }
+        self.start(end[..]);
+        if has_value {
+            return self.load(ty, res);
+        }
+        Val.None
+    }
+
+    /// A write to a `shadowed` register in a program with handlers runs
+    /// with interrupts off, from reading the copy to writing the register;
+    /// the `kl_irq_disable` token, or empty.
+    fn shadow_lock(var self, r: i64) -> String {
+        if !self.p.regs[r].shadowed || self.p.handlers.len == 0 {
+            return [];
+        }
+        let t = self.vline();
+        append(&self.f.body, "call i64 @kl_irq_disable()\n");
+        t
+    }
+
+    fn shadow_unlock(var self, tok: String) {
+        if tok.len > 0 && !self.f.terminated {
+            self.line();
+            append(&self.f.body, "call void @kl_irq_restore(i64 ", tok, ")\n");
+        }
+    }
+
+    /// What a field write or `op=` starts from: the shadow copy, or the
+    /// register read.
+    fn reg_base(var self, r: i64, span: Span) -> String {
+        if self.p.regs[r].shadowed {
+            let v = self.vline();
+            append(&self.f.body, "load i64, ptr @kl.shadow.", self.p.regs[r].full_name, ", align 8\n");
+            return v;
+        }
+        self.mmio_load(r, span)
+    }
+
+    /// The value of `acc` (of type `acc.ty`) in the raw register value
+    /// `base`: the field's bits, or the register's within its read width
+    /// (its write width when `base` is the shadow copy).
+    fn reg_value(var self, acc: hir.RegAccess, base: String, from_shadow: bool) -> String {
+        var lo = 0;
+        var width = 64;
+        if acc.has_field {
+            lo = acc.lo;
+            width = acc.width;
+        } else {
+            let side = if from_shadow { self.p.regs[acc.reg].write } else { self.p.regs[acc.reg].read };
+            if let Some(s) = side {
+                width = s.width;
+            }
+        }
+        var v = base;
+        if lo > 0 {
+            let r = self.vline();
+            append(&self.f.body, "lshr i64 ", v, ", ", lo, "\n");
+            v = r;
+        }
+        if width < 64 {
+            let r = self.vline();
+            append(&self.f.body, "and i64 ", v, ", ", const_int(64, (1 << width as u64) - 1), "\n");
+            v = r;
+        }
+        if acc.ty == types.BOOL {
+            let r = self.vline();
+            append(&self.f.body, "icmp ne i64 ", v, ", 0\n");
+            return r;
+        }
+        let bits = self.int_bits(acc.ty);
+        if bits < 64 {
+            let r = self.vline();
+            append(&self.f.body, "trunc i64 ", v, " to i", bits, "\n");
+            return r;
+        }
+        v
+    }
+
+    /// Bits of an integer or C-like enum type.
+    fn int_bits(self, t: i64) -> i64 {
+        match self.p.tys.ty(t) {
+            Type.Int(i) => i.bits(),
+            Type.Enum(id) => self.p.tys.enums[id].tag.bits(),
+            _ => 64,
+        }
+    }
+
+    /// A bool, integer or C-like enum value as the i64 of its bits.
+    fn as_i64(var self, v: String, t: i64) -> String {
+        if t == types.BOOL {
+            let r = self.vline();
+            append(&self.f.body, "zext i1 ", v, " to i64\n");
+            return r;
+        }
+        let bits = self.int_bits(t);
+        if bits < 64 {
+            let r = self.vline();
+            append(&self.f.body, "zext i", bits, " ", v, " to i64\n");
+            return r;
+        }
+        v
+    }
+
+    /// Write `x` (the i64 bits of the value) to `acc`. A field goes into
+    /// `base` (from reg_base); the whole value is then masked to the
+    /// register's write width, kept in the shadow if there is one, and
+    /// written.
+    fn reg_store(var self, acc: hir.RegAccess, x: String, base: Option<String>, span: Span) {
+        let shadowed = self.p.regs[acc.reg].shadowed;
+        var wwidth = 64;
+        if let Some(s) = self.p.regs[acc.reg].write {
+            wwidth = s.width;
+        }
+        var v = x.clone();
+        if acc.has_field {
+            let lo = acc.lo;
+            let width = acc.width;
+            let m: u64 = if width >= 64 { 0xFFFF_FFFF_FFFF_FFFF } else { (1 << width as u64) - 1 };
+            let b = base.unwrap();
+            let keep = self.vline();
+            append(&self.f.body, "and i64 ", b, ", ", const_int(64, !(m << lo as u64)), "\n");
+            let f0 = self.vline();
+            append(&self.f.body, "and i64 ", x, ", ", const_int(64, m), "\n");
+            var f = f0;
+            if lo > 0 {
+                let r = self.vline();
+                append(&self.f.body, "shl i64 ", f, ", ", lo, "\n");
+                f = r;
+            }
+            let r = self.vline();
+            append(&self.f.body, "or i64 ", keep, ", ", f, "\n");
+            v = r;
+        }
+        if wwidth < 64 {
+            let r = self.vline();
+            append(&self.f.body, "and i64 ", v, ", ", const_int(64, (1 << wwidth as u64) - 1), "\n");
+            v = r;
+        }
+        if shadowed {
+            self.line();
+            append(&self.f.body, "store i64 ", v, ", ptr @kl.shadow.", self.p.regs[acc.reg].full_name, ", align 8\n");
+        }
+        self.mmio_store(acc.reg, v[..], span);
+    }
+
+    /// A call of one of lib/cpu.kl's intrinsics (milestone H), or of
+    /// lib/atomic.kl's fences: on KlaussCPU an instruction in inline
+    /// assembly; on x86_64 the runtime's mock; SYSCALL a runtime function.
+    fn intrinsic(var self, id: i64, args: List) -> Val {
+        let key = self.p.funcs[id].name.clone();
+        var dot = 0;
+        var has_dot = false;
+        for i in 0..key.len {
+            if key[i] == '.' {
+                dot = i + 1;
+                has_dot = true;
+            }
+        }
+        let name = if has_dot { format(key[dot..]) } else { key.clone() };
+        let mock = self.target == "x86_64-linux";
+        let xs = self.p.hir.items(args);
+        var vals: [dyn]String = [];
+        for i in 0..xs.len {
+            let v = self.expr(xs[i]).s();
+            vals.push(v);
+        }
+        if self.f.terminated {
+            return Val.None;
+        }
+        // lib/atomic.kl's fences (milestone Q2), a constant ordering.
+        if key == "atomic.fence" || key == "atomic.compiler_fence" {
+            let ExprKind.Variant(eid, vi, _) = self.x(xs[0]).kind else { return Val.None };
+            let vn = self.p.tys.enums[eid].variants[vi].name.clone();
+            let o = hir.AtomicOrder.from_name(vn[..]).unwrap();
+            let scope = if key == "atomic.compiler_fence" { "syncscope(\"singlethread\") " } else { "" };
+            self.line();
+            append(&self.f.body, "fence ", scope, o.llvm(), "\n");
+            return Val.None;
+        }
+        let cache = cache_op(name[..]);
+        if cache >= 0 {
+            self.need_decl(CPU_CACHE_DECL);
+            var a = format("0");
+            var l = format("0");
+            if vals.len == 2 {
+                a = vals[0].clone();
+                l = vals[1].clone();
+            }
+            self.line();
+            append(&self.f.body, "call void @kl_cpu_cache(i64 ", cache, ", i64 ", a, ", i64 ", l, ")\n");
+            return Val.None;
+        }
+        if name == "fence" {
+            self.emit("fence seq_cst");
+            return Val.None;
+        }
+        if name == "mfsr" || name == "cycle" {
+            var n: u64 = 8;
+            var shown = format("Sr.CYCLE");
+            if name != "cycle" {
+                let ExprKind.Variant(eid, vi, _) = self.x(xs[0]).kind else { return Val.None };
+                n = self.p.tys.enums[eid].variants[vi].value.lo;
+                shown = format("Sr.", self.p.tys.enums[eid].variants[vi].name);
+            }
+            let r = if mock {
+                self.need_decl(CPU_MFSR_DECL);
+                let np = self.bytes(shown[..]);
+                let r = self.vline();
+                append(&self.f.body, "call i64 @kl_cpu_mfsr(i64 ", n, ", ptr ", np, ", i64 ", shown.len, ")\n");
+                r
+            } else {
+                let r = self.vline();
+                append(&self.f.body, "call i64 asm sideeffect \"mfsr $0, $1\", \"=r,i,~{memory}\"(i64 ", n, ")\n");
+                r
+            };
+            return Val.S(r);
+        }
+        if name == "mtsr" {
+            let ExprKind.Variant(eid, vi, _) = self.x(xs[0]).kind else { return Val.None };
+            let n = self.p.tys.enums[eid].variants[vi].value.lo;
+            let shown = format("Sr.", self.p.tys.enums[eid].variants[vi].name);
+            let v = vals[1].clone();
+            if mock {
+                self.need_decl(CPU_MTSR_DECL);
+                let np = self.bytes(shown[..]);
+                self.line();
+                append(&self.f.body, "call void @kl_cpu_mtsr(i64 ", n, ", i64 ", v, ", ptr ", np, ", i64 ", shown.len, ")\n");
+            } else {
+                self.line();
+                append(&self.f.body, "call void asm sideeffect \"mtsr $0, $1\", \"i,r,~{memory}\"(i64 ", n, ", i64 ", v, ")\n");
+            }
+            return Val.None;
+        }
+        if name == "wait" {
+            if mock {
+                self.need_decl(CPU_WAIT_DECL);
+                self.emit("call void @kl_cpu_wait()");
+            } else {
+                self.emit("call void asm sideeffect \"wait\", \"~{memory}\"()");
+            }
+            return Val.None;
+        }
+        if name == "delay" || name == "dcbz" {
+            let v = vals[0].clone();
+            if mock {
+                self.need_decl(if name == "delay" { CPU_DELAY_DECL } else { CPU_DCBZ_DECL });
+                self.line();
+                append(&self.f.body, "call void @kl_cpu_", name, "(i64 ", v, ")\n");
+            } else {
+                self.line();
+                append(&self.f.body, "call void asm sideeffect \"", if name == "delay" { "delayr" } else { "dcbz" }, " $0\", \"r,~{memory}\"(i64 ", v, ")\n");
+            }
+            return Val.None;
+        }
+        // Milestone Q2: the TLB's instructions, and SYSCALL.
+        let tlb = ["tlbwi", "tlbr", "tlbp", "tlbinv"];
+        for op in 0..4 {
+            if name == tlb[op] {
+                if mock {
+                    self.need_decl(CPU_TLB_DECL);
+                    self.line();
+                    append(&self.f.body, "call void @kl_cpu_tlb(i64 ", op, ")\n");
+                } else {
+                    self.line();
+                    append(&self.f.body, "call void asm sideeffect \"", name, "\", \"~{memory}\"()\n");
+                }
+                return Val.None;
+            }
+        }
+        if name == "syscall" {
+            self.need_decl(CPU_SYSCALL_DECL);
+            let r = self.vline();
+            append(&self.f.body, "call i64 @kl_cpu_syscall(");
+            for i in 0..vals.len {
+                if i > 0 {
+                    append(&self.f.body, ", ");
+                }
+                append(&self.f.body, "i64 ", vals[i]);
+            }
+            append(&self.f.body, ")\n");
+            return Val.S(r);
+        }
+        os.eprint(format("klk: lower: no intrinsic `", name, "` in lib/cpu.kl\n"));
+        os.exit(70)
+    }
+
+    /// An atomic operation (milestone Q2) on an integer or a bool (a byte
+    /// holding 0 or 1, widened before the operation, compared with 0
+    /// after), with the orderings the program gave (seq_cst unless).
     fn ex_atomic(var self, id: i64) -> Val {
         let e = self.x(id);
-        let ExprKind.Atomic(_, _, _, _) = e.kind else { return Val.None };
-        self.pending("sh4b-atomic");
-        Val.None
+        let ExprKind.Atomic(op, p, args, ord) = e.kind else { return Val.None };
+        let Type.Ptr(t, _) = self.p.tys.ty(self.ety(p)) else { return Val.None };
+        let boolean = t == types.BOOL;
+        var ll = format("i8");
+        var al = 1;
+        var signed = false;
+        match self.p.tys.ty(t) {
+            Type.Int(it) => {
+                ll = format("i", it.bits());
+                al = it.bits() / 8;
+                signed = it.signed();
+            }
+            _ => {}
+        }
+        let ptr = self.expr(p).s();
+        // Through a pointer the program gave (not a `shared` variable's own
+        // address): null-checked.
+        match self.x(p).kind {
+            ExprKind.AddrOf(_) => {}
+            _ => self.null_check(ptr[..], e.span),
+        }
+        let xs = self.p.hir.items(args);
+        var given: [dyn]String = [];
+        for i in 0..xs.len {
+            let v = self.expr(xs[i]).s();
+            given.push(v);
+        }
+        if self.f.terminated {
+            return Val.None;
+        }
+        var vals: [dyn]String = [];
+        for i in 0..given.len {
+            if boolean {
+                let r = self.vline();
+                append(&self.f.body, "zext i1 ", given[i], " to i8\n");
+                vals.push(r);
+            } else {
+                vals.push(given[i].clone());
+            }
+        }
+        let o = ord.ok.llvm();
+        let f = ord.fail.llvm();
+        var kind = "";
+        match op {
+            AtomicOp.Load => {
+                let v = self.vline();
+                append(&self.f.body, "load atomic volatile ", ll, ", ptr ", ptr, " ", o, ", align ", al, "\n");
+                return Val.S(self.atomic_back(boolean, v));
+            }
+            AtomicOp.Store => {
+                self.line();
+                append(&self.f.body, "store atomic volatile ", ll, " ", vals[0], ", ptr ", ptr, " ", o, ", align ", al, "\n");
+                return Val.None;
+            }
+            AtomicOp.CompareExchange => return self.atomic_cas(ptr, ll, al, vals[..], o, f, boolean, e.ty),
+            AtomicOp.FetchNand => {
+                if boolean {
+                    return self.atomic_bool_nand(ptr, given[0].clone(), o);
+                }
+                kind = "nand";
+            }
+            AtomicOp.Swap => kind = "xchg",
+            AtomicOp.FetchAdd => kind = "add",
+            AtomicOp.FetchSub => kind = "sub",
+            AtomicOp.FetchAnd => kind = "and",
+            AtomicOp.FetchOr => kind = "or",
+            AtomicOp.FetchXor => kind = "xor",
+            AtomicOp.FetchMax => kind = if signed { "max" } else { "umax" },
+            AtomicOp.FetchMin => kind = if signed { "min" } else { "umin" },
+        }
+        let v = self.vline();
+        append(&self.f.body, "atomicrmw volatile ", kind, " ptr ", ptr, ", ", ll, " ", vals[0], " ", o, ", align ", al, "\n");
+        Val.S(self.atomic_back(boolean, v))
+    }
+
+    fn atomic_back(var self, boolean: bool, v: String) -> String {
+        if !boolean {
+            return v;
+        }
+        let r = self.vline();
+        append(&self.f.body, "icmp ne i8 ", v, ", 0\n");
+        r
+    }
+
+    /// `compare_exchange`: `Ok(old)` if it stored, else `Err(old)`.
+    fn atomic_cas(var self, ptr: String, ll: String, al: i64, vals: []const String, o: str, f: str, boolean: bool, ty: i64) -> Val {
+        let r = self.vline();
+        append(&self.f.body, "cmpxchg volatile ptr ", ptr, ", ", ll, " ", vals[0], ", ", ll, " ", vals[1], " ", o, " ", f, ", align ", al, "\n");
+        let old0 = self.vline();
+        append(&self.f.body, "extractvalue { ", ll, ", i1 } ", r, ", 0\n");
+        let ok = self.vline();
+        append(&self.f.body, "extractvalue { ", ll, ", i1 } ", r, ", 1\n");
+        let old = self.atomic_back(boolean, old0);
+        let vll = if boolean { format("i1") } else { ll.clone() };
+        let Type.Tagged(eid) = self.p.tys.ty(ty) else { return Val.None };
+        var vok = 0;
+        var verr = 0;
+        for i in 0..self.p.tys.enums[eid].variants.len {
+            if self.p.tys.enums[eid].variants[i].name == "Ok" {
+                vok = i;
+            }
+            if self.p.tys.enums[eid].variants[i].name == "Err" {
+                verr = i;
+            }
+        }
+        let tmp = self.alloca(ty, "cas");
+        let ell = self.llty(ty);
+        let pi = self.payload_idx(eid);
+        let payload = self.vline();
+        append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", tmp, ", i32 0, i32 ", pi, "\n");
+        let ftys = self.p.tys.elems(self.p.tys.enums[eid].variants[vok].fields);
+        let vty = self.payload_ty_of(ftys[..]);
+        let fi = self.payload_field_idx(ftys[..], 0);
+        let fp = self.vline();
+        append(&self.f.body, "getelementptr inbounds ", vty, ", ptr ", payload, ", i32 0, i32 ", fi, "\n");
+        self.line();
+        append(&self.f.body, "store ", vll, " ", old, ", ptr ", fp, "\n");
+        let bits = self.p.tys.enums[eid].tag.bits();
+        let tok = self.tag_const(eid, vok);
+        let terr = self.tag_const(eid, verr);
+        let tag = self.vline();
+        append(&self.f.body, "select i1 ", ok, ", i", bits, " ", tok, ", i", bits, " ", terr, "\n");
+        let tp = self.vline();
+        append(&self.f.body, "getelementptr inbounds ", ell, ", ptr ", tmp, ", i32 0, i32 0\n");
+        self.line();
+        append(&self.f.body, "store i", bits, " ", tag, ", ptr ", tp, "\n");
+        Val.M(tmp)
+    }
+
+    /// A bool's `fetch_nand`, as Rust's AtomicBool does it: `!(old & true)`
+    /// is an `xor` with 1 and `!(old & false)` a swap of 1.
+    fn atomic_bool_nand(var self, ptr: String, given: String, o: str) -> Val {
+        let yes = self.new_label("nand.true");
+        let no = self.new_label("nand.false");
+        let join = self.new_label("nand.done");
+        self.cond_br(given[..], yes[..], no[..]);
+        self.start(yes[..]);
+        let a = self.vline();
+        append(&self.f.body, "atomicrmw volatile xor ptr ", ptr, ", i8 1 ", o, ", align 1\n");
+        let _ = self.br(join[..]);
+        self.start(no[..]);
+        let b = self.vline();
+        append(&self.f.body, "atomicrmw volatile xchg ptr ", ptr, ", i8 1 ", o, ", align 1\n");
+        self.start(join[..]);
+        let r = self.vline();
+        append(&self.f.body, "phi i8 [ ", a, ", %", yes, " ], [ ", b, ", %", no, " ]\n");
+        Val.S(self.atomic_back(true, r))
     }
 
     fn ex_struct_lit(var self, id: i64) -> Val {
@@ -3167,8 +3859,7 @@ impl Lw {
             return self.c_call(f, args, e.ty);
         }
         if self.p.funcs[f].is_intrinsic() {
-            self.pending("sh4b-intrinsic");
-            return Val.None;
+            return self.intrinsic(f, args);
         }
         let name = format("@", func_sym(&self.p.funcs[f]));
         self.call(false, name[..], args, e.ty, e.span)
@@ -3724,17 +4415,19 @@ impl Lw {
                 kids.push(a);
                 kids.push(b);
             }
-            ExprKind.Atomic(_, _, _, _) => {
-                self.pending("sh4b-atomic");
-                return Val.None;
+            ExprKind.Atomic(_, p, args, _) => {
+                kids.push(p);
+                push_all(&kids, self.p.hir.items(args)[..]);
             }
-            ExprKind.RegWrite(_, _) | ExprKind.RegCompound(_, _, _) => {
-                self.pending("sh4b-reg");
-                return Val.None;
-            }
-            ExprKind.RegWait(_) => {
-                self.pending("sh4b-wait");
-                return Val.None;
+            ExprKind.RegWrite(_, v) => kids.push(v),
+            ExprKind.RegCompound(_, _, v) => kids.push(v),
+            ExprKind.RegWait(w) => {
+                if let Some(o) = self.p.hir.waits[w].old {
+                    kids.push(o);
+                }
+                if let Some(t) = self.p.hir.waits[w].within {
+                    kids.push(t);
+                }
             }
             ExprKind.Alloc(n) => if let Some(x) = n { kids.push(x); },
             ExprKind.Append(p, args) => {

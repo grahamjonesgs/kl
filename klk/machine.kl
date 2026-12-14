@@ -1,0 +1,244 @@
+//! The machine's module-level lowering (self-hosting SH4b1): lower.rs's
+//! `handler_body_name`, `every_dispatcher`, `trampoline` and
+//! `start_handlers`, the parts of a program with handlers that aren't a
+//! function's body. lower.kl calls them; the expression arms (registers,
+//! `wait`, atomics, `critical`, intrinsics) are methods of its `Lw`.
+//! Debug information (`-g`) is SH3f's: not here.
+use hir.{Program, HandlerKind};
+
+/// The hardware's addresses (target.rs).
+let INT_MASK: u64 = 0xF00F_0000;
+/// INT_VEC0; source n's vector is at `INT_VEC0 + 8 * n`.
+let INT_VEC0: u64 = 0xF00F_0010;
+let TIMER_PERIOD: u64 = 0xF00F_0030;
+/// TIMER_PERIOD counts cycles of the 100 MHz clock.
+let CYCLES_PER_MS: u64 = 100_000;
+
+/// The `every` handlers' functions, in declaration order.
+fn everies(p: *Program) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for h in p.handlers.iter() {
+        match h.kind {
+            HandlerKind.Every(_) => out.push(h.func),
+            HandlerKind.Interrupt(_) => {}
+        }
+    }
+    out
+}
+
+/// The function a handler's body becomes: called from the trampoline
+/// `kl_irq_entry_N` on bare metal, by the runtime's signal handler hosted.
+/// Several `every` handlers (milestone Q): each body is `BASE.K` (K from
+/// 1, in declaration order), and BASE is the dispatcher that runs them.
+pub fn handler_body_name(p: *Program, h: i64, baremetal: bool) -> String {
+    var base: String = [];
+    if baremetal {
+        append(&base, "kl_irq_body_", p.handlers[h].source);
+    } else {
+        append(&base, "kl_every_body");
+    }
+    let ev = everies(p);
+    if ev.len > 1 {
+        for k in 0..ev.len {
+            if ev[k] == p.handlers[h].func {
+                append(&base, ".", k + 1);
+                return base;
+            }
+        }
+    }
+    base
+}
+
+/// With several `every` handlers (milestone Q): on bare metal the function
+/// the timer interrupt runs, `@kl_irq_body_0`, every `Program.every_ms`
+/// (the periods' gcd), which counts each handler's ticks and runs those
+/// whose period is up, in declaration order; hosted (milestone Q2) the
+/// runtime's dispatcher's tables. Empty with one handler or none.
+pub fn every_dispatcher(p: *Program, baremetal: bool) -> String {
+    let periods = p.every_periods();
+    var out: String = [];
+    if periods.len < 2 {
+        return out;
+    }
+    let n = periods.len;
+    if !baremetal {
+        append(&out, "@kl.every.ms = private unnamed_addr constant [", n, " x i64] [");
+        for i in 0..n {
+            if i > 0 {
+                append(&out, ", ");
+            }
+            append(&out, "i64 ", periods[i]);
+        }
+        append(&out, "]\n@kl.every.bodies = private unnamed_addr constant [", n, " x ptr] [");
+        for k in 1..n + 1 {
+            if k > 1 {
+                append(&out, ", ");
+            }
+            append(&out, "ptr @kl_every_body.", k);
+        }
+        append(&out, "]\n@kl.every.next = internal global [", n, " x i64] zeroinitializer\n");
+        append(&out, "declare void @kl_every_start_several(i64, ptr, ptr, ptr) #0\n\n");
+        return out;
+    }
+    var tick: u64 = 1;
+    if let Some(ms) = p.every_ms() {
+        tick = ms;
+    }
+    if tick < 1 {
+        tick = 1;
+    }
+    let base = "kl_irq_body_0";
+    for k in 1..n + 1 {
+        append(&out, "@kl.every.ticks.", k, " = internal global i64 0\n");
+    }
+    append(&out, "\ndefine void @", base, "() #0 {\nentry:\n");
+    for i in 0..n {
+        let k = i + 1;
+        append(&out, "  %c", k, " = load i64, ptr @kl.every.ticks.", k, "\n");
+        append(&out, "  %n", k, " = add i64 %c", k, ", 1\n");
+        append(&out, "  %due", k, " = icmp eq i64 %n", k, ", ", periods[i] / tick, "\n");
+        append(&out, "  %s", k, " = select i1 %due", k, ", i64 0, i64 %n", k, "\n");
+        append(&out, "  store i64 %s", k, ", ptr @kl.every.ticks.", k, "\n");
+        append(&out, "  br i1 %due", k, ", label %run", k, ", label %next", k, "\n");
+        append(&out, "run", k, ":\n  call void @", base, ".", k, "()\n  br label %next", k, "\n");
+        append(&out, "next", k, ":\n");
+    }
+    append(&out, "  ret void\n}\n\n");
+    out
+}
+
+/// The entry of interrupt source `n` (module asm): INT_VECn points here.
+/// It saves all sixteen registers around the call of the body, with
+/// interrupts off from the `di` on (lower.rs's `trampoline`: why).
+pub fn trampoline(n: i64) -> String {
+    var lines: [dyn]String = [];
+    lines.push(format("\t.text"));
+    lines.push(format("\t.p2align 3"));
+    lines.push(format("\t.globl kl_irq_entry_", n));
+    lines.push(format("\t.type kl_irq_entry_", n, ", @function"));
+    lines.push(format("kl_irq_entry_", n, ":"));
+    lines.push(format("\tpush r0"));
+    lines.push(format("\tdi r0"));
+    for r in 1..16 {
+        lines.push(format("\tpush r", r));
+    }
+    lines.push(format("\tcall kl_irq_body_", n));
+    var r = 15;
+    while r >= 0 {
+        lines.push(format("\tpop r", r));
+        r -= 1;
+    }
+    lines.push(format("\tiret"));
+    lines.push(format("\t.size kl_irq_entry_", n, ", .-kl_irq_entry_", n));
+    var out: String = [];
+    for i in 0..lines.len {
+        append(&out, "module asm \"", lines[i], "\"\n");
+    }
+    out
+}
+
+/// The handlers' interrupt sources, each once, in declaration order
+/// (several `every` handlers share source 0, milestone Q).
+pub fn sources(p: *Program) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for h in p.handlers.iter() {
+        var seen = false;
+        for i in 0..out.len {
+            if out[i] == h.source {
+                seen = true;
+            }
+        }
+        if !seen {
+            out.push(h.source);
+        }
+    }
+    out
+}
+
+/// Bare metal with handlers: the trampolines, their declarations and
+/// `@llvm.used` (the bodies are called only from the module asm); empty
+/// otherwise.
+pub fn trampolines(p: *Program, baremetal: bool) -> String {
+    var out: String = [];
+    if !baremetal || p.handlers.len == 0 {
+        return out;
+    }
+    let ss = sources(p);
+    for i in 0..ss.len {
+        let t = trampoline(ss[i]);
+        append(&out, t, "declare void @kl_irq_entry_", ss[i], "()\n");
+    }
+    append(&out, "@llvm.used = appending global [", ss.len, " x ptr] [");
+    for i in 0..ss.len {
+        if i > 0 {
+            append(&out, ", ");
+        }
+        append(&out, "ptr @kl_irq_body_", ss[i]);
+    }
+    append(&out, "], section \"llvm.metadata\"\n\n");
+    out
+}
+
+/// A register's address as a constant pointer.
+fn mmio_ptr(o: *String, a: u64) {
+    append(o, "ptr inttoptr (i64 ", a as i64, " to ptr)");
+}
+
+/// Start-up code in `main`, before Kl's main: on bare metal, store each
+/// trampoline's address in its INT_VECn (the program unmasks its sources
+/// itself), and for `every` set TIMER_PERIOD and unmask the timer; hosted,
+/// start `every`'s signal timer.
+pub fn start_handlers(p: *Program, baremetal: bool) -> String {
+    var out: String = [];
+    if !baremetal {
+        let periods = p.every_periods();
+        if periods.len > 1 {
+            append(&out, "  call void @kl_every_start_several(i64 ", periods.len, ", ptr @kl.every.ms, ptr @kl.every.bodies, ptr @kl.every.next)\n");
+        } else if let Some(ms) = p.every_ms() {
+            append(&out, "  call void @kl_every_start(i64 ", ms, ", ptr @kl_every_body)\n");
+        }
+        return out;
+    }
+    let every = p.every_ms();
+    if let Some(ms) = every {
+        // Writing TIMER_PERIOD restarts the count.
+        append(&out, "  store volatile i64 ", ms * CYCLES_PER_MS, ", ");
+        mmio_ptr(&out, TIMER_PERIOD);
+        append(&out, ", align 8\n");
+    }
+    let ss = sources(p);
+    for i in 0..ss.len {
+        let n = ss[i];
+        append(&out, "  %vec", n, " = ptrtoint ptr @kl_irq_entry_", n, " to i64\n");
+        append(&out, "  store volatile i64 %vec", n, ", ");
+        mmio_ptr(&out, INT_VEC0 + 8 * n as u64);
+        append(&out, ", align 8\n");
+    }
+    if every.is_some() {
+        append(&out, "  %mask = load volatile i64, ");
+        mmio_ptr(&out, INT_MASK);
+        append(&out, ", align 8\n  %mask1 = or i64 %mask, 1\n  store volatile i64 %mask1, ");
+        mmio_ptr(&out, INT_MASK);
+        append(&out, ", align 8\n");
+    }
+    out
+}
+
+test fn machine_trampoline_lines() {
+    let t = trampoline(3);
+    assert(text_has(t[..], "module asm \"kl_irq_entry_3:\"\n"));
+    assert(text_has(t[..], "module asm \"\tpop r15\"\nmodule asm \"\tpop r14\"\n"));
+    assert(text_has(t[..], "module asm \"\\t.size kl_irq_entry_3, .-kl_irq_entry_3\"\n"));
+}
+
+fn text_has(s: str, sub: str) -> bool {
+    if sub.len > s.len {
+        return false;
+    }
+    for i in 0..s.len - sub.len + 1 {
+        if s[i..i + sub.len] == sub {
+            return true;
+        }
+    }
+    false
+}
