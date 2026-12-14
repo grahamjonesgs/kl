@@ -1,0 +1,43 @@
+// Valid register code: reads into views and fields of structs, compound
+// writes through each operator, field writes of every width, a register
+// read as a function's argument and in a match, and a trigger.
+use board;
+
+struct Snap {
+    leds: u16,
+    sw: u16,
+}
+
+device Dev at 0xF009_0000 {
+    reg st : RW u8 @ 0x00 { lo: bits 3..0, hi: bits 7..4 }
+    reg go : W @ 0x08 trigger;
+    reg big : RW u64 @ 0x10 { top: bits 63..60, low: bits 31..0 }
+}
+
+fn show(v: u16) -> u16 {
+    v + 1
+}
+
+fn main() {
+    var s = Snap { leds: Board.leds, sw: Board.switches };
+    let p = &s;
+    Board.leds = p.leds;
+    Board.leds ^= 0x5;
+    Board.leds &= 0xFF;
+    Board.leds <<= 1;
+    Board.leds -= 1;
+    Dev.st.lo = 3;
+    Dev.st.hi += 1;
+    Dev.big.top = 0xF;
+    Dev.big.low = 0xDEAD_BEEF;
+    Dev.big = Dev.big | 1;
+    let k = show(Board.switches);
+    match Dev.st.lo {
+        0 => Dev.go.trigger(),
+        _ => Board.leds = k,
+    }
+    s.sw = Board.switches.sw3 as u16;
+    print(s.leds, s.sw, k, Dev.big.top, "\n");
+}
+
+// targets: baremetal linux x86

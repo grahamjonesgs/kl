@@ -1,0 +1,37 @@
+// The rules only monomorphization can apply, each alone in its handler
+// (so no earlier rule speaks first): a generic function's `drop` of a
+// type parameter whose instance is a `String`, and an automatic drop of a
+// value with a `Drop` whose code uses the heap (`format`), though the
+// value itself owns no memory.
+shared var ticks: u32 = 0;
+var SAVED: String = [];
+
+struct Tok {
+    id: i64,
+}
+
+impl Drop for Tok {
+    fn drop(var self) {
+        let s = format("tok ", self.id);
+        forget(s);
+    }
+}
+
+fn gone<T>(x: T) {
+    drop(x);
+}
+
+every 2 ms {
+    gone(take(&SAVED));
+}
+
+every 3 ms {
+    let t = Tok { id: 1 };
+    ticks += 1;
+}
+
+fn main() {
+    print(ticks, "\n");
+}
+
+// targets: baremetal x86

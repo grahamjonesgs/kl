@@ -1,0 +1,40 @@
+// Several `every` handlers with each unit and the limits: 0 ms, the
+// largest period, one past it, and an `interrupt Timer.tick` beside them
+// (both use source 0); two handlers for one source.
+use board;
+
+shared var a: u32 = 0;
+
+every 0 ms {
+    a += 1;
+}
+
+every 42949 ms {
+    a += 2;
+}
+
+every 43 s {
+    a += 3;
+}
+
+every 1 s {
+    a += 4;
+}
+
+interrupt Timer.tick {
+    a += 5;
+}
+
+interrupt Timer.vsync {
+    a += 6;
+}
+
+interrupt Timer.vsync {
+    a += 7;
+}
+
+fn main() {
+    print(a, "\n");
+}
+
+// targets: baremetal

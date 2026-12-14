@@ -1,0 +1,15 @@
+// A library for C whose `export fn` waits on a shared variable it has no
+// handler to change: the exports are the roots (klc's contexts), so the
+// wait can never end. klc refuses.
+shared var ready: bool = false;
+
+fn hold() {
+    wait until ready;
+}
+
+export fn kl_wait() -> i64 {
+    hold();
+    1
+}
+
+// flags: --lib
