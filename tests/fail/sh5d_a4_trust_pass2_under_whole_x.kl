@@ -1,0 +1,35 @@
+// SH5d review MAJOR 1 (SELF_HOSTING_PLAN §49.4): lifetimes_xpart_s01_m0_direct
+// (pass 2's errors: `perm` moves a read-only view across `t.0`'s parts, so the
+// caller's records of `t` are stale) with a called `u` pending lt2w whose
+// cross isn't known (R2). `klk build --trust` still runs pass 2 on the known set.
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+impl S { fn perm(var self) { self.r1 = self.r2; } }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5); t.0.push(6); t.0.push(7); t.0.push(8); t.0.push(9);
+    *t.1
+}
+
+fn u(s: *S, v: *[dyn]i64) -> i64 {
+    s.r1 = s.r2;
+    v.iter_mut().map(|x| { *x += 1; *x }).count()
+}
+fn main() {
+    var ww: [dyn]i64 = []; ww.push(5);
+    var w2: [dyn]i64 = []; w2.push(6);
+    var su = S { r1: &w2, r2: &w2 };
+    print(u(&su, &ww), "\n");
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+
+    let w: *[dyn]i64 = &v2;
+    var t = (S { r1: &v1, r2: w }, &v3);
+    t.0.perm();
+    t.0.r2 = &v1;
+    t.1 = w;
+    let r: *const i64 = &t.0.r1[0];
+    print(f((t.1, r)), "\n");
+}
+
+// error: this gives the tuple `t` two views of `v2`, and one of them is writable
+// error: this tuple holds two views that may view one place, and one of them is writable

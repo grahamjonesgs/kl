@@ -1242,7 +1242,8 @@ fn has_ev(bd: *const Bd, flow: bool) -> bool {
 /// xpart function follow, as klc's `check_with`. A function whose pass-1
 /// run pends with a `HeldWrite` in its graph may be xpart (R2): where a
 /// call or a function value names it, the borrow check and
-/// `held_value_gates` pend whole on its group. The flowing set (LT1+'s
+/// `held_value_gates` pend whole on its group; with `trust` the closure,
+/// the gates and pass 2 still run on the set klk knows (§49.4). The flowing set (LT1+'s
 /// flow passes and their gates) is empty: a flow pends (lt1p), and where a
 /// pending graph has a `Flow`, the borrow check and `held_value_gates` pend
 /// whole on lt1p.
@@ -1371,9 +1372,12 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 }
             }
         }
-        if whole_x.len == 0 && xp.len > 0 {
+        if (whole_x.len == 0 || trust) && xp.len > 0 {
             // R2: the least set closed under direct calls; R3: only direct
-            // calls in plain functions reach an xpart function.
+            // calls in plain functions reach an xpart function. (Under R2's
+            // whole pend `klk check` stops; with `trust` they run on the
+            // set klk knows, which is within klc's: see SELF_HOSTING_PLAN
+            // §49.4, the SH5d review's MAJOR 1.)
             xpart_close(&xp, fns[..], &calls);
             xpart_gates(&bd.p, fns[..], &xp, &gates);
             // Pass 2: the functions calling an xpart function, again, with
@@ -1577,6 +1581,18 @@ pub fn xp_put(xs: *[dyn]XP, f: i64, w: i64) {
         return;
     }
     xs.insert(lo, XP { f: f, w: w });
+}
+
+/// `f` in `xs` with the witness `w`, replacing one it has (a BTreeMap's
+/// `insert`: borrow.rs `check_with`'s `xpart.insert(i, None)` over the
+/// seed; the SH5d review's NIT 1).
+pub fn xp_set_w(xs: *[dyn]XP, f: i64, w: i64) {
+    let k = xp_at(xs, f);
+    if k >= 0 {
+        xs[k].w = w;
+    } else {
+        xp_put(xs, f, w);
+    }
 }
 
 /// The xpart functions, as a set (the builder's `xpart`).

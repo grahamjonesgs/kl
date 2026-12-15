@@ -6553,8 +6553,11 @@ pass 2 (a `cross` store, or a pending graph with a `HeldWrite`).
   instance whose template is in it, R2's closure over the instances' direct calls, `xpart_gates`
   and pass 2. It pends program-wide only on a referenced unknown cross (as `run_checked` does),
   on any flowing function, or on an instance graph with a `Flow` (lt1p, SH5f's). Its xpart work
-  shows nowhere in the corpus: a merge drops records only, and `Shapes` refuses a function
-  value or a capturing closure given a plain view before the gates would.
+  shows nowhere in the corpus (a merge drops records only, and `Shapes` refuses a function
+  value or a capturing closure given a plain view before the gates would), but it does in
+  tests/fail: sh5d_i1_instance_cross_closure's closure captures nothing and calls `g`, xpart
+  only as the instance `g<str>`, and its instance gate is reached (§49.4; corrected after the
+  review's MAJOR 2).
 - **Merges:** with main 82f0907 (SH5h-1, SH5b-2, SHM1; `SH5_PASS_PENDS` without sh5c's
   `view_items`), sh5c fa61df5 (its review's fixes, KF7) and main a8a2a73 (the 118 MiB ceiling).
 - **The fail baseline:** 1,210 → 382 entries. 882 `builds` entries are gone: klk now refuses as klc.
@@ -6588,13 +6591,89 @@ pass 2 (a `cross` store, or a pending graph with a `HeldWrite`).
     tests/fail probe.
   - **Not killed, about equivalent today:**
     - D22, D23 and D26 (R2's unknown cross not pended): a graph with an unknown cross has a
-      `Flow` too, so the borrow pass and the runs pend whole on lt1p anyway. They become
-      killable when SH5f builds lt1p.
-    - I01–I05 (the instance driver's xpart): see above.
+      `Flow` too, so the borrow pass and the runs pend whole on lt1p anyway. (They stay
+      masked after SH5f-2: §49.4, the review's MINOR 1.)
+    - I01–I05 (the instance driver's xpart): see above. (I05 is killed by
+      sh5d_i1_instance_cross_closure: §49.4.)
   - **Not killed, no job reaches the difference:**
     - D02, D06 (`seed`'s empty entries; a narrowed part's own entries).
     - D08 (`reseed`'s other loans).
-    - D10, D11 (the merge's Λ closure and `above`).
+    - D10, D11 (the merge's Λ closure and `above`). (D11 is killed by sh5d_d11_merge_above:
+      §49.4.)
     - D12 (`static_placeholder`'s child).
     - D17 (`ParamPart`'s writability).
     Probes tried for D12, D10/D11 and D22/D23 didn't separate them.
+
+### 49.4 The built review's fixes (~/.cache/kl-sh5d-review/review.md: 0 BLOCKER, 2 MAJOR, 3 MINOR, 3 NIT)
+
+- **MAJOR 1: R2's whole pend took the known xpart functions' checks from `klk build --trust`.**
+  Where a referenced function's `cross` was unknown, `run_checked` (and the instance driver,
+  `own_borrow`) skipped R2's closure, `xpart_gates`, pass 2, and `held_value_gates`' closed set
+  for every function, and left `c.xpart` (the instance check's seed) unclosed. Fixed as SH5f-2's
+  decision 6 (§51.3): with `trust` they run on the set klk knows, whatever `whole_x` is; `klk
+  check` keeps its whole pend. The unknown function itself stays out of the set
+  (p/r12_global_fnvalue: a global holds the lt2w-pending `u`; klc refuses, `--trust` builds:
+  within the invariant, `u`'s membership waits on a run that pends on a check not ported).
+  **Why running on the known set can't refuse what klc accepts** (checked against klc's source):
+  1. *The set.* Pass 1 is klc's on every function whose run doesn't pend (R1's `cross` is
+     ported), so klk's pass-1 set K is within klc's (`local`, borrow.rs 305–320). R2's closure
+     (327–337) is the least set closed under `direct_callees`, monotone in its seed: close(K) ⊆
+     close(X).
+  2. *The graphs.* The builder reads the set only at a call (borrow.rs 6370): `Ev::Merge` after
+     a call of an xpart callee (a flowing callee takes `Flow`, whose transfer runs `merge` too).
+     klk's pass-2 graphs have a subset of klc's merges, and klk reruns a subset of klc's pass-2
+     functions (the callers of close(K)).
+  3. *A merge only weakens the state* (loans.rs 1333–1378). It changes no loan set, `taint`,
+     `inh`, origin or value; `kill_holders` (318–335) drops `apart` facts and `eloans` entries (a
+     missing entry reads its longest prefix's, else the whole set: `rec`); `reseed` (926–932)
+     then writes a split parameter's leaf k as (set − {l0, l1}) ∪ {lk}. Without the merge that
+     leaf's record is within the set and never holds the other lifetime's placeholder: a store
+     into a leaf of lifetime k holds only lifetime k's loans (LD267's (c′), loans.rs 2083–2098),
+     and a flow reseeds its U itself (1497–1500). So with a merge every record holds at least
+     the loans it holds without, and the facts are fewer: a conflict found without the merge is
+     found with it.
+  4. *Pass 2 replaces pass 1* (borrow.rs 344–355): a function klc reruns and klk doesn't keeps
+     pass 1's run in klk, the one without merges, which by 3 refuses no more.
+  5. *The gates* (`xpart_gates`, 533–; `held_value_gates`, 496–) fire at a function value or a
+     non-plain function's call of a member: every member of close(K) is one of klc's, so each
+     gate klk gives klc gives at the same span. Its text names `xpart_what`'s witness chain,
+     which may name another callee where klc's least witness is a function klk doesn't know:
+     only the text can differ, under a pend `klk check` reports whole.
+  So under `--trust` klk refuses only where klc refuses. p/a1–a4 (tests/fail sh5d_a1–a4) now
+  give klc's errors byte for byte; a1 and a2 are rooted at lt1p (a setter), so after the merge
+  with SH5f-2 only a3 and a4 (lt2w roots) keep testing this.
+- **MAJOR 2: three probes in tests/fail.** sh5d_d11_merge_above (kills D11: a loan *above* one
+  of Λ's meets it), sh5d_i1_instance_cross_closure (kills I05: the instance check's gate on a
+  closure calling `g`, xpart only as `g<str>`; until SH5f-2's flows run in instances klk lacks
+  its first, LT1+ error: a `stderr@` entry) and sh5d_d17_parampart_write (kills the review's R11,
+  ParamPart's field projection). §49.3's sentence on the instance driver is corrected.
+- **MINOR 1: D22, D23 and D26 stay masked after SH5f-2.** klc emits a store's `Flow` after
+  every `HeldWrite` (borrow.rs 3309/3311, 3519/3522, 3601/3604, 3718/3720; graph.kl alike), so an
+  unknown cross is an unknown flow too, and SH5f-2's R2 for `flows` covers the same functions
+  with the same `referenced`. They are equivalent, not killable later (§53).
+- **MINOR 2: D08 becomes reachable at the merge with SH5f-2** (flows into a split parameter's
+  held value: LT1p-10's m01/m05/m10–m12): rerun there with a mutant of `flow`'s `reseed` (§53).
+- **MINOR 3: decision 4's gap.** Nothing compares the set `klk build` seeds the instance check
+  with (`c.xpart`), or the instance check's own xpart set, with klc's: the mono form seeds `stage
+  mono` with klc's B line, the own form compares klk's whole-program set only where nothing pends,
+  and klc's D dump has no instance `final xpart` line. The review's mutant R14 (`c.xpart = []`)
+  changes no signature on 438 related programs. Likely equivalent for programs klc accepts at
+  whole program (a template's xpart use is judged there first). Not built: a `final xpart` line
+  of the seed under `klk build --dump-at C`, which a form could compare with klc's B line.
+- **NIT 1, fixed:** the instance driver's `cross` overwrites a seeded witness (`xp_set_w`), as
+  klc's `xpart.insert(i, None)` over the seed (borrow.rs 320). Unobservable today.
+- **NIT 2:** the verdict form checks a whole `borrow`/`held_value_gates` pend against klc's graphs
+  only on lt1p; one on lt2w or lt2x (from `whole_x`) passes as the root's own pend, unchecked for a
+  pass-1 `HeldWrite` in the root. Recorded.
+- **NIT 3: decision 2's rationale.** An instance's call through a trait bound resolves after mono
+  (`vs_impl_fn`) to an impl method nothing referenced before, so an instance can read an
+  unreferenced function's membership. Decision 2 holds because that function is a trait method,
+  and klc never lets one be xpart: R1's `held_write` refuses a cross store in a trait's method
+  ("… isn't in Kl yet in a trait's method", p/b0_trait_known_cross), and R3's `xpart_gates`
+  refuses a trait method calling an xpart function. The decision rests on those two refusals.
+- **Quick gates** (klk built from the fixes by the branch's klc): own `--every 10` 0 differ (its one
+  harness failure was klk/main.kl's dump taken while ownstage.kl's comment was being edited);
+  verdict `--every 10` 0 UNSOUND, its one failure the ratchet's line for the new
+  sh5d_a1 (front-end pending lt1p, written by the next `--write-floors`); fail 4,717 jobs, wrong 0,
+  3 new (sh5d_i1's `stderr@` at each target, added to the baseline); the probes a1–a4, d11, d17
+  give klc's stderr under `--trust`, i1 its second error.

@@ -804,7 +804,8 @@ pub fn seed_of(s: str) -> Option<Seed> {
 /// instance's graph with a `Flow` (lt1p, as in an F8 program). Without
 /// `trust` (`klk stage mono`) a pend stops the pass (`r.pend`; what klc
 /// does next isn't known); with it (`klk build --trust`: klc accepted) the
-/// check runs on and what it finds refuses.
+/// check runs on and what it finds refuses: under R2's whole pend, the
+/// closure, the gates and pass 2 on the set klk knows (§49.4).
 pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *const Seed, r: *Inner) -> Program {
     var q = p;
     var own_pend = format("");
@@ -901,7 +902,7 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
         ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
         let g = fr.why.clone();
         if cross {
-            ownstage.xp_put(&xp, id, -1);
+            ownstage.xp_set_w(&xp, id, -1);
         }
         if g.len > 0 && (has_ev(&bd, false) || bd.pending.len > 0) {
             unk.push(Item { f: id, why: group(g[..]) });
@@ -930,11 +931,12 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
                 }
             }
         }
-        if whole_x.len > 0 {
-            if later.len == 0 {
-                later = whole_x;
-            }
-        } else if xp.len > 0 {
+        if whole_x.len > 0 && later.len == 0 {
+            later = whole_x.clone();
+        }
+        // (With `trust`, the closure, the gates and pass 2 run on the set
+        // klk knows under R2's whole pend, as `run_checked`: §49.4.)
+        if (whole_x.len == 0 || trust) && xp.len > 0 {
             ownstage.xpart_close(&xp, fns[..], &calls);
             ownstage.xpart_gates(&bd.p, fns[..], &xp, &gates);
             bd.xpart = ownstage.xp_set(&xp);

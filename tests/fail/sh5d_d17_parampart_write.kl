@@ -1,0 +1,14 @@
+// SH5d review MAJOR 2 (its mutant R11, ParamPart's field projection): a view
+// closure's writable capture, lent while a view through it is live (`*x`).
+fn main() {
+    var v: [dyn]i64 = []; v.push(1);
+    let w: *[dyn]i64 = &v;
+    let c = || { w.push(w.len); w.push(w[0]); w.len };
+    print(c(), "\n");
+    var u: [dyn]i64 = []; u.push(2);
+    let x: *[dyn]i64 = &u;
+    let d = || { let r = &x[0]; x.push(3); *r };
+    print(d(), "\n");
+}
+
+// error: cannot append to `x` while a view of `*x` is in use

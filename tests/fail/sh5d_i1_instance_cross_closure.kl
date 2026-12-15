@@ -1,0 +1,16 @@
+// SH5d review MAJOR 2 (mutant I05): `g<str>` stores across `P<str>`'s parts
+// (the template `g<T>` doesn't), so it is xpart only in the instance check;
+// a closure in `k<T>` calls it: R3's gate in the instance check.
+struct P<T> { x: T, y: T }
+fn g<T: Copy>(s: *P<T>) { s.x = s.y; }
+fn k<T: Copy>(s: *P<T>) { let c = |q: *P<T>| g(q); c(s); }
+fn main() {
+    let a = format("one");
+    let b = format("two");
+    var p = P { x: a[..], y: b[..] };
+    k(&p);
+    print(p.x, "\n");
+}
+
+// error: `g` stores views into what this function's parameter points to, which its callers can't see here
+// error: a closure can't call `g`, which stores into one of its parameter's parts from another (not yet)
