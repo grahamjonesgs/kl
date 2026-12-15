@@ -6379,3 +6379,10 @@ sh5f2_k21_merge_ancestor; F10 (U's records not forgotten) is likely equivalent h
 U outside the merge's gone set would need a holder keeping a loan that overlaps the lent place
 without sharing one, which conflicts with the writable lend unless dead); F20 (the unknown-root
 refusal) is unreachable, as klc's comment says and the review's four probes confirm.
+
+After the review's fixes (decision 6; four probes): own and verdict over the 8,068 flow jobs
+(`SH5_KEYS`): 0 fails, final flowing equal 2,436 (1,165 nonempty), 12 `?`; `stages.py fail`
+4,690 jobs, wrong 0, baseline unchanged (439); build `--exe --bparts --every 16` IR 223
+identical, exe 220 identical, differ 0; `fixedpoint.sh --quick --dumps` holds, dumps identical,
+peak 106,912 KiB (x86_64-linux), 108,516 (klausscpu-linux); `klc test klk/main.kl` 25 passed.
+The whole-corpus forms are rerun at the merge.
