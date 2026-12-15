@@ -720,30 +720,41 @@ fn shown_j(s: str) -> String {
 /// function's body's place in the text, by id (`Span { lo: 0, hi: 0 }`:
 /// none known). A function left pending has no HIR, so H1 (the sh4b4-fix's
 /// MINOR 2) asks the AST what its body holds.
-fn ast_marks(ck: *const check.Ck, n: i64, waits: *[dyn]Span, crits: *[dyn]Span, bodies: *[dyn]Span) {
+///
+/// Read from the AST right after checking, which then goes (SHM1: the
+/// passes after the checker don't hold it); `contexts` takes them.
+pub struct AstMarks {
+    waits: [dyn]Span,
+    crits: [dyn]Span,
+    /// By function id, below `g.funcs.len`.
+    bodies: [dyn]Span,
+}
+
+/// The marks, from the checked program's AST.
+pub fn ast_marks(ck: *const check.Ck) -> AstMarks {
+    var m = AstMarks { waits: [], crits: [], bodies: [] };
     for st in ck.g.tree.stmts.iter() {
         if let ast.Stmt.WaitUntil(_, sp) = *st {
-            waits.push(sp);
+            m.waits.push(sp);
         }
     }
-    for e in ck.g.tree.exprs.iter() {
-        if let ast.ExprKind.Critical(_) = e.kind {
-            crits.push(e.span);
-        }
-    }
-    for _ in 0..n {
-        bodies.push(Span { lo: 0, hi: 0 });
+    for sp in ck.g.tree.crits.iter() {
+        m.crits.push(*sp);
     }
     let nf = ck.g.funcs.len;
+    for _ in 0..nf {
+        m.bodies.push(Span { lo: 0, hi: 0 });
+    }
     for k in 0..ck.g.m.items.len {
         let ast.Item.Fn(f) = ck.g.m.items[k] else { continue };
         let Some(idp) = ck.g.func_ids.get(&f.name.name) else { continue };
         let id = *idp;
-        if id < 0 || id >= nf || id >= n || ck.g.funcs[id].span != f.name.span {
+        if id < 0 || id >= nf || ck.g.funcs[id].span != f.name.span {
             continue;
         }
-        bodies[id] = ck.g.tree.blocks[f.body].span;
+        m.bodies[id] = ck.g.tree.blocks[f.body].span;
     }
+    m
 }
 
 /// Is any of `at` inside `sp`?
@@ -764,7 +775,7 @@ fn any_within(at: []const Span, sp: Span) -> bool {
 /// or a library for C's `export fn`s). Its diagnostics go to `ck.diags`.
 /// Returns why it can't decide (a pending function its rules would need
 /// to see: the step), else empty.
-pub fn contexts(ck: *check.Ck) -> String {
+pub fn contexts(ck: *check.Ck, am: *const AstMarks) -> String {
     let nf = ck.g.funcs.len;
     // Every function's body by id (-1: pending, its reason in `pend`).
     var body: [dyn]i64 = [];
@@ -915,16 +926,16 @@ pub fn contexts(ck: *check.Ck) -> String {
     // has a `critical`. No library is exempt (the bridge tolerates the
     // four `$iter` generics only, so (b) refuses a program with a `wait
     // until` that sums inside `critical`: fail closed).
-    var wait_at: [dyn]Span = [];
-    var crit_at: [dyn]Span = [];
     var bodies: [dyn]Span = [];
-    ast_marks(ck, n, &wait_at, &crit_at, &bodies);
+    for f in 0..n {
+        bodies.push(if f < am.bodies.len { am.bodies[f] } else { Span { lo: 0, hi: 0 } });
+    }
     var waits = false;
     for f in 0..n {
         if body[f] >= 0 {
             waits = waits || facts[f].waits.len > 0;
         } else {
-            waits = waits || any_within(wait_at[..], bodies[f]);
+            waits = waits || any_within(am.waits[..], bodies[f]);
         }
     }
     var in_crit: [dyn]bool = [];
@@ -951,7 +962,7 @@ pub fn contexts(ck: *check.Ck) -> String {
         for k in 0..hs {
             used = used || in_hs[k][f];
         }
-        let crit = waits && (in_crit[f] || any_within(crit_at[..], bodies[f]));
+        let crit = waits && (in_crit[f] || any_within(am.crits[..], bodies[f]));
         if (used && (hs > 0 || waits)) || crit {
             return pend[f].clone();
         }

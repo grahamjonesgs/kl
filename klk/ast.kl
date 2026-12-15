@@ -13,6 +13,8 @@
 //! i128.
 use diag.{Span};
 use wide.{Wide};
+use collections;
+use spill;
 
 pub struct Ident {
     name: i64,
@@ -612,10 +614,172 @@ pub struct Module {
     move_names: [dyn]SpanPair,
 }
 
+/// `Exprs`' chunks: 2^16 expressions, 4 MiB (measured on klk/main.kl:
+/// with 2^13 or 2^14 the peak was 7-8 MB higher, with 2^17 2-5 MB).
+let EXPR_SHIFT: i64 = 16;
+let EXPR_CHUNK: i64 = 65536;
+let EXPR_MASK: i64 = 65535;
+
+fn imax(a: i64, b: i64) -> i64 {
+    if a > b { a } else { b }
+}
+
+fn imin(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+/// A function's body: its block and its expressions' ids, `lo..hi`;
+/// `done` once given back.
+pub struct BodyExprs {
+    block: i64,
+    lo: i64,
+    hi: i64,
+    done: bool,
+}
+
+/// The expressions' arena (SHM1, klk's memory on its own source): chunks
+/// of `EXPR_CHUNK`, so that the checker can give back each function's
+/// body once it is checked (`release`) instead of holding the whole tree
+/// with the whole HIR. A chunk goes when every body in it is given back;
+/// the expressions in it outside the bodies (constants, array lengths,
+/// defaults: ~1% of them) are kept, by id, in `kept`. Reading a given-back
+/// expression panics (`at`), as reading the freed tree after checking
+/// does (an index out of bounds), never reads stale memory.
+pub struct Exprs {
+    chunks: [dyn][dyn]Expr,
+    len: i64,
+    /// Per chunk, its expressions in bodies not given back yet.
+    live: [dyn]i64,
+    /// The outermost bodies, in the order parsed (so by `block` and by
+    /// `lo`); `sorted` false if not, and then nothing is given back.
+    bodies: [dyn]BodyExprs,
+    sorted: bool,
+    kept: collections.HashMap<i64, Expr>,
+}
+
+impl Exprs {
+    pub fn new() -> Exprs {
+        Exprs { chunks: [], len: 0, live: [], bodies: [], sorted: true, kept: collections.HashMap.new() }
+    }
+
+    pub fn push(var self, x: Expr) {
+        let c = self.len >> EXPR_SHIFT;
+        if c == self.chunks.len {
+            var v: [dyn]Expr = [];
+            v.reserve(EXPR_CHUNK);
+            self.chunks.push(v);
+            self.live.push(0);
+        }
+        self.chunks[c].push(x);
+        self.len += 1;
+    }
+
+    /// Expression `i` (a given-back one: a panic).
+    pub fn at(self, i: i64) -> Expr {
+        let c = i >> EXPR_SHIFT;
+        if self.chunks[c].len > 0 {
+            return self.chunks[c][i & EXPR_MASK];
+        }
+        match self.kept.get(&i) {
+            Some(x) => *x,
+            None => panic("klk: an expression of a function's body read after the body was checked (ast.kl `Exprs.release`)"),
+        }
+    }
+
+    pub fn set(var self, i: i64, x: Expr) {
+        self.chunks[i >> EXPR_SHIFT][i & EXPR_MASK] = x;
+    }
+
+    /// Records a function's body (the parser): block `block`, its
+    /// expressions `lo..hi`.
+    pub fn body(var self, block: i64, lo: i64, hi: i64) {
+        if hi <= lo {
+            return;
+        }
+        if self.bodies.len > 0 {
+            let last = self.bodies[self.bodies.len - 1];
+            if block <= last.block || lo < last.hi {
+                self.sorted = false;
+            }
+        }
+        self.bodies.push(BodyExprs { block: block, lo: lo, hi: hi, done: false });
+        var c = lo >> EXPR_SHIFT;
+        while c << EXPR_SHIFT < hi {
+            let a = imax(lo, c << EXPR_SHIFT);
+            let b = imin(hi, (c + 1) << EXPR_SHIFT);
+            self.live[c] += b - a;
+            c += 1;
+        }
+    }
+
+    /// The body whose block is `block`: its expressions are never read
+    /// again (the checker, once the function is checked). Each chunk all
+    /// of whose bodies are given back goes, but for what is outside them;
+    /// a chunk not yet full stays.
+    pub fn release(var self, block: i64) {
+        if !self.sorted {
+            return;
+        }
+        var lo = 0;
+        var hi = self.bodies.len;
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.bodies[mid].block < block {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo >= self.bodies.len || self.bodies[lo].block != block || self.bodies[lo].done {
+            return;
+        }
+        self.bodies[lo].done = true;
+        let b = self.bodies[lo];
+        var c = b.lo >> EXPR_SHIFT;
+        while c << EXPR_SHIFT < b.hi {
+            let x = imax(b.lo, c << EXPR_SHIFT);
+            let y = imin(b.hi, (c + 1) << EXPR_SHIFT);
+            self.live[c] -= y - x;
+            if self.live[c] == 0 && (c + 1) << EXPR_SHIFT <= self.len && self.chunks[c].len > 0 {
+                self.drop_chunk(c, lo);
+            }
+            c += 1;
+        }
+    }
+
+    /// Chunk `c` goes, keeping what is outside the bodies (`k`: a body in
+    /// it).
+    fn drop_chunk(var self, c: i64, k: i64) {
+        var k = k;
+        let c0 = c << EXPR_SHIFT;
+        let c1 = c0 + EXPR_CHUNK;
+        while k > 0 && self.bodies[k - 1].hi > c0 {
+            k -= 1;
+        }
+        var i = c0;
+        while i < c1 {
+            if k < self.bodies.len && self.bodies[k].lo <= i {
+                i = self.bodies[k].hi;
+                k += 1;
+                continue;
+            }
+            let end = if k < self.bodies.len && self.bodies[k].lo < c1 { self.bodies[k].lo } else { c1 };
+            while i < end {
+                self.kept.insert(i, self.chunks[c][i & EXPR_MASK]);
+                i += 1;
+            }
+        }
+        // (Its pages go back to the system whether or not the C library
+        // returns the block itself.)
+        spill.give_back(&self.chunks[c][0] as u64, self.chunks[c].len * size_of(Expr));
+        self.chunks[c] = [];
+    }
+}
+
 /// The arenas.
 pub struct Ast {
     ids: [dyn]i64,
-    exprs: [dyn]Expr,
+    exprs: Exprs,
     stmts: [dyn]Stmt,
     pats: [dyn]Pattern,
     types: [dyn]TypeExpr,
@@ -647,6 +811,9 @@ pub struct Ast {
     arms: [dyn]Arm,
     range_ops: [dyn]RangeOp,
     fors: [dyn]ForExpr,
+    /// The `critical` blocks' spans, in the arena's order (`note_crits`,
+    /// before the checker gives bodies back: contexts.kl `ast_marks`).
+    crits: [dyn]Span,
 }
 
 /// Adds `x` to arena `v`, giving its id.
@@ -663,7 +830,7 @@ impl Ast {
     pub fn new() -> Ast {
         Ast {
             ids: [],
-            exprs: [],
+            exprs: Exprs.new(),
             stmts: [],
             pats: [],
             types: [],
@@ -695,6 +862,19 @@ impl Ast {
             arms: [],
             range_ops: [],
             fors: [],
+            crits: [],
+        }
+    }
+
+    /// Notes where the `critical` expressions are (`crits`).
+    pub fn note_crits(var self) {
+        self.crits = [];
+        for c in 0..self.exprs.chunks.len {
+            for e in self.exprs.chunks[c].iter() {
+                if let ExprKind.Critical(_) = e.kind {
+                    self.crits.push(e.span);
+                }
+            }
         }
     }
 
@@ -711,7 +891,8 @@ impl Ast {
     }
 
     pub fn expr(var self, kind: ExprKind, span: Span) -> i64 {
-        put(&self.exprs, Expr { kind: kind, span: span })
+        self.exprs.push(Expr { kind: kind, span: span });
+        self.exprs.len - 1
     }
 
     pub fn pat(var self, kind: PatKind, span: Span) -> i64 {
@@ -954,7 +1135,7 @@ impl Ast {
 
     /// A copy of expression `e` and everything under it.
     pub fn clone_expr(var self, e: i64) -> i64 {
-        let x = self.exprs[e];
+        let x = self.exprs.at(e);
         let kind = match x.kind {
             ExprKind.AddrOf(a) => ExprKind.AddrOf(self.clone_expr(a)),
             ExprKind.Deref(a) => ExprKind.Deref(self.clone_expr(a)),
