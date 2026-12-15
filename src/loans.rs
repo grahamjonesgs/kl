@@ -720,7 +720,7 @@ impl<'a> Loans<'a> {
     /// is `H_p` itself), held child (each descends from it), or place; the
     /// part, the common start of where the returned views lie in what `p`
     /// holds (None: it returns no view, ⊤). No errors are reported.
-    pub fn classify(&mut self, src: Option<usize>) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
+    pub fn classify(&mut self, src: usize) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
         use crate::borrow::HeldClass;
         let states = self.fixpoint();
         for (b, st) in states.iter().enumerate() {
@@ -751,18 +751,18 @@ impl<'a> Loans<'a> {
     }
 
     /// One returned view's class and part (`classify`).
-    fn ret_class(&self, st: &State, v: Var, src: Option<usize>) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
+    fn ret_class(&self, st: &State, v: Var, src: usize) -> (crate::borrow::HeldClass, Option<(Vec<u32>, bool)>) {
         use crate::borrow::HeldClass;
         let ls = st.get(v);
         if ls.is_empty() {
             return (HeldClass::Copy, None);
         }
+        // (KF7: `src` is `p`, the source, and the class is judged
+        // against its entry only, never another view parameter's: the
+        // caller reads the class against that argument's held loans. An
+        // elided signature took `held_loans`' first, a HashMap's, at random.)
         let held = self.held_loans.borrow();
-        let entry = match src {
-            Some(p) => held.get(&p),
-            None => held.values().next(),
-        };
-        let Some((h, hv)) = entry else { return (HeldClass::Place, Some((Vec::new(), false))) };
+        let Some((h, hv)) = held.get(&src) else { return (HeldClass::Place, Some((Vec::new(), false))) };
         let hv = *hv;
         let mut class = HeldClass::Copy;
         for &l in ls {

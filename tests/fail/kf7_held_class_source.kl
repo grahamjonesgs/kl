@@ -1,0 +1,26 @@
+// KF7 (SH5c's built review, MAJOR 1): as tests/run/kf7_held_class_source,
+// the class judged against the source `a`'s held loans: held child, a view
+// made through what `p` holds, so writing what `p` holds (`xs`) while the
+// result lives is refused, whichever order the parameters come in.
+
+struct P<'a> { v: *[dyn]i64, at: i64 }
+struct Q<'a> { s: str }
+
+fn pick2(b: *const Q, a: *const P) -> *const i64 {
+    &a.v[a.at + b.s.len]
+}
+
+fn main() {
+    var xs: [dyn]i64 = [];
+    for i in 0..8 {
+        xs.push(i);
+    }
+    let p = P { v: &xs, at: 0 };
+    let t = format("abc");
+    let q = Q { s: t[..] };
+    let r = pick2(&q, &p);
+    xs.push(9);
+    print(*r, "\n");
+}
+
+// error: cannot append to `xs` while a read-only view of `xs` is in use
