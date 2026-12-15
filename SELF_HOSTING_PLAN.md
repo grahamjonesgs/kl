@@ -6144,3 +6144,54 @@ klk/main.kl) and the `view_items` pass.
   (sh5c_k05_made_common_facts, sh5c_k06_inexact_part_facts, sh5c_k10_leaf_fact_held_before,
   sh5c_k22_closure_readonly_pair: klk's stderr differs from klc's under the mutant). NIT 1
   (§46's T15 reason) is corrected; NIT 2 (linear scans) left for later.
+
+## 50. SH5g: LT2x and LT2w, the last of the loans' rule groups (2026-12-15)
+
+Branch `sh5g` from sh5c 0fc40db, built beside SH5d (§49, branch `sh5d`), which the design orders
+before it. SH5's design §4's SH5g row: what klk still pends on lt2x and lt2w. At sh5c that is
+`pend_of`'s lt2x (a check's `Confine`) and lt2w (a check's clamped `Borrow`), and own.rs's run,
+which pends lt2x where `active_basic`'s view-literal walk could matter (a raw-made str in a view
+literal, `lt2x_now`, no dynamic holder). The rest of the row is in klk already: `active`
+(`active_fn`), `raw_sources_of`, the `Static`/`Confine` events and the clamp flags are the
+builder's (SH5a1, graph.kl), and `Static`'s check, `static_arg`, is LT1's (§41.5 decision 11),
+SH5d's.
+
+### 50.1 Scope and approach
+
+- **klk/lt2x.kl (new):** own.rs's `active_basic` (T1–T3 without the holders' T4) over a
+  `Program`, and `confine_diag` with the loan's words (`what`), klc's borrow.rs:145.
+- **holders.kl, own.rs's run:** the view-literal walk under a dynamic holder or `active_basic`
+  (LD587), in place of the lt2x pend.
+- **loans.kl, at marked hook points only** (SH5d edits the same file):
+  - `confine` (X7, LD557): a holder used outside the allow-list holds no loan but copies of a
+    `'static` placeholder; its message names what the loan is. `Ev::Confine`'s arm in the step.
+  - LT2w's clamp (LD675, LD678): a clamped borrow's check, and a write through a loan in
+    `clamped_ro`, is a read conflicting only with writable loans (`conflicts`). The loans'
+    read-only marking (`clamped_ro`) is SH5a2's already.
+  - `pend_of` drops `Confine` and the clamped `Borrow`.
+- **The harness:** `BUILT` becomes a set of built steps (SH5g is built before SH5d/e/f);
+  `KLK_BUILD_GROUPS` gains lt2x and lt2w; klk check's `skip lt2x` (R3's test) goes, as SH5b-1's
+  `skip callonly` went.
+
+### 50.2 What depends on SH5d, and what doesn't
+
+- `confine`'s exemption, a loan that is a copy of a `'static` placeholder, needs loans.rs's
+  `placeholder`, SH5d's (sh5d has `static_placeholder`, shared with `static_arg`). Only a function
+  routed by its regions (`regions_of`) can have one. In any other function the exemption is
+  false and `confine` is checked whole. In a function with regions, a loan the exemption would
+  have to judge (a parameter's own loan, unprojected) pends **lt1** (every function with regions
+  carries the lt1 tag); every other loan is judged. At the merge with sh5d the pend becomes a
+  call of `static_placeholder`.
+- Nothing else in LT2x or LT2w reads SH5d's or SH5f's data: `confine` and the clamp read the
+  loans' state only. Where a graph also has LT1/LT1x/LT1+ events, it still pends on those first
+  (`pend_of`'s order), so SH5g's arms are judged only where SH5c's state is klc's.
+
+### 50.3 Decisions (Claude's, for Graham to review)
+
+1. **SH5g is built before SH5d, in parallel** (the coordinator's call, against the design's
+   sequential order): the ratchet takes a set of built steps, and a pend on a group whose step
+   isn't in the set passes as before.
+2. **`confine`'s placeholder case pends lt1 on sh5g alone** (50.2), never accepted unchecked.
+3. **`active_basic` is a free function beside graph.kl's `Bd.active_fn`**, not a refactor of it
+   (graph.kl is shared with SH5d); both are T1–T3 on the same walk, and the own and cfg forms
+   compare each (own-diags, the B dump's `inputs .. active`).
