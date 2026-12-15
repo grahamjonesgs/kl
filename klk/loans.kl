@@ -12,6 +12,11 @@
 //! an element assignment (`apart_elem_assign`) and a store inside a leaf
 //! (`leaf_store`, LT-S).
 //!
+//! SH5d: milestones LT1, LT1b-2 and LT1x: the regions (`placeholder`,
+//! `static_arg`, `returned_lt`, `returned_by`), the split values
+//! (`split_loans`, `seed`, `reseed`, `rec`, a narrowed part, `Records`)
+//! and a call of an xpart function (`merge`).
+//!
 //! The later milestones' parts aren't here: a graph with one of their
 //! events (or data) pends on its group (`pend_group`), and klc's answer
 //! for it isn't compared.
@@ -792,6 +797,29 @@ pub struct Loans {
     /// LT2w's `clamped_ro` (sorted): the loans a clamped borrow made
     /// read-only through a read-only loan.
     clamped_ro: [dyn]i64,
+    /// Milestone LT1b-2 (R1, LD270, SH5d): each split value's variable
+    /// whose records are seeded (a split parameter's `ParamHeld` value, or
+    /// a by-value one's `Param` value), with the declaration's type and
+    /// the placeholders.
+    seeded: [dyn]SD,
+}
+
+/// `seeded`'s entry: a split value's variable, the declaration's type,
+/// its two placeholders.
+pub struct SD {
+    v: i64,
+    ty: i64,
+    l0: i64,
+    l1: i64,
+}
+
+/// `placeholder`'s answer: the parameter's index, whether the loan is a
+/// held one, and its labels (`ok` false: not a placeholder).
+struct PH {
+    ok: bool,
+    k: i64,
+    held: bool,
+    ls: [dyn]i64,
 }
 
 /// `held_loans`' entry: a view parameter (local), its held loans, the
@@ -1010,37 +1038,22 @@ pub fn pend_group(b: *Bd) -> String {
 
 /// `pend_group` for `held_classes`' runs (`classify`, no check): only the
 /// events whose effect on the state klk doesn't port; a check's later
-/// groups (`Static`, `Confine`, a clamped access, a return's regions)
-/// aren't read there.
+/// groups (`Confine`, a clamped access) aren't read there.
 pub fn classify_pend(b: *Bd) -> String {
     pend_of(b, false)
 }
 
 fn pend_of(b: *Bd, chk: bool) -> String {
-    var lt1 = false;
-    var lt1x = false;
     var lt1p = false;
     var lt2x = false;
     var lt2w = false;
-    var ret = false;
     for bl in b.blocks.iter() {
         for ev in bl.evs.iter() {
             match *ev {
                 // (ElemAssign, Elems, Made, Valid and Part are milestone
-                // TH's, Captures J's: SH5b-2. A part read of a split value,
-                // narrowed, is LT1b-2's, and so is a split result's records,
-                // `Records`: SH5c, §48 decision 2.)
-                Ev.Part(_, _, _, _, narrow) => {
-                    if narrow.n >= 0 {
-                        lt1 = true;
-                    }
-                }
-                Ev.Records(_, _, _, _) => lt1 = true,
-                Ev.ParamPart(_, _, _) => lt1 = true,
-                Ev.Static(_, _, _) => if chk {
-                    lt1 = true;
-                },
-                Ev.Merge(_) => lt1x = true,
+                // TH's, Captures J's: SH5b-2. A narrowed Part, Records,
+                // ParamPart, Static, a split Param, a Ret's regions and
+                // Merge are LT1's, LT1b-2's and LT1x's: SH5d.)
                 Ev.Flow(x) => if !b.flows[x].store {
                     lt1p = true;
                 },
@@ -1052,25 +1065,9 @@ fn pend_of(b: *Bd, chk: bool) -> String {
                         lt2w = true;
                     }
                 }
-                Ev.Param(_, id) => {
-                    let lt = b.lty(id);
-                    if b.p.split_ty(lt).is_some() {
-                        lt1 = true;
-                    }
-                }
-                Ev.Ret(_, _) => ret = true,
                 _ => {}
             }
         }
-    }
-    if chk && ret && b.p.regions_of(b.f).is_some() {
-        lt1 = true;
-    }
-    if lt1 {
-        return format("lt1");
-    }
-    if lt1x {
-        return format("lt1x");
     }
     if lt1p {
         return format("lt1p");
@@ -1107,6 +1104,7 @@ impl Loans {
             cross: false,
             last_flow: false,
             clamped_ro: [],
+            seeded: [],
         };
         // (`with_drops`: a view struct's drop uses its loans only where it
         // drops something.)
@@ -1610,6 +1608,314 @@ impl Loans {
             }
         }
         false
+    }
+
+    // ---- milestone LT1b-2 (SH5d): the split values ----
+
+    /// `seeded.insert(v, (ty, [l0, l1]))`.
+    fn seeded_put(var self, v: i64, ty: i64, l0: i64, l1: i64) {
+        for j in 0..self.seeded.len {
+            if self.seeded[j].v == v {
+                self.seeded[j] = SD { v: v, ty: ty, l0: l0, l1: l1 };
+                return;
+            }
+        }
+        self.seeded.push(SD { v: v, ty: ty, l0: l0, l1: l1 });
+    }
+
+    /// `split_loans` (milestone LT1b-2, plan §38.30.3 R1, LD252): a split
+    /// parameter's placeholders `Root::Held(id, k)` for each lifetime `k`,
+    /// disjoint roots, each writable where a leaf of its lifetime holds a
+    /// writable view (`writes`: 0 never, 1 `holds_writable`, 2
+    /// `view_writes`). (The first is V-b1's site.)
+    fn split_loans(var self, b: *Bd, id: i64, target: i64, leaves: []const hir.Leaf, writes: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        var none: [dyn]i64 = [];
+        for k in 0..2 {
+            var write = false;
+            for j in 0..leaves.len {
+                if write || leaves[j].j != k {
+                    continue;
+                }
+                let t = self.type_at(b, target, leaves[j].path[..]);
+                if t >= 0 {
+                    if writes == 1 {
+                        write = b.p.tys.holds_writable(t);
+                    } else if writes == 2 {
+                        write = b.p.tys.view_writes(t);
+                    }
+                }
+            }
+            let site = if k == 0 { U32MAX - id } else { U32MAX - 500000 - id };
+            let path = b.paths.intern(R_HELD, id * 256 + k, none[..]);
+            out.push(self.loan(b, site, path, false, write, none[..], id));
+        }
+        out
+    }
+
+    /// A split parameter's placeholders taken (`ParamHeld` by view, `Param`
+    /// by value): `dst` holds both, its records seeded, one per lifetime.
+    fn split_param(var self, b: *Bd, st: *LState, dst: i64, ty: i64, leaves: []const hir.Leaf, ls: []const i64) -> [dyn]i64 {
+        var set: [dyn]i64 = [];
+        s_insert(&set, ls[0]);
+        s_insert(&set, ls[1]);
+        st.set(dst, set.clone());
+        self.seeded_put(dst, ty, ls[0], ls[1]);
+        var a: [dyn]i64 = [];
+        a.push(ls[0]);
+        var c: [dyn]i64 = [];
+        c.push(ls[1]);
+        self.seed(b, st, dst, ty, leaves, a[..], c[..]);
+        set
+    }
+
+    /// `reseed` (milestone LT1b-2, LD270; LT1+, LT1p-10): a split
+    /// parameter's records seeded again: leaf `k` holds its placeholder and
+    /// every other loan of the parameter's whole set.
+    fn reseed(var self, b: *Bd, st: *LState, v: i64) {
+        var j = -1;
+        for x in 0..self.seeded.len {
+            if self.seeded[x].v == v {
+                j = x;
+            }
+        }
+        if j < 0 {
+            return;
+        }
+        let ty = self.seeded[j].ty;
+        let l0 = self.seeded[j].l0;
+        let l1 = self.seeded[j].l1;
+        let Some(leaves) = b.p.split_leaves(ty) else {
+            return
+        };
+        var extra: [dyn]i64 = [];
+        let cur = st.get(v);
+        for l in cur.iter() {
+            if *l != l0 && *l != l1 {
+                extra.push(*l);
+            }
+        }
+        var a = extra.clone();
+        s_insert(&a, l0);
+        var c = extra;
+        s_insert(&c, l1);
+        self.seed(b, st, v, ty, leaves[..], a[..], c[..]);
+    }
+
+    /// `seed` (milestone LT1b-2, R1's seeding, LD257, LD273): split value
+    /// `dst`'s records: each leaf of lifetime `k` (a path of `leaves` in a
+    /// value of type `ty`) holds `per[k]` (`p0`, `p1`); each part above a
+    /// leaf the union of its children's; each other view holder of such a
+    /// part an empty entry, so that the family is complete.
+    fn seed(var self, b: *Bd, st: *LState, dst: i64, ty: i64, leaves: []const hir.Leaf, p0: []const i64, p1: []const i64) {
+        // (The entries in the order made: they go into a map.)
+        var keys: [dyn][dyn]i64 = [];
+        var vals: [dyn][dyn]i64 = [];
+        var none: [dyn]i64 = [];
+        seed_add(&keys, &vals, none[..], none[..]);
+        for j in 0..leaves.len {
+            let per = if leaves[j].j == 0 { p0 } else { p1 };
+            let p = leaves[j].path.clone();
+            for n in 0..p.len + 1 {
+                // (A variant's first step isn't a holder: `[VARIANT | v, k]`.)
+                if n > 0 && p[n - 1] & hir.VARIANT != 0 {
+                    continue;
+                }
+                seed_add(&keys, &vals, p[0..n], per);
+            }
+        }
+        let nk = keys.len;
+        for x in 0..nk {
+            let q = keys[x].clone();
+            var leaf = false;
+            for j in 0..leaves.len {
+                if p_cmp(leaves[j].path[..], q[..]) == 0 {
+                    leaf = true;
+                }
+            }
+            if leaf {
+                continue;
+            }
+            let t = self.type_at(b, ty, q[..]);
+            if t < 0 || !b.p.tys.tuple_like(t) {
+                continue;
+            }
+            match b.ty(t) {
+                Type.Struct(sid) => {
+                    let nf = b.p.tys.structs[sid].fields.len;
+                    for c in 0..nf {
+                        let ft = b.p.tys.structs[sid].fields[c].ty;
+                        var cp = q.clone();
+                        cp.push(c);
+                        if b.p.tys.view_like(ft) && seed_find(&keys, cp[..]) < 0 {
+                            seed_add(&keys, &vals, cp[..], none[..]);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for x in 0..keys.len {
+            let h = self.hd(dst, keys[x][..]);
+            st.el_put(h, vals[x].clone());
+        }
+    }
+
+    /// `rec` (milestone LT1b-2, R2): the records of `s` at the path `q`:
+    /// the entry at its longest prefix that has one, or all of `s`'s loans.
+    fn rec(self, st: *const LState, s: i64, q: []const i64) -> [dyn]i64 {
+        var n = q.len;
+        while n >= 0 {
+            let h = self.hd_get(s, q[0..n]);
+            if h >= 0 {
+                let k = st.el_at(h);
+                if k >= 0 {
+                    return st.eloans[k].ls.clone();
+                }
+            }
+            n -= 1;
+        }
+        st.get(s)
+    }
+
+    /// LT1b-2's transfer of a narrowed part read (plan §38.30.3 R2, LD269)
+    /// and a call's split result's records (R3), after `parts_step`.
+    fn split_step(var self, b: *Bd, st: *LState, k: i64, i: i64) {
+        let ev = b.blocks[k].evs[i];
+        match ev {
+            // A part read of a split value, of one lifetime: its loans
+            // narrowed to the records of that lifetime's leaves in what
+            // TH's transfer read (after its redirect), its own entries with
+            // them.
+            Ev.Part(dst, src, _, _, narrow) => {
+                if narrow.n < 0 {
+                    return;
+                }
+                var s = src;
+                let key = ev_key(k, i);
+                if let Some(x) = self.th_direct.get(&key) {
+                    s = *x;
+                }
+                var keep: [dyn]i64 = [];
+                let ps = lists(b, narrow);
+                for q in ps.iter() {
+                    let r = self.rec(st, s, (*q)[..]);
+                    keep = s_union(keep[..], r[..]);
+                }
+                let cur = st.get(dst);
+                var new: [dyn]i64 = [];
+                for l in cur.iter() {
+                    if s_has(keep[..], *l) {
+                        new.push(*l);
+                    }
+                }
+                st.set(dst, new.clone());
+                for e in 0..st.eloans.len {
+                    if self.hv(st.eloans[e].h) != dst {
+                        continue;
+                    }
+                    var ls: [dyn]i64 = [];
+                    for l in st.eloans[e].ls.iter() {
+                        if s_has(new[..], *l) {
+                            ls.push(*l);
+                        }
+                    }
+                    st.eloans[e].ls = ls;
+                }
+            }
+            // (A call's result of a split type: its records per lifetime.)
+            Ev.Records(dst, ty, p0, p1) => {
+                if let Some(leaves) = b.p.split_leaves(ty) {
+                    let a = st.get(p0);
+                    let c = st.get(p1);
+                    self.seed(b, st, dst, ty, leaves[..], a[..], c[..]);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ---- milestone LT1x (SH5d): a call of an xpart function ----
+
+    /// `merge` (milestone LT1x, plan §38.28, R4, LD150): after a call of an
+    /// xpart function, every per-path record about what it was lent is
+    /// forgotten. The lent closure Λ is the lent variables' loans, closed
+    /// through the locals its loans are rooted at (each such local is
+    /// marked, its loans join Λ); forgotten are the marked locals' records
+    /// and those of every variable holding a loan that meets Λ (in it,
+    /// below one of it, or above one). A split parameter's records are
+    /// seeded again (LD270).
+    fn merge(var self, b: *Bd, st: *LState, lent: VL) {
+        var lam: [dyn]i64 = [];
+        let xs = b.list(lent);
+        for v in xs.iter() {
+            let ls = st.get(*v);
+            lam = s_union(lam[..], ls[..]);
+        }
+        var marked: [dyn]i64 = [];
+        loop {
+            var more: [dyn]i64 = [];
+            for l in lam.iter() {
+                let path = self.loans[*l].path;
+                if b.paths.recs[path].rk != R_LOCAL {
+                    continue;
+                }
+                let id = b.paths.recs[path].rid;
+                if id < 0 || id >= b.local_var.len {
+                    continue;
+                }
+                let v = b.local_var[id];
+                if v >= 0 && s_insert(&marked, v) {
+                    let ls = st.get(v);
+                    for x in ls.iter() {
+                        if !s_has(lam[..], *x) {
+                            s_insert(&more, *x);
+                        }
+                    }
+                }
+            }
+            if more.len == 0 {
+                break;
+            }
+            lam = s_union(lam[..], more[..]);
+        }
+        // (A loan meets Λ: it is in Λ, or an ancestor of one in Λ, or one of
+        // its own ancestors is in Λ.)
+        var above: [dyn]i64 = [];
+        for l in lam.iter() {
+            let a = self.ancestors_of(*l);
+            above = s_union(above[..], a[..]);
+        }
+        var gone = marked;
+        var nv = st.vars.len;
+        for j in 0..nv {
+            let v = st.vars[j].v;
+            let ls = st.vars[j].ls.clone();
+            var meets = false;
+            for l in ls.iter() {
+                if meets {
+                    break;
+                }
+                if s_has(above[..], *l) {
+                    meets = true;
+                    break;
+                }
+                let a = self.ancestors_of(*l);
+                for x in a.iter() {
+                    if s_has(lam[..], *x) {
+                        meets = true;
+                    }
+                }
+            }
+            if meets {
+                s_insert(&gone, v);
+            }
+        }
+        var none: [dyn]i64 = [];
+        for v in gone.iter() {
+            self.kill_holders(st, *v, true, none[..]);
+            self.reseed(b, st, *v);
+        }
     }
 
     /// Where the views of the variable set at event `i` of block `k` lie
@@ -2573,8 +2879,325 @@ impl Loans {
         }
     }
 
-    /// `returned` (no regions: milestone LT1's are pended).
+    // ---- milestone LT1 (SH5d): the regions ----
+
+    /// `placeholder` (milestone LT1, plan §38.5.1; LT1b-2, R4): the
+    /// lifetimes of a parameter's placeholder loan `l` by `regions_of`: its
+    /// parameter's index, whether it is a held one, and its labels: the
+    /// parameter's own or held set, or, for a split parameter's `Held(p,
+    /// k)`, the one label of its lifetime `k`; `ok` false for any other loan.
+    fn placeholder(self, b: *Bd, l: i64) -> PH {
+        let none = PH { ok: false, k: -1, held: false, ls: [] };
+        let p = self.loans[l].param;
+        if p < 0 {
+            return none;
+        }
+        let k = self.param_index(b, p);
+        if k < 0 {
+            return none;
+        }
+        let path = self.loans[l].path;
+        let rk = b.paths.recs[path].rk;
+        let rid = b.paths.recs[path].rid;
+        if rk == R_PARAM {
+            let Some(r) = b.p.regions_of(b.f) else {
+                return none
+            };
+            if k >= r.own.len {
+                return none;
+            }
+            return PH { ok: true, k: k, held: false, ls: r.own[k].clone() };
+        }
+        if rk != R_HELD {
+            return none;
+        }
+        let q = rid / 256;
+        let j = rid % 256;
+        // (`split_ty` of the parameter's type: -1 none, 0 by value, 1 by
+        // view.)
+        var sh = -1;
+        if let Some(sp) = b.p.split_ty(b.lty(q)) {
+            sh = if sp.by_view { 1 } else { 0 };
+        }
+        let Some(r) = b.p.regions_of(b.f) else {
+            return none
+        };
+        var rs = false;
+        var rheld = false;
+        var ra = -1;
+        var rb = -1;
+        if k < r.split.len {
+            if let Some(s) = r.split[k] {
+                rs = true;
+                rheld = s.held;
+                ra = s.a;
+                rb = s.b;
+            }
+        }
+        if sh >= 0 && rs && rheld == (sh == 1) {
+            var ls: [dyn]i64 = [];
+            ls.push(if j == 0 { ra } else { rb });
+            return PH { ok: true, k: k, held: true, ls: ls };
+        }
+        if sh == 0 {
+            // (A by-value parameter split by its type but not by its
+            // signature: its own lifetimes, whole.)
+            if k >= r.own.len {
+                return none;
+            }
+            return PH { ok: true, k: k, held: true, ls: r.own[k].clone() };
+        }
+        if k >= r.held.len {
+            return none;
+        }
+        PH { ok: true, k: k, held: true, ls: r.held[k].clone() }
+    }
+
+    /// Is loan `l` a copy of a `'static` placeholder (`static_arg`'s and
+    /// `confine`'s test)?
+    fn static_placeholder(self, b: *Bd, l: i64) -> bool {
+        let path = self.loans[l].path;
+        let rk = b.paths.recs[path].rk;
+        if self.loans[l].param < 0 || (rk != R_PARAM && rk != R_HELD) || b.paths.recs[path].proj.len > 0 {
+            return false;
+        }
+        let ph = self.placeholder(b, l);
+        if !ph.ok || ph.ls.len == 0 {
+            return false;
+        }
+        let Some(r) = b.p.regions_of(b.f) else {
+            return false
+        };
+        for x in ph.ls.iter() {
+            if !r.outlives(*x, hir.STATIC) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `static_arg` (LD31, milestone LT1, plan §38.5.1): a value given at a
+    /// `'static` position holds no loan but a copy of a `'static`
+    /// placeholder (a view made through one, a child, is no copy: it views
+    /// a part the caller may change).
+    fn static_arg(var self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
+        let ls = st.get(v);
+        for l in ls.iter() {
+            let l = *l;
+            if self.static_placeholder(b, l) {
+                continue;
+            }
+            let what = path_text(b, self.loans[l].path);
+            let site = self.site_span(b, l);
+            var d = Diag.error(span, format(head, ", but this holds a view of `", what, "`, which may not live that long"));
+            if !(same_span(site, span) || site.hi <= site.lo) {
+                d = d.note(Some(site), format("the view is taken here"));
+            }
+            d = d.note(None, format("a `'static` position takes only views of what lives as long as the program (string literals, constants, a `'static` parameter's views)"));
+            errs.push(Found { d: d, l: l, prio: 5 });
+            return;
+        }
+    }
+
+    /// `returned_lt` (milestone LT1, plan §38.5.1, LD113): in a function
+    /// routed by its lifetimes, every loan a returned view holds is made
+    /// through a parameter's placeholder whose lifetimes all outlive the
+    /// result's, or none. Milestone LT1b-2 (R4, LD258, LD273): a split
+    /// result's, per lifetime: the loans its leaves of lifetime `j` hold
+    /// (by its records) against that lifetime's label, and any loan in no
+    /// leaf's record against every label.
+    fn returned_lt(var self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
+        var all: [dyn]i64 = [];
+        var labels = false;
+        var rl: [dyn]i64 = [];
+        var split = false;
+        if let Some(r) = b.p.regions_of(b.f) {
+            if r.ret_kind == hir.RET_LABELS {
+                labels = true;
+                all = r.ret_labels.clone();
+            }
+            if let Some(rs) = r.ret_split {
+                split = true;
+                rl.push(rs.a);
+                rl.push(rs.b);
+            }
+        }
+        let cur = st.get(v);
+        if split && labels {
+            let ret = b.p.funcs[b.f].ret;
+            if let Some(leaves) = b.p.split_leaves(ret) {
+                var seen: [dyn]i64 = [];
+                for j in 0..2 {
+                    var set: [dyn]i64 = [];
+                    for x in 0..leaves.len {
+                        if leaves[x].j == j {
+                            let r = self.rec(st, v, leaves[x].path[..]);
+                            set = s_union(set[..], r[..]);
+                        }
+                    }
+                    var mine: [dyn]i64 = [];
+                    for l in set.iter() {
+                        if s_has(cur[..], *l) {
+                            mine.push(*l);
+                        }
+                    }
+                    seen = s_union(seen[..], mine[..]);
+                    var one: [dyn]i64 = [];
+                    one.push(rl[j]);
+                    if self.returned_by(b, mine[..], one[..], span, errs) {
+                        return;
+                    }
+                }
+                var rest: [dyn]i64 = [];
+                for l in cur.iter() {
+                    if !s_has(seen[..], *l) {
+                        rest.push(*l);
+                    }
+                }
+                self.returned_by(b, rest[..], all[..], span, errs);
+                return;
+            }
+        }
+        self.returned_by(b, cur[..], all[..], span, errs);
+    }
+
+    /// The labels `ls` as a message shows them: "`'a` and `'b`".
+    fn shown_lts(self, b: *Bd, ls: []const i64) -> String {
+        var out: String = [];
+        let Some(r) = b.p.regions_of(b.f) else {
+            return out
+        };
+        for j in 0..ls.len {
+            if j > 0 {
+                append(&out, " and ");
+            }
+            append(&out, "`", r.show(ls[j]), "`");
+        }
+        out
+    }
+
+    /// `returned_by`: `returned_lt`'s check of the loans `ls` (sorted) at
+    /// the result's lifetimes `rl`; whether it told an error.
+    fn returned_by(var self, b: *Bd, ls: []const i64, rl: []const i64, span: Span, errs: *[dyn]Found) -> bool {
+        let f = b.f;
+        let fname = b.p.msg_name(f);
+        for l in ls {
+            var anc: [dyn]i64 = [];
+            self.ancestors(l, &anc);
+            // (The last placeholder found wrong before the first right one,
+            // klc's `any`.)
+            var ok = false;
+            var wrong = PH { ok: false, k: -1, held: false, ls: [] };
+            var wa = -1;
+            for a in anc.iter() {
+                let ph = self.placeholder(b, *a);
+                if !ph.ok {
+                    continue;
+                }
+                var lives = false;
+                if let Some(r) = b.p.regions_of(f) {
+                    lives = r.lives_for(ph.k, ph.ls[..], rl);
+                }
+                if lives {
+                    ok = true;
+                    break;
+                }
+                wrong = ph;
+                wa = *a;
+            }
+            if ok {
+                continue;
+            }
+            let site = self.site_span(b, l);
+            var d = Diag.error(span, format(""));
+            if wrong.ok {
+                let p = b.p.funcs[f].locals[b.p.funcs[f].params[wrong.k]].name.clone();
+                var what: String = [];
+                let pa = self.loans[wa].path;
+                var split_held = false;
+                if wrong.held && b.paths.recs[pa].rk == R_HELD {
+                    let id = b.paths.recs[pa].rid / 256;
+                    var rsplit = false;
+                    if let Some(r) = b.p.regions_of(f) {
+                        rsplit = wrong.k < r.split.len && r.split[wrong.k].is_some();
+                    }
+                    split_held = rsplit && b.p.split_ty(b.lty(id)).is_some();
+                }
+                if split_held {
+                    // (All the lifetime's parts: the placeholder stands for
+                    // them all, N5.)
+                    let t = path_text(b, pa);
+                    what = if text.find(t[..], "{").is_some() { format("one of `", t, "`") } else { format("`", t, "`") };
+                } else if wrong.held {
+                    what = format("what `", p, "` holds");
+                } else {
+                    what = format("what `", p, "` views");
+                }
+                let lts = self.shown_lts(b, wrong.ls[..]);
+                var e6 = -1;
+                if let Some(r) = b.p.regions_of(f) {
+                    if r.ret_kind == hir.RET_E6 {
+                        e6 = r.ret_pending;
+                    }
+                }
+                if e6 >= 0 {
+                    let qn = b.p.funcs[f].locals[b.p.funcs[f].params[e6]].name.clone();
+                    d = Diag.error(span, format("`", fname, "` returns a view of ", what, ", but its result's elided lifetime is `", qn, "`'s"))
+                        .note(None, format("with no lifetime written in the result, it views what `", qn, "` views or holds (the receiver's, when there are several candidates)"))
+                        .help(format("name the lifetime the result lives for, on `", p, "` and the result: `fn f<'b>(.., ", p, ": ..<'b>) -> ..<'b>`"));
+                } else {
+                    d = Diag.error(span, format("`", fname, "` returns a view of ", what, ", which lives for ", lts, ", but its result lives for ", self.shown_lts(b, rl)))
+                        .note(None, format("the caller takes the result to view only what the parameters of the result's lifetime view (or what outlives it)"))
+                        .help(format("give `", p, "` the result's lifetime, or declare that its lifetime outlives the result's (`'b: 'a`)"));
+                }
+            } else {
+                let p = self.loans[l].path;
+                let rk = b.paths.recs[p].rk;
+                let id = b.paths.recs[p].rid;
+                var what: String = [];
+                var gone = false;
+                if rk == R_LOCAL {
+                    let ln = b.p.funcs[f].locals[id].name.clone();
+                    if b.p.funcs[f].locals[id].param {
+                        what = format("`", ln, "`, a parameter passed by value (the function's own copy)");
+                    } else {
+                        what = format("`", ln, "`, a local variable");
+                    }
+                    gone = true;
+                } else if rk == R_TEMP {
+                    what = format("a temporary value");
+                    gone = true;
+                } else if rk == R_GLOBAL {
+                    what = format("the top-level variable `", hir.shown(b.p.globals[id].name[..]), "`");
+                } else if rk == R_PARAM {
+                    what = format("what `", b.p.funcs[f].locals[id].name, "` views");
+                } else {
+                    what = format("what `", b.p.funcs[f].locals[id / 256].name, "` holds");
+                }
+                let msg = if gone {
+                    format("`", fname, "` returns a view of ", what, ", which is gone when `", fname, "` returns")
+                } else {
+                    format("`", fname, "` returns a view of ", what, ", but its result lives for ", self.shown_lts(b, rl))
+                };
+                d = Diag.error(span, msg).note(None, format("a returned view must view what a parameter of the result's lifetime views; return a value instead (a copy, an owner, or an index)"));
+            }
+            if !(same_span(site, span) || site.hi <= site.lo) {
+                d = d.note(Some(site), format("the view is taken here"));
+            }
+            errs.push(Found { d: d, l: l, prio: 5 });
+            return true;
+        }
+        false
+    }
+
+    /// `returned`: the one-input rule in the body: a returned view must
+    /// view what the view parameter views (or be static); in a function
+    /// routed by its lifetimes, `returned_lt`.
     fn returned(var self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
+        if b.p.regions_of(b.f).is_some() {
+            self.returned_lt(b, st, v, span, errs);
+            return;
+        }
         let f = b.f;
         let src = b.p.sources_of(f);
         var views: [dyn]i64 = [];
@@ -3143,6 +3766,9 @@ impl Loans {
             }
         }
         self.parts_step(b, st, k, i);
+        // (Milestone LT1b-2, SH5d: a narrowed part read, a split result's
+        // records.)
+        self.split_step(b, st, k, i);
         match ev {
             Ev.Borrow(dst, site, pl, span, _, fl) => {
                 let write = fl & BF_WRITE != 0;
@@ -3204,8 +3830,7 @@ impl Loans {
             // What the view struct a view parameter points to holds
             // (milestone V-b, plan §37.4.2): `H_p`, writable when the
             // parameter is and the struct holds a writable view (VB52,
-            // VB59); a parameter's loan, the caller lent it. (A split view
-            // parameter's, LT1b-2's, pends lt1: its `Param`, `pend_group`.)
+            // VB59); a parameter's loan, the caller lent it.
             Ev.ParamHeld(dst, id, field) => {
                 var pt = b.lty(id);
                 if field >= 0 {
@@ -3223,10 +3848,22 @@ impl Loans {
                     }
                     _ => {}
                 }
+                // (Milestone LT1b-2, R1, LD252: a split view parameter's
+                // placeholders, one per lifetime, each writable where its
+                // lifetime's leaves hold a writable view; its records
+                // seeded.)
                 if field < 0 {
                     if let Some(sp) = b.p.split_ty(pt) {
                         if sp.by_view {
-                            self.pend = format("lt1");
+                            var mutv = false;
+                            match b.ty(pt) {
+                                Type.Ptr(_, View.Mut) => mutv = true,
+                                _ => {}
+                            }
+                            let ls = self.split_loans(b, id, sp.ty, sp.leaves[..], if mutv { 1 } else { 0 });
+                            let set = self.split_param(b, st, dst, sp.ty, sp.leaves[..], ls[..]);
+                            self.held_put(id, set, vid_at(k, i));
+                            return;
                         }
                     }
                 }
@@ -3271,10 +3908,41 @@ impl Loans {
                 }
             }
             Ev.Param(dst, id) => {
+                // (Milestone LT1b-2, R1: a split by-value parameter's
+                // placeholders, one per lifetime, in place of its own loan:
+                // what a by-value struct holds is what its views view.)
+                if let Some(sp) = b.p.split_ty(b.lty(id)) {
+                    if !sp.by_view {
+                        let ls = self.split_loans(b, id, sp.ty, sp.leaves[..], 2);
+                        self.split_param(b, st, dst, sp.ty, sp.leaves[..], ls[..]);
+                        return;
+                    }
+                }
                 let write = b.p.tys.view_writes(b.lty(id));
                 var none: [dyn]i64 = [];
                 let p = b.paths.root(R_PARAM, id);
                 let l = self.loan(b, U32MAX - id, p, false, write, none[..], id);
+                var ls: [dyn]i64 = [];
+                ls.push(l);
+                st.set(dst, ls);
+            }
+            // A view closure's capture (milestone J): what that capture
+            // views, a part of what the receiver's views point to.
+            Ev.ParamPart(dst, id, fk) => {
+                var write = false;
+                match b.ty(b.lty(id)) {
+                    Type.Struct(cid) => {
+                        if fk < b.p.tys.structs[cid].fields.len {
+                            write = b.p.tys.view_writes(b.p.tys.structs[cid].fields[fk].ty);
+                        }
+                    }
+                    _ => {}
+                }
+                var proj: [dyn]i64 = [];
+                proj.push(graph.p_field(fk));
+                let path = b.paths.intern(R_PARAM, id, proj[..]);
+                var none: [dyn]i64 = [];
+                let l = self.loan(b, U32MAX - 1000000 - id * 1024 - fk, path, false, write, none[..], id);
                 var ls: [dyn]i64 = [];
                 ls.push(l);
                 st.set(dst, ls);
@@ -3399,11 +4067,18 @@ impl Loans {
                     self.returned(b, st, v, span, errs);
                 }
             }
+            Ev.Static(v, span, head) => {
+                if chk {
+                    let hs = b.strs[head].clone();
+                    self.static_arg(b, st, v, span, hs[..], errs);
+                }
+            }
             Ev.Args(args, span) => {
                 if chk {
                     self.apart(b, st, args, span, errs);
                 }
             }
+            Ev.Merge(lent) => self.merge(b, st, lent),
             Ev.Apart(a, c, span) => {
                 if chk {
                     self.apart_swap(b, st, a, c, span, errs);
@@ -4261,6 +4936,27 @@ fn cat(a: []const i64, c: []const i64) -> [dyn]i64 {
 /// `b * 2^24 + i`, an event's key.
 fn ev_key(bk: i64, i: i64) -> i64 {
     bk * 16777216 + i
+}
+
+/// `seed`'s entries: `ls` (sorted) joins the entry at path `p`.
+fn seed_add(keys: *[dyn][dyn]i64, vals: *[dyn][dyn]i64, p: []const i64, ls: []const i64) {
+    let k = seed_find(keys, p);
+    if k >= 0 {
+        vals[k] = s_union(vals[k][..], ls);
+    } else {
+        keys.push(to_dyn(p));
+        vals.push(to_dyn(ls));
+    }
+}
+
+/// The index of path `p` among `keys`, -1.
+fn seed_find(keys: *const [dyn][dyn]i64, p: []const i64) -> i64 {
+    for k in 0..keys.len {
+        if p_cmp(keys[k][..], p) == 0 {
+            return k;
+        }
+    }
+    -1
 }
 
 /// A list of lists in the graph's pool (`vll`).
