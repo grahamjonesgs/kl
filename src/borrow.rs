@@ -775,8 +775,8 @@ pub fn held_classes(prog: &Program) -> Classes {
         let (c, p) = prog.with_f8(i, || {
             let cfg = Builder::build(prog, i, &classes, &BTreeSet::new(), &BTreeSet::new());
             crate::dump_hir::sh5::cfg(prog, i, &cfg, &BTreeSet::new(), &BTreeSet::new());
-            // (A signature routed by its lifetimes: its source's held loan.)
-            let k = prog.regions_of(f).and_then(|_| prog.sources_of(f).first().map(|&k| f.params[k]));
+            // (Its one source's held loan, E6/VB28, regions or not: KF7.)
+            let k = f.params[prog.sources_of(f)[0]];
             crate::loans::Loans::new(prog, f, &cfg).classify(k)
         });
         let old = classes[&i].clone();
