@@ -1,0 +1,23 @@
+// SH5c (plan §48; the SH5b-2 review's MINOR 1, mutant K06): an inexact Part
+// (a held result whose class is `[0]`, inexact: `inner` makes a new `Pr` of
+// the held one's views) gets no facts from the holders below its path, so
+// `p.x` and `p.y` aren't known apart and the tuple is refused, as klc does.
+// A klk that gives an inexact part its sub-holders' facts accepts it.
+
+struct Pr<'a> { x: *[dyn]i64, y: *[dyn]i64 }
+struct S<'a> { a: Pr, n: i64 }
+fn inner(s: *S) -> Pr { Pr { x: s.a.x, y: s.a.y } }
+fn g(s: *S) -> i64 {
+    let p = inner(s);
+    let t = (p.x, p.y);
+    t.0.push(9);
+    t.1[0]
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var a2: [dyn]i64 = []; a2.push(1);
+    var s = S { a: Pr { x: &a, y: &a2 }, n: 0 };
+    print(g(&s), "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

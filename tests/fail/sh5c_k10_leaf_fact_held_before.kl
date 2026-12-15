@@ -1,0 +1,24 @@
+// SH5c (plan §48; the SH5b-2 review's MINOR 1, mutant K10): inside a leaf
+// (`h.v`, LD77) a fact survives an element's store only where it held
+// before. `h.v` holds a view of `s.b` (as `h.r` does), so after pushing
+// `s.a` (apart from `h.r`) the fact (h.v, h.r) still doesn't hold, and the
+// tuple `(h.v[0], h.r)` is refused, as klc does. A klk that keeps the fact
+// without its having held before accepts the tuple.
+
+struct S<'a> { a: *[dyn]i64, b: *[dyn]i64 }
+struct H<'a> { v: [dyn]*[dyn]i64, r: *const i64 }
+fn g(s: S) -> i64 {
+    var h = H { v: [], r: &s.b[0] };
+    h.v.push(s.b);
+    h.v.push(s.a);
+    let t = (h.v[0], h.r);
+    t.0.push(9);
+    *t.1
+}
+fn main() {
+    var a: [dyn]i64 = []; a.push(1);
+    var b: [dyn]i64 = []; b.push(2);
+    print(g(S { a: &a, b: &b }), "\n");
+}
+
+// error: this would give `h` two views of what `s` views, and one of them is writable
