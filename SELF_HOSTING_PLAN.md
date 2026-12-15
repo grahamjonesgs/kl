@@ -6300,3 +6300,44 @@ f8walk sh5-lt1p` (where the front end left the program incomplete).
 - **Tests:** `flow_case`'s arms (b)–(f), especially (d) (the SH5c review's MINOR 2, mutant
   R11), by tests/fail and tests/run probes that reach each arm now that the flow it accepts is
   applied.
+
+### 51.2 What depends on SH5d, and what doesn't
+
+- **Independent, ported:** `flow` and its refusals (the labels are SH5c's), T6's notes, the flow
+  passes, F6's gates. A call's `Flow` (pass 1's `own_flow` calls, LT2u's instances given their
+  own regions, included) and a store's are judged wherever the graph pends on nothing else.
+- **Read of SH5d's, copied:** `merge`, as `flow_merge` (51.1); `reseed` is a no-op here.
+  `direct_callees` and `referenced` (klk/flow.kl) are copies of sh5d's ownstage.kl ones.
+- **Left to SH5d, pending lt1/lt1x, never accepted:** where klc runs pass 2 (an accepted cross
+  store, a pending graph with a `HeldWrite`) the borrow pass pends whole on lt1x as before;
+  where a function pends (on lt1 mostly: a returned view of a function routed by its regions, a
+  split value) and its graph has a `Flow`, its `flows` is unknown: R2's whole pend on its group
+  where it is referenced (51.1), its own item otherwise. So flow_case's (e) (a parameter root
+  in a closure or a trait's method) is judged only where the function doesn't pend: the closure
+  probes pend lt1 (their enclosing function is routed by its regions), and lt1p_c01's trait
+  method decides it.
+
+### 51.3 Decisions (Claude's, for Graham to review)
+
+1. **`merge` copied, not shared** (`flow_merge`): sh5d has `merge` in loans.kl; the copy keeps
+   the two branches apart until the merge, where it becomes a call of `merge` (with `reseed`).
+2. **R2 for `flows` as SH5d's for `cross`:** whole pend on the root's group where the root is
+   referenced; unreferenced, klk's `final-flowing` line marks it `?` and the verdict form leaves
+   it out (12 jobs in the corpus: closures called by a library adapter, split parameters).
+3. **The verdict form compares the final flowing set** (`final-flowing`, by the functions'
+   extents), not only the diagnostics it decides.
+4. **f8walk's pend moves to `front`** where the front end left the program incomplete, and
+   isn't printed after a front-end refusal (klc returns before hook B and doesn't run it).
+5. **No `klc test` unit test of the flow passes:** R2's tests are the probes (tests/fail
+   sh5f2_f17, a caller of an unknown flowing function) and the verdict form's final set.
+
+### 51.4 As built
+
+- **Kl:** loans.kl +454/−14 (the flow section: `flow`, `flowed_put`/`flowed_at`, `flowed_diag`,
+  `flow_merge`, `flow_holds`; the step's `Flow` arm, `pend_of`, `run`'s T6 hook, two fields);
+  klk/flow.kl 125 (`direct_callees`, `referenced`, `flowing_gates`, `flowing_value`);
+  ownstage.kl +202/−47 (`run_checked` per function, `FnRun`/`check_run` as sh5d's, `flows` from
+  `check_with_xf`, `flow_passes`, `held_value_gates`' flowing part); pipeline.kl +21/−2
+  (`final-flowing`, f8walk's pend). About 780 Kl lines.
+- **The harness:** `ALSO_BUILT = {'SH5g', 'SH5f'}`; `KLK_BUILD_GROUPS` gains lt1p (per
+  diagnostic); the verdict form compares `final-flowing` with klc's `final .. flowing`.
