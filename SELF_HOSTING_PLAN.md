@@ -7181,3 +7181,66 @@ UNSOUND, diag equal 483).
 | E16 | `pat_modes`: a `take` binding counted as by address | **survives, equivalent**: every place `r9_root` finds is reached through a view, and the checker binds a match through a view by `View`/`Address`, never `Take` (probe p/e16, `match **x { Some(s) => .. }`, refused alike); and E16 could only over-refuse |
 
 13 of 16 killed (E06 by a new probe; E08 also by one). No survivor lets `klk build --trust` build what klc refuses.
+
+## 55. SH5h-2: nothing pends anywhere (2026-12-15)
+
+Branch `sh5h2` from main bc775e0. SH5h proper is split: SH5h-2 (this) closes what pends after
+SH5e (§53.5, §54.5); SH5h-3 removes `--trust` and E2 and runs the fresh final verification
+(the design's §2.5.5). Three pends are left, all in or after mono:
+
+### 55.1 What remains, and klc's code for it
+
+1. **own.rs's run on lt2u (the verdict form's "diag pending lt2u", 234).** These are klc's
+   diagnostics in mono's LT2u passes (`recursive_views_inst`, `backstop`, `unaccounted`,
+   `check_instances`, `mixed_inst`, mono.rs 168–233), which `klk check` pends whole
+   (pipeline.kl `SH5_PASS_PENDS`) because it stops at hook B. Every pass is ported (SH5h-1),
+   and own.rs's run on an instance (lt2u.rs 1103, `own::check_funcs`; holders.kl `own_run`,
+   SH5a2) can't pend any more: since SH5g ported LT2x's `active_basic` it returns no group.
+   So (1) closes with (3); instcheck.kl keeps `own_run`'s group as the trust-path hook.
+2. **The instance check's flow passes (lt1p, 27 mono jobs; §53.2 decision 2).** borrow.rs
+   `check_funcs` (225–256) seeds `check_with` with `LAST_FLOWING` and every instance whose
+   template flows (LD522): pass 1 with no flowing set, pass 2 with the growing one, then
+   (any seed or found) F3's flow passes over the instances' direct callers of a fresh flowing
+   function (a whole program's one too), and F6's `flowing_gates` on the instances' bodies.
+   Ported by reusing SH5f-2's `flow_passes` (ownstage.kl, made `pub`) in `own_borrow`, which
+   keeps `FnRun`s and drops' plans as `run_checked` does. The seed's `flowing` becomes the
+   set (`klk build`: `run_checked`'s; `klk stage mono --xpart`: klc's `final .. flowing [..]`
+   ids). Gone with it: the pends on a flowing seed, on an instance found to flow, and on an F8
+   program (`p.f8`: F8's records and `with_f8` are klk's since SH5f1, the instances' through
+   their templates, `f8_fn`). Left as trust-path hooks, unreachable today (nothing pends at
+   the loans or the builder, §53.2 decision 1): R2 for an instance whose run pended with a
+   `Flow` (`flow_passes`' `unk`) and for a `HeldWrite` (`whole_x`), and `!seed.given`.
+3. **`klk check` stops at hook B (sh3, 489).** It runs on to hook D as `klk build` does (and
+   klc's `check::check`): the drops' plans applied, `mono.run_seeded` (not trusted: a pend
+   stops the instance check, §47.2) with `run_checked`'s xpart and flowing sets, then
+   contexts.kl's `handler_checks`. Lowering isn't run (klc's fails only on its own bugs).
+
+### 55.2 `klk check` after this step
+
+- **Order:** one list as klc's: the front end's, the walks', own, borrow, the gates,
+  `view_items`, `hidden_names`, then mono's (its passes' ranges) and the handlers'.
+- **Exit:** 1 if any error; else 3 if anything pends (the front end, a `run_checked` pend, the
+  builder's `PEND_WHY`, mono's `pending`, the instance check's `pending-item`/`pending-pass`),
+  with `klk check: pending STAGE REASON (N)` lines; else **0**, the warnings printed as klc
+  prints them. The "not judged: SH5" message goes.
+- **`--diag-keys`:** mono's diagnostics keyed `mono`, its five passes or `late` (after
+  `mixed_inst`'s range, klc's `late` from mono's end); `verdict accept` on exit 0. Where
+  mono isn't reached for a pend, mono's passes (and `late`) are printed pending on that pend's
+  reason; where the instance check pends, it, `mixed_inst` and `late` pend on its group. After
+  a refusal before hook C nothing is printed for them (klc returns there too).
+
+### 55.3 The harness
+
+- sh5.py: `BUILT = 'SH5h'`, `ALSO_BUILT` empty (lt2u built: every SH5 group is; any `sh5-`
+  pend fails the ratchet); `KLK_CHECK_PASSES` gains `mono`, the five, `late`; a `not-run` pend
+  is allowed for `debug` only; `KLK_BUILD_GROUPS` gains lt2u (SH5h), `KLK_BUILD_PASSES` mono
+  and late (SH3c: a klc refusal there where klk builds is WRONG, not a baseline entry).
+- stages.py mono's `unbuilt` reads `BUILT` (now every group built: a pend fails).
+- The ratchet and floors rewritten by `verdict --write-floors` (equal-accept rises from 0).
+
+### 55.4 Decisions (Claude's, for Graham to review)
+
+1. (1) is (3): no own.rs code is ported here (55.1).
+2. `klk check` runs to hook D, not through lowering, and prints klc's warnings on exit 0.
+3. Mono's passes pend on the upstream pend's reason where mono isn't reached (not `not-run`),
+   so the verdict form judges them like the other passes.
