@@ -1987,3 +1987,40 @@ pub fn hidden_names(ds: *[dyn]Diag) {
         }
     }
 }
+
+test fn xpart_closes_under_direct_calls() {
+    // F1 stores across its parameter's parts (R1); F2 and F5 call F1, F3
+    // calls F2 and F5, F4 calls nothing: R2's rounds, each caller with the
+    // first of its callees in the set when its round starts.
+    var xp: [dyn]XP = [];
+    xp_put(&xp, 1, -1);
+    let fns: [5]i64 = [1, 2, 3, 4, 5];
+    var calls: [dyn][dyn]i64 = [];
+    var c1: [dyn]i64 = [];
+    var c2: [dyn]i64 = [];
+    c2.push(1);
+    var c3: [dyn]i64 = [];
+    c3.push(2);
+    c3.push(5);
+    var c4: [dyn]i64 = [];
+    var c5: [dyn]i64 = [];
+    c5.push(1);
+    calls.push(c1);
+    calls.push(c2);
+    calls.push(c3);
+    calls.push(c4);
+    calls.push(c5);
+    xpart_close(&xp, fns[..], &calls);
+    var t: String = [];
+    xp_text(&t, &xp);
+    assert(t[..] == "[(F1 -) (F2 F1) (F3 F2) (F5 F1)]");
+    // Pass 2 runs the callers of an xpart function again.
+    assert(!calls_xpart(&xp, &calls, 0));
+    assert(calls_xpart(&xp, &calls, 1));
+    assert(calls_xpart(&xp, &calls, 2));
+    assert(!calls_xpart(&xp, &calls, 3));
+    assert(xp_at(&xp, 4) < 0);
+    // A function already in the set keeps its witness.
+    xp_put(&xp, 2, 7);
+    assert(xp[xp_at(&xp, 2)].w == 1);
+}
