@@ -4096,6 +4096,16 @@ verdict is the same, only the text of a note changed.
   refused by both 25,009; views' 4,483 r9_walk pends gone; 13 of 16 mutants killed (E02 unreachable,
   E11/E16 equivalent). Reviewed by the coordinator (11 Kl lines). Left: SH5h.
 
+- **SH5h-2 merged (2026-12-16, main e773303; SELF_HOSTING_PLAN §55).** Nothing pends anywhere: the
+  instance check runs klc's flow passes on instances (`check_funcs`); `klk check` runs past hook B to
+  hook D (drops' plans, mono seeded with xpart and flowing, the handlers' rules where klc's check.rs
+  640-655 runs them); exit codes 0/1/3/2; klk tells klc's library texts as klc's `in_library` does
+  (`lib_texts`; klc question §55.6, in KF8). Review: 0 BLOCKER, 1 MAJOR (handlers' rules after mono:
+  a different diagnostic set), 2 MINOR, 1 NIT, all fixed, 5 tests. Gates: verdict 0 UNSOUND, refused
+  by both 25,356 = every klc refusal, nothing pending; mono 0 differ; fail 0 wrong; oracle clean;
+  `klk check klk/main.kl` exit 0 at both targets (verdict accept). Left: SH5h-3 (`--trust`/E2 removed,
+  the fresh final verification).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
