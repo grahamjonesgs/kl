@@ -6534,3 +6534,31 @@ pass 2 (a `cross` store, or a pending graph with a `HeldWrite`).
    referenced). Unreferenced, the xpart set reaches no graph, gate or instance.
 3. **The flow passes stay SH5f's:** klk stops its runs at `runs-pending lt1p` where a flow is
    unknown, and the borrow pass pends whole on lt1p as before.
+4. **The mono form seeds `klk stage mono` with klc's whole-program xpart** (`--xpart`, klc's
+   `final xpart [..] flowing [..]` line at B, read by the form from klc's B dump): a C dump doesn't
+   hold the set, and building graphs again on a C program (hoisted, its drops applied) isn't
+   klc's. `klk build` seeds the instance check with `run_checked`'s own set; the own form
+   compares that set with klc's on every program where nothing pends.
+
+### 49.3 As built
+
+- **Size:** loans.kl +735 −39, ownstage.kl +717 −56, instcheck.kl +258 −47, main.kl +40 −34,
+  mono.kl +12, pipeline.kl +6 (about 1,770 Kl lines added); sh5.py +101, stages.py +9. Unit tests:
+  ownstage's `xpart_closes_under_direct_calls`, instcheck's `seed_reads_klcs_final_line`.
+- **No lt1 or lt1x pend is left:** `pend_of` keeps lt1p (a `Flow` that stores), lt2x (a checked
+  `Confine`) and lt2w (a clamp). klk/main.kl has no pending item (12 lt1 at sh5c).
+- **The instance driver** (instcheck.kl `own_borrow`) runs as borrow.rs `check_funcs` does:
+  `held_classes` over the program with its instances (SH5c's, so the vb pend on a class read is
+  gone too), pass 1 with `check_run`, the xpart set seeded with the whole program's and with every
+  instance whose template is in it, R2's closure over the instances' direct calls, `xpart_gates`
+  and pass 2. It pends program-wide only on a referenced unknown cross (as `run_checked` does),
+  on any flowing function, or on an instance graph with a `Flow` (lt1p, SH5f's). Its xpart work
+  shows nowhere in the corpus: a merge drops records only, and `Shapes` refuses a function
+  value or a capturing closure given a plain view before the gates would.
+- **Merges:** with main 82f0907 (SH5h-1, SH5b-2, SHM1; `SH5_PASS_PENDS` without sh5c's
+  `view_items`), sh5c fa61df5 (its review's fixes, KF7) and main a8a2a73 (the 118 MiB ceiling).
+- **The fail baseline:** 1,210 → 382 entries. 882 `builds` entries are gone: klk now refuses as klc.
+  54 entries are new partials, each a program klc refuses through LT1+'s flows (SH5f's), where klk
+  at B pends lt1p and, under `--trust`, its instance check refuses with another message. The
+  6 sh5c `builds` entries for v17 and v23 are gone too. tests/fail/sh5d_xpart_chain_fn_value.kl
+  is new.

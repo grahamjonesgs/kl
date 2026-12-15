@@ -315,12 +315,6 @@ builds tests/fail/lts_fu_uaf_store_child.kl|--target x86_64-linux  # [SH5: a che
 builds tests/fail/lts_template_id_free.kl|--target klausscpu-linux  # cannot move `src` while a read-only view of `src[..]` is in use
 builds tests/fail/lts_template_id_free.kl|--target klausscpu-none  # cannot move `src` while a read-only view of `src[..]` is in use
 builds tests/fail/lts_template_id_free.kl|--target x86_64-linux  # cannot move `src` while a read-only view of `src[..]` is in use
-builds tests/fail/sh5c_v17_unknown_class_chain.kl|--target klausscpu-linux  # cannot assign to `s.own` while a read-only view of `s` is in use
-builds tests/fail/sh5c_v17_unknown_class_chain.kl|--target klausscpu-none  # cannot assign to `s.own` while a read-only view of `s` is in use
-builds tests/fail/sh5c_v17_unknown_class_chain.kl|--target x86_64-linux  # cannot assign to `s.own` while a read-only view of `s` is in use
-builds tests/fail/sh5c_v23_unknown_class_reader.kl|--target klausscpu-linux  # cannot assign to `s.own` while a read-only view of `s` is in use
-builds tests/fail/sh5c_v23_unknown_class_reader.kl|--target klausscpu-none  # cannot assign to `s.own` while a read-only view of `s` is in use
-builds tests/fail/sh5c_v23_unknown_class_reader.kl|--target x86_64-linux  # cannot assign to `s.own` while a read-only view of `s` is in use
 builds tests/fail/vbh_f8_lend_to_call_short.kl|--target klausscpu-linux  # [SH5: a check not ported] `u` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vbh_f8_lend_to_call_short.kl|--target klausscpu-none  # [SH5: a check not ported] `u` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vbh_f8_lend_to_call_short.kl|--target x86_64-linux  # [SH5: a check not ported] `u` is dropped here, at the end of its block, while a view of it is in use
