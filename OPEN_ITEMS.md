@@ -4040,6 +4040,11 @@ verdict is the same, only the text of a note changed.
   - **the gates**: the verdict form over the whole corpus from a `git archive` copy: 43,130 judged, **UNSOUND 0**, 9,207 equal, refused by both 4,484 (all listed), front-end pending 0; full oracle exit 0 (59,933 comparisons, 0 differ); `fail` 0 wrong; fixedpoint `--quick --dumps` holds;
   - **decided by Claude, for Graham** (§41: decisions 1–18): see DECISIONS_FOR_GRAHAM.md.
 
+- **SH5a1 merged 2026-12-15: klk's borrow graph** (main fast-forwarded to sh5a1 6a4ca9d; SELF_HOSTING_PLAN §43): klk/graph.kl ports borrow.rs's `Builder` whole (38 event kinds, the builder's errors and helpers), cfgdump.kl, ownstage.kl (`klk stage own --given classes,runs --only cfg`), instreg.kl (`fill_call_regions`, `inst_regions`), holders.kl's `through_f8`/`r9_root`, hirio's `sh5` records, the bridge's `lt_leaves`; drops.kl on graph.kl and cfg.kl retired; `BUILT = 'SH5a1'`. A function whose graph carries a Builder error pends `sh5-graph-error` (exit 3) until SH5a2 prints klc's ordered list:
+  - **the review and fix check** (~/.cache/kl-sh5a1-review/review.md): 0 BLOCKER, 1 MAJOR (the Builder's errors were ported, then thrown away: `klk build --trust` built 99 tests/fail programs klc refuses in the Builder; now refused, sites `a1`, M09/M14 caught by `fail`), 3 MINOR, 3 NIT; fix check approve. The graph port faithful; the printer covers every `Cfg` field; size from verbosity, not duplication (klk +7,700 net lines);
+  - **the gates** (after merging main b03c18e): `own --only cfg` over the whole corpus **2,527,032 graphs equal, 0 differ** (15 pend interim-classes, SH5c's); verdict UNSOUND 0, refused by both 4,484 all listed; drops 4,472 ok, 0 differ; full oracle 0 differ; `fail` 0 wrong; fixedpoint `--quick --dumps` holds;
+  - **decided by Claude, for Graham** (§43.3, §43.6): classes at a run (first class before its first run, the final after its last, pend between); refusing by pend for Builder errors until SH5a2; the `confine_at` site key.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
