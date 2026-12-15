@@ -4106,6 +4106,18 @@ verdict is the same, only the text of a note changed.
   `klk check klk/main.kl` exit 0 at both targets (verdict accept). Left: SH5h-3 (`--trust`/E2 removed,
   the fresh final verification).
 
+- **KF8 + KF8b merged with klk following (2026-12-16, main 8f5a945; SELF_HOSTING_PLAN §56, §56.1,
+  §56.2).** KF8 (klc): borrow.rs `held_classes`' `callees` is a BTreeMap, so `--sh5`'s classes reruns
+  have one order (fx2.kl varied 10:10 in 20 runs); klk's order already matched. A compiler-driven scan
+  of all 124 HashMap/HashSet iterations in src/ found one other output-order site (lsp.rs
+  `publish_dirty`, now sorted). KF8b (klc): `in_library` reads a per-text flag from the module
+  (`builtin || own_library`) instead of comparing texts with the embedded library, so a blanked
+  library still counts and the `collect` mono error stays at the program's call (only corpus probe d3
+  moves). klk follows: `lib_texts` as klc's `texts_lib`; hirio's `load_texts` tells library files by
+  path and text (`dump_lib`). Gates: release suite 0 failures; cmp.py 0 newly refused, IR 0 differ;
+  fail 0 wrong; own/verdict samples clean. The sh5 cache's d3 dumps are stale until the cache is
+  rebuilt (SH5h-3's fresh cache does).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
