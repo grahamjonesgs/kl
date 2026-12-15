@@ -1,0 +1,18 @@
+// SH5f-2 (mutant F17, R2): `mid` calls the flowing `set`, so it flows too (F3) and
+// `main` is checked again with the store at its call; where klk can't run `mid`'s check
+// yet (its returned view, LT1's, on sh5f2), whether `mid` flows isn't known, and the borrow
+// check pends whole rather than miss `main`'s error.
+struct S<'a> { a: str, n: i64 }
+fn set<'a>(p: *S<'a>, t: str<'a>) { p.a = t; }
+fn mid<'a>(p: *S<'a>, t: str<'a>) -> str<'a> { set(p, t); t }
+fn main() {
+    let x = format("xx");
+    var s = S { a: x[..], n: 0 };
+    {
+        let t = format("tt");
+        mid(&s, t[..]);
+    }
+    print(s.a, "\n");
+}
+
+// error: `t` is dropped here, at the end of its block, while a view of it is in use
