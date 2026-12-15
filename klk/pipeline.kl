@@ -1046,25 +1046,7 @@ pub fn check_cmd(args: []const str) {
         // SH5b-1.)
         append(&out, "skip r9_walk ", ck.admitted.closure_structs.len == 0, "\n");
         append(&out, "skip f8walk ", !ck.g.f8, "\n");
-        // (LT2x's and LT2w's: the builder's gate, `lt2x_now`, `str_collect`
-        // or a str-holder local, and no `w_calls`. The design's R3 test
-        // named `lt2x_now` only; SH5a0's check found the str holders.)
-        var gate = ck.admitted.boxed_views.len() > 0 || ck.admitted.str_collect;
-        for d in ck.funcs.iter() {
-            if let Some(f) = d.func {
-                if let Some(r) = f.regions {
-                    if ck.regions[r].any_obj() {
-                        gate = true;
-                    }
-                }
-                for l in f.locals.iter() {
-                    if ck.g.tys.str_holder(l.ty) {
-                        gate = true;
-                    }
-                }
-            }
-        }
-        append(&out, "skip lt2x ", !gate && ck.admitted.w_calls.len() == 0, "\n");
+        // (No `skip lt2x`: klk runs LT2x's and LT2w's checks since SH5g.)
         for k in 0..why.n.len {
             append(&out, "pending ", why.stage[k], " ", why.reason[k], " ", why.n[k], "\n");
         }

@@ -2324,7 +2324,7 @@ def builds_covered(a, p, o):
     items, passes = sh5.front_pends(so.split('\n'))
 
     def unbuilt(g):
-        return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
+        return g in sh5.GROUPS and not sh5.step_built(sh5.GROUPS[g])
 
     errs = 0
     for k, d in enumerate(sec.diags):

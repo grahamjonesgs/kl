@@ -103,6 +103,14 @@ STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5
 # The steps built (the ratchet, §2.4: at a step's exit, a pending of its
 # group or an earlier one fails).
 BUILT = 'SH5c'
+# Steps built out of order, beside BUILT (SH5g beside SH5d, plan §50,
+# decision 1): their groups are built too.
+ALSO_BUILT = {'SH5g'}
+
+
+def step_built(step):
+    """Is `step` built (the ratchet): up to BUILT, or in ALSO_BUILT?"""
+    return STEPS.index(step) <= STEPS.index(BUILT) or step in ALSO_BUILT
 
 # Event kinds and their groups (§2.4's tags).
 EV_TAGS = {'ElemAssign': ('th',), 'Apart': ('th',), 'Elems': ('th',), 'Captures': ('va',),
@@ -839,13 +847,19 @@ def form_jobs(a, ix, tmp, t):
     Every count is printed; any job not judged fails the run."""
     exp = []
     allj = collections.Counter()
+    # (SH5_KEYS=FILE, for development: only the jobs whose cache keys the
+    # file lists, one per line; never a gate.)
+    only = None
+    if os.environ.get('SH5_KEYS'):
+        only = {ln.strip() for ln in open(os.environ['SH5_KEYS']) if ln.strip()}
+        t.note(f'SH5_KEYS: only {len(only)} keys (not a gate)')
     for i, (k, p, o) in enumerate(repo_jobs(1, os.path.join(tmp, 'guide'))):
         allj[rel_of(p).split('/')[0]] += 1
-        if i % a.every == 0:
+        if i % a.every == 0 and (only is None or k in only):
             exp.append((k, p, o))
     for i, (k, p, o) in enumerate(probe_jobs(1)):
         allj['probes'] += 1
-        if i % (a.every * a.probes) == 0:
+        if i % (a.every * a.probes) == 0 and (only is None or k in only):
             exp.append((k, p, o))
     ids = {(r['path'], r['opts']) for k, r in ix.items() if k.startswith('r-')}
     newer = False
@@ -1040,7 +1054,7 @@ def pending_ok(t, g, where):
     if g not in GROUPS:
         t.failed(f'{where}: pending group {g} unknown')
         return False
-    if STEPS.index(GROUPS[g]) <= STEPS.index(BUILT):
+    if step_built(GROUPS[g]):
         t.failed(f'{where}: pending {g}, whose step {GROUPS[g]} is built (the ratchet)')
         return False
     return True
@@ -1454,7 +1468,7 @@ def run_form(a, name, one):
                 yield t, res
             if n % 2000 == 1999:
                 print(f'  {n + 1} jobs, {time.time() - t0:.0f} s', flush=True)
-    if a.every == 1 and a.probes == 1:
+    if a.every == 1 and a.probes == 1 and not os.environ.get('SH5_KEYS'):
         for jid in sorted(set(exempt) - seen):
             t.failed(f'sh5-exempt.txt: {jid} no longer fails (remove it)')
     shutil.rmtree(tmp, ignore_errors=True)
@@ -1718,11 +1732,11 @@ KLK_BUILD_PASSES = {
 # (`base`, SH5a2's sites of the moves and the loans, and SH5b-2's of the
 # loans, th, j and va, plan §46: excused only where `klk check` pends that
 # diagnostic, KLK_BUILD_PER_DIAG.)
-KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c'}
+KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c', 'lt2x': 'SH5g', 'lt2w': 'SH5g'}
 # The steps whose groups `builds_covered` judges per diagnostic: their
 # sites are the loans', which klk leaves to a later step in a pending
 # function (the builder's, a1's, never pend).
-KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c'}
+KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c', 'SH5g'}
 KLK_BUILD_GROUP_PASSES = {'borrow'}
 
 _site_tables = []
@@ -2089,7 +2103,7 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         # isn't judged, R1's classes being for a pass klk ran without
         # pending (SH5b-2, plan §46.2, decision 4).)
         pp = passes.get(kk[0], '')
-        whole = pp.startswith('sh5-') and pp[4:] in GROUPS and STEPS.index(GROUPS[pp[4:]]) > STEPS.index(BUILT)
+        whole = pp.startswith('sh5-') and pp[4:] in GROUPS and not step_built(GROUPS[pp[4:]])
         for i in range(max(len(t1), len(t2))):
             if i < len(t1) and i < len(t2):
                 matched.append((t2[i][6], t1[i][6]))
@@ -2198,7 +2212,7 @@ def verdict_form(a):
         for k, v in res['c'].items():
             t.add(k, v, ex=where if ('differ' in k or 'over' in k or 'extra' in k or 'pending (' in k) else None)
         seen += res.get('known', [])
-    full = a.every == 1 and a.probes == 1
+    full = a.every == 1 and a.probes == 1 and not os.environ.get('SH5_KEYS')
     check_known(t, seen, full)
     floors(t, a, full)
     ratchet(t, a, full, rat, run)

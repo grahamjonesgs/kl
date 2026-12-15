@@ -31,6 +31,7 @@ use graph;
 use moves.{s_has, s_insert, s_remove, s_same, s_union, path_text};
 use moves;
 use drops;
+use lt2x;
 
 pub let NO_LOAN: i64 = -1;
 let MAX_PROJ: i64 = 8;
@@ -758,6 +759,8 @@ pub struct Loans {
     live_in: [dyn][dyn]i64,
     anc: collections.HashMap<i64, [dyn]i64>,
     only: i64,
+    /// SH5g: a clamped borrow is being checked (milestone LT2w, LD675).
+    clamp: bool,
     made_from: collections.HashMap<i64, [dyn]i64>,
     live_drops: [dyn]i64,
     /// Each local's variable's local (`local_var` reversed): the local of
@@ -1010,8 +1013,7 @@ pub fn pend_group(b: *Bd) -> String {
 
 /// `pend_group` for `held_classes`' runs (`classify`, no check): only the
 /// events whose effect on the state klk doesn't port; a check's later
-/// groups (`Static`, `Confine`, a clamped access, a return's regions)
-/// aren't read there.
+/// groups (`Static`, a return's regions) aren't read there.
 pub fn classify_pend(b: *Bd) -> String {
     pend_of(b, false)
 }
@@ -1020,8 +1022,6 @@ fn pend_of(b: *Bd, chk: bool) -> String {
     var lt1 = false;
     var lt1x = false;
     var lt1p = false;
-    var lt2x = false;
-    var lt2w = false;
     var ret = false;
     for bl in b.blocks.iter() {
         for ev in bl.evs.iter() {
@@ -1044,14 +1044,8 @@ fn pend_of(b: *Bd, chk: bool) -> String {
                 Ev.Flow(x) => if !b.flows[x].store {
                     lt1p = true;
                 },
-                Ev.Confine(_, _, _) => if chk {
-                    lt2x = true;
-                },
-                Ev.Borrow(_, _, _, _, _, fl) => {
-                    if chk && fl & BF_CLAMP != 0 {
-                        lt2w = true;
-                    }
-                }
+                // (`Confine` and a clamped `Borrow` are LT2x's and LT2w's:
+                // SH5g.)
                 Ev.Param(_, id) => {
                     let lt = b.lty(id);
                     if b.p.split_ty(lt).is_some() {
@@ -1075,12 +1069,6 @@ fn pend_of(b: *Bd, chk: bool) -> String {
     if lt1p {
         return format("lt1p");
     }
-    if lt2x {
-        return format("lt2x");
-    }
-    if lt2w {
-        return format("lt2w");
-    }
     format("")
 }
 
@@ -1093,6 +1081,7 @@ impl Loans {
             live_in: [],
             anc: collections.HashMap.new(),
             only: -1,
+            clamp: false,
             made_from: collections.HashMap.new(),
             live_drops: [],
             var_local: [],
@@ -1398,7 +1387,21 @@ impl Loans {
             }
             var ch = chain.clone();
             cut_stale(st, &ch);
-            self.conflict_at(b, st, k, i, live[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, acc, span, errs);
+            // (SH5g, milestone LT2w, LD675, LD678: a clamped borrow, or a
+            // write through a loan one made read-only, through a read-only
+            // loan is a read there, conflicting only with writable loans.)
+            if acc >= 0 && r.via >= 0 && ((self.clamp && !self.loans[r.via].write) || s_has(self.clamped_ro[..], r.via)) {
+                var ro: [dyn]i64 = [];
+                for l in live.iter() {
+                    let l = *l;
+                    if self.loans[l].write && (!s_has(st.reserved[..], l) || st.held_at(l) >= 0) {
+                        ro.push(l);
+                    }
+                }
+                self.conflict_at(b, st, k, i, ro[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, A_READ, span, errs);
+            } else {
+                self.conflict_at(b, st, k, i, live[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, acc, span, errs);
+            }
             if errs.len > 0 {
                 // A note on a conflict through a part of a one-lifetime
                 // view struct (milestone LT3b, M3, LD465).
@@ -3151,7 +3154,10 @@ impl Loans {
                 let clamp = fl & BF_CLAMP != 0;
                 if chk {
                     let acc = if write && !reserved { D_BORROWWRITE } else { A_READ };
+                    // (SH5g, milestone LT2w, LD675: a clamped borrow's check.)
+                    self.clamp = clamp;
                     self.conflicts(b, st, k, i, pl, acc, span, dst, errs);
+                    self.clamp = false;
                 }
                 var new: [dyn]i64 = [];
                 let rs = self.resolve(b, st, pl);
@@ -3162,8 +3168,7 @@ impl Loans {
                         parents.push(r.via);
                     }
                     // (Milestone LT2w, LD675: no writable view through a
-                    // read-only loan. Its check, the clamped access, pends
-                    // lt2w: `pend_group`.)
+                    // read-only loan.)
                     let down = r.via >= 0 && ((clamp && !self.loans[r.via].write) || s_has(self.clamped_ro[..], r.via));
                     let l = self.loan(b, site, r.path, r.approx || opaque, write && !down, parents[..], -1);
                     if down && write {
@@ -3428,6 +3433,13 @@ impl Loans {
                     }
                 } else if chk && b.eas[ea].write {
                     self.apart_elem_assign(b, st, k, i, ea);
+                }
+            }
+            // (SH5g, milestone LT2x, X7.)
+            Ev.Confine(v, span, head) => {
+                if chk {
+                    let hs = b.strs[head].clone();
+                    self.confine(b, st, v, span, hs[..], errs);
                 }
             }
             _ => {}
@@ -5806,6 +5818,51 @@ impl Loans {
             self.elem_diags[j].f = f;
         } else {
             self.elem_diags.insert(j, ED { k: key, f: f });
+        }
+    }
+}
+
+// ---- SH5g: milestone LT2x's check (X7) ----
+
+impl Loans {
+    /// `confine` (X7, milestone LT2x, plan §38.36.2, LD557): a holder used
+    /// outside the allow-list must hold no loan, but copies of a `'static`
+    /// placeholder.
+    fn confine(var self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
+        let ls = st.get(v);
+        for l in ls.iter() {
+            let l = *l;
+            let path = self.loans[l].path;
+            let rk = b.paths.recs[path].rk;
+            let rid = b.paths.recs[path].rid;
+            let param = self.loans[l].param >= 0;
+            // (Is the loan a copy of a `'static` placeholder? Only one of a
+            // function routed by its regions can be: loans.rs's
+            // `placeholder`, SH5d's. On sh5g alone such a loan pends lt1,
+            // plan §50.2.)
+            if param && (rk == R_PARAM || rk == R_HELD) && b.paths.recs[path].proj.len == 0 && b.p.regions_of(b.f).is_some() {
+                self.pend = format("lt1");
+                return;
+            }
+            // (What the loan is, in words: a parameter's placeholder is the
+            // caller's views, a temporary's root raw memory or a temporary.)
+            var what = format("");
+            if param && rk == R_PARAM {
+                what = format("what its caller gave `", b.p.funcs[b.f].locals[rid].name, "`");
+            } else if param && rk == R_HELD {
+                what = format("what its caller gave `", b.p.funcs[b.f].locals[rid / 256].name, "`");
+            } else if rk == R_TEMP {
+                what = format("a temporary, or memory reached through a raw pointer, which klc doesn't follow");
+            } else {
+                what = format("a view of `", path_text(b, path), "`");
+            }
+            let site = self.site_span(b, l);
+            var d = lt2x.confine_diag(span, head, what[..]);
+            if !(same_span(site, span) || site.hi <= site.lo) {
+                d = d.note(Some(site), format("the view is taken here"));
+            }
+            errs.push(Found { d: d, l: l, prio: 5 });
+            return;
         }
     }
 }
