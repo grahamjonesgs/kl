@@ -6919,3 +6919,98 @@ After the review's fixes (decision 6; four probes): own and verdict over the 8,0
 identical, exe 220 identical, differ 0; `fixedpoint.sh --quick --dumps` holds, dumps identical,
 peak 106,912 KiB (x86_64-linux), 108,516 (klausscpu-linux); `klc test klk/main.kl` 25 passed.
 The whole-corpus forms are rerun at the merge.
+
+## 53. SH5d and SH5f-2 integrated (2026-12-15)
+
+Branch `sh5d-m`: SH5d (§49) with its built review's fixes (§49.4, 0430562), then sh5f2 b69743c
+merged (34e465a): SH5g (§50) and SH5f-2 (§51) with its review's fixes. src/ is unchanged by
+both (klc at KF7's, the branch's target/release/klc). With this, every loans group of SH5's
+design up to SH5g is klk's: lt1, lt1x (SH5d), lt1p (SH5f-2), lt2x, lt2w (SH5g).
+
+### 53.1 What merged, and the overlaps
+
+- **loans.kl.** `pend_of` pends nothing now (its hook stays, `pend_group`/`classify_pend`).
+  `confine`'s placeholder case, which pended lt1 on sh5g (§50.2), is `static_placeholder`, klc's
+  test (loans.rs 2994–3004): tests/run/sh5g_static_placeholder and _beside build, as §50.4 said
+  they must. `flow_merge` is gone: `flow` calls `merge` (with its `reseed`) and re-seeds U after
+  `kill_holders`, both sites of loans.rs 1497–1500 (the SH5f-2 review's NIT 1).
+- **ownstage.kl, `run_checked`:** one per-function driver in `check_with`'s order (borrow.rs
+  296–404): pass 1 (cross, flows, the unknown crosses and flows); R2 for a cross (`whole_x`);
+  R2's closure, `xpart_gates`, pass 2 with the xpart set and pass 1's flowing set (growing: a
+  function found to flow in pass 2 is fresh, as klc's); then `flow_passes` with the xpart set
+  (rounds, R2 for flows, F6's gates after R3's); `held_value_gates` with the xpart part before the
+  flowing one (`else if`, borrow.rs 512–515). Both trust fixes hold: §49.4 and §51.3 decision 6.
+  `FnRun`/`check_run` are SH5f-2's (`flows`), `pub` for the instance driver.
+- **flow.kl:** its copies of `direct_callees` and `referenced` (identical bodies) go;
+  ownstage.kl's are the one copy.
+- **The own stage without `--given runs` (`own_runs`):** after pass 2 and `final xpart`, the
+  flow passes as klc's (runs labelled `flow`, `cfg_at("flow")`), and R2 for flows
+  (`runs-pending` on the root's group where a referenced function's `flows` isn't known; checked
+  before pass 2 too, whose graphs read the flowing set: conservative).
+- **The instance driver (`own_borrow`)** keeps SH5d's xpart passes; SH5f-2's flow passes aren't
+  ported there (decision 2). It pends the pass on lt1p only where an instance is found to flow
+  or its run pended with a `Flow` (before: any instance graph with a `Flow`; a store's `Flow` is
+  the step's now, judged). `klk build` seeds its `flowing` from `run_checked`'s set.
+- **The harness:** `BUILT = 'SH5d'`, `ALSO_BUILT = {'SH5g', 'SH5f'}`; `KLK_BUILD_GROUPS` and
+  `KLK_BUILD_PER_DIAG` the union of both; the verdict form keeps SH5d's later-group rule and
+  gains SH5f-2's final-flowing comparison. stages.py mono's `unbuilt` stays ordered by `BUILT`
+  alone (lt1p is unbuilt in the instance check, decision 2). The fail baseline, floors and
+  ratchet were regenerated (53.3).
+
+### 53.2 Decisions (Claude's, for Graham to review)
+
+1. **SH5d's R2 for an unknown cross is kept beside SH5f-2's for flows, as a guard** (the SH5d
+   review's MINOR 1: every `HeldWrite` comes with a store's `Flow`, so the flows' R2 covers the
+   same functions). In the merged tree both have no root at all: nothing pends at the loans
+   (`pend_of` is empty and `Loans.pend` is never set), the builder never pends (`Bd.pending` is
+   only reset), so no held class is unknown either, and a pass-1 run can't pend. D22, D23 and
+   D26, rebuilt on the merged tree, give the same `klk check` and `klk build --trust` output as
+   the head on the review's p/d22, p/d23, p/r12, p/a3, p/a4 and on sh5f2_f17 and sh5f2_m1b:
+   equivalent. The code stays, as do the MAJOR 1 trust paths (§49.4): a later pend (a new rule
+   group) would make them live again. sh5d_a1–a4 are judged by `klk check` outright now (no
+   pend): they test the refusals themselves.
+2. **The instance check's flow passes stay unported** (instcheck.kl `own_borrow`): SH5f-2 was
+   built before SH5h-1's instance driver reached its branch. It pends the instance check on lt1p
+   wherever an instance flows or may (never accepts unchecked); `klk build --trust` runs it with
+   the step's flows but without F3's reruns and F6's gates on instances, which only drops
+   loans and refusals: within the invariant (an unported check). The mono form keeps lt1p
+   unbuilt for the instance check (stages.py, `unbuilt` by `BUILT` alone). Porting it means
+   `flow_passes` over the instances with the seed's flowing set (borrow.rs `check_funcs`,
+   LD522: the whole program's and every instance of a flowing template; pass 1 with none).
+3. **`own_runs` checks R2 for flows before pass 2 as well as after it:** pass 2's graphs read
+   the flowing set (a `Flow` in place of a `Merge` at a flowing callee), so a referenced
+   function whose `flows` isn't known leaves them unknown too. Conservative; unreachable today
+   (decision 1).
+
+### 53.3 Gates (head 34e465a with the floors below; klk built from it by the branch's klc, KF7's src/; the forms with `--klc`; own, verdict, views, mono and the oracle one after another under `~/.cache/kl-oracle-full.lock`)
+
+| gate | result |
+|---|---|
+| `sh5.py own`, whole corpus (43,204 jobs) | exit 0, 0 differ, 0 failures; fn-diags equal 2,532,080 and **nothing pending** (sh5d-m: lt1p 2,518, lt2w 638, lt2x 201); own-diags equal 2,519,025; classes equal 47,092; final xpart equal 38,172 |
+| `sh5.py verdict --write-floors`, then a confirming run | 0 UNSOUND; refused by both **24,313 → 25,001**; the ratchet's front-end pending entries 916 → 0; diag pending lt2u 234 and sh3 489 (SH5h's and klk check's stop at B), no SH5d–SH5g group; final flowing equal 36,901 (1,270 nonempty), none left unknown; 1 text-differ (z50, KNOWN); the confirming run exit 0 |
+| `sh5.py views` | exit 0; f8walk equal 38,666; everything equal |
+| `stages.py mono --probes 1` | 42,072 jobs: ok 17,418, differ 0, UNSOUND 0; the instance check pends lt1p in 27 (sh5d-m: lt1p 49, lt2x 2; decision 2) |
+| `stages.py fail` | 4,759 jobs, wrong 0, the same 4,755; the baseline **385 → 4** entries: every `builds` and partial gone (lt1p's, lt2x/lt2w's and SH5d's 54 partials: klk now refuses as klc does, byte for byte); the 4 left are klk's own name in the bare-metal `--lib` refusal |
+| `stages.py build --exe --bparts --every 16` | IR 220 byte-identical, 0 differ, B parts 0; executables 217 byte-identical |
+| test; keepgoing; fixedpoint-selftest; chunks | 52 the same; 7 runs, 0 wrong; 6 cases, 0 wrong; holds |
+| `fixedpoint.sh --quick --dumps` | holds; s2 identical to klc's at both targets; dumps B/C/D identical; peak 108,988 KiB (x86_64-linux), 108,492 (klausscpu-linux), ceiling 120,832 |
+| `klc test klk/main.kl` | 27 passed |
+| `oracle.sh --coverage-exit` | exit 0: tokens 8,447, ast 22,704, modules and merged 5,733, sigs and hir 9,255 equal, 0 differ (the AST printer's known chains); hir items 983,668 functions the same; message sites 0 missing. Its "klk/ isn't formatted" is klk/tools/fail-probes' (unchanged; every klk/*.kl is formatted) |
+
+### 53.4 Mutants on the merged tree (~/.cache/kl-sh5d-m-tmp/mut)
+
+| id | change | result |
+|---|---|---|
+| D08 | `reseed`: the other loans left out | **killed** (reachable now, the SH5d review's MINOR 2): the fail form, 18 WRONG (klc refuses, klk builds) on lt1p_fv_m01, m05, m08, m10, m11, m12 at each target |
+| FR1 | `flow`'s U loop without `reseed` | **killed by the new tests/fail/sh5d_fr1_flow_reseed** (klk names `p.x` and `p.{x, y}` for klc's `*t` and `t[..]`); nothing else in tests/fail or tests/run separates it |
+| D09 | `merge` without `reseed` | killed: klk refuses tests/run/lifetimes_two_w18_m3_peek_in_parser, which klc accepts |
+| D22, D23, D26 | R2's unknown cross not pended; `referenced` without function values; `own_runs` not pending it | equivalent: R2 has no root in the merged tree (53.2 decision 1); the same output as the head on the review's probes |
+
+### 53.5 Refused by both, and the pends left
+
+- Refused by both: 25,001 jobs (sh5d-m 24,313; sh5f2 20,833).
+- Left pending anywhere: the instance check's flow passes (lt1p, 27 mono jobs, 53.2 decision 2);
+  own.rs's run on lt2u (SH5h's: verdict diag pending lt2u 234); `klk check`'s stop at B (sh3,
+  489); r9_walk on lt2 (SH5e's: views, 4,483 where klk refuses before B). Nothing pends at the
+  loans or the builder. The MINORs and NITs §49.4 records (decision 4's unjudged instance seed,
+  the verdict form's lt1p-only check of a whole pend) stand.
