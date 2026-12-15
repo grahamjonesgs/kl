@@ -834,8 +834,9 @@ def form_jobs(a, ix, tmp, t):
     checkout's corpus, every job accounted for. A probe must be in the
     cache and match its digest; a repo job is taken from the cache when
     its files are those the cache was made from, else dumped fresh at B
-    with the cache's klc (changed since, as klk/main.kl at every klk
-    change, or new). A job klc failed on is a failure unless exempt.
+    with the cache's klc, or `--klc` where it differs (changed since, as
+    klk/main.kl at every klk change, or new). A job klc failed on is a
+    failure unless exempt.
     Every count is printed; any job not judged fails the run."""
     exp = []
     allj = collections.Counter()
@@ -852,7 +853,7 @@ def form_jobs(a, ix, tmp, t):
     if getattr(a, 'klc', None):
         ks, cs = sha16(open(a.klc, 'rb').read()), sha16(open(os.path.join(CACHE_OF[0], 'klc'), 'rb').read())
         newer = ks != cs
-        t.note(f'--klc {os.path.abspath(a.klc)} (sha256 {ks}): ' + (f'differs from the cache\'s klc ({cs}); the jobs the cache\'s klc failed on are dumped with it' if newer else 'the cache\'s klc'))
+        t.note(f'--klc {os.path.abspath(a.klc)} (sha256 {ks}): ' + (f'differs from the cache\'s klc ({cs}); the jobs the cache\'s klc failed on, and those it doesn\'t hold, are dumped with it' if newer else 'the cache\'s klc'))
     jobs = []
     once = set()
     for k, p, o in exp:
@@ -871,7 +872,7 @@ def form_jobs(a, ix, tmp, t):
             # checkout's: a klc fix since the cache needs no new cache.)
             job['src'] = 'fresh'
             job['why'] = 'the cache\'s klc failed; dumped with --klc'
-            job['klc'] = a.klc
+            job['klc'] = os.path.abspath(a.klc)
             t.note(f'dumped with --klc (the cache\'s klc failed): {jid}')
         elif r is not None and r.get('fail'):
             job['klc_fail'] = r['fail']
@@ -888,6 +889,12 @@ def form_jobs(a, ix, tmp, t):
         else:
             job['src'] = 'fresh'
             job['why'] = 'changed since the cache' if (rel_of(p), opts) in ids else 'not in the cache'
+            if newer:
+                # (A job the cache doesn't hold is the checkout's to judge:
+                # dumped with its klc, which may have fixed a klc bug the
+                # cache's has, as KF7's test of klc's random class.)
+                job['klc'] = os.path.abspath(a.klc)
+                job['why'] += '; dumped with --klc'
         jobs.append(job)
     t.add('jobs expected (this checkout\'s corpus)', len(exp))
     jobs_shortfall(t, allj, getattr(a, 'write_floors', False))
@@ -2404,7 +2411,7 @@ def selftest():
 def form_args(s):
     s.add_argument('--klk', required=True, help='the klk binary judged')
     s.add_argument('--cache', help='a complete cache (default: the newest complete one)')
-    s.add_argument('--klc', help='the checkout\'s klc (with --sh5), where it differs from the cache\'s: the jobs the cache\'s klc failed on are dumped again with it')
+    s.add_argument('--klc', help='the checkout\'s klc (with --sh5), where it differs from the cache\'s: the jobs the cache\'s klc failed on, and the jobs not in the cache (new or changed), are dumped with it')
     s.add_argument('--klc-src', help='the klc source tree whose lines the cache\'s sites are (default: this repo)')
     s.add_argument('--every', type=int, default=1, help='1 job in N (a sample; the exemptions\' and KNOWN\'s "no longer seen" and the floors need 1)')
     s.add_argument('--probes', type=int, default=1, help='1 probe in N more')
