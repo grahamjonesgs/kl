@@ -7015,6 +7015,13 @@ design up to SH5g is klk's: lt1, lt1x (SH5d), lt1p (SH5f-2), lt2x, lt2w (SH5g).
 | `fixedpoint.sh --quick --dumps` | holds; s2 identical to klc's at both targets; dumps B/C/D identical; peak 108,988 KiB (x86_64-linux), 108,492 (klausscpu-linux), ceiling 120,832 |
 | `klc test klk/main.kl` | 27 passed |
 | `oracle.sh --coverage-exit` | exit 0: tokens 8,447, ast 22,704, modules and merged 5,733, sigs and hir 9,255 equal, 0 differ (the AST printer's known chains); hir items 983,668 functions the same; message sites 0 missing. Its "klk/ isn't formatted" is klk/tools/fail-probes' (unchanged; every klk/*.kl is formatted) |
+| `sh5.py own --only cfg` (the graph form), whole corpus, under the lock (at the review fixes, 53.6) | exit 0: 43,210 jobs; graphs equal 2,532,388, 0 differ, 0 failures; classes equal 47,092; final xpart equal 38,178; inst-regions equal 873. The only gate on `own_runs`' flow passes (the integration review's MINOR 2: M9 survives the own form's fn-diags) |
+
+After the integration review's fixes (53.6; head 9b461f7 + the plan, klk rebuilt by the branch's
+klc): `stages.py fail` 4,777 jobs, wrong 0, the same 4,773, baseline still 4; `stages.py test` 52
+the same; `klc test klk/main.kl` 27 passed; own `--every 10 --klc` exit 0 (fn-diags equal 251,967,
+own-diags 250,944); verdict `--every 10 --klc` exit 0 (diag equal 6,267, 0 UNSOUND, refused by both
+listed and seen 2,512); the whole verdict form (no `--write-floors`) under the lock exit 0: 43,210 jobs, 0 UNSOUND, refused by both 25,007 listed and seen (the six new ones with them), final flowing equal 36,901, the one KNOWN text-differ (z50); the graph form above.
 
 ### 53.4 Mutants on the merged tree (~/.cache/kl-sh5d-m-tmp/mut)
 
@@ -7033,3 +7040,40 @@ design up to SH5g is klk's: lt1, lt1x (SH5d), lt1p (SH5f-2), lt2x, lt2w (SH5g).
   489); r9_walk on lt2 (SH5e's: views, 4,483 where klk refuses before B). Nothing pends at the
   loans or the builder. The MINORs and NITs §49.4 records (decision 4's unjudged instance seed,
   the verdict form's lt1p-only check of a whole pend) stand.
+
+### 53.6 The integration review's fixes (~/.cache/kl-sh5int-review/review.md: 0 BLOCKER, 1 MAJOR, 2 MINOR, 3 NIT; approve with fixes)
+
+The review found the code correct; its fixes are gates. No klk code changed.
+
+- **MAJOR 1, MINOR 1, NIT 2: the review's probes p1, p2, p3, p4, p5, p9 are in tests/fail** as
+  `sh5int_*.kl`, each with klc's errors as `// error:` lines (p1 also a `// no-error:` for F6's
+  message, which klc's `else if` leaves out). They separate the merged driver from the wrong
+  orders no corpus job tells apart (only 25 jobs have both a non-empty final xpart set and a
+  flowing set). Each mutant, rebuilt from 9b461f7 (~/.cache/kl-sh5int-fix, trees removed), now
+  fails `stages.py fail` on the new files:
+
+  | id | change | killed by |
+  |---|---|---|
+  | M1 | `run_checked`'s flow passes without the xpart set | sh5int_p4: WRONG at 3 targets (klc refuses, klk builds) |
+  | M5 | `held_value_gates`: `else if` → `if` | sh5int_p1: klk has F6's error too, 3 targets |
+  | M6 | F6's gates before R3's | sh5int_p2: the same errors in another order, 3 targets |
+  | M13 | no flow passes where an xpart function is | sh5int_p9: WRONG at 3 targets (a use after free built); p2 and p5 lack F6's error |
+  | M4 | `held_value_gates` without the flowing set | sh5int_p3: WRONG at 3 targets |
+
+  The six are refused by both: sh5-ratchet.txt lists them (refused by both 25,001 → 25,007) and
+  its `tests` jobs 4,944 → 4,950 (by hand, as `--write-floors` would; the full verdict run in
+  53.3 confirms it).
+- **MINOR 2:** the graph form, whole corpus, is in 53.3's gates (clean).
+- **NIT 1 (recorded, not changed): `own_runs` computes `refs` only when pass 1 found an
+  unknown** (`unk` or `unk_f`). An unknown `flows` first found in pass 2 or a flow rerun would be
+  checked by `own_unk_flow` against an empty set and its `runs-pending` missed; `run_checked`'s
+  `flow_passes` computes `refs` where it needs them. Unreachable today (53.2 decision 1: nothing
+  can pend a run); when a later group makes R2 live, compute `refs` whenever `unk_f` is non-empty
+  at each `own_unk_flow` call. Left alone here so the merge's klk stays the one gated above.
+- **NIT 3 (recorded, not changed): `seed.flowing` in `klk build` is never read.** pipeline.kl sets
+  `seed.flowing = cd.flowing.len > 0`, but `own_borrow` (instcheck.kl) reads it only without
+  `trust`, and `klk build` always passes `trust`. So 53.1's "`klk build` seeds its `flowing`
+  from `run_checked`'s set" has no effect on a build today; the flag is read only by `klk stage
+  mono` (no trust, its seed parsed from the dump's `flowing [..]`), where the instance check pends
+  lt1p on it (decision 2). Harmless.
+- **The merge of main e281864** (§45.9, the board run at a8a2a73) into sh5d-m merged cleanly.

@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	4944
+jobs	tests	4950
 refused	guide/00-introduction_42.kl --target klausscpu-linux
 refused	guide/00-introduction_42.kl --target klausscpu-none
 refused	guide/00-introduction_42.kl --target x86_64-linux
@@ -24663,6 +24663,12 @@ refused	tests/fail/sh5g_clamped_conflict_ro.kl --target x86_64-linux
 refused	tests/fail/sh5g_g03_held_placeholder_confine.kl --target x86_64-linux
 refused	tests/fail/sh5g_g12_g13_active_basic.kl --target x86_64-linux
 refused	tests/fail/sh5h1_fn_value_static.kl --target x86_64-linux
+refused	tests/fail/sh5int_p1_both_global.kl --target x86_64-linux
+refused	tests/fail/sh5int_p2_both_value.kl --target x86_64-linux
+refused	tests/fail/sh5int_p3_relay_global.kl --target x86_64-linux
+refused	tests/fail/sh5int_p4_merge_in_flow_pass.kl --target x86_64-linux
+refused	tests/fail/sh5int_p5_xpart_and_relay_value.kl --target x86_64-linux
+refused	tests/fail/sh5int_p9_relay_uaf_with_xpart.kl --target x86_64-linux
 refused	tests/fail/shared_errors.kl --target x86_64-linux
 refused	tests/fail/size_errors.kl --target x86_64-linux
 refused	tests/fail/size_wrap.kl --target x86_64-linux
