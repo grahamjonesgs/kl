@@ -5951,6 +5951,25 @@ arenas, unfinished and untested) is parked. To revisit: the board run (SHM1's, s
 gives a second PC/board pair; levers left are §45.5's (other arenas ~9 MiB, source text ~6 MiB,
 HIR `Expr` 80 → 64 bytes ~6 MiB).
 
+### 45.9 The board run at main a8a2a73 (SHM1 on the board, 2026-12-15)
+
+`klk/tools/board-run.sh --klk1 KLK1 --spill` (KLK1 built by klc from a8a2a73; Graham gave the board
+for these runs on 12-15). The fixed point **holds** on the board at both targets:
+
+| target | digest (= the PC's s2) | board wall | board peak RSS | swap in use, start → peak |
+|---|---|---|---|---|
+| klausscpu-linux | 119ddc06…4421, **identical** | 17 min 20 s | 83.5 MiB | 12.4 → 75.6 MiB |
+| x86_64-linux | 2c83a2a0…fae, **identical** | 17 min 20 s | 83.6 MiB | 12.4 → 75.6 MiB |
+
+Against SH4-5's run (§40: 10 min 41 s, 84.7 MiB, swap peak 51–56 MiB) with about the same PC peak
+(~103 MiB then and now; SHM1's release offsets the source SH5a1–SH5h-1 added): the board's RSS is
+capped by its RAM as before, but ~20 MiB more goes to swap and the wall time is +62%. So the PC
+peak is not a good proxy for the board's swap, and the 0.8× ratio of §45.8 was RSS capped by RAM,
+not a ratio. Not yet explained (klk takes the page size from `getpagesize()`, so the board's 64 KiB
+pages are not the cause by themselves). Still under the design's 30 minutes. To look at when memory
+work resumes: per-phase RSS on the board (KLK_PHASES=1 with klk-kc), whether `give_back`'s madvise
+frees there, and SHM2 (parked, `shm2`).
+
 ## 46. SH5b-2: loans' TH half, and the rest of SH5b (2026-12-15)
 
 Branch `sh5b2` from sh5a2 cec6f3a. SH5's design §4's SH5b row, its second half (SH5b-1, §39, did
