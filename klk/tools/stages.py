@@ -1333,10 +1333,62 @@ MONO_RANGE = re.compile(r'^mono-pass (\S+) (\d+) (\d+)$')
 MONO_SH5_PEND = re.compile(r'^pending-(item F\d+|pass check_instances) sh5-(\S+)$')
 
 
+MONO_FN = re.compile(r'^fn (\d+) "[^"]*" .* span (\d+)-(\d+) end (\d+)-(\d+) ', re.M)
+
+
+def mono_fn_spans(d):
+    """Each function's span in a raw dump (`fn ID ... span LO-HI end
+    LO-HI`), its body's end included: {id: (lo, hi)}."""
+    return {int(m[0]): (int(m[1]), max(int(m[2]), int(m[4]))) for m in MONO_FN.findall(d)}
+
+
 def is_subseq(xs, ys):
     """Is `xs` a subsequence of `ys`?"""
     it = iter(ys)
     return all(any(x == y for y in it) for x in xs)
+
+
+# `unaccounted`'s refusal, which no program reaches (the backstop's default
+# behind J, V-a, J-b, LT-S, LT2 and LT2u's routes, plan §38.37.16): pinned
+# on a doctored C dump, tests/run/lt2_g09_any_ref_closure.kl's with J's
+# verdicts emptied, so that no route takes `any`'s closure (the SH5h-1 built
+# review's MINOR 3). klc's text (mono.rs `unaccounted`), as klk prints it.
+ROUTES_PROG = 'tests/run/lt2_g09_any_ref_closure.kl'
+ROUTES_WANT = '''diag 382 403 error not yet: `Iterator<iter.IntoIter<i64>>.any<*const:{closure@lt2_g09_any_ref_closure.kl:8:13}>` would get a plain view (`F = *const {closure@lt2_g09_any_ref_closure.kl:8:13}`) by a route klc doesn't check
+  note - - an instance given a plain view must be checked as concrete code, or be in klc's audited set (plan §38.37.16)
+  note 382 403 `iter.IntoIter<i64>.any<*const {closure@lt2_g09_any_ref_closure.kl:8:13}>` is made here, in `main`
+mono-pass recursive_views_inst 0 0
+mono-pass backstop 0 0
+mono-pass unaccounted 0 1
+mono-pass check_instances 1 1
+mono-pass mixed_inst 1 1
+'''
+
+
+def routes_refuse(a, tmp):
+    """Does `klk stage mono` refuse in `unaccounted`, with klc's text, where
+    no route accounts for a plain view (ROUTES_PROG's C dump without J's
+    verdicts)? Prints and returns False if not."""
+    import sh5
+    p = os.path.join(REPO, ROUTES_PROG)
+    rc, cd, err, _ = sh5.run_dump(a.klc, p, ['--target', 'x86_64-linux'], 'C')
+    if rc != 0:
+        print(f'routes: klc dumps {ROUTES_PROG} at C with exit {rc}: {err[-200:]}')
+        return False
+    doc = re.sub(rb'^verdicts (call_only|result_only) \[.*\]$', rb'verdicts \1 []', cd, flags=re.M)
+    if doc == cd:
+        print(f'routes: {ROUTES_PROG}\'s C dump has no J verdicts to empty')
+        return False
+    f = os.path.join(tmp, 'routes.C')
+    open(f, 'wb').write(doc)
+    r = subprocess.run([a.klk, 'stage', 'mono', '--from-dump', f, '--src-dir', os.path.dirname(p), '--libdir', os.path.join(REPO, 'lib')],
+                       capture_output=True, timeout=300, preexec_fn=limit)
+    got = r.stderr.decode(errors='replace')
+    if r.returncode != 0 or got != ROUTES_WANT:
+        print(f'routes: klk stage mono on {ROUTES_PROG} without J\'s verdicts (exit {r.returncode}) doesn\'t refuse in unaccounted as klc would: ' + str(first_diff(ROUTES_WANT.encode(), got.encode())))
+        return False
+    print('routes: klk refuses an instance no route accounts for in unaccounted, as klc')
+    return True
 
 
 def mono(a):
@@ -1358,6 +1410,8 @@ def mono(a):
         return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-mono-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
+    if not routes_refuse(a, tmp):
+        return 2
 
     def one(k):
         p, o = jobs[k]
@@ -1434,19 +1488,59 @@ def mono(a):
                 facts['pending sh5-' + g] += 1
             if len(kr) != len(MONO_PASSES):
                 errs.append(f'klk prints {len(kr)} of mono\'s {len(MONO_PASSES)} pass ranges')
+            # klc's ranges, as klk's indexes (from hook C): klk's must be
+            # the same, but where klk pends the instance check (then those
+            # before it, and its start). (The review's NIT 2.)
+            cr = {lab: (fr - n_c, (to if to is not None else n_c + len(ref)) - n_c) for lab, fr, to in sec.passes if lab in MONO_PASSES}
+            for name in MONO_PASSES:
+                if name not in kr or name not in cr:
+                    continue
+                if not sh5p or MONO_PASSES.index(name) < MONO_PASSES.index('check_instances'):
+                    if kr[name] != cr[name]:
+                        errs.append(f'pass {name}: klc\'s range {cr[name]}, klk\'s {kr[name]}')
+                elif name == 'check_instances' and kr[name][0] != cr[name][0]:
+                    errs.append(f'pass {name} starts at {kr[name][0]} in klk, {cr[name][0]} in klc')
             if sh5p:
                 # (The instance check pended: klk's diagnostics before it
-                # are klc's; its own a subsequence of klc's in that pass,
-                # the rest of klc's pending. Where klc's range has an error
-                # klc stopped there; else both went on, and all is compared.)
+                # are klc's; its own a subsequence of klc's in that pass.
+                # Each klc error klk lacks there must be one it pends: never
+                # one of lt2u.rs's own (`Shapes`, LD636, `set_call`), since
+                # klk pends only after they found nothing (the SH5h-1 built
+                # review's MAJOR 1); one of own.rs's only in an instance klk
+                # pended (`pending-item`); one of borrow.rs's in such an
+                # instance, or where the pass pended whole (`pending-pass`):
+                # its MINOR 1. Where klc's range has an error klc stopped
+                # there; else both went on, and all is compared.)
                 kci = kr.get('check_instances', (0, 0))
                 before = [x for x, lb in zip(ref, labs) if lb in ('mono',) + tuple(MONO_PASSES[:3])]
-                kref = [x for x, lb in zip(ref, labs) if lb == 'check_instances']
+                kidx = [i for i, lb in enumerate(labs) if lb == 'check_instances']
+                kref = [ref[i] for i in kidx]
                 kmine = mine[kci[0]:kci[1]]
                 if mine[:kci[0]] != before:
                     errs.append(f'diagnostics before check_instances: klc {before[:2]} klk {mine[:kci[0]][:2]}')
                 if not is_subseq(kmine, kref):
                     errs.append(f'check_instances (pending): klk {kmine[:2]} not in klc\'s {kref[:2]}')
+                whole = any(w.startswith('pass ') for w, _ in sh5p)
+                spans = mono_fn_spans(r.stdout.decode(errors='replace'))
+                pended = [spans[int(w[6:])] for w, _ in sh5p if w.startswith('item F') and int(w[6:]) in spans]
+                fmap = sites_tables()[0]
+                for i in kidx:
+                    x = ref[i]
+                    if entry_msg(x)[0] != 'error' or x in kmine:
+                        continue
+                    site = sec.sites.get(n_c + i)
+                    fn = sh5.site_fn(fmap, site) if site else '?'
+                    lo = int(x.split(' ')[1]) if x.split(' ')[1].isdigit() else -1
+                    inside = any(a <= lo <= b for a, b in pended)
+                    if fn == 'lt2u.rs:check_instances' or fn == '?':
+                        why = 'klk pends only after lt2u.rs\'s own refusals found nothing'
+                    elif fn.startswith('own.rs:') and not inside:
+                        why = 'own.rs\'s, in no instance klk pended'
+                    elif not inside and not whole:
+                        why = 'in no instance klk pended, and the pass didn\'t pend whole'
+                    else:
+                        continue
+                    unsound.append(f'klc\'s check_instances error at {fn} ({why}) is missing in klk\'s: {x[:150]!r}')
                 if any(entry_msg(x)[0] == 'error' for x in kref):
                     facts['check_instances pending, klc refuses there' + (', klk too' if kmine else '')] += 1
                     continue
@@ -1493,7 +1587,7 @@ def mono(a):
             open(f[:-2] + '.D', 'wb').write(dd)
         else:
             os.unlink(f)
-        return k, ('differs' if errs else 'ok'), facts, errs + ['UNSOUND ' + u for u in unsound]
+        return k, ('differs' if errs or unsound else 'ok'), facts, errs + ['UNSOUND ' + u for u in unsound]
 
     tally, facts, bad, n_unsound = collections.Counter(), collections.Counter(), [], 0
     with cf.ThreadPoolExecutor(a.jobs) as ex:

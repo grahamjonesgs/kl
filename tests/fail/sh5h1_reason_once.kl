@@ -1,0 +1,6 @@
+// SH5h-1 built review (MINOR 5, probe s08): Shapes tells a reason once per instance
+// (three pointers to the same view, one error).
+fn f<T: Copy>(x: T) -> i64 { let a = &x; let b = &x; let c = &x; 1 }
+fn main() { let s = format("hello"); print(f(s[0..2]), "\n"); }
+
+// error: can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)

@@ -6082,7 +6082,45 @@ klk built from c67e1d2 (the later commits add tests only).
   Survivors, each explained: own.rs's errors stopping the borrow part (m06), the program-wide
   lt1x/lt1p pend (m07), own.rs's group pend (m13): in every corpus job where they would matter the
   instance's borrow part pends anyway (its graph or loans on vb/th/lt1), so nothing differs until
-  loans' later groups are ported; tests/fail/sh5h1_own_stops_borrow.kl pins m06's order for then.
-  `unaccounted` skipped (m10): klc's `unaccounted` refuses in no corpus job (it is the backstop's
-  default behind J, V-a, J-b, LT-S, LT2 and LT2u's routes); the gate does catch it refusing too
-  much (that is how the missing verdicts showed, §47.5).
+  loans' later groups are ported. m06 can't be killed at all while decision 2 stands: own.rs's
+  only refusal is a store, whose `HeldWrite`/`Flow` pends the borrow part program-wide (lt1p), so
+  a klk that went on would print nothing more. tests/fail/sh5h1_own_stops_borrow.kl (the review's
+  base-only m06c) pins nothing today; it is the test for when lt1x and lt1p are built.
+  `unaccounted` skipped (m10), first a survivor (klc's `unaccounted` refuses in no corpus job, and
+  no program can reach it: it is the backstop's default behind J, V-a, J-b, LT-S, LT2 and LT2u's
+  routes, plan §38.37.16), is now killed by the review fix's doctored dump (§47.7).
+
+### 47.7 The built review's fixes (2026-12-15)
+
+The review (0 BLOCKER, 1 MAJOR, 5 MINOR, 4 NIT) found the port faithful line by line and decision 2
+sound. Fixed on `sh5h1`, all in the harness and tests (klk's sources are unchanged):
+- **MAJOR 1**: the mono form let klk drop a `Shapes`, `set_call` or LD636 refusal whenever anything
+  pended (a mutant without set_call's drop-code refusal passed). klk pends only after those found
+  nothing, so a klc check_instances error at lt2u.rs's `check_instances` site (the `--sh5` dump's
+  `site` record) that klk lacks beside a pend is now UNSOUND; the review's mutant R03 is caught
+  (UNSOUND on tests/fail/sh5h1_set_call_drop_code.kl, its probe s11).
+- **MINOR 1**: the pend excuse is per instance: a klc error klk lacks is excused only where it lies
+  in a function klk pended (`pending-item F<id>`, by its span in klk's D dump); a borrow.rs one
+  also where the pass pended whole (`pending-pass`), never an own.rs one (own.rs's run pends per
+  instance). An UNSOUND job now counts as differing too.
+- **MINOR 2**: §47.6's m06 wording corrected (above).
+- **MINOR 3**: `unaccounted`'s refusal is pinned by the mono form's start: tests/run/lt2_g09's C
+  dump with J's verdicts emptied must make `klk stage mono` refuse in `unaccounted` with klc's text
+  (stages.py `routes_refuse`); it kills m10. backstop needs no doctored dump: the corpus reaches it
+  (11 jobs) and its mutants died.
+- **MINOR 4, 5**: the review's probes, each agreeing with klc in the fail gate and the mono form, in
+  tests/fail: sh5h1_set_call_drop_code (s11), sh5h1_defer_told_once (x06, kills R10),
+  sh5h1_for_ref_view_of_view (a04, kills R12), sh5h1_fn_value_static (a05),
+  sh5h1_alloc_view (a06), sh5h1_iter_of_view_of_view (a10, kills R05), sh5h1_reason_once (s08,
+  kills R01); two of their messages' heads added to sh5-sites.txt.
+- **NIT 1, recorded, not done**: klc's whole-program xpart and flowing sets (the instances' seeds,
+  exactly LAST_XPART and LAST_FLOWING) are in the `--sh5` section's `final` line, but only in a B
+  dump (recorded between hooks B and C); `klk stage mono` reads a C dump, so using them would need
+  a second klc dump per job and the form to splice it in. Not cheap: decision 2's program-wide pend
+  stays (it over-pends in 28 of the review's 31 such jobs; sound). SH5h proper, with klk's own
+  sets once SH5d and SH5f build them, narrows it.
+- **NIT 2**: the form compares klk's `mono-pass` ranges with klc's: all of them, and where klk
+  pends the instance check, those before it and its start.
+- **NIT 3**: in the m10 wording (above). **NIT 4** (R07, R15 unreached) is noted as coverage.
+
+Gates after the fixes: GATES7_TEXT

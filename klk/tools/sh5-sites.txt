@@ -190,8 +190,10 @@ lt2w	loans.rs:step_inner	klc can't tell what this _ holds here:	10	new
 lt2u	lt2u.rs:check_instances	_ can't be a function value given a	2	new
 lt2u	lt2u.rs:check_instances	_ can't empty this _: a view has	5	new
 lt2u	lt2u.rs:check_instances	_ can't make a _: a view has	1	new
+lt2u	lt2u.rs:check_instances	_ holds a view and runs drop code:	1	new
 lt2u	lt2u.rs:check_instances	_ holds a writable view: it can't be	4	new
 lt2u	lt2u.rs:check_instances	_ would be bound to a view of	9	new
+lt2u	lt2u.rs:check_instances	_ would view each element, and an element	2	new
 lt2u	lt2u.rs:check_instances	a _ can't keep a _: it is	2	new
 lt2u	lt2u.rs:check_instances	a _ can't keep an _: it is	1	new
 lt2u	lt2u.rs:check_instances	a closure can't return a view in Kl	2	new

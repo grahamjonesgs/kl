@@ -1,0 +1,5 @@
+// SH5h-1 built review (MINOR 5, probe a06): Shapes' `alloc` of a view.
+fn f<T>() -> i64 { let b = alloc(T); 1 }
+fn main() { print(f.<str>(), "\n"); }
+
+// error: `alloc` can't make a `str`: a view has no zero value

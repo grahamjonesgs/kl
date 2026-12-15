@@ -1,0 +1,14 @@
+// SH5h-1 built review (MINOR 4, probe x06): the instances' borrow diagnostics are
+// deduplicated by start and message, as borrow.rs `check_with`'s (a deferred
+// statement is in the graph once per way out): one error, not two.
+fn first<T: Copy>(xs: *const [dyn]T) -> T { xs[0] }
+fn f<T: Copy>(mk: T, c: bool) -> i64 {
+    var v: [dyn]T = [];
+    v.push(mk);
+    defer { let a = first(&v); }
+    if c { return 1; }
+    2
+}
+fn main() { print(f("x", true), "\n"); }
+
+// error: `v` may hold views, and a view of it is taken here, which klc can't follow yet (a view of a value holding views needs LT1+): it holds strs that aren't static
