@@ -6128,7 +6128,9 @@ klk/main.kl) and the `view_items` pass.
   readers); fn-diags pending lt1 118,121, lt1p 2,377, lt1x 687, lt2w 632, lt2x 198; no vb;
   0 differ, 0 UNSOUND, 0 failures. Verdict: diag equal 53,429, text-differ 1 (z50, known);
   refused by both 9,709 → 20,210; the front end's vb pends (40,775) gone, 5,319 now lt1's;
-  0 UNSOUND. Views: all equal.
+  0 UNSOUND. Views: all equal. `verdict --write-floors` then a confirming full verdict run:
+  0 failures (refused by both 20,214 with the new probes). The full oracle `--coverage-exit`:
+  60,714 comparisons, 0 differ (rc 0).
 - **Mutants** (V01–V23, own `--every 4` and verdict `--every 10`): 17 killed by the gates, V01
   by the new probe tests/run/viewstructs_sh5c_literal_class.kl. Survivors, judged equivalent in
   reachable programs: V06 (`store_back` without the loans' subset test: a value with an exact
