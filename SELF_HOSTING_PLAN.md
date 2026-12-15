@@ -6043,3 +6043,46 @@ where klc's range has no error, everything after it, as klc's.
   `check_instances` is excused per diagnostic where `klk check` pends it (`BUILD_PER_DIAG`, as
   SH5a2's passes), since `klk check` still pends it whole on lt2u. `pipeline.kl`'s
   `SH5_PASS_PENDS` pends `backstop` and `unaccounted` on lt2u.
+- **Found on the way:** `klk stage mono` read no verdicts (J's, V-a's) and told no text as klc's
+  library (`texts_lib` empty), so `unaccounted` refused what J's verdicts account for
+  (tests/run/lt2_g09_any_ref_closure.kl) and E's `collect` refusal stayed in the library's line
+  (tests/fail/collect_*_fail.kl, five of them, and a probe): the masked form hid both. Fixed
+  (hirio.kl `sh5_records`, `load_texts`).
+
+### 47.6 Gates
+
+klk built from c67e1d2 (the later commits add tests only).
+- **mono form**, whole corpus under the lock (`--probes 1`): 42,015 programs x targets (36,914
+  probes without seeds, the repo's with seeds 1, 2): ok 17,392, **differ 0, UNSOUND 0**, C not
+  reached 24,623. Diagnostics equal in mono 75, recursive_views_inst 3, backstop 11,
+  check_instances 104, mixed_inst 16, late 260; `own_instances` compared in 185; D equal 17,065.
+  The instance check pends (klc's range compared as a subsequence) in 214 jobs: klc accepts there
+  165, refuses 38 (klk gives part of it in 11); pends by group: vb 135, lt1x 71, lt1 47, lt1p 20,
+  th 14, lt2x 2.
+- **own / views / verdict**, whole corpus under the lock (43,145 jobs): all pass, 0 differ (own: own-diags equal 2,515,376, fn-diags equal 2,079,421; views: every pass equal;
+  verdict: diag equal 13,070, mono's passes pending on lt2u 223 (`klk check` stops at B), the one
+  KNOWN text-differ (z50), ratchet held: 6,646 refused by both, 47,005 front-end pends). The first
+  verdict run failed on the new test's site (a check_instances message whose head names its file):
+  added to sh5-sites.txt, rerun clean.
+- **dumps** at B / C / D: 258 / 165 / 149 the same, 0 differ (C had 9 differ, D 2: §45.4).
+- **fail**: 4,639 jobs, wrong 0; the baseline loses 123 `builds` entries (41 programs x 3
+  targets that klk build now refuses as klc does, in mono's passes); 0 new.
+- **build --exe --bparts --every 16**: 319 jobs, IR byte-identical 222, differ 0, B parts differ
+  0; executables identical 219, differ 0. **test** 52 the same; **keepgoing** 7 runs, 0 wrong;
+  **chunks** holds; **klc test klk/main.kl** 25 passed.
+- **fixedpoint.sh --quick --dumps**: holds; s2 identical at both targets; dumps B/C/D identical;
+  peak 101,084 / 103,932 KiB (x86_64 / klausscpu-linux), ceiling 112,640.
+- **oracle.sh --coverage-exit** under the lock: exit 0; tokens, ast, modules, merged, sigs, hir all 0 differ (hir items 967,690
+  the same); every site reached or listed. (`klk/ isn't formatted` is main's too: the four
+  fail-probes klc fmt can't parse; main's check.kl was also unformatted, this branch's isn't.)
+- **Mutants** (17, each a build of klk): killed by the mono form 13 (Shapes' AddrOf and `box`
+  refusals, `set_call`'s refusal, LD636, the fresh ids, the `has_errors` guard before
+  check_instances, backstop, recursive_views_inst, the `own` filter, `reach`, `iter_mut`, the
+  verdicts' reading; the told-once dedupe by the new tests/fail/sh5h1_shapes_told_once.kl).
+  Survivors, each explained: own.rs's errors stopping the borrow part (m06), the program-wide
+  lt1x/lt1p pend (m07), own.rs's group pend (m13): in every corpus job where they would matter the
+  instance's borrow part pends anyway (its graph or loans on vb/th/lt1), so nothing differs until
+  loans' later groups are ported; tests/fail/sh5h1_own_stops_borrow.kl pins m06's order for then.
+  `unaccounted` skipped (m10): klc's `unaccounted` refuses in no corpus job (it is the backstop's
+  default behind J, V-a, J-b, LT-S, LT2 and LT2u's routes); the gate does catch it refusing too
+  much (that is how the missing verdicts showed, §47.5).
