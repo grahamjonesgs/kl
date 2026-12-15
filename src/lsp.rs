@@ -801,7 +801,9 @@ impl Server {
     /// document's own problems, and those its modules' open documents
     /// show for it.
     pub fn publish_dirty(&mut self) {
-        let dirty: Vec<String> = self.docs.iter().filter(|(_, d)| d.dirty).map(|(u, _)| u.clone()).collect();
+        // (In order of their URIs: `docs` is a HashMap, KF8.)
+        let mut dirty: Vec<String> = self.docs.iter().filter(|(_, d)| d.dirty).map(|(u, _)| u.clone()).collect();
+        dirty.sort();
         if dirty.is_empty() {
             return;
         }

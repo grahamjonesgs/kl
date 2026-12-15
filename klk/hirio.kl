@@ -44,6 +44,7 @@ use dump;
 use dumphir;
 use paths;
 use jlib;
+use modules;
 
 // ---- the dump ---------------------------------------------------------------------
 
@@ -4013,7 +4014,8 @@ fn finish(rd: *Rd, d: Dump) -> Dump {
 }
 
 /// Reads the dump's source files into `Program.texts` (mono's
-/// diagnostics read them: klc's `in_library`, `text_of`), each checked
+/// diagnostics read them: klc's `in_library`, `text_of`; which are klc's
+/// library, `Program.texts_lib`: `dump_lib`), each checked
 /// against the dump's length and FNV digest; a file missing or different
 /// fails, with exit status 2. A relative path is read from `src_dir`
 /// (klc's directory when it dumped); klc's built-in library `lib/NAME.kl`
@@ -4075,16 +4077,7 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
             os.eprint(format("klk: hirio: the dump's file ", k, " is at ", f.base, ", klk's Source puts it at ", base, "\n"));
             os.exit(2);
         }
-        // (klc's library, as mono_traits.rs `in_library` tells it: the
-        // text is the library file's own, unblanked. SH5h-1: the instance
-        // checks' diagnostics in it move to the program's call.)
-        var lib = false;
-        if text_starts(f.path[..], "lib/") {
-            if let Ok(lt) = paths.read_to_string(paths.join(libdir, f.path[4..])[..]) {
-                lib = lt == t;
-            }
-        }
-        got_lib.push(lib);
+        got_lib.push(dump_lib(d, k, t[..], libdir));
         got.push(t);
     }
     for i in 0..d.texts.len {
@@ -4102,6 +4095,53 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
         d.prog.texts.push(SrcText { base: x.base, text: got[at].clone() });
         d.prog.texts_lib.push(got_lib[at]);
     }
+}
+
+/// Is the dump's file `k` (its text `t`) klc's library, as
+/// mono_traits.rs `in_library` tells it since KF8b: its module's `builtin
+/// || own_library` (check.rs `texts_lib`; SH5h-1: the instance checks'
+/// diagnostics in it move to the program's call). The dump carries no
+/// flag; its paths and texts tell it exactly (modules.rs): the root, file
+/// 0, is its own library where its stem is one of klc's libraries and its
+/// text that library's (`klc test lib/ops.kl`, dumped as `ops.kl`); every
+/// other module is a built-in one, at `lib/NAME.kl` (whole or with J's, E's
+/// or V's regions blanked), or the program's own, beside the root (its
+/// directory and `NAME.kl`). So a `lib/NAME.kl` file is built in unless the
+/// root is under `lib/` too; then only one whose text is `--libdir`'s
+/// lib/NAME.kl, whole or blanked. (Not told apart: a program in a lib/
+/// directory, not its own library, whose `use` of a library other than
+/// milestone I's finds a byte copy of klc's beside it; klc's own lib/ has
+/// none, and it is ambiguous but for the yielding libraries. KF8b, plan
+/// §56.2; klc's text comparison before it left a blanked library out.)
+fn dump_lib(d: *const Dump, k: i64, t: str, libdir: str) -> bool {
+    let path = d.files[k].path[..];
+    if k == 0 {
+        let Some(n) = paths.file_stem(path) else { return false };
+        if !modules.is_library(n) {
+            return false;
+        }
+        return match paths.read_to_string(paths.join(libdir, format(n, ".kl")[..])[..]) {
+            Ok(lt) => lt == t,
+            Err(_) => false,
+        };
+    }
+    if !text_starts(path, "lib/") {
+        return false;
+    }
+    if !text_starts(d.files[0].path[..], "lib/") {
+        return true;
+    }
+    let Ok(lt) = paths.read_to_string(paths.join(libdir, path[4..])[..]) else { return false };
+    if lt == t {
+        return true;
+    }
+    for w in 0..8 {
+        let b = jlib.blank(lt[..], jlib.Want { j: w & 1 != 0, e: w & 2 != 0, v: w & 4 != 0 });
+        if b == t {
+            return true;
+        }
+    }
+    false
 }
 
 /// Reads klc's raw dump `text`; with `seed`, scrambled (R4).

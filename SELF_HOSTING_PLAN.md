@@ -7375,6 +7375,172 @@ instance flow passes) and sh3 (`klk check` past hook B) are gone from every form
   baseline 0 new; test 52 the same; `klc test klk/main.kl` 27 passed; `fixedpoint.sh --quick
   --dumps` holds, peak 108,284 / 108,648 KiB; `klk check klk/main.kl` exit 0 at both targets.
 
+## 56. KF8: the order of `held_classes`' reruns, and klc's other hash orders (2026-12-15)
+
+A klc bug found by KF7 (§48.4): `held_classes` (borrow.rs) filled `callers` by iterating
+`callees`, a std `HashMap` (`RandomState`, a new order each process), so a candidate whose class
+moved queued its callers in a random order. The classes, a greatest fixpoint, never changed; the
+order of the worklist's reruns did, and with it `--sh5`'s `cfg # .. at classes` runs (the
+corpus's probes/475391d0333e9c8e/fx2.kl: `a1`'s callers `a2`, `a4` rerun as F1 F3 or F3 F1).
+
+- **The fix** (branch `kf8` from main bc775e0): `callees` is a `BTreeMap` (borrow.rs:716, the
+  same line: loans.rs's and borrow.rs's line numbers, which the dumps' message sites name, don't
+  move). `callers[c]` is then filled in ascending order, so a changed candidate's callers rerun
+  ascending. That is klk's order already (ownstage.kl `held_classes`: `callers` by
+  `moves.s_insert`), so no klk change is needed (below).
+- **The test:** tests/suite.rs `sh5_classes_order` ("--sh5's classes runs in one order (KF8)"):
+  fx2.kl's program dumped 8 times at B with `--sh5`, each time the runs F4 F3 F2 F1 F0 F1 F3
+  (main's klc ends F3 F1 in about half its runs, 6 of 12 on this program, so the test fails
+  with it but for 1 time in 256).
+- **klc's other hash iterations** (all of src/ but the tests, found by the compiler, not grep: a
+  scratch copy with `HashMap`/`HashSet` wrappers whose iteration methods are `#[deprecated]` and
+  without `IntoIterator`, plus clippy's `iter_over_hash_type`; 124 sites, and every
+  `{:?}` of a type holding a hash collection). Every one is order-free except `held_classes`':
+  - sorted before use or print (by a key unique per entry): every section of dump_hir.rs,
+    dump_hir/sh5.rs and dump.rs, types.rs's `by_id`/`sorted_ids`, mono.rs's `backstop` and
+    `unaccounted` and `unique_symbols` (vtables and functions), lower.rs's shared type
+    names, names/regions.rs's keys, names/traits.rs's impl indexes, check.rs's method, item and
+    f8 lists, `names_seen` (sorted and deduplicated, so every "did you mean" list and
+    `item_names`), callonly.rs's `closures_by_root`, plainargs.rs's `r9_walk`, doc.rs's notes,
+    ide.rs's verdicts, lsp.rs's URIs, borrow.rs's `held_pairs` (sorted, deduplicated);
+  - into a set or map, or a test with `any`/`contains` (no order): borrow.rs's `place_vars`,
+    drops.rs's `live`/`temp_addr`, mono.rs's `keep` and `ro_pva` sets, loans.rs's three
+    `held_loans` reads, lsp_rename.rs's `covered` spans (then sorted);
+  - a `find` whose match is unique: loans.rs:2055 (one `ParamHeld` event per held value),
+    the imports' `find`s by key (names/traits.rs `key_in`, lsp.rs, lsp_rename.rs,
+    lsp_traits.rs: a module brings a key in under one name, Kl having no `as`);
+  - `{:?}` of a hash collection: only `ModInfo`'s in `klc dump-ast --modules` (dump.rs), whose
+    `imports` are empty at that stage (filled by `merge`) and cleared in `--merged`;
+  - **one more, fixed:** lsp.rs `publish_dirty` sent its `publishDiagnostics` notifications in
+    `docs`' hash order; the dirty URIs are sorted now (editor only, no dump).
+  - klk mirrors none of these orders: its only port of a klc hash order was the classes runs
+    (§49.2 decision 1, the own form replaying klc's order).
+- **Gates** (klc-old: bc775e0's src; klc-new: kf8's):
+  - fx2.kl's B dump with `--sh5`, 20 runs each: main's klc two outputs (10:10), kf8's one;
+  - the corpus jobs whose cached dumps have classes runs (cache klc-sh5a1-6000692: 8,297 B
+    dumps, 58 C dumps; none at D): dumped again at that stage by both klcs, 8,355 identical. Only
+    13 have a rerun (a function's classes run twice); each dumped 12 times by both: main's klc
+    varies on fx2.kl only (8:4), kf8's on none. So no cached dump changes but fx2.kl's
+    (cached in one of its two orders), and the cache stands;
+  - klk (built from main bc775e0 by klc-sh5-6000692) with a probe printing its own worklist's
+    runs, on those 13: its order equals kf8's klc on all 13 (and main's klc's in 3 of 4 fx2.kl
+    runs);
+  - the release suite through the cargo slot: 406 unit and 16,074 suite tests passed, 0 failed
+    (the new test among them);
+  - cmp.py over the tree and the guide (klc-old against kf8's): 3,121 programs, 18,366 builds,
+    18,366 identical; 0 newly refused, IR 0 differ, diagnostics 0 differ, run output the usual 11
+    (paths.kl's addresses; the C files the guide's and escape_fixes' builds aren't given);
+  - sh5.py `own` and `verdict --every 10 --klc` (kf8's klc; klk built from main): 4,322 jobs
+    each, rc 0; own: fn-diags equal 252,513, own-diags equal 251,527, classes and classes-klk
+    equal 4,687, final xpart equal 3,841, 0 differ; verdict: diag equal 6,261, 0 UNSOUND.
+- **klk:** no change needed. Comments to update when klk is next touched: ownstage.kl's
+  `held_classes` ("klc's callers' order is a `HashMap`'s; klk's is ascending") and
+  `cfg_runs_x` ("whose order is klc's, a `HashMap`'s: decision 1 of §49"), and sh5.py's
+  `own_one` docstring; klk's own worklist could now replace the replay of klc's runs (its order
+  is klc's), a simplification, not a fix.
+
+### 56.1 KF8b: `in_library` by the module, not by the text (2026-12-15)
+
+Found by SH5h-2 (§55.6 on branch sh5h2): mono_traits.rs `in_library`, which `at_program_call`
+asks whether a monomorphization error's primary is in klc's library (to put it at the program's
+call, the library's line a note: the E verification's NIT 1, Ef-8, KL_LANGUAGE_PLAN §35.26),
+compared the loaded text with the embedded library files. The prelude, lib/iter.kl and
+lib/slice.kl are loaded with milestone J's, E's and V's regions blanked unless the program names
+them (`jlib::blank`), which is most programs, and KLC_NO_I_LIBS cuts the prelude short; such a
+text isn't the embedded file, so its errors stayed at the library's line. **A bug:** the rule is
+about where klc's library is, not about which of its regions were loaded (Ef-8's commit fee9cc6
+added the text test as the only way mono had to tell; the checker's own test,
+`linux_library_uses`, reads the module's `builtin` flag).
+
+- **The fix** (branch `kf8`, its own commit after KF8): `hir::Program::texts_lib`, beside `texts`,
+  each text's module's `builtin || own_library` (check.rs, where the program is made: own_library
+  keeps `klc test lib/iter.kl`'s root file klc's library, as its text made it before);
+  `in_library` reads it. Line numbers of hir.rs, check.rs and mono_traits.rs kept (the dumps'
+  message sites); the raw dump doesn't print the new field.
+- **The test:** tests/fail/kf8b_collect_blanked_library.kl, SH5h-2's probe d3: both `collect`
+  errors at the program's call (main's klc: the second at lib/iter.kl:567:16).
+- **What moves:** errors whose primary is in a blanked library and that `at_program_call` handles
+  (a monomorphization refusal: `collect`'s per-instance rule). The corpus's cached dumps have 12
+  error lines with a primary in lib/ (5 jobs); only probes/930f8fb40819a6cb/d3.kl's moves (its
+  B and C dumps' rendered line: `lib/iter.kl:567:16` -> `d3.kl:12:24`); the others are the
+  `every` handler's drop errors (h7, h9, tests/fail/gtraits_iter_handlers: not through
+  `at_program_call`, unchanged) and `klc test lib/ops.kl`'s own errors (unchanged).
+- **Gates:** cmp.py over the tree and the guide (KF8's klc against KF8b's): 3,122 programs,
+  18,369 builds, 18,366 identical; the only difference tests/fail/kf8b_collect_blanked_library.kl's
+  3 builds (its second error moved), 0 newly refused, IR 0 differ, run output the usual 11; `stages.py fail --klc` (kf8b's klc, klk built from main, which reads the
+  `builtin` flag already): 4,786 jobs, the same 4,782, wrong 0, against the baseline 0 new, 0 no
+  longer seen; the release suite: 406 unit and 16,075 suite tests passed, 0 failed.
+- **klk:** main's `klk build`/`klk check` already tell the library by `builtin` (pipeline.kl
+  `texts_lib`); main's hirio.kl `load_texts` (`klk stage mono`, from a dump) copies klc's text
+  test (`lib = lt == t`, the unblanked file's text); sh5h2's commit 016bd0f made the pipeline copy
+  it too (`lib_texts`). To follow KF8b: the pipeline back to the module's flag (`mi > 0 &&
+  builtin`, or `builtin || own_library` to be exact for `klk build lib/iter.kl`), and hirio's
+  `lib` true for a `lib/NAME.kl` file found as klc's library (read from `--libdir`, whole or
+  blanked: the dump has no flag); the probe tests/fail/sh5h2_collect_blanked_library.kl's second
+  expectation becomes `sh5h2_collect_blanked_library.kl:18:24: error: `Option<Bag>` can't be
+  collected here` (or the probe dropped for kf8b's, the same program). The sh5 cache's
+  p-930f8fb40819a6cb B and C dumps hold the old line: redump that job (or judge it with `--klc`)
+  once klk follows.
+
+### 56.2 klk follows KF8b (2026-12-16)
+
+Branch `kf8k` from main b78a912, kf8 merged (§55 then §56, §56.1). klk told klc's library as klc
+did before KF8b (by its text); it follows the module's flag now.
+
+- **`klk build`, `klk check`** (pipeline.kl `lib_texts`): each source text's module's `builtin ||
+  own_library`, klc's `texts_lib` (check.rs) line for line (the root, module 0, included: its
+  `own_library` is `klk build lib/iter.kl`'s; SH5h-2's 016bd0f text test, and its `--libdir`
+  read, gone).
+- **`klk stage mono`** (hirio.kl `load_texts`, new `dump_lib`): the dump has no flag; its paths
+  and texts give it exactly, from modules.rs: the root (file 0) is its own library where its stem
+  is one of klc's libraries (`modules.is_library`, driver.rs's list: not the prelude, nor
+  lib/slice.kl) and its text is `--libdir`'s file of that name (`klc test lib/ops.kl`, which
+  sh5.py dumps as `ops.kl` from lib/: before, hirio said no, klc yes); every other module is
+  built in, at `lib/NAME.kl`, whole or blanked, or the program's own, beside the root. So a
+  `lib/NAME.kl` file is klc's library unless the root is under `lib/` too; then only one whose
+  text is `--libdir`'s lib/NAME.kl, whole or blanked (`jlib.blank`, any of the 8 region sets).
+  Not told apart (and not reachable from klc's own lib/, every file of which is a library): a
+  root in a lib/ directory that isn't its own library, whose `use` of a library other than
+  milestone I's finds a byte copy of klc's beside it.
+- **The probe:** tests/fail/sh5h2_collect_blanked_library.kl dropped for KF8b's
+  kf8b_collect_blanked_library.kl, the same program (its header told the old rule, now wrong;
+  kf8b's tells the rule and is klc's suite's test). sh5-ratchet.txt's `refused` line renamed to it
+  (both refused by both; the job count is the same).
+- KF8's stale comments (§56, "klk:"): ownstage.kl `held_classes` and `cfg_runs_x`, sh5.py
+  `own_one`.
+- **The sh5 cache** (klc-sh5a1-6000692, shared, not edited): p-930f8fb40819a6cb's (d3) B and C
+  dumps are stale: klc's second error at `diag 39763 39909` (lib/iter.kl:567:16), KF8b's klc's at
+  `diag 448 518` with the note `39763 39909 it is here, in klc's library`; the two dumps differ in
+  that diagnostic only. Judged from the cache, the verdict form calls d3 UNSOUND (klk's error at
+  the call, klc's "not reported") and an extra; the job is in no `--every 5/10` sample (probe
+  index 21,257), so only a full run, or `SH5_KEYS`, meets it, until the cache is made again with
+  KF8b's klc. A one-job check without touching the cache: a private overlay
+  (~/.cache/kl-kf8k-tmp/cache-overlay: `klc`, `index.tsv`, `complete` from the cache, `dumps/XX`
+  symlinks to the cache's, `dumps/93` a directory of symlinks but d3's two, which are KF8b's klc's
+  dumps, zstd) passed as `--cache`: the forms judge it as the cache with d3 redumped.
+- **Gates** (klc: kf8k's, `--klc` everywhere; klk built from kf8k by it):
+  - the two blanked-library probes (kf8b's test, d3) at x86_64-linux, klausscpu-linux and
+    klausscpu-none: `klk check` and `klk build --trust` stderr equal to klc's, exit 1, both errors
+    at the program's call; `klk stage mono` on KF8b's klc's C dump of d3: its diagnostics equal
+    the dump's (on the cached dump, the same output: the moved line);
+  - `klk check klk/main.kl` at x86_64-linux and klausscpu-linux: exit 0;
+  - `stages.py fail`: 4,801 jobs, the same 4,797, wrong 0; baseline (4) 0 new, 0 no longer seen;
+    `stages.py test`: 52 the same, differ 0;
+  - sh5.py `own --every 10`: 4,323 jobs, rc 0, fn-diags equal 257,115, own-diags equal 255,870,
+    classes and classes-klk equal 4,707, final xpart 3,841; `verdict --every 10`: rc 0, diag
+    equal 6,371, refused by both 2,547 (listed and seen), equal-accept 1,776, 0 UNSOUND;
+  - verdict with `SH5_KEYS` = the five jobs with lib/ primaries (§56.1: d3, the two `every`
+    handler probes h7/h9 p-74171cc9c0f4457c and p-7fded35d72f72688, gtraits_iter_handlers,
+    `klc test lib/ops.kl`): from the shared cache, exit 4, d3 UNSOUND + extra (the stale dump,
+    above), the other four equal; from the overlay: rc 0, diag equal 9; with kf8b's test added
+    (dumped fresh with `--klc`): own rc 0 (fn-diags and own-diags equal 560), verdict rc 0
+    (diag equal 11);
+  - `stages.py mono --every 5`: 1,035, ok 746, differ 0, UNSOUND 0; and on d3 and kf8b's test:
+    ok 4, diagnostics equal, in mono 4;
+  - `fixedpoint.sh --quick --dumps`: holds, peak 108,848 / 108,664 KiB; `klc test klk/main.kl`:
+    27 passed.
+  - src/ unchanged beyond the merge: no release suite (kf8's ran it, §56.1).
+
 ## 57. SH5h-3: `--trust` removed, and SH5's final verification (2026-12-16)
 
 Branch `sh5h3` from main b78a912. This is the last step of SH5. Part 1 removes trust mode (`--trust`,

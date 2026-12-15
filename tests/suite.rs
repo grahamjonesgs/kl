@@ -1329,6 +1329,39 @@ fn dump_hir_cli() -> Result<(), String> {
     Ok(())
 }
 
+/// The order of `held_classes`' runs (KF8, self-hosting plan §56): the
+/// worklist reruns a changed candidate's callers in ascending order, so
+/// `--sh5`'s `cfg # .. at classes` runs are the same in every run of klc.
+/// (klc kept the callees in a `HashMap` and queued `a1`'s callers `a2`
+/// and `a4` in a new order each process: the corpus's fx2.kl.)
+fn sh5_classes_order() -> Result<(), String> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kl-tests/sh5-classes-order");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("fx2.kl"),
+        "struct L<'a> { src: str, buf: String, pos: i64 }\n\
+         fn a1(l: *const L, n: i64) -> str { if n == 0 { l.src } else { a2(l, n - 1) } }\n\
+         fn a2(l: *const L, n: i64) -> str { if n == 0 { a3(l, 0) } else { a1(l, n - 1) } }\n\
+         fn a3(l: *const L, n: i64) -> str { if n == 0 { a4(l, 1) } else { l.src } }\n\
+         fn a4(l: *const L, n: i64) -> str { if n == 1 { a5(l) } else { a1(l, 0) } }\n\
+         fn a5(l: *const L) -> str { let p = &l.buf; p[..] }\n\
+         fn main() {\n    let t = format(\"text\");\n    var l = L { src: t[..], buf: format(\"buffer\"), pos: 7 };\n    let s = a1(&l, 1);\n    print(s, \"\\n\");\n}\n",
+    )
+    .unwrap();
+    let p = dir.join("fx2.kl");
+    let p = p.to_str().unwrap();
+    for _ in 0..8 {
+        let o = klc(&["dump-hir", "--raw", "--at", "B", "--sh5", "--target", "x86_64-linux", p]);
+        let out = show(&o.stdout);
+        let runs: Vec<&str> = out.lines().filter(|l| l.starts_with("cfg #") && l.contains(" at classes ")).filter_map(|l| l.split(' ').nth(2)).collect();
+        if !o.status.success() || runs != ["F4", "F3", "F2", "F1", "F0", "F1", "F3"] {
+            return Err(format!("the classes runs {runs:?}, not [F4 F3 F2 F1 F0 F1 F3] (status {:?})", o.status.code()));
+        }
+    }
+    Ok(())
+}
+
 /// `klc build|run prog.kl FILE.c... -l NAME` (milestone F): the C files
 /// are compiled and linked, `-l` links a library (both spellings), and
 /// the mistakes are reported: a missing C file, one that doesn't compile,
@@ -2695,6 +2728,7 @@ fn main() {
         jobs.push(("C files and -l on klc's command line".into(), Box::new(c_files_cli)));
         jobs.push(("klc dump-ast, the oracle of klk's front end (SH1)".into(), Box::new(dump_ast_cli)));
         jobs.push(("klc dump-ast --merged and dump-hir, the oracles of klk's checker (SH2)".into(), Box::new(dump_hir_cli)));
+        jobs.push(("--sh5's classes runs in one order (KF8)".into(), Box::new(sh5_classes_order)));
         jobs.push(("README.md's programs compile".into(), Box::new(readme_programs)));
         jobs.push(("klc build --lib doesn't replace a header it didn't write".into(), Box::new(lib_header_cli)));
         if debug::available() {

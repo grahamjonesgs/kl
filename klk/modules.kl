@@ -26,6 +26,12 @@ use libpin;
 /// klc's built-in libraries, in its order (driver.rs's LIBRARIES).
 let LIBRARY_NAMES: [19]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "iter", "fixed", "ops", "num", "cmp"];
 
+/// Is `name` one of klc's built-in libraries (driver.rs `library`: not the
+/// prelude, nor lib/slice.kl)?
+pub fn is_library(name: str) -> bool {
+    listed(LIBRARY_NAMES[..], name)
+}
+
 /// The libraries that yield to a program's own module of their name.
 let YIELDING: [10]str = ["cmp", "atomic", "ops", "num", "fixed", "iter", "hash", "collections", "process", "ascii"];
 

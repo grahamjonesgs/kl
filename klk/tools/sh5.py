@@ -1403,7 +1403,8 @@ def late_site(site, src_root):
 
 def own_one(a, raw, r, fmap, table, tmp):
     """The own form on one job (SH5a2): klk's `stage own` (SH5d: its own
-    runs, klc's `held_classes` order) on klc's B dump, each function's own-diags and each run's
+    runs, `held_classes`' replayed in klc's order, which since KF8 is
+    klk's worklist's own, ascending) on klc's B dump, each function's own-diags and each run's
     fn-diags against klc's, line for line (`site` lines left out). A
     function or run klk pends: its group's step not built (the ratchet) and
     among the function's tags; klc's errors where klk neither pends nor

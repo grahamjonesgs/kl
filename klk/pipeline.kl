@@ -1080,7 +1080,7 @@ pub fn check_cmd(args: []const str) {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
     }
     // (Which source texts are klc's library's, as `klk build` tells them.)
-    let texts_lib = lib_texts(&csrc, &ck.g, lib);
+    let texts_lib = lib_texts(&csrc, &ck.g);
     var post: [4]i64 = [ds.list.len, ds.list.len, ds.list.len, ds.list.len];
     // (The walks' diagnostics' ends.)
     var walks: [2]i64 = [ds.list.len, ds.list.len];
@@ -1575,32 +1575,17 @@ fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, r
 }
 
 /// Which source texts are klc's library's (mono_traits.rs `in_library`,
-/// for `at_program_call`): klc compares the text it loaded with its
-/// embedded library files, so a built-in module counts only where its text
-/// is its library file's own. A library loaded with J's or E's regions
-/// blanked (`jlib.blank`) isn't, nor a prelude cut short for
-/// KLC_NO_I_LIBS: a monomorphization error in it stays at the library's
-/// line, as klc's does (hirio.kl `load_texts` tells it so for `klk stage
-/// mono`; SH5h-2: probe d3, `collect_result` in a blanked lib/iter.kl).
-/// (Not klc's predicate: klc's is text identity with any embedded library
-/// file, whatever module loaded it, so a user module that is a byte copy of
-/// one counts. Its only reader, `at_program_call`, moves E's `collect`
-/// error out of lib/iter.kl to the first note outside the library, and no
-/// library file calls `collect`: no program can tell them apart. SH5h-2's
-/// review, NIT 1.)
-fn lib_texts(csrc: *const Source, g: *const names.Names, lib: Option<str>) -> [dyn]bool {
-    let libdir = format(lib.unwrap_or("lib"));
+/// for `at_program_call`): each text's module's `builtin || own_library`,
+/// as klc's `Program::texts_lib` (check.rs, KF8b). A library loaded with
+/// J's, E's or V's regions blanked (`jlib.blank`) is klc's library too, and
+/// the root file of `klk build lib/iter.kl` (its own library). (SH5h-2's
+/// 016bd0f compared the text with the library file, as klc did before
+/// KF8b; plan §56.2.)
+fn lib_texts(csrc: *const Source, g: *const names.Names) -> [dyn]bool {
     var out: [dyn]bool = [];
     for f in csrc.files.iter() {
         let mi = g.mods.at(f.base);
-        var x = mi > 0 && mi < g.mods.list.len && g.mods.list[mi].builtin;
-        if x && f.path.len > 4 && f.path[..4] == "lib/" {
-            x = match os.read_file(paths.join(libdir[..], f.path[4..])[..]) {
-                Ok(t) => t == f.text,
-                Err(_) => false,
-            };
-        }
-        out.push(x);
+        out.push(mi >= 0 && mi < g.mods.list.len && (g.mods.list[mi].builtin || g.mods.list[mi].own_library));
     }
     out
 }
@@ -1874,7 +1859,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // (The AST went in `front`, before the passes after the checker.)
     // Which source texts are klc's library's (mono_traits.rs
     // `in_library`, for `at_program_call`).
-    let texts_lib = lib_texts(&csrc, &ck.g, lib);
+    let texts_lib = lib_texts(&csrc, &ck.g);
     let ckd_skipped = ckd.skipped;
     let b = bridge(ck, &why);
     var p = b.prog;
