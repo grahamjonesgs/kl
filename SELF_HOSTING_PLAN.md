@@ -5102,7 +5102,8 @@ Gates (klk16 built by klc-sh5f1b; klc unchanged by the merge):
   the R9 programs and the two new tests/run files: 51 jobs, 0 differ.
 - verdict form (whole corpus, `git archive` copy, under the oracle lock): 43,138 programs judged; UNSOUND 0; 9,255 equal,
   1 text-differ (z50, KNOWN); front-end pending 0; 12 jobs newly refused by both (above), listed by
-  `--write-floors` (a full run in the checkout under the lock: exit 0), then: @VCONFIRM@
+  `--write-floors` (a full run in the checkout under the lock: exit 0), then: from a `git archive` copy of d09fc8a under the lock:
+  exit 0, refused by both 4,496, all listed and seen.
 - full oracle, `--coverage-exit`, under the lock: 59,982 comparisons, 0 differ (hir items 941,770 the same); exit 0.
 - `stages.py build --every 16`: 319 jobs, 220 byte-identical, 0 differ, B parts 0 differ, klk failed 0.
 - `fixedpoint.sh --quick --dumps`: holds. `klc test klk/main.kl`: 25 passed.
