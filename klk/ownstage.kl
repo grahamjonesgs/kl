@@ -45,6 +45,8 @@ use diag;
 use types;
 use text;
 use hir.{ExprKind};
+use types.{Type};
+use check;
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -177,7 +179,7 @@ fn set_of(xs: []const i64) -> collections.HashSet<i64> {
 }
 
 /// The `--sh5` section's runs and classes lines (the dump's tail).
-fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String) {
+fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String, bounds: *[dyn]i64) {
     var on = false;
     for k in 0..tail.len {
         let l = tail[k][..];
@@ -210,7 +212,6 @@ fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String) {
     }
     // A `classes` run belongs to the `classes` line after it (`seg`),
     // another run to the one before it (`prev`).
-    var bounds: [dyn]i64 = [];
     var n = 0;
     var on2 = false;
     for t in 0..tail.len {
@@ -246,13 +247,20 @@ fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String) {
 
 /// The runs, built and printed (stdout), from klc's dump at B; with
 /// `diags` (SH5a2), each run's diagnostics (`fn-diags`) in place of its
-/// graph.
-pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
+/// graph. With `given` (`--given classes,runs`) klc's classes are given;
+/// without (`--given runs`, SH5c) klk computes them: `held_classes`' runs
+/// in klc's order, each with klk's `classify` (`class_run`), and in place
+/// of each `classes` line of klc's, klk's (`classes [..]`, the classes
+/// those runs made, and `classes-klk [..]`, its own worklist's,
+/// `held_classes`), with `class-pending` lines for the ones it doesn't
+/// know (R2).
+pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
     var dd = d;
     hirio.sh5_records(&dd);
     var runs: [dyn]Run = [];
     var cls: [dyn]String = [];
-    runs_of(dd.tail[..], &runs, &cls);
+    var bounds: [dyn]i64 = [];
+    runs_of(dd.tail[..], &runs, &cls, &bounds);
     var q = take(&dd.prog);
     hoist.hoist_lends(&q);
     drops.number_exits(&q);
@@ -298,16 +306,57 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
     for c in cls.iter() {
         finals.push(read_classes((*c)[..]));
     }
-    for r in 0..runs.len {
+    // klk's classes (without `given`): the segment's being made, and each
+    // segment's when its `classes` line is reached.
+    var cur = Classes.new();
+    var cur_seg = -1;
+    var mine: [dyn]Classes = [];
+    var next_line = 0;
+    for r in 0..runs.len + 1 {
+        // klc's `classes` lines before run r (all of them at the end).
+        while !given && next_line < bounds.len && (r == runs.len || bounds[next_line] <= r) {
+            if cur_seg != next_line {
+                cur = classes_start(&bd.p);
+                cur_seg = next_line;
+            }
+            classes_text(&out, "classes", &cur);
+            let own = held_classes(&bd);
+            classes_text(&out, "classes-klk", &own);
+            mine.push(cur);
+            cur = Classes.new();
+            next_line += 1;
+        }
+        if r == runs.len {
+            break;
+        }
         let f = runs[r].f;
         append(&out, "cfg F", f, " at ", runs[r].at);
         var uncertain: collections.HashSet<i64> = collections.HashSet.new();
         let seg = runs[r].seg;
-        if runs[r].at == "classes" {
-            if seg < 0 {
-                append(&out, " pending no-classes-line\n");
+        var unk = Classes.new();
+        if runs[r].at == "classes" && seg < 0 {
+            append(&out, " pending no-classes-line\n");
+            continue;
+        }
+        if !given && runs[r].at == "classes" {
+            if cur_seg != seg {
+                cur = classes_start(&bd.p);
+                cur_seg = seg;
+            }
+            var pr: String = [];
+            class_run(&bd, f, &cur, &pr);
+            if pr.len > 0 {
+                append(&out, pr, "\n");
                 continue;
             }
+            append(&out, "\n");
+            if !diags {
+                cfgdump.cfg_text(&bd, &out);
+                append(&out, "end-cfg\n");
+            }
+            continue;
+        }
+        if runs[r].at == "classes" {
             // The classes at this run: each candidate's first class until
             // its first run in the segment, its final one after its last.
             var m: collections.HashMap<i64, ClassRec> = collections.HashMap.new();
@@ -335,25 +384,45 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
             }
             bd.classes = m;
         } else if runs[r].prev >= 0 {
-            bd.classes = finals[runs[r].prev].clone();
+            if given {
+                bd.classes = finals[runs[r].prev].clone();
+            } else {
+                bd.classes = mine[runs[r].prev].m.clone();
+                unk.unk = mine[runs[r].prev].unk.clone();
+            }
         } else {
             bd.classes = collections.HashMap.new();
         }
         bd.xpart = set_of(runs[r].xpart[..]);
         bd.flowing = set_of(runs[r].flowing[..]);
         bd.build(f);
-        var unk = false;
+        var unc = false;
         for g in bd.class_read.as_slice() {
             if uncertain.contains(&g) {
-                unk = true;
+                unc = true;
             }
         }
-        if unk {
+        if unc {
             append(&out, " pending interim-classes\n");
             continue;
         }
         if bd.pending.len > 0 {
             append(&out, " pending ", bd.pending, "\n");
+            continue;
+        }
+        let u = unk.used_unknown(&bd);
+        if u >= 0 {
+            // (A class klk doesn't know, R2: pending on its root's group.)
+            let x = unk.unk.get(&u).unwrap();
+            append(&out, " pending ", x.g, " by F", x.root, "\n");
+            if diags {
+                var ns: [dyn]Diag = [];
+                pre_diags(&bd, &ns);
+                append(&out, "pre-diags F", f, " ", ns.len, "\n");
+                for y in ns.iter() {
+                    cfgdump.diag_lines(&out, y, "  ");
+                }
+            }
             continue;
         }
         if diags {
@@ -369,10 +438,9 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool) -> String {
             for x in ds.iter() {
                 cfgdump.diag_lines(&out, x, "  ");
             }
-            if bd.class_read.len() > 0 && runs[r].at != "classes" {
-                // (The graph klk build and klk check build, without
-                // `held_classes`' classes (SH5c's): its builder's errors
-                // and moves', which they report, against klc's.)
+            if given && bd.class_read.len() > 0 && runs[r].at != "classes" {
+                // (The graph built without `held_classes`' classes: its
+                // builder's errors and moves', against klc's.)
                 bd.classes = collections.HashMap.new();
                 bd.build(f);
                 var ns: [dyn]Diag = [];
@@ -413,6 +481,13 @@ pub fn pre_diags(bd: *Bd, out: *[dyn]Diag) {
 /// them in klc's list, which doesn't read them: the builder's errors and
 /// the moves'.
 pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String {
+    var cross = false;
+    check_with_x(bd, fd, out, &cross)
+}
+
+/// `check_with`, and whether the loans accepted a store across a
+/// parameter's parts (`cross`, LT1x's: klc then runs pass 2).
+pub fn check_with_x(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool) -> String {
     for e in bd.errors.iter() {
         out.push(e.clone());
     }
@@ -433,11 +508,439 @@ pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String 
     if lv.pend.len > 0 {
         return lv.pend.clone();
     }
+    *cross = lv.cross;
     for d in ls.iter() {
         out.push(d.clone());
     }
     moves.escape_warnings(bd, fd, out);
     moves.overwrites(bd, out);
+    format("")
+}
+
+// ---- SH5c: borrow.rs's held results' classes, and `view_items` ------------
+
+/// A candidate whose class klk doesn't know (R2): the candidate pending at
+/// the root (its own run pended on `g`), or one whose run read a class
+/// klk doesn't know (`root` another).
+pub struct Unk {
+    root: i64,
+    g: String,
+}
+
+/// borrow.rs's `Classes` as klk computes it: each candidate's class (for
+/// one in `unk`, a value nothing may read: R2) and the unknown ones.
+pub struct Classes {
+    m: collections.HashMap<i64, ClassRec>,
+    cands: [dyn]i64,
+    unk: collections.HashMap<i64, Unk>,
+}
+
+impl Classes {
+    pub fn new() -> Classes {
+        Classes { m: collections.HashMap.new(), cands: [], unk: collections.HashMap.new() }
+    }
+
+    /// The unknown class a graph used (`class_used`), the smallest
+    /// candidate's; -1 if none.
+    pub fn used_unknown(self, bd: *const Bd) -> i64 {
+        var best = -1;
+        for g in bd.class_used.as_slice() {
+            if self.unk.contains_key(&g) && (best < 0 || g < best) {
+                best = g;
+            }
+        }
+        best
+    }
+}
+
+/// The start value of every candidate: held copy, ⊤.
+fn top() -> ClassRec {
+    ClassRec { class: HC_COPY, some: false, part: [], exact: false }
+}
+
+/// borrow.rs's `held_candidates`: the functions `held_classes` judges, a
+/// function with a body returning a view, whose one view source's target
+/// is a view struct (an F8 pointee only in an F8 function), routed by its
+/// lifetimes only from that parameter's held ones (LD102, LD20).
+pub fn held_candidates(p: *Program) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for i in 0..p.funcs.len {
+        if p.funcs[i].bodiless() || !p.tys.view_like(p.funcs[i].ret) {
+            continue;
+        }
+        var one = true;
+        if let Some(r) = p.regions_of(i) {
+            let s = r.sources();
+            one = s.len == 1 && r.held_only(s[0]);
+        }
+        if !one {
+            continue;
+        }
+        let srcs = p.sources_of(i);
+        if srcs.len != 1 {
+            continue;
+        }
+        let pt = p.funcs[i].locals[p.funcs[i].params[srcs[0]]].ty;
+        let old = p.f8_enter(i);
+        let vs = p.tys.viewed_struct(pt).is_some();
+        p.f8_leave(old);
+        if vs {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// The candidates `i` calls, directly or by a trait method an `impl` of
+/// which is a candidate (`held_classes`' `callees`), sorted.
+fn cand_callees(p: *Program, i: i64, is_cand: *const collections.HashSet<i64>) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[i].body, &order);
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        let g = match p.hir.exprs[e].kind {
+            ExprKind.Call(g, _, _, _) => g,
+            ExprKind.DynCall(g, _, _, _) => g,
+            ExprKind.FuncRef(g, _) => g,
+            _ => -1,
+        };
+        if g < 0 {
+            continue;
+        }
+        if is_cand.contains(&g) {
+            moves.s_insert(&out, g);
+        }
+        if let Some(tm) = p.tys.trait_method_of(g) {
+            for im in p.tys.traits.impls.iter() {
+                if im.trait_ == tm.a && tm.b < im.methods.len {
+                    let h = im.methods[tm.b];
+                    if h >= 0 && is_cand.contains(&h) {
+                        moves.s_insert(&out, h);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// One run of `held_classes` on candidate `i` with the classes `cls` has
+/// now: its graph built with them, its loans `classify`d, the result
+/// merged into its class (`changed`: it moved). Where the run pends
+/// (`classify_pend`, a later group met, a class it uses unknown), `i` is
+/// unknown from now on (R2). `pr`: the run's line (the own stage's), with
+/// its pend.
+fn class_run(bd: *Bd, i: i64, cls: *Classes, pr: *String) -> bool {
+    bd.classes = cls.m.clone();
+    bd.xpart = collections.HashSet.new();
+    bd.flowing = collections.HashSet.new();
+    bd.build(i);
+    var unk = Unk { root: -1, g: format("") };
+    let r = cls.used_unknown(bd);
+    if r >= 0 {
+        let u = cls.unk.get(&r).unwrap();
+        unk = Unk { root: u.root, g: u.g.clone() };
+    } else {
+        let g = loans.classify_pend(bd);
+        if g.len > 0 {
+            unk = Unk { root: i, g: g };
+        }
+    }
+    var c = top();
+    if unk.root < 0 {
+        // (A signature routed by its lifetimes: its source's held loan.)
+        var src = -1;
+        if bd.p.regions_of(i).is_some() {
+            let srcs = bd.p.sources_of(i);
+            if srcs.len > 0 {
+                src = bd.p.funcs[i].params[srcs[0]];
+            }
+        }
+        let old8 = bd.p.f8_enter(i);
+        var nolive: [dyn]i64 = [];
+        var lv = loans.Loans.new(bd, nolive[..]);
+        c = lv.classify(bd, src);
+        bd.p.f8_leave(old8);
+        if lv.pend.len > 0 {
+            unk = Unk { root: i, g: lv.pend.clone() };
+        }
+    }
+    if unk.root >= 0 {
+        if unk.root == i {
+            append(pr, " pending ", unk.g);
+        } else {
+            append(pr, " pending ", unk.g, " by F", unk.root);
+        }
+        if cls.unk.contains_key(&i) {
+            return false;
+        }
+        cls.unk.insert(i, unk);
+        return true;
+    }
+    if cls.unk.contains_key(&i) {
+        // (Unknown stays unknown: a class it read before may still be.)
+        return false;
+    }
+    let old = cls.m.get(&i).unwrap().clone();
+    var n = old.clone();
+    if c.class < n.class {
+        n.class = c.class;
+    }
+    if !old.some {
+        n.some = c.some;
+        n.part = c.part.clone();
+        n.exact = c.exact;
+    } else if c.some {
+        var k = 0;
+        while k < old.part.len && k < c.part.len && old.part[k] == c.part[k] {
+            k += 1;
+        }
+        n.exact = old.exact && c.exact && k == old.part.len && k == c.part.len;
+        n.part.truncate(k);
+    }
+    if n.class == old.class && n.some == old.some && n.exact == old.exact && moves.s_same(n.part[..], old.part[..]) {
+        return false;
+    }
+    cls.m.insert(i, n);
+    true
+}
+
+/// The classes' start: every candidate at (held copy, ⊤).
+fn classes_start(p: *Program) -> Classes {
+    var cls = Classes.new();
+    cls.cands = held_candidates(p);
+    for i in cls.cands.iter() {
+        cls.m.insert(*i, top());
+    }
+    cls
+}
+
+/// borrow.rs's `held_classes` (milestone V-b, plan §37.4.3, VB48): the
+/// held results' greatest fixpoint. Every candidate starts at (held copy,
+/// ⊤); each is run (`class_run`) under the current values, callees first
+/// (a depth-first post-order of the candidates' call graph), and one whose
+/// class moved has its callers run again, until nothing changes. (klc's
+/// callers' order is a `HashMap`'s; klk's is ascending: the fixpoint is
+/// the same.)
+pub fn held_classes(bd: *Bd) -> Classes {
+    var cls = classes_start(&bd.p);
+    let n = cls.cands.len;
+    if n == 0 {
+        return cls;
+    }
+    var is_cand: collections.HashSet<i64> = collections.HashSet.new();
+    for i in cls.cands.iter() {
+        is_cand.insert(*i);
+    }
+    var callees: collections.HashMap<i64, [dyn]i64> = collections.HashMap.new();
+    var callers: collections.HashMap<i64, [dyn]i64> = collections.HashMap.new();
+    for i in cls.cands.iter() {
+        let i = *i;
+        let cs = cand_callees(&bd.p, i, &is_cand);
+        for c in cs.iter() {
+            if let Some(xs) = callers.get(c) {
+                var ys = xs.clone();
+                moves.s_insert(&ys, i);
+                callers.insert(*c, ys);
+            } else {
+                var ys: [dyn]i64 = [];
+                ys.push(i);
+                callers.insert(*c, ys);
+            }
+        }
+        callees.insert(i, cs);
+    }
+    // Callees first.
+    var order: [dyn]i64 = [];
+    var seen: collections.HashSet<i64> = collections.HashSet.new();
+    for root in cls.cands.iter() {
+        var sn: [dyn]i64 = [];
+        var sd: [dyn]bool = [];
+        sn.push(*root);
+        sd.push(false);
+        while sn.len > 0 {
+            let x = sn.pop().unwrap();
+            let done = sd.pop().unwrap();
+            if done {
+                order.push(x);
+                continue;
+            }
+            if seen.contains(&x) {
+                continue;
+            }
+            seen.insert(x);
+            sn.push(x);
+            sd.push(true);
+            if let Some(cs) = callees.get(&x) {
+                for c in cs.iter() {
+                    if !seen.contains(c) {
+                        sn.push(*c);
+                        sd.push(false);
+                    }
+                }
+            }
+        }
+    }
+    var work: [dyn]i64 = [];
+    var head = 0;
+    var queued: collections.HashSet<i64> = collections.HashSet.new();
+    for x in order.iter() {
+        work.push(*x);
+        queued.insert(*x);
+    }
+    while head < work.len {
+        let i = work[head];
+        head += 1;
+        queued.remove(&i);
+        var pr: String = [];
+        if class_run(bd, i, &cls, &pr) {
+            if let Some(cs) = callers.get(&i) {
+                for k in cs.iter() {
+                    if !queued.contains(k) {
+                        queued.insert(*k);
+                        work.push(*k);
+                    }
+                }
+            }
+        }
+    }
+    cls
+}
+
+/// The `classes` line of klc's section for `cls` (the unknown candidates
+/// left out: `class-pending` lines name them).
+pub fn classes_text(out: *String, head: str, cls: *const Classes) {
+    append(out, head, " [");
+    var first = true;
+    for f in cls.cands.iter() {
+        let f = *f;
+        if cls.unk.contains_key(&f) {
+            continue;
+        }
+        let c = cls.m.get(&f).unwrap();
+        if !first {
+            append(out, " ");
+        }
+        first = false;
+        append(out, "(F", f, " ", if c.class == HC_PLACE { "Place" } else if c.class == HC_CHILD { "Child" } else { "Copy" }, " ");
+        if !c.some {
+            append(out, "top");
+        } else {
+            append(out, "[");
+            for k in 0..c.part.len {
+                if k > 0 {
+                    append(out, ", ");
+                }
+                append(out, c.part[k]);
+            }
+            append(out, "]:", if c.exact { "true" } else { "false" });
+        }
+        append(out, ")");
+    }
+    append(out, "]\n");
+    for f in cls.cands.iter() {
+        if let Some(u) = cls.unk.get(f) {
+            append(out, "class-pending F", *f, " ", u.g);
+            if u.root != *f {
+                append(out, " by F", u.root);
+            }
+            append(out, "\n");
+        }
+    }
+}
+
+/// borrow.rs's `view_items` (milestone V-b, plan §37.9.1, VB15, VB37): an
+/// `impl` whose associated type is a view: each of its methods returning
+/// a view returns only what its view parameter's view struct holds (held
+/// copy or child), or static views. Its diagnostics into `out`; the group
+/// it pends on (a class it reads klk doesn't know, R2), "" if none.
+pub fn view_items(p: *Program, cls: *const Classes, out: *[dyn]Diag) -> String {
+    var any = false;
+    let ni0 = p.tys.traits.impls.len;
+    for ii in 0..ni0 {
+        let ts = p.tys.traits.impls[ii].assoc.clone();
+        for t in ts.iter() {
+            if p.tys.view_like(*t) {
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return format("");
+    }
+    let ni = p.tys.traits.impls.len;
+    for ii in 0..ni {
+        var a = -1;
+        let na = p.tys.traits.impls[ii].assoc.len;
+        for j in 0..na {
+            if a < 0 && p.tys.view_like(p.tys.traits.impls[ii].assoc[j]) {
+                a = j;
+            }
+        }
+        if a < 0 {
+            continue;
+        }
+        let tr = p.tys.traits.impls[ii].trait_;
+        if tr < 0 || tr >= p.tys.traits.defs.len {
+            continue;
+        }
+        let an = if a < p.tys.traits.defs[tr].assoc.len { p.tys.traits.defs[tr].assoc[a].name.clone() } else { format("Item") };
+        let ity = p.tys.traits.impls[ii].ty;
+        let shown = check.shown_j(p.tys.type_name(ity, types.Form.Shown)[..]);
+        let ms = p.tys.traits.impls[ii].methods.clone();
+        for fid in ms.iter() {
+            let fid = *fid;
+            if fid < 0 {
+                continue;
+            }
+            if p.funcs[fid].bodiless() || !p.tys.view_like(p.funcs[fid].ret) {
+                continue;
+            }
+            let srcs = p.sources_of(fid);
+            if srcs.len == 0 {
+                continue;
+            }
+            // (A method taking the struct by value, `self: Self`: its result
+            // views what the struct held, never the iterator: Vbf-17.)
+            var any_ptr = false;
+            for k in srcs.iter() {
+                match p.tys.ty(p.funcs[fid].locals[p.funcs[fid].params[*k]].ty) {
+                    Type.Ptr(_, _) => any_ptr = true,
+                    _ => {}
+                }
+            }
+            if !any_ptr {
+                continue;
+            }
+            if let Some(u) = cls.unk.get(&fid) {
+                return format("sh5-", u.g);
+            }
+            if let Some(c) = cls.m.get(&fid) {
+                if c.class == HC_COPY || c.class == HC_CHILD {
+                    continue;
+                }
+            }
+            let full = p.msg_name(fid);
+            var cut = 0;
+            for j in 0..full.len {
+                if full[j] == '.' || full[j] == ':' {
+                    cut = j + 1;
+                }
+            }
+            let name = full[cut..];
+            var span = p.funcs[fid].span;
+            if let Some(t) = p.hir.blocks[p.funcs[fid].body].tail {
+                span = p.hir.exprs[t].span;
+            }
+            out.push(Diag.error(span, format("`", shown, "`'s `", an, "` is a view, but `", name, "` returns a view of the iterator itself"))
+                .note(None, format("an iterator's items may view what it holds (a slice, a str), never its own fields: the next call would change what the item views"))
+                .help(format("give out a copy (`type ", an, " = i64`), or an index")));
+        }
+    }
     format("")
 }
 
@@ -457,15 +960,18 @@ pub struct Checked {
     own: [dyn]Diag,
     borrow: [dyn]Diag,
     gates: [dyn]Diag,
+    /// `view_items`' (SH5c).
+    items: [dyn]Diag,
     pends: [dyn]FnPend,
     own_pend: String,
     borrow_pend: String,
     gates_pend: String,
+    items_pend: String,
 }
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format("") }
+        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format("") }
     }
 
     pub fn has_errors(self) -> bool {
@@ -480,6 +986,11 @@ impl Checked {
             }
         }
         for d in self.gates.iter() {
+            if !d.warning {
+                return true;
+            }
+        }
+        for d in self.items.iter() {
             if !d.warning {
                 return true;
             }
@@ -534,12 +1045,14 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         run_b = false;
         c.borrow_pend = format(borrow_whole);
         c.gates_pend = format(borrow_whole);
+        c.items_pend = format(borrow_whole);
     }
     if whole.len > 0 {
         c.own_pend = format(whole);
         if borrow {
             c.borrow_pend = format(whole);
             c.gates_pend = format(whole);
+            c.items_pend = format(whole);
         }
     } else {
         for k in 0..q.funcs.len {
@@ -554,6 +1067,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                     run_b = false;
                     c.borrow_pend = format("sh5-", g);
                     c.gates_pend = format("sh5-", g);
+                    c.items_pend = format("sh5-", g);
                 }
                 continue;
             }
@@ -566,6 +1080,15 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         }
     }
     var bd = Bd.new(q);
+    // The held results' classes (milestone V-b, `held_classes`, SH5c),
+    // before any function is checked: its callers' graphs use them.
+    var cls = Classes.new();
+    if run_b {
+        cls = held_classes(&bd);
+    }
+    bd.classes = cls.m.clone();
+    bd.xpart = collections.HashSet.new();
+    bd.flowing = collections.HashSet.new();
     var all: [dyn]drops.FnDrops = [];
     var per: [dyn]Diag = [];
     var later = format("");
@@ -591,26 +1114,32 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         if run_b {
             var ds: [dyn]Diag = [];
             var g = format("");
+            var cross = false;
+            let u = cls.used_unknown(&bd);
             if bd.pending.len > 0 {
                 g = bd.pending.clone();
-            } else if bd.class_read.len() > 0 {
-                // (`held_classes`' classes: `classify`, SH5c's. Built
-                // without them, the graph's loans aren't klc's; its
-                // builder's errors and moves' are, as the own form's
-                // `nocls-diags` check.)
-                g = format("vb");
+            } else if u >= 0 {
+                // (A held class klk doesn't know, R2: pending on its root's
+                // group; the builder's errors and the moves' are klc's, as
+                // the own form's `pre-diags` check.)
+                g = cls.unk.get(&u).unwrap().g.clone();
                 pre_diags(&bd, &ds);
                 for d in ds.iter() {
                     per.push(d.clone());
                 }
             } else {
-                g = check_with(&bd, &fd, &ds);
+                g = check_with_x(&bd, &fd, &ds, &cross);
                 // (Pending at the loans: the builder's errors and the
                 // moves' are klc's, and refuse; the SH5a1 built review's
                 // MAJOR.)
                 for d in ds.iter() {
                     per.push(d.clone());
                 }
+            }
+            if cross {
+                // (A store across a parameter's parts, accepted: klc runs
+                // LT1x's pass 2 on the callers, and its gates.)
+                later = format("sh5-lt1x");
             }
             if g.len > 0 {
                 let why = if text.starts_with(g[..], "sh5-") { g.clone() } else { format("sh5-", g) };
@@ -645,6 +1174,12 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             c.gates_pend = later.clone();
         }
         held_value_gates(&bd.p, &c.gates);
+        // (`view_items` reads only the classes.)
+        let g = view_items(&bd.p, &cls, &c.items);
+        if g.len > 0 {
+            c.items = [];
+            c.items_pend = g;
+        }
     }
     if apply && !c.has_errors() {
         for fd in all.iter() {

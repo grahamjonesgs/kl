@@ -1088,7 +1088,7 @@ pub fn check_cmd(args: []const str) {
     var ds = take(&ck.diags);
     let csrc = take(&ck.src);
     let front_refused = ds.has_errors();
-    var post: [3]i64 = [ds.list.len, ds.list.len, ds.list.len];
+    var post: [4]i64 = [ds.list.len, ds.list.len, ds.list.len, ds.list.len];
     // (The walks' diagnostics' ends.)
     var walks: [2]i64 = [ds.list.len, ds.list.len];
     var cd = ownstage.Checked.new();
@@ -1130,6 +1130,10 @@ pub fn check_cmd(args: []const str) {
             ds.push(d.clone());
         }
         post[2] = ds.list.len;
+        for d in cd.items.iter() {
+            ds.push(d.clone());
+        }
+        post[3] = ds.list.len;
         ownstage.hidden_names(&ds.list);
     }
     let refused = ds.has_errors();
@@ -1149,6 +1153,9 @@ pub fn check_cmd(args: []const str) {
         if cd.gates_pend.len > 0 {
             append(&out, "pending-pass held_value_gates ", cd.gates_pend, "\n");
         }
+        if cd.items_pend.len > 0 {
+            append(&out, "pending-pass view_items ", cd.items_pend, "\n");
+        }
         append(&out, "marks");
         for k in 0..10 {
             append(&out, " ", marks[k]);
@@ -1156,7 +1163,7 @@ pub fn check_cmd(args: []const str) {
         append(&out, "\n");
         dump.diagnostics(&out, &ds, &csrc);
         for k in 0..ds.list.len {
-            let pass = if k < marks[9] { pass_at(&marks, k) } else if k < walks[0] { "r9_walk" } else if k < walks[1] { "f8walk" } else if k < post[0] { "own" } else if k < post[1] { "borrow" } else { "held_value_gates" };
+            let pass = if k < marks[9] { pass_at(&marks, k) } else if k < walks[0] { "r9_walk" } else if k < walks[1] { "f8walk" } else if k < post[0] { "own" } else if k < post[1] { "borrow" } else if k < post[2] { "held_value_gates" } else { "view_items" };
             let x = &ds.list[k];
             append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
         }
@@ -1477,7 +1484,7 @@ fn pass_at(marks: *const [10]i64, k: i64) -> str {
 /// SH5a2's deviation from R3, plan §44). (`recursive_views`: the front
 /// end's since SH5f1; `r9_walk` and `f8walk` run after the bridge, and
 /// pend where it doesn't run: `check_cmd`.)
-let SH5_PASS_PENDS: str = "pending-pass view_items sh5-vb\npending-pass backstop sh5-lt2\npending-pass unaccounted sh5-lt2\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-lt2u\npending-pass recursive_views_inst sh5-lt2u\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
+let SH5_PASS_PENDS: str = "pending-pass backstop sh5-lt2\npending-pass unaccounted sh5-lt2\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-lt2u\npending-pass recursive_views_inst sh5-lt2u\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
 
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str, stack0: u64) {
@@ -1791,6 +1798,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         checked.push(d.clone());
     }
     for d in cd.gates.iter() {
+        checked.push(d.clone());
+    }
+    for d in cd.items.iter() {
         checked.push(d.clone());
     }
     if cd.has_errors() || ds.has_errors() {

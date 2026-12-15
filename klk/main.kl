@@ -272,7 +272,7 @@ fn main() {
 
 // ---- klc's raw dumps (SH3a1) ------------------------------------------------------
 
-let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower|own --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage own --given classes,runs --only cfg --from-dump DUMP [--src-dir DIR] [--libdir DIR]\n";
+let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower|own --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage own --given [classes,]runs [--only cfg] --from-dump DUMP [--src-dir DIR] [--libdir DIR]\n";
 
 fn usage_raw() -> ! {
     os.eprint(USAGE_RAW);
@@ -483,16 +483,17 @@ fn stage(args: []const str) {
         return;
     }
     if s == "own" && only == "cfg" {
-        if given != "classes,runs" {
-            os.eprint("klk stage own: `--only cfg` needs `--given classes,runs` (until SH5c and SH5d)\n");
+        if given != "classes,runs" && given != "runs" {
+            os.eprint("klk stage own: `--only cfg` needs `--given runs` or `--given classes,runs` (until SH5d)\n");
             os.exit(2);
         }
-        spill.say(ownstage.cfg_runs(d, false));
+        spill.say(ownstage.cfg_runs(d, false, given == "classes,runs"));
         return;
     }
-    if s == "own" && given == "classes,runs" && only == "" {
-        // SH5a2: each run's diagnostics (and each function's own.rs ones).
-        spill.say(ownstage.cfg_runs(d, true));
+    if s == "own" && (given == "classes,runs" || given == "runs") && only == "" {
+        // SH5a2: each run's diagnostics (and each function's own.rs ones);
+        // SH5c: with `--given runs`, klk's own classes.
+        spill.say(ownstage.cfg_runs(d, true, given == "classes,runs"));
         return;
     }
     if s == "own" {

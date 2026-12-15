@@ -1956,6 +1956,23 @@ impl Program {
         }
     }
 
+    /// loans.rs's `raw_regions` (milestone LT1+): `f`'s own regions, an
+    /// instance given a plain view its own (LT2u G3), else its template's,
+    /// routed by regions or not.
+    pub fn raw_regions_of(self, f: i64) -> Option<*const FnRegions> {
+        if let Some(k) = self.inst_key(f) {
+            return Some(self.inst_regions.get(&k).unwrap());
+        }
+        let t = match self.funcs[f].inst {
+            Some(i) => i.tm,
+            None => f,
+        };
+        match self.funcs[t].regions {
+            Some(r) => Some(&self.regions[r]),
+            None => None,
+        }
+    }
+
     /// `regions_of`: function `f`'s regions when its calls and returns are
     /// routed by them (milestone LT1): an instance given a plain view its
     /// own (LT2u G3), another instance its template's.
