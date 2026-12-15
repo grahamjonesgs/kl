@@ -5042,4 +5042,5 @@ borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
 | `fixedpoint.sh --quick --dumps`, `fixedpoint-selftest` | holds (s2 == klc at both targets; dumps B, C, D identical); 6 cases, 0 wrong |
 | `klc test klk/main.kl` | 25 passed |
 | klk/main.kl, `build --trust --emit-ll` | 120 MiB peak at both targets, as before SH5a2 (klk without the checks: 119 MiB); the time within noise |
+| full oracle (`oracle.py`, under the lock) | tokens, ast, modules, merged, sigs equal (0 differ); hir 8,968 equal, 2 differ: ~/.cache/kl-sh5b1-review/probes/d1_arraylen.kl and d1_generic_arraylen.kl, the front end's array-length closure that main's d1fix (80b63db) fixes, not yet in this branch; the pending ratchet holds (c 0, d 59); every message site reached or listed |
 | frames.py | the checker's path unchanged; SH5a2's passes walk graphs and lists, not expressions recursively |
