@@ -736,12 +736,18 @@ BUILD_FLOOR = {
     # refusal gone; §36): 4,009 byte-identical, 285 refused (sh5-f8 129,
     # sh5-own 96, sh5-r9 45, check d 9, check global-d 6). Plus the 3 jobs
     # of stage-edge/sh4b6_kg_standin_d.kl, added after that run's corpus
-    # was read: a keepgoing probe that pends d by design (refused, 3).
+    # was read: a keepgoing probe that pended d by design then (it builds
+    # now: SH5h-3's review, NIT 3).
     # SH5f1's full run (2026-12-14: 6,214 jobs; §42): the 45 jobs `sh5-r9`
     # refused are byte-identical; `sh5-f8` moved from the bridge to the
     # drops (129): 4,057 byte-identical, 243 refused.
+    # SH5h-3 (§57): nothing pends in klk build, and a refusal where klc
+    # builds is WRONG (each one fails the form, not only the floor): 0.
+    # (The two stand-in probes, sh4b_kg_standin.kl and
+    # sh4b6_kg_standin_d.kl, build since SH4b3/SH4b6 checked the stand-ins'
+    # rules: IR byte-identical to klc's.)
     'identical': 4057,
-    'refused': 243,
+    'refused': 0,
 }
 
 def pin_refuses(klk):
@@ -873,6 +879,9 @@ def build(a):
                 return k, 'klc refuses, klk builds', q.stderr[-400:]
             return k, 'both refuse', None
         if q.returncode == 3 and why:
+            # (WRONG since SH5h-3: klc builds the program, and nothing
+            # pends in klk build any more, so a klk refusal here is one
+            # check too many or a lost port; the review's MINOR 2.)
             return k, 'refused', why
         if q.returncode != 0:
             if os.path.relpath(p, REPO) in BUILD_KNOWN:
@@ -986,14 +995,14 @@ def build(a):
                 first[f'{x[0][0]} {x[0][1]}'] += 1
                 for st, rs, n in x:
                     reasons[f'{st} {rs}'] += 1
-            elif what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)', 'B parts differ',
-                          'klc refuses, klk builds'):
+            if what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)', 'B parts differ',
+                          'klc refuses, klk builds', 'refused'):
                 bad.append((jobs[k], what, x))
             elif what == 'known':
                 print('  known:', os.path.relpath(jobs[k][0], REPO), x)
     ident = tally["identical"] + tally["exe: differ"] + tally["exe: klk failed"] + tally["identical (IR; klc build failed)"] + tally["identical (IR; --checked not built)"] + tally["identical (IR; both builds fail)"] + tally["B parts differ"]
     print(f'{len(jobs)} programs x targets: byte-identical IR {ident}, differ {tally["differ"]}, '
-          f'B parts differ {tally["B parts differ"]}, klk refused {tally["refused"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
+          f'B parts differ {tally["B parts differ"]}, klk refused {tally["refused"]} (WRONG), klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
           f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds"]} (UNSOUND); '
           f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
     if a.exe:
@@ -1532,7 +1541,7 @@ def mono(a):
                 whole = any(w.startswith('pass ') for w, _ in sh5p)
                 spans = mono_fn_spans(r.stdout.decode(errors='replace'))
                 pended = [spans[int(w[6:])] for w, _ in sh5p if w.startswith('item F') and int(w[6:]) in spans]
-                fmap = sites_tables()[0]
+                fmap = sh5.fn_map(os.path.join(REPO, 'src'))
                 for i in kidx:
                     x = ref[i]
                     if entry_msg(x)[0] != 'error' or x in kmine:
@@ -2077,8 +2086,12 @@ def test(a):
     return 1 if bad else 0
 
 
-# (sh4b6_kg_standin_d.kl: the stand-ins again, pending d, since
-# sh4b_kg_standin.kl pends nothing after SH4b3; SH4b6.)
+# (sh4b6_kg_standin_d.kl: the stand-ins again, written to pend d, since
+# sh4b_kg_standin.kl pends nothing after SH4b3; SH4b6. Neither pends any
+# more: both build, IR klc's, so this form no longer sees a pend. Nothing
+# pends on any real program since SH5h-2, so no probe can; `--keep-going`'s
+# refusal under a pend (exit 3, no IR) is held by SH5h-3's mutant judge,
+# which injects the pends: plan §57, the Part 1 review's NIT 3 and R5.)
 KEEPGOING = [('klk/main.kl', 'x86_64-linux')] + [('klk/tools/stage-edge/sh4b_kg_standin.kl', t) for t in TMAP.values()] \
     + [('klk/tools/stage-edge/sh4b6_kg_standin_d.kl', t) for t in TMAP.values()]
 
@@ -2193,23 +2206,31 @@ def dumps(a):
                                cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             return 'timed out', None
-        if r.returncode != 0 or q.returncode != 0:
+        if r.returncode != 0:
             return 'not both', None
         # (klc's errors by the hook: a program klc refuses, which the fail
         # form judges; this form compares the dumps of programs klc takes.)
         if not re.search(rb'^at-hook diagnostics 0$', r.stdout, re.M):
             return 'klc refuses', None
+        if q.returncode != 0:
+            # (klc dumps with no error by the hook, so klk must too: a
+            # klk refusal or pend here is WRONG since SH5h-3, when nothing
+            # pends; it was 'not both dumped' before, the review's MINOR 2.)
+            return 'klk refuses where klc dumps', q.stderr.decode(errors='replace')[-300:]
         x, y = dump_cut(r.stdout.decode(errors='replace'), True), dump_cut(q.stdout.decode(errors='replace'), False)
         if x == y:
             return 'same', None
         xs, ys = collections.Counter(x), collections.Counter(y)
         return 'differ', sorted(set(l.split(' ', 1)[0] for l in list((xs - ys).elements()) + list((ys - xs).elements())))
 
-    tally, kinds, new, known_hit = collections.Counter(), collections.Counter(), [], []
+    tally, kinds, new, known_hit, wrong = collections.Counter(), collections.Counter(), [], [], []
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for (p, o), (what, ks) in zip(js, ex.map(one, js)):
             tally[what] += 1
             rel = os.path.relpath(p, REPO)
+            if what == 'klk refuses where klc dumps':
+                wrong.append((rel, ks))
+                continue
             for k in ks or []:
                 kinds[k] += 1
                 if k in DUMP_KNOWN_AT.get((a.at, rel), {}):
@@ -2217,15 +2238,18 @@ def dumps(a):
                 elif k not in DUMP_KNOWN:
                     new.append((rel, k))
     print(f'{len(js)} programs at x86_64-linux, dumps at {a.at}: the same {tally["same"]}, differ {tally["differ"]}, '
-          f'klc refuses by the hook {tally["klc refuses"]}, not both dumped {tally["not both"]}, timed out {tally["timed out"]}')
+          f'klc refuses by the hook {tally["klc refuses"]}, klc fails {tally["not both"]}, klk refuses where klc dumps {tally["klk refuses where klc dumps"]} (WRONG), '
+          f'timed out {tally["timed out"]}')
     for k, v in kinds.most_common():
         print(f'  {k}: {v} programs, ' + (f'known: {DUMP_KNOWN[k]}' if k in DUMP_KNOWN else 'see below'))
     for rel, k in known_hit:
         print(f'  known at {rel}: {k!r}: {DUMP_KNOWN_AT[(a.at, rel)][k]}')
     for p, k in new[:a.max_show]:
         print(f'   NEW {k}: {p}')
-    bad = len(new) + tally['timed out']
-    print(f'dumps at {a.at}: ' + (f'FAIL ({len(new)} new records, {tally["timed out"]} timed out)' if bad else 'pass'))
+    for p, e in wrong[:a.max_show]:
+        print(f'   WRONG (klk refuses where klc dumps): {p}: {e!r}')
+    bad = len(new) + tally['timed out'] + len(wrong)
+    print(f'dumps at {a.at}: ' + (f'FAIL ({len(new)} new records, {len(wrong)} klk refusals where klc dumps, {tally["timed out"]} timed out)' if bad else 'pass'))
     return 1 if bad else 0
 
 
@@ -2468,10 +2492,11 @@ def difflib_lines(x, y):
 FAIL_BASELINE_HEAD = """\
 # The refusal gate's ratchet (klk/tools/stages.py fail; the SH4b4/5 built
 # review's MAJOR 1): `KIND PATH|OPTIONS  # REASON`, the jobs where klk
-# differs from klc today. KIND: `builds` (klc refuses, klk builds),
-# `stderr@D` (both exit alike, other bytes; D the first 12 hex digits of
-# the SHA-256 of klk's stderr), `pends` (klk exit 3, klc 0 or 1),
-# `exit:C/K` (any other pair of exits). A job of a kind not listed here for
+# differs from klc today. KIND: `stderr@D` (both exit alike, other bytes;
+# D the first 12 hex digits of the SHA-256 of klk's stderr) or `exit:C/K`
+# (any other pair of exits but those below). klc refusing where klk builds
+# (UNSOUND) and a klk exit 3 (WRONG) can't be entries since SH5h-3 (the old
+# kinds `builds` and `pends`). A job of a kind not listed here for
 # it fails the gate, and so, in a full sweep, does an entry not seen. Rewritten by
 # `stages.py fail --write-baseline` (the reasons of kept entries kept).
 """
