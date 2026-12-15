@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	4950
+jobs	tests	4952
 refused	guide/00-introduction_42.kl --target klausscpu-linux
 refused	guide/00-introduction_42.kl --target klausscpu-none
 refused	guide/00-introduction_42.kl --target x86_64-linux
@@ -24648,6 +24648,8 @@ refused	tests/fail/sh5d_d11_merge_above.kl --target x86_64-linux
 refused	tests/fail/sh5d_d17_parampart_write.kl --target x86_64-linux
 refused	tests/fail/sh5d_fr1_flow_reseed.kl --target x86_64-linux
 refused	tests/fail/sh5d_xpart_chain_fn_value.kl --target x86_64-linux
+refused	tests/fail/sh5e_r9_for_by_address.kl --target x86_64-linux
+refused	tests/fail/sh5e_r9_match_binds_by_view.kl --target x86_64-linux
 refused	tests/fail/sh5f1_f8_swap_never.kl --target x86_64-linux
 refused	tests/fail/sh5f2_c01_flow_case_b_labels.kl --target x86_64-linux
 refused	tests/fail/sh5f2_c02_flow_case_c_writable_inside.kl --target x86_64-linux
