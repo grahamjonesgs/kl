@@ -6195,3 +6195,50 @@ SH5d's.
 3. **`active_basic` is a free function beside graph.kl's `Bd.active_fn`**, not a refactor of it
    (graph.kl is shared with SH5d); both are T1–T3 on the same walk, and the own and cfg forms
    compare each (own-diags, the B dump's `inputs .. active`).
+
+### 50.4 As built
+
+- **Kl:** klk/lt2x.kl (62 lines: `active_basic`, `confine_diag` with the loan's words);
+  loans.kl +75/−24 at four marked hooks (the `clamp` field and its setting around a `Borrow`'s
+  check; `conflicts`' clamped branch; the `Confine` arm; a new `impl Loans` section with
+  `confine`) and `pend_of` without lt2x/lt2w; holders.kl's view-literal walk asks
+  `active_basic` (+3/−5); pipeline.kl's `skip lt2x` goes. About 150 Kl lines: the design's 600
+  (700 by R8) counted `active`, `raw_sources`, the events and the clamp flags, which SH5a1's
+  graph already has, and `static_arg`, which is LT1's (§41.5 decision 11) and SH5d's.
+- **The harness:** `ALSO_BUILT = {'SH5g'}` and `step_built` (the ratchet and the whole-pass
+  rule in sh5.py, `unbuilt` in stages.py); `KLK_BUILD_GROUPS` gains lt2x and lt2w (judged per
+  diagnostic, `KLK_BUILD_PER_DIAG`); `SH5_KEYS=FILE` restricts a form to the listed cache keys,
+  for development only (a run with it never checks the floors, KNOWN or the exemptions).
+- **The placeholder pend (50.2) measured:** on the 1,716 jobs whose klc B dump has a `Confine`,
+  a clamped `Borrow`, `lt2x_now` or a builder's gate, 11 functions pend lt1 for it (a variant
+  naming it lt2x fails the ratchet on exactly 11); klc refuses each of them, and judged without
+  the exemption (mutant G16) klk refuses them too: at the merge with sh5d they become
+  refused by both.
+- **Gates** (klk built by klc-sh2d3-56a5acc; the branch's klc, src/ unchanged since 6000692;
+  the whole-corpus forms and the oracle under the lock):
+
+  | gate | result |
+  |---|---|
+  | own, whole corpus (43,151 jobs) | own-diags 2,515,823 and fn-diags 2,407,677 equal (sh5c: 2,515,560, 2,406,607); fn-diags pending lt1 118,134 (+13: 50.2's pend), lt1p 2,383, lt1x 687; lt2x and lt2w 0 (sh5c: 198 and 632); classes as at sh5c; 0 differ, 0 UNSOUND, 0 failures |
+  | verdict, whole corpus | 0 UNSOUND; diag equal 53,798 (53,429); diag pending in items lt1 5,446, lt1p 286; lt2x and lt2w 0 (sh5c: 136 and 256); the only failures were the ratchet's (248 newly refused by both, 28 front-end pends now another group's, 392 no longer seen) |
+  | `verdict --write-floors`, then a confirming full run | refused by both 20,214 → 20,462; the confirming run: 0 failures |
+  | views, whole corpus | 0 failures |
+  | fail | 4,657 jobs, wrong 0; baseline 757 → 643 entries (114 `builds` gone: klk refuses as klc does) |
+  | `build --exe --bparts --every 16` | IR 219 byte-identical, 0 differ, B parts 0; executables 214 byte-identical |
+  | test; keepgoing; fixedpoint-selftest; chunks | 52 programs, 0 differ; 7 runs, 0 wrong; 6 cases, 0 wrong; holds (dumps C/D: the known own_instances records, the same at both sizes) |
+  | mono | 29 differ, every one `mixed_inst` (mono's `mixed_in`, lt2u), the same 29 with sh5c's klk: not SH5g's (main's SH5h-1 has the mono form unmasked) |
+  | `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; peak s2 106,444 KiB (x86_64-linux), 107,228 KiB (klausscpu-linux), ceiling 112,640 |
+  | `klc test klk/main.kl` | 25 passed |
+
+- **Mutants** (~/.cache/kl-sh5g-tmp/mut/: G01–G17, the own and verdict forms over the 1,716
+  jobs above): killed by the forms G01, G02, G04, G05, G07, G08, G11, G14, G15 (UNSOUND or
+  fn-diags differ); killed by new tests/fail probes through the fail form G03
+  (sh5g_g03_held_placeholder_confine: a held placeholder's words), G12 and G13
+  (sh5g_g12_g13_active_basic: the walk only in an active function; T3). Equivalent: G06 (every
+  loan reported: `hides` keeps the first at the same span and priority), G09 (the read-only set
+  keeping reserved loans: `conflict_at` doesn't count a reserved, unheld loan as writing for a
+  read), G16 (50.2's case judged without the exemption: over-refusal only, and klc refuses all
+  11). Survivors: G10 (the clamped access judged as a write) and G17 (a clamped borrow through
+  a writable loan made a read): the clamped branch never errs in the corpus, nor in two probes
+  written for it, because the loans it would conflict with are already live when its `via` was
+  made, and that conflict is told first and hides it.
