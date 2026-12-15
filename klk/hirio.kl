@@ -4121,7 +4121,7 @@ pub fn read(text: str, seed: Option<u64>) -> Dump {
 
 // ---- the printer: types (raw `Canon`) ----------------------------------------------
 
-fn wty(o: *String, t: *const Tys, x: i64) {
+pub fn wty(o: *String, t: *const Tys, x: i64) {
     match t.ty(x) {
         Type.Int(i) => append(o, i.name()),
         Type.F64 => append(o, "f64"),
@@ -4306,7 +4306,7 @@ fn sorted_set(s: *const collections.HashSet<i64>) -> [dyn]i64 {
 
 // ---- the printer: drop plans --------------------------------------------------------
 
-fn wplan(o: *String, h: *const Hir, p: i64) {
+pub fn wplan(o: *String, h: *const Hir, p: i64) {
     let n = h.plans[p];
     match n.tag {
         PlanTag.None => append(o, "-"),
@@ -6329,5 +6329,100 @@ test fn types_and_plans_read_back() {
         var o: String = [];
         wplan(&o, &rd.p.hir, p);
         assert_eq(o[..], x);
+    }
+}
+
+// ---- SH5's records (the `--sh5` section, SH5a1) ------------------------------------
+
+/// The records at B in the dump's `--sh5` section that the graph reads:
+/// `lt_leaves [(S3 [([0], 0), ([1, 2], 1)]) (E5 [...])]` (each two-lifetime
+/// declaration's leaves, by template) and `t_outlives [(F3 [(P4 "a")])]`
+/// (each function's `T: 'a` bounds), into the program. A dump without the
+/// section leaves both empty.
+pub fn sh5_records(d: *Dump) {
+    var on = false;
+    for k in 0..d.tail.len {
+        let l = d.tail[k][..];
+        if l == "sh5" {
+            on = true;
+            continue;
+        }
+        if !on {
+            continue;
+        }
+        if l == "end-sh5" {
+            return;
+        }
+        if text_starts(l, "lt_leaves [") {
+            var c = Cur { s: l, i: 0, line: -1 };
+            c.need("lt_leaves [");
+            if c.eat("]") {
+                continue;
+            }
+            loop {
+                c.need("(");
+                var key = 0;
+                if c.eat("S") {
+                    key = 2 * c.int();
+                } else {
+                    c.need("E");
+                    key = 2 * c.int() + 1;
+                }
+                c.need(" [");
+                var ls: [dyn]hir.Leaf = [];
+                if !c.eat("]") {
+                    loop {
+                        c.need("(");
+                        let path = c.ints();
+                        c.need(", ");
+                        let j = c.int();
+                        c.need(")");
+                        ls.push(hir.Leaf { path: path, j: j });
+                        if c.eat("]") {
+                            break;
+                        }
+                        c.need(", ");
+                    }
+                }
+                c.need(")");
+                d.prog.lt_leaves.insert(key, ls);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(" ");
+            }
+        } else if text_starts(l, "t_outlives [") {
+            var c = Cur { s: l, i: 0, line: -1 };
+            c.need("t_outlives [");
+            if c.eat("]") {
+                continue;
+            }
+            loop {
+                c.need("(F");
+                let f = c.int();
+                c.need(" [");
+                var ts: [dyn]hir.TOutlive = [];
+                if !c.eat("]") {
+                    loop {
+                        c.need("(P");
+                        let p = c.int();
+                        c.need(" ");
+                        let lt = c.dstr();
+                        c.need(")");
+                        ts.push(hir.TOutlive { param: p, lt: lt });
+                        if c.eat("]") {
+                            break;
+                        }
+                        c.need(" ");
+                    }
+                }
+                c.need(")");
+                d.prog.t_outlives.insert(f, ts);
+                if c.eat("]") {
+                    break;
+                }
+                c.need(" ");
+            }
+        }
     }
 }

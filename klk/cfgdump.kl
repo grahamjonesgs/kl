@@ -1,0 +1,711 @@
+//! The graphs graph.kl builds, printed as klc's `--sh5` section prints
+//! borrow.rs's (src/dump_hir/sh5.rs `cfg`, `ev`), for SH5's own form: one
+//! body per graph, from `b 0 succ [..]` to `any_flow`. Expressions and
+//! match arms print as their numbers in a pre-order walk of the body
+//! (`x7`, `a2`); types raw (hirio's `wty`); diagnostics as `diag` lines
+//! without klc's `site` (the harness drops those).
+
+use collections;
+use diag.{Span, Diag};
+use diag;
+use types;
+use hir.{Program, ExprKind, IdPair};
+use hir;
+use hirio;
+use dump;
+use graph.{Bd, Ev, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, MS_EXPR, MS_BIND, MS_TEMP, O_LOCAL, O_TEMP, O_ASSIGN, WK_DROP, BF_WRITE, BF_RESERVED, BF_OPAQUE, BF_CLAMP};
+use graph;
+
+/// The pre-order numbers of a function's expressions and arms.
+pub struct Addrs {
+    exprs: collections.HashMap<i64, i64>,
+    arms: collections.HashMap<i64, i64>,
+}
+
+pub fn addrs(p: *const Program, f: i64) -> Addrs {
+    var a = Addrs { exprs: collections.HashMap.new(), arms: collections.HashMap.new() };
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[f].body, &order);
+    for x in order.iter() {
+        let x = *x;
+        if x < 0 {
+            continue;
+        }
+        let n = a.exprs.len();
+        a.exprs.insert(x, n);
+        match p.hir.exprs[x].kind {
+            ExprKind.Match(_, arms) => {
+                for arm in p.hir.items(arms) {
+                    let m = a.arms.len();
+                    a.arms.insert(arm, m);
+                }
+            }
+            _ => {}
+        }
+    }
+    a
+}
+
+fn ax(o: *String, a: *const Addrs, e: i64) {
+    match a.exprs.get(&e) {
+        Some(n) => append(o, "x", *n),
+        None => append(o, "x?"),
+    }
+}
+
+fn aarm(o: *String, a: *const Addrs, e: i64) {
+    match a.arms.get(&e) {
+        Some(n) => append(o, "a", *n),
+        None => append(o, "a?"),
+    }
+}
+
+fn sp(o: *String, s: Span) {
+    append(o, s.lo, "-", s.hi);
+}
+
+fn opt_sp(o: *String, s: Option<Span>) {
+    match s {
+        Some(x) => sp(o, x),
+        None => append(o, "-"),
+    }
+}
+
+fn opt_v(o: *String, v: i64) {
+    if v < 0 {
+        append(o, "-");
+    } else {
+        append(o, "v", v);
+    }
+}
+
+fn tf(b: bool) -> str {
+    if b { "true" } else { "false" }
+}
+
+/// `{:?}` of a `Vec<u32>`: `[1, 2]`.
+fn dlist(o: *String, xs: []const i64) {
+    append(o, "[");
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        append(o, xs[i]);
+    }
+    append(o, "]");
+}
+
+fn esc(o: *String, s: str) {
+    dump.escaped(o, s);
+}
+
+/// `diag_lines` without the `site` line.
+pub fn diag_lines(o: *String, d: *const Diag, ind: str) {
+    append(o, ind, "diag ", d.span.lo, " ", d.span.hi, " ", if d.warning { "warning" } else { "error" }, " ");
+    esc(o, d.msg[..]);
+    append(o, "\n");
+    for n in d.notes.iter() {
+        match n.span {
+            Some(s) => append(o, ind, "  note ", s.lo, " ", s.hi, " "),
+            None => append(o, ind, "  note - - "),
+        }
+        esc(o, n.msg[..]);
+        append(o, "\n");
+    }
+    for h in d.helps.iter() {
+        append(o, ind, "  help ");
+        esc(o, (*h)[..]);
+        append(o, "\n");
+    }
+}
+
+fn pl(b: *const Bd, l: VL) -> [dyn]i64 {
+    b.list(l)
+}
+
+fn w_projs(b: *const Bd, o: *String, proj: []const i64) {
+    for pr in proj {
+        if pr == P_INDEX {
+            append(o, "[]");
+        } else if pr == P_DEREF {
+            append(o, "*");
+        } else if pr == P_UNION {
+            append(o, "|");
+        } else if pr % 8 == 0 {
+            append(o, ".", pr / 8);
+        } else {
+            let vk = pr / 8;
+            append(o, ".v", vk / 65536, ":", vk % 65536);
+        }
+    }
+}
+
+fn w_path(b: *const Bd, o: *String, p: i64) {
+    let r = &b.paths.recs[p];
+    if r.rk == R_LOCAL {
+        append(o, "L", r.rid);
+    } else if r.rk == R_GLOBAL {
+        append(o, "G", r.rid);
+    } else if r.rk == R_TEMP {
+        append(o, "T", r.rid);
+    } else if r.rk == R_PARAM {
+        append(o, "P", r.rid);
+    } else if r.rk == R_HELD {
+        append(o, "H", r.rid / 256, ":", r.rid % 256);
+    } else {
+        append(o, "v", r.rid);
+    }
+    w_projs(b, o, r.proj[..]);
+}
+
+fn w_place(b: *const Bd, o: *String, pl: Place) {
+    match pl {
+        Place.Path(p) => w_path(b, o, p),
+        Place.View(p) => w_path(b, o, p),
+        Place.Untracked => append(o, "?"),
+    }
+}
+
+fn w_vars(b: *const Bd, o: *String, l: VL) {
+    let xs = pl(b, l);
+    for i in 0..xs.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        append(o, "v", xs[i]);
+    }
+}
+
+fn w_ty(b: *const Bd, o: *String, t: i64) {
+    hirio.wty(o, &b.p.tys, t);
+}
+
+/// `{:?}` of an `Option<String>` (a `strs` id, -1 for none).
+fn w_ostr(b: *const Bd, o: *String, s: i64) {
+    if s < 0 {
+        append(o, "None");
+    } else {
+        append(o, "Some(");
+        dump.dstr(o, b.strs[s][..]);
+        append(o, ")");
+    }
+}
+
+fn w_str(b: *const Bd, o: *String, s: i64) {
+    dump.dstr(o, b.strs[s][..]);
+}
+
+/// `{:?}` of a `Vec<Vec<u32>>` (a list of `vls` ids).
+fn w_lists(b: *const Bd, o: *String, l: VL) {
+    let ids = pl(b, l);
+    append(o, "[");
+    for i in 0..ids.len {
+        if i > 0 {
+            append(o, ", ");
+        }
+        let xs = pl(b, b.vls[ids[i]]);
+        dlist(o, xs[..]);
+    }
+    append(o, "]");
+}
+
+fn w_wk(b: *const Bd, o: *String, w: i64) {
+    if w >= WK_DROP {
+        append(o, "Drop(", da_name(w - WK_DROP), ")");
+        return;
+    }
+    let names = ["Assign", "Append", "Take", "Swap", "Lend", "LendHeld", "Rebind", "GuardEnd", "Remake"];
+    append(o, names[w]);
+}
+
+fn w_ev(b: *const Bd, o: *String, a: *const Addrs, e: Ev) {
+    match e {
+        Ev.Move(pl, span, free, id, dfr) => {
+            append(o, "ev Move ");
+            w_place(b, o, pl);
+            append(o, " ");
+            sp(o, span);
+            append(o, " free ", tf(free), " id ", id, " defer ");
+            opt_sp(o, dfr);
+        }
+        Ev.Init(pl) => {
+            append(o, "ev Init ");
+            w_place(b, o, pl);
+        }
+        Ev.Read(pl, span, deep, dfr) => {
+            append(o, "ev Read ");
+            w_place(b, o, pl);
+            append(o, " ");
+            sp(o, span);
+            append(o, " deep ", tf(deep), " defer ");
+            opt_sp(o, dfr);
+        }
+        Ev.Write(pl, span, what, dfr) => {
+            append(o, "ev Write ");
+            w_place(b, o, pl);
+            append(o, " ");
+            sp(o, span);
+            append(o, " ");
+            w_wk(b, o, what);
+            append(o, " defer ");
+            opt_sp(o, dfr);
+        }
+        Ev.Borrow(dst, site, pl, span, dfr, fl) => {
+            append(o, "ev Borrow v", dst, " site ", site, " ");
+            w_place(b, o, pl);
+            append(o, " write ", tf(fl & BF_WRITE != 0), " ");
+            sp(o, span);
+            append(o, " reserved ", tf(fl & BF_RESERVED != 0), " defer ");
+            opt_sp(o, dfr);
+            append(o, " opaque ", tf(fl & BF_OPAQUE != 0), " clamp ", tf(fl & BF_CLAMP != 0));
+        }
+        Ev.Copy(dst, srcs) => {
+            append(o, "ev Copy v", dst, " [");
+            w_vars(b, o, srcs);
+            append(o, "]");
+        }
+        Ev.Clear(v) => append(o, "ev Clear v", v),
+        Ev.Param(v, l) => append(o, "ev Param v", v, " L", l),
+        Ev.ParamHeld(v, l, k) => {
+            append(o, "ev ParamHeld v", v, " L", l, " ");
+            if k < 0 {
+                append(o, "None");
+            } else {
+                append(o, "Some(", k, ")");
+            }
+        }
+        Ev.HeldWrite(i) => {
+            let h = &b.hws[i];
+            append(o, "ev HeldWrite new ");
+            opt_v(o, h.new);
+            append(o, " via v", h.via, " path ");
+            let pth = pl(b, h.path);
+            dlist(o, pth[..]);
+            append(o, " ");
+            sp(o, h.span);
+            append(o, " dest ");
+            w_str(b, o, h.dest);
+            append(o, " src ");
+            w_ostr(b, o, h.src);
+            append(o, " holder ");
+            w_str(b, o, h.holder);
+            append(o, " ty ");
+            w_str(b, o, h.ty);
+            append(o, " static_only ", tf(h.static_only), " leaf ");
+            if h.leaf.n < 0 {
+                append(o, "None");
+            } else {
+                append(o, "Some(");
+                let lf = pl(b, h.leaf);
+                dlist(o, lf[..]);
+                append(o, ")");
+            }
+            append(o, " target ");
+            if h.target < 0 {
+                append(o, "-");
+            } else {
+                w_ty(b, o, h.target);
+            }
+            append(o, " view ");
+            opt_v(o, h.view);
+        }
+        Ev.Flow(i) => {
+            let fr = &b.flows[i];
+            append(o, "ev Flow lent [");
+            w_vars(b, o, fr.lent);
+            append(o, "] from [");
+            w_vars(b, o, fr.from);
+            append(o, "] ");
+            sp(o, fr.span);
+            append(o, " store ", tf(fr.store), " callee ");
+            w_ostr(b, o, fr.callee);
+        }
+        Ev.HeldUnknown(span, m, bb) => {
+            append(o, "ev HeldUnknown ");
+            sp(o, span);
+            append(o, " ");
+            w_str(b, o, m);
+            append(o, " ", tf(bb));
+        }
+        Ev.ParamPart(v, l, k) => append(o, "ev ParamPart v", v, " L", l, " ", k),
+        Ev.Use(v, span) => {
+            append(o, "ev Use v", v, " ");
+            sp(o, span);
+        }
+        Ev.Activate(v, span, bb) => {
+            append(o, "ev Activate v", v, " ");
+            sp(o, span);
+            append(o, " ", tf(bb));
+        }
+        Ev.Call(span, n) => {
+            append(o, "ev Call ");
+            sp(o, span);
+            append(o, " ");
+            w_str(b, o, n);
+        }
+        Ev.Merge(l) => {
+            append(o, "ev Merge [");
+            w_vars(b, o, l);
+            append(o, "]");
+        }
+        Ev.Args(l, span) => {
+            let xs = pl(b, l);
+            append(o, "ev Args [");
+            var i = 0;
+            while i + 1 < xs.len {
+                if i > 0 {
+                    append(o, " ");
+                }
+                append(o, "v", xs[i], ":", tf(xs[i + 1] != 0));
+                i += 2;
+            }
+            append(o, "] ");
+            sp(o, span);
+        }
+        Ev.Captures(l, span) => {
+            let ids = pl(b, l);
+            append(o, "ev Captures [");
+            for i in 0..ids.len {
+                if i > 0 {
+                    append(o, " ");
+                }
+                let c = &b.caps[ids[i]];
+                append(o, "(v", c.v, " ", tf(c.w), " ");
+                w_str(b, o, c.name);
+                append(o, " ");
+                sp(o, c.at);
+                append(o, " ", tf(c.cl), ")");
+            }
+            append(o, "] ");
+            sp(o, span);
+        }
+        Ev.Elems(l, span) => {
+            let ids = pl(b, l);
+            append(o, "ev Elems [");
+            for i in 0..ids.len {
+                if i > 0 {
+                    append(o, " ");
+                }
+                let el = &b.elems[ids[i]];
+                append(o, "(v", el.v, " ");
+                w_ty(b, o, el.ty);
+                append(o, " ", tf(el.write), " ");
+                sp(o, el.span);
+                append(o, " ");
+                w_ostr(b, o, el.name);
+                append(o, ")");
+            }
+            append(o, "] ");
+            sp(o, span);
+        }
+        Ev.Made(dst, srcs, fl) => {
+            append(o, "ev Made v", dst, " [");
+            w_vars(b, o, srcs);
+            append(o, "] fields [");
+            let ids = pl(b, fl);
+            for i in 0..ids.len {
+                if i > 0 {
+                    append(o, " ");
+                }
+                let mf = &b.mfields[ids[i]];
+                append(o, "(");
+                let pth = pl(b, mf.path);
+                dlist(o, pth[..]);
+                append(o, " ");
+                opt_v(o, mf.v);
+                append(o, " ", tf(mf.ro), ")");
+            }
+            append(o, "]");
+        }
+        Ev.Fresh(v) => append(o, "ev Fresh v", v),
+        Ev.Valid(dst, ty) => {
+            append(o, "ev Valid v", dst, " ");
+            w_ty(b, o, ty);
+        }
+        Ev.Records(dst, ty, p0, p1) => {
+            append(o, "ev Records v", dst, " ");
+            w_ty(b, o, ty);
+            append(o, " per [v", p0, " v", p1, "]");
+        }
+        Ev.Part(dst, src, path, exact, narrow) => {
+            append(o, "ev Part v", dst, " v", src, " ");
+            let pth = pl(b, path);
+            dlist(o, pth[..]);
+            append(o, " exact ", tf(exact), " narrow ");
+            if narrow.n < 0 {
+                append(o, "None");
+            } else {
+                append(o, "Some(");
+                w_lists(b, o, narrow);
+                append(o, ")");
+            }
+        }
+        Ev.ElemAssign(i) => {
+            let r = &b.eas[i];
+            append(o, "ev ElemAssign new ");
+            opt_v(o, r.new);
+            append(o, " old v", r.old, " tuple v", r.tuple, " ");
+            w_ty(b, o, r.ty);
+            append(o, " at ");
+            let at = pl(b, r.at);
+            dlist(o, at[..]);
+            append(o, " others ");
+            w_lists(b, o, r.others);
+            append(o, " leaves ");
+            w_lists(b, o, r.leaves);
+            append(o, " write ", tf(r.write), " ");
+            sp(o, r.span);
+            append(o, " ");
+            w_str(b, o, r.name);
+            append(o, " in_leaf ", tf(r.in_leaf));
+        }
+        Ev.Apart(x, y, span) => {
+            append(o, "ev Apart v", x, " v", y, " ");
+            sp(o, span);
+        }
+        Ev.Ret(v, span) => {
+            append(o, "ev Ret v", v, " ");
+            sp(o, span);
+        }
+        Ev.Static(v, span, m) => {
+            append(o, "ev Static v", v, " ");
+            sp(o, span);
+            append(o, " ");
+            w_str(b, o, m);
+        }
+        Ev.Confine(v, span, m) => {
+            append(o, "ev Confine v", v, " ");
+            sp(o, span);
+            append(o, " ");
+            w_str(b, o, m);
+        }
+        Ev.Emptied(k) => {
+            append(o, "ev Emptied ");
+            w_str(b, o, k);
+        }
+        Ev.Overwrite(i) => {
+            append(o, "ev Overwrite ");
+            w_ostr(b, o, b.ows[i].key);
+            append(o, "\n");
+            diag_lines(o, &b.ows[i].warn, "  ");
+            return;
+        }
+        Ev.Mark(span) => {
+            append(o, "ev Mark ");
+            sp(o, span);
+        }
+        Ev.Drop(id, ok, oid, path, exit, xi) => {
+            let x = &b.dropx[xi];
+            append(o, "ev Drop ", id, " ");
+            if ok == O_LOCAL {
+                append(o, "L", oid);
+            } else if ok == O_TEMP {
+                append(o, "T", oid);
+            } else {
+                append(o, "assign ");
+                ax(o, a, oid);
+            }
+            append(o, " ");
+            if path < 0 {
+                append(o, "-");
+            } else {
+                w_path(b, o, path);
+            }
+            append(o, " exit ");
+            if exit < 0 {
+                append(o, "None");
+            } else {
+                append(o, "Some(", exit, ")");
+            }
+            append(o, " ");
+            sp(o, x.span);
+            append(o, " call ");
+            w_ostr(b, o, x.call);
+            append(o, " after ");
+            opt_sp(o, x.after);
+            append(o, " held ");
+            opt_v(o, x.held);
+        }
+        Ev.Consume(path, id) => {
+            append(o, "ev Consume ");
+            w_path(b, o, path);
+            append(o, " ", id);
+        }
+        Ev.Empty(path) => {
+            append(o, "ev Empty ");
+            w_path(b, o, path);
+        }
+        Ev.Bound(l, from) => {
+            append(o, "ev Bound ");
+            w_path(b, o, l);
+            append(o, " ");
+            w_path(b, o, from);
+        }
+        Ev.Escape(l, span) => {
+            append(o, "ev Escape L", l, " ");
+            sp(o, span);
+        }
+    }
+    append(o, "\n");
+}
+
+/// The graph's body, as klc's `cfg` prints it (without its header and
+/// `end-cfg`).
+pub fn cfg_text(b: *const Bd, o: *String) {
+    let a = addrs(&b.p, b.f);
+    for k in 0..b.blocks.len {
+        append(o, "b ", k, " succ ");
+        dlist(o, b.blocks[k].succ[..]);
+        append(o, "\n");
+        for e in b.blocks[k].evs.iter() {
+            w_ev(b, o, &a, *e);
+        }
+    }
+    append(o, "errors ", b.errors.len, "\n");
+    for d in b.errors.iter() {
+        diag_lines(o, d, "  ");
+    }
+    append(o, "sites [");
+    for i in 0..b.site_spans.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        sp(o, b.site_spans[i]);
+    }
+    append(o, "]\n");
+    append(o, "loop_sites ");
+    dlist(o, sorted_set(b.loop_sites.as_slice())[..]);
+    append(o, "\nelem_sites ");
+    dlist(o, sorted_set(b.elem_sites.as_slice())[..]);
+    append(o, "\nmatch_sites ");
+    dlist(o, sorted_set(b.match_sites.as_slice())[..]);
+    append(o, "\ncall_sites [");
+    let cs = sorted_keys(b.call_sites.keys());
+    for i in 0..cs.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        let c = b.call_sites.get(&cs[i]).unwrap();
+        append(o, "(", cs[i], " ");
+        dump.dstr(o, c.name[..]);
+        append(o, " ", tf(c.h), ")");
+    }
+    append(o, "]\nr5_sites ");
+    dlist(o, sorted_set(b.r5_sites.as_slice())[..]);
+    append(o, "\nbases [");
+    for i in 0..b.bases.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        opt_v(o, b.bases[i]);
+    }
+    append(o, "]\ntemps [");
+    let ts = sorted_keys(b.temps.keys());
+    for i in 0..ts.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        let t = b.temps.get(&ts[i]).unwrap();
+        append(o, "(T", ts[i], " ");
+        ax(o, &a, t.e);
+        append(o, " ");
+        w_ty(b, o, t.ty);
+        append(o, " ");
+        sp(o, t.span);
+        append(o, ")");
+    }
+    append(o, "]\nmove_sites [");
+    let ms = sorted_keys(b.move_sites.keys());
+    for i in 0..ms.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        let m = b.move_sites.get(&ms[i]).unwrap();
+        append(o, "(", ms[i], " ");
+        if m.k == MS_EXPR {
+            ax(o, &a, m.id);
+        } else if m.k == MS_BIND {
+            append(o, "L", m.id);
+        } else {
+            append(o, "temp");
+        }
+        append(o, ")");
+    }
+    append(o, "]\nrests [");
+    for i in 0..b.rests.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        append(o, "(");
+        aarm(o, &a, b.rests[i].arm);
+        append(o, " ");
+        hirio.wplan(o, &b.p.hir, b.rests[i].plan);
+        append(o, ")");
+    }
+    append(o, "]\ntemp_locals ");
+    dlist(o, sorted_set(b.temp_locals.as_slice())[..]);
+    append(o, "\nper_loan ");
+    dlist(o, sorted_set(b.per_loan.as_slice())[..]);
+    append(o, "\nlit_names [");
+    var ln: [dyn]IdPair = [];
+    for k in b.lit_names.keys() {
+        ln.push(k);
+    }
+    sort_pairs_lex(&ln);
+    for i in 0..ln.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        append(o, "(", ln[i].a, "-", ln[i].b, " ");
+        dump.dstr(o, b.lit_names.get(&ln[i]).unwrap()[..]);
+        append(o, ")");
+    }
+    append(o, "]\nlocal_var [");
+    for i in 0..b.local_var.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        opt_v(o, b.local_var[i]);
+    }
+    append(o, "]\nheld_pairs [");
+    for i in 0..b.held_pairs.len {
+        if i > 0 {
+            append(o, " ");
+        }
+        append(o, "v", b.held_pairs[i].a, ":v", b.held_pairs[i].b);
+    }
+    append(o, "]\nplace_vars ");
+    dlist(o, sorted_set(b.place_vars[..])[..]);
+    append(o, "\nany_flow ", tf(b.any_flow), "\n");
+}
+
+fn da_name(at: i64) -> str {
+    let names = ["Block", "Return", "Break", "Continue", "Arm", "Stmt", "Tail", "Cond", "Guard", "ArmBody"];
+    names[at]
+}
+
+fn sorted_set(xs: []const i64) -> [dyn]i64 {
+    var v: [dyn]i64 = [];
+    for x in xs {
+        graph.sorted_insert(&v, x);
+    }
+    v
+}
+
+fn sorted_keys(xs: []const i64) -> [dyn]i64 {
+    sorted_set(xs)
+}
+
+fn sort_pairs_lex(xs: *[dyn]IdPair) {
+    var i = 1;
+    while i < xs.len {
+        var j = i;
+        while j > 0 && (xs[j - 1].a > xs[j].a || (xs[j - 1].a == xs[j].a && xs[j - 1].b > xs[j].b)) {
+            let t = xs[j];
+            xs[j] = xs[j - 1];
+            xs[j - 1] = t;
+            j -= 1;
+        }
+        i += 1;
+    }
+}

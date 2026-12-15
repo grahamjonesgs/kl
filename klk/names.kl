@@ -296,6 +296,9 @@ pub struct Names {
     /// `lt_leaves`' keys: the structs and enums (owner codes) declaring
     /// two lifetimes (names/regions).
     lt_two: collections.HashSet<i64>,
+    /// The two-lifetime declarations' leaves (names/regions `DeclLts`),
+    /// moved into `Program.lt_leaves` by the bridge.
+    lt_leaves: collections.HashMap<i64, [dyn]hir.Leaf>,
     /// `NO_LT_HELP` and `LT_TAKEN` (thread-locals in klc).
     no_lt_help: bool,
     lt_taken: [dyn]String,
@@ -530,6 +533,7 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         ctx_label: [],
         ctx_at: Span.new(0, 0),
         lt_two: collections.HashSet.new(),
+        lt_leaves: collections.HashMap.new(),
         no_lt_help: false,
         lt_taken: [],
         pending_mixed: [],

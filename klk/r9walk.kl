@@ -124,7 +124,7 @@ impl<'p> R9w<'p> {
 
     fn assign(var self, pl: i64, x: i64) {
         // (W4: no write through a writable item's view.)
-        let r = holders.r9_root(self.p, pl, self.wps[..]);
+        let r = holders.r9_root(self.p, self.wps[..], pl);
         if r >= 0 {
             self.push(pl, r, true);
         }
@@ -135,7 +135,7 @@ impl<'p> R9w<'p> {
     /// A binding by address (or view) from a place through an R9
     /// parameter.
     fn pat_through(var self, q: i64, s: i64) {
-        let x = holders.r9_root(self.p, s, self.ps[..]);
+        let x = holders.r9_root(self.p, self.ps[..], s);
         if x < 0 {
             return;
         }
@@ -171,7 +171,7 @@ impl<'p> R9w<'p> {
         // A read in place: what it gives is a value; its index expressions
         // are walked. (W4: at its outermost node, a value holding a
         // writable view, a writable item copied out, is refused.)
-        let r = holders.r9_root(self.p, e, self.ps[..]);
+        let r = holders.r9_root(self.p, self.ps[..], e);
         if r >= 0 {
             let et = self.p.hir.exprs[e].ty;
             if has(self.wps[..], r) && writable_np(self.p, et, 0) {
@@ -202,14 +202,14 @@ impl<'p> R9w<'p> {
             // An address of a place reached through one (`&*x`, `&**x`,
             // `&(*x).0`), or its elements bound by address in a `for`.
             ExprKind.AddrOf(pl) => {
-                let q = holders.r9_root(self.p, pl, self.ps[..]);
+                let q = holders.r9_root(self.p, self.ps[..], pl);
                 if q >= 0 {
                     self.push(e, q, false);
                     return;
                 }
             }
             ExprKind.ForEachRef(_, pl, _, _) => {
-                let q = holders.r9_root(self.p, pl, self.ps[..]);
+                let q = holders.r9_root(self.p, self.ps[..], pl);
                 if q >= 0 {
                     self.push(e, q, false);
                     return;
@@ -221,7 +221,7 @@ impl<'p> R9w<'p> {
             ExprKind.Slice(b, lo, hi, _) => {
                 let et = self.p.hir.exprs[e].ty;
                 if writable_np(self.p, et, 0) {
-                    let q = holders.r9_root(self.p, b, self.wps[..]);
+                    let q = holders.r9_root(self.p, self.wps[..], b);
                     if q >= 0 {
                         self.push(e, q, true);
                         if let Some(x) = lo {

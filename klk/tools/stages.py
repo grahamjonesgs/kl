@@ -52,11 +52,13 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         compared whole, unscrambled and with each seed (default 1,2: the
         same bytes each time). klk prints on stderr each function's builder
         inputs (B's `inputs` lines: R1's judgements, which must equal klc's)
-        and `pending F<id> R` for a function it leaves to a later step: R
-        `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9 parameters) or
-        `sh5-own` (it calls or is an instance with an `Own` admission's
-        regions, `lt2u::fill_call_regions`: checked per function against
-        B's `admitted` line, `own_users`). With a pending function the dump
+        and `pending F<id> R` for a function it leaves to a later step.
+        Until SH5a1 R was `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9
+        parameters) or `sh5-own` (an `Own` admission's regions); SH5a1
+        built all three (graph.kl, holders.kl, instreg.kl), and any of them
+        now fails the form. Since SH5a1's review fixes R may be
+        `sh5-graph-error` (the function's graph has a builder's error: klk
+        build refuses), only where klc stops before C. With a pending function the dump
         is compared by sections: everything but the functions, and each
         function, the pending ones too (only their inputs lines' holder
         fields are masked). Where klc stops between B and C on errors of its
@@ -1140,6 +1142,10 @@ def drops(a):
                 m = DROPS_PENDING.match(ln)
                 if m:
                     pend[int(m.group(1))] = m.group(2)
+                    if m.group(2) in ('sh5-f8', 'sh5-r9', 'sh5-own'):
+                        # (SH5a1 built the graph whole: R9's and F8's
+                        # holders and `fill_call_regions`; the ratchet.)
+                        errs.append(f'F{m.group(1)} pending {m.group(2)}, which SH5a1 built')
                     continue
                 m = INPUTS.match(ln)
                 if m:
@@ -1172,6 +1178,14 @@ def drops(a):
                 for fid, why in pend.items():
                     ri = ref_in.get(fid)
                     ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and fid in own))
+                    if why == 'sh5-graph-error':
+                        # (The SH5a1 built review's MAJOR 1: klk's graph
+                        # has a builder's error, so klc's must too, and klc
+                        # stops before hook C.)
+                        ok = rcc != 0
+                        if not ok:
+                            errs.append(f'F{fid} pending sh5-graph-error, but klc reaches C (its graph has no error)')
+                            continue
                     if not ok:
                         errs.append(f'F{fid} pending {why}, not what B says')
                     facts['pending ' + why] += 1
@@ -2196,8 +2210,9 @@ def fail(a):
             return j, f'exit:{c}/3', '', first_error(ce)
         if c == 1 and k == 0:
             # (Not a baseline entry where klc's refusal is in a pass klk
-            # build has ported: sh5.KLK_BUILD_PASSES; the SH5f1 built
-            # review's MINOR 1.)
+            # build has ported, sh5.KLK_BUILD_PASSES, the SH5f1 built
+            # review's MINOR 1; or at a site of a group it has ported,
+            # sh5.KLK_BUILD_GROUPS: the builder's, a1, §43.6.)
             pr = sh5.ported_refusals(a.klc, p, o)
             if pr is None:
                 return j, 'bad', 'klk builds, and klc gives no --sh5 B dump to tell which pass refuses', first_error(ce)
@@ -2205,7 +2220,7 @@ def fail(a):
                 what, msg = pr[0]
                 if what in sh5.KLK_BUILD_PASSES:
                     return j, 'bad', f'klk builds a program klc refuses in {what}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[what]}): {msg[:150]}', first_error(ce)
-                return j, 'bad', f'klk builds a program it must pend: {msg[:150]}', first_error(ce)
+                return j, 'bad', f'klk builds a program klc refuses at a site of group {what}, which klk build ports ({sh5.KLK_BUILD_GROUPS[what]}): {msg[:150]}', first_error(ce)
             return j, 'builds', '', first_error(ce)
         if c != k or c not in (0, 1):
             return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)

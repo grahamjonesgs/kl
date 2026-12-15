@@ -113,6 +113,9 @@ pub struct Fs {
     closure_base: String,
     closure_hint: Option<ClosureHint>,
     closure_param: bool,
+    /// Checking an array length (`array_len_ck`): its own checker, whose
+    /// closures klc makes under the empty key (`.{closure#0}`).
+    in_len: bool,
     /// The errors before the statement being checked (`stmt_errs`).
     stmt_errs: i64,
     /// `warn_consuming`'s warnings given (SH4b4).
@@ -203,6 +206,7 @@ pub fn new_fs(ret: i64) -> Fs {
         closure_base: [],
         closure_hint: None,
         closure_param: false,
+        in_len: false,
         stmt_errs: 0,
         warned_at: [],
     }
@@ -254,6 +258,12 @@ pub struct Ck {
     /// The closures' structs a first pass made and threw away
     /// (`closure_dead`).
     closure_dead: [dyn]i64,
+    /// The source walk skips array lengths (d1fix, for main's
+    /// `global_closures` and handlers' walks). Not set since sh5a0-fix: a
+    /// top-level variable's and a handler's closures are checked, and a
+    /// pending one's, its lengths' included, are dropped and listed as a
+    /// pending function's are (`pend_closures`).
+    walk_no_lens: bool,
     n_handlers: i64,
     /// Interrupt handlers `interrupt_source` refuses (not bare metal, or
     /// no such source): its diagnostic isn't ported (SH4b; `klk build`
@@ -815,7 +825,6 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass impl_rules"));
     ck.impl_rules();
     ck.exit();
-    ck.global_closures();
     ck.functions();
     ck.handlers();
     ck.assoc_values();
@@ -850,6 +859,9 @@ struct Pre {
     globals_out: [dyn]Option<hir.Global>,
     gpend: [dyn]String,
     consts: [dyn]i64,
+    /// The closures an array length made (d1fix: klc's `array_len` adds
+    /// their bodies to `Globals.closure_funcs`).
+    closure_funcs: [dyn]Done,
 }
 
 /// (At most one: `len_hook` leaves it, the next `new_ck` takes it.)
@@ -870,6 +882,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         src: src,
         closure_funcs: [],
         closure_dead: [],
+        walk_no_lens: false,
         n_handlers: 0,
         exempt_calls: collections.HashSet.new(),
         no_raw_view_warning: false,
@@ -921,6 +934,7 @@ fn new_ck(g: Names, diags: Diags, src: diag.Source, regions: [dyn]FnRegions) -> 
         ck.globals_out = p.globals_out;
         ck.gpend = p.gpend;
         ck.consts = p.consts;
+        ck.closure_funcs = p.closure_funcs;
     }
     ck
 }
@@ -937,7 +951,7 @@ pub fn len_hook(g: *Names, e: i64, diags: *Diags) -> Option<u64> {
     *g = take(&ck.g);
     *diags = take(&ck.diags);
     var pre: [dyn]Pre = [];
-    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts) });
+    pre.push(Pre { hir: take(&ck.hir), globals_out: take(&ck.globals_out), gpend: take(&ck.gpend), consts: take(&ck.consts), closure_funcs: take(&ck.closure_funcs) });
     PRE = pre;
     r
 }
@@ -5226,14 +5240,12 @@ impl Ck {
         None
     }
 
-    /// The globals' closures (b2 checks globals, before the functions).
-    fn global_closures(var self) {
-        for k in 0..self.g.m.items.len {
-            let Item.Global(v) = self.g.m.items[k] else { continue };
-            let key = format(self.g.sy.text(v.name.name));
-            var n = 0;
-            self.closures_in(v.init, key, &n);
-        }
+    /// A pending global's closures: those made since `n` dropped, and the
+    /// source's listed pending (as a pending function's are).
+    fn pend_closures(var self, n: i64, init: i64, key: String) {
+        self.drop_closures(n);
+        var m = 0;
+        self.closures_in(init, key, &m);
     }
 
     /// Is a made closure's body a built-in module's (`hook_a` prints it as
@@ -5338,7 +5350,13 @@ impl Ck {
             let s = self.ids_at(bl.stmts, i);
             let st = self.g.tree.stmts[s];
             match st {
-                ast.Stmt.Let(_, _, _, init) => self.closures_in(init, parent.clone(), n),
+                ast.Stmt.Let(_, _, te, init) => {
+                    // (The written type first, as klc resolves it.)
+                    if let Some(t) = te {
+                        self.closures_in_type(t);
+                    }
+                    self.closures_in(init, parent.clone(), n);
+                }
                 ast.Stmt.Assign(_, p, v, _) => {
                     self.closures_in(p, parent.clone(), n);
                     self.closures_in(v, parent.clone(), n);
@@ -5361,7 +5379,12 @@ impl Ck {
 
     fn closures_in_stmt(var self, s: i64, parent: String, n: *i64) {
         match self.g.tree.stmts[s] {
-            ast.Stmt.Let(_, _, _, init) => self.closures_in(init, parent, n),
+            ast.Stmt.Let(_, _, te, init) => {
+                if let Some(t) = te {
+                    self.closures_in_type(t);
+                }
+                self.closures_in(init, parent, n);
+            }
             ast.Stmt.Assign(_, p, v, _) => {
                 self.closures_in(p, parent.clone(), n);
                 self.closures_in(v, parent, n);
@@ -5375,6 +5398,55 @@ impl Ck {
                     self.closures_in_block(x, parent, n);
                 }
             }
+        }
+    }
+
+    /// An array length's closures: klc's `array_len` checks the length
+    /// with a `FnChecker` of its own, so they are keyed `.{closure#N}`,
+    /// numbered from 0 for each length, not under the function. (A literal
+    /// has none; a length klc refuses before checking it, naming a local
+    /// or a type parameter, makes none, which this walk doesn't see: the
+    /// ids after a listed closure are unsure, `closure_bodies`.)
+    fn closures_in_len(var self, e: i64) {
+        if self.walk_no_lens {
+            return;
+        }
+        var m = 0;
+        self.closures_in(e, format(""), &m);
+    }
+
+    /// The array lengths' closures in a written type, in the order klc
+    /// resolves it (a length before its element type).
+    fn closures_in_type(var self, t: i64) {
+        match self.g.tree.types[t].kind {
+            ast.TypeKind.Array(len, e) => {
+                self.closures_in_len(len);
+                self.closures_in_type(e);
+            }
+            ast.TypeKind.Slice(e, _) => self.closures_in_type(e),
+            ast.TypeKind.Ptr(e, _) => self.closures_in_type(e),
+            ast.TypeKind.Box(e) => self.closures_in_type(e),
+            ast.TypeKind.Dyn(e) => self.closures_in_type(e),
+            ast.TypeKind.Fn(ps, r) => {
+                for i in 0..ps.len {
+                    self.closures_in_type(self.ids_at(ps, i));
+                }
+                if let Some(x) = r {
+                    self.closures_in_type(x);
+                }
+            }
+            ast.TypeKind.Qualified(e, _, _) => self.closures_in_type(e),
+            ast.TypeKind.Generic(_, args) => {
+                for i in 0..args.len {
+                    self.closures_in_type(self.ids_at(args, i));
+                }
+            }
+            ast.TypeKind.Tuple(es) => {
+                for i in 0..es.len {
+                    self.closures_in_type(self.ids_at(es, i));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -5399,12 +5471,20 @@ impl Ck {
                 self.closure_funcs.push(Done { id: id, func: None, pend: format("d"), name: key.clone() });
                 let body = self.g.tree.closures[c].body;
                 var m = 0;
+                // (A pending closure's body wasn't checked: its lengths'
+                // closures weren't made either.)
+                let no_lens = self.walk_no_lens;
+                self.walk_no_lens = false;
                 self.closures_in(body, key, &m);
+                self.walk_no_lens = no_lens;
             }
             ast.ExprKind.AddrOf(x) => self.closures_in(x, parent, n),
             ast.ExprKind.Deref(x) => self.closures_in(x, parent, n),
             ast.ExprKind.BoxNew(x) => self.closures_in(x, parent, n),
-            ast.ExprKind.Alloc(_, x) => self.closures_in_opt(x, parent, n),
+            ast.ExprKind.Alloc(t, x) => {
+                self.closures_in_type(t);
+                self.closures_in_opt(x, parent, n);
+            }
             ast.ExprKind.StructLit(_, fs) => {
                 for i in 0..fs.len {
                     let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
@@ -5413,16 +5493,20 @@ impl Ck {
             }
             ast.ExprKind.ArrayLit(xs) => self.closures_in_list(xs, parent, n),
             ast.ExprKind.ArrayRepeat(x, c) => {
-                // (And the count: the SH2d1 review's NIT 4.)
-                self.closures_in(x, parent.clone(), n);
-                self.closures_in(c, parent, n);
+                // (And the count, first, an array length: the SH2d1
+                // review's NIT 4; `closures_in_len`.)
+                self.closures_in_len(c);
+                self.closures_in(x, parent, n);
             }
             ast.ExprKind.Unary(_, x) => self.closures_in(x, parent, n),
             ast.ExprKind.Binary(_, l, r) => {
                 self.closures_in(l, parent.clone(), n);
                 self.closures_in(r, parent, n);
             }
-            ast.ExprKind.Cast(x, _) => self.closures_in(x, parent, n),
+            ast.ExprKind.Cast(x, t) => {
+                self.closures_in_type(t);
+                self.closures_in(x, parent, n);
+            }
             ast.ExprKind.Call(f, args) => {
                 self.closures_in(f, parent.clone(), n);
                 self.closures_in_list(args, parent, n);
@@ -5673,9 +5757,10 @@ impl Ck {
 
     /// A closure expression (closures.rs `closure`).
     fn closure_expr(var self, c: i64, expected: Option<i64>, span: Span) -> i64 {
-        if self.f.closure_base.len == 0 {
-            // (A top-level variable's or a handler's closure: those items
-            // list their closures pending, by the source.)
+        if self.f.closure_base.len == 0 && !self.f.in_len {
+            // (Not reached: every item that holds expressions names its
+            // closures, and an array length's is made under `in_len`, as
+            // klc's `array_len` makes it: `.{closure#N}`. Kept as a pend.)
             self.pending("d");
             return self.err(span);
         }
@@ -11498,6 +11583,7 @@ impl Ck {
         let saved = take(&self.f);
         self.f = new_fs(types.UNIT);
         self.f.in_global = true;
+        self.f.in_len = true;
         self.f.scopes.push(collections.HashMap.new());
         let x = self.expr(e, None);
         let poisoned = self.f.poisoned;
@@ -11651,9 +11737,13 @@ impl Ck {
                     self.pending(pend_step(sp));
                 }
                 let written = self.g.globals[id].ty;
+                let n_closures = self.closure_funcs.len;
                 let gl = self.global(v, id, written);
                 self.gpend[id] = take(&self.f.pend);
                 self.globals_out[id] = Some(gl);
+                if self.gpend[id].len > 0 {
+                    self.pend_closures(n_closures, v.init, key.clone());
+                }
             }
             if self.gpend[id].len > 0 {
                 // (Its diagnostics are klc's to compare only when it is
@@ -11807,8 +11897,12 @@ impl Ck {
             None => None,
         };
         self.f.in_global = true;
+        let n_closures = self.closure_funcs.len;
         let gl = self.global(v, k, written);
         let why = take(&self.f.pend);
+        if why.len > 0 {
+            self.pend_closures(n_closures, v.init, format(self.g.sy.text(v.name.name)));
+        }
         self.f = saved;
         self.const_stack.pop();
         self.consts[k] = 2;
@@ -11986,6 +12080,9 @@ impl Ck {
         let before = self.error_count();
         self.f.scopes.push(collections.HashMap.new());
         let vname = format(self.g.sy.text(v.name.name));
+        // (Its closures are `NAME.{closure#N}`, made as a function's are:
+        // sh5a0-fix; they pended before.)
+        self.f.closure_base = vname.clone();
         var init = 0;
         var ty = types.ERROR;
         match written {
@@ -13278,11 +13375,10 @@ impl Ck {
         if self.g.tys.is_flexible(inner) || self.g.tys.contains_error(inner) {
             return false;
         }
-        let os = self.g.os_module().is_some();
-        match self.g.tys.satisfies(inner, it, os) {
-            Ok(_) => true,
-            Err(_) => false,
-        }
+        // (klc's `has_trait(inner, it, true)`: an `impl` for the type's
+        // head is enough, its bounds checked by `next`'s call, as
+        // ph2.kl's `Map` with a function that doesn't fit; sh5a0-fix.)
+        self.has_trait(inner, it, true)
     }
 
     /// `cannot iterate over` a type with no elements.
@@ -28413,6 +28509,7 @@ impl Ck {
                         // Still check the body for its own errors.
                         let w = format("the interrupt handler `", dn, ".", sn, "`");
                         let from = self.diags.list.len;
+                        let n_closures = self.closure_funcs.len;
                         self.handler_body(d.body, "irq", d.span, w);
                         if self.pended() {
                             while self.diags.list.len > from {
@@ -28421,9 +28518,10 @@ impl Ck {
                             self.item_pending(it);
                             let why = self.f.pend.clone();
                             self.pend_item(d.span.lo, self.g.tree.blocks[d.body].span.hi, why[..]);
+                            self.drop_closures(n_closures);
+                            var n = 0;
+                            self.closures_in_block(d.body, format("irq"), &n);
                         }
-                        var n = 0;
-                        self.closures_in_block(d.body, format("irq"), &n);
                         self.exit();
                         continue;
                     };
@@ -28488,16 +28586,20 @@ impl Ck {
                 }
             };
             let from = self.diags.list.len;
+            let n_closures = self.closure_funcs.len;
             let f = self.handler_body(body, name[..], span, what.clone());
             let id = self.g.funcs.len + self.n_handlers;
             self.n_handlers += 1;
-            var n = 0;
-            self.closures_in_block(body, name.clone(), &n);
             if self.pended() {
                 while self.diags.list.len > from {
                     self.diags.list.pop();
                 }
                 self.item_pending(it);
+                // (Its closures pend with it: those made dropped, the
+                // source's listed.)
+                self.drop_closures(n_closures);
+                var n = 0;
+                self.closures_in_block(body, name.clone(), &n);
                 self.exit();
                 let why = take(&self.f.pend);
                 self.pend_item(span.lo, self.g.tree.blocks[body].span.hi, why[..]);
@@ -28590,6 +28692,7 @@ impl Ck {
     fn handler_body(var self, body: i64, name: str, span: Span, what: String) -> Func {
         self.f = new_fs(types.UNIT);
         self.f.handler = Some(what);
+        self.f.closure_base = format(name);
         self.f.scopes.push(collections.HashMap.new());
         let b = self.block(body, Some(types.UNIT));
         let bt = self.hir.blocks[b].ty;
