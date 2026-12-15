@@ -1,0 +1,18 @@
+// SH5e (SELF_HOSTING_PLAN §54), mutant E06: a `for` by address over a place
+// reached through an R9 parameter (`for y in *x`, `x` a view of an item that is
+// itself a view of an array) is refused by r9_walk's `ForEachRef` arm; no corpus
+// program reached that arm, and a klk without it builds this.
+fn main() {
+    var vs: [dyn][2]i64 = [];
+    vs.push([1, 2]);
+    vs.push([0, 0]);
+    let n = vs.iter().filter(|x| {
+        var s = 0;
+        for y in *x {
+            s += *y;
+        }
+        s > 1
+    }).count();
+    print(n, "\n");
+}
+// error: a view of a view can only be read here: write `*x`
