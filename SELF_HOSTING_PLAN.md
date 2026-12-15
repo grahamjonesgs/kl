@@ -5693,3 +5693,45 @@ equivalent or unreachable at SH5a2, 7 real survivors (see below).
   | `klc test klk/main.kl` | 25 passed |
   | full oracle (under the lock) | every form equal, hir 8,988 of 8,988 included (d1fix's two probes are equal now); pending ratchet holds (c 0, d 0); exit 0 |
   | klk/main.kl peak, `build --trust --emit-ll` | 120.3 MiB (x86_64), 121.0 MiB (klausscpu), over the 115 MiB ceiling as before (44.5, MINOR 2) |
+
+## 46. SH5b-2: loans' TH half, and the rest of SH5b (2026-12-15)
+
+Branch `sh5b2` from sh5a2 cec6f3a. SH5's design §4's SH5b row, its second half (SH5b-1, §39, did
+callonly, viewparams and the obligations): loans.rs's milestone TH, and whatever else of the SH5b
+groups (th, j, va, cc, e) klk still pends. At sh5a2 that is th (95,843 fn-diags pending in the
+own form) and va (366: `Captures`, J's `apart_captures`).
+
+### 46.1 Scope and approach
+
+- **loans.kl, TH's state:** `State`'s `apart` (the facts), `eloans`, `taint` and `inh`, with
+  their part of the join and of the fixpoint's cut to the live variables. A holder `(Var, path)`
+  is interned per graph (a `Paths` of the loans' own); nothing iterates holders where the order
+  could reach a message (the facts are sets, the families maps), so interning order is enough
+  (R9). `taint`'s `(block, event)` pairs keep klc's order as `b * 2^24 + i`.
+- **The events:** `th_vars`, `th_origin`, `th_dead` and `th_direct`; `step`'s kill of the dead
+  variables' facts; `parts_step` whole (Copy, Clear, Param, Valid, Part, Borrow, Made,
+  ElemAssign, and V-b's ParamHeld and J's ParamPart arms, which only pending graphs reach); `fire`;
+  `run`'s report of the element assignments' errors where the tuple is used.
+- **The checks:** `apart_elems`, `apart_captures`, `apart_elem_assign`, `leaf_store` (LT-S's store
+  inside a leaf: TH's machinery, refused where it is made), with `holders_apart`, `children`,
+  `own`, `own_at`, `valid`, `holders`, `type_at`, `proven`, `unproven`, `elem_pair_conflict`,
+  `tuple_place`, `overlapping_sets`.
+- **What stays pending:** `pend_group` no longer pends th (ElemAssign, Elems) or va (Captures).
+  `Made`, `Valid` and `Part` are milestone TH's events (borrow.rs's `Ev` docs), whose V-b part is
+  `origin`/`vbid`, read only by V-b's and LT1+'s arms (`held_write`, `store_back`, `store_is_flow`,
+  `ret_class`), which pend: they no longer pend vb. A `Part` with a `narrow` (LT1b-2's narrowing
+  of a split value) pends lt1. ParamHeld, Records, HeldWrite stay vb; ParamPart lt1 (§2.4).
+- **The harness:** `BUILT = 'SH5b'`; the tags give `Made`, `Valid` and `Part` both th and vb, a
+  `Part` with a narrow lt1; `KLK_BUILD_GROUPS` gains th, j and va (borrow's sites of loans.rs);
+  stages.py's `builds_covered` excuses them as `base`'s, per diagnostic. sh5-sites.txt's
+  `apart_elem_assign` line marked base goes to th.
+
+### 46.2 Decisions (Claude's, for Graham to review)
+
+1. **Made, Valid and Part (without a narrow) are TH's, not V-b's.** §2.4 tagged them vb; klc's
+   own docs make them TH's, and their V-b data is read only in arms that pend. Without this a
+   tuple literal (`Elems` then `Made`) would still pend, and TH's port would be untested.
+2. **LT-S's `leaf_store` is ported here,** though LT-S is SH5d's row: it is `elem_pair_conflict`
+   on an ElemAssign with `in_leaf`, nothing of LT1's.
+3. **ParamPart stays lt1** (§2.4), though klc's comment calls it milestone J's: a closure body's
+   capture, a parameter's loan with a field. Moving it is small; it isn't in this step.
