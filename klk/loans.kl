@@ -5,6 +5,13 @@
 //! call's `apart` and `swap`'s; `run`'s choice of the errors to tell (KF5:
 //! an error about no loan carries `NO_LOAN`).
 //!
+//! SH5b-2: milestone TH (plan §31): `State`'s facts (`apart`), the
+//! elements' loans (`eloans`), the taints and `inh`; `th_dead`,
+//! `parts_step`, `fire`; the checks of a tuple literal's views
+//! (`apart_elems`), a closure's captures (`apart_captures`, milestone J),
+//! an element assignment (`apart_elem_assign`) and a store inside a leaf
+//! (`leaf_store`, LT-S).
+//!
 //! The later milestones' parts aren't here: a graph with one of their
 //! events (or data) pends on its group (`pend_group`), and klc's answer
 //! for it isn't compared.
@@ -89,20 +96,48 @@ struct IE {
     id: i64,
 }
 
-/// `State` (its base part): each variable's loans, the reserved loans,
-/// the held ones with the value they were made through, the values, the
-/// stale variables. Each list sorted by its key.
+/// Milestone TH's facts (`State::apart`): a holder (an id in `Loans.hs`)
+/// and the holders known not to conflict with it (sorted).
+struct AF {
+    h: i64,
+    ns: [dyn]i64,
+}
+
+/// `State::eloans`' entry: a holder and the loans it holds itself (sorted).
+struct EL {
+    h: i64,
+    ls: [dyn]i64,
+}
+
+/// `State::taint`'s entry: a variable and the element assignments (each
+/// `b * 2^24 + i`, klc's `(u32, u32)` order) after which it may hold two
+/// views of one place.
+struct TE {
+    v: i64,
+    t: [dyn]i64,
+}
+
+/// `State`: each variable's loans, the reserved loans, the held ones with
+/// the value they were made through, the values, the stale variables;
+/// milestone TH's `apart`, `eloans`, `taint` and `inh`. Each list sorted
+/// by its key. (A holder `(Var, path)` is interned in `Loans.hs`: the
+/// facts are sets and the families maps, so their order never reaches a
+/// message, R9.)
 struct LState {
     vars: [dyn]VE,
     reserved: [dyn]i64,
     held: [dyn]HE,
     vids: [dyn]IE,
     stale: [dyn]i64,
+    apart: [dyn]AF,
+    eloans: [dyn]EL,
+    taint: [dyn]TE,
+    inh: [dyn]i64,
 }
 
 impl LState {
     fn new() -> LState {
-        LState { vars: [], reserved: [], held: [], vids: [], stale: [] }
+        LState { vars: [], reserved: [], held: [], vids: [], stale: [], apart: [], eloans: [], taint: [], inh: [] }
     }
 
     fn copy(self) -> LState {
@@ -110,7 +145,19 @@ impl LState {
         for e in self.vars.iter() {
             vars.push(VE { v: e.v, ls: e.ls.clone() });
         }
-        LState { vars: vars, reserved: self.reserved.clone(), held: self.held.clone(), vids: self.vids.clone(), stale: self.stale.clone() }
+        var apart: [dyn]AF = [];
+        for e in self.apart.iter() {
+            apart.push(AF { h: e.h, ns: e.ns.clone() });
+        }
+        var eloans: [dyn]EL = [];
+        for e in self.eloans.iter() {
+            eloans.push(EL { h: e.h, ls: e.ls.clone() });
+        }
+        var taint: [dyn]TE = [];
+        for e in self.taint.iter() {
+            taint.push(TE { v: e.v, t: e.t.clone() });
+        }
+        LState { vars: vars, reserved: self.reserved.clone(), held: self.held.clone(), vids: self.vids.clone(), stale: self.stale.clone(), apart: apart, eloans: eloans, taint: taint, inh: self.inh.clone() }
     }
 
     fn same(self, o: *const LState) -> bool {
@@ -119,6 +166,24 @@ impl LState {
         }
         if !s_same(self.reserved[..], o.reserved[..]) || !s_same(self.stale[..], o.stale[..]) {
             return false;
+        }
+        if self.apart.len != o.apart.len || self.eloans.len != o.eloans.len || self.taint.len != o.taint.len || !s_same(self.inh[..], o.inh[..]) {
+            return false;
+        }
+        for i in 0..self.apart.len {
+            if self.apart[i].h != o.apart[i].h || !s_same(self.apart[i].ns[..], o.apart[i].ns[..]) {
+                return false;
+            }
+        }
+        for i in 0..self.eloans.len {
+            if self.eloans[i].h != o.eloans[i].h || !s_same(self.eloans[i].ls[..], o.eloans[i].ls[..]) {
+                return false;
+            }
+        }
+        for i in 0..self.taint.len {
+            if self.taint[i].v != o.taint[i].v || !s_same(self.taint[i].t[..], o.taint[i].t[..]) {
+                return false;
+            }
         }
         for i in 0..self.vars.len {
             if self.vars[i].v != o.vars[i].v || !s_same(self.vars[i].ls[..], o.vars[i].ls[..]) {
@@ -259,8 +324,24 @@ impl LState {
         }
     }
 
-    /// `o` joined in, where block `at` starts.
-    fn join(var self, o: *const LState, at: i64) {
+    /// `o` joined in, where block `at` starts (`hs`: the holders, for
+    /// milestone TH's facts).
+    fn join(var self, o: *const LState, at: i64, hs: *const Paths) {
+        // (Milestone TH: the variables holding no loans on this path, before
+        // the loans are joined.)
+        var none_mine: [dyn]i64 = [];
+        for e in self.apart.iter() {
+            let v = hs.recs[e.h].rid;
+            if self.at(v) < 0 {
+                s_insert(&none_mine, v);
+            }
+        }
+        for e in o.apart.iter() {
+            let v = hs.recs[e.h].rid;
+            if self.at(v) < 0 {
+                s_insert(&none_mine, v);
+            }
+        }
         for e in o.vars.iter() {
             let k = self.at(e.v);
             if k >= 0 {
@@ -296,11 +377,195 @@ impl LState {
             }
         }
         self.stale = s_union(self.stale[..], o.stale[..]);
+        // (Milestone TH: a fact on every path, where on a path it may also
+        // hold as a variable holds no loans there; an element's loans known
+        // on every path, all of them; a taint on any.)
+        var none_theirs: [dyn]i64 = [];
+        for e in self.apart.iter() {
+            let v = hs.recs[e.h].rid;
+            if o.at(v) < 0 {
+                s_insert(&none_theirs, v);
+            }
+        }
+        for e in o.apart.iter() {
+            let v = hs.recs[e.h].rid;
+            if o.at(v) < 0 {
+                s_insert(&none_theirs, v);
+            }
+        }
+        var fa: [dyn]i64 = [];
+        var fb: [dyn]i64 = [];
+        for e in self.apart.iter() {
+            for n in e.ns.iter() {
+                let n = *n;
+                if e.h < n && (o.ap_has(e.h, n) || s_has(none_theirs[..], hs.recs[e.h].rid) || s_has(none_theirs[..], hs.recs[n].rid)) {
+                    fa.push(e.h);
+                    fb.push(n);
+                }
+            }
+        }
+        for e in o.apart.iter() {
+            for n in e.ns.iter() {
+                let n = *n;
+                if e.h < n && (s_has(none_mine[..], hs.recs[e.h].rid) || s_has(none_mine[..], hs.recs[n].rid)) {
+                    fa.push(e.h);
+                    fb.push(n);
+                }
+            }
+        }
+        self.apart = [];
+        for j in 0..fa.len {
+            self.add_fact(fa[j], fb[j]);
+        }
+        var el: [dyn]EL = [];
+        for e in self.eloans.iter() {
+            let k = o.el_at(e.h);
+            if k >= 0 {
+                el.push(EL { h: e.h, ls: s_union(e.ls[..], o.eloans[k].ls[..]) });
+            }
+        }
+        self.eloans = el;
+        for e in o.taint.iter() {
+            let k = self.ta_at(e.v);
+            if k >= 0 {
+                self.taint[k].t = s_union(self.taint[k].t[..], e.t[..]);
+            } else {
+                self.ta_put(e.v, e.t.clone());
+            }
+        }
+        self.inh = s_union(self.inh[..], o.inh[..]);
+    }
+
+    // ---- milestone TH's records ----
+
+    /// The index of holder `h`'s facts in `apart`, -1 if none.
+    fn ap_at(self, h: i64) -> i64 {
+        var lo = 0;
+        var hi = self.apart.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.apart[m].h == h {
+                return m;
+            }
+            if self.apart[m].h < h {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        -1
+    }
+
+    fn ap_has(self, h: i64, n: i64) -> bool {
+        let k = self.ap_at(h);
+        k >= 0 && s_has(self.apart[k].ns[..], n)
+    }
+
+    fn ap_add1(var self, h: i64, n: i64) {
+        var lo = 0;
+        var hi = self.apart.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.apart[m].h < h {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        if lo < self.apart.len && self.apart[lo].h == h {
+            s_insert(&self.apart[lo].ns, n);
+        } else {
+            var ns: [dyn]i64 = [];
+            ns.push(n);
+            self.apart.insert(lo, AF { h: h, ns: ns });
+        }
+    }
+
+    /// `add_fact`: `a` and `b` don't conflict (symmetric).
+    fn add_fact(var self, a: i64, c: i64) {
+        if a != c {
+            self.ap_add1(a, c);
+            self.ap_add1(c, a);
+        }
+    }
+
+    fn el_at(self, h: i64) -> i64 {
+        var lo = 0;
+        var hi = self.eloans.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.eloans[m].h == h {
+                return m;
+            }
+            if self.eloans[m].h < h {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        -1
+    }
+
+    /// `eloans.insert(h, ls)`.
+    fn el_put(var self, h: i64, ls: [dyn]i64) {
+        var lo = 0;
+        var hi = self.eloans.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.eloans[m].h < h {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        if lo < self.eloans.len && self.eloans[lo].h == h {
+            self.eloans[lo].ls = ls;
+        } else {
+            self.eloans.insert(lo, EL { h: h, ls: ls });
+        }
+    }
+
+    /// `eloans.entry(h).or_default().extend(ls)`.
+    fn el_add(var self, h: i64, ls: []const i64) {
+        let k = self.el_at(h);
+        if k >= 0 {
+            self.eloans[k].ls = s_union(self.eloans[k].ls[..], ls);
+        } else {
+            self.el_put(h, to_dyn(ls));
+        }
+    }
+
+    fn ta_at(self, v: i64) -> i64 {
+        for k in 0..self.taint.len {
+            if self.taint[k].v == v {
+                return k;
+            }
+        }
+        -1
+    }
+
+    fn ta_put(var self, v: i64, t: [dyn]i64) {
+        var i = 0;
+        while i < self.taint.len && self.taint[i].v < v {
+            i += 1;
+        }
+        if i < self.taint.len && self.taint[i].v == v {
+            self.taint[i].t = t;
+        } else {
+            self.taint.insert(i, TE { v: v, t: t });
+        }
+    }
+
+    fn ta_del(var self, v: i64) {
+        let k = self.ta_at(v);
+        if k >= 0 {
+            self.taint.remove(k);
+        }
     }
 }
 
 /// An error found, with its loan (`NO_LOAN` for none, KF5) and priority.
-struct Found {
+pub struct Found {
     d: Diag,
     l: i64,
     prio: i64,
@@ -329,6 +594,68 @@ pub struct Loans {
     var_local: [dyn]i64,
     /// A later milestone's case met in the check (`struct_part_note`).
     pend: String,
+    /// Milestone TH's holders `(Var, path)`, interned (`R_HOLDER`, the
+    /// variable, the path).
+    hs: Paths,
+    /// For each block and event: the variables it names that nothing reads
+    /// after it, by TH's reads too (`th_dead`), sorted.
+    th_dead: [dyn][dyn][dyn]i64,
+    /// `th_direct`: by `b * 2^24 + i`, the variable a `Part` is taken from
+    /// directly.
+    th_direct: collections.HashMap<i64, i64>,
+    /// The element assignments' errors, by `b * 2^24 + i` (sorted), and
+    /// where the tuple was first used while they held (`elem_fired`).
+    elem_diags: [dyn]ED,
+    elem_fired: [dyn]EF,
+}
+
+/// `elem_diags`' entry.
+pub struct ED {
+    k: i64,
+    f: Found,
+}
+
+/// `elem_fired`'s entry.
+pub struct EF {
+    k: i64,
+    sp: Option<Span>,
+}
+
+/// A holder's root kind in `Loans.hs`.
+let R_HOLDER: i64 = 0;
+
+/// `holders`' entry: a holder's path, and whether it holds no writable
+/// view.
+struct HdP {
+    p: [dyn]i64,
+    ro: bool,
+}
+
+/// A child holder and its type (`children`).
+struct HdT {
+    h: i64,
+    t: i64,
+}
+
+/// The pairs of loans a check of views apart leaves out (klc's `skip`
+/// closures): `SK_ARGS` (`apart`'s, with `per_loan`), `SK_CAPS`
+/// (`apart_captures`'), `SK_ELEMS` (`apart_elems`'), `SK_PAIR`
+/// (`elem_pair_conflict`'s); `span` the event's.
+struct Skip {
+    kind: i64,
+    span: Span,
+    per_loan: bool,
+}
+
+let SK_ARGS: i64 = 0;
+let SK_CAPS: i64 = 1;
+let SK_ELEMS: i64 = 2;
+let SK_PAIR: i64 = 3;
+
+/// A pair of loans found (`-1` for none).
+struct LP {
+    a: i64,
+    c: i64,
 }
 
 fn is_ptr_like(b: *Bd, t: i64) -> bool {
@@ -484,8 +811,6 @@ fn liveness(b: *Bd, drops_live: []const i64, lv: *Loans) {
 /// The group a graph pends on: one of its events (or its data) belongs
 /// to a later milestone's part of the loans; "" if none.
 pub fn pend_group(b: *Bd) -> String {
-    var th = false;
-    var va = false;
     var vb = false;
     var lt1 = false;
     var lt1x = false;
@@ -496,15 +821,17 @@ pub fn pend_group(b: *Bd) -> String {
     for bl in b.blocks.iter() {
         for ev in bl.evs.iter() {
             match *ev {
-                Ev.ElemAssign(_) => th = true,
-                Ev.Elems(_, _) => th = true,
-                Ev.Captures(_, _) => va = true,
+                // (ElemAssign, Elems, Made, Valid and Part are milestone
+                // TH's, Captures J's: SH5b-2. A part read of a split value,
+                // narrowed, is LT1b-2's.)
+                Ev.Part(_, _, _, _, narrow) => {
+                    if narrow.n >= 0 {
+                        lt1 = true;
+                    }
+                }
                 Ev.ParamHeld(_, _, _) => vb = true,
-                Ev.Part(_, _, _, _, _) => vb = true,
-                Ev.Made(_, _, _) => vb = true,
                 Ev.Records(_, _, _, _) => vb = true,
                 Ev.HeldWrite(_) => vb = true,
-                Ev.Valid(_, _) => vb = true,
                 Ev.ParamPart(_, _, _) => lt1 = true,
                 Ev.Static(_, _, _) => lt1 = true,
                 Ev.Merge(_) => lt1x = true,
@@ -528,12 +855,6 @@ pub fn pend_group(b: *Bd) -> String {
     }
     if ret && b.p.regions_of(b.f).is_some() {
         lt1 = true;
-    }
-    if th {
-        return format("th");
-    }
-    if va {
-        return format("va");
     }
     if vb {
         return format("vb");
@@ -569,6 +890,11 @@ impl Loans {
             live_drops: [],
             var_local: [],
             pend: format(""),
+            hs: Paths.new(),
+            th_dead: [],
+            th_direct: collections.HashMap.new(),
+            elem_diags: [],
+            elem_fired: [],
         };
         // (`with_drops`: a view struct's drop uses its loans only where it
         // drops something.)
@@ -592,6 +918,24 @@ impl Loans {
             liveness(b, none[..], &lv);
         }
         lv.live_drops = to_dyn(drops_live);
+        lv.th_dead = th_dead(b);
+        for bk in 0..b.blocks.len {
+            let ne = b.blocks[bk].evs.len;
+            for k in 0..ne {
+                let s = th_origin(b, bk, k);
+                if s < 0 {
+                    continue;
+                }
+                match b.blocks[bk].evs[k] {
+                    Ev.Part(_, v, _, _, _) => {
+                        if s_has(lv.th_dead[bk][k][..], v) {
+                            lv.th_direct.insert(ev_key(bk, k), s);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         for v in 0..b.bases.len {
             let base = b.bases[v];
             if base >= 0 {
@@ -1524,6 +1868,16 @@ impl Loans {
 
     /// `step` (`step_inner`'s base arms).
     fn step(var self, b: *Bd, st: *LState, k: i64, i: i64, chk: bool, errs: *[dyn]Found) {
+        self.step_inner(b, st, k, i, chk, errs);
+        // (Milestone TH: the facts of the variables no later event reads,
+        // as at the block's end.)
+        let dead = self.th_dead[k][i].clone();
+        for v in dead.iter() {
+            self.kill_var(st, *v);
+        }
+    }
+
+    fn step_inner(var self, b: *Bd, st: *LState, k: i64, i: i64, chk: bool, errs: *[dyn]Found) {
         let ev = b.blocks[k].evs[i];
         // A variable set here: views made from it before are stale now,
         // and the variable itself is fresh.
@@ -1550,6 +1904,10 @@ impl Loans {
             }
             st.vid_put(dst, new_vid);
         }
+        if chk {
+            self.fire(b, st, k, i);
+        }
+        self.parts_step(b, st, k, i);
         match ev {
             Ev.Borrow(dst, site, pl, span, _, fl) => {
                 let write = fl & BF_WRITE != 0;
@@ -1747,6 +2105,27 @@ impl Loans {
                     self.apart_swap(b, st, a, c, span, errs);
                 }
             }
+            Ev.Captures(l, span) => {
+                if chk {
+                    self.apart_captures(b, st, l, span, errs);
+                }
+            }
+            Ev.Elems(l, span) => {
+                if chk {
+                    self.apart_elems(b, st, l, span, errs);
+                }
+            }
+            // (Milestone LT-S, LD69, LD73: a store inside a leaf, refused
+            // where it is made.)
+            Ev.ElemAssign(ea) => {
+                if chk && b.eas[ea].in_leaf {
+                    if let Some(e) = self.leaf_store(b, st, ea) {
+                        errs.push(e);
+                    }
+                } else if chk && b.eas[ea].write {
+                    self.apart_elem_assign(b, st, k, i, ea);
+                }
+            }
             _ => {}
         }
     }
@@ -1807,6 +2186,43 @@ impl Loans {
                     }
                 }
                 out.vids = vids;
+                var apart: [dyn]AF = [];
+                for e in out.apart.iter() {
+                    if !s_has(self.live_in[s][..], self.hv(e.h)) {
+                        continue;
+                    }
+                    var ns: [dyn]i64 = [];
+                    for n in e.ns.iter() {
+                        if s_has(self.live_in[s][..], self.hv(*n)) {
+                            ns.push(*n);
+                        }
+                    }
+                    if ns.len > 0 {
+                        apart.push(AF { h: e.h, ns: ns });
+                    }
+                }
+                out.apart = apart;
+                var eloans: [dyn]EL = [];
+                for e in out.eloans.iter() {
+                    if s_has(self.live_in[s][..], self.hv(e.h)) {
+                        eloans.push(EL { h: e.h, ls: e.ls.clone() });
+                    }
+                }
+                out.eloans = eloans;
+                var taint: [dyn]TE = [];
+                for e in out.taint.iter() {
+                    if s_has(self.live_in[s][..], e.v) {
+                        taint.push(TE { v: e.v, t: e.t.clone() });
+                    }
+                }
+                out.taint = taint;
+                var inh: [dyn]i64 = [];
+                for v in out.inh.iter() {
+                    if s_has(self.live_in[s][..], *v) {
+                        inh.push(*v);
+                    }
+                }
+                out.inh = inh;
                 var changed = false;
                 if !has[s] {
                     states[s] = out;
@@ -1814,7 +2230,7 @@ impl Loans {
                     changed = true;
                 } else {
                     let before = states[s].copy();
-                    states[s].join(&out, s);
+                    states[s].join(&out, s, &self.hs);
                     changed = !states[s].same(&before);
                 }
                 if changed {
@@ -1848,6 +2264,23 @@ impl Loans {
                 }
             }
         }
+        // An element assignment that may leave a tuple holding two views of
+        // one place is an error where the tuple is used before another one
+        // makes them apart (milestone TH, §31.2): at the assignment, with
+        // where it is used.
+        for ed in self.elem_diags.iter() {
+            let j = self.ef_at(ed.k);
+            if j < 0 {
+                continue;
+            }
+            let d = match self.elem_fired[j].sp {
+                Some(sp) => ed.f.d.clone().note(Some(sp), format("and the tuple is used here, while it may hold both")),
+                None => ed.f.d.clone().note(None, format("and an element of the tuple is used while it may hold both, before another element assignment makes them apart")),
+            };
+            found.push(Found { d: d, l: ed.f.l, prio: ed.f.prio });
+        }
+        self.elem_diags = [];
+        self.elem_fired = [];
         let n = found.len;
         // `hiders[k]`: the errors that hide error k.
         var hiders: [dyn][dyn]i64 = [];
@@ -2011,4 +2444,1861 @@ fn to_dyn(xs: []const i64) -> [dyn]i64 {
         out.push(x);
     }
     out
+}
+
+// ---- milestone TH: the variables its facts read, and where they die ---------------
+
+fn view_var(b: *const Bd, pl: Place) -> i64 {
+    match pl {
+        Place.View(pv) => b.paths.recs[pv].rid,
+        _ => -1,
+    }
+}
+
+/// `th_vars`: the variables an event reads for milestone TH's facts
+/// (`reads`), and those it names at all (`all`).
+fn th_vars(b: *const Bd, ev: Ev, reads: *[dyn]i64, all: *[dyn]i64) {
+    var sets: [dyn]i64 = [];
+    match ev {
+        Ev.Borrow(dst, _, pl, _, _, _) => {
+            let v = view_var(b, pl);
+            if v >= 0 {
+                reads.push(v);
+            }
+            sets.push(dst);
+        }
+        Ev.Copy(dst, srcs) => {
+            let xs = b.list(srcs);
+            for x in xs.iter() {
+                reads.push(*x);
+            }
+            sets.push(dst);
+        }
+        Ev.Clear(v) => sets.push(v),
+        Ev.Param(v, _) => sets.push(v),
+        Ev.ParamPart(v, _, _) => sets.push(v),
+        Ev.ParamHeld(v, _, _) => sets.push(v),
+        Ev.Valid(v, _) => sets.push(v),
+        Ev.HeldWrite(k) => {
+            reads.push(b.hws[k].via);
+            if b.hws[k].new >= 0 {
+                reads.push(b.hws[k].new);
+            }
+        }
+        Ev.Use(v, _) => reads.push(v),
+        Ev.Activate(v, _, _) => reads.push(v),
+        Ev.Ret(v, _) => reads.push(v),
+        Ev.Static(v, _, _) => reads.push(v),
+        Ev.Confine(v, _, _) => reads.push(v),
+        Ev.Read(pl, _, _, _) => {
+            let v = view_var(b, pl);
+            if v >= 0 {
+                reads.push(v);
+            }
+        }
+        Ev.Write(pl, _, _, _) => {
+            let v = view_var(b, pl);
+            if v >= 0 {
+                reads.push(v);
+            }
+        }
+        Ev.Move(pl, _, _, _, _) => {
+            let v = view_var(b, pl);
+            if v >= 0 {
+                reads.push(v);
+            }
+        }
+        Ev.Args(args, _) => {
+            let xs = b.list(args);
+            let n = xs.len / 2;
+            for j in 0..n {
+                reads.push(xs[2 * j]);
+            }
+        }
+        Ev.Captures(l, _) => {
+            let ids = b.list(l);
+            for c in ids.iter() {
+                reads.push(b.caps[*c].v);
+            }
+        }
+        Ev.Elems(l, _) => {
+            let ids = b.list(l);
+            for e in ids.iter() {
+                reads.push(b.elems[*e].v);
+            }
+        }
+        Ev.Made(dst, srcs, fl) => {
+            let xs = b.list(srcs);
+            for x in xs.iter() {
+                reads.push(*x);
+            }
+            let ids = b.list(fl);
+            for m in ids.iter() {
+                if b.mfields[*m].v >= 0 {
+                    reads.push(b.mfields[*m].v);
+                }
+            }
+            sets.push(dst);
+        }
+        Ev.Part(dst, src, _, _, _) => {
+            reads.push(src);
+            sets.push(dst);
+        }
+        Ev.ElemAssign(k) => {
+            reads.push(b.eas[k].old);
+            reads.push(b.eas[k].tuple);
+            if b.eas[k].new >= 0 {
+                reads.push(b.eas[k].new);
+            }
+        }
+        Ev.Apart(x, y, _) => {
+            reads.push(x);
+            reads.push(y);
+        }
+        Ev.Merge(lent) => {
+            let xs = b.list(lent);
+            for x in xs.iter() {
+                reads.push(*x);
+            }
+        }
+        Ev.Flow(k) => {
+            let a = b.list(b.flows[k].lent);
+            for x in a.iter() {
+                reads.push(*x);
+            }
+            let c = b.list(b.flows[k].from);
+            for x in c.iter() {
+                reads.push(*x);
+            }
+        }
+        Ev.Records(dst, _, p0, p1) => {
+            reads.push(p0);
+            reads.push(p1);
+            sets.push(dst);
+        }
+        _ => {}
+    }
+    for x in reads.iter() {
+        all.push(*x);
+    }
+    for x in sets.iter() {
+        all.push(*x);
+    }
+}
+
+/// `th_origin`: the variable whose tuple the `Part` at event `k` of block
+/// `bk` may be taken from directly (a copy of it copied again just
+/// before), -1 if none.
+fn th_origin(b: *const Bd, bk: i64, k: i64) -> i64 {
+    if k < 2 {
+        return -1;
+    }
+    let evs = &b.blocks[bk].evs;
+    match evs[k - 2] {
+        Ev.Copy(v, srcs) => {
+            if srcs.n != 1 {
+                return -1;
+            }
+            let s = b.at(srcs, 0);
+            if s == v {
+                return -1;
+            }
+            match evs[k - 1] {
+                Ev.Copy(t, s2) => {
+                    if s2.n != 1 || b.at(s2, 0) != v || t == v {
+                        return -1;
+                    }
+                    match evs[k] {
+                        Ev.Part(pd, ps, _, _, _) => {
+                            if pd == t && ps == v {
+                                return s;
+                            }
+                            -1
+                        }
+                        _ => -1,
+                    }
+                }
+                _ => -1,
+            }
+        }
+        _ => -1,
+    }
+}
+
+/// `th_dead`'s step backwards across event `k` of block `bk`.
+fn th_back(b: *const Bd, bk: i64, k: i64, live: *[dyn]i64) {
+    let ev = b.blocks[bk].evs[k];
+    let d = sets_var(ev);
+    if d >= 0 {
+        s_remove(live, d);
+    }
+    var reads: [dyn]i64 = [];
+    var all: [dyn]i64 = [];
+    th_vars(b, ev, &reads, &all);
+    for x in reads.iter() {
+        s_insert(live, *x);
+    }
+    let o = th_origin(b, bk, k);
+    if o >= 0 {
+        s_insert(live, o);
+    }
+}
+
+/// `th_dead`: milestone TH's dead variables after each event, by the
+/// liveness of `th_vars`' reads.
+fn th_dead(b: *const Bd) -> [dyn][dyn][dyn]i64 {
+    let n = b.blocks.len;
+    var live_in: [dyn][dyn]i64 = [];
+    for _ in 0..n {
+        live_in.push([]);
+    }
+    var changed = true;
+    while changed {
+        changed = false;
+        var bk = n - 1;
+        while bk >= 0 {
+            var live: [dyn]i64 = [];
+            for s in b.blocks[bk].succ.iter() {
+                live = s_union(live[..], live_in[*s][..]);
+            }
+            var k = b.blocks[bk].evs.len - 1;
+            while k >= 0 {
+                th_back(b, bk, k, &live);
+                k -= 1;
+            }
+            if !s_same(live[..], live_in[bk][..]) {
+                live_in[bk] = live;
+                changed = true;
+            }
+            bk -= 1;
+        }
+    }
+    var out: [dyn][dyn][dyn]i64 = [];
+    for bk in 0..n {
+        var live: [dyn]i64 = [];
+        for s in b.blocks[bk].succ.iter() {
+            live = s_union(live[..], live_in[*s][..]);
+        }
+        let ne = b.blocks[bk].evs.len;
+        var dead: [dyn][dyn]i64 = [];
+        for _ in 0..ne {
+            dead.push([]);
+        }
+        var k = ne - 1;
+        while k >= 0 {
+            var reads: [dyn]i64 = [];
+            var all: [dyn]i64 = [];
+            th_vars(b, b.blocks[bk].evs[k], &reads, &all);
+            var d: [dyn]i64 = [];
+            for x in all.iter() {
+                if !s_has(live[..], *x) {
+                    s_insert(&d, *x);
+                }
+            }
+            dead[k] = d;
+            th_back(b, bk, k, &live);
+            k -= 1;
+        }
+        out.push(dead);
+    }
+    out
+}
+
+/// Is one path a prefix of the other?
+fn related(a: []const i64, c: []const i64) -> bool {
+    starts(a, c) || starts(c, a)
+}
+
+/// Does `a` start with `p`?
+fn starts(a: []const i64, p: []const i64) -> bool {
+    if p.len > a.len {
+        return false;
+    }
+    for i in 0..p.len {
+        if a[i] != p[i] {
+            return false;
+        }
+    }
+    true
+}
+
+/// Paths compared as klc's `Vec<u32>`s (lexicographically): -1, 0 or 1.
+fn p_cmp(a: []const i64, c: []const i64) -> i64 {
+    var i = 0;
+    while i < a.len && i < c.len {
+        if a[i] < c[i] {
+            return -1;
+        }
+        if a[i] > c[i] {
+            return 1;
+        }
+        i += 1;
+    }
+    if a.len < c.len {
+        return -1;
+    }
+    if a.len > c.len {
+        return 1;
+    }
+    0
+}
+
+fn cat(a: []const i64, c: []const i64) -> [dyn]i64 {
+    var out = to_dyn(a);
+    for x in c {
+        out.push(x);
+    }
+    out
+}
+
+/// `b * 2^24 + i`, an event's key.
+fn ev_key(bk: i64, i: i64) -> i64 {
+    bk * 16777216 + i
+}
+
+/// A list of lists in the graph's pool (`vll`).
+fn lists(b: *const Bd, l: VL) -> [dyn][dyn]i64 {
+    var out: [dyn][dyn]i64 = [];
+    let ids = b.list(l);
+    for id in ids.iter() {
+        out.push(b.list(b.vls[*id]));
+    }
+    out
+}
+
+/// A holder's images (`derive`'s `map`): the holder of the source, and
+/// the new holders lying within it.
+struct IM {
+    h: i64,
+    xs: [dyn]i64,
+}
+
+// ---- milestone TH (plan §31): the facts, the elements' loans, the taints ------------
+
+impl Loans {
+    /// The holder `(v, p)`, interned.
+    fn hd(var self, v: i64, p: []const i64) -> i64 {
+        self.hs.intern(R_HOLDER, v, p)
+    }
+
+    /// The holder `(v, p)` if it was ever made, else -1 (then no record
+    /// names it).
+    fn hd_get(self, v: i64, p: []const i64) -> i64 {
+        var key = format(R_HOLDER, ":", v);
+        for x in p {
+            append(&key, ",", x);
+        }
+        if let Some(i) = self.hs.index.get(key[..]) {
+            return *i;
+        }
+        -1
+    }
+
+    fn hv(self, h: i64) -> i64 {
+        self.hs.recs[h].rid
+    }
+
+    fn hp(self, h: i64) -> [dyn]i64 {
+        self.hs.recs[h].proj.clone()
+    }
+
+    /// `has_fact`: do `a` and `c` not conflict, by the facts? Also when
+    /// what holds them don't.
+    fn has_fact(self, st: *const LState, a: i64, c: i64) -> bool {
+        if st.apart.len == 0 {
+            return false;
+        }
+        let av = self.hv(a);
+        let ap = self.hp(a);
+        let cv = self.hv(c);
+        let cp = self.hp(c);
+        for i in 0..ap.len + 1 {
+            let ai = self.hd_get(av, ap[..i]);
+            if ai < 0 {
+                continue;
+            }
+            let k = st.ap_at(ai);
+            if k < 0 {
+                continue;
+            }
+            for j in 0..cp.len + 1 {
+                let cj = self.hd_get(cv, cp[..j]);
+                if cj >= 0 && s_has(st.apart[k].ns[..], cj) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// `kill_holders`: forget the facts and the elements' loans of the
+    /// holders of `v`: all of them, or (`all` false) those related to `at`.
+    fn kill_holders(self, st: *LState, v: i64, all: bool, at: []const i64) {
+        var gone: [dyn]i64 = [];
+        for e in st.apart.iter() {
+            if self.hv(e.h) == v && (all || related(self.hs.recs[e.h].proj[..], at)) {
+                gone.push(e.h);
+            }
+        }
+        for h in gone.iter() {
+            let h = *h;
+            let k = st.ap_at(h);
+            if k < 0 {
+                continue;
+            }
+            let ns = st.apart[k].ns.clone();
+            st.apart.remove(k);
+            for n in ns.iter() {
+                let m = st.ap_at(*n);
+                if m >= 0 {
+                    s_remove(&st.apart[m].ns, h);
+                    if st.apart[m].ns.len == 0 {
+                        st.apart.remove(m);
+                    }
+                }
+            }
+        }
+        var el: [dyn]EL = [];
+        for e in st.eloans.iter() {
+            if self.hv(e.h) == v && (all || related(self.hs.recs[e.h].proj[..], at)) {
+                continue;
+            }
+            el.push(EL { h: e.h, ls: e.ls.clone() });
+        }
+        st.eloans = el;
+    }
+
+    /// `kill_var`: forget all about `v` (it is set here).
+    fn kill_var(self, st: *LState, v: i64) {
+        var none: [dyn]i64 = [];
+        self.kill_holders(st, v, true, none[..]);
+        st.ta_del(v);
+        s_remove(&st.inh, v);
+    }
+
+    /// The holders of `v` with facts.
+    fn holders_in(self, st: *const LState, v: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for e in st.apart.iter() {
+            if self.hv(e.h) == v {
+                out.push(e.h);
+            }
+        }
+        out
+    }
+
+    /// `derive`: new facts for holders made from those of `src`, given
+    /// each holder's images (`imgs`, only those with any); `dies`: `src`
+    /// is dead after this event, so its own facts with the new holders
+    /// are left out.
+    fn derive(self, st: *LState, src: i64, dies: bool, imgs: []const IM) {
+        var na: [dyn]i64 = [];
+        var nb: [dyn]i64 = [];
+        for im in imgs.iter() {
+            let k = st.ap_at(im.h);
+            if k < 0 {
+                continue;
+            }
+            let ns = st.apart[k].ns.clone();
+            for n in ns.iter() {
+                let n = *n;
+                var inn = -1;
+                if self.hv(n) == src {
+                    for j in 0..imgs.len {
+                        if imgs[j].h == n {
+                            inn = j;
+                        }
+                    }
+                }
+                for x in im.xs.iter() {
+                    if !(dies && self.hv(n) == src) {
+                        na.push(*x);
+                        nb.push(n);
+                    }
+                    if inn >= 0 {
+                        for y in imgs[inn].xs.iter() {
+                            na.push(*x);
+                            nb.push(*y);
+                        }
+                    }
+                }
+            }
+        }
+        for j in 0..na.len {
+            st.add_fact(na[j], nb[j]);
+        }
+    }
+
+    /// `derive` for a copy, `dst` standing where `src` does.
+    fn derive_copy(var self, st: *LState, src: i64, dies: bool, dst: i64) {
+        var imgs: [dyn]IM = [];
+        let hs = self.holders_in(st, src);
+        for h in hs.iter() {
+            let p = self.hp(*h);
+            var xs: [dyn]i64 = [];
+            xs.push(self.hd(dst, p[..]));
+            imgs.push(IM { h: *h, xs: xs });
+        }
+        self.derive(st, src, dies, imgs[..]);
+    }
+
+    /// `holders`: the view holders of a value of type `ty`, by path, each
+    /// with whether it holds no writable view (at most 8 steps and 64).
+    fn holders(self, b: *Bd, ty: i64) -> [dyn]HdP {
+        var out: [dyn]HdP = [];
+        var path: [dyn]i64 = [];
+        self.holders_go(b, ty, &path, &out);
+        out
+    }
+
+    fn holders_go(self, b: *Bd, t: i64, path: *[dyn]i64, out: *[dyn]HdP) {
+        if out.len >= 64 || path.len > 8 || !b.p.tys.view_like(t) {
+            return;
+        }
+        out.push(HdP { p: path.clone(), ro: !b.p.tys.view_writes(t) });
+        match b.ty(t) {
+            Type.Struct(sid) => {
+                if b.p.tys.tuple_like(t) {
+                    let nf = b.p.tys.structs[sid].fields.len;
+                    for k in 0..nf {
+                        let ft = b.p.tys.structs[sid].fields[k].ty;
+                        path.push(k);
+                        self.holders_go(b, ft, path, out);
+                        path.pop();
+                    }
+                }
+            }
+            Type.Tagged(eid) => {
+                let nv = b.p.tys.enums[eid].variants.len;
+                for v in 0..nv {
+                    let fts = b.p.tys.elems(b.p.tys.enums[eid].variants[v].fields);
+                    for k in 0..fts.len {
+                        path.push(hir.VARIANT | v);
+                        path.push(k);
+                        self.holders_go(b, fts[k], path, out);
+                        path.pop();
+                        path.pop();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `valid`: a tuple value's own facts: its elements don't conflict,
+    /// nor do it and an element holding no writable view.
+    fn valid(var self, b: *Bd, st: *LState, v: i64, ty: i64) {
+        let hs = self.holders(b, ty);
+        for a in hs.iter() {
+            for c in hs.iter() {
+                if p_cmp(a.p[..], c.p[..]) < 0 && (!related(a.p[..], c.p[..]) || (a.p.len < c.p.len && c.ro)) {
+                    let x = self.hd(v, a.p[..]);
+                    let y = self.hd(v, c.p[..]);
+                    st.add_fact(x, y);
+                }
+            }
+        }
+    }
+
+    /// `own`: the loans of the views `v` holds itself: its own entry in
+    /// `eloans`, else all its variable's.
+    fn own(self, st: *const LState, v: i64) -> [dyn]i64 {
+        var none: [dyn]i64 = [];
+        let k = st.el_at(self.hd_get(v, none[..]));
+        if k >= 0 {
+            return st.eloans[k].ls.clone();
+        }
+        st.get(v)
+    }
+
+    /// `own_at`: a holder's own loans where known, else all its variable's.
+    fn own_at(self, st: *const LState, h: i64) -> [dyn]i64 {
+        let k = st.el_at(h);
+        if k >= 0 {
+            return st.eloans[k].ls.clone();
+        }
+        st.get(self.hv(h))
+    }
+
+    /// A loan taken inside `span` (not a parameter's), `parents`: and made
+    /// through no view (klc's `fresh` closures).
+    fn fresh(self, b: *Bd, l: i64, span: Span, parents: bool) -> bool {
+        let ln = &self.loans[l];
+        let s = self.site_span(b, l);
+        ln.param < 0 && (!parents || ln.parents.len == 0) && s.lo >= span.lo && s.hi <= span.hi && s.hi > s.lo
+    }
+
+    /// The pairs a check leaves out (klc's `skip` closures).
+    fn skips(self, b: *Bd, sk: *const Skip, la: i64, lb: i64) -> bool {
+        let wa = self.loans[la].write;
+        let wb = self.loans[lb].write;
+        if sk.kind == SK_ARGS {
+            return sk.per_loan && !wa && !wb;
+        }
+        if sk.kind == SK_CAPS {
+            return self.fresh(b, la, sk.span, false) || self.fresh(b, lb, sk.span, false);
+        }
+        if sk.kind == SK_ELEMS {
+            let fi = self.fresh(b, la, sk.span, false);
+            let fj = self.fresh(b, lb, sk.span, false);
+            return !(wa || wb) || (fi && fj) || (fi && self.loans[la].parents.len == 0) || (fj && self.loans[lb].parents.len == 0);
+        }
+        !(wa || wb) || self.fresh(b, la, sk.span, true)
+    }
+
+    /// `overlapping_sets`: the first two loans of `a` and `c` (in order)
+    /// whose paths overlap and that `sk` doesn't leave out.
+    fn overlapping_sets(self, b: *Bd, a: []const i64, c: []const i64, sk: *const Skip) -> LP {
+        for la in a {
+            for lb in c {
+                let px = self.loans[la].path;
+                let py = self.loans[lb].path;
+                if (b.paths.prefix_of(px, py) || b.paths.prefix_of(py, px)) && !self.skips(b, sk, la, lb) {
+                    return LP { a: la, c: lb };
+                }
+            }
+        }
+        LP { a: -1, c: -1 }
+    }
+
+    /// `holders_apart`: do holders `a` and `c` (of types `ta`, `tc`) not
+    /// conflict, by the facts, their own loans, or, where one is a tuple
+    /// whose elements' own loans are known, by each of its elements.
+    fn holders_apart(var self, b: *Bd, st: *const LState, a: i64, ta: i64, c: i64, tc: i64, sk: *const Skip, depth: i64) -> bool {
+        if self.has_fact(st, a, c) {
+            return true;
+        }
+        let oa = self.own_at(st, a);
+        let oc = self.own_at(st, c);
+        if self.overlapping_sets(b, oa[..], oc[..], sk).a < 0 {
+            return true;
+        }
+        if depth == 0 {
+            return false;
+        }
+        let ca = self.children(b, st, a, ta);
+        if ca.len > 0 {
+            var all = true;
+            for x in ca.iter() {
+                if !self.holders_apart(b, st, x.h, x.t, c, tc, sk, depth - 1) {
+                    all = false;
+                    break;
+                }
+            }
+            if all {
+                return true;
+            }
+        }
+        let cb = self.children(b, st, c, tc);
+        if cb.len == 0 {
+            return false;
+        }
+        for x in cb.iter() {
+            if !self.holders_apart(b, st, a, ta, x.h, x.t, sk, depth - 1) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `children`: the elements holding views of the tuple holder `h` of
+    /// type `ty`, if their own loans are known: all of the type's, or none.
+    fn children(var self, b: *Bd, st: *const LState, h: i64, ty: i64) -> [dyn]HdT {
+        var out: [dyn]HdT = [];
+        let sid = match b.ty(ty) {
+            Type.Struct(sid) => sid,
+            _ => return out,
+        };
+        if !b.p.tys.tuple_like(ty) || st.el_at(h) < 0 {
+            return out;
+        }
+        let v = self.hv(h);
+        let p = self.hp(h);
+        var missing = false;
+        let nf = b.p.tys.structs[sid].fields.len;
+        for k in 0..nf {
+            let ft = b.p.tys.structs[sid].fields[k].ty;
+            if !b.p.tys.view_like(ft) {
+                continue;
+            }
+            var cp = p.clone();
+            cp.push(k);
+            let c = self.hd(v, cp[..]);
+            if st.el_at(c) >= 0 {
+                out.push(HdT { h: c, t: ft });
+            } else {
+                missing = true;
+            }
+        }
+        if missing {
+            var none: [dyn]HdT = [];
+            return none;
+        }
+        out
+    }
+
+    /// `type_at`: the type of the element at `path` of a value of type
+    /// `ty` (a tuple's elements, a variant's `[VARIANT | v, k]`); -1 none.
+    fn type_at(self, b: *Bd, ty: i64, path: []const i64) -> i64 {
+        var t = ty;
+        var k = 0;
+        while k < path.len {
+            match b.ty(t) {
+                Type.Struct(sid) => {
+                    if path[k] & hir.VARIANT != 0 || path[k] >= b.p.tys.structs[sid].fields.len {
+                        return -1;
+                    }
+                    t = b.p.tys.structs[sid].fields[path[k]].ty;
+                }
+                Type.Tagged(eid) => {
+                    if path[k] & hir.VARIANT == 0 || k + 1 >= path.len {
+                        return -1;
+                    }
+                    let v = path[k] & !hir.VARIANT;
+                    k += 1;
+                    if v >= b.p.tys.enums[eid].variants.len {
+                        return -1;
+                    }
+                    let fts = b.p.tys.elems(b.p.tys.enums[eid].variants[v].fields);
+                    if path[k] >= fts.len {
+                        return -1;
+                    }
+                    t = fts[path[k]];
+                }
+                _ => return -1,
+            }
+            k += 1;
+        }
+        t
+    }
+
+    /// `unproven`: the other elements the view given by the element
+    /// assignment at event key `ek` may conflict with in `t`, by the facts.
+    fn unproven(var self, b: *Bd, st: *const LState, t: i64, ek: i64) -> [dyn][dyn]i64 {
+        var out: [dyn][dyn]i64 = [];
+        let bk = ek / 16777216;
+        let i = ek % 16777216;
+        if bk >= b.blocks.len || i >= b.blocks[bk].evs.len {
+            return out;
+        }
+        let ea = match b.blocks[bk].evs[i] {
+            Ev.ElemAssign(x) => x,
+            _ => return out,
+        };
+        let at = b.list(b.eas[ea].at);
+        let others = lists(b, b.eas[ea].others);
+        let leaves = lists(b, b.eas[ea].leaves);
+        let a = self.hd(t, at[..]);
+        for q in others.iter() {
+            if !self.proven(st, a, t, q[..], leaves[..]) {
+                out.push(q.clone());
+            }
+        }
+        out
+    }
+
+    /// `proven`: do `a` and `t`'s element at `q` not conflict, by the
+    /// facts: of the two, or of `a` (each of its views, if it is an element
+    /// of `t`) with each of the element's views (`leaves`).
+    fn proven(var self, st: *const LState, a: i64, t: i64, q: []const i64, leaves: []const [dyn]i64) -> bool {
+        let tq = self.hd(t, q);
+        if self.has_fact(st, a, tq) {
+            return true;
+        }
+        var mine: [dyn]i64 = [];
+        if self.hv(a) == t {
+            let ap = self.hp(a);
+            for l in leaves.iter() {
+                if starts(l[..], ap[..]) {
+                    mine.push(self.hd(t, l[..]));
+                }
+            }
+        } else {
+            mine.push(a);
+        }
+        var theirs: [dyn]i64 = [];
+        for l in leaves.iter() {
+            if starts(l[..], q) {
+                theirs.push(self.hd(t, l[..]));
+            }
+        }
+        if mine.len == 0 || theirs.len == 0 {
+            return false;
+        }
+        for m in mine.iter() {
+            for l in theirs.iter() {
+                if !self.has_fact(st, *m, *l) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// `elem_pair_conflict`: may the value `new` given to element `at`
+    /// conflict with the old tuple's element at `q`? The pair of loans.
+    fn elem_pair_conflict(var self, b: *Bd, st: *const LState, new: i64, old: i64, ty: i64, at: []const i64, q: []const i64, leaves: []const [dyn]i64, span: Span) -> LP {
+        let none = LP { a: -1, c: -1 };
+        if new < 0 {
+            return none;
+        }
+        var empty: [dyn]i64 = [];
+        let nh = self.hd(new, empty[..]);
+        if st.at(new) < 0 || self.proven(st, nh, old, q, leaves) {
+            return none;
+        }
+        let sk = Skip { kind: SK_PAIR, span: span, per_loan: false };
+        let oq = self.hd(old, q);
+        let theirs = self.own_at(st, oq);
+        let mine = self.own(st, new);
+        let pair = self.overlapping_sets(b, mine[..], theirs[..], &sk);
+        if pair.a < 0 {
+            return none;
+        }
+        let tn = self.type_at(b, ty, at);
+        let tq = self.type_at(b, ty, q);
+        if tn < 0 || tq < 0 {
+            return pair;
+        }
+        if self.holders_apart(b, st, nh, tn, oq, tq, &sk, 8) {
+            return none;
+        }
+        pair
+    }
+
+    /// `elem_conflict`: the first other element the new view may conflict
+    /// with.
+    fn elem_conflict(var self, b: *Bd, st: *const LState, new: i64, old: i64, ty: i64, at: []const i64, others: []const [dyn]i64, leaves: []const [dyn]i64, span: Span) -> LP {
+        for q in others.iter() {
+            let p = self.elem_pair_conflict(b, st, new, old, ty, at, q[..], leaves, span);
+            if p.a >= 0 {
+                return p;
+            }
+        }
+        LP { a: -1, c: -1 }
+    }
+
+    /// `elem_cleared`: the element assignment at `ek` no longer holds in `t`.
+    fn elem_cleared(var self, b: *Bd, st: *const LState, t: i64, ek: i64) -> bool {
+        self.unproven(b, st, t, ek).len == 0
+    }
+}
+
+impl Loans {
+    /// `facts_of`: the facts with a holder of `v` (each once), as two
+    /// parallel lists.
+    fn facts_of(self, st: *const LState, v: i64, fa: *[dyn]i64, fb: *[dyn]i64) {
+        for e in st.apart.iter() {
+            if self.hv(e.h) != v {
+                continue;
+            }
+            for n in e.ns.iter() {
+                let n = *n;
+                if self.hv(n) != v || n > e.h {
+                    fa.push(e.h);
+                    fb.push(n);
+                }
+            }
+        }
+    }
+
+    /// `parts_step`: the facts about the view holders (milestone TH, plan
+    /// §31.3) after event `i` of block `bk`. A variable set here loses its
+    /// facts, then gets those of what it is made from.
+    fn parts_step(var self, b: *Bd, st: *LState, bk: i64, i: i64) {
+        let ev = b.blocks[bk].evs[i];
+        let dead = self.th_dead[bk][i].clone();
+        match ev {
+            Ev.Copy(dst, srcs) => {
+                let xs = b.list(srcs);
+                if xs.len == 1 {
+                    let s = xs[0];
+                    if s == dst {
+                        return;
+                    }
+                    self.kill_var(st, dst);
+                    // (An element taken out: `Ev::Part` next sets all of it,
+                    // from the source, not through the copy.)
+                    if i + 1 < b.blocks[bk].evs.len {
+                        match b.blocks[bk].evs[i + 1] {
+                            Ev.Part(pd, ps, _, _, _) => {
+                                if pd == dst && ps == s {
+                                    return;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    let k2 = ev_key(bk, i + 2);
+                    if self.th_direct.contains_key(&k2) {
+                        return;
+                    }
+                    self.derive_copy(st, s, s_has(dead[..], s), dst);
+                    var hs: [dyn]i64 = [];
+                    var ls: [dyn][dyn]i64 = [];
+                    for e in st.eloans.iter() {
+                        if self.hv(e.h) == s {
+                            let p = self.hp(e.h);
+                            hs.push(self.hd(dst, p[..]));
+                            ls.push(e.ls.clone());
+                        }
+                    }
+                    for j in 0..hs.len {
+                        st.el_put(hs[j], ls[j].clone());
+                    }
+                    let k = st.ta_at(s);
+                    if k >= 0 {
+                        let t = st.taint[k].t.clone();
+                        st.ta_put(dst, t);
+                    }
+                    if s_has(st.inh[..], s) {
+                        s_insert(&st.inh, dst);
+                    }
+                    return;
+                }
+                // (An element assignment's copy of the tuple with the new
+                // view: `Ev::ElemAssign`.)
+                if has_i(xs[..], dst) {
+                    return;
+                }
+                self.kill_var(st, dst);
+            }
+            Ev.Clear(dst) => self.kill_var(st, dst),
+            Ev.Param(dst, id) => {
+                self.kill_var(st, dst);
+                self.valid(b, st, dst, b.lty(id));
+            }
+            // (Milestone V-b: a parameter's view struct's parts are apart.)
+            Ev.ParamHeld(dst, id, field) => {
+                self.kill_var(st, dst);
+                var pt = -1;
+                if field < 0 {
+                    pt = b.lty(id);
+                } else {
+                    match b.ty(b.lty(id)) {
+                        Type.Struct(cid) => {
+                            if field < b.p.tys.structs[cid].fields.len {
+                                pt = b.p.tys.structs[cid].fields[field].ty;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if pt >= 0 {
+                    if let Some(t) = b.p.tys.viewed_struct(pt) {
+                        self.valid(b, st, dst, t);
+                    }
+                }
+            }
+            Ev.ParamPart(dst, id, kf) => {
+                self.kill_var(st, dst);
+                match b.ty(b.lty(id)) {
+                    Type.Struct(cid) => {
+                        if kf < b.p.tys.structs[cid].fields.len {
+                            let ft = b.p.tys.structs[cid].fields[kf].ty;
+                            self.valid(b, st, dst, ft);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ev.Valid(dst, ty) => self.valid(b, st, dst, ty),
+            Ev.Part(dst, src0, pathl, exact, _) => {
+                var src = src0;
+                let ki = ev_key(bk, i);
+                if let Some(x) = self.th_direct.get(&ki) {
+                    src = *x;
+                }
+                // (Its Copy set `dst` as a copy of `src`: it is the part.)
+                self.kill_var(st, dst);
+                let path = b.list(pathl);
+                var none: [dyn]i64 = [];
+                var imgs: [dyn]IM = [];
+                let hs = self.holders_in(st, src);
+                for h in hs.iter() {
+                    let hp = self.hp(*h);
+                    var xs: [dyn]i64 = [];
+                    if starts(path[..], hp[..]) {
+                        xs.push(self.hd(dst, none[..]));
+                    } else if exact && starts(hp[..], path[..]) {
+                        xs.push(self.hd(dst, hp[path.len..]));
+                    }
+                    if xs.len > 0 {
+                        imgs.push(IM { h: *h, xs: xs });
+                    }
+                }
+                self.derive(st, src, s_has(dead[..], src), imgs[..]);
+                if exact {
+                    var nh: [dyn]i64 = [];
+                    var nl: [dyn][dyn]i64 = [];
+                    for e in st.eloans.iter() {
+                        if self.hv(e.h) == src && starts(self.hs.recs[e.h].proj[..], path[..]) {
+                            let p = self.hp(e.h);
+                            nh.push(self.hd(dst, p[path.len..]));
+                            nl.push(e.ls.clone());
+                        }
+                    }
+                    for j in 0..nh.len {
+                        st.el_put(nh[j], nl[j].clone());
+                    }
+                }
+                s_insert(&st.inh, dst);
+            }
+            Ev.Borrow(dst, _, pl, _, _, _) => {
+                self.kill_var(st, dst);
+                let v = view_var(b, pl);
+                if v >= 0 {
+                    var none: [dyn]i64 = [];
+                    var imgs: [dyn]IM = [];
+                    let hs = self.holders_in(st, v);
+                    for h in hs.iter() {
+                        if self.hs.recs[*h].proj.len == 0 {
+                            var xs: [dyn]i64 = [];
+                            xs.push(self.hd(dst, none[..]));
+                            imgs.push(IM { h: *h, xs: xs });
+                        }
+                    }
+                    self.derive(st, v, s_has(dead[..], v), imgs[..]);
+                    if s_has(st.inh[..], v) {
+                        s_insert(&st.inh, dst);
+                    }
+                }
+            }
+            Ev.Made(dst, _, fl) => self.made_step(b, st, dst, fl, dead[..]),
+            Ev.ElemAssign(ea) => self.elem_assign_step(b, st, bk, i, ea),
+            _ => {}
+        }
+    }
+
+    /// `parts_step`'s `Ev::Made`: a tuple literal or a variant gets its
+    /// elements' facts, at their paths, and its elements apart from each
+    /// other.
+    fn made_step(var self, b: *Bd, st: *LState, d: i64, fl: VL, dead: []const i64) {
+        // (Its Copy set `dst`; its elements' copies fire there.)
+        self.kill_var(st, d);
+        var none: [dyn]i64 = [];
+        let dh = self.hd(d, none[..]);
+        let ids = b.list(fl);
+        var paths: [dyn][dyn]i64 = [];
+        var vs: [dyn]i64 = [];
+        var ros: [dyn]bool = [];
+        for m in ids.iter() {
+            paths.push(b.list(b.mfields[*m].path));
+            vs.push(b.mfields[*m].v);
+            ros.push(b.mfields[*m].ro);
+        }
+        let n = ids.len;
+        for f in 0..n {
+            let v = vs[f];
+            // (An element holding no view holds no loans: its entry is
+            // empty, so the family is complete.)
+            if v < 0 {
+                st.el_add(dh, none[..]);
+                let ph = self.hd(d, paths[f][..]);
+                st.el_put(ph, []);
+                continue;
+            }
+            var mine: [dyn][dyn]i64 = [];
+            for g in 0..n {
+                if vs[g] == v {
+                    mine.push(paths[g].clone());
+                }
+            }
+            var imgs: [dyn]IM = [];
+            let hs = self.holders_in(st, v);
+            for h in hs.iter() {
+                let hp = self.hp(*h);
+                var xs: [dyn]i64 = [];
+                for p in mine.iter() {
+                    let full = cat(p[..], hp[..]);
+                    xs.push(self.hd(d, full[..]));
+                }
+                imgs.push(IM { h: *h, xs: xs });
+            }
+            self.derive(st, v, has_i(dead, v), imgs[..]);
+            let own = self.own(st, v);
+            st.el_add(dh, own[..]);
+            let ph = self.hd(d, paths[f][..]);
+            st.el_put(ph, own);
+            // (And its elements' own, at their paths below.)
+            var nh: [dyn]i64 = [];
+            var nl: [dyn][dyn]i64 = [];
+            for e in st.eloans.iter() {
+                if self.hv(e.h) == v && self.hs.recs[e.h].proj.len > 0 {
+                    let hp = self.hp(e.h);
+                    let full = cat(paths[f][..], hp[..]);
+                    nh.push(self.hd(d, full[..]));
+                    nl.push(e.ls.clone());
+                }
+            }
+            for j in 0..nh.len {
+                st.el_put(nh[j], nl[j].clone());
+            }
+        }
+        // Its elements apart (checked where it is made, `Ev::Elems`), and
+        // from it those holding no writable view.
+        for a in 0..n {
+            for c in 0..n {
+                if vs[a] < 0 || vs[c] < 0 {
+                    continue;
+                }
+                let o = p_cmp(paths[a][..], paths[c][..]);
+                if o < 0 {
+                    let x = self.hd(d, paths[a][..]);
+                    let y = self.hd(d, paths[c][..]);
+                    st.add_fact(x, y);
+                }
+                if o == 0 && ros[c] {
+                    let y = self.hd(d, paths[a][..]);
+                    st.add_fact(dh, y);
+                }
+            }
+        }
+        // What it doesn't conflict with: what none of its elements do.
+        var first = true;
+        var common: [dyn]i64 = [];
+        for f in 0..n {
+            if vs[f] < 0 {
+                continue;
+            }
+            let ph = self.hd(d, paths[f][..]);
+            let k = st.ap_at(ph);
+            var theirs: [dyn]i64 = [];
+            if k >= 0 {
+                theirs = st.apart[k].ns.clone();
+            }
+            if first {
+                common = theirs;
+                first = false;
+            } else {
+                var keep: [dyn]i64 = [];
+                for h in common.iter() {
+                    if s_has(theirs[..], *h) {
+                        keep.push(*h);
+                    }
+                }
+                common = keep;
+            }
+        }
+        for h in common.iter() {
+            if self.hv(*h) != d {
+                st.add_fact(dh, *h);
+            }
+        }
+    }
+
+    /// `parts_step`'s `Ev::ElemAssign` (§31.2): the holders at the
+    /// element's path and what holds it lose their facts; the element gets
+    /// the new value's, and the others the new value doesn't conflict with;
+    /// what holds it, the others its parts all don't conflict with. The
+    /// tuple's taint: its old value's, less what the elements now show
+    /// apart, and this assignment, unless it is apart.
+    fn elem_assign_step(var self, b: *Bd, st: *LState, bk: i64, i: i64, ea: i64) {
+        let t = b.eas[ea].tuple;
+        let new = b.eas[ea].new;
+        let old = b.eas[ea].old;
+        let ty = b.eas[ea].ty;
+        let write = b.eas[ea].write;
+        let span = b.eas[ea].span;
+        let in_leaf = b.eas[ea].in_leaf;
+        let at = b.list(b.eas[ea].at);
+        let others = lists(b, b.eas[ea].others);
+        let leaves = lists(b, b.eas[ea].leaves);
+        var ok: [dyn]bool = [];
+        for q in others.iter() {
+            let p = self.elem_pair_conflict(b, st, new, old, ty, at[..], q[..], leaves[..], span);
+            ok.push(p.a < 0);
+        }
+        // (Inside a leaf, LD73: a conflict is refused where it is made,
+        // never a taint; a leaf's fact survives only where it held before
+        // and is re-proven, LD77.)
+        if in_leaf {
+            let oa = self.hd(old, at[..]);
+            for j in 0..others.len {
+                let oq = self.hd(old, others[j][..]);
+                ok[j] = ok[j] && self.has_fact(st, oa, oq);
+            }
+        }
+        var bad = false;
+        if write && !in_leaf {
+            for o in ok.iter() {
+                if !*o {
+                    bad = true;
+                }
+            }
+        }
+        var fa: [dyn]i64 = [];
+        var fb: [dyn]i64 = [];
+        if new >= 0 && !in_leaf {
+            self.facts_of(st, new, &fa, &fb);
+        }
+        self.kill_holders(st, t, false, at[..]);
+        // The new value's facts, at the element's path.
+        for j in 0..fa.len {
+            let ma = self.ea_map(fa[j], new, old, t, at[..]);
+            let mb = self.ea_map(fb[j], new, old, t, at[..]);
+            if ma >= 0 && mb >= 0 {
+                st.add_fact(ma, mb);
+            }
+        }
+        let tat = self.hd(t, at[..]);
+        for j in 0..others.len {
+            if ok[j] {
+                let tq = self.hd(t, others[j][..]);
+                st.add_fact(tat, tq);
+            }
+        }
+        // What holds the element: apart from a sibling if all its parts are.
+        var l = at.len - 1;
+        while l >= 1 {
+            let pre = at[..l];
+            var units: [dyn][dyn]i64 = [];
+            units.push(at.clone());
+            for q in others.iter() {
+                if q.len > l && starts(q[..], pre) {
+                    units.push(q.clone());
+                }
+            }
+            for sib in others.iter() {
+                if sib.len == l && p_cmp(sib[..l - 1], pre[..l - 1]) == 0 {
+                    let sh = self.hd(t, sib[..]);
+                    var all = true;
+                    for u in units.iter() {
+                        let uh = self.hd(t, u[..]);
+                        if !self.has_fact(st, uh, sh) {
+                            all = false;
+                            break;
+                        }
+                    }
+                    if all {
+                        let ph = self.hd(t, pre);
+                        st.add_fact(ph, sh);
+                    }
+                }
+            }
+            l -= 1;
+        }
+        // The element's own loans: the new view's. What holds it may now
+        // hold them too: added. Where the old value's elements there weren't
+        // known, what holds the element is split here, each other element
+        // taking all that its tuple held (a complete family).
+        var nl: [dyn]i64 = [];
+        if new >= 0 {
+            nl = self.own(st, new);
+        }
+        var known = 0;
+        while known <= at.len && st.el_at(self.hd_get(old, at[..known])) >= 0 {
+            known += 1;
+        }
+        var base: [dyn]i64 = [];
+        if known == 0 {
+            base = st.get(old);
+        } else {
+            base = st.eloans[st.el_at(self.hd_get(old, at[..known - 1]))].ls.clone();
+        }
+        for k in 0..at.len {
+            var e: [dyn]i64 = [];
+            if k < known {
+                e = st.eloans[st.el_at(self.hd_get(old, at[..k]))].ls.clone();
+            } else {
+                e = base.clone();
+            }
+            let th = self.hd(t, at[..k]);
+            st.el_put(th, s_union(e[..], nl[..]));
+            if k + 1 >= known {
+                let tk = self.type_at(b, ty, at[..k]);
+                if tk >= 0 {
+                    match b.ty(tk) {
+                        Type.Struct(sid) => {
+                            let nf = b.p.tys.structs[sid].fields.len;
+                            for c in 0..nf {
+                                let ft = b.p.tys.structs[sid].fields[c].ty;
+                                if c != at[k] && b.p.tys.view_like(ft) {
+                                    var cp = to_dyn(at[..k]);
+                                    cp.push(c);
+                                    let ch = self.hd(t, cp[..]);
+                                    st.el_put(ch, base.clone());
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        // (Inside a leaf, LD68: the leaf's record is the union of the old
+        // one and the new value's; nothing is kept below it.)
+        if in_leaf {
+            var was: [dyn]i64 = [];
+            if known > at.len {
+                was = st.eloans[st.el_at(self.hd_get(old, at[..]))].ls.clone();
+            } else {
+                was = base.clone();
+            }
+            nl = s_union(was[..], nl[..]);
+        }
+        st.el_put(tat, nl);
+        var taint: [dyn]i64 = [];
+        let k0 = st.ta_at(old);
+        if k0 >= 0 {
+            taint = st.taint[k0].t.clone();
+        }
+        var kept: [dyn]i64 = [];
+        for x in taint.iter() {
+            if !self.elem_cleared(b, st, t, *x) {
+                kept.push(*x);
+            }
+        }
+        if bad {
+            s_insert(&kept, ev_key(bk, i));
+        }
+        if kept.len == 0 {
+            st.ta_del(t);
+        } else {
+            st.ta_put(t, kept);
+        }
+    }
+
+    /// The element assignment's `map` of a fact's holder (-1: none).
+    fn ea_map(var self, h: i64, new: i64, old: i64, t: i64, at: []const i64) -> i64 {
+        let v = self.hv(h);
+        let p = self.hp(h);
+        if v == new {
+            let full = cat(at, p[..]);
+            return self.hd(t, full[..]);
+        }
+        if (v == t || v == old) && related(p[..], at) {
+            return -1;
+        }
+        if v == old {
+            return self.hd(t, p[..]);
+        }
+        h
+    }
+
+    // ---- where a tainted tuple is used (`fire`) ----
+
+    fn ef_at(self, k: i64) -> i64 {
+        for j in 0..self.elem_fired.len {
+            if self.elem_fired[j].k == k {
+                return j;
+            }
+        }
+        -1
+    }
+
+    /// `fired.entry(k).or_insert(sp)`, then a None made `sp`.
+    fn fired_at(var self, k: i64, sp: Option<Span>) {
+        let j = self.ef_at(k);
+        if j < 0 {
+            self.elem_fired.push(EF { k: k, sp: sp });
+            return;
+        }
+        if self.elem_fired[j].sp.is_none() {
+            self.elem_fired[j].sp = sp;
+        }
+    }
+
+    /// `fire`: the element assignments a use of a tuple that may hold two
+    /// views of one place reports (§31.2).
+    fn fire(var self, b: *Bd, st: *const LState, bk: i64, i: i64) {
+        if st.taint.len == 0 {
+            return;
+        }
+        let ev = b.blocks[bk].evs[i];
+        var rv: [dyn]i64 = [];
+        var rs: [dyn]Option<Span> = [];
+        match ev {
+            Ev.Copy(dst, srcs) => {
+                let xs = b.list(srcs);
+                if xs.len != 1 {
+                    for s in xs.iter() {
+                        if *s != dst {
+                            rv.push(*s);
+                            rs.push(None);
+                        }
+                    }
+                }
+            }
+            Ev.Made(dst, srcs, _) => {
+                let xs = b.list(srcs);
+                for s in xs.iter() {
+                    if *s != dst {
+                        rv.push(*s);
+                        rs.push(None);
+                    }
+                }
+            }
+            Ev.Part(_, src0, pathl, exact, _) => {
+                var src = src0;
+                let ki = ev_key(bk, i);
+                if let Some(x) = self.th_direct.get(&ki) {
+                    src = *x;
+                }
+                let k = st.ta_at(src);
+                if k >= 0 {
+                    let path = b.list(pathl);
+                    let t = st.taint[k].t.clone();
+                    for key in t.iter() {
+                        // (Only an element the view given may conflict with,
+                        // or what holds one.)
+                        let unp = self.unproven(b, st, src, *key);
+                        var hit = !exact;
+                        for q in unp.iter() {
+                            if related(path[..], q[..]) {
+                                hit = true;
+                            }
+                        }
+                        if hit && self.ef_at(*key) < 0 {
+                            self.elem_fired.push(EF { k: *key, sp: None });
+                        }
+                    }
+                }
+            }
+            Ev.Borrow(_, _, pl, span, _, _) => {
+                let v = view_var(b, pl);
+                if v >= 0 {
+                    rv.push(v);
+                    rs.push(Some(span));
+                }
+            }
+            Ev.Read(pl, span, _, _) => {
+                let v = view_var(b, pl);
+                if v >= 0 {
+                    rv.push(v);
+                    rs.push(Some(span));
+                }
+            }
+            Ev.Write(pl, span, _, _) => {
+                let v = view_var(b, pl);
+                if v >= 0 {
+                    rv.push(v);
+                    rs.push(Some(span));
+                }
+            }
+            Ev.Move(pl, span, _, _, _) => {
+                let v = view_var(b, pl);
+                if v >= 0 {
+                    rv.push(v);
+                    rs.push(Some(span));
+                }
+            }
+            Ev.Use(v, span) => {
+                rv.push(v);
+                rs.push(Some(span));
+            }
+            Ev.Ret(v, span) => {
+                rv.push(v);
+                rs.push(Some(span));
+            }
+            Ev.Static(v, span, _) => {
+                rv.push(v);
+                rs.push(Some(span));
+            }
+            Ev.Confine(v, span, _) => {
+                rv.push(v);
+                rs.push(Some(span));
+            }
+            Ev.Activate(v, span, _) => {
+                rv.push(v);
+                rs.push(Some(span));
+            }
+            Ev.Args(args, span) => {
+                let xs = b.list(args);
+                let n = xs.len / 2;
+                for j in 0..n {
+                    rv.push(xs[2 * j]);
+                    rs.push(Some(span));
+                }
+            }
+            Ev.Captures(l, span) => {
+                let ids = b.list(l);
+                for c in ids.iter() {
+                    rv.push(b.caps[*c].v);
+                    rs.push(Some(span));
+                }
+            }
+            Ev.Elems(l, _) => {
+                let ids = b.list(l);
+                for e in ids.iter() {
+                    rv.push(b.elems[*e].v);
+                    rs.push(Some(b.elems[*e].span));
+                }
+            }
+            Ev.Apart(x, y, span) => {
+                rv.push(x);
+                rs.push(Some(span));
+                rv.push(y);
+                rs.push(Some(span));
+            }
+            Ev.ElemAssign(ea) => {
+                if b.eas[ea].new >= 0 {
+                    rv.push(b.eas[ea].new);
+                    rs.push(Some(b.eas[ea].span));
+                }
+            }
+            _ => {}
+        }
+        for j in 0..rv.len {
+            let k = st.ta_at(rv[j]);
+            if k >= 0 {
+                let t = st.taint[k].t.clone();
+                for key in t.iter() {
+                    self.fired_at(*key, rs[j]);
+                }
+            }
+        }
+    }
+}
+
+impl Loans {
+    /// `tuple_place`: a place a tuple's views view, for messages: what a
+    /// tuple or `Option` parameter's views point to by its name.
+    fn tuple_place(self, b: *Bd, p: i64) -> String {
+        let r = &b.paths.recs[p];
+        if r.rk == R_PARAM && r.proj.len == 0 {
+            let id = r.rid;
+            let t = b.lty(id);
+            var plain = true;
+            match b.ty(t) {
+                Type.Ptr(_, _) => plain = false,
+                Type.Slice(_, _) => plain = false,
+                Type.Str => plain = false,
+                _ => {}
+            }
+            if plain && !b.p.tys.is_closure(t) {
+                return format("what `", b.p.funcs[b.f].locals[id].name, "` views");
+            }
+        }
+        format("`", path_text(b, p), "`")
+    }
+
+    /// The name of the local or parameter a path is rooted at, "" if none
+    /// (no local's name is empty).
+    fn root_name(self, b: *Bd, p: i64) -> String {
+        let r = &b.paths.recs[p];
+        if r.rk == R_LOCAL || r.rk == R_PARAM {
+            return b.p.funcs[b.f].locals[r.rid].name.clone();
+        }
+        format("")
+    }
+
+    /// `apart_captures` (milestone J): a view closure's captures, two that
+    /// view one place, one of them writably, refused where it is made.
+    fn apart_captures(var self, b: *Bd, st: *const LState, caps: VL, span: Span, errs: *[dyn]Found) {
+        let ids = b.list(caps);
+        let sk = Skip { kind: SK_CAPS, span: span, per_loan: false };
+        for i in 0..ids.len {
+            for j in i + 1..ids.len {
+                let ci = b.caps[ids[i]];
+                let cj = b.caps[ids[j]];
+                if !ci.w && !cj.w {
+                    continue;
+                }
+                let gi = st.get(ci.v);
+                let gj = st.get(cj.v);
+                let pr = self.overlapping_sets(b, gi[..], gj[..], &sk);
+                if pr.a < 0 {
+                    continue;
+                }
+                let li = pr.a;
+                let lj = pr.c;
+                let wide = self.wide(b, li, lj);
+                let name = path_text(b, wide);
+                let ni = b.strs[ci.name].clone();
+                let nj = b.strs[cj.name].clone();
+                var d = Diag.error(span, format("this closure captures `", ni, "` and `", nj, "`, two views of `", name, "`, and may write through one of them"))
+                    .note(Some(ci.at), format("`", ni, "` is used here"))
+                    .note(Some(cj.at), format("`", nj, "` is used here"));
+                // Where a copy's view was taken (a parameter's own view
+                // needs no note: it is the parameter).
+                for x in 0..2 {
+                    let l = if x == 0 { li } else { lj };
+                    let cn = if x == 0 { ni.clone() } else { nj.clone() };
+                    if self.loans[l].param < 0 && (li != lj || x == 0) {
+                        let s = self.site_span(b, l);
+                        if s.hi > s.lo {
+                            d = d.note(Some(s), format("`", cn, "` holds a view of `", path_text(b, self.loans[l].path), "`, taken here"));
+                        }
+                    }
+                }
+                d = d.note(None, format("a closure's body takes what it captures to be apart, as a function takes its view parameters, so it may write through one while it reads through the other"));
+                // The help: the capture named as the place's root is the
+                // original; take the other's view inside the closure from it.
+                let root = self.root_name(b, wide);
+                var oi = -1;
+                var co = -1;
+                for x in 0..2 {
+                    let cn = if x == 0 { ni.clone() } else { nj.clone() };
+                    let is_root = root.len > 0 && root[..] == cn[..];
+                    if is_root && oi < 0 {
+                        oi = x;
+                    }
+                    if !is_root && co < 0 {
+                        co = x;
+                    }
+                }
+                var help = format("");
+                if ci.cl != cj.cl {
+                    let c = if ci.cl { ni.clone() } else { nj.clone() };
+                    let o = if ci.cl { nj.clone() } else { ni.clone() };
+                    help = format("make `", c, "` inside this closure, so that it views `", name, "` through this closure's `", o, "`, and the closure captures one view");
+                } else if oi >= 0 && co >= 0 {
+                    let o = if oi == 0 { ni.clone() } else { nj.clone() };
+                    let ol = if oi == 0 { li } else { lj };
+                    let c = if co == 0 { ni.clone() } else { nj.clone() };
+                    let cl = if co == 0 { li } else { lj };
+                    let cpath = self.loans[cl].path;
+                    let cproj = b.paths.recs[cpath].proj.clone();
+                    var non_field = false;
+                    for pr0 in cproj.iter() {
+                        let pr0 = *pr0;
+                        if pr0 == P_INDEX || pr0 == P_DEREF || pr0 == P_UNION || pr0 % 8 != 0 {
+                            non_field = true;
+                        }
+                    }
+                    if cproj.len <= b.paths.recs[self.loans[ol].path].proj.len {
+                        help = format("use `", o, "` in the closure where it uses `", c, "` (both view `", name, "`), so the closure captures one view");
+                    } else if non_field || self.loans[cl].approx {
+                        help = format("take the view inside the closure: make `", c, "` there from `", o, "`, as it is made here (read-only, `*const T` or `[]const T`, if the closure must be `Fn`), so the closure captures only `", o, "`; or copy what it reads into a value before the closure");
+                    } else {
+                        help = format("take the view inside the closure: write `", path_text(b, cpath), "` there in place of `", c, "`, so the closure captures only `", o, "`; or copy what it reads into a value before the closure");
+                    }
+                } else {
+                    help = format("capture one of them: use one of `", ni, "` and `", nj, "` in the body, or copy what it reads into a value before the closure");
+                }
+                errs.push(Found { d: d.help(help), l: li, prio: 4 });
+                return;
+            }
+        }
+    }
+
+    /// An element's name for messages (`one`): `this element` or `` `n` ``.
+    fn elem_one(self, b: *Bd, e: *const graph.ElemRec, none: str) -> String {
+        if e.name < 0 {
+            return format(none);
+        }
+        format("`", b.strs[e.name], "`")
+    }
+
+    /// `apart_elems` (milestone TH, plan §31): a tuple literal's views,
+    /// two that view one place, one of them writably, refused where the
+    /// tuple is made.
+    fn apart_elems(var self, b: *Bd, st: *const LState, elems: VL, span: Span, errs: *[dyn]Found) {
+        let ids = b.list(elems);
+        let sk = Skip { kind: SK_ELEMS, span: span, per_loan: false };
+        var none: [dyn]i64 = [];
+        for i in 0..ids.len {
+            for j in i + 1..ids.len {
+                let ei = b.elems[ids[i]];
+                let ej = b.elems[ids[j]];
+                if !ei.write && !ej.write {
+                    continue;
+                }
+                let hi0 = self.hd(ei.v, none[..]);
+                let hj0 = self.hd(ej.v, none[..]);
+                if self.has_fact(st, hi0, hj0) {
+                    continue;
+                }
+                let oi = self.own(st, ei.v);
+                let oj = self.own(st, ej.v);
+                let pr = self.overlapping_sets(b, oi[..], oj[..], &sk);
+                if pr.a < 0 {
+                    continue;
+                }
+                if self.holders_apart(b, st, hi0, ei.ty, hj0, ej.ty, &sk, 8) {
+                    continue;
+                }
+                let li = pr.a;
+                let lj = pr.c;
+                let wide = self.wide(b, li, lj);
+                let hi = s_has(st.inh[..], ei.v);
+                let hj = s_has(st.inh[..], ej.v);
+                let name = if hi || hj { format("one place") } else { self.tuple_place(b, wide) };
+                let one_i = self.elem_one(b, &ei, "this element");
+                let one_j = self.elem_one(b, &ej, "this element");
+                var d = if hi || hj {
+                    Diag.error(span, format("this tuple holds two views that may view one place, and one of them is writable"))
+                } else {
+                    Diag.error(span, format("this tuple holds two views of ", name, ", and one of them is writable"))
+                };
+                d = d.note(Some(ei.span), format("one is ", one_i)).note(Some(ej.span), format("and the other is ", one_j));
+                if hi {
+                    d = d.note(Some(ei.span), format("this is an element of a tuple, so it may view anything that tuple views"));
+                }
+                if hj {
+                    d = d.note(Some(ej.span), format("this is an element of a tuple, so it may view anything that tuple views"));
+                }
+                // Where a view an element holds was taken.
+                if hi || hj {
+                } else if li == lj {
+                    let s = self.site_span(b, li);
+                    if self.loans[li].param < 0 && s.hi > s.lo {
+                        d = d.note(Some(s), format("both are the view of ", self.tuple_place(b, self.loans[li].path), " taken here"));
+                    }
+                } else {
+                    for x in 0..2 {
+                        let e = if x == 0 { ei } else { ej };
+                        let l = if x == 0 { li } else { lj };
+                        let s = self.site_span(b, l);
+                        if self.loans[l].param < 0 && s.hi > s.lo && !(s.lo >= e.span.lo && s.hi <= e.span.hi) {
+                            let who = self.elem_one(b, &e, "the element");
+                            d = d.note(Some(s), format(who, " holds a view of ", self.tuple_place(b, self.loans[l].path), ", taken here"));
+                        }
+                    }
+                }
+                d = d.note(None, format("whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other"));
+                // The help: an element named as the place's root is the one
+                // to keep; the other's view is taken from it where it is used.
+                let root = self.root_name(b, wide);
+                var keep = -1;
+                var other = -1;
+                for x in 0..2 {
+                    let e = if x == 0 { ei } else { ej };
+                    let same = if e.name < 0 { root.len == 0 } else { root.len > 0 && root[..] == b.strs[e.name][..] };
+                    if e.name >= 0 && same && keep < 0 {
+                        keep = x;
+                    }
+                    if !same && other < 0 {
+                        other = x;
+                    }
+                }
+                var help = format("");
+                if hi || hj {
+                    help = format("give the tuple views of apart places: different elements of one tuple, as it is taken apart (`t.1`, `t.0`), or views made where they are used");
+                } else if keep >= 0 && other >= 0 {
+                    let ko = if keep == 0 { one_i.clone() } else { one_j.clone() };
+                    let oo = if other == 0 { one_i.clone() } else { one_j.clone() };
+                    help = format("keep one view of ", name, " in the tuple: drop ", oo, " and make its view from ", ko, " where it is used, or put a copy of the value it reads in its place");
+                } else {
+                    help = format("keep one view of ", name, " in the tuple: make the other where it is used, from the one kept, or put a copy of the value it reads in its place");
+                }
+                // A view instance's literal (milestone V-a): said of it.
+                let lk = hir.IdPair { a: span.lo as i64, b: span.hi as i64 };
+                if let Some(n) = b.lit_names.get(&lk) {
+                    if text.starts_with(d.msg[..], "this tuple") {
+                        d.msg = format("this `", n, "`", d.msg[10..]);
+                    }
+                    for k in 0..d.notes.len {
+                        if text.starts_with(d.notes[k].msg[..], "whatever gets a tuple") {
+                            d.notes[k].msg = format("whatever gets a `", n, "` takes its views to be apart, as a tuple's, so it may write through one of them while it reads through the other");
+                        }
+                    }
+                }
+                errs.push(Found { d: d.help(help), l: li, prio: 4 });
+                return;
+            }
+        }
+    }
+
+    /// `leaf_store` (milestone LT-S, rule 3): a store inside a leaf, the
+    /// new value checked apart from everything the leaf held and from the
+    /// leaf's siblings; an error where it is made.
+    fn leaf_store(var self, b: *Bd, st: *const LState, ea: i64) -> Option<Found> {
+        let new = b.eas[ea].new;
+        let old = b.eas[ea].old;
+        let ty = b.eas[ea].ty;
+        let span = b.eas[ea].span;
+        let holder = b.strs[b.eas[ea].name].clone();
+        let at = b.list(b.eas[ea].at);
+        let others = lists(b, b.eas[ea].others);
+        let leaves = lists(b, b.eas[ea].leaves);
+        var leaf_writes = true;
+        let tl = self.type_at(b, ty, at[..]);
+        if tl >= 0 {
+            if let Some(e) = b.p.tys.owner_elem(tl) {
+                leaf_writes = b.p.tys.view_writes(e);
+            }
+        }
+        var qs: [dyn][dyn]i64 = [];
+        if leaf_writes {
+            qs.push(at.clone());
+        }
+        for q in others.iter() {
+            qs.push(q.clone());
+        }
+        var pr = LP { a: -1, c: -1 };
+        for q in qs.iter() {
+            pr = self.elem_pair_conflict(b, st, new, old, ty, at[..], q[..], leaves[..], span);
+            if pr.a >= 0 {
+                break;
+            }
+        }
+        if pr.a < 0 {
+            return None;
+        }
+        let ln = pr.a;
+        let lo = pr.c;
+        let name = self.tuple_place(b, self.wide(b, ln, lo));
+        var d = Diag.error(span, format("this would give `", holder, "` two views of ", name, ", and one of them is writable"));
+        let s = self.site_span(b, ln);
+        if self.loans[ln].param < 0 && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
+            d = d.note(Some(s), format("the view stored is taken here, of ", self.tuple_place(b, self.loans[ln].path)));
+        }
+        let s = self.site_span(b, lo);
+        if self.loans[lo].param < 0 && s.hi > s.lo {
+            d = d.note(Some(s), format("`", holder, "` already holds a view of ", self.tuple_place(b, self.loans[lo].path), ", taken here"));
+        } else {
+            d = d.note(None, format("`", holder, "` already holds a view of ", self.tuple_place(b, self.loans[lo].path)));
+        }
+        let d = d
+            .note(None, format("the views an owner holds are one holder: whatever is given it, or a view of one of its elements, may write through one view while it reads through another"))
+            .help(format("store a view of another place, or keep the two views in different variables"));
+        Some(Found { d: d, l: ln, prio: 4 })
+    }
+
+    /// `apart_elem_assign` (milestone TH): a view given to an element of a
+    /// tuple holding views must be apart from the tuple's other elements;
+    /// if not, the error is kept, to be reported where the tuple is used
+    /// while it may hold both (§31.2).
+    fn apart_elem_assign(var self, b: *Bd, st: *const LState, bk: i64, i: i64, ea: i64) {
+        let new = b.eas[ea].new;
+        let old = b.eas[ea].old;
+        let ty = b.eas[ea].ty;
+        let span = b.eas[ea].span;
+        let tuple = b.strs[b.eas[ea].name].clone();
+        let at = b.list(b.eas[ea].at);
+        let others = lists(b, b.eas[ea].others);
+        let leaves = lists(b, b.eas[ea].leaves);
+        let pr = self.elem_conflict(b, st, new, old, ty, at[..], others[..], leaves[..], span);
+        if pr.a < 0 {
+            return;
+        }
+        let ln = pr.a;
+        let lo = pr.c;
+        // A view copied out of a tuple's element holds all that tuple's
+        // loans: no one of them is named.
+        var d = Diag.error(span, format(""));
+        if s_has(st.inh[..], new) {
+            d = Diag.error(span, format("this gives the tuple `", tuple, "` two views that may view one place, and one of them is writable"))
+                .note(None, format("the view given is an element of a tuple, so it may view anything that tuple views"));
+        } else {
+            let name = self.tuple_place(b, self.wide(b, ln, lo));
+            d = Diag.error(span, format("this gives the tuple `", tuple, "` two views of ", name, ", and one of them is writable"));
+            let s = self.site_span(b, ln);
+            if self.loans[ln].param < 0 && s.hi > s.lo && !(s.lo >= span.lo && s.hi <= span.hi) {
+                d = d.note(Some(s), format("the view given is taken here, of ", self.tuple_place(b, self.loans[ln].path)));
+            }
+            let s = self.site_span(b, lo);
+            if self.loans[lo].param < 0 && s.hi > s.lo {
+                d = d.note(Some(s), format("`", tuple, "` holds a view of ", self.tuple_place(b, self.loans[lo].path), ", taken here"));
+            } else {
+                d = d.note(None, format("`", tuple, "` holds a view of ", self.tuple_place(b, self.loans[lo].path)));
+            }
+        }
+        d = d.note(None, format("whatever gets a tuple takes its views to be apart, as a function takes its view parameters, so it may write through one of them while it reads through the other"));
+        let help = format("give the element a view apart from what `", tuple, "` holds, or make the view where it is used; to swap two elements, assign both before `", tuple, "` is used (`let x = ", tuple, ".0; ", tuple, ".0 = ", tuple, ".1; ", tuple, ".1 = x;`) or the whole tuple (`", tuple, " = (", tuple, ".1, ", tuple, ".0);`)");
+        let f = Found { d: d.help(help), l: ln, prio: 4 };
+        // Where the tuple is used while it may hold both (§31.2).
+        let key = ev_key(bk, i);
+        var j = 0;
+        while j < self.elem_diags.len && self.elem_diags[j].k < key {
+            j += 1;
+        }
+        if j < self.elem_diags.len && self.elem_diags[j].k == key {
+            self.elem_diags[j].f = f;
+        } else {
+            self.elem_diags.insert(j, ED { k: key, f: f });
+        }
+    }
 }

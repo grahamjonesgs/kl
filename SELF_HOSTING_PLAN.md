@@ -5939,6 +5939,115 @@ clang beside a removed worktree). "main's klk" is d175d8a's, built the same way.
   | `stages.py fail` | 4,639 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
   | `klc test klk/main.kl` | 25 passed |
 
+## 46. SH5b-2: loans' TH half, and the rest of SH5b (2026-12-15)
+
+Branch `sh5b2` from sh5a2 cec6f3a. SH5's design §4's SH5b row, its second half (SH5b-1, §39, did
+callonly, viewparams and the obligations): loans.rs's milestone TH, and whatever else of the SH5b
+groups (th, j, va, cc, e) klk still pends. At sh5a2 that is th (95,843 fn-diags pending in the
+own form) and va (366: `Captures`, J's `apart_captures`).
+
+### 46.1 Scope and approach
+
+- **loans.kl, TH's state:** `State`'s `apart` (the facts), `eloans`, `taint` and `inh`, with
+  their part of the join and of the fixpoint's cut to the live variables. A holder `(Var, path)`
+  is interned per graph (a `Paths` of the loans' own); nothing iterates holders where the order
+  could reach a message (the facts are sets, the families maps), so interning order is enough
+  (R9). `taint`'s `(block, event)` pairs keep klc's order as `b * 2^24 + i`.
+- **The events:** `th_vars`, `th_origin`, `th_dead` and `th_direct`; `step`'s kill of the dead
+  variables' facts; `parts_step` whole (Copy, Clear, Param, Valid, Part, Borrow, Made,
+  ElemAssign, and V-b's ParamHeld and J's ParamPart arms, which only pending graphs reach); `fire`;
+  `run`'s report of the element assignments' errors where the tuple is used.
+- **The checks:** `apart_elems`, `apart_captures`, `apart_elem_assign`, `leaf_store` (LT-S's store
+  inside a leaf: TH's machinery, refused where it is made), with `holders_apart`, `children`,
+  `own`, `own_at`, `valid`, `holders`, `type_at`, `proven`, `unproven`, `elem_pair_conflict`,
+  `tuple_place`, `overlapping_sets`.
+- **What stays pending:** `pend_group` no longer pends th (ElemAssign, Elems) or va (Captures).
+  `Made`, `Valid` and `Part` are milestone TH's events (borrow.rs's `Ev` docs), whose V-b part is
+  `origin`/`vbid`, read only by V-b's and LT1+'s arms (`held_write`, `store_back`, `store_is_flow`,
+  `ret_class`), which pend: they no longer pend vb. A `Part` with a `narrow` (LT1b-2's narrowing
+  of a split value) pends lt1. ParamHeld, Records, HeldWrite stay vb; ParamPart lt1 (§2.4).
+- **The harness:** `BUILT = 'SH5b'`; the tags give `Made`, `Valid` and `Part` both th and vb, a
+  `Part` with a narrow lt1; `KLK_BUILD_GROUPS` gains th, j and va (borrow's sites of loans.rs);
+  stages.py's `builds_covered` excuses them as `base`'s, per diagnostic. sh5-sites.txt's
+  `apart_elem_assign` line marked base goes to th.
+
+### 46.2 Decisions (Claude's, for Graham to review)
+
+1. **Made, Valid and Part (without a narrow) are TH's, not V-b's.** §2.4 tagged them vb; klc's
+   own docs make them TH's, and their V-b data is read only in arms that pend. Without this a
+   tuple literal (`Elems` then `Made`) would still pend, and TH's port would be untested.
+2. **LT-S's `leaf_store` is ported here,** though LT-S is SH5d's row: it is `elem_pair_conflict`
+   on an ElemAssign with `in_leaf`, nothing of LT1's.
+3. **ParamPart stays lt1** (§2.4), though klc's comment calls it milestone J's: a closure body's
+   capture, a parameter's loan with a field. Moving it is small; it isn't in this step.
+4. **A pass klk pends whole isn't judged by its text** (the verdict form): where `borrow` pends
+   on lt1x or lt1p (a pending graph with a `HeldWrite` or a `Flow`), klc's later passes (pass 2,
+   the flow passes) replace pass 1's diagnostics, so klk's pass-1 text (without LT1+'s "went into
+   ... (a store effect)" notes) isn't a text-differ for sh5-known.txt; counted apart.
+5. **The views form's records at A and B** (`records-a`: the obligations as pushed; `verdicts
+   call_only|result_only`, `view_verdicts`) were the last j/va pends: klk's `--sh5` section now
+   prints them (pipeline.kl `records_a`, `verdict_records`), compared line for line, with klc's
+   `stmt` field masked (klk doesn't keep `stmt_lo`, §39 decision 2). Where `checked_parts` is
+   skipped (a function pends), they and the five passes pend on the front end.
+
+### 46.3 As built
+
+- **Size:** klk/loans.kl +2,313 lines (TH: State's facts, eloans, taint, inh with join and the
+  live cut; th_dead, th_direct; parts_step's every arm; fire; apart_elems, apart_captures,
+  apart_elem_assign, leaf_store and their helpers); pipeline.kl +136 (the records); sh5.py +56,
+  stages.py +3.
+- **Pends left:** none on th, j, va, cc or e in the own, verdict or views forms over the whole
+  corpus. klk/main.kl under `klk check`: th 7 → 0 pending items, vb 1,444 → 1,371, lt1 11 → 12.
+- **Mutants** (20 single-site, loans.kl's TH port; own form `--every 4`, verdict `--every 10`):
+  17 killed (T01 has_fact never, T02 join's none_theirs, T03 the live cut (time-out: no
+  convergence), T04 kill all holders at ElemAssign, T06 fire never, T07 no taint, T08
+  elem_cleared never, T09 holders_apart unread, T10 elems' fresh pair, T11 pair skip's parents,
+  T12 Made's elements, T13 valid's read-only rule, T14 captures' skip, T17 Copy's taint, T18
+  tuple_place's parameter, T19 ElemAssign's eloans split, T20 Part's inh), several UNSOUND.
+  3 survive and are equivalent (T05 and T15 also the whole corpus's own form): T05 (derive's `dies`: the facts it skips die
+  with `src` at the same event), T15 (th_dead's kill: klc's own doc, "the facts at a block's end
+  are as before"; within a block a dead variable's facts are never read), T16 (children's
+  incomplete family: `State::eloans` never holds one, klc's debug_assert).
+- **A V-a fix the new records found:** viewparams.kl and callonly.kl read a type's parameters with
+  `types.params_in` (types.rs's, through a dyn pointer's trait arguments), where klc's
+  viewparams.rs and callonly.rs use generic.rs's `params_of` (not through them; klk's
+  `expand.params_of`). In `fn feed<T>(s: *dyn Sink<T>, x: T)` klk gave T's V-a reason as "its
+  parameter type `*dyn Sink<T>` holds `T` in another type", klc the body's use (probe c10.kl,
+  the one `view_verdicts` record that differed). Five call sites changed.
+- **Gates** (head after main 3f3077a merged; klk built with klc-sh2d3-56a5acc; the forms over the
+  whole corpus under the lock):
+  - own form: 43,143 jobs; fn-diags equal 2,372,784, own-diags equal 2,515,315, pre-diags
+    108,515 and nocls-diags 124,866 equal; pending only vb 117,460, lt1 35,834, lt1p 956, lt1x
+    522, lt2w 620, lt2x 198 (fn-diags), lt2x 6 (own-diags); 0 differ, 0 UNSOUND, 0 failures. (At
+    sh5a2: th 95,843 and va 366 pending.) Run with the klk before the V-a fix below, which
+    doesn't reach this form (it starts from klc's B dump); `--every 20` with the fixed klk: the
+    same, 0 differ.
+  - verdict form: diag equal 17,972, 0 UNSOUND, 0 failures; text-differ 1 (sh5-known.txt's) and
+    49 in a pass pending whole (decision 4). `--write-floors`: refused by both 6,646 → 9,709
+    (+3,063); front-end pends listed 47,005 → 42,054.
+  - views form: every pass equal, `records-a` equal 43,091, `verdicts call_only|result_only` and
+    `view_verdicts` equal 38,608 (4,483 klc doesn't reach B), lt_leaves and t_outlives equal;
+    pending only f8walk lt1p and r9_walk lt2 (4,483, klk refuses before B); 0 failures.
+  - `stages.py fail`: 4,639 jobs, the same 3,306, wrong 0; the baseline rewritten 1,825 → 1,333
+    (504 `builds` gone: klk refuses as klc does; 21 stderr entries gone; 33 new stderr entries,
+    programs klk now refuses with fewer of klc's errors, the rest in functions pending vb or lt1
+    (those looked at: tuplehole_review, tuplehole_families, tuplehole_literal,
+    closures_capture_aliases) or LT1+'s notes in a pass pending whole (lt1p_s02)); after the
+    merge 0 new, 0 gone.
+  - `build --exe --bparts --every 16`: 222 IR identical, 0 differ, B parts 0 differ, 219
+    executables identical; `test` 52 the same; `keepgoing` 7 runs, 0 wrong;
+    `fixedpoint-selftest` 6 cases, 0 wrong; `chunks` holds (its `dumps --at C|D` fail alike at
+    both sizes, 9 and 2 `own_instances` records, as with sh5a2's klk: SH5h's).
+  - `fixedpoint.sh --quick --dumps`: holds; s2 identical at both targets, dumps B, C, D
+    identical; the peak ratchet: s2 102,604 KiB (x86_64-linux), 104,812 KiB (klausscpu-linux),
+    ceiling 112,640. `klc test klk/main.kl`: 25 passed.
+  - full oracle `--coverage-exit` under the lock: exit 0; sigs and hir 9,106 inputs equal; hir
+    966,607 functions the same, 0 differ, 0 pending; every message site covered. (Its "klk/ isn't
+    formatted" is main's: check.kl from SHM1, and two fail-probes that don't parse.)
+  - klk on klk/main.kl (`build --trust --emit-ll`): 103,592 KiB peak, 2.3 s (x86_64-linux);
+    105,316 KiB (klausscpu-linux).
+- **Left for later:** main's klk/check.kl isn't `klc fmt`-clean (SHM1's; not touched here).
+
 ## 47. SH5h-1: mono's instance checks, early (2026-12-15)
 
 SH5h's mono half, started early (SH5's design §4's "in parallel" note: h's `recursive_views` and

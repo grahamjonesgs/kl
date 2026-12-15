@@ -30,6 +30,7 @@ use names.{Names, TraitFn};
 use names;
 use check;
 use collections;
+use expand;
 
 /// How a type mentions the parameter being judged (klc's `M`): not at
 /// all; as one of the values the rule allows (`F`, `*F`, `*const F`, a
@@ -111,7 +112,7 @@ struct CParts {
 
 fn mentions(g: *Names, p: i64, t: i64) -> bool {
     var ps: [dyn]i64 = [];
-    g.tys.params_in(t, &ps);
+    expand.params_of(&g.tys, t, &ps);
     has(ps[..], p)
 }
 

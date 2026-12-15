@@ -2451,7 +2451,8 @@ def builds_covered(a, p, o):
     errors (its `--sh5` dump at B lists them all, with their passes):
     - in a pass `klk build` runs (sh5.KLK_BUILD_PASSES) that isn't
       SH5a2's, or at a site of a group it ports whole (sh5.KLK_BUILD_GROUPS
-      but `base`): klk build must give it (SH5f1's rule);
+      but those of sh5.KLK_BUILD_PER_DIAG's steps, base and SH5b-2's th, j
+      and va): klk build must give it (SH5f1's rule);
     - every other must lie in a function `klk check` pends (`pending-item`,
       its group not built), or in a pass it pends on a group not built
       (`klk check`'s `pending-pass`, or, after B, the pass's own group,
@@ -2485,7 +2486,7 @@ def builds_covered(a, p, o):
             sg = table.get(sh5.site_key(fmap, site, msg), 'no-site') if site else 'no-site'
         if ps in sh5.KLK_BUILD_PASSES and ps not in sh5.BUILD_PER_DIAG:
             return f'klk builds a program klc refuses in {ps}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[ps]}): {msg[:150]}'
-        if ps in sh5.KLK_BUILD_GROUP_PASSES and sg in sh5.KLK_BUILD_GROUPS and sh5.KLK_BUILD_GROUPS[sg] != 'SH5a2':
+        if ps in sh5.KLK_BUILD_GROUP_PASSES and sg in sh5.KLK_BUILD_GROUPS and sh5.KLK_BUILD_GROUPS[sg] not in sh5.KLK_BUILD_PER_DIAG:
             return f'klk builds a program klc refuses at a site of group {sg}, which klk build ports ({sh5.KLK_BUILD_GROUPS[sg]}): {msg[:150]}'
         if krc != 3:
             return f'klc refuses, klk builds, and klk check exits {krc}, not 3 (pending)'
