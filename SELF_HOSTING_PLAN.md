@@ -6341,3 +6341,21 @@ f8walk sh5-lt1p` (where the front end left the program incomplete).
   (`final-flowing`, f8walk's pend). About 780 Kl lines.
 - **The harness:** `ALSO_BUILT = {'SH5g', 'SH5f'}`; `KLK_BUILD_GROUPS` gains lt1p (per
   diagnostic); the verdict form compares `final-flowing` with klc's `final .. flowing`.
+
+### 51.5 Gates (sh5f2, klc built at 6000692's src)
+
+| gate | result |
+|---|---|
+| `sh5.py own`, whole corpus (lock) | 43,170 jobs; fn-diags equal 2,411,136, own-diags equal 2,516,961, pending lt1 118,153 / lt1x 687, **no lt1p**; 0 differ, exit 0 |
+| `sh5.py verdict --write-floors`, then a confirming run (lock) | UNSOUND 0; refused by both **20,462 → 20,833**; final flowing equal 32,507 (1,168 nonempty), 12 left unknown (R2, unread); diag pending lt1 5,443 (+1 in borrow's pass: the F17 probe), lt1x 364, no lt1p; 1 text-differ (z50, KNOWN); exit 0 |
+| `sh5.py views` | f8walk equal 38,635; exit 0 (after 51.3 item 4) |
+| `stages.py fail` | 4,678 jobs, wrong 0; baseline 643 → 439 (207 now refused as klc does, 3 the F17 probe's) |
+| `stages.py build --exe --bparts --every 16`, test, keepgoing, fpself, chunks | IR 222 identical; exe 218 identical; test 52, keepgoing 7, fpself 6: 0 wrong |
+| `klc test klk/main.kl` | 25 passed |
+| `fixedpoint.sh --quick --dumps` | holds, dumps B/C/D identical; peak 108,012 KiB (x86_64-linux), 107,796 (klausscpu-linux); ceiling 112,640 |
+
+Mutants (25): killed by the forms 17 (C01–C04, F01–F04, F06–F09, F11–F16, F18, F19:
+UNSOUND or a differ), by tests/fail probes R11 (sh5f2_r11), C02, C04 and F17 (sh5f2_f17).
+Survive: F05 (no `merge` after a flow: the flow's join already carries the call's loans in every
+probe tried), F10 (U's records not forgotten: no probe found) and F20 (the unknown-root refusal
+off: klc's own comment says no program reaches it).
