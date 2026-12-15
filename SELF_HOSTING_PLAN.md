@@ -7374,3 +7374,148 @@ instance flow passes) and sh3 (`klk check` past hook B) are gone from every form
   `--every 5`: 1,035 jobs, ok 743, differ 0, UNSOUND 0; `stages.py fail`: 4,801 jobs, wrong 0,
   baseline 0 new; test 52 the same; `klc test klk/main.kl` 27 passed; `fixedpoint.sh --quick
   --dumps` holds, peak 108,284 / 108,648 KiB; `klk check klk/main.kl` exit 0 at both targets.
+
+## 57. SH5h-3: `--trust` removed, and SH5's final verification (2026-12-16)
+
+Branch `sh5h3` from main b78a912. This is the last step of SH5. Part 1 removes trust mode (`--trust`,
+E2's shortcut), so that `klk build` runs every pass and refuses on any pend, exactly as `klk check`
+judges it. Part 2 is SH5's fresh final verification (the design's §2.5.5 and §4's SH5h row), run on
+the head after main's KF8 (§56) is merged.
+
+### 57.1 What was removed
+
+- **The flag.** `--trust` (SH4-1's S4, §30: "klc accepted this program") is gone from `klk build` and
+  `klk test`, in every form. pipeline.kl's `untrusted` became `trust_gone`.
+- **The trust paths** (where `--trust` let `klk build` run on past a pend):
+  - ownstage.kl `run_checked`: the borrow check past own.rs's pending function, the xpart closure,
+    the gates and pass 2 under R2's whole pend (§49.4), and the flow passes under a whole pend
+    (§51.3 decision 6);
+  - `flow_passes`: F6's gates past R2's flows pend;
+  - instcheck.kl `own_borrow`: the instance check past own.rs's pend, past `!seed.given`, under R2
+    (xpart and flows), and its pass-wide pend;
+  - mono.kl: `Mono.trust` and the `trust` parameter of `run`, `run_seeded` and `run_handled`. The
+    instance check's `ckitems`/`ckpend` and `mono-pass` ranges are now recorded for every caller.
+  - The bridge's unused `trust` parameter.
+- **The pends that `--trust` built past now refuse in `klk build`** (exit 3, `klk build: pending
+  STAGE REASON (N)`, no IR):
+  - `run_checked`'s: a pending function (`own`), own.rs's whole pend (`own`), the borrow check's,
+    the gates' and `view_items`' whole pends (`borrow`, `held_value_gates`, `view_items`);
+  - the instance check's: pending instances and its whole pend (`check_instances`);
+  - the checker's pending items (`pend_at`; `check item-STEP`), which `klk check` pends whole on
+    `front`.
+
+  Each comes after the errors of its stage, as in `klk check` (an error refuses first, exit 1).
+- **The tools:** no `--trust` anywhere (board-run.sh, board-stage3.sh, spilltest.sh, stackmin.sh,
+  fixedpoint.sh, stages.py, sh5.py).
+  - stages.py's `trust_refuses` became `trust_gone`: every build form and `klk test` refuse
+    `--trust` (exit 2, the one line, nothing written), and build and test without it. A `--trust`
+    after `klk test`'s `--` is the tests' argument.
+  - **The build excuses are assertions now** (nothing pends): sh5.py's `KLK_BUILD_PASSES`,
+    `KLK_BUILD_GROUPS`, `KLK_BUILD_PER_DIAG`, `BUILD_PER_DIAG`, `KLK_BUILD_GROUP_PASSES` and
+    `ported_refusals` are gone, and so are stages.py's `builds_covered` and `sites_tables`.
+    - `stages.py fail`: klc refusing where klk builds is WRONG (UNSOUND), and so is a klk exit 3.
+      Neither can be a baseline entry (the old kinds `builds` and `pends`).
+    - `stages.py build`: "klc refuses, klk builds" is a failure (it was a count, "checks not
+      ported").
+    - `stages.py test`: a klk exit 3 is a failure.
+- **Not changed:**
+  - `--keep-going`'s cap (`mono.BUILD_CAP` past a refusal) and the stand-ins' `reached` check. Both
+    are `--keep-going`'s, which always ends in exit 3.
+  - `lib_texts` and hirio's `load_texts` (KF8's).
+  - The tests/fail probes named `*_trust_*` (sh5d_a1–a4, sh5f2_m1a/b). Their comments describe the
+    trust path they were written against. klc and klk now refuse each of them the same way (the
+    ratchet's `refused` lines).
+
+### 57.2 Decisions (Claude's, for Graham to review)
+
+1. **`--trust` is an error, not an accepted no-op for one release.** It exits 2 with one line:
+   `klk build: --trust is gone (SH5h-3): klk checks ownership, borrowing and lifetimes as klc does;
+   drop the flag`.
+   - klk has no release and no outside callers. Every caller is one of this repository's seven
+     tools, all changed in the same commit. The board's klk-kc is rebuilt from the same tree as
+     board-run.sh at every board run, so an old tool can't meet a new klk.
+   - A caller still passing `--trust` believes it waives a check. A silent no-op would leave that
+     belief in place; an error corrects it.
+   - klc refuses `--trust` the same way (exit 2, an unknown option), so klk's command line is klc's
+     again.
+2. **"Exactly as `klk check` judges".** `klk build` exits 0 if and only if `klk check` does, except
+   for the lowering's own pends (stand-ins, which follow a check pend). Where both refuse, the exits
+   are the same, and at exit 0 or 1 so is the stderr, byte for byte (but the command's name).
+   - One case may differ: something pends in the bridge, and later passes find an error. `klk
+     check` runs on to hook D (exit 1); `klk build` stops at the bridge (exit 3). Both refuse.
+   - Nothing reaches that case today: nothing pends anywhere (§55).
+   - The injection harness below checks the property on 308 programs under ten injected pends.
+3. **No pend-injection hook in klk.** Nothing pends on any real program (every `sh5-` source returns
+   "": loans.kl `pend_of`, the builder, `held_classes`' unknowns), so the refusal paths can't be
+   reached from Kl source. The mutant harness injects pends in its own builds (an environment
+   variable read only there). Graham's rule against a global bypass (§30) argues against putting
+   even a fail-closed variable into klk itself.
+4. **`own_pend` is refused in `klk build` too, though it can't be set there.** It comes only from
+   `whole`, which `klk build` always passes empty; it is kept so that the list of refused pends is
+   `klk check`'s. Mutant Mc, below, is equivalent for this reason.
+
+### 57.3 Mutants (~/.cache/kl-sh5h3-tmp/mut: mutants.py, build.sh, judge.py)
+
+**The harness.** Every build, the base I0 included, carries ten pend injections, chosen at run time
+by `MUT_PEND`:
+
+| `MUT_PEND` | the pend injected |
+|---|---|
+| `own` | own.rs pends on `main` |
+| `borrow` | `main`'s borrow run pends |
+| `later` | R2's whole pend |
+| `items` | `view_items` pends |
+| `drops` | the drops pend on `main` |
+| `iown` | own.rs pends on every instance |
+| `iitem` | an instance's run pends |
+| `ilater` | the instance check's whole pend |
+| `front` | a checker `pend_at` item |
+| `none` | nothing injected |
+
+judge.py runs `klk check` and `klk build --emit-ll` under each kind on 308 programs (x86_64-linux):
+every 10th of tests/run, every 15th of tests/fail, and every 4th of the 425 files whose klc mono dump
+has an instance check (§55.7). The exits must be equal, the stderr equal at exit 0 or 1, and no IR
+may be written on a refusal.
+
+**The base I0: 0 mismatches under every kind.** For example, `own`: 266 pend in both, 42 refused in
+both; `iitem`: 31 pend in both, 100 accepted in both, 177 refused in both. Each injection reaches
+the paths it aims at.
+
+| id | change (on I0) | killed by |
+|---|---|---|
+| Ma | `klk build`: none of `run_checked`'s pends refused | own 266, borrow 209, later 219, items 218 mismatches (check 3, build 0 or 1) |
+| Mb | a pending function (`pending-item`) not refused | borrow: 209 |
+| Mc | own.rs's whole pend not refused | survives: equivalent (decision 4: `whole` is empty in `klk build`) |
+| Md | the borrow check's and the gates' whole pends not refused | later: 219 |
+| Me | `view_items`' pend not refused | items: 218 |
+| Mf | the instance check's pending instances not refused | iitem: 31 (`iown` also sets the whole pend, so it doesn't kill it) |
+| Mg | the instance check's whole pend not refused | ilater: 48 |
+| Mh | the checker's `pend_at` items not refused | front: 270 |
+| Mi | the instance check's pends refused before mono's errors (exit 3 for 1) | iitem: 17 (check 1, build 3: probes c04_one_no_free, core09_fn_value_instance, ...) |
+| Mj | `--trust` accepted as a no-op | stages.py `trust_gone` (every form builds instead of exit 2) |
+| Mk | the drops' pends not refused | drops: 217 |
+
+10 of 11 are killed; Mc is equivalent. The shared trust paths in `run_checked`, `flow_passes` and
+`own_borrow` affect `klk check` and `klk build` alike, so this comparison can't see them. They were
+the trust mode's own code, and §55.7's H-mutants and the reviews' probes judged them against klc.
+
+### 57.4 Part 1's checks (head 318e0b8, before the merge)
+
+- `klc fmt --check klk/*.kl`: clean.
+- `stages.py fail`: 4,801 jobs; the same 4,797; stderr differs 4 (the baseline's); wrong 0;
+  baseline 0 new.
+- `stages.py test`: 52 the same, 0 refused.
+- `stages.py keepgoing`: 7 runs, 0 wrong.
+- The trust check passes in every form.
+- frames.py against main's klk (b78a912's): the recursive checking path, J's and V-a's walks and
+  the graph's path are unchanged. Only frames entered once moved: `run_cmd` 115,368 → 115,592 B and
+  `own_borrow` 73,128 → 73,384 B.
+- The stack table (stackmin.sh) passes at the default limit for every input:
+  - klk/main.kl 383 KB, call505 3,391 KB;
+  - the other 505s 1,791–2,495 KB;
+  - chain 1,000 / 2,000 / 4,000: 1,855 / 3,391 / 6,398 KB; `+` 1,000 / 2,000 / 4,000: 1,727 /
+    3,135 / 5,950 KB;
+  - match510, nmatch509, nmatch_blocks509: 2,495, 2,495, 4,095 KB;
+  - chain6000 / deep6000: 9,469 / 8,701 KB; chain16384 / deep16384: 25,401 / 23,354 KB.
+
+  (The stack table is run again on the final head in Part 2.)
