@@ -5838,3 +5838,47 @@ clang beside a removed worktree). "main's klk" is d175d8a's, built the same way.
    the HIR's `Expr` from 80 to 64 bytes (RegAccess and `Slice` out of line: −6 MiB, but in the
    HIR's readers, sh5a2's files among them); the sources' 6.3 MiB (only diagnostics and the
    lowering's locations read them).
+
+### 45.6 After main 928e34d (SH5a2) was merged in
+
+- **The merge.** Only the plan conflicted (§44 and §45 both appended; §44 first). pipeline.kl
+  merged by itself: the AST is still dropped in `front` after `contexts.ast_marks`, and sh5a2's
+  `let g8 = ck.g.f8;` and ownstage run stay where sh5a2 put them.
+- **No AST readers after the checker in sh5a2's code.** ownstage.kl, loans.kl, moves.kl,
+  holders.kl, f8walk.kl, r9walk.kl, recviews.kl (and graph.kl, drops.kl) read the HIR
+  (`p.hir.exprs`), never `tree.`; their only `ast.` uses are the types `ast.List` and
+  `ast.BinOp`. Every reader of the expression arena compiles under `Exprs.at`, and a read of a
+  released body would panic: none happens in any gate below.
+- **Peak RSS, KiB (`/usr/bin/time -v`, two runs), main 928e34d's klk against the merged klk:**
+
+  | source | target | main's klk | shm1's klk |
+  |---|---|---|---|
+  | main 928e34d's | x86_64-linux | 122,852 / 123,212 (120.0 / 120.3 MiB) | 101,688 / 101,548 (99.3 / 99.2) |
+  | main 928e34d's | klausscpu-linux | 123,968 / 124,172 (121.1 / 121.3) | 102,656 / 102,700 (100.3 / 100.3) |
+  | shm1's (merged) | x86_64-linux | 124,240 / 124,848 (121.3 / 121.9) | 103,540 / 102,820 (101.1 / 100.4) |
+  | shm1's (merged) | klausscpu-linux | 124,700 / 124,668 (121.8 / 121.7) | 102,728 / 102,204 (100.3 / 99.8) |
+
+  KLK_PHASES (main's source, x86_64-linux, MB, RSS / high-water): main's klk check 117/117,
+  ast 88/**120**, lower 79/120; shm1's klk check 96/97, ast 89/97, mono 96/97, lower 67/**99**.
+  sh5a2 added ~3 MiB to both, so the peak is ~100 MiB (≤ 105). Wall times are within the
+  machine's noise (2.1–3.4 s for both klks; the PC was loaded).
+- **Byte identity.** On main's source and on the merged source, both targets: `--emit-ll` and
+  `--dump-at B/C/D` from main's klk and shm1's klk are byte-identical. The PC's stage-2 digests
+  (shm1's klk on its own source): klausscpu-linux c1e70cbf…0f517d, x86_64-linux aa6808be…8d7423.
+- **Gates** (the worktree's release klc, built from the merged src; each stages.py/sh5 form run
+  with both klks, and every count is the same):
+
+  | gate | result |
+  |---|---|
+  | `fixedpoint.sh --quick --dumps` | holds: s2 identical at both targets (100 / 99 MB), dumps B/C/D identical |
+  | `fixedpoint.sh --quick --checked` | holds: s2c identical at both targets; leak check 0 outstanding (24,866,012 allocated and freed) |
+  | `stages.py build --exe --bparts --every 16` | IR byte-identical 222, differ 0, B parts differ 0; executables 219 identical, 0 differ |
+  | `stages.py fail` | 4,639 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
+  | `own --every 10`, `own --only cfg --every 10`, `verdict --every 10` (cache klc-sh5a1-6000692) | exit 0, UNSOUND 0; own-diags 252,211 equal; graphs 253,486 equal; verdict diag 1,217 equal; identical to main's klk's |
+  | `klc test klk/main.kl` | 25 passed |
+  | `oracle.sh --coverage-exit` (under the lock) | exit 0: tokens 8,187, ast 22,439, modules and merged 5,680, sigs and hir 8,988 equal, 0 differ (the AST printer's known 64 MB chains as recorded); hir items 942,112 functions the same, 0 differ, 0 pending wrongly; every message site reached or listed |
+- **Board (stage 3) not run.** The board check (board-run.sh `--spill` under both board locks)
+  was refused by the session's permission classifier before it started; nothing touched the
+  board. The `madvise` call (spill.kl `give_back`) is plain libc and musl has it, but whether
+  it returns pages on the board, and the board's peak against SH4-5's 84.7 MiB, are still to
+  be measured: `klk/tools/board-run.sh --klk1 KLK1 --spill` from the repository root.
