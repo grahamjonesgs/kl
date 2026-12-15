@@ -1,0 +1,15 @@
+// SH5e (SELF_HOSTING_PLAN §54), mutant E08: a `match` through an R9 parameter
+// (`**x`) whose pattern binds an owner's field (`name`, a String) binds it as a
+// view: r9_walk refuses the binding by address (`r9_pat_through`). Only the
+// probe corpus reached this arm (probe a32_match_field); a klk without it builds
+// this.
+struct P { name: String, n: i64 }
+fn main() {
+    var ps: [dyn]P = [];
+    ps.push(P { name: format("abc"), n: 1 });
+    let c = ps.iter().filter(|x| match **x {
+        P { name, n } => name.len + n > 0,
+    }).count();
+    print(c, ps[0].name, "\n");
+}
+// error: a view of a view can only be read here: write `*x`
