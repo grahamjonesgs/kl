@@ -5752,6 +5752,15 @@ front end's peak at the end of checking, the whole AST and the whole HIR held to
   spans (`AstMarks`), and `front` drops the rest of the AST (statements, patterns, types: ~12
   MiB) right after `check`, before `checked_parts`, the expansion passes and the handlers'
   rules, which take the marks (`contexts(&ck, &am)`). (Before, run_cmd dropped it after them.)
+  **So the AST is gone after `front` for every command that runs it, `klk check` included**
+  (which never dropped it before), and for every pass between the checker and the handlers'
+  rules: `checked_parts`, `linux_library_uses`, `expand`, `recviews`, SH5's walks and passes
+  (SH5a2's ownstage, loans, moves included), `contexts`, then the bridge and the rest. A
+  function body's expressions are gone earlier still, once the checker has checked that
+  function (lever 1). **Later SH5 steps must read the HIR, or marks taken in `front` before the
+  drop (as `ast_marks` is), never the AST**; a read of it panics (`Exprs.at`'s message, or an
+  index out of bounds in the other arenas), only on programs big enough to give a chunk back
+  unless the stress gate (§45.7) runs. (SHM1's review, MINOR 2; the same note is in `front`.)
 - **Lever 3, the globals' text spilled (lower.kl `Ir`, SH4-4's spill file).** Between
   functions, when the globals' text passes a MiB, it goes to the spill file as a run of its own
   (`Ir.globals`; the functions' pieces are now runs too, `Ir.fruns`), and the rest at the end;
@@ -5882,3 +5891,50 @@ clang beside a removed worktree). "main's klk" is d175d8a's, built the same way.
   board. The `madvise` call (spill.kl `give_back`) is plain libc and musl has it, but whether
   it returns pages on the board, and the board's peak against SH4-5's 84.7 MiB, are still to
   be measured: `klk/tools/board-run.sh --klk1 KLK1 --spill` from the repository root.
+
+### 45.7 The review's fixes (~/.cache/kl-shm1-review/review.md: 0 BLOCKER, 0 MAJOR, 2 MINOR, 3 NIT)
+
+- **MINOR 1, gate coverage.** At the real chunk size (2^16 expressions) no corpus program gives
+  a chunk back, so only klk/main.kl exercised the release, and it never reads a kept expression:
+  the review's mutant M2 (drop no kept expression) passed every gate.
+  - **The chunk size at run time:** the hidden `KLK_EXPR_SHIFT=N` (4 to 20; else 16), read once
+    in `Exprs.new`. It changes no output: klk/main.kl's IR at both targets is byte-identical at
+    N = 4 (16-expression chunks; 116 MiB, the kept map holding ~1% of every chunk).
+  - **The stress gate, `stages.py chunks --klk K [--shift 4] [--every 16]`:** klk must report
+    chunks gone at 2^N on tests/run/closures_every.kl (its `exprs:` line); then `build --exe
+    --bparts --every 16`, `fail`, `test`, `keepgoing` and `dumps --at B|C|D` run once as they are
+    and once with KLK_EXPR_SHIFT=N, and each must print the same bytes with the same exit.
+    Decided by Claude, for Graham: an environment variable, not a klk build with another
+    constant, so the gate needs no second klk build and the knob can't reach an output.
+  - **The peak ratchet, in every fixedpoint.sh run:** stage 2's peak RSS at each target must be at
+    most klk/tools/peak-ceiling.txt's, 112,640 KiB (110 MiB: today ~101 MiB, leaving the rest of
+    SH5 room under 115); stage 2 now runs with KLK_PHASES=1, and its `exprs:` line must show a
+    chunk gone ("chunks gone 0" fails: the review's M8/M10, a parser that records bodies out of
+    order, turn the release off with no other sign).
+  - **Checked:** M2 (no `kept.insert`) panics in the stress gate's first step (closures_every at
+    16-expression chunks: "read after the body was checked") and passes fixedpoint as before;
+    M10 (the parser records `lo - 1`) fails the ratchet's release check on klk/main.kl ("bodies
+    given back 0 of 4343; chunks gone 0 of 7; the bodies are out of order") and the stress
+    gate's first step. Both mutants were built and run, then removed.
+  - **The review's padded probes** (probes/sw: 108 programs of ~600 KB, ~80k padding
+    expressions each; probes/x: 4 MB) are too big for the corpus; they stay in
+    ~/.cache/kl-shm1-review/probes with its sandwich.py. The stress gate covers what they
+    found, on the corpus itself.
+- **MINOR 2, documentation:** lever 2 above and `front`'s comment now say the AST is gone
+  after `front` for `klk check` too and for every pass after the checker, and that later SH5
+  steps must read the HIR or marks taken in `front`.
+- **NIT 1:** `Exprs` counts bodies given back and chunks gone; with KLK_PHASES=1 `front` prints
+  `exprs: 410759 in chunks of 65536; bodies given back 4342 of 4342; chunks gone 6 of 7` (klk's
+  own source), and "; the bodies are out of order: nothing is given back" when `sorted` is off.
+  The ratchet gates it.
+- **NIT 2:** `Exprs.set` on a given-back chunk panics with `at`'s message.
+- **NIT 3 (the board):** left for Graham (§45.6).
+- **Gates** (head below; klk built by klc-sh5-6000692, the worktree's release klc for the forms):
+
+  | gate | result |
+  |---|---|
+  | byte identity against 377a6f3's klk, klk/main.kl | `--emit-ll` at both targets and `--dump-at B/C/D` identical; also at KLK_EXPR_SHIFT=4 |
+  | `fixedpoint.sh --quick --dumps`, with the ratchet | holds; s2 peaks 103,316 / 103,120 KiB (≤ 112,640); chunks gone 6 of 7 at both targets; dumps identical |
+  | `stages.py chunks` (shift 4, every 16) | holds: closures_every at 16-expression chunks: bodies given back 50 of 50, chunks gone 34 of 36; build (IR, B parts, executables), fail, test, keepgoing, dumps B/C/D: the same bytes and exits at both sizes. (dumps C and D exit 1 at both sizes, 9 and 2 `own_instances` records: pre-existing, as in §45.4, main's klk prints them too) |
+  | `stages.py fail` | 4,639 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
+  | `klc test klk/main.kl` | 25 passed |

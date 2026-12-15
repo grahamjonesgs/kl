@@ -15,6 +15,7 @@ use diag.{Span};
 use wide.{Wide};
 use collections;
 use spill;
+use os;
 
 pub struct Ident {
     name: i64,
@@ -616,9 +617,37 @@ pub struct Module {
 
 /// `Exprs`' chunks: 2^16 expressions, 4 MiB (measured on klk/main.kl:
 /// with 2^13 or 2^14 the peak was 7-8 MB higher, with 2^17 2-5 MB).
+/// The hidden `KLK_EXPR_SHIFT=N` (4 to 20) makes them 2^N, for the stress
+/// gate (`stages.py chunks`, SHM1's review, MINOR 1): at 2^4 nearly every
+/// chunk goes as soon as its bodies are checked, in every program. It
+/// changes no output, only the memory.
 let EXPR_SHIFT: i64 = 16;
-let EXPR_CHUNK: i64 = 65536;
-let EXPR_MASK: i64 = 65535;
+
+/// The message of a read (or a write) of a given-back expression.
+let RELEASED: str = "klk: an expression of a function's body read after the body was checked (ast.kl `Exprs.release`)";
+
+/// `KLK_EXPR_SHIFT`'s value if it is a number from 4 to 20, else
+/// `EXPR_SHIFT`.
+fn expr_shift() -> i64 {
+    let s = match os.getenv("KLK_EXPR_SHIFT") {
+        Some(s) => s,
+        None => return EXPR_SHIFT,
+    };
+    var n = 0;
+    var k = 0;
+    while k < s.len {
+        let d = s[k];
+        if d < 48 || d > 57 || n > 100 {
+            return EXPR_SHIFT;
+        }
+        n = n * 10 + (d - 48) as i64;
+        k += 1;
+    }
+    if s.len == 0 || n < 4 || n > 20 {
+        return EXPR_SHIFT;
+    }
+    n
+}
 
 fn imax(a: i64, b: i64) -> i64 {
     if a > b { a } else { b }
@@ -638,9 +667,9 @@ pub struct BodyExprs {
 }
 
 /// The expressions' arena (SHM1, klk's memory on its own source): chunks
-/// of `EXPR_CHUNK`, so that the checker can give back each function's
-/// body once it is checked (`release`) instead of holding the whole tree
-/// with the whole HIR. A chunk goes when every body in it is given back;
+/// of 2^`EXPR_SHIFT` expressions, so that the checker can give back each
+/// function's body once it is checked (`release`) instead of holding the
+/// whole tree with the whole HIR. A chunk goes when every body in it is given back;
 /// the expressions in it outside the bodies (constants, array lengths,
 /// defaults: ~1% of them) are kept, by id, in `kept`. Reading a given-back
 /// expression panics (`at`), as reading the freed tree after checking
@@ -655,18 +684,37 @@ pub struct Exprs {
     bodies: [dyn]BodyExprs,
     sorted: bool,
     kept: collections.HashMap<i64, Expr>,
+    /// A chunk's expressions: 2^`shift` (`expr_shift`).
+    shift: i64,
+    chunk: i64,
+    mask: i64,
+    /// Bodies given back, and chunks gone (`note`, KLK_PHASES).
+    given: i64,
+    gone: i64,
 }
 
 impl Exprs {
     pub fn new() -> Exprs {
-        Exprs { chunks: [], len: 0, live: [], bodies: [], sorted: true, kept: collections.HashMap.new() }
+        let sh = expr_shift();
+        Exprs { chunks: [], len: 0, live: [], bodies: [], sorted: true, kept: collections.HashMap.new(), shift: sh, chunk: 1 << sh, mask: (1 << sh) - 1, given: 0, gone: 0 }
+    }
+
+    /// What was given back (SHM1's review, NIT 1: a parser that records
+    /// bodies out of order turns every release off, silently but for
+    /// this), for `KLK_PHASES`.
+    pub fn note(self) -> String {
+        var t = format("exprs: ", self.len, " in chunks of ", self.chunk, "; bodies given back ", self.given, " of ", self.bodies.len, "; chunks gone ", self.gone, " of ", self.chunks.len);
+        if !self.sorted {
+            append(&t, "; the bodies are out of order: nothing is given back");
+        }
+        t
     }
 
     pub fn push(var self, x: Expr) {
-        let c = self.len >> EXPR_SHIFT;
+        let c = self.len >> self.shift;
         if c == self.chunks.len {
             var v: [dyn]Expr = [];
-            v.reserve(EXPR_CHUNK);
+            v.reserve(self.chunk);
             self.chunks.push(v);
             self.live.push(0);
         }
@@ -676,18 +724,24 @@ impl Exprs {
 
     /// Expression `i` (a given-back one: a panic).
     pub fn at(self, i: i64) -> Expr {
-        let c = i >> EXPR_SHIFT;
+        let c = i >> self.shift;
         if self.chunks[c].len > 0 {
-            return self.chunks[c][i & EXPR_MASK];
+            return self.chunks[c][i & self.mask];
         }
         match self.kept.get(&i) {
             Some(x) => *x,
-            None => panic("klk: an expression of a function's body read after the body was checked (ast.kl `Exprs.release`)"),
+            None => panic(RELEASED),
         }
     }
 
+    /// Sets expression `i` (the parser and the merger, before checking;
+    /// a given-back one: `at`'s panic, SHM1's review, NIT 2).
     pub fn set(var self, i: i64, x: Expr) {
-        self.chunks[i >> EXPR_SHIFT][i & EXPR_MASK] = x;
+        let c = i >> self.shift;
+        if self.chunks[c].len == 0 {
+            panic(RELEASED);
+        }
+        self.chunks[c][i & self.mask] = x;
     }
 
     /// Records a function's body (the parser): block `block`, its
@@ -703,10 +757,10 @@ impl Exprs {
             }
         }
         self.bodies.push(BodyExprs { block: block, lo: lo, hi: hi, done: false });
-        var c = lo >> EXPR_SHIFT;
-        while c << EXPR_SHIFT < hi {
-            let a = imax(lo, c << EXPR_SHIFT);
-            let b = imin(hi, (c + 1) << EXPR_SHIFT);
+        var c = lo >> self.shift;
+        while c << self.shift < hi {
+            let a = imax(lo, c << self.shift);
+            let b = imin(hi, (c + 1) << self.shift);
             self.live[c] += b - a;
             c += 1;
         }
@@ -734,13 +788,14 @@ impl Exprs {
             return;
         }
         self.bodies[lo].done = true;
+        self.given += 1;
         let b = self.bodies[lo];
-        var c = b.lo >> EXPR_SHIFT;
-        while c << EXPR_SHIFT < b.hi {
-            let x = imax(b.lo, c << EXPR_SHIFT);
-            let y = imin(b.hi, (c + 1) << EXPR_SHIFT);
+        var c = b.lo >> self.shift;
+        while c << self.shift < b.hi {
+            let x = imax(b.lo, c << self.shift);
+            let y = imin(b.hi, (c + 1) << self.shift);
             self.live[c] -= y - x;
-            if self.live[c] == 0 && (c + 1) << EXPR_SHIFT <= self.len && self.chunks[c].len > 0 {
+            if self.live[c] == 0 && (c + 1) << self.shift <= self.len && self.chunks[c].len > 0 {
                 self.drop_chunk(c, lo);
             }
             c += 1;
@@ -751,8 +806,8 @@ impl Exprs {
     /// it).
     fn drop_chunk(var self, c: i64, k: i64) {
         var k = k;
-        let c0 = c << EXPR_SHIFT;
-        let c1 = c0 + EXPR_CHUNK;
+        let c0 = c << self.shift;
+        let c1 = c0 + self.chunk;
         while k > 0 && self.bodies[k - 1].hi > c0 {
             k -= 1;
         }
@@ -765,7 +820,7 @@ impl Exprs {
             }
             let end = if k < self.bodies.len && self.bodies[k].lo < c1 { self.bodies[k].lo } else { c1 };
             while i < end {
-                self.kept.insert(i, self.chunks[c][i & EXPR_MASK]);
+                self.kept.insert(i, self.chunks[c][i & self.mask]);
                 i += 1;
             }
         }
@@ -773,6 +828,7 @@ impl Exprs {
         // returns the block itself.)
         spill.give_back(&self.chunks[c][0] as u64, self.chunks[c].len * size_of(Expr));
         self.chunks[c] = [];
+        self.gone += 1;
     }
 }
 

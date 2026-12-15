@@ -41,7 +41,12 @@
 # before stage 2 (not before stage 1: only a klk reads lib/, and klk1 is
 # the first; with --klk it comes before anything else is built).
 # Each stage prints its time and peak RSS (/usr/bin/time); a stage that
-# exits non-zero fails the run, with its stderr's last lines. Exit 0 iff
+# exits non-zero fails the run, with its stderr's last lines.
+# The peak ratchet (SHM1's review, MINOR 1), every run: stage 2's peak RSS
+# at each target must be at most klk/tools/peak-ceiling.txt's (KiB), and
+# stage 2 runs with KLK_PHASES=1 so that klk's `exprs:` line shows the
+# checker gave expressions back (ast.kl `Exprs.release`): "chunks gone 0"
+# (a parser recording bodies out of order turns releasing off) fails. Exit 0 iff
 # every stage asked for ran and every comparison holds.
 # --out DIR must be new or empty (no output of an earlier run is ever
 # compared); the default is a new directory under ~/.cache (disk, not the
@@ -134,11 +139,36 @@ same() {
     fi
 }
 
-# ir_by LABEL KLK: KLK's IR of klk/main.kl at each target, LABEL-T.ll.
+# ir_by LABEL KLK: KLK's IR of klk/main.kl at each target, LABEL-T.ll
+# (with KLK_PHASES=1: its lines go to stderr, LABEL-T.err).
 ir_by() {
     local t
     for t in $TARGETS; do
-        run "$1-$t" "$2" build --trust --pinned --emit-ll --target "$t" klk/main.kl -o "$OUT/$1-$t.ll" || FAIL=1
+        run "$1-$t" env KLK_PHASES=1 "$2" build --trust --pinned --emit-ll --target "$t" klk/main.kl -o "$OUT/$1-$t.ll" || FAIL=1
+    done
+}
+
+# ratchet: stage 2's peak RSS against klk/tools/peak-ceiling.txt, and the
+# checker's release (klk's `exprs:` line) at each target.
+ratchet() {
+    local ceil t m note gone
+    ceil=$(grep -v '^#' klk/tools/peak-ceiling.txt | head -n 1)
+    for t in $TARGETS; do
+        read -r _ m < <(tail -n 1 "$OUT/s2-$t.time")
+        if [ "$m" -le "$ceil" ]; then
+            echo "  peak s2-$t: $m KiB, at most $ceil (peak-ceiling.txt)"
+        else
+            echo "  peak s2-$t: $m KiB, OVER the ceiling $ceil (klk/tools/peak-ceiling.txt; SELF_HOSTING_PLAN §45.7)"
+            FAIL=1
+        fi
+        note=$(grep -m 1 '^exprs: ' "$OUT/s2-$t.err")
+        gone=$(sed -n 's/.*; chunks gone \([0-9]*\) of .*/\1/p' <<< "$note")
+        if [ -n "$gone" ] && [ "$gone" -gt 0 ]; then
+            echo "  release s2-$t: ${note#exprs: }"
+        else
+            echo "  release s2-$t: NO chunk given back (${note:-no exprs: line})"
+            FAIL=1
+        fi
     done
 }
 
@@ -176,6 +206,8 @@ echo "comparison 1: s2 == klc"
 for t in $TARGETS; do
     same "s2-$t.ll" "$OUT/s2-$t.ll" "$OUT/klc-$t.ll"
 done
+echo "the peak ratchet"
+ratchet
 
 KLK2=
 if [ $QUICK = 0 ]; then

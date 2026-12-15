@@ -865,8 +865,17 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     // would otherwise sit under the checker's later passes and the
     // bridge's records. The checker gave most of its expressions back as
     // it went (ast.kl `Exprs.release`). Indexing is bounds-checked, so a
-    // later reader would panic, not read freed memory.)
+    // later reader would panic, not read freed memory.
+    // Since SHM1 the AST is gone here for every command that runs `front`,
+    // `klk check` included, and so for every pass after the checker:
+    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, SH5's
+    // walks and passes, `contexts` and the handlers' rules, the bridge
+    // and the rest. A later step that needs something of the AST (a
+    // written type's span, say) reads the HIR or takes it here, before
+    // the drop, as `ast_marks` does; a function body's expressions are
+    // gone even earlier, once the checker has checked the function.)
     let am = contexts.ast_marks(&ck);
+    phase_note(ck.g.tree.exprs.note()[..]);
     drop(take(&ck.g.tree));
     phase("ast");
     marks[0] = ck.diags.list.len;
@@ -1903,6 +1912,14 @@ fn phase(name: str) {
             os.eprint(format("phase ", name, " ", os.now_ms(), " ", l, "\n"));
         }
     }
+}
+
+/// `KLK_PHASES=1`: a line of its own on stderr (SHM1's `Exprs.note`).
+fn phase_note(s: str) {
+    if os.getenv("KLK_PHASES").is_none() {
+        return;
+    }
+    os.eprint(format(s, "\n"));
 }
 
 /// `p` with its extension (after the last `.` of its file name) replaced

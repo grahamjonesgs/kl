@@ -1,0 +1,7 @@
+# fixedpoint.sh's peak ratchet (SHM1's review, MINOR 1; SELF_HOSTING_PLAN
+# §45.7): stage 2's peak RSS (klk1 building klk/main.kl's IR at each
+# target, /usr/bin/time's %M) must not pass this, in KiB. SHM1 measured
+# ~100 MiB after SH5a2 (§45.6); 110 MiB leaves the rest of SH5 room under
+# the 115 MiB the board needs. Raise it only with a plan section that says
+# why.
+112640
