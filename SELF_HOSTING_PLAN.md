@@ -5939,6 +5939,18 @@ clang beside a removed worktree). "main's klk" is d175d8a's, built the same way.
   | `stages.py fail` | 4,639 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
   | `klc test klk/main.kl` | 25 passed |
 
+### 45.8 The ceiling raised to 118 MiB (2026-12-15)
+
+SH5d (in flight) peaks at 109.5 MiB on the PC, at the 110 MiB ceiling, and the rest of SH5 adds
+source. What the ceiling protects is the board: 121 MB of RAM, swapping to the SD card above
+~100 MB (SH4 design §1.6). The one paired measurement (SH4-5, §40) had the PC at ~104 MiB and the
+board at 84.7 MiB, about 0.8×, so 118 MiB on the PC is ~95 MiB on the board. Over it the board run
+swaps (slower, outputs unchanged). Graham decided to raise the ceiling to 118 MiB (120,832 KiB)
+rather than run a second memory step now; SHM2 (branch `shm2`, a WIP commit releasing the other AST
+arenas, unfinished and untested) is parked. To revisit: the board run (SHM1's, still not done)
+gives a second PC/board pair; levers left are §45.5's (other arenas ~9 MiB, source text ~6 MiB,
+HIR `Expr` 80 → 64 bytes ~6 MiB).
+
 ## 46. SH5b-2: loans' TH half, and the rest of SH5b (2026-12-15)
 
 Branch `sh5b2` from sh5a2 cec6f3a. SH5's design §4's SH5b row, its second half (SH5b-1, §39, did

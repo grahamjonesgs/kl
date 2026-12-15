@@ -3,5 +3,6 @@
 # target, /usr/bin/time's %M) must not pass this, in KiB. SHM1 measured
 # ~100 MiB after SH5a2 (§45.6); 110 MiB leaves the rest of SH5 room under
 # the 115 MiB the board needs. Raise it only with a plan section that says
-# why.
-112640
+# why. Raised to 118 MiB on 2026-12-15 (§45.8): Graham's call, to save
+# budget instead of a second memory step now.
+120832
