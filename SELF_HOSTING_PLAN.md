@@ -6229,6 +6229,7 @@ SH5d's.
   | mono | 29 differ, every one `mixed_inst` (mono's `mixed_in`, lt2u), the same 29 with sh5c's klk: not SH5g's (main's SH5h-1 has the mono form unmasked) |
   | `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; peak s2 106,444 KiB (x86_64-linux), 107,228 KiB (klausscpu-linux), ceiling 112,640 |
   | `klc test klk/main.kl` | 25 passed |
+  | full oracle `--coverage-exit` (under the lock) | 60,780 comparisons, 0 differ; sigs and hir 9,188 of 9,188 equal; every message site reached or listed; rc 0 |
 
 - **Mutants** (~/.cache/kl-sh5g-tmp/mut/: G01–G17, the own and verdict forms over the 1,716
   jobs above): killed by the forms G01, G02, G04, G05, G07, G08, G11, G14, G15 (UNSOUND or
