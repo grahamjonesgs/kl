@@ -36,6 +36,7 @@ use graph;
 use moves.{s_has, s_insert, s_remove, s_same, s_union, path_text};
 use moves;
 use drops;
+use lt2x;
 
 pub let NO_LOAN: i64 = -1;
 let MAX_PROJ: i64 = 8;
@@ -763,6 +764,8 @@ pub struct Loans {
     live_in: [dyn][dyn]i64,
     anc: collections.HashMap<i64, [dyn]i64>,
     only: i64,
+    /// SH5g: a clamped borrow is being checked (milestone LT2w, LD675).
+    clamp: bool,
     made_from: collections.HashMap<i64, [dyn]i64>,
     live_drops: [dyn]i64,
     /// Each local's variable's local (`local_var` reversed): the local of
@@ -794,6 +797,10 @@ pub struct Loans {
     /// LT1+'s `last_flow`: the last `held_write` accepted its store as a
     /// flow (`flow_case`).
     last_flow: bool,
+    /// SH5f2: LT1+'s `flows` (F3, LD506: a flow reached what a parameter
+    /// points to, the function flows) and `flowed` (T6, sorted by loan).
+    flows: bool,
+    flowed: [dyn]FW,
     /// LT2w's `clamped_ro` (sorted): the loans a clamped borrow made
     /// read-only through a read-only loan.
     clamped_ro: [dyn]i64,
@@ -1031,53 +1038,23 @@ fn liveness(b: *Bd, drops_live: []const i64, lv: *Loans) {
 
 /// The group a graph pends on: one of its events (or its data) belongs
 /// to a later milestone's part of the loans; "" if none. (V-b's events run
-/// since SH5c; a store's `Flow` pends where it applies, `step_inner`.)
+/// since SH5c, LT1+'s `Flow` since SH5f2.)
 pub fn pend_group(b: *Bd) -> String {
     pend_of(b, true)
 }
 
-/// `pend_group` for `held_classes`' runs (`classify`, no check): only the
-/// events whose effect on the state klk doesn't port; a check's later
-/// groups (`Confine`, a clamped access) aren't read there.
+/// `pend_group` for `held_classes`' runs (`classify`, no check).
 pub fn classify_pend(b: *Bd) -> String {
     pend_of(b, false)
 }
 
+/// (Each event's group is ported: TH's and J's, SH5b-2; V-b's, SH5c; LT1's,
+/// LT1b-2's and LT1x's (a narrowed `Part`, `Records`, `ParamPart`,
+/// `Static`, a split `Param`, a `Ret`'s regions, `Merge`), SH5d; LT2x's and
+/// LT2w's (`Confine`, a clamped `Borrow`), SH5g; LT1+'s `Flow`, SH5f-2. A
+/// graph pends on nothing at the loans now; the hook stays for the
+/// instance check and `held_classes`.)
 fn pend_of(b: *Bd, chk: bool) -> String {
-    var lt1p = false;
-    var lt2x = false;
-    var lt2w = false;
-    for bl in b.blocks.iter() {
-        for ev in bl.evs.iter() {
-            match *ev {
-                // (ElemAssign, Elems, Made, Valid and Part are milestone
-                // TH's, Captures J's: SH5b-2. A narrowed Part, Records,
-                // ParamPart, Static, a split Param, a Ret's regions and
-                // Merge are LT1's, LT1b-2's and LT1x's: SH5d.)
-                Ev.Flow(x) => if !b.flows[x].store {
-                    lt1p = true;
-                },
-                Ev.Confine(_, _, _) => if chk {
-                    lt2x = true;
-                },
-                Ev.Borrow(_, _, _, _, _, fl) => {
-                    if chk && fl & BF_CLAMP != 0 {
-                        lt2w = true;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    if lt1p {
-        return format("lt1p");
-    }
-    if lt2x {
-        return format("lt2x");
-    }
-    if lt2w {
-        return format("lt2w");
-    }
     format("")
 }
 
@@ -1090,6 +1067,7 @@ impl Loans {
             live_in: [],
             anc: collections.HashMap.new(),
             only: -1,
+            clamp: false,
             made_from: collections.HashMap.new(),
             live_drops: [],
             var_local: [],
@@ -1103,6 +1081,8 @@ impl Loans {
             rets: [],
             cross: false,
             last_flow: false,
+            flows: false,
+            flowed: [],
             clamped_ro: [],
             seeded: [],
         };
@@ -1396,7 +1376,21 @@ impl Loans {
             }
             var ch = chain.clone();
             cut_stale(st, &ch);
-            self.conflict_at(b, st, k, i, live[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, acc, span, errs);
+            // (SH5g, milestone LT2w, LD675, LD678: a clamped borrow, or a
+            // write through a loan one made read-only, through a read-only
+            // loan is a read there, conflicting only with writable loans.)
+            if acc >= 0 && r.via >= 0 && ((self.clamp && !self.loans[r.via].write) || s_has(self.clamped_ro[..], r.via)) {
+                var ro: [dyn]i64 = [];
+                for l in live.iter() {
+                    let l = *l;
+                    if self.loans[l].write && (!s_has(st.reserved[..], l) || st.held_at(l) >= 0) {
+                        ro.push(l);
+                    }
+                }
+                self.conflict_at(b, st, k, i, ro[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, A_READ, span, errs);
+            } else {
+                self.conflict_at(b, st, k, i, live[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, acc, span, errs);
+            }
             if errs.len > 0 {
                 // A note on a conflict through a part of a one-lifetime
                 // view struct (milestone LT3b, M3, LD465).
@@ -3777,7 +3771,10 @@ impl Loans {
                 let clamp = fl & BF_CLAMP != 0;
                 if chk {
                     let acc = if write && !reserved { D_BORROWWRITE } else { A_READ };
+                    // (SH5g, milestone LT2w, LD675: a clamped borrow's check.)
+                    self.clamp = clamp;
                     self.conflicts(b, st, k, i, pl, acc, span, dst, errs);
+                    self.clamp = false;
                 }
                 var new: [dyn]i64 = [];
                 let rs = self.resolve(b, st, pl);
@@ -3788,8 +3785,7 @@ impl Loans {
                         parents.push(r.via);
                     }
                     // (Milestone LT2w, LD675: no writable view through a
-                    // read-only loan. Its check, the clamped access, pends
-                    // lt2w: `pend_group`.)
+                    // read-only loan.)
                     let down = r.via >= 0 && ((clamp && !self.loans[r.via].write) || s_has(self.clamped_ro[..], r.via));
                     let l = self.loan(b, site, r.path, r.approx || opaque, write && !down, parents[..], -1);
                     if down && write {
@@ -3891,12 +3887,13 @@ impl Loans {
                     }
                 }
             }
-            // (Milestone LT1+, F2: a store's flow only where F1 made it one;
-            // `flow` is SH5f's, so where it applies the graph pends lt1p. A
-            // call's flow, `store` false, pends there: `pend_group`.)
+            // (Milestone LT1+, F2: a store's flow only where F1 made it one.
+            // SH5f2: `flow`, below.)
             Ev.Flow(x) => {
-                if b.flows[x].store && i > 0 && self.store_is_flow(b, st, b.blocks[k].evs[i - 1]) {
-                    self.pend = format("lt1p");
+                if !b.flows[x].store || (i > 0 && self.store_is_flow(b, st, b.blocks[k].evs[i - 1])) {
+                    if let Some(e) = self.flow(b, st, x, chk) {
+                        errs.push(e);
+                    }
                 }
             }
             Ev.HeldUnknown(span, ty, owner) => {
@@ -4103,6 +4100,13 @@ impl Loans {
                     }
                 } else if chk && b.eas[ea].write {
                     self.apart_elem_assign(b, st, k, i, ea);
+                }
+            }
+            // (SH5g, milestone LT2x, X7.)
+            Ev.Confine(v, span, head) => {
+                if chk {
+                    let hs = b.strs[head].clone();
+                    self.confine(b, st, v, span, hs[..], errs);
                 }
             }
             _ => {}
@@ -4339,7 +4343,8 @@ impl Loans {
         }
         for x in 0..n {
             if keep[x] {
-                out.push(found[x].d.clone());
+                // (SH5f2: LT1+'s T6, `flowed_diag`.)
+                out.push(self.flowed_diag(b, &found[x]));
             }
         }
     }
@@ -6503,5 +6508,410 @@ impl Loans {
         } else {
             self.elem_diags.insert(j, ED { k: key, f: f });
         }
+    }
+}
+
+// ---- SH5g: milestone LT2x's check (X7) ----
+
+impl Loans {
+    /// `confine` (X7, milestone LT2x, plan §38.36.2, LD557): a holder used
+    /// outside the allow-list must hold no loan, but copies of a `'static`
+    /// placeholder.
+    fn confine(var self, b: *Bd, st: *const LState, v: i64, span: Span, head: str, errs: *[dyn]Found) {
+        let ls = st.get(v);
+        for l in ls.iter() {
+            let l = *l;
+            let path = self.loans[l].path;
+            let rk = b.paths.recs[path].rk;
+            let rid = b.paths.recs[path].rid;
+            let param = self.loans[l].param >= 0;
+            // (A copy of a `'static` placeholder is allowed: loans.rs's
+            // `placeholder`, SH5d's; on sh5g alone it pended lt1, plan §50.2,
+            // and became this call at the merge, §53.)
+            if self.static_placeholder(b, l) {
+                continue;
+            }
+            // (What the loan is, in words: a parameter's placeholder is the
+            // caller's views, a temporary's root raw memory or a temporary.)
+            var what = format("");
+            if param && rk == R_PARAM {
+                what = format("what its caller gave `", b.p.funcs[b.f].locals[rid].name, "`");
+            } else if param && rk == R_HELD {
+                what = format("what its caller gave `", b.p.funcs[b.f].locals[rid / 256].name, "`");
+            } else if rk == R_TEMP {
+                what = format("a temporary, or memory reached through a raw pointer, which klc doesn't follow");
+            } else {
+                what = format("a view of `", path_text(b, path), "`");
+            }
+            let site = self.site_span(b, l);
+            var d = lt2x.confine_diag(span, head, what[..]);
+            if !(same_span(site, span) || site.hi <= site.lo) {
+                d = d.note(Some(site), format("the view is taken here"));
+            }
+            errs.push(Found { d: d, l: l, prio: 5 });
+            return;
+        }
+    }
+}
+
+// ---- SH5f2: milestone LT1+'s flow (F2, F5, T6) ----
+
+/// `flowed`'s entry (milestone LT1+, T6): a loan a flow put into a holder,
+/// and each flow that carried it (at most four): where, and the one place
+/// it marked (-1: none, or several).
+pub struct FW {
+    l: i64,
+    sp: [dyn]Span,
+    into: [dyn]i64,
+}
+
+impl Loans {
+    /// `Ev::Flow`'s transfer (`flow`, milestone LT1+, plan §38.35 F2, F5):
+    /// the write closure `Λw` from `lent`'s writable loans (each local
+    /// place that can hold views, and the writable loans that local holds;
+    /// the parameters' targets; unknown roots), then `F` (what `from` holds)
+    /// joins every variable that may read a marked place (its local, a
+    /// variable holding a loan of it or of a parameter root, and the held
+    /// snapshots of those), whose records are forgotten with the merge's.
+    /// A parameter root is F5's: at a call, `F` must live for what that
+    /// parameter points to, and the function flows; an unknown root
+    /// refuses a non-empty `F`. (F2 step 3's check is debug-only in klc.)
+    fn flow(var self, b: *Bd, st: *LState, x: i64, chk: bool) -> Option<Found> {
+        let lent = b.list(b.flows[x].lent);
+        let from = b.list(b.flows[x].from);
+        let span = b.flows[x].span;
+        let store = b.flows[x].store;
+        var f_loans: [dyn]i64 = [];
+        for v in from.iter() {
+            let ls = st.get(*v);
+            f_loans = s_union(f_loans[..], ls[..]);
+        }
+        // Λw
+        var todo: [dyn]i64 = [];
+        for v in lent.iter() {
+            let ls = st.get(*v);
+            for l in ls.iter() {
+                if self.loans[*l].write {
+                    todo.push(*l);
+                }
+            }
+        }
+        var seen: [dyn]i64 = [];
+        var marked: [dyn]i64 = [];
+        var marked_vars: [dyn]i64 = [];
+        var params: [dyn]i64 = [];
+        // (Each parameter root's field path below its target, for F5's
+        // labels: `pp_some` false where a step isn't a field, the root is a
+        // held view, or two loans reach it by different paths: every label.)
+        var pp_q: [dyn]i64 = [];
+        var pp_fp: [dyn][dyn]i64 = [];
+        var pp_some: [dyn]bool = [];
+        var unknown = false;
+        while todo.len > 0 {
+            let l = todo.pop().unwrap();
+            if !s_insert(&seen, l) {
+                continue;
+            }
+            let path = self.loans[l].path;
+            let rk = b.paths.recs[path].rk;
+            let rid = b.paths.recs[path].rid;
+            if rk == R_LOCAL {
+                if !flow_holds(b, moves.path_ty(b, path)) {
+                    continue;
+                }
+                marked.push(path);
+                if rid >= 0 && rid < b.local_var.len {
+                    let v = b.local_var[rid];
+                    if v >= 0 && s_insert(&marked_vars, v) {
+                        let ls = st.get(v);
+                        for m in ls.iter() {
+                            if self.loans[*m].write {
+                                todo.push(*m);
+                            }
+                        }
+                    }
+                }
+            } else if rk == R_PARAM || rk == R_HELD {
+                let q = if rk == R_PARAM { rid } else { rid / 256 };
+                s_insert(&params, q);
+                var fp: [dyn]i64 = [];
+                var some = rk == R_PARAM;
+                if some {
+                    for p in b.paths.recs[path].proj.iter() {
+                        if *p % 8 == 0 {
+                            fp.push(*p / 8);
+                        } else {
+                            some = false;
+                        }
+                    }
+                    if !some {
+                        fp = [];
+                    }
+                }
+                var j = -1;
+                for k in 0..pp_q.len {
+                    if pp_q[k] == q {
+                        j = k;
+                    }
+                }
+                if j < 0 {
+                    pp_q.push(q);
+                    pp_fp.push(fp);
+                    pp_some.push(some);
+                } else if pp_some[j] != some || (some && !s_same(pp_fp[j][..], fp[..])) {
+                    pp_fp[j] = [];
+                    pp_some[j] = false;
+                }
+            } else if rk == R_TEMP || rk == R_GLOBAL {
+                if flow_holds(b, moves.path_ty(b, path)) {
+                    unknown = true;
+                }
+            }
+        }
+        // U
+        var u = marked_vars.clone();
+        for j in 0..st.vars.len {
+            let v = st.vars[j].v;
+            var hit = false;
+            for m in st.vars[j].ls.iter() {
+                let p = self.loans[*m].path;
+                for y in marked.iter() {
+                    if overlap(b, *y, true, p) {
+                        hit = true;
+                    }
+                }
+                let rk = b.paths.recs[p].rk;
+                let rid = b.paths.recs[p].rid;
+                if (rk == R_PARAM && s_has(params[..], rid)) || (rk == R_HELD && s_has(params[..], rid / 256)) {
+                    hit = true;
+                }
+                if hit {
+                    break;
+                }
+            }
+            if hit {
+                s_insert(&u, v);
+            }
+        }
+        for hp in b.held_pairs.iter() {
+            if s_has(u[..], hp.a) {
+                s_insert(&u, hp.b);
+            }
+        }
+        // (A view's place variable keeps its place loans: the view points
+        // where it did, the built review's MINOR 2.)
+        var u2: [dyn]i64 = [];
+        for v in u.iter() {
+            if !s_has(b.place_vars[..], *v) {
+                u2.push(*v);
+            }
+        }
+        if f_loans.len > 0 {
+            for v in u2.iter() {
+                let had = st.get(*v);
+                st.set(*v, s_union(had[..], f_loans[..]));
+            }
+        }
+        // (LT1x's `merge`, then U's records forgotten and a split
+        // parameter's seeded again: `reseed` at both sites, as klc's
+        // loans.rs 1497–1500; SH5d's merge with SH5f-2.)
+        self.merge(b, st, b.flows[x].lent);
+        var none: [dyn]i64 = [];
+        for v in u2.iter() {
+            self.kill_holders(st, *v, true, none[..]);
+            self.reseed(b, st, *v);
+        }
+        // (The built review's NIT 9: a call that flows nothing into a
+        // parameter doesn't make its function flow; LT1p-13: a flow of
+        // only what the destinations hold already still marks it.)
+        if params.len > 0 && f_loans.len > 0 {
+            self.flows = true;
+        }
+        if chk {
+            let into = if marked.len == 1 { marked[0] } else { -1 };
+            for n in f_loans.iter() {
+                self.flowed_put(*n, span, into);
+            }
+        }
+        if !chk || store {
+            return None;
+        }
+        let c = b.flows[x].callee;
+        let what = if c >= 0 { format("`", b.strs[c], "`") } else { format("this call") };
+        if unknown && f_loans.len > 0 {
+            // (No program is known to reach it: a temporary can't be lent
+            // writably, a global holds no view; the built review's MINOR 4.)
+            let d = Diag.error(span, format(what, " stores views where klc can't tell where they would be kept"))
+                .note(None, format("a store effect (plan §38.35, F5) goes into what the call's writable view points to; here that is a temporary or a global, which klc doesn't follow"))
+                .help(format("keep the struct in a local variable"));
+            return Some(Found { d: d, l: f_loans[0], prio: 4 });
+        }
+        if params.len == 0 {
+            return None;
+        }
+        if !self.plain_fn(b) {
+            let d = Diag.error(span, format(what, " stores views into what this function's parameter points to, which its callers can't see here"))
+                .note(None, format("only a plain function may store into its parameters' targets (not a closure, a trait's method or an exported function): its direct callers follow the store (plan §38.35, F5)"));
+            return Some(Found { d: d, l: if f_loans.len > 0 { f_loans[0] } else { NO_LOAN }, prio: 4 });
+        }
+        for m in f_loans.iter() {
+            let m = *m;
+            var ok = true;
+            for q in params.iter() {
+                var path: [dyn]i64 = [];
+                for k in 0..pp_q.len {
+                    if pp_q[k] == *q && pp_some[k] {
+                        path = pp_fp[k].clone();
+                    }
+                }
+                let ls = self.placeholder_labels(b, m);
+                let dest = self.target_labels(b, *q, path[..]);
+                if !ls.ok || !dest.ok || !self.outlive_all(b, ls.ls[..], dest.ls[..]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if !ok {
+                let lp = self.loans[m].path;
+                let rk = b.paths.recs[lp].rk;
+                let rid = b.paths.recs[lp].rid;
+                let pname = b.p.funcs[b.f].locals[params[0]].name.clone();
+                var src = format("a view klc can't follow");
+                var tail = "";
+                if rk == R_LOCAL {
+                    src = format("a view of `", b.p.funcs[b.f].locals[rid].name, "` (a local of this function)");
+                } else if rk == R_PARAM || rk == R_HELD {
+                    let q = if rk == R_PARAM { rid } else { rid / 256 };
+                    if self.loans[m].parents.len > 0 || b.paths.recs[lp].proj.len > 0 {
+                        src = format("a view made through `", b.p.funcs[b.f].locals[q].name, "`");
+                    } else {
+                        src = format("`", b.p.funcs[b.f].locals[q].name, "`'s views");
+                        tail = ", which they aren't known to outlive";
+                    }
+                }
+                let d = Diag.error(span, format(what, " stores ", src, " into what `", pname, "` points to", tail))
+                    .note(None, format("what `", pname, "` points to outlives this function, so a view stored there must live as long: a copy of a parameter's view whose lifetime outlives it (plan §38.35, F5)"))
+                    .help(format("name the lifetime: give the parameter the lifetime of what `", pname, "` holds"));
+                return Some(Found { d: d, l: m, prio: 4 });
+            }
+        }
+        None
+    }
+
+    /// `flowed[n]`'s next flow (`span`, `into`), at most four, no repeats.
+    fn flowed_put(var self, n: i64, span: Span, into: i64) {
+        var lo = 0;
+        var hi = self.flowed.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.flowed[m].l < n {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        if lo == self.flowed.len || self.flowed[lo].l != n {
+            self.flowed.insert(lo, FW { l: n, sp: [], into: [] });
+        }
+        if self.flowed[lo].sp.len >= 4 {
+            return;
+        }
+        for k in 0..self.flowed[lo].sp.len {
+            if self.flowed[lo].into[k] == into && same_span(self.flowed[lo].sp[k], span) {
+                return;
+            }
+        }
+        self.flowed[lo].sp.push(span);
+        self.flowed[lo].into.push(into);
+    }
+
+    /// The index of loan `l` in `flowed`, -1 if none.
+    fn flowed_at(self, l: i64) -> i64 {
+        var lo = 0;
+        var hi = self.flowed.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.flowed[m].l == l {
+                return m;
+            }
+            if self.flowed[m].l < l {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        -1
+    }
+
+    /// An error as `run` tells it (milestone LT1+, T6): where its loan went
+    /// by a flow, the notes; or, for a `for` loop's view of an element made
+    /// through a loan a store in the loop flowed into the sequence's view
+    /// (LD726, the final verification's MINOR 2), what that view is.
+    fn flowed_diag(var self, b: *Bd, f: *const Found) -> Diag {
+        let l = f.l;
+        // (An error about no loan went by no flow: KF5.)
+        if l == NO_LOAN || self.flowed.len == 0 {
+            return f.d.clone();
+        }
+        let anc = self.ancestors_of(l);
+        var by_anc = false;
+        for a in anc.iter() {
+            if self.flowed_at(*a) >= 0 {
+                by_anc = true;
+            }
+        }
+        if self.flowed_at(l) >= 0 || !b.elem_sites.contains(&self.loans[l].site) || !by_anc {
+            var j = self.flowed_at(l);
+            if j < 0 {
+                for a in anc.iter() {
+                    if j < 0 {
+                        j = self.flowed_at(*a);
+                    }
+                }
+            }
+            if j < 0 {
+                return f.d.clone();
+            }
+            let name = path_text(b, self.loans[l].path);
+            var d = f.d.clone();
+            for k in 0..self.flowed[j].sp.len {
+                let sp = self.flowed[j].sp[k];
+                let into = self.flowed[j].into[k];
+                // (The holder named only as where the view went: it may
+                // have been copied or overwritten since.)
+                let note = if into >= 0 {
+                    format("the view of `", name, "` went into `", path_text(b, into), "` here (a store effect)")
+                } else {
+                    format("the view of `", name, "` was stored here into what a writable view points to (a store effect), so it is in use as long as that is")
+                };
+                d = d.note(Some(sp), note);
+            }
+            return d;
+        }
+        var d = f.d.clone();
+        var keep: [dyn]diag.Note = [];
+        for n in d.notes.iter() {
+            let s = n.msg[..];
+            let gone = n.span.is_none() && (text.starts_with(s, "while a view is in use") || text.starts_with(s, "a function takes its view parameters") || text.find(s, "LD726").is_some());
+            if !gone {
+                keep.push(diag.Note { span: n.span, msg: n.msg.clone() });
+            }
+        }
+        d.notes = keep;
+        d.helps = [];
+        d.msg = format("this `for` loop's view of the next element is made through a view a store in the loop put there: klc can't tell the elements apart");
+        d.note(None, format("a store through the loop's view of an element (a setter's, or `x.f = ..`) goes into what the loop views, and the next element's view is made through it (a cost of plan §38.35, LD726)"))
+            .help(format("loop over the indexes instead: `for i in 0..xs.len { xs[i].set(..); }` (or `xs[i].f = ..`)"))
+    }
+}
+
+/// `flow`'s `holds`: can a place of type `t` hold views?
+fn flow_holds(b: *Bd, t: i64) -> bool {
+    if b.p.tys.view_like(t) || b.p.tys.holds_held(t) {
+        return true;
+    }
+    match b.ty(t) {
+        Type.Str => true,
+        _ => false,
     }
 }

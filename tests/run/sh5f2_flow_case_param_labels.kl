@@ -1,0 +1,14 @@
+// SH5f-2: flow_case accepts a parameter's view stored through a view parameter
+// whose target has the view's lifetime ((b) passes), and the caller follows the
+// store (F3): `t` outlives `s`'s last use.
+struct S<'a> { src: str, n: i64 }
+fn f<'a>(p: *S<'a>, t: str<'a>) { p.src = t; }
+fn main() {
+    let a = format("abc");
+    var s = S { src: a[..], n: 0 };
+    let t = format("tt");
+    f(&s, t[..]);
+    print(s.src, "\n");
+}
+
+// out: tt

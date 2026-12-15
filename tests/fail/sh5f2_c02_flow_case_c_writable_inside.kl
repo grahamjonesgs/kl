@@ -1,0 +1,15 @@
+// SH5f-2 (mutant C02): flow_case's (c). A writable view made through one the
+// target holds (`&*q.a`) isn't a self-flow, so (d) doesn't refuse it, but a
+// writable value from inside the target is never a flow.
+struct S<'a> { a: *[dyn]i64, b: *[dyn]i64 }
+fn main() {
+    var v: [dyn]i64 = [];
+    v.push(1);
+    var w: [dyn]i64 = [];
+    var s = S { a: &v, b: &w };
+    let q = &s;
+    q.b = &*q.a;
+    print(s.b.len, "\n");
+}
+
+// error: can't store this view in `q.b`: through `q`, a `S` may only take views of what it holds

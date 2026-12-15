@@ -1,0 +1,62 @@
+//! SH5g: milestone LT2x's parts of own.rs and loans.rs that aren't the
+//! builder's (graph.kl has `active_fn`, `raw_sources_of` and the
+//! `Confine` events since SH5a1): `active_basic`, own.rs's question, and
+//! X7's error with the loan's words, loans.rs's `confine`.
+
+use hir.{Program, ExprKind, IdPair};
+use diag.{Span, Diag};
+
+/// borrow.rs's `active_basic` (milestone LT2x, LD587; own.rs asks): is
+/// function `f` active by T1-T3, without the holders' T4? T1: its body has
+/// a coercion the checker recorded (a boxed view); T2: its signature
+/// writes a `+ 'a` object bound; T3: it calls a function that does. Each
+/// is a form main refuses, so `lt2x_now` gates them all. (graph.kl's
+/// `Bd.active_fn` is the same with T4 first.)
+pub fn active_basic(p: *Program, f: i64) -> bool {
+    if !p.admitted.lt2x_now(p.funcs[..], p.regions[..]) {
+        return false;
+    }
+    if any_obj(p, f) {
+        return true;
+    }
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[f].body, &order);
+    for k in order.iter() {
+        let k = *k;
+        if k < 0 {
+            continue;
+        }
+        match p.hir.exprs[k].kind {
+            ExprKind.Unsize(x) => {
+                let sp = p.hir.exprs[x].span;
+                let key = IdPair { a: sp.lo as i64, b: sp.hi as i64 };
+                if p.admitted.boxed_views.contains(&key) {
+                    return true;
+                }
+            }
+            ExprKind.Call(g, _, _, _) => {
+                if g < p.funcs.len && any_obj(p, g) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `regions_of(f).is_some_and(|r| r.any_obj())`.
+fn any_obj(p: *const Program, f: i64) -> bool {
+    match p.regions_of(f) {
+        Some(r) => r.any_obj(),
+        None => false,
+    }
+}
+
+/// borrow.rs's `confine_diag` (X7, milestone LT2x, LD568) with the loan's
+/// words, as loans.rs's `confine` gives them: `head`, and what the holder
+/// holds.
+pub fn confine_diag(span: Span, head: str, what: str) -> Diag {
+    Diag.error(span, format(head, ": it holds ", what))
+        .note(None, format("a `box dyn` whose bound is inferred or written `+ 'a`, and a `[dyn]str` or `[N]str` of strs that aren't static, hold views their type doesn't show: klc follows them only in their function, where they may be moved to a local, read, called through, lent as a `*dyn`, and passed or returned where a signature writes `+ 'a` (plan §38.36)"))
+}

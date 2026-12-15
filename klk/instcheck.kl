@@ -897,7 +897,7 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
         bd.build(id);
         let old8 = bd.p.f8_enter(id);
         let fd = drops.analyse(&bd);
-        var fr = ownstage.FnRun { ds: [], why: format("") };
+        var fr = ownstage.FnRun { ds: [], why: format(""), flows: false };
         var cross = false;
         ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
         let g = fr.why.clone();
@@ -907,7 +907,10 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
         if g.len > 0 && (has_ev(&bd, false) || bd.pending.len > 0) {
             unk.push(Item { f: id, why: group(g[..]) });
         }
-        if later.len == 0 && has_ev(&bd, true) {
+        // (SH5f-2's flow passes aren't ported here: an instance found to
+        // flow, or whose run pended with a `Flow` in its graph, pends the
+        // pass; a store's `Flow` alone is the step's, judged, §53.)
+        if later.len == 0 && (fr.flows || (g.len > 0 && (has_ev(&bd, true) || bd.pending.len > 0))) {
             later = format("sh5-lt1p");
         }
         per.push(take(&fr.ds));
@@ -948,10 +951,10 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
                 bd.build(id);
                 let old8 = bd.p.f8_enter(id);
                 let fd = drops.analyse(&bd);
-                var fr = ownstage.FnRun { ds: [], why: format("") };
+                var fr = ownstage.FnRun { ds: [], why: format(""), flows: false };
                 var cross = false;
                 ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
-                if later.len == 0 && has_ev(&bd, true) {
+                if later.len == 0 && (fr.flows || (fr.why.len > 0 && (has_ev(&bd, true) || bd.pending.len > 0))) {
                     later = format("sh5-lt1p");
                 }
                 bd.p.f8_leave(old8);

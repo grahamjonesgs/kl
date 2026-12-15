@@ -1,0 +1,13 @@
+// SH5f-2: flow_case accepts a self-flow (a store of the target's own views through
+// a local view) where the struct's type holds no writable view: (d) passes, and the
+// store's `Flow` applies.
+struct S<'a> { src: str, alt: str, n: i64 }
+fn main() {
+    let t = format("abc");
+    var s = S { src: t[..], alt: t[1..], n: 0 };
+    let q = &s;
+    q.src = q.alt;
+    print(s.src, "\n");
+}
+
+// out: bc

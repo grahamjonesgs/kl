@@ -1,0 +1,44 @@
+//! SH5f2: milestone LT1+'s program-wide parts (plan §38.35) that aren't
+//! the loans' (loans.kl's `flow` is F2's and F5's transfer): F6's gate,
+//! `flowing_gates`, and its error. The flow passes themselves are
+//! `run_checked`'s (ownstage.kl, `flow_passes`), with the direct calls
+//! they follow (F3) and the functions anything reads the membership of
+//! (R2) from ownstage.kl's `direct_callees` and `referenced`, SH5d's (the
+//! copies SH5f-2 had here went at the merge, §53).
+
+use collections;
+use diag.{Span, Diag};
+use diag;
+use hir.{Program, ExprKind};
+
+/// F6 (`flowing_gates`, milestone LT1+, plan §38.35, LD533): a flowing
+/// function can't be a function value in any body (a closure's, an
+/// instance's included); a global's or constant's value is
+/// `held_value_gates`'.
+pub fn flowing_gates(p: *Program, fns: []const i64, flowing: *const collections.HashSet<i64>, out: *[dyn]Diag) {
+    for id in fns {
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[id].body, &order);
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            match p.hir.exprs[e].kind {
+                ExprKind.FuncRef(g, _) => {
+                    if flowing.contains(&g) {
+                        out.push(flowing_value(p, g, p.hir.exprs[e].span, "a function value"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// F6's error (milestone LT1+).
+pub fn flowing_value(p: *Program, g: i64, span: Span, what: str) -> Diag {
+    let name = p.msg_name(g);
+    Diag.error(span, format("`", name, "` can't be ", what, ": it stores views into what its parameter points to, which a function type can't say; call it directly"))
+        .note(None, format("a call of a function that stores into its parameters' targets is followed by its callers (plan §38.35, F4); a call through a function value can't be"))
+}

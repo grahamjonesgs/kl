@@ -1,0 +1,20 @@
+// SH5f-2 review MINOR 1: under a whole-pass pend (`other`, unreferenced, pends lt1 with a
+// HeldWrite, so klc may run LT1x's pass 2) `klk build --trust` still runs the flow passes and
+// F6's gate on what it knows: `set` flows, so `let g = set;` is refused and `main`'s call keeps
+// `t`'s loan in `s` (without them the program built and printed freed memory).
+struct S<'a> { a: str, n: i64 }
+fn set<'a>(p: *S<'a>, t: str<'a>) { p.a = t; }
+fn other<'a>(p: *S<'a>, t: str<'a>) -> str<'a> { p.a = t; t }
+fn main() {
+    let x = format("xx");
+    var s = S { a: x[..], n: 0 };
+    let g = set;
+    {
+        let t = format("tt");
+        set(&s, t[..]);
+    }
+    print(s.a, "\n");
+}
+
+// error: `set` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly
+// error: `t` is dropped here, at the end of its block, while a view of it is in use

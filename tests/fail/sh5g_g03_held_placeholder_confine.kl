@@ -1,0 +1,17 @@
+// SH5g (mutant G03): a held placeholder confined: X7's words name the caller's view (`p` is the second parameter, so a name made from the local's index alone, R04, differs).
+struct VS<'a> { s: str, n: i64 }
+trait Show { fn get(self) -> str; }
+struct Rest<'a> { s: str }
+impl Show for Rest { fn get(self) -> str { self.s } }
+var G: [dyn]box dyn Show = [];
+fn put(k: i64, p: *const VS) {
+    let b: box dyn Show = box Rest { s: p.s };
+    G.push(b);
+}
+fn main() {
+    let t = format("abc");
+    let v = VS { s: t[..], n: 1 };
+    put(1, &v);
+}
+
+// error: `b` may hold views, and it is used here in a way klc can't follow yet: it holds what its caller gave `p`

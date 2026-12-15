@@ -1406,6 +1406,10 @@ def mono(a):
             jobs.append((pp, po))
     seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
 
+    # (The instance check's: BUILT's order only, not ALSO_BUILT. SH5f-2's
+    # flow passes aren't ported to the instance driver (instcheck.kl
+    # `own_borrow`), which pends lt1p where an instance flows: SELF_HOSTING_PLAN
+    # §53.)
     def unbuilt(g):
         return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-mono-{os.getpid()}')
@@ -2479,7 +2483,7 @@ def builds_covered(a, p, o):
     items, passes = sh5.front_pends(so.split('\n'))
 
     def unbuilt(g):
-        return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
+        return g in sh5.GROUPS and not sh5.step_built(sh5.GROUPS[g])
 
     errs = 0
     for k, d in enumerate(sec.diags):

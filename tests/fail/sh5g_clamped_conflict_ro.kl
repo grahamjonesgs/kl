@@ -1,0 +1,10 @@
+// SH5g (mutant G10): the clamped borrow through `wv.iter()` conflicts as a read with the reserved loan of `wv.push`.
+fn main() {
+    var w: [dyn]i64 = []; w.push(1); w.push(2);
+    var v: [dyn]i64 = []; v.push(3); v.push(4);
+    let wv = &w;
+    wv.push(v.iter_mut().zip(wv.iter()).count());
+    print(w.len, "\n");
+}
+
+// error: cannot use `w[..]` while a writable view of `w` is in use

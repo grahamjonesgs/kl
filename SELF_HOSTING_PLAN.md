@@ -6677,3 +6677,245 @@ pass 2 (a `cross` store, or a pending graph with a `HeldWrite`).
   sh5d_a1 (front-end pending lt1p, written by the next `--write-floors`); fail 4,717 jobs, wrong 0,
   3 new (sh5d_i1's `stderr@` at each target, added to the baseline); the probes a1–a4, d11, d17
   give klc's stderr under `--trust`, i1 its second error.
+
+## 50. SH5g: LT2x and LT2w, the last of the loans' rule groups (2026-12-15)
+
+Branch `sh5g` from sh5c 0fc40db, built beside SH5d (§49, branch `sh5d`), which the design orders
+before it. SH5's design §4's SH5g row: what klk still pends on lt2x and lt2w. At sh5c that is
+`pend_of`'s lt2x (a check's `Confine`) and lt2w (a check's clamped `Borrow`), and own.rs's run,
+which pends lt2x where `active_basic`'s view-literal walk could matter (a raw-made str in a view
+literal, `lt2x_now`, no dynamic holder). The rest of the row is in klk already: `active`
+(`active_fn`), `raw_sources_of`, the `Static`/`Confine` events and the clamp flags are the
+builder's (SH5a1, graph.kl), and `Static`'s check, `static_arg`, is LT1's (§41.5 decision 11),
+SH5d's.
+
+### 50.1 Scope and approach
+
+- **klk/lt2x.kl (new):** own.rs's `active_basic` (T1–T3 without the holders' T4) over a
+  `Program`, and `confine_diag` with the loan's words (`what`), klc's borrow.rs:145.
+- **holders.kl, own.rs's run:** the view-literal walk under a dynamic holder or `active_basic`
+  (LD587), in place of the lt2x pend.
+- **loans.kl, at marked hook points only** (SH5d edits the same file):
+  - `confine` (X7, LD557): a holder used outside the allow-list holds no loan but copies of a
+    `'static` placeholder; its message names what the loan is. `Ev::Confine`'s arm in the step.
+  - LT2w's clamp (LD675, LD678): a clamped borrow's check, and a write through a loan in
+    `clamped_ro`, is a read conflicting only with writable loans (`conflicts`). The loans'
+    read-only marking (`clamped_ro`) is SH5a2's already.
+  - `pend_of` drops `Confine` and the clamped `Borrow`.
+- **The harness:** `BUILT` becomes a set of built steps (SH5g is built before SH5d/e/f);
+  `KLK_BUILD_GROUPS` gains lt2x and lt2w; klk check's `skip lt2x` (R3's test) goes, as SH5b-1's
+  `skip callonly` went.
+
+### 50.2 What depends on SH5d, and what doesn't
+
+- `confine`'s exemption, a loan that is a copy of a `'static` placeholder, needs loans.rs's
+  `placeholder`, SH5d's (sh5d has `static_placeholder`, shared with `static_arg`). Only a function
+  routed by its regions (`regions_of`) can have one. In any other function the exemption is
+  false and `confine` is checked whole. In a function with regions, a loan the exemption would
+  have to judge (a parameter's own loan, unprojected) pends **lt1** (every function with regions
+  carries the lt1 tag); every other loan is judged. At the merge with sh5d the pend becomes a
+  call of `static_placeholder`.
+- Nothing else in LT2x or LT2w reads SH5d's or SH5f's data: `confine` and the clamp read the
+  loans' state only. Where a graph also has LT1/LT1x/LT1+ events, it still pends on those first
+  (`pend_of`'s order), so SH5g's arms are judged only where SH5c's state is klc's.
+
+### 50.3 Decisions (Claude's, for Graham to review)
+
+1. **SH5g is built before SH5d, in parallel** (the coordinator's call, against the design's
+   sequential order): the ratchet takes a set of built steps, and a pend on a group whose step
+   isn't in the set passes as before.
+2. **`confine`'s placeholder case pends lt1 on sh5g alone** (50.2), never accepted unchecked.
+3. **`active_basic` is a free function beside graph.kl's `Bd.active_fn`**, not a refactor of it
+   (graph.kl is shared with SH5d); both are T1–T3 on the same walk, and the own and cfg forms
+   compare each (own-diags, the B dump's `inputs .. active`).
+
+### 50.4 As built
+
+- **Kl:** klk/lt2x.kl (62 lines: `active_basic`, `confine_diag` with the loan's words);
+  loans.kl +75/−24 at four marked hooks (the `clamp` field and its setting around a `Borrow`'s
+  check; `conflicts`' clamped branch; the `Confine` arm; a new `impl Loans` section with
+  `confine`) and `pend_of` without lt2x/lt2w; holders.kl's view-literal walk asks
+  `active_basic` (+3/−5); pipeline.kl's `skip lt2x` goes. About 150 Kl lines: the design's 600
+  (700 by R8) counted `active`, `raw_sources`, the events and the clamp flags, which SH5a1's
+  graph already has, and `static_arg`, which is LT1's (§41.5 decision 11) and SH5d's.
+- **The harness:** `ALSO_BUILT = {'SH5g'}` and `step_built` (the ratchet and the whole-pass
+  rule in sh5.py, `unbuilt` in stages.py); `KLK_BUILD_GROUPS` gains lt2x and lt2w (judged per
+  diagnostic, `KLK_BUILD_PER_DIAG`); `SH5_KEYS=FILE` restricts a form to the listed cache keys,
+  for development only (a run with it never checks the floors, KNOWN or the exemptions).
+- **The placeholder pend (50.2) measured:** on the 1,716 jobs whose klc B dump has a `Confine`,
+  a clamped `Borrow`, `lt2x_now` or a builder's gate, 11 functions pend lt1 for it (a variant
+  naming it lt2x fails the ratchet on exactly 11); klc refuses each of them, and judged without
+  the exemption (mutant G16) klk refuses them too: at the merge with sh5d they become
+  refused by both.
+- **Gates** (klk built by klc-sh2d3-56a5acc; the branch's klc, src/ unchanged since 6000692;
+  the whole-corpus forms and the oracle under the lock):
+
+  | gate | result |
+  |---|---|
+  | own, whole corpus (43,151 jobs) | own-diags 2,515,823 and fn-diags 2,407,677 equal (sh5c: 2,515,560, 2,406,607); fn-diags pending lt1 118,134 (+13: 50.2's pend), lt1p 2,383, lt1x 687; lt2x and lt2w 0 (sh5c: 198 and 632); classes as at sh5c; 0 differ, 0 UNSOUND, 0 failures |
+  | verdict, whole corpus | 0 UNSOUND; diag equal 53,798 (53,429); diag pending in items lt1 5,446, lt1p 286; lt2x and lt2w 0 (sh5c: 136 and 256); the only failures were the ratchet's (248 newly refused by both, 28 front-end pends now another group's, 392 no longer seen) |
+  | `verdict --write-floors`, then a confirming full run | refused by both 20,214 → 20,462; the confirming run: 0 failures |
+  | views, whole corpus | 0 failures |
+  | fail | 4,657 jobs, wrong 0; baseline 757 → 643 entries (114 `builds` gone: klk refuses as klc does) |
+  | `build --exe --bparts --every 16` | IR 219 byte-identical, 0 differ, B parts 0; executables 214 byte-identical |
+  | test; keepgoing; fixedpoint-selftest; chunks | 52 programs, 0 differ; 7 runs, 0 wrong; 6 cases, 0 wrong; holds (dumps C/D: the known own_instances records, the same at both sizes) |
+  | mono | 29 differ, every one `mixed_inst` (mono's `mixed_in`, lt2u), the same 29 with sh5c's klk: not SH5g's (main's SH5h-1 has the mono form unmasked) |
+  | `fixedpoint.sh --quick --dumps` | holds; dumps B, C, D identical; peak s2 106,444 KiB (x86_64-linux), 107,228 KiB (klausscpu-linux), ceiling 112,640 |
+  | `klc test klk/main.kl` | 25 passed |
+  | full oracle `--coverage-exit` (under the lock) | 60,780 comparisons, 0 differ; sigs and hir 9,188 of 9,188 equal; every message site reached or listed; rc 0 |
+
+- **Mutants** (~/.cache/kl-sh5g-tmp/mut/: G01-G17, the own and verdict forms over the 1,716
+  jobs above; the review's R01-R12, ~/.cache/kl-sh5g-review/): killed by the forms G01, G02,
+  G04, G05, G07, G08, G11, G14, G15 (UNSOUND or fn-diags differ); killed by tests/fail through
+  the fail form: G03 (sh5g_g03_held_placeholder_confine: a held placeholder's words, with `p`
+  the second parameter so that a name from the local's index alone differs: R04), G12 and G13
+  (sh5g_g12_g13_active_basic: the walk only in an active function; T3), and G10
+  (sh5g_clamped_conflict and sh5g_clamped_conflict_ro: the clamped branch is reachable with a
+  visible error, through a read-only view, LD675 and LD678; only the corpus lacked it; the
+  review's MINOR 1, which corrects the builder's "never errs"). Equivalent: G06 (every loan
+  reported: `hides` keeps the first at the same span and priority), G09 (the read-only set
+  keeping reserved loans: `conflict_at` doesn't count a reserved, unheld loan as writing for a
+  read), R12 (the same), R08 (`active_basic` without the `lt2x_now` gate: T1 implies
+  `boxed_views` is non-empty, T2 and T3 imply an `any_obj`, each `lt2x_now`), R02 (`confine`
+  also pending a projected placeholder loan: only a closure's capture has one, and closures
+  have no regions; so the `proj.len == 0` guard is reachable only through closure captures), R05
+  (the clamp never reset after the Borrow's check: a later `acc >= 0` access through a
+  read-only, non-`clamped_ro` via is a write through a `*const`, which the types refuse first),
+  R11 (`Confine` also checked in classify's runs: classify's errors are discarded; at most an
+  extra lt1 pend, the safe direction). G17 (a clamped borrow through a writable loan made a
+  read): equivalent in effect. A writable via of a clamped borrow is held by an argument of the
+  `w_call`; every such argument is checked first at the call, by `Lend` (or `LendHeld`) as a
+  write, against a superset of the clamped borrow's live set, and every adapter in `W_SET` takes
+  `Self` by value or as `var self`; so any conflict the write would report is already told, on
+  the same loan, and hides the later one (review probes b1-b5, c1-c4, d1-d3). G16 (50.2's case
+  judged without the exemption) is **not killable on the corpus**: it over-refuses, and klc
+  refuses all 11 corpus functions, so the exemption's accept side has no program there until
+  tests/run/sh5g_static_placeholder.kl and sh5g_static_placeholder_beside.kl (the review's
+  s1 and s2, which klc accepts and klk pends lt1 on until SH5d): **at the merge with SH5d they
+  must turn into builds** (klk builds them, as klc does; without `static_placeholder` in
+  `confine` they would be refused: G16).
+
+## 51. SH5f-2: LT1+'s flow (lt1p) (2026-12-15)
+
+Branch `sh5f2` from sh5g 6abc73e, built beside SH5d (§49, branch `sh5d`). SH5's design §4's SH5f
+row, after SH5f1 (§42: f8walk and the F8 records): loans' `flow`, `flow_case`'s effects (SH5c
+ported it as a decision, §48.2 decision 1), the flow passes and `flowing_gates`. At sh5g lt1p
+pends in four places: `pend_of` (a call's `Flow`), the step (a store's `Flow` where it applies),
+`run_checked`'s whole pend (a pending graph with a `Flow`), and the B section's `pending pass
+f8walk sh5-lt1p` (where the front end left the program incomplete).
+
+### 51.1 Scope and approach
+
+- **loans.kl, one new section and marked hooks** (SH5d edits the same file): `flow` (F2, F5:
+  the write closure, `U`, the join of what flows, the merge, LD507's and F5's refusals, the
+  `flows` flag, `flowed`), the step's `Flow` arm, and T6's notes in `run` (where an error's
+  loan went by a flow; LD726's `for` loop text). `pend_of` drops lt1p.
+- **What flow reads of SH5d's:** LT1x's `merge` (Λ, the forgotten records) and LT1b-2's
+  `reseed`. `merge` is pure state over SH5a2's and SH5b-2's records: ported here as
+  `flow_merge`, a copy of sh5d's `merge` without `reseed`, which is a no-op on this branch
+  (`seeded` is empty: every split value pends lt1). At the merge with sh5d it becomes a call of
+  `merge`. The labels (`placeholder_labels`, `target_labels`, `outlive_all`) are SH5c's.
+- **ownstage.kl, `run_checked`:** pass 1 records each function's `flows`; then the flow
+  passes (F3, LD506): the direct callers of the fresh flowing functions, checked again with
+  the set (in order, the set growing within a round, as klc's), their diagnostics and drops'
+  plans replacing pass 1's, until none is fresh; then F6's `flowing_gates` (klk/flow.kl) with
+  the gates before the dedup, and `held_value_gates`' flowing part. Where klc runs pass 2 (an
+  accepted cross store, or a pending graph with a `HeldWrite`) the borrow pass still pends
+  whole on lt1x (SH5d's), flow passes included.
+- **R2 for an unknown `flows`:** a function whose run pends (any group) and whose graph has a
+  `Flow` may flow. Where such a root is referenced (a direct call or a function value, in a
+  body or a global's or constant's value), the borrow pass and `held_value_gates` pend whole on
+  the root's group (as SH5d does for an unknown cross); unreferenced, only its item pends.
+- **The B section:** f8walk not run because the front end left the program incomplete pends
+  on `front`, not lt1p.
+- **The harness:** `ALSO_BUILT` gains SH5f; `KLK_BUILD_GROUPS` gains lt1p (per diagnostic,
+  `KLK_BUILD_PER_DIAG`).
+- **Tests:** `flow_case`'s arms (b)–(f), especially (d) (the SH5c review's MINOR 2, mutant
+  R11), by tests/fail and tests/run probes that reach each arm now that the flow it accepts is
+  applied.
+
+### 51.2 What depends on SH5d, and what doesn't
+
+- **Independent, ported:** `flow` and its refusals (the labels are SH5c's), T6's notes, the flow
+  passes, F6's gates. A call's `Flow` (pass 1's `own_flow` calls, LT2u's instances given their
+  own regions, included) and a store's are judged wherever the graph pends on nothing else.
+- **Read of SH5d's, copied:** `merge`, as `flow_merge` (51.1); `reseed` is a no-op here.
+  `direct_callees` and `referenced` (klk/flow.kl) are copies of sh5d's ownstage.kl ones.
+- **Left to SH5d, pending lt1/lt1x, never accepted:** where klc runs pass 2 (an accepted cross
+  store, a pending graph with a `HeldWrite`) the borrow pass pends whole on lt1x as before;
+  where a function pends (on lt1 mostly: a returned view of a function routed by its regions, a
+  split value) and its graph has a `Flow`, its `flows` is unknown: R2's whole pend on its group
+  where it is referenced (51.1), its own item otherwise. So flow_case's (e) (a parameter root
+  in a closure or a trait's method) is judged only where the function doesn't pend: the closure
+  probes pend lt1 (their enclosing function is routed by its regions), and lt1p_c01's trait
+  method decides it.
+
+### 51.3 Decisions (Claude's, for Graham to review)
+
+1. **`merge` copied, not shared** (`flow_merge`): sh5d has `merge` in loans.kl; the copy keeps
+   the two branches apart until the merge, where it becomes a call of `merge` (with `reseed`).
+   At that merge `reseed` is needed at **two** sites, as in klc (loans.rs 1497–1500): in
+   `merge`'s gone loop and in `flow`'s U loop, after `kill_holders` (its comment says so); both
+   are no-ops on sh5f2, where `seeded` is never filled (a split parameter pends lt1), and live
+   once SH5d unpends LT1p-10 (m01/m05/m10–m12). (The SH5f2 review's NIT 1.)
+2. **R2 for `flows` as SH5d's for `cross`:** whole pend on the root's group where the root is
+   referenced; unreferenced, klk's `final-flowing` line marks it `?` and the verdict form leaves
+   it out (12 jobs in the corpus: closures called by a library adapter, split parameters).
+3. **The verdict form compares the final flowing set** (`final-flowing`, by the functions'
+   extents), not only the diagnostics it decides. A limit: two functions with one extent (a
+   `main_wrapper` or `test_wrapper` reuses its function's span) can't be told apart; neither
+   can flow today. Name plus extent would close it (the review's NIT 2).
+4. **f8walk's pend moves to `front`** where the front end left the program incomplete, and
+   isn't printed after a front-end refusal (klc returns before hook B and doesn't run it).
+5. **No `klc test` unit test of the flow passes:** R2's tests are the probes (tests/fail
+   sh5f2_f17, a caller of an unknown flowing function) and the verdict form's final set.
+6. **`klk build --trust` runs the flow passes and F6's gates under a whole-pass pend** (the
+   review's MINOR 1; `klk check` keeps its pends). Under lt1x (klc may run LT1x's pass 2) and
+   under R2 (an unknown referenced function) they run on what klk knows: pass 1's results with
+   no merge, and the flowing set klk found. That can't refuse what klc accepts: a merge only
+   forgets facts (`kill_holders`: `apart`'s pairs known not to conflict, `eloans`' element
+   loans), which leaves klc's check more conservative, never less; klk's flowing set is within
+   klc's, and a flow only adds loans; F6's gates run in klk only where pass 1 found a flowing
+   function, so klc runs them too, over a superset. Before, such a program built: tests/fail
+   sh5f2_m1a (a freed text printed) and sh5f2_m1b (R2's early return lost F6).
+
+### 51.4 As built
+
+- **Kl:** loans.kl +454/−14 (the flow section: `flow`, `flowed_put`/`flowed_at`, `flowed_diag`,
+  `flow_merge`, `flow_holds`; the step's `Flow` arm, `pend_of`, `run`'s T6 hook, two fields);
+  klk/flow.kl 125 (`direct_callees`, `referenced`, `flowing_gates`, `flowing_value`);
+  ownstage.kl +202/−47 (`run_checked` per function, `FnRun`/`check_run` as sh5d's, `flows` from
+  `check_with_xf`, `flow_passes`, `held_value_gates`' flowing part); pipeline.kl +21/−2
+  (`final-flowing`, f8walk's pend). About 780 Kl lines.
+- **The harness:** `ALSO_BUILT = {'SH5g', 'SH5f'}`; `KLK_BUILD_GROUPS` gains lt1p (per
+  diagnostic); the verdict form compares `final-flowing` with klc's `final .. flowing`.
+
+### 51.5 Gates (sh5f2, klc built at 6000692's src)
+
+| gate | result |
+|---|---|
+| `sh5.py own`, whole corpus (lock) | 43,170 jobs; fn-diags equal 2,411,136, own-diags equal 2,516,961, pending lt1 118,153 / lt1x 687, **no lt1p**; 0 differ, exit 0 |
+| `sh5.py verdict --write-floors`, then a confirming run (lock) | UNSOUND 0; refused by both **20,462 → 20,833**; final flowing equal 32,507 (1,168 nonempty), 12 left unknown (R2, unread); diag pending lt1 5,443 (+1 in borrow's pass: the F17 probe), lt1x 364, no lt1p; 1 text-differ (z50, KNOWN); exit 0 |
+| `sh5.py views` | f8walk equal 38,635; exit 0 (after 51.3 item 4) |
+| `stages.py fail` | 4,678 jobs, wrong 0; baseline 643 → 439 (207 now refused as klc does, 3 the F17 probe's) |
+| `stages.py build --exe --bparts --every 16`, test, keepgoing, fpself, chunks | IR 222 identical; exe 218 identical; test 52, keepgoing 7, fpself 6: 0 wrong |
+| `klc test klk/main.kl` | 25 passed |
+| `fixedpoint.sh --quick --dumps` | holds, dumps B/C/D identical; peak 108,012 KiB (x86_64-linux), 107,796 (klausscpu-linux); ceiling 112,640 |
+| `oracle.sh --coverage-exit` (lock) | 25 passed; tokens 8,419, ast 22,683, modules/merged 5,701, sigs/hir 9,223 inputs: 0 differ; message sites: 0 missing; exit 0 |
+
+Mutants (25): killed by the forms 20 (C01–C04, F01–F04, F06–F09, F11–F16, F18, F19:
+UNSOUND or a differ), by tests/fail probes R11 (sh5f2_r11) and F17 (sh5f2_f17), 22 in all (C02, C04 also by probes).
+Survive the builder's gates: F05, F10 and F20. After the review: F05 is killed by
+tests/fail/sh5f2_f05_merge_after_flow (the review's p/f05d: a holder sharing a loan with the
+flowing call's target, outside U), and the review's K21 (`flow_merge` without `above`) by
+sh5f2_k21_merge_ancestor; F10 (U's records not forgotten) is likely equivalent here (a member of
+U outside the merge's gone set would need a holder keeping a loan that overlaps the lent place
+without sharing one, which conflicts with the writable lend unless dead); F20 (the unknown-root
+refusal) is unreachable, as klc's comment says and the review's four probes confirm.
+
+After the review's fixes (decision 6; four probes): own and verdict over the 8,068 flow jobs
+(`SH5_KEYS`): 0 fails, final flowing equal 2,436 (1,165 nonempty), 12 `?`; `stages.py fail`
+4,690 jobs, wrong 0, baseline unchanged (439); build `--exe --bparts --every 16` IR 223
+identical, exe 220 identical, differ 0; `fixedpoint.sh --quick --dumps` holds, dumps identical,
+peak 106,912 KiB (x86_64-linux), 108,516 (klausscpu-linux); `klc test klk/main.kl` 25 passed.
+The whole-corpus forms are rerun at the merge.

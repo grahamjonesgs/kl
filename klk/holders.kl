@@ -14,6 +14,7 @@ use diag.{Span, Diag};
 use diag;
 use text;
 use hir;
+use lt2x;
 
 /// `own::HolderInfo`: the dynamic str holder locals, and the expressions
 /// (by span) judged dynamic or non-static.
@@ -1606,11 +1607,8 @@ pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) -> String {
             any_raw = true;
         }
     }
-    if any_raw && !dyn_holder && p.admitted.lt2x_now(p.funcs[..], p.regions[..]) {
-        // (`active_basic`'s walk is SH5g's: LT2x's.)
-        return format("lt2x");
-    }
-    if dyn_holder {
+    // (SH5g: `active_basic`'s case, LT2x's, as klc's run asks it.)
+    if any_raw && (dyn_holder || lt2x.active_basic(p, f)) {
         for r in lits.iter() {
             if me.raw_of(r.x) {
                 errs.push(StoreRec { x: r.x, dest: r.dest.clone() });

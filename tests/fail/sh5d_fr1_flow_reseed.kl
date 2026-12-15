@@ -1,0 +1,24 @@
+// SH5d + SH5f-2 merge (SELF_HOSTING_PLAN §53): loans.rs 1497–1500 re-seeds a
+// split parameter's records in `flow`'s U loop, after `kill_holders`, as well as
+// in `merge`'s. After the flow of `t` into `p.y.w`, `p`'s held value is in U and
+// is re-seeded (each leaf: its lifetime's placeholder and what flowed), so klc
+// names the conflict of the push through `p.y.w` with `e` by `t`; without the U
+// loop's `reseed` (the mutant FR1) every part reads the whole set and the error
+// names `p.x` and `p.{x, y}`.
+struct In<'a> { w: *[dyn]i64, k: i64 }
+struct Two<'a, 'b> { x: In<'a>, y: In<'b> }
+fn put<'a, 'b>(p: *Two<'a, 'b>, t: *'b [dyn]i64) {
+    p.y.w = t;
+    let e = &p.x.w[0];
+    p.y.w.push(1);
+    print(*e, "\n");
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(10);
+    var v2: [dyn]i64 = []; v2.push(20);
+    var v3: [dyn]i64 = []; v3.push(30);
+    var two = Two { x: In { w: &v1, k: 0 }, y: In { w: &v2, k: 0 } };
+    put(&two, &v3);
+}
+
+// error: cannot append to `*t` while a view of `t[..]` is in use
