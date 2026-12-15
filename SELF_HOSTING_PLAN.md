@@ -6240,3 +6240,21 @@ fail 4,666 jobs, wrong 0, 0 new; dumps B / C / D 257 / 165 / 146 the same, 0 dif
 fixedpoint `--quick --dumps` holds (peak 101,540 / 105,120 KiB); `klc test klk/main.kl` 25
 passed; the verdict form, full, under the lock: exit 0 (diag equal 13,071, 6,647 refused by both:
 sh5h1_fn_value_static is refused by `klk check` too, so it joins sh5-ratchet.txt's list).
+
+### 47.8 Merged with main 662c841 (SH5b-2)
+
+Merge only. The instance driver calls ownstage `check_one`, whose loans pend through main's
+`pend_group`, so the instances' check now reaches TH's arms as functions' does: the mono form's
+th pends went 14 → 0 (lt1 48 → 94, vb 136 → 104: instances now get further, to later groups).
+sh5.py's merged tables keep both: `BUILT = 'SH5b'`, th, j and va in `KLK_BUILD_GROUPS`, the mono
+passes in `KLK_BUILD_PASSES` and `BUILD_PER_DIAG`. The fail baseline (main's, 1,333 entries) loses
+the same 123 `builds` entries as before (1,210). The ratchet needed no rewrite: refused by both
+9,710 (main's 9,709 and sh5h1_fn_value_static).
+
+Gates: the mono form, whole corpus under the lock, 42,023 jobs, differ 0, UNSOUND 0; the verdict
+form, full, under the lock, exit 0 (diag equal 17,973; the ratchet held); own `--every 5`
+(8,632 jobs) exit 0; fail wrong 0, 0 new; dumps B / C / D 257 / 165 / 146, 0 differ; chunks
+holds; build `--exe --bparts --every 16`: IR differ 0, executables differ 0; fixedpoint `--quick
+--dumps` holds (peak 105,136 / 106,508 KiB, ceiling 112,640); `klc test klk/main.kl` 25 passed;
+the oracle `--coverage-exit` under the lock: exit 0, every form 0 differ, every site reached or
+listed (`klk/ isn't formatted`: only the four fail-probes, as on main).
