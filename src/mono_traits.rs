@@ -1163,12 +1163,12 @@ fn text_of(prog: &Program, span: Span) -> Option<String> {
     text.get(lo - base..hi.checked_sub(*base)?).map(str::to_string)
 }
 
-/// Is `span` in one of klc's library files (by its text)?
+/// Is `span` in one of klc's library files? Its module's flag, not its
+/// text: a library loaded with regions blanked is klc's library too (KF8b).
 fn in_library(prog: &Program, span: Span) -> bool {
     let lo = span.lo as usize;
-    let Some((_, text)) = prog.texts.iter().rev().find(|(b, _)| *b <= lo) else { return false };
-    use crate::driver::{CMP_KL, ITER_KL, NUM_KL, OPS_KL, PRELUDE_KL, SLICE_KL};
-    [PRELUDE_KL, ITER_KL, SLICE_KL, CMP_KL, OPS_KL, NUM_KL].contains(&text.as_str()) || crate::driver::LIBRARY_NAMES.iter().any(|n| crate::driver::library(n).is_some_and(|t| t == *text))
+    let Some(k) = prog.texts.iter().rposition(|(b, _)| *b <= lo) else { return false };
+    prog.texts_lib.get(k).copied().unwrap_or(false)
 }
 
 /// A monomorphization error whose primary span is in klc's library, put at
