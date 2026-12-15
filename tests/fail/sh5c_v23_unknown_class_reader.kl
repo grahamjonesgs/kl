@@ -1,0 +1,25 @@
+// SH5c (plan §48; the built review's MINOR 1, mutant V23): as
+// sh5c_v17_unknown_class_chain without `get2`: `main` reads `get`'s class,
+// which klk doesn't know while `get`'s run pends lt1 (by what `get` does
+// inside), and has no lt1 event of its own. `run_checked` must pend `main`
+// rather than read the class as known and lose klc's refusal.
+
+struct S<'a> { src: str, own: String }
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+impl S {
+    fn get(self) -> str {
+        let t = mk("a", "b");
+        print(t.x);
+        self.own[..]
+    }
+}
+fn main() {
+    let t = format("abc");
+    var s = S { src: t[..], own: format("x") };
+    let v = s.get();
+    s.own = format("y");
+    print(v, "\n");
+}
+
+// error: cannot assign to `s.own` while a read-only view of `s` is in use

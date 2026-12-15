@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	4893
+jobs	tests	4901
 front	guide/06-ownership-and-borrowing_2157.kl --target klausscpu-linux	borrow 213 215 error	sh5-lt1
 front	guide/06-ownership-and-borrowing_2157.kl --target klausscpu-none	borrow 213 215 error	sh5-lt1
 front	guide/06-ownership-and-borrowing_2157.kl --target x86_64-linux	borrow 213 215 error	sh5-lt1
@@ -6601,6 +6601,8 @@ front	tests/fail/lts_fu_uaf_store_child.kl --target x86_64-linux	borrow 433 440 
 front	tests/fail/lts_fu_uaf_store_child.kl --target x86_64-linux	borrow 442 445 error	sh5-lt1p
 front	tests/fail/lts_fu_uaf_store_child.kl --target x86_64-linux	borrow 442 453 error	sh5-lt1p
 front	tests/fail/lts_template_id_free.kl --target x86_64-linux	borrow 471 474 error	sh5-lt1p
+front	tests/fail/sh5c_v17_unknown_class_chain.kl --target x86_64-linux	borrow 876 881 error	sh5-lt1
+front	tests/fail/sh5c_v23_unknown_class_reader.kl --target x86_64-linux	borrow 741 746 error	sh5-lt1
 front	tests/fail/vbh_f8_lend_to_call_short.kl --target x86_64-linux	borrow 321 322 error	sh5-lt1x
 front	tests/fail/vbh_f8_store_short.kl --target x86_64-linux	borrow 312 313 error	sh5-lt1x
 front	tests/fail/viewstructs_heldof_closure.kl --target x86_64-linux	borrow 323 324 error	sh5-lt1
@@ -25806,6 +25808,7 @@ refused	tests/fail/irq_heap.kl --target klausscpu-none
 refused	tests/fail/irq_linux.kl --target klausscpu-linux
 refused	tests/fail/irq_sources.kl --target klausscpu-none
 refused	tests/fail/irq_x86.kl --target x86_64-linux
+refused	tests/fail/kf7_held_class_source.kl --target x86_64-linux
 refused	tests/fail/layout_errors.kl --target x86_64-linux
 refused	tests/fail/lexer_errors.kl --target x86_64-linux
 refused	tests/fail/lexer_escape_utf8.kl --target x86_64-linux
@@ -26477,6 +26480,8 @@ refused	tests/fail/sh5c_k05_made_common_facts.kl --target x86_64-linux
 refused	tests/fail/sh5c_k06_inexact_part_facts.kl --target x86_64-linux
 refused	tests/fail/sh5c_k10_leaf_fact_held_before.kl --target x86_64-linux
 refused	tests/fail/sh5c_k22_closure_readonly_pair.kl --target x86_64-linux
+refused	tests/fail/sh5c_r03_loop_made_origin.kl --target x86_64-linux
+refused	tests/fail/sh5c_v12_phi_origin_class.kl --target x86_64-linux
 refused	tests/fail/sh5f1_f8_swap_never.kl --target x86_64-linux
 refused	tests/fail/sh5h1_fn_value_static.kl --target x86_64-linux
 refused	tests/fail/shared_errors.kl --target x86_64-linux

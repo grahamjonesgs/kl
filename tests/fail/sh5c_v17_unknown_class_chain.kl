@@ -1,0 +1,27 @@
+// SH5c (plan §48; the built review's MINOR 1, mutant V17): a candidate
+// (`get2`) reading a candidate whose class run pends lt1 in klk because of
+// what it does inside (`get`: a two-lifetime result's records, a narrowed
+// part), not because of its signature. `main` reads only `get2` and has no
+// lt1 event of its own, so a klk that read `get2`'s unknown class as known
+// (held copy, ⊤) would lose klc's refusal; `get2`'s class is place.
+
+struct S<'a> { src: str, own: String }
+struct Two<'a, 'b> { x: str<'a>, y: str<'b> }
+fn mk<'a, 'b>(x: str<'a>, y: str<'b>) -> Two<'a, 'b> { Two { x: x, y: y } }
+impl S {
+    fn get(self) -> str {
+        let t = mk("a", "b");
+        print(t.x);
+        self.own[..]
+    }
+    fn get2(self) -> str { self.get() }
+}
+fn main() {
+    let t = format("abc");
+    var s = S { src: t[..], own: format("x") };
+    let v = s.get2();
+    s.own = format("y");
+    print(v, "\n");
+}
+
+// error: cannot assign to `s.own` while a read-only view of `s` is in use

@@ -1,0 +1,26 @@
+// SH5c (plan §48; the built review's MINOR 1, mutant V12): `get`'s returned
+// view `x.t` has an origin whose vid is a phi of two of the held value's
+// parts (`if .. { self.a } else { self.b }`), not the held value's, so
+// `ret_class` must read no part: klc's class is (held copy, no part,
+// inexact). Read as exact at [1] (the mutant), `self.t = self.get()` in a
+// struct holding a writable view `w` would be a store back and be
+// accepted; klc refuses it.
+
+struct In<'a> { s: str, t: str }
+struct S<'a> { a: In, t: str, b: In, n: i64, w: *[dyn]i64 }
+impl S {
+    fn get(self) -> str {
+        let x = if self.n > 0 { self.a } else { self.b };
+        x.t
+    }
+    fn set(var self) { self.t = self.get(); }
+}
+fn main() {
+    let w = format("abc");
+    var v: [dyn]i64 = [];
+    var s = S { a: In { s: w[..], t: w[1..] }, t: w[..], b: In { s: w[..], t: w[2..] }, n: 1, w: &v };
+    s.set();
+    print(s.t, "\n");
+}
+
+// error: can't store this view in `self.t`: through `self`, a `S` may only take views of what it holds
