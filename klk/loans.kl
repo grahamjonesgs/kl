@@ -5,6 +5,13 @@
 //! call's `apart` and `swap`'s; `run`'s choice of the errors to tell (KF5:
 //! an error about no loan carries `NO_LOAN`).
 //!
+//! SH5b-2: milestone TH (plan §31): `State`'s facts (`apart`), the
+//! elements' loans (`eloans`), the taints and `inh`; `th_dead`,
+//! `parts_step`, `fire`; the checks of a tuple literal's views
+//! (`apart_elems`), a closure's captures (`apart_captures`, milestone J),
+//! an element assignment (`apart_elem_assign`) and a store inside a leaf
+//! (`leaf_store`, LT-S).
+//!
 //! The later milestones' parts aren't here: a graph with one of their
 //! events (or data) pends on its group (`pend_group`), and klc's answer
 //! for it isn't compared.
