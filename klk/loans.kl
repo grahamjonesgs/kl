@@ -73,7 +73,7 @@ fn vid_phi(b: i64, v: i64) -> i64 {
 
 /// The block of a `Phi` value, -1 for any other (`At`, `NOVID`, `NO_VAL`).
 fn phi_block(x: i64) -> i64 {
-    if x > NOVID || x == NO_VAL {
+    if x >= NOVID || x == NO_VAL {
         return -1;
     }
     (0 - x - 2) / 16777216
@@ -2408,7 +2408,7 @@ impl Loans {
 
     /// The class and part of the views the function returns (`classify`,
     /// milestone V-b, plan §37.4.3, VB28, VB48), with respect to its view
-    /// parameter `src` (a local, -1 for none) whose target is a view
+    /// parameter `src` (a local: the source, KF7) whose target is a view
     /// struct. No errors are reported; a later group's event met pends
     /// (`pend`).
     pub fn classify(var self, b: *Bd, src: i64) -> graph.ClassRec {
@@ -2462,11 +2462,11 @@ impl Loans {
             return graph.ClassRec { class: graph.HC_COPY, some: false, part: [], exact: false };
         }
         let place = graph.ClassRec { class: graph.HC_PLACE, some: true, part: [], exact: false };
-        // (`held_loans.get(src)`, or with no source the first parameter's,
-        // §48 decision 3.)
+        // (`held_loans.get(src)`: the source's entry, never another
+        // parameter's, KF7, §48 decision 3.)
         var e = -1;
         for j in 0..self.held_loans.len {
-            if e < 0 && (src < 0 || self.held_loans[j].p == src) {
+            if e < 0 && self.held_loans[j].p == src {
                 e = j;
             }
         }

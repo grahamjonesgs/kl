@@ -652,13 +652,12 @@ fn class_run(bd: *Bd, i: i64, cls: *Classes, pr: *String) -> bool {
     }
     var c = top();
     if unk.root < 0 {
-        // (A signature routed by its lifetimes: its source's held loan.)
+        // (The source's held loan, E6/VB28: a candidate has one source;
+        // with no regions too since KF7.)
         var src = -1;
-        if bd.p.regions_of(i).is_some() {
-            let srcs = bd.p.sources_of(i);
-            if srcs.len > 0 {
-                src = bd.p.funcs[i].params[srcs[0]];
-            }
+        let srcs = bd.p.sources_of(i);
+        if srcs.len > 0 {
+            src = bd.p.funcs[i].params[srcs[0]];
         }
         let old8 = bd.p.f8_enter(i);
         var nolive: [dyn]i64 = [];

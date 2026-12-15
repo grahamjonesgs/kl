@@ -6097,7 +6097,9 @@ klk/main.kl) and the `view_items` pass.
    tags give it both.
 3. **A candidate with two held view parameters and no regions:** klc's `ret_class` takes
    `held_loans.values().next()`, a `HashMap`'s first, which is no fixed order. klk takes the
-   first `ParamHeld` of the graph.
+   first `ParamHeld` of the graph. *Superseded by KF7* (§48.4, the built review's MAJOR 1): klc
+   judged such a candidate child or place at random; both now take the source parameter's
+   entry.
 4. **A split view parameter's `ParamHeld` is LT1b-2's too** (`split_loans`, its placeholders
    and records): klk pends it lt1, and the harness tags every `ParamHeld` lt1 as well as vb
    (the event line doesn't tell a split one), as decision 2 does for `Records`.
@@ -6138,9 +6140,81 @@ klk/main.kl) and the `view_items` pass.
   held vid: a returned view's origin is the held value's or none), V16 (no trait-impl edges
   among the candidates: a graph reads a class only for a direct call, so the edges only order
   the worklist), V17 and V23 (an unknown class read as ⊤: every reader of an lt1-pending
-  candidate seen has lt1 events of its own, so it pends anyway).
+  candidate seen has lt1 events of its own, so it pends anyway). *Corrected by the built
+  review* (§48.4, its MINOR 1): only V06 and V16 are equivalent. V12's reason is wrong for a
+  phi: a returned view's origin can be a phi of two of the held value's parts (`let x = if c
+  { self.a } else { self.b }; x.t`), whose vid is the phi's, not the held value's; read as
+  exact, the class gains a part, and a store of the result into a struct holding a writable
+  view becomes a store back that klc refuses (UNSOUND). V17's and V23's reason holds for a
+  two-lifetime candidate, whose readers narrow at the call, but not for a one-lifetime
+  candidate that pends lt1 because of its body (a two-lifetime result's records, a narrowed
+  part inside it): its readers have no lt1 event of their own, and klc's refusal in them
+  would be lost. V23 was already killed by the fail gate
+  (tests/fail/lifetimes_two_s03_bound_routes_both.kl), which the mutant runs didn't use.
 - **The SH5b-2 review's MINOR 1:** its mutants K05, K06, K10 and K22, applied to sh5c, survive
   the sampled forms but each dies at the fail gate by a new tests/fail probe
   (sh5c_k05_made_common_facts, sh5c_k06_inexact_part_facts, sh5c_k10_leaf_fact_held_before,
   sh5c_k22_closure_readonly_pair: klk's stderr differs from klc's under the mutant). NIT 1
   (§46's T15 reason) is corrected; NIT 2 (linear scans) left for later.
+
+### 48.4 The built review and its fixes
+
+The Opus built review (~/.cache/kl-sh5c-review/review.md, of 0fc40db): approve after MAJOR 1;
+BLOCKER 0, MAJOR 1, MINOR 2, NIT 4.
+
+- **MAJOR 1, KF7 (a klc bug, fixed in klc under Graham's rule; OPEN_ITEMS record at the
+  merge).** *klc's held class was nondeterministic.* `held_classes` passed `classify` the source
+  parameter only for a signature routed by its lifetimes (`regions_of(f)` Some); with an
+  elided one, `ret_class` took `held_loans.values().next()`, the first entry of a std `HashMap`
+  (`RandomState`, a new order each process). Every view parameter whose target is a view
+  struct (and every R9 view of a plain view) has an entry, so a free function with one source
+  and a second such parameter was judged held child or place at random: the review's
+  faithB/p/d3a.kl built or was refused from run to run (8 runs: 0 0 0 1 1 1 0 0), and d3b.kl
+  (the parameters swapped) too; klk (decision 3) took the first `ParamHeld`, which matched only
+  one of klc's outcomes (on d3b, the non-source's entry: place).
+  - **The rule chosen: the source parameter's entry, always.** The class is E6's (§38.4.1;
+    VB28, §37.4.3): "the body returns only views of what `p`'s `S` holds", `p` the parameter E2
+    or E5 picks, the one source (`held_candidates` requires `sources_of(f) == [k]`). The caller
+    reads it against that argument's held loans (borrow.rs's `call_result`: `from == [v]`, `h`
+    the held set lent with `v`), so judging it against any other parameter's entry answers a
+    different question; that it could only err towards place (the result's loans aren't in the
+    other's set) made it conservative, not right. A join over all entries would lower a class
+    for loans the caller never reads against, and a refusal on ambiguity would refuse programs
+    E6 defines. With no entry for the source (an F8-static source, LD532), the class is place,
+    as with regions. Deterministic, and never accepts what the source's own judgement refuses.
+  - **The fix** (branch `kf7` from main 82f0907): `held_classes` passes
+    `f.params[sources_of(f)[0]]` unconditionally; `classify`/`ret_class` take the source's local
+    (`usize`, no `Option`) and read `held_loans.get(&src)` only. Tests:
+    tests/run/kf7_held_class_source.kl (d3a's and d3b's `pick` in both orders: held child, so
+    `p.at` may be written while the results live; main's klc refused it in 5 of 12 runs) and
+    tests/fail/kf7_held_class_source.kl (the child still conflicts with a write of what `p`
+    holds).
+  - **klk:** `held_classes` takes the source from `sources_of` with or without regions, and
+    `ret_class` the source's `ParamHeld` only (decision 3 superseded).
+- **MINOR 1 (three "equivalent" survivors were not; tests owed).** The review's probes are now
+  tests (klc refuses each; `klc fmt --check` clean): tests/fail/sh5c_v12_phi_origin_class.kl
+  (V12: the store-back class from a phi origin), sh5c_v17_unknown_class_chain.kl (V17: a
+  reader of a candidate pending lt1 by its body), sh5c_v23_unknown_class_reader.kl (V23, the
+  same read by `run_checked`), sh5c_r03_loop_made_origin.kl (R03: `origin_step`'s per-event
+  Vbf-22 retain, the stale origin an `At`). §48.3's V12/V17/V23 sentences are corrected there.
+  **R15** (the worklist not running callers again) is killed by one corpus program only
+  (probes/f8687653ca5eeeae/rec1.kl, the own form's `classes-klk`): a second program with
+  recursive candidates whose classes need a caller rerun is owed beside it.
+- **MINOR 2 (`flow_case` ungated): tests owed by SH5f.** `flow_case` is ported as a decision
+  (decision 1); its refusals turn into lt1p pends that every gate excuses while lt1p is
+  unbuilt, so the review's R11 (arm (d), a self-flow into a target holding a writable view, not
+  refused) survives every gate, and its probes r11_selfflow.kl/r11_param.kl are refused by an
+  earlier arm. **SH5f owes a refused/accepted test pair for each of `flow_case`'s arms (b)
+  (a parameter root's placeholders outliving the place), (c) (a writable value from inside
+  the target), (d) (a self-flow into a target holding a writable view), (e) (a parameter root
+  outside a plain function) and (f) (a whole self-store of a view struct or owner), and must
+  kill R11 before it unpends lt1p.** Likewise R16 (`view_items` reading an unknown class as
+  known) is redundant with the pending method's own pend.
+- **NITs:** 2 fixed (`phi_block(NOVID)` is -1 now: `x >= NOVID`). 1 recorded: tagging every
+  `ParamHeld`/`Records` lt1 makes the own form blind to an lt1 over-pend at a view-struct
+  parameter (the verdict ratchet and the fail gate catch R24); an exact tag needs the
+  function's `Param` split type from the dump. 3 recorded, not trivial: `struct_part_note`'s help
+  scan takes every byte ≥ 128 as an identifier byte where klc uses Unicode `is_alphanumeric`
+  (exact needs Unicode tables; unreachable, Kl identifiers being ASCII), and klk's `l < 0`
+  guard klc lacks is defensive. 4 recorded: `raw_regions_of` unwraps `inst_regions.get(&k)`
+  (klc's `inst_regions_of` is an Option), the same contract as `regions_of`.

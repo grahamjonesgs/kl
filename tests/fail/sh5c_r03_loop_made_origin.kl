@@ -1,0 +1,27 @@
+// SH5c (plan §48; the built review's MINOR 1, mutant R03: `origin_step`'s
+// Vbf-22 retain): as viewstructs_fix_loop_origin, but the struct is made by
+// one literal in the loop's block (no join), so the stale origin from the
+// last iteration names a value made at that event (`At`), not a phi. The
+// per-event retain drops it, and `ph.s = x` is refused as klc does; with
+// the stale origin kept, `x` would read as a copy of `h.s` and be accepted.
+
+struct H<'a> { a: *[dyn]i64, s: Option<*[dyn]i64> }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    let pa = &v1;
+    let pb = &v2;
+    var x: Option<*[dyn]i64> = None;
+    var i = 0;
+    while i < 2 {
+        var h = H { a: pa, s: Some(pb) };
+        if i == 1 {
+            let ph = &h;
+            ph.s = x;
+        }
+        x = h.s;
+        i += 1;
+    }
+}
+
+// error: can't store `x` in `ph.s`: through `ph`, a `H` may only take views of what it holds
