@@ -5938,3 +5938,87 @@ clang beside a removed worktree). "main's klk" is d175d8a's, built the same way.
   | `stages.py chunks` (shift 4, every 16) | holds: closures_every at 16-expression chunks: bodies given back 50 of 50, chunks gone 34 of 36; build (IR, B parts, executables), fail, test, keepgoing, dumps B/C/D: the same bytes and exits at both sizes. (dumps C and D exit 1 at both sizes, 9 and 2 `own_instances` records: pre-existing, as in §45.4, main's klk prints them too) |
   | `stages.py fail` | 4,639 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
   | `klc test klk/main.kl` | 25 passed |
+
+## 47. SH5h-1: mono's instance checks, early (2026-12-15)
+
+SH5h's mono half, started early (SH5's design §4's "in parallel" note: h's `recursive_views` and
+`Shapes` can start early). Branch `sh5h1` from main 3f3077a; klc is unchanged. Another builder is on
+`sh5b2` (loans' TH half), so loans.kl isn't touched here.
+
+### 47.1 What klc runs after `instantiate` (mono.rs 168–222), and what is ported now
+
+In this order, each later one only where nothing before it refused (`has_errors`):
+
+1. `recursive_views_inst`: lt2u.rs `recursive_views` on the types mono made. recviews.kl (SH5f1)
+   reads `Names`; it gets a `Tys` form and runs in mono too. **Ported.**
+2. `admitted_instances` and `lt2u_admitted`: mono's `reach` list (every instance made or reached,
+   by whom, and whether by an admitted call), LT2's admitted set and LT2u's (G1's seeds, the reach
+   fixpoint), and `own_ids`, the checked ones. No loans. **Ported** (the design gave the first to
+   SH5e; decision 1).
+3. `backstop` and `unaccounted` (LT2's refusals of a plain view given to a template outside the
+   audited set, and to an instance no route accounts for). No loans. **Ported** (decision 1).
+4. `check_instances` (lt2u.rs 1028–1125), on `own_ids`, after their regions (`inst_regions`, G3)
+   and `own_instances`:
+   - G4's marks; `Shapes` (G2a's `formable` on every local and node, G2e's views of views, G2b's
+     device kinds, the closures' LD615/LD619, G6′'s function values, LT2w's `iter_mut()`);
+     LD636 (an instance reached from klc's library may store only through a lone `var self`);
+     G8's arm 2 (`set_call`: a call into LT2's set replays its admission, else refused; admitted
+     calls get fresh call ids above `last_call_id`). None reads a loan. **Ported.**
+   - Then own.rs's run and borrow.rs's `check_funcs` on the instances (G2c, G2d). These are SH5a2's
+     ported passes (holders.kl `own_run`, ownstage.kl `check_with`), run on the instances with the
+     same pends as run_checked's (below). **Ported as a driver; what reads loans' later groups pends.**
+5. `mixed_inst` (V-a's `mixed_in` on the instances): ported at SH5b-1, but run before 1–4; it moves
+   after them, guarded as klc's.
+
+What waits for SH5h proper: `klk check` running mono at all (it stops at hook B; until then the
+views and verdict forms keep these passes pending on lt2u, as now), trust mode's end, and every
+instance check that pends below.
+
+### 47.2 The instance check's pends (R5's list for this step)
+
+An instance is checked as a function is in run_checked. These are pend points, never assumed
+away:
+- own.rs's run on an instance returns a group (lt2x's `active_basic`): `klk stage mono` stops the pass
+  there (whether klc's borrow check runs isn't known) and prints
+  `pending-pass check_instances sh5-G`; `klk build --trust` runs on, as run_checked does.
+- an instance's graph pends (the builder), reads a held class (`class_read`, vb), or its loans pend
+  on a group (`pend_group`, the loans' pends): `pending-item F<id> sh5-G`, its builder's and moves'
+  errors kept (they come first in klc's list).
+- program-wide, for the borrow part: klc seeds the instances' check with the last whole-program
+  check's xpart and flowing sets (borrow.rs `check_funcs`). Those are non-empty only where some
+  graph has a `HeldWrite` (xpart) or a `Flow` (flowing), each of which pends. So the borrow part
+  pends whole on lt1x where any function's graph in the program has a `HeldWrite`, else on lt1p
+  where one has a `Flow`, and on lt1p in any program with an F8 view (`p.f8`; own.rs's F9 and the
+  builder's `with_f8`).
+
+`klk stage mono`'s diagnostics are then: every pass before `check_instances` whole; the instance
+check's diagnostics, which must be in klc's range (in order) but may be fewer where it pends; and,
+where klc's range has no error, everything after it, as klc's.
+
+### 47.3 The harness
+
+- **The mono form, unmasked** (stages.py `mono`): `mask_sh5` is gone. `own_instances`,
+  `inst_regions`' count, `admitted`, `last_call_id` and the fresh call ids are compared. klc's D dump
+  is taken with `--sh5` (its section left out of the comparison) for its pass ranges. Every
+  diagnostic in `mono`, `recursive_views_inst`, `backstop`, `unaccounted`, `check_instances` and
+  `mixed_inst`, and `late`'s that mono.kl runs, is klk's to give. A klc error klk neither gives nor pends
+  is UNSOUND (exit 4). A pend must name an unbuilt group (the ratchet). `--probes N` also runs the
+  probe corpus (every Nth probe).
+- **`klk stage mono`** runs `fill_call_regions` again on the C dump's program (the regions aren't in the dump; their count
+  is, and must agree), so the instances' graphs have the admitted calls' regions.
+- **`klk build --dump-at C|D`** prints `inst_regions`' count (it printed 0): the 9 and 2
+  `own_instances` differences of §45.4 were this, and `own_instances` never being computed.
+- sh5.py: `backstop` and `unaccounted` (and mono.rs:backstop's site) move from lt2 to lt2u
+  (decision 1).
+
+### 47.4 Decisions (Claude's, for Graham to review)
+
+1. **SH5e's mono half moves here** (the coordinator's call, 2026-12-15): `reach`,
+   `admitted_instances`, `lt2u_admitted`, `backstop` and `unaccounted`. `own_instances` needs the
+   first three. The other two sit between `recursive_views_inst` and `check_instances`, and
+   `check_instances` runs only if they refuse nothing. Without them the mono form couldn't be
+   unmasked soundly. SH5e is left with R9's closures only.
+2. **The instances' borrow check pends program-wide** on a `HeldWrite` or `Flow` in any graph, or an
+   F8 program, rather than reading klc's whole-program xpart and flowing sets: klk has neither
+   until SH5d and SH5f, and the over-approximation pends only.
+3. **`klk check` still stops at hook B.** Running mono in it is SH5h proper.
