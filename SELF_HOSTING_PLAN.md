@@ -7244,3 +7244,95 @@ SH5e (§53.5, §54.5); SH5h-3 removes `--trust` and E2 and runs the fresh final 
 2. `klk check` runs to hook D, not through lowering, and prints klc's warnings on exit 0.
 3. Mono's passes pend on the upstream pend's reason where mono isn't reached (not `not-run`),
    so the verdict form judges them like the other passes.
+
+### 55.5 As built
+
+- **Kl** (+318/−96 net of moves): instcheck.kl +113/−60 (`Seed.flowing` the set, `seed_of`
+  reads klc's `flowing [2, 5]`; `own_borrow` keeps `FnRun`s and drops' plans, seeds the flowing
+  set with LD522's instances, runs pass 2 with it and SH5f-2's `flow_passes`; the f8, flowing-seed
+  and found-to-flow pends gone, R2 for flows as the trust-path hook); mono.kl +24/−5 (`marks`,
+  the instance check's `ckitems`/`ckpend` in `MonoOut`); ownstage.kl (`flow_passes` `pub`);
+  pipeline.kl +180/−30 (`check_cmd` to hook D, `mono_pass`, `MONO_PASSES`, `Why.say_as`,
+  `SH5_PASS_PENDS` gone; `klk build` seeds the flowing set; `lib_texts`).
+- **Found on the way** (the verdict form, once `klk check` ran mono): probe d3 (E's `collect`
+  refusal in `collect_result`, lib/iter.kl loaded with J's regions blanked): klc's
+  `in_library` compares the loaded text with its embedded files, so a blanked library isn't
+  klc's library and the error stays at the library's line; klk build and klk check told it by
+  the module's `builtin` flag and moved it to the program's call. `lib_texts` tells it as klc
+  (as hirio.kl `load_texts` already did for `klk stage mono`); tests/fail/sh5h2_collect_blanked_library.kl.
+  (klc's behaviour is itself questionable, 55.6.)
+- **Harness:** sh5.py +19/−9, stages.py +3/−4 (55.3).
+
+### 55.6 A klc question (KF candidate)
+
+mono_traits.rs `in_library` tells klc's library by comparing the loaded text with the embedded
+files. When a library is loaded with regions blanked (`jlib::blank` for J/E/V, KLC_NO_J_LIBS) or
+the prelude is cut (KLC_NO_I_LIBS), the text differs, the file isn't "library", and
+`at_program_call` leaves a monomorphization error at the library's line instead of moving it to
+the program's call (probe d3: the second `collect` error stays at lib/iter.kl:567:16). Probably
+unintended (the rule is about where the error is reported, not about which regions loaded), but
+klk now follows klc exactly; if it is fixed in klc (a `lib` flag per text, from the module's
+built-in origin), `lib_texts` becomes the `builtin` flag again and the tests/fail probe's
+expectation changes. Reported, not fixed here.
+
+### 55.7 Mutants (~/.cache/kl-sh5h2-tmp/mut: mutants.py, build.sh, gate2.sh)
+
+Each a build of klk from the branch with one change, judged by the mono form on the 425 corpus
+files whose klc mono dump has an instance check, a flowing seed or a mono-pass diagnostic (1,094
+jobs, no seeds), the verdict form on 6,507 keys (the repo's jobs and the probes the mono form
+reaches; `SH5_KEYS`), or `stages.py fail`. The head: mono ok 1,094, differ 0; verdict 0 UNSOUND,
+diag equal 4,782 (its 332 harness failures are the ratchet's "now refused by both: list it",
+before `--write-floors`; a mutant is killed by anything else).
+
+| id | change | killed by |
+|---|---|---|
+| H01 | own_borrow: the seed without LD522's instances of flowing templates | survives (a) |
+| H02 | own_borrow: pass 2 without the flowing set | survives (a) |
+| H03 | own_borrow: no flow passes on the instances | survives (a) |
+| H04 | own_borrow: pass 1's flows not recorded | survives (a) |
+| H05 | own_borrow: the flow passes without the xpart set | survives (a) |
+| H06 | seed_of: the flowing ids not read | survives (a); its parse by the unit test |
+| H07 | klk build: the instance check seeded with no flowing set | survives (a) |
+| H08 | klk check: the instance check seeded with no flowing set | survives (a) |
+| H09 | klk check: the handlers' rules not run | verdict: UNSOUND 138 (autodrop_handlers, dyn_handlers, ...) |
+| H10 | klk check: mono run on a program with errors | verdict: 39 extras (later passes' errors klc never reaches) |
+| H11 | klk check: the instance check's whole pend ignored | survives (b) |
+| H12 | klk check: every mono diagnostic keyed `mono` | verdict: UNSOUND 304 (keys) |
+| H13 | klk check: the drops' plans not applied before mono | verdict: UNSOUND 73 |
+| H14 | klk check: no text told as klc's library's | verdict: UNSOUND 20 (collect_*_mono_fail) |
+| H15 | klk check: mono's diagnostics dropped | verdict: UNSOUND 610 |
+| H16 | klk check: mono run where something before hook C pends | survives (b) |
+| H17 | klk check: `late` keyed as `mixed_inst` | verdict: UNSOUND 86 (keys) |
+| H18 | lib_texts: a library told by its `builtin` flag alone | verdict (d3) and `stages.py fail` (sh5h2_collect_blanked_library) |
+
+(a) The instance flow passes. On the corpus no klc refusal depends on them: an instance flows
+only through its template (LD522) or a flowing seed, and the template-level checks (SH5f) refuse
+every non-generic flow first; where a type argument makes the instance differ, LT2u's G6′
+(Shapes) and the trait-impl rules refuse before `check_funcs` (probes g1–g8, f3, f6 in
+~/.cache/kl-sh5h2-tmp/p: none found where klc's refusal comes from the instance's flow passes).
+The base klk pended lt1p in 42 of these 1,094 jobs (14 programs, all klc-accepted); the head
+checks them all and agrees, so the passes run and accept as klc's do. No survivor lets `klk check`
+accept or `klk build --trust` build a klc refusal found anywhere; no killing probe exists to add.
+(b) Equivalent once nothing pends: with every check built (`BUILT = 'SH5h'`), the guard's
+condition is always false on the corpus (verdict: no `sh5-` pend anywhere).
+
+### 55.8 Gates (head 016bd0f + the floors 98f742d; klk built from it by the branch's klc; the forms with `--klc`; own, graph, views, verdict, mono and the oracle one after another under `~/.cache/kl-oracle-full.lock`)
+
+| gate | result |
+|---|---|
+| `sh5.py own`, whole corpus | exit 0; fn-diags equal 2,532,522, own-diags 2,519,734, classes 47,092, final xpart 38,179; nothing pending, 0 differ |
+| `sh5.py own --only cfg` (the graph form) | exit 0; graphs equal 2,532,522, classes 47,092, final xpart 38,179, inst-regions 873 |
+| `sh5.py views`, whole corpus | exit 0; every pass equal (callonly, expansion, ... 43,158; contexts 38,737; f8walk, r9_walk, lt_leaves 38,675), nothing pending |
+| `sh5.py verdict --write-floors`, then a confirming run | 0 UNSOUND; **nothing pends** (lt2u 234 and sh3 489 → 0, front end 0); refused by both 25,009 → **25,351 = every klc refusal** (the 342 that pended, the new probe); equal-accept 17,856 (floor raised from 0); diag equal 60,855; 1 text-differ (z50, KNOWN); the confirming run exit 0 |
+| `stages.py mono --probes 1` | 42,081 jobs: ok 17,419, differ 0, UNSOUND 0; **no pend** (lt1p 27 → 0) |
+| `oracle.sh --coverage-exit` | exit 0: tokens 8,456, ast 22,734, modules and merged 5,746, sigs and hir 9,268 equal, 0 differ (the AST printer's known chains); hir items 986,467 functions the same; message sites 0 missing. "klk/ isn't formatted" is klk/tools/fail-probes' only, as on main |
+| `stages.py fail` | 4,786 jobs (the new probe's 3), wrong 0, the same 4,782; baseline (4) 0 new, 0 no longer seen |
+| `stages.py build --exe --bparts --every 16` | 323 jobs: IR byte-identical 222, differ 0, B parts 0; executables 219, differ 0; klc refuses: both 98 (the sample shifted by one file: the new probe) |
+| test; keepgoing; fixedpoint-selftest; chunks | 52 the same; 7 runs, 0 wrong; 6 cases, 0 wrong; holds |
+| `fixedpoint.sh --quick --dumps` | holds; s2 identical at both targets; dumps B/C/D identical; peak 108,588 KiB (x86_64-linux), 109,580 (klausscpu-linux), ceiling 120,832 |
+| `klc test klk/main.kl` | 27 passed |
+| `klk check klk/main.kl` | exit 0 at x86_64-linux (2.96 s, 105,544 KiB) and klausscpu-linux (2.55 s, 107,868 KiB), no diagnostics, as klc; `--diag-keys`: `verdict accept`, the only pending line `pending-pass debug not-run` (lowering's debug pass, not a check: 55.2) |
+
+**Pends left: none.** lt2u (own.rs's run, now run by `klk check` through mono), lt1p (the
+instance flow passes) and sh3 (`klk check` past hook B) are gone from every form. SH5h-3 removes
+`--trust`/E2 and runs the fresh final verification.
