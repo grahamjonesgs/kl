@@ -1083,11 +1083,7 @@ pub fn check_cmd(args: []const str) {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
     }
     // (Which source texts are klc's library's, as `klk build` tells them.)
-    var texts_lib: [dyn]bool = [];
-    for f in csrc.files.iter() {
-        let mi = ck.g.mods.at(f.base);
-        texts_lib.push(mi > 0 && mi < ck.g.mods.list.len && ck.g.mods.list[mi].builtin);
-    }
+    let texts_lib = lib_texts(&csrc, &ck.g, lib);
     var post: [4]i64 = [ds.list.len, ds.list.len, ds.list.len, ds.list.len];
     // (The walks' diagnostics' ends.)
     var walks: [2]i64 = [ds.list.len, ds.list.len];
@@ -1588,6 +1584,31 @@ fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, r
     o
 }
 
+/// Which source texts are klc's library's (mono_traits.rs `in_library`,
+/// for `at_program_call`): klc compares the text it loaded with its
+/// embedded library files, so a built-in module counts only where its text
+/// is its library file's own. A library loaded with J's or E's regions
+/// blanked (`jlib.blank`) isn't, nor a prelude cut short for
+/// KLC_NO_I_LIBS: a monomorphization error in it stays at the library's
+/// line, as klc's does (hirio.kl `load_texts` tells it so for `klk stage
+/// mono`; SH5h-2: probe d3, `collect_result` in a blanked lib/iter.kl).
+fn lib_texts(csrc: *const Source, g: *const names.Names, lib: Option<str>) -> [dyn]bool {
+    let libdir = format(lib.unwrap_or("lib"));
+    var out: [dyn]bool = [];
+    for f in csrc.files.iter() {
+        let mi = g.mods.at(f.base);
+        var x = mi > 0 && mi < g.mods.list.len && g.mods.list[mi].builtin;
+        if x && f.path.len > 4 && f.path[..4] == "lib/" {
+            x = match os.read_file(paths.join(libdir[..], f.path[4..])[..]) {
+                Ok(t) => t == f.text,
+                Err(_) => false,
+            };
+        }
+        out.push(x);
+    }
+    out
+}
+
 /// A pass's diagnostics' range.
 struct Range2 {
     a: i64,
@@ -1854,15 +1875,8 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     }
     // (The AST went in `front`, before the passes after the checker.)
     // Which source texts are klc's library's (mono_traits.rs
-    // `in_library`, for `at_program_call`). klc compares a text with its
-    // embedded library files; the modules' `builtin` flag agrees for every
-    // library file, and it only moves a span (the SH5b-1 built review's
-    // NIT 5).
-    var texts_lib: [dyn]bool = [];
-    for f in csrc.files.iter() {
-        let mi = ck.g.mods.at(f.base);
-        texts_lib.push(mi > 0 && mi < ck.g.mods.list.len && ck.g.mods.list[mi].builtin);
-    }
+    // `in_library`, for `at_program_call`).
+    let texts_lib = lib_texts(&csrc, &ck.g, lib);
     let ckd_skipped = ckd.skipped;
     let b = bridge(ck, &why, trust);
     var p = b.prog;
