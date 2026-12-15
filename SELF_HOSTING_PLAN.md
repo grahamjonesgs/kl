@@ -6354,8 +6354,8 @@ f8walk sh5-lt1p` (where the front end left the program incomplete).
 | `klc test klk/main.kl` | 25 passed |
 | `fixedpoint.sh --quick --dumps` | holds, dumps B/C/D identical; peak 108,012 KiB (x86_64-linux), 107,796 (klausscpu-linux); ceiling 112,640 |
 
-Mutants (25): killed by the forms 17 (C01–C04, F01–F04, F06–F09, F11–F16, F18, F19:
-UNSOUND or a differ), by tests/fail probes R11 (sh5f2_r11), C02, C04 and F17 (sh5f2_f17).
+Mutants (25): killed by the forms 20 (C01–C04, F01–F04, F06–F09, F11–F16, F18, F19:
+UNSOUND or a differ), by tests/fail probes R11 (sh5f2_r11) and F17 (sh5f2_f17), 22 in all (C02, C04 also by probes).
 Survive: F05 (no `merge` after a flow: the flow's join already carries the call's loans in every
 probe tried), F10 (U's records not forgotten: no probe found) and F20 (the unknown-root refusal
 off: klc's own comment says no program reaches it).
