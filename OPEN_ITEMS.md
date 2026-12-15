@@ -4056,6 +4056,13 @@ verdict is the same, only the text of a note changed.
   - **decided by Claude, for Graham** (§44.3: decisions 1–7): own.rs's 8 heads regrouped to base by condition; `mixed_inst`/`recursive_views_inst` pend lt2u; R9 closure structs; KLK_BUILD_PASSES exception per diagnostic; NIT 8 (build excused by check's whole-pass pends; backstopped by the own form) open;
   - klk/main.kl's peak 120.3 / 121.0 MiB (source growth; SHM1 in flight).
 
+- **SHM1 merged 2026-12-15: klk's memory on its own source** (main fast-forwarded to shm1 0b34ed4; SELF_HOSTING_PLAN §45): klk's peak compiling klk/main.kl **~121 → ~100 MiB** at both targets, outputs byte-identical, no time cost. The AST's expressions in 4 MiB chunks, each function body released once checked, a chunk's pages given back with `madvise` (whole pages strictly inside, so never the allocator's or another object's); a released body read panics; the rest of the AST dropped in `front` (every command; later passes read the HIR or marks taken before the drop); the globals' IR to the spill file:
+  - **the review** (~/.cache/kl-shm1-review/review.md): approve, 0 BLOCKER, 0 MAJOR, 2 MINOR (only klk/main.kl ever dropped a chunk; document the AST drop), 3 NIT; 928 padded-probe runs and 3,256 runs of a 16-expression-chunk klk identical; madvise rounding safe on glibc and the board's musl (64 KiB pages, MADV_DONTNEED 4);
+  - **new standing gates:** `stages.py chunks` (hidden `KLK_EXPR_SHIFT`, every form the same at 16-expression chunks); fixedpoint.sh's **peak ratchet** (stage 2 ≤ klk/tools/peak-ceiling.txt, 110 MiB, and chunks must be given back);
+  - **the gates:** full oracle 0 differ; fixedpoint `--quick --dumps` and `--checked` hold (leak check 0); build sample identical; fail 0 wrong; own/verdict samples UNSOUND 0;
+  - **not done:** the board stage-3 run (the agent's board command was refused by the permission check; waits for Graham);
+  - **decided by Claude, for Graham** (§45.5): no checker code may read a checked function's AST body; the `madvise` C call; glibc's mmap threshold left alone (13 MB on the PC; `mallopt` absent on musl); further levers not taken (other arenas ~9 MiB, HIR `Expr` 80 → 64 bytes ~6 MiB, source text 6.3 MiB).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
