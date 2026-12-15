@@ -6008,3 +6008,42 @@ own form) and va (366: `Captures`, J's `apart_captures`).
   with `src` at the same event), T15 (th_dead's kill: klc's own doc, "the facts at a block's end
   are as before"; within a block a dead variable's facts are never read), T16 (children's
   incomplete family: `State::eloans` never holds one, klc's debug_assert).
+- **A V-a fix the new records found:** viewparams.kl and callonly.kl read a type's parameters with
+  `types.params_in` (types.rs's, through a dyn pointer's trait arguments), where klc's
+  viewparams.rs and callonly.rs use generic.rs's `params_of` (not through them; klk's
+  `expand.params_of`). In `fn feed<T>(s: *dyn Sink<T>, x: T)` klk gave T's V-a reason as "its
+  parameter type `*dyn Sink<T>` holds `T` in another type", klc the body's use (probe c10.kl,
+  the one `view_verdicts` record that differed). Five call sites changed.
+- **Gates** (head after main 3f3077a merged; klk built with klc-sh2d3-56a5acc; the forms over the
+  whole corpus under the lock):
+  - own form: 43,143 jobs; fn-diags equal 2,372,784, own-diags equal 2,515,315, pre-diags
+    108,515 and nocls-diags 124,866 equal; pending only vb 117,460, lt1 35,834, lt1p 956, lt1x
+    522, lt2w 620, lt2x 198 (fn-diags), lt2x 6 (own-diags); 0 differ, 0 UNSOUND, 0 failures. (At
+    sh5a2: th 95,843 and va 366 pending.) Run with the klk before the V-a fix below, which
+    doesn't reach this form (it starts from klc's B dump); `--every 20` with the fixed klk: the
+    same, 0 differ.
+  - verdict form: diag equal 17,972, 0 UNSOUND, 0 failures; text-differ 1 (sh5-known.txt's) and
+    49 in a pass pending whole (decision 4). `--write-floors`: refused by both 6,646 → 9,709
+    (+3,063); front-end pends listed 47,005 → 42,054.
+  - views form: every pass equal, `records-a` equal 43,091, `verdicts call_only|result_only` and
+    `view_verdicts` equal 38,608 (4,483 klc doesn't reach B), lt_leaves and t_outlives equal;
+    pending only f8walk lt1p and r9_walk lt2 (4,483, klk refuses before B); 0 failures.
+  - `stages.py fail`: 4,639 jobs, the same 3,306, wrong 0; the baseline rewritten 1,825 → 1,333
+    (504 `builds` gone: klk refuses as klc does; 21 stderr entries gone; 33 new stderr entries,
+    programs klk now refuses with fewer of klc's errors, the rest in functions pending vb or lt1
+    (those looked at: tuplehole_review, tuplehole_families, tuplehole_literal,
+    closures_capture_aliases) or LT1+'s notes in a pass pending whole (lt1p_s02)); after the
+    merge 0 new, 0 gone.
+  - `build --exe --bparts --every 16`: 222 IR identical, 0 differ, B parts 0 differ, 219
+    executables identical; `test` 52 the same; `keepgoing` 7 runs, 0 wrong;
+    `fixedpoint-selftest` 6 cases, 0 wrong; `chunks` holds (its `dumps --at C|D` fail alike at
+    both sizes, 9 and 2 `own_instances` records, as with sh5a2's klk: SH5h's).
+  - `fixedpoint.sh --quick --dumps`: holds; s2 identical at both targets, dumps B, C, D
+    identical; the peak ratchet: s2 102,604 KiB (x86_64-linux), 104,812 KiB (klausscpu-linux),
+    ceiling 112,640. `klc test klk/main.kl`: 25 passed.
+  - full oracle `--coverage-exit` under the lock: exit 0; sigs and hir 9,106 inputs equal; hir
+    966,607 functions the same, 0 differ, 0 pending; every message site covered. (Its "klk/ isn't
+    formatted" is main's: check.kl from SHM1, and two fail-probes that don't parse.)
+  - klk on klk/main.kl (`build --trust --emit-ll`): 103,592 KiB peak, 2.3 s (x86_64-linux);
+    105,316 KiB (klausscpu-linux).
+- **Left for later:** main's klk/check.kl isn't `klc fmt`-clean (SHM1's; not touched here).
