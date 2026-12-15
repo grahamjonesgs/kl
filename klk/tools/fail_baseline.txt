@@ -501,12 +501,6 @@ builds tests/fail/lt1pc_br_r08_f8_result_free.kl|--target x86_64-linux  # `t` is
 builds tests/fail/lt1pc_c7_b2_swap_tuple_whole.kl|--target klausscpu-linux  # `t` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt1pc_c7_b2_swap_tuple_whole.kl|--target klausscpu-none  # `t` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt1pc_c7_b2_swap_tuple_whole.kl|--target x86_64-linux  # `t` is dropped here, at the end of its block, while a view of it is in use
-builds tests/fail/lt2_c04_one_no_free.kl|--target klausscpu-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2_c04_one_no_free.kl|--target klausscpu-none  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2_c04_one_no_free.kl|--target x86_64-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2_c05_put_static.kl|--target klausscpu-linux  # can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2_c05_put_static.kl|--target klausscpu-none  # can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2_c05_put_static.kl|--target x86_64-linux  # can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
 builds tests/fail/lt2_c13_copied_viewstruct_drop_owner.kl|--target klausscpu-linux  # cannot move `rs` while a read-only view of `rs[..]` is in use
 builds tests/fail/lt2_c13_copied_viewstruct_drop_owner.kl|--target klausscpu-none  # cannot move `rs` while a read-only view of `rs[..]` is in use
 builds tests/fail/lt2_c13_copied_viewstruct_drop_owner.kl|--target x86_64-linux  # cannot move `rs` while a read-only view of `rs[..]` is in use
@@ -531,9 +525,6 @@ builds tests/fail/lt2_s08_generic_field_stored_static.kl|--target x86_64-linux  
 builds tests/fail/lt2_s09_generic_enum_payload_static.kl|--target klausscpu-linux  # [SH5: a check not ported] `s` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2_s09_generic_enum_payload_static.kl|--target klausscpu-none  # [SH5: a check not ported] `s` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2_s09_generic_enum_payload_static.kl|--target x86_64-linux  # [SH5: a check not ported] `s` is dropped here, at the end of its block, while a view of it is in use
-builds tests/fail/lt2_s10_store_effect.kl|--target klausscpu-linux  # can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2_s10_store_effect.kl|--target klausscpu-none  # can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2_s10_store_effect.kl|--target x86_64-linux  # can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
 builds tests/fail/lt2_s13_iter_then_push.kl|--target klausscpu-linux  # cannot append to `v` while a read-only view of `v[..]` is in use
 builds tests/fail/lt2_s13_iter_then_push.kl|--target klausscpu-none  # cannot append to `v` while a read-only view of `v[..]` is in use
 builds tests/fail/lt2_s13_iter_then_push.kl|--target x86_64-linux  # cannot append to `v` while a read-only view of `v[..]` is in use
@@ -555,18 +546,9 @@ builds tests/fail/lt2_s20_drop_glue.kl|--target x86_64-linux  # cannot move `s` 
 builds tests/fail/lt2_s20b_generic_drop_type.kl|--target klausscpu-linux  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2_s20b_generic_drop_type.kl|--target klausscpu-none  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2_s20b_generic_drop_type.kl|--target x86_64-linux  # cannot move `s` while a read-only view of `s[..]` is in use
-builds tests/fail/lt2_s21_hidden_owner_free.kl|--target klausscpu-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2_s21_hidden_owner_free.kl|--target klausscpu-none  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2_s21_hidden_owner_free.kl|--target x86_64-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2_s22_hidden_struct_free.kl|--target klausscpu-linux  # `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static
-builds tests/fail/lt2_s22_hidden_struct_free.kl|--target klausscpu-none  # `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static
-builds tests/fail/lt2_s22_hidden_struct_free.kl|--target x86_64-linux  # `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static
 builds tests/fail/lt2_s23_args_apart.kl|--target klausscpu-linux  # this call gets two views of `n`, and may write through one of them
 builds tests/fail/lt2_s23_args_apart.kl|--target klausscpu-none  # this call gets two views of `n`, and may write through one of them
 builds tests/fail/lt2_s23_args_apart.kl|--target x86_64-linux  # this call gets two views of `n`, and may write through one of them
-builds tests/fail/lt2_s25_raw_sink.kl|--target klausscpu-linux  # a raw pointer can't point to what holds a view (Rec)
-builds tests/fail/lt2_s25_raw_sink.kl|--target klausscpu-none  # a raw pointer can't point to what holds a view (Rec)
-builds tests/fail/lt2_s25_raw_sink.kl|--target x86_64-linux  # a raw pointer can't point to what holds a view (Rec)
 builds tests/fail/lt2_s34_copied_viewstruct.kl|--target klausscpu-linux  # cannot assign to `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2_s34_copied_viewstruct.kl|--target klausscpu-none  # cannot assign to `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2_s34_copied_viewstruct.kl|--target x86_64-linux  # cannot assign to `t` while a read-only view of `t[..]` is in use
@@ -576,39 +558,15 @@ builds tests/fail/lt2_s35_ord_max_outlives_text.kl|--target x86_64-linux  # [SH5
 builds tests/fail/lt2u_a01_set_call_in_instance.kl|--target klausscpu-linux  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a01_set_call_in_instance.kl|--target klausscpu-none  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a01_set_call_in_instance.kl|--target x86_64-linux  # cannot move `t` while a read-only view of `t[..]` is in use
-builds tests/fail/lt2u_a01b_set_next_in_for.kl|--target klausscpu-linux  # can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `x`), which may not live as lon
-builds tests/fail/lt2u_a01b_set_next_in_for.kl|--target klausscpu-none  # can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `x`), which may not live as lon
-builds tests/fail/lt2u_a01b_set_next_in_for.kl|--target x86_64-linux  # can't store this str in a [dyn]str array: it views the str an Option<str> holds (through `x`), which may not live as lon
-builds tests/fail/lt2u_a02_inner_id_static.kl|--target klausscpu-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_a02_inner_id_static.kl|--target klausscpu-none  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_a02_inner_id_static.kl|--target x86_64-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
 builds tests/fail/lt2u_a03_inner_id_borrow.kl|--target klausscpu-linux  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a03_inner_id_borrow.kl|--target klausscpu-none  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a03_inner_id_borrow.kl|--target x86_64-linux  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a04_class_split_generic_method.kl|--target klausscpu-linux  # `Words.from_any` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `Words
 builds tests/fail/lt2u_a04_class_split_generic_method.kl|--target klausscpu-none  # `Words.from_any` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `Words
 builds tests/fail/lt2u_a04_class_split_generic_method.kl|--target x86_64-linux  # `Words.from_any` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `Words
-builds tests/fail/lt2u_a05_closure_returns_view.kl|--target klausscpu-linux  # a closure can't return a view in Kl yet (plan §38.37, LD615)
-builds tests/fail/lt2u_a05_closure_returns_view.kl|--target klausscpu-none  # a closure can't return a view in Kl yet (plan §38.37, LD615)
-builds tests/fail/lt2u_a05_closure_returns_view.kl|--target x86_64-linux  # a closure can't return a view in Kl yet (plan §38.37, LD615)
-builds tests/fail/lt2u_a06_static_bound_inner.kl|--target klausscpu-linux  # can't store this str in `keep`'s `'static` parameter `x`: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2u_a06_static_bound_inner.kl|--target klausscpu-none  # can't store this str in `keep`'s `'static` parameter `x`: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2u_a06_static_bound_inner.kl|--target x86_64-linux  # can't store this str in `keep`'s `'static` parameter `x`: it views `x`, a parameter's text, which may not live as long
-builds tests/fail/lt2u_a06b_static_bound_fnvalue.kl|--target klausscpu-linux  # a function type in a template given a plain view can't take or return a view (fn(*[dyn]str, str))
-builds tests/fail/lt2u_a06b_static_bound_fnvalue.kl|--target klausscpu-none  # a function type in a template given a plain view can't take or return a view (fn(*[dyn]str, str))
-builds tests/fail/lt2u_a06b_static_bound_fnvalue.kl|--target x86_64-linux  # a function type in a template given a plain view can't take or return a view (fn(*[dyn]str, str))
-builds tests/fail/lt2u_a09_box_str.kl|--target klausscpu-linux  # a `box` can't keep a `str`: it is or holds a view (plan §38.37, dyn_.rs's gate)
-builds tests/fail/lt2u_a09_box_str.kl|--target klausscpu-none  # a `box` can't keep a `str`: it is or holds a view (plan §38.37, dyn_.rs's gate)
-builds tests/fail/lt2u_a09_box_str.kl|--target x86_64-linux  # a `box` can't keep a `str`: it is or holds a view (plan §38.37, dyn_.rs's gate)
 builds tests/fail/lt2u_a10_lifetime_and_param.kl|--target klausscpu-linux  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a10_lifetime_and_param.kl|--target klausscpu-none  # cannot move `t` while a read-only view of `t[..]` is in use
 builds tests/fail/lt2u_a10_lifetime_and_param.kl|--target x86_64-linux  # cannot move `t` while a read-only view of `t[..]` is in use
-builds tests/fail/lt2u_b01_core01_tuple_owner_static_in.kl|--target klausscpu-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b01_core01_tuple_owner_static_in.kl|--target klausscpu-none  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b01_core01_tuple_owner_static_in.kl|--target x86_64-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b02_core02_projection_storage.kl|--target klausscpu-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b02_core02_projection_storage.kl|--target klausscpu-none  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b02_core02_projection_storage.kl|--target x86_64-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
 builds tests/fail/lt2u_b04_core04_ctor_from_other_param.kl|--target klausscpu-linux  # `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
 builds tests/fail/lt2u_b04_core04_ctor_from_other_param.kl|--target klausscpu-none  # `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
 builds tests/fail/lt2u_b04_core04_ctor_from_other_param.kl|--target x86_64-linux  # `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
@@ -621,15 +579,6 @@ builds tests/fail/lt2u_b06_core06_out_param_store.kl|--target x86_64-linux  # ca
 builds tests/fail/lt2u_b07_core07_view_instance_drop.kl|--target klausscpu-linux  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_b07_core07_view_instance_drop.kl|--target klausscpu-none  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_b07_core07_view_instance_drop.kl|--target x86_64-linux  # cannot move `s` while a read-only view of `s[..]` is in use
-builds tests/fail/lt2u_b08_core08_box_dyn_of_owner.kl|--target klausscpu-linux  # `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static
-builds tests/fail/lt2u_b08_core08_box_dyn_of_owner.kl|--target klausscpu-none  # `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static
-builds tests/fail/lt2u_b08_core08_box_dyn_of_owner.kl|--target x86_64-linux  # `v` may hold views, and it is used here in a way klc can't follow yet: it holds strs that aren't static
-builds tests/fail/lt2u_b09_core09_fn_value_instance.kl|--target klausscpu-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b09_core09_fn_value_instance.kl|--target klausscpu-none  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b09_core09_fn_value_instance.kl|--target x86_64-linux  # `v` may hold views, and it is returned, and the result is `[dyn]str` (`'static`): it holds strs that aren't static
-builds tests/fail/lt2u_b10_core10_instance_in_owner.kl|--target klausscpu-linux  # an owner's elements can't be views klc doesn't follow (Wrap<str>)
-builds tests/fail/lt2u_b10_core10_instance_in_owner.kl|--target klausscpu-none  # an owner's elements can't be views klc doesn't follow (Wrap<str>)
-builds tests/fail/lt2u_b10_core10_instance_in_owner.kl|--target x86_64-linux  # an owner's elements can't be views klc doesn't follow (Wrap<str>)
 builds tests/fail/lt2u_b1_alive_f11_option_dest.kl|--target klausscpu-linux  # can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds
 builds tests/fail/lt2u_b1_alive_f11_option_dest.kl|--target klausscpu-none  # can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds
 builds tests/fail/lt2u_b1_alive_f11_option_dest.kl|--target x86_64-linux  # can't store `v` in `*q`: through `q`, a `L` may only take views of what it holds
@@ -681,24 +630,9 @@ builds tests/fail/lt2u_b1_t22_tuple_moved_local.kl|--target x86_64-linux  # `sho
 builds tests/fail/lt2u_b1_t29_two_params_tuple_and_ptr.kl|--target klausscpu-linux  # `short` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2u_b1_t29_two_params_tuple_and_ptr.kl|--target klausscpu-none  # `short` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2u_b1_t29_two_params_tuple_and_ptr.kl|--target x86_64-linux  # `short` is dropped here, at the end of its block, while a view of it is in use
-builds tests/fail/lt2u_c01_addr_of_t_str.kl|--target klausscpu-linux  # can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_c01_addr_of_t_str.kl|--target klausscpu-none  # can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_c01_addr_of_t_str.kl|--target x86_64-linux  # can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_c02_closure_captures_t.kl|--target klausscpu-linux  # not yet: a closure in a template given a plain view can't capture a view (plan §38.37, LD619)
-builds tests/fail/lt2u_c02_closure_captures_t.kl|--target klausscpu-none  # not yet: a closure in a template given a plain view can't capture a view (plan §38.37, LD619)
-builds tests/fail/lt2u_c02_closure_captures_t.kl|--target x86_64-linux  # not yet: a closure in a template given a plain view can't capture a view (plan §38.37, LD619)
 builds tests/fail/lt2u_c09_ctor_sound_variant.kl|--target klausscpu-linux  # `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
 builds tests/fail/lt2u_c09_ctor_sound_variant.kl|--target klausscpu-none  # `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
 builds tests/fail/lt2u_c09_ctor_sound_variant.kl|--target x86_64-linux  # `f` returns a view of what `s` views, which lives for `'1`, but its result lives for `'T`
-builds tests/fail/lt2u_c14_pop_view_struct.kl|--target klausscpu-linux  # not yet: `$slice.pop<Words>` (klc's library) would get a plain view (`T = Words`) from a template of yours
-builds tests/fail/lt2u_c14_pop_view_struct.kl|--target klausscpu-none  # not yet: `$slice.pop<Words>` (klc's library) would get a plain view (`T = Words`) from a template of yours
-builds tests/fail/lt2u_c14_pop_view_struct.kl|--target x86_64-linux  # not yet: `$slice.pop<Words>` (klc's library) would get a plain view (`T = Words`) from a template of yours
-builds tests/fail/lt2u_c17_forward_closure_to_filter.kl|--target klausscpu-linux  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_c17_forward_closure_to_filter.kl|--target klausscpu-none  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_c17_forward_closure_to_filter.kl|--target x86_64-linux  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_c18_peek_sound.kl|--target klausscpu-linux  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_c18_peek_sound.kl|--target klausscpu-none  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_c18_peek_sound.kl|--target x86_64-linux  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
 builds tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2u_e_c01_apply_dyn_fnmut.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
@@ -708,42 +642,12 @@ builds tests/fail/lt2u_f8a09_template_with_f8_position_dead.kl|--target x86_64-l
 builds tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target klausscpu-linux  # `s` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target klausscpu-none  # `s` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/lt2u_f8a18_generic_impl_f8_method_dead.kl|--target x86_64-linux  # `s` is dropped here, at the end of its block, while a view of it is in use
-builds tests/fail/lt2u_fr1_t13_template_only.kl|--target klausscpu-linux  # not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-builds tests/fail/lt2u_fr1_t13_template_only.kl|--target klausscpu-none  # not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-builds tests/fail/lt2u_fr1_t13_template_only.kl|--target x86_64-linux  # not yet: `List<str>` holds itself (in `next`) and holds views: klc doesn't follow the views of a recursive generic type
-builds tests/fail/lt2u_m_a05_return_itermut.kl|--target klausscpu-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_a05_return_itermut.kl|--target klausscpu-none  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_a05_return_itermut.kl|--target x86_64-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_b01_count_static.kl|--target klausscpu-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_b01_count_static.kl|--target klausscpu-none  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_b01_count_static.kl|--target x86_64-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_b05_viewstruct_static.kl|--target klausscpu-linux  # not yet: `iter_mut()` over elements that hold views (`P`) in a template given a plain view: writable views through a pro
-builds tests/fail/lt2u_m_b05_viewstruct_static.kl|--target klausscpu-none  # not yet: `iter_mut()` over elements that hold views (`P`) in a template given a plain view: writable views through a pro
-builds tests/fail/lt2u_m_b05_viewstruct_static.kl|--target x86_64-linux  # not yet: `iter_mut()` over elements that hold views (`P`) in a template given a plain view: writable views through a pro
-builds tests/fail/lt2u_m_b07_store_short_into_long.kl|--target klausscpu-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_b07_store_short_into_long.kl|--target klausscpu-none  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_b07_store_short_into_long.kl|--target x86_64-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl|--target klausscpu-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl|--target klausscpu-none  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
-builds tests/fail/lt2u_m_c03_itermut_in_closure_capture.kl|--target x86_64-linux  # not yet: `iter_mut()` over elements that hold views (`str`) in a template given a plain view: writable views through a p
 builds tests/fail/lt2u_r1_m01_unmarked_field_instance.kl|--target klausscpu-linux  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_r1_m01_unmarked_field_instance.kl|--target klausscpu-none  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_r1_m01_unmarked_field_instance.kl|--target x86_64-linux  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_r1_m04_unmarked_enum_payload.kl|--target klausscpu-linux  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_r1_m04_unmarked_enum_payload.kl|--target klausscpu-none  # cannot move `s` while a read-only view of `s[..]` is in use
 builds tests/fail/lt2u_r1_m04_unmarked_enum_payload.kl|--target x86_64-linux  # cannot move `s` while a read-only view of `s[..]` is in use
-builds tests/fail/lt2u_r1_v2g_eq_unchecked.kl|--target klausscpu-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2g_eq_unchecked.kl|--target klausscpu-none  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2g_eq_unchecked.kl|--target x86_64-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2h_display_unchecked.kl|--target klausscpu-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2h_display_unchecked.kl|--target klausscpu-none  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2h_display_unchecked.kl|--target x86_64-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2o_drop_unchecked.kl|--target klausscpu-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2o_drop_unchecked.kl|--target klausscpu-none  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2o_drop_unchecked.kl|--target x86_64-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2q_format_unchecked.kl|--target klausscpu-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2q_format_unchecked.kl|--target klausscpu-none  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
-builds tests/fail/lt2u_r1_v2q_format_unchecked.kl|--target x86_64-linux  # [SH5: a check not ported] can't take a pointer to this str: it holds a view, so it is a view itself (plan §38.37, G2e)
 builds tests/fail/lt2u_s01_t_not_outlives_a.kl|--target klausscpu-linux  # `pick` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `pick` returns
 builds tests/fail/lt2u_s01_t_not_outlives_a.kl|--target klausscpu-none  # `pick` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `pick` returns
 builds tests/fail/lt2u_s01_t_not_outlives_a.kl|--target x86_64-linux  # `pick` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `pick` returns
@@ -765,24 +669,6 @@ builds tests/fail/lt2u_s06_fn_value_free.kl|--target x86_64-linux  # cannot move
 builds tests/fail/lt2u_s08_static_bound_view_struct.kl|--target klausscpu-linux  # `keep`'s parameter `x` is `'static`, but this holds a view of `t[..]`, which may not live that long
 builds tests/fail/lt2u_s08_static_bound_view_struct.kl|--target klausscpu-none  # `keep`'s parameter `x` is `'static`, but this holds a view of `t[..]`, which may not live that long
 builds tests/fail/lt2u_s08_static_bound_view_struct.kl|--target x86_64-linux  # `keep`'s parameter `x` is `'static`, but this holds a view of `t[..]`, which may not live that long
-builds tests/fail/lt2u_s10_iflet_bind_view.kl|--target klausscpu-linux  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_s10_iflet_bind_view.kl|--target klausscpu-none  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_s10_iflet_bind_view.kl|--target x86_64-linux  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_s11_let_tuple_view.kl|--target klausscpu-linux  # `a` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_s11_let_tuple_view.kl|--target klausscpu-none  # `a` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_s11_let_tuple_view.kl|--target x86_64-linux  # `a` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_v01_r9_in_instance.kl|--target klausscpu-linux  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_v01_r9_in_instance.kl|--target klausscpu-none  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_v01_r9_in_instance.kl|--target x86_64-linux  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_v03_r9_concrete_closure.kl|--target klausscpu-linux  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_v03_r9_concrete_closure.kl|--target klausscpu-none  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_v03_r9_concrete_closure.kl|--target x86_64-linux  # not yet: `Iterator.filter` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as 
-builds tests/fail/lt2u_v05_r9_fn_value.kl|--target klausscpu-linux  # a function type in a template given a plain view can't take or return a view (fn(*const str) -> bool)
-builds tests/fail/lt2u_v05_r9_fn_value.kl|--target klausscpu-none  # a function type in a template given a plain view can't take or return a view (fn(*const str) -> bool)
-builds tests/fail/lt2u_v05_r9_fn_value.kl|--target x86_64-linux  # a function type in a template given a plain view can't take or return a view (fn(*const str) -> bool)
-builds tests/fail/lt2u_v06_bind_by_view.kl|--target klausscpu-linux  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_v06_bind_by_view.kl|--target klausscpu-none  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
-builds tests/fail/lt2u_v06_bind_by_view.kl|--target x86_64-linux  # `v` would be bound to a view of a part that holds a view (str): concrete code binds it by value (plan §38.37, G2e, D1)
 builds tests/fail/lt2u_w07_t_outlives_a.kl|--target klausscpu-linux  # `name_or` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `name_or` ret
 builds tests/fail/lt2u_w07_t_outlives_a.kl|--target klausscpu-none  # `name_or` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `name_or` ret
 builds tests/fail/lt2u_w07_t_outlives_a.kl|--target x86_64-linux  # `name_or` returns a view of `x`, a parameter passed by value (the function's own copy), which is gone when `name_or` ret
@@ -798,9 +684,6 @@ builds tests/fail/lt2w_c12_find_then_next.kl|--target x86_64-linux  # cannot len
 builds tests/fail/lt2w_c14_apply_dyn_fnmut.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2w_c14_apply_dyn_fnmut.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
 builds tests/fail/lt2w_c14_apply_dyn_fnmut.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is given to `apply` as a type argument, which stands for a type that can be stored: it holds 
-builds tests/fail/lt2w_c21_prog_sum_impl.kl|--target klausscpu-linux  # not yet: `Cents.sum<iter.Map<iter.IterMut<i64>, {closure@lt2w_c21_prog_sum_impl.kl:15:37}, Cents>>` is reached through k
-builds tests/fail/lt2w_c21_prog_sum_impl.kl|--target klausscpu-none  # not yet: `Cents.sum<iter.Map<iter.IterMut<i64>, {closure@lt2w_c21_prog_sum_impl.kl:15:37}, Cents>>` is reached through k
-builds tests/fail/lt2w_c21_prog_sum_impl.kl|--target x86_64-linux  # not yet: `Cents.sum<iter.Map<iter.IterMut<i64>, {closure@lt2w_c21_prog_sum_impl.kl:15:37}, Cents>>` is reached through k
 builds tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl|--target klausscpu-linux  # `f` returns a view of what `ys` views, which lives for `'b`, but its result lives for `'a`
 builds tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl|--target klausscpu-none  # `f` returns a view of what `ys` views, which lives for `'b`, but its result lives for `'a`
 builds tests/fail/lt2w_fr1_r05_fn_return_ro_side_clamped.kl|--target x86_64-linux  # `f` returns a view of what `ys` views, which lives for `'b`, but its result lives for `'a`
@@ -843,12 +726,6 @@ builds tests/fail/lt2w_s21_keep_item_capture.kl|--target x86_64-linux  # can't s
 builds tests/fail/lt2w_s24_peeked_store.kl|--target klausscpu-linux  # this gives the tuple `p` two views of `v[..]`, and one of them is writable
 builds tests/fail/lt2w_s24_peeked_store.kl|--target klausscpu-none  # this gives the tuple `p` two views of `v[..]`, and one of them is writable
 builds tests/fail/lt2w_s24_peeked_store.kl|--target x86_64-linux  # this gives the tuple `p` two views of `v[..]`, and one of them is writable
-builds tests/fail/lt2w_template_itermut_dyn.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] not yet: `Iterator<iter.IterMut<box:dyn:Show>>.map<i64,{closure@lt2w_template_itermut_dyn.kl:22:23}<box:dyn:Show>>` (klc
-builds tests/fail/lt2w_template_itermut_dyn.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] not yet: `Iterator<iter.IterMut<box:dyn:Show>>.map<i64,{closure@lt2w_template_itermut_dyn.kl:22:23}<box:dyn:Show>>` (klc
-builds tests/fail/lt2w_template_itermut_dyn.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] not yet: `Iterator<iter.IterMut<box:dyn:Show>>.map<i64,{closure@lt2w_template_itermut_dyn.kl:22:23}<box:dyn:Show>>` (klc
-builds tests/fail/lt2w_template_itermut_dyn_struct.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] not yet: `Iterator<iter.IterMut<H>>.for_each<{closure@lt2w_template_itermut_dyn_struct.kl:25:28}<H>>` (klc's library) wo
-builds tests/fail/lt2w_template_itermut_dyn_struct.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] not yet: `Iterator<iter.IterMut<H>>.for_each<{closure@lt2w_template_itermut_dyn_struct.kl:25:28}<H>>` (klc's library) wo
-builds tests/fail/lt2w_template_itermut_dyn_struct.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] not yet: `Iterator<iter.IterMut<H>>.for_each<{closure@lt2w_template_itermut_dyn_struct.kl:25:28}<H>>` (klc's library) wo
 builds tests/fail/lt2x_c02_option_box.kl|--target klausscpu-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`
 builds tests/fail/lt2x_c02_option_box.kl|--target klausscpu-none  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`
 builds tests/fail/lt2x_c02_option_box.kl|--target x86_64-linux  # [SH5: a check not ported; SH4b3 checks it now] `b` may hold views, and it is used here in a way klc can't follow yet: it holds a view of `t[..]`

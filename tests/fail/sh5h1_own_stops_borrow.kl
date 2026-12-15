@@ -1,0 +1,26 @@
+// SH5h-1 (SELF_HOSTING_PLAN §47): lt2u.rs `check_instances` runs borrow.rs
+// on the instances only where own.rs found no error in any of them. Here
+// put<str>'s own.rs error is told, and f<Words>'s loan error (that of
+// lt2u_a03_inner_id_borrow) isn't: klk's instance check must stop there too.
+struct Words<'a> { src: str, pos: i64 }
+trait Parse { fn parse(s: str) -> Self; }
+impl Parse for Words { fn parse(s: str) -> Words { Words { src: s, pos: 0 } } }
+trait Show { fn show(self); }
+impl Show for Words { fn show(self) { print(self.src, "\n"); } }
+fn id<T>(x: T) -> T { x }
+fn f<T: Parse + Show>() {
+    let t = format("hello");
+    let w = id(T.parse(t[..]));
+    drop(t);
+    w.show();
+}
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() {
+    var ws: [dyn]str = [];
+    put(&ws, "lit");
+    print(ws[0], "\n");
+    f.<Words>();
+}
+
+// error: sh5h1_own_stops_borrow.kl:17:38: error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
+// no-error: cannot move `t` while a read-only view
