@@ -29,6 +29,7 @@ use drops;
 use graph;
 use ownstage;
 use mono;
+use instcheck;
 use dump;
 use ast;
 use modules;
@@ -1835,7 +1836,11 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // `--keep-going` past a refusal, a pending function's edges are
     // partial, so mono stops at 20,000 instances.)
     mono.BUILD_CAP = if why.any() { 20000 } else { 0 };
-    var r = mono.run(p, test, true);
+    // (The instance check's seed: the whole program's xpart set, SH5d.)
+    var seed = instcheck.Seed.none();
+    seed.xp = take(&cd.xpart);
+    seed.given = true;
+    var r = mono.run_seeded(p, test, true, seed);
     phase("mono");
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);

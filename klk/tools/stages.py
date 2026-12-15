@@ -1429,10 +1429,18 @@ def mono(a):
         ct, dt = cd.decode(errors='replace'), dd.decode(errors='replace')
         f = os.path.join(tmp, f'{k}.C')
         open(f, 'wb').write(cd)
+        # (SH5d: the instance check's seed, the whole program's xpart and
+        # flowing sets, klc's `final xpart` line at B: klk build seeds it
+        # with its own, which the own form compares.)
+        xpart = []
+        _, bd_, _, _ = sh5.run_dump(a.klc, p, o, 'B')
+        fx = re.findall(rb'^final xpart (.*)$', bd_, re.M)
+        if fx:
+            xpart = ['--xpart', fx[0].decode(errors='replace')]
         errs, outs, errouts, unsound = [], set(), set(), []
         for s in (seeds if k not in probes else [None]):
             cmd = [a.klk, 'stage', 'mono', '--from-dump', f, '--src-dir', os.path.dirname(p),
-                   '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
+                   '--libdir', os.path.join(REPO, 'lib')] + xpart + ([] if s is None else ['--scramble', str(s)])
             try:
                 r = subprocess.run(cmd, capture_output=True, timeout=300, preexec_fn=limit)
             except subprocess.TimeoutExpired:

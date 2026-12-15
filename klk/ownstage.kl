@@ -1461,7 +1461,7 @@ pub struct FnRun {
 
 /// The borrow check of the graph `bd` holds, with the classes `cls`, into
 /// `r`; `cross`: its loans accepted a store across a parameter's parts.
-fn check_run(bd: *Bd, cls: *const Classes, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
+pub fn check_run(bd: *Bd, cls: *const Classes, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
     var ds: [dyn]Diag = [];
     var g = format("");
     let u = cls.used_unknown(bd);

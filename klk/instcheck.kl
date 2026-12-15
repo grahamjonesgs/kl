@@ -11,8 +11,10 @@
 //!   set replays its admission, else is refused; admitted ones get fresh
 //!   call ids). None reads a loan.
 //! - where those found nothing, `own_borrow`: own.rs's run and the borrow
-//!   check's pass 1 on the instances (holders.kl's `own_run`, ownstage.kl's
-//!   `check_one`), pending as run_checked pends (§47.2).
+//!   check on the instances (holders.kl's `own_run`, ownstage.kl's
+//!   `held_classes` and `check_run`): pass 1, the xpart set seeded with the
+//!   whole program's, R2's closure, the gates and pass 2 (SH5d, §49),
+//!   pending as run_checked pends (§47.2).
 //!
 //! Mono.kl chains each error to where its instance was made.
 
@@ -27,6 +29,7 @@ use check;
 use graph.{Bd};
 use graph;
 use holders;
+use drops;
 use ownstage;
 use text;
 
@@ -695,21 +698,114 @@ fn group(g: str) -> String {
     if text.starts_with(g, "sh5-") { format(g) } else { format("sh5-", g) }
 }
 
+/// The whole program's check's xpart functions and whether any function
+/// flows (borrow.rs `LAST_XPART`, `LAST_FLOWING`), which klc seeds the
+/// instances' check with (milestone LT1x, R5, LD163; LT1+, LD522).
+/// `given`: known (`klk build`: run_checked's; `klk stage mono --xpart`:
+/// klc's `final xpart` line at B); else `klk stage mono` pends where it
+/// would read them.
+pub struct Seed {
+    xp: [dyn]ownstage.XP,
+    given: bool,
+    flowing: bool,
+}
+
+impl Seed {
+    pub fn none() -> Seed {
+        Seed { xp: [], given: false, flowing: false }
+    }
+}
+
+/// A `Seed` from klc's `final xpart [(F1 -) (F3 F1)] flowing [..]` line's
+/// text after `final xpart ` (`klk stage mono --xpart`); None if it doesn't
+/// read.
+pub fn seed_of(s: str) -> Option<Seed> {
+    var out = Seed.none();
+    out.given = true;
+    var i = 0;
+    if i >= s.len || s[i] != '[' {
+        return None;
+    }
+    i += 1;
+    loop {
+        if i < s.len && s[i] == ']' {
+            i += 1;
+            break;
+        }
+        if i < s.len && s[i] == ' ' {
+            i += 1;
+        }
+        if i + 1 >= s.len || s[i] != '(' || s[i + 1] != 'F' {
+            return None;
+        }
+        i += 2;
+        var f = 0;
+        var nd = 0;
+        while i < s.len && s[i] >= '0' && s[i] <= '9' {
+            f = f * 10 + (s[i] - '0') as i64;
+            i += 1;
+            nd += 1;
+        }
+        if nd == 0 || i >= s.len || s[i] != ' ' {
+            return None;
+        }
+        i += 1;
+        var w = -1;
+        if i < s.len && s[i] == '-' {
+            i += 1;
+        } else {
+            if i >= s.len || s[i] != 'F' {
+                return None;
+            }
+            i += 1;
+            w = 0;
+            nd = 0;
+            while i < s.len && s[i] >= '0' && s[i] <= '9' {
+                w = w * 10 + (s[i] - '0') as i64;
+                i += 1;
+                nd += 1;
+            }
+            if nd == 0 {
+                return None;
+            }
+        }
+        if i >= s.len || s[i] != ')' {
+            return None;
+        }
+        i += 1;
+        ownstage.xp_put(&out.xp, f, w);
+    }
+    let rest = s[i..];
+    if rest == " flowing []" {
+        return Some(out);
+    }
+    if !text.starts_with(rest, " flowing [") {
+        return None;
+    }
+    out.flowing = true;
+    Some(out)
+}
+
 /// G2c and G2d: own.rs's run on each of `ids`, then (no error) the borrow
-/// check's pass 1 on each, deduplicated by start and message as
-/// `check_with` does, into `r`. `first`: the first instance mono made (the
-/// functions before it are the whole-program check's).
+/// check on them as borrow.rs's `check_funcs` runs it: pass 1, the xpart
+/// set seeded with the whole program's (`seed`) and every instance whose
+/// template is in it, closed under the instances' direct calls (R2), the
+/// gates (R3), and pass 2 on the instances calling an xpart function
+/// (SH5d); deduplicated by start and message as `check_with` does, into
+/// `r`. `first`: the first instance mono made.
 ///
 /// The pends (§47.2): an instance own.rs's run can't judge, whose graph
-/// pends or reads a held class (vb), or whose loans pend, is an `item`
-/// (its builder's and moves' errors kept); klc seeds the instances' check
-/// with the whole-program check's xpart and flowing sets, non-empty only
-/// where a graph has a `HeldWrite` (lt1x) or a `Flow` (lt1p), so then the
-/// borrow part pends whole, as in an F8 program (lt1p). Without `trust`
-/// (`klk stage mono`) a pend stops the pass (`r.pend`; what klc does next
-/// isn't known); with it (`klk build --trust`: klc accepted) the check
-/// runs on and what it finds refuses.
-pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, r: *Inner) -> Program {
+/// pends or reads a held class klk doesn't know, or whose loans pend, is an `item`
+/// (its builder's and moves' errors kept). Where what klc's xpart passes
+/// do isn't known the borrow part pends whole: the whole program's set
+/// (`seed` not given), or an instance whose run pended with a `HeldWrite`
+/// in its graph that an instance calls or names (as run_checked's R2,
+/// on its group); and the flow passes, SH5f's: any function flowing, or an
+/// instance's graph with a `Flow` (lt1p, as in an F8 program). Without
+/// `trust` (`klk stage mono`) a pend stops the pass (`r.pend`; what klc
+/// does next isn't known); with it (`klk build --trust`: klc accepted) the
+/// check runs on and what it finds refuses.
+pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *const Seed, r: *Inner) -> Program {
     var q = p;
     var own_pend = format("");
     for id in ids {
@@ -737,57 +833,153 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, r: *Inn
         r.pend = format("sh5-lt1p");
         return q;
     }
+    var later = format("");
+    if !trust && !seed.given {
+        // (`klk stage mono` without `--xpart`: the whole program's sets
+        // aren't known where a graph could make them non-empty.)
+        let quiet0 = graph.GQUIET;
+        graph.GQUIET = true;
+        var bd0 = Bd.new(q);
+        for f in 0..first {
+            if bd0.p.funcs[f].bodiless() {
+                continue;
+            }
+            bd0.build(f);
+            if has_ev(&bd0, false) {
+                later = format("sh5-lt1x");
+            } else if later.len == 0 && has_ev(&bd0, true) {
+                later = format("sh5-lt1p");
+            }
+        }
+        graph.GQUIET = quiet0;
+        q = take(&bd0.p);
+    }
+    if !trust && later.len == 0 && seed.flowing {
+        later = format("sh5-lt1p");
+    }
+    if !trust && later.len > 0 {
+        r.pend = later;
+        return q;
+    }
     let quiet = graph.GQUIET;
     graph.GQUIET = true;
     var bd = Bd.new(q);
-    var later = format("");
-    // (Only `klk stage mono` pends on them: with `trust` klc accepted, and
-    // the whole program's graphs needn't be built again.)
-    for f in 0..(if trust { 0 } else { first }) {
-        if bd.p.funcs[f].bodiless() {
+    // (borrow.rs `check_funcs`: the held results' classes, the instances'
+    // too, before any instance is checked: SH5c's `held_classes`.)
+    let cls = ownstage.held_classes(&bd);
+    bd.classes = cls.m.clone();
+    bd.xpart = collections.HashSet.new();
+    bd.flowing = collections.HashSet.new();
+    // (borrow.rs `check_funcs`: the whole program's xpart functions, and
+    // every instance whose template is one, LD163.)
+    var xp: [dyn]ownstage.XP = [];
+    for x in seed.xp.iter() {
+        ownstage.xp_put(&xp, x.f, x.w);
+    }
+    for id in ids {
+        if let Some(fi) = bd.p.funcs[id].inst {
+            let k = ownstage.xp_at(&seed.xp, fi.tm);
+            if k >= 0 {
+                ownstage.xp_put(&xp, id, seed.xp[k].w);
+            }
+        }
+    }
+    var fns: [dyn]i64 = [];
+    var per: [dyn][dyn]Diag = [];
+    var why: [dyn]String = [];
+    var unk: [dyn]Item = [];
+    for id in ids {
+        if bd.p.funcs[id].bodiless() {
             continue;
         }
-        bd.build(f);
-        if has_ev(&bd, false) {
-            later = format("sh5-lt1x");
-        } else if later.len == 0 && has_ev(&bd, true) {
-            later = format("sh5-lt1p");
-        }
-    }
-    var per: [dyn]Diag = [];
-    for id in ids {
+        fns.push(id);
         bd.build(id);
         let old8 = bd.p.f8_enter(id);
-        var ds: [dyn]Diag = [];
-        var g = format("");
-        if bd.pending.len > 0 {
-            g = bd.pending.clone();
-        } else if bd.class_read.len() > 0 {
-            g = format("vb");
-            ownstage.pre_diags(&bd, &ds);
-        } else {
-            g = ownstage.check_one(&bd, &ds);
+        let fd = drops.analyse(&bd);
+        var fr = ownstage.FnRun { ds: [], why: format("") };
+        var cross = false;
+        ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
+        let g = fr.why.clone();
+        if cross {
+            ownstage.xp_put(&xp, id, -1);
         }
-        for d in ds.iter() {
-            per.push(d.clone());
+        if g.len > 0 && (has_ev(&bd, false) || bd.pending.len > 0) {
+            unk.push(Item { f: id, why: group(g[..]) });
         }
-        if g.len > 0 {
-            r.items.push(Item { f: id, why: group(g[..]) });
-        }
-        if has_ev(&bd, false) {
-            later = format("sh5-lt1x");
-        } else if later.len == 0 && has_ev(&bd, true) {
+        if later.len == 0 && has_ev(&bd, true) {
             later = format("sh5-lt1p");
         }
+        per.push(take(&fr.ds));
+        why.push(g);
         bd.p.f8_leave(old8);
     }
+    var gates: [dyn]Diag = [];
+    if xp.len > 0 || unk.len > 0 {
+        var calls: [dyn][dyn]i64 = [];
+        for f in fns.iter() {
+            calls.push(ownstage.direct_callees(&bd.p, *f));
+        }
+        var whole_x = format("");
+        if unk.len > 0 {
+            // (R2: an instance that may be xpart, whose membership an
+            // instance's call or function value reads.)
+            let refs = ownstage.referenced(&bd.p, fns[..], &calls);
+            for u in unk.iter() {
+                if whole_x.len == 0 && refs.contains(&u.f) {
+                    whole_x = u.why.clone();
+                }
+            }
+        }
+        if whole_x.len > 0 {
+            if later.len == 0 {
+                later = whole_x;
+            }
+        } else if xp.len > 0 {
+            ownstage.xpart_close(&xp, fns[..], &calls);
+            ownstage.xpart_gates(&bd.p, fns[..], &xp, &gates);
+            bd.xpart = ownstage.xp_set(&xp);
+            for j in 0..fns.len {
+                if !ownstage.calls_xpart(&xp, &calls, j) {
+                    continue;
+                }
+                let id = fns[j];
+                bd.build(id);
+                let old8 = bd.p.f8_enter(id);
+                let fd = drops.analyse(&bd);
+                var fr = ownstage.FnRun { ds: [], why: format("") };
+                var cross = false;
+                ownstage.check_run(&bd, &cls, &fd, &fr, &cross);
+                if later.len == 0 && has_ev(&bd, true) {
+                    later = format("sh5-lt1p");
+                }
+                bd.p.f8_leave(old8);
+                per[j] = take(&fr.ds);
+                why[j] = take(&fr.why);
+            }
+            bd.xpart = collections.HashSet.new();
+        }
+    }
     graph.GQUIET = quiet;
+    for j in 0..fns.len {
+        if why[j].len > 0 {
+            r.items.push(Item { f: fns[j], why: group(why[j][..]) });
+        }
+    }
     if !trust && later.len > 0 {
         r.pend = later;
         return take(&bd.p);
     }
     var seen: collections.HashSet<String> = collections.HashSet.new();
-    for d in per.iter() {
+    for j in 0..per.len {
+        for d in per[j].iter() {
+            let key = format(d.span.lo, " ", d.msg);
+            if !seen.contains(&key) {
+                seen.insert(key);
+                r.diags.push(d.clone());
+            }
+        }
+    }
+    for d in gates.iter() {
         let key = format(d.span.lo, " ", d.msg);
         if !seen.contains(&key) {
             seen.insert(key);
@@ -795,4 +987,23 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, r: *Inn
         }
     }
     take(&bd.p)
+}
+
+test fn seed_reads_klcs_final_line() {
+    // `klk stage mono --xpart`: klc's `final xpart [..] flowing [..]` text.
+    match seed_of("[(F3 F1) (F1 -) (F12 F3)] flowing []") {
+        Some(s) => {
+            var t: String = [];
+            ownstage.xp_text(&t, &s.xp);
+            assert(t[..] == "[(F1 -) (F3 F1) (F12 F3)]");
+            assert(s.given && !s.flowing);
+        }
+        None => assert(false),
+    }
+    match seed_of("[] flowing [F2]") {
+        Some(s) => assert(s.xp.len == 0 && s.flowing),
+        None => assert(false),
+    }
+    assert(seed_of("[(F1)] flowing []").is_none());
+    assert(seed_of("[(F1 -)]").is_none());
 }
