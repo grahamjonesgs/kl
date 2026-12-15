@@ -1159,6 +1159,12 @@ def check_final(res, sec, fin, rp):
         if theirs is not None and rp is None:
             res['fail'].append(f'klc\'s final xpart {theirs}, klk printed none')
         return
+    # (`unknown [F..]`: functions whose cross klk doesn't know, which
+    # nothing names: klc's set may have them or not.)
+    m = re.match(r'(\[.*?\])(?: unknown \[(.*)\])?$', fin)
+    fin, unk = m.group(1), set(re.findall(r'F(\d+)', m.group(2) or ''))
+    if theirs is not None and unk:
+        theirs = '[' + ' '.join(x for x in re.findall(r'\(F\d+ [^)]*\)', theirs) if re.match(r'\(F(\d+)', x).group(1) not in unk) + ']'
     if theirs is None:
         res['fail'].append(f'klk\'s final xpart {fin}, klc printed none')
     elif theirs == fin:
@@ -1794,7 +1800,7 @@ KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', '
 # The steps whose groups `builds_covered` judges per diagnostic: their
 # sites are the loans', which klk leaves to a later step in a pending
 # function (the builder's, a1's, never pend).
-KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c'}
+KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c', 'SH5d'}
 KLK_BUILD_GROUP_PASSES = {'borrow'}
 
 _site_tables = []

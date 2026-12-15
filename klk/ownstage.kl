@@ -586,7 +586,9 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
     bd.flowing = collections.HashSet.new();
     var fns: [dyn]i64 = [];
     var xp: [dyn]XP = [];
+    // (The functions whose cross isn't known, with their pends' roots.)
     var unk: [dyn]Root = [];
+    var uroot: [dyn]i64 = [];
     var flow = Root { f: -1, g: format("") };
     let nf = bd.p.funcs.len;
     for f in 0..nf {
@@ -601,8 +603,9 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
             xp_put(&xp, f, -1);
         }
         if root.f >= 0 {
-            if has_ev(bd, false) {
-                unk.push(Root { f: root.f, g: root.g.clone() });
+            if has_ev(bd, false) || bd.pending.len > 0 {
+                unk.push(Root { f: f, g: root.g.clone() });
+                uroot.push(root.f);
             }
             if flow.f < 0 && has_ev(bd, true) {
                 flow = Root { f: f, g: format("sh5-lt1p") };
@@ -616,9 +619,9 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
         }
         if unk.len > 0 {
             let refs = referenced(&bd.p, fns[..], &calls);
-            for u in unk.iter() {
-                if refs.contains(&u.f) {
-                    append(out, "runs-pending ", u.g, " by F", u.f, "\n");
+            for j in 0..unk.len {
+                if refs.contains(&unk[j].f) {
+                    append(out, "runs-pending ", unk[j].g, " by F", uroot[j], "\n");
                     return;
                 }
             }
@@ -641,8 +644,20 @@ fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
             bd.xpart = collections.HashSet.new();
         }
     }
+    // (A function whose cross isn't known, which nothing names: whether
+    // klc's set has it isn't known, and nothing reads it.)
     append(out, "final xpart ");
     xp_text(out, &xp);
+    if unk.len > 0 {
+        append(out, " unknown [");
+        for j in 0..unk.len {
+            if j > 0 {
+                append(out, " ");
+            }
+            append(out, "F", unk[j].f);
+        }
+        append(out, "]");
+    }
     append(out, "\n");
     if flow.f >= 0 {
         append(out, "runs-pending ", flow.g, " by F", flow.f, "\n");
@@ -1324,7 +1339,8 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 xp_put(&xp, f, -1);
             }
             if r.why.len > 0 {
-                if has_ev(&bd, false) {
+                // (A graph the builder left pending may lack its events.)
+                if has_ev(&bd, false) || bd.pending.len > 0 {
                     unk.push(FnPend { f: f, why: r.why.clone() });
                 }
                 // (A pending graph's Flow: whether the function flows isn't
