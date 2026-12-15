@@ -1,0 +1,23 @@
+// SH5f-2 (mutant F05, the review's MINOR 2): the merge after a flow forgets the records of a
+// holder (`t`) that shares a loan (`t.0.r1`'s) with what the flowing call's target holds,
+// though `t` is not in U; so the tuple below may hold two views of one place.
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+struct H<'a> { a: str, r: *const [dyn]i64 }
+fn st<'a>(p: *H<'a>, x: str<'a>) { p.a = x; }
+fn f(t: (*[dyn]i64, *const i64)) -> i64 {
+    t.0.push(5);
+    *t.1
+}
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var v3: [dyn]i64 = []; v3.push(3);
+    let x = format("xx");
+    var t = (S { r1: &v1, r2: &v2 }, &v3);
+    var h = H { a: "", r: t.0.r1 };
+    st(&h, x[..]);
+    let r: *const i64 = &t.0.r1[0];
+    print(f((t.1, r)), h.a, "\n");
+}
+
+// error: this tuple holds two views that may view one place, and one of them is writable

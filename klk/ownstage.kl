@@ -1166,11 +1166,18 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         per.push(r);
     }
     var gates: [dyn]Diag = [];
-    if run_b && later.len == 0 && (flowing.len > 0 || unk_f.len > 0) {
+    if run_b && (later.len == 0 || trust) && (flowing.len > 0 || unk_f.len > 0) {
         // (SH5f2: LT1+'s flow passes and F6's gate; where klc runs LT1x's
         // pass 2, the borrow check pends whole on lt1x, flow passes
-        // included: SH5d's.)
-        later = flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates);
+        // included: SH5d's. With `trust` they run all the same, on what
+        // klk knows: pass 2's merges only forget facts (`apart`,
+        // `eloans`), which makes klc's check more conservative, and the
+        // flowing set klk finds is within klc's, a flow only adding loans:
+        // what refuses here klc refuses; the SH5f2 review's MINOR 1.)
+        let w = flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates, trust);
+        if later.len == 0 {
+            later = w;
+        }
     }
     if run_b {
         for j in 0..fns.len {
@@ -1455,8 +1462,9 @@ pub fn hidden_names(ds: *[dyn]Diag) {
 /// these runs) may flow; where one not found to flow is referenced (a
 /// direct call or a function value), what klc's passes and gates do isn't
 /// known: the group to pend the borrow check and `held_value_gates` on
-/// (its root's), else "".
-fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag) -> String {
+/// (its root's), else "". With `trust` F6's gates run then too, on the
+/// known flowing set (within klc's).
+fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag, trust: bool) -> String {
     var calls: [dyn][dyn]i64 = [];
     for f in fns {
         calls.push(flow.direct_callees(&bd.p, f));
@@ -1499,13 +1507,18 @@ fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i6
         }
     }
     bd.flowing = collections.HashSet.new();
+    var why = format("");
     if unk.len > 0 {
         let refs = flow.referenced(&bd.p, fns, &calls);
         for u in unk.iter() {
             if !moves.s_has(flowing[..], u.f) && refs.contains(&u.f) {
-                return u.why.clone();
+                why = u.why.clone();
+                break;
             }
         }
+    }
+    if why.len > 0 && !trust {
+        return why;
     }
     if any {
         // F6 (LD533): only direct calls reach a flowing function, checked
@@ -1516,5 +1529,5 @@ fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i6
         }
         flow.flowing_gates(&bd.p, fns, &fl, gates);
     }
-    format("")
+    why
 }

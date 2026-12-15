@@ -1,0 +1,16 @@
+// SH5f-2 review MINOR 1: `mid` calls the flowing `set` and pends lt1, so whether it flows
+// isn't known (R2) and `klk check` pends the borrow pass; `klk build --trust` still runs F6's
+// gate on the known flowing `set`.
+struct S<'a> { a: str, n: i64 }
+fn set<'a>(p: *S<'a>, t: str<'a>) { p.a = t; }
+fn mid<'a>(p: *S<'a>, t: str<'a>) -> str<'a> { set(p, t); t }
+fn main() {
+    let x = format("xx");
+    var s = S { a: x[..], n: 0 };
+    let g = set;
+    g(&s, x[..]);
+    let r = mid(&s, x[..]);
+    print(s.a, r, "\n");
+}
+
+// error: `set` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly
