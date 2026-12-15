@@ -1,0 +1,17 @@
+// sh5a0-fix: closures made in handlers, accepted (klk checks and builds
+// them as a function's closures; they pended before).
+shared var ticks: u32 = 0;
+shared var total: i64 = 0;
+fn twice(f: fn(i64) -> i64, x: i64) -> i64 { f(f(x)) }
+every 1 ms {
+    let k: i64 = 3;
+    let add = |x: i64| x + k;
+    let inc: fn(i64) -> i64 = |x| x + 1;
+    let nest = || { let d = |y: i64| y * 2; d(k) };
+    total += add(1) + twice(inc, 0) + nest();
+    ticks += 1;
+}
+fn main() {
+    while ticks < 2 {}
+    print("ok ", total > 0, "\n");
+}

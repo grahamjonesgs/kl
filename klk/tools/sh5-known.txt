@@ -1,7 +1,4 @@
 # SH5's KNOWN (SH5 design Revision 1, R1): the verdict form's text-differ and extra diagnostics accepted, one per
 # line: JOB-KEY<TAB>CLASS<TAB>PASS LO HI KIND<TAB>KLK-TEXT<TAB>why (KLK-TEXT: the digest of klk's whole diagnostic, sh5.py `ktext`). Only text-differ and extra may be listed; an entry no longer
-# seen fails a full run. (SH5a0's: three klk divergences outside SH5, in probes no earlier oracle ran.)
-p-6126a7028d553bf0	text-differ	check 363 365 error	fa5d23a0a9dd	klk's checker: `for` over a `Map` whose function isn't `FnOnce` says "cannot iterate over ..." where klc says "... isn't `Iterator`, which `Iterator.next` needs of `Self`" with the bound's notes (SH2b's `for`; probe ph2.kl)
-p-c5e5cfad08076eb1	text-differ	contexts 70 81 error	06a2836dd8c4	klk's contexts (SH4b5): a closure is named `make.{closure#0}` in the "called from the `every` handler" note where klc names it `{closure@hx2.kl:2:31}`
-p-c5e5cfad08076eb1	text-differ	contexts 111 118 error	c50e3f91c417	the same note, the second error
-p-f1ff5bc792254d0b	text-differ	check 256 294 error	adc716e7696e	klk's checker: the "give them" help for a trait method's type arguments lists `<B, F>` where klc lists `<Self, B, F>` (`Iterator.map`; probe z50.kl)
+# seen fails a full run. (SH5a0 found three; sh5a0-fix fixed ph2's and hx2's in klk. z50's is klc's.)
+p-f1ff5bc792254d0b	text-differ	check 256 294 error	adc716e7696e	klc's quirk, klk right: klc's `method_own` is cleared by the nested method calls in the closure argument (`.rev()`, `.collect()`), so its "give them" help for `Iterator.map` lists `<Self, B, F>`; klk lists `<B, F>` (OPEN_ITEMS §1h, for a KF stream; probe z50.kl)

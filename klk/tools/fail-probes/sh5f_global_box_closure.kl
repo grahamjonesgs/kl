@@ -1,0 +1,2 @@
+var m: box dyn Fn() -> i64 = box || 3;
+fn main() { }

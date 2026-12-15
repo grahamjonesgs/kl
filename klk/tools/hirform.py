@@ -191,15 +191,25 @@ def compare(klc_out, klk_out, stats=None):
     # refuses isn't made. Until d, klk lists each closure of the source
     # `pending d`, so closures are matched by name, and a klk closure
     # pending d that klc didn't make is left out.
-    ck = {x[0]: i for i, x in c.items() if '{closure#' in x[0]}
-    kk = {x[0]: i for i, x in k.items() if '{closure#' in x[0]}
+    # (A name isn't unique: an array length's closures are all
+    # `.{closure#0}`, klc's `array_len` checking each length with a
+    # checker of its own; d1fix. Same-named closures pair in id order.)
+    ck, kk = {}, {}
+    for i, x in sorted(c.items()):
+        if '{closure#' in x[0]:
+            ck.setdefault(x[0], []).append(i)
+    for i, x in sorted(k.items()):
+        if '{closure#' in x[0]:
+            kk.setdefault(x[0], []).append(i)
     if ck or kk:
         k2 = {i: x for i, x in k.items() if '{closure#' not in x[0]}
-        for name, j in kk.items():
-            if name in ck:
-                k2[ck[name]] = k[j]
-            elif k[j][2] != 'd':
-                k2[j if j not in c else max(list(c) + list(k)) + 1 + j] = k[j]
+        for name, js in kk.items():
+            cs = ck.get(name, [])
+            for n, j in enumerate(js):
+                if n < len(cs):
+                    k2[cs[n]] = k[j]
+                elif k[j][2] != 'd':
+                    k2[j if j not in c else max(list(c) + list(k)) + 1 + j] = k[j]
         k = k2
     full = klc_out.decode(errors='replace') if isinstance(klc_out, bytes) else klc_out
     traits = set(re.findall(r'^trait \d+ ("(?:[^"\\]|\\.)*")', full, re.M))

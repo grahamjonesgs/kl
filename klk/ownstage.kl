@@ -583,6 +583,10 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             let w = bd.pending.clone();
             drops.PEND_WHY.push(w);
         }
+        // (borrow.rs runs `check_one_in`, the drops' analysis with it, with
+        // `Defs::f8` on exactly in an F8 function, `with_f8`, as the graph
+        // was built: SH5f1's F8 records are klk's.)
+        let old8 = bd.p.f8_enter(f);
         let fd = drops.analyse(&bd);
         if run_b {
             var ds: [dyn]Diag = [];
@@ -622,6 +626,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 }
             }
         }
+        bd.p.f8_leave(old8);
         all.push(fd);
     }
     if run_b {

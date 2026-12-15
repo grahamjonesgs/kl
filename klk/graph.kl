@@ -4512,7 +4512,7 @@ impl Bd {
         let is_view = self.view_like(self.ety(e));
         // A read in place through an R9 parameter (LT2, LD232).
         if self.r9_held.len() > 0 {
-            let q = self.r9_root(e);
+            let q = holders.r9_root(&self.p, self.r9[..], e);
             if q >= 0 {
                 if !rd && self.owner_type(self.ety(e)) {
                     self.r9_move(e, q);
@@ -4550,26 +4550,6 @@ impl Bd {
             return self.static_var();
         }
         -1
-    }
-
-    /// `r9_root`: the R9 parameter a place expression reads through (-1).
-    fn r9_root(self, e: i64) -> i64 {
-        match self.kind(e) {
-            ExprKind.Deref(x) => match self.kind(x) {
-                ExprKind.Local(id) => {
-                    if contains(self.r9[..], id) {
-                        return id;
-                    }
-                    -1
-                }
-                _ => self.r9_root(x),
-            },
-            ExprKind.Field(b, _) => self.r9_root(b),
-            ExprKind.Index(b, _) => self.r9_root(b),
-            ExprKind.Temp(x, _) => self.r9_root(x),
-            ExprKind.MoveOut(x) => self.r9_root(x),
-            _ => -1,
-        }
     }
 
     /// The type a borrow of `e` makes: `str` when only read through.

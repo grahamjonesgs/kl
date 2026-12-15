@@ -1,0 +1,671 @@
+//! check/f8walk.rs (SH5f, the SH5 design §1.1, §2.4 and Revision 1 R3,
+//! R4): milestone LT1+'s F8 views stay on the direct-call path (plan
+//! §38.35 F8, LD532, LD542, LD544). After checking, in a program with an
+//! F8 form or position, every function's F8 views (the `&` forms the
+//! checker lifted, its F8 parameters, the results of calls at an F8 result
+//! position, and the locals given one) are found, flow-insensitively;
+//! each is allowed only as the operand of `*` (a field, an element or a
+//! method through it are read through that `*`), the value of a `let` or
+//! of an assignment to a local, an argument of a direct call at an F8
+//! position, an argument of `swap` or `take`, or the function's result at
+//! an F8 position. A block's tail, an `if`'s or `match`'s arm and a
+//! `return` take the context their value goes to. Anywhere else it is
+//! refused. A view of static storage may not go where an F8 view must
+//! (LD542, LD544).
+//!
+//! Fail closed (LT1p-c7): in a function where an F8 view may be
+//! (`origin`), a value of an F8 pointee's view type is an F8 view unless
+//! it is recognisably a view of static storage (`storage`). In any other
+//! function no F8 view can be.
+//!
+//! `walk` fills `f8_locals` and `f8_fns` (the drops' `f8_fn`, own.rs's
+//! F9) and pushes the walk's errors, sorted by span. klk's types' `f8`
+//! flag is on through the walk (klc's `defs` with `f8` set: the walk asks
+//! about F8 types whatever the program's flag).
+
+use collections;
+use diag.{Diag, Diags, Span};
+use types.{Type, View};
+use types;
+use hir.{Program, ExprKind, Stmt, IdPair};
+use hir;
+
+/// How a value is used by what contains it (f8walk.rs's `Ctx`).
+enum Ctx {
+    /// Read through: `*e`, `e[i]`.
+    Through,
+    /// Given to a local.
+    Local(i64),
+    /// A direct call's argument at parameter `k` of `g`.
+    Arg(i64, i64),
+    /// `swap`'s side: whether the other side is an F8 view, and whether it
+    /// is a storage view.
+    Swap(bool, bool),
+    Take,
+    /// The function's result (a `return` or the body's tail).
+    Ret,
+    /// Anything else.
+    Other,
+}
+
+/// The regions of function `g`'s template (klc's `regions.as_deref()`,
+/// whatever `by_regions`).
+fn tmpl_regions(p: *const Program, g: i64) -> Option<*const hir.FnRegions> {
+    let t = match p.funcs[g].inst {
+        Some(i) => i.tm,
+        None => g,
+    };
+    match p.funcs[t].regions {
+        Some(r) => Some(&p.regions[r]),
+        None => None,
+    }
+}
+
+/// Are all of `ls` `'static` (or none)?
+fn all_static(r: *const hir.FnRegions, ls: []const i64) -> bool {
+    for l in ls {
+        if !r.outlives(l, hir.STATIC) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Is `t` (with `f8` on) a view of an F8 pointee?
+fn f8_ptr(p: *Program, t: i64) -> bool {
+    let old = p.tys.f8;
+    p.tys.f8 = true;
+    let r = p.tys.f8_ptr(t);
+    p.tys.f8 = old;
+    r
+}
+
+fn is_mut_ptr(p: *const Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Ptr(_, View.Mut) => true,
+        _ => false,
+    }
+}
+
+/// `param_f8`: is parameter `k` of function `g` at an F8 position (a
+/// top-level view of an F8 pointee whose lifetime isn't `'static`), and
+/// is it writable?
+pub fn param_f8(p: *Program, g: i64, k: i64) -> Option<bool> {
+    if k < 0 || k >= p.funcs[g].params.len {
+        return None;
+    }
+    let t = p.funcs[g].locals[p.funcs[g].params[k]].ty;
+    if !f8_ptr(p, t) {
+        return None;
+    }
+    let Some(r) = tmpl_regions(p, g) else { return None };
+    if k >= r.held.len {
+        return None;
+    }
+    if r.held[k].len == 0 || all_static(r, r.held[k][..]) {
+        return None;
+    }
+    Some(is_mut_ptr(p, t))
+}
+
+/// `ret_f8`: is function `g`'s result at an F8 position, and is it
+/// writable? (LT1p-c11, LD739: the pointee's lifetimes.)
+pub fn ret_f8(p: *Program, g: i64) -> Option<bool> {
+    let t = p.funcs[g].ret;
+    if !f8_ptr(p, t) {
+        return None;
+    }
+    let Some(r) = tmpl_regions(p, g) else { return None };
+    if r.ret_f8.len == 0 || all_static(r, r.ret_f8[..]) {
+        return None;
+    }
+    Some(is_mut_ptr(p, t))
+}
+
+/// Does function `g`'s signature have an F8 position?
+fn has_f8_pos(p: *Program, g: i64) -> bool {
+    if ret_f8(p, g).is_some() {
+        return true;
+    }
+    for k in 0..p.funcs[g].params.len {
+        if param_f8(p, g, k).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+fn span_key(s: Span) -> IdPair {
+    IdPair { a: s.lo as i64, b: s.hi as i64 }
+}
+
+/// `origin`: can an F8 view be in function `id` (LT1p-c7, LD720): it has
+/// an F8 position, an F8 form, or a call or value of a function with one.
+fn origin(p: *const Program, id: i64, pos: []const bool) -> bool {
+    if pos[id] {
+        return true;
+    }
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[id].body, &order);
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.AddrOf(_) => {
+                let key = span_key(p.hir.exprs[e].span);
+                if p.f8_forms.contains(&key) {
+                    return true;
+                }
+            }
+            ExprKind.Call(g, _, _, _) => {
+                if g >= 0 && g < pos.len && pos[g] {
+                    return true;
+                }
+            }
+            ExprKind.FuncRef(g, _) => {
+                if g >= 0 && g < pos.len && pos[g] {
+                    return true;
+                }
+            }
+            ExprKind.DynCall(g, _, _, _) => {
+                if g >= 0 && g < pos.len && pos[g] {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// LD738 (LT1p-c10): a function with an F8 position can't be a function
+/// value, wherever the value is formed.
+fn fn_value_gate(p: *Program, g: i64, span: Span) -> Option<Diag> {
+    if !has_f8_pos(p, g) {
+        return None;
+    }
+    let name = if p.closure_shown(g).is_some() { format("this closure") } else { format("`", p.msg_name(g), "`") };
+    Some(
+        Diag.error(span, format(name, " can't be a function value: its signature names the lifetime of what a view of a view points to (plan §38.35, F8), which a function type can't say; call it directly"))
+        .note(None, format("a view of a value that holds views is followed only along direct calls whose signatures name its lifetime (LD532); a call through a function value can't be"))
+        .help(format("call it directly where it is needed, or wrap the call in a function that takes no such view")),
+    )
+}
+
+struct Walk<'p> {
+    p: *'p Program,
+    f: i64,
+    locals: collections.HashSet<i64>,
+    /// An F8 view may be in this function (`origin`).
+    on: bool,
+    out: [dyn]Diag,
+}
+
+impl<'p> Walk<'p> {
+    fn ety(var self, e: i64) -> i64 {
+        self.p.hir.exprs[e].ty
+    }
+
+    fn strip(var self, e: i64) -> i64 {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Temp(x, _) => self.strip(x),
+            ExprKind.MoveOut(x) => self.strip(x),
+            _ => e,
+        }
+    }
+
+    /// Is `e`'s value an F8 view (a join: any of its values)? Fail closed.
+    fn is_f8(var self, e: i64) -> bool {
+        let t = self.ety(e);
+        self.on && self.p.tys.f8_ptr(t) && t != types.NEVER && !self.storage(e)
+    }
+
+    /// Is `e` a view of an F8 pointee's type that isn't an F8 view?
+    fn is_storage_view(var self, e: i64) -> bool {
+        let t = self.ety(e);
+        self.p.tys.f8_ptr(t) && t != types.NEVER && !self.is_f8(e)
+    }
+
+    fn tail_storage(var self, b: i64) -> bool {
+        match self.p.hir.blocks[b].tail {
+            Some(t) => self.storage(t),
+            None => true,
+        }
+    }
+
+    /// Is `e`'s value recognisably a view of static storage (LD542,
+    /// LD722)? A join: all of its values.
+    fn storage(var self, e: i64) -> bool {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Temp(x, _) => self.storage(x),
+            ExprKind.Block(b) => self.tail_storage(b),
+            ExprKind.If(_, t, els) => {
+                if !self.tail_storage(t) {
+                    return false;
+                }
+                match els {
+                    Some(x) => self.storage(x),
+                    None => true,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                let xs = self.p.hir.items(arms);
+                for a in xs.iter() {
+                    if !self.storage(self.p.hir.arms[*a].body) {
+                        return false;
+                    }
+                }
+                true
+            }
+            // (A local given only storage views: the fixpoint.)
+            ExprKind.Local(id) => !self.locals.contains(&id),
+            ExprKind.Call(g, _, _, _) => ret_f8(self.p, g).is_none(),
+            ExprKind.AddrOf(x) => {
+                let key = span_key(self.p.hir.exprs[e].span);
+                !self.p.f8_forms.contains(&key) && self.storage_place(x)
+            }
+            // (A call through a function value or `dyn` returns no F8 view,
+            // LD738, LD739.)
+            ExprKind.DynCall(_, _, _, _) => true,
+            ExprKind.Global(_) | ExprKind.Null | ExprKind.Field(_, _) | ExprKind.Index(_, _) | ExprKind.CallIndirect(_, _) | ExprKind.Loop(_) | ExprKind.Retype(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Is the place `x` static storage (`&x` not an F8 form)?
+    fn storage_place(var self, x: i64) -> bool {
+        let s = self.strip(x);
+        match self.p.hir.exprs[s].kind {
+            ExprKind.Global(_) | ExprKind.Index(_, _) => true,
+            ExprKind.Deref(q) => {
+                let qt = self.ety(q);
+                self.p.tys.f8_ptr(qt) && self.storage(q)
+            }
+            ExprKind.Field(b, _) => {
+                let bt = self.ety(b);
+                (!self.p.tys.tuple_like(bt) && !self.p.tys.view_struct(bt)) || self.storage_place(b)
+            }
+            _ => false,
+        }
+    }
+
+    fn refuse(var self, e: i64, why: str) {
+        let s = self.strip(e);
+        let what = match self.p.hir.exprs[s].kind {
+            ExprKind.Local(id) => format("`", self.p.funcs[self.f].locals[id].name, "`"),
+            _ => format("this view"),
+        };
+        self.out.push(
+            Diag.error(self.p.hir.exprs[e].span, format(what, " is a view of a variable's text or views (plan §38.35, F8): it can go only to a function that names its lifetime (`p: *str<'a>`), ", why))
+            .note(None, format("such a view is followed only along direct calls whose signatures name its lifetime: a closure, a function value, a `dyn` call, a tuple, `Option` or struct, or a parameter whose `str` is `'static` couldn't keep its views apart from static ones"))
+            .help(format("pass it directly to a function whose parameter names the lifetime (`fn f<'a>(p: *str<'a>)`), or read through it here (`*q`)")),
+        );
+    }
+
+    fn refuse_storage(var self, e: i64, why: str) {
+        self.out.push(
+            Diag.error(self.p.hir.exprs[e].span, format("this view is of storage (a `[dyn]str`'s element, a plain struct's field, a global): ", why))
+            .note(None, format("klc reads storage as holding only static text (or, in a `[dyn]str` that may hold a variable's text, text that stays in its function: plan §38.36); a view of a variable's text may be stored through a view given here, so the two can't mix (plan §38.35, LD542)"))
+            .help(format("give a view of a local variable (`&x`) here, or copy the text into one first")),
+        );
+    }
+
+    /// Check an F8 (or storage) view `e` used in context `c`.
+    fn check_use(var self, e: i64, c: Ctx) {
+        let f8 = self.is_f8(e);
+        let storage = self.is_storage_view(e);
+        match c {
+            Ctx.Through | Ctx.Take => {}
+            Ctx.Local(id) => {
+                let sp = self.p.funcs[self.f].locals[id].span;
+                let key = span_key(sp);
+                if f8 && self.p.f8_written.contains(&key) {
+                    let name = self.p.funcs[self.f].locals[id].name.clone();
+                    let shown = self.p.tys.show(self.p.funcs[self.f].locals[id].ty);
+                    self.out.push(
+                        Diag.error(self.p.hir.exprs[e].span, format("`", name, "`'s type is written, `", shown, "`: in a body that is a view of static text, and this is a view of a variable's text or views (plan §38.35, F8, LD723)"))
+                        .note(None, format("a lifetime can't be written in a body's type, so a written type reads as main's: static text only"))
+                        .help(format("leave the type out: `let ", name, " = ...`")),
+                    );
+                } else if self.locals.contains(&id) && storage {
+                    self.refuse_storage(e, "it is given to a variable that holds views of variables' text (LD544)");
+                }
+            }
+            // (LD739 relies on this, its argument 2.)
+            Ctx.Arg(g, k) => match param_f8(self.p, g, k) {
+                Some(w) => {
+                    if w && storage {
+                        let m = format("`", self.p.msg_name(g), "` may store text through it (LD542)");
+                        self.refuse_storage(e, m[..]);
+                    }
+                }
+                None => {
+                    if f8 {
+                        self.refuse(e, "and this parameter's doesn't");
+                    }
+                }
+            },
+            Ctx.Swap(other, other_storage) => {
+                if f8 && !other && !other_storage {
+                    self.refuse(e, "and `swap` exchanges it with a view of storage (LD542)");
+                } else if storage && other {
+                    self.refuse_storage(e, "`swap` would put a variable's text in it (LD542)");
+                }
+            }
+            // (LD739 relies on this, its argument 1.)
+            Ctx.Ret => match ret_f8(self.p, self.f) {
+                Some(w) => {
+                    if w && storage {
+                        self.refuse_storage(e, "the result's lifetime is named, so callers may store text through it (LD544)");
+                    }
+                }
+                None => {
+                    if f8 {
+                        self.refuse(e, "and this function's result doesn't");
+                    }
+                }
+            },
+            Ctx.Other => {
+                if f8 {
+                    self.refuse(e, "and it is used here otherwise");
+                }
+            }
+        }
+    }
+
+    /// A join's arms that are storage views, where the join is an F8 view
+    /// (LD544).
+    fn join_arm(var self, a: i64) {
+        if self.is_storage_view(a) {
+            self.refuse_storage(a, "another arm of this join is a view of a variable's text (LD544)");
+        }
+    }
+
+    /// Walk `e`, whose value is used in context `c`.
+    fn expr(var self, e: i64, c: Ctx) {
+        match self.p.hir.exprs[e].kind {
+            // Transparent: the value's context is the parent's.
+            ExprKind.Temp(x, _) => return self.expr(x, c),
+            ExprKind.Block(b) => return self.block(b, c),
+            ExprKind.If(cond, t, els) => {
+                self.expr(cond, Ctx.Other);
+                // (A join: if one arm is an F8 view, every arm is, LD544.)
+                if self.is_f8(e) {
+                    if let Some(x) = self.p.hir.blocks[t].tail {
+                        self.join_arm(x);
+                    }
+                    if let Some(x) = els {
+                        self.join_arm(x);
+                    }
+                }
+                self.block(t, c);
+                if let Some(x) = els {
+                    self.expr(x, c);
+                }
+                return;
+            }
+            ExprKind.Match(x, arms) => {
+                self.expr(x, Ctx.Other);
+                let join = self.is_f8(e);
+                let xs = self.p.hir.items(arms);
+                for a in xs.iter() {
+                    let a = *a;
+                    if let Some(g) = self.p.hir.arms[a].guard {
+                        self.expr(g, Ctx.Other);
+                    }
+                    let body = self.p.hir.arms[a].body;
+                    if join {
+                        self.join_arm(body);
+                    }
+                    self.expr(body, c);
+                }
+                return;
+            }
+            ExprKind.Return(Some(x), _) => return self.expr(x, Ctx.Ret),
+            // (LD738, the gate: no function value of a function with an F8
+            // position.)
+            ExprKind.FuncRef(g, _) => {
+                if let Some(d) = fn_value_gate(self.p, g, self.p.hir.exprs[e].span) {
+                    self.out.push(d);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if self.is_f8(e) || self.is_storage_view(e) {
+            self.check_use(e, c);
+        }
+        self.kids(e);
+    }
+
+    /// `expr`'s second half: the children's contexts. (Inlined into
+    /// `expr`, 840 B a level: a walk of the HIR's nesting depth, not on the
+    /// checker's recursive path.)
+    fn kids(var self, e: i64) {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Deref(x) => self.expr(x, Ctx.Through),
+            ExprKind.Field(x, _) => self.expr(x, Ctx.Through),
+            ExprKind.Len(x) => self.expr(x, Ctx.Through),
+            ExprKind.Cap(x) => self.expr(x, Ctx.Through),
+            ExprKind.Index(b, i) => {
+                self.expr(b, Ctx.Through);
+                self.expr(i, Ctx.Other);
+            }
+            ExprKind.Slice(b, lo, hi, _) => {
+                self.expr(b, Ctx.Through);
+                if let Some(x) = lo {
+                    self.expr(x, Ctx.Other);
+                }
+                if let Some(x) = hi {
+                    self.expr(x, Ctx.Other);
+                }
+            }
+            ExprKind.Call(g, _, xs, _) => {
+                let args = self.p.hir.items(xs);
+                for k in 0..args.len {
+                    self.expr(args[k], Ctx.Arg(g, k));
+                }
+            }
+            ExprKind.Swap(a, b) => {
+                let fa = self.is_f8(a);
+                let fb = self.is_f8(b);
+                let sa = self.is_storage_view(a);
+                let sb = self.is_storage_view(b);
+                self.expr(a, Ctx.Swap(fb, sb));
+                self.expr(b, Ctx.Swap(fa, sa));
+            }
+            ExprKind.Take(x) => self.expr(x, Ctx.Take),
+            // (A `&` of a place: the place is read through, not used.)
+            ExprKind.AddrOf(x) => self.expr(x, Ctx.Through),
+            _ => {
+                var ks: [dyn]i64 = [];
+                var blk: [dyn]bool = [];
+                self.p.hir.children(e, &ks, &blk);
+                for i in 0..ks.len {
+                    if blk[i] {
+                        self.block(ks[i], Ctx.Other);
+                    } else {
+                        self.expr(ks[i], Ctx.Other);
+                    }
+                }
+            }
+        }
+    }
+
+    fn block(var self, b: i64, c: Ctx) {
+        let ss = self.p.hir.items(self.p.hir.blocks[b].stmts);
+        for s in ss.iter() {
+            self.stmt(*s);
+        }
+        if let Some(t) = self.p.hir.blocks[b].tail {
+            self.expr(t, c);
+        }
+    }
+
+    fn stmt(var self, s: i64) {
+        match self.p.hir.stmts[s] {
+            Stmt.Let(id, x) => self.expr(x, Ctx.Local(id)),
+            Stmt.Assign(pl, x, _) => {
+                let sp = self.strip(pl);
+                match self.p.hir.exprs[sp].kind {
+                    ExprKind.Local(id) => self.expr(x, Ctx.Local(id)),
+                    _ => {
+                        self.expr(pl, Ctx.Through);
+                        self.expr(x, Ctx.Other);
+                    }
+                }
+            }
+            Stmt.CompoundAssign(_, pl, x) => {
+                self.expr(pl, Ctx.Through);
+                self.expr(x, Ctx.Other);
+            }
+            Stmt.Defer(inner) => self.stmt(inner),
+            Stmt.Expr(x) => self.expr(x, Ctx.Other),
+        }
+    }
+}
+
+/// A local and a value `let` or an assignment gives it (the fixpoint's).
+struct Src {
+    l: i64,
+    x: i64,
+}
+
+/// The values `let`s and assignments give each local.
+fn local_sources(p: *const Program, body: i64) -> [dyn]Src {
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(body, &order);
+    var out: [dyn]Src = [];
+    for o in order.iter() {
+        let o = *o;
+        if o >= 0 {
+            continue;
+        }
+        match p.hir.stmts[-1 - o] {
+            Stmt.Let(id, x) => out.push(Src { l: id, x: x }),
+            Stmt.Assign(pl, x, _) => {
+                var s = pl;
+                loop {
+                    match p.hir.exprs[s].kind {
+                        ExprKind.Temp(y, _) => s = y,
+                        ExprKind.MoveOut(y) => s = y,
+                        _ => break,
+                    }
+                }
+                if let ExprKind.Local(id) = p.hir.exprs[s].kind {
+                    out.push(Src { l: id, x: x });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The gate for function values outside bodies (a global's or a
+/// constant's value), into `out`.
+fn value_gates(p: *Program, x: i64, out: *[dyn]Diag) {
+    var order: [dyn]i64 = [];
+    p.hir.pre_expr(x, &order);
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        if let ExprKind.FuncRef(g, _) = p.hir.exprs[e].kind {
+            if let Some(d) = fn_value_gate(p, g, p.hir.exprs[e].span) {
+                out.push(d);
+            }
+        }
+    }
+}
+
+/// The walk over every function (milestone LT1+, LD532): its errors into
+/// `diags` (sorted by span, the same one at a span once), and each
+/// function's F8 locals in `p.f8_locals`, the functions where an F8 view
+/// may be in `p.f8_fns`.
+pub fn walk(p: *Program, diags: *Diags) {
+    let old = p.tys.f8;
+    p.tys.f8 = true;
+    let n = p.funcs.len;
+    var pos: [dyn]bool = [];
+    for g in 0..n {
+        pos.push(has_f8_pos(p, g));
+    }
+    var on: [dyn]bool = [];
+    for g in 0..n {
+        on.push(!p.funcs[g].bodiless() && origin(p, g, pos[..]));
+    }
+    var out: [dyn]Diag = [];
+    for k in 0..p.globals.len {
+        if !p.globals[k].extern_ {
+            value_gates(p, p.globals[k].init, &out);
+        }
+    }
+    for k in 0..p.assoc_values.len {
+        if let Some(x) = p.assoc_values[k] {
+            value_gates(p, x, &out);
+        }
+    }
+    var all: collections.HashMap<i64, [dyn]i64> = collections.HashMap.new();
+    for id in 0..n {
+        if p.funcs[id].bodiless() {
+            continue;
+        }
+        var w = Walk { p: p, f: id, locals: collections.HashSet.new(), on: on[id], out: [] };
+        for k in 0..p.funcs[id].params.len {
+            if param_f8(p, id, k).is_some() {
+                w.locals.insert(p.funcs[id].params[k]);
+            }
+        }
+        let srcs = local_sources(p, p.funcs[id].body);
+        loop {
+            var more: [dyn]i64 = [];
+            for s in srcs.iter() {
+                if !w.locals.contains(&s.l) && w.is_f8(s.x) {
+                    more.push(s.l);
+                }
+            }
+            if more.len == 0 {
+                break;
+            }
+            for l in more.iter() {
+                w.locals.insert(*l);
+            }
+        }
+        w.block(p.funcs[id].body, Ctx.Ret);
+        for k in 0..w.out.len {
+            out.push(take(&w.out[k]));
+        }
+        if w.locals.len() > 0 {
+            var ls: [dyn]i64 = [];
+            for l in w.locals.as_slice() {
+                ls.push(l);
+            }
+            ls.sort();
+            all.insert(id, ls);
+        }
+    }
+    out.sort_by(|a: *const Diag, b: *const Diag| if a.span.lo != b.span.lo { a.span.lo.cmp(&b.span.lo) } else { a.span.hi.cmp(&b.span.hi) });
+    var keep: [dyn]bool = [];
+    for k in 0..out.len {
+        // (`dedup_by`: the same span and message as the one before.)
+        keep.push(!(k > 0 && out[k].span.lo == out[k - 1].span.lo && out[k].span.hi == out[k - 1].span.hi && out[k].msg == out[k - 1].msg));
+    }
+    for k in 0..out.len {
+        if keep[k] {
+            diags.push(take(&out[k]));
+        }
+    }
+    p.f8_locals = all;
+    var fns: collections.HashSet<i64> = collections.HashSet.new();
+    for g in 0..n {
+        if on[g] {
+            fns.insert(g);
+        }
+    }
+    p.f8_fns = fns;
+    p.tys.f8 = old;
+}

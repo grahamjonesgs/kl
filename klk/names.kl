@@ -271,6 +271,11 @@ pub struct Names {
     /// Where projections stopped: (root, last made, limit).
     proj_stops: [dyn]ProjStop,
     f8: bool,
+    /// The F8 forms' spans (`(lo, hi)`), and the `let`s whose written type
+    /// is an F8 view (check.rs's `f8_forms`, `f8_written`; SH5f: f8walk
+    /// reads them, and the drops' holders the forms).
+    f8_forms: collections.HashSet<IdPair>,
+    f8_written: collections.HashSet<IdPair>,
     f8_sig: bool,
     /// The calls accepted pending J's verdicts (callonly.rs's
     /// `Globals.obligations`), and V-a's (viewparams.rs's
@@ -517,6 +522,8 @@ pub fn new_names(tree: Ast, sy: Syms, m: Module, mods: Modules, opts: CheckOptio
         where_spans: [],
         proj_stops: [],
         f8: false,
+        f8_forms: collections.HashSet.new(),
+        f8_written: collections.HashSet.new(),
         obligations: [],
         view_obligations: [],
         f8_sig: false,

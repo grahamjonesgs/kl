@@ -56,7 +56,9 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         Until SH5a1 R was `sh5-f8` (B says f8_fn), `sh5-r9` (B lists R9
         parameters) or `sh5-own` (an `Own` admission's regions); SH5a1
         built all three (graph.kl, holders.kl, instreg.kl), and any of them
-        now fails the form. With a pending function the dump
+        now fails the form. Since SH5a1's review fixes R may be
+        `sh5-graph-error` (the function's graph has a builder's error: klk
+        build refuses), only where klc stops before C. With a pending function the dump
         is compared by sections: everything but the functions, and each
         function, the pending ones too (only their inputs lines' holder
         fields are masked). Where klc stops between B and C on errors of its
@@ -718,8 +720,11 @@ BUILD_FLOOR = {
     # sh5-own 96, sh5-r9 45, check d 9, check global-d 6). Plus the 3 jobs
     # of stage-edge/sh4b6_kg_standin_d.kl, added after that run's corpus
     # was read: a keepgoing probe that pends d by design (refused, 3).
-    'identical': 4009,
-    'refused': 285 + 3,
+    # SH5f1's full run (2026-12-14: 6,214 jobs; §42): the 45 jobs `sh5-r9`
+    # refused are byte-identical; `sh5-f8` moved from the bridge to the
+    # drops (129): 4,057 byte-identical, 243 refused.
+    'identical': 4057,
+    'refused': 243,
 }
 
 def pin_refuses(klk):
@@ -953,8 +958,12 @@ def build(a):
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
     superset = collections.Counter()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
+        outs = open(os.environ['KL_BUILD_OUTCOMES'], 'w') if os.environ.get('KL_BUILD_OUTCOMES') else None
         for k, what, x in ex.map(one, range(len(jobs))):
             tally[what] += 1
+            if outs:
+                # (Each job's outcome, for comparing two runs: SH5f.)
+                outs.write(f'{os.path.relpath(jobs[k][0], REPO)} {" ".join(jobs[k][1])}\t{what}\n')
             if what == 'refused':
                 first[f'{x[0][0]} {x[0][1]}'] += 1
                 for st, rs, n in x:
@@ -1169,6 +1178,14 @@ def drops(a):
                 for fid, why in pend.items():
                     ri = ref_in.get(fid)
                     ok = ri is not None and ((why == 'sh5-f8' and ri[6] == 'true') or (why == 'sh5-r9' and ri[5] != '[]') or (why == 'sh5-own' and fid in own))
+                    if why == 'sh5-graph-error':
+                        # (The SH5a1 built review's MAJOR 1: klk's graph
+                        # has a builder's error, so klc's must too, and klc
+                        # stops before hook C.)
+                        ok = rcc != 0
+                        if not ok:
+                            errs.append(f'F{fid} pending sh5-graph-error, but klc reaches C (its graph has no error)')
+                            continue
                     if not ok:
                         errs.append(f'F{fid} pending {why}, not what B says')
                     facts['pending ' + why] += 1
@@ -2157,6 +2174,7 @@ def first_error(err):
 
 
 def fail(a):
+    import sh5
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
     if not pin_refuses(a.klk) or not trust_refuses(a.klk):
@@ -2191,11 +2209,16 @@ def fail(a):
                 return j, 'pends', f'klc {c}', f'pending {pl}' + (f'; klc: {first_error(ce)}' if c else '; klc builds')
             return j, f'exit:{c}/3', '', first_error(ce)
         if c == 1 and k == 0:
-            # (Each of klc's errors must be one klk pends, judged per
-            # diagnostic: the SH5a2 built review's MINOR 1.)
+            # (Not a baseline entry where klc's refusal is in a pass klk
+            # build has ported, sh5.KLK_BUILD_PASSES, the SH5f1 built
+            # review's MINOR 1, or at a site of a group it has ported,
+            # sh5.KLK_BUILD_GROUPS, unless `klk check` pends that very
+            # diagnostic (SH5a2's passes); and each of klc's errors must be
+            # one klk pends, judged per diagnostic: the SH5a2 built
+            # review's MINOR 1.)
             why = builds_covered(a, p, o)
             if why:
-                return j, 'bad', 'klc refuses, klk builds, and ' + why, first_error(ce)
+                return j, 'bad', why, first_error(ce)
             return j, 'builds', '', first_error(ce)
         if c != k or c not in (0, 1):
             return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)
@@ -2264,23 +2287,26 @@ def sites_tables():
 
 
 def builds_covered(a, p, o):
-    """Why klk building a program klc refuses isn't explained, or None:
-    each of klc's errors (its `--sh5` dump at B lists them all, with their
-    passes) must lie in a function `klk check` pends (`pending-item`, its
-    group not built), or in a pass klk pends on a group not built (`klk
-    check`'s `pending-pass`, or, after B, the pass's own group, sh5.py's
-    PASSES or its site's), as the verdict form judges them. A program's
-    pending items alone prove nothing: the prelude's pend in every program
-    (the SH5a2 built review, MINOR 1)."""
+    """Why klk building a program klc refuses is WRONG, or None. klc's
+    errors (its `--sh5` dump at B lists them all, with their passes):
+    - in a pass `klk build` runs (sh5.KLK_BUILD_PASSES) that isn't
+      SH5a2's, or at a site of a group it ports whole (sh5.KLK_BUILD_GROUPS
+      but `base`): klk build must give it (SH5f1's rule);
+    - every other must lie in a function `klk check` pends (`pending-item`,
+      its group not built), or in a pass it pends on a group not built
+      (`klk check`'s `pending-pass`, or, after B, the pass's own group,
+      sh5.py's PASSES or its site's), as the verdict form judges them. A
+      program's pending items alone prove nothing: the prelude pends in
+      every program (the SH5a2 built review, MINOR 1). SH5a2's passes
+      (own, borrow's `base` sites, held_value_gates, hidden_names) are
+      excused only so, per diagnostic (decision 7)."""
     import sh5
     rc, raw, err, _ = sh5.run_dump(a.klc, p, o, 'B')
     if b'\nsh5\n' not in raw and not raw.startswith(b'sh5\n'):
-        return f'klc reaches no B dump (exit {rc}): {err.decode(errors="replace").strip()[:160]}'
+        return f'klk builds, and klc gives no --sh5 B dump to tell which pass refuses (exit {rc}): {err.decode(errors="replace").strip()[:120]}'
     sec = sh5.Sh5(raw)
     krc, so, se, _ = sh5.klk_run([a.klk, 'check', '--diag-keys', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + o
                                  + [os.path.basename(p)], os.path.dirname(p))
-    if krc != 3:
-        return f'klk check exits {krc}, not 3 (pending)'
     items, passes = sh5.front_pends(so.split('\n'))
 
     def unbuilt(g):
@@ -2291,26 +2317,29 @@ def builds_covered(a, p, o):
         if d[2] != 'error':
             continue
         errs += 1
-        ps, lo, hi = sec.pass_of(k), d[0], d[1]
+        ps, lo, hi, msg = sec.pass_of(k), d[0], d[1], d[3]
+        sg = None
+        if sh5.PASSES.get(ps) == 'site':
+            site = sec.sites.get(k)
+            fmap, table = sites_tables()
+            sg = table.get(sh5.site_key(fmap, site, msg), 'no-site') if site else 'no-site'
+        if ps in sh5.KLK_BUILD_PASSES and ps not in sh5.SH5A2_PASSES:
+            return f'klk builds a program klc refuses in {ps}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[ps]}): {msg[:150]}'
+        if ps in sh5.KLK_BUILD_GROUP_PASSES and sg in sh5.KLK_BUILD_GROUPS and sh5.KLK_BUILD_GROUPS[sg] != 'SH5a2':
+            return f'klk builds a program klc refuses at a site of group {sg}, which klk build ports ({sh5.KLK_BUILD_GROUPS[sg]}): {msg[:150]}'
+        if krc != 3:
+            return f'klc refuses, klk builds, and klk check exits {krc}, not 3 (pending)'
         if any(ilo <= lo and hi <= ihi and w.startswith('sh5-') and unbuilt(w[4:]) for ilo, ihi, w in items):
             continue
         kp = passes.get(ps, '')
         if kp.startswith('sh5-') and unbuilt(kp[4:]):
             continue
-        # (Until sh5f1's merge brings klk/recviews.kl: the checker's
-        # `recursive_views` pends on base, SH5a2's decision 2.)
-        if ps == 'recursive_views' and kp == 'sh5-base':
-            continue
         if ps not in sh5.KLK_CHECK_PASSES and kp == 'not-run':
-            g = sh5.PASSES.get(ps, ps)
-            if g == 'site':
-                site = sec.sites.get(k)
-                fmap, table = sites_tables()
-                g = table.get((sh5.site_fn(fmap, site), sh5.head(d[3])), 'no-site') if site else 'no-site'
+            g = sg if sg is not None else sh5.PASSES.get(ps, ps)
             if unbuilt(g):
                 continue
-        return f'klc\'s error {ps} {lo} {hi} {d[3][:90]!r} is in no item or pass klk pends'
-    return None if errs else 'klc\'s dump has no error'
+        return f'klc refuses, klk builds, and klc\'s error {ps} {lo} {hi} {msg[:90]!r} is in no item or pass klk pends'
+    return None if errs else 'klc refuses, klk builds, and klc\'s dump has no error'
 
 
 def stderr_why(ce, ke):
