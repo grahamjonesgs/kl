@@ -1075,6 +1075,7 @@ pub fn check_cmd(args: []const str) {
     var walks: [2]i64 = [ds.list.len, ds.list.len];
     var cd = ownstage.Checked.new();
     var spans: [dyn]diag.Span = [];
+    var fl_line: String = [];
     if !front_refused {
         let b = bridge(ck, &why, false);
         var p = b.prog;
@@ -1098,6 +1099,15 @@ pub fn check_cmd(args: []const str) {
         let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), false, false);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
+        }
+        // (SH5f2: the final flowing set, where the borrow check ran whole,
+        // by each function's extent, for the verdict form.)
+        if cd.ran && cd.borrow_pend.len == 0 {
+            append(&fl_line, "final-flowing");
+            for f in cd.flowing.iter() {
+                append(&fl_line, " ", q.funcs[*f].span.lo, "-", q.funcs[*f].end.hi);
+            }
+            append(&fl_line, "\n");
         }
         drop(q);
         for d in cd.own.iter() {
@@ -1138,6 +1148,7 @@ pub fn check_cmd(args: []const str) {
         if cd.items_pend.len > 0 {
             append(&out, "pending-pass view_items ", cd.items_pend, "\n");
         }
+        append(&out, fl_line);
         append(&out, "marks");
         for k in 0..10 {
             append(&out, " ", marks[k]);
@@ -1386,7 +1397,8 @@ fn leaf_key_after(a: i64, b: i64) -> bool {
 /// group (SH5's design §2.4; `a1` the graph's records, `base` SH5a2's);
 /// `front`: what klk's front end left pending; `vrecs`: the obligations at
 /// hook A and the verdicts (SH5b-2), `recs` the graph's records; `r9`,
-/// `f8`: r9_walk's and f8walk's ranges, where klk ran them.
+/// `f8`: r9_walk's and f8walk's ranges, where klk ran them (f8walk pends
+/// on the front end where it didn't, SH5f2).
 fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, recs: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
@@ -1410,7 +1422,8 @@ fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, r
     }
     match f8 {
         Some(r) => append(&o, "pass f8walk ", r.a, " ", r.b, "\n"),
-        None => append(&o, "pending pass f8walk sh5-lt1p\n"),
+        // (Not run over a program the front end left incomplete: SH5f2.)
+        None => append(&o, "pending pass f8walk front\n"),
     }
     append(&o, "end-sh5\n");
     o

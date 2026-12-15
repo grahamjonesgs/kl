@@ -104,8 +104,8 @@ STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5
 # group or an earlier one fails).
 BUILT = 'SH5c'
 # Steps built out of order, beside BUILT (SH5g beside SH5d, plan §50,
-# decision 1): their groups are built too.
-ALSO_BUILT = {'SH5g'}
+# decision 1; SH5f-2, plan §51): their groups are built too.
+ALSO_BUILT = {'SH5g', 'SH5f'}
 
 
 def step_built(step):
@@ -512,6 +512,9 @@ class Sh5:
         n = len(lines)
         self.regions_fns = set()
         self.fn_items = set()
+        # (Each function's extent, name to body's end, by id: SH5f2's
+        # final flowing set is compared by it.)
+        self.fn_extent = {}
         self.lt2x_now = False
         while i < n and lines[i] != 'sh5':
             ln = lines[i]
@@ -523,6 +526,7 @@ class Sh5:
                 m = re.search(r' span (\d+)-\d+ end \d+-(\d+) ', ln)
                 if m:
                     self.fn_items.add((int(m.group(1)), int(m.group(2))))
+                    self.fn_extent[int(ln.split(' ', 2)[1])] = f'{m.group(1)}-{m.group(2)}'
             elif ln.startswith('  regions ') and i > 0 and lines[i - 1].startswith('fn '):
                 self.regions_fns.add(int(lines[i - 1].split(' ', 2)[1]))
             i += 1
@@ -1732,11 +1736,11 @@ KLK_BUILD_PASSES = {
 # (`base`, SH5a2's sites of the moves and the loans, and SH5b-2's of the
 # loans, th, j and va, plan §46: excused only where `klk check` pends that
 # diagnostic, KLK_BUILD_PER_DIAG.)
-KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c', 'lt2x': 'SH5g', 'lt2w': 'SH5g'}
+KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt1p': 'SH5f'}
 # The steps whose groups `builds_covered` judges per diagnostic: their
 # sites are the loans', which klk leaves to a later step in a pending
 # function (the builder's, a1's, never pend).
-KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c', 'SH5g'}
+KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c', 'SH5g', 'SH5f'}
 KLK_BUILD_GROUP_PASSES = {'borrow'}
 
 _site_tables = []
@@ -2076,6 +2080,21 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         for p in ('borrow', 'held_value_gates', 'view_items'):
             if passes.get(p) in ('sh5-lt1x', 'sh5-lt1p') and passes[p] not in want:
                 res['fail'].append(f'klk pends pass {p} on {passes[p][4:]}, but klc\'s graphs give ' + (' or '.join(sorted(x[4:] for x in want)) if want else 'no HeldWrite or Flow'))
+    # (SH5f2: LT1+'s final flowing set, where klk's borrow check ran whole,
+    # against klc's, by the functions' extents.)
+    kf = [ln for ln in lines if ln.startswith('final-flowing')]
+    if kf:
+        cf = [re.match(r'final xpart \[(.*?)\] flowing \[(.*)\]', ln) for ln in sec.final]
+        cf = [m for m in cf if m]
+        if not cf:
+            c['final flowing: klc has none'] += 1
+        else:
+            theirs_f = sorted({sec.fn_extent.get(int(x), f'F{x}') for x in re.findall(r'\d+', cf[-1].group(2))})
+            ours_f = sorted(set(kf[0].split(' ')[1:]))
+            if theirs_f == ours_f:
+                c['final flowing equal' + (' (nonempty)' if ours_f else '')] += 1
+            else:
+                res['fail'].append(f'final flowing: klc {theirs_f}, klk {ours_f}')
     for which, v in skips.items():
         if v == 'true':
             bad = skip_test(sec, raw, which)

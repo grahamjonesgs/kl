@@ -47,6 +47,7 @@ use text;
 use hir.{ExprKind};
 use types.{Type};
 use check;
+use flow;
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -488,6 +489,13 @@ pub fn check_with(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag) -> String 
 /// `check_with`, and whether the loans accepted a store across a
 /// parameter's parts (`cross`, LT1x's: klc then runs pass 2).
 pub fn check_with_x(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool) -> String {
+    var flows = false;
+    check_with_xf(bd, fd, out, cross, &flows)
+}
+
+/// `check_with_x`, and whether a flow reached what a parameter points to
+/// (`flows`, LT1+'s F3: the function flows; SH5f2).
+pub fn check_with_xf(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *bool, flows: *bool) -> String {
     for e in bd.errors.iter() {
         out.push(e.clone());
     }
@@ -509,6 +517,7 @@ pub fn check_with_x(bd: *Bd, fd: *const drops.FnDrops, out: *[dyn]Diag, cross: *
         return lv.pend.clone();
     }
     *cross = lv.cross;
+    *flows = lv.flows;
     for d in ls.iter() {
         out.push(d.clone());
     }
@@ -967,11 +976,15 @@ pub struct Checked {
     borrow_pend: String,
     gates_pend: String,
     items_pend: String,
+    /// SH5f2: the functions found to flow (LT1+'s F3), sorted, where the
+    /// borrow check ran (`ran`).
+    flowing: [dyn]i64,
+    ran: bool,
 }
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format("") }
+        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), flowing: [], ran: false }
     }
 
     pub fn has_errors(self) -> bool {
@@ -999,14 +1012,14 @@ impl Checked {
     }
 }
 
-fn has_ev(bd: *const Bd, flow: bool) -> bool {
+fn has_ev(bd: *const Bd, fl: bool) -> bool {
     for bl in bd.blocks.iter() {
         for ev in bl.evs.iter() {
             match *ev {
-                graph.Ev.HeldWrite(_) => if !flow {
+                graph.Ev.HeldWrite(_) => if !fl {
                     return true;
                 },
-                graph.Ev.Flow(_) => if flow {
+                graph.Ev.Flow(_) => if fl {
                     return true;
                 },
                 _ => {}
@@ -1030,11 +1043,11 @@ fn has_ev(bd: *const Bd, flow: bool) -> bool {
 /// left a function pending; else (`klk check`) whether klc's runs at all
 /// isn't known then, and it pends whole.
 ///
-/// The xpart and flowing sets (LT1x's pass 2, LT1+'s flow passes and their
-/// gates) are empty for the functions checked: a store across parts is
-/// found only at a `HeldWrite`, a flow at a `Flow`, which pend (vb, lt1p).
-/// Where a pending function has one, those passes may run in klc: the
-/// borrow check and `held_value_gates` pend whole on lt1x (lt1p).
+/// The xpart set (LT1x's pass 2 and its gates) is empty for the functions
+/// checked: where a store across parts is accepted, or a pending
+/// function's graph has a `HeldWrite`, klc may run pass 2, and the borrow
+/// check and `held_value_gates` pend whole on lt1x (SH5d's). LT1+'s flow
+/// passes and F6's gates run since SH5f2 (`flow_passes`).
 pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, trust: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
@@ -1089,14 +1102,22 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     bd.classes = cls.m.clone();
     bd.xpart = collections.HashSet.new();
     bd.flowing = collections.HashSet.new();
+    // (Each function with a body, in order: its drops' plan, its borrow
+    // check's diagnostics and pend; SH5f2: whether it flows.)
+    var fns: [dyn]i64 = [];
     var all: [dyn]drops.FnDrops = [];
-    var per: [dyn]Diag = [];
+    var per: [dyn]FnRun = [];
     var later = format("");
+    // (SH5f2, LT1+'s F3: the functions found to flow, and those whose
+    // `flows` isn't known, R2: a run pended with a `Flow` in its graph.)
+    var flowing: [dyn]i64 = [];
+    var unk_f: [dyn]FnPend = [];
     let nf = bd.p.funcs.len;
     for f in 0..nf {
         if bd.p.funcs[f].bodiless() {
             continue;
         }
+        fns.push(f);
         bd.build(f);
         if bd.pending.len > 0 {
             if !graph.GQUIET {
@@ -1111,58 +1132,62 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         // was built: SH5f1's F8 records are klk's.)
         let old8 = bd.p.f8_enter(f);
         let fd = drops.analyse(&bd);
+        var r = FnRun { ds: [], why: format(""), flows: false };
         if run_b {
-            var ds: [dyn]Diag = [];
-            var g = format("");
             var cross = false;
-            let u = cls.used_unknown(&bd);
-            if bd.pending.len > 0 {
-                g = bd.pending.clone();
-            } else if u >= 0 {
-                // (A held class klk doesn't know, R2: pending on its root's
-                // group; the builder's errors and the moves' are klc's, as
-                // the own form's `pre-diags` check.)
-                g = cls.unk.get(&u).unwrap().g.clone();
-                pre_diags(&bd, &ds);
-                for d in ds.iter() {
-                    per.push(d.clone());
-                }
-            } else {
-                g = check_with_x(&bd, &fd, &ds, &cross);
-                // (Pending at the loans: the builder's errors and the
-                // moves' are klc's, and refuse; the SH5a1 built review's
-                // MAJOR.)
-                for d in ds.iter() {
-                    per.push(d.clone());
-                }
-            }
+            check_run(&bd, &cls, &fd, &r, &cross);
             if cross {
                 // (A store across a parameter's parts, accepted: klc runs
                 // LT1x's pass 2 on the callers, and its gates.)
                 later = format("sh5-lt1x");
             }
-            if g.len > 0 {
-                let why = if text.starts_with(g[..], "sh5-") { g.clone() } else { format("sh5-", g) };
-                c.pends.push(FnPend { f: f, why: why });
+            if r.flows {
+                moves.s_insert(&flowing, f);
+            }
+            if r.why.len > 0 {
                 // (Any pending graph's HeldWrite makes it lt1x (pass 2's
-                // xpart), else any one's Flow lt1p, whatever the order of
-                // the functions: the verdict form's check, the SH5a2 built
-                // review's MINOR 3.)
+                // xpart), whatever the order of the functions: the verdict
+                // form's check, the SH5a2 built review's MINOR 3.)
                 if has_ev(&bd, false) {
                     later = format("sh5-lt1x");
-                } else if later.len == 0 && has_ev(&bd, true) {
-                    later = format("sh5-lt1p");
+                }
+                // (SH5f2: a graph the builder left pending may lack its
+                // events.)
+                if has_ev(&bd, true) || bd.pending.len > 0 {
+                    unk_f.push(FnPend { f: f, why: r.why.clone() });
                 }
             }
         }
         bd.p.f8_leave(old8);
         all.push(fd);
+        per.push(r);
+    }
+    var gates: [dyn]Diag = [];
+    if run_b && later.len == 0 && (flowing.len > 0 || unk_f.len > 0) {
+        // (SH5f2: LT1+'s flow passes and F6's gate; where klc runs LT1x's
+        // pass 2, the borrow check pends whole on lt1x, flow passes
+        // included: SH5d's.)
+        later = flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates);
     }
     if run_b {
+        for j in 0..fns.len {
+            if per[j].why.len > 0 {
+                c.pends.push(FnPend { f: fns[j], why: per[j].why.clone() });
+            }
+        }
         // A deferred statement is in the graph once for each way out of
-        // its block: each problem once.
+        // its block: each problem once (the gates' too).
         var seen: collections.HashSet<String> = collections.HashSet.new();
-        for d in per.iter() {
+        for j in 0..per.len {
+            for d in per[j].ds.iter() {
+                let key = format(d.span.lo, " ", d.msg);
+                if !seen.contains(&key) {
+                    seen.insert(key);
+                    c.borrow.push(d.clone());
+                }
+            }
+        }
+        for d in gates.iter() {
             let key = format(d.span.lo, " ", d.msg);
             if !seen.contains(&key) {
                 seen.insert(key);
@@ -1173,13 +1198,19 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             c.borrow_pend = later.clone();
             c.gates_pend = later.clone();
         }
-        held_value_gates(&bd.p, &c.gates);
+        var fl: collections.HashSet<i64> = collections.HashSet.new();
+        for g in flowing.iter() {
+            fl.insert(*g);
+        }
+        held_value_gates(&bd.p, &fl, &c.gates);
         // (`view_items` reads only the classes.)
         let g = view_items(&bd.p, &cls, &c.items);
         if g.len > 0 {
             c.items = [];
             c.items_pend = g;
         }
+        c.flowing = flowing;
+        c.ran = true;
     }
     if apply && !c.has_errors() {
         for fd in all.iter() {
@@ -1189,11 +1220,48 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     take(&bd.p)
 }
 
+/// One function's borrow check in `run_checked` (`check_one_in` after the
+/// builder): its diagnostics, the group it pends on (`why`, `sh5-GROUP`,
+/// "" if none), and whether it flows (LT1+'s F3, SH5f2).
+pub struct FnRun {
+    ds: [dyn]Diag,
+    why: String,
+    flows: bool,
+}
+
+/// The borrow check of the graph `bd` holds, with the classes `cls`, into
+/// `r`; `cross`: its loans accepted a store across a parameter's parts.
+fn check_run(bd: *Bd, cls: *const Classes, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
+    var ds: [dyn]Diag = [];
+    var g = format("");
+    var flows = false;
+    let u = cls.used_unknown(bd);
+    if bd.pending.len > 0 {
+        g = bd.pending.clone();
+    } else if u >= 0 {
+        // (A held class klk doesn't know, R2: pending on its root's group;
+        // the builder's errors and the moves' are klc's, as the own form's
+        // `pre-diags` check.)
+        g = cls.unk.get(&u).unwrap().g.clone();
+        pre_diags(bd, &ds);
+    } else {
+        // (Pending at the loans: the builder's errors and the moves' are
+        // klc's, and refuse; the SH5a1 built review's MAJOR.)
+        g = check_with_xf(bd, fd, &ds, cross, &flows);
+    }
+    r.ds = ds;
+    r.flows = flows && g.len == 0;
+    if g.len > 0 {
+        r.why = if text.starts_with(g[..], "sh5-") { g } else { format("sh5-", g) };
+    }
+}
+
 /// borrow.rs `held_value_gates` (milestone LT1x's fix round 1, LT2x's
 /// LD561): a function value in a global's or constant's value can't have a
-/// `box dyn ... + 'a` or a `'static` parameter in its signature. (Its xpart
-/// and flowing parts: none, `run_checked`.)
-fn held_value_gates(p: *Program, out: *[dyn]Diag) {
+/// `box dyn ... + 'a` or a `'static` parameter in its signature, or be a
+/// flowing function (LT1+'s F6, SH5f2). (Its xpart part: none where the
+/// gates run, `run_checked`.)
+fn held_value_gates(p: *Program, flowing: *const collections.HashSet<i64>, out: *[dyn]Diag) {
     var order: [dyn]i64 = [];
     for g in p.globals.iter() {
         if !g.extern_ && g.init >= 0 {
@@ -1227,6 +1295,9 @@ fn held_value_gates(p: *Program, out: *[dyn]Diag) {
                     var d = Diag.error(span, format(name, " has a `'static` parameter, which a function type can't say: it can't be a global's or a constant's value"));
                     d.notes.push(diag.Note { span: None, msg: format("a function value's type (`fn(str)`) has no lifetimes, so a call through it couldn't check that the argument lives as long as the program") });
                     out.push(d);
+                }
+                if flowing.contains(&g) {
+                    out.push(flow.flowing_value(p, g, span, "a global's or a constant's value"));
                 }
             }
             _ => {}
@@ -1362,4 +1433,80 @@ pub fn hidden_names(ds: *[dyn]Diag) {
             ds[i].helps[j] = m;
         }
     }
+}
+
+// ---- SH5f2: milestone LT1+'s flow passes (plan §38.35, F3, F6) ----------
+
+/// borrow.rs `check_with`'s flow passes (milestone LT1+, F3, LD506): the
+/// direct callers of the functions found to flow (`flowing`, sorted, from
+/// pass 1), checked again with `Ev::Flow` at those calls, in order (the set
+/// growing within a round, as klc's), their diagnostics and drops' plans
+/// replacing the earlier run's (`per`, `all`, by `fns`' index), until no
+/// more is found to flow; then F6's `flowing_gates` into `gates`. R2: a
+/// function whose run pended with a `Flow` in its graph (`unk`, more from
+/// these runs) may flow; where one not found to flow is referenced (a
+/// direct call or a function value), what klc's passes and gates do isn't
+/// known: the group to pend the borrow check and `held_value_gates` on
+/// (its root's), else "".
+fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag) -> String {
+    var calls: [dyn][dyn]i64 = [];
+    for f in fns {
+        calls.push(flow.direct_callees(&bd.p, f));
+    }
+    var fresh = flowing.clone();
+    let any = fresh.len > 0;
+    bd.flowing = collections.HashSet.new();
+    for g in flowing.iter() {
+        bd.flowing.insert(*g);
+    }
+    while fresh.len > 0 {
+        let now = take(&fresh);
+        for j in 0..fns.len {
+            var hit = false;
+            for g in calls[j].iter() {
+                if moves.s_has(now[..], *g) {
+                    hit = true;
+                }
+            }
+            if !hit {
+                continue;
+            }
+            let f = fns[j];
+            bd.build(f);
+            let old8 = bd.p.f8_enter(f);
+            let fd = drops.analyse(bd);
+            var r = FnRun { ds: [], why: format(""), flows: false };
+            var cross = false;
+            check_run(bd, cls, &fd, &r, &cross);
+            if r.flows && moves.s_insert(flowing, f) {
+                moves.s_insert(&fresh, f);
+                bd.flowing.insert(f);
+            }
+            if r.why.len > 0 && (has_ev(bd, true) || bd.pending.len > 0) {
+                unk.push(FnPend { f: f, why: r.why.clone() });
+            }
+            bd.p.f8_leave(old8);
+            all[j] = fd;
+            per[j] = r;
+        }
+    }
+    bd.flowing = collections.HashSet.new();
+    if unk.len > 0 {
+        let refs = flow.referenced(&bd.p, fns, &calls);
+        for u in unk.iter() {
+            if !moves.s_has(flowing[..], u.f) && refs.contains(&u.f) {
+                return u.why.clone();
+            }
+        }
+    }
+    if any {
+        // F6 (LD533): only direct calls reach a flowing function, checked
+        // against the final set.
+        var fl: collections.HashSet<i64> = collections.HashSet.new();
+        for g in flowing.iter() {
+            fl.insert(*g);
+        }
+        flow.flowing_gates(&bd.p, fns, &fl, gates);
+    }
+    format("")
 }

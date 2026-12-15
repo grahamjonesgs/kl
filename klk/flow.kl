@@ -1,0 +1,125 @@
+//! SH5f2: milestone LT1+'s program-wide parts (plan §38.35) that aren't
+//! the loans' (loans.kl's `flow` is F2's and F5's transfer): F6's gate,
+//! `flowing_gates`, and its error; the direct calls the flow passes
+//! follow (F3), and which functions anything reads the membership of
+//! (R2, for a function whose `flows` klk doesn't know). The flow passes
+//! themselves are `run_checked`'s (ownstage.kl, `flow_passes`).
+//!
+//! `direct_callees` and `referenced` are SH5d's (ownstage.kl on sh5d),
+//! copied: at the merge with sh5d, one copy goes.
+
+use collections;
+use diag.{Span, Diag};
+use diag;
+use hir.{Program, ExprKind};
+use moves;
+
+/// The callee an `ExprKind.Call(g, ts, ..)` reaches (`vs_impl_fn`).
+fn call_target(p: *Program, g: i64, ts: i64) -> i64 {
+    let targs = p.tys.elems(ts);
+    match p.vs_impl_fn(g, targs[..]) {
+        Some(h) => h,
+        None => g,
+    }
+}
+
+/// borrow.rs's `direct_callees` (milestone LT1x, R2): the functions `i`'s
+/// body calls directly, an `impl`'s own where `vs_impl_fn` finds it;
+/// sorted.
+pub fn direct_callees(p: *Program, i: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[i].body, &order);
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        var g = -1;
+        var ts = -1;
+        match p.hir.exprs[e].kind {
+            ExprKind.Call(f, t, _, _) => {
+                g = f;
+                ts = t;
+            }
+            _ => {}
+        }
+        if g >= 0 {
+            let c = call_target(p, g, ts);
+            moves.s_insert(&out, c);
+        }
+    }
+    out
+}
+
+/// The functions whose membership in a program-wide set something reads
+/// (R2): every direct callee of `fns` (`calls`), and every function value
+/// in a body or in a global's or constant's value.
+pub fn referenced(p: *Program, fns: []const i64, calls: *const [dyn][dyn]i64) -> collections.HashSet<i64> {
+    var out: collections.HashSet<i64> = collections.HashSet.new();
+    for j in 0..calls.len {
+        let cs = &calls[j];
+        for g in cs.iter() {
+            out.insert(*g);
+        }
+    }
+    var order: [dyn]i64 = [];
+    for id in fns {
+        p.hir.pre_block(p.funcs[id].body, &order);
+    }
+    for g in p.globals.iter() {
+        if !g.extern_ && g.init >= 0 {
+            p.hir.pre_expr(g.init, &order);
+        }
+    }
+    for v in p.assoc_values.iter() {
+        if let Some(x) = *v {
+            p.hir.pre_expr(x, &order);
+        }
+    }
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.FuncRef(g, _) => {
+                out.insert(g);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// F6 (`flowing_gates`, milestone LT1+, plan §38.35, LD533): a flowing
+/// function can't be a function value in any body (a closure's, an
+/// instance's included); a global's or constant's value is
+/// `held_value_gates`'.
+pub fn flowing_gates(p: *Program, fns: []const i64, flowing: *const collections.HashSet<i64>, out: *[dyn]Diag) {
+    for id in fns {
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[id].body, &order);
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            match p.hir.exprs[e].kind {
+                ExprKind.FuncRef(g, _) => {
+                    if flowing.contains(&g) {
+                        out.push(flowing_value(p, g, p.hir.exprs[e].span, "a function value"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// F6's error (milestone LT1+).
+pub fn flowing_value(p: *Program, g: i64, span: Span, what: str) -> Diag {
+    let name = p.msg_name(g);
+    Diag.error(span, format("`", name, "` can't be ", what, ": it stores views into what its parameter points to, which a function type can't say; call it directly"))
+        .note(None, format("a call of a function that stores into its parameters' targets is followed by its callers (plan §38.35, F4); a call through a function value can't be"))
+}
