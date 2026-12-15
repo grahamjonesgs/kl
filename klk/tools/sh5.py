@@ -857,6 +857,7 @@ def form_jobs(a, ix, tmp, t):
     if os.environ.get('SH5_KEYS'):
         only = {ln.strip() for ln in open(os.environ['SH5_KEYS']) if ln.strip()}
         t.note(f'SH5_KEYS: only {len(only)} keys (not a gate)')
+        print(f'SH5_KEYS: {len(only)} jobs (a sample, not a gate)', flush=True)
     for i, (k, p, o) in enumerate(repo_jobs(1, os.path.join(tmp, 'guide'))):
         allj[rel_of(p).split('/')[0]] += 1
         if i % a.every == 0 and (only is None or k in only):

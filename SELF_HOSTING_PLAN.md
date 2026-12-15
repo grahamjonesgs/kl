@@ -6231,18 +6231,36 @@ SH5d's.
   | `klc test klk/main.kl` | 25 passed |
   | full oracle `--coverage-exit` (under the lock) | 60,780 comparisons, 0 differ; sigs and hir 9,188 of 9,188 equal; every message site reached or listed; rc 0 |
 
-- **Mutants** (~/.cache/kl-sh5g-tmp/mut/: G01–G17, the own and verdict forms over the 1,716
-  jobs above): killed by the forms G01, G02, G04, G05, G07, G08, G11, G14, G15 (UNSOUND or
-  fn-diags differ); killed by new tests/fail probes through the fail form G03
-  (sh5g_g03_held_placeholder_confine: a held placeholder's words), G12 and G13
-  (sh5g_g12_g13_active_basic: the walk only in an active function; T3). Equivalent: G06 (every
-  loan reported: `hides` keeps the first at the same span and priority), G09 (the read-only set
+- **Mutants** (~/.cache/kl-sh5g-tmp/mut/: G01-G17, the own and verdict forms over the 1,716
+  jobs above; the review's R01-R12, ~/.cache/kl-sh5g-review/): killed by the forms G01, G02,
+  G04, G05, G07, G08, G11, G14, G15 (UNSOUND or fn-diags differ); killed by tests/fail through
+  the fail form: G03 (sh5g_g03_held_placeholder_confine: a held placeholder's words, with `p`
+  the second parameter so that a name from the local's index alone differs: R04), G12 and G13
+  (sh5g_g12_g13_active_basic: the walk only in an active function; T3), and G10
+  (sh5g_clamped_conflict and sh5g_clamped_conflict_ro: the clamped branch is reachable with a
+  visible error, through a read-only view, LD675 and LD678; only the corpus lacked it; the
+  review's MINOR 1, which corrects the builder's "never errs"). Equivalent: G06 (every loan
+  reported: `hides` keeps the first at the same span and priority), G09 (the read-only set
   keeping reserved loans: `conflict_at` doesn't count a reserved, unheld loan as writing for a
-  read), G16 (50.2's case judged without the exemption: over-refusal only, and klc refuses all
-  11). Survivors: G10 (the clamped access judged as a write) and G17 (a clamped borrow through
-  a writable loan made a read): the clamped branch never errs in the corpus, nor in two probes
-  written for it, because the loans it would conflict with are already live when its `via` was
-  made, and that conflict is told first and hides it.
+  read), R12 (the same), R08 (`active_basic` without the `lt2x_now` gate: T1 implies
+  `boxed_views` is non-empty, T2 and T3 imply an `any_obj`, each `lt2x_now`), R02 (`confine`
+  also pending a projected placeholder loan: only a closure's capture has one, and closures
+  have no regions; so the `proj.len == 0` guard is reachable only through closure captures), R05
+  (the clamp never reset after the Borrow's check: a later `acc >= 0` access through a
+  read-only, non-`clamped_ro` via is a write through a `*const`, which the types refuse first),
+  R11 (`Confine` also checked in classify's runs: classify's errors are discarded; at most an
+  extra lt1 pend, the safe direction). G17 (a clamped borrow through a writable loan made a
+  read): equivalent in effect. A writable via of a clamped borrow is held by an argument of the
+  `w_call`; every such argument is checked first at the call, by `Lend` (or `LendHeld`) as a
+  write, against a superset of the clamped borrow's live set, and every adapter in `W_SET` takes
+  `Self` by value or as `var self`; so any conflict the write would report is already told, on
+  the same loan, and hides the later one (review probes b1-b5, c1-c4, d1-d3). G16 (50.2's case
+  judged without the exemption) is **not killable on the corpus**: it over-refuses, and klc
+  refuses all 11 corpus functions, so the exemption's accept side has no program there until
+  tests/run/sh5g_static_placeholder.kl and sh5g_static_placeholder_beside.kl (the review's
+  s1 and s2, which klc accepts and klk pends lt1 on until SH5d): **at the merge with SH5d they
+  must turn into builds** (klk builds them, as klc does; without `static_placeholder` in
+  `confine` they would be refused: G16).
 
 ## 51. SH5f-2: LT1+'s flow (lt1p) (2026-12-15)
 

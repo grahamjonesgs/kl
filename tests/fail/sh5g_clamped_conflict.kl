@@ -1,0 +1,12 @@
+// SH5g (mutant G10): a clamped borrow's access through a read-only view conflicts as a read; LD675 and LD678.
+fn main() {
+    var w: [dyn]i64 = []; w.push(1); w.push(2);
+    var v: [dyn]i64 = []; v.push(3); v.push(4);
+    let wv = &w;
+    var z = v.iter_mut().zip(wv.iter());
+    wv.push({ let q = z.next().unwrap(); *q.0 = 1; 5 });
+    print(w.len, "\n");
+}
+
+// error: cannot use `w[..]` while a writable view of `w` is in use
+// error: cannot use `w[..]` while a writable view of `w` is in use
