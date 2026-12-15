@@ -417,6 +417,9 @@ builds tests/fail/lt3b_m4_xpart_chain12.kl|--target x86_64-linux  # [SH5: a chec
 builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-linux  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 builds tests/fail/lt3b_m5_closure_global.kl|--target klausscpu-none  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
 builds tests/fail/lt3b_m5_closure_global.kl|--target x86_64-linux  # this closure can't be a global's or a constant's value: it calls `permf`, which stores into one of its parameter's parts
+builds tests/fail/sh5f2_f17_unknown_flowing_caller.kl|--target klausscpu-linux  # `t` is dropped here, at the end of its block, while a view of it is in use
+builds tests/fail/sh5f2_f17_unknown_flowing_caller.kl|--target klausscpu-none  # `t` is dropped here, at the end of its block, while a view of it is in use
+builds tests/fail/sh5f2_f17_unknown_flowing_caller.kl|--target x86_64-linux  # `t` is dropped here, at the end of its block, while a view of it is in use
 builds tests/fail/vbh_u_template_lend_ret.kl|--target klausscpu-linux  # `first` returns a view of what `b` holds, which lives for `'T`, but its result lives for `'1` and `'T`
 builds tests/fail/vbh_u_template_lend_ret.kl|--target klausscpu-none  # `first` returns a view of what `b` holds, which lives for `'T`, but its result lives for `'1` and `'T`
 builds tests/fail/vbh_u_template_lend_ret.kl|--target x86_64-linux  # `first` returns a view of what `b` holds, which lives for `'T`, but its result lives for `'1` and `'T`
