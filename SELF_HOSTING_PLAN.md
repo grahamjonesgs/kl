@@ -6321,15 +6321,30 @@ f8walk sh5-lt1p` (where the front end left the program incomplete).
 
 1. **`merge` copied, not shared** (`flow_merge`): sh5d has `merge` in loans.kl; the copy keeps
    the two branches apart until the merge, where it becomes a call of `merge` (with `reseed`).
+   At that merge `reseed` is needed at **two** sites, as in klc (loans.rs 1497–1500): in
+   `merge`'s gone loop and in `flow`'s U loop, after `kill_holders` (its comment says so); both
+   are no-ops on sh5f2, where `seeded` is never filled (a split parameter pends lt1), and live
+   once SH5d unpends LT1p-10 (m01/m05/m10–m12). (The SH5f2 review's NIT 1.)
 2. **R2 for `flows` as SH5d's for `cross`:** whole pend on the root's group where the root is
    referenced; unreferenced, klk's `final-flowing` line marks it `?` and the verdict form leaves
    it out (12 jobs in the corpus: closures called by a library adapter, split parameters).
 3. **The verdict form compares the final flowing set** (`final-flowing`, by the functions'
-   extents), not only the diagnostics it decides.
+   extents), not only the diagnostics it decides. A limit: two functions with one extent (a
+   `main_wrapper` or `test_wrapper` reuses its function's span) can't be told apart; neither
+   can flow today. Name plus extent would close it (the review's NIT 2).
 4. **f8walk's pend moves to `front`** where the front end left the program incomplete, and
    isn't printed after a front-end refusal (klc returns before hook B and doesn't run it).
 5. **No `klc test` unit test of the flow passes:** R2's tests are the probes (tests/fail
    sh5f2_f17, a caller of an unknown flowing function) and the verdict form's final set.
+6. **`klk build --trust` runs the flow passes and F6's gates under a whole-pass pend** (the
+   review's MINOR 1; `klk check` keeps its pends). Under lt1x (klc may run LT1x's pass 2) and
+   under R2 (an unknown referenced function) they run on what klk knows: pass 1's results with
+   no merge, and the flowing set klk found. That can't refuse what klc accepts: a merge only
+   forgets facts (`kill_holders`: `apart`'s pairs known not to conflict, `eloans`' element
+   loans), which leaves klc's check more conservative, never less; klk's flowing set is within
+   klc's, and a flow only adds loans; F6's gates run in klk only where pass 1 found a flowing
+   function, so klc runs them too, over a superset. Before, such a program built: tests/fail
+   sh5f2_m1a (a freed text printed) and sh5f2_m1b (R2's early return lost F6).
 
 ### 51.4 As built
 
@@ -6357,6 +6372,10 @@ f8walk sh5-lt1p` (where the front end left the program incomplete).
 
 Mutants (25): killed by the forms 20 (C01–C04, F01–F04, F06–F09, F11–F16, F18, F19:
 UNSOUND or a differ), by tests/fail probes R11 (sh5f2_r11) and F17 (sh5f2_f17), 22 in all (C02, C04 also by probes).
-Survive: F05 (no `merge` after a flow: the flow's join already carries the call's loans in every
-probe tried), F10 (U's records not forgotten: no probe found) and F20 (the unknown-root refusal
-off: klc's own comment says no program reaches it).
+Survive the builder's gates: F05, F10 and F20. After the review: F05 is killed by
+tests/fail/sh5f2_f05_merge_after_flow (the review's p/f05d: a holder sharing a loan with the
+flowing call's target, outside U), and the review's K21 (`flow_merge` without `above`) by
+sh5f2_k21_merge_ancestor; F10 (U's records not forgotten) is likely equivalent here (a member of
+U outside the merge's gone set would need a holder keeping a loan that overlaps the lent place
+without sharing one, which conflicts with the writable lend unless dead); F20 (the unknown-root
+refusal) is unreachable, as klc's comment says and the review's four probes confirm.
