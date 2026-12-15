@@ -1402,8 +1402,9 @@ fn leaf_key_after(a: i64, b: i64) -> bool {
 /// group (SH5's design §2.4; `a1` the graph's records, `base` SH5a2's);
 /// `front`: what klk's front end left pending; `vrecs`: the obligations at
 /// hook A and the verdicts (SH5b-2), `recs` the graph's records; `r9`,
-/// `f8`: r9_walk's and f8walk's ranges, where klk ran them (f8walk pends
-/// on the front end where it didn't, unless the front end `refused`: SH5f2).
+/// `f8`: r9_walk's and f8walk's ranges, where klk ran them (each pends on
+/// the front end where it didn't, unless the front end `refused`: SH5f2,
+/// SH5e).
 fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, recs: str, r9: Option<Range2>, f8: Option<Range2>, refused: bool) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
@@ -1419,11 +1420,15 @@ fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, r
         }
     }
     append(&o, "pass linux ", marks[5], " ", marks[6], "\npass expansion ", marks[6], " ", marks[7], "\npass recursive_views ", marks[7], " ", marks[8], "\npass contexts ", marks[8], " ", marks[9], "\n");
-    // (r9_walk and f8walk: SH5f1; pending where klk didn't run them, a
-    // refusal before.)
+    // (r9_walk and f8walk: SH5f1. Where klk didn't run them, each pends on
+    // the front end, which left the program incomplete; after the front
+    // end's refusal neither is printed: klc returns before hook B and runs
+    // neither. SH5f2 for f8walk, SH5e for r9_walk: plan §54.)
     match r9 {
         Some(r) => append(&o, "pass r9_walk ", r.a, " ", r.b, "\n"),
-        None => append(&o, "pending pass r9_walk sh5-lt2\n"),
+        None => if !refused {
+            append(&o, "pending pass r9_walk front\n");
+        },
     }
     match f8 {
         Some(r) => append(&o, "pass f8walk ", r.a, " ", r.b, "\n"),

@@ -7077,3 +7077,51 @@ The review found the code correct; its fixes are gates. No klk code changed.
   mono` (no trust, its seed parsed from the dump's `flowing [..]`), where the instance check pends
   lt1p on it (decision 2). Harmless.
 - **The merge of main e281864** (§45.9, the board run at a8a2a73) into sh5d-m merged cleanly.
+
+## 54. SH5e: R9's closures, and the lt2 group closed (2026-12-15)
+
+Branch `sh5e` from main 4387178. SH5's design §4's SH5e row as narrowed by §47.4 decision 1 (its
+mono half, `reach`, `admitted_instances`, `lt2u_admitted`, `backstop` and `unaccounted`, went to
+SH5h-1): R9's `closures` (check.rs 544–565, from `closure_structs`) and `r9_walk`
+(plainargs.rs 691–891). Exit: nothing pends on lt2, and `sh5-r9` is gone from `klk build`.
+
+### 54.1 What was already ported, and by whom
+
+Read against klc before writing anything, every piece of R9 is in klk already:
+
+| klc | klk | step |
+|---|---|---|
+| plainargs.rs `r9_args` (LD239: a literal closure recorded in `closure_structs`, else "not yet: give `m` a closure written here") | check.kl `r9_args`, `lt2_r9` | SH2c2 |
+| check.rs 544–560: `closure_structs` numbered into `admitted.closures` by body, parameters at R9's indexes | pipeline.kl `bridge` (after `name_dyn_enums`) | SH4-2 |
+| plainargs.rs `r9_walk`, `R9w`, `r9_stmt`, `r9_pat_through`, `pat_modes`, `r9_expr`, `writable_np` and W4's texts; check.rs 561–565's guard | klk/r9walk.kl; run after the bridge in `klk build` and `klk check` | SH5f1 (§42.1) |
+| plainargs.rs `r9_root` | holders.kl `r9_root` (shared by own.rs's `why` and the builder) | SH5a1 |
+| borrow.rs's R9 reads and R9H's `r9_move` (sites `a1`), own.rs's `why` | graph.kl `r9_read`, `r9_move`, `r9_place_text`; holders.kl | SH5a1 |
+| `ide::note`'s hover line (check.rs 551–557) | not ported: the tools' (SH6, design decision 4) | — |
+
+`sh5-r9` left `klk build` at SH5f1 (the drops' early pend, §42.1) and SH5a1 (R9H, the builder's
+error; §42.6): no klk source names it now (drops.kl's comment only). The views form compares the
+`admitted` line's `closures` and `closure_structs` and `pass r9_walk`'s range on every job both
+reach B. So SH5e's design estimate (~600 Kl lines, made before SH5f1 ran early) is spent already;
+what is left is the pend and the ratchet.
+
+### 54.2 What this step changes
+
+- **pipeline.kl `views_section`** (`klk build --dump-at B --sh5`): where klk didn't run r9_walk it
+  printed `pending pass r9_walk sh5-lt2`, also after the front end's refusal (4,483 views-form jobs,
+  §53.5). As SH5f-2 did for f8walk (§51.3 decision 4): after a front-end refusal nothing is
+  printed (check.rs returns before hook B on an error, line 485, and never runs r9_walk: klc's
+  dump has no `pass r9_walk` either); where the bridge left the program incomplete it pends on
+  `front`. `klk check` already pends it on `front` only (`whole`).
+- **sh5.py:** `BUILT = 'SH5e'` (lt2 built: the ratchet fails any lt2 pend); `ALSO_BUILT` keeps SH5f
+  and SH5g, so stages.py mono's `unbuilt` (BUILT alone) still holds the instance check's lt1p
+  unbuilt (§53.2 decision 2). `KLK_BUILD_GROUPS` gains `lt2` (today R9's sites are r9_walk's, a
+  pass `klk build` runs, and R9H's are a1's; the entry holds a later lt2 site in `borrow` to the
+  build rule). sh5-sites.txt's two lt2 lines (r9_walk's) lose `new`: checked here.
+
+### 54.3 Decisions (Claude's, for Graham to review)
+
+1. **No new port:** SH5e is the pend and the ratchet (54.1). The existing port is re-checked
+   against klc line by line (r9walk.kl, the bridge's numbering, `r9_args`) and by mutants (54.5).
+2. **After a front-end refusal r9_walk isn't printed at all** rather than pended: klc doesn't run
+   it there, and an over-refusal by klk's front end already fails the views form in its own pass's
+   count, and `klc's pass r9_walk: klk neither runs nor pends it` catches the rest.

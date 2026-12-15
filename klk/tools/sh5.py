@@ -103,11 +103,13 @@ GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'j': 'SH5b', 'th': 'SH5b', 'va': 'SH5b
           'vb': 'SH5c', 'lt1': 'SH5d', 'lt1x': 'SH5d', 'lt2': 'SH5e', 'lt1p': 'SH5f', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt2u': 'SH5h'}
 STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5g', 'SH5h']
 # The steps built (the ratchet, §2.4: at a step's exit, a pending of its
-# group or an earlier one fails).
-BUILT = 'SH5d'
+# group or an earlier one fails). (SH5e, plan §54: lt2, R9's closures and
+# walk; its mono half went to SH5h-1, §47 decision 1.)
+BUILT = 'SH5e'
 # Steps built out of order, beside BUILT (SH5g beside SH5d, plan §50,
 # decision 1; SH5f-2, plan §51; merged into sh5d, plan §53): their groups
-# are built too.
+# are built too. (Not folded into BUILT: stages.py mono's `unbuilt` reads
+# BUILT alone, the instance check's lt1p, §53.2 decision 2.)
 ALSO_BUILT = {'SH5g', 'SH5f'}
 
 
@@ -1833,8 +1835,11 @@ BUILD_PER_DIAG = SH5A2_PASSES | {'check_instances'}
 # (`base`, SH5a2's sites of the moves and the loans, and SH5b-2's of the
 # loans, th, j and va, plan §46: excused only where `klk check` pends that
 # diagnostic, KLK_BUILD_PER_DIAG.)
+# (`lt2`, SH5e: R9's sites are r9_walk's, a pass `klk build` runs whole
+# since SH5f1, and R9H's are a1's; the entry holds a later lt2 site in
+# `borrow` to the same rule, plan §54.)
 KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c', 'lt1': 'SH5d', 'lt1x': 'SH5d',
-                    'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt1p': 'SH5f'}
+                    'lt2': 'SH5e', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt1p': 'SH5f'}
 # The steps whose groups `builds_covered` judges per diagnostic: their
 # sites are the loans', which klk leaves to a later step in a pending
 # function (the builder's, a1's, never pend).
