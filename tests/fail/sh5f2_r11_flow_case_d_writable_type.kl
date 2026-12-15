@@ -1,0 +1,14 @@
+// SH5f-2 (the SH5c review's MINOR 2, mutant R11): flow_case's (d). A store of the
+// target's own views through a local view is a self-flow; it is refused where the
+// struct's type may hold a writable view (`w`), though it holds none here, so (c)
+// (a writable value from inside the target) doesn't refuse it first.
+struct S<'a> { src: str, alt: str, w: Option<*[dyn]i64> }
+fn main() {
+    let t = format("abc");
+    var s = S { src: t[..], alt: t[1..], w: None };
+    let q = &s;
+    q.src = q.alt;
+    print(s.src, "\n");
+}
+
+// error: can't store `q.alt` in `q.src`: through `q`, a `S` may only take views of what it holds

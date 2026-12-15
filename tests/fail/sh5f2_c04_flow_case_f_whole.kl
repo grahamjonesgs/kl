@@ -1,0 +1,13 @@
+// SH5f-2 (mutant C04): flow_case's (f). A whole store of a view struct's own views
+// through a view (`*q = flip(q)`) isn't a flow.
+struct S<'a> { src: str, alt: str }
+fn flip<'a>(x: *const S<'a>) -> S<'a> { S { src: x.alt, alt: x.src } }
+fn main() {
+    let t = format("abc");
+    var s = S { src: t[..], alt: t[1..] };
+    let q = &s;
+    *q = flip(q);
+    print(s.src, "\n");
+}
+
+// error: can't store this view in `*q`: through `q`, a `S` may only take views of what it holds

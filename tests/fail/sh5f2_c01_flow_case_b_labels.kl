@@ -1,0 +1,14 @@
+// SH5f-2 (mutant C01): flow_case's (b). Through a view parameter, a store of
+// another parameter's view is a flow only where its lifetime outlives the place's
+// (`'b` isn't known to outlive `'a`).
+struct S<'a> { src: str, n: i64 }
+fn f<'a, 'b>(p: *S<'a>, t: str<'b>) { p.src = t; }
+fn main() {
+    let a = format("abc");
+    var s = S { src: a[..], n: 0 };
+    let t = format("tt");
+    f(&s, t[..]);
+    print(s.src, "\n");
+}
+
+// error: can't store `t` in `p.src`: through `p`, a `S` may only take views of what it holds
