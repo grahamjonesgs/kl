@@ -6243,3 +6243,42 @@ SH5d's.
   a writable loan made a read): the clamped branch never errs in the corpus, nor in two probes
   written for it, because the loans it would conflict with are already live when its `via` was
   made, and that conflict is told first and hides it.
+
+## 51. SH5f-2: LT1+'s flow (lt1p) (2026-12-15)
+
+Branch `sh5f2` from sh5g 6abc73e, built beside SH5d (§49, branch `sh5d`). SH5's design §4's SH5f
+row, after SH5f1 (§42: f8walk and the F8 records): loans' `flow`, `flow_case`'s effects (SH5c
+ported it as a decision, §48.2 decision 1), the flow passes and `flowing_gates`. At sh5g lt1p
+pends in four places: `pend_of` (a call's `Flow`), the step (a store's `Flow` where it applies),
+`run_checked`'s whole pend (a pending graph with a `Flow`), and the B section's `pending pass
+f8walk sh5-lt1p` (where the front end left the program incomplete).
+
+### 51.1 Scope and approach
+
+- **loans.kl, one new section and marked hooks** (SH5d edits the same file): `flow` (F2, F5:
+  the write closure, `U`, the join of what flows, the merge, LD507's and F5's refusals, the
+  `flows` flag, `flowed`), the step's `Flow` arm, and T6's notes in `run` (where an error's
+  loan went by a flow; LD726's `for` loop text). `pend_of` drops lt1p.
+- **What flow reads of SH5d's:** LT1x's `merge` (Λ, the forgotten records) and LT1b-2's
+  `reseed`. `merge` is pure state over SH5a2's and SH5b-2's records: ported here as
+  `flow_merge`, a copy of sh5d's `merge` without `reseed`, which is a no-op on this branch
+  (`seeded` is empty: every split value pends lt1). At the merge with sh5d it becomes a call of
+  `merge`. The labels (`placeholder_labels`, `target_labels`, `outlive_all`) are SH5c's.
+- **ownstage.kl, `run_checked`:** pass 1 records each function's `flows`; then the flow
+  passes (F3, LD506): the direct callers of the fresh flowing functions, checked again with
+  the set (in order, the set growing within a round, as klc's), their diagnostics and drops'
+  plans replacing pass 1's, until none is fresh; then F6's `flowing_gates` (klk/flow.kl) with
+  the gates before the dedup, and `held_value_gates`' flowing part. Where klc runs pass 2 (an
+  accepted cross store, or a pending graph with a `HeldWrite`) the borrow pass still pends
+  whole on lt1x (SH5d's), flow passes included.
+- **R2 for an unknown `flows`:** a function whose run pends (any group) and whose graph has a
+  `Flow` may flow. Where such a root is referenced (a direct call or a function value, in a
+  body or a global's or constant's value), the borrow pass and `held_value_gates` pend whole on
+  the root's group (as SH5d does for an unknown cross); unreferenced, only its item pends.
+- **The B section:** f8walk not run because the front end left the program incomplete pends
+  on `front`, not lt1p.
+- **The harness:** `ALSO_BUILT` gains SH5f; `KLK_BUILD_GROUPS` gains lt1p (per diagnostic,
+  `KLK_BUILD_PER_DIAG`).
+- **Tests:** `flow_case`'s arms (b)–(f), especially (d) (the SH5c review's MINOR 2, mutant
+  R11), by tests/fail and tests/run probes that reach each arm now that the flow it accepts is
+  applied.
