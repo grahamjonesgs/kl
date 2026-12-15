@@ -98,6 +98,19 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         entries kept; a new entry's reason is klc's first error).
         A `// klk-stderr: TEXT` line in a file: klk's stderr must hold TEXT
         (a fail-closed rule's pending count, where the exit can't tell).
+    stages.py chunks --klk K [--klc K] [--shift N] [--every N]
+        SHM1's stress gate (its review, MINOR 1; SELF_HOSTING_PLAN §45.7).
+        At klk's real chunk size (2^16 expressions, ast.kl `Exprs`) no
+        corpus program gives a chunk of the AST back; only klk/main.kl does.
+        With KLK_EXPR_SHIFT=N (default 4: chunks of 16 expressions) nearly
+        every chunk of every program goes as soon as its bodies are
+        checked, and every expression outside the bodies is read from the
+        kept ones. First klk must report chunks gone on a corpus program at
+        N (its KLK_PHASES `exprs:` line); then each of the forms `build
+        --exe --bparts --every E` (default 16), `fail`, `test`, `keepgoing`
+        and `dumps --at B|C|D` runs twice, as it is and with
+        KLK_EXPR_SHIFT=N, and must print the same, byte for byte, with the
+        same exit. Exit 0 iff all of that holds.
     stages.py f8r9 [--klc K] FILE...
         At hook B: the functions that are F8 (`f8_fn`) and those with R9
         parameters (the builder's `inputs` lines), per file and in all
@@ -2383,6 +2396,48 @@ FAIL_BASELINE_HEAD = """\
 """
 
 
+# A program whose closures, handler and `every` blocks are read after their
+# functions are checked: at KLK_EXPR_SHIFT=4 its chunks go (SHM1's review:
+# its 80k-expression sandwich caught a dropped `kept`).
+CHUNKS_PROBE = 'tests/run/closures_every.kl'
+
+
+def chunks(a):
+    """SHM1's stress gate (see the module doc): the forms at the real chunk
+    size and at 2^shift must print the same."""
+    env = dict(os.environ, KLK_PHASES='1', KLK_EXPR_SHIFT=str(a.shift))
+    r = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--emit-ll', '--target', 'x86_64-linux', CHUNKS_PROBE, '-o', '/dev/null'],
+                       cwd=REPO, capture_output=True, text=True, timeout=300, preexec_fn=limit, env=env)
+    note = next((ln for ln in r.stderr.splitlines() if ln.startswith('exprs: ')), '')
+    m = re.search(r'; chunks gone (\d+) of ', note)
+    print(f'{CHUNKS_PROBE} at KLK_EXPR_SHIFT={a.shift}: exit {r.returncode}, {note or "no exprs: line"}', flush=True)
+    if r.returncode != 0 or not m or int(m.group(1)) == 0 or f'in chunks of {1 << a.shift};' not in note:
+        print('chunks: FAILS (klk gives back no chunk at this shift: is KLK_EXPR_SHIFT read?)')
+        return 1
+    forms = [['build', '--exe', '--bparts', '--every', str(a.every)], ['fail'], ['test'], ['keepgoing']] + [['dumps', '--at', x] for x in 'BCD']
+    bad = 0
+    for f in forms:
+        outs = []
+        for shift in (None, a.shift):
+            e = {k: v for k, v in os.environ.items() if k not in ('KLK_EXPR_SHIFT', 'KLK_PHASES')}
+            if shift is not None:
+                e['KLK_EXPR_SHIFT'] = str(shift)
+            r = subprocess.run([sys.executable, os.path.abspath(__file__)] + f + ['--klc', a.klc, '--klk', a.klk],
+                               cwd=REPO, capture_output=True, text=True, env=e)
+            outs.append((r.returncode, r.stdout))
+        (x0, o0), (x1, o1) = outs
+        last = o0.rstrip().splitlines()[-1] if o0.strip() else ''
+        if x0 == x1 and o0 == o1:
+            print(f'{" ".join(f)}: the same at both sizes (exit {x0}): {last[:160]}', flush=True)
+        else:
+            bad += 1
+            print(f'{" ".join(f)}: DIFFERS (exit {x0} / {x1} at KLK_EXPR_SHIFT={a.shift})', flush=True)
+            for ln in difflib_lines(o0, o1)[:40]:
+                print('    ' + ln)
+    print('chunks: holds' if bad == 0 else f'chunks: FAILS ({bad} forms differ)')
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -2471,6 +2526,11 @@ def main():
     s = sub.add_parser('fixedpoint-selftest')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
+    s = sub.add_parser('chunks')
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--shift', type=int, default=4)
+    s.add_argument('--every', type=int, default=16)
     s = sub.add_parser('fail')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
     s.add_argument('--klk', required=True)
@@ -2504,7 +2564,7 @@ def main():
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
     sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing,
-              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail}[a.cmd](a))
+              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail, 'chunks': chunks}[a.cmd](a))
 
 
 if __name__ == '__main__':

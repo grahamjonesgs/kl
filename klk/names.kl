@@ -1847,11 +1847,11 @@ impl Names {
 
     /// `array_len` at collection: a literal length, else pending (`const`).
     pub fn array_len(var self, e: i64, diags: *Diags) -> Option<u64> {
-        let x = self.tree.exprs[e];
+        let x = self.tree.exprs.at(e);
         var v: Option<Wide> = None;
         match x.kind {
             ast.ExprKind.Int(w) => v = Some(w),
-            ast.ExprKind.Unary(ast.UnOp.Neg, y) => match self.tree.exprs[y].kind {
+            ast.ExprKind.Unary(ast.UnOp.Neg, y) => match self.tree.exprs.at(y).kind {
                 ast.ExprKind.Int(w) => v = Some(w.neg()),
                 _ => {}
             },
@@ -1908,7 +1908,7 @@ impl Names {
     /// known? Err gives what can't, and why. Follows the `let` constants
     /// it uses (`seen` stops at a cycle, which `const_global` reports).
     pub fn length_ok(var self, e: i64, seen: *[dyn]i64) -> Result<(), (Span, String)> {
-        let x = self.tree.exprs[e];
+        let x = self.tree.exprs.at(e);
         let span = x.span;
         match x.kind {
             ast.ExprKind.Int(_) | ast.ExprKind.Float(_) | ast.ExprKind.Char(_) | ast.ExprKind.Bool(_) | ast.ExprKind.Str(_) => Ok(()),
@@ -1960,9 +1960,9 @@ impl Names {
             }
             ast.ExprKind.Field(base, f) => {
                 let fname = format(self.sy.text(f.name));
-                if let ast.ExprKind.Name(bn) = self.tree.exprs[base].kind {
+                if let ast.ExprKind.Name(bn) = self.tree.exprs.at(base).kind {
                     let bs = format(self.sy.text(bn));
-                    let bk = self.key_sym(bs[..], self.tree.exprs[base].span);
+                    let bk = self.key_sym(bs[..], self.tree.exprs.at(base).span);
                     if self.global_ids.get(&bk).is_none() {
                         if let Some(ip) = self.enum_ids.get(&bk) {
                             if self.tys.enums[*ip].tagged {
@@ -2064,7 +2064,7 @@ impl Names {
     /// `expr_names_type`: does a length expression name one of `names`
     /// as a type (`size_of(T)`)?
     pub fn expr_names_type(self, e: i64, names: []const String) -> bool {
-        match self.tree.exprs[e].kind {
+        match self.tree.exprs.at(e).kind {
             ast.ExprKind.Layout(_, t, _) => self.ty_names(t, names),
             ast.ExprKind.Unary(_, x) => self.expr_names_type(x, names),
             ast.ExprKind.Cast(x, _) => self.expr_names_type(x, names),
@@ -2529,7 +2529,7 @@ impl Names {
                     names.push(self.tys.params[p].name.clone());
                 }
                 if names.len > 0 && self.expr_names_type(nx, names[..]) {
-                    diags.push(length_names_param(self.tree.exprs[nx].span));
+                    diags.push(length_names_param(self.tree.exprs.at(nx).span));
                     return types.ERROR;
                 }
                 let len = self.array_len(nx, diags);

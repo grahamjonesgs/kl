@@ -1340,7 +1340,7 @@ fn b1(o: *String, c: Ctx, n: str, b: i64) {
 }
 
 fn expr(o: *String, c: Ctx, i: i64) {
-    let x = c.a.exprs[i];
+    let x = c.a.exprs.at(i);
     append(o, "Expr { kind: ");
     match x.kind {
         ExprKind.Int(v) => {

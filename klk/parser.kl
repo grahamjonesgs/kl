@@ -404,7 +404,7 @@ impl Parser {
     }
 
     fn expr_span(self, e: i64) -> Span {
-        self.tree.exprs[e].span
+        self.tree.exprs.at(e).span
     }
 
     fn type_span(self, t: i64) -> Span {
@@ -1177,10 +1177,18 @@ impl Parser {
                 return Err(());
             }
             _ => {
+                // (Its expressions' ids, for `Exprs.release`: an outermost
+                // function's body only.)
+                let outer = self.body_depth == 0;
+                let lo = self.tree.exprs.len;
                 self.body_depth += 1;
                 let b = self.block();
                 self.body_depth -= 1;
                 body = b?;
+                if outer {
+                    let hi = self.tree.exprs.len;
+                    self.tree.exprs.body(body, lo, hi);
+                }
             }
         }
         var method: Option<MethodDecl> = None;
@@ -3263,7 +3271,7 @@ impl Parser {
         // `let Some(v) = wait change R within T ms else { ... };`: the
         // `else` went to the wait.
         if !self.at(Tok.Else) {
-            if let ExprKind.WaitChange(w) = self.tree.exprs[init].kind {
+            if let ExprKind.WaitChange(w) = self.tree.exprs.at(init).kind {
                 if let Some(wi) = self.tree.waits[w].within {
                     if wi.els.is_some() {
                         let at = self.expr_span(init);
@@ -3476,7 +3484,7 @@ impl Parser {
         loop {
             let op_at = self.span();
             var call_of = false;
-            match self.tree.exprs[e].kind {
+            match self.tree.exprs.at(e).kind {
                 ExprKind.Field(_, _) | ExprKind.TypeArgs(_, _) => call_of = true,
                 _ => {}
             }
@@ -3576,7 +3584,7 @@ impl Parser {
         let at = self.expr_span(e).to(end);
         if self.at(Tok.LBrace) && !self.no_struct {
             var named = false;
-            match self.tree.exprs[e].kind {
+            match self.tree.exprs.at(e).kind {
                 ExprKind.Name(_) | ExprKind.Field(_, _) => named = true,
                 _ => {}
             }
@@ -3707,7 +3715,11 @@ impl Parser {
                     return Ok(self.new_expr(ExprKind.Tuple(el), start.to(end)));
                 }
                 let end = self.expect(Tok.RParen, "`)`")?;
-                self.tree.exprs[e].span = start.to(end);
+                {
+                    var x = self.tree.exprs.at(e);
+                    x.span = start.to(end);
+                    self.tree.exprs.set(e, x);
+                }
                 return Ok(e);
             }
             Tok.LBracket => {
@@ -4581,7 +4593,7 @@ impl Parser {
         var ops: [dyn]i64 = [];
         var cur = e;
         loop {
-            match self.tree.exprs[cur].kind {
+            match self.tree.exprs.at(cur).kind {
                 ExprKind.Range(lo, hi, inclusive) => {
                     var rev: [dyn]i64 = [];
                     var i = ops.len - 1;
@@ -4592,14 +4604,14 @@ impl Parser {
                     return ForIter.Range(lo, hi, inclusive, self.list(rev[..]));
                 }
                 ExprKind.Call(f, args) => {
-                    match self.tree.exprs[f].kind {
+                    match self.tree.exprs.at(f).kind {
                         ExprKind.Field(base, m) => {
                             if m.name == symtab.W_REV && args.len == 0 {
                                 ops.push(put(&self.tree.range_ops, RangeOp.Rev(m.span)));
                                 cur = base;
                             } else if m.name == symtab.W_STEP_BY && args.len == 1 {
                                 let k = self.tree.at(args, 0);
-                                let hi = self.tree.exprs[cur].span.hi;
+                                let hi = self.tree.exprs.at(cur).span.hi;
                                 ops.push(put(&self.tree.range_ops, RangeOp.StepBy(k, sp(m.span.lo, hi))));
                                 cur = base;
                             } else {

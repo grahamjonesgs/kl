@@ -1108,7 +1108,7 @@ impl Merger {
     }
 
     fn expr(var self, e: i64) {
-        let x = self.tree.exprs[e];
+        let x = self.tree.exprs.at(e);
         match x.kind {
             ExprKind.Qualified(t, b, _) => {
                 self.ty(t);
@@ -1137,7 +1137,7 @@ impl Merger {
             }
             ExprKind.StructLit(n, fields) => {
                 let k = self.path(n.name, n.span, "struct");
-                self.tree.exprs[e].kind = ExprKind.StructLit(Ident { name: k, span: n.span }, fields);
+                self.tree.exprs.set(e, ast.Expr { kind: ExprKind.StructLit(Ident { name: k, span: n.span }, fields), span: x.span });
                 for i in 0..fields.len {
                     let fi = self.tree.field_inits[self.tree.at(fields, i)];
                     self.expr(fi.value);
@@ -1258,7 +1258,7 @@ impl Merger {
 
     /// `base.f`: `m.x`, `m` a module this file uses, is the key (a `Name`).
     fn field(var self, e: i64, base: i64, f: Ident) {
-        let b = self.tree.exprs[base];
+        let b = self.tree.exprs.at(base);
         if let ExprKind.Name(ms) = b.kind {
             let m = self.text(ms);
             if let Some(u) = self.mods.used(self.m, m[..]) {
@@ -1272,7 +1272,7 @@ impl Merger {
                     None => self.broken.push(format(key)),
                 }
                 let k = self.intern(key[..]);
-                self.tree.exprs[e] = ast.Expr { kind: ExprKind.Name(k), span: b.span.to(f.span) };
+                self.tree.exprs.set(e, ast.Expr { kind: ExprKind.Name(k), span: b.span.to(f.span) });
                 return;
             }
         }

@@ -540,6 +540,7 @@ impl Ck {
                 self.drop_closures(n_closures);
                 var n = 0;
                 self.closures_in_block(f.body, key, &n);
+                self.g.tree.exprs.release(f.body);
                 continue;
             }
             self.exit();
@@ -559,6 +560,9 @@ impl Ck {
                 self.lost_at.push(hir.LostAt { func: hf.span, at: at });
             }
             self.funcs.push(Done { id: id, func: Some(hf), pend: [], name: [] });
+            // (Its body's expressions are not read again: SHM1, klk's
+            // memory, gives them back.)
+            self.g.tree.exprs.release(f.body);
         }
     }
 
@@ -825,6 +829,8 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass impl_rules"));
     ck.impl_rules();
     ck.exit();
+    // (Before `functions` gives the bodies back: SHM1.)
+    ck.g.tree.note_crits();
     ck.functions();
     ck.handlers();
     ck.assoc_values();
@@ -1018,7 +1024,7 @@ impl Ck {
     }
 
     pub fn ast_span(self, e: i64) -> Span {
-        self.g.tree.exprs[e].span
+        self.g.tree.exprs.at(e).span
     }
 
     // ---- types: klc's `compatible`, `mismatch`, `fit` ----
@@ -1838,7 +1844,7 @@ pub fn contains(s: str, t: str) -> bool {
 
 impl Ck {
     pub fn ast_kind(self, e: i64) -> ast.ExprKind {
-        self.g.tree.exprs[e].kind
+        self.g.tree.exprs.at(e).kind
     }
 
     /// `literal_value`: an integer literal's value, or `-literal`'s.
@@ -15458,7 +15464,7 @@ fn builtin_range_struct(name: ast.Ident, n: str, pattern: bool) -> Diag {
 /// anything else, or when it can't be (a division by zero, a shift by 128
 /// or more, beyond i128).
 fn vararg_const(tree: *const ast.Ast, e: i64) -> Option<Wide> {
-    match tree.exprs[e].kind {
+    match tree.exprs.at(e).kind {
         ast.ExprKind.Int(v) => Some(v),
         ast.ExprKind.Unary(ast.UnOp.Neg, x) => i128_neg(vararg_const(tree, x)?),
         ast.ExprKind.Binary(op, l, r) => {
@@ -19202,13 +19208,13 @@ impl Ck {
         var calls: [dyn]Span = [];
         var cur = e;
         loop {
-            let ast.ExprKind.Call(f, args) = self.g.tree.exprs[cur].kind else { break };
-            let ast.ExprKind.Field(base, m) = self.g.tree.exprs[f].kind else { break };
+            let ast.ExprKind.Call(f, args) = self.g.tree.exprs.at(cur).kind else { break };
+            let ast.ExprKind.Field(base, m) = self.g.tree.exprs.at(f).kind else { break };
             let n = self.text(m.name);
             if !((n == "rev" && args.len == 0) || (n == "step_by" && args.len == 1)) {
                 break;
             }
-            calls.push(self.g.tree.exprs[cur].span);
+            calls.push(self.g.tree.exprs.at(cur).span);
             cur = base;
         }
         calls

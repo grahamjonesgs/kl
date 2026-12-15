@@ -860,6 +860,24 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     phase("collect");
     var ck = check.check(c, take(&diags), take(&src));
     phase("check");
+    // (SH4-4, the SH4 design's S3, and SHM1: nothing from here on reads
+    // the AST but the handlers' rules, which read only `ast_marks`. It
+    // would otherwise sit under the checker's later passes and the
+    // bridge's records. The checker gave most of its expressions back as
+    // it went (ast.kl `Exprs.release`). Indexing is bounds-checked, so a
+    // later reader would panic, not read freed memory.
+    // Since SHM1 the AST is gone here for every command that runs `front`,
+    // `klk check` included, and so for every pass after the checker:
+    // `checked_parts`, `linux_library_uses`, `expand`, `recviews`, SH5's
+    // walks and passes, `contexts` and the handlers' rules, the bridge
+    // and the rest. A later step that needs something of the AST (a
+    // written type's span, say) reads the HIR or takes it here, before
+    // the drop, as `ast_marks` does; a function body's expressions are
+    // gone even earlier, once the checker has checked the function.)
+    let am = contexts.ast_marks(&ck);
+    phase_note(ck.g.tree.exprs.note()[..]);
+    drop(take(&ck.g.tree));
+    phase("ast");
     marks[0] = ck.diags.list.len;
     // check.rs's parts between hooks A and B that refuse (SH5b-1; marks 1
     // to 5: where each of klc's passes `callonly`, `impls_keep`,
@@ -903,7 +921,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     // The rules for handlers' code (SH4b5; klc runs them when checking
     // found no error).
     if !ck.diags.has_errors() {
-        let cw = contexts.contexts(&ck);
+        let cw = contexts.contexts(&ck, &am);
         if cw.len > 0 {
             why.add("check", cw[..]);
             pp.push(format("contexts ", cw));
@@ -1557,13 +1575,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     for ho in ck.handlers_out.iter() {
         hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
     }
-    // (SH4-4, the SH4 design's S3: nothing from here on reads the AST,
-    // ~41 MiB of klk/main.kl's peak, which the bridge's own records would
-    // otherwise have stacked on; the handlers' rules above do (contexts.kl
-    // `ast_marks`, H1). Indexing is bounds-checked, so a later reader would
-    // panic, not read freed memory.)
-    drop(take(&ck.g.tree));
-    phase("ast");
+    // (The AST went in `front`, before the passes after the checker.)
     // Which source texts are klc's library's (mono_traits.rs
     // `in_library`, for `at_program_call`). klc compares a text with its
     // embedded library files; the modules' `builtin` flag agrees for every
@@ -1900,6 +1912,14 @@ fn phase(name: str) {
             os.eprint(format("phase ", name, " ", os.now_ms(), " ", l, "\n"));
         }
     }
+}
+
+/// `KLK_PHASES=1`: a line of its own on stderr (SHM1's `Exprs.note`).
+fn phase_note(s: str) {
+    if os.getenv("KLK_PHASES").is_none() {
+        return;
+    }
+    os.eprint(format(s, "\n"));
 }
 
 /// `p` with its extension (after the last `.` of its file name) replaced

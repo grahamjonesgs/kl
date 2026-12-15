@@ -24,6 +24,29 @@ extern fn getpid() -> i32;
 extern fn mkostemps(tmpl: *u8, suffix_len: i32, flags: i32) -> i32;
 extern fn __errno_location() -> *raw i32;
 extern fn fflush(stream: *raw u8) -> i32;
+extern fn madvise(addr: *raw u8, len: u64, advice: i32) -> i32;
+extern fn getpagesize() -> i32;
+
+/// MADV_DONTNEED (x86-64's and asm-generic's number).
+let MADV_DONTNEED: i32 = 4;
+
+/// Gives the whole pages inside the `n` bytes at `addr` back to the
+/// system (SHM1, ast.kl `Exprs`: a block about to be freed, which the C
+/// library may keep: glibc keeps one under its mmap threshold, and that
+/// threshold rises as klk frees large blocks). They read as zeros after;
+/// nothing reads them before the block is freed. A failure only keeps
+/// the memory.
+pub fn give_back(addr: u64, n: i64) {
+    let pg = unsafe { getpagesize() } as u64;
+    if pg == 0 || n <= 0 {
+        return;
+    }
+    let lo = (addr + pg - 1) / pg * pg;
+    let hi = (addr + n as u64) / pg * pg;
+    if hi > lo {
+        let _ = unsafe { madvise(lo as *raw u8, hi - lo, MADV_DONTNEED) };
+    }
+}
 
 /// O_CLOEXEC (x86-64 and klausscpu-linux's asm-generic numbering): the
 /// programs klk runs (clang, the tests) don't inherit the descriptor.
