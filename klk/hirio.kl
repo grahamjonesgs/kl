@@ -4021,6 +4021,7 @@ fn finish(rd: *Rd, d: Dump) -> Dump {
 /// as it is or with its regions blanked as klc loaded it).
 pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
     var got: [dyn]String = [];
+    var got_lib: [dyn]bool = [];
     for k in 0..d.files.len {
         let f = &d.files[k];
         var tries: [dyn]String = [];
@@ -4074,6 +4075,16 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
             os.eprint(format("klk: hirio: the dump's file ", k, " is at ", f.base, ", klk's Source puts it at ", base, "\n"));
             os.exit(2);
         }
+        // (klc's library, as mono_traits.rs `in_library` tells it: the
+        // text is the library file's own, unblanked. SH5h-1: the instance
+        // checks' diagnostics in it move to the program's call.)
+        var lib = false;
+        if text_starts(f.path[..], "lib/") {
+            if let Ok(lt) = paths.read_to_string(paths.join(libdir, f.path[4..])[..]) {
+                lib = lt == t;
+            }
+        }
+        got_lib.push(lib);
         got.push(t);
     }
     for i in 0..d.texts.len {
@@ -4089,6 +4100,7 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
             os.exit(2);
         }
         d.prog.texts.push(SrcText { base: x.base, text: got[at].clone() });
+        d.prog.texts_lib.push(got_lib[at]);
     }
 }
 

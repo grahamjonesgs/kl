@@ -6022,3 +6022,24 @@ where klc's range has no error, everything after it, as klc's.
    F8 program, rather than reading klc's whole-program xpart and flowing sets: klk has neither
    until SH5d and SH5f, and the over-approximation pends only.
 3. **`klk check` still stops at hook B.** Running mono in it is SH5h proper.
+
+### 47.5 As built
+
+- **klk** (Kl lines, net of moves): instcheck.kl (new, ~800: `Shapes`, `set_call`, LD636, G4's
+  marks, `identity`, the own.rs/borrow.rs driver with §47.2's pends); mono.kl (+~520: `reach`,
+  `cur_admitted`, `admitted_instances`, `lt2u_admitted`, `backstop`, `unaccounted`,
+  `check_instances`, the pass ranges, in klc's order with its `has_errors` guards; `mixed_inst`
+  moved after them and guarded); check.kl (plainargs' LT2 helpers moved from `Ck` to free `pa_*`
+  functions on a `Tys`, so mono and instcheck call them: a move, ~±280); recviews.kl (`Tys` form,
+  `recursive_views_in`); types.kl (`formable`, `holds_marked`); hirio.kl (`sh5_records` also reads
+  J's and V-a's verdicts from the `--sh5` section: `unaccounted` and `mixed_inst` read them);
+  main.kl and pipeline.kl (the C/D `inst_regions` count; stage mono reads the `--sh5` records and
+  makes the regions again).
+- **`klk stage mono`** prints `mono-pass NAME FROM TO` for each of mono's five passes (klc's
+  `--sh5` ranges) and its pends; with `--trust` (`klk build`) the whole-program graphs aren't built
+  (they only decide `klk stage mono`'s program-wide pend).
+- **sh5.py**: the five passes are `KLK_BUILD_PASSES` (SH5h-1): a klc refusal in `recursive_views_inst`,
+  `backstop`, `unaccounted` or `mixed_inst` is one `klk build` must give (`stages.py fail`);
+  `check_instances` is excused per diagnostic where `klk check` pends it (`BUILD_PER_DIAG`, as
+  SH5a2's passes), since `klk check` still pends it whole on lt2u. `pipeline.kl`'s
+  `SH5_PASS_PENDS` pends `backstop` and `unaccounted` on lt2u.
