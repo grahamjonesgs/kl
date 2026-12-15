@@ -29,6 +29,7 @@ use check;
 use collections;
 use callonly.{Bodies, SpanParam, JWhy, has, same_span};
 use callonly;
+use expand;
 
 /// How a type mentions the parameter judged (klc's `C`): not at all; in a
 /// carrier position; anywhere else.
@@ -73,7 +74,7 @@ fn is_co(m: *const Model, f: i64, p: i64) -> bool {
 
 fn mentions(g: *Names, t: i64, p: i64) -> bool {
     var ps: [dyn]i64 = [];
-    g.tys.params_in(t, &ps);
+    expand.params_of(&g.tys, t, &ps);
     has(ps[..], p)
 }
 
@@ -178,7 +179,7 @@ fn new_model(g: *Names, fs: []const check.Done, jv: *const Verdicts) -> Model {
         var at: [dyn]Ps = [];
         for a in args.iter() {
             var ps: [dyn]i64 = [];
-            g.tys.params_in(*a, &ps);
+            expand.params_of(&g.tys, *a, &ps);
             at.push(Ps { ps: ps });
         }
         push_impl(&owner_impls, owner, OwnerImpl { at: at, idx: idx });
@@ -1018,7 +1019,7 @@ fn tparam_any(g: *Names, m: *const Model, t: i64, x: i64) -> bool {
         let ta = g.tys.elems(g.tys.traits.impls[ii].trait_args);
         var ps: [dyn]i64 = [];
         if j < ta.len {
-            g.tys.params_in(ta[j], &ps);
+            expand.params_of(&g.tys, ta[j], &ps);
         }
         for q in ps.iter() {
             if !m.v.ok(*q) {
@@ -1438,7 +1439,7 @@ fn why(g: *Names, fs: []const check.Done, m: *const Model, o: *const names.ViewO
                 let ta = g.tys.elems(g.tys.traits.impls[ii].trait_args);
                 var ps: [dyn]i64 = [];
                 if j < ta.len {
-                    g.tys.params_in(ta[j], &ps);
+                    expand.params_of(&g.tys, ta[j], &ps);
                 }
                 for p in ps.iter() {
                     if let Some(r) = m.v.why(*p) {

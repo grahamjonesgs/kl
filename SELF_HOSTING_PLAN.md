@@ -5980,3 +5980,31 @@ own form) and va (366: `Captures`, J's `apart_captures`).
    on an ElemAssign with `in_leaf`, nothing of LT1's.
 3. **ParamPart stays lt1** (§2.4), though klc's comment calls it milestone J's: a closure body's
    capture, a parameter's loan with a field. Moving it is small; it isn't in this step.
+4. **A pass klk pends whole isn't judged by its text** (the verdict form): where `borrow` pends
+   on lt1x or lt1p (a pending graph with a `HeldWrite` or a `Flow`), klc's later passes (pass 2,
+   the flow passes) replace pass 1's diagnostics, so klk's pass-1 text (without LT1+'s "went into
+   ... (a store effect)" notes) isn't a text-differ for sh5-known.txt; counted apart.
+5. **The views form's records at A and B** (`records-a`: the obligations as pushed; `verdicts
+   call_only|result_only`, `view_verdicts`) were the last j/va pends: klk's `--sh5` section now
+   prints them (pipeline.kl `records_a`, `verdict_records`), compared line for line, with klc's
+   `stmt` field masked (klk doesn't keep `stmt_lo`, §39 decision 2). Where `checked_parts` is
+   skipped (a function pends), they and the five passes pend on the front end.
+
+### 46.3 As built
+
+- **Size:** klk/loans.kl +2,313 lines (TH: State's facts, eloans, taint, inh with join and the
+  live cut; th_dead, th_direct; parts_step's every arm; fire; apart_elems, apart_captures,
+  apart_elem_assign, leaf_store and their helpers); pipeline.kl +136 (the records); sh5.py +56,
+  stages.py +3.
+- **Pends left:** none on th, j, va, cc or e in the own, verdict or views forms over the whole
+  corpus. klk/main.kl under `klk check`: th 7 → 0 pending items, vb 1,444 → 1,371, lt1 11 → 12.
+- **Mutants** (20 single-site, loans.kl's TH port; own form `--every 4`, verdict `--every 10`):
+  17 killed (T01 has_fact never, T02 join's none_theirs, T03 the live cut (time-out: no
+  convergence), T04 kill all holders at ElemAssign, T06 fire never, T07 no taint, T08
+  elem_cleared never, T09 holders_apart unread, T10 elems' fresh pair, T11 pair skip's parents,
+  T12 Made's elements, T13 valid's read-only rule, T14 captures' skip, T17 Copy's taint, T18
+  tuple_place's parameter, T19 ElemAssign's eloans split, T20 Part's inh), several UNSOUND.
+  3 survive and are equivalent (T05 and T15 also the whole corpus's own form): T05 (derive's `dies`: the facts it skips die
+  with `src` at the same event), T15 (th_dead's kill: klc's own doc, "the facts at a block's end
+  are as before"; within a block a dead variable's facts are never read), T16 (children's
+  incomplete family: `State::eloans` never holds one, klc's debug_assert).
