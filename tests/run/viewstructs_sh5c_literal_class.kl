@@ -1,0 +1,17 @@
+// SH5c (plan §48): a held result made as a struct literal of a held view
+// and a static one. Its class is (held copy, [0], inexact): the static
+// field lies anywhere, so the literal's views lie within the source's
+// field 0 (`origin_step`'s Copy skips a source with no loans).
+
+struct P<'a> { x: str<'a>, y: str<'a> }
+
+fn redo(s: *const P) -> P { P { x: s.x, y: "k" } }
+
+fn main() {
+    let t = format("abc");
+    let p = P { x: t[..], y: t[1..] };
+    let q = redo(&p);
+    print(q.x, q.y, "\n");
+}
+
+// out: abck

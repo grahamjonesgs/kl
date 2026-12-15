@@ -6095,3 +6095,27 @@ klk/main.kl) and the `view_items` pass.
 3. **A candidate with two held view parameters and no regions:** klc's `ret_class` takes
    `held_loans.values().next()`, a `HashMap`'s first, which is no fixed order. klk takes the
    first `ParamHeld` of the graph.
+4. **A split view parameter's `ParamHeld` is LT1b-2's too** (`split_loans`, its placeholders
+   and records): klk pends it lt1, and the harness tags every `ParamHeld` lt1 as well as vb
+   (the event line doesn't tell a split one), as decision 2 does for `Records`.
+5. **The verdict form's later-group rule** (which group a whole-pended borrow pass names): with
+   V-b judged, a function with a `HeldWrite` no longer pends by itself, so klc's pass-1 events
+   no longer decide it alone: a nonempty final xpart (klc ran pass 2) needs lt1x; otherwise
+   lt1x is accepted where a pass-1 graph holds a `HeldWrite` and lt1p where one holds a `Flow`.
+
+### 48.3 As built
+
+- **Kl:** loans.kl +1,610 net (V-b state and join, `origin_step`, `held_write`, `store_back`,
+  `store_is_flow`, `cross_part`, `flow_case` and their helpers, `struct_part_note`, `classify`,
+  `ret_class`, `pend_of` with `classify_pend`); ownstage.kl +560 (`held_candidates`,
+  `held_classes`, `class_run`, `view_items`, `run_checked`'s classes and `cross`, the own
+  stage's replay of klc's classes runs); graph.kl `class_used`; hir.kl `raw_regions_of`;
+  pipeline.kl `view_items`' key and build diagnostics; main.kl `--given runs`.
+  `pend_group(b)` keeps its interface (SH5h-1's).
+- **klk/main.kl:** 12 pending items, all lt1; no pass pends vb or lt1x/lt1p whole (sh5b2:
+  1,371 vb items).
+- **Fail baseline:** 585 entries gone (klk now refuses as klc does), 9 new: partial refusals
+  where klk lacks a diagnostic still pending (lt1's returned-regions error, lt1p's store-effect
+  notes, LT3b's tuple error); wrong 0.
+- **Peak ratchet:** s2 105,752 KiB (x86_64-linux), 106,700 KiB (klausscpu-linux), ceiling
+  112,640.
