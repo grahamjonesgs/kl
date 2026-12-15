@@ -53478,6 +53478,7 @@ refused	tests/fail/sh5a2_moved_part_read.kl --target x86_64-linux
 refused	tests/fail/sh5a2_ownwhere_compound.kl --target x86_64-linux
 refused	tests/fail/sh5a2_ownwhere_tuple.kl --target x86_64-linux
 refused	tests/fail/sh5f1_f8_swap_never.kl --target x86_64-linux
+refused	tests/fail/sh5h1_fn_value_static.kl --target x86_64-linux
 refused	tests/fail/shared_errors.kl --target x86_64-linux
 refused	tests/fail/size_errors.kl --target x86_64-linux
 refused	tests/fail/size_wrap.kl --target x86_64-linux

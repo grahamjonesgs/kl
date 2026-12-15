@@ -6123,4 +6123,11 @@ sound. Fixed on `sh5h1`, all in the harness and tests (klk's sources are unchang
   pends the instance check, those before it and its start.
 - **NIT 3**: in the m10 wording (above). **NIT 4** (R07, R15 unreached) is noted as coverage.
 
-Gates after the fixes: GATES7_TEXT
+Gates after the fixes (klk built from the same sources): the mono form over the whole corpus
+under the lock, 42,023 jobs, **differ 0, UNSOUND 0** (its `routes` check holds; the instance
+check pends in 215 jobs: klc accepts there 165, refuses 38, klk gives part of it in 12); R03 now
+UNSOUND on sh5h1_set_call_drop_code, m10 fails `routes`, R10 differs on sh5h1_defer_told_once;
+fail 4,666 jobs, wrong 0, 0 new; dumps B / C / D 257 / 165 / 146 the same, 0 differ;
+fixedpoint `--quick --dumps` holds (peak 101,540 / 105,120 KiB); `klc test klk/main.kl` 25
+passed; the verdict form, full, under the lock: exit 0 (diag equal 13,071, 6,647 refused by both:
+sh5h1_fn_value_static is refused by `klk check` too, so it joins sh5-ratchet.txt's list).
