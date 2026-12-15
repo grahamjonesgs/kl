@@ -1107,6 +1107,10 @@ pub fn check_cmd(args: []const str) {
             for f in cd.flowing.iter() {
                 append(&fl_line, " ", q.funcs[*f].span.lo, "-", q.funcs[*f].end.hi);
             }
+            // (`?`: not known, R2; nothing reads it.)
+            for f in cd.flow_unk.iter() {
+                append(&fl_line, " ?", q.funcs[*f].span.lo, "-", q.funcs[*f].end.hi);
+            }
             append(&fl_line, "\n");
         }
         drop(q);

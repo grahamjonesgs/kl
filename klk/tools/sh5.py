@@ -2089,8 +2089,12 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         if not cf:
             c['final flowing: klc has none'] += 1
         else:
-            theirs_f = sorted({sec.fn_extent.get(int(x), f'F{x}') for x in re.findall(r'\d+', cf[-1].group(2))})
-            ours_f = sorted(set(kf[0].split(' ')[1:]))
+            # (`?X`: klk doesn't know whether X flows, R2, and nothing reads it.)
+            unk = {w[1:] for w in kf[0].split(' ')[1:] if w.startswith('?')}
+            theirs_f = sorted({sec.fn_extent.get(int(x), f'F{x}') for x in re.findall(r'\d+', cf[-1].group(2))} - unk)
+            ours_f = sorted({w for w in kf[0].split(' ')[1:] if not w.startswith('?')})
+            if unk:
+                c['final flowing: klk leaves some unknown (R2, unread)'] += 1
             if theirs_f == ours_f:
                 c['final flowing equal' + (' (nonempty)' if ours_f else '')] += 1
             else:

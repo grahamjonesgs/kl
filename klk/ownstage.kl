@@ -980,11 +980,14 @@ pub struct Checked {
     /// borrow check ran (`ran`).
     flowing: [dyn]i64,
     ran: bool,
+    /// SH5f2: the functions not found to flow whose `flows` isn't known
+    /// (R2: unreferenced, so nothing reads it), sorted.
+    flow_unk: [dyn]i64,
 }
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), flowing: [], ran: false }
+        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), flowing: [], ran: false, flow_unk: [] }
     }
 
     pub fn has_errors(self) -> bool {
@@ -1208,6 +1211,11 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         if g.len > 0 {
             c.items = [];
             c.items_pend = g;
+        }
+        for u in unk_f.iter() {
+            if !moves.s_has(flowing[..], u.f) {
+                moves.s_insert(&c.flow_unk, u.f);
+            }
         }
         c.flowing = flowing;
         c.ran = true;
