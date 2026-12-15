@@ -25,20 +25,20 @@ base	borrow.rs:check_use	_ is used here, but _ was moved	45	new
 base	borrow.rs:check_use	_ is used here, but it may have	16	new
 base	borrow.rs:check_use	cannot free _ here: a deferred statement uses	1	new
 base	borrow.rs:check_use	cannot move _ here: a deferred statement uses	12	new
-a1	borrow.rs:confine_at	_ may hold views, and a view of	0
-a1	borrow.rs:confine_at	_ may hold views, and it is given	0
+a1	borrow.rs:confine_at	_ may hold views, and a view of	58
+a1	borrow.rs:confine_at	_ may hold views, and it is given	12
 a1	borrow.rs:confine_at	_ may hold views, and it is moved	0
-a1	borrow.rs:confine_at	_ may hold views, and it is returned,	0
-a1	borrow.rs:confine_at	_ may hold views, and it is stored	0
-a1	borrow.rs:confine_at	_ may hold views, and it is used	0
-a1	borrow.rs:confine_at	this _ may hold views, and it is	0
-lt2x	borrow.rs:confine_diag	_ may hold views, and a view of	65	new
-lt2x	borrow.rs:confine_diag	_ may hold views, and it is given	44	new
+a1	borrow.rs:confine_at	_ may hold views, and it is returned,	21
+a1	borrow.rs:confine_at	_ may hold views, and it is stored	11
+a1	borrow.rs:confine_at	_ may hold views, and it is used	24
+a1	borrow.rs:confine_at	this _ may hold views, and it is	4
+lt2x	borrow.rs:confine_diag	_ may hold views, and a view of	7	new
+lt2x	borrow.rs:confine_diag	_ may hold views, and it is given	32	new
 lt2x	borrow.rs:confine_diag	_ may hold views, and it is moved	9	new
-lt2u	borrow.rs:confine_diag	_ may hold views, and it is returned,	24	new
-lt2x	borrow.rs:confine_diag	_ may hold views, and it is stored	11	new
-lt2u	borrow.rs:confine_diag	_ may hold views, and it is used	75	new
-lt2x	borrow.rs:confine_diag	this _ may hold views, and it is	5	new
+lt2u	borrow.rs:confine_diag	_ may hold views, and it is returned,	3	new
+lt2x	borrow.rs:confine_diag	_ may hold views, and it is stored	0	new
+lt2u	borrow.rs:confine_diag	_ may hold views, and it is used	51	new
+lt2x	borrow.rs:confine_diag	this _ may hold views, and it is	1	new
 base	borrow.rs:escape_warnings	_ is dropped here, freeing the memory a	1157	new
 base	borrow.rs:escape_warnings	_ is dropped here, running its _, and	41	new
 a1	borrow.rs:expr_kind	_ can't repeat this _: each copy would	4
@@ -139,7 +139,7 @@ th	loans.rs:apart_elems	this tuple holds two views of _, and	1794	new
 th	loans.rs:apart_elems	this tuple holds two views that may view	12059	new
 base	loans.rs:apart_swap	_ gets two writable views of _	8	new
 base	loans.rs:drop_report	_ is dropped here, at the _, while	6	new
-base	loans.rs:drop_report	_ is dropped here, at the end of	4785	new
+base	loans.rs:drop_report	_ is dropped here, at the end of	4786	new
 base	loans.rs:drop_report	the temporary receiver of _ is dropped here,	4	new
 base	loans.rs:drop_report	this temporary (a _) is dropped at the	29	new
 lt1p	loans.rs:flow	_ stores _'s views into what _ points	5	new
@@ -186,7 +186,7 @@ lt1	loans.rs:returned_by	_ returns a view of what _ views,	218	new
 lt1	loans.rs:static_arg	_'s parameter _ is _, but this holds	3	new
 lt1	loans.rs:static_arg	what _'s parameter _ holds in _ is	11	new
 lt1	loans.rs:static_arg	what _'s parameter _ holds is _, but	6	new
-lt2w	loans.rs:step_inner	klc can't tell what this _ holds here:	6	new
+lt2w	loans.rs:step_inner	klc can't tell what this _ holds here:	10	new
 lt2u	lt2u.rs:check_instances	_ can't be a function value given a	2	new
 lt2u	lt2u.rs:check_instances	_ can't empty this _: a view has	5	new
 lt2u	lt2u.rs:check_instances	_ can't make a _: a view has	1	new
@@ -224,7 +224,7 @@ lt2x	own.rs:run	can't store this str in what the pointer	16	new
 lt2	plainargs.rs:r9_walk	a view of a view can only be	49	new
 lt2	plainargs.rs:r9_walk	a view of a writable view can only	46	new
 va	viewparams.rs:check	_ can't be collected here: a _ it	47	new
-va	viewparams.rs:check	_ keeps its _, so the closure given	57	new
+va	viewparams.rs:check	_ keeps its _, so the closure given	61	new
 va	viewparams.rs:check	_ keeps its _, so the iterator given	42	new
 va	viewparams.rs:check	_ keeps its _, so the value given	35	new
 base	viewparams.rs:jkind	a _ can't both be an owner and	2	new

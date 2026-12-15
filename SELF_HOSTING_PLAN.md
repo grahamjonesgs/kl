@@ -5127,3 +5127,48 @@ whole, decisions 1–4 sound, the drops byte-identical); the builder's errors ne
 Not run this round: the full cfg form and the full oracle (the oracle lock was held by another
 agent's full oracle), and `sh5.py sites` (it reads the whole cache, so it runs under the same lock;
 its only change would be the confine lines' counts).
+
+### 43.8 The merge of main b03c18e (SH5a0's harness: sh5a0-fix, d1fix) (2026-12-15)
+
+main b03c18e has sh5a0-fix (02b13e0: SH5a0's full harness, §41.7), d1fix and the decisions digest.
+Each side's intent is kept:
+
+- **klk/pipeline.kl.** sh5a1's `views_section` (the `lt_leaves`/`t_outlives` records printed,
+  not pended on `a1`) and its `SH5_PASS_PENDS` (`own`, `borrow`, `held_value_gates`,
+  `hidden_names` on `base`, `view_items` on `vb`: §43.4). main's `front()`, marks and
+  `checked_parts` were already sh5a1's. check.kl and contexts.kl (main's top-level variables' and
+  handlers' closures, d1fix's `in_len`) merged without conflict.
+- **klk/tools/sh5.py.** sh5a1's `BUILT = 'SH5a1'`, `site_key` and the `base` wildcard for passes
+  whose groups are their sites. main's sh5a0-fix rules: `item_ok` exact spans, `pending-pass`
+  backing for linux and contexts, `--klc`, and G1's `sh5b-skipped` rule. G1's check of the
+  SH5b-1 passes now runs before the `KLK_CHECK_PASSES` arm, so sh5a1's copy of it there is
+  removed. G1's ratchet list of skipped SH5b-1 diagnostics (`res['front']`) is fed from
+  sh5a1's wildcard arm, where main fed it from its `a1` one.
+- **The data files.** sh5-sites.txt is sh5a1's (main has no line that sh5a1 lacks); sh5-ratchet.txt,
+  sh5-known.txt, sh5-floors.txt and sh5-exempt.txt are main's. **The ratchet is not regenerated:**
+  `klk check` (the verdict form) doesn't run `drops.run`, so sh5a1's `sh5-graph-error` pends
+  don't change what it refuses. The full verdict run finds the 4,484 refused-by-both jobs
+  listed and seen, and front-end pending is 0. Its one "job more than sh5-ratchet.txt lists" is
+  tests/fail/sh5a1_r9_index_holder.kl; the `jobs` counts are a floor.
+- **fail_baseline.txt** rewritten (2,561 entries over 4,618 jobs, main's 42 sh5f_* fail probes
+  `same`). Against sh5a1's baseline the only change is main's: `lt3b_m5_closure_global.kl`
+  `pends` → `builds` (3 jobs; sh5a0-fix checks a top-level variable's closure, cce5ec8).
+  Against main's, the changes are sh5a1's (§43.5, §43.6): `pends` → `builds` 303 (the
+  `sh5-own`/`sh5-r9`/`sh5-f8` pends SH5a1 built), `builds` → `pends` 156 (`sh5-graph-error`),
+  `pends` → `stderr` 6, 15 `pends` gone, 3 new for the new test.
+- **sh5-sites.txt recounted** (`sh5.py sites`, under the lock): the builder's `confine_at` lines
+  have 130 diagnostics (58, 12, 0, 21, 11, 24, 4), the loans' `confine_diag` lines 103 (they held
+  233 between them before); `drop_report`, `step_inner` and viewparams' closure line grow by
+  main's new tests. (The writer drops the `new` marks of the lines it keeps; they are put back,
+  only the counts taken.)
+
+| gate (head 135f709 plus the recount; klk built by the branch's klc) | result |
+|---|---|
+| `stages.py verdict` over the whole corpus, from a `git archive` copy, under the lock | 43,131 judged (43,134 expected, 3 listed twice); UNSOUND 0; 9,207 equal, 1 text-differ (z50, KNOWN); front-end pending 0; refused by both 4,484, all listed and seen; 639 `diag pending a1 (klk: base)`; exit 0 |
+| `own --only cfg` over the whole corpus, same copy, under the lock | 2,527,032 graphs equal, 0 differ; 861 `inst-regions` equal; 15 pending `interim-classes` (each among its function's tags, with the builder's sites now `a1`); exit 0 |
+| `drops` | 5,088 jobs: ok 4,472, differ 0, B not reached 616; 104 functions `pending sh5-graph-error`, all where klc stops before C |
+| `stages.py fail` | 4,618 jobs, wrong 0; 0 new, 0 no longer seen |
+| `fixedpoint.sh --quick --dumps` | holds |
+| `keepgoing` | 7 runs, 0 wrong |
+| `klc test klk/main.kl` | 25 passed |
+| `oracle.sh --coverage-exit` (under the lock) | 59,909 comparisons, 0 differ (hir 8,977 equal); every message site reached or listed; pending ratchet 0 new; exit 0. Its note "klk/ isn't formatted" is both parents' (main's check.kl and fail probes; `klc fmt --check klk` fails at 6afeb18 and at b03c18e alike) |
