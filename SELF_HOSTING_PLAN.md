@@ -7305,14 +7305,23 @@ before `--write-floors`; a mutant is killed by anything else).
 | H17 | klk check: `late` keyed as `mixed_inst` | verdict: UNSOUND 86 (keys) |
 | H18 | lib_texts: a library told by its `builtin` flag alone | verdict (d3) and `stages.py fail` (sh5h2_collect_blanked_library) |
 
-(a) The instance flow passes. On the corpus no klc refusal depends on them: an instance flows
-only through its template (LD522) or a flowing seed, and the template-level checks (SH5f) refuse
-every non-generic flow first; where a type argument makes the instance differ, LT2u's G6′
-(Shapes) and the trait-impl rules refuse before `check_funcs` (probes g1–g8, f3, f6 in
-~/.cache/kl-sh5h2-tmp/p: none found where klc's refusal comes from the instance's flow passes).
-The base klk pended lt1p in 42 of these 1,094 jobs (14 programs, all klc-accepted); the head
-checks them all and agrees, so the passes run and accept as klc's do. No survivor lets `klk check`
-accept or `klk build --trust` build a klc refusal found anywhere; no killing probe exists to add.
+(a) The instance flow passes (corrected by the review's MINOR 1). The instance check runs only on
+own instances (mono.rs 269-273: instances of the program's templates given a plain view), and a
+call between them always takes `flow_call` with the callee's regions, whatever the flowing set
+holds (borrow.rs 6367-6369, LT2u G5, LD613); `Ev::Merge` only where there is no flow. So the
+flowing and xpart sets change an instance's graph only at its calls of functions that aren't own
+instances, in practice non-generic ones, whose arguments there have concrete types; and F6 on an
+instance's body can only name an own instance (G6′ in `Shapes` refuses a function value of an
+instance given a plain view with a writable destination, and `check_instances` returns on that
+before G2c/G2d: lt2u.rs 1091-1100) or a non-generic function (refused at the whole program by F6).
+Hence H01 and H04 are exactly equivalent (they change which own instances are in the set, which
+no graph reads), H02 too (every caller of a flowing function is rechecked by the flow passes with
+the same sets), and H03, H05, H07, H08 are observable only at an instance's call of a non-generic
+flowing or xpart function; neither the builder's probes (g1-g8, f3, f6) nor the review's (q11,
+q12, q15-q19) could give such an argument a wider provenance than its template does. No killing
+probe exists. The instance check's own refusals (its pass 1, G2d) are now held by tests/fail:
+sh5h2_instance_store (q8) and sh5h2_instance_store_deep (q10), klc refusals that come only from
+`check_instances` (the templates accept), which every one of H01-H04 still refuses.
 (b) Equivalent once nothing pends: with every check built (`BUILT = 'SH5h'`), the guard's
 condition is always false on the corpus (verdict: no `sh5-` pend anywhere).
 
@@ -7336,3 +7345,25 @@ condition is always false on the corpus (verdict: no `sh5-` pend anywhere).
 **Pends left: none.** lt2u (own.rs's run, now run by `klk check` through mono), lt1p (the
 instance flow passes) and sh3 (`klk check` past hook B) are gone from every form. SH5h-3 removes
 `--trust`/E2 and runs the fresh final verification.
+
+### 55.9 The review's fixes (~/.cache/kl-sh5h2-review/review.md: 0 BLOCKER, 1 MAJOR, 2 MINOR, 1 NIT)
+
+- **MAJOR 1:** klc runs the handlers' rules (`handler_drops`, `handler_auto_drops`,
+  `handler_lang_calls`) after `parts_too_large` and returns on their errors before `reached`, the
+  "can't work out a type" error and `all_zero_warnings` (check.rs 640-655); klk ran them after
+  mono's end, in `klk check` (this step) and in `klk build` (since SH4b5). Now `mono.run_handled`
+  runs them there, with klc's `has_errors` guards, for both commands (`run_seeded` is
+  `run_handled` without them, for `klk stage mono`). tests/fail sh5h2_handler_before_all_zero (h2:
+  no all-zero warning) and sh5h2_handler_before_lost_type (h3: the handler's errors, not the lost
+  type).
+- **MINOR 1:** §55.7(a) rewritten with the mechanism; q8 and q10 added as tests.
+- **MINOR 2:** tests/fail sh5h2_mono_error_no_handler (h4): a mono error stops klc before the
+  handlers' rules (kills the review's R15).
+- **NIT 1:** `lib_texts` and klc's `in_library` aren't the same predicate: klc's is text identity
+  with any embedded library file, whatever module loaded the text (a user module that is a byte
+  copy of a library file counts); klk's needs the module's `builtin` flag, then the disk file's
+  text. The only reader is `at_program_call`, which moves E's `collect_option`/`collect_result`
+  error (its primary span always in lib/iter.kl) to the first chain note outside the library; for
+  the two to differ, that note would have to fall in a user module that is a byte copy of a library
+  file and holds the program's `.collect()` call, and no library file calls `collect`. So no program
+  can tell them apart today (noted in `lib_texts`' comment).

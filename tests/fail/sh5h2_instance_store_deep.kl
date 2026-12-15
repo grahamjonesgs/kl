@@ -1,0 +1,21 @@
+// SH5h-2's review, MINOR 1 (probe q10): as sh5h2_instance_store, the store
+// two calls deep (`mid<T>` -> `put<T>`).
+
+struct V<'a> { s: str }
+trait Of<O> { fn of(o: *const O) -> Self; }
+impl Of<String> for V { fn of(o: *const String) -> V { V { s: o[..] } } }
+struct Cell<T> { v: T }
+fn put<T>(c: *Cell<T>, x: T) { c.v = x; }
+fn mid<T>(c: *Cell<T>, x: T) { put(c, x); }
+fn go<O, B: Of<O>>(c: *Cell<B>, o0: O) {
+    let l = o0;
+    let w = B.of(&l);
+    mid(c, w);
+}
+fn main() {
+    var c = Cell { v: V { s: "lit" } };
+    go(&c, format("x"));
+    print(c.v.s, "\n");
+}
+
+// error: error: `mid` stores a view of `l` (a local of this function) into what `c` points to

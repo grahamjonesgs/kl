@@ -46,6 +46,7 @@ use dynobj;
 use recviews;
 use instreg;
 use instcheck;
+use contexts;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -4341,6 +4342,16 @@ pub fn run(p: Program, test: bool, trust: bool) -> MonoOut {
 /// `run`, the instance check seeded with the whole program's xpart set
 /// (`seed`, SH5d).
 pub fn run_seeded(p: Program, test: bool, trust: bool, seed: instcheck.Seed) -> MonoOut {
+    let none: [dyn]contexts.HInfo = [];
+    run_handled(p, test, trust, seed, false, none[..])
+}
+
+/// `run_seeded`, with the handlers' rules (`contexts.handler_checks`, given
+/// `hinfo`) where `handlers`: klc runs them after `parts_too_large`, before
+/// `reached`, the lost types and `all_zero_warnings`, each step returning on
+/// errors (check.rs 640-655; `klk check` and `klk build`: the SH5h-2
+/// review's MAJOR 1).
+pub fn run_handled(p: Program, test: bool, trust: bool, seed: instcheck.Seed, handlers: bool, hinfo: []const contexts.HInfo) -> MonoOut {
     var m = Mono.new(p);
     m.trust = trust;
     m.xseed = seed;
@@ -4362,6 +4373,12 @@ pub fn run_seeded(p: Program, test: bool, trust: bool, seed: instcheck.Seed) -> 
     }
     if m.diags.has_errors() {
         return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
+    }
+    if handlers {
+        contexts.handler_checks(&m.p, hinfo, &m.diags);
+        if m.diags.has_errors() {
+            return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
+        }
     }
     m.p.reached = m.reached(test);
     if m.lost_types() {

@@ -1,0 +1,23 @@
+// SH5h-2's review, MINOR 1 (probe q8): a refusal only the instance check
+// gives (LT2u G2d, its pass 1): the templates accept (`keep<T>`'s `T` is
+// opaque), the instance `go<String, V>` stores a view of its local into
+// what its parameter points to.
+
+struct V<'a> { s: str }
+trait Of<O> { fn of(o: *const O) -> Self; }
+impl Of<String> for V { fn of(o: *const String) -> V { V { s: o[..] } } }
+struct Cell<T> { v: T }
+fn keep<T>(c: *Cell<T>, x: T) { c.v = x; }
+fn go<O, B: Of<O>>(c: *Cell<B>, o0: O) {
+    let l = o0;
+    let w = B.of(&l);
+    keep(c, w);
+}
+fn main() {
+    var c = Cell { v: V { s: "lit" } };
+    go(&c, format("x"));
+    print(c.v.s, "\n");
+}
+
+// error: error: `keep` stores a view of `l` (a local of this function) into what `c` points to
+// error: `go<String,V>` is made here, in `main`

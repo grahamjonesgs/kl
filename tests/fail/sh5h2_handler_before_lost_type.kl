@@ -1,0 +1,40 @@
+// SH5h-2's review, MAJOR 1 (probe h3): the handlers' rules run before klc's
+// "can't work out a type" error (check.rs 640-680), and return on their
+// errors, so only the handler's errors are printed; klk gave only the lost
+// type (its `reached` false, the handlers' rules never ran).
+
+trait Nest {
+    type N: Nest;
+    fn down(self: Self) -> Self.N;
+    fn v(self: Self) -> i64;
+}
+
+struct Z { k: i64 }
+
+impl Nest for Z {
+    type N = Z;
+    fn down(self: Self) -> Z {
+        Z { k: self.k + 1 }
+    }
+    fn v(self: Self) -> i64 {
+        self.k
+    }
+}
+
+fn deep<T: Nest>(t: T) -> i64 {
+    t.down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().down().v()
+}
+use cmp;
+var A: String = [];
+var B: String = [];
+every 10 ms {
+    let s = cmp.max(take(&A), take(&B));
+    A = s;
+}
+fn main() {
+    print(deep(Z { k: 0 }), "\n");
+}
+
+// error: error: the `every` handler drops a `String` here, through generic code, and that frees memory
+// error: error: the `every` handler drops the old value here, which this assignment replaces (a `String`), and that frees memory
+// no-error: klc can't work out a type here

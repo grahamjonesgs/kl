@@ -1,0 +1,44 @@
+// SH5h-2's review, MAJOR 1 (probe h2): klc runs the handlers' rules after
+// `parts_too_large` and returns on their errors before `reached` and
+// `all_zero_warnings` (check.rs 640-655), so the all-zero warning this
+// program's literal would give is never printed; klk ran the handlers' rules
+// after mono's end and printed it too.
+
+// A handler's error and an all-zero warning: klc returns after the handler
+// rules, before all_zero_warnings.
+use cmp;
+
+shared var DEPTH: i64 = 0;
+
+struct Indent {
+    prev: i64,
+}
+
+fn enter() -> Indent {
+    let g = Indent { prev: DEPTH };
+    DEPTH += 1;
+    g
+}
+
+impl Drop for Indent {
+    fn drop(var self) {
+        DEPTH = self.prev;
+    }
+}
+
+var A: String = [];
+var B: String = [];
+
+every 10 ms {
+    let s = cmp.max(take(&A), take(&B));
+    A = s;
+}
+
+fn main() {
+    let g = enter();
+    print(DEPTH, "\n");
+}
+
+// error: error: the `every` handler drops a `String` here, through generic code, and that frees memory
+// error: error: the `every` handler drops the old value here, which this assignment replaces (a `String`), and that frees memory
+// no-error: can be all zero while it is live
