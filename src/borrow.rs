@@ -713,7 +713,7 @@ pub fn held_classes(prog: &Program) -> Classes {
     // again only when one of those changed. Seeded callees first.)
     let d = prog.defs();
     let is_cand: BTreeSet<usize> = cands.iter().copied().collect();
-    let mut callees: HashMap<usize, BTreeSet<usize>> = HashMap::new();
+    let mut callees: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for &i in &cands {
         let mut out = BTreeSet::new();
         crate::own::walk_block(

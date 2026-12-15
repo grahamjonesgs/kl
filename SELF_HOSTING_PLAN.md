@@ -7181,3 +7181,67 @@ UNSOUND, diag equal 483).
 | E16 | `pat_modes`: a `take` binding counted as by address | **survives, equivalent**: every place `r9_root` finds is reached through a view, and the checker binds a match through a view by `View`/`Address`, never `Take` (probe p/e16, `match **x { Some(s) => .. }`, refused alike); and E16 could only over-refuse |
 
 13 of 16 killed (E06 by a new probe; E08 also by one). No survivor lets `klk build --trust` build what klc refuses.
+
+## 56. KF8: the order of `held_classes`' reruns, and klc's other hash orders (2026-12-15)
+
+A klc bug found by KF7 (§48.4): `held_classes` (borrow.rs) filled `callers` by iterating
+`callees`, a std `HashMap` (`RandomState`, a new order each process), so a candidate whose class
+moved queued its callers in a random order. The classes, a greatest fixpoint, never changed; the
+order of the worklist's reruns did, and with it `--sh5`'s `cfg # .. at classes` runs (the
+corpus's probes/475391d0333e9c8e/fx2.kl: `a1`'s callers `a2`, `a4` rerun as F1 F3 or F3 F1).
+
+- **The fix** (branch `kf8` from main bc775e0): `callees` is a `BTreeMap` (borrow.rs:716, the
+  same line: loans.rs's and borrow.rs's line numbers, which the dumps' message sites name, don't
+  move). `callers[c]` is then filled in ascending order, so a changed candidate's callers rerun
+  ascending. That is klk's order already (ownstage.kl `held_classes`: `callers` by
+  `moves.s_insert`), so no klk change is needed (below).
+- **The test:** tests/suite.rs `sh5_classes_order` ("--sh5's classes runs in one order (KF8)"):
+  fx2.kl's program dumped 8 times at B with `--sh5`, each time the runs F4 F3 F2 F1 F0 F1 F3
+  (main's klc ends F3 F1 in about half its runs, 6 of 12 on this program, so the test fails
+  with it but for 1 time in 256).
+- **klc's other hash iterations** (all of src/ but the tests, found by the compiler, not grep: a
+  scratch copy with `HashMap`/`HashSet` wrappers whose iteration methods are `#[deprecated]` and
+  without `IntoIterator`, plus clippy's `iter_over_hash_type`; 124 sites, and every
+  `{:?}` of a type holding a hash collection). Every one is order-free except `held_classes`':
+  - sorted before use or print (by a key unique per entry): every section of dump_hir.rs,
+    dump_hir/sh5.rs and dump.rs, types.rs's `by_id`/`sorted_ids`, mono.rs's `backstop` and
+    `unaccounted` and `unique_symbols` (vtables and functions), lower.rs's shared type
+    names, names/regions.rs's keys, names/traits.rs's impl indexes, check.rs's method, item and
+    f8 lists, `names_seen` (sorted and deduplicated, so every "did you mean" list and
+    `item_names`), callonly.rs's `closures_by_root`, plainargs.rs's `r9_walk`, doc.rs's notes,
+    ide.rs's verdicts, lsp.rs's URIs, borrow.rs's `held_pairs` (sorted, deduplicated);
+  - into a set or map, or a test with `any`/`contains` (no order): borrow.rs's `place_vars`,
+    drops.rs's `live`/`temp_addr`, mono.rs's `keep` and `ro_pva` sets, loans.rs's three
+    `held_loans` reads, lsp_rename.rs's `covered` spans (then sorted);
+  - a `find` whose match is unique: loans.rs:2055 (one `ParamHeld` event per held value),
+    the imports' `find`s by key (names/traits.rs `key_in`, lsp.rs, lsp_rename.rs,
+    lsp_traits.rs: a module brings a key in under one name, Kl having no `as`);
+  - `{:?}` of a hash collection: only `ModInfo`'s in `klc dump-ast --modules` (dump.rs), whose
+    `imports` are empty at that stage (filled by `merge`) and cleared in `--merged`;
+  - **one more, fixed:** lsp.rs `publish_dirty` sent its `publishDiagnostics` notifications in
+    `docs`' hash order; the dirty URIs are sorted now (editor only, no dump).
+  - klk mirrors none of these orders: its only port of a klc hash order was the classes runs
+    (§49.2 decision 1, the own form replaying klc's order).
+- **Gates** (klc-old: bc775e0's src; klc-new: kf8's):
+  - fx2.kl's B dump with `--sh5`, 20 runs each: main's klc two outputs (10:10), kf8's one;
+  - the corpus jobs whose cached dumps have classes runs (cache klc-sh5a1-6000692: 8,297 B
+    dumps, 58 C dumps; none at D): dumped again at that stage by both klcs, 8,355 identical. Only
+    13 have a rerun (a function's classes run twice); each dumped 12 times by both: main's klc
+    varies on fx2.kl only (8:4), kf8's on none. So no cached dump changes but fx2.kl's
+    (cached in one of its two orders), and the cache stands;
+  - klk (built from main bc775e0 by klc-sh5-6000692) with a probe printing its own worklist's
+    runs, on those 13: its order equals kf8's klc on all 13 (and main's klc's in 3 of 4 fx2.kl
+    runs);
+  - the release suite through the cargo slot: 406 unit and 16,074 suite tests passed, 0 failed
+    (the new test among them);
+  - cmp.py over the tree and the guide (klc-old against kf8's): 3,121 programs, 18,366 builds,
+    18,366 identical; 0 newly refused, IR 0 differ, diagnostics 0 differ, run output the usual 11
+    (paths.kl's addresses; the C files the guide's and escape_fixes' builds aren't given);
+  - sh5.py `own` and `verdict --every 10 --klc` (kf8's klc; klk built from main): 4,322 jobs
+    each, rc 0; own: fn-diags equal 252,513, own-diags equal 251,527, classes and classes-klk
+    equal 4,687, final xpart equal 3,841, 0 differ; verdict: diag equal 6,261, 0 UNSOUND.
+- **klk:** no change needed. Comments to update when klk is next touched: ownstage.kl's
+  `held_classes` ("klc's callers' order is a `HashMap`'s; klk's is ascending") and
+  `cfg_runs_x` ("whose order is klc's, a `HashMap`'s: decision 1 of §49"), and sh5.py's
+  `own_one` docstring; klk's own worklist could now replace the replay of klc's runs (its order
+  is klc's), a simplification, not a fix.
