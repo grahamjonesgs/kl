@@ -84,9 +84,13 @@ impl Why {
     }
 
     fn say(self) {
+        self.say_as("klk build");
+    }
+
+    fn say_as(self, cmd: str) {
         var e: String = [];
         for k in 0..self.n.len {
-            append(&e, "klk build: pending ", self.stage[k], " ", self.reason[k], " (", self.n[k], ")\n");
+            append(&e, cmd, ": pending ", self.stage[k], " ", self.reason[k], " (", self.n[k], ")\n");
         }
         os.eprint(e);
     }
@@ -1055,7 +1059,8 @@ pub fn check_cmd(args: []const str) {
         if ckd.skipped {
             append(&out, SH5B_PASS_PENDS);
         }
-        append(&out, SH5_PASS_PENDS);
+        // (A debug klc's pass; mono's are run below, or pend: SH5h-2.)
+        append(&out, "pending-pass debug not-run\n");
     }
     // check.rs between hooks A and C: R9's walk and F8's (SH5f1, as `klk
     // build` runs them), then (SH5a2) own.rs's run, the borrow check's
@@ -1071,12 +1076,34 @@ pub fn check_cmd(args: []const str) {
     var ds = take(&ck.diags);
     let csrc = take(&ck.src);
     let front_refused = ds.has_errors();
+    // (The handlers' places and names, for the rules after mono, as `klk
+    // build` takes them.)
+    var hinfo: [dyn]contexts.HInfo = [];
+    for ho in ck.handlers_out.iter() {
+        hinfo.push(contexts.HInfo { span: ho.span, what: ho.what.clone() });
+    }
+    // (Which source texts are klc's library's, as `klk build` tells them.)
+    var texts_lib: [dyn]bool = [];
+    for f in csrc.files.iter() {
+        let mi = ck.g.mods.at(f.base);
+        texts_lib.push(mi > 0 && mi < ck.g.mods.list.len && ck.g.mods.list[mi].builtin);
+    }
     var post: [4]i64 = [ds.list.len, ds.list.len, ds.list.len, ds.list.len];
     // (The walks' diagnostics' ends.)
     var walks: [2]i64 = [ds.list.len, ds.list.len];
     var cd = ownstage.Checked.new();
     var spans: [dyn]diag.Span = [];
     var fl_line: String = [];
+    // (SH5h-2: hook C to hook D, as `klk build` runs it: where mono's
+    // diagnostics start, its passes' ranges, the instance check's pends,
+    // and why mono wasn't reached where something before it pends.)
+    var mono_at = -1;
+    var mono_marks: [dyn]i64 = [];
+    var ck_spans: [dyn]diag.Span = [];
+    var ck_items: [dyn]instcheck.Item = [];
+    var ck_pend = format("");
+    var mono_pend = format("");
+    var pw = Why.new();
     if !front_refused {
         let b = bridge(ck, &why, false);
         var p = b.prog;
@@ -1084,6 +1111,11 @@ pub fn check_cmd(args: []const str) {
         p.view_verdicts = ckd.vv;
         for f in csrc.files.iter() {
             p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+        }
+        // (Which texts are klc's library's, as `klk build` tells them: mono
+        // reads it, SH5h-2.)
+        for x in texts_lib.iter() {
+            p.texts_lib.push(*x);
         }
         if whole.len == 0 {
             if p.admitted.closures.len() > 0 {
@@ -1097,7 +1129,9 @@ pub fn check_cmd(args: []const str) {
         }
         graph.GQUIET = true;
         var nreg = 0;
-        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), false, false);
+        // (The drops' plans applied where nothing refused, as klc's before
+        // hook C: mono copies them into the instances.)
+        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), false, true);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
         }
@@ -1114,7 +1148,6 @@ pub fn check_cmd(args: []const str) {
             }
             append(&fl_line, "\n");
         }
-        drop(q);
         for d in cd.own.iter() {
             ds.push(d.clone());
         }
@@ -1132,6 +1165,64 @@ pub fn check_cmd(args: []const str) {
         }
         post[3] = ds.list.len;
         ownstage.hidden_names(&ds.list);
+        // What pends before hook C (the front end's, run_checked's, the
+        // builder's): mono isn't run, its passes pend on the first.
+        let dw = take(&drops.PEND_WHY);
+        for w in dw.iter() {
+            pw.add("drops", w[..]);
+        }
+        if whole.len > 0 {
+            mono_pend = whole.clone();
+        } else if cd.own_pend.len > 0 {
+            mono_pend = cd.own_pend.clone();
+        } else if cd.pends.len > 0 {
+            mono_pend = cd.pends[0].why.clone();
+        } else if cd.borrow_pend.len > 0 {
+            mono_pend = cd.borrow_pend.clone();
+        } else if cd.gates_pend.len > 0 {
+            mono_pend = cd.gates_pend.clone();
+        } else if cd.items_pend.len > 0 {
+            mono_pend = cd.items_pend.clone();
+        } else if dw.len > 0 {
+            mono_pend = if dw[0].len >= 4 && dw[0][..4] == "sh5-" { dw[0].clone() } else { format("sh5-", dw[0]) };
+        }
+        if mono_pend.len == 0 && !ds.has_errors() {
+            // Mono (check.rs from hook C), not trusted: the instance check
+            // stops at a pend (§47.2), seeded with the whole program's
+            // xpart and flowing sets; then the handlers' rules.
+            mono.BUILD_CAP = 0;
+            var seed = instcheck.Seed.none();
+            seed.xp = take(&cd.xpart);
+            seed.given = true;
+            seed.flowing = cd.flowing.clone();
+            var r = mono.run_seeded(q, test, false, seed);
+            mono_at = ds.list.len;
+            for d in r.diags.list.iter() {
+                ds.push(d.clone());
+            }
+            mono_marks = take(&r.marks);
+            if r.pending.len > 0 {
+                pw.add("mono", r.pending[..]);
+            }
+            ck_items = take(&r.ckitems);
+            ck_pend = take(&r.ckpend);
+            for it in ck_items.iter() {
+                ck_spans.push(item_of(&r.prog, it.f));
+                pw.add("check_instances", it.why[..]);
+            }
+            if ck_pend.len > 0 {
+                pw.add("check_instances", ck_pend[..]);
+            }
+            if !r.diags.has_errors() && r.reached {
+                var hd = Diags.new();
+                contexts.handler_checks(&r.prog, hinfo[..], &hd);
+                for d in hd.list.iter() {
+                    ds.push(d.clone());
+                }
+            }
+        } else {
+            drop(q);
+        }
     }
     let refused = ds.has_errors();
     if keys {
@@ -1153,6 +1244,30 @@ pub fn check_cmd(args: []const str) {
         if cd.items_pend.len > 0 {
             append(&out, "pending-pass view_items ", cd.items_pend, "\n");
         }
+        // (SH5h-2: mono's passes, run or pending.)
+        if mono_pend.len > 0 && !refused {
+            for x in MONO_PASSES {
+                append(&out, "pending-pass ", x, " ", mono_pend, "\n");
+            }
+        }
+        for k in 0..ck_items.len {
+            append(&out, "pending-item ", ck_spans[k].lo, " ", ck_spans[k].hi, " ", ck_items[k].why, "\n");
+        }
+        var ck_why = ck_pend.clone();
+        if ck_why.len == 0 && ck_items.len > 0 {
+            ck_why = ck_items[0].why.clone();
+        }
+        if ck_pend.len > 0 {
+            append(&out, "pending-pass check_instances ", ck_pend, "\n");
+        }
+        if ck_why.len > 0 {
+            // (Whether klc's instance check refuses, which stops what
+            // follows it, isn't known.)
+            append(&out, "pending-pass mixed_inst ", ck_why, "\npending-pass late ", ck_why, "\n");
+        }
+        for k in 0..pw.n.len {
+            append(&out, "pending ", pw.stage[k], " ", pw.reason[k], " ", pw.n[k], "\n");
+        }
         append(&out, fl_line);
         append(&out, "marks");
         for k in 0..10 {
@@ -1161,11 +1276,12 @@ pub fn check_cmd(args: []const str) {
         append(&out, "\n");
         dump.diagnostics(&out, &ds, &csrc);
         for k in 0..ds.list.len {
-            let pass = if k < marks[9] { pass_at(&marks, k) } else if k < walks[0] { "r9_walk" } else if k < walks[1] { "f8walk" } else if k < post[0] { "own" } else if k < post[1] { "borrow" } else if k < post[2] { "held_value_gates" } else { "view_items" };
+            let pass = if k < marks[9] { pass_at(&marks, k) } else if k < walks[0] { "r9_walk" } else if k < walks[1] { "f8walk" } else if k < post[0] { "own" } else if k < post[1] { "borrow" } else if k < post[2] { "held_value_gates" } else if mono_at < 0 || k < mono_at { "view_items" } else { mono_pass(mono_marks[..], k - mono_at) };
             let x = &ds.list[k];
             append(&out, "key ", k, " ", pass, " - ", x.span.lo, " ", x.span.hi, " ", if x.warning { "warning" } else { "error" }, "\n");
         }
-        append(&out, "verdict ", if refused { "refuse" } else { "not-judged" }, "\n");
+        let judged = !refused && !why.any() && mono_at >= 0 && !pw.any();
+        append(&out, "verdict ", if refused { "refuse" } else if judged { "accept" } else { "not-judged" }, "\n");
         print(out);
     }
     if ds.list.len > 0 {
@@ -1174,8 +1290,37 @@ pub fn check_cmd(args: []const str) {
     if refused {
         os.exit(1);
     }
-    os.eprint(format("klk check: ", path, ": not judged: klk doesn't check ownership, borrowing or lifetimes yet (SH5)\n"));
-    os.exit(3);
+    // (SH5h-2: every pass klc runs to hook D ran, or something pends.)
+    if why.any() || pw.any() || mono_at < 0 {
+        why.say_as("klk check");
+        pw.say_as("klk check");
+        if mono_pend.len > 0 && !why.any() && !pw.any() {
+            os.eprint(format("klk check: pending mono ", mono_pend, " (1)\n"));
+        }
+        os.exit(3);
+    }
+}
+
+/// mono's passes, as `klk check --diag-keys` names them (SH5h-2): klc's
+/// `mono`, its five, and `late` (to the list's end).
+let MONO_PASSES: [7]str = ["mono", "recursive_views_inst", "backstop", "unaccounted", "check_instances", "mixed_inst", "late"];
+
+/// The pass of mono's diagnostic `k` (from mono's first), by its five
+/// passes' ranges (`marks`: `from, to` each): before the first `mono`,
+/// after the last `late`.
+fn mono_pass(marks: []const i64, k: i64) -> str {
+    if marks.len < 10 || k < marks[0] {
+        return "mono";
+    }
+    for i in 0..5 {
+        if marks[2 * i] <= k && k < marks[2 * i + 1] {
+            return MONO_PASSES[i + 1];
+        }
+    }
+    if k >= marks[9] {
+        return "late";
+    }
+    "mono"
 }
 
 /// The item a pending function is (a closure's: the function it is in),
@@ -1202,7 +1347,7 @@ fn item_of(p: *const Program, f: i64) -> diag.Span {
     diag.Span.new(lo, hi)
 }
 
-let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  the front end and klk's checks to hook B; exit 1: refused, 3: not judged (klk doesn't check ownership, borrowing or lifetimes yet: SH5), 2: usage\n";
+let CHECK_USAGE: str = "usage: klk check [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [--lib] [--test] FILE\n  klc's checks to hook D (all but the lowering); exit 0: accepted, 1: refused, 3: not judged (a part klk can't check yet pends: `klk check: pending ...`), 2: usage\n";
 
 /// The records at B the graph reads (klc's section, sh5.rs `at_b`):
 /// `lt_leaves [(S3 [([0], 0), ([1, 2], 1)]) ...]` by declaration, structs
@@ -1484,16 +1629,6 @@ fn pass_at(marks: *const [10]i64, k: i64) -> str {
     if k < marks[6] { "linux" } else if k < marks[7] { "expansion" } else if k < marks[8] { "recursive_views" } else { "contexts" }
 }
 
-/// klc's passes after hook A that `klk check` doesn't run, each pending
-/// on its SH5 group, or `not-run` outside SH5 (mono and after: `klk
-/// check` stops at hook B; `debug`: a debug klc's). `own`, `borrow`,
-/// `held_value_gates` and `hidden_names` run since SH5a2 (`run_checked`'s
-/// pends are its own lines); mono's runs of `mixed_in` and
-/// `recursive_views` on its instances wait for SH5h's mono form (lt2u:
-/// SH5a2's deviation from R3, plan §44). (`recursive_views`: the front
-/// end's since SH5f1; `r9_walk` and `f8walk` run after the bridge, and
-/// pend where it doesn't run: `check_cmd`.)
-let SH5_PASS_PENDS: str = "pending-pass backstop sh5-lt2u\npending-pass unaccounted sh5-lt2u\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-lt2u\npending-pass recursive_views_inst sh5-lt2u\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
 
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str, stack0: u64) {
@@ -1844,11 +1979,12 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // `--keep-going` past a refusal, a pending function's edges are
     // partial, so mono stops at 20,000 instances.)
     mono.BUILD_CAP = if why.any() { 20000 } else { 0 };
-    // (The instance check's seed: the whole program's xpart set, SH5d.)
+    // (The instance check's seed: the whole program's xpart and flowing
+    // sets, SH5d, SH5h-2.)
     var seed = instcheck.Seed.none();
     seed.xp = take(&cd.xpart);
     seed.given = true;
-    seed.flowing = cd.flowing.len > 0;
+    seed.flowing = take(&cd.flowing);
     var r = mono.run_seeded(p, test, true, seed);
     phase("mono");
     if r.pending.len > 0 {

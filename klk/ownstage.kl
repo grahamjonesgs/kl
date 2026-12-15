@@ -2187,7 +2187,7 @@ test fn xpart_closes_under_direct_calls() {
 /// known: the group to pend the borrow check and `held_value_gates` on
 /// (its root's), else "". With `trust` F6's gates run then too, on the
 /// known flowing set (within klc's).
-fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag, trust: bool) -> String {
+pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag, trust: bool) -> String {
     var calls: [dyn][dyn]i64 = [];
     for f in fns {
         calls.push(direct_callees(&bd.p, f));

@@ -104,13 +104,14 @@ GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'j': 'SH5b', 'th': 'SH5b', 'va': 'SH5b
 STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5g', 'SH5h']
 # The steps built (the ratchet, §2.4: at a step's exit, a pending of its
 # group or an earlier one fails). (SH5e, plan §54: lt2, R9's closures and
-# walk; its mono half went to SH5h-1, §47 decision 1.)
-BUILT = 'SH5e'
+# walk; its mono half went to SH5h-1, §47 decision 1. SH5h-2, plan §55:
+# lt2u, the instance check's flow passes and `klk check` to hook D; every
+# SH5 group is built, so any `sh5-` pend fails.)
+BUILT = 'SH5h'
 # Steps built out of order, beside BUILT (SH5g beside SH5d, plan §50,
 # decision 1; SH5f-2, plan §51; merged into sh5d, plan §53): their groups
-# are built too. (Not folded into BUILT: stages.py mono's `unbuilt` reads
-# BUILT alone, the instance check's lt1p, §53.2 decision 2.)
-ALSO_BUILT = {'SH5g', 'SH5f'}
+# are built too. (Empty since SH5h-2: BUILT covers them.)
+ALSO_BUILT = set()
 
 
 def step_built(step):
@@ -1787,6 +1788,11 @@ def views_form(a):
 # The passes `klk check` runs (pipeline.kl `front`): the rest pend.
 KLK_CHECK_PASSES = {'check', 'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed', 'linux', 'expansion', 'recursive_views', 'contexts',
                     'r9_walk', 'f8walk', 'own', 'borrow', 'held_value_gates', 'hidden_names'}
+# mono's passes and `late` (to hook D), which `klk check` runs since SH5h-2
+# (plan §55): where something before hook C pends they pend whole on it;
+# where the instance check pends, it, `mixed_inst` and `late` do.
+MONO_CHECK_PASSES = {'mono', 'recursive_views_inst', 'backstop', 'unaccounted', 'check_instances', 'mixed_inst', 'late'}
+KLK_CHECK_PASSES |= MONO_CHECK_PASSES
 # check.rs's passes between hooks B and C that `klk check` runs since
 # SH5a2 (ownstage.kl `run_checked`). A function klk can't check yet is a
 # `pending-item` on its group; a pass may pend whole on a group (its
@@ -1797,7 +1803,7 @@ SH5A2_PASSES = {'own', 'borrow', 'held_value_gates', 'hidden_names'}
 # The passes after the bridge `klk check` runs, or pends whole (on `front`
 # or an SH5 group): R9's and F8's walks since SH5a2's merge of SH5f1, and
 # SH5a2's.
-CHECK_WHOLE_PASSES = SH5A2_PASSES | {'r9_walk', 'f8walk'}
+CHECK_WHOLE_PASSES = SH5A2_PASSES | {'r9_walk', 'f8walk'} | MONO_CHECK_PASSES
 # check.rs's parts between hooks A and B that klk runs since SH5b-1
 # (pipeline.kl `checked_parts`), except where a function pends: then klk
 # pends them on their groups (`pending check sh5b-skipped`).
@@ -1821,6 +1827,9 @@ KLK_BUILD_PASSES = {
     # SH5a2's are, its own.rs and borrow.rs parts pending per group.)
     'recursive_views_inst': 'SH5h-1', 'backstop': 'SH5h-1', 'unaccounted': 'SH5h-1', 'mixed_inst': 'SH5h-1',
     'check_instances': 'SH5h-1',
+    # (SH5h-2: mono's own refusals and those after it to hook D, SH3c's and
+    # SH4b's, which klk build runs whole.)
+    'mono': 'SH3c', 'late': 'SH3c',
 }
 # KLK_BUILD_PASSES whose klc errors are excused where `klk check` pends
 # that diagnostic (stages.py `builds_covered`): SH5a2's, and the instance
@@ -1839,7 +1848,7 @@ BUILD_PER_DIAG = SH5A2_PASSES | {'check_instances'}
 # since SH5f1, and R9H's are a1's; the entry holds a later lt2 site in
 # `borrow` to the same rule, plan §54.)
 KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c', 'lt1': 'SH5d', 'lt1x': 'SH5d',
-                    'lt2': 'SH5e', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt1p': 'SH5f'}
+                    'lt2': 'SH5e', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt1p': 'SH5f', 'lt2u': 'SH5h'}
 # The steps whose groups `builds_covered` judges per diagnostic: their
 # sites are the loans', which klk leaves to a later step in a pending
 # function (the builder's, a1's, never pend).
@@ -2142,8 +2151,9 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         elif p not in PASSES:
             res['fail'].append(f'klk pends an unknown pass {p}')
         elif why == 'not-run':
-            if PASSES[p] not in ('sh3', 'debug'):
-                res['fail'].append(f'klk pends SH5 pass {p} as not-run')
+            # (SH5h-2: `klk check` runs mono and `late` too.)
+            if PASSES[p] != 'debug':
+                res['fail'].append(f'klk pends pass {p} as not-run')
         elif not why.startswith('sh5-'):
             res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
         else:

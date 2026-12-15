@@ -124,9 +124,16 @@ struct Mono {
     /// `klk build --trust`: klc accepted, so the instance check runs past
     /// a pend (§47.2).
     trust: bool,
-    /// The whole program's xpart set (and whether a function flows), which
-    /// the instance check is seeded with (SH5d).
+    /// The whole program's xpart and flowing sets, which the instance
+    /// check is seeded with (SH5d, SH5h-2).
     xseed: instcheck.Seed,
+    /// mono's five passes' ranges, `from, to` each in klc's order, indexes
+    /// into `diags` (`klk check --diag-keys`, SH5h-2).
+    marks: [dyn]i64,
+    /// The instance check's pends without `trust`: the instances, and the
+    /// pass from where it stopped (`klk check`, SH5h-2).
+    ckitems: [dyn]instcheck.Item,
+    ckpend: String,
 }
 
 fn vec_of(xs: []const i64) -> [dyn]i64 {
@@ -222,6 +229,9 @@ impl Mono {
             sh5: [],
             trust: true,
             xseed: instcheck.Seed.none(),
+            marks: [],
+            ckitems: [],
+            ckpend: [],
         }
     }
 
@@ -3829,6 +3839,11 @@ pub struct MonoOut {
     regions: i64,
     /// The instance check's pends (`klk stage mono`'s; SH5h-1).
     sh5: String,
+    /// mono's five passes' ranges and the instance check's pends, as
+    /// `Mono`'s (`klk check`, SH5h-2).
+    marks: [dyn]i64,
+    ckitems: [dyn]instcheck.Item,
+    ckpend: String,
 }
 
 /// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
@@ -3906,6 +3921,8 @@ impl Mono {
     /// `klk stage mono`'s record of a pass's diagnostics, as klc's `--sh5`
     /// ranges (`mono-pass NAME FROM TO`, indexes into mono's list).
     fn range(var self, name: str, n0: i64) {
+        self.marks.push(n0);
+        self.marks.push(self.diags.list.len);
         if !self.trust {
             append(&self.sh5, "mono-pass ", name, " ", n0, " ", self.diags.list.len, "\n");
         }
@@ -4308,6 +4325,8 @@ impl Mono {
             if inner.pend.len > 0 {
                 append(&self.sh5, "pending-pass check_instances ", inner.pend, "\n");
             }
+            self.ckitems = take(&inner.items);
+            self.ckpend = take(&inner.pend);
         }
     }
 }
@@ -4342,15 +4361,15 @@ pub fn run_seeded(p: Program, test: bool, trust: bool, seed: instcheck.Seed) -> 
         m.parts_too_large();
     }
     if m.diags.has_errors() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
     }
     m.p.reached = m.reached(test);
     if m.lost_types() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) };
     }
     m.unique_symbols();
     m.all_zero_warnings();
-    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5) }
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5), marks: take(&m.marks), ckitems: take(&m.ckitems), ckpend: take(&m.ckpend) }
 }
 
 impl Mono {
