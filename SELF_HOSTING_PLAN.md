@@ -6191,6 +6191,23 @@ BLOCKER 0, MAJOR 1, MINOR 2, NIT 4.
     holds).
   - **klk:** `held_classes` takes the source from `sources_of` with or without regions, and
     `ret_class` the source's `ParamHeld` only (decision 3 superseded).
+  - **The corpus's dumps don't change** (KF7 keeps loans.rs's and borrow.rs's line numbers, which
+    the dumps' message sites name): every job whose cached B dump has a `held_classes` run
+    (8,303 of 43,130; one `ParamHeld` per run in all but 5, which have regions or are methods)
+    was dumped again at B with `--sh5` by main's klc and by KF7's: 8,302 identical, so the
+    cache stands. The one difference, probes/475391d0333e9c8e/fx2.kl, varies with main's klc
+    as well (7:5 over 12 runs): another `HashMap` order, `held_classes`' `callees` iterated to
+    fill `callers`, which orders the worklist's reruns (the `cfg # .. at classes` runs, not
+    the classes, a fixpoint). Not a verdict; recorded for a later KF (a `BTreeMap`), which
+    would change such dumps' run order.
+  - **KF7's checks** (kf7 d32dbe5 against main 82f0907's klc, src/ the same as sh5c 0fc40db's):
+    d3a.kl and d3b.kl build in 10 of 10 runs each and print `4 2` (main's klc: 0 or 1 at
+    random); the release suite through the cargo slot, 406 unit and 15,980 suite tests passed,
+    0 failed (run on e3b1179, which differs from d32dbe5 only in comments and their lines);
+    cmp.py over kf7's tree and the guide: 3,078 programs, 18,207 builds, 18,201 identical, the
+    only difference tests/run/kf7_held_class_source.kl's 6 builds (main's klc refused it in
+    that run), 0 newly refused, IR 0 differ, run output the usual 11. **No program's verdict
+    changes** apart from the new test (the corpus: the dumps above).
 - **MINOR 1 (three "equivalent" survivors were not; tests owed).** The review's probes are now
   tests (klc refuses each; `klc fmt --check` clean): tests/fail/sh5c_v12_phi_origin_class.kl
   (V12: the store-back class from a phi origin), sh5c_v17_unknown_class_chain.kl (V17: a
@@ -6218,3 +6235,27 @@ BLOCKER 0, MAJOR 1, MINOR 2, NIT 4.
   (exact needs Unicode tables; unreachable, Kl identifiers being ASCII), and klk's `l < 0`
   guard klc lacks is defensive. 4 recorded: `raw_regions_of` unwraps `inst_regions.get(&k)`
   (klc's `inst_regions_of` is an Option), the same contract as `regions_of`.
+- **The harness (sh5.py):** a form's fresh dump of a job the cache doesn't hold (a new test, or
+  one changed since) used the cache's klc, so KF7's new test was judged by a klc that refuses it
+  at random: the first whole-corpus verdict run read it as UNSOUND 3 (klc's random refusal,
+  "cannot assign to `p.at`"). With `--klc` differing from the cache's, such jobs are now dumped
+  with `--klc` (as the jobs the cache's klc failed on were since KF5). The cache stands: KF7
+  changes no cached dump (above). Run the forms with `--klc target/release/klc` from now on.
+- **The gates after the fixes** (sh5c with KF7; klk built from these sources by
+  klc-sh2d3-56a5acc; outputs ~/.cache/kl-kf7-tmp/gates/):
+  - own form `--every 5 --klc`: 8,633 jobs, rc 0 (fn-diags equal 479,281, own-diags equal
+    501,081, classes equal 2,742 both lines, pending lt1 6,934; 0 differ, 0 UNSOUND);
+  - verdict form `--every 10 --klc`: 4,317 jobs, rc 0 (diag equal 5,595, 0 UNSOUND);
+  - `stages.py fail`: 4,666 jobs, wrong 0; baseline 757 → 763 (the V17/V23 tests build in
+    klk while lt1 pends: `builds` entries, which the verdict form's pend check guards);
+  - `stages.py build --exe --bparts --every 16`: 320, byte-identical IR 222, differ 0;
+    executables 218 identical, 0 differ;
+  - `fixedpoint.sh --quick --dumps`: holds (peak s2 105,252 KiB x86_64-linux, 105,420 KiB
+    klausscpu-linux; ceiling 112,640);
+  - `klc test klk/main.kl`: 25 passed, 0 failed;
+  - the full oracle `--coverage-exit` (under the lock): 60,902 comparisons, 0 differ, rc 0
+    (hir 977,606 functions the same, 0 pending wrongly);
+  - the whole verdict form under the lock: `--write-floors --klc` (43,158 jobs, rc 0: diag
+    equal 53,438, 0 UNSOUND; refused by both 20,214 → 20,217, the new tests kf7_held_class_source,
+    sh5c_r03 and sh5c_v12; sh5c_v17/v23's lt1 pends listed as `front`, so a klk that stops
+    pending them fails the ratchet), then a confirming whole run: rc 0.
