@@ -89,7 +89,9 @@ PASSES = {
     'debug': 'debug',
     'r9_walk': 'lt2', 'f8walk': 'lt1p',
     'own': 'site', 'borrow': 'site', 'held_value_gates': 'site', 'view_items': 'vb', 'hidden_names': 'base',
-    'backstop': 'lt2', 'unaccounted': 'lt2', 'check_instances': 'lt2u',
+    # (`backstop` and `unaccounted`, mono's LT2 passes, are ported with
+    # LT2u's at SH5h-1, §47 decision 1: lt2u, not lt2.)
+    'backstop': 'lt2u', 'unaccounted': 'lt2u', 'check_instances': 'lt2u',
     'mono': 'sh3', 'late': 'sh3',
 }
 # SH5's passes (the rest are SH2's, SH3's or SH4b's).
@@ -1606,7 +1608,15 @@ KLK_BUILD_PASSES = {
     # (SH5a2's: a klc error in them is excused only where `klk check` pends
     # that diagnostic, stages.py `builds_covered`.)
     'own': 'SH5a2', 'held_value_gates': 'SH5a2', 'hidden_names': 'SH5a2',
+    # (Mono's, SH5h-1: klk build runs them whole; `check_instances` as
+    # SH5a2's are, its own.rs and borrow.rs parts pending per group.)
+    'recursive_views_inst': 'SH5h-1', 'backstop': 'SH5h-1', 'unaccounted': 'SH5h-1', 'mixed_inst': 'SH5h-1',
+    'check_instances': 'SH5h-1',
 }
+# KLK_BUILD_PASSES whose klc errors are excused where `klk check` pends
+# that diagnostic (stages.py `builds_covered`): SH5a2's, and the instance
+# check (SH5h-1), which `klk check` pends whole until SH5h.
+BUILD_PER_DIAG = SH5A2_PASSES | {'check_instances'}
 
 # The site groups (sh5-sites.txt) of a pass klk ports in part, by group:
 # a klc error in pass `borrow` whose site is one of them is one `klk

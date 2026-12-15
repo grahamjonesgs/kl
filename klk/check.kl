@@ -7913,68 +7913,7 @@ impl Ck {
 
     /// plainargs.rs `drop_code`: does a value of `t` run drop code?
     fn drop_code(var self, t: i64) -> bool {
-        if self.g.tys.traits.impls.len == 0 {
-            return false;
-        }
-        var seen: [dyn]i64 = [];
-        self.drop_code_in(t, &seen)
-    }
-
-    fn drop_code_in(var self, t: i64, seen: *[dyn]i64) -> bool {
-        if i64_in(seen[..], t) {
-            return false;
-        }
-        match self.g.tys.ty(t) {
-            Type.Struct(id) => {
-                if self.g.tys.has_drop(t) {
-                    return true;
-                }
-                seen.push(t);
-                let n = self.g.tys.structs[id].fields.len;
-                for i in 0..n {
-                    let f = self.g.tys.structs[id].fields[i].ty;
-                    if self.drop_code_in(f, seen) {
-                        return true;
-                    }
-                }
-                false
-            }
-            Type.Enum(_) => self.g.tys.has_drop(t),
-            Type.Tagged(id) => {
-                if self.g.tys.has_drop(t) {
-                    return true;
-                }
-                seen.push(t);
-                let nv = self.g.tys.enums[id].variants.len;
-                for v in 0..nv {
-                    let fs = self.g.tys.elems(self.g.tys.enums[id].variants[v].fields);
-                    for f in fs.iter() {
-                        if self.drop_code_in(*f, seen) {
-                            return true;
-                        }
-                    }
-                }
-                false
-            }
-            Type.DynPtr(_, View.Own) => true,
-            Type.Array(e, _) => {
-                seen.push(t);
-                self.drop_code_in(e, seen)
-            }
-            Type.Dyn(e) => {
-                seen.push(t);
-                self.drop_code_in(e, seen)
-            }
-            Type.Ptr(e, View.Own) => {
-                seen.push(t);
-                self.drop_code_in(e, seen)
-            }
-            Type.Slice(e, View.Own) => {
-                seen.push(t);
-                self.drop_code_in(e, seen)
-            }
-            _ => false,
-        }
+        pa_drop_code(&self.g.tys, t)
     }
 
     /// A library struct by key (None: its region isn't loaded).
@@ -18870,28 +18809,28 @@ impl Ck {
                     convert = self.g.tys.traits.defs[f].methods[0].func;
                 }
                 if !found {
-                let msg = format("`?` can't return this error: it is ", self.show(se), ", but ", what, " returns ", self.show(ret), ", whose error is ", self.show(re));
-                let header = format("From<", self.show(se), "> for ", self.show(re));
-                let generic = self.g.tys.has_param(se) || self.g.tys.has_param(re);
-                let no_from = self.g.tys.traits.lang.from.is_none();
-                let conv = if no_from || self.g.tys.view_like(re) {
-                    format("")
-                } else if generic {
-                    format(", or require it: `where ", self.show(re), ": From<", self.show(se), ">`")
-                } else if self.from_writable(se, re) {
-                    format(", or implement `", header, "`")
-                } else {
-                    format("")
-                };
-                let note = if no_from {
-                    format("`?` returns the error as it is: Kl doesn't convert one error type to another")
-                } else {
-                    format("`?` converts an error only with `From`, and there is no `", header, "`")
-                };
-                let res = self.show(re);
-                self.diags.push(Diag.error(span, msg).note(None, note)
-                    .help(format("match the error and return an `Err` of ", res, ": `let v = match x { Ok(v) => v, Err(e) => return Err(...) };`", conv)));
-                return self.err(span);
+                    let msg = format("`?` can't return this error: it is ", self.show(se), ", but ", what, " returns ", self.show(ret), ", whose error is ", self.show(re));
+                    let header = format("From<", self.show(se), "> for ", self.show(re));
+                    let generic = self.g.tys.has_param(se) || self.g.tys.has_param(re);
+                    let no_from = self.g.tys.traits.lang.from.is_none();
+                    let conv = if no_from || self.g.tys.view_like(re) {
+                        format("")
+                    } else if generic {
+                        format(", or require it: `where ", self.show(re), ": From<", self.show(se), ">`")
+                    } else if self.from_writable(se, re) {
+                        format(", or implement `", header, "`")
+                    } else {
+                        format("")
+                    };
+                    let note = if no_from {
+                        format("`?` returns the error as it is: Kl doesn't convert one error type to another")
+                    } else {
+                        format("`?` converts an error only with `From`, and there is no `", header, "`")
+                    };
+                    let res = self.show(re);
+                    self.diags.push(Diag.error(span, msg).note(None, note)
+                        .help(format("match the error and return an `Err` of ", res, ": `let v = match x { Ok(v) => v, Err(e) => return Err(...) };`", conv)));
+                    return self.err(span);
                 }
             }
         }
@@ -20740,152 +20679,18 @@ impl Ck {
     /// parameter `name` of one of the templates `ids` (W_SET's row, then
     /// W1 or LD670)?
     fn w_ok(var self, ids: []const String, name: str, t: i64) -> bool {
-        for id in ids.iter() {
-            let Some(ps) = lt2_w_params(id[..]) else { continue };
-            if !param_listed(ps, name) {
-                continue;
-            }
-            let ok = if id[..] == "$prelude.Iterator for $iter.Peekable::next" && name == "T" { self.w_item(t) } else { self.w_source(t, 0) };
-            if ok {
-                return true;
-            }
-        }
-        false
+        pa_w_ok(&self.g.tys, ids, name, t)
     }
 
     /// plainargs.rs `lib_template`: the library template `t` is an
     /// instance of (`$iter.Map`), and its arguments.
-    fn lib_template(self, t: i64) -> Option<(String, [dyn]i64)> {
-        let Type.Struct(id) = self.g.tys.ty(t) else { return None };
-        let Some(i) = self.g.tys.structs[id].inst else { return None };
-        let n = self.g.tys.structs[i.tm].name.clone();
-        if !starts_with(n[..], "$iter.") && !starts_with(n[..], "$prelude.") {
-            return None;
-        }
-        Some((n, self.g.tys.elems(i.args)))
+    fn lib_template(var self, t: i64) -> Option<(String, [dyn]i64)> {
+        pa_lib_template(&self.g.tys, t)
     }
 
     /// plainargs.rs `holds_trait_object` (LD671).
     fn holds_trait_object(var self, t: i64, depth: i64) -> bool {
-        if depth > 16 {
-            return true;
-        }
-        match self.g.tys.ty(t) {
-            Type.DynPtr(_, _) => true,
-            Type.Array(e, _) => self.holds_trait_object(e, depth + 1),
-            Type.Dyn(e) => self.holds_trait_object(e, depth + 1),
-            Type.Ptr(e, _) => self.holds_trait_object(e, depth + 1),
-            Type.Slice(e, _) => self.holds_trait_object(e, depth + 1),
-            Type.Struct(id) => {
-                if self.g.tys.is_closure(t) {
-                    return false;
-                }
-                for f in self.g.tys.sfields(id) {
-                    if self.holds_trait_object(f, depth + 1) {
-                        return true;
-                    }
-                }
-                false
-            }
-            Type.Tagged(id) => {
-                let fs = match self.g.tys.generic_args(id) {
-                    Some(a) => a,
-                    None => self.g.tys.all_vfields(id),
-                };
-                for f in fs.iter() {
-                    if self.holds_trait_object(*f, depth + 1) {
-                        return true;
-                    }
-                }
-                false
-            }
-            _ => false,
-        }
-    }
-
-    /// plainargs.rs `w2_elem` (LD654).
-    fn w2_elem(var self, x: i64) -> bool {
-        let plain = match self.g.tys.ty(x) {
-            Type.Struct(id) => self.g.tys.structs[id].inst.is_none() && self.g.tys.structs[id].params.len == 0,
-            Type.Tagged(id) => self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none() && self.g.tys.enums[id].params.len == 0,
-            Type.Enum(id) => self.g.tys.enums[id].inst.is_none() && self.g.tys.enums[id].generic.is_none() && self.g.tys.enums[id].params.len == 0,
-            _ => false,
-        };
-        plain && self.g.tys.view_struct(x) && !self.g.tys.pva_writable(x) && !self.holds_trait_object(x, 0)
-    }
-
-    /// plainargs.rs `w_elem_ok`.
-    fn w_elem_ok(var self, x: i64) -> bool {
-        if self.holds_trait_object(x, 0) {
-            return false;
-        }
-        if let Type.Param(_) = self.g.tys.ty(x) {
-            return true;
-        }
-        !self.g.tys.view_like(x) || self.w2_elem(x)
-    }
-
-    /// plainargs.rs `w_source` (W1, LD652, LD670, LD671).
-    fn w_source(var self, t: i64, depth: i64) -> bool {
-        if depth > 16 {
-            return false;
-        }
-        if let Type.Struct(_) = self.g.tys.ty(t) {
-            if self.g.tys.is_closure(t) {
-                return true;
-            }
-        }
-        match self.lib_template(t) {
-            Some((n, args)) => {
-                if n == "$iter.IterMut" && args.len == 1 {
-                    return self.w_elem_ok(args[0]);
-                }
-                if n == "$iter.Peekable" && args.len == 2 {
-                    return self.w_source(args[0], depth + 1) && self.w_item(args[1]);
-                }
-                let Type.Struct(id) = self.g.tys.ty(t) else { return false };
-                for f in self.g.tys.sfields(id) {
-                    if !self.w_source(f, depth + 1) {
-                        return false;
-                    }
-                }
-                true
-            }
-            None => !self.g.tys.pva_writable(t) && !self.holds_trait_object(t, 0),
-        }
-    }
-
-    /// plainargs.rs `w_item` (LD670).
-    fn w_item(var self, t: i64) -> bool {
-        !self.holds_trait_object(t, 0) && self.w_item_go(t, 0)
-    }
-
-    fn w_item_go(var self, t: i64, depth: i64) -> bool {
-        if depth > 16 {
-            return false;
-        }
-        match self.g.tys.ty(t) {
-            Type.Ptr(x, View.Mut) => self.w_elem_ok(x),
-            Type.Slice(x, View.Mut) => self.w_elem_ok(x),
-            Type.Struct(id) if self.g.tys.structs[id].tuple => {
-                for f in self.g.tys.sfields(id) {
-                    if !self.w_item_go(f, depth + 1) {
-                        return false;
-                    }
-                }
-                true
-            }
-            Type.Tagged(id) if self.g.tys.enums[id].generic.is_some() => {
-                let ga = self.g.tys.generic_args(id).unwrap();
-                for a in ga.iter() {
-                    if !self.w_item_go(*a, depth + 1) {
-                        return false;
-                    }
-                }
-                true
-            }
-            _ => !self.g.tys.pva_writable(t),
-        }
+        pa_holds_trait_object(&self.g.tys, t, depth)
     }
 
     /// plainargs.rs `writable_in_owner` (W3, LD655): the first owner in
@@ -21238,53 +21043,7 @@ impl Ck {
     /// a closure's captures) whose element holds a view that isn't LT-S's
     /// rule 1 element.
     fn hidden_owner(var self, t: i64, seen: *[dyn]i64) -> Option<i64> {
-        for s in seen.iter() {
-            if *s == t {
-                return None;
-            }
-        }
-        seen.push(t);
-        if let Some(e) = self.g.tys.owner_elem(t) {
-            if self.g.tys.view_like(e) && !self.g.tys.lts_elem(e) {
-                return Some(t);
-            }
-            return None;
-        }
-        match self.g.tys.ty(t) {
-            Type.Tagged(id) => {
-                if let Some(gp) = self.g.tys.enums[id].generic {
-                    let al = self.g.tys.elems(gp.args);
-                    for a in al.iter() {
-                        if let Some(o) = self.hidden_owner(*a, seen) {
-                            return Some(o);
-                        }
-                    }
-                    return None;
-                }
-                if self.g.tys.enums[id].inst.is_some() {
-                    let fs = self.g.tys.all_vfields(id);
-                    for f in fs.iter() {
-                        if let Some(o) = self.hidden_owner(*f, seen) {
-                            return Some(o);
-                        }
-                    }
-                }
-                None
-            }
-            Type.Struct(id) => {
-                if self.g.tys.is_closure(t) || !(self.g.tys.structs[id].tuple || self.g.tys.structs[id].inst.is_some()) {
-                    return None;
-                }
-                let fs = self.g.tys.sfields(id);
-                for f in fs.iter() {
-                    if let Some(o) = self.hidden_owner(*f, seen) {
-                        return Some(o);
-                    }
-                }
-                None
-            }
-            _ => None,
-        }
+        pa_hidden_owner(&self.g.tys, t, seen)
     }
 
     /// `method_value`'s `trait_fn_unmet` (outlined: `o`): for the type
@@ -28843,7 +28602,7 @@ fn lt2_set() -> [102]str {
 
 /// plainargs.rs `R9_POSITIONS`: the set's methods that hand concrete code a
 /// view of an item.
-fn lt2_r9() -> [11]str {
+pub fn lt2_r9() -> [11]str {
     [
         "$prelude.Iterator::filter",
         "$prelude.Iterator::take_while",
@@ -28861,7 +28620,7 @@ fn lt2_r9() -> [11]str {
 
 /// The parameters of the set's template `id` (an identity), its row's
 /// text after the `|`; None for a template not in the set.
-fn lt2_params(id: str) -> Option<String> {
+pub fn lt2_params(id: str) -> Option<String> {
     let rows = lt2_set();
     for k in 0..rows.len {
         let r = rows[k];
@@ -28873,7 +28632,7 @@ fn lt2_params(id: str) -> Option<String> {
 }
 
 /// Is `name` one of the comma-separated `ps`?
-fn param_listed(ps: String, name: str) -> bool {
+pub fn param_listed(ps: String, name: str) -> bool {
     var at = 0;
     for k in 0..ps.len + 1 {
         if k == ps.len || ps[k] == 44 {
@@ -28989,6 +28748,281 @@ fn lt2_w_params(id: str) -> Option<String> {
         }
     }
     None
+}
+
+// ---- SH5h-1: plainargs.rs's LT2 helpers on a `Tys` (Ck's methods call them; mono.kl and
+// instcheck.kl too) ----
+
+/// plainargs.rs `drop_code`: does a value of `t` run drop code?
+pub fn pa_drop_code(tys: *Tys, t: i64) -> bool {
+    if tys.traits.impls.len == 0 {
+        return false;
+    }
+    var seen: [dyn]i64 = [];
+    pa_drop_code_in(tys, t, &seen)
+}
+
+fn pa_drop_code_in(tys: *Tys, t: i64, seen: *[dyn]i64) -> bool {
+    if i64_in(seen[..], t) {
+        return false;
+    }
+    match tys.ty(t) {
+        Type.Struct(id) => {
+            if tys.has_drop(t) {
+                return true;
+            }
+            seen.push(t);
+            let n = tys.structs[id].fields.len;
+            for i in 0..n {
+                let f = tys.structs[id].fields[i].ty;
+                if pa_drop_code_in(tys, f, seen) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Enum(_) => tys.has_drop(t),
+        Type.Tagged(id) => {
+            if tys.has_drop(t) {
+                return true;
+            }
+            seen.push(t);
+            let nv = tys.enums[id].variants.len;
+            for v in 0..nv {
+                let fs = tys.elems(tys.enums[id].variants[v].fields);
+                for f in fs.iter() {
+                    if pa_drop_code_in(tys, *f, seen) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        Type.DynPtr(_, View.Own) => true,
+        Type.Array(e, _) => {
+            seen.push(t);
+            pa_drop_code_in(tys, e, seen)
+        }
+        Type.Dyn(e) => {
+            seen.push(t);
+            pa_drop_code_in(tys, e, seen)
+        }
+        Type.Ptr(e, View.Own) => {
+            seen.push(t);
+            pa_drop_code_in(tys, e, seen)
+        }
+        Type.Slice(e, View.Own) => {
+            seen.push(t);
+            pa_drop_code_in(tys, e, seen)
+        }
+        _ => false,
+    }
+}
+
+/// plainargs.rs `w_ok`: may the W argument `t` be admitted at
+/// parameter `name` of one of the templates `ids` (W_SET's row, then
+/// W1 or LD670)?
+pub fn pa_w_ok(tys: *Tys, ids: []const String, name: str, t: i64) -> bool {
+    for id in ids.iter() {
+        let Some(ps) = lt2_w_params(id[..]) else { continue };
+        if !param_listed(ps, name) {
+            continue;
+        }
+        let ok = if id[..] == "$prelude.Iterator for $iter.Peekable::next" && name == "T" { pa_w_item(tys, t) } else { pa_w_source(tys, t, 0) };
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+/// plainargs.rs `lib_template`: the library template `t` is an
+/// instance of (`$iter.Map`), and its arguments.
+fn pa_lib_template(tys: *Tys, t: i64) -> Option<(String, [dyn]i64)> {
+    let Type.Struct(id) = tys.ty(t) else { return None };
+    let Some(i) = tys.structs[id].inst else { return None };
+    let n = tys.structs[i.tm].name.clone();
+    if !starts_with(n[..], "$iter.") && !starts_with(n[..], "$prelude.") {
+        return None;
+    }
+    Some((n, tys.elems(i.args)))
+}
+
+/// plainargs.rs `holds_trait_object` (LD671).
+fn pa_holds_trait_object(tys: *Tys, t: i64, depth: i64) -> bool {
+    if depth > 16 {
+        return true;
+    }
+    match tys.ty(t) {
+        Type.DynPtr(_, _) => true,
+        Type.Array(e, _) => pa_holds_trait_object(tys, e, depth + 1),
+        Type.Dyn(e) => pa_holds_trait_object(tys, e, depth + 1),
+        Type.Ptr(e, _) => pa_holds_trait_object(tys, e, depth + 1),
+        Type.Slice(e, _) => pa_holds_trait_object(tys, e, depth + 1),
+        Type.Struct(id) => {
+            if tys.is_closure(t) {
+                return false;
+            }
+            for f in tys.sfields(id) {
+                if pa_holds_trait_object(tys, f, depth + 1) {
+                    return true;
+                }
+            }
+            false
+        }
+        Type.Tagged(id) => {
+            let fs = match tys.generic_args(id) {
+                Some(a) => a,
+                None => tys.all_vfields(id),
+            };
+            for f in fs.iter() {
+                if pa_holds_trait_object(tys, *f, depth + 1) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+/// plainargs.rs `w2_elem` (LD654).
+fn pa_w2_elem(tys: *Tys, x: i64) -> bool {
+    let plain = match tys.ty(x) {
+        Type.Struct(id) => tys.structs[id].inst.is_none() && tys.structs[id].params.len == 0,
+        Type.Tagged(id) => tys.enums[id].inst.is_none() && tys.enums[id].generic.is_none() && tys.enums[id].params.len == 0,
+        Type.Enum(id) => tys.enums[id].inst.is_none() && tys.enums[id].generic.is_none() && tys.enums[id].params.len == 0,
+        _ => false,
+    };
+    plain && tys.view_struct(x) && !tys.pva_writable(x) && !pa_holds_trait_object(tys, x, 0)
+}
+
+/// plainargs.rs `w_elem_ok`.
+fn pa_w_elem_ok(tys: *Tys, x: i64) -> bool {
+    if pa_holds_trait_object(tys, x, 0) {
+        return false;
+    }
+    if let Type.Param(_) = tys.ty(x) {
+        return true;
+    }
+    !tys.view_like(x) || pa_w2_elem(tys, x)
+}
+
+/// plainargs.rs `w_source` (W1, LD652, LD670, LD671).
+fn pa_w_source(tys: *Tys, t: i64, depth: i64) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    if let Type.Struct(_) = tys.ty(t) {
+        if tys.is_closure(t) {
+            return true;
+        }
+    }
+    match pa_lib_template(tys, t) {
+        Some((n, args)) => {
+            if n == "$iter.IterMut" && args.len == 1 {
+                return pa_w_elem_ok(tys, args[0]);
+            }
+            if n == "$iter.Peekable" && args.len == 2 {
+                return pa_w_source(tys, args[0], depth + 1) && pa_w_item(tys, args[1]);
+            }
+            let Type.Struct(id) = tys.ty(t) else { return false };
+            for f in tys.sfields(id) {
+                if !pa_w_source(tys, f, depth + 1) {
+                    return false;
+                }
+            }
+            true
+        }
+        None => !tys.pva_writable(t) && !pa_holds_trait_object(tys, t, 0),
+    }
+}
+
+/// plainargs.rs `w_item` (LD670).
+fn pa_w_item(tys: *Tys, t: i64) -> bool {
+    !pa_holds_trait_object(tys, t, 0) && pa_w_item_go(tys, t, 0)
+}
+
+fn pa_w_item_go(tys: *Tys, t: i64, depth: i64) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    match tys.ty(t) {
+        Type.Ptr(x, View.Mut) => pa_w_elem_ok(tys, x),
+        Type.Slice(x, View.Mut) => pa_w_elem_ok(tys, x),
+        Type.Struct(id) if tys.structs[id].tuple => {
+            for f in tys.sfields(id) {
+                if !pa_w_item_go(tys, f, depth + 1) {
+                    return false;
+                }
+            }
+            true
+        }
+        Type.Tagged(id) if tys.enums[id].generic.is_some() => {
+            let ga = tys.generic_args(id).unwrap();
+            for a in ga.iter() {
+                if !pa_w_item_go(tys, *a, depth + 1) {
+                    return false;
+                }
+            }
+            true
+        }
+        _ => !tys.pva_writable(t),
+    }
+}
+
+/// plainargs.rs `hidden_owner`: the first owner in `t` (through
+/// `Option`s, `Result`s, tuples and the library's instances, not into
+/// a closure's captures) whose element holds a view that isn't LT-S's
+/// rule 1 element.
+pub fn pa_hidden_owner(tys: *Tys, t: i64, seen: *[dyn]i64) -> Option<i64> {
+    for s in seen.iter() {
+        if *s == t {
+            return None;
+        }
+    }
+    seen.push(t);
+    if let Some(e) = tys.owner_elem(t) {
+        if tys.view_like(e) && !tys.lts_elem(e) {
+            return Some(t);
+        }
+        return None;
+    }
+    match tys.ty(t) {
+        Type.Tagged(id) => {
+            if let Some(gp) = tys.enums[id].generic {
+                let al = tys.elems(gp.args);
+                for a in al.iter() {
+                    if let Some(o) = pa_hidden_owner(tys, *a, seen) {
+                        return Some(o);
+                    }
+                }
+                return None;
+            }
+            if tys.enums[id].inst.is_some() {
+                let fs = tys.all_vfields(id);
+                for f in fs.iter() {
+                    if let Some(o) = pa_hidden_owner(tys, *f, seen) {
+                        return Some(o);
+                    }
+                }
+            }
+            None
+        }
+        Type.Struct(id) => {
+            if tys.is_closure(t) || !(tys.structs[id].tuple || tys.structs[id].inst.is_some()) {
+                return None;
+            }
+            let fs = tys.sfields(id);
+            for f in fs.iter() {
+                if let Some(o) = pa_hidden_owner(tys, *f, seen) {
+                    return Some(o);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 // ---- the expansive-cycle test's edges (SH2d3; check/generic.rs `call_edges`, check/traits.rs `trait_edges`) ----

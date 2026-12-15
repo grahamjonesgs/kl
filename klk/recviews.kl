@@ -6,10 +6,10 @@
 //! follow a view instance through an owner of itself. Reported at the
 //! template's declaration, once per template. A pass between hook A and B
 //! (check.rs, after `expansion`); mono's look at the instances only its
-//! bodies make is SH5h's.
+//! bodies make is SH5h-1's (`recursive_views_in`, from mono.kl).
 
 use diag.{Span, Diag, Diags};
-use types.{Type, View};
+use types.{Type, View, Tys};
 use types;
 use names.{Names};
 
@@ -27,9 +27,9 @@ struct Part {
     ty: i64,
 }
 
-fn concrete(g: *Names, args: i64) -> bool {
-    for a in g.tys.elems(args) {
-        if g.tys.has_param(a) {
+fn concrete(tys: *Tys, args: i64) -> bool {
+    for a in tys.elems(args) {
+        if tys.has_param(a) {
             return false;
         }
     }
@@ -39,7 +39,7 @@ fn concrete(g: *Names, args: i64) -> bool {
 /// `reaches`: does a value of type `from` hold a value of type `target`
 /// (through fields, payloads, `Option`s and `Result`s, tuples, owners and
 /// views; not raw pointers)? (`seen` is an exact cut.)
-fn reaches(g: *Names, from: i64, target: i64) -> bool {
+fn reaches(tys: *Tys, from: i64, target: i64) -> bool {
     var seen: [dyn]i64 = [];
     var work: [dyn]i64 = [];
     work.push(from);
@@ -57,7 +57,7 @@ fn reaches(g: *Names, from: i64, target: i64) -> bool {
             continue;
         }
         seen.push(t);
-        match g.tys.ty(t) {
+        match tys.ty(t) {
             Type.Ptr(e, k) => {
                 if k != View.Raw {
                     work.push(e);
@@ -71,12 +71,12 @@ fn reaches(g: *Names, from: i64, target: i64) -> bool {
             Type.Array(e, _) => work.push(e),
             Type.Dyn(e) => work.push(e),
             Type.Struct(id) => {
-                for f in g.tys.structs[id].fields.iter() {
+                for f in tys.structs[id].fields.iter() {
                     work.push(f.ty);
                 }
             }
-            Type.Tagged(id) => enum_parts(g, id, &work),
-            Type.Enum(id) => enum_parts(g, id, &work),
+            Type.Tagged(id) => enum_parts(tys, id, &work),
+            Type.Enum(id) => enum_parts(tys, id, &work),
             _ => {}
         }
     }
@@ -85,16 +85,16 @@ fn reaches(g: *Names, from: i64, target: i64) -> bool {
 
 /// An enum's parts for `reaches`: a built-in generic one's type
 /// arguments, else its variants' fields.
-fn enum_parts(g: *Names, id: i64, work: *[dyn]i64) {
-    match g.tys.enums[id].generic {
+fn enum_parts(tys: *Tys, id: i64, work: *[dyn]i64) {
+    match tys.enums[id].generic {
         Some(go) => {
-            for a in g.tys.elems(go.args) {
+            for a in tys.elems(go.args) {
                 work.push(a);
             }
         }
         None => {
-            for v in 0..g.tys.enums[id].variants.len {
-                for f in g.tys.vfields(id, v) {
+            for v in 0..tys.enums[id].variants.len {
+                for f in tys.vfields(id, v) {
                     work.push(f);
                 }
             }
@@ -103,31 +103,38 @@ fn enum_parts(g: *Names, id: i64, work: *[dyn]i64) {
 }
 
 /// An enum's variants' fields, each with its variant's name.
-fn variant_parts(g: *Names, id: i64, parts: *[dyn]Part) {
-    for v in 0..g.tys.enums[id].variants.len {
-        for f in g.tys.vfields(id, v) {
-            parts.push(Part { via: format("`", g.tys.enums[id].variants[v].name, "`"), ty: f });
+fn variant_parts(tys: *Tys, id: i64, parts: *[dyn]Part) {
+    for v in 0..tys.enums[id].variants.len {
+        for f in tys.vfields(id, v) {
+            parts.push(Part { via: format("`", tys.enums[id].variants[v].name, "`"), ty: f });
         }
     }
 }
 
 /// `recursive_views`: the errors into `diags`.
 pub fn recursive_views(g: *Names, diags: *Diags) {
+    recursive_views_in(&g.tys, g.struct_spans[..], g.enum_spans[..], diags);
+}
+
+/// `recursive_views` over `tys` (the checker's, or mono's with the
+/// instances its bodies made: `recursive_views_inst`, SH5h-1), the
+/// templates' declarations at `struct_spans` and `enum_spans`.
+pub fn recursive_views_in(tys: *Tys, struct_spans: []const Span, enum_spans: []const Span, diags: *Diags) {
     var found: [dyn]Found = [];
-    for id in 0..g.tys.structs.len {
-        let Some(i) = g.tys.structs[id].inst else { continue };
-        if g.tys.structs[id].tuple || g.tys.structs[id].closure.is_some() || g.tys.structs[i.tm].closure.is_some() || !concrete(g, i.args) {
+    for id in 0..tys.structs.len {
+        let Some(i) = tys.structs[id].inst else { continue };
+        if tys.structs[id].tuple || tys.structs[id].closure.is_some() || tys.structs[i.tm].closure.is_some() || !concrete(tys, i.args) {
             continue;
         }
-        let t = g.tys.mk(Type.Struct(id));
+        let t = tys.mk(Type.Struct(id));
         found.push(Found { is_enum: false, tm: i.tm, t: t });
     }
-    for id in 0..g.tys.enums.len {
-        let Some(i) = g.tys.enums[id].inst else { continue };
-        if g.tys.enums[id].generic.is_some() || !concrete(g, i.args) {
+    for id in 0..tys.enums.len {
+        let Some(i) = tys.enums[id].inst else { continue };
+        if tys.enums[id].generic.is_some() || !concrete(tys, i.args) {
             continue;
         }
-        let t = g.tys.enum_ty(id);
+        let t = tys.enum_ty(id);
         found.push(Found { is_enum: true, tm: i.tm, t: t });
     }
     var told: [dyn]Found = [];
@@ -138,35 +145,35 @@ pub fn recursive_views(g: *Names, diags: *Diags) {
                 dup = true;
             }
         }
-        if dup || !(g.tys.view_struct(x.t) || g.tys.view_like(x.t)) {
+        if dup || !(tys.view_struct(x.t) || tys.view_like(x.t)) {
             continue;
         }
         var parts: [dyn]Part = [];
-        match g.tys.ty(x.t) {
+        match tys.ty(x.t) {
             Type.Struct(id) => {
-                for f in g.tys.structs[id].fields.iter() {
+                for f in tys.structs[id].fields.iter() {
                     parts.push(Part { via: format("`", f.name, "`"), ty: f.ty });
                 }
             }
-            Type.Tagged(id) => variant_parts(g, id, &parts),
-            Type.Enum(id) => variant_parts(g, id, &parts),
+            Type.Tagged(id) => variant_parts(tys, id, &parts),
+            Type.Enum(id) => variant_parts(tys, id, &parts),
             _ => {}
         }
         var via: Option<String> = None;
         for pt in parts.iter() {
-            if reaches(g, pt.ty, x.t) {
+            if reaches(tys, pt.ty, x.t) {
                 via = Some(pt.via.clone());
                 break;
             }
         }
         let Some(via) = via else { continue };
         told.push(Found { is_enum: x.is_enum, tm: x.tm, t: x.t });
-        let spans = if x.is_enum { &g.enum_spans } else { &g.struct_spans };
+        let spans = if x.is_enum { enum_spans } else { struct_spans };
         if x.tm < 0 || x.tm >= spans.len {
             continue;
         }
         let span = spans[x.tm];
-        let shown = g.tys.show(x.t);
+        let shown = tys.show(x.t);
         diags.push(
             Diag.error(span, format("not yet: `", shown, "` holds itself (in ", via, ") and holds views: klc doesn't follow the views of a recursive generic type"))
             .note(None, format("a list or tree of views through a generic type of yours (`List<str>`, `Tree<str>`) is a later step (plan §38.37.16's costs): its inner values' views would be ones klc can't see"))

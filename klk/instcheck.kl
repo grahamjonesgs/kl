@@ -1,0 +1,798 @@
+//! lt2u.rs's `check_instances` (milestone LT2u, plan §38.37.2's G2; SH5h-1,
+//! SELF_HOSTING_PLAN §47): the instances of a program's templates given a
+//! plain view (`own_ids`, mono.kl's `lt2u_admitted`), checked as concrete
+//! code. Mono.kl gives their regions (G3) and calls, in klc's order:
+//!
+//! - `shapes`: G4's marks on what the instances form; `Shapes` (G2a's
+//!   `formable` on every local and node, G2e's views of views, G2b's device
+//!   kinds, the closures' LD615 and LD619, G6′'s function values, LT2w's
+//!   `iter_mut()`); LD636 (an instance klc's library reaches may store only
+//!   through a lone `var self`); G8's arm 2 (`set_call`: a call into LT2's
+//!   set replays its admission, else is refused; admitted ones get fresh
+//!   call ids). None reads a loan.
+//! - where those found nothing, `own_borrow`: own.rs's run and the borrow
+//!   check's pass 1 on the instances (holders.kl's `own_run`, ownstage.kl's
+//!   `check_one`), pending as run_checked pends (§47.2).
+//!
+//! Mono.kl chains each error to where its instance was made.
+
+use collections;
+use diag.{Span, Diag};
+use ast.{List};
+use hir.{Program, ExprKind, Pat, BindMode};
+use hir;
+use types.{Type, View, Form};
+use types;
+use check;
+use graph.{Bd};
+use graph;
+use holders;
+use ownstage;
+use text;
+
+/// An instance check's error: the instance, the place, the message.
+pub struct Bad {
+    id: i64,
+    span: Span,
+    msg: String,
+}
+
+/// An instance left pending (`why`: `sh5-GROUP`).
+pub struct Item {
+    f: i64,
+    why: String,
+}
+
+/// What `own_borrow` found: the diagnostics in klc's order (own.rs's, else
+/// the borrow check's, deduplicated, warnings too), the instances it left
+/// pending, and the pass pended from where it stopped (`sh5-GROUP`, or
+/// empty).
+pub struct Inner {
+    diags: [dyn]Diag,
+    items: [dyn]Item,
+    pend: String,
+}
+
+impl Inner {
+    pub fn new() -> Inner {
+        Inner { diags: [], items: [], pend: format("") }
+    }
+}
+
+fn same_span(a: Span, b: Span) -> bool {
+    a.lo == b.lo && a.hi == b.hi
+}
+
+fn shown(p: *Program, t: i64) -> String {
+    p.tys.type_name(t, Form.Shown)
+}
+
+/// plainargs.rs `identity`: a function's identity for LT2's set, by its
+/// key: the key, or for a function of one of klc's libraries' trait
+/// `impl`s, "TRAIT for HEAD::m"; a closure's body is its enclosing
+/// function's. None for a function of a program's `impl`. (Of function
+/// `f`, by its key.)
+pub fn identity(p: *Program, f: i64) -> Option<String> {
+    let k0 = p.funcs[f].name.clone();
+    var key = k0[..];
+    if let Some(i) = text.find(key, ".{closure#") {
+        key = key[0..i];
+    }
+    if !text.starts_with(key, "impl#") {
+        return Some(format(key));
+    }
+    let rest = key[5..];
+    let Some(j) = text.find(rest, "::") else { return None };
+    let num = rest[0..j];
+    if num.len == 0 || num.len > 9 {
+        return None;
+    }
+    var n: i64 = 0;
+    for c in num {
+        if c < '0' || c > '9' {
+            return None;
+        }
+        n = n * 10 + (c - '0') as i64;
+    }
+    for im in p.tys.traits.impls.iter() {
+        if im.key != n || im.derived {
+            continue;
+        }
+        if !im.library {
+            return None;
+        }
+        let head = match im.head {
+            types.Head.Struct(id) => p.tys.structs[id].name.clone(),
+            types.Head.Enum(id) => p.tys.enums[id].name.clone(),
+            types.Head.Dyn => format("[dyn]"),
+            types.Head.String => format("String"),
+            _ => return None,
+        };
+        if im.trait_ < 0 || im.trait_ >= p.tys.traits.defs.len {
+            return None;
+        }
+        return Some(format(p.tys.traits.defs[im.trait_].name, " for ", head, "::", rest[j + 2..]));
+    }
+    None
+}
+
+/// `view_of_view`: a view of type `t` of what holds a view (a `str` or a
+/// view-like value), whose target it gives.
+fn view_of_view(p: *Program, t: i64) -> Option<i64> {
+    let (e, v) = match p.tys.ty(t) {
+        Type.Ptr(e, v) => (e, v),
+        Type.Slice(e, v) => (e, v),
+        _ => return None,
+    };
+    if (v == View.Mut || v == View.Const) && (e == types.STR || p.tys.view_like(e)) {
+        return Some(e);
+    }
+    None
+}
+
+/// `viewable_elem` (O3): a bare `str` or a held target.
+fn viewable_elem(p: *Program, e: i64) -> bool {
+    e == types.STR || p.tys.held_target(e)
+}
+
+/// `elem_of`: the element type of a sequence or owner (through one view).
+fn elem_of(p: *Program, t: i64) -> Option<i64> {
+    match p.tys.ty(t) {
+        Type.Array(e, _) => Some(e),
+        Type.Slice(e, _) => Some(e),
+        Type.Dyn(e) => Some(e),
+        Type.Ptr(x, _) => match p.tys.ty(x) {
+            Type.Array(e, _) => Some(e),
+            Type.Slice(e, _) => Some(e),
+            Type.Dyn(e) => Some(e),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn elem_viewable(p: *Program, t: i64) -> bool {
+    match elem_of(p, t) {
+        Some(e) => viewable_elem(p, e),
+        None => false,
+    }
+}
+
+/// O6: a type concrete code may view (a view struct, a view instance, a
+/// rule 1 owner).
+fn o6(p: *Program, t: i64) -> bool {
+    p.tys.view_struct(t) || p.tys.view_instance(t) || p.tys.lts_owner(t)
+}
+
+fn str_or_view(p: *Program, t: i64) -> bool {
+    t == types.STR || p.tys.view_like(t)
+}
+
+/// One instance's findings (`Shapes`).
+struct Shapes {
+    id: i64,
+    bad: [dyn]Bad,
+}
+
+impl Shapes {
+    /// Once per place, and each reason once per instance.
+    fn refuse(var self, at: Span, what: String) {
+        for b in self.bad.iter() {
+            if same_span(b.span, at) || b.msg == what {
+                return;
+            }
+        }
+        self.bad.push(Bad { id: self.id, span: at, msg: what });
+    }
+
+    /// G2e's O3/O4/O6 for `&place`.
+    fn addr_ok(self, p: *Program, place: i64) -> bool {
+        let pt = p.hir.exprs[place].ty;
+        if o6(p, pt) {
+            return true;
+        }
+        match p.hir.exprs[place].kind {
+            ExprKind.Deref(x) => match p.tys.ty(p.hir.exprs[x].ty) {
+                Type.Ptr(_, View.Mut) => true,
+                Type.Ptr(_, View.Const) => true,
+                Type.Ptr(y, View.Own) => viewable_elem(p, y),
+                _ => false,
+            },
+            ExprKind.Index(b, _) => elem_viewable(p, p.hir.exprs[b].ty),
+            _ => false,
+        }
+    }
+
+    fn pat(var self, p: *Program, q: i64) {
+        match p.hir.pats[q] {
+            Pat.Bind(l, m) => self.bind(p, l, m),
+            Pat.At(l, m, r) => {
+                self.bind(p, l, m);
+                self.pat(p, r);
+            }
+            Pat.Variant(_, ps) => {
+                for x in p.hir.items(ps) {
+                    self.pat(p, x);
+                }
+            }
+            Pat.Struct(ps) => {
+                for x in p.hir.items(ps) {
+                    self.pat(p, x);
+                }
+            }
+            Pat.Or(ps) => {
+                for x in p.hir.items(ps) {
+                    self.pat(p, x);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// D1: a binding by address of a part holding a plain view (its own type
+    /// not O6's) is refused; by view only of `str`s or held targets (O3).
+    fn bind(var self, p: *Program, l: i64, m: BindMode) {
+        let t = p.funcs[self.id].locals[l].ty;
+        let by = match m {
+            BindMode.Address => 1,
+            BindMode.View => 2,
+            _ => 0,
+        };
+        if by == 0 {
+            return;
+        }
+        let Some(e) = view_of_view(p, t) else { return };
+        let ok = if by == 2 {
+            match elem_of(p, t) {
+                Some(x) => viewable_elem(p, x),
+                None => viewable_elem(p, e),
+            }
+        } else {
+            o6(p, e)
+        };
+        if !ok {
+            let n = p.funcs[self.id].locals[l].name.clone();
+            let sp = p.funcs[self.id].locals[l].span;
+            self.refuse(sp, format("`", n, "` would be bound to a view of a part that holds a view (", shown(p, e), "): concrete code binds it by value (plan §38.37, G2e, D1)"));
+        }
+    }
+
+    /// One node (`Shapes::node`).
+    fn node(var self, p: *Program, e: i64) {
+        let et = p.hir.exprs[e].ty;
+        let span = p.hir.exprs[e].span;
+        // (LT2w's `iter_mut()` over elements that hold views, fail closed.)
+        let its = p.tys.borrowing_iters_all(et);
+        for b in its.iter() {
+            let tn = p.tys.template_name(*b);
+            let im = match tn {
+                Some(n) => n == "$iter.IterMut",
+                None => false,
+            };
+            if !im {
+                continue;
+            }
+            if let Some(x) = p.tys.borrowing_elem(*b) {
+                if str_or_view(p, x) {
+                    self.refuse(span, format("not yet: `iter_mut()` over elements that hold views (`", shown(p, x), "`) in a template given a plain view: writable views through a program's templates are a later step (plan §38.37.11, LT2u-e)"));
+                    break;
+                }
+            }
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.AddrOf(place) => {
+                if view_of_view(p, et).is_some() && !self.addr_ok(p, place) {
+                    self.refuse(span, format("can't take a pointer to this ", shown(p, p.hir.exprs[place].ty), ": it holds a view, so it is a view itself (plan §38.37, G2e)"));
+                }
+            }
+            ExprKind.Slice(b, _, _, _) => {
+                let bt = p.hir.exprs[b].ty;
+                if view_of_view(p, et).is_some() && !elem_viewable(p, bt) && bt != types.STR {
+                    self.refuse(span, format("a slice of this `", shown(p, bt), "` would view views klc doesn't follow: a view of it is a view of a view"));
+                }
+            }
+            ExprKind.Retype(x) => {
+                if let Some(pv) = view_of_view(p, et) {
+                    let xt = p.hir.exprs[x].ty;
+                    let ok = match p.tys.ty(xt) {
+                        Type.Ptr(_, View.Own) => viewable_elem(p, pv) || elem_viewable(p, et),
+                        Type.Slice(_, View.Own) => viewable_elem(p, pv) || elem_viewable(p, et),
+                        Type.Ptr(_, View.Mut) | Type.Ptr(_, View.Const) => true,
+                        Type.Slice(_, View.Mut) | Type.Slice(_, View.Const) => true,
+                        _ => false,
+                    };
+                    if !ok {
+                        self.refuse(span, format("this `", shown(p, xt), "` would be lent as a view of a view (plan §38.37, G2e)"));
+                    }
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in p.hir.items(arms) {
+                    for q in p.hir.items(p.hir.arms[a].pats) {
+                        self.pat(p, q);
+                    }
+                }
+            }
+            ExprKind.ForEachRef(l, seq, _, _) => {
+                let lt = p.funcs[self.id].locals[l].ty;
+                let st = p.hir.exprs[seq].ty;
+                if view_of_view(p, lt).is_some() && !elem_viewable(p, st) {
+                    self.refuse(span, format("`for` would view each element, and an element of `", shown(p, st), "` holds views: a view of it is a view of a view"));
+                }
+            }
+            ExprKind.BoxNew(x) => {
+                let xt = p.hir.exprs[x].ty;
+                if str_or_view(p, xt) {
+                    self.refuse(span, format("a `box` can't keep ", types.a_code(shown(p, xt)[..]), ": it is or holds a view (plan §38.37, dyn_.rs's gate)"));
+                }
+            }
+            ExprKind.Unsize(x) => {
+                let xt = p.hir.exprs[x].ty;
+                let holds = match p.tys.ty(xt) {
+                    Type.Ptr(s, _) => str_or_view(p, s),
+                    _ => false,
+                };
+                if holds {
+                    let dyn_view = match p.tys.ty(et) {
+                        Type.DynPtr(_, View.Mut) | Type.DynPtr(_, View.Const) => true,
+                        _ => false,
+                    };
+                    let vs = match p.tys.ty(xt) {
+                        Type.Ptr(s, View.Mut) => p.tys.view_struct(s),
+                        Type.Ptr(s, View.Const) => p.tys.view_struct(s),
+                        _ => false,
+                    };
+                    if !(dyn_view && vs) {
+                        self.refuse(span, format("a trait object of `", shown(p, xt), "` would keep views klc can't follow (plan §38.37, LT-S's rule 2)"));
+                    }
+                }
+            }
+            ExprKind.Cast(x) => {
+                let xt = p.hir.exprs[x].ty;
+                let raw_e = raw(p, et);
+                let raw_x = raw(p, xt);
+                if (raw_e || raw_x) && (p.tys.formable(et).is_some() || p.tys.view_like(xt) && !raw_x) {
+                    self.refuse(span, format("a raw pointer can't be made to what holds a view (plan §38.37, LD71)"));
+                }
+            }
+            ExprKind.Alloc(_) => {
+                var e2: i64 = -1;
+                if let Some(x) = elem_of(p, et) {
+                    e2 = x;
+                } else if let Type.Ptr(x, _) = p.tys.ty(et) {
+                    e2 = x;
+                }
+                if e2 >= 0 && str_or_view(p, e2) {
+                    self.refuse(span, format("`alloc` can't make ", types.a_code(shown(p, e2)[..]), ": a view has no zero value"));
+                }
+            }
+            ExprKind.Free(x) => {
+                let xt = p.hir.exprs[x].ty;
+                if p.tys.view_like(xt) {
+                    self.refuse(span, format("cannot free ", types.a_code(shown(p, xt)[..]), ": it holds views (plan §38.37)"));
+                }
+            }
+            ExprKind.Take(_) => {
+                if str_or_view(p, et) {
+                    self.refuse(span, format("`take` can't empty this `", shown(p, et), "`: a view has no zero value"));
+                }
+            }
+            ExprKind.StructLit(_, xs) => {
+                // (LD619: a closure capturing a view; LD615: one returning a
+                // view.)
+                if p.tys.is_closure(et) {
+                    var cap = false;
+                    for x in p.hir.items(xs) {
+                        if str_or_view(p, p.hir.exprs[x].ty) {
+                            cap = true;
+                        }
+                    }
+                    if cap {
+                        self.refuse(span, format("not yet: a closure in a template given a plain view can't capture a view (plan §38.37, LD619)"));
+                    } else if let Some(cs) = p.tys.closure_sig(et) {
+                        if str_or_view(p, cs.ret) {
+                            self.refuse(span, format("a closure can't return a view in Kl yet (plan §38.37, LD615)"));
+                        }
+                    }
+                }
+            }
+            // G6′ (LD630): a function value of an instance given a plain
+            // view.
+            ExprKind.FuncRef(g, _) => {
+                if let Some(fi) = p.funcs[g].inst {
+                    var pva = false;
+                    for a in p.tys.elems(fi.args) {
+                        if p.tys.is_pva(a) {
+                            pva = true;
+                        }
+                    }
+                    if pva {
+                        var wd = false;
+                        let np = p.funcs[g].params.len;
+                        for k in 0..np {
+                            let lt = p.funcs[g].locals[p.funcs[g].params[k]].ty;
+                            if p.tys.writable_dest(lt) {
+                                wd = true;
+                            }
+                        }
+                        if wd {
+                            self.refuse(span, format("`", p.msg_name(g), "` can't be a function value given a plain view: it may store through a parameter, which a function type can't say; call it directly"));
+                        } else {
+                            let st = match p.regions_of(g) {
+                                Some(r) => r.any_static(),
+                                None => false,
+                            };
+                            if st {
+                                self.refuse(span, format("`", p.msg_name(g), "` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure"));
+                            }
+                        }
+                    }
+                }
+            }
+            // Device, atomic and register kinds (G2b): none may touch a view.
+            ExprKind.WaitShared(x) => self.device(p, e, x, no_list()),
+            ExprKind.WaitPoll(x) => self.device(p, e, x, no_list()),
+            ExprKind.Atomic(_, x, xs, _) => self.device(p, e, x, xs),
+            ExprKind.RegWrite(_, x) => self.device(p, e, x, no_list()),
+            ExprKind.RegCompound(_, _, x) => self.device(p, e, x, no_list()),
+            ExprKind.RegRead(_) | ExprKind.RegWait(_) => {
+                if p.tys.holds_view_fn(et) {
+                    self.refuse(span, format("a register operation can't touch a view in a template given a plain view (plan §38.37, G2b)"));
+                }
+            }
+            _ => {}
+        }
+        if let Some(why) = p.tys.formable(et) {
+            self.refuse(span, why);
+        }
+    }
+
+    /// G2b's arm for a device, atomic or register kind `e` on `x` (an
+    /// atomic's arguments `xs`), through the pointer it is given.
+    fn device(var self, p: *Program, e: i64, x: i64, xs: List) {
+        let xt0 = p.hir.exprs[x].ty;
+        let xt = match p.tys.ty(xt0) {
+            Type.Ptr(q, _) => q,
+            _ => xt0,
+        };
+        var any = p.tys.holds_view_fn(p.hir.exprs[e].ty) || p.tys.holds_view_fn(xt);
+        for y in p.hir.items(xs) {
+            any = any || p.tys.holds_view_fn(p.hir.exprs[y].ty);
+        }
+        if any {
+            self.refuse(p.hir.exprs[e].span, format("a device, atomic or register operation can't touch a view in a template given a plain view (plan §38.37, G2b)"));
+        }
+    }
+}
+
+fn no_list() -> List {
+    List { start: 0, len: 0 }
+}
+
+fn raw(p: *Program, t: i64) -> bool {
+    match p.tys.ty(t) {
+        Type.Ptr(_, View.Raw) => true,
+        Type.Slice(_, View.Raw) => true,
+        _ => false,
+    }
+}
+
+/// `set_call`'s answer: not a call into LT2's set given a plain view; one,
+/// admitted; one, refused (why).
+enum SetCall {
+    Not,
+    Admit,
+    Refuse(String),
+}
+
+/// G8's arm 2 (plan §38.37.13, LD648 as built): a call inside an admitted
+/// instance into LT2's audited set, given a plain view, replays LT2's
+/// admission: the listed parameters, R1 and R6, R3′, `iter()`'s slice
+/// check; R9's positions refused.
+fn set_call(p: *Program, callee: i64) -> SetCall {
+    let Some(fi) = p.funcs[callee].inst else { return SetCall.Not };
+    let tm = fi.tm;
+    let Some(ident) = identity(p, tm) else { return SetCall.Not };
+    let Some(listed) = check.lt2_params(ident[..]) else { return SetCall.Not };
+    let targs = p.tys.elems(fi.args);
+    var any = false;
+    for a in targs.iter() {
+        if p.tys.is_pva(*a) {
+            any = true;
+        }
+    }
+    if !any {
+        return SetCall.Not;
+    }
+    let what = p.msg_name(tm);
+    let tps = p.funcs[tm].tparams.clone();
+    var k = 0;
+    while k < tps.len && k < targs.len {
+        let q = tps[k];
+        let a = targs[k];
+        k += 1;
+        if !p.tys.is_pva(a) {
+            continue;
+        }
+        let qn = p.tys.params[q].name.clone();
+        if !check.param_listed(listed.clone(), qn[..]) {
+            return SetCall.Refuse(format("not yet: `", what, "` takes no plain view for `", qn, "` (`", shown(p, a), "`) (plan §38.29.12.1)"));
+        }
+        if p.tys.pva_writable(a) {
+            return SetCall.Refuse(format("`", shown(p, a), "` holds a writable view: it can't be a type argument yet"));
+        }
+        if check.pa_drop_code(&p.tys, a) {
+            return SetCall.Refuse(format("`", shown(p, a), "` holds a view and runs drop code: it can't go through an adapter yet"));
+        }
+        if ident[..] == "$iter.iter_of" && !viewable_elem(p, a) {
+            return SetCall.Refuse(format("`iter()` would view each element, and an element `", shown(p, a), "` holds views: a view of it is a view of a view"));
+        }
+    }
+    var seen: [dyn]i64 = [];
+    if let Some(o) = check.pa_hidden_owner(&p.tys, p.funcs[callee].ret, &seen) {
+        return SetCall.Refuse(format("`", what, "` would put views in `", shown(p, o), "`, whose elements klc reads as static or untracked"));
+    }
+    let r9 = check.lt2_r9();
+    for i in 0..r9.len {
+        if r9[i] == ident[..] {
+            return SetCall.Refuse(format("not yet: `", what, "` hands its function a view of a plain view inside a template given one (plan §38.37, LD648 as built)"));
+        }
+    }
+    SetCall.Admit
+}
+
+/// `check_instances` up to own.rs and borrow.rs: the marks (G4), `Shapes`,
+/// LD636 (`lt2_reached`: the instances klc's library instances reach) and
+/// `set_call` on each of `ids`; the errors, each place and reason told
+/// once (whichever instance found it). The admitted set calls get fresh
+/// ids above `last_call_id`, recorded in `admitted.calls`.
+pub fn shapes(p: *Program, ids: []const i64, lt2_reached: *const collections.HashSet<i64>) -> [dyn]Bad {
+    var next = p.last_call_id;
+    // G4: the generic types an admitted instance forms, marked.
+    for id in ids {
+        let nl = p.funcs[id].locals.len;
+        for k in 0..nl {
+            let t = p.funcs[id].locals[k].ty;
+            p.tys.lt2u_mark(t);
+        }
+        let rt = p.funcs[id].ret;
+        p.tys.lt2u_mark(rt);
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[id].body, &order);
+        for x in order.iter() {
+            if *x >= 0 {
+                let t = p.hir.exprs[*x].ty;
+                p.tys.lt2u_mark(t);
+            }
+        }
+    }
+    var errs: [dyn]Bad = [];
+    for id in ids {
+        var sh = Shapes { id: id, bad: [] };
+        let nl = p.funcs[id].locals.len;
+        for k in 0..nl {
+            let t = p.funcs[id].locals[k].ty;
+            if let Some(why) = p.tys.formable(t) {
+                sh.refuse(p.funcs[id].locals[k].span, why);
+            }
+        }
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[id].body, &order);
+        for x in order.iter() {
+            if *x >= 0 {
+                sh.node(p, *x);
+            }
+        }
+        for b in sh.bad.iter() {
+            errs.push(b.clone());
+        }
+    }
+    // LD636: an instance a call of klc's library reaches may store only
+    // through a lone `var self`.
+    for id in ids {
+        if !lt2_reached.contains(&id) {
+            continue;
+        }
+        var ws: [dyn]i64 = [];
+        let np = p.funcs[id].params.len;
+        for k in 0..np {
+            let lt = p.funcs[id].locals[p.funcs[id].params[k]].ty;
+            if p.tys.writable_dest(lt) {
+                ws.push(k);
+            }
+        }
+        if ws.len == 0 {
+            continue;
+        }
+        var lone = ws.len == 1 && ws[0] == 0 && p.funcs[id].locals[p.funcs[id].params[0]].name == "self";
+        for k in 1..np {
+            let lt = p.funcs[id].locals[p.funcs[id].params[k]].ty;
+            if p.tys.view_like(lt) {
+                lone = false;
+            }
+        }
+        if !lone {
+            let n = p.funcs[id].locals[p.funcs[id].params[ws[0]]].name.clone();
+            errs.push(Bad { id: id, span: p.funcs[id].span, msg: format("not yet: `", p.msg_name(id), "` is reached through klc's library, which routes no store, and it may store through `", n, "` (plan §38.37, LD636)") });
+        }
+    }
+    // G8's arm 2: recorded per instance (a fresh id on the call), in
+    // mono's walk order (each node after its children).
+    var fresh: [dyn]i64 = [];
+    for id in ids {
+        var order: [dyn]i64 = [];
+        p.hir.post_block(p.funcs[id].body, &order);
+        for x in order.iter() {
+            let e = *x;
+            let callee = match p.hir.exprs[e].kind {
+                ExprKind.Call(g, _, _, _) => g,
+                ExprKind.DynCall(g, _, _, _) => g,
+                _ => continue,
+            };
+            match set_call(p, callee) {
+                SetCall.Admit => {
+                    next += 1;
+                    match p.hir.exprs[e].kind {
+                        ExprKind.Call(g, ts, xs, _) => p.hir.exprs[e].kind = ExprKind.Call(g, ts, xs, next),
+                        ExprKind.DynCall(g, s, xs, _) => p.hir.exprs[e].kind = ExprKind.DynCall(g, s, xs, next),
+                        _ => {}
+                    }
+                    fresh.push(next);
+                }
+                SetCall.Refuse(why) => errs.push(Bad { id: id, span: p.hir.exprs[e].span, msg: why }),
+                SetCall.Not => {}
+            }
+        }
+    }
+    for c in fresh.iter() {
+        p.admitted.calls.insert(*c);
+    }
+    p.last_call_id = next;
+    // (A template's place told once, whichever of its instances found it.)
+    var told: [dyn]Bad = [];
+    for b in errs.iter() {
+        var dup = false;
+        for t in told.iter() {
+            if same_span(t.span, b.span) && t.msg == b.msg {
+                dup = true;
+            }
+        }
+        if !dup {
+            told.push(b.clone());
+        }
+    }
+    told
+}
+
+/// Does graph `bd` hold a `HeldWrite` (`flow` false) or a `Flow` (true)?
+fn has_ev(bd: *const Bd, flow: bool) -> bool {
+    for bl in bd.blocks.iter() {
+        for ev in bl.evs.iter() {
+            match *ev {
+                graph.Ev.HeldWrite(_) => if !flow {
+                    return true;
+                },
+                graph.Ev.Flow(_) => if flow {
+                    return true;
+                },
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+fn has_errors(ds: *const [dyn]Diag) -> bool {
+    for d in ds.iter() {
+        if !d.warning {
+            return true;
+        }
+    }
+    false
+}
+
+fn group(g: str) -> String {
+    if text.starts_with(g, "sh5-") { format(g) } else { format("sh5-", g) }
+}
+
+/// G2c and G2d: own.rs's run on each of `ids`, then (no error) the borrow
+/// check's pass 1 on each, deduplicated by start and message as
+/// `check_with` does, into `r`. `first`: the first instance mono made (the
+/// functions before it are the whole-program check's).
+///
+/// The pends (§47.2): an instance own.rs's run can't judge, whose graph
+/// pends or reads a held class (vb), or whose loans pend, is an `item`
+/// (its builder's and moves' errors kept); klc seeds the instances' check
+/// with the whole-program check's xpart and flowing sets, non-empty only
+/// where a graph has a `HeldWrite` (lt1x) or a `Flow` (lt1p), so then the
+/// borrow part pends whole, as in an F8 program (lt1p). Without `trust`
+/// (`klk stage mono`) a pend stops the pass (`r.pend`; what klc does next
+/// isn't known); with it (`klk build --trust`: klc accepted) the check
+/// runs on and what it finds refuses.
+pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, r: *Inner) -> Program {
+    var q = p;
+    var own_pend = format("");
+    for id in ids {
+        var ds: [dyn]Diag = [];
+        let g = holders.own_run(&q, id, &ds);
+        if g.len > 0 {
+            r.items.push(Item { f: id, why: group(g[..]) });
+            if own_pend.len == 0 {
+                own_pend = group(g[..]);
+            }
+            continue;
+        }
+        for d in ds.iter() {
+            r.diags.push(d.clone());
+        }
+    }
+    if has_errors(&r.diags) {
+        return q;
+    }
+    if !trust && own_pend.len > 0 {
+        r.pend = own_pend;
+        return q;
+    }
+    if !trust && q.f8 {
+        r.pend = format("sh5-lt1p");
+        return q;
+    }
+    let quiet = graph.GQUIET;
+    graph.GQUIET = true;
+    var bd = Bd.new(q);
+    var later = format("");
+    // (Only `klk stage mono` pends on them: with `trust` klc accepted, and
+    // the whole program's graphs needn't be built again.)
+    for f in 0..(if trust { 0 } else { first }) {
+        if bd.p.funcs[f].bodiless() {
+            continue;
+        }
+        bd.build(f);
+        if has_ev(&bd, false) {
+            later = format("sh5-lt1x");
+        } else if later.len == 0 && has_ev(&bd, true) {
+            later = format("sh5-lt1p");
+        }
+    }
+    var per: [dyn]Diag = [];
+    for id in ids {
+        bd.build(id);
+        let old8 = bd.p.f8_enter(id);
+        var ds: [dyn]Diag = [];
+        var g = format("");
+        if bd.pending.len > 0 {
+            g = bd.pending.clone();
+        } else if bd.class_read.len() > 0 {
+            g = format("vb");
+            ownstage.pre_diags(&bd, &ds);
+        } else {
+            g = ownstage.check_one(&bd, &ds);
+        }
+        for d in ds.iter() {
+            per.push(d.clone());
+        }
+        if g.len > 0 {
+            r.items.push(Item { f: id, why: group(g[..]) });
+        }
+        if has_ev(&bd, false) {
+            later = format("sh5-lt1x");
+        } else if later.len == 0 && has_ev(&bd, true) {
+            later = format("sh5-lt1p");
+        }
+        bd.p.f8_leave(old8);
+    }
+    graph.GQUIET = quiet;
+    if !trust && later.len > 0 {
+        r.pend = later;
+        return take(&bd.p);
+    }
+    var seen: collections.HashSet<String> = collections.HashSet.new();
+    for d in per.iter() {
+        let key = format(d.span.lo, " ", d.msg);
+        if !seen.contains(&key) {
+            seen.insert(key);
+            r.diags.push(d.clone());
+        }
+    }
+    take(&bd.p)
+}

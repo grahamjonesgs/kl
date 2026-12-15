@@ -1353,7 +1353,7 @@ fn pass_at(marks: *const [10]i64, k: i64) -> str {
 /// SH5a2's deviation from R3, plan §44). (`recursive_views`: the front
 /// end's since SH5f1; `r9_walk` and `f8walk` run after the bridge, and
 /// pend where it doesn't run: `check_cmd`.)
-let SH5_PASS_PENDS: str = "pending-pass view_items sh5-vb\npending-pass backstop sh5-lt2\npending-pass unaccounted sh5-lt2\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-lt2u\npending-pass recursive_views_inst sh5-lt2u\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
+let SH5_PASS_PENDS: str = "pending-pass view_items sh5-vb\npending-pass backstop sh5-lt2u\npending-pass unaccounted sh5-lt2u\npending-pass check_instances sh5-lt2u\npending-pass mixed_inst sh5-lt2u\npending-pass recursive_views_inst sh5-lt2u\npending-pass debug not-run\npending-pass mono not-run\npending-pass late not-run\n";
 
 /// `klk build ... --emit-ll FILE`.
 pub fn build_cmd(args: []const str, stack0: u64) {
@@ -1689,7 +1689,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        dump_out(raw_dump(p, &csrc, "C", target, m, n_diags, test, c_lib), out_path);
+        var dc = raw_dump(p, &csrc, "C", target, m, n_diags, test, c_lib);
+        dc.inst_regions = nreg;
+        dump_out(dc, out_path);
         return;
     }
     // Mono (SH3c). (E3's cap, SH2d3: with the checker's edges, `may_grow`
@@ -1697,7 +1699,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // `--keep-going` past a refusal, a pending function's edges are
     // partial, so mono stops at 20,000 instances.)
     mono.BUILD_CAP = if why.any() { 20000 } else { 0 };
-    var r = mono.run(p, test);
+    var r = mono.run(p, test, true);
     phase("mono");
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);
@@ -1766,7 +1768,9 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
             why.say();
             os.exit(3);
         }
-        dump_out(raw_dump(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib), out_path);
+        var dd = raw_dump(r.prog, &csrc, "D", target, m, n_diags + r.diags.list.len, test, c_lib);
+        dd.inst_regions = nreg + r.regions;
+        dump_out(dd, out_path);
         return;
     }
     // The lowering (SH3d).
