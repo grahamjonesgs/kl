@@ -110,6 +110,9 @@ struct CheckedParts {
     vv: Option<hir.ViewVerdicts>,
     /// Not run: a function pends.
     skipped: bool,
+    /// The obligations as checking recorded them, before these parts take
+    /// them (klc's `--sh5` records at hook A, `sh5.rs` `at_a`; SH5b-2).
+    recs_a: String,
 }
 
 /// check.rs's parts between hooks A and B that refuse (SH5b): J's
@@ -121,10 +124,11 @@ struct CheckedParts {
 /// and the program is refused (exit 3) by `sh5b-skipped` itself, not only
 /// by the pend's own reason (the SH5b-1 built review's NIT 3).
 fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
-    var out = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
+    var out = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     for k in 1..6 {
         marks[k] = marks[0];
     }
+    out.recs_a = records_a(&ck.g);
     for d in ck.funcs.iter() {
         if d.func.is_none() {
             return out;
@@ -1019,7 +1023,7 @@ pub fn check_cmd(args: []const str) {
     var why = Why.new();
     var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
-    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
+    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var rt: String = [];
     var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &rt);
     // What the checker left pending (as the bridge counts it).
@@ -1264,6 +1268,122 @@ fn graph_records(g: *const names.Names) -> String {
     o
 }
 
+/// klc's `--sh5` records at hook A (sh5.rs `at_a`): each obligation
+/// (callonly.rs `Obligation`, viewparams.rs `ViewObligation`) as pushed,
+/// types as the raw dumps print them. (`stmt -`: klk doesn't keep klc's
+/// `stmt_lo`, which places only a quick fix; the views form doesn't compare
+/// it, SH5b-2.)
+fn records_a(g: *const names.Names) -> String {
+    var o: String = [];
+    for ob in g.obligations.iter() {
+        append(&o, "obligation F", ob.func, " P", ob.param, " ");
+        hirio.wty(&o, &g.tys, ob.arg);
+        append(&o, " ", ob.span.lo, " ", ob.span.hi, " unit ", ob.unit, " stmt -\n");
+    }
+    for ob in g.view_obligations.iter() {
+        append(&o, "view-obligation P", ob.param, " ");
+        hirio.wty(&o, &g.tys, ob.arg);
+        append(&o, " ", ob.span.lo, " ", ob.span.hi, " gens [");
+        for k in 0..ob.gens.len {
+            if k > 0 {
+                append(&o, " ");
+            }
+            append(&o, "P", ob.gens[k]);
+        }
+        append(&o, "] targs [");
+        for k in 0..ob.targs.len {
+            if k > 0 {
+                append(&o, ", ");
+            }
+            hirio.wty(&o, &g.tys, ob.targs[k]);
+        }
+        append(&o, "] stmt - j ", ob.j, " implicit ");
+        match ob.implicit {
+            Some(t) => {
+                append(&o, "Some(");
+                dump.dstr(&o, t[..]);
+                append(&o, ")");
+            }
+            None => append(&o, "None"),
+        }
+        append(&o, " rule ");
+        match ob.rule {
+            Some(t) => hirio.wty(&o, &g.tys, t),
+            None => append(&o, "-"),
+        }
+        append(&o, "\n");
+    }
+    o
+}
+
+/// A verdict's reason as klc's section prints it: `ok`, or `LO-HI "WHAT"`.
+fn reason_text(o: *String, r: *const Option<hir.Reason>) {
+    match *r {
+        Some(x) => {
+            append(o, x.span.lo, "-", x.span.hi, " ");
+            dump.dstr(o, x.what[..]);
+        }
+        None => append(o, "ok"),
+    }
+}
+
+/// klc's `--sh5` verdict records at hook B (sh5.rs `at_b`): `verdicts
+/// call_only [(F3 P7 ok) ...]` and `result_only`, by (function, parameter),
+/// and `view_verdicts none` or `view_verdicts admits [(P7 ok) ...]` by
+/// parameter (SH5b-2).
+fn verdict_records(vd: *const hir.Verdicts, vv: *const Option<hir.ViewVerdicts>) -> String {
+    var o: String = [];
+    for w in 0..2 {
+        let m = if w == 0 { &vd.call_only } else { &vd.result_only };
+        var ks: [dyn]hir.IdPair = [];
+        for k in m.keys() {
+            ks.push(k);
+        }
+        var i = 1;
+        while i < ks.len {
+            var j = i;
+            while j > 0 && (ks[j - 1].a > ks[j].a || (ks[j - 1].a == ks[j].a && ks[j - 1].b > ks[j].b)) {
+                let t = ks[j];
+                ks[j] = ks[j - 1];
+                ks[j - 1] = t;
+                j -= 1;
+            }
+            i += 1;
+        }
+        append(&o, "verdicts ", if w == 0 { "call_only" } else { "result_only" }, " [");
+        for n in 0..ks.len {
+            if n > 0 {
+                append(&o, " ");
+            }
+            append(&o, "(F", ks[n].a, " P", ks[n].b, " ");
+            reason_text(&o, m.get(&ks[n]).unwrap());
+            append(&o, ")");
+        }
+        append(&o, "]\n");
+    }
+    match *vv {
+        None => append(&o, "view_verdicts none\n"),
+        Some(v) => {
+            var ks: [dyn]i64 = [];
+            for k in v.admits.keys() {
+                ks.push(k);
+            }
+            ks.sort();
+            append(&o, "view_verdicts admits [");
+            for n in 0..ks.len {
+                if n > 0 {
+                    append(&o, " ");
+                }
+                append(&o, "(P", ks[n], " ");
+                reason_text(&o, v.admits.get(&ks[n]).unwrap());
+                append(&o, ")");
+            }
+            append(&o, "]\n");
+        }
+    }
+    o
+}
+
 fn leaf_key_after(a: i64, b: i64) -> bool {
     a % 2 > b % 2 || (a % 2 == b % 2 && a / 2 > b / 2)
 }
@@ -1275,15 +1395,19 @@ fn leaf_key_after(a: i64, b: i64) -> bool {
 /// (`linux`, `expansion`, `recursive_views`, `contexts`, and after the
 /// bridge `r9_walk` and `f8walk`: SH5f1); the rest pends, each on its
 /// group (SH5's design §2.4; `a1` the graph's records, `base` SH5a2's);
-/// `front`: what klk's front end left pending; `r9`, `f8`: r9_walk's and
-/// f8walk's ranges, where klk ran them.
-fn views_section(marks: *const [10]i64, skipped: bool, front: str, recs: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
+/// `front`: what klk's front end left pending; `vrecs`: the obligations at
+/// hook A and the verdicts (SH5b-2), `recs` the graph's records; `r9`,
+/// `f8`: r9_walk's and f8walk's ranges, where klk ran them.
+fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, recs: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
-    append(&o, "pending records-a sh5-j\npending verdicts sh5-j\npending view_verdicts sh5-va\n", recs);
+    // (Not run, a function pending: the records and the passes pend on
+    // the front end, SH5b-2.)
     if skipped {
-        append(&o, "pending pass callonly sh5-j\npending pass impls_keep sh5-j\npending pass viewparams sh5-va\npending pass obligations sh5-j\npending pass mixed front\n");
+        append(&o, "pending records-a front\npending verdicts front\npending view_verdicts front\n", recs);
+        append(&o, "pending pass callonly front\npending pass impls_keep front\npending pass viewparams front\npending pass obligations front\npending pass mixed front\n");
     } else {
+        append(&o, vrecs, recs);
         for k in 0..5 {
             append(&o, "pass ", SH5B_PASSES[k], " ", marks[k], " ", marks[k + 1], "\n");
         }
@@ -1546,7 +1670,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var why = Why.new();
     var marks: [10]i64 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var pp: [dyn]String = [];
-    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true };
+    var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var klrt: String = [];
     var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &klrt);
     let libdir = format(lib.unwrap_or("lib"));
@@ -1554,9 +1678,11 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // `--sh5`'s section, before the bridge takes `ck`.)
     var fp: String = [];
     var grecs: String = [];
+    var vrecs: String = [];
     if sh5 {
         fp = front_pends(&ck, pp[..]);
         grecs = graph_records(&ck.g);
+        vrecs = format(ckd.recs_a, verdict_records(&ckd.vd, &ckd.vv));
     }
     // (Pending functions' diagnostics were taken out; what is left is the
     // checked part's.)
@@ -1564,7 +1690,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let csrc = take(&ck.src);
     if ds.has_errors() {
         if sh5 {
-            print(views_section(&marks, ckd.skipped, fp[..], grecs[..], None, None));
+            print(views_section(&marks, ckd.skipped, fp[..], vrecs[..], grecs[..], None, None));
         }
         os.eprint(ds.render_all(&csrc));
         os.exit(1);
@@ -1614,7 +1740,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         f8_range = Some(Range2 { a: n0, b: ds.list.len });
     }
     if sh5 {
-        print(views_section(&marks, ckd_skipped, fp[..], grecs[..], r9_range, f8_range));
+        print(views_section(&marks, ckd_skipped, fp[..], vrecs[..], grecs[..], r9_range, f8_range));
     }
     let n_diags = ds.list.len;
     // The source texts (check.rs's `texts`; the checker's `Source`, taken

@@ -1502,6 +1502,30 @@ def views_one(a, raw, r, fmap, table, tmp):
             c[f'record {k} equal'] += 1
         else:
             res['fail'].append(f'record {k}: klc {kc[:120]!r}, klk {(mk or "none")[:120]!r}')
+    # The obligations at A and the verdicts at B (SH5b-2): klk's lines
+    # klc's, unless klk pends them (on its front end) or klc didn't reach
+    # the hook. (`stmt`: klk doesn't keep klc's `stmt_lo`, which places a
+    # quick fix only, SH5b-1's decision 2.)
+    if 'records-a' not in pend:
+        if sec.at_a is None:
+            c['records-a: klc has none (A not reached)'] += 1
+        else:
+            ka = [re.sub(r' stmt (None|Some\(\d+\))', ' stmt -', x) for x in sec.recs_a]
+            if ka == mine.recs_a:
+                c['records-a equal'] += 1
+            else:
+                k = next((i for i in range(min(len(ka), len(mine.recs_a))) if ka[i] != mine.recs_a[i]), min(len(ka), len(mine.recs_a)))
+                res['fail'].append(f'records-a: {len(ka)} klc, {len(mine.recs_a)} klk; the first that differs ({k}): klc {(ka[k] if k < len(ka) else "-")[:160]!r}, klk {(mine.recs_a[k] if k < len(mine.recs_a) else "-")[:160]!r}')
+    for k, pk in (('verdicts call_only', 'verdicts'), ('verdicts result_only', 'verdicts'), ('view_verdicts', 'view_verdicts')):
+        if pk in pend:
+            continue
+        mk, kc = mine.recs_b.get(k), sec.recs_b.get(k)
+        if kc is None:
+            c[f'record {k}: klc has none (B not reached)'] += 1
+        elif mk == kc:
+            c[f'record {k} equal'] += 1
+        else:
+            res['fail'].append(f'record {k}: klc {kc[:160]!r}, klk {(mk or "none")[:160]!r}')
     # The A -> B passes: each klc range klk's too (its count of
     # diagnostics), or pending.
     mr = {lab: (fr, to) for lab, fr, to in mine.passes}
