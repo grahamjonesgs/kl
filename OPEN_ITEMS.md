@@ -4073,6 +4073,21 @@ verdict is the same, only the text of a note changed.
   - **the gates** (after merging main 662c841): mono form whole corpus 42,023 jobs **0 differ, UNSOUND 0**; verdict exit 0, refused by both 9,710; fail 0 wrong (baseline 1,333 → 1,210); dumps B/C/D 0 differ; full oracle exit 0; fixedpoint holds (105.1 / 106.5 MiB);
   - **decided by Claude, for Graham** (§47.4): SH5e's mono half here; the instances' borrow check pends program-wide on any HeldWrite/Flow graph or F8 program (sound, over-pends: klc's final xpart lives only in a B dump); `klk check` still stops at hook B (mono in check is SH5h proper).
 
+- **SH5c, KF7, SH5d, SH5g, SH5f-2 merged together (2026-12-15, main a8e01f3; SELF_HOSTING_PLAN §48,
+  §49, §50, §51, §53).** klk now ports V-b's held classes (SH5c), LT1/LT1x's regions, split values,
+  cross/xpart and pass 2 with the instance driver (SH5d), LT2x/LT2w (SH5g) and LT1+'s flow passes
+  (SH5f-2); nothing pends at the loans or in the builder anywhere in the corpus. KF7 (klc): a returned
+  view's held class is judged against its source parameter's entry (`ret_class`), fixing klc's
+  HashMap-order nondeterminism (d3a/d3b refused in 5 of 12 runs before). Reviews: SH5c, SH5g,
+  SH5f-2, SH5d, and the integration (~/.cache/kl-{sh5c,sh5g,sh5f2,sh5d,sh5int}-review); every MAJOR
+  fixed (the trust paths now run the flow and xpart checks on the known set; the reviews' probes are
+  tests). Gates on the merged head: whole-corpus own, graph and views forms 0 differ; verdict 0
+  UNSOUND, refused by both 20,214 -> 25,007; mono 0 differ (27 instances pend lt1p, decision §53.2);
+  fail baseline 1,210 -> 4; oracle clean; fixed point holds, peak ~109 MiB. Left for SH5: SH5e
+  (r9_walk, lt2), SH5h (lt2u, `--trust` removed, instance flow passes, final verification). A
+  second klc nondeterminism (held_classes' `callees` HashMap: dump order only) is a KF candidate
+  (§48.4).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
