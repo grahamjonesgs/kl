@@ -47,6 +47,7 @@ use text;
 use hir.{ExprKind};
 use types.{Type};
 use check;
+use ast;
 
 /// One `cfg` line of klc's section.
 struct Run {
@@ -255,6 +256,17 @@ fn runs_of(tail: []const String, runs: *[dyn]Run, classes: *[dyn]String, bounds:
 /// `held_classes`), with `class-pending` lines for the ones it doesn't
 /// know (R2).
 pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
+    cfg_runs_x(d, diags, given, true, false)
+}
+
+/// `cfg_runs`; without `given_runs` (SH5d) klk's own runs after
+/// `held_classes`' (whose order is klc's, a `HashMap`'s: decision 1 of
+/// §49): pass 1 on every function with a body, pass 2 on the callers of the
+/// xpart functions it finds, then klk's `final xpart [..]`. Where klc's next
+/// runs aren't known (own.rs's run pends; a cross or a flow klk doesn't
+/// know, R2), a `runs-pending G by F<root>` line ends them. `pre_err`: an
+/// error before hook B (in klc's dump): klc runs no borrow check.
+pub fn cfg_runs_x(d: hirio.Dump, diags: bool, given: bool, given_runs: bool, pre_err: bool) -> String {
     var dd = d;
     hirio.sh5_records(&dd);
     var runs: [dyn]Run = [];
@@ -282,7 +294,12 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
         dumphir.regions_text(&out, q.inst_regions.get(k).unwrap());
         append(&out, "\n");
     }
-    if diags {
+    // (Whether klc's borrow check runs: no own.rs error, `own_root` -1;
+    // where own.rs's run pends, `own_g` by `own_root`.)
+    var own_err = pre_err;
+    var own_root = -1;
+    var own_g: String = [];
+    if diags || !given_runs {
         // own.rs's run on each function with a body (own::check).
         for k in 0..q.funcs.len {
             if q.funcs[k].bodiless() {
@@ -291,14 +308,35 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
             var ds: [dyn]Diag = [];
             let g = holders.own_run(&q, k, &ds);
             if g.len > 0 {
-                append(&out, "own-diags F", k, " pending ", g, "\n");
+                if diags {
+                    append(&out, "own-diags F", k, " pending ", g, "\n");
+                }
+                if own_root < 0 {
+                    own_root = k;
+                    own_g = g;
+                }
                 continue;
             }
-            append(&out, "own-diags F", k, " ", ds.len, "\n");
             for x in ds.iter() {
-                cfgdump.diag_lines(&out, x, "  ");
+                if !x.warning {
+                    own_err = true;
+                }
+            }
+            if diags {
+                append(&out, "own-diags F", k, " ", ds.len, "\n");
+                for x in ds.iter() {
+                    cfgdump.diag_lines(&out, x, "  ");
+                }
             }
         }
+    }
+    if !given_runs && !own_err && own_root >= 0 {
+        // (Whether klc runs the borrow check at all isn't known.)
+        append(&out, "runs-pending ", own_g, " by F", own_root, "\n");
+        return out;
+    }
+    if !given_runs && own_err {
+        return out;
     }
     graph.GQUIET = true;
     var bd = Bd.new(q);
@@ -312,9 +350,21 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
     var cur_seg = -1;
     var mine: [dyn]Classes = [];
     var next_line = 0;
-    for r in 0..runs.len + 1 {
+    // (Without `given_runs`, klc's runs replayed are `held_classes`' only,
+    // its leading ones, then klk's one `classes` line.)
+    var nr = runs.len;
+    if !given_runs {
+        nr = 0;
+        while nr < runs.len && runs[nr].at == "classes" {
+            nr += 1;
+        }
+        var nb: [dyn]i64 = [];
+        nb.push(nr);
+        bounds = nb;
+    }
+    for r in 0..nr + 1 {
         // klc's `classes` lines before run r (all of them at the end).
-        while !given && next_line < bounds.len && (r == runs.len || bounds[next_line] <= r) {
+        while !given && next_line < bounds.len && (r == nr || bounds[next_line] <= r) {
             if cur_seg != next_line {
                 cur = classes_start(&bd.p);
                 cur_seg = next_line;
@@ -326,7 +376,7 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
             cur = Classes.new();
             next_line += 1;
         }
-        if r == runs.len {
+        if r == nr {
             break;
         }
         let f = runs[r].f;
@@ -456,7 +506,147 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
         cfgdump.cfg_text(&bd, &out);
         append(&out, "end-cfg\n");
     }
+    if !given_runs {
+        var fin = Classes.new();
+        if mine.len > 0 {
+            fin = take(&mine[mine.len - 1]);
+        }
+        own_runs(&bd, &fin, diags, &out);
+    }
     out
+}
+
+/// A run's pend, for R2: its group and the root it pends by.
+struct Root {
+    f: i64,
+    g: String,
+}
+
+/// One of klk's own runs (`cfg_runs_x`) of function `f` at `at`, printed
+/// as the replay prints a run of klc's; `cross`: its loans accepted a store
+/// across parts; `root`: where it pends, its group and root (-1 if none).
+fn own_run1(bd: *Bd, cls: *const Classes, f: i64, at: str, diags: bool, out: *String, cross: *bool, root: *Root) {
+    append(out, "cfg F", f, " at ", at);
+    bd.build(f);
+    if bd.pending.len > 0 {
+        append(out, " pending ", bd.pending, "\n");
+        *root = Root { f: f, g: bd.pending.clone() };
+        return;
+    }
+    let u = cls.used_unknown(bd);
+    if u >= 0 {
+        let x = cls.unk.get(&u).unwrap();
+        append(out, " pending ", x.g, " by F", x.root, "\n");
+        *root = Root { f: x.root, g: x.g.clone() };
+        if diags {
+            var ns: [dyn]Diag = [];
+            pre_diags(bd, &ns);
+            append(out, "pre-diags F", f, " ", ns.len, "\n");
+            for y in ns.iter() {
+                cfgdump.diag_lines(out, y, "  ");
+            }
+        }
+        return;
+    }
+    let fd = drops.analyse(bd);
+    var ds: [dyn]Diag = [];
+    let g = check_with_x(bd, &fd, &ds, cross);
+    if g.len > 0 {
+        *root = Root { f: f, g: g.clone() };
+    }
+    if diags {
+        if g.len > 0 {
+            append(out, " pending ", g, "\npre-diags F", f, " ", ds.len, "\n");
+        } else {
+            append(out, "\nfn-diags F", f, " ", ds.len, "\n");
+        }
+        for x in ds.iter() {
+            cfgdump.diag_lines(out, x, "  ");
+        }
+        return;
+    }
+    if g.len > 0 {
+        append(out, " pending ", g, "\n");
+        return;
+    }
+    append(out, "\n");
+    cfgdump.cfg_text(bd, out);
+    append(out, "end-cfg\n");
+}
+
+/// klk's own runs of `check_with` (SH5d): pass 1 on every function with a
+/// body, pass 2 on the callers of the xpart functions, and the xpart set
+/// (`final xpart [..]`). A pass-1 run that pends with a `HeldWrite` in its
+/// graph leaves its `cross` unknown: where something names the function,
+/// pass 2 isn't known (`runs-pending`, R2); a pending run with a `Flow`
+/// leaves the flow passes unknown (SH5f's).
+fn own_runs(bd: *Bd, cls: *Classes, diags: bool, out: *String) {
+    bd.classes = cls.m.clone();
+    bd.xpart = collections.HashSet.new();
+    bd.flowing = collections.HashSet.new();
+    var fns: [dyn]i64 = [];
+    var xp: [dyn]XP = [];
+    var unk: [dyn]Root = [];
+    var flow = Root { f: -1, g: format("") };
+    let nf = bd.p.funcs.len;
+    for f in 0..nf {
+        if bd.p.funcs[f].bodiless() {
+            continue;
+        }
+        fns.push(f);
+        var cross = false;
+        var root = Root { f: -1, g: format("") };
+        own_run1(bd, cls, f, "pass1", diags, out, &cross, &root);
+        if cross {
+            xp_put(&xp, f, -1);
+        }
+        if root.f >= 0 {
+            if has_ev(bd, false) {
+                unk.push(Root { f: root.f, g: root.g.clone() });
+            }
+            if flow.f < 0 && has_ev(bd, true) {
+                flow = Root { f: f, g: format("sh5-lt1p") };
+            }
+        }
+    }
+    if xp.len > 0 || unk.len > 0 {
+        var calls: [dyn][dyn]i64 = [];
+        for f in fns.iter() {
+            calls.push(direct_callees(&bd.p, *f));
+        }
+        if unk.len > 0 {
+            let refs = referenced(&bd.p, fns[..], &calls);
+            for u in unk.iter() {
+                if refs.contains(&u.f) {
+                    append(out, "runs-pending ", u.g, " by F", u.f, "\n");
+                    return;
+                }
+            }
+        }
+        if xp.len > 0 {
+            xpart_close(&xp, fns[..], &calls);
+            bd.xpart = xp_set(&xp);
+            for j in 0..fns.len {
+                if !calls_xpart(&xp, &calls, j) {
+                    continue;
+                }
+                let f = fns[j];
+                var cross = false;
+                var root = Root { f: -1, g: format("") };
+                own_run1(bd, cls, f, "pass2", diags, out, &cross, &root);
+                if root.f >= 0 && flow.f < 0 && has_ev(bd, true) {
+                    flow = Root { f: f, g: format("sh5-lt1p") };
+                }
+            }
+            bd.xpart = collections.HashSet.new();
+        }
+    }
+    append(out, "final xpart ");
+    xp_text(out, &xp);
+    append(out, "\n");
+    if flow.f >= 0 {
+        append(out, "runs-pending ", flow.g, " by F", flow.f, "\n");
+    }
 }
 
 /// borrow.rs's `check_one_in` after the builder: the builder's errors,
@@ -967,11 +1157,14 @@ pub struct Checked {
     borrow_pend: String,
     gates_pend: String,
     items_pend: String,
+    /// The xpart functions (`check_with`'s, LT1x, SH5d): each with its
+    /// witness.
+    xpart: [dyn]XP,
 }
 
 impl Checked {
     pub fn new() -> Checked {
-        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format("") }
+        Checked { own: [], borrow: [], gates: [], items: [], pends: [], own_pend: format(""), borrow_pend: format(""), gates_pend: format(""), items_pend: format(""), xpart: [] }
     }
 
     pub fn has_errors(self) -> bool {
@@ -1030,11 +1223,15 @@ fn has_ev(bd: *const Bd, flow: bool) -> bool {
 /// left a function pending; else (`klk check`) whether klc's runs at all
 /// isn't known then, and it pends whole.
 ///
-/// The xpart and flowing sets (LT1x's pass 2, LT1+'s flow passes and their
-/// gates) are empty for the functions checked: a store across parts is
-/// found only at a `HeldWrite`, a flow at a `Flow`, which pend (vb, lt1p).
-/// Where a pending function has one, those passes may run in klc: the
-/// borrow check and `held_value_gates` pend whole on lt1x (lt1p).
+/// LT1x (SH5d): pass 1's `cross` stores make the xpart set, closed under
+/// direct calls (R2); `xpart_gates` (R3) and pass 2 on the callers of an
+/// xpart function follow, as klc's `check_with`. A function whose pass-1
+/// run pends with a `HeldWrite` in its graph may be xpart (R2): where a
+/// call or a function value names it, the borrow check and
+/// `held_value_gates` pend whole on its group. The flowing set (LT1+'s
+/// flow passes and their gates) is empty: a flow pends (lt1p), and where a
+/// pending graph has a `Flow`, the borrow check and `held_value_gates` pend
+/// whole on lt1p.
 pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, trust: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
@@ -1089,14 +1286,22 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     bd.classes = cls.m.clone();
     bd.xpart = collections.HashSet.new();
     bd.flowing = collections.HashSet.new();
+    // (Each function with a body, in order: its drops' plan, its borrow
+    // check's diagnostics and pend.)
+    var fns: [dyn]i64 = [];
     var all: [dyn]drops.FnDrops = [];
-    var per: [dyn]Diag = [];
+    var per: [dyn]FnRun = [];
+    var xp: [dyn]XP = [];
+    // (The functions whose `cross` isn't known: their pass-1 run pended
+    // with a `HeldWrite` in their graph, R2.)
+    var unk: [dyn]FnPend = [];
     var later = format("");
     let nf = bd.p.funcs.len;
     for f in 0..nf {
         if bd.p.funcs[f].bodiless() {
             continue;
         }
+        fns.push(f);
         bd.build(f);
         if bd.pending.len > 0 {
             if !graph.GQUIET {
@@ -1111,58 +1316,98 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
         // was built: SH5f1's F8 records are klk's.)
         let old8 = bd.p.f8_enter(f);
         let fd = drops.analyse(&bd);
+        var r = FnRun { ds: [], why: format("") };
         if run_b {
-            var ds: [dyn]Diag = [];
-            var g = format("");
             var cross = false;
-            let u = cls.used_unknown(&bd);
-            if bd.pending.len > 0 {
-                g = bd.pending.clone();
-            } else if u >= 0 {
-                // (A held class klk doesn't know, R2: pending on its root's
-                // group; the builder's errors and the moves' are klc's, as
-                // the own form's `pre-diags` check.)
-                g = cls.unk.get(&u).unwrap().g.clone();
-                pre_diags(&bd, &ds);
-                for d in ds.iter() {
-                    per.push(d.clone());
-                }
-            } else {
-                g = check_with_x(&bd, &fd, &ds, &cross);
-                // (Pending at the loans: the builder's errors and the
-                // moves' are klc's, and refuse; the SH5a1 built review's
-                // MAJOR.)
-                for d in ds.iter() {
-                    per.push(d.clone());
-                }
-            }
+            check_run(&bd, &cls, &fd, &r, &cross);
             if cross {
-                // (A store across a parameter's parts, accepted: klc runs
-                // LT1x's pass 2 on the callers, and its gates.)
-                later = format("sh5-lt1x");
+                xp_put(&xp, f, -1);
             }
-            if g.len > 0 {
-                let why = if text.starts_with(g[..], "sh5-") { g.clone() } else { format("sh5-", g) };
-                c.pends.push(FnPend { f: f, why: why });
-                // (Any pending graph's HeldWrite makes it lt1x (pass 2's
-                // xpart), else any one's Flow lt1p, whatever the order of
-                // the functions: the verdict form's check, the SH5a2 built
-                // review's MINOR 3.)
+            if r.why.len > 0 {
                 if has_ev(&bd, false) {
-                    later = format("sh5-lt1x");
-                } else if later.len == 0 && has_ev(&bd, true) {
+                    unk.push(FnPend { f: f, why: r.why.clone() });
+                }
+                // (A pending graph's Flow: whether the function flows isn't
+                // known, so neither are the flow passes, SH5f's.)
+                if later.len == 0 && has_ev(&bd, true) {
                     later = format("sh5-lt1p");
                 }
             }
         }
         bd.p.f8_leave(old8);
         all.push(fd);
+        per.push(r);
+    }
+    var gates: [dyn]Diag = [];
+    var whole_x = format("");
+    if run_b && (xp.len > 0 || unk.len > 0) {
+        var calls: [dyn][dyn]i64 = [];
+        for f in fns.iter() {
+            calls.push(direct_callees(&bd.p, *f));
+        }
+        if unk.len > 0 {
+            // (R2: a function that may be xpart, whose membership a call or
+            // a function value reads: what klc's pass 2, its gates and
+            // `held_value_gates` do isn't known.)
+            let refs = referenced(&bd.p, fns[..], &calls);
+            for u in unk.iter() {
+                if whole_x.len == 0 && refs.contains(&u.f) {
+                    whole_x = u.why.clone();
+                }
+            }
+        }
+        if whole_x.len == 0 && xp.len > 0 {
+            // R2: the least set closed under direct calls; R3: only direct
+            // calls in plain functions reach an xpart function.
+            xpart_close(&xp, fns[..], &calls);
+            xpart_gates(&bd.p, fns[..], &xp, &gates);
+            // Pass 2: the functions calling an xpart function, again, with
+            // the merges; their diagnostics and drops' plans replace pass
+            // 1's.
+            bd.xpart = xp_set(&xp);
+            for j in 0..fns.len {
+                if !calls_xpart(&xp, &calls, j) {
+                    continue;
+                }
+                let f = fns[j];
+                bd.build(f);
+                let old8 = bd.p.f8_enter(f);
+                let fd = drops.analyse(&bd);
+                var r = FnRun { ds: [], why: format("") };
+                var cross = false;
+                check_run(&bd, &cls, &fd, &r, &cross);
+                if r.why.len > 0 && later.len == 0 && has_ev(&bd, true) {
+                    later = format("sh5-lt1p");
+                }
+                bd.p.f8_leave(old8);
+                all[j] = fd;
+                per[j] = r;
+            }
+            bd.xpart = collections.HashSet.new();
+        }
+    }
+    if whole_x.len > 0 {
+        later = whole_x;
     }
     if run_b {
+        for j in 0..fns.len {
+            if per[j].why.len > 0 {
+                c.pends.push(FnPend { f: fns[j], why: per[j].why.clone() });
+            }
+        }
         // A deferred statement is in the graph once for each way out of
         // its block: each problem once.
         var seen: collections.HashSet<String> = collections.HashSet.new();
-        for d in per.iter() {
+        for j in 0..per.len {
+            for d in per[j].ds.iter() {
+                let key = format(d.span.lo, " ", d.msg);
+                if !seen.contains(&key) {
+                    seen.insert(key);
+                    c.borrow.push(d.clone());
+                }
+            }
+        }
+        for d in gates.iter() {
             let key = format(d.span.lo, " ", d.msg);
             if !seen.contains(&key) {
                 seen.insert(key);
@@ -1173,13 +1418,14 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             c.borrow_pend = later.clone();
             c.gates_pend = later.clone();
         }
-        held_value_gates(&bd.p, &c.gates);
+        held_value_gates(&bd.p, &xp, &c.gates);
         // (`view_items` reads only the classes.)
         let g = view_items(&bd.p, &cls, &c.items);
         if g.len > 0 {
             c.items = [];
             c.items_pend = g;
         }
+        c.xpart = xp;
     }
     if apply && !c.has_errors() {
         for fd in all.iter() {
@@ -1189,11 +1435,45 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     take(&bd.p)
 }
 
+/// One function's borrow check in `run_checked` (`check_one_in` after the
+/// builder): its diagnostics, and the group it pends on (`why`,
+/// `sh5-GROUP`, "" if none).
+pub struct FnRun {
+    ds: [dyn]Diag,
+    why: String,
+}
+
+/// The borrow check of the graph `bd` holds, with the classes `cls`, into
+/// `r`; `cross`: its loans accepted a store across a parameter's parts.
+fn check_run(bd: *Bd, cls: *const Classes, fd: *const drops.FnDrops, r: *FnRun, cross: *bool) {
+    var ds: [dyn]Diag = [];
+    var g = format("");
+    let u = cls.used_unknown(bd);
+    if bd.pending.len > 0 {
+        g = bd.pending.clone();
+    } else if u >= 0 {
+        // (A held class klk doesn't know, R2: pending on its root's group;
+        // the builder's errors and the moves' are klc's, as the own form's
+        // `pre-diags` check.)
+        g = cls.unk.get(&u).unwrap().g.clone();
+        pre_diags(bd, &ds);
+    } else {
+        // (Pending at the loans: the builder's errors and the moves' are
+        // klc's, and refuse; the SH5a1 built review's MAJOR.)
+        g = check_with_x(bd, fd, &ds, cross);
+    }
+    r.ds = ds;
+    if g.len > 0 {
+        r.why = if text.starts_with(g[..], "sh5-") { g } else { format("sh5-", g) };
+    }
+}
+
 /// borrow.rs `held_value_gates` (milestone LT1x's fix round 1, LT2x's
 /// LD561): a function value in a global's or constant's value can't have a
-/// `box dyn ... + 'a` or a `'static` parameter in its signature. (Its xpart
-/// and flowing parts: none, `run_checked`.)
-fn held_value_gates(p: *Program, out: *[dyn]Diag) {
+/// `box dyn ... + 'a` or a `'static` parameter in its signature, or be an
+/// xpart function (R3, B1; SH5d). (Its flowing part: no function flows
+/// where the gates run, `run_checked`.)
+fn held_value_gates(p: *Program, xp: *const [dyn]XP, out: *[dyn]Diag) {
     var order: [dyn]i64 = [];
     for g in p.globals.iter() {
         if !g.extern_ && g.init >= 0 {
@@ -1228,10 +1508,338 @@ fn held_value_gates(p: *Program, out: *[dyn]Diag) {
                     d.notes.push(diag.Note { span: None, msg: format("a function value's type (`fn(str)`) has no lifetimes, so a call through it couldn't check that the argument lives as long as the program") });
                     out.push(d);
                 }
+                if xp_at(xp, g) >= 0 {
+                    let what = xpart_what(p, xp, g);
+                    out.push(Diag.error(span, format(name, " can't be a global's or a constant's value: it ", what, ", which a function type can't say")).note(None, format(XPART_NOT_YET)));
+                }
             }
             _ => {}
         }
     }
+}
+
+// ---- SH5d: check_with's xpart (milestone LT1x, plan §38.28) -----------------
+
+/// borrow.rs's `Xpart`'s entry: an xpart function and the callee it
+/// reaches one through (`w`; -1: it stores across its parameter's parts
+/// itself, R1). Kept sorted by `f`.
+pub struct XP {
+    f: i64,
+    w: i64,
+}
+
+/// The index of `f` in `xs`, -1 if it isn't there.
+pub fn xp_at(xs: *const [dyn]XP, f: i64) -> i64 {
+    var lo = 0;
+    var hi = xs.len;
+    while lo < hi {
+        let m = (lo + hi) / 2;
+        if xs[m].f == f {
+            return m;
+        }
+        if xs[m].f < f {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    -1
+}
+
+/// `xpart.insert(f, w)` where `f` isn't there yet.
+pub fn xp_put(xs: *[dyn]XP, f: i64, w: i64) {
+    var lo = 0;
+    var hi = xs.len;
+    while lo < hi {
+        let m = (lo + hi) / 2;
+        if xs[m].f < f {
+            lo = m + 1;
+        } else {
+            hi = m;
+        }
+    }
+    if lo < xs.len && xs[lo].f == f {
+        return;
+    }
+    xs.insert(lo, XP { f: f, w: w });
+}
+
+/// The xpart functions, as a set (the builder's `xpart`).
+pub fn xp_set(xs: *const [dyn]XP) -> collections.HashSet<i64> {
+    var out: collections.HashSet<i64> = collections.HashSet.new();
+    for x in xs.iter() {
+        out.insert(x.f);
+    }
+    out
+}
+
+/// klc's `final xpart [..]` line's list: `(F<f> F<w>)`, `-` for none.
+pub fn xp_text(out: *String, xs: *const [dyn]XP) {
+    append(out, "[");
+    for j in 0..xs.len {
+        if j > 0 {
+            append(out, " ");
+        }
+        if xs[j].w < 0 {
+            append(out, "(F", xs[j].f, " -)");
+        } else {
+            append(out, "(F", xs[j].f, " F", xs[j].w, ")");
+        }
+    }
+    append(out, "]");
+}
+
+/// The callee an `ExprKind.Call(g, ts, ..)` reaches (`vs_impl_fn`).
+fn call_target(p: *Program, g: i64, ts: i64) -> i64 {
+    let targs = p.tys.elems(ts);
+    match p.vs_impl_fn(g, targs[..]) {
+        Some(h) => h,
+        None => g,
+    }
+}
+
+/// borrow.rs's `direct_callees` (milestone LT1x, R2): the functions `i`'s
+/// body calls directly, an `impl`'s own where `vs_impl_fn` finds it;
+/// sorted.
+pub fn direct_callees(p: *Program, i: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[i].body, &order);
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        var g = -1;
+        var ts = -1;
+        match p.hir.exprs[e].kind {
+            ExprKind.Call(f, t, _, _) => {
+                g = f;
+                ts = t;
+            }
+            _ => {}
+        }
+        if g >= 0 {
+            let c = call_target(p, g, ts);
+            moves.s_insert(&out, c);
+        }
+    }
+    out
+}
+
+/// R2 (milestone LT1x): `xp` closed under direct calls among `fns` (each
+/// with its callees `calls`, in order), round by round as klc's: each
+/// caller not yet in it, with the first of its callees (ascending) in it.
+pub fn xpart_close(xp: *[dyn]XP, fns: []const i64, calls: *const [dyn][dyn]i64) {
+    loop {
+        var mf: [dyn]i64 = [];
+        var mw: [dyn]i64 = [];
+        for j in 0..fns.len {
+            if xp_at(xp, fns[j]) >= 0 {
+                continue;
+            }
+            let cs = &calls[j];
+            for g in cs.iter() {
+                if xp_at(xp, *g) >= 0 {
+                    mf.push(fns[j]);
+                    mw.push(*g);
+                    break;
+                }
+            }
+        }
+        if mf.len == 0 {
+            break;
+        }
+        for j in 0..mf.len {
+            xp_put(xp, mf[j], mw[j]);
+        }
+    }
+}
+
+/// Does function `j` of `fns` (callees `calls[j]`) call an xpart function
+/// directly (pass 2 runs it again)?
+pub fn calls_xpart(xp: *const [dyn]XP, calls: *const [dyn][dyn]i64, j: i64) -> bool {
+    let cs = &calls[j];
+    for g in cs.iter() {
+        if xp_at(xp, *g) >= 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// borrow.rs's `xpart_what`: what an xpart function does, for messages.
+pub fn xpart_what(p: *Program, xp: *const [dyn]XP, g: i64) -> String {
+    var chain: [dyn]i64 = [];
+    var at = g;
+    loop {
+        let k = xp_at(xp, at);
+        if k < 0 || xp[k].w < 0 {
+            break;
+        }
+        let w = xp[k].w;
+        // (To the chain's end, milestone LT3b, M4, LD466: it is acyclic;
+        // the guard stays.)
+        if hir.has(chain[..], w) {
+            break;
+        }
+        chain.push(w);
+        at = w;
+    }
+    if chain.len > 0 && chain[chain.len - 1] != g {
+        return format("calls `", p.msg_name(chain[chain.len - 1]), "`, which stores into one of its parameter's parts from another");
+    }
+    format("stores into one of its parameter's parts from another")
+}
+
+/// borrow.rs's `XPART_NOT_YET`, R3's note.
+let XPART_NOT_YET: str = "a function's callers forget what they knew of what they lend it when it moves views between its parameter's parts; a call they can't see (through `dyn`, a trait's bound, a function value, a drop or C) can't do that";
+
+/// The part of `s` after its last `.` (and `:`, with `colon`).
+fn last_part(s: str, colon: bool) -> str {
+    var cut = 0;
+    for j in 0..s.len {
+        if s[j] == '.' || (colon && s[j] == ':') {
+            cut = j + 1;
+        }
+    }
+    s[cut..]
+}
+
+/// A trait's name for R3's messages ("a trait" if none).
+fn trait_name(p: *Program, t: i64) -> String {
+    if t >= 0 && t < p.tys.traits.defs.len {
+        return p.tys.traits.defs[t].name.clone();
+    }
+    format("a trait")
+}
+
+/// borrow.rs's `xpart_gates` (milestone LT1x, R3, LD152): an xpart
+/// function is reached only by a direct call in a plain function. Its
+/// value, and a call of it in a closure's body, a trait's method or an
+/// `export fn`, are errors, into `out`.
+pub fn xpart_gates(p: *Program, fns: []const i64, xp: *const [dyn]XP, out: *[dyn]Diag) {
+    for id in fns {
+        let full = p.msg_name(id);
+        let short = format(last_part(full[..], true));
+        let base = match p.funcs[id].inst {
+            Some(i) => i.tm,
+            None => id,
+        };
+        var kind: String = [];
+        var has_kind = true;
+        if p.closure_shown(id).is_some() {
+            kind = format("a closure");
+        } else if let Some(tm) = p.tys.trait_method_of(base) {
+            kind = format("`", short, "` is `", trait_name(p, tm.a), "`'s provided method:");
+        } else if p.is_trait_method(id) {
+            var decl = p.funcs[id].trait_decl;
+            if decl.is_none() {
+                decl = p.funcs[base].trait_decl;
+            }
+            var t = -1;
+            if let Some(g) = decl {
+                if let Some(tm) = p.tys.trait_method_of(g) {
+                    t = tm.a;
+                }
+            }
+            if t >= 0 {
+                let n = trait_name(p, t);
+                let ln = last_part(n[..], false);
+                let a = if ln.len > 0 && (ln[0] == 'A' || ln[0] == 'E' || ln[0] == 'I' || ln[0] == 'O' || ln[0] == 'U') { "an" } else { "a" };
+                kind = format("`", short, "` is ", a, " `", n, "` method:");
+            } else {
+                kind = format("`", short, "` is a trait's method:");
+            }
+        } else if is_export(p.funcs[id].abi) {
+            kind = format("`", short, "` is an exported function:");
+        } else {
+            has_kind = false;
+        }
+        var order: [dyn]i64 = [];
+        p.hir.pre_block(p.funcs[id].body, &order);
+        for e in order.iter() {
+            let e = *e;
+            if e < 0 {
+                continue;
+            }
+            let span = p.hir.exprs[e].span;
+            var fr = -1;
+            var cg = -1;
+            var cts = -1;
+            match p.hir.exprs[e].kind {
+                ExprKind.FuncRef(g, _) => fr = g,
+                ExprKind.Call(g, ts, _, _) => {
+                    cg = g;
+                    cts = ts;
+                }
+                _ => {}
+            }
+            if fr >= 0 && xp_at(xp, fr) >= 0 {
+                let name = p.msg_name(fr);
+                let what = xpart_what(p, xp, fr);
+                out.push(Diag.error(span, format("`", name, "` can't be a function value: it ", what, ", which a function type can't say; call it directly")).note(None, format(XPART_NOT_YET)));
+            }
+            if cg >= 0 && has_kind {
+                let g = call_target(p, cg, cts);
+                if xp_at(xp, g) >= 0 {
+                    let name = p.msg_name(g);
+                    let head = if kind[..] == "a closure" { format("a closure can't call `", name, "`") } else { format(kind, " it can't call `", name, "`") };
+                    let what = xpart_what(p, xp, g);
+                    out.push(Diag.error(span, format(head, ", which ", what, " (not yet)"))
+                        .note(None, format(XPART_NOT_YET))
+                        .help(format("call it from a plain function (not a closure, a trait's method or an `export fn`)")));
+                }
+            }
+        }
+    }
+}
+
+fn is_export(a: ast.FnAbi) -> bool {
+    match a {
+        ast.FnAbi.Export(_) => true,
+        _ => false,
+    }
+}
+
+/// The functions some body or some global's or constant's value names
+/// (a direct call's callee, as `direct_callees` takes it, or a function
+/// value): those whose xpart membership something reads.
+pub fn referenced(p: *Program, fns: []const i64, calls: *const [dyn][dyn]i64) -> collections.HashSet<i64> {
+    var out: collections.HashSet<i64> = collections.HashSet.new();
+    for j in 0..calls.len {
+        let cs = &calls[j];
+        for g in cs.iter() {
+            out.insert(*g);
+        }
+    }
+    var order: [dyn]i64 = [];
+    for id in fns {
+        p.hir.pre_block(p.funcs[id].body, &order);
+    }
+    for g in p.globals.iter() {
+        if !g.extern_ && g.init >= 0 {
+            p.hir.pre_expr(g.init, &order);
+        }
+    }
+    for v in p.assoc_values.iter() {
+        if let Some(x) = *v {
+            p.hir.pre_expr(x, &order);
+        }
+    }
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        match p.hir.exprs[e].kind {
+            ExprKind.FuncRef(g, _) => {
+                out.insert(g);
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// check.rs `HIDDEN_O`: the hidden locals of Option and Result (milestone

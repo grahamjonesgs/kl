@@ -272,7 +272,7 @@ fn main() {
 
 // ---- klc's raw dumps (SH3a1) ------------------------------------------------------
 
-let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower|own --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage own --given [classes,]runs [--only cfg] --from-dump DUMP [--src-dir DIR] [--libdir DIR]\n";
+let USAGE_RAW: str = "usage: klk dump-hir --raw --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage drops|mono|lower|own --from-dump DUMP [--scramble SEED] [--src-dir DIR] [--libdir DIR]\n       klk stage own [--given [classes,]runs] [--only cfg] --from-dump DUMP [--src-dir DIR] [--libdir DIR]\n";
 
 fn usage_raw() -> ! {
     os.eprint(USAGE_RAW);
@@ -424,10 +424,8 @@ fn stage_c(d: *hirio.Dump) {
 /// function's builder inputs and the pending ones on stderr); `mono` comes
 /// with SH3c: until then it reads its dump and says it isn't built
 /// (exit 3). `own` (SH5's, from SH5a0) reads klc's dump at B with its
-/// `--sh5` section. With `--given classes,runs --only cfg` (SH5a1) it
-/// builds each graph klc built, with klc's classes and sets, and prints
-/// them (ownstage.kl); without, it pends every function with a body on
-/// SH5a2 (`pending F<id> sh5-base` on stderr, exit 3).
+/// `--sh5` section: each run's diagnostics or (`--only cfg`) graph
+/// (ownstage.kl), the runs klc's (`--given runs`) or klk's own (SH5d).
 fn stage(args: []const str) {
     if args.len < 3 {
         usage_raw();
@@ -482,35 +480,24 @@ fn stage(args: []const str) {
         spill.say(ir);
         return;
     }
-    if s == "own" && only == "cfg" {
-        if given != "classes,runs" && given != "runs" {
-            os.eprint("klk stage own: `--only cfg` needs `--given runs` or `--given classes,runs` (until SH5d)\n");
+    if s == "own" {
+        // SH5's own form: each run's diagnostics (SH5a2; and each
+        // function's own.rs ones), or with `--only cfg` its graph (SH5a1).
+        // With `--given classes,runs` klc's classes and runs are replayed;
+        // with `--given runs` (SH5c) klk's own classes; with neither
+        // (SH5d) klk's own runs too, after `held_classes`' (in klc's
+        // order).
+        if given != "classes,runs" && given != "runs" && given != "" {
+            os.eprint("klk stage own: `--given` takes `runs` or `classes,runs`\n");
             os.exit(2);
         }
-        spill.say(ownstage.cfg_runs(d, false, given == "classes,runs"));
-        return;
-    }
-    if s == "own" && (given == "classes,runs" || given == "runs") && only == "" {
-        // SH5a2: each run's diagnostics (and each function's own.rs ones);
-        // SH5c: with `--given runs`, klk's own classes.
-        spill.say(ownstage.cfg_runs(d, true, given == "classes,runs"));
-        return;
-    }
-    if s == "own" {
-        // SH5's own form (SH5a0, the design's §2.2): fill_call_regions,
-        // own.rs, borrow.rs and the drops on klc's dump at B, compared
-        // with its `--sh5` section. The graph is built (SH5a1, `--only
-        // cfg`); own.rs, the moves and the loans are SH5a2's (`base`), so
-        // every function with a body pends on them.
-        var e: String = [];
-        for k in 0..d.prog.funcs.len {
-            if !d.prog.funcs[k].bodiless() {
-                append(&e, "pending F", k, " sh5-base\n");
-            }
+        if only != "" && only != "cfg" {
+            usage_raw();
         }
-        append(&e, "pending program sh5-base\n");
-        os.eprint(e);
-        os.exit(3);
+        var d2 = d;
+        let pre = b_errors(&d2);
+        spill.say(ownstage.cfg_runs_x(d2, only == "", given == "classes,runs", given != "", pre));
+        return;
     }
     if s == "drops" {
         var d2 = d;
