@@ -206,6 +206,7 @@ lt2u	lt2u.rs:check_instances	can't take a pointer to this Option<str>: it	3	new
 lt2u	lt2u.rs:check_instances	can't take a pointer to this str: it	18	new
 lt2u	lt2u.rs:check_instances	can't take a pointer to this {closure@ltNu_cN_closure_captures_t.kl:N:N}: it	1	new
 lt2u	lt2u.rs:check_instances	can't take a pointer to this {closure@u_cN_closure_captures_t.kl:N:N}: it	1	new
+lt2u	lt2u.rs:check_instances	can't take a pointer to this {closure@shNhN_shapes_told_once.kl:N:N}: it	1	new
 lt2u	lt2u.rs:check_instances	not yet: _ hands its function a view	8	new
 lt2u	lt2u.rs:check_instances	not yet: _ is reached through klc's library,	5	new
 lt2u	lt2u.rs:check_instances	not yet: _ over elements that hold views	13	new
