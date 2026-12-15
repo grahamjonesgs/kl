@@ -1816,7 +1816,7 @@ SH5B_PASSES = {'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed'}
 # build past while `klk check` pended them. Gone at SH5h-3: `klk build`
 # runs every check and refuses on any pend, so `stages.py fail` and
 # `build` call klc refusing where klk builds UNSOUND and a pend WRONG,
-# with no table to consult; SELF_HOSTING_PLAN §56.)
+# with no table to consult; SELF_HOSTING_PLAN §57.)
 
 
 def skip_test(sec, raw, which):

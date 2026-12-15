@@ -774,7 +774,7 @@ def pin_refuses(klk):
 
 
 def trust_gone(klk):
-    """`--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §56): `klk build` in
+    """`--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §57): `klk build` in
     every form and `klk test` refuse it (exit 2, the one line, nothing
     written), and build and test without it (a `--trust` after `klk test`'s
     `--` is the tests' argument, not klk's)."""
