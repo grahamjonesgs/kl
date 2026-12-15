@@ -102,14 +102,18 @@ GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'j': 'SH5b', 'th': 'SH5b', 'va': 'SH5b
 STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5g', 'SH5h']
 # The steps built (the ratchet, §2.4: at a step's exit, a pending of its
 # group or an earlier one fails).
-BUILT = 'SH5a2'
+BUILT = 'SH5b'
 
 # Event kinds and their groups (§2.4's tags).
-EV_TAGS = {'ElemAssign': 'th', 'Apart': 'th', 'Elems': 'th', 'Captures': 'va', 'ParamHeld': 'vb', 'Part': 'vb', 'Made': 'vb',
-           'Records': 'vb', 'HeldWrite': 'vb', 'Valid': 'vb', 'ParamPart': 'lt1', 'Merge': 'lt1x', 'Flow': 'lt1p',
+EV_TAGS = {'ElemAssign': ('th',), 'Apart': ('th',), 'Elems': ('th',), 'Captures': ('va',), 'ParamHeld': ('vb',),
+           # (SH5b-2, plan §46.2 decision 1: `Part`, `Made` and `Valid` are
+           # milestone TH's events, borrow.rs's docs, and V-b's `origin`
+           # reads them too; a `Part` with a `narrow` is LT1b-2's, below.)
+           'Part': ('th', 'vb'), 'Made': ('th', 'vb'), 'Valid': ('th', 'vb'),
+           'Records': ('vb',), 'HeldWrite': ('vb',), 'ParamPart': ('lt1',), 'Merge': ('lt1x',), 'Flow': ('lt1p',),
            # (`Static` is LT1's, LD31: a view given to a `'static` position;
            # §2.4 named it LT2x's.)
-           'Static': 'lt1', 'Confine': 'lt2x'}
+           'Static': ('lt1',), 'Confine': ('lt2x',)}
 
 
 def zstd_write(path, data):
@@ -935,7 +939,9 @@ def tags_of(sec, fmap, table):
             if ln.startswith('ev '):
                 kind = ln.split(' ', 2)[1]
                 if kind in EV_TAGS:
-                    tags[f].add(EV_TAGS[kind])
+                    tags[f].update(EV_TAGS[kind])
+                if kind == 'Part' and ' narrow Some(' in ln:
+                    tags[f].add('lt1')
                 if kind == 'Borrow' and ln.endswith('clamp true'):
                     tags[f].add('lt2w')
     for ln in sec.final:
@@ -1613,9 +1619,14 @@ KLK_BUILD_PASSES = {
 # build` must refuse too (`sh5-graph-error`, the builder's errors: SH5a1,
 # §43.6), though the pass's other sites (the moves', the loans') are
 # SH5a2's. Each step that ports a group of sites adds it here.
-# (`base`, SH5a2's sites of the moves and the loans: excused only where
-# `klk check` pends that diagnostic.)
-KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2'}
+# (`base`, SH5a2's sites of the moves and the loans, and SH5b-2's of the
+# loans, th, j and va, plan §46: excused only where `klk check` pends that
+# diagnostic, KLK_BUILD_PER_DIAG.)
+KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b'}
+# The steps whose groups `builds_covered` judges per diagnostic: their
+# sites are the loans', which klk leaves to a later step in a pending
+# function (the builder's, a1's, never pend).
+KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b'}
 KLK_BUILD_GROUP_PASSES = {'borrow'}
 
 _site_tables = []
@@ -1972,15 +1983,28 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     for kk in set(theirs) | set(ours):
         t1, t2 = theirs.get(kk, []), ours.get(kk, [])
         dk = ' '.join(str(x) for x in (kk[0],) + kk[2:])
+        # (A pass klk pends whole on a group not built: its diagnostics are
+        # pass 1's, which klc's later passes (pass 2, the flow passes)
+        # replace for the functions they run again; their text or presence
+        # isn't judged, R1's classes being for a pass klk ran without
+        # pending (SH5b-2, plan §46.3).)
+        pp = passes.get(kk[0], '')
+        whole = pp.startswith('sh5-') and pp[4:] in GROUPS and STEPS.index(GROUPS[pp[4:]]) > STEPS.index(BUILT)
         for i in range(max(len(t1), len(t2))):
             if i < len(t1) and i < len(t2):
                 matched.append((t2[i][6], t1[i][6]))
                 cls = 'equal' if t1[i][3:5] == t2[i][3:5] else 'text-differ'
+                if cls != 'equal' and whole:
+                    c[f'diag text-differ (pass {kk[0]} pends whole: {pp})'] += 1
+                    continue
                 c['diag ' + cls] += 1
                 if cls != 'equal':
                     res['known'].append((key, cls, dk, ktext(t2[i]), where))
                 continue
             if i < len(t2):
+                if whole:
+                    c[f'diag extra (pass {kk[0]} pends whole: {pp})'] += 1
+                    continue
                 c['diag extra'] += 1
                 res['known'].append((key, 'extra', dk, ktext(t2[i]), where))
                 continue

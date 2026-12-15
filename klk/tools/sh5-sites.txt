@@ -132,7 +132,7 @@ j	loans.rs:across_call	a view of _, a top-level variable that	102	new
 va	loans.rs:apart	this _ loop's view of the next element	6	new
 va	loans.rs:apart	this call gets two views of _, and	248	new
 j	loans.rs:apart_captures	this closure captures _ and _, two views	129	new
-base	loans.rs:apart_elem_assign	this gives the tuple _ two views of	603	new
+th	loans.rs:apart_elem_assign	this gives the tuple _ two views of	603	new
 th	loans.rs:apart_elem_assign	this gives the tuple _ two views that	4028	new
 th	loans.rs:apart_elems	this _ holds two views of _, and	2	new
 th	loans.rs:apart_elems	this tuple holds two views of _, and	1794	new
@@ -149,7 +149,7 @@ lt1p	loans.rs:held_write	can't store _ in _ through _: through	15	new
 lt1	loans.rs:held_write	can't store _ in _: through _, a	355	new
 lt1p	loans.rs:held_write	can't store this view in _ through _:	9	new
 lt1	loans.rs:held_write	can't store this view in _: through _,	254	new
-vb	loans.rs:leaf_store	this would give _ two views of _,	12	new
+th	loans.rs:leaf_store	this would give _ two views of _,	12	new
 base	loans.rs:report	_ gets a new value here (again, in	14	new
 base	loans.rs:report	a view of _ is in use after	5	new
 base	loans.rs:report	cannot append to _ while a read-only view	804	new
