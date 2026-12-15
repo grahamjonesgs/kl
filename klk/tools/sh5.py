@@ -105,7 +105,11 @@ STEPS = ['SH5a0', 'SH5a1', 'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5e', 'SH5f', 'SH5
 BUILT = 'SH5c'
 
 # Event kinds and their groups (§2.4's tags).
-EV_TAGS = {'ElemAssign': ('th',), 'Apart': ('th',), 'Elems': ('th',), 'Captures': ('va',), 'ParamHeld': ('vb',),
+EV_TAGS = {'ElemAssign': ('th',), 'Apart': ('th',), 'Elems': ('th',), 'Captures': ('va',),
+           # (SH5c, plan §48.2 decision 2: a split view parameter's
+           # `ParamHeld` (its placeholders and records, `split_loans`) is
+           # LT1b-2's; the event line doesn't tell a split one.)
+           'ParamHeld': ('vb', 'lt1'),
            # (SH5b-2, plan §46.2 decision 1: `Part`, `Made` and `Valid` are
            # milestone TH's events, borrow.rs's docs, and V-b's `origin`
            # reads them too; a `Part` with a `narrow` is LT1b-2's, below.)
