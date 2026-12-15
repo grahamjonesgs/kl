@@ -6047,3 +6047,51 @@ own form) and va (366: `Captures`, J's `apart_captures`).
   - klk on klk/main.kl (`build --trust --emit-ll`): 103,592 KiB peak, 2.3 s (x86_64-linux);
     105,316 KiB (klausscpu-linux).
 - **Left for later:** main's klk/check.kl isn't `klc fmt`-clean (SHM1's; not touched here).
+
+## 48. SH5c: V-b1 and VBH, the held classes (2026-12-15)
+
+Branch `sh5c` from sh5b2 728df54 (§47 is SH5h-1's, on its own branch). SH5's design §4's SH5c
+row: what klk still pends on vb. At sh5b2 that is a graph with a `ParamHeld`, `Records` or
+`HeldWrite` (`pend_group`), a conflict where `struct_part_note` would note, every function whose
+graph reads a held result's class (`class_read`: klk had no `held_classes`; 1,371 items on
+klk/main.kl) and the `view_items` pass.
+
+### 48.1 Scope and approach
+
+- **loans.kl, V-b's state:** `State`'s `origin` and `vbid` (their join, the live cut,
+  `origin_step`, `whole_origin`), the view parameters' held loans (`ParamHeld`, not split: a
+  split one is LT1b-2's and pends lt1 by its `Param`), `held_write` with `store_back`,
+  `store_is_flow` for a store's `Flow`, `struct_part_note`'s note and help, and `classify` /
+  `ret_class`.
+- **Two later decisions `held_write` consults, ported as decisions only:** LT1x's `cross_part`
+  (its refusal notes are part of V-b's error text; an accepted store sets `cross`) and LT1+'s
+  `flow_case` (pure: regions, labels, roots). What they decide stays pending where it
+  matters: an accepted cross-part store makes klc run pass 2 (the borrow check and the gates
+  pend whole on lt1x); an accepted flow applies `flow()` (SH5f's: the function pends lt1p
+  where the store's `Flow` applies). Without them every V-b refusal would pend, since every
+  refused store reaches `cross_part` and is followed by a `Flow`.
+- **borrow.rs's `held_candidates`, `held_classes` and `view_items`** (in ownstage.kl, beside
+  `run_checked`): the worklist as klc's, callees first; each candidate's graph built with the
+  classes then, its loans `classify`d.
+- **R2's pending propagation:** a candidate whose run pends (its graph's later events, or a
+  later group met while classifying) has no class (never the start value); a candidate whose
+  run reads one has none either (`pending-by` the root); a function whose pass-1 graph reads
+  one pends on the root's group, and `view_items` pends whole where it would read one.
+- **klk check and klk build** compute the classes before pass 1 and build every graph with
+  them; `class_read` no longer pends. `view_items` runs after `held_value_gates` (its key).
+- **The harness:** the own form runs `klk stage own --given runs` (no `classes`): klk replays
+  klc's `held_classes` runs in klc's order with its own `classify`, prints its `classes` line,
+  and also its own worklist's (`classes-klk`), both compared with klc's; the cfg form's
+  `interim-classes` pend goes (the class between two runs is klk's own now). `BUILT = 'SH5c'`;
+  `KLK_BUILD_GROUPS` gains vb.
+
+### 48.2 Decisions (Claude's, for Graham to review)
+
+1. **`cross_part` and `flow_case` are ported now as decisions** (LT1x's and LT1+'s, SH5d's
+   and SH5f's rows), so that V-b's refusals are judged; their effects (pass 2, `flow()`) stay
+   pending.
+2. **`Records` is LT1b-2's** (a split result's records, R3, `seed`): it pends lt1, not vb; the
+   tags give it both.
+3. **A candidate with two held view parameters and no regions:** klc's `ret_class` takes
+   `held_loans.values().next()`, a `HashMap`'s first, which is no fixed order. klk takes the
+   first `ParamHeld` of the graph.
