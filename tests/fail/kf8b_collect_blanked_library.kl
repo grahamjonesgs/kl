@@ -1,0 +1,26 @@
+// KF8b (SELF_HOSTING_PLAN §56.1): klc's `at_program_call` moves a
+// monomorphization error out of klc's library to the program's call, the
+// library's line a note. mono_traits.rs `in_library` told the library by
+// its text, so lib/iter.kl loaded with milestone J's regions blanked (as
+// here) wasn't klc's library and `collect_result`'s error stayed at
+// lib/iter.kl:567:16. It is told by the module's `builtin` flag now: both
+// errors are at the program's `collect`.
+struct Keep<I> { it: I, live: bool }
+impl<I> Drop for Keep<I> { fn drop(var self) {} }
+struct Bag { n: i64 }
+impl FromIterator<i64> for Bag {
+    fn from_iter<I: Iterator<Item = i64>>(it: I) -> Bag {
+        let k = Keep { it: it, live: true };
+        Bag { n: 1 }
+    }
+}
+trait Coll: FromIterator<Result<Option<i64>, bool>> {}
+impl<C, E> Coll for Result<C, E> where Result<C, E>: FromIterator<Result<Option<i64>, bool>> {}
+fn k<T: Coll>() -> T { (0..3).map(|x| -> Result<Option<i64>, bool> { Ok(Some(x)) }).collect() }
+fn main() {
+    let o: Result<Option<Bag>, bool> = k();
+    print(o.is_ok(), "\n");
+}
+
+// error: kf8b_collect_blanked_library.kl:19:24: error: `Result<Option<Bag>, bool>` can't be collected here
+// error: kf8b_collect_blanked_library.kl:19:24: error: `Option<Bag>` can't be collected here

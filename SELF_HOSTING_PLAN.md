@@ -7245,3 +7245,46 @@ corpus's probes/475391d0333e9c8e/fx2.kl: `a1`'s callers `a2`, `a4` rerun as F1 F
   `cfg_runs_x` ("whose order is klc's, a `HashMap`'s: decision 1 of §49"), and sh5.py's
   `own_one` docstring; klk's own worklist could now replace the replay of klc's runs (its order
   is klc's), a simplification, not a fix.
+
+### 56.1 KF8b: `in_library` by the module, not by the text (2026-12-15)
+
+Found by SH5h-2 (§55.6 on branch sh5h2): mono_traits.rs `in_library`, which `at_program_call`
+asks whether a monomorphization error's primary is in klc's library (to put it at the program's
+call, the library's line a note: the E verification's NIT 1, Ef-8, KL_LANGUAGE_PLAN §35.26),
+compared the loaded text with the embedded library files. The prelude, lib/iter.kl and
+lib/slice.kl are loaded with milestone J's, E's and V's regions blanked unless the program names
+them (`jlib::blank`), which is most programs, and KLC_NO_I_LIBS cuts the prelude short; such a
+text isn't the embedded file, so its errors stayed at the library's line. **A bug:** the rule is
+about where klc's library is, not about which of its regions were loaded (Ef-8's commit fee9cc6
+added the text test as the only way mono had to tell; the checker's own test,
+`linux_library_uses`, reads the module's `builtin` flag).
+
+- **The fix** (branch `kf8`, its own commit after KF8): `hir::Program::texts_lib`, beside `texts`,
+  each text's module's `builtin || own_library` (check.rs, where the program is made: own_library
+  keeps `klc test lib/iter.kl`'s root file klc's library, as its text made it before);
+  `in_library` reads it. Line numbers of hir.rs, check.rs and mono_traits.rs kept (the dumps'
+  message sites); the raw dump doesn't print the new field.
+- **The test:** tests/fail/kf8b_collect_blanked_library.kl, SH5h-2's probe d3: both `collect`
+  errors at the program's call (main's klc: the second at lib/iter.kl:567:16).
+- **What moves:** errors whose primary is in a blanked library and that `at_program_call` handles
+  (a monomorphization refusal: `collect`'s per-instance rule). The corpus's cached dumps have 12
+  error lines with a primary in lib/ (5 jobs); only probes/930f8fb40819a6cb/d3.kl's moves (its
+  B and C dumps' rendered line: `lib/iter.kl:567:16` -> `d3.kl:12:24`); the others are the
+  `every` handler's drop errors (h7, h9, tests/fail/gtraits_iter_handlers: not through
+  `at_program_call`, unchanged) and `klc test lib/ops.kl`'s own errors (unchanged).
+- **Gates:** cmp.py over the tree and the guide (KF8's klc against KF8b's): 3,122 programs,
+  18,369 builds, 18,366 identical; the only difference tests/fail/kf8b_collect_blanked_library.kl's
+  3 builds (its second error moved), 0 newly refused, IR 0 differ, run output the usual 11; `stages.py fail --klc` (kf8b's klc, klk built from main, which reads the
+  `builtin` flag already): 4,786 jobs, the same 4,782, wrong 0, against the baseline 0 new, 0 no
+  longer seen; the release suite: 406 unit and 16,075 suite tests passed, 0 failed.
+- **klk:** main's `klk build`/`klk check` already tell the library by `builtin` (pipeline.kl
+  `texts_lib`); main's hirio.kl `load_texts` (`klk stage mono`, from a dump) copies klc's text
+  test (`lib = lt == t`, the unblanked file's text); sh5h2's commit 016bd0f made the pipeline copy
+  it too (`lib_texts`). To follow KF8b: the pipeline back to the module's flag (`mi > 0 &&
+  builtin`, or `builtin || own_library` to be exact for `klk build lib/iter.kl`), and hirio's
+  `lib` true for a `lib/NAME.kl` file found as klc's library (read from `--libdir`, whole or
+  blanked: the dump has no flag); the probe tests/fail/sh5h2_collect_blanked_library.kl's second
+  expectation becomes `sh5h2_collect_blanked_library.kl:18:24: error: `Option<Bag>` can't be
+  collected here` (or the probe dropped for kf8b's, the same program). The sh5 cache's
+  p-930f8fb40819a6cb B and C dumps hold the old line: redump that job (or judge it with `--klc`)
+  once klk follows.

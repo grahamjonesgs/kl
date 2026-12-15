@@ -56,10 +56,10 @@ pub struct Program {
     /// hides the prelude's `drop` (milestone W's review, tools R3): only
     /// where `drop` is the prelude's do messages suggest it.
     pub drop_hidden: Vec<(u32, bool)>,
-    /// The source files' texts, with their base positions (names.rs
-    /// `Globals::texts`): the drop warning's `drop(x);` fix looks at the
-    /// lines it edits (milestone X).
+    /// The source files' texts, with their base positions (names.rs `Globals::texts`, milestone X's
+    /// fix), and whether each is klc's library's (its module's, `in_library`, KF8b).
     pub texts: Vec<(usize, String)>,
+    pub texts_lib: Vec<bool>,
     /// The associated constants' values, checked (milestone I), by their
     /// index in `Traits::values`.
     pub assoc_values: Vec<Option<Expr>>,
