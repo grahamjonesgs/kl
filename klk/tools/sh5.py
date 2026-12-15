@@ -1987,7 +1987,7 @@ def verdict_one(a, raw, r, fmap, table, tmp):
         # pass 1's, which klc's later passes (pass 2, the flow passes)
         # replace for the functions they run again; their text or presence
         # isn't judged, R1's classes being for a pass klk ran without
-        # pending (SH5b-2, plan §46.3).)
+        # pending (SH5b-2, plan §46.2, decision 4).)
         pp = passes.get(kk[0], '')
         whole = pp.startswith('sh5-') and pp[4:] in GROUPS and STEPS.index(GROUPS[pp[4:]]) > STEPS.index(BUILT)
         for i in range(max(len(t1), len(t2))):
