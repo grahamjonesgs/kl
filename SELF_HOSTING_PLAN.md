@@ -7367,3 +7367,10 @@ instance flow passes) and sh3 (`klk check` past hook B) are gone from every form
   the two to differ, that note would have to fall in a user module that is a byte copy of a library
   file and holds the program's `.collect()` call, and no library file calls `collect`. So no program
   can tell them apart today (noted in `lib_texts`' comment).
+- **Gates after the fixes** (head adf767f): the five tests and the earlier probe at x86_64-linux,
+  klausscpu-linux and klausscpu-none: `klk check` and `klk build --trust` stderr equal to klc's,
+  exit 1; verdict `--write-floors` (lock): 0 UNSOUND, nothing pends, refused by both 25,356, diag
+  equal 60,862; verdict `--every 10`: exit 0, 2,547 refused by both, equal-accept 1,776; mono
+  `--every 5`: 1,035 jobs, ok 743, differ 0, UNSOUND 0; `stages.py fail`: 4,801 jobs, wrong 0,
+  baseline 0 new; test 52 the same; `klc test klk/main.kl` 27 passed; `fixedpoint.sh --quick
+  --dumps` holds, peak 108,284 / 108,648 KiB; `klk check klk/main.kl` exit 0 at both targets.
