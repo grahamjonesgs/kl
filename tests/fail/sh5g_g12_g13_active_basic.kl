@@ -1,0 +1,36 @@
+// SH5g (mutants G12, G13): own.rs's view-literal walk runs only in an active function
+// (`active_basic`, LT2x's T1-T3, LD587): `caller` calls a function whose signature writes
+// `+ 'a` (T3), so raw-made text can't enter its view literal; `other` isn't active.
+struct V<'a> { s: str }
+trait Show { fn get(self) -> i64; }
+struct Rest<'a> { s: str }
+impl Show for Rest { fn get(self) -> i64 { self.s.len } }
+struct P { n: i64 }
+impl Show for P { fn get(self) -> i64 { self.n } }
+fn obj<'a>(b: box dyn Show + 'a) -> i64 { b.get() }
+fn caller() -> i64 {
+    let t = format("abcdef");
+    var n = 0;
+    unsafe {
+        let r = t[..] as []raw u8;
+        let v = V { s: r[0..3] as str };
+        n = v.s.len;
+    }
+    n + obj(box P { n: 1 })
+}
+fn other() -> i64 {
+    let t = format("abcdef");
+    var n = 0;
+    unsafe {
+        let r = t[..] as []raw u8;
+        let v = V { s: r[0..3] as str };
+        n = v.s.len;
+    }
+    n
+}
+fn main() {
+    print(obj(box Rest { s: "x" }), "\n");
+    print(caller() + other(), "\n");
+}
+
+// error: can't store this str in the field `V.s`: it views memory through a raw pointer, which may not live as long
