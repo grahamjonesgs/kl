@@ -4088,6 +4088,14 @@ verdict is the same, only the text of a note changed.
   second klc nondeterminism (held_classes' `callees` HashMap: dump order only) is a KF candidate
   (§48.4).
 
+- **SH5e merged (2026-12-15, main f03ede1; SELF_HOSTING_PLAN §54).** R9 (closures numbering, `r9_args`,
+  `r9_walk`, R9H) turned out to be ported already by SH2c2, SH4-2, SH5a1 and SH5f1; SH5e re-checked
+  r9walk.kl against plainargs.rs line by line, made r9_walk pend on `front` (not printed after a
+  front-end refusal, as f8walk), set the ratchet's BUILT to SH5e (lt2 closed), and added two
+  tests/fail probes for arms the corpus missed. Gates: every whole-corpus form 0 differ / 0 UNSOUND;
+  refused by both 25,009; views' 4,483 r9_walk pends gone; 13 of 16 mutants killed (E02 unreachable,
+  E11/E16 equivalent). Reviewed by the coordinator (11 Kl lines). Left: SH5h.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
