@@ -150,6 +150,7 @@ lt1	loans.rs:held_write	can't store _ in _: through _, a	355	new
 lt1p	loans.rs:held_write	can't store this view in _ through _:	9	new
 lt1	loans.rs:held_write	can't store this view in _: through _,	254	new
 th	loans.rs:leaf_store	this would give _ two views of _,	12	new
+th	loans.rs:leaf_store	this would give _ two views of what	1	new
 base	loans.rs:report	_ gets a new value here (again, in	14	new
 base	loans.rs:report	a view of _ is in use after	5	new
 base	loans.rs:report	cannot append to _ while a read-only view	804	new
