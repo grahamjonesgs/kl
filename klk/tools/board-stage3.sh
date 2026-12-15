@@ -70,7 +70,7 @@ stage3() {
     sampler=$!
     # shellcheck disable=SC2086
     echo "$(date +%T) stage3 $t" >> progress.log
-    limited sh -c 'ulimit -S -s 8192; exec /usr/bin/time -v ./klk-kc build --trust --pinned --libdir lib --target "$1" --emit-ll -o "s3-$1.ll" '"$sp"' klk/main.kl' x "$t" > "s3-$t.out" 2> "s3-$t.err"
+    limited sh -c 'ulimit -S -s 8192; exec /usr/bin/time -v ./klk-kc build --pinned --libdir lib --target "$1" --emit-ll -o "s3-$1.ll" '"$sp"' klk/main.kl' x "$t" > "s3-$t.out" 2> "s3-$t.err"
     r=$?
     touch "s3-$t.done"
     wait "$sampler" 2>/dev/null
@@ -92,7 +92,7 @@ stage3() {
 # soft and hard stack limit LIMIT KB, or LIMIT `default` (8 MB soft).
 one() {
     limited sh -c 'ulimit -c 0; if [ "$1" = default ]; then ulimit -S -s 8192; else ulimit -s "$1"; fi || exit 99
-        exec ./klk-kc build --trust --keep-going --emit-ll -o /dev/null --target x86_64-linux --libdir lib "$2" >/dev/null 2>&1' x "$1" "$2"
+        exec ./klk-kc build --keep-going --emit-ll -o /dev/null --target x86_64-linux --libdir lib "$2" >/dev/null 2>&1' x "$1" "$2"
 }
 
 stack() {

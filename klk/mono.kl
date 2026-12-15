@@ -122,17 +122,14 @@ struct Mono {
     /// `klk stage mono`'s pends of the instance check (`pending-pass` and
     /// `pending-item` lines), else empty.
     sh5: String,
-    /// `klk build --trust`: klc accepted, so the instance check runs past
-    /// a pend (§47.2).
-    trust: bool,
     /// The whole program's xpart and flowing sets, which the instance
     /// check is seeded with (SH5d, SH5h-2).
     xseed: instcheck.Seed,
     /// mono's five passes' ranges, `from, to` each in klc's order, indexes
     /// into `diags` (`klk check --diag-keys`, SH5h-2).
     marks: [dyn]i64,
-    /// The instance check's pends without `trust`: the instances, and the
-    /// pass from where it stopped (`klk check`, SH5h-2).
+    /// The instance check's pends: the instances, and the pass from where
+    /// it stopped (`klk check`, SH5h-2; `klk build`, SH5h-3).
     ckitems: [dyn]instcheck.Item,
     ckpend: String,
 }
@@ -228,7 +225,6 @@ impl Mono {
             cur_admitted: false,
             regions: 0,
             sh5: [],
-            trust: true,
             xseed: instcheck.Seed.none(),
             marks: [],
             ckitems: [],
@@ -3924,9 +3920,7 @@ impl Mono {
     fn range(var self, name: str, n0: i64) {
         self.marks.push(n0);
         self.marks.push(self.diags.list.len);
-        if !self.trust {
-            append(&self.sh5, "mono-pass ", name, " ", n0, " ", self.diags.list.len, "\n");
-        }
+        append(&self.sh5, "mono-pass ", name, " ", n0, " ", self.diags.list.len, "\n");
     }
 
     fn any_pva(var self, args: i64) -> bool {
@@ -4297,7 +4291,7 @@ impl Mono {
         }
         // G2c and G2d: own.rs and borrow.rs, as on concrete code.
         var inner = instcheck.Inner.new();
-        self.p = instcheck.own_borrow(take(&self.p), own, first, self.trust, &self.xseed, &inner);
+        self.p = instcheck.own_borrow(take(&self.p), own, first, &self.xseed, &inner);
         for d in inner.diags.iter() {
             if d.warning {
                 continue;
@@ -4319,31 +4313,29 @@ impl Mono {
                 self.diags.push(d.clone());
             }
         }
-        if !self.trust {
-            for it in inner.items.iter() {
-                append(&self.sh5, "pending-item F", it.f, " ", it.why, "\n");
-            }
-            if inner.pend.len > 0 {
-                append(&self.sh5, "pending-pass check_instances ", inner.pend, "\n");
-            }
-            self.ckitems = take(&inner.items);
-            self.ckpend = take(&inner.pend);
+        for it in inner.items.iter() {
+            append(&self.sh5, "pending-item F", it.f, " ", it.why, "\n");
         }
+        if inner.pend.len > 0 {
+            append(&self.sh5, "pending-pass check_instances ", inner.pend, "\n");
+        }
+        self.ckitems = take(&inner.items);
+        self.ckpend = take(&inner.pend);
     }
 }
 
-/// check.rs from hook C to hook D, without SH4b's parts. `trust`: `klk
-/// build --trust` (klc accepted); else `klk stage mono`, where the
-/// instance check stops at a pend (§47.2).
-pub fn run(p: Program, test: bool, trust: bool) -> MonoOut {
-    run_seeded(p, test, trust, instcheck.Seed.none())
+/// check.rs from hook C to hook D, without SH4b's parts. The instance
+/// check stops at a pend (§47.2), and the caller refuses on it (since
+/// SH5h-3 `klk build` too: `--trust` ran it on).
+pub fn run(p: Program, test: bool) -> MonoOut {
+    run_seeded(p, test, instcheck.Seed.none())
 }
 
 /// `run`, the instance check seeded with the whole program's xpart set
 /// (`seed`, SH5d).
-pub fn run_seeded(p: Program, test: bool, trust: bool, seed: instcheck.Seed) -> MonoOut {
+pub fn run_seeded(p: Program, test: bool, seed: instcheck.Seed) -> MonoOut {
     let none: [dyn]contexts.HInfo = [];
-    run_handled(p, test, trust, seed, false, none[..])
+    run_handled(p, test, seed, false, none[..])
 }
 
 /// `run_seeded`, with the handlers' rules (`contexts.handler_checks`, given
@@ -4351,9 +4343,8 @@ pub fn run_seeded(p: Program, test: bool, trust: bool, seed: instcheck.Seed) -> 
 /// `reached`, the lost types and `all_zero_warnings`, each step returning on
 /// errors (check.rs 640-655; `klk check` and `klk build`: the SH5h-2
 /// review's MAJOR 1).
-pub fn run_handled(p: Program, test: bool, trust: bool, seed: instcheck.Seed, handlers: bool, hinfo: []const contexts.HInfo) -> MonoOut {
+pub fn run_handled(p: Program, test: bool, seed: instcheck.Seed, handlers: bool, hinfo: []const contexts.HInfo) -> MonoOut {
     var m = Mono.new(p);
-    m.trust = trust;
     m.xseed = seed;
     // (check.rs: the automatic drops' edges, from what each body drops,
     // join `may_grow` after hook C; only for the budget.)

@@ -827,13 +827,11 @@ pub fn seed_of(s: str) -> Option<Seed> {
 /// whole program's sets not given, or an instance whose run pended with a
 /// `HeldWrite` (R2's xpart) or a `Flow` (R2's flows) in its graph that an
 /// instance calls or names, on its group. None can happen today (nothing
-/// pends at the loans or the builder, §53.2 decision 1). Without `trust`
-/// (`klk stage mono`, `klk check`) a pend stops the pass (`r.pend`; what
-/// klc does next isn't known); with it (`klk build --trust`: klc accepted)
-/// the check runs on and what it finds refuses: under R2's whole pend, the
-/// closure, the gates, pass 2 and the flow passes on the sets klk knows
-/// (§49.4, §51.3 decision 6).
-pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *const Seed, r: *Inner) -> Program {
+/// pends at the loans or the builder, §53.2 decision 1). A pend stops the
+/// pass (`r.pend`; what klc does next isn't known), in `klk stage mono`,
+/// `klk check` and `klk build` alike (`klk build --trust` ran it on, until
+/// SH5h-3).
+pub fn own_borrow(p: Program, ids: []const i64, first: i64, seed: *const Seed, r: *Inner) -> Program {
     var q = p;
     var own_pend = format("");
     for id in ids {
@@ -853,12 +851,12 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
     if has_errors(&r.diags) {
         return q;
     }
-    if !trust && own_pend.len > 0 {
+    if own_pend.len > 0 {
         r.pend = own_pend;
         return q;
     }
     var later = format("");
-    if !trust && !seed.given {
+    if !seed.given {
         // (`klk stage mono` without `--xpart`: the whole program's sets
         // aren't known where a graph could make them non-empty.)
         let quiet0 = graph.GQUIET;
@@ -878,7 +876,7 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
         graph.GQUIET = quiet0;
         q = take(&bd0.p);
     }
-    if !trust && later.len > 0 {
+    if later.len > 0 {
         r.pend = later;
         return q;
     }
@@ -964,9 +962,8 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
         if whole_x.len > 0 && later.len == 0 {
             later = whole_x.clone();
         }
-        // (With `trust`, the closure, the gates and pass 2 run on the set
-        // klk knows under R2's whole pend, as `run_checked`: §49.4.)
-        if (whole_x.len == 0 || trust) && xp.len > 0 {
+        // (Under R2's whole pend they don't run, as `run_checked`: §49.4.)
+        if whole_x.len == 0 && xp.len > 0 {
             ownstage.xpart_close(&xp, fns[..], &calls);
             ownstage.xpart_gates(&bd.p, fns[..], &xp, &gates);
             bd.xpart = ownstage.xp_set(&xp);
@@ -1000,11 +997,9 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
             bd.flowing = collections.HashSet.new();
         }
     }
-    if (later.len == 0 || trust) && (flowing.len > 0 || unk_f.len > 0) {
-        // (LT1+'s F3 and F6 with the xpart set, as `run_checked`'s; with
-        // `trust` under a whole pend too, on what klk knows: §51.3
-        // decision 6.)
-        let w = ownstage.flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates, trust);
+    if later.len == 0 && (flowing.len > 0 || unk_f.len > 0) {
+        // (LT1+'s F3 and F6 with the xpart set, as `run_checked`'s.)
+        let w = ownstage.flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates);
         if later.len == 0 && w.len > 0 {
             later = group(w[..]);
         }
@@ -1016,7 +1011,7 @@ pub fn own_borrow(p: Program, ids: []const i64, first: i64, trust: bool, seed: *
             r.items.push(Item { f: fns[j], why: group(per[j].why[..]) });
         }
     }
-    if !trust && later.len > 0 {
+    if later.len > 0 {
         r.pend = later;
         return take(&bd.p);
     }

@@ -12,7 +12,7 @@
 # source_filename):
 #   1. KLK1 (klk built by klc, x86_64-linux) writes the stage-2 IR at both
 #      targets: their sha256 are the expected digests. Unless --klk-kc, it
-#      also builds klk-kc (`build --trust --pinned --target
+#      also builds klk-kc (`build --pinned --target
 #      klausscpu-linux`; KLC_KLAUSSCPU_CLANG may name a clang wrapper).
 #   2. The pack (DIR/pack): klk-kc, klk/*.kl, lib/, runtime/klrt.c,
 #      digests.txt, board-stage3.sh, and with --stack the stack inputs
@@ -84,12 +84,12 @@ board() {
 
 # 1. The PC's stage 2.
 for t in klausscpu-linux x86_64-linux; do
-    (ulimit -v 8000000; "$KLK1" build --trust --pinned --libdir lib --target "$t" --emit-ll -o "$OUT/s2-$t.ll" klk/main.kl) || { echo "board-run.sh: stage 2 at $t failed" >&2; exit 1; }
+    (ulimit -v 8000000; "$KLK1" build --pinned --libdir lib --target "$t" --emit-ll -o "$OUT/s2-$t.ll" klk/main.kl) || { echo "board-run.sh: stage 2 at $t failed" >&2; exit 1; }
     echo "$t $(sha256sum "$OUT/s2-$t.ll" | cut -d' ' -f1)" >> "$P/digests.txt"
 done
 if [ -z "$KC" ]; then
     KC=$OUT/klk-kc
-    (ulimit -v 8000000; "$KLK1" build --trust --pinned --target klausscpu-linux klk/main.kl -o "$KC") || { echo "board-run.sh: klk-kc failed to build" >&2; exit 1; }
+    (ulimit -v 8000000; "$KLK1" build --pinned --target klausscpu-linux klk/main.kl -o "$KC") || { echo "board-run.sh: klk-kc failed to build" >&2; exit 1; }
 fi
 cp "$KC" "$P/klk-kc"
 cp klk/*.kl "$P/klk/"

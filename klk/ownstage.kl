@@ -1324,22 +1324,20 @@ fn has_ev(bd: *const Bd, fl: bool) -> bool {
 /// view, a skipped part), so no pass runs and each pends on it;
 /// `borrow_whole`: whether klc runs the borrow check isn't known (a pass
 /// before it that klk pends may refuse: R9's walk), so it and
-/// `held_value_gates` pend on it. A function klk can't check yet pends on its group (`pends`). With
-/// `trust` (`klk build --trust`) the borrow check runs where own.rs's run
-/// left a function pending; else (`klk check`) whether klc's runs at all
-/// isn't known then, and it pends whole.
+/// `held_value_gates` pend on it. A function klk can't check yet pends on its group (`pends`), and
+/// whether klc's borrow check runs at all isn't known then: it pends whole.
+/// (`klk build` and `klk check` alike; `klk build --trust` ran it on, until
+/// SH5h-3.)
 ///
 /// LT1x (SH5d): pass 1's `cross` stores make the xpart set, closed under
 /// direct calls (R2); `xpart_gates` (R3) and pass 2 on the callers of an
 /// xpart function follow, as klc's `check_with`. A function whose pass-1
 /// run pends with a `HeldWrite` in its graph may be xpart (R2): where a
 /// call or a function value names it, the borrow check and
-/// `held_value_gates` pend whole on its group; with `trust` the closure,
-/// the gates and pass 2 still run on the set klk knows (§49.4). LT1+'s
-/// flow passes and F6's gates follow (SH5f2, `flow_passes`), with the
-/// xpart set, as klc's: R2 for an unknown `flows` likewise (§51.3 decision
-/// 2), and with `trust` they run on what klk knows (decision 6).
-pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, trust: bool, apply: bool) -> Program {
+/// `held_value_gates` pend whole on its group. LT1+'s flow passes and F6's
+/// gates follow (SH5f2, `flow_passes`), with the xpart set, as klc's: R2
+/// for an unknown `flows` likewise (§51.3 decision 2).
+pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_whole: str, borrow: bool, apply: bool) -> Program {
     var q = p;
     hoist.hoist_lends(&q);
     drops.number_exits(&q);
@@ -1367,7 +1365,7 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             let g = holders.own_run(&q, k, &ds);
             if g.len > 0 {
                 c.pends.push(FnPend { f: k, why: format("sh5-", g) });
-                if !trust && run_b {
+                if run_b {
                     run_b = false;
                     c.borrow_pend = format("sh5-", g);
                     c.gates_pend = format("sh5-", g);
@@ -1470,12 +1468,10 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
                 }
             }
         }
-        if (whole_x.len == 0 || trust) && xp.len > 0 {
+        if whole_x.len == 0 && xp.len > 0 {
             // R2: the least set closed under direct calls; R3: only direct
             // calls in plain functions reach an xpart function. (Under R2's
-            // whole pend `klk check` stops; with `trust` they run on the
-            // set klk knows, which is within klc's: see SELF_HOSTING_PLAN
-            // §49.4, the SH5d review's MAJOR 1.)
+            // whole pend they don't run: SELF_HOSTING_PLAN §49.4.)
             xpart_close(&xp, fns[..], &calls);
             xpart_gates(&bd.p, fns[..], &xp, &gates);
             // Pass 2: the functions calling an xpart function, again, with
@@ -1514,13 +1510,10 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
     if whole_x.len > 0 {
         later = whole_x;
     }
-    if run_b && (later.len == 0 || trust) && (flowing.len > 0 || unk_f.len > 0) {
+    if run_b && later.len == 0 && (flowing.len > 0 || unk_f.len > 0) {
         // (SH5f2: LT1+'s flow passes and F6's gate, with the xpart set
-        // (klc's `check_one(.., &set, &flowing)`). With `trust` they run
-        // under a whole pend all the same, on what klk knows: a merge only
-        // forgets facts and a flow only adds loans, so what refuses here
-        // klc refuses (§51.3 decision 6, §49.4).)
-        let w = flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates, trust);
+        // (klc's `check_one(.., &set, &flowing)`).)
+        let w = flow_passes(&bd, &cls, fns[..], &flowing, &unk_f, &all, &per, &gates);
         if later.len == 0 {
             later = w;
         }
@@ -2185,9 +2178,8 @@ test fn xpart_closes_under_direct_calls() {
 /// these runs) may flow; where one not found to flow is referenced (a
 /// direct call or a function value), what klc's passes and gates do isn't
 /// known: the group to pend the borrow check and `held_value_gates` on
-/// (its root's), else "". With `trust` F6's gates run then too, on the
-/// known flowing set (within klc's).
-pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag, trust: bool) -> String {
+/// (its root's), else "", and F6's gates don't run.
+pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dyn]i64, unk: *[dyn]FnPend, all: *[dyn]drops.FnDrops, per: *[dyn]FnRun, gates: *[dyn]Diag) -> String {
     var calls: [dyn][dyn]i64 = [];
     for f in fns {
         calls.push(direct_callees(&bd.p, f));
@@ -2240,7 +2232,7 @@ pub fn flow_passes(bd: *Bd, cls: *const Classes, fns: []const i64, flowing: *[dy
             }
         }
     }
-    if why.len > 0 && !trust {
+    if why.len > 0 {
         return why;
     }
     if any {

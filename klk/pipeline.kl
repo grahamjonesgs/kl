@@ -9,14 +9,14 @@
 //! stage leaves pending (`sh5-*`, mono's `sh2d-expansion`, the lowering's
 //! `stand-in`). Nothing is SH4b's since SH4b6. A refusal prints
 //! `klk build: pending STAGE REASON (N)` lines on stderr and exits 3, and
-//! no IR is written. klc's checks between hooks A and B that only refuse
-//! programs (SH5's view rules, `contexts`, `linux_library_uses`,
-//! `recursive_views`) are not run: klk build accepts a superset of what klc
-//! accepts until SH2d and SH5, and its IR is compared with klc's only where
-//! klc accepts. Not so `Program.admitted` (plainargs.rs's admissions, which
-//! the drops and the holders read): klk's checker records the admissions it
-//! makes (SH2c2c-1), and a checked call that would admit a plain view
-//! without a record is refused (`bridge sh5-admitted`).
+//! no IR is written. Since SH5h-3 every check klc runs is run (SH5's
+//! ownership, borrowing and lifetime checks with the rest, as `klk check`
+//! runs them), and a pend anywhere refuses, as `klk check` judges it: no
+//! `--trust`, no superset of what klc accepts. `Program.admitted`
+//! (plainargs.rs's admissions, which the drops and the holders read):
+//! klk's checker records the admissions it makes (SH2c2c-1), and a checked
+//! call that would admit a plain view without a record is refused (`bridge
+//! sh5-admitted`).
 use os;
 use collections;
 use diag.{Diags, Source};
@@ -96,7 +96,7 @@ impl Why {
     }
 }
 
-let USAGE: str = "usage: klk build --trust [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] [--spill-dir DIR] FILE [C files]\n       --spill-dir DIR: where the functions' IR is spilled while building (default: beside OUT if it is a file, else $TMPDIR, else the current directory)\n";
+let USAGE: str = "usage: klk build [--target TARGET] [--mmio linux|mock] [--libdir DIR] [--pinned] [-O0..3] [--leak-check] [--lib] [-l LIB] [--emit-ll | --dump-at B|C|D] [--keep-going] [-o OUT] [--spill-dir DIR] FILE [C files]\n       --spill-dir DIR: where the functions' IR is spilled while building (default: beside OUT if it is a file, else $TMPDIR, else the current directory)\n";
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -107,8 +107,7 @@ fn usage() -> ! {
 /// hooks A and B, its bookkeeping): the functions by id, the globals,
 /// `main`, `lazy`, `drop_hidden`, the texts, the expansion test's edges
 /// and `may_grow`, and the records the front end keeps. What isn't ported
-/// goes to `why`. With `trust` (`--trust`: klc accepted the program), the
-/// refusal-only records aren't asked for (`sh5-obligations`, below).
+/// goes to `why`.
 /// The verdicts check.rs's parts between hooks A and B work out.
 struct CheckedParts {
     vd: hir.Verdicts,
@@ -165,7 +164,7 @@ fn checked_parts(ck: *check.Ck, marks: *[10]i64) -> CheckedParts {
     out
 }
 
-fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
+fn bridge(ck: check.Ck, why: *Why) -> Bridged {
     var c = ck;
     var g = take(&c.g);
     // (A function the checker left pending is a bodiless stand-in, and the
@@ -793,16 +792,14 @@ fn raw_dump(p: Program, src: *const Source, at: str, target: str, mmio: str, n_d
     hirio.Dump { at: format(at), target: format(target), mmio: format(mmio), test: test, lib: lib, files: files, reached: true, at_diags: n_diags, prog: p, texts: [], f8_on: false, inst_regions: 0, proj_count: pc, tail: [], late: 0, src: Source.new() }
 }
 
-/// Without `--trust`, `klk build` and `klk test` refuse (exit 2) with this
-/// line (SELF_HOSTING_PLAN §30, SH4's S4): klk checks types but not
-/// ownership, borrowing or lifetimes (SH5), so it can't tell a program is
-/// safe, and E2 builds more than klc accepts. `--trust` says the program
-/// is one klc accepts; nothing else changes. A flag only, every form of
-/// `build` (`--emit-ll`, `--keep-going`, `--dump-at`, `--lib`, an
-/// executable) and `test`; no environment variable (a silent, global
-/// bypass). `dump-*` and `stage` are tools, not builds, and take none.
-pub fn untrusted(cmd: str) -> String {
-    format(cmd, ": klk doesn't check ownership, borrowing or lifetimes yet (SH5), so it can't tell a program is safe: build with --trust only programs klc accepts\n")
+/// `--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §56): `klk build` and
+/// `klk test` check every program as klc does and refuse on any pend, so
+/// the flag (SH4's S4: "klc accepted this program") has nothing left to
+/// say. Refused with this line, exit 2 (klc's exit for an option it
+/// doesn't take), in every form, so that a caller still passing it learns
+/// so rather than believing it waives a check.
+pub fn trust_gone(cmd: str) -> String {
+    format(cmd, ": --trust is gone (SH5h-3): klk checks ownership, borrowing and lifetimes as klc does; drop the flag\n")
 }
 
 /// The runtime's C text (`KLK_RUNTIME`, else `LIBDIR/../runtime/klrt.c`),
@@ -1101,7 +1098,7 @@ pub fn check_cmd(args: []const str) {
     var mono_pend = format("");
     var pw = Why.new();
     if !front_refused {
-        let b = bridge(ck, &why, false);
+        let b = bridge(ck, &why);
         var p = b.prog;
         p.verdicts = ckd.vd;
         p.view_verdicts = ckd.vv;
@@ -1127,7 +1124,7 @@ pub fn check_cmd(args: []const str) {
         var nreg = 0;
         // (The drops' plans applied where nothing refused, as klc's before
         // hook C: mono copies them into the instances.)
-        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), false, true);
+        let q = ownstage.run_checked(p, &nreg, &cd, whole[..], "", !ds.has_errors(), true);
         for k in 0..cd.pends.len {
             spans.push(item_of(&q, cd.pends[k].f));
         }
@@ -1183,15 +1180,15 @@ pub fn check_cmd(args: []const str) {
             mono_pend = if dw[0].len >= 4 && dw[0][..4] == "sh5-" { dw[0].clone() } else { format("sh5-", dw[0]) };
         }
         if mono_pend.len == 0 && !ds.has_errors() {
-            // Mono (check.rs from hook C), not trusted: the instance check
-            // stops at a pend (§47.2), seeded with the whole program's
+            // Mono (check.rs from hook C): the instance check stops at a
+            // pend (§47.2), seeded with the whole program's
             // xpart and flowing sets; then the handlers' rules.
             mono.BUILD_CAP = 0;
             var seed = instcheck.Seed.none();
             seed.xp = take(&cd.xpart);
             seed.given = true;
             seed.flowing = cd.flowing.clone();
-            var r = mono.run_handled(q, test, false, seed, true, hinfo[..]);
+            var r = mono.run_handled(q, test, seed, true, hinfo[..]);
             mono_at = ds.list.len;
             for d in r.diags.list.iter() {
                 ds.push(d.clone());
@@ -1686,7 +1683,6 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var leak_check = false;
     var c_lib = false;
     var pinned = os.getenv("KLK_PINNED").is_some();
-    var trust = false;
     var c_files: [dyn]String = [];
     var libs: [dyn]String = [];
     var i = 2;
@@ -1730,7 +1726,8 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         } else if a == "--pinned" {
             pinned = true;
         } else if a == "--trust" {
-            trust = true;
+            os.eprint(trust_gone(cmd));
+            os.exit(2);
         } else if a == "--lib" {
             c_lib = true;
         } else if a == "--checked" || a == "-g" {
@@ -1829,10 +1826,6 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         usage();
     }
     let Some(path) = file else { usage() };
-    if !trust {
-        os.eprint(untrusted(cmd));
-        os.exit(2);
-    }
     let m = match mmio {
         Some(x) => x,
         None => if target == "x86_64-linux" { "mock" } else if target == "klausscpu-linux" { "linux" } else { "direct" },
@@ -1843,6 +1836,13 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     var ckd = CheckedParts { vd: hir.Verdicts.new(), vv: None, skipped: true, recs_a: [] };
     var klrt: String = [];
     var ck = front(path, target, m, lib, pinned, test, c_lib, &why, &marks, &pp, &ckd, &klrt);
+    // (An item the checker left pending, as `klk check` counts it: its
+    // passes after the bridge pend whole on `front`. Each such item is a
+    // pending function, global or constant the bridge counts too; this
+    // keeps the rule `klk check`'s whatever the bridge counts.)
+    if ck.pend_at.len > 0 {
+        why.add("check", format("item-", ck.pend_at[0].why)[..]);
+    }
     let libdir = format(lib.unwrap_or("lib"));
     // (What the front end left pending and the graph's records, for
     // `--sh5`'s section, before the bridge takes `ck`.)
@@ -1876,7 +1876,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // `in_library`, for `at_program_call`).
     let texts_lib = lib_texts(&csrc, &ck.g, lib);
     let ckd_skipped = ckd.skipped;
-    let b = bridge(ck, &why, trust);
+    let b = bridge(ck, &why);
     var p = b.prog;
     p.verdicts = ckd.vd;
     p.view_verdicts = ckd.vv;
@@ -1937,14 +1937,14 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         return;
     }
     // own.rs's run and the borrow check's pass 1 (SH5a2), then the drops
-    // (SH3b): hoist, exits, plans, apply. (`--trust`: what klk can't check
-    // yet, klc did; an error klk finds refuses the program, as klc does.
-    // R9's and F8's records are klk's since SH5f1, so nothing is pended
-    // whole; an error of r9_walk's or f8walk's skips the borrow check.)
+    // (SH3b): hoist, exits, plans, apply. R9's and F8's records are klk's
+    // since SH5f1, so nothing is pended whole; an error of r9_walk's or
+    // f8walk's skips the borrow check. What pends refuses, after the
+    // errors (as `klk check` judges: an error refuses, exit 1, first).
     var nreg = 0;
     graph.GQUIET = true;
     var cd = ownstage.Checked.new();
-    p = ownstage.run_checked(p, &nreg, &cd, "", "", !ds.has_errors(), true, true);
+    p = ownstage.run_checked(p, &nreg, &cd, "", "", !ds.has_errors(), true);
     phase("drops");
     var checked = Diags.new();
     for d in cd.own.iter() {
@@ -1970,6 +1970,23 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         ownstage.hidden_names(&all.list);
         os.eprint(all.render_all(&csrc));
         os.exit(1);
+    }
+    // (SH5h-3: run_checked's pends, `klk check`'s `pending-item` and
+    // `pending-pass` lines, refuse; before, `--trust` built past them.)
+    for x in cd.pends.iter() {
+        why.add("own", x.why[..]);
+    }
+    if cd.own_pend.len > 0 {
+        why.add("own", cd.own_pend[..]);
+    }
+    if cd.borrow_pend.len > 0 {
+        why.add("borrow", cd.borrow_pend[..]);
+    }
+    if cd.gates_pend.len > 0 {
+        why.add("held_value_gates", cd.gates_pend[..]);
+    }
+    if cd.items_pend.len > 0 {
+        why.add("view_items", cd.items_pend[..]);
     }
     let dw = take(&drops.PEND_WHY);
     for w in dw.iter() {
@@ -2000,7 +2017,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     // (The handlers' rules run in mono, where klc runs them: after
     // `parts_too_large`, before `reached`; SH4b5, the SH5h-2 review's
     // MAJOR 1.)
-    var r = mono.run_handled(p, test, true, seed, true, hinfo[..]);
+    var r = mono.run_handled(p, test, seed, true, hinfo[..]);
     phase("mono");
     if r.pending.len > 0 {
         why.add("mono", r.pending[..]);
@@ -2028,6 +2045,15 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         }
         os.eprint(all.render_all(&csrc));
         os.exit(1);
+    }
+    // (SH5h-3: the instance check's pends, `klk check`'s, refuse; before,
+    // `--trust` ran it past them. After mono's errors, as `klk check`
+    // judges: an error refuses first.)
+    for it in r.ckitems.iter() {
+        why.add("check_instances", it.why[..]);
+    }
+    if r.ckpend.len > 0 {
+        why.add("check_instances", r.ckpend[..]);
     }
     let warnings = all.render_all(&csrc);
     // A function the checker left pending, reached (or an instance of
@@ -2272,10 +2298,10 @@ test fn admitting_finds_plain_view_type_arguments() {
     assert(!admitting(&p, ex, false, &none_ex));
 }
 
-test fn untrusted_names_the_command_and_the_flag() {
-    let b = untrusted("klk build");
+test fn trust_gone_names_the_command_and_the_flag() {
+    let b = trust_gone("klk build");
     assert(b[..10] == "klk build:");
-    let t = untrusted("klk test");
+    let t = trust_gone("klk test");
     assert(t[..9] == "klk test:");
     assert(t[t.len - 1] == '\n');
     var has = false;

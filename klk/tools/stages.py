@@ -86,18 +86,17 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         each file at its own targets (its `// targets:` line, default all
         three; a `// flags: --target T` line that one), and the review
         probes in klk/tools/fail-probes, `klc build --emit-ll` against
-        `klk build --trust --emit-ll`. klk's exit must equal klc's; where
+        `klk build --emit-ll`. klk's exit must equal klc's; where
         both exit 0 or 1, klk's stderr must be klc's byte for byte (the
-        messages and warnings, in klc's order); exit 3 only with a
-        `klk build: pending` line. The differences known today are the
-        ratchet's (klk/tools/fail_baseline.txt, each with its reason):
-        `builds` (klc refuses, klk builds: a check not ported, SH5's),
-        `stderr@D` (both exit alike, other bytes; D klk's stderr's digest,
-        so a changed stderr is new), `pends` (klk exit 3 where
-        klc exits 0 or 1) and `exit:C/K` (any other pair: klc builds and
-        klk exits 1, klk exits 2, 70 or 101); a job of a kind the file
-        doesn't list for it fails the gate, and so does a timeout or an
-        exit 3 without a pending line. Entries no longer seen fail a full
+        messages and warnings, in klc's order). Since SH5h-3 (no `--trust`,
+        nothing pends) klc refusing where klk builds is UNSOUND and a klk
+        exit 3 is WRONG: neither can be a baseline entry. The differences
+        known today are the ratchet's (klk/tools/fail_baseline.txt, each
+        with its reason): `stderr@D` (both exit alike, other bytes; D klk's
+        stderr's digest, so a changed stderr is new) and `exit:C/K` (any
+        other pair: klc builds and klk exits 1, klk exits 2, 70 or 101); a
+        job of a kind the file doesn't list for it fails the gate, and so
+        does a timeout. Entries no longer seen fail a full
         sweep (remove them) and are only reported with FILEs
         (--write-baseline rewrites the file, keeping the reasons of the
         entries kept; a new entry's reason is klc's first error).
@@ -759,7 +758,7 @@ def pin_refuses(klk):
         open(prog, 'w').write('fn main() {\n    print(1, "\\n");\n}\n')
 
         def rc():
-            return subprocess.run([klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(d, 'lib'), '--emit-ll', '-o', '/dev/null', prog],
+            return subprocess.run([klk, 'build', '--pinned', '--libdir', os.path.join(d, 'lib'), '--emit-ll', '-o', '/dev/null', prog],
                                   capture_output=True, timeout=300, preexec_fn=limit).returncode
         ok = rc() == 0
         for f in ('lib/iter.kl', 'lib/slice.kl', 'runtime/klrt.c'):
@@ -774,11 +773,11 @@ def pin_refuses(klk):
         shutil.rmtree(d)
 
 
-def trust_refuses(klk):
-    """`klk build` in every form and `klk test` refuse without `--trust`
-    (exit 2, the one line, nothing written; an environment variable
-    doesn't stand in for it), and `dump-hir` takes none (SH4-1; the SH4
-    design's S4 and Revision 1 MINOR 5)."""
+def trust_gone(klk):
+    """`--trust` is gone (SH5h-3, SELF_HOSTING_PLAN §56): `klk build` in
+    every form and `klk test` refuse it (exit 2, the one line, nothing
+    written), and build and test without it (a `--trust` after `klk test`'s
+    `--` is the tests' argument, not klk's)."""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-trust-')
     try:
@@ -787,20 +786,20 @@ def trust_refuses(klk):
         lib = ['--libdir', os.path.join(REPO, 'lib')]
         forms = [['build', '--emit-ll', '-o', '-'], ['build', '--keep-going', '--emit-ll', '-o', '-'], ['build', '--dump-at', 'B', '-o', '-'],
                  ['build', '--lib', '-o', os.path.join(d, 'libp.a')], ['build', '-o', os.path.join(d, 'p')],
-                 ['build', '--target', 'klausscpu-none', '-o', os.path.join(d, 'p')], ['test'], ['test', '--', '--trust']]
+                 ['build', '--target', 'klausscpu-none', '-o', os.path.join(d, 'p')], ['test']]
         ok = True
         for f in forms:
-            for env in (None, dict(os.environ, KLK_TRUST='1')):
-                r = subprocess.run([klk, f[0]] + lib + [prog] + f[1:], cwd=d, capture_output=True, timeout=300, preexec_fn=limit, env=env)
-                line = f'klk {f[0]}: klk doesn\'t check ownership, borrowing or lifetimes yet (SH5), so it can\'t tell a program is safe: build with --trust only programs klc accepts\n'
-                if r.returncode != 2 or r.stderr.decode(errors='replace') != line or r.stdout or sorted(os.listdir(d)) != ['p.kl']:
-                    print(f'trust: `klk {" ".join(f)}` without --trust: exit {r.returncode}, {r.stderr[-200:]!r}')
-                    ok = False
-        r = subprocess.run([klk, 'dump-hir'] + lib + [prog], cwd=d, capture_output=True, timeout=300, preexec_fn=limit)
-        if r.returncode != 0:
-            print(f'trust: `klk dump-hir` without --trust: exit {r.returncode}')
-            ok = False
-        print(f'trust: {"every build form and test refuse without --trust; dump-hir takes none" if ok else "NOT REFUSED"}')
+            r = subprocess.run([klk, f[0], '--trust'] + lib + [prog] + f[1:], cwd=d, capture_output=True, timeout=300, preexec_fn=limit)
+            line = f'klk {f[0]}: --trust is gone (SH5h-3): klk checks ownership, borrowing and lifetimes as klc does; drop the flag\n'
+            if r.returncode != 2 or r.stderr.decode(errors='replace') != line or r.stdout or sorted(os.listdir(d)) != ['p.kl']:
+                print(f'trust: `klk {f[0]} --trust {" ".join(f[1:])}`: exit {r.returncode}, {r.stderr[-200:]!r}')
+                ok = False
+        for f in (['build', '--emit-ll', '-o', '-'], ['test', '--target', 'x86_64-linux', '--', '--trust']):
+            r = subprocess.run([klk, f[0]] + lib + [prog] + f[1:], cwd=d, capture_output=True, timeout=300, preexec_fn=limit)
+            if r.returncode != 0 or not r.stdout:
+                print(f'trust: `klk {" ".join(f)}`: exit {r.returncode}, {r.stderr[-200:]!r}')
+                ok = False
+        print(f'trust: {"every build form and test refuse --trust (gone), and build without it" if ok else "NOT AS SH5h-3 SAYS"}')
         return ok
     finally:
         shutil.rmtree(d)
@@ -821,7 +820,7 @@ def stack_given_back(klk):
         def f():
             limit()
             resource.setrlimit(resource.RLIMIT_STACK, (8 << 20, resource.getrlimit(resource.RLIMIT_STACK)[1]))
-        r = subprocess.run([klk, 'test', '--trust', '--libdir', os.path.join(REPO, 'lib'), '--target', 'x86_64-linux', prog], cwd=d,
+        r = subprocess.run([klk, 'test', '--libdir', os.path.join(REPO, 'lib'), '--target', 'x86_64-linux', prog], cwd=d,
                            capture_output=True, timeout=300, preexec_fn=f)
         ok = r.returncode == 0
         print(f'stack: {"the tests get the 8 MB klk was given" if ok else "NOT GIVEN BACK: " + r.stdout.decode(errors="replace")[-300:]}')
@@ -841,7 +840,7 @@ def build(a):
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    if not pin_refuses(a.klk) or not trust_refuses(a.klk):
+    if not pin_refuses(a.klk) or not trust_gone(a.klk):
         sys.exit(2)
     # (Files given: each as the corpus takes it, its targets and flags.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
@@ -862,14 +861,16 @@ def build(a):
         except subprocess.TimeoutExpired:
             return k, 'klc timed out', None
         try:
-            q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
+            q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-'] + o
                                + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             return k, 'klk timed out', None
         why = re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', q.stderr.decode(errors='replace'), re.M)
         if r.returncode != 0:
             if q.returncode == 0:
-                return k, 'klc refuses, klk builds (checks not ported)', None
+                # (UNSOUND since SH5h-3: klk build runs every check klc
+                # runs, and nothing excuses a program it builds.)
+                return k, 'klc refuses, klk builds', q.stderr[-400:]
             return k, 'both refuse', None
         if q.returncode == 3 and why:
             return k, 'refused', why
@@ -902,7 +903,7 @@ def build(a):
         klk's dumps hold that start with these words. (`last_call_id` waits
         for nothing to pend.)"""
         r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', 'B', os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
-        q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '-o', '-'] + o + [os.path.basename(p)],
+        q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '-o', '-'] + o + [os.path.basename(p)],
                            cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         if r.returncode != 0 or q.returncode != 0:
             return [f'B dump: klc {r.returncode}, klk {q.returncode}', q.stderr.decode(errors='replace')[-300:]]
@@ -949,7 +950,7 @@ def build(a):
             x1, x2 = os.path.join(x1, 'libt.a'), os.path.join(x2, 'libt.a')
         try:
             r = subprocess.run([a.klc, 'build', os.path.basename(p), '-o', x1] + o + extra, cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
-            q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
+            q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '-o', x2] + o + extra + [os.path.basename(p)],
                                cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
             if r.returncode != 0:
                 # (A program whose IR links nothing it calls: clang fails
@@ -974,7 +975,6 @@ def build(a):
                         os.rmdir(os.path.dirname(x))
 
     tally, first, reasons, bad = collections.Counter(), collections.Counter(), collections.Counter(), []
-    superset = collections.Counter()
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         outs = open(os.environ['KL_BUILD_OUTCOMES'], 'w') if os.environ.get('KL_BUILD_OUTCOMES') else None
         for k, what, x in ex.map(one, range(len(jobs))):
@@ -986,16 +986,15 @@ def build(a):
                 first[f'{x[0][0]} {x[0][1]}'] += 1
                 for st, rs, n in x:
                     reasons[f'{st} {rs}'] += 1
-            elif what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)', 'B parts differ'):
+            elif what in ('klk failed', 'differ', 'klk timed out', 'exe: klk failed', 'exe: differ', 'identical (IR; klc build failed)', 'B parts differ',
+                          'klc refuses, klk builds'):
                 bad.append((jobs[k], what, x))
             elif what == 'known':
                 print('  known:', os.path.relpath(jobs[k][0], REPO), x)
-            elif what.startswith('klc refuses, klk builds'):
-                superset[os.path.dirname(os.path.relpath(jobs[k][0], REPO))] += 1
     ident = tally["identical"] + tally["exe: differ"] + tally["exe: klk failed"] + tally["identical (IR; klc build failed)"] + tally["identical (IR; --checked not built)"] + tally["identical (IR; both builds fail)"] + tally["B parts differ"]
     print(f'{len(jobs)} programs x targets: byte-identical IR {ident}, differ {tally["differ"]}, '
           f'B parts differ {tally["B parts differ"]}, klk refused {tally["refused"]}, klk failed {tally["klk failed"]} (known {tally["known"]}), klk timed out {tally["klk timed out"]}; '
-          f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds (checks not ported)"]}; '
+          f'klc refuses: both {tally["both refuse"]}, klk builds {tally["klc refuses, klk builds"]} (UNSOUND); '
           f'not klk build\'s {tally["not klk build's (--test, --lib)"]}, klc timed out {tally["klc timed out"]}')
     if a.exe:
         print(f'  executables (--exe): byte-identical {tally["identical"]}, differ {tally["exe: differ"]}, klk failed '
@@ -1003,7 +1002,6 @@ def build(a):
               f'{tally["identical (IR; --checked not built)"]}')
     print('  refused, first reason: ' + ', '.join(f'{k} {v}' for k, v in first.most_common()))
     print('  refused, every reason (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
-    print('  klc refuses, klk builds, by directory: ' + ', '.join(f'{k} {v}' for k, v in superset.most_common()))
     for (p, o), what, x in bad[:a.max_show]:
         print('  ', os.path.relpath(p, REPO), ' '.join(o), what)
         if isinstance(x, list):
@@ -2020,7 +2018,7 @@ def test(a):
     Both run with `--timeout` (short, so that spinning tests end fast)."""
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    if not trust_refuses(a.klk) or not stack_given_back(a.klk):
+    if not trust_gone(a.klk) or not stack_given_back(a.klk):
         sys.exit(2)
     files = [os.path.abspath(f) for f in a.files]
     if not files:
@@ -2050,9 +2048,10 @@ def test(a):
         cwd, f = os.path.dirname(p), os.path.basename(p)
         t = ['--timeout', str(a.timeout)]
         r = subprocess.run([a.klc, 'test', f] + o + t, cwd=cwd, capture_output=True, timeout=900, preexec_fn=limit)
-        q = subprocess.run([a.klk, 'test', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), f] + o + t, cwd=cwd, capture_output=True, timeout=900,
+        q = subprocess.run([a.klk, 'test', '--pinned', '--libdir', os.path.join(REPO, 'lib'), f] + o + t, cwd=cwd, capture_output=True, timeout=900,
                            preexec_fn=limit)
         if q.returncode == 3:
+            # (Wrong since SH5h-3: nothing pends.)
             return 'klk refused', q.stderr.decode(errors='replace')
         if r.returncode == q.returncode and r.stdout == q.stdout:
             return 'same', None
@@ -2068,9 +2067,10 @@ def test(a):
                     mm = re.match(r'klk build: pending (\S+ \S+)', l)
                     if mm:
                         reasons[mm.group(1)] += 1
+                bad.append((job, info))
             elif what == 'differ':
                 bad.append((job, info))
-    print(f'{len(jobs)} test programs x targets: the same {tally["same"]}, differ {tally["differ"]}, klk refused {tally["klk refused"]}')
+    print(f'{len(jobs)} test programs x targets: the same {tally["same"]}, differ {tally["differ"]}, klk refused {tally["klk refused"]} (wrong: nothing pends)')
     print('  refused, reasons (programs): ' + ', '.join(f'{k} {v}' for k, v in reasons.most_common()))
     for (p, o), info in bad[:a.max_show]:
         print(f'   {os.path.relpath(p, REPO)} {" ".join(o)}\n' + '\n'.join('       ' + l for l in info.splitlines()))
@@ -2097,7 +2097,7 @@ def keepgoing(a):
     for rel, t in KEEPGOING:
         p = os.path.join(REPO, rel)
         try:
-            q = subprocess.run([a.klk, 'build', '--trust', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
+            q = subprocess.run([a.klk, 'build', '--keep-going', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '-', '--target', t, os.path.basename(p)],
                                cwd=os.path.dirname(p), capture_output=True, timeout=900, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             print(f'{rel} {t}: klk timed out')
@@ -2189,14 +2189,14 @@ def dumps(a):
         cwd = os.path.dirname(p)
         try:
             r = subprocess.run([a.klc, 'dump-hir', '--raw', '--at', a.at, os.path.basename(p)] + o, cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
-            q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', a.at, '-o', '-'] + o + [os.path.basename(p)],
+            q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', a.at, '-o', '-'] + o + [os.path.basename(p)],
                                cwd=cwd, capture_output=True, timeout=300, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             return 'timed out', None
         if r.returncode != 0 or q.returncode != 0:
             return 'not both', None
-        # (klc's errors by the hook: a program klc refuses, outside
-        # `--trust`'s contract; klk needn't report what only refuses.)
+        # (klc's errors by the hook: a program klc refuses, which the fail
+        # form judges; this form compares the dumps of programs klc takes.)
         if not re.search(rb'^at-hook diagnostics 0$', r.stdout, re.M):
             return 'klc refuses', None
         x, y = dump_cut(r.stdout.decode(errors='replace'), True), dump_cut(q.stdout.decode(errors='replace'), False)
@@ -2345,10 +2345,9 @@ def first_error(err):
 
 
 def fail(a):
-    import sh5
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    if not pin_refuses(a.klk) or not trust_refuses(a.klk):
+    if not pin_refuses(a.klk) or not trust_gone(a.klk):
         sys.exit(2)
     jobs = fail_jobs(a.files)
 
@@ -2361,7 +2360,7 @@ def fail(a):
         except subprocess.TimeoutExpired:
             return j, 'bad', 'klc timed out', ''
         try:
-            q = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '/dev/null'] + o
+            q = subprocess.run([a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--emit-ll', '-o', '/dev/null'] + o
                                + [os.path.basename(p)], cwd=cwd, capture_output=True, timeout=600, preexec_fn=limit)
         except subprocess.TimeoutExpired:
             return j, 'bad', 'klk timed out', ''
@@ -2372,25 +2371,16 @@ def fail(a):
         for want in re.findall(r'^// klk-stderr: (.*)$', open(p, errors='replace').read(), re.M):
             if want not in ke:
                 return j, 'bad', f'klk\'s stderr has no "{want}"', ke
+        # (SH5h-3: nothing pends, and `klk build` runs every check klc
+        # runs, so a pend (exit 3) is WRONG and klc refusing where klk
+        # builds is UNSOUND; neither is ever a baseline entry. They were
+        # `pends` and `builds`, excused per diagnostic where `klk check`
+        # pended it, until SH5h-3.)
         if k == 3:
-            if not re.search(r'^klk build: pending \S+ \S+ \(\d+\)$', ke, re.M):
-                return j, 'bad', 'klk exit 3 without a pending line', ke
-            if c in (0, 1):
-                pl = ', '.join(f'{a} {b} ({n})' for a, b, n in re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', ke, re.M))
-                return j, 'pends', f'klc {c}', f'pending {pl}' + (f'; klc: {first_error(ce)}' if c else '; klc builds')
-            return j, f'exit:{c}/3', '', first_error(ce)
+            pl = ', '.join(f'{a} {b} ({n})' for a, b, n in re.findall(r'^klk build: pending (\S+) (\S+) \((\d+)\)$', ke, re.M))
+            return j, 'bad', f'klk pends (exit 3; nothing pends since SH5h-3): {pl or "no pending line"}; klc exit {c}', ke
         if c == 1 and k == 0:
-            # (Not a baseline entry where klc's refusal is in a pass klk
-            # build has ported, sh5.KLK_BUILD_PASSES, the SH5f1 built
-            # review's MINOR 1, or at a site of a group it has ported,
-            # sh5.KLK_BUILD_GROUPS, unless `klk check` pends that very
-            # diagnostic (SH5a2's passes); and each of klc's errors must be
-            # one klk pends, judged per diagnostic: the SH5a2 built
-            # review's MINOR 1.)
-            why = builds_covered(a, p, o)
-            if why:
-                return j, 'bad', why, first_error(ce)
-            return j, 'builds', '', first_error(ce)
+            return j, 'bad', f'UNSOUND: klc refuses, klk builds: {first_error(ce)}', ke
         if c != k or c not in (0, 1):
             return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)
         if r.stderr != q.stderr:
@@ -2419,7 +2409,7 @@ def fail(a):
     gone = sorted(k for k, (kind, _) in base.items() if seen.get(k, ('',))[0] != kind and k in keys)
     other = sum(v for kk, v in tally.items() if kk.startswith('exit:'))
     print(f'{len(jobs)} jobs (tests/fail and {FAIL_PROBES}, each at its targets): the same {tally["same"]}; '
-          f'klc refuses and klk builds {tally["builds"]}, stderr differs {tally["stderr"]}, klk pends {tally["pends"]}, other exits {other}; wrong {len(bad)}')
+          f'stderr differs {tally["stderr"]}, other exits {other}; wrong {len(bad)} (UNSOUND or pending among them since SH5h-3)')
     print(f'  against the baseline ({len(base)} entries): {len(new)} new, {len(gone)} no longer seen')
     for key, info in bad[:a.max_show]:
         print(f'   WRONG {key}: ' + info.split('\n')[0][:200])
@@ -2445,73 +2435,6 @@ def fail(a):
         print(f'  baseline written: {a.baseline}: {len(keep)} entries')
         return 1 if bad else 0
     return 1 if bad or new or stale else 0
-
-
-_SITES = []
-
-
-def sites_tables():
-    import sh5
-    if not _SITES:
-        _SITES.append((sh5.fn_map(os.path.join(REPO, 'src')), sh5.read_sites()))
-    return _SITES[0]
-
-
-def builds_covered(a, p, o):
-    """Why klk building a program klc refuses is WRONG, or None. klc's
-    errors (its `--sh5` dump at B lists them all, with their passes):
-    - in a pass `klk build` runs (sh5.KLK_BUILD_PASSES) that isn't
-      SH5a2's, or at a site of a group it ports whole (sh5.KLK_BUILD_GROUPS
-      but those of sh5.KLK_BUILD_PER_DIAG's steps, base and SH5b-2's th, j
-      and va): klk build must give it (SH5f1's rule);
-    - every other must lie in a function `klk check` pends (`pending-item`,
-      its group not built), or in a pass it pends on a group not built
-      (`klk check`'s `pending-pass`, or, after B, the pass's own group,
-      sh5.py's PASSES or its site's), as the verdict form judges them. A
-      program's pending items alone prove nothing: the prelude pends in
-      every program (the SH5a2 built review, MINOR 1). SH5a2's passes
-      (own, borrow's `base` sites, held_value_gates, hidden_names) are
-      excused only so, per diagnostic (decision 7)."""
-    import sh5
-    rc, raw, err, _ = sh5.run_dump(a.klc, p, o, 'B')
-    if b'\nsh5\n' not in raw and not raw.startswith(b'sh5\n'):
-        return f'klk builds, and klc gives no --sh5 B dump to tell which pass refuses (exit {rc}): {err.decode(errors="replace").strip()[:120]}'
-    sec = sh5.Sh5(raw)
-    krc, so, se, _ = sh5.klk_run([a.klk, 'check', '--diag-keys', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + o
-                                 + [os.path.basename(p)], os.path.dirname(p))
-    items, passes = sh5.front_pends(so.split('\n'))
-
-    def unbuilt(g):
-        return g in sh5.GROUPS and not sh5.step_built(sh5.GROUPS[g])
-
-    errs = 0
-    for k, d in enumerate(sec.diags):
-        if d[2] != 'error':
-            continue
-        errs += 1
-        ps, lo, hi, msg = sec.pass_of(k), d[0], d[1], d[3]
-        sg = None
-        if sh5.PASSES.get(ps) == 'site':
-            site = sec.sites.get(k)
-            fmap, table = sites_tables()
-            sg = table.get(sh5.site_key(fmap, site, msg), 'no-site') if site else 'no-site'
-        if ps in sh5.KLK_BUILD_PASSES and ps not in sh5.BUILD_PER_DIAG:
-            return f'klk builds a program klc refuses in {ps}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[ps]}): {msg[:150]}'
-        if ps in sh5.KLK_BUILD_GROUP_PASSES and sg in sh5.KLK_BUILD_GROUPS and sh5.KLK_BUILD_GROUPS[sg] not in sh5.KLK_BUILD_PER_DIAG:
-            return f'klk builds a program klc refuses at a site of group {sg}, which klk build ports ({sh5.KLK_BUILD_GROUPS[sg]}): {msg[:150]}'
-        if krc != 3:
-            return f'klc refuses, klk builds, and klk check exits {krc}, not 3 (pending)'
-        if any(ilo <= lo and hi <= ihi and w.startswith('sh5-') and unbuilt(w[4:]) for ilo, ihi, w in items):
-            continue
-        kp = passes.get(ps, '')
-        if kp.startswith('sh5-') and unbuilt(kp[4:]):
-            continue
-        if ps not in sh5.KLK_CHECK_PASSES and kp == 'not-run':
-            g = sg if sg is not None else sh5.PASSES.get(ps, ps)
-            if unbuilt(g):
-                continue
-        return f'klc refuses, klk builds, and klc\'s error {ps} {lo} {hi} {msg[:90]!r} is in no item or pass klk pends'
-    return None if errs else 'klc refuses, klk builds, and klc\'s dump has no error'
 
 
 def stderr_why(ce, ke):
@@ -2564,7 +2487,7 @@ def chunks(a):
     """SHM1's stress gate (see the module doc): the forms at the real chunk
     size and at 2^shift must print the same."""
     env = dict(os.environ, KLK_PHASES='1', KLK_EXPR_SHIFT=str(a.shift))
-    r = subprocess.run([a.klk, 'build', '--trust', '--pinned', '--emit-ll', '--target', 'x86_64-linux', CHUNKS_PROBE, '-o', '/dev/null'],
+    r = subprocess.run([a.klk, 'build', '--pinned', '--emit-ll', '--target', 'x86_64-linux', CHUNKS_PROBE, '-o', '/dev/null'],
                        cwd=REPO, capture_output=True, text=True, timeout=300, preexec_fn=limit, env=env)
     note = next((ln for ln in r.stderr.splitlines() if ln.startswith('exprs: ')), '')
     m = re.search(r'; chunks gone (\d+) of ', note)

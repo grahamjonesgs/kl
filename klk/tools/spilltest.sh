@@ -31,13 +31,13 @@ d=$(mktemp -d "${TMPDIR:-/tmp}/spilltest-XXXXXX")
 fails=0
 ok() { echo "ok:   $*"; }
 bad() { echo "FAIL: $*"; fails=$((fails + 1)); }
-kb() { "$klk" build --trust --emit-ll --target "$target" --libdir "$root/lib" "$src" "$@"; }
+kb() { "$klk" build --emit-ll --target "$target" --libdir "$root/lib" "$src" "$@"; }
 # kb in the background, as klk's own process ($! is klk's PID): ENV... -- ARGS.
 kbg() {
     local e=()
     while [ "$1" != -- ]; do e+=("$1"); shift; done
     shift
-    exec env "${e[@]}" "$klk" build --trust --emit-ll --target "$target" --libdir "$root/lib" "$src" "$@"
+    exec env "${e[@]}" "$klk" build --emit-ll --target "$target" --libdir "$root/lib" "$src" "$@"
 }
 # Nothing but what the test made in directory $1 (no .klk-spill-*).
 clean() { [ -z "$(find "$1" -name '.klk-spill-*' -print -quit)" ]; }
@@ -106,7 +106,7 @@ kb --spill-dir "$d/none" -o "$d/n.ll" 2> "$d/n.err"; rc=$?
 
 # 6. Standard output that can't be written fails (the fix check's MINOR 3: it exited 0).
 #    A full device, and a closed pipe with SIGPIPE ignored (EPIPE) and not (the signal).
-kd() { "$klk" build --trust --dump-at D --target "$target" --libdir "$root/lib" "$src" "$@"; }
+kd() { "$klk" build --dump-at D --target "$target" --libdir "$root/lib" "$src" "$@"; }
 kb -o - > /dev/full 2> "$d/f1.err"; rc=$?
 [ $rc != 0 ] && grep -q "standard output" "$d/f1.err" && ok "-o - > /dev/full: exit $rc, $(head -1 "$d/f1.err")" || bad "-o - > /dev/full: exit $rc, $(head -1 "$d/f1.err")"
 kd > /dev/full 2> "$d/f2.err"; rc=$?

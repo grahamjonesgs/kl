@@ -1602,7 +1602,7 @@ def views_one(a, raw, r, fmap, table, tmp):
         res['skip'] = 'no klc section (input unread)'
         return res
     dp = os.path.join(tmp, key + '.klk.B')
-    cmd = [a.klk, 'build', '--trust', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '--sh5', '-o', dp] + opts + [os.path.basename(path)]
+    cmd = [a.klk, 'build', '--pinned', '--libdir', os.path.join(REPO, 'lib'), '--dump-at', 'B', '--sh5', '-o', dp] + opts + [os.path.basename(path)]
     rc, so, se, t = klk_run(cmd, os.path.dirname(path))
     res['rc'] = rc
     # (SH5f: the records f8walk and R9's closures make, in klk's B dump
@@ -1809,81 +1809,13 @@ CHECK_WHOLE_PASSES = SH5A2_PASSES | {'r9_walk', 'f8walk'} | MONO_CHECK_PASSES
 # pends them on their groups (`pending check sh5b-skipped`).
 SH5B_PASSES = {'callonly', 'impls_keep', 'viewparams', 'obligations', 'mixed'}
 
-# The passes up to hook B that `klk build` runs (pipeline.kl's `front()`,
-# `checked_parts` and the walks after the bridge), each with the step that
-# ported it: a klc refusal in one of them is one `klk build` must give too,
-# so `stages.py fail` calls a job where klk builds it WRONG, never a
-# baseline entry (SH5's design §2.5.3, the UNSOUND rule; the SH5f1 built
-# review's MINOR 1). Each step that ports a pass adds it here.
-KLK_BUILD_PASSES = {
-    'check': 'SH2',
-    'linux': 'SH4b5', 'expansion': 'SH2d3', 'contexts': 'SH4b5',
-    'callonly': 'SH5b-1', 'impls_keep': 'SH5b-1', 'viewparams': 'SH5b-1', 'obligations': 'SH5b-1', 'mixed': 'SH5b-1',
-    'recursive_views': 'SH5f1', 'r9_walk': 'SH5f1', 'f8walk': 'SH5f1',
-    # (SH5a2's: a klc error in them is excused only where `klk check` pends
-    # that diagnostic, stages.py `builds_covered`.)
-    'own': 'SH5a2', 'held_value_gates': 'SH5a2', 'hidden_names': 'SH5a2',
-    # (Mono's, SH5h-1: klk build runs them whole; `check_instances` as
-    # SH5a2's are, its own.rs and borrow.rs parts pending per group.)
-    'recursive_views_inst': 'SH5h-1', 'backstop': 'SH5h-1', 'unaccounted': 'SH5h-1', 'mixed_inst': 'SH5h-1',
-    'check_instances': 'SH5h-1',
-    # (SH5h-2: mono's own refusals and those after it to hook D, SH3c's and
-    # SH4b's, which klk build runs whole.)
-    'mono': 'SH3c', 'late': 'SH3c',
-}
-# KLK_BUILD_PASSES whose klc errors are excused where `klk check` pends
-# that diagnostic (stages.py `builds_covered`): SH5a2's, and the instance
-# check (SH5h-1), which `klk check` pends whole until SH5h.
-BUILD_PER_DIAG = SH5A2_PASSES | {'check_instances'}
-
-# The site groups (sh5-sites.txt) of a pass klk ports in part, by group:
-# a klc error in pass `borrow` whose site is one of them is one `klk
-# build` must refuse too (`sh5-graph-error`, the builder's errors: SH5a1,
-# §43.6), though the pass's other sites (the moves', the loans') are
-# SH5a2's. Each step that ports a group of sites adds it here.
-# (`base`, SH5a2's sites of the moves and the loans, and SH5b-2's of the
-# loans, th, j and va, plan §46: excused only where `klk check` pends that
-# diagnostic, KLK_BUILD_PER_DIAG.)
-# (`lt2`, SH5e: R9's sites are r9_walk's, a pass `klk build` runs whole
-# since SH5f1, and R9H's are a1's; the entry holds a later lt2 site in
-# `borrow` to the same rule, plan §54.)
-KLK_BUILD_GROUPS = {'a1': 'SH5a1', 'base': 'SH5a2', 'th': 'SH5b', 'j': 'SH5b', 'va': 'SH5b', 'vb': 'SH5c', 'lt1': 'SH5d', 'lt1x': 'SH5d',
-                    'lt2': 'SH5e', 'lt2x': 'SH5g', 'lt2w': 'SH5g', 'lt1p': 'SH5f', 'lt2u': 'SH5h'}
-# The steps whose groups `builds_covered` judges per diagnostic: their
-# sites are the loans', which klk leaves to a later step in a pending
-# function (the builder's, a1's, never pend).
-KLK_BUILD_PER_DIAG = {'SH5a2', 'SH5b', 'SH5c', 'SH5d', 'SH5g', 'SH5f'}
-KLK_BUILD_GROUP_PASSES = {'borrow'}
-
-_site_tables = []
-
-
-def ported_refusals(klc, path, opts, src_root=None):
-    """Why `klk build` must refuse the job klc refuses: klc's errors in a
-    pass `klk build` runs (KLK_BUILD_PASSES), or at a site of a group it
-    ports (KLK_BUILD_GROUPS: `src_root`'s klc sources map the sites, the
-    worktree's by default), from a fresh `--sh5` B dump of the job (not
-    the cache's, which may be an older klc's): [(pass or group, message)];
-    None if klc gives no dump."""
-    rc, out, _, _ = run_dump(klc, path, opts, 'B')
-    if rc not in (0, 1) or b'\nsh5\n' not in out:
-        return None
-    sec = Light(out)
-    res = []
-    for k, d in enumerate(sec.diags):
-        if d[2] != 'error':
-            continue
-        p = sec.pass_of(k)
-        if p in KLK_BUILD_PASSES:
-            res.append((p, d[3]))
-        elif p in KLK_BUILD_GROUP_PASSES and k in sec.sites:
-            if not _site_tables:
-                _site_tables.append((fn_map(os.path.join(src_root or REPO, 'src')), read_sites()))
-            fmap, table = _site_tables[0]
-            g = table.get(site_key(fmap, sec.sites[k], d[3]))
-            if g in KLK_BUILD_GROUPS:
-                res.append((g, d[3]))
-    return res
+# (`klk build`'s excuses, KLK_BUILD_PASSES, KLK_BUILD_GROUPS,
+# KLK_BUILD_PER_DIAG and `ported_refusals`, with stages.py's
+# `builds_covered`: which of klc's refusals `klk build --trust` could
+# build past while `klk check` pended them. Gone at SH5h-3: `klk build`
+# runs every check and refuses on any pend, so `stages.py fail` and
+# `build` call klc refusing where klk builds UNSOUND and a pend WRONG,
+# with no table to consult; SELF_HOSTING_PLAN §56.)
 
 
 def skip_test(sec, raw, which):

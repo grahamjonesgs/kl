@@ -2,7 +2,7 @@
 # stackmin.sh: klk's stack table (SELF_HOSTING_PLAN §30, the SH4 design's §1.5).
 #
 #   stackmin.sh KLK FILE...   for each FILE, the least stack (KB, to 64 KB) on
-#                             which `KLK build --trust --keep-going --emit-ll`
+#                             which `KLK build --keep-going --emit-ll`
 #                             doesn't die of a signal, by bisection; and one
 #                             run at the default: the soft limit 8 MB, the
 #                             hard one unlimited (S1: klk raises its own
@@ -60,7 +60,7 @@ target=${STACKMIN_TARGET:-x86_64-linux}
 run() {
     setsid -w bash -c 'ulimit -c 0; echo 0 > /proc/self/coredump_filter; ulimit -v 8000000
         if [ "$1" = default ]; then ulimit -S -s 8192; else ulimit -s "$1"; fi || exit 99
-        exec timeout -k 5 300 "$2" build --trust --keep-going --emit-ll -o /dev/null --target "$3" --libdir "$4" ${5:-} "$6" >/dev/null 2>&1' \
+        exec timeout -k 5 300 "$2" build --keep-going --emit-ll -o /dev/null --target "$3" --libdir "$4" ${5:-} "$6" >/dev/null 2>&1' \
         stackmin "$1" "$klk" "$target" "$lib" "${STACKMIN_ARGS:-}" "$2"
     local r=$?
     if [ $r = 99 ]; then

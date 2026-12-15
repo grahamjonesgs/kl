@@ -550,7 +550,7 @@ fn stage(args: []const str) {
                 }
             }
         }
-        let r = mono.run_seeded(take(&d2.prog), d2.test, false, seed);
+        let r = mono.run_seeded(take(&d2.prog), d2.test, seed);
         d2.prog = r.prog;
         d2.inst_regions = d2.inst_regions + r.regions;
         d2.at = format("D");

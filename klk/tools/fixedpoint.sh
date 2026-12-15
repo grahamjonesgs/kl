@@ -11,7 +11,7 @@
 # and the default stack (never raised here: klk raises its own, S1):
 #   0  klc build --emit-ll --target T klk/main.kl           klc-T.ll
 #   1  klc build --target x86_64-linux klk/main.kl          klk1
-#   2  klk1 build --trust --pinned ... klk/main.kl          klk2, s2-T.ll
+#   2  klk1 build --pinned ... klk/main.kl          klk2, s2-T.ll
 #   3  klk2 the same                                        klk3, s3-T.ll
 # for T in x86_64-linux and klausscpu-linux. The comparisons, byte for byte:
 #   1. s2-T.ll == klc-T.ll (both T): klk is klc on its own source
@@ -27,7 +27,7 @@
 #   --checked  stage 1 by `klc build --checked --leak-check`: its s2 must be
 #              klc-T.ll, with no check failure and 0 allocations outstanding
 #   --O0       stage 1 by `klc build -O0`: its s2 must be klc-T.ll
-#   --test     `klk2 test --trust klk/main.kl` prints what `klc test
+#   --test     `klk2 test klk/main.kl` prints what `klc test
 #              klk/main.kl` prints (klk1 with --quick)
 #   --dumps    klk1's `--dump-at B|C|D` of klk/main.kl against klc's
 #              `dump-hir --raw --at B|C|D` (E4: where comparison 1 would
@@ -144,7 +144,7 @@ same() {
 ir_by() {
     local t
     for t in $TARGETS; do
-        run "$1-$t" env KLK_PHASES=1 "$2" build --trust --pinned --emit-ll --target "$t" klk/main.kl -o "$OUT/$1-$t.ll" || FAIL=1
+        run "$1-$t" env KLK_PHASES=1 "$2" build --pinned --emit-ll --target "$t" klk/main.kl -o "$OUT/$1-$t.ll" || FAIL=1
     done
 }
 
@@ -211,12 +211,12 @@ ratchet
 
 KLK2=
 if [ $QUICK = 0 ]; then
-    run klk2 "$OUT/klk1" build --trust --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk2" && KLK2=$OUT/klk2 || FAIL=1
+    run klk2 "$OUT/klk1" build --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk2" && KLK2=$OUT/klk2 || FAIL=1
     echo "comparison 2: klk2 == klk1"
     same klk2 "$OUT/klk2" "$OUT/klk1"
     echo "stage 3: klk2 on klk"
     ir_by s3 "$OUT/klk2"
-    run klk3 "$OUT/klk2" build --trust --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk3" || FAIL=1
+    run klk3 "$OUT/klk2" build --pinned --target x86_64-linux klk/main.kl -o "$OUT/klk3" || FAIL=1
     echo "comparison 3: s3 == s2, klk3 == klk2"
     for t in $TARGETS; do
         same "s3-$t.ll" "$OUT/s3-$t.ll" "$OUT/s2-$t.ll"
@@ -256,9 +256,9 @@ variant() {
 if [ $TEST = 1 ]; then
     # (klk2 if this run built it, else klk1.)
     K=${KLK2:-$OUT/klk1}
-    echo "variant test: $(basename "$K") test --trust klk/main.kl against klc test"
+    echo "variant test: $(basename "$K") test klk/main.kl against klc test"
     run test-klc "$KLC" test klk/main.kl || FAIL=1
-    run test-klk "$K" test --trust --pinned klk/main.kl || FAIL=1
+    run test-klk "$K" test --pinned klk/main.kl || FAIL=1
     same "test output" "$OUT/test-klk.out" "$OUT/test-klc.out"
 fi
 
@@ -266,7 +266,7 @@ if [ $DUMPS = 1 ]; then
     echo "variant dumps: klk1 --dump-at against klc dump-hir --raw --at (x86_64-linux)"
     for at in B C D; do
         run "dump-klc-$at" "$KLC" dump-hir --raw --at "$at" --target x86_64-linux klk/main.kl || FAIL=1
-        run "dump-klk-$at" "$OUT/klk1" build --trust --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt" || FAIL=1
+        run "dump-klk-$at" "$OUT/klk1" build --pinned --dump-at "$at" --target x86_64-linux klk/main.kl -o "$OUT/dump-klk-$at.txt" || FAIL=1
         # (Every line but klc's tail after the program, held out:
         # borrow.rs's builder `inputs` at B (SH5's) and the
         # diagnostics/`phases` trailer, which klk's `--dump-at` doesn't
