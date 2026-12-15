@@ -7125,3 +7125,59 @@ what is left is the pend and the ratchet.
 2. **After a front-end refusal r9_walk isn't printed at all** rather than pended: klc doesn't run
    it there, and an over-refusal by klk's front end already fails the views form in its own pass's
    count, and `klc's pass r9_walk: klk neither runs nor pends it` catches the rest.
+
+### 54.4 As built
+
+- **Kl:** pipeline.kl +11/−5 (`views_section`'s r9_walk arm and its doc). No other klk source
+  changed. **Harness:** sh5.py `BUILT = 'SH5e'`, `KLK_BUILD_GROUPS` gains lt2 (+9/−3);
+  sh5-sites.txt's lt2 lines checked. **Tests:** tests/fail/sh5e_r9_for_by_address.kl (r9_walk's
+  `ForEachRef` arm, which no corpus job reached) and sh5e_r9_match_binds_by_view.kl
+  (`r9_pat_through`, reached only by the probe corpus), both refused by both.
+- **Pends left at lt2: none.** The views form's 4,483 `pending pass r9_walk sh5-lt2` are gone (no
+  line, as klc's dump has none); no corpus job leaves klk's front end pending, so `front` isn't
+  printed either. `sh5-r9` is in no klk source (54.1).
+
+### 54.5 Gates (head 406a297 + the floors; klk built from it by the branch's klc, KF7's src/; the forms with `--klc`; views, own, verdict, mono, the graph form and the oracle one after another under `~/.cache/kl-oracle-full.lock`)
+
+| gate | result |
+|---|---|
+| `sh5.py views`, whole corpus | exit 0; 43,155 programs; `pass r9_walk` equal 38,672, records `closures` equal 38,672, klk refuses before B 4,483 (no pend: §53.5's 4,483 lt2 pends gone); every pass equal, nothing pending |
+| `sh5.py own`, whole corpus | exit 0; fn-diags equal 2,532,388, own-diags 2,519,463, classes 47,092, final xpart 38,178; nothing pending, 0 differ |
+| `sh5.py verdict --write-floors`, then a confirming run | 0 UNSOUND; refused by both 25,007 → **25,009** (the two new tests); diag equal 60,130; pending lt2u 234, sh3 489 (SH5h's), front end 0; `skip r9_walk` holds 42,533, false 672; 1 text-differ (z50, KNOWN); the confirming run exit 0 |
+| `stages.py mono --probes 1` | 42,080 jobs: ok 17,418, differ 0, UNSOUND 0; the instance check pends lt1p in 27 (as §53.3) |
+| `sh5.py own --only cfg` (the graph form) | exit 0; graphs equal 2,532,388, classes 47,092, final xpart 38,178, inst-regions 873 |
+| `stages.py fail` | 4,783 jobs, wrong 0, the same 4,779; baseline (4) 0 new, 0 no longer seen |
+| `stages.py build --exe --bparts --every 16` | 323 jobs: IR byte-identical 223, differ 0, B parts 0; executables 220, differ 0 |
+| test; keepgoing; fixedpoint-selftest; chunks | 52 the same; 7 runs, 0 wrong; 6 cases, 0 wrong; holds |
+| `fixedpoint.sh --quick --dumps` | holds; s2 identical at both targets; dumps B/C/D identical; peak 109,256 KiB (x86_64-linux), 109,328 (klausscpu-linux), ceiling 120,832 |
+| `klc test klk/main.kl` | 27 passed |
+| `oracle.sh --coverage-exit` (lock) | exit 0: tokens 8,455, ast 22,699, modules and merged 5,731, sigs and hir 9,253 equal, 0 differ (the AST printer's known chains); hir items 983,436 functions the same; message sites 0 missing. "klk/ isn't formatted" is klk/tools/fail-probes' only, as on main |
+
+### 54.6 Mutants (~/.cache/kl-sh5e-tmp/mut: mutants.py, build.sh, gate.sh)
+
+Each a build of klk from the branch with one change, judged by the views and verdict forms on the
+636 corpus jobs whose klc B dump has R9 closures, `closure_structs`, an r9_walk diagnostic or
+r9_args' refusal (`SH5_KEYS`), and `stages.py fail` on tests/fail's 17 R9 programs. The head:
+all three clean (views: closures and `pass r9_walk` equal 614, 20 refused before B; verdict: 0
+UNSOUND, diag equal 483).
+
+| id | change | killed by |
+|---|---|---|
+| E01 | `views_section`: r9_walk pended on `front` after a front-end refusal too | views (20: klk pends on a front end that left nothing pending) |
+| E02 | `views_section`: r9_walk never pended, an incomplete program too | **survives**: no corpus job leaves klk's front end pending (sh5-ratchet.txt has no `front` entry); it changes only the `--sh5` section's text, and where it applies the views form fails (`klc's pass r9_walk: klk neither runs nor pends it`). Not a build: `klk build` stops on any front-end pend (`stop`) |
+| E03 | the bridge numbers R9 parameters without the closure-call offset | views (93), verdict (UNSOUND 31), fail (WRONG) |
+| E04 | `closure_structs` never numbered into `closures` | views (319), verdict (UNSOUND 108), fail (42 WRONG) |
+| E05 | r9_walk: `&` of a place through an R9 parameter not refused | views, verdict (UNSOUND 26), fail (6 WRONG) |
+| E06 | r9_walk: a `for` by address over one not refused (`ForEachRef`) | **tests/fail/sh5e_r9_for_by_address.kl** (new: WRONG at klausscpu-linux and -none, klk builds what klc refuses in r9_walk); no corpus job reached the arm |
+| E07 | r9_walk: W4's writable slice not refused | views, verdict (UNSOUND 27), fail (18 WRONG) |
+| E08 | r9_walk: a `match` binding by address from one not refused | views (14), verdict (UNSOUND 14), probes only; now also **tests/fail/sh5e_r9_match_binds_by_view.kl** (new, probe a32_match_field: WRONG at 3 targets) |
+| E09 | r9_walk: W4's write through a writable item's view not refused | views, verdict (UNSOUND 8), fail (6 WRONG) |
+| E10 | r9_walk: W4's copy out of a writable item not refused | views, verdict (UNSOUND 11), fail (6 WRONG) |
+| E11 | r9_walk: the refused uses not sorted by span (the first found named) | **survives, equivalent**: the walk visits in evaluation order, which in klc's (and klk's) HIR is source order (a struct literal's fields too: probe p/e11, fields written out of order, the same span); a stable sort then changes nothing. Only which use is named could differ, never the verdict |
+| E12 | r9_walk: no W4 parameters | views (41), verdict (UNSOUND 46), fail (30 WRONG) |
+| E13 | r9_walk: the parameter as a value not refused | views, verdict (UNSOUND 9), fail (6 WRONG) |
+| E14 | `r9_args`: a closure not written at the call accepted (unrecorded, unreported) | views, verdict (UNSOUND 22), fail (3 WRONG) |
+| E15 | W4's text: the `Copy` test inverted | verdict (text-differ 35), fail (stderr differs 24) |
+| E16 | `pat_modes`: a `take` binding counted as by address | **survives, equivalent**: every place `r9_root` finds is reached through a view, and the checker binds a match through a view by `View`/`Address`, never `Take` (probe p/e16, `match **x { Some(s) => .. }`, refused alike); and E16 could only over-refuse |
+
+13 of 16 killed (E06 by a new probe; E08 also by one). No survivor lets `klk build --trust` build what klc refuses.
