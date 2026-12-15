@@ -6144,3 +6144,55 @@ klk/main.kl) and the `view_items` pass.
   (sh5c_k05_made_common_facts, sh5c_k06_inexact_part_facts, sh5c_k10_leaf_fact_held_before,
   sh5c_k22_closure_readonly_pair: klk's stderr differs from klc's under the mutant). NIT 1
   (§46's T15 reason) is corrected; NIT 2 (linear scans) left for later.
+
+## 49. SH5d: loans' regions and xpart (LT-S, LT1, LT1b-2, LT1x, OWNFIX) (2026-12-15)
+
+Branch `sh5d` from sh5c 0fc40db. SH5's design §4's SH5d row: what klk still pends on lt1 and
+lt1x. At sh5c that is `pend_of`'s lt1 (a narrowed `Part`, `Records`, `ParamPart`, a check's
+`Static`, a split `Param`, a check's `Ret` in a function routed by regions) and lt1x (`Merge`), a
+split view parameter's `ParamHeld`, and `run_checked`'s whole pend on lt1x wherever klc may run
+pass 2 (a `cross` store, or a pending graph with a `HeldWrite`).
+
+### 49.1 Scope and approach
+
+- **loans.kl, the regions (LT1, OWNFIX):** `placeholder`; `static_arg` (`Ev::Static`, LD31);
+  `returned_lt` and `returned_by` (a return in a function routed by its lifetimes, LD113; a split
+  result's per lifetime, R4).
+- **loans.kl, the split values (LT1b-2):** `split_loans` (a split view parameter's `ParamHeld`, a
+  split by-value `Param`), `seeded`, `seed`, `reseed`, `rec`; a narrowed `Part` (R2); a call's
+  split result's `Records` (R3). `ParamPart`'s arm (J's loan; it pended lt1 by §46.2 decision 3).
+- **loans.kl, LT1x:** `merge` (`Ev::Merge`), with `reseed`.
+- **ownstage.kl, `check_with`'s xpart:** pass 1's `cross` set; R2's closure over
+  `direct_callees` (each with its witness, as klc's `Xpart`); `xpart_gates` (R3) and
+  `xpart_what`; pass 2 on the callers of an xpart function, built with the set, its diagnostics and
+  drops' plan replacing pass 1's; the gates before the dedup; `held_value_gates`' xpart part (its
+  flowing part stays empty or pends lt1p, SH5f's).
+- **R2 for an unknown `cross`:** a function whose pass-1 run pends (lt1p, lt2x, lt2w, a builder's
+  pend) and whose graph has a `HeldWrite` may be xpart. Where such a root is referenced (a call
+  or a function value, in a body or a global's or constant's value), the borrow pass, its gates
+  and `held_value_gates` pend whole on the root's group; else nothing reads its membership and
+  only its item pends. A pending graph with a `Flow` still pends them whole on lt1p (SH5f).
+- **The own stage without `--given runs`:** klk replays only the order of klc's `held_classes`
+  runs (decision 1), then runs pass 1 on every function with a body, computes xpart, runs pass 2
+  on its callers and prints `final xpart [..]`. Where it can't tell what klc runs next (an unknown
+  cross read, or the flow passes where a flow is unknown, SH5f's) it prints `runs-pending G by
+  F<root>` and stops; sh5.py takes klc's runs from there as pending G (R2: G among the root's
+  tags, its step not built).
+- **The harness:** `BUILT = 'SH5d'`; `KLK_BUILD_GROUPS` gains lt1 and lt1x; the own form runs
+  `stage own` without `--given`, compares klk's `final xpart` with klc's (where nothing pends),
+  and accepts `runs-pending`; the verdict form's later-group rule: a whole `borrow` pend on lt1p
+  needs a pass-1 graph with a `Flow`, on another group a pass-1 graph with a `HeldWrite` whose
+  function carries it.
+- **The instance driver** (SH5h-1's, after main's merge): seeded as klc's `check_funcs` is, with
+  klk's final xpart set and the instances of its templates; it pends program-wide only where the
+  whole program's xpart or flowing set is unknown.
+
+### 49.2 Decisions (Claude's, for Graham to review)
+
+1. **The classes runs keep klc's order in the own form.** klc's `held_classes` queues callers
+   from a `HashMap`, so the order of its runs is no fact of the program. klk's classes are its own
+   (`classify`), and its own worklist's are compared too (`classes-klk`, SH5c).
+2. **An unknown cross pends the borrow pass whole only where it can be read** (the root is
+   referenced). Unreferenced, the xpart set reaches no graph, gate or instance.
+3. **The flow passes stay SH5f's:** klk stops its runs at `runs-pending lt1p` where a flow is
+   unknown, and the borrow pass pends whole on lt1p as before.
