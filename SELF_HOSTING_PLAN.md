@@ -6005,8 +6005,11 @@ own form) and va (366: `Captures`, J's `apart_captures`).
   T12 Made's elements, T13 valid's read-only rule, T14 captures' skip, T17 Copy's taint, T18
   tuple_place's parameter, T19 ElemAssign's eloans split, T20 Part's inh), several UNSOUND.
   3 survive and are equivalent (T05 and T15 also the whole corpus's own form): T05 (derive's `dies`: the facts it skips die
-  with `src` at the same event), T15 (th_dead's kill: klc's own doc, "the facts at a block's end
-  are as before"; within a block a dead variable's facts are never read), T16 (children's
+  with `src` at the same event), T15 (th_dead's kill: a TH-dead variable's facts and records are
+  never read again, so keeping them changes nothing; corrected after the SH5b-2 review's NIT 1:
+  klc's doc calls TH's liveness a superset of `liveness`'s, which it isn't, since `transfer`
+  makes a view struct's live drop a read and `th_vars` doesn't, so the facts at a block's end
+  can differ), T16 (children's
   incomplete family: `State::eloans` never holds one, klc's debug_assert).
 - **A V-a fix the new records found:** viewparams.kl and callonly.kl read a type's parameters with
   `types.params_in` (types.rs's, through a dyn pointer's trait arguments), where klc's

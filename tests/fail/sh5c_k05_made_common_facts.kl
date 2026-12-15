@@ -1,0 +1,26 @@
+// SH5c (plan §48; the SH5b-2 review's MINOR 1, mutant K05): Made's "common" facts.
+// `d = Some(a)` gets the facts its element `a` has with the holders `c` (a
+// call's tuple result, apart by `valid`), so `(d, c)` holds no two views of one
+// place: klc accepts `main`'s tuple. The use after a move below is the file's one
+// error; a klk that drops the common facts also refuses the tuple.
+
+fn mk<'a>(x: *'a i64, y: *'a i64) -> (*'a i64, *'a i64) { (x, y) }
+fn use2(e: (Option<*i64>, *i64)) {
+    *e.1 += 1;
+    match e.0 { Some(q) => print(*q, "\n"), None => {} }
+}
+fn main() {
+    var x = 1;
+    var y = 2;
+    let t = mk(&x, &y);
+    let a = t.0;
+    let c = t.1;
+    let d = Some(a);
+    let e = (d, c);
+    use2(e);
+    let s = format("moved");
+    let u = s;
+    print(s, u, "\n");
+}
+
+// error: `s` is used here after it was moved

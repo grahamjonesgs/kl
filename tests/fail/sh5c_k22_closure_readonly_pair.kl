@@ -1,0 +1,20 @@
+// SH5c (plan §48; the SH5b-2 review's MINOR 1, mutant K22): a closure capturing
+// two read-only views of one place is accepted (`apart_captures` checks only
+// pairs with a writable view). The use after a move below is the file's one
+// error; a klk that checks read-only pairs also refuses the closure.
+
+fn sum2() -> i64 {
+    var x = 1;
+    let a: *const i64 = &x;
+    let b: *const i64 = &x;
+    let g = || *b * 2 + *a;
+    g()
+}
+fn main() {
+    print(sum2(), "\n");
+    let s = format("moved");
+    let u = s;
+    print(s, u, "\n");
+}
+
+// error: `s` is used here after it was moved
