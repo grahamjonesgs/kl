@@ -733,10 +733,8 @@ pub struct AstMarks {
 /// The marks, from the checked program's AST.
 pub fn ast_marks(ck: *const check.Ck) -> AstMarks {
     var m = AstMarks { waits: [], crits: [], bodies: [] };
-    for st in ck.g.tree.stmts.iter() {
-        if let ast.Stmt.WaitUntil(_, sp) = *st {
-            m.waits.push(sp);
-        }
+    for sp in ck.g.tree.wait_spans.iter() {
+        m.waits.push(*sp);
     }
     for sp in ck.g.tree.crits.iter() {
         m.crits.push(*sp);
@@ -752,7 +750,7 @@ pub fn ast_marks(ck: *const check.Ck) -> AstMarks {
         if id < 0 || id >= nf || ck.g.funcs[id].span != f.name.span {
             continue;
         }
-        m.bodies[id] = ck.g.tree.blocks[f.body].span;
+        m.bodies[id] = ck.g.tree.body_span(f.body);
     }
     m
 }

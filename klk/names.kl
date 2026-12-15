@@ -927,7 +927,7 @@ impl Names {
                     FnAbi.Intrinsic => true,
                     _ => false,
                 };
-                let body = self.tree.blocks[f.body];
+                let body = self.tree.blocks.at(f.body);
                 if !is_intr || f.test.is_some() || body.stmts.len > 0 || body.tail.is_some() {
                     diags.error(f.name.span, format("an `#[intrinsic]` fn is an ordinary `fn` (perhaps `unsafe`) declared without a body"));
                 }

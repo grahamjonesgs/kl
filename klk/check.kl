@@ -533,14 +533,14 @@ impl Ck {
                 }
                 self.exit();
                 let why = take(&self.f.pend);
-                self.pend_item(f.name.span.lo, self.g.tree.blocks[f.body].span.hi, why[..]);
+                self.pend_item(f.name.span.lo, self.g.tree.blocks.at(f.body).span.hi, why[..]);
                 self.funcs.push(Done { id: id, func: None, pend: why, name: [] });
                 // (Its closures' bodies are functions too, pending with it:
                 // those made are dropped, and the source's listed.)
                 self.drop_closures(n_closures);
                 var n = 0;
                 self.closures_in_block(f.body, key, &n);
-                self.g.tree.exprs.release(f.body);
+                self.g.tree.release(f.body);
                 continue;
             }
             self.exit();
@@ -560,9 +560,9 @@ impl Ck {
                 self.lost_at.push(hir.LostAt { func: hf.span, at: at });
             }
             self.funcs.push(Done { id: id, func: Some(hf), pend: [], name: [] });
-            // (Its body's expressions are not read again: SHM1, klk's
-            // memory, gives them back.)
-            self.g.tree.exprs.release(f.body);
+            // (Its body's nodes are not read again: SHM1 and SHM2, klk's
+            // memory, give them back.)
+            self.g.tree.release(f.body);
         }
     }
 
@@ -598,7 +598,7 @@ impl Ck {
     }
 
     pub fn block_end(self, b: i64) -> Span {
-        let s = self.g.tree.blocks[b].span;
+        let s = self.g.tree.blocks.at(b).span;
         var lo = s.hi as i64 - 1;
         if lo < s.lo as i64 {
             lo = s.lo as i64;
@@ -651,7 +651,7 @@ impl Ck {
                 locals: take(&self.f.locals),
                 body: body,
                 span: f.name.span,
-                end: self.g.tree.blocks[f.body].span,
+                end: self.g.tree.blocks.at(f.body).span,
                 abi: f.abi,
                 variadic: f.variadic.is_some(),
                 tparams: [],
@@ -679,8 +679,8 @@ impl Ck {
             self.f.unsafe_depth = 1;
         }
         let ret = self.f.ret;
-        let bspan = self.g.tree.blocks[f.body].span;
-        let btail = self.g.tree.blocks[f.body].tail;
+        let bspan = self.g.tree.blocks.at(f.body).span;
+        let btail = self.g.tree.blocks.at(f.body).tail;
         let shown = hir.shown_msg(name[..]);
         var body = 0;
         if ret == types.NEVER {
@@ -702,7 +702,7 @@ impl Ck {
             // A trait object returned (milestone Y): the tail converts.
             let bt0 = self.hir.blocks[body].ty;
             if self.is_dyn_ptr(ret) && bt0 != ret && !self.g.tys.is_flexible(bt0) {
-                let bsp = self.g.tree.blocks[f.body].span;
+                let bsp = self.g.tree.blocks.at(f.body).span;
                 self.dyn_block(body, ret, bsp, dest(DestKind.Return));
             }
             let bt = self.hir.blocks[body].ty;
@@ -829,8 +829,8 @@ pub fn check(c: Collected, diags: Diags, src: diag.Source) -> Ck {
     ck.enter(format("pass impl_rules"));
     ck.impl_rules();
     ck.exit();
-    // (Before `functions` gives the bodies back: SHM1.)
-    ck.g.tree.note_crits();
+    // (Before `functions` gives the bodies back: SHM1, SHM2.)
+    ck.g.tree.note_marks();
     ck.functions();
     ck.handlers();
     ck.assoc_values();
@@ -1891,11 +1891,11 @@ impl Ck {
                 }
                 false
             }
-            ast.ExprKind.Block(b) => match self.g.tree.blocks[b].tail {
+            ast.ExprKind.Block(b) => match self.g.tree.blocks.at(b).tail {
                 Some(t) => self.needs_context(t),
                 None => false,
             },
-            ast.ExprKind.Unsafe(b) => match self.g.tree.blocks[b].tail {
+            ast.ExprKind.Unsafe(b) => match self.g.tree.blocks.at(b).tail {
                 Some(t) => self.needs_context(t),
                 None => false,
             },
@@ -1932,7 +1932,7 @@ impl Ck {
         match self.ast_kind(e) {
             ast.ExprKind.BoxNew(_) => 1,
             ast.ExprKind.Block(b) => {
-                let bl = &self.g.tree.blocks[b];
+                let bl = self.g.tree.blocks.at(b);
                 if bl.stmts.len > 0 {
                     return 0;
                 }
@@ -1942,7 +1942,7 @@ impl Ck {
                 }
             },
             ast.ExprKind.Unsafe(b) => {
-                let bl = &self.g.tree.blocks[b];
+                let bl = self.g.tree.blocks.at(b);
                 if bl.stmts.len > 0 {
                     return 0;
                 }
@@ -2206,7 +2206,7 @@ impl Ck {
 
     pub fn block(var self, b: i64, expected: Option<i64>) -> i64 {
         self.f.scopes.push(collections.HashMap.new());
-        let bl = self.g.tree.blocks[b];
+        let bl = self.g.tree.blocks.at(b);
         var stmts: [dyn]i64 = [];
         var diverges = false;
         for i in 0..bl.stmts.len {
@@ -2266,7 +2266,7 @@ impl Ck {
     }
 
     fn stmt_inner(var self, s: i64) -> (hir.Stmt, bool) {
-        match self.g.tree.stmts[s] {
+        match self.g.tree.stmts.at(s) {
             ast.Stmt.Let(name, mutable, te, init) => self.let_stmt(name, mutable, te, init),
             ast.Stmt.Assign(op, place, value, span) => self.assign(op, place, value, span),
             ast.Stmt.Defer(inner) => {
@@ -3395,7 +3395,7 @@ impl Ck {
         let blk = self.block(b, Some(types.UNIT));
         let t = self.hir.blocks[blk].ty;
         if t != types.UNIT && t != types.NEVER && t != types.ERROR {
-            let bl = self.g.tree.blocks[b];
+            let bl = self.g.tree.blocks.at(b);
             let at = match bl.tail {
                 Some(x) => self.ast_span(x),
                 None => bl.span,
@@ -3676,7 +3676,7 @@ impl Ck {
 
     fn if_expr(var self, cond: i64, then: i64, els: Option<i64>, expected: Option<i64>, span: Span) -> i64 {
         let c = self.expr_as(cond, types.BOOL);
-        let tb = self.g.tree.blocks[then];
+        let tb = self.g.tree.blocks.at(then);
         let then_rank = if tb.stmts.len == 0 {
             match tb.tail {
                 Some(t) => self.context_rank(t),
@@ -5351,10 +5351,10 @@ impl Ck {
     /// `PARENT.{closure#N}`, numbered within its enclosing function or
     /// closure (`n`).
     fn closures_in_block(var self, b: i64, parent: String, n: *i64) {
-        let bl = self.g.tree.blocks[b];
+        let bl = self.g.tree.blocks.at(b);
         for i in 0..bl.stmts.len {
             let s = self.ids_at(bl.stmts, i);
-            let st = self.g.tree.stmts[s];
+            let st = self.g.tree.stmts.at(s);
             match st {
                 ast.Stmt.Let(_, _, te, init) => {
                     // (The written type first, as klc resolves it.)
@@ -5384,7 +5384,7 @@ impl Ck {
     }
 
     fn closures_in_stmt(var self, s: i64, parent: String, n: *i64) {
-        match self.g.tree.stmts[s] {
+        match self.g.tree.stmts.at(s) {
             ast.Stmt.Let(_, _, te, init) => {
                 if let Some(t) = te {
                     self.closures_in_type(t);
@@ -5493,7 +5493,7 @@ impl Ck {
             }
             ast.ExprKind.StructLit(_, fs) => {
                 for i in 0..fs.len {
-                    let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
+                    let fi = self.g.tree.field_inits.at(self.ids_at(fs, i));
                     self.closures_in(fi.value, parent.clone(), n);
                 }
             }
@@ -5539,8 +5539,8 @@ impl Ck {
             }
             ast.ExprKind.Loop(_, b) => self.closures_in_block(b, parent, n),
             ast.ExprKind.For(fi) => {
-                let b = self.g.tree.fors[fi].body;
-                match self.g.tree.fors[fi].iter {
+                let b = self.g.tree.fors.at(fi).body;
+                match self.g.tree.fors.at(fi).iter {
                     ast.ForIter.Range(lo, hi, _, ops) => {
                         self.closures_in(lo, parent.clone(), n);
                         self.closures_in(hi, parent.clone(), n);
@@ -5567,7 +5567,7 @@ impl Ck {
             ast.ExprKind.Match(x, arms, _) => {
                 self.closures_in(x, parent.clone(), n);
                 for i in 0..arms.len {
-                    let a = self.g.tree.arms[self.ids_at(arms, i)];
+                    let a = self.g.tree.arms.at(self.ids_at(arms, i));
                     self.closures_in_opt(a.guard, parent.clone(), n);
                     self.closures_in(a.body, parent.clone(), n);
                 }
@@ -5815,7 +5815,7 @@ impl Ck {
         var params: [dyn]i64 = [];
         for i in 0..np {
             let cp = self.g.tree.closure_params[self.ids_at(cl.params, i)];
-            let pspan = self.g.tree.pats[cp.pat].span;
+            let pspan = self.g.tree.pats.at(cp.pat).span;
             var t = 0;
             match cp.ty {
                 Some(te) => {
@@ -6146,7 +6146,7 @@ impl Ck {
         var pre: [dyn]i64 = [];
         for i in 0..cl.params.len {
             let cp = self.g.tree.closure_params[self.ids_at(cl.params, i)];
-            let pat = self.g.tree.pats[cp.pat];
+            let pat = self.g.tree.pats.at(cp.pat);
             let t = params[i];
             match pat.kind {
                 ast.PatKind.Bind(n) => {
@@ -6239,7 +6239,7 @@ impl Ck {
             ast.ExprKind.Alloc(_, n) => self.returns_in_opt(n),
             ast.ExprKind.StructLit(_, fs) => {
                 for i in 0..fs.len {
-                    let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
+                    let fi = self.g.tree.field_inits.at(self.ids_at(fs, i));
                     if self.returns_in(fi.value) {
                         return true;
                     }
@@ -6264,8 +6264,8 @@ impl Ck {
             ast.ExprKind.Unsafe(b) => self.returns_in_block(b),
             ast.ExprKind.LabeledBlock(_, b) => self.returns_in_block(b),
             ast.ExprKind.For(fi) => {
-                let b = self.g.tree.fors[fi].body;
-                let seq = match self.g.tree.fors[fi].iter {
+                let b = self.g.tree.fors.at(fi).body;
+                let seq = match self.g.tree.fors.at(fi).iter {
                     ast.ForIter.Range(lo, hi, _, ops) => {
                         var r = self.returns_in(lo) || self.returns_in(hi);
                         for i in 0..ops.len {
@@ -6284,7 +6284,7 @@ impl Ck {
                     return true;
                 }
                 for i in 0..arms.len {
-                    let a = self.g.tree.arms[self.ids_at(arms, i)];
+                    let a = self.g.tree.arms.at(self.ids_at(arms, i));
                     if self.returns_in_opt(a.guard) || self.returns_in(a.body) {
                         return true;
                     }
@@ -6326,7 +6326,7 @@ impl Ck {
     }
 
     fn returns_in_block(self, b: i64) -> bool {
-        let bl = self.g.tree.blocks[b];
+        let bl = self.g.tree.blocks.at(b);
         for i in 0..bl.stmts.len {
             if self.returns_in_stmt(self.ids_at(bl.stmts, i)) {
                 return true;
@@ -6336,7 +6336,7 @@ impl Ck {
     }
 
     fn returns_in_stmt(self, s: i64) -> bool {
-        match self.g.tree.stmts[s] {
+        match self.g.tree.stmts.at(s) {
             ast.Stmt.Let(_, _, _, init) => self.returns_in(init),
             ast.Stmt.Assign(_, p, v, _) => self.returns_in(p) || self.returns_in(v),
             ast.Stmt.Defer(inner) => self.returns_in_stmt(inner),
@@ -7332,7 +7332,7 @@ impl Ck {
             Type.DynPtr(_, View.Const) => ro = true,
             _ => {}
         }
-        let pt = self.g.tree.pats[pat];
+        let pt = self.g.tree.pats.at(pat);
         // A read-only view: `next` advances the iterator in place.
         if ro {
             let shown = self.show(st);
@@ -7434,7 +7434,7 @@ impl Ck {
             return self.mk(hir.ExprKind.Block(b), types.UNIT, span);
         }
         let bty = self.hir.blocks[body_blk].ty;
-        let bspan = self.g.tree.blocks[body].span;
+        let bspan = self.g.tree.blocks.at(body).span;
         let bp = self.hir.pat(hir.Pat.Bind(vid, hir.BindMode.Value));
         let bpl = self.hir.list([bp][..]);
         let sp = self.hir.pat(hir.Pat.Variant(some_i, bpl));
@@ -8527,7 +8527,7 @@ impl Ck {
     fn unit_params(self, ps: ast.List) -> bool {
         for i in 0..ps.len {
             let cp = self.g.tree.closure_params[self.ids_at(ps, i)];
-            let k = self.g.tree.pats[cp.pat].kind;
+            let k = self.g.tree.pats.at(cp.pat).kind;
             let ok = match k {
                 ast.PatKind.Wild => cp.ty.is_none(),
                 ast.PatKind.Unit => true,
@@ -9380,7 +9380,7 @@ impl Ck {
         if bt == want || self.g.tys.is_flexible(bt) {
             return;
         }
-        let span = self.g.tree.blocks[at].span;
+        let span = self.g.tree.blocks.at(at).span;
         self.dyn_block(b, want, span, dest(DestKind.Branch));
     }
 
@@ -10770,7 +10770,7 @@ impl Ck {
                 self.diags.push(attrs.did_you_mean(Diag.error(name.span, format("unknown struct `", ns, "`")), ns, seen[..]));
             }
             for i in 0..fields.len {
-                let fi = self.g.tree.field_inits[self.ids_at(fields, i)];
+                let fi = self.g.tree.field_inits.at(self.ids_at(fields, i));
                 self.expr(fi.value, None);
             }
             return self.err(span);
@@ -10802,11 +10802,11 @@ impl Ck {
             var tys: [dyn]i64 = [];
             var vals: [dyn]i64 = [];
             for k2 in 0..fields.len {
-                let fi = self.g.tree.field_inits[self.ids_at(fields, k2)];
+                let fi = self.g.tree.field_inits.at(self.ids_at(fields, k2));
                 let fname = format(self.text(fi.name.name));
                 var twice = false;
                 for j in 0..k2 {
-                    let fj = self.g.tree.field_inits[self.ids_at(fields, j)];
+                    let fj = self.g.tree.field_inits.at(self.ids_at(fields, j));
                     if fj.name.name == fi.name.name {
                         twice = true;
                     }
@@ -10851,7 +10851,7 @@ impl Ck {
         var nums: [dyn]i64 = [];
         var xs: [dyn]i64 = [];
         for k2 in 0..fields.len {
-            let fi = self.g.tree.field_inits[self.ids_at(fields, k2)];
+            let fi = self.g.tree.field_inits.at(self.ids_at(fields, k2));
             let fname = format(self.text(fi.name.name));
             var found = -1;
             for i in 0..nf {
@@ -11377,11 +11377,11 @@ impl Ck {
     /// steps' (b2, b2, d); here, `for x in s` over a sequence or a view of
     /// one.
     fn for_loop(var self, fi: i64, span: Span) -> i64 {
-        let label = self.g.tree.fors[fi].label;
-        let pat = self.g.tree.fors[fi].pat;
-        let iter = self.g.tree.fors[fi].iter;
-        let body = self.g.tree.fors[fi].body;
-        let pt = self.g.tree.pats[pat];
+        let label = self.g.tree.fors.at(fi).label;
+        let pat = self.g.tree.fors.at(fi).pat;
+        let iter = self.g.tree.fors.at(fi).iter;
+        let body = self.g.tree.fors.at(fi).body;
+        let pt = self.g.tree.pats.at(pat);
         var name: Option<ast.Ident> = None;
         // A name (or `_`), or a pattern (`for$` holds the element,
         // `for_pattern_body`).
@@ -12004,7 +12004,7 @@ impl Ck {
             },
             ast.ExprKind.StructLit(_, fs) => {
                 for i in 0..fs.len {
-                    let fi = self.g.tree.field_inits[self.ids_at(fs, i)];
+                    let fi = self.g.tree.field_inits.at(self.ids_at(fs, i));
                     self.const_names(fi.value, out);
                 }
             }
@@ -13036,7 +13036,7 @@ impl Ck {
     /// `b` its checked bounds (of type `ty`, an integer), as a `loop` over
     /// an arithmetic progression worked out when the loop starts, in u64.
     fn stepped_range(var self, label: Option<ast.Ident>, pat: i64, name: Option<ast.Ident>, a: i64, b: i64, inclusive: bool, ops: ast.List, ty: i64, body: i64, span: Span) -> i64 {
-        let pt = self.g.tree.pats[pat];
+        let pt = self.g.tree.pats.at(pat);
         let u64t = types.INT0 + 7;
         var stmts: [dyn]i64 = [];
         let lo = self.declare_hidden("lo$", ty, true, span);
@@ -13218,7 +13218,7 @@ impl Ck {
     /// `x` views each element; the lend is writable only if the body
     /// writes through `x` (VB30).
     fn for_view(var self, label: Option<ast.Ident>, pat: i64, name: Option<ast.Ident>, s: i64, t: i64, vk: View, seq: i64, body: i64, span: Span) -> i64 {
-        let pt = self.g.tree.pats[pat];
+        let pt = self.g.tree.pats.at(pat);
         let elem = self.g.tys.elem(t).unwrap();
         let sspan = self.ast_span(seq);
         let written = self.text_or(sspan, "&v");
@@ -13276,7 +13276,7 @@ impl Ck {
     /// isn't a name: the element in a hidden local, then `let PATTERN =
     /// element;` before the body. Returns the element's local and the body.
     fn for_pattern_body(var self, pat: i64, elem: i64, body: i64) -> (i64, i64) {
-        let pspan = self.g.tree.pats[pat].span;
+        let pspan = self.g.tree.pats.at(pat).span;
         let id = self.declare_hidden("for$", elem, false, pspan);
         self.f.local_info[id].kind = LocalKind.Loop;
         let sym = self.g.sy.intern("for$");
@@ -16209,12 +16209,12 @@ impl Ck {
     fn rest_slots(self, ps: ast.List, n: i64) -> Slots {
         var rests: [dyn]i64 = [];
         for k in 0..ps.len {
-            if let ast.PatKind.Rest = self.g.tree.pats[self.ids_at(ps, k)].kind {
+            if let ast.PatKind.Rest = self.g.tree.pats.at(self.ids_at(ps, k)).kind {
                 rests.push(k);
             }
         }
         if rests.len > 1 {
-            return Slots { ok: false, slots: [], twice: Some(self.g.tree.pats[self.ids_at(ps, rests[1])].span), given: 0, rest: false };
+            return Slots { ok: false, slots: [], twice: Some(self.g.tree.pats.at(self.ids_at(ps, rests[1])).span), given: 0, rest: false };
         }
         let given = ps.len - rests.len;
         if rests.len == 0 {
@@ -16294,7 +16294,7 @@ impl Ck {
 
     /// The names a pattern binds, in order (`Pattern::names`).
     fn pat_names(self, p: i64, out: *[dyn]ast.Ident) {
-        match self.g.tree.pats[p].kind {
+        match self.g.tree.pats.at(p).kind {
             ast.PatKind.Bind(id) => out.push(id),
             ast.PatKind.At(id, q) => {
                 out.push(id);
@@ -16451,7 +16451,7 @@ impl Ck {
 
     fn pat_mismatch(var self, p: i64, ty: i64, what: String) {
         let msg = format("mismatched types: the value is ", self.show(ty), ", but this pattern is ", what);
-        self.error(self.g.tree.pats[p].span, msg);
+        self.error(self.g.tree.pats.at(p).span, msg);
     }
 
     fn wild_pat(var self) -> i64 {
@@ -16461,8 +16461,8 @@ impl Ck {
     /// `sub_pattern`: a pattern at any depth against a value of type `ty`.
     fn sub_pattern(var self, p: i64, ty: i64, skip0: bool, multi: bool, top: bool, seen: *[dyn]String) -> i64 {
         let skip = skip0 || self.g.tys.is_flexible(ty);
-        let pspan = self.g.tree.pats[p].span;
-        match self.g.tree.pats[p].kind {
+        let pspan = self.g.tree.pats.at(p).span;
+        match self.g.tree.pats.at(p).kind {
             ast.PatKind.Wild => self.wild_pat(),
             ast.PatKind.Bind(id) => {
                 if let Some(only) = self.f.only_name {
@@ -16665,7 +16665,7 @@ impl Ck {
         let Some(ts) = elems else {
             var n = 0;
             for k in 0..ps.len {
-                if let ast.PatKind.Rest = self.g.tree.pats[self.ids_at(ps, k)].kind {
+                if let ast.PatKind.Rest = self.g.tree.pats.at(self.ids_at(ps, k)).kind {
                     continue;
                 }
                 n += 1;
@@ -16692,7 +16692,7 @@ impl Ck {
         } else {
             let besides = if sl.rest { " besides `..`" } else { "" };
             let msg = format("mismatched types: the value is ", self.show(ty), ", a tuple of ", ts.len, ", but this pattern has ", sl.given, besides);
-            self.error(self.g.tree.pats[p].span, msg);
+            self.error(self.g.tree.pats.at(p).span, msg);
         }
         self.patterns_as_error(ps, multi, seen);
         self.wild_pat()
@@ -16765,8 +16765,8 @@ impl Ck {
 
     fn range_bound(var self, b: Option<i64>, t: IntTy, dflt: Wide) -> Option<Wide> {
         let Some(b) = b else { return Some(dflt) };
-        let bspan = self.g.tree.pats[b].span;
-        match self.g.tree.pats[b].kind {
+        let bspan = self.g.tree.pats.at(b).span;
+        match self.g.tree.pats.at(b).kind {
             ast.PatKind.Int(v) => {
                 let min = ovf.range_lo(t);
                 let max = ovf.range_hi(t);
@@ -17001,7 +17001,7 @@ impl Ck {
 
     /// `E.V(fields)`, `u8.MAX` (sub_pattern's `Variant` arm).
     fn enum_pattern(var self, p: i64, enum_name: ast.Ident, variant: ast.Ident, fields: Option<ast.List>, ty: i64, skip: bool, multi: bool, seen: *[dyn]String) -> i64 {
-        let pspan = self.g.tree.pats[p].span;
+        let pspan = self.g.tree.pats.at(p).span;
         let ens = format(self.text(enum_name.name));
         if let Some(bt) = IntTy.from_name(ens[..]) {
             let Some(v) = self.int_const(bt, variant, fields.is_some()) else {
@@ -17094,7 +17094,7 @@ impl Ck {
         if let Some(fs) = fields {
             var has_rest = false;
             for k in 0..fs.len {
-                if let ast.PatKind.Rest = self.g.tree.pats[self.ids_at(fs, k)].kind {
+                if let ast.PatKind.Rest = self.g.tree.pats.at(self.ids_at(fs, k)).kind {
                     has_rest = true;
                 }
             }
@@ -17427,7 +17427,7 @@ impl Ck {
         var kid_hp: [dyn]i64 = [];
         var kid_t: [dyn]i64 = [];
         let hk = self.hir.pats[hp];
-        match self.g.tree.pats[ap].kind {
+        match self.g.tree.pats.at(ap).kind {
             ast.PatKind.Or(aps) => {
                 let hl = match hk {
                     hir.Pat.Or(l) => Some(l),
@@ -17441,7 +17441,7 @@ impl Ck {
                 paths.push(path.clone());
                 var sp: [dyn]Span = [];
                 for k in 0..aps.len {
-                    sp.push(self.g.tree.pats[self.ids_at(aps, k)].span);
+                    sp.push(self.g.tree.pats.at(self.ids_at(aps, k)).span);
                 }
                 spans.push(sp);
                 for k in 0..aps.len {
@@ -17588,9 +17588,9 @@ impl Ck {
         // first (a stable sort by `context_rank`).
         var order: [dyn]i64 = [];
         for k in 0..arms.len {
-            let rank = if expected.is_none() { self.context_rank(self.g.tree.arms[self.ids_at(arms, k)].body) } else { 0 };
+            let rank = if expected.is_none() { self.context_rank(self.g.tree.arms.at(self.ids_at(arms, k)).body) } else { 0 };
             var i = order.len;
-            while i > 0 && expected.is_none() && self.context_rank(self.g.tree.arms[self.ids_at(arms, order[i - 1])].body) > rank {
+            while i > 0 && expected.is_none() && self.context_rank(self.g.tree.arms.at(self.ids_at(arms, order[i - 1])).body) > rank {
                 i -= 1;
             }
             order.push(k);
@@ -17611,7 +17611,7 @@ impl Ck {
         }
         let ro_s = self.ro_through_vs(s);
         for k in order.iter() {
-            let arm = self.g.tree.arms[self.ids_at(arms, *k)];
+            let arm = self.g.tree.arms.at(self.ids_at(arms, *k));
             self.f.scopes.push(collections.HashMap.new());
             let multi = arm.pats.len > 1;
             let before = self.diags.list.len;
@@ -17772,13 +17772,13 @@ impl Ck {
         var ranges_lo: [dyn]Wide = [];
         var ranges_hi: [dyn]Wide = [];
         for ai in 0..arms.len {
-            let a = self.g.tree.arms[self.ids_at(arms, ai)];
+            let a = self.g.tree.arms.at(self.ids_at(arms, ai));
             let hpats = self.hir.items(self.hir.arms[out[ai]].pats);
             let has_guard = self.hir.arms[out[ai]].guard.is_some();
             var mine: [dyn]cover.Row = [];
             for pi in 0..a.pats.len {
                 let p = self.ids_at(a.pats, pi);
-                let pspan = self.g.tree.pats[p].span;
+                let pspan = self.g.tree.pats.at(p).span;
                 let hp = hpats[pi];
                 let q0 = self.p_of(hp, sty);
                 var above: [dyn]cover.Row = [];
@@ -18026,7 +18026,7 @@ impl Ck {
         let pat = self.pattern(p, sty, m, false);
         self.f.ro_pat = false;
         self.f.bind_view = None;
-        let simple = match self.g.tree.pats[p].kind {
+        let simple = match self.g.tree.pats.at(p).kind {
             ast.PatKind.Wild => true,
             ast.PatKind.Bind(_) => true,
             _ => false,
@@ -18034,7 +18034,7 @@ impl Ck {
         let total = simple || (m && !self.g.tys.is_flexible(sty) && self.diags.list.len == before && self.covers_all(pat, sty));
         if total {
             let help = if what == "let-else" { "write a plain `let`" } else { "use `let` to bind the value, or a `match`" };
-            self.diags.push(Diag.error(self.g.tree.pats[p].span, format("this pattern matches every value, so `", what, "` has nothing to test"))
+            self.diags.push(Diag.error(self.g.tree.pats.at(p).span, format("this pattern matches every value, so `", what, "` has nothing to test"))
                 .note(None, format("a pattern can fail only where it tests something: a variant (`Some(x)`, `None`, `Ok(v)`, `Err(e)`, `E.V(...)`), a literal or a range not covering its type, at any depth; names, `_`, a range of all of a type's values (`0..=255` of a u8), and tuples and structs of them match every value"))
                 .help(format(help)));
         }
@@ -18059,7 +18059,7 @@ impl Ck {
     fn if_let(var self, pat: i64, x: i64, then: i64, els: Option<i64>, expected: Option<i64>, span: Span) -> i64 {
         let s = self.expr(x, None);
         let (bind_view, m, ro) = self.scrutinee(s, self.ast_span(x));
-        let tb = self.g.tree.blocks[then];
+        let tb = self.g.tree.blocks.at(then);
         let then_rank = if tb.stmts.len == 0 {
             match tb.tail {
                 Some(t) => self.context_rank(t),
@@ -18147,7 +18147,7 @@ impl Ck {
         self.f.scopes.pop();
         self.f.loops.pop();
         let bty = self.hir.blocks[b].ty;
-        let bspan = self.g.tree.blocks[body].span;
+        let bspan = self.g.tree.blocks.at(body).span;
         let bx = self.mk(hir.ExprKind.Block(b), bty, bspan);
         let brk = self.mk(hir.ExprKind.Break(0, None, 0), types.NEVER, span);
         let arms = self.two_arms(p, bx, brk);
@@ -18167,7 +18167,7 @@ impl Ck {
         self.f.ro_pat = false;
         self.f.bind_view = None;
         if what == "let" && m && !self.g.tys.is_flexible(sty) {
-            self.irrefutable_let(pat, sty, self.g.tree.pats[p].span);
+            self.irrefutable_let(pat, sty, self.g.tree.pats.at(p).span);
         }
         pat
     }
@@ -18188,7 +18188,7 @@ impl Ck {
         if let Some(eb0) = els {
             let eb = self.block(eb0, None);
             let ebt = self.hir.blocks[eb].ty;
-            let espan = self.g.tree.blocks[eb0].span;
+            let espan = self.g.tree.blocks.at(eb0).span;
             if ebt != types.NEVER && ebt != types.ERROR {
                 let hi = if espan.hi > 0 { espan.hi - 1 } else { 0 };
                 let end = Span { lo: hi, hi: espan.hi };
@@ -18454,7 +18454,7 @@ impl Ck {
             } else if self.compatible(own, bt) || self.compatible(bt, own) {
                 if self.g.tys.is_flexible(bt) { own } else { bt }
             } else {
-                let ab = self.g.tree.blocks[b];
+                let ab = self.g.tree.blocks.at(b);
                 let at = match ab.tail {
                     Some(t) => self.ast_span(t),
                     None => ab.span,
@@ -19181,7 +19181,7 @@ impl Ck {
         let lo = self.mk(hir.ExprKind.Field(l0, 0), ty, span);
         let l1 = self.mk(hir.ExprKind.Local(rid), rt, span);
         let hi = self.mk(hir.ExprKind.Field(l1, 1), ty, span);
-        let pt = self.g.tree.pats[pat];
+        let pt = self.g.tree.pats.at(pat);
         var inner = 0;
         let bind = match pt.kind {
             ast.PatKind.Bind(v) => Some(v),
@@ -19925,7 +19925,7 @@ impl Ck {
                     return false;
                 }
                 for i in 0..fields.len {
-                    let fi = self.g.tree.field_inits[self.ids_at(fields, i)];
+                    let fi = self.g.tree.field_inits.at(self.ids_at(fields, i));
                     if !self.needs_context_generic(fi.value) {
                         return false;
                     }
@@ -27519,7 +27519,7 @@ impl Ck {
             if found == types.UNIT && ty != types.UNIT {
                 result = types.UNIT;
             } else if !self.compatible(found, ty) {
-                let ab = self.g.tree.blocks[b];
+                let ab = self.g.tree.blocks.at(b);
                 let at = match ab.tail {
                     Some(t) => self.ast_span(t),
                     None => ab.span,
@@ -28282,7 +28282,7 @@ impl Ck {
                             }
                             self.item_pending(it);
                             let why = self.f.pend.clone();
-                            self.pend_item(d.span.lo, self.g.tree.blocks[d.body].span.hi, why[..]);
+                            self.pend_item(d.span.lo, self.g.tree.blocks.at(d.body).span.hi, why[..]);
                             self.drop_closures(n_closures);
                             var n = 0;
                             self.closures_in_block(d.body, format("irq"), &n);
@@ -28367,7 +28367,7 @@ impl Ck {
                 self.closures_in_block(body, name.clone(), &n);
                 self.exit();
                 let why = take(&self.f.pend);
-                self.pend_item(span.lo, self.g.tree.blocks[body].span.hi, why[..]);
+                self.pend_item(span.lo, self.g.tree.blocks.at(body).span.hi, why[..]);
                 self.funcs.push(Done { id: id, func: None, pend: why, name: name });
             } else {
                 self.exit();
@@ -28462,7 +28462,7 @@ impl Ck {
         let b = self.block(body, Some(types.UNIT));
         let bt = self.hir.blocks[b].ty;
         if bt != types.UNIT && bt != types.NEVER && bt != types.ERROR {
-            let ab = self.g.tree.blocks[body];
+            let ab = self.g.tree.blocks.at(body);
             let at = match ab.tail {
                 Some(t) => self.ast_span(t),
                 None => ab.span,

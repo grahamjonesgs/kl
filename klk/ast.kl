@@ -615,36 +615,35 @@ pub struct Module {
     move_names: [dyn]SpanPair,
 }
 
-/// `Exprs`' chunks: 2^16 expressions, 4 MiB (measured on klk/main.kl:
-/// with 2^13 or 2^14 the peak was 7-8 MB higher, with 2^17 2-5 MB).
-/// The hidden `KLK_EXPR_SHIFT=N` (4 to 20) makes them 2^N, for the stress
-/// gate (`stages.py chunks`, SHM1's review, MINOR 1): at 2^4 nearly every
-/// chunk goes as soon as its bodies are checked, in every program. It
-/// changes no output, only the memory.
+/// The chunks of the arenas a function's body fills (SHM1, SHM2):
+/// 2^`shift` nodes each, given by the arena (`Ast.new`). Expressions:
+/// 2^16, 4 MiB (measured on klk/main.kl: with 2^13 or 2^14 the peak was
+/// 7-8 MB higher, with 2^17 2-5 MB). The others are smaller arenas and
+/// have smaller chunks (SHM2, SELF_HOSTING_PLAN §52). The hidden
+/// `KLK_EXPR_SHIFT=N` (4 to 20) makes every arena's chunks 2^N, for the
+/// stress gate (`stages.py chunks`, SHM1's review, MINOR 1): at 2^4
+/// nearly every chunk goes as soon as its bodies are checked, in every
+/// program. It changes no output, only the memory.
 let EXPR_SHIFT: i64 = 16;
 
-/// The message of a read (or a write) of a given-back expression.
-let RELEASED: str = "klk: an expression of a function's body read after the body was checked (ast.kl `Exprs.release`)";
-
-/// `KLK_EXPR_SHIFT`'s value if it is a number from 4 to 20, else
-/// `EXPR_SHIFT`.
-fn expr_shift() -> i64 {
+/// `KLK_EXPR_SHIFT`'s value if it is a number from 4 to 20, else `dflt`.
+fn chunk_shift(dflt: i64) -> i64 {
     let s = match os.getenv("KLK_EXPR_SHIFT") {
         Some(s) => s,
-        None => return EXPR_SHIFT,
+        None => return dflt,
     };
     var n = 0;
     var k = 0;
     while k < s.len {
         let d = s[k];
         if d < 48 || d > 57 || n > 100 {
-            return EXPR_SHIFT;
+            return dflt;
         }
         n = n * 10 + (d - 48) as i64;
         k += 1;
     }
     if s.len == 0 || n < 4 || n > 20 {
-        return EXPR_SHIFT;
+        return dflt;
     }
     n
 }
@@ -657,8 +656,8 @@ fn imin(a: i64, b: i64) -> i64 {
     if a < b { a } else { b }
 }
 
-/// A function's body: its block and its expressions' ids, `lo..hi`;
-/// `done` once given back.
+/// A function's body in one arena: its block and its nodes' ids,
+/// `lo..hi`; `done` once given back.
 pub struct BodyExprs {
     block: i64,
     lo: i64,
@@ -666,25 +665,30 @@ pub struct BodyExprs {
     done: bool,
 }
 
-/// The expressions' arena (SHM1, klk's memory on its own source): chunks
-/// of 2^`EXPR_SHIFT` expressions, so that the checker can give back each
-/// function's body once it is checked (`release`) instead of holding the
-/// whole tree with the whole HIR. A chunk goes when every body in it is given back;
-/// the expressions in it outside the bodies (constants, array lengths,
-/// defaults: ~1% of them) are kept, by id, in `kept`. Reading a given-back
-/// expression panics (`at`), as reading the freed tree after checking
-/// does (an index out of bounds), never reads stale memory.
-pub struct Exprs {
-    chunks: [dyn][dyn]Expr,
+/// An arena that a function's bodies fill (SHM1 for the expressions,
+/// SHM2 for the statements, patterns, blocks, arms, `for` loops and
+/// field initializers; klk's memory on its own source): chunks of
+/// 2^`shift` nodes, so that the checker can give back each function's
+/// body once it is checked (`Ast.release`) instead of holding the whole
+/// tree with the whole HIR. A chunk goes when every body in it is given
+/// back; the nodes in it outside the bodies (constants, array lengths,
+/// defaults, handlers' bodies: ~1% of them) are kept, by id, in `kept`.
+/// Reading a given-back node panics (`at`), as reading the freed tree
+/// after checking does (an index out of bounds), never reads stale
+/// memory.
+pub struct Chunked<T> {
+    /// What the nodes are (`note`, the panic's message).
+    what: String,
+    chunks: [dyn][dyn]T,
     len: i64,
-    /// Per chunk, its expressions in bodies not given back yet.
+    /// Per chunk, its nodes in bodies not given back yet.
     live: [dyn]i64,
     /// The outermost bodies, in the order parsed (so by `block` and by
     /// `lo`); `sorted` false if not, and then nothing is given back.
     bodies: [dyn]BodyExprs,
     sorted: bool,
-    kept: collections.HashMap<i64, Expr>,
-    /// A chunk's expressions: 2^`shift` (`expr_shift`).
+    kept: collections.HashMap<i64, T>,
+    /// A chunk's nodes: 2^`shift` (`chunk_shift`).
     shift: i64,
     chunk: i64,
     mask: i64,
@@ -693,27 +697,34 @@ pub struct Exprs {
     gone: i64,
 }
 
-impl Exprs {
-    pub fn new() -> Exprs {
-        let sh = expr_shift();
-        Exprs { chunks: [], len: 0, live: [], bodies: [], sorted: true, kept: collections.HashMap.new(), shift: sh, chunk: 1 << sh, mask: (1 << sh) - 1, given: 0, gone: 0 }
+impl<T: Copy> Chunked<T> {
+    /// An empty arena of `what`, in chunks of 2^`shift` (or
+    /// `KLK_EXPR_SHIFT`'s).
+    pub fn new(what: str, shift: i64) -> Chunked<T> {
+        let sh = chunk_shift(shift);
+        Chunked { what: format(what), chunks: [], len: 0, live: [], bodies: [], sorted: true, kept: collections.HashMap.new(), shift: sh, chunk: 1 << sh, mask: (1 << sh) - 1, given: 0, gone: 0 }
     }
 
     /// What was given back (SHM1's review, NIT 1: a parser that records
     /// bodies out of order turns every release off, silently but for
     /// this), for `KLK_PHASES`.
     pub fn note(self) -> String {
-        var t = format("exprs: ", self.len, " in chunks of ", self.chunk, "; bodies given back ", self.given, " of ", self.bodies.len, "; chunks gone ", self.gone, " of ", self.chunks.len);
+        var t = format(self.what, ": ", self.len, " in chunks of ", self.chunk, "; bodies given back ", self.given, " of ", self.bodies.len, "; chunks gone ", self.gone, " of ", self.chunks.len);
         if !self.sorted {
             append(&t, "; the bodies are out of order: nothing is given back");
         }
         t
     }
 
-    pub fn push(var self, x: Expr) {
+    /// The message of a read (or a write) of a given-back node.
+    fn released(self) -> ! {
+        panic(format("klk: a node of a function's body (", self.what, ") read after the body was checked (ast.kl `Chunked.release`)")[..])
+    }
+
+    pub fn push(var self, x: T) {
         let c = self.len >> self.shift;
         if c == self.chunks.len {
-            var v: [dyn]Expr = [];
+            var v: [dyn]T = [];
             v.reserve(self.chunk);
             self.chunks.push(v);
             self.live.push(0);
@@ -722,30 +733,36 @@ impl Exprs {
         self.len += 1;
     }
 
-    /// Expression `i` (a given-back one: a panic).
-    pub fn at(self, i: i64) -> Expr {
+    /// Adds `x`, giving its id.
+    pub fn add(var self, x: T) -> i64 {
+        self.push(x);
+        self.len - 1
+    }
+
+    /// Node `i` (a given-back one: a panic).
+    pub fn at(self, i: i64) -> T {
         let c = i >> self.shift;
         if self.chunks[c].len > 0 {
             return self.chunks[c][i & self.mask];
         }
         match self.kept.get(&i) {
             Some(x) => *x,
-            None => panic(RELEASED),
+            None => self.released(),
         }
     }
 
-    /// Sets expression `i` (the parser and the merger, before checking;
-    /// a given-back one: `at`'s panic, SHM1's review, NIT 2).
-    pub fn set(var self, i: i64, x: Expr) {
+    /// Sets node `i` (the parser and the merger, before checking; a
+    /// given-back one: `at`'s panic, SHM1's review, NIT 2).
+    pub fn set(var self, i: i64, x: T) {
         let c = i >> self.shift;
         if self.chunks[c].len == 0 {
-            panic(RELEASED);
+            self.released();
         }
         self.chunks[c][i & self.mask] = x;
     }
 
-    /// Records a function's body (the parser): block `block`, its
-    /// expressions `lo..hi`.
+    /// Records a function's body (the parser): block `block`, its nodes
+    /// `lo..hi`.
     pub fn body(var self, block: i64, lo: i64, hi: i64) {
         if hi <= lo {
             return;
@@ -766,10 +783,10 @@ impl Exprs {
         }
     }
 
-    /// The body whose block is `block`: its expressions are never read
-    /// again (the checker, once the function is checked). Each chunk all
-    /// of whose bodies are given back goes, but for what is outside them;
-    /// a chunk not yet full stays.
+    /// The body whose block is `block`: its nodes are never read again
+    /// (the checker, once the function is checked). Each chunk all of
+    /// whose bodies are given back goes, but for what is outside them; a
+    /// chunk not yet full stays.
     pub fn release(var self, block: i64) {
         if !self.sorted {
             return;
@@ -826,20 +843,39 @@ impl Exprs {
         }
         // (Its pages go back to the system whether or not the C library
         // returns the block itself.)
-        spill.give_back(&self.chunks[c][0] as u64, self.chunks[c].len * size_of(Expr));
+        spill.give_back(&self.chunks[c][0] as u64, self.chunks[c].len * size_of(T));
         self.chunks[c] = [];
         self.gone += 1;
     }
 }
 
+/// Where each body arena stood (`Ast.marks`), when a function's body
+/// began (the parser, for `Ast.body`).
+pub struct BodyMarks {
+    exprs: i64,
+    stmts: i64,
+    pats: i64,
+    blocks: i64,
+    arms: i64,
+    fors: i64,
+    field_inits: i64,
+}
+
+/// A function's body's block and its span (`Ast.body_span`, for the
+/// handlers' rules once the blocks are given back).
+pub struct BodySpan {
+    block: i64,
+    span: Span,
+}
+
 /// The arenas.
 pub struct Ast {
     ids: [dyn]i64,
-    exprs: Exprs,
-    stmts: [dyn]Stmt,
-    pats: [dyn]Pattern,
+    exprs: Chunked<Expr>,
+    stmts: Chunked<Stmt>,
+    pats: Chunked<Pattern>,
     types: [dyn]TypeExpr,
-    blocks: [dyn]Block,
+    blocks: Chunked<Block>,
     idents: [dyn]Ident,
     params: [dyn]Param,
     generics: [dyn]GenericParam,
@@ -859,17 +895,23 @@ pub struct Ast {
     reg_fields: [dyn]RegFieldDecl,
     irqs: [dyn]IrqDecl,
     t_outlives: [dyn]TOutlives,
-    field_inits: [dyn]FieldInit,
+    field_inits: Chunked<FieldInit>,
     field_pats: [dyn]FieldPat,
     closure_params: [dyn]ClosureParam,
     closures: [dyn]Closure,
     waits: [dyn]WaitChange,
-    arms: [dyn]Arm,
+    arms: Chunked<Arm>,
     range_ops: [dyn]RangeOp,
-    fors: [dyn]ForExpr,
-    /// The `critical` blocks' spans, in the arena's order (`note_crits`,
+    fors: Chunked<ForExpr>,
+    /// The `critical` blocks' spans, in the arena's order (`note_marks`,
     /// before the checker gives bodies back: contexts.kl `ast_marks`).
     crits: [dyn]Span,
+    /// The `wait until` statements' spans, in the arena's order
+    /// (`note_marks`, SHM2).
+    wait_spans: [dyn]Span,
+    /// The outermost functions' bodies' spans, by block (the parser,
+    /// `body`; SHM2: `body_span`).
+    body_spans: [dyn]BodySpan,
 }
 
 /// Adds `x` to arena `v`, giving its id.
@@ -886,11 +928,11 @@ impl Ast {
     pub fn new() -> Ast {
         Ast {
             ids: [],
-            exprs: Exprs.new(),
-            stmts: [],
-            pats: [],
+            exprs: Chunked.new("exprs", EXPR_SHIFT),
+            stmts: Chunked.new("stmts", 12),
+            pats: Chunked.new("pats", 12),
             types: [],
-            blocks: [],
+            blocks: Chunked.new("blocks", 12),
             idents: [],
             params: [],
             generics: [],
@@ -910,25 +952,92 @@ impl Ast {
             reg_fields: [],
             irqs: [],
             t_outlives: [],
-            field_inits: [],
+            field_inits: Chunked.new("field_inits", 10),
             field_pats: [],
             closure_params: [],
             closures: [],
             waits: [],
-            arms: [],
+            arms: Chunked.new("arms", 10),
             range_ops: [],
-            fors: [],
+            fors: Chunked.new("fors", 10),
             crits: [],
+            wait_spans: [],
+            body_spans: [],
         }
     }
 
-    /// Notes where the `critical` expressions are (`crits`).
-    pub fn note_crits(var self) {
+    /// Where the body arenas stand (the parser, as a function's body
+    /// begins: `body`).
+    pub fn marks(self) -> BodyMarks {
+        BodyMarks { exprs: self.exprs.len, stmts: self.stmts.len, pats: self.pats.len, blocks: self.blocks.len, arms: self.arms.len, fors: self.fors.len, field_inits: self.field_inits.len }
+    }
+
+    /// Records an outermost function's body (the parser): block `block`,
+    /// its nodes from `m` to the arenas' ends, for `release`.
+    pub fn body(var self, block: i64, m: BodyMarks) {
+        self.exprs.body(block, m.exprs, self.exprs.len);
+        self.stmts.body(block, m.stmts, self.stmts.len);
+        self.pats.body(block, m.pats, self.pats.len);
+        self.blocks.body(block, m.blocks, self.blocks.len);
+        self.arms.body(block, m.arms, self.arms.len);
+        self.fors.body(block, m.fors, self.fors.len);
+        self.field_inits.body(block, m.field_inits, self.field_inits.len);
+        self.body_spans.push(BodySpan { block: block, span: self.blocks.at(block).span });
+    }
+
+    /// The body whose block is `block` is checked: its nodes are never
+    /// read again (the checker; SHM1, SHM2).
+    pub fn release(var self, block: i64) {
+        self.exprs.release(block);
+        self.stmts.release(block);
+        self.pats.release(block);
+        self.blocks.release(block);
+        self.arms.release(block);
+        self.fors.release(block);
+        self.field_inits.release(block);
+    }
+
+    /// What was given back, a line per arena (`KLK_PHASES`).
+    pub fn note(self) -> String {
+        format(self.exprs.note(), "\n", self.stmts.note(), "\n", self.pats.note(), "\n", self.blocks.note(), "\n", self.arms.note(), "\n", self.fors.note(), "\n", self.field_inits.note())
+    }
+
+    /// The span of block `b`, a function's body's even once it is given
+    /// back (`body_spans`).
+    pub fn body_span(self, b: i64) -> Span {
+        var lo = 0;
+        var hi = self.body_spans.len;
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.body_spans[mid].block < b {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo < self.body_spans.len && self.body_spans[lo].block == b {
+            return self.body_spans[lo].span;
+        }
+        self.blocks.at(b).span
+    }
+
+    /// Notes where the `critical` expressions and the `wait until`
+    /// statements are (`crits`, `wait_spans`), before the checker gives
+    /// the bodies back.
+    pub fn note_marks(var self) {
         self.crits = [];
         for c in 0..self.exprs.chunks.len {
             for e in self.exprs.chunks[c].iter() {
                 if let ExprKind.Critical(_) = e.kind {
                     self.crits.push(e.span);
+                }
+            }
+        }
+        self.wait_spans = [];
+        for c in 0..self.stmts.chunks.len {
+            for st in self.stmts.chunks[c].iter() {
+                if let Stmt.WaitUntil(_, sp) = *st {
+                    self.wait_spans.push(sp);
                 }
             }
         }
@@ -952,7 +1061,7 @@ impl Ast {
     }
 
     pub fn pat(var self, kind: PatKind, span: Span) -> i64 {
-        put(&self.pats, Pattern { kind: kind, span: span })
+        self.pats.add(Pattern { kind: kind, span: span })
     }
 
     pub fn ty(var self, kind: TypeKind, span: Span, lts: List) -> i64 {
@@ -960,7 +1069,7 @@ impl Ast {
     }
 
     pub fn block(var self, stmts: List, tail: Option<i64>, span: Span) -> i64 {
-        put(&self.blocks, Block { stmts: stmts, tail: tail, span: span })
+        self.blocks.add(Block { stmts: stmts, tail: tail, span: span })
     }
 
     pub fn ident(var self, id: Ident) -> i64 {
@@ -1099,7 +1208,7 @@ impl Ast {
     }
 
     fn clone_block(var self, b: i64) -> i64 {
-        let x = self.blocks[b];
+        let x = self.blocks.at(b);
         var v: [dyn]i64 = [];
         for i in 0..x.stmts.len {
             let s = self.at(x.stmts, i);
@@ -1118,7 +1227,7 @@ impl Ast {
     }
 
     fn clone_stmt(var self, s: i64) -> i64 {
-        let st = match self.stmts[s] {
+        let st = match self.stmts.at(s) {
             Stmt.Let(n, m, t, e) => {
                 let t2 = self.clone_opt_type(t);
                 Stmt.Let(n, m, t2, self.clone_expr(e))
@@ -1137,7 +1246,7 @@ impl Ast {
                 Stmt.LetElse(p2, m, t2, e2, self.clone_opt_block(els), sp)
             }
         };
-        put(&self.stmts, st)
+        self.stmts.add(st)
     }
 
     fn clone_pats(var self, l: List) -> List {
@@ -1164,7 +1273,7 @@ impl Ast {
     }
 
     fn clone_pat(var self, p: i64) -> i64 {
-        let x = self.pats[p];
+        let x = self.pats.at(p);
         let kind = match x.kind {
             PatKind.Variant(e, v, fs) => PatKind.Variant(e, v, self.clone_opt_pats(fs)),
             PatKind.Builtin(v, fs) => PatKind.Builtin(v, self.clone_opt_pats(fs)),
@@ -1204,9 +1313,9 @@ impl Ast {
             ExprKind.StructLit(n, fs) => {
                 var v: [dyn]i64 = [];
                 for i in 0..fs.len {
-                    let f = self.field_inits[self.at(fs, i)];
+                    let f = self.field_inits.at(self.at(fs, i));
                     let val = self.clone_expr(f.value);
-                    v.push(put(&self.field_inits, FieldInit { name: f.name, value: val }));
+                    v.push(self.field_inits.add(FieldInit { name: f.name, value: val }));
                 }
                 ExprKind.StructLit(n, self.list(v[..]))
             }
@@ -1253,7 +1362,7 @@ impl Ast {
             }
             ExprKind.Loop(l, b) => ExprKind.Loop(l, self.clone_block(b)),
             ExprKind.For(fi) => {
-                let f = self.fors[fi];
+                let f = self.fors.at(fi);
                 let p2 = self.clone_pat(f.pat);
                 let it2 = match f.iter {
                     ForIter.Range(lo, hi, inc, ops) => {
@@ -1272,7 +1381,7 @@ impl Ast {
                     ForIter.Each(a) => ForIter.Each(self.clone_expr(a)),
                 };
                 let b2 = self.clone_block(f.body);
-                ExprKind.For(put(&self.fors, ForExpr { label: f.label, pat: p2, iter: it2, body: b2 }))
+                ExprKind.For(self.fors.add(ForExpr { label: f.label, pat: p2, iter: it2, body: b2 }))
             }
             ExprKind.Block(b) => ExprKind.Block(self.clone_block(b)),
             ExprKind.LabeledBlock(l, b) => ExprKind.LabeledBlock(l, self.clone_block(b)),
@@ -1287,11 +1396,11 @@ impl Ast {
                 let a2 = self.clone_expr(a);
                 var v: [dyn]i64 = [];
                 for i in 0..arms.len {
-                    let arm = self.arms[self.at(arms, i)];
+                    let arm = self.arms.at(self.at(arms, i));
                     let ps = self.clone_pats(arm.pats);
                     let g = self.clone_opt_expr(arm.guard);
                     let body = self.clone_expr(arm.body);
-                    v.push(put(&self.arms, Arm { pats: ps, guard: g, body: body }));
+                    v.push(self.arms.add(Arm { pats: ps, guard: g, body: body }));
                 }
                 ExprKind.Match(a2, self.list(v[..]), broken)
             }

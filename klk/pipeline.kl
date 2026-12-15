@@ -223,8 +223,9 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
     var by: [dyn]Option<Func> = [];
     var pend: [dyn]String = [];
     var pnames: [dyn]String = [];
-    for d in c.funcs.iter() {
-        while by.len <= d.id {
+    for i in 0..c.funcs.len {
+        let did = c.funcs[i].id;
+        while by.len <= did {
             by.push(None);
             pend.push([]);
             pnames.push([]);
@@ -232,27 +233,31 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
         // (An error type in a signature or a local's type, with no error
         // reported, is klk's fault: refused, fail closed.)
         var bad = false;
-        if let Some(f) = d.func {
-            if has_error(&p.tys, f) {
+        let none = c.funcs[i].func.is_none();
+        if let Some(f) = take(&c.funcs[i].func) {
+            if has_error(&p.tys, &f) {
                 bad = true;
             } else {
-                by[d.id] = Some(f.clone());
+                by[did] = Some(f);
             }
         }
         if bad {
-            pend[d.id] = format("error-type");
-            pnames[d.id] = d.name.clone();
-        } else if d.func.is_none() {
-            pend[d.id] = d.pend.clone();
-            pnames[d.id] = d.name.clone();
+            pend[did] = format("error-type");
+            pnames[did] = c.funcs[i].name.clone();
+        } else if none {
+            pend[did] = c.funcs[i].pend.clone();
+            pnames[did] = c.funcs[i].name.clone();
         }
     }
+    drop(take(&c.funcs));
     let nf = g.funcs.len;
     var missing = by.len < nf;
     var out = Bridged { prog: Program.new(Tys.new(), hir.Hir.new()), pend_ids: [], pend_why: [] };
+    var had: [dyn]bool = [];
     for k in 0..by.len {
-        match by[k] {
-            Some(f) => p.funcs.push(f.clone()),
+        had.push(by[k].is_some());
+        match take(&by[k]) {
+            Some(f) => p.funcs.push(f),
             None => {
                 if pend[k].len == 0 {
                     missing = true;
@@ -292,7 +297,7 @@ fn bridge(ck: check.Ck, why: *Why, trust: bool) -> Bridged {
     // MINOR 4.)
     var admits = 0;
     for k in 0..by.len {
-        if by[k].is_some() && admitting(&p, p.funcs[k].body, true, &c.exempt_calls) {
+        if had[k] && admitting(&p, p.funcs[k].body, true, &c.exempt_calls) {
             admits += 1;
         }
     }
@@ -879,7 +884,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     // the drop, as `ast_marks` does; a function body's expressions are
     // gone even earlier, once the checker has checked the function.)
     let am = contexts.ast_marks(&ck);
-    phase_note(ck.g.tree.exprs.note()[..]);
+    phase_note(ck.g.tree.note()[..]);
     drop(take(&ck.g.tree));
     phase("ast");
     marks[0] = ck.diags.list.len;

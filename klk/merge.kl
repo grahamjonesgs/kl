@@ -1007,11 +1007,13 @@ impl Merger {
     /// The enums and structs a pattern names (`m.E.V`, `m.P { .. }`), at any
     /// depth (milestone Q).
     fn pat(var self, p: i64) {
-        let x = self.tree.pats[p];
+        let x = self.tree.pats.at(p);
         match x.kind {
             PatKind.Variant(e, v, fields) => {
                 let k = self.path(e.name, e.span, "enum");
-                self.tree.pats[p].kind = PatKind.Variant(Ident { name: k, span: e.span }, v, fields);
+                var px = self.tree.pats.at(p);
+                px.kind = PatKind.Variant(Ident { name: k, span: e.span }, v, fields);
+                self.tree.pats.set(p, px);
                 self.opt_pats(fields);
             }
             PatKind.Builtin(_, fields) => self.opt_pats(fields),
@@ -1019,7 +1021,9 @@ impl Merger {
             PatKind.Or(ps) => self.pats(ps),
             PatKind.Struct(n, fields, rest) => {
                 let k = self.path(n.name, n.span, "struct");
-                self.tree.pats[p].kind = PatKind.Struct(Ident { name: k, span: n.span }, fields, rest);
+                var px = self.tree.pats.at(p);
+                px.kind = PatKind.Struct(Ident { name: k, span: n.span }, fields, rest);
+                self.tree.pats.set(p, px);
                 for i in 0..fields.len {
                     let fp = self.tree.field_pats[self.tree.at(fields, i)];
                     self.pat(fp.pat);
@@ -1058,7 +1062,7 @@ impl Merger {
     }
 
     fn block(var self, b: i64) {
-        let x = self.tree.blocks[b];
+        let x = self.tree.blocks.at(b);
         for i in 0..x.stmts.len {
             let s = self.tree.at(x.stmts, i);
             self.stmt(s);
@@ -1073,7 +1077,7 @@ impl Merger {
     }
 
     fn stmt(var self, s: i64) {
-        match self.tree.stmts[s] {
+        match self.tree.stmts.at(s) {
             Stmt.Let(_, _, ty, init) => {
                 self.opt_ty(ty);
                 self.expr(init);
@@ -1139,7 +1143,7 @@ impl Merger {
                 let k = self.path(n.name, n.span, "struct");
                 self.tree.exprs.set(e, ast.Expr { kind: ExprKind.StructLit(Ident { name: k, span: n.span }, fields), span: x.span });
                 for i in 0..fields.len {
-                    let fi = self.tree.field_inits[self.tree.at(fields, i)];
+                    let fi = self.tree.field_inits.at(self.tree.at(fields, i));
                     self.expr(fi.value);
                 }
             }
@@ -1195,7 +1199,7 @@ impl Merger {
             ExprKind.Unsafe(b) => self.block(b),
             ExprKind.LabeledBlock(_, b) => self.block(b),
             ExprKind.For(fi) => {
-                let f = self.tree.fors[fi];
+                let f = self.tree.fors.at(fi);
                 self.pat(f.pat);
                 match f.iter {
                     ForIter.Range(lo, hi, _, ops) => {
@@ -1215,7 +1219,7 @@ impl Merger {
             ExprKind.Match(a, arms, _) => {
                 self.expr(a);
                 for i in 0..arms.len {
-                    let arm = self.tree.arms[self.tree.at(arms, i)];
+                    let arm = self.tree.arms.at(self.tree.at(arms, i));
                     self.pats(arm.pats);
                     self.opt_expr(arm.guard);
                     self.expr(arm.body);

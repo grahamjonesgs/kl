@@ -1177,17 +1177,16 @@ impl Parser {
                 return Err(());
             }
             _ => {
-                // (Its expressions' ids, for `Exprs.release`: an outermost
+                // (Its nodes' ids, for `Ast.release`: an outermost
                 // function's body only.)
                 let outer = self.body_depth == 0;
-                let lo = self.tree.exprs.len;
+                let m = self.tree.marks();
                 self.body_depth += 1;
                 let b = self.block();
                 self.body_depth -= 1;
                 body = b?;
                 if outer {
-                    let hi = self.tree.exprs.len;
-                    self.tree.exprs.body(body, lo, hi);
+                    self.tree.body(body, m);
                 }
             }
         }
@@ -3116,7 +3115,7 @@ impl Parser {
                 return Err(());
             }
             match self.stmt() {
-                Ok(StmtOrTail.Stmt(s)) => stmts.push(put(&self.tree.stmts, s)),
+                Ok(StmtOrTail.Stmt(s)) => stmts.push(self.tree.stmts.add(s)),
                 Ok(StmtOrTail.Tail(e)) => tail = Some(e),
                 Ok(StmtOrTail.Empty) => {}
                 Err(()) => self.sync_stmt(),
@@ -3193,7 +3192,7 @@ impl Parser {
                         return Err(());
                     }
                 };
-                let id = put(&self.tree.stmts, s);
+                let id = self.tree.stmts.add(s);
                 return Ok(StmtOrTail.Stmt(Stmt.Defer(id)));
             }
             Tok.Ident(w) if w == symtab.W_WAIT && self.peek_at(1) == Tok.Ident(symtab.W_UNTIL) => {
@@ -3930,7 +3929,7 @@ impl Parser {
                 body = self.new_expr(ExprKind.Block(b), es);
             } else {
                 let b = self.block()?;
-                let bs = self.tree.blocks[b].span;
+                let bs = self.tree.blocks.at(b).span;
                 body = self.new_expr(ExprKind.Block(b), bs);
             }
         } else {
@@ -3951,7 +3950,7 @@ impl Parser {
                 self.leave();
                 let value = vr?;
                 let at = self.expr_span(e).to(self.expr_span(value));
-                let s = put(&self.tree.stmts, Stmt.Assign(op, e, value, at));
+                let s = self.tree.stmts.add(Stmt.Assign(op, e, value, at));
                 let sl = self.list([s][..]);
                 let b = self.tree.block(sl, None, at);
                 e = self.new_expr(ExprKind.Block(b), at);
@@ -3990,7 +3989,7 @@ impl Parser {
             var els: Option<i64> = None;
             if self.eat(Tok.Else) {
                 let b = self.block()?;
-                end = self.tree.blocks[b].span;
+                end = self.tree.blocks.at(b).span;
                 els = Some(b);
             } else {
                 end = unit.span;
@@ -4012,7 +4011,7 @@ impl Parser {
             let f = self.ident("a field name")?;
             self.expect(Tok.Colon, "`:`")?;
             let v = self.expr_ns(false)?;
-            fields.push(put(&self.tree.field_inits, FieldInit { name: f, value: v }));
+            fields.push(self.tree.field_inits.add(FieldInit { name: f, value: v }));
             if !self.eat(Tok.Comma) {
                 break;
             }
@@ -4124,7 +4123,7 @@ impl Parser {
                 let first = self.cond_expr()?;
                 let iter = self.range_chain(first);
                 let body = self.block()?;
-                kind = ExprKind.For(put(&self.tree.fors, ForExpr { label: label, pat: var_, iter: iter, body: body }));
+                kind = ExprKind.For(self.tree.fors.add(ForExpr { label: label, pat: var_, iter: iter, body: body }));
             }
             Tok.LBrace => {
                 match label {
@@ -4172,7 +4171,7 @@ impl Parser {
                 els = Some(r?);
             } else {
                 let b = self.block()?;
-                let bs = self.tree.blocks[b].span;
+                let bs = self.tree.blocks.at(b).span;
                 els = Some(self.new_expr(ExprKind.Block(b), bs));
             }
         }
@@ -4210,7 +4209,7 @@ impl Parser {
                 return Err(());
             }
             match self.match_arm() {
-                Ok(arm) => arms.push(put(&self.tree.arms, arm)),
+                Ok(arm) => arms.push(self.tree.arms.add(arm)),
                 Err(()) => {
                     broken = true;
                     self.sync_arm();
@@ -4275,7 +4274,7 @@ impl Parser {
                 self.bump();
                 let value = self.expr()?;
                 let at = self.expr_span(body).to(self.expr_span(value));
-                let s = put(&self.tree.stmts, Stmt.Assign(op, body, value, at));
+                let s = self.tree.stmts.add(Stmt.Assign(op, body, value, at));
                 let sl = self.list([s][..]);
                 let b = self.tree.block(sl, None, at);
                 body = self.new_expr(ExprKind.Block(b), at);
@@ -4292,11 +4291,11 @@ impl Parser {
     }
 
     fn pat_kind(self, p: i64) -> PatKind {
-        self.tree.pats[p].kind
+        self.tree.pats.at(p).kind
     }
 
     fn pat_span(self, p: i64) -> Span {
-        self.tree.pats[p].span
+        self.tree.pats.at(p).span
     }
 
     /// A pattern without `|` at its top: one of `pattern_atom`'s, or a
@@ -4438,7 +4437,9 @@ impl Parser {
                     // `(..)` is a tuple of any length.
                     if !comma && self.pat_kind(ps[0]) != PatKind.Rest {
                         let p = ps[ps.len - 1];
-                        self.tree.pats[p].span = start.to(end);
+                        var px = self.tree.pats.at(p);
+                        px.span = start.to(end);
+                        self.tree.pats.set(p, px);
                         return Ok(p);
                     }
                     kind = PatKind.Tuple(self.list(ps[..]));

@@ -1081,7 +1081,7 @@ fn ty(o: *String, c: Ctx, i: i64) {
 }
 
 fn block(o: *String, c: Ctx, i: i64) {
-    let b = c.a.blocks[i];
+    let b = c.a.blocks.at(i);
     append(o, "Block { stmts: ");
     each(o, c, b.stmts, stmt);
     append(o, ", tail: ");
@@ -1119,7 +1119,7 @@ fn opt_type(o: *String, c: Ctx, t: Option<i64>) {
 }
 
 fn stmt(o: *String, c: Ctx, i: i64) {
-    match c.a.stmts[i] {
+    match c.a.stmts.at(i) {
         Stmt.Let(n, m, t, e) => {
             append(o, "Let { name: ");
             ident(o, c, n);
@@ -1177,7 +1177,7 @@ fn stmt(o: *String, c: Ctx, i: i64) {
 }
 
 fn pat(o: *String, c: Ctx, i: i64) {
-    let p = c.a.pats[i];
+    let p = c.a.pats.at(i);
     append(o, "Pattern { kind: ");
     match p.kind {
         PatKind.Wild => append(o, "Wild"),
@@ -1273,7 +1273,7 @@ fn field_pat(o: *String, c: Ctx, i: i64) {
 }
 
 fn field_init(o: *String, c: Ctx, i: i64) {
-    let f = c.a.field_inits[i];
+    let f = c.a.field_inits.at(i);
     append(o, "(");
     ident(o, c, f.name);
     append(o, ", ");
@@ -1282,7 +1282,7 @@ fn field_init(o: *String, c: Ctx, i: i64) {
 }
 
 fn arm(o: *String, c: Ctx, i: i64) {
-    let x = c.a.arms[i];
+    let x = c.a.arms.at(i);
     append(o, "Arm { pats: ");
     each(o, c, x.pats, pat);
     append(o, ", guard: ");
@@ -1477,7 +1477,7 @@ fn expr(o: *String, c: Ctx, i: i64) {
             append(o, ")");
         }
         ExprKind.For(fi) => {
-            let f = c.a.fors[fi];
+            let f = c.a.fors.at(fi);
             append(o, "For(");
             opt_ident(o, c, f.label);
             append(o, ", ");
