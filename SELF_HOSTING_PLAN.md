@@ -5382,3 +5382,148 @@ Each side's intent is kept:
 | `keepgoing` | 7 runs, 0 wrong |
 | `klc test klk/main.kl` | 25 passed |
 | `oracle.sh --coverage-exit` (under the lock) | 59,909 comparisons, 0 differ (hir 8,977 equal); every message site reached or listed; pending ratchet 0 new; exit 0. Its note "klk/ isn't formatted" is both parents' (main's check.kl and fail probes; `klc fmt --check klk` fails at 6afeb18 and at b03c18e alike) |
+
+## 45. SHM1: klk's memory on its own source, 117 → 97 MiB (2026-12-15)
+
+(MiB, as §37: `/usr/bin/time`'s KiB over 1024.) Branch `shm1` from main d175d8a. klc unchanged;
+klk's outputs unchanged (below). Files: ast.kl, parser.kl, check.kl, contexts.kl, pipeline.kl,
+lower.kl, spill.kl, and one-line readers in merge.kl, names.kl, dump.kl.
+
+### 45.1 Measured first
+
+klk/main.kl's peak (`klk build --trust --pinned --emit-ll`) had grown from §37's 103.5 MiB to
+117.3 MiB on main, past the 115 MiB ceiling, with the source (+5.6% source → +8.6 MiB): the
+front end's peak at the end of checking, the whole AST and the whole HIR held together.
+
+- **What was held at the peak** (a temporary build that freed `ck`'s parts one by one after
+  checking, each followed by `malloc_trim(0)`, the RSS given back; x86_64-linux, KiB): the AST
+  37,600 (its expressions 24,656: 395,594 × 64 B; statements, patterns, types, blocks, ids
+  ~12,000); the HIR 41,700 (expressions 30,396: 388,671 × 80 B; the rest 11,304); the sources
+  6,484 (4.3 MB of text, line starts, `read_file`'s slack); `g.funcs` 5,080; `g.tys` 4,764;
+  `ck.items` 2,484; `g.sy` 2,312; `ck.funcs` 2,260; `g.m` 1,840; `ck.regions` 1,140; the binary
+  and the rest ~9,600.
+- **99.3% of the AST's expressions are in function bodies** (392,770 of 395,594), and the
+  checker checks the functions in the order they were parsed (`Ck.functions`, `g.m.items`). The
+  passes after `check` (callonly, viewparams, expand, recviews, linux_library_uses) never read the
+  AST; the handlers' rules read only `ast_marks` (the `wait until` and `critical` spans and each
+  body's span).
+- **With the front end's peak gone, the lowering was next** (113.7 MB): the globals' text
+  (string constants, panic locations: 6.68 MB for 47,655 locations and 7,706 strings) was held
+  to the end of the functions and then copied whole into the head.
+- **glibc's dynamic mmap threshold** (not changed, a finding): run with
+  `MALLOC_MMAP_THRESHOLD_=131072` (a fixed threshold) klk's peak is 89.4 MB instead of 102 MB,
+  and after parsing 51.9 instead of 55.7. glibc raises its threshold to each large block freed,
+  so later middle-sized blocks come from the heap, where their doublings leave holes. klk can't
+  set it: `mallopt` is glibc's, and the board's static musl has none (Kl has no conditional
+  compilation). Decision 3.
+
+### 45.2 What changed
+
+- **Lever 1, the AST's expressions given back as the bodies are checked (ast.kl `Exprs`).**
+  `Ast.exprs` is no longer one `[dyn]Expr` but chunks of 2^16 expressions (4 MiB). The parser
+  records each outermost function body's expression ids (`Exprs.body`: the block, `lo..hi`).
+  `Ck.functions` releases a body when its function is done, checked or pending (`release`,
+  after `closures_in_block` on the pending path). A full chunk all of whose bodies are released
+  goes: the few expressions in it outside bodies (constants, array lengths, handlers' bodies,
+  defaults) are copied into `kept` (a `HashMap` by id), and its pages are given back with
+  `madvise(MADV_DONTNEED)` (spill.kl `give_back`) before the block is freed, so the memory
+  returns whether the C library unmaps the block or keeps it in its heap. `Exprs.at(i)` reads a
+  live chunk, else `kept`, else panics ("an expression of a function's body read after the body
+  was checked"): a stale read is a crash, never stale data, as reading the freed AST after
+  checking already was. If the bodies weren't recorded in order (never seen), nothing is
+  released. Chunk size measured: 2^13 and 2^14 peaked 7–8 MB higher, 2^17 2–5 MB higher.
+  The accesses are three methods (`at`, `set`, `push`; 32 sites, most of them check.kl's
+  `ast_kind`/`ast_span`). Expressions the checker adds (`arg$i` names, `|()|` closures) go to
+  the last chunk, which is never released.
+- **Lever 2, the AST freed before the checker's later passes (pipeline.kl `front`,
+  contexts.kl).** `check` notes the `critical` spans before releasing bodies (`Ast.crits`,
+  `note_crits`); `contexts.ast_marks` now returns them, the `wait until` spans and the bodies'
+  spans (`AstMarks`), and `front` drops the rest of the AST (statements, patterns, types: ~12
+  MiB) right after `check`, before `checked_parts`, the expansion passes and the handlers'
+  rules, which take the marks (`contexts(&ck, &am)`). (Before, run_cmd dropped it after them.)
+- **Lever 3, the globals' text spilled (lower.kl `Ir`, SH4-4's spill file).** Between
+  functions, when the globals' text passes a MiB, it goes to the spill file as a run of its own
+  (`Ir.globals`; the functions' pieces are now runs too, `Ir.fruns`), and the rest at the end;
+  `write_to` writes the head, the globals' runs, `mid` (what wasn't spilled, the trampolines),
+  the functions' runs, the tail. Each run is whole definitions, so whole lines, and the lazy
+  types' scan reads the whole file as before. Without a spill file (`klk stage lower`) it is
+  moved into `mid`, never copied.
+
+### 45.3 Before and after
+
+klk/main.kl, `klk build --trust --pinned --emit-ll -o FILE`, `/usr/bin/time` %M, KiB (MiB), two
+runs each; "main's source" is d175d8a's tree (`git archive`), the branch's has ~300 lines more:
+
+| | main's klk (d175d8a) | shm1's klk |
+|---|---|---|
+| main's source, x86_64-linux | 119,184 / 120,020 (116.4 / 117.2) | 98,248 / 98,340 (95.9 / 96.0) |
+| main's source, klausscpu-linux | 119,728 / 119,876 (116.9 / 117.1) | 99,924 / 99,084 (97.6 / 96.8) |
+| the branch's source, x86_64-linux | 120,296 / 120,644 (117.5 / 117.8) | 99,992 / 100,012 (97.6 / 97.7) |
+| the branch's source, klausscpu-linux | 119,496 / 120,780 (116.7 / 117.9) | 99,000 / 99,476 (96.7 / 97.1) |
+| fixedpoint.sh's s2 (MB as it prints) | 109 / 109 (main 132c2a1's log) | 96 / 97 |
+| `--dump-at B / C / D`, x86_64-linux | 108–109 MB | 95 / 96 / 95 MB |
+
+`KLK_PHASES=1`, main's source, x86_64-linux (klausscpu-linux within 1 MiB), MiB, RSS at each
+phase's end / the peak so far:
+
+| phase ends | main's klk | shm1's klk |
+|---|---|---|
+| parse | 54 / 54 | 56 / 56 (the chunks: the arena's last 4 MiB reserved, `kept`) |
+| collect | 62 / 62 | 64 / 64 |
+| check | 115 / 115 | 94 / 97 |
+| ast (the AST dropped) | 86 / **117** | 87 / 97 |
+| bridge, drops, mono | 90, 92, 94 / 117 | 89, 91, 93 / 97 |
+| lower | 78 / 117 | 65 / **97** (globals spilled) |
+
+The peak is now the end of checking and the lowering, level (~97 MiB each). Time: unchanged
+(main's source, 6 interleaved runs each, medians: x86_64-linux 1.665 s → 1.64 s wall, 1.64 →
+1.62 s CPU; klausscpu-linux 1.675 → 1.675 s wall, 1.65 → 1.66 s CPU).
+
+Margin under 115 MiB: ~18 MiB; under SH5's +4–5% source more (~10,000 lines, +5 MiB at the
+past rate, less now that the AST's expressions don't stack on the HIR) the peak stays near
+100–102 MiB.
+
+### 45.4 Gates
+
+klk built by klc-sh5-6000692 (main's src, lib and runtime); the forms that link at
+klausscpu targets with the worktree's own release klc (same source; 6000692's binary looks for
+clang beside a removed worktree). "main's klk" is d175d8a's, built the same way.
+
+| gate | result |
+|---|---|
+| klk's outputs, main's klk against shm1's, on main's source and on the branch's | `--emit-ll` at both targets and `--dump-at B/C/D` at both: byte-identical (also `-o -`) |
+| `fixedpoint.sh --quick --dumps` | holds: s2 identical to klc's at both targets (96/97 MB), dumps B/C/D identical |
+| `fixedpoint.sh --quick --checked` | holds: s2c identical at both targets, leak check 0 outstanding (19,494,908 allocated and freed) |
+| `stages.py build --exe --bparts --every 16` | 319 jobs: IR byte-identical 220, differ 0, B parts differ 0; executables 216 identical, 0 differ; klc refuses: both 47, klk builds 48. Output identical to main's klk's |
+| `stages.py lower --every 16` | 222 compared, 222 byte-identical (the in-memory `mid`) |
+| `stages.py dumps --at B/C/D` | B: 253 the same, 0 differ. C: 9 differ, D: 3 differ, all `own_instances` (LT2u's records), and main's klk prints the same, byte for byte: not this step's |
+| `stages.py test` | 52 the same, 0 differ (as main's klk) |
+| `stages.py keepgoing` | 7 runs, 0 wrong |
+| `stages.py fail` | 4,621 jobs, wrong 0; against the baseline 0 new, 0 no longer seen |
+| `stages.py own --every 10`, `own --only cfg --every 10`, `verdict --every 10` (cache klc-sh5a1-6000692) | exit 0; UNSOUND 0; cfg: 253,719 graphs equal, 0 differ; verdict: 785 diag equal; every count identical to main's klk's |
+| `klc test klk/main.kl` | 25 passed |
+| klk/tools/spilltest.sh | 18 checks, 0 failed |
+| `oracle.sh --coverage-exit` (under the lock) | exit 0: 59,986 comparisons, 0 differ (tokens 8,182, ast 22,448, modules and merged 5,685, sigs and hir 8,993 equal; the AST printer's known 64 MB chains as recorded); hir items 941,859 functions the same, 0 differ, 0 pending wrongly; every message site reached or listed; pending ratchet 0 new. Its "klk/ isn't formatted" is main's check.kl (unformatted at d175d8a too; the files this step changes are formatted) |
+
+### 45.5 Decisions for Graham
+
+1. **The released AST is a rule for later code.** A function's body's expressions can't be
+   read once the function is checked: a later pass of the checker that wants another
+   function's body (a note quoting a callee's code, say) must read it before `release`, or the
+   release must move. It is loud (a panic naming `Exprs.release`), and indexing `tree.exprs[i]`
+   no longer compiles (`at(i)`), so new readers are seen. Accept?
+2. **`madvise` in klk** (spill.kl `give_back`, `MADV_DONTNEED` on a chunk's whole pages just
+   before it is freed): an `unsafe` C call, in glibc and musl alike. Without it the release
+   gives back nothing when glibc's moving mmap threshold has put a chunk in its heap (measured: the
+   peak 2–3 MB higher without it at 4 MiB chunks, 6 MB at 1 MiB ones). Accept?
+3. **glibc's fragmentation, not taken:** a fixed mmap threshold would take ~13 MB more off the
+   PC's peak (89 MB measured with `MALLOC_MMAP_THRESHOLD_=131072`). klk can't set it on its own
+   without a glibc-only call, which the board's static musl link refuses (Kl has no per-target
+   code). Options: nothing (the board's musl is unaffected anyway; the PC's peak is ~97 MiB);
+   or set the variable in the scripts that measure (fixedpoint.sh), which would only hide it.
+   Recommended: nothing.
+4. **Not done, if more is ever needed:** the other AST arenas released the same way
+   (statements 3.5 MiB, patterns, types and ids ~2 MiB each: ~9 MiB off the end of checking);
+   the HIR's `Expr` from 80 to 64 bytes (RegAccess and `Slice` out of line: −6 MiB, but in the
+   HIR's readers, sh5a2's files among them); the sources' 6.3 MiB (only diagnostics and the
+   lowering's locations read them).
