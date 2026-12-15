@@ -1402,8 +1402,8 @@ fn leaf_key_after(a: i64, b: i64) -> bool {
 /// `front`: what klk's front end left pending; `vrecs`: the obligations at
 /// hook A and the verdicts (SH5b-2), `recs` the graph's records; `r9`,
 /// `f8`: r9_walk's and f8walk's ranges, where klk ran them (f8walk pends
-/// on the front end where it didn't, SH5f2).
-fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, recs: str, r9: Option<Range2>, f8: Option<Range2>) -> String {
+/// on the front end where it didn't, unless the front end `refused`: SH5f2).
+fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, recs: str, r9: Option<Range2>, f8: Option<Range2>, refused: bool) -> String {
     var o: String = [];
     append(&o, "sh5\nsh5-a diagnostics ", marks[0], "\n", front);
     // (Not run, a function pending: the records and the passes pend on
@@ -1426,8 +1426,12 @@ fn views_section(marks: *const [10]i64, skipped: bool, front: str, vrecs: str, r
     }
     match f8 {
         Some(r) => append(&o, "pass f8walk ", r.a, " ", r.b, "\n"),
-        // (Not run over a program the front end left incomplete: SH5f2.)
-        None => append(&o, "pending pass f8walk front\n"),
+        // (Not run over a program the front end left incomplete: pending on
+        // it; nor after the front end's refusal, where klc returns before
+        // hook B and doesn't run it either: SH5f2.)
+        None => if !refused {
+            append(&o, "pending pass f8walk front\n");
+        },
     }
     append(&o, "end-sh5\n");
     o
@@ -1696,7 +1700,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
     let csrc = take(&ck.src);
     if ds.has_errors() {
         if sh5 {
-            print(views_section(&marks, ckd.skipped, fp[..], vrecs[..], grecs[..], None, None));
+            print(views_section(&marks, ckd.skipped, fp[..], vrecs[..], grecs[..], None, None, true));
         }
         os.eprint(ds.render_all(&csrc));
         os.exit(1);
@@ -1746,7 +1750,7 @@ fn run_cmd(args: []const str, test: bool, stack0: u64) {
         f8_range = Some(Range2 { a: n0, b: ds.list.len });
     }
     if sh5 {
-        print(views_section(&marks, ckd_skipped, fp[..], vrecs[..], grecs[..], r9_range, f8_range));
+        print(views_section(&marks, ckd_skipped, fp[..], vrecs[..], grecs[..], r9_range, f8_range, false));
     }
     let n_diags = ds.list.len;
     // The source texts (check.rs's `texts`; the checker's `Source`, taken
