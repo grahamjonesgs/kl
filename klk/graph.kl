@@ -465,7 +465,17 @@ pub struct Outlined {
 }
 
 /// The builder of one function's graph, holding the program for the stage,
-/// and the graph it built (borrow.rs's `Cfg` is these fields).
+/// and the graph it built. borrow.rs's `Cfg` is the fields cfgdump.kl
+/// prints: `blocks`, `paths`, `vls`/`list`, `strs`, `bases`, `local_var`,
+/// `temps`, `temp_locals`, `rests`, `move_sites`, `site_spans`,
+/// `loop_sites`, `match_sites`, `call_sites`, `elem_sites`, `r5_sites`,
+/// `per_loan`, `place_vars`, `lit_names`, `mfields`, `held_pairs`,
+/// `any_flow`, `errors` and the side tables (`hws`, `flows`, `eas`, `ows`,
+/// `dropx`, `caps`, `elems`). The passes after the build (drops.kl,
+/// moves.kl, loans.kl, ownstage.kl) read only those, the inputs (`p`, `f`,
+/// `classes`, `xpart`, `flowing`) and the build's status (`pending`,
+/// `class_read`), never the builder's own state, which no gate compares
+/// (the SH5a1 built review's MINOR 2).
 pub struct Bd {
     o: Outlined,
     /// `raw_sources_of`'s walk, when on.
@@ -2858,7 +2868,7 @@ impl Bd {
 
     /// `closure_param_text`: what a view closure's one view points to, as
     /// source, and that place's type.
-    fn closure_param_text(var self, cid: i64) -> Option<ClosureText> {
+    pub fn closure_param_text(var self, cid: i64) -> Option<ClosureText> {
         let c = match self.p.tys.closure_of(cid) {
             Some(c) => c.tm,
             None => return None,

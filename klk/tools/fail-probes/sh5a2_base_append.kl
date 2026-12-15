@@ -1,0 +1,9 @@
+// A base loans' refusal alone (SH5a2's merge: the a1-style mutant for
+// `base`, a dropped loans' error, makes this job WRONG).
+fn main() {
+    var xs: [dyn]i64 = [];
+    append(&xs, 1);
+    let p = &xs[0];
+    append(&xs, 2);
+    print(*p, "\n");
+}

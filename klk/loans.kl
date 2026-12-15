@@ -1,0 +1,2014 @@
+//! SH5a2: loans.rs's core on the graph graph.kl builds (milestones D, A
+//! and LH): the loans, the state and its join, the fixpoint, liveness,
+//! `step_inner`'s base arms, `conflicts`, `report`, `drop_report`,
+//! `next_use`, `across_call`, `returned`, the two-phase reservations, the
+//! call's `apart` and `swap`'s; `run`'s choice of the errors to tell (KF5:
+//! an error about no loan carries `NO_LOAN`).
+//!
+//! The later milestones' parts aren't here: a graph with one of their
+//! events (or data) pends on its group (`pend_group`), and klc's answer
+//! for it isn't compared.
+
+use collections;
+use diag.{Span, Diag};
+use types.{Type, View};
+use types;
+use hir.{Program};
+use hir;
+use text;
+use check;
+use graph.{Bd, Ev, Paths, Place, VL, R_LOCAL, R_GLOBAL, R_TEMP, R_PARAM, R_HELD, R_VIEW, P_INDEX, P_DEREF, P_UNION, WK_ASSIGN, WK_APPEND, WK_TAKE, WK_SWAP, WK_LEND, WK_LENDHELD, WK_REBIND, WK_GUARDEND, WK_REMAKE, WK_DROP, DA_BLOCK, DA_RETURN, DA_BREAK, DA_CONTINUE, DA_ARM, DA_STMT, DA_TAIL, DA_COND, DA_GUARD, DA_ARMBODY, BF_WRITE, BF_RESERVED, BF_OPAQUE, BF_CLAMP};
+use graph;
+use moves.{s_has, s_insert, s_remove, s_same, s_union, path_text};
+use moves;
+use drops;
+
+pub let NO_LOAN: i64 = -1;
+let MAX_PROJ: i64 = 8;
+/// `u32::MAX`: a parameter's loan's site is `U32MAX - id`.
+let U32MAX: i64 = 4294967295;
+
+/// Accesses (`Acc`): a read, a shallow read, else a write doing `D_*`.
+let A_READ: i64 = -2;
+let A_SHALLOW: i64 = -1;
+let D_ASSIGN: i64 = 0;
+let D_APPEND: i64 = 1;
+let D_CHANGE: i64 = 2;
+let D_MOVE: i64 = 3;
+let D_FREE: i64 = 4;
+let D_BORROWWRITE: i64 = 5;
+let D_LEND: i64 = 6;
+let D_REBIND: i64 = 7;
+let D_GUARDEND: i64 = 8;
+let D_REMAKE: i64 = 9;
+/// `Doing::Drop(at)`: `D_DROP + at`.
+let D_DROP: i64 = 16;
+
+/// A `Vid`: `At(b, i)` is `b * 2^24 + i`; `Phi(b, v)` is `-(b * 2^24 + v) - 2`;
+/// -1 is `held`'s `None` (different values on different paths). (Fewer
+/// than 2^24 events in a block and value variables in a graph, as fewer
+/// than 2^24 paths in `loan`'s key: a graph's sizes, far below that.)
+let NOVID: i64 = -1;
+
+/// `LState.vid`'s none: below every `Vid` (-3 was `vid_phi(0, 1)`, the SH5a2
+/// built review's NIT 1).
+let NO_VAL: i64 = -4611686018427387904;
+
+fn vid_at(b: i64, i: i64) -> i64 {
+    b * 16777216 + i
+}
+
+fn vid_phi(b: i64, v: i64) -> i64 {
+    0 - (b * 16777216 + v) - 2
+}
+
+pub struct Loan {
+    site: i64,
+    path: i64,
+    approx: bool,
+    write: bool,
+    /// Sorted.
+    parents: [dyn]i64,
+    global_owner: bool,
+    /// The parameter (local) whose own loan this is, -1 if none.
+    param: i64,
+}
+
+struct VE {
+    v: i64,
+    ls: [dyn]i64,
+}
+
+struct HE {
+    l: i64,
+    vid: i64,
+}
+
+struct IE {
+    v: i64,
+    id: i64,
+}
+
+/// `State` (its base part): each variable's loans, the reserved loans,
+/// the held ones with the value they were made through, the values, the
+/// stale variables. Each list sorted by its key.
+struct LState {
+    vars: [dyn]VE,
+    reserved: [dyn]i64,
+    held: [dyn]HE,
+    vids: [dyn]IE,
+    stale: [dyn]i64,
+}
+
+impl LState {
+    fn new() -> LState {
+        LState { vars: [], reserved: [], held: [], vids: [], stale: [] }
+    }
+
+    fn copy(self) -> LState {
+        var vars: [dyn]VE = [];
+        for e in self.vars.iter() {
+            vars.push(VE { v: e.v, ls: e.ls.clone() });
+        }
+        LState { vars: vars, reserved: self.reserved.clone(), held: self.held.clone(), vids: self.vids.clone(), stale: self.stale.clone() }
+    }
+
+    fn same(self, o: *const LState) -> bool {
+        if self.vars.len != o.vars.len || self.held.len != o.held.len || self.vids.len != o.vids.len {
+            return false;
+        }
+        if !s_same(self.reserved[..], o.reserved[..]) || !s_same(self.stale[..], o.stale[..]) {
+            return false;
+        }
+        for i in 0..self.vars.len {
+            if self.vars[i].v != o.vars[i].v || !s_same(self.vars[i].ls[..], o.vars[i].ls[..]) {
+                return false;
+            }
+        }
+        for i in 0..self.held.len {
+            if self.held[i].l != o.held[i].l || self.held[i].vid != o.held[i].vid {
+                return false;
+            }
+        }
+        for i in 0..self.vids.len {
+            if self.vids[i].v != o.vids[i].v || self.vids[i].id != o.vids[i].id {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn at(self, v: i64) -> i64 {
+        var lo = 0;
+        var hi = self.vars.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.vars[m].v == v {
+                return m;
+            }
+            if self.vars[m].v < v {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        -1
+    }
+
+    fn get(self, v: i64) -> [dyn]i64 {
+        let k = self.at(v);
+        if k < 0 {
+            return [];
+        }
+        self.vars[k].ls.clone()
+    }
+
+    fn holds(self, v: i64, l: i64) -> bool {
+        let k = self.at(v);
+        k >= 0 && s_has(self.vars[k].ls[..], l)
+    }
+
+    fn set(var self, v: i64, ls: [dyn]i64) {
+        var i = 0;
+        var lo = 0;
+        var hi = self.vars.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.vars[m].v < v {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        i = lo;
+        let here = i < self.vars.len && self.vars[i].v == v;
+        if ls.len == 0 {
+            if here {
+                self.vars.remove(i);
+            }
+            return;
+        }
+        if here {
+            self.vars[i].ls = ls;
+        } else {
+            self.vars.insert(i, VE { v: v, ls: ls });
+        }
+    }
+
+    fn held_at(self, l: i64) -> i64 {
+        for k in 0..self.held.len {
+            if self.held[k].l == l {
+                return k;
+            }
+        }
+        -1
+    }
+
+    fn held_put(var self, l: i64, vid: i64) {
+        var i = 0;
+        while i < self.held.len && self.held[i].l < l {
+            i += 1;
+        }
+        if i < self.held.len && self.held[i].l == l {
+            self.held[i].vid = vid;
+        } else {
+            self.held.insert(i, HE { l: l, vid: vid });
+        }
+    }
+
+    fn held_remove(var self, l: i64) {
+        let k = self.held_at(l);
+        if k >= 0 {
+            self.held.remove(k);
+        }
+    }
+
+    /// The value variable `v` holds, NO_VAL if none.
+    fn vid(self, v: i64) -> i64 {
+        var lo = 0;
+        var hi = self.vids.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.vids[m].v == v {
+                return self.vids[m].id;
+            }
+            if self.vids[m].v < v {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        NO_VAL
+    }
+
+    fn vid_put(var self, v: i64, id: i64) {
+        var lo = 0;
+        var hi = self.vids.len;
+        while lo < hi {
+            let m = (lo + hi) / 2;
+            if self.vids[m].v < v {
+                lo = m + 1;
+            } else {
+                hi = m;
+            }
+        }
+        if lo < self.vids.len && self.vids[lo].v == v {
+            self.vids[lo].id = id;
+        } else {
+            self.vids.insert(lo, IE { v: v, id: id });
+        }
+    }
+
+    /// `o` joined in, where block `at` starts.
+    fn join(var self, o: *const LState, at: i64) {
+        for e in o.vars.iter() {
+            let k = self.at(e.v);
+            if k >= 0 {
+                self.vars[k].ls = s_union(self.vars[k].ls[..], e.ls[..]);
+            } else {
+                self.set(e.v, e.ls.clone());
+            }
+        }
+        self.reserved = s_union(self.reserved[..], o.reserved[..]);
+        for h in o.held.iter() {
+            let k = self.held_at(h.l);
+            if k >= 0 {
+                if self.held[k].vid != h.vid {
+                    self.held[k].vid = NOVID;
+                }
+            } else {
+                self.held_put(h.l, h.vid);
+            }
+        }
+        // Each variable whose values differ (or that one side lacks): a
+        // value of its own.
+        var keys: [dyn]i64 = [];
+        for e in self.vids.iter() {
+            keys.push(e.v);
+        }
+        for e in o.vids.iter() {
+            s_insert(&keys, e.v);
+        }
+        for v in keys.iter() {
+            let v = *v;
+            if self.vid(v) != o.vid(v) {
+                self.vid_put(v, vid_phi(at, v));
+            }
+        }
+        self.stale = s_union(self.stale[..], o.stale[..]);
+    }
+}
+
+/// An error found, with its loan (`NO_LOAN` for none, KF5) and priority.
+struct Found {
+    d: Diag,
+    l: i64,
+    prio: i64,
+}
+
+/// A place resolved: its path, cut, and the loan it is reached through
+/// (-1 none).
+struct Res {
+    path: i64,
+    approx: bool,
+    via: i64,
+}
+
+pub struct Loans {
+    loans: [dyn]Loan,
+    index: collections.HashMap<i64, i64>,
+    /// For each block and event: the variables live after it (sorted).
+    live: [dyn][dyn][dyn]i64,
+    live_in: [dyn][dyn]i64,
+    anc: collections.HashMap<i64, [dyn]i64>,
+    only: i64,
+    made_from: collections.HashMap<i64, [dyn]i64>,
+    live_drops: [dyn]i64,
+    /// Each local's variable's local (`local_var` reversed): the local of
+    /// a variable, -1 if none.
+    var_local: [dyn]i64,
+    /// A later milestone's case met in the check (`struct_part_note`).
+    pend: String,
+}
+
+fn is_ptr_like(b: *Bd, t: i64) -> bool {
+    match b.ty(t) {
+        Type.Ptr(_, _) => true,
+        _ => false,
+    }
+}
+
+/// `transfer`: an event's effect on the live variables, backwards.
+fn transfer(b: *Bd, ev: Ev, live: *[dyn]i64, drops_live: []const i64) {
+    match ev {
+        Ev.Borrow(dst, _, pl, _, _, _) => {
+            s_remove(live, dst);
+            match pl {
+                Place.View(pv) => {
+                    s_insert(live, b.paths.recs[pv].rid);
+                }
+                _ => {}
+            }
+        }
+        Ev.Copy(dst, srcs) => {
+            s_remove(live, dst);
+            let xs = b.list(srcs);
+            for s in xs.iter() {
+                s_insert(live, *s);
+            }
+        }
+        Ev.Clear(dst) => {
+            s_remove(live, dst);
+        }
+        Ev.Param(dst, _) => {
+            s_remove(live, dst);
+        }
+        Ev.ParamPart(dst, _, _) => {
+            s_remove(live, dst);
+        }
+        Ev.ParamHeld(dst, _, _) => {
+            s_remove(live, dst);
+        }
+        Ev.Use(v, _) => {
+            s_insert(live, v);
+        }
+        Ev.Activate(v, _, _) => {
+            s_insert(live, v);
+        }
+        Ev.Ret(v, _) => {
+            s_insert(live, v);
+        }
+        Ev.Static(v, _, _) => {
+            s_insert(live, v);
+        }
+        Ev.Confine(v, _, _) => {
+            s_insert(live, v);
+        }
+        Ev.HeldWrite(k) => {
+            s_insert(live, b.hws[k].via);
+            if b.hws[k].new >= 0 {
+                s_insert(live, b.hws[k].new);
+            }
+        }
+        Ev.Drop(id, _, _, _, _, x) => {
+            let h = b.dropx[x].held;
+            if h >= 0 && s_has(drops_live, id) {
+                s_insert(live, h);
+            }
+        }
+        Ev.Merge(lent) => {
+            let xs = b.list(lent);
+            for s in xs.iter() {
+                s_insert(live, *s);
+            }
+        }
+        Ev.Flow(k) => {
+            let a = b.list(b.flows[k].lent);
+            for s in a.iter() {
+                s_insert(live, *s);
+            }
+            let c = b.list(b.flows[k].from);
+            for s in c.iter() {
+                s_insert(live, *s);
+            }
+        }
+        Ev.Records(_, _, p0, p1) => {
+            s_insert(live, p0);
+            s_insert(live, p1);
+        }
+        Ev.Read(Place.View(pv), _, _, _) => {
+            s_insert(live, b.paths.recs[pv].rid);
+        }
+        Ev.Write(Place.View(pv), _, _, _) => {
+            s_insert(live, b.paths.recs[pv].rid);
+        }
+        Ev.Move(Place.View(pv), _, _, _, _) => {
+            s_insert(live, b.paths.recs[pv].rid);
+        }
+        _ => {}
+    }
+}
+
+/// `liveness`: the variables live after each event, and at each block's
+/// start.
+fn liveness(b: *Bd, drops_live: []const i64, lv: *Loans) {
+    let n = b.blocks.len;
+    var live_in: [dyn][dyn]i64 = [];
+    for _ in 0..n {
+        live_in.push([]);
+    }
+    var changed = true;
+    while changed {
+        changed = false;
+        var k = n - 1;
+        while k >= 0 {
+            var live: [dyn]i64 = [];
+            for s in b.blocks[k].succ.iter() {
+                live = s_union(live[..], live_in[*s][..]);
+            }
+            var i = b.blocks[k].evs.len - 1;
+            while i >= 0 {
+                transfer(b, b.blocks[k].evs[i], &live, drops_live);
+                i -= 1;
+            }
+            if !s_same(live[..], live_in[k][..]) {
+                live_in[k] = live;
+                changed = true;
+            }
+            k -= 1;
+        }
+    }
+    var out: [dyn][dyn][dyn]i64 = [];
+    for k in 0..n {
+        var live: [dyn]i64 = [];
+        for s in b.blocks[k].succ.iter() {
+            live = s_union(live[..], live_in[*s][..]);
+        }
+        let ne = b.blocks[k].evs.len;
+        var after: [dyn][dyn]i64 = [];
+        for _ in 0..ne {
+            after.push([]);
+        }
+        var i = ne - 1;
+        while i >= 0 {
+            after[i] = live.clone();
+            transfer(b, b.blocks[k].evs[i], &live, drops_live);
+            i -= 1;
+        }
+        out.push(after);
+    }
+    lv.live = out;
+    lv.live_in = live_in;
+}
+
+/// The group a graph pends on: one of its events (or its data) belongs
+/// to a later milestone's part of the loans; "" if none.
+pub fn pend_group(b: *Bd) -> String {
+    var th = false;
+    var va = false;
+    var vb = false;
+    var lt1 = false;
+    var lt1x = false;
+    var lt1p = false;
+    var lt2x = false;
+    var lt2w = false;
+    var ret = false;
+    for bl in b.blocks.iter() {
+        for ev in bl.evs.iter() {
+            match *ev {
+                Ev.ElemAssign(_) => th = true,
+                Ev.Elems(_, _) => th = true,
+                Ev.Captures(_, _) => va = true,
+                Ev.ParamHeld(_, _, _) => vb = true,
+                Ev.Part(_, _, _, _, _) => vb = true,
+                Ev.Made(_, _, _) => vb = true,
+                Ev.Records(_, _, _, _) => vb = true,
+                Ev.HeldWrite(_) => vb = true,
+                Ev.Valid(_, _) => vb = true,
+                Ev.ParamPart(_, _, _) => lt1 = true,
+                Ev.Static(_, _, _) => lt1 = true,
+                Ev.Merge(_) => lt1x = true,
+                Ev.Flow(_) => lt1p = true,
+                Ev.Confine(_, _, _) => lt2x = true,
+                Ev.Borrow(_, _, _, _, _, fl) => {
+                    if fl & BF_CLAMP != 0 {
+                        lt2w = true;
+                    }
+                }
+                Ev.Param(_, id) => {
+                    let lt = b.lty(id);
+                    if b.p.split_ty(lt).is_some() {
+                        lt1 = true;
+                    }
+                }
+                Ev.Ret(_, _) => ret = true,
+                _ => {}
+            }
+        }
+    }
+    if ret && b.p.regions_of(b.f).is_some() {
+        lt1 = true;
+    }
+    if th {
+        return format("th");
+    }
+    if va {
+        return format("va");
+    }
+    if vb {
+        return format("vb");
+    }
+    if lt1 {
+        return format("lt1");
+    }
+    if lt1x {
+        return format("lt1x");
+    }
+    if lt1p {
+        return format("lt1p");
+    }
+    if lt2x {
+        return format("lt2x");
+    }
+    if lt2w {
+        return format("lt2w");
+    }
+    format("")
+}
+
+impl Loans {
+    pub fn new(b: *Bd, drops_live: []const i64) -> Loans {
+        var lv = Loans {
+            loans: [],
+            index: collections.HashMap.new(),
+            live: [],
+            live_in: [],
+            anc: collections.HashMap.new(),
+            only: -1,
+            made_from: collections.HashMap.new(),
+            live_drops: [],
+            var_local: [],
+            pend: format(""),
+        };
+        // (`with_drops`: a view struct's drop uses its loans only where it
+        // drops something.)
+        var held_drop = false;
+        for bl in b.blocks.iter() {
+            for ev in bl.evs.iter() {
+                match *ev {
+                    Ev.Drop(_, _, _, _, _, x) => {
+                        if b.dropx[x].held >= 0 {
+                            held_drop = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if held_drop {
+            liveness(b, drops_live, &lv);
+        } else {
+            var none: [dyn]i64 = [];
+            liveness(b, none[..], &lv);
+        }
+        lv.live_drops = to_dyn(drops_live);
+        for v in 0..b.bases.len {
+            let base = b.bases[v];
+            if base >= 0 {
+                if let Some(xs) = lv.made_from.get(&base) {
+                    var ys = xs.clone();
+                    ys.push(v);
+                    lv.made_from.insert(base, ys);
+                } else {
+                    var ys: [dyn]i64 = [];
+                    ys.push(v);
+                    lv.made_from.insert(base, ys);
+                }
+            }
+        }
+        // (Sized by `local_var`, a field of the `Cfg`: the SH5a1 review's
+        // MINOR 2, SH5a2 reads only what cfgdump prints.)
+        var nv = 0;
+        for v in b.local_var.iter() {
+            if *v + 1 > nv {
+                nv = *v + 1;
+            }
+        }
+        for _ in 0..nv {
+            lv.var_local.push(-1);
+        }
+        // (The first local of a variable, as `position` finds it.)
+        var l = b.local_var.len - 1;
+        while l >= 0 {
+            let v = b.local_var[l];
+            if v >= 0 && v < lv.var_local.len {
+                lv.var_local[v] = l;
+            }
+            l -= 1;
+        }
+        lv
+    }
+
+    fn loan(var self, b: *Bd, site: i64, path: i64, approx: bool, write: bool, parents: []const i64, param: i64) -> i64 {
+        let key = ((site * 16777216 + path) * 2 + (if approx { 1 } else { 0 })) * 2 + (if write { 1 } else { 0 });
+        if let Some(id) = self.index.get(&key) {
+            let id = *id;
+            self.loans[id].parents = s_union(self.loans[id].parents[..], parents);
+            return id;
+        }
+        let id = self.loans.len;
+        var go = false;
+        if b.paths.recs[path].rk == R_GLOBAL {
+            var deref = false;
+            for x in b.paths.recs[path].proj.iter() {
+                if *x == P_DEREF {
+                    deref = true;
+                }
+            }
+            let pt = moves.path_ty(b, path);
+            go = deref || b.p.tys.owns(pt);
+        }
+        self.loans.push(Loan { site: site, path: path, approx: approx, write: write, parents: to_dyn(parents), global_owner: go, param: param });
+        self.index.insert(key, id);
+        id
+    }
+
+    fn ancestors(self, l: i64, out: *[dyn]i64) {
+        if s_insert(out, l) {
+            let ps = self.loans[l].parents.clone();
+            for p in ps.iter() {
+                self.ancestors(*p, out);
+            }
+        }
+    }
+
+    fn ancestors_of(var self, l: i64) -> [dyn]i64 {
+        if let Some(a) = self.anc.get(&l) {
+            return a.clone();
+        }
+        var set: [dyn]i64 = [];
+        self.ancestors(l, &set);
+        self.anc.insert(l, set.clone());
+        set
+    }
+
+    /// `extend`: `path` + `proj`, cut at MAX_PROJ.
+    fn extend(self, b: *Bd, path: i64, approx: bool, proj: []const i64) -> Res {
+        if approx {
+            return Res { path: path, approx: true, via: -1 };
+        }
+        var pv = b.paths.recs[path].proj.clone();
+        for x in proj {
+            pv.push(x);
+        }
+        var cut = false;
+        if pv.len > MAX_PROJ {
+            pv.truncate(MAX_PROJ);
+            cut = true;
+        }
+        let rk = b.paths.recs[path].rk;
+        let rid = b.paths.recs[path].rid;
+        Res { path: b.paths.intern(rk, rid, pv[..]), approx: cut, via: -1 }
+    }
+
+    fn resolve(self, b: *Bd, st: *const LState, pl: Place) -> [dyn]Res {
+        var out: [dyn]Res = [];
+        match pl {
+            Place.Path(p) => out.push(Res { path: p, approx: false, via: -1 }),
+            Place.View(pv) => {
+                let v = b.paths.recs[pv].rid;
+                let proj = b.paths.recs[pv].proj.clone();
+                let ls = st.get(v);
+                for l in ls.iter() {
+                    let l = *l;
+                    var r = self.extend(b, self.loans[l].path, self.loans[l].approx, proj[..]);
+                    r.via = l;
+                    out.push(r);
+                }
+            }
+            Place.Untracked => {}
+        }
+        out
+    }
+
+    fn site_span(self, b: *Bd, l: i64) -> Span {
+        let ln = &self.loans[l];
+        if ln.param >= 0 {
+            return b.p.funcs[b.f].locals[ln.param].span;
+        }
+        if ln.site >= 0 && ln.site < b.site_spans.len {
+            return b.site_spans[ln.site];
+        }
+        Span { lo: 0, hi: 0 }
+    }
+
+    fn live_loans(self, st: *const LState, k: i64, i: i64, skip: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for v in self.live[k][i].iter() {
+            let v = *v;
+            if v != skip {
+                let j = st.at(v);
+                if j >= 0 {
+                    out = s_union(out[..], st.vars[j].ls[..]);
+                }
+            }
+        }
+        out
+    }
+
+    fn acts_reserved(self, st: *const LState, l: i64, reader: []const i64) -> bool {
+        if !s_has(st.reserved[..], l) {
+            return false;
+        }
+        let k = st.held_at(l);
+        if k < 0 {
+            return true;
+        }
+        let from = st.held[k].vid;
+        from != NOVID && has_i(reader, from)
+    }
+
+    /// `chain`: a view variable and the variables it was made from.
+    fn chain(self, b: *Bd, v: i64) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        out.push(v);
+        var cur = v;
+        while b.bases[cur] >= 0 {
+            let x = b.bases[cur];
+            if has_i(out[..], x) {
+                break;
+            }
+            out.push(x);
+            cur = x;
+        }
+        out
+    }
+
+    /// `conflicts`' `own`: is loan `m` one of the view's own places?
+    fn own_place(self, b: *Bd, st: *const LState, chain: []const i64, k: i64, i: i64, skip: i64, m: i64) -> bool {
+        if chain.len == 0 {
+            return false;
+        }
+        var any = false;
+        for j in 0..chain.len {
+            let v = chain[j];
+            if (j == 0 || b.bases[v] >= 0) && st.holds(v, m) {
+                any = true;
+            }
+        }
+        if !any {
+            return false;
+        }
+        for v in self.live[k][i].iter() {
+            let v = *v;
+            if v != skip && st.holds(v, m) && !has_i(chain, v) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Check an access of `pl` against the live loans.
+    fn conflicts(var self, b: *Bd, st: *const LState, k: i64, i: i64, pl: Place, acc: i64, span: Span, skip: i64, errs: *[dyn]Found) {
+        var live = self.live_loans(st, k, i, skip);
+        // A read conflicts only with writable loans.
+        if acc == A_READ || acc == A_SHALLOW {
+            var keep: [dyn]i64 = [];
+            for l in live.iter() {
+                let l = *l;
+                if self.loans[l].write && (!s_has(st.reserved[..], l) || st.held_at(l) >= 0) {
+                    keep.push(l);
+                }
+            }
+            live = keep;
+            if live.len == 0 {
+                return;
+            }
+        }
+        var chain: [dyn]i64 = [];
+        match pl {
+            Place.View(pv) => chain = self.chain(b, b.paths.recs[pv].rid),
+            _ => {}
+        }
+        var through: [dyn]i64 = [];
+        var reader: [dyn]i64 = [];
+        if st.held.len > 0 {
+            var ch = chain.clone();
+            cut_stale(st, &ch);
+            for j in 0..ch.len {
+                let v = ch[j];
+                let x = st.vid(v);
+                if x != NO_VAL {
+                    s_insert(&reader, x);
+                }
+                if j == 0 || b.bases[v] >= 0 {
+                    let ls = st.get(v);
+                    for m in ls.iter() {
+                        let a = self.ancestors_of(*m);
+                        through = s_union(through[..], a[..]);
+                    }
+                }
+            }
+        }
+        let rs = self.resolve(b, st, pl);
+        for r in rs.iter() {
+            let r = *r;
+            if self.only >= 0 && r.via != self.only {
+                continue;
+            }
+            var exempt: [dyn]i64 = [];
+            if r.via >= 0 {
+                exempt = self.ancestors_of(r.via);
+            }
+            var ch = chain.clone();
+            cut_stale(st, &ch);
+            self.conflict_at(b, st, k, i, live[..], r.path, r.approx, exempt[..], through[..], reader[..], true, ch[..], skip, acc, span, errs);
+            if errs.len > 0 {
+                let last = errs[errs.len - 1].l;
+                self.struct_part_note(b, st, pl, last);
+                return;
+            }
+        }
+    }
+
+    /// `struct_part_note` (milestone LT3b, M3): klk doesn't write the note
+    /// yet; where klc would, the graph pends on V-b.
+    fn struct_part_note(var self, b: *Bd, st: *const LState, pl: Place, l: i64) {
+        if l < 0 {
+            return;
+        }
+        match pl {
+            Place.View(pv) => {
+                let rs = self.resolve(b, st, pl);
+                var roots: [dyn]i64 = [];
+                for r in rs.iter() {
+                    let key = b.paths.recs[r.path].rk * 1099511627776 + b.paths.recs[r.path].rid;
+                    s_insert(&roots, key);
+                }
+                if roots.len >= 2 && self.struct_part(b, b.paths.recs[pv].rid) >= 0 {
+                    self.pend = format("vb");
+                    return;
+                }
+            }
+            _ => {}
+        }
+        let site = self.loans[l].site;
+        var roots: [dyn]i64 = [];
+        for x in self.loans.iter() {
+            if x.site == site {
+                let key = b.paths.recs[x.path].rk * 1099511627776 + b.paths.recs[x.path].rid;
+                s_insert(&roots, key);
+            }
+        }
+        if roots.len < 2 {
+            return;
+        }
+        var vs: [dyn]i64 = [];
+        for bl in b.blocks.iter() {
+            for ev in bl.evs.iter() {
+                match *ev {
+                    Ev.Borrow(_, s, Place.View(pv0), _, _, _) => {
+                        if s == site {
+                            vs.push(b.paths.recs[pv0].rid);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for v0 in vs.iter() {
+            if self.struct_part(b, *v0) >= 0 {
+                self.pend = format("vb");
+                return;
+            }
+        }
+    }
+
+    /// `struct_part`: the local of a one-lifetime view struct `v` was read
+    /// from a part of (-1 none).
+    fn struct_part(self, b: *Bd, v: i64) -> i64 {
+        let ch = self.chain(b, v);
+        var k = -1;
+        var l = -1;
+        for j in 0..ch.len {
+            let w = ch[j];
+            if w < self.var_local.len && self.var_local[w] >= 0 {
+                k = j;
+                l = self.var_local[w];
+                break;
+            }
+        }
+        if k <= 0 {
+            return -1;
+        }
+        let ty = b.lty(l);
+        let target = match b.ty(ty) {
+            Type.Ptr(x, View.Mut) => x,
+            Type.Ptr(x, View.Const) => x,
+            _ => ty,
+        };
+        match b.ty(target) {
+            Type.Struct(sid) => {
+                var views = 0;
+                let nf = b.p.tys.structs[sid].fields.len;
+                for j in 0..nf {
+                    let ft = b.p.tys.structs[sid].fields[j].ty;
+                    if b.p.tys.view_like(ft) {
+                        views += 1;
+                    }
+                }
+                if b.p.tys.view_struct(target) && b.p.two_lts(target).is_none() && views >= 2 {
+                    return l;
+                }
+                -1
+            }
+            _ => -1,
+        }
+    }
+
+    fn conflict_at(var self, b: *Bd, st: *const LState, k: i64, i: i64, live: []const i64, path: i64, approx: bool, exempt: []const i64, through: []const i64, reader: []const i64, use_own: bool, chain: []const i64, skip: i64, acc: i64, span: Span, errs: *[dyn]Found) {
+        for l in live {
+            if s_has(exempt, l) {
+                continue;
+            }
+            if self.loans[l].param >= 0 {
+                continue;
+            }
+            let writes = self.loans[l].write && !self.acts_reserved(st, l, reader);
+            let bad = if acc >= 0 { true } else { writes };
+            if !bad || !overlap(b, path, approx || acc != A_SHALLOW, self.loans[l].path) {
+                continue;
+            }
+            if use_own && self.own_place(b, st, chain, k, i, skip, l) {
+                continue;
+            }
+            let prio = if acc >= D_DROP {
+                0
+            } else if acc == D_BORROWWRITE || acc == D_LEND {
+                2
+            } else if acc >= 0 {
+                3
+            } else {
+                1
+            };
+            let d = self.report(b, st, k, i, path, acc, span, l, through);
+            errs.push(Found { d: d, l: l, prio: prio });
+            return;
+        }
+    }
+
+    /// A call of a Kl function while a view of a global's heap memory is
+    /// live: the function could free or grow it.
+    fn across_call(var self, b: *Bd, st: *const LState, k: i64, i: i64, span: Span, name0: str, errs: *[dyn]Found) {
+        let sorts = text.starts_with(name0, "$slice.");
+        let name = check.shown_j(name0);
+        let ls = self.live_loans(st, k, i, -1);
+        for l in ls.iter() {
+            let l = *l;
+            if !self.loans[l].global_owner {
+                continue;
+            }
+            let p = self.loans[l].path;
+            if b.paths.recs[p].rk != R_GLOBAL {
+                continue;
+            }
+            let g = b.paths.recs[p].rid;
+            let gname = hir.shown(b.p.globals[g].name[..]);
+            let callee = if text.starts_with(name[..], "the ") { name.clone() } else { format("`", name, "`") };
+            let head = if text.starts_with(name[..], graph.DROP_CALL) {
+                format("a view of `", gname, "`, a top-level variable that owns memory, is in use across ", name[graph.DROP_CALL.len..])
+            } else {
+                format("a view of `", gname, "`, a top-level variable that owns memory, is in use across this call to ", callee)
+            };
+            var d = Diag.error(span, head).note(Some(self.site_span(b, l)), format("the view is taken here"));
+            if let Some(u) = self.next_use(b, st, k, i, l) {
+                d = d.note(Some(u), format("and used here, after the call"));
+            }
+            if text.starts_with(name[..], "the C function") {
+                d = d.note(None, format("C can call back into Kl, through any `export fn`, while it runs"));
+            }
+            if sorts {
+                d = d.help(format("call it on a local instead: `swap` `", gname, "` with a local `var`, call it there, and `swap` them back"));
+            }
+            d = d.note(None, format("a function can free or grow what a top-level variable owns (it can use `", gname, "` too), which would leave the view pointing at freed memory; pass the function its own owner or a copy, use an index, or take the view after the call"));
+            errs.push(Found { d: d, l: l, prio: 6 });
+            return;
+        }
+    }
+
+    /// `returned` (no regions: milestone LT1's are pended).
+    fn returned(var self, b: *Bd, st: *const LState, v: i64, span: Span, errs: *[dyn]Found) {
+        let f = b.f;
+        let src = b.p.sources_of(f);
+        var views: [dyn]i64 = [];
+        for x in src.iter() {
+            views.push(b.p.funcs[f].params[*x]);
+        }
+        if views.len > 1 {
+            return;
+        }
+        let fname = b.p.msg_name(f);
+        let ls = st.get(v);
+        for l in ls.iter() {
+            let l = *l;
+            var anc: [dyn]i64 = [];
+            self.ancestors(l, &anc);
+            var mine = false;
+            for a in anc.iter() {
+                let pa = self.loans[*a].param;
+                if pa >= 0 && has_i(views[..], pa) {
+                    mine = true;
+                }
+            }
+            if mine {
+                continue;
+            }
+            let p = self.loans[l].path;
+            let rk = b.paths.recs[p].rk;
+            let id = b.paths.recs[p].rid;
+            var what: String = [];
+            var gone = false;
+            if rk == R_LOCAL {
+                let ln = b.p.funcs[f].locals[id].name.clone();
+                if b.p.funcs[f].locals[id].param {
+                    what = format("`", ln, "`, a parameter passed by value (the function's own copy)");
+                } else {
+                    what = format("`", ln, "`, a local variable");
+                }
+                gone = true;
+            } else if rk == R_TEMP {
+                what = format("a temporary value");
+                gone = true;
+            } else if rk == R_GLOBAL {
+                what = format("the top-level variable `", hir.shown(b.p.globals[id].name[..]), "`");
+            } else if rk == R_PARAM {
+                what = format("what `", b.p.funcs[f].locals[id].name, "` views");
+            } else {
+                what = format("what `", b.p.funcs[f].locals[id / 256].name, "` holds");
+            }
+            let msg = if gone {
+                format("`", fname, "` returns a view of ", what, ", which is gone when `", fname, "` returns")
+            } else if views.len == 0 {
+                format("`", fname, "` returns a view of ", what, ", but a function with no view parameter may return only a static str")
+            } else {
+                format("`", fname, "` returns a view of ", what, ", but its callers take the result for a view of what `", b.p.funcs[f].locals[views[0]].name, "` views")
+            };
+            let help = if views.len > 0 {
+                format("a returned view must view what the view parameter `", b.p.funcs[f].locals[views[0]].name, "` views; return a value instead (a copy, an owner, or an index)")
+            } else {
+                format("return a value instead (a copy, an owner such as a String or a `box T`, or an index), or take the storage as a view parameter and return a view of it")
+            };
+            let site = self.site_span(b, l);
+            var d = Diag.error(span, msg);
+            if !(site.lo == span.lo && site.hi == span.hi) {
+                d = d.note(Some(site), format("the view is taken here"));
+            }
+            errs.push(Found { d: d.note(None, help), l: l, prio: 5 });
+            return;
+        }
+    }
+
+    /// `apart`: a call's view arguments, apart when one may write.
+    fn apart(var self, b: *Bd, st: *const LState, args: VL, span: Span, errs: *[dyn]Found) {
+        let xs = b.list(args);
+        let n = xs.len / 2;
+        for i in 0..n {
+            let vi = xs[2 * i];
+            let wi = xs[2 * i + 1] != 0;
+            for j in i + 1..n {
+                let vj = xs[2 * j];
+                let wj = xs[2 * j + 1] != 0;
+                if !wi && !wj {
+                    continue;
+                }
+                let per_loan = b.per_loan.contains(&vi) || b.per_loan.contains(&vj);
+                let a = st.get(vi);
+                let c = st.get(vj);
+                var li = -1;
+                var lj = -1;
+                for x in a.iter() {
+                    for y in c.iter() {
+                        let x = *x;
+                        let y = *y;
+                        if li >= 0 {
+                            break;
+                        }
+                        let px = self.loans[x].path;
+                        let py = self.loans[y].path;
+                        let ro = per_loan && !self.loans[x].write && !self.loans[y].write;
+                        if (b.paths.prefix_of(px, py) || b.paths.prefix_of(py, px)) && !ro {
+                            li = x;
+                            lj = y;
+                        }
+                    }
+                }
+                if li < 0 {
+                    continue;
+                }
+                let name = path_text(b, self.wide(b, li, lj));
+                var d = Diag.error(span, format("this call gets two views of `", name, "`, and may write through one of them"));
+                if li == lj {
+                    d = d.note(Some(self.site_span(b, li)), format("both are this view, passed twice"));
+                } else {
+                    d = d.note(Some(self.site_span(b, li)), format("one is taken here")).note(Some(self.site_span(b, lj)), format("and the other here"));
+                }
+                d = d.note(None, format("a function takes its view parameters to be apart, so it may write through one while it reads through the other; pass one view, or copy the value"));
+                if b.any_flow && li != lj && per_loan {
+                    d = d.note(None, format("a setter in this function stored a view in what the first view is made from (a sequence's elements, which klc doesn't tell apart, or a struct): the first view now carries it too (a cost of plan §38.35, LD726)")).help(format("in a `for` loop over an owner, loop over the indexes instead: `for i in 0..xs.len { xs[i].set(..); }`"));
+                }
+                errs.push(Found { d: d, l: li, prio: 4 });
+                return;
+            }
+        }
+    }
+
+    fn wide(self, b: *Bd, x: i64, y: i64) -> i64 {
+        let px = self.loans[x].path;
+        let py = self.loans[y].path;
+        if b.paths.recs[px].proj.len <= b.paths.recs[py].proj.len { px } else { py }
+    }
+
+    /// `apart_swap`: `swap`'s two views.
+    fn apart_swap(var self, b: *Bd, st: *const LState, a: i64, c: i64, span: Span, errs: *[dyn]Found) {
+        let xs = st.get(a);
+        let ys = st.get(c);
+        for li in xs.iter() {
+            for lj in ys.iter() {
+                let li = *li;
+                let lj = *lj;
+                let px = self.loans[li].path;
+                let py = self.loans[lj].path;
+                if !(self.loans[li].approx || self.loans[lj].approx) || !(b.paths.prefix_of(px, py) || b.paths.prefix_of(py, px)) {
+                    continue;
+                }
+                let name = path_text(b, if b.paths.recs[px].proj.len <= b.paths.recs[py].proj.len { px } else { py });
+                let d = Diag.error(span, format("`swap` gets two writable views of `", name, "`"))
+                    .note(Some(self.site_span(b, li)), format("one is taken here"))
+                    .note(Some(self.site_span(b, lj)), format("and the other here"))
+                    .note(None, format("at least one was made by a call (`index_mut`, a method returning a view), which may have moved what the other views; swap through one view, or with `take` and a local"));
+                errs.push(Found { d: d, l: li, prio: 4 });
+                return;
+            }
+        }
+    }
+
+    /// `next_use`: where a view holding loan `l` is next used after event
+    /// `i` of block `k`.
+    fn next_use(self, b: *Bd, st: *const LState, k: i64, i: i64, l: i64) -> Option<Span> {
+        var hs0: [dyn]i64 = [];
+        for v in self.live[k][i].iter() {
+            let v = *v;
+            if st.holds(v, l) {
+                hs0.push(v);
+            }
+        }
+        var seen: [dyn]bool = [];
+        for _ in 0..b.blocks.len {
+            seen.push(false);
+        }
+        var tb: [dyn]i64 = [];
+        var ts: [dyn]i64 = [];
+        var th: [dyn][dyn]i64 = [];
+        tb.push(k);
+        ts.push(i + 1);
+        th.push(hs0);
+        while tb.len > 0 {
+            let blk = tb.pop().unwrap();
+            let start = ts.pop().unwrap();
+            var hs = th.pop().unwrap();
+            let ne = b.blocks[blk].evs.len;
+            var e = if start < ne { start } else { ne };
+            while e < ne {
+                let ev = b.blocks[blk].evs[e];
+                e += 1;
+                match ev {
+                    Ev.Use(v, s) => {
+                        if s_has(hs[..], v) {
+                            return Some(s);
+                        }
+                    }
+                    Ev.Activate(v, s, _) => {
+                        if s_has(hs[..], v) {
+                            return Some(s);
+                        }
+                    }
+                    Ev.Ret(v, s) => {
+                        if s_has(hs[..], v) {
+                            return Some(s);
+                        }
+                    }
+                    Ev.Read(Place.View(pv), s, _, _) => {
+                        if s_has(hs[..], b.paths.recs[pv].rid) {
+                            return Some(s);
+                        }
+                    }
+                    Ev.Write(Place.View(pv), s, _, _) => {
+                        if s_has(hs[..], b.paths.recs[pv].rid) {
+                            return Some(s);
+                        }
+                    }
+                    Ev.Move(Place.View(pv), s, _, _, _) => {
+                        if s_has(hs[..], b.paths.recs[pv].rid) {
+                            return Some(s);
+                        }
+                    }
+                    Ev.Borrow(dst, _, pl, s, _, _) => {
+                        match pl {
+                            Place.View(pv) => {
+                                if s_has(hs[..], b.paths.recs[pv].rid) {
+                                    return Some(s);
+                                }
+                            }
+                            _ => {}
+                        }
+                        s_remove(&hs, dst);
+                    }
+                    Ev.Copy(dst, srcs) => {
+                        let xs = b.list(srcs);
+                        var any = false;
+                        for x in xs.iter() {
+                            if s_has(hs[..], *x) {
+                                any = true;
+                            }
+                        }
+                        if any {
+                            s_insert(&hs, dst);
+                        } else {
+                            s_remove(&hs, dst);
+                        }
+                    }
+                    Ev.Clear(dst) => {
+                        s_remove(&hs, dst);
+                    }
+                    Ev.Param(dst, _) => {
+                        s_remove(&hs, dst);
+                    }
+                    Ev.ParamPart(dst, _, _) => {
+                        s_remove(&hs, dst);
+                    }
+                    _ => {}
+                }
+            }
+            for s in b.blocks[blk].succ.iter() {
+                let s = *s;
+                if !seen[s] {
+                    seen[s] = true;
+                    tb.push(s);
+                    ts.push(0);
+                    th.push(hs.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// `drop_report` (milestone A): a view in use across an automatic drop
+    /// of what it views.
+    fn drop_report(var self, b: *Bd, st: *const LState, k: i64, i: i64, path: i64, at: i64, span: Span, l: i64) -> Diag {
+        let when = if at == DA_BLOCK {
+            "at the end of its block"
+        } else if at == DA_RETURN {
+            "at the `return`"
+        } else if at == DA_BREAK {
+            "at the `break`"
+        } else if at == DA_CONTINUE {
+            "at the `continue`"
+        } else if at == DA_ARM || at == DA_ARMBODY {
+            "at the end of its `match` arm"
+        } else if at == DA_STMT {
+            "at the end of the statement"
+        } else if at == DA_TAIL {
+            "at the end of the block"
+        } else if at == DA_COND {
+            "after the condition"
+        } else {
+            "after the guard"
+        };
+        let f = b.f;
+        let rk = b.paths.recs[path].rk;
+        let id = b.paths.recs[path].rid;
+        var msg: String = [];
+        var help: String = [];
+        if rk == R_LOCAL && b.p.funcs[f].locals[id].name[..] == "lent$" {
+            let ty = b.p.tys.show(b.lty(id));
+            msg = format("this temporary (", types.a_code(ty[..]), ") is dropped ", when, " while a view of it is in use");
+            help = format("keep it in a variable (`let s = ...;`) and use a view of that");
+        } else if rk == R_TEMP {
+            var ty: String = [];
+            if let Some(r) = b.temps.get(&id) {
+                ty = b.p.tys.show(r.ty);
+            }
+            msg = format("this temporary (", types.a_code(ty[..]), ") is dropped ", when, " while a view of it is in use");
+            help = format("keep it in a variable (`let s = ...;`) and use a view of that");
+        } else if rk == R_LOCAL && text.starts_with(b.p.funcs[f].locals[id].name[..], "self$") {
+            let name = path_text(b, path);
+            msg = format("`", name, "` is dropped here, ", when, ", while a view of it is in use");
+            help = format("keep the value in a variable (`let v = ...;`) and call the method on that");
+        } else {
+            let name = path_text(b, path);
+            msg = format("`", name, "` is dropped here, ", when, ", while a view of it is in use");
+            help = format("a view can't outlive what it views: declare `", name, "` in the block where the view is used, or copy out what you need");
+        }
+        let site = self.site_span(b, l);
+        var d = Diag.error(span, msg).note(Some(site), format("the view is taken here"));
+        if let Some(u) = self.next_use(b, st, k, i, l) {
+            if !same_span(u, span) && !same_span(u, site) {
+                d = d.note(Some(u), format("and used here, later"));
+            }
+        }
+        d.help(help)
+    }
+
+    fn report(var self, b: *Bd, st: *const LState, k: i64, i: i64, path: i64, acc: i64, span: Span, l: i64, through: []const i64) -> Diag {
+        let name = path_text(b, path);
+        let lpath = self.loans[l].path;
+        let lname = path_text(b, lpath);
+        let lwrite = self.loans[l].write;
+        let lsite = self.loans[l].site;
+        let lparam = self.loans[l].param;
+        var msg: String = [];
+        if acc < 0 {
+            msg = format("cannot use `", name, "` while a writable view of `", lname, "` is in use");
+        } else {
+            if acc >= D_DROP {
+                return self.drop_report(b, st, k, i, path, acc - D_DROP, span, l);
+            }
+            let verb = if acc == D_ASSIGN {
+                "assign to"
+            } else if acc == D_APPEND {
+                "append to"
+            } else if acc == D_CHANGE {
+                "change"
+            } else if acc == D_MOVE {
+                "move"
+            } else if acc == D_FREE {
+                "free"
+            } else if acc == D_BORROWWRITE {
+                "take a writable view of"
+            } else if acc == D_LEND {
+                "lend a writable view of"
+            } else if acc == D_REBIND {
+                "bind"
+            } else if acc == D_GUARDEND {
+                "end"
+            } else {
+                "make again"
+            };
+            let which = if lwrite { "a view" } else { "a read-only view" };
+            if acc == D_REMAKE {
+                msg = format("this value is made again here (on another pass through the loop) while a view of the one made last time is in use");
+            } else if acc == D_GUARDEND {
+                msg = format("a view of `", name, "` is in use after this guard, but the guard only borrows `", name, "`: if it fails, the next arm binds the value again");
+            } else if acc == D_REBIND {
+                msg = format("`", name, "` gets a new value here (again, in a loop) while a view of its old one, `", lname, "`, is in use");
+            } else if acc == D_LEND {
+                msg = format("cannot ", verb, " `", name, "` to this call while ", which, " of `", lname, "` is in use");
+            } else {
+                msg = format("cannot ", verb, " `", name, "` while ", which, " of `", lname, "` is in use");
+            }
+        }
+        let site = self.site_span(b, l);
+        if b.match_sites.contains(&lsite) && lparam < 0 {
+            return Diag.error(span, msg)
+                .note(Some(site), format("the `match` holds what it matches here, until an arm is chosen"))
+                .note(None, format("a guard may only read what is matched (an arm binds from it after the guard): change it in the arm's body instead"));
+        }
+        let looped = b.loop_sites.contains(&lsite) && lparam < 0;
+        var d = Diag.error(span, msg).note(Some(site), format(if looped { "the `for` loop views it here, until the loop ends" } else { "the view is taken here" }));
+        // The view the reserved argument is made through that the access
+        // doesn't go through (plan §29).
+        var cands: [dyn]i64 = [];
+        let ps = self.loans[l].parents.clone();
+        for p in ps.iter() {
+            let p = *p;
+            if !same_span(self.site_span(b, p), site) {
+                cands.push(p);
+            }
+        }
+        // (`sort_by_key`, stable: (in `through`, at or after the site,
+        // the later start first).)
+        var m = 1;
+        while m < cands.len {
+            var j = m;
+            while j > 0 && self.cand_less(b, cands[j], cands[j - 1], through, site) {
+                let t = cands[j - 1];
+                cands[j - 1] = cands[j];
+                cands[j] = t;
+                j -= 1;
+            }
+            m += 1;
+        }
+        let parent = if cands.len > 0 { cands[0] } else { -1 };
+        var call_name: Option<String> = None;
+        var hidden = false;
+        if parent >= 0 {
+            if let Some(cs) = b.call_sites.get(&self.loans[parent].site) {
+                call_name = Some(cs.name.clone());
+                hidden = cs.h;
+            }
+        }
+        let from_call = call_name.is_some();
+        let held = acc < 0 && st.held_at(l) >= 0 && parent >= 0 && !hidden;
+        if held {
+            let pspan = self.site_span(b, parent);
+            let what = if s_has(through, parent) {
+                format("from this writable view, which is in use until the call: the read goes through it on some paths only (a join, or a loop), not through the same view on every one")
+            } else {
+                match call_name {
+                    Some(cn) => {
+                        if text.starts_with(cn[..], "the ") {
+                            format("from the view ", cn, " returns, which is in use from its call")
+                        } else {
+                            format("from the view `", cn, "` returns, which is in use from its call")
+                        }
+                    }
+                    None => {
+                        if pspan.lo >= site.lo {
+                            format("from this writable view, taken on an earlier pass of the loop, which is in use until the call")
+                        } else {
+                            format("from this writable view, which is in use until the call")
+                        }
+                    }
+                }
+            };
+            d = d.note(Some(pspan), what);
+        }
+        if let Some(u) = self.next_use(b, st, k, i, l) {
+            if !same_span(u, span) && !same_span(u, site) {
+                d = d.note(Some(u), format(if held { "and used here, by the call it is an argument of" } else { "and used here, later" }));
+            }
+        }
+        if held {
+            let what = if from_call { "the view a call returns, which is in use, writable, from that call on" } else { "a writable view taken before, so what it views stays in use, writable, from that view on" };
+            return d
+                .note(None, format("an argument's view of a place is only reserved until its call (two-phase), so later arguments may still read the place; this one is made through ", what))
+                .help(format(if from_call {
+                    "work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local"
+                } else {
+                    "work out the later argument first: bind it to a local before the call (`let x = ...;`) and pass the local; or read the place through the same view the argument is made from"
+                }));
+        }
+        if looped {
+            var pv = b.paths.recs[lpath].proj.clone();
+            while pv.len > 0 && (pv[pv.len - 1] == P_DEREF || pv[pv.len - 1] == P_INDEX) {
+                pv.pop();
+            }
+            let rk = b.paths.recs[lpath].rk;
+            let rid = b.paths.recs[lpath].rid;
+            let seq = b.paths.intern(rk, rid, pv[..]);
+            let sname = path_text(b, seq);
+            let base = check.postfix_operand(sname[..]);
+            return d.note(None, format("to change `", sname, "` in the loop, go through its indexes instead (`for i in 0..", base, ".len`)"));
+        }
+        var grows = false;
+        if acc == D_APPEND || acc == D_FREE || acc == D_MOVE || acc == D_ASSIGN || acc == D_CHANGE {
+            let lp = b.paths.recs[lpath].proj.clone();
+            let n = b.paths.recs[path].proj.len;
+            if lp.len > n {
+                for j in n..lp.len {
+                    if lp[j] == P_DEREF {
+                        grows = true;
+                    }
+                }
+            }
+        }
+        let help = if acc == D_REMAKE {
+            "a temporary value lives until its expression runs again; keep the value in a variable declared outside the loop, or copy out what you need"
+        } else if acc == D_GUARDEND {
+            "a guard may read its bindings, but keep nothing that views them: copy out what you need, or test in the arm's body"
+        } else if grows {
+            "growing, freeing, moving or replacing an owner can move what it holds elsewhere, and the view would point at freed memory; finish with the view first (or take it again afterwards), or keep an index instead of a view"
+        } else {
+            "while a view is in use, nothing else may write what it views (and nothing may read what a writable view views); finish with the view first, keep an index instead of a view, or copy the value out"
+        };
+        d.note(None, format(help))
+    }
+
+    /// `report`'s order of the candidate parents: by (in `through`, at or
+    /// after the site, `Reverse(start)`).
+    fn cand_less(self, b: *Bd, x: i64, y: i64, through: []const i64, site: Span) -> bool {
+        let tx = s_has(through, x);
+        let ty = s_has(through, y);
+        if tx != ty {
+            return !tx;
+        }
+        let sx = self.site_span(b, x);
+        let sy = self.site_span(b, y);
+        let ax = sx.lo >= site.lo;
+        let ay = sy.lo >= site.lo;
+        if ax != ay {
+            return !ax;
+        }
+        sx.lo > sy.lo
+    }
+
+    /// `step` (`step_inner`'s base arms).
+    fn step(var self, b: *Bd, st: *LState, k: i64, i: i64, chk: bool, errs: *[dyn]Found) {
+        let ev = b.blocks[k].evs[i];
+        // A variable set here: views made from it before are stale now,
+        // and the variable itself is fresh.
+        let dst = sets_var(ev);
+        if dst >= 0 {
+            s_remove(&st.stale, dst);
+            if let Some(made) = self.made_from.get(&dst) {
+                for x in made.iter() {
+                    s_insert(&st.stale, *x);
+                }
+            }
+            var new_vid = vid_at(k, i);
+            match ev {
+                Ev.Copy(_, srcs) => {
+                    let xs = b.list(srcs);
+                    if xs.len == 1 {
+                        let x = st.vid(xs[0]);
+                        if x != NO_VAL {
+                            new_vid = x;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            st.vid_put(dst, new_vid);
+        }
+        match ev {
+            Ev.Borrow(dst, site, pl, span, _, fl) => {
+                let write = fl & BF_WRITE != 0;
+                let reserved = fl & BF_RESERVED != 0;
+                let opaque = fl & BF_OPAQUE != 0;
+                if chk {
+                    let acc = if write && !reserved { D_BORROWWRITE } else { A_READ };
+                    self.conflicts(b, st, k, i, pl, acc, span, dst, errs);
+                }
+                var new: [dyn]i64 = [];
+                let rs = self.resolve(b, st, pl);
+                for r in rs.iter() {
+                    let r = *r;
+                    var parents: [dyn]i64 = [];
+                    if r.via >= 0 {
+                        parents.push(r.via);
+                    }
+                    let l = self.loan(b, site, r.path, r.approx || opaque, write, parents[..], -1);
+                    s_insert(&new, l);
+                    if reserved && r.via >= 0 && self.loans[r.via].write && !s_has(st.reserved[..], r.via) {
+                        var from = NOVID;
+                        match pl {
+                            Place.View(pv) => {
+                                let x = st.vid(b.paths.recs[pv].rid);
+                                if x != NO_VAL {
+                                    from = x;
+                                }
+                            }
+                            _ => {}
+                        }
+                        st.held_put(l, from);
+                    }
+                }
+                if reserved {
+                    st.reserved = s_union(st.reserved[..], new[..]);
+                }
+                st.set(dst, new);
+            }
+            Ev.Copy(dst, srcs) => {
+                var new: [dyn]i64 = [];
+                let xs = b.list(srcs);
+                for s in xs.iter() {
+                    let j = st.at(*s);
+                    if j >= 0 {
+                        new = s_union(new[..], st.vars[j].ls[..]);
+                    }
+                }
+                st.set(dst, new);
+            }
+            Ev.Clear(dst) => st.set(dst, []),
+            Ev.HeldUnknown(span, ty, owner) => {
+                if chk {
+                    let advice = if owner { "put the box in a `var` first" } else { "copy the struct into a local first" };
+                    let d = Diag.error(span, format("klc can't tell what this `", b.strs[ty], "` holds here: ", advice))
+                        .note(None, format("a view of a view struct carries the loans of what the struct holds; klc couldn't find them for this view, so it refuses the use rather than guess"));
+                    errs.push(Found { d: d, l: NO_LOAN, prio: 4 });
+                }
+            }
+            Ev.Param(dst, id) => {
+                let write = b.p.tys.view_writes(b.lty(id));
+                var none: [dyn]i64 = [];
+                let p = b.paths.root(R_PARAM, id);
+                let l = self.loan(b, U32MAX - id, p, false, write, none[..], id);
+                var ls: [dyn]i64 = [];
+                ls.push(l);
+                st.set(dst, ls);
+            }
+            Ev.Activate(v, span, check_it) => {
+                // (`check_it` is false at every emission, klc's and the
+                // graph's: its check is dead in both, ported as it is; the
+                // SH5a2 built review's NIT 6.)
+                var mine: [dyn]i64 = [];
+                let ls = st.get(v);
+                for l in ls.iter() {
+                    if s_has(st.reserved[..], *l) {
+                        mine.push(*l);
+                    }
+                }
+                for l in mine.iter() {
+                    s_remove(&st.reserved, *l);
+                    st.held_remove(*l);
+                }
+                if chk && check_it {
+                    for l in mine.iter() {
+                        let l = *l;
+                        if !self.loans[l].write {
+                            continue;
+                        }
+                        let exempt = self.ancestors_of(l);
+                        let path = self.loans[l].path;
+                        let approx = self.loans[l].approx;
+                        let live = self.live_loans(st, k, i, -1);
+                        var none: [dyn]i64 = [];
+                        self.conflict_at(b, st, k, i, live[..], path, approx, exempt[..], exempt[..], none[..], false, none[..], -1, D_LEND, span, errs);
+                    }
+                }
+            }
+            Ev.Read(pl, span, deep, _) => {
+                if chk {
+                    self.conflicts(b, st, k, i, pl, if deep { A_READ } else { A_SHALLOW }, span, -1, errs);
+                }
+            }
+            Ev.Write(pl, span, what, _) => {
+                if chk {
+                    let d = if what == WK_ASSIGN {
+                        D_ASSIGN
+                    } else if what == WK_APPEND {
+                        D_APPEND
+                    } else if what == WK_TAKE || what == WK_SWAP {
+                        D_CHANGE
+                    } else if what == WK_LEND || what == WK_LENDHELD {
+                        D_LEND
+                    } else if what == WK_REBIND {
+                        D_REBIND
+                    } else if what == WK_GUARDEND {
+                        D_GUARDEND
+                    } else if what == WK_REMAKE {
+                        D_REMAKE
+                    } else {
+                        D_DROP + (what - WK_DROP)
+                    };
+                    var lend_held = false;
+                    if what == WK_LENDHELD {
+                        match pl {
+                            Place.View(pv) => {
+                                lend_held = true;
+                                let ls = st.get(b.paths.recs[pv].rid);
+                                for l in ls.iter() {
+                                    let l = *l;
+                                    let acc = if self.loans[l].write { d } else { A_READ };
+                                    self.only = l;
+                                    self.conflicts(b, st, k, i, pl, acc, span, -1, errs);
+                                    self.only = -1;
+                                    if errs.len > 0 {
+                                        break;
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if !lend_held {
+                        self.conflicts(b, st, k, i, pl, d, span, -1, errs);
+                    }
+                }
+            }
+            Ev.Move(pl, span, free, _, _) => {
+                if chk {
+                    self.conflicts(b, st, k, i, pl, if free { D_FREE } else { D_MOVE }, span, -1, errs);
+                }
+            }
+            Ev.Call(span, name) => {
+                if chk {
+                    let nm = b.strs[name].clone();
+                    self.across_call(b, st, k, i, span, nm[..], errs);
+                }
+            }
+            Ev.Drop(id, _, _, _, _, x) => {
+                if chk && s_has(self.live_drops[..], id) {
+                    let span = b.dropx[x].span;
+                    let call = b.dropx[x].call;
+                    let h = b.dropx[x].held;
+                    if h >= 0 {
+                        let pl = Place.View(b.paths.root(R_VIEW, h));
+                        let ls = st.get(h);
+                        for l in ls.iter() {
+                            let l = *l;
+                            let acc = if self.loans[l].write { D_LEND } else { A_READ };
+                            self.only = l;
+                            self.conflicts(b, st, k, i, pl, acc, span, -1, errs);
+                            self.only = -1;
+                            if errs.len > 0 {
+                                break;
+                            }
+                        }
+                    }
+                    if call >= 0 {
+                        let nm = b.strs[call].clone();
+                        self.across_call(b, st, k, i, span, nm[..], errs);
+                    }
+                }
+            }
+            Ev.Ret(v, span) => {
+                if chk {
+                    self.returned(b, st, v, span, errs);
+                }
+            }
+            Ev.Args(args, span) => {
+                if chk {
+                    self.apart(b, st, args, span, errs);
+                }
+            }
+            Ev.Apart(a, c, span) => {
+                if chk {
+                    self.apart_swap(b, st, a, c, span, errs);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `fixpoint`: the loans each variable may hold when each block
+    /// starts; `has[b]` false: unreachable.
+    fn fixpoint(var self, b: *Bd, has: *[dyn]bool) -> [dyn]LState {
+        let n = b.blocks.len;
+        var states: [dyn]LState = [];
+        for _ in 0..n {
+            has.push(false);
+            states.push(LState.new());
+        }
+        has[0] = true;
+        let order = drops.rpo(b);
+        var by_order: [dyn]i64 = [];
+        var queued: [dyn]bool = [];
+        for _ in 0..n {
+            by_order.push(0);
+            queued.push(false);
+        }
+        for k in 0..n {
+            by_order[order[k]] = k;
+        }
+        queued[order[0]] = true;
+        var low = order[0];
+        var none: [dyn]Found = [];
+        while true {
+            while low < n && !queued[low] {
+                low += 1;
+            }
+            if low >= n {
+                break;
+            }
+            queued[low] = false;
+            let k = by_order[low];
+            var st = states[k].copy();
+            let ne = b.blocks[k].evs.len;
+            for i in 0..ne {
+                self.step(b, &st, k, i, false, &none);
+            }
+            let ns = b.blocks[k].succ.len;
+            for j in 0..ns {
+                let s = b.blocks[k].succ[j];
+                // Only what live variables hold matters from here on.
+                var out = st.copy();
+                var vars: [dyn]VE = [];
+                for e in out.vars.iter() {
+                    if s_has(self.live_in[s][..], e.v) {
+                        vars.push(VE { v: e.v, ls: e.ls.clone() });
+                    }
+                }
+                out.vars = vars;
+                var vids: [dyn]IE = [];
+                for e in out.vids.iter() {
+                    if s_has(self.live_in[s][..], e.v) {
+                        vids.push(*e);
+                    }
+                }
+                out.vids = vids;
+                var changed = false;
+                if !has[s] {
+                    states[s] = out;
+                    has[s] = true;
+                    changed = true;
+                } else {
+                    let before = states[s].copy();
+                    states[s].join(&out, s);
+                    changed = !states[s].same(&before);
+                }
+                if changed {
+                    queued[order[s]] = true;
+                    if order[s] < low {
+                        low = order[s];
+                    }
+                }
+            }
+        }
+        states
+    }
+
+    /// `run`: the errors, the most telling of those about one loan.
+    pub fn run(var self, b: *Bd, out: *[dyn]Diag) {
+        var has: [dyn]bool = [];
+        let states = self.fixpoint(b, &has);
+        var found: [dyn]Found = [];
+        self.anc = collections.HashMap.new();
+        for k in 0..b.blocks.len {
+            if !has[k] {
+                continue;
+            }
+            var st = states[k].copy();
+            let ne = b.blocks[k].evs.len;
+            for i in 0..ne {
+                var errs: [dyn]Found = [];
+                self.step(b, &st, k, i, true, &errs);
+                for e in errs.iter() {
+                    found.push(e.clone());
+                }
+            }
+        }
+        let n = found.len;
+        // `hiders[k]`: the errors that hide error k.
+        var hiders: [dyn][dyn]i64 = [];
+        for x in 0..n {
+            var hs: [dyn]i64 = [];
+            for j in 0..n {
+                if self.hides(b, &found[j], &found[x], j < x) {
+                    hs.push(j);
+                }
+            }
+            hiders.push(hs);
+        }
+        var keep: [dyn]bool = [];
+        for x in 0..n {
+            keep.push(hiders[x].len == 0);
+        }
+        // Errors hiding each other in a cycle: one that no told error
+        // hides, directly or through others, is told, the most telling
+        // first (by (Reverse(prio), index)).
+        var order: [dyn]i64 = [];
+        for x in 0..n {
+            order.push(x);
+        }
+        var m = 1;
+        while m < order.len {
+            var j = m;
+            while j > 0 && found[order[j]].prio > found[order[j - 1]].prio {
+                let t = order[j - 1];
+                order[j - 1] = order[j];
+                order[j] = t;
+                j -= 1;
+            }
+            m += 1;
+        }
+        for x in order.iter() {
+            let x = *x;
+            if keep[x] {
+                continue;
+            }
+            var seen: [dyn]bool = [];
+            for _ in 0..n {
+                seen.push(false);
+            }
+            var todo: [dyn]i64 = [];
+            todo.push(x);
+            var told = false;
+            while todo.len > 0 {
+                let y = todo.pop().unwrap();
+                for j in hiders[y].iter() {
+                    let j = *j;
+                    if keep[j] {
+                        told = true;
+                    }
+                    if !seen[j] {
+                        seen[j] = true;
+                        todo.push(j);
+                    }
+                }
+            }
+            if !told {
+                keep[x] = true;
+            }
+        }
+        for x in 0..n {
+            if keep[x] {
+                out.push(found[x].d.clone());
+            }
+        }
+    }
+
+    /// `hides`: does error `j` hide error `x` (`before`: `j` comes first)?
+    fn hides(self, b: *Bd, fj: *const Found, fk: *const Found, before: bool) -> bool {
+        let lj = fj.l;
+        let lk = fk.l;
+        let pj = fj.prio;
+        let pk = fk.prio;
+        let dj = fj.d.span;
+        let dk = fk.d.span;
+        // (Errors about no loan aren't about the same one: KF5.)
+        let one = lj == lk && lj != NO_LOAN;
+        let same = one && dj.lo <= dk.hi && dk.lo <= dj.hi && (pj > pk || (pj == pk && before));
+        let mutual = before && lj != NO_LOAN && lk != NO_LOAN && same_span(dj, self.site_span(b, lk)) && same_span(dk, self.site_span(b, lj));
+        let here = same_span(dj, dk) && (pj > pk || (pj == pk && before));
+        let calls = pj == 6 && pk == 6 && one && before;
+        let dropped = pk == 0 && one && (pj != 0 || before);
+        same || mutual || here || calls || dropped
+    }
+}
+
+fn same_span(a: Span, b: Span) -> bool {
+    a.lo == b.lo && a.hi == b.hi
+}
+
+fn has_i(xs: []const i64, x: i64) -> bool {
+    for y in xs {
+        if y == x {
+            return true;
+        }
+    }
+    false
+}
+
+/// The chain cut at its first stale variable (kept).
+fn cut_stale(st: *const LState, ch: *[dyn]i64) {
+    for j in 0..ch.len {
+        if s_has(st.stale[..], ch[j]) {
+            ch.truncate(j + 1);
+            return;
+        }
+    }
+}
+
+/// The variable an event sets (`Borrow`, `Copy`, `Clear`, `Param`,
+/// `ParamPart`, `ParamHeld`), -1 if none.
+fn sets_var(ev: Ev) -> i64 {
+    match ev {
+        Ev.Borrow(dst, _, _, _, _, _) => dst,
+        Ev.Copy(dst, _) => dst,
+        Ev.Clear(dst) => dst,
+        Ev.Param(dst, _) => dst,
+        Ev.ParamPart(dst, _, _) => dst,
+        Ev.ParamHeld(dst, _, _) => dst,
+        _ => -1,
+    }
+}
+
+/// `overlap`: do an access of path `a` (`deep`: through owners) and a loan
+/// of path `l` touch the same memory?
+fn overlap(b: *const Bd, a: i64, deep: bool, l: i64) -> bool {
+    let x = &b.paths.recs[a];
+    let y = &b.paths.recs[l];
+    if x.rk != y.rk || x.rid != y.rid {
+        return false;
+    }
+    if b.paths.prefix_of(l, a) {
+        return true;
+    }
+    if b.paths.prefix_of(a, l) {
+        if deep {
+            return true;
+        }
+        for j in x.proj.len..y.proj.len {
+            if y.proj[j] == P_DEREF {
+                return false;
+            }
+        }
+        return true;
+    }
+    false
+}
+
+impl Found {
+    fn clone(self) -> Found {
+        Found { d: self.d.clone(), l: self.l, prio: self.prio }
+    }
+}
+
+fn to_dyn(xs: []const i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    for x in xs {
+        out.push(x);
+    }
+    out
+}

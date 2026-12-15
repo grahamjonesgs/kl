@@ -10,6 +10,9 @@ use collections;
 use types.{Type, View, CaptureMode, Sub};
 use types;
 use hir.{Program, ExprKind, Stmt, Pat, IdPair};
+use diag.{Span, Diag};
+use diag;
+use text;
 use hir;
 
 /// `own::HolderInfo`: the dynamic str holder locals, and the expressions
@@ -55,6 +58,8 @@ let B_DYN: i64 = 2;
 struct BindRec {
     id: i64,
     k: i64,
+    /// `B_DYN`'s text.
+    why: String,
 }
 
 /// A local and an expression: a value it is given, a str stored into it,
@@ -70,6 +75,10 @@ struct Ss<'a> {
     f: i64,
     dynamic: [dyn]bool,
     raws: [dyn]bool,
+    /// Why, for the locals that may hold a str that isn't static (the
+    /// first value found that isn't static; own.rs's `whys`).
+    whys: [dyn]String,
+    has_why: [dyn]bool,
     whole: [dyn]SetRec,
     /// The function's walk (`own::walk_block`): expressions, and
     /// statements as `-1 - s`.
@@ -80,6 +89,8 @@ struct Ss<'a> {
     /// function is an F8 one.
     f8l: [dyn]i64,
     f8on: bool,
+    /// The texts (`whys`) are kept: own.rs's run, not `holder_info`.
+    texts: bool,
 }
 
 /// `own::holder_info` (not the recheck mode).
@@ -97,7 +108,7 @@ pub fn holder_info(p: *Program, f: i64) -> HolderInfo {
         f8l = ls.clone();
     }
     let f8on = p.f8_fn(f);
-    var me = Ss { p: p, f: f, dynamic: [], raws: [], whole: [], order: order, r9: r9, f8l: f8l, f8on: f8on };
+    var me = Ss { p: p, f: f, dynamic: [], raws: [], whys: [], has_why: [], whole: [], order: order, r9: r9, f8l: f8l, f8on: f8on, texts: false };
     if !me.has_holders() {
         return h;
     }
@@ -198,6 +209,8 @@ impl<'a> Ss<'a> {
             }
             self.dynamic.push(d);
             self.raws.push(false);
+            self.whys.push([]);
+            self.has_why.push(false);
         }
         let order = self.order.clone();
         if self.p.f8 {
@@ -215,6 +228,8 @@ impl<'a> Ss<'a> {
                                 ExprKind.Local(id) => {
                                     if self.lty(id) == types.STR {
                                         self.dynamic[id] = true;
+                                        let nm = self.p.funcs[self.f].locals[id].name.clone();
+                                        self.set_why(id, format("what is stored through `&", nm, "`"));
                                     }
                                 }
                                 _ => {}
@@ -236,13 +251,14 @@ impl<'a> Ss<'a> {
                     for a in self.p.hir.items(arms) {
                         for q in self.p.hir.items(self.p.hir.arms[a].pats) {
                             var out: [dyn]BindRec = [];
-                            self.str_binds(q, st, false, &out);
+                            self.str_binds(q, st, -1, &out);
                             for b in out.iter() {
                                 if self.lty(b.id) != types.STR {
                                     continue;
                                 }
                                 if b.k == B_DYN {
                                     self.dynamic[b.id] = true;
+                                    self.set_why(b.id, b.why.clone());
                                 } else if b.k == B_WHOLE {
                                     self.whole.push(SetRec { id: b.id, x: s });
                                 }
@@ -258,16 +274,16 @@ impl<'a> Ss<'a> {
     /// `str_binds`: the str bindings of pattern `q` matching a value of
     /// type `t`; `through`: an `Option`, `Result`, tuple or view type on
     /// the way.
-    fn str_binds(self, q: i64, t: i64, through: bool, out: *[dyn]BindRec) {
+    fn str_binds(var self, q: i64, t: i64, through: i64, out: *[dyn]BindRec) {
         match self.p.hir.pats[q] {
-            Pat.Bind(id, _) => out.push(BindRec { id: id, k: B_WHOLE }),
+            Pat.Bind(id, _) => out.push(BindRec { id: id, k: B_WHOLE, why: [] }),
             Pat.At(id, _, r) => {
-                out.push(BindRec { id: id, k: B_WHOLE });
+                out.push(BindRec { id: id, k: B_WHOLE, why: [] });
                 self.str_binds(r, t, through, out);
             }
             Pat.Variant(vi, ps) => match self.p.tys.ty(t) {
                 Type.Tagged(eid) => {
-                    let th = through || self.p.tys.enums[eid].generic.is_some() || self.p.tys.enum_views(eid);
+                    let th = if through >= 0 { through } else if self.p.tys.enums[eid].generic.is_some() || self.p.tys.enum_views(eid) { t } else { -1 };
                     let fts = self.p.tys.elems(self.p.tys.enums[eid].variants[vi].fields);
                     let qs = self.p.hir.items(ps);
                     for k in 0..qs.len {
@@ -280,7 +296,7 @@ impl<'a> Ss<'a> {
             },
             Pat.Struct(ps) => match self.p.tys.ty(t) {
                 Type.Struct(sid) => {
-                    let th = through || self.p.tys.structs[sid].tuple || self.p.tys.struct_views(sid);
+                    let th = if through >= 0 { through } else if self.p.tys.structs[sid].tuple || self.p.tys.struct_views(sid) { t } else { -1 };
                     let qs = self.p.hir.items(ps);
                     for k in 0..qs.len {
                         if k < self.p.tys.structs[sid].fields.len {
@@ -295,11 +311,11 @@ impl<'a> Ss<'a> {
         }
     }
 
-    fn part(self, q: i64, ft: i64, through: bool, out: *[dyn]BindRec) {
+    fn part(var self, q: i64, ft: i64, through: i64, out: *[dyn]BindRec) {
         match self.p.hir.pats[q] {
-            Pat.Bind(id, _) => out.push(BindRec { id: id, k: part_kind(ft, through) }),
+            Pat.Bind(id, _) => out.push(BindRec { id: id, k: part_kind(ft, through >= 0), why: self.part_why(ft, through) }),
             Pat.At(id, _, r) => {
-                out.push(BindRec { id: id, k: part_kind(ft, through) });
+                out.push(BindRec { id: id, k: part_kind(ft, through >= 0), why: self.part_why(ft, through) });
                 self.part(r, ft, through, out);
             }
             _ => {
@@ -307,11 +323,23 @@ impl<'a> Ss<'a> {
                 self.str_binds(q, ft, through, &inner);
                 for b in inner.iter() {
                     if b.k != B_WHOLE {
-                        out.push(*b);
+                        out.push(BindRec { id: b.id, k: b.k, why: b.why.clone() });
                     }
                 }
             }
         }
+    }
+
+    /// `part`'s text for a name bound through `through` (or a String's).
+    fn part_why(var self, ft: i64, through: i64) -> String {
+        if through >= 0 {
+            let sh = self.p.tys.show(through);
+            return format("the str ", types.a_type(sh[..]), " holds");
+        }
+        if ft != types.STR {
+            return format("a String's bytes");
+        }
+        []
     }
 
     /// `holder_stores`: (holder local, str expression) pairs.
@@ -729,22 +757,38 @@ impl<'a> Ss<'a> {
                 }
                 if lt == types.STR && !self.dynamic[id] && self.why(x) {
                     self.dynamic[id] = true;
+                    if self.texts {
+                        let w = self.why_text(x).unwrap();
+                        self.set_why(id, base_why(w.what[..]));
+                    }
                     changed = true;
                 }
                 if self.holder(id) && !self.dynamic[id] && self.why_holder(x) {
                     self.dynamic[id] = true;
+                    if self.texts {
+                        let w = self.why_holder_text(x).unwrap();
+                        self.set_why(id, w.what);
+                    }
                     changed = true;
                 }
             }
             for r in stores.iter() {
                 if !self.dynamic[r.id] && self.why(r.x) && !self.raw_of(r.x) {
                     self.dynamic[r.id] = true;
+                    if self.texts {
+                        let w = self.why_text(r.x).unwrap();
+                        self.set_why(r.id, base_why(w.what[..]));
+                    }
                     changed = true;
                 }
             }
             for r in loops.iter() {
                 if self.lty(r.id) == types.STR && !self.dynamic[r.id] && self.why_holder(r.x) {
                     self.dynamic[r.id] = true;
+                    if self.texts {
+                        let w = self.why_holder_text(r.x).unwrap();
+                        self.set_why(r.id, w.what);
+                    }
                     changed = true;
                 }
             }
@@ -946,4 +990,668 @@ pub fn param_f8(p: *Program, g: i64, k: i64) -> bool {
         }
     }
     false
+}
+
+// ---- own.rs's run (SH5a2) -----------------------------------------------------------
+
+/// own.rs's `Why`: what a str value may view, and where that is declared.
+struct WhyT {
+    what: String,
+    at: Option<Span>,
+}
+
+/// The text a local's value views, not the locals it came through.
+fn base_why(w: str) -> String {
+    match text.find(w, " (through") {
+        Some(i) => format(w[..i]),
+        None => format(w),
+    }
+}
+
+/// A str and where `run` would store it.
+struct StoreRec {
+    x: i64,
+    dest: String,
+}
+
+impl<'a> Ss<'a> {
+    fn set_why(var self, id: i64, w: String) {
+        self.whys[id] = w;
+        self.has_why[id] = true;
+    }
+
+    fn local_why(self, id: i64) -> Option<WhyT> {
+        let l = &self.p.funcs[self.f].locals[id];
+        let what = if l.param {
+            format("`", l.name, "`, a parameter's text")
+        } else if self.has_why[id] {
+            format(self.whys[id], " (through `", l.name, "`)")
+        } else {
+            format("what `", l.name, "` holds")
+        };
+        Some(WhyT { what: what, at: Some(l.span) })
+    }
+
+    /// own.rs's `why` with its texts: None if the str value `e` is
+    /// static, else what it may view.
+    fn why_text(var self, e: i64) -> Option<WhyT> {
+        if self.r9.len > 0 {
+            let q = r9_root(self.p, self.r9[..], e);
+            if q >= 0 {
+                let l = &self.p.funcs[self.f].locals[q];
+                return Some(WhyT { what: format("what `", l.name, "` views (an item of klc's iterator)"), at: Some(l.span) });
+            }
+        }
+        if self.through_f8(e) {
+            var at: Option<Span> = None;
+            let s = self.strip(e);
+            match self.p.hir.exprs[s].kind {
+                ExprKind.Deref(q) => {
+                    let sq = self.strip(q);
+                    match self.p.hir.exprs[sq].kind {
+                        ExprKind.Local(id) => at = Some(self.p.funcs[self.f].locals[id].span),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            return Some(WhyT { what: format("text read through a view of a variable (an F8 view)"), at: at });
+        }
+        let t = self.ety(e);
+        if self.p.tys.is_flexible(t) {
+            return None;
+        }
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(id) => {
+                if self.dynamic[id] {
+                    return self.local_why(id);
+                }
+                None
+            }
+            ExprKind.Index(b, _) => {
+                let bt = self.ety(b);
+                if self.p.tys.str_holder(bt) {
+                    return self.why_holder_text(b);
+                }
+                None
+            }
+            ExprKind.Slice(b, _, _, _) => {
+                let bt = self.ety(b);
+                if bt == types.STR {
+                    return self.why_text(b);
+                }
+                match self.p.tys.ty(bt) {
+                    Type.String => Some(WhyT { what: format("a String's bytes"), at: None }),
+                    _ => None,
+                }
+            }
+            ExprKind.Block(b) => match self.p.hir.blocks[b].tail {
+                Some(x) => self.why_text(x),
+                None => None,
+            },
+            ExprKind.Field(b, i) => {
+                let bt = self.ety(b);
+                if self.p.tys.is_closure(bt) {
+                    return match self.p.tys.ty(bt) {
+                        Type.Struct(id) => match self.p.tys.closure_of(id) {
+                            Some(co) => {
+                                if i < self.p.tys.closures[co.tm].captures.len && self.p.tys.closures[co.tm].captures[i].mode != CaptureMode.StaticStr {
+                                    let c = &self.p.tys.closures[co.tm].captures[i];
+                                    Some(WhyT { what: format("`", c.name, "`, a str the closure copied"), at: Some(c.decl) })
+                                } else {
+                                    None
+                                }
+                            }
+                            None => None,
+                        },
+                        _ => None,
+                    };
+                }
+                if self.p.tys.view_struct(bt) {
+                    var holder: String = [];
+                    let sb = self.strip(b);
+                    match self.p.hir.exprs[sb].kind {
+                        ExprKind.Local(id) => holder = format("`", self.p.funcs[self.f].locals[id].name, "`"),
+                        ExprKind.Deref(q) => {
+                            let sq = self.strip(q);
+                            match self.p.hir.exprs[sq].kind {
+                                ExprKind.Local(id) => holder = format("`", self.p.funcs[self.f].locals[id].name, "`"),
+                                _ => holder = format("the `", self.p.tys.show(bt), "`"),
+                            }
+                        }
+                        _ => holder = format("the `", self.p.tys.show(bt), "`"),
+                    }
+                    return Some(WhyT { what: format("the text ", holder, " holds"), at: None });
+                }
+                if self.p.tys.is_tuple(bt) {
+                    let sh = self.p.tys.show(bt);
+                    return Some(WhyT { what: format("the str ", types.a_type(sh[..]), " holds"), at: None });
+                }
+                None
+            }
+            ExprKind.If(_, tb, els) => {
+                if let Some(x) = self.p.hir.blocks[tb].tail {
+                    if let Some(w) = self.why_text(x) {
+                        return Some(w);
+                    }
+                }
+                match els {
+                    Some(x) => self.why_text(x),
+                    None => None,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.p.hir.items(arms) {
+                    if let Some(w) = self.why_text(self.p.hir.arms[a].body) {
+                        return Some(w);
+                    }
+                }
+                None
+            }
+            ExprKind.Unsize(x) => self.why_text(x),
+            ExprKind.Call(g, targs, args, c) => {
+                if self.p.admitted.call(c) {
+                    return Some(WhyT { what: format("what `", self.p.msg_name(g), "` returns (a view through klc's library)"), at: None });
+                }
+                let xs = self.p.hir.items(args);
+                let tas = self.p.tys.elems(targs);
+                if self.p.admitted.own_call(c) {
+                    var map: [dyn]Sub = [];
+                    let tps = self.p.funcs[g].tparams.clone();
+                    for k in 0..tps.len {
+                        if k < tas.len {
+                            map.push(Sub { p: tps[k], t: tas[k] });
+                        }
+                    }
+                    var ps: [dyn]i64 = [];
+                    let np = self.p.funcs[g].params.len;
+                    for k in 0..np {
+                        let q = self.p.funcs[g].params[k];
+                        let pt = self.p.funcs[g].locals[q].ty;
+                        ps.push(self.p.tys.subst(pt, map[..]));
+                    }
+                    let views = self.p.call_sources(g, targs);
+                    let nm = self.p.msg_name(g);
+                    return self.why_result_text(ps[..], views[..], xs[..], nm[..]);
+                }
+                self.why_call_text(g, tas[..], xs[..], t)
+            }
+            ExprKind.DynCall(g, _, args, c) => {
+                if self.p.admitted.call(c) {
+                    return Some(WhyT { what: format("what `", self.p.msg_name(g), "` returns (a view through klc's library)"), at: None });
+                }
+                let xs = self.p.hir.items(args);
+                let none: [dyn]i64 = [];
+                self.why_call_text(g, none[..], xs[..], t)
+            }
+            ExprKind.CallIndirect(fv, args) => match self.p.tys.ty(self.p.hir.exprs[fv].ty) {
+                Type.Fn(pl, _) => {
+                    let ps = self.p.tys.elems(pl);
+                    var views: [dyn]i64 = [];
+                    for i in 0..ps.len {
+                        if self.p.tys.view_like(ps[i]) {
+                            views.push(i);
+                        }
+                    }
+                    let xs = self.p.hir.items(args);
+                    self.why_result_text(ps[..], views[..], xs[..], "the function value")
+                }
+                _ => None,
+            },
+            ExprKind.Loop(_) => Some(WhyT { what: format("a value a `break` gives"), at: None }),
+            ExprKind.Retype(x) => {
+                let xt = self.ety(x);
+                let what = match self.p.tys.ty(xt) {
+                    Type.Slice(_, View.Raw) => "memory through a raw pointer",
+                    Type.Slice(_, _) => "the bytes of a slice",
+                    _ => "a String's bytes",
+                };
+                Some(WhyT { what: format(what), at: None })
+            }
+            _ => None,
+        }
+    }
+
+    fn why_call_text(var self, f0: i64, targs: []const i64, args: []const i64, ty: i64) -> Option<WhyT> {
+        let f = match self.p.vs_impl_fn(f0, targs) {
+            Some(g) => g,
+            None => f0,
+        };
+        if self.p.unvouched_result(f, ty, args) {
+            return Some(WhyT { what: format("what `", self.p.msg_name(f), "` returns (it may view what an argument views)"), at: None });
+        }
+        var ps: [dyn]i64 = [];
+        let np = self.p.funcs[f].params.len;
+        for k in 0..np {
+            let q = self.p.funcs[f].params[k];
+            ps.push(self.p.funcs[f].locals[q].ty);
+        }
+        let views = self.p.sources_of(f);
+        let nm = self.p.msg_name(f);
+        self.why_result_text(ps[..], views[..], args, nm[..])
+    }
+
+    fn why_result_text(var self, params: []const i64, views: []const i64, args: []const i64, name: str) -> Option<WhyT> {
+        if views.len == 0 {
+            return None;
+        }
+        if views.len == 1 && params[views[0]] == types.STR {
+            return self.why_text(args[views[0]]);
+        }
+        Some(WhyT { what: format("what `", name, "` returns (it may view what an argument views)"), at: None })
+    }
+
+    /// own.rs's `why_holder` with its texts.
+    fn why_holder_text(var self, e: i64) -> Option<WhyT> {
+        match self.p.hir.exprs[e].kind {
+            ExprKind.Local(id) => {
+                if self.dynamic[id] {
+                    let l = &self.p.funcs[self.f].locals[id];
+                    return Some(WhyT { what: format("what `", l.name, "` holds"), at: Some(l.span) });
+                }
+                None
+            }
+            ExprKind.Call(_, _, _, c) => {
+                if self.p.admitted.call(c) {
+                    return match self.why_text(e) {
+                        Some(w) => Some(w),
+                        None => Some(WhyT { what: format("what klc's library collects"), at: None }),
+                    };
+                }
+                None
+            }
+            ExprKind.DynCall(_, _, _, c) => {
+                if self.p.admitted.call(c) {
+                    return match self.why_text(e) {
+                        Some(w) => Some(w),
+                        None => Some(WhyT { what: format("what klc's library collects"), at: None }),
+                    };
+                }
+                None
+            }
+            ExprKind.ArrayLit(xs) => {
+                for x in self.p.hir.items(xs) {
+                    if let Some(w) = self.why_text(x) {
+                        return Some(w);
+                    }
+                }
+                None
+            }
+            ExprKind.ArrayRepeat(x, _) => self.why_text(x),
+            ExprKind.Block(b) => match self.p.hir.blocks[b].tail {
+                Some(t) => self.why_holder_text(t),
+                None => None,
+            },
+            ExprKind.If(_, tb, els) => {
+                if let Some(x) = self.p.hir.blocks[tb].tail {
+                    if let Some(w) = self.why_holder_text(x) {
+                        return Some(w);
+                    }
+                }
+                match els {
+                    Some(x) => self.why_holder_text(x),
+                    None => None,
+                }
+            }
+            ExprKind.Match(_, arms) => {
+                for a in self.p.hir.items(arms) {
+                    if let Some(w) = self.why_holder_text(self.p.hir.arms[a].body) {
+                        return Some(w);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// `stores_in`: the str values `e` stores somewhere other than a
+    /// local, and where.
+    fn stores_in(var self, e: i64, out: *[dyn]StoreRec) {
+        let t = self.ety(e);
+        match self.p.hir.exprs[e].kind {
+            ExprKind.StructLit(fs, xs) => {
+                let id = match self.p.tys.ty(t) {
+                    Type.Struct(id) => id,
+                    _ => return,
+                };
+                if self.p.tys.structs[id].tuple || (self.p.tys.is_closure(t) && self.p.tys.view_like(t)) || self.p.tys.view_instance(t) || self.p.tys.view_struct(t) {
+                    return;
+                }
+                let ks = self.p.hir.items(fs);
+                let vs = self.p.hir.items(xs);
+                for i in 0..vs.len {
+                    if self.ety(vs[i]) == types.STR {
+                        out.push(StoreRec { x: vs[i], dest: format("the field `", self.p.tys.structs[id].name, ".", self.p.tys.structs[id].fields[ks[i]].name, "`") });
+                    }
+                }
+            }
+            ExprKind.ArrayLit(xs) => {
+                for x in self.p.hir.items(xs) {
+                    if self.ety(x) == types.STR {
+                        out.push(StoreRec { x: x, dest: format("an array's element") });
+                    }
+                }
+            }
+            ExprKind.ArrayRepeat(x, _) => {
+                if self.ety(x) == types.STR {
+                    out.push(StoreRec { x: x, dest: format("an array's elements") });
+                }
+            }
+            ExprKind.Variant(eid, vi, xs) => {
+                if self.p.tys.enums[eid].generic.is_some() || self.p.tys.enum_views(eid) {
+                    return;
+                }
+                for x in self.p.hir.items(xs) {
+                    if self.ety(x) == types.STR {
+                        out.push(StoreRec { x: x, dest: format("a value of `", self.p.tys.enums[eid].name, ".", self.p.tys.enums[eid].variants[vi].name, "`") });
+                    }
+                }
+            }
+            ExprKind.Call(g, targs, args, c) => {
+                let own = self.p.admitted.own_call(c);
+                let xs = self.p.hir.items(args);
+                var so: [dyn]bool = [];
+                {
+                    let r = if own { self.p.call_regions(g, targs) } else { self.p.regions_of(g) };
+                    let r = match r {
+                        Some(r) => r,
+                        None => return,
+                    };
+                    for k in 0..xs.len {
+                        so.push(r.static_own(k));
+                    }
+                }
+                let tas = self.p.tys.elems(targs);
+                var map: [dyn]Sub = [];
+                if own {
+                    let tps = self.p.funcs[g].tparams.clone();
+                    for k in 0..tps.len {
+                        if k < tas.len {
+                            map.push(Sub { p: tps[k], t: tas[k] });
+                        }
+                    }
+                }
+                for k in 0..xs.len {
+                    if self.ety(xs[k]) != types.STR || !so[k] || k >= self.p.funcs[g].params.len {
+                        continue;
+                    }
+                    let q = self.p.funcs[g].params[k];
+                    var pt = self.p.funcs[g].locals[q].ty;
+                    if own {
+                        pt = self.p.tys.subst(pt, map[..]);
+                    }
+                    if pt == types.STR {
+                        out.push(StoreRec { x: xs[k], dest: format("`", self.p.msg_name(g), "`'s `'static` parameter `", self.p.funcs[g].locals[q].name, "`") });
+                    }
+                }
+            }
+            ExprKind.Append(q, xs) => {
+                let qt = self.ety(q);
+                var ok = false;
+                match self.p.tys.ty(qt) {
+                    Type.Ptr(x, _) => match self.p.tys.ty(x) {
+                        Type.Dyn(el) => ok = el == types.STR,
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                if ok {
+                    for x in self.p.hir.items(xs) {
+                        out.push(StoreRec { x: x, dest: format("a [dyn]str array") });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `place_name`: a place's description.
+    fn place_name(var self, q: i64) -> String {
+        match self.p.hir.exprs[q].kind {
+            ExprKind.Field(b, i) => {
+                let bt = self.ety(b);
+                match self.p.tys.ty(bt) {
+                    Type.Struct(id) => format("the field `", self.p.tys.structs[id].name, ".", self.p.tys.structs[id].fields[i].name, "`"),
+                    _ => format("this field"),
+                }
+            }
+            ExprKind.Index(_, _) => format("an element"),
+            ExprKind.Global(g) => format("the top-level variable `", hir.shown(self.p.globals[g].name[..]), "`"),
+            _ => format("what the pointer points to"),
+        }
+    }
+
+    /// `mark_target`'s help, for the place description `dest`.
+    fn mark_help(var self, dest: str) -> Option<String> {
+        var kw = "";
+        var marked: String = [];
+        if text.starts_with(dest, "the field `") {
+            let name = name_head(dest[11..]);
+            var found = -1;
+            for i in 0..self.p.tys.structs.len {
+                let s = &self.p.tys.structs[i];
+                if found < 0 && s.name[..] == name[..] && !s.tuple && !s.union && s.closure.is_none() && s.inst.is_none() && s.generic.is_none() {
+                    found = i;
+                }
+            }
+            if found < 0 || self.p.tys.structs[found].views {
+                return None;
+            }
+            kw = "struct";
+            marked = self.marked(name[..], self.p.tys.structs[found].params.clone());
+        } else if text.starts_with(dest, "a value of `") {
+            let name = name_head(dest[12..]);
+            var found = -1;
+            for i in 0..self.p.tys.enums.len {
+                let x = &self.p.tys.enums[i];
+                if found < 0 && x.name[..] == name[..] && x.generic.is_none() && x.inst.is_none() {
+                    found = i;
+                }
+            }
+            if found < 0 || self.p.tys.enums[found].views {
+                return None;
+            }
+            kw = "enum";
+            marked = self.marked(name[..], self.p.tys.enums[found].params.clone());
+        } else {
+            return None;
+        }
+        if text.contains(marked[..], "<") {
+            return Some(format("to hold views, mark the ", kw, ": `", kw, " ", marked, " { .. }`"));
+        }
+        Some(format("to hold views, mark the ", kw, ": `", kw, " ", marked, "<'a> { .. }`"))
+    }
+
+    fn marked(var self, name: str, ps: [dyn]i64) -> String {
+        var names: [dyn]String = [];
+        for p in ps.iter() {
+            let p = *p;
+            if p < self.p.tys.params.len {
+                names.push(self.p.tys.params[p].name.clone());
+            }
+        }
+        if names.len == 0 {
+            return format(name);
+        }
+        var s = format(name, "<'a");
+        for n in names.iter() {
+            append(&s, ", ", *n);
+        }
+        append(&s, ">");
+        s
+    }
+}
+
+/// The name before the first `.` and `<`.
+fn name_head(s: str) -> String {
+    var i = 0;
+    while i < s.len && s[i] != 46 && s[i] != 60 {
+        i += 1;
+    }
+    format(s[..i])
+}
+
+/// own.rs's `StaticStrs::run` for function `f` (not mono's recheck):
+/// its errors into `out`; the group it pends on, "" if none.
+pub fn own_run(p: *Program, f: i64, out: *[dyn]Diag) -> String {
+    var order: [dyn]i64 = [];
+    p.hir.pre_block(p.funcs[f].body, &order);
+    let r9 = p.admitted.r9(f);
+    let t = match p.funcs[f].inst {
+        Some(i) => i.tm,
+        None => f,
+    };
+    var f8l: [dyn]i64 = [];
+    if let Some(ls) = p.f8_locals.get(&t) {
+        f8l = ls.clone();
+    }
+    let f8on = p.f8_fn(f);
+    var me = Ss { p: p, f: f, dynamic: [], raws: [], whys: [], has_why: [], whole: [], order: order, r9: r9, f8l: f8l, f8on: f8on, texts: true };
+    me.init();
+    me.fixpoint();
+    let holders = me.has_holders();
+    var local_stores: [dyn]i64 = [];
+    if holders {
+        let st = me.holder_stores();
+        for r in st.iter() {
+            local_stores.push(r.x);
+        }
+    }
+    var errs: [dyn]StoreRec = [];
+    let order = me.order.clone();
+    for e in order.iter() {
+        let e = *e;
+        if e >= 0 {
+            me.stores_in(e, &errs);
+        }
+    }
+    for e in order.iter() {
+        let e = *e;
+        if e >= 0 {
+            continue;
+        }
+        match me.p.hir.stmts[-1 - e] {
+            Stmt.Assign(q, x, _) => {
+                let local = match me.p.hir.exprs[q].kind {
+                    ExprKind.Local(_) => true,
+                    _ => false,
+                };
+                if local || me.through_f8(q) || me.ety(q) != types.STR {
+                    continue;
+                }
+                var skip = false;
+                match me.p.hir.exprs[q].kind {
+                    ExprKind.Field(b, _) => {
+                        let bt = me.ety(b);
+                        skip = me.p.tys.is_tuple(bt) || me.p.tys.view_struct(bt);
+                    }
+                    _ => {}
+                }
+                if !skip {
+                    let d = me.place_name(q);
+                    errs.push(StoreRec { x: x, dest: d });
+                }
+            }
+            _ => {}
+        }
+    }
+    // (Milestone LT2x, LD587: in an active function, text made from raw
+    // memory never enters a view struct's or view enum's literal.)
+    var dyn_holder = false;
+    for i in 0..me.dynamic.len {
+        if me.dynamic[i] && me.holder(i) {
+            dyn_holder = true;
+        }
+    }
+    var lits: [dyn]StoreRec = [];
+    for e in order.iter() {
+        let e = *e;
+        if e < 0 {
+            continue;
+        }
+        let et = me.ety(e);
+        match me.p.hir.exprs[e].kind {
+            ExprKind.StructLit(fs, xs) => {
+                if me.p.tys.view_struct(et) {
+                    match me.p.tys.ty(et) {
+                        Type.Struct(id) => {
+                            let ks = me.p.hir.items(fs);
+                            let vs = me.p.hir.items(xs);
+                            for i in 0..vs.len {
+                                if me.ety(vs[i]) == types.STR {
+                                    lits.push(StoreRec { x: vs[i], dest: format("the field `", me.p.tys.structs[id].name, ".", me.p.tys.structs[id].fields[ks[i]].name, "`") });
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            ExprKind.Variant(eid, _, xs) => {
+                if me.p.tys.enums[eid].views {
+                    for x in me.p.hir.items(xs) {
+                        if me.ety(x) == types.STR {
+                            lits.push(StoreRec { x: x, dest: format("a value of `", me.p.tys.enums[eid].name, "`") });
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    var any_raw = false;
+    for r in lits.iter() {
+        if me.raw_of(r.x) {
+            any_raw = true;
+        }
+    }
+    if any_raw && !dyn_holder && p.admitted.lt2x_now(p.funcs[..], p.regions[..]) {
+        // (`active_basic`'s walk is SH5g's: LT2x's.)
+        return format("lt2x");
+    }
+    if dyn_holder {
+        for r in lits.iter() {
+            if me.raw_of(r.x) {
+                errs.push(StoreRec { x: r.x, dest: r.dest.clone() });
+            }
+        }
+    }
+    // (A stable sort by the str's start.)
+    var idx: [dyn]i64 = [];
+    for i in 0..errs.len {
+        idx.push(i);
+    }
+    var m = 1;
+    while m < idx.len {
+        var j = m;
+        while j > 0 && me.p.hir.exprs[errs[idx[j]].x].span.lo < me.p.hir.exprs[errs[idx[j - 1]].x].span.lo {
+            let tmp = idx[j - 1];
+            idx[j - 1] = idx[j];
+            idx[j] = tmp;
+            j -= 1;
+        }
+        m += 1;
+    }
+    for k in idx.iter() {
+        let x = errs[*k].x;
+        let dest = errs[*k].dest.clone();
+        let w = match me.why_text(x) {
+            Some(w) => w,
+            None => continue,
+        };
+        if has_i(local_stores[..], x) && !me.raw_of(x) {
+            continue;
+        }
+        var d = Diag.error(me.p.hir.exprs[x].span, format("can't store this str in ", dest, ": it views ", w.what, ", which may not live as long"));
+        if let Some(at) = w.at {
+            d = d.note(Some(at), format("declared here"));
+        }
+        d = d.note(None, format("a str kept in a field, an element or a global must be static: a string literal, a constant, or a str read from another such place; to keep other text, use a String (it owns its bytes)"));
+        if let Some(h) = me.mark_help(dest[..]) {
+            d = d.help(h);
+        }
+        out.push(diag.shown_diag(d));
+    }
+    format("")
 }

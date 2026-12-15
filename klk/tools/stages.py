@@ -2211,16 +2211,14 @@ def fail(a):
         if c == 1 and k == 0:
             # (Not a baseline entry where klc's refusal is in a pass klk
             # build has ported, sh5.KLK_BUILD_PASSES, the SH5f1 built
-            # review's MINOR 1; or at a site of a group it has ported,
-            # sh5.KLK_BUILD_GROUPS: the builder's, a1, §43.6.)
-            pr = sh5.ported_refusals(a.klc, p, o)
-            if pr is None:
-                return j, 'bad', 'klk builds, and klc gives no --sh5 B dump to tell which pass refuses', first_error(ce)
-            if pr:
-                what, msg = pr[0]
-                if what in sh5.KLK_BUILD_PASSES:
-                    return j, 'bad', f'klk builds a program klc refuses in {what}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[what]}): {msg[:150]}', first_error(ce)
-                return j, 'bad', f'klk builds a program klc refuses at a site of group {what}, which klk build ports ({sh5.KLK_BUILD_GROUPS[what]}): {msg[:150]}', first_error(ce)
+            # review's MINOR 1, or at a site of a group it has ported,
+            # sh5.KLK_BUILD_GROUPS, unless `klk check` pends that very
+            # diagnostic (SH5a2's passes); and each of klc's errors must be
+            # one klk pends, judged per diagnostic: the SH5a2 built
+            # review's MINOR 1.)
+            why = builds_covered(a, p, o)
+            if why:
+                return j, 'bad', why, first_error(ce)
             return j, 'builds', '', first_error(ce)
         if c != k or c not in (0, 1):
             return j, f'exit:{c}/{k}', ke.strip().split('\n')[-1][:200] if ke.strip() else '', first_error(ce)
@@ -2276,6 +2274,72 @@ def fail(a):
         print(f'  baseline written: {a.baseline}: {len(keep)} entries')
         return 1 if bad else 0
     return 1 if bad or new or stale else 0
+
+
+_SITES = []
+
+
+def sites_tables():
+    import sh5
+    if not _SITES:
+        _SITES.append((sh5.fn_map(os.path.join(REPO, 'src')), sh5.read_sites()))
+    return _SITES[0]
+
+
+def builds_covered(a, p, o):
+    """Why klk building a program klc refuses is WRONG, or None. klc's
+    errors (its `--sh5` dump at B lists them all, with their passes):
+    - in a pass `klk build` runs (sh5.KLK_BUILD_PASSES) that isn't
+      SH5a2's, or at a site of a group it ports whole (sh5.KLK_BUILD_GROUPS
+      but `base`): klk build must give it (SH5f1's rule);
+    - every other must lie in a function `klk check` pends (`pending-item`,
+      its group not built), or in a pass it pends on a group not built
+      (`klk check`'s `pending-pass`, or, after B, the pass's own group,
+      sh5.py's PASSES or its site's), as the verdict form judges them. A
+      program's pending items alone prove nothing: the prelude pends in
+      every program (the SH5a2 built review, MINOR 1). SH5a2's passes
+      (own, borrow's `base` sites, held_value_gates, hidden_names) are
+      excused only so, per diagnostic (decision 7)."""
+    import sh5
+    rc, raw, err, _ = sh5.run_dump(a.klc, p, o, 'B')
+    if b'\nsh5\n' not in raw and not raw.startswith(b'sh5\n'):
+        return f'klk builds, and klc gives no --sh5 B dump to tell which pass refuses (exit {rc}): {err.decode(errors="replace").strip()[:120]}'
+    sec = sh5.Sh5(raw)
+    krc, so, se, _ = sh5.klk_run([a.klk, 'check', '--diag-keys', '--pinned', '--libdir', os.path.join(REPO, 'lib')] + o
+                                 + [os.path.basename(p)], os.path.dirname(p))
+    items, passes = sh5.front_pends(so.split('\n'))
+
+    def unbuilt(g):
+        return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
+
+    errs = 0
+    for k, d in enumerate(sec.diags):
+        if d[2] != 'error':
+            continue
+        errs += 1
+        ps, lo, hi, msg = sec.pass_of(k), d[0], d[1], d[3]
+        sg = None
+        if sh5.PASSES.get(ps) == 'site':
+            site = sec.sites.get(k)
+            fmap, table = sites_tables()
+            sg = table.get(sh5.site_key(fmap, site, msg), 'no-site') if site else 'no-site'
+        if ps in sh5.KLK_BUILD_PASSES and ps not in sh5.SH5A2_PASSES:
+            return f'klk builds a program klc refuses in {ps}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[ps]}): {msg[:150]}'
+        if ps in sh5.KLK_BUILD_GROUP_PASSES and sg in sh5.KLK_BUILD_GROUPS and sh5.KLK_BUILD_GROUPS[sg] != 'SH5a2':
+            return f'klk builds a program klc refuses at a site of group {sg}, which klk build ports ({sh5.KLK_BUILD_GROUPS[sg]}): {msg[:150]}'
+        if krc != 3:
+            return f'klc refuses, klk builds, and klk check exits {krc}, not 3 (pending)'
+        if any(ilo <= lo and hi <= ihi and w.startswith('sh5-') and unbuilt(w[4:]) for ilo, ihi, w in items):
+            continue
+        kp = passes.get(ps, '')
+        if kp.startswith('sh5-') and unbuilt(kp[4:]):
+            continue
+        if ps not in sh5.KLK_CHECK_PASSES and kp == 'not-run':
+            g = sg if sg is not None else sh5.PASSES.get(ps, ps)
+            if unbuilt(g):
+                continue
+        return f'klc refuses, klk builds, and klc\'s error {ps} {lo} {hi} {msg[:90]!r} is in no item or pass klk pends'
+    return None if errs else 'klc refuses, klk builds, and klc\'s dump has no error'
 
 
 def stderr_why(ce, ke):

@@ -38,6 +38,25 @@ struct State {
     mv: [dyn]MvEnt,
     nh: [dyn]i64,
     made: [dyn]i64,
+    /// The locals a raw pointer was made from, with where (`esc`, sorted
+    /// by local).
+    esc: [dyn]EscEnt,
+}
+
+struct EscEnt {
+    l: i64,
+    span: Span,
+}
+
+/// An escape (`FnDrops.escapes`): the local, the drop's span, the raw
+/// pointer's, whether the local surely holds its value there, and the
+/// deferred statement the drop comes after.
+pub struct Escape {
+    l: i64,
+    at: Span,
+    made: Span,
+    sure: bool,
+    after: Option<Span>,
 }
 
 fn sorted_insert(xs: *[dyn]i64, x: i64) {
@@ -86,7 +105,7 @@ fn same_list(a: []const i64, b: []const i64) -> bool {
 
 impl State {
     fn new() -> State {
-        State { mv: [], nh: [], made: [] }
+        State { mv: [], nh: [], made: [], esc: [] }
     }
 
     fn copy(self) -> State {
@@ -94,12 +113,17 @@ impl State {
         for m in self.mv.iter() {
             mv.push(MvEnt { path: m.path, ids: m.ids.clone() });
         }
-        State { mv: mv, nh: self.nh.clone(), made: self.made.clone() }
+        State { mv: mv, nh: self.nh.clone(), made: self.made.clone(), esc: self.esc.clone() }
     }
 
     fn same(self, o: *const State) -> bool {
-        if self.mv.len != o.mv.len || !same_list(self.nh[..], o.nh[..]) || !same_list(self.made[..], o.made[..]) {
+        if self.mv.len != o.mv.len || !same_list(self.nh[..], o.nh[..]) || !same_list(self.made[..], o.made[..]) || self.esc.len != o.esc.len {
             return false;
+        }
+        for i in 0..self.esc.len {
+            if self.esc[i].l != o.esc[i].l || self.esc[i].span.lo != o.esc[i].span.lo || self.esc[i].span.hi != o.esc[i].span.hi {
+                return false;
+            }
         }
         for i in 0..self.mv.len {
             if self.mv[i].path != o.mv[i].path || !same_list(self.mv[i].ids[..], o.mv[i].ids[..]) {
@@ -155,11 +179,35 @@ impl State {
             }
         }
         self.made = made;
+        for e in o.esc.iter() {
+            esc_put(&self.esc, e.l, e.span);
+        }
     }
 }
 
+/// `esc.entry(l).or_insert(span)`.
+fn esc_put(xs: *[dyn]EscEnt, l: i64, span: Span) {
+    var i = 0;
+    while i < xs.len && xs[i].l < l {
+        i += 1;
+    }
+    if i < xs.len && xs[i].l == l {
+        return;
+    }
+    xs.insert(i, EscEnt { l: l, span: span });
+}
+
+fn esc_get(xs: []const EscEnt, l: i64) -> Option<Span> {
+    for e in xs.iter() {
+        if e.l == l {
+            return Some(e.span);
+        }
+    }
+    None
+}
+
 /// A drop point's decision (`FnDrops.points`' entry).
-struct Point {
+pub struct Point {
     id: i64,
     ok: i64,
     oid: i64,
@@ -169,7 +217,7 @@ struct Point {
 }
 
 /// `FnDrops`: what the analysis of one function decided.
-struct FnDrops {
+pub struct FnDrops {
     f: i64,
     points: [dyn]Point,
     writebacks: [dyn]i64,
@@ -177,11 +225,12 @@ struct FnDrops {
     temp_addr: collections.HashMap<i64, i64>,
     rests: [dyn]Rest,
     temp_locals: collections.HashSet<i64>,
+    escapes: [dyn]Escape,
 }
 
 /// `rpo`: each block's index in reverse post-order (the unreachable
 /// ones after).
-fn rpo(dx: *Bd) -> [dyn]i64 {
+pub fn rpo(dx: *Bd) -> [dyn]i64 {
     let n = dx.blocks.len;
     var post: [dyn]i64 = [];
     var seen: [dyn]bool = [];
@@ -230,7 +279,7 @@ fn rpo(dx: *Bd) -> [dyn]i64 {
 }
 
 /// `step_ty`: the type of a part of a value of type `t`.
-fn step_ty(dx: *Bd, t: i64, pr: i64) -> i64 {
+pub fn step_ty(dx: *Bd, t: i64, pr: i64) -> i64 {
     if pr == P_UNION {
         return t;
     }
@@ -524,6 +573,16 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
         }
         Ev.Init(Place.Path(p)) => {
             if dx.paths.tracked(p) {
+                if dx.paths.recs[p].rk == R_LOCAL && dx.paths.recs[p].proj.len == 0 {
+                    let l = dx.paths.recs[p].rid;
+                    var esc: [dyn]EscEnt = [];
+                    for e in st.esc.iter() {
+                        if e.l != l {
+                            esc.push(*e);
+                        }
+                    }
+                    st.esc = esc;
+                }
                 clear_under(dx, st, p);
                 var prefixes: [dyn]i64 = [];
                 for q in st.nh.iter() {
@@ -542,6 +601,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 }
             }
         }
+        Ev.Escape(l, span) => esc_put(&st.esc, l, span),
         Ev.Empty(p) => {
             if dx.paths.tracked(p) {
                 sorted_insert(&st.nh, p);
@@ -567,7 +627,7 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 st.nh = nh;
             }
         }
-        Ev.Drop(id, ok, oid, path, exit, _) => {
+        Ev.Drop(id, ok, oid, path, exit, ev_x) => {
             if record {
                 var plan = PLAN_WHOLE;
                 var wb: [dyn]i64 = [];
@@ -604,6 +664,14 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                     plan = PLAN_NONE;
                     wb = [];
                 }
+                // A local a raw pointer was made from (plan §27.6).
+                if path >= 0 && dx.paths.recs[path].rk == R_LOCAL && dx.paths.recs[path].proj.len == 0 && plan != PLAN_NONE {
+                    if let Some(es) = esc_get(st.esc[..], dx.paths.recs[path].rid) {
+                        let sure = plan == PLAN_WHOLE && wb.len == 0 && overlap.len == 0;
+                        let x = &dx.dropx[ev_x];
+                        out.escapes.push(Escape { l: dx.paths.recs[path].rid, at: x.span, made: es, sure: sure, after: x.after });
+                    }
+                }
                 for m in wb.iter() {
                     let m = *m;
                     out.writebacks.push(m);
@@ -618,13 +686,12 @@ fn step(dx: *Bd, st: *State, ev: Ev, out: *FnDrops, record: bool) {
                 }
             }
         }
-        // (`Escape`'s warnings are SH5a2's, with the loans.)
         _ => {}
     }
 }
 
 /// `analyse`: the analysis of plan §27.4 over the function's graph.
-fn analyse(dx: *Bd) -> FnDrops {
+pub fn analyse(dx: *Bd) -> FnDrops {
     var out = FnDrops {
         f: dx.f,
         points: [],
@@ -633,6 +700,7 @@ fn analyse(dx: *Bd) -> FnDrops {
         temp_addr: collections.HashMap.new(),
         rests: dx.rests.clone(),
         temp_locals: dx.temp_locals.clone(),
+        escapes: [],
     };
     let n = dx.blocks.len;
     var has: [dyn]bool = [];
@@ -884,7 +952,7 @@ fn sort_by_key(idx: *[dyn]i64, keys: []const i64) {
 }
 
 /// `apply`: one function's drops written into the tree.
-fn apply(dx: *Bd, fd: *const FnDrops) {
+pub fn apply(dx: *Bd, fd: *const FnDrops) {
     let d = decide(fd);
     let f = fd.f;
     let params = dx.p.funcs[f].params.clone();
@@ -1107,10 +1175,11 @@ pub fn run(p: Program, regions: *i64) -> Program {
         }
         bd.build(f);
         // (A builder's error: klc's `check_one_in` reports the graph's
-        // errors, then the moves' and the loans' (SH5a2's), deduplicated
-        // by `check_with`, and refuses; klk can't give that list yet, so
-        // it refuses the program by pending it: never builds it. A
-        // warning alone (`raw_of_temp`, `free`'s) refuses nothing.)
+        // errors, then the moves' and the loans', deduplicated by
+        // `check_with`, and refuses. `klk build` and `klk check` give that
+        // list (ownstage.kl `run_checked`, SH5a2); this run, `klk stage
+        // drops`'s, pends the function instead. A warning alone
+        // (`raw_of_temp`, `free`'s) refuses nothing.)
         if bd.pending.len == 0 && graph_refuses(&bd) {
             bd.pending = format("sh5-graph-error");
         }

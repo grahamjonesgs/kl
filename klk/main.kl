@@ -487,7 +487,12 @@ fn stage(args: []const str) {
             os.eprint("klk stage own: `--only cfg` needs `--given classes,runs` (until SH5c and SH5d)\n");
             os.exit(2);
         }
-        spill.say(ownstage.cfg_runs(d));
+        spill.say(ownstage.cfg_runs(d, false));
+        return;
+    }
+    if s == "own" && given == "classes,runs" && only == "" {
+        // SH5a2: each run's diagnostics (and each function's own.rs ones).
+        spill.say(ownstage.cfg_runs(d, true));
         return;
     }
     if s == "own" {
