@@ -4063,6 +4063,11 @@ verdict is the same, only the text of a note changed.
   - **not done:** the board stage-3 run (the agent's board command was refused by the permission check; waits for Graham);
   - **decided by Claude, for Graham** (§45.5): no checker code may read a checked function's AST body; the `madvise` C call; glibc's mmap threshold left alone (13 MB on the PC; `mallopt` absent on musl); further levers not taken (other arenas ~9 MiB, HIR `Expr` 80 → 64 bytes ~6 MiB, source text 6.3 MiB).
 
+- **SH5b-2 merged 2026-12-15: loans' TH half; SH5b closed** (main fast-forwarded to sh5b2 728df54; SELF_HOSTING_PLAN §46): klk/loans.kl +2,313 (State's facts, `eloans`, `taint`, `inh` with their join and the cut to live variables; `th_dead`, `th_direct`; every `parts_step` arm; `fire`; `apart_elems`, `apart_captures`, `apart_elem_assign`, `leaf_store`); the last J/V-a records in klk's `--sh5` section; a V-a bug fixed (viewparams/callonly read a type's parameters as generic.rs's `params_of`, not through a dyn's trait arguments); `BUILT = 'SH5b'`; th/j/va in KLK_BUILD_GROUPS:
+  - **the review** (~/.cache/kl-sh5b2-review/review.md): approve, 0 BLOCKER, 0 MAJOR, 1 MINOR (three TH arms no gate reaches yet — Made's common facts, an inexact Part's sub-holder facts, LD77's in-leaf rule — all inside vb/lt1-pending functions: tests owed by SH5c), 3 NIT; two independent line-by-line reads found no difference; 23 mutants, 17 killed; klk check faster than klc on TH stress probes;
+  - **the gates** (after merging main 3f3077a): whole corpus no pending th/j/va/cc/e; fn-diags 2,372,784 and own-diags 2,515,315 equal, 0 differ, UNSOUND 0; refused by both 6,646 → **9,709**; views all records equal; fail baseline 1,825 → 1,333; full oracle exit 0; fixedpoint with the peak ratchet holds (102.6 / 104.8 MiB);
+  - **decided by Claude, for Graham** (§46.2): Made/Valid/Part without a narrow are TH's events (Part with a narrow pends lt1); LT-S's `leaf_store` here; ParamPart stays lt1; the verdict form doesn't judge text in a pass klk pends whole on lt1x/lt1p (only LT1+'s notes differ, checked on the whole corpus); `stmt` masked in the new records.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
