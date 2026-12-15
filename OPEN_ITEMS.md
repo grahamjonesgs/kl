@@ -4045,6 +4045,11 @@ verdict is the same, only the text of a note changed.
   - **the gates** (after merging main b03c18e): `own --only cfg` over the whole corpus **2,527,032 graphs equal, 0 differ** (15 pend interim-classes, SH5c's); verdict UNSOUND 0, refused by both 4,484 all listed; drops 4,472 ok, 0 differ; full oracle 0 differ; `fail` 0 wrong; fixedpoint `--quick --dumps` holds;
   - **decided by Claude, for Graham** (§43.3, §43.6): classes at a run (first class before its first run, the final after its last, pend between); refusing by pend for Builder errors until SH5a2; the `confine_at` site key.
 
+- **SH5f1 merged 2026-12-15: F8 and R9 walks, recursive views** (main fast-forwarded to sh5f1 52e897b; SELF_HOSTING_PLAN §42): klk/f8walk.kl (F8's walk, filling the records the graph reads), r9walk.kl (R9's walk), recviews.kl (`recursive_views`) run in `klk check` and `klk build`; the bridge's `sh5-f8` refusal and the early `sh5-r9` pend are gone; `KLK_BUILD_PASSES` in sh5.py (a `builds` job klc refuses in a ported pass is WRONG, never a baseline entry) plus the **a1 site rule** (a klc error in pass `borrow` at a site of group `a1` makes a klk build WRONG; the a1 mutant: 159/159 jobs WRONG):
+  - **the review** (~/.cache/kl-sh5f1-review/review.md): approved; three new tests (sh5f1_f8_swap_never, sh5f1_f8_return, sh5f1_r9_str_holders);
+  - **the gates** (after merging main 7d0cbc0): views over the whole corpus equal (f8, f8_fn, closures, lt_leaves, t_outlives, r9_walk, f8walk 38,603 jobs; recursive_views 43,086); verdict UNSOUND 0, refused by both 4,496 (12 more, now refused by klk's recursive_views as by klc); full oracle 59,982 comparisons 0 differ; `fail` 0 wrong (baseline 2,561 → 2,396); drops 0 differ; fixedpoint `--quick --dumps` holds;
+  - **decided by Claude, for Graham** (§42, §42.6): `KLK_BUILD_PENDS` (`f8_fn`) removed at the merge, since SH5a1's graph handles F8: F8 programs are judged like any other (graph errors pend; loans' errors are SH5a2's, waived by `--trust` until then: 60 `builds` entries); sh5-r9 removed early; the drops pend every `f8_fns` function (superseded at the merge).
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
