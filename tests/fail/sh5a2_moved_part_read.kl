@@ -1,0 +1,13 @@
+// A shallow read (`.len`) of a part of a moved owner is a use of the moved
+// owner (the SH5a2 review's MINOR 4, mutant M24).
+struct Bag { items: [dyn]i64, name: String }
+fn main() {
+    var b = Bag { items: [], name: format("x") };
+    let c = b;
+    print(b.items.len);
+    var xs: [dyn]i64 = [];
+    let ys = xs;
+    print(xs.len);
+}
+// error: sh5a2_moved_part_read.kl:7:11: error: `b.items` is used here, but `b` was moved
+// error: sh5a2_moved_part_read.kl:10:11: error: `xs` is used here after it was moved

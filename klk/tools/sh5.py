@@ -471,6 +471,7 @@ class Sh5:
         if isinstance(text, bytes):
             text = text.decode('utf-8', 'replace')
         lines = text.split('\n')
+        self.lines = lines
         self.at_a = None
         self.recs_a = []
         self.recs_b = {}
@@ -1657,6 +1658,37 @@ def verdict_one(a, raw, r, fmap, table, tmp):
             res['fail'].append(f'klk pends pass {p} on {why}, not an SH5 group')
         else:
             pending_ok(Proxy(res), why[4:], f'{path}: pass {p}')
+    # A whole pass pended for a pending function's events (`run_checked`'s
+    # `later`) names their group, read from klc's own graphs: lt1x where a
+    # pass-1 graph holds a HeldWrite (pass 2's xpart), else lt1p where one
+    # holds a Flow (the flow passes); not any unbuilt group (the SH5a2
+    # built review, MINOR 3, mutant M22). (Pends of the whole program, the
+    # front end's or F8's, pend `own` too; R9's and own's pend other groups.)
+    if 'own' not in passes:
+        # (A run `same` as the run before it of that graph, its classes',
+        # has that run's body.)
+        evs = {}
+        num, pass1 = None, False
+        held_w = flow = False
+        for ln in sec.lines:
+            if ln.startswith('cfg #'):
+                w = ln.split(' ')
+                num, pass1 = w[1], w[4] == 'pass1'
+                if ln.endswith(' same'):
+                    hw, fl = evs.get(num, (False, False))
+                    held_w, flow = held_w or (pass1 and hw), flow or (pass1 and fl)
+                    num = None
+                else:
+                    evs[num] = (False, False)
+            elif num is not None and (ln.startswith('ev HeldWrite ') or ln.startswith('ev Flow ')):
+                hw, fl = evs[num]
+                evs[num] = (hw or ln.startswith('ev HeldWrite '), fl or ln.startswith('ev Flow '))
+                if pass1:
+                    held_w, flow = held_w or evs[num][0], flow or evs[num][1]
+        want = 'sh5-lt1x' if held_w else 'sh5-lt1p' if flow else None
+        for p in ('borrow', 'held_value_gates'):
+            if passes.get(p) in ('sh5-lt1x', 'sh5-lt1p') and passes[p] != want:
+                res['fail'].append(f'klk pends pass {p} on {passes[p][4:]}, but klc\'s graphs give ' + (want[4:] if want else 'no HeldWrite or Flow'))
     for which, v in skips.items():
         if v == 'true':
             bad = skip_test(sec, raw, which)
@@ -1670,15 +1702,17 @@ def verdict_one(a, raw, r, fmap, table, tmp):
     # `-` on both sides until SH5a2: MINOR 4, decision 18).
     theirs = collections.defaultdict(list)
     for k, d in enumerate(sec.diags):
-        theirs[(sec.pass_of(k), '-', d[0], d[1], d[2])].append(d[:5] + (sec.sites.get(k),))
+        theirs[(sec.pass_of(k), '-', d[0], d[1], d[2])].append(d[:5] + (sec.sites.get(k), k))
     ours = collections.defaultdict(list)
     for k, d in enumerate(mine.diags):
-        ours[(keys.get(k, '?'), '-', d[0], d[1], d[2])].append(d)
+        ours[(keys.get(k, '?'), '-', d[0], d[1], d[2])].append(d[:5] + (None, k))
+    matched = []
     for kk in set(theirs) | set(ours):
         t1, t2 = theirs.get(kk, []), ours.get(kk, [])
         dk = ' '.join(str(x) for x in (kk[0],) + kk[2:])
         for i in range(max(len(t1), len(t2))):
             if i < len(t1) and i < len(t2):
+                matched.append((t2[i][6], t1[i][6]))
                 cls = 'equal' if t1[i][3:5] == t2[i][3:5] else 'text-differ'
                 c['diag ' + cls] += 1
                 if cls != 'equal':
@@ -1698,6 +1732,7 @@ def verdict_one(a, raw, r, fmap, table, tmp):
                     c[f'diag pending (in a pending item: {inside[0]})'] += 1
                 elif p in passes:
                     c[f'diag pending (pass {p} pends: {passes[p]})'] += 1
+
                 elif kind == 'error':
                     res['unsound'].append(f'{where}: klc error {p} {lo} {hi} {msg!r}: klk neither reports nor pends it')
                     c['diag UNSOUND'] += 1
@@ -1724,6 +1759,15 @@ def verdict_one(a, raw, r, fmap, table, tmp):
                 c[f'diag pending {g}' + ('' if kp[4:] == g else ' (klk: base)')] += 1
             else:
                 res['fail'].append(f'klc {p} {lo} {hi} {msg!r} is {g}\'s, but klk pends pass {p} on {kp[4:]}')
+    # klc's list order: the diagnostics both give, in klk's order, are in
+    # klc's (the SH5a2 built review, MINOR 3; the own form compares a
+    # function's list, this the program's).
+    matched.sort()
+    for (o1, t1k), (o2, t2k) in zip(matched, matched[1:]):
+        if t2k < t1k:
+            res['fail'].append(f'klk\'s diagnostics {o1} and {o2} are in the other order than klc\'s ({t1k}, {t2k})')
+            c['diag order differs'] += 1
+            break
     if rc == 0:
         c['program ' + ('UNSOUND' if klc_refuses else 'equal-accept')] += 1
         if klc_refuses:

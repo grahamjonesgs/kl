@@ -1,0 +1,32 @@
+// No note on another method's own `where` that names the moved value's
+// compound type (`Bx<I.A>`): klc looks the note up on the type parameter
+// only (the SH5a2 review's MAJOR 1).
+trait Weigh {
+    fn weight(self: Self) -> i64;
+}
+
+struct Bx<Q> { x: Q }
+
+trait Src {
+    type A;
+    fn get(self: Self) -> Self.A;
+}
+
+struct W<I> { i: I }
+
+impl<I: Src> W<I> {
+    fn go(self: Self) -> i64
+    where
+        Bx<I.A>: Weigh,
+    {
+        Bx { x: self.i.get() }.weight()
+    }
+    fn sib(self: Self) -> (Bx<I.A>, Bx<I.A>) {
+        let b = Bx { x: self.i.get() };
+        (b, b)
+    }
+}
+
+fn main() {}
+// error: sh5a2_ownwhere_compound.kl:26:13: error: `b` is moved here after it was moved
+// no-error: is that method's own

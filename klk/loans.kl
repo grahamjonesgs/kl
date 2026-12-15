@@ -45,8 +45,14 @@ let D_REMAKE: i64 = 9;
 let D_DROP: i64 = 16;
 
 /// A `Vid`: `At(b, i)` is `b * 2^24 + i`; `Phi(b, v)` is `-(b * 2^24 + v) - 2`;
-/// -1 is `held`'s `None` (different values on different paths).
+/// -1 is `held`'s `None` (different values on different paths). (Fewer
+/// than 2^24 events in a block and value variables in a graph, as fewer
+/// than 2^24 paths in `loan`'s key: a graph's sizes, far below that.)
 let NOVID: i64 = -1;
+
+/// `LState.vid`'s none: below every `Vid` (-3 was `vid_phi(0, 1)`, the SH5a2
+/// built review's NIT 1).
+let NO_VAL: i64 = -4611686018427387904;
 
 fn vid_at(b: i64, i: i64) -> i64 {
     b * 16777216 + i
@@ -217,7 +223,7 @@ impl LState {
         }
     }
 
-    /// The value variable `v` holds, -3 if none.
+    /// The value variable `v` holds, NO_VAL if none.
     fn vid(self, v: i64) -> i64 {
         var lo = 0;
         var hi = self.vids.len;
@@ -232,7 +238,7 @@ impl LState {
                 hi = m;
             }
         }
-        -3
+        NO_VAL
     }
 
     fn vid_put(var self, v: i64, id: i64) {
@@ -812,7 +818,7 @@ impl Loans {
             for j in 0..ch.len {
                 let v = ch[j];
                 let x = st.vid(v);
-                if x != -3 {
+                if x != NO_VAL {
                     s_insert(&reader, x);
                 }
                 if j == 0 || b.bases[v] >= 0 {
@@ -1535,7 +1541,7 @@ impl Loans {
                     let xs = b.list(srcs);
                     if xs.len == 1 {
                         let x = st.vid(xs[0]);
-                        if x != -3 {
+                        if x != NO_VAL {
                             new_vid = x;
                         }
                     }
@@ -1568,7 +1574,7 @@ impl Loans {
                         match pl {
                             Place.View(pv) => {
                                 let x = st.vid(b.paths.recs[pv].rid);
-                                if x != -3 {
+                                if x != NO_VAL {
                                     from = x;
                                 }
                             }
@@ -1612,6 +1618,9 @@ impl Loans {
                 st.set(dst, ls);
             }
             Ev.Activate(v, span, check_it) => {
+                // (`check_it` is false at every emission, klc's and the
+                // graph's: its check is dead in both, ported as it is; the
+                // SH5a2 built review's NIT 6.)
                 var mine: [dyn]i64 = [];
                 let ls = st.get(v);
                 for l in ls.iter() {

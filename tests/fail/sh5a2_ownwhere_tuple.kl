@@ -1,0 +1,22 @@
+// The note on another method's own `where`, on a value moved twice whose type
+// holds a type parameter: klc looks the note up on the parameter (`Self.A`),
+// not on the moved value's type (the SH5a2 review's MAJOR 1).
+trait Tr {
+    type A;
+    fn get(self: Self) -> Self.A;
+    fn twice(self: Self) -> (Self.A, Self.A)
+    where
+        Self.A: Copy,
+    {
+        let a = self.get();
+        (a, a)
+    }
+    fn three(self: Self) -> ((Self.A, i64), (Self.A, i64)) {
+        let a = (self.get(), 1);
+        (a, a)
+    }
+}
+
+fn main() {}
+// error: sh5a2_ownwhere_tuple.kl:16:13: error: `a` is moved here after it was moved
+// error: = note: `Tr.twice`'s `where Self.A: Copy` is that method's own

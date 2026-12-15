@@ -4948,8 +4948,11 @@ borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
   Its warnings (escape, overwrite) join klc's list before mono's. What klk leaves pending is
   trusted, so it is built.
   - On klk/main.kl, 1,402 functions pend: vb 1,384 (almost all `class_read`), lt1 11 and th 7.
-    The check costs little: the build's time is within noise and its peak memory is unchanged
-    (119 MiB, as before).
+    The check costs little: the build's time is within noise. The passes run after the peak
+    (in `drops`, at 95.5 MiB) and add nothing to it. The peak itself rose, though, with klk's own
+    source: 120.6 MiB at x86_64 and 119.6 MiB at klausscpu, against 116.1 and 115.6 at SH5a1
+    (the built review's measurements, MINOR 2). Both are over §37's 115 MiB ceiling, which SH5a1
+    first crossed; see 44.5.
 - **graph.kl** names the `Cfg`, the fields cfgdump prints. moves.kl, loans.kl and ownstage.kl read
   only those, the inputs and the build's status (the SH5a1 review's MINOR 2). loans.kl's
   `var_local` is sized from `local_var` now, not from the builder's `vars`.
@@ -4980,6 +4983,14 @@ borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
     something pending.
   - A `pending-item` on `sh5-G` passes the ratchet.
   - A `mixed` skipped with a pending function pends on `front` (its group, base, is built).
+  - A whole-pass pend of `borrow` or `held_value_gates` made for a pending function's events
+    (`run_checked`'s `later`) must name their group, read from klc's own pass-1 graphs: lt1x if
+    one holds a HeldWrite, else lt1p if one holds a Flow (the built review's MINOR 3, mutant M22).
+    Before, any unbuilt group passed. A check by klc's sites doesn't work here: R9's and F8's
+    pends hold back diagnostics of every group, and a HeldWrite's held-back diagnostic can have an
+    lt2x site.
+  - The diagnostics both give must be in klc's order, program-wide (MINOR 3). The own form already
+    compares each function's list in order.
 - `BUILT = 'SH5a2'`.
 - `mixed_inst` and `recursive_views_inst` are lt2u's (decision 2).
 - sh5-sites.txt: own.rs:run's 8 heads are base (decision 1).
@@ -4987,8 +4998,12 @@ borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
 - **fail_baseline.txt**: 593 `builds` entries are gone, because klk refuses them now. 51 `stderr`
   entries are new: klk refuses but gives fewer diagnostics, the rest being in functions it pends.
   The first 21 were checked by hand; for each, the missing diagnostics are in a `pending-item`.
-  All 1,767 `builds` entries left are `klk check` exit 3 with an SH5 pend (checked by a script,
-  ~/.cache/kl-sh5a2-tmp/buildscheck.py).
+  Each `builds` entry is judged per diagnostic by the fail form itself (`builds_covered`, the
+  built review's MINOR 1). klc's `--sh5` dump at B gives every error and its pass. Each error
+  must lie in a function `klk check` pends on an unbuilt group, or in a pass it pends on one.
+  After B, that is the pass's own group (sh5.py's PASSES or its site's). An entry that fails
+  this is WRONG. A program's pending items alone prove nothing, because the prelude pends in
+  every program.
 
 ### 44.3 Decisions (Claude's, for Graham to review)
 
@@ -5026,6 +5041,8 @@ borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
 7. **For SH5f1's merge**, `KLK_BUILD_PASSES` gains `own`, `borrow` and `held_value_gates` (SH5a2).
    §43.6's rule makes a build WRONG for a klc error whose site group is ported, unless `klk check`
    pends it. That exception is a pending item, or a pass pended whole, as the verdict form checks.
+   It is judged per diagnostic (inside the item's span), never per program: every program has
+   pending prelude items (the built review's caveat).
 
 ### 44.4 Gates (head 129a2c2 and the harness after it; klk built by klc-sh2d3-56a5acc, klc of the branch)
 
@@ -5041,6 +5058,72 @@ borrow check. Branch `sh5a2` from sh5a1 6afeb18; klc is unchanged.
 | `fail` | wrong 0; the baseline 2,558 → 2,011 entries: 593 `builds` gone (klk refuses), 51 `stderr` added and 5 gone (klk refuses with fewer of klc's diagnostics, the rest pending; none with more); each of the 1,767 `builds` left is `klk check` exit 3 with an SH5 pend |
 | `fixedpoint.sh --quick --dumps`, `fixedpoint-selftest` | holds (s2 == klc at both targets; dumps B, C, D identical); 6 cases, 0 wrong |
 | `klc test klk/main.kl` | 25 passed |
-| klk/main.kl, `build --trust --emit-ll` | 120 MiB peak at both targets, as before SH5a2 (klk without the checks: 119 MiB); the time within noise |
+| klk/main.kl, `build --trust --emit-ll` | peak 120.6 MiB (x86_64), 119.6 MiB (klausscpu), against 116.1 and 115.6 at SH5a1. The rise is klk's own source, not the passes, and it is over the 115 MiB ceiling (44.5, MINOR 2). The time is within noise |
 | full oracle (`oracle.py`, under the lock) | tokens, ast, modules, merged, sigs equal (0 differ); hir 8,968 equal, 2 differ: ~/.cache/kl-sh5b1-review/probes/d1_arraylen.kl and d1_generic_arraylen.kl, the front end's array-length closure that main's d1fix (80b63db) fixes, not yet in this branch; the pending ratchet holds (c 0, d 59); every message site reached or listed |
 | frames.py | the checker's path unchanged; SH5a2's passes walk graphs and lists, not expressions recursively |
+
+### 44.5 SH5a2's built review (~/.cache/kl-sh5a2-review/review.md): approve with fixes
+
+The review found 0 BLOCKER, 1 MAJOR, 5 MINOR and 7 NIT. 27 mutants were run: 13 killed, 7
+equivalent or unreachable at SH5a2, 7 real survivors (see below).
+
+- **MAJOR 1, fixed.** The used-after-move error's note on another method's own `where` was looked
+  up on the moved path's type. klc (borrow.rs:7528) looks it up on the type parameter. moves.kl
+  now passes `Type.Param(pp)`. The review's two probes are tests/fail/sh5a2_ownwhere_tuple.kl
+  (klc's note, which klk lacked) and sh5a2_ownwhere_compound.kl (no note, which klk added).
+- **MINOR 1, fixed.** buildscheck.py proved nothing, because every program pends prelude items. The
+  fail form now judges each `builds` entry per diagnostic (44.2). Decision 7's exception is
+  judged the same way.
+- **MINOR 2, recorded; the plan's text corrected (44.1).** klk/main.kl's peak is 120.6 MiB at
+  x86_64 and 119.6 MiB at klausscpu (116.1 and 115.6 at SH5a1). That is over §37's 115 MiB
+  ceiling. The cause is klk's own source growing (SH5a2 adds about 5,000 lines), not SH5a2's
+  passes: they run after the peak, which is in the front end's check of the bigger main.kl, and the
+  same klk on SH5a1's tree peaks as SH5a1's did. A memory step follows SH5a2's main merge. It is for
+  Graham, as SH5 will add about another 10,000 lines.
+- **MINOR 3, fixed.** The verdict form now checks two things (44.2):
+  - the order of the diagnostics both give;
+  - that a whole-pass pend made for a pending function's HeldWrite or Flow names lt1x or lt1p as
+    klc's own graphs give it. This kills M22, checked with a stand-in klk that swaps the group.
+
+  The group check found a bug in klk. `run_checked` took `later` from the first pending function
+  with a HeldWrite or Flow, so a Flow in an earlier function hid a HeldWrite in a later one. It
+  pended on lt1p where klc's graphs give lt1x (7 jobs in the every-10 sample). Any pending
+  HeldWrite gives lt1x now. The always-failing `recursive_views` ratchet goes with the sh5f1
+  merge.
+- **MINOR 4, fixed.** The review's mv1, c1 and o1 probes are tests/fail/sh5a2_moved_part_read.kl
+  (M24, unsound), sh5a2_global_view_calls.kl (M06) and sh5a2_diag_order.kl (M19, M20). tests/fail
+  is in the own and verdict forms' corpus and in the fail form at all three targets.
+- **MINOR 5, fixed.** moves.kl's `held_text` returned the bare name for a field projection on a
+  holder that isn't a struct (a `*VS` view parameter). klc goes on with the local's type. It was
+  latent: Held roots come only from vb or lt1, which pend.
+- **NIT 1, fixed.** `LState.vid`'s none was -3, which equals `vid_phi(0, 1)`. It is `NO_VAL`
+  (-2^62) now.
+- **NIT 2, fixed (a comment).** The packing of loan keys and Vids assumes fewer than 2^24 paths,
+  events and value variables per graph, far above a graph's sizes.
+- **NIT 3, recorded.** klc's debug-only `HeldUnknown` note isn't ported. That is right against a
+  release klc.
+- **NIT 4, recorded.** A function whose loans pend, or that reads a held class, gets no escape or
+  overwrite warnings from klk, so `klk build --trust`'s stderr can lack klc's warnings. It
+  affects warnings only. They come with the loans when those groups are built.
+- **NIT 5, recorded.** klc's dedup also sees the loans diagnostics of functions klk pends, so a
+  later identical (start, message) could survive in klk (a closure against the function it is
+  in). The key is `format(lo, " ", msg)`, which is unambiguous for real messages.
+- **NIT 6, fixed (a comment).** `Ev.Activate`'s check is dead in both compilers: `check_it` is
+  false at every emission. It is ported as it is.
+- **NIT 7, recorded.** A pending function's item spans its closures, so in the verdict form a
+  closure's diagnostic counts as pending. The own form compares the closure's own fn-diags and
+  backstops it.
+- **Surviving mutants.** The cycle rule of `hides` (M07) is unexercised at base: the known cycle
+  programs pend vb. M23 (an own pend in klk check not pending borrow) has low impact. The rest
+  are equivalent at SH5a2 (M01, M03, M08, M13, M15, M17, M21).
+- **Gates after the fixes** (klk built from the fixes):
+
+  | gate | result |
+  |---|---|
+  | own `--every 5` (8,628 jobs) | own-diags 505,504 and fn-diags 417,004 equal; 0 differ, 0 UNSOUND, 0 harness failures |
+  | verdict `--every 10` (4,315 jobs) | 0 UNSOUND, the order and group checks hold; the only failures are `recursive_views` pending base (every job, until the sh5f1 merge) |
+  | fail (4,588 jobs) | wrong 0, 0 new against the baseline. Each of the 1,767 `builds` entries is covered per diagnostic |
+  | `klc test klk/main.kl` | 25 passed |
+
+  The five new tests/fail programs are equal in the own and verdict forms, and klk's stderr on
+  them is byte-identical to klc's.

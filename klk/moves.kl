@@ -167,7 +167,9 @@ fn held_text(b: *Bd, id: i64, k: i64, proj: []const i64) -> String {
                 }
                 None => have = false,
             },
-            _ => have = false,
+            // (Not a struct, a `*VS` view parameter: on with the local's
+            // type, as klc's `(_, t)` arm; the SH5a2 built review's MINOR 5.)
+            _ => {}
         }
     }
     if !have {
@@ -844,7 +846,10 @@ impl Moves {
                     let n = b.p.tys.params[pp].name.clone();
                     let bn = b.p.tys.trait_name(bd);
                     var d2 = d.note(Some(b.p.tys.params[pp].span), format("`", n, "` isn't `Copy`, so ", types.a_code(n[..]), " may own memory (a String, a `[dyn]` array), and using it moves it"));
-                    if let Some(note) = own_where_note(b, ty) {
+                    // (On the parameter, not the moved path's type: klc's
+                    // `Type::Param(p)`, the SH5a2 review's MAJOR 1.)
+                    let pty = b.p.tys.param(pp);
+                    if let Some(note) = own_where_note(b, pty) {
                         d2 = d2.note(None, note);
                     }
                     var clone_b = false;

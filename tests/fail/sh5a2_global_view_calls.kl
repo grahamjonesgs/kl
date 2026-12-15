@@ -1,0 +1,14 @@
+// A view of a global's heap across several calls: klc tells the first call
+// only (loans' `hides`, its `calls` rule; the SH5a2 review's MINOR 4, M06).
+var LOG: [dyn]i64 = [];
+fn tick() { append(&LOG, 1); }
+fn main() {
+    append(&LOG, 1);
+    let p = &LOG[0];
+    tick();
+    tick();
+    tick();
+    print(*p);
+}
+// error: sh5a2_global_view_calls.kl:8:5: error: a view of `LOG`, a top-level variable that owns memory, is in use across this call to `tick`
+// error: 1 error found

@@ -1,0 +1,47 @@
+// The order of one function's diagnostics: the builder's, the moves', the
+// loans', the escape and overwrite warnings; and across functions (the SH5a2
+// review's MINOR 4, M19 and M20).
+extern fn keep_ptr(p: *raw u8);
+
+struct D { s: String }
+impl Drop for D { fn drop(var self) { print("d\n"); } }
+
+fn gen<T>(b: box T, c: bool) {
+    let buf = format("end");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+    var xs: [dyn]i64 = [];
+    let p = &xs[0];
+    append(&xs, 1);
+    print(*p);
+    let ys = xs;
+    print(xs.len);
+    free(b);
+}
+
+fn two(c: bool) {
+    var n = 0;
+    var v: [dyn]i64 = [];
+    append(&v, 1);
+    let q = &v[0];
+    append(&v, 2);
+    print(*q);
+    let w = v;
+    print(v.len);
+    let d = D { s: format("x") };
+    let s = d.s;
+    let buf = format("end");
+    unsafe { keep_ptr(&buf[0] as *raw u8); }
+}
+
+fn main() {
+    gen(box 1, true);
+    two(true);
+}
+// error: sh5a2_diag_order.kl:14:5: error: cannot append to `xs` while a view of `xs[..]` is in use
+// error: sh5a2_diag_order.kl:17:11: error: `xs` is used here after it was moved
+// error: sh5a2_diag_order.kl:18:5: warning: `free` frees the box, not the `T` in it
+// error: sh5a2_diag_order.kl:19:1: warning: `buf` is dropped here, freeing the memory a raw pointer was made from
+// error: sh5a2_diag_order.kl:26:5: error: cannot append to `v` while a view of `v[..]` is in use
+// error: sh5a2_diag_order.kl:29:11: error: `v` is used here after it was moved
+// error: sh5a2_diag_order.kl:31:13: error: cannot move `d.s` out of `d`: `D` has a `Drop`
+// error: sh5a2_diag_order.kl:34:1: warning: `buf` is dropped here

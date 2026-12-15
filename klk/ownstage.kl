@@ -611,7 +611,11 @@ pub fn run_checked(p: Program, regions: *i64, c: *Checked, whole: str, borrow_wh
             if g.len > 0 {
                 let why = if text.starts_with(g[..], "sh5-") { g.clone() } else { format("sh5-", g) };
                 c.pends.push(FnPend { f: f, why: why });
-                if later.len == 0 && has_ev(&bd, false) {
+                // (Any pending graph's HeldWrite makes it lt1x (pass 2's
+                // xpart), else any one's Flow lt1p, whatever the order of
+                // the functions: the verdict form's check, the SH5a2 built
+                // review's MINOR 3.)
+                if has_ev(&bd, false) {
                     later = format("sh5-lt1x");
                 } else if later.len == 0 && has_ev(&bd, true) {
                     later = format("sh5-lt1p");
