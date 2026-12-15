@@ -5053,6 +5053,60 @@ Gates (klk15, klc-sh5f1b):
 - `stages.py build --every 16`: 319 jobs, 206 byte-identical, 0 differ, B parts 0 differ, klk failed 0.
 - `fixedpoint.sh --quick --dumps`: holds. `klc test klk/main.kl`: 25 passed.
 
+### 42.6 Main 7d0cbc0 merged (SH5a0's harness, SH5a1's graph) (2026-12-15)
+
+Main's drops.kl, holders.kl and graph.kl are kept whole: SH5a1's builder reads R9 parameters and F8
+views itself (`r9_read`, `r9_move`, `with_f8`), and a function whose graph has an error pends
+`sh5-graph-error`; sh5f1's drops-side R9 reads and the drops' `sh5-f8` pend go with its drops.kl.
+r9walk.kl calls main's `holders.r9_root(p, r9, e)`. sh5f1's f8walk.kl fills the records the graph
+reads (`f8_locals`, `f8_fns`), so main's bridge pend `sh5-f8` goes (§42.2's refusal moved to the
+drops; now neither refuses). `front()` keeps main's shape (`checked_parts` in every caller, marks 1
+to 5 its passes) and grows to 10 marks: `recursive_views` between `expansion` and `contexts`
+(`klk check`'s keys and `marks` line, `pass_at`); `rt` hands the runtime's text back (NIT 4).
+`views_section` prints main's graph records and sh5f1's r9_walk and f8walk ranges, after the
+bridge (`ckd.skipped` saved before the bridge takes the parts). `SH5_PASS_PENDS` drops
+`recursive_views` (klk check runs it); sh5.py's `KLK_CHECK_PASSES` gains it, and a pending
+`recursive_views` is allowed with `linux` and `contexts` (main's same-step item rule kept).
+
+**F8 programs build (decided by Claude, for Graham to review).** §42.2's guard (every `f8_fn` function
+pends) existed because klk's graph didn't do F8. SH5a1's does (`with_f8`; its cfg form found every
+graph equal, F8 functions included, from klc's records), and the views form checks klk's own F8
+records equal to klc's (`f8`, `f8_fn`: 38,603 jobs). So an F8 program is now like any other: its
+builder errors pend (`sh5-graph-error`), its loans' errors are SH5a2's, and `klk build --trust`
+builds a program klc refuses only there. So `KLK_BUILD_PENDS` (`f8_fn`) goes: 60 tests/fail jobs
+(F8 programs whose klc errors are the loans': "dropped here ... while a view of it is in use", the
+`G` stores; none at an a1 site) are now `builds` baseline entries, and 6 `stderr@` (klk refuses in
+f8walk; klc adds a loans' error).
+
+**The a1 site rule (§43.6).** `sh5.py`: `KLK_BUILD_GROUPS = {'a1': 'SH5a1'}` on pass `borrow`
+(`KLK_BUILD_GROUP_PASSES`). `ported_refusals` maps each error's site (`Light.sites`) through
+`site_key` and the site table (the worktree's klc sources by default); a klc error in `borrow` at
+an `a1` site makes a klk build of the job WRONG ("klk builds a program klc refuses at a site of
+group a1, which klk build ports (SH5a1)").
+
+The fail baseline, rewritten: 2,561 → 2,396 entries (gone: 174 `pends bridge sh5-f8`; 45 `builds`
+and 12 `stderr@` that f8walk, r9_walk or recursive_views now refuse as klc does; new: the 66
+above). The ratchet (`sh5-ratchet.txt`, `--write-floors`): 12 jobs newly refused by both (the
+three lt2u_fr1 recursive-view tests and 9 probes: klk check runs recursive_views).
+
+Gates (klk16 built by klc-sh5f1b; klc unchanged by the merge):
+- `stages.py fail`: 4,621 jobs, 0 wrong; with the new baseline 0 new, 0 no longer seen.
+- The a1 mutant (`drops.run`'s `sh5-graph-error` pend removed, klk built from a scratch copy) on
+  the 53 tests/fail files that pend it: 159 jobs, 159 WRONG at an a1 site, 0 survive. The review's
+  m07 (`f8_fns` only F8 positions) is no longer the fail form's (its 42 jobs build in unmutated klk
+  too): the views form fails it, 28 record differences (`f8`, `f8_fn`) on its 14 jobs.
+- views form (cache klc-sh5a1-6000692, whole corpus, `git archive` copy): exit 0; records `f8`,
+  `f8_fn`, `closures`, `lt_leaves`, `t_outlives` equal 38,603; `r9_walk`, `f8walk` equal 38,603,
+  `recursive_views` 43,086.
+- drops form, every 3rd program, seeds 1, 2: 1,699 jobs, 0 differ (pending sh5-graph-error 39); on
+  the R9 programs and the two new tests/run files: 51 jobs, 0 differ.
+- verdict form (whole corpus, `git archive` copy, under the oracle lock): 43,138 programs judged; UNSOUND 0; 9,255 equal,
+  1 text-differ (z50, KNOWN); front-end pending 0; 12 jobs newly refused by both (above), listed by
+  `--write-floors` (a full run in the checkout under the lock: exit 0), then: @VCONFIRM@
+- full oracle, `--coverage-exit`, under the lock: 59,982 comparisons, 0 differ (hir items 941,770 the same); exit 0.
+- `stages.py build --every 16`: 319 jobs, 220 byte-identical, 0 differ, B parts 0 differ, klk failed 0.
+- `fixedpoint.sh --quick --dumps`: holds. `klc test klk/main.kl`: 25 passed.
+
 ## 43. SH5a1 as built: the graph (2026-12-14)
 
 SH5's second step (SH5's design ~/.cache/kl-sh5-tmp/sh5-design.md §4's SH5a1 row and Revision 1):

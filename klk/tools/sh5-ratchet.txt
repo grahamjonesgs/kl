@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	4873
+jobs	tests	4881
 refused	guide/00-introduction_42.kl --target klausscpu-linux
 refused	guide/00-introduction_42.kl --target klausscpu-none
 refused	guide/00-introduction_42.kl --target x86_64-linux
@@ -1530,6 +1530,7 @@ refused	p-5b1ce4f6ffcf8213
 refused	p-5b25adae2bb2b3ef
 refused	p-5b28cd3a8eddf19a
 refused	p-5b301fc91ce317ce
+refused	p-5b40e1b275c75f27
 refused	p-5b5b23a2566f3bfd
 refused	p-5b64736b93b1b4d1
 refused	p-5b6fc86f0c7bfee9
@@ -1669,6 +1670,7 @@ refused	p-65cf57584e9353ca
 refused	p-66390af258b9b03e
 refused	p-665a28c1a0fb5fe8
 refused	p-666241011e22a012
+refused	p-6694026ef11fba2c
 refused	p-66c99100183502ec
 refused	p-66cbb38046ef41ff
 refused	p-66d81a2e23fa308f
@@ -1817,6 +1819,8 @@ refused	p-716180ddcc732a23
 refused	p-7179fb7fed2a88c6
 refused	p-717f2250e700fc2d
 refused	p-718318713693c4f1
+refused	p-71a45804f36a2531
+refused	p-71a59a3bfd73f1d1
 refused	p-71c572b937eeb539
 refused	p-71da67ac0eeba63d
 refused	p-7222c15f42cc4231
@@ -2449,6 +2453,7 @@ refused	p-9ec160122302ba2a
 refused	p-9ed061a707153c3e
 refused	p-9ed6b677b628f0d2
 refused	p-9ee888386ef7611d
+refused	p-9ef3bc760cc0a5ec
 refused	p-9f0b344d44e728d2
 refused	p-9f1ed73da6bcf9cd
 refused	p-9f24a4d61aac78ea
@@ -3130,6 +3135,7 @@ refused	p-cd4f814e7dee8be3
 refused	p-cd6867a68a81475a
 refused	p-cd7217aa39263b64
 refused	p-cd8fd8b92c335b3b
+refused	p-cd9162afa6a50387
 refused	p-cda8a057103dc487
 refused	p-cdb34558b0742d97
 refused	p-cdb72fb978789de0
@@ -3265,6 +3271,7 @@ refused	p-d6a7581f5578c841
 refused	p-d6b4fff90fb23858
 refused	p-d6b80bcb528e6726
 refused	p-d6bb2d7ff366cdcf
+refused	p-d6d602f0a286850d
 refused	p-d6ebbdfbfd961230
 refused	p-d6fd373262383dff
 refused	p-d701d81c2b20ee87
@@ -3715,6 +3722,8 @@ refused	p-f5579f3650db6881
 refused	p-f55df283446e94c9
 refused	p-f562f412d4e65dd3
 refused	p-f567afa607d49311
+refused	p-f592307fb87527e3
+refused	p-f59ed8c056aa12dc
 refused	p-f5a21a2965259d7e
 refused	p-f5a88843181f5228
 refused	p-f5c10d9d38520833
@@ -4144,8 +4153,11 @@ refused	tests/fail/lt2u_e_s03_pick_both.kl --target x86_64-linux
 refused	tests/fail/lt2u_e_s04_put_writable.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr1_q01_dyn_field_push.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr1_q02_dyn_field_push_written.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_t02_list_view_struct.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_t09_list_str.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr1_t11_tree_dyn.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr1_t12_enum_cons.kl --target x86_64-linux
+refused	tests/fail/lt2u_fr1_vs_generic_recursive.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr2_d17c_dyn17_marked.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr2_d18c_dyn18_marked.kl --target x86_64-linux
 refused	tests/fail/lt2u_fr2_s16_option_marked_note.kl --target x86_64-linux
