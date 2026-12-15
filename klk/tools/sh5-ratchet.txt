@@ -24043,6 +24043,7 @@ refused	tests/fail/irq_linux.kl --target klausscpu-linux
 refused	tests/fail/irq_sources.kl --target klausscpu-none
 refused	tests/fail/irq_x86.kl --target x86_64-linux
 refused	tests/fail/kf7_held_class_source.kl --target x86_64-linux
+refused	tests/fail/kf8b_collect_blanked_library.kl --target x86_64-linux
 refused	tests/fail/layout_errors.kl --target x86_64-linux
 refused	tests/fail/lexer_errors.kl --target x86_64-linux
 refused	tests/fail/lexer_escape_utf8.kl --target x86_64-linux
@@ -24995,7 +24996,6 @@ refused	tests/fail/sh5h1_own_stops_borrow.kl --target x86_64-linux
 refused	tests/fail/sh5h1_reason_once.kl --target x86_64-linux
 refused	tests/fail/sh5h1_set_call_drop_code.kl --target x86_64-linux
 refused	tests/fail/sh5h1_shapes_told_once.kl --target x86_64-linux
-refused	tests/fail/sh5h2_collect_blanked_library.kl --target x86_64-linux
 refused	tests/fail/sh5h2_handler_before_all_zero.kl --target x86_64-linux
 refused	tests/fail/sh5h2_handler_before_lost_type.kl --target x86_64-linux
 refused	tests/fail/sh5h2_instance_store.kl --target x86_64-linux

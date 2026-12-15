@@ -261,8 +261,9 @@ pub fn cfg_runs(d: hirio.Dump, diags: bool, given: bool) -> String {
 }
 
 /// `cfg_runs`; without `given_runs` (SH5d) klk's own runs after
-/// `held_classes`' (whose order is klc's, a `HashMap`'s: decision 1 of
-/// §49): pass 1 on every function with a body, pass 2 on the callers of the
+/// `held_classes`' (replayed in klc's order, decision 1 of §49, when it
+/// was a `HashMap`'s; since KF8, §56, klk's own worklist's order is klc's
+/// too): pass 1 on every function with a body, pass 2 on the callers of the
 /// xpart functions it finds, then klk's `final xpart [..]`. Where klc's next
 /// runs aren't known (own.rs's run pends; a cross or a flow klk doesn't
 /// know, R2), a `runs-pending G by F<root>` line ends them. `pre_err`: an
@@ -1012,9 +1013,9 @@ fn classes_start(p: *Program) -> Classes {
 /// held results' greatest fixpoint. Every candidate starts at (held copy,
 /// ⊤); each is run (`class_run`) under the current values, callees first
 /// (a depth-first post-order of the candidates' call graph), and one whose
-/// class moved has its callers run again, until nothing changes. (klc's
-/// callers' order is a `HashMap`'s; klk's is ascending: the fixpoint is
-/// the same.)
+/// class moved has its callers run again, until nothing changes, in
+/// ascending order: klc's since KF8 (its `callees` a `BTreeMap`, plan §56),
+/// so the reruns' order is klc's too.
 pub fn held_classes(bd: *Bd) -> Classes {
     var cls = classes_start(&bd.p);
     let n = cls.cands.len;
