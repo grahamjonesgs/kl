@@ -1,0 +1,24 @@
+// The sh5d-m integration review's MAJOR 1 (SELF_HOSTING_PLAN §53.6), probe p5:
+// an xpart function and a function that flows only after a flow pass, both as
+// function values: R3's and F6's gates, each once, in klc's order (the mutant
+// M13, no flow passes where an xpart function is, drops F6's).
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+struct H<'a> { a: str, n: i64 }
+fn a(s: *S) { s.r1 = s.r2; }
+fn st<'b>(p: *H<'b>, x: str<'b>) { p.a = x; }
+fn relay<'b>(p: *H<'b>, x: str<'b>) { st(p, x); }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { r1: &v1, r2: &v2 };
+    let x = format("xx");
+    var h = H { a: "", n: 0 };
+    let k = relay;
+    let g = a;
+    k(&h, x[..]);
+    g(&s);
+    print(s.r1[0], h.a, "\n");
+}
+
+// error: `relay` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly
+// error: `a` can't be a function value: it stores into one of its parameter's parts from another, which a function type can't say; call it directly

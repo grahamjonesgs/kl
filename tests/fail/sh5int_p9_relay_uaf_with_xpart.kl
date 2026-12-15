@@ -1,0 +1,22 @@
+// The sh5d-m integration review's MAJOR 1 (SELF_HOSTING_PLAN §53.6), probe p9:
+// a refusal only a flow pass finds (`main` calls `relay`, which flows only
+// through `set`) in a program with an unrelated xpart function `a`: the flow
+// passes must run beside the xpart passes. The mutant M13 (sh5f2's old lt1x
+// guard, unpended) builds this use after free.
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn relay<'a>(p: *S<'a>, t: str<'a>) { p.set(t); }
+struct P<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+fn a(s: *P) { s.r1 = s.r2; }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var q = P { r1: &v1, r2: &v2 };
+    a(&q);
+    let x = format("one");
+    var s = S { f: x[..], n: 0 };
+    { let b = format("two"); relay(&s, b[..]); }
+    print(s.f, q.r1[0], "\n");
+}
+
+// error: `b` is dropped here, at the end of its block, while a view of it is in use

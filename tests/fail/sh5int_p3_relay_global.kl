@@ -1,0 +1,16 @@
+// The sh5d-m integration review's NIT 2 (SELF_HOSTING_PLAN §53.6), probe p3:
+// a function that flows only after a flow pass (`relay`, through `set`) as a
+// global's value: F6's global-value gate (the mutant M4, the gates without the
+// flowing set, builds it).
+struct S<'a> { f: str, n: i64 }
+impl S { fn set(var self, t: str<'a>) { self.f = t; } }
+fn relay<'a>(p: *S<'a>, t: str<'a>) { p.set(t); }
+var G: fn(*S, str) = relay;
+fn main() {
+    let a = format("one");
+    var s = S { f: a[..], n: 0 };
+    { let b = format("two"); G(&s, b[..]); }
+    print(s.f, "\n");
+}
+
+// error: `relay` can't be a global's or a constant's value: it stores views into what its parameter points to, which a function type can't say; call it directly

@@ -1,0 +1,19 @@
+// The sh5d-m integration review's MINOR 1 (SELF_HOSTING_PLAN §53.6), probe p2:
+// a function both xpart and flowing as a function value in a body: R3's gate,
+// then F6's, at one span, in that order (the mutant M6 swaps them).
+struct S<'a> { r1: *const [dyn]i64, r2: *const [dyn]i64 }
+struct H<'a> { a: str, n: i64 }
+fn both<'b>(s: *S, p: *H<'b>, x: str<'b>) { s.r1 = s.r2; p.a = x; }
+fn main() {
+    var v1: [dyn]i64 = []; v1.push(1);
+    var v2: [dyn]i64 = []; v2.push(2);
+    var s = S { r1: &v1, r2: &v2 };
+    let x = format("xx");
+    var h = H { a: "", n: 0 };
+    let g = both;
+    g(&s, &h, x[..]);
+    print(s.r1[0], h.a, "\n");
+}
+
+// error: `both` can't be a function value: it stores into one of its parameter's parts from another, which a function type can't say; call it directly
+// error: `both` can't be a function value: it stores views into what its parameter points to, which a function type can't say; call it directly
