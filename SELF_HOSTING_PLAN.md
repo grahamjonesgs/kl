@@ -6562,3 +6562,39 @@ pass 2 (a `cross` store, or a pending graph with a `HeldWrite`).
   at B pends lt1p and, under `--trust`, its instance check refuses with another message. The
   6 sh5c `builds` entries for v17 and v23 are gone too. tests/fail/sh5d_xpart_chain_fn_value.kl
   is new.
+- **Gates** (sh5d-m after both merges, klc rebuilt with KF7, klk built from it; the forms with
+  `--klc`, whole corpus under the lock):
+  - Own form without `--given`: 43,168 jobs, exit 0, 0 differ, 0 failures, with no lt1/lt1x
+    pend. fn-diags equal 2,526,724, pending lt1p 2,518 / lt2w 638 / lt2x 201 (sh5c: lt1 118,121,
+    lt1x 687). Classes equal 47,078; final xpart equal 37,559.
+  - Verdict `--write-floors`, then a confirming run with exit 0. Refused by both 20,217 → 24,313;
+    the ratchet's front-end pending entries 6,600 → 916. Diag pending in items lt1p 370, lt2w 255,
+    lt2x 139; the pass pends whole on lt1p in 151 jobs.
+  - Views: exit 0, everything equal.
+  - Mono (`--probes 1`): 42,039 jobs, ok 17,405, differ 0, UNSOUND 0. The instance check pends
+    lt1p 49, lt2x 2.
+  - Fail: 4,696 jobs, wrong 0, 0 new.
+  - Build `--exe --bparts --every 16`: IR differ 0, executables differ 0.
+  - Test 52 the same. Keepgoing 0 wrong. Fixedpoint-selftest 0 wrong. Chunks holds.
+  - `fixedpoint.sh --quick --dumps` holds: peak 109,844 / 109,660 KiB (ceiling 120,832); dumps
+    B/C/D identical.
+  - `klc test klk/main.kl`: 27 passed.
+  - The oracle `--coverage-exit`: exit 0, every form 0 differ.
+- **Mutants** (27 of the port, 5 of the instance driver), judged by the own form `--every 4/8`,
+  the verdict form `--every 10`, the whole-corpus own form (D02, D06), `SH5_KEYS` lists of the
+  jobs with the event concerned (Merge 599, Static 22, ParamPart 5,120) and probes.
+  - **Killed, 17:** D01, D03, D04, D05, D07, D09, D13, D14, D15, D16, D18, D19, D20, D21, D24
+    and D27 by the forms (UNSOUND, differ, or a crash). D25 (`xpart_what`'s chain) by the new
+    tests/fail probe.
+  - **Not killed, about equivalent today:**
+    - D22, D23 and D26 (R2's unknown cross not pended): a graph with an unknown cross has a
+      `Flow` too, so the borrow pass and the runs pend whole on lt1p anyway. They become
+      killable when SH5f builds lt1p.
+    - I01–I05 (the instance driver's xpart): see above.
+  - **Not killed, no job reaches the difference:**
+    - D02, D06 (`seed`'s empty entries; a narrowed part's own entries).
+    - D08 (`reseed`'s other loans).
+    - D10, D11 (the merge's Λ closure and `above`).
+    - D12 (`static_placeholder`'s child).
+    - D17 (`ParamPart`'s writability).
+    Probes tried for D12, D10/D11 and D22/D23 didn't separate them.
