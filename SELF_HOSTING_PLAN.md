@@ -6122,3 +6122,23 @@ klk/main.kl) and the `view_items` pass.
   notes, LT3b's tuple error); wrong 0.
 - **Peak ratchet:** s2 105,752 KiB (x86_64-linux), 106,700 KiB (klausscpu-linux), ceiling
   112,640.
+- **Forms over the whole corpus** (43,146 jobs): the own form (`--given runs`): fn-diags
+  equal 2,406,607, own-diags equal 2,515,560; classes equal 12,492 (both the replay's and klk's
+  own worklist's), pending lt1 34,568 (R2: most are LT1b-2's two-lifetime structs and their
+  readers); fn-diags pending lt1 118,121, lt1p 2,377, lt1x 687, lt2w 632, lt2x 198; no vb;
+  0 differ, 0 UNSOUND, 0 failures. Verdict: diag equal 53,429, text-differ 1 (z50, known);
+  refused by both 9,709 → 20,210; the front end's vb pends (40,775) gone, 5,319 now lt1's;
+  0 UNSOUND. Views: all equal.
+- **Mutants** (V01–V23, own `--every 4` and verdict `--every 10`): 17 killed by the gates, V01
+  by the new probe tests/run/viewstructs_sh5c_literal_class.kl. Survivors, judged equivalent in
+  reachable programs: V06 (`store_back` without the loans' subset test: a value with an exact
+  origin at the part carries only `via`'s loans), V12 (`ret_class`'s origin read without the
+  held vid: a returned view's origin is the held value's or none), V16 (no trait-impl edges
+  among the candidates: a graph reads a class only for a direct call, so the edges only order
+  the worklist), V17 and V23 (an unknown class read as ⊤: every reader of an lt1-pending
+  candidate seen has lt1 events of its own, so it pends anyway).
+- **The SH5b-2 review's MINOR 1:** its mutants K05, K06, K10 and K22, applied to sh5c, survive
+  the sampled forms but each dies at the fail gate by a new tests/fail probe
+  (sh5c_k05_made_common_facts, sh5c_k06_inexact_part_facts, sh5c_k10_leaf_fact_held_before,
+  sh5c_k22_closure_readonly_pair: klk's stderr differs from klc's under the mutant). NIT 1
+  (§46's T15 reason) is corrected; NIT 2 (linear scans) left for later.
