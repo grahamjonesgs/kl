@@ -6353,6 +6353,7 @@ f8walk sh5-lt1p` (where the front end left the program incomplete).
 | `stages.py build --exe --bparts --every 16`, test, keepgoing, fpself, chunks | IR 222 identical; exe 218 identical; test 52, keepgoing 7, fpself 6: 0 wrong |
 | `klc test klk/main.kl` | 25 passed |
 | `fixedpoint.sh --quick --dumps` | holds, dumps B/C/D identical; peak 108,012 KiB (x86_64-linux), 107,796 (klausscpu-linux); ceiling 112,640 |
+| `oracle.sh --coverage-exit` (lock) | 25 passed; tokens 8,419, ast 22,683, modules/merged 5,701, sigs/hir 9,223 inputs: 0 differ; message sites: 0 missing; exit 0 |
 
 Mutants (25): killed by the forms 20 (C01–C04, F01–F04, F06–F09, F11–F16, F18, F19:
 UNSOUND or a differ), by tests/fail probes R11 (sh5f2_r11) and F17 (sh5f2_f17), 22 in all (C02, C04 also by probes).
