@@ -65,7 +65,7 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         own (own.rs's or borrow.rs's, SH5), only klk's run and its inputs
         lines are checked; where B had errors, klk's dump (hook C not
         reached) must equal klc's.
-    stages.py mono --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [FILE...]
+    stages.py mono --klk K [--klc K] [--every N] [--seeds S,S] [--keep DIR] [--guide DIR] [--probes N] [FILE...]
         SH3c's oracle: for each program and target whose hook C is reached,
         `klk stage mono --from-dump C` (instances, `reached`, symbols, the
         post-mono checks) against klc's raw dump at D, whole, unscrambled
@@ -75,7 +75,12 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         `pending program R` line fails (SH4b2's `sh4b-dyn`, compared by key,
         was the last; nothing pends in mono since). Where klc stops on a
         later step's error, klk's diagnostics must equal klc's mono ones.
-        LT2u's records (SH5's `check_instances`) are masked.
+        Since SH5h-1 nothing is masked (SELF_HOSTING_PLAN §47.3): klc's
+        `--sh5` dumps give each diagnostic's pass; where klk pends the
+        instance check (`pending-item`/`pending-pass ... sh5-G`, G a group
+        not built) its diagnostics there must be among klc's, and a klc
+        error klk neither gives nor pends is UNSOUND (exit 4). --probes N
+        adds every Nth of SH5's probe corpus.
     stages.py fail --klk K [--klc K] [--jobs N] [--baseline F] [--write-baseline] [FILE...]
         The refusal gate (the SH4b4/5 built review's MAJOR 1): tests/fail,
         each file at its own targets (its `// targets:` line, default all
@@ -1318,48 +1323,114 @@ def entry_msg(e):
     return (m.group(1), m.group(2)) if m else ('?', e)
 
 
-def mask_sh5(text, ids):
-    """LT2u's records in a D dump (SH5's): `own_instances`, `inst_regions`'
-    count, `admitted`, `last_call_id`, and the call ids of the instances
-    `check_instances` renumbered (`ids`)."""
-    out = []
-    cur = None
-    for ln in text.split('\n'):
-        m = re.match(r'fn (\d+) ', ln)
-        if m:
-            cur = int(m.group(1))
-        elif ln[:1].isalpha():
-            cur = None
-        if ln.startswith('own_instances ') or ln.startswith('admitted ') or ln.startswith('last_call_id '):
-            ln = ln.split(' ')[0] + ' #'
-        elif cur in ids:
-            ln = re.sub(r' c\d+\b', ' c#', ln)
-        out.append(ln)
-    return '\n'.join(out)
+# mono.rs's passes after `instantiate` that `klk stage mono` runs (SH5h-1,
+# SELF_HOSTING_PLAN §47), in klc's order; klk prints each one's range of
+# its list (`mono-pass NAME FROM TO`), as klc's `--sh5` dump does.
+MONO_PASSES = ['recursive_views_inst', 'backstop', 'unaccounted', 'check_instances', 'mixed_inst']
+MONO_RANGE = re.compile(r'^mono-pass (\S+) (\d+) (\d+)$')
+# The instance check's pends (§47.2): an instance, or the pass from where it
+# stopped, on an SH5 group.
+MONO_SH5_PEND = re.compile(r'^pending-(item F\d+|pass check_instances) sh5-(\S+)$')
+
+
+MONO_FN = re.compile(r'^fn (\d+) "[^"]*" .* span (\d+)-(\d+) end (\d+)-(\d+) ', re.M)
+
+
+def mono_fn_spans(d):
+    """Each function's span in a raw dump (`fn ID ... span LO-HI end
+    LO-HI`), its body's end included: {id: (lo, hi)}."""
+    return {int(m[0]): (int(m[1]), max(int(m[2]), int(m[4]))) for m in MONO_FN.findall(d)}
+
+
+def is_subseq(xs, ys):
+    """Is `xs` a subsequence of `ys`?"""
+    it = iter(ys)
+    return all(any(x == y for y in it) for x in xs)
+
+
+# `unaccounted`'s refusal, which no program reaches (the backstop's default
+# behind J, V-a, J-b, LT-S, LT2 and LT2u's routes, plan §38.37.16): pinned
+# on a doctored C dump, tests/run/lt2_g09_any_ref_closure.kl's with J's
+# verdicts emptied, so that no route takes `any`'s closure (the SH5h-1 built
+# review's MINOR 3). klc's text (mono.rs `unaccounted`), as klk prints it.
+ROUTES_PROG = 'tests/run/lt2_g09_any_ref_closure.kl'
+ROUTES_WANT = '''diag 382 403 error not yet: `Iterator<iter.IntoIter<i64>>.any<*const:{closure@lt2_g09_any_ref_closure.kl:8:13}>` would get a plain view (`F = *const {closure@lt2_g09_any_ref_closure.kl:8:13}`) by a route klc doesn't check
+  note - - an instance given a plain view must be checked as concrete code, or be in klc's audited set (plan §38.37.16)
+  note 382 403 `iter.IntoIter<i64>.any<*const {closure@lt2_g09_any_ref_closure.kl:8:13}>` is made here, in `main`
+mono-pass recursive_views_inst 0 0
+mono-pass backstop 0 0
+mono-pass unaccounted 0 1
+mono-pass check_instances 1 1
+mono-pass mixed_inst 1 1
+'''
+
+
+def routes_refuse(a, tmp):
+    """Does `klk stage mono` refuse in `unaccounted`, with klc's text, where
+    no route accounts for a plain view (ROUTES_PROG's C dump without J's
+    verdicts)? Prints and returns False if not."""
+    import sh5
+    p = os.path.join(REPO, ROUTES_PROG)
+    rc, cd, err, _ = sh5.run_dump(a.klc, p, ['--target', 'x86_64-linux'], 'C')
+    if rc != 0:
+        print(f'routes: klc dumps {ROUTES_PROG} at C with exit {rc}: {err[-200:]}')
+        return False
+    doc = re.sub(rb'^verdicts (call_only|result_only) \[.*\]$', rb'verdicts \1 []', cd, flags=re.M)
+    if doc == cd:
+        print(f'routes: {ROUTES_PROG}\'s C dump has no J verdicts to empty')
+        return False
+    f = os.path.join(tmp, 'routes.C')
+    open(f, 'wb').write(doc)
+    r = subprocess.run([a.klk, 'stage', 'mono', '--from-dump', f, '--src-dir', os.path.dirname(p), '--libdir', os.path.join(REPO, 'lib')],
+                       capture_output=True, timeout=300, preexec_fn=limit)
+    got = r.stderr.decode(errors='replace')
+    if r.returncode != 0 or got != ROUTES_WANT:
+        print(f'routes: klk stage mono on {ROUTES_PROG} without J\'s verdicts (exit {r.returncode}) doesn\'t refuse in unaccounted as klc would: ' + str(first_diff(ROUTES_WANT.encode(), got.encode())))
+        return False
+    print('routes: klk refuses an instance no route accounts for in unaccounted, as klc')
+    return True
 
 
 def mono(a):
+    import sh5
     # (Files at their targets, as `build`'s: a bare-metal-only probe too.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
     jobs = jobs[::a.every]
+    # (SH5h-1: the probe corpus too, every Nth, without the seeds.)
+    probes = set()
+    if a.probes and not a.files:
+        for _, pp, po in sh5.probe_jobs(a.probes):
+            probes.add(len(jobs))
+            jobs.append((pp, po))
     seeds = [None] + [int(x) for x in a.seeds.split(',') if x]
+
+    def unbuilt(g):
+        return g in sh5.GROUPS and sh5.STEPS.index(sh5.GROUPS[g]) > sh5.STEPS.index(sh5.BUILT)
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-mono-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
+    if not routes_refuse(a, tmp):
+        return 2
 
     def one(k):
         p, o = jobs[k]
         facts = collections.Counter()
-        rc, cd, _ = dump(a.klc, p, o, 'C')
+        # (With `--sh5`: the records at B the instance check reads, and
+        # klk's D keeps the section in its tail, left out below. SH5h-1.)
+        rc, cd, _, _ = sh5.run_dump(a.klc, p, o, 'C')
         if rc != 0:
             return k, 'not reached', facts, []
-        rd, dd, _ = dump(a.klc, p, o, 'D')
+        # (klc's D dump with `--sh5` for its pass ranges, the section left
+        # out of the comparison: SH5h-1.)
+        rd, dd, _, _ = sh5.run_dump(a.klc, p, o, 'D')
+        sec = sh5.Sh5(dd)
+        dd = sh5.strip_sh5(dd)
         ct, dt = cd.decode(errors='replace'), dd.decode(errors='replace')
         f = os.path.join(tmp, f'{k}.C')
         open(f, 'wb').write(cd)
-        errs, outs, errouts = [], set(), set()
-        for s in seeds:
+        errs, outs, errouts, unsound = [], set(), set(), []
+        for s in (seeds if k not in probes else [None]):
             cmd = [a.klk, 'stage', 'mono', '--from-dump', f, '--src-dir', os.path.dirname(p),
                    '--libdir', os.path.join(REPO, 'lib')] + ([] if s is None else ['--scramble', str(s)])
             try:
@@ -1377,13 +1448,18 @@ def mono(a):
             errouts.add(re.sub(rb'^leak check: 0 allocations outstanding .*$', b'leak check', r.stderr, flags=re.M))
             if s is not None:
                 continue
-            pend, dl = None, []
+            pend, dl, sh5p, kr = None, [], [], {}
             for ln in et.split('\n'):
                 if not ln:
                     continue
                 m = MONO_PENDING.match(ln)
                 if m:
                     pend = m.group(1)
+                elif MONO_SH5_PEND.match(ln):
+                    sh5p.append(MONO_SH5_PEND.match(ln).groups())
+                elif MONO_RANGE.match(ln):
+                    m = MONO_RANGE.match(ln)
+                    kr[m.group(1)] = (int(m.group(2)), int(m.group(3)))
                 elif MONO_PENDING_FN.match(ln):
                     errs.append(f'{ln[:200]}: nothing pends in mono since SH4b6')
                 elif ln.startswith('leak check: 0 allocations outstanding'):
@@ -1393,12 +1469,82 @@ def mono(a):
                 else:
                     errs.append(f'stray stderr line {ln[:200]}')
             mine = diag_entries(dl)
-            # klc's diagnostics after hook C (to hook D, or to the end).
+            # klc's diagnostics after hook C (to hook D, or to the end),
+            # each with its pass (its `--sh5` ranges): mono.rs's, `mono` and
+            # the LT2 and LT2u passes, and those of `late` that mono.kl runs
+            # too, are klk's to give (SH5h-1: nothing is masked).
             n_c = int(re.search(r'^at-hook diagnostics (\d+)$', ct, re.M).group(1))
             allk = dump_diags(dt)
             m = re.search(r'^at-hook diagnostics (\d+)$', dt, re.M) if rd == 0 else None
             ref = allk[n_c:int(m.group(1))] if m else allk[n_c:]
-            later = [x for x in ref if entry_msg(x)[0] == 'error' and not mono_msg(x)]
+            labs = [sec.pass_of(n_c + i) for i in range(len(ref))]
+            for i, lb in enumerate(labs):
+                if lb not in ['mono', 'late'] + MONO_PASSES:
+                    errs.append(f'klc diagnostic {n_c + i} in pass {lb}, not mono\'s')
+            later = [x for x, lb in zip(ref, labs) if lb == 'late' and entry_msg(x)[0] == 'error' and not mono_msg(x)]
+            for g in sorted(set(g for _, g in sh5p)):
+                if not unbuilt(g):
+                    errs.append(f'pending sh5-{g}, whose step {sh5.GROUPS.get(g, "?")} is built (the ratchet)')
+                facts['pending sh5-' + g] += 1
+            if len(kr) != len(MONO_PASSES):
+                errs.append(f'klk prints {len(kr)} of mono\'s {len(MONO_PASSES)} pass ranges')
+            # klc's ranges, as klk's indexes (from hook C): klk's must be
+            # the same, but where klk pends the instance check (then those
+            # before it, and its start). (The review's NIT 2.)
+            cr = {lab: (fr - n_c, (to if to is not None else n_c + len(ref)) - n_c) for lab, fr, to in sec.passes if lab in MONO_PASSES}
+            for name in MONO_PASSES:
+                if name not in kr or name not in cr:
+                    continue
+                if not sh5p or MONO_PASSES.index(name) < MONO_PASSES.index('check_instances'):
+                    if kr[name] != cr[name]:
+                        errs.append(f'pass {name}: klc\'s range {cr[name]}, klk\'s {kr[name]}')
+                elif name == 'check_instances' and kr[name][0] != cr[name][0]:
+                    errs.append(f'pass {name} starts at {kr[name][0]} in klk, {cr[name][0]} in klc')
+            if sh5p:
+                # (The instance check pended: klk's diagnostics before it
+                # are klc's; its own a subsequence of klc's in that pass.
+                # Each klc error klk lacks there must be one it pends: never
+                # one of lt2u.rs's own (`Shapes`, LD636, `set_call`), since
+                # klk pends only after they found nothing (the SH5h-1 built
+                # review's MAJOR 1); one of own.rs's only in an instance klk
+                # pended (`pending-item`); one of borrow.rs's in such an
+                # instance, or where the pass pended whole (`pending-pass`):
+                # its MINOR 1. Where klc's range has an error klc stopped
+                # there; else both went on, and all is compared.)
+                kci = kr.get('check_instances', (0, 0))
+                before = [x for x, lb in zip(ref, labs) if lb in ('mono',) + tuple(MONO_PASSES[:3])]
+                kidx = [i for i, lb in enumerate(labs) if lb == 'check_instances']
+                kref = [ref[i] for i in kidx]
+                kmine = mine[kci[0]:kci[1]]
+                if mine[:kci[0]] != before:
+                    errs.append(f'diagnostics before check_instances: klc {before[:2]} klk {mine[:kci[0]][:2]}')
+                if not is_subseq(kmine, kref):
+                    errs.append(f'check_instances (pending): klk {kmine[:2]} not in klc\'s {kref[:2]}')
+                whole = any(w.startswith('pass ') for w, _ in sh5p)
+                spans = mono_fn_spans(r.stdout.decode(errors='replace'))
+                pended = [spans[int(w[6:])] for w, _ in sh5p if w.startswith('item F') and int(w[6:]) in spans]
+                fmap = sites_tables()[0]
+                for i in kidx:
+                    x = ref[i]
+                    if entry_msg(x)[0] != 'error' or x in kmine:
+                        continue
+                    site = sec.sites.get(n_c + i)
+                    fn = sh5.site_fn(fmap, site) if site else '?'
+                    lo = int(x.split(' ')[1]) if x.split(' ')[1].isdigit() else -1
+                    inside = any(a <= lo <= b for a, b in pended)
+                    if fn == 'lt2u.rs:check_instances' or fn == '?':
+                        why = 'klk pends only after lt2u.rs\'s own refusals found nothing'
+                    elif fn.startswith('own.rs:') and not inside:
+                        why = 'own.rs\'s, in no instance klk pended'
+                    elif not inside and not whole:
+                        why = 'in no instance klk pended, and the pass didn\'t pend whole'
+                    else:
+                        continue
+                    unsound.append(f'klc\'s check_instances error at {fn} ({why}) is missing in klk\'s: {x[:150]!r}')
+                if any(entry_msg(x)[0] == 'error' for x in kref):
+                    facts['check_instances pending, klc refuses there' + (', klk too' if kmine else '')] += 1
+                    continue
+                facts['check_instances pending, klc accepts there'] += 1
             if later:
                 # (A later step's refusal: klk's own messages are the
                 # SH3c ones klc pushed before it, and nothing more is
@@ -1414,40 +1560,41 @@ def mono(a):
                     facts['pending ' + pend] += 1
                 continue
             if mine != ref:
+                lack = [x for x in ref if entry_msg(x)[0] == 'error' and x not in mine]
+                if lack and not sh5p:
+                    unsound.append(f'klc\'s error {lack[0][:160]!r} is missing in klk\'s')
                 errs.append(f'diagnostics: klc {ref[:2]} klk {mine[:2]}')
             elif ref:
                 facts['diagnostics equal (some)'] += 1
+                for lb in sorted(set(labs)):
+                    facts[f'diagnostics equal, in {lb}'] += 1
             if pend:
                 # (Nothing pends in mono since SH4b2; SH4b6 made it fail
                 # closed. `sh2d-expansion` is `klk build`'s cap only.)
                 errs.append(f'pending program {pend}: nothing pends in mono since SH4b6')
                 facts['pending ' + pend] += 1
                 continue
-            mt = r.stdout.decode(errors='replace')
-            mo = re.search(r'^own_instances \[(.*?)\]', dt, re.M)
-            ids = {int(x) for x in mo.group(1).split(', ') if x} if mo else set()
-            if ids:
-                dt2, mt2 = mask_sh5(dt, ids), mask_sh5(mt, ids)
-                facts['LT2u records masked (SH5)'] += 1
-            else:
-                dt2, mt2 = dt, mt
-            if dt2 == mt2:
+            mt = sh5.strip_sh5(r.stdout).decode(errors='replace')
+            if re.search(r'^own_instances \[\d', dt, re.M):
+                facts['own_instances compared (LT2u)'] += 1
+            if dt == mt:
                 facts['D equal' if rd == 0 else 'D not reached, equal'] += 1
             else:
-                errs.append('D differs: ' + str(first_diff(dt2.encode(), mt2.encode())))
+                errs.append('D differs: ' + str(first_diff(dt.encode(), mt.encode())))
         if len(outs) > 1 or len(errouts) > 1:
             errs.append('the seeds print different dumps')
         if errs and a.keep:
             open(f[:-2] + '.D', 'wb').write(dd)
         else:
             os.unlink(f)
-        return k, ('differs' if errs else 'ok'), facts, errs
+        return k, ('differs' if errs or unsound else 'ok'), facts, errs + ['UNSOUND ' + u for u in unsound]
 
-    tally, facts, bad = collections.Counter(), collections.Counter(), []
+    tally, facts, bad, n_unsound = collections.Counter(), collections.Counter(), [], 0
     with cf.ThreadPoolExecutor(a.jobs) as ex:
         for k, what, fa, errs in ex.map(one, range(len(jobs))):
             tally[what] += 1
             facts.update(fa)
+            n_unsound += sum(1 for e in errs if e.startswith('UNSOUND '))
             if errs:
                 bad.append((jobs[k], errs))
     if not a.keep:
@@ -1455,7 +1602,7 @@ def mono(a):
             os.rmdir(tmp)
         except OSError:
             pass
-    print(f'{len(jobs)} programs x targets, seeds {seeds}: ok {tally["ok"]}, differ {tally["differs"]}, C not reached {tally["not reached"]}')
+    print(f'{len(jobs)} programs x targets ({len(probes)} probes, without seeds), seeds {seeds}: ok {tally["ok"]}, differ {tally["differs"]}, C not reached {tally["not reached"]}, UNSOUND {n_unsound}')
     print('  ' + ', '.join(f'{k} {v}' for k, v in sorted(facts.items())))
     n = 0
     for (p, o), errs in bad:
@@ -1465,7 +1612,7 @@ def mono(a):
         n += 1
         if n >= a.max_show:
             break
-    return 1 if bad else 0
+    return 4 if n_unsound else (1 if bad else 0)
 
 
 # ---- the IR ------------------------------------------------------------------
@@ -2337,7 +2484,7 @@ def builds_covered(a, p, o):
             site = sec.sites.get(k)
             fmap, table = sites_tables()
             sg = table.get(sh5.site_key(fmap, site, msg), 'no-site') if site else 'no-site'
-        if ps in sh5.KLK_BUILD_PASSES and ps not in sh5.SH5A2_PASSES:
+        if ps in sh5.KLK_BUILD_PASSES and ps not in sh5.BUILD_PER_DIAG:
             return f'klk builds a program klc refuses in {ps}, a pass klk build runs ({sh5.KLK_BUILD_PASSES[ps]}): {msg[:150]}'
         if ps in sh5.KLK_BUILD_GROUP_PASSES and sg in sh5.KLK_BUILD_GROUPS and sh5.KLK_BUILD_GROUPS[sg] not in sh5.KLK_BUILD_PER_DIAG:
             return f'klk builds a program klc refuses at a site of group {sg}, which klk build ports ({sh5.KLK_BUILD_GROUPS[sg]}): {msg[:150]}'
@@ -2492,6 +2639,7 @@ def main():
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('--probes', type=int, default=0, metavar='N', help="also every Nth of SH5's probe corpus (sh5.py snapshot), without the seeds")
     s.add_argument('files', nargs='*')
     s = sub.add_parser('build')
     s.add_argument('--exe', action='store_true', help="also the executables, byte for byte, where the IR is identical")

@@ -1,0 +1,25 @@
+// SH5h-1 (SELF_HOSTING_PLAN §47): lt2u.rs `check_instances` runs borrow.rs
+// on the instances only where own.rs found no error in any of them. Here
+// put<str>'s own.rs error is told, and f<str>'s builder error isn't.
+// (The built review's probe m06c. While §47.4's decision 2 stands it pins
+// nothing in klk: own.rs's refusal is a store, whose HeldWrite/Flow makes
+// klk pend the borrow part program-wide, so a klk that went on would print
+// nothing more. It is the test for when lt1x and lt1p are built.)
+fn first<T: Copy>(xs: *const [dyn]T) -> T { xs[0] }
+fn f<T: Copy>(mk: T) -> i64 {
+    var v: [dyn]T = [];
+    v.push(mk);
+    let a = first(&v);
+    drop(v);
+    let b = a;
+    3
+}
+fn put<T>(v: *[dyn]T, x: T) { v.push(x); }
+fn main() {
+    var ws: [dyn]str = [];
+    put(&ws, "lit");
+    print(ws[0], f("x"), "\n");
+}
+
+// error: can't store this str in a [dyn]str array: it views `x`, a parameter's text, which may not live as long
+// no-error: may hold views

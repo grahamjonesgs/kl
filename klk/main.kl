@@ -18,6 +18,7 @@ use graph;
 use cfgdump;
 use ownstage;
 use mono;
+use instreg;
 use lexer;
 use dump;
 use ast;
@@ -520,14 +521,24 @@ fn stage(args: []const str) {
     }
     if s == "mono" {
         var d2 = d;
-        let r = mono.run(take(&d2.prog), d2.test);
+        // (SH5h-1: from a dump with klc's `--sh5` section, the records the
+        // instances' graphs and `unaccounted` read: `lt_leaves`,
+        // `t_outlives`, the verdicts. The admitted `Own` calls' regions,
+        // which the dump counts but doesn't hold, made again.)
+        hirio.sh5_records(&d2);
+        let nreg = instreg.fill_call_regions(&d2.prog);
+        var e: String = [];
+        if nreg != d2.inst_regions {
+            append(&e, "klk: fill_call_regions made ", nreg, " regions, the dump counts ", d2.inst_regions, "\n");
+        }
+        let r = mono.run(take(&d2.prog), d2.test, false);
         d2.prog = r.prog;
+        d2.inst_regions = d2.inst_regions + r.regions;
         d2.at = format("D");
         d2.reached = r.reached;
         d2.at_diags = d2.at_diags + r.diags.list.len;
         // klk's own diagnostics after hook C, as the dump lists them, then
         // a later step's feature met.
-        var e: String = [];
         for x in r.diags.list.iter() {
             append(&e, "diag ", x.span.lo, " ", x.span.hi, " ");
             if x.warning {
@@ -554,6 +565,9 @@ fn stage(args: []const str) {
         if r.pending.len > 0 {
             append(&e, "pending program ", r.pending, "\n");
         }
+        // (The instance check's pends, SH5h-1: `pending-item F<id> sh5-G`,
+        // `pending-pass check_instances sh5-G`.)
+        append(&e, r.sh5);
         // (`proj-count`: the parameters klc's projection index has seen,
         // caught up when mono asked it.)
         if d2.prog.tys.proj_seen > d2.proj_count {

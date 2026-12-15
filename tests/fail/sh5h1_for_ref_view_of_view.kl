@@ -1,0 +1,7 @@
+// SH5h-1 built review (MINOR 5, probe a04): Shapes' `for` over a view of elements
+// that hold views (ForEachRef), in an instance given a plain view.
+fn f<T>(v: *const [dyn]T) -> i64 { var n = 0; for x in v { n += 1; } n }
+fn main() { let s = format("hello"); var v: [dyn](str, i64) = []; v.push((s[..], 1)); print(f(&v), "\n"); }
+
+// error: `for` would view each element, and an element of `*const [dyn](str, i64)` holds views: a view of it is a view of a view
+// error: what a pointer points to can't be a view ((str, i64))

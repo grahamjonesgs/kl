@@ -43,6 +43,9 @@ use os;
 use check;
 use viewparams;
 use dynobj;
+use recviews;
+use instreg;
+use instcheck;
 
 let MAX_DEPTH: i64 = 32;
 let MAX_NAME: i64 = 1024;
@@ -67,6 +70,15 @@ struct PNode {
 struct MadeBy {
     at: i64,
     span: Span,
+}
+
+/// An instance made or reached (milestone LT2, mono.rs `reach`): by
+/// function `by` (-1: a top-level variable's value), whether by an
+/// admitted call.
+struct Reach {
+    by: i64,
+    to: i64,
+    adm: bool,
 }
 
 /// `instantiate`'s state.
@@ -100,6 +112,18 @@ struct Mono {
     /// to its vtable; the slots called per dyn type.
     dyn_index: collections.HashMap<IdPair, i64>,
     dyn_called: [dyn]Called,
+    /// Each instance made or reached (milestone LT2; SH5h-1).
+    reach: [dyn]Reach,
+    /// The node `calls_in` is at is an admitted call.
+    cur_admitted: bool,
+    /// `inst_regions`' keys `check_instances` added.
+    regions: i64,
+    /// `klk stage mono`'s pends of the instance check (`pending-pass` and
+    /// `pending-item` lines), else empty.
+    sh5: String,
+    /// `klk build --trust`: klc accepted, so the instance check runs past
+    /// a pend (§47.2).
+    trust: bool,
 }
 
 fn vec_of(xs: []const i64) -> [dyn]i64 {
@@ -189,6 +213,11 @@ impl Mono {
             errs: [],
             dyn_index: collections.HashMap.new(),
             dyn_called: [],
+            reach: [],
+            cur_admitted: false,
+            regions: 0,
+            sh5: [],
+            trust: true,
         }
     }
 
@@ -1122,7 +1151,14 @@ impl Mono {
     }
 
     fn instance(var self, g: i64, targs: i64, at: i64, span: Span) -> Option<i64> {
-        self.instance_made(g, targs, at, span)
+        let r = self.instance_made(g, targs, at, span);
+        // (Every reach, made now or before: the admitted flag's edges,
+        // milestone LT2, LD244.)
+        if let Some(id) = r {
+            let by = if at >= 0 { at } else { -1 };
+            self.reach.push(Reach { by: by, to: id, adm: self.cur_admitted });
+        }
+        r
     }
 
     fn instance_made(var self, g: i64, targs: i64, at: i64, span: Span) -> Option<i64> {
@@ -3066,6 +3102,17 @@ impl Mono {
     fn visit(var self, e: i64, at: i64) {
         self.cur = at;
         let span = self.p.hir.exprs[e].span;
+        // (An admitted call, milestone LT2: what it makes or reaches is
+        // admitted.)
+        self.cur_admitted = match self.p.hir.exprs[e].kind {
+            ExprKind.Call(_, _, _, c) => self.p.admitted.call(c) || self.p.admitted.own_call(c),
+            ExprKind.DynCall(_, _, _, c) => self.p.admitted.call(c) || self.p.admitted.own_call(c),
+            ExprKind.FuncRef(g, ts) => {
+                let k = IdPair { a: g, b: ts };
+                self.p.admitted.own_values.len() > 0 && self.p.admitted.own_values.contains(&k)
+            }
+            _ => false,
+        };
         self.resolve_assoc_const(e);
         self.resolve_trait_call(e, at);
         match self.p.hir.exprs[e].kind {
@@ -3090,6 +3137,7 @@ impl Mono {
         self.helper_impls(e, at);
         // Trait objects: vtables and their slots.
         self.dyn_nodes(e, at);
+        self.cur_admitted = false;
     }
 
     fn calls_in(var self, order: []const i64, at: i64) {
@@ -3773,6 +3821,10 @@ pub struct MonoOut {
     reached: bool,
     diags: Diags,
     pending: String,
+    /// `inst_regions`' keys added (`check_instances`, SH5h-1).
+    regions: i64,
+    /// The instance check's pends (`klk stage mono`'s; SH5h-1).
+    sh5: String,
 }
 
 /// generic.rs `expansion`'s `may_grow` (`klk build`, at hook B): the
@@ -3802,9 +3854,466 @@ impl Mono {
     }
 }
 
-/// check.rs from hook C to hook D, without SH4b's and SH5's parts.
-pub fn run(p: Program, test: bool) -> MonoOut {
+impl Mono {
+    // ---- LT2's and LT2u's checks on the instances (mono.rs 168-222; SH5h-1) ----
+
+    /// mono.rs after the instances are made: `recursive_views` on the
+    /// types mono made, the admitted instances (LT2's, `admitted_instances`;
+    /// LT2u's, `lt2u_admitted`), `backstop`, `unaccounted`,
+    /// `check_instances` and the mixed rule, each after nothing refused.
+    fn lt2u_checks(var self, first: i64) {
+        var n0 = self.diags.list.len;
+        recviews.recursive_views_in(&self.p.tys, self.p.struct_spans[..], self.p.enum_spans[..], &self.diags);
+        self.range("recursive_views_inst", n0);
+        let flagged = self.admitted_instances();
+        let n_flagged = flagged.len();
+        var admitted = self.lt2u_admitted(flagged);
+        var own: [dyn]i64 = [];
+        for id in admitted.as_slice() {
+            if let Some(fi) = self.p.funcs[id].inst {
+                if !self.lib_template(fi.tm) && self.any_pva(fi.args) {
+                    own.push(id);
+                }
+            }
+        }
+        own.sort();
+        let lt2u = admitted.len() > n_flagged || self.p.admitted.own.len() > 0 || self.p.admitted.own_values.len() > 0;
+        n0 = self.diags.list.len;
+        if admitted.len() > 0 && !self.diags.has_errors() {
+            self.backstop(&admitted, lt2u);
+        }
+        self.range("backstop", n0);
+        n0 = self.diags.list.len;
+        if !self.diags.has_errors() {
+            self.unaccounted(&admitted, own[..]);
+        }
+        self.range("unaccounted", n0);
+        n0 = self.diags.list.len;
+        if own.len > 0 && !self.diags.has_errors() {
+            self.check_instances(own[..], first);
+        }
+        self.range("check_instances", n0);
+        // The mixed rule on the instances' types (milestone V-a, VA29).
+        n0 = self.diags.list.len;
+        self.mixed_in_instances(first);
+        self.range("mixed_inst", n0);
+    }
+
+    /// `klk stage mono`'s record of a pass's diagnostics, as klc's `--sh5`
+    /// ranges (`mono-pass NAME FROM TO`, indexes into mono's list).
+    fn range(var self, name: str, n0: i64) {
+        if !self.trust {
+            append(&self.sh5, "mono-pass ", name, " ", n0, " ", self.diags.list.len, "\n");
+        }
+    }
+
+    fn any_pva(var self, args: i64) -> bool {
+        for a in self.p.tys.elems(args) {
+            if self.p.tys.is_pva(a) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `reach`'s fixpoint: every instance a member of `set` made or
+    /// reached joins it.
+    fn reach_closure(self, set: *collections.HashSet<i64>) {
+        loop {
+            let n = set.len();
+            for r in self.reach.iter() {
+                if r.by >= 0 && set.contains(&r.by) {
+                    set.insert(r.to);
+                }
+            }
+            if set.len() == n {
+                return;
+            }
+        }
+    }
+
+    /// mono.rs `admitted_instances` (milestone LT2, LD244): those an
+    /// admitted call made or reached, and those an admitted instance made or
+    /// reached, to a fixpoint.
+    fn admitted_instances(self) -> collections.HashSet<i64> {
+        var set: collections.HashSet<i64> = collections.HashSet.new();
+        if !self.p.admitted.any() {
+            return set;
+        }
+        for r in self.reach.iter() {
+            if r.adm {
+                set.insert(r.to);
+            }
+        }
+        self.reach_closure(&set);
+        set
+    }
+
+    /// mono.rs `lt2u_admitted` (plan §38.37.16): `flagged` and the seeds
+    /// (every instance of a program's template given a read-only plain
+    /// view, every instance of klc's whose type arguments hold a type LT2u
+    /// marked), then all they reach. (The checked ones, `own_ids`, are the
+    /// program's templates' instances in it given a plain view.)
+    fn lt2u_admitted(var self, flagged: collections.HashSet<i64>) -> collections.HashSet<i64> {
+        var set = flagged;
+        let vs = self.insts.values();
+        for k in 0..vs.len {
+            let id = vs[k];
+            let Some(fi) = self.p.funcs[id].inst else { continue };
+            let lib = self.lib_template(fi.tm);
+            var seed = false;
+            for a in self.p.tys.elems(fi.args) {
+                if (!lib && self.p.tys.ro_pva(a)) || (lib && self.p.tys.holds_marked(a)) {
+                    seed = true;
+                }
+            }
+            if seed {
+                set.insert(id);
+            }
+        }
+        self.reach_closure(&set);
+        set
+    }
+
+    /// An instance's name in a message: its symbol's, else its template's.
+    fn inst_what(var self, id: i64, g: i64) -> String {
+        match self.p.funcs[id].sym {
+            Some(s) => s.shown.clone(),
+            None => hir.shown_msg(self.p.funcs[g].name[..]),
+        }
+    }
+
+    /// Where instance `id` was made (its maker's call), else its own span.
+    fn made_at(self, id: i64) -> Span {
+        match self.made_by.get(&id) {
+            Some(mb) => mb.span,
+            None => self.p.funcs[id].span,
+        }
+    }
+
+    /// mono.rs `backstop` (milestone LT2, LD226, LD244): an admitted
+    /// instance of klc's with a plain view type argument for a parameter
+    /// its template doesn't admit (or, writable, fails LT2w's tier) is
+    /// refused; the first only.
+    fn backstop(var self, admitted: *const collections.HashSet<i64>, lt2u: bool) {
+        var ids: [dyn]i64 = [];
+        for x in admitted.as_slice() {
+            ids.push(x);
+        }
+        ids.sort();
+        for id in ids.iter() {
+            let id = *id;
+            let Some(fi) = self.p.funcs[id].inst else { continue };
+            let g = fi.tm;
+            let ident = instcheck.identity(&self.p, g);
+            let ok = match ident.clone() {
+                Some(i) => match check.lt2_params(i[..]) {
+                    Some(ps) => ps,
+                    None => format(""),
+                },
+                None => format(""),
+            };
+            var idl: [dyn]String = [];
+            if let Some(i) = ident.clone() {
+                idl.push(i);
+            }
+            let tps = self.p.funcs[g].tparams.clone();
+            let targs = self.p.tys.elems(fi.args);
+            var found = -1;
+            var k = 0;
+            while k < tps.len && k < targs.len {
+                let q = tps[k];
+                let a = targs[k];
+                if self.p.tys.is_pva(a) {
+                    let qn = self.p.tys.params[q].name.clone();
+                    let listed = ok.len > 0 && check.param_listed(ok.clone(), qn[..]);
+                    let tier = !self.p.tys.pva_writable(a) || check.pa_w_ok(&self.p.tys, idl[..], qn[..], a);
+                    if !listed || !tier {
+                        found = k;
+                        break;
+                    }
+                }
+                k += 1;
+            }
+            if found < 0 {
+                continue;
+            }
+            let q = tps[found];
+            let a = targs[found];
+            let shown = self.p.tys.type_name(a, Form.Shown);
+            let what = self.inst_what(id, g);
+            let qn = self.p.tys.params[q].name.clone();
+            // (At the program's call that made the chain: the first maker
+            // that isn't an instance, plan §38.29.3's B1.)
+            var span = self.made_at(id);
+            var at = id;
+            var in_template = false;
+            for _ in 0..64 {
+                let Some(mb) = self.made_by.get(&at) else { break };
+                if mb.at < 0 {
+                    break;
+                }
+                span = mb.span;
+                let by = mb.at;
+                let Some(bi) = self.p.funcs[by].inst else { break };
+                if !self.lib_template(bi.tm) {
+                    in_template = true;
+                }
+                at = by;
+            }
+            // (A program's template: checked as concrete code, LT2u G2.)
+            if !self.lib_template(g) {
+                continue;
+            }
+            var owning = false;
+            if let Some(i) = ident {
+                owning = has(i[..], "for $iter.IntoIter::") || has(i[..], "for $iter.BoxIter::");
+            }
+            let d = if owning {
+                Diag.error(span, format("not yet: `", what, "` would give a plain view (`", qn, " = ", shown, "`) beside a borrowing iterator"))
+                    .note(None, format("an owning iterator (`into_iter()`) isn't in the set of klc's templates that take views (plan §38.29.13, LD244)"))
+                    .help(format("collect one side first, or loop over the two in concrete code"))
+            } else if lt2u {
+                Diag.error(span, format("not yet: `", what, "` (klc's library) would get a plain view (`", qn, " = ", shown, "`) from a template of yours"))
+                    .note(None, format("klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)"))
+                    .help(format("write it for the concrete type, or loop over the elements in concrete code"))
+            } else if in_template && self.p.tys.pva_writable(a) {
+                let note = if self.p.tys.holds_trait_object(a) {
+                    "klc's adapters take writable views only from `iter_mut()`, with no trait object beside them (plan §38.38, W1, LD671): what a trait object holds can't be judged from its type"
+                } else {
+                    "klc's adapters take writable views only from `iter_mut()` (plan §38.38, W1): a writable view another iterator gives could be invalidated by its own next `next`, which klc's generic code can't see"
+                };
+                Diag.error(span, format("not yet: `", what, "` (klc's library) would get a writable view (`", qn, " = ", shown, "`) from a template of yours"))
+                    .note(None, format(note))
+                    .note(None, format("a template's own `iter_mut()` is judged for each type it is given"))
+                    .help(format("loop over `iter_mut()` with `for` in the template, or write it for the concrete type"))
+            } else if in_template {
+                Diag.error(span, format("not yet: `", what, "` (klc's library) would get a plain view (`", qn, " = ", shown, "`) from a template of yours"))
+                    .note(None, format("klc's templates outside its audited set don't take plain views yet (plan §38.37, LD617 as built)"))
+                    .help(format("write it for the concrete type, or loop over the elements in concrete code"))
+            } else {
+                Diag.error(span, format("klc bug: `", what, "` would get a plain view (`", qn, " = ", shown, "`), and it isn't in LT2's audited set (or LT2w's W_SET, for a writable one)"))
+            };
+            let dd = self.chain(id, d);
+            self.diags.push(dd);
+            return;
+        }
+    }
+
+    /// `unaccounted`'s `routed`: the first parameter of instance `id` given
+    /// a plain view that no earlier milestone's route takes (J's verdicts,
+    /// V-a's, J-b's `$slice` rows, LT2's set), with its argument; -1 if none.
+    fn unrouted(var self, id: i64) -> IdPair {
+        let none = IdPair { a: -1, b: -1 };
+        let Some(fi) = self.p.funcs[id].inst else { return none };
+        let g = fi.tm;
+        let lib = self.lib_template(g);
+        let ident = instcheck.identity(&self.p, g);
+        let listed = match ident.clone() {
+            Some(i) => match check.lt2_params(i[..]) {
+                Some(ps) => ps,
+                None => format(""),
+            },
+            None => format(""),
+        };
+        let slice = match ident {
+            Some(i) => starts(i[..], "$slice."),
+            None => false,
+        };
+        let tps = self.p.funcs[g].tparams.clone();
+        let targs = self.p.tys.elems(fi.args);
+        var k = 0;
+        while k < tps.len && k < targs.len {
+            let q = tps[k];
+            let a = targs[k];
+            k += 1;
+            if !self.p.tys.is_pva(a) {
+                continue;
+            }
+            let ff = match self.p.tys.params[q].of {
+                types.ParamOf.Func(f) => f,
+                _ => g,
+            };
+            let j = self.p.verdicts.is_call_only(ff, q) || self.p.verdicts.is_result_only(ff, q) || self.p.verdicts.is_call_only(g, q) || self.p.verdicts.is_result_only(g, q);
+            let va = match self.p.view_verdicts {
+                Some(v) => v.ok(q),
+                None => false,
+            };
+            let jb = lib && slice && (a == types.STR || self.p.tys.lts_elem(a));
+            let qn = self.p.tys.params[q].name.clone();
+            let set = lib && listed.len > 0 && check.param_listed(listed.clone(), qn[..]);
+            if !(j || va || jb || set) {
+                return IdPair { a: q, b: a };
+            }
+        }
+        none
+    }
+
+    /// mono.rs `unaccounted` (the backstop's default, plan §38.37.16): an
+    /// instance given a plain view that isn't admitted nor LT2u's must be
+    /// taken by an earlier milestone's route, or be made or reached by an
+    /// instance that is (LD244's reach); else refused, the first only.
+    fn unaccounted(var self, admitted: *const collections.HashSet<i64>, own: []const i64) {
+        var ok: collections.HashSet<i64> = collections.HashSet.new();
+        for x in admitted.as_slice() {
+            ok.insert(x);
+        }
+        for x in own {
+            ok.insert(x);
+        }
+        var ids: [dyn]i64 = [];
+        let vs = self.insts.values();
+        for k in 0..vs.len {
+            if !ok.contains(&vs[k]) {
+                ids.push(vs[k]);
+            }
+        }
+        ids.sort();
+        var bad: [dyn]i64 = [];
+        var bad_q: [dyn]IdPair = [];
+        for id in ids.iter() {
+            let id = *id;
+            let Some(fi) = self.p.funcs[id].inst else { continue };
+            if !self.any_pva(fi.args) {
+                continue;
+            }
+            let r = self.unrouted(id);
+            if r.a >= 0 {
+                bad.push(id);
+                bad_q.push(r);
+            } else {
+                ok.insert(id);
+            }
+        }
+        // (LD244's reach: made or reached by an instance that is taken, or
+        // given no plain view at all; concrete code's own reach isn't a
+        // route.)
+        loop {
+            let n = bad.len;
+            var still: collections.HashSet<i64> = collections.HashSet.new();
+            for x in bad.iter() {
+                still.insert(*x);
+            }
+            var nb: [dyn]i64 = [];
+            var nq: [dyn]IdPair = [];
+            for i in 0..bad.len {
+                var taken = false;
+                for r in self.reach.iter() {
+                    if r.to == bad[i] && r.by >= 0 && !still.contains(&r.by) && self.p.funcs[r.by].inst.is_some() {
+                        taken = true;
+                        break;
+                    }
+                }
+                if !taken {
+                    nb.push(bad[i]);
+                    nq.push(bad_q[i]);
+                }
+            }
+            bad = nb;
+            bad_q = nq;
+            if bad.len == n {
+                break;
+            }
+        }
+        if bad.len == 0 {
+            return;
+        }
+        let id = bad[0];
+        let g = self.p.funcs[id].inst.unwrap().tm;
+        let what = self.inst_what(id, g);
+        let shown = self.p.tys.type_name(bad_q[0].b, Form.Shown);
+        let qn = self.p.tys.params[bad_q[0].a].name.clone();
+        let span = self.made_at(id);
+        let d = Diag.error(span, format("not yet: `", what, "` would get a plain view (`", qn, " = ", shown, "`) by a route klc doesn't check"))
+            .note(None, format("an instance given a plain view must be checked as concrete code, or be in klc's audited set (plan §38.37.16)"));
+        let dd = self.chain(id, d);
+        self.diags.push(dd);
+    }
+
+    /// mono.rs's call of lt2u.rs `check_instances` (milestone LT2u, G2):
+    /// the instances `own` given their regions (G3) and recorded as
+    /// `own_instances`, then checked as concrete code (instcheck.kl), each
+    /// error with the chain of where its instance was made.
+    fn check_instances(var self, own: []const i64, first: i64) {
+        for id in own {
+            let fi = self.p.funcs[id].inst.unwrap();
+            let k = IdPair { a: fi.tm, b: fi.args };
+            if !self.p.inst_regions.contains_key(&k) {
+                let targs = self.p.tys.elems(fi.args);
+                let r = instreg.inst_regions(&self.p, fi.tm, targs[..]);
+                self.p.inst_regions.insert(k, r);
+                self.regions += 1;
+            }
+        }
+        self.p.own_instances = collections.HashSet.new();
+        for id in own {
+            self.p.own_instances.insert(id);
+        }
+        // (LD636: those reached from klc's library instances, whose callers
+        // route no flow.)
+        var lt2_reached: collections.HashSet<i64> = collections.HashSet.new();
+        var oset: collections.HashSet<i64> = collections.HashSet.new();
+        for id in own {
+            oset.insert(id);
+        }
+        for r in self.reach.iter() {
+            if oset.contains(&r.to) && r.by >= 0 {
+                if let Some(bi) = self.p.funcs[r.by].inst {
+                    if self.lib_template(bi.tm) {
+                        lt2_reached.insert(r.to);
+                    }
+                }
+            }
+        }
+        let errs = instcheck.shapes(&self.p, own, &lt2_reached);
+        if errs.len > 0 {
+            for b in errs.iter() {
+                let d = self.chain(b.id, Diag.error(b.span, b.msg.clone()));
+                self.diags.push(d);
+            }
+            return;
+        }
+        // G2c and G2d: own.rs and borrow.rs, as on concrete code.
+        var inner = instcheck.Inner.new();
+        self.p = instcheck.own_borrow(take(&self.p), own, first, self.trust, &inner);
+        for d in inner.diags.iter() {
+            if d.warning {
+                continue;
+            }
+            // (The instance whose template's body holds the error.)
+            var at = -1;
+            for i in own {
+                let f = &self.p.funcs[i];
+                let hi = if f.end.hi > f.span.hi { f.end.hi } else { f.span.hi };
+                if f.span.lo <= d.span.lo && d.span.hi <= hi {
+                    at = i;
+                    break;
+                }
+            }
+            if at >= 0 {
+                let dd = self.chain(at, d.clone());
+                self.diags.push(dd);
+            } else {
+                self.diags.push(d.clone());
+            }
+        }
+        if !self.trust {
+            for it in inner.items.iter() {
+                append(&self.sh5, "pending-item F", it.f, " ", it.why, "\n");
+            }
+            if inner.pend.len > 0 {
+                append(&self.sh5, "pending-pass check_instances ", inner.pend, "\n");
+            }
+        }
+    }
+}
+
+/// check.rs from hook C to hook D, without SH4b's parts. `trust`: `klk
+/// build --trust` (klc accepted); else `klk stage mono`, where the
+/// instance check stops at a pend (§47.2).
+pub fn run(p: Program, test: bool, trust: bool) -> MonoOut {
     var m = Mono.new(p);
+    m.trust = trust;
     // (check.rs: the automatic drops' edges, from what each body drops,
     // join `may_grow` after hook C; only for the budget.)
     let auto = m.auto_drop_edges();
@@ -3813,26 +4322,24 @@ pub fn run(p: Program, test: bool) -> MonoOut {
     }
     let first = m.p.funcs.len;
     m.instantiate();
-    // SH5e: klc runs the mixed rule after LT2u's `recursive_views`,
-    // `backstop`, `unaccounted` and `check_instances`, only if they report
-    // nothing (mono.rs 175-222); here it runs before them, as they aren't
-    // ported: where one of them would refuse, klk prints the mixed rule's
-    // error instead (the SH5b-1 built review's NIT 4).
-    m.mixed_in_instances(first);
+    // mono.rs 168-222 (SH5h-1): LT2u's `recursive_views` on mono's types,
+    // LT2's and LT2u's admitted instances, `backstop`, `unaccounted`,
+    // `check_instances`, then the mixed rule on the instances.
+    m.lt2u_checks(first);
     m.name_dyn_enums();
     if !m.diags.has_errors() {
         m.parts_too_large();
     }
     if m.diags.has_errors() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5) };
     }
     m.p.reached = m.reached(test);
     if m.lost_types() {
-        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending) };
+        return MonoOut { prog: take(&m.p), reached: false, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5) };
     }
     m.unique_symbols();
     m.all_zero_warnings();
-    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending) }
+    MonoOut { prog: take(&m.p), reached: true, diags: take(&m.diags), pending: take(&m.pending), regions: m.regions, sh5: take(&m.sh5) }
 }
 
 impl Mono {

@@ -4525,6 +4525,74 @@ impl Tys {
         self.is_pva(a) && !self.pva_writable(a) && !self.closure_held(a)
     }
 
+    /// lt2u.rs's `holds_marked` (SH5h-1, `lt2u_admitted`'s seeds): does
+    /// `t` hold an instance LT2u marked (G4), through type arguments,
+    /// tuples' elements, owners, views and function types?
+    pub fn holds_marked(var self, t: i64) -> bool {
+        match self.ty(t) {
+            Type.Struct(id) => {
+                if !self.has_struct(id) {
+                    return false;
+                }
+                if self.s_lt2u.contains(&id) {
+                    return true;
+                }
+                if self.structs[id].tuple {
+                    for f in self.sfields(id) {
+                        if self.holds_marked(f) {
+                            return true;
+                        }
+                    }
+                }
+                if let Some(i) = self.structs[id].inst {
+                    for a in self.elems(i.args) {
+                        if self.holds_marked(a) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.Tagged(_) | Type.Enum(_) => {
+                let id = self.enum_id(t).unwrap();
+                if !self.has_enum(id) {
+                    return false;
+                }
+                if self.e_lt2u.contains(&id) {
+                    return true;
+                }
+                if let Some(args) = self.generic_args(id) {
+                    for a in args {
+                        if self.holds_marked(a) {
+                            return true;
+                        }
+                    }
+                }
+                if let Some(i) = self.enums[id].inst {
+                    for a in self.elems(i.args) {
+                        if self.holds_marked(a) {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+            Type.Ptr(e, _) => self.holds_marked(e),
+            Type.Slice(e, _) => self.holds_marked(e),
+            Type.Array(e, _) => self.holds_marked(e),
+            Type.Dyn(e) => self.holds_marked(e),
+            Type.Fn(ps, r) => {
+                for x in self.elems(ps) {
+                    if self.holds_marked(x) {
+                        return true;
+                    }
+                }
+                self.holds_marked(r)
+            }
+            _ => false,
+        }
+    }
+
     /// lt2u.rs's `mark`: the instances of the program's generic types a
     /// read-only plain view argument makes view types (LT2u).
     pub fn lt2u_mark(var self, t: i64) {
@@ -6473,6 +6541,13 @@ impl Tys {
         self.formable_in(t, &seen)
     }
 
+    /// lt2u.rs's `formable` (G2a, plan §38.37.2): may concrete code form
+    /// type `t`? The reason, if not (SH5h-1: `check_instances`' `Shapes`).
+    pub fn formable(var self, t: i64) -> Option<String> {
+        var seen: collections.HashSet<i64> = collections.HashSet.new();
+        self.formable_in(t, &seen)
+    }
+
     fn formable_in(var self, t: i64, seen: *collections.HashSet<i64>) -> Option<String> {
         if !seen.insert(t) {
             return None;
@@ -6566,7 +6641,7 @@ impl Tys {
     }
 
     /// lt2u.rs's `holds_view`: a view at any depth, a function type's too.
-    fn holds_view_fn(var self, t: i64) -> bool {
+    pub fn holds_view_fn(var self, t: i64) -> bool {
         match self.ty(t) {
             Type.Str => true,
             Type.Fn(ps, r) => {

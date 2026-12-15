@@ -4021,6 +4021,7 @@ fn finish(rd: *Rd, d: Dump) -> Dump {
 /// as it is or with its regions blanked as klc loaded it).
 pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
     var got: [dyn]String = [];
+    var got_lib: [dyn]bool = [];
     for k in 0..d.files.len {
         let f = &d.files[k];
         var tries: [dyn]String = [];
@@ -4074,6 +4075,16 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
             os.eprint(format("klk: hirio: the dump's file ", k, " is at ", f.base, ", klk's Source puts it at ", base, "\n"));
             os.exit(2);
         }
+        // (klc's library, as mono_traits.rs `in_library` tells it: the
+        // text is the library file's own, unblanked. SH5h-1: the instance
+        // checks' diagnostics in it move to the program's call.)
+        var lib = false;
+        if text_starts(f.path[..], "lib/") {
+            if let Ok(lt) = paths.read_to_string(paths.join(libdir, f.path[4..])[..]) {
+                lib = lt == t;
+            }
+        }
+        got_lib.push(lib);
         got.push(t);
     }
     for i in 0..d.texts.len {
@@ -4089,6 +4100,7 @@ pub fn load_texts(d: *Dump, src_dir: str, libdir: str) {
             os.exit(2);
         }
         d.prog.texts.push(SrcText { base: x.base, text: got[at].clone() });
+        d.prog.texts_lib.push(got_lib[at]);
     }
 }
 
@@ -6334,11 +6346,25 @@ test fn types_and_plans_read_back() {
 
 // ---- SH5's records (the `--sh5` section, SH5a1) ------------------------------------
 
+/// A verdict's reason in the `--sh5` section: `ok`, or `LO-HI "text"`.
+fn reason_rec(c: *Cur) -> Option<hir.Reason> {
+    if c.eat("ok") {
+        return None;
+    }
+    let lo = c.int();
+    c.need("-");
+    let hi = c.int();
+    c.need(" ");
+    let w = c.dstr();
+    Some(hir.Reason { span: Span { lo: lo as u32, hi: hi as u32 }, what: w })
+}
+
 /// The records at B in the dump's `--sh5` section that the graph reads:
 /// `lt_leaves [(S3 [([0], 0), ([1, 2], 1)]) (E5 [...])]` (each two-lifetime
 /// declaration's leaves, by template) and `t_outlives [(F3 [(P4 "a")])]`
-/// (each function's `T: 'a` bounds), into the program. A dump without the
-/// section leaves both empty.
+/// (each function's `T: 'a` bounds), and J's and V-a's verdicts (mono's
+/// `unaccounted` reads them, SH5h-1), into the program. A dump without the
+/// section leaves them empty.
 pub fn sh5_records(d: *Dump) {
     var on = false;
     for k in 0..d.tail.len {
@@ -6391,6 +6417,54 @@ pub fn sh5_records(d: *Dump) {
                 }
                 c.need(" ");
             }
+        } else if text_starts(l, "verdicts call_only [") || text_starts(l, "verdicts result_only [") {
+            // (J's verdicts, which mono's `unaccounted` reads: SH5h-1.)
+            let co = text_starts(l, "verdicts call_only [");
+            var c = Cur { s: l, i: 0, line: -1 };
+            c.need(if co { "verdicts call_only [" } else { "verdicts result_only [" });
+            if c.eat("]") {
+                continue;
+            }
+            loop {
+                c.need("(F");
+                let f = c.int();
+                c.need(" P");
+                let q = c.int();
+                c.need(" ");
+                let r = reason_rec(&c);
+                c.need(")");
+                if co {
+                    d.prog.verdicts.call_only.insert(IdPair { a: f, b: q }, r);
+                } else {
+                    d.prog.verdicts.result_only.insert(IdPair { a: f, b: q }, r);
+                }
+                if c.eat("]") {
+                    break;
+                }
+                c.need(" ");
+            }
+        } else if l == "view_verdicts none" {
+            d.prog.view_verdicts = None;
+        } else if text_starts(l, "view_verdicts admits [") {
+            // (V-a's, likewise.)
+            var c = Cur { s: l, i: 0, line: -1 };
+            c.need("view_verdicts admits [");
+            var vv = hir.ViewVerdicts.new();
+            if !c.eat("]") {
+                loop {
+                    c.need("(P");
+                    let q = c.int();
+                    c.need(" ");
+                    let r = reason_rec(&c);
+                    c.need(")");
+                    vv.admits.insert(q, r);
+                    if c.eat("]") {
+                        break;
+                    }
+                    c.need(" ");
+                }
+            }
+            d.prog.view_verdicts = Some(vv);
         } else if text_starts(l, "t_outlives [") {
             var c = Cur { s: l, i: 0, line: -1 };
             c.need("t_outlives [");

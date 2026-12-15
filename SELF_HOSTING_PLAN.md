@@ -6051,6 +6051,217 @@ own form) and va (366: `Captures`, J's `apart_captures`).
     105,316 KiB (klausscpu-linux).
 - **Left for later:** main's klk/check.kl isn't `klc fmt`-clean (SHM1's; not touched here).
 
+## 47. SH5h-1: mono's instance checks, early (2026-12-15)
+
+SH5h's mono half, started early (SH5's design §4's "in parallel" note: h's `recursive_views` and
+`Shapes` can start early). Branch `sh5h1` from main 3f3077a; klc is unchanged. Another builder is on
+`sh5b2` (loans' TH half), so loans.kl isn't touched here.
+
+### 47.1 What klc runs after `instantiate` (mono.rs 168–222), and what is ported now
+
+In this order, each later one only where nothing before it refused (`has_errors`):
+
+1. `recursive_views_inst`: lt2u.rs `recursive_views` on the types mono made. recviews.kl (SH5f1)
+   reads `Names`; it gets a `Tys` form and runs in mono too. **Ported.**
+2. `admitted_instances` and `lt2u_admitted`: mono's `reach` list (every instance made or reached,
+   by whom, and whether by an admitted call), LT2's admitted set and LT2u's (G1's seeds, the reach
+   fixpoint), and `own_ids`, the checked ones. No loans. **Ported** (the design gave the first to
+   SH5e; decision 1).
+3. `backstop` and `unaccounted` (LT2's refusals of a plain view given to a template outside the
+   audited set, and to an instance no route accounts for). No loans. **Ported** (decision 1).
+4. `check_instances` (lt2u.rs 1028–1125), on `own_ids`, after their regions (`inst_regions`, G3)
+   and `own_instances`:
+   - G4's marks; `Shapes` (G2a's `formable` on every local and node, G2e's views of views, G2b's
+     device kinds, the closures' LD615/LD619, G6′'s function values, LT2w's `iter_mut()`);
+     LD636 (an instance reached from klc's library may store only through a lone `var self`);
+     G8's arm 2 (`set_call`: a call into LT2's set replays its admission, else refused; admitted
+     calls get fresh call ids above `last_call_id`). None reads a loan. **Ported.**
+   - Then own.rs's run and borrow.rs's `check_funcs` on the instances (G2c, G2d). These are SH5a2's
+     ported passes (holders.kl `own_run`, ownstage.kl `check_with`), run on the instances with the
+     same pends as run_checked's (below). **Ported as a driver; what reads loans' later groups pends.**
+5. `mixed_inst` (V-a's `mixed_in` on the instances): ported at SH5b-1, but run before 1–4; it moves
+   after them, guarded as klc's.
+
+What waits for SH5h proper: `klk check` running mono at all (it stops at hook B; until then the
+views and verdict forms keep these passes pending on lt2u, as now), trust mode's end, and every
+instance check that pends below.
+
+### 47.2 The instance check's pends (R5's list for this step)
+
+An instance is checked as a function is in run_checked. These are pend points, never assumed
+away:
+- own.rs's run on an instance returns a group (lt2x's `active_basic`): `klk stage mono` stops the pass
+  there (whether klc's borrow check runs isn't known) and prints
+  `pending-pass check_instances sh5-G`; `klk build --trust` runs on, as run_checked does.
+- an instance's graph pends (the builder), reads a held class (`class_read`, vb), or its loans pend
+  on a group (`pend_group`, the loans' pends): `pending-item F<id> sh5-G`, its builder's and moves'
+  errors kept (they come first in klc's list).
+- program-wide, for the borrow part: klc seeds the instances' check with the last whole-program
+  check's xpart and flowing sets (borrow.rs `check_funcs`). Those are non-empty only where some
+  graph has a `HeldWrite` (xpart) or a `Flow` (flowing), each of which pends. So the borrow part
+  pends whole on lt1x where any function's graph in the program has a `HeldWrite`, else on lt1p
+  where one has a `Flow`, and on lt1p in any program with an F8 view (`p.f8`; own.rs's F9 and the
+  builder's `with_f8`).
+
+`klk stage mono`'s diagnostics are then: every pass before `check_instances` whole; the instance
+check's diagnostics, which must be in klc's range (in order) but may be fewer where it pends; and,
+where klc's range has no error, everything after it, as klc's.
+
+### 47.3 The harness
+
+- **The mono form, unmasked** (stages.py `mono`): `mask_sh5` is gone. `own_instances`,
+  `inst_regions`' count, `admitted`, `last_call_id` and the fresh call ids are compared. klc's D dump
+  is taken with `--sh5` (its section left out of the comparison) for its pass ranges. Every
+  diagnostic in `mono`, `recursive_views_inst`, `backstop`, `unaccounted`, `check_instances` and
+  `mixed_inst`, and `late`'s that mono.kl runs, is klk's to give. A klc error klk neither gives nor pends
+  is UNSOUND (exit 4). A pend must name an unbuilt group (the ratchet). `--probes N` also runs the
+  probe corpus (every Nth probe).
+- **`klk stage mono`** runs `fill_call_regions` again on the C dump's program (the regions aren't in the dump; their count
+  is, and must agree), so the instances' graphs have the admitted calls' regions.
+- **`klk build --dump-at C|D`** prints `inst_regions`' count (it printed 0): the 9 and 2
+  `own_instances` differences of §45.4 were this, and `own_instances` never being computed.
+- sh5.py: `backstop` and `unaccounted` (and mono.rs:backstop's site) move from lt2 to lt2u
+  (decision 1).
+
+### 47.4 Decisions (Claude's, for Graham to review)
+
+1. **SH5e's mono half moves here** (the coordinator's call, 2026-12-15): `reach`,
+   `admitted_instances`, `lt2u_admitted`, `backstop` and `unaccounted`. `own_instances` needs the
+   first three. The other two sit between `recursive_views_inst` and `check_instances`, and
+   `check_instances` runs only if they refuse nothing. Without them the mono form couldn't be
+   unmasked soundly. SH5e is left with R9's closures only.
+2. **The instances' borrow check pends program-wide** on a `HeldWrite` or `Flow` in any graph, or an
+   F8 program, rather than reading klc's whole-program xpart and flowing sets: klk has neither
+   until SH5d and SH5f, and the over-approximation pends only.
+3. **`klk check` still stops at hook B.** Running mono in it is SH5h proper.
+
+### 47.5 As built
+
+- **klk** (Kl lines, net of moves): instcheck.kl (new, ~800: `Shapes`, `set_call`, LD636, G4's
+  marks, `identity`, the own.rs/borrow.rs driver with §47.2's pends); mono.kl (+~520: `reach`,
+  `cur_admitted`, `admitted_instances`, `lt2u_admitted`, `backstop`, `unaccounted`,
+  `check_instances`, the pass ranges, in klc's order with its `has_errors` guards; `mixed_inst`
+  moved after them and guarded); check.kl (plainargs' LT2 helpers moved from `Ck` to free `pa_*`
+  functions on a `Tys`, so mono and instcheck call them: a move, ~±280); recviews.kl (`Tys` form,
+  `recursive_views_in`); types.kl (`formable`, `holds_marked`); hirio.kl (`sh5_records` also reads
+  J's and V-a's verdicts from the `--sh5` section: `unaccounted` and `mixed_inst` read them);
+  main.kl and pipeline.kl (the C/D `inst_regions` count; stage mono reads the `--sh5` records and
+  makes the regions again).
+- **`klk stage mono`** prints `mono-pass NAME FROM TO` for each of mono's five passes (klc's
+  `--sh5` ranges) and its pends; with `--trust` (`klk build`) the whole-program graphs aren't built
+  (they only decide `klk stage mono`'s program-wide pend).
+- **sh5.py**: the five passes are `KLK_BUILD_PASSES` (SH5h-1): a klc refusal in `recursive_views_inst`,
+  `backstop`, `unaccounted` or `mixed_inst` is one `klk build` must give (`stages.py fail`);
+  `check_instances` is excused per diagnostic where `klk check` pends it (`BUILD_PER_DIAG`, as
+  SH5a2's passes), since `klk check` still pends it whole on lt2u. `pipeline.kl`'s
+  `SH5_PASS_PENDS` pends `backstop` and `unaccounted` on lt2u.
+- **Found on the way:** `klk stage mono` read no verdicts (J's, V-a's) and told no text as klc's
+  library (`texts_lib` empty), so `unaccounted` refused what J's verdicts account for
+  (tests/run/lt2_g09_any_ref_closure.kl) and E's `collect` refusal stayed in the library's line
+  (tests/fail/collect_*_fail.kl, five of them, and a probe): the masked form hid both. Fixed
+  (hirio.kl `sh5_records`, `load_texts`).
+
+### 47.6 Gates
+
+klk built from c67e1d2 (the later commits add tests only).
+- **mono form**, whole corpus under the lock (`--probes 1`): 42,015 programs x targets (36,914
+  probes without seeds, the repo's with seeds 1, 2): ok 17,392, **differ 0, UNSOUND 0**, C not
+  reached 24,623. Diagnostics equal in mono 75, recursive_views_inst 3, backstop 11,
+  check_instances 104, mixed_inst 16, late 260; `own_instances` compared in 185; D equal 17,065.
+  The instance check pends (klc's range compared as a subsequence) in 214 jobs: klc accepts there
+  165, refuses 38 (klk gives part of it in 11); pends by group: vb 135, lt1x 71, lt1 47, lt1p 20,
+  th 14, lt2x 2.
+- **own / views / verdict**, whole corpus under the lock (43,145 jobs): all pass, 0 differ (own: own-diags equal 2,515,376, fn-diags equal 2,079,421; views: every pass equal;
+  verdict: diag equal 13,070, mono's passes pending on lt2u 223 (`klk check` stops at B), the one
+  KNOWN text-differ (z50), ratchet held: 6,646 refused by both, 47,005 front-end pends). The first
+  verdict run failed on the new test's site (a check_instances message whose head names its file):
+  added to sh5-sites.txt, rerun clean.
+- **dumps** at B / C / D: 258 / 165 / 149 the same, 0 differ (C had 9 differ, D 2: §45.4).
+- **fail**: 4,639 jobs, wrong 0; the baseline loses 123 `builds` entries (41 programs x 3
+  targets that klk build now refuses as klc does, in mono's passes); 0 new.
+- **build --exe --bparts --every 16**: 319 jobs, IR byte-identical 222, differ 0, B parts differ
+  0; executables identical 219, differ 0. **test** 52 the same; **keepgoing** 7 runs, 0 wrong;
+  **chunks** holds; **klc test klk/main.kl** 25 passed.
+- **fixedpoint.sh --quick --dumps**: holds; s2 identical at both targets; dumps B/C/D identical;
+  peak 101,084 / 103,932 KiB (x86_64 / klausscpu-linux), ceiling 112,640.
+- **oracle.sh --coverage-exit** under the lock: exit 0; tokens, ast, modules, merged, sigs, hir all 0 differ (hir items 967,690
+  the same); every site reached or listed. (`klk/ isn't formatted` is main's too: the four
+  fail-probes klc fmt can't parse; main's check.kl was also unformatted, this branch's isn't.)
+- **Mutants** (17, each a build of klk): killed by the mono form 13 (Shapes' AddrOf and `box`
+  refusals, `set_call`'s refusal, LD636, the fresh ids, the `has_errors` guard before
+  check_instances, backstop, recursive_views_inst, the `own` filter, `reach`, `iter_mut`, the
+  verdicts' reading; the told-once dedupe by the new tests/fail/sh5h1_shapes_told_once.kl).
+  Survivors, each explained: own.rs's errors stopping the borrow part (m06), the program-wide
+  lt1x/lt1p pend (m07), own.rs's group pend (m13): in every corpus job where they would matter the
+  instance's borrow part pends anyway (its graph or loans on vb/th/lt1), so nothing differs until
+  loans' later groups are ported. m06 can't be killed at all while decision 2 stands: own.rs's
+  only refusal is a store, whose `HeldWrite`/`Flow` pends the borrow part program-wide (lt1p), so
+  a klk that went on would print nothing more. tests/fail/sh5h1_own_stops_borrow.kl (the review's
+  base-only m06c) pins nothing today; it is the test for when lt1x and lt1p are built.
+  `unaccounted` skipped (m10), first a survivor (klc's `unaccounted` refuses in no corpus job, and
+  no program can reach it: it is the backstop's default behind J, V-a, J-b, LT-S, LT2 and LT2u's
+  routes, plan §38.37.16), is now killed by the review fix's doctored dump (§47.7).
+
+### 47.7 The built review's fixes (2026-12-15)
+
+The review (0 BLOCKER, 1 MAJOR, 5 MINOR, 4 NIT) found the port faithful line by line and decision 2
+sound. Fixed on `sh5h1`, all in the harness and tests (klk's sources are unchanged):
+- **MAJOR 1**: the mono form let klk drop a `Shapes`, `set_call` or LD636 refusal whenever anything
+  pended (a mutant without set_call's drop-code refusal passed). klk pends only after those found
+  nothing, so a klc check_instances error at lt2u.rs's `check_instances` site (the `--sh5` dump's
+  `site` record) that klk lacks beside a pend is now UNSOUND; the review's mutant R03 is caught
+  (UNSOUND on tests/fail/sh5h1_set_call_drop_code.kl, its probe s11).
+- **MINOR 1**: the pend excuse is per instance: a klc error klk lacks is excused only where it lies
+  in a function klk pended (`pending-item F<id>`, by its span in klk's D dump); a borrow.rs one
+  also where the pass pended whole (`pending-pass`), never an own.rs one (own.rs's run pends per
+  instance). An UNSOUND job now counts as differing too.
+- **MINOR 2**: §47.6's m06 wording corrected (above).
+- **MINOR 3**: `unaccounted`'s refusal is pinned by the mono form's start: tests/run/lt2_g09's C
+  dump with J's verdicts emptied must make `klk stage mono` refuse in `unaccounted` with klc's text
+  (stages.py `routes_refuse`); it kills m10. backstop needs no doctored dump: the corpus reaches it
+  (11 jobs) and its mutants died.
+- **MINOR 4, 5**: the review's probes, each agreeing with klc in the fail gate and the mono form, in
+  tests/fail: sh5h1_set_call_drop_code (s11), sh5h1_defer_told_once (x06, kills R10),
+  sh5h1_for_ref_view_of_view (a04, kills R12), sh5h1_fn_value_static (a05),
+  sh5h1_alloc_view (a06), sh5h1_iter_of_view_of_view (a10, kills R05), sh5h1_reason_once (s08,
+  kills R01); two of their messages' heads added to sh5-sites.txt.
+- **NIT 1, recorded, not done**: klc's whole-program xpart and flowing sets (the instances' seeds,
+  exactly LAST_XPART and LAST_FLOWING) are in the `--sh5` section's `final` line, but only in a B
+  dump (recorded between hooks B and C); `klk stage mono` reads a C dump, so using them would need
+  a second klc dump per job and the form to splice it in. Not cheap: decision 2's program-wide pend
+  stays (it over-pends in 28 of the review's 31 such jobs; sound). SH5h proper, with klk's own
+  sets once SH5d and SH5f build them, narrows it.
+- **NIT 2**: the form compares klk's `mono-pass` ranges with klc's: all of them, and where klk
+  pends the instance check, those before it and its start.
+- **NIT 3**: in the m10 wording (above). **NIT 4** (R07, R15 unreached) is noted as coverage.
+
+Gates after the fixes (klk built from the same sources): the mono form over the whole corpus
+under the lock, 42,023 jobs, **differ 0, UNSOUND 0** (its `routes` check holds; the instance
+check pends in 215 jobs: klc accepts there 165, refuses 38, klk gives part of it in 12); R03 now
+UNSOUND on sh5h1_set_call_drop_code, m10 fails `routes`, R10 differs on sh5h1_defer_told_once;
+fail 4,666 jobs, wrong 0, 0 new; dumps B / C / D 257 / 165 / 146 the same, 0 differ;
+fixedpoint `--quick --dumps` holds (peak 101,540 / 105,120 KiB); `klc test klk/main.kl` 25
+passed; the verdict form, full, under the lock: exit 0 (diag equal 13,071, 6,647 refused by both:
+sh5h1_fn_value_static is refused by `klk check` too, so it joins sh5-ratchet.txt's list).
+
+### 47.8 Merged with main 662c841 (SH5b-2)
+
+Merge only. The instance driver calls ownstage `check_one`, whose loans pend through main's
+`pend_group`, so the instances' check now reaches TH's arms as functions' does: the mono form's
+th pends went 14 → 0 (lt1 48 → 94, vb 136 → 104: instances now get further, to later groups).
+sh5.py's merged tables keep both: `BUILT = 'SH5b'`, th, j and va in `KLK_BUILD_GROUPS`, the mono
+passes in `KLK_BUILD_PASSES` and `BUILD_PER_DIAG`. The fail baseline (main's, 1,333 entries) loses
+the same 123 `builds` entries as before (1,210). The ratchet needed no rewrite: refused by both
+9,710 (main's 9,709 and sh5h1_fn_value_static).
+
+Gates: the mono form, whole corpus under the lock, 42,023 jobs, differ 0, UNSOUND 0; the verdict
+form, full, under the lock, exit 0 (diag equal 17,973; the ratchet held); own `--every 5`
+(8,632 jobs) exit 0; fail wrong 0, 0 new; dumps B / C / D 257 / 165 / 146, 0 differ; chunks
+holds; build `--exe --bparts --every 16`: IR differ 0, executables differ 0; fixedpoint `--quick
+--dumps` holds (peak 105,136 / 106,508 KiB, ceiling 112,640); `klc test klk/main.kl` 25 passed;
+the oracle `--coverage-exit` under the lock: exit 0, every form 0 differ, every site reached or
+listed (`klk/ isn't formatted`: only the four fail-probes, as on main).
+
 ## 48. SH5c: V-b1 and VBH, the held classes (2026-12-15)
 
 Branch `sh5c` from sh5b2 728df54 (§47 is SH5h-1's, on its own branch). SH5's design §4's SH5c

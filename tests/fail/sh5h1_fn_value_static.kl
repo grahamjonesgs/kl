@@ -1,0 +1,7 @@
+// SH5h-1 built review (MINOR 5, probe a05): G6' refuses a function value of a
+// function with a `'static` parameter in a template given a plain view.
+fn keep<T>(x: T, s: str<'static>) -> i64 { 1 }
+fn g<T>(x: T) -> i64 { let f = keep.<T>; f(x, "a") }
+fn main() { let s = format("hello"); print(g(s[0..2]), "\n"); }
+
+// error: `keep` has a `'static` parameter, which a function type can't say: call it directly, or wrap it in a closure

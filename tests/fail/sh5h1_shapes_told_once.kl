@@ -1,0 +1,12 @@
+// SH5h-1 (SELF_HOSTING_PLAN §47): lt2u.rs `check_instances` tells each
+// place and reason once, whichever instance found it. grab<str> and
+// grab<*const i64> both refuse the closure's capture (LD619) at the same
+// place: one error, not two.
+fn grab<T: Copy>(x: T) -> i64 { let c = |k: i64| { let y = x; k }; c(1) + c(2) }
+fn main() {
+    let s = format("hello");
+    let n = 5;
+    print(grab(s[0..2]), grab(&n), "\n");
+}
+
+// error: not yet: a closure in a template given a plain view can't capture a view (plan §38.37, LD619)

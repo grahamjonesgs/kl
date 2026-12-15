@@ -1,0 +1,9 @@
+// SH5h-1 built review (MAJOR 1, probe s11): set_call's R6 refusal (a view struct
+// with drop code given to klc's adapter through a template given a plain view).
+// The mono form must call it UNSOUND if klk drops it beside a pend.
+struct V<'a> { s: str }
+impl Drop for V { fn drop(var self) { print("d\n"); } }
+fn f<T>(v: *const [dyn]T) -> i64 { v.iter().count() }
+fn main() { let s = format("hello"); var v: [dyn]V = []; v.push(V { s: s[0..1] }); print(f(&v), "\n"); }
+
+// error: `V` holds a view and runs drop code: it can't go through an adapter yet
