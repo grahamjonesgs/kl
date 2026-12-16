@@ -1435,7 +1435,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
         pend: [],
         pend_why: [],
         stand_in: stand_in,
-        ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false, pre: false, trie: Trie.new(), found: [], fresh: [] },
+        ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false, pre: false, trie: Trie.new(), found: [] },
     };
     lw.ll = ll_new(&lw.p.tys);
     for _ in 0..lw.p.tys.structs.len {
@@ -1498,7 +1498,6 @@ pub struct Ir {
     pre: bool,
     trie: Trie,
     found: [dyn]bool,
-    fresh: [dyn]i64,
 }
 
 impl Ir {
@@ -1526,7 +1525,13 @@ impl Ir {
         self.double = self.double || text.contains(t[..], "double");
         self.atomics = self.atomics || atomic_text(t[..]);
         if self.pre {
-            self.trie.scan(t[..], &self.found, &self.fresh);
+            if text.ends_with(t[..], "\n") {
+                var fresh: [dyn]i64 = [];
+                self.trie.scan(t[..], &self.found, &fresh);
+            } else {
+                // A run cut mid-line could split a type's name: read back.
+                self.pre = false;
+            }
         }
         let at = self.file.written();
         if let Err(e) = self.file.put(t[..]) {

@@ -414,11 +414,17 @@ pub fn s_same(a: []const i64, b: []const i64) -> bool {
     true
 }
 
-/// `a ∪ b`, both sorted.
 /// `*xs = s_union(xs, b)` (SHM3): the same list, but made new only when
 /// `b` adds an id before `xs`' last; adding nothing, or only ids past its
 /// last, keeps the list and appends. (In s_union's merge an element of
 /// `b` is pushed on its own exactly when no element of `a` equals it.)
+///
+/// Precondition: `xs` and `b` are both sorted (every set in loans and moves
+/// is, as `s_has` and `s_insert` need). The append test looks only at
+/// `xs`' last element, so with an unsorted `xs` the result differs from
+/// `s_union`'s (the SHM3 review's MINOR 1). Not checked: klk has no
+/// checked-build idiom for its own code (`--checked` only sets `KL_CHECKED`
+/// in the C runtime), and a sortedness scan would cost O(n) per call.
 pub fn s_add_all(xs: *[dyn]i64, b: []const i64) {
     if b.len == 0 {
         return;
@@ -449,6 +455,7 @@ pub fn s_add_all(xs: *[dyn]i64, b: []const i64) {
     }
 }
 
+/// `a ∪ b`, both sorted.
 pub fn s_union(a: []const i64, b: []const i64) -> [dyn]i64 {
     var out: [dyn]i64 = [];
     var i = 0;

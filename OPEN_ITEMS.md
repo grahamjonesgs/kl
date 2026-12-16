@@ -4567,3 +4567,10 @@ verdict is the same, only the text of a note changed.
   agreed. A future worktree in ~/.cache needs them again (klc finds the
   toolchain and runtime next to its checkout): `ln -s ~/Documents/src/NAME
   ~/.cache/NAME`, or put worktrees next to the checkouts.
+
+- **SHM3 NIT 4, the untested `same_heads` fallback (lower.kl, 2026-12-16):**
+  `Lw.module`'s read-back of the spill file, taken when the type heads
+  changed after the prescan (or, since the SHM3 minor fixes, when a spilled
+  run does not end in a line end), has never run in any gate; it is the
+  pre-SHM3 code, unchanged. A forced run (an environment switch that makes
+  `same_heads` false, in one `stages.py build` form) would keep it honest.
