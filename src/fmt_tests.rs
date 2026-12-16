@@ -347,7 +347,7 @@ fn guide_fences() -> Vec<(String, String)> {
 }
 
 /// The property over the repository: formatting is idempotent and keeps
-/// the tokens and comments; only files with syntax errors (tests/fail,
+/// the tokens and comments; only files with syntax errors (tests/fail, tests/fmt, tests/lsp/sites,
 /// `fail` fences) are refused.
 #[test]
 fn repository_formats_idempotently() {
@@ -373,8 +373,10 @@ fn repository_formats_idempotently_on_klc_stack() {
                 assert_eq!(again, out, "{name}: not idempotent");
             }
             Err(Error::Syntax(_)) => {
-                assert!(name.contains("tests/fail/") || name.contains("docs/guide/"), "{name} has syntax errors");
-                refused += 1;
+                // (tests/fmt: the fmt tests' own inputs, broken ones too;
+                // tests/lsp/sites: SH6's site programs, errors on purpose.)
+                assert!(["tests/fail/", "docs/guide/", "tests/fmt/", "tests/lsp/sites/"].iter().any(|d| name.contains(d)), "{name} has syntax errors");
+                refused += usize::from(name.contains("tests/fail/") || name.contains("docs/guide/"));
             }
             Err(Error::Internal(m)) => panic!("{name}: {m}"),
         }

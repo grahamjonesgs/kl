@@ -45,7 +45,7 @@ use crate::ast;
 use crate::diag::{Diags, Source};
 use crate::{driver, lexer, modules, parser};
 
-const USAGE: &str = "usage: klc dump-ast [--tokens | --roles | --modules [--digest-builtin] | --merged [--digest-builtin]] [--sites] [--fixes] FILE";
+const USAGE: &str = "usage: klc dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--sites] FILE";
 
 /// FNV-1a, 64 bits.
 fn fnv(bytes: &[u8]) -> u64 {

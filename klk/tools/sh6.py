@@ -83,6 +83,10 @@ SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
 SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
 SH5_DIGESTS = os.path.join(REPO, 'klk/tools/sh5-corpus.lst')
 SITES = os.path.join(REPO, 'klk/tools/sh6-sites.txt')
+# The sites `sites --count` may leave unreached, each with its reason.
+UNREACHED = os.path.join(REPO, 'klk/tools/sh6-unreached.txt')
+# SH6's targeted programs (review M4): each reaches sites the corpus doesn't.
+SH6_PROGRAMS = os.path.join(REPO, 'tests/lsp/sites')
 MMIO_MAP = os.path.join(os.path.dirname(REPO), 'klaussCPU/MMIO_MAP.md')
 TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none']
 # The seeded mutants' counts (pinned: a change is seen).
@@ -167,6 +171,7 @@ class Report:
         self.name, self.a = name, a
         self.n = 0
         self.diffs = []
+        self.harness = []
         self.notes = {}
         self.t0 = time.time()
 
@@ -182,20 +187,36 @@ class Report:
             open(os.path.join(d, 'ref'), 'wb').write(ref if isinstance(ref, bytes) else repr(ref).encode())
             open(os.path.join(d, 'new'), 'wb').write(new if isinstance(new, bytes) else repr(new).encode())
 
+    def failed(self, what, detail):
+        """The harness failed on a job (its reference didn't run as the
+        harness meant: a replay that can't read its log, a timeout, no
+        output where some is due): the job judged nothing, and that fails
+        the form (a failure on both sides isn't agreement)."""
+        self.harness.append(f'HARNESS {self.name} {what}: {detail}')
+
     def done(self):
-        for d in sorted(self.diffs):
+        for d in sorted(self.diffs) + sorted(self.harness):
             print(d)
         extra = ''.join(f', {k} {v}' for k, v in sorted(self.notes.items()))
-        print(f'{self.name}: {self.n} jobs, {len(self.diffs)} differ{extra}', flush=True)
+        print(f'{self.name}: {self.n} jobs, {len(self.diffs)} differ, {len(self.harness)} harness failures{extra}', flush=True)
         print(f'{self.name}: {time.time() - self.t0:.0f} s', file=sys.stderr)
-        return 1 if self.diffs else 0
+        return 1 if self.diffs or self.harness else 0
 
 
-def both(a, rep, what, fn):
+def timed_out(r):
+    """The default harness failure: the reference timed out."""
+    return 'the reference timed out' if isinstance(r, tuple) and r and r[0] == 'timeout' else None
+
+
+def both(a, rep, what, fn, bad=timed_out):
     """Run `fn(klc)` for the reference and the new side (twice with
-    --twice) and compare the results."""
+    --twice) and compare the results. `bad(result)`: why the reference's
+    result is a harness failure, or None."""
     rep.n += 1
     r = fn(a.klc)
+    why = bad(r) if bad else None
+    if why:
+        rep.failed(what, why)
     n = fn(a.new)
     if r != n:
         rep.differ(what, first_difference(r, n), r, n)
@@ -242,12 +263,20 @@ def fresh(d):
 def prog_jobs(a, every=None):
     """(path, klc options) of the repo's programs at their targets, the
     guide's, and every Nth probe (--probes N) at x86_64-linux."""
-    jobs = stages.corpus(REPO) + stages.guide(REPO, tmpdir(a, 'guide'))
+    jobs = stages.corpus(REPO) + stages.guide(REPO, tmpdir(a, 'guide')) + sh6_programs()
     every = every or a.every
     out = [j for i, j in enumerate(jobs) if i % every == 0]
     if a.probes:
         out += [(p, ['--target', 'x86_64-linux']) for p in probes(a.probes)]
     return out
+
+
+def sh6_programs():
+    """tests/lsp/sites: SH6's own programs (not in stages.py's corpus, so
+    SH5's gates don't move), at x86_64-linux."""
+    if not os.path.isdir(SH6_PROGRAMS):
+        return []
+    return [(os.path.join(SH6_PROGRAMS, f), ['--target', 'x86_64-linux']) for f in sorted(os.listdir(SH6_PROGRAMS)) if f.endswith('.kl')]
 
 
 def probes(n):
@@ -311,13 +340,14 @@ def form_fixes(a):
     def one(job):
         p, opts = job
         cwd = os.path.dirname(p)
-        r, _ = both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd))
+        what = f'{p} {" ".join(opts)}'
+        r, _ = both(a, rep, what, lambda k: mapped(a, rep, what, k, run([k, 'dump-hir', '--fixes'] + opts + [os.path.basename(p)], cwd, read=OUT_MAX)))
         sec = r[1].split(b'\nfixes\n', 1)[-1] if r[1] else b''
         rep.count('fixes', sec.count(b'\nfix ') + sec.startswith(b'fix '))
     pool(a, prog_jobs(a), one)
 
     def ast(p):
-        both(a, rep, f'ast {p}', lambda k: run([k, 'dump-ast', '--fixes', os.path.basename(p)], os.path.dirname(p)))
+        both(a, rep, f'ast {p}', lambda k: mapped(a, rep, f'ast {p}', k, run([k, 'dump-ast', '--fixes', os.path.basename(p)], os.path.dirname(p))))
     pool(a, kl_files(a), ast)
     return rep.done()
 
@@ -341,7 +371,8 @@ def form_ide(a):
 
     def one(job):
         p, opts = job
-        r, _ = both(a, rep, f'{p} {" ".join(opts)}', lambda k: run([k, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p)))
+        what = f'{p} {" ".join(opts)}'
+        r, _ = both(a, rep, what, lambda k: mapped(a, rep, what, k, run([k, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)))
         if r[1].startswith(b'file ') and b'\npanic\n' in r[1]:
             rep.count('klc panics')
     pool(a, ide_jobs(a), one)
@@ -668,10 +699,23 @@ def mask_times(r):
 
 # Programs whose output differs from run to run (cmp.py's: timing, an
 # environment), not compared by `run`.
-# (`klc run`'s output varies: cmp.py's two; the MMIO trace's addresses and
-# PIDs.) Programs with `// uart-in:` aren't run: on the host they poll the
-# UART without end (uart_poll and uart_shell printed 512 MiB each).
-NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl', 'tests/run/cpu_syscall.kl', 'tests/run/cpu_user.kl']
+# (`klc run`'s output varies: cmp.py's two.) Programs with `// uart-in:`
+# aren't run: on the host they poll the UART without end (uart_poll and
+# uart_shell printed 512 MiB each).
+NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl']
+LEAK_VARY = {'tests/run/autodrop_handlers.kl', 'tests/run/checked_every.kl'}
+# The MMIO trace's values that vary, masked by program (review m8): a heap
+# address (DCBZ's), the process' and thread's ids.
+TRACE_MASKS = {
+    'tests/run/cpu_user.kl': [(rb'(dcbz +cpu @)0x[0-9a-f]+', rb'\1ADDR')],
+    'tests/run/cpu_syscall.kl': [(rb'(syscall get[pt]id @0x[0-9a-f]+ -> )0x[0-9a-f]+', rb'\1ID')],
+}
+
+
+def mask_trace(rel, r):
+    for pat, rep_ in TRACE_MASKS.get(rel, []):
+        r = (r[0], re.sub(pat, rep_, r[1]), re.sub(pat, rep_, r[2])) + tuple(r[3:])
+    return r
 
 
 def mask_allocs(r):
@@ -716,7 +760,17 @@ def form_test(a):
     def one(j):
         p, args = j[:2]
         inp = j[2] if len(j) > 2 else None
-        both(a, rep, f'{os.path.relpath(p, REPO)} {" ".join(args)}', lambda k: mask_allocs(mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600))))
+        rel = os.path.relpath(p, REPO)
+        go = lambda k: mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600)))
+        # The leak check's counts are masked only for the programs whose
+        # counts vary (their timer or signal handlers allocate as they run:
+        # six runs each of the 161 --leak-check programs, 2026-12-16), or
+        # where two runs of the reference differ (review m8).
+        if rel in LEAK_VARY or (('--leak-check' in args or '--checked' in args) and go(a.klc) != go(a.klc)):
+            rep.count('leak counts masked (they vary)')
+            both(a, rep, f'{rel} {" ".join(args)}', lambda k: mask_allocs(go(k)))
+        else:
+            both(a, rep, f'{rel} {" ".join(args)}', go)
     pool(a, jobs, one)
     return rep.done()
 
@@ -893,45 +947,59 @@ def frame(body):
 
 
 def log_bytes(events):
-    """A session log (lsp_log.rs's format) of (tag, body) events: '>' a
-    message (a dict or bytes), 'p' a batch's end, 'target T', 'd'."""
+    """A session log (lsp_log.rs's format) of (tag, body) events: '>' or
+    '<' a message (a dict or bytes), else the event's line ('p' a batch's
+    end, 'target T', 'd', 'eof', 'exit C', '! panic'). The one writer."""
     out = [b'klc-lsp-log 1\n']
     for e in events:
-        if e[0] == '>':
+        if e[0] in ('>', '<'):
             b = e[1] if isinstance(e[1], bytes) else json.dumps(e[1], ensure_ascii=False, separators=(',', ':')).encode()
-            out.append(b'> %d\n' % len(b) + b + b'\n')
+            out.append(e[0].encode() + b' %d\n' % len(b) + b + b'\n')
         else:
             out.append(e[0].encode() + b'\n')
     return b''.join(out)
 
 
+# The events lsp_log.rs's `read` knows (it refuses any other).
+LOG_TAGS = re.compile(r'(p|d|eof|truncated|! panic|exit -?\d+|target \S+|name .*|)$')
+
+
 def read_log(data):
-    """The events of a log: [(tag, body bytes or None)]."""
+    """The events of a log: [(tag, body bytes or None)]. As lsp_log.rs's
+    `read`, an unknown event, a bad length or a body without its line end
+    is refused (ValueError)."""
     ev = []
-    i = 0
-    lines = data
-    nl = lines.find(b'\n')
-    if lines[:nl] != b'klc-lsp-log 1':
+    nl = data.find(b'\n')
+    if nl < 0 or data[:nl] != b'klc-lsp-log 1':
         raise ValueError('not a log')
     i = nl + 1
-    while i < len(lines):
-        nl = lines.find(b'\n', i)
+    while i < len(data):
+        nl = data.find(b'\n', i)
         if nl < 0:
-            nl = len(lines)
-        ln = lines[i:nl]
+            nl = len(data)
+        ln = data[i:nl]
         i = nl + 1
         tag, _, rest = ln.partition(b' ')
         if tag in (b'>', b'<'):
+            if not rest.isdigit():
+                raise ValueError(f'a bad length: {ln[:80]!r}')
             n = int(rest)
-            ev.append((tag.decode(), lines[i:i + n]))
+            if i + n > len(data) or data[i + n:i + n + 1] not in (b'\n', b''):
+                raise ValueError(f'a message runs past its length at byte {i}')
+            ev.append((tag.decode(), data[i:i + n]))
             i += n + 1
         else:
-            ev.append((ln.decode(), None))
+            s = ln.decode('utf-8', 'replace')
+            if not LOG_TAGS.match(s):
+                raise ValueError(f'an unknown event: {s[:80]!r}')
+            ev.append((s, None))
     return ev
 
 
-def split_frames(out):
-    """The bodies of framed messages."""
+def split_frames(out, odd=None):
+    """The bodies of framed messages, and what follows the last. `odd`, a
+    list: each message's header block that isn't klc's own
+    (`Content-Length: N`), as (index, header)."""
     msgs, i = [], 0
     while True:
         j = out.find(b'\r\n\r\n', i)
@@ -941,9 +1009,20 @@ def split_frames(out):
         if not m:
             break
         n = int(m.group(1))
+        if odd is not None and out[i:j] != b'Content-Length: %d' % n:
+            odd.append((len(msgs), out[i:j]))
         msgs.append(out[j + 4:j + 4 + n])
         i = j + 4 + n
     return msgs, out[i:]
+
+
+PANIC = re.compile(rb"thread '[^'\n]*'(?: \(\d+\))? panicked at [^\n]*\n(?:[^\n]*\n)*?(?=thread '|note: |$)|note: run with `RUST_BACKTRACE=1`[^\n]*\n")
+
+
+def norm_stderr(err):
+    """A server's stderr, each panic report (its thread, location and
+    message: klc's internals) as `<panic>`; the rest as written."""
+    return PANIC.sub(lambda m: b'' if m.group(0).startswith(b'note: ') else b'<panic>\n', err)
 
 
 def norm_version(b):
@@ -951,9 +1030,22 @@ def norm_version(b):
 
 
 def replay(k, logf, tmp, env=None):
+    """(status, the messages sent, the bytes after the last, stderr with
+    its panics masked, the header blocks that aren't `Content-Length: N`)."""
     st, out, err = run([k, 'lsp', '--replay', logf], tmp, env=env or env_of(None, tmp), timeout=1800)
-    msgs, rest = split_frames(out)
-    return st, b'\n'.join(norm_version(m) for m in msgs), rest, b'panicked' in err
+    odd = []
+    msgs, rest = split_frames(out, odd)
+    return st, b'\n'.join(norm_version(m) for m in msgs), rest, norm_stderr(err), odd
+
+
+def replay_bad(r):
+    """A replay that judged nothing: klc can't read the log (2), a timeout,
+    no message out."""
+    if r[0] in (2, 'timeout'):
+        return f'replay status {r[0]}'
+    if not r[1]:
+        return 'replay sent nothing'
+    return None
 
 
 def session_files(a):
@@ -965,71 +1057,163 @@ def session_files(a):
     return sorted(out)
 
 
-def instantiate(logf, tmp):
-    """A committed session: `$REPO` (and `$SESSIONS`) made this checkout's
-    paths, lengths recomputed."""
+SESSIONS_DIR = os.path.join(REPO, 'tests/lsp/sessions')
+
+
+def placeholders(xdg):
+    """The committed sessions' placeholders and this run's paths: `$SESSIONS`
+    (tests/lsp/sessions), `$XDG` (the server's XDG_CACHE_HOME, its library
+    copies), `$REPO` (this checkout), in the order they're put back."""
+    return [(b'$SESSIONS', SESSIONS_DIR.encode()), (b'$XDG', xdg.encode()), (b'$REPO', REPO.encode())]
+
+
+def to_paths(b, subs):
+    for ph, path in subs:
+        b = b.replace(ph, path)
+    return b
+
+
+def to_placeholders(b, subs):
+    for ph, path in subs:
+        b = b.replace(path, ph)
+    return b
+
+
+def readable(a, rep, files):
+    """The sessions a replay can read (and of this checkout); each other a
+    harness failure (B1: a log klc can't read judges nothing)."""
+    out = []
+    for f in files:
+        try:
+            instantiate(f, tmpdir(a, 'check'))
+            out.append(f)
+        except (ValueError, OSError) as e:
+            rep.n += 1
+            rep.failed(os.path.relpath(f, HOME), f'the session can\'t be read: {e}')
+    return out
+
+
+def instantiate(logf, tmp, xdg=None):
+    """A committed session with its placeholders made this run's paths
+    (`$XDG`: `xdg`, default TMP/xdg, as env_of gives the server), inside
+    each message, lengths recomputed; a generated session must be of this
+    checkout."""
     data = open(logf, 'rb').read()
-    if b'$REPO' not in data and b'$SESSIONS' not in data:
-        return logf
-    sub = lambda b: b.replace(b'$SESSIONS', os.path.join(REPO, 'tests/lsp/sessions').encode()).replace(b'$REPO', REPO.encode())
     ev = read_log(data)
-    out = [b'klc-lsp-log 1\n']
-    for tag, body in ev:
-        if tag == '>':
-            b = sub(body)
-            out.append(b'> %d\n' % len(b) + b + b'\n')
-        elif tag != '<':
-            out.append(tag.encode() + b'\n')
-    f = os.path.join(tmp, 'inst-' + digest(logf.encode()) + '.log')
-    open(f, 'wb').write(b''.join(out))
+    gen = [t for t, _ in ev if t.startswith('name repo ')]
+    if gen and gen[0] != 'name repo ' + REPO:
+        raise ValueError(f'{logf}: a session of another checkout ({gen[0][10:]}): run `sh6.py sessions`')
+    if b'$' not in data:
+        return logf
+    subs = placeholders(xdg or os.path.join(tmp, 'xdg'))
+    out = [(t, to_paths(b, subs)) if t == '>' else (t,) for t, b in ev if t != '<']
+    f = os.path.join(tmp, 'inst-' + digest((logf + (xdg or '')).encode()) + '.log')
+    open(f, 'wb').write(log_bytes(out))
     return f
 
 
 def form_lsp(a):
     rep = Report('lsp', a)
     tmp = tmpdir(a, 'lsp')
-    files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
+    files = readable(a, rep, [f for i, f in enumerate(session_files(a)) if i % a.every == 0])
     if not files:
         rep.differ('sessions', f'no sessions (run `sh6.py sessions`, or see {a.sessions})')
 
     def one(f):
-        lf = instantiate(f, tmp)
-        r, _ = both(a, rep, os.path.relpath(f, HOME), lambda k: replay(k, lf, tmp))
-        if r[3]:
+        # A fresh library-copy directory for each side, at one path, its
+        # tree compared (m1).
+        xdg = os.path.join(tmp, 'xdg-' + digest(f.encode()))
+        lf = instantiate(f, tmp, xdg)
+
+        def go(k):
+            fresh(xdg)
+            return replay(k, lf, tmp, env_of({'XDG_CACHE_HOME': xdg})) + (tree(xdg),)
+        r, _ = both(a, rep, os.path.relpath(f, HOME), go, replay_bad)
+        shutil.rmtree(xdg, ignore_errors=True)
+        if b'<panic>' in r[3]:
             rep.count('klc-panic sessions')
     pool(a, files, one)
     return rep.done()
 
 
+# A live session's bounds: the bytes the server may send, and the time the
+# whole session may take (a server that floods or never answers is a
+# DIFF, not the harness' memory: review M2).
+LIVE_MAX = 64 << 20
+LIVE_DEADLINE = 1800
+
+
+def write_all(fd, data, deadline):
+    """Write to a non-blocking pipe until `deadline`: False if it couldn't
+    (the reader gone, or not reading)."""
+    while data:
+        left = deadline - time.time()
+        if left <= 0:
+            return False
+        _, w, _ = select.select([], [fd], [], left)
+        if not w:
+            return False
+        try:
+            data = data[os.write(fd, data[:1 << 16]):]
+        except BlockingIOError:
+            continue
+        except OSError:
+            return False
+    return True
+
+
 class Live:
-    """A live `klc lsp`, driven in lockstep."""
+    """A live `klc lsp`, driven in lockstep. Its process group is killed at
+    the end (a supervisor's worker too); stderr goes to a bounded file."""
 
     def __init__(self, k, tmp, env):
-        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=limit_out)
+        os.makedirs(OUT_DIR, exist_ok=True)
+        self.err = tempfile.TemporaryFile(dir=OUT_DIR)
+        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, cwd=tmp, env=env,
+                                  preexec_fn=limit_out, start_new_session=True)
         self.buf = b''
         self.n = 0
+        self.total = 0
+        self.msgs = 0
+        self.odd = []
+        self.deadline = time.time() + LIVE_DEADLINE
+        os.set_blocking(self.p.stdin.fileno(), False)
+
+    def kill(self):
+        try:
+            os.killpg(self.p.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
 
     def send(self, body):
-        try:
-            self.p.stdin.write(frame(body))
-            self.p.stdin.flush()
-            return True
-        except (BrokenPipeError, OSError):
-            return False
+        return write_all(self.p.stdin.fileno(), frame(body), self.deadline)
 
     def read(self, timeout=300):
-        """One message's body; None at the end of the output or on a timeout."""
-        end = time.time() + timeout
+        """One message's body; None at the end of the output; 'timeout' (this
+        read's or the session's), 'overflow' (LIVE_MAX bytes), 'badheader'
+        (no Content-Length, or 64 KiB without a header's end)."""
+        end = min(time.time() + timeout, self.deadline)
         fd = self.p.stdout.fileno()
         while True:
             j = self.buf.find(b'\r\n\r\n')
             if j >= 0:
                 m = re.search(rb'Content-Length: *(\d+)', self.buf[:j], re.I)
-                n = int(m.group(1)) if m else 0
+                if not m:
+                    return 'badheader'
+                n = int(m.group(1))
+                if j + 4 + n > LIVE_MAX:
+                    return 'overflow'
                 if len(self.buf) >= j + 4 + n:
+                    if self.buf[:j] != b'Content-Length: %d' % n:
+                        self.odd.append((self.msgs, self.buf[:j]))
+                    self.msgs += 1
                     body = self.buf[j + 4:j + 4 + n]
                     self.buf = self.buf[j + 4 + n:]
                     return body
+            elif len(self.buf) > 65536:
+                return 'badheader'
+            if self.total > LIVE_MAX:
+                return 'overflow'
             left = end - time.time()
             if left <= 0:
                 return 'timeout'
@@ -1039,6 +1223,7 @@ class Live:
             chunk = os.read(fd, 1 << 16)
             if not chunk:
                 return None
+            self.total += len(chunk)
             self.buf += chunk
 
     def sync(self, out):
@@ -1049,11 +1234,14 @@ class Live:
         ids = [f'kl-sync-{self.n}a', f'kl-sync-{self.n}b']
         for sid in ids:
             if not self.send(json.dumps({'jsonrpc': '2.0', 'id': sid, 'method': 'kl/sync'}).encode()):
+                out.append(b'<unsent>')
                 return False
             while True:
                 m = self.read()
-                if m is None or m == 'timeout':
+                if m is None or isinstance(m, str):
                     out.append(f'<{m or "eof"}>'.encode())
+                    if m:
+                        self.kill()
                     return False
                 if b'"id":"%s"' % sid.encode() in m:
                     break
@@ -1061,6 +1249,7 @@ class Live:
         return True
 
     def finish(self, out, close=True):
+        """Read to the end; (status, stderr masked, odd headers)."""
         if close:
             try:
                 self.p.stdin.close()
@@ -1070,21 +1259,29 @@ class Live:
             m = self.read(120)
             if m is None:
                 break
-            if m == 'timeout':
-                out.append(b'<timeout>')
-                self.p.kill()
+            if isinstance(m, str):
+                out.append(f'<{m}>'.encode())
+                self.kill()
                 break
             out.append(norm_version(m))
         try:
-            return self.p.wait(60)
+            st = self.p.wait(max(1, min(60, self.deadline - time.time())))
         except subprocess.TimeoutExpired:
-            self.p.kill()
-            return 'timeout'
+            self.kill()
+            self.p.wait()
+            st = 'timeout'
+        # (What the group left running: a worker.)
+        self.kill()
+        self.p.stdout.close()
+        err = norm_stderr(read_out(self.err))
+        self.err.close()
+        return st, err, self.odd
 
 
 def live(k, logf, tmp, env):
     """A session's messages through a live server in lockstep: the
-    transcript (each step's messages) and the exit status."""
+    transcript (each step's messages), the exit status, whether it ran to
+    its end, stderr (panics masked) and the odd headers."""
     ev = read_log(open(logf, 'rb').read())
     s = Live(k, tmp, env)
     out = []
@@ -1094,6 +1291,7 @@ def live(k, logf, tmp, env):
             continue
         out.append(b'== ' + (re.search(rb'"method":"([^"]*)"', body) or re.search(b'()', b'')).group(1))
         if not s.send(body):
+            out.append(b'<unsent>')
             ok = False
             break
         if b'"method":"exit"' in body:
@@ -1101,41 +1299,88 @@ def live(k, logf, tmp, env):
         if not s.sync(out):
             ok = False
             break
-    st = s.finish(out, True)
-    return st, b'\n'.join(out), ok
+    st, err, odd = s.finish(out, True)
+    return st, b'\n'.join(out), ok, err, odd
+
+
+def live_bad(r):
+    """A live session that judged nothing, or not to its end: a timeout,
+    the server's output past LIVE_MAX or unframed, its end before exit."""
+    if r[0] == 'timeout':
+        return 'the server timed out'
+    for m in (b'<timeout>', b'<overflow>', b'<badheader>', b'<eof>', b'<unsent>'):
+        if m in r[1]:
+            return f'the session ended with {m.decode()}'
+    return None
+
+
+def live_one(k, f, tmp, extra, key):
+    """One live session of the committed or generated session `f`, with a
+    fresh library-copy directory (TMP/xdg-KEY): live's result, its
+    transcript with that directory as `$XDG`, and the directory's tree."""
+    xdg = os.path.join(tmp, 'xdg-' + digest(key.encode()))
+    lf = instantiate(f, tmp, xdg)
+    fresh(xdg)
+    e = dict(extra)
+    e['XDG_CACHE_HOME'] = xdg
+    r = live(k, lf, tmp, env_of(e))
+    r = (r[0], r[1].replace(xdg.encode(), b'$XDG')) + r[2:] + (tree(xdg),)
+    shutil.rmtree(xdg, ignore_errors=True)
+    return r
+
+
+def live_xdg(a, rep, what, f, tmp, extra, bad=live_bad, var_new=None):
+    """A live session on each side, each with a fresh library-copy
+    directory at one path, its tree compared (m1). `var_new`: the
+    environment's names for the new side under `--kind klk`."""
+    def go(k):
+        e = dict(extra)
+        if var_new and k == a.new and a.kind == 'klk':
+            e = {var_new.get(x, x): v for x, v in e.items()}
+        return live_one(k, f, tmp, e, f + what)
+    return both(a, rep, what, go, bad)
 
 
 def form_lsp_live(a):
     rep = Report('lsp-live', a)
     tmp = tmpdir(a, 'lsp-live')
-    files = [f for i, f in enumerate(session_files(a)) if i % (10 * a.every) == 0]
+    files = readable(a, rep, [f for i, f in enumerate(session_files(a)) if i % (10 * a.every) == 0])
 
     def one(f):
-        lf = instantiate(f, tmp)
-        both(a, rep, os.path.relpath(f, HOME), lambda k: live(k, lf, tmp, env_of(None, tmp)))
+        live_xdg(a, rep, os.path.relpath(f, HOME), f, tmp, {})
     pool(a, files, one)
     return rep.done()
 
 
+# The fault specs (lsp_log.rs): analysis deaths (the Nth document
+# analysis), request deaths before the handler, deaths while the answer is
+# written (`write:`, a large one: completion, semantic tokens), two on one
+# input. Each must fire in every session it runs on (the reference's
+# transcript differs from the session's without a fault), or the job is a
+# harness failure.
 FAULTS = ['analysis:1', 'analysis:2', 'analysis:1,analysis:2', 'request:textDocument/hover', 'request:textDocument/completion',
-          'request:textDocument/documentSymbol:2', 'request:textDocument/semanticTokens/full', 'request:textDocument/rename', 'analysis:3,request:textDocument/hover:2']
+          'request:textDocument/documentSymbol', 'request:textDocument/references:2', 'write:textDocument/semanticTokens/full',
+          'write:textDocument/completion:2', 'request:textDocument/rename', 'analysis:3,request:textDocument/hover:2']
 
 
 def form_fault(a):
     rep = Report('fault', a)
     tmp = tmpdir(a, 'fault')
     files = [f for f in session_files(a) if '/gen/' in f]
-    files = [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12]
+    files = readable(a, rep, [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12])
+    base = dict(zip(files, pool(a, files, lambda f: live_one(a.klc, f, tmp, {}, f + ' base'))))
+    for f in files:
+        why = live_bad(base[f])
+        if why:
+            rep.failed(f'{os.path.relpath(f, HOME)} without a fault', why)
     jobs = [(f, spec) for f in files for spec in FAULTS]
 
     def one(j):
         f, spec = j
-        lf = instantiate(f, tmp)
-
-        def go(k):
-            var = 'KLK_LSP_FAULT' if (a.kind == 'klk' and k == a.new) else 'KLC_LSP_FAULT'
-            return live(k, lf, tmp, env_of({var: spec}, tmp))
-        r, _ = both(a, rep, f'{os.path.relpath(f, HOME)} {spec}', go)
+        what = f'{os.path.relpath(f, HOME)} {spec}'
+        r, _ = live_xdg(a, rep, what, f, tmp, {'KLC_LSP_FAULT': spec}, var_new={'KLC_LSP_FAULT': 'KLK_LSP_FAULT'})
+        if r[1] == base[f][1]:
+            rep.failed(what, 'the fault never fired (the transcript is the session\'s without it)')
         if b'internal error' in r[1]:
             rep.count('transcripts with an internal error')
     pool(a, jobs, one)
@@ -1157,7 +1402,12 @@ def stress(k, tmp, close_after):
     reads `close_after` bytes and closes its end (SIGPIPE in the server's
     writes), and its input: the status, and the bytes read."""
     env = env_of(None, tmp)
-    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=limit_out)
+    # (Bounded: at most LIVE_MAX bytes read, LIVE_DEADLINE for the whole,
+    # the server's process group killed at the end: review M2.)
+    close_after = min(close_after, LIVE_MAX)
+    deadline = time.time() + LIVE_DEADLINE
+    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env,
+                         preexec_fn=limit_out, start_new_session=True)
     big = big_program(30000, 1)
     uri = 'file://' + os.path.join(tmp, 'big.kl')
     msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'capabilities': {}}},
@@ -1171,7 +1421,7 @@ def stress(k, tmp, close_after):
     def reader():
         fd = p.stdout.fileno()
         while len(got) < close_after:
-            r, _, _ = select.select([fd], [], [], 600)
+            r, _, _ = select.select([fd], [], [], max(0, min(600, deadline - time.time())))
             if not r:
                 break
             c = os.read(fd, min(1 << 16, close_after - len(got)))
@@ -1179,28 +1429,32 @@ def stress(k, tmp, close_after):
                 break
             got.extend(c)
         p.stdout.close()
-    t = threading.Thread(target=reader)
+    t = threading.Thread(target=reader, daemon=True)
     t.start()
+    os.set_blocking(p.stdin.fileno(), False)
+    write_all(p.stdin.fileno(), b''.join(frame(json.dumps(m).encode()) for m in msgs), deadline)
     try:
-        for m in msgs:
-            p.stdin.write(frame(json.dumps(m).encode()))
-            p.stdin.flush()
         p.stdin.close()
-    except (BrokenPipeError, OSError):
+    except OSError:
         pass
-    t.join(900)
+    t.join(max(1, deadline - time.time()))
     try:
-        st = p.wait(900)
+        st = p.wait(max(1, deadline - time.time()))
     except subprocess.TimeoutExpired:
-        p.kill()
         st = 'timeout'
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    if st == 'timeout':
+        p.wait()
     return st, digest(bytes(got)), len(got)
 
 
 def form_stress(a):
     rep = Report('stress', a)
     tmp = tmpdir(a, 'stress')
-    for close_after in (100, 300000, 1 << 40):
+    for close_after in (100, 300000, LIVE_MAX):
         both(a, rep, f'close after {close_after} bytes', lambda k: stress(k, tmp, close_after))
     return rep.done()
 
@@ -1277,8 +1531,17 @@ class Gen:
             self.msg('shutdown', None)
         self.msg('exit', None, False, False)
 
+    def actions(self, uri, text, only=None):
+        """A code action over the whole document: every diagnostic's fixes
+        (review M1: klc answers only for the diagnostics the range meets)."""
+        ctx = {'diagnostics': []}
+        if only:
+            ctx['only'] = only
+        self.msg('textDocument/codeAction', {'textDocument': {'uri': uri}, 'range': {'start': {'line': 0, 'character': 0}, 'end': pos(text, len(text))}, 'context': ctx})
+
     def log(self):
-        return log_bytes(self.ev)
+        # (The checkout's path: a session of another refuses to run, m6.)
+        return log_bytes([('name repo ' + REPO,)] + self.ev)
 
 
 def uri_of(p):
@@ -1305,6 +1568,7 @@ def gen_program(p, seed, per_file=60):
         mp = os.path.join(d, mods[0])
         g.open(uri_of(mp), open(mp, encoding='utf-8', errors='replace').read())
     g.open(uri, text)
+    g.actions(uri, text)
     toks = tokens(text)
     step = max(1, len(toks) // per_file)
     words = [t for _, t in toks if re.match(r'[A-Za-z_]\w*$', t)]
@@ -1329,6 +1593,8 @@ def gen_program(p, seed, per_file=60):
     g.msg('textDocument/rangeFormatting', {'textDocument': {'uri': uri}, 'range': {'start': {'line': a_, 'character': 0}, 'end': {'line': b_, 'character': rng.choice([0, 3])}}, 'options': {'tabSize': 4, 'insertSpaces': True}})
     for o, t in toks[::max(1, len(toks) // 4)]:
         g.msg('textDocument/codeAction', {'textDocument': {'uri': uri}, 'range': {'start': pos(text, o), 'end': pos(text, o + len(t))}, 'context': {'diagnostics': []}})
+    g.actions(uri, text, ['refactor'])
+    g.actions(uri, text, ['quickfix'])
     g.msg('workspace/symbol', {'query': rng.choice(words)[:3] if words else ''})
     g.msg('workspace/symbol', {'query': ''})
     # Broken text, then the text again.
@@ -1337,6 +1603,7 @@ def gen_program(p, seed, per_file=60):
         broken = mutate(rng, text.encode()).decode('utf-8', 'replace')
         g.change(uri, broken, v)
         v += 1
+        g.actions(uri, broken)
         bt = tokens(broken)
         for o, t in bt[::max(1, len(bt) // 5)]:
             g.at(rng.choice(['textDocument/hover', 'textDocument/completion', 'textDocument/signatureHelp', 'textDocument/definition']), uri, broken, o)
@@ -1351,6 +1618,24 @@ def gen_program(p, seed, per_file=60):
     cur = g.ranged(uri, cur, o2, o2 + 1, '🎉x', v)
     v += 1
     g.at('textDocument/hover', uri, cur, o2 + 1)
+    # Two changes in one didChange (applied in order), a client's response
+    # (ignored), $/cancelRequest and $/setTrace, a change and a close of an
+    # unopened document (review m5).
+    lo = rng.randrange(len(cur) + 1)
+    c1 = {'range': {'start': pos(cur, lo), 'end': pos(cur, lo)}, 'text': 'let '}
+    mid = cur[:lo] + 'let ' + cur[lo:]
+    lo2 = rng.randrange(len(mid) + 1)
+    hi2 = min(len(mid), lo2 + rng.randrange(8))
+    c2 = {'range': {'start': pos(mid, lo2), 'end': pos(mid, hi2)}, 'text': ''}
+    g.msg('textDocument/didChange', {'textDocument': {'uri': uri, 'version': v}, 'contentChanges': [c1, c2]}, False)
+    v += 1
+    cur = mid[:lo2] + mid[hi2:]
+    g.actions(uri, cur)
+    g.ev.append(('>', {'jsonrpc': '2.0', 'id': 'client-1', 'result': None}))
+    g.msg('$/cancelRequest', {'id': g.id}, False)
+    g.msg('$/setTrace', {'value': 'off'}, False)
+    g.msg('textDocument/didChange', {'textDocument': {'uri': 'file:///kl-nowhere/unopened.kl', 'version': 1}, 'contentChanges': [{'text': 'fn main() {}\n'}]}, False)
+    g.msg('textDocument/didClose', {'textDocument': {'uri': 'file:///kl-nowhere/unopened.kl'}}, False)
     # Completion right after `.`, `use `, `<T: ` and inside a closure.
     fn_end = cur.rfind('}')
     for ins in ['x.', 'use ', 'fn g<T: ', 'let c = |v: i64| v.']:
@@ -1391,7 +1676,7 @@ def form_sessions(a):
     # (Not the files over SESSION_MAX bytes: the stress probes, whose one
     # analysis takes up to a minute, would make a session of twenty
     # analyses take a quarter of an hour; the ide and onoff forms take them.)
-    progs = sorted({p for p, _ in stages.corpus(REPO) if os.path.getsize(p) < SESSION_MAX})
+    progs = sorted({p for p, _ in stages.corpus(REPO) + sh6_programs() if os.path.getsize(p) < SESSION_MAX})
     progs = [p for i, p in enumerate(progs) if i % a.every == 0]
     ps = probes(10) if a.probes is None else (probes(a.probes) if a.probes else [])
     ps = [p for p in ps if os.path.getsize(p) < SESSION_MAX]
@@ -1439,10 +1724,13 @@ def form_import(a):
                 if f.endswith(ext):
                     shutil.copy(os.path.join(src, t, f), os.path.join(d, f))
                     n[kind] = n.get(kind, 0) + 1
-    sd = os.path.join(tests, 'lsp/sessions')
+    sd = SESSIONS_DIR
     os.makedirs(sd, exist_ok=True)
     tmp = tmpdir(a, 'import')
     bad = 0
+    # This run's server's library copies, where the recorded sessions
+    # name them: `$XDG` (the replay's XDG_CACHE_HOME).
+    xdg_rec = os.path.abspath(a.xdg) if a.xdg else os.path.join(HOME, '.cache')
     for f in sorted(os.listdir(l)):
         data = open(os.path.join(l, f), 'rb').read()
         name = re.search(rb'^name (.*)$', data, re.M)
@@ -1451,48 +1739,47 @@ def form_import(a):
         if LSP_SKIP.search(short) or b'\ntruncated\n' in data:
             n['lsp skipped'] = n.get('lsp skipped', 0) + 1
             continue
-        # The recorded bytes against the replay's (faithfulness).
         ev = read_log(data)
-        sent = b'\n'.join(norm_version(b) for t, b in ev if t == '<')
-        r = replay(a.klc, os.path.join(l, f), tmp, env_of({'XDG_CACHE_HOME': a.xdg}) if a.xdg else None)
-        if r[1] != sent:
-            bad += 1
-            print(f'DIFF import {f}: the replay differs from the recording: {first_difference(sent, r[1])}')
-            continue
-        # Scratch directories (target/klc-lsp-unit-PID-NAME) kept beside it.
-        body = data
-        for m in sorted(set(re.findall(rb'target/klc-lsp-unit-\d+-([A-Za-z0-9_]+)', data))):
-            src = glob_one(os.path.join(REPO, 'target'), b'klc-lsp-unit-*-' + m)
-            if src:
-                dst = os.path.join(sd, 'files', m.decode())
+        # Scratch directories (target/klc-lsp-unit-PID-NAME) kept beside it,
+        # as `$SESSIONS/files/NAME`. The paths are put in placeholders
+        # inside each message, its length then recomputed (one writer).
+        subs = []
+        for m in sorted(set(re.findall(rb'(' + re.escape(REPO.encode()) + rb'/target/klc-lsp-unit-\d+-([A-Za-z0-9_]+))', data))):
+            src = os.path.join(REPO, 'target', os.path.basename(m[0].decode()))
+            if os.path.isdir(src):
+                dst = os.path.join(sd, 'files', m[1].decode())
                 if os.path.isdir(dst):
                     shutil.rmtree(dst)
                 shutil.copytree(src, dst)
-            body = re.sub(rb'(/[^"\s]*)?/target/klc-lsp-unit-\d+-' + m, b'$SESSIONS/files/' + m, body)
-        body = body.replace(REPO.encode(), b'$REPO')
-        keep = [b'klc-lsp-log 1\n']
-        for t, b in read_log(body):
-            if t == '>':
-                keep.append(b'> %d\n' % len(b) + b + b'\n')
-            elif t not in ('<',) and not t.startswith('name'):
-                keep.append(t.encode() + b'\n')
+            subs.append((b'$SESSIONS/files/' + m[1], m[0]))
+        subs += [(b'$XDG', xdg_rec.encode()), (b'$REPO', REPO.encode())]
+        keep = [(t, to_placeholders(b, subs)) if t in ('>', '<') else (t,) for t, b in ev if not t.startswith('name')]
         out = os.path.join(sd, f'{short}.log')
         k = 1
         while os.path.exists(out):
             k += 1
             out = os.path.join(sd, f'{short}.{k}.log')
-        open(out, 'wb').write(b''.join(keep))
+        # The committed file (no `<`: a replay makes them again).
+        open(out, 'wb').write(log_bytes([e for e in keep if e[0] != '<']))
+        # Faithfulness, of the committed file: instantiated as the forms do,
+        # replayed, and compared with the recording (both in placeholders),
+        # the status with the recorded exit.
+        xdg = os.path.join(tmp, 'xdg')
+        fresh(xdg)
+        r = replay(a.klc, instantiate(out, tmp, xdg), tmp, env_of({'XDG_CACHE_HOME': xdg}))
+        got = to_placeholders(r[1], placeholders(xdg))
+        sent = b'\n'.join(norm_version(e[1]) for e in keep if e[0] == '<')
+        ex = [int(t[5:]) for t, _ in ev if t.startswith('exit ')]
+        want = ex[-1] if ex else 0
+        why = replay_bad(r) if sent else None
+        if why or got != sent or r[0] != want:
+            bad += 1
+            detail = why or (first_difference(sent, got) if got != sent else f'status {r[0]}, recorded {want}')
+            print(f'DIFF import {f} -> {os.path.relpath(out, REPO)}: the replay of the committed file differs from the recording: {detail}')
+            continue
         n['lsp'] = n.get('lsp', 0) + 1
     print('import:', ', '.join(f'{k} {v}' for k, v in sorted(n.items())), f', replay differs {bad}')
     return 1 if bad else 0
-
-
-def glob_one(d, pat):
-    import fnmatch
-    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if fnmatch.fnmatch(f.encode(), pat):
-            return os.path.join(d, f)
-    return None
 
 
 # ---- sites ---------------------------------------------------------------------------------------
@@ -1517,6 +1804,24 @@ def fn_at(starts, line):
             break
         name = n
     return name
+
+
+# The quick fixes only the language server makes (lsp_fix.rs `offers`,
+# lsp_lifetimes.rs, lsp_iter.rs): their file, the text that finds the line
+# of their title, and the title's pattern (how a session's code action
+# reaches the site).
+LSPFIX = [
+    ('src/lsp_fix.rs', 'title: format!("add `use {m};`")', r'add `use [^`]*;`'),
+    ('src/lsp_fix.rs', 'title: format!("make `{name}` `pub`")', r'make `[^`]*` `pub`'),
+    ('src/lsp_lifetimes.rs', 'out.push((format!("{title}, on what the view structs hold")', r'name the lifetime the result lives for \(`[^`]*`\), on what the view structs hold'),
+    ('src/lsp_lifetimes.rs', 'out.push((format!("{title}, on the views of the structs too")', r'name the lifetime the result lives for \(`[^`]*`\), on the views of the structs too'),
+    ('src/lsp_lifetimes.rs', 'out.push((title, edits(false)))', r'name the lifetime the result lives for \(`[^`]*`\)'),
+    ('src/lsp_lifetimes.rs', "the function stores it (a setter)", r"name `[^`]*`'s lifetime `[^`]*`: the function stores it \(a setter\)"),
+    ('src/lsp_iter.rs', 'Some(("collect `String`s', r'collect `String`s \(`\.map\(\|s\| format\(s\)\)`\)'),
+    ('src/lsp_iter.rs', 'Some((format!("read through both views', r'read through both views: `.*`'),
+    ('src/lsp_iter.rs', "Some((format!(\"write `+ '{lt}` on", r"write `\+ '[^`]*` on `[^`]*`'s parameter `[^`]*`"),
+    ('src/lsp_iter.rs', 'Some((format!("return `box dyn .. +', r"return `box dyn \.\. \+ '[^`]*`, with `'[^`]*` on the parameter it holds views of"),
+]
 
 
 def static_sites(root=REPO):
@@ -1548,6 +1853,13 @@ def static_sites(root=REPO):
     # (diag.rs's did_you_mean makes its fix at its caller's site:
     # `#[track_caller]`; its own `.fix(` isn't a site.)
     out = [x for x in out if not (x[1] == 'src/diag.rs' and x[0] == 'fix')]
+    # The fixes only the server makes (review M1): each title's line.
+    for rel, lit, _ in LSPFIX:
+        lines = open(os.path.join(root, rel), errors='replace').read().split('\n')
+        at = [i for i, ln in enumerate(lines, 1) if lit in ln]
+        if len(at) != 1:
+            raise SystemExit(f'sh6.py: LSPFIX {rel} {lit!r} is on {len(at)} lines (update LSPFIX)')
+        out.append(('lspfix', rel, at[0], fn_at(fn_starts(os.path.join(root, rel)), at[0])))
     # A `#[track_caller]` helper's sites are its callers' (in its file),
     # through helpers that call helpers.
     for _ in range(8):
@@ -1580,6 +1892,70 @@ def site_key(kind, rel, fn, k):
     return f'{kind}\t{os.path.basename(rel) if rel.count("/") == 1 else rel[4:]}:{fn}#{k}'
 
 
+_MAPS = {}
+
+
+def site_maps():
+    """From sh6-sites.txt: klc's FILE:LINE -> key, klk's site -> key (its
+    fourth column, `-` until SH6e and g fill it in). A key is
+    KIND/FILE:FUNCTION#K."""
+    if not _MAPS:
+        klc, klk = {}, {}
+        for ln in open(SITES):
+            if ln.startswith('#') or not ln.strip():
+                continue
+            p = ln.rstrip('\n').split('\t')
+            key = f'{p[0]}/{p[1]}'
+            klc[p[2]] = key
+            if len(p) > 3 and p[3] != '-':
+                klk[p[3]] = key
+        _MAPS['klc'], _MAPS['klk'] = klc, klk
+    return _MAPS
+
+
+_FNS = {}
+
+
+def fn_of_site(at):
+    """src/F:L -> F:FUNCTION (a diagnostic's site, as SH5's maps key it)."""
+    rel, _, line = at.rpartition(':')
+    if rel not in _FNS:
+        p = os.path.join(REPO, rel)
+        _FNS[rel] = fn_starts(p) if os.path.exists(p) else []
+    return f'{rel}:{fn_at(_FNS[rel], int(line))}'
+
+
+def map_sites(out, kind):
+    """A dump's sites as keys (review M5): each record's `@FILE:LINE` and
+    each fix's `fix I J FILE:LINE` through the site map (klc's line column,
+    or klk's column for `--kind klk`), each diagnostic's `site N FILE:LINE`
+    as FILE:FUNCTION. (output, the sites with no key): a site with no key
+    is written `?FILE:LINE`."""
+    m = site_maps()[kind]
+    missing = set()
+
+    def key(at):
+        k = m.get(at.decode())
+        if k is None:
+            missing.add(at.decode())
+            return b'?' + at
+        return k.encode()
+    out = re.sub(rb'@((?:src|klk|lib)/[^\s:]+:\d+)', lambda mo: b'@' + key(mo.group(1)), out)
+    out = re.sub(rb'^(fix \d+ \d+ )(\S+:\d+)', lambda mo: mo.group(1) + key(mo.group(2)), out, flags=re.M)
+    if kind == 'klc':
+        out = re.sub(rb'^(site \d+ )(src/\S+:\d+)$', lambda mo: mo.group(1) + fn_of_site(mo.group(2).decode()).encode(), out, flags=re.M)
+    return out, sorted(missing)
+
+
+def mapped(a, rep, what, k, r):
+    """run()'s result with its sites mapped; a reference site with no key
+    is a harness failure (the map is stale: `sh6.py sites`)."""
+    out, missing = map_sites(r[1], 'klk' if (a.kind == 'klk' and k == a.new and k != a.klc) else 'klc')
+    if missing and k == a.klc:
+        rep.failed(what, f'sites not in the map: {" ".join(missing[:5])}')
+    return (r[0], out) + tuple(r[2:])
+
+
 def form_sites(a):
     sites = static_sites()
     keyed = []
@@ -1608,34 +1984,96 @@ def form_sites(a):
             kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
         print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))})')
         return 0
-    # --count: the sites the corpus reached, from dump-ide's records and
-    # fixes (the new side's).
+    # --count (a gate, review M4): the sites the corpus reached, from
+    # dump-ide's records and fixes (the new side's), and the quick fixes the
+    # sessions' code actions offered (lspfix sites; the fix kinds).
     table = {}
+    klk_col = {}
     for ln in open(SITES):
         if ln.startswith('#') or not ln.strip():
             continue
         p = ln.rstrip('\n').split('\t')
         table[p[2]] = '\t'.join(p[:2])
+        klk_col['\t'.join(p[:2])] = p[3] if len(p) > 3 else '-'
     reached = {}
+    kinds = {}
     tmp = tmpdir(a, 'sites')
+    norm = lambda s: re.sub(r'`[^`]*`', '`X`', s)
 
     def one(job):
         p, opts = job
-        r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p))
-        return set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M))
-    for s in pool(a, ide_jobs(a), one):
+        r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+        fixes = r[1].split(b'\nfixes\n', 1)[1] if b'\nfixes\n' in r[1] else b''
+        return (set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M)),
+                # (A fix without edits, a help only, is no code action.)
+                [norm(x.decode('utf-8', 'replace')) for x, e in re.findall(rb'^fix \d+ \d+ \S+ (.*)\n((?:  edit .*\n)*)', fixes, re.M) if e])
+    for s, ks in pool(a, ide_jobs(a), one):
         for x in s:
             reached[x.decode()] = reached.get(x.decode(), 0) + 1
+        for x in ks:
+            kinds[x] = kinds.get(x, 0) + 1
+    # The sessions' code actions (every --every, generated and recorded).
+    lsp_titles = {}
+    files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
+
+    def titles(f):
+        try:
+            lf = instantiate(f, tmp)
+        except ValueError:
+            return []
+        ids = set()
+        for tg, b in read_log(open(lf, 'rb').read()):
+            if tg == '>' and b'"textDocument/codeAction"' in b:
+                ids.add(json.dumps(json.loads(b).get('id')))
+        r = replay(a.new, lf, tmp)
+        out = []
+        for m in r[1].split(b'\n'):
+            if not m.startswith(b'{"jsonrpc":"2.0","id":'):
+                continue
+            j = json.loads(m)
+            if json.dumps(j.get('id')) in ids and isinstance(j.get('result'), list):
+                out += [x.get('title', '') for x in j['result']]
+        return out
+    for ts in pool(a, files, titles):
+        for x in ts:
+            lsp_titles[x] = lsp_titles.get(x, 0) + 1
+    for rel, lit, pat in LSPFIX:
+        if any(re.fullmatch(pat, x) for x in lsp_titles):
+            line = [i for i, ln in enumerate(open(os.path.join(REPO, rel), errors='replace').read().split('\n'), 1) if lit in ln][0]
+            reached[f'{rel}:{line}'] = reached.get(f'{rel}:{line}', 0) + 1
     unknown = sorted(x for x in reached if x not in table)
     hit = sorted(k for at, k in table.items() if at in reached)
     miss = sorted(k for at, k in table.items() if at not in reached)
+    allowed = {}
+    if os.path.exists(UNREACHED):
+        for ln in open(UNREACHED):
+            if ln.strip() and not ln.startswith('#'):
+                k, _, why = ln.rstrip('\n').partition('  ')
+                allowed[k.replace(' ', '\t', 1)] = why.strip()
+    session_kinds = {norm(x) for x in lsp_titles}
+    bad = 0
     for k in miss:
-        print('UNREACHED', k.replace('\t', ' '))
+        ok = k in allowed
+        bad += not ok
+        print('UNREACHED' if not ok else 'unreached (allowed)', k.replace('\t', ' '), f'({allowed[k]})' if ok else '')
+    for k in sorted(set(allowed) - set(miss)):
+        print('ALLOWED BUT REACHED', k.replace('\t', ' '), '(drop it from sh6-unreached.txt)')
+        bad += 1
     for x in unknown:
         print('UNMAPPED', x)
-    print(f'sites: {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached, {len(unknown)} reached but not in the map')
+    # (Once klk has sites, SH6e: a reached site klk doesn't map.)
+    started = any(v != '-' for v in klk_col.values())
+    no_klk = [k for k in hit if started and klk_col.get(k, '-') == '-']
+    for k in no_klk:
+        print('NO KLK SITE', k.replace('\t', ' '))
+    no_session = sorted(set(kinds) - session_kinds)
+    for x in no_session:
+        print('FIX KIND IN NO SESSION', x)
+    print(f'sites: {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached ({len(miss) - (bad - len(set(allowed) - set(miss)))} allowed), '
+          f'{len(unknown)} reached but not in the map; fix kinds {len(kinds)}, {len(kinds) - len(no_session)} offered by a session; '
+          f'{sum(lsp_titles.values())} code actions in {len(files)} sessions')
     open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{k}\t{v}\n' for k, v in sorted(reached.items())))
-    return 1 if unknown else 0
+    return 1 if bad or unknown or no_klk or no_session else 0
 
 
 # ---- props ---------------------------------------------------------------------------------------
@@ -1682,11 +2120,11 @@ def form_props(a):
     def lsp_one(f):
         rep.n += 1
         r = replay(k, instantiate(f, tmp), tmp)
-        if r[0] not in (0, 1) or r[3] or b'an internal error' in r[1]:
+        if r[0] not in (0, 1) or b'<panic>' in r[3] or b'an internal error' in r[1]:
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
                 rep.count('sessions with an internal error')
-    pool(a, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0], lsp_one)
+    pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
     # Rename keeps the program: each rename's edits applied, the IR the
     # same with the new name read as the old (three kinds of name).
     pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
@@ -1769,12 +2207,15 @@ def rename_prop(a, rep, k, p, tmp):
         for kind, new in (('same', fresh_name(len(t), words, t)), ('longer', fresh_name(len(t) + 3, words, t + '+')), ('existing', others[int(digest(t.encode()), 16) % len(others)] if others else None)):
             if new is None:
                 continue
+            # (The uses of what is renamed, first: the rename's edits must
+            # be exactly they, review m4.)
+            g.at('textDocument/references', uri_of(p), text, o, {'context': {'includeDeclaration': True}})
             g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
-            tried.append((kind, t, new, g.id))
+            tried.append((kind, t, new, g.id, o > 0 and text[o - 1] == "'"))
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
-    st, out, _, _ = replay(k, lf, tmp)
+    st, out = replay(k, lf, tmp)[:2]
     answers = {}
     for m in out.split(b'\n'):
         try:
@@ -1783,7 +2224,7 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         if 'id' in j:
             answers[j['id']] = j
-    for kind, old, new, rid in tried:
+    for kind, old, new, rid, mark in tried:
         rep.n += 1
         ans = answers.get(rid)
         if ans is None or 'error' in ans or not ans.get('result'):
@@ -1791,6 +2232,15 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         res = ans['result']
         changes = res.get('changes') or {c['textDocument']['uri']: c['edits'] for c in res.get('documentChanges', [])}
+        # (A lifetime's or a label's rename: klc's references doesn't
+        # serve them.)
+        known = (os.path.relpath(p, REPO), old) in RENAME_REFS_KNOWN
+        bad = 'no references' if mark or known else rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), old, new)
+        if bad == 'no references':
+            rep.count('rename without references')
+        elif bad:
+            rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', bad)
+            continue
         texts = {}
         for u, edits in changes.items():
             from urllib.parse import unquote
@@ -1817,6 +2267,59 @@ def rename_prop(a, rep, k, p, tmp):
             rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', first_difference(base, back))
         else:
             rep.count(f'rename {kind} kept')
+
+
+# Where klc's rename and references disagree (klc's, found by the m4
+# check; SELF_HOSTING_PLAN §61.5): (program, name). The property checks
+# the rest of their renames.
+RENAME_REFS_KNOWN = {
+    # references misses a struct named in a view type with lifetime
+    # arguments (`*Two<'a, 'b>`); rename renames it.
+    ('tests/run/lt1p_w06_u11_across_lifetimes.kl', 'Two'),
+    ('tests/run/lifetimes_two_kl_only_callee_locals.kl', 'Two'),
+    ('tests/run/lifetimes_two_w07_ctor_fn.kl', 'Two'),
+    ('tests/run/lifetimes_two_w11_nested_by_value.kl', 'In'),
+    ('tests/run/lifetimes_two_w19_v01_nested_in_one.kl', 'Two'),
+    ('tests/run/lt1p_w13_push_through_view.kl', 'L'),
+    ('tests/run/lt3b_fresh_lifetime_one.kl', 'L'),
+    ('tests/run/vbh_temp_call_ro_ok.kl', 'W'),
+    # references misses a use through a module of the program's own
+    # (`atomic.fence`, `atomic.Ordering`, `m.drop`).
+    ('tests/run/atomic_own_module/main.kl', 'Ordering'),
+    ('tests/run/atomic_own_module/main.kl', 'fence'),
+    ('tests/run/modules_checked/main.kl', 'drop'),
+}
+
+
+def rename_vs_references(changes, refs, old, new):
+    """A rename's edits against `references` at its position (with the
+    declaration): each edit that writes the new name is on a reference, and
+    each reference that is written as the old name is under an edit (a
+    shorthand field's edit may write more; a `Self` is a reference, not
+    renamed). None if they agree, else what differs."""
+    if not refs:
+        return 'no references'
+    key = lambda u, r: (u, r['start']['line'], r['start']['character'], r['end']['line'], r['end']['character'])
+    rs = {key(x['uri'], x['range']) for x in refs}
+    es = [(u, e) for u, edits in changes.items() for e in edits]
+    for u, e in es:
+        if e['newText'] == new and key(u, e['range']) not in rs:
+            return f'an edit on no reference: {key(u, e["range"])}'
+    texts = {}
+    for r in sorted(rs):
+        u, sl, sc = r[0], r[1], r[2]
+        if u not in texts:
+            from urllib.parse import unquote
+            try:
+                texts[u] = open(unquote(u[len('file://'):]), encoding='utf-8', errors='replace').read().split('\n')
+            except OSError:
+                texts[u] = []
+        ln = texts[u][sl] if sl < len(texts[u]) else ''
+        if r[3] != sl or ln.encode('utf-16-le')[2 * sc:2 * r[4]].decode('utf-16-le', 'replace') != old:
+            continue
+        if not any(eu == u and (e['range']['start']['line'], e['range']['start']['character']) <= (sl, sc) <= (e['range']['end']['line'], e['range']['end']['character']) for eu, e in es):
+            return f'a reference not renamed: {r}'
+    return None
 
 
 def build_ir(k, p, texts, tmp):

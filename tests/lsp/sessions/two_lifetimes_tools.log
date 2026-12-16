@@ -1,18 +1,18 @@
 klc-lsp-log 1
-> 589
-{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl","languageId":"kl","version":1,"text":"struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\nenum Tok<'p,'q> { A(str<'p>), B(str<'q>) }\n\nimpl Two {\n    fn gy(self) -> str<'b> {\n        self.y\n    }\n}\n\nfn p2<'b>(t: *const Two<'_, 'b>) -> str<'b> {\n    t.y\n}\n\nfn k8<'r>(o: Option<Two>, s: str<'r>) -> str<'r> {\n    s\n}\n\nfn main() {\n    let t = Two { x: \"a\", y: \"b\" };\n    let k = Tok.A(\"p\");\n    print(t.gy(), p2(&t), k8(None, \"s\"), \"\\n\");\n}\n"}}}
+> 591
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl","languageId":"kl","version":1,"text":"struct Two<'a, 'b> { x: str<'a>, y: str<'b> }\n\nenum Tok<'p,'q> { A(str<'p>), B(str<'q>) }\n\nimpl Two {\n    fn gy(self) -> str<'b> {\n        self.y\n    }\n}\n\nfn p2<'b>(t: *const Two<'_, 'b>) -> str<'b> {\n    t.y\n}\n\nfn k8<'r>(o: Option<Two>, s: str<'r>) -> str<'r> {\n    s\n}\n\nfn main() {\n    let t = Two { x: \"a\", y: \"b\" };\n    let k = Tok.A(\"p\");\n    print(t.gy(), p2(&t), k8(None, \"s\"), \"\\n\");\n}\n"}}}
 p
-> 164
-{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":19,"character":13}}}
-> 164
-{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":20,"character":13}}}
-> 163
-{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":2,"character":37}}}
-> 164
-{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":21,"character":19}}}
-> 164
-{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":21,"character":27}}}
-> 206
-{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":5,"character":24},"context":{"includeDeclaration":true}}}
-> 182
-{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-77440.kl"},"position":{"line":5,"character":24},"newName":"'long"}}
+> 166
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":19,"character":13}}}
+> 166
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":20,"character":13}}}
+> 165
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":2,"character":37}}}
+> 166
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":21,"character":19}}}
+> 166
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":21,"character":27}}}
+> 208
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":5,"character":24},"context":{"includeDeclaration":true}}}
+> 184
+{"jsonrpc":"2.0","id":7,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt1b2-tools-1635446.kl"},"position":{"line":5,"character":24},"newName":"'long"}}

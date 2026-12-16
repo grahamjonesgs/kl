@@ -1,12 +1,12 @@
 klc-lsp-log 1
-> 308
-{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct P { x: i64 }\n\nimpl P {\n    fn double(self) -> i64 {\n        2 * self.x\n    }\n}\n\nfn main() {\n    let p = P { x: 1 };\n    print(p.doubel());\n}\n"}}}
+> 231
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum Mode { Slow, Fast }\n\nfn main() {\n    let m = Mode.Fsat;\n    print(m);\n}\n"}}}
 p
 p
 d
 p
-> 482
-{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":10,"character":12},"end":{"line":10,"character":18}},"context":{"diagnostics":[{"range":{"start":{"line":10,"character":12},"end":{"line":10,"character":18}},"severity":1,"source":"klc","message":"struct `P` has no method `doubel`\n= note: its methods are: double; its fields are: x\n= help: did you mean `double`?"}],"only":["quickfix"]}}}
-> 313
-{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct P { x: i64 }\n\nimpl P {\n    fn double(self) -> i64 {\n        2 * self.x\n    }\n}\n\nfn main() {\n    let p = P { x: 1 };\n    print(p.double());\n}\n"}]}}
+> 462
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":17},"end":{"line":3,"character":21}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":17},"end":{"line":3,"character":21}},"severity":1,"source":"klc","message":"enum `Mode` has no variant `Fsat`\n= note: its variants are: Slow, Fast\n= help: did you mean `Fast`?"}],"only":["quickfix"]}}}
+> 236
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"enum Mode { Slow, Fast }\n\nfn main() {\n    let m = Mode.Fast;\n    print(m);\n}\n"}]}}
 p

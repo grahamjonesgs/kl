@@ -1,0 +1,33 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+use cmp;
+enum Color { Red, Blue }
+impl Color {
+    fn label(self) -> i64 { 1 }
+}
+enum Opt<T> { No, Yes(T) }
+struct Pnt { x: i64 }
+impl Pnt {
+    fn size(self) -> i64 { 1 }
+    unsafe fn danger() -> i64 { 1 }
+}
+trait Shape { fn area(self) -> i64; }
+impl Shape for Pnt { fn area(self) -> i64 { 1 } }
+trait Two { let K: i64; }
+trait One { let K: i64; }
+fn z<T: One + Two>(x: T) -> i64 { T.K }
+fn f<T: Copy>(x: T) {}
+fn g<T>(x: T) { f(x) }
+fn o(v: Opt<i64>) {}
+fn takes(x: Pointt) {}
+fn main() {
+    print(Color.Red.labl());
+    let s = Pnt.sze;
+    print(Pnt.danger());
+    let a = <Pnt as Shape>.area;
+    print(cmp.mx(1, 2));
+    match Color.Red { Colr.Red => print(1), _ => print(2) }
+    var k = 1;
+    let m = (0..3).map(|i| i + k);
+    let b: box dyn Iterator<Item = i64> = box m;
+}

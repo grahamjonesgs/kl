@@ -1,0 +1,11 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+#[allow(all_zero_drp)]
+struct S { x: i64 }
+#[derive(Clne)]
+struct T { x: i64 }
+#[inlin]
+fn f() {}
+#[used]
+var g: i64 = 0;
+fn main() {}
