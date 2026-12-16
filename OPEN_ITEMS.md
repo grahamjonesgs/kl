@@ -4163,11 +4163,12 @@ verdict is the same, only the text of a note changed.
   unchanged. KF9b: a stack overflow both compilers had (`owns` on a struct holding itself, before
   the containment cut) fixed in both, and a klk-only division by zero in wide.kl's `mul_add` (a
   size past 2^64 times a small count), both found by the random graphs.
-  KF9c: klk compiles (build, test, check) on the main stack where the hard stack limit allows
-  128 MB and no address space limit is set, on klc's thread otherwise, with the same height limit
-  and output (the dumps keep the thread). KF9d: C2's pass-long layout memo was cleared slot by slot
-  at every outermost layout (+9% instructions on klk's self-compile, most of §61.7's board +7%);
-  now 1.3% under main's klk (SELF_HOSTING_PLAN §61.8).
+  KF9d: C2's pass-long layout memo was cleared slot by slot at every outermost layout (+9%
+  instructions on klk's self-compile, most of §61.7's board +7%); now under main's klk
+  (SELF_HOSTING_PLAN §61.8; KF9c, the main stack, was reverted after review: §61.9). After the
+  review (§61.9): KF9e, a struct's instance that holds itself (`W<u8>` of `struct W<T> { w: W<T> }`)
+  overflowed both compilers' `too_large`, in main too; now cut. KF9f, `owns`' busy marks a flag per
+  id; KF9g, klk's lowering keeps the layout memo (6,000 nested enums 14.6 s → 0.06 s).
 
 ## 2. Open: the language
 

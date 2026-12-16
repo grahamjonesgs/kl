@@ -8462,6 +8462,8 @@ so the height limit is 16,384 either way), and on a thread otherwise.
 
 ### 61.8 KF9c, KF9d: the main stack where it will do; the layout memo's clears (2026-12-16)
 
+(KF9c was reverted after the review, §61.9: klk is on klc's thread always. KF9d stands.)
+
 The coordinator: run on the main stack where the hard stack limit allows 128 MB and no address space
 limit is set, on the thread otherwise, with the same height limit and output either way; then the
 board's fixed point again.
@@ -8515,3 +8517,67 @@ gates-d/):
 | `cargo test` (at KF9c; KF9d changes klk alone, which the suite doesn't build) | unit tests 408 passed; tests/suite.rs 16,133 passed, 1 failed: `gtraits: many generic functions bounded by an associated type` took 21.0 s at a machine load of ~40 (a 20 s bound); alone it passed |
 | `fixedpoint.sh --quick --dumps` | holds (KF9c and KF9d); KF9d's s2 peaks 112,256 / 114,028 KiB (≤ 120,832); B, C, D dumps identical |
 | `stages.py build --exe --bparts --every 16` | kf9 checks pass, both paths (KF9c and KF9d); IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
+
+### 61.9 The KF9 review: KF9c reverted; KF9e–g (2026-12-16)
+
+The review (~/.cache/kl-kf9-review/review.md): 0 BLOCKER, 3 MAJOR, 4 MINOR, 4 NIT.
+
+- **MAJOR 1 and 2, KF9c: reverted** (1868749); klk is always on klc's thread again, as KF9b had it.
+  The main path's height limit assumed klc's thread would be 256 MB wherever no address space limit
+  is set, but klc halves when the mapping fails without one (a data limit, strict overcommit): under
+  `ulimit -d 200000` klc refuses a 10,000-term chain past 7,927 levels and KF9c's klk built it. (So
+  §61.7's closing note, "16,384 either way", was wrong.) And 128 MB overflowed on deep types, which
+  the parser doesn't bound: 100,000 nested generic structs (`S{i} { x: G<S{i-1}> }`), and 300,000
+  plain ones, build on klc's 256 MB thread and died of SIGSEGV on KF9c's main stack. KF9c saved
+  ~2.5% of the board's CPU, KF9d the rest of §61.7's cost; the board's last thread-path run (§61.7)
+  and KF9d's CPU (§61.8) stand for the board, with no rerun.
+- **MAJOR 3, KF9e (7952da6), both compilers, in main too:** `struct W<T> { w: W<T>, t: T }` with
+  `struct U { w: W<u8> }` overflowed the stack in names' `too_large`: the containment check took the
+  declared structs and every enum (instances included) but no struct instance, so `W<u8>`, made for
+  `U`'s field, was never cut. Now the structs' instances are nodes too, after the declared structs
+  and all the enums: the cycles left by then are of instances alone, whose templates are reported, so
+  they are cut without a report of their own, and no declared enum's report goes to an instance.
+  tests/fail/kf9_instance_holds_itself.kl (`W`, an `L<T>` enum, and `enum E { A(P<E>) }`, reported
+  at `E` as before): the same 3 errors in both. The review's hand probes h1–h5: klk = klc; h2 and
+  h2e, which crashed, now give the templates' errors. Six more variants (two templates holding each
+  other's instances, through a tuple, an instance of an instance, an enum template, one used only
+  behind a pointer, a declared struct inside: ~/.cache/kl-kf9-tmp/m3/): klk = klc; main's klc
+  crashed on three, now refused with the templates' errors. 1,500 random graphs (the review's
+  gen2.py, seeds 90,000 on, 367 accepted): old klc = new klc = new klk.
+- **MINOR 4, KF9f (3bd67fa), both:** `owns`' busy marks are a flag per struct and enum id, not a list
+  scanned at each call. own2000 (2,000 nested owning structs; instructions): klc 205.3 G → 177.5 G
+  (main 193.7 G); klk 66.6 G → 21.7 G with KF9g (main's klk 52.4 G).
+- **MINOR 1, KF9g (58ebb05), klk:** the lowering keeps the layout memo through the module (it asked
+  each enum's `payload_layout` at each use, laying a chain of nested enums out again each time).
+  6,000 nested enums: 14.6 s → 0.06 s (klc 1.5–1.9 s); IR klc's. klk's self-compile 33.33 G
+  instructions (KF9d 34.23 G, main's klk 34.67 G), IR identical, peak unchanged. klc's enum chains
+  stay quadratic (6,000 in 1.5–1.9 s); left.
+- **MINOR 3, tests (aa0a104):** `kf9_limits` adds 10,000 terms under a 200,000 KB data limit
+  (refused alike), 100,000 nested generic structs (built alike, ~4 s each), each with no address
+  space limit where the hard one allows (the stages' 4 GB would hide a stack chosen by it), and 6,000
+  nested enums under 2 s. KF9c's klk fails the first two, KF9's lowering the third.
+- **Noted, not done:** MINOR 2, containment is still quadratic when one large component is cut many
+  times (a by-value double chain, refused programs only: 20,000 in 5 s klc / 8.4 s klk), as its doc
+  comment says; §61.1's "linear" is for the components cut once.
+- **NITs, noted:** (1) stacklimit.kl calls `mallopt` through a Kl fn value, without klausscpu's
+  `signext` on the i32 -8; latent (the board's musl has no `mallopt`, x86-64 ignores the high bits).
+  (2) `run` passes the address of the internal `@kl.klk_thread`, sound while Kl's internal functions
+  keep the C convention. (3) One arena gives klk's thread ~64 MB more heap than klc's under a tight
+  `ulimit -v` (klc's THREAD_COST); exit parity at that edge only. (4) names.kl `type_node` takes the
+  enum index base from `tys.structs.len` at each call, not the graph's stored count; correct while
+  nothing in the loop adds a struct.
+
+**Gates** (Graham's lighter set, §60.2; klk built from aa0a104 by the branch's release klc; logs
+~/.cache/kl-kf9-tmp/gates-e/):
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical |
+| `cargo test` | unit tests 407 of 408 at a machine load of ~15–25: lsp `did_you_mean_is_linear` took 28.8 s (a 20 s bound, as in §61.6), 8.1 s alone and passed; tests/suite.rs 16,135 passed, 0 failed |
+| `fixedpoint.sh --quick --dumps` | holds; s2 peaks 112,412 / 110,388 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass (with the new cases); IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
+| `stages.py fail` | 4,966 jobs, wrong 0; against the baseline (4 entries) 0 new, 0 no longer seen |
+
+Deliberate output changes: programs where a struct's instance holds itself (h2, h2e, the variants
+above) were a stack overflow in both compilers and are now refused with the templates' "contains
+itself" errors. Nothing else.
