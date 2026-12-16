@@ -121,10 +121,10 @@ def limit_out():
     resource.setrlimit(resource.RLIMIT_FSIZE, (OUT_MAX, OUT_MAX))
 
 
-def read_out(f):
+def read_out(f, most=OUT_READ):
     f.seek(0)
-    head = f.read(OUT_READ)
-    if len(head) < OUT_READ:
+    head = f.read(most)
+    if len(head) < most:
         return head
     h = hashlib.sha256(head)
     n = len(head)
@@ -137,7 +137,7 @@ def read_out(f):
     return head + f'\n[output of {n} bytes, sha256 {h.hexdigest()[:16]}]\n'.encode()
 
 
-def run(cmd, cwd=None, inp=None, env=None, timeout=300):
+def run(cmd, cwd=None, inp=None, env=None, timeout=300, read=OUT_READ):
     """(status, stdout, stderr); status 'timeout' when it took too long (its
     process group killed). The outputs go through files (OUT_MAX, OUT_READ)."""
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -153,7 +153,7 @@ def run(cmd, cwd=None, inp=None, env=None, timeout=300):
             p.wait()
         if st == -signal.SIGXFSZ or os.fstat(fo.fileno()).st_size >= OUT_MAX or os.fstat(fe.fileno()).st_size >= OUT_MAX:
             sys.stderr.write(f'sh6.py: output over {OUT_MAX} bytes: {" ".join(map(str, cmd))[:200]} (in {cwd})\n')
-        return st, read_out(fo), read_out(fe)
+        return st, read_out(fo, read), read_out(fe, read)
 
 
 def digest(b):
@@ -366,7 +366,9 @@ def form_onoff(a):
             on = run([a.new, 'check', '--record', '--diag-keys'] + k_opts + [base], cwd)
             off = run([a.new, 'check', '--diag-keys'] + k_opts + [base], cwd)
         else:
-            on = run([a.new, 'dump-ide'] + opts + [base], cwd)
+            # (The index runs to 27 MB on klk's modules: read whole, for the
+            # diagnostics after it.)
+            on = run([a.new, 'dump-ide'] + opts + [base], cwd, read=OUT_MAX)
             off = run([a.new, 'dump-ide', '--off'] + opts + [base], cwd)
             on = (on[0], diag_section(on[1]), on[2])
             off = (off[0], diag_section(off[1]), off[2])
@@ -739,9 +741,14 @@ def form_buildg(a):
         dbg = os.path.join(REPO, 'tests/debug')
         for e in sorted(os.listdir(dbg)):
             p = os.path.join(dbg, e, 'main.kl') if os.path.isdir(os.path.join(dbg, e)) else os.path.join(dbg, e)
-            if p.endswith('.kl') and os.path.exists(p):
+            if p.endswith('.kl') and os.path.exists(p) and e not in LLDB_SKIP:
                 both(a, rep, f'lldb {os.path.relpath(p, REPO)}', lambda k: lldb(k, p, tmp))
     return rep.done()
+
+
+# (tests/debug/every: timer handlers run while lldb steps main, so where a
+# `next` ends varies; its -g IR is compared.)
+LLDB_SKIP = {'every'}
 
 
 def lldb(k, p, tmp):
@@ -749,12 +756,30 @@ def lldb(k, p, tmp):
     b = run([k, 'build', '-g', '--target', 'x86_64-linux', '-o', exe, os.path.basename(p)], os.path.dirname(p))
     if b[0] != 0:
         return mask_times(b)
-    # (No `kill`, and the process' exit lines dropped: lldb prints them when
-    # the inferior's end is seen, which varies.)
-    cmds = ['b main', 'run', 'bt 3', 'frame variable', 'next', 'next', 'frame variable', 'bt 3']
+    # (The process' exit lines and "location added to breakpoint" dropped:
+    # lldb prints them when it sees the event, at a varying place.)
+    # (`kl.main`, one location: `b main` finds the C main too, and lldb
+    # numbered the two locations in either order under load. `kill`: else
+    # lldb waits a minute at its end.)
+    cmds = ['b kl.main', 'run', 'bt 3', 'frame variable', 'next', 'next', 'frame variable', 'bt 3', 'kill']
     r = run(['lldb', '--batch', '--no-lldbinit'] + sum((['-o', c] for c in cmds), []) + [exe], tmp, timeout=300)
     f = lambda x: re.sub(rb'0x[0-9a-f]+', b'0xX', re.sub(rb'[Pp]rocess \d+', b'process P', x))
-    lines = [ln for ln in f(r[1]).split(b'\n') if not re.match(rb'\s*process P (exited|stopped|launched|resuming)', ln, re.I)]
+    # (A variable not yet set shows what the stack held, which varies: the
+    # numbers in `frame variable`'s output are masked, the names, types
+    # and shapes kept; the -g IR, compared whole above, holds the values'
+    # locations.)
+    lines = [ln for ln in f(r[1]).split(b'\n') if not re.match(rb'\s*(process P (exited|stopped|launched|resuming)|\d+ locations? added to breakpoint)', ln, re.I)]
+    # (Nor the stop reason: a `next` that lands on the breakpoint's line is
+    # reported as the step's end or as the breakpoint, either way.)
+    lines = [re.sub(rb'stop reason = .*', b'stop reason = R', ln) for ln in lines]
+    out, fv = [], False
+    for ln in lines:
+        if ln.startswith(b'(lldb) '):
+            fv = ln.startswith(b'(lldb) frame variable')
+        elif fv:
+            ln = re.sub(rb'-?\b\d+\b', b'N', ln)
+        out.append(ln)
+    lines = out
     return (r[0], b'\n'.join(lines), b'')
 
 
@@ -1380,7 +1405,12 @@ def form_sessions(a):
 
 # The in-crate lsp tests whose sessions aren't kept: property tests and
 # fuzzers over every file (the props form and the generator cover them).
-LSP_SKIP = re.compile(r'rename_keeps_the_program|rename_to_other_names|fuzz_|same_def_maps_each_definition|declarations_are_unique|did_you_mean_is_linear|^main$')
+# (Not imported: the property and fuzz tests' thousands of sessions; the
+# sessions of tests on unnamed threads (`main`); and two whose files change
+# on disk mid-session, which a replay can't give: rename_reaches_every_user_
+# of_a_module writes broken.kl between requests, and rename_refuses_a_
+# directory_too_big_to_scan's 402 files are gone when it ends.)
+LSP_SKIP = re.compile(r'rename_reaches_every_user_of_a_module|rename_refuses_a_directory_too_big_to_scan|rename_keeps_the_program|rename_to_other_names|fuzz_|same_def_maps_each_definition|declarations_are_unique|did_you_mean_is_linear|^main$')
 
 
 def form_import(a):
@@ -1396,6 +1426,12 @@ def form_import(a):
         os.makedirs(d, exist_ok=True)
         src = os.path.join(c, kind)
         for t in sorted(os.listdir(src)) if os.path.isdir(src) else []:
+            # (`-`: off a test thread, the property tests' on_klc_stack
+            # threads: the repository's files and their mutants, which the
+            # fmt and md forms take from the repository itself.)
+            if t == '-':
+                n[kind + ' skipped'] = len(os.listdir(os.path.join(src, t)))
+                continue
             for f in sorted(os.listdir(os.path.join(src, t))):
                 if f.endswith(ext):
                     shutil.copy(os.path.join(src, t, f), os.path.join(d, f))
@@ -1508,7 +1544,33 @@ def static_sites(root=REPO):
                     out.append(('ide.' + m.group(1), rel, i, fn_at(starts, i)))
     # (diag.rs's did_you_mean makes its fix at its caller's site:
     # `#[track_caller]`; its own `.fix(` isn't a site.)
-    return sorted((x for x in out if not (x[1] == 'src/diag.rs' and x[0] == 'fix')), key=lambda x: (x[1], x[2], x[0]))
+    out = [x for x in out if not (x[1] == 'src/diag.rs' and x[0] == 'fix')]
+    # A `#[track_caller]` helper's sites are its callers' (in its file),
+    # through helpers that call helpers.
+    for _ in range(8):
+        moved = False
+        for rel in sorted({x[1] for x in out}):
+            p = os.path.join(root, rel)
+            lines = open(p, errors='replace').read().split('\n')
+            starts = fn_starts(p)
+            tc = {n for i, n in starts if i >= 2 and lines[i - 2].strip() == '#[track_caller]'}
+            helpers = {}
+            for x in out:
+                if x[1] == rel and x[3] in tc:
+                    helpers.setdefault(x[3], []).append(x[0])
+            if not helpers:
+                continue
+            moved = True
+            out = [x for x in out if not (x[1] == rel and x[3] in helpers)]
+            for h, kinds in sorted(helpers.items()):
+                for i, ln in enumerate(lines, 1):
+                    if ln.strip().startswith('//') or re.search(r'\bfn\s+%s\b' % h, ln):
+                        continue
+                    for _m in re.finditer(r'(?<![A-Za-z0-9_])%s\(' % h, ln):
+                        out += [(k, rel, i, fn_at(starts, i)) for k in kinds]
+        if not moved:
+            break
+    return sorted(out, key=lambda x: (x[1], x[2], x[0]))
 
 
 def site_key(kind, rel, fn, k):
@@ -1597,8 +1659,9 @@ def form_props(a):
         open(f1, 'wb').write(text)
         open(f2, 'wb').write(r[1])
         strip = lambda b: re.sub(rb', span: Span \{ lo: \d+, hi: \d+ \}', b'', b).split(b'\n', 1)[-1]
-        t1 = run([k, 'dump-ast', '--tokens', f1], tmp)[1]
-        t2 = run([k, 'dump-ast', '--tokens', f2], tmp)[1]
+        # (Read whole: klk/check.kl's tokens are 18 MB.)
+        t1 = run([k, 'dump-ast', '--tokens', f1], tmp, read=OUT_MAX)[1]
+        t2 = run([k, 'dump-ast', '--tokens', f2], tmp, read=OUT_MAX)[1]
         if strip(t1) != strip(t2):
             rep.differ(f'fmt tokens {p}', first_difference(strip(t1), strip(t2)))
     pool(a, [p for p in kl_files(a) if p.startswith(REPO)], fmt_one)
@@ -1649,17 +1712,60 @@ def apply_edits(text, edits):
     return text
 
 
+# (Not names to rename to: the lexer's keywords and the contextual ones.)
+KEYWORDS = set('fn let var if else while loop for in break continue return struct as true false defer null const enum match box unsafe '
+               'trait impl use pub self Self dyn where move mod type extern static'.split())
+IDENT = rb'A-Za-z0-9_'
+
+
+def replace_word(b, old, new):
+    """lsp_tests' replace_word: `old` where it is a whole word."""
+    return re.sub(rb'(?<![' + IDENT + rb'])' + re.escape(old) + rb'(?![' + IDENT + rb'])', lambda m: new, b)
+
+
+def has_word(b, w):
+    return re.search(rb'(?<![' + IDENT + rb'])' + re.escape(w) + rb'(?![' + IDENT + rb'])', b) is not None
+
+
+def fresh_name(n, words, seed):
+    """A name of n characters found as a word in none of `words`
+    (deterministic: from `seed`)."""
+    for i in range(1000):
+        h = digest(f'{seed}/{i}'.encode())
+        c = 'q' + ''.join(ch if ch.isalpha() else chr(ord('a') + int(ch)) for ch in h)
+        c = (c * (n // len(c) + 1))[:n]
+        if c not in KEYWORDS and not any(has_word(w, c.encode()) for w in words):
+            return c
+    return None
+
+
 def rename_prop(a, rep, k, p, tmp):
+    """lsp_tests' rename property (rename_all) on a sample of the program's
+    tokens: to a fresh name as long (the IR with it read back is the
+    original's), longer (the same, numbers masked), and to a name in use
+    (if made, it compiles). Programs that don't build are skipped."""
+    base_ir = build_ir(k, p, None, tmp)
+    if base_ir is None:
+        rep.count('rename programs skipped (no IR)')
+        return
     text = open(p, encoding='utf-8', errors='replace').read()
-    names = sorted({t for _, t in tokens(text) if re.match(r'[a-z_][a-z0-9_]*$', t)})
+    srcs = [text]
+    if os.path.basename(p) == 'main.kl':
+        d = os.path.dirname(p)
+        srcs += [open(os.path.join(d, f), encoding='utf-8', errors='replace').read() for f in sorted(os.listdir(d)) if f.endswith('.kl') and f != 'main.kl']
+    words = [t.encode() for t in srcs] + [base_ir]
+    names = sorted({t for _, t in tokens(text) if re.match(r'[a-z_][a-z0-9_]*$', t) and len(t) > 1 and t not in KEYWORDS})
     g = Gen(1)
     g.init()
     g.open(uri_of(p), text)
     tried = []
     for o, t in tokens(text)[::7][:16]:
-        if not re.match(r'[A-Za-z_]\w*$', t):
+        if not re.match(r'[A-Za-z_]\w*$', t) or t in KEYWORDS:
             continue
-        for kind, new in (('same', 'z' * len(t) if t != 'z' * len(t) else 'y' * len(t)), ('longer', t + '_q9'), ('existing', names[int(digest(t.encode()), 16) % len(names)] if names else t)):
+        others = [n for n in names if n != t]
+        for kind, new in (('same', fresh_name(len(t), words, t)), ('longer', fresh_name(len(t) + 3, words, t + '+')), ('existing', others[int(digest(t.encode()), 16) % len(others)] if others else None)):
+            if new is None:
+                continue
             g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
             tried.append((kind, t, new, g.id))
     g.end()
@@ -1674,7 +1780,6 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         if 'id' in j:
             answers[j['id']] = j
-    base_ir = build_ir(k, p, None, tmp)
     for kind, old, new, rid in tried:
         rep.n += 1
         ans = answers.get(rid)
@@ -1689,16 +1794,19 @@ def rename_prop(a, rep, k, p, tmp):
             path = unquote(u[len('file://'):])
             texts[path] = apply_edits(open(path, encoding='utf-8', errors='replace').read(), edits)
         ir = build_ir(k, p, texts, tmp)
-        if ir is None or base_ir is None:
-            rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', 'no IR')
+        if ir is None:
+            rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', "the renamed program doesn't build")
             continue
         if kind == 'existing':
             # (lsp_tests' rule: a rename to a name in use, if made, compiles;
             # its program is another one.)
             rep.count('rename existing kept')
             continue
-        back = ir.replace(new.encode(), old.encode())
-        if kind == 'longer':
+        back = replace_word(ir, new.encode(), old.encode())
+        # (A shorthand field pattern renamed grows, `W { w }` to `W { q: w }`:
+        # columns move then, as for a longer name.)
+        grows = any(len(e['newText']) != e['range']['end']['character'] - e['range']['start']['character'] or e['range']['start']['line'] != e['range']['end']['line'] for es in changes.values() for e in es)
+        if kind == 'longer' or grows:
             back, base = re.sub(rb'\d+', b'N', back), re.sub(rb'\d+', b'N', base_ir)
         else:
             base = base_ir
@@ -1754,14 +1862,15 @@ def form_nochange(a):
             n = run([a.new] + c, cwd)
             if o != n:
                 rep.differ(f'{p} {" ".join(c)}', first_difference(o, n))
-        # With the new flags, less their section: the same.
+        # With the new flags, less their section: the same (read whole: the
+        # section is at the end of dumps up to 32 MB).
         rep.n += 2
-        n = run([a.new, 'dump-hir'] + opts + [base], cwd)
-        f = run([a.new, 'dump-hir', '--fixes'] + opts + [base], cwd)
+        n = run([a.new, 'dump-hir'] + opts + [base], cwd, read=OUT_MAX)
+        f = run([a.new, 'dump-hir', '--fixes'] + opts + [base], cwd, read=OUT_MAX)
         if (f[0], cut_section(f[1], b'fixes'), f[2]) != n:
             rep.differ(f'{p} dump-hir --fixes less its section', first_difference(n, f))
-        n = run([a.new, 'dump-ast', base], cwd)
-        f = run([a.new, 'dump-ast', '--fixes', base], cwd)
+        n = run([a.new, 'dump-ast', base], cwd, read=OUT_MAX)
+        f = run([a.new, 'dump-ast', '--fixes', base], cwd, read=OUT_MAX)
         if (f[0], cut_section(f[1], b'fixes'), f[2]) != n:
             rep.differ(f'{p} dump-ast --fixes less its section', first_difference(n, f))
     pool(a, prog_jobs(a), one)

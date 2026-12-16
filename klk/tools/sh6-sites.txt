@@ -2,7 +2,10 @@
 # record site (an `ide::` report), by KIND, klc FILE:FUNCTION#K (the Kth in the function), klc
 # FILE:LINE now, and klk's site (`-` until SH6e/g port it). Made by `sh6.py sites`; the harness
 # fails on a klc site with no line, or a line with no klc site, once klk has sites (SH6e).
-did_you_mean	attrs.rs:unknown#1	src/attrs.rs:37	-
+did_you_mean	attrs.rs:struct_repr#1	src/attrs.rs:160	-
+did_you_mean	attrs.rs:global_attrs#1	src/attrs.rs:302	-
+did_you_mean	attrs.rs:fn_attrs#1	src/attrs.rs:340	-
+did_you_mean	attrs.rs:derives#1	src/attrs.rs:384	-
 did_you_mean	attrs.rs:allow_zero#1	src/attrs.rs:433	-
 ide.note	borrow.rs:build#1	src/borrow.rs:2101	-
 fix	borrow.rs:check_use#1	src/borrow.rs:7537	-
@@ -24,7 +27,6 @@ ide.use_	check.rs:layout#2	src/check.rs:3200	-
 did_you_mean	check.rs:layout#1	src/check.rs:3239	-
 ide.use_	check.rs:layout#3	src/check.rs:3244	-
 fix	check.rs:report_read_only#1	src/check.rs:4381	-
-fix	check.rs:extern_needs_unsafe#1	src/check.rs:4582	-
 ide.expr	check.rs:expr#1	src/check.rs:4624	-
 ide.use_	check.rs:expr#1	src/check.rs:4628	-
 ide.use_	check.rs:expr#2	src/check.rs:4629	-
@@ -56,14 +58,17 @@ ide.use_	check.rs:struct_name#1	src/check.rs:7039	-
 did_you_mean	check.rs:method_value#1	src/check.rs:7117	-
 ide.use_	check.rs:method_value#1	src/check.rs:7120	-
 ide.use_	check.rs:assoc_call#1	src/check.rs:7196	-
+fix	check.rs:assoc_call#1	src/check.rs:7207	-
 ide.inst	check.rs:assoc_call#1	src/check.rs:7222	-
 ide.use_	check.rs:method_call#1	src/check.rs:7251	-
+fix	check.rs:method_call#1	src/check.rs:7276	-
 ide.inst	check.rs:method_call#1	src/check.rs:7307	-
 ide.use_	check.rs:named_call#1	src/check.rs:7626	-
 ide.use_	check.rs:named_call#2	src/check.rs:7628	-
 ide.use_	check.rs:named_call#3	src/check.rs:7658	-
 did_you_mean	check.rs:named_call#1	src/check.rs:7724	-
 ide.use_	check.rs:named_call#4	src/check.rs:7747	-
+fix	check.rs:named_call#1	src/check.rs:7755	-
 ide.use_	check.rs:enum_name#1	src/check.rs:7803	-
 ide.use_	check.rs:find_variant#1	src/check.rs:7812	-
 did_you_mean	check.rs:find_variant#1	src/check.rs:7824	-
