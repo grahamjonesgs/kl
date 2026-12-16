@@ -24,7 +24,7 @@ use process;
 use libpin;
 
 /// klc's built-in libraries, in its order (driver.rs's LIBRARIES).
-let LIBRARY_NAMES: [21]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
+pub let LIBRARY_NAMES: [21]str = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash", "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp"];
 
 /// Is `name` one of klc's built-in libraries (driver.rs `library`: not the
 /// prelude, nor lib/slice.kl)?

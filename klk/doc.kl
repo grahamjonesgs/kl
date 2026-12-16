@@ -1569,3 +1569,1101 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
     }
     Device { name: format(dname), id: format("device.", dname), base: d.base.v, doc: doc_above(t, ls, line), line: line, regs: regs, irqs: irqs, skipped: skipped }
 }
+
+// ---- building the pages ---------------------------------------------------------------------
+
+pub struct Options {
+    input: Option<String>,
+    lib: bool,
+    private: bool,
+}
+
+/// The text of the libraries' program: one that uses each.
+fn lib_root() -> String {
+    var s: String = [];
+    for n in modules.LIBRARY_NAMES {
+        append(&s, "use ", n, ";\n");
+    }
+    s
+}
+
+/// klc's libraries' directory: `KLK_LIB`, else `lib`.
+pub fn libdir() -> String {
+    match os.getenv("KLK_LIB") {
+        Some(l) => format(l),
+        None => format("lib"),
+    }
+}
+
+/// What the program's files give: its sources and tree, the merged module and the modules.
+struct Loaded {
+    src: Source,
+    tree: Ast,
+    sy: Syms,
+    m: Module,
+    mods: Modules,
+}
+
+/// The program's text and its path as klc shows it, or why they can't be had.
+fn read_input(opts: *const Options) -> Result<(String, String), String> {
+    if opts.lib {
+        return Ok((format("<klc's libraries>"), lib_root()));
+    }
+    let Some(input) = opts.input else { return Err(format("no input file")) };
+    match paths.read_module(input[..]) {
+        paths.Read.Missing => Err(format("klc: can't read ", input, ": no such file")),
+        paths.Read.Failed(e) => Err(format("klc: can't read ", input, ": ", e)),
+        paths.Read.Text(t) => Ok((format(input[..]), t)),
+    }
+}
+
+/// Load the program and its modules (klc's libraries whole, whatever the program names: J's, E's
+/// and the views' regions).
+fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String> {
+    var src = Source.new();
+    src.add(path, tx);
+    var diags = Diags.new();
+    var sy = Syms.new();
+    var tree = Ast.new();
+    let ld = libdir();
+    let env = modules.Env { lib: ld.clone(), no_i: os.getenv("KLC_NO_I_LIBS").is_some(), no_j: os.getenv("KLC_NO_J_LIBS").is_some() };
+    if let Err(why) = modules.check_lib(&env) {
+        return Err(why);
+    }
+    let env2 = modules.Env { lib: ld.clone(), no_i: env.no_i, no_j: env.no_j };
+    jlib.ALL = true;
+    let l = modules.load_files(env, &src, &diags, &sy, &tree);
+    let g = merge.merge(l, &env2, &diags, &sy, &tree);
+    jlib.ALL = false;
+    if diags.has_errors() {
+        return Err(diags.render_all(&src));
+    }
+    Ok(Loaded { src: src, tree: tree, sy: sy, m: g.m, mods: g.mods })
+}
+
+/// Load and document. On a syntax error or a module that can't be found, the rendered diagnostics.
+pub fn collect(o: Options) -> Result<Set, String> {
+    let opts = &o;
+    let (path, tx) = match read_input(opts) {
+        Ok(x) => x,
+        Err(e) => return Err(e),
+    };
+    let l = match load(opts, path, tx) {
+        Ok(l) => l,
+        Err(e) => return Err(e),
+    };
+    Ok(build(l, opts))
+}
+
+fn has_main(m: *const Module, sy: *const Syms) -> bool {
+    for i in 0..m.items.len {
+        if let ast.Item.Fn(f) = m.items[i] {
+            if sy.text(f.name.name) == "main" && f.method.is_none() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// An item's position as `merge.item_pos` gives it.
+fn item_lo(it: ast.Item) -> i64 {
+    merge.item_pos(it)
+}
+
+fn str_in(list: []const String, s: str) -> bool {
+    for i in 0..list.len {
+        if list[i][..] == s {
+            return true;
+        }
+    }
+    false
+}
+
+/// A name with `.` trailing removed (`trim_end_matches('.')`).
+fn trim_dots(s: str) -> str {
+    var e = s.len;
+    while e > 0 && s[e - 1] == '.' {
+        e -= 1;
+    }
+    s[..e]
+}
+
+/// The entry `l` names (its page's item with that anchor), as an index into the page's items.
+fn entry_index(set: *const Set, l: *const Link) -> i64 {
+    if l.page < 0 || l.page >= set.pages.len {
+        return -1;
+    }
+    let p = &set.pages[l.page];
+    for i in 0..p.items.len {
+        if p.items[i].id[..] == l.anchor[..] {
+            return i;
+        }
+    }
+    -1
+}
+
+/// Each anchor once per page (a program with errors may define a name twice; the second gets `-2`).
+fn once(seen: *collections.StrSet, id: *String) {
+    var k = 2;
+    let base = id.clone();
+    while !seen.insert(id[..]) {
+        *id = format(base, "-", k);
+        k += 1;
+    }
+}
+
+/// The pages of a loaded program.
+fn build(ld: Loaded, opts: *const Options) -> Set {
+    var l = ld;
+    var b = B { set: Set { base_dir: [], pages: [], lib: opts.lib, private: opts.private, targets: collections.StrMap.new(), mods: take(&l.mods), sy: take(&l.sy) }, tree: take(&l.tree), src: take(&l.src) };
+    let module = take(&l.m);
+    let main_here = has_main(&module, &b.set.sy);
+    let first = if opts.lib { 1 } else { 0 };
+    var used_files: [dyn]String = [];
+    used_files.push(format("index"));
+    used_files.push(format("builtins"));
+    for m in first..b.set.mods.list.len {
+        // The prelude has no page of its own (the built-ins page shows it); lib/cmp.kl has one when
+        // the program uses it, and so have lib/ops.kl and lib/num.kl (`use ops;` in the program or
+        // one of its modules, klc's `fixed` among them; `--lib`'s program uses every library).
+        let nm = b.set.mods.list[m].name[..];
+        let paged = nm == "$cmp" || nm == "$ops" || nm == "$num" || nm == "$iter";
+        if merge.internal(nm) {
+            var used = false;
+            if paged {
+                for x in 0..b.set.mods.list.len {
+                    if merge.internal(b.set.mods.list[x].name[..]) {
+                        continue;
+                    }
+                    for u in b.set.mods.list[x].uses.iter() {
+                        if u.dep == Some(m) {
+                            used = true;
+                        }
+                    }
+                }
+            }
+            if !used {
+                continue;
+            }
+        }
+        let shown_name = format(trim_dots(diag.shown_key(format(nm, "."))[..]));
+        var base = file_safe(shown_name[..]);
+        while str_in(used_files[..], base[..]) {
+            append(&base, "-module");
+        }
+        used_files.push(base.clone());
+        var ftext: String = [];
+        if m < b.src.files.len {
+            ftext = b.src.files[m].text.clone();
+        }
+        let fls = lines_of(ftext[..]);
+        let intro = intro_of(ftext[..], &fls);
+        b.set.pages.push(Page {
+            m: m,
+            name: shown_name.clone(),
+            file: format(base, ".html"),
+            src_file: format(base, ".kl.html"),
+            path: b.set.mods.list[m].path.clone(),
+            builtin: b.set.mods.list[m].builtin,
+            program: m == 0 && main_here,
+            intro: intro,
+            items: [],
+            devices: [],
+            hidden: 0,
+            text: ftext,
+        });
+    }
+    if opts.lib {
+        // A stable sort by name.
+        for a in 1..b.set.pages.len {
+            var c = a;
+            while c > 0 && b.set.pages[c - 1].name[..] > b.set.pages[c].name[..] {
+                let tmp = take(&b.set.pages[c]);
+                b.set.pages[c] = take(&b.set.pages[c - 1]);
+                b.set.pages[c - 1] = tmp;
+                c -= 1;
+            }
+        }
+    }
+    // First the names, so that signatures can link to any page.
+    let priv = opts.private;
+    for ii in 0..module.items.len {
+        let it = module.items[ii];
+        let m = b.set.mods.at(item_lo(it));
+        var p = -1;
+        for pi in 0..b.set.pages.len {
+            if b.set.pages[pi].m == m {
+                p = pi;
+                break;
+            }
+        }
+        if p < 0 {
+            continue;
+        }
+        match it {
+            ast.Item.Struct(s) => {
+                if s.public || priv {
+                    let key = b.set.sy.text(s.name.name);
+                    let n = bare(key);
+                    b.set.targets.insert(key, link_of(p, format("struct.", n)[..]));
+                    for fi in 0..s.fields.len {
+                        let f = b.tree.fields[b.tree.at(s.fields, fi)];
+                        let fname = b.set.sy.text(f.name.name);
+                        b.set.targets.insert(format(key, "::", fname)[..], link_of(p, format("field.", n, ".", fname)[..]));
+                    }
+                }
+            }
+            ast.Item.Enum(e) => {
+                if e.public || priv {
+                    let key = b.set.sy.text(e.name.name);
+                    let n = bare(key);
+                    b.set.targets.insert(key, link_of(p, format("enum.", n)[..]));
+                    for vi in 0..e.variants.len {
+                        let v = b.tree.variants[b.tree.at(e.variants, vi)];
+                        let vname = b.set.sy.text(v.name.name);
+                        b.set.targets.insert(format(key, "::", vname)[..], link_of(p, format("variant.", n, ".", vname)[..]));
+                    }
+                }
+            }
+            ast.Item.Fn(f) => {
+                if f.test.is_none() && f.method.is_none() && (f.public || priv) {
+                    let key = b.set.sy.text(f.name.name);
+                    b.set.targets.insert(key, link_of(p, format("fn.", bare(key))[..]));
+                }
+            }
+            // A trait: a bound or an `impl` naming it links to its entry.
+            ast.Item.Trait(t) => {
+                if t.public || priv {
+                    let key = b.set.sy.text(t.name.name);
+                    b.set.targets.insert(key, link_of(p, format("trait.", bare(key))[..]));
+                }
+            }
+            ast.Item.Global(g) => {
+                // An inherent constant (keyed `Type::NAME`): under its type, with its functions.
+                if (g.public || priv) && g.owner.is_none() {
+                    let key = b.set.sy.text(g.name.name);
+                    let k = if g.mutable || g.extern_.is_some() { "var" } else { "const" };
+                    b.set.targets.insert(key, link_of(p, format(k, ".", bare(key))[..]));
+                }
+            }
+            ast.Item.Device(d) => {
+                let key = b.set.sy.text(d.name.name);
+                b.set.targets.insert(key, link_of(p, format("device.", key)[..]));
+                for ri in 0..d.regs.len {
+                    let r = b.tree.regs[b.tree.at(d.regs, ri)];
+                    let rname = b.set.sy.text(r.name.name);
+                    b.set.targets.insert(format(key, "::", rname)[..], link_of(p, format("reg.", key, ".", rname)[..]));
+                }
+            }
+            _ => {}
+        }
+    }
+    // Methods and inherent constants, under their types (only those of documented types).
+    for ii in 0..module.items.len {
+        if let ast.Item.Global(g) = module.items[ii] {
+            if g.owner.is_some() && (g.public || priv) {
+                let key = b.set.sy.text(g.name.name);
+                let c = rsplit_colons(key);
+                if c >= 0 {
+                    let ty = key[..c];
+                    let name = key[c + 2..];
+                    if let Some(tl) = b.set.lookup(ty) {
+                        b.set.targets.insert(key, Link { page: tl.page, anchor: format("const.", bare(ty), ".", name) });
+                    }
+                }
+            }
+        }
+    }
+    for ii in 0..module.items.len {
+        if let ast.Item.Fn(f) = module.items[ii] {
+            if let Some(md) = f.method {
+                if f.test.is_none() && (f.public || priv) {
+                    let key = b.set.sy.text(f.name.name);
+                    let c = rsplit_colons(key);
+                    if c >= 0 {
+                        let ty = key[..c];
+                        let name = key[c + 2..];
+                        if let Some(tl) = b.set.lookup(ty) {
+                            b.set.targets.insert(key, Link { page: tl.page, anchor: format("method.", b.set.sy.text(md.ty.name), ".", name) });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !opts.lib {
+        if let Some(input) = opts.input {
+            match paths.parent(input[..]) {
+                Some(d) => {
+                    if d.len > 0 {
+                        b.set.base_dir = format(d, "/");
+                    }
+                }
+                None => {}
+            }
+        }
+    }
+    // What the checker knows: the types' "Automatic" traits and `dyn` notes (names::collect's
+    // table), and each function's closure notes (the program checked whole).
+    let knowledge = Knowledge.make(opts);
+    // Then the items.
+    var methods: [dyn]Pending = [];
+    for ii in 0..module.items.len {
+        let it = module.items[ii];
+        let m = b.set.mods.at(item_lo(it));
+        var p = -1;
+        for pi in 0..b.set.pages.len {
+            if b.set.pages[pi].m == m {
+                p = pi;
+                break;
+            }
+        }
+        if p < 0 {
+            continue;
+        }
+        let ftext = b.set.pages[p].text.clone();
+        let ls = lines_of(ftext[..]);
+        let modname = b.set.pages[p].name.clone();
+        let program = b.set.pages[p].program;
+        build_item(&b, &knowledge, &module, it, p, ftext[..], &ls, modname[..], program, &methods);
+    }
+    impls_and_derives(&b, &module);
+    finish(&b, &methods);
+    b.set
+}
+
+/// A method or an inherent constant, kept to go under its type.
+struct Pending {
+    ty: String,
+    item: Item,
+}
+
+/// What the checker knows that the pages show.
+struct Knowledge {
+    /// Per function key, its closure notes (`closure_notes`); and a trait's methods' notes keyed
+    /// `trait:Trait.method`.
+    notes: collections.StrMap<[dyn]Note>,
+    /// The start of each error among the declarations (the types the checker refuses get no
+    /// "Automatic" traits).
+    errs: [dyn]i64,
+}
+
+impl Knowledge {
+    fn make(opts: *const Options) -> Knowledge {
+        Knowledge { notes: collections.StrMap.new(), errs: [] }
+    }
+
+    fn refused(self, lo: i64, hi: i64) -> bool {
+        for e in self.errs.iter() {
+            if *e >= lo && *e < hi {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The prelude's traits the struct or enum `key` has without an `impl` or a derive, as linked
+/// pieces (none for another type).
+fn automatic(k: *const Knowledge, key: str) -> [dyn]Piece {
+    var out: [dyn]Piece = [];
+    out
+}
+
+/// A trait's `dyn` note, `Can't be \`dyn\`: ...` or the trait-object form.
+fn dyn_note(k: *const Knowledge, key: str) -> Option<String> {
+    None
+}
+
+fn add_item(b: *B, p: i64, it: Item) {
+    b.set.pages[p].items.push(it);
+}
+
+fn build_item(b: *B, k: *const Knowledge, module: *const Module, it: ast.Item, p: i64, t: str, ls: *const Lines, modname: str, program: bool, methods: *[dyn]Pending) {
+    let priv = b.set.private;
+    match it {
+        ast.Item.Fn(f) => {
+            if f.test.is_some() {
+                return;
+            }
+            // Traits and their `impl`s' methods.
+            if let Some(md) = f.method {
+                if md.trait_.is_some() {
+                    return;
+                }
+            }
+            if f.method.is_some() {
+                build_method(b, k, module, f, p, t, ls, modname, program, methods);
+                return;
+            }
+            if !(f.public || priv) {
+                b.set.pages[p].hidden += 1;
+                return;
+            }
+            let key = b.set.sy.text(f.name.name);
+            let name = bare(key);
+            let line = line_of(&b.src, f.name.span);
+            var badges: [dyn]str = [];
+            match f.abi {
+                FnAbi.Extern(_) => badges.push("C function"),
+                FnAbi.Export(_) => badges.push("exported to C"),
+                FnAbi.Intrinsic => badges.push("intrinsic"),
+                FnAbi.Kl => {}
+            }
+            if f.unsafe_.is_some() {
+                badges.push("unsafe");
+            }
+            let full = if program { format(name) } else { format(modname, ".", name) };
+            let id = format("fn.", name);
+            var item = new_item(Kind.Fn, name, full[..], id[..], b.fn_sig(f, name, None), doc_above(t, ls, line), line, f.public);
+            item.members = param_members(&k.notes, key, id[..], line);
+            item.badges = badges;
+            add_item(b, p, item);
+        }
+        // A trait: its signature, its methods (members: each declaration as written), and its
+        // implementations in the program and its modules.
+        ast.Item.Trait(tr) => {
+            if !(tr.public || priv) {
+                b.set.pages[p].hidden += 1;
+                return;
+            }
+            let key = b.set.sy.text(tr.name.name);
+            let name = bare(key);
+            let line = line_of(&b.src, tr.name.span);
+            var sig = kw_pieces(tr.public, ["trait"][..]);
+            sig.push(piece(name, "dev", None));
+            // Its parameters with their defaults.
+            if tr.params.len > 0 {
+                var ps: String = [];
+                for i in 0..tr.params.len {
+                    let tp = b.tree.trait_params[b.tree.at(tr.params, i)];
+                    if i > 0 {
+                        append(&ps, ", ");
+                    }
+                    append(&ps, b.set.sy.text(tp.name.name));
+                    if let Some(d) = tp.default {
+                        append(&ps, " = ", diag.shown_key(parser.type_text(&b.tree, &b.set.sy, d)[..]));
+                    }
+                }
+                sig.push(piece(format("<", ps, ">")[..], "", None));
+            }
+            if tr.supers.len > 0 {
+                var ss: String = [];
+                for i in 0..tr.supers.len {
+                    if i > 0 {
+                        append(&ss, " + ");
+                    }
+                    let bd = b.tree.bounds[b.tree.at(tr.supers, i)];
+                    append(&ss, diag.shown_key(parser.bound_text(&b.tree, &b.set.sy, bd)[..]));
+                }
+                sig.push(piece(format(": ", ss)[..], "", None));
+            }
+            var members: [dyn]Member = [];
+            // Its associated types and constants first (each as written, from `type` or `let` to
+            // its `;`).
+            for i in 0..tr.assoc.len {
+                let a = b.tree.assoc_types[b.tree.at(tr.assoc, i)];
+                let ml = line_of(&b.src, a.name.span);
+                let tx = diag.shown_key(span_text(&b.src, a.span));
+                let an = b.set.sy.text(a.name.name);
+                members.push(member(an, format("type.", name, ".", an)[..], init_pieces(tx[..]), member_doc(t, ls, ml, line), ml));
+            }
+            for i in 0..tr.consts.len {
+                let c = b.tree.consts[b.tree.at(tr.consts, i)];
+                let ml = line_of(&b.src, c.name.span);
+                let tx = diag.shown_key(span_text(&b.src, c.span));
+                let cn = b.set.sy.text(c.name.name);
+                members.push(member(cn, format("const.", name, ".", cn)[..], init_pieces(tx[..]), member_doc(t, ls, ml, line), ml));
+            }
+            for i in 0..tr.methods.len {
+                let m = b.tree.idents[b.tree.at(tr.methods, i)];
+                let mname = b.set.sy.text(m.name);
+                let ml = line_of(&b.src, m.span);
+                // The declaration from its line to its body or `;` (it may go on over lines), its
+                // `where` laid out as rustfmt does.
+                let dt = decl_text(t, ls, ml);
+                // (What it does with its closure parameters, as each `impl` must.)
+                var d = member_doc(t, ls, ml, line);
+                if let Some(ns) = k.notes.get(format("trait:", key, ".", mname)[..]) {
+                    for j in 0..ns.len {
+                        append(&d.text, "\n\n`", ns[j].t, "`.");
+                    }
+                }
+                var sg: [dyn]Piece = [];
+                sg.push(piece(dt[..], "", None));
+                members.push(member(mname, format("method.", name, ".", mname)[..], sg, d, ml));
+            }
+            // Whether it can be `dyn`, and the methods a trait object has.
+            var tdoc = doc_above(t, ls, line);
+            if let Some(note) = dyn_note(k, key) {
+                if tdoc.text.len > 0 {
+                    tdoc.push("", line);
+                }
+                tdoc.push(note[..], line);
+            }
+            // (Its implementations, in every module, come below.)
+            var item = new_item(Kind.Trait, name, if program { name } else { format(modname, ".", name)[..] }, format("trait.", name)[..], sig, tdoc, line, tr.public);
+            item.members = members;
+            add_item(b, p, item);
+        }
+        ast.Item.Impl(_) => {}
+        ast.Item.Struct(s) => {
+            if !(s.public || priv) {
+                b.set.pages[p].hidden += 1;
+                return;
+            }
+            let key = b.set.sy.text(s.name.name);
+            let name = bare(key);
+            let line = line_of(&b.src, s.name.span);
+            // `#[repr(packed)]` and the like, as written.
+            var sig: [dyn]Piece = [];
+            for i in 0..s.attrs.len {
+                let a = b.tree.attrs[b.tree.at(s.attrs, i)];
+                sig.push(piece(format(attrs.shown(&b.tree, &b.set.sy, &a), "\n")[..], "kw", None));
+            }
+            let kw = kw_pieces(s.public, [if s.union.is_some() { "union" } else { "struct" }][..]);
+            for i in 0..kw.len {
+                sig.push(clone_piece(&kw[i]));
+            }
+            sig.push(piece(name, "dev", None));
+            let mg = b.marked_generics_pieces(s.views, s.lifetimes, s.generics);
+            for i in 0..mg.len {
+                sig.push(clone_piece(&mg[i]));
+            }
+            var members: [dyn]Member = [];
+            if s.fields.len == 0 {
+                sig.push(piece(" {}", "", None));
+            } else {
+                sig.push(piece(" {\n", "", None));
+            }
+            var hi = s.name.span.hi as i64;
+            var any_hi = false;
+            for i in 0..s.fields.len {
+                let f = b.tree.fields[b.tree.at(s.fields, i)];
+                let fname = b.set.sy.text(f.name.name);
+                var ms: [dyn]Piece = [];
+                ms.push(piece(fname, "", None));
+                ms.push(piece(": ", "", None));
+                b.ty_pieces(f.ty, None, &ms);
+                // A bitfield's width; an unnamed one is in the signature only.
+                if let Some(n) = f.bits {
+                    ms.push(piece(" ", "", None));
+                    ms.push(piece("bits", "kw", None));
+                    var ns: String = [];
+                    n.v.udec(&ns);
+                    ms.push(piece(format(" ", ns)[..], "", None));
+                }
+                sig.push(piece("    ", "", None));
+                for j in 0..ms.len {
+                    sig.push(clone_piece(&ms[j]));
+                }
+                sig.push(piece(",\n", "", None));
+                let fh = b.tree.types[f.ty].span.hi as i64;
+                if !any_hi || fh > hi {
+                    hi = fh;
+                    any_hi = true;
+                }
+                if f.bits.is_some() && fname == "_" {
+                    continue;
+                }
+                let fl = line_of(&b.src, f.name.span);
+                members.push(member(fname, format("field.", name, ".", fname)[..], ms, member_doc(t, ls, fl, line), fl));
+            }
+            if s.fields.len > 0 {
+                sig.push(piece("}", "", None));
+            }
+            var auto: [dyn]Piece = [];
+            if !k.refused(s.name.span.lo as i64, hi) {
+                auto = automatic(k, key);
+            }
+            let full = if program { format(name) } else { format(modname, ".", name) };
+            var item = new_item(if s.union.is_some() { Kind.Union } else { Kind.Struct }, name, full[..], format("struct.", name)[..], sig, doc_above(t, ls, line), line, s.public);
+            item.members = members;
+            // (Marked `<'a>`.)
+            if s.views.is_some() {
+                item.badges.push("view struct");
+            }
+            item.auto = auto;
+            add_item(b, p, item);
+        }
+        ast.Item.Enum(e) => {
+            if !(e.public || priv) {
+                b.set.pages[p].hidden += 1;
+                return;
+            }
+            let key = b.set.sy.text(e.name.name);
+            let name = bare(key);
+            let line = line_of(&b.src, e.name.span);
+            // `#[derive(...)]` as written, as a struct's attributes are.
+            var sig: [dyn]Piece = [];
+            for i in 0..e.attrs.len {
+                let a = b.tree.attrs[b.tree.at(e.attrs, i)];
+                sig.push(piece(format(attrs.shown(&b.tree, &b.set.sy, &a), "\n")[..], "kw", None));
+            }
+            let kw = kw_pieces(e.public, ["enum"][..]);
+            for i in 0..kw.len {
+                sig.push(clone_piece(&kw[i]));
+            }
+            sig.push(piece(name, "dev", None));
+            let mg = b.marked_generics_pieces(e.views, e.lifetimes, e.generics);
+            for i in 0..mg.len {
+                sig.push(clone_piece(&mg[i]));
+            }
+            if let Some(tg) = e.tag {
+                sig.push(piece(": ", "", None));
+                b.ty_pieces(tg, None, &sig);
+            }
+            sig.push(piece(if e.variants.len == 0 { " {}" } else { " {\n" }, "", None));
+            var members: [dyn]Member = [];
+            var hi = e.name.span.hi as i64;
+            var any_hi = false;
+            for i in 0..e.variants.len {
+                let v = b.tree.variants[b.tree.at(e.variants, i)];
+                let vname = b.set.sy.text(v.name.name);
+                var ms: [dyn]Piece = [];
+                ms.push(piece(vname, "const", None));
+                var vh = v.name.span.hi as i64;
+                if let Some(fs) = v.fields {
+                    ms.push(piece("(", "", None));
+                    for j in 0..fs.len {
+                        if j > 0 {
+                            ms.push(piece(", ", "", None));
+                        }
+                        let ty = b.tree.at(fs, j);
+                        b.ty_pieces(ty, None, &ms);
+                        let th = b.tree.types[ty].span.hi as i64;
+                        if th > vh {
+                            vh = th;
+                        }
+                    }
+                    ms.push(piece(")", "", None));
+                }
+                if let Some(vs) = v.value {
+                    ms.push(piece(" = ", "", None));
+                    ms.push(piece(span_text(&b.src, vs.span), "num", None));
+                }
+                if !any_hi || vh > hi {
+                    hi = vh;
+                    any_hi = true;
+                }
+                sig.push(piece("    ", "", None));
+                for j in 0..ms.len {
+                    sig.push(clone_piece(&ms[j]));
+                }
+                sig.push(piece(",\n", "", None));
+                let vl = line_of(&b.src, v.name.span);
+                members.push(member(vname, format("variant.", name, ".", vname)[..], ms, member_doc(t, ls, vl, line), vl));
+            }
+            if e.variants.len > 0 {
+                sig.push(piece("}", "", None));
+            }
+            var auto: [dyn]Piece = [];
+            if !k.refused(e.name.span.lo as i64, hi) {
+                auto = automatic(k, key);
+            }
+            let full = if program { format(name) } else { format(modname, ".", name) };
+            var item = new_item(Kind.Enum, name, full[..], format("enum.", name)[..], sig, doc_above(t, ls, line), line, e.public);
+            item.members = members;
+            if e.views.is_some() {
+                item.badges.push("view enum");
+            }
+            item.auto = auto;
+            add_item(b, p, item);
+        }
+        ast.Item.Global(g) => {
+            let key = b.set.sy.text(g.name.name);
+            if g.owner.is_some() {
+                // An inherent constant: with its type's functions, `pub let ONE: Fixed = ...;`.
+                if b.set.lookup(key).is_none() {
+                    if !g.public {
+                        b.set.pages[p].hidden += 1;
+                    }
+                    return;
+                }
+                let c = rsplit_colons(key);
+                let ty = key[..c];
+                let name = key[c + 2..];
+                let tyname = bare(ty);
+                let line = line_of(&b.src, g.name.span);
+                var sig = kw_pieces(g.public, ["let"][..]);
+                sig.push(piece(name, "", None));
+                if let Some(tg) = g.ty {
+                    sig.push(piece(": ", "", None));
+                    b.ty_pieces(tg, Some(ty), &sig);
+                }
+                sig.push(piece(" = ", "", None));
+                let ip = init_pieces(span_text(&b.src, b.tree.exprs.at(g.init).span));
+                for i in 0..ip.len {
+                    sig.push(clone_piece(&ip[i]));
+                }
+                sig.push(piece(";", "", None));
+                let full = if program { format(tyname, ".", name) } else { format(modname, ".", tyname, ".", name) };
+                var item = new_item(Kind.Const, name, full[..], format("const.", tyname, ".", name)[..], sig, doc_above(t, ls, line), line, g.public);
+                item.badges.push("inherent constant");
+                methods.push(Pending { ty: format(ty), item: item });
+                return;
+            }
+            if !(g.public || priv) {
+                b.set.pages[p].hidden += 1;
+                return;
+            }
+            let name = bare(key);
+            let line = line_of(&b.src, g.name.span);
+            var words: [dyn]str = [];
+            if g.extern_.is_some() {
+                words.push("extern");
+                words.push(if g.mutable { "var" } else { "let" });
+            } else if !g.mutable {
+                words.push("let");
+            } else if g.shared.is_none() {
+                words.push("var");
+            } else {
+                words.push("shared");
+                words.push("var");
+            }
+            // `#[align(N)]` and the section, as written, as a struct's attributes are.
+            var sig: [dyn]Piece = [];
+            for i in 0..g.attrs.len {
+                let a = b.tree.attrs[b.tree.at(g.attrs, i)];
+                sig.push(piece(format(attrs.shown(&b.tree, &b.set.sy, &a), "\n")[..], "kw", None));
+            }
+            let kw = kw_pieces(g.public, words[..]);
+            for i in 0..kw.len {
+                sig.push(clone_piece(&kw[i]));
+            }
+            sig.push(piece(name, "", None));
+            if let Some(tg) = g.ty {
+                sig.push(piece(": ", "", None));
+                b.ty_pieces(tg, None, &sig);
+            }
+            if g.extern_.is_none() {
+                sig.push(piece(" = ", "", None));
+                let ip = init_pieces(span_text(&b.src, b.tree.exprs.at(g.init).span));
+                for i in 0..ip.len {
+                    sig.push(clone_piece(&ip[i]));
+                }
+            }
+            sig.push(piece(";", "", None));
+            let var_ = g.mutable || g.extern_.is_some();
+            let full = if program { format(name) } else { format(modname, ".", name) };
+            var item = new_item(if var_ { Kind.Var } else { Kind.Const }, name, full[..], format(if var_ { "var" } else { "const" }, ".", name)[..], sig, doc_above(t, ls, line), line, g.public);
+            if g.extern_.is_some() {
+                item.badges.push("C global");
+            }
+            add_item(b, p, item);
+        }
+        ast.Item.Device(d) => {
+            let dev = device_doc(b, d, t, ls);
+            b.set.pages[p].devices.push(dev);
+        }
+        ast.Item.Interrupt(_) => {}
+        ast.Item.Every(_) => {}
+    }
+}
+
+/// A method of a type of the program's.
+fn build_method(b: *B, k: *const Knowledge, module: *const Module, f: FnDecl, p: i64, t: str, ls: *const Lines, modname: str, program: bool, methods: *[dyn]Pending) {
+    let key = b.set.sy.text(f.name.name);
+    // Its type's targets hold it if it is shown (pub, or --private) and its type is documented.
+    if b.set.lookup(key).is_none() {
+        if !f.public {
+            b.set.pages[p].hidden += 1;
+        }
+        return;
+    }
+    let c = rsplit_colons(key);
+    let ty = key[..c];
+    let name = key[c + 2..];
+    let md = f.method.unwrap();
+    let tyname = b.set.sy.text(md.ty.name);
+    let line = line_of(&b.src, f.name.span);
+    var badges: [dyn]str = [];
+    if md.recv.is_none() {
+        badges.push("associated function");
+    }
+    if f.unsafe_.is_some() {
+        badges.push("unsafe");
+    }
+    // A method of a generic `impl` with bounds, a `where` clause or its own lifetimes: the block's
+    // header above its signature.
+    var sig: [dyn]Piece = [];
+    var bounded = md.wheres.len > 0 || md.lifetimes.len > 0;
+    for i in 0..md.generics.len {
+        let gp = b.tree.generics[b.tree.at(md.generics, i)];
+        if gp.bounds.len > 0 {
+            bounded = true;
+        }
+    }
+    if bounded {
+        sig.push(piece("impl", "kw", None));
+        let lg = b.lifetime_generics_pieces(md.lifetimes, md.generics);
+        for i in 0..lg.len {
+            sig.push(clone_piece(&lg[i]));
+        }
+        var args: [dyn]String = [];
+        for i in 0..module.impls.len {
+            let h = module.impls[i];
+            if h.ty.span == md.ty.span {
+                for j in 0..h.arg_lts.len {
+                    args.push(format("'", b.set.sy.text(b.tree.idents[b.tree.at(h.arg_lts, j)].name)));
+                }
+                break;
+            }
+        }
+        for j in 0..md.args.len {
+            args.push(format(b.set.sy.text(b.tree.idents[b.tree.at(md.args, j)].name)));
+        }
+        var astr: String = [];
+        if args.len > 0 {
+            append(&astr, "<");
+            for j in 0..args.len {
+                if j > 0 {
+                    append(&astr, ", ");
+                }
+                append(&astr, args[j]);
+            }
+            append(&astr, ">");
+        }
+        sig.push(piece(format(" ", tyname, astr)[..], "", None));
+        let wp = b.where_pieces(md.wheres);
+        for i in 0..wp.len {
+            sig.push(clone_piece(&wp[i]));
+        }
+        sig.push(piece("\n", "", None));
+    }
+    let fs = b.fn_sig(f, name, Some(ty));
+    for i in 0..fs.len {
+        sig.push(clone_piece(&fs[i]));
+    }
+    let id = format("method.", tyname, ".", name);
+    let full = if program { format(tyname, ".", name) } else { format(modname, ".", tyname, ".", name) };
+    var item = new_item(Kind.Method, name, full[..], id[..], sig, doc_above(t, ls, line), line, f.public);
+    item.members = param_members(&k.notes, key, id[..], line);
+    item.badges = badges;
+    methods.push(Pending { ty: format(ty), item: item });
+}
+
+/// Trait implementations: each `impl`, of the program and its modules, on its trait's entry and on
+/// its type's (an `impl` of the prelude's trait on its type's only); each derive on its type's.
+fn impls_and_derives(b: *B, module: *const Module) {
+    for ii in 0..module.items.len {
+        match module.items[ii] {
+            ast.Item.Impl(i) => {
+                var at = -1;
+                let im = b.set.mods.at(i.span.lo as i64);
+                for pi in 0..b.set.pages.len {
+                    if b.set.pages[pi].m == im {
+                        at = pi;
+                        break;
+                    }
+                }
+                if at < 0 {
+                    continue;
+                }
+                let line = line_of(&b.src, i.span);
+                let tn = b.set.sy.text(i.trait_.name.name);
+                let tl = b.trait_link(tn, i.trait_.span.lo as i64);
+                var sig: [dyn]Piece = [];
+                sig.push(piece("impl", "kw", None));
+                let gp = b.generics_pieces(i.generics);
+                for j in 0..gp.len {
+                    sig.push(clone_piece(&gp[j]));
+                }
+                sig.push(piece(" ", "", None));
+                b.bound_pieces(i.trait_, &sig);
+                sig.push(piece(" ", "", None));
+                sig.push(piece("for", "kw", None));
+                sig.push(piece(" ", "", None));
+                b.ty_pieces(i.head, None, &sig);
+                var tx: String = [];
+                for j in 0..sig.len {
+                    append(&tx, sig[j].text);
+                }
+                let wp = b.where_pieces(i.wheres);
+                for j in 0..wp.len {
+                    sig.push(clone_piece(&wp[j]));
+                }
+                // Its associated values: `type Output = V;`, `let MIN: u8 = 0;`.
+                if i.assoc.len > 0 || i.consts.len > 0 {
+                    sig.push(piece(if i.wheres.len == 0 { " {\n" } else { "\n{\n" }, "", None));
+                    for j in 0..i.assoc.len {
+                        let bn = b.tree.bindings[b.tree.at(i.assoc, j)];
+                        sig.push(piece("    ", "", None));
+                        sig.push(piece("type", "kw", None));
+                        sig.push(piece(format(" ", b.set.sy.text(bn.name.name), " = ")[..], "", None));
+                        b.ty_pieces(bn.ty, None, &sig);
+                        sig.push(piece(";\n", "", None));
+                    }
+                    for j in 0..i.consts.len {
+                        let c = b.tree.consts[b.tree.at(i.consts, j)];
+                        sig.push(piece("    ", "", None));
+                        let ip = init_pieces(span_text(&b.src, c.span));
+                        for q in 0..ip.len {
+                            sig.push(clone_piece(&ip[q]));
+                        }
+                        sig.push(piece("\n", "", None));
+                    }
+                    sig.push(piece("}", "", None));
+                }
+                if let Some(l) = tl {
+                    if l.page >= 0 {
+                        let ei = entry_index(&b.set, &l);
+                        if ei >= 0 {
+                            let id = format("impl.", b.set.pages[l.page].items[ei].name, ".", i.id);
+                            b.set.pages[l.page].items[ei].members.push(Member { name: tx.clone(), id: id, sig: clone_pieces(&sig), doc: Doc.new(), line: line, at: at });
+                        }
+                    }
+                }
+                // On the type's entry, whatever the trait (an `ops` trait's too), and (the orphan
+                // rule's case (c)) on the entry of each documented type among the trait's
+                // arguments: `impl ops.Mul<Fixed> for i32` under `Fixed`.
+                var entries: [dyn]Link = [];
+                if let Some(l) = b.type_entry(i.head) {
+                    entries.push(l);
+                }
+                for j in 0..i.trait_.args.len {
+                    if let Some(l) = b.type_entry(b.tree.at(i.trait_.args, j)) {
+                        var seen = false;
+                        for q in 0..entries.len {
+                            if entries[q].page == l.page && entries[q].anchor[..] == l.anchor[..] {
+                                seen = true;
+                            }
+                        }
+                        if !seen {
+                            entries.push(l);
+                        }
+                    }
+                }
+                for q in 0..entries.len {
+                    let ei = entry_index(&b.set, &entries[q]);
+                    if ei >= 0 {
+                        let pg = entries[q].page;
+                        let id = format("trait-impl.", b.set.pages[pg].items[ei].name, ".", i.id);
+                        b.set.pages[pg].items[ei].impls.push(Member { name: tx.clone(), id: id, sig: clone_pieces(&sig), doc: Doc.new(), line: line, at: at });
+                    }
+                }
+            }
+            ast.Item.Struct(s) => derives_of(b, s.name, s.attrs, "a struct"),
+            ast.Item.Enum(e) => derives_of(b, e.name, e.attrs, "an enum"),
+            _ => {}
+        }
+    }
+}
+
+fn clone_pieces(ps: *const [dyn]Piece) -> [dyn]Piece {
+    var out: [dyn]Piece = [];
+    for i in 0..ps.len {
+        out.push(clone_piece(&ps[i]));
+    }
+    out
+}
+
+/// The derives of a struct or enum on its entry, first, as written above the type.
+fn derives_of(b: *B, name: Ident, attrs_l: List, on: str) {
+    let key = b.set.sy.text(name.name);
+    let Some(l) = b.set.lookup(key) else { return };
+    var dg = Diags.new();
+    let derived = attrs.derives(&b.tree, &b.set.sy, attrs_l, on, &dg);
+    let ei = entry_index(&b.set, &l);
+    if ei < 0 {
+        return;
+    }
+    let ename = b.set.pages[l.page].items[ei].name.clone();
+    var list: [dyn]Member = [];
+    for j in 0..derived.len {
+        let dn = b.set.sy.text(derived[j].name);
+        var sig: [dyn]Piece = [];
+        sig.push(piece("#[derive(", "kw", None));
+        let lk = match builtin_link(dn) {
+            Some(x) => if text.starts_with(x.anchor[..], "bound.") { Some(x) } else { None },
+            None => None,
+        };
+        sig.push(piece(dn, "type", lk));
+        sig.push(piece(")]", "kw", None));
+        list.push(Member { name: format("#[derive(", dn, ")]"), id: format("derive.", ename, ".", dn), sig: sig, doc: Doc.new(), line: line_of(&b.src, derived[j].span), at: -1 });
+    }
+    // The derives first, as written above the type.
+    var merged: [dyn]Member = [];
+    for j in 0..list.len {
+        merged.push(take(&list[j]));
+    }
+    let old = take(&b.set.pages[l.page].items[ei].impls);
+    for j in 0..old.len {
+        merged.push(clone_member(&old[j]));
+    }
+    b.set.pages[l.page].items[ei].impls = merged;
+}
+
+fn clone_member(m: *const Member) -> Member {
+    Member { name: m.name.clone(), id: m.id.clone(), sig: clone_pieces(&m.sig), doc: Doc { text: m.doc.text.clone(), lines: m.doc.lines.clone() }, line: m.line, at: m.at }
+}
+
+/// Anchors once per page, each method under its type, a type's inherent constants first.
+fn finish(b: *B, methods: *[dyn]Pending) {
+    for pi in 0..b.set.pages.len {
+        var seen = collections.StrSet.new();
+        for ii in 0..b.set.pages[pi].items.len {
+            once(&seen, &b.set.pages[pi].items[ii].id);
+            for mi in 0..b.set.pages[pi].items[ii].members.len {
+                once(&seen, &b.set.pages[pi].items[ii].members[mi].id);
+            }
+            for mi in 0..b.set.pages[pi].items[ii].impls.len {
+                once(&seen, &b.set.pages[pi].items[ii].impls[mi].id);
+            }
+        }
+        for di in 0..b.set.pages[pi].devices.len {
+            once(&seen, &b.set.pages[pi].devices[di].id);
+            for ri in 0..b.set.pages[pi].devices[di].regs.len {
+                once(&seen, &b.set.pages[pi].devices[di].regs[ri].id);
+            }
+            for qi in 0..b.set.pages[pi].devices[di].irqs.len {
+                once(&seen, &b.set.pages[pi].devices[di].irqs[qi].id);
+            }
+        }
+        for mi in 0..methods.len {
+            let lk = b.set.lookup(methods[mi].ty[..]);
+            if let Some(l) = lk {
+                if l.page == pi {
+                    once(&seen, &methods[mi].item.id);
+                }
+            }
+        }
+    }
+    // Each method under its type.
+    for mi in 0..methods.len {
+        let Some(l) = b.set.lookup(methods[mi].ty[..]) else { continue };
+        if l.page < 0 {
+            continue;
+        }
+        let ei = entry_index(&b.set, &l);
+        if ei >= 0 {
+            b.set.pages[l.page].items[ei].methods.push(take(&methods[mi].item));
+        }
+    }
+    // A type's inherent constants before its functions (a stable sort).
+    for pi in 0..b.set.pages.len {
+        for ii in 0..b.set.pages[pi].items.len {
+            let n = b.set.pages[pi].items[ii].methods.len;
+            var c = 1;
+            while c < n {
+                var j = c;
+                while j > 0 && !is_const(b.set.pages[pi].items[ii].methods[j - 1].kind) && is_const(b.set.pages[pi].items[ii].methods[j].kind) {
+                    let tmp = take(&b.set.pages[pi].items[ii].methods[j]);
+                    b.set.pages[pi].items[ii].methods[j] = take(&b.set.pages[pi].items[ii].methods[j - 1]);
+                    b.set.pages[pi].items[ii].methods[j - 1] = tmp;
+                    j -= 1;
+                }
+                c += 1;
+            }
+        }
+    }
+}
+
+fn is_const(k: Kind) -> bool {
+    match k {
+        Kind.Const => true,
+        _ => false,
+    }
+}
+

@@ -1,0 +1,33 @@
+//! File-system helpers `klc doc` needs that the library hasn't (SH6d).
+use os;
+use c;
+use process;
+use paths;
+
+extern fn mkdir(path: *const u8, mode: u32) -> i32;
+extern fn __errno_location() -> *raw i32;
+
+/// `std::fs::create_dir_all`: the directory and its parents; the error as Rust words it.
+pub fn create_dir_all(path: str) -> Result<(), String> {
+    var i = 1;
+    while i <= path.len {
+        if i == path.len || path[i] == '/' {
+            let prefix = path[..i];
+            if prefix.len > 0 && prefix != "/" && !process.is_dir(prefix) {
+                let cs = c.string(prefix);
+                let r = unsafe { mkdir(c.ptr(cs), 0o777) };
+                var e = 0;
+                if r != 0 {
+                    e = unsafe { *__errno_location() } as i64;
+                }
+                free(cs);
+                if r != 0 && !(e == 17 && process.is_dir(prefix)) {
+                    return Err(paths.os_error(os.Error { errno: e }));
+                }
+            }
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
