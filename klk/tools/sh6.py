@@ -2105,7 +2105,9 @@ def form_props(a):
         t2 = run([k, 'dump-ast', '--tokens', f2], tmp, read=OUT_MAX)[1]
         if strip(t1) != strip(t2):
             rep.differ(f'fmt tokens {p}', first_difference(strip(t1), strip(t2)))
-    pool(a, [p for p in kl_files(a) if p.startswith(REPO)], fmt_one)
+    parts = set(a.parts.split(','))
+    if 'fmt' in parts:
+        pool(a, [p for p in kl_files(a) if p.startswith(REPO)], fmt_one)
     # doc on every program: no crash.
     def doc_one(p):
         rep.n += 1
@@ -2114,7 +2116,8 @@ def form_props(a):
         if r[0] not in (0, 1) or b'panicked' in r[2]:
             rep.differ(f'doc crash {p}', f'status {r[0]} {r[2][-200:]!r}')
         shutil.rmtree(d, ignore_errors=True)
-    pool(a, [p for p, _ in prog_jobs(a)], doc_one)
+    if 'doc' in parts:
+        pool(a, [p for p, _ in prog_jobs(a)], doc_one)
     # The language server: no crash at the generated sessions' positions or
     # on their broken text (no internal error, no klc-panic diagnostic).
     def lsp_one(f):
@@ -2124,10 +2127,12 @@ def form_props(a):
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
                 rep.count('sessions with an internal error')
-    pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
+    if 'lsp' in parts:
+        pool(a, readable(a, rep, [f for i, f in enumerate(f for f in session_files(a) if '/gen/' in f) if i % a.every == 0]), lsp_one)
     # Rename keeps the program: each rename's edits applied, the IR the
     # same with the new name read as the old (three kinds of name).
-    pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
+    if 'rename' in parts:
+        pool(a, [p for i, (p, o) in enumerate(prog_jobs(a, 4 * a.every)) if '--test' not in o and o[o.index('--target') + 1] == 'x86_64-linux' and p.startswith(REPO)], lambda p: rename_prop(a, rep, k, p, tmp))
     return rep.done()
 
 
@@ -2410,6 +2415,8 @@ def add_args(s, name):
         s.add_argument('--xdg')
     if name == 'nochange':
         s.add_argument('--old', required=True)
+    if name == 'props':
+        s.add_argument('--parts', default='fmt,doc,lsp,rename', help='the properties judged (SH6b: fmt alone, before doc and the server are ported)')
 
 
 def add_parsers(sub):
