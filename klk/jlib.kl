@@ -46,7 +46,7 @@ let E_SCAN: [20]str = [
     "collect", "partition", "unzip", "from_iter", "FromIterator", "next_back", "rev", "nth_back", "rfind", "rfold", "DoubleEndedIterator", "Rev", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "extend", "extend_from_slice",
 ];
 
-let V_METHODS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
+pub let V_METHODS: [5]str = ["iter", "iter_mut", "bytes", "copied", "cloned"];
 
 let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
 
