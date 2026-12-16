@@ -197,6 +197,16 @@ fix	check/user_ops.rs:compound_without_assign#1	src/check/user_ops.rs:487	-
 ide.reuse	check/user_ops.rs:find#1	src/check/user_ops.rs:622	-
 fix	check/user_ops.rs:op_help#1	src/check/user_ops.rs:677	-
 ide.dropped	drops.rs:hover_texts#1	src/drops.rs:665	-
+lspfix	lsp_fix.rs:offers#1	src/lsp_fix.rs:114	-
+lspfix	lsp_fix.rs:offers#2	src/lsp_fix.rs:128	-
+lspfix	lsp_iter.rs:collect_strings#1	src/lsp_iter.rs:217	-
+lspfix	lsp_iter.rs:deref_twice#1	src/lsp_iter.rs:248	-
+lspfix	lsp_iter.rs:holder_param#1	src/lsp_iter.rs:303	-
+lspfix	lsp_iter.rs:holder_result#1	src/lsp_iter.rs:329	-
+lspfix	lsp_lifetimes.rs:name_it_fixes#1	src/lsp_lifetimes.rs:951	-
+lspfix	lsp_lifetimes.rs:name_it_fixes#2	src/lsp_lifetimes.rs:952	-
+lspfix	lsp_lifetimes.rs:name_it_fixes#3	src/lsp_lifetimes.rs:954	-
+lspfix	lsp_lifetimes.rs:setter_fixes#1	src/lsp_lifetimes.rs:997	-
 fix	modules.rs:check_ref#1	src/modules.rs:889	-
 fix	names.rs:module_note#1	src/names.rs:510	-
 ide.use_	names.rs:resolve_in#1	src/names.rs:581	-

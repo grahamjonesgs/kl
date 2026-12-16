@@ -1,0 +1,13 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+fn a<'static>(x: i64) {}
+fn b<'_>(x: i64) {}
+fn c<T, 'a>(x: str<'a>) {}
+trait Tr {
+    pub fn f(self);
+}
+struct B { x: box 'a i64 }
+struct C<'a> { x: str<'b> }
+union U<'a> { a: str<'a>, b: i64 }
+enum M<'a> { A(i64), B }
+fn main() {}

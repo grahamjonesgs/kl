@@ -1,0 +1,27 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+#[alig(8)]
+var g: i64 = 0;
+struct P { name: i64 }
+trait Shape {
+    fn area(self) -> i64;
+}
+impl Shape for P {
+    fn area(self) -> i64 { 1 }
+    fn aera(self) -> i64 { 2 }
+}
+impl Display for P {
+    fn fmt(self, f: *Formatter) {
+        f.wrte(self.name);
+    }
+}
+fn takes(x: Pp) {}
+fn main() {
+    let p = P { name: 1 };
+    print(offset_of(P, nme));
+    let f = P.aera;
+    prnt(1);
+    print(i64.MXA);
+    print(<P as Shape>.aera(p));
+    print(Shape.aera(p));
+}

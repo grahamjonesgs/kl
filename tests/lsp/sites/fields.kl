@@ -1,0 +1,17 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+#[allow(all_zero_drp)]
+struct Point { name: i64, y: i64 }
+#[derve(Clone)]
+enum E { A, B }
+fn main() {
+    let p = Point { nme: 1, y: 2 };
+    print(p.nmae);
+    let q = Pont { name: 1, y: 2 };
+    match p { Point { nam, y } => print(y) }
+    match q { Pont { name, y } => print(y) }
+    let r = *const p;
+    print(r.nmae);
+    match E.A { F.A => print(1), _ => print(2) }
+    let e: Ee = E.A;
+}

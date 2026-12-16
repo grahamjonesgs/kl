@@ -83,6 +83,10 @@ SH6 = os.path.join(HOME, '.cache/kl-sh6-corpus')
 SH5_CORPUS = os.path.join(HOME, '.cache/kl-sh5-corpus')
 SH5_DIGESTS = os.path.join(REPO, 'klk/tools/sh5-corpus.lst')
 SITES = os.path.join(REPO, 'klk/tools/sh6-sites.txt')
+# The sites `sites --count` may leave unreached, each with its reason.
+UNREACHED = os.path.join(REPO, 'klk/tools/sh6-unreached.txt')
+# SH6's targeted programs (review M4): each reaches sites the corpus doesn't.
+SH6_PROGRAMS = os.path.join(REPO, 'tests/lsp/sites')
 MMIO_MAP = os.path.join(os.path.dirname(REPO), 'klaussCPU/MMIO_MAP.md')
 TARGETS = ['x86_64-linux', 'klausscpu-linux', 'klausscpu-none']
 # The seeded mutants' counts (pinned: a change is seen).
@@ -259,12 +263,20 @@ def fresh(d):
 def prog_jobs(a, every=None):
     """(path, klc options) of the repo's programs at their targets, the
     guide's, and every Nth probe (--probes N) at x86_64-linux."""
-    jobs = stages.corpus(REPO) + stages.guide(REPO, tmpdir(a, 'guide'))
+    jobs = stages.corpus(REPO) + stages.guide(REPO, tmpdir(a, 'guide')) + sh6_programs()
     every = every or a.every
     out = [j for i, j in enumerate(jobs) if i % every == 0]
     if a.probes:
         out += [(p, ['--target', 'x86_64-linux']) for p in probes(a.probes)]
     return out
+
+
+def sh6_programs():
+    """tests/lsp/sites: SH6's own programs (not in stages.py's corpus, so
+    SH5's gates don't move), at x86_64-linux."""
+    if not os.path.isdir(SH6_PROGRAMS):
+        return []
+    return [(os.path.join(SH6_PROGRAMS, f), ['--target', 'x86_64-linux']) for f in sorted(os.listdir(SH6_PROGRAMS)) if f.endswith('.kl')]
 
 
 def probes(n):
@@ -1494,8 +1506,17 @@ class Gen:
             self.msg('shutdown', None)
         self.msg('exit', None, False, False)
 
+    def actions(self, uri, text, only=None):
+        """A code action over the whole document: every diagnostic's fixes
+        (review M1: klc answers only for the diagnostics the range meets)."""
+        ctx = {'diagnostics': []}
+        if only:
+            ctx['only'] = only
+        self.msg('textDocument/codeAction', {'textDocument': {'uri': uri}, 'range': {'start': {'line': 0, 'character': 0}, 'end': pos(text, len(text))}, 'context': ctx})
+
     def log(self):
-        return log_bytes(self.ev)
+        # (The checkout's path: a session of another refuses to run, m6.)
+        return log_bytes([('name repo ' + REPO,)] + self.ev)
 
 
 def uri_of(p):
@@ -1522,6 +1543,7 @@ def gen_program(p, seed, per_file=60):
         mp = os.path.join(d, mods[0])
         g.open(uri_of(mp), open(mp, encoding='utf-8', errors='replace').read())
     g.open(uri, text)
+    g.actions(uri, text)
     toks = tokens(text)
     step = max(1, len(toks) // per_file)
     words = [t for _, t in toks if re.match(r'[A-Za-z_]\w*$', t)]
@@ -1546,6 +1568,8 @@ def gen_program(p, seed, per_file=60):
     g.msg('textDocument/rangeFormatting', {'textDocument': {'uri': uri}, 'range': {'start': {'line': a_, 'character': 0}, 'end': {'line': b_, 'character': rng.choice([0, 3])}}, 'options': {'tabSize': 4, 'insertSpaces': True}})
     for o, t in toks[::max(1, len(toks) // 4)]:
         g.msg('textDocument/codeAction', {'textDocument': {'uri': uri}, 'range': {'start': pos(text, o), 'end': pos(text, o + len(t))}, 'context': {'diagnostics': []}})
+    g.actions(uri, text, ['refactor'])
+    g.actions(uri, text, ['quickfix'])
     g.msg('workspace/symbol', {'query': rng.choice(words)[:3] if words else ''})
     g.msg('workspace/symbol', {'query': ''})
     # Broken text, then the text again.
@@ -1554,6 +1578,7 @@ def gen_program(p, seed, per_file=60):
         broken = mutate(rng, text.encode()).decode('utf-8', 'replace')
         g.change(uri, broken, v)
         v += 1
+        g.actions(uri, broken)
         bt = tokens(broken)
         for o, t in bt[::max(1, len(bt) // 5)]:
             g.at(rng.choice(['textDocument/hover', 'textDocument/completion', 'textDocument/signatureHelp', 'textDocument/definition']), uri, broken, o)
@@ -1568,6 +1593,24 @@ def gen_program(p, seed, per_file=60):
     cur = g.ranged(uri, cur, o2, o2 + 1, '🎉x', v)
     v += 1
     g.at('textDocument/hover', uri, cur, o2 + 1)
+    # Two changes in one didChange (applied in order), a client's response
+    # (ignored), $/cancelRequest and $/setTrace, a change and a close of an
+    # unopened document (review m5).
+    lo = rng.randrange(len(cur) + 1)
+    c1 = {'range': {'start': pos(cur, lo), 'end': pos(cur, lo)}, 'text': 'let '}
+    mid = cur[:lo] + 'let ' + cur[lo:]
+    lo2 = rng.randrange(len(mid) + 1)
+    hi2 = min(len(mid), lo2 + rng.randrange(8))
+    c2 = {'range': {'start': pos(mid, lo2), 'end': pos(mid, hi2)}, 'text': ''}
+    g.msg('textDocument/didChange', {'textDocument': {'uri': uri, 'version': v}, 'contentChanges': [c1, c2]}, False)
+    v += 1
+    cur = mid[:lo2] + mid[hi2:]
+    g.actions(uri, cur)
+    g.ev.append(('>', {'jsonrpc': '2.0', 'id': 'client-1', 'result': None}))
+    g.msg('$/cancelRequest', {'id': g.id}, False)
+    g.msg('$/setTrace', {'value': 'off'}, False)
+    g.msg('textDocument/didChange', {'textDocument': {'uri': 'file:///kl-nowhere/unopened.kl', 'version': 1}, 'contentChanges': [{'text': 'fn main() {}\n'}]}, False)
+    g.msg('textDocument/didClose', {'textDocument': {'uri': 'file:///kl-nowhere/unopened.kl'}}, False)
     # Completion right after `.`, `use `, `<T: ` and inside a closure.
     fn_end = cur.rfind('}')
     for ins in ['x.', 'use ', 'fn g<T: ', 'let c = |v: i64| v.']:
@@ -1608,7 +1651,7 @@ def form_sessions(a):
     # (Not the files over SESSION_MAX bytes: the stress probes, whose one
     # analysis takes up to a minute, would make a session of twenty
     # analyses take a quarter of an hour; the ide and onoff forms take them.)
-    progs = sorted({p for p, _ in stages.corpus(REPO) if os.path.getsize(p) < SESSION_MAX})
+    progs = sorted({p for p, _ in stages.corpus(REPO) + sh6_programs() if os.path.getsize(p) < SESSION_MAX})
     progs = [p for i, p in enumerate(progs) if i % a.every == 0]
     ps = probes(10) if a.probes is None else (probes(a.probes) if a.probes else [])
     ps = [p for p in ps if os.path.getsize(p) < SESSION_MAX]
@@ -1738,6 +1781,24 @@ def fn_at(starts, line):
     return name
 
 
+# The quick fixes only the language server makes (lsp_fix.rs `offers`,
+# lsp_lifetimes.rs, lsp_iter.rs): their file, the text that finds the line
+# of their title, and the title's pattern (how a session's code action
+# reaches the site).
+LSPFIX = [
+    ('src/lsp_fix.rs', 'title: format!("add `use {m};`")', r'add `use [^`]*;`'),
+    ('src/lsp_fix.rs', 'title: format!("make `{name}` `pub`")', r'make `[^`]*` `pub`'),
+    ('src/lsp_lifetimes.rs', 'out.push((format!("{title}, on what the view structs hold")', r'name the lifetime the result lives for \(`[^`]*`\), on what the view structs hold'),
+    ('src/lsp_lifetimes.rs', 'out.push((format!("{title}, on the views of the structs too")', r'name the lifetime the result lives for \(`[^`]*`\), on the views of the structs too'),
+    ('src/lsp_lifetimes.rs', 'out.push((title, edits(false)))', r'name the lifetime the result lives for \(`[^`]*`\)'),
+    ('src/lsp_lifetimes.rs', "the function stores it (a setter)", r"name `[^`]*`'s lifetime `[^`]*`: the function stores it \(a setter\)"),
+    ('src/lsp_iter.rs', 'Some(("collect `String`s', r'collect `String`s \(`\.map\(\|s\| format\(s\)\)`\)'),
+    ('src/lsp_iter.rs', 'Some((format!("read through both views', r'read through both views: `.*`'),
+    ('src/lsp_iter.rs', "Some((format!(\"write `+ '{lt}` on", r"write `\+ '[^`]*` on `[^`]*`'s parameter `[^`]*`"),
+    ('src/lsp_iter.rs', 'Some((format!("return `box dyn .. +', r"return `box dyn \.\. \+ '[^`]*`, with `'[^`]*` on the parameter it holds views of"),
+]
+
+
 def static_sites(root=REPO):
     """klc's fix and record sites, outside the tests: (kind, file, line,
     function)."""
@@ -1767,6 +1828,13 @@ def static_sites(root=REPO):
     # (diag.rs's did_you_mean makes its fix at its caller's site:
     # `#[track_caller]`; its own `.fix(` isn't a site.)
     out = [x for x in out if not (x[1] == 'src/diag.rs' and x[0] == 'fix')]
+    # The fixes only the server makes (review M1): each title's line.
+    for rel, lit, _ in LSPFIX:
+        lines = open(os.path.join(root, rel), errors='replace').read().split('\n')
+        at = [i for i, ln in enumerate(lines, 1) if lit in ln]
+        if len(at) != 1:
+            raise SystemExit(f'sh6.py: LSPFIX {rel} {lit!r} is on {len(at)} lines (update LSPFIX)')
+        out.append(('lspfix', rel, at[0], fn_at(fn_starts(os.path.join(root, rel)), at[0])))
     # A `#[track_caller]` helper's sites are its callers' (in its file),
     # through helpers that call helpers.
     for _ in range(8):
@@ -1827,34 +1895,95 @@ def form_sites(a):
             kinds[kind.split('.')[0]] = kinds.get(kind.split('.')[0], 0) + 1
         print(f'sites: {len(keyed)} written to {os.path.relpath(SITES, REPO)} ({", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))})')
         return 0
-    # --count: the sites the corpus reached, from dump-ide's records and
-    # fixes (the new side's).
+    # --count (a gate, review M4): the sites the corpus reached, from
+    # dump-ide's records and fixes (the new side's), and the quick fixes the
+    # sessions' code actions offered (lspfix sites; the fix kinds).
     table = {}
+    klk_col = {}
     for ln in open(SITES):
         if ln.startswith('#') or not ln.strip():
             continue
         p = ln.rstrip('\n').split('\t')
         table[p[2]] = '\t'.join(p[:2])
+        klk_col['\t'.join(p[:2])] = p[3] if len(p) > 3 else '-'
     reached = {}
+    kinds = {}
     tmp = tmpdir(a, 'sites')
+    norm = lambda s: re.sub(r'`[^`]*`', '`X`', s)
 
     def one(job):
         p, opts = job
-        r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p))
-        return set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M))
-    for s in pool(a, ide_jobs(a), one):
+        r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
+        fixes = r[1].split(b'\nfixes\n', 1)[1] if b'\nfixes\n' in r[1] else b''
+        return (set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M)),
+                [norm(x.decode('utf-8', 'replace')) for x in re.findall(rb'^fix \d+ \d+ \S+ (.*)$', fixes, re.M)])
+    for s, ks in pool(a, ide_jobs(a), one):
         for x in s:
             reached[x.decode()] = reached.get(x.decode(), 0) + 1
+        for x in ks:
+            kinds[x] = kinds.get(x, 0) + 1
+    # The sessions' code actions (every --every, generated and recorded).
+    lsp_titles = {}
+    files = [f for i, f in enumerate(session_files(a)) if i % a.every == 0]
+
+    def titles(f):
+        try:
+            lf = instantiate(f, tmp)
+        except ValueError:
+            return []
+        ids = set()
+        for tg, b in read_log(open(lf, 'rb').read()):
+            if tg == '>' and b'"textDocument/codeAction"' in b:
+                ids.add(json.dumps(json.loads(b).get('id')))
+        r = replay(a.new, lf, tmp)
+        out = []
+        for m in r[1].split(b'\n'):
+            if not m.startswith(b'{"jsonrpc":"2.0","id":'):
+                continue
+            j = json.loads(m)
+            if json.dumps(j.get('id')) in ids and isinstance(j.get('result'), list):
+                out += [x.get('title', '') for x in j['result']]
+        return out
+    for ts in pool(a, files, titles):
+        for x in ts:
+            lsp_titles[x] = lsp_titles.get(x, 0) + 1
+    for rel, lit, pat in LSPFIX:
+        if any(re.fullmatch(pat, x) for x in lsp_titles):
+            line = [i for i, ln in enumerate(open(os.path.join(REPO, rel), errors='replace').read().split('\n'), 1) if lit in ln][0]
+            reached[f'{rel}:{line}'] = reached.get(f'{rel}:{line}', 0) + 1
     unknown = sorted(x for x in reached if x not in table)
     hit = sorted(k for at, k in table.items() if at in reached)
     miss = sorted(k for at, k in table.items() if at not in reached)
+    allowed = {}
+    if os.path.exists(UNREACHED):
+        for ln in open(UNREACHED):
+            if ln.strip() and not ln.startswith('#'):
+                k, _, why = ln.rstrip('\n').partition('  ')
+                allowed[k.replace(' ', '\t', 1)] = why.strip()
+    session_kinds = {norm(x) for x in lsp_titles}
+    bad = 0
     for k in miss:
-        print('UNREACHED', k.replace('\t', ' '))
+        ok = k in allowed
+        bad += not ok
+        print('UNREACHED' if not ok else 'unreached (allowed)', k.replace('\t', ' '), f'({allowed[k]})' if ok else '')
+    for k in sorted(set(allowed) - set(miss)):
+        print('ALLOWED BUT REACHED', k.replace('\t', ' '), '(drop it from sh6-unreached.txt)')
+        bad += 1
     for x in unknown:
         print('UNMAPPED', x)
-    print(f'sites: {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached, {len(unknown)} reached but not in the map')
+    # (Once klk has sites, SH6e: a reached site klk doesn't map.)
+    started = any(v != '-' for v in klk_col.values())
+    no_klk = [k for k in hit if started and klk_col.get(k, '-') == '-']
+    for k in no_klk:
+        print('NO KLK SITE', k.replace('\t', ' '))
+    no_session = sorted(set(kinds) - session_kinds)
+    for x in no_session:
+        print('FIX KIND IN NO SESSION', x)
+    print(f'sites: {len(table)} in the map, {len(hit)} reached, {len(miss)} unreached ({len(miss) - (bad - len(set(allowed) - set(miss)))} allowed), '
+          f'{len(unknown)} reached but not in the map; fix kinds {len(kinds)}, {len(kinds) - len(no_session)} offered by a session; '
+          f'{sum(lsp_titles.values())} code actions in {len(files)} sessions')
     open(os.path.join(tmp, 'reached.tsv'), 'w').write(''.join(f'{k}\t{v}\n' for k, v in sorted(reached.items())))
-    return 1 if unknown else 0
+    return 1 if bad or unknown or no_klk or no_session else 0
 
 
 # ---- props ---------------------------------------------------------------------------------------

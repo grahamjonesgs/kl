@@ -1,0 +1,21 @@
+// SH6's site programs (SELF_HOSTING_PLAN §61.5, review M4): each error reaches a quick-fix or
+// record site of klc (klk/tools/sh6-sites.txt) that the rest of the corpus doesn't.
+trait Shape {
+    type Unit;
+    const SIDES: i64;
+    fn area(self: &Self) -> i64;
+}
+struct Sq { s: i64 }
+impl Shape for Sq {
+    type Unt = i64;
+    const SIDE: i64 = 4;
+    fn are(self: &Self) -> i64 { self.s * self.s }
+}
+fn g<T: Shap>(x: T) {}
+fn h<T: Shape>(x: T) -> T.Unt { x }
+fn main() {
+    let s = Sq { s: 2 };
+    print(Shape.aera(&s));
+    print(s.aera());
+    let f = Sq.are;
+}
