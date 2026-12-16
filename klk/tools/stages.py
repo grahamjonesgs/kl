@@ -976,6 +976,12 @@ def build(a):
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)
     if a.guide and not a.files:
         jobs += guide(REPO, a.guide)
+    if a.flag:
+        # (SH6c: `-g` at every target; `--checked` at the hosted ones, not
+        # with --lib, as sh6.py's buildg form takes them.)
+        tgt = lambda o: o[o.index('--target') + 1] if '--target' in o else 'klausscpu-linux'
+        jobs = [(p, o + [a.flag]) for p, o in jobs
+                if a.flag == '-g' or (tgt(o) in ('x86_64-linux', 'klausscpu-linux') and '--lib' not in o)]
     jobs = jobs[::a.every]
     tmp = a.keep or os.path.join(os.environ.get('TMPDIR', '/tmp'), f'stages-build-{os.getpid()}')
     os.makedirs(tmp, exist_ok=True)
@@ -2743,6 +2749,7 @@ def main():
     s.add_argument('--keep', metavar='DIR')
     s.add_argument('--max-show', type=int, default=40)
     s.add_argument('--guide', metavar='DIR', help="also the guide's programs, extracted into DIR")
+    s.add_argument('--flag', choices=['-g', '--checked'], help="each build with this flag too (SH6c; --checked at the hosted targets, not --lib)")
     s.add_argument('files', nargs='*')
     s = sub.add_parser('test')
     s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
