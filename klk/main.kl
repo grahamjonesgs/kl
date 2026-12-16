@@ -137,7 +137,7 @@ fn dump_hir(args: []const str) {
     let env2 = modules.Env { lib: format(env.lib), no_i: env.no_i, no_j: env.no_j };
     let l = modules.load_files(env, &src, &diags, &sy, &tree);
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_library, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     if sigs {
         append(&out, "sigs\n");

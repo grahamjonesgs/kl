@@ -1,0 +1,29 @@
+//! `klc-tools` (SH6's design section 3.1): klc's tools as a second program that shares klk's front
+//! end. SH6d builds its minimal part: `doc` (also `doc --markdown`) and `test --doc`. SH6b grows it
+//! (fmt, lsp, gen-board) and adds the exec from `klc`; until then it is run by name.
+use os;
+use docmain;
+use doctest;
+
+let USAGE: str = "usage: klc-tools doc ARGS | klc-tools test --doc ARGS\n";
+
+fn main() {
+    let a = os.args();
+    var rest: [dyn]str = [];
+    for i in 2..a.len {
+        rest.push(a[i]);
+    }
+    if a.len < 2 {
+        os.eprint(USAGE);
+        os.exit(2);
+    }
+    if a[1] == "doc" {
+        os.exit(docmain.run(rest[..]));
+    }
+    if a[1] == "test" && doctest.wants_doc(rest[..]) {
+        os.exit(doctest.test_doc_main(rest[..]));
+    }
+    os.eprint("klc-tools: not built yet (SH6b): ", a[1], "\n");
+    os.eprint(USAGE);
+    os.exit(2);
+}

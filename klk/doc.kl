@@ -31,6 +31,9 @@ use check;
 use types.{Tys};
 use types;
 use dynobj;
+use callonly;
+use pipeline;
+use viewparams;
 use paths;
 use modules;
 use merge;
@@ -1978,7 +1981,7 @@ impl Knowledge {
         var l = l0;
         var diags = Diags.new();
         let klrt = runtime_text(libdir()[..]);
-        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false }, klrt[..], Some(check.len_hook), &diags);
+        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: false }, klrt[..], Some(check.len_hook), &diags);
         for i in 0..diags.list.len {
             if !diags.list[i].warning {
                 k.errs.push(diags.list[i].span.lo as i64);
@@ -2027,7 +2030,175 @@ impl Knowledge {
                 _ => {}
             }
         }
+        k.closure_notes(opts, &c.g);
         k
+    }
+
+    /// What each function does with its closures (milestone J, plan section 30.9), V-a's view
+    /// parameters and LT1+'s store effect: the program checked whole, only when it has an `Fn`
+    /// bound or a lifetime struct; nothing on an error. `g0`: the collected program.
+    fn closure_notes(var self, opts: *const Options, g0: *names.Names) {
+        var lts = false;
+        for ii in 0..g0.m.items.len {
+            if let ast.Item.Struct(sd) = g0.m.items[ii] {
+                if sd.lifetimes.len > 0 && !g0.mods.list[g0.mods.at(sd.name.span.lo as i64)].builtin {
+                    lts = true;
+                }
+            }
+        }
+        var fnb = false;
+        for pi in 0..g0.tys.params.len {
+            for j in 0..g0.tys.params[pi].insts.len {
+                if g0.tys.traits.lang.fn_kind(g0.tys.inst_trait(g0.tys.params[pi].insts[j])).is_some() {
+                    fnb = true;
+                }
+            }
+        }
+        if !lts && !fnb {
+            return;
+        }
+        // (JD53's gate for V-a's lines: a closure or an `Fn` bound the program writes.)
+        var views_shown = false;
+        for si in 0..g0.tys.structs.len {
+            if let Some(ci) = g0.tys.structs[si].closure {
+                if !g0.mods.list[g0.mods.at(g0.tys.closures[ci].span.lo as i64)].builtin {
+                    views_shown = true;
+                }
+            }
+        }
+        for pi in 0..g0.tys.params.len {
+            if g0.mods.list[g0.mods.at(g0.tys.params[pi].span.lo as i64)].builtin {
+                continue;
+            }
+            for j in 0..g0.tys.params[pi].insts.len {
+                if g0.tys.traits.lang.fn_kind(g0.tys.inst_trait(g0.tys.params[pi].insts[j])).is_some() {
+                    views_shown = true;
+                }
+            }
+        }
+        let Ok((path, tx)) = read_input(opts) else { return };
+        let Ok(l0) = load(opts, path, tx) else { return };
+        var l = l0;
+        var diags = Diags.new();
+        let klrt = runtime_text(libdir()[..]);
+        let c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false, force_views: views_shown }, klrt[..], Some(check.len_hook), &diags);
+        var ck = check.check(c, take(&diags), take(&l.src));
+        if ck.diags.has_errors() {
+            return;
+        }
+        for i in 0..ck.funcs.len {
+            if ck.funcs[i].func.is_none() {
+                return;
+            }
+        }
+        let vd = callonly.analyse(&ck.g, &ck.hir, ck.funcs[..]);
+        callonly.impls_keep(&ck.g, &vd, &ck.diags);
+        var co = viewparams.check_views(&ck.g, &ck.hir, ck.funcs[..], &vd, &ck.diags);
+        callonly.check_obligations(&ck.g, &ck.hir, ck.funcs[..], &vd, co.rescued[..], co.j_why[..], &ck.diags);
+        let vv = take(&co.vv);
+        if !ck.diags.has_errors() {
+            var told: [dyn]i64 = [];
+            for d in ck.funcs.iter() {
+                if let Some(f) = d.func {
+                    if f.tparams.len == 0 {
+                        viewparams.mixed_in(&ck.g.tys, &ck.hir, f, &vd, None, &told, &ck.diags);
+                    }
+                }
+            }
+        }
+        if ck.diags.has_errors() {
+            return;
+        }
+        let g = &ck.g;
+        // The functions by key, then a trait's methods (the tools review's NIT 3: the declaration
+        // decides for every `impl`), keyed `trait:Trait.method`.
+        var keys: [dyn]KeyFn = [];
+        for i in 0..g.func_ids.len() {
+            keys.push(KeyFn { key: format(g.sy.text(g.func_ids.key_at(i))), f: *g.func_ids.value_at(i) });
+        }
+        for ti in 0..g.tys.traits.defs.len {
+            for mi in 0..g.tys.traits.defs[ti].methods.len {
+                keys.push(KeyFn { key: format("trait:", g.tys.traits.defs[ti].name, ".", g.tys.traits.defs[ti].methods[mi].name), f: g.tys.traits.defs[ti].methods[mi].func });
+            }
+        }
+        var all: [dyn][dyn]Note = [];
+        var libs: [dyn]bool = [];
+        for ki in 0..keys.len {
+            let f = keys[ki].f;
+            var notes: [dyn]Note = [];
+            let ck_keys = vd.call_only.keys();
+            for i in 0..ck_keys.len {
+                if ck_keys[i].a == f && vd.call_only.value_at(i).is_none() {
+                    let nm = g.tys.params[ck_keys[i].b].name.clone();
+                    notes.push(Note { n: nm.clone(), t: format(nm, ": only called; it may be a closure that holds views") });
+                }
+            }
+            let rk = vd.result_only.keys();
+            for i in 0..rk.len {
+                if rk[i].a == f && vd.result_only.value_at(i).is_none() {
+                    let nm = g.tys.params[rk[i].b].name.clone();
+                    notes.push(Note { n: nm.clone(), t: format(nm, ": only passed on as a result; it may be `()`") });
+                }
+            }
+            let lib = g.mods.list[g.mods.at(g.funcs[f].span.lo as i64)].builtin;
+            libs.push(lib);
+            let is_trait = text.starts_with(keys[ki].key[..], "trait:");
+            let vvp = &vv;
+            if let Some(v) = *vvp {
+                if views_shown && !is_trait && !lib {
+                    let ak = v.admits.keys();
+                    for i in 0..ak.len {
+                        if v.admits.value_at(i).is_none() {
+                            let pp = ak[i];
+                            let own = match g.tys.params[pp].of {
+                                types.ParamOf.Func(x) => x == f,
+                                _ => false,
+                            };
+                            if own {
+                                let nm = g.tys.params[pp].name.clone();
+                                notes.push(Note { n: format("view:", nm), t: format(nm, ": may be a view: given an iterator or a value holding a closure that holds views, it only moves, calls, views and returns it") });
+                            }
+                        }
+                    }
+                }
+            }
+            all.push(notes);
+        }
+        // (LT1+, T4: a store effect, which has no syntax: the functions the borrow check found to
+        // flow.)
+        let flowing = pipeline.flowing_of(take(&ck), vd, vv);
+        for ki in 0..keys.len {
+            if text.starts_with(keys[ki].key[..], "trait:") || libs[ki] {
+                continue;
+            }
+            var flows = false;
+            for j in 0..flowing.len {
+                if flowing[j] == keys[ki].f {
+                    flows = true;
+                }
+            }
+            if flows {
+                all[ki].push(Note { n: format("stores:"), t: format(STORE_EFFECT) });
+            }
+        }
+        for ki in 0..keys.len {
+            var notes = take(&all[ki]);
+            if notes.len > 0 {
+                // (Sorted by name then text, as the tuples are.)
+                var a = 1;
+                while a < notes.len {
+                    var j = a;
+                    while j > 0 && note_less(&notes[j], &notes[j - 1]) {
+                        let tmp = take(&notes[j]);
+                        notes[j] = take(&notes[j - 1]);
+                        notes[j - 1] = tmp;
+                        j -= 1;
+                    }
+                    a += 1;
+                }
+                self.notes.insert(keys[ki].key[..], notes);
+            }
+        }
     }
 
     fn refused(self, lo: i64, hi: i64) -> bool {
@@ -2038,6 +2209,20 @@ impl Knowledge {
         }
         false
     }
+}
+
+let STORE_EFFECT: str = "it stores views into what its writable parameters point to (a store effect): each direct caller keeps, in what it lends, the views of every argument whose lifetime outlives what is stored into, as Rust's signature says; it is called only directly, never as a function value";
+
+struct KeyFn {
+    key: String,
+    f: i64,
+}
+
+fn note_less(a: *const Note, b: *const Note) -> bool {
+    if a.n[..] != b.n[..] {
+        return a.n[..] < b.n[..];
+    }
+    a.t[..] < b.t[..]
 }
 
 fn i64_args(tys: *Tys, n: i64) -> [dyn]i64 {

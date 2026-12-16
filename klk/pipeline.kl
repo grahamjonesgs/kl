@@ -863,7 +863,7 @@ fn front(path: str, target: str, m: str, lib: Option<str>, pinned: bool, test: b
     phase("parse");
     let g = merge.merge(l, &env2, &diags, &sy, &tree);
     phase("merge");
-    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib };
+    let opts = names.CheckOptions { linux_mmio: m == "linux", baremetal: target == "klausscpu-none", user_mode: target == "klausscpu-linux", library: false, test: test, c_library: c_lib, force_views: false };
     var c = collect.collect(take(&tree), take(&sy), g.m, g.mods, opts, klrt[..], Some(check.len_hook), &diags);
     *rt = take(&klrt);
     phase("collect");
@@ -2299,4 +2299,35 @@ test fn trust_gone_names_the_command_and_the_flag() {
         }
     }
     assert(has);
+}
+
+/// `klc doc`'s store-effect notes (SH6d; doc.rs `closure_notes`, borrow.rs `last_flowing`): the
+/// functions the borrow check finds to flow, for a program checked whole, as `klk build` bridges
+/// and checks it. None where the check didn't run whole.
+pub fn flowing_of(ck: check.Ck, vd: hir.Verdicts, vv: Option<hir.ViewVerdicts>) -> [dyn]i64 {
+    var why = Why.new();
+    var c = ck;
+    var ds = take(&c.diags);
+    let csrc = take(&c.src);
+    let b = bridge(c, &why);
+    var p = b.prog;
+    p.verdicts = vd;
+    p.view_verdicts = vv;
+    for f in csrc.files.iter() {
+        p.texts.push(hir.SrcText { base: f.base, text: f.text.clone() });
+    }
+    if p.admitted.closures.len() > 0 {
+        r9walk.r9_walk(&p, &ds);
+    }
+    if p.f8 {
+        f8walk.walk(&p, &ds);
+    }
+    graph.GQUIET = true;
+    var nreg = 0;
+    var cd = ownstage.Checked.new();
+    let q = ownstage.run_checked(p, &nreg, &cd, "", "", !ds.has_errors(), true);
+    if cd.ran && cd.borrow_pend.len == 0 {
+        return cd.flowing.clone();
+    }
+    []
 }
