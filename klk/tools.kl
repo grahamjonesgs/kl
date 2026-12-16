@@ -1,10 +1,13 @@
 //! `klc-tools` (SH6's design section 3.1): klc's tools as a second program that shares klk's front
 //! end, so the compiler (klk/main.kl) never loads a tool's module. klk's `klc fmt|doc|lsp|gen-board`
 //! and `klc test --doc` run it (main.kl `run_tools`), found beside klk's own executable, with the
-//! arguments as given. SH6b builds `fmt` (klfmt.kl); SH6d `doc` and `test --doc`.
+//! arguments as given. SH6b builds `fmt` (klfmt.kl) and unicode.kl (Rust's char tables, for the
+//! tools' Unicode sites from SH6d on; its test runs with `klc test klk/tools.kl`); SH6d `doc` and
+//! `test --doc`.
 use os;
 use child;
 use klfmt;
+use unicode;
 
 let USAGE: str = "usage: klc-tools fmt ARGS | klc-tools doc ARGS | klc-tools test --doc ARGS\n";
 
