@@ -1,0 +1,5 @@
+# [ repr ( C , packed ) ]
+struct H { a: u8 }
+#[align( 32 )]
+#[ unsafe ( link_section=".dma" ) ]
+var B: [ 4 ]u8 = [0; 4];

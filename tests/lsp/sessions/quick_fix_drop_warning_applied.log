@@ -1,0 +1,10 @@
+klc-lsp-log 1
+> 1438
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/run/generics_drop.kl","languageId":"kl","version":1,"text":"// Milestone U (D23) warned where a generic body dropped a `T` without\n// `Copy` unmoved (a parameter, a local, a binding, a discarded result, a\n// value overwritten), since that leaked for an owner instance. Since\n// milestone A each such value is dropped (AD19): no warning. Its instances\n// for integers drop nothing, and run.\n\nfn pick<T>(a: T, b: T, first: bool) -> T {\n    if first { a } else { b }\n}\n\nfn pick_copy<T: Copy>(a: T, b: T, first: bool) -> T {\n    if first { a } else { b }\n}\n\nfn wrap<T>(x: T) -> Option<T> {\n    Some(x)\n}\n\nfn discard<T>(x: T) {\n    wrap(x);\n}\n\nfn over<T>(xs: *[dyn]T, x: T) {\n    xs[0] = x;\n}\n\nfn store<T>(xs: *[dyn]T, x: T) {\n    append(xs, x);\n}\n\nfn local<T>(x: T, y: T) -> T {\n    var z = x;\n    z = y;\n    z\n}\n\nfn binding<T>(o: Option<T>) -> bool {\n    match o {\n        Some(v) => true,\n        None => false,\n    }\n}\n\nfn main() {\n    var xs: [dyn]i64 = [];\n    store(&xs, 1);\n    over(&xs, 2);\n    discard(3);\n    print(pick(4, 5, true), \" \", pick_copy(4, 5, false), \" \", local(6, 7), \" \", binding(Some(8)), \" \", xs, \"\\n\");\n    free(xs);\n}\n\n// flags: --leak-check\n// out: 4 5 7 true [2]\n// stderr: leak check: 0 allocations outstanding\n"}}}
+p
+< 178
+{"jsonrpc":"2.0","met
+od":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/run/generics_drop.kl","diagnostics":[],"version":1}}
+p
+d
+p

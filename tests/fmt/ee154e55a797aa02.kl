@@ -1,0 +1,12 @@
+fn main() {
+    print(a,
+        b);
+    let v = [
+        1, 2,
+        3,
+    ];
+    foo(bar(
+        x,
+    ),
+    );
+}

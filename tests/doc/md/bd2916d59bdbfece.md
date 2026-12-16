@@ -1,0 +1,1 @@
+`x.into()`: `T.from(x)`, the target from the type expected. klc gives every type `Into<T>` exactly when `T: From` of it, so a program implements `From`, never `Into` (an `impl Into` is refused, with the fix that turns it round). A bound `S: Into<i64>` accepts every type `i64` converts from.

@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 201
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use util;\n\nfn main() {\n    let s = util.mk();\n}\n"}}}
+> 206
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/util.kl","languageId":"kl","version":1,"text":"struct S { a: i64 }\n\nfn mk() -> S {\n    S { a: 1 }\n}\n"}}}
+> 223
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":100,"character":0}},"context":{"diagnostics":[]}}}
+> 215
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/util.kl","version":2},"contentChanges":[{"text":"pub struct S { a: i64 }\n\nfn mk() -> S {\n    S { a: 1 }\n}\n"}]}}
+> 223
+{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":100,"character":0}},"context":{"diagnostics":[]}}}

@@ -1,0 +1,1 @@
+Its values for which `pred` says `true`: `it.filter(|x| *x > 0)`.

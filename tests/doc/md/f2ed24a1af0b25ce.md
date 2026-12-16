@@ -1,0 +1,1 @@
+Example: `fn twice<F: FnMut()>(f: F) { var f = f; f(); f(); }`.

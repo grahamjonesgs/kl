@@ -1,0 +1,1 @@
+Did a signal end it, with a core dump?

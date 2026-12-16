@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 312
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct W { x: i64 }\nimpl TryInto<W> for i16 {\n    type Error = i64;\n    fn try_into(self: Self) -> Result<W, i64> { Ok(W { x: self as i64 }) }\n}\nfn main() {}\n"}}}
+p
+p
+d
+p
+> 565
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":4}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":4}},"severity":1,"source":"klc","message":"`TryInto` isn't implemented: implement `TryFrom<i16> for W`, and `i16: TryInto<W>` follows from it\n= note: klc gives every type `TryInto<T>` exactly when `T: TryFrom` of it (Rust's blanket `impl`, as a rule)"}],"only":["quickfix"]}}}
+> 318
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct W { x: i64 }\nimpl TryFrom<i16> for W {\n    type Error = i64;\n    fn try_from(value: i16) -> Result<W, i64> { Ok(W { x: value as i64 }) }\n}\nfn main() {}\n"}]}}
+p

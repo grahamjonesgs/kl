@@ -1,0 +1,1 @@
+`a >>= b`: shift right in place.

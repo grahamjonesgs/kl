@@ -1,0 +1,6 @@
+fn e<T>(x: T) -> T
+where
+    T: Copy
+{
+    x
+}

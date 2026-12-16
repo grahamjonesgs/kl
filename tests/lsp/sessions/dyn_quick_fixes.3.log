@@ -1,0 +1,4 @@
+klc-lsp-log 1
+> 372
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    drop(b);\n}\n"}}}
+p

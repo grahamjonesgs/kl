@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 443
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Rest<'a> { s: str, n: i64 }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }\nfn shower(r: Rest) -> box dyn Show { box r }\nfn main() {\n    let t = format(\"ab\");\n    print(shower(Rest { s: t[..], n: 1 }).show(), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 574
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":35},"end":{"line":3,"character":44}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":35},"end":{"line":3,"character":44}},"severity":1,"source":"klc","message":"a `box dyn Show` can't hold a `Rest`: it is or holds a view\n= note: a `box dyn Tr` is `'static`: it may go anywhere an owner goes, so it holds no views; a `box` of the value itself, or a `*dyn Tr` view of it, may"}],"only":["quickfix"]}}}
+> 461
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Rest<'a> { s: str, n: i64 }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }\nfn shower<'a>(r: Rest<'a>) -> box dyn Show + 'a { box r }\nfn main() {\n    let t = format(\"ab\");\n    print(shower(Rest { s: t[..], n: 1 }).show(), \"\\n\");\n}\n"}]}}
+p

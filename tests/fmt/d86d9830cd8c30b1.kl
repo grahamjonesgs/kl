@@ -1,0 +1,7 @@
+fn main() {
+    let Some(v) = f() else { return; };
+    if let Ok(x) = g() { print(x); }
+    while let Some(y) = h()? { print(y); }
+    defer free(p);
+    let r = wait change Board.switches within 5 ms else { 0 };
+}

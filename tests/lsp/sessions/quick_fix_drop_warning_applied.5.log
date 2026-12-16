@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 797
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://$REPO/tests/fail/review5_g5.kl","languageId":"kl","version":1,"text":"// A match holds what it matches until an arm is chosen: a guard can't change it (review case g5).\nenum E { A(box i64), N }\nfn drop_e(e: E) { match e { E.A(b) => free(b), E.N => {} } }\nfn main() {\n    var e = E.A(alloc(i64));\n    match e {\n        _ if { drop_e(take(&e)); false } => {}   // frees the box, then fails\n        E.A(x) => free(x),                       // moves the old (freed) box out of the copy\n        E.N => {}\n    }\n}\n\n// error: review5_g5.kl:7:23: error: cannot change `e` while a read-only view of `e` is in use\n// error: = note: a guard may only read what is matched\n"}}}
+p
+< 739
+{"jsonrpc":"2.0","met
+od":"textDocument/publishDiagnostics","params":{"uri":"file://$REPO/tests/fail/review5_g5.kl","diagnostics":[{"range":{"start":{"line":6,"character":22},"end":{"line":6,"character":30}},"severity":1,"source":"klc","message":"cannot change `e` while a read-only view of `e` is in use\n= note: a guard may only read what is matched (an arm binds from it after the guard): change it in the arm's body instead","relatedInformation":[{"location":{"uri":"file://$REPO/tests/fail/review5_g5.kl","range":{"start":{"line":5,"character":10},"end":{"line":5,"character":11}}},"message":"the `match` holds what it matches here, until an arm is chosen"}]}],"version":1}}
+p
+d
+p
+ion","params":{"textDocument":{"uri":"file://$REPO/tests/fail/review5_g5.kl"},"range":{"start":{"line":6,"character":22},"end":{"line":6,"character":30}},"context":{"diagnostics":[{"range":{"start":{"line":6,"character":22},"end":{"line":6,"character":30}},"severity":1,"source":"klc","message":"cannot change `e` while a read-only view of `e` is in use\n= note: a guard may only read what is matched (an arm binds from it after the guard): change it in the arm's body instead","relatedInformation":[{"location":{"uri":"file://$REPO/tests/fail/review5_g5.kl","range":{"start":{"line":5,"character":10},"end":{"line":5,"character":11}}},"message":"the `match` holds what it matches here, until an arm is chosen"}]}],"only":["quickfix"]}}}

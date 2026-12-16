@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 346
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct S<'a> {\n    f: str,\n}\n\nfn put<'a>(p: *S<'a>, t: str) {\n    p.f = t;\n}\n\nfn main() {\n    let a = format(\"a\");\n    var s = S { f: a[..] };\n    put(&s, a[1..]);\n    print(s.f);\n}\n"}}}
+p
+p
+d
+p
+> 844
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":5,"character":10},"end":{"line":5,"character":11}},"context":{"diagnostics":[{"range":{"start":{"line":5,"character":10},"end":{"line":5,"character":11}},"severity":1,"source":"klc","message":"can't store `t` in `p.f`: through `p`, a `S` may only take views of what it holds\n= note: `p.f` would view what isn't `p`'s, but whoever lent `p` only knows the loans `p` carries\n= note: a setter's value must live as long as what it is stored in: a parameter's own view (not one made through it, or a local's) whose lifetime outlives the place's, named in the signature (`t: str<'a>`)\n= help: build a new `S` where it is kept (`x = S { .. }`), or keep an index instead of the view"}],"only":["quickfix"]}}}
+> 355
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct S<'a> {\n    f: str,\n}\n\nfn put<'a>(p: *S<'a>, t: str<'a>) {\n    p.f = t;\n}\n\nfn main() {\n    let a = format(\"a\");\n    var s = S { f: a[..] };\n    put(&s, a[1..]);\n    print(s.f);\n}\n"}]}}
+p

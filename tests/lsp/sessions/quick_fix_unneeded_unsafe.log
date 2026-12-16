@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 190
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    unsafe { print(1); }\n}\n"}}}
+p
+p
+d
+p
+> 539
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":24}},"context":{"diagnostics":[{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":24}},"severity":2,"source":"klc","message":"this `unsafe` block does nothing that needs it\n= note: `unsafe` is for following raw pointers, converting them to views or owners, freeing them, and calling C functions; remove it"}],"only":["quickfix"]}}}
+> 188
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    { print(1); }\n}\n"}]}}
+p

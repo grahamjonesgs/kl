@@ -1,0 +1,10 @@
+fn main() {
+    match o {
+        Some((1, "a") | (2, _)) => {}
+        Err(E.A | E.B) => {}
+        Point { x: 0, .. } => {}
+        _ => {}
+    }
+    for (k, v) in pairs {}
+    let t = (1,);
+}

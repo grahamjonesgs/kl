@@ -1,0 +1,1 @@
+A panic prints `panic at FILE:LINE:COL: MESSAGE` (to stderr, or the UART on bare metal) and ends the program with exit status 101. `klc test` reports a test's panic as its failure.

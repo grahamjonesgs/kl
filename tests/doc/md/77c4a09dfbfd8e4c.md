@@ -1,0 +1,1 @@
+Is `x` in the range: `start <= x && x < end` (`x <= end` for `..=`)?

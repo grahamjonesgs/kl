@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 552
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Src {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nstruct S { v: i64 }\nimpl Src for S {\n    type Item = i64;\n    fn get(self) -> i64 { self.v }\n}\ntrait Conv {\n    type Out;\n    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> Self.Out;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    type Out = i64;\n}\nfn main() {\n    let p = P { x: 3 };\n    print(p.pick(S { v: 5 }), \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 625
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":14,"character":5},"end":{"line":14,"character":9}},"context":{"diagnostics":[{"range":{"start":{"line":14,"character":5},"end":{"line":14,"character":9}},"severity":1,"source":"klc","message":"`impl Conv` is missing the method `pick`\n= help: implement the missing method","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":9,"character":6},"end":{"line":9,"character":10}}},"message":"trait `Conv` is declared here"}]}],"only":["quickfix"]}}}
+> 660
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Src {\n    type Item;\n    fn get(self) -> Self.Item;\n}\nstruct S { v: i64 }\nimpl Src for S {\n    type Item = i64;\n    fn get(self) -> i64 { self.v }\n}\ntrait Conv {\n    type Out;\n    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> Self.Out;\n}\nstruct P { x: u8 }\nimpl Conv for P {\n    type Out = i64;\n    fn pick<U: Src<Item = Self.Out>>(self, u: U) -> i64 {\n        panic(\"not implemented\");\n    }\n}\nfn main() {\n    let p = P { x: 3 };\n    print(p.pick(S { v: 5 }), \"\\n\");\n}\n"}]}}
+p

@@ -1,0 +1,3 @@
+impl<A, B> Pair<A, B> {
+    fn map_a<C>(self: Self, f: fn(A) -> C) -> Pair<C, B> { Pair { a: f(self.a), b: self.b } }
+}

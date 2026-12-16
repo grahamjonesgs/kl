@@ -1,0 +1,1 @@
+Examples: `i64`, `String`, `[dyn]i64`, `box i64`, `Option<String>` have it; `os.File` doesn't.

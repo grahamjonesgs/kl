@@ -1,0 +1,1 @@
+How a program ended: with an exit code, or killed by a signal.

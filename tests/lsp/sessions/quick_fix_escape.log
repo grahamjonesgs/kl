@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 341
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn f(c: bool) -> i64 {\n    let buf = format(\"x\");\n    let p = buf[..] as []raw u8;\n    if c {\n        return 1;\n    }\n    forget(buf);\n    2\n}\n\nfn main() {\n    print(f(true));\n}\n"}}}
+p
+p
+d
+p
+> 810
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":16}},"context":{"diagnostics":[{"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":16}},"severity":2,"source":"klc","message":"`buf` is dropped here, freeing the memory a raw pointer was made from\n= help: if anything still uses that pointer after this (C code, a structure of raw pointers), keep the memory alive with `forget(buf)`; if nothing does, say so with `drop(buf)` before this point","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":2,"character":12},"end":{"line":2,"character":31}}},"message":"the raw pointer is made here"}]}],"only":["quickfix"]}}}
+> 368
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn f(c: bool) -> i64 {\n    let buf = format(\"x\");\n    let p = buf[..] as []raw u8;\n    if c {\n        forget(buf);\n        return 1;\n    }\n    forget(buf);\n    2\n}\n\nfn main() {\n    print(f(true));\n}\n"}]}}
+p

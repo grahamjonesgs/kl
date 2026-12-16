@@ -1,0 +1,1 @@
+fn f(x: *dyn Shape) -> box dyn Fn(i64) -> bool { box |x| x > 0 }

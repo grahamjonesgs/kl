@@ -1,0 +1,2 @@
+struct H { s: box dyn Shape, f: box dyn Fn(i64) -> bool, g: Option<box dyn FnMut()>, v: [dyn]box dyn shapes.Shape }
+fn f(x: *dyn Shape, y: *const dyn Iterator<Item = i64>, z: *dyn Sink<i64>) -> box dyn Fn() -> box dyn Fn() -> i64 { g }

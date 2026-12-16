@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 320
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn bigger(a: *const i64, b: *const i64) -> *const i64 {\n    if *a > *b { a } else { b }\n}\n\nfn main() {\n    let x = 1;\n    let y = 2;\n    print(*bigger(&x, &y));\n}\n"}}}
+p
+p
+d
+p
+> 1092
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":43},"end":{"line":0,"character":53}},"context":{"diagnostics":[{"range":{"start":{"line":0,"character":43},"end":{"line":0,"character":53}},"severity":1,"source":"klc","message":"`bigger` returns a view (*const i64), but has 2 view parameters it could view (`a`, `b`): callers couldn't tell which one the result views\n= note: a function may return a view only when exactly one of its parameters is a view that it could view (one whose target holds, or is, what the result points at): the result then views what that argument views (with none, it may return only a static str)\n= note: return an index (or several), an owner (a `box T`, a `[dyn]T`, a String), or a copy of the value; or split the function so that one view parameter is left\n= help: or name the lifetime the result lives for, on the result and on the parameters it may view: `fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64`"}],"only":["quickfix"]}}}
+> 338
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn bigger<'a>(a: *'a const i64, b: *'a const i64) -> *'a const i64 {\n    if *a > *b { a } else { b }\n}\n\nfn main() {\n    let x = 1;\n    let y = 2;\n    print(*bigger(&x, &y));\n}\n"}]}}
+p

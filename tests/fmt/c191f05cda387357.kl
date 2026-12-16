@@ -1,0 +1,1 @@
+#[repr(C)] #[derive(PartialOrd)] struct Q { x: i64 }

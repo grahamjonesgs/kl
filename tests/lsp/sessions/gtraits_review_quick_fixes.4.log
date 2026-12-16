@@ -1,0 +1,6 @@
+klc-lsp-log 1
+> 216
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait B {\n    let MIN: Self;\n}\nimpl B for u8 {\n}\nfn main() {}\n"}}}
+p
+> 607
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":5},"end":{"line":3,"character":6}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":5},"end":{"line":3,"character":6}},"severity":1,"source":"klc","message":"`impl B` is missing the constant `MIN`\n= help: give it its value: `let MIN: ... = ...;`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":0,"character":6},"end":{"line":0,"character":7}}},"message":"trait `B` is declared here"}]}]}}}

@@ -1,0 +1,10 @@
+klc-lsp-log 1
+> 534
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Rest<'a> { s: str, n: i64 }\ntrait Show { fn show(self) -> i64; }\nimpl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }\nfn run<'a>(b: box dyn Show + 'a) -> i64 { b.show() }\nfn main() {\n    let t = format(\"ab\");\n    let bx: box dyn Show = box Rest { s: t[..], n: 1 };\n    var ws: [dyn]str = [];\n    ws.push(t[..]);\n    print(run(bx), ws.len, \"\\n\");\n}\n"}}}
+p
+> 149
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":6,"character":9}}}
+> 149
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":7,"character":9}}}
+> 150
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":3,"character":11}}}

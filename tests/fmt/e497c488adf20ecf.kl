@@ -1,0 +1,11 @@
+fn main() {
+    let b = box 5;
+    let c = box (1 + 2);
+    let d = (box x).m();
+    let e = box |x| x + 1;
+    let f = box move || n;
+    let g = box x as box dyn Shape;
+    let h = -box 3;
+    let p = box Point { x: 1 };
+    let q = (box |x: i64| x + 1) as box dyn Fn(i64) -> i64;
+}

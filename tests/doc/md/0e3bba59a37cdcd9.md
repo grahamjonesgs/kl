@@ -1,0 +1,1 @@
+What can be called through a read-only view (milestone J): a closure that changes nothing it captures, and every function value. Also a `*const G` of a `G: Fn`. A closure is `Copy` when what it captures is, and never compared or printed.

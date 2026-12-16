@@ -1,0 +1,7 @@
+trait Tr<A, B = A>: Copy + ops.Add<Output = Self> {
+    type Item: Copy;
+    let C: i64 = 3;
+}
+fn g<T: Tr<i64, Item = u8>>(x: T) -> T.Item where T: Copy {
+    let y = <T as Tr<i64>>.C;
+}

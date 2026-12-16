@@ -1,0 +1,1 @@
+One more than the smallest power of two a normal f64's exponent reaches: every normal f64 is at least 0.5 × 2^-1021 in size. Rust's `f64::MIN_EXP`.

@@ -1,0 +1,6 @@
+klc-lsp-log 1
+> 676
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct H { words: [dyn]String }\nfn mk() -> [dyn]String { var w: [dyn]String = []; append(&w, format(\"p\")); w }\nfn bx() -> box []String { var s = alloc([]String, 1); s[0] = format(\"r\"); s }\nfn f(hv: *const H, wv: *const [dyn]String) {\n    for s in *wv { print(s, \"\\n\"); }\n}\nfn main() {\n    var words: [dyn]String = [];\n    append(&words, format(\"a\"));\n    let h = H { words: mk() };\n    let b = bx();\n    var v: [dyn][dyn]String = [];\n    append(&v, mk());\n    f(&h, &words);\n    let p = &words;\n    \n}\n"}}}
+p
+> 552
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":9}},"context":{"diagnostics":[{"range":{"start":{"line":4,"character":8},"end":{"line":4,"character":9}},"severity":1,"source":"klc","message":"`for` can't give `s` the elements by value: each is a String, which owns memory\n= note: go through the indexes (`for i in 0..xs.len`) and use `xs[i]`, `&xs[i]`, or `take(&xs[i])` to move one out"}],"only":["quickfix"]}}}

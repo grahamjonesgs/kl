@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 205
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"shared let K: i64 = 1;\n\nfn main() {\n    print(K);\n}\n"}}}
+p
+p
+d
+p
+> 518
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":6}},"context":{"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":6}},"severity":1,"source":"klc","message":"`shared let K` would never change, so it needs no `shared`\n= note: `shared` is for variables that interrupt handlers and the main program both use: `shared var`"}],"only":["quickfix"]}}}
+> 203
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"let K: i64 = 1;\n\nfn main() {\n    print(K);\n}\n"}]}}
+p

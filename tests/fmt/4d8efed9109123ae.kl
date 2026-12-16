@@ -1,0 +1,14 @@
+fn g<
+    T: Ord + Copy,
+    U,
+    V,
+>(a: T, b: U, c: V) -> T {
+    a
+}
+struct Pair<
+    A,
+    B,
+> {
+    a: A,
+    b: B,
+}

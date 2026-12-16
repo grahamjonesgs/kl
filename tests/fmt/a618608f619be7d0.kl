@@ -1,0 +1,2 @@
+extern fn printf(fmt: *const u8,...) -> i32;
+extern fn f(n: i32 , ... );

@@ -1,0 +1,4 @@
+fn f(x: Option<Option<i64>>) -> Result<Option<i64>, str> {
+    let y = 1 >> 2;
+    Ok(None)
+}

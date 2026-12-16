@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 233
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"/// The program.\nfn main() {\n    let r = text.parse_int(\"3\");\n    print(r);\n}\n"}}}
+p
+p
+d
+p
+> 380
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":12},"end":{"line":2,"character":16}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":12},"end":{"line":2,"character":16}},"severity":1,"source":"klc","message":"unknown name `text`"}],"only":["quickfix"]}}}
+> 251
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use text;\n\n/// The program.\nfn main() {\n    let r = text.parse_int(\"3\");\n    print(r);\n}\n"}]}}
+p

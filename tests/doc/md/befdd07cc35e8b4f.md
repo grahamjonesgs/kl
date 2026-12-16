@@ -1,0 +1,1 @@
+Makes room for `extra` more entries without another rebuild.

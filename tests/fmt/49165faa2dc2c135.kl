@@ -1,0 +1,2 @@
+struct P { x: i64, y: i64 }
+fn main() { let p = P { x: 1, y: 2 }; let e = Empty {}; if p.x > 0 { p.y } else { 0 }; let v = { 3 }; }

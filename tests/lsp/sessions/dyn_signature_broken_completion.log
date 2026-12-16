@@ -1,0 +1,5 @@
+klc-lsp-log 1
+> 241
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Grow {\n    fn grow(var self);\n}\nfn main() {\n    let x: box dyn \n    print(1);\n}\n"}}}
+> 155
+{"jsonrpc":"2.0","id":1,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":4,"character":19}}}

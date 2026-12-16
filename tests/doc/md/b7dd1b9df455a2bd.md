@@ -1,0 +1,1 @@
+`1.0` or `-1.0` with its sign (`-1.0` for `-0.0`), NaN for a NaN.

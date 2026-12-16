@@ -1,0 +1,15 @@
+fn main() {
+let x = a +
+b +
+c;
+while a &&
+b {
+x();
+}
+let p =
+Point {
+x: 1,
+};
+let y = foo()
+.bar();
+}

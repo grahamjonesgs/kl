@@ -1,0 +1,1 @@
+`impl Into for T { ... }` writes `into`.

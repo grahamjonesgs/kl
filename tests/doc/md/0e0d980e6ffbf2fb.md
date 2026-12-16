@@ -1,0 +1,1 @@
+`TryFrom` is there between every two integer types. A program's type gives itself conversions with `impl From<S> for T`, and `?` converts an error with it.

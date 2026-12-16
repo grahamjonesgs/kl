@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 577
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Weigh { fn weight(self) -> i64; }\nstruct Wr<I> { i: I }\nimpl<I: Iterator> Iterator for Wr<I> {\n    type Item = I.Item;\n    fn next(var self) -> Option<I.Item> { self.i.next() }\n    fn count(self: Self) -> i64 where I.Item: Weigh, I: Iterator {\n        var it = self.i;\n        var n = 0;\n        while let Some(x) = it.next() { n += 1; }\n        n\n    }\n}\nfn main() { print(Wr { i: 0..3 }.count(), \"\\n\"); }\n"}}}
+p
+p
+d
+p
+> 1060
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":5,"character":38},"end":{"line":5,"character":51}},"context":{"diagnostics":[{"range":{"start":{"line":5,"character":38},"end":{"line":5,"character":51}},"severity":1,"source":"klc","message":"`count` requires `I.Item: Weigh`, which `Iterator.count` doesn't\n= note: a call is checked against the trait's method, so an `impl`'s method can't require more of its types than that (Rust's E0276)\n= help: remove it from the `where`, put it on the trait's method (`Iterator.count`'s `where`, for every `impl`), or put `I.Item: Weigh` on the `impl` (`impl<...> Iterator for ... where I.Item: Weigh`), which then is for the types that have it","relatedInformation":[{"location":{"uri":"file:///home/graham/.cache/kl-sh6a0-tmp/cap/xdg/klc/lib/e18ef4e1c4cf0451/prelude.kl","range":{"start":{"line":173,"character":7},"end":{"line":173,"character":12}}},"message":"the trait's method is declared here"}]}],"only":["quickfix"]}}}
+> 567
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Weigh { fn weight(self) -> i64; }\nstruct Wr<I> { i: I }\nimpl<I: Iterator> Iterator for Wr<I> {\n    type Item = I.Item;\n    fn next(var self) -> Option<I.Item> { self.i.next() }\n    fn count(self: Self) -> i64 where I: Iterator {\n        var it = self.i;\n        var n = 0;\n        while let Some(x) = it.next() { n += 1; }\n        n\n    }\n}\nfn main() { print(Wr { i: 0..3 }.count(), \"\\n\"); }\n"}]}}
+p

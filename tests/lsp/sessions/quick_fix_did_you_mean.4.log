@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 203
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"fn main() {\n    let count = 1;\n    print(cuont);\n}\n"}}}
+p
+p
+d
+p
+> 412
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":15}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":10},"end":{"line":2,"character":15}},"severity":1,"source":"klc","message":"unknown name `cuont`\n= help: did you mean `count`?"}],"only":["quickfix"]}}}
+> 208
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"fn main() {\n    let count = 1;\n    print(count);\n}\n"}]}}
+p

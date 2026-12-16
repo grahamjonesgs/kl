@@ -1,0 +1,22 @@
+klc-lsp-log 1
+> 208
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"use shapes;\n\nfn main() {\n    print(shapes.twice(2));\n}\n"}}}
+> 223
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/shapes.kl","languageId":"kl","version":1,"text":"pub fn twice(n: i64) -> i64 {\n    let k = 2;\n    k = 3;\n    k * n\n}\n"}}}
+p
+p
+d
+p
+p
+d
+p
+> 621
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/shapes.kl"},"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"context":{"diagnostics":[{"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":5}},"severity":1,"source":"klc","message":"cannot assign to `k`, which is not declared with `var`","relatedInformation":[{"location":{"uri":"file:///kl-fix/shapes.kl","range":{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}},"message":"`k` is declared here; use `var` to make it mutable"}]}],"only":["quickfix"]}}}
+> 213
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"use shapes;\n\nfn main() {\n    print(shapes.twice(2));\n}\n"}]}}
+> 228
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/shapes.kl","version":2},"contentChanges":[{"text":"pub fn twice(n: i64) -> i64 {\n    var k = 2;\n    k = 3;\n    k * n\n}\n"}]}}
+p
+p
+d
+p

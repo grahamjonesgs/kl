@@ -1,0 +1,1 @@
+fn main() { let f = | x : i64 , y | x+1; let g = move||{ 1 }; let h = |( a, b ) , _ |->i64{ a }; }

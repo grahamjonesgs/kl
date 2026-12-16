@@ -1,0 +1,5 @@
+impl Point {
+    fn new(x: i64) -> Point { Point { x: x } }
+    pub fn len(self) -> i64 { self.x }
+    fn bump(var self) { self.x += 1; }
+}

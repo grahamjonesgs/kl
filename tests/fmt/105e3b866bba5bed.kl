@@ -1,0 +1,1 @@
+fn main() { let w = { v }[{ v = b; 0 }..]; let u = &{ v }[0]; }

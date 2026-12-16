@@ -1,0 +1,23 @@
+klc-lsp-log 1
+> 586
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl","languageId":"kl","version":1,"text":"struct L<'a> { s: str<'a> }\n\nimpl L {\n    fn get(self) -> str<'a> {\n        self.s\n    }\n}\n\nfn either<'a, 'b: 'a>(x: str<'a>, y: str<'b>) -> str<'a> {\n    'a: loop {\n        break 'a;\n    }\n    if x.len > y.len { x } else { y }\n}\n\nfn keep(s: str<'static>) -> i64 {\n    s.len\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    let t: str<'_> = l.get();\n    print(either(t, \"y\"), keep(\"z\"), \"\\n\");\n}\n"}}}
+> 179
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":8,"character":11},"newName":"'x"}}
+> 181
+{"jsonrpc":"2.0","id":2,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":8,"character":15},"newName":"long"}}
+> 180
+{"jsonrpc":"2.0","id":3,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":0,"character":10},"newName":"src"}}
+> 178
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":8,"character":11},"newName":"b"}}
+> 183
+{"jsonrpc":"2.0","id":5,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":8,"character":11},"newName":"static"}}
+> 179
+{"jsonrpc":"2.0","id":6,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":8,"character":11},"newName":"9x"}}
+> 172
+{"jsonrpc":"2.0","id":7,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":15,"character":17}}}
+> 172
+{"jsonrpc":"2.0","id":8,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":21,"character":16}}}
+> 171
+{"jsonrpc":"2.0","id":9,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":8,"character":11}}}
+> 182
+{"jsonrpc":"2.0","id":10,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///tmp/kl-lt3a-rename-77440.kl"},"position":{"line":10,"character":15},"newName":"out"}}

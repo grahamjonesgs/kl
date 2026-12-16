@@ -1,0 +1,1 @@
+Compares by content: strings byte by byte (a String with a str too), arrays, slices and `[dyn]` arrays element by element, structs field by field, tagged unions, `Option` and `Result` by variant and values. Pointers and function values compare by address.

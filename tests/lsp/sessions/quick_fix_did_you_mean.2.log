@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 243
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Point { x: i64 }\n\nfn main() {\n    let p: Pointt = Point { x: 1 };\n    print(p);\n}\n"}}}
+p
+p
+d
+p
+> 413
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":11},"end":{"line":3,"character":17}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":11},"end":{"line":3,"character":17}},"severity":1,"source":"klc","message":"unknown type `Pointt`\n= help: did you mean `Point`?"}],"only":["quickfix"]}}}
+> 247
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Point { x: i64 }\n\nfn main() {\n    let p: Point = Point { x: 1 };\n    print(p);\n}\n"}]}}
+p

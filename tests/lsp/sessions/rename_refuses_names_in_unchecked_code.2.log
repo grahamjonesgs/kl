@@ -1,0 +1,5 @@
+klc-lsp-log 1
+> 218
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"var gx = 1;\nlet K: i64 = gx * 2;\nfn main() {\n    print(gx, K);\n}\n"}}}
+> 165
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":0,"character":4},"newName":"gy"}}

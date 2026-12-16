@@ -1,0 +1,2 @@
+extern let limit: i32;
+pub extern var counter: [4]i64;

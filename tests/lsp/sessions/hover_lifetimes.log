@@ -1,0 +1,11 @@
+klc-lsp-log 1
+> 541
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct L<'a> { s: str }\n\nfn longest<'a>(x: str<'a>, y: str<'a>) -> str<'a> {\n    x\n}\n\nfn src(p: *const L) -> str {\n    p.s\n}\n\nfn main() {\n    let l = L { s: \"x\" };\n    print(longest(src(&l), \"y\"));\n    print(first(\"a,b\", \",\"), two(&l, 1));\n}\n\nfn first<'a>(x: str<'a>, sep: str) -> str<'a> {\n    x\n}\n\nfn two<T>(l: *const L, t: T) -> Option<str> {\n    Some(l.s)\n}\n"}}}
+> 151
+{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":10}}}
+> 151
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":12,"character":19}}}
+> 151
+{"jsonrpc":"2.0","id":3,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":13,"character":11}}}
+> 151
+{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"position":{"line":13,"character":30}}}

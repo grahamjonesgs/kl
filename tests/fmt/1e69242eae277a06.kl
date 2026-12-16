@@ -1,0 +1,4 @@
+fn main() {
+    let move = 3;
+    print(move | x, move || y);
+}

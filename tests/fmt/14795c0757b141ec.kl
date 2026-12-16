@@ -1,0 +1,11 @@
+fn main() {
+    if true {
+        // only a comment
+    }
+    if true { /* inline, empty */ }
+    if true {
+    } else // between else and its brace
+    {
+        print(1);
+    }
+}

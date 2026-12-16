@@ -1,0 +1,5 @@
+#[repr(C)]
+union Num {
+    i: i64,
+    f: f64,
+}

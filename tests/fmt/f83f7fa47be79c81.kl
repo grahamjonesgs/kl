@@ -1,0 +1,6 @@
+fn main() {
+    xs.into_iter().for_each(|x| {
+        total += x;
+        print(x, "\n");
+    });
+}

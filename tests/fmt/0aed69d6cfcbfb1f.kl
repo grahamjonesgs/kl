@@ -1,0 +1,2 @@
+union  Num{i:i64,f :f64}
+pub   union W { n: u32 }

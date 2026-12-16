@@ -1,0 +1,2 @@
+struct L<'a> { s: str }
+fn f<'a, 'b: 'a, T: 'a>(x: *'a const i64, y: []'b i64, w: str<'b>, l: *const L<'a>) -> *'a const i64 { x }

@@ -1,0 +1,6 @@
+impl<T> P<T>
+where
+    T: Copy
+{
+    fn get(self) -> T where T: PartialOrd { self.a }
+}

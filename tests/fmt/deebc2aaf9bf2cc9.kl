@@ -1,0 +1,6 @@
+device Dev at 0xF009_0000 {
+reg data   : R u8 @ 0x00 consuming;   // aligned
+reg status: R u2 @ 0x08 {empty:bit 0,full:bits 2..1}
+  reg kick   : W   @ 0x18 trigger;
+interrupt tick=0 ack Dev.status=2;
+}

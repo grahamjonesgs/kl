@@ -1,0 +1,1 @@
+Is `c` a space, a tab, a CR or a LF?

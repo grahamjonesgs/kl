@@ -1,0 +1,4 @@
+fn main() {
+    let n = size_of( H ) + align_of(( u8 , u32 )) + offset_of( H , a );
+    let a = &x as u64;
+}

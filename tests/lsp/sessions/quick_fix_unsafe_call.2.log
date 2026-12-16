@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 330
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct P { x: i64 }\n\nimpl P {\n    /// Needs care.\n    unsafe fn risky(self) -> i64 {\n        self.x\n    }\n}\n\nfn main() {\n    let p = P { x: 1 };\n    print(p.risky());\n}\n"}}}
+p
+p
+d
+p
+> 826
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":11,"character":12},"end":{"line":11,"character":17}},"context":{"diagnostics":[{"range":{"start":{"line":11,"character":12},"end":{"line":11,"character":17}},"severity":1,"source":"klc","message":"calling the unsafe fn `P.risky` needs an `unsafe` block\n= note: an `unsafe fn` relies on its caller for something the compiler can't check (its doc comment says what); write the call inside `unsafe { ... }` once you have made sure of it\n= help: `unsafe { P.risky(...) }`","relatedInformation":[{"location":{"uri":"file:///kl-fix/main.kl","range":{"start":{"line":4,"character":14},"end":{"line":4,"character":19}}},"message":"it is declared `unsafe fn` here"}]}],"only":["quickfix"]}}}
+> 346
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct P { x: i64 }\n\nimpl P {\n    /// Needs care.\n    unsafe fn risky(self) -> i64 {\n        self.x\n    }\n}\n\nfn main() {\n    let p = P { x: 1 };\n    print(unsafe { p.risky() });\n}\n"}]}}
+p

@@ -1,0 +1,8 @@
+fn apply<F: Fn(i64) -> i64>(f: F, v: i64) -> i64 { f(v) }
+fn twice<F: FnMut()>(f: F) { var f = f; f(); f(); }
+fn once<F: FnOnce() -> String + Copy>(f: F) -> String
+where
+    F: FnMut(*const i64, *const i64) -> cmp.Ordering,
+{
+    f()
+}

@@ -1,0 +1,1 @@
+The alignment of a `T` in bytes: a `T`'s address is a multiple of it. 1 for a packed struct; at least N for an `#[repr(align(N))]` one.

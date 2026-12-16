@@ -1,0 +1,4 @@
+fn total<I: Iterator<Item = u64>>(it: I) -> u64 { 0 }
+fn sum2<T: ops.Add<T, Output = T> + Copy>(a: T, b: T) -> T { a + b }
+fn f<T: Tr>(x: T) -> Option<<T as Tr>.Item> { None }
+fn g<T: X>() { let y = f.<<T as X>.Y>(); let z = <T as From<u16>>.from(3); }

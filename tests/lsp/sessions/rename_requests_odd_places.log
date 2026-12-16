@@ -1,0 +1,13 @@
+klc-lsp-log 1
+> 165
+{"jsonrpc":"2.0","id":1,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-nowhere/x.kl"},"position":{"line":0,"character":0},"newName":"y"}}
+> 129
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true}}}}}
+> 222
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-imports/main.kl","languageId":"kl","version":1,"text":"use util.{helper};\n\nfn main() {\n    print(helper(1), \"\\n\");\n}\n"}}}
+> 194
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-imports/util.kl","languageId":"kl","version":1,"text":"pub fn helper(x: i64) -> i64 {\n    x\n}\n"}}}
+> 162
+{"jsonrpc":"2.0","id":3,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///kl-imports/main.kl"},"position":{"line":0,"character":11}}}
+> 174
+{"jsonrpc":"2.0","id":4,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///kl-imports/main.kl"},"position":{"line":0,"character":11},"newName":"assist"}}

@@ -1,0 +1,11 @@
+fn main() {
+    match x {
+        1 => print("one"),
+        2 => { print("two") }
+        Shape.Circle(r) if r > 1 => {
+            print(r)
+        }
+        _ =>
+            print(0),
+    }
+}

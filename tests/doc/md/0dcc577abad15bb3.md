@@ -1,0 +1,1 @@
+The larger; a NaN gives the other value. Of `0.0` and `-0.0`, `0.0` (on every target).

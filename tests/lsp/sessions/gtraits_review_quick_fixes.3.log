@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 431
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Zero {\n    fn zero() -> Self;\n}\ntrait Empty {\n    fn zero() -> Self;\n}\nstruct Sq { n: i64 }\nimpl Zero for Sq {\n    fn zero() -> Sq { Sq { n: 0 } }\n}\nimpl Empty for Sq {\n    fn zero() -> Sq { Sq { n: 1 } }\n}\nfn main() {\n    let a = Sq.zero();\n    print(a.n);\n}\n"}}}
+p
+p
+d
+p
+> 495
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":14,"character":15},"end":{"line":14,"character":19}},"context":{"diagnostics":[{"range":{"start":{"line":14,"character":15},"end":{"line":14,"character":19}},"severity":1,"source":"klc","message":"`zero` is a method of both `Zero` and `Empty` for a `Sq`: say which\n= help: write `<Sq as Zero>.zero()` or `<Sq as Empty>.zero()`"}],"only":["quickfix"]}}}
+> 447
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Zero {\n    fn zero() -> Self;\n}\ntrait Empty {\n    fn zero() -> Self;\n}\nstruct Sq { n: i64 }\nimpl Zero for Sq {\n    fn zero() -> Sq { Sq { n: 0 } }\n}\nimpl Empty for Sq {\n    fn zero() -> Sq { Sq { n: 1 } }\n}\nfn main() {\n    let a = <Sq as Empty>.zero();\n    print(a.n);\n}\n"}]}}
+p

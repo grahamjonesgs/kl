@@ -1,0 +1,5 @@
+fn main() {
+    'outer : loop { break 'outer ; }
+    let c = 'a'; let n = '\n'; let q = '\'';
+    let s = "{ // not a comment } /* nor this */";
+}

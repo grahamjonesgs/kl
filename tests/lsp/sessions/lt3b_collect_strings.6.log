@@ -1,0 +1,12 @@
+klc-lsp-log 1
+> 746
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = str;\n    fn next(var self) -> Option<str> {\n        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }\n        if self.pos >= self.src.len { return None; }\n        let start = self.pos;\n        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }\n        Some(self.src[start..self.pos])\n    }\n}\nfn main() {\n    let t = format(\"let x = 1\");\n    let (a, b) = Words { src: t[..], pos: 0 }.partition(|w| w.len > 1);\n    print(a[0], b[0], \"\\n\");\n}\n"}}}
+p
+p
+d
+p
+> 719
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":13,"character":17},"end":{"line":13,"character":70}},"context":{"diagnostics":[{"range":{"start":{"line":13,"character":17},"end":{"line":13,"character":70}},"severity":1,"source":"klc","message":"the method `Iterator.partition` would put views in `[dyn]str`, whose elements klc reads as static or untracked\n= note: an owner keeps views only as LT-S's tracked elements (`[dyn]*const i64`, `[dyn]S` of a view struct); a `[dyn]str`'s strs are static storage to the rest of the program\n= help: collect `String`s (`.map(|s| format(s))`), or keep indexes"}],"only":["quickfix"]}}}
+> 770
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct Words<'a> { src: str, pos: i64 }\nimpl Iterator for Words {\n    type Item = str;\n    fn next(var self) -> Option<str> {\n        while self.pos < self.src.len && self.src[self.pos] == ' ' { self.pos += 1; }\n        if self.pos >= self.src.len { return None; }\n        let start = self.pos;\n        while self.pos < self.src.len && self.src[self.pos] != ' ' { self.pos += 1; }\n        Some(self.src[start..self.pos])\n    }\n}\nfn main() {\n    let t = format(\"let x = 1\");\n    let (a, b) = Words { src: t[..], pos: 0 }.map(|s| format(s)).partition(|w| w.len > 1);\n    print(a[0], b[0], \"\\n\");\n}\n"}]}}
+p
