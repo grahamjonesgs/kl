@@ -1271,9 +1271,31 @@ struct TyDef {
     lazy: bool,
 }
 
+/// A type definition's name and laziness (`Lw.ty_heads`, SHM3): struct
+/// `id`, or with `en` tagged union `id`.
+struct TyHead {
+    name: String,
+    lazy: bool,
+    en: bool,
+    id: i64,
+}
+
+/// Are the two lists of heads the same?
+fn same_heads(a: []const TyHead, b: []const TyHead) -> bool {
+    if a.len != b.len {
+        return false;
+    }
+    for i in 0..a.len {
+        if a[i].name != b[i].name || a[i].lazy != b[i].lazy || a[i].en != b[i].en || a[i].id != b[i].id {
+            return false;
+        }
+    }
+    true
+}
+
 /// A byte trie of the lazy types' names (SH3D8): each node's children by
 /// `node * 256 + byte`; `ends[node]`, the name ending there (-1: none).
-struct Trie {
+pub struct Trie {
     next: collections.HashMap<i64, i64>,
     ends: [dyn]i64,
 }
@@ -1413,7 +1435,7 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
         pend: [],
         pend_why: [],
         stand_in: stand_in,
-        ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false },
+        ir: Ir { head: [], globals: [], mid: [], funcs: [], fruns: [], tail: [], file: file, err: [], double: false, atomics: false, pre: false, trie: Trie.new(), found: [], fresh: [] },
     };
     lw.ll = ll_new(&lw.p.tys);
     for _ in 0..lw.p.tys.structs.len {
@@ -1469,6 +1491,14 @@ pub struct Ir {
     err: String,
     double: bool,
     atomics: bool,
+    /// The lazy types' scan done on each run as it is spilled (SHM3,
+    /// `Lw.lazy_heads`), so the spill file is never read back for it:
+    /// `pre` on, the trie of the lazy names (by their `TyHead` index) and
+    /// what it found so far.
+    pre: bool,
+    trie: Trie,
+    found: [dyn]bool,
+    fresh: [dyn]i64,
 }
 
 impl Ir {
@@ -1495,6 +1525,9 @@ impl Ir {
         }
         self.double = self.double || text.contains(t[..], "double");
         self.atomics = self.atomics || atomic_text(t[..]);
+        if self.pre {
+            self.trie.scan(t[..], &self.found, &self.fresh);
+        }
         let at = self.file.written();
         if let Err(e) = self.file.put(t[..]) {
             self.err = format(e.message());
@@ -1516,6 +1549,19 @@ impl Ir {
             return;
         }
         if self.err.len > 0 {
+            return;
+        }
+        if self.pre {
+            // (Every run was scanned as it was spilled, SHM3: its text
+            // in memory then, whole lines as here. `found` is by the same
+            // indexes as `keep`, the definitions' order not having
+            // changed: `Lw.module` checks.)
+            for i in 0..self.found.len {
+                if self.found[i] && !keep[i] {
+                    keep[i] = true;
+                    fresh.push(i);
+                }
+            }
             return;
         }
         var blk = alloc([]u8, SPILL_PIECE);
@@ -1720,7 +1766,55 @@ impl Lw {
         PENDED += 1;
     }
 
+    /// The module's type definitions' names, in its order (every struct,
+    /// then the tagged unions in klc's order), and which are lazy:
+    /// `module`'s, without their text (SHM3).
+    fn ty_heads(var self) -> [dyn]TyHead {
+        var hs: [dyn]TyHead = [];
+        for id in 0..self.p.tys.structs.len {
+            let t = self.p.tys.struct_ty(id);
+            if self.p.tys.has_param(t) {
+                continue;
+            }
+            let s = self.p.tys.structs[id].clone();
+            let lazy = (s.tuple && self.p.tys.has_f64(t)) || has_byte(s.name[..], '$') || text.starts_with(s.name[..], "{closure");
+            hs.push(TyHead { name: self.struct_names[id].clone(), lazy: lazy, en: false, id: id });
+        }
+        var order: [dyn]i64 = [];
+        for id in 0..self.p.tys.enums.len {
+            order.push(id);
+        }
+        var keys: [dyn][3]i64 = [];
+        for id in 0..self.p.tys.enums.len {
+            keys.push(self.p.tys.order_key(id));
+        }
+        order.sort_by(|a, b| cmp_key3(keys[*a], keys[*b]));
+        for k in 0..order.len {
+            let id = order[k];
+            let t = self.p.tys.tagged(id);
+            if !self.p.tys.enums[id].tagged || self.p.tys.has_param(t) {
+                continue;
+            }
+            let en = self.p.tys.enums[id].name.clone();
+            let lazy = self.p.tys.has_f64(t) || has_byte(en[..], '$') || self.p.tys.j_lazy(id);
+            hs.push(TyHead { name: self.enum_names[id].clone(), lazy: lazy, en: true, id: id });
+        }
+        hs
+    }
+
     fn module(var self) -> Ir {
+        // (SHM3: the lazy types' names known before any function is
+        // lowered, so each run is scanned as it is spilled.)
+        let heads0 = self.ty_heads();
+        if self.ir.file.is_open() {
+            self.ir.pre = true;
+            for i in 0..heads0.len {
+                self.ir.found.push(false);
+                if heads0[i].lazy {
+                    self.ir.trie.add(heads0[i].name[..], i);
+                }
+            }
+        }
         for r in 0..self.p.regs.len {
             if self.p.regs[r].shadowed {
                 append(&self.globals, "@kl.shadow.", self.p.regs[r].full_name, " = internal global i64 0, align 8\n");
@@ -1821,39 +1915,31 @@ impl Lw {
         // The types: every struct, then the tagged unions in klc's order;
         // a lazy one only where the IR names it.
         // (lower.rs's `types`: the module `types` takes the name, §1h 29.)
+        // (SHM3: the spilled runs were scanned with `heads0`'s trie; if
+        // the heads changed since, never seen, the file is read back.)
+        let heads = self.ty_heads();
+        if self.ir.pre && !same_heads(heads0[..], heads[..]) {
+            self.ir.pre = false;
+        }
         var tdefs: [dyn]TyDef = [];
-        for id in 0..self.p.tys.structs.len {
-            let t = self.p.tys.struct_ty(id);
-            if self.p.tys.has_param(t) {
-                continue;
+        for h in heads.iter() {
+            if h.en {
+                break;
             }
-            let s = self.p.tys.structs[id].clone();
-            let name = self.struct_names[id].clone();
-            let lazy = (s.tuple && self.p.tys.has_f64(t)) || has_byte(s.name[..], '$') || text.starts_with(s.name[..], "{closure");
+            let id = h.id;
             let body = self.struct_body(id);
-            tdefs.push(TyDef { name: name.clone(), def: format(name, " = type ", body), lazy: lazy });
+            tdefs.push(TyDef { name: h.name.clone(), def: format(h.name, " = type ", body), lazy: h.lazy });
         }
-        var order: [dyn]i64 = [];
-        for id in 0..self.p.tys.enums.len {
-            order.push(id);
-        }
-        var keys: [dyn][3]i64 = [];
-        for id in 0..self.p.tys.enums.len {
-            keys.push(self.p.tys.order_key(id));
-        }
-        order.sort_by(|a, b| cmp_key3(keys[*a], keys[*b]));
-        for k in 0..order.len {
-            let id = order[k];
-            let t = self.p.tys.tagged(id);
-            if !self.p.tys.enums[id].tagged || self.p.tys.has_param(t) {
+        for h in heads.iter() {
+            if !h.en {
                 continue;
             }
+            let id = h.id;
             let pl = self.p.tys.payload_layout(id);
             let size = lo(pl.size);
             let align = pl.align;
-            let name = self.enum_names[id].clone();
-            let en = self.p.tys.enums[id].name.clone();
-            let lazy = self.p.tys.has_f64(t) || has_byte(en[..], '$') || self.p.tys.j_lazy(id);
+            let name = h.name.clone();
+            let lazy = h.lazy;
             let bits = self.p.tys.enums[id].tag.bits();
             var def: String = [];
             if self.ll.enums[id] {
