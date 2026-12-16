@@ -1,12 +1,12 @@
 klc-lsp-log 1
-> 231
-{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"enum Mode { Slow, Fast }\n\nfn main() {\n    let m = Mode.Fsat;\n    print(m);\n}\n"}}}
+> 241
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"struct P { width: i64 }\n\nfn main() {\n    let p = P { wdith: 1 };\n    print(p.width);\n}\n"}}}
 p
 p
 d
 p
-> 462
-{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":17},"end":{"line":3,"character":21}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":17},"end":{"line":3,"character":21}},"severity":1,"source":"klc","message":"enum `Mode` has no variant `Fsat`\n= note: its variants are: Slow, Fast\n= help: did you mean `Fast`?"}],"only":["quickfix"]}}}
-> 236
-{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"enum Mode { Slow, Fast }\n\nfn main() {\n    let m = Mode.Fast;\n    print(m);\n}\n"}]}}
+> 423
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":3,"character":16},"end":{"line":3,"character":21}},"context":{"diagnostics":[{"range":{"start":{"line":3,"character":16},"end":{"line":3,"character":21}},"severity":1,"source":"klc","message":"struct `P` has no field `wdith`\n= help: did you mean `width`?"}],"only":["quickfix"]}}}
+> 246
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"struct P { width: i64 }\n\nfn main() {\n    let p = P { width: 1 };\n    print(p.width);\n}\n"}]}}
 p

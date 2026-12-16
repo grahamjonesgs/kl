@@ -1765,7 +1765,7 @@ def form_import(a):
         fresh(xdg)
         r = replay(a.klc, instantiate(out, tmp, xdg), tmp, env_of({'XDG_CACHE_HOME': xdg}))
         got = to_placeholders(r[1], placeholders(xdg))
-        sent = b'\n'.join(norm_version(b) for t, b in keep if t == '<')
+        sent = b'\n'.join(norm_version(e[1]) for e in keep if e[0] == '<')
         ex = [int(t[5:]) for t, _ in ev if t.startswith('exit ')]
         want = ex[-1] if ex else 0
         why = replay_bad(r) if sent else None
@@ -2002,7 +2002,8 @@ def form_sites(a):
         r = run([a.new, 'dump-ide'] + opts + [os.path.basename(p)], os.path.dirname(p), read=OUT_MAX)
         fixes = r[1].split(b'\nfixes\n', 1)[1] if b'\nfixes\n' in r[1] else b''
         return (set(re.findall(rb'@(src/[^\s:]+:\d+)', r[1])) | set(re.findall(rb'^fix \d+ \d+ (src/[^\s:]+:\d+)', r[1], re.M)),
-                [norm(x.decode('utf-8', 'replace')) for x in re.findall(rb'^fix \d+ \d+ \S+ (.*)$', fixes, re.M)])
+                # (A fix without edits, a help only, is no code action.)
+                [norm(x.decode('utf-8', 'replace')) for x, e in re.findall(rb'^fix \d+ \d+ \S+ (.*)\n((?:  edit .*\n)*)', fixes, re.M) if e])
     for s, ks in pool(a, ide_jobs(a), one):
         for x in s:
             reached[x.decode()] = reached.get(x.decode(), 0) + 1

@@ -1,12 +1,12 @@
 klc-lsp-log 1
-> 385
-{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = Sq { s: 2 };\n    print(b.area(), \"\\n\");\n}\n"}}}
+> 372
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","languageId":"kl","version":1,"text":"trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    free(b);\n}\n"}}}
 p
 p
 d
 p
-> 442
-{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":12,"character":27},"end":{"line":12,"character":38}},"context":{"diagnostics":[{"range":{"start":{"line":12,"character":27},"end":{"line":12,"character":38}},"severity":1,"source":"klc","message":"mismatched types: expected box dyn Shape, found Sq\n= help: box it: `box ...`"}],"only":["quickfix"]}}}
-> 394
-{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    print(b.area(), \"\\n\");\n}\n"}]}}
+> 585
+{"jsonrpc":"2.0","id":1,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///kl-fix/main.kl"},"range":{"start":{"line":13,"character":9},"end":{"line":13,"character":10}},"context":{"diagnostics":[{"range":{"start":{"line":13,"character":9},"end":{"line":13,"character":10}},"severity":1,"source":"klc","message":"`free` of a `box dyn Shape` could leak what it owns: use `drop(b)`\n= note: `free` is shallow, and what the value behind a trait object owns can't be seen here; `drop` runs its drop through the vtable, then frees the block"}],"only":["quickfix"]}}}
+> 377
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///kl-fix/main.kl","version":2},"contentChanges":[{"text":"trait Shape {\n    fn area(self) -> i64;\n}\nstruct Sq {\n    s: i64,\n}\nimpl Shape for Sq {\n    fn area(self) -> i64 {\n        self.s\n    }\n}\nfn main() {\n    let b: box dyn Shape = box Sq { s: 2 };\n    drop(b);\n}\n"}]}}
 p
