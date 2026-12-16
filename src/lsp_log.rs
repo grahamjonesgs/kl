@@ -14,13 +14,29 @@
 //!   ends again, on this thread, writing what it sends to stdout, and exits
 //!   as the session did: what a live session sent, without its reader
 //!   thread's timing.
-//! - `KLC_LSP_FAULT=SPEC[,SPEC...]`, SPEC `analysis:N` or
-//!   `request:METHOD[:N]`: a panic in the Nth analysis (counted from the
-//!   server's start; inside the analysis' `catch_unwind`, so the document
-//!   gets "klc's checker failed"), or in the Nth request of METHOD (default
-//!   the first), which is answered as a request that panics in
-//!   `catch_unwind` is (lsp.rs, "klc lsp failed on ..."). With the log, a
-//!   klc panic's transcript is what klk's supervisor must answer.
+//! - `KLC_LSP_FAULT=SPEC[,SPEC...]`, SPEC `analysis:N`,
+//!   `request:METHOD[:N]` or `write:METHOD[:N]`:
+//!   - `analysis:N`: a panic in the Nth *document* analysis (counted from
+//!     the server's start: an analysis of an open document whose text or
+//!     target changed, made for a publish or a request; not the probes
+//!     completion and signature help analyse, which are klc's internals),
+//!     inside the analysis' `catch_unwind`, so the document gets "klc's
+//!     checker failed";
+//!   - `request:METHOD[:N]`: the Nth request of METHOD (default the first)
+//!     dies before its handler runs: answered as a request that panics in
+//!     `catch_unwind` is (lsp.rs, "klc lsp failed on ...");
+//!   - `write:METHOD[:N]`: the Nth request of METHOD dies while its answer
+//!     is written: its handler runs (what it analyses is analysed), and
+//!     its answer is replaced by the request death's.
+//!   With the log, a klc panic's transcript is what klk's supervisor must
+//!   answer. klk's `KLK_LSP_FAULT` takes the same SPECs (SH6's design
+//!   §3.2): `analysis:N` kills the worker in its Nth document analysis,
+//!   counted by the supervisor across the worker's restarts (not the
+//!   analyses a restarted worker makes again while the log is replayed);
+//!   `request:` kills it when the request starts; `write:` kills it after
+//!   it has written part of the answer (the header and half the body,
+//!   flushed), which the supervisor must drop whole before it answers the
+//!   request as klc does.
 //!
 //! The log's format, one event after another:
 //!
@@ -62,6 +78,10 @@ thread_local! {
     /// The faults to inject (`KLC_LSP_FAULT`), and the counts so far:
     /// analyses, and requests by method.
     static FAULTS: RefCell<Option<Faults>> = const { RefCell::new(None) };
+    /// A document analysis is under way (`analysis:N` counts these).
+    static DOCUMENT: Cell<bool> = const { Cell::new(false) };
+    /// A `write:` fault's request is being handled: its method.
+    static WRITING: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -249,8 +269,16 @@ pub fn replay(path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// A fault's kind: `analysis:`, `request:`, `write:`.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Analysis,
+    Request,
+    Write,
+}
+
 struct Faults {
-    specs: Vec<(Option<String>, usize)>,
+    specs: Vec<(Kind, String, usize)>,
     analyses: usize,
     requests: Vec<(String, usize)>,
 }
@@ -262,20 +290,20 @@ fn faults<R>(f: impl FnOnce(&mut Faults) -> R) -> Option<R> {
             let spec = std::env::var("KLC_LSP_FAULT").unwrap_or_default();
             let mut specs = Vec::new();
             for s in spec.split(',').filter(|s| !s.is_empty()) {
-                let parts: Vec<&str> = s.split(':').collect();
-                match parts.as_slice() {
-                    ["analysis", n] => specs.extend(n.parse().ok().map(|n| (None, n))),
-                    ["request", m] => specs.push((Some(m.to_string()), 1)),
-                    ["request", m, n] => specs.extend(n.parse().ok().map(|n| (Some(m.to_string()), n))),
-                    // (A method with `:` in it: `request:` and the rest.)
-                    _ if s.starts_with("request:") => {
-                        let rest = &s["request:".len()..];
-                        match rest.rsplit_once(':') {
-                            Some((m, n)) if n.parse::<usize>().is_ok() => specs.push((Some(m.to_string()), n.parse().unwrap())),
-                            _ => specs.push((Some(rest.to_string()), 1)),
-                        }
+                let (kind, rest) = s.split_once(':').unwrap_or((s, ""));
+                let kind = match kind {
+                    "analysis" => {
+                        specs.extend(rest.parse().ok().map(|n| (Kind::Analysis, String::new(), n)));
+                        continue;
                     }
-                    _ => {}
+                    "request" => Kind::Request,
+                    "write" => Kind::Write,
+                    _ => continue,
+                };
+                // METHOD[:N] (a method with `:` in it: the last `:N`).
+                match rest.rsplit_once(':') {
+                    Some((m, n)) if n.parse::<usize>().is_ok() => specs.push((kind, m.to_string(), n.parse().unwrap())),
+                    _ => specs.push((kind, rest.to_string(), 1)),
                 }
             }
             *x = Some(Faults { specs, analyses: 0, requests: Vec::new() });
@@ -284,12 +312,21 @@ fn faults<R>(f: impl FnOnce(&mut Faults) -> R) -> Option<R> {
     })
 }
 
-/// An analysis starts: panic if it is one `KLC_LSP_FAULT` names.
+/// A document analysis (lsp.rs `with_analysis`) starts or ends.
+pub fn document(on: bool) {
+    DOCUMENT.with(|d| d.set(on));
+}
+
+/// An analysis starts: panic if it is the document analysis
+/// `KLC_LSP_FAULT` names.
 pub fn analysis() {
+    if !DOCUMENT.with(|d| d.get()) {
+        return;
+    }
     let hit = faults(|f| {
         f.analyses += 1;
         let n = f.analyses;
-        f.specs.iter().any(|(m, k)| m.is_none() && *k == n).then_some(n)
+        f.specs.iter().any(|(k, _, m)| *k == Kind::Analysis && *m == n).then_some(n)
     })
     .flatten();
     if let Some(n) = hit {
@@ -297,9 +334,10 @@ pub fn analysis() {
     }
 }
 
-/// A request of `method` starts: is it one `KLC_LSP_FAULT` names?
+/// A request of `method` starts: does it die now (`request:`)? A
+/// `write:` death is noted, for `written`.
 pub fn request(method: &str) -> bool {
-    faults(|f| {
+    let kind = faults(|f| {
         let n = match f.requests.iter_mut().find(|(m, _)| m == method) {
             Some((_, n)) => {
                 *n += 1;
@@ -310,7 +348,15 @@ pub fn request(method: &str) -> bool {
                 1
             }
         };
-        f.specs.iter().any(|(m, k)| m.as_deref() == Some(method) && *k == n)
+        f.specs.iter().find(|(k, m, c)| *k != Kind::Analysis && m == method && *c == n).map(|s| s.0)
     })
-    .unwrap_or(false)
+    .flatten();
+    WRITING.with(|w| *w.borrow_mut() = (kind == Some(Kind::Write)).then(|| method.to_string()));
+    kind == Some(Kind::Request)
+}
+
+/// The answer to a request is written: the method of a `write:` death,
+/// whose answer is replaced (once).
+pub fn written() -> Option<String> {
+    WRITING.with(|w| w.borrow_mut().take())
 }

@@ -1315,8 +1315,15 @@ def form_lsp_live(a):
     return rep.done()
 
 
+# The fault specs (lsp_log.rs): analysis deaths (the Nth document
+# analysis), request deaths before the handler, deaths while the answer is
+# written (`write:`, a large one: completion, semantic tokens), two on one
+# input. Each must fire in every session it runs on (the reference's
+# transcript differs from the session's without a fault), or the job is a
+# harness failure.
 FAULTS = ['analysis:1', 'analysis:2', 'analysis:1,analysis:2', 'request:textDocument/hover', 'request:textDocument/completion',
-          'request:textDocument/documentSymbol:2', 'request:textDocument/semanticTokens/full', 'request:textDocument/rename', 'analysis:3,request:textDocument/hover:2']
+          'request:textDocument/documentSymbol', 'request:textDocument/references:2', 'write:textDocument/semanticTokens/full',
+          'write:textDocument/completion:2', 'request:textDocument/rename', 'analysis:3,request:textDocument/hover:2']
 
 
 def form_fault(a):
@@ -1324,16 +1331,19 @@ def form_fault(a):
     tmp = tmpdir(a, 'fault')
     files = [f for f in session_files(a) if '/gen/' in f]
     files = readable(a, rep, [f for i, f in enumerate(files) if i % max(1, len(files) // 12) == 0][:12])
+    base = dict(zip(files, pool(a, files, lambda f: live_one(a.klc, f, tmp, {}, f + ' base'))))
+    for f in files:
+        why = live_bad(base[f])
+        if why:
+            rep.failed(f'{os.path.relpath(f, HOME)} without a fault', why)
     jobs = [(f, spec) for f in files for spec in FAULTS]
 
     def one(j):
         f, spec = j
-        lf = instantiate(f, tmp)
-
-        def go(k):
-            var = 'KLK_LSP_FAULT' if (a.kind == 'klk' and k == a.new) else 'KLC_LSP_FAULT'
-            return live(k, lf, tmp, env_of({var: spec}, tmp))
-        r, _ = both(a, rep, f'{os.path.relpath(f, HOME)} {spec}', go)
+        what = f'{os.path.relpath(f, HOME)} {spec}'
+        r, _ = live_xdg(a, rep, what, f, tmp, {'KLC_LSP_FAULT': spec}, var_new={'KLC_LSP_FAULT': 'KLK_LSP_FAULT'})
+        if r[1] == base[f][1]:
+            rep.failed(what, 'the fault never fired (the transcript is the session\'s without it)')
         if b'internal error' in r[1]:
             rep.count('transcripts with an internal error')
     pool(a, jobs, one)

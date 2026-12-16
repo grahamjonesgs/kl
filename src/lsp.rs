@@ -527,7 +527,18 @@ impl Server {
         }
     }
 
-    fn send(&mut self, msg: Json) {
+    fn send(&mut self, mut msg: Json) {
+        // (Hidden, SH6a0: `KLC_LSP_FAULT`'s `write:` death, the answer
+        // replaced by a request death's.)
+        if msg.get("method").is_null()
+            && !msg.get("id").is_null()
+            && let Some(method) = session::written()
+        {
+            let _ = std::panic::catch_unwind(|| panic!("KLC_LSP_FAULT: write {method}"));
+            session::panicked();
+            let e = obj(vec![("code", n(-32803)), ("message", s(&format!("klc lsp failed on `{method}` (an internal error); please report it")))]);
+            msg = obj(vec![("jsonrpc", s("2.0")), ("id", msg.get("id").clone()), ("error", e)]);
+        }
         let body = msg.to_string();
         if let Some(l) = self.log.as_mut() {
             l.sent(&body);
@@ -567,6 +578,7 @@ impl Server {
             l.message(m, self.target);
         }
         let r = self.handle_message(m);
+        session::written();
         if let Some(l) = self.log.as_mut() {
             l.after();
         }
@@ -830,7 +842,9 @@ impl Server {
             let (context, program) = self.program_of(uri);
             let open = self.open_docs();
             let doc = self.docs.get_mut(uri)?;
+            session::document(true);
             doc.analysis = Some(analyze(uri, &doc.text, target, &open, &context, program));
+            session::document(false);
         }
         Some(f(self.docs[uri].analysis.as_ref().unwrap(), uri))
     }
