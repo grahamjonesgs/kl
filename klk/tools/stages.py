@@ -855,11 +855,17 @@ def kf9_limits(klk, klc):
       16,385 is refused, as klc does (klk died of SIGSEGV past ~5,650);
       under a 150 MB address space limit both take a 21.5 MB thread (a
       quarter of what is left past 64 MB), whose height limit is 891 (klc's
-      `height_for`).
+      `height_for`); under a 200,000 KB data limit klc's 256 MB thread
+      can't be mapped and both halve to 128 MB, 7,927 levels: 10,000 terms
+      are refused alike (KF9's review: on the main stack, KF9c, klk built
+      them). And 100,000 nested generic structs (`S{i} { x: G<S{i-1}> }`),
+      whose layouts recurse that deep: built alike on klc's stack (KF9c's
+      128 MB main stack overflowed).
     - C2: 6,000 structs each holding the one before (names' containment
       search was cubic and the size checks and the IR's layouts quadratic:
       4,000 took 13 s in klk), and a ring of 6,000 (one cycle, reported
-      once).
+      once); 6,000 enums each holding the one before (the lowering laid the
+      chain out again at each enum: 14.6 s in klk, now 0.06 s).
     - C3: a `match` of 12,000 literal arms, and one of 3,000 tuples of a
       literal and an alternative, some guarded, with a repeat at the end
       (the rows above each pattern were copied for it, and each literal
@@ -878,27 +884,42 @@ def kf9_limits(klk, klc):
         tuples = ('fn f(x: i64, b: u8) -> i64 {\n    match (x, b) {\n'
                   + ''.join(f'        ({i}, 1 | 2){" if x > 2" if i % 7 == 0 else ""} => {i},\n' for i in range(n // 2))
                   + '        (5, 2) => 0,\n        _ => 0,\n    }\n}\nfn main() {\n    print(f(5, 1), "\\n");\n}\n')
-        cases = [  # (name, text, hard stack KB, address space bytes, exit, seconds)
-            ('chain16384', chain(16384), 8192, None, 0, 20),
-            ('chain16385', chain(16385), 8192, None, 1, 20),
-            ('chain891', chain(891), 8192, 150 << 20, 0, 20),
-            ('chain892', chain(892), 8192, 150 << 20, 1, 20),
-            ('structs', structs + f'fn main() {{\n    print(size_of(S{n}), "\\n");\n}}\n', None, None, 0, 2),
-            ('ring', ring + 'fn main() {}\n', None, None, 1, 2),
-            ('arms', arms, None, None, 0, 2),
-            ('tuples', tuples, None, None, 1, 2),
+        enums = 'enum E0 {\n    A(i64),\n    B,\n}\n' + ''.join(f'enum E{i} {{\n    A(E{i - 1}),\n    B(u8),\n}}\n' for i in range(1, n)) + f'fn main() {{\n    print(size_of(E{n - 1}), "\\n");\n}}\n'
+        g = 100000
+        generic = ('struct G<T> {\n    t: T,\n    b: u8,\n}\nstruct S0 {\n    y: i64,\n}\n' + ''.join(f'struct S{i} {{\n    x: G<S{i - 1}>,\n}}\n' for i in range(1, g))
+                   + f'fn main() {{\n    print(size_of(S{g - 1}), "\\n");\n}}\n')
+        # (space 'free': no address space limit, where the hard one allows,
+        # as the review found them; the stages' 4 GB would hide a klk that
+        # chose its stack by it, as KF9c did.)
+        cases = [  # (name, text, hard stack KB, address space bytes, data KB, exit, seconds)
+            ('chain16384', chain(16384), 8192, None, None, 0, 20),
+            ('chain16385', chain(16385), 8192, None, None, 1, 20),
+            ('chain891', chain(891), 8192, 150 << 20, None, 0, 20),
+            ('chain892', chain(892), 8192, 150 << 20, None, 1, 20),
+            ('data10000', chain(10000), None, 'free', 200000, 1, 20),
+            ('generic', generic, None, 'free', None, 0, 30),
+            ('structs', structs + f'fn main() {{\n    print(size_of(S{n}), "\\n");\n}}\n', None, None, None, 0, 2),
+            ('ring', ring + 'fn main() {}\n', None, None, None, 1, 2),
+            ('enums', enums, None, None, None, 0, 2),
+            ('arms', arms, None, None, None, 0, 2),
+            ('tuples', tuples, None, None, None, 1, 2),
         ]
         ok = True
-        for name, text, stack, space, want, bound in cases:
+        for name, text, stack, space, data, want, bound in cases:
             prog = os.path.join(d, name + '.kl')
             open(prog, 'w').write(text)
             outs = []
             for who, exe in (('klk', klk), ('klc', klc)):
-                def f(stack=stack, space=space):
+                def f(stack=stack, space=space, data=data):
                     limit()
+                    if data:
+                        resource.setrlimit(resource.RLIMIT_DATA, (data << 10, data << 10))
                     if stack:
                         resource.setrlimit(resource.RLIMIT_STACK, (stack << 10, stack << 10))
-                    if space:
+                    if space == 'free':
+                        hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+                        resource.setrlimit(resource.RLIMIT_AS, (hard, hard))
+                    elif space:
                         resource.setrlimit(resource.RLIMIT_AS, (space, resource.getrlimit(resource.RLIMIT_AS)[1]))
                 ll = os.path.join(d, f'{name}.{who}.ll')
                 cmd = [exe, 'build'] + (['--pinned', '--libdir', os.path.join(REPO, 'lib')] if who == 'klk' else []) + ['--emit-ll', '--target', 'x86_64-linux', '-o', ll, prog]
