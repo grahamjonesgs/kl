@@ -527,6 +527,12 @@ pub struct Bd {
     local_vs: [dyn]IdPair,
     lit_fields: collections.HashMap<i64, [dyn]LitField>,
     any_vs: bool,
+    /// `any_vs` once found true (SHM3): it stays true, types and their
+    /// views only being added, so `build_in` stops looking.
+    vs_seen: bool,
+    /// `Admitted.lt2x_now`'s answer, worked out once (SHM3, `lt2x_now`):
+    /// -1 not yet, 0, 1.
+    lt2x_c: i64,
     classes: collections.HashMap<i64, ClassRec>,
     xpart: collections.HashSet<i64>,
     flowing: collections.HashSet<i64>,
@@ -631,6 +637,8 @@ impl Bd {
             local_vs: [],
             lit_fields: collections.HashMap.new(),
             any_vs: false,
+            vs_seen: false,
+            lt2x_c: -1,
             classes: collections.HashMap.new(),
             xpart: collections.HashSet.new(),
             flowing: collections.HashSet.new(),
@@ -9260,13 +9268,25 @@ pub struct RawBase {
 }
 
 impl Bd {
+    /// `Admitted.lt2x_now` for this program, worked out on the first
+    /// question (SHM3: it walks every function's regions, and each graph
+    /// asks it). Its inputs, the admitted boxed views and the functions'
+    /// regions, are the checker's and instreg's, done before a `Bd` is
+    /// made; nothing while graphs are built changes them.
+    fn lt2x_now(var self) -> bool {
+        if self.lt2x_c < 0 {
+            self.lt2x_c = if self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) { 1 } else { 0 };
+        }
+        self.lt2x_c == 1
+    }
+
     /// `active_fn`: is the function active (milestone LT2x, T1-T4)? (lt2x.kl's
     /// `active_basic` is the same without T4; change them together.)
     fn active_fn(var self, f: i64) -> bool {
         if self.hinfo.dynamic.len > 0 || self.hinfo.dyn_exprs.len() > 0 {
             return true;
         }
-        if !self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) {
+        if !self.lt2x_now() {
             return false;
         }
         if self.any_obj(f) {
@@ -9342,18 +9362,21 @@ impl Bd {
 
     fn build_in(var self, f: i64) {
         self.reset(f);
-        self.any_vs = false;
-        for i in 0..self.p.tys.structs.len {
-            if self.p.tys.struct_views(i) {
-                self.any_vs = true;
+        self.any_vs = self.vs_seen;
+        if !self.any_vs {
+            for i in 0..self.p.tys.structs.len {
+                if self.p.tys.struct_views(i) {
+                    self.any_vs = true;
+                }
             }
-        }
-        for i in 0..self.p.tys.enums.len {
-            if self.p.tys.enum_views(i) {
-                self.any_vs = true;
+            for i in 0..self.p.tys.enums.len {
+                if self.p.tys.enum_views(i) {
+                    self.any_vs = true;
+                }
             }
+            self.vs_seen = self.any_vs;
         }
-        var gate = self.p.admitted.lt2x_now(self.p.funcs[..], self.p.regions[..]) || self.p.admitted.str_collect;
+        var gate = self.lt2x_now() || self.p.admitted.str_collect;
         for l in self.p.funcs[f].locals.iter() {
             if self.p.tys.str_holder(l.ty) {
                 gate = true;
