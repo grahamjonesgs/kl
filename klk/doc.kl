@@ -1243,3 +1243,329 @@ fn pieces_len(ps: []const Piece) -> i64 {
     }
     n
 }
+
+// ---- the pieces of text ---------------------------------------------------------------------
+
+/// `s.split_whitespace().collect::<Vec<_>>().join(" ")`.
+fn collapse_ws(s: str) -> String {
+    var out: String = [];
+    var i = 0;
+    var pending = false;
+    while i < s.len {
+        let n = markdown.ws_at(s, i);
+        if n > 0 {
+            pending = out.len > 0;
+            i += n;
+            continue;
+        }
+        if pending {
+            diag.push_byte(&out, ' ');
+            pending = false;
+        }
+        diag.push_byte(&out, s[i]);
+        i += 1;
+    }
+    out
+}
+
+/// A trait method's declaration as written from line `ml` (1-based) to its body's `{` or its `;`
+/// (kept), white space collapsed, and a `where` clause laid out as rustfmt does: `where` on a line
+/// of its own, a predicate to a line.
+fn decl_text(t: str, ls: *const Lines, ml: i64) -> String {
+    var raw: String = [];
+    var k = if ml > 1 { ml - 1 } else { 0 };
+    var done = false;
+    while k < ls.st.len {
+        var l = t[ls.st[k]..ls.en[k]];
+        let c = diag.find_from(l, "//", 0);
+        if c >= 0 {
+            l = l[..c];
+        }
+        var i = 0;
+        while i < l.len {
+            let ch = l[i];
+            if ch == '{' {
+                done = true;
+                break;
+            }
+            if ch == ';' {
+                diag.push_byte(&raw, ';');
+                done = true;
+                break;
+            }
+            diag.push_byte(&raw, ch);
+            i += 1;
+        }
+        if done {
+            break;
+        }
+        diag.push_byte(&raw, ' ');
+        k += 1;
+    }
+    let tx = collapse_ws(raw[..]);
+    // ` where ` outside brackets.
+    var depth = 0;
+    var at = -1;
+    var i = 0;
+    while i < tx.len {
+        let c = tx[i];
+        if c == '<' || c == '(' || c == '[' {
+            depth += 1;
+        } else if c == '>' && i > 0 && tx[i - 1] == '-' {
+        } else if c == '>' || c == ')' || c == ']' {
+            depth -= 1;
+        }
+        if depth == 0 && text.starts_with(tx[i..], " where ") {
+            at = i;
+            break;
+        }
+        i += 1;
+    }
+    if at < 0 {
+        return tx;
+    }
+    let head = tx[..at];
+    var rest = tx[at + 7..];
+    var semi = "";
+    if rest.len > 0 && rest[rest.len - 1] == ';' {
+        rest = rest[..rest.len - 1];
+        semi = ";";
+    }
+    var parts: [dyn]String = [];
+    var cur: String = [];
+    var d = 0;
+    var prev: u8 = ' ';
+    for j in 0..rest.len {
+        let c = rest[j];
+        if c == '<' || c == '(' || c == '[' {
+            d += 1;
+        } else if c == '>' && prev != '-' {
+            d -= 1;
+        } else if c == ')' || c == ']' {
+            d -= 1;
+        } else if c == ',' && d == 0 {
+            parts.push(format(markdown.trim(cur[..])));
+            cur = [];
+            prev = c;
+            continue;
+        }
+        diag.push_byte(&cur, c);
+        prev = c;
+    }
+    if markdown.trim(cur[..]).len > 0 {
+        parts.push(format(markdown.trim(cur[..])));
+    }
+    var out = format(head, "\nwhere\n");
+    for p in 0..parts.len {
+        if p > 0 {
+            append(&out, ",\n");
+        }
+        append(&out, "    ", parts[p]);
+    }
+    append(&out, semi);
+    out
+}
+
+/// The first `n` characters of `s`.
+fn take_chars(s: str, n: i64) -> str {
+    var i = 0;
+    var c = 0;
+    while i < s.len && c < n {
+        i += ascii.len_utf8(s[i]);
+        c += 1;
+    }
+    if i > s.len {
+        i = s.len;
+    }
+    s[..i]
+}
+
+/// A constant's initial value as signature pieces: its tokens up to the first comment (a comment
+/// in it isn't joined into the code), white space as one space, cut at about 60 characters (`...`;
+/// a string cut keeps its closing quote: `"abc..."`).
+fn init_pieces(tx: str) -> [dyn]Piece {
+    var out: [dyn]Piece = [];
+    var len = 0;
+    var more = false;
+    let toks = markdown.tokens(tx);
+    for k in 0..toks.len {
+        let tk = toks[k];
+        let class = markdown.class_name(tk.class);
+        let raw = tx[tk.lo..tk.hi];
+        if class == "com" {
+            more = markdown.trim(tx[tk.hi..]).len > 0;
+            break;
+        }
+        var t: String = [];
+        if class == "str" {
+            t = format(raw);
+        } else {
+            var i = 0;
+            while i < raw.len {
+                let n = markdown.ws_at(raw, i);
+                if n > 0 {
+                    if t.len == 0 || t[t.len - 1] != ' ' {
+                        diag.push_byte(&t, ' ');
+                    }
+                    i += n;
+                } else {
+                    diag.push_byte(&t, raw[i]);
+                    i += 1;
+                }
+            }
+        }
+        let n = diag.char_count(t[..]);
+        if len + n > 60 {
+            let room = if 60 > len { 60 - len } else { 0 };
+            if class == "str" && room > 1 {
+                let head = take_chars(t[..], room);
+                out.push(piece(format(head, "...\"")[..], "str", None));
+            } else {
+                out.push(piece(format(markdown.trim_end(take_chars(t[..], room)), " ...")[..], class, None));
+            }
+            break;
+        }
+        len += n;
+        out.push(piece(t[..], class, None));
+    }
+    // No space before the `;` the signature adds.
+    while out.len > 0 {
+        let n = out.len;
+        let trimmed = format(markdown.trim_end(out[n - 1].text[..]));
+        if trimmed.len == 0 {
+            out.pop();
+        } else {
+            out[n - 1].text = trimmed;
+            break;
+        }
+    }
+    if more {
+        out.push(piece(" ...", "", None));
+    }
+    out
+}
+
+// ---- a function's notes ---------------------------------------------------------------------
+
+/// One note of a function: the parameter's name (`view:p`, `stores:`) and the text.
+struct Note {
+    n: String,
+    t: String,
+}
+
+fn notes_of(notes: *const collections.StrMap<[dyn]Note>, key: str) -> Option<*const [dyn]Note> {
+    notes.get(key)
+}
+
+/// A function's call-only and result-only parameters as its members.
+fn param_members(notes: *const collections.StrMap<[dyn]Note>, key: str, id: str, line: i64) -> [dyn]Member {
+    var out: [dyn]Member = [];
+    let Some(v) = notes.get(key) else { return out };
+    for i in 0..v.len {
+        let n = v[i].n[..];
+        let t = v[i].t[..];
+        var sig: [dyn]Piece = [];
+        sig.push(piece(t, "", None));
+        if n == "stores:" {
+            out.push(Member { name: format("store effect"), id: format(id, ".stores"), sig: sig, doc: Doc.new(), line: line, at: -1 });
+        } else if text.starts_with(n, "view:") {
+            let p = n[5..];
+            out.push(Member { name: format(p, " (view)"), id: format(id, ".view.", p), sig: sig, doc: Doc.new(), line: line, at: -1 });
+        } else {
+            out.push(Member { name: format(n), id: format(id, ".", n), sig: sig, doc: Doc.new(), line: line, at: -1 });
+        }
+    }
+    out
+}
+
+fn new_item(kind: Kind, name: str, full: str, id: str, sig: [dyn]Piece, doc: Doc, line: i64, public: bool) -> Item {
+    Item { kind: kind, name: format(name), full: format(full), id: format(id), sig: sig, doc: doc, line: line, public: public, members: [], methods: [], badges: [], impls: [], auto: [] }
+}
+
+fn member(name: str, id: str, sig: [dyn]Piece, doc: Doc, line: i64) -> Member {
+    Member { name: format(name), id: format(id), sig: sig, doc: doc, line: line, at: -1 }
+}
+
+/// A device's tables.
+fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Device {
+    let dname = b.set.sy.text(d.name.name);
+    let line = line_of(&b.src, d.name.span);
+    var regs: [dyn]Reg = [];
+    for ri in 0..d.regs.len {
+        let r = b.tree.regs[b.tree.at(d.regs, ri)];
+        let rname = b.set.sy.text(r.name.name);
+        let rl = line_of(&b.src, r.name.span);
+        var modes: String = [];
+        for mi in 0..r.modes.len {
+            let md = b.tree.reg_modes[b.tree.at(r.modes, mi)];
+            if mi > 0 {
+                append(&modes, ", ");
+            }
+            let w = match md.mode {
+                ast.Mode.R => "R",
+                ast.Mode.W => "W",
+                ast.Mode.RW => "RW",
+            };
+            match md.ty {
+                Some(ty) => append(&modes, w, " ", span_text(&b.src, b.tree.types[ty].span)),
+                None => append(&modes, w),
+            }
+        }
+        var fields: [dyn]RegField = [];
+        for fi in 0..r.fields.len {
+            let f = b.tree.reg_fields[b.tree.at(r.fields, fi)];
+            var bits: String = [];
+            if f.single {
+                append(&bits, f.lo);
+            } else {
+                append(&bits, f.hi, "..", f.lo);
+            }
+            var ty: Option<String> = None;
+            if let Some(tid) = f.ty {
+                ty = Some(format(span_text(&b.src, b.tree.types[tid].span)));
+            }
+            fields.push(RegField { name: format(b.set.sy.text(f.name.name)), bits: bits, ty: ty });
+        }
+        var note: Option<String> = None;
+        if rl >= 1 && rl - 1 < ls.st.len {
+            let l = t[ls.st[rl - 1]..ls.en[rl - 1]];
+            let k = diag.find_from(l, "//", 0);
+            if k >= 0 {
+                let n = markdown.trim(l[k + 2..]);
+                if n.len > 0 && n[0] != '/' {
+                    note = Some(format(n));
+                }
+            }
+        }
+        var attrs_v: [dyn]String = [];
+        for ai in 0..r.attrs.len {
+            let a = b.tree.attrs[b.tree.at(r.attrs, ai)];
+            attrs_v.push(format(b.set.sy.text(a.name.name)));
+        }
+        regs.push(Reg { name: format(rname), id: format("reg.", dname, ".", rname), offset: r.offset.v, modes: modes, attrs: attrs_v, fields: fields, note: note, doc: doc_above(t, ls, rl) });
+    }
+    var irqs: [dyn]Irq = [];
+    for qi in 0..d.irqs.len {
+        let q = b.tree.irqs[b.tree.at(d.irqs, qi)];
+        let qname = b.set.sy.text(q.name.name);
+        var ack: Option<String> = None;
+        if let Some(a) = q.ack {
+            ack = Some(format(b.set.sy.text(a.dev.name), ".", b.set.sy.text(a.reg.name), " = ", span_text(&b.src, a.v.span)));
+        }
+        irqs.push(Irq { name: format(qname), id: format("irq.", dname, ".", qname), source: q.source.v, ack: ack });
+    }
+    // The `// not generated:` lines in its body.
+    var skipped: [dyn]String = [];
+    var k = line;
+    while k < ls.st.len {
+        let tr = markdown.trim(t[ls.st[k]..ls.en[k]]);
+        if tr == "}" || text.starts_with(tr, "device ") {
+            break;
+        }
+        if text.starts_with(tr, "// not generated:") {
+            skipped.push(format(markdown.trim(tr[17..])));
+        }
+        k += 1;
+    }
+    Device { name: format(dname), id: format("device.", dname), base: d.base.v, doc: doc_above(t, ls, line), line: line, regs: regs, irqs: irqs, skipped: skipped }
+}
