@@ -1559,13 +1559,16 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             return Err(format!("too few process symbols: {extra:?}"));
         }
         let body: String = extra.iter().map(|s| format!("export fn {s}() {{}}\n")).collect::<String>() + "fn main() {}\n";
-        let f = dir.join("exports-proc.kl");
-        std::fs::write(&f, format!("use process;\n{body}")).unwrap();
-        let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
-        let err = show(&o.stderr);
-        let missed: Vec<&String> = extra.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
-        if o.status.code() != Some(1) || !missed.is_empty() {
-            return Err(format!("export fns of the process helpers' C names {missed:?} aren't rejected in a program that uses `process`:\n{err}"));
+        // SH6a: the same in a program that loads `fs` or `child` (the runtime's helpers are shared).
+        for lib in ["process", "fs", "child"] {
+            let f = dir.join(format!("exports-{lib}.kl"));
+            std::fs::write(&f, format!("use {lib};\n{body}")).unwrap();
+            let o = klc(&["build", f.to_str().unwrap(), "--emit-ll", "-o", "-", "--target", "x86_64-linux"]);
+            let err = show(&o.stderr);
+            let missed: Vec<&String> = extra.iter().filter(|s| !err.contains(&format!("error: `{s}` is"))).collect();
+            if o.status.code() != Some(1) || !missed.is_empty() {
+                return Err(format!("export fns of the process helpers' C names {missed:?} aren't rejected in a program that uses `{lib}`:\n{err}"));
+            }
         }
         let f = dir.join("exports-noproc.kl");
         std::fs::write(&f, &body).unwrap();

@@ -1,0 +1,486 @@
+//! Child processes with pipes (`use child;`): the part of `process` a server or a test runner
+//! needs and `process.Command` leaves out (SH6a). For the Linux targets only (x86_64-linux and
+//! klausscpu-linux), like `os` and `process`, whose `os.Error` and `process.ExitStatus` it uses.
+//!
+//! `Command.new(program)` takes the program's name (looked up in the `PATH` of this process)
+//! and its arguments one by one, with no shell in between. Each builder method **takes the
+//! command and gives it back**. Standard input, output and error are each inherited (the
+//! default), piped to or from this process, or connected to /dev/null; any other descriptor
+//! number of the child can be piped too (`pipe_to`, `pipe_from`). The child's environment is
+//! this process's, changed by `env`, `env_remove` and `env_clear`, and `process_group` puts it
+//! in a group of its own (so `kill(-pid, sig)` reaches what it started too). The child has an
+//! empty signal mask and the default SIGPIPE and SIGALRM.
+//!
+//! `spawn` gives a `Child`: its pid and this process's end of each pipe, as descriptor numbers
+//! (`-1` for one that isn't piped). The caller closes them (`close_fd`); an end this process
+//! doesn't need should be closed at once, so the child sees the end of the stream. Reading
+//! and writing take the descriptor: `read_fd`, `write_fd`, `write_all` and `read_exact`, with
+//! `poll` to wait on several at once and `set_nonblocking` for a descriptor a loop must not
+//! block on.
+//! ```kl no_run
+//! use os;
+//! use child;
+//!
+//! fn main() -> Result<(), os.Error> {
+//!     let c = child.Command.new("cat").stdin(child.Stdio.Piped).stdout(child.Stdio.Piped).spawn()?;
+//!     child.write_all(c.stdin, "hello\n")?;
+//!     child.close_fd(c.stdin);
+//!     var buf: [16]u8 = [0; 16];
+//!     let n = child.read_exact(c.stdout, buf[0..6])?;
+//!     assert_eq(n, 6);
+//!     child.close_fd(c.stdout);
+//!     let st = c.wait()?;
+//!     assert(st.success());
+//!     Ok(())
+//! }
+//! ```
+use os;
+use c;
+use process;
+
+extern fn read(fd: i32, buf: *u8, n: u64) -> i64;
+extern fn write(fd: i32, buf: *const u8, n: u64) -> i64;
+extern fn close(fd: i32) -> i32;
+extern fn __errno_location() -> *raw i32;
+
+extern fn kl_os_spawn2(prog: *const u8, argv: *const u8, argv_len: i64, env: *const u8, env_len: i64, flags: i64, spec: *const i64, nspec: i64, out: *i64) -> i64;
+extern fn kl_os_wait(pid: i64) -> i64;
+extern fn kl_os_try_wait(pid: i64) -> i64;
+extern fn kl_os_poll(fds: *PollFd, n: i64, ms: i64) -> i64;
+extern fn kl_os_nonblock(fd: i64, on: i64) -> i64;
+extern fn kl_os_kill(pid: i64, sig: i64) -> i64;
+extern fn kl_os_ignore_sigpipe();
+
+let EINTR: i64 = 4;
+let EAGAIN: i64 = 11;
+let EINVAL: i64 = 22;
+let EPIPE: i64 = 32;
+
+/// `poll`'s events: data to read (or the end of the stream), room to write, an error, the other
+/// end hung up, an invalid descriptor.
+pub let POLLIN: i16 = 1;
+pub let POLLOUT: i16 = 4;
+pub let POLLERR: i16 = 8;
+pub let POLLHUP: i16 = 16;
+pub let POLLNVAL: i16 = 32;
+
+/// `SIGTERM` and `SIGKILL`, for `kill`.
+pub let SIGTERM: i64 = 15;
+pub let SIGKILL: i64 = 9;
+
+fn has_nul(s: str) -> bool {
+    for b in s {
+        if b == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn last_errno() -> i64 {
+    let e = unsafe { *__errno_location() };
+    e as i64
+}
+
+// ---- a command -----------------------------------------------------------------
+
+/// What a standard stream of the child is connected to.
+pub enum Stdio {
+    /// This process's own stream.
+    Inherit,
+    /// A pipe to this process: `Child.stdin` writes to the child, `stdout` and `stderr` read
+    /// what it wrote.
+    Piped,
+    /// /dev/null.
+    Null,
+}
+
+/// A program to run: its arguments, environment and streams.
+pub struct Command {
+    prog: String,
+    /// The arguments, each followed by a NUL byte. (The fields of a pub struct are visible, so
+    /// the runtime takes the count from this buffer's length and never trusts another field.)
+    argv: String,
+    /// The environment changes, each followed by a NUL byte: `NAME=VALUE` sets, `NAME` alone
+    /// removes.
+    envs: String,
+    clear: bool,
+    sin: Stdio,
+    sout: Stdio,
+    serr: Stdio,
+    /// The other descriptors to pipe: the child's number, then 1 (the child reads, this
+    /// process writes) or 2 (the child writes, this process reads), for each.
+    extra: [dyn]i64,
+    group: bool,
+    /// Did a name, an argument or an environment entry hold a NUL byte (it can't be passed)?
+    bad: bool,
+}
+
+impl Command {
+    /// A command that runs `program` (looked up in `PATH` if it has no `/`).
+    pub fn new(program: str) -> Command {
+        Command { prog: format(program), argv: [], envs: [], clear: false, sin: Stdio.Inherit, sout: Stdio.Inherit, serr: Stdio.Inherit, extra: [], group: false, bad: has_nul(program) }
+    }
+
+    /// Adds an argument. (One with a NUL byte makes `spawn` fail with EINVAL.)
+    pub fn arg(self: Self, a: str) -> Command {
+        var cmd = self;
+        if has_nul(a) {
+            cmd.bad = true;
+        }
+        append(&cmd.argv, a, "\0");
+        cmd
+    }
+
+    /// Adds each of `xs` as an argument.
+    pub fn args(self: Self, xs: []const str) -> Command {
+        var cmd = self;
+        for i in 0..xs.len {
+            cmd = cmd.arg(xs[i]);
+        }
+        cmd
+    }
+
+    /// Sets the environment variable `name` to `value` in the child.
+    pub fn env(self: Self, name: str, value: str) -> Command {
+        var cmd = self;
+        if has_nul(name) || has_nul(value) || name.len == 0 {
+            cmd.bad = true;
+        }
+        for i in 0..name.len {
+            if name[i] == '=' {
+                cmd.bad = true;
+            }
+        }
+        append(&cmd.envs, name, "=", value, "\0");
+        cmd
+    }
+
+    /// Removes the environment variable `name` from the child's environment.
+    pub fn env_remove(self: Self, name: str) -> Command {
+        var cmd = self;
+        if has_nul(name) || name.len == 0 {
+            cmd.bad = true;
+        }
+        for i in 0..name.len {
+            if name[i] == '=' {
+                cmd.bad = true;
+            }
+        }
+        append(&cmd.envs, name, "\0");
+        cmd
+    }
+
+    /// Starts the child with no environment but what `env` sets (also what was set before
+    /// this call is kept).
+    pub fn env_clear(self: Self) -> Command {
+        var cmd = self;
+        cmd.clear = true;
+        cmd
+    }
+
+    /// What standard input is connected to.
+    pub fn stdin(self: Self, s: Stdio) -> Command {
+        var cmd = self;
+        cmd.sin = s;
+        cmd
+    }
+
+    /// What standard output is connected to.
+    pub fn stdout(self: Self, s: Stdio) -> Command {
+        var cmd = self;
+        cmd.sout = s;
+        cmd
+    }
+
+    /// What standard error is connected to.
+    pub fn stderr(self: Self, s: Stdio) -> Command {
+        var cmd = self;
+        cmd.serr = s;
+        cmd
+    }
+
+    /// Pipes the child's descriptor `fd` (3 or more, usually) from this process: the child
+    /// reads it, `Child.extra` holds the end this process writes.
+    pub fn pipe_to(self: Self, fd: i64) -> Command {
+        var cmd = self;
+        if fd < 3 || fd > 1023 {
+            cmd.bad = true;
+        }
+        cmd.extra.push(fd);
+        cmd.extra.push(1);
+        cmd
+    }
+
+    /// Pipes the child's descriptor `fd` (3 or more, usually) to this process: the child
+    /// writes it, `Child.extra` holds the end this process reads.
+    pub fn pipe_from(self: Self, fd: i64) -> Command {
+        var cmd = self;
+        if fd < 3 || fd > 1023 {
+            cmd.bad = true;
+        }
+        cmd.extra.push(fd);
+        cmd.extra.push(2);
+        cmd
+    }
+
+    /// Puts the child in a process group of its own (its pid is the group's), so that
+    /// `kill(-pid, sig)` reaches it and everything it started.
+    pub fn process_group(self: Self) -> Command {
+        var cmd = self;
+        cmd.group = true;
+        cmd
+    }
+
+    /// Starts the program. `Err` if it can't be (`e.kind()` is `NotFound` for a missing
+    /// program). What `print` buffered is written first, so the child's output follows it.
+    pub fn spawn(self: Self) -> Result<Child, os.Error> {
+        if self.bad {
+            return Err(os.Error { errno: EINVAL });
+        }
+        let n = 3 + self.extra.len / 2;
+        var spec = alloc([]i64, n * 2 + 1);
+        spec[0] = 0;
+        spec[1] = mode_of(self.sin, 1);
+        spec[2] = 1;
+        spec[3] = mode_of(self.sout, 2);
+        spec[4] = 2;
+        spec[5] = mode_of(self.serr, 2);
+        for i in 0..self.extra.len {
+            spec[6 + i] = self.extra[i];
+        }
+        var out = alloc([]i64, n + 1);
+        for i in 0..n {
+            out[i] = -1;
+        }
+        let prog = c.string(self.prog[..]);
+        // `argv` and `env` are empty for none: any pointer will do then, none is read.
+        let args = c.string(self.argv[..]);
+        let env = c.string(self.envs[..]);
+        let flags = (if self.group { 1 } else { 0 }) + (if self.clear { 2 } else { 0 });
+        let pid = unsafe { kl_os_spawn2(c.ptr(prog), &args[0], self.argv.len, &env[0], self.envs.len, flags, &spec[0], n, &out[0]) };
+        free(prog);
+        free(args);
+        free(env);
+        free(spec);
+        if pid < 0 {
+            free(out);
+            return Err(os.Error { errno: -pid });
+        }
+        var extra: [dyn]i64 = [];
+        for i in 3..n {
+            extra.push(out[i]);
+        }
+        let ch = Child { pid: pid, stdin: out[0], stdout: out[1], stderr: out[2], extra: extra };
+        free(out);
+        Ok(ch)
+    }
+}
+
+/// The runtime's code for a standard stream: 0 inherited, `piped` for a pipe, 3 /dev/null.
+fn mode_of(s: Stdio, piped: i64) -> i64 {
+    match s {
+        Stdio.Inherit => 0,
+        Stdio.Piped => piped,
+        Stdio.Null => 3,
+    }
+}
+
+/// A running child: its pid and this process's end of each pipe (`-1` where the stream isn't
+/// piped). Close the ends with `close_fd`, and `wait` for the child.
+pub struct Child {
+    pid: i64,
+    stdin: i64,
+    stdout: i64,
+    stderr: i64,
+    /// This process's ends of the `pipe_to` and `pipe_from` descriptors, in the order they
+    /// were added.
+    extra: [dyn]i64,
+}
+
+impl Child {
+    /// Waits for it to end.
+    pub fn wait(self) -> Result<process.ExitStatus, os.Error> {
+        wait(self.pid)
+    }
+
+    /// How it ended if it has, `None` if it is still running.
+    pub fn try_wait(self) -> Result<Option<process.ExitStatus>, os.Error> {
+        try_wait(self.pid)
+    }
+
+    /// Sends it signal `sig` (`SIGTERM`, `SIGKILL`).
+    pub fn kill(self, sig: i64) -> Result<(), os.Error> {
+        kill(self.pid, sig)
+    }
+}
+
+// ---- waiting and signals ------------------------------------------------------------
+
+/// Waits for the child `pid` to end (once: a second wait fails with ECHILD).
+pub fn wait(pid: i64) -> Result<process.ExitStatus, os.Error> {
+    let r = unsafe { kl_os_wait(pid) };
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(process.ExitStatus { raw: r })
+}
+
+/// How the child `pid` ended if it has (and it is then waited for), `None` if it is still
+/// running.
+pub fn try_wait(pid: i64) -> Result<Option<process.ExitStatus>, os.Error> {
+    let r = unsafe { kl_os_try_wait(pid) };
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    if r == 1000000 {
+        return Ok(None);
+    }
+    Ok(Some(process.ExitStatus { raw: r }))
+}
+
+/// Sends signal `sig` to process `pid`, or to the group `-pid` when `pid` is negative
+/// (`kill(-pgid, sig)`). 0 and -1, which would signal this process's group or every process,
+/// are refused (EINVAL).
+pub fn kill(pid: i64, sig: i64) -> Result<(), os.Error> {
+    let r = unsafe { kl_os_kill(pid, sig) };
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(())
+}
+
+/// Makes this process ignore SIGPIPE, so that writing to a pipe whose reader has gone is the
+/// error EPIPE and not death. (A child still gets the default.)
+pub fn ignore_sigpipe() {
+    unsafe { kl_os_ignore_sigpipe(); }
+}
+
+// ---- descriptors ----------------------------------------------------------------------
+
+/// One entry of `poll`'s list: a descriptor, the events wanted, and (after `poll`) the events
+/// that happened. C's `struct pollfd`. A negative `fd` is skipped.
+pub struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
+
+/// Waits until one of `fds` has an event it asked for, or `timeout_ms` milliseconds have gone
+/// (`-1`: no limit): how many of them have events (0 for the timeout), each `revents` set.
+/// A signal doesn't end the wait early (it goes on for the time that is left).
+pub fn poll(fds: []PollFd, timeout_ms: i64) -> Result<i64, os.Error> {
+    if fds.len == 0 {
+        let r = unsafe { kl_os_poll(null, 0, timeout_ms) };
+        if r < 0 {
+            return Err(os.Error { errno: -r });
+        }
+        return Ok(r);
+    }
+    let r = unsafe { kl_os_poll(&fds[0], fds.len, timeout_ms) };
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(r)
+}
+
+/// Makes reads and writes on `fd` never block (`on`), or block again: they fail with EAGAIN
+/// (`e.code() == 11`) when they would.
+pub fn set_nonblocking(fd: i64, on: bool) -> Result<(), os.Error> {
+    let r = unsafe { kl_os_nonblock(fd, if on { 1 } else { 0 }) };
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(())
+}
+
+/// Closes the descriptor `fd` (a negative one is ignored).
+pub fn close_fd(fd: i64) {
+    if fd >= 0 {
+        unsafe { close(fd as i32); }
+    }
+}
+
+/// Reads what there is, up to `buf.len` bytes, once: how many (0 at the end of the stream).
+/// On a non-blocking descriptor with nothing to read it is `Err` with EAGAIN.
+pub fn read_fd(fd: i64, buf: []u8) -> Result<i64, os.Error> {
+    if buf.len == 0 {
+        return Ok(0);
+    }
+    loop {
+        let n = unsafe { read(fd as i32, &buf[0], buf.len as u64) };
+        if n >= 0 {
+            return Ok(n);
+        }
+        let e = last_errno();
+        if e != EINTR {
+            return Err(os.Error { errno: e });
+        }
+    }
+}
+
+/// Writes some of `bytes`, once: how many. On a non-blocking descriptor with no room it is
+/// `Err` with EAGAIN; to a pipe nobody reads it is EPIPE (after `ignore_sigpipe`).
+pub fn write_fd(fd: i64, bytes: []const u8) -> Result<i64, os.Error> {
+    if bytes.len == 0 {
+        return Ok(0);
+    }
+    loop {
+        let n = unsafe { write(fd as i32, &bytes[0], bytes.len as u64) };
+        if n >= 0 {
+            return Ok(n);
+        }
+        let e = last_errno();
+        if e != EINTR {
+            return Err(os.Error { errno: e });
+        }
+    }
+}
+
+/// Waits until `fd` has `event`: `Err` if the wait fails.
+fn wait_for(fd: i64, event: i16) -> Result<(), os.Error> {
+    var p = [PollFd { fd: fd as i32, events: event, revents: 0 }];
+    poll(p[..], -1)?;
+    Ok(())
+}
+
+/// Writes all of `bytes` (waiting for room on a non-blocking descriptor).
+pub fn write_all(fd: i64, bytes: []const u8) -> Result<(), os.Error> {
+    var at: i64 = 0;
+    while at < bytes.len {
+        match write_fd(fd, bytes[at..]) {
+            Ok(n) => at += n,
+            Err(e) => {
+                if e.code() != EAGAIN {
+                    return Err(e);
+                }
+                wait_for(fd, POLLOUT)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Reads until `buf` is full or the stream ends (waiting for data on a non-blocking
+/// descriptor): how many bytes it read, `buf.len` unless the stream ended first (0: it ended
+/// before the first byte).
+pub fn read_exact(fd: i64, buf: []u8) -> Result<i64, os.Error> {
+    var at: i64 = 0;
+    while at < buf.len {
+        match read_fd(fd, buf[at..]) {
+            Ok(n) => {
+                if n == 0 {
+                    return Ok(at);
+                }
+                at += n;
+            }
+            Err(e) => {
+                if e.code() != EAGAIN {
+                    return Err(e);
+                }
+                wait_for(fd, POLLIN)?;
+            }
+        }
+    }
+    Ok(at)
+}

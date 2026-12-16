@@ -11,14 +11,15 @@
 //! 1 passed, 1 failed
 //! ```
 //!
-//! Kl's process library sets no environment variable and has no time limit
-//! or process group, so each test runs as `env KLC_TEST=K timeout -k 1 T
-//! PROGRAM` (coreutils, uutils or busybox): `timeout` ends the test when its
-//! time runs out (124, or the test dies of TERM or KILL: `timed_out`); a
-//! background process a test leaves running is waited for (klc kills it).
+//! Each test runs as klc runs it (testrun.rs `run_limited`): the program with `KLC_TEST` set,
+//! standard input from /dev/null, standard output and error piped, in a process group of its own
+//! that is killed (with whatever the test left running) when the test ends or its time runs out.
+//! The `child` library (SH6a) does it: no `env` or `timeout` of coreutils.
 use os;
 use spill;
 use process;
+use child;
+use fs;
 use text;
 
 /// A test of the test program (driver.rs `TestInfo`).
@@ -320,43 +321,147 @@ fn secs(s: str) -> String {
     }
 }
 
-/// Did `timeout -k 1 T` end it? GNU coreutils and uutils exit 124 (TERM
-/// first); busybox's (the board's) execs the program, which then dies of
-/// TERM, or of KILL a second later. (A test that dies of TERM or KILL
-/// itself reads as a timeout too.)
-fn timed_out(s: process.ExitStatus) -> bool {
-    match s.code() {
-        Some(c) => c == 124,
-        None => match s.signal() {
-            Some(n) => n == 15 || n == 9,
-            None => false,
-        },
+/// What a limited run left: what the test printed, and how it ended (None after the time limit).
+struct Ran {
+    out: String,
+    err: String,
+    status: Option<process.ExitStatus>,
+}
+
+/// Reads what is there on the non-blocking pipe `fd` into `into`; at its end (or an error) closes
+/// it and sets `fd` to -1.
+fn pump(fd: *i64, into: *String) {
+    if *fd < 0 {
+        return;
     }
+    var buf: [8192]u8 = [0; 8192];
+    loop {
+        match child.read_fd(*fd, buf[..]) {
+            Ok(n) => {
+                if n == 0 {
+                    child.close_fd(*fd);
+                    *fd = -1;
+                    return;
+                }
+                append(into, buf[0..n] as str);
+            }
+            Err(e) => {
+                if e.code() != 11 {
+                    child.close_fd(*fd);
+                    *fd = -1;
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// Waits up to `ms` for either pipe to have something (or to end).
+fn wait_pipes(a: i64, b: i64, ms: i64) {
+    var ps = [child.PollFd { fd: a as i32, events: child.POLLIN, revents: 0 }, child.PollFd { fd: b as i32, events: child.POLLIN, revents: 0 }];
+    let _ = child.poll(ps[..], ms);
+}
+
+/// `limit` seconds as milliseconds, rounded up, at least one (testrun.rs: `limit.max(0.001)`).
+fn limit_ms(limit: str) -> i64 {
+    let t = match text.parse_float(limit) {
+        Ok(t) => t,
+        Err(_) => 10.0,
+    };
+    let ms = t * 1000.0;
+    var n = ms as i64;
+    if (n as f64) < ms {
+        n += 1;
+    }
+    if n < 1 { 1 } else { n }
+}
+
+/// testrun.rs `run_limited`: runs `cmd` with standard input from /dev/null and its output piped, in
+/// a process group of its own, killed with everything the test started when the test ends or `limit`
+/// seconds go by. What it printed until then, and its status (None after the time limit); `Err` is
+/// the message of a program that can't be started.
+fn run_limited(cmd: child.Command, prog: str, limit: str) -> Result<Ran, String> {
+    child.ignore_sigpipe();
+    let c = match cmd.stdin(child.Stdio.Null).stdout(child.Stdio.Piped).stderr(child.Stdio.Piped).process_group().spawn() {
+        Ok(c) => c,
+        Err(e) => return Err(format("can't run ", prog, ": ", fs.io_text(e))),
+    };
+    var fo = c.stdout;
+    var fe = c.stderr;
+    let _ = child.set_nonblocking(fo, true);
+    let _ = child.set_nonblocking(fe, true);
+    var out: String = [];
+    var err: String = [];
+    let lim = limit_ms(limit);
+    let start = os.now_ms();
+    var status: Option<process.ExitStatus> = None;
+    loop {
+        pump(&fo, &out);
+        pump(&fe, &err);
+        match c.try_wait() {
+            Ok(Some(s)) => {
+                status = Some(s);
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let _ = child.kill(0 - c.pid, child.SIGKILL);
+                child.close_fd(fo);
+                child.close_fd(fe);
+                return Err(fs.io_text(e));
+            }
+        }
+        let spent = (os.now_ms() - start) as i64;
+        if spent >= lim {
+            break;
+        }
+        let left = lim - spent;
+        wait_pipes(fo, fe, if left < 5 { left } else { 5 });
+    }
+    // The group: the test (after a timeout) and what it left running, which would otherwise hold
+    // the pipes open and outlive klk.
+    let _ = child.kill(0 - c.pid, child.SIGKILL);
+    if status.is_none() {
+        let _ = c.wait();
+    }
+    let until = os.now_ms() + 500;
+    loop {
+        pump(&fo, &out);
+        pump(&fe, &err);
+        if (fo < 0 && fe < 0) || os.now_ms() >= until {
+            break;
+        }
+        wait_pipes(fo, fe, 5);
+    }
+    child.close_fd(fo);
+    child.close_fd(fe);
+    Ok(Ran { out: out, err: err, status: status })
 }
 
 /// A test in a process of its own: the test program with KLC_TEST set.
 fn run_native(o: *const TestOpts, exe: str, t: *const TestInfo) -> Outcome {
-    var cmd = process.Command.new("env").arg(format("KLC_TEST=", t.index)[..]).arg("timeout").arg("-k").arg("1").arg(o.timeout[..]).arg(exe);
+    let k = format(t.index);
+    var cmd = child.Command.new(exe).env("KLC_TEST", k[..]);
     for a in o.args.iter() {
         cmd = cmd.arg(a[..]);
     }
-    let r = match cmd.output() {
+    let r = match run_limited(cmd, exe, o.timeout[..]) {
         Ok(r) => r,
-        Err(e) => return fail(t, format("can't run env: ", e.message()), []),
+        Err(m) => return fail(t, m, []),
     };
-    let out = r.stdout;
-    let err = r.stderr;
-    if timed_out(r.status) && !has(err[..], PASSED) {
+    let out = r.out;
+    let err = r.err;
+    let Some(status) = r.status else {
         return fail(t, format("timed out after ", secs(o.timeout[..])), shown(format(out, err)[..]));
-    }
+    };
     if let Some(pn) = find_panic(err[..]) {
         return Outcome { pass: false, loc: pn.loc, msg: pn.msg, output: shown(format(out, pn.output)[..]) };
     }
     let got = has(err[..], PASSED);
-    let passed = got && r.status.success();
-    let why_not = match r.status.code() {
+    let passed = got && status.success();
+    let why_not = match status.code() {
         Some(c) => if got { format("exit status ", c) } else { format("the test exited before finishing (status ", c, ")") },
-        None => format("killed by signal ", r.status.signal().unwrap_or(0)),
+        None => format("killed by signal ", status.signal().unwrap_or(0)),
     };
     let output = shown(format(out, err)[..]);
     judge(t, passed, why_not, err[..], o.leaks, output)
@@ -390,21 +495,18 @@ fn klausscc(o: *const TestOpts) -> String {
 fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> Outcome {
     let typed = format(dir, "/test", t.index, ".uart-in");
     if let Err(e) = os.write_file(typed[..], format(t.index, "\r")[..]) {
-        return fail(t, format("klk: can't write ", typed, ": ", e.message()), []);
+        return fail(t, format("klk: can't write ", typed, ": ", fs.io_text(e)), []);
     }
     let em = klausscc(o);
-    let cmd = process.Command.new("timeout").arg("-k").arg("1").arg(o.timeout[..]).arg(em[..]).arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(typed[..]).arg("--max-instructions").arg("100000000000000");
-    let res = cmd.output();
+    let cmd = child.Command.new(em[..]).arg("-i").arg(elf).arg("--emulate").arg("--uart-in").arg(typed[..]).arg("--max-instructions").arg("100000000000000");
+    let res = run_limited(cmd, em[..], o.timeout[..]);
     let _ = os.remove(typed[..]);
     let r = match res {
         Ok(r) => r,
-        Err(e) => return fail(t, format("can't run timeout: ", e.message()), []),
+        Err(m) => return fail(t, format(m, " (bare metal runs on the klausscc emulator: set KLC_KLAUSSCC or put it on PATH)"), []),
     };
-    if let Some(127) = r.status.code() {
-        return fail(t, format("can't run ", em, " (bare metal runs on the klausscc emulator: set KLC_KLAUSSCC or put it on PATH)"), []);
-    }
-    let out = r.stdout;
-    let err = r.stderr;
+    let out = r.out;
+    let err = r.err;
     let head = "--- Captured UART output ---\n";
     var uart: String = [];
     if let Some(a) = find(out[..], head, 0) {
@@ -415,7 +517,7 @@ fn run_emulated(o: *const TestOpts, elf: str, t: *const TestInfo, dir: str) -> O
         };
         uart = replace(u, "\r\n", "\n");
     }
-    if timed_out(r.status) {
+    if r.status.is_none() {
         return fail(t, format("timed out after ", secs(o.timeout[..])), shown(uart[..]));
     }
     if let Some(pn) = find_panic(uart[..]) {

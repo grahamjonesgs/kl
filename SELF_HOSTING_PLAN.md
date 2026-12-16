@@ -8277,3 +8277,123 @@ The rest:
 10. **Line numbers:** none of the files whose diagnostic sites SH5's dumps cite changed in a way
     that moves a cited line (61.3: the `--sh5` dumps and the cache are byte-identical), so nothing
     was regenerated.
+
+## 62. SH6a: `fs`, `child`, the runtime's helpers, and testrun.kl off coreutils (2026-12-16)
+
+SH6's second step (design §3.3 and §4's SH6a row; SH6's design ~/.cache/kl-sh6-tmp/sh6-design.md).
+Branch `sh6a` from `sh6a0` 85f1c65. **No language change, and no existing program's IR changes**: two
+new library modules (as SH0 added four), new functions in klrt.c, klc's list entries, and klk
+taught the same names so the fixed point still holds. unicode.kl and json.kl are **not** in this
+step: the §4 table puts them in SH6b (unicode.kl, with fmt) and SH6f (json), so only §3.3's
+description of them is in this section's scope.
+
+### 62.1 The modules
+
+- **lib/fs.kl** (Linux targets; uses `os.Error`, `os.File`):
+  - `lstat(path) -> Meta { kind, mode, nlink, uid, gid, size }`, `FileKind` (`File`, `Dir`,
+    `Symlink`, `Other`); `mode` is `st_mode & 0o7777`.
+  - `read_dir(path) -> [dyn]DirEntry { name, kind }`, in the system's order, without `.` and `..`
+    (`kind` from `d_type`, from `fstatat` when a file system says `DT_UNKNOWN`).
+  - `rename`, `chmod(path, mode)`, `fchown(&file, uid, gid)` (`-1` leaves an id), `readlink`,
+    `exe_path()` (`/proc/self/exe`).
+  - `io_text(e: os.Error) -> String`: Rust's `std::io::Error` text for an OS error, the C
+    library's message and ` (os error N)`: `No such file or directory (os error 2)`. For a code the
+    library doesn't know, glibc's `Unknown error N (os error N)`. (On the board's musl the messages
+    are musl's, which agree for the codes the tools meet; the PC is where the forms compare.)
+- **lib/child.kl** (uses `os`, `c`, `process.ExitStatus`):
+  - `Command.new(prog).arg(a).args(xs).env(k, v).env_remove(k).env_clear().stdin(s).stdout(s)
+    .stderr(s).pipe_to(fd).pipe_from(fd).process_group().spawn() -> Child { pid, stdin, stdout,
+    stderr, extra }`, with `Stdio` = `Inherit | Piped | Null`; the parent's ends are descriptor
+    numbers (`-1` for none), all close-on-exec, and `Child` has `wait`, `try_wait`, `kill`.
+  - `poll(fds, ms)` with `PollFd` and the `POLL*` constants, `set_nonblocking`, `read_fd`,
+    `write_fd`, `write_all`, `read_exact` (how many bytes it got: fewer than asked only at the end
+    of the stream; waits on a non-blocking descriptor), `close_fd`, `wait(pid)`, `try_wait(pid)`,
+    `kill(pid, sig)` (a negative pid is a group; 0 and -1 are refused), `ignore_sigpipe()`.
+  - The child gets an empty signal mask and the default SIGPIPE and SIGALRM, as `process.Command`'s.
+
+### 62.2 klrt.c, klc and klk
+
+- **klrt.c** (inside the `KL_PROCESS` part; **no existing function changed**): `kl_os_opendir`,
+  `kl_os_closedir`, `kl_os_readdir`, `kl_os_lstat`, `kl_os_rename`, `kl_os_chmod`, `kl_os_fchown`,
+  `kl_os_readlink`, `kl_os_try_wait`, `kl_os_poll` (restarts after a signal for the time that is
+  left), `kl_os_nonblock`, `kl_os_kill`, `kl_os_ignore_sigpipe`, `kl_os_spawn2`. `kl_os_spawn2`
+  takes the arguments and the environment changes as NUL-separated buffers (counted from their
+  lengths, as `kl_os_spawn`'s) and a `(child fd, how)` pair for each of fds 0, 1, 2 and the extras;
+  its pipe ends are above every descriptor number the child is given, so none can be mistaken for
+  one, and are close-on-exec; a new process group is `POSIX_SPAWN_SETPGROUP`; `PATH` is searched in
+  this process's environment (posix_spawnp's rule). The C library's `rename`, `chmod`, `kill` and
+  the others are reached through `kl_os_` wrappers, because a Kl module can't declare `extern fn
+  rename` and define `pub fn rename`: the wrappers also return `-errno`, so Kl never reads `errno`
+  across a call. `kl_os_lstat` exists because `struct stat` differs between glibc and musl (the design's
+  reason); `readdir`'s `struct dirent` is read in C for the same reason.
+- **klc** (one commit's worth): `fs` and `child` in `LIBRARIES` before `iter` (the indexes from the
+  end are unchanged), in `YIELDING`; the `kl_os_` extern rule for all three modules of the
+  **process family** (`process`, `fs`, `child`: `Globals::family_modules`); the bare-metal refusal
+  for each (one error per `use`, never inside klc's own libraries, so `use child;` reports `child`
+  alone); `Program.process` (the `-DKL_PROCESS` switch) is true if any of the three is loaded.
+  **Decision (Claude's, for Graham):** the new libc names go into `PROCESS_LIBC` (refused as `export
+  fn` only in a program that loads one of the three, as SH0 did for `process`), **not** into
+  `RUNTIME_LIBC` as the design says: `RUNTIME_LIBC` is refused in every program, and a program of
+  main's that exports `rename` or `poll` would stop building. The new `kl_os_` helper names are in
+  `PROCESS_RUNTIME`. tests/suite.rs's `runtime_symbols_reserved` checks `PROCESS_LIBC` against the
+  `-DKL_PROCESS` object's undefined symbols and now for each of `use process;`, `use fs;`,
+  `use child;`.
+- **klk** (so that the fixed point holds, since testrun.kl `use`s `child`): `LIBRARY_NAMES` and
+  `YIELDING` (modules.kl), `family_module(s)` and the bare-metal refusal (names.kl), the `kl_os_` rule
+  and the process-family check (collect.kl), `cabi.process_libc()`/`process_runtime()`, `p.process`
+  (pipeline.kl), klk/tools/libpin.py's list (`fs`, `child`; klk/libpin.kl regenerated: fs.kl, child.kl and
+  klrt.c changed).
+- **klk/testrun.kl** off coreutils (design §1h 47): `run_limited` is testrun.rs's: the test
+  program is run with `KLC_TEST` set, standard input from /dev/null, standard output and error
+  piped (non-blocking, read as they come), in a process group of its own; at the end of the test or
+  the time limit the group is killed (what a passing test left running, too, as klc), the child
+  reaped, and the pipes drained for at most 500 ms. The limit is `limit.max(0.001)` seconds, rounded
+  up to a millisecond. A spawn failure is `can't run PROG: ` + `fs.io_text(e)`. The three
+  differences recorded for E9 (exit 124 of a test itself, a background child waited for, no
+  U+FFFD) lose their first two causes; the bytes that aren't UTF-8 are still shown as they are.
+
+### 62.3 Tests
+
+- tests/libtests/fs_tests.kl (11 tests) and child_tests.kl (17), run by tests/suite.rs's libtests
+  loop (plain and `--checked`): `lstat` of a file, hard link (nlink 2), link, directory, device;
+  ownership against `stat -c`; modes including setuid; `read_dir` of five entries (hidden file,
+  link, directory), of an empty directory and of 600 entries; `rename` replacing a file;
+  `chmod`, `fchown` (to oneself; EPERM when not root; EBADF), `readlink`, `exe_path`;
+  **the error paths with their exact `io_text`**: missing file (2), `ENOTDIR` (20), `EINVAL` for a NUL
+  byte, permission denied (13: a directory with mode 000; skipped, as asserted, when running as
+  root), `ENOTEMPTY` (39), a link that isn't one (22), a bad descriptor (9), a missing program
+  (2), `EACCES` for a directory as a program (13), `ECHILD` (10), `ESRCH` (3), `EAGAIN` (11),
+  `EPIPE` (32), the unknown code. child: pipes both ways, stderr and exit codes, `Null`, the
+  environment (set, override, remove, clear, empty), extra descriptors in both directions (and
+  the numbers 3 to 6 at once, which would collide with ordinary pipe ends), close-on-exec, spawn
+  errors, `wait`/`try_wait`, `kill`, a process group killed whole (the sleep the shell started
+  too), group membership, `poll` (timeouts, events, `POLLHUP`, no descriptors), non-blocking
+  reads and writes, a megabyte through a slow reader, `EPIPE` after `ignore_sigpipe`,
+  `read_exact` at the end of a stream, the default SIGPIPE in a child of a process that ignores it.
+- tests/fail/fs_baremetal.kl, child_baremetal.kl.
+- **Board run pending (the supervisor's):** `klc test tests/libtests/fs_tests.kl` and
+  `child_tests.kl` natively on the board (klausscpu-linux). They are written for busybox's `sh`,
+  `stat -c`, `id`, `ls`, `wc`, `cat`, `yes`, `sleep` and `/proc/$$/stat`. For this step the two
+  files were turned into plain programs (`test fn` becomes `fn`, a `main` calls each) and **built**
+  for klausscpu-linux and x86_64-linux (the x86_64 ones ran, all ok); the builds are in
+  ~/.cache/kl-sh6a-tmp/t (`fs_prog.klausscpu-linux`, `child_prog.klausscpu-linux`, from
+  `mk_board_prog.py`).
+
+### 62.4 Gate
+
+Run once at the final code (Graham 12-16: whole-corpus checks once, at the end):
+- `klk/tools/libpin.py --check`: current. klk's IR (the base klk sources, main's and this klc):
+  byte-identical at both targets (85.9 MB each). cmp.py (base klc against this one, the repo and the
+  guide): 0 newly refused, 0 IR differences; the diagnostics that differ are the 12 programs that
+  print "klc's built-in libraries are: ..." (now with `fs` and `child`); run output differs 11 (the
+  usual).
+- `fixedpoint.sh --quick --dumps`: holds (earlier code; rerun at the end, see below).
+- `klk test` against `klc test` on tests/klctest (6 option sets each, x86_64-linux and bare metal):
+  identical but for `--checked` (klk refuses it until SH6c) and `klk:` for `klc:` in one
+  linker message; background children and timeouts included.
+- nochange (base klc against this one): the only differences are the library-list note and files that
+  use the new modules (klk/main.kl, lib/fs.kl, lib/child.kl, the two new fail programs), which the
+  base klc can't read. names.rs's line numbers (the dumps cite diagnostic sites) are kept: the new
+  code is at the end of the file, edits in place keep the line count.
+- Library tests: fs 11, child 17 at x86_64-linux, plain and `--checked`; both built for
+  klausscpu-linux. **Pending for the supervisor:** the board run of the two files.

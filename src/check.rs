@@ -488,7 +488,7 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
     let handler_info: Vec<(usize, Span, String)> = handlers.iter().map(|(h, sp, w)| (h.func, *sp, w.clone())).collect();
     let handlers = handlers.into_iter().map(|(h, _, _)| h).collect();
     let os = g.os_module().is_some();
-    let process = g.process_module().is_some();
+    let process = !g.family_modules().is_empty();
     // `fn main() -> Result<(), E>` (milestone S): the C entry runs a wrapper
     // that prints an `Err` and gives the exit status.
     let mut funcs = funcs;

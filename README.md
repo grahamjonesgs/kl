@@ -920,6 +920,27 @@ be a key and a view struct can't either (OPEN_ITEMS §1h). Tests: `klc test lib/
 process_tests.kl (in files of their own, so that no test-only item is in the library), tests/run/hashmap_*, strmap_wordcount, hashset_basic,
 hash_order_deterministic, os_command_*, os_tempfile, and tests/fail/hashmap_*.
 
+### Files, directories and child processes (SH6a: `use fs;`, `use child;`)
+
+Two more modules for the tools written in Kl (SELF_HOSTING_PLAN.md §62), for the Linux targets
+only (`use fs;` and `use child;` on bare metal are errors). Like SH0's, each is a module of its
+own, so no existing program's IR changes; both use `os` for `os.Error` and `child` uses
+`process.ExitStatus`. Every failure is an `os.Error`, and `fs.io_text(e)` prints it as Rust's
+`io::Error` does: `No such file or directory (os error 2)`.
+
+| Item | Gives |
+|---|---|
+| `fs.lstat(path)` -> `fs.Meta { kind, mode, nlink, uid, gid, size }`, `fs.FileKind` (`File`, `Dir`, `Symlink`, `Other`) | the metadata of a path without following a link; `mode` is the permission, setuid, setgid and sticky bits |
+| `fs.read_dir(path)` -> `[dyn]fs.DirEntry { name, kind }` | a directory's entries in the system's order, without `.` and `..` |
+| `fs.rename`, `fs.chmod(path, mode)`, `fs.fchown(&file, uid, gid)`, `fs.readlink`, `fs.exe_path()` | C's `rename`, `chmod`, `fchown` (on an open `os.File`; `-1` leaves an id), `readlink` and `/proc/self/exe` |
+| `child.Command` | `new(prog)`, `arg`, `args`, `env(k, v)`, `env_remove`, `env_clear`, `stdin`/`stdout`/`stderr(child.Stdio.Inherit \| Piped \| Null)`, `pipe_to(fd)`, `pipe_from(fd)` (another descriptor of the child), `process_group()`, `spawn()` -> `child.Child { pid, stdin, stdout, stderr, extra }` (this process's ends as descriptor numbers, -1 for none) with `wait`, `try_wait`, `kill(sig)` |
+| `child.poll(fds, ms)`, `PollFd`, `POLLIN`..., `set_nonblocking`, `read_fd`, `write_fd`, `write_all`, `read_exact`, `close_fd`, `wait`, `try_wait`, `kill(pid, sig)` (a negative pid is a group), `ignore_sigpipe()` | what a server loop over several pipes needs; `read_exact` returns how many bytes it got (fewer than asked only at the end of the stream) |
+
+The runtime's helpers for both are in klrt.c's `KL_PROCESS` part (new functions `kl_os_lstat`,
+`kl_os_spawn2`, ...; none of the existing ones changed), compiled for a program that loads
+`process`, `fs` or `child`. Tests: tests/libtests/fs_tests.kl and child_tests.kl, tests/fail/
+fs_baremetal.kl and child_baremetal.kl.
+
 ### Interrupts (K5)
 
 A program can do work when an interrupt arrives: on bare metal with an

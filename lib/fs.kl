@@ -1,0 +1,220 @@
+//! Directories, file metadata and file operations (`use fs;`), for the Linux targets only
+//! (x86_64-linux and klausscpu-linux), like `os`, whose `os.Error` and `os.File` it uses.
+//! (SH6a: what a compiler's tools need beyond `os`: listing a directory, looking at a
+//! file without following links, renaming, changing a mode or owner, a link's target, and
+//! where the running program is.)
+//!
+//! Every function gives `Err(os.Error)` with the errno the system call left, and `io_text`
+//! prints one as Rust's `std::io::Error` does (`No such file or directory (os error 2)`).
+//! ```kl no_run
+//! use os;
+//! use fs;
+//!
+//! fn main() -> Result<(), os.Error> {
+//!     let st = fs.lstat("/tmp")?;
+//!     assert(st.kind == fs.FileKind.Dir);
+//!     let entries = fs.read_dir("/tmp")?;
+//!     print(entries.len >= 0, "\n");
+//!     match fs.lstat("/no/such/file") {
+//!         Err(e) => print(fs.io_text(e), "\n"),
+//!         Ok(_) => {}
+//!     }
+//!     Ok(())
+//! }
+//! ```
+use os;
+use c;
+
+extern fn kl_os_opendir(path: *const u8) -> i64;
+extern fn kl_os_closedir(dir: i64);
+extern fn kl_os_readdir(dir: i64, name: *u8, cap: i64, kind: *i64) -> i64;
+extern fn kl_os_lstat(path: *const u8, out: *i64) -> i64;
+extern fn kl_os_rename(from: *const u8, to: *const u8) -> i64;
+extern fn kl_os_chmod(path: *const u8, mode: i64) -> i64;
+extern fn kl_os_fchown(fd: i64, uid: i64, gid: i64) -> i64;
+extern fn kl_os_readlink(path: *const u8, buf: *u8, n: i64) -> i64;
+
+let EINVAL: i64 = 22;
+let EBADF: i64 = 9;
+
+fn has_nul(s: str) -> bool {
+    for b in s {
+        if b == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+// ---- Rust's text for an error ------------------------------------------------
+
+/// `e` as Rust's `std::io::Error` prints an OS error: what the C library says, then
+/// ` (os error N)`. (`No such file or directory (os error 2)`; for a code the C library
+/// doesn't know, glibc's `Unknown error N`.)
+pub fn io_text(e: os.Error) -> String {
+    let m = e.message();
+    var s: String = [];
+    if m == "unknown error" {
+        append(&s, "Unknown error ", e.code());
+    } else {
+        append(&s, m);
+    }
+    append(&s, " (os error ", e.code(), ")");
+    s
+}
+
+// ---- metadata -----------------------------------------------------------------
+
+/// What a directory entry or a file is, without following a link.
+pub enum FileKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Dir,
+    /// A symbolic link.
+    Symlink,
+    /// Anything else: a device, a pipe, a socket.
+    Other,
+}
+
+/// What `lstat` says about a path (a symbolic link is itself, not its target).
+pub struct Meta {
+    kind: FileKind,
+    /// The permission bits and setuid, setgid and sticky (`0o7777` of `st_mode`).
+    mode: i64,
+    /// The number of hard links.
+    nlink: i64,
+    uid: i64,
+    gid: i64,
+    /// The size in bytes (a link's is its target's length).
+    size: i64,
+}
+
+fn kind_of(code: i64) -> FileKind {
+    match code {
+        1 => FileKind.File,
+        2 => FileKind.Dir,
+        3 => FileKind.Symlink,
+        _ => FileKind.Other,
+    }
+}
+
+/// The metadata of the file at `path`, not following a symbolic link (C's `lstat`).
+pub fn lstat(path: str) -> Result<Meta, os.Error> {
+    if has_nul(path) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let p = c.string(path);
+    var out: [6]i64 = [0; 6];
+    let r = unsafe { kl_os_lstat(c.ptr(p), &out[0]) };
+    free(p);
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(Meta { kind: kind_of(out[0]), mode: out[1], nlink: out[2], uid: out[3], gid: out[4], size: out[5] })
+}
+
+// ---- directories ----------------------------------------------------------------
+
+/// An entry of a directory: its name and what it is (not following links).
+pub struct DirEntry {
+    name: String,
+    kind: FileKind,
+}
+
+/// The entries of the directory at `path`, in the order the system gives them (not sorted),
+/// without `.` and `..`. `Err` if it can't be opened or read (`NotFound`, `PermissionDenied`,
+/// ENOTDIR for a file).
+pub fn read_dir(path: str) -> Result<[dyn]DirEntry, os.Error> {
+    if has_nul(path) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let p = c.string(path);
+    let d = unsafe { kl_os_opendir(c.ptr(p)) };
+    free(p);
+    if d < 0 {
+        return Err(os.Error { errno: -d });
+    }
+    var out: [dyn]DirEntry = [];
+    var name: [256]u8 = [0; 256];
+    loop {
+        var kind: i64 = 0;
+        let r = unsafe { kl_os_readdir(d, &name[0], 256, &kind) };
+        if r < 0 {
+            unsafe { kl_os_closedir(d); }
+            return Err(os.Error { errno: -r });
+        }
+        if r == 0 {
+            break;
+        }
+        out.push(DirEntry { name: format(c.str_in(name[..])), kind: kind_of(kind) });
+    }
+    unsafe { kl_os_closedir(d); }
+    Ok(out)
+}
+
+// ---- operations --------------------------------------------------------------------
+
+/// Renames `from` to `to`, replacing `to` if it is a file (C's `rename`, atomic within one
+/// file system).
+pub fn rename(from: str, to: str) -> Result<(), os.Error> {
+    if has_nul(from) || has_nul(to) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let a = c.string(from);
+    let b = c.string(to);
+    let r = unsafe { kl_os_rename(c.ptr(a), c.ptr(b)) };
+    free(a);
+    free(b);
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(())
+}
+
+/// Sets the permission bits of the file at `path` (`0o644`; a link is followed).
+pub fn chmod(path: str, mode: i64) -> Result<(), os.Error> {
+    if has_nul(path) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let p = c.string(path);
+    let r = unsafe { kl_os_chmod(c.ptr(p), mode) };
+    free(p);
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(())
+}
+
+/// Sets the owner and group of the open file `f` (C's `fchown`); `-1` leaves one as it is.
+pub fn fchown(f: *const os.File, uid: i64, gid: i64) -> Result<(), os.Error> {
+    if !f.open {
+        return Err(os.Error { errno: EBADF });
+    }
+    let r = unsafe { kl_os_fchown(f.fd as i64, uid, gid) };
+    if r < 0 {
+        return Err(os.Error { errno: -r });
+    }
+    Ok(())
+}
+
+/// Where the symbolic link at `path` points, as written in the link.
+pub fn readlink(path: str) -> Result<String, os.Error> {
+    if has_nul(path) {
+        return Err(os.Error { errno: EINVAL });
+    }
+    let p = c.string(path);
+    var buf: [4097]u8 = [0; 4097];
+    let n = unsafe { kl_os_readlink(c.ptr(p), &buf[0], 4096) };
+    free(p);
+    if n < 0 {
+        return Err(os.Error { errno: -n });
+    }
+    Ok(format(buf[0..n] as str))
+}
+
+/// The path of the running program's executable (`/proc/self/exe`, as Rust's
+/// `std::env::current_exe`).
+pub fn exe_path() -> Result<String, os.Error> {
+    readlink("/proc/self/exe")
+}

@@ -32,6 +32,8 @@
 #include <time.h>
 #include <unistd.h>
 #ifdef KL_PROCESS
+#include <dirent.h>
+#include <poll.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -990,7 +992,366 @@ int64_t kl_os_rmdir(const char *path)
 {
 	return rmdir(path) < 0 ? -(int64_t)errno : 0;
 }
-#endif /* KL_PROCESS: compiled only for a program that loads lib/process.kl */
+
+/*
+ * ---- the fs and child modules (lib/fs.kl, lib/child.kl, SH6a) ------------
+ *
+ * New functions only, compiled with the process module's (a program that
+ * loads `process`, `fs` or `child` gets all of them). Each returns what it
+ * did or -errno, so Kl needn't read errno across a call that may change it;
+ * the ones that wrap a C function by its own name exist because a Kl module
+ * can't both declare `rename` and define a `pub fn rename`.
+ */
+
+/* Opens a directory: a handle (the DIR pointer as a positive integer), or
+ * -errno. */
+int64_t kl_os_opendir(const char *path)
+{
+	DIR *d = opendir(path);
+	return d ? (int64_t)(intptr_t)d : -(int64_t)errno;
+}
+
+void kl_os_closedir(int64_t dir)
+{
+	closedir((DIR *)(intptr_t)dir);
+}
+
+/* The next entry of the directory `dir` (not "." or ".."): 1 with its name
+ * (NUL-ended, at most cap - 1 bytes) in `name` and its kind in *kind (1
+ * file, 2 directory, 3 symbolic link, 4 other, as lstat says if the system
+ * doesn't), 0 at the end, or -errno. */
+int64_t kl_os_readdir(int64_t dir, char *name, int64_t cap, int64_t *kind)
+{
+	DIR *d = (DIR *)(intptr_t)dir;
+	for (;;) {
+		errno = 0;
+		struct dirent *e = readdir(d);
+		if (!e)
+			return errno ? -(int64_t)errno : 0;
+		if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+			continue;
+		size_t n = strlen(e->d_name);
+		if ((int64_t)n >= cap)
+			return -ENAMETOOLONG;
+		memcpy(name, e->d_name, n + 1);
+		switch (e->d_type) {
+		case DT_REG:
+			*kind = 1;
+			break;
+		case DT_DIR:
+			*kind = 2;
+			break;
+		case DT_LNK:
+			*kind = 3;
+			break;
+		case DT_UNKNOWN: {
+			struct stat st;
+			if (fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) < 0)
+				*kind = 4;
+			else
+				*kind = S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : S_ISLNK(st.st_mode) ? 3 : 4;
+			break;
+		}
+		default:
+			*kind = 4;
+		}
+		return 1;
+	}
+}
+
+/* lstat: 0 and out[0..6] = kind (1 file, 2 directory, 3 link, 4 other),
+ * the permission bits (07777), the link count, uid, gid and size; or
+ * -errno. (struct stat's layout differs between glibc and musl, so Kl
+ * can't read it.) */
+int64_t kl_os_lstat(const char *path, int64_t *out)
+{
+	struct stat st;
+	if (lstat(path, &st) < 0)
+		return -(int64_t)errno;
+	out[0] = S_ISREG(st.st_mode) ? 1 : S_ISDIR(st.st_mode) ? 2 : S_ISLNK(st.st_mode) ? 3 : 4;
+	out[1] = (int64_t)(st.st_mode & 07777);
+	out[2] = (int64_t)st.st_nlink;
+	out[3] = (int64_t)st.st_uid;
+	out[4] = (int64_t)st.st_gid;
+	out[5] = (int64_t)st.st_size;
+	return 0;
+}
+
+int64_t kl_os_rename(const char *from, const char *to)
+{
+	return rename(from, to) < 0 ? -(int64_t)errno : 0;
+}
+
+int64_t kl_os_chmod(const char *path, int64_t mode)
+{
+	return chmod(path, (mode_t)mode) < 0 ? -(int64_t)errno : 0;
+}
+
+int64_t kl_os_fchown(int64_t fd, int64_t uid, int64_t gid)
+{
+	return fchown((int)fd, (uid_t)uid, (gid_t)gid) < 0 ? -(int64_t)errno : 0;
+}
+
+/* The target of a link, not NUL-ended: its length, or -errno. */
+int64_t kl_os_readlink(const char *path, char *buf, int64_t n)
+{
+	ssize_t r = readlink(path, buf, (size_t)n);
+	return r < 0 ? -(int64_t)errno : (int64_t)r;
+}
+
+/* Like kl_os_wait, without waiting: 1000000 if the child is still running. */
+int64_t kl_os_try_wait(int64_t pid)
+{
+	int st;
+	pid_t r;
+	do
+		r = waitpid((pid_t)pid, &st, WNOHANG);
+	while (r < 0 && errno == EINTR);
+	if (r < 0)
+		return -(int64_t)errno;
+	if (r == 0)
+		return 1000000;
+	if (WIFEXITED(st))
+		return WEXITSTATUS(st);
+	if (WIFSIGNALED(st)) {
+		int64_t v = 256 + WTERMSIG(st);
+#ifdef WCOREDUMP
+		if (WCOREDUMP(st))
+			v += 128;
+#endif
+		return v;
+	}
+	return 256;
+}
+
+/* poll over n struct pollfd, restarted after a signal for the time that is
+ * left (ms < 0: no limit): the number of descriptors with events, or
+ * -errno. */
+int64_t kl_os_poll(struct pollfd *fds, int64_t n, int64_t ms)
+{
+	struct timespec end;
+	if (ms > 0) {
+		clock_gettime(CLOCK_MONOTONIC, &end);
+		end.tv_sec += ms / 1000;
+		end.tv_nsec += (ms % 1000) * 1000000;
+		if (end.tv_nsec >= 1000000000) {
+			end.tv_sec++;
+			end.tv_nsec -= 1000000000;
+		}
+	}
+	for (;;) {
+		int64_t left = ms;
+		if (ms > 0) {
+			struct timespec now;
+			clock_gettime(CLOCK_MONOTONIC, &now);
+			left = (end.tv_sec - now.tv_sec) * 1000 + (end.tv_nsec - now.tv_nsec + 999999) / 1000000;
+			if (left < 0)
+				left = 0;
+			if (left > 2000000000)
+				left = 2000000000;
+		}
+		int r = poll(fds, (nfds_t)n, (int)left);
+		if (r >= 0)
+			return r;
+		if (errno != EINTR)
+			return -(int64_t)errno;
+	}
+}
+
+/* O_NONBLOCK on (on != 0) or off. 0 or -errno. */
+int64_t kl_os_nonblock(int64_t fd, int64_t on)
+{
+	int fl = fcntl((int)fd, F_GETFL);
+	if (fl < 0)
+		return -(int64_t)errno;
+	fl = on ? (fl | O_NONBLOCK) : (fl & ~O_NONBLOCK);
+	return fcntl((int)fd, F_SETFL, fl) < 0 ? -(int64_t)errno : 0;
+}
+
+/* kill, except that pid 0 and -1 (this group, everybody) are refused. */
+int64_t kl_os_kill(int64_t pid, int64_t sig)
+{
+	if (pid == 0 || pid == -1)
+		return -EINVAL;
+	return kill((pid_t)pid, (int)sig) < 0 ? -(int64_t)errno : 0;
+}
+
+void kl_os_ignore_sigpipe(void)
+{
+	struct sigaction sa;
+	memset(&sa, 0, sizeof sa);
+	sa.sa_handler = SIG_IGN;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGPIPE, &sa, NULL);
+}
+
+/* A pipe whose two ends are at least `min` and close-on-exec (see
+ * pipe_high; `min` is above every descriptor number the child is given). */
+static int pipe_min(int fds[2], int min)
+{
+	if (pipe(fds) < 0)
+		return -errno;
+	for (int i = 0; i < 2; i++) {
+		int fd = fcntl(fds[i], F_DUPFD_CLOEXEC, min);
+		if (fd < 0) {
+			int e = errno;
+			close(fds[0]);
+			close(fds[1]);
+			return -e;
+		}
+		close(fds[i]);
+		fds[i] = fd;
+	}
+	return 0;
+}
+
+/*
+ * Starts `prog` (looked up in this process's PATH) with the arguments
+ * argv_nul holds (argv_len bytes, each ended by a NUL, and one more NUL
+ * after them; argv[0] is `prog`). The environment is this process's (or,
+ * with flags & 2, empty) changed by env_nul's entries (env_len bytes, each
+ * ended by a NUL): `NAME=VALUE` sets and `NAME` removes. flags & 1 puts the
+ * child in a process group of its own. `spec` is nspec pairs (the child's
+ * descriptor number, how): 0 inherited as it is, 1 a pipe the child reads
+ * (out[i] is the end this process writes), 2 a pipe the child writes
+ * (out[i] is the end this process reads), 3 /dev/null; out[i] is -1
+ * otherwise. This process's ends are close-on-exec. What `print` buffered
+ * is written first. The child has an empty signal mask and the default
+ * SIGPIPE and SIGALRM. The pid, or -errno.
+ */
+int64_t kl_os_spawn2(const char *prog, const char *argv_nul, int64_t argv_len, const char *env_nul, int64_t env_len, int64_t flags,
+		     const int64_t *spec, int64_t nspec, int64_t *out)
+{
+	flush_stdout();
+	for (int64_t i = 0; i < nspec; i++) {
+		out[i] = -1;
+		if (spec[2 * i] < 0 || spec[2 * i] > 1023 || spec[2 * i + 1] < 0 || spec[2 * i + 1] > 3)
+			return -EINVAL;
+		for (int64_t j = 0; j < i; j++)
+			if (spec[2 * j] == spec[2 * i])
+				return -EINVAL;
+	}
+	int64_t argc = 0, envc = 0;
+	for (const char *q = argv_nul; q < argv_nul + argv_len; q += strlen(q) + 1)
+		argc++;
+	for (const char *q = env_nul; q < env_nul + env_len; q += strlen(q) + 1)
+		envc++;
+	char **argv = calloc((size_t)argc + 2, sizeof *argv);
+	if (!argv)
+		return -ENOMEM;
+	argv[0] = (char *)prog;
+	const char *p = argv_nul;
+	for (int64_t i = 0; i < argc; i++) {
+		argv[i + 1] = (char *)p;
+		p += strlen(p) + 1;
+	}
+	/* The environment: the old entries the changes don't name, then the
+	 * settings. */
+	size_t nold = 0;
+	if (!(flags & 2))
+		for (char **e = environ; e && *e; e++)
+			nold++;
+	char **envp = calloc(nold + (size_t)envc + 1, sizeof *envp);
+	if (!envp) {
+		free(argv);
+		return -ENOMEM;
+	}
+	size_t ne = 0;
+	if (!(flags & 2)) {
+		for (char **e = environ; e && *e; e++) {
+			int named = 0;
+			const char *q = env_nul;
+			for (int64_t k = 0; k < envc && !named; k++, q += strlen(q) + 1) {
+				size_t kl = strcspn(q, "=");
+				if (strncmp(*e, q, kl) == 0 && (*e)[kl] == '=')
+					named = 1;
+			}
+			if (!named)
+				envp[ne++] = *e;
+		}
+	}
+	{
+		const char *q = env_nul;
+		for (int64_t k = 0; k < envc; k++, q += strlen(q) + 1)
+			if (strchr(q, '='))
+				envp[ne++] = (char *)q;
+	}
+	int min = 3;
+	for (int64_t i = 0; i < nspec; i++)
+		if (spec[2 * i] + 1 > min)
+			min = (int)spec[2 * i] + 1;
+	posix_spawn_file_actions_t fa;
+	posix_spawnattr_t at;
+	int rc = posix_spawn_file_actions_init(&fa);
+	if (rc) {
+		free(argv);
+		free(envp);
+		return -rc;
+	}
+	rc = posix_spawnattr_init(&at);
+	if (rc) {
+		posix_spawn_file_actions_destroy(&fa);
+		free(argv);
+		free(envp);
+		return -rc;
+	}
+	sigset_t none, dfl;
+	sigemptyset(&none);
+	sigemptyset(&dfl);
+	sigaddset(&dfl, SIGPIPE);
+	sigaddset(&dfl, SIGALRM);
+	posix_spawnattr_setsigmask(&at, &none);
+	posix_spawnattr_setsigdefault(&at, &dfl);
+	short af = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
+	if (flags & 1) {
+		posix_spawnattr_setpgroup(&at, 0);
+		af |= POSIX_SPAWN_SETPGROUP;
+	}
+	posix_spawnattr_setflags(&at, af);
+	/* The child's ends (closed here once it has them) and this process's. */
+	int64_t childend[64];
+	for (int i = 0; i < 64; i++)
+		childend[i] = -1;
+	if (nspec > 64)
+		rc = EINVAL;
+	for (int64_t i = 0; i < nspec && !rc; i++) {
+		int64_t fd = spec[2 * i], how = spec[2 * i + 1];
+		childend[i] = -1;
+		if (how == 1 || how == 2) {
+			int pp[2];
+			int r = pipe_min(pp, min);
+			if (r) {
+				rc = -r;
+				break;
+			}
+			childend[i] = how == 1 ? pp[0] : pp[1];
+			out[i] = how == 1 ? pp[1] : pp[0];
+			rc = posix_spawn_file_actions_adddup2(&fa, (int)childend[i], (int)fd);
+		} else if (how == 3) {
+			rc = posix_spawn_file_actions_addopen(&fa, (int)fd, "/dev/null", fd == 0 ? O_RDONLY : O_RDWR, 0);
+		}
+	}
+	pid_t pid = -1;
+	if (!rc)
+		rc = posix_spawnp(&pid, prog, &fa, &at, argv, envp);
+	posix_spawn_file_actions_destroy(&fa);
+	posix_spawnattr_destroy(&at);
+	free(argv);
+	free(envp);
+	for (int64_t i = 0; i < nspec && i < 64; i++)
+		if (childend[i] >= 0)
+			close((int)childend[i]);
+	if (rc) {
+		for (int64_t i = 0; i < nspec; i++)
+			if (out[i] >= 0) {
+				close((int)out[i]);
+				out[i] = -1;
+			}
+		return -(int64_t)rc;
+	}
+	return pid;
+}
+#endif /* KL_PROCESS: compiled only for a program that loads lib/process.kl, fs or child */
 #endif
 
 /* What an automatic drop of a checked build is dropping (milestone A,

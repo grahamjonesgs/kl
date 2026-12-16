@@ -404,18 +404,26 @@ pub const RUNTIME_LIBC: &[&str] = &[
     "stderr", "stdout", "strcmp", "strcspn", "posix_memalign", "strerror", "strlen", "strncmp", "strtoull", "syscall", "timer_create", "timer_settime", "write", "__heap_end", "_stack_top",
 ];
 
-/// The C library names the runtime calls only for a program that loads lib/process.kl
+/// The C library names the runtime calls only for a program that loads lib/process.kl, fs.kl or child.kl
 /// (SH0: klrt.c's KL_PROCESS part, compiled for it alone): an `export fn` of one of these
 /// is refused in such a program, and accepted, as on main, in any other.
 pub const PROCESS_LIBC: &[&str] = &[
     "close", "environ", "fcntl", "mkdtemp", "mkostemps", "pipe2", "posix_spawn_file_actions_adddup2", "posix_spawn_file_actions_addopen",
     "posix_spawn_file_actions_destroy", "posix_spawn_file_actions_init", "posix_spawnattr_destroy", "posix_spawnattr_init",
     "posix_spawnattr_setflags", "posix_spawnattr_setsigdefault", "posix_spawnattr_setsigmask", "posix_spawnp", "rmdir", "stat", "waitpid",
+    // SH6a: fs.kl's and child.kl's helpers.
+    "chmod", "closedir", "dirfd", "fchown", "fstatat", "kill", "lstat", "opendir", "pipe", "poll", "posix_spawnattr_setpgroup", "readdir",
+    "readlink", "rename", "strchr",
 ];
 
-/// The runtime's own helpers for lib/process.kl, which only that library may name: for any
+/// The runtime's own helpers for lib/process.kl, fs.kl and child.kl, which only those libraries may name: for any
 /// other program they are free names, as on main.
-pub const PROCESS_RUNTIME: &[&str] = &["kl_os_spawn", "kl_os_wait", "kl_os_mktemp", "kl_os_filetype", "kl_os_rmdir"];
+pub const PROCESS_RUNTIME: &[&str] = &[
+    "kl_os_spawn", "kl_os_wait", "kl_os_mktemp", "kl_os_filetype", "kl_os_rmdir",
+    // SH6a: lib/fs.kl's and lib/child.kl's.
+    "kl_os_opendir", "kl_os_closedir", "kl_os_readdir", "kl_os_lstat", "kl_os_rename", "kl_os_chmod", "kl_os_fchown", "kl_os_readlink",
+    "kl_os_try_wait", "kl_os_poll", "kl_os_nonblock", "kl_os_kill", "kl_os_ignore_sigpipe", "kl_os_spawn2",
+];
 
 /// The C library's (libm's) functions klc's f64 code calls (milestone N's
 /// review): the methods' (`hir::FloatOp::libm`), the ones LLVM calls for

@@ -222,6 +222,16 @@ fn module_builtin(g: *const Names, sp: Span) -> bool {
     m < g.mods.list.len && g.mods.list[m].builtin
 }
 
+/// Is `m` one of `ms` (modules of the process family)?
+fn in_modules(ms: []const i64, m: i64) -> bool {
+    for x in ms {
+        if x == m {
+            return true;
+        }
+    }
+    false
+}
+
 /// `c_names`: the C names of `extern` and `export` fns.
 fn c_names(g: *Names, klrt: str, diags: *Diags) {
     var seen: [dyn]SeenC = [];
@@ -249,14 +259,15 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
             );
             continue;
         }
-        let pm = g.process_module();
-        let proc_loaded = pm.is_some();
+        let family = g.family_modules();
+        let proc_loaded = family.len > 0;
         let here = g.mods.at(f.name.span.lo as i64);
-        let own_proc = proc_loaded && pm.unwrap() == here;
+        let own_proc = proc_loaded && in_modules(family[..], here);
         if proc_loaded && !own_proc && (cabi.in_list(sym[..], cabi.process_runtime()[..]) || (export && cabi.in_list(sym[..], cabi.process_libc()[..]))) {
+            let lib = g.mods.list[family[0]].name.clone();
             diags.push(
-                Diag.error(f.name.span, format("`", sym, "` is a C name klc's runtime uses in a program that loads `process`, so it can't be an `", if export { "export fn" } else { "extern fn" }, "`"))
-                .note(None, format("this program uses `process`, whose runtime calls `", sym, "`: the program would define it in the runtime's place"))
+                Diag.error(f.name.span, format("`", sym, "` is a C name klc's runtime uses in a program that loads `", lib, "`, so it can't be an `", if export { "export fn" } else { "extern fn" }, "`"))
+                .note(None, format("this program uses `", lib, "`, whose runtime calls `", sym, "`: the program would define it in the runtime's place"))
                 .help(format("rename the function")),
             );
             continue;
@@ -298,7 +309,7 @@ fn c_names(g: *Names, klrt: str, diags: *Diags) {
         if !export {
             if starts_with(sym[..], "kl_os_") {
                 let om = g.os_module();
-                os_runtime = (om.is_some() && om.unwrap() == here) || (pm.is_some() && pm.unwrap() == here);
+                os_runtime = (om.is_some() && om.unwrap() == here) || in_modules(family[..], here);
             } else if starts_with(sym[..], "kl_f64_") {
                 os_runtime = g.mods.list[here].builtin || g.mods.list[here].own_library;
             }

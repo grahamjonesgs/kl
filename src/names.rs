@@ -1768,11 +1768,11 @@ pub fn collect(module: &ast::Module, opts: CheckOptions, diags: &mut Diags) -> G
         }
     }
 
-    // 0b. klc's `process` library is for Linux too (SH0).
+    if opts.baremetal { baremetal_family_uses(&g, diags); } // 0b. klc's `process` library is for Linux too (SH0); `fs` and `child` too (SH6a, at the end of the file).
     if opts.baremetal
         && let Some(pm) = g.process_module()
     {
-        for m in &g.mods.list {
+        for m in g.mods.list.iter().filter(|m| !m.builtin) {
             for (_, _, span) in m.uses.iter().filter(|(n, id, _)| n == "process" && *id == Some(pm)) {
                 diags.push(
                     Diag::error(*span, "module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)")
@@ -2626,13 +2626,13 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
             );
             continue;
         }
-        // SH0: a program that loads lib/process.kl gets the runtime's process helpers.
-        let proc_loaded = g.process_module().is_some();
-        let own_proc = proc_loaded && g.process_module() == Some(g.mods.at(f.name.span.lo));
+        // SH0, SH6a: a program that loads lib/process.kl, fs.kl or child.kl gets the runtime's process helpers.
+        let family = g.family_modules(); let proc_loaded = !family.is_empty();
+        let own_proc = family.contains(&g.mods.at(f.name.span.lo));
         if proc_loaded && !own_proc && (crate::cabi::PROCESS_RUNTIME.contains(&sym) || (export && crate::cabi::PROCESS_LIBC.contains(&sym))) {
             diags.push(
-                Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses in a program that loads `process`, so it can't be an `{}`", if export { "export fn" } else { "extern fn" }))
-                    .note(None, format!("this program uses `process`, whose runtime calls `{sym}`: the program would define it in the runtime's place"))
+                Diag::error(f.name.span, format!("`{sym}` is a C name klc's runtime uses in a program that loads `{}`, so it can't be an `{}`", g.mods.list[family[0]].name, if export { "export fn" } else { "extern fn" }))
+                    .note(None, format!("this program uses `{}`, whose runtime calls `{sym}`: the program would define it in the runtime's place", g.mods.list[family[0]].name))
                     .help("rename the function"),
             );
             continue;
@@ -2675,9 +2675,9 @@ fn c_names(g: &Globals, module: &ast::Module, diags: &mut Diags) {
         // libraries the `kl_f64_` ones (milestone N).
         let os_runtime = !export
             && ((sym.starts_with("kl_os_") && {
-                // lib/process.kl (SH0) calls the runtime's spawn and temp-file helpers.
+                // lib/process.kl, fs.kl and child.kl (SH0, SH6a) call the runtime's helpers.
                 let at = g.mods.at(f.name.span.lo);
-                g.os_module() == Some(at) || g.process_module() == Some(at)
+                g.os_module() == Some(at) || g.family_modules().contains(&at)
             })
                 || (sym.starts_with("kl_f64_") && {
                     let m = &g.mods.list[g.mods.at(f.name.span.lo)];
@@ -3588,5 +3588,38 @@ pub fn expr_names_type(e: &ast::Expr, names: &[&str]) -> bool {
         E::Unary(_, x) | E::Cast(x, _) => expr_names_type(x, names),
         E::Binary(_, a, b) => expr_names_type(a, names) || expr_names_type(b, names),
         _ => false,
+    }
+}
+
+impl Globals {
+    /// The module of klc's library `NAME` of the process family (`process`, `fs`, `child`;
+    /// SH0 and SH6a), if the program uses it. (Kept here, at the end of the file, so that the
+    /// line numbers the dumps cite for the diagnostics above stay as they were.)
+    pub fn family_module(&self, name: &str) -> Option<usize> {
+        self.mods.list.iter().position(|m| (m.builtin || m.own_library) && m.name == name)
+    }
+
+    /// The modules of the process family the program loads (`process`, `fs`, `child`): they
+    /// share klrt.c's KL_PROCESS part and may call its `kl_os_` helpers.
+    pub fn family_modules(&self) -> Vec<usize> {
+        self.process_module().into_iter().chain(["fs", "child"].iter().filter_map(|n| self.family_module(n))).collect()
+    }
+}
+
+/// klc's `fs` and `child` libraries are for Linux too (SH6a), as `process` (SH0; its refusal is in
+/// `collect`): a program that loads one of them for bare metal gets one error per `use` (never in
+/// klc's own libraries, so `use child;` reports `child` alone, though `child` uses `process`).
+fn baremetal_family_uses(g: &Globals, diags: &mut Diags) {
+    for (lib, what) in [("fs", "no files or directories to look at"), ("child", "no processes to run")] {
+        let Some(pm) = g.family_module(lib) else { continue };
+        for m in g.mods.list.iter().filter(|m| !m.builtin) {
+            for (_, _, span) in m.uses.iter().filter(|(n, id, _)| n == lib && *id == Some(pm)) {
+                diags.push(
+                    Diag::error(*span, format!("module `{lib}` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
+                        .note(None, format!("on bare metal there is no operating system: {what}"))
+                        .help("build with `--target klausscpu-linux`"),
+                );
+            }
+        }
     }
 }

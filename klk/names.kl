@@ -648,8 +648,21 @@ impl Names {
         self.module_named("os", false)
     }
 
-    pub fn process_module(self) -> Option<i64> {
-        self.module_named("process", true)
+    /// The module of klc's library `name` of the process family (`process`, `fs`, `child`).
+    pub fn family_module(self, name: str) -> Option<i64> {
+        self.module_named(name, true)
+    }
+
+    /// The modules of the process family the program loads (`process`, `fs`, `child`): they
+    /// share klrt.c's KL_PROCESS part and may call its `kl_os_` helpers.
+    pub fn family_modules(self) -> [dyn]i64 {
+        var out: [dyn]i64 = [];
+        for n in ["process", "fs", "child"] {
+            if let Some(m) = self.family_module(n) {
+                out.push(m);
+            }
+        }
+        out
     }
 
     pub fn baremetal_uses(self, diags: *Diags) {
@@ -672,16 +685,26 @@ impl Names {
                 }
             }
         }
-        if let Some(pm) = self.process_module() {
-            for mi in self.mods.list.iter() {
-                for u in mi.uses.iter() {
-                    if u.name == "process" && u.dep == Some(pm) {
-                        diags.push(
-                            Diag.error(u.span, format("module `process` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
-                            .note(None, format("on bare metal there is no operating system: no processes to run and no temporary files"))
-                            .help(format("build with `--target klausscpu-linux`")),
-                        );
-                    }
+        self.baremetal_family("process", "no processes to run and no temporary files", diags);
+        self.baremetal_family("fs", "no files or directories to look at", diags);
+        self.baremetal_family("child", "no processes to run", diags);
+    }
+
+    /// `baremetal_uses` for one library of the process family (`process`, `fs`, `child`); klc's
+    /// own libraries that use another aren't reported.
+    fn baremetal_family(self, lib: str, what: str, diags: *Diags) {
+        let Some(pm) = self.family_module(lib) else { return };
+        for mi in self.mods.list.iter() {
+            if mi.builtin {
+                continue;
+            }
+            for u in mi.uses.iter() {
+                if u.name == lib && u.dep == Some(pm) {
+                    diags.push(
+                        Diag.error(u.span, format("module `", lib, "` is for programs under Linux, and this one is built for bare metal (klausscpu-none)"))
+                        .note(None, format("on bare metal there is no operating system: ", what))
+                        .help(format("build with `--target klausscpu-linux`")),
+                    );
                 }
             }
         }
