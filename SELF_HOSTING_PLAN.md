@@ -9069,3 +9069,23 @@ line numbers in names.kl. Both x86_64-linux and klausscpu-linux grow by about 17
    output.
 
 ### 64.5 Gates
+
+All on the merged tree (main c0d667e), klc built from the branch, run under ~/.cache/kl-heavy.sh and the
+oracle lock; the harness is sh6.py of main's §61.5 (sessions regenerated first).
+
+| gate | result |
+|---|---|
+| `sh6.py md` (whole corpus) | 3,168 jobs, 0 differ, 0 harness failures |
+| `sh6.py doc` (whole corpus; 277 s) | 3,352 jobs, 0 differ, 0 harness failures |
+| `sh6.py doctest` (whole corpus) | 8 jobs, 0 differ, 0 harness failures |
+| `fixedpoint.sh --quick --dumps` | holds (s2 = klc's IR at both targets; dumps B, C, D identical) |
+| `stages.py build --every 16` | 327 programs x targets, IR byte-identical 223, differ 0, klk refused 0 (WRONG), failed 0 |
+| `cargo test --release` | suite 16,137 passed, 0 failed; unit tests 407 passed, 1 failed |
+
+The one unit failure is `kf9_tests::long_matches_are_quick` (tuples 3.03 s against the limit): a timing
+test of the Rust checker, which this step does not touch (no src/ change); it failed again alone while two
+other sessions' cargo jobs were running. To be rerun on a quiet machine.
+
+One bug the first full `doc` run found: three programs (loop_value_types) panicked because `len_hook`'s
+global `PRE` held the first collect's checker data (fixed: `check.clear_pre`, 64.3). The first whole-corpus
+run of `doc` was with the pre-fix-up harness; the gate above is the rerun.
