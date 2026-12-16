@@ -18,7 +18,9 @@ use wide.{Wide};
 use collections;
 use merge.{Modules};
 use symtab.{Syms};
-use ast.{Ast, Item as AItem, Module, List, Ident, TypeKind, ViewKw, FnDecl, GenericParam, BoundRef, LifetimeParam, WherePred, FnAbi, Recv};
+use ast.{Ast, Module, List, Ident, TypeKind, ViewKw, FnDecl, GenericParam, BoundRef, LifetimeParam, WherePred, FnAbi, Recv};
+use lexer;
+use parser;
 use diag.{Diags, Source};
 use text;
 use markdown;
@@ -28,7 +30,6 @@ use modules;
 use merge;
 use jlib;
 use attrs;
-use parser;
 use ascii;
 
 /// A doc comment: its Markdown, and the source line (1-based) of each of its lines.
@@ -382,8 +383,33 @@ fn rsplit_colons(key: str) -> i64 {
     -1
 }
 
+/// A colour class's number (markdown.kl's `CLS_*`) from its name.
+fn class_code(c: str) -> i64 {
+    if c == "kw" {
+        markdown.CLS_KW
+    } else if c == "type" {
+        markdown.CLS_TYPE
+    } else if c == "dev" {
+        markdown.CLS_DEV
+    } else if c == "fn" {
+        markdown.CLS_FN
+    } else if c == "const" {
+        markdown.CLS_CONST
+    } else if c == "num" {
+        markdown.CLS_NUM
+    } else if c == "str" {
+        markdown.CLS_STR
+    } else if c == "com" {
+        markdown.CLS_COM
+    } else if c == "attr" {
+        markdown.CLS_ATTR
+    } else {
+        markdown.CLS_NONE
+    }
+}
+
 fn piece(t: str, class: str, link: Option<Link>) -> Piece {
-    Piece { text: format(t), class: class, link: link }
+    Piece { text: format(t), class: markdown.class_name(class_code(class)), link: link }
 }
 
 fn builtin_link(name: str) -> Option<Link> {
@@ -409,10 +435,6 @@ fn kw_pieces(public: bool, words: []const str) -> [dyn]Piece {
         out.push(piece(" ", "", None));
     }
     out
-}
-
-fn lt_name(tree: *const Ast, sy: *const Syms, id: i64) -> str {
-    sy.text(tree.idents[id].name)
 }
 
 let PRIMITIVES: [12]str = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f64", "bool", "str", "String"];
@@ -447,7 +469,7 @@ fn is_word_char(c: u8) -> bool {
 
 /// Does `q`, a dotted name, start (before its first `.`) with a name `info` can see: its own, or
 /// a module it uses?
-fn visible_in(info: *const merge.ModInfo, q: str) -> bool {
+fn visible_in(info: *const modules.ModInfo, q: str) -> bool {
     var e = 0;
     while e < q.len && q[e] != '.' {
         e += 1;
@@ -574,4 +596,650 @@ impl Set {
             None => builtin_link(tt),
         }
     }
+}
+
+// ---- signatures ----------------------------------------------------------------------------
+
+/// What building the pages reads: the pages and links so far (`set`), the syntax tree and the
+/// sources.
+struct B {
+    set: Set,
+    tree: Ast,
+    src: Source,
+}
+
+fn lifetime_pieces(b: *const B, lts: List, out: *[dyn]Piece) {
+    for k in 0..lts.len {
+        let id = b.tree.at(lts, k);
+        out.push(piece(format("'", b.set.sy.text(b.tree.idents[id].name))[..], "kw", None));
+        out.push(piece(" ", "", None));
+    }
+}
+
+fn view_kw(kw: ViewKw, out: *[dyn]Piece) {
+    match kw {
+        ViewKw.Plain => {}
+        ViewKw.Const => {
+            out.push(piece("const", "kw", None));
+            out.push(piece(" ", "", None));
+        }
+        ViewKw.Raw => {
+            out.push(piece("raw", "kw", builtin_link("raw")));
+            out.push(piece(" ", "", None));
+        }
+    }
+}
+
+/// The lifetimes a type parameter's bounds name as written (`T: 'a + Ord` gives `a`, with its
+/// position), read from the source after its name up to the next `,` or `>` at its depth.
+struct TLt {
+    at: i64,
+    name: String,
+}
+
+fn type_param_lifetimes(b: *const B, gp: GenericParam) -> [dyn]TLt {
+    let k = b.src.file_at(gp.name.span.lo);
+    let f = &b.src.files[k];
+    var from = gp.name.span.hi as i64 - f.base;
+    if from < 0 {
+        from = 0;
+    }
+    if from > f.text.len {
+        from = f.text.len;
+    }
+    var out: [dyn]TLt = [];
+    var d = Diags.new();
+    var sy = Syms.new();
+    let toks = lexer.lex(f.text[from..], 0, &d, &sy);
+    if toks.len == 0 {
+        return out;
+    }
+    match toks[0].tok {
+        lexer.Tok.Colon => {}
+        _ => return out,
+    }
+    var depth = 0;
+    for j in 1..toks.len {
+        let t = toks[j];
+        match t.tok {
+            lexer.Tok.Lt | lexer.Tok.LParen | lexer.Tok.LBracket => depth += 1,
+            lexer.Tok.Shr => {
+                if depth <= 1 {
+                    break;
+                }
+                depth -= 2;
+            }
+            lexer.Tok.Gt => {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+            }
+            lexer.Tok.RParen | lexer.Tok.RBracket => depth -= 1,
+            lexer.Tok.Comma => {
+                if depth == 0 {
+                    break;
+                }
+            }
+            lexer.Tok.Label(l) => {
+                if depth == 0 {
+                    out.push(TLt { at: f.base + from + t.span.lo as i64, name: format(sy.text(l)) });
+                }
+            }
+            lexer.Tok.LBrace | lexer.Tok.Semi | lexer.Tok.Eof => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+impl B {
+    /// The documented trait of the program that `name`, written at `pos`, names.
+    fn program_trait(self, name: str, pos: i64) -> Option<Link> {
+        let k = self.set.mods.key(&self.set.sy, name, pos);
+        match self.set.lookup(k[..]) {
+            Some(l) => if text.starts_with(l.anchor[..], "trait.") { Some(l) } else { None },
+            None => None,
+        }
+    }
+
+    /// Where the trait `name` written at `pos` is documented: the program's trait's entry, or the
+    /// prelude's on the built-ins page.
+    fn trait_link(self, name: str, pos: i64) -> Option<Link> {
+        if let Some(l) = self.program_trait(name, pos) {
+            return Some(l);
+        }
+        if has_dot(name) {
+            return None;
+        }
+        match builtin_link(name) {
+            Some(l) => if text.starts_with(l.anchor[..], "bound.") { Some(l) } else { None },
+            None => None,
+        }
+    }
+
+    /// The documented struct, union or enum that type `t` (written at its position) has at its
+    /// head.
+    fn type_entry(self, t: i64) -> Option<Link> {
+        let x = self.tree.types[t];
+        var n: str = "";
+        var pos = 0;
+        match x.kind {
+            TypeKind.Name(s) => {
+                n = self.set.sy.text(s);
+                pos = x.span.lo as i64;
+            }
+            TypeKind.Generic(id, _) => {
+                n = self.set.sy.text(id.name);
+                pos = id.span.lo as i64;
+            }
+            _ => return None,
+        }
+        let k = self.set.mods.key(&self.set.sy, n, pos);
+        match self.set.lookup(k[..]) {
+            Some(l) => if text.starts_with(l.anchor[..], "struct.") || text.starts_with(l.anchor[..], "enum.") { Some(l) } else { None },
+            None => None,
+        }
+    }
+
+    /// A type parameter list as written, `<T: PartialOrd + Copy, U>`, each bound linked: to the
+    /// program's trait, or to the built-ins page; nothing for none.
+    fn generics_pieces(self, list: List) -> [dyn]Piece {
+        var out: [dyn]Piece = [];
+        if list.len == 0 {
+            return out;
+        }
+        out.push(piece("<", "", None));
+        for k in 0..list.len {
+            if k > 0 {
+                out.push(piece(", ", "", None));
+            }
+            let gp = self.tree.generics[self.tree.at(list, k)];
+            out.push(piece(self.set.sy.text(gp.name.name), "type", None));
+            for j in 0..gp.bounds.len {
+                out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+                let bd = self.tree.bounds[self.tree.at(gp.bounds, j)];
+                let bn = self.set.sy.text(bd.name.name);
+                var link = self.program_trait(bn, bd.span.lo as i64);
+                if link.is_none() {
+                    link = builtin_link(bn);
+                }
+                let bt = parser.bound_text(&self.tree, &self.set.sy, bd);
+                out.push(piece(diag.shown_key(bt[..])[..], "type", link));
+            }
+        }
+        out.push(piece(">", "", None));
+        out
+    }
+
+    /// A struct's or enum's generics with its view mark: `<'a>`, `<'a, T>` (a declaration of two
+    /// lifetimes shows both, `struct Two<'a, 'b>`).
+    fn marked_generics_pieces(self, mark: Option<Ident>, lts: List, list: List) -> [dyn]Piece {
+        let Some(m) = mark else { return self.generics_pieces(list) };
+        var out: [dyn]Piece = [];
+        out.push(piece("<", "", None));
+        out.push(piece(format("'", self.set.sy.text(m.name))[..], "kw", None));
+        if lts.len == 2 {
+            out.push(piece(", ", "", None));
+            let l1 = self.tree.lifetimes[self.tree.at(lts, 1)];
+            out.push(piece(format("'", self.set.sy.text(l1.name.name))[..], "kw", None));
+        }
+        let rest = self.generics_pieces(list);
+        if rest.len > 2 {
+            out.push(piece(", ", "", None));
+            for i in 1..rest.len {
+                out.push(Piece { text: rest[i].text.clone(), class: rest[i].class, link: clone_link(&rest[i].link) });
+            }
+        } else {
+            out.push(piece(">", "", None));
+        }
+        out
+    }
+
+    /// A function's generics with its lifetimes first: `<'a, 'b: 'a, T: 'a + Ord>` (a type
+    /// parameter's lifetime bounds read from the source: the syntax tree doesn't keep them).
+    fn lifetime_generics_pieces(self, lts: List, list: List) -> [dyn]Piece {
+        var tlts: [dyn][dyn]TLt = [];
+        var any = false;
+        for k in 0..list.len {
+            let gp = self.tree.generics[self.tree.at(list, k)];
+            let v = type_param_lifetimes(self, gp);
+            if v.len > 0 {
+                any = true;
+            }
+            tlts.push(v);
+        }
+        if lts.len == 0 && !any {
+            return self.generics_pieces(list);
+        }
+        var out: [dyn]Piece = [];
+        out.push(piece("<", "", None));
+        for k in 0..lts.len {
+            if k > 0 {
+                out.push(piece(", ", "", None));
+            }
+            let l = self.tree.lifetimes[self.tree.at(lts, k)];
+            out.push(piece(format("'", self.set.sy.text(l.name.name))[..], "kw", None));
+            for j in 0..l.bounds.len {
+                out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+                let bi = self.tree.idents[self.tree.at(l.bounds, j)];
+                out.push(piece(format("'", self.set.sy.text(bi.name))[..], "kw", None));
+            }
+        }
+        for k in 0..list.len {
+            if k > 0 || lts.len > 0 {
+                out.push(piece(", ", "", None));
+            }
+            let gp = self.tree.generics[self.tree.at(list, k)];
+            out.push(piece(self.set.sy.text(gp.name.name), "type", None));
+            // The lifetimes and the traits in the order written.
+            var order: [dyn]i64 = [];
+            var kinds: [dyn]i64 = [];
+            var idx: [dyn]i64 = [];
+            for q in 0..tlts[k].len {
+                order.push(tlts[k][q].at);
+                kinds.push(0);
+                idx.push(q);
+            }
+            for q in 0..gp.bounds.len {
+                let bd = self.tree.bounds[self.tree.at(gp.bounds, q)];
+                order.push(bd.span.lo as i64);
+                kinds.push(1);
+                idx.push(q);
+            }
+            // (A stable sort by position.)
+            var perm: [dyn]i64 = [];
+            for q in 0..order.len {
+                perm.push(q);
+            }
+            for a in 1..perm.len {
+                var c = a;
+                while c > 0 && order[perm[c - 1]] > order[perm[c]] {
+                    let tmp = perm[c - 1];
+                    perm[c - 1] = perm[c];
+                    perm[c] = tmp;
+                    c -= 1;
+                }
+            }
+            var first = true;
+            for pi in 0..perm.len {
+                let q = perm[pi];
+                out.push(piece(if first { ": " } else { " + " }, "", None));
+                first = false;
+                if kinds[q] == 0 {
+                    out.push(piece(format("'", tlts[k][idx[q]].name)[..], "kw", None));
+                } else {
+                    let bd = self.tree.bounds[self.tree.at(gp.bounds, idx[q])];
+                    let bn = self.set.sy.text(bd.name.name);
+                    var link = self.program_trait(bn, bd.span.lo as i64);
+                    if link.is_none() {
+                        link = builtin_link(bn);
+                    }
+                    let bt = parser.bound_text(&self.tree, &self.set.sy, bd);
+                    out.push(piece(diag.shown_key(bt[..])[..], "type", link));
+                }
+            }
+        }
+        out.push(piece(">", "", None));
+        out
+    }
+
+    /// A type as pieces, its names linked. `self_ty`: the key `Self` stands for.
+    fn ty_pieces(self, t: i64, self_ty: Option<str>, out: *[dyn]Piece) {
+        let x = self.tree.types[t];
+        match x.kind {
+            TypeKind.Name(s) => {
+                let n = self.set.sy.text(s);
+                let written = span_text(&self.src, x.span);
+                let shown = if written.len == 0 { n } else { written };
+                if n == "Self" || shown == "Self" {
+                    var link: Option<Link> = None;
+                    if let Some(k) = self_ty {
+                        link = self.set.lookup(k);
+                    }
+                    if link.is_none() {
+                        let k = self.set.mods.key(&self.set.sy, n, x.span.lo as i64);
+                        link = self.set.lookup(k[..]);
+                    }
+                    out.push(piece(shown, "kw", link));
+                } else if is_primitive(n) || is_reg_int(n) {
+                    var link = builtin_link(n);
+                    if link.is_none() && is_reg_int(n) {
+                        link = builtin_link("u64");
+                    }
+                    out.push(piece(shown, "type", link));
+                } else {
+                    let key = self.set.mods.key(&self.set.sy, n, x.span.lo as i64);
+                    out.push(piece(shown, "dev", self.set.lookup(key[..])));
+                }
+            }
+            TypeKind.Array(len, el) => {
+                out.push(piece("[", "", None));
+                let lt = span_text(&self.src, self.tree.exprs.at(len).span);
+                let toks = markdown.tokens(lt);
+                for tk in toks.iter() {
+                    out.push(piece(lt[tk.lo..tk.hi], markdown.class_name(tk.class), None));
+                }
+                out.push(piece("]", "", None));
+                self.ty_pieces(el, self_ty, out);
+            }
+            TypeKind.Slice(el, kw) => {
+                out.push(piece("[]", "", builtin_link("[]T")));
+                lifetime_pieces(self, x.lts, out);
+                view_kw(kw, out);
+                self.ty_pieces(el, self_ty, out);
+            }
+            TypeKind.Ptr(el, kw) => {
+                out.push(piece("*", "", builtin_link("*T")));
+                lifetime_pieces(self, x.lts, out);
+                view_kw(kw, out);
+                self.ty_pieces(el, self_ty, out);
+            }
+            TypeKind.Box(el) => {
+                out.push(piece("box", "kw", builtin_link("box")));
+                out.push(piece(" ", "", None));
+                self.ty_pieces(el, self_ty, out);
+            }
+            TypeKind.Dyn(el) => {
+                out.push(piece("[", "", None));
+                out.push(piece("dyn", "type", builtin_link("dyn")));
+                out.push(piece("]", "", None));
+                self.ty_pieces(el, self_ty, out);
+            }
+            // `<T as Trait>.Name`: as written.
+            TypeKind.Qualified(_, _, _) => {
+                let written = span_text(&self.src, x.span);
+                out.push(piece(if written.len == 0 { "_" } else { written }, "type", None));
+            }
+            TypeKind.Fn(ps, r) => {
+                out.push(piece("fn", "kw", builtin_link("fn(A) -> R")));
+                out.push(piece("(", "", None));
+                for k in 0..ps.len {
+                    if k > 0 {
+                        out.push(piece(", ", "", None));
+                    }
+                    self.ty_pieces(self.tree.at(ps, k), self_ty, out);
+                }
+                out.push(piece(")", "", None));
+                if let Some(rt) = r {
+                    out.push(piece(" -> ", "", None));
+                    self.ty_pieces(rt, self_ty, out);
+                }
+            }
+            TypeKind.Tuple(elems) => {
+                out.push(piece("(", "", None));
+                for k in 0..elems.len {
+                    if k > 0 {
+                        out.push(piece(", ", "", None));
+                    }
+                    self.ty_pieces(self.tree.at(elems, k), self_ty, out);
+                }
+                out.push(piece(if elems.len == 1 { ",)" } else { ")" }, "", None));
+            }
+            TypeKind.Generic(id, args) => {
+                // `Option<T>`, or a generic type of the program's.
+                let idn = self.set.sy.text(id.name);
+                var link = builtin_link(idn);
+                if link.is_none() {
+                    let k = self.set.mods.key(&self.set.sy, idn, id.span.lo as i64);
+                    link = self.set.lookup(k[..]);
+                }
+                // As written: `iter.Iter`, not klc's key `$iter.Iter`.
+                let written = span_text(&self.src, id.span);
+                let shown = if written.len == 0 { diag.shown_key(idn) } else { format(written) };
+                out.push(piece(shown[..], "type", link));
+                out.push(piece("<", "", None));
+                // (Its lifetimes first.)
+                for k in 0..x.lts.len {
+                    let lid = self.tree.at(x.lts, k);
+                    out.push(piece(format("'", self.set.sy.text(self.tree.idents[lid].name))[..], "kw", None));
+                    out.push(piece(", ", "", None));
+                }
+                for k in 0..args.len {
+                    if k > 0 {
+                        out.push(piece(", ", "", None));
+                    }
+                    self.ty_pieces(self.tree.at(args, k), self_ty, out);
+                }
+                out.push(piece(">", "", None));
+            }
+            TypeKind.Unit => out.push(piece("()", "", builtin_link("()"))),
+            TypeKind.Never => out.push(piece("!", "", builtin_link("!"))),
+            // `dyn Shape`: the trait, linked.
+            TypeKind.Object(bi) => {
+                out.push(piece("dyn", "kw", None));
+                out.push(piece(" ", "", None));
+                self.bound_pieces(self.tree.bounds[bi], out);
+                for k in 0..x.lts.len {
+                    out.push(piece(" + ", "", None));
+                    let lid = self.tree.at(x.lts, k);
+                    out.push(piece(format("'", self.set.sy.text(self.tree.idents[lid].name))[..], "kw", None));
+                }
+            }
+        }
+    }
+
+    /// A bound as pieces: the trait's name linked to its entry (the program's or a library's page,
+    /// or the built-ins page), then its arguments and bindings, their types linked.
+    fn bound_pieces(self, bd: BoundRef, out: *[dyn]Piece) {
+        let bn = self.set.sy.text(bd.name.name);
+        var link = self.trait_link(bn, bd.name.span.lo as i64);
+        if link.is_none() {
+            link = builtin_link(bn);
+        }
+        out.push(piece(diag.shown_key(bn)[..], "type", link));
+        // Rust's sugar for the `Fn` traits: `FnMut(i64) -> B`.
+        if bd.paren.is_some() {
+            out.push(piece("(", "", None));
+            var elems: [dyn]i64 = [];
+            if bd.args.len > 0 {
+                let a0 = self.tree.at(bd.args, 0);
+                match self.tree.types[a0].kind {
+                    TypeKind.Tuple(ts) => {
+                        for k in 0..ts.len {
+                            elems.push(self.tree.at(ts, k));
+                        }
+                    }
+                    TypeKind.Unit => {}
+                    _ => {
+                        for k in 0..bd.args.len {
+                            elems.push(self.tree.at(bd.args, k));
+                        }
+                    }
+                }
+            }
+            for i in 0..elems.len {
+                if i > 0 {
+                    out.push(piece(", ", "", None));
+                }
+                self.ty_pieces(elems[i], None, out);
+            }
+            out.push(piece(")", "", None));
+            if bd.bindings.len > 0 {
+                let bnd = self.tree.bindings[self.tree.at(bd.bindings, 0)];
+                var unit = false;
+                match self.tree.types[bnd.ty].kind {
+                    TypeKind.Unit => unit = true,
+                    _ => {}
+                }
+                if !unit {
+                    out.push(piece(" -> ", "", None));
+                    self.ty_pieces(bnd.ty, None, out);
+                }
+            }
+            return;
+        }
+        if bd.args.len == 0 && bd.bindings.len == 0 {
+            return;
+        }
+        out.push(piece("<", "", None));
+        var first = true;
+        for k in 0..bd.args.len {
+            if !first {
+                out.push(piece(", ", "", None));
+            }
+            first = false;
+            self.ty_pieces(self.tree.at(bd.args, k), None, out);
+        }
+        for k in 0..bd.bindings.len {
+            if !first {
+                out.push(piece(", ", "", None));
+            }
+            first = false;
+            let bnd = self.tree.bindings[self.tree.at(bd.bindings, k)];
+            out.push(piece(format(self.set.sy.text(bnd.name.name), " = ")[..], "", None));
+            self.ty_pieces(bnd.ty, None, out);
+        }
+        out.push(piece(">", "", None));
+    }
+
+    /// A `where` clause as rustfmt lays it out: `where` on a line of its own, a predicate to a
+    /// line; nothing for none.
+    fn where_pieces(self, wheres: List) -> [dyn]Piece {
+        var out: [dyn]Piece = [];
+        if wheres.len == 0 {
+            return out;
+        }
+        out.push(piece("\n", "", None));
+        out.push(piece("where", "kw", None));
+        out.push(piece("\n", "", None));
+        for k in 0..wheres.len {
+            let w = self.tree.wheres[self.tree.at(wheres, k)];
+            out.push(piece("    ", "", None));
+            self.ty_pieces(w.ty, None, &out);
+            for j in 0..w.bounds.len {
+                out.push(piece(if j == 0 { ": " } else { " + " }, "", None));
+                self.bound_pieces(self.tree.bounds[self.tree.at(w.bounds, j)], &out);
+            }
+            out.push(piece(",\n", "", None));
+        }
+        // (No line break after the last.)
+        let n = out.len;
+        out[n - 1].text = format(",");
+        out
+    }
+
+    /// A function's signature. `self_ty`: a method's type's key.
+    fn fn_sig(self, f: FnDecl, name: str, self_ty: Option<str>) -> [dyn]Piece {
+        var words: [dyn]str = [];
+        if f.unsafe_.is_some() {
+            words.push("unsafe");
+        }
+        match f.abi {
+            FnAbi.Extern(_) => words.push("extern"),
+            FnAbi.Export(_) => words.push("export"),
+            _ => {}
+        }
+        words.push("fn");
+        var head = kw_pieces(f.public, words[..]);
+        head.push(piece(name, "fn", None));
+        // Its lifetimes, type parameters and their bounds.
+        let gp = self.lifetime_generics_pieces(f.lifetimes, f.generics);
+        for i in 0..gp.len {
+            head.push(clone_piece(&gp[i]));
+        }
+        var has_recv = false;
+        var recv = Recv.Ref;
+        if let Some(md) = f.method {
+            if let Some(r) = md.recv {
+                has_recv = true;
+                recv = r.recv;
+            }
+        }
+        var params: [dyn][dyn]Piece = [];
+        for k in 0..f.params.len {
+            let p = self.tree.params[self.tree.at(f.params, k)];
+            var ps: [dyn]Piece = [];
+            if k == 0 && has_recv {
+                match recv {
+                    Recv.Ref => ps.push(piece("self", "kw", None)),
+                    Recv.Mut => {
+                        ps.push(piece("var", "kw", None));
+                        ps.push(piece(" ", "", None));
+                        ps.push(piece("self", "kw", None));
+                    }
+                    Recv.Value => {
+                        ps.push(piece("self", "kw", None));
+                        ps.push(piece(": ", "", None));
+                        var l: Option<Link> = None;
+                        if let Some(t) = self_ty {
+                            l = self.set.lookup(t);
+                        }
+                        ps.push(piece("Self", "kw", l));
+                    }
+                }
+            } else {
+                ps.push(piece(self.set.sy.text(p.name.name), "", None));
+                ps.push(piece(": ", "", None));
+                self.ty_pieces(p.ty, self_ty, &ps);
+            }
+            params.push(ps);
+        }
+        if f.variadic.is_some() {
+            var ps: [dyn]Piece = [];
+            ps.push(piece("...", "", None));
+            params.push(ps);
+        }
+        var ret: [dyn]Piece = [];
+        if let Some(r) = f.ret {
+            ret.push(piece(" -> ", "", None));
+            self.ty_pieces(r, self_ty, &ret);
+        }
+        var total = pieces_len(head[..]) + 2 + pieces_len(ret[..]);
+        for i in 0..params.len {
+            total += pieces_len(params[i][..]) + 2;
+        }
+        var out = head;
+        if total > 80 && params.len > 1 {
+            // One parameter to a line.
+            out.push(piece("(\n", "", None));
+            for i in 0..params.len {
+                out.push(piece("    ", "", None));
+                for j in 0..params[i].len {
+                    out.push(clone_piece(&params[i][j]));
+                }
+                out.push(piece(",\n", "", None));
+            }
+            out.push(piece(")", "", None));
+        } else {
+            out.push(piece("(", "", None));
+            for i in 0..params.len {
+                if i > 0 {
+                    out.push(piece(", ", "", None));
+                }
+                for j in 0..params[i].len {
+                    out.push(clone_piece(&params[i][j]));
+                }
+            }
+            out.push(piece(")", "", None));
+        }
+        for i in 0..ret.len {
+            out.push(clone_piece(&ret[i]));
+        }
+        let wp = self.where_pieces(f.wheres);
+        for i in 0..wp.len {
+            out.push(clone_piece(&wp[i]));
+        }
+        out
+    }
+}
+
+fn clone_link(l: *const Option<Link>) -> Option<Link> {
+    match *l {
+        Some(x) => Some(Link { page: x.page, anchor: x.anchor.clone() }),
+        None => None,
+    }
+}
+
+fn clone_piece(p: *const Piece) -> Piece {
+    Piece { text: p.text.clone(), class: p.class, link: clone_link(&p.link) }
+}
+
+/// The characters of a signature's pieces.
+fn pieces_len(ps: []const Piece) -> i64 {
+    var n = 0;
+    for i in 0..ps.len {
+        n += diag.char_count(ps[i].text[..]);
+    }
+    n
 }
