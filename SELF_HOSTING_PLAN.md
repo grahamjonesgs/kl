@@ -8106,6 +8106,7 @@ default; there is no Kl code. The harness is klk/tools/sh6.py, whose forms are a
     (inside its `catch_unwind`: "klc's checker failed on this file"), or the Nth request of METHOD
     answered as a request that panics in `catch_unwind` is (-32803, "klc lsp failed on `METHOD`
     (an internal error); please report it"), for every method, not only the four milestone L wraps.
+    (61.5: `write:METHOD[:N]` added; `analysis:N` counts document analyses only.)
 - **`klc doc --markdown FILE`**: FILE through markdown.rs as a doc comment is (`to_html` from
   `<h2>`, a code span that is a name linked to `#NAME`), then its `summary`, then each line
   `inline`.
@@ -8147,7 +8148,7 @@ sh6.py is 1,940 lines (stages.py +10: the subcommands); sh6-sites.txt is generat
 | onoff | klc: `dump-ide`'s diagnostics against `dump-ide --off`'s; klk (`--kind klk`): `check --record --diag-keys` against `check --diag-keys`, library mode for the modules | byte identity |
 | lsp | `lsp --replay` over the generated and the recorded sessions | every message (`serverInfo.version` normalised), the status |
 | lsp-live | every 10th session through the real `klc lsp`, in lockstep (below) | the transcripts, the status |
-| fault | 12 generated sessions × 9 fault specs (analysis deaths, two on one input, request deaths, a death while a large answer is written: completion, semantic tokens) through the live server, KLC_LSP_FAULT on klc and KLK_LSP_FAULT on klk | the transcripts |
+| fault | 12 generated sessions × 9 fault specs (11 since 61.5) (analysis deaths, two on one input, request deaths, a death while a large answer is written: completion, semantic tokens) through the live server, KLC_LSP_FAULT on klc and KLK_LSP_FAULT on klk | the transcripts |
 | stress | a 2.9 MB and a 5.8 MB didOpen of 30,000 functions with an error each while the first's publish is written; the client reading 100 bytes, 300,000, or all, then closing its end | status, the bytes read |
 | props | the new side alone: fmt idempotent and its tokens (`dump-ast --tokens` without spans) kept; `doc` on every program never crashes; the generated sessions replayed without a crash or "an internal error"; lsp_tests' rename property at a sample of the tokens of the programs that build (to a fresh name as long, one longer, a name in use): applied and built, the IR with the new name read back as the old is the original's (numbers masked for the longer, and where a shorthand field pattern grows); a rename to a name in use, if made, builds | properties |
 | nochange | `--old K`: dump-ast (plain, `--tokens`, `--modules --sites`, `--merged`) and dump-hir (plain, `--sigs`) old against new; `--fixes` less its section against without | byte identity |
@@ -8178,7 +8179,8 @@ the program closed while its module stays open, and an exit without shutdown in 
 **The imported data** (`sh6.py import`, from `cargo test --release` with `KLC_TEST_CAPTURE`,
 `KLC_LSP_LOG=DIR/` and a fixed `XDG_CACHE_HOME`):
 - tests/lsp/sessions: 198 sessions of 72 tests (`NAME[.K].log`, `$REPO` for the checkout's path),
-  each replayed at import and equal to its recording. Not imported: the property and fuzz tests'
+  each replayed at import and equal to its recording (true of the raw logs only: 46 committed files
+  were corrupt, review B1; re-imported in 61.5, the check now on the committed file). Not imported: the property and fuzz tests'
   sessions, and two whose files change on disk mid-session (rename_reaches_every_user_of_a_module
   writes broken.kl between requests; rename_refuses_a_directory_too_big_to_scan's 402 files are
   gone when it ends), which no replay can give.
@@ -8186,7 +8188,7 @@ the program closed while its module stays open, and an exit without shutdown in 
   off a test thread: the fmt forms take those from the repository).
 - tests/doc/md: 5,555 Markdown inputs of the doc tests.
 
-**Site coverage** (`sh6.py sites`): klk/tools/sh6-sites.txt, 275 sites (91 `.fix(`, 33
+**Site coverage** (`sh6.py sites`; 61.5: a gate, with `lspfix` sites and tests/lsp/sites): klk/tools/sh6-sites.txt, 275 sites (91 `.fix(`, 33
 `did_you_mean`, 151 `ide::` reports; a `#[track_caller]` helper's sites are its callers'), each
 `KIND  FILE:FUNCTION#K  FILE:LINE  klk-site` (`-` until SH6e and g; generated twice, the same
 bytes). `sites --count` runs dump-ide on the repo and the guide and counts the sites its records and
@@ -8268,7 +8270,7 @@ The rest:
 8. **What import leaves out**: the property and fuzz tests' sessions (thousands, on unnamed
    threads), two sessions whose files change on disk mid-session, and the fmt inputs off a test
    thread (the repository's files and their mutants, which the forms take from the repository).
-9. **Outputs are bounded** (61.2, Running). On 12-16 at 10:12 the test form's `klc run` of
+9. **Outputs are bounded** (61.2, Running; the live forms too since 61.5, M2). On 12-16 at 10:12 the test form's `klc run` of
    tests/run/uart_poll and uart_shell, which poll the UART without end on the host, was captured
    through pipes; the harness grew to 22.5 GB and the OOM killer took the session's whole scope
    (5 hours lost). Now a command's file is capped at 512 MiB (SIGXFSZ, reported on stderr) and at
@@ -8277,3 +8279,63 @@ The rest:
 10. **Line numbers:** none of the files whose diagnostic sites SH5's dumps cite changed in a way
     that moves a cited line (61.3: the `--sh5` dumps and the cache are byte-identical), so nothing
     was regenerated.
+
+### 61.5 Review fix-up (2026-12-16; review ~/.cache/kl-sh6a0-review/review.md: 1 BLOCKER, 6 MAJOR, 8 MINOR, 3 NIT)
+
+**Status per finding:**
+
+| # | status | what changed |
+|---|---|---|
+| B1 | fixed | `import` parses the raw log first and puts the placeholders inside each message (`$SESSIONS/files/NAME` for a test's scratch directory, `$XDG` for the import run's library copies, `$REPO`), lengths recomputed by the one writer (`log_bytes`). Its faithfulness check now runs on the **committed** file: instantiated as the forms do (`$XDG` made the replay's XDG_CACHE_HOME), replayed, and compared with the recording (both in placeholders) and the recorded exit status. Re-imported: 198 sessions from a fresh capture, each committed file replayed equal to its recording and exit status (0 differ); 78 files change (the 46 with `$REPO` now parse; the four with the library-copy path say `$XDG`); tests/fmt and tests/doc/md unchanged. `lsp` on them, `--twice`: 198 jobs, 0 differ, 0 harness failures |
+| M6 | fixed | `both(..., bad=)`: a job whose reference failed in the harness's way is a `HARNESS` line that fails the form (`N harness failures` in the summary): replay status 2 or no message sent (lsp), a timeout (every form's default), a live session ended early (`<timeout>`, `<overflow>`, `<badheader>`, `<eof>`, `<unsent>`: lsp-live, fault), a session a replay can't read or of another checkout (`readable`). Before the re-import the lsp form reported the 46 broken sessions as 46 harness failures |
+| n3 | fixed | one writer (`log_bytes`, `>` and `<`); `read_log` refuses what lsp_log.rs's `read` refuses (an unknown event, a bad length, a body past its length) |
+| M2 | fixed | `Live` and `stress`: at most `LIVE_MAX` (64 MiB) read per session (then `<overflow>`), `LIVE_DEADLINE` (30 min) for the whole session, non-blocking writes under the deadline (a server that stops reading can't block the harness), the server in its own process group (`start_new_session`), the group killed at the end (a supervisor's worker too); stress reads at most 64 MiB. Proof: scripts/flood.py with fake/flood-klk returns in about a second (status -9, 64 MiB read; before: 2.3 GB in 2 s, OOM); `lsp-live --new fake/flood-klk`: 68 sessions, 67 differ, in 11 s, peak 0.6 GB (the 68th was one of B1's broken sessions then, a harness failure) |
+| M3 | fixed | `KLC_LSP_FAULT=write:METHOD[:N]` (lsp_log.rs): the request's handler runs and its answer is replaced by the request death's: klc's transcript for "a death while the answer is written". `KLK_LSP_FAULT` is defined now in lsp_log.rs's header: the same specs; klk's `write:` kills the worker after it has written the header and half the body, flushed, which the supervisor must drop whole. `analysis:N` counts **document** analyses (`with_analysis`), not completion's and signature help's probes (klc's internals); klk's supervisor counts across worker restarts, not the analyses a restarted worker makes again while the log is replayed. The fault form runs each session without a fault first; a spec whose reference transcript equals the unfaulted one never fired, a harness failure. Specs (11): analysis 1, 2, 1+2; request hover, completion, documentSymbol (N=1: one per session), references:2, rename; write semanticTokens/full, completion:2; analysis:3 + request hover:2. `fault --twice`: 132 jobs (12 × 11), 0 differ, 0 harness failures: every spec fired in every session |
+| M1 | fixed | each generated session asks a code action over the whole document after the open, after each broken change and after a two-change didChange, and with `only: ["refactor"]` and `["quickfix"]`. The server's own fixes are in sh6-sites.txt as kind `lspfix` (10: lsp_fix.rs `offers`' `add use` and `make pub`, lsp_lifetimes' three name-the-lifetime fixes and the setter fix, lsp_iter's four; `LSPFIX` in sh6.py, each title's line and pattern). Code actions offered: 4,990 in 6,763 sessions (before: 29 non-empty answers of 31,115 in 6,556). Of the 40 fix kinds over the repo's corpus, 39 are offered by a session; the 40th, `add the bound X, with its arguments`, is a help without edits, which lsp_fix.rs never offers (so `--count` counts only fixes with edits). fake/mut-klk (mode `unexercised`, the 16 kinds no session offered): `lsp` over all 6,763 sessions: 100 differ, exactly the 100 sessions whose answers the fake changed (225 answers; before: 0 of 6,754, none changed) |
+| M4 | fixed | `sites --count` is a gate: it runs dump-ide (with `--probes`) and replays the sessions, and exits 1 on an unreached site not in klk/tools/sh6-unreached.txt (5, each with its reason: two dead or library-only, three with no program found yet), a listed site that is reached, a fix kind (dump-ide's fix titles) no session's code action offers, a reached site not in the map, and, once klk has sites (SH6e), a reached site whose klk column is `-`. tests/lsp/sites: nine short programs (SH6's own: in sh6.py's jobs and sessions, not in stages.py's corpus, so SH5's gates don't move) reaching 35 of the 41 sites unreached before (a probe reaches a 36th) (misspelled fields in literals, accesses and patterns, unknown structs, enums, types, functions, module items, trait methods and associated items, attributes, lifetime marks, `pub` in a trait, a box's lifetime). `sites --count --probes 1` (1,641 s, 2.3 GB): 285 sites in the map (275 + 10 lspfix), 280 reached, 5 unreached and allowed, 0 reached but not in the map; fix kinds with edits 43, all 43 offered by a session; 5,035 code actions in 6,763 sessions; exit 0 |
+| M5 | fixed (mechanism) | ide and fixes rewrite both sides' record sites (`@FILE:LINE`) and fix sites (`fix I J FILE:LINE`) to the map's key `KIND/FILE:FUNCTION#K` (klc's through the line column; with `--kind klk`, the new side's through the klk column), and a diagnostic's `site N FILE:LINE` to `FILE:FUNCTION`; a site with no key prints `?FILE:LINE` (a difference), and on the reference side is a harness failure (a stale map). dump-ide and dump-hir --fixes are read whole for it. Tested with a fake klc whose first `check.rs:4624` record says another mapped site: ide `--every 300`, 23 jobs, 23 differ; saying a line in no map, as the reference: 23 harness failures. **What SH6b+ fill in:** klk's column of sh6-sites.txt, one klk `FILE:LINE` per key (or `-` where klk has no such site), made by a scanner of klk's sources as `static_sites` is klc's and rewritten with the map (`sh6.py sites` keeps the column by key); klk's dumps must print their sites as `@FILE:LINE` and `fix I J FILE:LINE` as klc does; and a decision how klk's diagnostic sites map (SH5's `--diag-keys`) before `site` lines are compared under `--kind klk` |
+| m1 | fixed | lsp, lsp-live and fault give each side a fresh XDG_CACHE_HOME at one path and compare its tree (the library copies) |
+| m2 | fixed | replay and live compare the header blocks that aren't `Content-Length: N` and stderr with each panic report (thread, location, message: klc's internals) as `<panic>`. fake/headers-klk and fake/stderr-klk, `lsp --every 100`: 68 jobs, 67 differ each (the 68th one of B1's broken sessions then, a harness failure) |
+| m3 | deferred | live batching: in klc the batch a message lands in depends on the reader thread (decision 2), so a burst's publishes can't be compared byte for byte live; SH6f, which builds klk's supervisor and its batching, adds a burst case judged through replay's `p` marks |
+| m4 | fixed | the rename property asks `references` (with the declaration) at the rename's position first: each edit that writes the new name must be on a reference, each reference under an edit. klc's lifetimes, labels and a `Self` are left out (references doesn't serve the first two; a `Self` is a reference rename leaves), and where klc's references misses a use rename makes, the pair is listed (RENAME_REFS_KNOWN, 11 renames of 10 programs: a struct named in a view type with lifetime arguments, `*Two<'a, 'b>`, and a use through a program's own module; **a klc finding for Graham**: references is incomplete there). scripts/renameprop.py (every 48th program): klc 568 jobs, 0 differ; fake/rename-klk 68 differ, all 48 distinct over-renames (68 renames) caught as an edit on no reference (before: 11 of 68) |
+| m5 | partly | added: a two-change didChange, a client's response, `$/cancelRequest`, `$/setTrace`, a change and a close of an unopened document, `only`. Deferred: reversed and out-of-range ranges, requests inside module files, large files (cost, decision 5): SH6f's session work |
+| m6 | fixed | a generated session's first event is `name repo PATH`; a session of another checkout is a harness failure (`readable`) |
+| m7 | documented | dump-ide checks with `module_ok = --module` and no program context; the server checks a module in its program's context (`program_of`). ide and onoff don't judge that; the lsp forms' sessions do (a module opened before its program, the program closed while its module stays open) |
+| m8 | fixed | cpu_syscall and cpu_user run again, their MMIO trace's DCBZ address and getpid/gettid results masked; the leak check's counts are masked only where two runs of the reference differ |
+| n1 | deferred | `held` sorted by span only: no same-span case seen in any `--twice` run; sorting by (span, text) changes dump-ide, left for SH6b's first dump-ide change |
+| n2 | fixed | dump-ast's and dump-hir's usage texts are main's again (the flags hidden) |
+
+**Gates** (the branch's klc against itself, with my regenerated sessions; each whole-corpus form once, `--twice`
+where the change could touch determinism):
+
+| form | jobs | differ | harness failures | time | peak |
+|---|---|---|---|---|---|
+| lsp `--twice` (6,565 generated, 198 recorded) | 6,763 | 0 | 0 | 2,551 s | 2.3 GB |
+| lsp-live `--twice` | 677 | 0 | 0 | 134 s | 0.12 GB |
+| fault `--twice` (12 × 11 specs, all fired) | 132 | 0 | 0 | 26 s | 0.07 GB |
+| stress `--twice` | 3 | 0 | 0 | 99 s | 0.37 GB |
+| test `--twice` (cpu_syscall, cpu_user back; leak counts masked for 2 programs) | 1,117 | 0 | 0 | 338 s | 0.2 GB |
+| props (whole corpus; the references check) | 19,768 | 0 after RENAME_REFS_KNOWN (27 before: klc's references gaps, above) | 0 | 2,135 s | 2.3 GB |
+| ide `--probes 1` (sites as keys) | 43,683 | 0 | 0 | 1,433 s | 1.65 GB |
+| fixes `--probes 1` (sites as keys) | 83,949 (2,840 fixes) | 0 | 0 | 1,774 s | 1.65 GB |
+| sites `--count --probes 1` | (above) | exit 0 | | 1,641 s | 2.3 GB |
+| cli, main's klc against the branch's | 280 | 4, all expected: two paths of main's build, two `dump-ide` cases (new); the usage texts now equal (n2) | 0 | 64 s | 0.1 GB |
+
+Not rerun: roles, onoff, fmt, fmt-mut, md, doc, doctest, buildg, gen-board, nochange (neither their klc
+code nor their part of sh6.py changed but for `both`'s timeout check); cmp.py, dumps.sh, klkgates.sh (klc's
+change is lsp.rs's and lsp_log.rs's hidden fault paths and main's usage texts again: no build, IR, diagnostic
+or dump output moves).
+
+**The release suite:** the capture run had one unit failure, fmt_tests' `repository_formats_idempotently`
+("tests/fmt/5f31e2668444151e.kl has syntax errors"), and the suite's "klc fmt: every .kl file and guide fence
+is formatted" failed on tests/fmt's unformatted inputs: both since the import (7e4fb36), as SH6a's builder
+also found. Both now leave tests/fmt (the fmt tests' raw inputs) and tests/lsp/sites (errors on purpose)
+alone; tests/doc/md holds .md files, which neither check reads. Then `cargo test --release` whole: 406 unit tests and 16,130 suite cases, 0 failed.
+
+**Fakes now caught:** fake/mut-klk (16 kinds) 100 of 6,763 sessions differ, all it changed; fake/flood-klk
+67 of 68 live sessions differ in 11 s at 0.6 GB; fake/headers-klk and fake/stderr-klk 67 of 68 each; fake/
+rename-klk all 48 over-renames; a fake klc with one wrong record site, 23 of 23 ide jobs.
+
+**After the merge:** run `sh6.py sessions` once to regenerate ~/.cache/kl-sh6-corpus/sessions/gen (the gates
+above used ~/.cache/kl-sh6a0-tmp/sessions; the shared directory still holds the old sessions, without the
+whole-document code actions or the `name repo` line).
