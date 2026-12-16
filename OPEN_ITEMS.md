@@ -3461,13 +3461,13 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   around the nested call (a stack). klk keeps the right text; klk/tools/sh5-known.txt lists the
   difference. Probe ~/.cache/kl-sh5-corpus/probes/f1ff5bc792254d0b/z50.kl. Not fixed; for a KF
   stream.
-- **A struct holding itself, reached through an enum's tuple payload, overflows the stack in both
+- **A struct holding itself, reached through an enum's tuple payload, overflowed the stack in both
   compilers** (found by KF9's random struct graphs, 2026-12-16): `enum E3 { V1((S3, *E3)) }` and
-  `struct S3 { f0: S3 }` make klc's names collection (`no_view_in` → types.rs `owning_view_value` →
+  `struct S3 { f0: S3 }` made klc's names collection (`no_view_in` → types.rs `owning_view_value` →
   `owns`) recurse on S3 for ever before the containment check cuts it (`owns`' memo is filled only
-  after its walk), and klk segfaults alike. Old and new compilers both; 44 of 2,000 random graphs.
-  Fix: a cycle guard in `owns` (an in-progress mark), in both. Probes ~/.cache/kl-kf9-tmp/c2/ov1.kl,
-  ov7.kl (SELF_HOSTING_PLAN §61.2). Not fixed; for a KF stream.
+  after its walk), and klk segfaulted alike. **Fixed by KF9b** (SELF_HOSTING_PLAN §61.7): `owns`
+  marks the struct or enum it is working out and counts one met again as owning nothing, in both;
+  tests/fail/kf9b_owns_cycle_tuple.kl, kf9b_owns_cycle_array.kl.
 
 ### Fixed during self-hosting (KF1)
 
@@ -4160,7 +4160,9 @@ verdict is the same, only the text of a note changed.
   size/layout loop, in both compilers (4,000 nested structs 13 s → 0.03 s). C3: a match's coverage
   check without quadratic copies, in both, and klk's cover without needless expands and sorts (8,000
   arms 6.3 s → 0.21 s in klk, 2.6 s → 0.14 s in klc). klk's usage lists its commands. Output
-  unchanged; a new both-compilers stack overflow recorded (§1h, "For a later klc fix stream").
+  unchanged. KF9b: a stack overflow both compilers had (`owns` on a struct holding itself, before
+  the containment cut) fixed in both, and a klk-only division by zero in wide.kl's `mul_add` (a
+  size past 2^64 times a small count), both found by the random graphs.
 
 ## 2. Open: the language
 

@@ -8342,11 +8342,10 @@ Checks: 3,500 random struct/enum graphs (by-value, pointer, array, tuple, generi
 fields; ~/.cache/kl-kf9-tmp/c2/gen.py), old klc against new: 0 differences in exit, diagnostics or
 IR; new klk against new klc: 0. tests/fail/kf9_containment_order.kl pins the order and the cuts.
 
-**Found, not fixed (for a KF stream):** a struct holding itself, reached through an enum's tuple
-payload (`enum E3 { V1((S3, *E3)) } struct S3 { f0: S3 }`), overflows klc's stack (types.rs `owns`,
-from `owning_view_value` in names' collection, before the containment cut) and klk's alike: `owns`'
-memo is filled only after the walk. Old and new compilers both crash (44 of the 2,000 random graphs);
-probes ~/.cache/kl-kf9-tmp/c2/ov1.kl, ov7.kl. Recorded in OPEN_ITEMS.
+**Found, then fixed by KF9b (§61.7):** a struct holding itself, reached through an enum's tuple
+payload (`enum E3 { V1((S3, *E3)) } struct S3 { f0: S3 }`), overflowed klc's stack (types.rs `owns`,
+from `owning_view_value` in names' collection, before the containment cut) and klk's alike: 44 of
+the 2,000 random graphs, in old and new compilers.
 
 ### 61.3 C3: a `match` of many arms
 
@@ -8416,3 +8415,47 @@ old klc's diagnostics.
 | `stages.py test` | 52 the same, 0 differ (a first run under load timed out sh3e2_test_bare.kl's `spins`, whose loop takes ~1.6 s of its 2 s timeout, in klk's run; both executables are the same bytes) |
 | `sh5.py own --every 10` / `verdict --every 10` | exit 0 / exit 0 (diag equal 6,374, nothing pends) |
 | `sh5.py verdict`, whole corpus (under the lock) | 43,266 jobs: diag equal 60,947 (§60: 60,941, +6 the new fail test's), equal-accept 17,856, refused by both 25,407 (+1, the new test), nothing pends, 1 text-differ (z50, KNOWN); the only harness failure was the new test unlisted in sh5-ratchet.txt, now listed (`tests` 5,009 jobs) and the sample rerun clean |
+
+### 61.7 KF9b: `owns` on a struct holding itself; klk's multiply by 0 (2026-12-16)
+
+The coordinator's follow-up: fix the overflow §61.2 found, in both compilers, and run the board's
+fixed point with KF9's thread (new on the board's musl Linux).
+
+- **The overflow:** names' collection asks whether a type owns memory (`no_view_in` →
+  `owning_view_value` → `owns`) before the containment check has cut a struct that holds itself;
+  `owns` memoises a struct's answer only after walking its fields, so S3's walk asked S3 again for
+  ever. **The fix:** `owns` marks the struct or enum it is working out (types.rs `OWNS_BUSY`, popped
+  by a guard if a panic unwinds; types.kl `owns_busy`) and one met again owns nothing there. Only
+  programs the containment check refuses have such a cycle, so no accepted program changes. The
+  refusals are what they would have been: `enum E3 { V1((S3, *E3)) } struct S3 { f0: S3 }` gives
+  the view error on `E3.V1` and "struct `S3` contains itself", the same text in both compilers.
+- **klk only:** the random graphs then found klk panicking in wide.kl `mul_add` (divide by zero):
+  `mul_cap` passes the high half of a count, 0 below 2^32, and a size past 2^64 made `mul_add` test
+  `hi > MAX / m`. Guarded (`m != 0`); wide.kl's test covers it. klc's u128 sizes had no such case.
+- **Checks:** 8,500 random struct/enum graphs (§61.2's 3,500 and 5,000 new): klk against klc 0
+  crashes, 0 differences (exit, diagnostics, IR). Old klc against new on 3,000: the 37 where old klc
+  overflowed differ, nothing else. Tests: tests/fail/kf9b_owns_cycle_tuple.kl (the case above),
+  kf9b_owns_cycle_array.kl (through an array and a nested tuple), kf9b_size_past_2_64.kl (the
+  multiply), each with its exact diagnostics, listed in sh5-ratchet.txt (refused by both).
+- Main 6e81495 merged (§60.1 kept before this section).
+
+**Gates** (klk built from 76f38f6 + the merge by the branch's release klc; logs
+~/.cache/kl-kf9-tmp/gates-b/):
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical |
+| `cargo test` | unit tests 408 passed, 0 failed; tests/suite.rs 16,134 passed, 0 failed |
+| `fixedpoint.sh --quick --dumps` | holds; s2 peaks 112,360 / 109,840 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py fail` | 4,963 jobs, wrong 0; against the baseline (4 entries) 0 new, 0 no longer seen |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass; IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
+| `sh5.py verdict --every 10` | exit 0 (diag equal 6,382, nothing pends, no ratchet failure) |
+| the board's fixed point (`board-run.sh --spill`, mallocng) | holds: stage 3 identical at both targets (klausscpu-linux 7ef0145c…, x86_64-linux b86a3133…); wall 22 min 47 s / 22 min 45 s, user 1,203 / 1,202 s, klk-kc's peak RSS 85 / 86 MB |
+
+**The board's time.** Against §59's shm3 run (21 min 18 s / 21 min 20 s, user 1,121 / 1,122 s), the
+thread costs ~7% CPU on the board. musl locks its malloc once a process has a second thread
+(mallocng `MT` is `libc.need_locks`, set by `pthread_create`), so every allocation in stage 3 now
+takes a lock; glibc on the PC showed no change (klk/main.kl's `--emit-ll` 2.7–3.2 s, main's and the
+branch's alike). Not measured further. If it matters: run on the main stack, as SH4-3 did, where the
+hard stack limit allows 128 MB and no address space limit is set (klc's thread would be 256 MB there,
+so the height limit is 16,384 either way), and on a thread otherwise.
