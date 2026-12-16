@@ -1,0 +1,198 @@
+//! `klc doc` and `klc test --doc` (klc's src/doc.rs, SH6d): reference pages from the doc comments of
+//! a program and its modules, and the examples in them built and run. The pages' HTML is
+//! dochtml.kl's (doc_html.rs), the Markdown markdown.kl's (markdown.rs), and the built-ins' texts
+//! docb.kl's (doc_builtins.rs, generated).
+//!
+//! The program is parsed and its modules found, as klc's front end does (modules.kl, merge.kl);
+//! signatures are shown as written. Only three things ask the checker: an item's "Automatic"
+//! traits (types.kl `satisfies`), a trait's `dyn` note (dynobj.kl), and a function's closure notes
+//! (the call-only, result-only and view parameters, the store effect), from a program checked whole
+//! (`closure_notes`).
+//!
+//! Kl's shape (the same pages as klc's, byte for byte): a `Piece`'s class is a static str; a link's
+//! page is an index into `Set.pages`, -1 for the built-ins page; the lookup tables are `StrMap`s;
+//! u128 values (register offsets, device bases) are `Wide`s.
+use os;
+use diag.{Span};
+use wide.{Wide};
+use collections;
+use merge.{Modules};
+use symtab.{Syms};
+
+/// A doc comment: its Markdown, and the source line (1-based) of each of its lines.
+pub struct Doc {
+    text: String,
+    lines: [dyn]i64,
+}
+
+impl Doc {
+    pub fn new() -> Doc {
+        Doc { text: [], lines: [] }
+    }
+
+    pub fn push(var self, line: str, at: i64) {
+        if self.lines.len > 0 {
+            append(&self.text, "\n");
+        }
+        append(&self.text, line);
+        self.lines.push(at);
+    }
+}
+
+/// Where a link goes: a module's page (by index in `Set.pages`) or the built-ins page (`page` -1),
+/// and an anchor there.
+pub struct Link {
+    page: i64,
+    anchor: String,
+}
+
+/// A piece of a signature: its text, its colour class (markdown.kl's `tokens` classes, "" for none)
+/// and where it links.
+pub struct Piece {
+    text: String,
+    class: str,
+    link: Option<Link>,
+}
+
+pub enum Kind {
+    Const,
+    Var,
+    Struct,
+    Union,
+    Enum,
+    Fn,
+    Method,
+    Trait,
+}
+
+pub fn kind_word(k: Kind) -> str {
+    match k {
+        Kind.Const => "constant",
+        Kind.Var => "variable",
+        Kind.Struct => "struct",
+        Kind.Union => "union",
+        Kind.Enum => "enum",
+        Kind.Fn => "function",
+        Kind.Method => "method",
+        Kind.Trait => "trait",
+    }
+}
+
+/// A field, a variant, a trait's item, an `impl`, a derive.
+pub struct Member {
+    name: String,
+    id: String,
+    sig: [dyn]Piece,
+    doc: Doc,
+    line: i64,
+    /// The page whose source holds it, if not its item's (an `impl` in another module); -1 if its
+    /// item's.
+    at: i64,
+}
+
+/// A documented item.
+pub struct Item {
+    kind: Kind,
+    name: String,
+    /// Its name for doc tests and the search: `text.trim`, `text.Split.next`.
+    full: String,
+    id: String,
+    sig: [dyn]Piece,
+    doc: Doc,
+    line: i64,
+    public: bool,
+    /// Fields or variants.
+    members: [dyn]Member,
+    /// A type's methods and associated functions.
+    methods: [dyn]Item,
+    /// `unsafe`, `C function`, `exported to C`, `associated function`.
+    badges: [dyn]str,
+    /// A type's trait implementations: its `impl`s, in any module, and its derives.
+    impls: [dyn]Member,
+    /// A type's "Automatic" traits: the prelude's it has without an `impl`, as linked pieces.
+    auto: [dyn]Piece,
+}
+
+pub struct RegField {
+    name: String,
+    /// `3` or `7..4`.
+    bits: String,
+    ty: Option<String>,
+}
+
+pub struct Reg {
+    name: String,
+    id: String,
+    offset: Wide,
+    /// As declared: `RW u12`, `W u16, R u32`, `W`.
+    modes: String,
+    attrs: [dyn]String,
+    fields: [dyn]RegField,
+    /// The comment ending its line (lib/board.kl: the map's name).
+    note: Option<String>,
+    doc: Doc,
+}
+
+pub struct Irq {
+    name: String,
+    id: String,
+    source: Wide,
+    /// `Blit.status = 2`.
+    ack: Option<String>,
+}
+
+pub struct Device {
+    name: String,
+    id: String,
+    base: Wide,
+    doc: Doc,
+    line: i64,
+    regs: [dyn]Reg,
+    irqs: [dyn]Irq,
+    /// Its `// not generated: ...` lines (lib/board.kl).
+    skipped: [dyn]String,
+}
+
+/// One module's page.
+pub struct Page {
+    /// Its index in `Modules.list`.
+    m: i64,
+    name: String,
+    /// The page's file, `text.html`, and its source page's.
+    file: String,
+    src_file: String,
+    /// Its path as klc shows it: `lib/text.kl`, `shapes.kl`.
+    path: String,
+    builtin: bool,
+    /// The program's file (it has `fn main`).
+    program: bool,
+    intro: Doc,
+    items: [dyn]Item,
+    devices: [dyn]Device,
+    /// How many items were left out for not being `pub`.
+    hidden: i64,
+    text: String,
+}
+
+/// Everything documented.
+pub struct Set {
+    /// The program's directory as klc shows paths (`dir/`), or "" (the fragment's source links are
+    /// relative to it).
+    base_dir: String,
+    pages: [dyn]Page,
+    /// `--lib`: klc's libraries.
+    lib: bool,
+    private: bool,
+    /// What each name (an item's, a type's member's `TYPE::name`) links to.
+    targets: collections.StrMap<Link>,
+    mods: Modules,
+    sy: Syms,
+}
+
+impl Set {
+    /// What a code span in module `m`'s doc comments names (`m` -1: the built-ins page's): an item,
+    /// a type's member, a module's item, a built-in. (doc.rs `resolve`; written in SH6d.)
+    pub fn resolve(self, m: i64, text: str) -> Option<Link> {
+        None
+    }
+}
