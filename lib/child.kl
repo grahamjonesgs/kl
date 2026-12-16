@@ -56,16 +56,20 @@ let EAGAIN: i64 = 11;
 let EINVAL: i64 = 22;
 let EPIPE: i64 = 32;
 
-/// `poll`'s events: data to read (or the end of the stream), room to write, an error, the other
-/// end hung up, an invalid descriptor.
+/// `poll`'s event: data to read (or the end of the stream).
 pub let POLLIN: i16 = 1;
+/// `poll`'s event: room to write.
 pub let POLLOUT: i16 = 4;
+/// `poll`'s event: an error on the descriptor.
 pub let POLLERR: i16 = 8;
+/// `poll`'s event: the other end hung up.
 pub let POLLHUP: i16 = 16;
+/// `poll`'s event: an invalid descriptor.
 pub let POLLNVAL: i16 = 32;
 
-/// `SIGTERM` and `SIGKILL`, for `kill`.
+/// The signal `kill` sends to ask a process to end.
 pub let SIGTERM: i64 = 15;
+/// The signal `kill` sends to end a process at once.
 pub let SIGKILL: i64 = 9;
 
 fn has_nul(s: str) -> bool {
