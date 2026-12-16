@@ -8,7 +8,8 @@
 //! prints:
 //! - `index`: the whole `Index`, every struct destructured (R5): the tables
 //!   by id (dump-hir's raw printer: types by id), then each list in recorded
-//!   order, each record with the site klc made it at (`@FILE:LINE`), then
+//!   order (`held` by its function's span: klc's order there is a hash
+//!   map's), each record with the site klc made it at (`@FILE:LINE`), then
 //!   the calls that set or edit records (`call KIND ARGS uses U locals L
 //!   @SITE`), in call order;
 //! - the diagnostics as `klc dump-ast` prints them, their `sites`, and
@@ -146,7 +147,12 @@ fn index_lines(o: &mut String, ix: &Index) {
     for (p, why) in vv {
         let _ = writeln!(o, "view-verdict P{p} {}", why.as_ref().map_or("-".to_string(), |w| escaped(w)));
     }
-    for (i, (s, t)) in held.iter().enumerate() {
+    // (By the function's span, stably: `held_results` walks the classes
+    // and xpart in their maps' order, which hash iteration decides; a
+    // function's lines keep their order, which the hover shows, lsp.rs.)
+    let mut hs: Vec<(usize, &(crate::diag::Span, String))> = held.iter().enumerate().collect();
+    hs.sort_by_key(|(_, (s, _))| (s.lo, s.hi));
+    for (i, (s, t)) in hs {
         let _ = writeln!(o, "held {} {} {}", span(*s), at(s_held.get(i)), escaped(t));
     }
     for (what, args, u, l, s) in calls {
