@@ -4163,6 +4163,11 @@ verdict is the same, only the text of a note changed.
   unchanged. KF9b: a stack overflow both compilers had (`owns` on a struct holding itself, before
   the containment cut) fixed in both, and a klk-only division by zero in wide.kl's `mul_add` (a
   size past 2^64 times a small count), both found by the random graphs.
+  KF9c: klk compiles (build, test, check) on the main stack where the hard stack limit allows
+  128 MB and no address space limit is set, on klc's thread otherwise, with the same height limit
+  and output (the dumps keep the thread). KF9d: C2's pass-long layout memo was cleared slot by slot
+  at every outermost layout (+9% instructions on klk's self-compile, most of §61.7's board +7%);
+  now 1.3% under main's klk (SELF_HOSTING_PLAN §61.8).
 
 ## 2. Open: the language
 

@@ -8459,3 +8459,59 @@ takes a lock; glibc on the PC showed no change (klk/main.kl's `--emit-ll` 2.7–
 branch's alike). Not measured further. If it matters: run on the main stack, as SH4-3 did, where the
 hard stack limit allows 128 MB and no address space limit is set (klc's thread would be 256 MB there,
 so the height limit is 16,384 either way), and on a thread otherwise.
+
+### 61.8 KF9c, KF9d: the main stack where it will do; the layout memo's clears (2026-12-16)
+
+The coordinator: run on the main stack where the hard stack limit allows 128 MB and no address space
+limit is set, on the thread otherwise, with the same height limit and output either way; then the
+board's fixed point again.
+
+- **KF9c (stacklimit.kl `main_will_do`, main.kl):** `klk build`, `test` and `check` stay on the main
+  thread when RLIMIT_AS is unlimited and the hard RLIMIT_STACK is at least 128 MB; the soft limit is
+  raised to 128 MB (SH4-3's `raise`) and the height limit is `height_for(STACK)`, 16,384, the one
+  klc's 256 MB thread has there. Otherwise klc's thread, as in KF9. **The dumps keep the thread:**
+  on the main path `dump-ast` of a 16,384-link chain (stage-edge chain16384.kl, edge.py's
+  chain_call_16384.kl) died of SIGSEGV at 128 MB where klc's thread prints it; the compile passes
+  fit (every stage-edge deep input and edge.py's 16,384 chains, cm8000 and cm12000: klk on the main
+  path against klc, exit, stderr and IR or dump the same).
+- **Tests:** stages.py `kf9_limits` builds 16,384 and 16,385 terms on each path: main (soft 8 MB,
+  hard unlimited, no address space limit; left out, with a note, under a hard address space limit),
+  thread (a hard 8 MB stack limit; the stages' 4 GB address space). Exit, stderr and IR are the same
+  on each path and klc's; with strace the path is checked (a `CLONE_THREAD` clone or none).
+  board-stage3.sh reports klk-kc's threads at most (`klk_threads`).
+- **What the board's time was:** KF9c's board run took the main path (`klk_threads 1`) and its CPU
+  fell only 2.5% (user 1,203 → 1,173 s): musl's malloc lock was not most of §61.7's +7%. Counting
+  instructions on the PC (klk/main.kl `--emit-ll`, klausscpu-linux; `perf stat`): main's klk 34.68 G;
+  after C1 34.93 G; after C2 38.05 G (+9%); KF9b's head 37.97 G; KF9c 37.73 G. C2 keeps the layout
+  memo through each pass (`memo_enter` around names' size checks, mono's and the lowering's layouts),
+  so its tables grow to every struct's entry, and an outermost layout clears them at its end, empty
+  or not, slot by slot (`Index.clear`, 9.9% of the instructions). **KF9d (types.kl `memo_clear`):**
+  an empty table is left alone, one past 256 entries replaced. 34.24 G, 1.3% under main's klk; IR
+  identical. Peak +1.6 MB on the PC (`/usr/bin/time`, 110.9 → 112.5 MB; fixedpoint's s2 peaks
+  112,256 / 114,028 KiB ≤ 120,832). klc's tables clear by a memset; its count is unchanged
+  (38.06 G). (Swapping in a table kept for the scope instead kept the peak but added two fields and
+  four call sites for 1.6 MB; not taken.)
+
+| board stage 3 (`board-run.sh --spill`) | klausscpu-linux | x86_64-linux |
+|---|---|---|
+| §59 (shm3, main) | 21 min 18 s, user 1,121 s | 21 min 20 s, user 1,122 s |
+| §61.7 (KF9b, thread) | 22 min 47 s, user 1,203 s | 22 min 45 s, user 1,202 s |
+| KF9c (main stack) | 22 min 57 s, user 1,173 s | 22 min 53 s, user 1,171 s |
+| KF9d (main stack) | 22 min 4 s, user 1,128 s | 22 min 3 s, user 1,128 s |
+
+KF9c and KF9d hold: stage 3 identical at both targets, `klk_threads 1` (the main-stack path).
+KF9d's CPU is back to §59's (user +0.6%); its wall time is 45 s over §59's, outside the CPU (system
+time 35 s, major faults ~1,300, klk-kc's swap ~24 MB); not measured further. (A first KF9d board
+run was void: I edited types.kl while board-run.sh packed the sources, so the board built a mix of
+sources the PC's stage 2 hadn't; the board's digests were exactly the PC's klk on that pack.)
+Logs ~/.cache/kl-kf9-tmp/board-c-1927/, board-d2-2109/.
+
+**Gates** (klk built from 51ae59a by the branch's release klc; logs ~/.cache/kl-kf9-tmp/gates-c/,
+gates-d/):
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical (KF9c and KF9d) |
+| `cargo test` (at KF9c; KF9d changes klk alone, which the suite doesn't build) | unit tests 408 passed; tests/suite.rs 16,133 passed, 1 failed: `gtraits: many generic functions bounded by an associated type` took 21.0 s at a machine load of ~40 (a 20 s bound); alone it passed |
+| `fixedpoint.sh --quick --dumps` | holds (KF9c and KF9d); KF9d's s2 peaks 112,256 / 114,028 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass, both paths (KF9c and KF9d); IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
