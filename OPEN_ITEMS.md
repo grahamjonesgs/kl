@@ -3461,6 +3461,13 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   around the nested call (a stack). klk keeps the right text; klk/tools/sh5-known.txt lists the
   difference. Probe ~/.cache/kl-sh5-corpus/probes/f1ff5bc792254d0b/z50.kl. Not fixed; for a KF
   stream.
+- **A struct holding itself, reached through an enum's tuple payload, overflows the stack in both
+  compilers** (found by KF9's random struct graphs, 2026-12-16): `enum E3 { V1((S3, *E3)) }` and
+  `struct S3 { f0: S3 }` make klc's names collection (`no_view_in` → types.rs `owning_view_value` →
+  `owns`) recurse on S3 for ever before the containment check cuts it (`owns`' memo is filled only
+  after its walk), and klk segfaults alike. Old and new compilers both; 44 of 2,000 random graphs.
+  Fix: a cycle guard in `owns` (an in-progress mark), in both. Probes ~/.cache/kl-kf9-tmp/c2/ov1.kl,
+  ov7.kl (SELF_HOSTING_PLAN §61.2). Not fixed; for a KF stream.
 
 ### Fixed during self-hosting (KF1)
 
@@ -4146,6 +4153,14 @@ verdict is the same, only the text of a note changed.
   the first time; 50 tests/fail/sh5m_*.kl.
 
 - **SHM3 merged (2026-12-16; SELF_HOSTING_PLAN §59).** Board self-compile speed, quick wins only (Graham: the board self-compile is a one-off proof; normal work cross-compiles). Finding: the board's stage 3 is CPU-bound (user ~92% of wall; drops ~52%, lower ~27%); the old "swap peak" counted the system's swap cache. Changes, all byte-identical: `Bd` caches `lt2x_now` and a sticky `any_vs`; hir walks share scratch stacks; in-place `s_add_all` (precondition: both sorted, documented) at 28 union sites; `Bd.lv` in-place pool reads at 33 loans sites; lower.kl prescan reads each spill run once (falls back to the read-back if a run doesn't end in `\n`); board-stage3.sh reports klk-kc's own swap/CPU/major faults; opt-in `board-run.sh --oldmalloc`. Board stage 3: 23m04s → 21m18s (default) / 20m20s (`--oldmalloc`) per target; digests identical. Opus review: 0 blocker / 0 major, 1 minor + 4 nits, fixed in 5303dd2 except the untested `same_heads` fallback (recorded). Closed; no further board speed work planned.
+
+- **KF9 built (2026-12-16, branch kf9; SELF_HOSTING_PLAN §61).** The Fable review's C1–C3 and
+  usage finding. C1: klk runs on a thread with klc's stack and height limit (no SIGSEGV under a hard
+  8 MB stack; 16,384 terms as klc). C2: containment by components and one layout per struct in each
+  size/layout loop, in both compilers (4,000 nested structs 13 s → 0.03 s). C3: a match's coverage
+  check without quadratic copies, in both, and klk's cover without needless expands and sorts (8,000
+  arms 6.3 s → 0.21 s in klk, 2.6 s → 0.14 s in klc). klk's usage lists its commands. Output
+  unchanged; a new both-compilers stack overflow recorded (§1h, "For a later klc fix stream").
 
 ## 2. Open: the language
 
