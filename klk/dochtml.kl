@@ -1,0 +1,1137 @@
+//! `klc doc`'s HTML (klc's src/doc_html.rs, milestone G; SH6d): a site of pages (an index, a page per
+//! module, the built-ins, each module's source), or one fragment for the guide's appendix.
+//!
+//! Every page is self-contained: its style sheet, script and the logo (a data URL) are in it. The
+//! constant texts (PAGE, SCRIPT, BASE_CSS, DOC_CSS) are dochtml_data.kl's, the logo's base64
+//! docb.kl's (both generated, klk/tools/gen_docb.py).
+//!
+//! Kl's shape: Rust's `R` (the set, the fragment flag, the source URL) is passed as `set` and `c`
+//! (a `Ctx`), since a struct can't hold the view of the set; `Option<usize>` pages and modules are
+//! -1 for None (as in doc.kl); `site` and `fragment` take the text of lib/prelude.kl, which klc
+//! embeds (docb's `prelude_trait` reads it).
+use diag.{contains};
+use wide.{Wide};
+use wide;
+use markdown;
+use doc;
+use doc.{Doc, Item, Kind, Link, Member, Page, Piece, Set, Device};
+use docb;
+use dochtml_data;
+use markdown.{escape};
+use text;
+
+/// One file of the site.
+pub struct SiteFile {
+    name: String,
+    html: String,
+}
+
+/// What a rendering needs besides the set: fragment or site, and the fragment's source URL.
+struct Ctx {
+    /// One fragment (anchors prefixed, links within it) rather than a site.
+    frag: bool,
+    has_url: bool,
+    source_url: String,
+}
+
+/// Where something is rendered: links within a page are `#anchor`.
+enum Here {
+    Page(i64),
+    Builtins,
+    Index,
+}
+
+let V_TYPES: [5]str = ["Iter", "IterMut", "Bytes", "Copied", "Cloned"];
+
+fn hex_digit(d: u64, upper: bool) -> u8 {
+    if d < 10 {
+        '0' + d as u8
+    } else if upper {
+        'A' + (d - 10) as u8
+    } else {
+        'a' + (d - 10) as u8
+    }
+}
+
+/// `v` in hex, upper case, at least `min` digits (Rust's `{:0min$X}`).
+fn hex_u64(out: *String, v: u64, min: i64) {
+    var digits: [16]u8 = [0; 16];
+    var n = 0;
+    var x = v;
+    while x != 0 {
+        digits[n] = hex_digit(x & 15, true);
+        x = x >> 4;
+        n += 1;
+    }
+    var pad = min - n;
+    while pad > 0 {
+        append(out, "0");
+        pad -= 1;
+    }
+    while n > 0 {
+        n -= 1;
+        push_ch(out, digits[n]);
+    }
+}
+
+fn push_ch(out: *String, c: u8) {
+    diag.push_byte(out, c);
+}
+
+/// A u128 in hex, upper case, at least `min` digits.
+fn hex_wide(out: *String, v: Wide, min: i64) {
+    if v.hi != 0 {
+        hex_u64(out, v.hi, 1);
+        hex_u64(out, v.lo, 16);
+    } else {
+        hex_u64(out, v.lo, min);
+    }
+}
+
+/// A JavaScript string literal, safe inside a `<script>`.
+fn js_str(out: *String, s: str) {
+    append(out, "\"");
+    var i = 0;
+    while i < s.len {
+        let c = s[i];
+        if c == '"' {
+            append(out, "\\\"");
+        } else if c == '\\' {
+            append(out, "\\\\");
+        } else if c == '<' {
+            append(out, "\\u003c");
+        } else if c == '>' {
+            append(out, "\\u003e");
+        } else if c == '&' {
+            append(out, "\\u0026");
+        } else if c == 0xe2 && i + 2 < s.len && s[i + 1] == 0x80 && s[i + 2] == 0xa8 {
+            append(out, "\\u2028");
+            i += 2;
+        } else if c == 0xe2 && i + 2 < s.len && s[i + 1] == 0x80 && s[i + 2] == 0xa9 {
+            append(out, "\\u2029");
+            i += 2;
+        } else if c < 0x20 {
+            append(out, "\\u00");
+            push_ch(out, hex_digit((c >> 4) as u64, false));
+            push_ch(out, hex_digit((c & 15) as u64, false));
+        } else {
+            push_ch(out, c);
+        }
+        i += 1;
+    }
+    append(out, "\"");
+}
+
+fn js(s: str) -> String {
+    var o: String = [];
+    js_str(&o, s);
+    o
+}
+
+/// An address as the board's documents write it: `0xF003_0020`.
+fn addr(v: Wide) -> String {
+    var o: String = [];
+    if v.hi == 0 && v.lo <= 0xFFFF_FFFF {
+        append(&o, "0x");
+        hex_u64(&o, v.lo >> 16, 4);
+        append(&o, "_");
+        hex_u64(&o, v.lo & 0xFFFF, 4);
+    } else {
+        append(&o, "0x");
+        hex_wide(&o, v, 1);
+    }
+    o
+}
+
+fn trim_end_matches(s: str, suffix: str) -> String {
+    var n = s.len;
+    while n >= suffix.len && suffix.len > 0 && s[n - suffix.len..n] == suffix {
+        n -= suffix.len;
+    }
+    format(s[..n])
+}
+
+/// Is `s` empty after Rust's `trim()` (the white space an ASCII doc comment can hold)?
+fn blank(s: str) -> bool {
+    for c in s {
+        if !(c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0b || c == 0x0c) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_fn_like(k: Kind) -> bool {
+    match k {
+        Kind.Fn | Kind.Method => true,
+        _ => false,
+    }
+}
+
+fn kind_is(a: Kind, b: Kind) -> bool {
+    kind_num(a) == kind_num(b)
+}
+
+fn kind_num(k: Kind) -> i64 {
+    match k {
+        Kind.Const => 0,
+        Kind.Var => 1,
+        Kind.Struct => 2,
+        Kind.Union => 3,
+        Kind.Enum => 4,
+        Kind.Fn => 5,
+        Kind.Method => 6,
+        Kind.Trait => 7,
+    }
+}
+
+fn page_key(set: *const Set, page: i64) -> String {
+    if page < 0 {
+        return format("builtins");
+    }
+    trim_end_matches(set.pages[page].file[..], ".html")
+}
+
+/// The `id` of anchor `a` of a page.
+fn id_of(set: *const Set, c: *const Ctx, page: i64, a: str) -> String {
+    if c.frag {
+        format("kldoc-", page_key(set, page), "-", a)
+    } else {
+        format(a)
+    }
+}
+
+fn href(set: *const Set, c: *const Ctx, here: Here, l: *const Link) -> String {
+    if c.frag {
+        return format("#", id_of(set, c, l.page, l.anchor[..]));
+    }
+    let same = match here {
+        Here.Page(p) => l.page >= 0 && p == l.page,
+        Here.Builtins => l.page < 0,
+        Here.Index => false,
+    };
+    if same {
+        return format("#", l.anchor);
+    }
+    if l.page < 0 {
+        return format("builtins.html#", l.anchor);
+    }
+    format(set.pages[l.page].file, "#", l.anchor)
+}
+
+fn sig(set: *const Set, c: *const Ctx, here: Here, ps: *const [dyn]Piece) -> String {
+    var out: String = [];
+    for i in 0..ps.len {
+        let p = &ps[i];
+        let t = escape(p.text[..]);
+        var inner: String = [];
+        if p.class.len == 0 {
+            inner = t;
+        } else {
+            inner = format("<span class=\"tok-", p.class, "\">", t, "</span>");
+        }
+        match p.link {
+            Some(l) => {
+                append(&out, "<a href=\"", escape(href(set, c, here, l)[..]), "\">", inner, "</a>");
+            }
+            None => append(&out, inner),
+        }
+    }
+    out
+}
+
+/// A doc comment as HTML; `h1` the level of its `#` headings. `module` -1: none.
+fn md(set: *const Set, c: *const Ctx, here: Here, module: i64, body: str, h1: i64) -> String {
+    let link = |t: str| -> Option<String> {
+        match set.resolve(module, t) {
+            Some(l) => Some(href(set, c, here, &l)),
+            None => None,
+        }
+    };
+    markdown.to_html(body, &link, h1)
+}
+
+/// The href of the source of `line` of page `p`, if there is one.
+fn src_href(set: *const Set, c: *const Ctx, p: i64, line: i64) -> Option<String> {
+    let page = &set.pages[p];
+    if c.frag {
+        // A library's path is lib/NAME.kl; a program's file, relative to the program's directory,
+        // or none if it is outside it.
+        var rel: str = "";
+        if page.builtin {
+            rel = page.path[..];
+        } else if diag.starts_with(page.path[..], set.base_dir[..]) {
+            rel = page.path[set.base_dir.len..];
+        } else {
+            return None;
+        }
+        if !c.has_url {
+            return None;
+        }
+        if rel.len > 0 && rel[0] == '/' {
+            return None;
+        }
+        var k = 0;
+        while k <= rel.len {
+            var e = k;
+            while e < rel.len && rel[e] != '/' {
+                e += 1;
+            }
+            if rel[k..e] == ".." {
+                return None;
+            }
+            k = e + 1;
+        }
+        return Some(format(c.source_url, rel, "#L", line));
+    }
+    Some(format(page.src_file, "#L", line))
+}
+
+fn src_link(set: *const Set, c: *const Ctx, p: i64, line: i64) -> String {
+    match src_href(set, c, p, line) {
+        Some(h) => format("<a class=\"src\" href=\"", escape(h[..]), "\" title=\"", escape(set.pages[p].path[..]), ", line ", line, "\">source</a>"),
+        None => [],
+    }
+}
+
+fn here_of(c: *const Ctx, p: i64) -> Here {
+    if c.frag { Here.Index } else { Here.Page(p) }
+}
+
+fn doc_div(set: *const Set, c: *const Ctx, here: Here, m: i64, d: *const Doc, h1: i64) -> String {
+    if blank(d.text[..]) {
+        return format("<div class=\"doc nodoc\"><p>No documentation.</p></div>\n");
+    }
+    format("<div class=\"doc\">\n", md(set, c, here, m, d.text[..], h1), "</div>\n")
+}
+
+/// A `<dt>` of a member list.
+fn member_dt(out: *String, set: *const Set, c: *const Ctx, here: Here, p: i64, mb: *const Member) {
+    let mid = id_of(set, c, p, mb.id[..]);
+    let at = if mb.at >= 0 { mb.at } else { p };
+    append(out, "<dt id=\"", escape(mid[..]), "\"><a class=\"anchor\" href=\"#", escape(mid[..]), "\">#</a><code>", sig(set, c, here, &mb.sig), "</code>", src_link(set, c, at, mb.line), "</dt>\n");
+}
+
+fn has_method_const(it: *const Item) -> bool {
+    for i in 0..it.methods.len {
+        if kind_is(it.methods[i].kind, Kind.Const) {
+            return true;
+        }
+    }
+    false
+}
+
+/// One item: its heading, signature, doc, members and methods. `h`: the heading level.
+fn item(set: *const Set, c: *const Ctx, p: i64, it: *const Item, h: i64) -> String {
+    let here = here_of(c, p);
+    let m = set.pages[p].m;
+    let id = id_of(set, c, p, it.id[..]);
+    var out: String = [];
+    append(&out, "<section class=\"item\" id=\"", escape(id[..]), "\">\n<div class=\"item-head\"><span class=\"kind\">", doc.kind_word(it.kind), "</span>");
+    append(&out, "<h", h, "><a href=\"#", escape(id[..]), "\">", escape(it.name[..]), "</a></h", h, ">");
+    for i in 0..it.badges.len {
+        append(&out, "<span class=\"badge\">", it.badges[i], "</span>");
+    }
+    if !it.public {
+        append(&out, "<span class=\"badge private\">private</span>");
+    }
+    append(&out, src_link(set, c, p, it.line));
+    append(&out, "</div>\n");
+    append(&out, "<pre class=\"sig\"><code>", sig(set, c, here, &it.sig), "</code></pre>\n");
+    append(&out, doc_div(set, c, here, m, &it.doc, h + 1));
+    // A function's view parameters (milestone V-a), apart; and its store effect (milestone LT1+,
+    // T4: a line of its own).
+    let fnlike = is_fn_like(it.kind);
+    var views: [dyn]i64 = [];
+    var stores: [dyn]i64 = [];
+    var members: [dyn]i64 = [];
+    for i in 0..it.members.len {
+        let id2 = it.members[i].id[..];
+        if fnlike && contains(id2, ".view.") {
+            views.push(i);
+        } else if fnlike && text.ends_with(id2, ".stores") {
+            stores.push(i);
+        } else {
+            members.push(i);
+        }
+    }
+    for k in 0..stores.len {
+        let mb = &it.members[stores[k]];
+        let mid = id_of(set, c, p, mb.id[..]);
+        append(&out, "<p class=\"members-head\" id=\"", escape(mid[..]), "\">Stores</p>\n<p>", sig(set, c, here, &mb.sig), "</p>\n");
+    }
+    if members.len > 0 {
+        var what = "Fields";
+        match it.kind {
+            Kind.Enum => what = "Variants",
+            Kind.Trait => what = "Methods and implementations",
+            // A function's closure parameters (milestone J).
+            Kind.Fn | Kind.Method => what = "Closure parameters",
+            _ => {}
+        }
+        append(&out, "<p class=\"members-head\">", what, "</p>\n<dl class=\"members\">\n");
+        for k in 0..members.len {
+            let mb = &it.members[members[k]];
+            member_dt(&out, set, c, here, p, mb);
+            if !blank(mb.doc.text[..]) {
+                append(&out, "<dd>", md(set, c, here, m, mb.doc.text[..], h + 1), "</dd>\n");
+            }
+        }
+        append(&out, "</dl>\n");
+    }
+    if views.len > 0 {
+        append(&out, "<p class=\"members-head\">View parameters</p>\n<dl class=\"members\">\n");
+        for k in 0..views.len {
+            member_dt(&out, set, c, here, p, &it.members[views[k]]);
+        }
+        append(&out, "</dl>\n");
+    }
+    // A type's `impl`s and derives (milestone W's review, T12).
+    if it.impls.len > 0 {
+        append(&out, "<p class=\"members-head\">Trait implementations</p>\n<dl class=\"members\">\n");
+        for k in 0..it.impls.len {
+            member_dt(&out, set, c, here, p, &it.impls[k]);
+        }
+        append(&out, "</dl>\n");
+    }
+    // What it has without an `impl` (milestone X).
+    if it.auto.len > 0 {
+        append(&out, "<p class=\"members-head\">Automatic</p>\n<p class=\"automatic\"><code>", sig(set, c, here, &it.auto), "</code></p>\n");
+    }
+    if it.methods.len > 0 {
+        // (Inherent constants first, milestone I.)
+        let what = if has_method_const(it) { "Constants, methods and associated functions" } else { "Methods and associated functions" };
+        append(&out, "<p class=\"members-head\">", what, "</p>\n<div class=\"methods\">\n");
+        let hh = if h + 1 < 6 { h + 1 } else { 6 };
+        for k in 0..it.methods.len {
+            append(&out, item(set, c, p, &it.methods[k], hh));
+        }
+        append(&out, "</div>\n");
+    }
+    append(&out, "</section>\n");
+    out
+}
+
+struct GroupDef {
+    kind: Kind,
+    id: str,
+    title: str,
+}
+
+let GROUP_DEFS: [7]GroupDef = [
+    GroupDef { kind: Kind.Const, id: "section.constants", title: "Constants" },
+    GroupDef { kind: Kind.Var, id: "section.variables", title: "Variables" },
+    GroupDef { kind: Kind.Struct, id: "section.structs", title: "Structs" },
+    GroupDef { kind: Kind.Union, id: "section.unions", title: "Unions" },
+    GroupDef { kind: Kind.Enum, id: "section.enums", title: "Enums" },
+    GroupDef { kind: Kind.Trait, id: "section.traits", title: "Traits" },
+    GroupDef { kind: Kind.Fn, id: "section.functions", title: "Functions" },
+];
+
+fn group_has(page: *const Page, g: i64) -> bool {
+    for i in 0..page.items.len {
+        if kind_is(page.items[i].kind, GROUP_DEFS[g].kind) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A module page's content. `h`: its title's level.
+fn module_body(set: *const Set, c: *const Ctx, p: i64, h: i64) -> String {
+    let page = &set.pages[p];
+    let here = here_of(c, p);
+    var out: String = [];
+    var what = "module";
+    if page.program {
+        what = "program";
+    } else if page.builtin {
+        what = "built-in library";
+    }
+    append(&out, "<p class=\"eyebrow\">", what, " · <code>", escape(page.path[..]), "</code>");
+    if let Some(hr) = src_href(set, c, p, 1) {
+        append(&out, " · <a href=\"", escape(hr[..]), "\">source</a>");
+    }
+    append(&out, "</p>\n");
+    let title = if page.program { escape(page.name[..]) } else { format("<code>use ", escape(page.name[..]), ";</code>") };
+    append(&out, "<h", h, " class=\"title\">", title, "</h", h, ">\n");
+    if !blank(page.intro.text[..]) {
+        append(&out, "<div class=\"doc intro\">\n", md(set, c, here, page.m, page.intro.text[..], h + 1), "</div>\n");
+    }
+    if page.hidden > 0 && !set.private && !page.builtin {
+        let s = if page.hidden == 1 { "item that isn't" } else { "items that aren't" };
+        append(&out, "<p class=\"note\">", page.hidden, " ", s, " <code>pub</code> left out (<code>klc doc --private</code> shows them).</p>\n");
+    }
+    for g in 0..GROUP_DEFS.len {
+        if !group_has(page, g) {
+            continue;
+        }
+        append(&out, "<h", h + 1, " class=\"group\" id=\"", escape(id_of(set, c, p, GROUP_DEFS[g].id)[..]), "\">", GROUP_DEFS[g].title, "</h", h + 1, ">\n");
+        for i in 0..page.items.len {
+            if kind_is(page.items[i].kind, GROUP_DEFS[g].kind) {
+                append(&out, item(set, c, p, &page.items[i], h + 2));
+            }
+        }
+    }
+    if page.devices.len > 0 {
+        append(&out, devices(set, c, p, h + 1));
+    }
+    out
+}
+
+struct Legend {
+    attr: str,
+    what: str,
+}
+
+let LEGEND: [5]Legend = [
+    Legend { attr: "linux", what: "the klausscpu-mmio driver allows it, so programs on the board's Linux (klausscpu-linux) may use it; bare-metal programs may use every register" },
+    Legend { attr: "waitable", what: "the driver can wait for it to change in the kernel (`wait change` under Linux)" },
+    Legend { attr: "consuming", what: "a read has a side effect (it pops a FIFO), so klc reads it once per use" },
+    Legend { attr: "trigger", what: "any write acts and the value is ignored: write it with `.trigger()`" },
+    Legend { attr: "shadowed", what: "klc keeps a copy of the value written, so writing a field doesn't read the register" },
+];
+
+fn reg_has(r: *const doc.Reg, a: str) -> bool {
+    for i in 0..r.attrs.len {
+        if r.attrs[i] == a {
+            return true;
+        }
+    }
+    false
+}
+
+/// A page's devices: a summary, what the attributes mean, then each device's registers.
+fn devices(set: *const Set, c: *const Ctx, p: i64, h: i64) -> String {
+    let page = &set.pages[p];
+    let here = here_of(c, p);
+    var out: String = [];
+    append(&out, "<h", h, " class=\"group\" id=\"", escape(id_of(set, c, p, "section.devices")[..]), "\">Devices</h", h, ">\n");
+    append(&out, "<p>Devices are global: a program that uses this module writes <code>Dev.reg</code> and <code>Dev.reg.field</code> in any module. A register is 64 bits wide in the map; its value type is the declared width.</p>\n");
+    if page.devices.len > 1 {
+        append(&out, "<div class=\"tablewrap\"><table class=\"regs\"><thead><tr><th>Device</th><th>Base</th><th>Registers</th><th>For Linux programs</th><th>Interrupts</th></tr></thead><tbody>\n");
+        for k in 0..page.devices.len {
+            let d = &page.devices[k];
+            var linux = 0;
+            for i in 0..d.regs.len {
+                if reg_has(&d.regs[i], "linux") {
+                    linux += 1;
+                }
+            }
+            var irqs: String = [];
+            for i in 0..d.irqs.len {
+                if i > 0 {
+                    append(&irqs, ", ");
+                }
+                append(&irqs, "<code>", escape(d.irqs[i].name[..]), "</code>");
+            }
+            var lx: String = [];
+            if linux == d.regs.len {
+                lx = format("all");
+            } else if linux == 0 {
+                lx = format("none");
+            } else {
+                lx = format(linux, " of ", d.regs.len);
+            }
+            append(&out, "<tr><td><a href=\"#", escape(id_of(set, c, p, d.id[..])[..]), "\"><code>", escape(d.name[..]), "</code></a></td><td><code>", addr(d.base), "</code></td><td>", d.regs.len, "</td><td>", lx, "</td><td>", irqs, "</td></tr>\n");
+        }
+        append(&out, "</tbody></table></div>\n");
+    }
+    append(&out, "<p class=\"legend\"><strong>Access</strong>: <code>R</code> read only, <code>W</code> write only, <code>RW</code> both, with the value's width (<code>W u16, R u32</code> when writes and reads differ).");
+    for g in 0..LEGEND.len {
+        var used = false;
+        for k in 0..page.devices.len {
+            for i in 0..page.devices[k].regs.len {
+                if reg_has(&page.devices[k].regs[i], LEGEND[g].attr) {
+                    used = true;
+                }
+            }
+        }
+        if used {
+            let none = |t: str| -> Option<String> { None };
+            append(&out, " <strong><code>", LEGEND[g].attr, "</code></strong>: ", markdown.inline(LEGEND[g].what, &none), ".");
+        }
+    }
+    append(&out, "</p>\n");
+    let note_head = if page.builtin && page.name[..] == "board" { "In the map" } else { "Comment" };
+    for k in 0..page.devices.len {
+        append(&out, device(set, c, p, &page.devices[k], here, h + 1, note_head));
+    }
+    out
+}
+
+fn device(set: *const Set, c: *const Ctx, p: i64, d: *const Device, here: Here, h: i64, note_head: str) -> String {
+    let m = set.pages[p].m;
+    let id = id_of(set, c, p, d.id[..]);
+    var out: String = [];
+    append(&out, "<section class=\"item device\" id=\"", escape(id[..]), "\">\n<div class=\"item-head\"><span class=\"kind\">device</span>");
+    append(&out, "<h", h, "><a href=\"#", escape(id[..]), "\">", escape(d.name[..]), "</a></h", h, "><span class=\"addr\">at <code>", addr(d.base), "</code></span>", src_link(set, c, p, d.line), "</div>\n");
+    if !blank(d.doc.text[..]) {
+        append(&out, "<div class=\"doc\">\n", md(set, c, here, m, d.doc.text[..], h + 1), "</div>\n");
+    }
+    if d.regs.len > 0 {
+        var notes = false;
+        for i in 0..d.regs.len {
+            if d.regs[i].note.is_some() {
+                notes = true;
+            }
+        }
+        append(&out, "<div class=\"tablewrap\"><table class=\"regs\"><thead><tr><th>Register</th><th>Offset</th><th>Address</th><th>Access</th><th>Fields</th><th>Attributes</th>");
+        if notes {
+            append(&out, "<th>", note_head, "</th>");
+        }
+        append(&out, "</tr></thead><tbody>\n");
+        for k in 0..d.regs.len {
+            let r = &d.regs[k];
+            let rid = id_of(set, c, p, r.id[..]);
+            var fields: String = [];
+            for i in 0..r.fields.len {
+                let f = &r.fields[i];
+                var ty: String = [];
+                if let Some(t) = f.ty {
+                    ty = format(" as ", escape(t[..]));
+                }
+                let what = if contains(f.bits[..], "..") { "bits" } else { "bit" };
+                append(&fields, "<span class=\"fld\"><code>", escape(f.name[..]), "</code> ", what, "&nbsp;", escape(f.bits[..]), ty, "</span> ");
+            }
+            var dc: String = [];
+            if !blank(r.doc.text[..]) {
+                dc = format("<div class=\"regdoc\">", md(set, c, here, m, r.doc.text[..], h + 1), "</div>");
+            }
+            var attrs: String = [];
+            for i in 0..r.attrs.len {
+                if i > 0 {
+                    append(&attrs, " ");
+                }
+                append(&attrs, "<code>", escape(r.attrs[i][..]), "</code>");
+            }
+            var off: String = [];
+            hex_wide(&off, r.offset, 2);
+            append(&out, "<tr id=\"", escape(rid[..]), "\"><td><a class=\"anchor\" href=\"#", escape(rid[..]), "\">#</a><code>", escape(d.name[..]), ".", escape(r.name[..]), "</code>", dc, "</td><td><code>0x", off, "</code></td><td><code>", addr(wide.add(d.base, r.offset)), "</code></td><td><code>", escape(r.modes[..]), "</code></td><td>", fields, "</td><td>", attrs, "</td>");
+            if notes {
+                append(&out, "<td>");
+                if let Some(n) = r.note {
+                    append(&out, escape(n[..]));
+                }
+                append(&out, "</td>");
+            }
+            append(&out, "</tr>\n");
+        }
+        append(&out, "</tbody></table></div>\n");
+    }
+    if d.irqs.len > 0 {
+        append(&out, "<div class=\"tablewrap\"><table class=\"regs irqs\"><thead><tr><th>Interrupt</th><th>Source</th><th>Acknowledged by</th></tr></thead><tbody>\n");
+        for k in 0..d.irqs.len {
+            let q = &d.irqs[k];
+            let qid = id_of(set, c, p, q.id[..]);
+            var ack: String = [];
+            match q.ack {
+                Some(a) => ack = format("<code>", escape(a[..]), "</code> (written when the handler starts)"),
+                None => ack = format("—"),
+            }
+            var src: String = [];
+            q.source.udec(&src);
+            append(&out, "<tr id=\"", escape(qid[..]), "\"><td><code>interrupt ", escape(d.name[..]), ".", escape(q.name[..]), "</code></td><td>", src, "</td><td>", ack, "</td></tr>\n");
+        }
+        append(&out, "</tbody></table></div>\n");
+    }
+    if d.skipped.len > 0 {
+        append(&out, "<p class=\"note\">Not generated: ");
+        for i in 0..d.skipped.len {
+            if i > 0 {
+                append(&out, "; ");
+            }
+            append(&out, escape(d.skipped[i][..]));
+        }
+        append(&out, ".</p>\n");
+    }
+    append(&out, "</section>\n");
+    out
+}
+
+/// The borrowing iterators' types in a built-in's signature, linked to their structs on the `iter`
+/// page when the site has it (milestone LT3b, D1, LD461): `xs.iter() -> iter.Iter<T>`.
+fn iter_links(set: *const Set, c: *const Ctx, s: String) -> String {
+    if c.frag {
+        return s;
+    }
+    var pi = -1;
+    for i in 0..set.pages.len {
+        if set.pages[i].file[..] == "iter.html" {
+            pi = i;
+            break;
+        }
+    }
+    if pi < 0 {
+        return s;
+    }
+    var out = s;
+    for k in 0..V_TYPES.len {
+        let n = V_TYPES[k];
+        let plain = format("iter.<span class=\"tok-dev\">", n, "</span>");
+        // (Only to an item the page has: a program's site has the views region's structs only when
+        // it names one.)
+        if contains(out[..], plain[..]) {
+            let want = format("struct.", n);
+            var has = false;
+            for i in 0..set.pages[pi].items.len {
+                if set.pages[pi].items[i].id[..] == want[..] {
+                    has = true;
+                }
+            }
+            if has {
+                out = docb.replace(out[..], plain[..], format("<a href=\"iter.html#struct.", n, "\">", plain)[..]);
+            }
+        }
+    }
+    out
+}
+
+/// The name a built-in is shown under: its first name, or its signature's first line.
+fn builtin_name(b: *const docb.Builtin, dflt: str) -> String {
+    if b.nnames > 0 {
+        return format(b.names[0]);
+    }
+    let s = b.sig;
+    var e = 0;
+    while e < s.len && s[e] != '\n' {
+        e += 1;
+    }
+    if e == 0 {
+        return format(dflt);
+    }
+    format(s[..e])
+}
+
+fn list_of(v: *const [dyn]String) -> String {
+    if v.len == 0 {
+        return [];
+    }
+    if v.len == 1 {
+        return clone(v[0]);
+    }
+    var o: String = [];
+    for i in 0..v.len - 1 {
+        if i > 0 {
+            append(&o, ", ");
+        }
+        append(&o, v[i]);
+    }
+    append(&o, " and ", v[v.len - 1]);
+    o
+}
+
+/// One of the prelude's traits as lib/prelude.kl declares it, under its entry (milestone W's review,
+/// T12): what an `impl` of it writes.
+fn prelude_trait(set: *const Set, c: *const Ctx, prelude: str, here: Here, b: *const docb.Builtin, h: i64) -> String {
+    if !text.starts_with(b.id, "bound.") {
+        return [];
+    }
+    let name = b.id[6..];
+    let Some(t) = docb.prelude_trait(prelude, name) else { return [] };
+    var out: String = [];
+    append(&out, "<p class=\"members-head\">The trait (lib/prelude.kl)</p>\n");
+    append(&out, "<pre class=\"sig\"><code>", markdown.highlight(t.decl[..]), "</code></pre>\n");
+    if t.methods.len == 0 {
+        return out;
+    }
+    var required: [dyn]String = [];
+    var provided: [dyn]String = [];
+    for i in 0..t.methods.len {
+        let m = &t.methods[i];
+        if m.provided {
+            provided.push(format("`", m.name, "`"));
+        } else {
+            required.push(format("`", m.name, "`"));
+        }
+    }
+    // The `Fn` traits (milestone J): held by rule, never implemented.
+    if name == "Fn" || name == "FnMut" || name == "FnOnce" {
+        let how = "Closures and function values have it by rule; no `impl` of it can be written, and its method isn't called by name: `f(x)` calls.";
+        append(&out, "<div class=\"doc\">", md(set, c, here, -1, how, h), "</div>\n");
+        return out;
+    }
+    var how = format("`impl ", name, " for T { ... }` writes ", list_of(&required));
+    if provided.len > 0 {
+        let isare = if provided.len == 1 { "is" } else { "are" };
+        let it = if provided.len == 1 { "it" } else { "them" };
+        append(&how, "; ", list_of(&provided), " ", isare, " provided, and an `impl` may write ", it, " too");
+    }
+    append(&how, ".");
+    if contains(t.decl[..], "cmp.") {
+        append(&how, " `cmp.Ordering` is lib/cmp.kl's: a file that writes it has `use cmp;`.");
+    }
+    append(&out, "<div class=\"doc\">", md(set, c, here, -1, how[..], h), "</div>\n<dl class=\"members\">\n");
+    for i in 0..t.methods.len {
+        let m = &t.methods[i];
+        let mid = id_of(set, c, -1, format(b.id, ".", m.name)[..]);
+        let badge = if m.provided { "provided" } else { "required" };
+        append(&out, "<dt id=\"", escape(mid[..]), "\"><a class=\"anchor\" href=\"#", escape(mid[..]), "\">#</a><code>", markdown.highlight(m.sig[..]), "</code> <span class=\"badge\">", badge, "</span></dt>\n");
+        if !blank(m.doc[..]) {
+            append(&out, "<dd>", md(set, c, here, -1, m.doc[..], h), "</dd>\n");
+        }
+    }
+    append(&out, "</dl>\n");
+    out
+}
+
+fn builtin_kind(id: str) -> str {
+    if id == "bound.Fn" || id == "bound.FnMut" || id == "bound.FnOnce" {
+        return "trait";
+    }
+    var e = 0;
+    while e < id.len && id[e] != '.' {
+        e += 1;
+    }
+    let w = id[..e];
+    if w == "fn" {
+        "function"
+    } else if w == "method" {
+        "method"
+    } else if w == "type" {
+        "type"
+    } else if w == "variant" {
+        "variant"
+    } else if w == "field" {
+        "field"
+    } else {
+        "operation"
+    }
+}
+
+/// The built-ins' content.
+fn builtins_body(set: *const Set, c: *const Ctx, prelude: str, h: i64) -> String {
+    let here = if c.frag { Here.Index } else { Here.Builtins };
+    var out: String = [];
+    append(&out, "<p class=\"eyebrow\">built into the language · no <code>use</code> needed</p>\n");
+    append(&out, "<h", h, " class=\"title\">Built-ins</h", h, ">\n");
+    append(&out, "<div class=\"doc intro\"><p>The functions, methods, operations and types every Kl program has: printing and assertions, memory, <code>Option</code> and <code>Result</code>, strings and arrays. The guide's reference chapter (21) summarises them too.</p></div>\n");
+    for gi in 0..docb.NGROUPS {
+        let g = &docb.GROUPS[gi];
+        append(&out, "<h", h + 1, " class=\"group\" id=\"", escape(id_of(set, c, -1, format("section.", g.id)[..])[..]), "\">", escape(g.title), "</h", h + 1, ">\n");
+        append(&out, "<div class=\"doc\">", md(set, c, here, -1, g.intro, h + 2), "</div>\n");
+        for bi in 0..docb.NBUILTINS {
+            let b = &docb.BUILTINS[bi];
+            if b.group != g.id {
+                continue;
+            }
+            let id = id_of(set, c, -1, b.id);
+            let name = builtin_name(b, "");
+            append(&out, "<section class=\"item\" id=\"", escape(id[..]), "\">\n<div class=\"item-head\"><span class=\"kind\">", builtin_kind(b.id), "</span>");
+            append(&out, "<h", h + 2, "><a href=\"#", escape(id[..]), "\">", escape(name[..]), "</a></h", h + 2, "></div>\n");
+            append(&out, "<pre class=\"sig\"><code>", iter_links(set, c, markdown.highlight(b.sig)), "</code></pre>\n");
+            append(&out, "<div class=\"doc\">\n", md(set, c, here, -1, b.doc, h + 3), "</div>\n");
+            append(&out, prelude_trait(set, c, prelude, here, b, h + 3));
+            append(&out, "</section>\n");
+        }
+    }
+    out
+}
+
+// ---- the site ------------------------------------------------------------------
+
+/// One search entry: name, kind, where, link (from the site's root), summary.
+struct Entry {
+    name: String,
+    kind: String,
+    whr: String,
+    link: String,
+    summary: String,
+}
+
+fn entry(out: *[dyn]Entry, name: String, kind: str, whr: String, link: String, summary: String) {
+    out.push(Entry { name: name, kind: format(kind), whr: whr, link: link, summary: summary });
+}
+
+fn search_index(set: *const Set, prelude: str) -> [dyn]Entry {
+    var out: [dyn]Entry = [];
+    for pi in 0..set.pages.len {
+        let page = &set.pages[pi];
+        entry(&out, clone(page.name), if page.program { "program" } else { "module" }, clone(page.path), clone(page.file), markdown.summary(page.intro.text[..]));
+        for ii in 0..page.items.len {
+            let it = &page.items[ii];
+            entry(&out, clone(it.full), doc.kind_word(it.kind), clone(page.name), format(page.file, "#", it.id), markdown.summary(it.doc.text[..]));
+            for k in 0..it.methods.len {
+                let m = &it.methods[k];
+                entry(&out, clone(m.full), doc.kind_word(m.kind), clone(page.name), format(page.file, "#", m.id), markdown.summary(m.doc.text[..]));
+            }
+            for k in 0..it.members.len {
+                let m = &it.members[k];
+                var kind = "field";
+                match it.kind {
+                    Kind.Enum => kind = "variant",
+                    Kind.Trait => {
+                        if text.starts_with(m.id[..], "impl.") {
+                            kind = "implementation";
+                        } else {
+                            kind = "method";
+                        }
+                    }
+                    _ => {}
+                }
+                var name: String = [];
+                if kind == "implementation" {
+                    name = clone(m.name);
+                } else {
+                    name = format(it.full, ".", m.name);
+                }
+                entry(&out, name, kind, clone(page.name), format(page.file, "#", m.id), markdown.summary(m.doc.text[..]));
+            }
+        }
+        for di in 0..page.devices.len {
+            let d = &page.devices[di];
+            entry(&out, clone(d.name), "device", clone(page.name), format(page.file, "#", d.id), format("at ", addr(d.base)));
+            for ri in 0..d.regs.len {
+                let r = &d.regs[ri];
+                var what = format(r.modes, " at ", addr(wide.add(d.base, r.offset)));
+                if let Some(n) = r.note {
+                    append(&what, " (", n, ")");
+                }
+                entry(&out, format(d.name, ".", r.name), "register", clone(page.name), format(page.file, "#", r.id), what);
+            }
+        }
+    }
+    for bi in 0..docb.NBUILTINS {
+        let b = &docb.BUILTINS[bi];
+        // Under its first name, or its signature's first line (`xs[i]`).
+        let n = builtin_name(b, b.id);
+        entry(&out, n, builtin_kind(b.id), format("built-ins"), format("builtins.html#", b.id), markdown.summary(b.doc));
+        // The prelude's traits' methods (milestone W's review, T12).
+        if text.starts_with(b.id, "bound.") {
+            let t = b.id[6..];
+            if let Some(pt) = docb.prelude_trait(prelude, t) {
+                for i in 0..pt.methods.len {
+                    let m = &pt.methods[i];
+                    var what: String = [];
+                    if blank(m.doc[..]) {
+                        what = format(if m.provided { "a provided" } else { "the required" }, " method of `", t, "`");
+                    } else {
+                        what = markdown.summary(m.doc[..]);
+                    }
+                    entry(&out, format(t, ".", m.name), "method", format("built-ins"), format("builtins.html#", b.id, ".", m.name), what);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The sidebar of a module page: its items by group.
+fn module_nav(set: *const Set, p: i64) -> String {
+    let page = &set.pages[p];
+    var out: String = [];
+    append(&out, "<p class=\"navtitle\"><code>", escape(page.name[..]), "</code></p>\n<ol class=\"navlist\">\n");
+    for g in 0..GROUP_DEFS.len {
+        if !group_has(page, g) {
+            continue;
+        }
+        append(&out, "<li class=\"navgroup\"><a href=\"#", GROUP_DEFS[g].id, "\">", GROUP_DEFS[g].title, "</a></li>\n");
+        for i in 0..page.items.len {
+            let it = &page.items[i];
+            if !kind_is(it.kind, GROUP_DEFS[g].kind) {
+                continue;
+            }
+            append(&out, "<li><a href=\"#", escape(it.id[..]), "\">", escape(it.name[..]), "</a></li>\n");
+            for k in 0..it.methods.len {
+                let m = &it.methods[k];
+                append(&out, "<li class=\"sub\"><a href=\"#", escape(m.id[..]), "\">.", escape(m.name[..]), "</a></li>\n");
+            }
+        }
+    }
+    if page.devices.len > 0 {
+        append(&out, "<li class=\"navgroup\"><a href=\"#section.devices\">Devices</a></li>\n");
+        for i in 0..page.devices.len {
+            let d = &page.devices[i];
+            append(&out, "<li><a href=\"#", escape(d.id[..]), "\">", escape(d.name[..]), "</a></li>\n");
+        }
+    }
+    append(&out, "</ol>\n");
+    out
+}
+
+fn nav_li(out: *String, current: str, file: str, label: str) {
+    let cur = if current == file { " class=\"current\"" } else { "" };
+    append(out, "<li><a", cur, " href=\"", escape(file), "\">", label, "</a></li>\n");
+}
+
+/// The sidebar's list of every page (`current` "" for none).
+fn pages_nav(set: *const Set, current: str) -> String {
+    var out = format("<p class=\"navtitle\">Pages</p>\n<ol class=\"navlist\">\n");
+    nav_li(&out, current, "index.html", "Index");
+    for i in 0..set.pages.len {
+        let p = &set.pages[i];
+        nav_li(&out, current, p.file[..], format("<code>", escape(p.name[..]), "</code>")[..]);
+    }
+    nav_li(&out, current, "builtins.html", "Built-ins");
+    append(&out, "</ol>\n");
+    out
+}
+
+fn document(title: str, sub: str, nav: str, content: str, index: str) -> String {
+    let logo = format("data:image/png;base64,", docb.LOGO_B64);
+    // One pass over the template: what is put in is never read again for placeholders (a doc
+    // comment may say `{{CONTENT}}`).
+    var out: String = [];
+    let page = dochtml_data.PAGE;
+    var pos = 0;
+    while true {
+        let k = diag.find_from(page, "{{", pos);
+        if k < 0 {
+            break;
+        }
+        append(&out, page[pos..k]);
+        let e = diag.find_from(page, "}}", k);
+        let end = if e < 0 { page.len } else { e + 2 };
+        let tag = page[k..end];
+        if tag == "{{TITLE}}" {
+            append(&out, escape(title));
+        } else if tag == "{{CSS}}" {
+            append(&out, dochtml_data.BASE_CSS, dochtml_data.DOC_CSS);
+        } else if tag == "{{LOGO}}" {
+            append(&out, logo);
+        } else if tag == "{{SUB}}" {
+            append(&out, escape(sub));
+        } else if tag == "{{NAV}}" {
+            append(&out, nav);
+        } else if tag == "{{INDEX}}" {
+            append(&out, index);
+        } else if tag == "{{SCRIPT}}" {
+            append(&out, dochtml_data.SCRIPT);
+        } else if tag == "{{CONTENT}}" {
+            append(&out, content);
+        } else {
+            append(&out, tag);
+        }
+        pos = end;
+    }
+    append(&out, page[pos..]);
+    out
+}
+
+/// Every file of the site: (name, HTML). `prelude`: the text of lib/prelude.kl.
+pub fn site(set: *const Set, prelude: str) -> [dyn]SiteFile {
+    let c = Ctx { frag: false, has_url: false, source_url: [] };
+    let entries = search_index(set, prelude);
+    var index: String = [];
+    append(&index, "[");
+    for i in 0..entries.len {
+        let e = &entries[i];
+        if i > 0 {
+            append(&index, ",\n");
+        }
+        append(&index, "[", js(e.name[..]), ",", js(e.kind[..]), ",", js(e.whr[..]), ",", js(e.link[..]), ",", js(e.summary[..]), "]");
+    }
+    append(&index, "]");
+    let sub = if set.lib { "klc's libraries" } else { "reference" };
+    var out: [dyn]SiteFile = [];
+
+    // The index.
+    var cc: String = [];
+    var title: String = [];
+    if set.lib {
+        title = format("Kl libraries");
+    } else if set.pages.len > 0 {
+        title = format(set.pages[0].name, ": documentation");
+    } else {
+        title = format("Kl documentation");
+    }
+    append(&cc, "<p class=\"eyebrow\">klc doc</p>\n<h1 class=\"title\">", escape(title[..]), "</h1>\n");
+    if set.lib {
+        append(&cc, "<div class=\"doc intro\"><p>The libraries built into klc: a program brings one in with <code>use NAME;</code> and writes its items as <code>NAME.item</code>. The built-ins need no <code>use</code>. Search with the box above (press <kbd>/</kbd>).</p></div>\n");
+    } else {
+        append(&cc, "<div class=\"doc intro\"><p>The program's modules, and the libraries of klc it uses. Search with the box above (press <kbd>/</kbd>).</p></div>\n");
+    }
+    append(&cc, "<ul class=\"cards\">\n");
+    for i in 0..set.pages.len {
+        let p = &set.pages[i];
+        var what = "module";
+        if p.program {
+            what = "program";
+        } else if p.builtin {
+            what = "library";
+        }
+        var n = p.items.len;
+        for k in 0..p.items.len {
+            n += p.items[k].methods.len;
+        }
+        var count: String = [];
+        if p.devices.len == 0 {
+            count = format(n, " items");
+        } else {
+            count = format(p.devices.len, " devices");
+        }
+        append(&cc, "<li><a href=\"", escape(p.file[..]), "\"><code>", escape(p.name[..]), "</code></a> <span class=\"kind\">", what, "</span> <span class=\"path\">", escape(p.path[..]), " · ", count, "</span><p>", escape(markdown.summary(p.intro.text[..])[..]), "</p></li>\n");
+    }
+    append(&cc, "<li><a href=\"builtins.html\">Built-ins</a> <span class=\"kind\">language</span><p>print, format, assert, alloc, free, append; Option and Result; strings, slices and arrays; the types.</p></li>\n</ul>\n");
+    out.push(SiteFile { name: format("index.html"), html: document(title[..], sub, pages_nav(set, "index.html")[..], cc[..], index[..]) });
+
+    // A page per module, and its source.
+    for p in 0..set.pages.len {
+        let page = &set.pages[p];
+        var nav = module_nav(set, p);
+        append(&nav, pages_nav(set, page.file[..]));
+        out.push(SiteFile { name: clone(page.file), html: document(format(page.name, " (Kl)")[..], sub, nav[..], module_body(set, &c, p, 1)[..], index[..]) });
+        var s: String = [];
+        append(&s, "<p class=\"eyebrow\">source · <a href=\"", escape(page.file[..]), "\">", escape(page.name[..]), "</a></p>\n<h1 class=\"title\"><code>", escape(page.path[..]), "</code></h1>\n<pre class=\"srcfile\"><code>");
+        let lines = markdown.highlight_lines(page.text[..]);
+        for k in 0..lines.len {
+            let n = k + 1;
+            append(&s, "<span class=\"line\" id=\"L", n, "\"><a class=\"ln\" href=\"#L", n, "\">", n, "</a>", lines[k], "</span>\n");
+        }
+        append(&s, "</code></pre>\n");
+        out.push(SiteFile { name: clone(page.src_file), html: document(format(page.path, " (source)")[..], sub, pages_nav(set, "")[..], s[..], index[..]) });
+    }
+
+    // The built-ins.
+    var nav = format("<p class=\"navtitle\">Built-ins</p>\n<ol class=\"navlist\">\n");
+    for gi in 0..docb.NGROUPS {
+        let g = &docb.GROUPS[gi];
+        append(&nav, "<li class=\"navgroup\"><a href=\"#section.", g.id, "\">", escape(g.title), "</a></li>\n");
+        for bi in 0..docb.NBUILTINS {
+            let b = &docb.BUILTINS[bi];
+            if b.group != g.id {
+                continue;
+            }
+            append(&nav, "<li><a href=\"#", b.id, "\">", escape(builtin_name(b, "")[..]), "</a></li>\n");
+        }
+    }
+    append(&nav, "</ol>\n");
+    append(&nav, pages_nav(set, "builtins.html"));
+    out.push(SiteFile { name: format("builtins.html"), html: document("Built-ins (Kl)", sub, nav[..], builtins_body(set, &c, prelude, 1)[..], index[..]) });
+    out
+}
+
+/// One fragment: a contents list, each module, the built-ins (for the guide's appendix). Its
+/// anchors start with `kldoc-`. `prelude`: the text of lib/prelude.kl.
+pub fn fragment(set: *const Set, source_url: Option<str>, prelude: str) -> String {
+    var c = Ctx { frag: true, has_url: false, source_url: [] };
+    if let Some(u) = source_url {
+        c.has_url = true;
+        c.source_url = format(u);
+    }
+    var out: String = [];
+    append(&out, "<div class=\"kldoc\">\n<style>", dochtml_data.DOC_CSS, "</style>\n");
+    append(&out, "<nav class=\"toc\"><ul>\n");
+    for p in 0..set.pages.len {
+        let page = &set.pages[p];
+        append(&out, "<li><a href=\"#", escape(id_of(set, &c, p, "top")[..]), "\"><code>", escape(page.name[..]), "</code></a>: ", escape(markdown.summary(page.intro.text[..])[..]), "</li>\n");
+    }
+    append(&out, "<li><a href=\"#", id_of(set, &c, -1, "top"), "\">Built-ins</a>: printing, assertions, memory, Option and Result, strings, the types.</li>\n</ul></nav>\n");
+    for p in 0..set.pages.len {
+        append(&out, "<section class=\"module\" id=\"", escape(id_of(set, &c, p, "top")[..]), "\">\n", module_body(set, &c, p, 2), "</section>\n");
+    }
+    append(&out, "<section class=\"module\" id=\"", id_of(set, &c, -1, "top"), "\">\n", builtins_body(set, &c, prelude, 2), "</section>\n");
+    append(&out, "</div>\n");
+    out
+}
+
+test fn addr_and_js() {
+    assert_eq(addr(Wide { hi: 0, lo: 0xF003_0020 }), "0xF003_0020");
+    assert_eq(addr(Wide { hi: 0, lo: 0x1_0000_0000 }), "0x100000000");
+    assert_eq(addr(Wide { hi: 1, lo: 2 }), "0x10000000000000002");
+    assert_eq(js("a\"<\n\xe2\x80\xa8é"), "\"a\\\"\\u003c\\u000a\\u2028é\"");
+    var o: String = [];
+    hex_wide(&o, Wide { hi: 0, lo: 5 }, 2);
+    assert_eq(o, "05");
+    assert_eq(trim_end_matches("a.html.html", ".html"), "a");
+}
