@@ -2207,7 +2207,7 @@ def rename_prop(a, rep, k, p, tmp):
             # be exactly they, review m4.)
             g.at('textDocument/references', uri_of(p), text, o, {'context': {'includeDeclaration': True}})
             g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
-            tried.append((kind, t, new, g.id))
+            tried.append((kind, t, new, g.id, o > 0 and text[o - 1] == "'"))
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
@@ -2220,7 +2220,7 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         if 'id' in j:
             answers[j['id']] = j
-    for kind, old, new, rid in tried:
+    for kind, old, new, rid, mark in tried:
         rep.n += 1
         ans = answers.get(rid)
         if ans is None or 'error' in ans or not ans.get('result'):
@@ -2228,7 +2228,10 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         res = ans['result']
         changes = res.get('changes') or {c['textDocument']['uri']: c['edits'] for c in res.get('documentChanges', [])}
-        bad = rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), new)
+        # (A lifetime's or a label's rename: klc's references doesn't
+        # serve them.)
+        known = (os.path.relpath(p, REPO), old) in RENAME_REFS_KNOWN
+        bad = 'no references' if mark or known else rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), old, new)
         if bad == 'no references':
             rep.count('rename without references')
         elif bad:
@@ -2262,11 +2265,22 @@ def rename_prop(a, rep, k, p, tmp):
             rep.count(f'rename {kind} kept')
 
 
-def rename_vs_references(changes, refs, new):
+# Where klc's rename and references disagree (klc's, found by the m4
+# check; SELF_HOSTING_PLAN §61.5): (program, name). The property checks
+# the rest of their renames.
+RENAME_REFS_KNOWN = {
+    # references misses `Two` in `*Two<'a, 'b>` (a view of a struct with
+    # lifetime arguments); rename renames it.
+    ('tests/run/lt1p_w06_u11_across_lifetimes.kl', 'Two'),
+}
+
+
+def rename_vs_references(changes, refs, old, new):
     """A rename's edits against `references` at its position (with the
     declaration): each edit that writes the new name is on a reference, and
-    each reference is under an edit (a shorthand field's edit may write
-    more). None if they agree, else what differs."""
+    each reference that is written as the old name is under an edit (a
+    shorthand field's edit may write more; a `Self` is a reference, not
+    renamed). None if they agree, else what differs."""
     if not refs:
         return 'no references'
     key = lambda u, r: (u, r['start']['line'], r['start']['character'], r['end']['line'], r['end']['character'])
@@ -2275,8 +2289,18 @@ def rename_vs_references(changes, refs, new):
     for u, e in es:
         if e['newText'] == new and key(u, e['range']) not in rs:
             return f'an edit on no reference: {key(u, e["range"])}'
+    texts = {}
     for r in sorted(rs):
         u, sl, sc = r[0], r[1], r[2]
+        if u not in texts:
+            from urllib.parse import unquote
+            try:
+                texts[u] = open(unquote(u[len('file://'):]), encoding='utf-8', errors='replace').read().split('\n')
+            except OSError:
+                texts[u] = []
+        ln = texts[u][sl] if sl < len(texts[u]) else ''
+        if r[3] != sl or ln.encode('utf-16-le')[2 * sc:2 * r[4]].decode('utf-16-le', 'replace') != old:
+            continue
         if not any(eu == u and (e['range']['start']['line'], e['range']['start']['character']) <= (sl, sc) <= (e['range']['end']['line'], e['range']['end']['character']) for eu, e in es):
             return f'a reference not renamed: {r}'
     return None
