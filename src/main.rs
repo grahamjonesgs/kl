@@ -10,6 +10,8 @@ mod cabi;
 mod cdata;
 mod cheader;
 mod check;
+#[cfg(test)]
+mod capture;
 mod debuginfo;
 mod device;
 mod diag;
@@ -279,7 +281,7 @@ fn klc_main() -> ExitCode {
         return gen_board::main(&args[1..]);
     }
     if cmd == "lsp" {
-        return lsp::main();
+        return lsp::main(&args[1..]);
     }
     if cmd == "fmt" {
         return fmt::main(&args[1..]);

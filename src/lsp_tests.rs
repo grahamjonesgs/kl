@@ -71,9 +71,7 @@ impl Harness {
             Some(d) => d,
             None => {
                 // Nothing changed since: ask again with everything dirty.
-                for d in self.server.docs.values_mut() {
-                    d.dirty = true;
-                }
+                self.server.mark_dirty();
                 self.diagnostics(uri)
             }
         }

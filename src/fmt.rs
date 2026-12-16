@@ -73,6 +73,12 @@ pub fn format(src: &str, path: &str) -> Result<String, Error> {
 /// keeps a document's line endings). A string literal's bytes stay as
 /// they are either way.
 pub fn format_with(src: &str, path: &str, crlf: bool) -> Result<String, Error> {
+    // (The in-crate tests' inputs, KLC_TEST_CAPTURE, SH6a0: not those of
+    // the tests over the repository's files and their mutants.)
+    #[cfg(test)]
+    if !["fuzz", "repository", "long_lines"].iter().any(|w| crate::capture::test_name().contains(w)) {
+        crate::capture::input("fmt", "kl", src, &format!("crlf={crlf}"));
+    }
     let mut diags = Diags::default();
     let toks = lexer::lex(src, 0, &mut diags);
     if !diags.has_errors() {
