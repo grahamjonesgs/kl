@@ -1987,6 +1987,9 @@ impl Knowledge {
                 k.errs.push(diags.list[i].span.lo as i64);
             }
         }
+        // (The array lengths the collect's checker kept are this Tys's: the later check is of a
+        // fresh one.)
+        check.clear_pre();
         let os_ = c.g.os_module().is_some();
         for ii in 0..c.g.m.items.len {
             match c.g.m.items[ii] {
