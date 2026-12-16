@@ -1,4 +1,4 @@
-// KF9b (SELF_HOSTING_PLAN §61.7): a struct holding itself, reached through an
+// KF9b (SELF_HOSTING_PLAN §63.7): a struct holding itself, reached through an
 // enum's tuple payload, is asked whether it owns memory (names' collection,
 // owning_view_value) before the containment check cuts it: both compilers
 // overflowed their stack; now it counts as owning nothing there. (Here

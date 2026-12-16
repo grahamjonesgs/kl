@@ -617,7 +617,7 @@ KNOWN = {
     # (KF1 cleared huge*.kl and nest_pattern_25000.kl; KF2, merged at main
     # 22c80ac, deep30000.kl and m12000.kl, and klc's crashes on them: a
     # bare `=> match` arm is a nesting level, and chains have a height
-    # limit, 16,384.) KF9 (SELF_HOSTING_PLAN §61) cleared the AST
+    # limit, 16,384.) KF9 (SELF_HOSTING_PLAN §63) cleared the AST
     # printers' entries: cm12000.kl and cm8000.kl (the SH3d1 review's
     # probes) and chain_{add,as,call}_16384.kl in the ast, modules and
     # merged forms, which overflowed klk's 64 MB stack where klc's printed

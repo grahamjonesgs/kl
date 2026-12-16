@@ -18,7 +18,7 @@
 # "(core dumped)" when klk dies, but the handler is given `-c 0` and no
 # file is written (the SH4b4/5 built review's NIT 6). STACKMIN_TARGET (x86_64-linux) and
 # STACKMIN_ARGS add to klk's command line.
-# Since KF9 (SELF_HOSTING_PLAN §61) klk runs on a thread of its own with
+# Since KF9 (SELF_HOSTING_PLAN §63) klk runs on a thread of its own with
 # klc's stack (stacklimit.kl), which RLIMIT_STACK doesn't bound: the
 # bisection then reaches its floor (64 KB) on every input, and the table
 # says only that each input passes; the run at the default still checks

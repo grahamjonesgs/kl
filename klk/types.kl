@@ -2676,7 +2676,7 @@ impl Tys {
 
     /// The memo emptied. (A table clears slot by slot, so one a pass's scope
     /// grew, KF9, is replaced, and an empty one left: clearing it again at
-    /// each outermost layout cost klk 9% of its self-compile; §61.8.)
+    /// each outermost layout cost klk 9% of its self-compile; §63.8.)
     fn memo_clear(var self) {
         if self.lay_memo.len() > 256 {
             self.lay_memo = collections.HashMap.new();

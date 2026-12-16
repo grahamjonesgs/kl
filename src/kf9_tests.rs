@@ -1,4 +1,4 @@
-//! KF9 (SELF_HOSTING_PLAN §61): inputs the Fable review of klk found slow
+//! KF9 (SELF_HOSTING_PLAN §63): inputs the Fable review of klk found slow
 //! in both compilers, each compiled to IR within a time limit.
 
 use crate::target::{Mmio, Target};

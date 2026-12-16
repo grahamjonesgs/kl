@@ -1,4 +1,4 @@
-// KF9b (SELF_HOSTING_PLAN §61.7): a size past 2^64 bytes (S2's) times a count
+// KF9b (SELF_HOSTING_PLAN §63.7): a size past 2^64 bytes (S2's) times a count
 // below 2^32 (S3's [3]): klk's 128-bit multiply divided by zero (wide.kl
 // mul_add with m = 0), found by KF9's random struct graphs. Sizes as klc's.
 struct S3 {

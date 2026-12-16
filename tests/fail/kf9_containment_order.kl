@@ -1,4 +1,4 @@
-// KF9 (SELF_HOSTING_PLAN §61): the containment check by components. Each
+// KF9 (SELF_HOSTING_PLAN §63): the containment check by components. Each
 // cycle is reported once, at its first struct or enum in declaration
 // order, and cut there; a cycle left after the cut is reported at its
 // next member (B, after A's cut leaves B and C). Through arrays, tuples,

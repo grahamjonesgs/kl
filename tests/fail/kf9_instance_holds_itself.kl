@@ -1,4 +1,4 @@
-// KF9's review (SELF_HOSTING_PLAN §61.9): an instance of a struct that holds
+// KF9's review (SELF_HOSTING_PLAN §63.9): an instance of a struct that holds
 // itself, `W<u8>` here, made for `U`'s field before the containment check,
 // wasn't cut with its template: its size was asked for ever (both compilers
 // overflowed their stack in `too_large`). Now it is cut too, after the

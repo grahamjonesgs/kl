@@ -1,4 +1,4 @@
-//! klk's stack (SELF_HOSTING_PLAN §30 and §61; the SH4 design's S1,
+//! klk's stack (SELF_HOSTING_PLAN §30 and §63; the SH4 design's S1,
 //! Revision 1 MAJOR 1). klk recurses on an expression's depth, and the
 //! longest chains klc accepts (16,384 links, KF2) need ~31 MB of klk's
 //! frames, past the 8 MB a shell gives.

@@ -847,7 +847,7 @@ def stack_given_back(klk):
 
 
 def kf9_limits(klk, klc):
-    """KF9 (SELF_HOSTING_PLAN §61): inputs that crashed klk or took it
+    """KF9 (SELF_HOSTING_PLAN §63): inputs that crashed klk or took it
     seconds, each built by both compilers (`build --emit-ll`, x86_64-linux):
     the same exit, stderr and IR, no signal, within a time bound.
     - C1: klk runs on a thread with klc's stack (stacklimit.kl), so a hard
