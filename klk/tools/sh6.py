@@ -699,10 +699,22 @@ def mask_times(r):
 
 # Programs whose output differs from run to run (cmp.py's: timing, an
 # environment), not compared by `run`.
-# (`klc run`'s output varies: cmp.py's two; the MMIO trace's addresses and
-# PIDs.) Programs with `// uart-in:` aren't run: on the host they poll the
-# UART without end (uart_poll and uart_shell printed 512 MiB each).
-NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl', 'tests/run/cpu_syscall.kl', 'tests/run/cpu_user.kl']
+# (`klc run`'s output varies: cmp.py's two.) Programs with `// uart-in:`
+# aren't run: on the host they poll the UART without end (uart_poll and
+# uart_shell printed 512 MiB each).
+NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl']
+# The MMIO trace's values that vary, masked by program (review m8): a heap
+# address (DCBZ's), the process' and thread's ids.
+TRACE_MASKS = {
+    'tests/run/cpu_user.kl': [(rb'(dcbz +cpu @)0x[0-9a-f]+', rb'\1ADDR')],
+    'tests/run/cpu_syscall.kl': [(rb'(syscall get[pt]id @0x[0-9a-f]+ -> )0x[0-9a-f]+', rb'\1ID')],
+}
+
+
+def mask_trace(rel, r):
+    for pat, rep_ in TRACE_MASKS.get(rel, []):
+        r = (r[0], re.sub(pat, rep_, r[1]), re.sub(pat, rep_, r[2])) + tuple(r[3:])
+    return r
 
 
 def mask_allocs(r):
@@ -747,7 +759,15 @@ def form_test(a):
     def one(j):
         p, args = j[:2]
         inp = j[2] if len(j) > 2 else None
-        both(a, rep, f'{os.path.relpath(p, REPO)} {" ".join(args)}', lambda k: mask_allocs(mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600))))
+        rel = os.path.relpath(p, REPO)
+        go = lambda k: mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600)))
+        # The leak check's counts are masked only where two runs of the
+        # reference differ (a threaded program's; review m8).
+        if '--leak-check' in args and go(a.klc) != go(a.klc):
+            rep.count('leak counts masked (they vary)')
+            both(a, rep, f'{rel} {" ".join(args)}', lambda k: mask_allocs(go(k)))
+        else:
+            both(a, rep, f'{rel} {" ".join(args)}', go)
     pool(a, jobs, one)
     return rep.done()
 
@@ -2096,7 +2116,7 @@ def form_props(a):
     def lsp_one(f):
         rep.n += 1
         r = replay(k, instantiate(f, tmp), tmp)
-        if r[0] not in (0, 1) or r[3] or b'an internal error' in r[1]:
+        if r[0] not in (0, 1) or b'<panic>' in r[3] or b'an internal error' in r[1]:
             rep.differ(f'lsp crash {os.path.relpath(f, HOME)}', f'status {r[0]}')
             if b'an internal error' in r[1]:
                 rep.count('sessions with an internal error')
@@ -2183,12 +2203,15 @@ def rename_prop(a, rep, k, p, tmp):
         for kind, new in (('same', fresh_name(len(t), words, t)), ('longer', fresh_name(len(t) + 3, words, t + '+')), ('existing', others[int(digest(t.encode()), 16) % len(others)] if others else None)):
             if new is None:
                 continue
+            # (The uses of what is renamed, first: the rename's edits must
+            # be exactly they, review m4.)
+            g.at('textDocument/references', uri_of(p), text, o, {'context': {'includeDeclaration': True}})
             g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
             tried.append((kind, t, new, g.id))
     g.end()
     lf = os.path.join(tmp, 'ren-' + digest(p.encode()) + '.log')
     open(lf, 'wb').write(g.log())
-    st, out, _, _ = replay(k, lf, tmp)
+    st, out = replay(k, lf, tmp)[:2]
     answers = {}
     for m in out.split(b'\n'):
         try:
@@ -2205,6 +2228,12 @@ def rename_prop(a, rep, k, p, tmp):
             continue
         res = ans['result']
         changes = res.get('changes') or {c['textDocument']['uri']: c['edits'] for c in res.get('documentChanges', [])}
+        bad = rename_vs_references(changes, answers.get(rid - 1, {}).get('result'), new)
+        if bad == 'no references':
+            rep.count('rename without references')
+        elif bad:
+            rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', bad)
+            continue
         texts = {}
         for u, edits in changes.items():
             from urllib.parse import unquote
@@ -2231,6 +2260,26 @@ def rename_prop(a, rep, k, p, tmp):
             rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', first_difference(base, back))
         else:
             rep.count(f'rename {kind} kept')
+
+
+def rename_vs_references(changes, refs, new):
+    """A rename's edits against `references` at its position (with the
+    declaration): each edit that writes the new name is on a reference, and
+    each reference is under an edit (a shorthand field's edit may write
+    more). None if they agree, else what differs."""
+    if not refs:
+        return 'no references'
+    key = lambda u, r: (u, r['start']['line'], r['start']['character'], r['end']['line'], r['end']['character'])
+    rs = {key(x['uri'], x['range']) for x in refs}
+    es = [(u, e) for u, edits in changes.items() for e in edits]
+    for u, e in es:
+        if e['newText'] == new and key(u, e['range']) not in rs:
+            return f'an edit on no reference: {key(u, e["range"])}'
+    for r in sorted(rs):
+        u, sl, sc = r[0], r[1], r[2]
+        if not any(eu == u and (e['range']['start']['line'], e['range']['start']['character']) <= (sl, sc) <= (e['range']['end']['line'], e['range']['end']['character']) for eu, e in es):
+            return f'a reference not renamed: {r}'
+    return None
 
 
 def build_ir(k, p, texts, tmp):
