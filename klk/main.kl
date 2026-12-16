@@ -215,6 +215,7 @@ fn klk_main(stack0: u64) {
         os.exit(2);
     }
     var tokens = false;
+    var roles = false;
     var mods = false;
     var merged = false;
     var digest = false;
@@ -225,6 +226,8 @@ fn klk_main(stack0: u64) {
         let a = args[i];
         if a == "--tokens" {
             tokens = true;
+        } else if a == "--roles" {
+            roles = true;
         } else if a == "--modules" {
             mods = true;
         } else if a == "--merged" {
@@ -247,7 +250,7 @@ fn klk_main(stack0: u64) {
     }
     let Some(path) = file else { usage() };
     var forms = 0;
-    for f in [tokens, mods, merged] {
+    for f in [tokens, roles, mods, merged] {
         if f {
             forms += 1;
         }
@@ -272,6 +275,14 @@ fn klk_main(stack0: u64) {
     if tokens {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         dump.tokens(&out, toks[..], &sy);
+    } else if roles {
+        // (The tokens as lexed: the parse splits a `<<` or a `>>` in its
+        // own copy.)
+        let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
+        var tree = ast.Ast.new();
+        var rs: [dyn]parser.Role = [];
+        let _ = parser.parse_with_roles(toks.clone(), &diags, &sy, &tree, &rs);
+        dump.roles(&out, toks[..], rs[..], &sy);
     } else if !mods && !merged {
         let toks = lexer.lex(src.files[0].text, 0, &diags, &sy);
         var tree = ast.Ast.new();
