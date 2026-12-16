@@ -1,0 +1,11 @@
+// SH6a: the child module is for Linux: on bare metal `use child;` is an error (one error:
+// klc's own `use os;` and `use process;` inside it aren't reported).
+use child;
+
+fn main() {
+    child.ignore_sigpipe();
+}
+
+// flags: --target klausscpu-none
+// error: child_baremetal.kl:3:1: error: module `child` is for programs under Linux, and this one is built for bare metal (klausscpu-none)
+// error: help: build with `--target klausscpu-linux`

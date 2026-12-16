@@ -1318,6 +1318,15 @@ fn main() {
 true
 ```
 
+## The `fs` and `child` libraries
+
+`use fs;` (Linux only: `lstat`, `read_dir`, `rename`, `chmod`, `fchown`, `readlink`, `exe_path`, and
+`io_text`, which prints an `os.Error` as Rust's `io::Error` does) and `use child;` (Linux only: a
+`Command` with any of the three standard streams, and other descriptors, piped, an environment and a
+process group; `poll`, `try_wait`, `kill`, `set_nonblocking`, `read_exact`). README's "Files,
+directories and child processes" lists every item. Like `process`, each is a module of its own, and
+`use fs;` or `use child;` on bare metal is an error.
+
 ## Hardware syntax
 
 ```text

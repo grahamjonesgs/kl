@@ -3301,10 +3301,10 @@ none blocked it, and klc wasn't changed:
     other methods call, such as klk's `key_sym`, makes its callers `var self`: item 35's.)
 47. **`Command` sets no environment variable, has no time limit and makes no process group**
     (lib/process.kl: `new`, `arg`, `args`, `status`, `output`), and **a `String` has no `push`**
-    of a byte (diag.kl's `push_byte`). `klk test` (SH3e2, SELF_HOSTING_PLAN §27 E9) runs each test
-    through coreutils `env KLC_TEST=K timeout -s KILL T`, so it differs from klc's runner in edge
-    cases (a test that exits 124 itself; a passing test's background child is waited for). An
-    `env` and a `spawn`/`wait`/`kill` with a process group in `process` would remove the wrappers.
+    of a byte (diag.kl's `push_byte`). **Closed by SH6a (2026-12-16):** lib/child.kl (spawn with
+    any streams and extra descriptors piped, an environment, a process group; `poll`, `try_wait`,
+    `kill`, `set_nonblocking`, `read_exact`) and lib/fs.kl; klk/testrun.kl runs each test as klc's
+    runner does, with no coreutils `env`/`timeout` (SELF_HOSTING_PLAN §62).
 48. **A function can't return a `[dyn]str` of views of its argument** (`fn lines(s: str) ->
     [dyn]str` is refused: "`[dyn]str` (`'static`) holds strs that aren't static"); Rust's
     `Vec<&'a str>`. klk/testrun.kl copies the lines into `[dyn]String`.
@@ -4174,6 +4174,8 @@ verdict is the same, only the text of a note changed.
 
 - **SH6a0 merged (2026-12-17; SELF_HOSTING_PLAN §61).** SH6's oracle and harness: klc's hidden outputs (`--fixes`, `dump-ast --roles`, `dump-ide`, the LSP session log/replay/fault injection incl. `write:` faults, `KLC_TEST_CAPTURE`, `doc --markdown`), klk/tools/sh6.py (~19 forms, session generator, sites map keyed `KIND/FILE:FUNCTION#K`, `sites --count` as a gate), imported tests/lsp/sessions, tests/fmt, tests/doc/md. Every form klc-vs-klc 0 differ; a failure on both sides is a harness failure, not agreement. Opus review 1 blocker (46 corrupt imported sessions) + 6 majors, all fixed; every reviewer fake now caught (§61.5). The 10:12 OOM of 2026-12-16 was the `test` form capturing two UART-polling programs' endless output: outputs are now capped files.
 - **KF10 candidate (found by SH6a0's fix-up, not fixed):** klc's find-references misses uses that rename does rename: a struct named in a view type with lifetime arguments (`*Two<'a, 'b>`) and uses through a program's own module (11 renames in 10 programs, listed as `RENAME_REFS_KNOWN` in sh6.py). Fix in klc, and in klk's server when SH6f/g port it.
+
+- **SH6a merged (2026-12-17; SELF_HOSTING_PLAN §62).** New library modules `fs` (read_dir, lstat, rename, chmod, fchown, readlink, exe_path, `io_text` with Rust's "… (os error N)") and `child` (Command with piped fds, env, process group; spawn, poll, try_wait, kill, read_exact), klrt.c helpers, both compilers' library lists (libc names in `PROCESS_LIBC`, as SH0), klk's testrun.kl off coreutils onto `child`. Opus review: 1 major (env changes not last-wins), fixed with the minors; `Child.wait/try_wait/kill` take `var self` as Rust's `&mut self`. Gates: no existing program's IR changes; fixed point holds on the merged tree. **Pending:** the fs/child library tests natively on the board (awaits Graham's OK).
 
 ## 2. Open: the language
 

@@ -11,9 +11,10 @@ read any other files: SH4's stage 2 and stage 3 then read the library stage
 import os, sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# modules.kl's LIBRARY_NAMES, the prelude and lib/slice.kl (check_lib's list).
+# modules.kl's LIBRARY_NAMES, the prelude and lib/slice.kl (check_lib's list); SH6a's `fs` and
+# `child` are pinned too (klk learns them with the tools, SH6b).
 NAMES = ["board", "display", "uart", "fmt", "text", "random", "c", "os", "cpu", "atomic", "hash",
-         "collections", "process", "ascii", "iter", "fixed", "ops", "num", "cmp", "prelude", "slice"]
+         "collections", "process", "ascii", "fs", "child", "iter", "fixed", "ops", "num", "cmp", "prelude", "slice"]
 
 
 def fnv(b):

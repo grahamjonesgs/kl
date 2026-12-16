@@ -372,7 +372,7 @@ fn bridge(ck: check.Ck, why: *Why) -> Bridged {
         p.handlers.push(h.h.clone());
     }
     p.os = g.os_module().is_some();
-    p.process = g.process_module().is_some();
+    p.process = g.family_modules().len > 0;
     p.c_library = c.opts.c_library;
     // `lazy`: a built-in library's function with an `f64` in its
     // signature.
