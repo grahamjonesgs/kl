@@ -4128,7 +4128,7 @@ verdict is the same, only the text of a note changed.
   and builds nothing klc refuses, executables identical; dumps 0 differ; site review 233/233 checked;
   oracle clean; frames and stack table pass; `klk check klk/main.kl` accept at both targets; fixed
   point holds, and the checked fixed point holds under `ulimit -v 24000000` (§57.7: 45.5 M
-  allocations, leak check 0). Left: the board run with full checking (SH5m done, below).
+  allocations, leak check 0). The board run with full checking holds (§58.9: 23 min 18 s per target).
 
 - **SH5m merged (2026-12-16, main ad14ee0; SELF_HOSTING_PLAN §58).** The design's seeded ownership
   mutants of tests/run (§2.3): klk/tools/ownmut.py, 12 kinds (the design's six plus ret_local,

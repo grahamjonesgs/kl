@@ -8021,3 +8021,18 @@ five `check_use` messages above were never reached before, and are reached now (
 4. **The gate pins the count and a floor**, so a mutator change can't shrink the corpus unseen.
 5. **Not in the gate:** the checked-run probe (17 minutes, and it judges klc rather than klk). It
    was run once, above.
+
+### 58.9 The board fixed point with full checking (the coordinator, 2026-12-16)
+
+`klk/tools/board-run.sh --klk1 KLK1 --spill` at main b13c1ff (SH5 complete: no `--trust`, every check
+klc has). The fixed point **holds** on the board at both targets:
+
+| target | digest (= the PC's s2) | board wall | board peak RSS | swap in use, start → peak |
+|---|---|---|---|---|
+| klausscpu-linux | b098c4f8…1ba7, **identical** | 23 min 18 s | 85.3 MiB | 12.3 → 81.1 MiB |
+| x86_64-linux | f4339f82…6bc1, **identical** | 23 min 17 s | 82.9 MiB | 12.4 → 81.1 MiB |
+
+The trend: 10 min 41 s at SH4-5 (§40), 17 min 20 s at a8a2a73 (§45.9), 23 min 18 s now; the PC's peak
+stayed ~103–109 MiB throughout. Within the design's 30-minute target, but the margin is shrinking and
+the cost is swap, not work (the PC's time is ~2.5 s). Memory work on the board's swap (§45.9's list,
+SHM2 parked) is the obvious next step if the board time matters.
