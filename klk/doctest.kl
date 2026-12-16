@@ -988,7 +988,7 @@ pub fn run_tests(tests: [dyn]DocTest, o: *const TestOptions, home: str, dir: str
 /// `klc test --doc`: build each example (and run it, unless `no_run`); `ok` or `FAIL` per example
 /// and a summary, as `klc test` prints.
 pub fn test_main(o: *const TestOptions) -> i64 {
-    let set = match doc.collect(doc.Options { input: o.input.clone(), lib: o.lib, private: true }) {
+    let set = match doc.collect_set(doc.Options { input: o.input.clone(), lib: o.lib, private: true }) {
         Ok(s) => s,
         Err(msg) => {
             os.eprint(msg[..]);

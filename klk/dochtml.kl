@@ -680,7 +680,7 @@ fn iter_links(set: *const Set, c: *const Ctx, s: String) -> String {
                 }
             }
             if has {
-                out = docb.replace(out[..], plain[..], format("<a href=\"iter.html#struct.", n, "\">", plain)[..]);
+                out = docb.replace(out[..], plain[..], format("<a href=\"iter.html#struct.", n, "\">", plain, "</a>")[..]);
             }
         }
     }

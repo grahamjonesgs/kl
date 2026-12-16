@@ -25,6 +25,12 @@ use diag.{Diags, Source};
 use text;
 use markdown;
 use docb;
+use collect;
+use names;
+use check;
+use types.{Tys};
+use types;
+use dynobj;
 use paths;
 use modules;
 use merge;
@@ -1539,8 +1545,8 @@ fn device_doc(b: *const B, d: ast.DeviceDecl, t: str, ls: *const Lines) -> Devic
         }
         var attrs_v: [dyn]String = [];
         for ai in 0..r.attrs.len {
-            let a = b.tree.attrs[b.tree.at(r.attrs, ai)];
-            attrs_v.push(format(b.set.sy.text(a.name.name)));
+            let a = b.tree.idents[b.tree.at(r.attrs, ai)];
+            attrs_v.push(format(b.set.sy.text(a.name)));
         }
         regs.push(Reg { name: format(rname), id: format("reg.", dname, ".", rname), offset: r.offset.v, modes: modes, attrs: attrs_v, fields: fields, note: note, doc: doc_above(t, ls, rl) });
     }
@@ -1642,7 +1648,7 @@ fn load(opts: *const Options, path: String, tx: String) -> Result<Loaded, String
 }
 
 /// Load and document. On a syntax error or a module that can't be found, the rendered diagnostics.
-pub fn collect(o: Options) -> Result<Set, String> {
+pub fn collect_set(o: Options) -> Result<Set, String> {
     let opts = &o;
     let (path, tx) = match read_input(opts) {
         Ok(x) => x,
@@ -1939,6 +1945,17 @@ struct Pending {
     item: Item,
 }
 
+fn runtime_text(libdir: str) -> String {
+    let rt_path = match os.getenv("KLK_RUNTIME") {
+        Some(r) => format(r),
+        None => format(libdir, "/../runtime/klrt.c"),
+    };
+    match paths.read_to_string(rt_path[..]) {
+        Ok(t) => t,
+        Err(_) => [],
+    }
+}
+
 /// What the checker knows that the pages show.
 struct Knowledge {
     /// Per function key, its closure notes (`closure_notes`); and a trait's methods' notes keyed
@@ -1947,11 +1964,70 @@ struct Knowledge {
     /// The start of each error among the declarations (the types the checker refuses get no
     /// "Automatic" traits).
     errs: [dyn]i64,
+    /// A struct's or enum's "Automatic" traits, by key.
+    autos: collections.StrMap<[dyn]Piece>,
+    /// A trait's `dyn` note, by key.
+    dyns: collections.StrMap<String>,
 }
 
 impl Knowledge {
     fn make(opts: *const Options) -> Knowledge {
-        Knowledge { notes: collections.StrMap.new(), errs: [] }
+        var k = Knowledge { notes: collections.StrMap.new(), errs: [], autos: collections.StrMap.new(), dyns: collections.StrMap.new() };
+        let Ok((path, tx)) = read_input(opts) else { return k };
+        let Ok(l0) = load(opts, path, tx) else { return k };
+        var l = l0;
+        var diags = Diags.new();
+        let klrt = runtime_text(libdir()[..]);
+        var c = collect.collect(take(&l.tree), take(&l.sy), take(&l.m), take(&l.mods), names.CheckOptions { linux_mmio: false, baremetal: false, user_mode: false, library: false, test: false, c_library: false }, klrt[..], Some(check.len_hook), &diags);
+        for i in 0..diags.list.len {
+            if !diags.list[i].warning {
+                k.errs.push(diags.list[i].span.lo as i64);
+            }
+        }
+        let os_ = c.g.os_module().is_some();
+        for ii in 0..c.g.m.items.len {
+            match c.g.m.items[ii] {
+                ast.Item.Struct(s) => {
+                    let key = format(c.g.sy.text(s.name.name));
+                    if let Some(id) = c.g.struct_ids.get(&s.name.name) {
+                        let sid = *id;
+                        let n = c.g.tys.structs[sid].params.len;
+                        var inst = sid;
+                        if n > 0 {
+                            let ia = i64_args(&c.g.tys, n);
+                            let al = c.g.tys.list(ia[..]);
+                            inst = c.g.tys.struct_instance(sid, al);
+                        }
+                        let ty = c.g.tys.struct_ty(inst);
+                        k.autos.insert(key[..], automatic_of(&c.g, ty, n > 0, os_));
+                    }
+                }
+                ast.Item.Enum(e) => {
+                    let key = format(c.g.sy.text(e.name.name));
+                    if let Some(id) = c.g.enum_ids.get(&e.name.name) {
+                        let eid = *id;
+                        let n = c.g.tys.enums[eid].params.len;
+                        var inst = eid;
+                        if n > 0 {
+                            let ia = i64_args(&c.g.tys, n);
+                            let al = c.g.tys.list(ia[..]);
+                            inst = c.g.tys.enum_instance(eid, al);
+                        }
+                        let ty = c.g.tys.enum_ty(inst);
+                        k.autos.insert(key[..], automatic_of(&c.g, ty, n > 0, os_));
+                    }
+                }
+                ast.Item.Trait(t) => {
+                    let key = format(c.g.sy.text(t.name.name));
+                    if let Some(id) = c.g.trait_ids.get(&t.name.name) {
+                        let note = dyn_note_of(&c.g, *id, bare(key[..]));
+                        k.dyns.insert(key[..], note);
+                    }
+                }
+                _ => {}
+            }
+        }
+        k
     }
 
     fn refused(self, lo: i64, hi: i64) -> bool {
@@ -1964,16 +2040,153 @@ impl Knowledge {
     }
 }
 
-/// The prelude's traits the struct or enum `key` has without an `impl` or a derive, as linked
-/// pieces (none for another type).
-fn automatic(k: *const Knowledge, key: str) -> [dyn]Piece {
-    var out: [dyn]Piece = [];
+fn i64_args(tys: *Tys, n: i64) -> [dyn]i64 {
+    var out: [dyn]i64 = [];
+    let t = tys.int(types.IntTy.I64);
+    for _ in 0..n {
+        out.push(t);
+    }
     out
 }
 
-/// A trait's `dyn` note, `Can't be \`dyn\`: ...` or the trait-object form.
+/// The prelude's traits a type has without an `impl` or a derive, as linked pieces.
+fn automatic_of(g: *names.Names, ty: i64, generic: bool, os_: bool) -> [dyn]Piece {
+    var has: [dyn]i64 = [];
+    for t in 0..8 {
+        if g.tys.user_impl_of(ty, t).is_some() {
+            continue;
+        }
+        let ok = match g.tys.satisfies(ty, t, os_) {
+            Ok(_) => true,
+            Err(_) => false,
+        };
+        if ok {
+            has.push(t);
+        }
+    }
+    var out: [dyn]Piece = [];
+    for k in 0..has.len {
+        if k > 0 {
+            out.push(piece(", ", "", None));
+        }
+        let name = g.trait_name(has[k]);
+        let lk = match builtin_link(name[..]) {
+            Some(x) => if text.starts_with(x.anchor[..], "bound.") { Some(x) } else { None },
+            None => None,
+        };
+        out.push(piece(name[..], "type", lk));
+    }
+    if generic && out.len > 0 {
+        out.push(piece(" (for type arguments that have them)", "", None));
+    }
+    out
+}
+
+/// A trait's `dyn` note (milestone Y, plan section 36.11).
+fn dyn_note_of(g: *names.Names, tid: i64, name: str) -> String {
+    if let Some(r) = dynobj.trait_refusal(&g.tys, tid) {
+        return format("Can't be `dyn`: ", r.why, ".");
+    }
+    var args: [dyn]String = [];
+    var ps: [dyn]i64 = [];
+    for i in 0..g.tys.traits.defs[tid].params.len {
+        let p = g.tys.traits.defs[tid].params[i];
+        args.push(format(g.tys.param_name(p)));
+        ps.push(g.tys.param(p));
+    }
+    let pl = g.tys.list(ps[..]);
+    let inst = g.tys.inst(tid, pl, types.NIL);
+    let bare = g.tys.dyn_trait(inst, types.NIL);
+    var bound: [dyn]String = [];
+    let ub = dynobj.unbound(&g.tys, bare);
+    for i in 0..ub.len {
+        var seen = false;
+        for j in 0..bound.len {
+            if bound[j][..] == ub[i].name[..] {
+                seen = true;
+            }
+        }
+        if !seen {
+            bound.push(ub[i].name.clone());
+        }
+    }
+    for j in 0..bound.len {
+        args.push(format(bound[j], " = .."));
+    }
+    var form: String = [];
+    if args.len == 0 {
+        form = format("dyn ", name);
+    } else {
+        var js: String = [];
+        for j in 0..args.len {
+            if j > 0 {
+                append(&js, ", ");
+            }
+            append(&js, args[j]);
+        }
+        form = format("dyn ", name, "<", js, ">");
+    }
+    var ms: [dyn]String = [];
+    for i in 0..g.tys.traits.defs[tid].methods.len {
+        if dynobj.has_slot(g.tys.traits.defs[tid].methods[i].dispatch) {
+            ms.push(format("`", g.tys.traits.defs[tid].methods[i].name, "`"));
+        }
+    }
+    var supers: [dyn]String = [];
+    let all = dynobj.all_traits(&g.tys, tid);
+    for i in 1..all.len {
+        let s = all[i];
+        if s >= 0 && s < g.tys.traits.defs.len {
+            var any = false;
+            for j in 0..g.tys.traits.defs[s].methods.len {
+                if dynobj.has_slot(g.tys.traits.defs[s].methods[j].dispatch) {
+                    any = true;
+                }
+            }
+            if any {
+                supers.push(format("`", g.tys.trait_name(s), "`'s"));
+            }
+        }
+    }
+    var and: String = [];
+    if supers.len > 0 {
+        var js: String = [];
+        for j in 0..supers.len {
+            if j > 0 {
+                append(&js, ", ");
+            }
+            append(&js, supers[j]);
+        }
+        and = format(" (and ", js, ")");
+    }
+    if ms.len == 0 {
+        return format("Trait objects: `", form, "`, with no method of its own to call", and, ".");
+    }
+    var js: String = [];
+    for j in 0..ms.len {
+        if j > 0 {
+            append(&js, ", ");
+        }
+        append(&js, ms[j]);
+    }
+    format("Trait objects: `", form, "`, with ", js, and, ".")
+}
+
+/// The prelude's traits the struct or enum `key` has without an `impl` or a derive, as linked
+/// pieces (none for another type).
+fn automatic(k: *const Knowledge, key: str) -> [dyn]Piece {
+    match k.autos.get(key) {
+        Some(ps) => clone_pieces(ps),
+        None => [],
+    }
+}
+
+/// A trait's `dyn` note.
 fn dyn_note(k: *const Knowledge, key: str) -> Option<String> {
-    None
+    match k.dyns.get(key) {
+        Some(s) => Some(s.clone()),
+        None => None,
+    }
 }
 
 fn add_item(b: *B, p: i64, it: Item) {

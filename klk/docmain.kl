@@ -111,7 +111,7 @@ pub fn run(args: []const str) -> i64 {
     if source_url.is_some() && fragment.is_none() {
         return usage_err("--source-url goes with --fragment (a site has source pages of its own)");
     }
-    let set = match doc.collect(doc.Options { input: input, lib: lib, private: private }) {
+    let set = match doc.collect_set(doc.Options { input: input, lib: lib, private: private }) {
         Ok(s) => s,
         Err(msg) => {
             print_err(msg);
