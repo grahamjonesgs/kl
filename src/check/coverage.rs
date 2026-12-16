@@ -343,7 +343,10 @@ impl FnChecker<'_> {
             // A range (milestone Q2): useful if one of its pieces is.
             P::C(Ctor::Range(a, b), _) => {
                 let mut tried: Vec<(Vec<Row>, Vec<P>, Vec<Type>)> = Vec::new();
-                for c in split(*a, *b, &int_heads(rows)) {
+                // (One value is never cut: the heads aren't gathered for
+                // each literal of a `match` on many; KF9.)
+                let pieces = if a == b { vec![Ctor::Range(*a, *b)] } else { split(*a, *b, &int_heads(rows)) };
+                for c in pieces {
                     let sub = self.specialized(rows, &c, &[], q, tys);
                     if tried.contains(&sub) {
                         continue;
@@ -588,11 +591,15 @@ impl FnChecker<'_> {
         // The ranges of the arms above, for the overlap warning.
         let mut ranges: Vec<(i128, i128)> = Vec::new();
         for (a, h) in arms.iter().zip(out) {
-            let mut mine: Vec<Row> = Vec::new();
+            // (The rows above a pattern are `rows`: the arms above, then this
+            // arm's patterns before it, pushed as they are checked and cut
+            // off again after a guarded arm. They were copied for each
+            // pattern, quadratic in the arms; KF9.)
+            let base = rows.len();
             for (p, hp) in a.pats.iter().zip(&h.pats) {
                 let q = vec![self.p_of(hp, sty)];
-                let above: Vec<Row> = rows.iter().chain(&mine).cloned().collect();
-                let useful = self.useful(&above, &q, &tys);
+                let above = &rows;
+                let useful = self.useful(above, &q, &tys);
                 if self.cov_gave_up() {
                     return self.too_complex(span, "match");
                 }
@@ -636,9 +643,9 @@ impl FnChecker<'_> {
                         let alts = alts.clone();
                         for (j, (alt, aspan)) in alts.iter().zip(spans).enumerate() {
                             let qj = vec![Self::focused(&q[0], &path, alt.clone(), false)];
-                            let mut above = above.clone();
-                            above.push(vec![Self::focused(&q[0], &path, P::Or(alts[..j].to_vec()), true)]);
-                            let useful = self.useful(&above, &qj, &tys);
+                            rows.push(vec![Self::focused(&q[0], &path, P::Or(alts[..j].to_vec()), true)]);
+                            let useful = self.useful(&rows, &qj, &tys);
+                            rows.pop();
                             if self.cov_gave_up() {
                                 return self.too_complex(span, "match");
                             }
@@ -649,11 +656,11 @@ impl FnChecker<'_> {
                         }
                     }
                 }
-                mine.push(q);
+                rows.push(q);
             }
             // Only an arm without a guard covers its patterns.
-            if h.guard.is_none() {
-                rows.extend(mine);
+            if h.guard.is_some() {
+                rows.truncate(base);
             }
         }
         let m = self.missing(&rows, &tys);

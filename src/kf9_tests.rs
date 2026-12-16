@@ -52,3 +52,32 @@ fn nested_structs_are_linear() {
         assert!(s < limit(), "{what}: {s:.2} s");
     }
 }
+
+/// C3: a `match` of 12,000 literal arms, and one of 2,000 tuples of a
+/// literal and an alternative, some guarded, with a repeat at the end. The
+/// rows above each pattern were copied for it (quadratic copies: 8,000
+/// arms took 2.6 s), and each literal gathered and sorted every row's ends;
+/// now the rows are pushed and cut back, and one value isn't split.
+#[test]
+fn long_matches_are_quick() {
+    let n = 12000;
+    let arms: String = (0..n).map(|i| format!("        {i} => {},\n", i + 1)).collect();
+    let tuples: String = (0..n / 6).map(|i| format!("        ({i}, 1 | 2){} => {i},\n", if i % 7 == 0 { " if x > 2" } else { "" })).collect();
+    for (what, text, ok) in [
+        ("literals", format!("fn f(x: i64) -> i64 {{\n    match x {{\n{arms}        _ => 0,\n    }}\n}}\nfn main() {{ print(f(5), \"\\n\"); }}\n"), true),
+        ("tuples", format!("fn f(x: i64, b: u8) -> i64 {{\n    match (x, b) {{\n{tuples}        (5, 2) => 0,\n        _ => 0,\n    }}\n}}\nfn main() {{ print(f(5, 1), \"\\n\"); }}\n"), false),
+    ] {
+        let (r, s) = timed(text);
+        match (r, ok) {
+            (Ok(_), true) => {}
+            (Err(e), false) => {
+                assert_eq!(e.matches("error:").count(), 1, "{what}: {e}");
+                assert!(e.contains("this pattern is never reached: the patterns above match every value it does"), "{what}: {e}");
+            }
+            (r, _) => panic!("{what}: {r:?}"),
+        }
+        // (The tuples' rows are still specialized for each arm: quadratic,
+        // as the algorithm is, at some 0.5 s for 2,000.)
+        assert!(s < limit(), "{what}: {s:.2} s");
+    }
+}

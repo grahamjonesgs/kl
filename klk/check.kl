@@ -17775,28 +17775,25 @@ impl Ck {
             let a = self.g.tree.arms[self.ids_at(arms, ai)];
             let hpats = self.hir.items(self.hir.arms[out[ai]].pats);
             let has_guard = self.hir.arms[out[ai]].guard.is_some();
-            var mine: [dyn]cover.Row = [];
+            // (The rows above a pattern are `rows`: the arms above, then this
+            // arm's patterns before it, pushed as they are checked and cut off
+            // again after a guarded arm. They were copied for each pattern,
+            // quadratic in the arms; KF9.)
+            let base = rows.len;
             for pi in 0..a.pats.len {
                 let p = self.ids_at(a.pats, pi);
                 let pspan = self.g.tree.pats[p].span;
                 let hp = hpats[pi];
                 let q0 = self.p_of(hp, sty);
-                var above: [dyn]cover.Row = [];
-                for r in rows.iter() {
-                    above.push(cover.Row { ps: r.ps.clone() });
-                }
-                for r in mine.iter() {
-                    above.push(cover.Row { ps: r.ps.clone() });
-                }
                 let q = [q0];
-                let useful = self.cov.useful(&self.g.tys, above[..], q[..], tys[..]);
+                let useful = self.cov.useful(&self.g.tys, rows[..], q[..], tys[..]);
                 if self.cov.gave_up() {
                     self.too_complex(span, "match");
                     return;
                 }
                 if !useful {
                     var total_above = false;
-                    for r in above.iter() {
+                    for r in rows.iter() {
                         if self.cov.total(r.ps[0]) {
                             total_above = true;
                         }
@@ -17853,16 +17850,13 @@ impl Ck {
                                 break;
                             }
                             let qj = [self.cov.focused(q0, paths[oi][..], alts[j], false)];
-                            var above2: [dyn]cover.Row = [];
-                            for r in above.iter() {
-                                above2.push(cover.Row { ps: r.ps.clone() });
-                            }
                             let before_alts = self.cov.alts(alts[..j]);
                             let fb = self.cov.focused(q0, paths[oi][..], before_alts, true);
                             var fr: [dyn]i64 = [];
                             fr.push(fb);
-                            above2.push(cover.Row { ps: fr });
-                            let u = self.cov.useful(&self.g.tys, above2[..], qj[..], tys[..]);
+                            rows.push(cover.Row { ps: fr });
+                            let u = self.cov.useful(&self.g.tys, rows[..], qj[..], tys[..]);
+                            rows.pop();
                             if self.cov.gave_up() {
                                 self.too_complex(span, "match");
                                 return;
@@ -17876,12 +17870,11 @@ impl Ck {
                 }
                 var qr: [dyn]i64 = [];
                 qr.push(q0);
-                mine.push(cover.Row { ps: qr });
+                rows.push(cover.Row { ps: qr });
             }
-            if !has_guard {
-                for r in mine.iter() {
-                    rows.push(cover.Row { ps: r.ps.clone() });
-                }
+            // Only an arm without a guard covers its patterns.
+            if has_guard {
+                rows.truncate(base);
             }
         }
         let mres = self.cov.missing(&self.g.tys, rows[..], tys[..]);

@@ -859,7 +859,12 @@ def kf9_limits(klk, klc):
     - C2: 6,000 structs each holding the one before (names' containment
       search was cubic and the size checks and the IR's layouts quadratic:
       4,000 took 13 s in klk), and a ring of 6,000 (one cycle, reported
-      once)."""
+      once).
+    - C3: a `match` of 12,000 literal arms, and one of 3,000 tuples of a
+      literal and an alternative, some guarded, with a repeat at the end
+      (the rows above each pattern were copied for it, and each literal
+      gathered and sorted every row's ends: 4,000 arms took 1.45 s in klk,
+      0.6 s in klc, 8,000 took 6 s; 12,000 now 0.4 s)."""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-kf9-')
     try:
@@ -868,6 +873,10 @@ def kf9_limits(klk, klc):
         n = 6000
         structs = 'struct S0 {\n    x: i64,\n}\n' + ''.join(f'struct S{i} {{\n    x: S{i - 1},\n}}\n' for i in range(1, n + 1))
         ring = ''.join(f'struct R{i} {{\n    x: R{(i + 1) % n},\n}}\n' for i in range(n))
+        arms = 'fn f(x: i64) -> i64 {\n    match x {\n' + ''.join(f'        {i} => {i + 1},\n' for i in range(2 * n)) + '        _ => 0,\n    }\n}\nfn main() {\n    print(f(5), "\\n");\n}\n'
+        tuples = ('fn f(x: i64, b: u8) -> i64 {\n    match (x, b) {\n'
+                  + ''.join(f'        ({i}, 1 | 2){" if x > 2" if i % 7 == 0 else ""} => {i},\n' for i in range(n // 2))
+                  + '        (5, 2) => 0,\n        _ => 0,\n    }\n}\nfn main() {\n    print(f(5, 1), "\\n");\n}\n')
         cases = [  # (name, text, hard stack KB, address space bytes, exit, seconds)
             ('chain16384', chain(16384), 8192, None, 0, 20),
             ('chain16385', chain(16385), 8192, None, 1, 20),
@@ -875,6 +884,8 @@ def kf9_limits(klk, klc):
             ('chain892', chain(892), 8192, 150 << 20, 1, 20),
             ('structs', structs + f'fn main() {{\n    print(size_of(S{n}), "\\n");\n}}\n', None, None, 0, 2),
             ('ring', ring + 'fn main() {}\n', None, None, 1, 2),
+            ('arms', arms, None, None, 0, 2),
+            ('tuples', tuples, None, None, 1, 2),
         ]
         ok = True
         for name, text, stack, space, want, bound in cases:
@@ -901,7 +912,7 @@ def kf9_limits(klk, klc):
             if outs[0] != outs[1]:
                 print(f'kf9: {name}: klk and klc differ: exits {outs[0][0]} / {outs[1][0]}, stderr {"same" if outs[0][1] == outs[1][1] else "differs"}, IR {"same" if outs[0][2] == outs[1][2] else "differs"}')
                 ok = False
-        print(f'kf9: {"deep chains and nested structs as klc, in time" if ok else "NOT AS KF9 SAYS"}')
+        print(f'kf9: {"deep chains, nested structs and long matches as klc, in time" if ok else "NOT AS KF9 SAYS"}')
         return ok
     finally:
         shutil.rmtree(d)
