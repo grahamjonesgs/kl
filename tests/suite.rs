@@ -2446,11 +2446,14 @@ fn fmt_repository() -> Result<(), String> {
     if !matches!(o.status.code(), Some(0 | 1)) || err.contains("panicked") || err.contains("internal error") {
         problems.push(format!("klc fmt --check ended with {:?}:\n{err}", o.status.code()));
     }
-    let out = String::from_utf8_lossy(&o.stdout);
+    // (tests/fmt holds the fmt tests' inputs, unformatted and broken on
+    // purpose; tests/lsp/sites SH6's site programs, errors on purpose.)
+    let inputs = |l: &str| ["tests/fmt/", "tests/lsp/sites/"].iter().any(|d| l.starts_with(d) || l.starts_with(&format!("klc fmt: {d}")));
+    let out: String = String::from_utf8_lossy(&o.stdout).lines().filter(|l| !inputs(l)).map(|l| format!("{l}\n")).collect();
     if !out.is_empty() {
         problems.push(format!("not formatted (run `klc fmt` on them):\n{out}"));
     }
-    for l in String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.starts_with("klc fmt: ")) {
+    for l in String::from_utf8_lossy(&o.stderr).lines().filter(|l| l.starts_with("klc fmt: ") && !inputs(l)) {
         if !(l.starts_with("klc fmt: tests/fail/") && (l.contains("has syntax errors") || l.contains("not UTF-8"))) {
             problems.push(format!("unexpected: {l}"));
         }
