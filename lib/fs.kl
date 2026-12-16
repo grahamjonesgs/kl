@@ -50,11 +50,13 @@ fn has_nul(s: str) -> bool {
 
 /// `e` as Rust's `std::io::Error` prints an OS error: what the C library says, then
 /// ` (os error N)`. (`No such file or directory (os error 2)`; for a code the C library
-/// doesn't know, glibc's `Unknown error N`.)
+/// doesn't know, glibc's `Unknown error N`; for 0, glibc's `Success`.)
 pub fn io_text(e: os.Error) -> String {
     let m = e.message();
     var s: String = [];
-    if m == "unknown error" {
+    if e.code() == 0 {
+        append(&s, "Success");
+    } else if m == "unknown error" {
         append(&s, "Unknown error ", e.code());
     } else {
         append(&s, m);

@@ -382,7 +382,7 @@ fn limit_ms(limit: str) -> i64 {
 /// the message of a program that can't be started.
 fn run_limited(cmd: child.Command, prog: str, limit: str) -> Result<Ran, String> {
     child.ignore_sigpipe();
-    let c = match cmd.stdin(child.Stdio.Null).stdout(child.Stdio.Piped).stderr(child.Stdio.Piped).process_group().spawn() {
+    var c = match cmd.stdin(child.Stdio.Null).stdout(child.Stdio.Piped).stderr(child.Stdio.Piped).process_group().spawn() {
         Ok(c) => c,
         Err(e) => return Err(format("can't run ", prog, ": ", fs.io_text(e))),
     };

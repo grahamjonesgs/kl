@@ -33,7 +33,7 @@ fn slurp(fd: i64) -> String {
 }
 
 test fn pipes_both_ways() -> Result<(), os.Error> {
-    let c = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
+    var c = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
     assert(c.stderr < 0);
     assert_eq(c.extra.len, 0);
     child.write_all(c.stdin, "hello\n")?;
@@ -48,7 +48,7 @@ test fn pipes_both_ways() -> Result<(), os.Error> {
 }
 
 test fn stderr_and_exit_codes() -> Result<(), os.Error> {
-    let c = sh("echo out; echo err >&2; exit 7").stdout(Stdio.Piped).stderr(Stdio.Piped).spawn()?;
+    var c = sh("echo out; echo err >&2; exit 7").stdout(Stdio.Piped).stderr(Stdio.Piped).spawn()?;
     assert(c.stdin < 0);
     let a = slurp(c.stdout);
     let b = slurp(c.stderr);
@@ -63,11 +63,11 @@ test fn stderr_and_exit_codes() -> Result<(), os.Error> {
 
 test fn null_streams() -> Result<(), os.Error> {
     // cat reads /dev/null and ends at once; its output goes nowhere.
-    let c = Command.new("cat").stdin(Stdio.Null).stdout(Stdio.Null).spawn()?;
+    var c = Command.new("cat").stdin(Stdio.Null).stdout(Stdio.Null).spawn()?;
     assert(c.stdin < 0 && c.stdout < 0);
     assert(c.wait()?.success());
     // Writing to a null standard output works, and so does reading /dev/null.
-    let d = sh("echo gone; echo gone >&2; read x; echo \"[$x]\"").stdin(Stdio.Null).stdout(Stdio.Null).stderr(Stdio.Piped).spawn()?;
+    var d = sh("echo gone; echo gone >&2; read x; echo \"[$x]\"").stdin(Stdio.Null).stdout(Stdio.Null).stderr(Stdio.Piped).spawn()?;
     let e = slurp(d.stderr);
     assert_eq(e[..], "gone\n");
     child.close_fd(d.stderr);
@@ -76,25 +76,25 @@ test fn null_streams() -> Result<(), os.Error> {
 }
 
 test fn environment() -> Result<(), os.Error> {
-    let c = sh("echo \"$KLV:$KLW\"").env("KLV", "one").env("KLW", "two words").stdout(Stdio.Piped).spawn()?;
+    var c = sh("echo \"$KLV:$KLW\"").env("KLV", "one").env("KLW", "two words").stdout(Stdio.Piped).spawn()?;
     let s = slurp(c.stdout);
     assert_eq(s[..], "one:two words\n");
     child.close_fd(c.stdout);
     c.wait()?;
     // A later setting wins; a removed variable is gone; cleared, only the settings are left.
-    let d = sh("echo \"$KLV:[$HOME]\"").env("KLV", "a").env("KLV", "b").env_remove("HOME").stdout(Stdio.Piped).spawn()?;
+    var d = sh("echo \"$KLV:[$HOME]\"").env("KLV", "a").env("KLV", "b").env_remove("HOME").stdout(Stdio.Piped).spawn()?;
     let t = slurp(d.stdout);
     assert_eq(t[..], "b:[]\n");
     child.close_fd(d.stdout);
     d.wait()?;
-    let e = Command.new("/bin/sh").arg("-c").arg("echo \"$KLV|$HOME|$PATH\"").env_clear().env("KLV", "x").stdout(Stdio.Piped).spawn()?;
+    var e = Command.new("/bin/sh").arg("-c").arg("echo \"$KLV|$HOME|$PATH\"").env_clear().env("KLV", "x").stdout(Stdio.Piped).spawn()?;
     let u = slurp(e.stdout);
     assert_eq(u[0..2], "x|");
     assert(u[2..] != "");
     child.close_fd(e.stdout);
     e.wait()?;
     // Setting a value to the empty string, and a removal of what isn't there.
-    let f = sh("echo \"[${KLE-unset}]\"").env("KLE", "").env_remove("KL_NO_SUCH_VAR").stdout(Stdio.Piped).spawn()?;
+    var f = sh("echo \"[${KLE-unset}]\"").env("KLE", "").env_remove("KL_NO_SUCH_VAR").stdout(Stdio.Piped).spawn()?;
     let v = slurp(f.stdout);
     assert_eq(v[..], "[]\n");
     child.close_fd(f.stdout);
@@ -102,9 +102,47 @@ test fn environment() -> Result<(), os.Error> {
     Ok(())
 }
 
+/// What `cmd` writes to standard output, and its exit code.
+fn output_of(cmd: Command) -> (String, i64) {
+    var c = cmd.stdout(Stdio.Piped).spawn().unwrap();
+    let s = slurp(c.stdout);
+    child.close_fd(c.stdout);
+    let code = c.wait().unwrap().code().unwrap();
+    (s, code)
+}
+
+test fn environment_as_getenv_sees_it() {
+    // The review of SH6a (M1): `sh` imports the variables in order, so a later duplicate would
+    // win there anyway; `printenv` and `env` read the environment as `getenv` does (the first
+    // entry of a name), so they see what the child really got. As Rust's `Command`: the last
+    // change of a name wins.
+    let a = output_of(Command.new("printenv").arg("KLV").env("KLV", "a").env("KLV", "b"));
+    assert_eq(a.0[..], "b\n");
+    let b = output_of(Command.new("printenv").arg("KLV").env("KLV", "a").env_remove("KLV"));
+    assert_eq(b.0[..], "");
+    assert_eq(b.1, 1);
+    let c = output_of(Command.new("printenv").arg("KLV").env_remove("KLV").env("KLV", "c"));
+    assert_eq(c.0[..], "c\n");
+    let d = output_of(Command.new("printenv").arg("KLV").env("KLV", "a").env_remove("KLV").env("KLW", "w").env("KLV", "d"));
+    assert_eq(d.0[..], "d\n");
+    // One entry for each name, nothing else after `env_clear`: what `env` lists is all there is.
+    let e = output_of(Command.new("env").env_clear().env("KLV", "a").env("KLW", "w").env("KLV", "e").env_remove("KLW"));
+    assert_eq(e.0[..], "KLV=e\n");
+    // `env_clear` drops what was set before it, as Rust's does.
+    let f = output_of(Command.new("env").env("KLV", "a").env_clear());
+    assert_eq(f.0[..], "");
+    let g = output_of(Command.new("env").env("KLV", "a").env_clear().env("KLW", "g"));
+    assert_eq(g.0[..], "KLW=g\n");
+    // An inherited variable, set twice, appears once.
+    let h = output_of(Command.new("sh").arg("-c").arg("env | grep -c '^HOME='").env("HOME", "/x").env("HOME", "/y"));
+    assert_eq(h.0[..], "1\n");
+    let i = output_of(Command.new("printenv").arg("HOME").env("HOME", "/x").env("HOME", "/y"));
+    assert_eq(i.0[..], "/y\n");
+}
+
 test fn extra_descriptors() -> Result<(), os.Error> {
     // The child reads descriptor 3 and writes descriptor 5.
-    let c = sh("cat <&3 >&5").pipe_to(3).pipe_from(5).spawn()?;
+    var c = sh("cat <&3 >&5").pipe_to(3).pipe_from(5).spawn()?;
     assert_eq(c.extra.len, 2);
     child.write_all(c.extra[0], "through fd 3")?;
     child.close_fd(c.extra[0]);
@@ -113,7 +151,7 @@ test fn extra_descriptors() -> Result<(), os.Error> {
     child.close_fd(c.extra[1]);
     assert(c.wait()?.success());
     // A pipe end the child isn't given is close-on-exec: it sees 0, 1, 2 and the ones asked for.
-    let d = sh("ls /proc/self/fd | wc -l").stdout(Stdio.Piped).pipe_from(7).spawn()?;
+    var d = sh("ls /proc/self/fd | wc -l").stdout(Stdio.Piped).pipe_from(7).spawn()?;
     let n = slurp(d.stdout);
     var count: i64 = 0;
     for i in 0..n.len {
@@ -132,7 +170,7 @@ test fn extra_descriptors() -> Result<(), os.Error> {
 test fn descriptor_numbers_that_collide_with_pipe_ends() -> Result<(), os.Error> {
     // The child's descriptors 3 to 6 are all asked for at once; none of this process's own ends
     // may be taken for one of them.
-    let c = sh("echo a >&3; echo b >&4; cat <&5; echo c >&6").pipe_from(3).pipe_from(4).pipe_to(5).pipe_from(6).stdout(Stdio.Piped).spawn()?;
+    var c = sh("echo a >&3; echo b >&4; cat <&5; echo c >&6").pipe_from(3).pipe_from(4).pipe_to(5).pipe_from(6).stdout(Stdio.Piped).spawn()?;
     child.write_all(c.extra[2], "five\n")?;
     child.close_fd(c.extra[2]);
     let o = slurp(c.stdout);
@@ -170,17 +208,21 @@ test fn spawn_errors() {
 }
 
 test fn wait_and_try_wait() -> Result<(), os.Error> {
-    let c = Command.new("sleep").arg("30").spawn()?;
+    var c = Command.new("sleep").arg("30").spawn()?;
     assert(c.try_wait()?.is_none());
     assert(c.try_wait()?.is_none());
     c.kill(child.SIGTERM)?;
     let st = c.wait()?;
     assert_eq(st.signal(), Some(15));
     assert_eq(st.code(), None);
-    // Already waited for: there is nothing to wait for.
-    want(c.wait().unwrap_err(), "No child processes (os error 10)");
-    want(c.try_wait().unwrap_err(), "No child processes (os error 10)");
-    let d = sh("exit 3").spawn()?;
+    // Already waited for: as Rust's `Child`, it keeps the status, and `kill` sends nothing (the
+    // review of SH6a, m2). The pid itself has nothing left to wait for.
+    assert_eq(c.wait()?.signal(), Some(15));
+    assert_eq(c.try_wait()?.unwrap().signal(), Some(15));
+    c.kill(child.SIGKILL)?;
+    want(child.wait(c.pid).unwrap_err(), "No child processes (os error 10)");
+    want(child.try_wait(c.pid).unwrap_err(), "No child processes (os error 10)");
+    var d = sh("exit 3").spawn()?;
     var got: Option<process.ExitStatus> = None;
     var tries = 0;
     while got.is_none() && tries < 2000 {
@@ -191,7 +233,10 @@ test fn wait_and_try_wait() -> Result<(), os.Error> {
         tries += 1;
     }
     assert_eq(got.unwrap().code(), Some(3));
-    let k = Command.new("sleep").arg("30").spawn()?;
+    // Seen by `try_wait`: kept too.
+    assert_eq(d.wait()?.code(), Some(3));
+    d.kill(child.SIGKILL)?;
+    var k = Command.new("sleep").arg("30").spawn()?;
     k.kill(child.SIGKILL)?;
     assert_eq(k.wait()?.signal(), Some(9));
     Ok(())
@@ -202,11 +247,28 @@ test fn kill_errors() {
     assert_eq(child.kill(-1, 15).unwrap_err().code(), EINVAL);
     want(child.kill(2000000000, 15).unwrap_err(), "No such process (os error 3)");
     want(child.kill(1, 99999).unwrap_err(), "Invalid argument (os error 22)");
+    // The review of SH6a (m1): a pid outside pid_t's range is refused before it is cut to 32
+    // bits (2^32 would be 0, our group; 2^32 - 1 would be -1, every process). Signal 0 only
+    // checks, so nothing is sent even if the refusal failed.
+    assert_eq(child.kill(4294967296, 0).unwrap_err().code(), EINVAL);
+    assert_eq(child.kill(4294967295, 0).unwrap_err().code(), EINVAL);
+    assert_eq(child.kill(-4294967296, 0).unwrap_err().code(), EINVAL);
+    assert_eq(child.kill(-4294967295, 0).unwrap_err().code(), EINVAL);
+    assert_eq(child.kill(2147483648, 0).unwrap_err().code(), EINVAL);
+    assert_eq(child.kill(-2147483648, 0).unwrap_err().code(), EINVAL);
+    want(child.kill(2147483647, 0).unwrap_err(), "No such process (os error 3)");
+    // `wait` and `try_wait` take only a positive pid_t (waitpid would take 0 and negative pids
+    // as "any child" or a group).
+    for pid in [0, -1, -5, 4294967296, 4294967297, 2147483648, -4294967296] {
+        assert_eq(child.wait(pid).unwrap_err().code(), EINVAL);
+        assert_eq(child.try_wait(pid).unwrap_err().code(), EINVAL);
+    }
+    want(child.wait(2147483647).unwrap_err(), "No child processes (os error 10)");
 }
 
 test fn a_process_group_is_killed_whole() -> Result<(), os.Error> {
     // The shell starts a sleep and says its pid; killing the group ends both.
-    let c = sh("sleep 30 & echo $!; wait").process_group().stdout(Stdio.Piped).spawn()?;
+    var c = sh("sleep 30 & echo $!; wait").process_group().stdout(Stdio.Piped).spawn()?;
     var line: [32]u8 = [0; 32];
     var n: i64 = 0;
     loop {
@@ -242,11 +304,11 @@ test fn a_process_group_is_killed_whole() -> Result<(), os.Error> {
 }
 
 test fn without_a_group_the_child_shares_ours() -> Result<(), os.Error> {
-    let c = sh("read a b c d e rest < /proc/$$/stat; echo $e").stdout(Stdio.Piped).spawn()?;
+    var c = sh("read a b c d e rest < /proc/$$/stat; echo $e").stdout(Stdio.Piped).spawn()?;
     let a = slurp(c.stdout);
     child.close_fd(c.stdout);
     c.wait()?;
-    let d = sh("read a b c d e rest < /proc/$$/stat; echo $e").process_group().stdout(Stdio.Piped).spawn()?;
+    var d = sh("read a b c d e rest < /proc/$$/stat; echo $e").process_group().stdout(Stdio.Piped).spawn()?;
     let b = slurp(d.stdout);
     child.close_fd(d.stdout);
     d.wait()?;
@@ -262,8 +324,8 @@ test fn without_a_group_the_child_shares_ours() -> Result<(), os.Error> {
 }
 
 test fn poll_waits_for_events() -> Result<(), os.Error> {
-    let a = sh("sleep 0.3; echo late").stdout(Stdio.Piped).spawn()?;
-    let b = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
+    var a = sh("sleep 0.3; echo late").stdout(Stdio.Piped).spawn()?;
+    var b = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
     var ps = [child.PollFd { fd: a.stdout as i32, events: child.POLLIN, revents: 0 }, child.PollFd { fd: b.stdout as i32, events: child.POLLIN, revents: 0 }];
     // Nothing yet: 0 at once, and 0 after the time.
     assert_eq(child.poll(ps[..], 0)?, 0);
@@ -300,7 +362,7 @@ test fn poll_waits_for_events() -> Result<(), os.Error> {
 }
 
 test fn non_blocking_reads_and_writes() -> Result<(), os.Error> {
-    let c = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
+    var c = Command.new("cat").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
     child.set_nonblocking(c.stdout, true)?;
     var buf: [8]u8 = [0; 8];
     let e = child.read_fd(c.stdout, buf[..]).unwrap_err();
@@ -321,7 +383,7 @@ test fn non_blocking_reads_and_writes() -> Result<(), os.Error> {
 
 test fn a_big_write_to_a_slow_reader() -> Result<(), os.Error> {
     // A megabyte through a pipe whose reader is another process: the writer must wait for room.
-    let c = sh("wc -c").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
+    var c = sh("wc -c").stdin(Stdio.Piped).stdout(Stdio.Piped).spawn()?;
     child.set_nonblocking(c.stdin, true)?;
     var chunk: [10000]u8 = ['x'; 10000];
     for i in 0..100 {
@@ -344,7 +406,7 @@ test fn a_big_write_to_a_slow_reader() -> Result<(), os.Error> {
 
 test fn a_closed_reader_is_epipe() -> Result<(), os.Error> {
     child.ignore_sigpipe();
-    let c = Command.new("true").stdin(Stdio.Piped).spawn()?;
+    var c = Command.new("true").stdin(Stdio.Piped).spawn()?;
     c.wait()?;
     let e = child.write_all(c.stdin, "nobody reads this").unwrap_err();
     assert_eq(e.code(), 32);
@@ -354,7 +416,7 @@ test fn a_closed_reader_is_epipe() -> Result<(), os.Error> {
 }
 
 test fn read_exact_stops_at_the_end() -> Result<(), os.Error> {
-    let c = sh("printf abc").stdout(Stdio.Piped).spawn()?;
+    var c = sh("printf abc").stdout(Stdio.Piped).spawn()?;
     var buf: [10]u8 = [0; 10];
     assert_eq(child.read_exact(c.stdout, buf[..])?, 3);
     assert_eq(buf[0..3] as str, "abc");
@@ -372,7 +434,7 @@ test fn a_child_gets_the_default_sigpipe() -> Result<(), os.Error> {
     // This process ignores SIGPIPE; the child must still die of it when it writes to a pipe nobody
     // reads.
     child.ignore_sigpipe();
-    let c = Command.new("yes").stdout(Stdio.Piped).spawn()?;
+    var c = Command.new("yes").stdout(Stdio.Piped).spawn()?;
     var buf: [1]u8 = [0; 1];
     assert_eq(child.read_exact(c.stdout, buf[..])?, 1);
     child.close_fd(c.stdout);

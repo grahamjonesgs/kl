@@ -33,6 +33,7 @@
 #include <unistd.h>
 #ifdef KL_PROCESS
 #include <dirent.h>
+#include <limits.h>
 #include <poll.h>
 #include <spawn.h>
 #include <sys/stat.h>
@@ -941,11 +942,15 @@ int64_t kl_os_spawn(const char *prog, const char *argv_nul, int64_t argv_len, in
 }
 
 /* Waits for `pid`: its exit code (0 to 255), 256 plus the signal that
- * ended it (+ 128 more if it dumped core), or -errno. */
+ * ended it (+ 128 more if it dumped core), or -errno. A pid that isn't a
+ * positive pid_t is refused (waitpid takes 0 and negative ones as "any
+ * child" or a group). */
 int64_t kl_os_wait(int64_t pid)
 {
 	int st;
 	pid_t r;
+	if (pid <= 0 || pid > INT_MAX)
+		return -EINVAL;
 	do
 		r = waitpid((pid_t)pid, &st, 0);
 	while (r < 0 && errno == EINTR);
@@ -1104,6 +1109,8 @@ int64_t kl_os_try_wait(int64_t pid)
 {
 	int st;
 	pid_t r;
+	if (pid <= 0 || pid > INT_MAX)
+		return -EINVAL;
 	do
 		r = waitpid((pid_t)pid, &st, WNOHANG);
 	while (r < 0 && errno == EINTR);
@@ -1130,6 +1137,8 @@ int64_t kl_os_try_wait(int64_t pid)
 int64_t kl_os_poll(struct pollfd *fds, int64_t n, int64_t ms)
 {
 	struct timespec end;
+	if (ms < 0)
+		ms = -1;
 	if (ms > 0) {
 		clock_gettime(CLOCK_MONOTONIC, &end);
 		end.tv_sec += ms / 1000;
@@ -1168,10 +1177,12 @@ int64_t kl_os_nonblock(int64_t fd, int64_t on)
 	return fcntl((int)fd, F_SETFL, fl) < 0 ? -(int64_t)errno : 0;
 }
 
-/* kill, except that pid 0 and -1 (this group, everybody) are refused. */
+/* kill, except that pid 0 and -1 (this group, everybody) are refused, and
+ * so is a pid outside pid_t's range (checked before the cast, which would
+ * turn 2^32 into 0 and 2^32 - 1 into -1). */
 int64_t kl_os_kill(int64_t pid, int64_t sig)
 {
-	if (pid == 0 || pid == -1)
+	if (pid == 0 || pid == -1 || pid > INT_MAX || pid <= INT_MIN)
 		return -EINVAL;
 	return kill((pid_t)pid, (int)sig) < 0 ? -(int64_t)errno : 0;
 }

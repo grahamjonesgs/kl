@@ -1569,6 +1569,10 @@ fn runtime_symbols_reserved() -> Result<(), String> {
             if o.status.code() != Some(1) || !missed.is_empty() {
                 return Err(format!("export fns of the process helpers' C names {missed:?} aren't rejected in a program that uses `{lib}`:\n{err}"));
             }
+            // The review of SH6a (n4): the message names the module the program uses.
+            if !err.contains(&format!("in a program that loads `{lib}`")) || err.contains("in a program that loads `process`") != (lib == "process") {
+                return Err(format!("the refusal doesn't name `{lib}`, the module the program uses:\n{err}"));
+            }
         }
         let f = dir.join("exports-noproc.kl");
         std::fs::write(&f, &body).unwrap();

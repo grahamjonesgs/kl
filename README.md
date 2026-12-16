@@ -933,11 +933,12 @@ own, so no existing program's IR changes; both use `os` for `os.Error` and `chil
 | `fs.lstat(path)` -> `fs.Meta { kind, mode, nlink, uid, gid, size }`, `fs.FileKind` (`File`, `Dir`, `Symlink`, `Other`) | the metadata of a path without following a link; `mode` is the permission, setuid, setgid and sticky bits |
 | `fs.read_dir(path)` -> `[dyn]fs.DirEntry { name, kind }` | a directory's entries in the system's order, without `.` and `..` |
 | `fs.rename`, `fs.chmod(path, mode)`, `fs.fchown(&file, uid, gid)`, `fs.readlink`, `fs.exe_path()` | C's `rename`, `chmod`, `fchown` (on an open `os.File`; `-1` leaves an id), `readlink` and `/proc/self/exe` |
-| `child.Command` | `new(prog)`, `arg`, `args`, `env(k, v)`, `env_remove`, `env_clear`, `stdin`/`stdout`/`stderr(child.Stdio.Inherit \| Piped \| Null)`, `pipe_to(fd)`, `pipe_from(fd)` (another descriptor of the child), `process_group()`, `spawn()` -> `child.Child { pid, stdin, stdout, stderr, extra }` (this process's ends as descriptor numbers, -1 for none) with `wait`, `try_wait`, `kill(sig)` |
-| `child.poll(fds, ms)`, `PollFd`, `POLLIN`..., `set_nonblocking`, `read_fd`, `write_fd`, `write_all`, `read_exact`, `close_fd`, `wait`, `try_wait`, `kill(pid, sig)` (a negative pid is a group), `ignore_sigpipe()` | what a server loop over several pipes needs; `read_exact` returns how many bytes it got (fewer than asked only at the end of the stream) |
+| `child.Command` | `new(prog)`, `arg`, `args`, `env(k, v)`, `env_remove`, `env_clear`, `stdin`/`stdout`/`stderr(child.Stdio.Inherit \| Piped \| Null)`, `pipe_to(fd)`, `pipe_from(fd)` (another descriptor of the child), `process_group()`, `spawn()` -> `child.Child { pid, stdin, stdout, stderr, extra }` (this process's ends as descriptor numbers, -1 for none) with `wait`, `try_wait`, `kill(sig)`; as Rust's `Command`, the last change of a variable wins and `env_clear` drops the earlier ones, and as Rust's `Child` (so a `var`), it keeps the status once `wait` or `try_wait` has it, and `kill` then sends nothing |
+| `child.poll(fds, ms)`, `PollFd`, `POLLIN`..., `set_nonblocking`, `read_fd`, `write_fd`, `write_all`, `read_exact`, `close_fd`, `wait`, `try_wait` (a positive pid only), `kill(pid, sig)` (a negative pid is a group; 0, -1 and a pid outside C's `pid_t` are refused), `ignore_sigpipe()` | what a server loop over several pipes needs; `read_exact` returns how many bytes it got (fewer than asked only at the end of the stream) |
 
 The runtime's helpers for both are in klrt.c's `KL_PROCESS` part (new functions `kl_os_lstat`,
-`kl_os_spawn2`, ...; none of the existing ones changed), compiled for a program that loads
+`kl_os_spawn2`, ...; of the existing ones only `kl_os_wait` changed: it refuses a pid that isn't a
+positive `pid_t`), compiled for a program that loads
 `process`, `fs` or `child`. Tests: tests/libtests/fs_tests.kl and child_tests.kl, tests/fail/
 fs_baremetal.kl and child_baremetal.kl.
 
