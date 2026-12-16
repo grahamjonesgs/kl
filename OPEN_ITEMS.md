@@ -4128,8 +4128,16 @@ verdict is the same, only the text of a note changed.
   and builds nothing klc refuses, executables identical; dumps 0 differ; site review 233/233 checked;
   oracle clean; frames and stack table pass; `klk check klk/main.kl` accept at both targets; fixed
   point holds, and the checked fixed point holds under `ulimit -v 24000000` (§57.7: 45.5 M
-  allocations, leak check 0). Left: SH5m, the design's seeded ownership mutants of tests/run (§2.3),
-  then the board run with full checking.
+  allocations, leak check 0). Left: the board run with full checking (SH5m done, below).
+
+- **SH5m merged (2026-12-16, main ad14ee0; SELF_HOSTING_PLAN §58).** The design's seeded ownership
+  mutants of tests/run (§2.3): klk/tools/ownmut.py, 12 kinds (the design's six plus ret_local,
+  move_loop, rw_shared, free_twice, reorder, capture), deterministic. Gate `stages.py ownmut` (seed
+  5058, 9,418 mutants, 8,861 kept, 3,173 refused with 54 distinct first errors): klk check and klk
+  build equal klc on every job (exit, stderr byte for byte, IR) at x86_64-linux and a klausscpu-linux
+  sample; seeds 7 and 11 (21,048 more) also 0 differences; baseline empty. No klc bug: 5,431 accepted
+  mutants run `--checked` with no use after free or double free. Five `check_use` sites reached for
+  the first time; 50 tests/fail/sh5m_*.kl.
 
 ## 2. Open: the language
 
