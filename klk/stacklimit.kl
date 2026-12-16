@@ -1,13 +1,24 @@
-//! klk's stack (SELF_HOSTING_PLAN §30; the SH4 design's S1, Revision 1
-//! MAJOR 1). klk recurses on an expression's depth, and the longest chains
-//! klc accepts (16,384 links, KF2) need ~73 MB of klk's frames, past the
-//! 8 MB soft limit a shell gives. Linux grows the main thread's stack on
-//! each fault against the current soft limit, and exec left a gap of at
-//! least 128 MB below it (x86-64; over 1 GB on klausscpu), so raising the
-//! soft limit in this process is enough: no re-exec and no child to wait
-//! for. (Kl can't size its own stack: OPEN_ITEMS §1h 21.) If the board's
-//! table shows the growth failing in-process, the fallback is `execv` of
-//! /proc/self/exe in place (the same PID, nothing waiting).
+//! klk's stack (SELF_HOSTING_PLAN §30 and §61; the SH4 design's S1,
+//! Revision 1 MAJOR 1). klk recurses on an expression's depth, and the
+//! longest chains klc accepts (16,384 links, KF2) need ~31 MB of klk's
+//! frames, past the 8 MB a shell gives.
+//!
+//! As klc does (main.rs `on_klc_stack`), klk runs on a thread of its own
+//! with klc's stack (`run`): 256 MB of address space, or under an address
+//! space limit a quarter of what is left, halved while the thread can't
+//! be had, and the parser's height limit follows the stack it got
+//! (`height_for`: klc's formula, so klk refuses a chain exactly where klc
+//! does). A thread's stack is a mapping, not the main thread's, so no
+//! `RLIMIT_STACK` caps it: under a hard 8 MB limit klk takes what klc
+//! takes (KF9; before, klk raised only its soft limit, up to the hard
+//! one, and died of SIGSEGV past it).
+//!
+//! Without a thread (none can be had), klk runs on the main thread with
+//! klc's limit for it (`height_for(8 MB)`), and raises its soft limit to
+//! min(hard, 128 MB) (`raise`), giving it back before clang and the tests
+//! run (`restore`). (Kl can't size its own stack or pass a function to C:
+//! OPEN_ITEMS §1h 21; `run` reads an `export fn`'s address from its
+//! function value, which is C's pointer to it.)
 
 /// C's `struct rlimit` (x86-64 glibc and klausscpu's musl: two 64-bit
 /// words).
@@ -53,4 +64,154 @@ pub fn restore(first: u64) {
     }
     r.cur = first;
     let _ = unsafe { setrlimit(RLIMIT_STACK, &r) };
+}
+
+// ---- klk's thread (KF9) -----------------------------------------------------
+
+/// pthread_attr_t's storage: 56 bytes on x86-64 glibc and 64-bit musl,
+/// with room to spare.
+struct Attr {
+    w: [16]u64,
+}
+
+extern fn pthread_attr_init(a: *Attr) -> i32;
+extern fn pthread_attr_setstacksize(a: *Attr, size: u64) -> i32;
+extern fn pthread_attr_destroy(a: *Attr) -> i32;
+/// `start` is the C function's address and `arg` its `void *`; a
+/// pthread_t is 8 bytes on both targets (glibc's `unsigned long`, musl's
+/// pointer).
+extern fn pthread_create(t: *u64, a: *const Attr, start: u64, arg: u64) -> i32;
+extern fn pthread_join(t: u64, ret: u64) -> i32;
+/// RTLD_DEFAULT (0 in glibc and musl) and a C name: its address, or 0.
+extern fn dlsym(h: u64, name: *const u8) -> u64;
+
+/// glibc's M_ARENA_MAX (mallopt's parameter).
+let M_ARENA_MAX: i32 = -8;
+
+fn no_arena(a: i32, b: i32) -> i32 {
+    0
+}
+
+/// glibc gives a thread its own malloc arena, whose heaps kept ~9 MB more
+/// at klk's peak on klk/main.kl (119 against 110 MB): klk's thread is the
+/// only one that allocates while it runs, so one arena (the main
+/// thread's) serves, as before KF9. `mallopt` is glibc's, so it is found
+/// by name (musl has none: dlsym gives 0 and nothing changes; mallocng has
+/// no arenas).
+fn one_arena() {
+    let name: [8]u8 = ['m', 'a', 'l', 'l', 'o', 'p', 't', 0];
+    let addr = unsafe { dlsym(0, &name[0]) };
+    if addr == 0 {
+        return;
+    }
+    // (A function value is C's pointer to the function: written as a word.)
+    var mallopt: fn(i32, i32) -> i32 = no_arena;
+    unsafe {
+        *((&mallopt as *raw fn(i32, i32) -> i32) as u64 as *raw u64) = addr;
+    }
+    let _ = mallopt(M_ARENA_MAX, 1);
+}
+
+/// RLIMIT_AS (9 on x86-64 and in the generic numbering, klausscpu-linux's
+/// musl).
+let RLIMIT_AS: i32 = 9;
+
+/// klc's STACK (a release build's): the stack klk asks for.
+let STACK: u64 = 256 << 20;
+/// klc's STACK_MIN: the least stack klk's thread is given.
+let STACK_MIN: u64 = 16 << 20;
+/// klc's STACK_RESERVE: what a stack holds besides a chain.
+let STACK_RESERVE: u64 = 8 << 20;
+/// klc's THREAD_COST: what a thread costs the address space besides its
+/// stack (glibc's heap for it).
+let THREAD_COST: u64 = 64 << 20;
+/// klc's HEAP_MIN: the least heap kept when STACK_MIN is taken.
+let HEAP_MIN: u64 = 64 << 20;
+/// klc's HEIGHT_MIN: the parser's least height limit.
+let HEIGHT_MIN: u64 = 64;
+/// The main thread's stack, as klc counts it (`height_for(8 << 20)`).
+let MAIN_STACK: u64 = 8 << 20;
+
+/// The parser's limit on a chain's height for a stack of `size` bytes
+/// (klc's `height_for`): `max` (parser.kl's MAX_HEIGHT) with STACK, in
+/// proportion beyond STACK_RESERVE with less, at least HEIGHT_MIN.
+pub fn height_for(size: u64, max: i64) -> i64 {
+    let per = STACK - STACK_RESERVE;
+    let have = if size > STACK_RESERVE { size - STACK_RESERVE } else { 0 };
+    let h = (max as u64) * have / per;
+    if h < HEIGHT_MIN {
+        HEIGHT_MIN as i64
+    } else if h > max as u64 {
+        max
+    } else {
+        h as i64
+    }
+}
+
+/// The stack klk asks for (klc's `stack_wanted`): STACK, or under an
+/// address space limit a quarter of what is left beyond THREAD_COST, but
+/// at least STACK_MIN while HEAP_MIN is left; 0, to stay on the main
+/// thread, if not even that.
+fn wanted() -> u64 {
+    var r = Rlimit { cur: 0, max: 0 };
+    if unsafe { getrlimit(RLIMIT_AS, &r) } != 0 || r.cur == 0xffffffffffffffff {
+        return STACK;
+    }
+    let l = r.cur;
+    var s = if l > THREAD_COST { (l - THREAD_COST) / 4 } else { 0 };
+    if s > STACK {
+        s = STACK;
+    }
+    if s >= STACK_MIN {
+        s
+    } else if l >= THREAD_COST + STACK_MIN + HEAP_MIN {
+        STACK_MIN
+    } else {
+        0
+    }
+}
+
+/// Runs `body` (an `export fn`, whose function value is its C address) on
+/// a thread with klc's stack (`wanted`), or, if that thread can't be had,
+/// on one with half of it, and so on down to STACK_MIN (klc's
+/// `on_klc_stack`), and returns the stack it ran on once it has returned.
+/// 0 if no thread could be had: `body` hasn't run, and the caller runs
+/// it on the main thread (whose stack klc counts as MAIN_STACK).
+pub fn run(body: fn(u64) -> u64) -> u64 {
+    var size = wanted();
+    if size == 0 {
+        return 0;
+    }
+    // (A function value is C's pointer to the function: read as a word.)
+    let f = body;
+    let start = unsafe { *((&f as *raw fn(u64) -> u64) as u64 as *raw u64) };
+    one_arena();
+    loop {
+        var at = Attr { w: [0; 16] };
+        var t: u64 = 0;
+        var made = false;
+        if unsafe { pthread_attr_init(&at) } == 0 {
+            if unsafe { pthread_attr_setstacksize(&at, size) } == 0 {
+                made = unsafe { pthread_create(&t, &at, start, size) } == 0;
+            }
+            let _ = unsafe { pthread_attr_destroy(&at) };
+        }
+        if made {
+            let _ = unsafe { pthread_join(t, 0) };
+            return size;
+        }
+        if size <= STACK_MIN {
+            return 0;
+        }
+        size = size / 2;
+        if size < STACK_MIN {
+            size = STACK_MIN;
+        }
+    }
+}
+
+/// The main thread's stack, as `run`'s caller counts it when no thread
+/// could be had.
+pub fn main_stack() -> u64 {
+    MAIN_STACK
 }

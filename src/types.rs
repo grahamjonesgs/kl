@@ -307,11 +307,56 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
         // So does an iterator (milestone I-b, plan §28.7.1, ID38): a copy
         // would run on its own. (It owns no memory for it.)
         Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if is_iterator(t, d) => true,
-        // (Each struct and enum once, `memo_layout`: nested instances.)
-        Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
-        Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
+        // (Each struct and enum once, `memo_layout`: nested instances. One
+        // already being asked holds itself by value, which the containment
+        // check refuses, but names' collection asks before that check cuts
+        // it: it counts as owning nothing there, KF9b.)
+        Type::Struct(id) => !owns_busy(3, *id) && memo_layout(3, *id, || owns_in(3, *id, || d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)))).0 == 1,
+        Type::Tagged(id) => !owns_busy(4, *id) && memo_layout(4, *id, || owns_in(4, *id, || d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))))).0 == 1,
         _ => false,
     }
+}
+
+thread_local! {
+    /// The structs (3) and enums (4) whose `owns` is being worked out: a
+    /// flag for each id (indexed by `what - 3`; a list scanned at each
+    /// `owns` was quadratic in a chain's depth, KF9's review) and the
+    /// order they were marked in.
+    static OWNS_BUSY: RefCell<([Vec<bool>; 2], Vec<(u8, usize)>)> = const { RefCell::new(([Vec::new(), Vec::new()], Vec::new())) };
+}
+
+/// Is `owns` of struct or enum `id` being worked out (`what` 3 or 4)?
+fn owns_busy(what: u8, id: usize) -> bool {
+    OWNS_BUSY.with(|b| b.borrow().0[(what - 3) as usize].get(id).copied().unwrap_or(false))
+}
+
+/// `f` (whether `id` owns memory) with `id` marked as being worked out.
+fn owns_in(what: u8, id: usize, f: impl FnOnce() -> bool) -> (u128, u128) {
+    /// Unmarks it when `f` ends or unwinds (the language server catches
+    /// panics).
+    struct Busy;
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            OWNS_BUSY.with(|b| {
+                if let Ok(mut b) = b.try_borrow_mut()
+                    && let Some((what, id)) = b.1.pop()
+                {
+                    b.0[(what - 3) as usize][id] = false;
+                }
+            });
+        }
+    }
+    OWNS_BUSY.with(|b| {
+        let mut b = b.borrow_mut();
+        let flags = &mut b.0[(what - 3) as usize];
+        if flags.len() <= id {
+            flags.resize(id + 1, false);
+        }
+        flags[id] = true;
+        b.1.push((what, id));
+    });
+    let _busy = Busy;
+    (f() as u128, 0)
 }
 
 /// The program's implementation (written or derived) of trait `tr` for
@@ -1578,22 +1623,6 @@ fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, 
     if let Some(v) = LAYOUTS.with(|m| m.borrow().1.get(&(what, id)).copied()) {
         return v;
     }
-    /// Decrements the depth when the computation ends or unwinds (the
-    /// language server catches panics and keeps its thread), and clears the
-    /// memo when the outermost one is over.
-    struct Depth;
-    impl Drop for Depth {
-        fn drop(&mut self) {
-            LAYOUTS.with(|m| {
-                if let Ok(mut m) = m.try_borrow_mut() {
-                    m.0 = m.0.saturating_sub(1);
-                    if m.0 == 0 {
-                        m.1.clear();
-                    }
-                }
-            });
-        }
-    }
     LAYOUTS.with(|m| m.borrow_mut().0 += 1);
     let guard = Depth;
     let v = f();
@@ -1605,6 +1634,41 @@ fn memo_layout(what: u8, id: usize, f: impl FnOnce() -> (u128, u128)) -> (u128, 
     });
     drop(guard);
     v
+}
+
+/// Decrements `LAYOUTS`' depth when a computation (or `layout_scope`) ends
+/// or unwinds (the language server catches panics and keeps its thread),
+/// and clears the memo when the outermost one is over.
+struct Depth;
+
+impl Drop for Depth {
+    fn drop(&mut self) {
+        LAYOUTS.with(|m| {
+            if let Ok(mut m) = m.try_borrow_mut() {
+                m.0 = m.0.saturating_sub(1);
+                if m.0 == 0 {
+                    m.1.clear();
+                }
+            }
+        });
+    }
+}
+
+/// Runs `f` with the layout memo (`LAYOUTS`) kept from one outermost
+/// computation to the next (KF9): a loop asking each struct's layout in
+/// turn laid a chain of nested structs out again for each, quadratic in
+/// its length. The layouts mustn't change while `f` runs: where `f`
+/// changes a struct's or enum's fields, it calls `layout_forget`.
+pub fn layout_scope<R>(f: impl FnOnce() -> R) -> R {
+    LAYOUTS.with(|m| m.borrow_mut().0 += 1);
+    let _guard = Depth;
+    f()
+}
+
+/// Forgets the layouts memoised so far (in a `layout_scope`, after a
+/// struct's or enum's fields changed).
+pub fn layout_forget() {
+    LAYOUTS.with(|m| m.borrow_mut().1.clear());
 }
 
 /// Size and alignment of a struct (or a variant's payload) with these
@@ -1814,6 +1878,11 @@ pub struct LlLayouts {
 
 impl LlLayouts {
     pub fn new(d: &Defs) -> LlLayouts {
+        // (Each struct's layout once, KF9.)
+        layout_scope(|| LlLayouts::make(d))
+    }
+
+    fn make(d: &Defs) -> LlLayouts {
         let mut l = LlLayouts { structs: Vec::new(), enums: Vec::new(), struct_align: Vec::new() };
         let mut memo_s: Vec<Option<bool>> = vec![None; d.structs.len()];
         let mut memo_e: Vec<Option<bool>> = vec![None; d.enums.len()];

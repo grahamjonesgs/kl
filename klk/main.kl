@@ -1,11 +1,11 @@
-//! klk: the Kl compiler written in Kl (SELF_HOSTING_PLAN.md). So far its front
-//! end (SH1), the merging of modules (SH2a0) and names' collection without
-//! the traits (SH2a1): `klk dump-ast` and `klk dump-hir --sigs` print what
-//! klc's hidden `klc dump-ast` and `klc dump-hir --sigs` print, the oracles
-//! klk is compared with (klk/tools/oracle.sh). And klc's raw dumps (SH3a1):
-//! `klk dump-hir --raw --from-dump X` reads one into klk's program and
-//! prints it back (hirio.kl), and `klk stage ... --from-dump X` will run an
-//! SH3 stage on one.
+//! klk: the Kl compiler written in Kl (SELF_HOSTING_PLAN.md): `klk build`,
+//! `klk test` and `klk check` give what klc gives (pipeline.kl), and klc's
+//! hidden dumps are its oracles: `klk dump-ast` and `klk dump-hir --sigs`
+//! print what `klc dump-ast` and `klc dump-hir --sigs` print
+//! (klk/tools/oracle.sh); `klk dump-hir --raw --from-dump X` reads klc's raw
+//! dump into klk's program and prints it back (hirio.kl), and `klk stage
+//! ... --from-dump X` runs a pass on one. The usage (`klk --help`) is
+//! pipeline.kl's `USAGE`.
 use os;
 use spill;
 use diag.{Diags, Source};
@@ -41,7 +41,7 @@ use dumphir;
 use pipeline;
 use stacklimit;
 
-let USAGE: str = "usage: klk dump-ast [--tokens | --modules [--digest-builtin] | --merged [--digest-builtin]] [--lib DIR] FILE\n       klk dump-hir [--sigs | --digest-builtin] [--layouts] [--test] [--target TARGET] [--mmio linux|mock] [--lib] [--libdir DIR] FILE\n";
+use pipeline.{USAGE};
 
 fn usage() -> ! {
     os.eprint(USAGE);
@@ -155,9 +155,26 @@ fn dump_hir(args: []const str) {
     spill.say(out);
 }
 
+/// klk on a thread of its own with klc's stack (stacklimit.kl, KF9), or,
+/// if none can be had, on the main thread with its soft stack limit
+/// raised (the SH4 design's S1), as klc's main does (`on_klc_stack`).
 fn main() {
-    // (klk's stack: stacklimit.kl, the SH4 design's S1.)
-    let stack0 = stacklimit.raise();
+    if stacklimit.run(klk_thread) == 0 {
+        parser.set_height(stacklimit.height_for(stacklimit.main_stack(), parser.MAX_HEIGHT));
+        klk_main(stacklimit.raise());
+    }
+}
+
+/// klk's thread (stacklimit.kl `run`): `size` is its stack's.
+export fn klk_thread(size: u64) -> u64 {
+    parser.set_height(stacklimit.height_for(size, parser.MAX_HEIGHT));
+    klk_main(0);
+    0
+}
+
+/// `stack0`: the soft stack limit klk started with, given back before clang
+/// and the tests run, if klk raised it (0: it didn't).
+fn klk_main(stack0: u64) {
     let args = os.args();
     if args.len >= 2 && args[1] == "build" {
         pipeline.build_cmd(args[..], stack0);
@@ -183,8 +200,19 @@ fn main() {
         dump_hir(args[..]);
         return;
     }
-    if args.len < 2 || args[1] != "dump-ast" {
-        usage();
+    // (As klc: no command, or one it doesn't have, is a usage error; the
+    // usage asked for goes to stdout. KF9.)
+    if args.len < 2 {
+        os.eprint(format("klk: no command given\n", USAGE));
+        os.exit(2);
+    }
+    if args[1] == "-h" || args[1] == "--help" || args[1] == "help" {
+        print(USAGE);
+        return;
+    }
+    if args[1] != "dump-ast" {
+        os.eprint(format("klk: unknown command `", args[1], "`\n", USAGE));
+        os.exit(2);
     }
     var tokens = false;
     var mods = false;

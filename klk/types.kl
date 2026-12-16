@@ -811,6 +811,11 @@ pub struct Tys {
     lay_depth: i64,
     lay_memo: collections.HashMap<i64, Lay>,
     lay_owns: collections.HashMap<i64, bool>,
+    /// The structs' and enums' `owns` being worked out (KF9b): a flag for
+    /// each id (a list scanned at each `owns` was quadratic in a chain's
+    /// depth, KF9's review).
+    owns_busy_s: [dyn]bool,
+    owns_busy_e: [dyn]bool,
     vt_stack: [dyn]i64,
     /// `view_targets`' answers during its outermost call (KF2-1's
     /// VT_MEMO): the calls open, and the answers.
@@ -865,6 +870,8 @@ impl Tys {
             lay_depth: 0,
             lay_memo: collections.HashMap.new(),
             lay_owns: collections.HashMap.new(),
+            owns_busy_s: [],
+            owns_busy_e: [],
             vt_stack: [],
             vt_open: 0,
             vt_memo: collections.HashMap.new(),
@@ -2647,14 +2654,38 @@ impl Tys {
 
     /// The memo of types.rs's `memo_layout` (what 3: a struct owns, 4: an
     /// enum does): kept while a query nests, cleared when the outermost ends.
-    fn memo_enter(var self) {
+    /// A caller asking each struct's layout in turn enters it around its
+    /// loop (types.rs's `layout_scope`, KF9), so that a chain of nested
+    /// structs is laid out once, not again for each; the layouts mustn't
+    /// change meanwhile (`memo_forget` where they do).
+    pub fn memo_enter(var self) {
         self.lay_depth += 1;
     }
 
-    fn memo_leave(var self) {
+    pub fn memo_leave(var self) {
         self.lay_depth -= 1;
         if self.lay_depth == 0 {
+            self.memo_clear();
+        }
+    }
+
+    /// types.rs's `layout_forget`: a struct's or enum's fields changed.
+    pub fn memo_forget(var self) {
+        self.memo_clear();
+    }
+
+    /// The memo emptied. (A table clears slot by slot, so one a pass's scope
+    /// grew, KF9, is replaced, and an empty one left: clearing it again at
+    /// each outermost layout cost klk 9% of its self-compile; §61.8.)
+    fn memo_clear(var self) {
+        if self.lay_memo.len() > 256 {
+            self.lay_memo = collections.HashMap.new();
+        } else if self.lay_memo.len() > 0 {
             self.lay_memo.clear();
+        }
+        if self.lay_owns.len() > 256 {
+            self.lay_owns = collections.HashMap.new();
+        } else if self.lay_owns.len() > 0 {
             self.lay_owns.clear();
         }
     }
@@ -2683,13 +2714,22 @@ impl Tys {
                 if let Some(v) = self.lay_owns.get(&k) {
                     return *v;
                 }
+                // (One already being asked holds itself by value, which the
+                // containment check refuses, but names' collection asks
+                // before that check cuts it: it owns nothing there, as
+                // types.rs `owns_busy`; KF9b.)
+                if self.busy_owns(false, id) {
+                    return false;
+                }
                 self.memo_enter();
+                self.set_busy_owns(false, id, true);
                 var r = false;
                 for f in self.sfields(id) {
                     if !r && self.owns(f) {
                         r = true;
                     }
                 }
+                self.set_busy_owns(false, id, false);
                 if self.lay_depth > 1 {
                     self.lay_owns.insert(k, r);
                 }
@@ -2701,13 +2741,18 @@ impl Tys {
                 if let Some(v) = self.lay_owns.get(&k) {
                     return *v;
                 }
+                if self.busy_owns(true, id) {
+                    return false;
+                }
                 self.memo_enter();
+                self.set_busy_owns(true, id, true);
                 var r = false;
                 for f in self.all_vfields(id) {
                     if !r && self.owns(f) {
                         r = true;
                     }
                 }
+                self.set_busy_owns(true, id, false);
                 if self.lay_depth > 1 {
                     self.lay_owns.insert(k, r);
                 }
@@ -2716,6 +2761,21 @@ impl Tys {
             }
             _ => false,
         }
+    }
+
+    /// Is `owns` of struct or enum `id` being worked out?
+    fn busy_owns(self, is_enum: bool, id: i64) -> bool {
+        let fl = if is_enum { &self.owns_busy_e } else { &self.owns_busy_s };
+        id < fl.len && fl[id]
+    }
+
+    /// `owns` of struct or enum `id` being worked out, or no more.
+    fn set_busy_owns(var self, is_enum: bool, id: i64, on: bool) {
+        let fl = if is_enum { &self.owns_busy_e } else { &self.owns_busy_s };
+        while fl.len <= id {
+            fl.push(false);
+        }
+        fl[id] = on;
     }
 
     pub fn owns_heap(var self, t: i64) -> bool {

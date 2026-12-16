@@ -259,6 +259,18 @@ impl Cov {
         []
     }
 
+    /// Does a row have alternatives at its head? (Else `expand` would copy
+    /// the rows as they are: its callers use them in place, as klc's
+    /// `Cow::Borrowed`; KF9.)
+    fn or_head(self, rows: []const Row) -> bool {
+        for r in rows.iter() {
+            if r.ps.len > 0 && self.nodes[r.ps[0]].tag == P_OR {
+                return true;
+            }
+        }
+        false
+    }
+
     /// `expand`: the rows with alternatives at their head made one row each.
     fn expand(self, rows: []const Row) -> [dyn]Row {
         var out: [dyn]Row = [];
@@ -296,9 +308,10 @@ impl Cov {
         }
     }
 
-    /// `specialize`: the rows whose head can be `c` (`n` values).
+    /// `specialize`: the rows whose head can be `c` (`n` values). The rows
+    /// are expanded (`useful` and `missing` expand them first; `spec` here:
+    /// KF9, each scan of the rows counts in a `match` of many arms).
     fn specialize(self, rows: []const Row, c: Ct, n: i64) -> [dyn]Row {
-        let rows = self.expand(rows);
         var out: [dyn]Row = [];
         for r in rows.iter() {
             let h = &self.nodes[r.ps[0]];
@@ -329,10 +342,10 @@ impl Cov {
     }
 
     /// `default_rows`: the rows headed by `_`, without it.
+    /// (The rows are expanded, as for `specialize`.)
     fn default_rows(self, rows: []const Row) -> [dyn]Row {
-        let ex = self.expand(rows);
         var out: [dyn]Row = [];
-        for r in ex.iter() {
+        for r in rows.iter() {
             if self.nodes[r.ps[0]].tag == P_WILD {
                 out.push(row_of(r.ps[1..]));
             }
@@ -340,27 +353,45 @@ impl Cov {
         out
     }
 
-    /// `int_heads`: the integer ranges heading `rows` (expanded).
-    fn int_heads(self, rows: []const Row) -> [dyn]Ct {
-        var out: [dyn]Ct = [];
+    /// Does a range head a row?
+    fn range_head(self, rows: []const Row) -> bool {
         for r in rows.iter() {
             let h = &self.nodes[r.ps[0]];
             if h.tag == P_C && h.c.k == C_RANGE {
-                out.push(h.c);
+                return true;
             }
         }
-        out
+        false
+    }
+
+    /// coverage.rs's `split(lo, hi, &int_heads(rows))`: `lo..=hi` cut at
+    /// the ends of the ranges heading `rows` (expanded), without the list
+    /// of heads (KF9: it was made for each arm, quadratic in a `match`'s
+    /// arms).
+    fn split_rows(self, lo: Wide, hi: Wide, rows: []const Row) -> [dyn]Ct {
+        var cuts: [dyn]Wide = [];
+        if ovf.same(lo, hi) {
+            // (One value: nothing cuts it; a `match` on many literals.)
+            return pieces(lo, hi, cuts[..]);
+        }
+        for r in rows.iter() {
+            let h = &self.nodes[r.ps[0]];
+            if h.tag == P_C && h.c.k == C_RANGE {
+                add_cut(&cuts, lo, hi, h.c.lo);
+                add_cut(&cuts, lo, hi, ovf.inc(h.c.hi));
+            }
+        }
+        pieces(lo, hi, cuts[..])
     }
 
     /// `int_pieces`: integer type `t`'s values cut at the ends of the
     /// ranges heading `rows`, when there are some.
     fn int_pieces(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
         let Type.Int(it) = ts.ty(t) else { return None };
-        let heads = self.int_heads(rows);
-        if heads.len == 0 {
+        if !self.range_head(rows) {
             return None;
         }
-        Some(split(ovf.range_lo(it), ovf.range_hi(it), heads[..]))
+        Some(self.split_rows(ovf.range_lo(it), ovf.range_hi(it), rows))
     }
 
     fn pieces_or_ctors(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
@@ -420,7 +451,9 @@ impl Cov {
         if self.tick() {
             return false;
         }
-        let rows = self.expand(rows0);
+        let or = self.or_head(rows0);
+        let ex = if or { self.expand(rows0) } else { [] };
+        let rows = if or { ex[..] } else { rows0 };
         let t = tys[0];
         let head = q[0];
         let none: [dyn]i64 = [];
@@ -466,8 +499,7 @@ impl Cov {
         }
         if tag == P_C && self.nodes[head].c.k == C_RANGE {
             let c = self.nodes[head].c;
-            let heads = self.int_heads(rows[..]);
-            let pieces = split(c.lo, c.hi, heads[..]);
+            let pieces = self.split_rows(c.lo, c.hi, rows[..]);
             var tried = collections.StrSet.new();
             for pc in pieces.iter() {
                 let sub = self.specialized(ts, rows[..], *pc, none[..], q, tys);
@@ -539,7 +571,9 @@ impl Cov {
         if self.tick() {
             return None;
         }
-        let rows = self.expand(rows0);
+        let or = self.or_head(rows0);
+        let ex = if or { self.expand(rows0) } else { [] };
+        let rows = if or { ex[..] } else { rows0 };
         let t = tys[0];
         var heads: [dyn]Ct = [];
         for r in rows.iter() {
@@ -619,12 +653,17 @@ impl Cov {
 
     /// The constructors of `sty` to list what isn't covered, or None
     /// (coverage.rs's `int_pieces(..).or_else(ctors)` on expanded rows).
-    pub fn top_ctors(self, ts: *const Tys, t: i64, rows: []const Row) -> Option<[dyn]Ct> {
-        let ex = self.expand(rows);
-        self.pieces_or_ctors(ts, t, ex[..])
+    pub fn top_ctors(self, ts: *const Tys, t: i64, rows0: []const Row) -> Option<[dyn]Ct> {
+        let or = self.or_head(rows0);
+        let ex = if or { self.expand(rows0) } else { [] };
+        let rows = if or { ex[..] } else { rows0 };
+        self.pieces_or_ctors(ts, t, rows)
     }
 
-    pub fn spec(self, rows: []const Row, c: Ct, n: i64) -> [dyn]Row {
+    pub fn spec(self, rows0: []const Row, c: Ct, n: i64) -> [dyn]Row {
+        let or = self.or_head(rows0);
+        let ex = if or { self.expand(rows0) } else { [] };
+        let rows = if or { ex[..] } else { rows0 };
         self.specialize(rows, c, n)
     }
 
@@ -690,34 +729,25 @@ fn any_covers(heads: []const Ct, c: Ct) -> bool {
     false
 }
 
-/// `split`: `lo..=hi` cut at the ends of the ranges `heads`.
-pub fn split(lo: Wide, hi: Wide, heads: []const Ct) -> [dyn]Ct {
-    var cuts: [dyn]Wide = [];
-    for h in heads {
-        let ends = [h.lo, ovf.inc(h.hi)];
-        for c in ends {
-            if ovf.slt(lo, c) && wle(c, hi) {
-                cuts.push(c);
-            }
-        }
+/// A range's end `c` as a cut of `lo..=hi`, if inside it.
+fn add_cut(cuts: *[dyn]Wide, lo: Wide, hi: Wide, c: Wide) {
+    if ovf.slt(lo, c) && wle(c, hi) {
+        cuts.push(c);
     }
-    // Sorted, without repeats (a few: insertion).
+}
+
+/// `lo..=hi` cut at `cuts` (in any order, repeats allowed): pieces each
+/// of which is inside or apart from every range the cuts came from, in
+/// order.
+fn pieces(lo: Wide, hi: Wide, cuts: []const Wide) -> [dyn]Ct {
+    // Sorted, without repeats (a merge sort: a cut or two per arm, KF9;
+    // an insertion sort was quadratic).
     var sorted: [dyn]Wide = [];
-    for c in cuts.iter() {
-        var i = 0;
-        while i < sorted.len && ovf.slt(sorted[i], *c) {
-            i += 1;
+    let all = merge_sort(cuts);
+    for c in all.iter() {
+        if sorted.len == 0 || !ovf.same(sorted[sorted.len - 1], *c) {
+            sorted.push(*c);
         }
-        if i < sorted.len && ovf.same(sorted[i], *c) {
-            continue;
-        }
-        sorted.push(*c);
-        var j = sorted.len - 1;
-        while j > i {
-            sorted[j] = sorted[j - 1];
-            j -= 1;
-        }
-        sorted[i] = *c;
     }
     var out: [dyn]Ct = [];
     var start = lo;
@@ -726,6 +756,32 @@ pub fn split(lo: Wide, hi: Wide, heads: []const Ct) -> [dyn]Ct {
         start = *c;
     }
     out.push(ct_range(start, hi));
+    out
+}
+
+/// `xs` in ascending order (stable).
+fn merge_sort(xs: []const Wide) -> [dyn]Wide {
+    var out: [dyn]Wide = [];
+    if xs.len <= 1 {
+        for x in xs {
+            out.push(x);
+        }
+        return out;
+    }
+    let m = xs.len / 2;
+    let l = merge_sort(xs[..m]);
+    let r = merge_sort(xs[m..]);
+    var i = 0;
+    var j = 0;
+    while i < l.len || j < r.len {
+        if j >= r.len || (i < l.len && !ovf.slt(r[j], l[i])) {
+            out.push(l[i]);
+            i += 1;
+        } else {
+            out.push(r[j]);
+            j += 1;
+        }
+    }
     out
 }
 

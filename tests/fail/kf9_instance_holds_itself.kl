@@ -1,0 +1,31 @@
+// KF9's review (SELF_HOSTING_PLAN §61.9): an instance of a struct that holds
+// itself, `W<u8>` here, made for `U`'s field before the containment check,
+// wasn't cut with its template: its size was asked for ever (both compilers
+// overflowed their stack in `too_large`). Now it is cut too, after the
+// declared types and the enums, without a report of its own: the template's
+// stands, and so do the enums' (`E` through the instance `P<E>` included).
+struct W<T> {
+    w: W<T>,
+    t: T,
+}
+struct U {
+    w: W<u8>,
+    l: L<i64>,
+}
+enum L<T> {
+    A(L<T>, T),
+    B,
+}
+struct P<T> {
+    x: T,
+}
+enum E {
+    A(P<E>),
+    B,
+}
+fn main() {}
+
+// error: kf9_instance_holds_itself.kl:7:8: error: struct `W` contains itself, so its size would be infinite
+// error: kf9_instance_holds_itself.kl:15:6: error: enum `L` contains itself, so its size would be infinite
+// error: kf9_instance_holds_itself.kl:22:6: error: enum `E` contains itself, so its size would be infinite
+// error: 3 errors found

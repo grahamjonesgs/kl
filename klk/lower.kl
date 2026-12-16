@@ -477,6 +477,14 @@ fn payload_explicit(tys: *Tys, fields: []const i64) -> bool {
 }
 
 fn ll_new(tys: *Tys) -> Ll {
+    // (Each struct's layout once, KF9.)
+    tys.memo_enter();
+    let l = ll_make(tys);
+    tys.memo_leave();
+    l
+}
+
+fn ll_make(tys: *Tys) -> Ll {
     var m = LlMemo { ms: [], me: [], sa: [] };
     for _ in 0..tys.structs.len {
         m.ms.push(-1);
@@ -1441,8 +1449,13 @@ pub fn lower_ir(p: Program, src: Source, target: str, mmio: str, test: bool, sta
     for _ in 0..lw.p.tys.structs.len {
         lw.memcmp_sizes.push(-2);
     }
+    // (The layout memo kept through the lowering, KF9's review: the
+    // enums' `payload_layout`, asked of each enum at each use, laid a chain
+    // of nested enums out again each time. Nothing here changes a field.)
+    lw.p.tys.memo_enter();
     lw.type_names();
     var out = lw.module();
+    lw.p.tys.memo_leave();
     if out.err.len > 0 {
         os.eprint(format("klk: can't write the spill file ", out.file.name(), ": ", out.err, "\n"));
         out.remove();

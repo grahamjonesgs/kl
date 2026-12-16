@@ -153,7 +153,7 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         checked against klc's tags, R3's skip tests checked; exit 4 on an
         UNSOUND, 1 on a harness failure.
 """
-import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys
+import argparse, collections, concurrent.futures as cf, glob, hashlib, os, re, resource, subprocess, sys, time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMAP = {'x86': 'x86_64-linux', 'linux': 'klausscpu-linux', 'baremetal': 'klausscpu-none'}
@@ -163,9 +163,10 @@ DIRS = ['tests/run', 'tests/hw', 'examples', 'tests/fail', 'tests/debug', 'tests
 
 
 def limit():
-    # (klk's stack isn't set here: klk raises its own soft limit to
-    # min(hard, 128 MB) at start, the SH4 design's S1, so the stages run
-    # it on the 8 MB a shell gives, chain16384 and deep16384 included.)
+    # (klk's stack isn't set here: klk runs on a thread with klc's stack,
+    # KF9, as it raised its own soft limit to min(hard, 128 MB) before, the
+    # SH4 design's S1, so the stages run it on the 8 MB a shell gives,
+    # chain16384 and deep16384 included.)
     # (The soft limit only, at most the hard one: under the machine's
     # `ulimit -v 4000000` a hard limit above it can't be set.)
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
@@ -821,9 +822,10 @@ def trust_gone(klk):
 
 
 def stack_given_back(klk):
-    """klk raises its own soft stack limit to 128 MB (SH4-3, the SH4
-    design's S1) and gives the one it was given back before the tests run,
-    so a test sees what it does under `klc test`: here 8 MB."""
+    """The tests see the soft stack limit klk was given, as under `klc
+    test`: here 8 MB. (klk runs on a thread of its own, KF9, and leaves the
+    limit alone; on the main thread, where no thread can be had, it raises
+    its soft limit to 128 MB, SH4-3, and gives it back before the tests.)"""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-stack-')
     try:
@@ -844,6 +846,111 @@ def stack_given_back(klk):
         shutil.rmtree(d)
 
 
+def kf9_limits(klk, klc):
+    """KF9 (SELF_HOSTING_PLAN §61): inputs that crashed klk or took it
+    seconds, each built by both compilers (`build --emit-ll`, x86_64-linux):
+    the same exit, stderr and IR, no signal, within a time bound.
+    - C1: klk runs on a thread with klc's stack (stacklimit.kl), so a hard
+      8 MB stack limit doesn't bound it: a 16,384-term `+` chain builds and
+      16,385 is refused, as klc does (klk died of SIGSEGV past ~5,650);
+      under a 150 MB address space limit both take a 21.5 MB thread (a
+      quarter of what is left past 64 MB), whose height limit is 891 (klc's
+      `height_for`); under a 200,000 KB data limit klc's 256 MB thread
+      can't be mapped and both halve to 128 MB, 7,927 levels: 10,000 terms
+      are refused alike (KF9's review: on the main stack, KF9c, klk built
+      them). And 100,000 nested generic structs (`S{i} { x: G<S{i-1}> }`),
+      whose layouts recurse that deep: built alike on klc's stack (KF9c's
+      128 MB main stack overflowed).
+    - C2: 6,000 structs each holding the one before (names' containment
+      search was cubic and the size checks and the IR's layouts quadratic:
+      4,000 took 13 s in klk), and a ring of 6,000 (one cycle, reported
+      once); 6,000 enums each holding the one before (the lowering laid the
+      chain out again at each enum: 14.6 s in klk, now 0.06 s).
+    - C3: a `match` of 12,000 literal arms, and one of 3,000 tuples of a
+      literal and an alternative, some guarded, with a repeat at the end
+      (the rows above each pattern were copied for it, and each literal
+      gathered and sorted every row's ends: 4,000 arms took 1.45 s in klk,
+      0.6 s in klc, 8,000 took 6 s; 12,000 now 0.4 s).
+    - 4: `klk --help` lists klk's commands (it listed only the dumps)."""
+    import shutil, tempfile
+    d = tempfile.mkdtemp(prefix='stages-kf9-')
+    try:
+        def chain(n):
+            return 'fn main() {\n    let x = ' + '1 + ' * n + '1;\n    print(x, "\\n");\n}\n'
+        n = 6000
+        structs = 'struct S0 {\n    x: i64,\n}\n' + ''.join(f'struct S{i} {{\n    x: S{i - 1},\n}}\n' for i in range(1, n + 1))
+        ring = ''.join(f'struct R{i} {{\n    x: R{(i + 1) % n},\n}}\n' for i in range(n))
+        arms = 'fn f(x: i64) -> i64 {\n    match x {\n' + ''.join(f'        {i} => {i + 1},\n' for i in range(2 * n)) + '        _ => 0,\n    }\n}\nfn main() {\n    print(f(5), "\\n");\n}\n'
+        tuples = ('fn f(x: i64, b: u8) -> i64 {\n    match (x, b) {\n'
+                  + ''.join(f'        ({i}, 1 | 2){" if x > 2" if i % 7 == 0 else ""} => {i},\n' for i in range(n // 2))
+                  + '        (5, 2) => 0,\n        _ => 0,\n    }\n}\nfn main() {\n    print(f(5, 1), "\\n");\n}\n')
+        enums = 'enum E0 {\n    A(i64),\n    B,\n}\n' + ''.join(f'enum E{i} {{\n    A(E{i - 1}),\n    B(u8),\n}}\n' for i in range(1, n)) + f'fn main() {{\n    print(size_of(E{n - 1}), "\\n");\n}}\n'
+        g = 100000
+        generic = ('struct G<T> {\n    t: T,\n    b: u8,\n}\nstruct S0 {\n    y: i64,\n}\n' + ''.join(f'struct S{i} {{\n    x: G<S{i - 1}>,\n}}\n' for i in range(1, g))
+                   + f'fn main() {{\n    print(size_of(S{g - 1}), "\\n");\n}}\n')
+        # (space 'free': no address space limit, where the hard one allows,
+        # as the review found them; the stages' 4 GB would hide a klk that
+        # chose its stack by it, as KF9c did.)
+        cases = [  # (name, text, hard stack KB, address space bytes, data KB, exit, seconds)
+            ('chain16384', chain(16384), 8192, None, None, 0, 20),
+            ('chain16385', chain(16385), 8192, None, None, 1, 20),
+            ('chain891', chain(891), 8192, 150 << 20, None, 0, 20),
+            ('chain892', chain(892), 8192, 150 << 20, None, 1, 20),
+            ('data10000', chain(10000), None, 'free', 200000, 1, 20),
+            ('generic', generic, None, 'free', None, 0, 30),
+            ('structs', structs + f'fn main() {{\n    print(size_of(S{n}), "\\n");\n}}\n', None, None, None, 0, 2),
+            ('ring', ring + 'fn main() {}\n', None, None, None, 1, 2),
+            ('enums', enums, None, None, None, 0, 2),
+            ('arms', arms, None, None, None, 0, 2),
+            ('tuples', tuples, None, None, None, 1, 2),
+        ]
+        ok = True
+        for name, text, stack, space, data, want, bound in cases:
+            prog = os.path.join(d, name + '.kl')
+            open(prog, 'w').write(text)
+            outs = []
+            for who, exe in (('klk', klk), ('klc', klc)):
+                def f(stack=stack, space=space, data=data):
+                    limit()
+                    if data:
+                        resource.setrlimit(resource.RLIMIT_DATA, (data << 10, data << 10))
+                    if stack:
+                        resource.setrlimit(resource.RLIMIT_STACK, (stack << 10, stack << 10))
+                    if space == 'free':
+                        hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+                        resource.setrlimit(resource.RLIMIT_AS, (hard, hard))
+                    elif space:
+                        resource.setrlimit(resource.RLIMIT_AS, (space, resource.getrlimit(resource.RLIMIT_AS)[1]))
+                ll = os.path.join(d, f'{name}.{who}.ll')
+                cmd = [exe, 'build'] + (['--pinned', '--libdir', os.path.join(REPO, 'lib')] if who == 'klk' else []) + ['--emit-ll', '--target', 'x86_64-linux', '-o', ll, prog]
+                t0 = time.monotonic()
+                r = subprocess.run(cmd, cwd=REPO, capture_output=True, timeout=300, preexec_fn=f)
+                secs = time.monotonic() - t0
+                ir = open(ll, 'rb').read() if r.returncode == 0 and os.path.exists(ll) else b''
+                outs.append((r.returncode, r.stderr.replace(b'klk', b'klc'), ir))
+                if who == 'klk' and (r.returncode != want or secs > bound):
+                    print(f'kf9: klk {name}: exit {r.returncode} (want {want}), {secs:.2f} s (at most {bound}): {r.stderr[-300:]!r}')
+                    ok = False
+            if outs[0] != outs[1]:
+                print(f'kf9: {name}: klk and klc differ: exits {outs[0][0]} / {outs[1][0]}, stderr {"same" if outs[0][1] == outs[1][1] else "differs"}, IR {"same" if outs[0][2] == outs[1][2] else "differs"}')
+                ok = False
+        # The usage (KF9 4: it listed only the dumps): `klk --help` on stdout,
+        # exit 0, with each command; an unknown command a usage error.
+        h = subprocess.run([klk, '--help'], cwd=REPO, capture_output=True, timeout=60)
+        cmds = [l.split('klk ', 1)[1].split()[0] for l in h.stdout.decode().splitlines() if l.startswith(('usage: klk ', '       klk '))]
+        if h.returncode != 0 or cmds[:5] != ['build', 'test', 'check', 'dump-ast', 'dump-hir']:
+            print(f'kf9: klk --help: exit {h.returncode}, commands {cmds}')
+            ok = False
+        u = subprocess.run([klk, 'nosuch'], cwd=REPO, capture_output=True, timeout=60)
+        if u.returncode != 2 or not u.stderr.startswith(b'klk: unknown command `nosuch`\nusage: klk build '):
+            print(f'kf9: klk nosuch: exit {u.returncode}, {u.stderr[:80]!r}')
+            ok = False
+        print(f'kf9: {"deep chains, nested structs and long matches as klc, in time; the usage" if ok else "NOT AS KF9 SAYS"}')
+        return ok
+    finally:
+        shutil.rmtree(d)
+
+
 def build(a):
     """`klk build --emit-ll` (SH3's pipeline join, SELF_HOSTING_PLAN §26)
     against `klc build --emit-ll` on each program and target: where both
@@ -855,7 +962,7 @@ def build(a):
     # the library's.
     if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
         sys.exit(2)
-    if not pin_refuses(a.klk) or not trust_gone(a.klk):
+    if not pin_refuses(a.klk) or not trust_gone(a.klk) or not kf9_limits(a.klk, a.klc):
         sys.exit(2)
     # (Files given: each as the corpus takes it, its targets and flags.)
     jobs = [j for f in a.files for j in jobs_of(os.path.abspath(f), os.path.relpath(os.path.dirname(os.path.abspath(f)), REPO))] if a.files else corpus(REPO)

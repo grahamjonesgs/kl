@@ -705,6 +705,11 @@ pub fn check(module: &ast::Module, mut g: Globals, opts: CheckOptions, diags: &m
 /// reported once, where it is first met: the declarations, then the
 /// globals, then the functions.
 fn parts_too_large(prog: &hir::Program, diags: &mut Diags) {
+    // (Each struct's layout once, KF9.)
+    crate::types::layout_scope(|| parts_too_large_in(prog, diags))
+}
+
+fn parts_too_large_in(prog: &hir::Program, diags: &mut Diags) {
     let d = prog.defs();
     let mut seen: std::collections::HashSet<Type> = std::collections::HashSet::new();
     // The first part of `t` (itself, or a type it holds or points at) over

@@ -8289,3 +8289,310 @@ Graham chose, to finish sooner, while still porting everything (klc is retired a
   hover/completion/navigation/symbols; formatting/semantic tokens/traits/iter), each with its own
   forms, to shorten the critical path. Steps b, c and d run in parallel.
 - Not chosen: dropping the doc tools; keeping klc for VS Code.
+
+## 61. KF9: the Fable review's crash and blow-ups, and klk's usage (2026-12-16)
+
+A standalone Fable review of klk (~/.cache/kl-fable-klk/review.md, probes rev/t/rb/) found a crash
+(C1), two blow-ups that klc shares (C2, C3) and a usage text that listed only the dumps. All four
+are fixed, in both compilers where klc had the same shape, with output unchanged. Branch `kf9` from
+main 5a11247, one commit each: C1 6d96617, C2 01d6219, C3 7d66694, usage dae3fd5.
+
+### 61.1 C1: a deep chain under a hard 8 MB stack
+
+`(ulimit -Ss 8192; ulimit -Hs 8192; klk check ch8000.kl)` died of SIGSEGV. SH4-3's workaround
+(stacklimit.kl raising the soft limit) stops at the hard limit, while the parser's height limit
+(`MAX_HEIGHT` 16,384) assumed 128 MB. klc doesn't use the main stack: `on_klc_stack` runs it on a
+thread of 256 MB (under `RLIMIT_AS`, a quarter of what is left past 64 MB; halved until a thread can
+be had), and the parser's limit follows that stack (`height_for`: 16,384 at 256 MB, scaled, at least
+64; 64 on the main thread if no thread can be had). So klc took 16,384 terms at any stack limit.
+
+**The fix: klk does the same.** stacklimit.kl `run` creates the thread through `pthread_create`
+with klc's sizes and halving, and `parser.set_height` takes klc's `height_for`. Kl can't pass a
+function to C (cabi refuses `fn` types), so the start routine is an `export fn` (`klk_thread`)
+whose address is read out of its function value. A second thread made glibc open a second malloc
+arena, which added ~9 MB to klk's peak on klk/main.kl (110 → 119 MB, near the 120,832 KiB ceiling):
+klk calls `mallopt(M_ARENA_MAX, 1)` first, found by `dlsym` (musl has no `mallopt` and no arenas;
+there `dlsym` gives 0 and nothing is called). Peak is back to ~110 MB, IR unchanged.
+
+| hard 8 MB stack | before | after |
+|---|---|---|
+| klk, `1 + 1 + ...` | SIGSEGV past ~5,656 terms (check), ~5,640 (build) | 16,384 accepted, 16,385 refused ("more than 16384 levels") |
+| klc | 16,384 accepted, 16,385 refused | unchanged |
+| ch8000.kl, klk check | SIGSEGV after 1.4 s | exit 0, 0.36 s |
+
+Under an address space limit both compilers now take the same thread and so the same limit
+(`ulimit -v` 400 MB: 5,020 terms; 200 MB: 1,717; 150 MB: 891; 128 MB: 528; 120 MB: 64, the main
+thread). The other deep recursions were checked at 8 MB against klc: every stage-edge deep input and
+the oracle's chain_*_16384, cm8000 and cm12000 give the same IR and `dump-ast`; the modules and
+merged forms the same at 64 MB. edge.py's KNOWN entries for cm8000/cm12000 and chain_*_16384 are
+gone: klk no longer differs there. klk check klk/main.kl passes at both targets under the hard 8 MB
+limit. Since `RLIMIT_STACK` no longer bounds klk, klk/tools/stackmin.sh's bisection reaches its floor
+(noted there and in oracle.py's `--stack`). OPEN_ITEMS §1h item 21 has the note.
+
+### 61.2 C2: nested struct chains
+
+`struct S0 {x: i64} struct S1 {x: S0} ...`: names' containment check searched from each struct with a
+list of the visited ones (`contains_node`, a linear `seen` scan and an allocation per visit): cubic.
+Now a graph of the by-value fields (arrays, tuples, a generic instance and an enum's payloads seen
+through, as before) and its strongly connected components by an iterative Tarjan (names.rs
+`Containment`, names.kl `Contain`). The loop is klc's: declared structs, then the enums, each in
+order; a node is on a cycle if it holds itself or its component (without the nodes already cut) has
+another member; a reported node's fields that reach it are cut, it is removed, and its old component
+is split again. So the same cycles are reported, in the same order, at the same node, with the same
+fields cut (each cycle once, at its first member; one left after a cut at its next member).
+
+With that fixed, three loops were still quadratic: names' `too_large`, check's `parts_too_large` and
+the IR's layouts each laid every struct out from scratch, the layout memo living only through the
+outermost computation. Each loop now keeps the memo for its whole run (types.rs `layout_scope`, klk's
+`Tys.memo_enter/leave`), forgotten after a containment cut (`layout_forget`, `memo_forget`).
+
+| structs | klk check | klk build | klc build |
+|---|---|---|---|
+| 4,000, before | 5.2–6.4 s (13.4 s in the review) | — | 4.3–10.4 s (16.5 s in the review) |
+| 4,000, after | 0.03 s | 0.03 s | 0.05 s |
+| 20,000, after | 0.24 s | 0.28 s | 0.23 s |
+| 60,000 declared backwards / a ring of 60,000, after | — | 1.0 s / 1.0 s | 1.1 s / 0.7 s |
+
+Checks: 3,500 random struct/enum graphs (by-value, pointer, array, tuple, generic and huge-array
+fields; ~/.cache/kl-kf9-tmp/c2/gen.py), old klc against new: 0 differences in exit, diagnostics or
+IR; new klk against new klc: 0. tests/fail/kf9_containment_order.kl pins the order and the cuts.
+
+**Found, then fixed by KF9b (§61.7):** a struct holding itself, reached through an enum's tuple
+payload (`enum E3 { V1((S3, *E3)) } struct S3 { f0: S3 }`), overflowed klc's stack (types.rs `owns`,
+from `owning_view_value` in names' collection, before the containment cut) and klk's alike: 44 of
+the 2,000 random graphs, in old and new compilers.
+
+### 61.3 C3: a `match` of many arms
+
+Both compilers copied every row above a pattern for each pattern (the arms above and the arm's own
+earlier patterns): quadratic copies. Now the rows are pushed as each pattern is checked and cut back
+after a guarded arm (only an arm without a guard covers its patterns), and a nested alternative's
+extra row is pushed and popped around its check. Both also split a single value against every row's
+range ends (gathered, then sorted, for each literal): one value is never cut, so that is skipped.
+klk only: `expand` copied the rows even with no alternative at a head (klc's returns a `Cow`), and
+`specialize`/`default_rows` expanded again what their callers had expanded; the cuts were sorted by
+insertion (quadratic in a `match` of ranges). Now the rows are used in place, expanded once, and merge
+sorted. The `tick` budget is counted as before.
+
+| arms (`N => N+1`, then `_`) | klk before | klk after | klc before | klc after |
+|---|---|---|---|---|
+| 4,000 | 0.65–0.76 s (1.45 s in the review) | 0.06 s | 0.44–0.58 s (0.63 s) | 0.04 s |
+| 8,000 | 6.0–6.3 s | 0.21 s | 1.7–2.6 s | 0.14 s |
+| 16,000 | 13.6 s | 0.6–0.8 s | 7.0 s | 0.6 s |
+| 3,000 tuples `(N, 1 \| 2)`, some guarded | 1.65 s | 0.48 s | 2.7 s | 1.15 s |
+
+What remains is the algorithm's: each arm is checked against all the rows above it. On literal arms
+klk is 1.1–1.5x klc's time (its rows are pattern ids into an arena, one more indirection per row,
+and Kl's bounds checks); on tuples it is 2.4x faster (klc's `specialize` clones each row's patterns).
+Checks: 3,000 random matches (ints of four types, ranges, nested alternatives, tuples, `Option`, an
+enum with payloads, guards; ~/.cache/kl-kf9-tmp/c3/gen.py), 2,879 with diagnostics: old klc against
+new 0 differences, new klk against new klc 0.
+
+### 61.4 klk's usage
+
+`klk`, `klk --help` and an unknown command printed a usage of the two dumps (main.kl), `klk build`'s
+errors one of build alone. Now one usage, pipeline.kl `USAGE`: build, test, check, dump-ast,
+dump-hir and the raw forms, what each command and option does in klc's words where klc has the
+command or option, and what of klc's klk hasn't (run, fmt, doc, gen-board, lsp, `test --doc`, `-g`,
+`--checked`). As klc: no command is `klk: no command given` and the usage, exit 2; `-h`, `--help`
+and `help` print it on stdout, exit 0; an unknown command is `klk: unknown command `X``, exit 2. No
+baseline, tool or test compared the old text. `klk check --help` keeps its own text.
+
+### 61.5 Tests
+
+- C1: stages.py `kf9_limits` (run by `stages.py build`): 16,384 and 16,385 terms under a hard 8 MB
+  stack, 891 and 892 under a 150 MB address space; klk and klc give the same exit, stderr and IR.
+- C2: src/kf9_tests.rs `nested_structs_are_linear` (6,000 in order, backwards, and a ring, each
+  under 2 s in release); `kf9_limits` (6,000 and a ring, klk = klc, under 2 s);
+  tests/fail/kf9_containment_order.kl.
+- C3: src/kf9_tests.rs `long_matches_are_quick` (12,000 literal arms; 2,000 tuples with a repeat);
+  `kf9_limits` (12,000 arms, 3,000 tuples, klk = klc, under 2 s; the old klk took 5.1 s and 1.7 s).
+- Usage: `kf9_limits` checks `klk --help`'s commands and an unknown command.
+
+No deliberate output changes: klk's diagnostics and IR equal klc's, and klc's its old ones, except
+where klk crashed before (C1, now klc's output) and the usage text.
+
+### 61.6 Gates
+
+klk built from the branch head (dae3fd5) by the branch's release klc; "main's klk" built the same way
+from 5a11247; logs ~/.cache/kl-kf9-tmp/gates/. The sh5 forms on cache klc-main-7dbe4b3 with `--klc`
+the branch's klc and `--klc-src` 5a11247's src/ (its lines are the cache's; the branch moved lines in
+names.rs, types.rs, check.rs and coverage.rs), so the verdict form judges the new klk against the
+old klc's diagnostics.
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical |
+| `cargo test` | unit tests 407 of 408 under a machine load of ~30, the 408th (lsp `did_you_mean_is_linear`, a 20 s bound in debug) took 29 s there and 6.4 s alone (klc's time on its input is unchanged, 0.34–0.44 s release); tests/suite.rs 16,131 passed, 0 failed |
+| `fixedpoint.sh --quick --dumps` | holds; s2 peaks 111,704 / 111,712 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass; IR byte-identical 221, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 217 identical, 0 differ |
+| `stages.py fail` | 4,954 jobs, wrong 0; against the baseline (4 entries) 0 new, 0 no longer seen |
+| `stages.py test` | 52 the same, 0 differ (a first run under load timed out sh3e2_test_bare.kl's `spins`, whose loop takes ~1.6 s of its 2 s timeout, in klk's run; both executables are the same bytes) |
+| `sh5.py own --every 10` / `verdict --every 10` | exit 0 / exit 0 (diag equal 6,374, nothing pends) |
+| `sh5.py verdict`, whole corpus (under the lock) | 43,266 jobs: diag equal 60,947 (§60: 60,941, +6 the new fail test's), equal-accept 17,856, refused by both 25,407 (+1, the new test), nothing pends, 1 text-differ (z50, KNOWN); the only harness failure was the new test unlisted in sh5-ratchet.txt, now listed (`tests` 5,009 jobs) and the sample rerun clean |
+
+### 61.7 KF9b: `owns` on a struct holding itself; klk's multiply by 0 (2026-12-16)
+
+The coordinator's follow-up: fix the overflow §61.2 found, in both compilers, and run the board's
+fixed point with KF9's thread (new on the board's musl Linux).
+
+- **The overflow:** names' collection asks whether a type owns memory (`no_view_in` →
+  `owning_view_value` → `owns`) before the containment check has cut a struct that holds itself;
+  `owns` memoises a struct's answer only after walking its fields, so S3's walk asked S3 again for
+  ever. **The fix:** `owns` marks the struct or enum it is working out (types.rs `OWNS_BUSY`, popped
+  by a guard if a panic unwinds; types.kl `owns_busy`) and one met again owns nothing there. Only
+  programs the containment check refuses have such a cycle, so no accepted program changes. The
+  refusals are what they would have been: `enum E3 { V1((S3, *E3)) } struct S3 { f0: S3 }` gives
+  the view error on `E3.V1` and "struct `S3` contains itself", the same text in both compilers.
+- **klk only:** the random graphs then found klk panicking in wide.kl `mul_add` (divide by zero):
+  `mul_cap` passes the high half of a count, 0 below 2^32, and a size past 2^64 made `mul_add` test
+  `hi > MAX / m`. Guarded (`m != 0`); wide.kl's test covers it. klc's u128 sizes had no such case.
+- **Checks:** 8,500 random struct/enum graphs (§61.2's 3,500 and 5,000 new): klk against klc 0
+  crashes, 0 differences (exit, diagnostics, IR). Old klc against new on 3,000: the 37 where old klc
+  overflowed differ, nothing else. Tests: tests/fail/kf9b_owns_cycle_tuple.kl (the case above),
+  kf9b_owns_cycle_array.kl (through an array and a nested tuple), kf9b_size_past_2_64.kl (the
+  multiply), each with its exact diagnostics, listed in sh5-ratchet.txt (refused by both).
+- Main 6e81495 merged (§60.1 kept before this section).
+
+**Gates** (klk built from 76f38f6 + the merge by the branch's release klc; logs
+~/.cache/kl-kf9-tmp/gates-b/):
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical |
+| `cargo test` | unit tests 408 passed, 0 failed; tests/suite.rs 16,134 passed, 0 failed |
+| `fixedpoint.sh --quick --dumps` | holds; s2 peaks 112,360 / 109,840 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py fail` | 4,963 jobs, wrong 0; against the baseline (4 entries) 0 new, 0 no longer seen |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass; IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
+| `sh5.py verdict --every 10` | exit 0 (diag equal 6,382, nothing pends, no ratchet failure) |
+| the board's fixed point (`board-run.sh --spill`, mallocng) | holds: stage 3 identical at both targets (klausscpu-linux 7ef0145c…, x86_64-linux b86a3133…); wall 22 min 47 s / 22 min 45 s, user 1,203 / 1,202 s, klk-kc's peak RSS 85 / 86 MB |
+
+**The board's time.** Against §59's shm3 run (21 min 18 s / 21 min 20 s, user 1,121 / 1,122 s), the
+thread costs ~7% CPU on the board. musl locks its malloc once a process has a second thread
+(mallocng `MT` is `libc.need_locks`, set by `pthread_create`), so every allocation in stage 3 now
+takes a lock; glibc on the PC showed no change (klk/main.kl's `--emit-ll` 2.7–3.2 s, main's and the
+branch's alike). Not measured further. If it matters: run on the main stack, as SH4-3 did, where the
+hard stack limit allows 128 MB and no address space limit is set (klc's thread would be 256 MB there,
+so the height limit is 16,384 either way), and on a thread otherwise.
+
+### 61.8 KF9c, KF9d: the main stack where it will do; the layout memo's clears (2026-12-16)
+
+(KF9c was reverted after the review, §61.9: klk is on klc's thread always. KF9d stands.)
+
+The coordinator: run on the main stack where the hard stack limit allows 128 MB and no address space
+limit is set, on the thread otherwise, with the same height limit and output either way; then the
+board's fixed point again.
+
+- **KF9c (stacklimit.kl `main_will_do`, main.kl):** `klk build`, `test` and `check` stay on the main
+  thread when RLIMIT_AS is unlimited and the hard RLIMIT_STACK is at least 128 MB; the soft limit is
+  raised to 128 MB (SH4-3's `raise`) and the height limit is `height_for(STACK)`, 16,384, the one
+  klc's 256 MB thread has there. Otherwise klc's thread, as in KF9. **The dumps keep the thread:**
+  on the main path `dump-ast` of a 16,384-link chain (stage-edge chain16384.kl, edge.py's
+  chain_call_16384.kl) died of SIGSEGV at 128 MB where klc's thread prints it; the compile passes
+  fit (every stage-edge deep input and edge.py's 16,384 chains, cm8000 and cm12000: klk on the main
+  path against klc, exit, stderr and IR or dump the same).
+- **Tests:** stages.py `kf9_limits` builds 16,384 and 16,385 terms on each path: main (soft 8 MB,
+  hard unlimited, no address space limit; left out, with a note, under a hard address space limit),
+  thread (a hard 8 MB stack limit; the stages' 4 GB address space). Exit, stderr and IR are the same
+  on each path and klc's; with strace the path is checked (a `CLONE_THREAD` clone or none).
+  board-stage3.sh reports klk-kc's threads at most (`klk_threads`).
+- **What the board's time was:** KF9c's board run took the main path (`klk_threads 1`) and its CPU
+  fell only 2.5% (user 1,203 → 1,173 s): musl's malloc lock was not most of §61.7's +7%. Counting
+  instructions on the PC (klk/main.kl `--emit-ll`, klausscpu-linux; `perf stat`): main's klk 34.68 G;
+  after C1 34.93 G; after C2 38.05 G (+9%); KF9b's head 37.97 G; KF9c 37.73 G. C2 keeps the layout
+  memo through each pass (`memo_enter` around names' size checks, mono's and the lowering's layouts),
+  so its tables grow to every struct's entry, and an outermost layout clears them at its end, empty
+  or not, slot by slot (`Index.clear`, 9.9% of the instructions). **KF9d (types.kl `memo_clear`):**
+  an empty table is left alone, one past 256 entries replaced. 34.24 G, 1.3% under main's klk; IR
+  identical. Peak +1.6 MB on the PC (`/usr/bin/time`, 110.9 → 112.5 MB; fixedpoint's s2 peaks
+  112,256 / 114,028 KiB ≤ 120,832). klc's tables clear by a memset; its count is unchanged
+  (38.06 G). (Swapping in a table kept for the scope instead kept the peak but added two fields and
+  four call sites for 1.6 MB; not taken.)
+
+| board stage 3 (`board-run.sh --spill`) | klausscpu-linux | x86_64-linux |
+|---|---|---|
+| §59 (shm3, main) | 21 min 18 s, user 1,121 s | 21 min 20 s, user 1,122 s |
+| §61.7 (KF9b, thread) | 22 min 47 s, user 1,203 s | 22 min 45 s, user 1,202 s |
+| KF9c (main stack) | 22 min 57 s, user 1,173 s | 22 min 53 s, user 1,171 s |
+| KF9d (main stack) | 22 min 4 s, user 1,128 s | 22 min 3 s, user 1,128 s |
+
+KF9c and KF9d hold: stage 3 identical at both targets, `klk_threads 1` (the main-stack path).
+KF9d's CPU is back to §59's (user +0.6%); its wall time is 45 s over §59's, outside the CPU (system
+time 35 s, major faults ~1,300, klk-kc's swap ~24 MB); not measured further. (A first KF9d board
+run was void: I edited types.kl while board-run.sh packed the sources, so the board built a mix of
+sources the PC's stage 2 hadn't; the board's digests were exactly the PC's klk on that pack.)
+Logs ~/.cache/kl-kf9-tmp/board-c-1927/, board-d2-2109/.
+
+**Gates** (klk built from 51ae59a by the branch's release klc; logs ~/.cache/kl-kf9-tmp/gates-c/,
+gates-d/):
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical (KF9c and KF9d) |
+| `cargo test` (at KF9c; KF9d changes klk alone, which the suite doesn't build) | unit tests 408 passed; tests/suite.rs 16,133 passed, 1 failed: `gtraits: many generic functions bounded by an associated type` took 21.0 s at a machine load of ~40 (a 20 s bound); alone it passed |
+| `fixedpoint.sh --quick --dumps` | holds (KF9c and KF9d); KF9d's s2 peaks 112,256 / 114,028 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass, both paths (KF9c and KF9d); IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
+
+### 61.9 The KF9 review: KF9c reverted; KF9e–g (2026-12-16)
+
+The review (~/.cache/kl-kf9-review/review.md): 0 BLOCKER, 3 MAJOR, 4 MINOR, 4 NIT.
+
+- **MAJOR 1 and 2, KF9c: reverted** (1868749); klk is always on klc's thread again, as KF9b had it.
+  The main path's height limit assumed klc's thread would be 256 MB wherever no address space limit
+  is set, but klc halves when the mapping fails without one (a data limit, strict overcommit): under
+  `ulimit -d 200000` klc refuses a 10,000-term chain past 7,927 levels and KF9c's klk built it. (So
+  §61.7's closing note, "16,384 either way", was wrong.) And 128 MB overflowed on deep types, which
+  the parser doesn't bound: 100,000 nested generic structs (`S{i} { x: G<S{i-1}> }`), and 300,000
+  plain ones, build on klc's 256 MB thread and died of SIGSEGV on KF9c's main stack. KF9c saved
+  ~2.5% of the board's CPU, KF9d the rest of §61.7's cost; the board's last thread-path run (§61.7)
+  and KF9d's CPU (§61.8) stand for the board, with no rerun.
+- **MAJOR 3, KF9e (7952da6), both compilers, in main too:** `struct W<T> { w: W<T>, t: T }` with
+  `struct U { w: W<u8> }` overflowed the stack in names' `too_large`: the containment check took the
+  declared structs and every enum (instances included) but no struct instance, so `W<u8>`, made for
+  `U`'s field, was never cut. Now the structs' instances are nodes too, after the declared structs
+  and all the enums: the cycles left by then are of instances alone, whose templates are reported, so
+  they are cut without a report of their own, and no declared enum's report goes to an instance.
+  tests/fail/kf9_instance_holds_itself.kl (`W`, an `L<T>` enum, and `enum E { A(P<E>) }`, reported
+  at `E` as before): the same 3 errors in both. The review's hand probes h1–h5: klk = klc; h2 and
+  h2e, which crashed, now give the templates' errors. Six more variants (two templates holding each
+  other's instances, through a tuple, an instance of an instance, an enum template, one used only
+  behind a pointer, a declared struct inside: ~/.cache/kl-kf9-tmp/m3/): klk = klc; main's klc
+  crashed on three, now refused with the templates' errors. 1,500 random graphs (the review's
+  gen2.py, seeds 90,000 on, 367 accepted): old klc = new klc = new klk.
+- **MINOR 4, KF9f (3bd67fa), both:** `owns`' busy marks are a flag per struct and enum id, not a list
+  scanned at each call. own2000 (2,000 nested owning structs; instructions): klc 205.3 G → 177.5 G
+  (main 193.7 G); klk 66.6 G → 21.7 G with KF9g (main's klk 52.4 G).
+- **MINOR 1, KF9g (58ebb05), klk:** the lowering keeps the layout memo through the module (it asked
+  each enum's `payload_layout` at each use, laying a chain of nested enums out again each time).
+  6,000 nested enums: 14.6 s → 0.06 s (klc 1.5–1.9 s); IR klc's. klk's self-compile 33.33 G
+  instructions (KF9d 34.23 G, main's klk 34.67 G), IR identical, peak unchanged. klc's enum chains
+  stay quadratic (6,000 in 1.5–1.9 s); left.
+- **MINOR 3, tests (aa0a104):** `kf9_limits` adds 10,000 terms under a 200,000 KB data limit
+  (refused alike), 100,000 nested generic structs (built alike, ~4 s each), each with no address
+  space limit where the hard one allows (the stages' 4 GB would hide a stack chosen by it), and 6,000
+  nested enums under 2 s. KF9c's klk fails the first two, KF9's lowering the third.
+- **Noted, not done:** MINOR 2, containment is still quadratic when one large component is cut many
+  times (a by-value double chain, refused programs only: 20,000 in 5 s klc / 8.4 s klk), as its doc
+  comment says; §61.1's "linear" is for the components cut once.
+- **NITs, noted:** (1) stacklimit.kl calls `mallopt` through a Kl fn value, without klausscpu's
+  `signext` on the i32 -8; latent (the board's musl has no `mallopt`, x86-64 ignores the high bits).
+  (2) `run` passes the address of the internal `@kl.klk_thread`, sound while Kl's internal functions
+  keep the C convention. (3) One arena gives klk's thread ~64 MB more heap than klc's under a tight
+  `ulimit -v` (klc's THREAD_COST); exit parity at that edge only. (4) names.kl `type_node` takes the
+  enum index base from `tys.structs.len` at each call, not the graph's stored count; correct while
+  nothing in the loop adds a struct.
+
+**Gates** (Graham's lighter set, §60.2; klk built from aa0a104 by the branch's release klc; logs
+~/.cache/kl-kf9-tmp/gates-e/):
+
+| gate | result |
+|---|---|
+| `--emit-ll` of klk/main.kl, both targets, against main's klk | identical |
+| `cargo test` | unit tests 407 of 408 at a machine load of ~15–25: lsp `did_you_mean_is_linear` took 28.8 s (a 20 s bound, as in §61.6), 8.1 s alone and passed; tests/suite.rs 16,135 passed, 0 failed |
+| `fixedpoint.sh --quick --dumps` | holds; s2 peaks 112,412 / 110,388 KiB (≤ 120,832); B, C, D dumps identical |
+| `stages.py build --exe --bparts --every 16` | kf9 checks pass (with the new cases); IR byte-identical 223, differ 0, B parts differ 0; refused by both 102, UNSOUND 0; executables 220 identical |
+| `stages.py fail` | 4,966 jobs, wrong 0; against the baseline (4 entries) 0 new, 0 no longer seen |
+
+Deliberate output changes: programs where a struct's instance holds itself (h2, h2e, the variants
+above) were a stack overflow in both compilers and are now refused with the templates' "contains
+itself" errors. Nothing else.
