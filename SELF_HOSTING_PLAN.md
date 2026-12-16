@@ -8036,3 +8036,99 @@ The trend: 10 min 41 s at SH4-5 (§40), 17 min 20 s at a8a2a73 (§45.9), 23 min 
 stayed ~103–109 MiB throughout. Within the design's 30-minute target, but the margin is shrinking and
 the cost is swap, not work (the PC's time is ~2.5 s). Memory work on the board's swap (§45.9's list,
 SHM2 parked) is the obvious next step if the board time matters.
+
+## 59. SHM3, phase 1: what the board's stage 3 spends its time on (2026-12-16)
+
+Branch `shm3` from main 7472712. Brief: the board's stage 3 went 10 min 41 s (SH4-5) → 17 min 20 s
+(a8a2a73) → 23 min 18 s (b13c1ff) per target while the PC's peak stayed ~103–109 MiB; find why the
+board swaps more, then cut it to ≤ 15 min. **Measured, the premise does not hold: the board's time
+is CPU work, not swap.** No klk change yet (this section first, as asked).
+
+### 59.1 How it was measured
+
+- klk-kc built as board-run.sh builds it (klk1 from klc, then `klk1 build --pinned --target
+  klausscpu-linux klk/main.kl`), main 7472712's source; one board session under both locks,
+  /data/klk-run only. Stage 3 at klausscpu-linux exactly as board-stage3.sh runs it (`--pinned
+  --libdir lib --emit-ll -o s3-T.ll --spill-dir /data/klk-run/spill`, `ulimit -S -s 8192`, GNU
+  `time -v`), plus `KLK_PHASES=1` and a sampler every 5 s: klk-kc's /proc/PID/status (VmRSS,
+  RssAnon, VmSwap), /proc/PID/stat (utime, stime, majflt), /proc/meminfo, and smaps every 3 min
+  (scratch: ~/.cache/kl-shm3-tmp/pack-mem/mem-stage3.sh, memreport.py; logs in board-base/).
+  The digest is identical (b098c4f8…1ba7); wall 23 min 4 s, as §58.9's 23 min 18 s.
+- The board's kernel has no VM event counters (`CONFIG_VM_EVENT_COUNTERS` off: /proc/vmstat has no
+  pswpin/pswpout/pgmajfault), so klk-kc's own major faults are the measure of swap-in.
+- On the PC: `KLK_PHASES` for klk1 (glibc), and a board proxy: the same klk IR linked statically
+  against x86_64 musl 1.2.5 (mallocng, as the board's), once as is and once with mallocng told the
+  page size is 64 KiB; resident memory counted at 64 KiB granularity from /proc/PID/pagemap
+  (pgsim.py); and runs in a user cgroup with `MemoryMax` (cgprof.py: per-phase major faults, anon
+  and page cache).
+
+### 59.2 Findings
+
+1. **CPU-bound.** `time -v` on the board: user 1,268 s + system 41 s of 1,384 s wall (95% on the
+   CPU); major faults 1,337 (64 KiB pages, ~84 MiB read in all), minor 12,974. Swap and the spill
+   file's I/O can account for at most the ~75 s not on the CPU.
+2. **Per phase** (board: wall / CPU seconds, major faults; PC: CPU ms of klk1 with glibc, and of the
+   musl-linked proxy; the ratio is board CPU over the musl proxy's):
+
+   | phase | board wall | board CPU | majflt | PC glibc | PC musl | ratio |
+   |---|---|---|---|---|---|---|
+   | read, parse | 34 | 31 | 0 | 100 | 96 | 323 |
+   | merge, collect | 22 | 20 | 12 | 46 | 70 | 286 |
+   | check | 125 | 115 | 267 | 219 | 318 | 362 |
+   | ast, bridge | 30 | 28 | 307 | 89 | 121 | 231 |
+   | drops (own_run, the borrow check, drops: ownstage.run_checked) | **724** | **696** | 215 | 1,333 | 1,986 | 350 |
+   | mono | 42 | 41 | 79 | 126 | 153 | 268 |
+   | lower (the IR written to the spill) | **381** | **360** | 454 | 619 | 1,165 | 309 |
+   | write (spill copied to -o) | 26 | 16 | 0 | 16 | 16 | (I/O) |
+
+   The board is a uniformly ~230–360× slower musl PC in every phase, including parse (60 MiB,
+   nothing swapped) and the phases run at the RAM's edge: no phase blows up from memory. SH5's
+   ownership and borrow stage (`drops`) is 52% of the board's time, the lowering 27%, the checker 9%.
+3. **Why it grew: work.** The phases that grew are the ones SH5 added or enlarged (`drops` runs
+   own.rs's run, both borrow-check passes and the drops for every function since b13c1ff dropped
+   `--trust`), on more source; the PC's ~2.5 s (glibc) hides it because the PC is ~500× faster.
+4. **The swap figures were misleading.** board-stage3.sh's "swap peak" is SwapTotal − SwapFree,
+   which counts the swap cache: at that moment SwapCached was ~45 MiB. klk-kc's own VmSwap peaked
+   at **23.6 MiB**; its footprint (RssAnon + VmSwap) peaked at 96.5 MiB (end of check, and in the
+   lowering), against 108 MiB RSS for glibc on the PC and 95–98 MiB for the musl proxy (+5 MiB
+   counted at 64 KiB granularity, +3 MiB from mallocng's 64 KiB-page layout). The board has 121.4
+   MiB, 88–91 MiB available when idle (slab 23 MiB, the rest the system's processes), so ~10–25
+   MiB of klk-kc lives in swap from the end of checking on, cheaply: few pages come back.
+5. **`give_back` does nothing on the board, and doesn't need to.** The board's kernel has no
+   `madvise` (`CONFIG_ADVISE_SYSCALLS` is off in its defconfig: ENOSYS; nor `fadvise`, nor
+   mallocng's `MADV_FREE`). SHM1's chunks are still returned: mallocng maps each 4 MiB chunk on
+   its own and unmaps it on `free` (test program on the board: a 4 MiB block touched, RSS +4 MiB;
+   `madvise` → ENOSYS, RSS unchanged; `free` → back to the start). mallocng also returns freed
+   mid-sized blocks (8–120 KiB) and emptied small groups; it does not fragment badly here.
+6. **The allocator costs CPU.** PC proxy: the musl-linked klk takes 3.6 s user against glibc's
+   2.45 s; its flat profile: memcpy 16%, mallocng's malloc/free/realloc and internals ~22%,
+   `dyn_reserve` 8%. musl's oldmalloc instead of mallocng: 3.3 s (−8%). The board's musl has its
+   own memcpy (linux/musl/src/string/klausscpu/memcpy.c), so its share there is not known yet.
+7. **The spill's page cache is a small lever.** The lazy types' scan reads the whole spill back
+   (`Ir.scan_funcs`), which makes its pages active in the page cache against klk's own memory. A
+   prototype that scans each run in memory as it is spilled (the lazy types' names are fixed before
+   the functions are lowered; byte-identical IR at both targets on main's source and its own) cut
+   the lowering's major faults 7,952 → 5,398 in the PC's 80 MiB cgroup, and the page cache held
+   during it 36 → 2 MiB. On the board the lowering's and write's time off the CPU is ~30 s, so
+   this saves at most that (patch kept: ~/.cache/kl-shm3-tmp/prescan.patch, not committed).
+
+### 59.3 What follows for the target
+
+≤ 15 min (900 s) per target needs ~480 s less, ~35% of the CPU time. The memory levers of the
+brief (SHM2's other arenas, the sources' text, the allocator's footprint, spill sizing, page cache)
+can only reach the ~75 s spent off the CPU, so they can't meet it. What could, keeping the IR
+byte-identical, in the order the data suggests:
+
+1. **CPU in `drops`** (696 s, ownstage.run_checked: holders.own_run, loans, moves, drops): profile
+   on the PC (perf, glibc or the musl proxy) and cut its hot paths (in the flat profile:
+   `Hir.children`, `Admitted.lt2x_now`, loans' `th_vars`/`step_inner`/`fixpoint`, moves' set
+   operations, `HashMap<i64,i64>.find`, and the allocations under them).
+2. **The allocator for klk-kc**: mallocng plus memcpy are ~38% of the musl proxy's time; link
+   klk-kc with oldmalloc (board-run.sh's build only; a sysroot with it exists for the board's
+   native clang) or cut klk's allocation rate (`dyn_reserve`, `kl_string_append_parts`, `format`).
+   Measure on the board: its memcpy and cache differ.
+3. **CPU in the lowering** (360 s): string building (`printf_core`, `format`), `Trie.scan`,
+   `atomic_text`/`contains("double")` over every piece.
+
+These are a CPU project rather than the memory one briefed: for Graham to choose. The board's
+time is still within the design's 30 minutes.
