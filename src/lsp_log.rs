@@ -72,7 +72,14 @@ impl Log {
         let p = std::env::var_os("KLC_LSP_LOG")?;
         let path = std::path::PathBuf::from(&p);
         let dir = path.is_dir() || p.to_string_lossy().ends_with('/');
-        let name = std::thread::current().name().unwrap_or("main").replace("::", ".");
+        let thread = std::thread::current();
+        // (In the tests, a server on an unnamed thread is one of the property
+        // and fuzz tests' thousands, on `on_klc_stack`'s threads: not logged
+        // to a directory, which takes the named tests' sessions.)
+        if dir && cfg!(test) && thread.name().is_none() {
+            return None;
+        }
+        let name = thread.name().unwrap_or("main").replace("::", ".");
         let file_path = if dir {
             let _ = std::fs::create_dir_all(&path);
             let k = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);

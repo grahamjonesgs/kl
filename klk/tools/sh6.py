@@ -64,11 +64,14 @@ import hashlib
 import json
 import os
 import random
+import resource
 import re
 import select
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -102,13 +105,55 @@ def env_of(extra=None, tmp=None):
     return e
 
 
+# What a command run here may write to a file (bytes; its outputs are files
+# too): a program printing without end is killed by SIGXFSZ (status -25) at
+# this size. Of an output, at most OUT_READ bytes are read back, then a line
+# with its size and digest (the whole compared, its head kept). On
+# 2026-12-16 the test form's outputs were captured through pipes, and one
+# without end filled the machine's memory (22 GB in the harness).
+OUT_MAX = 512 << 20
+OUT_READ = 16 << 20
+OUT_DIR = os.path.expanduser('~/.cache/kl-sh6-tmp/out')
+
+
+def limit_out():
+    stages.limit()
+    resource.setrlimit(resource.RLIMIT_FSIZE, (OUT_MAX, OUT_MAX))
+
+
+def read_out(f):
+    f.seek(0)
+    head = f.read(OUT_READ)
+    if len(head) < OUT_READ:
+        return head
+    h = hashlib.sha256(head)
+    n = len(head)
+    while True:
+        b = f.read(1 << 20)
+        if not b:
+            break
+        h.update(b)
+        n += len(b)
+    return head + f'\n[output of {n} bytes, sha256 {h.hexdigest()[:16]}]\n'.encode()
+
+
 def run(cmd, cwd=None, inp=None, env=None, timeout=300):
-    """(status, stdout, stderr); status 'timeout' when it took too long."""
-    try:
-        r = subprocess.run(cmd, cwd=cwd, input=inp if inp is not None else b'', capture_output=True, env=env or env_of(), timeout=timeout, preexec_fn=stages.limit)
-        return r.returncode, r.stdout, r.stderr
-    except subprocess.TimeoutExpired as e:
-        return 'timeout', e.stdout or b'', e.stderr or b''
+    """(status, stdout, stderr); status 'timeout' when it took too long (its
+    process group killed). The outputs go through files (OUT_MAX, OUT_READ)."""
+    os.makedirs(OUT_DIR, exist_ok=True)
+    with tempfile.TemporaryFile(dir=OUT_DIR) as fo, tempfile.TemporaryFile(dir=OUT_DIR) as fe:
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=fo, stderr=fe, env=env or env_of(), preexec_fn=limit_out, start_new_session=True)
+        try:
+            p.communicate(inp if inp is not None else b'', timeout=timeout)
+            st = p.returncode
+        except subprocess.TimeoutExpired:
+            st = 'timeout'
+            # (The child is alive, so its group is still ours.)
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+        if st == -signal.SIGXFSZ or os.fstat(fo.fileno()).st_size >= OUT_MAX or os.fstat(fe.fileno()).st_size >= OUT_MAX:
+            sys.stderr.write(f'sh6.py: output over {OUT_MAX} bytes: {" ".join(map(str, cmd))[:200]} (in {cwd})\n')
+        return st, read_out(fo), read_out(fe)
 
 
 def digest(b):
@@ -621,7 +666,29 @@ def mask_times(r):
 
 # Programs whose output differs from run to run (cmp.py's: timing, an
 # environment), not compared by `run`.
-NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl']
+# (`klc run`'s output varies: cmp.py's two; the MMIO trace's addresses and
+# PIDs.) Programs with `// uart-in:` aren't run: on the host they poll the
+# UART without end (uart_poll and uart_shell printed 512 MiB each).
+NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl', 'tests/run/cpu_syscall.kl', 'tests/run/cpu_user.kl']
+
+
+def mask_allocs(r):
+    """The leak check's counts masked (a threaded program's vary), its
+    outstanding count kept."""
+    f = lambda x: re.sub(rb'\(\d+ allocated, \d+ freed\)', b'(N allocated, N freed)', x)
+    return (r[0], f(r[1]), f(r[2]))
+
+
+def run_args(p):
+    """`klc run`'s options from the program's `// flags:` (--checked and
+    --leak-check: unchecked, a use after free prints what it reads), and
+    its `// stdin:` lines; None for a `// uart-in:` program."""
+    txt = open(p, encoding='utf-8', errors='replace').read()
+    if re.search(r'^// uart-in:', txt, re.M):
+        return None
+    flags = [f for m in re.findall(r'^// flags:(.*)$', txt, re.M) for f in m.split() if f in ('--checked', '--leak-check')]
+    stdin = ''.join(m[1:] + '\n' if m.startswith(' ') else m + '\n' for m in re.findall(r'^// stdin:(.*)$', txt, re.M))
+    return flags, stdin.encode()
 
 
 def form_test(a):
@@ -639,11 +706,15 @@ def form_test(a):
         jobs.append((p, ['test', '--filter', 'spins', '--exact', '--timeout', '1']))
     runs = [p for p, o in stages.corpus(REPO) if p.startswith(os.path.join(REPO, 'tests/run') + os.sep) and '--target' in o and o[o.index('--target') + 1] == 'x86_64-linux' and '--lib' not in o]
     runs = [p for i, p in enumerate(sorted(set(runs))) if i % a.every == 0 and os.path.relpath(p, REPO) not in NONDET_RUN]
-    jobs += [(p, ['run']) for p in runs]
+    for p in runs:
+        ra = run_args(p)
+        if ra is not None:
+            jobs.append((p, ['run'] + ra[0], ra[1]))
 
     def one(j):
-        p, args = j
-        both(a, rep, f'{os.path.relpath(p, REPO)} {" ".join(args)}', lambda k: mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), timeout=600)))
+        p, args = j[:2]
+        inp = j[2] if len(j) > 2 else None
+        both(a, rep, f'{os.path.relpath(p, REPO)} {" ".join(args)}', lambda k: mask_allocs(mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600))))
     pool(a, jobs, one)
     return rep.done()
 
@@ -906,7 +977,7 @@ class Live:
     """A live `klc lsp`, driven in lockstep."""
 
     def __init__(self, k, tmp, env):
-        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=stages.limit)
+        self.p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=limit_out)
         self.buf = b''
         self.n = 0
 
@@ -1058,7 +1129,7 @@ def stress(k, tmp, close_after):
     reads `close_after` bytes and closes its end (SIGPIPE in the server's
     writes), and its input: the status, and the bytes read."""
     env = env_of(None, tmp)
-    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=stages.limit)
+    p = subprocess.Popen([k, 'lsp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=tmp, env=env, preexec_fn=limit_out)
     big = big_program(30000, 1)
     uri = 'file://' + os.path.join(tmp, 'big.kl')
     msgs = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'capabilities': {}}},
@@ -1588,7 +1659,7 @@ def rename_prop(a, rep, k, p, tmp):
     for o, t in tokens(text)[::7][:16]:
         if not re.match(r'[A-Za-z_]\w*$', t):
             continue
-        for kind, new in (('same', 'z' * len(t) if t != 'z' * len(t) else 'y' * len(t)), ('longer', t + '_q9'), ('existing', names[hash(t) % len(names)] if names else t)):
+        for kind, new in (('same', 'z' * len(t) if t != 'z' * len(t) else 'y' * len(t)), ('longer', t + '_q9'), ('existing', names[int(digest(t.encode()), 16) % len(names)] if names else t)):
             g.at('textDocument/rename', uri_of(p), text, o, {'newName': new})
             tried.append((kind, t, new, g.id))
     g.end()
@@ -1620,6 +1691,11 @@ def rename_prop(a, rep, k, p, tmp):
         ir = build_ir(k, p, texts, tmp)
         if ir is None or base_ir is None:
             rep.differ(f'rename {kind} {os.path.relpath(p, REPO)} {old}->{new}', 'no IR')
+            continue
+        if kind == 'existing':
+            # (lsp_tests' rule: a rename to a name in use, if made, compiles;
+            # its program is another one.)
+            rep.count('rename existing kept')
             continue
         back = ir.replace(new.encode(), old.encode())
         if kind == 'longer':
