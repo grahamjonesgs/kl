@@ -1,0 +1,3 @@
+# SH5m's known differences (ownmut.py gate, stages.py ownmut; SELF_HOSTING_PLAN §58):
+# CLASS MUTANT|OPTS  # REASON, CLASS one of UNSOUND, REFUSES, EXIT, TEXT, IR, klc-crash.
+# Empty: klk check and klk build give klc's verdict, stderr and IR on every mutant.

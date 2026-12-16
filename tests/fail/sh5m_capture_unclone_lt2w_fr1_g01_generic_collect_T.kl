@@ -1,0 +1,18 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (capture unclone, tests/run/lt2w_fr1_g01_generic_collect_T.kl line 4 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone LT2w's fix round 1, BLOCKER 1 (the built review's g01_generic_collect_T): main compiles it; a governing pin.
+// Governing rule: a program's generic function collecting its T's through klc's adapters (main accepts).
+fn dup<T: Copy>(xs: []const T) -> [dyn]T { xs.iter().copied().collect() }
+fn firsts<T: Clone>(xs: []const T) -> [dyn]T { xs.iter().map(|x| (*x)).collect() }
+fn opt<T: Copy>(xs: []const T) -> Option<[dyn]T> { Some(xs.iter().copied().collect()) }
+fn main() {
+    var v: [dyn]i64 = []; v.push(1); v.push(2);
+    let a = dup(v[..]);
+    let b = firsts(v[..]);
+    let d = opt(v[..]).unwrap();
+    print(a.len, b[1], d.len, "\n");
+}
+
+// error: sh5m_capture_unclone_lt2w_fr1_g01_generic_collect_T.kl:8:66: error: cannot move this T out of `*x`: it is reached through `x`, a view

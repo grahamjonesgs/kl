@@ -1,0 +1,47 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (move_loop drop, tests/run/chain_fuse.kl line 32 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone E (plan §35.19, ED30): `Chain` fuses each side as Rust's does,
+// `a` at its first `None` to `next`, `b` at its first `None` to
+// `next_back`: resumable sides that print in `next` and `next_back`,
+// both ends interleaved, then `rev()` (the Rust twin's output; the
+// verification's cf.kl with klc's own `Chain`).
+
+struct R {
+    name: i64,
+    k: i64,
+}
+
+impl Iterator for R {
+    type Item = i64;
+    fn next(var self) -> Option<i64> {
+        self.k += 1;
+        print("n", self.name, ":", self.k, " ");
+        if self.k % 3 == 0 { None } else { Some(self.name * 100 + self.k) }
+    }
+}
+
+impl DoubleEndedIterator for R {
+    fn next_back(var self) -> Option<i64> {
+        self.k += 1;
+        print("b", self.name, ":", self.k, " ");
+        if self.k % 3 == 0 { None } else { Some(self.name * 100 + self.k) }
+    }
+}
+
+fn main() {
+    var c = (R { name: 1, k: 0 }).chain(R { name: 2, k: 0 });
+    let ops = [0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 1, 0];
+    for i in 0..12 {
+        let r = if ops[i] == 0 { c.next() } else { c.next_back() };
+        print("=> ", r, "\n");
+        drop(c);
+    }
+    let v: [dyn]i64 = (R { name: 3, k: 0 }).chain(R { name: 4, k: 1 }).rev().collect();
+    print(v, "\n");
+}
+
+// error: sh5m_move_loop_drop_chain_fuse.kl:37:34: error: `c` is borrowed here, but it may have been moved
+// error: sh5m_move_loop_drop_chain_fuse.kl:37:52: error: `c` is borrowed here, but it may have been moved
+// error: sh5m_move_loop_drop_chain_fuse.kl:39:14: error: `c` is moved here, but it may have been moved

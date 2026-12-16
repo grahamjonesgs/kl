@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	4958
+jobs	tests	5008
 refused	guide/00-introduction_42.kl --target klausscpu-linux
 refused	guide/00-introduction_42.kl --target klausscpu-none
 refused	guide/00-introduction_42.kl --target x86_64-linux
@@ -25007,6 +25007,56 @@ refused	tests/fail/sh5int_p3_relay_global.kl --target x86_64-linux
 refused	tests/fail/sh5int_p4_merge_in_flow_pass.kl --target x86_64-linux
 refused	tests/fail/sh5int_p5_xpart_and_relay_value.kl --target x86_64-linux
 refused	tests/fail/sh5int_p9_relay_uaf_with_xpart.kl --target x86_64-linux
+refused	tests/fail/sh5m_capture_move_closures_capture.kl --target x86_64-linux
+refused	tests/fail/sh5m_capture_move_closures_forward_capture.kl --target x86_64-linux
+refused	tests/fail/sh5m_capture_unclone_lt2w_fr1_g01_generic_collect_T.kl --target x86_64-linux
+refused	tests/fail/sh5m_capture_unclone_traits_review_b_clone_copy.kl --target x86_64-linux
+refused	tests/fail/sh5m_free_twice_branch_drop_lt2u_w05_two_params_apart.kl --target x86_64-linux
+refused	tests/fail/sh5m_free_twice_branch_free_alloc_len_panic.kl --target x86_64-linux
+refused	tests/fail/sh5m_free_twice_dup_drop_e_names.kl --target x86_64-linux
+refused	tests/fail/sh5m_free_twice_dup_free_alloc_len_panic.kl --target x86_64-linux
+refused	tests/fail/sh5m_move_loop_drop_chain_fuse.kl --target x86_64-linux
+refused	tests/fail/sh5m_move_loop_drop_closures_infer.kl --target x86_64-linux
+refused	tests/fail/sh5m_move_loop_drop_dyn_many.kl --target x86_64-linux
+refused	tests/fail/sh5m_move_loop_drop_dyn_print.kl --target x86_64-linux
+refused	tests/fail/sh5m_move_loop_drop_lts_fu_for_held_owners.kl --target x86_64-linux
+refused	tests/fail/sh5m_ref_mut_let_var_pointers.kl --target x86_64-linux
+refused	tests/fail/sh5m_ref_mut_param_const_closures_capture_apart.kl --target x86_64-linux
+refused	tests/fail/sh5m_ref_mut_param_const_loanhole_cursor_ok.kl --target x86_64-linux
+refused	tests/fail/sh5m_ref_mut_param_const_methods_self_read_loan.kl --target x86_64-linux
+refused	tests/fail/sh5m_ref_mut_slice_const_lt2u_w16_recursion.kl --target x86_64-linux
+refused	tests/fail/sh5m_reorder_swap_block_value_ap1.kl --target x86_64-linux
+refused	tests/fail/sh5m_reorder_swap_lt2u_w05_two_params_apart.kl --target x86_64-linux
+refused	tests/fail/sh5m_reorder_swap_lt2x_r04_kl_only_reassign.kl --target x86_64-linux
+refused	tests/fail/sh5m_reorder_swap_review2_fp_guard2.kl --target x86_64-linux
+refused	tests/fail/sh5m_reorder_swap_review5_g3.kl --target x86_64-linux
+refused	tests/fail/sh5m_ret_local_ptr_const_views.kl --target x86_64-linux
+refused	tests/fail/sh5m_ret_local_str_lifetimes_impl.kl --target x86_64-linux
+refused	tests/fail/sh5m_rw_shared_closure_closures_call_state.kl --target x86_64-linux
+refused	tests/fail/sh5m_rw_shared_closure_closures_capture.kl --target x86_64-linux
+refused	tests/fail/sh5m_rw_shared_closure_closures_forward_capture.kl --target x86_64-linux
+refused	tests/fail/sh5m_rw_shared_let_ref_const_views.kl --target x86_64-linux
+refused	tests/fail/sh5m_self_loop_clear_local_callback_table.kl --target x86_64-linux
+refused	tests/fail/sh5m_self_loop_method_local_viewstructs_fix_token_items.kl --target x86_64-linux
+refused	tests/fail/sh5m_self_loop_synth_change_closures_generic.kl --target x86_64-linux
+refused	tests/fail/sh5m_store_view_field_string_equality.kl --target x86_64-linux
+refused	tests/fail/sh5m_store_view_global_param_atomic_bool.kl --target x86_64-linux
+refused	tests/fail/sh5m_store_view_push_param_atomic_bool.kl --target x86_64-linux
+refused	tests/fail/sh5m_two_writable_args_gtraits_index_append.kl --target x86_64-linux
+refused	tests/fail/sh5m_two_writable_args_lifetimes_xpart_w09_swap_fields.kl --target x86_64-linux
+refused	tests/fail/sh5m_two_writable_args_lt1p_k01_writable_copy_cross_param.kl --target x86_64-linux
+refused	tests/fail/sh5m_two_writable_args_traits_review_b_print_view.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_defer_callback_table.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_defer_equality.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_drop_lt2u_w05_two_params_apart.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_free_bytes_str.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_free_bytes_str_loans.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_free_bytes_str_loans_2.kl --target x86_64-linux
+refused	tests/fail/sh5m_use_after_free_heap.kl --target x86_64-linux
+refused	tests/fail/sh5m_view_block_closure_closures_forward_capture.kl --target x86_64-linux
+refused	tests/fail/sh5m_view_block_closure_viewadapters_jkind.kl --target x86_64-linux
+refused	tests/fail/sh5m_view_block_iter_lt2_f_v08_copied_prog_impl.kl --target x86_64-linux
+refused	tests/fail/sh5m_view_block_other_ownfix_cost_local_lit.kl --target x86_64-linux
 refused	tests/fail/shared_errors.kl --target x86_64-linux
 refused	tests/fail/size_behind_ptr.kl --target x86_64-linux
 refused	tests/fail/size_eq_huge.kl --target x86_64-linux

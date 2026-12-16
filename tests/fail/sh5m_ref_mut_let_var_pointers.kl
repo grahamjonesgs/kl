@@ -1,0 +1,81 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (ref_mut let_var, tests/run/pointers.kl line 59 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Pointers: &place, *p reads and writes, p.field through a pointer,
+// pointers as parameters and results, null and comparisons.
+struct Point { x: i32, y: i32 }
+
+fn exchange(a: *i64, b: *i64) {
+    let t = *a;
+    *a = *b;
+    *b = t;
+}
+
+fn move_by(p: *Point, dx: i32, dy: i32) {
+    p.x += dx;      // the same as (*p).x += dx
+    (*p).y += dy;
+}
+
+// One view parameter: the result points into what it views.
+fn longest(pts: []const Point) -> *const Point {
+    var best = &pts[0];
+    for i in 1..pts.len {
+        let p = &pts[i];
+        if p.x * p.x + p.y * p.y > best.x * best.x + best.y * best.y { best = p; }
+    }
+    best
+}
+
+fn first_zero(xs: []i64) -> *i64 {
+    for i in 0..xs.len {
+        if xs[i] == 0 { return &xs[i]; }
+    }
+    null
+}
+
+fn main() {
+    var x: i64 = 1;
+    var y: i64 = 2;
+    exchange(&x, &y);
+    print(x, " ", y, "\n");
+
+    var p = Point { x: 1, y: 2 };
+    move_by(&p, 10, 20);
+    print(p.x, " ", p.y, "\n");
+
+    // A pointer to a field and to an array element.
+    let px = &p.x;
+    *px = 99;
+    var arr = [5, 6, 7];
+    let e = &arr[1];
+    *e *= 10;
+    print(p.x, " ", arr[1], "\n");
+
+    // A pointer variable pointed elsewhere.
+    var q = Point { x: 3, y: 4 };
+    var pp = &p;
+    pp.x = 7;
+    pp = &q;
+    print(p.x, " ", pp.x, "\n");
+
+    // A pointer a function returns; comparison.
+    var pts = [p, q];
+    let l = longest(pts[..]);
+    print(l == &pts[0], " ", l != &pts[1], " ", l.y, "\n");
+
+    // null.
+    var z = [1, 2, 0, 4];
+    let f = first_zero(z[..]);
+    if f != null { *f = 3; }
+    let none: *i64 = first_zero(z[..]);
+    print(none == null, " ", null == none, " ", z[2], "\n");
+
+    // A pointer to an array, indexed and sliced through the pointer.
+    let pa = &arr;
+    pa[0] = 50;
+    print(pa[0], " ", pa.len, " ", pa[1..].len, " ", arr[0], "\n");
+}
+
+// error: sh5m_ref_mut_let_var_pointers.kl:65:16: error: cannot take a writable view of `pts[..]` while a read-only view of `pts[..]` is in use
+// error: sh5m_ref_mut_let_var_pointers.kl:65:35: error: cannot take a writable view of `pts[..]` while a read-only view of `pts[..]` is in use

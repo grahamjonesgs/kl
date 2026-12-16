@@ -1,0 +1,9 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (ref_mut slice_const, tests/run/lt2u_w16_recursion.kl line 2 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone LT2u (plan §38.37): probe u_w16_recursion (rustc accepts it); acc (G2: a recursive instance).
+fn nth<T: Copy>(xs: []T, i: i64) -> T { if i == 0 { xs[0] } else { nth(xs[1..], i - 1) } }
+fn main() { var ws: [dyn]str = []; ws.push("a"); ws.push("b"); print(nth(ws[..], 1), "\n"); }
+
+// error: sh5m_ref_mut_slice_const_lt2u_w16_recursion.kl:6:68: error: `nth` stores `xs`'s views into what `xs` points to, which they aren't known to outlive

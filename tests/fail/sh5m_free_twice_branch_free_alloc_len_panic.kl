@@ -1,0 +1,17 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (free_twice branch_free, tests/run/alloc_len_panic.kl line 7 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// A length beyond what can be allocated panics, also when it comes from a
+// u64 above i64's range.
+fn main() {
+    let n: u64 = 18446744073709551615;
+    let ok = alloc([]u8, 16 as u64);
+    print(ok.len, "\n");
+    if ok == ok { free(ok); }
+    free(ok);
+    let big = alloc([]u8, n);
+    print(big.len, "\n");
+}
+
+// error: sh5m_free_twice_branch_free_alloc_len_panic.kl:12:10: error: `ok` is freed here, but it may have been freed

@@ -1,0 +1,24 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (reorder swap, tests/run/lt2x_r04_kl_only_reassign.kl line 15 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone LT2x (plan §38.36, corpus r04_kl_only_reassign; class K): a `var` holder reassigned to a static object, then given to a `'static` parameter (rustc E0597).
+// The rule: LD567: the value test per point. rustc refuses (E0597).
+
+struct Rest<'a> { s: str, n: i64 }
+trait Show { fn show(self) -> i64; }
+impl Show for Rest { fn show(self) -> i64 { self.s.len + self.n } }
+struct P { n: i64 }
+impl Show for P { fn show(self) -> i64 { self.n } }
+var G: [dyn]box dyn Show = [];
+fn keep(b: box dyn Show) { G.push(b); }
+fn main() {
+    let t = format("abc");
+    var b: box dyn Show = box Rest { s: t[..], n: 1 };
+    print(b.show(), " ");
+    keep(b);
+    b = box P { n: 7 };
+    let n = G.len; print(n, "\n");
+}
+
+// error: sh5m_reorder_swap_lt2x_r04_kl_only_reassign.kl:19:10: error: `b` may hold views, and it is given to `keep`'s parameter `b`, which is `box dyn Show` (`'static`): a parameter takes a value holding views only where its type is written `+ 'a`: it holds a view of `t[..]`

@@ -1,0 +1,80 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (ref_mut param_const, tests/run/loanhole_cursor_ok.kl line 19 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Reads through the same view keep the two-phase reservation (plan §29,
+// LH3) whatever the number of places the view may be at: a cursor
+// following a list holds a loan per step, and a view joined from two
+// paths one per path (the review's MINOR 1: refused by LH1, accepted by
+// main); "the same view" is the same value on every path (LH5). rustc
+// accepts the autoref forms (`n.bump(peekn(n))`).
+struct Node { value: i64, w: i64, next: box Node }
+
+struct VN { n: i64 }
+
+fn bumpn(n: *Node, o: i64) {
+    n.value += o;
+}
+
+fn bumpi(p: *i64, o: i64) {
+    *p += o;
+}
+
+fn peekn(n: *Node) -> i64 {
+    n.w
+}
+
+fn peek(v: *const VN) -> i64 {
+    v.n
+}
+
+fn add_vn(p: *VN, o: i64) {
+    p.n += o;
+}
+
+fn get_vn(v: *VN) -> *VN {
+    v
+}
+
+fn mk() -> box Node {
+    var h = alloc(Node);
+    h.value = 1;
+    h.w = 2;
+    h.next = alloc(Node);
+    h.next.value = 3;
+    h.next.w = 4;
+    h
+}
+
+fn main() {
+    var list = mk();
+    var p: *Node = list;
+    while p != null {
+        bumpn(&*p, peekn(p));
+        bumpi(&p.value, peekn(p));
+        p = p.next;
+    }
+    print(list.value, " ", list.next.value, "\n");
+    let c = list.w > 0;
+    var q: *Node = list;
+    if c {
+        q = q.next;
+    }
+    bumpn(&*q, peekn(q));
+    print(list.next.value, "\n");
+    var vn = VN { n: 5 };
+    let r = if c { &vn } else { get_vn(&vn) };
+    add_vn(&*r, peek(&*r));
+    print(vn.n, "\n");
+    // A copy of a view is the same view (LH5: the same value), also
+    // through an `if` whose branches are both that value.
+    let a = &vn;
+    let s = a;
+    add_vn(&*s, peek(a));
+    add_vn(&*s, peek(if c { a } else { s }));
+    print(vn.n, "\n");
+}
+
+// error: sh5m_ref_mut_param_const_loanhole_cursor_ok.kl:53:20: error: cannot lend a writable view of `*list` to this call while a view of `*list` is in use
+// error: sh5m_ref_mut_param_const_loanhole_cursor_ok.kl:54:25: error: cannot lend a writable view of `*list` to this call while a view of `list.value` is in use
+// error: sh5m_ref_mut_param_const_loanhole_cursor_ok.kl:63:16: error: cannot lend a writable view of `*list` to this call while a view of `*list` is in use

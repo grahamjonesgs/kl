@@ -1,0 +1,9 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (reorder swap, tests/run/lt2u_w05_two_params_apart.kl line 3 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone LT2u (plan §38.37): probe u_w05_two_params_apart (rustc accepts it); acc (G3: 'A and 'B apart).
+fn first<A, B>(a: A, b: B) -> A { a }
+fn main() { let s = format("ab"); let t = format("cd"); drop(t); let r = first(s[..], t[..]); print(r, "\n"); }
+
+// error: sh5m_reorder_swap_lt2u_w05_two_params_apart.kl:7:87: error: `t[..]` is borrowed here, but `t` was moved

@@ -1,0 +1,27 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (two_writable args, tests/run/gtraits_index_append.kl line 19 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone I (plan §28.5.5, §28.19; the third verification of the core
+// fixes, MINOR 3): `append(&vn[0].d, x)` writes through `index_mut`, as
+// `take`, `swap` and assignments do. The output is Rust's for the same
+// program (`vn[0].d.push(5)`, `vn[0].s.push_str(...)`).
+use ops;
+struct P { x: i64, d: [dyn]i64, s: String }
+struct VN { a: [dyn]P }
+impl ops.Index<i64> for VN { type Output = P; fn index(self, i: i64) -> *const P { &self.a[i] } }
+impl ops.IndexMut<i64> for VN { fn index_mut(var self, i: i64) -> *P { &self.a[i] } }
+fn main() {
+    var vn = VN { a: [] };
+    append(&vn.a, P { x: 1, d: [], s: format("") });
+    append(&vn[0].d, 5);
+    append(&vn[0].s, "hi", 3);
+    let t = take(&vn[0].d);
+    vn[0].d = t;
+    vn[0].d[0] = 6;
+    var loc: [dyn]i64 = [];
+    swap(&vn[0].d, &vn[0].d);
+    print(vn.a[0].d.len, " ", loc[0], " ", vn.a[0].s, "\n");
+}
+
+// error: sh5m_two_writable_args_gtraits_index_append.kl:23:5: error: `swap` gets two writable views of `vn`

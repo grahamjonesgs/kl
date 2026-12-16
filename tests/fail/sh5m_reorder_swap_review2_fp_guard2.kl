@@ -1,0 +1,19 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (reorder swap, tests/run/review2_fp_guard2.kl line 11 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// A guard over writable view bindings (match through a view or an element).
+enum E { A(box i64), N }
+fn bump(p: *E, on: bool) {
+    match *p {
+        E.A(x) if on => { *x += 1; }
+        _ => {}
+    }
+}
+fn main() {
+    var e = E.A(alloc(i64));
+    match e { E.A(x) => free(x), E.N => {} }
+    bump(&e, true);
+}
+
+// error: sh5m_reorder_swap_review2_fp_guard2.kl:16:10: error: `e` is borrowed here, but `e.A.0` may have been moved out of it

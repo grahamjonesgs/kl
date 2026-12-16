@@ -9,9 +9,12 @@ base	borrow.rs:check_use	_ is assigned to here, but _ was	10
 base	borrow.rs:check_use	_ is borrowed here after it was freed	1
 base	borrow.rs:check_use	_ is borrowed here after it was moved	28
 base	borrow.rs:check_use	_ is borrowed here, but _ may have	10
+base	borrow.rs:check_use	_ is borrowed here, but _ was freed	1
 base	borrow.rs:check_use	_ is borrowed here, but _ was moved	5
 base	borrow.rs:check_use	_ is borrowed here, but it may have	6
 base	borrow.rs:check_use	_ is freed here after it was moved	2
+base	borrow.rs:check_use	_ is freed here, but _ was freed	1
+base	borrow.rs:check_use	_ is freed here, but _ was moved	1
 base	borrow.rs:check_use	_ is freed here, but it may have	9
 base	borrow.rs:check_use	_ is freed twice	3
 base	borrow.rs:check_use	_ is moved here after it was moved	307
@@ -19,8 +22,10 @@ base	borrow.rs:check_use	_ is moved here, but _ may have	31
 base	borrow.rs:check_use	_ is moved here, but _ was freed	1
 base	borrow.rs:check_use	_ is moved here, but _ was moved	25
 base	borrow.rs:check_use	_ is moved here, but it may have	133
+base	borrow.rs:check_use	_ is used here after it was freed	1
 base	borrow.rs:check_use	_ is used here after it was moved	93
 base	borrow.rs:check_use	_ is used here, but _ may have	2
+base	borrow.rs:check_use	_ is used here, but _ was freed	1
 base	borrow.rs:check_use	_ is used here, but _ was moved	46
 base	borrow.rs:check_use	_ is used here, but it may have	16
 base	borrow.rs:check_use	cannot free _ here: a deferred statement uses	1

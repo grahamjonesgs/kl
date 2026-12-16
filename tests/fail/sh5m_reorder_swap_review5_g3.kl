@@ -1,0 +1,30 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (reorder swap, tests/run/review5_g3.kl line 18 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// A match binds from the place itself (no copy for guards): review case g3.
+struct Q { b: box i64 }
+enum E { A(Q), B(i64) }
+fn walk(list: []const E) {
+    var keep: *const Q = null;
+    for i in 0..2 {
+        match list[i] {
+            E.A(q) if i == 0 => keep = q,       // q points into the match's copy of list[i]
+            _ => {}
+        }
+        // pass 1: the copy now holds E.B(64), so keep.b is the integer 64
+        print("pass ", i, ": ", *keep.b, "\n");
+    }
+}
+fn main() {
+    var list: [dyn]E = [];
+    var b = alloc(i64);
+    append(&list, E.A(Q { b: b }), E.B(64));
+    *b = 42;
+    walk(list);
+    let e = take(&list[0]);
+    match e { E.A(q) => free(q.b), E.B(_) => {} }
+    free(list);
+}
+
+// error: sh5m_reorder_swap_review5_g3.kl:23:5: error: `*b` is assigned to here, but `b` was moved

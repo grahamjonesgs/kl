@@ -7842,3 +7842,182 @@ so not this branch's). The checked runtime never reuses memory, and SH5's ports 
 targets, peak RSS 7,639 / 7,642 MB, 21 s each; leak check 0 outstanding (45,527,295 and 45,527,367
 allocated, all freed). With that, §57.6's open item 1 is closed; item 2 (the seeded ownership
 mutants of tests/run, design §2.3) is built as SH5m, after the merge.
+
+## 58. SH5m: the seeded ownership mutants of tests/run (2026-12-16)
+
+Branch `sh5m` from main b13c1ff. This builds the one part of SH5's corpus that was never built (the
+design's §2.3; §57.6's open item 2): **seeded ownership mutants of tests/run**, each judged by klc,
+with `klk check` and `klk build` required to give klc's verdict. klc and klk/ are unchanged; the
+step adds a tool, a gate, 50 tests/fail programs and this section.
+
+### 58.1 The mutator (klk/tools/ownmut.py)
+
+- **Input:** tests/run's 1,026 single-file programs (the 52 directory programs are left out).
+- **On source text, with Kl's syntax.** A small tokenizer (strings, chars and lifetimes, comments,
+  numbers, the operators) and bracket matching find the functions (signature, parameters and
+  their types, result, body, `impl`), the blocks of each body (an `if`/`while`/`for`/`match`'s own
+  brace told apart from a block in its condition, `else` chains, struct literals) and each block's
+  statements (`let`/`var` and the name bound, a `;` or a block-like end). A mutation is a few text
+  edits at token offsets, plus at most one helper appended to the program (`sh5m_touch`, a `str`
+  or `[dyn]str` global). Each mutant ends in a comment naming its kind, the original and the line
+  (`// sh5m: KIND SUB, tests/run/P.kl line N (seed S)`); line numbers above it are unchanged.
+- **Seeded and deterministic.** For each program and kind, the candidate sites are shuffled by a
+  `random.Random` seeded with (seed, program, kind), taken round-robin over the kind's subkinds, and
+  the first `--per` (default 4) distinct texts kept; a text equal to the original or to an earlier
+  mutant is skipped. The same seed writes the same bytes (checked twice, and under another
+  `PYTHONHASHSEED`). The gate's seed is 5058.
+
+### 58.2 The kinds
+
+The design's six, then four more it suggested, then two of my own (`reorder`, `capture`):
+
+| kind | what changes | subkinds (mutants at seed 5058) |
+|---|---|---|
+| ref_mut | a `&` made writable: `*const T` → `*T` or `[]const T` → `[]T` in a parameter; `self` → `var self` (not in a trait's impl); `let x` → `var x` where `&x` is taken later | param_const 165, slice_const 84, self_var 107, let_var 122 |
+| use_after | a use moved after a `free`/`drop`/move: a statement using X moved after `free(X);`, `drop(X);`, `let y = X;` or a call given X; or X moved after a `defer` that uses it | free 185, drop 15, move_let 23, move_arg 561, defer 35 |
+| view_block | a view kept past its owner's block: `let v = E;` (E a view of x: `&x..`, a slice, a closure, an iterator, other) becomes `let v = { x's declaration .. ; E };`; or `v = E;` wrapped with them in a block | ref 33, slice 139, closure 64, iter 16, other 353, assign_* 55 |
+| store_view | a view stored into a global or a field: a str parameter's or a String's text assigned to a `str` global, pushed to a `[dyn]str` global, or given to a struct literal's `str` field | global_* 524, push_* 528, field_string 7 |
+| two_writable | a second writable argument: of a call's two `&place` arguments one made the other; `a.m(&b)` made `a.m(&a)` | args 74, args_first 75, recv 40 |
+| self_loop | a `var self` call inside a loop over `self`: `self.m(..);` (a `var self` method, number/bool arguments given 0/false) or `self.f.clear();` first in a `for` over `self.f`; a loop over a `[dyn]`/String field put first in a `var self` method with such a call or change in it; `x.clear();` or `x.m();` in a `for` over a local `x` | method 7, clear_self 9, synth_method 7, synth_change 33, synth_iter 33, clear_local 52, method_local 1 |
+| ret_local | a view of a local returned, first in a function returning a str (`let sh5m_s = format(..); if .. { return sh5m_s[..]; }`), a slice, or a pointer (an integer local, or a copy of a pointer parameter's target) | str 118, slice 4, ptr 26, ptr_copy 3 |
+| move_loop | a move inside a loop: `let sh5m_m = x;` or `drop(x);` last in a loop body, x a parameter or a local declared before the loop and used in it | let 447, drop 447 |
+| rw_shared | a writable view while another view is live: `sh5m_touch(&x);` after `let v = E;` (E a view of x, v used later); a `let x` made `var` first where x is a `let`; a writable view parameter passed as it is | ref 98, slice 43, closure 65, iter 45, let_* 273 |
+| free_twice | `free(x);`/`drop(x);` doubled, or done first in an `if x == x { .. }` | dup_free 193, dup_drop 20, branch_free 193, branch_drop 20 |
+| reorder | two neighbouring statements swapped (the second not using the first's name), or one statement doubled | swap 1,624, dup 1,956 |
+| capture | `move` added to a closure or taken from one; `.clone()` dropped; `.iter()` made `.into_iter()` | move 361, unmove 70, unclone 5, into_iter 60 |
+
+9,418 mutants in all: ref_mut 478, use_after 819, view_block 660, store_view 1,059,
+two_writable 189, self_loop 142, ret_local 151, move_loop 894, rw_shared 524, free_twice 426,
+reorder 3,580, capture 496. (`self_loop` is the smallest: only 8 programs loop over `self`, hence the
+synthetic loops.)
+
+### 58.3 The judge (`ownmut.py judge`)
+
+Each mutant runs at x86_64-linux (all of them have that target), and every 8th that has
+klausscpu-linux runs there too (1,166 jobs). Parallelism 12.
+1. `klc build --emit-ll` is the truth. klc exiting other than 0 or 1 would be a finding (a klc
+   crash).
+2. **Discards.** Where klc refuses, `klc dump-hir --raw --at D --sh5` gives the first error's pass
+   (sh5.py's `pass_of`). An error in a pass outside SH5 (`check`, before hook A: parse, names,
+   types; or SH2's, SH3's) discards the mutant, counted by its reason. An error in an SH5 pass keeps
+   it. Mutability errors ("a pointer to a `let` variable is read-only") are the type checker's, so
+   they are discards.
+3. `klk check` and `klk build --emit-ll` must each give klc's exit and klc's stderr byte for byte.
+   Where klc builds, the IR must be klc's byte for byte.
+4. A difference is classed, worst first: UNSOUND (klc refuses, klk accepts), REFUSES (klk refuses
+   what klc accepts), EXIT (any other exit), TEXT (stderr), IR.
+
+The judge was checked against three broken klks (wrappers, every 60th mutant): one whose `check`
+accepts everything (60 UNSOUND, 9 TEXT), one with an extra stderr line (162 TEXT), one with an
+extra IR line (102 IR).
+
+### 58.4 Results
+
+**The gate set (seed 5058, 9,418 mutants, 10,584 jobs, 108 s):**
+
+| kind | x86: refused by both | accepted by both | discarded | linux sample: refused / accepted / discarded | differences |
+|---|---|---|---|---|---|
+| ref_mut | 17 | 238 | 223 | 1 / 24 / 29 | 0 |
+| use_after | 302 | 488 | 29 | 38 / 68 / 5 | 0 |
+| view_block | 198 | 458 | 4 | 18 / 53 / 0 | 0 |
+| store_view | 1,049 | 8 | 2 | 129 / 1 / 1 | 0 |
+| two_writable | 109 | 31 | 49 | 13 / 4 / 2 | 0 |
+| self_loop | 83 | 0 | 59 | 10 / 0 / 9 | 0 |
+| ret_local | 148 | 0 | 3 | 22 / 0 / 1 | 0 |
+| move_loop | 209 | 622 | 63 | 23 / 73 / 7 | 0 |
+| rw_shared | 387 | 103 | 34 | 50 / 18 / 2 | 0 |
+| free_twice | 416 | 6 | 4 | 43 / 2 / 0 | 0 |
+| reorder | 244 | 3,326 | 10 | 30 / 416 / 2 | 0 |
+| capture | 11 | 408 | 77 | 1 / 62 / 9 | 0 |
+| **all** | **3,173** | **5,688** | **557** | **378 / 721 / 67** | **0** |
+
+- **Kept at x86_64-linux:** 8,861 (3,173 refused for ownership, 5,688 accepted).
+- **Discarded at x86_64-linux:** 557 (types 446, names 109, parse 2). The largest groups:
+  - ref_mut: a `let` array's slice or a `let`'s pointer is read-only (92); a trait-like signature
+    (`var self` against a caller's `let` or a library's signature, 58);
+  - move_loop: `drop` of a view (42);
+  - use_after: a name used before its declaration after the move (28);
+  - self_loop: `clear` on a String or a fixed array (19), a `for` by value over owners (15).
+- **0 differences:** 0 UNSOUND, 0 REFUSES, 0 EXIT, 0 TEXT, 0 IR, 0 klc crashes. Every klc refusal
+  is refused by `klk check` and `klk build` with the same stderr. Every klc build gives the same IR
+  (5,688 + 721 programs).
+- **Coverage.** The refusals' first errors have 54 distinct heads. Over every diagnostic of the
+  refused mutants, they reach 71 distinct klc sites. Five of them are SH5 sites that no corpus
+  program had reached (sh5-sites.txt listed 233, §57.5), all `borrow.rs:check_use`'s variants
+  for freed owners:
+  - "_ is used here after it was freed" (124 mutants);
+  - "_ is borrowed here, but _ was freed" (53);
+  - "_ is used here, but _ was freed" (38);
+  - "_ is freed here, but _ was freed" (1);
+  - "_ is freed here, but _ was moved" (1).
+
+  klk gives each one klc's text.
+
+**Further seeds (exploration, not the gate), all with 0 differences:**
+- seed 7, `--per 12`, the first ten kinds (an earlier revision of the mutator): 6,836 mutants,
+  8,526 jobs (klausscpu-linux every 4th);
+- seed 11, `--per 10`, all twelve kinds: 14,212 mutants, 17,729 jobs (refused 5,055, accepted
+  11,787, discarded 887).
+
+**klc's verdicts at run time (`ownmut.py run`).** Is klc's verdict itself right? Every mutant of
+the gate set that klc accepts at x86_64-linux, from a program without `unsafe`, was built
+`--checked` and run (stdin empty, 10 s). That is 5,431 mutants of 972 programs, in 1,021 s. The
+checked runtime caught **no memory error** in any of them: no use after free, no double free, no
+dead frame. 18 timed out (a moved `while` condition or a doubled statement looping); the rest ran
+to an exit. So no accepted mutant shows klc accepting an unsound program. (The detector catches the
+guide's checked example: `panic at uaf.kl:9:20: use after free`.) klc's refusals were read by
+kind and message. Each is the rule the guide gives for the mutation (§58.2), and none looked wrong.
+
+### 58.5 Findings
+
+**None.** No mutant separates klk from klc. Over 36,839 judged jobs (the gate's 10,584 and the
+two explorations), klk gives klc's exit, stderr and IR every time. No klc bug is suspected: no
+crash, and no accepted mutant fails under `--checked`. The step's one new fact is coverage: the
+five `check_use` messages above were never reached before, and are reached now (tests below).
+
+### 58.6 The gate, and what was added
+
+- **`stages.py ownmut --klk K [--klc K] [--jobs N]`** (= `ownmut.py gate`; libpin is checked
+  first). It runs gen at seed 5058 into ~/.cache/kl-sh5m-tmp/gate-5058, then the judge. It fails
+  in three cases:
+  - the mutant count isn't `COUNT` (9,418), meaning the mutator or tests/run changed (check it,
+    then re-pin);
+  - fewer than `KEPT_FLOOR` (8,861) are kept at x86_64-linux;
+  - any difference isn't exactly an entry of klk/tools/ownmut_baseline.txt. The baseline is empty
+    today; an entry not seen also fails.
+
+  The exit is 4 on a new UNSOUND. Run on the head: `gate: kept 8861 (floor 8861); differences 0
+  (baseline 0)`, exit 0, in about 2 minutes.
+- **`ownmut.py run --dir DIR`**: the checked-run probe above (about 17 minutes; not in the gate).
+- **tests/fail: 50 `sh5m_*.kl`** (`ownmut.py failtests --write`).
+  - **The pick:** the refused mutants, one per kind and first error's site and message head, from
+    programs without `// flags:`/`// targets:`/C. They are taken round-robin by kind up to 48,
+    plus two (`--extra`) for the new `check_use` sites that are not first errors.
+  - **The files:** each is the mutant with a three-line header naming the original and the
+    mutation, the original's expectations dropped (`// out:` and the like), formatted by `klc fmt`,
+    and klc's errors as `// error:` lines.
+  - **By kind:** ref_mut 5, use_after 7 (the two `--extra` among them), view_block 4, store_view 3,
+    two_writable 4, self_loop 3, ret_local 2, move_loop 5, rw_shared 4, free_twice 4, reorder 5,
+    capture 4. (A kind with few distinct first errors, store_view and ret_local, gives fewer.)
+  - **Checks:**
+    - `stages.py fail` on them: 150 jobs (the three targets) the same, wrong 0.
+    - The SH5 forms on them (`SH5_KEYS`, dumped fresh with the branch's klc): verdict, own and
+      views exit 0, and the verdict form reports refused by both 50.
+- **sh5-ratchet.txt:** the 50 `refused` lines, and `jobs tests` 4,958 → 5,008.
+- **sh5-sites.txt:** the five `check_use` lines above, group `base` (`check_use`'s other lines are
+  `base`). klk's text equals klc's for each (the fail and verdict forms).
+
+### 58.7 Decisions (Claude's, for Graham to review)
+
+1. **Two kinds beyond the design**:
+   - `reorder` (swap or double a statement) touches every ownership rule at once, and gives most
+     of the accepted programs, so most of the IR comparison.
+   - `capture` (`move`, `clone`, `into_iter`) changes how closures and adapters take what they use.
+2. **The discard rule follows klc's passes, not the message.** A mutant is kept only if klc's first
+   error is in an SH5 pass. So a mutability error (a read-only pointer or slice) is a type
+   discard, even where the mutation meant to test writability (ref_mut, most of its 223).
+3. **x86_64-linux for every mutant, klausscpu-linux every 8th.** The ownership rules don't depend
+   on the target; the sample checks klk's target paths.
+4. **The gate pins the count and a floor**, so a mutator change can't shrink the corpus unseen.
+5. **Not in the gate:** the checked-run probe (17 minutes, and it judges klc rather than klk). It
+   was run once, above.

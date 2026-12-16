@@ -102,6 +102,15 @@ LLVM IR comparison that judges klk's mono, drop half and lowering.
         entries kept; a new entry's reason is klc's first error).
         A `// klk-stderr: TEXT` line in a file: klk's stderr must hold TEXT
         (a fail-closed rule's pending count, where the exit can't tell).
+    stages.py ownmut --klk K [--klc K] [--jobs N] [--linux-every M]
+        SH5m's gate (SELF_HOSTING_PLAN §58; ownmut.py `gate`): the seeded
+        ownership mutants of tests/run (ownmut.py's SEED), each at
+        x86_64-linux and every Mth also at klausscpu-linux. klc's verdict
+        is the truth; `klk check` and `klk build --emit-ll` must give its
+        exit, its stderr byte for byte and, where it builds, its IR. The
+        mutant count must be ownmut.py's COUNT, the kept ones at least
+        KEPT_FLOOR, and the differences exactly ownmut_baseline.txt's
+        (empty). Exit 4 on a new UNSOUND difference.
     stages.py chunks --klk K [--klc K] [--shift N] [--every N]
         SHM1's stress gate (its review, MINOR 1; SELF_HOSTING_PLAN §45.7).
         At klk's real chunk size (2^16 expressions, ast.kl `Exprs`) no
@@ -2544,6 +2553,15 @@ def chunks(a):
     return 1 if bad else 0
 
 
+def ownmut(a):
+    """SH5m's gate (ownmut.py's `gate`): the seeded ownership mutants of
+    tests/run, klc's verdict against `klk check` and `klk build`."""
+    if subprocess.run([sys.executable, os.path.join(REPO, 'klk/tools/libpin.py'), '--check']).returncode != 0:
+        sys.exit(2)
+    import ownmut as om
+    return om.gate(a)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -2656,6 +2674,11 @@ def main():
     s.add_argument('--identity', action='store_true')
     s.add_argument('--dump', help="klc's D dump of the program (with --err: lower's pending rules)")
     s.add_argument('--err', help="klk's stderr (its pending lines)")
+    s = sub.add_parser('ownmut', help="SH5m's seeded ownership mutants of tests/run (ownmut.py gate)")
+    s.add_argument('--klc', default=os.path.join(REPO, 'target/release/klc'))
+    s.add_argument('--klk', required=True)
+    s.add_argument('--jobs', type=int, default=12)
+    s.add_argument('--linux-every', type=int, default=8)
     import sh5
     sh5.add_parsers(sub)
     a = ap.parse_args()
@@ -2671,7 +2694,7 @@ def main():
     if getattr(a, 'out', None):
         os.makedirs(a.out, exist_ok=True)
     sys.exit({'sweep': sweep, 'roundtrip': roundtrip, 'lowershare': lowershare, 'lower': lower, 'drops': drops, 'mono': mono, 'f8r9': f8r9, 'ir': ir, 'build': build, 'test': test, 'keepgoing': keepgoing,
-              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail, 'chunks': chunks}[a.cmd](a))
+              'dumps': dumps, 'fixedpoint-selftest': fixedpoint_selftest, 'fail': fail, 'chunks': chunks, 'ownmut': ownmut}[a.cmd](a))
 
 
 if __name__ == '__main__':

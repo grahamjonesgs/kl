@@ -1,0 +1,26 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (use_after free, tests/run/bytes_str_loans.kl line 8 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// `bytes as str` borrows what the bytes view read-only (milestone S's
+// review): reading the array while the str is in use stays fine, and so
+// does freeing it once the str is no longer used.
+fn main() {
+    var h: [dyn]u8 = [];
+    append(&h, 'h');
+    let s = h[..] as str;
+    let b: []u8 = h[..];
+    let t = b as str;
+    print(b[0], " ", t, "\n");
+    var u: [dyn]u8 = [];
+    append(&u, 'u');
+    let v = u[..] as str;
+    print(v, "\n");
+    free(u);
+    free(h);
+    print(h[0], " ", s, "\n");
+}
+
+// error: sh5m_use_after_free_bytes_str_loans_2.kl:12:19: error: cannot take a writable view of `h[..]` while a read-only view of `h[..]` is in use
+// error: sh5m_use_after_free_bytes_str_loans_2.kl:20:10: error: cannot free `h` while a read-only view of `h[..]` is in use
+// error: sh5m_use_after_free_bytes_str_loans_2.kl:21:11: error: `h[..]` is used here, but `h` was freed

@@ -1,0 +1,16 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (reorder swap, tests/run/block_value_ap1.kl line 8 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// A block whose value is a variable gives a copy of the value (moved
+// change what the loop or append reads (review case ap1).
+fn main() {
+    var t: String = [];
+    append(&t, "hello, world, and more text here");
+    var s: String = [];
+    append(&s, { t }, { var u: String = []; t = u; append(&u, "x"); 0 });
+    print(s, "\n");
+    print(s.len, "\n");
+}
+
+// error: sh5m_reorder_swap_block_value_ap1.kl:11:59: error: `u` is borrowed here after it was moved

@@ -1,0 +1,18 @@
+// SH5m (SELF_HOSTING_PLAN §58), a seeded ownership mutant (two_writable args, tests/run/lifetimes_xpart_w09_swap_fields.kl line 7 (seed 5058)):
+// klc refuses it for ownership, and klk must too, with the same errors. The comments
+// below are the original program's.
+
+// Milestone LT1x (plan §38.28.5, probe w09): `swap(&self.a, &self.b)` of two
+// read-only view-struct fields (both sides cross-part). LT1x accepts it;
+
+struct In<'a> { s: str }
+struct Two<'a> { a: In, b: In }
+impl Two { fn sw(var self) { swap(&self.a, &self.a); } }
+fn main() {
+    let t = format("xy");
+    var w = Two { a: In { s: t[0..1] }, b: In { s: t[1..2] } };
+    w.sw();
+    print(w.a.s, " ", w.b.s, "\n");
+}
+
+// error: sh5m_two_writable_args_lifetimes_xpart_w09_swap_fields.kl:10:35: error: cannot change `self.a` while a view of `self.a` is in use
