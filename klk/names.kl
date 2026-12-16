@@ -4003,29 +4003,54 @@ impl Names {
         }
     }
 
-    fn contains_node(self, n: i64, target: i64, seen: *[dyn]i64) -> bool {
-        for s in seen.iter() {
-            if *s == n {
-                return false;
+    /// The node (`Contain`'s index) a type holds by value, if any (-1): a
+    /// struct's or an enum's, or an array's element's. (Slices, pointers,
+    /// growable arrays and function values hold a pointer, so `[]Self`,
+    /// `*Self` and `[dyn]Self` are fine.)
+    fn type_node(self, t0: i64) -> i64 {
+        var t = t0;
+        loop {
+            match self.tys.ty(t) {
+                Type.Struct(s) => return s,
+                Type.Tagged(e) => return self.tys.structs.len + e,
+                Type.Array(e, _) => t = e,
+                _ => return -1,
             }
         }
-        seen.push(n);
-        for t in self.node_types(n) {
-            if self.type_contains(t, target, seen) {
-                return true;
-            }
-        }
-        false
     }
 
-    fn type_contains(self, t: i64, target: i64, path: *[dyn]i64) -> bool {
-        let n = match self.tys.ty(t) {
-            Type.Struct(s) => owner_struct(s),
-            Type.Tagged(e) => owner_enum(e),
-            Type.Array(e, _) => return self.type_contains(e, target, path),
-            _ => return false,
-        };
-        n == target || self.contains_node(n, target, path)
+    /// The containment check's graph (KF9; klc's names.rs `Containment`):
+    /// every struct (instances and tuples too), then every enum.
+    fn contain_graph(self) -> Contain {
+        let ns = self.tys.structs.len;
+        let n = ns + self.tys.enums.len;
+        var c = Contain { structs: ns, next: [], holds_self: [], gone: [], comp: [], members: [], order: [], low: [], on_stack: [] };
+        var all: [dyn]i64 = [];
+        for k in 0..n {
+            let node = if k < ns { owner_struct(k) } else { owner_enum(k - ns) };
+            var next: [dyn]i64 = [];
+            var me = false;
+            for t in self.node_types(node) {
+                let j = self.type_node(t);
+                if j >= 0 {
+                    next.push(j);
+                    if j == k {
+                        me = true;
+                    }
+                }
+            }
+            c.next.push(next);
+            c.holds_self.push(me);
+            c.gone.push(false);
+            c.comp.push(0);
+            c.order.push(0);
+            c.low.push(0);
+            c.on_stack.push(false);
+            all.push(k);
+        }
+        c.members.push(all);
+        c.split(0);
+        c
     }
 
     /// A struct or enum holding itself by value.
@@ -4037,9 +4062,20 @@ impl Names {
         for i in 0..self.tys.enums.len {
             nodes.push(owner_enum(i));
         }
+        // (The structs' instances last, KF9's review: one of a struct that
+        // holds itself, `W<u8>` of `struct W<T> { w: W<T> }`, was never cut,
+        // and its layout recursed for ever. Last, after every declared node
+        // and enum, so the cycles left are of instances alone, cut without a
+        // report: their templates' are made. names.rs `all_nodes`.)
+        for i in self.struct_spans.len..self.tys.structs.len {
+            nodes.push(owner_struct(i));
+        }
+        // (KF9: by the strongly connected components, `Contain`; each
+        // node's own depth-first search, `contains_node`, was cubic.)
+        var cy = self.contain_graph();
         for node in nodes.iter() {
-            var seen: [dyn]i64 = [];
-            if !self.contains_node(*node, *node, &seen) {
+            let k = cy.index(*node);
+            if !cy.on_cycle(k) {
                 continue;
             }
             let id = owner_id(*node);
@@ -4074,8 +4110,7 @@ impl Names {
                     var fs = self.tys.elems(self.tys.enums[id].variants[v].fields);
                     var changed = false;
                     for i in 0..fs.len {
-                        var p: [dyn]i64 = [];
-                        if self.type_contains(fs[i], *node, &p) {
+                        if cy.holds(self.type_node(fs[i]), k) {
                             fs[i] = types.ERROR;
                             changed = true;
                         }
@@ -4086,18 +4121,22 @@ impl Names {
                 }
             } else {
                 for i in 0..self.tys.structs[id].fields.len {
-                    var p: [dyn]i64 = [];
                     let ft = self.tys.structs[id].fields[i].ty;
-                    if self.type_contains(ft, *node, &p) {
+                    if cy.holds(self.type_node(ft), k) {
                         self.tys.structs[id].fields[i].ty = types.ERROR;
                     }
                 }
             }
+            // (Cut, it is on no cycle: the rest of its component is looked
+            // at again.)
+            cy.remove(k);
         }
     }
 
     /// Structs and enums over 1 TiB.
     pub fn too_large(var self, diags: *Diags) {
+        // (Each struct's layout once, KF9: `memo_forget` where one changes.)
+        self.tys.memo_enter();
         for id in 0..self.struct_spans.len {
             if self.tys.structs[id].params.len > 0 {
                 continue;
@@ -4112,6 +4151,7 @@ impl Names {
                 for i in 0..self.tys.structs[id].fields.len {
                     self.tys.structs[id].fields[i].ty = types.ERROR;
                 }
+                self.tys.memo_forget();
             }
         }
         for id in 0..self.tys.enums.len {
@@ -4133,8 +4173,10 @@ impl Names {
                     }
                     self.tys.enums[id].variants[v].fields = self.tys.list(fs[..]);
                 }
+                self.tys.memo_forget();
             }
         }
+        self.tys.memo_leave();
     }
 
     fn packed_plain(var self, t: i64, seen: *[dyn]i64) -> Option<String> {
@@ -5495,5 +5537,142 @@ impl Names {
             targs.push(h.b);
             self.view_obligations.push(ViewObligation { param: i, arg: h.a, span: span, gens: [], targs: targs, j: false, implicit: None, rule: Some(h.a) });
         }
+    }
+}
+
+// ---- the containment check's graph (KF9) ------------------------------------------
+
+/// The containment check's graph (klc's names.rs `Containment`): the
+/// structs and enums (by index: structs first), an edge for each type a
+/// field or payload holds by value, and the graph's strongly connected
+/// components (Tarjan's, with an explicit stack).
+///
+/// `containment` takes the nodes in order. A node on a cycle is reported,
+/// unless a generic enum, and cut: each of its fields holding a node that
+/// reaches it back becomes Error. A cut node is on no cycle any more, and
+/// its other edges lead to nodes that don't reach it, so the check goes on
+/// as if it were gone (`remove`): a later node is on a cycle iff its
+/// component without the cut nodes has two or more nodes, or it holds
+/// itself; a field of it holds a node reaching it back iff that node is in
+/// its component, or is itself. This is what a search from each node in
+/// the cut graph found (one cycle, reported at its first node, once), in
+/// time linear in the fields but for the components split again after
+/// each cut (each cut node's component's size).
+struct Contain {
+    structs: i64,
+    /// The nodes each node holds by value.
+    next: [dyn][dyn]i64,
+    /// Holds itself by value.
+    holds_self: [dyn]bool,
+    /// Cut (`remove`).
+    gone: [dyn]bool,
+    /// Each node's component, and each component's nodes.
+    comp: [dyn]i64,
+    members: [dyn][dyn]i64,
+    /// Tarjan's: each node's place in the search (-1: not reached), the
+    /// least place it reaches, and whether it is on the stack.
+    order: [dyn]i64,
+    low: [dyn]i64,
+    on_stack: [dyn]bool,
+}
+
+impl Contain {
+    /// A node's index from its owner code.
+    fn index(self, n: i64) -> i64 {
+        if owner_is_enum(n) { self.structs + owner_id(n) } else { owner_id(n) }
+    }
+
+    /// Is node `k` on a cycle (of nodes not cut)?
+    fn on_cycle(self, k: i64) -> bool {
+        !self.gone[k] && (self.holds_self[k] || self.members[self.comp[k]].len > 1)
+    }
+
+    /// Does a field of node `k` holding node `j` (-1: none) hold a node
+    /// reaching `k` back?
+    fn holds(self, j: i64, k: i64) -> bool {
+        j >= 0 && (j == k || (!self.gone[j] && self.comp[j] == self.comp[k]))
+    }
+
+    /// Node `k` is cut: its component is split again without it.
+    fn remove(var self, k: i64) {
+        self.gone[k] = true;
+        let c = self.comp[k];
+        if self.members[c].len > 1 {
+            self.split(c);
+        }
+    }
+
+    /// Component `c`'s nodes (but the cut ones) in new components of their
+    /// own.
+    fn split(var self, c: i64) {
+        let nodes = take(&self.members[c]);
+        for v in nodes.iter() {
+            self.order[*v] = -1;
+        }
+        let start = self.members.len;
+        var stack: [dyn]i64 = [];
+        // (The depth-first search's frames: a node and its next edge.)
+        var calls: [dyn]i64 = [];
+        var count = 0;
+        for s in nodes.iter() {
+            if self.gone[*s] || self.order[*s] != -1 {
+                continue;
+            }
+            self.enter(*s, count, &stack, &calls);
+            count += 1;
+            while calls.len > 0 {
+                let v = calls[calls.len - 2];
+                let e = calls[calls.len - 1];
+                if e < self.next[v].len {
+                    calls[calls.len - 1] = e + 1;
+                    let w = self.next[v][e];
+                    if self.gone[w] || self.comp[w] != c {
+                        continue;
+                    }
+                    if self.order[w] == -1 {
+                        self.enter(w, count, &stack, &calls);
+                        count += 1;
+                    } else if self.on_stack[w] && self.order[w] < self.low[v] {
+                        self.low[v] = self.order[w];
+                    }
+                    continue;
+                }
+                calls.pop();
+                calls.pop();
+                if calls.len > 0 {
+                    let u = calls[calls.len - 2];
+                    if self.low[v] < self.low[u] {
+                        self.low[u] = self.low[v];
+                    }
+                }
+                if self.low[v] == self.order[v] {
+                    var part: [dyn]i64 = [];
+                    var w = -1;
+                    while w != v {
+                        w = stack[stack.len - 1];
+                        stack.pop();
+                        self.on_stack[w] = false;
+                        part.push(w);
+                    }
+                    self.members.push(part);
+                }
+            }
+        }
+        // (Only now: `comp` was the search's scope.)
+        for id in start..self.members.len {
+            for w in self.members[id].iter() {
+                self.comp[*w] = id;
+            }
+        }
+    }
+
+    /// The search reaches node `v`, the `n`th.
+    fn enter(var self, v: i64, n: i64, stack: *[dyn]i64, calls: *[dyn]i64) {
+        self.order[v] = n;
+        self.low[v] = n;
+        stack.push(v);
+        self.on_stack[v] = true;
+        calls.push(v);
+        calls.push(0);
     }
 }

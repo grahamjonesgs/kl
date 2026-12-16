@@ -1,0 +1,21 @@
+// KF9b (SELF_HOSTING_PLAN §63.7): a size past 2^64 bytes (S2's) times a count
+// below 2^32 (S3's [3]): klk's 128-bit multiply divided by zero (wide.kl
+// mul_add with m = 0), found by KF9's random struct graphs. Sizes as klc's.
+struct S3 {
+    f1: [3]S2,
+}
+struct S2 {
+    f0: [1099511627776]S6,
+}
+enum E2 {
+}
+union S6 {
+    f0: [274877906944]E2,
+}
+fn main() {}
+
+// error: kf9b_size_past_2_64.kl:4:8: error: struct `S3` is too large (7253554917687775048237056 bytes; the limit is 1 TiB)
+// error: kf9b_size_past_2_64.kl:7:8: error: struct `S2` is too large (2417851639229258349412352 bytes; the limit is 1 TiB)
+// error: kf9b_size_past_2_64.kl:10:6: error: enum `E2` has no variants
+// error: kf9b_size_past_2_64.kl:12:7: error: struct `S6` is too large (2199023255552 bytes; the limit is 1 TiB)
+// error: 4 errors found

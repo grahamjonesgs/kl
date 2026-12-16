@@ -1,0 +1,18 @@
+// KF9b (SELF_HOSTING_PLAN §63.7): a struct holding itself, reached through an
+// enum's tuple payload, is asked whether it owns memory (names' collection,
+// owning_view_value) before the containment check cuts it: both compilers
+// overflowed their stack; now it counts as owning nothing there. (Here
+// through an array.)
+enum E3 {
+    V1(((S3, *S1), i64)),
+}
+struct S1 {
+}
+struct S3 {
+    f0: [2]S3,
+}
+fn main() {}
+
+// error: kf9b_owns_cycle_array.kl:7:8: error: a value of `E3.V1` can't be the tuple ((S3, *S1), i64): it holds a view, so it is a view itself
+// error: kf9b_owns_cycle_array.kl:11:8: error: struct `S3` contains itself, so its size would be infinite
+// error: 2 errors found

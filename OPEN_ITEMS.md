@@ -3162,6 +3162,12 @@ Found at SH1 (klk's front end, 2026-12-08); none blocked it, and klc wasn't chan
     limit back before clang and the tests run. That is the workaround for this item; Kl itself still can't
     size `main`'s stack or a thread's. Past 128 MB klk still dies with a bare SIGSEGV, but nothing klc
     accepts gets there (§30's table).
+    **KF9 (2026-12-16, SELF_HOSTING_PLAN §63):** that workaround stopped at the hard limit: under a hard
+    8 MB limit klk died of SIGSEGV past ~5,650 `+` terms, which klc takes (the Fable review's C1). klk
+    now runs on a thread with klc's stack, as klc does (stacklimit.kl `run`, through `pthread_create`
+    with an `export fn`'s address read from its function value), and the parser's height limit follows
+    that stack by klc's formula, so klk takes and refuses chains exactly where klc does under any stack
+    or address space limit. Kl still has no way to size a stack or pass a function to C.
 
 Found at SH2's design (klk's checker, 2026-12-08; probes ~/.cache/kl-sh2-tmp/probes/, the review's
 ~/.cache/kl-sh2-review/probes/); none blocks, and Graham (2026-12-09) chose no language work for them now:
@@ -3455,6 +3461,13 @@ Graham's rule (2026-12-09): a klc crash or blow-up goes to a klc fix stream, not
   around the nested call (a stack). klk keeps the right text; klk/tools/sh5-known.txt lists the
   difference. Probe ~/.cache/kl-sh5-corpus/probes/f1ff5bc792254d0b/z50.kl. Not fixed; for a KF
   stream.
+- **A struct holding itself, reached through an enum's tuple payload, overflowed the stack in both
+  compilers** (found by KF9's random struct graphs, 2026-12-16): `enum E3 { V1((S3, *E3)) }` and
+  `struct S3 { f0: S3 }` made klc's names collection (`no_view_in` → types.rs `owning_view_value` →
+  `owns`) recurse on S3 for ever before the containment check cuts it (`owns`' memo is filled only
+  after its walk), and klk segfaulted alike. **Fixed by KF9b** (SELF_HOSTING_PLAN §63.7): `owns`
+  marks the struct or enum it is working out and counts one met again as owning nothing, in both;
+  tests/fail/kf9b_owns_cycle_tuple.kl, kf9b_owns_cycle_array.kl.
 
 ### Fixed during self-hosting (KF1)
 
@@ -4139,6 +4152,26 @@ verdict is the same, only the text of a note changed.
   mutants run `--checked` with no use after free or double free. Five `check_use` sites reached for
   the first time; 50 tests/fail/sh5m_*.kl.
 
+- **SHM3 merged (2026-12-16; SELF_HOSTING_PLAN §59).** Board self-compile speed, quick wins only (Graham: the board self-compile is a one-off proof; normal work cross-compiles). Finding: the board's stage 3 is CPU-bound (user ~92% of wall; drops ~52%, lower ~27%); the old "swap peak" counted the system's swap cache. Changes, all byte-identical: `Bd` caches `lt2x_now` and a sticky `any_vs`; hir walks share scratch stacks; in-place `s_add_all` (precondition: both sorted, documented) at 28 union sites; `Bd.lv` in-place pool reads at 33 loans sites; lower.kl prescan reads each spill run once (falls back to the read-back if a run doesn't end in `\n`); board-stage3.sh reports klk-kc's own swap/CPU/major faults; opt-in `board-run.sh --oldmalloc`. Board stage 3: 23m04s → 21m18s (default) / 20m20s (`--oldmalloc`) per target; digests identical. Opus review: 0 blocker / 0 major, 1 minor + 4 nits, fixed in 5303dd2 except the untested `same_heads` fallback (recorded). Closed; no further board speed work planned.
+
+- **KF9 built (2026-12-16, branch kf9; SELF_HOSTING_PLAN §63).** The Fable review's C1–C3 and
+  usage finding. C1: klk runs on a thread with klc's stack and height limit (no SIGSEGV under a hard
+  8 MB stack; 16,384 terms as klc). C2: containment by components and one layout per struct in each
+  size/layout loop, in both compilers (4,000 nested structs 13 s → 0.03 s). C3: a match's coverage
+  check without quadratic copies, in both, and klk's cover without needless expands and sorts (8,000
+  arms 6.3 s → 0.21 s in klk, 2.6 s → 0.14 s in klc). klk's usage lists its commands. Output
+  unchanged. KF9b: a stack overflow both compilers had (`owns` on a struct holding itself, before
+  the containment cut) fixed in both, and a klk-only division by zero in wide.kl's `mul_add` (a
+  size past 2^64 times a small count), both found by the random graphs.
+  KF9d: C2's pass-long layout memo was cleared slot by slot at every outermost layout (+9%
+  instructions on klk's self-compile, most of §63.7's board +7%); now under main's klk
+  (SELF_HOSTING_PLAN §63.8; KF9c, the main stack, was reverted after review: §63.9). After the
+  review (§63.9): KF9e, a struct's instance that holds itself (`W<u8>` of `struct W<T> { w: W<T> }`)
+  overflowed both compilers' `too_large`, in main too; now cut. KF9f, `owns`' busy marks a flag per
+  id; KF9g, klk's lowering keeps the layout memo (6,000 nested enums 14.6 s → 0.06 s).
+
+- **KF9 merged (2026-12-16; SELF_HOSTING_PLAN §63).** The Fable standalone review's defects, fixed in both compilers where shared: klk on klc's 256 MB thread (no SIGSEGV under a hard 8 MB stack; the main-stack shortcut KF9c was reverted after review), linear struct containment (iterative Tarjan, recompute after a cut) with a layout memo per pass, match coverage without quadratic copies, klk's usage text; KF9b `owns` cycle guard (now a flag per id, KF9f) and wide.kl's divide by zero; KF9d/g layout memo cleared lazily and kept through lowering (klk's self-compile 34.67 G -> 33.33 G instructions); KF9e struct instances cut in containment (a self-holding instance used to overflow every compiler). Board fixed point holds. Opus review: 3 majors, fixed. Deliberate output change: programs whose struct instance holds itself are refused instead of crashing.
+
 ## 2. Open: the language
 
 - **klc's borrowing iterators' private field is readable** (found by
@@ -4567,3 +4600,10 @@ verdict is the same, only the text of a note changed.
   agreed. A future worktree in ~/.cache needs them again (klc finds the
   toolchain and runtime next to its checkout): `ln -s ~/Documents/src/NAME
   ~/.cache/NAME`, or put worktrees next to the checkouts.
+
+- **SHM3 NIT 4, the untested `same_heads` fallback (lower.kl, 2026-12-16):**
+  `Lw.module`'s read-back of the spill file, taken when the type heads
+  changed after the prescan (or, since the SHM3 minor fixes, when a spilled
+  run does not end in a line end), has never run in any gate; it is the
+  pre-SHM3 code, unchanged. A forced run (an environment switch that makes
+  `same_heads` false, in one `stages.py build` form) would keep it honest.

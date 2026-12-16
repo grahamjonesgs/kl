@@ -6,7 +6,7 @@
 #
 #   klk/tools/board-run.sh --klk1 KLK1 [--klk-kc KC] [--out DIR] [--spill]
 #                          [--stack] [--pc-stack FILE] [--limit S]
-#                          [--targets 'T...']
+#                          [--targets 'T...'] [--oldmalloc]
 #
 # On the PC, from the repository root (the paths are relative, as the IR's
 # source_filename):
@@ -28,7 +28,13 @@
 #   5. with --stack, the stack table (board-stage3.sh stack);
 #   6. remove /data/klk-run.
 # --targets limits step 4 to these targets (default both; '' for none).
-# --spill passes klk-kc `--spill-dir` (SH4-4's) on /data. --limit S ends a
+# --spill passes klk-kc `--spill-dir` (SH4-4's) on /data. --oldmalloc
+# links the klk-kc it builds against musl's oldmalloc instead of mallocng
+# (SELF_HOSTING_PLAN §59: the board's stage 3 is CPU-bound, and mallocng
+# is a large part of it): the board's musl built with oldmalloc,
+# klausscpu-runtime's linux-ws/musl-oldmalloc/sysroot (or
+# KLAUSSCPU_OLDMALLOC_SYSROOT), given to the klausscpu-clang wrapper as
+# KLAUSSCPU_SYSROOT. Only the link changes; the IR is the same. --limit S ends a
 # board run after S seconds (default 5400). DIR/board.log has every line the
 # board printed. Exit 0 iff both digests match (and, with --stack, every
 # row passes at the default and at 1.15x).
@@ -41,7 +47,7 @@
 set -u
 cd "$(dirname "$0")/../.." || exit 2
 REPO=$PWD
-KLK1= KC= OUT= SPILL= STACK= PCSTACK= LIMIT=5400 TARGETS='klausscpu-linux x86_64-linux'
+KLK1= KC= OUT= SPILL= STACK= PCSTACK= LIMIT=5400 TARGETS='klausscpu-linux x86_64-linux' OLDM=
 while [ $# -gt 0 ]; do
     case $1 in
         --klk1) KLK1=$(realpath "$2"); shift 2 ;;
@@ -52,10 +58,18 @@ while [ $# -gt 0 ]; do
         --pc-stack) PCSTACK=$(realpath "$2"); shift 2 ;;
         --limit) LIMIT=$2; shift 2 ;;
         --targets) TARGETS=$2; shift 2 ;;
-        *) echo "usage: board-run.sh --klk1 KLK1 [--klk-kc KC] [--out DIR] [--spill] [--stack] [--pc-stack FILE] [--limit S] [--targets 'T...']" >&2; exit 2 ;;
+        --oldmalloc) OLDM=1; shift ;;
+        *) echo "usage: board-run.sh --klk1 KLK1 [--klk-kc KC] [--out DIR] [--spill] [--stack] [--pc-stack FILE] [--limit S] [--targets 'T...'] [--oldmalloc]" >&2; exit 2 ;;
     esac
 done
 [ -n "$KLK1" ] || { echo "board-run.sh: --klk1 is needed" >&2; exit 2; }
+SYSR=
+if [ -n "$OLDM" ]; then
+    [ -z "$KC" ] || { echo "board-run.sh: --oldmalloc builds klk-kc: not with --klk-kc" >&2; exit 2; }
+    SYSR=${KLAUSSCPU_OLDMALLOC_SYSROOT:-$REPO/../klausscpu-runtime/linux-ws/musl-oldmalloc/sysroot}
+    [ -f "$SYSR/lib/libc.a" ] || { echo "board-run.sh: no oldmalloc sysroot at $SYSR (KLAUSSCPU_OLDMALLOC_SYSROOT)" >&2; exit 2; }
+    SYSR=$(realpath "$SYSR")
+fi
 [ -n "$OUT" ] || OUT=$(mktemp -d "$HOME/.cache/board-run.XXXXXX")
 mkdir -p "$OUT"
 OUT=$(realpath "$OUT")
@@ -89,7 +103,7 @@ for t in klausscpu-linux x86_64-linux; do
 done
 if [ -z "$KC" ]; then
     KC=$OUT/klk-kc
-    (ulimit -v 8000000; "$KLK1" build --pinned --target klausscpu-linux klk/main.kl -o "$KC") || { echo "board-run.sh: klk-kc failed to build" >&2; exit 1; }
+    (ulimit -v 8000000; [ -n "$SYSR" ] && export KLAUSSCPU_SYSROOT=$SYSR; "$KLK1" build --pinned --target klausscpu-linux klk/main.kl -o "$KC") || { echo "board-run.sh: klk-kc failed to build" >&2; exit 1; }
 fi
 cp "$KC" "$P/klk-kc"
 cp klk/*.kl "$P/klk/"
@@ -109,7 +123,7 @@ if [ -n "$STACK" ]; then
     cp "$PCSTACK" "$P/pc-stack.txt"
     INPUTS=$(cd "$P" && ls stack/*.kl | tr '\n' ' ')
 fi
-echo "pack: $(du -sh "$P" | cut -f1); digests:" | tee -a "$LOG"
+echo "pack: $(du -sh "$P" | cut -f1)${SYSR:+; klk-kc linked with oldmalloc ($SYSR)}; digests:" | tee -a "$LOG"
 sed 's/^/  /' "$P/digests.txt" | tee -a "$LOG"
 
 # 3. To the board.

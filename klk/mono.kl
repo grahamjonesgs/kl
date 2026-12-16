@@ -3541,6 +3541,13 @@ impl Mono {
 
     /// check.rs `parts_too_large` (KF1): every laid-out type at most 1 TiB.
     fn parts_too_large(var self) {
+        // (Each struct's layout once, KF9.)
+        self.p.tys.memo_enter();
+        self.parts_too_large_in();
+        self.p.tys.memo_leave();
+    }
+
+    fn parts_too_large_in(var self) {
         var seen: collections.HashSet<i64> = collections.HashSet.new();
         for id in 0..self.p.struct_spans.len {
             let t = self.p.tys.struct_ty(id);

@@ -528,7 +528,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=8)
     ap.add_argument('--mutants', type=int, default=300, help='files sampled for mutants (0: none)')
     ap.add_argument('--per-file', type=int, default=12)
-    ap.add_argument('--stack', type=int, default=64, help="klk's stack limit in MB (0: the default; 64, klc's thread's stack, by default)")
+    ap.add_argument('--stack', type=int, default=64, help="klk's stack limit in MB (0: the default; 64 by default). Since KF9 klk runs on a thread with klc's stack, which this doesn't bound")
     ap.add_argument('--only', help='a regex: only inputs whose path matches')
     ap.add_argument('--coverage-exit', action='store_true')
     ap.add_argument('--max-show', type=int, default=40)
