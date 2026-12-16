@@ -307,11 +307,43 @@ pub fn owns(t: &Type, d: &Defs) -> bool {
         // So does an iterator (milestone I-b, plan §28.7.1, ID38): a copy
         // would run on its own. (It owns no memory for it.)
         Type::Struct(_) | Type::Enum(_) | Type::Tagged(_) if is_iterator(t, d) => true,
-        // (Each struct and enum once, `memo_layout`: nested instances.)
-        Type::Struct(id) => memo_layout(3, *id, || (d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)) as u128, 0)).0 == 1,
-        Type::Tagged(id) => memo_layout(4, *id, || (d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))) as u128, 0)).0 == 1,
+        // (Each struct and enum once, `memo_layout`: nested instances. One
+        // already being asked holds itself by value, which the containment
+        // check refuses, but names' collection asks before that check cuts
+        // it: it counts as owning nothing there, KF9b.)
+        Type::Struct(id) => !owns_busy(3, *id) && memo_layout(3, *id, || owns_in(3, *id, || d.structs[*id].fields.iter().any(|(_, f)| owns(f, d)))).0 == 1,
+        Type::Tagged(id) => !owns_busy(4, *id) && memo_layout(4, *id, || owns_in(4, *id, || d.enums[*id].variants.iter().any(|v| v.fields.iter().any(|f| owns(f, d))))).0 == 1,
         _ => false,
     }
+}
+
+thread_local! {
+    /// The structs (3) and enums (4) whose `owns` is being worked out.
+    static OWNS_BUSY: RefCell<Vec<(u8, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Is `owns` of struct or enum `id` being worked out (`what` 3 or 4)?
+fn owns_busy(what: u8, id: usize) -> bool {
+    OWNS_BUSY.with(|b| b.borrow().contains(&(what, id)))
+}
+
+/// `f` (whether `id` owns memory) with `id` marked as being worked out.
+fn owns_in(what: u8, id: usize, f: impl FnOnce() -> bool) -> (u128, u128) {
+    /// Unmarks it when `f` ends or unwinds (the language server catches
+    /// panics).
+    struct Busy;
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            OWNS_BUSY.with(|b| {
+                if let Ok(mut b) = b.try_borrow_mut() {
+                    b.pop();
+                }
+            });
+        }
+    }
+    OWNS_BUSY.with(|b| b.borrow_mut().push((what, id)));
+    let _busy = Busy;
+    (f() as u128, 0)
 }
 
 /// The program's implementation (written or derived) of trait `tr` for

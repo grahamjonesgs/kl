@@ -811,6 +811,9 @@ pub struct Tys {
     lay_depth: i64,
     lay_memo: collections.HashMap<i64, Lay>,
     lay_owns: collections.HashMap<i64, bool>,
+    /// The structs' and enums' `owns` being worked out (their layout keys;
+    /// KF9b).
+    owns_busy: [dyn]i64,
     vt_stack: [dyn]i64,
     /// `view_targets`' answers during its outermost call (KF2-1's
     /// VT_MEMO): the calls open, and the answers.
@@ -865,6 +868,7 @@ impl Tys {
             lay_depth: 0,
             lay_memo: collections.HashMap.new(),
             lay_owns: collections.HashMap.new(),
+            owns_busy: [],
             vt_stack: [],
             vt_open: 0,
             vt_memo: collections.HashMap.new(),
@@ -2693,13 +2697,22 @@ impl Tys {
                 if let Some(v) = self.lay_owns.get(&k) {
                     return *v;
                 }
+                // (One already being asked holds itself by value, which the
+                // containment check refuses, but names' collection asks
+                // before that check cuts it: it owns nothing there, as
+                // types.rs `owns_busy`; KF9b.)
+                if self.busy_owns(k) {
+                    return false;
+                }
                 self.memo_enter();
+                self.owns_busy.push(k);
                 var r = false;
                 for f in self.sfields(id) {
                     if !r && self.owns(f) {
                         r = true;
                     }
                 }
+                self.owns_busy.pop();
                 if self.lay_depth > 1 {
                     self.lay_owns.insert(k, r);
                 }
@@ -2711,13 +2724,18 @@ impl Tys {
                 if let Some(v) = self.lay_owns.get(&k) {
                     return *v;
                 }
+                if self.busy_owns(k) {
+                    return false;
+                }
                 self.memo_enter();
+                self.owns_busy.push(k);
                 var r = false;
                 for f in self.all_vfields(id) {
                     if !r && self.owns(f) {
                         r = true;
                     }
                 }
+                self.owns_busy.pop();
                 if self.lay_depth > 1 {
                     self.lay_owns.insert(k, r);
                 }
@@ -2726,6 +2744,16 @@ impl Tys {
             }
             _ => false,
         }
+    }
+
+    /// Is `owns` of the struct or enum of layout key `k` being worked out?
+    fn busy_owns(self, k: i64) -> bool {
+        for b in self.owns_busy.iter() {
+            if *b == k {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn owns_heap(var self, t: i64) -> bool {

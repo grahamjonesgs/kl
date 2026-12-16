@@ -6,7 +6,7 @@ jobs	guide	1132
 jobs	klk	161
 jobs	lib	21
 jobs	probes	36914
-jobs	tests	5009
+jobs	tests	5012
 refused	guide/00-introduction_42.kl --target klausscpu-linux
 refused	guide/00-introduction_42.kl --target klausscpu-none
 refused	guide/00-introduction_42.kl --target x86_64-linux
@@ -24045,6 +24045,9 @@ refused	tests/fail/irq_x86.kl --target x86_64-linux
 refused	tests/fail/kf7_held_class_source.kl --target x86_64-linux
 refused	tests/fail/kf8b_collect_blanked_library.kl --target x86_64-linux
 refused	tests/fail/kf9_containment_order.kl --target x86_64-linux
+refused	tests/fail/kf9b_owns_cycle_array.kl --target x86_64-linux
+refused	tests/fail/kf9b_owns_cycle_tuple.kl --target x86_64-linux
+refused	tests/fail/kf9b_size_past_2_64.kl --target x86_64-linux
 refused	tests/fail/layout_errors.kl --target x86_64-linux
 refused	tests/fail/lexer_errors.kl --target x86_64-linux
 refused	tests/fail/lexer_escape_utf8.kl --target x86_64-linux

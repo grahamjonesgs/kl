@@ -44,7 +44,8 @@ impl Wide {
             carry += 1;
         }
         lo = lo2;
-        if self.hi != 0 && self.hi > 0xffff_ffff_ffff_ffff / m {
+        // (`m` 0: `mul_cap`'s high half of a count below 2^32; KF9b.)
+        if m != 0 && self.hi != 0 && self.hi > 0xffff_ffff_ffff_ffff / m {
             return None;
         }
         let hm = self.hi * m;
@@ -126,6 +127,11 @@ test fn wide_arithmetic() {
     let max = Wide { hi: 0xffff_ffff_ffff_ffff, lo: 0xffff_ffff_ffff_ffff };
     assert(max.mul_add(2, 0).is_none());
     assert(max.mul_add(1, 1).is_none());
+    let z = max.mul_add(0, 3).unwrap();
+    assert(z.hi == 0 && z.lo == 3);
+    // A size past 2^64 times a count below 2^32 (KF9b: divided by zero).
+    let big = mul_cap(Wide { hi: 1, lo: 0 }, 3);
+    assert(big.hi == 3 && big.lo == 0);
 }
 
 // ---- sizes (types.rs's `u128` layouts, capped at 2^100) ----------------------
