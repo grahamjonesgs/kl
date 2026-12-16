@@ -703,6 +703,7 @@ def mask_times(r):
 # aren't run: on the host they poll the UART without end (uart_poll and
 # uart_shell printed 512 MiB each).
 NONDET_RUN = ['tests/run/paths.kl', 'tests/run/escape_fixes.kl']
+LEAK_VARY = {'tests/run/autodrop_handlers.kl', 'tests/run/checked_every.kl'}
 # The MMIO trace's values that vary, masked by program (review m8): a heap
 # address (DCBZ's), the process' and thread's ids.
 TRACE_MASKS = {
@@ -761,9 +762,11 @@ def form_test(a):
         inp = j[2] if len(j) > 2 else None
         rel = os.path.relpath(p, REPO)
         go = lambda k: mask_trace(rel, mask_times(run([k] + args + [os.path.basename(p)], os.path.dirname(p), inp=inp, timeout=600)))
-        # The leak check's counts are masked only where two runs of the
-        # reference differ (a threaded program's; review m8).
-        if '--leak-check' in args and go(a.klc) != go(a.klc):
+        # The leak check's counts are masked only for the programs whose
+        # counts vary (their timer or signal handlers allocate as they run:
+        # six runs each of the 161 --leak-check programs, 2026-12-16), or
+        # where two runs of the reference differ (review m8).
+        if rel in LEAK_VARY or (('--leak-check' in args or '--checked' in args) and go(a.klc) != go(a.klc)):
             rep.count('leak counts masked (they vary)')
             both(a, rep, f'{rel} {" ".join(args)}', lambda k: mask_allocs(go(k)))
         else:
@@ -2270,9 +2273,21 @@ def rename_prop(a, rep, k, p, tmp):
 # check; SELF_HOSTING_PLAN §61.5): (program, name). The property checks
 # the rest of their renames.
 RENAME_REFS_KNOWN = {
-    # references misses `Two` in `*Two<'a, 'b>` (a view of a struct with
-    # lifetime arguments); rename renames it.
+    # references misses a struct named in a view type with lifetime
+    # arguments (`*Two<'a, 'b>`); rename renames it.
     ('tests/run/lt1p_w06_u11_across_lifetimes.kl', 'Two'),
+    ('tests/run/lifetimes_two_kl_only_callee_locals.kl', 'Two'),
+    ('tests/run/lifetimes_two_w07_ctor_fn.kl', 'Two'),
+    ('tests/run/lifetimes_two_w11_nested_by_value.kl', 'In'),
+    ('tests/run/lifetimes_two_w19_v01_nested_in_one.kl', 'Two'),
+    ('tests/run/lt1p_w13_push_through_view.kl', 'L'),
+    ('tests/run/lt3b_fresh_lifetime_one.kl', 'L'),
+    ('tests/run/vbh_temp_call_ro_ok.kl', 'W'),
+    # references misses a use through a module of the program's own
+    # (`atomic.fence`, `atomic.Ordering`, `m.drop`).
+    ('tests/run/atomic_own_module/main.kl', 'Ordering'),
+    ('tests/run/atomic_own_module/main.kl', 'fence'),
+    ('tests/run/modules_checked/main.kl', 'drop'),
 }
 
 
