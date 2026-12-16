@@ -155,10 +155,24 @@ fn dump_hir(args: []const str) {
     spill.say(out);
 }
 
-/// klk on a thread of its own with klc's stack (stacklimit.kl, KF9), or,
-/// if none can be had, on the main thread with its soft stack limit
-/// raised (the SH4 design's S1), as klc's main does (`on_klc_stack`).
+/// klk compiling (build, test, check) on the main thread where its stack
+/// will do (no address space limit, a hard stack limit of at least 128 MB:
+/// the soft one raised, §61.8), else
+/// on a thread of its own with klc's stack (stacklimit.kl, KF9), or, if
+/// none can be had, on the main thread with its soft stack limit raised
+/// (the SH4 design's S1); the height limit klc's (`on_klc_stack`) each way.
 fn main() {
+    // (On the main thread where its stack will do: the same height limit
+    // as klc's thread, and no second thread for musl's malloc to lock
+    // for; §61.8. Only to compile: the dumps' printers recurse deeper than
+    // 128 MB on the longest chains, `dump-ast` on a 16,384-link one.)
+    let args = os.args();
+    let compiles = args.len >= 2 && (args[1] == "build" || args[1] == "test" || args[1] == "check");
+    if compiles && stacklimit.main_will_do() {
+        parser.set_height(stacklimit.height_for(stacklimit.full_stack(), parser.MAX_HEIGHT));
+        klk_main(stacklimit.raise());
+        return;
+    }
     if stacklimit.run(klk_thread) == 0 {
         parser.set_height(stacklimit.height_for(stacklimit.main_stack(), parser.MAX_HEIGHT));
         klk_main(stacklimit.raise());

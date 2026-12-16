@@ -13,6 +13,16 @@
 //! takes (KF9; before, klk raised only its soft limit, up to the hard
 //! one, and died of SIGSEGV past it).
 //!
+//! But where the main thread can have the stack klk needs to compile
+//! (build, test, check), klk stays on it (`main_will_do`, §61.8; main.kl
+//! asks only for those: the dumps' printers need more than 128 MB on the
+//! longest chains): with no address space limit and a hard
+//! stack limit of at least 128 MB, klc's thread would be STACK (its
+//! height limit MAX_HEIGHT), and klk raises its soft limit to 128 MB
+//! (`raise`), enough for MAX_HEIGHT (§30's table), with the same height
+//! limit. A second thread makes musl lock its malloc (mallocng's `MT`),
+//! which cost the board's self-compile ~7% (§61.7).
+//!
 //! Without a thread (none can be had), klk runs on the main thread with
 //! klc's limit for it (`height_for(8 MB)`), and raises its soft limit to
 //! min(hard, 128 MB) (`raise`), giving it back before clang and the tests
@@ -208,6 +218,27 @@ pub fn run(body: fn(u64) -> u64) -> u64 {
             size = STACK_MIN;
         }
     }
+}
+
+/// Can klk stay on the main thread (§61.8)? With no address space limit
+/// (klc's thread would be STACK) and a hard stack limit of at least WANT,
+/// which `raise` gives the soft one. Where a limit can't be read, no:
+/// the thread, as before.
+pub fn main_will_do() -> bool {
+    var r = Rlimit { cur: 0, max: 0 };
+    if unsafe { getrlimit(RLIMIT_AS, &r) } != 0 || r.cur != 0xffffffffffffffff {
+        return false;
+    }
+    var st = Rlimit { cur: 0, max: 0 };
+    if unsafe { getrlimit(RLIMIT_STACK, &st) } != 0 {
+        return false;
+    }
+    st.max >= WANT
+}
+
+/// The stack klc's thread has where `main_will_do`: its height limit's.
+pub fn full_stack() -> u64 {
+    STACK
 }
 
 /// The main thread's stack, as `run`'s caller counts it when no thread

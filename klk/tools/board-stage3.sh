@@ -19,7 +19,10 @@
 #                                   (`sys_swap_kb`: SwapTotal - SwapFree,
 #                                   which counts the swap cache too, pages
 #                                   read back that still have a copy in
-#                                   swap: SELF_HOSTING_PLAN §59)
+#                                   swap: SELF_HOSTING_PLAN §59); and
+#                                   klk-kc's threads at most
+#                                   (`klk_threads`: 1 on the main stack,
+#                                   2 on klc's thread; §61.8)
 #   board-stage3.sh stack FILE...   the stack table's rows: each FILE at the
 #                                   default (8 MB soft, the hard limit as it
 #                                   is: klk raises its own soft one), at
@@ -74,7 +77,10 @@ stage3() {
     rm -f "s3-$t.done" "s3-$t.ll"
     echo "$s0" > "s3-$t.swap"
     echo 0 > "s3-$t.kswap"
-    # (klk-kc's own VmSwap: its pid found by name once it runs.)
+    echo 0 > "s3-$t.threads"
+    # (klk-kc's own VmSwap: its pid found by name once it runs. And its
+    # threads, at most: 1 on the main-stack path, 2 on klc's thread path;
+    # SELF_HOSTING_PLAN §61.8.)
     (peak=$s0; kp=; kpeak=0
      while [ ! -e "s3-$t.done" ]; do
         u=$(swap_used); [ "$u" -gt "$peak" ] && peak=$u && echo "$peak" > "s3-$t.swap"
@@ -86,6 +92,8 @@ stage3() {
         if [ -n "$kp" ]; then
             k=$(awk '/^VmSwap:/ { print $2 }' "/proc/$kp/status" 2>/dev/null)
             [ -n "$k" ] && [ "$k" -gt "$kpeak" ] && kpeak=$k && echo "$kpeak" > "s3-$t.kswap"
+            n=$(awk '/^Threads:/ { print $2 }' "/proc/$kp/status" 2>/dev/null)
+            [ -n "$n" ] && [ "$n" -gt "$(cat "s3-$t.threads")" ] && echo "$n" > "s3-$t.threads"
         fi
         sleep 2
      done) &
@@ -106,7 +114,7 @@ stage3() {
     d=-
     [ -f "s3-$t.ll" ] && d=$(sha256sum "s3-$t.ll" | cut -d' ' -f1)
     if [ "$r" = 0 ] && [ "$d" = "$want" ]; then v=identical; rm -f "s3-$t.ll"; else v=DIFFERS; fi
-    echo "stage3 $t: $v (exit $r, digest $d) wall $el cpu_s user $ut sys $st majflt $mf maxrss_kb $rss klk_swap_kb $(cat "s3-$t.kswap") sys_swap_kb start $s0 peak $(cat "s3-$t.swap")"
+    echo "stage3 $t: $v (exit $r, digest $d) wall $el cpu_s user $ut sys $st majflt $mf maxrss_kb $rss klk_swap_kb $(cat "s3-$t.kswap") klk_threads $(cat "s3-$t.threads") sys_swap_kb start $s0 peak $(cat "s3-$t.swap")"
     if [ "$v" != identical ]; then
         tail -5 "s3-$t.err" | sed 's/^/    /'
     fi

@@ -166,7 +166,9 @@ def limit():
     # (klk's stack isn't set here: klk runs on a thread with klc's stack,
     # KF9, as it raised its own soft limit to min(hard, 128 MB) before, the
     # SH4 design's S1, so the stages run it on the 8 MB a shell gives,
-    # chain16384 and deep16384 included.)
+    # chain16384 and deep16384 included. Under this address space limit
+    # it takes the thread, not the main stack it compiles on without one,
+    # §61.8: kf9_limits checks both.)
     # (The soft limit only, at most the hard one: under the machine's
     # `ulimit -v 4000000` a hard limit above it can't be set.)
     soft, hard = resource.getrlimit(resource.RLIMIT_AS)
@@ -865,7 +867,15 @@ def kf9_limits(klk, klc):
       (the rows above each pattern were copied for it, and each literal
       gathered and sorted every row's ends: 4,000 arms took 1.45 s in klk,
       0.6 s in klc, 8,000 took 6 s; 12,000 now 0.4 s).
-    - 4: `klk --help` lists klk's commands (it listed only the dumps)."""
+    - 4: `klk --help` lists klk's commands (it listed only the dumps).
+    - §61.8: klk compiles on the main thread where its stack will do (no
+      address space limit, a hard stack limit of at least 128 MB; musl
+      locked its malloc once klk had a thread), on the thread otherwise:
+      16,384 and 16,385 terms on each path (main: soft 8 MB, hard
+      unlimited, no address space limit; thread: a hard 8 MB limit, or the
+      stages' 4 GB address space) give the same exit, stderr and IR, and
+      klc's; with strace, the path is checked (a CLONE_THREAD clone or
+      none)."""
     import shutil, tempfile
     d = tempfile.mkdtemp(prefix='stages-kf9-')
     try:
@@ -878,9 +888,22 @@ def kf9_limits(klk, klc):
         tuples = ('fn f(x: i64, b: u8) -> i64 {\n    match (x, b) {\n'
                   + ''.join(f'        ({i}, 1 | 2){" if x > 2" if i % 7 == 0 else ""} => {i},\n' for i in range(n // 2))
                   + '        (5, 2) => 0,\n        _ => 0,\n    }\n}\nfn main() {\n    print(f(5, 1), "\\n");\n}\n')
-        cases = [  # (name, text, hard stack KB, address space bytes, exit, seconds)
+        # (The main thread needs no address space limit: under a hard one,
+        # the main-path cases can't be had.)
+        as_free = resource.getrlimit(resource.RLIMIT_AS)[1] == resource.RLIM_INFINITY
+        if not as_free:
+            print('kf9: a hard address space limit: the main-path cases are left out')
+        # stack: hard (= soft) KB, or 'main': soft 8 MB, hard unlimited and
+        # no address space limit; space: bytes, else the stages' 4 GB.
+        cases = [  # (name, text, stack, address space bytes, exit, seconds)
             ('chain16384', chain(16384), 8192, None, 0, 20),
             ('chain16385', chain(16385), 8192, None, 1, 20),
+            ('thread16384', chain(16384), None, None, 0, 20),
+            ('thread16385', chain(16385), None, None, 1, 20),
+        ] + ([
+            ('main16384', chain(16384), 'main', None, 0, 20),
+            ('main16385', chain(16385), 'main', None, 1, 20),
+        ] if as_free else []) + [
             ('chain891', chain(891), 8192, 150 << 20, 0, 20),
             ('chain892', chain(892), 8192, 150 << 20, 1, 20),
             ('structs', structs + f'fn main() {{\n    print(size_of(S{n}), "\\n");\n}}\n', None, None, 0, 2),
@@ -888,6 +911,12 @@ def kf9_limits(klk, klc):
             ('arms', arms, None, None, 0, 2),
             ('tuples', tuples, None, None, 1, 2),
         ]
+        # The path klk should take: 'main', 'thread', or None (not checked).
+        paths = {'chain16384': 'thread', 'chain16385': 'thread', 'thread16384': 'thread', 'thread16385': 'thread', 'main16384': 'main', 'main16385': 'main'}
+        strace = shutil.which('strace')
+        if not strace:
+            print('kf9: no strace: the paths klk takes are not checked')
+        got = {}
         ok = True
         for name, text, stack, space, want, bound in cases:
             prog = os.path.join(d, name + '.kl')
@@ -896,7 +925,10 @@ def kf9_limits(klk, klc):
             for who, exe in (('klk', klk), ('klc', klc)):
                 def f(stack=stack, space=space):
                     limit()
-                    if stack:
+                    if stack == 'main':
+                        resource.setrlimit(resource.RLIMIT_STACK, (8 << 20, resource.RLIM_INFINITY))
+                        resource.setrlimit(resource.RLIMIT_AS, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+                    elif stack:
                         resource.setrlimit(resource.RLIMIT_STACK, (stack << 10, stack << 10))
                     if space:
                         resource.setrlimit(resource.RLIMIT_AS, (space, resource.getrlimit(resource.RLIMIT_AS)[1]))
@@ -910,8 +942,23 @@ def kf9_limits(klk, klc):
                 if who == 'klk' and (r.returncode != want or secs > bound):
                     print(f'kf9: klk {name}: exit {r.returncode} (want {want}), {secs:.2f} s (at most {bound}): {r.stderr[-300:]!r}')
                     ok = False
+                if who == 'klk' and strace and paths.get(name):
+                    # (Run again under strace: a thread is a CLONE_THREAD clone.)
+                    tr = os.path.join(d, f'{name}.strace')
+                    subprocess.run([strace, '-f', '-qq', '-e', 'trace=clone,clone3', '-o', tr] + cmd, cwd=REPO, capture_output=True, timeout=300, preexec_fn=f)
+                    took = 'thread' if 'CLONE_THREAD' in open(tr).read() else 'main'
+                    if took != paths[name]:
+                        print(f'kf9: klk {name}: ran on the {took} path, not the {paths[name]} one')
+                        ok = False
             if outs[0] != outs[1]:
                 print(f'kf9: {name}: klk and klc differ: exits {outs[0][0]} / {outs[1][0]}, stderr {"same" if outs[0][1] == outs[1][1] else "differs"}, IR {"same" if outs[0][2] == outs[1][2] else "differs"}')
+                ok = False
+            # (The file's name taken out: it is in the stderr and the IR.)
+            got[name] = (outs[0][0], outs[0][1].replace(name.encode(), b'P'), outs[0][2].replace(name.encode(), b'P'))
+        # Each path the same (klk's exit, stderr and IR).
+        for a, b in (('thread16384', 'chain16384'), ('main16384', 'chain16384'), ('thread16385', 'chain16385'), ('main16385', 'chain16385')):
+            if a in got and got[a] != got[b]:
+                print(f'kf9: klk {a} and {b} differ')
                 ok = False
         # The usage (KF9 4: it listed only the dumps): `klk --help` on stdout,
         # exit 0, with each command; an unknown command a usage error.
@@ -924,7 +971,7 @@ def kf9_limits(klk, klc):
         if u.returncode != 2 or not u.stderr.startswith(b'klk: unknown command `nosuch`\nusage: klk build '):
             print(f'kf9: klk nosuch: exit {u.returncode}, {u.stderr[:80]!r}')
             ok = False
-        print(f'kf9: {"deep chains, nested structs and long matches as klc, in time; the usage" if ok else "NOT AS KF9 SAYS"}')
+        print(f'kf9: {"deep chains on each path, nested structs and long matches as klc, in time; the usage" if ok else "NOT AS KF9 SAYS"}')
         return ok
     finally:
         shutil.rmtree(d)
