@@ -8089,7 +8089,7 @@ is CPU work, not swap.** No klk change yet (this section first, as asked).
    `--trust`), on more source; the PC's ~2.5 s (glibc) hides it because the PC is ~500× faster.
 4. **The swap figures were misleading.** board-stage3.sh's "swap peak" is SwapTotal − SwapFree,
    which counts the swap cache: at that moment SwapCached was ~45 MiB. klk-kc's own VmSwap peaked
-   at **23.6 MiB**; its footprint (RssAnon + VmSwap) peaked at 96.5 MiB (end of check, and in the
+   at **23.1 MiB** (23,616 KiB); its footprint (RssAnon + VmSwap) peaked at 96.5 MiB (end of check, and in the
    lowering), against 108 MiB RSS for glibc on the PC and 95–98 MiB for the musl proxy (+5 MiB
    counted at 64 KiB granularity, +3 MiB from mallocng's 64 KiB-page layout). The board has 121.4
    MiB, 88–91 MiB available when idle (slab 23 MiB, the rest the system's processes), so ~10–25
@@ -8132,3 +8132,98 @@ byte-identical, in the order the data suggests:
 
 These are a CPU project rather than the memory one briefed: for Graham to choose. The board's
 time is still within the design's 30 minutes.
+
+### 59.4 The quick wins (2026-12-16)
+
+Graham's decision after §59.3: cheap steps first, each measured; the board self-compile is a
+one-off proof (klk is normally cross-compiled from the PC), so no longer optimisation programme.
+
+Each change below keeps klk/main.kl's `--emit-ll` and `--dump-at B/C/D` byte-identical at both
+targets against main's klk (7472712's, on main's source and on the branch's), and is a commit
+of its own. PC: medians of 7 runs, `KLK_PHASES` (ms), klk1 (glibc) building klk/main.kl for
+klausscpu-linux, spilled; "user" is `time`'s user CPU.
+
+| change (commit) | drops | mono | lower | whole run, user |
+|---|---|---|---|---|
+| main 7472712's klk | 1,340 | 127 | 616 | 2,470 |
+| 1. `Bd` caches `lt2x_now`'s answer and `any_vs` once true (7c3b9ac) | 1,214 | 128 | 613 | 2,340 |
+| 2. hir.kl's pre/post-order walks share one pair of scratch stacks (1dbe6d8) | 1,185 | 104 | 607 | 2,290 |
+| 3. moves.kl `s_add_all`: `x = s_union(x, y)` in place (81485b5) | 1,158 | 104 | 611 | 2,260 |
+| 4. graph.kl `Bd.lv`: loans' read-only pool lists not copied (e41b775) | 1,143 | 104 | 620 | 2,250 |
+| 5. lower.kl: the lazy types' scan done on each run as it is spilled (be5a27a) | 1,140 | 105 | 615 | 2,260 |
+
+- **1.** `Admitted.lt2x_now` walks every function's regions, and `Bd.build_in` and `active_fn`
+  asked it for every function (quadratic: 5.2% of the drops phase's samples); its inputs (the
+  admitted boxed views, the functions' regions) are the checker's and instreg's, settled before
+  any `Bd` exists, so `Bd.lt2x_now` asks once. `build_in` also looked at every struct and enum
+  for views per function; views are only ever added (new instances copy their template's,
+  `mark_*_views` adds), so once `any_vs` is true it stays true and the loop stops.
+- **2.** `pre_expr`/`post_expr` made two new lists per expression (`children`'s output) and
+  `pre_block`/`post_block` copied each block's statement ids (`items`); now one pair of stacks
+  serves the whole walk: an expression's children are pushed above its callers', visited, and
+  cut off again (`truncate`), and blocks read `ids` in place. Same visiting order.
+- **3.** `s_add_all(&x, y)` returns without a new list when `y` adds nothing to `x` (in
+  s_union's merge an element of `y` is pushed on its own exactly when `x` has no equal one), and
+  appends when every id of `y` is past `x`'s last; otherwise it is `s_union`. 28 sites of the
+  form `x = s_union(x[..], y)` (27 in loans.kl, 1 in moves.kl).
+- **4.** `Bd.list` copies a pool list into a new `[dyn]`; `Bd.lv` returns the view. 33 of
+  loans.kl's 43 uses only read it; the checker refused the view at the other 10 (the list kept
+  across a `*Bd` call, or stored), which keep `list`.
+- **5.** The prototype of §59.2 item 7: `Lw.ty_heads` gives the definitions' names and laziness
+  (the module's order) before any function is lowered; `Ir.spill_run` scans each run with that
+  trie as it writes it; at the end the heads are worked out again and, if they differ (never
+  seen), the spill file is read back as before. CPU on the PC unchanged; the spill file is read
+  back once (by `write_to`) instead of twice, which mattered under memory pressure (§59.2).
+
+**Gates** (klk built by the worktree's release klc from be5a27a's source; "main's klk" built the
+same way from 7472712; logs ~/.cache/kl-shm3-tmp/gates/):
+
+| gate | result |
+|---|---|
+| byte identity against main's klk, klk/main.kl, on main's source and on the branch's | `--emit-ll` at both targets and `--dump-at B/C/D` at both targets: identical (exits and bytes), after each of the five changes for `--emit-ll`, at the head for all |
+| `fixedpoint.sh --quick --dumps` | holds; s2 peaks 109,868 / 110,336 KiB (≤ 120,832); chunks gone 6 of 7; dumps identical |
+| `fixedpoint.sh --quick --checked` | holds; leak check 0 outstanding (35,356,279 allocated and freed) at both targets |
+| `stages.py build --exe --bparts --every 16` | IR byte-identical 220, differ 0, B parts differ 0; executables 217 identical, 0 differ; refused by both 103, UNSOUND 0 |
+| `stages.py fail` | 4,951 jobs, wrong 0; against the baseline (4 entries) 0 new, 0 no longer seen |
+| `stages.py test` / `keepgoing` | 52 the same, 0 differ / 7 runs, 0 wrong |
+| `stages.py chunks --shift 4 --every 16` | holds (closures_every: 50 of 50 bodies given back, 34 of 36 chunks gone; every form the same at both sizes) |
+| `stages.py ownmut` | kept 8,861 (floor 8,861), differences 0 |
+| `sh5.py own --every 10` / `verdict --every 10` | exit 0 / exit 0 (diag equal 6,381, nothing pends) |
+| `sh5.py own`, whole corpus (under the lock) | exit 0: fn-diags equal 2,535,824, own-diags 2,523,286, classes 47,101, final xpart 38,227; 0 differ, nothing pending |
+| `sh5.py verdict`, whole corpus (under the lock) | exit 0: diag equal 60,941, equal-accept 17,856, refused by both 25,406, nothing pends; 1 text-differ (z50, KNOWN); the floors hold |
+| `klc test klk/main.kl` | 27 passed |
+
+The board's allocator on the PC (klk's x86_64 IR linked statically against musl 1.2.5 with
+mallocng, as the board's; ms, medians of 3 runs, three sets alike, the last one): main's klk
+drops 1,981, mono 154, lower 1,155, user 3,690; shm3's drops 1,723 (−13%), mono 117, lower
+1,189–1,206 (+3%, the scan now between the spill's writes), user 3,440 (−7%).
+
+**The board** (stage 3 per target, klk-kc building klk/main.kl to IR; the first two rows are
+§59.1's instrumented runs of main's klk at klausscpu-linux, the rest `board-run.sh --spill` at
+be5a27a with the new board-stage3.sh; every digest equals the PC's stage 2; the last row was cut off by a PC reboot and rerun alone):
+
+| klk | allocator | target | wall | user + sys (s) | major faults | klk-kc's swap peak |
+|---|---|---|---|---|---|---|
+| main 7472712 | mallocng | klausscpu-linux | 23 min 4 s | 1,268 + 41 | 1,337 | 23.1 MiB |
+| main 7472712 | oldmalloc | klausscpu-linux | 21 min 38 s | 1,191 + 38 | 1,160 | 18.6 MiB |
+| shm3 be5a27a | mallocng | klausscpu-linux | 21 min 18 s | 1,121 + 37 | 1,291 | 26.6 MiB |
+| shm3 be5a27a | mallocng | x86_64-linux | 21 min 20 s | 1,122 + 36 | 1,398 | 21.4 MiB |
+| shm3 be5a27a | oldmalloc | klausscpu-linux | 20 min 21 s | 1,071 + 34 | 1,261 | 24.9 MiB |
+| shm3 be5a27a | oldmalloc | x86_64-linux | 20 min 20 s | 1,070 + 34 | 1,275 | 17.9 MiB |
+
+- **What the quick wins bought:** the code changes took the board's CPU from 1,309 s to 1,158 s
+  (−12%: more than the PC's −9%, as the board's allocator and memory are slower than the PC's)
+  and the wall from 23 min 4 s to 21 min 18 s. oldmalloc took 5–6% more on top (main's klk:
+  1,309 → 1,229 s; shm3's: 1,158 → 1,105 s). Together: **23 min 4 s → 20 min 21 s** per target
+  (−12%), CPU −16%. The 15-minute target is not met. As decided (Graham, 2026-12-16: the board
+  self-compile is a one-off proof; klk is normally cross-compiled from the PC), the optimisation
+  stops here; the remaining time is spread over the whole drops phase (loans' fixpoints, moves,
+  the graphs: no single hot spot over ~3%) and the lowering's string building.
+- **oldmalloc** is opt-in (`board-run.sh --oldmalloc`): it only changes klk-kc's link (the
+  klausscpu-clang wrapper's `KLAUSSCPU_SYSROOT`); the shared toolchain and sysroots are
+  untouched. It keeps freed memory in its heap (klk-kc's RSS after the lowering 33 MiB against
+  8.5 with mallocng), which costs nothing here. Recommended for board runs; the default stays.
+- **board-stage3.sh** now prints klk-kc's own swap peak (`klk_swap_kb`, 18–27 MiB in these runs),
+  its CPU time and major faults, and labels the system's figure `sys_swap_kb` (76–84 MiB at peak:
+  the swap cache included).
+- **peak-ceiling.txt:** unchanged (s2 peaks 109,868 / 110,336 KiB, as before); no change proposed.
