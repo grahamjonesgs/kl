@@ -2662,15 +2662,29 @@ impl Tys {
     pub fn memo_leave(var self) {
         self.lay_depth -= 1;
         if self.lay_depth == 0 {
-            self.lay_memo.clear();
-            self.lay_owns.clear();
+            self.memo_clear();
         }
     }
 
     /// types.rs's `layout_forget`: a struct's or enum's fields changed.
     pub fn memo_forget(var self) {
-        self.lay_memo.clear();
-        self.lay_owns.clear();
+        self.memo_clear();
+    }
+
+    /// The memo emptied. (A table clears slot by slot, so one a pass's scope
+    /// grew, KF9, is replaced, and an empty one left: clearing it again at
+    /// each outermost layout cost klk 9% of its self-compile; §61.8.)
+    fn memo_clear(var self) {
+        if self.lay_memo.len() > 256 {
+            self.lay_memo = collections.HashMap.new();
+        } else if self.lay_memo.len() > 0 {
+            self.lay_memo.clear();
+        }
+        if self.lay_owns.len() > 256 {
+            self.lay_owns = collections.HashMap.new();
+        } else if self.lay_owns.len() > 0 {
+            self.lay_owns.clear();
+        }
     }
 
     pub fn owns(var self, t: i64) -> bool {
