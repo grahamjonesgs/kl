@@ -1,0 +1,12 @@
+//! klc-tools: the second program of SH6 (SH6c). `klc-tools gen-board ARGS` is `klc gen-board ARGS`.
+use os;
+use genboard;
+
+fn main() {
+    let a = os.args();
+    if a.len >= 2 && a[1] == "gen-board" {
+        os.exit(genboard.run(a[2..]) as i64);
+    }
+    os.eprint("usage: klc-tools gen-board ARGS\n");
+    os.exit(2);
+}
